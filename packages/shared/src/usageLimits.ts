@@ -764,6 +764,7 @@ function poolKey(driver: ServerProvider["driver"], window: ServerProviderUsageWi
   return driver === "codex" ? window.kind : `${window.kind}:${window.id}`;
 }
 
+<<<<<<< tempo
 // Whether spending `window` leaves `reported` unusable until `window` resets too.
 function blocksWindow(
   driver: ServerProvider["driver"],
@@ -801,17 +802,59 @@ function poolMember(account: LimitAccount, reported: ServerProviderUsageWindow, 
 
   const weeklyReset = resetMillis(blocker);
   const sessionReset = resetMillis(reported);
+=======
+// A spent blocker window leaves no usable quota in the windows it blocks.
+const BLOCKS = new Map<
+  string,
+  (blocker: ServerProviderUsageWindow, reported: ServerProviderUsageWindow) => boolean
+>([
+  ["claudeAgent", (blocker, reported) => reported.kind === "session" && blocker.id === "seven_day"],
+  ["codex", (blocker, reported) => reported.kind === "session" && blocker.kind === "weekly"],
+  [
+    "opencode",
+    (blocker, reported) =>
+      blocker.id === "go_monthly"
+        ? reported.id === "go_rolling" || reported.id === "go_weekly"
+        : blocker.id === "go_weekly" && reported.id === "go_rolling",
+  ],
+]);
+
+function poolMember(account: LimitAccount, reported: ServerProviderUsageWindow, now: number) {
+  const blocks = BLOCKS.get(account.driver);
+  // With several spent blockers, quota returns only when the last of them resets.
+  const blocker = blocks
+    ? account.limits.windows
+        .filter((window) => window.usedPercent >= 100 && blocks(window, reported))
+        .reduce<ServerProviderUsageWindow | undefined>(
+          (latest, window) =>
+            latest &&
+            (resetMillis(latest) ?? Number.POSITIVE_INFINITY) >=
+              (resetMillis(window) ?? Number.POSITIVE_INFINITY)
+              ? latest
+              : window,
+          undefined,
+        )
+    : undefined;
+  if (!blocker) return { account, window: reported, refillPercent: reported.usedPercent };
+
+  const blockerReset = resetMillis(blocker);
+  const reportedReset = resetMillis(reported);
+>>>>>>> upstream
   const cutoff = Math.max(now, Date.parse(account.limits.checkedAt));
   let resetsAt: string | undefined;
   let refillPercent = 0;
   // A stale or missing clock cannot tell us when blocked quota becomes usable.
   if (
-    weeklyReset !== null &&
-    sessionReset !== null &&
-    weeklyReset > cutoff &&
-    sessionReset > cutoff
+    blockerReset !== null &&
+    reportedReset !== null &&
+    blockerReset > cutoff &&
+    reportedReset > cutoff
   ) {
+<<<<<<< tempo
     if (sessionReset <= weeklyReset) {
+=======
+    if (reportedReset <= blockerReset) {
+>>>>>>> upstream
       resetsAt = blocker.resetsAt;
       refillPercent = 100;
     } else if (reported.usedPercent >= 100) {
@@ -824,7 +867,7 @@ function poolMember(account: LimitAccount, reported: ServerProviderUsageWindow, 
   }
   return {
     account,
-    // Suppression is not session spending, so it has no session pace clock.
+    // Suppression is not spending in the reported window, so it has no pace clock.
     window: { ...reported, usedPercent: 100, resetsAt, windowDurationMins: undefined },
     refillPercent,
   };
