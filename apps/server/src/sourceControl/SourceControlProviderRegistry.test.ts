@@ -257,6 +257,7 @@ it.effect("falls back to a non-origin remote when origin is not configured", () 
   }),
 );
 
+<<<<<<< tempo
 it.effect.each([
   [
     "uses a recognized remote when no integration claims an unrecognized origin",
@@ -272,11 +273,26 @@ it.effect.each([
         { name: "origin", url: "ssh://someuser@self-hosted.example.test/repos/some-repo.git" },
       ],
       run: signedIn(signedInTo),
+=======
+it.effect("prefers a recognized remote over an origin no integration claims", () =>
+  Effect.gen(function* () {
+    const registry = yield* makeRegistry({
+      remotes: [
+        { name: "github", url: "git@github.com:team/project.git" },
+        { name: "origin", url: "ssh://user@code.example.test/repos/project.git" },
+        { name: "remote1", url: "ssh://user@other.example.test/repos/project.git" },
+      ],
+>>>>>>> upstream
     });
 
     const handle = yield* registry.resolveHandle({ cwd: "/repo" });
 
+<<<<<<< tempo
     assert.strictEqual(handle.provider.kind, kind(expected));
+=======
+    assert.strictEqual(handle.provider.kind, "github");
+    assert.strictEqual(handle.context?.remoteName, "github");
+>>>>>>> upstream
   }),
 );
 
