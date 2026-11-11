@@ -39,6 +39,19 @@ const decodeSpendBudget = Schema.decodeUnknownOption(
   Schema.Struct({ enabled: Schema.Boolean, used: SpendMoney, limit: SpendMoney }),
 );
 
+// The SDK does not yet type the per-window `unifiedWindows` the CLI streams on every change.
+const UnifiedWindow = Schema.Struct({
+  utilization: Schema.Finite,
+  resetsAt: Schema.optionalKey(Schema.Finite),
+});
+const decodeUnifiedWindows = Schema.decodeUnknownOption(
+  Schema.Struct({
+    five_hour: Schema.optionalKey(UnifiedWindow),
+    seven_day: Schema.optionalKey(UnifiedWindow),
+    [OVERAGE_INCLUDED_EVENT_TYPE]: Schema.optionalKey(UnifiedWindow),
+  }),
+);
+
 export interface ClaudeScopedLimitNames {
   readonly overageIncluded: string | undefined;
   /** The account's limits reach Tempo only in session events, so each event is a full reading. */
@@ -169,6 +182,7 @@ function makeWindow(
   };
 }
 
+<<<<<<< tempo
 // The CLI streams every current window here, but sets the flat `utilization` only past a warning threshold.
 const decodeUnifiedWindows = Schema.decodeUnknownOption(
   Schema.Record(
@@ -176,11 +190,28 @@ const decodeUnifiedWindows = Schema.decodeUnknownOption(
     Schema.Struct({ utilization: Schema.Finite, resetsAt: Schema.optional(Schema.Finite) }),
   ),
 );
+=======
+function streamedWindow(
+  type: string,
+  utilization: number,
+  resetsAtSeconds: number | undefined,
+  names: ClaudeScopedLimitNames,
+): ServerProviderUsageWindow | undefined {
+  const usedPercent = utilization * 100;
+  const resetsAt = isoFromEpochSeconds(resetsAtSeconds);
+  if (type in WINDOWS) return makeWindow(type, usedPercent, resetsAt);
+  if (type === OVERAGE_INCLUDED_EVENT_TYPE && names.overageIncluded) {
+    return scopedWindow(names.overageIncluded, usedPercent, resetsAt);
+  }
+  return undefined;
+}
+>>>>>>> upstream
 
 /** Stream utilization is 0-1. Drop unnamed overage buckets until probed to avoid unreconcilable rows. */
 export function claudeRateLimitEventToUpdate(
   info: SDKRateLimitInfo,
   names: ClaudeScopedLimitNames,
+<<<<<<< tempo
 ): (ProviderUsageLimitsUpdate & { readonly complete?: boolean }) | undefined {
   const unified = Option.getOrUndefined(
     decodeUnifiedWindows((info as { readonly unifiedWindows?: unknown }).unifiedWindows),
@@ -212,8 +243,24 @@ function flatRateLimitWindow(
   if (type in WINDOWS) return makeWindow(type, usedPercent, resetsAt);
   if (type === OVERAGE_INCLUDED_EVENT_TYPE && names.overageIncluded) {
     return scopedWindow(names.overageIncluded, usedPercent, resetsAt);
+=======
+): ProviderUsageLimitsUpdate | undefined {
+  const unified = Option.getOrUndefined(
+    decodeUnifiedWindows((info as { readonly unifiedWindows?: unknown }).unifiedWindows),
+  );
+  const windows: ServerProviderUsageWindow[] = [];
+  for (const [type, entry] of Object.entries(unified ?? {})) {
+    const window = streamedWindow(type, entry.utilization, entry.resetsAt, names);
+    if (window) windows.push(window);
   }
-  return undefined;
+  // Older CLIs stream only the top-level bucket, and only past a warning threshold.
+  const type: string | undefined = info.rateLimitType;
+  if (type && typeof info.utilization === "number") {
+    const window = streamedWindow(type, info.utilization, info.resetsAt, names);
+    if (window && !windows.some((existing) => existing.id === window.id)) windows.push(window);
+>>>>>>> upstream
+  }
+  return windows.length > 0 ? { windows } : undefined;
 }
 
 /** get_usage percentages are already 0-100. */
