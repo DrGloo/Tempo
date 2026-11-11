@@ -218,23 +218,36 @@ function flatRateLimitWindow(
 
 /** get_usage percentages are already 0-100. */
 export function claudeUsageResponseToLimits(input: {
-  readonly response: Pick<SDKControlGetUsageResponse, "rate_limits_available" | "rate_limits">;
+  readonly response: Pick<SDKControlGetUsageResponse, "rate_limits_available" | "rate_limits"> &
+    Partial<Pick<SDKControlGetUsageResponse, "subscription_type">>;
   readonly checkedAt: string;
   readonly tokenSource?: string | undefined;
 }): { readonly limits: ServerProviderUsageLimits; readonly names: ClaudeScopedLimitNames } {
   const { response, checkedAt } = input;
+<<<<<<< tempo
   if (
     (!response.rate_limits_available || !response.rate_limits) &&
     isSetupToken(input.tokenSource)
   ) {
     // Not unsupported: the account has plan limits, and its session events report them.
+=======
+  if (!response.rate_limits_available && response.subscription_type) {
+    // The CLI withholds limits from subscription tokens that lack the `user:profile` scope.
+>>>>>>> upstream
     return {
       limits: makeUnavailableUsageLimits({
         checkedAt,
         reason: "probeFailed",
+<<<<<<< tempo
         message: "Limits for a setup token appear after its first turn.",
       }),
       names: { overageIncluded: undefined, streamedOnly: true },
+=======
+        message:
+          "Claude Code's sign-in can't read plan limits. Run `claude auth login` on the machine running Tempo, using the Claude config directory from Tempo's Claude provider settings if one is set, to sign in again.",
+      }),
+      names: { overageIncluded: undefined },
+>>>>>>> upstream
     };
   }
   if (!response.rate_limits_available || !response.rate_limits) {
