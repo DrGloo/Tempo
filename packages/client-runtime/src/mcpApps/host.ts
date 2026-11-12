@@ -102,8 +102,13 @@ export interface McpAppHostOptions {
   readonly downloadFile: (files: ReadonlyArray<McpAppDownload>) => Promise<void>;
   readonly onRequestTeardown: () => void;
   readonly onSizeChanged: (size: { readonly width?: number; readonly height?: number }) => void;
+<<<<<<< tempo
   /** Bytes of the stored result's image at this tool-output-image index; item detail omits them. */
   readonly loadToolOutputImage: (index: number) => Promise<Uint8Array | undefined>;
+=======
+  /** The app has applied the host context from `ui/initialize`, theme included. */
+  readonly onInitialized?: () => void;
+>>>>>>> upstream
 }
 
 export interface McpAppHost {
@@ -444,6 +449,7 @@ export function makeMcpAppHost(options: McpAppHostOptions): McpAppHost {
         initialized = true;
         sendToolCall();
         hostHandle.updateHostContext();
+        options.onInitialized?.();
         return;
       }
       case "ui/notifications/size-changed": {
