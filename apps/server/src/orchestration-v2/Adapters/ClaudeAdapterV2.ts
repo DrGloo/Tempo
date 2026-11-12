@@ -14116,6 +14116,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           yield* handleRoutedSdkMessage(input);
         });
 
+<<<<<<< tempo
         // A background subagent keeps running, and asking, after the root result clears activeTurn.
         // Its request goes to the turn that launched it: only that run is sure to still ingest.
         const settledTurnForBackgroundSubagentRequest = Effect.fnUntraced(function* (
@@ -14134,6 +14135,17 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             return null;
           const launching = settledTurnsLaunchingSubagents.get(subagent.providerTurnId);
           return launching?.nativeThreadId === live.nativeThreadId ? launching : null;
+=======
+        // A background subagent keeps running after its root turn settles; its requests belong to that turn.
+        const settledTurnForSubagentPermission = Effect.fnUntraced(function* (
+          agentId: string | undefined,
+        ) {
+          const liveQuery = yield* Ref.get(queryContext);
+          if (agentId === undefined || liveQuery === null) return null;
+          const subagent = (yield* Ref.get(sessionSubagentsByTaskId)).get(agentId);
+          if (subagent?.task.status !== "running") return null;
+          return settledTurnByNativeThread.get(liveQuery.nativeThreadId) ?? null;
+>>>>>>> upstream
         });
 
         const canUseToolEffect = Effect.fn("ClaudeAdapterV2.canUseTool")(function* (
@@ -14142,6 +14154,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           callbackOptions: Parameters<CanUseTool>[2],
           options?: { readonly startToolCall?: boolean },
         ) {
+<<<<<<< tempo
           const settledContext =
             (yield* Ref.get(activeTurn)) === null
               ? yield* settledTurnForBackgroundSubagentRequest(callbackOptions)
@@ -14149,6 +14162,11 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           // A turn that started during the lookup wins over the settled one.
           const activeContext = yield* Ref.get(activeTurn);
           const context = activeContext ?? settledContext;
+=======
+          const context =
+            (yield* Ref.get(activeTurn)) ??
+            (yield* settledTurnForSubagentPermission(callbackOptions.agentID));
+>>>>>>> upstream
           if (context === null) {
             return {
               behavior: "deny",
