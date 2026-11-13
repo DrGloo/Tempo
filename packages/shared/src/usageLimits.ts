@@ -93,10 +93,21 @@ export function applicableUsageWindows(
       const hasPlanWindows = all.some(
         (window) => window.id === "primary" || window.id === "secondary",
       );
+<<<<<<< tempo
       return {
         windows: windows.filter((window) => window.id !== "individual" || !hasPlanWindows),
         exhaustedWhen: "any",
       };
+=======
+      // Spendable credits cover an exhausted plan window until the credit cap runs out too.
+      const coveredByCredits =
+        hasPlanWindows &&
+        provider.usageLimits?.continuesOnCredits === true &&
+        !exhausted.some((window) => window.id === "individual");
+      return coveredByCredits
+        ? undefined
+        : exhausted.find((window) => window.id !== "individual" || !hasPlanWindows);
+>>>>>>> upstream
     }
     case "opencode":
       return {

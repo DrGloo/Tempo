@@ -26,7 +26,7 @@ export interface ManagedServerProvider {
   readonly refresh: Effect.Effect<ServerProvider>;
   readonly refreshUsage?: Effect.Effect<void, ServerSettingsError>;
   readonly streamChanges: Stream.Stream<ServerProvider>;
-  /** Merge windows by ID and set any authLabel; an update with no window leaves the snapshot untouched. */
+  /** Merge windows by ID and set any authLabel; an update with no window and no credit block leaves the snapshot untouched. */
   readonly applyUsageLimits: (update: ProviderUsageLimitsReport) => Effect.Effect<void>;
   /** Report an authenticated provider as unverified after a turn is rejected; the next completed check replaces it. */
   readonly markAuthUnverified?: (message: string) => Effect.Effect<void>;
