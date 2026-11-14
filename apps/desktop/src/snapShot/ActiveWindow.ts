@@ -37,13 +37,13 @@ const MAC_SHARING_INDICATOR_MAX_HEIGHT = 28;
 const MacActiveWindowLookup = Schema.Struct({
   owner: Schema.Struct({
     name: Schema.String,
-    processId: Schema.Number,
     path: Schema.String,
     bundleId: Schema.String,
   }),
   windows: Schema.Array(
     Schema.Struct({
       id: Schema.Number,
+      processId: Schema.Number,
       title: Schema.String,
       bounds: Schema.Struct({
         x: Schema.Number,
@@ -67,7 +67,13 @@ ObjC.import("AppKit");
 function run() {
   const app = $.NSWorkspace.sharedWorkspace.frontmostApplication;
   if (app.isNil()) return "";
+<<<<<<< tempo
   const ownerName = String(app.localizedName.js || "");
+=======
+  const pid = app.processIdentifier;
+  const appName = String(app.localizedName.js || "");
+  let ownerName = appName;
+>>>>>>> upstream
   const list = $.CGWindowListCopyWindowInfo(
     $.kCGWindowListOptionOnScreenOnly | $.kCGWindowListExcludeDesktopElements,
     $.kCGNullWindowID,
@@ -78,9 +84,18 @@ function run() {
   for (let i = 0; i < count; i++) {
     const w = ObjC.castRefToObject($.CFArrayGetValueAtIndex(list, i));
     if (w.objectForKey("kCGWindowLayer").js !== 0) continue;
+<<<<<<< tempo
+=======
+    const windowPid = w.objectForKey("kCGWindowOwnerPID").js;
+    const windowOwnerName = String(ObjC.unwrap(w.objectForKey("kCGWindowOwnerName")) || "");
+    // Nested apps such as Device Hub can be frontmost while NSWorkspace reports PID -1.
+    if (pid > 0 ? windowPid !== pid : !appName || windowOwnerName !== appName) continue;
+    if (!ownerName) ownerName = windowOwnerName;
+>>>>>>> upstream
     const b = ObjC.deepUnwrap(w.objectForKey("kCGWindowBounds"));
     windows.push({
       id: w.objectForKey("kCGWindowNumber").js,
+      processId: windowPid,
       title: String(ObjC.unwrap(w.objectForKey("kCGWindowName")) || ""),
       bounds: { x: b.X, y: b.Y, width: b.Width, height: b.Height },
       alpha: w.objectForKey("kCGWindowAlpha").js,
@@ -91,7 +106,10 @@ function run() {
   return JSON.stringify({
     owner: {
       name: ownerName,
+<<<<<<< tempo
       processId: app.processIdentifier,
+=======
+>>>>>>> upstream
       path: String(app.bundleURL.path.js || ""),
       bundleId: String(app.bundleIdentifier.js || ""),
     },
@@ -165,8 +183,13 @@ async function macActiveWindow(): Promise<ActiveWindow | undefined> {
     title: window.title,
     bounds: window.bounds,
     owner: {
+<<<<<<< tempo
       name: lookup.owner.name || window.ownerName,
       processId: window.ownerPid,
+=======
+      name: lookup.owner.name,
+      processId: window.processId,
+>>>>>>> upstream
       path: lookup.owner.path,
       ...(lookup.owner.bundleId ? { bundleId: lookup.owner.bundleId } : {}),
     },
