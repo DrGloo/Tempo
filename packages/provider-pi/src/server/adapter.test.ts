@@ -56,10 +56,14 @@ import {
   type PiAdapterV2Options,
 } from "./adapter.ts";
 <<<<<<< tempo
+<<<<<<< tempo
 import { makePiRpcConnection, terminatePiProcess, type PiRpcRecord } from "./rpc.ts";
 =======
 import { makePiRpcConnection, type PiRpcRecord } from "./rpc.ts";
 import * as PiRpc from "./rpc.ts";
+>>>>>>> upstream
+=======
+import { makePiRpcConnection, terminatePiProcess, type PiRpcRecord } from "./rpc.ts";
 >>>>>>> upstream
 import { loadMcpBridge } from "./mcpBridge.testkit.ts";
 <<<<<<< tempo
@@ -8283,6 +8287,7 @@ process.stdout.write('{"type":"ready"}\\n');
   it.effect("sends no SIGKILL once it has seen the process group gone", () =>
     Effect.gen(function* () {
       const signals: Array<NodeJS.Signals> = [];
+<<<<<<< tempo
       let groupProbes = 0;
       const recordSignal = (signal: NodeJS.Signals) => {
         signals.push(signal);
@@ -8296,6 +8301,14 @@ process.stdout.write('{"type":"ready"}\\n');
         recordSignal,
         recycledGroupIsAlive,
         groupGoneOnSecondProbe,
+=======
+      let probes = 0;
+      const teardown = yield* terminatePiProcess(
+        (signal) => (signals.push(signal), true),
+        // A later lookup of the freed id finds a recycled process group.
+        () => false,
+        () => signals.includes("SIGTERM") && ++probes > 1,
+>>>>>>> upstream
       ).pipe(Effect.forkChild);
       yield* TestClock.adjust(Duration.millis(40));
       yield* Fiber.join(teardown);
