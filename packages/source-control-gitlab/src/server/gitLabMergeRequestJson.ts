@@ -953,6 +953,7 @@ export function decodeRevertTargetJson(
 }
 
 <<<<<<< tempo
+<<<<<<< tempo
 // The notes feed carries approvals only as system notes; these are the review verdicts among them.
 const SYSTEM_NOTE_REVIEW_STATES: Partial<Record<string, string>> = {
   "approved this merge request": "APPROVED",
@@ -962,6 +963,14 @@ const SYSTEM_NOTE_REVIEW_STATES: Partial<Record<string, string>> = {
 =======
 // GitLab records approvals only as system notes; other system notes are activity noise.
 const SYSTEM_NOTE_REVIEW_STATES = new Map([
+  ["approved this merge request", "APPROVED"],
+  ["unapproved this merge request", "DISMISSED"],
+]);
+>>>>>>> upstream
+=======
+// GitLab records an approval only as a system note. Other system notes (labels, assignments,
+// pushes) stay out: they are not remarks, and each would wake an agent watching the MR.
+const APPROVAL_NOTE_REVIEW_STATES: ReadonlyMap<string, string> = new Map([
   ["approved this merge request", "APPROVED"],
   ["unapproved this merge request", "DISMISSED"],
 ]);
@@ -982,6 +991,24 @@ export function decodeNotesJson(
     const note = decodeNoteEntry(entry);
     if (Exit.isFailure(note)) continue;
     const value = note.value;
+<<<<<<< tempo
+=======
+    if (value.system === true) {
+      const reviewState = APPROVAL_NOTE_REVIEW_STATES.get(value.body?.trim() ?? "");
+      if (reviewState === undefined) continue;
+      comments.push({
+        id: String(value.id),
+        kind: "review",
+        author: toActor(value.author),
+        body: "",
+        createdAt: value.created_at,
+        url: null,
+        path: null,
+        reviewState,
+      });
+      continue;
+    }
+>>>>>>> upstream
     const body = value.body ?? "";
 <<<<<<< tempo
     if (value.system === true) {
