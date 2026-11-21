@@ -129,7 +129,11 @@ describe("DesktopSingleInstance", () => {
       name: "development",
       isDevelopment: true,
       platform: "win32" as const,
+<<<<<<< tempo
       userData: `${stateDir}/electron`,
+=======
+      userData: NodePath.join(clerkStateDir, "electron"),
+>>>>>>> upstream
     },
   ])(
     "takes the instance lock and registers launch handlers before startup can yield ($name)",

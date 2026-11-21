@@ -160,6 +160,7 @@ describe("DesktopAppIdentity", () => {
     ),
   );
 
+<<<<<<< tempo
   it.effect("keeps each development home's profile with its state", () =>
     withIdentity(
       Effect.gen(function* () {
@@ -168,6 +169,13 @@ describe("DesktopAppIdentity", () => {
           yield* identity.resolveUserDataPath,
           "/repo/worktree-a/.tempo/userdata/electron",
         );
+=======
+  it.effect("keeps the development profile inside the Tempo home, not the shared legacy one", () =>
+    withIdentity(
+      Effect.gen(function* () {
+        const identity = yield* DesktopAppIdentity.DesktopAppIdentity;
+        assert.equal(yield* identity.resolveUserDataPath, "/Users/alice/.tempo/dev/electron");
+>>>>>>> upstream
       }),
       {
         legacyPathExists: true,
