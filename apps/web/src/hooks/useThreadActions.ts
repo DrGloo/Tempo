@@ -451,7 +451,11 @@ export function useThreadActions() {
     if (result._tag === "Failure") {
       return result;
     }
+<<<<<<< tempo
     // Archive and delete arrive as shell removals, which refetch the archive; unarchive does not.
+=======
+    // Unarchiving is no removal from the shell, so nothing else refreshes an open archive.
+>>>>>>> upstream
     refreshArchivedThreadsForEnvironment(target.environmentId);
     if (opts.navigate) {
       return settlePromise(() =>
@@ -498,6 +502,10 @@ export function useThreadActions() {
     if (wokeAt !== null) {
       markThreadVisited(scopedThreadKey(threadRef), wokeAt);
     }
+<<<<<<< tempo
+=======
+    // The shell reports the archived thread as a removal, which refreshes an open archive.
+>>>>>>> upstream
     opts.onArchived?.();
     showThreadUndoNotice({
       action: "Archived",

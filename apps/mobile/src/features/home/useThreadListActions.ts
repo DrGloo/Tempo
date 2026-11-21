@@ -207,7 +207,11 @@ function useThreadActionExecutor(
       if (action === "archive" || action === "delete") {
         for (const kind of ["settle", "snooze", "pin"]) ThreadUndo.invalidate(kind, key);
       }
+<<<<<<< tempo
       // Archive and delete arrive as shell removals, which refetch the archive; unarchive does not.
+=======
+      // Archiving and deleting reach an open archive as shell removals; unarchiving does not.
+>>>>>>> upstream
       if (action === "unarchive") refreshArchivedThreadsForEnvironment(thread.environmentId);
       if (action === "delete") clearComposerDraft(key);
       onCompleted?.(action, thread);
