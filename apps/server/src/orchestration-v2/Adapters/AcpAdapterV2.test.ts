@@ -9887,6 +9887,7 @@ describe("AcpAdapterV2", () => {
     }).pipe(Effect.provide(layerTest)),
   );
 
+<<<<<<< tempo
   it.live("asks form fields with their fixed choices and answers in the declared types", () =>
     Effect.gen(function* () {
       const { questions, response } = yield* runFormElicitation({
@@ -10211,11 +10212,25 @@ describe("AcpAdapterV2", () => {
       const responseLifecycle: Array<string> = [];
       const responseFailed = yield* Deferred.make<void>();
       const instanceId = ProviderInstanceId.make("acp-test-normal-close-held-response");
+=======
+  it.live("settles interrupts that arrive after the session scope has closed", () =>
+    Effect.gen(function* () {
+      const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const path = yield* Path.Path;
+      const selfInvocation = yield* resolveSelfInvocation();
+      const mockAgentPath = yield* path.fromFileUrl(
+        new URL("../../../scripts/acp-mock-agent.ts", import.meta.url),
+      );
+      const protocolEvents = yield* Queue.bounded<EffectAcpProtocol.AcpProtocolLogEvent>(256);
+      const instanceId = ProviderInstanceId.make("acp-test");
+>>>>>>> upstream
       const adapter = yield* makeAcpAdapterV2({
         instanceId,
         flavor: {
           driver: ACP_TEST_DRIVER,
           capabilities: AcpProviderCapabilitiesV2,
+<<<<<<< tempo
           makeRuntime: makeMockRuntime({
             childProcessSpawner,
             mockAgentPath,
@@ -10239,6 +10254,24 @@ describe("AcpAdapterV2", () => {
       const threadId = ThreadId.make("thread-acp-normal-close-held-response");
       const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
         runtimeMode: "approval-required",
+=======
+          interruptPromptOnCancel: false,
+          restartRuntimeAfterInterrupt: true,
+          terminateRuntimeProcessGroupOnInterrupt: true,
+          makeRuntime: makeMockRuntime({
+            childProcessSpawner,
+            mockAgentPath,
+            ownDetachedProcessGroup: true,
+            environment: { TEMPO_ACP_HANG_PROMPT_FOREVER: "1" },
+            protocolEvents,
+          }),
+        },
+        selfInvocation,
+      });
+      const threadId = ThreadId.make("thread-acp-interrupt-after-scope-close");
+      const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+        runtimeMode: "full-access",
+>>>>>>> upstream
         interactionMode: "default",
         cwd: process.cwd(),
       });
@@ -10248,7 +10281,11 @@ describe("AcpAdapterV2", () => {
         .openSession({
           threadId,
           providerSessionId: ProviderSessionId.make(
+<<<<<<< tempo
             "provider-session-acp-normal-close-held-response",
+=======
+            "provider-session-acp-interrupt-after-scope-close",
+>>>>>>> upstream
           ),
           modelSelection,
           runtimePolicy,
@@ -10259,6 +10296,7 @@ describe("AcpAdapterV2", () => {
         modelSelection,
         runtimePolicy,
       });
+<<<<<<< tempo
       yield* runtime.startTurn(
         makeTurnInput({
           threadId,
@@ -10349,6 +10387,8 @@ describe("AcpAdapterV2", () => {
         modelSelection,
         runtimePolicy,
       });
+=======
+>>>>>>> upstream
       const now = yield* DateTime.now;
       yield* runtime
         .startTurn(makeTurnInput({ threadId, providerThread, instanceId, runtimePolicy, now }))
@@ -10364,6 +10404,7 @@ describe("AcpAdapterV2", () => {
         driver: ACP_TEST_DRIVER,
         nativeTurnId: acpScopedNativeId(instanceId, "mock-session-1:turn:1"),
       });
+<<<<<<< tempo
       yield* runtime.interruptTurn({
         providerThread,
         providerTurnId,
@@ -11351,6 +11392,29 @@ describe("AcpAdapterV2", () => {
 
   it.effect(
     "preserveRuntimeOnSettledInterrupt keeps the process alive and carries subagents through a settled steering interrupt",
+=======
+      // A worktree hand-off releases the session, then ingestion cleanup interrupts again.
+      yield* Scope.close(sessionScope, Exit.void);
+      const detachInterrupt = yield* Effect.exit(
+        runtime.interruptTurn({ providerThread, providerTurnId }),
+      );
+      assert.isFalse(
+        Exit.isFailure(detachInterrupt) && Cause.hasInterruptsOnly(detachInterrupt.cause),
+        "an interrupt nobody cancelled must not exit as interrupted",
+      );
+      const cleanupInterrupt = yield* Effect.exit(
+        runtime.interruptTurn({ providerThread, providerTurnId, requestRuntimeRestart: true }),
+      );
+      assert.isFalse(
+        Exit.isFailure(cleanupInterrupt) && Cause.hasInterruptsOnly(cleanupInterrupt.cause),
+        "a later interrupt must settle instead of waiting on a leaked transition permit",
+      );
+    }).pipe(Effect.provide(layerTest), Effect.scoped),
+  );
+
+  it.effect(
+    "carries a live subagent lineage across an interrupt so the next turn can complete it",
+>>>>>>> upstream
     () =>
       Effect.gen(function* () {
         const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -11359,11 +11423,14 @@ describe("AcpAdapterV2", () => {
         const mockAgentPath = yield* bundledMockAgentPath;
         const instanceId = ProviderInstanceId.make("acp-test");
         let subagentPhase: "spawn" | "complete" = "spawn";
+<<<<<<< tempo
         let cancelCalled = false;
         let runtimeOrdinalSeen = 0;
         type RuntimeService = AcpSessionRuntime.AcpSessionRuntime["Service"];
         let createTerminal: Parameters<RuntimeService["handleCreateTerminal"]>[0] | undefined;
         let readTerminalOutput: Parameters<RuntimeService["handleTerminalOutput"]>[0] | undefined;
+=======
+>>>>>>> upstream
         const promptSettled = yield* Deferred.make<void>();
         const adapter = yield* makeAcpAdapterV2({
           testHooks: {
@@ -11375,10 +11442,13 @@ describe("AcpAdapterV2", () => {
             driver: ACP_TEST_DRIVER,
             capabilities: AcpProviderCapabilitiesV2,
             deferFinalizeForBackgroundWork: true,
+<<<<<<< tempo
             restartRuntimeAfterInterrupt: true,
             restartRuntimeOnEveryInterrupt: true,
             terminateRuntimeProcessGroupOnInterrupt: true,
             preserveRuntimeOnSettledInterrupt: true,
+=======
+>>>>>>> upstream
             extractSubagentUpdate: (toolCall) =>
               toolCall.toolCallId !== "tool-call-generic-1"
                 ? undefined
