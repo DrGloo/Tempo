@@ -12022,7 +12022,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         } as OrchestrationV2TurnItem,
       });
     }
+<<<<<<< tempo
     // The parent run snapshot is stale by commit time; only its delegated completion is written.
+=======
+>>>>>>> upstream
     return plan.parentRun?.id;
   });
 
