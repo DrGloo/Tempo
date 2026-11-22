@@ -125,6 +125,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(tempo-mo
   --z-sheet: 46;
   --glass-blur: 16px;
   --glass-opacity: 80%;
+<<<<<<< tempo
   --glass-saturation: 1.5;
   /* Clearer glass needs more help from the backdrop: as Glass opacity drops, the wallpaper behind
      a surface is flattened and pushed toward the theme so text keeps its contrast on any image. */
@@ -141,6 +142,12 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(tempo-mo
   --glass-tint-sheen: linear-gradient(180deg, rgb(255 255 255 / 18%) 0%, transparent 45%);
   --shadow-liquid-glass: 0 1px 2px rgb(0 0 0 / 5%), 0 6px 20px -8px rgb(0 0 0 / 10%);
   --shadow-liquid-glass-elevated: 0 2px 6px rgb(0 0 0 / 6%), 0 18px 44px -14px rgb(0 0 0 / 18%);
+=======
+  --glass-saturation: 1.14;
+  /* Both set to none when glass is fully opaque, so no backdrop is composited. */
+  --glass-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  --dialog-backdrop-filter: blur(4px);
+>>>>>>> upstream
   --desktop-window-right-resize-inset: 0px;
   --workspace-topbar-height: 52px;
   --workspace-controls-top: 0px;
@@ -417,6 +424,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(tempo-mo
   }
 }
 
+<<<<<<< tempo
 /* Solid glass: no backdrop-filter support, reduced transparency, or Glass opacity 100%. Utilities
    read these tokens, so flipping them here is the only fallback. !important beats the inline
    --glass-opacity/--glass-blur appInit writes on <html> and the dark-variant token block. */
@@ -491,6 +499,21 @@ html[data-glass-solid] {
   box-shadow:
     inset 0 1px 0 var(--glass-specular-top),
     var(--shadow-liquid-glass);
+=======
+@utility surface-glass {
+  background: color-mix(in srgb, var(--background) var(--glass-opacity), transparent);
+  -webkit-backdrop-filter: var(--glass-backdrop-filter);
+  backdrop-filter: var(--glass-backdrop-filter);
+
+  @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+    background: var(--background) !important;
+  }
+}
+
+@utility glass-backdrop {
+  -webkit-backdrop-filter: var(--glass-backdrop-filter);
+  backdrop-filter: var(--glass-backdrop-filter);
+>>>>>>> upstream
 }
 
 @utility alert-glass {
@@ -502,6 +525,7 @@ html[data-glass-solid] {
       color-mix(in srgb, var(--alert-glass-tint) 4%, transparent)
     ),
     color-mix(in srgb, var(--background) var(--glass-opacity), transparent) !important;
+<<<<<<< tempo
   -webkit-backdrop-filter: var(--glass-backdrop);
   backdrop-filter: var(--glass-backdrop);
   box-shadow:
@@ -512,6 +536,10 @@ html[data-glass-solid] {
   &[data-variant="default"] {
     border-color: var(--glass-specular-edge);
   }
+=======
+  -webkit-backdrop-filter: var(--glass-backdrop-filter);
+  backdrop-filter: var(--glass-backdrop-filter);
+>>>>>>> upstream
 
   &[data-variant="error"] {
     --alert-glass-tint: var(--destructive);
@@ -550,6 +578,7 @@ html[data-glass-solid] {
 }
 
 @utility dialog-glass {
+<<<<<<< tempo
   background:
     var(--glass-tint-sheen), color-mix(in srgb, var(--background) var(--glass-opacity), transparent);
   -webkit-backdrop-filter: var(--glass-backdrop);
@@ -558,12 +587,30 @@ html[data-glass-solid] {
   box-shadow:
     inset 0 1px 0 var(--glass-specular-top),
     var(--shadow-liquid-glass-elevated);
+=======
+  background: color-mix(in srgb, var(--background) var(--glass-opacity), transparent);
+  -webkit-backdrop-filter: var(--glass-backdrop-filter);
+  backdrop-filter: var(--glass-backdrop-filter);
+  border-color: color-mix(in srgb, var(--contrast-foreground) 10%, transparent);
+  box-shadow: 0 24px 64px -24px rgb(0 0 0 / 65%);
+
+  @variant dark {
+    border-color: color-mix(in srgb, var(--color-white) 8%, transparent);
+    box-shadow:
+      inset 0 1px rgb(255 255 255 / 4%),
+      0 24px 72px -20px rgb(0 0 0 / 90%);
+  }
+
+  @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+    background: var(--popover) !important;
+  }
+>>>>>>> upstream
 }
 
 @utility dialog-backdrop {
   background: color-mix(in srgb, var(--background) 60%, transparent);
-  -webkit-backdrop-filter: blur(4px);
-  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: var(--dialog-backdrop-filter);
+  backdrop-filter: var(--dialog-backdrop-filter);
 
   @variant dark {
     background: color-mix(in srgb, var(--background) 64%, transparent);
@@ -577,6 +624,7 @@ html[data-glass-solid] {
 }
 
 @utility dropdown-glass {
+<<<<<<< tempo
   background:
     var(--glass-tint-sheen),
     color-mix(
@@ -590,6 +638,20 @@ html[data-glass-solid] {
   box-shadow:
     inset 0 1px 0 var(--glass-specular-top),
     var(--shadow-liquid-glass-elevated);
+=======
+  background: color-mix(
+    in srgb,
+    var(--popover) 18%,
+    color-mix(in srgb, var(--popover) var(--glass-opacity), transparent)
+  );
+  -webkit-backdrop-filter: var(--glass-backdrop-filter);
+  backdrop-filter: var(--glass-backdrop-filter);
+  border: 1px solid color-mix(in srgb, var(--contrast-foreground) 10%, transparent);
+
+  @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+    background: var(--popover) !important;
+  }
+>>>>>>> upstream
 }
 
 @utility topbar-scroll-fade {
