@@ -7592,10 +7592,13 @@ describe("AcpAdapterV2", () => {
       if (createTerminal === undefined || readTerminalOutput === undefined) {
         return yield* Effect.die("ACP runtime must register terminal handlers");
       }
+<<<<<<< tempo
       yield* runtime.events.pipe(
         Stream.filter((event) => event.type === "provider_turn.updated"),
         Stream.runHead,
       );
+=======
+>>>>>>> upstream
       // A foreground command the agent is running when the user presses Stop.
       const { terminalId } = yield* createTerminal(
         {
