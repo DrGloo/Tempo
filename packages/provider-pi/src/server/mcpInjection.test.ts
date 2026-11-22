@@ -4,7 +4,11 @@ import { EnvironmentId, ProviderInstanceId, ThreadId } from "@drgloo/contracts";
 import {
   TEMPO_MCP_BEARER_ENV,
   TEMPO_MCP_URL_ENV,
+<<<<<<< tempo
   TEMPO_PI_AUTO_MODE_ENV,
+=======
+  TEMPO_PI_RESUMED_STARTUP_ENV,
+>>>>>>> upstream
   TEMPO_PI_RUNTIME_MODE_ENV,
   TEMPO_PI_MCP_EXTENSION_PATH_ENV,
 } from "./mcpExtensionSource.ts";
@@ -73,10 +77,15 @@ describe("pi Tempo MCP injection", () => {
     assert.equal(launch.env[TEMPO_MCP_URL_ENV], "http://127.0.0.1:43123/mcp");
     assert.equal(launch.env[TEMPO_MCP_BEARER_ENV], "secret-pi-token");
     assert.equal(launch.env[TEMPO_PI_RUNTIME_MODE_ENV], "approval-required");
+<<<<<<< tempo
     assert.equal(
       launch.env[TEMPO_PI_MCP_EXTENSION_PATH_ENV],
       "/tmp/cache/pi-tempo-mcp-extension.ts",
     );
+=======
+    assert.equal(launch.env[TEMPO_PI_MCP_EXTENSION_PATH_ENV], "/tmp/cache/pi-tempo-mcp-extension.ts");
+    assert.isUndefined(launch.env[TEMPO_PI_RESUMED_STARTUP_ENV]);
+>>>>>>> upstream
 
     const permissionOnly = buildPiRpcLaunch({
       launchArgs: [],
@@ -87,17 +96,21 @@ describe("pi Tempo MCP injection", () => {
       },
       mcpSession: undefined,
       extensionPath: "/tmp/cache/pi-tempo-mcp-extension.ts",
+      sessionPath: "/fake/persisted.jsonl",
       runtimeMode: "auto-accept-edits",
     });
     assert.deepEqual(permissionOnly.args, [
       "--mode",
       "rpc",
+      "--session",
+      "/fake/persisted.jsonl",
       "--extension",
       "/tmp/cache/pi-tempo-mcp-extension.ts",
     ]);
     assert.isUndefined(permissionOnly.env[TEMPO_MCP_URL_ENV]);
     assert.isUndefined(permissionOnly.env[TEMPO_MCP_BEARER_ENV]);
     assert.equal(permissionOnly.env[TEMPO_PI_RUNTIME_MODE_ENV], "auto-accept-edits");
+    assert.equal(permissionOnly.env[TEMPO_PI_RESUMED_STARTUP_ENV], "1");
     assert.equal(
       permissionOnly.env[TEMPO_PI_MCP_EXTENSION_PATH_ENV],
       "/tmp/cache/pi-tempo-mcp-extension.ts",

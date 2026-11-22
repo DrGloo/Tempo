@@ -10,10 +10,18 @@ export const PI_TEMPO_MCP_EXTENSION_FILENAME = "pi-tempo-mcp-extension.ts";
 export const TEMPO_MCP_URL_ENV = "TEMPO_MCP_URL";
 export const TEMPO_MCP_BEARER_ENV = "TEMPO_MCP_BEARER_TOKEN";
 export const TEMPO_PI_RUNTIME_MODE_ENV = "TEMPO_PI_RUNTIME_MODE";
+<<<<<<< tempo
 /** Set to "1" for a thread in Auto, so its lead also gets the Auto team instructions. */
 export const TEMPO_PI_AUTO_MODE_ENV = "TEMPO_PI_AUTO_MODE";
 export const TEMPO_PI_MCP_EXTENSION_PATH_ENV = "TEMPO_PI_MCP_EXTENSION_PATH";
 export const PI_TEMPO_SERVICE_TIER_COMMAND = "tempo-service-tier";
+=======
+// Set when Tempo spawns Pi on an existing session, whose startup hooks act as a resume.
+export const TEMPO_PI_RESUMED_STARTUP_ENV = "TEMPO_PI_RESUMED_STARTUP";
+export const TEMPO_PI_MCP_EXTENSION_PATH_ENV = "TEMPO_PI_MCP_EXTENSION_PATH";
+export const PI_T3_SERVICE_TIER_COMMAND = "tempo-service-tier";
+export const PI_T3_ADMIT_COMMAND = "tempo-admit";
+>>>>>>> upstream
 
 // These tools trigger file-change approvals, bypassed by Auto-accept edits.
 export const PI_FILE_CHANGE_TOOLS = ["edit", "write"] as const;
@@ -28,12 +36,18 @@ import { Type } from "typebox";
 const URL_ENV = ${JSON.stringify(TEMPO_MCP_URL_ENV)};
 const TOKEN_ENV = ${JSON.stringify(TEMPO_MCP_BEARER_ENV)};
 const RUNTIME_MODE_ENV = ${JSON.stringify(TEMPO_PI_RUNTIME_MODE_ENV)};
+const RESUMED_STARTUP_ENV = ${JSON.stringify(TEMPO_PI_RESUMED_STARTUP_ENV)};
 const EXTENSION_PATH_ENV = ${JSON.stringify(TEMPO_PI_MCP_EXTENSION_PATH_ENV)};
 const ORCHESTRATION_INSTRUCTIONS = ${JSON.stringify(TEMPO_ORCHESTRATION_INSTRUCTIONS.trim())};
 const AUTO_MODE_ENV = ${JSON.stringify(TEMPO_PI_AUTO_MODE_ENV)};
 const AUTO_ORCHESTRATION_INSTRUCTIONS = ${JSON.stringify(TEMPO_AUTO_ORCHESTRATION_SECTION)};
 const PULL_REQUEST_LINKING_INSTRUCTIONS = ${JSON.stringify(PULL_REQUEST_LINKING_INSTRUCTIONS)};
+<<<<<<< tempo
 const SERVICE_TIER_COMMAND = ${JSON.stringify(PI_TEMPO_SERVICE_TIER_COMMAND)};
+=======
+const SERVICE_TIER_COMMAND = ${JSON.stringify(PI_T3_SERVICE_TIER_COMMAND)};
+const ADMIT_COMMAND = ${JSON.stringify(PI_T3_ADMIT_COMMAND)};
+>>>>>>> upstream
 const PROTOCOL = "2025-06-18";
 const READ_ONLY_TOOLS = new Set(["read", "grep", "find", "ls"]);
 const FILE_CHANGE_TOOLS = new Set(${JSON.stringify(PI_FILE_CHANGE_TOOLS)});
@@ -260,6 +274,30 @@ function createMcpClient(endpoint: string, token: string) {
 }
 
 export default async function tempoMcpExtension(pi: ExtensionAPI) {
+  // A resumed session's hooks can start a run before Tempo owns the thread or applies its model.
+  // Hold every run before its first model call until Tempo admits it from an owned turn. CLI
+  // extensions load first, so this gate closes before other session_start hooks run.
+  let admission: { readonly opened: Promise<void>; readonly open: () => void } | undefined;
+  pi.on("session_start", (event) => {
+    // Pi can emit resume twice for one switch; a replaced gate would strand runs held on the first.
+    const resumed =
+      event.reason === "resume" || (event.reason === "startup" && env(RESUMED_STARTUP_ENV) === "1");
+    if (!resumed || admission !== undefined) return;
+    let open = () => {};
+    const opened = new Promise<void>((resolve) => (open = resolve));
+    admission = { opened, open };
+  });
+  pi.on("before_agent_start", async () => {
+    await admission?.opened;
+  });
+  pi.registerCommand(ADMIT_COMMAND, {
+    description: "Release runs Tempo held until it owned the resumed session",
+    handler: async () => {
+      admission?.open();
+      admission = undefined;
+    },
+  });
+
   // RPC has no trust prompt, so Pi skips an untrusted folder's protected resources. Session
   // replacement reruns this factory without project_trust, and Tempo drops notices outside a turn,
   // so check each session's first turn. An explicit --no-approve is deliberate and stays quiet.
