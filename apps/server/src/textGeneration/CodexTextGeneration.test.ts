@@ -608,6 +608,7 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
   );
 
 <<<<<<< tempo
+<<<<<<< tempo
   it.effect("never lets the helper request access outside the read-only sandbox", () =>
     withFakeCodexEnv(
       {
@@ -623,11 +624,19 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
         environment: { TEMPO_CODEX_LAUNCH_ARGS: "--config 'approval_policy=\"on-request\"'" },
         requireApprovalPolicy: "never",
 >>>>>>> upstream
+=======
+  it.effect("keeps the user's notify command off", () =>
+    withFakeCodexEnv(
+      {
+        output: JSON.stringify({ title: "Quiet title" }),
+        requireArg: "--config notify=[]",
+>>>>>>> upstream
       },
       (textGeneration) =>
         Effect.gen(function* () {
           const result = yield* textGeneration.generateThreadTitle({
             cwd: process.cwd(),
+<<<<<<< tempo
 <<<<<<< tempo
             message: "Fix the bug, commit and push",
             modelSelection: DEFAULT_TEST_MODEL_SELECTION,
@@ -638,6 +647,12 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
             modelSelection: DEFAULT_TEST_MODEL_SELECTION,
           });
           expect(result.title).toBe("Remove default shapes");
+>>>>>>> upstream
+=======
+            message: "Describe this change",
+            modelSelection: DEFAULT_TEST_MODEL_SELECTION,
+          });
+          expect(result.title).toBe("Quiet title");
 >>>>>>> upstream
         }),
     ),
