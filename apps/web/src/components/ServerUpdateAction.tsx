@@ -38,6 +38,7 @@ import { useServerConfigs } from "~/state/entities";
 import { useManagedPolicy } from "~/state/managedPolicy";
 import { environmentPresentations } from "~/state/presentation";
 import { ManagedControl } from "./ManagedPolicy";
+import { serverUpdatePermissionDenial } from "./ServerUpdateAction.logic";
 import { manualServerUpdateCommand } from "~/versionSkew";
 import { crossesReleaseTrack } from "@drgloo/shared/cliRelease";
 import { Button } from "./ui/button";
@@ -139,10 +140,19 @@ export function useServerUpdate() {
       }
       return { status: "failed", message: denial };
     }
-    if (
-      !canUpdateServer(appAtomRegistry.get(environmentSession.sessionStateAtom(environmentId))) ||
-      pendingUpdateEnvironmentIds.has(environmentId)
-    )
+    const sessionState = appAtomRegistry.get(environmentSession.sessionStateAtom(environmentId));
+    const permissionDenial = serverUpdatePermissionDenial(sessionState, serverLabel);
+    if (permissionDenial !== undefined) {
+      if (!quiet) {
+        toastManager.add({
+          type: "error",
+          title: m(msg("{serverLabel} not updated", { serverLabel })),
+          description: permissionDenial,
+        });
+      }
+      return { status: "failed", message: permissionDenial };
+    }
+    if (!canUpdateServer(sessionState) || pendingUpdateEnvironmentIds.has(environmentId))
       return { status: "skipped" };
     pendingUpdateEnvironmentIds.add(environmentId);
     const result = await updateServer({
@@ -303,7 +313,9 @@ export function ServerUpdateAction({
   const isDesktopAppUpdate = selfUpdate === "desktop-managed";
   const serverVersion = useServerConfigs().get(environmentId)?.environment.serverVersion;
   const sessionStateAtom = environmentSession.sessionStateAtom(environmentId);
-  const canUpdate = useAtomValue(sessionStateAtom, canUpdateServer);
+  const sessionState = useAtomValue(sessionStateAtom);
+  const canUpdate = canUpdateServer(sessionState);
+  const permissionDenial = serverUpdatePermissionDenial(sessionState, serverLabel, messages);
   const updatesDenial = managedUpdatesDenial(useManagedPolicy(environmentId), messages);
   const update = useServerUpdate();
   const updatesInstall =
@@ -400,6 +412,17 @@ export function ServerUpdateAction({
 
   const manualCommand =
     selfUpdate === null ? manualServerUpdateCommand(targetVersion, installation) : null;
+  if (manualCommand === null && permissionDenial !== undefined) {
+    return appearance === "icon" ? (
+      <ManagedControl reason={permissionDenial}>
+        <Button size="icon-xs" variant="ghost-muted" aria-label={permissionDenial} disabled>
+          <CircleArrowUpIcon className="size-3.5" />
+        </Button>
+      </ManagedControl>
+    ) : (
+      <span className="text-muted-foreground text-xs">{permissionDenial}</span>
+    );
+  }
   const actionLabel =
     manualCommand !== null
       ? updatesInstall
@@ -483,7 +506,9 @@ export function OutdatedServerUpdateAction({
     toastManager.add({
       type: "success",
       title: m(msg("{serverLabel} updated", { serverLabel })),
-      description: m(msg("Reconnected on tempo@{version}.", { version: result.value.targetVersion })),
+      description: m(
+        msg("Reconnected on tempo@{version}.", { version: result.value.targetVersion }),
+      ),
     });
   };
   if (fromVersion !== undefined && crossesReleaseTrack(fromVersion, targetVersion)) {

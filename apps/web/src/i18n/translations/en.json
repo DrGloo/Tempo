@@ -2373,6 +2373,7 @@
   "5b0640ce2505c260": "Save your search, filters, and sort order on this device.",
   "4231c1d78f9753b8": "View name",
   "9eb2dbf6073def42": "Save",
+  "f2907f1e9c82d53c": "This device's connection to {serverLabel} can't update it. Pair this device with it again to allow updates.",
   "dbee351bab2cd123": "Downloading…",
   "ca48915197db99c8": "Restarting…",
   "f77699af2f516e56": "{serverLabel} not updated",
