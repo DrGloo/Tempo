@@ -10,15 +10,32 @@ const requireUndici = NodeModule.createRequire(import.meta.url);
 export const builtinFetchUsesHttp2 = (bundledUndiciVersion: string | undefined) =>
   Number.parseInt(bundledUndiciVersion ?? "", 10) >= 8;
 
-/** Preserves the EnvHttpProxyAgent installed by --use-env-proxy / NODE_USE_ENV_PROXY. */
-export function installHttp1FetchDispatcher(): void {
+type ProxyEnv = Readonly<Record<string, string | undefined>>;
+
+const PROXY_VARIABLES = ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"];
+
+const proxyConfigured = (env: ProxyEnv) =>
+  PROXY_VARIABLES.some((name) => (env[name]?.trim() ?? "") !== "");
+
+const optionalProxy = (key: "httpProxy" | "httpsProxy", value: string | undefined) =>
+  value === undefined || value.trim() === "" ? {} : { [key]: value };
+
+/**
+ * Keeps the EnvHttpProxyAgent installed by --use-env-proxy / NODE_USE_ENV_PROXY, and installs one
+ * when only a proxy variable is set. Loopback always goes direct: local providers listen there.
+ */
+export function installHttp1FetchDispatcher(env: ProxyEnv = process.env): void {
   const undici = requireUndici("undici") as typeof Undici;
   // Node's agent comes from its internal undici copy, so `instanceof` against the npm class is false.
-  const usesEnvProxy = undici.getGlobalDispatcher().constructor.name === "EnvHttpProxyAgent";
+  const usesEnvProxy =
+    undici.getGlobalDispatcher().constructor.name === "EnvHttpProxyAgent" || proxyConfigured(env);
   undici.setGlobalDispatcher(
     usesEnvProxy
       ? new undici.EnvHttpProxyAgent({
           allowH2: false,
+          ...optionalProxy("httpProxy", env.HTTP_PROXY ?? env.http_proxy),
+          ...optionalProxy("httpsProxy", env.HTTPS_PROXY ?? env.https_proxy),
+          noProxy: [env.NO_PROXY ?? env.no_proxy ?? "", "localhost", "127.0.0.1", "::1"].join(","),
           // ProxyAgent's connector forces h2 and ignores allowH2; replace it for HTTPS proxies.
           clientFactory: (origin) => new undici.Pool(origin, { allowH2: false }),
         })
@@ -26,9 +43,17 @@ export function installHttp1FetchDispatcher(): void {
   );
 }
 
-/** Avoids uncaught idle-timeout errors on h2 streams (https://github.com/nodejs/undici/issues/5936). */
-export function keepOutboundFetchOnHttp1(): void {
-  if (builtinFetchUsesHttp2(process.versions.undici)) installHttp1FetchDispatcher();
+/**
+ * Avoids uncaught idle-timeout errors on h2 streams (https://github.com/nodejs/undici/issues/5936),
+ * and honors HTTPS_PROXY / HTTP_PROXY, which Node's fetch ignores without NODE_USE_ENV_PROXY.
+ */
+export function configureOutboundFetch(
+  env: ProxyEnv = process.env,
+  bundledUndiciVersion = process.versions.undici,
+): void {
+  if (builtinFetchUsesHttp2(bundledUndiciVersion) || proxyConfigured(env)) {
+    installHttp1FetchDispatcher(env);
+  }
 }
 
 // @types/node does not declare setTypeOfService yet.
