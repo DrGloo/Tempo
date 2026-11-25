@@ -148,7 +148,7 @@ export const makeDiscovery = Effect.gen(function* () {
       let fj = yield* probeLogin(login);
       // The likeliest login is asked first; a stale login on another server must not hide the rest.
       for (const other of logins) {
-        if (fj.status !== "available" || fj.auth.status !== "unauthenticated") break;
+        if (fj.status !== "available" || fj.auth.status === "authenticated") break;
         if (other === preferred) continue;
         const next = yield* probeLogin(other);
         if (next.auth.status === "authenticated") {
