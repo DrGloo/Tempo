@@ -258,9 +258,13 @@ it.effect("falls back to a non-origin remote when origin is not configured", () 
 );
 
 it.effect.each([
-  ["no integration claims it", "github", "github"],
-  ["an integration claims it", "self-hosted.example.test", "gitlab"],
-] as const)("prefers an origin on an unrecognized host only when %s", ([_, signedInTo, expected]) =>
+  [
+    "uses a recognized remote when no integration claims an unrecognized origin",
+    "github",
+    "github",
+  ],
+  ["keeps an unrecognized origin that an integration claims", "self-hosted.example.test", "gitlab"],
+] as const)("%s", ([_, signedInTo, expected]) =>
   Effect.gen(function* () {
     const registry = yield* makeRegistry({
       remotes: [
