@@ -1,15 +1,17 @@
-import { CommandId } from "@drgloo/contracts";
+import { CommandId, type OrchestrationV2DomainEvent } from "@drgloo/contracts";
 import { randomUuidV4 } from "@drgloo/provider-core/server/randomUuid";
 import * as KeyedLock from "@drgloo/shared/KeyedLock";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as VcsStatusBroadcaster from "../vcs/VcsStatusBroadcaster.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
+import * as ProjectStore from "./ProjectStore.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 
 export const makeReconcile = Effect.gen(function* () {
@@ -68,10 +70,59 @@ export const makeReconcile = Effect.gen(function* () {
   });
 });
 
+const ENDED_RUN_STATUSES: ReadonlySet<string> = new Set([
+  "completed",
+  "interrupted",
+  "failed",
+  "cancelled",
+]);
+
+/**
+ * Project-folder threads share a checkout, so a branch change there is not every thread's.
+ * When a turn ends, the thread that ran it adopts the folder's branch: its agent worked there.
+ */
+const makeFollowProjectFolderBranch = Effect.gen(function* () {
+  const threads = yield* ThreadManagement.ThreadManagementService;
+  const git = yield* GitWorkflowService.GitWorkflowService;
+  const projects = yield* ProjectStore.ProjectStoreV2;
+  return Effect.fn("WorktreeBranchSync.followProjectFolderBranch")(function* (
+    event: OrchestrationV2DomainEvent,
+  ) {
+    if (event.type !== "run.updated" || !ENDED_RUN_STATUSES.has(event.payload.status)) return;
+    const thread = yield* threads.getThreadShell(event.threadId);
+    if (thread === null || thread.worktreePath !== null || thread.branch === null) return;
+    if (thread.activeRunId !== null && thread.activeRunId !== event.payload.id) return;
+    const project = yield* projects.getShell(thread.projectId);
+    if (Option.isNone(project)) return;
+    const branch = yield* git.currentBranch(project.value.workspaceRoot);
+    if (branch === null || branch === thread.branch) return;
+    yield* threads
+      .dispatch({
+        type: "thread.metadata.update",
+        commandId: CommandId.make(yield* randomUuidV4),
+        threadId: thread.id,
+        branch,
+        expectedBranch: thread.branch,
+        expectedWorktreePath: null,
+      })
+      .pipe(
+        Effect.catchTags({
+          OrchestratorDispatchError: (cause) =>
+            Effect.logWarning("Project folder branch update was rejected", {
+              threadId: thread.id,
+              cause,
+            }),
+        }),
+      );
+  });
+});
+
 export const layer = Layer.effectDiscard(
   Effect.gen(function* () {
     const broadcaster = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
     const reconcile = yield* makeReconcile;
+    const followProjectFolderBranch = yield* makeFollowProjectFolderBranch;
+    const threads = yield* ThreadManagement.ThreadManagementService;
     // Each update waits on its thread's lock, so a busy thread delays only its own worktree.
     const worktrees = yield* KeyedLock.makeRunner<string>();
     yield* forkParked(
@@ -82,6 +133,18 @@ export const layer = Layer.effectDiscard(
             Effect.catchCause((cause) =>
               Effect.logWarning("Failed to reconcile worktree branch", { cwd: input.cwd, cause }),
             ),
+          ),
+        ),
+      ),
+    );
+    yield* forkParked(
+      Stream.runForEach(threads.streamDomainEvents, (event) =>
+        followProjectFolderBranch(event).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Failed to follow the project folder's branch", {
+              threadId: event.threadId,
+              cause,
+            }),
           ),
         ),
       ),
