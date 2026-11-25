@@ -3,7 +3,7 @@ import type { Messages } from "./en";
 export const zh: Messages = {
   layout: {
     defaultTitle: "Tempo",
-    defaultDescription: "Tempo：面向编程智能体的开源控制中心。",
+    defaultDescription: "Tempo：面向编程智能体的本地优先控制中心。",
     socialImageAlt:
       "黑色背景上的 Tempo 标志和名称。",
     homeLabel: "Tempo 首页",
@@ -14,9 +14,9 @@ export const zh: Messages = {
     security: "安全",
   },
   home: {
-    title: "Tempo | 面向编程智能体的开源控制中心",
-    description: "Tempo：面向编程智能体的开源控制中心。",
-    heroTitle: ["开源的", "编程智能体", "控制中心。"],
+    title: "Tempo | 面向编程智能体的本地优先控制中心",
+    description: "Tempo：面向编程智能体的本地优先控制中心。",
+    heroTitle: ["本地优先的", "编程智能体", "控制中心。"],
     heroSub:
       "在同一个界面里调度 Claude Code、Codex、Antigravity、OpenCode、Cursor 和 Grok。用你自己的订阅。整个项目都可以 fork。",
     downloadForMac: "下载 macOS 版",
@@ -56,7 +56,7 @@ export const zh: Messages = {
     forkOnGithub: "在 GitHub 上 fork",
     browseSource: "浏览源码",
     ctaTitle: "终端配不上你的智能体。",
-    ctaSub: "Tempo 免费、开源、速度快。安装它，接入你已经订阅的智能体，然后让它们开工。",
+    ctaSub: "Tempo 免费、本地优先、速度快。安装它，接入你已经订阅的智能体，然后让它们开工。",
     otherPlatforms: "其他平台",
   },
   download: {

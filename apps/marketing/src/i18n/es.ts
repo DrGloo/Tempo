@@ -4,7 +4,7 @@ export const es: Messages = {
   layout: {
     defaultTitle: "Tempo",
     defaultDescription:
-      "Tempo. El panel de control de código abierto para agentes de programación.",
+      "Tempo. El panel de control local para agentes de programación.",
     socialImageAlt:
       "El logotipo y el nombre de Tempo sobre fondo negro.",
     homeLabel: "Inicio de Tempo",
@@ -15,9 +15,9 @@ export const es: Messages = {
     security: "Seguridad",
   },
   home: {
-    title: "Tempo | El panel de control de código abierto para agentes de programación",
-    description: "Tempo. El panel de control de código abierto para agentes de programación.",
-    heroTitle: ["El panel de control", "de código abierto", "para agentes de código."],
+    title: "Tempo | El panel de control local para agentes de programación",
+    description: "Tempo. El panel de control local para agentes de programación.",
+    heroTitle: ["El panel de control", "local", "para agentes de código."],
     heroSub:
       "Orquesta Claude Code, Codex, Antigravity, OpenCode, Cursor y Grok desde un solo lugar. Usa tu propia suscripción. Haz un fork del proyecto entero.",
     downloadForMac: "Descargar para macOS",
@@ -59,7 +59,7 @@ export const es: Messages = {
     browseSource: "Ver el código",
     ctaTitle: "Tus agentes merecen algo mejor que una terminal.",
     ctaSub:
-      "Tempo es gratis, de código abierto y rápido. Instálalo, conecta la herramienta que ya pagas y deja que tus agentes se pongan a trabajar.",
+      "Tempo es gratis, local y rápido. Instálalo, conecta la herramienta que ya pagas y deja que tus agentes se pongan a trabajar.",
     otherPlatforms: "Otras plataformas",
   },
   download: {

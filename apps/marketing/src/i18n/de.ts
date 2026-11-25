@@ -3,7 +3,7 @@ import type { Messages } from "./en";
 export const de: Messages = {
   layout: {
     defaultTitle: "Tempo",
-    defaultDescription: "Tempo. Die Open-Source-Steuerzentrale für Coding-Agenten.",
+    defaultDescription: "Tempo. Die lokale Steuerzentrale für Coding-Agenten.",
     socialImageAlt:
       "Logo und Name von Tempo auf schwarzem Hintergrund.",
     homeLabel: "Startseite von Tempo",
@@ -14,9 +14,9 @@ export const de: Messages = {
     security: "Sicherheit",
   },
   home: {
-    title: "Tempo | Die Open-Source-Steuerzentrale für Coding-Agenten",
-    description: "Tempo. Die Open-Source-Steuerzentrale für Coding-Agenten.",
-    heroTitle: ["Die Open-Source-", "Steuerzentrale", "für Coding-Agenten."],
+    title: "Tempo | Die lokale Steuerzentrale für Coding-Agenten",
+    description: "Tempo. Die lokale Steuerzentrale für Coding-Agenten.",
+    heroTitle: ["Die lokale", "Steuerzentrale", "für Coding-Agenten."],
     heroSub:
       "Steuere Claude Code, Codex, Antigravity, OpenCode, Cursor und Grok von einer Oberfläche aus. Nutze dein eigenes Abo. Forke das ganze Ding.",
     downloadForMac: "Für macOS herunterladen",
@@ -61,7 +61,7 @@ export const de: Messages = {
     browseSource: "Quellcode ansehen",
     ctaTitle: "Deine Agenten verdienen Besseres als ein Terminal.",
     ctaSub:
-      "Tempo ist kostenlos, Open Source und schnell. Installier es, verbinde die Agenten, für die du schon zahlst, und lass sie direkt loslegen.",
+      "Tempo ist kostenlos, lokal und schnell. Installier es, verbinde die Agenten, für die du schon zahlst, und lass sie direkt loslegen.",
     otherPlatforms: "Andere Plattformen",
   },
   download: {

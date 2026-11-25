@@ -3,7 +3,7 @@ import type { Messages } from "./en";
 export const ja: Messages = {
   layout: {
     defaultTitle: "Tempo",
-    defaultDescription: "Tempo。オープンソースのコーディングエージェント制御プレーン。",
+    defaultDescription: "Tempo。ローカルファーストのコーディングエージェント制御プレーン。",
     socialImageAlt:
       "黒い背景に Tempo のロゴと名前。",
     homeLabel: "Tempo ホーム",
@@ -14,9 +14,9 @@ export const ja: Messages = {
     security: "セキュリティ",
   },
   home: {
-    title: "Tempo | オープンソースのコーディングエージェント制御プレーン",
-    description: "Tempo。オープンソースのコーディングエージェント制御プレーン。",
-    heroTitle: ["オープンソースの", "コーディングエージェント", "制御プレーン。"],
+    title: "Tempo | ローカルファーストのコーディングエージェント制御プレーン",
+    description: "Tempo。ローカルファーストのコーディングエージェント制御プレーン。",
+    heroTitle: ["ローカルファーストの", "コーディングエージェント", "制御プレーン。"],
     heroSub:
       "Claude Code、Codex、Antigravity、OpenCode、Cursor、Grok をひとつの画面からオーケストレーション。サブスクリプションは手持ちのものをそのまま。まるごとフォークも自由です。",
     downloadForMac: "macOS 版をダウンロード",
@@ -61,7 +61,7 @@ export const ja: Messages = {
     browseSource: "ソースを見る",
     ctaTitle: "あなたのエージェントに、ターミナルよりふさわしい場所を。",
     ctaSub:
-      "Tempo は無料、オープンソースで、高速です。インストールしたら、お使いのハーネスをつなぐだけ。すぐに仕事に取り掛かれます。",
+      "Tempo は無料、ローカルファーストで、高速です。インストールしたら、お使いのハーネスをつなぐだけ。すぐに仕事に取り掛かれます。",
     otherPlatforms: "ほかのプラットフォーム",
   },
   download: {
