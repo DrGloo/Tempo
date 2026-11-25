@@ -14,8 +14,11 @@ import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Stream from "effect/Stream";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import * as VcsStatusBroadcaster from "../vcs/VcsStatusBroadcaster.ts";
@@ -152,7 +155,13 @@ it.effect(
     );
     return Effect.gen(function* () {
       yield* Layer.build(WorktreeBranchSync.layer);
-      yield* Deferred.await(drained);
+      // Bounded, so a layer that never reads run events fails instead of hanging the suite.
+      const waiting = yield* Deferred.await(drained).pipe(
+        Effect.timeoutOption("1 second"),
+        Effect.forkChild,
+      );
+      yield* TestClock.adjust("1 second");
+      assert.isTrue(Option.isSome(yield* Fiber.join(waiting)), "run events were never read");
       assert.deepEqual(
         commands.map((command) => {
           if (command.type !== "thread.metadata.update") throw new Error("Unexpected command");
