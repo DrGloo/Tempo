@@ -26,6 +26,7 @@ import {
 import * as AcpSessionRuntime from "@drgloo/provider-acp/server/AcpSessionRuntime";
 import {
   acpPermissionDisposition,
+  isAcpReadKind,
   unknownRecord,
   type AcpRuntimePolicy,
 } from "@drgloo/provider-acp/server/clientPolicy";
@@ -222,8 +223,11 @@ export function antigravityPermissionDisposition(
   ) {
     return "allow";
   }
-  // agy's Auto has already reviewed what it sends; the user decides unless the sandbox forbids it.
-  return policy.runtimeMode === "auto" ? "ask" : disposition;
+  // agy's Auto reviews the commands it sends but never reads, so reads keep the shared policy's answer.
+  if (policy.runtimeMode !== "auto" || isAcpReadKind(request.toolCall.kind ?? "other")) {
+    return disposition;
+  }
+  return "ask";
 }
 
 /** The runtime mode an Antigravity session mode grants; the inverse of `antigravityPermissionMode`. */
