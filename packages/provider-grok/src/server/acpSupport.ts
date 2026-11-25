@@ -33,6 +33,7 @@ interface GrokAcpRuntimeInput extends Omit<
 > {
   readonly grokSettings: GrokAcpRuntimeGrokSettings | null | undefined;
   readonly environment?: NodeJS.ProcessEnv;
+  readonly processEnvironment?: NodeJS.ProcessEnv;
   readonly runtimeMode?: RuntimeMode;
 }
 
@@ -57,18 +58,21 @@ export function grokAcpSpawnArgs(runtimeMode?: RuntimeMode): ReadonlyArray<strin
   }
 }
 
-function buildGrokAcpSpawnInput(
-  grokSettings: GrokAcpRuntimeGrokSettings | null | undefined,
-  cwd: string,
-  environment?: NodeJS.ProcessEnv,
-  runtimeMode?: RuntimeMode,
-): AcpSessionRuntime.AcpSpawnInput {
+export function buildGrokAcpSpawnInput(input: {
+  readonly grokSettings: GrokAcpRuntimeGrokSettings | null | undefined;
+  readonly cwd: string;
+  readonly environment?: NodeJS.ProcessEnv;
+  readonly processEnvironment?: NodeJS.ProcessEnv;
+  readonly runtimeMode?: RuntimeMode;
+}): AcpSessionRuntime.AcpSpawnInput {
   return {
-    command: grokSettings?.binaryPath || "grok",
-    args: [...grokAcpSpawnArgs(runtimeMode)],
-    cwd,
+    command: input.grokSettings?.binaryPath || "grok",
+    args: [...grokAcpSpawnArgs(input.runtimeMode)],
+    cwd: input.cwd,
     env: {
-      ...environment,
+      ...input.environment,
+      // Thread variables such as TEMPO_THREAD_ID; Grok's own MCP servers inherit them from here.
+      ...input.processEnvironment,
       [GROK_OAUTH2_REFERRER_ENV]: TEMPO_OAUTH_REFERRER,
     },
   };
@@ -129,15 +133,11 @@ export const makeGrokAcpRuntime = Effect.fn("GrokAcpSupport.makeGrokAcpRuntime")
   ChildProcessSpawner.ChildProcessSpawner | SecureRandom.SecureRandom | Scope.Scope
 > {
   const processGroupPlatform = yield* HostProcess.Platform.pipe(Effect.provide(NodeServices.layer));
+  const { processEnvironment: _processEnvironment, ...runtimeOptions } = input;
   const acpContext = yield* Layer.build(
     AcpSessionRuntime.layer({
-      ...input,
-      spawn: buildGrokAcpSpawnInput(
-        input.grokSettings,
-        input.cwd,
-        input.environment,
-        input.runtimeMode,
-      ),
+      ...runtimeOptions,
+      spawn: buildGrokAcpSpawnInput(input),
       authMethodId: resolveGrokAuthMethodId(input.environment),
       cancelMeta: { ...input.cancelMeta, ...GROK_ACP_CANCEL_META },
       initializeMeta: GROK_ACP_INITIALIZE_META,

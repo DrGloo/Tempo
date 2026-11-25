@@ -3,7 +3,11 @@ import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as EffectAcpErrors from "effect-acp/errors";
 
-import { applyGrokAcpModelSelection, grokAcpSpawnArgs } from "./acpSupport.ts";
+import {
+  applyGrokAcpModelSelection,
+  buildGrokAcpSpawnInput,
+  grokAcpSpawnArgs,
+} from "./acpSupport.ts";
 
 describe("grokAcpSpawnArgs", () => {
   it("inherits the Grok CLI config when no Tempo runtime mode is set", () => {
@@ -17,6 +21,22 @@ describe("grokAcpSpawnArgs", () => {
       "agent",
       "stdio",
     ]);
+  });
+});
+
+describe("buildGrokAcpSpawnInput", () => {
+  it("gives the Grok process, and the MCP servers it starts, the thread's variables", () => {
+    const spawn = buildGrokAcpSpawnInput({
+      grokSettings: null,
+      cwd: "/repo",
+      environment: { GROK_API_KEY: "key" },
+      processEnvironment: { TEMPO_THREAD_ID: "thread-1", GROK_OAUTH2_REFERRER: "other" },
+    });
+    expect(spawn.env).toEqual({
+      GROK_API_KEY: "key",
+      TEMPO_THREAD_ID: "thread-1",
+      GROK_OAUTH2_REFERRER: "tempo",
+    });
   });
 });
 
