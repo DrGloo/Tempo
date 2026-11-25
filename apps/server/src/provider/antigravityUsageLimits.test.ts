@@ -557,6 +557,38 @@ describe("Antigravity subscription limits", () => {
     }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
 
+  // regression: upstream #40101
+  it.effect("folds a workspace tier's windowless per-model buckets into one row per family", () =>
+    Effect.gen(function* () {
+      const { probe } = yield* fixture({
+        authMethod: "oauth-business",
+        summary: {
+          groups: [
+            {
+              displayName: "All Models",
+              buckets: [
+                { bucketId: "claude-opus-5-5-high", remainingFraction: 1 },
+                { bucketId: "claude-opus-5-5-low", remainingFraction: 0.75 },
+                {
+                  bucketId: "gemini-3.1-pro-high",
+                  displayName: "Gemini 3.1 Pro (High)",
+                  remainingFraction: 1,
+                },
+                { bucketId: "gemini-4-neon-xhigh", remainingFraction: 1 },
+              ],
+            },
+          ],
+        },
+      });
+      expect(
+        (yield* probe).windows.map(({ id, label, usedPercent }) => ({ id, label, usedPercent })),
+      ).toEqual([
+        { id: "claude-quota", label: "Claude · Quota", usedPercent: 25 },
+        { id: "gemini-quota", label: "Gemini · Quota", usedPercent: 0 },
+      ]);
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+  );
+
   it.effect("keeps one endpoint's quotas when the other fails", () =>
     Effect.gen(function* () {
       const { probe } = yield* fixture({
