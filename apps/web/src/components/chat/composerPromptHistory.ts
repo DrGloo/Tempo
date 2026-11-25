@@ -2,6 +2,8 @@ import { resolveUserMessagePresentation } from "@drgloo/client-runtime/user-mess
 import {
   EnvironmentContextRecord,
   type OrchestrationMessageContext,
+  type OrchestrationV2Run,
+  type RunId,
   ThreadContextRecord,
 } from "@drgloo/contracts";
 import {
@@ -21,7 +23,25 @@ const isEnvironmentContextRecord = Schema.is(EnvironmentContextRecord);
 type ComposerPromptHistoryMessage = Parameters<typeof resolveUserMessagePresentation>[0] & {
   readonly id: string;
   readonly context?: OrchestrationMessageContext | undefined;
+  readonly runId?: RunId | null;
 };
+
+/** The runs a thread's messages started, which say whether send added an "Ultrathink:" prefix. */
+export type ComposerPromptHistoryRuns = ReadonlyArray<
+  Pick<OrchestrationV2Run, "id" | "modelSelection">
+>;
+
+const ULTRATHINK_PREFIX = /^Ultrathink:\s*/i;
+
+/** Send prefixes the text when the selected effort is Ultrathink; a typed prefix has another effort. */
+function sentWithInjectedUltrathink(
+  message: Pick<ComposerPromptHistoryMessage, "runId">,
+  runs: ComposerPromptHistoryRuns,
+): boolean {
+  if (message.runId == null) return false;
+  const run = runs.find((candidate) => candidate.id === message.runId);
+  return run?.modelSelection.options?.some((option) => option.value === "ultrathink") === true;
+}
 
 /** Thread and machine mentions; the draft holds these records, so recall can restore their chips. */
 export interface ComposerPromptHistoryMentions {
@@ -90,16 +110,24 @@ function stripInlineTerminalLabels(prompt: string, headers: ReadonlyArray<string
 }
 
 /**
- * `legacyContext` marks text sent before context travelled as records, when send appended
- * these blocks to it; in a message that carries records they are text the user typed. An
- * "Ultrathink:" prefix is kept: it selects the effort the message was sent with.
+ * `legacyContext` marks text sent before messages recorded their context, when send appended
+ * these blocks to it; in a message that records context, even none, they are text the user
+ * typed. `injectedUltrathink` drops the prefix send added; a typed one is kept.
  */
 export function recallableComposerPrompt(
   messageText: string,
-  keptContextIds: ReadonlySet<string> = new Set(),
-  legacyContext = true,
+  {
+    keptContextIds = new Set(),
+    legacyContext = true,
+    injectedUltrathink = false,
+  }: {
+    readonly keptContextIds?: ReadonlySet<string>;
+    readonly legacyContext?: boolean;
+    readonly injectedUltrathink?: boolean;
+  } = {},
 ): string {
   let prompt = messageText.trim();
+  if (injectedUltrathink) prompt = prompt.replace(ULTRATHINK_PREFIX, "");
 
   while (legacyContext && prompt.length > 0) {
     const withoutReviewComments = stripTrailingReviewComments(prompt);
@@ -145,16 +173,19 @@ export function recallableComposerPrompt(
 
 /** A sent message's text as the composer can hold it, with the mention records its chips need. */
 export function recallComposerMessage(
-  message: Pick<ComposerPromptHistoryMessage, "text" | "context">,
+  message: Pick<ComposerPromptHistoryMessage, "text" | "context" | "runId">,
+  runs: ComposerPromptHistoryRuns = [],
 ): Pick<ComposerPromptHistoryEntry, "prompt" | "mentions"> {
   const records = message.context?.records ?? [];
   const threadRecords = records.filter(isThreadContextRecord);
   const environmentRecords = records.filter(isEnvironmentContextRecord);
-  const prompt = recallableComposerPrompt(
-    message.text,
-    new Set([...threadRecords, ...environmentRecords].map((record) => record.contextId)),
-    message.context === undefined,
-  );
+  const prompt = recallableComposerPrompt(message.text, {
+    keptContextIds: new Set(
+      [...threadRecords, ...environmentRecords].map((record) => record.contextId),
+    ),
+    legacyContext: message.context === undefined,
+    injectedUltrathink: sentWithInjectedUltrathink(message, runs),
+  });
   // A record whose chip is gone from the text would put the chip back when written to the draft.
   const referenced = new Set<string>(
     collectComposerContextReferences(prompt).map((reference) => reference.contextId),
@@ -170,13 +201,14 @@ export function recallComposerMessage(
 
 export function buildComposerPromptHistoryEntries(
   messages: ReadonlyArray<ComposerPromptHistoryMessage>,
+  runs: ComposerPromptHistoryRuns = [],
 ): ComposerPromptHistoryEntry[] {
   const entries: ComposerPromptHistoryEntry[] = [];
   for (const message of messages) {
     if (message.role !== "user") continue;
     // Automations and other agents send user-role messages; recall only what the user typed.
     if (resolveUserMessagePresentation(message).attribution !== null) continue;
-    const { prompt, mentions } = recallComposerMessage(message);
+    const { prompt, mentions } = recallComposerMessage(message, runs);
     if (prompt.length === 0) continue;
     const entry = { id: message.id, prompt, mentions };
     const previous = entries[entries.length - 1];

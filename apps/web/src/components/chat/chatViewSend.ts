@@ -48,7 +48,7 @@ import {
   waitForRevertedMessage,
 } from "../ChatView.logic";
 import { readPreparedConnection } from "../../state/session";
-import { recallComposerMessage } from "./composerPromptHistory";
+import { type ComposerPromptHistoryRuns, recallComposerMessage } from "./composerPromptHistory";
 
 // Kept per route so a send in flight, and the multiple-model selections, survive
 // ChatView remounting while the user navigates.
@@ -167,6 +167,7 @@ export async function startFanoutThread(input: {
  */
 export async function rewindToMessage(input: {
   readonly message: ChatMessage;
+  readonly runs: ComposerPromptHistoryRuns;
   readonly environmentId: EnvironmentId;
   readonly routeThreadRef: ScopedThreadRef;
   readonly threadId: ThreadId;
@@ -250,7 +251,7 @@ export async function rewindToMessage(input: {
       });
     }
     const currentPrompt = store.getComposerDraft(draftTarget)?.prompt ?? "";
-    const { prompt: restoredPrompt, mentions } = recallComposerMessage(message);
+    const { prompt: restoredPrompt, mentions } = recallComposerMessage(message, input.runs);
     const nextPrompt =
       restoredPrompt.length === 0
         ? currentPrompt

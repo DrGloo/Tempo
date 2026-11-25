@@ -149,6 +149,7 @@ export function useTimelineRewind(input: TimelineRewindInput) {
     setThreadError(activeThread.id, null);
     const rewind = await rewindToMessage({
       message,
+      runs: serverProjection?.runs ?? [],
       environmentId,
       routeThreadRef,
       threadId: activeThread.id,

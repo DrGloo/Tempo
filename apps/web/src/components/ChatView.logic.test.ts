@@ -942,6 +942,7 @@ describe("waitForRevertedMessage", () => {
     ]).trim();
 
     const result = await rewindToMessage({
+      runs: projection.runs,
       message: {
         id: messageId,
         role: "user",
