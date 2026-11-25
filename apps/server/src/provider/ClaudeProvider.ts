@@ -1,6 +1,5 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- the SDK's spawn hook returns a Node child process.
 import * as NodeChildProcess from "node:child_process";
-import * as NodeCrypto from "node:crypto";
 
 import { resolveProviderProbeTimeoutMs } from "@drgloo/provider-core/server/snapshotProbe";
 import {
@@ -12,6 +11,7 @@ import {
   type ServerProviderResetCredits,
 } from "@drgloo/contracts";
 import * as Cause from "effect/Cause";
+import * as Digest from "effect/crypto/Digest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -680,7 +680,7 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
 ): Effect.fn.Return<
   ServerProviderDraft,
   never,
-  ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path
+  ChildProcessSpawner.ChildProcessSpawner | Digest.Digest | FileSystem.FileSystem | Path.Path
 > {
   const resolvedEnvironment = environment ?? process.env;
   const checkedAt = DateTime.formatIso(yield* DateTime.now);
@@ -941,7 +941,11 @@ const claudeCredentialStoreFingerprint = Effect.fn("claudeCredentialStoreFingerp
   const resolve = (dir: string) => path.resolve(expandHomePath(dir, home));
   const store = resolve(secureStorageDir);
   if (store === resolve(configDir)) return undefined;
-  return NodeCrypto.createHash("sha256").update(`claude-credential-store\0${store}`).digest("hex");
+  const hash = yield* (yield* Digest.Digest).digest(
+    Digest.sha256,
+    new TextEncoder().encode(`claude-credential-store\0${store}`),
+  );
+  return Array.from(hash, (byte) => byte.toString(16).padStart(2, "0")).join("");
 });
 
 const nowIso = Effect.map(DateTime.now, DateTime.formatIso);
