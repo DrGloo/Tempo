@@ -83,6 +83,17 @@ export const MuseSessionResult = Schema.Struct({
   ),
 });
 export const MuseTurnStartResult = Schema.Struct({ turnId: NonEmptyString });
+/** `task/list`: the session's running background workloads; `kind` and `status` stay open. */
+export const MuseTaskList = Schema.Struct({
+  tasks: Schema.Array(
+    Schema.Struct({
+      taskId: NonEmptyString,
+      kind: Schema.String,
+      status: Schema.String,
+      tool: Schema.optional(Schema.String),
+    }),
+  ),
+});
 
 export const MuseApproval = Schema.Struct({
   approvalId: NonEmptyString,
