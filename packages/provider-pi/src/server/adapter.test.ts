@@ -1196,6 +1196,51 @@ describe("PiAdapterV2", () => {
       }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
+  it.effect("marks a reply that ended Pi's message without tool calls as its final answer", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePi;
+      const { runtime, takeEvent } = yield* openRuntime(fake);
+      const providerThread = yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+      });
+      yield* startTurn(runtime, providerThread);
+      yield* fake.takeRequest("prompt");
+      yield* fake.emit({ type: "agent_start" });
+      const reply = (text: string, stopReason: string) =>
+        Effect.gen(function* () {
+          yield* fake.emit({ type: "message_start", message: { role: "assistant" } });
+          yield* fake.emit({
+            type: "message_update",
+            assistantMessageEvent: { type: "text_end", contentIndex: 0, content: text },
+          });
+          yield* fake.emit({ type: "message_end", message: { role: "assistant", stopReason } });
+        });
+      // A steer read after this answer continues the same run.
+      yield* reply("Answer to the first question", "stop");
+      yield* reply("Checking the steer", "toolUse");
+      yield* fake.emit({ type: "agent_settled" });
+      const phases = new Map<string, string | undefined>();
+      while (true) {
+        const event = yield* takeEvent(
+          (candidate) =>
+            candidate.type === "turn.terminal" ||
+            (candidate.type === "turn_item.updated" &&
+              candidate.turnItem.type === "assistant_message" &&
+              candidate.turnItem.status === "completed"),
+        );
+        if (event.type === "turn.terminal") break;
+        if (event.type === "turn_item.updated" && event.turnItem.type === "assistant_message") {
+          phases.set(event.turnItem.text, event.turnItem.phase);
+        }
+      }
+      assert.equal(phases.get("Answer to the first question"), "final_answer");
+      assert.isTrue(phases.has("Checking the steer"));
+      assert.isUndefined(phases.get("Checking the steer"));
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
   it.effect.each([false, true])(
     "serializes rollback fork hooks with native wake ownership, wake=%s",
     (nativeWake) =>

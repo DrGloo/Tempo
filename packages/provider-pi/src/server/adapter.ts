@@ -325,10 +325,12 @@ const PI_THINKING_LEVELS = new Set(["off", "minimal", "low", "medium", "high", "
 interface PiStreamItemState {
   readonly nativeItemId: string;
   readonly kind: "assistant_message" | "reasoning";
+  readonly messageOrdinal: number;
   text: string;
   completed: boolean;
   flushScheduled: boolean;
   published: boolean;
+  finalAnswer: boolean;
   readonly startedAt: DateTime.Utc;
 }
 
@@ -975,7 +977,10 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
           return yield* Effect.gen(function* () {
             // RPC responses bypass the pump. Reset after all earlier native notifications.
             if (
-              !(yield* Queue.offer(connection.events, { type: "tempo.extension_status_reset", reset }))
+              !(yield* Queue.offer(connection.events, {
+                type: "tempo.extension_status_reset",
+                reset,
+              }))
             )
               return yield* protocolError("Pi transport closed during status reset");
             yield* Deferred.await(reset.ready);
@@ -1275,6 +1280,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
                 messageId,
                 text: item.text,
                 streaming,
+                ...(item.finalAnswer ? { phase: "final_answer" as const } : {}),
               },
             });
             yield* emit({
@@ -1346,10 +1352,12 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         const item: PiStreamItemState = {
           nativeItemId,
           kind,
+          messageOrdinal: turn.messageOrdinal,
           text: "",
           completed: false,
           flushScheduled: false,
           published: false,
+          finalAnswer: false,
           startedAt,
         };
         turn.streamItems.set(nativeItemId, item);
@@ -1367,6 +1375,23 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             ? Effect.void
             : emitStreamItem(turn, item, false);
         });
+
+      const markFinalAnswer = (turn: ActivePiTurn) =>
+        Effect.forEach(
+          Array.from(turn.streamItems.values()).filter(
+            (item) =>
+              item.kind === "assistant_message" &&
+              item.messageOrdinal === turn.messageOrdinal &&
+              !item.finalAnswer,
+          ),
+          (item) => {
+            item.finalAnswer = true;
+            return item.completed && item.published
+              ? emitStreamItem(turn, item, false)
+              : Effect.void;
+          },
+          { discard: true },
+        );
 
       const completeOpenStreamItems = (turn: ActivePiTurn) =>
         Effect.forEach(
@@ -2411,6 +2436,11 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             if (turn === null) return;
             const message = event["message"];
             if (recordString(message, "role") !== "assistant") return;
+            // A message that stops without tool calls answers; a steer read after it continues the
+            // same run, so without the phase the answer would fold away with the later work.
+            if (recordString(message, "stopReason") === "stop") {
+              yield* markFinalAnswer(turn);
+            }
             yield* completeOpenStreamItems(turn);
             const reportedProvider = recordString(message, "provider");
             const reportedModelId = recordString(message, "model");
