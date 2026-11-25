@@ -69,7 +69,7 @@ Investigate with read-only actions and do not edit files or otherwise execute th
 
 export interface TempoAcpInstructionState {
   readonly interactionMode: ProviderInteractionMode;
-  readonly hasT3Mcp: boolean;
+  readonly hasTempoMcp: boolean;
   readonly hasDeviceTools: boolean;
 }
 
@@ -83,7 +83,7 @@ export function tempoAcpPromptWithInstructions(input: {
   if (input.prompt.trimStart().startsWith("/")) return input.prompt;
   if (
     input.previousState?.interactionMode === input.state.interactionMode &&
-    input.previousState.hasT3Mcp === input.state.hasT3Mcp &&
+    input.previousState.hasTempoMcp === input.state.hasTempoMcp &&
     input.previousState.hasDeviceTools === input.state.hasDeviceTools
   ) {
     return input.prompt;
@@ -92,7 +92,7 @@ export function tempoAcpPromptWithInstructions(input: {
     input.state.interactionMode === "plan"
       ? TEMPO_ACP_PLAN_MODE_INSTRUCTIONS
       : TEMPO_ACP_DEFAULT_MODE_INSTRUCTIONS,
-    ...(input.state.hasT3Mcp
+    ...(input.state.hasTempoMcp
       ? [
           TEMPO_BROWSER_TOOL_INSTRUCTIONS.trim(),
           ...(input.state.hasDeviceTools ? [TEMPO_DEVICE_TOOL_INSTRUCTIONS] : []),
@@ -109,14 +109,14 @@ const orchestrationInstructions = (hasDeviceTools: boolean) =>
     ? `${TEMPO_ORCHESTRATION_INSTRUCTIONS}\n${TEMPO_DEVICE_TOOL_INSTRUCTIONS}\n`
     : TEMPO_ORCHESTRATION_INSTRUCTIONS;
 
-function prependT3OrchestrationInstructions(prompt: string, instructions: string): string {
+function prependTempoOrchestrationInstructions(prompt: string, instructions: string): string {
   return `<tempo_orchestration_instructions>${instructions.trim()}</tempo_orchestration_instructions>\n\n<user_request>\n${prompt}\n</user_request>`;
 }
 
 /** For providers whose instructions ride on the prompt, so a compacted conversation loses them. */
 export function tempoOrchestrationPrompt(input: {
   readonly prompt: string;
-  readonly hasT3Mcp: boolean;
+  readonly hasTempoMcp: boolean;
   readonly hasDeviceTools: boolean;
   readonly orchestrationDelivered: boolean;
   readonly deviceInstructionsDelivered: boolean;
@@ -124,7 +124,7 @@ export function tempoOrchestrationPrompt(input: {
   readonly providerInstructions?: string;
   readonly providerInstructionsDelivered?: boolean;
 }): string {
-  if (!input.hasT3Mcp) return input.prompt;
+  if (!input.hasTempoMcp) return input.prompt;
   const instructions = [
     !input.orchestrationDelivered
       ? orchestrationInstructions(input.hasDeviceTools)
@@ -135,12 +135,12 @@ export function tempoOrchestrationPrompt(input: {
   ].flatMap((part) => (part === undefined ? [] : [part.trim()]));
   return instructions.length === 0
     ? input.prompt
-    : prependT3OrchestrationInstructions(input.prompt, instructions.join("\n\n"));
+    : prependTempoOrchestrationInstructions(input.prompt, instructions.join("\n\n"));
 }
 
 export function tempoOrchestrationSystemPrompt(
-  hasT3Mcp: boolean,
+  hasTempoMcp: boolean,
   hasDeviceTools: boolean,
 ): string | undefined {
-  return hasT3Mcp ? orchestrationInstructions(hasDeviceTools) : undefined;
+  return hasTempoMcp ? orchestrationInstructions(hasDeviceTools) : undefined;
 }

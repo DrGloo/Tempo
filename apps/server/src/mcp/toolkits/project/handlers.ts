@@ -37,7 +37,7 @@ import {
   resolveProjectSettings,
 } from "@drgloo/shared/projectSettings";
 import { resolveProjectScripts } from "@drgloo/shared/projectScripts";
-import { parseT3ProjectFile } from "@drgloo/shared/tempoProjectFile";
+import { parseTempoProjectFile } from "@drgloo/shared/tempoProjectFile";
 import { resolveRuntimeMode } from "../../delegatedTaskModes.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -124,7 +124,7 @@ const projectFileThreadEnvMode = Effect.fn("mcp.projectFileThreadEnvMode")(funct
   return resolveProjectFileBackedSetting(
     "defaultThreadEnvMode",
     null,
-    contents === null ? null : parseT3ProjectFile(contents),
+    contents === null ? null : parseTempoProjectFile(contents),
   ).value;
 });
 

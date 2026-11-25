@@ -248,7 +248,10 @@ const TEMPO_MCP_TOOLS: Readonly<Record<string, TempoMcpToolDefinition>> = {
     ["Hand off", "Handing off", "Handed off", "thread to a git worktree"],
     "worktree-handoff",
   ),
-  tempo_worktree_status: tool(["Get", "Getting", "Got", "thread worktree status"], "worktree-status"),
+  tempo_worktree_status: tool(
+    ["Get", "Getting", "Got", "thread worktree status"],
+    "worktree-status",
+  ),
   preview_status: tool(["Get", "Getting", "Got", "preview browser status"], "browser", "browser"),
   preview_open: tool(
     ["Open", "Opening", "Opened", "a page in the preview browser"],
@@ -368,7 +371,10 @@ const TEMPO_MCP_TOOLS: Readonly<Record<string, TempoMcpToolDefinition>> = {
     ["Cancel", "Canceling", "Requested cancellation of", "a queued run"],
     "queue-cancel",
   ),
-  tempo_queue_reorder: tool(["Reorder", "Reordering", "Reordered", "a queued run"], "queue-reorder"),
+  tempo_queue_reorder: tool(
+    ["Reorder", "Reordering", "Reordered", "a queued run"],
+    "queue-reorder",
+  ),
   tempo_queue_promote_to_steer: tool(
     ["Steer with", "Steering with", "Requested steering with", "a queued message"],
     "queue-steer",
@@ -377,7 +383,10 @@ const TEMPO_MCP_TOOLS: Readonly<Record<string, TempoMcpToolDefinition>> = {
     ["List", "Listing", "Listed", "pending questions"],
     "question-list",
   ),
-  tempo_pending_request_read: tool(["Read", "Reading", "Read", "pending questions"], "question-read"),
+  tempo_pending_request_read: tool(
+    ["Read", "Reading", "Read", "pending questions"],
+    "question-read",
+  ),
   tempo_pending_request_respond: tool(
     ["Answer", "Answering", "Answered", "pending questions"],
     "question-respond",
@@ -386,7 +395,10 @@ const TEMPO_MCP_TOOLS: Readonly<Record<string, TempoMcpToolDefinition>> = {
     ["Read", "Reading", "Read", "thread configuration"],
     "thread-configuration",
   ),
-  tempo_thread_configure: tool(["Use", "Using", "Used", "thread model settings"], "thread-configure"),
+  tempo_thread_configure: tool(
+    ["Use", "Using", "Used", "thread model settings"],
+    "thread-configure",
+  ),
   tempo_thread_transfer: tool(["Use", "Using", "Used", "thread transfers"], "thread-fork"),
   tempo_thread_fork: tool(["Fork", "Forking", "Requested a fork of", "this thread"], "thread-fork"),
   tempo_thread_merge_back: tool(
@@ -395,8 +407,14 @@ const TEMPO_MCP_TOOLS: Readonly<Record<string, TempoMcpToolDefinition>> = {
   ),
   tempo_thread_search: tool(["Search", "Searching", "Searched", "thread content"], "thread-search"),
   tempo_thread_transfers: tool(["Read", "Reading", "Read", "thread transfers"], "thread-transfers"),
-  tempo_thread_organize: tool(["Organize", "Organizing", "Organized", "a thread"], "thread-organize"),
-  tempo_thread_update: tool(["Update", "Updating", "Updated", "Tempo thread metadata"], "thread-update"),
+  tempo_thread_organize: tool(
+    ["Organize", "Organizing", "Organized", "a thread"],
+    "thread-organize",
+  ),
+  tempo_thread_update: tool(
+    ["Update", "Updating", "Updated", "Tempo thread metadata"],
+    "thread-update",
+  ),
   tempo_worktree_list: tool(["List", "Listing", "Listed", "workspace branches"], "worktree-list"),
   tempo_preview_list: tool(["List", "Listing", "Listed", "preview tabs"], "browser", "browser"),
   tempo_preview_close: tool(["Close", "Closing", "Closed", "a preview tab"], "browser", "browser"),
@@ -422,10 +440,16 @@ const TEMPO_MCP_TOOLS: Readonly<Record<string, TempoMcpToolDefinition>> = {
   ),
   tempo_theme_read: tool(["Read", "Reading", "Read", "themes"], "theme-read"),
   tempo_theme_set: tool(["Set", "Setting", "Set", "the theme"], "theme-set"),
-  tempo_thread_launch: tool(["Launch", "Launching", "Launched", "a project thread"], "thread-create"),
+  tempo_thread_launch: tool(
+    ["Launch", "Launching", "Launched", "a project thread"],
+    "thread-create",
+  ),
   tempo_project_list: tool(["List", "Listing", "Listed", "projects"], "project-list"),
   tempo_project_read: tool(["Read", "Reading", "Read", "a project"], "project-read"),
-  tempo_project_create: tool(["Register", "Registering", "Registered", "a project"], "project-create"),
+  tempo_project_create: tool(
+    ["Register", "Registering", "Registered", "a project"],
+    "project-create",
+  ),
   tempo_project_update: tool(["Update", "Updating", "Updated", "a project"], "project-update"),
   tempo_project_delete: tool(["Delete", "Deleting", "Deleted", "a project"], "project-delete"),
   tempo_project_clone: tool(["Clone", "Cloning", "Cloned", "a repository"], "project-clone"),
@@ -437,7 +461,10 @@ const TEMPO_MCP_TOOLS: Readonly<Record<string, TempoMcpToolDefinition>> = {
     ["Discard", "Discarding", "Discarded", "a pending attachment"],
     "attachment-discard",
   ),
-  tempo_thread_send_attachments: tool(["Send", "Sending", "Sent", "attachments"], "attachment-send"),
+  tempo_thread_send_attachments: tool(
+    ["Send", "Sending", "Sent", "attachments"],
+    "attachment-send",
+  ),
   html_preview: tool(["Preview", "Previewing", "Previewed", "an HTML page"], "html-preview"),
   html_render: tool(["Render", "Rendering", "Rendered", "an HTML page"], "html-render"),
   send_to_user: tool(["Send", "Sending", "Sent", "a message"], "send-to-user"),
@@ -445,7 +472,7 @@ const TEMPO_MCP_TOOLS: Readonly<Record<string, TempoMcpToolDefinition>> = {
 
 export const TEMPO_MCP_TOOL_NAMES: ReadonlySet<string> = new Set(Object.keys(TEMPO_MCP_TOOLS));
 
-function normalizeT3McpToolLabel(value: string): string {
+function normalizeTempoMcpToolLabel(value: string): string {
   return value.replace(/\s+(?:complete|completed)\s*$/i, "").trim();
 }
 
@@ -455,19 +482,19 @@ const toolNameCache = new Map<string, string | null>();
 const TOOL_NAME_CACHE_LIMIT = 10_000;
 const TOOL_NAME_CACHE_MAX_KEY_LENGTH = 256;
 
-function resolveT3McpToolName(value: string): string | null {
-  if (value.length > TOOL_NAME_CACHE_MAX_KEY_LENGTH) return parseT3McpToolName(value);
+function resolveTempoMcpToolName(value: string): string | null {
+  if (value.length > TOOL_NAME_CACHE_MAX_KEY_LENGTH) return parseTempoMcpToolName(value);
   const cached = toolNameCache.get(value);
   if (cached !== undefined) return cached;
-  const name = parseT3McpToolName(value);
+  const name = parseTempoMcpToolName(value);
   if (toolNameCache.size >= TOOL_NAME_CACHE_LIMIT) toolNameCache.clear();
   toolNameCache.set(value, name);
   return name;
 }
 
 // ACP tool prefixes vary; match loosely but require a known display-name entry.
-function parseT3McpToolName(value: string): string | null {
-  const label = normalizeT3McpToolLabel(value);
+function parseTempoMcpToolName(value: string): string | null {
+  const label = normalizeTempoMcpToolLabel(value);
   const mcpMatch = /^mcp__(?<server>.+?)__(?<tool>.+)$/i.exec(label);
   if (mcpMatch?.groups) {
     const { server, tool } = mcpMatch.groups;
@@ -498,8 +525,8 @@ function parseT3McpToolName(value: string): string | null {
   return longest;
 }
 
-export function resolveT3McpToolId(toolName: string | null | undefined): string | null {
-  const name = toolName == null ? null : resolveT3McpToolName(toolName);
+export function resolveTempoMcpToolId(toolName: string | null | undefined): string | null {
+  const name = toolName == null ? null : resolveTempoMcpToolName(toolName);
   return name !== null && Object.hasOwn(TEMPO_MCP_TOOLS, name) ? name : null;
 }
 
@@ -514,17 +541,19 @@ const ACTION_TOOLS: Readonly<Record<string, (action: string) => string | undefin
   tempo_queue: (action) => `tempo_queue_${action}`,
   tempo_pending_request: (action) => `tempo_pending_request_${action}`,
   tempo_thread_transfer: (action) =>
-    ({ fork: "tempo_thread_fork", merge_back: "tempo_thread_merge_back", status: "tempo_thread_transfers" })[
-      action
-    ],
+    ({
+      fork: "tempo_thread_fork",
+      merge_back: "tempo_thread_merge_back",
+      status: "tempo_thread_transfers",
+    })[action],
 };
 
 /** Pass the call's input so an action tool resolves to the labels and summary of its action. */
-export function resolveT3McpToolDefinition(
+export function resolveTempoMcpToolDefinition(
   toolName: string | null | undefined,
   input?: unknown,
 ): TempoMcpToolDefinition | null {
-  const name = toolName == null ? null : resolveT3McpToolName(toolName);
+  const name = toolName == null ? null : resolveTempoMcpToolName(toolName);
   if (name === null || !Object.hasOwn(TEMPO_MCP_TOOLS, name)) return null;
   const action = asSummaryInput(input)?.action;
   const actionTool = typeof action === "string" ? ACTION_TOOLS[name]?.(action) : undefined;
@@ -543,21 +572,21 @@ const ACTION_SUMMARIES: Readonly<
     scheduledTaskId === undefined ? "schedule-create" : "schedule-update",
 };
 
-export function resolveT3McpSummaryAction(
+export function resolveTempoMcpSummaryAction(
   toolName: string | null | undefined,
   input: unknown,
 ): TempoMcpToolSummaryAction | null {
-  const definition = resolveT3McpToolDefinition(toolName, input);
+  const definition = resolveTempoMcpToolDefinition(toolName, input);
   if (definition === null) return null;
-  const summarize = ACTION_SUMMARIES[resolveT3McpToolName(toolName!) ?? ""];
+  const summarize = ACTION_SUMMARIES[resolveTempoMcpToolName(toolName!) ?? ""];
   const fields = asSummaryInput(input);
   return (fields && summarize?.(fields)) ?? definition.summaryAction;
 }
 
-export function resolveT3McpToolPresentation(
+export function resolveTempoMcpToolPresentation(
   toolName: string | null | undefined,
   input?: unknown,
 ): TempoMcpToolPresentation | null {
-  const definition = resolveT3McpToolDefinition(toolName, input);
+  const definition = resolveTempoMcpToolDefinition(toolName, input);
   return definition === null ? null : { displayName: definition.displayName, logo: "tempo" };
 }

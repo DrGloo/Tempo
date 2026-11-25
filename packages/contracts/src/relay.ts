@@ -964,31 +964,31 @@ export const RelayOkResponse = Schema.Struct({
 });
 export type RelayOkResponse = typeof RelayOkResponse.Type;
 
-export const RelayT3ChatPlan = Schema.Literals(["free", "pro", "premier"]);
-export type RelayT3ChatPlan = typeof RelayT3ChatPlan.Type;
+export const RelayTempoChatPlan = Schema.Literals(["free", "pro", "premier"]);
+export type RelayTempoChatPlan = typeof RelayTempoChatPlan.Type;
 
 // A linked paid Tempo Chat plan raises the default managed tunnel cap.
 export const TEMPOCHAT_PLAN_TUNNEL_LIMITS = { pro: 10, premier: 100 } as const;
 
-export const RelayT3ChatLink = Schema.Struct({
+export const RelayTempoChatLink = Schema.Struct({
   email: Schema.String,
-  plan: RelayT3ChatPlan,
+  plan: RelayTempoChatPlan,
 });
-export type RelayT3ChatLink = typeof RelayT3ChatLink.Type;
+export type RelayTempoChatLink = typeof RelayTempoChatLink.Type;
 
-export const RelayT3ChatLinkResponse = Schema.Struct({
+export const RelayTempoChatLinkResponse = Schema.Struct({
   // False when this relay has no Tempo Chat secret, so clients hide the feature.
   available: Schema.Boolean,
-  link: Schema.NullOr(RelayT3ChatLink),
+  link: Schema.NullOr(RelayTempoChatLink),
   // A manual cap that replaces the plan's; Tempo Chat upgrades do not raise it.
   maxTunnelsOverride: Schema.optionalKey(Schema.Number),
 });
-export type RelayT3ChatLinkResponse = typeof RelayT3ChatLinkResponse.Type;
+export type RelayTempoChatLinkResponse = typeof RelayTempoChatLinkResponse.Type;
 
-export const RelayT3ChatLinkRequestResponse = Schema.Struct({
+export const RelayTempoChatLinkRequestResponse = Schema.Struct({
   url: TrimmedNonEmptyString,
 });
-export type RelayT3ChatLinkRequestResponse = typeof RelayT3ChatLinkRequestResponse.Type;
+export type RelayTempoChatLinkRequestResponse = typeof RelayTempoChatLinkRequestResponse.Type;
 
 export const RelayPublishResponse = Schema.Struct({
   ok: Schema.Boolean,
@@ -1134,17 +1134,17 @@ const RelayClientGroup = HttpApiGroup.make("client")
         OpenApi.Description,
         "Deletes the provisioned Cloudflare tunnel while keeping the environment link and its hostname reservation, so a later link re-provisions the tunnel under the same URL. Environments call this when they shut down; Cloudflare bills per provisioned tunnel, so idle tunnels should not outlive their environment.",
       ),
-    HttpApiEndpoint.get("getT3ChatLink", "/v1/client/tempochat-link", {
+    HttpApiEndpoint.get("getTempoChatLink", "/v1/client/tempochat-link", {
       headers: RelayBearerRequestHeaders,
-      success: RelayT3ChatLinkResponse,
+      success: RelayTempoChatLinkResponse,
       error: RelayAuthAndInternalErrors,
     }).annotate(OpenApi.Summary, "Get the linked Tempo Chat account"),
-    HttpApiEndpoint.post("createT3ChatLinkRequest", "/v1/client/tempochat-link-requests", {
+    HttpApiEndpoint.post("createTempoChatLinkRequest", "/v1/client/tempochat-link-requests", {
       headers: RelayBearerRequestHeaders,
-      success: RelayT3ChatLinkRequestResponse,
+      success: RelayTempoChatLinkRequestResponse,
       error: RelayAuthAndInternalErrors,
     }).annotate(OpenApi.Summary, "Start linking a Tempo Chat account"),
-    HttpApiEndpoint.delete("unlinkT3Chat", "/v1/client/tempochat-link", {
+    HttpApiEndpoint.delete("unlinkTempoChat", "/v1/client/tempochat-link", {
       headers: RelayBearerRequestHeaders,
       success: RelayOkResponse,
       error: RelayAuthAndInternalErrors,

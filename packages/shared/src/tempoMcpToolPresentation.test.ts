@@ -2,15 +2,15 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   TEMPO_MCP_TOOL_NAMES,
-  resolveT3McpSummaryAction,
-  resolveT3McpToolDefinition,
-  resolveT3McpToolPresentation,
+  resolveTempoMcpSummaryAction,
+  resolveTempoMcpToolDefinition,
+  resolveTempoMcpToolPresentation,
 } from "./tempoMcpToolPresentation.ts";
 
-describe("resolveT3McpToolPresentation", () => {
+describe("resolveTempoMcpToolPresentation", () => {
   it("recognizes every Tempo tool across provider prefixes and completion suffixes", () => {
     for (const tool of TEMPO_MCP_TOOL_NAMES) {
-      const presentation = resolveT3McpToolPresentation(tool);
+      const presentation = resolveTempoMcpToolPresentation(tool);
       for (const prefix of [
         "mcp__tempo__",
         "mcp__tempo__",
@@ -25,49 +25,49 @@ describe("resolveT3McpToolPresentation", () => {
         "Tempo ",
         "tempo · ",
       ]) {
-        expect(resolveT3McpToolPresentation(`${prefix}${tool} completed`), tool).toEqual(
+        expect(resolveTempoMcpToolPresentation(`${prefix}${tool} completed`), tool).toEqual(
           presentation,
         );
       }
-      expect(resolveT3McpToolPresentation(`mcp__another-server__${tool}`), tool).toBeNull();
+      expect(resolveTempoMcpToolPresentation(`mcp__another-server__${tool}`), tool).toBeNull();
     }
   });
 
   it("matches OpenCode 2's per-thread server names, whose thread ids hold underscores", () => {
     expect(
-      resolveT3McpToolPresentation("tempo-thread_opencode2-adapter_delegate_task")?.displayName,
+      resolveTempoMcpToolPresentation("tempo-thread_opencode2-adapter_delegate_task")?.displayName,
     ).toBe("Delegate a child task");
-    expect(resolveT3McpToolPresentation("tempo-thread_opencode2-adapter_not_a_tool")).toBeNull();
+    expect(resolveTempoMcpToolPresentation("tempo-thread_opencode2-adapter_not_a_tool")).toBeNull();
   });
 });
 
-describe("resolveT3McpToolDefinition", () => {
+describe("resolveTempoMcpToolDefinition", () => {
   it("labels an action tool call as the action it ran", () => {
     expect(
-      resolveT3McpToolDefinition("mcp__tempo__preview_act", { action: "type" })?.labels,
-    ).toEqual(resolveT3McpToolDefinition("preview_type")?.labels);
-    expect(resolveT3McpToolDefinition("tempo_thread_transfer", { action: "fork" })?.displayName).toBe(
-      resolveT3McpToolDefinition("tempo_thread_fork")?.displayName,
-    );
-    expect(resolveT3McpToolDefinition("preview_act", { action: "unknown" })?.labels[2]).toBe(
+      resolveTempoMcpToolDefinition("mcp__tempo__preview_act", { action: "type" })?.labels,
+    ).toEqual(resolveTempoMcpToolDefinition("preview_type")?.labels);
+    expect(
+      resolveTempoMcpToolDefinition("tempo_thread_transfer", { action: "fork" })?.displayName,
+    ).toBe(resolveTempoMcpToolDefinition("tempo_thread_fork")?.displayName);
+    expect(resolveTempoMcpToolDefinition("preview_act", { action: "unknown" })?.labels[2]).toBe(
       "Used",
     );
   });
 });
 
-describe("resolveT3McpSummaryAction", () => {
+describe("resolveTempoMcpSummaryAction", () => {
   it("summarizes an action tool by the action each call ran", () => {
-    expect(resolveT3McpSummaryAction("mcp__tempo__tempo_queue", { action: "list" })).toBe(
+    expect(resolveTempoMcpSummaryAction("mcp__tempo__tempo_queue", { action: "list" })).toBe(
       "queue-list",
     );
-    expect(resolveT3McpSummaryAction("tempo_queue", { action: "edit" })).toBe("queue-edit");
-    expect(resolveT3McpSummaryAction("tempo_thread_transfer", { action: "status" })).toBe(
+    expect(resolveTempoMcpSummaryAction("tempo_queue", { action: "edit" })).toBe("queue-edit");
+    expect(resolveTempoMcpSummaryAction("tempo_thread_transfer", { action: "status" })).toBe(
       "thread-transfers",
     );
-    expect(resolveT3McpSummaryAction("tempo_thread_configure", {})).toBe("thread-configuration");
-    expect(resolveT3McpSummaryAction("schedule_task", { scheduledTaskId: "task-1" })).toBe(
+    expect(resolveTempoMcpSummaryAction("tempo_thread_configure", {})).toBe("thread-configuration");
+    expect(resolveTempoMcpSummaryAction("schedule_task", { scheduledTaskId: "task-1" })).toBe(
       "schedule-update",
     );
-    expect(resolveT3McpSummaryAction("delegate_task", { task: "x" })).toBe("delegate");
+    expect(resolveTempoMcpSummaryAction("delegate_task", { task: "x" })).toBe("delegate");
   });
 });

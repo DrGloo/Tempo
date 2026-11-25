@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { summarizeT3ToolCalls, type TempoToolSummaryCall } from "./tempoToolSummary.ts";
+import { summarizeTempoToolCalls, type TempoToolSummaryCall } from "./tempoToolSummary.ts";
 
 function completed(input: unknown, output?: unknown): TempoToolSummaryCall {
   return { input, output, outcome: "completed" };
 }
 
-describe("summarizeT3ToolCalls", () => {
+describe("summarizeTempoToolCalls", () => {
   it("reads provider result envelopes without treating JSON in the message as result data", () => {
     const result = { messageId: "message-1", threadId: "actual-thread" };
     const json = JSON.stringify(result);
@@ -26,9 +26,9 @@ describe("summarizeT3ToolCalls", () => {
         output,
       ),
     );
-    expect(summarizeT3ToolCalls("thread-send", calls).label).toBe("Sent 1 message to 1 thread");
+    expect(summarizeTempoToolCalls("thread-send", calls).label).toBe("Sent 1 message to 1 thread");
     expect(
-      summarizeT3ToolCalls("thread-send", [
+      summarizeTempoToolCalls("thread-send", [
         completed({ toolName: "tempo_thread_send", args: { threadId: "input-thread" } }),
         completed({ threadId: "input-thread" }),
       ]).label,
@@ -38,45 +38,47 @@ describe("summarizeT3ToolCalls", () => {
   it("counts the pull requests batch link and unlink calls changed", () => {
     const urls = ["https://github.com/o/r/pull/1", "https://github.com/o/r/pull/1", "not-a-pr"];
     const links = completed({ urls }, { linkedCount: 1 });
-    expect(summarizeT3ToolCalls("link-pr", [links, completed({ number: 3 })]).label).toBe(
+    expect(summarizeTempoToolCalls("link-pr", [links, completed({ number: 3 })]).label).toBe(
       "Linked 2 pull requests",
     );
-    expect(summarizeT3ToolCalls("link-pr", [completed({ urls }, {})]).label).toBe(
+    expect(summarizeTempoToolCalls("link-pr", [completed({ urls }, {})]).label).toBe(
       "Linked pull requests",
     );
     const batch = completed({ states: ["merged"] }, { unlinkedCount: 2 });
-    expect(summarizeT3ToolCalls("unlink-pr", [batch, completed({ number: 3 })]).label).toBe(
+    expect(summarizeTempoToolCalls("unlink-pr", [batch, completed({ number: 3 })]).label).toBe(
       "Unlinked 3 pull requests",
     );
     const uncounted = completed({ states: ["merged"] }, { isError: false });
-    expect(summarizeT3ToolCalls("unlink-pr", [uncounted]).label).toBe("Unlinked pull requests");
+    expect(summarizeTempoToolCalls("unlink-pr", [uncounted]).label).toBe("Unlinked pull requests");
   });
 
   it("tells opened and merged pull requests from found ones and auto-merges", () => {
     const create = (created: boolean) => completed({ title: "t" }, { number: 1, created });
-    expect(summarizeT3ToolCalls("create-pr", [create(true)]).label).toBe("Opened 1 pull request");
-    expect(summarizeT3ToolCalls("create-pr", [create(false)]).label).toBe(
+    expect(summarizeTempoToolCalls("create-pr", [create(true)]).label).toBe(
+      "Opened 1 pull request",
+    );
+    expect(summarizeTempoToolCalls("create-pr", [create(false)]).label).toBe(
       "Found 1 open pull request",
     );
-    expect(summarizeT3ToolCalls("create-pr", [create(true), create(false)]).label).toBe(
+    expect(summarizeTempoToolCalls("create-pr", [create(true), create(false)]).label).toBe(
       "Opened 1 pull request, found 1 open",
     );
     const merge = (auto: boolean, state: string) => completed({ auto }, { number: 1, state });
-    expect(summarizeT3ToolCalls("merge-pr", [merge(false, "merged")]).label).toBe(
+    expect(summarizeTempoToolCalls("merge-pr", [merge(false, "merged")]).label).toBe(
       "Merged 1 pull request",
     );
-    expect(summarizeT3ToolCalls("merge-pr", [merge(false, "open")]).label).toBe(
+    expect(summarizeTempoToolCalls("merge-pr", [merge(false, "open")]).label).toBe(
       "Queued 1 pull request to merge",
     );
-    expect(summarizeT3ToolCalls("merge-pr", [merge(true, "open")]).label).toBe(
+    expect(summarizeTempoToolCalls("merge-pr", [merge(true, "open")]).label).toBe(
       "Queued 1 pull request to merge",
     );
     expect(
-      summarizeT3ToolCalls("merge-pr", [merge(true, "merged"), merge(true, "open")]).label,
+      summarizeTempoToolCalls("merge-pr", [merge(true, "merged"), merge(true, "open")]).label,
     ).toBe("Merged 1 pull request, queued 1");
-    expect(summarizeT3ToolCalls("review-pr", [completed({ verdict: "approve" }, {})]).label).toBe(
-      "Reviewed 1 pull request",
-    );
+    expect(
+      summarizeTempoToolCalls("review-pr", [completed({ verdict: "approve" }, {})]).label,
+    ).toBe("Reviewed 1 pull request");
   });
 
   it("counts the checks a CI rerun restarted, and the ones the host refused", () => {
@@ -85,19 +87,19 @@ describe("summarizeT3ToolCalls", () => {
         {},
         { checks: outcomes.map((outcome, index) => ({ name: `c${index}`, rerun: outcome })) },
       );
-    expect(summarizeT3ToolCalls("ci-rerun", [rerun(true, true)])).toEqual({
+    expect(summarizeTempoToolCalls("ci-rerun", [rerun(true, true)])).toEqual({
       label: "Re-ran 2 checks",
       failedCount: 0,
     });
-    expect(summarizeT3ToolCalls("ci-rerun", [rerun(true, false)])).toEqual({
+    expect(summarizeTempoToolCalls("ci-rerun", [rerun(true, false)])).toEqual({
       label: "Re-ran 1 check, 1 refused",
       failedCount: 1,
     });
-    expect(summarizeT3ToolCalls("ci-rerun", [rerun(false)])).toEqual({
+    expect(summarizeTempoToolCalls("ci-rerun", [rerun(false)])).toEqual({
       label: "Could not re-run 1 check",
       failedCount: 1,
     });
-    expect(summarizeT3ToolCalls("ci-rerun", [rerun()]).label).toBe(
+    expect(summarizeTempoToolCalls("ci-rerun", [rerun()]).label).toBe(
       "Found no failed checks to re-run",
     );
   });
@@ -114,11 +116,11 @@ describe("summarizeT3ToolCalls", () => {
       ]),
       { input: { threadId: "cancelled" }, output: undefined, outcome: "unfinished" },
     ];
-    expect(summarizeT3ToolCalls("thread-send", calls)).toEqual({
+    expect(summarizeTempoToolCalls("thread-send", calls)).toEqual({
       label: "Sent 1 message to 1 thread",
       failedCount: 2,
     });
-    expect(summarizeT3ToolCalls("thread-send", [calls[1]!])).toEqual({
+    expect(summarizeTempoToolCalls("thread-send", [calls[1]!])).toEqual({
       label: "Tried to send 1 message to 1 thread",
       failedCount: 1,
     });
@@ -127,19 +129,19 @@ describe("summarizeT3ToolCalls", () => {
   it("does not confuse a child's failure or wait timeout with failure of the orchestration call", () => {
     const failedChild = { taskId: "task-1", status: "failed", summary: "command not found" };
     expect(
-      summarizeT3ToolCalls("delegate", [completed({}, failedChild), completed({}, failedChild)]),
+      summarizeTempoToolCalls("delegate", [completed({}, failedChild), completed({}, failedChild)]),
     ).toEqual({
       label: "Delegated 1 task",
       failedCount: 0,
     });
     expect(
-      summarizeT3ToolCalls(
+      summarizeTempoToolCalls(
         "task-status",
         Array.from({ length: 4 }, () => completed({ taskId: "task-1" }, failedChild)),
       ).label,
     ).toBe("Checked task status 4 times");
     expect(
-      summarizeT3ToolCalls("thread-wait", [
+      summarizeTempoToolCalls("thread-wait", [
         completed({ threadId: "thread-1" }, { threadId: "thread-1", timedOut: true }),
       ]),
     ).toEqual({

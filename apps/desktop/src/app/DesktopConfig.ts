@@ -39,7 +39,7 @@ export const DesktopConfig = Config.all({
   tempoHome: trimmedString("TEMPO_HOME"),
   devServerUrl: Config.URL("VITE_DEV_SERVER_URL").pipe(Config.option),
   appUserModelIdOverride: trimmedString("TEMPO_DESKTOP_APP_USER_MODEL_ID"),
-  devRemoteT3ServerEntryPath: trimmedString("TEMPO_DEV_REMOTE_TEMPO_SERVER_ENTRY_PATH"),
+  devRemoteTempoServerEntryPath: trimmedString("TEMPO_DEV_REMOTE_TEMPO_SERVER_ENTRY_PATH"),
   configuredBackendPort: Config.Port("TEMPO_PORT").pipe(Config.option),
   commitHashOverride: trimmedString("TEMPO_COMMIT_HASH"),
   desktopLanHostOverride: trimmedString("TEMPO_DESKTOP_LAN_HOST"),

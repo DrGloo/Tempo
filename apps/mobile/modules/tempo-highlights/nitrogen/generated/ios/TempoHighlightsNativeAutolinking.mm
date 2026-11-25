@@ -10,7 +10,7 @@
 
 #import <type_traits>
 
-#include "HybridT3Highlights.hpp"
+#include "HybridTempoHighlights.hpp"
 
 @interface TempoHighlightsNativeAutolinking : NSObject
 @end
@@ -24,10 +24,10 @@
   HybridObjectRegistry::registerHybridObjectConstructor(
     "TempoHighlights",
     []() -> std::shared_ptr<HybridObject> {
-      static_assert(std::is_default_constructible_v<HybridT3Highlights>,
-                    "The HybridObject \"HybridT3Highlights\" is not default-constructible! "
+      static_assert(std::is_default_constructible_v<HybridTempoHighlights>,
+                    "The HybridObject \"HybridTempoHighlights\" is not default-constructible! "
                     "Create a public constructor that takes zero arguments to be able to autolink this HybridObject.");
-      return std::make_shared<HybridT3Highlights>();
+      return std::make_shared<HybridTempoHighlights>();
     }
   );
 }

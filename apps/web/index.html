@@ -228,10 +228,10 @@
             "tempo-ember": "ember",
             "tempo-iris": "iris",
           };
-          const isLegacyT3ChatDark = storedTheme === "tempo-chat-dark";
+          const isLegacyTempoChatDark = storedTheme === "tempo-chat-dark";
           const themeId =
             storedTheme === null ? "" : (LEGACY_THEME_IDS[storedTheme] ?? storedTheme);
-          const legacyMode = isLegacyT3ChatDark ? "dark" : null;
+          const legacyMode = isLegacyTempoChatDark ? "dark" : null;
           const builtInModes = BUILT_IN_THEME_MODES[themeId] ?? null;
           const customTheme = builtInModes ? null : findCustomTheme(themeId);
           const themeModes =

@@ -561,7 +561,7 @@ export const parseResolvedPath = (stdout: string): string | null => {
 };
 
 // Relative values are ignored: the runtime scripts and the server would resolve them from different cwds.
-export const parseT3Home = (stdout: string): string | null =>
+export const parseTempoHome = (stdout: string): string | null =>
   parseAbsolutePathField(stdout, "tempoHome");
 
 const formatMissingToolsReason = (
@@ -625,7 +625,7 @@ const probeWslRuntimeImpl = Effect.fn("DesktopWslEnvironment.probeWslRuntimeImpl
       reason: "WSL login-shell PATH could not be resolved during backend preflight.",
     } as const;
   }
-  return { ok: true, resolvedPath, tempoHome: parseT3Home(probe.stdout) } as const;
+  return { ok: true, resolvedPath, tempoHome: parseTempoHome(probe.stdout) } as const;
 });
 
 const ensureNodePtyImpl = Effect.fn("DesktopWslEnvironment.ensureNodePtyImpl")(function* (
@@ -645,7 +645,7 @@ const ensureNodePtyImpl = Effect.fn("DesktopWslEnvironment.ensureNodePtyImpl")(f
   );
   const nodePath = parseNodePath(probe.stdout);
   const resolvedPath = parseResolvedPath(probe.stdout);
-  const tempoHome = parseT3Home(probe.stdout);
+  const tempoHome = parseTempoHome(probe.stdout);
 
   const transportFailureReason = formatWslShellTransportFailureReason(probe.transportFailure);
   if (transportFailureReason !== null) {
@@ -1329,16 +1329,20 @@ export const layer = Layer.effect(
       windowsToWslPath,
       getUserHome,
       getDistroIp,
-      prepareRuntime: Effect.fn("desktop.wsl.prepareRuntime")(function (distro, archive, tempoHome) {
-        return provideSpawner(
-          prepareWslRuntimeImpl(distro, archive, tempoHome, windowsToWslPath).pipe(
-            Effect.provideService(FileSystem.FileSystem, fileSystem),
-          ),
-        );
-      }),
-      pruneRuntimes: Effect.fn("desktop.wsl.pruneRuntimes")(function (distro, runtimeId, tempoHome) {
-        return provideSpawner(pruneWslRuntimesImpl(distro, runtimeId, tempoHome));
-      }),
+      prepareRuntime: Effect.fn("desktop.wsl.prepareRuntime")(
+        function (distro, archive, tempoHome) {
+          return provideSpawner(
+            prepareWslRuntimeImpl(distro, archive, tempoHome, windowsToWslPath).pipe(
+              Effect.provideService(FileSystem.FileSystem, fileSystem),
+            ),
+          );
+        },
+      ),
+      pruneRuntimes: Effect.fn("desktop.wsl.pruneRuntimes")(
+        function (distro, runtimeId, tempoHome) {
+          return provideSpawner(pruneWslRuntimesImpl(distro, runtimeId, tempoHome));
+        },
+      ),
       probeRuntime: Effect.fn("desktop.wsl.probeRuntime")(function (distro) {
         return provideSpawner(probeWslRuntimeImpl(distro));
       }),

@@ -3807,7 +3807,7 @@ it.effect.each(["detach", "stream failure", "provider stop", "early close"] as c
         assert.equal(
           Exit.isFailure(consumed)
             ? (Cause.squash(consumed.cause) as ProviderAdapter.ProviderAdapterEventStreamError)
-                .raisedByT3
+                .raisedByTempo
             : undefined,
           Exit.isFailure(consumed) ? true : undefined,
         );

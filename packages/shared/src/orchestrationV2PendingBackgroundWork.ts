@@ -10,7 +10,7 @@ import type {
 import { isOrchestrationV2WorkActive } from "@drgloo/contracts";
 import * as Predicate from "effect/Predicate";
 
-import { resolveT3McpToolId } from "./tempoMcpToolPresentation.ts";
+import { resolveTempoMcpToolId } from "./tempoMcpToolPresentation.ts";
 
 const BACKGROUND_TURN_ITEM_TYPES = new Set<OrchestrationV2TurnItem["type"]>([
   "command_execution",
@@ -71,7 +71,7 @@ export function deriveBlockedOnThreadWait(input: {
       continue;
     }
     if (item.type !== "dynamic_tool") return false;
-    const tool = resolveT3McpToolId(item.toolName);
+    const tool = resolveTempoMcpToolId(item.toolName);
     if (
       tool !== "tempo_thread_wait" &&
       !(
