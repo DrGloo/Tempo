@@ -4080,10 +4080,15 @@ function commandInputFromClaudeTool(toolName: string, input: ClaudeNativeToolInp
 const CLAUDE_OPAQUE_BACKGROUND_TASK_KINDS: ReadonlyMap<
   string,
   Exclude<OrchestrationV2PendingBackgroundTask["kind"], "subagent">
-> = new Map([["local_bash", "command"]]);
+> = new Map([
+  ["local_bash", "command"],
+  // Live-update watchers (an artifact's auto-armed comment watch) run no model.
+  ["monitor_ws", "monitor"],
+  ["monitor_mcp", "monitor"],
+]);
 
 // Claude Code 2.1.292 defers its goal Stop hook for these subagent types.
-// local_bash tasks defer it through the opaque-task roster.
+// local_bash tasks defer it through the opaque-task roster; watchers do not.
 const CLAUDE_GOAL_DEFERRING_TASK_TYPES: ReadonlySet<string> = new Set([
   "local_agent",
   "remote_agent",
@@ -6612,6 +6617,17 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           Ref.get(claudeMonitors).pipe(
             Effect.map((current) =>
               [...current.tasks.values()].some((task) => task.nativeThreadId === nativeThreadId),
+            ),
+          );
+        // Only Monitor-tool tasks share the "monitor" kind with watchers, which never defer the goal.
+        const rosterDefersClaudeGoal = (
+          roster: ReadonlyMap<string, OrchestrationV2PendingBackgroundTask>,
+        ) =>
+          Ref.get(claudeMonitors).pipe(
+            Effect.map((monitors) =>
+              [...roster.values()].some(
+                (task) => task.kind !== "monitor" || monitors.tasks.has(task.taskId),
+              ),
             ),
           );
         // The buffer's first wake is a Monitor event: its result, once known, is a task notification's.
@@ -10188,7 +10204,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                   goalChecked &&
                   input.status === "completed" &&
                   (terminalReason === undefined || terminalReason === "completed") &&
-                  roster.size === 0 &&
+                  !(yield* rosterDefersClaudeGoal(roster)) &&
                   !(
                     liveQuery?.nativeThreadId === nativeThreadId &&
                     (yield* liveProcessRunsBackgroundWork(liveQuery, { forGoalCheck: true }))
@@ -13372,11 +13388,12 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           live: ClaudeLiveQueryContext,
           options?: { readonly forGoalCheck?: boolean },
         ) {
+          const roster = rosterForNativeThread(
+            yield* Ref.get(pendingBackgroundTasksByNativeThread),
+            live.nativeThreadId,
+          );
           if (
-            rosterForNativeThread(
-              yield* Ref.get(pendingBackgroundTasksByNativeThread),
-              live.nativeThreadId,
-            ).size > 0
+            options?.forGoalCheck === true ? yield* rosterDefersClaudeGoal(roster) : roster.size > 0
           ) {
             return true;
           }
