@@ -880,6 +880,7 @@ function codexReplayPreamble(input: {
 function withConfigReadBeforeTurnStart(
   entries: ReadonlyArray<CodexReplay.CodexAppServerReplayEntry>,
   threadName = CODEX_TEST_THREAD_TITLE,
+  turnConfig: unknown = {},
 ): Array<CodexReplay.CodexAppServerReplayEntry> {
   const result: Array<CodexReplay.CodexAppServerReplayEntry> = [];
   let offset = 0;
@@ -928,7 +929,7 @@ function withConfigReadBeforeTurnStart(
         exchanges.push([
           "config/read",
           { cwd: params.cwd, includeLayers: false },
-          { config: {}, origins: {} },
+          { config: turnConfig, origins: {} },
         ]);
       }
       for (const [method, requestParams, response] of exchanges) {
@@ -965,8 +966,12 @@ function withConfigReadBeforeTurnStart(
 function withConfigReads(
   transcript: CodexReplay.CodexAppServerReplayTranscript,
   threadName?: string,
+  turnConfig?: unknown,
 ): CodexReplay.CodexAppServerReplayTranscript {
-  return { ...transcript, entries: withConfigReadBeforeTurnStart(transcript.entries, threadName) };
+  return {
+    ...transcript,
+    entries: withConfigReadBeforeTurnStart(transcript.entries, threadName, turnConfig),
+  };
 }
 
 function makeCodexReplayTranscript(input: {
@@ -1771,6 +1776,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
     promptSuggestions: Effect.Effect<boolean> = Effect.succeed(false),
     onNotification: (method: string) => Effect.Effect<void> = () => Effect.void,
     models?: CodexAdapterV2.CodexAdapterV2Options["models"],
+    turnConfig?: unknown,
   ) =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
@@ -1783,7 +1789,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         [];
       const commandStopWatchers: Array<PortScanner.AgentCommandStopWatcher> = [];
       const driver = yield* CodexReplay.makeReplayDriver(
-        withConfigReads(transcript),
+        withConfigReads(transcript, undefined, turnConfig),
         beforeEmitInbound === undefined ? {} : { beforeEmitInbound },
       );
       const clientFactory: CodexAdapterV2.CodexAppServerClientFactoryShape = {
@@ -1917,6 +1923,79 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         awaitTerminal: (count: number) => changes.until(() => terminalEvents().length >= count),
       };
     });
+
+  it.effect("sends the configured workspace-write network access and roots on turn/start", () =>
+    Effect.gen(function* () {
+      const nativeThreadId = "sandbox-config-thread";
+      const nativeTurnId = "sandbox-config-turn";
+      const prompt = "Fetch the release notes.";
+      const harness = yield* makeCodexReplayHarness(
+        makeCodexReplayTranscript({
+          scenario: "sandbox-config",
+          entries: [
+            ...codexReplayPreamble({
+              nativeThreadId,
+              nativeTurnId,
+              prompt,
+              turnPolicy: {
+                approvalPolicy: "on-request",
+                sandboxPolicy: {
+                  type: "workspaceWrite",
+                  networkAccess: true,
+                  writableRoots: ["/cache", "/workspace/build"],
+                },
+              },
+            }),
+            {
+              type: "emit_inbound",
+              frame: {
+                method: "turn/completed",
+                params: {
+                  threadId: nativeThreadId,
+                  turn: makeCodexReplayTurn({ id: nativeTurnId, status: "completed" }),
+                },
+              },
+            },
+          ],
+        }),
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        { sandbox_workspace_write: { network_access: true, writable_roots: ["/cache", "build"] } },
+      );
+      const turnInput = makeCodexTestTurnInput({
+        threadId: harness.threadId,
+        providerThread: harness.providerThread,
+        now: yield* DateTime.now,
+        attemptId: RunAttemptId.make("sandbox-config-attempt"),
+        text: prompt,
+      });
+      yield* harness.runtime.startTurn({
+        ...turnInput,
+        runtimePolicy: { ...turnInput.runtimePolicy, runtimeMode: "auto-accept-edits" },
+      });
+      yield* harness.firstTerminal;
+      assert.deepEqual(
+        harness.terminalEvents().map((event) => event.status),
+        ["completed"],
+      );
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
 
   it.effect.each([
     { runtimeMode: "full-access", turnIdKind: "present" },
