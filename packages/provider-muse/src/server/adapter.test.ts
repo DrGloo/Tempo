@@ -406,7 +406,7 @@ describe("MuseAdapterV2", () => {
         const call = yield* fake.takeCall(nativeId ? "session/resume" : "session/start");
         assert.deepStrictEqual(call.params.config, {
           mcpServers: {
-            "tempo": {
+            tempo: {
               transport: "streamableHttp",
               mode: "optional",
               url: "http://127.0.0.1:43210/mcp",
@@ -2059,6 +2059,40 @@ describe("MuseAdapterV2", () => {
       yield* fake.emit("turn/completed", { turnId: nativeId, terminal: "completed" });
       const terminal = yield* harness.takeEvent("turn.terminal");
       assert.strictEqual(terminal.status, "completed");
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  it.effect("lists a monitor that outlives its turn and stops it from a settled thread", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakeMuse();
+      const harness = yield* makeHarness(fake);
+      const { nativeId, providerTurn } = yield* startConversation(harness, fake);
+      fake.queueResponse("task/list", {
+        tasks: [{ taskId: "work.v1.monitor.sha256.ci", kind: "monitor", status: "inProgress" }],
+      });
+      yield* fake.emit("turn/completed", { turnId: nativeId, terminal: "completed" });
+      assert.strictEqual((yield* harness.takeEvent("turn.terminal")).status, "completed");
+      const listed = yield* harness.takeEvent(
+        "provider_thread.updated",
+        (event) => (event.providerThread.pendingBackgroundTasks ?? []).length > 0,
+      );
+      assert.deepStrictEqual(listed.providerThread.pendingBackgroundTasks, [
+        { taskId: "work.v1.monitor.sha256.ci", kind: "background_task", description: "monitor" },
+      ]);
+      assert.isTrue(yield* harness.runtime.hasPendingBackgroundWork!);
+
+      yield* harness.runtime.interruptTurn({
+        providerThread: harness.providerThread,
+        providerTurnId: providerTurn.id,
+        requestRuntimeRestart: true,
+      });
+      yield* fake.takeCall("task/stopAll");
+      const cleared = yield* harness.takeEvent(
+        "provider_thread.updated",
+        (event) => (event.providerThread.pendingBackgroundTasks ?? []).length === 0,
+      );
+      assert.deepStrictEqual(cleared.providerThread.pendingBackgroundTasks, []);
+      assert.isFalse(yield* harness.runtime.hasPendingBackgroundWork!);
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );
 
