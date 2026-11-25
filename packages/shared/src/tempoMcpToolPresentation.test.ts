@@ -13,9 +13,7 @@ describe("resolveTempoMcpToolPresentation", () => {
       const presentation = resolveTempoMcpToolPresentation(tool);
       for (const prefix of [
         "mcp__tempo__",
-        "mcp__tempo__",
-        "mcp__tempo__",
-        "Tempo-code.",
+        "Tempo.",
         "tempo.",
         "tempo-direct.",
         "mcp__tempo_direct__",
