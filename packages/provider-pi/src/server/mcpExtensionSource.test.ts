@@ -197,41 +197,23 @@ describe("Pi MCP tool exposure", () => {
     const prompt = await start!({ systemPrompt: "Pi system prompt" }, discoveryContext);
     assert.include(prompt?.systemPrompt ?? "", "orchestrator_capabilities");
     assert.equal(bridge.servers.length, 0);
-    assert.equal(bridge.tools.length, 8);
-    const aliases = [
-      "mcp__tempo__orchestrator_capabilities",
-      "mcp__tempo__delegate_task",
-      "mcp__tempo__task_status",
-      "mcp__tempo__preview_snapshot",
-    ];
+    assert.equal(bridge.tools.length, 4);
     const publicDirect = [
       "mcp__tempo__orchestrator_capabilities",
       "mcp__tempo__delegate_task",
       "mcp__tempo__task_status",
     ];
-    assert.sameMembers(bridge.getActiveTools(), [
-      "read",
-      "tool_search",
-      ...publicDirect,
-      "mcp__tempo__preview_snapshot",
-    ]);
+    assert.sameMembers(bridge.getActiveTools(), ["read", "tool_search", ...publicDirect]);
     assert.deepEqual(bridge.declaredTools(), publicDirect);
+    assert.include(bridge.callableTools(), "mcp__tempo__preview_snapshot");
     assert.deepEqual(
-      bridge.tools
-        .filter((tool) => tool.name.startsWith("mcp__tempo__"))
-        .map((tool) => [tool.name, tool.exposure]),
+      bridge.tools.map((tool) => [tool.name, tool.exposure]),
       [
         ["mcp__tempo__orchestrator_capabilities", "direct"],
         ["mcp__tempo__delegate_task", "direct"],
         ["mcp__tempo__task_status", "direct"],
         ["mcp__tempo__preview_snapshot", "deferred"],
       ],
-    );
-    assert.deepEqual(
-      bridge.tools
-        .filter((tool) => tool.name.startsWith("mcp__tempo__"))
-        .map((tool) => [tool.name, tool.exposure]),
-      aliases.map((name) => [name, "model-only"]),
     );
     const result = await bridge.tools
       .find((tool) => tool.name === "mcp__tempo__preview_snapshot")!
@@ -269,72 +251,47 @@ describe("Pi MCP tool exposure", () => {
     assert.include(bridge.getActiveTools(), "mcp__tempo__preview_snapshot");
   });
 
-  it("keeps Pi's canonical MCP tool names callable by the model without declaring them twice", async () => {
+  // Pi's own MCP name for the "tempo" server is the public name, so no alias is registered.
+  it("registers each Tempo tool once under Pi's canonical MCP name", async () => {
     const bridge = await loadMcpBridge({
       modern: true,
       toolSearchAvailable: true,
       activatesOnRegistration: true,
     });
-    const canonicalNames = [
+    const directNames = [
       "mcp__tempo__orchestrator_capabilities",
       "mcp__tempo__delegate_task",
       "mcp__tempo__task_status",
-      "mcp__tempo__preview_snapshot",
     ];
-    const unreachableCanonicalNames = async () => {
-      const unreachable: string[] = [];
-      for (const name of canonicalNames) {
+    const unreachable = async (names: ReadonlyArray<string>) => {
+      const failed: string[] = [];
+      for (const name of names) {
         const result = await bridge.callModelTool(name, {});
-        if (result.isError === true) unreachable.push(name);
+        if (result.isError === true) failed.push(name);
       }
-      return unreachable;
+      return failed;
     };
-    const declaredCanonicalNames = () =>
-      bridge.declaredTools().filter((name) => name.startsWith("mcp__tempo__"));
     const event = { systemPrompt: "" };
 
     await bridge.handlers.get("session_start")!(event, discoveryContext);
     assert.deepEqual(
-      await unreachableCanonicalNames(),
-      [],
-      "model calls to these names fail with Tool not found after session start",
+      bridge.tools.map((tool) => tool.name),
+      [...directNames, "mcp__tempo__preview_snapshot"],
     );
-    assert.deepEqual(declaredCanonicalNames(), [], "declared twice after session start");
+    assert.deepEqual(await unreachable(directNames), [], "direct tools are callable by the model");
+    assert.deepEqual(bridge.declaredTools(), directNames, "each tool is declared once");
+    assert.include(bridge.callableTools(), "mcp__tempo__preview_snapshot");
     assert.equal(bridge.requests.at(-1)?.method, "tools/call");
 
-    bridge.restoreActiveTools([
-      "read",
-      "mcp__tempo__orchestrator_capabilities",
-      "mcp__tempo__delegate_task",
-      "mcp__tempo__task_status",
-    ]);
-    await bridge.handlers.get("session_tree")!(event, discoveryContext);
-    assert.deepEqual(
-      await unreachableCanonicalNames(),
-      [],
-      "model calls to these names fail with Tool not found after an older tree loadout",
-    );
-    assert.deepEqual(declaredCanonicalNames(), [], "declared twice after an older tree loadout");
-    assert.isFalse(
-      bridge.callableTools().some((name) => name.startsWith("mcp__tempo__")),
-      "aliases duplicate the codemode catalog",
-    );
-
     const requestCount = bridge.requests.length;
-    bridge.restoreActiveTools(
-      bridge.getActiveTools().filter((name) => name !== "mcp__tempo__delegate_task"),
-    );
-    const late = await bridge.callModelTool("mcp__tempo__delegate_task", {});
-    assert.isTrue(late.isError, "an alias runs after its public tool was switched off");
-    assert.equal(bridge.requests.length, requestCount);
-
     bridge.restoreActiveTools(["read", "mcp__tempo__task_status"]);
     await bridge.handlers.get("session_tree")!(event, discoveryContext);
     assert.deepEqual(
-      await unreachableCanonicalNames(),
+      await unreachable(directNames),
       ["mcp__tempo__orchestrator_capabilities", "mcp__tempo__delegate_task"],
-      "an alias stays callable while its direct public tool is off",
+      "a tool the restored loadout switched off stays off",
     );
+    assert.equal(bridge.requests.length, requestCount + 1);
   });
 
   it.each(["legacy Pi", "disabled tool search"])(
@@ -349,16 +306,11 @@ describe("Pi MCP tool exposure", () => {
         const start = bridge.handlers.get("session_start");
         await start!({ systemPrompt: "Pi system prompt" }, discoveryContext);
       }
-      const publicTools = bridge.tools.filter((tool) => tool.name.startsWith("mcp__tempo__"));
-      assert.equal(publicTools.length, 4);
-      assert.isTrue(
-        publicTools.every((tool) => tool.exposure === undefined || tool.exposure === "direct"),
-      );
       assert.deepEqual(
-        bridge.tools
-          .filter((tool) => tool.name.startsWith("mcp__tempo__"))
-          .map((tool) => tool.exposure),
-        mode === "legacy Pi" ? [] : ["model-only", "model-only", "model-only", "model-only"],
+        bridge.tools.map((tool) => tool.exposure),
+        mode === "legacy Pi"
+          ? [undefined, undefined, undefined, undefined]
+          : ["direct", "direct", "direct", "direct"],
       );
       const tool = bridge.tools.find((tool) => tool.name === "mcp__tempo__preview_snapshot");
       assert.isDefined(tool);
@@ -405,7 +357,7 @@ describe("Pi MCP tool schemas", () => {
     }
   });
 
-  it("records each Tempo schema once on Pi, which keeps hidden alias declarations in the transcript", async () => {
+  it("records each Tempo schema once on Pi, with no hidden alias declarations in the transcript", async () => {
     const inputSchema = {
       type: "object",
       properties: { depth: { type: "number", description: "Snapshot depth" } },
@@ -420,14 +372,14 @@ describe("Pi MCP tool schemas", () => {
       { systemPrompt: "" },
       { model: { api: "openai-completions" }, ui: { notify: assert.fail } },
     );
-    const aliases = bridge.tools.filter((tool) => tool.name.startsWith("mcp__tempo__"));
-    assert.isAbove(aliases.length, 0);
-    for (const alias of aliases) {
-      const label = alias.name.slice("mcp__tempo__".length);
-      const publicTool = bridge.tools.find((tool) => tool.name === "mcp__tempo__" + label)!;
-      assert.deepEqual(publicTool.parameters, inputSchema);
-      assert.deepEqual(alias.parameters, { type: "object", properties: {} });
-      assert.equal(alias.description, "Same as mcp__tempo__" + label + ".");
+    assert.equal(bridge.tools.length, 4);
+    assert.deepEqual(
+      bridge.declaredTools(),
+      bridge.tools.map((tool) => tool.name),
+    );
+    for (const tool of bridge.tools) {
+      assert.deepEqual(tool.parameters, inputSchema);
+      assert.notInclude(tool.description, "Same as");
     }
     await bridge.callModelTool("mcp__tempo__preview_snapshot", { depth: 2 });
     assert.deepEqual(JSON.parse(JSON.stringify(bridge.requests.at(-1))).params, {
@@ -455,20 +407,18 @@ describe("Pi tool discovery permissions", () => {
           },
         },
       };
-      for (const prefix of ["mcp__tempo__", "mcp__tempo__"]) {
-        assert.isUndefined(
-          await hook({ toolName: prefix + "orchestrator_capabilities", input: {} }, ctx),
-        );
-        assert.equal(
-          (await hook({ toolName: prefix + "delegate_task", input: {} }, ctx))?.block,
-          true,
-        );
-        assert.equal(
-          (await hook({ toolName: prefix + "task_status", input: {} }, ctx))?.block,
-          true,
-        );
-      }
-      assert.equal(confirmations.length, 4);
+      assert.isUndefined(
+        await hook({ toolName: "mcp__tempo__orchestrator_capabilities", input: {} }, ctx),
+      );
+      assert.equal(
+        (await hook({ toolName: "mcp__tempo__delegate_task", input: {} }, ctx))?.block,
+        true,
+      );
+      assert.equal(
+        (await hook({ toolName: "mcp__tempo__task_status", input: {} }, ctx))?.block,
+        true,
+      );
+      assert.equal(confirmations.length, 2);
       bridge.setBridgeSourcePath("/user/extensions/replacement.ts");
       assert.equal(
         (await hook({ toolName: "mcp__tempo__orchestrator_capabilities", input: {} }, ctx))?.block,
@@ -478,7 +428,7 @@ describe("Pi tool discovery permissions", () => {
         (await hook({ toolName: "mcp__other__orchestrator_capabilities", input: {} }, ctx))?.block,
         true,
       );
-      assert.equal(confirmations.length, 6);
+      assert.equal(confirmations.length, 4);
     },
   );
 
