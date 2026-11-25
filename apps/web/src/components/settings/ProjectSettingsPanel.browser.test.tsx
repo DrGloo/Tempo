@@ -1,8 +1,5 @@
 import { RegistryContext } from "@effect/atom-react";
-import type {
-  DeleteProjectInput,
-  UpdateProjectInput,
-} from "@drgloo/client-runtime/state/projects";
+import type { DeleteProjectInput, UpdateProjectInput } from "@drgloo/client-runtime/state/projects";
 import {
   AuthOrchestrationOperateScope,
   AuthSettingsWriteScope,
@@ -218,17 +215,21 @@ function setup() {
   useComposerDraftStore.setState({ clearProjectDraftThreadId: state.clearDraft });
 }
 
-function projectKey() {
+/** Settings merges every machine's scratch project; the sidebar keys each machine's own. */
+function projectKey(groupScratchProjects = true) {
   return buildSidebarProjectSnapshots({
     projects: state.projects,
     settings: DEFAULT_CLIENT_SETTINGS,
     primaryEnvironmentId: primaryId,
     resolveEnvironmentLabel: (id) => id,
+    groupScratchProjects,
   })[0]!.projectKey;
 }
 
-async function mountPanel(search: Omit<SettingsScopeSearch, "project"> = {}) {
-  const key = projectKey();
+async function mountPanel(
+  search: Omit<SettingsScopeSearch, "project"> = {},
+  key: string = projectKey(),
+) {
   const rootRoute = createRootRoute();
   const settingsRoute = createRoute({
     getParentRoute: () => rootRoute,
@@ -548,25 +549,32 @@ describe("project identity reset", () => {
     expect(document.activeElement).toBe(iconRow);
   });
 
-  it("resets each member of a mixed group to its own default icon", async () => {
+  it("opens a scratch project linked by its own machine's key", async () => {
+    setup();
+    state.projects = [{ ...asScratch(state.projects[0]!), faviconPath: null, projectIcon: null }];
+    await using screen = await mountPanel({}, projectKey(false));
+
+    await userEvent.click(resetButton(screen, "project icon")!);
+    await vi.waitFor(() =>
+      expect(state.update).toHaveBeenCalledWith({
+        environmentId: primaryId,
+        input: { projectId: state.projects[0]!.id, faviconPath: null, projectIcon: scratchIcon },
+      }),
+    );
+  });
+
+  it("keeps a scratch project out of a group it shares a repository with", async () => {
     setup();
     const [primary, remote] = state.projects;
     state.projects = [asScratch(primary!), { ...remote!, faviconPath: "logo.png" }];
-    await using screen = await mountPanel();
+    await using screen = await mountPanel({}, projectKey(false));
 
-    expect(resetButton(screen, "project name")).toBeNull();
     await userEvent.click(resetButton(screen, "project icon")!);
-    await vi.waitFor(() => expect(state.update).toHaveBeenCalledTimes(2));
-    expect(state.update.mock.calls.map(([request]) => request)).toEqual([
-      {
-        environmentId: primaryId,
-        input: { projectId: primary!.id, faviconPath: null, projectIcon: scratchIcon },
-      },
-      {
-        environmentId: remoteId,
-        input: { projectId: remote!.id, faviconPath: null, projectIcon: null },
-      },
-    ]);
+    await vi.waitFor(() => expect(state.update).toHaveBeenCalledTimes(1));
+    expect(state.update).toHaveBeenCalledWith({
+      environmentId: remoteId,
+      input: { projectId: remote!.id, faviconPath: null, projectIcon: null },
+    });
   });
 
   it("refreshes a saved checkout's icon when a later checkout update fails", async () => {
