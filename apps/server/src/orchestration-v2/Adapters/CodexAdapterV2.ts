@@ -897,6 +897,30 @@ function codexRuntimeModeTurnDefaults(runtimeMode: RuntimeMode): {
   }
 }
 
+// A turn's sandbox policy replaces the thread's, so a bare workspaceWrite would reset the
+// user's configured network access and writable roots to Codex's defaults.
+function withConfiguredWorkspaceWrite(
+  policy: CodexSchema.V2TurnStartParams__SandboxPolicy,
+  configured: CodexSchema.V2ConfigReadResponse__SandboxWorkspaceWrite | undefined,
+): CodexSchema.V2TurnStartParams__SandboxPolicy {
+  if (policy.type !== "workspaceWrite" || configured === undefined) return policy;
+  return {
+    ...policy,
+    ...(configured.network_access === undefined
+      ? {}
+      : { networkAccess: configured.network_access }),
+    ...(configured.exclude_slash_tmp === undefined
+      ? {}
+      : { excludeSlashTmp: configured.exclude_slash_tmp }),
+    ...(configured.exclude_tmpdir_env_var === undefined
+      ? {}
+      : { excludeTmpdirEnvVar: configured.exclude_tmpdir_env_var }),
+    ...(configured.writable_roots === undefined || configured.writable_roots.length === 0
+      ? {}
+      : { writableRoots: configured.writable_roots }),
+  };
+}
+
 const isCodexCyberAccessProgram = Schema.is(CodexSchema.V2TurnStartParams__CyberAccessProgram);
 
 function codexCyberAccess(
@@ -925,6 +949,8 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
     readonly cyberAccess?: { readonly defaultProgram: string | undefined } | undefined;
     /** The user's `model_reasoning_summary` from the Codex config, when set. */
     readonly configuredReasoningSummary?: CodexSchema.V2TurnStartParams__ReasoningSummary;
+    /** The user's `sandbox_workspace_write` from the Codex config, when set. */
+    readonly configuredWorkspaceWrite?: CodexSchema.V2ConfigReadResponse__SandboxWorkspaceWrite;
   }) {
     const runtimeModeDefaults = codexRuntimeModeTurnDefaults(input.runtimePolicy.runtimeMode);
     const approvalPolicy =
@@ -933,7 +959,10 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
         : yield* decodeTurnApprovalPolicy(input.runtimePolicy.approvalPolicy);
     const baseSandboxPolicy =
       input.runtimePolicy.sandboxPolicy === undefined
-        ? runtimeModeDefaults.sandboxPolicy
+        ? withConfiguredWorkspaceWrite(
+            runtimeModeDefaults.sandboxPolicy,
+            input.configuredWorkspaceWrite,
+          )
         : yield* decodeTurnSandboxPolicy(input.runtimePolicy.sandboxPolicy);
     const extraRoots = input.runtimePolicy.workspace?.extraRoots ?? [];
     const sandboxPolicy =
@@ -8022,10 +8051,13 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             }
             const mcpSession = yield* mcpSessions.read(turnInput.threadId);
             const models = adapterOptions.models === undefined ? [] : yield* adapterOptions.models;
-            const configuredReasoningSummary = yield* client
+            const configured = yield* client
               .request("config/read", { cwd: turnInput.runtimePolicy.cwd, includeLayers: false })
               .pipe(
-                Effect.map((response) => response.config.model_reasoning_summary ?? undefined),
+                Effect.map((response) => ({
+                  reasoningSummary: response.config.model_reasoning_summary ?? undefined,
+                  workspaceWrite: response.config.sandbox_workspace_write ?? undefined,
+                })),
                 Effect.catch(() =>
                   Effect.logDebug("Codex config read failed.").pipe(Effect.as(undefined)),
                 ),
@@ -8042,7 +8074,12 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               deviceToolsAvailable: mcpSession?.capabilities?.has("device") ?? false,
               omitServiceTier: adapterOptions.resolveRuntime !== undefined,
               ...(turnInput.appContext === undefined ? {} : { appContext: turnInput.appContext }),
-              ...(configuredReasoningSummary === undefined ? {} : { configuredReasoningSummary }),
+              ...(configured?.reasoningSummary === undefined
+                ? {}
+                : { configuredReasoningSummary: configured.reasoningSummary }),
+              ...(configured?.workspaceWrite === undefined
+                ? {}
+                : { configuredWorkspaceWrite: configured.workspaceWrite }),
             });
             yield* Ref.update(pendingRootTurns, (current) => {
               const updated = new Map(current);

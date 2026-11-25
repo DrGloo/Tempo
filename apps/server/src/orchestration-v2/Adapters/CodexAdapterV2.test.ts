@@ -271,6 +271,41 @@ describe("CodexAdapterV2 runtime policy", () => {
     }),
   );
 
+  it.effect("keeps the user's workspace-write network and roots in sandboxed modes", () =>
+    Effect.gen(function* () {
+      const build = (
+        runtimeMode: "approval-required" | "auto-accept-edits" | "auto" | "full-access",
+      ) =>
+        CodexAdapterV2.buildCodexTurnStartParams({
+          nativeThreadId: `native-network-${runtimeMode}`,
+          codexInput: [{ type: "text", text: "test" }],
+          runtimePolicy: {
+            runtimeMode,
+            interactionMode: "default",
+            cwd: "/work/app",
+            workspace: { folders: [], extraRoots: ["/work/api"] },
+          },
+          modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+          configuredWorkspaceWrite: {
+            network_access: true,
+            exclude_slash_tmp: true,
+            writable_roots: ["/cache"],
+          },
+        });
+
+      for (const runtimeMode of ["auto", "auto-accept-edits"] as const) {
+        assert.deepEqual((yield* build(runtimeMode)).sandboxPolicy, {
+          type: "workspaceWrite",
+          networkAccess: true,
+          excludeSlashTmp: true,
+          writableRoots: ["/cache", "/work/api"],
+        });
+      }
+      assert.deepEqual((yield* build("approval-required")).sandboxPolicy, { type: "readOnly" });
+      assert.deepEqual((yield* build("full-access")).sandboxPolicy, { type: "dangerFullAccess" });
+    }),
+  );
+
   it.effect("sends the chosen cyber access program, else the model's default", () =>
     Effect.gen(function* () {
       const build = (value?: string, cyberAccess?: { defaultProgram: string | undefined }) =>
