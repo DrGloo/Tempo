@@ -138,6 +138,7 @@ it.effect(
         inline = false,
         databaseFile,
         requested,
+        fingerprint = fingerprints.get(requested.at(-1)!),
       } of [
         {
           consoleRow: { ...consoleKey, metadata: { server: "https://opencode.ai/console" } },
@@ -147,6 +148,7 @@ it.effect(
         { consoleStatus: 403, requested: ["console-key", "go-key"] },
         { consoleStatus: 500, requested: ["console-key"] },
         { active: 0, requested: ["go-key"] },
+        // regression: upstream #14983, a Console sign-in's access token reads Go usage.
         {
           consoleRow: {
             type: "oauth",
@@ -154,8 +156,10 @@ it.effect(
             access: "token",
             refresh: "refresh",
             expires: 0,
+            metadata: { accountID: "acc", orgID: "org" },
           },
-          requested: ["go-key"],
+          requested: ["token"],
+          fingerprint: "87df2b9e1ddb4ef50c64b33158400956a4547af16e567334428a1097ab7ce9e7",
         },
         {
           consoleRow: { ...consoleKey, metadata: { server: "https://console.example" } },
@@ -230,7 +234,7 @@ it.effect(
         NodeAssert.equal(limits.windows.length, consoleStatus === 500 ? 0 : 3);
         NodeAssert.equal(
           limits.credentialFingerprint,
-          consoleStatus === 500 ? undefined : fingerprints.get(requested.at(-1)!),
+          consoleStatus === 500 ? undefined : fingerprint,
         );
       }
     }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
