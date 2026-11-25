@@ -5,6 +5,7 @@ import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
+import * as PlatformError from "effect/PlatformError";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
@@ -38,9 +39,20 @@ vi.mock("./sdk.ts", () => ({
   loadCursorSqlite: () => ({ SqliteLocalAgentStore: { open: cursorSdkMock.storeOpen } }),
 }));
 
-let hasCustomPolicy = false;
+let customPolicy: string | undefined;
 const layerFs = FileSystem.layerNoop({
-  exists: () => Effect.succeed(hasCustomPolicy),
+  exists: () => Effect.succeed(customPolicy !== undefined),
+  readFileString: (path) =>
+    customPolicy === undefined
+      ? Effect.fail(
+          PlatformError.systemError({
+            _tag: "NotFound",
+            module: "FileSystem",
+            method: "readFileString",
+            pathOrDescriptor: path,
+          }),
+        )
+      : Effect.succeed(customPolicy),
   makeTempDirectoryScoped: () => Effect.succeed("/isolated-text-generation"),
 });
 const layerTest = CursorSdk.layer.pipe(Layer.provideMerge(Layer.merge(layerFs, Path.layer)));
@@ -49,7 +61,7 @@ const decodeCursorSettings = Schema.decodeSync(CursorSettings);
 const cursorSettings = decodeCursorSettings({ enabled: true });
 
 beforeEach(() => {
-  hasCustomPolicy = false;
+  customPolicy = undefined;
   cursorSdkMock.create.mockReset();
   cursorSdkMock.send.mockReset();
   cursorSdkMock.create.mockImplementation(async (options) => {
@@ -372,9 +384,14 @@ describe("CursorTextGeneration", () => {
       }).pipe(Effect.provide(layerTest)),
   );
 
-  it.effect("fails closed when ambient sandbox policy can expand write access", () =>
+  it.effect.each([
+    '{ "additionalReadwritePaths": ["/"] }',
+    '{ "type": "insecure_none" }',
+    '{ "networkPolicy": { "default": "deny" }, "additionalReadPaths": ["/"] }',
+    "not json",
+  ])("fails closed when ambient sandbox policy %s can widen access", (policy) =>
     Effect.gen(function* () {
-      hasCustomPolicy = true;
+      customPolicy = policy;
       const generation = yield* makeCursorTextGeneration(cursorSettings, { CURSOR_API_KEY: "key" });
       const failure = yield* Effect.flip(
         generation.generateThreadTitle({
@@ -385,6 +402,25 @@ describe("CursorTextGeneration", () => {
       );
       expect(failure.detail).toContain("custom ~/.cursor/sandbox.json");
       expect(cursorSdkMock.prompt).not.toHaveBeenCalled();
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect("runs under a sandbox policy that only sets network access", () =>
+    Effect.gen(function* () {
+      customPolicy =
+        '{ "networkPolicy": { "default": "deny", "allow": ["*.github.com"] }, "networkAccess": true }';
+      cursorSdkMock.prompt.mockResolvedValueOnce({
+        id: "network-only-policy",
+        status: "finished",
+        result: '{"title":"Network policy title"}',
+      });
+      const generation = yield* makeCursorTextGeneration(cursorSettings, { CURSOR_API_KEY: "key" });
+      const result = yield* generation.generateThreadTitle({
+        cwd: "/real-workspace",
+        message: "Title",
+        modelSelection: { instanceId: ProviderInstanceId.make("cursor"), model: "composer-2" },
+      });
+      expect(result.title).toBe("Network policy title");
     }).pipe(Effect.provide(layerTest)),
   );
 
