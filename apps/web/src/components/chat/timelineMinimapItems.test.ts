@@ -7,7 +7,11 @@ import {
   toComposerContextId,
 } from "@drgloo/shared/composerContextReferences";
 
-import { deriveTimelineMinimapItems, resolveTimelineMinimapPreview } from "./timelineMinimapItems";
+import {
+  deriveTimelineMinimapItems,
+  resolveTimelineMinimapPreview,
+  resolveTimelineMinimapStripStride,
+} from "./timelineMinimapItems";
 
 describe("deriveTimelineMinimapItems", () => {
   it.each(["", "Ultrathink:\n"])(
@@ -90,5 +94,17 @@ describe("resolveTimelineMinimapPreview", () => {
       assistantText: null,
     });
     expect(preview?.userText).toBe("Build log");
+  });
+});
+
+describe("resolveTimelineMinimapStripStride", () => {
+  it.each([
+    [10, 72, 1],
+    [101, 400, 1],
+    [401, 400, 4],
+    [1000, 600, 7],
+    [500, 0, 1],
+  ])("%i items on a %ipx rail draw every %ith strip", (itemCount, railHeight, stride) => {
+    expect(resolveTimelineMinimapStripStride(itemCount, railHeight)).toBe(stride);
   });
 });
