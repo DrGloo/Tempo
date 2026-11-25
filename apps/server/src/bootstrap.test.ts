@@ -1,10 +1,13 @@
 // @effect-diagnostics nodeBuiltinImport:off
+import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import * as FileSystem from "effect/FileSystem";
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as TestClock from "effect/testing/TestClock";
 import { vi } from "vite-plus/test";
 import * as HostProcess from "@drgloo/shared/HostProcess";
 
@@ -56,9 +59,9 @@ const closeIfOpen = (fd: number) => {
 };
 
 // Windows auto-closes the inherited fd; POSIX reopens it, leaving the original for the test to close.
-const openBootstrapInputFd = (filePath: string) =>
+const openBootstrapInputFd = (filePath: string, flags = "r") =>
   Effect.acquireRelease(
-    Effect.sync(() => NodeFS.openSync(filePath, "r")),
+    Effect.sync(() => NodeFS.openSync(filePath, flags)),
     (fd) => (windowsHost ? Effect.void : Effect.sync(() => closeIfOpen(fd))),
   );
 
@@ -69,7 +72,10 @@ it.layer(NodeServices.layer)("readBootstrapEnvelope", (it) => {
   it.effect("reads a bootstrap envelope from a provided fd", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
-      const filePath = yield* fs.makeTempFileScoped({ prefix: "tempo-bootstrap-", suffix: ".ndjson" });
+      const filePath = yield* fs.makeTempFileScoped({
+        prefix: "tempo-bootstrap-",
+        suffix: ".ndjson",
+      });
 
       yield* fs.writeFileString(
         filePath,
@@ -88,7 +94,10 @@ it.layer(NodeServices.layer)("readBootstrapEnvelope", (it) => {
   it.effect("falls back to reading the inherited fd when path duplication fails", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
-      const filePath = yield* fs.makeTempFileScoped({ prefix: "tempo-bootstrap-", suffix: ".ndjson" });
+      const filePath = yield* fs.makeTempFileScoped({
+        prefix: "tempo-bootstrap-",
+        suffix: ".ndjson",
+      });
 
       yield* fs.writeFileString(
         filePath,
@@ -110,6 +119,27 @@ it.layer(NodeServices.layer)("readBootstrapEnvelope", (it) => {
         openSyncInterceptor.failPath = null;
       }
     }),
+  );
+
+  it.effect.skipIf(windowsHost)(
+    "fails instead of starting without an envelope when the launcher never sends one",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const dir = yield* fs.makeTempDirectoryScoped({ prefix: "tempo-bootstrap-" });
+        const fifoPath = `${dir}/envelope`;
+        NodeChildProcess.execFileSync("mkfifo", [fifoPath]);
+        // Opened read-write so the pipe neither blocks on open nor reaches end of file.
+        const fd = yield* openBootstrapInputFd(fifoPath, "r+");
+
+        const read = yield* readBootstrapEnvelope(TestEnvelopeSchema, fd).pipe(
+          Effect.flip,
+          Effect.forkChild,
+        );
+        yield* TestClock.adjust("1 minute");
+        const error = yield* Fiber.join(read);
+        expect(error._tag).toBe("BootstrapEnvelopeTimeoutError");
+      }),
   );
 
   it.effect("returns none when the fd is unavailable", () =>

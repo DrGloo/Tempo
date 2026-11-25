@@ -63,11 +63,24 @@ export class BootstrapEnvelopeDecodeError extends Schema.TaggedError<BootstrapEn
   }
 }
 
+export class BootstrapEnvelopeTimeoutError extends Schema.TaggedError<BootstrapEnvelopeTimeoutError>()(
+  "BootstrapEnvelopeTimeoutError",
+  {
+    fd: Schema.Number,
+    timeoutMs: Schema.Number,
+  },
+) {
+  override get message(): string {
+    return `No bootstrap envelope arrived on file descriptor ${this.fd} within ${this.timeoutMs}ms.`;
+  }
+}
+
 export const BootstrapError = Schema.Union([
   BootstrapFdStatError,
   BootstrapInputStreamOpenError,
   BootstrapEnvelopeReadError,
   BootstrapEnvelopeDecodeError,
+  BootstrapEnvelopeTimeoutError,
 ]);
 export type BootstrapError = typeof BootstrapError.Type;
 
@@ -83,7 +96,10 @@ export const readBootstrapEnvelope = Effect.fn("readBootstrapEnvelope")(function
 
   const stream = yield* makeBootstrapInputStream(fd);
 
-  const timeoutMs = options?.timeoutMs ?? 1000;
+  // A cold first start after an update can stall the event loop for seconds. The launcher writes
+  // the envelope and closes the pipe, so a timeout means it is missing, and starting in web mode
+  // without the desktop's credentials would only reject the desktop's sign-in.
+  const timeoutMs = options?.timeoutMs ?? 30_000;
 
   return yield* Effect.callback<
     Option.Option<A>,
@@ -142,7 +158,12 @@ export const readBootstrapEnvelope = Effect.fn("readBootstrapEnvelope")(function
     input.once("close", handleClose);
 
     return Effect.sync(cleanup);
-  }).pipe(Effect.timeoutOption(timeoutMs), Effect.map(Option.flatten));
+  }).pipe(
+    Effect.timeoutOrElse({
+      duration: timeoutMs,
+      orElse: () => Effect.fail(new BootstrapEnvelopeTimeoutError({ fd, timeoutMs })),
+    }),
+  );
 });
 
 const isUnavailableBootstrapFdError = Predicate.compose(
