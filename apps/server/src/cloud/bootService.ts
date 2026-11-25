@@ -279,7 +279,12 @@ export type BootServiceStep = {
   readonly optional?: boolean;
   readonly timeout?: Duration.Input;
 } & (
-  | { readonly command: string; readonly args: ReadonlyArray<string> }
+  | {
+      readonly command: string;
+      readonly args: ReadonlyArray<string>;
+      /** Run instead when the command rejects `args` as a usage error (EX_USAGE, 64). */
+      readonly usageFallbackArgs?: ReadonlyArray<string>;
+    }
   /** A step no command can do, such as waiting for the Windows launcher to exit. */
   | { readonly run: Effect.Effect<void, BootServiceCommandError> }
 );
@@ -421,11 +426,13 @@ function launchdManager(input: {
         environmentPath: input.environmentPath,
       }),
     // bootout --wait is undocumented but waits through ExitTimeOut, preventing bootstrap EIO races.
+    // macOS 15 rejects it as a usage error, which would leave the old job loaded.
     stop: [
       {
         step: "stopping the installed launch agent",
         command: "launchctl",
         args: ["bootout", "--wait", serviceTarget],
+        usageFallbackArgs: ["bootout", serviceTarget],
         optional: true,
         timeout: STOP_STEP_TIMEOUT,
       },
@@ -457,6 +464,7 @@ function launchdManager(input: {
         step: "stopping the service",
         command: "launchctl",
         args: ["bootout", "--wait", serviceTarget],
+        usageFallbackArgs: ["bootout", serviceTarget],
         optional: true,
         timeout: STOP_STEP_TIMEOUT,
       },
@@ -1101,6 +1109,20 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
     );
   });
 
+  const runCommandStep = (entry: Extract<BootServiceStep, { readonly command: string }>) => {
+    const options = entry.timeout === undefined ? undefined : { timeout: entry.timeout };
+    const fallbackArgs = entry.usageFallbackArgs;
+    const run = runStep(entry.step, entry.command, entry.args, options);
+    return fallbackArgs === undefined
+      ? run
+      : run.pipe(
+          Effect.catchIf(
+            (error) => error.exitCode === 64,
+            () => runStep(entry.step, entry.command, fallbackArgs, options),
+          ),
+        );
+  };
+
   const runSteps = (steps: ReadonlyArray<BootServiceStep>) =>
     Effect.forEach(
       steps,
@@ -1114,12 +1136,7 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
                 }),
                 Effect.tapError(logFailure),
               )
-            : runStep(
-                entry.step,
-                entry.command,
-                entry.args,
-                entry.timeout === undefined ? undefined : { timeout: entry.timeout },
-              );
+            : runCommandStep(entry);
         return entry.optional === true ? run.pipe(Effect.ignore) : run.pipe(Effect.asVoid);
       },
       { discard: true },

@@ -215,6 +215,8 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
   const timeouts = new Map<string, unknown>();
   const control: {
     failCommand: string | undefined;
+    /** The exit code `failCommand` exits with; 1 when unset. */
+    failCode?: number;
     interruptCommand?: string;
     stateAfterStop?: string;
     /** `undefined` makes `loginctl show-user` fail, as when logind does not know the user. */
@@ -346,7 +348,9 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
                   control.linger === undefined) ||
                 (input.args[1] === "is-active" && !control.active) ||
                 (input.args[1] === "is-enabled" && !control.enabled)
-              ? 1
+              ? failed
+                ? (control.failCode ?? 1)
+                : 1
               : 0,
         ),
         timedOut: false,
@@ -1787,6 +1791,29 @@ process.disconnect();
 
       yield* service.install();
       expect((yield* service.status).current).toBe(true);
+    }),
+  );
+
+  it.effect("stops the agent on a macOS whose launchctl rejects bootout --wait", () =>
+    Effect.gen(function* () {
+      const { service, commands, control } = yield* makeHarness("darwin");
+      const plan = yield* service.install();
+      const target = "gui/501/com.drgloo.tempo.service";
+      // macOS 15 exits with EX_USAGE: "Unrecognized target specifier."
+      control.failCommand = `launchctl bootout --wait ${target}`;
+      control.failCode = 64;
+      commands.length = 0;
+
+      yield* service.install();
+      const bootout = commands.indexOf(`launchctl bootout ${target}`);
+      expect(bootout).toBeGreaterThan(commands.indexOf(control.failCommand));
+      expect(commands.indexOf(`launchctl bootstrap gui/501 ${plan.unitPath}`)).toBeGreaterThan(
+        bootout,
+      );
+
+      commands.length = 0;
+      yield* service.uninstall;
+      expect(commands).toContain(`launchctl bootout ${target}`);
     }),
   );
 
