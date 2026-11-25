@@ -259,3 +259,30 @@ effectIt.layer(NodeServices.layer)("consumeClaudeResetCredit", (it) => {
     }),
   );
 });
+
+effectIt.layer(NodeServices.layer)("readClaudeAccountFingerprint", (it) => {
+  // regression: upstream #29676 a re-login kept the old account's cached probe and limits
+  it.effect("changes when another account signs in to the same Claude home", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const { accountConfigPath } = yield* writeLogin;
+      const first = yield* ClaudeResetCredits.readClaudeAccountFingerprint(accountConfigPath);
+      expect(yield* ClaudeResetCredits.readClaudeAccountFingerprint(accountConfigPath)).toBe(first);
+
+      yield* fs.writeFileString(
+        accountConfigPath,
+        '{"oauthAccount":{"organizationUuid":"org-1","accountUuid":"account-b"}}',
+      );
+      const second = yield* ClaudeResetCredits.readClaudeAccountFingerprint(accountConfigPath);
+      expect(second).not.toBe(first);
+
+      yield* fs.writeFileString(
+        accountConfigPath,
+        '{"oauthAccount":{"organizationUuid":"org-2","accountUuid":"account-b"}}',
+      );
+      expect(yield* ClaudeResetCredits.readClaudeAccountFingerprint(accountConfigPath)).not.toBe(
+        second,
+      );
+    }).pipe(Effect.scoped),
+  );
+});

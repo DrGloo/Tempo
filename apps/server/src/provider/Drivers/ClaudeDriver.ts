@@ -213,8 +213,8 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       modelRoutes.route,
     );
 
-    // Per-instance capabilities cache: keyed on binary + resolved HOME so
-    // account-specific probes never share auth metadata across instances.
+    // Per-instance capabilities cache: keyed on binary + resolved HOME + signed-in account so
+    // account-specific probes never share auth metadata across instances or logins.
     // A transient miss may reuse the last account once, but its usage windows keep their age.
     const lastGoodCapabilities = yield* Ref.make<ClaudeCapabilitiesProbe | undefined>(undefined);
     const capabilitiesProbeCache = yield* Cache.makeWith(
@@ -272,7 +272,14 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       stateDir,
       processEnv,
     );
-    const resolveCapabilities = Cache.get(capabilitiesProbeCache, capabilitiesCacheKey).pipe(
+    // A re-login keeps the binary and home, so the signed-in account must miss the cache too.
+    const resolveCapabilities = ClaudeResetCredits.readClaudeAccountFingerprint(
+      accountConfigPath,
+    ).pipe(
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+      Effect.flatMap((account) =>
+        Cache.get(capabilitiesProbeCache, `${capabilitiesCacheKey}\0${account}`),
+      ),
       Effect.map((result) => result.capabilities),
     );
 
