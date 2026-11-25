@@ -607,7 +607,8 @@ const CODEX_TEST_RUNTIME_POLICY = ProviderAdapter.ProviderAdapterV2RuntimePolicy
 });
 const TEMPO_THREAD_ENV_KEY = "shell_environment_policy.set.TEMPO_THREAD_ID";
 const threadEnvOf = (params: unknown) =>
-  Predicate.hasProperty(params, "config") && Predicate.hasProperty(params.config, TEMPO_THREAD_ENV_KEY)
+  Predicate.hasProperty(params, "config") &&
+  Predicate.hasProperty(params.config, TEMPO_THREAD_ENV_KEY)
     ? params.config[TEMPO_THREAD_ENV_KEY]
     : undefined;
 
@@ -2893,7 +2894,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         "mcp_servers.extra.command": "cat",
       };
       for (const recordedMcp of [
-        { mcp_servers: { "tempo": recordedServer } },
+        { mcp_servers: { tempo: recordedServer } },
         { "mcp_servers.tempo": recordedServer, "mcp_servers.extra.command": "echo" },
       ]) {
         const entries = codexReplayPreamble({
