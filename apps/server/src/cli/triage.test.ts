@@ -27,7 +27,10 @@ import { matchAgentAnswer, pickAgent } from "./triage.ts";
 const cliPath = NodeURL.fileURLToPath(new URL("../bin.ts", import.meta.url));
 
 async function fixture(commands: ReadonlyArray<string>) {
-  const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "tempo-triage-"));
+  // Realpath so the agent's cwd (resolved by the OS, e.g. macOS /var -> /private/var) compares equal.
+  const root = await NodeFSP.realpath(
+    await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "tempo-triage-")),
+  );
   const bin = NodePath.join(root, "bin");
   const record = NodePath.join(root, "launch.json");
   await NodeFSP.mkdir(bin);
