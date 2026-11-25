@@ -1,4 +1,5 @@
 import { SourceControlProviderKind } from "@drgloo/contracts";
+import { PullRequestProviderError } from "@drgloo/source-control-core/server/PullRequestProvider";
 import { SourceControlRateLimitPausedError } from "@drgloo/source-control-core/server/SourceControlRateLimit";
 import { assert, it } from "@effect/vitest";
 import * as Cause from "effect/Cause";
@@ -48,5 +49,23 @@ it.effect("keeps the warning stack for other failures", () =>
     assert.lengthOf(logs, 1);
     assert.equal(logs[0]!.level, "Warn");
     assert.include(logs[0]!.text, "gh exited with code 1");
+  }),
+);
+
+it.effect("warns for a host's own rate-limit response and for a pause mixed with a defect", () =>
+  Effect.gen(function* () {
+    const limited = new PullRequestProviderError({
+      provider: SourceControlProviderKind.make("github"),
+      operation: "summary",
+      reason: "rate-limited",
+      detail: "API rate limit exceeded (HTTP 403).",
+      retryAt,
+    });
+    const mixed = Cause.combine(Cause.fail(paused), Cause.die(new Error("decoder crashed")));
+    for (const cause of [Cause.fail(limited), mixed]) {
+      const logs = yield* capture(cause);
+      assert.lengthOf(logs, 1);
+      assert.equal(logs[0]!.level, "Warn");
+    }
   }),
 );
