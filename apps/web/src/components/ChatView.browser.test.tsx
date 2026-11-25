@@ -798,6 +798,38 @@ it("Enter on an empty prompt resumes an interrupted thread", async () => {
   );
 });
 
+it("an opened archived thread says so, holds its messages, and unarchives", async () => {
+  const thread = { ...threadWithHistory("archived", 1), archived: true as const };
+  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, {
+    // AppRoot brings its own router.
+    router: false,
+  });
+  await expect.element(page.getByText("archived: question 0")).toBeVisible();
+  await expect.element(page.getByText("This thread is archived")).toBeVisible();
+
+  await userEvent.click(page.getByTestId("composer-editor"));
+  await userEvent.keyboard("Try again{Enter}");
+  await userEvent.click(page.getByRole("button", { name: "Unarchive" }));
+
+  await vi.waitFor(() =>
+    expect(dispatchedCommands()).toContainEqual(
+      expect.objectContaining({ type: "thread.unarchive", threadId: thread.id }),
+    ),
+  );
+  expect(dispatchedCommands()).not.toContainEqual(
+    expect.objectContaining({ type: "message.dispatch" }),
+  );
+});
+
 it("opening a thread or returning to the window on a touch tablet does not focus the composer", async () => {
   const realMatchMedia = window.matchMedia.bind(window);
   using _touch = vi

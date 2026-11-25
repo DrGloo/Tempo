@@ -59,6 +59,7 @@ import { resolveWorktreeRepositorySelection } from "@drgloo/client-runtime/state
 import { visibleThreadPullRequests } from "@drgloo/shared/threadPullRequests";
 import type { UsageLimitSourceSnapshots } from "@drgloo/contracts";
 import { freshSessionBannerItem } from "./chat/ComposerFreshSession";
+import { useArchivedThreadNotice } from "./chat/useArchivedThreadNotice";
 import { heldComposerSendBannerItem } from "./chat/ComposerHeldSendBanner";
 import { armFreshSession, disarmFreshSession, useFreshSessionArmed } from "./chat/freshSessionArms";
 import { cancelHeldComposerSend, useComposerSendHeld } from "./chat/preparingComposerImages";
@@ -2734,6 +2735,14 @@ export default function ChatView(props: ChatViewProps) {
       : null,
     messages,
   );
+  const archivedThreadNotice = useArchivedThreadNotice({
+    threadRef: routeThreadRef,
+    archived:
+      serverProjection !== null
+        ? serverProjection.thread.archivedAt !== null
+        : (serverThread?.archivedAt ?? null) !== null,
+    canOperateThread,
+  });
   const composerBannerItems = (() => {
     const fallbackSelection = draftFallback?.selection;
     const defaultSelection =
@@ -2803,8 +2812,11 @@ export default function ChatView(props: ChatViewProps) {
           ),
         ]
       : [];
+    const archivedItems =
+      archivedThreadNotice.bannerItem === null ? [] : [archivedThreadNotice.bannerItem];
     if (!localCheckoutBranchMismatch || !showBranchMismatchBanner || !activeBranchMismatchKey) {
       return [
+        ...archivedItems,
         ...fallbackItems,
         ...limitRecoveryItems,
         ...extensionStatusItems,
@@ -2816,6 +2828,7 @@ export default function ChatView(props: ChatViewProps) {
       ];
     }
     return [
+      ...archivedItems,
       ...fallbackItems,
       ...limitRecoveryItems,
       ...extensionStatusItems,
@@ -3848,15 +3861,17 @@ export default function ChatView(props: ChatViewProps) {
                                 sendDisabledReason={
                                   !canOperateThread
                                     ? gt("This connection cannot change threads.")
-                                    : isEnvironmentChanging
-                                      ? gt("Preparing machine")
-                                      : isRevertingCheckpoint
-                                        ? gt("Rewinding conversation")
-                                        : threadDetailLoading
-                                          ? gt("Messages loading")
-                                          : worktreeSetupBlocksSend
-                                            ? gt("Preparing worktree")
-                                            : projectCloneSendBlockReason
+                                    : archivedThreadNotice.sendDisabledReason !== null
+                                      ? archivedThreadNotice.sendDisabledReason
+                                      : isEnvironmentChanging
+                                        ? gt("Preparing machine")
+                                        : isRevertingCheckpoint
+                                          ? gt("Rewinding conversation")
+                                          : threadDetailLoading
+                                            ? gt("Messages loading")
+                                            : worktreeSetupBlocksSend
+                                              ? gt("Preparing worktree")
+                                              : projectCloneSendBlockReason
                                 }
                                 isPreparingWorktree={isPreparingWorktree && !sendQueuesBehindSetup}
                                 bannerItems={
