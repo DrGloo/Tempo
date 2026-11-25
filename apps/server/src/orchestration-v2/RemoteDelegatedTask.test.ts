@@ -227,7 +227,23 @@ it.layer(layerTest)("a delegated task in a linked environment", (it) => {
       const index = yield* (yield* ProjectionStore.ProjectionStoreV2).listActiveShellIndex();
       assert.isTrue(index.find((entry) => entry.id === parent.threadId)?.hasRemoteTasks);
       assert.isFalse(index.find((entry) => entry.id === other.threadId)?.hasRemoteTasks);
-      // Nothing here can cancel the task there, so it must not block archiving.
+      // Nothing here can cancel the task there, so it must not block archiving once the turn ends.
+      const parentRun = projection.runs.find((run) => run.id === parent.runId)!;
+      yield* (yield* EventSink.EventSinkV2).write({
+        commandId: CommandId.make("command:finish-run:records"),
+        events: [
+          {
+            id: EventId.make("event:finish-run:records"),
+            type: "run.updated",
+            threadId: parent.threadId,
+            runId: parent.runId,
+            nodeId: parent.rootNodeId,
+            providerInstanceId: instanceId,
+            occurredAt: yield* DateTime.now,
+            payload: { ...parentRun, status: "completed", completedAt: yield* DateTime.now },
+          },
+        ],
+      });
       yield* orchestrator.dispatch({
         type: "thread.archive",
         commandId: CommandId.make("command:archive:records"),

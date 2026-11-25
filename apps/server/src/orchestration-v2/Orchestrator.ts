@@ -1651,6 +1651,11 @@ const hasRunningDelegatedTasks = (subagents: ReadonlyArray<OrchestrationV2Subage
       isOrchestrationV2WorkActive(task.status),
   );
 
+// Archive detaches the provider session, which fails a live turn with a generic stream error.
+// Queued and preparing runs are cancelled by archive instead.
+const hasLiveTurn = (runs: ReadonlyArray<OrchestrationV2Run>) =>
+  runs.some((run) => run.status === "starting" || run.status === "running");
+
 const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(function* () {
   const checkpointService = yield* CheckpointServiceV2;
   const commandPolicy = yield* CommandPolicyV2;
@@ -4606,8 +4611,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
     if (command.type === "thread.archive") {
       const records = yield* projectionStore
-        .getThreadRecords(command.threadId, ["subagents"])
+        .getThreadRecords(command.threadId, ["subagents", "runs"])
         .pipe(mapDispatchError(command));
+      if (hasLiveTurn(records.runs)) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: `Thread ${command.threadId} is still running. Stop it or wait for the turn to finish before archiving.`,
+        });
+      }
       if (hasRunningDelegatedTasks(records.subagents)) {
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
@@ -16070,12 +16082,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 DateTime.toEpochMillis(sideChatArchivedAt) >=
                   DateTime.toEpochMillis(parentArchivedAt);
           if (!follows) continue;
-          // Archive refuses a side chat still waiting on delegated tasks, so it stays active.
+          // Archive refuses a side chat mid-turn or waiting on delegated tasks, so it stays active.
           if (command.type === "thread.archive") {
-            const { subagents } = yield* projectionStore
-              .getThreadRecords(threadId, ["subagents"])
+            const { subagents, runs } = yield* projectionStore
+              .getThreadRecords(threadId, ["subagents", "runs"])
               .pipe(mapDispatchError(command));
-            if (hasRunningDelegatedTasks(subagents)) continue;
+            if (hasRunningDelegatedTasks(subagents) || hasLiveTurn(runs)) continue;
           }
           yield* dispatchThreadMutation(
             {
