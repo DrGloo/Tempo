@@ -194,7 +194,7 @@ function SidebarBrandMark({ onBackdrop }: { onBackdrop: boolean }) {
         )}
       >
         {/* oxlint-disable-next-line tempo/no-untranslated-copy -- product wordmark */}
-        {"Code"}
+        {"Tempo"}
       </span>
     </span>
   );
