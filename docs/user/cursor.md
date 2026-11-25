@@ -86,6 +86,12 @@ request the sandbox and cannot start on Windows. Explicit sandbox policies remai
 including restrictive policies that the Windows SDK rejects. Explicit approval policy overrides
 control Auto-review, which is not represented as an interactive Tempo approval flow.
 
+The sandbox blocks network access unless `~/.cursor/sandbox.json` allows it. Unlike the Cursor CLI's
+"sandbox.json + Defaults" mode, Cursor's built-in allowlist for package registries does not apply,
+because the SDK does not expose it: list every host the agent needs under `networkPolicy.allow`.
+Cursor text generation still runs when that file sets only `networkAccess`, `networkPolicy`, or
+`networkPolicyStrict`; any other setting could widen file access, so text generation refuses to run.
+
 The existing Cursor binary path and API endpoint settings belong to the CLI/ACP integration. Cursor
 V2 execution does not launch that binary, and the SDK does not expose an API endpoint override.
 

@@ -2,6 +2,7 @@ import * as FileSystem from "effect/FileSystem";
 
 import type { AgentOptions, RunResult, SDKModel } from "@cursor/sdk";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import {
@@ -190,6 +191,28 @@ export const runCursorTextGenerationInProcess = Effect.fn("CursorTextGeneration.
   Effect.scoped,
 );
 
+// The keys Cursor's sandbox.json parser reads that cannot widen file access beyond the workspace.
+const NETWORK_ONLY_SANDBOX_KEYS = new Set([
+  "networkAccess",
+  "networkPolicy",
+  "networkPolicyStrict",
+]);
+const decodeSandboxPolicy = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
+);
+
+function sandboxPolicyOnlySetsNetwork(contents: string): boolean {
+  const policy = decodeSandboxPolicy(contents);
+  return (
+    Option.isSome(policy) &&
+    Object.entries(policy.value).every(
+      ([key, value]) =>
+        NETWORK_ONLY_SANDBOX_KEYS.has(key) ||
+        (key === "type" && (value === "workspace_readwrite" || value === "workspace_readonly")),
+    )
+  );
+}
+
 export const makeCursorTextGeneration = Effect.fn("makeCursorTextGeneration")(function* (
   cursorSettings: CursorSettings,
   environment?: NodeJS.ProcessEnv,
@@ -236,7 +259,16 @@ export const makeCursorTextGeneration = Effect.fn("makeCursorTextGeneration")(fu
       const sdkFailure = (detail: string) => (cause: unknown) =>
         new TextGenerationError({ operation, detail, cause });
       // sandbox.json expands writable paths independently of settingSources; the public API cannot override it.
-      if (yield* fs.exists(`${yield* HostProcess.HomeDirectory}/.cursor/sandbox.json`)) {
+      const sandboxPolicy = yield* fs
+        .readFileString(`${yield* HostProcess.HomeDirectory}/.cursor/sandbox.json`)
+        .pipe(
+          Effect.asSome,
+          Effect.catchTags({
+            PlatformError: (error) =>
+              Effect.succeed(error.reason._tag === "NotFound" ? Option.none() : Option.some("")),
+          }),
+        );
+      if (Option.isSome(sandboxPolicy) && !sandboxPolicyOnlySetsNetwork(sandboxPolicy.value)) {
         return yield* new TextGenerationError({
           operation,
           detail:
