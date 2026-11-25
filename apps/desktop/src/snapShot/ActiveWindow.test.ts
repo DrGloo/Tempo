@@ -27,16 +27,23 @@ function macLookup(
     title: string;
     bounds: { x: number; y: number; width: number; height: number };
     alpha?: number;
+    ownerPid?: number;
+    ownerName?: string;
   }>,
+  owner: { name: string; processId: number } = { name: "Editor", processId: 123 },
 ) {
   return JSON.stringify({
     owner: {
-      name: "Editor",
-      processId: 123,
+      ...owner,
       path: "/Applications/Editor.app",
       bundleId: "com.example.editor",
     },
-    windows: windows.map((window) => ({ ...window, alpha: window.alpha ?? 1 })),
+    windows: windows.map((window) => ({
+      ownerPid: 123,
+      ownerName: "Editor",
+      ...window,
+      alpha: window.alpha ?? 1,
+    })),
   });
 }
 
@@ -212,4 +219,50 @@ it("keeps an untitled content window ahead of a much taller background window", 
 
   assert.strictEqual(window?.id, 1);
   assert.deepEqual(window?.bounds, bounds);
+});
+
+it("finds the window of a frontmost app that macOS reports with PID -1", async () => {
+  stubMacLookup(
+    macLookup(
+      [
+        {
+          id: 7,
+          title: "Finder",
+          bounds: { x: 0, y: 0, width: 800, height: 600 },
+          ownerPid: 50,
+          ownerName: "Finder",
+        },
+        {
+          id: 9,
+          title: "Device Hub",
+          bounds: { x: 100, y: 100, width: 900, height: 700 },
+          ownerPid: 35_409,
+          ownerName: "Device Hub",
+        },
+      ],
+      { name: "Device Hub", processId: -1 },
+    ),
+  );
+
+  const window = await activeWindow("darwin");
+
+  assert.strictEqual(window?.id, 9);
+  assert.strictEqual(window?.owner.processId, 35_409);
+});
+
+it("ignores other apps' windows when the frontmost app has a real PID", async () => {
+  stubMacLookup(
+    macLookup([
+      {
+        id: 7,
+        title: "Finder",
+        bounds: { x: 0, y: 0, width: 800, height: 600 },
+        ownerPid: 50,
+        ownerName: "Finder",
+      },
+      { id: 8, title: "main.ts", bounds: { x: 0, y: 0, width: 800, height: 600 } },
+    ]),
+  );
+
+  assert.strictEqual((await activeWindow("darwin"))?.id, 8);
 });

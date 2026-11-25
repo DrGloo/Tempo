@@ -52,6 +52,8 @@ const MacActiveWindowLookup = Schema.Struct({
         height: Schema.Number,
       }),
       alpha: Schema.Number,
+      ownerPid: Schema.Number,
+      ownerName: Schema.String,
     }),
   ),
 });
@@ -65,8 +67,7 @@ ObjC.import("AppKit");
 function run() {
   const app = $.NSWorkspace.sharedWorkspace.frontmostApplication;
   if (app.isNil()) return "";
-  const pid = app.processIdentifier;
-  let ownerName = String(app.localizedName.js || "");
+  const ownerName = String(app.localizedName.js || "");
   const list = $.CGWindowListCopyWindowInfo(
     $.kCGWindowListOptionOnScreenOnly | $.kCGWindowListExcludeDesktopElements,
     $.kCGNullWindowID,
@@ -76,23 +77,21 @@ function run() {
   const windows = [];
   for (let i = 0; i < count; i++) {
     const w = ObjC.castRefToObject($.CFArrayGetValueAtIndex(list, i));
-    if (w.objectForKey("kCGWindowOwnerPID").js !== pid) continue;
     if (w.objectForKey("kCGWindowLayer").js !== 0) continue;
-    if (!ownerName) {
-      ownerName = String(ObjC.unwrap(w.objectForKey("kCGWindowOwnerName")) || "");
-    }
     const b = ObjC.deepUnwrap(w.objectForKey("kCGWindowBounds"));
     windows.push({
       id: w.objectForKey("kCGWindowNumber").js,
       title: String(ObjC.unwrap(w.objectForKey("kCGWindowName")) || ""),
       bounds: { x: b.X, y: b.Y, width: b.Width, height: b.Height },
       alpha: w.objectForKey("kCGWindowAlpha").js,
+      ownerPid: w.objectForKey("kCGWindowOwnerPID").js,
+      ownerName: String(ObjC.unwrap(w.objectForKey("kCGWindowOwnerName")) || ""),
     });
   }
   return JSON.stringify({
     owner: {
       name: ownerName,
-      processId: pid,
+      processId: app.processIdentifier,
       path: String(app.bundleURL.path.js || ""),
       bundleId: String(app.bundleIdentifier.js || ""),
     },
@@ -118,7 +117,14 @@ async function macActiveWindow(): Promise<ActiveWindow | undefined> {
   const output = (await runMacLookup()).trim();
   if (!output) return undefined;
   const lookup = decodeMacActiveWindowLookup(output);
-  const visible = lookup.windows.filter(
+  // Nested apps such as Xcode's Device Hub can be frontmost with PID -1 while their windows
+  // belong to the real process, so match those by owner name.
+  const owned = lookup.windows.filter((window) =>
+    lookup.owner.processId > 0
+      ? window.ownerPid === lookup.owner.processId
+      : lookup.owner.name !== "" && window.ownerName === lookup.owner.name,
+  );
+  const visible = owned.filter(
     (window) => window.alpha > 0 && window.bounds.width > 0 && window.bounds.height > 0,
   );
   // Helpers belong to the content behind them, which may not be the app's largest window.
@@ -159,8 +165,8 @@ async function macActiveWindow(): Promise<ActiveWindow | undefined> {
     title: window.title,
     bounds: window.bounds,
     owner: {
-      name: lookup.owner.name,
-      processId: lookup.owner.processId,
+      name: lookup.owner.name || window.ownerName,
+      processId: window.ownerPid,
       path: lookup.owner.path,
       ...(lookup.owner.bundleId ? { bundleId: lookup.owner.bundleId } : {}),
     },
