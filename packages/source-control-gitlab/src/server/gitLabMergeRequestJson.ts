@@ -939,7 +939,7 @@ export function decodeRevertTargetJson(
   });
 }
 
-// GitLab records approvals only as system notes, so these are the merge request's review verdicts.
+// The notes feed carries approvals only as system notes; these are the review verdicts among them.
 const SYSTEM_NOTE_REVIEW_STATES: Partial<Record<string, string>> = {
   "approved this merge request": "APPROVED",
   "unapproved this merge request": "DISMISSED",
