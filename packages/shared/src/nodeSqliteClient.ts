@@ -669,7 +669,11 @@ const makeReader = Effect.fnUntraced(function* (filename: string, pool: { unavai
 // A checkpoint copies WAL pages into the database and syncs it. On the writer's thread every
 // write would wait for that sync, so a second connection checkpoints beside the writes.
 const CHECKPOINT_FRAMES = 1000;
-const CHECKPOINT_IDLE_MS = 100;
+// Streaming turns pause for 100 ms many times a minute, and each catch-up is a full PASSIVE
+// checkpoint with F_FULLFSYNC, so only a real lull catches up. Under synchronous = NORMAL only an
+// OS crash or power loss can roll back commits the WAL has not synced, bounded by this or the
+// frame threshold; app crashes lose nothing.
+const CHECKPOINT_IDLE_MS = 5_000;
 // If checkpoints fall behind constant writes, the writer checkpoints itself, delaying writes only.
 const WRITER_BACKSTOP_FRAMES = 10_000;
 
