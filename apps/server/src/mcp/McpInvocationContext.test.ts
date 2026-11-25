@@ -6,9 +6,14 @@ import {
   ProviderInstanceId,
   ThreadId,
 } from "@drgloo/contracts";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import { McpSchema } from "effect/ai";
 
 import * as McpInvocationContext from "./McpInvocationContext.ts";
+import { DeviceToolkit } from "./toolkits/device/tools.ts";
+import { PreviewControlsToolkit } from "./toolkits/previewControls/tools.ts";
+import { PreviewToolkit } from "./toolkits/preview/tools.ts";
 
 it.effect("reports other missing capabilities with the neutral error", () => {
   const invocation: McpInvocationContext.McpInvocationScope = {
@@ -104,4 +109,47 @@ it("acts at an administrator's ceiling for a client approved above it", () => {
       "auto",
     ).runtimeModeCeiling,
   ).toBe("auto");
+});
+
+it.effect("lists browser and device tools only to a thread whose credential grants them", () => {
+  const threadScope = (
+    capabilities: ReadonlyArray<McpInvocationContext.McpCapability>,
+  ): McpInvocationContext.McpInvocationScope => ({
+    environmentId: EnvironmentId.make("environment-1"),
+    requestNamespace: "provider-session-1",
+    thread: {
+      threadId: ThreadId.make("thread-1"),
+      providerSessionId: "provider-session-1",
+      providerInstanceId: ProviderInstanceId.make("codex"),
+    },
+    client: undefined,
+    capabilities: new Set(capabilities),
+    issuedAt: 1,
+  });
+  const listed = (
+    toolkit: { readonly tools: Record<string, { readonly annotations: Context.Context<never> }> },
+    scope: McpInvocationContext.McpInvocationScope,
+  ) =>
+    Effect.sync(() =>
+      Object.entries(toolkit.tools)
+        .filter(([, tool]) => {
+          const enabledWhen = Context.getOrUndefined(tool.annotations, McpSchema.EnabledWhen);
+          return enabledWhen?.({ protocolVersion: "", capabilities: {} }) ?? true;
+        })
+        .map(([name]) => name),
+    ).pipe(Effect.provideService(McpInvocationContext.McpInvocationContext, scope));
+
+  return Effect.gen(function* () {
+    const without = threadScope(["orchestration", "worktree", "pull-requests"]);
+    const browser = threadScope(["orchestration", "preview"]);
+    const device = threadScope(["orchestration", "device"]);
+    for (const toolkit of [PreviewToolkit, PreviewControlsToolkit]) {
+      expect(yield* listed(toolkit, without)).toEqual([]);
+      expect(yield* listed(toolkit, device)).toEqual([]);
+      expect(yield* listed(toolkit, browser)).toEqual(Object.keys(toolkit.tools));
+    }
+    expect(yield* listed(DeviceToolkit, without)).toEqual([]);
+    expect(yield* listed(DeviceToolkit, browser)).toEqual([]);
+    expect(yield* listed(DeviceToolkit, device)).toEqual(Object.keys(DeviceToolkit.tools));
+  });
 });
