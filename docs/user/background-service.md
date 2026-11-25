@@ -18,6 +18,9 @@ run these commands on the machine that will host Tempo:
 | Restart                               | `tempo service restart`   |
 | Stop and remove from startup          | `tempo service uninstall` |
 
+The service never writes a pairing code to its log. To connect a device, run
+`tempo pair` on the host, or `tempo up` to set up access from your other devices.
+
 Uninstalling the service leaves your projects, threads, and settings intact.
 Running `tempo service install` again repairs a service that `tempo service status`
 reports as broken.
