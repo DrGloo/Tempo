@@ -55,7 +55,7 @@ import { cursorContextWindowTokens, cursorSdkModelSelection } from "./sdkModel.t
 import {
   appendCursorInvokedSkills,
   cursorSlashSkillNames,
-  discoverCursorSkills,
+  discoverCursorPromptSkills,
   hasCursorSkillMention,
   rewriteCursorSkillMentions,
 } from "./skills.ts";
@@ -220,7 +220,7 @@ export function cursorMcpServers(
     return undefined;
   }
   return {
-    "tempo": {
+    tempo: {
       type: "http",
       url: session.endpoint,
       headers: {
@@ -2837,16 +2837,21 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
         });
 
         let cursorSkills: ReadonlyMap<string, ServerProviderSkill> | undefined;
+        let isInjectableSkill: (skill: ServerProviderSkill) => boolean = () => false;
         const resolveCursorSkillText = Effect.fn("CursorAdapterV2.resolveCursorSkillText")(
           function* (rawText: string, cwd: string | undefined) {
             if (
               cursorSkills === undefined &&
               (hasCursorSkillMention(rawText) || cursorSlashSkillNames(rawText).size > 0)
             ) {
-              const skills = yield* discoverCursorSkills(cwd, adapterOptions.environment).pipe(
+              const { skills, isInjectable } = yield* discoverCursorPromptSkills(
+                cwd,
+                adapterOptions.environment,
+              ).pipe(
                 Effect.provideService(FileSystem.FileSystem, fileSystem),
                 Effect.provideService(Path.Path, path),
               );
+              isInjectableSkill = isInjectable;
               cursorSkills = new Map(
                 skills
                   .filter((skill) => skill.enabled && skill.userInvocable !== false)
@@ -2858,7 +2863,7 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
             const text = rewriteCursorSkillMentions(rawText, new Set(skillsByName.keys()));
             const invoked = yield* Effect.forEach(cursorSlashSkillNames(text), (name) => {
               const skill = skillsByName.get(name);
-              return skill?.userInvocationOnly === true
+              return skill?.userInvocationOnly === true && isInjectableSkill(skill)
                 ? fileSystem.readFileString(skill.path).pipe(
                     Effect.map((contents) => [{ name, contents }]),
                     Effect.orElseSucceed(() => []),

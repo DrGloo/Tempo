@@ -254,6 +254,7 @@ const cursorPluginSkillRoots = Effect.fn("cursorPluginSkillRoots")(function* (
     path.join(pluginsDirectory, "local"),
     budget,
   )).map((plugin) => plugin.path);
+  const localPluginCount = pluginDirectories.length;
   for (const marketplace of yield* listDirectories(path.join(pluginsDirectory, "cache"), budget)) {
     for (const plugin of yield* listDirectories(marketplace.path, budget)) {
       // Updates leave older revisions behind; only the newest one is the installed plugin.
@@ -266,9 +267,10 @@ const cursorPluginSkillRoots = Effect.fn("cursorPluginSkillRoots")(function* (
       if (current) pluginDirectories.push(current.path);
     }
   }
-  return pluginDirectories.map((directory) => ({
+  return pluginDirectories.map((directory, index) => ({
     directory: path.join(directory, "skills"),
     scope: "user" as const,
+    fromPluginCache: index >= localPluginCount,
   }));
 });
 
@@ -294,7 +296,11 @@ const inspectCursorSkills = Effect.fn("inspectCursorSkills")(function* (
     exhausted: false,
     incomplete: false,
   };
-  const roots = [
+  const roots: ReadonlyArray<{
+    readonly directory: string;
+    readonly scope: "user" | "project" | "system";
+    readonly fromPluginCache?: boolean;
+  }> = [
     ...(cwd ? rootsBelow(cwd, "project") : []),
     ...rootsBelow(userHome, "user"),
     ...(yield* cursorPluginSkillRoots(userHome, budget)),
@@ -303,16 +309,20 @@ const inspectCursorSkills = Effect.fn("inspectCursorSkills")(function* (
   ];
 
   const skillsByName = new Map<string, ServerProviderSkill>();
+  const pluginCacheSkillPaths = new Set<string>();
   const scannedRoots = new Set<string>();
-  for (const root of roots) {
+  for (const { fromPluginCache, ...root } of roots) {
     if (budget.exhausted) break;
     const skills = yield* discoverSkillsInRoot({ ...root, budget, scannedRoots });
     for (const skill of skills) {
-      if (!skillsByName.has(skill.name)) skillsByName.set(skill.name, skill);
+      if (skillsByName.has(skill.name)) continue;
+      skillsByName.set(skill.name, skill);
+      if (fromPluginCache) pluginCacheSkillPaths.add(skill.path);
     }
   }
   return {
     skills: [...skillsByName.values()].sort((left, right) => left.name.localeCompare(right.name)),
+    pluginCacheSkillPaths,
     failureReason: budget.exhausted
       ? ("scan-budget-exhausted" as const)
       : budget.incomplete
@@ -326,6 +336,21 @@ export const discoverCursorSkills = Effect.fn("discoverCursorSkills")(function* 
   environment: NodeJS.ProcessEnv = process.env,
 ) {
   return (yield* inspectCursorSkills(cwd, environment)).skills;
+});
+
+/**
+ * Cursor lists cached plugins' skills whether or not the plugin is enabled, so Tempo must not paste
+ * their SKILL.md into a prompt; only user, project, and local-plugin skills are injectable.
+ */
+export const discoverCursorPromptSkills = Effect.fn("discoverCursorPromptSkills")(function* (
+  cwd?: string,
+  environment: NodeJS.ProcessEnv = process.env,
+) {
+  const inspection = yield* inspectCursorSkills(cwd, environment);
+  return {
+    skills: inspection.skills,
+    isInjectable: (skill: ServerProviderSkill) => !inspection.pluginCacheSkillPaths.has(skill.path),
+  };
 });
 
 export const probeCursorSkills = Effect.fn("probeCursorSkills")(function* (
