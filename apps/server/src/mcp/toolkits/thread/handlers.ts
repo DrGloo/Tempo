@@ -409,6 +409,14 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
           .settleThread({ ...common, byOwnAgent: caller?.id === projection.thread.id })
           .pipe(Effect.mapError(dispatchFailure));
       }
+      // The caller's own turn is live, and archive refuses a live turn; it cannot stop itself.
+      if (input.action === "archive" && caller?.id === projection.thread.id) {
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message:
+            "A thread cannot archive itself during its own turn. Settle it instead, or leave archiving to the user.",
+        });
+      }
       let command: OrchestrationV2Command;
       switch (input.action) {
         case "snooze":
