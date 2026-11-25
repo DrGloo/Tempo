@@ -595,7 +595,6 @@
   "d4258d4b87cf0ab1": "Reläet råkade ut för ett internt fel ({reason}).",
   "796de796c15cf68f": "Reläet fick timeout innan begäran var klar (HTTP 504). Försök igen om några minuter. Om det fortsätter att misslyckas, kopiera spårnings-ID:t när du rapporterar det.",
   "34e963f61ae55b28": "Reläet returnerade en oväntad HTTP {status}.",
-  "d785ed85be4a907a": "Offline for a while, so its Tempo Connect tunnel was removed. Start Tempo on that computer and update it to the latest version to reconnect.",
   "e07aeb67f54ee2c4": "Kunde inte läsa in reläets DPoP-bevisnyckel.",
   "0d7264480ef70038": "Tidsgränsen nåddes vid utbyte av reläets DPoP-åtkomsttoken.",
   "b396dce04e615665": "Tidsgränsen nåddes vid listning av reläets miljöer.",
