@@ -91,12 +91,20 @@ const compact = (schema: Json, optional: boolean): Json => {
         : compact(value, false);
   }
   if (Array.isArray(result.anyOf)) {
-    const branches = result.anyOf
+    const flattened = result.anyOf
       .flatMap((branch) => (isBareAnyOf(branch) ? branch.anyOf : [branch]))
-      .filter((branch) => !(optional && isNullSchema(branch)) && !isJsonStringSchema(branch));
+      .filter((branch) => !isJsonStringSchema(branch));
+    // `Schema.optional` adds one null. A second comes from a `NullOr` whose null means something.
+    const optionalNull = optional ? flattened.findIndex(isNullSchema) : -1;
+    const branches = flattened.filter((_, index) => index !== optionalNull);
+    const values = branches.filter((branch) => !isNullSchema(branch));
     const { anyOf: _anyOf, ...rest } = result;
-    const only = branches.length === 1 ? branches[0] : mergeTaggedObjects(branches);
-    result = Predicate.isObject(only) ? { ...only, ...rest } : { ...rest, anyOf: branches };
+    const only = values.length === 1 ? values[0] : mergeTaggedObjects(values);
+    result = !Predicate.isObject(only)
+      ? { ...rest, anyOf: branches }
+      : values.length === branches.length
+        ? { ...only, ...rest }
+        : { ...rest, anyOf: [only, { type: "null" }] };
   }
   return result;
 };
@@ -104,7 +112,7 @@ const compact = (schema: Json, optional: boolean): Json => {
 /**
  * The input schema Tempo advertises for a tool. Drops JSON noise that every thread pays for:
  * `additionalProperties: true`, safe-integer bounds, nested `anyOf`, JSON-string fallbacks, and
- * the `null` branch of optional properties. A tagged union of objects becomes one object.
+ * the `null` that `Schema.optional` adds. A tagged union of objects becomes one object.
  * Decoding still uses the full schema, so each tag's own required fields still apply.
  */
 export const advertisedJsonSchema = (tool: Tool.Any) =>
