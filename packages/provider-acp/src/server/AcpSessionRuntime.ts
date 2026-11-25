@@ -1436,14 +1436,12 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
   const failInterruptedWithTermination = <A>(
     effect: Effect.Effect<A, EffectAcpErrors.AcpError>,
   ): Effect.Effect<A, EffectAcpErrors.AcpError> =>
-    Effect.catchCause(effect, (cause) =>
-      Cause.hasInterruptsOnly(cause)
-        ? Ref.get(terminationErrorRef).pipe(
-            Effect.flatMap(
-              Option.match({ onNone: () => Effect.failCause(cause), onSome: Effect.fail }),
-            ),
-          )
-        : Effect.failCause(cause),
+    Effect.catchCauseIf(effect, Cause.hasInterruptsOnly, (cause) =>
+      Ref.get(terminationErrorRef).pipe(
+        Effect.flatMap(
+          Option.match({ onNone: () => Effect.failCause(cause), onSome: Effect.fail }),
+        ),
+      ),
     );
 
   const runLoggedRequest = <A>(
