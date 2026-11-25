@@ -115,7 +115,7 @@ describe("resolveWorkEntryToolPresentation", () => {
       id: "clone",
       createdAt: "2026-09-19T00:00:00.000Z",
       tone: "tool",
-      label: "Tempo-code.tempo_project_clone",
+      label: "Tempo.tempo_project_clone",
       toolLifecycleStatus: "inProgress",
       itemType: "dynamic_tool",
       toolData: { output: { isError: true } },
@@ -126,7 +126,7 @@ describe("resolveWorkEntryToolPresentation", () => {
     expect(workEntryDisplayIndicatesToolFailure(entry)).toBe(true);
     const childFailure = {
       ...entry,
-      label: "Tempo-code.task_status",
+      label: "Tempo.task_status",
       toolLifecycleStatus: "completed" as const,
       toolData: { output: { taskId: "child", status: "failed", summary: "command not found" } },
     };
@@ -136,7 +136,7 @@ describe("resolveWorkEntryToolPresentation", () => {
     "mcp__tempo__preview_click",
     "mcp__tempo__preview_click",
     "mcp__tempo__preview_click",
-    "Tempo-code.preview_click",
+    "Tempo.preview_click",
     "tempo · preview_click completed",
     "tempo/preview_click",
     "preview_click",
@@ -158,7 +158,7 @@ describe("resolveWorkEntryToolPresentation", () => {
   });
 
   it("uses the summary's state only when the provider omitted a lifecycle status", () => {
-    const entry = { label: "Tempo-code.preview_click" };
+    const entry = { label: "Tempo.preview_click" };
     expect(resolveWorkEntryToolPresentation(entry, "inProgress")?.displayName).toBe(
       "Clicking in the preview browser",
     );
@@ -181,7 +181,7 @@ describe("resolveWorkEntryToolPresentation", () => {
   ])("names a linked change request with its host's term (%s)", (url, target) => {
     expect(
       resolveWorkEntryToolPresentation({
-        label: "Tempo-code.link_pull_request",
+        label: "Tempo.link_pull_request",
         toolLifecycleStatus: "completed",
         toolData: { arguments: { url } },
       })?.displayName,
