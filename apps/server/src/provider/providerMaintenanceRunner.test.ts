@@ -871,6 +871,35 @@ describe("providerMaintenanceRunner", () => {
       ),
   );
 
+  it.effect("says why the provider could not be verified after an update", () =>
+    Effect.gen(function* () {
+      const probeFailure =
+        "Codex app-server provider probe failed: Codex App Server process exited with code 1: Error: Missing optional dependency @openai/codex-linux-x64. Reinstall Codex: npm install -g @openai/codex@latest.";
+      const { registry } = yield* makeRegistry({
+        ...baseProvider,
+        status: "error",
+        auth: { status: "unknown" },
+        version: null,
+        message: probeFailure,
+      });
+      const updater = yield* makeTestRunner(registry);
+
+      const result = yield* updater.updateProvider(CODEX_DRIVER);
+
+      assert.strictEqual(result.providers[0]?.updateState?.status, "unchanged");
+      assert.include(result.providers[0]?.updateState?.message ?? "", "could not verify");
+      assert.include(result.providers[0]?.updateState?.message ?? "", probeFailure);
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          layerNonWindowsPlatform,
+          layerLatestVersionHttpClient("9.9.9"),
+          layerMockSpawner(() => ({ stdout: "updated" })),
+        ),
+      ),
+    ),
+  );
+
   // A native updater such as `claude update` downloads a ~300 MB binary and
   // prints nothing while it does. Killed mid-download, it leaves a truncated
   // binary behind that later updates mistake for an install.
