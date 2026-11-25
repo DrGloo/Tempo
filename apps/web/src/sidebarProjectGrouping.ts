@@ -5,6 +5,7 @@ import type {
 } from "@drgloo/contracts";
 import {
   buildProjectGroups,
+  deriveLogicalProjectKeyFromSettings,
   derivePhysicalProjectKey,
   isPickableProjectMember,
   resolveScratchProjectScopeKey,
@@ -92,6 +93,32 @@ export function getSidebarProjectSettingsKey(
       derivePhysicalProjectKey(project),
     ) ?? group.projectKey
   );
+}
+
+/** Settings list one "No project" across machines; a per-machine scratch key opens it on that machine. */
+export function resolveScratchSettingsScopeSearch<
+  TSearch extends { project?: string | undefined; machine?: string | undefined },
+>(
+  search: TSearch,
+  groups: ReadonlyArray<SidebarProjectSnapshot>,
+  settings: ProjectGroupingSettings,
+): TSearch {
+  const project = search.project;
+  if (project === undefined || groups.some((group) => group.projectKey === project)) return search;
+  for (const group of groups) {
+    if (!group.isScratch) continue;
+    const member = group.memberProjects.find(
+      (candidate) => deriveLogicalProjectKeyFromSettings(candidate, settings) === project,
+    );
+    if (member) {
+      return {
+        ...search,
+        project: group.projectKey,
+        machine: search.machine ?? member.environmentId,
+      };
+    }
+  }
+  return search;
 }
 
 export function resolveSidebarProjectScopeKey(input: {

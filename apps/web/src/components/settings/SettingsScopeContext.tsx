@@ -1,10 +1,15 @@
-import { type EnvironmentId, TEMPO_PROJECT_FILE_NAME, type TempoProjectFile } from "@drgloo/contracts";
+import {
+  type EnvironmentId,
+  TEMPO_PROJECT_FILE_NAME,
+  type TempoProjectFile,
+} from "@drgloo/contracts";
 import { parseT3ProjectFile } from "@drgloo/shared/tempoProjectFile";
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useMessages } from "gt-react";
 import { createContext, type ReactNode, useContext } from "react";
 
+import { resolveScratchSettingsScopeSearch } from "../../sidebarProjectGrouping";
 import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
 import { getProjectFileQueryAtom, optimisticFileAtom } from "../files/projectFilesQueryState";
 import { useSettingsProjectGroups } from "./useSettingsProjectGroups";
@@ -61,8 +66,9 @@ function useMemberProjectFiles(scope: ReturnType<typeof resolveSettingsScope>) {
   );
 }
 
-function useResolvedSettingsScope(rawSearch: SettingsScopeSearch, singleEnvironment: boolean) {
-  const groups = useSettingsProjectGroups();
+function useResolvedSettingsScope(routeSearch: SettingsScopeSearch, singleEnvironment: boolean) {
+  const { groups, groupingSettings } = useSettingsProjectGroups();
+  const rawSearch = resolveScratchSettingsScopeSearch(routeSearch, groups, groupingSettings);
   const { environments: availableEnvironments } = useEnvironments();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const m = useMessages();
