@@ -14,6 +14,7 @@ import { afterAll, afterEach, beforeAll, describe, expect } from "vite-plus/test
 
 import {
   builtinFetchUsesHttp2,
+  configureOutboundFetch,
   ignoreMacosTypeOfServiceEinval,
   installHttp1FetchDispatcher,
 } from "./outboundHttp.ts";
@@ -95,6 +96,35 @@ describe("installHttp1FetchDispatcher", () => {
         expect(yield* versionViaBuiltinFetch()).toBe("1.1");
       }),
   );
+});
+
+describe("configureOutboundFetch", () => {
+  it("routes fetch through HTTPS_PROXY without NODE_USE_ENV_PROXY, never for loopback", async () => {
+    const direct = new Undici.Agent();
+    Undici.setGlobalDispatcher(direct);
+    configureOutboundFetch({}, "7.12.0");
+    expect(Undici.getGlobalDispatcher()).toBe(direct);
+
+    // The proxy records the request line and hangs up.
+    const proxied: Array<string> = [];
+    const proxy = NodeNet.createServer((socket) =>
+      socket.once("data", (chunk) => {
+        proxied.push(chunk.toString().split("\r\n", 1)[0]!);
+        socket.destroy();
+      }),
+    );
+    await new Promise<void>((resolve) => proxy.listen(0, "127.0.0.1", resolve));
+    try {
+      const { port } = proxy.address() as NodeNet.AddressInfo;
+      configureOutboundFetch({ HTTPS_PROXY: `http://127.0.0.1:${port}` }, "7.12.0");
+      expect(Undici.getGlobalDispatcher()).toBeInstanceOf(Undici.EnvHttpProxyAgent);
+      expect(await versionViaGlobalDispatcher()).toBe("1.1");
+      await expect(Undici.request("https://proxied.invalid/")).rejects.toThrow();
+      expect(proxied).toEqual(["CONNECT proxied.invalid:443 HTTP/1.1"]);
+    } finally {
+      await new Promise<void>((resolve) => proxy.close(() => resolve()));
+    }
+  });
 });
 
 const runNode = Effect.fnUntraced(function* (args: Array<string>) {
