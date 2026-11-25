@@ -220,10 +220,17 @@ function accountKey(
   limits?: ServerProviderUsageLimits,
 ): string | null {
   const normalizedEmail = email?.trim().toLowerCase();
-  if (normalizedEmail) return `${driver}:${normalizedEmail}`;
-  return limits?.credentialFingerprint
+  const credential = limits?.credentialFingerprint
     ? `${driver}:credential:${limits.credentialFingerprint}`
     : null;
+  if (normalizedEmail) {
+    // Claude's fingerprint names a separate credential store whose login reports a shared
+    // .claude.json email; other drivers' keys for one email are the same account.
+    return credential && driver === "claudeAgent"
+      ? `${credential}:${normalizedEmail}`
+      : `${driver}:${normalizedEmail}`;
+  }
+  return credential;
 }
 
 interface AccountReport {

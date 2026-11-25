@@ -295,6 +295,28 @@ describe("pools", () => {
     expect(accounts[0]?.limits.windows[0]?.usedPercent).toBe(55);
   });
 
+  // regression: upstream #30602
+  it("splits one email's Claude logins by credential store and merges instances sharing a store", () => {
+    const instance = (id: string, credentialFingerprint?: string) =>
+      provider({
+        driver: claude,
+        instanceId: ProviderInstanceId.make(id),
+        auth: { status: "authenticated", email: "shared@example.com" },
+        usageLimits: {
+          checkedAt,
+          windows: [window],
+          ...(credentialFingerprint ? { credentialFingerprint } : {}),
+        },
+      });
+    const rows = (...providers: ServerProvider[]) =>
+      collectLimitAccounts(
+        new Map([[EnvironmentId.make("env-a"), { ...laptop, serverConfig: { providers } }]]),
+      ).length;
+    expect(rows(instance("a", "store-b"), instance("b", "store-b"))).toBe(1);
+    expect(rows(instance("a", "store-b"), instance("b", "store-c"))).toBe(2);
+    expect(rows(instance("a"), instance("b"))).toBe(1);
+  });
+
   it("uses the freshest reported plan even when the newest quota has no plan", () => {
     const snapshot = (label: string | undefined, checkedAt: string, usedPercent: number) =>
       provider({

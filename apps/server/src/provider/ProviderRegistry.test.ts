@@ -238,7 +238,9 @@ const makeWorkspaceRescanHarness = Effect.gen(function* () {
           subscribeChanges: PubSub.subscribe(changes),
         }),
       ),
-      Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "tempo-workspace-rescan-" })),
+      Layer.provideMerge(
+        ServerConfig.layerTest(process.cwd(), { prefix: "tempo-workspace-rescan-" }),
+      ),
       Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
     ),
   ).pipe(Scope.provide(scope));
@@ -4818,6 +4820,57 @@ it.layer(
         );
         assert.isNull(status.version, "mise's own version is not Claude's");
       }),
+    );
+
+    // regression: upstream #30602
+    it.effect("tells logins in separate credential stores apart without hiding their email", () =>
+      Effect.gen(function* () {
+        const capabilities = claudeCapabilities({
+          email: "last-signed-in@example.com",
+          subscriptionType: "max",
+          tokenSource: "claude.ai",
+          apiKeySource: "none",
+          apiProvider: "firstParty",
+        });
+        const fingerprint = (environment: NodeJS.ProcessEnv) =>
+          checkClaudeProviderStatus(defaultClaudeSettings, capabilities, {
+            ANTHROPIC_BASE_URL: "",
+            ...environment,
+          }).pipe(
+            Effect.tap((status) =>
+              Effect.sync(() =>
+                assert.strictEqual(status.auth.email, "last-signed-in@example.com"),
+              ),
+            ),
+            Effect.map((status) => status.usageLimits?.credentialFingerprint),
+          );
+        const storeB = yield* fingerprint({ CLAUDE_SECURESTORAGE_CONFIG_DIR: "/srv/claude-b" });
+        assert.isString(storeB);
+        assert.strictEqual(
+          yield* fingerprint({ CLAUDE_SECURESTORAGE_CONFIG_DIR: "/srv/claude-b/" }),
+          storeB,
+        );
+        assert.notStrictEqual(
+          yield* fingerprint({ CLAUDE_SECURESTORAGE_CONFIG_DIR: "/srv/claude-c" }),
+          storeB,
+        );
+        assert.isUndefined(yield* fingerprint({}));
+        assert.isUndefined(yield* fingerprint({ CLAUDE_SECURESTORAGE_CONFIG_DIR: "~/.claude" }));
+        assert.isUndefined(
+          yield* fingerprint({
+            CLAUDE_CONFIG_DIR: "/srv/claude-b",
+            CLAUDE_SECURESTORAGE_CONFIG_DIR: "/srv/claude-b",
+          }),
+        );
+      }).pipe(
+        Effect.provide(
+          layerMockSpawner((args) => {
+            const joined = args.join(" ");
+            if (joined === "--version") return { stdout: "1.0.0\n", stderr: "", code: 0 };
+            throw new Error(`Unexpected args: ${joined}`);
+          }),
+        ),
+      ),
     );
 
     it.effect("reports a logged-out CLI as unauthenticated", () =>
