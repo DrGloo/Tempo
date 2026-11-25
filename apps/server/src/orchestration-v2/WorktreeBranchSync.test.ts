@@ -1,9 +1,16 @@
 import { assert, it } from "@effect/vitest";
 import {
+  EventId,
+  ProjectId,
+  RunId,
   ThreadId,
+  type OrchestrationProjectShell,
+  type OrchestrationV2DomainEvent,
+  type OrchestrationV2Run,
   type OrchestrationV2ThreadShell,
   type OrchestrationV2ServerCommand,
 } from "@drgloo/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Stream from "effect/Stream";
 import * as Effect from "effect/Effect";
@@ -14,6 +21,7 @@ import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import * as VcsStatusBroadcaster from "../vcs/VcsStatusBroadcaster.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as Orchestrator from "./Orchestrator.ts";
+import * as ProjectStore from "./ProjectStore.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 import * as WorktreeBranchSync from "./WorktreeBranchSync.ts";
 
@@ -84,7 +92,9 @@ it.effect.each([false, true])(
           Layer.mock(GitWorkflowService.GitWorkflowService)({
             currentBranch: () => Effect.succeed("union"),
           }),
+          Layer.mock(ProjectStore.ProjectStoreV2)({}),
           Layer.mock(ThreadManagement.ThreadManagementService)({
+            streamDomainEvents: Stream.empty,
             getShellSnapshot: () => Effect.succeed(snapshot),
             dispatch: (command) =>
               Effect.gen(function* () {
@@ -100,6 +110,87 @@ it.effect.each([false, true])(
                     cause: "Thread moved before branch metadata could be applied.",
                   });
                 }
+                return { sequence: commands.length, storedEvents: [] };
+              }),
+          }),
+        ),
+      ),
+    );
+  },
+);
+
+const projectId = ProjectId.make("project-folder");
+const runEnded = (threadId: string, runId: string): OrchestrationV2DomainEvent =>
+  ({
+    type: "run.updated",
+    id: EventId.make(`event:${runId}`),
+    threadId: ThreadId.make(threadId),
+    occurredAt: DateTime.makeUnsafe("2026-11-25T00:00:00.000Z"),
+    payload: { id: RunId.make(runId), status: "completed" } as OrchestrationV2Run,
+  }) as OrchestrationV2DomainEvent;
+
+it.effect(
+  "a project-folder thread adopts the folder's branch when its turn ends, others keep theirs",
+  () => {
+    const drained = Deferred.makeUnsafe<void>();
+    const commands: OrchestrationV2ServerCommand[] = [];
+    const shells = new Map(
+      [
+        { id: "checked-out", branch: "feature/A", worktreePath: null, activeRunId: null },
+        { id: "busy", branch: "feature/A", worktreePath: null, activeRunId: "newer-run" },
+        { id: "worktree", branch: "feature/A", worktreePath: "/worktree", activeRunId: null },
+        { id: "unchanged", branch: "feature/B", worktreePath: null, activeRunId: null },
+      ].map((shell) => [
+        shell.id,
+        {
+          ...shell,
+          id: ThreadId.make(shell.id),
+          projectId,
+          activeRunId: shell.activeRunId === null ? null : RunId.make(shell.activeRunId),
+        } as OrchestrationV2ThreadShell,
+      ]),
+    );
+    return Effect.gen(function* () {
+      yield* Layer.build(WorktreeBranchSync.layer);
+      yield* Deferred.await(drained);
+      assert.deepEqual(
+        commands.map((command) => {
+          if (command.type !== "thread.metadata.update") throw new Error("Unexpected command");
+          return [
+            command.threadId,
+            command.branch,
+            command.expectedBranch,
+            command.expectedWorktreePath,
+          ];
+        }),
+        [["checked-out", "feature/B", "feature/A", null]],
+      );
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          FileSystem.layerNoop({}),
+          Layer.mock(ProjectionStore.ProjectionStoreV2)({}),
+          Layer.mock(VcsStatusBroadcaster.VcsStatusBroadcaster)({
+            streamBranchChanges: Stream.empty,
+          }),
+          Layer.mock(GitWorkflowService.GitWorkflowService)({
+            currentBranch: (cwd) => Effect.succeed(cwd === "/project" ? "feature/B" : null),
+          }),
+          Layer.mock(ProjectStore.ProjectStoreV2)({
+            getShell: () =>
+              Effect.succeedSome({ workspaceRoot: "/project" } as OrchestrationProjectShell),
+          }),
+          Layer.mock(ThreadManagement.ThreadManagementService)({
+            streamDomainEvents: Stream.fromIterable([
+              runEnded("checked-out", "run-1"),
+              runEnded("busy", "run-2"),
+              runEnded("worktree", "run-3"),
+              runEnded("unchanged", "run-4"),
+            ]).pipe(Stream.ensuring(Deferred.succeed(drained, undefined))),
+            getThreadShell: (threadId) => Effect.succeed(shells.get(threadId) ?? null),
+            dispatch: (command) =>
+              Effect.sync(() => {
+                commands.push(command);
                 return { sequence: commands.length, storedEvents: [] };
               }),
           }),
