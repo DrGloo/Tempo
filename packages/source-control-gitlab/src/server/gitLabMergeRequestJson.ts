@@ -939,6 +939,13 @@ export function decodeRevertTargetJson(
   });
 }
 
+// GitLab records approvals only as system notes, so these are the merge request's review verdicts.
+const SYSTEM_NOTE_REVIEW_STATES: Partial<Record<string, string>> = {
+  "approved this merge request": "APPROVED",
+  "unapproved this merge request": "DISMISSED",
+  "requested changes": "CHANGES_REQUESTED",
+};
+
 export function decodeNotesJson(
   raw: string,
 ): Result.Result<
@@ -954,8 +961,22 @@ export function decodeNotesJson(
     const note = decodeNoteEntry(entry);
     if (Exit.isFailure(note)) continue;
     const value = note.value;
-    if (value.system === true) continue;
     const body = value.body ?? "";
+    if (value.system === true) {
+      const reviewState = SYSTEM_NOTE_REVIEW_STATES[body.trim().toLowerCase()];
+      if (reviewState === undefined) continue;
+      comments.push({
+        id: String(value.id),
+        kind: "review",
+        author: toActor(value.author),
+        body: "",
+        createdAt: value.created_at,
+        url: null,
+        path: null,
+        reviewState,
+      });
+      continue;
+    }
     if (body.trim().length === 0) continue;
     const isDiffNote = value.type?.trim() === "DiffNote";
     comments.push({
