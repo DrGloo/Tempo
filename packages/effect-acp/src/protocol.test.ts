@@ -1059,6 +1059,37 @@ it.layer(NodeServices.layer)("effect-acp protocol", (it) => {
     }),
   );
 
+  it.effect("reports the process exit when a write fails because the agent already exited", () =>
+    Effect.gen(function* () {
+      const terminated = yield* Deferred.make<AcpError.AcpError>();
+      const stdio = Stdio.make({
+        args: Effect.succeed([]),
+        stdin: Stream.never,
+        stdout: () => Sink.forEach(() => Effect.die("write EPIPE")),
+        stderr: () => Sink.drain,
+      });
+      const transport = yield* AcpProtocol.makeAcpPatchedProtocol({
+        stdio,
+        terminationError: Effect.succeed(
+          new AcpError.AcpProcessExitedError({ signal: "SIGABRT", pid: 1 }),
+        ),
+        serverRequestMethods: new Set(),
+        onTermination: (error) => Deferred.succeed(terminated, error).pipe(Effect.asVoid),
+      });
+      yield* transport.serverProtocol
+        .send(0, {
+          _tag: "Exit",
+          requestId: "after-exit",
+          exit: { _tag: "Success", value: { ok: true } },
+        })
+        .pipe(Effect.exit);
+
+      const error = yield* Deferred.await(terminated);
+      assert.instanceOf(error, AcpError.AcpProcessExitedError);
+      assert.equal((error as AcpError.AcpProcessExitedError).signal, "SIGABRT");
+    }),
+  );
+
   it.effect("fails current, queued, and future responses when the stdout writer fails", () =>
     Effect.gen(function* () {
       const writeStarted = yield* Deferred.make<void>();
