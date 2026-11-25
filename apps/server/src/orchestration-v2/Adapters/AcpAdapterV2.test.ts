@@ -13554,6 +13554,151 @@ describe("AcpAdapterV2", () => {
     }).pipe(Effect.provide(layerTest)),
   );
 
+  it.live("keeps the reply that completes after a native steer as an answer", () =>
+    Effect.gen(function* () {
+      const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const selfInvocation = yield* resolveSelfInvocation();
+      const mockAgentPath = yield* bundledMockAgentPath;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      type RuntimeService = AcpSessionRuntime.AcpSessionRuntime["Service"];
+      let sessionUpdateHandler: Parameters<RuntimeService["handleSessionUpdate"]>[0] | undefined;
+      const steeredTexts: Array<string> = [];
+      const promptStarted = yield* Deferred.make<void>();
+      const promptGate = yield* Deferred.make<EffectAcpSchema.PromptResponse>();
+      const instanceId = ProviderInstanceId.make("acp-test-reply-before-native-steer");
+      const threadId = ThreadId.make("thread-acp-reply-before-native-steer");
+      const adapter = yield* makeAcpAdapterV2({
+        instanceId,
+        selfInvocation,
+        flavor: {
+          driver: ACP_TEST_DRIVER,
+          capabilities: {
+            ...AcpProviderCapabilitiesV2,
+            turns: { ...AcpProviderCapabilitiesV2.turns, supportsActiveSteering: true },
+          },
+          steering: {
+            send: (_runtime, _sessionId, text) =>
+              Effect.sync(() => {
+                steeredTexts.push(text);
+                return undefined;
+              }),
+          },
+          makeRuntime: makeMockRuntime({
+            childProcessSpawner,
+            mockAgentPath,
+            wrapRuntime: (runtime) => ({
+              ...runtime,
+              handleSessionUpdate: (handler) =>
+                Effect.sync(() => {
+                  sessionUpdateHandler = handler;
+                }).pipe(Effect.andThen(runtime.handleSessionUpdate(handler))),
+              prompt: (_payload, promptOptions) =>
+                Effect.gen(function* () {
+                  if (promptOptions?.dispatched) {
+                    yield* Deferred.succeed(promptOptions.dispatched, undefined);
+                  }
+                  yield* Deferred.succeed(promptStarted, undefined);
+                  return yield* Deferred.await(promptGate);
+                }),
+            }),
+          }),
+        },
+      });
+      const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        cwd: process.cwd(),
+      });
+      const modelSelection = { instanceId, model: "default" } as const;
+      const runtime = yield* adapter.openSession({
+        threadId,
+        providerSessionId: ProviderSessionId.make("provider-session-acp-reply-before-native-steer"),
+        modelSelection,
+        runtimePolicy,
+      });
+      const providerThread = yield* runtime.ensureThread({
+        threadId,
+        modelSelection,
+        runtimePolicy,
+      });
+      const sessionId = providerThread.nativeThreadRef?.nativeId;
+      if (sessionId == null || sessionUpdateHandler === undefined) {
+        return assert.fail("expected a native session and update handler");
+      }
+      const emitText = (text: string) =>
+        sessionUpdateHandler!({
+          sessionId,
+          update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text } },
+        });
+      const emitRead = (toolCallId: string) =>
+        sessionUpdateHandler!({
+          sessionId,
+          update: {
+            sessionUpdate: "tool_call",
+            toolCallId,
+            title: "Read",
+            kind: "read",
+            status: "completed",
+          },
+        });
+
+      yield* runtime.startTurn(
+        makeTurnInput({
+          threadId,
+          providerThread,
+          instanceId,
+          runtimePolicy,
+          now: yield* DateTime.now,
+          ordinal: 1,
+          messageText: "First question",
+        }),
+      );
+      yield* Deferred.await(promptStarted);
+      yield* emitText("Looking into it");
+      yield* emitRead("read-1");
+      yield* runtime.steerTurn({
+        threadId,
+        runId: RunId.make(`run:${threadId}:1`),
+        providerThread,
+        providerTurnId: idAllocator.derive.providerTurn({
+          driver: ACP_TEST_DRIVER,
+          nativeTurnId: acpScopedNativeId(instanceId, `${sessionId}:turn:1`),
+        }),
+        message: {
+          createdBy: "user",
+          creationSource: "web",
+          messageId: MessageId.make("native-steer-reply-before-steer"),
+          text: "Unrelated side question",
+          attachments: [],
+        },
+      });
+      assert.deepEqual(steeredTexts, ["Unrelated side question"]);
+      yield* emitText("Answer to the first question");
+      yield* emitRead("read-2");
+      yield* emitText("Answer to the steer");
+      yield* Deferred.succeed(promptGate, { stopReason: "end_turn" });
+      const events = yield* runtime.events.pipe(
+        Stream.takeUntil((event) => event.type === "turn.terminal"),
+        Stream.runCollect,
+      );
+      const phases = new Map<string, string | undefined>();
+      for (const event of events) {
+        if (
+          event.type === "turn_item.updated" &&
+          event.turnItem.type === "assistant_message" &&
+          event.turnItem.status === "completed"
+        ) {
+          phases.set(event.turnItem.text, event.turnItem.phase);
+        }
+      }
+      assert.deepEqual(Object.fromEntries(phases), {
+        "Looking into it": undefined,
+        "Answer to the first question": "final_answer",
+        "Answer to the steer": undefined,
+      });
+    }).pipe(Effect.provide(layerTest)),
+  );
+
   it.live(
     "delivers changed appContext on native flavor.steering and preserves undelivered notes on failure",
     () =>
