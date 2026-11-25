@@ -92,6 +92,15 @@ export const isSharedAddressSpaceHost = (host: string): boolean => {
   return parts !== null && parts[0] === 100 && parts[1]! >= 64 && parts[1]! <= 127;
 };
 
+/**
+ * RFC 2544's 198.18.0.0/15. No real LAN uses it, but VPN and security clients number their
+ * tunnel interfaces from it, so an address there reaches only this machine.
+ */
+export const isBenchmarkingHost = (host: string): boolean => {
+  const parts = parseIpv4Address(host);
+  return parts !== null && parts[0] === 198 && parts[1]! >= 18 && parts[1]! <= 19;
+};
+
 export const isPrivateNetworkHost = (host: string): boolean => {
   const normalized = normalizeHostname(host);
   if (
