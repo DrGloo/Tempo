@@ -5597,5 +5597,6 @@
   "7ec3759226a1888b": "Off by default. Keeps animated wallpapers still until you turn this on.",
   "a844b8ee11ea1d06": "Dim",
   "9d8a07827c079e83": "Wallpaper gallery",
-  "6ddbc7543b01c765": "Built-in loops. Thumbnails stay still; turn on Animate wallpaper to play."
+  "6ddbc7543b01c765": "Built-in loops. Thumbnails stay still; turn on Animate wallpaper to play.",
+  "ed5c85bb4aecb472": "{count, plural, one {{speaker} · {count} character} other {{speaker} · {count} characters}}"
 }

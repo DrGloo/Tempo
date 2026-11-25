@@ -5595,5 +5595,6 @@
   "7ec3759226a1888b": "Standardmäßig aus. Hält animierte Hintergründe still, bis du dies einschaltest.",
   "a844b8ee11ea1d06": "Abdunkeln",
   "9d8a07827c079e83": "Hintergrundbild-Galerie",
-  "6ddbc7543b01c765": "Eingebaute Loops. Vorschaubilder bleiben still; aktiviere „Hintergrundbild animieren“ zum Abspielen."
+  "6ddbc7543b01c765": "Eingebaute Loops. Vorschaubilder bleiben still; aktiviere „Hintergrundbild animieren“ zum Abspielen.",
+  "ed5c85bb4aecb472": "{count, plural, one {{speaker} · {count} Zeichen} other {{speaker} · {count} Zeichen}}"
 }

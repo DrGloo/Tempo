@@ -5589,5 +5589,6 @@
   "7ec3759226a1888b": "Desactivado por defecto. Mantiene quietos los fondos animados hasta que lo actives.",
   "a844b8ee11ea1d06": "Oscurecer",
   "9d8a07827c079e83": "Galería de fondos de pantalla",
-  "6ddbc7543b01c765": "Bucles integrados. Las miniaturas permanecen quietas; activa Animar fondo de pantalla para reproducir."
+  "6ddbc7543b01c765": "Bucles integrados. Las miniaturas permanecen quietas; activa Animar fondo de pantalla para reproducir.",
+  "ed5c85bb4aecb472": "{count, plural, one {{speaker} · {count} carácter} other {{speaker} · {count} caracteres}}"
 }

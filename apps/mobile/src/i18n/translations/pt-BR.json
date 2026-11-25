@@ -5589,5 +5589,6 @@
   "7ec3759226a1888b": "Desligado por padrão. Mantém papéis de parede animados parados até você ativar.",
   "a844b8ee11ea1d06": "Escurecer",
   "9d8a07827c079e83": "Galeria de papéis de parede",
-  "6ddbc7543b01c765": "Loops embutidos. As miniaturas ficam paradas; ative Animar papel de parede para reproduzir."
+  "6ddbc7543b01c765": "Loops embutidos. As miniaturas ficam paradas; ative Animar papel de parede para reproduzir.",
+  "ed5c85bb4aecb472": "{count, plural, one {{speaker} · {count} caractere} other {{speaker} · {count} caracteres}}"
 }
