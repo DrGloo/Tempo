@@ -49,9 +49,12 @@ const FAILED_CHECK_RECHECK_DELAY = "30 seconds";
  * True inside a `checkProvider` whose failure over a ready provider is discarded for a recheck.
  * A provider that also records check results in its own state must leave that failure out of it.
  */
-export const DeferringFailedCheck = Context.Reference<boolean>("tempo/provider/DeferringFailedCheck", {
-  defaultValue: () => false,
-});
+export const DeferringFailedCheck = Context.Reference<boolean>(
+  "tempo/provider/DeferringFailedCheck",
+  {
+    defaultValue: () => false,
+  },
+);
 
 export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(function* <
   Settings,
@@ -263,8 +266,13 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
     function* (update) {
       const snapshotToPublish = yield* Ref.modify(snapshotStateRef, (state) => {
         const complete = update.complete && update.windows.length > 0;
+        const fingerprint = state.snapshot.usageLimits?.credentialFingerprint;
+        // A reading replaces windows, not which credential identifies the account.
         const usageLimits = complete
-          ? makeUsageLimits(update)
+          ? {
+              ...makeUsageLimits(update),
+              ...(fingerprint ? { credentialFingerprint: fingerprint } : {}),
+            }
           : applyUsageLimitsUpdate({
               previous: state.snapshot.usageLimits,
               update,

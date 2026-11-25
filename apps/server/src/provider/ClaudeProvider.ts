@@ -1,5 +1,6 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- the SDK's spawn hook returns a Node child process.
 import * as NodeChildProcess from "node:child_process";
+import * as NodeCrypto from "node:crypto";
 
 import { resolveProviderProbeTimeoutMs } from "@drgloo/provider-core/server/snapshotProbe";
 import {
@@ -59,6 +60,7 @@ import {
   readClaudeSettingsEnv,
 } from "./Drivers/ClaudeSkills.ts";
 import type { ProviderWorkspaceSnapshot } from "@drgloo/provider-core/server/driver";
+import { expandHomePath } from "@drgloo/provider-core/server/pathExpansion";
 import { makeUnavailableUsageLimits } from "@drgloo/provider-core/server/usageLimits";
 import {
   type ClaudeScopedLimitNames,
@@ -888,6 +890,10 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
     parsedVersion
       ? yield* resolveResetCredits(parsedVersion)
       : undefined;
+  const credentialFingerprint = yield* claudeCredentialStoreFingerprint(
+    claudeSettings,
+    resolvedEnvironment,
+  );
   return buildServerProvider({
     presentation: CLAUDE_PRESENTATION,
     enabled: claudeSettings.enabled,
@@ -907,9 +913,35 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
         ...(authMetadata ? authMetadata : {}),
       },
       ...(versionUpgradeMessage ? { message: versionUpgradeMessage } : {}),
-      usageLimits: resetCredits ? { ...usageLimits, resetCredits } : usageLimits,
+      usageLimits: {
+        ...usageLimits,
+        ...(resetCredits ? { resetCredits } : {}),
+        ...(credentialFingerprint ? { credentialFingerprint } : {}),
+      },
     },
   });
+});
+
+/**
+ * Claude Code reads the email and organization from the config dir's .claude.json, which
+ * CLAUDE_SECURESTORAGE_CONFIG_DIR does not move, so logins kept in other stores share one email.
+ * Their store tells them apart; instances sharing a store share a login.
+ */
+const claudeCredentialStoreFingerprint = Effect.fn("claudeCredentialStoreFingerprint")(function* (
+  claudeSettings: ClaudeSettings,
+  environment: NodeJS.ProcessEnv,
+) {
+  const secureStorageDir = environment.CLAUDE_SECURESTORAGE_CONFIG_DIR?.trim();
+  if (!secureStorageDir) return undefined;
+  const path = yield* Path.Path;
+  const home = yield* HostProcess.HomeDirectory;
+  const configDir =
+    (yield* makeClaudeEnvironment(claudeSettings, environment)).CLAUDE_CONFIG_DIR?.trim() ||
+    path.join(home, ".claude");
+  const resolve = (dir: string) => path.resolve(expandHomePath(dir, home));
+  const store = resolve(secureStorageDir);
+  if (store === resolve(configDir)) return undefined;
+  return NodeCrypto.createHash("sha256").update(`claude-credential-store\0${store}`).digest("hex");
 });
 
 const nowIso = Effect.map(DateTime.now, DateTime.formatIso);
