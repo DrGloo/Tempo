@@ -14359,21 +14359,31 @@ describe("ClaudeAdapterV2 background wake turns", () => {
           session_id: WAKE_NATIVE_SESSION,
         }),
       );
-      while (true) {
-        const { providerThread } = yield* Queue.take(harness.providerThreadReceipts);
-        const tasks = providerThread.pendingBackgroundTasks ?? [];
-        if (!tasks.some((task) => task.taskId === WAKE_TASK_ID)) continue;
-        assert.deepStrictEqual(
-          tasks.map((task) => [task.taskId, task.kind]),
-          [
-            ["artifact-watch", "monitor"],
-            [WAKE_TASK_ID, "command"],
-          ],
-        );
-        break;
-      }
       yield* Queue.offer(harness.sdkMessages, turnOneResult);
       yield* Queue.take(harness.terminalReceipts);
+      const roster = harness.events.findLast(
+        (event) =>
+          event.type === "provider_thread.updated" &&
+          event.providerThread.pendingBackgroundTasks?.some((task) => task.taskId === WAKE_TASK_ID),
+      );
+      assert.deepStrictEqual(
+        roster?.type === "provider_thread.updated"
+          ? roster.providerThread.pendingBackgroundTasks?.map((task) => [task.taskId, task.kind])
+          : undefined,
+        [
+          ["artifact-watch", "monitor"],
+          [WAKE_TASK_ID, "command"],
+        ],
+      );
+      assert.isFalse(
+        harness.events.some(
+          (event) =>
+            event.type === "subagent.updated" ||
+            event.type === "app_thread.created" ||
+            (event.type === "node.updated" && event.node.kind === "subagent"),
+        ),
+        "the watcher became a subagent",
+      );
     }).pipe(
       Effect.provide(
         Layer.mergeAll(
@@ -26690,6 +26700,9 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     it.effect.each([
       { taskType: "mcp_task", status: "complete" },
       { taskType: undefined, status: "active" },
+      // regression: upstream #13978 an armed artifact watcher must not hold the goal open
+      { taskType: "monitor_ws", status: "complete" },
+      { taskType: "local_bash", status: "active" },
     ] as const)("leaves the goal $status with a running $taskType task", ({ taskType, status }) =>
       Effect.gen(function* () {
         const harness = yield* makeWakeHarness;
