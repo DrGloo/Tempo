@@ -11,7 +11,6 @@ import {
 import { Schema } from "effect";
 import { PLAN_IMPLEMENTATION_PROMPT_PREFIX } from "../../proposedPlan";
 
-const CLAUDE_ULTRATHINK_PREFIX = "Ultrathink:\n";
 const REVIEW_COMMENT_BLOCK_PATTERN = /<review_comment\b[^>]*>[\s\S]*?<\/review_comment>/g;
 const TRAILING_LEGACY_CONTEXT =
   /\n*<(terminal_context|element_context|preview_annotation)>\n([\s\S]*?)\n<\/\1>\s*$/;
@@ -90,16 +89,19 @@ function stripInlineTerminalLabels(prompt: string, headers: ReadonlyArray<string
   return result;
 }
 
+/**
+ * `legacyContext` marks text sent before context travelled as records, when send appended
+ * these blocks to it; in a message that carries records they are text the user typed. An
+ * "Ultrathink:" prefix is kept: it selects the effort the message was sent with.
+ */
 export function recallableComposerPrompt(
   messageText: string,
   keptContextIds: ReadonlySet<string> = new Set(),
+  legacyContext = true,
 ): string {
   let prompt = messageText.trim();
-  if (prompt.startsWith(CLAUDE_ULTRATHINK_PREFIX)) {
-    prompt = prompt.slice(CLAUDE_ULTRATHINK_PREFIX.length);
-  }
 
-  while (prompt.length > 0) {
+  while (legacyContext && prompt.length > 0) {
     const withoutReviewComments = stripTrailingReviewComments(prompt);
     if (withoutReviewComments !== prompt) {
       prompt = withoutReviewComments;
@@ -151,6 +153,7 @@ export function recallComposerMessage(
   const prompt = recallableComposerPrompt(
     message.text,
     new Set([...threadRecords, ...environmentRecords].map((record) => record.contextId)),
+    message.context === undefined,
   );
   // A record whose chip is gone from the text would put the chip back when written to the draft.
   const referenced = new Set<string>(
