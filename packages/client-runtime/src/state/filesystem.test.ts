@@ -189,9 +189,9 @@ describe("browse entry filtering", () => {
   });
 
   it("matches substrings and subsequences, best match first", () => {
-    expect(names("code")).toEqual(["tempo", "Tempo-old", "my-tempo"]);
-    expect(names("tempoc")).toEqual(["tempo", "Tempo-old", "my-tempo"]);
-    expect(names("tcd")).toEqual(["tempo", "Tempo-old", "my-tempo"]);
+    expect(names("mpo")).toEqual(["tempo", "Tempo-old", "my-tempo"]);
+    expect(names("tem")).toEqual(["tempo", "Tempo-old", "my-tempo"]);
+    expect(names("tmp")).toEqual(["tempo", "Tempo-old", "my-tempo"]);
     expect(names("xyz")).toEqual([]);
   });
 
