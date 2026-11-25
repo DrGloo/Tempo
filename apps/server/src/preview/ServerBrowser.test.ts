@@ -124,6 +124,8 @@ function makeSession(
       // Snapshots shrink their screenshot in the page; the header stands in for the result.
       if (method === "Runtime.callFunctionOn") return { result: { value: PNG_HEADER } };
       if (method === "Page.getFrameTree") return { frameTree: { frame: { id: "main" } } };
+      if (method === "Target.getTargetInfo")
+        return { targetInfo: { browserContextId: "server-context" } };
       if (method === "Page.createIsolatedWorld") {
         const worldContexts: Record<string, number> = {
           "tempo-preview-viewport": 9,
@@ -976,6 +978,25 @@ it.effect("a tab the desktop does not draw is marked headless, so the desktop st
 
       expect(headlessOf(tabId)).toBe(true);
       expect(headlessOf(desktopTab.tabId)).toBeUndefined();
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
+it.effect("a server tab lets pages reach this host's loopback servers, as a desktop tab does", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      yield* ready;
+      const grants = contexts
+        .flatMap((context) => context.sessions)
+        .flatMap((session) => session.send.mock.calls)
+        .filter(([method]) => method === "Browser.grantPermissions");
+
+      expect(grants).toEqual([
+        [
+          "Browser.grantPermissions",
+          { permissions: ["loopbackNetwork"], browserContextId: "server-context" },
+        ],
+      ]);
     }),
   ).pipe(Effect.provide(layer)),
 );

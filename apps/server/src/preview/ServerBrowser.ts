@@ -1247,10 +1247,10 @@ const make = Effect.gen(function* () {
       ));
     if (isolatedContext) opened.push(() => context.close());
     if (adopted?.page.isClosed()) throw new Error("The popup closed before it opened.");
-    if (!desktop) await prepareContext(context);
     const page = adopted?.page ?? desktop?.page ?? (await context.newPage());
     if (!desktop) opened.push(() => page.close());
     const cdp = await context.newCDPSession(page);
+    if (!desktop) await prepareContext(context, cdp);
     await installPdfDocumentNavigation(cdp);
     // The desktop's page is already a normal browser. A popup's first request
     // precedes this override, so its Sec-CH-UA brands still name HeadlessChrome.
@@ -1762,10 +1762,21 @@ const make = Effect.gen(function* () {
     });
 
   const preparedContexts = new WeakSet<BrowserContext>();
-  const prepareContext = async (context: BrowserContext) => {
+  const prepareContext = async (context: BrowserContext, cdp: CDPSession) => {
     if (preparedContexts.has(context)) return;
     preparedContexts.add(context);
     await context.grantPermissions(["clipboard-write"]);
+    // Loopback only, as desktop tabs allow. Playwright's local-network-access would add the LAN.
+    const { targetInfo } = await cdp.send("Target.getTargetInfo");
+    await cdp
+      .send("Browser.grantPermissions", {
+        permissions: ["loopbackNetwork"],
+        ...(targetInfo.browserContextId === undefined
+          ? {}
+          : { browserContextId: targetInfo.browserContextId }),
+      })
+      // A Chromium without Local Network Access has no such permission and blocks nothing.
+      .catch(() => undefined);
   };
 
   const recordCopies = async (cdp: CDPSession) => {
