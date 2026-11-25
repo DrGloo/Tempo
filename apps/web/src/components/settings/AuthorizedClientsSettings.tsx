@@ -69,10 +69,10 @@ import { ITEM_ROW_CLASSNAME, ITEM_ROW_INNER_CLASSNAME } from "./itemRows";
 import {
   formatAccessTimestamp,
   selectPairingEndpoint,
-  isTailscaleHttpsEndpoint,
   endpointDefaultPreferenceKey,
   resolveAdvertisedEndpointPairingUrl,
   resolveCurrentOriginPairingUrl,
+  resolveTailscaleEndpointActions,
   endpointShareHint,
 } from "./ConnectionsSettings.logic";
 
@@ -909,6 +909,7 @@ type AdvertisedEndpointListRowProps = {
   onSetupTailscaleServe: (endpoint: AdvertisedEndpoint) => void;
   onDisableTailscaleServe: (endpoint: AdvertisedEndpoint) => void;
   isUpdatingTailscaleServe: boolean;
+  tailscaleServeEnabled: boolean;
 };
 
 export const AdvertisedEndpointListRow = memo(function AdvertisedEndpointListRow({
@@ -918,12 +919,13 @@ export const AdvertisedEndpointListRow = memo(function AdvertisedEndpointListRow
   onSetupTailscaleServe,
   onDisableTailscaleServe,
   isUpdatingTailscaleServe,
+  tailscaleServeEnabled,
 }: AdvertisedEndpointListRowProps) {
   const gt = useGT();
   const isAvailable = endpoint.status === "available";
-  const needsTailscaleSetup = isTailscaleHttpsEndpoint(endpoint) && endpoint.status !== "available";
-  const canDisableTailscaleServe =
-    isTailscaleHttpsEndpoint(endpoint) && endpoint.status === "available";
+  const tailscaleActions = resolveTailscaleEndpointActions(endpoint, tailscaleServeEnabled);
+  const needsTailscaleSetup = tailscaleActions.setup;
+  const canDisableTailscaleServe = tailscaleActions.disable;
   const shouldShowEndpointUrl = !needsTailscaleSetup;
   const m = useMessages();
   const remoteDenial = managedCapabilityDenial(usePrimaryManagedPolicy(), "remoteClients", m);
@@ -949,7 +951,7 @@ export const AdvertisedEndpointListRow = memo(function AdvertisedEndpointListRow
               <TooltipPopup side="top">{endpoint.httpBaseUrl}</TooltipPopup>
             </Tooltip>
           ) : null}
-          {!isAvailable ? (
+          {!isAvailable && !canDisableTailscaleServe ? (
             <span className="inline-flex h-6 shrink-0 items-center rounded-md border border-border/70 px-1.5 text-3xs text-muted-foreground">
               <T>Setup required</T>
             </span>

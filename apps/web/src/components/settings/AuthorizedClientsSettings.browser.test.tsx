@@ -1,4 +1,5 @@
 import {
+  type AdvertisedEndpoint,
   EnvironmentId,
   managedCapabilityDenial,
   type ManagedPolicySummary,
@@ -7,7 +8,10 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import "~/index.css";
 import { render } from "../../../test/render";
-import { AuthorizedClientsHeaderAction } from "./AuthorizedClientsSettings";
+import {
+  AdvertisedEndpointListRow,
+  AuthorizedClientsHeaderAction,
+} from "./AuthorizedClientsSettings";
 
 const localId = EnvironmentId.make("local");
 const serviceId = EnvironmentId.make("service");
@@ -76,5 +80,40 @@ describe("AuthorizedClientsHeaderAction", () => {
 
     await expect.element(screen.getByRole("button", { name: "Create link" })).toBeEnabled();
     expect(screen.getByRole("group", { name: denial }).query()).toBeNull();
+  });
+});
+
+describe("AdvertisedEndpointListRow", () => {
+  const unreachableServe: AdvertisedEndpoint = {
+    id: "tailscale-magicdns:https://host.example.ts.net",
+    label: "Tailscale HTTPS",
+    provider: { id: "tailscale", label: "Tailscale", kind: "private-network", isAddon: false },
+    httpBaseUrl: "https://host.example.ts.net/",
+    wsBaseUrl: "wss://host.example.ts.net/",
+    reachability: "private-network",
+    compatibility: { hostedHttpsApp: "compatible", desktopApp: "compatible" },
+    source: "desktop-core",
+    status: "unavailable",
+  };
+
+  it("offers Disable, not Setup, while Serve is saved on but its probe fails", async () => {
+    setup([]);
+    const onDisable = vi.fn();
+    await using screen = await render(
+      <AdvertisedEndpointListRow
+        endpoint={unreachableServe}
+        isDefault={false}
+        onSetDefault={() => {}}
+        onSetupTailscaleServe={() => {}}
+        onDisableTailscaleServe={onDisable}
+        isUpdatingTailscaleServe={false}
+        tailscaleServeEnabled
+      />,
+    );
+
+    await screen.getByRole("button", { name: "Disable" }).click();
+    expect(onDisable).toHaveBeenCalledWith(unreachableServe);
+    expect(screen.getByRole("button", { name: "Setup" }).query()).toBeNull();
+    expect(screen.getByText("Setup required").query()).toBeNull();
   });
 });

@@ -91,6 +91,17 @@ export function resolveTailscaleServeSwitch(
   };
 }
 
+/** An endpoint row offers the same way on or off as the Serve switch. */
+export function resolveTailscaleEndpointActions(
+  endpoint: Pick<AdvertisedEndpoint, "id" | "status">,
+  tailscaleServeEnabled: boolean,
+): { readonly setup: boolean; readonly disable: boolean } {
+  if (!isTailscaleHttpsEndpoint(endpoint)) return { setup: false, disable: false };
+  if (tailscaleServeEnabled) return { setup: false, disable: true };
+  const available = endpoint.status === "available";
+  return { setup: !available, disable: available };
+}
+
 export function resolveTailscaleServeBaseUrl(
   endpoint: Pick<AdvertisedEndpoint, "httpBaseUrl"> | null,
   port: number,
@@ -425,7 +436,7 @@ export function isServerNetworkAccessible(input: {
   return input.authPolicy === "loopback-browser" && (input.directEndpoints?.length ?? 0) > 0;
 }
 
-export function isTailscaleHttpsEndpoint(endpoint: AdvertisedEndpoint): boolean {
+export function isTailscaleHttpsEndpoint(endpoint: Pick<AdvertisedEndpoint, "id">): boolean {
   return endpoint.id.startsWith("tailscale-magicdns:");
 }
 

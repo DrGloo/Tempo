@@ -809,6 +809,7 @@ function ConnectionsSettingsContent({
               onSetupTailscaleServe={handleStartTailscaleServeSetup}
               onDisableTailscaleServe={handleStartTailscaleServeDisable}
               isUpdatingTailscaleServe={isUpdatingTailscaleServe}
+              tailscaleServeEnabled={desktopServerExposureState?.tailscaleServeEnabled === true}
             />
           );
         })
