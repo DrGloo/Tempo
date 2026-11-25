@@ -1302,6 +1302,32 @@ describe("pooled account columns", () => {
     expect(accounts).toEqual(snapshot);
   });
 
+  // regression: upstream #31066
+  it("counts an OpenCode Go account with its monthly allowance spent as empty in session and weekly", () => {
+    const go = (key: string, monthlyUsed: number) => ({
+      ...account(key, [
+        { ...window, id: "go_rolling", usedPercent: 0 },
+        { ...weekly, id: "go_weekly", usedPercent: 0, resetsAt: "2026-09-05T12:00:00.000Z" },
+        {
+          id: "go_monthly",
+          kind: "monthly" as const,
+          label: "Go · Monthly",
+          usedPercent: monthlyUsed,
+          resetsAt: "2026-09-20T12:00:00.000Z",
+        },
+      ]),
+      driver: ProviderDriverKind.make("opencode"),
+    });
+    const [pool] = collectLimitPools([go("spent", 100), go("open", 0)], now);
+    expect(pool!.windows.map((row) => row.remainingPercent)).toEqual([50, 50, 50]);
+    expect(
+      pool!.windows[0]!.resets.find((reset) => reset.member.account.key === "spent"),
+    ).toMatchObject({
+      at: Date.parse("2026-09-20T12:00:00.000Z"),
+      restoresPercent: 50,
+    });
+  });
+
   it("keeps session columns across rows with opposite reset and usage orders", () => {
     const accounts = [
       account("a", [

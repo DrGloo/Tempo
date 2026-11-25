@@ -641,20 +641,41 @@ function poolKey(driver: ServerProvider["driver"], window: ServerProviderUsageWi
   return driver === "codex" ? window.kind : `${window.kind}:${window.id}`;
 }
 
-function poolMember(account: LimitAccount, reported: ServerProviderUsageWindow, now: number) {
-  const spentWeekly =
-    reported.kind === "session"
-      ? account.limits.windows.find(
-          (window) =>
-            window.usedPercent >= 100 &&
-            (account.driver === "claudeAgent"
-              ? window.id === "seven_day"
-              : account.driver === "codex" && window.kind === "weekly"),
-        )
-      : undefined;
-  if (!spentWeekly) return { account, window: reported, refillPercent: reported.usedPercent };
+// Whether spending `window` leaves `reported` unusable until `window` resets too.
+function blocksWindow(
+  driver: ServerProvider["driver"],
+  window: ServerProviderUsageWindow,
+  reported: ServerProviderUsageWindow,
+): boolean {
+  switch (driver) {
+    case "claudeAgent":
+      return reported.kind === "session" && window.id === "seven_day";
+    case "codex":
+      return reported.kind === "session" && window.kind === "weekly";
+    case "opencode":
+      return (
+        reported.id.startsWith("go_") &&
+        window.id.startsWith("go_") &&
+        WINDOW_KIND_ORDER[window.kind] > WINDOW_KIND_ORDER[reported.kind] &&
+        window.kind !== "other"
+      );
+    default:
+      return false;
+  }
+}
 
-  const weeklyReset = resetMillis(spentWeekly);
+function poolMember(account: LimitAccount, reported: ServerProviderUsageWindow, now: number) {
+  // The latest-resetting spent blocker decides when the quota becomes usable; an unknown clock wins.
+  const blocker = account.limits.windows
+    .filter((window) => window.usedPercent >= 100 && blocksWindow(account.driver, window, reported))
+    .sort(
+      (left, right) =>
+        (resetMillis(right) ?? Number.POSITIVE_INFINITY) -
+        (resetMillis(left) ?? Number.POSITIVE_INFINITY),
+    )[0];
+  if (!blocker) return { account, window: reported, refillPercent: reported.usedPercent };
+
+  const weeklyReset = resetMillis(blocker);
   const sessionReset = resetMillis(reported);
   const cutoff = Math.max(now, Date.parse(account.limits.checkedAt));
   let resetsAt: string | undefined;
@@ -667,13 +688,13 @@ function poolMember(account: LimitAccount, reported: ServerProviderUsageWindow, 
     sessionReset > cutoff
   ) {
     if (sessionReset <= weeklyReset) {
-      resetsAt = spentWeekly.resetsAt;
+      resetsAt = blocker.resetsAt;
       refillPercent = 100;
     } else if (reported.usedPercent >= 100) {
       resetsAt = reported.resetsAt;
       refillPercent = 100;
     } else {
-      resetsAt = spentWeekly.resetsAt;
+      resetsAt = blocker.resetsAt;
       refillPercent = 100 - Math.max(0, Math.min(100, reported.usedPercent));
     }
   }
