@@ -26,6 +26,7 @@ import { readLocalApi } from "../../localApi";
 import { derivePhysicalProjectKey } from "@drgloo/client-runtime/state/project-grouping";
 import {
   PROJECT_GROUPING_MODE_LABELS,
+  resolveScratchSettingsScopeSearch,
   withProjectGroupingOverride,
   type SidebarProjectGroupMember,
   type SidebarProjectSnapshot,
@@ -172,8 +173,8 @@ function sameProjectSelection(a: ProjectSelection | null, b: ProjectSelection): 
 }
 
 export function ProjectSettingsPanel({
-  projectKey,
-  environmentId = null,
+  projectKey: requestedProjectKey,
+  environmentId: requestedEnvironmentId = null,
   checkoutKey = null,
   unavailable,
 }: {
@@ -183,8 +184,16 @@ export function ProjectSettingsPanel({
   unavailable?: ReactNode;
 }) {
   const gt = useGT();
-  const { groups } = useSettingsProjectGroups();
+  const { groups, groupingSettings } = useSettingsProjectGroups();
   const pathname = useLocation({ select: (location) => location.pathname });
+  // A caller may still pass one machine's own key for its scratch project.
+  const scope = resolveScratchSettingsScopeSearch(
+    { project: requestedProjectKey, machine: requestedEnvironmentId ?? undefined },
+    groups,
+    groupingSettings,
+  );
+  const projectKey = scope.project;
+  const environmentId = scope.machine ?? null;
 
   const selected = groups.find((group) => group.projectKey === projectKey) ?? null;
   const members =
