@@ -44,7 +44,7 @@ export class ElectronApp extends Context.Service<
   {
     readonly metadata: Effect.Effect<ElectronAppMetadata, ElectronAppMetadataReadError>;
     readonly name: Effect.Effect<string>;
-    /** Packaged builds ship only en-US; app.getLocale() and Intl defaults do not reflect the OS locale. */
+    /** Packaged builds ship only the UI languages' Chromium locales; app.getLocale() and Intl defaults fall back to en-US for any other OS locale. */
     readonly systemLocale: Effect.Effect<string>;
     readonly preferredSystemLanguages: Effect.Effect<ReadonlyArray<string>>;
     readonly whenReady: Effect.Effect<void, ElectronAppWhenReadyError>;
