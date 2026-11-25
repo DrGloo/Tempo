@@ -1096,11 +1096,6 @@ const make = Effect.gen(function* () {
     ) {
       return unchanged;
     }
-    // A request with this cookie already moved the session past it and set a newer cookie.
-    const superseded = { _tag: "Superseded" } as const;
-    if (session.expiresAt !== undefined && session.expiresAt.epochMilliseconds > claims.exp) {
-      return superseded;
-    }
     const now = yield* DateTime.now;
     const expiresAt = DateTime.add(now, { milliseconds: Duration.toMillis(input.renewalWindow) });
     if (
@@ -1125,7 +1120,7 @@ const make = Effect.gen(function* () {
         ),
       );
     // Another request with this cookie, or a revoke, got there first.
-    if (!moved) return superseded;
+    if (!moved) return { _tag: "Superseded" } as const;
     const active = yield* loadActiveSession(claims.sid).pipe(
       Effect.mapError(
         (cause) => new SessionCredentialVerificationError({ sessionId: claims.sid, cause }),
