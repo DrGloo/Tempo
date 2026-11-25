@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off - Tests use Node's glob matcher to verify electron-builder exclusions.
 import * as NodeCrypto from "node:crypto";
+import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -29,6 +30,7 @@ import {
   parseWslRuntimeArchiveMembers,
   readWorkspaceConfig,
   createBuildConfig,
+  DESKTOP_ELECTRON_LANGUAGES,
   DESKTOP_FILE_EXCLUSIONS,
   InvalidMacPasskeyRpDomainError,
   UnsupportedDesktopBuildArchitectureError,
@@ -1455,7 +1457,9 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     Effect.scoped(
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
-        const stageDistDir = yield* fs.makeTempDirectoryScoped({ prefix: "tempo-mac-payload-test-" });
+        const stageDistDir = yield* fs.makeTempDirectoryScoped({
+          prefix: "tempo-mac-payload-test-",
+        });
         const error = yield* validateMacPackagedPayload({ stageDistDir }).pipe(Effect.flip);
 
         assert.instanceOf(error, MacPackagedAppMissingError);
@@ -1467,7 +1471,9 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     Effect.scoped(
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
-        const stageDistDir = yield* fs.makeTempDirectoryScoped({ prefix: "tempo-mac-payload-test-" });
+        const stageDistDir = yield* fs.makeTempDirectoryScoped({
+          prefix: "tempo-mac-payload-test-",
+        });
         yield* fs.makeDirectory(`${stageDistDir}/mac-arm64/Tempo.app/Contents/Resources`, {
           recursive: true,
         });
@@ -1492,7 +1498,9 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         assert.instanceOf(error, BundleNotSelfContainedError);
         assert.include(error.output, "tempo-deliberately-missing-package");
 
-        const emptyStage = yield* fs.makeTempDirectoryScoped({ prefix: "tempo-linux-payload-test-" });
+        const emptyStage = yield* fs.makeTempDirectoryScoped({
+          prefix: "tempo-linux-payload-test-",
+        });
         const missing = yield* validateLinuxPackagedPayload({ stageDistDir: emptyStage }).pipe(
           Effect.flip,
         );
@@ -1550,8 +1558,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     const configuration = resolveMacPasskeySigningConfiguration({
       TEMPO_APPLE_TEAM_ID: "ABC1234567",
       TEMPO_MACOS_PROVISIONING_PROFILE: "/tmp/tempo.provisionprofile",
-      TEMPO_MACOS_PASSKEY_RP_DOMAINS:
-        " Passkeys.Example.com,example.test,passkeys.example.com ",
+      TEMPO_MACOS_PASSKEY_RP_DOMAINS: " Passkeys.Example.com,example.test,passkeys.example.com ",
     });
     const entitlements = renderMacPasskeyEntitlements(configuration, {
       touchIdKeychainAccessGroup: undefined,
@@ -1660,8 +1667,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       "TEMPO_MACOS_PROVISIONING_PROFILE must point to the macOS provisioning profile for signed builds.",
     );
 
-    const unsafeDomain =
-      "https://domain-user:domain-secret@example.test/path?token=query-secret";
+    const unsafeDomain = "https://domain-user:domain-secret@example.test/path?token=query-secret";
     const invalidDomainError = captureError({
       TEMPO_APPLE_TEAM_ID: "ABC1234567",
       TEMPO_MACOS_PROVISIONING_PROFILE: "/tmp/tempo.provisionprofile",
@@ -1736,7 +1742,9 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
 
   it("parses Windows bsdtar member listings with CRLF line endings", () => {
     assert.deepStrictEqual(
-      parseWslRuntimeArchiveMembers("./tempo-1.2.3-linux-x64/tempo\r\ntempo-1.2.3-linux-x64/client/\r\n"),
+      parseWslRuntimeArchiveMembers(
+        "./tempo-1.2.3-linux-x64/tempo\r\ntempo-1.2.3-linux-x64/client/\r\n",
+      ),
       ["tempo-1.2.3-linux-x64/tempo", "tempo-1.2.3-linux-x64/client"],
     );
   });
@@ -1832,6 +1840,23 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       assert.equal(resolved.mockUpdates, false);
     }),
   );
+});
+
+it("ships Chromium locales for every language the app's UI supports", () => {
+  // electron-builder keeps a locale when either name is a dash-prefix of the other.
+  const kept = (locale: string) =>
+    DESKTOP_ELECTRON_LANGUAGES.some((wanted) => {
+      const [a, b] = [wanted.toLowerCase(), locale.toLowerCase()];
+      return a === b || b.startsWith(`${a}-`) || a.startsWith(`${b}-`);
+    });
+  for (const app of ["web", "desktop", "mobile"]) {
+    const file = NodePath.join(import.meta.dirname, "..", "apps", app, "gt.config.json");
+    const { defaultLocale, locales } = JSON.parse(NodeFS.readFileSync(file, "utf8")) as {
+      defaultLocale: string;
+      locales: string[];
+    };
+    for (const locale of [defaultLocale, ...locales]) assert.ok(kept(locale), `${app}: ${locale}`);
+  }
 });
 
 it("keeps the prefix of a UNC path instead of going relative", () => {
