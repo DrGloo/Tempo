@@ -58,6 +58,7 @@ function settingsProjectGroups(
       {
         projects,
         settings: { sidebarProjectGroupingMode: groupingMode, sidebarProjectGroupingOverrides: {} },
+        groupScratchProjects: true,
       },
       resolve,
     );

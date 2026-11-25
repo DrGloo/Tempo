@@ -8,6 +8,7 @@ import {
 import {
   buildSidebarProjectPickerEntries,
   buildSidebarProjectSnapshots,
+  resolveScratchSettingsScopeSearch,
   resolveSidebarProjectScopeKey,
   getSidebarProjectSettingsKey,
 } from "./sidebarProjectGrouping";
@@ -83,6 +84,17 @@ describe("environment grouping", () => {
         projectId: remote.id,
       }),
     ).toBe(settingsGroups[1]?.projectKey);
+    const remoteKey = settingsGroups[1]!.projectKey;
+    expect(
+      resolveScratchSettingsScopeSearch({ project: remoteKey }, filters, defaultGroupingSettings),
+    ).toEqual({ project: filters[0]!.projectKey, machine: remoteEnvironmentId });
+    expect(
+      resolveScratchSettingsScopeSearch(
+        { project: filters[0]!.projectKey },
+        filters,
+        defaultGroupingSettings,
+      ),
+    ).toEqual({ project: filters[0]!.projectKey });
   });
 
   it.each(["repository", "repository_path"] as const)(
