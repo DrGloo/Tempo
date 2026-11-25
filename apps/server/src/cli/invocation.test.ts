@@ -31,7 +31,7 @@ it.layer(NodeServices.layer)("root CLI commands", (it) => {
       Effect.provideService(HostProcess.Environment, { PATH: input.path ?? "", ...input.env }),
     );
 
-  const pathWithT3 = Effect.gen(function* () {
+  const pathWithTempo = Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const bin = yield* fs.makeTempDirectoryScoped();
@@ -53,7 +53,7 @@ it.layer(NodeServices.layer)("root CLI commands", (it) => {
         yield* rootCommand({
           node: "/home/theo/.local/node/bin/node",
           entry: "/home/theo/.local/lib/node_modules/tempo/dist/bin.mjs",
-          path: yield* pathWithT3,
+          path: yield* pathWithTempo,
         }),
       ).toBe('sudo env "PATH=$PATH" tempo browser setup');
     }),
@@ -66,7 +66,7 @@ it.layer(NodeServices.layer)("root CLI commands", (it) => {
         yield* rootCommand({
           node: "/home/theo/.local/node/bin/node",
           entry: "/home/theo/.local/lib/node_modules/tempo/dist/bin.mjs",
-          path: yield* pathWithT3,
+          path: yield* pathWithTempo,
           args,
         }),
       ).toBe(`sudo env "PATH=$PATH" tempo browser setup --base-dir '/srv/tempo home'`);
@@ -98,7 +98,7 @@ it.layer(NodeServices.layer)("root CLI commands", (it) => {
       expect(yield* rootCommand(desktop)).toBe(`sudo '${shim}' browser setup`);
 
       // An unrelated `tempo` on PATH, such as an older npm global, is another install's CLI.
-      expect(yield* rootCommand({ ...desktop, path: yield* pathWithT3 })).toBe(
+      expect(yield* rootCommand({ ...desktop, path: yield* pathWithTempo })).toBe(
         `sudo '${shim}' browser setup`,
       );
 
@@ -123,7 +123,7 @@ it.layer(NodeServices.layer)("root CLI commands", (it) => {
           node: "/opt/tempo/tempo",
           entry: "/opt/tempo/tempo",
           executable: true,
-          path: yield* pathWithT3,
+          path: yield* pathWithTempo,
         }),
       ).toBe("sudo /opt/tempo/tempo browser setup");
 

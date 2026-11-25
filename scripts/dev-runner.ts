@@ -5,7 +5,7 @@ import * as NodeOS from "node:os";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NetService from "@drgloo/shared/Net";
-import { resolveGitWorktreePath, resolveWorktreeT3Home } from "@drgloo/shared/devHome";
+import { resolveGitWorktreePath, resolveWorktreeTempoHome } from "@drgloo/shared/devHome";
 import * as HostProcess from "@drgloo/shared/HostProcess";
 import { resolveSpawnCommand } from "@drgloo/shared/shell";
 import * as Config from "effect/Config";
@@ -639,7 +639,12 @@ const prepareFirstStart = Effect.fn("dev-runner.prepareFirstStart")(function* (i
         );
       }
     }
-    const source = path.join(yield* HostProcess.HomeDirectory, ".tempo", "userdata", "statev2.sqlite");
+    const source = path.join(
+      yield* HostProcess.HomeDirectory,
+      ".tempo",
+      "userdata",
+      "statev2.sqlite",
+    );
     // A V1 state.sqlite counts as data too: the server imports it only while
     // statev2.sqlite is missing, so seeding would hide it.
     if (
@@ -673,7 +678,9 @@ const prepareFirstStart = Effect.fn("dev-runner.prepareFirstStart")(function* (i
   if (input.mode !== "dev:web") {
     const crate = path.join(repoRoot, "native/resource-monitor");
     const binary =
-      (yield* HostProcess.Platform) === "win32" ? "tempo-resource-monitor.exe" : "tempo-resource-monitor";
+      (yield* HostProcess.Platform) === "win32"
+        ? "tempo-resource-monitor.exe"
+        : "tempo-resource-monitor";
     if (
       !(yield* exists(path.join(crate, "target/release", binary))) &&
       !(yield* exists(path.join(crate, "target/debug", binary)))
@@ -773,11 +780,11 @@ export const runDevRunnerWithInput = Effect.fn("dev-runner.runDevRunnerWithInput
   // A dev server started inside a worktree defaults to that worktree's own
   // (gitignored) `.tempo` — see @drgloo/shared/devHome for why this must
   // outrank an ambient TEMPO_HOME. `--home-dir` still wins.
-  const worktreeHome = yield* resolveWorktreeT3Home(yield* HostProcess.WorkingDirectory);
+  const worktreeHome = yield* resolveWorktreeTempoHome(yield* HostProcess.WorkingDirectory);
   // Trim before choosing: `--home-dir ""` is not a selection, and treating it
   // as one would skip the worktree default and land on the shared home —
   // exactly the outcome this precedence exists to prevent.
-  const resolvedT3Home =
+  const resolvedTempoHome =
     (input.tempoHome?.trim() || undefined) ??
     worktreeHome ??
     (hostEnvironment.TEMPO_HOME?.trim() || undefined);
@@ -786,7 +793,7 @@ export const runDevRunnerWithInput = Effect.fn("dev-runner.runDevRunnerWithInput
     baseEnv: hostEnvironment,
     serverOffset,
     webOffset,
-    tempoHome: resolvedT3Home,
+    tempoHome: resolvedTempoHome,
     browser: input.browser,
     autoBootstrapProjectFromCwd: input.autoBootstrapProjectFromCwd,
     logWebSocketEvents: input.logWebSocketEvents,
@@ -869,10 +876,7 @@ export const runDevRunnerWithInput = Effect.fn("dev-runner.runDevRunnerWithInput
         // The app is reached from the tailnet origin. Vite already allows
         // *.ts.net hosts; the backend needs the origin for credentialed
         // requests that bypass the proxy (desktop renderer, direct calls).
-        env.TEMPO_DEV_ALLOWED_ORIGINS = [
-          env.TEMPO_DEV_ALLOWED_ORIGINS,
-          new URL(shared.url).origin,
-        ]
+        env.TEMPO_DEV_ALLOWED_ORIGINS = [env.TEMPO_DEV_ALLOWED_ORIGINS, new URL(shared.url).origin]
           .filter((entry) => entry && entry.length > 0)
           .join(",");
         if (input.devUrl === undefined) {

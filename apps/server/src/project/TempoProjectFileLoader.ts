@@ -9,7 +9,7 @@ import * as Schema from "effect/Schema";
 import { TEMPO_PROJECT_FILE_NAME, type TempoProjectFile } from "@drgloo/contracts";
 import { TempoProjectFileFromJson } from "@drgloo/shared/tempoProjectFile";
 
-const decodeT3ProjectFileJson = Schema.decodeEffect(TempoProjectFileFromJson);
+const decodeTempoProjectFileJson = Schema.decodeEffect(TempoProjectFileFromJson);
 
 export class TempoProjectFileLoadError extends Schema.TaggedError<TempoProjectFileLoadError>()(
   "TempoProjectFileLoadError",
@@ -33,7 +33,7 @@ export class TempoProjectFileLoader extends Context.Service<
   }
 >()("@drgloo/tempo/project/TempoProjectFileLoader") {}
 
-const logT3ProjectFileLoadError = (error: TempoProjectFileLoadError) =>
+const logTempoProjectFileLoadError = (error: TempoProjectFileLoadError) =>
   Effect.logWarning(error).pipe(
     Effect.annotateLogs({
       operation: error.operation,
@@ -57,7 +57,7 @@ export const make = Effect.gen(function* () {
           PlatformError: (error) =>
             error.reason._tag === "NotFound"
               ? Effect.succeed(Option.none<string>())
-              : logT3ProjectFileLoadError(
+              : logTempoProjectFileLoadError(
                   new TempoProjectFileLoadError({
                     operation: "read",
                     workspaceRoot,
@@ -70,11 +70,11 @@ export const make = Effect.gen(function* () {
       if (Option.isNone(raw)) {
         return Option.none<TempoProjectFile>();
       }
-      return yield* decodeT3ProjectFileJson(raw.value).pipe(
+      return yield* decodeTempoProjectFileJson(raw.value).pipe(
         Effect.asSome,
         Effect.catchTags({
           SchemaError: (error) =>
-            logT3ProjectFileLoadError(
+            logTempoProjectFileLoadError(
               new TempoProjectFileLoadError({
                 operation: "decode",
                 workspaceRoot,

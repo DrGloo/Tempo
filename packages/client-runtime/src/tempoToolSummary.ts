@@ -96,7 +96,7 @@ function pullRequestCount(
   return count;
 }
 
-export function summarizeT3ToolCalls(
+export function summarizeTempoToolCalls(
   action: TempoMcpToolSummaryAction,
   calls: ReadonlyArray<TempoToolSummaryCall>,
   resolve: MFunctionType = mFallback,

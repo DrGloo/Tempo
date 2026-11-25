@@ -920,7 +920,7 @@ function ResourceTelemetryDiagnosticsBody({
   const signalingKeysRef = useRef<ReadonlySet<string>>(new Set());
   const [isRetrying, setIsRetrying] = useState(false);
   const snapshot = telemetry.data;
-  const allT3 = snapshot?.groups.allT3;
+  const allTempo = snapshot?.groups.allTempo;
 
   const signalProcess = async (process: ResourceTelemetryProcess, signal: ServerProcessSignal) => {
     const targetEnvironmentId = environmentId;
@@ -1122,11 +1122,11 @@ function ResourceTelemetryDiagnosticsBody({
             <IconStat
               icon={<CpuIcon className="size-3.5" />}
               label={gt("Current CPU")}
-              value={allT3 ? `${allT3.currentCpuPercent.toFixed(1)}%` : "..."}
+              value={allTempo ? `${allTempo.currentCpuPercent.toFixed(1)}%` : "..."}
               detail={
-                allT3
+                allTempo
                   ? gt("{time} observed CPU time", {
-                      time: formatCpuTime(allT3.cpuTimeMs / 1_000, messages),
+                      time: formatCpuTime(allTempo.cpuTimeMs / 1_000, messages),
                     })
                   : undefined
               }
@@ -1134,22 +1134,24 @@ function ResourceTelemetryDiagnosticsBody({
             <IconStat
               icon={<MemoryStickIcon className="size-3.5" />}
               label={gt("Resident memory")}
-              value={allT3 ? formatBytes(allT3.currentRssBytes) : "..."}
+              value={allTempo ? formatBytes(allTempo.currentRssBytes) : "..."}
               detail={
-                allT3
-                  ? gt("{bytes} combined process peaks", { bytes: formatBytes(allT3.peakRssBytes) })
+                allTempo
+                  ? gt("{bytes} combined process peaks", {
+                      bytes: formatBytes(allTempo.peakRssBytes),
+                    })
                   : undefined
               }
             />
             <IconStat
               icon={<ActivityIcon className="size-3.5" />}
               label={gt("Process count")}
-              value={allT3 ? String(allT3.processCount) : "..."}
+              value={allTempo ? String(allTempo.processCount) : "..."}
               detail={
-                allT3
+                allTempo
                   ? gt("{processStarts} starts · {processExits} exits", {
-                      processStarts: allT3.processStarts,
-                      processExits: allT3.processExits,
+                      processStarts: allTempo.processStarts,
+                      processExits: allTempo.processExits,
                     })
                   : undefined
               }
@@ -1157,18 +1159,18 @@ function ResourceTelemetryDiagnosticsBody({
             <IconStat
               icon={<HardDriveIcon className="size-3.5" />}
               label={gt("Read throughput")}
-              value={allT3 ? formatRate(allT3.ioReadBytesPerSecond) : "..."}
-              detail={allT3 ? `${formatBytes(allT3.ioReadBytes)} observed` : undefined}
+              value={allTempo ? formatRate(allTempo.ioReadBytesPerSecond) : "..."}
+              detail={allTempo ? `${formatBytes(allTempo.ioReadBytes)} observed` : undefined}
             />
             <IconStat
               icon={<DatabaseIcon className="size-3.5" />}
               label={gt("Write throughput")}
-              value={allT3 ? formatRate(allT3.ioWriteBytesPerSecond) : "..."}
-              detail={allT3 ? `${formatBytes(allT3.ioWriteBytes)} observed` : undefined}
+              value={allTempo ? formatRate(allTempo.ioWriteBytesPerSecond) : "..."}
+              detail={allTempo ? `${formatBytes(allTempo.ioWriteBytes)} observed` : undefined}
               tone={
-                allT3 && allT3.ioWriteBytesPerSecond >= 10 * 1_024 * 1_024
+                allTempo && allTempo.ioWriteBytesPerSecond >= 10 * 1_024 * 1_024
                   ? "danger"
-                  : allT3 && allT3.ioWriteBytesPerSecond >= 1_024 * 1_024
+                  : allTempo && allTempo.ioWriteBytesPerSecond >= 1_024 * 1_024
                     ? "warning"
                     : "default"
               }

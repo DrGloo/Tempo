@@ -14,7 +14,7 @@ import { makeState, runPromise, type TempoState } from "./tempo.ts";
 const APP_ID = "com.drgloo.tempo.dev";
 const SCHEME = "tempo-dev";
 
-export interface MobileT3 extends TempoState {
+export interface MobileTempo extends TempoState {
   /** Installs the dev client if the device lacks it, loads it from Metro, and pairs it. */
   readonly open: () => Promise<void>;
 }
@@ -44,7 +44,7 @@ const devClientPath = Effect.gen(function* () {
 let installed = false;
 let paired = false;
 
-export const test = base.extend<{ tempo: MobileT3 }>({
+export const test = base.extend<{ tempo: MobileTempo }>({
   tempo: async ({ device, screen }, use) => {
     const { state, cli, cleanup } = makeState(MOBILE_TEMPO_HOME, {
       TEMPO_PORT: String(MOBILE.serverPort),

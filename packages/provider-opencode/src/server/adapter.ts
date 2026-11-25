@@ -1091,12 +1091,12 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
         });
 
         const mcpSession = yield* mcpSessions.read(input.threadId);
-        const hasT3Mcp = mcpSession !== undefined && !connection.external;
+        const hasTempoMcp = mcpSession !== undefined && !connection.external;
         const orchestrationSystemPrompt = tempoOrchestrationSystemPrompt(
-          hasT3Mcp,
+          hasTempoMcp,
           mcpSession?.capabilities?.has("device") === true,
         );
-        if (hasT3Mcp) {
+        if (hasTempoMcp) {
           yield* OpenCodeRuntime.runOpenCodeSdk("mcp.add", () =>
             client.mcp.add({
               name: "tempo",

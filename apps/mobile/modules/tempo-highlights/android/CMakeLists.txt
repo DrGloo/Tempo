@@ -9,7 +9,7 @@ set(TEMPO_HIGHLIGHTS_ROOT "${CMAKE_SOURCE_DIR}/..")
 add_library(
   tempohighlights SHARED
   src/main/cpp/cpp-adapter.cpp
-  "${TEMPO_HIGHLIGHTS_ROOT}/cpp/HybridT3Highlights.cpp"
+  "${TEMPO_HIGHLIGHTS_ROOT}/cpp/HybridTempoHighlights.cpp"
   "${TEMPO_HIGHLIGHTS_ROOT}/cpp/Utf16ToUtf8.cpp"
   "${TEMPO_HIGHLIGHTS_ROOT}/cpp/tempo_highlights.c"
   "${TEMPO_HIGHLIGHTS_ROOT}/Vendor/highlights/highlights.c"

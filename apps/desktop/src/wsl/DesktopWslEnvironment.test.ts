@@ -25,7 +25,7 @@ import {
   buildWslRuntimePruneScript,
   buildWslRuntimeProbeScript,
   parseResolvedPath,
-  parseT3Home,
+  parseTempoHome,
   parseWslRuntimeRoot,
   windowsToWslPathImpl,
 } from "./DesktopWslEnvironment.ts";
@@ -138,7 +138,11 @@ describe.skipIf(posixShellRunner === null)("WSL runtime install script (executed
     const archiveSha = readField(result.stdout, "archiveSha");
     const runtimeId = `sha256-${archiveSha}`;
     // WSL does not inherit HOME; embed the fixture's override in the script.
-    const installScript = (archive = archivePath, sha = archiveSha, tempoHome: string | null = null) =>
+    const installScript = (
+      archive = archivePath,
+      sha = archiveSha,
+      tempoHome: string | null = null,
+    ) =>
       [
         `HOME=${sh(`${work}/home`)}`,
         "export HOME",
@@ -205,7 +209,9 @@ describe.skipIf(posixShellRunner === null)("WSL runtime install script (executed
     const tempoHome = `${fixture.work}/home/.config/tempo home`;
     const install = fixture.install(undefined, undefined, tempoHome);
     expect(install.status, install.stderr).toBe(0);
-    expect(parseWslRuntimeRoot(install.stdout)).toBe(`${tempoHome}/wsl-runtime/${fixture.runtimeId}`);
+    expect(parseWslRuntimeRoot(install.stdout)).toBe(
+      `${tempoHome}/wsl-runtime/${fixture.runtimeId}`,
+    );
     expect(runShell(`test ! -e ${sh(`${fixture.work}/home/.tempo`)}`).status).toBe(0);
 
     const probe = runShell(
@@ -215,7 +221,7 @@ describe.skipIf(posixShellRunner === null)("WSL runtime install script (executed
       ].join("\n"),
     );
     expect(probe.status, probe.stderr).toBe(0);
-    expect(parseT3Home(probe.stdout)).toBe(tempoHome);
+    expect(parseTempoHome(probe.stdout)).toBe(tempoHome);
   });
 
   it("keeps the inherited PATH when bash is unavailable", () => {

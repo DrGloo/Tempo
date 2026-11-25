@@ -4,7 +4,7 @@ import {
   type ProjectReadFileResult,
   type TempoProjectFile,
 } from "@drgloo/contracts";
-import { parseT3ProjectFile } from "@drgloo/shared/tempoProjectFile";
+import { parseTempoProjectFile } from "@drgloo/shared/tempoProjectFile";
 import { executeAtomQuery } from "@drgloo/client-runtime/state/runtime";
 import { AsyncResult } from "effect/reactivity";
 
@@ -14,7 +14,7 @@ import {
 } from "~/components/files/projectFilesQueryState";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 
-function toT3ProjectFile(
+function toTempoProjectFile(
   environmentId: EnvironmentId,
   workspaceRoot: string,
   result: ProjectReadFileResult | null,
@@ -26,10 +26,10 @@ function toT3ProjectFile(
     result,
   );
   if (data === null || data.exists === false || data.truncated) return null;
-  return parseT3ProjectFile(data.contents);
+  return parseTempoProjectFile(data.contents);
 }
 
-export async function readT3ProjectFile(
+export async function readTempoProjectFile(
   environmentId: EnvironmentId,
   workspaceRoot: string,
 ): Promise<TempoProjectFile | null> {
@@ -38,7 +38,7 @@ export async function readT3ProjectFile(
     getProjectFileQueryAtom(environmentId, workspaceRoot, TEMPO_PROJECT_FILE_NAME),
     { reportDefect: false, reportFailure: false },
   );
-  return toT3ProjectFile(
+  return toTempoProjectFile(
     environmentId,
     workspaceRoot,
     result._tag === "Success" ? result.value : null,
@@ -46,7 +46,7 @@ export async function readT3ProjectFile(
 }
 
 /** The project's tempo.json from an earlier read, or `undefined` when none has loaded yet. */
-export function peekT3ProjectFile(
+export function peekTempoProjectFile(
   environmentId: EnvironmentId,
   workspaceRoot: string,
 ): TempoProjectFile | null | undefined {
@@ -54,6 +54,6 @@ export function peekT3ProjectFile(
     getProjectFileQueryAtom(environmentId, workspaceRoot, TEMPO_PROJECT_FILE_NAME),
   );
   return AsyncResult.isSuccess(result)
-    ? toT3ProjectFile(environmentId, workspaceRoot, result.value)
+    ? toTempoProjectFile(environmentId, workspaceRoot, result.value)
     : undefined;
 }

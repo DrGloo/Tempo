@@ -5,7 +5,7 @@ import {
   ORCHESTRATION_PROTOCOL_VERSION,
   PortSchema,
 } from "@drgloo/contracts";
-import { resolveWorktreeT3Home } from "@drgloo/shared/devHome";
+import { resolveWorktreeTempoHome } from "@drgloo/shared/devHome";
 import * as HostProcess from "@drgloo/shared/HostProcess";
 import { formatHostForUrl, isWildcardHost } from "@drgloo/shared/hostClassification";
 import { buildPairingAppLink } from "@drgloo/shared/remote";
@@ -279,7 +279,7 @@ const discoverPairTarget = Effect.fn("pair.discoverPairTarget")(function* (
     // `.tempo` counts. Minting opens the target database with this checkout's
     // migrations, so falling back to the shared home could migrate the live
     // install with unreleased schema.
-    const worktreeHome = yield* resolveWorktreeT3Home(yield* HostProcess.WorkingDirectory);
+    const worktreeHome = yield* resolveWorktreeTempoHome(yield* HostProcess.WorkingDirectory);
     if (worktreeHome !== undefined) {
       bases.push(worktreeHome);
       inLinkedWorktree = true;

@@ -4,7 +4,7 @@ import {
   type TempoProjectFile,
   type TempoProjectFileScript,
 } from "@drgloo/contracts";
-import { parseT3ProjectFile } from "@drgloo/shared/tempoProjectFile";
+import { parseTempoProjectFile } from "@drgloo/shared/tempoProjectFile";
 
 import { useProjectFileQuery } from "~/components/files/projectFilesQueryState";
 
@@ -16,11 +16,16 @@ export interface TempoProjectFileState {
   scripts: ReadonlyArray<TempoProjectFileScript>;
 }
 
-export function useT3ProjectFileState(
+export function useTempoProjectFileState(
   environmentId: EnvironmentId,
   cwd: string | null,
 ): TempoProjectFileState {
-  const query = useProjectFileQuery(environmentId, cwd ?? "", TEMPO_PROJECT_FILE_NAME, cwd !== null);
+  const query = useProjectFileQuery(
+    environmentId,
+    cwd ?? "",
+    TEMPO_PROJECT_FILE_NAME,
+    cwd !== null,
+  );
   const contents = query.data && !query.data.truncated ? query.data.contents : null;
   const isPending = query.isPending;
   if (contents === null) {
@@ -30,16 +35,16 @@ export function useT3ProjectFileState(
       scripts: NO_SCRIPTS,
     } as const;
   }
-  const file = parseT3ProjectFile(contents);
+  const file = parseTempoProjectFile(contents);
   if (file === null) {
     return { status: "invalid", file: null, scripts: NO_SCRIPTS } as const;
   }
   return { status: "valid", file, scripts: file.scripts ?? NO_SCRIPTS } as const;
 }
 
-export function useT3ProjectFileScripts(
+export function useTempoProjectFileScripts(
   environmentId: EnvironmentId,
   cwd: string | null,
 ): ReadonlyArray<TempoProjectFileScript> {
-  return useT3ProjectFileState(environmentId, cwd).scripts;
+  return useTempoProjectFileState(environmentId, cwd).scripts;
 }

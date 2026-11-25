@@ -1,7 +1,7 @@
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
-import { parseT3ProjectFile, TempoProjectFileFromJson } from "./tempoProjectFile.ts";
+import { parseTempoProjectFile, TempoProjectFileFromJson } from "./tempoProjectFile.ts";
 
 const decodeJson = Schema.decodeUnknownSync(TempoProjectFileFromJson);
 
@@ -20,10 +20,10 @@ describe("TempoProjectFileFromJson", () => {
   });
 });
 
-describe("parseT3ProjectFile", () => {
+describe("parseTempoProjectFile", () => {
   it("reads project defaults from JSONC with a URL in a block comment", () => {
     expect(
-      parseT3ProjectFile(`{
+      parseTempoProjectFile(`{
         /* See https://tempo.example/schema/tempo.json */
         "defaultThreadEnvMode": "worktree"
       }`),
