@@ -1113,11 +1113,13 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
     );
   });
 
-  const runCommandStep = (entry: Extract<BootServiceStep, { readonly command: string }>) => {
+  const runCommandStep = Effect.fn("cloud.boot_service.run_command_step")(function* (
+    entry: Extract<BootServiceStep, { readonly command: string }>,
+  ) {
     const options = entry.timeout === undefined ? undefined : { timeout: entry.timeout };
     const fallback = entry.usageFallback;
     const run = runStep(entry.step, entry.command, entry.args, options);
-    if (fallback === undefined) return run;
+    if (fallback === undefined) return yield* Effect.asVoid(run);
     const untilFails = probe(entry.command, fallback.untilFails).pipe(
       Effect.repeat({ schedule: Schedule.spaced("500 millis"), while: succeeded }),
       Effect.timeoutOrElse({
@@ -1126,7 +1128,7 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
       }),
       Effect.tapError(logFailure),
     );
-    return run.pipe(
+    yield* run.pipe(
       Effect.catchIf(
         (error) => error.exitCode === 64,
         () =>
@@ -1134,9 +1136,8 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
             Effect.andThen(untilFails),
           ),
       ),
-      Effect.asVoid,
     );
-  };
+  });
 
   const runSteps = (steps: ReadonlyArray<BootServiceStep>) =>
     Effect.forEach(
