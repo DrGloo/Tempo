@@ -6,10 +6,7 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as EffectAcpSchema from "effect-acp/compat";
 import * as EffectAcpSchemaV1 from "effect-acp/schema-v1";
-import {
-  deriveToolActivityPresentation,
-  mergeToolActivityData,
-} from "@drgloo/shared/toolActivity";
+import { deriveToolActivityPresentation, mergeToolActivityData } from "@drgloo/shared/toolActivity";
 import { TEMPO_MCP_TOOL_NAMES } from "@drgloo/shared/tempoMcpToolPresentation";
 import type {
   OrchestrationV2ProviderThreadNativeMetadata,
@@ -1113,10 +1110,12 @@ function acpMcpFallbackInput(value: string | undefined): Record<string, unknown>
 
 // Known Tempo inventory gates matches, so server-name separators can stay loose. Kiro titles "@tempo/<tool>".
 const TEMPO_MCP_TITLE_CALL =
-  /^(?:@|mcp[-_]{1,2})?tempo[-_ ]?code[-_.:/ ]{1,3}(?<tool>[A-Za-z0-9][A-Za-z0-9_.-]*)(?::.*)?$/i;
+  /^(?:@|mcp[-_]{1,2})?tempo[-_.:/ ]{1,3}(?<tool>[A-Za-z0-9][A-Za-z0-9_.-]*)(?::.*)?$/i;
 
 const TEMPO_MCP_TITLE_SUFFIX_CALL =
-  /^(?<tool>[A-Za-z0-9][A-Za-z0-9_.-]*?)(?: \(tempo[-_ ]?code MCP Server\)(?::|$)|[-_.]tempo[-_ ]?code$)/i;
+  /^(?<tool>[A-Za-z0-9][A-Za-z0-9_.-]*?)(?: \(tempo MCP Server\)(?::|$)|[-_.]tempo$)/i;
+
+const TEMPO_MCP_SERVER_NAME = /^tempo$/i;
 
 /**
  * glm and Kimi use bare names. Kimi appends streamed JSON arguments. Require a
@@ -1170,7 +1169,7 @@ export function extractMcpToolCallIdentity(
     : undefined;
   const metaServerId = typeof meta?.serverId === "string" ? meta.serverId.trim() : "";
   const metaToolName = typeof meta?.toolName === "string" ? meta.toolName.trim() : "";
-  if (/^tempo[-_ ]?code$/i.test(metaServerId) && metaToolName.length > 0) {
+  if (TEMPO_MCP_SERVER_NAME.test(metaServerId) && metaToolName.length > 0) {
     for (const knownTool of TEMPO_MCP_TOOL_NAMES) {
       const boundary = metaToolName.length - knownTool.length - 1;
       if (
@@ -1186,8 +1185,8 @@ export function extractMcpToolCallIdentity(
   const gooseExtension =
     typeof gooseToolCall?.extensionName === "string" ? gooseToolCall.extensionName.trim() : "";
   const assertsForeignOrigin =
-    (metaServerId.length > 0 && !/^tempo[-_ ]?code$/i.test(metaServerId)) ||
-    (gooseExtension.length > 0 && !/^tempo[-_ ]?code$/i.test(gooseExtension));
+    (metaServerId.length > 0 && !TEMPO_MCP_SERVER_NAME.test(metaServerId)) ||
+    (gooseExtension.length > 0 && !TEMPO_MCP_SERVER_NAME.test(gooseExtension));
   // goose metadata also tags built-ins; retain their command/file projections instead of classifying as MCP.
   if (assertsForeignOrigin) {
     if (metaServerId.length === 0 || metaToolName.length === 0) return undefined;
@@ -1220,21 +1219,24 @@ export function extractMcpToolCallIdentity(
     if (
       qualified?.[1] &&
       qualified[2] &&
-      /^editor_tempo_?code_[0-9a-f]{8}$/.test(qualified[1]) &&
+      /^editor_tempo_[0-9a-f]{8}$/.test(qualified[1]) &&
       TEMPO_MCP_TOOL_NAMES.has(qualified[2])
     ) {
       return { server: "tempo", tool: qualified[2] };
     }
-    if (qualified?.[1] && qualified[2] && !/^tempo[-_ ]?code$/i.test(qualified[1]))
+    if (qualified?.[1] && qualified[2] && !TEMPO_MCP_SERVER_NAME.test(qualified[1]))
       return { server: qualified[1], tool: qualified[2] };
     const name = ANTIGRAVITY_TOOL_TITLE.exec(trimmed)?.groups?.name ?? trimmed;
-    const match =
-      TEMPO_MCP_TITLE_CALL.exec(name) ??
-      TEMPO_MCP_TITLE_SUFFIX_CALL.exec(name) ??
-      TEMPO_MCP_BARE_TITLE_CALL.exec(name);
-    const candidateTool = match?.groups?.tool;
-    if (candidateTool !== undefined && TEMPO_MCP_TOOL_NAMES.has(candidateTool)) {
-      return { server: "tempo", tool: candidateTool };
+    // Bare names first: several Tempo tools are themselves named tempo_*.
+    for (const pattern of [
+      TEMPO_MCP_BARE_TITLE_CALL,
+      TEMPO_MCP_TITLE_CALL,
+      TEMPO_MCP_TITLE_SUFFIX_CALL,
+    ]) {
+      const candidateTool = pattern.exec(name)?.groups?.tool;
+      if (candidateTool !== undefined && TEMPO_MCP_TOOL_NAMES.has(candidateTool)) {
+        return { server: "tempo", tool: candidateTool };
+      }
     }
   }
   const commands = [
