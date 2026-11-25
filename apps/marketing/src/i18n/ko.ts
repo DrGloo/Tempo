@@ -3,7 +3,7 @@ import type { Messages } from "./en";
 export const ko: Messages = {
   layout: {
     defaultTitle: "Tempo",
-    defaultDescription: "Tempo. 코딩 에이전트를 위한 오픈 소스 컨트롤 플레인.",
+    defaultDescription: "Tempo. 코딩 에이전트를 위한 로컬 우선 컨트롤 플레인.",
     socialImageAlt:
       "검은 배경 위의 Tempo 로고와 이름.",
     homeLabel: "Tempo 홈",
@@ -14,9 +14,9 @@ export const ko: Messages = {
     security: "보안",
   },
   home: {
-    title: "Tempo | 코딩 에이전트를 위한 오픈 소스 컨트롤 플레인",
-    description: "Tempo. 코딩 에이전트를 위한 오픈 소스 컨트롤 플레인.",
-    heroTitle: ["코딩 에이전트를 위한", "오픈 소스", "컨트롤 플레인."],
+    title: "Tempo | 코딩 에이전트를 위한 로컬 우선 컨트롤 플레인",
+    description: "Tempo. 코딩 에이전트를 위한 로컬 우선 컨트롤 플레인.",
+    heroTitle: ["코딩 에이전트를 위한", "로컬 우선", "컨트롤 플레인."],
     heroSub:
       "Claude Code, Codex, Antigravity, OpenCode, Cursor, Grok을 한 화면에서 오케스트레이션하세요. 구독은 쓰던 그대로. 통째로 포크하세요.",
     downloadForMac: "macOS용 다운로드",
@@ -58,7 +58,7 @@ export const ko: Messages = {
     browseSource: "소스 보기",
     ctaTitle: "에이전트에게 터미널보다 나은 작업 공간을.",
     ctaSub:
-      "Tempo는 무료이고, 오픈 소스이며, 빠릅니다. 설치하고 이미 쓰고 있는 에이전트를 연결하면 바로 일을 시작합니다.",
+      "Tempo는 무료이고, 로컬 우선이며, 빠릅니다. 설치하고 이미 쓰고 있는 에이전트를 연결하면 바로 일을 시작합니다.",
     otherPlatforms: "다른 플랫폼",
   },
   download: {

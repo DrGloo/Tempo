@@ -3,7 +3,7 @@ import type { Messages } from "./en";
 export const fr: Messages = {
   layout: {
     defaultTitle: "Tempo",
-    defaultDescription: "Tempo. Le poste de pilotage open source pour agents de codage.",
+    defaultDescription: "Tempo. Le poste de pilotage local pour agents de codage.",
     socialImageAlt:
       "Le logo et le nom de Tempo sur fond noir.",
     homeLabel: "Accueil Tempo",
@@ -14,9 +14,9 @@ export const fr: Messages = {
     security: "Sécurité",
   },
   home: {
-    title: "Tempo | Le poste de pilotage open source pour agents de codage",
-    description: "Tempo. Le poste de pilotage open source pour agents de codage.",
-    heroTitle: ["Le poste de pilotage", "open source", "pour agents de codage."],
+    title: "Tempo | Le poste de pilotage local pour agents de codage",
+    description: "Tempo. Le poste de pilotage local pour agents de codage.",
+    heroTitle: ["Le poste de pilotage", "local", "pour agents de codage."],
     heroSub:
       "Orchestrez Claude Code, Codex, Antigravity, OpenCode, Cursor et Grok depuis une seule interface. Utilisez votre propre abonnement. Forkez tout le projet.",
     downloadForMac: "Télécharger pour macOS",
@@ -61,7 +61,7 @@ export const fr: Messages = {
     browseSource: "Parcourir le code",
     ctaTitle: "Vos agents méritent mieux qu'un terminal.",
     ctaSub:
-      "Tempo est gratuit, open source et rapide. Installez-le, branchez l'outil auquel vous êtes déjà abonné et laissez vos agents se mettre au travail.",
+      "Tempo est gratuit, local et rapide. Installez-le, branchez l'outil auquel vous êtes déjà abonné et laissez vos agents se mettre au travail.",
     otherPlatforms: "Autres plateformes",
   },
   download: {

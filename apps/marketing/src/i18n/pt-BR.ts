@@ -3,7 +3,7 @@ import type { Messages } from "./en";
 export const ptBR: Messages = {
   layout: {
     defaultTitle: "Tempo",
-    defaultDescription: "Tempo. O painel de controle open source para agentes de programação.",
+    defaultDescription: "Tempo. O painel de controle local para agentes de programação.",
     socialImageAlt:
       "O logotipo e o nome do Tempo em fundo preto.",
     homeLabel: "Página inicial do Tempo",
@@ -14,9 +14,9 @@ export const ptBR: Messages = {
     security: "Segurança",
   },
   home: {
-    title: "Tempo | O painel de controle open source para agentes de programação",
-    description: "Tempo. O painel de controle open source para agentes de programação.",
-    heroTitle: ["O painel de controle", "open source para", "agentes de código."],
+    title: "Tempo | O painel de controle local para agentes de programação",
+    description: "Tempo. O painel de controle local para agentes de programação.",
+    heroTitle: ["O painel de controle", "local para", "agentes de código."],
     heroSub:
       "Orquestre Claude Code, Codex, Antigravity, OpenCode, Cursor e Grok em um só lugar. Use a sua própria assinatura. Faça um fork do projeto inteiro.",
     downloadForMac: "Baixar para macOS",
@@ -61,7 +61,7 @@ export const ptBR: Messages = {
     browseSource: "Ver o código",
     ctaTitle: "Seus agentes merecem mais do que um terminal.",
     ctaSub:
-      "O Tempo é gratuito, open source e rápido. Instale, conecte o provedor que você já paga para usar e coloque seus agentes para trabalhar.",
+      "O Tempo é gratuito, local e rápido. Instale, conecte o provedor que você já paga para usar e coloque seus agentes para trabalhar.",
     otherPlatforms: "Outras plataformas",
   },
   download: {

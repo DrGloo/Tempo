@@ -3,7 +3,7 @@
 export const en = {
   layout: {
     defaultTitle: "Tempo",
-    defaultDescription: "Tempo. The open-source control plane for coding agents.",
+    defaultDescription: "Tempo. The local-first control plane for coding agents.",
     socialImageAlt:
       "The Tempo logo and name on a black background.",
     homeLabel: "Tempo home",
@@ -14,9 +14,9 @@ export const en = {
     security: "Security",
   },
   home: {
-    title: "Tempo | The open-source control plane for coding agents",
-    description: "Tempo. The open-source control plane for coding agents.",
-    heroTitle: ["The open-source", "control plane", "for coding agents."],
+    title: "Tempo | The local-first control plane for coding agents",
+    description: "Tempo. The local-first control plane for coding agents.",
+    heroTitle: ["The local-first", "control plane", "for coding agents."],
     heroSub:
       "Orchestrate Claude Code, Codex, Antigravity, OpenCode, Cursor, and Grok from one surface. Bring your own subscription. Fork the whole thing.",
     downloadForMac: "Download for macOS",
@@ -58,7 +58,7 @@ export const en = {
     browseSource: "Browse source",
     ctaTitle: "Your agents deserve better than a terminal.",
     ctaSub:
-      "Tempo is free, open source and fast. Install it, plug in the harness you already pay for, and let your agents get to work.",
+      "Tempo is free, local-first and fast. Install it, plug in the harness you already pay for, and let your agents get to work.",
     otherPlatforms: "Other platforms",
   },
   download: {
