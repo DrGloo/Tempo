@@ -28,6 +28,7 @@ import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
@@ -1640,52 +1641,118 @@ it.effect("records but does not wake for an unawaited shell lost when Claude's p
   exitWhileIdle({ awaited: false, signal: "SIGKILL" }),
 );
 
-// regression: upstream #20339 a background subagent's approval after the root result never asked
-it.effect("shows a background subagent's approval request after the root turn completes", () =>
+const subagentStarted = (taskId: string) =>
+  frame({
+    type: "system",
+    subtype: "task_started",
+    task_id: taskId,
+    tool_use_id: `tool-${taskId}`,
+    description: "Audit recent commits",
+    subagent_type: "general-purpose",
+    is_backgrounded: true,
+    task_type: "local_agent",
+    prompt: "Audit the last five commits.",
+    uuid: `started-${taskId}`,
+    session_id: sessionId,
+  });
+
+const subagentFinished = (taskId: string) =>
+  frame({
+    type: "system",
+    subtype: "task_notification",
+    task_id: taskId,
+    tool_use_id: `tool-${taskId}`,
+    status: "completed",
+    output_file: `/tmp/claude-replay/tasks/${taskId}.output`,
+    summary: `Audit ${taskId} done`,
+    uuid: `notification-${taskId}`,
+    session_id: sessionId,
+  });
+
+// A background subagent asks after the root result; another may finish and settle a wake turn first.
+const subagentApprovalAfterRootTurn = (options: { readonly siblingWakeSettlesFirst: boolean }) =>
   Effect.gen(function* () {
     const cwd = yield* checkpointWorkspace("claude-subagent-approval");
     const sdkMessages = yield* Queue.unbounded<SDKMessage>();
-    let opened: ClaudeAdapterV2.ClaudeAgentSdkQueryOptions | undefined;
-    const adapter = yield* ClaudeAdapterV2.makeClaudeAdapterV2({
-      instanceId: modelSelection.instanceId,
-      settings,
-      environment: {},
-      attachmentsDir: cwd,
-      fileSystem: yield* FileSystem.FileSystem,
-      path: yield* Path.Path,
-      random: yield* SecureRandom.SecureRandom,
-      idAllocator: yield* IdAllocator.IdAllocatorV2,
-      queryRunner: {
-        allocateSessionId: Effect.succeed(sessionId),
-        open: (input) =>
-          Effect.sync(() => {
-            opened = input.options;
-            return {
-              messages: Stream.fromQueue(sdkMessages),
-              offer: () => Effect.void,
-              setModel: () => Effect.void,
-              applyFlagSettings: () => Effect.void,
-              setPermissionMode: () => Effect.void,
-              renameSession: () => Effect.void,
-              backgroundTasks: () => Effect.succeed(false),
-              mcpServerStatus: Effect.succeed([]),
-              readMcpResource: () => Effect.die("unexpected MCP resource read"),
-              callMcpTool: () => Effect.die("unexpected MCP tool call"),
-              mcpAuthenticate: () => Effect.die("unexpected MCP sign-in"),
-              mcpSubmitOAuthCallbackUrl: () => Effect.die("unexpected MCP sign-in"),
-              reconnectMcpServer: () => Effect.die("unexpected MCP reconnect"),
-              listPermissionRules: Effect.die("unexpected permission rules read"),
-              stopTask: () => Effect.void,
-              interrupt: Effect.void,
-              close: Queue.shutdown(sdkMessages),
-            };
-          }),
-        forkSession: () => Effect.die("unused"),
-        subagentLaunchToolUseId: () => Effect.succeed(null),
-        subagentModel: () => Effect.succeed(null),
-        assertComplete: Effect.void,
-      },
+    const processed = new WeakMap<SDKMessage, Deferred.Deferred<void>>();
+    const offerAndWait = Effect.fnUntraced(function* (message: SDKMessage) {
+      const done = yield* Deferred.make<void>();
+      processed.set(message, done);
+      yield* Queue.offer(sdkMessages, message);
+      yield* Deferred.await(done);
     });
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const random = yield* SecureRandom.SecureRandom;
+    const idAllocator = yield* IdAllocator.IdAllocatorV2;
+    let opened: ClaudeAdapterV2.ClaudeAgentSdkQueryOptions | undefined;
+    const services =
+      yield* Effect.context<
+        Effect.Services<ReturnType<typeof ClaudeAdapterV2.makeClaudeAdapterV2>>
+      >();
+    const registry = ProviderAdapterRegistry.layerFromAdaptersEffect(
+      Effect.gen(function* () {
+        const requests = yield* ProviderContinuationRequests.ProviderContinuationRequests;
+        const adapter = yield* ClaudeAdapterV2.makeClaudeAdapterV2({
+          instanceId: modelSelection.instanceId,
+          settings,
+          environment: {},
+          attachmentsDir: cwd,
+          fileSystem,
+          path,
+          random,
+          idAllocator,
+          continuationRequests: { offer: (request) => requests.offer(request) },
+          queryRunner: {
+            allocateSessionId: Effect.succeed(sessionId),
+            open: (input) =>
+              Effect.sync(() => {
+                opened = input.options;
+                return {
+                  // Resolve each frame's Deferred once the adapter pulls the next one.
+                  messages: Stream.fromQueue(sdkMessages).pipe(
+                    Stream.flatMap((message) =>
+                      Stream.make(message).pipe(
+                        Stream.concat(
+                          Stream.fromEffect(
+                            Effect.suspend(() => {
+                              const done = processed.get(message);
+                              return done === undefined
+                                ? Effect.void
+                                : Deferred.succeed(done, undefined);
+                            }),
+                          ).pipe(Stream.drain),
+                        ),
+                      ),
+                    ),
+                  ),
+                  offer: () => Effect.void,
+                  setModel: () => Effect.void,
+                  applyFlagSettings: () => Effect.void,
+                  setPermissionMode: () => Effect.void,
+                  renameSession: () => Effect.void,
+                  backgroundTasks: () => Effect.succeed(false),
+                  mcpServerStatus: Effect.succeed([]),
+                  readMcpResource: () => Effect.die("unexpected MCP resource read"),
+                  callMcpTool: () => Effect.die("unexpected MCP tool call"),
+                  mcpAuthenticate: () => Effect.die("unexpected MCP sign-in"),
+                  mcpSubmitOAuthCallbackUrl: () => Effect.die("unexpected MCP sign-in"),
+                  reconnectMcpServer: () => Effect.die("unexpected MCP reconnect"),
+                  listPermissionRules: Effect.die("unexpected permission rules read"),
+                  stopTask: () => Effect.void,
+                  interrupt: Effect.void,
+                  close: Queue.shutdown(sdkMessages),
+                };
+              }),
+            forkSession: () => Effect.die("unused"),
+            subagentLaunchToolUseId: () => Effect.succeed(null),
+            subagentModel: () => Effect.succeed(null),
+            assertComplete: Effect.void,
+          },
+        }).pipe(Effect.provideContext(services));
+        return [adapter];
+      }),
+    );
     yield* Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
@@ -1697,8 +1764,16 @@ it.effect("shows a background subagent's approval request after the root turn co
           Stream.runDrain,
           Effect.forkScoped,
         );
-      const running = yield* watch(
-        (event) => event.type === "provider-turn.updated" && event.payload.status === "running",
+      const providerTurns = (status: string) =>
+        orchestrator.streamDomainEvents.pipe(
+          Stream.filter(
+            (event) => event.type === "provider-turn.updated" && event.payload.status === status,
+          ),
+        );
+      const running = yield* providerTurns("running").pipe(
+        Stream.take(1),
+        Stream.runDrain,
+        Effect.forkScoped,
       );
       yield* orchestrator.dispatch({
         type: "thread.create",
@@ -1728,28 +1803,43 @@ it.effect("shows a background subagent's approval request after the root turn co
       yield* worker.drain();
       yield* Fiber.join(running);
 
-      const rootCompleted = yield* watch(
-        (event) => event.type === "provider-turn.updated" && event.payload.status === "completed",
+      const rootCompleted = yield* providerTurns("completed").pipe(
+        Stream.take(1),
+        Stream.runDrain,
+        Effect.forkScoped,
       );
-      yield* Queue.offer(
-        sdkMessages,
-        frame({
-          type: "system",
-          subtype: "task_started",
-          task_id: "auditor",
-          tool_use_id: "tool-auditor",
-          description: "Audit recent commits",
-          subagent_type: "general-purpose",
-          is_backgrounded: true,
-          task_type: "local_agent",
-          prompt: "Audit the last five commits.",
-          uuid: "started-auditor",
-          session_id: sessionId,
-        }),
-      );
+      yield* Queue.offer(sdkMessages, subagentStarted("auditor-a"));
+      yield* Queue.offer(sdkMessages, subagentStarted("auditor-b"));
       yield* Queue.offer(sdkMessages, result("root-result", false));
       yield* Fiber.join(rootCompleted);
       yield* worker.drain();
+
+      if (options.siblingWakeSettlesFirst) {
+        const wakeRunning = yield* providerTurns("running").pipe(
+          Stream.take(1),
+          Stream.runDrain,
+          Effect.forkScoped,
+        );
+        yield* offerAndWait(subagentFinished("auditor-a"));
+        yield* offerAndWait(wakeAssistant("wake-a"));
+        yield* worker.drain();
+        yield* orchestrator.resumeQueuedRuns;
+        yield* worker.drain();
+        yield* Fiber.join(wakeRunning);
+        const wakeCompleted = yield* providerTurns("completed").pipe(
+          Stream.take(1),
+          Stream.runDrain,
+          Effect.forkScoped,
+        );
+        yield* offerAndWait(result("wake-a-result", false));
+        yield* Fiber.join(wakeCompleted);
+        yield* worker.drain();
+        assert.lengthOf(
+          (yield* orchestrator.getThreadProjection(threadId)).runs,
+          2,
+          "auditor-a's wake must run and settle as its own turn",
+        );
+      }
 
       const canUseTool = opened?.canUseTool;
       assert.isDefined(canUseTool);
@@ -1762,21 +1852,30 @@ it.effect("shows a background subagent's approval request after the root turn co
           { command: "git log -5" },
           {
             signal: new AbortController().signal,
-            toolUseID: "tool-auditor-git",
-            requestId: "request-auditor-git",
-            agentID: "auditor",
+            toolUseID: "tool-auditor-b-git",
+            requestId: "request-auditor-b-git",
+            agentID: "auditor-b",
           },
         ),
       ).pipe(Effect.forkScoped);
       const first = yield* Effect.raceFirst(
         Fiber.join(asked).pipe(Effect.as("asked" as const)),
         Fiber.join(decision).pipe(Effect.as("decided without asking" as const)),
+      ).pipe(Effect.timeoutOption("5 seconds"), TestClock.withLive);
+      assert.equal(
+        Option.getOrElse(first, () => "timed out"),
+        "asked",
       );
-      assert.equal(first, "asked");
-      const request = (yield* orchestrator.getThreadProjection(threadId)).runtimeRequests.find(
+      const projection = yield* orchestrator.getThreadProjection(threadId);
+      const request = projection.runtimeRequests.find(
         (candidate) => candidate.status === "pending",
       );
       assert.ok(request !== undefined, "the client must see the subagent's approval request");
+      assert.equal(
+        request.providerTurnId,
+        projection.providerTurns.find((turn) => turn.ordinal === 1)?.id,
+        "the request belongs to the turn that launched the subagent",
+      );
       yield* orchestrator.dispatch({
         type: "runtime-request.respond",
         commandId: CommandId.make("approve"),
@@ -1788,11 +1887,10 @@ it.effect("shows a background subagent's approval request after the root turn co
       assert.equal((yield* Fiber.join(decision))?.behavior, "allow");
     }).pipe(
       Effect.provide(
-        ProviderReplayHarness.layerWithRegistry(
-          { name: "claude-subagent-approval" },
-          ProviderAdapterRegistry.layerSingle(adapter),
-          { runEffectWorker: false },
-        ),
+        ProviderReplayHarness.layerWithRegistry({ name: "claude-subagent-approval" }, registry, {
+          runEffectWorker: false,
+          runContinuationWorker: true,
+        }),
       ),
     );
   }).pipe(
@@ -1804,5 +1902,14 @@ it.effect("shows a background subagent's approval request after the root turn co
         NodeCrypto.layer,
       ),
     ),
-  ),
+  );
+
+// regression: upstream #20339 a background subagent's approval after the root result never asked
+it.effect("shows a background subagent's approval request after the root turn completes", () =>
+  subagentApprovalAfterRootTurn({ siblingWakeSettlesFirst: false }),
+);
+
+it.effect(
+  "shows a background subagent's approval request after a sibling's wake turn settles",
+  () => subagentApprovalAfterRootTurn({ siblingWakeSettlesFirst: true }),
 );

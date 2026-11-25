@@ -20338,7 +20338,16 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     Effect.raceFirst(
       decision.pipe(Effect.map((result) => result?.behavior)),
       Queue.take(receipts).pipe(Effect.as("asked" as const)),
-    ).pipe(Effect.map((outcome) => assert.equal(outcome, "deny")));
+    ).pipe(
+      Effect.timeoutOption("5 seconds"),
+      TestClock.withLive,
+      Effect.map((outcome) =>
+        assert.equal(
+          Option.getOrElse(outcome, () => "timed out"),
+          "deny",
+        ),
+      ),
+    );
 
   it.effect(
     "denies a background subagent's aborted or stopping call after the root turn ends",
@@ -20354,6 +20363,8 @@ describe("ClaudeAdapterV2 background wake turns", () => {
               Effect.andThen(Queue.shutdown(sdkMessages)),
             ),
         });
+        // Finalizers run in reverse, so this frees the close before the harness's own cleanup.
+        yield* Effect.addFinalizer(() => Deferred.succeed(releaseClose, undefined));
         yield* harness.runtime.startTurn(
           makeClaudeTestTurnInput({
             threadId: harness.threadId,
@@ -20405,14 +20416,22 @@ describe("ClaudeAdapterV2 background wake turns", () => {
             requestRuntimeRestart: true,
           })
           .pipe(Effect.forkScoped);
-        yield* Deferred.await(closing).pipe(Effect.timeout("5 seconds"), Effect.orDie);
+        yield* Deferred.await(closing).pipe(
+          Effect.timeout("5 seconds"),
+          TestClock.withLive,
+          Effect.orDie,
+        );
         // The process is closing, so no run would ever show this request.
         yield* expectDeniedWithoutAsking(
           harness.runtimeRequestReceipts,
           askAsBackgroundSubagent(canUseTool, { toolUseID: "toolu-stopping", agentID: TASK_ID }),
         );
         yield* Deferred.succeed(releaseClose, undefined);
-        yield* Fiber.join(restart);
+        yield* Fiber.join(restart).pipe(
+          Effect.timeout("5 seconds"),
+          TestClock.withLive,
+          Effect.orDie,
+        );
         assert.equal(yield* Queue.size(harness.runtimeRequestReceipts), 0);
       }).pipe(
         Effect.scoped,
@@ -20428,7 +20447,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
   );
 
   it.effect(
-    "denies a call from a subagent an earlier turn launched once a later turn settles",
+    "asks under the launching run for a subagent an earlier turn launched after a later turn settles",
     () =>
       Effect.gen(function* () {
         const FIRST_TASK = "task-deny-turn-a";
@@ -20496,15 +20515,30 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         );
         yield* harness.awaitTerminal(2);
 
-        // The second subagent belongs to the first run; the settled second run never shows it.
-        yield* expectDeniedWithoutAsking(
-          harness.runtimeRequestReceipts,
-          askAsBackgroundSubagent(harness.getOpenedOptions()?.canUseTool, {
-            toolUseID: "toolu-earlier-turn",
-            agentID: SECOND_TASK,
-          }),
+        const turnIds = [
+          ...new Set(
+            harness.events.flatMap((event) =>
+              event.type === "provider_turn.updated" ? [event.providerTurn.id] : [],
+            ),
+          ),
+        ];
+        assert.lengthOf(turnIds, 2);
+        // The second subagent belongs to the first run, which keeps ingesting while it runs.
+        const decision = yield* askAsBackgroundSubagent(harness.getOpenedOptions()?.canUseTool, {
+          toolUseID: "toolu-earlier-turn",
+          agentID: SECOND_TASK,
+        }).pipe(Effect.forkScoped);
+        const asked = yield* Queue.take(harness.runtimeRequestReceipts).pipe(
+          Effect.timeoutOption("5 seconds"),
+          TestClock.withLive,
         );
-        assert.equal(yield* Queue.size(harness.runtimeRequestReceipts), 0);
+        assert.ok(Option.isSome(asked), "the subagent's call was decided without asking");
+        assert.equal(asked.value.runtimeRequest.providerTurnId, turnIds[0]);
+        yield* harness.runtime.respondToRuntimeRequest({
+          requestId: asked.value.runtimeRequest.id,
+          decision: "accept",
+        });
+        assert.equal((yield* Fiber.join(decision))?.behavior, "allow");
       }).pipe(
         Effect.scoped,
         Effect.provide(
