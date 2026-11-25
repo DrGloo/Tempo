@@ -126,6 +126,15 @@ it.effect(
       const insert = database.prepare("INSERT INTO credential VALUES (?, ?, ?, ?, ?, ?)");
       const window = { percent: 1, resetsAt: "2026-09-17T12:00:00.000Z" };
       const consoleKey = { type: "key", key: "console-key" };
+      yield* TestClock.setTime(Date.parse("2026-09-03T12:00:00.000Z"));
+      const signIn = {
+        type: "oauth",
+        methodID: "device",
+        access: "token",
+        refresh: "refresh",
+        expires: Date.parse("2026-09-04T12:00:00.000Z"),
+        metadata: { accountID: "acc", orgID: "org" },
+      };
       const fingerprints = new Map([
         ["console-key", "3e45cfde9158185930d4cc7020a4e390895574fd54bd8f9631d23a336bbf94f0"],
         ["go-key", "d0e590e93fc9bd9353f2b993c0c287391cae505da2a78cb698b75418d2f5367e"],
@@ -135,6 +144,7 @@ it.effect(
         consoleRow = consoleKey,
         active = 1,
         consoleStatus = 200,
+        tokenStatus = 200,
         inline = false,
         databaseFile,
         requested,
@@ -150,16 +160,14 @@ it.effect(
         { active: 0, requested: ["go-key"] },
         // regression: upstream #14983, a Console sign-in's access token reads Go usage.
         {
-          consoleRow: {
-            type: "oauth",
-            methodID: "device",
-            access: "token",
-            refresh: "refresh",
-            expires: 0,
-            metadata: { accountID: "acc", orgID: "org" },
-          },
+          consoleRow: signIn,
           requested: ["token"],
           fingerprint: "87df2b9e1ddb4ef50c64b33158400956a4547af16e567334428a1097ab7ce9e7",
+        },
+        { consoleRow: signIn, tokenStatus: 401, requested: ["token", "go-key"] },
+        {
+          consoleRow: { ...signIn, expires: Date.parse("2026-09-03T11:00:00.000Z") },
+          requested: ["go-key"],
         },
         {
           consoleRow: { ...consoleKey, metadata: { server: "https://console.example" } },
@@ -212,7 +220,13 @@ it.effect(
               authorizations.push(key);
               // The legacy key is expired in the regression; it only works in fallback scenarios.
               const status =
-                key === "console-key" ? consoleStatus : requested.includes(key) ? 200 : 401;
+                key === "console-key"
+                  ? consoleStatus
+                  : key === "token"
+                    ? tokenStatus
+                    : requested.includes(key)
+                      ? 200
+                      : 401;
               return Effect.succeed(
                 HttpClientResponse.fromWeb(
                   request,
@@ -237,6 +251,24 @@ it.effect(
           consoleStatus === 500 ? undefined : fingerprint,
         );
       }
+
+      // A rejected sign-in with no Go key reports no reading, as before sign-ins were read.
+      yield* fs.writeFileString(`${dataHome}/opencode/auth.json`, "{}");
+      database.exec("DELETE FROM credential");
+      insert.run("cred_selected", "opencode", JSON.stringify(signIn), 1, 2, 2);
+      const rejected = yield* readOpenCodeGoUsageLimits({
+        enabled: true,
+        serverUrl: "",
+        environment: { XDG_DATA_HOME: dataHome },
+      }).pipe(
+        Effect.provideService(
+          HttpClient.HttpClient,
+          HttpClient.make((request) =>
+            Effect.succeed(HttpClientResponse.fromWeb(request, Response.json({}, { status: 401 }))),
+          ),
+        ),
+      );
+      NodeAssert.equal(rejected.unavailable?.reason, "unsupported");
     }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 

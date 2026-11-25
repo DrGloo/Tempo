@@ -160,8 +160,9 @@ automatically, when it reports that point.
 OpenCode Go reports its session, weekly, and monthly allowance when OpenCode runs locally in
 the environment. Tempo cannot report limits for external OpenCode servers because their credentials
 belong to the remote server. Limits need an OpenCode Go API key or an OpenCode Console connected
-in OpenCode, either with an API key or by signing in. You can also add your Go API key as `OPENCODE_API_KEY` in the OpenCode instance's **Environment variables**, then
-refresh provider status. Cursor reports
+in OpenCode, either with an API key or by signing in. You can also add your Go API key as
+`OPENCODE_API_KEY` in the OpenCode instance's **Environment variables**, then refresh provider
+status. Cursor reports
 its monthly allowance, including separate Auto and API usage, for `CURSOR_AUTH_TOKEN` when it is set,
 otherwise for the account you signed in with in Tempo or set as `CURSOR_API_KEY`.
 Sign-in and API keys report limits only with Cursor's default API endpoint. If you configure a custom
