@@ -53,10 +53,10 @@ describe("recallableComposerPrompt", () => {
       ),
     ).toBe("email@build:7");
   });
-  it("strips legacy send-time context blocks and the ultrathink prefix", () => {
+  it("strips legacy send-time context blocks but keeps a typed ultrathink prefix", () => {
     const sent =
       "Ultrathink:\nInvestigate this\n\n<terminal_context>\n- Terminal 1 lines 12-13:\n  12 | git status\n  13 | On branch main\n</terminal_context>\n\n<element_context>\n- <button>:\n  url: https://example.com\n</element_context>";
-    expect(recallableComposerPrompt(sent)).toBe("Investigate this");
+    expect(recallableComposerPrompt(sent)).toBe("Ultrathink:\nInvestigate this");
   });
 
   it.each([
@@ -142,6 +142,18 @@ describe("buildComposerPromptHistoryEntries", () => {
       threadContexts: [thread],
       environmentContexts: [machine],
     });
+  });
+
+  it("keeps literal context blocks in messages whose context travelled as records", () => {
+    const block = '<review_comment filePath="src/app.ts">Keep this configurable.</review_comment>';
+    const machine = environmentContextRecord(EnvironmentId.make("env-1"), "Build box");
+    const text = `Example for ${formatComposerContextReference(machine)}:\n\n${block}`;
+    const [recorded, legacy] = buildComposerPromptHistoryEntries([
+      { id: "m1", role: "user", text, context: { version: 1, records: [machine] } },
+      { id: "m2", role: "user", text: "Example:\n\n" + block },
+    ]);
+    expect(recorded?.prompt).toBe(text);
+    expect(legacy?.prompt).toBe("Example:");
   });
 
   it("skips messages sent by automations, agents, and Tempo", () => {
