@@ -3,6 +3,7 @@
 import type { ServerProviderSkill } from "@drgloo/contracts";
 import * as ByteSize from "effect/ByteSize";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
@@ -224,6 +225,53 @@ const discoverSkillsInRoot = Effect.fn("discoverCursorSkillsInRoot")(function* (
   return skills;
 });
 
+const listDirectories = Effect.fn("listCursorPluginDirectories")(function* (
+  directory: string,
+  budget: CursorSkillScanBudget,
+) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const entries = (yield* orUndefined(fileSystem.readDirectory(directory), budget)) ?? [];
+  const directories: Array<{ readonly path: string; readonly modified: number }> = [];
+  for (const entry of [...entries].sort()) {
+    if (entry.startsWith(".")) continue;
+    const child = path.join(directory, entry);
+    const info = yield* orUndefined(fileSystem.stat(child), budget);
+    if (info?.type !== "Directory") continue;
+    directories.push({ path: child, modified: Option.getOrUndefined(info.mtime)?.getTime() ?? 0 });
+  }
+  return directories;
+});
+
+/** Cursor plugins keep skills in `local/<plugin>/skills` and `cache/<marketplace>/<plugin>/<revision>/skills`. */
+const cursorPluginSkillRoots = Effect.fn("cursorPluginSkillRoots")(function* (
+  userHome: string,
+  budget: CursorSkillScanBudget,
+) {
+  const path = yield* Path.Path;
+  const pluginsDirectory = path.join(userHome, ".cursor", "plugins");
+  const pluginDirectories = (yield* listDirectories(
+    path.join(pluginsDirectory, "local"),
+    budget,
+  )).map((plugin) => plugin.path);
+  for (const marketplace of yield* listDirectories(path.join(pluginsDirectory, "cache"), budget)) {
+    for (const plugin of yield* listDirectories(marketplace.path, budget)) {
+      // Updates leave older revisions behind; only the newest one is the installed plugin.
+      const revisions = yield* listDirectories(plugin.path, budget);
+      const current = revisions.reduce<(typeof revisions)[number] | undefined>(
+        (newest, revision) =>
+          newest === undefined || revision.modified > newest.modified ? revision : newest,
+        undefined,
+      );
+      if (current) pluginDirectories.push(current.path);
+    }
+  }
+  return pluginDirectories.map((directory) => ({
+    directory: path.join(directory, "skills"),
+    scope: "user" as const,
+  }));
+});
+
 const inspectCursorSkills = Effect.fn("inspectCursorSkills")(function* (
   cwd?: string,
   environment: NodeJS.ProcessEnv = process.env,
@@ -239,14 +287,6 @@ const inspectCursorSkills = Effect.fn("inspectCursorSkills")(function* (
     { directory: path.join(base, ".codex", "skills"), scope },
     { directory: path.join(base, ".claude", "skills"), scope },
   ];
-  const roots = [
-    ...(cwd ? rootsBelow(cwd, "project") : []),
-    ...rootsBelow(userHome, "user"),
-    // Cursor syncs its built-in skills here; same-named user and project skills win.
-    { directory: path.join(userHome, ".cursor", "skills-cursor"), scope: "system" as const },
-  ];
-
-  const skillsByName = new Map<string, ServerProviderSkill>();
   const budget: CursorSkillScanBudget = {
     remainingEntries: MAX_SKILL_SCAN_ENTRIES,
     remainingStats: MAX_SKILL_SCAN_STATS,
@@ -254,6 +294,15 @@ const inspectCursorSkills = Effect.fn("inspectCursorSkills")(function* (
     exhausted: false,
     incomplete: false,
   };
+  const roots = [
+    ...(cwd ? rootsBelow(cwd, "project") : []),
+    ...rootsBelow(userHome, "user"),
+    ...(yield* cursorPluginSkillRoots(userHome, budget)),
+    // Cursor syncs its built-in skills here; same-named user and project skills win.
+    { directory: path.join(userHome, ".cursor", "skills-cursor"), scope: "system" as const },
+  ];
+
+  const skillsByName = new Map<string, ServerProviderSkill>();
   const scannedRoots = new Set<string>();
   for (const root of roots) {
     if (budget.exhausted) break;
