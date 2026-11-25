@@ -284,4 +284,37 @@ describe("claudeRateLimitEventToUpdate", () => {
       ],
     });
   });
+
+  // regression: upstream #24114
+  it("reads a setup token's limits from the windows its session events stream", () => {
+    const { limits, names } = claudeUsageResponseToLimits({
+      checkedAt,
+      tokenSource: "CLAUDE_CODE_OAUTH_TOKEN",
+      response: { rate_limits_available: false, rate_limits: null },
+    });
+    expect(limits.unavailable?.reason).toBe("probeFailed");
+    const event = {
+      status: "allowed",
+      rateLimitType: "five_hour",
+      unifiedWindows: {
+        five_hour: { utilization: 0.2, resetsAt: 1_784_000_000 },
+        seven_day: { utilization: 0.59, resetsAt: 1_784_000_000 },
+      },
+    } as const;
+    expect(claudeRateLimitEventToUpdate(event, names)).toEqual({
+      complete: true,
+      windows: [
+        expect.objectContaining({ id: "five_hour", usedPercent: 20 }),
+        expect.objectContaining({ id: "seven_day", usedPercent: 59 }),
+      ],
+    });
+    expect(claudeRateLimitEventToUpdate(event, noNames)?.complete).toBeUndefined();
+    expect(
+      claudeUsageResponseToLimits({
+        checkedAt,
+        tokenSource: "none",
+        response: { rate_limits_available: false, rate_limits: null },
+      }).limits.unavailable?.reason,
+    ).toBe("unsupported");
+  });
 });

@@ -41,7 +41,13 @@ const decodeSpendBudget = Schema.decodeUnknownOption(
 
 export interface ClaudeScopedLimitNames {
   readonly overageIncluded: string | undefined;
+  /** The account's limits reach Tempo only in session events, so each event is a full reading. */
+  readonly streamedOnly?: boolean;
 }
+
+// `claude setup-token` grants only `user:inference`, so get_usage cannot read plan limits.
+const isSetupToken = (tokenSource: string | undefined) =>
+  tokenSource !== undefined && /oauth_token/i.test(tokenSource);
 
 export const makeClaudeScopedLimitNames = Ref.make<ClaudeScopedLimitNames>({
   overageIncluded: undefined,
@@ -163,22 +169,49 @@ function makeWindow(
   };
 }
 
+// The CLI streams every current window here, but sets the flat `utilization` only past a warning threshold.
+const decodeUnifiedWindows = Schema.decodeUnknownOption(
+  Schema.Record(
+    Schema.String,
+    Schema.Struct({ utilization: Schema.Finite, resetsAt: Schema.optional(Schema.Finite) }),
+  ),
+);
+
 /** Stream utilization is 0-1. Drop unnamed overage buckets until probed to avoid unreconcilable rows. */
 export function claudeRateLimitEventToUpdate(
   info: SDKRateLimitInfo,
   names: ClaudeScopedLimitNames,
-): ProviderUsageLimitsUpdate | undefined {
+): (ProviderUsageLimitsUpdate & { readonly complete?: boolean }) | undefined {
+  const unified = Option.getOrUndefined(
+    decodeUnifiedWindows((info as { readonly unifiedWindows?: unknown }).unifiedWindows),
+  );
+  const windows = new Map(
+    Object.entries(unified ?? {}).flatMap(([id, window]) =>
+      id in WINDOWS
+        ? [[id, makeWindow(id, window.utilization * 100, isoFromEpochSeconds(window.resetsAt))]]
+        : [],
+    ),
+  );
+  const fullReading = windows.size > 0 && names.streamedOnly === true;
+  const flat = flatRateLimitWindow(info, names);
+  if (flat && !windows.has(flat.id)) windows.set(flat.id, flat);
+  if (windows.size === 0) return undefined;
+  return { windows: [...windows.values()], ...(fullReading ? { complete: true } : {}) };
+}
+
+function flatRateLimitWindow(
+  info: SDKRateLimitInfo,
+  names: ClaudeScopedLimitNames,
+): ServerProviderUsageWindow | undefined {
   const type: string | undefined = info.rateLimitType;
   if (!type || typeof info.utilization !== "number") {
     return undefined;
   }
   const usedPercent = info.utilization * 100;
   const resetsAt = isoFromEpochSeconds(info.resetsAt);
-  if (type in WINDOWS) {
-    return { windows: [makeWindow(type, usedPercent, resetsAt)] };
-  }
+  if (type in WINDOWS) return makeWindow(type, usedPercent, resetsAt);
   if (type === OVERAGE_INCLUDED_EVENT_TYPE && names.overageIncluded) {
-    return { windows: [scopedWindow(names.overageIncluded, usedPercent, resetsAt)] };
+    return scopedWindow(names.overageIncluded, usedPercent, resetsAt);
   }
   return undefined;
 }
@@ -187,8 +220,23 @@ export function claudeRateLimitEventToUpdate(
 export function claudeUsageResponseToLimits(input: {
   readonly response: Pick<SDKControlGetUsageResponse, "rate_limits_available" | "rate_limits">;
   readonly checkedAt: string;
+  readonly tokenSource?: string | undefined;
 }): { readonly limits: ServerProviderUsageLimits; readonly names: ClaudeScopedLimitNames } {
   const { response, checkedAt } = input;
+  if (
+    (!response.rate_limits_available || !response.rate_limits) &&
+    isSetupToken(input.tokenSource)
+  ) {
+    // Not unsupported: the account has plan limits, and its session events report them.
+    return {
+      limits: makeUnavailableUsageLimits({
+        checkedAt,
+        reason: "probeFailed",
+        message: "Limits for a setup token appear after its first turn.",
+      }),
+      names: { overageIncluded: undefined, streamedOnly: true },
+    };
+  }
   if (!response.rate_limits_available || !response.rate_limits) {
     return {
       limits: makeUnavailableUsageLimits({
