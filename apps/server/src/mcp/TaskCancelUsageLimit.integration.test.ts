@@ -19,6 +19,7 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
+import * as Duration from "effect/Duration";
 import * as TestClock from "effect/testing/TestClock";
 
 import { ClaudeProviderCapabilitiesV2 } from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
@@ -338,7 +339,9 @@ it.effect.each([
         if (cancel === "after its limit") cancelled = yield* cancelTask;
         assert.equal(cancelled, cancelStatus);
 
-        yield* TestClock.adjust("1 minute");
+        yield* TestClock.adjust(
+          Duration.millis(60_000 + ProjectionStore.USAGE_LIMIT_RESUME_MARGIN_MS),
+        );
         yield* sweep;
         const childAfter = yield* orchestrator.getThreadProjection(childThreadId);
         assert.deepEqual(
