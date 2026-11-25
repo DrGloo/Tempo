@@ -2062,6 +2062,15 @@ describe("SSH launch during desktop update", () => {
     }),
   );
 
+  it.effect("serves and records the remote TEMPO_HOME instead of ~/.tempo", () =>
+    Effect.gen(function* () {
+      const result = runLauncher(yield* captureLauncher, { tempoHome: "custom-home" });
+      assert.deepEqual(result.output, { remotePort: 5999, serverKind: "managed" });
+      assert.include(result.startedArgs, `--base-dir ${result.home}/custom-home`);
+      assert.equal(result.recordedServerHome, `${result.home}/custom-home`);
+    }),
+  );
+
   it.effect("starts immediately without a marker", () =>
     Effect.gen(function* () {
       const result = runLauncher(yield* captureLauncher, {});
