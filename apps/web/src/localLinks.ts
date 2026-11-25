@@ -12,7 +12,7 @@ import { formatThreadLink, THREAD_LINK_PROTOCOL } from "@drgloo/shared/threadLin
 // desktop app through its `tempo:` scheme.
 
 /** The plain `tempo-thread:` address of a thread. */
-export function localThreadLinkHref(ref: ScopedThreadRef): string {
+function localThreadLinkHref(ref: ScopedThreadRef): string {
   return `${THREAD_LINK_PROTOCOL}://v2/${ref.environmentId}/${ref.threadId}`;
 }
 

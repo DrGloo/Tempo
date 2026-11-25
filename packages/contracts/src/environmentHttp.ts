@@ -497,23 +497,11 @@ export const EnvironmentConnectReachability = Schema.Union([
 ]);
 export type EnvironmentConnectReachability = typeof EnvironmentConnectReachability.Type;
 
-/** "Tunnel connected · 4 connections · QUIC" for a healthy check. */
-export function formatConnectReachable(
-  result: Extract<EnvironmentConnectReachability, { status: "reachable" }>,
-): string {
-  const count = result.readyConnections;
-  return [
-    "Tunnel connected",
-    ...(count === null ? [] : [`${count} connection${count === 1 ? "" : "s"}`]),
-    ...(result.protocol ? [result.protocol.toUpperCase()] : []),
-  ].join(" · ");
-}
-
 /**
  * Sections of docs/user/tempo-connect-troubleshooting.md. Each is the GitHub anchor of a
  * heading there; the test fails when a heading is renamed without updating this list.
  */
-export const TEMPO_CONNECT_TROUBLESHOOTING_SECTIONS = [
+const TEMPO_CONNECT_TROUBLESHOOTING_SECTIONS = [
   "the-hosts-tunnel-is-offline",
   "port-7844-is-blocked-on-the-host",
   "the-tunnel-works-but-tempo-does-not-answer",
@@ -524,27 +512,14 @@ export const TEMPO_CONNECT_TROUBLESHOOTING_SECTIONS = [
   "the-host-runs-an-older-tempo",
   "tempo-connect-returned-an-error",
 ] as const;
-export type TempoConnectTroubleshootingSection = (typeof TEMPO_CONNECT_TROUBLESHOOTING_SECTIONS)[number];
+export type TempoConnectTroubleshootingSection =
+  (typeof TEMPO_CONNECT_TROUBLESHOOTING_SECTIONS)[number];
 
 /** Clients, the CLI, and server logs link here as "More info". */
-export function tempoConnectTroubleshootingUrl(section: TempoConnectTroubleshootingSection): string {
+export function tempoConnectTroubleshootingUrl(
+  section: TempoConnectTroubleshootingSection,
+): string {
   return `https://github.com/DrGloo/Tempo/blob/main/docs/user/tempo-connect-troubleshooting.md#${section}`;
-}
-
-const REACHABILITY_SECTION = {
-  not_linked: "sign-in-account-or-link-problems",
-  connector_not_running: "the-hosts-tunnel-is-offline",
-  connector_not_ready: "the-hosts-tunnel-is-offline",
-  no_connector: "the-hosts-tunnel-is-offline",
-  edge_unreachable: "port-7844-is-blocked-on-the-host",
-  origin_unreachable: "the-tunnel-works-but-tempo-does-not-answer",
-  unexpected_response: "the-tunnel-works-but-tempo-does-not-answer",
-  dns_failed: "the-tempo-connect-address-does-not-resolve-or-answer",
-  timeout: "the-tempo-connect-address-does-not-resolve-or-answer",
-} satisfies Record<EnvironmentConnectReachabilityCause, TempoConnectTroubleshootingSection>;
-
-export function connectReachabilityHelpUrl(cause: EnvironmentConnectReachabilityCause): string {
-  return tempoConnectTroubleshootingUrl(REACHABILITY_SECTION[cause]);
 }
 
 export const EnvironmentCloudLinkStateResult = Schema.Struct({
