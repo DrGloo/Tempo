@@ -815,14 +815,18 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
         yield* eventPermit.withPermits(1)(
           Effect.gen(function* () {
             if (epoch !== hostEpoch || closed || broken) return;
+            // Muse documents a row's id only for tool calls (the item id); a subagent or workflow
+            // row, if Muse lists one, may use any of the ids the item has revealed.
             const childIds = new Set(
-              [...observedChildren].map(([itemId, owner]) => {
+              [...observedChildren].flatMap(([itemId, owner]) => {
                 const item = owner.items.get(itemId);
-                return item ? backgroundTaskId(item) : itemId;
+                return [itemId, item?.subagentId, item?.childSessionId].filter(
+                  (id): id is string => typeof id === "string" && id !== "",
+                );
               }),
             );
             const next = listed.value.tasks.filter(
-              (task) => !childIds.has(task.taskId) && !observedChildren.has(task.taskId),
+              (task) => task.status === "inProgress" && !childIds.has(task.taskId),
             );
             const changed =
               next.length !== listedTasks.size ||
@@ -1129,6 +1133,9 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
         });
         yield* updateSession(disposition === "broken" ? "error" : "ready", detail ?? null);
         active = undefined;
+        // Started eagerly so the inventory request is on the wire before the terminal is.
+        if (disposition === "reusable")
+          yield* refreshListedTasks().pipe(Effect.forkIn(scope, { startImmediately: true }));
         if (status === "failed") {
           const usageLimited =
             disposition === "reusable" && (quota !== undefined || isMuseUsageLimitFailure(detail));
@@ -1187,7 +1194,6 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
           });
         }
         yield* Deferred.succeed(turn.done, undefined);
-        if (disposition === "reusable") yield* refreshListedTasks().pipe(Effect.forkIn(scope));
       });
       const failHost = Effect.fnUntraced(function* (cause: unknown) {
         if (closed || broken) return;

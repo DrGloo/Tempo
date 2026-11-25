@@ -2072,6 +2072,7 @@ describe("MuseAdapterV2", () => {
       });
       yield* fake.emit("turn/completed", { turnId: nativeId, terminal: "completed" });
       assert.strictEqual((yield* harness.takeEvent("turn.terminal")).status, "completed");
+      assert.isTrue(fake.calls.some((call) => call.method === "task/list"));
       const listed = yield* harness.takeEvent(
         "provider_thread.updated",
         (event) => (event.providerThread.pendingBackgroundTasks ?? []).length > 0,
@@ -2093,6 +2094,46 @@ describe("MuseAdapterV2", () => {
       );
       assert.deepStrictEqual(cleared.providerThread.pendingBackgroundTasks, []);
       assert.isFalse(yield* harness.runtime.hasPendingBackgroundWork!);
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  it.effect("lists only running tasks that Tempo does not already show as children", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakeMuse();
+      const harness = yield* makeHarness(fake);
+      const { nativeId } = yield* startConversation(harness, fake);
+      yield* fake.emit("item/started", {
+        turnId: nativeId,
+        item: {
+          itemId: "sub-1",
+          kind: "subagent",
+          turnId: nativeId,
+          revision: 1,
+          status: "inProgress",
+          subagentId: "subagent-1",
+          childSessionId: "child-session-1",
+        },
+      });
+      fake.queueResponse("task/list", {
+        tasks: [
+          { taskId: "subagent-1", kind: "subagent", status: "inProgress" },
+          { taskId: "sub-1", kind: "tool", status: "inProgress" },
+          { taskId: "work.v1.build.done", kind: "monitor", status: "stopping" },
+          { taskId: "work.v1.monitor.sha256.ci", kind: "monitor", status: "inProgress" },
+        ],
+      });
+      yield* fake.emit("turn/completed", { turnId: nativeId, terminal: "completed" });
+      assert.strictEqual((yield* harness.takeEvent("turn.terminal")).status, "completed");
+      assert.isTrue(fake.calls.some((call) => call.method === "task/list"));
+      const listed = yield* harness.takeEvent("provider_thread.updated", (event) =>
+        (event.providerThread.pendingBackgroundTasks ?? []).some(
+          (task) => task.kind === "background_task",
+        ),
+      );
+      assert.deepStrictEqual(
+        (listed.providerThread.pendingBackgroundTasks ?? []).map((task) => task.taskId),
+        ["child-session-1", "work.v1.monitor.sha256.ci"],
+      );
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );
 
