@@ -900,6 +900,34 @@ describe("providerMaintenanceRunner", () => {
     ),
   );
 
+  it.effect("bounds a long probe error in the update result", () =>
+    Effect.gen(function* () {
+      const { registry } = yield* makeRegistry({
+        ...baseProvider,
+        status: "error",
+        auth: { status: "unknown" },
+        version: null,
+        message: `Codex app-server provider probe failed: ${"x".repeat(5000)}`,
+      });
+      const updater = yield* makeTestRunner(registry);
+
+      const result = yield* updater.updateProvider(CODEX_DRIVER);
+
+      const message = result.providers[0]?.updateState?.message ?? "";
+      assert.include(message, "Codex app-server provider probe failed: xxx");
+      assert.isBelow(message.length, 800);
+      assert.isTrue(message.endsWith("…"));
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          layerNonWindowsPlatform,
+          layerLatestVersionHttpClient("9.9.9"),
+          layerMockSpawner(() => ({ stdout: "updated" })),
+        ),
+      ),
+    ),
+  );
+
   // A native updater such as `claude update` downloads a ~300 MB binary and
   // prints nothing while it does. Killed mid-download, it leaves a truncated
   // binary behind that later updates mistake for an install.

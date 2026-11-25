@@ -91,6 +91,13 @@ const nowIso = Effect.map(DateTime.now, DateTime.formatIso);
 const OPENCODE_SERVER_RESTART_MESSAGE =
   "OpenCode CLI updated. Restart the configured local OpenCode server to use the new version.";
 
+const MAX_VERIFICATION_FAILURE_LENGTH = 600;
+
+const truncateVerificationFailure = (message: string) =>
+  message.length <= MAX_VERIFICATION_FAILURE_LENGTH
+    ? message
+    : `${message.slice(0, MAX_VERIFICATION_FAILURE_LENGTH - 1).trimEnd()}…`;
+
 const needsOpenCodeServerRestart = (providers: ReadonlyArray<ServerProvider>) =>
   providers.some(
     (provider) =>
@@ -604,28 +611,26 @@ export const make = Effect.fn("ProviderMaintenanceRunner.make")(function* () {
               "post-update",
             );
             // Cursor about probes can fail transiently; missing versions alone do not imply failure.
+            const unverifiedProvider = verifiedProviders.find((verifiedProvider) => {
+              const installedVersion =
+                verifiedProvider.installedVersion !== undefined
+                  ? verifiedProvider.installedVersion
+                  : verifiedProvider.version;
+              return (
+                !isStillInstalled(verifiedProvider) ||
+                (verifiedProvider.status === "error" &&
+                  (verifiedProvider.auth.status !== "unauthenticated" ||
+                    !verifiedProvider.version)) ||
+                (targetVersion !== undefined &&
+                  installedVersion?.replace(/^v/, "") !== targetVersion)
+              );
+            });
             const couldNotVerify =
-              verifiedProviders.length === 0 ||
-              verifiedProviders.some((verifiedProvider) => {
-                const installedVersion =
-                  verifiedProvider.installedVersion !== undefined
-                    ? verifiedProvider.installedVersion
-                    : verifiedProvider.version;
-                return (
-                  !isStillInstalled(verifiedProvider) ||
-                  (verifiedProvider.status === "error" &&
-                    (verifiedProvider.auth.status !== "unauthenticated" ||
-                      !verifiedProvider.version)) ||
-                  (targetVersion !== undefined &&
-                    installedVersion?.replace(/^v/, "") !== targetVersion)
-                );
-              });
-            const verificationFailure = couldNotVerify
-              ? verifiedProviders.find(
-                  (verifiedProvider) =>
-                    verifiedProvider.status === "error" && verifiedProvider.message,
-                )?.message
-              : undefined;
+              verifiedProviders.length === 0 || unverifiedProvider !== undefined;
+            const verificationFailure =
+              unverifiedProvider?.status === "error" && unverifiedProvider.message
+                ? truncateVerificationFailure(unverifiedProvider.message)
+                : undefined;
             const stillOutdated =
               targetVersion === undefined &&
               verifiedProviders.some((verifiedProvider) => isOutdatedProvider(verifiedProvider));
