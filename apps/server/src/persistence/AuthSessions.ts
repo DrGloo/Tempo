@@ -102,6 +102,13 @@ export const RevokeAuthSessionsByProofKeyInput = Schema.Struct({
 });
 export type RevokeAuthSessionsByProofKeyInput = typeof RevokeAuthSessionsByProofKeyInput.Type;
 
+export const PruneInactiveAuthSessionsInput = Schema.Struct({
+  before: Schema.DateTimeUtcFromString,
+  keepSessionIds: Schema.Array(AuthSessionId),
+  limit: Schema.Int,
+});
+export type PruneInactiveAuthSessionsInput = typeof PruneInactiveAuthSessionsInput.Type;
+
 export const SetAuthSessionLastConnectedAtInput = Schema.Struct({
   sessionId: AuthSessionId,
   lastConnectedAt: Schema.DateTimeUtcFromString,
@@ -145,6 +152,10 @@ export class AuthSessionRepository extends Context.Service<
     readonly revokeByProofKey: (
       input: RevokeAuthSessionsByProofKeyInput,
     ) => Effect.Effect<ReadonlyArray<AuthSessionId>, AuthSessionRepositoryError>;
+    /** Deletes up to `limit` sessions revoked, or expired, before `before`; returns how many. */
+    readonly pruneInactive: (
+      input: PruneInactiveAuthSessionsInput,
+    ) => Effect.Effect<number, AuthSessionRepositoryError>;
   }
 >()("@drgloo/tempo/persistence/AuthSessions/AuthSessionRepository") {}
 
@@ -358,6 +369,25 @@ export const make = Effect.gen(function* () {
         SET revoked_at = ${revokedAt}
         WHERE session_id = ${sessionId}
           AND revoked_at IS NULL
+        RETURNING session_id AS "sessionId"
+      `,
+  });
+
+  const pruneInactiveRows = SqlSchema.findAll({
+    Request: PruneInactiveAuthSessionsInput,
+    Result: Schema.Struct({ sessionId: AuthSessionId }),
+    execute: ({ before, keepSessionIds, limit }) =>
+      sql`
+        DELETE FROM auth_sessions
+        WHERE session_id IN (
+          SELECT session_id FROM auth_sessions
+          WHERE (
+            (revoked_at IS NOT NULL AND revoked_at < ${before})
+            OR (revoked_at IS NULL AND expires_at < ${before})
+          )
+            AND NOT ${sql.in("session_id", keepSessionIds)}
+          LIMIT ${limit}
+        )
         RETURNING session_id AS "sessionId"
       `,
   });
@@ -586,7 +616,19 @@ export const make = Effect.gen(function* () {
       Effect.map((rows) => rows.map((row) => row.sessionId)),
     );
 
+  const pruneInactive: AuthSessionRepository["Service"]["pruneInactive"] = (input) =>
+    pruneInactiveRows(input).pipe(
+      Effect.mapError(
+        toPersistenceSqlOrDecodeError(
+          "AuthSessionRepository.pruneInactive:query",
+          "AuthSessionRepository.pruneInactive:decodeRows",
+        ),
+      ),
+      Effect.map((rows) => rows.length),
+    );
+
   return {
+    pruneInactive,
     create,
     createReplacingActive,
     createIfAbsent,

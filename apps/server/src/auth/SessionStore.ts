@@ -18,11 +18,13 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
 import * as Ref from "effect/Ref";
+import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Option from "effect/Option";
 
 import * as ServerConfig from "../config.ts";
+import { forkParked } from "../serverActivation.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as AuthSessions from "../persistence/AuthSessions.ts";
 import type {
@@ -379,6 +381,17 @@ export class ProofKeySessionsError extends Schema.TaggedError<ProofKeySessionsEr
   }
 }
 
+export class InactiveSessionsPruneError extends Schema.TaggedError<InactiveSessionsPruneError>()(
+  "InactiveSessionsPruneError",
+  {
+    ...sessionCredentialInternalErrorContext,
+  },
+) {
+  override get message(): string {
+    return "Failed to prune inactive sessions.";
+  }
+}
+
 export const SessionCredentialInternalError = Schema.Union([
   SessionClaimsEncodingError,
   SessionCredentialIssueError,
@@ -485,8 +498,15 @@ export class SessionStore extends Context.Service<
     ) => Effect.Effect<number, SessionCredentialInternalError>;
     readonly markConnected: (sessionId: AuthSessionId) => Effect.Effect<void, never>;
     readonly markDisconnected: (sessionId: AuthSessionId) => Effect.Effect<void, never>;
+    /** Deletes sessions revoked or expired over a week ago, except ones still connected. */
+    readonly pruneInactive: Effect.Effect<number, InactiveSessionsPruneError>;
   }
 >()("@drgloo/tempo/auth/SessionStore") {}
+
+// Every `tempo thread` call issues and revokes a session, so dead rows pile up without pruning.
+// A week keeps a recently signed-out client reading as revoked or expired rather than unknown.
+const INACTIVE_SESSION_RETENTION = Duration.days(7);
+const INACTIVE_SESSION_PRUNE_BATCH = 500;
 
 const SIGNING_SECRET_NAME = "server-signing-key";
 const DEFAULT_SESSION_TTL = Duration.days(30);
@@ -1338,7 +1358,28 @@ const make = Effect.gen(function* () {
     );
   });
 
+  const pruneInactive: SessionStore["Service"]["pruneInactive"] = Effect.gen(function* () {
+    const before = DateTime.subtract(yield* DateTime.now, {
+      milliseconds: Duration.toMillis(INACTIVE_SESSION_RETENTION),
+    });
+    let total = 0;
+    while (true) {
+      const keepSessionIds = Array.from((yield* Ref.get(connectedSessionsRef)).keys());
+      const removed = yield* authSessions.pruneInactive({
+        before,
+        keepSessionIds,
+        limit: INACTIVE_SESSION_PRUNE_BATCH,
+      });
+      total += removed;
+      if (removed < INACTIVE_SESSION_PRUNE_BATCH) return total;
+    }
+  }).pipe(
+    Effect.mapError((cause) => new InactiveSessionsPruneError({ cause })),
+    Effect.withSpan("SessionStore.pruneInactive"),
+  );
+
   return SessionStore.of({
+    pruneInactive,
     cookieName,
     legacyCookieName,
     issue,
@@ -1362,3 +1403,18 @@ const make = Effect.gen(function* () {
 });
 
 export const layer = Layer.effect(SessionStore, make).pipe(Layer.provideMerge(AuthSessions.layer));
+
+/** The server's hourly sweep of dead sessions; CLI processes never run it. */
+export const layerInactivePruning = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const sessions = yield* SessionStore;
+    yield* forkParked(
+      sessions.pruneInactive.pipe(
+        Effect.catch((cause) =>
+          Effect.logWarning("Failed to prune inactive auth sessions", { cause }),
+        ),
+        Effect.repeat(Schedule.spaced(Duration.hours(1))),
+      ),
+    );
+  }),
+);
