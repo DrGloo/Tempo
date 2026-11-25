@@ -614,8 +614,21 @@ STATE_KEY="$1"
 LAUNCHER_ID="\${2:-}"
 STATE_DIR="$HOME/.tempo/ssh-launch/$STATE_KEY"
 # Launch records stay in ~/.tempo so every script finds them; the server's own home follows the
-# login environment's TEMPO_HOME, like a server or service started there by hand.
-DEFAULT_SERVER_HOME="\${TEMPO_HOME:-$HOME/.tempo}"
+# login environment's TEMPO_HOME, resolved like the server's resolveBaseDir so probes and
+# records name the same path: trimmed, a leading ~ expanded, made absolute.
+TEMPO_HOME_INPUT="\${TEMPO_HOME:-}"
+TEMPO_HOME_INPUT="\${TEMPO_HOME_INPUT#"\${TEMPO_HOME_INPUT%%[![:space:]]*}"}"
+TEMPO_HOME_INPUT="\${TEMPO_HOME_INPUT%"\${TEMPO_HOME_INPUT##*[![:space:]]}"}"
+case "$TEMPO_HOME_INPUT" in
+  "") DEFAULT_SERVER_HOME="$HOME/.tempo" ;;
+  "~") DEFAULT_SERVER_HOME="$HOME" ;;
+  "~/"*) DEFAULT_SERVER_HOME="$HOME/\${TEMPO_HOME_INPUT#"~/"}" ;;
+  /*) DEFAULT_SERVER_HOME="$TEMPO_HOME_INPUT" ;;
+  *) DEFAULT_SERVER_HOME="$PWD/$TEMPO_HOME_INPUT" ;;
+esac
+while [ "$DEFAULT_SERVER_HOME" != "/" ] && [ "\${DEFAULT_SERVER_HOME%/}" != "$DEFAULT_SERVER_HOME" ]; do
+  DEFAULT_SERVER_HOME="\${DEFAULT_SERVER_HOME%/}"
+done
 DEFAULT_RUNTIME_FILE="$DEFAULT_SERVER_HOME/userdata/server-runtime.json"
 PORT_FILE="$STATE_DIR/port"
 PID_FILE="$STATE_DIR/pid"
@@ -629,7 +642,6 @@ LAUNCH_BREAK_LOCK="$LAUNCH_LOCK.break"
 mkdir -p "$STATE_DIR"
 # The state directory and log are for their owner only. A umask set here would reach the server.
 chmod 700 "$STATE_DIR"
-printf '%s\\n' "$DEFAULT_SERVER_HOME" >"$STATE_DIR/server-home"
 cleanup_launch() {
   rm -f "$RUNNER_NEXT"
   for OWNED_LOCK in "$LAUNCH_LOCK" "$LAUNCH_BREAK_LOCK"; do
@@ -715,6 +727,16 @@ if [ -n "$LAUNCHER_ID" ] && [ -n "$RECORDED_LAUNCHER" ] && [ "$RECORDED_LAUNCHER
 elif [ -n "$LAUNCHER_ID" ]; then
   printf '%s\\n' "$LAUNCHER_ID" >"$STATE_DIR/launcher"
 fi
+# The record names the home of the server it points at, which pairing must use.
+# A record from before TEMPO_HOME was honoured describes a ~/.tempo server.
+HOME_CHANGED=0
+if [ "$(cat "$STATE_DIR/server-home" 2>/dev/null || printf '%s' "$HOME/.tempo")" != "$DEFAULT_SERVER_HOME" ]; then
+  HOME_CHANGED=1
+fi
+record_server_home() {
+  printf '%s\\n' "$DEFAULT_SERVER_HOME" >"$STATE_DIR/server-home"
+  HOME_CHANGED=0
+}
 pick_port() {
   if [ "$TEMPO_ARCHIVE_MODE" = "1" ]; then
     "$RUNNER_FILE" __ssh-helper pick-port "$PORT_FILE" "@@TEMPO_DEFAULT_REMOTE_PORT@@" "@@TEMPO_REMOTE_PORT_SCAN_WINDOW@@"
@@ -860,6 +882,7 @@ fi
 if [ -n "$DEFAULT_REMOTE_PORT" ] && [ "$REMOTE_MANAGED" = "managed" ] && [ "$DEFAULT_RUNTIME_PID" = "$REMOTE_PID" ]; then
   REMOTE_PORT="$DEFAULT_REMOTE_PORT"
   printf '%s\\n' "$REMOTE_PORT" >"$PORT_FILE"
+  record_server_home
   return 0
 elif [ -n "$DEFAULT_REMOTE_PORT" ]; then
   REMOTE_PORT="$DEFAULT_REMOTE_PORT"
@@ -882,6 +905,7 @@ elif [ -n "$DEFAULT_REMOTE_PORT" ]; then
       REMOTE_PID=""
       REMOTE_MANAGED="external"
     fi
+    record_server_home
     return 0
   else
     REMOTE_PID="$(cat "$PID_FILE" 2>/dev/null || true)"
@@ -921,15 +945,16 @@ if [ "$REMOTE_MANAGED" = "external" ]; then
   # it again could catch a momentary stall and launch a second server beside it.
   if server_running "$ADOPTED_PID"; then
     :
-  elif [ -z "$REMOTE_PORT" ] || ! wait_ready "@@TEMPO_REUSE_READY_TIMEOUT_MS@@"; then
+  elif [ "$HOME_CHANGED" -eq 1 ] || [ -z "$REMOTE_PORT" ] || ! wait_ready "@@TEMPO_REUSE_READY_TIMEOUT_MS@@"; then
     REMOTE_PID=""
     REMOTE_PORT=""
     REMOTE_MANAGED=""
   fi
 elif [ -n "$REMOTE_PORT" ] && managed_server_running "$REMOTE_PID"; then
   # Reconnect owns the local tunnel, not the lifetime of an already running
-  # server. A changed runner is the update path and replaces an older server.
-  if [ "$RUNNER_CHANGED" -eq 1 ] && [ "$FOREIGN_LAUNCHER" -eq 0 ] && ! keeps_running_server; then
+  # server. A changed runner is the update path and replaces an older server,
+  # as does a changed TEMPO_HOME, since the old server serves the other home.
+  if { [ "$RUNNER_CHANGED" -eq 1 ] || [ "$HOME_CHANGED" -eq 1 ]; } && [ "$FOREIGN_LAUNCHER" -eq 0 ] && ! keeps_running_server; then
     kill "$REMOTE_PID" 2>/dev/null || true
     wait_for_pid_exit "$REMOTE_PID"
     REMOTE_PID=""
@@ -969,6 +994,7 @@ if [ -z "$REMOTE_PORT" ] && [ -z "$DEFAULT_RUNTIME_INFO" ]; then
       rm -f "$PID_FILE"
       printf '%s\\n' "$REMOTE_PORT" >"$PORT_FILE"
       printf 'external\\n' >"$MANAGED_FILE"
+      record_server_home
     else
       REMOTE_PORT=""
     fi
@@ -1037,6 +1063,7 @@ if [ -z "$REMOTE_PORT" ]; then
   printf '%s\\n' "$REMOTE_PID" >"$PID_FILE"
   printf '%s\\n' "$REMOTE_PORT" >"$PORT_FILE"
   printf 'managed\\n' >"$MANAGED_FILE"
+  record_server_home
   # A stop keeps the launcher file; it must name this server's owner.
   if [ -n "$LAUNCHER_ID" ]; then
     printf '%s\\n' "$LAUNCHER_ID" >"$STATE_DIR/launcher"
@@ -1090,7 +1117,8 @@ cat >"$RUNNER_FILE" <<'SH'
 @@TEMPO_RUNNER_SCRIPT@@
 SH
 chmod 700 "$RUNNER_FILE"
-# Pairing runs outside a login shell, so it reads the home the launch resolved.
+# The launch may have kept a server from another home (another desktop's), so
+# pair against the home recorded with the server rather than this TEMPO_HOME.
 PAIRING_BASE_DIR="$(cat "$STATE_DIR/server-home" 2>/dev/null || true)"
 [ -n "$PAIRING_BASE_DIR" ] || PAIRING_BASE_DIR="$DEFAULT_SERVER_HOME"
 "$RUNNER_FILE" auth pairing create --base-dir "$PAIRING_BASE_DIR" --json
