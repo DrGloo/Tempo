@@ -537,6 +537,8 @@ export const make = Effect.gen(function* () {
       advertisedHostOverride: config.desktopLanHostOverride,
     });
 
+    // Startup keeps a saved choice bound with no address yet (the network may still be coming up);
+    // switching it on now must tell the user that nothing else can reach this machine.
     if (resolved.unavailable) {
       return yield* new DesktopServerExposureNoNetworkAddressError({ port: previous.port });
     }
