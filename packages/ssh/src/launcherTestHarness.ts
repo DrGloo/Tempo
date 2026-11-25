@@ -80,6 +80,8 @@ export function runLauncher(
     readonly allowFailure?: boolean;
     // The desktop publishes runtime and removes the marker right after the first runtime read.
     readonly publishAfterFirstRuntimeRead?: boolean;
+    // The remote login environment sets TEMPO_HOME to this directory under HOME.
+    readonly tempoHome?: string;
   },
 ) {
   const root = NodeURL.fileURLToPath(new URL("../../../", import.meta.url));
@@ -159,7 +161,10 @@ if [ -n "$TEST_CLOCK_JUMP" ] && [ ! -e "$HOME/jumped" ]; then
   touch "$HOME/jumped"
 fi`,
     );
-    executable("nohup", 'printf "%s" "$$" > "$HOME/started-server"');
+    executable(
+      "nohup",
+      'printf "%s\\n" "$*" > "$HOME/started-args"; printf "%s" "$$" > "$HOME/started-server"',
+    );
     // The test process stands in for a recorded server; report the serve command it would run.
     executable(
       "ps",
@@ -234,6 +239,7 @@ ${script}`,
         TEST_READY_AT: String(options.readyAt ?? 1_000_000),
         TEST_INITIAL_PORT: options.initialPort === undefined ? "" : String(options.initialPort),
         TEST_PUBLISH_AFTER_FIRST_READ: options.publishAfterFirstRuntimeRead ? "1" : "0",
+        TEMPO_HOME: options.tempoHome === undefined ? "" : NodePath.join(home, options.tempoHome),
       },
     });
     if (result.error || (result.status !== 0 && !options.allowFailure))
@@ -247,6 +253,18 @@ ${script}`,
       events: NodeFS.readFileSync(NodePath.join(home, "events"), "utf8").trim().split("\n"),
       now: Number(NodeFS.readFileSync(NodePath.join(home, "clock"), "utf8")),
       markerExists: NodeFS.existsSync(markerPath),
+      home,
+      startedArgs: NodeFS.existsSync(NodePath.join(home, "started-args"))
+        ? NodeFS.readFileSync(NodePath.join(home, "started-args"), "utf8").trim()
+        : null,
+      recordedServerHome: NodeFS.existsSync(
+        NodePath.join(home, ".tempo/ssh-launch/test-target/server-home"),
+      )
+        ? NodeFS.readFileSync(
+            NodePath.join(home, ".tempo/ssh-launch/test-target/server-home"),
+            "utf8",
+          ).trim()
+        : null,
     };
   } finally {
     NodeFS.rmSync(home, { recursive: true, force: true });

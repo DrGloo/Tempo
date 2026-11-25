@@ -163,7 +163,10 @@ credentials, and agent work stay on the remote machine.
 The remote host must be Linux or an Apple Silicon Mac with `curl` or `wget`,
 `tar`, `sha256sum` or `shasum`, and [provider setup](./install.md#providers).
 The first launch downloads Tempo's server to `~/.tempo/runtime` on the host, so
-it takes longer than later ones.
+it takes longer than later ones. The server uses the Tempo home that
+`TEMPO_HOME` names in that login shell, or `~/.tempo` when it is unset, so
+export it from the host's shell profile to reuse a server or background service
+kept elsewhere.
 Provider CLIs must be on the `PATH` of a non-interactive login shell there;
 check with:
 
