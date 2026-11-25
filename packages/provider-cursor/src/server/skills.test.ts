@@ -115,6 +115,73 @@ describe("Cursor skills", () => {
       }),
     ));
 
+  it("discovers skills shipped by local and cached Cursor plugins", async () =>
+    await runNode(
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const userHome = yield* fileSystem
+          .makeTempDirectoryScoped({ directory: NodeOS.tmpdir(), prefix: "cursor-skills-home-" })
+          .pipe(Effect.flatMap((directory) => fileSystem.realPath(directory)));
+        const writeSkill = Effect.fn("writeCursorSkill")(function* (
+          root: string,
+          name: string,
+          description: string,
+        ) {
+          yield* fileSystem.makeDirectory(path.join(root, name), { recursive: true });
+          yield* fileSystem.writeFileString(
+            path.join(root, name, "SKILL.md"),
+            `---\ndescription: ${description}\n---\n`,
+          );
+        });
+        const plugins = path.join(userHome, ".cursor", "plugins");
+        const localSkills = path.join(plugins, "local", "notes", "skills");
+        const cachedPlugin = path.join(plugins, "cache", "cursor-public", "deploy");
+        const staleSkills = path.join(cachedPlugin, "aaa111", "skills");
+        const currentSkills = path.join(cachedPlugin, "bbb222", "skills");
+        yield* writeSkill(localSkills, "jot", "local plugin");
+        yield* writeSkill(localSkills, "sketch", "local plugin");
+        yield* writeSkill(staleSkills, "ship", "stale revision");
+        yield* writeSkill(currentSkills, "ship", "current revision");
+        yield* fileSystem.utimes(
+          path.join(cachedPlugin, "aaa111"),
+          new Date(1_000_000),
+          new Date(1_000_000),
+        );
+        yield* fileSystem.utimes(
+          path.join(cachedPlugin, "bbb222"),
+          new Date(2_000_000),
+          new Date(2_000_000),
+        );
+        yield* writeSkill(path.join(userHome, ".cursor", "skills"), "jot", "user folder");
+
+        const skills = yield* discoverCursorSkills(undefined, { HOME: userHome });
+        expect(skills).toEqual([
+          {
+            name: "jot",
+            description: "user folder",
+            path: path.join(userHome, ".cursor", "skills", "jot", "SKILL.md"),
+            scope: "user",
+            enabled: true,
+          },
+          {
+            name: "ship",
+            description: "current revision",
+            path: path.join(currentSkills, "ship", "SKILL.md"),
+            scope: "user",
+            enabled: true,
+          },
+          {
+            name: "sketch",
+            description: "local plugin",
+            path: path.join(localSkills, "sketch", "SKILL.md"),
+            scope: "user",
+            enabled: true,
+          },
+        ]);
+      }),
+    ));
+
   it("skips a skill tree deeper than the limit instead of failing discovery", async () =>
     await runNode(
       Effect.gen(function* () {
