@@ -502,8 +502,6 @@ const historyReads = (
   });
 };
 
-
-
 it.effect("tempo_queue list and read load only the queued runs and their messages", () => {
   const reads: Array<string> = [];
   return Effect.gen(function* () {
@@ -603,6 +601,50 @@ it.effect("rejects an unknown organize target instead of archiving the calling t
             dispatch: (command) => {
               dispatched.push(command);
               return Effect.succeed({ sequence: 1 } as never);
+            },
+          }),
+        ),
+      ),
+    ),
+  );
+});
+
+it.effect("tells an agent it cannot archive its own thread mid-turn, and archives another", () => {
+  const dispatched: Array<OrchestrationV2ServerCommand> = [];
+  return Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    const archive = (args: Record<string, unknown>) =>
+      server
+        .callTool({ name: "tempo_thread_organize", arguments: { action: "archive", ...args } })
+        .pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+          Effect.provideService(McpSchema.McpServerClient, client),
+        );
+    const own = yield* archive({});
+    expect(declaredFailure(own)).toMatchObject({
+      code: "invalid_request",
+      message: expect.stringContaining("cannot archive itself during its own turn"),
+    });
+    expect(dispatched).toEqual([]);
+    const other = yield* archive({ threadId: "other-thread" });
+    expect(other.isError).toBe(false);
+    expect(dispatched).toMatchObject([{ type: "thread.archive", threadId: "other-thread" }]);
+  }).pipe(
+    Effect.provide(
+      layerThreadToolkit.pipe(
+        Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+        Layer.provide(NodeCrypto.layer),
+        Layer.provide(
+          Layer.mock(ThreadManagement.ThreadManagementService)({
+            getThreadShell: (id) => Effect.succeed(McpToolAccessTestkit.liveThreadShell(id)),
+            getProjectThreadRecords: ({ threadId: id }) =>
+              Effect.succeed(
+                McpToolAccessTestkit.idleThreadProjection(McpToolAccessTestkit.liveThreadShell(id)),
+              ),
+            listActiveShellIndex: () => Effect.succeed([]),
+            dispatch: (command) => {
+              dispatched.push(command);
+              return Effect.succeed({ sequence: 1, storedEvents: [] });
             },
           }),
         ),
