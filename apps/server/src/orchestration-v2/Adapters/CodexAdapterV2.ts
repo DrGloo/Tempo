@@ -920,18 +920,16 @@ function withConfiguredWorkspaceWrite(
   };
 }
 
-// turn/start takes only absolute roots; a relative one would fail the whole turn.
+// turn/start takes only absolute roots. Codex may resolve a relative root against its
+// config file rather than the thread cwd, so drop it instead of guessing a directory.
 function absoluteWritableRoots(
   path: Path.Path,
   configured: CodexSchema.V2ConfigReadResponse__SandboxWorkspaceWrite,
-  cwd: string | null | undefined,
 ): CodexSchema.V2ConfigReadResponse__SandboxWorkspaceWrite {
   if (configured.writable_roots === undefined) return configured;
   return {
     ...configured,
-    writable_roots: configured.writable_roots.flatMap((root) =>
-      path.isAbsolute(root) ? [root] : cwd == null ? [] : [path.resolve(cwd, root)],
-    ),
+    writable_roots: configured.writable_roots.filter((root) => path.isAbsolute(root)),
   };
 }
 
@@ -8098,7 +8096,6 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                     configuredWorkspaceWrite: absoluteWritableRoots(
                       path,
                       configured.workspaceWrite,
-                      turnInput.runtimePolicy.cwd,
                     ),
                   }),
             });
