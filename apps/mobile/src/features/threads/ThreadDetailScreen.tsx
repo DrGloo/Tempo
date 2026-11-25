@@ -88,6 +88,7 @@ import {
 } from "react";
 import { useGT, useMessages } from "gt-react-native";
 import { m } from "../../i18n/messages";
+import { ArchivedThreadNotice, archivedThreadSendBlockReason } from "./ArchivedThreadNotice";
 import {
   AppState,
   Keyboard,
@@ -1749,6 +1750,12 @@ function ThreadDetailBody(
                         threadId={props.selectedThread.id}
                       />
                     )}
+                    {props.draftMode ? null : (
+                      <ArchivedThreadNotice
+                        thread={props.selectedThread}
+                        canOperateThread={props.canOperateThread}
+                      />
+                    )}
                     {freshSessionAvailable ? (
                       <FreshSessionNotice threadKey={selectedThreadKey} />
                     ) : null}
@@ -1965,7 +1972,7 @@ function ThreadDetailBody(
                             : props.creationState?.kind === "preparing" &&
                                 !props.creationState.serverOwned
                               ? gt("Starting the task…")
-                              : null
+                              : archivedThreadSendBlockReason(props.selectedThread, m)
                         }
                         interactionLocked={props.draftMode?.interactionLocked}
                         draftKey={props.composerDraftKey ?? undefined}
