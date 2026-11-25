@@ -595,7 +595,6 @@
   "d4258d4b87cf0ab1": "El relay encontró un error interno ({reason}).",
   "796de796c15cf68f": "Se agotó el tiempo de espera del relay antes de terminar la solicitud (HTTP 504). Vuelve a intentarlo en unos minutos. Si sigue fallando, copia el ID de traza cuando lo informes.",
   "34e963f61ae55b28": "El relay devolvió un HTTP {status} inesperado.",
-  "d785ed85be4a907a": "Offline for a while, so its Tempo Connect tunnel was removed. Start Tempo on that computer and update it to the latest version to reconnect.",
   "e07aeb67f54ee2c4": "No se pudo cargar la clave de prueba DPoP del relay.",
   "0d7264480ef70038": "Se agotó el tiempo del intercambio del token de acceso DPoP del relay.",
   "b396dce04e615665": "Se agotó el tiempo al listar los entornos del relay.",
