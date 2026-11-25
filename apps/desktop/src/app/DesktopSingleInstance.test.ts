@@ -30,11 +30,16 @@ import * as DesktopWebLinks from "./DesktopWebLinks.ts";
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
 import * as DesktopPreReadyFileSystem from "./DesktopPreReadyFileSystem.ts";
 import * as DesktopSingleInstance from "./DesktopSingleInstance.ts";
+import * as DesktopWindow from "../window/DesktopWindow.ts";
 
 const ignoreWebLinks = DesktopWebLinks.DesktopWebLinks.of({
   receive: () => Effect.void,
   setRendererReady: () => Effect.void,
 });
+
+const unusedDesktopWindow = {
+  activate: Effect.die("unexpected activate"),
+} as unknown as DesktopWindow.DesktopWindow["Service"];
 
 const layerDesktopSingleInstance = (
   isDevelopment = true,
@@ -187,10 +192,45 @@ describe("DesktopSingleInstance", () => {
         ),
         Effect.provideService(ElectronApp.ElectronApp, electronApp),
         Effect.provideService(ElectronWindow.ElectronWindow, electronWindow),
+        Effect.provideService(DesktopWindow.DesktopWindow, unusedDesktopWindow),
         Effect.provideService(DesktopWebLinks.DesktopWebLinks, ignoreWebLinks),
       );
     },
   );
+
+  it.effect("reopens the main window when a second launch finds every window closed", () => {
+    const listeners = new Map<string, (...args: unknown[]) => void>();
+    const activated = Promise.withResolvers<void>();
+    const electronApp = {
+      on: (eventName: string, listener: (...args: unknown[]) => void) =>
+        Effect.sync(() => {
+          listeners.set(eventName, listener);
+        }),
+    } as unknown as ElectronApp.ElectronApp["Service"];
+    const electronWindow = {
+      currentMainOrFirst: Effect.succeedNone,
+      reveal: () => Effect.die("unexpected reveal"),
+    } as unknown as ElectronWindow.ElectronWindow["Service"];
+    const desktopWindow = {
+      activate: Effect.sync(() => activated.resolve()),
+    } as unknown as DesktopWindow.DesktopWindow["Service"];
+
+    return Effect.gen(function* () {
+      const singleInstance = yield* DesktopSingleInstance.DesktopSingleInstance;
+      yield* singleInstance.configure;
+      listeners.get("second-instance")!({}, ["tempo"]);
+      yield* Effect.promise(() => activated.promise);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        layerDesktopSingleInstance(true, [], "darwin", undefined, undefined, listeners),
+      ),
+      Effect.provideService(ElectronApp.ElectronApp, electronApp),
+      Effect.provideService(ElectronWindow.ElectronWindow, electronWindow),
+      Effect.provideService(DesktopWindow.DesktopWindow, desktopWindow),
+      Effect.provideService(DesktopWebLinks.DesktopWebLinks, ignoreWebLinks),
+    );
+  });
 
   it.effect("delivers each queued startup link once, before later links", () => {
     const listeners = new Map<string, (...args: unknown[]) => void>();
@@ -229,6 +269,7 @@ describe("DesktopSingleInstance", () => {
         ElectronWindow.ElectronWindow,
         {} as ElectronWindow.ElectronWindow["Service"],
       ),
+      Effect.provideService(DesktopWindow.DesktopWindow, unusedDesktopWindow),
       Effect.provideService(
         DesktopWebLinks.DesktopWebLinks,
         DesktopWebLinks.DesktopWebLinks.of({
@@ -312,6 +353,7 @@ it.effect(
       ),
       Effect.provideService(ElectronApp.ElectronApp, electronApp),
       Effect.provideService(ElectronWindow.ElectronWindow, electronWindow),
+      Effect.provideService(DesktopWindow.DesktopWindow, unusedDesktopWindow),
       Effect.provideService(DesktopWebLinks.DesktopWebLinks, ignoreWebLinks),
     );
   },
@@ -399,6 +441,7 @@ it.effect.each(["startup", "open-url", "early-second-instance"] as const)(
           ElectronWindow.ElectronWindow,
           {} as ElectronWindow.ElectronWindow["Service"],
         ),
+        Effect.provideService(DesktopWindow.DesktopWindow, unusedDesktopWindow),
         Effect.provideService(DesktopWebLinks.DesktopWebLinks, ignoreWebLinks),
       );
     }),
@@ -450,6 +493,7 @@ it.effect("hands web and app links to the renderer and leaves other links alone"
         ElectronWindow.ElectronWindow,
         {} as ElectronWindow.ElectronWindow["Service"],
       ),
+      Effect.provideService(DesktopWindow.DesktopWindow, unusedDesktopWindow),
       Effect.provideService(
         DesktopWebLinks.DesktopWebLinks,
         DesktopWebLinks.DesktopWebLinks.of({

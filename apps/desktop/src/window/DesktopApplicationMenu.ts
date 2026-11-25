@@ -62,6 +62,11 @@ const zoomMainWindow = Effect.fn("desktop.menu.zoomMainWindow")(function* (
   yield* desktopWindow.zoomMain(direction);
 });
 
+const activateMainWindow = Effect.gen(function* () {
+  const desktopWindow = yield* DesktopWindow.DesktopWindow;
+  yield* desktopWindow.activate;
+}).pipe(Effect.withSpan("desktop.menu.activateMainWindow"));
+
 const runMainContentsCommand = Effect.fn("desktop.menu.runMainContentsCommand")(function* (
   command: DesktopWindow.MainWindowContentsCommand,
 ): Effect.fn.Return<void, never, DesktopWindow.DesktopWindow> {
@@ -273,7 +278,14 @@ export const make = Effect.gen(function* () {
         label: m(msg("File", { $context: "menu bar title" })),
         submenu: [
           ...(environment.platform === "darwin"
-            ? []
+            ? [
+                // macOS keeps the app running with no window; this is the in-app way back.
+                {
+                  label: m(msg("New Window")),
+                  click: () => runMenuEffect("new-window", activateMainWindow),
+                },
+                { type: "separator" as const },
+              ]
             : [
                 {
                   label: m(msg("Settings...")),
