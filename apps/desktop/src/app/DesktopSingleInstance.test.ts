@@ -129,7 +129,7 @@ describe("DesktopSingleInstance", () => {
       name: "development",
       isDevelopment: true,
       platform: "win32" as const,
-      userData: "/tmp/app-data/tempo-dev",
+      userData: `${stateDir}/electron`,
     },
   ])(
     "takes the instance lock and registers launch handlers before startup can yield ($name)",

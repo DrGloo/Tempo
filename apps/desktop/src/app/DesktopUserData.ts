@@ -34,16 +34,16 @@ export class DesktopUserDataInitializationError extends Schema.TaggedError<Deskt
 export const resolveUserDataPath = Effect.fn("desktop.userData.resolveUserDataPath")(
   function* (input: {
     readonly appDataDirectory: string;
+    readonly stateDir: string;
     readonly isDevelopment: boolean;
     readonly platform: NodeJS.Platform;
   }) {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    const names = input.isDevelopment
-      ? { current: "tempo-dev", legacy: "Tempo (Dev)" }
-      : { current: "tempo-v2", legacy: "Tempo (Alpha)" };
-    const destinationPath = path.join(input.appDataDirectory, names.current);
-    const legacyPath = path.join(input.appDataDirectory, names.legacy);
+    // Each dev home (a worktree's .tempo or TEMPO_HOME) owns its renderer storage and instance lock.
+    if (input.isDevelopment) return path.join(input.stateDir, "electron");
+    const destinationPath = path.join(input.appDataDirectory, "tempo-v2");
+    const legacyPath = path.join(input.appDataDirectory, "Tempo (Alpha)");
     const inspect = (resourcePath: string) =>
       fs
         .exists(resourcePath)
@@ -52,9 +52,6 @@ export const resolveUserDataPath = Effect.fn("desktop.userData.resolveUserDataPa
             DesktopUserDataInitializationError.fromFileSystem(cause, "inspect", resourcePath),
           ),
         );
-    if (input.isDevelopment) {
-      return (yield* inspect(legacyPath)) ? legacyPath : destinationPath;
-    }
     // Chromium databases require their own profile for each running version.
     if (input.platform !== "win32") return destinationPath;
     const destinationState = path.join(destinationPath, "Local State");

@@ -23,6 +23,7 @@ it.effect.each(["tempo", "Tempo (Alpha)"])(
       yield* fs.writeFileString(path.join(source, "IndexedDB", "LOCK"), "V1 owns this database");
       yield* resolveUserDataPath({
         appDataDirectory: directory,
+        stateDir: directory,
         isDevelopment: false,
         platform: "win32",
       });
@@ -32,6 +33,7 @@ it.effect.each(["tempo", "Tempo (Alpha)"])(
       yield* fs.writeFileString(path.join(destination, "Local State"), "existing V2 state");
       yield* resolveUserDataPath({
         appDataDirectory: directory,
+        stateDir: directory,
         isDevelopment: false,
         platform: "win32",
       });
