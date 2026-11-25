@@ -615,7 +615,9 @@ export function collectLimitPools(
       left.key.localeCompare(right.key);
     const byReset = members
       .map((account) => ({ account, at: orderReset(account) }))
-      .sort((left, right) => left.at - right.at || byName(left.account, right.account));
+      .sort(
+        (left, right) => compareMillis(left.at, right.at) || byName(left.account, right.account),
+      );
     // Reset clocks jitter between reads, so accounts resetting together keep a stable name order.
     const sorted: LimitAccount[] = [];
     for (let start = 0; start < byReset.length;) {
@@ -632,6 +634,11 @@ export function collectLimitPools(
     }
     return { driver, accounts: sorted, windows: poolWindows(sorted, now) };
   });
+}
+
+// Missing resets sort as infinity, and Infinity - Infinity is NaN.
+function compareMillis(left: number, right: number): number {
+  return left === right ? 0 : left - right;
 }
 
 function sameReset(at: number, anchor: number): boolean {
@@ -704,10 +711,11 @@ function poolMember(account: LimitAccount, reported: ServerProviderUsageWindow, 
   // The latest-resetting spent blocker decides when the quota becomes usable; an unknown clock wins.
   const blocker = account.limits.windows
     .filter((window) => window.usedPercent >= 100 && blocksWindow(account.driver, window, reported))
-    .sort(
-      (left, right) =>
-        (resetMillis(right) ?? Number.POSITIVE_INFINITY) -
-        (resetMillis(left) ?? Number.POSITIVE_INFINITY),
+    .sort((left, right) =>
+      compareMillis(
+        resetMillis(right) ?? Number.POSITIVE_INFINITY,
+        resetMillis(left) ?? Number.POSITIVE_INFINITY,
+      ),
     )[0];
   if (!blocker) return { account, window: reported, refillPercent: reported.usedPercent };
 

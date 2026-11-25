@@ -102,7 +102,14 @@ function AccountMark({
     );
   }
   if (account.email) return <AccountChip email={account.email} />;
-  return <Text className="text-xs font-tempo-medium tabular-nums text-foreground">{index}</Text>;
+  return (
+    <Text
+      numberOfLines={1}
+      className="max-w-full shrink text-xs font-tempo-medium tabular-nums text-foreground"
+    >
+      {index}
+    </Text>
+  );
 }
 
 // Same gap-and-tick as the Limits rows: two clipped copies of the segment leave a see-through gap.
