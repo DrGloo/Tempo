@@ -126,3 +126,13 @@ export function resolveTimelineMinimapPreview(
         assistantText: markdownMinimapPreview(item.assistantText),
       };
 }
+
+// Strips are 2px tall; closer than this they merge into one solid bar.
+const TIMELINE_MINIMAP_MIN_STRIP_SPACING_PX = 4;
+
+/** Draw every `stride`th strip so a long thread's rail keeps gaps between them. */
+export function resolveTimelineMinimapStripStride(itemCount: number, railHeightPx: number): number {
+  if (itemCount < 2 || railHeightPx <= 0) return 1;
+  const spacing = railHeightPx / (itemCount - 1);
+  return Math.max(1, Math.ceil(TIMELINE_MINIMAP_MIN_STRIP_SPACING_PX / spacing));
+}

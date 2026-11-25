@@ -1,4 +1,8 @@
-import { resolveTimelineMinimapPreview, type TimelineMinimapItem } from "./timelineMinimapItems";
+import {
+  resolveTimelineMinimapPreview,
+  resolveTimelineMinimapStripStride,
+  type TimelineMinimapItem,
+} from "./timelineMinimapItems";
 import { useRef, useState, type MouseEvent } from "react";
 import { T, useGT } from "gt-react";
 import { ChevronDownIcon, ChevronUpIcon } from "lucide-react";
@@ -11,6 +15,7 @@ import {
   TIMELINE_MINIMAP_MIN_ITEMS,
 } from "./MessagesTimeline.logic";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 
 // A release outside the window can skip `mouseup`, so the next button-free
@@ -59,6 +64,15 @@ export function TimelineMinimap({
 
   const pressedOnStripRef = useRef(false);
   const [passThrough, setPassThrough] = useState(false);
+  const [railHeight, setRailHeight] = useState(0);
+  // The rail's height comes from CSS that caps it to the timeline, so it is measured.
+  const railRef = (node: HTMLDivElement | null) => {
+    if (!node) return;
+    return observeResize(node, (entries) => {
+      const entry = entries.at(-1);
+      if (entry) setRailHeight(entry.contentRect.height);
+    });
+  };
 
   const resolvedActiveIndex =
     activeIndex !== null && activeIndex < items.length ? activeIndex : null;
@@ -73,6 +87,7 @@ export function TimelineMinimap({
       : resolveTimelineMinimapTopPercent(resolvedActiveIndex, items.length);
   const resolvedCurrentIndex =
     currentIndex !== null && currentIndex >= 0 && currentIndex < items.length ? currentIndex : null;
+  const stripStride = resolveTimelineMinimapStripStride(items.length, railHeight);
   const previousItem =
     resolvedCurrentIndex === null ? null : (items[resolvedCurrentIndex - 1] ?? null);
   const nextItem =
@@ -134,6 +149,7 @@ export function TimelineMinimap({
             setPassThrough(true);
             onMouseButtonsReleased(() => setPassThrough(false));
           }}
+          ref={railRef}
           style={{
             height: resolveTimelineMinimapHeightStyle(items.length),
             left: hitStripLeft,
@@ -192,9 +208,19 @@ export function TimelineMinimap({
             type="button"
           >
             {items.map((item, index) => {
+              if (
+                index % stripStride !== 0 &&
+                index !== items.length - 1 &&
+                index !== resolvedActiveIndex &&
+                index !== resolvedCurrentIndex
+              ) {
+                return null;
+              }
               const top = `${resolveTimelineMinimapTopPercent(index, items.length)}%`;
               const activeDistance =
-                resolvedActiveIndex === null ? null : Math.abs(index - resolvedActiveIndex);
+                resolvedActiveIndex === null
+                  ? null
+                  : Math.ceil(Math.abs(index - resolvedActiveIndex) / stripStride);
               return (
                 // Compositor-friendly on purpose: in-view state and the hover
                 // fisheye animate constantly (every scroll tick and streaming
