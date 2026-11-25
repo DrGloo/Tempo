@@ -2,6 +2,7 @@ import * as NodeModule from "node:module";
 import * as NodeNet from "node:net";
 import * as NodeTls from "node:tls";
 
+import { isPrivateNetworkHost } from "@drgloo/shared/hostClassification";
 import type * as Undici from "undici";
 
 // undici is external to the CLI bundle; Node single-executables can load it from disk only with require.
@@ -22,25 +23,50 @@ const optionalProxy = (key: "httpProxy" | "httpsProxy", value: string | undefine
   value === undefined || value.trim() === "" ? {} : { [key]: value };
 
 /**
+ * Loopback, tailnet, LAN and link-local hosts. A proxy does not tunnel plain http, and peer links
+ * send credentials over plain http to loopback and tailnet hosts, so these never reach a proxy.
+ */
+const connectsDirectly = (origin: Undici.Dispatcher.DispatchOptions["origin"]) => {
+  const hostname = origin === undefined ? undefined : URL.parse(String(origin))?.hostname;
+  return hostname !== undefined && isPrivateNetworkHost(hostname);
+};
+
+/** Sends private destinations to `direct` and everything else to `proxied`. */
+export const routeByDestination = (
+  direct: Undici.Dispatcher,
+  proxied: Pick<Undici.Dispatcher, "dispatch">,
+): Undici.Dispatcher =>
+  direct.compose(
+    (dispatch) => (options, handler) =>
+      connectsDirectly(options.origin)
+        ? dispatch(options, handler)
+        : proxied.dispatch(options, handler),
+  );
+
+/**
  * Keeps the EnvHttpProxyAgent installed by --use-env-proxy / NODE_USE_ENV_PROXY, and installs one
- * when only a proxy variable is set. Loopback always goes direct: local providers listen there.
+ * when only a proxy variable is set. Private destinations always go direct; see `connectsDirectly`.
  */
 export function installHttp1FetchDispatcher(env: ProxyEnv = process.env): void {
   const undici = requireUndici("undici") as typeof Undici;
   // Node's agent comes from its internal undici copy, so `instanceof` against the npm class is false.
   const usesEnvProxy =
     undici.getGlobalDispatcher().constructor.name === "EnvHttpProxyAgent" || proxyConfigured(env);
+  const direct = new undici.Agent({ allowH2: false });
   undici.setGlobalDispatcher(
     usesEnvProxy
-      ? new undici.EnvHttpProxyAgent({
-          allowH2: false,
-          ...optionalProxy("httpProxy", env.HTTP_PROXY ?? env.http_proxy),
-          ...optionalProxy("httpsProxy", env.HTTPS_PROXY ?? env.https_proxy),
-          noProxy: [env.NO_PROXY ?? env.no_proxy ?? "", "localhost", "127.0.0.1", "::1"].join(","),
-          // ProxyAgent's connector forces h2 and ignores allowH2; replace it for HTTPS proxies.
-          clientFactory: (origin) => new undici.Pool(origin, { allowH2: false }),
-        })
-      : new undici.Agent({ allowH2: false }),
+      ? routeByDestination(
+          direct,
+          new undici.EnvHttpProxyAgent({
+            allowH2: false,
+            ...optionalProxy("httpProxy", env.HTTP_PROXY ?? env.http_proxy),
+            ...optionalProxy("httpsProxy", env.HTTPS_PROXY ?? env.https_proxy),
+            noProxy: env.NO_PROXY ?? env.no_proxy ?? "",
+            // ProxyAgent's connector forces h2 and ignores allowH2; replace it for HTTPS proxies.
+            clientFactory: (origin) => new undici.Pool(origin, { allowH2: false }),
+          }),
+        )
+      : direct,
   );
 }
 
