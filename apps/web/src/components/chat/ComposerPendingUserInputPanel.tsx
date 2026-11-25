@@ -335,6 +335,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                       onKeyDown={(event) => {
                         if (event.key !== "Enter" && event.key !== " ") return;
                         event.preventDefault();
+                        if (event.repeat) return;
                         handleOptionSelection(activeQuestion.id, optionValue);
                       }}
                       className={cn(className, "select-text")}
