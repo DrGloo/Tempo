@@ -1,0 +1,4 @@
+interface:
+  display_name: "Test Tempo Mobile"
+  short_description: "Test iOS and Android in Tempo's Device panel"
+  default_prompt: "Use $test-tempo-mobile to verify the affected native mobile flow through Tempo's Device panel and AgentDevice."

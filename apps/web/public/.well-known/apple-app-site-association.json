@@ -1,0 +1,14 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": [
+          "ARK85ZXQ4Z.com.drgloo.tempo",
+          "ARK85ZXQ4Z.com.drgloo.tempo.preview",
+          "ARK85ZXQ4Z.com.drgloo.tempo.dev"
+        ],
+        "components": [{ "/": "/threads/*" }]
+      }
+    ]
+  }
+}

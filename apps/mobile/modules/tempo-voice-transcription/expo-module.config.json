@@ -1,0 +1,10 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["TempoVoiceTranscriptionModule"],
+    "podspecPath": "ios/TempoVoiceTranscription.podspec"
+  },
+  "android": {
+    "modules": ["expo.modules.tempovoicetranscription.TempoVoiceTranscriptionModule"]
+  }
+}

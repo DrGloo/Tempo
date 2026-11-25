@@ -1,0 +1,20 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["TempoNativeControlsModule", "TempoKeyboardCommandsModule"],
+    "appDelegateSubscribers": [
+      "TempoWorkspaceOrientationSubscriber",
+      "TempoMenuDismissTouchGateSubscriber",
+      "TempoBackgroundGraceSubscriber"
+    ]
+  },
+  "android": {
+    "modules": [
+      "expo.modules.temponativecontrols.TempoNativeControlsModule",
+      "expo.modules.temponativecontrols.TempoWorkspaceNavigationModule",
+      "expo.modules.temponativecontrols.TempoKeyboardCommandsModule",
+      "expo.modules.temponativecontrols.TempoFoldPostureModule",
+      "expo.modules.temponativecontrols.TempoSecretInputModule"
+    ]
+  }
+}
