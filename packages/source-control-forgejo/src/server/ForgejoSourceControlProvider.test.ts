@@ -2433,7 +2433,9 @@ it.effect(
     }),
 );
 
-it.effect("tries every fj login until one verifies", () =>
+const UNREACHABLE = "Error: error sending request for url (https://old.example.test/api/v1/user)";
+
+const probeFjLogins = (verified: ReadonlySet<string>, staleStderr: string) =>
   Effect.gen(function* () {
     const asked: Array<string> = [];
     const spec = yield* ForgejoSourceControlProvider.makeDiscovery.pipe(
@@ -2458,9 +2460,12 @@ it.effect("tries every fj login until one verifies", () =>
                 const host = input.args[input.args.indexOf("--host") + 1] ?? "";
                 asked.push(host);
                 return Effect.succeed(
-                  processOutput("", {
-                    exitCode: ChildProcessSpawner.ExitCode(host === "https://forgejo.test" ? 0 : 1),
-                  }),
+                  verified.has(host)
+                    ? processOutput("")
+                    : processOutput("", {
+                        stderr: staleStderr,
+                        exitCode: ChildProcessSpawner.ExitCode(1),
+                      }),
                 );
               },
             },
@@ -2469,16 +2474,36 @@ it.effect("tries every fj login until one verifies", () =>
       ),
     );
     assert.strictEqual(spec.type, "managed-cli");
-    if (spec.type !== "managed-cli") return;
-    const result = yield* spec.probe("/repo");
+    if (spec.type !== "managed-cli") return assert.fail("expected a managed-cli spec");
+    return { result: yield* spec.probe("/repo"), asked };
+  }).pipe(
+    Effect.provideService(HostProcess.HomeDirectory, "/home/maria"),
+    Effect.provideService(SpawnExecutableResolution, onPath),
+  );
+
+it.effect.each([
+  ["refuses its token", ""],
+  ["cannot be reached", UNREACHABLE],
+] as const)("tries the next fj login when the first %s", ([_, staleStderr]) =>
+  Effect.gen(function* () {
+    const { result, asked } = yield* probeFjLogins(new Set(["https://forgejo.test"]), staleStderr);
     assert.strictEqual(result.auth.status, "authenticated");
     assert.deepStrictEqual(result.auth.host, Option.some("forgejo.test"));
     assert.deepStrictEqual(result.auth.account, Option.some("maria@https://forgejo.test"));
     assert.deepStrictEqual(asked, ["https://old.example.test", "https://forgejo.test"]);
-  }).pipe(
-    Effect.provideService(HostProcess.HomeDirectory, "/home/maria"),
-    Effect.provideService(SpawnExecutableResolution, onPath),
-  ),
+  }),
+);
+
+it.effect("reports the first fj login when none verifies", () =>
+  Effect.gen(function* () {
+    const { result, asked } = yield* probeFjLogins(new Set(), UNREACHABLE);
+    assert.strictEqual(result.auth.status, "unknown");
+    assert.deepStrictEqual(
+      result.auth.detail,
+      Option.some("Could not reach https://old.example.test to verify the fj login."),
+    );
+    assert.deepStrictEqual(asked, ["https://old.example.test", "https://forgejo.test"]);
+  }),
 );
 
 it.effect("explains a slow fj instead of advising an install when tea is absent", () =>
