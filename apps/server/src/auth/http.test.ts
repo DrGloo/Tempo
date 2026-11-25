@@ -7,9 +7,11 @@ import {
   EnvironmentHttpApi,
 } from "@drgloo/contracts";
 import { expect, it } from "@effect/vitest";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
@@ -19,6 +21,7 @@ import * as HttpPlatform from "effect/http/HttpPlatform";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpRouter from "effect/http/HttpRouter";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
@@ -171,6 +174,58 @@ it.effect("sets the selected browser session cookies through the HTTP route", ()
         Effect.promise(() => Promise.all([environmentA.dispose(), environmentB.dispose()])),
     );
   }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
+it.effect("renews a paired browser's cookie when it loads the app a day or more later", () =>
+  Effect.gen(function* () {
+    const random = yield* SecureRandom.SecureRandom;
+    const clock = yield* Clock.Clock;
+    const requestContext = Context.make(SecureRandom.SecureRandom, random).pipe(
+      Context.add(Clock.Clock, clock),
+    );
+    return yield* Effect.acquireUseRelease(
+      Effect.sync(() => HttpRouter.toWebHandler(layerRoutes, { disableLogger: true })),
+      (environment) =>
+        Effect.gen(function* () {
+          const send = (request: Request) =>
+            Effect.promise(() => environment.handler(request, requestContext));
+          const devCookie = (yield* send(
+            postJson("/api/auth/browser-session", { credential: DEV_TOKEN }),
+          )).headers
+            .getSetCookie()
+            .find((cookie) => cookie.startsWith("tempo_dev_session_"))!
+            .split(";", 1)[0]!;
+          const pairing = (yield* Effect.promise(() =>
+            environment
+              .handler(
+                postJson("/api/auth/pairing-token", {}, { cookie: devCookie }),
+                requestContext,
+              )
+              .then((response) => response.json() as Promise<{ credential: string }>),
+          )).credential;
+          const cookie = (yield* send(
+            postJson("/api/auth/browser-session", { credential: pairing }),
+          )).headers
+            .getSetCookie()[0]!
+            .split(";", 1)[0]!;
+          const load = (sessionCookie: string) =>
+            send(
+              new Request("http://127.0.0.1/api/auth/session", {
+                headers: { cookie: sessionCookie },
+              }),
+            );
+
+          expect((yield* load(cookie)).headers.getSetCookie()).toEqual([]);
+          yield* TestClock.adjust(Duration.days(29));
+          const renewed = (yield* load(cookie)).headers.getSetCookie();
+          expect(renewed).toHaveLength(1);
+          yield* TestClock.adjust(Duration.days(2));
+          const later = yield* load(renewed[0]!.split(";", 1)[0]!);
+          expect(yield* Effect.promise(() => later.json())).toMatchObject({ authenticated: true });
+        }),
+      (environment) => Effect.promise(() => environment.dispose()),
+    );
+  }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, TestClock.layer()))),
 );
 
 it.effect.each(["DPoP", "dpop"])("challenges a refused %s request with DPoP", (scheme) =>

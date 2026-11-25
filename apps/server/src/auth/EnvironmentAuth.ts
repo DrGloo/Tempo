@@ -95,6 +95,11 @@ const PEER_LINK_RENEWAL_STEP = Duration.days(1);
 const RENEWABLE_ACCESS_TOKEN_TTL = Duration.hours(1);
 const RENEWABLE_SESSION_WINDOW = Duration.days(30);
 const PAIRING_LINK_SUBJECT = "one-time-token";
+// A browser paired with a plain link renews its cookie when it loads the app, at most once a day.
+export const BROWSER_COOKIE_RENEWAL = {
+  renewalWindow: RENEWABLE_SESSION_WINDOW,
+  step: Duration.days(1),
+};
 
 export interface McpClientSession {
   readonly sessionId: AuthSessionId;
@@ -1022,6 +1027,10 @@ export const make = Effect.gen(function* () {
           method: "browser-session-cookie",
           subject: grant.subject,
           scopes: grant.scopes,
+          // As for DPoP devices, only plain pairing links renew.
+          ...(grant.method === "one-time-token" && grant.subject === PAIRING_LINK_SUBJECT
+            ? { renewalWindow: RENEWABLE_SESSION_WINDOW }
+            : {}),
           ...(previousSession?.method === "browser-session-cookie"
             ? { replaceSessionId: previousSession.sessionId }
             : {}),
