@@ -148,8 +148,10 @@ export const layer = HttpApiBuilder.group(
               ? {}
               : {
                   csrfToken: session.csrfToken,
-                  oneClickAccess: AuthMcpClientAccess.literals.filter((access) =>
-                    mcpClientScopes(access).every((scope) => session.scopes.includes(scope)),
+                  oneClickAccess: AuthMcpClientAccess.literals.filter(
+                    (access) =>
+                      McpOAuth.authorizationAllows(resolved, access) &&
+                      mcpClientScopes(access).every((scope) => session.scopes.includes(scope)),
                   ),
                 }),
           };

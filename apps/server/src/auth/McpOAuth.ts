@@ -18,7 +18,7 @@ import {
   parseMcpApprovalCode,
   type RuntimeMode,
 } from "@drgloo/contracts";
-import { encodeOAuthScope } from "@drgloo/shared/oauthScope";
+import { encodeOAuthScope, parseOAuthScope } from "@drgloo/shared/oauthScope";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
@@ -185,7 +185,24 @@ export interface AuthorizationRequest {
   readonly state: Redacted.Redacted<string> | undefined;
   readonly resource: string;
   readonly issuer: string;
+  /** The client's requested `scope` named this server's scopes without operate. */
+  readonly readOnly: boolean;
 }
+
+/** A requested scope narrows the grant, never widens it; scopes this server does not define are ignored. */
+const requestsReadOnly = (scope: string | undefined): boolean => {
+  const requested = scope === undefined ? null : parseOAuthScope(scope);
+  return (
+    requested !== null &&
+    requested.includes(AuthOrchestrationReadScope) &&
+    !requested.includes(AuthOrchestrationOperateScope)
+  );
+};
+
+export const authorizationAllows = (
+  authorization: AuthorizationRequest,
+  access: AuthMcpClientAccess,
+): boolean => !authorization.readOnly || access === "read-only";
 
 interface PendingCode {
   readonly clientId: string;
@@ -420,6 +437,7 @@ const make = Effect.gen(function* () {
       state,
       resource: urls.resource,
       issuer: urls.issuer,
+      readOnly: requestsReadOnly(request.scope),
     } satisfies AuthorizationRequest;
   });
 
@@ -471,6 +489,12 @@ const make = Effect.gen(function* () {
     // Read before the approver is checked: "revoke all others" then ends this sign-in whether
     // it lands before the check or after the code is handed out.
     const approvedAtRevocationCount = yield* environmentAuth.otherSessionRevocationCount;
+    // A level-bound code's level is the decision's, so this also covers codes before one is spent.
+    if (!authorizationAllows(input.authorization, decision.access)) {
+      return yield* new McpOAuthPageError({
+        description: `${input.authorization.client.name} asked only to read. Choose Read only to approve it.`,
+      });
+    }
     let access = decision.access;
     if (decision._tag === "pairing-code") {
       // An approval code is for one app's sign-in, never for linking another environment.

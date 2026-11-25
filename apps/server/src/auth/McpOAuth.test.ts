@@ -932,6 +932,80 @@ it.live("one-click approves only access the browser session holds the scopes for
   ),
 );
 
+it.live("a sign-in that asks only to read is never approved for more", () =>
+  withRoutes((handler, auth) =>
+    Effect.gen(function* () {
+      const clientId = yield* registeredClientId(handler);
+      const readOnlyParams = { ...authorizeParams(clientId), scope: "orchestration:read" };
+      const pairing = yield* auth.issuePairingCredential();
+
+      const tooBroad = yield* decide(handler, readOnlyParams, {
+        _tag: "pairing-code",
+        access: "auto",
+        code: pairing.credential,
+      });
+      expect(tooBroad.status).toBe(400);
+      expect(tooBroad.message).toContain("asked only to read");
+
+      // The refusal leaves the code unspent, so the approver can pick Read only with it.
+      const approved = yield* decide(handler, readOnlyParams, {
+        _tag: "pairing-code",
+        access: "read-only",
+        code: pairing.credential,
+      });
+      expect(approved.status).toBe(200);
+      const token = yield* handler(
+        at(
+          "/oauth/mcp/token",
+          form({
+            grant_type: "authorization_code",
+            code: new URL(approved.redirectTo!).searchParams.get("code")!,
+            redirect_uri: readOnlyParams.redirect_uri,
+            client_id: clientId,
+            code_verifier: verifier,
+          }),
+        ),
+      ).pipe(Effect.flatMap(json<{ scope: string }>));
+      expect(token.scope).toBe("orchestration:read");
+
+      const adminPairing = yield* auth.issuePairingCredential({
+        scopes: [...AuthStandardClientScopes],
+      });
+      const admin = (yield* handler(
+        at("/api/auth/browser-session", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: encodeJson({ credential: adminPairing.credential }),
+        }),
+      )).headers
+        .getSetCookie()[0]!
+        .split(";", 1)[0]!;
+      const details = yield* handler(postJson("/oauth/mcp/approval", readOnlyParams, admin)).pipe(
+        Effect.flatMap(json<{ csrfToken?: string; oneClickAccess?: ReadonlyArray<string> }>),
+      );
+      expect(details.oneClickAccess).toEqual(["read-only"]);
+      const oneClick = yield* decide(
+        handler,
+        readOnlyParams,
+        { _tag: "browser-session", access: "auto", csrfToken: details.csrfToken! },
+        admin,
+      );
+      expect(oneClick.status).toBe(400);
+
+      // Asking for operate, or only for scopes this server does not define, narrows nothing.
+      for (const scope of ["orchestration:read orchestration:operate", "openid"]) {
+        const code = yield* auth.issuePairingCredential();
+        const wide = yield* decide(
+          handler,
+          { ...authorizeParams(clientId), scope },
+          { _tag: "pairing-code", access: "auto", code: code.credential },
+        );
+        expect(wide.status, scope).toBe(200);
+      }
+    }),
+  ),
+);
+
 it("matches loopback redirects on everything but the port, and https redirects exactly", () => {
   const matches = McpOAuth.redirectMatches;
   expect(matches("http://localhost/callback", "http://localhost:9/callback")).toBe(true);
