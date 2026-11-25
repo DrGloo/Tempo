@@ -18,6 +18,7 @@ import {
   ignoreMacosTypeOfServiceEinval,
   trustSystemCaCertificates,
   installHttp1FetchDispatcher,
+  routeByDestination,
 } from "./outboundHttp.ts";
 
 // Non-secret, self-signed 127.0.0.1 certificate, valid until 2126; ALPN h2 requires TLS.
@@ -75,16 +76,16 @@ const versionViaBuiltinFetch = () =>
   );
 
 describe("installHttp1FetchDispatcher", () => {
-  it("makes the global dispatcher negotiate HTTP/1.1 and keeps the env proxy agent", async () => {
+  it("makes the global dispatcher negotiate HTTP/1.1, with or without the env proxy agent", async () => {
     Undici.setGlobalDispatcher(new Undici.Agent());
     expect(await versionViaGlobalDispatcher()).toBe("2.0");
 
-    installHttp1FetchDispatcher();
+    installHttp1FetchDispatcher({});
     expect(await versionViaGlobalDispatcher()).toBe("1.1");
 
     Undici.setGlobalDispatcher(new Undici.EnvHttpProxyAgent());
-    installHttp1FetchDispatcher();
-    expect(Undici.getGlobalDispatcher()).toBeInstanceOf(Undici.EnvHttpProxyAgent);
+    installHttp1FetchDispatcher({});
+    expect(await versionViaGlobalDispatcher()).toBe("1.1");
   });
 
   // Only bundled undici 8 (Node 26+) offers fetch h2 and can prove dispatcher replacement.
@@ -126,7 +127,77 @@ describe("trustSystemCaCertificates", () => {
   });
 });
 
+describe("routeByDestination", () => {
+  class RecordingDispatcher extends Undici.Dispatcher {
+    readonly origins: Array<string> = [];
+    override dispatch(options: Undici.Dispatcher.DispatchOptions) {
+      this.origins.push(String(options.origin));
+      return true;
+    }
+  }
+
+  it("never hands a loopback, tailnet, LAN or link-local destination to the proxy", () => {
+    const direct = new RecordingDispatcher();
+    const proxied = new RecordingDispatcher();
+    const router = routeByDestination(direct, proxied);
+    const privateOrigins = [
+      "http://127.0.0.2:3773",
+      "http://localhost:3773",
+      "http://[::1]:3773",
+      "http://[::ffff:127.0.0.1]:3773",
+      "http://peer.tail1234.ts.net:3773",
+      "http://100.101.102.103:3773",
+      "http://[fd7a:115c:a1e0::1]:3773",
+      "http://10.1.2.3",
+      "http://172.20.0.4",
+      "http://192.168.1.20:3773",
+      "http://169.254.169.254",
+      "http://[fd12:3456::1]",
+      "http://[fe80::1]",
+    ];
+    const publicOrigins = ["https://api.example.com", "http://203.0.113.7", "http://172.32.0.1"];
+    for (const origin of [...privateOrigins, ...publicOrigins]) {
+      router.dispatch({ origin, path: "/", method: "GET" }, {});
+    }
+
+    expect(direct.origins).toEqual(privateOrigins);
+    expect(proxied.origins).toEqual(publicOrigins);
+  });
+});
+
 describe("configureOutboundFetch", () => {
+  it("sends public hosts to the proxy and private ones, or NO_PROXY ones, direct", async () => {
+    const proxied: Array<string> = [];
+    const proxy = NodeNet.createServer((socket) =>
+      socket.once("data", (chunk) => {
+        proxied.push(chunk.toString().split("\r\n", 1)[0]!);
+        socket.destroy();
+      }),
+    );
+    await new Promise<void>((resolve) => proxy.listen(0, "127.0.0.1", resolve));
+    try {
+      const proxyUrl = `http://127.0.0.1:${(proxy.address() as NodeNet.AddressInfo).port}`;
+      configureOutboundFetch(
+        { HTTPS_PROXY: proxyUrl, HTTP_PROXY: proxyUrl, NO_PROXY: "unproxied.invalid" },
+        "7.12.0",
+      );
+      // A plain-http peer link on loopback or the tailnet sends its pairing code unencrypted.
+      for (const url of ["http://127.0.0.2:9/", "https://unproxied.invalid/"]) {
+        await expect(Undici.request(url)).rejects.toThrow();
+      }
+      expect(proxied).toEqual([]);
+
+      await expect(Undici.request("http://plain.invalid/")).rejects.toThrow();
+      await expect(Undici.request("https://tunneled.invalid/")).rejects.toThrow();
+      expect(proxied).toEqual([
+        "GET http://plain.invalid/ HTTP/1.1",
+        "CONNECT tunneled.invalid:443 HTTP/1.1",
+      ]);
+    } finally {
+      await new Promise<void>((resolve) => proxy.close(() => resolve()));
+    }
+  });
+
   it("routes fetch through HTTPS_PROXY without NODE_USE_ENV_PROXY, never for loopback", async () => {
     const direct = new Undici.Agent();
     Undici.setGlobalDispatcher(direct);
@@ -145,7 +216,6 @@ describe("configureOutboundFetch", () => {
     try {
       const { port } = proxy.address() as NodeNet.AddressInfo;
       configureOutboundFetch({ HTTPS_PROXY: `http://127.0.0.1:${port}` }, "7.12.0");
-      expect(Undici.getGlobalDispatcher()).toBeInstanceOf(Undici.EnvHttpProxyAgent);
       expect(await versionViaGlobalDispatcher()).toBe("1.1");
       await expect(Undici.request("https://proxied.invalid/")).rejects.toThrow();
       expect(proxied).toEqual(["CONNECT proxied.invalid:443 HTTP/1.1"]);
