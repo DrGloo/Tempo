@@ -230,6 +230,21 @@ it.effect("renews a paired browser's cookie when it loads the app a day or more 
   }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, TestClock.layer()))),
 );
 
+it("never sets an older cookie over one a racing request just renewed", () => {
+  const expiresAt = DateTime.makeUnsafe("2026-12-01T00:00:00Z");
+  const legacy = { source: "legacy-cookie", token: "old-token" } as const;
+  const current = { source: "cookie", token: "old-token" } as const;
+
+  expect(AuthHttp.sessionCookieToSet(legacy, { _tag: "Superseded" }, expiresAt)).toBeUndefined();
+  expect(AuthHttp.sessionCookieToSet(current, { _tag: "Superseded" }, expiresAt)).toBeUndefined();
+  // A legacy cookie that is not due still moves to the current cookie name.
+  expect(AuthHttp.sessionCookieToSet(legacy, { _tag: "Unchanged" }, expiresAt)).toEqual({
+    token: "old-token",
+    expiresAt,
+  });
+  expect(AuthHttp.sessionCookieToSet(current, { _tag: "Unchanged" }, expiresAt)).toBeUndefined();
+});
+
 it.effect.each(["DPoP", "dpop"])("challenges a refused %s request with DPoP", (scheme) =>
   Effect.gen(function* () {
     const random = yield* SecureRandom.SecureRandom;

@@ -278,23 +278,31 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("SessionStore.lay
       const window = Duration.days(30);
       const renewal = { renewalWindow: window, step: Duration.days(1) };
       const cookie = yield* sessions.issue({ renewalWindow: window });
-      expect(Option.isNone(yield* sessions.renewBrowserCookie(cookie.token, renewal))).toBe(true);
+      const renew = (token: string) => sessions.renewBrowserCookie(token, renewal);
+      expect(yield* renew(cookie.token)).toEqual({ _tag: "Unchanged" });
 
       yield* TestClock.adjust(Duration.days(29));
-      const renewed = Option.getOrThrow(yield* sessions.renewBrowserCookie(cookie.token, renewal));
+      const renewal29 = yield* renew(cookie.token);
+      if (renewal29._tag !== "Renewed")
+        throw new Error(`expected a renewal, got ${renewal29._tag}`);
+      const renewed = renewal29.session;
       expect(renewed.sessionId).toBe(cookie.sessionId);
       expect(renewed.expiresAt.epochMilliseconds).toBe(
         (yield* DateTime.now).epochMilliseconds + Duration.toMillis(window),
       );
-      // Racing requests with the old cookie move the session once.
-      expect(Option.isNone(yield* sessions.renewBrowserCookie(cookie.token, renewal))).toBe(true);
+      // Racing requests with the old cookie move the session once, and learn they lost, so they
+      // do not set the old cookie again over the renewed one; that holds while it is still valid.
+      expect(yield* renew(cookie.token)).toEqual({ _tag: "Superseded" });
+      expect(yield* renew(renewed.token)).toEqual({ _tag: "Unchanged" });
+      yield* TestClock.adjust(Duration.hours(12));
+      expect(yield* renew(cookie.token)).toEqual({ _tag: "Superseded" });
 
-      yield* TestClock.adjust(Duration.days(2));
+      yield* TestClock.adjust(Duration.hours(36));
       expect((yield* sessions.verify(renewed.token)).sessionId).toBe(cookie.sessionId);
       yield* sessions.verify(cookie.token).pipe(Effect.flip);
 
       yield* sessions.revoke(cookie.sessionId);
-      yield* sessions.renewBrowserCookie(renewed.token, renewal).pipe(Effect.flip);
+      yield* renew(renewed.token).pipe(Effect.flip);
 
       // Only a session issued renewable renews; a bearer token never does.
       const fixed = yield* sessions.issue();
@@ -303,8 +311,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("SessionStore.lay
         renewalWindow: window,
       });
       yield* TestClock.adjust(Duration.days(29));
-      expect(Option.isNone(yield* sessions.renewBrowserCookie(fixed.token, renewal))).toBe(true);
-      expect(Option.isNone(yield* sessions.renewBrowserCookie(bearer.token, renewal))).toBe(true);
+      expect(yield* renew(fixed.token)).toEqual({ _tag: "Unchanged" });
+      expect(yield* renew(bearer.token)).toEqual({ _tag: "Unchanged" });
     }).pipe(Effect.provide(Layer.merge(layerSessionStore(), TestClock.layer()))),
   );
 

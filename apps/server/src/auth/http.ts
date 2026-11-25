@@ -276,6 +276,28 @@ export const layerAuthenticatedAuth = Layer.effect(
   }),
 );
 
+/**
+ * The session cookie a page load sets: the renewed one, or a legacy cookie moved to the current
+ * name. A request that lost a renewal race sets nothing, or its older token would overwrite the
+ * renewed cookie the winning request set.
+ */
+export const sessionCookieToSet = (
+  credential: { readonly source: "cookie" | "legacy-cookie"; readonly token: string },
+  renewal: SessionStore.BrowserCookieRenewal,
+  expiresAt: DateTime.DateTime,
+): { readonly token: string; readonly expiresAt: DateTime.DateTime } | undefined => {
+  switch (renewal._tag) {
+    case "Renewed":
+      return renewal.session;
+    case "Superseded":
+      return undefined;
+    case "Unchanged":
+      return credential.source === "legacy-cookie"
+        ? { token: credential.token, expiresAt }
+        : undefined;
+  }
+};
+
 export const layer = HttpApiBuilder.group(
   EnvironmentHttpApi,
   "auth",
@@ -304,21 +326,18 @@ export const layer = HttpApiBuilder.group(
             ) {
               return result;
             }
-            const renewed = yield* sessions
+            const renewal = yield* sessions
               .renewBrowserCookie(credential.token, EnvironmentAuth.BROWSER_COOKIE_RENEWAL)
               .pipe(
                 Effect.catch((cause) =>
                   Effect.logWarning("Could not renew a browser session.", { cause }).pipe(
-                    Effect.as(Option.none()),
+                    Effect.as({ _tag: "Unchanged" } as const),
                   ),
                 ),
               );
-            if (Option.isNone(renewed) && credential.source === "cookie") return result;
-            const currentExpiresAt = result.expiresAt;
-            const { token, expiresAt } = Option.match(renewed, {
-              onNone: () => ({ token: credential.token, expiresAt: currentExpiresAt }),
-              onSome: (session) => session,
-            });
+            const next = sessionCookieToSet(credential, renewal, result.expiresAt);
+            if (next === undefined) return result;
+            const { token, expiresAt } = next;
             const cookieExpiresAt = DateTime.toUtc(expiresAt);
             yield* appendSessionCookie(request, sessions.cookieName, token, cookieExpiresAt);
             yield* appendCredentialResponseHeaders;
