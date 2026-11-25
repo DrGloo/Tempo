@@ -16,7 +16,11 @@ import { environmentCommand } from "./cli/environment.ts";
 import { appCommand } from "./cli/app.ts";
 import { browserCommand } from "./cli/browser.ts";
 import { pairCommand } from "./cli/pair.ts";
-import { extendConnectionAttemptTimeout, configureOutboundFetch } from "./outboundHttp.ts";
+import {
+  configureOutboundFetch,
+  extendConnectionAttemptTimeout,
+  trustSystemCaCertificates,
+} from "./outboundHttp.ts";
 import { sharedServerCommandFlags } from "./cli/config.ts";
 import { projectCommand } from "./cli/project.ts";
 import { threadCommand } from "./cli/thread.ts";
@@ -97,6 +101,7 @@ export const cli = makeCli();
 
 export function runCli() {
   extendConnectionAttemptTimeout();
+  trustSystemCaCertificates();
   configureOutboundFetch();
   offerCliInstall({
     args: process.argv.slice(2),

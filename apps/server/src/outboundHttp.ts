@@ -1,5 +1,6 @@
 import * as NodeModule from "node:module";
 import * as NodeNet from "node:net";
+import * as NodeTls from "node:tls";
 
 import type * as Undici from "undici";
 
@@ -54,6 +55,21 @@ export function configureOutboundFetch(
   if (builtinFetchUsesHttp2(bundledUndiciVersion) || proxyConfigured(env)) {
     installHttp1FetchDispatcher(env);
   }
+}
+
+type CaStore = Pick<typeof NodeTls, "getCACertificates" | "setDefaultCACertificates">;
+
+/**
+ * Trusts roots from the OS store as well, as the GitHub CLI, curl and browsers do, so a corporate
+ * proxy's CA trusted in the macOS Keychain works without NODE_EXTRA_CA_CERTS or --use-system-ca.
+ */
+export function trustSystemCaCertificates(tls: CaStore = NodeTls): void {
+  const current = tls.getCACertificates("default");
+  // --use-openssl-ca roots are not enumerable; replacing the list would discard them.
+  if (current.length === 0) return;
+  const known = new Set(current);
+  const added = tls.getCACertificates("system").filter((certificate) => !known.has(certificate));
+  if (added.length > 0) tls.setDefaultCACertificates([...current, ...added]);
 }
 
 // @types/node does not declare setTypeOfService yet.
