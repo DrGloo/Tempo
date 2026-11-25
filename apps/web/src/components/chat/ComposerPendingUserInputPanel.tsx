@@ -14,6 +14,7 @@ import { cn } from "~/lib/utils";
 import { isInSideChatPane } from "~/lib/sideChatPane";
 import { ComposerBanner } from "./ComposerBanner";
 import ChatMarkdown from "../ChatMarkdown";
+import { selectsTextInside } from "./ComposerPendingUserInputPanel.logic";
 
 interface PendingUserInputPanelProps {
   pendingUserInputs: PendingUserInput[];
@@ -317,20 +318,29 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                     ) : null}
                   </>
                 );
-                // The preview sits outside the button: it can hold links, and a click on a single-select option advances.
+                const optionDisabled = disabled || isResponding;
+                // Not a native button, whose text cannot be drag-selected and copied. The preview
+                // sits outside it: it can hold links, and a click on a single-select option advances.
                 return (
                   <div key={`${activeQuestion.id}:${optionValue}`}>
-                    <button
-                      type="button"
+                    <div
+                      role="button"
+                      tabIndex={optionDisabled ? -1 : 0}
                       aria-pressed={isSelected}
-                      disabled={disabled || isResponding}
-                      onClick={() => {
+                      aria-disabled={optionDisabled || undefined}
+                      onClick={(event) => {
+                        if (selectsTextInside(window.getSelection(), event.currentTarget)) return;
                         handleOptionSelection(activeQuestion.id, optionValue);
                       }}
-                      className={className}
+                      onKeyDown={(event) => {
+                        if (event.key !== "Enter" && event.key !== " ") return;
+                        event.preventDefault();
+                        handleOptionSelection(activeQuestion.id, optionValue);
+                      }}
+                      className={cn(className, "select-text")}
                     >
                       {content}
-                    </button>
+                    </div>
                     {option.preview ? (
                       <ChatMarkdown
                         text={option.preview}
