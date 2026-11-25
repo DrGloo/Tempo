@@ -16,6 +16,7 @@ import {
   builtinFetchUsesHttp2,
   configureOutboundFetch,
   ignoreMacosTypeOfServiceEinval,
+  trustSystemCaCertificates,
   installHttp1FetchDispatcher,
 } from "./outboundHttp.ts";
 
@@ -96,6 +97,33 @@ describe("installHttp1FetchDispatcher", () => {
         expect(yield* versionViaBuiltinFetch()).toBe("1.1");
       }),
   );
+});
+
+describe("trustSystemCaCertificates", () => {
+  const store = (initial: Array<string>, system: Array<string>) => {
+    let defaults = initial;
+    return {
+      defaults: () => defaults,
+      getCACertificates: (type?: "default" | "system" | "bundled" | "extra") =>
+        type === "system" ? system : defaults,
+      setDefaultCACertificates: (certificates: ReadonlyArray<string>) => {
+        defaults = [...certificates];
+      },
+    };
+  };
+
+  it("adds roots only the OS trusts, such as a Keychain proxy CA, to the default set", () => {
+    const tls = store(["bundled"], ["bundled", "keychain-proxy-ca"]);
+    trustSystemCaCertificates(tls);
+    expect(tls.defaults()).toEqual(["bundled", "keychain-proxy-ca"]);
+    trustSystemCaCertificates(tls);
+    expect(tls.defaults()).toEqual(["bundled", "keychain-proxy-ca"]);
+
+    // With --use-openssl-ca the default roots cannot be listed, so they are left alone.
+    const openssl = store([], ["keychain-proxy-ca"]);
+    trustSystemCaCertificates(openssl);
+    expect(openssl.defaults()).toEqual([]);
+  });
 });
 
 describe("configureOutboundFetch", () => {
