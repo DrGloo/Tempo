@@ -297,20 +297,32 @@ export const layer = HttpApiBuilder.group(
               sessions.legacyCookieName,
             );
             if (
-              credential?.source === "legacy-cookie" &&
-              result.authenticated &&
-              result.sessionMethod === "browser-session-cookie" &&
-              result.expiresAt
+              (credential?.source !== "cookie" && credential?.source !== "legacy-cookie") ||
+              !result.authenticated ||
+              result.sessionMethod !== "browser-session-cookie" ||
+              !result.expiresAt
             ) {
-              yield* appendSessionCookie(
-                request,
-                sessions.cookieName,
-                credential.token,
-                result.expiresAt,
-              );
-              yield* appendCredentialResponseHeaders;
+              return result;
             }
-            return result;
+            const renewed = yield* sessions
+              .renewBrowserCookie(credential.token, EnvironmentAuth.BROWSER_COOKIE_RENEWAL)
+              .pipe(
+                Effect.catch((cause) =>
+                  Effect.logWarning("Could not renew a browser session.", { cause }).pipe(
+                    Effect.as(Option.none()),
+                  ),
+                ),
+              );
+            if (Option.isNone(renewed) && credential.source === "cookie") return result;
+            const currentExpiresAt = result.expiresAt;
+            const { token, expiresAt } = Option.match(renewed, {
+              onNone: () => ({ token: credential.token, expiresAt: currentExpiresAt }),
+              onSome: (session) => session,
+            });
+            const cookieExpiresAt = DateTime.toUtc(expiresAt);
+            yield* appendSessionCookie(request, sessions.cookieName, token, cookieExpiresAt);
+            yield* appendCredentialResponseHeaders;
+            return { ...result, expiresAt: cookieExpiresAt };
           },
           Effect.catchIf(EnvironmentAuth.isServerAuthInternalError, (error) =>
             failEnvironmentInternal("internal_error", error),

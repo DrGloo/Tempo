@@ -446,6 +446,14 @@ export class SessionStore extends Context.Service<
       IssuedSession,
       SessionCredentialError | ServerAuthInvalidCredentialError | ServerAuthInternalError
     >;
+    /**
+     * Reissues a browser cookie issued renewable and moves its session's expiry `renewalWindow`
+     * past now, once it is `step` short of that. None when it is not due or not renewable.
+     */
+    readonly renewBrowserCookie: (
+      token: string,
+      input: { readonly renewalWindow: Duration.Duration; readonly step: Duration.Duration },
+    ) => Effect.Effect<Option.Option<IssuedSession>, SessionCredentialError>;
     readonly verify: (token: string) => Effect.Effect<VerifiedSession, SessionCredentialError>;
     /**
      * Moves a live session's expiry to `expiresAt` unless it is already within `step` of it, and
@@ -1065,6 +1073,67 @@ const make = Effect.gen(function* () {
     },
   );
 
+  const renewBrowserCookie: SessionStore["Service"]["renewBrowserCookie"] = Effect.fn(
+    "SessionStore.renewBrowserCookie",
+  )(function* (token, input) {
+    if (devAuth?.matches(token)) return Option.none();
+    const session = yield* verify(token);
+    const claims = yield* decodeSessionClaims(base64UrlDecodeUtf8(token.split(".")[0] ?? "")).pipe(
+      Effect.mapError((cause) => new InvalidSessionTokenPayloadError({ cause })),
+    );
+    if (
+      claims.rnw !== 1 ||
+      claims.method !== "browser-session-cookie" ||
+      claims.jkt !== undefined
+    ) {
+      return Option.none();
+    }
+    const now = yield* DateTime.now;
+    const expiresAt = DateTime.add(now, { milliseconds: Duration.toMillis(input.renewalWindow) });
+    if (
+      session.expiresAt === undefined ||
+      session.expiresAt.epochMilliseconds >
+        expiresAt.epochMilliseconds - Duration.toMillis(input.step)
+    ) {
+      return Option.none();
+    }
+    const moved = yield* authSessions
+      .extend({
+        sessionId: claims.sid,
+        expiresAt,
+        now,
+        onlyIfExpiresBy: DateTime.subtract(expiresAt, {
+          milliseconds: Duration.toMillis(input.step),
+        }),
+      })
+      .pipe(
+        Effect.mapError(
+          (cause) => new SessionCredentialVerificationError({ sessionId: claims.sid, cause }),
+        ),
+      );
+    // Another request with this cookie, or a revoke, got there first.
+    if (!moved) return Option.none();
+    const active = yield* loadActiveSession(claims.sid).pipe(
+      Effect.mapError(
+        (cause) => new SessionCredentialVerificationError({ sessionId: claims.sid, cause }),
+      ),
+    );
+    if (Option.isSome(active)) yield* emitUpsert(active.value);
+    const renewedToken = yield* signClaims({
+      ...claims,
+      iat: now.epochMilliseconds,
+      exp: expiresAt.epochMilliseconds,
+    });
+    return Option.some({
+      sessionId: claims.sid,
+      token: renewedToken,
+      method: claims.method,
+      client: session.client,
+      expiresAt,
+      scopes: session.scopes,
+    } satisfies IssuedSession);
+  });
+
   const encodeWsClaims = Schema.encodeEffect(Schema.fromJsonString(WebSocketClaims));
   const issueWebSocketToken: SessionStore["Service"]["issueWebSocketToken"] = Effect.fn(
     "SessionStore.issueWebSocketToken",
@@ -1384,6 +1453,7 @@ const make = Effect.gen(function* () {
     legacyCookieName,
     issue,
     renew,
+    renewBrowserCookie,
     extend,
     verify,
     issueWebSocketToken,

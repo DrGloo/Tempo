@@ -272,6 +272,42 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("SessionStore.lay
     }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerSessionStore(), TestClock.layer()))),
   );
 
+  it.effect("keeps a renewable browser cookie signed in while it is used", () =>
+    Effect.gen(function* () {
+      const sessions = yield* SessionStore.SessionStore;
+      const window = Duration.days(30);
+      const renewal = { renewalWindow: window, step: Duration.days(1) };
+      const cookie = yield* sessions.issue({ renewalWindow: window });
+      expect(Option.isNone(yield* sessions.renewBrowserCookie(cookie.token, renewal))).toBe(true);
+
+      yield* TestClock.adjust(Duration.days(29));
+      const renewed = Option.getOrThrow(yield* sessions.renewBrowserCookie(cookie.token, renewal));
+      expect(renewed.sessionId).toBe(cookie.sessionId);
+      expect(renewed.expiresAt.epochMilliseconds).toBe(
+        (yield* DateTime.now).epochMilliseconds + Duration.toMillis(window),
+      );
+      // Racing requests with the old cookie move the session once.
+      expect(Option.isNone(yield* sessions.renewBrowserCookie(cookie.token, renewal))).toBe(true);
+
+      yield* TestClock.adjust(Duration.days(2));
+      expect((yield* sessions.verify(renewed.token)).sessionId).toBe(cookie.sessionId);
+      yield* sessions.verify(cookie.token).pipe(Effect.flip);
+
+      yield* sessions.revoke(cookie.sessionId);
+      yield* sessions.renewBrowserCookie(renewed.token, renewal).pipe(Effect.flip);
+
+      // Only a session issued renewable renews; a bearer token never does.
+      const fixed = yield* sessions.issue();
+      const bearer = yield* sessions.issue({
+        method: "bearer-access-token",
+        renewalWindow: window,
+      });
+      yield* TestClock.adjust(Duration.days(29));
+      expect(Option.isNone(yield* sessions.renewBrowserCookie(fixed.token, renewal))).toBe(true);
+      expect(Option.isNone(yield* sessions.renewBrowserCookie(bearer.token, renewal))).toBe(true);
+    }).pipe(Effect.provide(Layer.merge(layerSessionStore(), TestClock.layer()))),
+  );
+
   it.effect("closes a DPoP socket when an earlier renewal in its chain is revoked", () =>
     Effect.gen(function* () {
       const sessions = yield* SessionStore.SessionStore;
