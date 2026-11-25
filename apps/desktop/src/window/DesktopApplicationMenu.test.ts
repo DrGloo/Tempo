@@ -385,12 +385,12 @@ describe("DesktopApplicationMenu", () => {
       if (!Array.isArray(fileMenu?.submenu)) {
         throw new Error("Expected File menu submenu to be an array.");
       }
-      const newWindow = fileMenu.submenu.find((item) => item.label === "New Window");
-      if (typeof newWindow?.click !== "function") {
-        throw new Error("Expected New Window menu item to have a click handler.");
+      const showMainWindow = fileMenu.submenu.find((item) => item.label === "Show Main Window");
+      if (typeof showMainWindow?.click !== "function") {
+        throw new Error("Expected Show Main Window menu item to have a click handler.");
       }
 
-      newWindow.click({} as Electron.MenuItem, undefined, {} as KeyboardEvent);
+      showMainWindow.click({} as Electron.MenuItem, undefined, {} as KeyboardEvent);
       assert.equal(yield* Deferred.await(selectedAction), "activate");
     }),
   );

@@ -281,7 +281,7 @@ export const make = Effect.gen(function* () {
             ? [
                 // macOS keeps the app running with no window; this is the in-app way back.
                 {
-                  label: m(msg("New Window")),
+                  label: m(msg("Show Main Window")),
                   click: () => runMenuEffect("new-window", activateMainWindow),
                 },
                 { type: "separator" as const },
