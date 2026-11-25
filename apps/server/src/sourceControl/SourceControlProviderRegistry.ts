@@ -135,11 +135,12 @@ function selectProviderContext(
     readonly name: string;
     readonly url: string;
   }>,
+  options?: { readonly knownOnly: boolean },
 ): SourceControlProvider.SourceControlProviderContext | null {
   const candidates: Array<SourceControlProvider.SourceControlProviderContext> = [];
   for (const remote of remotes) {
     const provider = sourceControlDefinitions.recognizeRemote(remote.url);
-    if (provider) {
+    if (provider && (options?.knownOnly !== true || provider.kind !== "unknown")) {
       candidates.push({
         provider,
         remoteName: remote.name,
@@ -326,7 +327,11 @@ export const makeWithProviders = Effect.fn("makeSourceControlProviderRegistryWit
               }),
           ),
         );
-        return yield* refineContext(cwd, selectProviderContext(remotes.remotes));
+        const selected = selectProviderContext(remotes.remotes);
+        const refined = yield* refineContext(cwd, selected);
+        if (refined?.provider.kind !== "unknown") return refined;
+        // An origin no integration claims must not hide a remote on a host one does.
+        return selectProviderContext(remotes.remotes, { knownOnly: true }) ?? refined;
       },
     );
 

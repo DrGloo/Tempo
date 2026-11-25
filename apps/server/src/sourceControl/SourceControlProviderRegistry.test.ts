@@ -257,6 +257,25 @@ it.effect("falls back to a non-origin remote when origin is not configured", () 
   }),
 );
 
+it.effect.each([
+  ["no integration claims it", "github", "github"],
+  ["an integration claims it", "self-hosted.example.test", "gitlab"],
+] as const)("prefers an origin on an unrecognized host only when %s", ([_, signedInTo, expected]) =>
+  Effect.gen(function* () {
+    const registry = yield* makeRegistry({
+      remotes: [
+        { name: "github", url: "git@github.com:someuser/some-repo.git" },
+        { name: "origin", url: "ssh://someuser@self-hosted.example.test/repos/some-repo.git" },
+      ],
+      run: signedIn(signedInTo),
+    });
+
+    const handle = yield* registry.resolveHandle({ cwd: "/repo" });
+
+    assert.strictEqual(handle.provider.kind, kind(expected));
+  }),
+);
+
 it.effect(
   "routes linked subjects to the host that serves them, independently of the checkout",
   () =>
