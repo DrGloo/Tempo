@@ -2433,6 +2433,54 @@ it.effect(
     }),
 );
 
+it.effect("tries every fj login until one verifies", () =>
+  Effect.gen(function* () {
+    const asked: Array<string> = [];
+    const spec = yield* ForgejoSourceControlProvider.makeDiscovery.pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          Layer.mock(ForgejoCli.ForgejoCli)({
+            listLogins: () =>
+              Effect.succeed([
+                { name: "old", url: "https://old.example.test", user: "maria", default: "false" },
+                { name: "work", url: "https://forgejo.test", user: "maria", default: "false" },
+              ]),
+            getAccount: ({ baseUrl }) => Effect.succeed(`maria@${baseUrl}`),
+          }),
+          TestSourceControlHost.layer({
+            process: {
+              run: (input) => {
+                if (input.command === "git")
+                  return Effect.succeed(
+                    processOutput("", { exitCode: ChildProcessSpawner.ExitCode(2) }),
+                  );
+                if (input.args[0] === "version") return Effect.succeed(processOutput("fj v0.7.0"));
+                const host = input.args[input.args.indexOf("--host") + 1] ?? "";
+                asked.push(host);
+                return Effect.succeed(
+                  processOutput("", {
+                    exitCode: ChildProcessSpawner.ExitCode(host === "https://forgejo.test" ? 0 : 1),
+                  }),
+                );
+              },
+            },
+          }),
+        ),
+      ),
+    );
+    assert.strictEqual(spec.type, "managed-cli");
+    if (spec.type !== "managed-cli") return;
+    const result = yield* spec.probe("/repo");
+    assert.strictEqual(result.auth.status, "authenticated");
+    assert.deepStrictEqual(result.auth.host, Option.some("forgejo.test"));
+    assert.deepStrictEqual(result.auth.account, Option.some("maria@https://forgejo.test"));
+    assert.deepStrictEqual(asked, ["https://old.example.test", "https://forgejo.test"]);
+  }).pipe(
+    Effect.provideService(HostProcess.HomeDirectory, "/home/maria"),
+    Effect.provideService(SpawnExecutableResolution, onPath),
+  ),
+);
+
 it.effect("explains a slow fj instead of advising an install when tea is absent", () =>
   Effect.gen(function* () {
     const spec = yield* ForgejoSourceControlProvider.makeDiscovery;
