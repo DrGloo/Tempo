@@ -13,6 +13,8 @@ import * as FileSystem from "effect/FileSystem";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as Queue from "effect/Queue";
+import * as TestClock from "effect/testing/TestClock";
 import { CliError } from "effect/cli";
 import { HttpClient } from "effect/http";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
@@ -217,6 +219,10 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
     failCommand: string | undefined;
     /** The exit code `failCommand` exits with; 1 when unset. */
     failCode?: number;
+    /** How many more `launchctl print` probes still find the job, which then exits. */
+    launchdExitProbes?: number;
+    /** Receives one item per `launchctl print` probe. */
+    launchdPrints?: Queue.Queue<void>;
     interruptCommand?: string;
     stateAfterStop?: string;
     /** `undefined` makes `loginctl show-user` fail, as when logind does not know the user. */
@@ -271,8 +277,15 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
       if (command === "systemctl --user reset-failed tempo.service") control.startLimitHit = false;
       const refusedStart = control.startLimitHit && command.startsWith("systemctl --user restart ");
       // `--no-block` only queues the job, so systemd reports success even when it refuses it.
+      if (command.startsWith("launchctl print ") && control.launchdPrints !== undefined)
+        yield* Queue.offer(control.launchdPrints, undefined);
+      const jobGone =
+        command.startsWith("launchctl print ") &&
+        control.launchdExitProbes !== undefined &&
+        control.launchdExitProbes-- <= 0;
       const failed =
         command === control.failCommand ||
+        jobGone ||
         (refusedStart && command === "systemctl --user restart tempo.service");
       if (!failed && command.startsWith("loginctl enable-linger --no-ask-password ")) {
         control.linger = "yes";
@@ -1804,16 +1817,30 @@ process.disconnect();
       control.failCode = 64;
       commands.length = 0;
 
-      yield* service.install();
+      // Plain bootout returns while the job is still exiting; bootstrap would then fail with EIO.
+      // The wait still finds the job twice, then it has exited.
+      control.launchdExitProbes = 2;
+      control.launchdPrints = yield* Queue.unbounded<void>();
+      const install = yield* Effect.forkChild(service.install());
+      for (const _poll of [1, 2]) {
+        yield* Queue.take(control.launchdPrints);
+        yield* TestClock.adjust("500 millis");
+      }
+      yield* Fiber.join(install);
       const bootout = commands.indexOf(`launchctl bootout ${target}`);
+      const print = `launchctl print ${target}`;
       expect(bootout).toBeGreaterThan(commands.indexOf(control.failCommand));
+      expect(commands.filter((command) => command === print)).toHaveLength(3);
       expect(commands.indexOf(`launchctl bootstrap gui/501 ${plan.unitPath}`)).toBeGreaterThan(
-        bootout,
+        commands.lastIndexOf(print),
       );
 
       commands.length = 0;
+      control.launchdExitProbes = 0;
       yield* service.uninstall;
-      expect(commands).toContain(`launchctl bootout ${target}`);
+      expect(commands.indexOf(print)).toBeGreaterThan(
+        commands.indexOf(`launchctl bootout ${target}`),
+      );
     }),
   );
 

@@ -283,7 +283,11 @@ export type BootServiceStep = {
       readonly command: string;
       readonly args: ReadonlyArray<string>;
       /** Run instead when the command rejects `args` as a usage error (EX_USAGE, 64). */
-      readonly usageFallbackArgs?: ReadonlyArray<string>;
+      readonly usageFallback?: {
+        readonly args: ReadonlyArray<string>;
+        /** Polled until it exits non-zero, for what `args` lost by not waiting. */
+        readonly untilFails: ReadonlyArray<string>;
+      };
     }
   /** A step no command can do, such as waiting for the Windows launcher to exit. */
   | { readonly run: Effect.Effect<void, BootServiceCommandError> }
@@ -432,7 +436,7 @@ function launchdManager(input: {
         step: "stopping the installed launch agent",
         command: "launchctl",
         args: ["bootout", "--wait", serviceTarget],
-        usageFallbackArgs: ["bootout", serviceTarget],
+        usageFallback: { args: ["bootout", serviceTarget], untilFails: ["print", serviceTarget] },
         optional: true,
         timeout: STOP_STEP_TIMEOUT,
       },
@@ -464,7 +468,7 @@ function launchdManager(input: {
         step: "stopping the service",
         command: "launchctl",
         args: ["bootout", "--wait", serviceTarget],
-        usageFallbackArgs: ["bootout", serviceTarget],
+        usageFallback: { args: ["bootout", serviceTarget], untilFails: ["print", serviceTarget] },
         optional: true,
         timeout: STOP_STEP_TIMEOUT,
       },
@@ -1111,16 +1115,27 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
 
   const runCommandStep = (entry: Extract<BootServiceStep, { readonly command: string }>) => {
     const options = entry.timeout === undefined ? undefined : { timeout: entry.timeout };
-    const fallbackArgs = entry.usageFallbackArgs;
+    const fallback = entry.usageFallback;
     const run = runStep(entry.step, entry.command, entry.args, options);
-    return fallbackArgs === undefined
-      ? run
-      : run.pipe(
-          Effect.catchIf(
-            (error) => error.exitCode === 64,
-            () => runStep(entry.step, entry.command, fallbackArgs, options),
+    if (fallback === undefined) return run;
+    const untilFails = probe(entry.command, fallback.untilFails).pipe(
+      Effect.repeat({ schedule: Schedule.spaced("500 millis"), while: succeeded }),
+      Effect.timeoutOrElse({
+        duration: entry.timeout ?? Duration.seconds(60),
+        orElse: () => Effect.fail(new BootServiceCommandError({ step: entry.step })),
+      }),
+      Effect.tapError(logFailure),
+    );
+    return run.pipe(
+      Effect.catchIf(
+        (error) => error.exitCode === 64,
+        () =>
+          runStep(entry.step, entry.command, fallback.args, options).pipe(
+            Effect.andThen(untilFails),
           ),
-        );
+      ),
+      Effect.asVoid,
+    );
   };
 
   const runSteps = (steps: ReadonlyArray<BootServiceStep>) =>
