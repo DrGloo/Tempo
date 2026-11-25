@@ -106,8 +106,8 @@ describe("trustSystemCaCertificates", () => {
       defaults: () => defaults,
       getCACertificates: (type?: "default" | "system" | "bundled" | "extra") =>
         type === "system" ? system : defaults,
-      setDefaultCACertificates: (certificates: ReadonlyArray<string>) => {
-        defaults = [...certificates];
+      setDefaultCACertificates: (certificates: ReadonlyArray<string | NodeJS.ArrayBufferView>) => {
+        defaults = certificates.map(String);
       },
     };
   };
