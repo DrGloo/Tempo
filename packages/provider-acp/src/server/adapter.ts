@@ -1697,6 +1697,8 @@ interface ActiveTextSegment {
   emitted: boolean;
   // Text changed since the last emission; a delayed flush is scheduled.
   dirty: boolean;
+  // Kept as the reply that preceded a steer; see `replyBeforeSteerPending`.
+  finalAnswer: boolean;
 }
 
 interface ActiveTextStream {
@@ -1764,6 +1766,12 @@ interface ActiveAcpTurn {
   readonly pendingInjectedReport: Set<string>;
   /** Reports can precede monitor end notices; consume their completion marker without re-arming. */
   earlyInjectedReportObserved: boolean;
+  /**
+   * A steer reached the running turn and no reply has completed since. ACP reports no phase, and
+   * the steer's work joins this run, so the next reply to complete is kept as an answer rather
+   * than folded away with that work. Commentary the agent writes first stays visible instead.
+   */
+  replyBeforeSteerPending: boolean;
   readonly plans: Map<
     string,
     {
@@ -2440,7 +2448,9 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
         const configuredRuntimeMode = yield* Ref.make<
           ProviderAdapter.ProviderAdapterV2RuntimePolicy["runtimeMode"] | null
         >(null);
-        const promptInstructionStates = yield* Ref.make(new Map<string, TempoAcpInstructionState>());
+        const promptInstructionStates = yield* Ref.make(
+          new Map<string, TempoAcpInstructionState>(),
+        );
         const promptRuntimeInstructions = yield* Ref.make(new Map<string, string>());
         const deliveredAppContext = yield* Ref.make(new Map<string, ReadonlyMap<string, string>>());
         // Unique markers keep delayed prompt completions from clearing later compactions.
@@ -3369,6 +3379,10 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           // appending while this emission yields; each one marks the segment
           // dirty again and reaches the next flush or the close.
           const text = segment.text;
+          if (kind === "assistant" && completed && context.replyBeforeSteerPending) {
+            segment.finalAnswer = true;
+            context.replyBeforeSteerPending = false;
+          }
           const now = yield* DateTime.now;
           const ordinal = yield* resolveItemOrdinal(context, segment.nativeItemId);
           const nodeId = providerNodeId(segment.nativeItemId);
@@ -3470,6 +3484,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                       messageId,
                       text,
                       streaming: !completed,
+                      ...(segment.finalAnswer ? { phase: "final_answer" as const } : {}),
                     },
                   },
             );
@@ -3563,6 +3578,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                   text: "",
                   emitted: false,
                   dirty: false,
+                  finalAnswer: false,
                 }
               : { ...closed, emitted: false, dirty: false };
           if (closed === undefined) stream.nextSegment += 1;
@@ -9930,6 +9946,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               awaitingBackgroundHydration: new Set(),
               pendingInjectedReport: new Set(),
               earlyInjectedReportObserved: false,
+              replyBeforeSteerPending: false,
               plans: new Map(),
               interrupted: false,
               finalized: false,
@@ -10255,6 +10272,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                   }
                   context.promptSettled = false;
                   context.promptSettledStatus = null;
+                  context.replyBeforeSteerPending = true;
                   context.backgroundFinalizeGeneration += 1;
                   context.promptSentAt = yield* Clock.currentTimeMillis;
                   context.lastProgressAt = context.promptSentAt;
@@ -10658,6 +10676,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                 steerText,
                 images,
               );
+              context.replyBeforeSteerPending = true;
               let steerConfirmed = true;
               if (steerId !== undefined) {
                 const injected = steerInjection(steerId);
