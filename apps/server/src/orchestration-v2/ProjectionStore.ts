@@ -194,6 +194,12 @@ export type ProjectionRecoveryKind =
   | "delegated-completions"
   | "unread-steers";
 
+/**
+ * How long after a reported usage-limit reset an auto-resume waits. Claude has refused a resume
+ * sent a second after the reset it reported; resuming two minutes later has not been refused.
+ */
+export const USAGE_LIMIT_RESUME_MARGIN_MS = 2 * 60 * 1000;
+
 export type ProjectionLimitRecoveryCandidate = Pick<
   OrchestrationV2ThreadShell,
   | "id"
@@ -681,7 +687,7 @@ export interface ProjectionStoreV2Shape {
     readonly autoResume: boolean;
     readonly snooze: boolean;
   }) => Effect.Effect<ReadonlyArray<ProjectionLimitRecoveryCandidate>, ProjectionStoreV2Error>;
-  /** Epoch ms of the next armed reset or snooze end after `now`, when a waiting thread becomes a candidate. */
+  /** Epoch ms of the next armed resume (reset plus margin) or snooze end after `now`, when a waiting thread becomes a candidate. */
   readonly getLimitRecoveryWakeAt: (
     now: DateTime.Utc,
   ) => Effect.Effect<number | null, ProjectionStoreV2Error>;
@@ -5076,7 +5082,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                 json_extract(t.payload_json, '$.limitRecovery.runId') IS r.run_id
                 AND json_extract(t.payload_json, '$.limitRecovery.resetAt') IS json_extract(item.payload_json, '$.failure.resetAt')
                 AND json_extract(t.payload_json, '$.limitRecovery.autoResume') = 1
-                AND julianday(json_extract(item.payload_json, '$.failure.resetAt')) <= julianday(${DateTime.formatIso(options.now)})
+                AND julianday(json_extract(item.payload_json, '$.failure.resetAt')) <= julianday(${DateTime.formatIso(DateTime.subtract(options.now, { milliseconds: USAGE_LIMIT_RESUME_MARGIN_MS }))})
                 AND (
                   json_extract(t.payload_json, '$.snoozedUntil') IS NULL
                   OR julianday(json_extract(t.payload_json, '$.snoozedUntil')) <= julianday(${DateTime.formatIso(options.now)})
@@ -5143,13 +5149,16 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
     const getLimitRecoveryWakeAt = Effect.fn("ProjectionStore.getLimitRecoveryWakeAt")(
       function* (now: DateTime.Utc) {
         const nowIso = DateTime.formatIso(now);
+        const resumeDueAfterIso = DateTime.formatIso(
+          DateTime.subtract(now, { milliseconds: USAGE_LIMIT_RESUME_MARGIN_MS }),
+        );
         const rows = yield* sql<{
           readonly reset_ms: number | null;
           readonly snooze_ms: number | null;
         }>`
           SELECT
-            MIN(CASE WHEN julianday(reset_at) > julianday(${nowIso})
-              THEN (julianday(reset_at) - 2440587.5) * 86400000 END) AS reset_ms,
+            MIN(CASE WHEN julianday(reset_at) > julianday(${resumeDueAfterIso})
+              THEN (julianday(reset_at) - 2440587.5) * 86400000 + ${USAGE_LIMIT_RESUME_MARGIN_MS} END) AS reset_ms,
             MIN(CASE WHEN julianday(snoozed_until) > julianday(${nowIso})
               THEN (julianday(snoozed_until) - 2440587.5) * 86400000 END) AS snooze_ms
           FROM (
