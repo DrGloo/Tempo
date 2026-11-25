@@ -620,6 +620,12 @@ export const make = Effect.fn("ProviderMaintenanceRunner.make")(function* () {
                     installedVersion?.replace(/^v/, "") !== targetVersion)
                 );
               });
+            const verificationFailure = couldNotVerify
+              ? verifiedProviders.find(
+                  (verifiedProvider) =>
+                    verifiedProvider.status === "error" && verifiedProvider.message,
+                )?.message
+              : undefined;
             const stillOutdated =
               targetVersion === undefined &&
               verifiedProviders.some((verifiedProvider) => isOutdatedProvider(verifiedProvider));
@@ -629,7 +635,9 @@ export const make = Effect.fn("ProviderMaintenanceRunner.make")(function* () {
                 startedAt,
                 finishedAt,
                 message: couldNotVerify
-                  ? "Update command completed, but Tempo could not verify the provider version."
+                  ? verificationFailure
+                    ? `Update command completed, but Tempo could not verify the provider version. ${verificationFailure}`
+                    : "Update command completed, but Tempo could not verify the provider version."
                   : stillOutdated
                     ? "Update command completed, but Tempo still detects an outdated provider version."
                     : needsOpenCodeServerRestart(verifiedProviders)
