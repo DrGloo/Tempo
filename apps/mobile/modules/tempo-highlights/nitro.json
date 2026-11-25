@@ -12,7 +12,7 @@
     "TempoHighlights": {
       "all": {
         "language": "c++",
-        "implementationClassName": "HybridT3Highlights"
+        "implementationClassName": "HybridTempoHighlights"
       }
     }
   },

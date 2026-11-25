@@ -15,7 +15,7 @@ import { splitsSurrogatePair } from "@drgloo/shared/assistantCitations";
 import * as HostProcess from "@drgloo/shared/HostProcess";
 import { fromLenientJson } from "@drgloo/shared/schemaJson";
 import { TEMPO_PROJECT_FILE_NAME } from "@drgloo/contracts";
-import { parseT3ProjectFile } from "@drgloo/shared/tempoProjectFile";
+import { parseTempoProjectFile } from "@drgloo/shared/tempoProjectFile";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -285,7 +285,7 @@ export const discoverFolders = Effect.fn("WorkspaceFolders.discover")(function* 
   const { realPath, ownsHistory } = yield* folderProbes;
   const root = path.resolve(expandHomePath(workspaceRoot.trim(), yield* HostProcess.HomeDirectory));
   const ignored = (
-    parseT3ProjectFile(
+    parseTempoProjectFile(
       yield* fileSystem
         .readFileString(path.join(root, TEMPO_PROJECT_FILE_NAME))
         .pipe(Effect.orElseSucceed(() => "")),

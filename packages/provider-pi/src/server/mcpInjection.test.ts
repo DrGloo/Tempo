@@ -15,7 +15,7 @@ import * as NodeFS from "effect/FileSystem";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   buildPiRpcLaunch,
-  materializePiT3McpExtension,
+  materializePiTempoMcpExtension,
   resolvePiLaunchArgs,
 } from "./mcpInjection.ts";
 import { PI_TEMPO_MCP_EXTENSION_SOURCE } from "./mcpExtensionSource.ts";
@@ -69,7 +69,10 @@ describe("pi Tempo MCP injection", () => {
     assert.equal(launch.env[TEMPO_MCP_URL_ENV], "http://127.0.0.1:43123/mcp");
     assert.equal(launch.env[TEMPO_MCP_BEARER_ENV], "secret-pi-token");
     assert.equal(launch.env[TEMPO_PI_RUNTIME_MODE_ENV], "approval-required");
-    assert.equal(launch.env[TEMPO_PI_MCP_EXTENSION_PATH_ENV], "/tmp/cache/pi-tempo-mcp-extension.ts");
+    assert.equal(
+      launch.env[TEMPO_PI_MCP_EXTENSION_PATH_ENV],
+      "/tmp/cache/pi-tempo-mcp-extension.ts",
+    );
 
     const permissionOnly = buildPiRpcLaunch({
       launchArgs: [],
@@ -157,7 +160,7 @@ describe("pi Tempo MCP injection", () => {
   });
 });
 
-describe("materializePiT3McpExtension", () => {
+describe("materializePiTempoMcpExtension", () => {
   // A pi launch concurrent with the materialize reads the extension file from
   // disk; a truncate-then-write exposes an empty or partial file mid-write and
   // the launch loads a broken extension.
@@ -175,7 +178,10 @@ describe("materializePiT3McpExtension", () => {
               .remove(path.join(directory, "pi-tempo-mcp-extension.ts"), { force: true })
               .pipe(Effect.ignore);
             yield* Effect.all(
-              [materializePiT3McpExtension(directory), materializePiT3McpExtension(directory)],
+              [
+                materializePiTempoMcpExtension(directory),
+                materializePiTempoMcpExtension(directory),
+              ],
               { concurrency: "unbounded" },
             );
           }

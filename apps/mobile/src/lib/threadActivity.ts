@@ -38,11 +38,11 @@ import {
 } from "@drgloo/client-runtime/work-log/presentation";
 import type { ToolCallVisibility } from "@drgloo/contracts/settings";
 import {
-  resolveT3McpToolDefinition,
+  resolveTempoMcpToolDefinition,
   type TempoMcpToolLogo,
   type TempoMcpToolPresentation,
 } from "@drgloo/shared/tempoMcpToolPresentation";
-import { resolveT3McpToolPresentation } from "@drgloo/shared/tempoMcpToolPresentationCopy";
+import { resolveTempoMcpToolPresentation } from "@drgloo/shared/tempoMcpToolPresentationCopy";
 import type {
   ChatAttachment,
   MessageId,
@@ -636,8 +636,8 @@ function itemToolPresentation(
     return null;
   }
   return (
-    resolveT3McpToolPresentation(item.toolName, item.input, resolve) ??
-    resolveT3McpToolPresentation(item.title, item.input, resolve)
+    resolveTempoMcpToolPresentation(item.toolName, item.input, resolve) ??
+    resolveTempoMcpToolPresentation(item.title, item.input, resolve)
   );
 }
 
@@ -1018,7 +1018,7 @@ function groupAdjacentActivities(
         item.type === "dynamic_tool" &&
         item.runId !== null &&
         (item.status === "running" || item.status === "completed") &&
-        resolveT3McpToolDefinition(item.toolName)?.summaryAction === "delegate" &&
+        resolveTempoMcpToolDefinition(item.toolName)?.summaryAction === "delegate" &&
         !workEntryDisplayIndicatesToolFailure(entry.activity.workEntry)
       ) {
         const output = compactDynamicToolOutput(item.output);

@@ -11,8 +11,8 @@ import {
 } from "@drgloo/contracts";
 import type { ToolCallVisibility } from "@drgloo/contracts/settings";
 import {
-  resolveT3McpSummaryAction,
-  resolveT3McpToolDefinition,
+  resolveTempoMcpSummaryAction,
+  resolveTempoMcpToolDefinition,
   type TempoMcpToolDefinition,
   type TempoMcpToolSummaryAction,
 } from "@drgloo/shared/tempoMcpToolPresentation";
@@ -25,7 +25,7 @@ import { classifyToolActivity } from "@drgloo/shared/toolActivity";
 import { toolOutputIndicatesFailure } from "@drgloo/shared/toolOutput";
 
 import {
-  summarizeT3ToolCalls,
+  summarizeTempoToolCalls,
   tempoToolResultIndicatesFailure,
   type TempoToolSummaryCall,
 } from "@drgloo/client-runtime/tempoToolSummary";
@@ -148,7 +148,7 @@ function workEntryToolName(
     return `${data.server}.${data.tool}`;
   }
   if (typeof data?.toolName === "string") return data.toolName;
-  return resolveT3McpToolDefinition(entry.toolTitle) ? entry.toolTitle : entry.label;
+  return resolveTempoMcpToolDefinition(entry.toolTitle) ? entry.toolTitle : entry.label;
 }
 
 function workEntryToolInput(
@@ -181,7 +181,7 @@ function tempoToolStatusKey(status: string | undefined) {
     : "other";
 }
 
-function resolveT3McpToolPresentation(
+function resolveTempoMcpToolPresentation(
   definition: TempoMcpToolDefinition | null,
   status: string | undefined,
   data: unknown,
@@ -300,12 +300,12 @@ export function resolveWorkEntryToolPresentation(
   fallbackStatus?: "inProgress" | "completed",
   resolve: MFunctionType = mFallback,
 ) {
-  const definition = resolveT3McpToolDefinition(
+  const definition = resolveTempoMcpToolDefinition(
     workEntryToolName(entry),
     workEntryToolInput(entry),
   );
   const status = entry.toolLifecycleStatus ?? fallbackStatus;
-  return resolveT3McpToolPresentation(
+  return resolveTempoMcpToolPresentation(
     definition,
     definition && tempoToolResultIndicatesFailure(workEntryToolOutput(entry)) ? "failed" : status,
     entry.toolData,
@@ -342,7 +342,7 @@ function workEntryIndicatesToolFailureFromOutput(
   // "that exit code 2 is expected" as a failed tool.
   if (!workLogEntryIsToolLike(entry) || entry.itemType === "reasoning") return false;
   if (
-    resolveT3McpToolDefinition(workEntryToolName(entry)) &&
+    resolveTempoMcpToolDefinition(workEntryToolName(entry)) &&
     tempoToolResultIndicatesFailure(workEntryToolOutput(entry))
   ) {
     return true;
@@ -747,7 +747,7 @@ export function summarizeToolGroup(
   >();
   const sources = new Map<string, ToolActivitySource>();
   for (const entry of entries) {
-    const tempoAction = resolveT3McpSummaryAction(
+    const tempoAction = resolveTempoMcpSummaryAction(
       workEntryToolName(entry),
       tempoToolSummaryCall(entry).input,
     );
@@ -766,7 +766,7 @@ export function summarizeToolGroup(
     count: group.entries.length,
     priority: summaryActionPriority(action),
     ...(group.tempoAction
-      ? summarizeT3ToolCalls(group.tempoAction, group.entries.map(tempoToolSummaryCall), resolve)
+      ? summarizeTempoToolCalls(group.tempoAction, group.entries.map(tempoToolSummaryCall), resolve)
       : {
           label: toolGroupActionLabel(
             group.action,
@@ -800,7 +800,7 @@ export function summarizeToolGroup(
   const sourcedCount = entries.filter(
     (entry) =>
       entry.toolSource !== undefined &&
-      resolveT3McpToolDefinition(workEntryToolName(entry)) === null,
+      resolveTempoMcpToolDefinition(workEntryToolName(entry)) === null,
   ).length;
   const remainingCount =
     entries.length - sourcedCount - selected.reduce((count, group) => count + group.count, 0);

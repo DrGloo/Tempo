@@ -4,7 +4,7 @@ import type { EnvironmentProject } from "@drgloo/client-runtime/state/shell";
 import type { ProjectReadFileResult } from "@drgloo/contracts";
 import { DEFAULT_SERVER_SETTINGS, TEMPO_PROJECT_FILE_NAME } from "@drgloo/contracts";
 import { resolveNewThreadEnvMode, resolveProjectSettings } from "@drgloo/shared/projectSettings";
-import { parseT3ProjectFile } from "@drgloo/shared/tempoProjectFile";
+import { parseTempoProjectFile } from "@drgloo/shared/tempoProjectFile";
 
 import { m } from "../../i18n/messages";
 import { useEnvironmentServerConfig } from "../../state/entities";
@@ -53,9 +53,11 @@ export function useNewTaskProjectDefaults(project: EnvironmentProject | null) {
   );
   const tempoProjectFileData = tempoProjectFileQuery.data as ProjectReadFileResult | null;
   const tempoProjectFile =
-    tempoProjectFileData === null || tempoProjectFileData.exists === false || tempoProjectFileData.truncated
+    tempoProjectFileData === null ||
+    tempoProjectFileData.exists === false ||
+    tempoProjectFileData.truncated
       ? null
-      : parseT3ProjectFile(tempoProjectFileData.contents);
+      : parseTempoProjectFile(tempoProjectFileData.contents);
   const projectSettings = resolveProjectSettings(
     serverConfig?.settings ?? DEFAULT_SERVER_SETTINGS,
     project?.id ?? null,

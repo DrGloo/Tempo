@@ -100,7 +100,7 @@ export async function loadMcpBridge(
       "async function",
     ),
   );
-  await NodeVM.runInNewContext(`${source}\nt3McpExtension(pi)`, {
+  await NodeVM.runInNewContext(`${source}\ntempoMcpExtension(pi)`, {
     process: {
       env: {
         TEMPO_MCP_URL: "http://fixture.invalid/mcp",

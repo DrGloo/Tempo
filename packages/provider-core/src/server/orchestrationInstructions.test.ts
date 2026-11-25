@@ -47,7 +47,7 @@ describe("Tempo device instructions", () => {
     const firstRun = (hasDeviceTools: boolean) =>
       tempoOrchestrationPrompt({
         prompt: "Check the login screen.",
-        hasT3Mcp: true,
+        hasTempoMcp: true,
         hasDeviceTools,
         orchestrationDelivered: false,
         deviceInstructionsDelivered: false,
@@ -58,7 +58,7 @@ describe("Tempo device instructions", () => {
     const laterRun = (deviceInstructionsDelivered: boolean) =>
       tempoOrchestrationPrompt({
         prompt: "Check the login screen.",
-        hasT3Mcp: true,
+        hasTempoMcp: true,
         hasDeviceTools: true,
         orchestrationDelivered: true,
         deviceInstructionsDelivered,
@@ -71,7 +71,7 @@ describe("Tempo device instructions", () => {
     const providerRun = (providerInstructionsDelivered: boolean) =>
       tempoOrchestrationPrompt({
         prompt: "Check the login screen.",
-        hasT3Mcp: true,
+        hasTempoMcp: true,
         hasDeviceTools: false,
         orchestrationDelivered: true,
         deviceInstructionsDelivered: false,
@@ -84,7 +84,7 @@ describe("Tempo device instructions", () => {
   });
 
   it("reach ACP agents again when device access changes mid-thread", () => {
-    const state = { interactionMode: "default", hasT3Mcp: true, hasDeviceTools: false } as const;
+    const state = { interactionMode: "default", hasTempoMcp: true, hasDeviceTools: false } as const;
     const withDevices = tempoAcpPromptWithInstructions({
       prompt: "Check the login screen.",
       state: { ...state, hasDeviceTools: true },

@@ -358,7 +358,7 @@ export function createManagedRelayQueryManager(
           const relay = yield* ManagedRelay.ManagedRelayClient;
           return yield* observe(
             { ...base, stage: "relay-request" },
-            relay.getT3ChatLink({ clerkToken }),
+            relay.getTempoChatLink({ clerkToken }),
           );
         }),
       )
@@ -379,7 +379,7 @@ export function createManagedRelayQueryManager(
     refreshDevices(registry: AtomRegistry.AtomRegistry, accountId: string): void {
       registry.refresh(devicesAtom(accountId));
     },
-    refreshT3ChatLink(registry: AtomRegistry.AtomRegistry, accountId: string): void {
+    refreshTempoChatLink(registry: AtomRegistry.AtomRegistry, accountId: string): void {
       registry.refresh(tempoChatLinkAtom(accountId));
     },
   };

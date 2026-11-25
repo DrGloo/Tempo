@@ -33,7 +33,7 @@ target_sources(
   # Autolinking Setup
   ../nitrogen/generated/android/tempohighlightsOnLoad.cpp
   # Shared Nitrogen C++ sources
-  ../nitrogen/generated/shared/c++/HybridT3HighlightsSpec.cpp
+  ../nitrogen/generated/shared/c++/HybridTempoHighlightsSpec.cpp
   # Android-specific Nitrogen C++ sources
   
 )

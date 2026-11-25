@@ -42,7 +42,7 @@ import * as HostProcess from "@drgloo/shared/HostProcess";
 import { compactTraceAttributes } from "@drgloo/shared/observability";
 import { decodeJsonResult } from "@drgloo/shared/schemaJson";
 import { resolveSpawnCommand, runsGitWithoutConsole } from "@drgloo/shared/shell";
-import { parseT3ProjectFile } from "@drgloo/shared/tempoProjectFile";
+import { parseTempoProjectFile } from "@drgloo/shared/tempoProjectFile";
 import { resolveProjectFileBackedSetting } from "@drgloo/shared/projectSettings";
 import { gitCommandDuration, gitCommandsTotal, withMetrics } from "../observability/Metrics.ts";
 import * as GitVcsDriver from "./GitVcsDriver.ts";
@@ -5777,9 +5777,12 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       { allowNonZeroExit: true },
     );
     if (projectFile.exitCode !== 0) return null;
-    const file = parseT3ProjectFile(projectFile.stdout);
+    const file = parseTempoProjectFile(projectFile.stdout);
     if (file === null) {
-      yield* Effect.logWarning("tempo.json is invalid; checking out the full worktree", { cwd, ref });
+      yield* Effect.logWarning("tempo.json is invalid; checking out the full worktree", {
+        cwd,
+        ref,
+      });
       return null;
     }
     if (file.worktreeSparsePatternsPath === undefined) return null;
@@ -6167,11 +6170,14 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
               ).pipe(
                 Effect.flatMap((result) => {
                   if (result.exitCode !== 0) return Effect.succeed(null);
-                  const file = parseT3ProjectFile(result.stdout);
+                  const file = parseTempoProjectFile(result.stdout);
                   return file === null
-                    ? Effect.logWarning("tempo.json is invalid; initializing submodules recursively", {
-                        worktreePath,
-                      }).pipe(Effect.as(null))
+                    ? Effect.logWarning(
+                        "tempo.json is invalid; initializing submodules recursively",
+                        {
+                          worktreePath,
+                        },
+                      ).pipe(Effect.as(null))
                     : Effect.succeed(file);
                 }),
                 Effect.orElseSucceed(() => null),

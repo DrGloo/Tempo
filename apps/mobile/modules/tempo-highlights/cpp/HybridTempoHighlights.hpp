@@ -1,12 +1,12 @@
 #pragma once
 
-#include "HybridT3HighlightsSpec.hpp"
+#include "HybridTempoHighlightsSpec.hpp"
 
 namespace margelo::nitro::tempohighlights {
 
-class HybridT3Highlights : public HybridT3HighlightsSpec {
+class HybridTempoHighlights : public HybridTempoHighlightsSpec {
 public:
-  HybridT3Highlights() : HybridObject(TAG) {}
+  HybridTempoHighlights() : HybridObject(TAG) {}
 
   std::optional<std::shared_ptr<ArrayBuffer>> tokenize(SourceText source,
                                                        double language) override;
