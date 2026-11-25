@@ -904,6 +904,7 @@ function withConfiguredWorkspaceWrite(
   configured: CodexSchema.V2ConfigReadResponse__SandboxWorkspaceWrite | undefined,
 ): CodexSchema.V2TurnStartParams__SandboxPolicy {
   if (policy.type !== "workspaceWrite" || configured === undefined) return policy;
+  const writableRoots = configured.writable_roots ?? [];
   return {
     ...policy,
     ...(configured.network_access === undefined
@@ -915,9 +916,22 @@ function withConfiguredWorkspaceWrite(
     ...(configured.exclude_tmpdir_env_var === undefined
       ? {}
       : { excludeTmpdirEnvVar: configured.exclude_tmpdir_env_var }),
-    ...(configured.writable_roots === undefined || configured.writable_roots.length === 0
-      ? {}
-      : { writableRoots: configured.writable_roots }),
+    ...(writableRoots.length === 0 ? {} : { writableRoots }),
+  };
+}
+
+// turn/start takes only absolute roots; a relative one would fail the whole turn.
+function absoluteWritableRoots(
+  path: Path.Path,
+  configured: CodexSchema.V2ConfigReadResponse__SandboxWorkspaceWrite,
+  cwd: string | null | undefined,
+): CodexSchema.V2ConfigReadResponse__SandboxWorkspaceWrite {
+  if (configured.writable_roots === undefined) return configured;
+  return {
+    ...configured,
+    writable_roots: configured.writable_roots.flatMap((root) =>
+      path.isAbsolute(root) ? [root] : cwd == null ? [] : [path.resolve(cwd, root)],
+    ),
   };
 }
 
@@ -2141,6 +2155,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
   adapterOptions: CodexAdapterV2Options,
 ) {
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+  const path = yield* Path.Path;
   const readMcpSession = (threadId: ThreadId | null) =>
     threadId === null ? Effect.undefined : mcpSessions.read(threadId);
   const { clientFactory, digest, fileSystem, idAllocator, serverConfig } = adapterOptions;
@@ -8079,7 +8094,13 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 : { configuredReasoningSummary: configured.reasoningSummary }),
               ...(configured?.workspaceWrite === undefined
                 ? {}
-                : { configuredWorkspaceWrite: configured.workspaceWrite }),
+                : {
+                    configuredWorkspaceWrite: absoluteWritableRoots(
+                      path,
+                      configured.workspaceWrite,
+                      turnInput.runtimePolicy.cwd,
+                    ),
+                  }),
             });
             yield* Ref.update(pendingRootTurns, (current) => {
               const updated = new Map(current);
