@@ -71,8 +71,10 @@ export function buildGrokAcpSpawnInput(input: {
     cwd: input.cwd,
     env: {
       ...input.environment,
-      // Thread variables such as TEMPO_THREAD_ID; Grok's own MCP servers inherit them from here.
-      ...input.processEnvironment,
+      // Only the thread id: Grok's MCP servers inherit this env, and the rest carries Tempo's MCP bearer.
+      ...(input.processEnvironment?.TEMPO_THREAD_ID === undefined
+        ? {}
+        : { TEMPO_THREAD_ID: input.processEnvironment.TEMPO_THREAD_ID }),
       [GROK_OAUTH2_REFERRER_ENV]: TEMPO_OAUTH_REFERRER,
     },
   };

@@ -25,18 +25,26 @@ describe("grokAcpSpawnArgs", () => {
 });
 
 describe("buildGrokAcpSpawnInput", () => {
-  it("gives the Grok process, and the MCP servers it starts, the thread's variables", () => {
+  it("gives the Grok process, and the MCP servers it starts, only the thread id", () => {
     const spawn = buildGrokAcpSpawnInput({
       grokSettings: null,
       cwd: "/repo",
       environment: { GROK_API_KEY: "key" },
-      processEnvironment: { TEMPO_THREAD_ID: "thread-1", GROK_OAUTH2_REFERRER: "other" },
+      processEnvironment: {
+        TEMPO_THREAD_ID: "thread-1",
+        GROK_OAUTH2_REFERRER: "other",
+        TEMPO_ACP_MCP_ENDPOINT: "http://127.0.0.1:1234/mcp",
+        TEMPO_ACP_MCP_AUTHORIZATION: "Bearer secret",
+        TEMPO_ACP_MCP_NODE: "/usr/bin/node",
+      },
     });
     expect(spawn.env).toEqual({
       GROK_API_KEY: "key",
       TEMPO_THREAD_ID: "thread-1",
       GROK_OAUTH2_REFERRER: "tempo",
     });
+    expect(spawn.env).not.toHaveProperty("TEMPO_ACP_MCP_AUTHORIZATION");
+    expect(spawn.env).not.toHaveProperty("TEMPO_ACP_MCP_ENDPOINT");
   });
 });
 
