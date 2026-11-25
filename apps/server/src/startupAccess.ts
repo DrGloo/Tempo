@@ -5,6 +5,7 @@ import * as NodeOS from "node:os";
 
 import {
   formatHostForUrl,
+  isBenchmarkingHost,
   isPrivateNetworkHost,
   isSharedAddressSpaceHost,
   isWildcardHost,
@@ -167,6 +168,7 @@ const resolveHeadlessConnectionHost = (
     (entry) =>
       !entry.internal &&
       isIpv4Family(entry.family) &&
+      !isBenchmarkingHost(entry.address) &&
       (!privateNetworkOnly ||
         (isPrivateNetworkAddress(entry.address) &&
           !(platform === "win32" && WINDOWS_HOST_ADAPTER_MAC.test(entry.mac)))),

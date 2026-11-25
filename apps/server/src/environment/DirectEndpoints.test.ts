@@ -120,6 +120,20 @@ describe("resolveBoundEndpoints", () => {
     ]);
   });
 
+  it("skips VPN tunnels numbered from the 198.18.0.0/15 benchmarking range", () => {
+    expect(
+      resolveBoundEndpoints({
+        platform: "darwin",
+        host: "0.0.0.0",
+        port: 3773,
+        interfaces: { ...INTERFACES, utun40: vpnInterface("198.19.2.2") },
+      }),
+    ).toEqual([
+      { kind: "lan", httpBaseUrl: "http://192.168.1.10:3773/" },
+      { kind: "tailnet", httpBaseUrl: "http://100.101.102.103:3773/" },
+    ]);
+  });
+
   it("skips container and VM networks, which only this machine reaches", () => {
     const interfaces = {
       ...INTERFACES,
