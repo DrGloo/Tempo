@@ -14314,6 +14314,78 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     ),
   );
 
+  // regression: upstream #13978 an artifact's live-update watcher was listed as a working agent
+  it.effect("tracks Claude live-update watchers as monitors, not subagents", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeWakeHarness;
+      const now = yield* DateTime.now;
+      const watcher = {
+        task_id: "artifact-watch",
+        task_type: "monitor_ws",
+        ambient: true,
+        description:
+          "live updates for artifact https://claude.ai/artifact/abc (auto-armed on publish)",
+      };
+      yield* harness.runtime.startTurn(
+        makeClaudeTestTurnInput({
+          threadId: harness.threadId,
+          providerThread: harness.providerThread,
+          now,
+          attemptId: RunAttemptId.make("attempt-claude-artifact-watch"),
+          text: "Publish the artifact.",
+          attachments: [],
+        }),
+      );
+      yield* Queue.offer(
+        harness.sdkMessages,
+        claudeSdkFrame({
+          type: "system",
+          subtype: "task_started",
+          ...watcher,
+          uuid: "00000000-0000-4000-8000-000000000401",
+          session_id: WAKE_NATIVE_SESSION,
+        }),
+      );
+      yield* Queue.offer(
+        harness.sdkMessages,
+        claudeSdkFrame({
+          type: "system",
+          subtype: "background_tasks_changed",
+          tasks: [
+            watcher,
+            { task_id: WAKE_TASK_ID, task_type: "local_bash", description: "Audit" },
+          ],
+          uuid: "00000000-0000-4000-8000-000000000402",
+          session_id: WAKE_NATIVE_SESSION,
+        }),
+      );
+      while (true) {
+        const { providerThread } = yield* Queue.take(harness.providerThreadReceipts);
+        const tasks = providerThread.pendingBackgroundTasks ?? [];
+        if (!tasks.some((task) => task.taskId === WAKE_TASK_ID)) continue;
+        assert.deepStrictEqual(
+          tasks.map((task) => [task.taskId, task.kind]),
+          [
+            ["artifact-watch", "monitor"],
+            [WAKE_TASK_ID, "command"],
+          ],
+        );
+        break;
+      }
+      yield* Queue.offer(harness.sdkMessages, turnOneResult);
+      yield* Queue.take(harness.terminalReceipts);
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+
   it.effect("keeps a running Claude monitor typed after many newer monitors end", () =>
     Effect.gen(function* () {
       const harness = yield* makeWakeHarness;
