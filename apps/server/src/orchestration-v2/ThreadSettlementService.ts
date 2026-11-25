@@ -47,6 +47,8 @@ import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import { QUIET_AFTER_MS, QUIET_SYNC_INTERVAL_MS } from "./PullRequestSyncReactor.ts";
 import { logSweepFailure } from "./sourceControlRateLimitPause.ts";
+import { releaseThreadDevices } from "./ResourceCleanupService.ts";
+import * as DeviceService from "../device/DeviceService.ts";
 
 export interface SettlementPullRequest {
   readonly state: "open" | "closed" | "merged";
@@ -380,6 +382,7 @@ export const make = Effect.gen(function* () {
     quietOpenReadAt.clear();
   });
   const terminals = yield* TerminalManager.TerminalManager;
+  const devices = yield* DeviceService.DeviceService;
   const projectScripts = yield* ProjectSetupScriptRunner.ProjectSetupScriptRunner;
   // Repeated thread.settled retains settledAt; run the action only once per settlement.
   const settleActionRunAt = new Map<ThreadId, number>();
@@ -821,6 +824,12 @@ export const make = Effect.gen(function* () {
       const settled = yield* projections.getThread(threadId);
       if (settled.deletedAt !== null || settled.settledOverride !== "settled") return;
       yield* terminals.closeOnSettle({ threadId });
+      // A settled thread is done; its device claims would block other threads until unsettled.
+      yield* releaseThreadDevices(devices, threadId).pipe(
+        Effect.catch((cause) =>
+          Effect.logWarning("releasing a settled thread's devices failed", { threadId, cause }),
+        ),
+      );
       const worktreePath = settled.worktreePath;
       if (worktreePath === null) return;
       if (!(yield* fileSystem.exists(worktreePath))) {
