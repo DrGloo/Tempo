@@ -207,8 +207,7 @@ function sandboxPolicyOnlySetsNetwork(contents: string): boolean {
     Option.isSome(policy) &&
     Object.entries(policy.value).every(
       ([key, value]) =>
-        NETWORK_ONLY_SANDBOX_KEYS.has(key) ||
-        (key === "type" && (value === "workspace_readwrite" || value === "workspace_readonly")),
+        NETWORK_ONLY_SANDBOX_KEYS.has(key) || (key === "type" && value === "workspace_readonly"),
     )
   );
 }
