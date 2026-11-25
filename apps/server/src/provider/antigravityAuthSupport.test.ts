@@ -800,7 +800,8 @@ it.layer(NodeServices.layer)("Antigravity profile preparation", (it) => {
     }),
   );
 
-  const preflightHelper = (exitDelay: Effect.Effect<void>) => {
+  const preflightMarkerLine = `${ANTIGRAVITY_AUTH_BROWSER_MARKER}"https://example.invalid/tempo-antigravity-browser-preflight"\n`;
+  const preflightHelper = (exitDelay: Effect.Effect<void>, stderrText = preflightMarkerLine) => {
     const spawns = { count: 0 };
     const started = Deferred.makeUnsafe<void>();
     const spawner = ChildProcessSpawner.make(() =>
@@ -817,11 +818,7 @@ it.layer(NodeServices.layer)("Antigravity profile preparation", (it) => {
           unref: Effect.succeed(Effect.void),
           stdin: Sink.drain,
           stdout: Stream.empty,
-          stderr: Stream.encodeText(
-            Stream.make(
-              `${ANTIGRAVITY_AUTH_BROWSER_MARKER}"https://example.invalid/tempo-antigravity-browser-preflight"\n`,
-            ),
-          ),
+          stderr: Stream.encodeText(Stream.make(stderrText)),
           all: Stream.empty,
           getInputFd: () => Sink.drain,
           getOutputFd: () => Stream.empty,
@@ -884,6 +881,28 @@ it.layer(NodeServices.layer)("Antigravity profile preparation", (it) => {
       const recovered = preflightHelper(Effect.void);
       yield* prepareWithHelper("/fake/hung-node", recovered.spawner);
       expect(recovered.spawns.count).toBe(1);
+    }),
+  );
+
+  it.effect("accepts Node runtime warnings around the browser preflight marker", () =>
+    Effect.gen(function* () {
+      const warning = "(node:42) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental\n";
+      const helper = preflightHelper(Effect.void, `${preflightMarkerLine}${warning}`);
+      yield* prepareWithHelper("/fake/proxy-node", helper.spawner);
+      expect(helper.spawns.count).toBe(1);
+    }),
+  );
+
+  it.effect("rejects a browser preflight whose marker names another URL", () =>
+    Effect.gen(function* () {
+      const helper = preflightHelper(
+        Effect.void,
+        `${ANTIGRAVITY_AUTH_BROWSER_MARKER}"https://example.com"\n`,
+      );
+      const result = yield* prepareWithHelper("/fake/wrong-node", helper.spawner).pipe(
+        Effect.result,
+      );
+      expect(Result.isFailure(result)).toBe(true);
     }),
   );
 
