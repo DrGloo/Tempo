@@ -22,6 +22,7 @@ import {
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ShellSnapshot,
   type OrchestrationV2ThreadShell,
+  type DeviceSession,
   type PullRequestSummary,
   type ServerSettings as ContractServerSettings,
   type ServerSettingsPatch,
@@ -49,6 +50,7 @@ import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import * as ServerActivation from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
+import * as DeviceService from "../device/DeviceService.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
@@ -638,6 +640,7 @@ interface HarnessOptions {
   readonly hasActiveSubprocess?: (input: { readonly threadId: string }) => Effect.Effect<boolean>;
   readonly currentThreads?: ReadonlyArray<OrchestrationV2AppThread>;
   readonly projections?: ProjectionStore.ProjectionStoreV2Shape;
+  readonly deviceSessions?: ReadonlyArray<DeviceSession>;
 }
 
 const makeHarness = Effect.fn("makeThreadSettlementHarness")(function* (options: HarnessOptions) {
@@ -669,6 +672,13 @@ const makeHarness = Effect.fn("makeThreadSettlementHarness")(function* (options:
   const closedIdle = yield* Queue.unbounded<{ readonly threadId: string }>();
   const scriptRuns =
     yield* Queue.unbounded<ProjectSetupScriptRunner.ProjectSetupScriptRunnerInput>();
+  const deviceCloses = yield* Ref.make<
+    ReadonlyArray<{
+      readonly threadId: string;
+      readonly hostId: string | undefined;
+      readonly deviceId: string | undefined;
+    }>
+  >([]);
 
   const updateSettings = (patch: ServerSettingsPatch) =>
     Effect.gen(function* () {
@@ -787,6 +797,14 @@ const makeHarness = Effect.fn("makeThreadSettlementHarness")(function* (options:
         Queue.offer(closedIdle, input).pipe(Effect.andThen(options.onCloseIdle?.() ?? Effect.void)),
       hasActiveSubprocess: (input) => options.hasActiveSubprocess?.(input) ?? Effect.succeed(false),
     }),
+    Layer.mock(DeviceService.DeviceService)({
+      sessionsForThread: (threadId) =>
+        Effect.succeed(
+          (options.deviceSessions ?? []).filter((session) => session.threadId === threadId),
+        ),
+      close: ({ threadId, hostId, deviceId }) =>
+        Ref.update(deviceCloses, (closes) => [...closes, { threadId, hostId, deviceId }]),
+    }),
     Layer.mock(ProjectSetupScriptRunner.ProjectSetupScriptRunner)({
       runForThread: (input) =>
         Queue.offer(scriptRuns, input).pipe(
@@ -839,6 +857,7 @@ const makeHarness = Effect.fn("makeThreadSettlementHarness")(function* (options:
     invalidatedCwds,
     closedIdle,
     scriptRuns,
+    deviceCloses,
     observedEvents,
     publishEvent: (event: OrchestrationV2DomainEvent) => PubSub.publish(domainEvents, event),
     updateSettings,
@@ -2569,6 +2588,41 @@ describe("ThreadSettlementServiceV2 terminals", () => {
         assert.deepStrictEqual(yield* Queue.take(fixture.closedIdle), { threadId: shared.id });
         assert.deepStrictEqual(yield* Queue.take(fixture.closedIdle), { threadId: own.id });
         assert.strictEqual((yield* Queue.take(fixture.scriptRuns)).threadId, own.id);
+      }).pipe(Effect.provide(fixture.layer));
+    }),
+  );
+
+  it.effect("releases a settled thread's device claims and leaves other threads' alone", () =>
+    Effect.gen(function* () {
+      const settled = appThread("device-holder", "settled", "/worktrees/device-holder");
+      const other = appThread("device-other", null);
+      const session = (threadId: ThreadId, deviceId: string): DeviceSession => ({
+        threadId,
+        hostId: "local" as DeviceSession["hostId"],
+        deviceId: deviceId as DeviceSession["deviceId"],
+        platform: "android",
+        openedAt: NOW,
+      });
+      const fixture = yield* makeHarness({
+        snapshot: makeSnapshot([]),
+        currentThreads: [settled, other],
+        existingWorktreePaths: ["/worktrees/device-holder"],
+        deviceSessions: [
+          session(settled.id, "emulator-5554"),
+          session(settled.id, "emulator-5556"),
+          session(other.id, "emulator-5558"),
+        ],
+      });
+
+      yield* Effect.gen(function* () {
+        const service = yield* ThreadSettlementService.ThreadSettlementServiceV2;
+        yield* startHarness(service, fixture.activation, fixture.snapshotReads);
+        yield* fixture.publishEvent(settledEvent(settled));
+        assert.strictEqual((yield* Queue.take(fixture.scriptRuns)).threadId, settled.id);
+        assert.deepStrictEqual(yield* Ref.get(fixture.deviceCloses), [
+          { threadId: settled.id, hostId: "local", deviceId: "emulator-5554" },
+          { threadId: settled.id, hostId: "local", deviceId: "emulator-5556" },
+        ]);
       }).pipe(Effect.provide(fixture.layer));
     }),
   );

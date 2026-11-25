@@ -23,6 +23,22 @@ export class ResourceCleanupError extends Schema.TaggedError<ResourceCleanupErro
   },
 ) {}
 
+/** Releases every device claim the thread holds, as `device_close` does; the devices stay booted. */
+export const releaseThreadDevices = Effect.fn("ResourceCleanupService.releaseThreadDevices")(
+  function* (devices: DeviceService.DeviceService["Service"], threadId: ThreadId) {
+    // One close per session, so a reconnecting host does not keep the other hosts' claims.
+    const sessions = yield* devices.sessionsForThread(threadId);
+    const [, failures] = yield* Effect.partition(
+      sessions,
+      (session) => devices.close({ threadId, hostId: session.hostId, deviceId: session.deviceId }),
+      { concurrency: 1 },
+    );
+    const [failure] = failures;
+    if (failure !== undefined)
+      return yield* new ResourceCleanupError({ operation: "device", threadId, cause: failure });
+  },
+);
+
 export class ResourceCleanupService extends Context.Reference<{
   readonly cleanupScheduledTasks: (threadId: ThreadId) => Effect.Effect<void, ResourceCleanupError>;
   readonly cleanupTerminals: (threadId: string) => Effect.Effect<void, ResourceCleanupError>;
@@ -86,21 +102,9 @@ export const layer = Layer.effect(
             ),
           );
       }),
-      cleanupDevices: Effect.fn("ResourceCleanupService.cleanupDevices")(function* (
-        threadId: ThreadId,
-      ) {
-        // One close per session, so a reconnecting host does not keep the other hosts' claims.
-        const sessions = yield* devices.sessionsForThread(threadId);
-        const [, failures] = yield* Effect.partition(
-          sessions,
-          (session) =>
-            devices.close({ threadId, hostId: session.hostId, deviceId: session.deviceId }),
-          { concurrency: 1 },
-        );
-        const [failure] = failures;
-        if (failure !== undefined)
-          return yield* new ResourceCleanupError({ operation: "device", threadId, cause: failure });
-      }),
+      cleanupDevices: Effect.fn("ResourceCleanupService.cleanupDevices")((threadId: ThreadId) =>
+        releaseThreadDevices(devices, threadId),
+      ),
       cleanupAttachments: Effect.fn("ResourceCleanupService.cleanupAttachments")(function (
         attachmentIds: ReadonlyArray<string>,
       ) {
