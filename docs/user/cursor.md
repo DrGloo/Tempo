@@ -28,6 +28,11 @@ messages such as "MCP authentication is not supported in local SDK runs" or that
 does not support dynamic client registration. After you add or change skills, plugins, or MCP
 servers, or after a successful CLI login, use **Restart agent session**.
 
+Tempo lists the skills of every plugin installed under `~/.cursor/plugins`, whether or not the plugin
+is enabled in Cursor, so a listed skill can belong to a plugin Cursor will not load. For a
+marketplace plugin's skill marked `disable-model-invocation`, Tempo passes only `/skill-name` to
+Cursor rather than the skill's instructions, so it works only while Cursor loads that plugin.
+
 ## Sign in
 
 Choose **Sign in**, then open the sign-in page and complete it in your browser. Tempo

@@ -3190,7 +3190,7 @@ describe("CursorAdapterV2", () => {
     };
 
     assert.deepEqual(cursorMcpServers(mcpSession), {
-      "tempo": {
+      tempo: {
         type: "http",
         url: "http://127.0.0.1:43123/mcp",
         headers: {
@@ -3546,6 +3546,22 @@ describe("CursorAdapterV2", () => {
           path.join(userOnlySkill, "SKILL.md"),
           "---\nname: grill-me\ndescription: Grill the plan.\ndisable-model-invocation: true\n---\nAsk one question at a time.",
         );
+        const cachedPluginSkill = path.join(
+          workspace,
+          ".cursor",
+          "plugins",
+          "cache",
+          "cursor-public",
+          "deploy",
+          "abc123",
+          "skills",
+          "ship-it",
+        );
+        yield* fileSystem.makeDirectory(cachedPluginSkill, { recursive: true });
+        yield* fileSystem.writeFileString(
+          path.join(cachedPluginSkill, "SKILL.md"),
+          "---\nname: ship-it\ndisable-model-invocation: true\n---\nDeploy to production.",
+        );
         const steered: string[] = [];
         let cancelled = 0;
         let outcome: "complete_delivered" | "revert_to_followup" = "complete_delivered";
@@ -3695,6 +3711,21 @@ describe("CursorAdapterV2", () => {
         });
         // Cursor hides `disable-model-invocation` skills from the model, so the SDK prompt must carry them.
         assert.include(steered.at(-1), "Ask one question at a time.");
+        yield* runtime.steerTurn({
+          threadId,
+          runId: turn.runId,
+          providerThread,
+          providerTurnId,
+          message: {
+            messageId: MessageId.make("cursor-steer-cached-plugin-skill"),
+            createdBy: "user",
+            creationSource: "web",
+            text: "$ship-it Now.",
+            attachments: [],
+          },
+        });
+        // A cached plugin may be disabled in Cursor, so Tempo must not paste its skill into the prompt.
+        assert.equal(steered.at(-1), "/ship-it Now.");
 
         outcome = "revert_to_followup";
         const declined = yield* runtime
