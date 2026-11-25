@@ -24,6 +24,15 @@ export class ServerOwnsDatabaseError extends Schema.TaggedError<ServerOwnsDataba
   }
 }
 
+export class ServerDatabaseMissingError extends Schema.TaggedError<ServerDatabaseMissingError>()(
+  "ServerDatabaseMissingError",
+  { dbPath: Schema.String },
+) {
+  override get message(): string {
+    return `Tempo's database is not at ${this.dbPath}, but a running server owns this Tempo home. The server may be restarting or its database may be being restored; retry once it is back. No database was created.`;
+  }
+}
+
 // SQLITE_CORRUPT and SQLITE_NOTADB; node:sqlite reports extended codes whose low byte is the primary code.
 const DAMAGED_SQLITE_CODES = new Set([11, 26]);
 
@@ -139,20 +148,38 @@ export const layerMemory = Layer.provideMerge(
   NodeSqliteClient.layer({ filename: ":memory:" }),
 );
 
-const makeLayerConfig = <E, R>(
+const makeLayerConfig = <E, R, PE, PR>(
   fromPath: (dbPath: string) => Layer.Layer<SqlClient.SqlClient, E, R>,
+  beforeOpen: (dbPath: string) => Effect.Effect<void, PE, PR>,
 ) =>
   Layer.unwrap(
     Effect.gen(function* () {
       const { dbPath } = yield* ServerConfig.ServerConfig;
+      yield* beforeOpen(dbPath);
       yield* initializeV2Database(dbPath);
       return fromPath(dbPath);
     }),
   );
 
-export const layerConfig = makeLayerConfig(layerFromPath);
+export const layerConfig = makeLayerConfig(layerFromPath, () => Effect.void);
 
-/** For CLI commands: pending migrations run only while no server owns the Tempo home. */
+// The server opened its database at boot, so a missing file means it is being replaced or
+// restored; opening it here would leave a fresh empty database in its place.
+const refuseMissingServerDatabase = Effect.fn("SqlitePersistence.refuseMissingServerDatabase")(
+  function* (dbPath: string) {
+    const { serverRuntimeStatePath } = yield* ServerConfig.ServerConfig;
+    if (yield* (yield* FileSystem.FileSystem).exists(dbPath)) return;
+    if (ServerOwnership.isServerOwnershipHeld(serverRuntimeStatePath)) {
+      return yield* new ServerDatabaseMissingError({ dbPath });
+    }
+  },
+);
+
+/**
+ * For CLI commands: pending migrations run only while no server owns the Tempo home, and a
+ * running server's missing database is never recreated.
+ */
 export const layerCliConfig = makeLayerConfig(
   makeLayerFromPath(() => makeLayerSetup(runMigrationsAsOwner())),
+  refuseMissingServerDatabase,
 );
