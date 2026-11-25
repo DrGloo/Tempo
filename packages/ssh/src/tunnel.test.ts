@@ -2062,11 +2062,77 @@ describe("SSH launch during desktop update", () => {
     }),
   );
 
-  it.effect("serves and records the remote TEMPO_HOME instead of ~/.tempo", () =>
+  it.effect.each(["custom-home", " ~/custom-home/ ", "custom-home//"])(
+    "serves and records the remote TEMPO_HOME %j the way the server resolves it",
+    (tempoHome) =>
+      Effect.gen(function* () {
+        const result = runLauncher(yield* captureLauncher, { tempoHome });
+        assert.deepEqual(result.output, { remotePort: 5999, serverKind: "managed" });
+        assert.include(result.startedArgs, `--base-dir ${result.home}/custom-home`);
+        assert.equal(result.recordedServerHome, `${result.home}/custom-home`);
+      }),
+  );
+
+  it.effect("replaces its own server when TEMPO_HOME changed since it started", () =>
     Effect.gen(function* () {
-      const result = runLauncher(yield* captureLauncher, { tempoHome: "custom-home" });
+      const result = runLauncher(yield* captureLauncher, {
+        recordedKind: "managed",
+        recordedServerHome: "old-home",
+        tempoHome: "~/new-home",
+      });
+      assert.deepEqual(result.output, { remotePort: 5999, serverKind: "managed" });
+      assert.isTrue(result.events.includes(`kill ${process.pid}`));
+      assert.include(result.startedArgs, `--base-dir ${result.home}/new-home`);
+      assert.equal(result.recordedServerHome, `${result.home}/new-home`);
+    }),
+  );
+
+  it.effect("keeps its own server and recorded home while TEMPO_HOME is unchanged", () =>
+    Effect.gen(function* () {
+      const result = runLauncher(yield* captureLauncher, {
+        recordedKind: "managed",
+        recordedServerHome: "custom-home",
+        tempoHome: "~/custom-home",
+      });
+      assert.deepEqual(result.output, { remotePort: 5999, serverKind: "managed" });
+      assert.isFalse(result.events.some((event) => event.startsWith("kill ")));
+      assert.isNull(result.startedArgs);
+      assert.equal(result.recordedServerHome, `${result.home}/custom-home`);
+    }),
+  );
+
+  it.effect("drops a recorded external server from another TEMPO_HOME", () =>
+    Effect.gen(function* () {
+      const result = runLauncher(yield* captureLauncher, {
+        recordedKind: "external",
+        recordedServerHome: "old-home",
+        tempoHome: "~/new-home",
+      });
+      assert.deepEqual(result.output, { remotePort: 5999, serverKind: "managed" });
+      assert.include(result.startedArgs, `--base-dir ${result.home}/new-home`);
+      assert.equal(result.recordedServerHome, `${result.home}/new-home`);
+    }),
+  );
+
+  it.effect("starts its own server beside another alias's server in a different home", () =>
+    Effect.gen(function* () {
+      const result = runLauncher(yield* captureLauncher, {
+        siblingServerHome: "other-home",
+        tempoHome: "~/custom-home",
+      });
       assert.deepEqual(result.output, { remotePort: 5999, serverKind: "managed" });
       assert.include(result.startedArgs, `--base-dir ${result.home}/custom-home`);
+    }),
+  );
+
+  it.effect("reuses another alias's server in the same home however TEMPO_HOME spells it", () =>
+    Effect.gen(function* () {
+      const result = runLauncher(yield* captureLauncher, {
+        siblingServerHome: "custom-home",
+        tempoHome: " ~/custom-home/ ",
+      });
+      assert.deepEqual(result.output, { remotePort: 5999, serverKind: "external" });
+      assert.isNull(result.startedArgs);
       assert.equal(result.recordedServerHome, `${result.home}/custom-home`);
     }),
   );

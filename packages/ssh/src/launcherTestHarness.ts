@@ -80,8 +80,12 @@ export function runLauncher(
     readonly allowFailure?: boolean;
     // The desktop publishes runtime and removes the marker right after the first runtime read.
     readonly publishAfterFirstRuntimeRead?: boolean;
-    // The remote login environment sets TEMPO_HOME to this directory under HOME.
+    // The remote login environment sets TEMPO_HOME to this raw value; the launch runs in HOME.
     readonly tempoHome?: string;
+    // The recorded server's home, as a path under HOME.
+    readonly recordedServerHome?: string;
+    // Another alias's record of a live managed server on port 5999 in this home under HOME.
+    readonly siblingServerHome?: string;
   },
 ) {
   const root = NodeURL.fileURLToPath(new URL("../../../", import.meta.url));
@@ -183,6 +187,22 @@ PATH=/usr/bin:/bin exec ps "$@"`,
       const runner = script.split("cat >\"$RUNNER_NEXT\" <<'SH'\n")[1]?.split("\nSH\n")[0];
       if (!runner) throw new Error("runner missing");
       NodeFS.writeFileSync(NodePath.join(state, "run-tempo.sh"), runner + "\n");
+      if (options.recordedServerHome !== undefined)
+        NodeFS.writeFileSync(
+          NodePath.join(state, "server-home"),
+          `${NodePath.join(home, options.recordedServerHome)}\n`,
+        );
+    }
+    if (options.siblingServerHome !== undefined) {
+      const sibling = NodePath.join(home, ".tempo/ssh-launch/other-alias");
+      NodeFS.mkdirSync(sibling, { recursive: true });
+      NodeFS.writeFileSync(NodePath.join(sibling, "pid"), String(process.pid));
+      NodeFS.writeFileSync(NodePath.join(sibling, "port"), "5999");
+      NodeFS.writeFileSync(NodePath.join(sibling, "managed"), "managed");
+      NodeFS.writeFileSync(
+        NodePath.join(sibling, "server-home"),
+        `${NodePath.join(home, options.siblingServerHome)}\n`,
+      );
     }
     if (options.archive) {
       executable("node", 'printf "unexpected host node invocation\\n" >&2; exit 1');
@@ -226,6 +246,7 @@ esac
   fi
 }
 ${script}`,
+      cwd: home,
       encoding: "utf8",
       timeout: 30_000,
       env: {
@@ -239,7 +260,7 @@ ${script}`,
         TEST_READY_AT: String(options.readyAt ?? 1_000_000),
         TEST_INITIAL_PORT: options.initialPort === undefined ? "" : String(options.initialPort),
         TEST_PUBLISH_AFTER_FIRST_READ: options.publishAfterFirstRuntimeRead ? "1" : "0",
-        TEMPO_HOME: options.tempoHome === undefined ? "" : NodePath.join(home, options.tempoHome),
+        TEMPO_HOME: options.tempoHome ?? "",
       },
     });
     if (result.error || (result.status !== 0 && !options.allowFailure))
