@@ -1,0 +1,36 @@
+<svg width="128" height="128" viewBox="0 0 128 128" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="arrowStart" markerWidth="5" markerHeight="5" refX="1.2" refY="2.5" orient="auto" markerUnits="strokeWidth">
+      <path d="M4.5 0.6L1 2.5L4.5 4.4" fill="none" stroke="#DDF7FF" stroke-width="0.8" stroke-linecap="round"/>
+    </marker>
+    <marker id="arrowEnd" markerWidth="5" markerHeight="5" refX="3.8" refY="2.5" orient="auto" markerUnits="strokeWidth">
+      <path d="M0.5 0.6L4 2.5L0.5 4.4" fill="none" stroke="#DDF7FF" stroke-width="0.8" stroke-linecap="round"/>
+    </marker>
+  </defs>
+
+  <g stroke="#DDF7FF" stroke-linecap="round" stroke-linejoin="round">
+    <g opacity="0.9" stroke-width="0.44">
+      <path d="M22 31V25.6M106 31V25.6"/>
+      <path d="M23.4 27.2H104.6" marker-start="url(#arrowStart)" marker-end="url(#arrowEnd)"/>
+      <path d="M40 97.3V103M58 97.3V103M73 97.3V103M87 97.3V103"/>
+      <path d="M41.4 101.1H56.6" marker-start="url(#arrowStart)" marker-end="url(#arrowEnd)"/>
+      <path d="M74.4 101.1H85.6" marker-start="url(#arrowStart)" marker-end="url(#arrowEnd)"/>
+      <path d="M10.2 37H6.1M10.2 51H6.1M10.2 93H6.1"/>
+      <path d="M7.9 38.4V49.6" marker-start="url(#arrowStart)" marker-end="url(#arrowEnd)"/>
+      <path d="M7.9 52.4V91.6" marker-start="url(#arrowStart)" marker-end="url(#arrowEnd)"/>
+    </g>
+
+    <g opacity="0.58" stroke-width="0.34">
+      <path d="M18.5 35.1H109.5M67 34V93M49 34V96" stroke-dasharray="1.6 1.6"/>
+      <path d="M85 30L45 112" stroke-dasharray="1.2 2"/>
+      <circle cx="80" cy="86" r="13"/>
+      <circle cx="80" cy="86" r="1.1"/>
+    </g>
+
+    <g opacity="0.76" stroke-width="0.4">
+      <path d="M24 20V24M22 22H26M101 17V21M99 19H103M114 106V110M112 108H116"/>
+      <path d="M54 107L57 110M57 107L54 110M16 74L19 77M19 74L16 77"/>
+      <path d="M74 22H82M78 18V26" stroke-dasharray="0.7 1.1"/>
+    </g>
+  </g>
+</svg>

@@ -1,0 +1,64 @@
+---
+import LegalPage from "../components/LegalPage.astro";
+
+const sections = [
+  ["scope", "Scope"],
+  ["reporting", "Reporting a vulnerability"],
+  ["what-to-include", "What to include"],
+  ["your-setup", "Your own setup"],
+] as const;
+---
+
+<LegalPage
+  title="Security Policy | Tempo"
+  description="How to report security issues in Tempo."
+  heading="Tempo Security Policy"
+  lede="Found a vulnerability in Tempo? Report it privately through GitHub security advisories."
+  effectiveDate="2026-11-25"
+  lastUpdated="2026-11-25"
+  sections={sections}
+>
+  <section id="scope">
+    <p class="section-number">01</p>
+    <h2>Scope</h2>
+    <p>
+      This policy covers the Tempo source code and the builds published from the{" "}<a
+        href="https://github.com/DrGloo/Tempo">DrGloo/Tempo</a
+      >{" "}repository. Tempo runs locally on machines you control; the Tempo authors do not operate
+      hosted services for it.
+    </p>
+  </section>
+
+  <section id="reporting">
+    <p class="section-number">02</p>
+    <h2>Reporting a vulnerability</h2>
+    <p>
+      Report vulnerabilities privately with a{" "}<a
+        href="https://github.com/DrGloo/Tempo/security/advisories/new">GitHub security advisory</a
+      >{" "}on DrGloo/Tempo. Please do not open a public issue or disclose the problem publicly
+      until it has been investigated and fixed.
+    </p>
+  </section>
+
+  <section id="what-to-include">
+    <p class="section-number">03</p>
+    <h2>What to include</h2>
+    <ul>
+      <li>A description of the issue and its impact;</li>
+      <li>The affected version, platform, and component;</li>
+      <li>Reproduction steps or a minimal proof of concept; and</li>
+      <li>Relevant logs with secrets removed.</li>
+    </ul>
+    <p>Only test against installations and accounts you own or are authorized to test.</p>
+  </section>
+
+  <section id="your-setup">
+    <p class="section-number">04</p>
+    <h2>Your own setup</h2>
+    <p>
+      You are responsible for the security of the machines, networks, repositories, and credentials
+      you use with Tempo, and for the agent providers you connect. Coding agents can run commands
+      and edit files; choose permission modes that match how much you trust each task.
+    </p>
+  </section>
+</LegalPage>

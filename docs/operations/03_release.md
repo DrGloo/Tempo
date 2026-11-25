@@ -1,0 +1,49 @@
+# Release Runbook
+
+Unified release workflow: `.github/workflows/release.yml`. Beta is a product label, not a release channel—channels remain `stable` and `nightly` (plus `preview` for maintainer test builds).
+
+## Channels and triggers
+
+- **Stable (`channel=stable` on `main`, or pushing a `vX.Y.Z` tag):** Manual dispatch promotes the **latest published nightly commit** (not `main` HEAD) using its base version unless overridden. Pushing a `vX.Y.Z` tag ships that exact commit. Finalization commits version bumps to `main` using `RELEASE_APP_ID` / `RELEASE_APP_PRIVATE_KEY`.
+- **Nightly (scheduled every 30 min when new commits exist and >=6 h elapsed, or manual `channel=nightly` on `main`):** Publishes a GitHub prerelease and the `nightly` desktop updater channel. Does not bump versions on `main`.
+  - Pause/resume automatic nightlies: `gh variable set PAUSE_NIGHTLY -b true -R DrGloo/Tempo` / `gh variable delete PAUSE_NIGHTLY -R DrGloo/Tempo`.
+- **Preview (`channel=preview`, any branch—default dispatch channel):** Exercises build, signing, notarization, and smoke tests into a **draft** GitHub release and skips the updater feeds. **Never publish a preview draft or push a test tag**—there is no dry-run tag path (any non-nightly `v*` tag publishes stable), and published preview tags hide nightlies from the update feed. Rebase onto `main` before dispatching `preview`.
+
+## Critical release invariants
+
+- **Server self-update:** Connected servers update to the exact client version by downloading the GitHub Release CLI archive and checking it against `SHA256SUMS`. The `release` job publishes the archives, `SHA256SUMS`, and desktop installers together; never publish clients without the matching archives.
+- **Standalone CLI archives & Node pin:** `engines.node` in root `package.json` must stay exact (Node SEA builds reject mismatches). There is no macOS x64 CLI archive (SEA is unsupported there; x64 desktop uses Electron).
+- **Smoke fixture:** `scripts/fixtures/desktop-launch` is intentionally an old SQLite snapshot to verify forward migrations on packaged builds—never regenerate it on schema changes.
+
+## Update feed
+
+Nightly installs check `releases.atom` (the 10 newest git tags), then the `update-feed` release's `nightly.json` pointer, then the GitHub API as fallback. **Never delete the `update-feed` release.**
+
+- If `Check the update feed` fails because stray/preview tags pushed the newest nightly out of `releases.atom`, delete the unneeded tags (`git push origin :refs/tags/<tag>`—converting a release to draft keeps its tag).
+- **To pull a bad nightly:** delete its release and tag, then run `gh release delete-asset update-feed nightly.json` (so installs fall back until the next tick rewrites it).
+
+## Mobile
+
+There is no mobile release pipeline or store listing. The app is built from source; see [apps/mobile/README.md](../../apps/mobile/README.md).
+
+## Windows payload topology and update validation
+
+Windows packages the bundled server and its unpacked native modules in `resources/server.asar` (+ `server.asar.unpacked`) and embeds the matching-architecture Linux CLI archive as `resources/wsl-runtime.tar.gz` + SHA-256 sidecar (passed via `--wsl-runtime`). Avoid whole-package smart unpacking (keeps unpacked file counts and NSIS differential blockmaps bounded). `scripts/build-desktop-artifact.ts` enforces all structural, native-load, and WSL archive checks at build time.
+
+## One-time credentials setup
+
+### Apple signing and notarization (macOS)
+
+- **Secrets:** `CSC_LINK` (base64 `.p12`), `CSC_KEY_PASSWORD`, `APPLE_API_KEY` (raw `.p8`), `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`, `MACOS_PROVISIONING_PROFILE` (base64 profile for `com.drgloo.tempo`).
+- **Variables:** `APPLE_TEAM_ID`.
+
+### Azure Trusted Signing (Windows)
+
+Set secrets `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`, `AZURE_TRUSTED_SIGNING_ENDPOINT`, `AZURE_TRUSTED_SIGNING_ACCOUNT_NAME`, `AZURE_TRUSTED_SIGNING_CERTIFICATE_PROFILE_NAME`, and `AZURE_TRUSTED_SIGNING_PUBLISHER_NAME` with an Entra service principal granted Trusted Signing permissions.
+
+## Ongoing stable release checklist
+
+1. Verify the latest nightly (desktop launch, remote server update + DB migration smoke test).
+2. Dispatch **Release** on `main` with `channel=stable` (leave `version` blank unless overriding the nightly's base version).
+3. Confirm `Resolve release commit` matches the verified nightly, then verify `release` and `finalize` succeed.
+4. Smoke-test the published artifacts.

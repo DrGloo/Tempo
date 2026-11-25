@@ -1,0 +1,83 @@
+---
+import LegalPage from "../components/LegalPage.astro";
+
+const sections = [
+  ["summary", "Summary"],
+  ["local", "What stays on your machine"],
+  ["providers", "Agent providers"],
+  ["other-services", "Other services you connect"],
+  ["website", "This website"],
+  ["changes", "Changes"],
+] as const;
+---
+
+<LegalPage
+  title="Privacy Policy | Tempo"
+  description="Tempo is a local app. It collects no telemetry, analytics, or crash data and sends nothing to the Tempo authors."
+  heading="Tempo Privacy Policy"
+  lede="Tempo is a local app. It collects no telemetry, analytics, or crash data, and it sends nothing to the Tempo authors."
+  effectiveDate="2026-11-25"
+  lastUpdated="2026-11-25"
+  sections={sections}
+>
+  <section id="summary">
+    <p class="section-number">01</p>
+    <h2>Summary</h2>
+    <p>
+      Tempo runs on your own computer. The Tempo authors do not operate a backend for it, do not
+      collect usage analytics, telemetry, or crash reports, and do not receive your prompts, code,
+      files, or account details.
+    </p>
+  </section>
+
+  <section id="local">
+    <p class="section-number">02</p>
+    <h2>What stays on your machine</h2>
+    <p>
+      Your threads, settings, credentials, and logs are stored locally in Tempo's data directory on
+      the computer that runs the Tempo server. You can inspect or delete them at any time. If you
+      connect other devices to your own Tempo server, data travels directly between your devices
+      over the network you choose.
+    </p>
+  </section>
+
+  <section id="providers">
+    <p class="section-number">03</p>
+    <h2>Agent providers</h2>
+    <p>
+      Tempo drives coding agents that you install and sign in to yourself, such as Claude Code
+      (Anthropic), Codex (OpenAI), Cursor, OpenCode, Grok, and others. When you send a prompt, the
+      agent you chose sends your prompt, relevant code, and context to its provider. That data is
+      handled under that provider's own terms and privacy policy, not this one. Review each
+      provider's policies before you connect it.
+    </p>
+  </section>
+
+  <section id="other-services">
+    <p class="section-number">04</p>
+    <h2>Other services you connect</h2>
+    <p>
+      If you ask Tempo to work with services such as GitHub or another Git host, an issue tracker,
+      or an MCP server, Tempo talks to those services on your behalf with credentials you provide.
+      Those services handle your data under their own terms.
+    </p>
+  </section>
+
+  <section id="website">
+    <p class="section-number">05</p>
+    <h2>This website</h2>
+    <p>
+      This website does not use analytics or tracking cookies. The hosting provider that serves it
+      may keep standard server logs, such as IP addresses and request times, under its own terms.
+    </p>
+  </section>
+
+  <section id="changes">
+    <p class="section-number">06</p>
+    <h2>Changes</h2>
+    <p>
+      If this policy changes, the updated version will be posted on this page with a new date.
+      Questions can be raised on the{" "}<a href="https://github.com/DrGloo/Tempo">Tempo repository</a>.
+    </p>
+  </section>
+</LegalPage>

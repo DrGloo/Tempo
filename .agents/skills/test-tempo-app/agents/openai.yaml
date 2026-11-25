@@ -1,0 +1,4 @@
+interface:
+  display_name: "Tempo App Testing"
+  short_description: "Test web and desktop in Tempo's Browser panel"
+  default_prompt: "Use $test-tempo-app to verify the affected web or desktop flow through Tempo's Browser panel."

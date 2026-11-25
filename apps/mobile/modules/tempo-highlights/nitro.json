@@ -1,0 +1,20 @@
+{
+  "$schema": "https://nitro.margelo.com/nitro.schema.json",
+  "cxxNamespace": ["tempohighlights"],
+  "ios": {
+    "iosModuleName": "TempoHighlightsNative"
+  },
+  "android": {
+    "androidNamespace": ["tempohighlights"],
+    "androidCxxLibName": "tempohighlights"
+  },
+  "autolinking": {
+    "TempoHighlights": {
+      "all": {
+        "language": "c++",
+        "implementationClassName": "HybridT3Highlights"
+      }
+    }
+  },
+  "ignorePaths": ["node_modules", "Vendor"]
+}
