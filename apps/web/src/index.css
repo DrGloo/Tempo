@@ -261,7 +261,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(tempo-mo
   --color-border: var(--contrast-border);
   --color-destructive: var(--destructive);
   --color-accent-foreground: var(--contrast-accent-foreground);
-  --color-accent: var(--accent);
+  --color-accent: var(--contrast-accent);
   --color-muted-foreground: var(--contrast-muted-foreground);
   --color-muted: var(--muted);
   --color-placeholder: var(--contrast-placeholder);
@@ -1653,6 +1653,12 @@ html[data-theme-id="tempo-chat"] [data-app-sidebar] {
   --contrast-border: color-mix(
     in srgb,
     color-mix(in srgb, var(--border) var(--appearance-contrast-base), transparent),
+    var(--foreground) var(--appearance-contrast-border-boost)
+  );
+  /* A fill, such as a pressed toggle's, that sets itself off from the surface like a border. */
+  --contrast-accent: color-mix(
+    in srgb,
+    color-mix(in srgb, var(--accent) var(--appearance-contrast-base), transparent),
     var(--foreground) var(--appearance-contrast-border-boost)
   );
   --contrast-foreground: color-mix(
