@@ -397,6 +397,65 @@ describe("AcpSessionRuntime", () => {
     }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
 
+  it.effect("fails a pending prompt with the recorded exit when the agent dies mid-request", () =>
+    Effect.gen(function* () {
+      const dispatched = yield* Deferred.make<void>();
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const runtime = yield* AcpSessionRuntime.make({
+        ...mockRuntimeOptions,
+        spawn: { ...mockRuntimeOptions.spawn, env: { TEMPO_ACP_HANG_PROMPT_FOREVER: "1" } },
+      }).pipe(
+        Effect.provideService(
+          ChildProcessSpawner.ChildProcessSpawner,
+          ChildProcessSpawner.make((command) =>
+            spawner.spawn(command).pipe(
+              Effect.map((child) =>
+                // A pipe inherited by detached work stays open, so only the exit ends the request.
+                ChildProcessSpawner.makeHandle({
+                  ...child,
+                  stdout: Stream.concat(child.stdout, Stream.never),
+                }),
+              ),
+            ),
+          ),
+        ),
+      );
+      yield* runtime.start();
+      const prompt = yield* runtime
+        .prompt({ prompt: [{ type: "text", text: "hang" }] }, { dispatched })
+        .pipe(Effect.forkChild);
+      yield* Deferred.await(dispatched);
+      yield* runtime.notify("_test/exit", {});
+      const events = yield* runtime.getEvents().pipe(
+        Stream.filter((event) => event._tag === "ConnectionTerminated"),
+        Stream.take(1),
+        Stream.runCollect,
+      );
+      const terminated = events[0];
+      if (terminated?._tag !== "ConnectionTerminated") return yield* Effect.die("No termination");
+      expect(terminated.error).toMatchObject({ _tag: "AcpProcessExitedError", code: 19 });
+      expect(yield* Fiber.await(prompt)).toStrictEqual(Exit.fail(terminated.error));
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+  );
+
+  it.effect("reports a pending prompt as cancelled when Tempo stops the runtime", () =>
+    Effect.gen(function* () {
+      const dispatched = yield* Deferred.make<void>();
+      const runtimeScope = yield* Scope.make();
+      const runtime = yield* AcpSessionRuntime.make({
+        ...mockRuntimeOptions,
+        spawn: { ...mockRuntimeOptions.spawn, env: { TEMPO_ACP_HANG_PROMPT_FOREVER: "1" } },
+      }).pipe(Scope.provide(runtimeScope));
+      yield* runtime.start();
+      const prompt = yield* runtime
+        .prompt({ prompt: [{ type: "text", text: "hang" }] }, { dispatched })
+        .pipe(Effect.forkChild);
+      yield* Deferred.await(dispatched);
+      yield* Scope.close(runtimeScope, Exit.void);
+      expect(yield* Fiber.await(prompt)).toStrictEqual(Exit.succeed({ stopReason: "cancelled" }));
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+  );
+
   it.effect("retires a native runtime when its prompt caller is interrupted", () =>
     Effect.gen(function* () {
       const dispatched = yield* Deferred.make<void>();
@@ -1247,7 +1306,9 @@ describe("AcpSessionRuntime", () => {
         sessionLoadReplayIdleReadiness: true,
       });
       const started = yield* runtime.start();
-      expect(started.sessionSetupResult._meta).toMatchObject({ tempoSessionLoadReady: "replay_idle" });
+      expect(started.sessionSetupResult._meta).toMatchObject({
+        tempoSessionLoadReady: "replay_idle",
+      });
 
       yield* runtime.getEvents().pipe(
         Stream.filter((event) => event._tag === "ConfigOptionsUpdated"),
@@ -1680,7 +1741,10 @@ describe("AcpSessionRuntime", () => {
         let promptsStarted = 0;
         const runtime = yield* AcpSessionRuntime.make({
           ...mockRuntimeOptions,
-          spawn: { ...mockRuntimeOptions.spawn, env: { TEMPO_ACP_REQUEST_LOG_PATH: requestLogPath } },
+          spawn: {
+            ...mockRuntimeOptions.spawn,
+            env: { TEMPO_ACP_REQUEST_LOG_PATH: requestLogPath },
+          },
           interruptPromptOnCancel: false,
           // The cancel spends a test-clock second in its outgoing record, the window in which the
           // next prompt could overtake it.

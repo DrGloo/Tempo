@@ -1431,19 +1431,6 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
       }),
     );
 
-  // Termination closes the runtime scope, which can interrupt a pending request before the
-  // protocol fails it; the caller should still see why the connection ended.
-  const failInterruptedWithTermination = <A>(
-    effect: Effect.Effect<A, EffectAcpErrors.AcpError>,
-  ): Effect.Effect<A, EffectAcpErrors.AcpError> =>
-    Effect.catchCauseIf(effect, Cause.hasInterruptsOnly, (cause) =>
-      Ref.get(terminationErrorRef).pipe(
-        Effect.flatMap(
-          Option.match({ onNone: () => Effect.failCause(cause), onSome: Effect.fail }),
-        ),
-      ),
-    );
-
   const runLoggedRequest = <A>(
     method: string,
     payload: unknown,
@@ -1451,9 +1438,7 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
   ): Effect.Effect<A, EffectAcpErrors.AcpError> =>
     logRequest({ method, payload, status: "started" }).pipe(
       Effect.flatMap(() =>
-        failInterruptedWithTermination(
-          options.onStderr ? Effect.raceFirst(effect, Deferred.await(stderrFailure)) : effect,
-        ).pipe(
+        (options.onStderr ? Effect.raceFirst(effect, Deferred.await(stderrFailure)) : effect).pipe(
           Effect.catch((error) =>
             enrichProcessExitWithStderr(error).pipe(Effect.flatMap(Effect.fail)),
           ),
