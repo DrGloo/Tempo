@@ -46,6 +46,11 @@ export interface ProviderAdapterRegistryV2Shape {
     instanceId: ProviderInstanceId,
   ) => Effect.Effect<ProviderAdapter.ProviderAdapterV2["Service"], ProviderAdapterRegistryV2Error>;
   readonly list: () => Effect.Effect<ReadonlyArray<ProviderInstanceId>>;
+  /**
+   * Identifies the instance's current build; a settings change rebuilds it with a new identity.
+   * Undefined when the instance is gone. Registries without rebuilds omit it.
+   */
+  readonly currentBuild?: (instanceId: ProviderInstanceId) => Effect.Effect<object | undefined>;
   readonly getMetadata?: (instanceId: ProviderInstanceId) => Effect.Effect<
     {
       readonly driver: ProviderAdapter.ProviderAdapterV2["Service"]["driver"];
@@ -150,6 +155,9 @@ export const layerFromProviderInstanceRegistry: Layer.Layer<
           }),
         );
       }),
+      currentBuild: Effect.fn("ProviderAdapterRegistryV2.currentBuild")((instanceId) =>
+        instances.getInstance(instanceId),
+      ),
       list: Effect.fn("ProviderAdapterRegistryV2.list")(function () {
         return instances.listInstances.pipe(
           Effect.map((available) => available.map((instance) => instance.instanceId)),
