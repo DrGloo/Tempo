@@ -6,6 +6,7 @@ import {
   parseManualDesktopSshTarget,
   resolveAccessEnvironmentId,
   resolveCurrentOriginPairingUrl,
+  resolveTailscaleEndpointActions,
   resolveTailscaleServeBaseUrl,
   resolveTailscaleServeSwitch,
   selectQrEndpointOption,
@@ -98,6 +99,28 @@ describe("resolveTailscaleServeSwitch", () => {
     expect(
       resolveTailscaleServeSwitch(status === null ? null : { status }, { tailscaleServeEnabled }),
     ).toEqual(expected);
+  });
+});
+
+describe("resolveTailscaleEndpointActions", () => {
+  it.each([
+    ["unavailable", true, { setup: false, disable: true }],
+    ["available", true, { setup: false, disable: true }],
+    ["unavailable", false, { setup: true, disable: false }],
+    ["available", false, { setup: false, disable: true }],
+  ] as const)("Tailscale endpoint %s, saved %s", (status, tailscaleServeEnabled, expected) => {
+    expect(
+      resolveTailscaleEndpointActions(
+        { id: "tailscale-magicdns:https://host.example.ts.net", status },
+        tailscaleServeEnabled,
+      ),
+    ).toEqual(expected);
+  });
+
+  it("offers neither on other endpoints", () => {
+    expect(
+      resolveTailscaleEndpointActions({ id: "lan:192.168.1.2", status: "available" }, true),
+    ).toEqual({ setup: false, disable: false });
   });
 });
 
