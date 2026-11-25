@@ -603,14 +603,43 @@ export function collectLimitPools(
         Number.POSITIVE_INFINITY
       );
     };
-    const sorted = [...members].sort(
-      (left, right) =>
-        orderReset(left) - orderReset(right) ||
-        accountSortName(left).localeCompare(accountSortName(right)) ||
-        left.key.localeCompare(right.key),
-    );
+    const byName = (left: LimitAccount, right: LimitAccount) =>
+      accountSortName(left).localeCompare(accountSortName(right)) ||
+      left.key.localeCompare(right.key);
+    const byReset = members
+      .map((account) => ({ account, at: orderReset(account) }))
+      .sort((left, right) => left.at - right.at || byName(left.account, right.account));
+    // Reset clocks jitter between reads, so accounts resetting together keep a stable name order.
+    const sorted: LimitAccount[] = [];
+    for (let start = 0; start < byReset.length;) {
+      const anchor = byReset[start]!.at;
+      let end = start + 1;
+      while (end < byReset.length && sameReset(byReset[end]!.at, anchor)) end += 1;
+      sorted.push(
+        ...byReset
+          .slice(start, end)
+          .map(({ account }) => account)
+          .sort(byName),
+      );
+      start = end;
+    }
     return { driver, accounts: sorted, windows: poolWindows(sorted, now) };
   });
+}
+
+function sameReset(at: number, anchor: number): boolean {
+  return at === anchor || at - anchor < MINUTE;
+}
+
+/** The next refill and everything that lands with it, as share of the whole pool. */
+export function nextPoolRefill(pool: LimitPoolWindow, now: number) {
+  const upcoming = pool.resets.filter((reset) => reset.at > now && reset.restoresPercent > 0);
+  const first = upcoming[0];
+  if (!first) return undefined;
+  const restoresPercent = upcoming
+    .filter((reset) => sameReset(reset.at, first.at))
+    .reduce((sum, reset) => sum + reset.restoresPercent, 0);
+  return { ...first, restoresPercent: Math.min(100, restoresPercent) };
 }
 
 function accountSortName(account: LimitAccount): string {

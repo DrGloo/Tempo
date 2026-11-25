@@ -21,6 +21,7 @@ import {
   collectLimitPools,
   elapsedShare,
   exhaustedUsageWindow,
+  nextPoolRefill,
   paceOf,
   paceRemainingPercent,
   usesChatGptSharing,
@@ -1326,6 +1327,25 @@ describe("pooled account columns", () => {
       at: Date.parse("2026-09-20T12:00:00.000Z"),
       restoresPercent: 50,
     });
+  });
+
+  // regression: upstream #36178
+  it("keeps accounts resetting together in name order and refills them together", () => {
+    const pooled = (first: string, second: string) =>
+      collectLimitPools(
+        [
+          account("b", [{ ...window, usedPercent: 100, resetsAt: first }]),
+          account("a", [{ ...window, usedPercent: 20, resetsAt: second }]),
+        ],
+        now,
+      )[0]!;
+    for (const pool of [
+      pooled("2026-09-03T14:00:00.000Z", "2026-09-03T14:00:04.000Z"),
+      pooled("2026-09-03T14:00:04.000Z", "2026-09-03T14:00:00.000Z"),
+    ]) {
+      expect(pool.accounts.map((account) => account.key)).toEqual(["a", "b"]);
+      expect(nextPoolRefill(pool.windows[0]!, now)?.restoresPercent).toBe(60);
+    }
   });
 
   it("keeps session columns across rows with opposite reset and usage orders", () => {
