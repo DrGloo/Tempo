@@ -494,7 +494,10 @@ export const prepareAntigravityProfile = Effect.fn("prepareAntigravityProfile")(
       stdout.bytes !== 0 ||
       stdout.truncated ||
       stderr.truncated ||
-      stderr.text !== `${ANTIGRAVITY_AUTH_BROWSER_MARKER}"${browserPreflightUrl}"\n`
+      // Node may add runtime warnings (e.g. UNDICI-EHPA under NODE_USE_ENV_PROXY) beside the marker.
+      !stderr.text
+        .split("\n")
+        .includes(`${ANTIGRAVITY_AUTH_BROWSER_MARKER}"${browserPreflightUrl}"`)
     ) {
       return yield* authSupportError("Antigravity browser suppression could not be verified.");
     }
