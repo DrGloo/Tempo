@@ -143,16 +143,8 @@ describe("Cursor skills", () => {
         yield* writeSkill(localSkills, "sketch", "local plugin");
         yield* writeSkill(staleSkills, "ship", "stale revision");
         yield* writeSkill(currentSkills, "ship", "current revision");
-        yield* fileSystem.utimes(
-          path.join(cachedPlugin, "aaa111"),
-          new Date(1_000_000),
-          new Date(1_000_000),
-        );
-        yield* fileSystem.utimes(
-          path.join(cachedPlugin, "bbb222"),
-          new Date(2_000_000),
-          new Date(2_000_000),
-        );
+        yield* fileSystem.utimes(path.join(cachedPlugin, "aaa111"), 1_000, 1_000);
+        yield* fileSystem.utimes(path.join(cachedPlugin, "bbb222"), 2_000, 2_000);
         yield* writeSkill(path.join(userHome, ".cursor", "skills"), "jot", "user folder");
 
         const skills = yield* discoverCursorSkills(undefined, { HOME: userHome });
