@@ -12894,13 +12894,32 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           yield* handleRoutedSdkMessage(input);
         });
 
+        // A background subagent keeps running, and asking, after the root result clears activeTurn.
+        const settledTurnForBackgroundSubagentRequest = Effect.fnUntraced(function* (
+          callbackOptions: Parameters<CanUseTool>[2],
+        ) {
+          const agentId = callbackOptions.agentID;
+          if (agentId === undefined || callbackOptions.signal.aborted) return null;
+          const live = yield* Ref.get(queryContext);
+          if (live === null || live.stopping) return null;
+          const settled = settledTurnByNativeThread.get(live.nativeThreadId);
+          const subagent = (yield* Ref.get(sessionSubagentsByTaskId)).get(agentId);
+          return settled !== undefined &&
+            subagent?.task.status === "running" &&
+            !live.subagentsFromEarlierProcesses.has(subagent)
+            ? settled
+            : null;
+        });
+
         const canUseToolEffect = Effect.fn("ClaudeAdapterV2.canUseTool")(function* (
           toolName: Parameters<CanUseTool>[0],
           toolInput: Parameters<CanUseTool>[1],
           callbackOptions: Parameters<CanUseTool>[2],
           options?: { readonly startToolCall?: boolean },
         ) {
-          const context = yield* Ref.get(activeTurn);
+          const activeContext = yield* Ref.get(activeTurn);
+          const context =
+            activeContext ?? (yield* settledTurnForBackgroundSubagentRequest(callbackOptions));
           if (context === null) {
             return {
               behavior: "deny",
@@ -12908,11 +12927,14 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               toolUseID: callbackOptions.toolUseID,
             } satisfies PermissionResult;
           }
+          // A settled turn gets no new tool rows; its request hangs under the run's root.
+          const settledTurn = activeContext === null;
 
           const nativeRequestId = callbackOptions.toolUseID;
           const nativeToolInput = claudeNativeToolInputFromRecord(toolInput);
           const heldForEcho = context.heldRootFrames.length > 0;
-          const startToolCall = toolName !== "Agent" && options?.startToolCall !== false;
+          const startToolCall =
+            !settledTurn && toolName !== "Agent" && options?.startToolCall !== false;
           if (toolName === "Agent") {
             rememberClaudeSubagentLaunch(
               modelCatalog,
@@ -12957,7 +12979,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               nativeItemId: nativeRequestId,
               nativeRequestId,
               // No tool node exists for a control request to hang under.
-              ...(options?.startToolCall === false
+              ...(options?.startToolCall === false || settledTurn
                 ? { parentNodeId: context.input.rootNodeId }
                 : {}),
               requestKind: "user_input",
@@ -13095,6 +13117,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             context,
             nativeItemId: nativeRequestId,
             nativeRequestId,
+            ...(settledTurn ? { parentNodeId: context.input.rootNodeId } : {}),
             requestKind,
             prompt,
             presentation: claudeApprovalPresentation({
