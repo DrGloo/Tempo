@@ -165,11 +165,23 @@ describe("ServerUpdateAction", () => {
 
       await using screen = await renderAction();
       expect(button(screen, "Update")!.disabled).toBe(!allowed);
+      expect(screen.container.querySelector("[aria-disabled='true']") !== null).toBe(!allowed);
       await click(screen, "Update");
 
       expect(testState.updateServer).toHaveBeenCalledTimes(allowed ? 1 : 0);
     },
   );
+
+  it("names why a session without update access cannot update", async () => {
+    using _state = setup();
+    setSession(AsyncResult.success({ ...currentSession, scopes: ["orchestration:operate"] }));
+    await using screen = await renderAction();
+
+    expect(button(screen, "Update")!.disabled).toBe(true);
+    expect(screen.container.querySelector("[aria-disabled='true']")?.ariaLabel).toContain(
+      "access to Test server doesn't include updating it",
+    );
+  });
 
   it("disables the action once maintenance access is removed", async () => {
     using _state = setup();
@@ -223,6 +235,26 @@ describe("ServerUpdatesAction", () => {
       expect.objectContaining({ type: "success", title: "Office updated" }),
     );
     expect(button(screen, "Update all")!.disabled).toBe(false);
+  });
+
+  it("tells why a machine without update access was not updated", async () => {
+    using _state = setup();
+    // Nothing observes the session here, so a value set on the atom would not survive.
+    sessionAtom = Atom.make<SessionResult>(
+      AsyncResult.success(
+        decodeSessionState({ ...currentSession, scopes: ["orchestration:operate"] }),
+      ),
+    );
+    testState.sessionAtom = sessionAtom;
+    await using screen = await mount(targets.slice(0, 1));
+    await click(screen, "Update all");
+
+    expect(testState.updateServer).not.toHaveBeenCalled();
+    expect(testState.toast).toHaveBeenCalledWith({
+      type: "error",
+      title: "Laptop not updated",
+      description: expect.stringContaining("doesn't include updating it"),
+    });
   });
 
   it("skips a machine whose update would cross Stable and Nightly", async () => {

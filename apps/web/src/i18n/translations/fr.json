@@ -2373,7 +2373,7 @@
   "5b0640ce2505c260": "Enregistrez votre recherche, vos filtres et votre ordre de tri sur cet appareil.",
   "4231c1d78f9753b8": "Nom de la vue",
   "9eb2dbf6073def42": "Enregistrer",
-  "f2907f1e9c82d53c": "La connexion de cet appareil à {serverLabel} ne peut pas le mettre à jour. Associez à nouveau cet appareil pour autoriser les mises à jour.",
+  "eaaefcd34ce2abcb": "L’accès de cet appareil à {serverLabel} n’inclut pas sa mise à jour. Mettez-le à jour depuis un appareil qui le peut, ou associez de nouveau celui-ci avec un accès qui inclut les mises à jour.",
   "dbee351bab2cd123": "Téléchargement…",
   "ca48915197db99c8": "Redémarrage…",
   "f77699af2f516e56": "{serverLabel} non mis à jour",

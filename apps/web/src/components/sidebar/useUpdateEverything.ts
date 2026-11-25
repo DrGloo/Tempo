@@ -227,6 +227,7 @@ export function useUpdateEverything(
                   : (providerFailures.get(server.environmentId) ?? null),
                 {
                   serverUpdated: serverOutcome.status !== "failed",
+                  retryable: serverOutcome.status !== "failed" || serverOutcome.retryable,
                   providerFailure: providerFailures.get(server.environmentId) ?? null,
                 },
               );

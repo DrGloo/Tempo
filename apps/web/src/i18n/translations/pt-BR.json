@@ -2373,7 +2373,7 @@
   "5b0640ce2505c260": "Salve sua pesquisa, seus filtros e a ordenação neste dispositivo.",
   "4231c1d78f9753b8": "Nome da visualização",
   "9eb2dbf6073def42": "Salvar",
-  "f2907f1e9c82d53c": "A conexão deste dispositivo com {serverLabel} não pode atualizá-lo. Pareie este dispositivo novamente para permitir atualizações.",
+  "eaaefcd34ce2abcb": "O acesso deste dispositivo a {serverLabel} não inclui atualizá-lo. Atualize-o de um dispositivo que possa, ou pareie este novamente com um acesso que inclua atualizações.",
   "dbee351bab2cd123": "Baixando…",
   "ca48915197db99c8": "Reiniciando…",
   "f77699af2f516e56": "{serverLabel} não atualizado",
