@@ -387,6 +387,7 @@ describe("CursorTextGeneration", () => {
   it.effect.each([
     '{ "additionalReadwritePaths": ["/"] }',
     '{ "type": "insecure_none" }',
+    '{ "type": "workspace_readwrite", "networkAccess": true }',
     '{ "networkPolicy": { "default": "deny" }, "additionalReadPaths": ["/"] }',
     "not json",
   ])("fails closed when ambient sandbox policy %s can widen access", (policy) =>
@@ -405,10 +406,12 @@ describe("CursorTextGeneration", () => {
     }).pipe(Effect.provide(layerTest)),
   );
 
-  it.effect("runs under a sandbox policy that only sets network access", () =>
+  it.effect.each([
+    '{ "networkPolicy": { "default": "deny", "allow": ["*.github.com"] }, "networkAccess": true }',
+    '{ "type": "workspace_readonly", "networkAccess": true }',
+  ])("runs under sandbox policy %s, which only sets network access", (policy) =>
     Effect.gen(function* () {
-      customPolicy =
-        '{ "networkPolicy": { "default": "deny", "allow": ["*.github.com"] }, "networkAccess": true }';
+      customPolicy = policy;
       cursorSdkMock.prompt.mockResolvedValueOnce({
         id: "network-only-policy",
         status: "finished",
