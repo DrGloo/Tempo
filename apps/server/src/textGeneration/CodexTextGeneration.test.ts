@@ -526,6 +526,25 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
     ),
   );
 
+  it.effect("never lets the helper request access outside the read-only sandbox", () =>
+    withFakeCodexEnv(
+      {
+        output: JSON.stringify({ title: "Sandboxed title" }),
+        launchArgs: '--config approval_policy="on-request"',
+        requireArg: '-s read-only --config approval_policy="never"',
+      },
+      (textGeneration) =>
+        Effect.gen(function* () {
+          const result = yield* textGeneration.generateThreadTitle({
+            cwd: process.cwd(),
+            message: "Fix the bug, commit and push",
+            modelSelection: DEFAULT_TEST_MODEL_SELECTION,
+          });
+          expect(result.title).toBe("Sandboxed title");
+        }),
+    ),
+  );
+
   it.effect("identifies codex exec as Tempo", () =>
     withFakeCodexEnv(
       { output: JSON.stringify({ title: "Live title" }), requireOriginator: "Tempo" },

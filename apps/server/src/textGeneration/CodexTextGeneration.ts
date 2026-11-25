@@ -326,6 +326,9 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
           "--skip-git-repo-check",
           "-s",
           "read-only",
+          // An inherited on-request policy plus auto_review can approve escaping the sandbox.
+          "--config",
+          'approval_policy="never"',
           "--model",
           model,
           "--config",
