@@ -1,4 +1,10 @@
-import { EnvironmentId, ScheduledTaskId, ThreadId } from "@drgloo/contracts";
+import {
+  EnvironmentId,
+  ProviderInstanceId,
+  RunId,
+  ScheduledTaskId,
+  ThreadId,
+} from "@drgloo/contracts";
 import {
   formatComposerContextReference,
   threadContextRecord,
@@ -154,6 +160,35 @@ describe("buildComposerPromptHistoryEntries", () => {
     ]);
     expect(recorded?.prompt).toBe(text);
     expect(legacy?.prompt).toBe("Example:");
+  });
+
+  it("keeps literal context blocks in a message that recorded no context", () => {
+    const text =
+      'Example:\n\n<review_comment filePath="a.ts">x</review_comment>\n\n<terminal_context>\n- Terminal 1 line 4:\n  4 | ls\n</terminal_context>';
+    const [entry] = buildComposerPromptHistoryEntries([
+      { id: "m1", role: "user", text, context: { version: 1, records: [] } },
+    ]);
+    expect(entry?.prompt).toBe(text);
+  });
+
+  it("drops the Ultrathink prefix only when send added it for the run's effort", () => {
+    const run = (id: string, effort: string) => ({
+      id: RunId.make(id),
+      modelSelection: {
+        instanceId: ProviderInstanceId.make("claudeAgent"),
+        model: "claude-opus-4-6",
+        options: [{ id: "effort", value: effort }],
+      },
+    });
+    const [injected, typed] = buildComposerPromptHistoryEntries(
+      [
+        { id: "m1", role: "user", text: "Ultrathink:\nPlan it", runId: RunId.make("run-1") },
+        { id: "m2", role: "user", text: "Ultrathink:\nPlan this", runId: RunId.make("run-2") },
+      ],
+      [run("run-1", "ultrathink"), run("run-2", "high")],
+    );
+    expect(injected?.prompt).toBe("Plan it");
+    expect(typed?.prompt).toBe("Ultrathink:\nPlan this");
   });
 
   it("skips messages sent by automations, agents, and Tempo", () => {

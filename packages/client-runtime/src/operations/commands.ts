@@ -779,6 +779,10 @@ export const setThreadInteractionMode = Effect.fn("EnvironmentCommands.setThread
 // it when manualContinuationOfRunId is set.
 const MANUAL_CONTINUATION_FALLBACK_TEXT = "Continue where you left off.";
 
+// Recorded even when empty: clients read a message without context as one sent before
+// context records existed, whose text may end in send-time context blocks.
+const NO_MESSAGE_CONTEXT = { version: 1, records: [] } as const;
+
 export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(function* (
   input: StartThreadTurnInput,
 ) {
@@ -788,11 +792,12 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
     input.message.messageId,
     input.message.attachments,
   );
-  const context = remapComposerContextAttachments(
-    input.message.context,
-    input.message.attachments,
-    attachments,
-  );
+  const context =
+    remapComposerContextAttachments(
+      input.message.context,
+      input.message.attachments,
+      attachments,
+    ) ?? NO_MESSAGE_CONTEXT;
   const resend = input.resendAfterSocketLoss ?? true;
   const bootstrap = input.bootstrap?.createThread;
   const prepareWorktree = input.bootstrap?.prepareWorktree;
@@ -840,7 +845,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
       initialMessage: {
         messageId: input.message.messageId,
         text: input.message.text,
-        ...(context ? { context } : {}),
+        context,
         attachments,
       },
     });
@@ -866,7 +871,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
           attachments.length === 0
             ? MANUAL_CONTINUATION_FALLBACK_TEXT
             : input.message.text,
-        ...(context ? { context } : {}),
+        context,
         ...(input.message.idleCompaction === undefined
           ? {}
           : { idleCompaction: input.message.idleCompaction }),
@@ -895,7 +900,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
       threadId: input.threadId,
       messageId: input.message.messageId,
       text: input.message.text,
-      ...(context ? { context } : {}),
+      context,
       ...(input.message.idleCompaction === undefined
         ? {}
         : { idleCompaction: input.message.idleCompaction }),

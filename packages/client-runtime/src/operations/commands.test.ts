@@ -298,6 +298,7 @@ describe("V2 environment commands", () => {
         threadId: v2ThreadId,
         title: "Continue here",
         generateTitle: true,
+        initialMessage: { context: { version: 1, records: [] } },
         workspaceStrategy: {
           type: "existing_worktree",
           worktreePath: "/workspace/project-worktrees/feature",
@@ -337,6 +338,8 @@ describe("V2 environment commands", () => {
           type: "message.dispatch",
           dispatchMode: { type: expectedType },
           ...(mode === "queue" ? {} : { deliveryIntent: mode }),
+          // Marks the text as typed as is, for clients that strip legacy send-time blocks.
+          context: { version: 1, records: [] },
         });
       }
       expect(projectionRequests).toEqual([]);
