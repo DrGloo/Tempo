@@ -362,6 +362,47 @@ describe("resolveAutoSettlementAt", () => {
     ).toEqual(at(-1_000));
   });
 
+  it("parks an armed usage-limit auto-resume until its reset, then counts from the reset", () => {
+    const limitedRunId = RunId.make("limited-run");
+    const armed = {
+      ...shell({
+        status: "failed",
+        latestRunId: limitedRunId,
+        latestRunCompletedAt: at(-4 * DAY_MS),
+      }),
+      limitRecovery: {
+        runId: limitedRunId,
+        resetAt: DateTime.formatIso(at(3 * DAY_MS)),
+        autoResume: true,
+      },
+    };
+    const input = {
+      thread: armed,
+      pullRequest: null,
+      nowMs: NOW_MS,
+      autoSettleAfterDays: 1,
+      autoSettleOnMerge: false,
+    };
+    expect(ThreadSettlementService.isAutoSettlementCandidate(armed, NOW_MS)).toBe(false);
+    expect(ThreadSettlementService.resolveAutoSettlementAt(input)).toBeNull();
+    // Past the reset the resume should have fired; inactivity restarts there if it did not.
+    expect(
+      ThreadSettlementService.resolveAutoSettlementAt({ ...input, nowMs: NOW_MS + 3 * DAY_MS }),
+    ).toBeNull();
+    expect(
+      ThreadSettlementService.resolveAutoSettlementAt({ ...input, nowMs: NOW_MS + 5 * DAY_MS }),
+    ).toEqual(at(3 * DAY_MS));
+    // A cancelled auto-resume, or one for an older run, holds nothing.
+    for (const thread of [
+      { ...armed, limitRecovery: { ...armed.limitRecovery, autoResume: false } },
+      { ...armed, limitRecovery: { ...armed.limitRecovery, runId: RunId.make("older-run") } },
+    ]) {
+      expect(ThreadSettlementService.resolveAutoSettlementAt({ ...input, thread })).toEqual(
+        at(-4 * DAY_MS),
+      );
+    }
+  });
+
   it("settles on merge only after the user's last action and preserves the activity time", () => {
     const thread = shell({
       latestUserMessageAt: at(-2 * 60 * 60 * 1_000),
