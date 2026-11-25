@@ -36,6 +36,7 @@ import {
   missingTailscaleEndpointDescription,
   resolveLocalVersionStatusLabel,
   resolveTailscaleServeBaseUrl,
+  resolveTailscaleServeSwitch,
 } from "./ConnectionsSettings.logic";
 import { settingsScopeEnvironmentLabel } from "./settingsScopeAxis";
 import { useAccessEnvironment } from "./useAccessEnvironment";
@@ -1063,33 +1064,41 @@ function ConnectionsSettingsContent({
     );
   };
 
+  const tailscaleServeSwitch = resolveTailscaleServeSwitch(
+    tailscaleHttpsEndpoint,
+    desktopServerExposureState,
+  );
   const renderTailscaleRow = () => (
     <SettingsRow
       title={searchableSetting("tailscale-https").title}
       description={
         tailscaleHttpsEndpoint
-          ? tailscaleHttpsEndpoint.status === "available"
+          ? tailscaleServeSwitch.reachable
             ? tailscaleHttpsEndpoint.httpBaseUrl
-            : gt("Use Tailscale Serve to expose this backend through a MagicDNS HTTPS URL.")
+            : tailscaleServeSwitch.checked
+              ? gt("Tailscale Serve is on, but {url} did not answer from this device.", {
+                  url: tailscaleHttpsEndpoint.httpBaseUrl,
+                })
+              : gt("Use Tailscale Serve to expose this backend through a MagicDNS HTTPS URL.")
           : missingTailscaleEndpointDescription(desktopServerExposureState, m)
       }
       control={
-        tailscaleHttpsEndpoint ? (
+        tailscaleServeSwitch.shown ? (
           <Switch
-            checked={tailscaleHttpsEndpoint.status === "available"}
+            checked={tailscaleServeSwitch.checked}
             disabled={isUpdatingTailscaleServe}
             onCheckedChange={(checked) => {
-              if (checked) {
-                handleStartTailscaleServeSetup(tailscaleHttpsEndpoint);
+              if (!checked) {
+                setDisableTailscaleServeDialogOpen(true);
                 return;
               }
-              handleStartTailscaleServeDisable(tailscaleHttpsEndpoint);
+              if (tailscaleHttpsEndpoint) handleStartTailscaleServeSetup(tailscaleHttpsEndpoint);
             }}
             aria-label={gt("Enable Tailscale HTTPS")}
           />
         ) : null
       }
-      managed={tailscaleHttpsEndpoint?.status === "available" ? undefined : remoteClientsDenial}
+      managed={tailscaleServeSwitch.checked ? undefined : remoteClientsDenial}
     />
   );
   const newestPairingLink = desktopPairingLinks.find(

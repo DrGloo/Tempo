@@ -7,6 +7,7 @@ import {
   resolveAccessEnvironmentId,
   resolveCurrentOriginPairingUrl,
   resolveTailscaleServeBaseUrl,
+  resolveTailscaleServeSwitch,
   selectQrEndpointOption,
   togglePairingScopeSelection,
 } from "./ConnectionsSettings.logic";
@@ -83,6 +84,20 @@ describe("resolveTailscaleServeBaseUrl", () => {
     ["not a URL", 443, true],
   ] as const)("preserves %s when port %i cannot be previewed", (httpBaseUrl, port, isPortValid) => {
     expect(resolveTailscaleServeBaseUrl({ httpBaseUrl }, port, isPortValid)).toBe(httpBaseUrl);
+  });
+});
+
+describe("resolveTailscaleServeSwitch", () => {
+  it.each([
+    ["unavailable", true, { shown: true, checked: true, reachable: false }],
+    ["available", true, { shown: true, checked: true, reachable: true }],
+    ["unavailable", false, { shown: true, checked: false, reachable: false }],
+    [null, true, { shown: true, checked: true, reachable: false }],
+    [null, false, { shown: false, checked: false, reachable: false }],
+  ] as const)("endpoint %s, saved %s", (status, tailscaleServeEnabled, expected) => {
+    expect(
+      resolveTailscaleServeSwitch(status === null ? null : { status }, { tailscaleServeEnabled }),
+    ).toEqual(expected);
   });
 });
 

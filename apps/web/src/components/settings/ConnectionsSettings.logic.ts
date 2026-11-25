@@ -75,6 +75,22 @@ export function missingTailscaleEndpointDescription(
     : resolve(msg("Start Tailscale to set up HTTPS access through MagicDNS."));
 }
 
+/**
+ * The switch follows the saved Serve setting, not the reachability probe: a probe that fails
+ * (for example when this machine cannot resolve its own MagicDNS name) must still leave a way off.
+ */
+export function resolveTailscaleServeSwitch(
+  endpoint: Pick<AdvertisedEndpoint, "status"> | null,
+  state: Pick<DesktopServerExposureState, "tailscaleServeEnabled"> | null,
+): { readonly shown: boolean; readonly checked: boolean; readonly reachable: boolean } {
+  const checked = state?.tailscaleServeEnabled === true;
+  return {
+    shown: endpoint !== null || checked,
+    checked,
+    reachable: endpoint?.status === "available",
+  };
+}
+
 export function resolveTailscaleServeBaseUrl(
   endpoint: Pick<AdvertisedEndpoint, "httpBaseUrl"> | null,
   port: number,

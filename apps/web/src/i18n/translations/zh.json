@@ -595,7 +595,6 @@
   "d4258d4b87cf0ab1": "中继发生了内部错误（{reason}）。",
   "796de796c15cf68f": "中继未能及时完成请求（HTTP 504）。请稍后重试。如果持续失败，请在报告问题时附上复制的追踪 ID。",
   "34e963f61ae55b28": "中继返回了意外的 HTTP {status}。",
-  "d785ed85be4a907a": "Offline for a while, so its Tempo Connect tunnel was removed. Start Tempo on that computer and update it to the latest version to reconnect.",
   "e07aeb67f54ee2c4": "无法加载中继 DPoP 证明密钥。",
   "0d7264480ef70038": "中继交换 DPoP 访问 token 超时。",
   "b396dce04e615665": "中继列出环境超时。",
@@ -3122,10 +3121,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "位于打开此页面的计算机上"
-      ]
+      "c": [" ", "位于打开此页面的计算机上"]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3137,10 +3133,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "· 运行它的任何人都会获得此访问权限"
-      ]
+      "c": [" ", "· 运行它的任何人都会获得此访问权限"]
     }
   ],
   "c54cc9c75db9dc58": "请只批准你刚刚发起的登录。",
@@ -7785,6 +7778,7 @@
   "6d0078b22dd48e5e": "仅 WSL",
   "83cab3ed0532e0d5": "Run only the WSL backend. Tempo restarts when this changes.",
   "2436c98b544eff80": "仅运行 WSL",
+  "ef2b999eceaf4f95": "Tailscale Serve 已开启，但从此设备访问 {url} 没有响应。",
   "f060774ce36f44fb": "通过 Tailscale Serve，让其他设备使用 MagicDNS HTTPS URL 访问此后端。",
   "ec43c3fd73a863f3": "启用 Tailscale HTTPS",
   "1d87b96f13c2dfd7": "访问地址：{url}",

@@ -595,7 +595,6 @@
   "d4258d4b87cf0ab1": "Reläet råkade ut för ett internt fel ({reason}).",
   "796de796c15cf68f": "Reläet fick timeout innan begäran var klar (HTTP 504). Försök igen om några minuter. Om det fortsätter att misslyckas, kopiera spårnings-ID:t när du rapporterar det.",
   "34e963f61ae55b28": "Reläet returnerade en oväntad HTTP {status}.",
-  "d785ed85be4a907a": "Offline for a while, so its Tempo Connect tunnel was removed. Start Tempo on that computer and update it to the latest version to reconnect.",
   "e07aeb67f54ee2c4": "Kunde inte läsa in reläets DPoP-bevisnyckel.",
   "0d7264480ef70038": "Tidsgränsen nåddes vid utbyte av reläets DPoP-åtkomsttoken.",
   "b396dce04e615665": "Tidsgränsen nåddes vid listning av reläets miljöer.",
@@ -3118,10 +3117,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "på datorn som öppnade den här sidan"
-      ]
+      "c": [" ", "på datorn som öppnade den här sidan"]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3133,10 +3129,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "· den som kör den får den här åtkomsten"
-      ]
+      "c": [" ", "· den som kör den får den här åtkomsten"]
     }
   ],
   "c54cc9c75db9dc58": "Godkänn bara en inloggning som du själv precis har startat.",
@@ -7774,6 +7767,7 @@
   "6d0078b22dd48e5e": "Endast WSL",
   "83cab3ed0532e0d5": "Run only the WSL backend. Tempo restarts when this changes.",
   "2436c98b544eff80": "Kör endast WSL",
+  "ef2b999eceaf4f95": "Tailscale Serve är på, men {url} svarade inte från den här enheten.",
   "f060774ce36f44fb": "Använd Tailscale Serve för att exponera den här backenden via en HTTPS-URL i MagicDNS.",
   "ec43c3fd73a863f3": "Aktivera Tailscale HTTPS",
   "1d87b96f13c2dfd7": "Nås på {url}",

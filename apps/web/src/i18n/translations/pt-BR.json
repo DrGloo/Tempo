@@ -595,7 +595,6 @@
   "d4258d4b87cf0ab1": "O relay encontrou um erro interno ({reason}).",
   "796de796c15cf68f": "O relay atingiu o tempo limite antes de concluir a solicitação (HTTP 504). Tente novamente em alguns minutos. Se continuar falhando, copie o ID de rastreamento ao relatar o problema.",
   "34e963f61ae55b28": "O relay retornou um HTTP {status} inesperado.",
-  "d785ed85be4a907a": "Offline for a while, so its Tempo Connect tunnel was removed. Start Tempo on that computer and update it to the latest version to reconnect.",
   "e07aeb67f54ee2c4": "Não foi possível carregar a chave de prova DPoP do relay.",
   "0d7264480ef70038": "A troca do token de acesso DPoP do relay atingiu o tempo limite.",
   "b396dce04e615665": "A listagem de ambientes do relay atingiu o tempo limite.",
@@ -3118,10 +3117,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "no computador que abriu esta página"
-      ]
+      "c": [" ", "no computador que abriu esta página"]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3133,10 +3129,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "· quem executar recebe este acesso"
-      ]
+      "c": [" ", "· quem executar recebe este acesso"]
     }
   ],
   "c54cc9c75db9dc58": "Aprove apenas um login que você acabou de iniciar.",
@@ -7768,6 +7761,7 @@
   "6d0078b22dd48e5e": "Só WSL",
   "83cab3ed0532e0d5": "Run only the WSL backend. Tempo restarts when this changes.",
   "2436c98b544eff80": "Executar só o WSL",
+  "ef2b999eceaf4f95": "O Tailscale Serve está ativado, mas {url} não respondeu a partir deste dispositivo.",
   "f060774ce36f44fb": "Usa o Tailscale Serve para expor este backend por uma URL HTTPS do MagicDNS.",
   "ec43c3fd73a863f3": "Ativar o Tailscale HTTPS",
   "1d87b96f13c2dfd7": "Acessível em {url}",
