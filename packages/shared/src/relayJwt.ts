@@ -8,16 +8,6 @@ import * as Jwt from "effect/jose/Jwt";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 
-export const RELAY_LINK_PROOF_TYP = "tempo-env-link+jwt";
-export const RELAY_MINT_REQUEST_TYP = "tempo-cloud-mint+jwt";
-export const RELAY_HEALTH_REQUEST_TYP = "tempo-cloud-health+jwt";
-export const RELAY_MINT_RESPONSE_TYP = "tempo-env-mint+jwt";
-export const RELAY_HEALTH_RESPONSE_TYP = "tempo-env-health+jwt";
-export const RELAY_ACTIVITY_PUBLISH_TYP = "tempo-env-activity+jwt";
-export const RELAY_MANAGED_TUNNEL_RECOVERY_TYP = "tempo-env-managed-tunnel-recovery+jwt";
-export const RELAY_HOOK_DELIVERY_TYP = "tempo-relay-hook-delivery+jwt";
-export const RELAY_HOOK_DELIVERY_HEADER = "x-tempo-relay-delivery";
-
 export class RelayJwtError extends Schema.TaggedError<RelayJwtError>()("RelayJwtError", {
   operation: Schema.Literals(["sign", "verify", "decode"]),
   typ: Schema.optional(Schema.String),
@@ -44,10 +34,6 @@ export class RelayJwtError extends Schema.TaggedError<RelayJwtError>()("RelayJwt
 
 export type RelayJwtClaims = Readonly<Record<string, Schema.Json>>;
 
-export function normalizeRelayIssuer(value: string): string {
-  return value.trim().replace(/\/+$/gu, "");
-}
-
 /** Reads claims without verifying them. Never authorize on the result. */
 export const decodeRelayJwt = Effect.fn("relayJwt.decode")(function* (
   token: string,
@@ -63,11 +49,11 @@ function normalizePem(value: string): string {
 }
 
 /** Parses a PKCS#8 PEM relay signing key once, for callers that sign repeatedly. */
-export const importRelayPrivateKey = (pem: string) =>
+const importRelayPrivateKey = (pem: string) =>
   Jwk.importPkcs8(Redacted.make(normalizePem(pem)), "EdDSA");
 
 /** Parses an SPKI PEM relay verification key once, for callers that verify repeatedly. */
-export const importRelayPublicKey = (pem: string) => Jwk.importSpki(normalizePem(pem), "EdDSA");
+const importRelayPublicKey = (pem: string) => Jwk.importSpki(normalizePem(pem), "EdDSA");
 
 // A parsed key carries its own algorithm; relay JWTs are EdDSA only.
 const requireEdDsa = <K extends Jwk.PrivateKey | Jwk.PublicKey>(key: K) =>

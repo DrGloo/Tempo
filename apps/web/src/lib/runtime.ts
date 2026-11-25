@@ -64,7 +64,7 @@ const layerRuntime = Layer.mergeAll(
   layerDisabledManagedRelay.pipe(Layer.provide(Layer.mergeAll(layerHttpClient, Dpop.layer))),
 );
 
-export const runtime: ManagedRuntime.ManagedRuntime<
+const runtime: ManagedRuntime.ManagedRuntime<
   Layer.Success<RuntimeLayerSource>,
   Layer.Error<RuntimeLayerSource>
 > = ManagedRuntime.make(layerRuntime);
