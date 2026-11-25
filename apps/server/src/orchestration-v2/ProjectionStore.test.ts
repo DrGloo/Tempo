@@ -9191,11 +9191,27 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           (row) => row.id === threadId,
         ),
       );
-      assert.strictEqual(yield* store.getLimitRecoveryWakeAt(now), DateTime.toEpochMillis(reset));
-      assert.isNull(yield* store.getLimitRecoveryWakeAt(reset));
+      // The resume waits a margin past the reported reset, which providers can still refuse at.
+      const resumeAt = DateTime.add(reset, {
+        milliseconds: ProjectionStore.USAGE_LIMIT_RESUME_MARGIN_MS,
+      });
+      assert.strictEqual(
+        yield* store.getLimitRecoveryWakeAt(now),
+        DateTime.toEpochMillis(resumeAt),
+      );
+      assert.strictEqual(
+        yield* store.getLimitRecoveryWakeAt(reset),
+        DateTime.toEpochMillis(resumeAt),
+      );
+      assert.isNull(yield* store.getLimitRecoveryWakeAt(resumeAt));
+      assert.isUndefined(
+        (yield* store.getLimitRecoveryCandidates({ ...recoveryOptions, now: reset })).find(
+          (row) => row.id === threadId,
+        ),
+      );
       const due = (yield* store.getLimitRecoveryCandidates({
         ...recoveryOptions,
-        now: reset,
+        now: resumeAt,
       })).find((row) => row.id === threadId)!;
       assert.deepEqual(due.limitRecovery, recovery);
       yield* sql`INSERT INTO orchestration_v2_projection_runtime_requests

@@ -116,3 +116,23 @@ describe("limitRecoveryCommand arming", () => {
     assert.isNull(limitRecoveryCommand(thread, true, nowMs));
   });
 });
+
+describe("limitRecoveryCommand resume", () => {
+  it("waits a margin past the reported reset before resuming", () => {
+    const failed = failedThread(HOUR_MS, 0);
+    const thread: ProjectionStore.ProjectionLimitRecoveryCandidate = {
+      ...failed,
+      limitRecovery: {
+        runId: failed.latestRunId!,
+        resetAt: failed.usageLimitResetAt!,
+        autoResume: true,
+      },
+    };
+    const resetMs = Date.parse(failed.usageLimitResetAt!);
+    const marginMs = ProjectionStore.USAGE_LIMIT_RESUME_MARGIN_MS;
+    // A provider can still refuse a resume sent the second its reported reset passes.
+    assert.isNull(limitRecoveryCommand(thread, true, resetMs + 1_000));
+    assert.isNull(limitRecoveryCommand(thread, true, resetMs + marginMs - 1));
+    assert.equal(limitRecoveryCommand(thread, true, resetMs + marginMs)?.type, "message.dispatch");
+  });
+});
