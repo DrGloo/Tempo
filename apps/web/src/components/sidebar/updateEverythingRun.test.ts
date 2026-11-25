@@ -14,6 +14,7 @@ import {
   retryFailedUpdateRunServers,
   saveUpdateEverythingResult,
   setUpdateEverythingRun,
+  settleUpdateRunMachine,
   startDesktopUpdateLaunchNotice,
 } from "./updateEverythingRun";
 
@@ -204,6 +205,51 @@ describe("startDesktopUpdateLaunchNotice", () => {
 });
 
 describe("retryFailedUpdateRunServers", () => {
+  it("offers no retry for a server this session may not update", () => {
+    const environmentId = EnvironmentId.make("read-only");
+    setUpdateEverythingRun(() => ({
+      localVersion: null,
+      phase: "servers",
+      restartAt: null,
+      machines: [
+        {
+          environmentId,
+          label: "Read only",
+          updatesProviders: false,
+          server: {
+            environmentId,
+            serverLabel: "Read only",
+            selfUpdate: "boot-service",
+            targetVersion: "9.9.9",
+          },
+          handedOffVersion: null,
+          startedAt: 0,
+          result: null,
+          failure: null,
+          providerFailure: null,
+        },
+      ],
+    }));
+    settleUpdateRunMachine(environmentId, "No update access", { retryable: false });
+    const update = vi.fn(
+      (_target: ServerUpdateTarget) => new Promise<ServerUpdateOutcome>(() => {}),
+    );
+
+    retryFailedUpdateRunServers(update);
+
+    let run: UpdateEverythingRun | null = null;
+    setUpdateEverythingRun((current) => {
+      run = current;
+      return null;
+    });
+    expect(update).not.toHaveBeenCalled();
+    expect((run as UpdateEverythingRun | null)?.machines[0]).toMatchObject({
+      result: "failed",
+      failure: "No update access",
+      server: null,
+    });
+  });
+
   it("settles a failed server that already restarted on the target and retries only the others", () => {
     const targetVersion = "9.9.9";
     const serverVersions = new Map([

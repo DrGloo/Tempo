@@ -119,7 +119,12 @@ type UpdateButtonProps = Pick<ComponentProps<typeof Button>, "variant" | "size" 
 
 export type ServerUpdateOutcome =
   | { readonly status: "updated" | "skipped" }
-  | { readonly status: "failed"; readonly message: string };
+  | {
+      readonly status: "failed";
+      readonly message: string;
+      /** False when trying again cannot help, such as a session without update access. */
+      readonly retryable: boolean;
+    };
 
 /** Toasts its success or failure unless `quiet`; never rejects. */
 export function useServerUpdate() {
@@ -138,7 +143,7 @@ export function useServerUpdate() {
           description: denial,
         });
       }
-      return { status: "failed", message: denial };
+      return { status: "failed", message: denial, retryable: false };
     }
     const sessionState = appAtomRegistry.get(environmentSession.sessionStateAtom(environmentId));
     const permissionDenial = serverUpdatePermissionDenial(sessionState, serverLabel);
@@ -150,7 +155,7 @@ export function useServerUpdate() {
           description: permissionDenial,
         });
       }
-      return { status: "failed", message: permissionDenial };
+      return { status: "failed", message: permissionDenial, retryable: false };
     }
     if (!canUpdateServer(sessionState) || pendingUpdateEnvironmentIds.has(environmentId))
       return { status: "skipped" };
@@ -176,7 +181,7 @@ export function useServerUpdate() {
           description: message,
         });
       }
-      return { status: "failed", message };
+      return { status: "failed", message, retryable: true };
     }
     if (!quiet) {
       toastManager.add({
@@ -412,17 +417,6 @@ export function ServerUpdateAction({
 
   const manualCommand =
     selfUpdate === null ? manualServerUpdateCommand(targetVersion, installation) : null;
-  if (manualCommand === null && permissionDenial !== undefined) {
-    return appearance === "icon" ? (
-      <ManagedControl reason={permissionDenial}>
-        <Button size="icon-xs" variant="ghost-muted" aria-label={permissionDenial} disabled>
-          <CircleArrowUpIcon className="size-3.5" />
-        </Button>
-      </ManagedControl>
-    ) : (
-      <span className="text-muted-foreground text-xs">{permissionDenial}</span>
-    );
-  }
   const actionLabel =
     manualCommand !== null
       ? updatesInstall
@@ -433,6 +427,22 @@ export function ServerUpdateAction({
     manualCommand !== null
       ? () => copyToClipboard(manualCommand, { command: manualCommand })
       : () => void handleUpdate();
+
+  if (manualCommand === null && permissionDenial !== undefined) {
+    return appearance === "icon" ? (
+      <ManagedControl reason={permissionDenial}>
+        <Button size="icon-xs" variant="ghost-muted" aria-label={permissionDenial} disabled>
+          <CircleArrowUpIcon className="size-3.5" />
+        </Button>
+      </ManagedControl>
+    ) : (
+      <ManagedControl reason={permissionDenial}>
+        <Button size={size} variant={variant} className={className} disabled>
+          {actionLabel}
+        </Button>
+      </ManagedControl>
+    );
+  }
 
   if (appearance === "icon") {
     return (

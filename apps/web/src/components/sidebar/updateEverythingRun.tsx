@@ -59,8 +59,14 @@ export function settleUpdateRunMachine(
   failure: string | null,
   {
     serverUpdated = false,
+    retryable = true,
     providerFailure,
-  }: { readonly serverUpdated?: boolean; readonly providerFailure?: string | null } = {},
+  }: {
+    readonly serverUpdated?: boolean;
+    /** False drops the row's server target, so the run offers no retry for it. */
+    readonly retryable?: boolean;
+    readonly providerFailure?: string | null;
+  } = {},
 ): void {
   updateRunMachines((machine) =>
     machine.environmentId === environmentId
@@ -68,7 +74,7 @@ export function settleUpdateRunMachine(
           ...machine,
           result: failure === null ? "done" : "failed",
           failure,
-          ...(serverUpdated ? { server: null } : {}),
+          ...(serverUpdated || !retryable ? { server: null } : {}),
           ...(providerFailure === undefined ? {} : { providerFailure }),
         }
       : machine,

@@ -8,7 +8,7 @@ import type { AsyncResult } from "effect/reactivity";
 
 import { m, type MessageResolver } from "../i18n/messages";
 
-/** Why a signed-in session may not update its server; sessions paired before the scope existed lack it. */
+/** Why a signed-in session may not update its server: paired without update access, or before it existed. */
 export function serverUpdatePermissionDenial(
   result: AsyncResult.AsyncResult<AuthSessionState, unknown>,
   serverLabel: string,
@@ -18,7 +18,7 @@ export function serverUpdatePermissionDenial(
   if (sessionGrantsScope(result.value, AuthEnvironmentMaintainScope)) return undefined;
   return resolve(
     msg(
-      "This device's connection to {serverLabel} can't update it. Pair this device with it again to allow updates.",
+      "This device's access to {serverLabel} doesn't include updating it. Update it from a device that can, or pair this one again with access that includes updates.",
       { serverLabel },
     ),
   );
