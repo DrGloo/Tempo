@@ -12904,8 +12904,11 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           if (live === null || live.stopping) return null;
           const settled = settledTurnByNativeThread.get(live.nativeThreadId);
           const subagent = (yield* Ref.get(sessionSubagentsByTaskId)).get(agentId);
+          // Only the launching turn's run keeps ingesting while the subagent runs; any other
+          // settled turn's run may have stopped, leaving the request unseen.
           return settled !== undefined &&
             subagent?.task.status === "running" &&
+            subagent.providerTurnId === settled.providerTurnId &&
             !live.subagentsFromEarlierProcesses.has(subagent)
             ? settled
             : null;
@@ -12917,9 +12920,13 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           callbackOptions: Parameters<CanUseTool>[2],
           options?: { readonly startToolCall?: boolean },
         ) {
+          const settledContext =
+            (yield* Ref.get(activeTurn)) === null
+              ? yield* settledTurnForBackgroundSubagentRequest(callbackOptions)
+              : null;
+          // A turn that started during the lookup wins over the settled one.
           const activeContext = yield* Ref.get(activeTurn);
-          const context =
-            activeContext ?? (yield* settledTurnForBackgroundSubagentRequest(callbackOptions));
+          const context = activeContext ?? settledContext;
           if (context === null) {
             return {
               behavior: "deny",
