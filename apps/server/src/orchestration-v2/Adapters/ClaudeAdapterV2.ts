@@ -6405,6 +6405,27 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
         const subagentToolCalls = new Map<string, ActiveClaudeToolCall>();
         const pendingSubagentLaunchesByToolUseId = new Map<string, PendingClaudeSubagentLaunch>();
         const settledTurnByNativeThread = new Map<string, ActiveClaudeTurnContext>();
+        // Settled turns whose background subagents may still ask; their runs keep ingesting.
+        const settledTurnsLaunchingSubagents = new Map<
+          ActiveClaudeTurnContext["providerTurnId"],
+          ActiveClaudeTurnContext
+        >();
+        const pruneSettledTurnsLaunchingSubagents = Effect.suspend(() =>
+          Ref.get(sessionSubagentsByTaskId).pipe(
+            Effect.map((subagents) => {
+              const launching = new Set(
+                [...subagents.values()].flatMap((subagent) =>
+                  subagent.task.status === "running" ? [subagent.providerTurnId] : [],
+                ),
+              );
+              for (const providerTurnId of settledTurnsLaunchingSubagents.keys()) {
+                if (!launching.has(providerTurnId)) {
+                  settledTurnsLaunchingSubagents.delete(providerTurnId);
+                }
+              }
+            }),
+          ),
+        );
         const subagentStopOutcomes = new Map<
           string,
           Deferred.Deferred<ProviderAdapter.ProviderAdapterV2SubagentOutcome>
@@ -10252,6 +10273,8 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           yield* clearUnansweredRequestWatch(input.context);
           if (input.status === "completed") {
             settledTurnByNativeThread.set(input.context.nativeThreadId, input.context);
+            settledTurnsLaunchingSubagents.set(input.context.providerTurnId, input.context);
+            yield* pruneSettledTurnsLaunchingSubagents;
           } else {
             settledTurnByNativeThread.delete(input.context.nativeThreadId);
           }
@@ -12895,23 +12918,23 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
         });
 
         // A background subagent keeps running, and asking, after the root result clears activeTurn.
+        // Its request goes to the turn that launched it: only that run is sure to still ingest.
         const settledTurnForBackgroundSubagentRequest = Effect.fnUntraced(function* (
           callbackOptions: Parameters<CanUseTool>[2],
         ) {
+          yield* pruneSettledTurnsLaunchingSubagents;
           const agentId = callbackOptions.agentID;
           if (agentId === undefined || callbackOptions.signal.aborted) return null;
           const live = yield* Ref.get(queryContext);
           if (live === null || live.stopping) return null;
-          const settled = settledTurnByNativeThread.get(live.nativeThreadId);
           const subagent = (yield* Ref.get(sessionSubagentsByTaskId)).get(agentId);
-          // Only the launching turn's run keeps ingesting while the subagent runs; any other
-          // settled turn's run may have stopped, leaving the request unseen.
-          return settled !== undefined &&
-            subagent?.task.status === "running" &&
-            subagent.providerTurnId === settled.providerTurnId &&
-            !live.subagentsFromEarlierProcesses.has(subagent)
-            ? settled
-            : null;
+          if (
+            subagent?.task.status !== "running" ||
+            live.subagentsFromEarlierProcesses.has(subagent)
+          )
+            return null;
+          const launching = settledTurnsLaunchingSubagents.get(subagent.providerTurnId);
+          return launching?.nativeThreadId === live.nativeThreadId ? launching : null;
         });
 
         const canUseToolEffect = Effect.fn("ClaudeAdapterV2.canUseTool")(function* (
