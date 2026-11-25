@@ -28,19 +28,18 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Schema from "effect/Schema";
 import * as Schedule from "effect/Schedule";
 import type * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
 import * as GitManager from "../git/GitManager.ts";
-import { PullRequestProviderError } from "@drgloo/source-control-core/server/PullRequestProvider";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
+import { rateLimitRetryAt } from "./sourceControlRateLimitPause.ts";
 import { isTerminalRunStatus } from "./ThreadManagementService.ts";
 
 const SLOW_SYNC_INTERVAL_MS = 15 * 60 * 1_000;
@@ -182,8 +181,6 @@ export function changeRequestsCreatedBy(input: string, output: string) {
   }
   return created.size > creates ? [] : [...created.values()];
 }
-
-const isPullRequestProviderError = Schema.is(PullRequestProviderError);
 
 type SnapshotFields = Omit<ThreadPullRequestSnapshot, "syncedAt">;
 
@@ -329,15 +326,6 @@ function sameLayerNumbers(left: ThreadPullRequestStack, right: ThreadPullRequest
 function skipReason(cause: Cause.Cause<unknown>): string {
   const error = Cause.squash(cause);
   return error instanceof Error ? error.message : String(error);
-}
-
-function rateLimitRetryAt(cause: Cause.Cause<unknown>): number | undefined {
-  let error: unknown = Cause.squash(cause);
-  while (error instanceof Error) {
-    if (isPullRequestProviderError(error) && error.reason === "rate-limited") return error.retryAt;
-    error = error.cause;
-  }
-  return undefined;
 }
 
 function isUnsettled(thread: ProjectionStore.ProjectionThreadPullRequests): boolean {

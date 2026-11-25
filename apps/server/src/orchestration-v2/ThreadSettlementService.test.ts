@@ -1,4 +1,5 @@
 import { SourceControlProviderKind } from "@drgloo/contracts";
+import { SourceControlRateLimitPausedError } from "@drgloo/source-control-core/server/SourceControlRateLimit";
 import { assert, describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import {
@@ -9,6 +10,7 @@ import {
   EventId,
   ProviderInstanceId,
   MessageId,
+  PullRequestOperationError,
   RuntimeRequestId,
   RunId,
   type OrchestrationV2Run,
@@ -1060,6 +1062,53 @@ describe("ThreadSettlementServiceV2 worker", () => {
           (yield* Ref.get(fixture.commands)).map((command) => command.threadId).toSorted(),
         ).toEqual([failed.id, merged.id, noPr.id]);
       }).pipe(Effect.provide(fixture.layer));
+    }),
+  );
+
+  it.effect("logs a source control rate-limit pause without a warning stack", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse(NOW));
+      const warnings: string[] = [];
+      const logger = Logger.make(({ logLevel, message }) => {
+        if (logLevel === "Warn") warnings.push(JSON.stringify(message));
+      });
+      const paused = makeThread("rate-paused", {
+        branch: "feature",
+        latestUserMessageAt: DateTime.makeUnsafe("2026-08-27T00:00:00.000Z"),
+        branchPullRequest: {
+          projectId: PROJECT_ID,
+          repository: "owner/repository",
+          number: 42,
+          url: "https://example.test/owner/repository/pull/42",
+        },
+      });
+      const fixture = yield* makeHarness({
+        snapshot: makeSnapshot([paused]),
+        pullRequestSummary: () =>
+          Effect.fail(
+            new PullRequestOperationError({
+              operation: "summary",
+              detail: "GitHub requests are paused.",
+              cause: new SourceControlRateLimitPausedError({
+                provider: SourceControlProviderKind.make("github"),
+                host: "github.com",
+                retryAt: Date.parse(NOW) + 60_000,
+              }),
+            }),
+          ),
+      });
+      yield* Effect.gen(function* () {
+        const service = yield* ThreadSettlementService.ThreadSettlementServiceV2;
+        yield* startHarness(service, fixture.activation, fixture.snapshotReads);
+        expect(yield* Ref.get(fixture.summaryCalls)).toHaveLength(1);
+        expect(warnings).toEqual([]);
+      }).pipe(
+        Effect.provide(
+          fixture.layer.pipe(
+            Layer.provideMerge(Logger.layer([logger], { mergeWithExisting: false })),
+          ),
+        ),
+      );
     }),
   );
 
