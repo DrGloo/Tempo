@@ -33,7 +33,9 @@ const layerServerConfig = (overrides?: Partial<ServerConfig.ServerConfig["Servic
         ...overrides,
       } satisfies ServerConfig.ServerConfig["Service"];
     }),
-  ).pipe(Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "tempo-auth-session-test-" })));
+  ).pipe(
+    Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "tempo-auth-session-test-" })),
+  );
 
 const layerServerEnvironment = (environmentId: EnvironmentId) =>
   Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
@@ -114,6 +116,50 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("SessionStore.lay
         expect(yield* Deferred.isDone(ownerInvalidated)).toBe(false);
         yield* sessions.awaitInvalidation(client.sessionId);
       }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerSessionStore(), TestClock.layer()))),
+  );
+
+  it.effect("prunes sessions dead for a week, keeping live and connected ones", () =>
+    Effect.gen(function* () {
+      const sessions = yield* SessionStore.SessionStore;
+      const sql = yield* SqlClient.SqlClient;
+      const revoked = yield* sessions.issue({ subject: "cli" });
+      yield* sessions.revoke(revoked.sessionId);
+      const expired = yield* sessions.issue({ subject: "expired", ttl: Duration.hours(1) });
+      const connected = yield* sessions.issue({ subject: "connected", ttl: Duration.hours(1) });
+      yield* sessions.markConnected(connected.sessionId);
+      const live = yield* sessions.issue({ subject: "live", ttl: Duration.days(30) });
+      const remaining = sql<{ readonly id: string }>`
+        SELECT session_id AS id FROM auth_sessions ORDER BY session_id
+      `.pipe(Effect.map((rows) => rows.map((row) => row.id).toSorted()));
+
+      yield* TestClock.adjust(Duration.days(6));
+      expect(yield* sessions.pruneInactive).toBe(0);
+      yield* TestClock.adjust(Duration.days(2));
+      const revokedLater = yield* sessions.issue({ subject: "cli" });
+      yield* sessions.revoke(revokedLater.sessionId);
+
+      expect(yield* sessions.pruneInactive).toBe(2);
+      expect(yield* remaining).toEqual(
+        [connected.sessionId, live.sessionId, revokedLater.sessionId].toSorted(),
+      );
+      expect(Option.isNone(yield* sessions.proofKeyThumbprintOf(expired.sessionId))).toBe(true);
+      yield* sessions.markDisconnected(connected.sessionId);
+      expect(yield* sessions.pruneInactive).toBe(1);
+      expect(yield* remaining).toEqual([live.sessionId, revokedLater.sessionId].toSorted());
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.merge(
+          SessionStore.layer.pipe(
+            Layer.provideMerge(SqlitePersistence.layerMemory),
+            Layer.provide(ServerSecretStore.layer),
+            Layer.provide(layerServerEnvironment(EnvironmentId.make("test-environment"))),
+            Layer.provide(layerServerConfig()),
+          ),
+          TestClock.layer(),
+        ),
+      ),
+    ),
   );
 
   it.effect("expires a connected session at its credential deadline", () =>
