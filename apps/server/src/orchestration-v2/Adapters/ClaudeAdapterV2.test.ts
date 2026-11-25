@@ -20312,6 +20312,212 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     ),
   );
 
+  const askAsBackgroundSubagent = (
+    canUseTool: ClaudeAdapterV2.ClaudeAgentSdkQueryOptions["canUseTool"],
+    input: { readonly toolUseID: string; readonly agentID: string; readonly aborted?: boolean },
+  ) =>
+    Effect.promise(() => {
+      const abort = new AbortController();
+      if (input.aborted === true) abort.abort();
+      return canUseTool!(
+        "Bash",
+        { command: "cat /etc/hosts" },
+        {
+          signal: abort.signal,
+          toolUseID: input.toolUseID,
+          requestId: `request-${input.toolUseID}`,
+          agentID: input.agentID,
+        },
+      );
+    });
+
+  const expectDeniedWithoutAsking = <A>(
+    receipts: Queue.Queue<A>,
+    decision: Effect.Effect<ClaudeSdk.PermissionResult | null | undefined>,
+  ) =>
+    Effect.raceFirst(
+      decision.pipe(Effect.map((result) => result?.behavior)),
+      Queue.take(receipts).pipe(Effect.as("asked" as const)),
+    ).pipe(Effect.map((outcome) => assert.equal(outcome, "deny")));
+
+  it.effect(
+    "denies a background subagent's aborted or stopping call after the root turn ends",
+    () =>
+      Effect.gen(function* () {
+        const TASK_ID = "task-deny-after-root";
+        const closing = yield* Deferred.make<void>();
+        const releaseClose = yield* Deferred.make<void>();
+        const harness = yield* makeWakeHarnessWithOptions({
+          close: (sdkMessages) =>
+            Deferred.succeed(closing, undefined).pipe(
+              Effect.andThen(Deferred.await(releaseClose)),
+              Effect.andThen(Queue.shutdown(sdkMessages)),
+            ),
+        });
+        yield* harness.runtime.startTurn(
+          makeClaudeTestTurnInput({
+            threadId: harness.threadId,
+            providerThread: harness.providerThread,
+            now: yield* DateTime.now,
+            attemptId: RunAttemptId.make("attempt-claude-deny-after-root"),
+            text: "Audit in the background.",
+            attachments: [],
+          }),
+        );
+        for (const frame of [
+          makeSubagentTaskStartedFrame({
+            taskId: TASK_ID,
+            toolUseId: "toolu-deny-after-root",
+            uuid: "00000000-0000-4000-8000-000000000981",
+          }),
+          makeResultFrame({
+            uuid: "00000000-0000-4000-8000-000000000982",
+            result: "Auditing in the background.",
+          }),
+        ]) {
+          yield* Queue.offer(harness.sdkMessages, frame);
+        }
+        yield* harness.awaitTerminal(1);
+        const canUseTool = harness.getOpenedOptions()?.canUseTool;
+        assert.isDefined(canUseTool);
+
+        yield* expectDeniedWithoutAsking(
+          harness.runtimeRequestReceipts,
+          askAsBackgroundSubagent(canUseTool, {
+            toolUseID: "toolu-aborted",
+            agentID: TASK_ID,
+            aborted: true,
+          }),
+        );
+
+        const providerThread = harness.events.findLast(
+          (event) => event.type === "provider_thread.updated",
+        );
+        const providerTurn = harness.events.findLast(
+          (event) => event.type === "provider_turn.updated",
+        );
+        assert.ok(providerThread?.type === "provider_thread.updated");
+        assert.ok(providerTurn?.type === "provider_turn.updated");
+        const restart = yield* harness.runtime
+          .interruptTurn({
+            providerThread: providerThread.providerThread,
+            providerTurnId: providerTurn.providerTurn.id,
+            requestRuntimeRestart: true,
+          })
+          .pipe(Effect.forkScoped);
+        yield* Deferred.await(closing).pipe(Effect.timeout("5 seconds"), Effect.orDie);
+        // The process is closing, so no run would ever show this request.
+        yield* expectDeniedWithoutAsking(
+          harness.runtimeRequestReceipts,
+          askAsBackgroundSubagent(canUseTool, { toolUseID: "toolu-stopping", agentID: TASK_ID }),
+        );
+        yield* Deferred.succeed(releaseClose, undefined);
+        yield* Fiber.join(restart);
+        assert.equal(yield* Queue.size(harness.runtimeRequestReceipts), 0);
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          Layer.mergeAll(
+            IdAllocator.layer,
+            McpProviderSessions.layer,
+            NodeServices.layer,
+            NodeCrypto.layer,
+          ),
+        ),
+      ),
+  );
+
+  it.effect(
+    "denies a call from a subagent an earlier turn launched once a later turn settles",
+    () =>
+      Effect.gen(function* () {
+        const FIRST_TASK = "task-deny-turn-a";
+        const SECOND_TASK = "task-deny-turn-b";
+        const harness = yield* makeWakeHarness;
+        const now = yield* DateTime.now;
+        yield* harness.runtime.startTurn(
+          makeClaudeTestTurnInput({
+            threadId: harness.threadId,
+            providerThread: harness.providerThread,
+            now,
+            attemptId: RunAttemptId.make("attempt-claude-deny-turn-1"),
+            text: "Audit in the background.",
+            attachments: [],
+          }),
+        );
+        for (const frame of [
+          makeSubagentTaskStartedFrame({
+            taskId: FIRST_TASK,
+            toolUseId: "toolu-deny-turn-a",
+            uuid: "00000000-0000-4000-8000-000000000991",
+          }),
+          makeSubagentTaskStartedFrame({
+            taskId: SECOND_TASK,
+            toolUseId: "toolu-deny-turn-b",
+            uuid: "00000000-0000-4000-8000-000000000992",
+          }),
+          makeResultFrame({
+            uuid: "00000000-0000-4000-8000-000000000993",
+            result: "Auditing in the background.",
+          }),
+        ]) {
+          yield* Queue.offer(harness.sdkMessages, frame);
+        }
+        yield* harness.awaitTerminal(1);
+        yield* Queue.offer(
+          harness.sdkMessages,
+          makeSubagentNotificationFrame({
+            taskId: FIRST_TASK,
+            toolUseId: "toolu-deny-turn-a",
+            summary: "Audit done.",
+            uuid: "00000000-0000-4000-8000-000000000994",
+          }),
+        );
+        yield* harness.awaitContinuation(1);
+        yield* harness.runtime.startTurn(
+          makeClaudeTestTurnInput({
+            threadId: harness.threadId,
+            providerThread: harness.providerThread,
+            now,
+            attemptId: RunAttemptId.make("attempt-claude-deny-turn-2"),
+            text: "Background task completed.",
+            attachments: [],
+            providerTurnOrdinal: 2,
+            messageCreatedBy: "agent",
+            messageCreationSource: "provider",
+          }),
+        );
+        yield* Queue.offer(
+          harness.sdkMessages,
+          makeResultFrame({
+            uuid: "00000000-0000-4000-8000-000000000995",
+            result: "First auditor finished.",
+          }),
+        );
+        yield* harness.awaitTerminal(2);
+
+        // The second subagent belongs to the first run; the settled second run never shows it.
+        yield* expectDeniedWithoutAsking(
+          harness.runtimeRequestReceipts,
+          askAsBackgroundSubagent(harness.getOpenedOptions()?.canUseTool, {
+            toolUseID: "toolu-earlier-turn",
+            agentID: SECOND_TASK,
+          }),
+        );
+        assert.equal(yield* Queue.size(harness.runtimeRequestReceipts), 0);
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          Layer.mergeAll(
+            IdAllocator.layer,
+            McpProviderSessions.layer,
+            NodeServices.layer,
+            NodeCrypto.layer,
+          ),
+        ),
+      ),
+  );
+
   it.effect("keeps a background subagent's card on the turn that launched it", () =>
     Effect.gen(function* () {
       const FIRST_TASK = "task-card-turn-a";

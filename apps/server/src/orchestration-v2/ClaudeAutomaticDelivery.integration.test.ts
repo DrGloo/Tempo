@@ -1639,3 +1639,170 @@ it.effect("wakes the agent when Claude empties its roster before stopping awaite
 it.effect("records but does not wake for an unawaited shell lost when Claude's process exits", () =>
   exitWhileIdle({ awaited: false, signal: "SIGKILL" }),
 );
+
+// regression: upstream #20339 a background subagent's approval after the root result never asked
+it.effect("shows a background subagent's approval request after the root turn completes", () =>
+  Effect.gen(function* () {
+    const cwd = yield* checkpointWorkspace("claude-subagent-approval");
+    const sdkMessages = yield* Queue.unbounded<SDKMessage>();
+    let opened: ClaudeAdapterV2.ClaudeAgentSdkQueryOptions | undefined;
+    const adapter = yield* ClaudeAdapterV2.makeClaudeAdapterV2({
+      instanceId: modelSelection.instanceId,
+      settings,
+      environment: {},
+      attachmentsDir: cwd,
+      fileSystem: yield* FileSystem.FileSystem,
+      path: yield* Path.Path,
+      random: yield* SecureRandom.SecureRandom,
+      idAllocator: yield* IdAllocator.IdAllocatorV2,
+      queryRunner: {
+        allocateSessionId: Effect.succeed(sessionId),
+        open: (input) =>
+          Effect.sync(() => {
+            opened = input.options;
+            return {
+              messages: Stream.fromQueue(sdkMessages),
+              offer: () => Effect.void,
+              setModel: () => Effect.void,
+              applyFlagSettings: () => Effect.void,
+              setPermissionMode: () => Effect.void,
+              renameSession: () => Effect.void,
+              backgroundTasks: () => Effect.succeed(false),
+              mcpServerStatus: Effect.succeed([]),
+              readMcpResource: () => Effect.die("unexpected MCP resource read"),
+              callMcpTool: () => Effect.die("unexpected MCP tool call"),
+              mcpAuthenticate: () => Effect.die("unexpected MCP sign-in"),
+              mcpSubmitOAuthCallbackUrl: () => Effect.die("unexpected MCP sign-in"),
+              reconnectMcpServer: () => Effect.die("unexpected MCP reconnect"),
+              listPermissionRules: Effect.die("unexpected permission rules read"),
+              stopTask: () => Effect.void,
+              interrupt: Effect.void,
+              close: Queue.shutdown(sdkMessages),
+            };
+          }),
+        forkSession: () => Effect.die("unused"),
+        subagentLaunchToolUseId: () => Effect.succeed(null),
+        subagentModel: () => Effect.succeed(null),
+        assertComplete: Effect.void,
+      },
+    });
+    yield* Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+      const threadId = ThreadId.make("thread:subagent-approval");
+      const watch = (predicate: (event: OrchestrationV2DomainEvent) => boolean) =>
+        orchestrator.streamDomainEvents.pipe(
+          Stream.filter(predicate),
+          Stream.take(1),
+          Stream.runDrain,
+          Effect.forkScoped,
+        );
+      const running = yield* watch(
+        (event) => event.type === "provider-turn.updated" && event.payload.status === "running",
+      );
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("create"),
+        threadId,
+        projectId: ProjectId.make("project:subagent-approval"),
+        title: "Subagent approval",
+        modelSelection,
+        runtimeMode: "approval-required",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: cwd,
+        createdBy: "user",
+        creationSource: "web",
+      });
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("first"),
+        threadId,
+        messageId: MessageId.make("first"),
+        text: "Audit in the background.",
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      yield* worker.drain();
+      yield* Fiber.join(running);
+
+      const rootCompleted = yield* watch(
+        (event) => event.type === "provider-turn.updated" && event.payload.status === "completed",
+      );
+      yield* Queue.offer(
+        sdkMessages,
+        frame({
+          type: "system",
+          subtype: "task_started",
+          task_id: "auditor",
+          tool_use_id: "tool-auditor",
+          description: "Audit recent commits",
+          subagent_type: "general-purpose",
+          is_backgrounded: true,
+          task_type: "local_agent",
+          prompt: "Audit the last five commits.",
+          uuid: "started-auditor",
+          session_id: sessionId,
+        }),
+      );
+      yield* Queue.offer(sdkMessages, result("root-result", false));
+      yield* Fiber.join(rootCompleted);
+      yield* worker.drain();
+
+      const canUseTool = opened?.canUseTool;
+      assert.isDefined(canUseTool);
+      const asked = yield* watch(
+        (event) => event.type === "runtime-request.updated" && event.payload.status === "pending",
+      );
+      const decision = yield* Effect.promise(() =>
+        canUseTool!(
+          "Bash",
+          { command: "git log -5" },
+          {
+            signal: new AbortController().signal,
+            toolUseID: "tool-auditor-git",
+            requestId: "request-auditor-git",
+            agentID: "auditor",
+          },
+        ),
+      ).pipe(Effect.forkScoped);
+      const first = yield* Effect.raceFirst(
+        Fiber.join(asked).pipe(Effect.as("asked" as const)),
+        Fiber.join(decision).pipe(Effect.as("decided without asking" as const)),
+      );
+      assert.equal(first, "asked");
+      const request = (yield* orchestrator.getThreadProjection(threadId)).runtimeRequests.find(
+        (candidate) => candidate.status === "pending",
+      );
+      assert.ok(request !== undefined, "the client must see the subagent's approval request");
+      yield* orchestrator.dispatch({
+        type: "runtime-request.respond",
+        commandId: CommandId.make("approve"),
+        threadId,
+        requestId: request.id,
+        decision: "accept",
+      });
+      yield* worker.drain();
+      assert.equal((yield* Fiber.join(decision))?.behavior, "allow");
+    }).pipe(
+      Effect.provide(
+        ProviderReplayHarness.layerWithRegistry(
+          { name: "claude-subagent-approval" },
+          ProviderAdapterRegistry.layerSingle(adapter),
+          { runEffectWorker: false },
+        ),
+      ),
+    );
+  }).pipe(
+    Effect.provide(
+      Layer.mergeAll(
+        IdAllocator.layer,
+        McpProviderSessions.layer,
+        NodeServices.layer,
+        NodeCrypto.layer,
+      ),
+    ),
+  ),
+);
