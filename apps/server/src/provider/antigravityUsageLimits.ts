@@ -250,6 +250,15 @@ export const antigravityAccountFingerprint = (userInfo: unknown) =>
 export const antigravitySummaryWindows = (response: unknown, requestedAt: number) =>
   decodeSummary(response).pipe(Effect.map((summary) => summaryWindows(summary, requestedAt)));
 
+function summaryModelFamily(bucketId: string) {
+  if (bucketId.startsWith("gemini-argon-")) return "Gemini Argon";
+  if (bucketId.startsWith("gemini-carbon-")) return "Gemini Carbon";
+  if (bucketId.startsWith("gemini-")) return "Gemini";
+  if (bucketId.startsWith("claude-")) return "Claude";
+  if (bucketId.startsWith("gpt-")) return "GPT";
+  return null;
+}
+
 function summaryWindows(summary: typeof Summary.Type, requestedAt: number) {
   const windows = new Map<string, ServerProviderUsageWindow>();
   const groups = summary.groups?.some((group) => group.buckets?.length)
@@ -271,14 +280,25 @@ function summaryWindows(summary: typeof Summary.Type, requestedAt: number) {
       const weekly = bucket.window === "weekly";
       const session = bucket.window === "5h";
       const windowDurationMins = SUMMARY_WINDOW_MINS.get(bucket.window ?? "");
-      const window = quotaWindow(
-        bucket.bucketId,
-        `${family} · ${weekly ? "Weekly" : session ? "5-hour" : bucket.displayName?.trim() || "Quota"}`,
-        { ...bucket, resetTime: summaryResetTime(bucket, windowDurationMins, requestedAt) },
-        weekly ? "weekly" : session ? "session" : "other",
-        windowDurationMins,
-      );
-      if (window) windows.set(window.id, window);
+      // Workspace tiers report one windowless bucket per model and effort; show one row per family.
+      const modelFamily = bucket.window === undefined ? summaryModelFamily(bucket.bucketId) : null;
+      const window = modelFamily
+        ? quotaWindow(
+            `${modelFamily.toLowerCase().replace(/ /g, "-")}-quota`,
+            `${modelFamily} · Quota`,
+            bucket,
+          )
+        : quotaWindow(
+            bucket.bucketId,
+            `${family} · ${weekly ? "Weekly" : session ? "5-hour" : bucket.displayName?.trim() || "Quota"}`,
+            { ...bucket, resetTime: summaryResetTime(bucket, windowDurationMins, requestedAt) },
+            weekly ? "weekly" : session ? "session" : "other",
+            windowDurationMins,
+          );
+      if (!window) continue;
+      const previous = windows.get(window.id);
+      if (modelFamily && previous && previous.usedPercent >= window.usedPercent) continue;
+      windows.set(window.id, window);
     }
   }
   return [...windows.values()];
