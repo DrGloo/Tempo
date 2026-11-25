@@ -30,7 +30,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
-import { ProviderIcon } from "../../components/ProviderIcon";
+import { ProviderIcon, ProviderInstanceIcon } from "../../components/ProviderIcon";
 import type { MessageResolver } from "../../i18n/messages";
 import { SettingsScreen } from "../settings/components/SettingsScreen";
 import { environmentPresentations } from "../../state/presentation";
@@ -77,6 +77,32 @@ function AccountChip({ email }: { readonly email: string }) {
       </Text>
     </View>
   );
+}
+
+// A provider glyph tells instances apart only with its name badge.
+const hasInstanceMark = (account: LimitAccount) => Boolean(account.redeem && account.displayName);
+
+/** The account's own mark where it tells accounts apart, else its position in the bar. */
+function AccountMark({
+  account,
+  index,
+}: {
+  readonly account: LimitAccount;
+  readonly index: number;
+}) {
+  if (hasInstanceMark(account)) {
+    return (
+      <ProviderInstanceIcon
+        provider={account.driver}
+        size={14}
+        displayName={account.displayName ?? account.driver}
+        accentColor={account.accentColor}
+        showBadge
+      />
+    );
+  }
+  if (account.email) return <AccountChip email={account.email} />;
+  return <Text className="text-xs font-tempo-medium tabular-nums text-foreground">{index}</Text>;
 }
 
 // Same gap-and-tick as the Limits rows: two clipped copies of the segment leave a see-through gap.
@@ -293,7 +319,9 @@ function PoolWindowCard({
                 className="absolute inset-0 flex-row items-center justify-between gap-2 overflow-hidden rounded-md px-2"
               >
                 <View className="min-w-0 shrink flex-row items-center gap-1.5">
-                  {account.email ? <AccountChip email={account.email} /> : null}
+                  {hasInstanceMark(account) || account.email ? (
+                    <AccountMark account={account} index={index + 1} />
+                  ) : null}
                   {account.email && !(account.displayName && inlineName) ? null : (
                     <Text
                       numberOfLines={1}
@@ -336,12 +364,7 @@ function PoolWindowCard({
                 pointerEvents="none"
                 className="absolute inset-0 items-center justify-center overflow-hidden rounded-md"
               >
-                <Text
-                  numberOfLines={1}
-                  className="max-w-full shrink text-xs font-tempo-medium tabular-nums text-foreground"
-                >
-                  {index + 1}
-                </Text>
+                <AccountMark account={account} index={index + 1} />
               </View>
             )}
           </Pressable>
@@ -406,9 +429,7 @@ function PoolWindowCard({
                 className="absolute inset-0"
                 style={{ backgroundColor: segmentColor, opacity: 0.35 }}
               />
-              <Text className="text-xs font-tempo-medium tabular-nums text-foreground">
-                {index + 1}
-              </Text>
+              <AccountMark account={account} index={index + 1} />
             </View>
             <Text
               numberOfLines={1}

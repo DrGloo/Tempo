@@ -104,6 +104,22 @@ function AccountAvatar({
   return account.email ? <AccountChip email={account.email} /> : null;
 }
 
+// A provider glyph tells instances apart only with its name badge.
+const hasInstanceMark = (account: LimitAccount) => Boolean(account.redeem && account.displayName);
+
+/** The account's own mark where it tells accounts apart, else its position in the bar. */
+function AccountMark({
+  account,
+  index,
+}: {
+  readonly account: LimitAccount;
+  readonly index: number;
+}) {
+  if (hasInstanceMark(account)) return <AccountAvatar account={account} className="size-4" />;
+  if (account.email) return <AccountChip email={account.email} />;
+  return <span className="tabular-nums">{index}</span>;
+}
+
 function AccountName({
   account,
   className,
@@ -443,9 +459,12 @@ function SegmentTriggers({
           aria-hidden
           className="absolute inset-0 flex items-center justify-center overflow-hidden rounded-md text-3xs leading-none font-semibold text-foreground/80 tabular-nums @2xl/pool:hidden"
         >
-          {index}
+          <AccountMark account={account} index={index} />
         </span>
         <div className="relative hidden h-full min-w-0 items-center gap-1.5 overflow-hidden rounded-md px-2 text-xs @2xl/pool:flex">
+          {showAccountName && hasInstanceMark(account) ? (
+            <AccountAvatar account={account} className="size-4 shrink-0" />
+          ) : null}
           {showAccountName ? (
             <AccountName
               account={account}
@@ -516,9 +535,14 @@ function LegendRow({
           style={{ backgroundColor: color }}
         />
         <span className="sr-only">{`${gt("Segment")} `}</span>
-        <span className="relative">{index}</span>
+        <span className="relative">
+          <AccountMark account={account} index={index} />
+        </span>
       </span>
-      <AccountName account={account} className="min-w-0 truncate font-medium text-foreground" />
+      {/* An e-mail account's name is the chip its mark already shows. */}
+      {account.email && !account.displayName ? null : (
+        <AccountName account={account} className="min-w-0 truncate font-medium text-foreground" />
+      )}
       <span className="shrink-0 font-semibold text-foreground tabular-nums">{remaining}%</span>
       <span className="ms-auto flex shrink-0 items-center gap-1.5 text-2xs text-muted-foreground tabular-nums">
         {resetsIn ?? ""}
