@@ -19,16 +19,40 @@ export function rateLimitRetryAt(cause: Cause.Cause<unknown>): number | undefine
   return undefined;
 }
 
+function pausedRetryAt(error: unknown): number | undefined {
+  while (error instanceof Error) {
+    if (isRateLimitPausedError(error)) return error.retryAt;
+    error = error.cause;
+  }
+  return undefined;
+}
+
 /**
- * Logs a sweep failure. A rate limit is expected and refused before any request, so it logs
- * one quiet line with its reset instead of a warning stack on every sweep until then.
+ * The reset of a known rate-limit pause, when every failure in the cause is one; undefined when
+ * anything else failed. A pause is refused before any request is sent.
+ */
+function knownPauseRetryAt(cause: Cause.Cause<unknown>): number | undefined {
+  let latest: number | undefined;
+  for (const reason of cause.reasons) {
+    if (!Cause.isFailReason(reason)) return undefined;
+    const retryAt = pausedRetryAt(reason.error);
+    if (retryAt === undefined) return undefined;
+    latest = latest === undefined ? retryAt : Math.max(latest, retryAt);
+  }
+  return latest;
+}
+
+/**
+ * Logs a sweep failure. A known pause repeats on every sweep until its reset, so it logs one
+ * quiet line with the reset instead of a warning stack. A host's own rate-limit response still
+ * warns: it means a request went out.
  */
 export const logSweepFailure = (
   message: string,
   annotations: Readonly<Record<string, unknown>>,
   cause: Cause.Cause<unknown>,
 ) => {
-  const retryAt = rateLimitRetryAt(cause);
+  const retryAt = knownPauseRetryAt(cause);
   if (retryAt === undefined) {
     return Effect.logWarning(message, { ...annotations, cause: Cause.pretty(cause) });
   }
