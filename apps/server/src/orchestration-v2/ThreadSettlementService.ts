@@ -79,6 +79,20 @@ function threadActivityAtMs(thread: ProjectionStore.ProjectionSettlementCandidat
   );
 }
 
+/** The reset an armed auto-resume waits for, which parks the thread like a snooze wake. */
+function armedResumeAtMs(
+  thread: Pick<
+    ProjectionStore.ProjectionSettlementCandidate,
+    "limitRecovery" | "latestRunId" | "status"
+  >,
+): number | null {
+  const recovery = thread.limitRecovery;
+  if (recovery == null || !recovery.autoResume || thread.status !== "failed") return null;
+  if (recovery.runId !== thread.latestRunId) return null;
+  const resetMs = Date.parse(recovery.resetAt);
+  return Number.isFinite(resetMs) ? resetMs : null;
+}
+
 function pullRequestMatchesProject(
   pullRequest: GitManager.GitBranchPullRequest,
   project: {
@@ -193,6 +207,8 @@ export function isAutoSettlementCandidate(
   // Settling ends a watch, which would silently drop a reviewer's later comments.
   if (pendingTasks.some(isPullRequestWatchTask)) return false;
   if (threadHasQueuedTurnStart(thread, nowMs)) return false;
+  const resumeAtMs = armedResumeAtMs(thread);
+  if (resumeAtMs !== null && resumeAtMs > nowMs) return false;
   // Interrupted runs must keep the same snooze protection the sidebar shows.
   return !isSnoozed(thread, nowMs);
 }
@@ -276,7 +292,12 @@ export function resolveAutoSettlementAt(input: {
   const timerWakeAtMs =
     snoozedUntilMs !== null && snoozedUntilMs <= input.nowMs ? snoozedUntilMs : null;
   const inactivityAtMs =
-    latestMillis([activityAtMs, toMillis(thread.lastSnoozeWakeAt), timerWakeAtMs]) ?? activityAtMs;
+    latestMillis([
+      activityAtMs,
+      toMillis(thread.lastSnoozeWakeAt),
+      timerWakeAtMs,
+      armedResumeAtMs(thread),
+    ]) ?? activityAtMs;
   return inactivityAtMs < input.nowMs - input.autoSettleAfterDays * DAY_MS
     ? DateTime.makeUnsafe(inactivityAtMs)
     : null;
