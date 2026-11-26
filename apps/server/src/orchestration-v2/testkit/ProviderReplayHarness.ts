@@ -299,6 +299,8 @@ export function layerWithRegistry<Error>(
     >;
     /** The provider snapshots Auto routes from; none by default. */
     readonly providers?: ProviderRegistry.ProviderRegistry["Service"]["getProviders"];
+    /** The re-check Auto runs before reporting blocked; it re-reads `providers` by default. */
+    readonly refreshProviderInstance?: ProviderRegistry.ProviderRegistry["Service"]["refreshInstance"];
     readonly serverSettings?: Parameters<typeof ServerSettings.layerTest>[0];
   } = {},
 ): Layer.Layer<
@@ -562,6 +564,9 @@ export function layerWithRegistry<Error>(
             Layer.mergeAll(
               Layer.mock(ProviderRegistry.ProviderRegistry)({
                 getProviders: options.providers ?? Effect.succeed([]),
+                refreshInstance:
+                  options.refreshProviderInstance ??
+                  (() => options.providers ?? Effect.succeed([])),
               }),
               layerServerSettings,
               layerProvidedRegistry,
