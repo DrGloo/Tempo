@@ -181,6 +181,17 @@ export function isAtSameAddress(left: ConnectionRoute, right: ConnectionRoute): 
   return key !== null && key === routeAddressKey(right);
 }
 
+export function isRouteToSshHost(
+  route: ConnectionRoute,
+  target: DesktopSshEnvironmentTarget,
+): boolean {
+  const profile = Option.getOrNull(route.profile);
+  return (
+    profile?._tag === "SshConnectionProfile" &&
+    sshTargetKey(profile.target) === sshTargetKey(target)
+  );
+}
+
 /**
  * A switched-off environment whose every route is an address another saved environment now
  * answers at: pairing that one there displaced it.
