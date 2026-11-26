@@ -1,5 +1,8 @@
 // No Tempo imports inside the string; resolve Pi and typebox from the user's Pi install.
-import { TEMPO_ORCHESTRATION_INSTRUCTIONS } from "@drgloo/provider-core/server/orchestrationInstructions";
+import {
+  TEMPO_AUTO_ORCHESTRATION_SECTION,
+  TEMPO_ORCHESTRATION_INSTRUCTIONS,
+} from "@drgloo/provider-core/server/orchestrationInstructions";
 import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@drgloo/provider-core/server/runtimeInstructions";
 
 export const PI_TEMPO_MCP_EXTENSION_FILENAME = "pi-tempo-mcp-extension.ts";
@@ -7,6 +10,8 @@ export const PI_TEMPO_MCP_EXTENSION_FILENAME = "pi-tempo-mcp-extension.ts";
 export const TEMPO_MCP_URL_ENV = "TEMPO_MCP_URL";
 export const TEMPO_MCP_BEARER_ENV = "TEMPO_MCP_BEARER_TOKEN";
 export const TEMPO_PI_RUNTIME_MODE_ENV = "TEMPO_PI_RUNTIME_MODE";
+/** Set to "1" for a thread in Auto, so its lead also gets the Auto team instructions. */
+export const TEMPO_PI_AUTO_MODE_ENV = "TEMPO_PI_AUTO_MODE";
 export const TEMPO_PI_MCP_EXTENSION_PATH_ENV = "TEMPO_PI_MCP_EXTENSION_PATH";
 export const PI_TEMPO_SERVICE_TIER_COMMAND = "tempo-service-tier";
 
@@ -25,6 +30,8 @@ const TOKEN_ENV = ${JSON.stringify(TEMPO_MCP_BEARER_ENV)};
 const RUNTIME_MODE_ENV = ${JSON.stringify(TEMPO_PI_RUNTIME_MODE_ENV)};
 const EXTENSION_PATH_ENV = ${JSON.stringify(TEMPO_PI_MCP_EXTENSION_PATH_ENV)};
 const ORCHESTRATION_INSTRUCTIONS = ${JSON.stringify(TEMPO_ORCHESTRATION_INSTRUCTIONS.trim())};
+const AUTO_MODE_ENV = ${JSON.stringify(TEMPO_PI_AUTO_MODE_ENV)};
+const AUTO_ORCHESTRATION_INSTRUCTIONS = ${JSON.stringify(TEMPO_AUTO_ORCHESTRATION_SECTION)};
 const PULL_REQUEST_LINKING_INSTRUCTIONS = ${JSON.stringify(PULL_REQUEST_LINKING_INSTRUCTIONS)};
 const SERVICE_TIER_COMMAND = ${JSON.stringify(PI_TEMPO_SERVICE_TIER_COMMAND)};
 const PROTOCOL = "2025-06-18";
@@ -499,7 +506,11 @@ export default async function tempoMcpExtension(pi: ExtensionAPI) {
   // Keep guidance in the system prompt so leading slash commands still expand.
   pi.on("before_agent_start", (event, ctx) => {
     reconcileDiscovery(ctx);
-    const instructions = ORCHESTRATION_INSTRUCTIONS + "\\n\\n" + PULL_REQUEST_LINKING_INSTRUCTIONS;
+    const instructions =
+      ORCHESTRATION_INSTRUCTIONS +
+      (env(AUTO_MODE_ENV) === "1" ? "\\n\\n" + AUTO_ORCHESTRATION_INSTRUCTIONS : "") +
+      "\\n\\n" +
+      PULL_REQUEST_LINKING_INSTRUCTIONS;
     const sections = event.systemPromptOptions?.sections;
     if (sections && typeof sections === "object" && event.systemPromptOptions?.forceSystemPrompt === undefined) {
       // A full prompt override bypasses Pi's later section rendering.
