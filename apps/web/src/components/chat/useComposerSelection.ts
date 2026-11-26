@@ -46,6 +46,7 @@ import {
   useComposerDraftStore,
 } from "../../composerDraftStore";
 import { cancelHeldComposerSend } from "./preparingComposerImages";
+import { DEFAULT_INTERACTION_MODE } from "../../types";
 import {
   getStartedThreadModelChangeBlockReason,
   deriveLockedProvider,
@@ -153,21 +154,29 @@ export function useComposerSelection(input: ComposerSelectionInput) {
     activeThread !== undefined && threadHasStarted(activeThread) && !autoRoutingBlocked;
   const providersLoading = providerStatuses.length === 0;
   // A routed thread keeps its model, so only an unrouted one previews the router's pick.
-  const autoPreview =
-    autoResolved || autoModeSupported === false
-      ? null
-      : previewAutoLeadRoute({
-          providers: providerStatuses,
-          settings,
-          projectId: activeThread?.projectId ?? draftThread?.projectId ?? null,
-          routing: modelRouting,
-          runtimeMode,
-        });
+  const previewAutoModel = () => {
+    if (autoResolved || autoModeSupported === false || providersLoading) return null;
+    const preview = previewAutoLeadRoute({
+      providers: providerStatuses,
+      settings,
+      projectId: activeThread?.projectId ?? draftThread?.projectId ?? null,
+      routing: modelRouting,
+      runtimeMode,
+      interactionMode: DEFAULT_INTERACTION_MODE,
+    });
+    return preview.status === "selected"
+      ? { instanceId: preview.selection.instanceId, model: preview.selection.model }
+      : null;
+  };
+  // A manual thread previews only when its open picker shows the Auto row.
   const autoModel =
     autoResolved && activeThread
-      ? activeThread.modelSelection
-      : autoPreview?.status === "selected"
-        ? autoPreview.selection
+      ? {
+          instanceId: activeThread.modelSelection.instanceId,
+          model: activeThread.modelSelection.model,
+        }
+      : inAuto
+        ? previewAutoModel()
         : null;
 
   const applyModelRouting = (next: ModelRouting | null) => {
@@ -211,10 +220,8 @@ export function useComposerSelection(input: ComposerSelectionInput) {
         selected: inAuto,
         resolved: autoResolved,
         loading: providersLoading && !autoResolved,
-        model:
-          autoModel && !(providersLoading && !autoResolved)
-            ? { instanceId: autoModel.instanceId, model: autoModel.model }
-            : null,
+        model: autoModel,
+        ...(inAuto || autoResolved ? {} : { preview: previewAutoModel }),
         disabledReason: canChangeModel
           ? null
           : m(msg("You do not have permission to change the model")),
