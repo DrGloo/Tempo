@@ -55,12 +55,17 @@ const threadFamilyRead = {
       id: task.threadId,
       title: "Fix login bug",
       modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.5" },
+      get modelRouting() {
+        return state.boundThreadInAuto ? { mode: "auto" } : undefined;
+      },
     },
   ],
 };
 
 const state = vi.hoisted(() => ({
   connected: true,
+  autoMode: true,
+  boundThreadInAuto: false,
   tasksLoaded: true,
   remove: vi.fn(),
   tasks: [] as ScheduledTask[],
@@ -74,6 +79,8 @@ const permissions = new Map<string, Atom.Writable<boolean>>();
 
 function setup() {
   state.connected = true;
+  state.autoMode = true;
+  state.boundThreadInAuto = false;
   state.tasksLoaded = true;
   state.remove.mockReset().mockReturnValue(Effect.succeed({ id: task.id }));
   state.tasks = [task];
@@ -102,7 +109,10 @@ function environment() {
     label: "Laptop",
     connection: { phase: state.connected ? "connected" : "disconnected" },
     serverConfig: state.connected
-      ? { environment: { platform: "linux", capabilities: { oneTimeSchedules: true } } }
+      ? {
+          environment: { platform: "linux", capabilities: { oneTimeSchedules: true } },
+          ...(state.autoMode ? { autoMode: true } : {}),
+        }
       : null,
   };
 }
@@ -354,6 +364,41 @@ describe("ScheduledTasksSettings", () => {
         }),
       }),
     );
+  });
+
+  it("offers no Auto on a host that does not advertise it", async () => {
+    setupEffortTask();
+    state.autoMode = false;
+    await using _screen = await render(<ScheduledTasksSettings taskId={task.id} />);
+    await page.getByRole("button", { name: "GPT-5.4", exact: true }).click();
+    await expect.element(page.getByRole("option", { name: /Plain model/ })).toBeVisible();
+    expect(page.getByRole("option", { name: /^Auto/ }).elements()).toHaveLength(0);
+  });
+
+  it("names the model an Auto task's bound thread runs on, and shows that routing read-only", async () => {
+    setup();
+    state.boundThreadInAuto = true;
+    state.tasks = [{ ...task, threadMode: "continue", modelRouting: { mode: "auto" } }];
+    const newThreadTask = {
+      ...task,
+      id: ScheduledTaskId.make("fresh"),
+      title: "Fresh task",
+      threadId: null,
+      modelRouting: { mode: "auto" } as const,
+    };
+    state.tasks = [...state.tasks, newThreadTask];
+    await using screen = await render(<ScheduledTasksSettings />);
+    await vi.waitFor(() =>
+      expect(
+        Array.from(
+          screen.container.querySelectorAll("[data-scheduled-task-auto]"),
+          (label) => label.textContent,
+        ),
+      ).toEqual(["Auto · gpt-5.5", "Auto"]),
+    );
+
+    await screen.rerender(<ScheduledTasksSettings taskId={task.id} />);
+    await expect.element(page.getByRole("button", { name: /^Auto · gpt-5\.5/ })).toBeDisabled();
   });
 
   it("sends no routing for a manual task", async () => {
