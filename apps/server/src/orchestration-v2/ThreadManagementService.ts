@@ -829,14 +829,11 @@ const make = Effect.gen(function* () {
               : yield* orchestrator.getThreadRecords(forkSourceId, ["providerThreads", "runs"]);
           if (Orchestrator.awaitsAutoLeadRouting({ ...records, thread: autoThread }, forkSource))
             return;
-          // A routed thread runs a different picked model, which leaves Auto.
+          // Unless the router replaces it, a differing picked model leaves Auto and runs.
           return yield* assertProviderInstanceEnabled({
             projectId: thread.projectId,
             commandId: command.commandId,
-            instanceId: (Orchestrator.autoLeadRouted(records)
-              ? (command.modelSelection ?? thread.modelSelection)
-              : thread.modelSelection
-            ).instanceId,
+            instanceId: (command.modelSelection ?? thread.modelSelection).instanceId,
           });
         });
       case "delegated_task.request":

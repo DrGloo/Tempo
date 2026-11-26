@@ -3112,7 +3112,9 @@ export default function ChatView(props: ChatViewProps) {
       environmentById.get(environmentId)?.serverConfig == null
         ? null
         : environmentById.get(environmentId)?.serverConfig?.autoMode === true,
-    autoRoutingBlocked: autoBlocked !== null,
+    // Leaving Auto hides the banner, but the thread still has not routed if Auto is chosen again.
+    autoRoutingBlocked:
+      autoBlockedRun?.status === "failed" && autoBlockedRun.routingBlocked != null,
     composerModelPick: composerModelSelectionExplicit ? composerSelectedModelSelection : null,
     canOverrideServerThreadEnvMode,
     setPendingServerThreadEnvModeEntry,

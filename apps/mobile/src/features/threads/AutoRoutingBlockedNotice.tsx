@@ -7,10 +7,6 @@ import { AppText } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { autoRoutingBlockedProviderRows } from "../../lib/autoMode";
 
-/**
- * Shown when Auto found no model for the thread's first send. Nothing reached a provider, so the
- * next send routes again; choosing a model leaves Auto.
- */
 /** One line per provider Auto could not use, naming why. */
 export function AutoRoutingBlockedProviderLines(props: {
   readonly blocked: Pick<AutoRouteBlockedResult, "filtered">;
@@ -29,6 +25,10 @@ export function AutoRoutingBlockedProviderLines(props: {
   ));
 }
 
+/**
+ * Shown when Auto found no model for the thread's first send. Nothing reached a provider, so the
+ * next send routes again; choosing a model leaves Auto.
+ */
 export function AutoRoutingBlockedNotice(props: {
   readonly blocked: AutoRouteBlockedResult;
   readonly providers: ReadonlyArray<Pick<ServerProvider, "instanceId" | "displayName" | "driver">>;

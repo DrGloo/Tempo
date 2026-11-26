@@ -889,16 +889,6 @@ function sameModelRouting(
 const sameModel = (left: ModelSelection, right: ModelSelection) =>
   left.instanceId === right.instanceId && left.model === right.model;
 
-/**
- * Only a lead thread that has not run is routed: a blocked run leaves it unrouted, while forks,
- * side chats and subagents keep the model they were given.
- */
-/** The thread already ran on a model: a routed run, or a provider thread it holds. */
-export const autoLeadRouted = (
-  projection: Pick<OrchestrationV2ThreadProjection, "providerThreads" | "runs">,
-) =>
-  projection.providerThreads.length > 0 || projection.runs.some((run) => run.routing !== undefined);
-
 const hasRun = (projection: Pick<OrchestrationV2ThreadProjection, "providerThreads" | "runs">) =>
   projection.providerThreads.length > 0 ||
   projection.runs.some((run) => run.routingBlocked === undefined);
@@ -7868,13 +7858,24 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ]);
       projection = applyToProjection(projection, event);
     }
-    // On a routed Auto thread, a send naming another model is the user's pick and leaves Auto,
-    // as `thread.model-selection.set` does; clients and steers do not send `modelRouting: null`.
+    const forkSourceId =
+      projection.providerThreads.length === 0 ? awaitsForkSource(projection.thread) : null;
+    const forkSource =
+      forkSourceId === null
+        ? undefined
+        : yield* projectionStore
+            .getThreadRecords(forkSourceId, ["providerThreads", "runs"])
+            .pipe(
+              Effect.catchTags({ ProjectionStoreThreadNotFoundError: () => Effect.undefined }),
+              mapDispatchError(command),
+            );
+    // Unless the router is about to replace it, a send naming another model is the user's pick and
+    // leaves Auto, as `thread.model-selection.set` does; clients and steers omit `modelRouting: null`.
     const modelRouting =
       command.modelRouting === undefined &&
       command.modelSelection !== undefined &&
       projection.thread.modelRouting !== undefined &&
-      autoLeadRouted(projection) &&
+      !awaitsAutoLeadRouting(projection, forkSource) &&
       !sameModel(command.modelSelection, projection.thread.modelSelection)
         ? null
         : command.modelRouting;
@@ -7903,17 +7904,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     // Auto picks the lead model once, before the thread's first provider session. Later turns,
     // and a thread put in Auto after it ran, keep the model the thread already holds.
     let routing: { readonly routing: RoutingDecision } | undefined;
-    const forkSourceId =
-      projection.providerThreads.length === 0 ? awaitsForkSource(projection.thread) : null;
-    const forkSource =
-      forkSourceId === null
-        ? undefined
-        : yield* projectionStore
-            .getThreadRecords(forkSourceId, ["providerThreads", "runs"])
-            .pipe(
-              Effect.catchTags({ ProjectionStoreThreadNotFoundError: () => Effect.undefined }),
-              mapDispatchError(command),
-            );
     if (
       projection.thread.modelRouting !== undefined &&
       awaitsAutoLeadRouting(projection, forkSource)
@@ -7944,7 +7934,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       projection.thread.modelRouting !== undefined &&
       !sameModel(modelSelection, projection.thread.modelSelection)
     ) {
-      // Before the thread is routed, a client's selection is only the router's preview.
+      // A send that keeps Auto explicitly runs on the model the thread already holds.
       modelSelection = projection.thread.modelSelection;
     }
     // Native goal commands must not steer an existing turn.
