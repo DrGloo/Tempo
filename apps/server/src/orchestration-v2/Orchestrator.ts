@@ -201,6 +201,7 @@ import {
   type OlderSettledThreadsQuery,
   type ShellSnapshotOptions,
   usageLimitRetry,
+  usageLimitRetryExhausted,
 } from "./ProjectionStore.ts";
 import { ProviderAdapterRegistryV2 } from "./ProviderAdapterRegistry.ts";
 import * as ProviderContinuationRequests from "@drgloo/provider-core/server/ProviderContinuationRequests";
@@ -4926,6 +4927,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
     const now = yield* DateTime.now;
     let limitRecoveryRetry: OrchestrationV2LimitRecovery["retry"];
+    let limitRecoveryStopped = false;
     if (command.type === "thread.metadata.update" && command.limitRecovery != null) {
       const projection = yield* loadProjectionForCommand(
         command,
@@ -4972,7 +4974,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             cause: "The provider limit changed before recovery could be configured.",
           });
         }
-        limitRecoveryRetry = retry;
+        const armed = thread.limitRecovery;
+        const rearmedByHand =
+          armed?.runId === run.id &&
+          armed.resetAt === command.limitRecovery.resetAt &&
+          !armed.autoResume &&
+          command.limitRecovery.autoResume === true;
+        // Resume now means now; the attempt count stays, so retries remain bounded.
+        limitRecoveryRetry = rearmedByHand ? { ...retry, at: DateTime.formatIso(now) } : retry;
+        limitRecoveryStopped = armed?.runId !== run.id && usageLimitRetryExhausted(retry);
       }
     }
     let restoredUnsettledAt: DateTime.Utc | null | undefined;
@@ -5236,7 +5246,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 : {
                     ...command.limitRecovery,
                     autoResume:
-                      command.limitRecovery.autoResume ?? previousRecovery?.autoResume ?? false,
+                      !limitRecoveryStopped &&
+                      (command.limitRecovery.autoResume ?? previousRecovery?.autoResume ?? false),
                     snooze: command.limitRecovery.snooze ?? previousRecovery?.snooze ?? false,
                     requestId: command.commandId,
                     ...(limitRecoveryRetry === undefined ? {} : { retry: limitRecoveryRetry }),
