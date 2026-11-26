@@ -2301,6 +2301,64 @@ describe("EnvironmentRegistry routes", () => {
     }),
   );
 
+  describe("a displaced paired route takes the learned routes borrowing its credential", () => {
+    const learnedId = `learned:${LAN_TARGET.environmentId}:http://100.64.0.9:3773@${LAN_TARGET.connectionId}`;
+    const LEARNED_TARGET = new BearerConnectionTarget({ ...LAN_TARGET, connectionId: learnedId });
+    const LEARNED_PROFILE = new BearerConnectionProfile({
+      ...LAN_PROFILE,
+      connectionId: learnedId,
+      httpBaseUrl: "http://100.64.0.9:3773/",
+      wsBaseUrl: "ws://100.64.0.9:3773/",
+      learned: true,
+    });
+    const pairNewServer = (targets: ReadonlyArray<ConnectionTarget>) =>
+      Effect.gen(function* () {
+        const harness = yield* makeHarness(
+          targets,
+          [LAN_PROFILE, LEARNED_PROFILE],
+          [[LAN_TARGET.connectionId, BEARER_CREDENTIAL]],
+        );
+        return yield* Effect.gen(function* () {
+          const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+          yield* registry.register(lanRegistration(NEW_SERVER_TARGET, NEW_SERVER_PROFILE), {
+            claimsAddress: true,
+          });
+          return { harness, entries: yield* SubscriptionRef.get(registry.entries) };
+        }).pipe(Effect.provide(harness.layer));
+      });
+
+    it.effect("an environment with another route keeps only routes with their own credential", () =>
+      Effect.gen(function* () {
+        const { harness, entries } = yield* pairNewServer([
+          LAN_TARGET,
+          LEARNED_TARGET,
+          RELAY_TARGET,
+        ]);
+        expect(routesOf(yield* Ref.get(harness.storedTargets), LAN_TARGET.environmentId)).toEqual([
+          RELAY_TARGET,
+        ]);
+        const old = entries.get(LAN_TARGET.environmentId)!;
+        expect(old.enabled).toBe(true);
+        expect(old.target).toEqual(RELAY_TARGET);
+        expect(old.alternateRoutes ?? []).toEqual([]);
+      }).pipe(Effect.scoped),
+    );
+
+    it.effect("an environment left only with borrowing routes is switched off as replaced", () =>
+      Effect.gen(function* () {
+        const { harness, entries } = yield* pairNewServer([LAN_TARGET, LEARNED_TARGET]);
+        expect(routesOf(yield* Ref.get(harness.storedTargets), LAN_TARGET.environmentId)).toEqual([
+          LAN_TARGET,
+          LEARNED_TARGET,
+        ]);
+        expect((yield* Ref.get(harness.storedDisabled)).has(LAN_TARGET.environmentId)).toBe(true);
+        const old = entries.get(LAN_TARGET.environmentId)!;
+        expect(old.enabled).toBe(false);
+        expect(isDisplacedEnvironment(old, entries.values())).toBe(true);
+      }).pipe(Effect.scoped),
+    );
+  });
+
   it.effect("re-pairing the same environment at its own address does not displace it", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness(

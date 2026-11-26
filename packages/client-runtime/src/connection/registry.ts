@@ -647,7 +647,12 @@ export const make = Effect.gen(function* () {
               const entry = current.get(displacedId);
               if (entry === undefined) return;
               const routes = connectionRoutes(entry);
-              const remaining = routes.filter((existing) => !releases(existing));
+              const remaining = routes
+                .filter(releases)
+                .reduce(
+                  (kept, released) => routesAfterRemoving(kept, connectionRouteId(released.target)),
+                  routes,
+                );
               if (remaining.length === routes.length) return;
               if (remaining.length > 0) return yield* replaceRoutesLocked(entry, remaining);
               if (!entry.enabled) return;
