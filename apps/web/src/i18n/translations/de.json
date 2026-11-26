@@ -12642,5 +12642,8 @@
   "9e91e9a77b664e4e": "Review-Leitfaden konnte nicht gestartet werden",
   "ed5c85bb4aecb472": "{count, plural, one {{speaker} · {count} Zeichen} other {{speaker} · {count} Zeichen}}",
   "1af8d12ac21cb183": "Die Ablage fasst {max} Prompts. Stelle einen wieder her oder lösche einen, um Platz zu schaffen; das Eingabefeld wurde unverändert gelassen.",
-  "410dded6e21c280d": "Ablage ist voll"
+  "410dded6e21c280d": "Ablage ist voll",
+  "5b9fda36b610d25c": "Stoppen",
+  "381ceed77cb8b2b3": "{name} stoppen",
+  "1d372f6d555dde3c": "Alle Geräte stoppen"
 }

@@ -12649,5 +12649,8 @@
   "9e91e9a77b664e4e": "Could not start a review guide",
   "ed5c85bb4aecb472": "{count, plural, one {{speaker} · {count} character} other {{speaker} · {count} characters}}",
   "1af8d12ac21cb183": "The stash holds {max} prompts. Restore or delete one to make room; the composer was left as-is.",
-  "410dded6e21c280d": "Stash is full"
+  "410dded6e21c280d": "Stash is full",
+  "5b9fda36b610d25c": "Stop",
+  "381ceed77cb8b2b3": "Stop {name}",
+  "1d372f6d555dde3c": "Stop all devices"
 }

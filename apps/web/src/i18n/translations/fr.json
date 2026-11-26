@@ -12641,5 +12641,8 @@
   "9e91e9a77b664e4e": "Impossible de démarrer un guide de revue",
   "ed5c85bb4aecb472": "{count, plural, one {{speaker} · {count} caractère} other {{speaker} · {count} caractères}}",
   "1af8d12ac21cb183": "La réserve contient {max} prompts. Restaurez-en ou supprimez-en un pour faire de la place ; la zone de saisie a été laissée telle quelle.",
-  "410dded6e21c280d": "La réserve est pleine"
+  "410dded6e21c280d": "La réserve est pleine",
+  "5b9fda36b610d25c": "Arrêter",
+  "381ceed77cb8b2b3": "Arrêter {name}",
+  "1d372f6d555dde3c": "Arrêter tous les appareils"
 }

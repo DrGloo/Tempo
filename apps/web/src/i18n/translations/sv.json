@@ -12649,5 +12649,8 @@
   "9e91e9a77b664e4e": "Kunde inte starta en granskningsguide",
   "ed5c85bb4aecb472": "{count, plural, one {{speaker} · {count} tecken} other {{speaker} · {count} tecken}}",
   "1af8d12ac21cb183": "Du kan lägga undan högst {max} promptar. Återställ eller ta bort en för att göra plats; inmatningsfältet lämnades som det var.",
-  "410dded6e21c280d": "Undanlagringen är full"
+  "410dded6e21c280d": "Undanlagringen är full",
+  "5b9fda36b610d25c": "Stoppa",
+  "381ceed77cb8b2b3": "Stoppa {name}",
+  "1d372f6d555dde3c": "Stoppa alla enheter"
 }
