@@ -159,17 +159,27 @@ describe("limitRecoveryCommand after a refused resume", () => {
     };
   };
 
-  it("arms a retry of an auto-resume continuation", () => {
-    assert.equal(limitRecoveryCommand(refused({}), true, nowMs)?.type, "thread.metadata.update");
-    assert.isNull(limitRecoveryCommand(refused({}), false, nowMs, true));
+  const armedRecovery = (command: ReturnType<typeof limitRecoveryCommand>) =>
+    command?.type === "thread.metadata.update" ? command.limitRecovery : undefined;
+
+  // A thread armed by hand follows its own choice even with the global setting off.
+  it.each([true, false])("arms a retry of an auto-resume continuation (setting %s)", (setting) => {
+    assert.equal(
+      armedRecovery(limitRecoveryCommand(refused({}), setting, nowMs))?.autoResume,
+      true,
+    );
   });
 
-  it("does not retry a run the user started, a cancelled resume, or the last attempt", () => {
+  it("does not retry a run the user started or a cancelled resume", () => {
     assert.isNull(limitRecoveryCommand(refused({}, null), true, nowMs));
     assert.isNull(limitRecoveryCommand(refused({ autoResume: false }), true, nowMs));
+  });
+
+  it("records that auto-resume stopped after the last attempt", () => {
     const attempts = ProjectionStore.USAGE_LIMIT_RETRY_DELAYS_MS.length;
     const last = { attempt: attempts, at: DateTime.formatIso(DateTime.makeUnsafe(nowMs)) };
-    assert.isNull(limitRecoveryCommand(refused({ retry: last }), true, nowMs));
+    const stopped = armedRecovery(limitRecoveryCommand(refused({ retry: last }), true, nowMs));
+    assert.equal(stopped?.autoResume, false);
   });
 
   it("resumes an armed retry at its retry time", () => {

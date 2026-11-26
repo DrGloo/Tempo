@@ -211,7 +211,8 @@ type LimitRecoveryRetry = NonNullable<OrchestrationV2LimitRecovery["retry"]>;
 
 /**
  * The retry for a run whose usage-limit failure reported a reset at or before its completion,
- * or null when it gets none. Only an auto-resume continuation of the armed run is retried.
+ * or null when it gets none. Only an auto-resume continuation of the armed run is retried; an
+ * attempt past the last delay records that auto-resume stopped (usageLimitRetryExhausted).
  */
 export function usageLimitRetry(
   recovery: OrchestrationV2LimitRecovery | null | undefined,
@@ -228,13 +229,15 @@ export function usageLimitRetry(
   )
     return null;
   const attempt = (recovery.retry?.attempt ?? 0) + 1;
-  const delayMs = USAGE_LIMIT_RETRY_DELAYS_MS[attempt - 1];
-  if (delayMs === undefined) return null;
+  const delayMs = USAGE_LIMIT_RETRY_DELAYS_MS[attempt - 1] ?? 0;
   return {
     attempt,
     at: DateTime.formatIso(DateTime.add(run.completedAt, { milliseconds: delayMs })),
   };
 }
+
+export const usageLimitRetryExhausted = (retry: LimitRecoveryRetry) =>
+  retry.attempt > USAGE_LIMIT_RETRY_DELAYS_MS.length;
 
 export type ProjectionLimitRecoveryCandidate = Pick<
   OrchestrationV2ThreadShell,
@@ -5126,7 +5129,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
               OR (
                 json_extract(t.payload_json, '$.limitRecovery.runId') = json_extract(r.payload_json, '$.usageLimitContinuationOfRunId')
                 AND json_extract(t.payload_json, '$.limitRecovery.autoResume') = 1
-                AND COALESCE(json_extract(t.payload_json, '$.limitRecovery.retry.attempt'), 0) < ${USAGE_LIMIT_RETRY_DELAYS_MS.length}
               )
             )
             AND (
@@ -5151,6 +5153,11 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                 AND (
                   ${booleanInt(options.autoResume)}
                   OR (${booleanInt(options.snooze)} AND julianday(json_extract(item.payload_json, '$.failure.resetAt')) > julianday(${DateTime.formatIso(options.now)}))
+                  -- A refused resume follows the thread's own choice, which may have been made by hand.
+                  OR (
+                    json_extract(t.payload_json, '$.limitRecovery.runId') = json_extract(r.payload_json, '$.usageLimitContinuationOfRunId')
+                    AND json_extract(t.payload_json, '$.limitRecovery.autoResume') = 1
+                  )
                 )
                 -- A subagent of a settled, archived or deleted parent is abandoned work.
                 AND NOT EXISTS (
