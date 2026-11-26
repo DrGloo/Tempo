@@ -163,7 +163,7 @@ describe("model tier", () => {
   it("leaves the order and default of models unchanged", () => {
     const models = [model({ slug: "b" }), model({ slug: "listed-model" }), model({ slug: "a" })];
     const result = ModelCatalog.applyModelCatalog(
-      { models } as Parameters<typeof ModelCatalog.applyModelCatalog>[0],
+      { models } as unknown as Parameters<typeof ModelCatalog.applyModelCatalog>[0],
       catalog,
     ).models;
     assert.deepStrictEqual(
