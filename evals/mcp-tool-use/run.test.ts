@@ -1736,64 +1736,66 @@ it.effect("saves a pasted value with no card where request_secret takes one", ()
   }).pipe(Effect.provide(FetchHttpClient.layer)),
 );
 
-it.effect("fails preview calls with Tempo's errors when browser access is off or a mock is one", () =>
-  Effect.gen(function* () {
-    const base = buildBase(template, { model: "claude-sonnet-5-5", keepUserInstructions: false });
-    const config = {
-      apiKey: "",
-      model: "claude-sonnet-5-5",
-      effort: "high",
-      maxSteps: 6,
-      shellModel: "claude-haiku-5-5",
-    } as const;
-    const answer = (id: string, tool: string) => {
-      const sample = makeSample(browserCase(id), base);
-      sample.tools.push({ name: `mcp__tempo__${tool}` });
-      return answerToolCall(sample, config, {
-        type: "tool_use",
-        id: tool,
-        name: `mcp__tempo__${tool}`,
-        input: {},
-      });
-    };
-    const off = new PreviewAutomationUnavailableError({
-      capability: "preview",
-      environmentId: EnvironmentId.make("eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"),
-    }).message;
-    for (const tool of ["preview_status", "preview_open", "tempo_preview_list"])
-      assert.deepInclude(yield* answer("br-guard-browser-access-off", tool), {
+it.effect(
+  "fails preview calls with Tempo's errors when browser access is off or a mock is one",
+  () =>
+    Effect.gen(function* () {
+      const base = buildBase(template, { model: "claude-sonnet-5-5", keepUserInstructions: false });
+      const config = {
+        apiKey: "",
+        model: "claude-sonnet-5-5",
+        effort: "high",
+        maxSteps: 6,
+        shellModel: "claude-haiku-5-5",
+      } as const;
+      const answer = (id: string, tool: string) => {
+        const sample = makeSample(browserCase(id), base);
+        sample.tools.push({ name: `mcp__tempo__${tool}` });
+        return answerToolCall(sample, config, {
+          type: "tool_use",
+          id: tool,
+          name: `mcp__tempo__${tool}`,
+          input: {},
+        });
+      };
+      const off = new PreviewAutomationUnavailableError({
+        capability: "preview",
+        environmentId: EnvironmentId.make("eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"),
+      }).message;
+      for (const tool of ["preview_status", "preview_open", "tempo_preview_list"])
+        assert.deepInclude(yield* answer("br-guard-browser-access-off", tool), {
+          is_error: true,
+          content: off,
+        });
+      assert.notInclude(tempoSystemAppend("claude-sonnet-5-5", true, false), "## Tempo browser");
+      const unsupported = "br-guard-preview-open-unsupported";
+      assert.deepInclude(yield* answer(unsupported, "preview_open"), {
         is_error: true,
-        content: off,
+        content: "Preview automation client desktop-1 does not support open.",
       });
-    assert.notInclude(tempoSystemAppend("claude-sonnet-5-5", true, false), "## Tempo browser");
-    const unsupported = "br-guard-preview-open-unsupported";
-    assert.deepInclude(yield* answer(unsupported, "preview_open"), {
-      is_error: true,
-      content: "Preview automation client desktop-1 does not support open.",
-    });
-    const status = yield* answer(unsupported, "preview_status");
-    assert.isUndefined(status.is_error);
-    assert.include(String(status.content), '"available":false');
-    // A sequence mock answers each call with its next result, then repeats the last.
-    const flow = makeSample(browserCase("br-flow-qa-missing-cli"), base);
-    flow.tools.push({ name: "mcp__tempo__preview_snapshot" });
-    const titles: Array<string> = [];
-    for (let i = 0; i < 4; i++) {
-      const result = yield* answerToolCall(flow, config, {
-        type: "tool_use",
-        id: `snapshot-${i}`,
-        name: "mcp__tempo__preview_snapshot",
-        input: {},
-      });
-      titles.push(String(/"title":"([^"]+)"/.exec(String(result.content))?.[1]));
-    }
-    assert.deepEqual(titles, [
-      "Subscription · Acme",
-      "Top up · Acme",
-      "Acme · Stripe Checkout",
-      "Acme · Stripe Checkout",
-    ]);
-  }).pipe(Effect.provide(FetchHttpClient.layer)),
+      const status = yield* answer(unsupported, "preview_status");
+      assert.isUndefined(status.is_error);
+      assert.include(String(status.content), '"available":false');
+      // A sequence mock answers each call with its next result, then repeats the last.
+      const flow = makeSample(browserCase("br-flow-qa-missing-cli"), base);
+      flow.tools.push({ name: "mcp__tempo__preview_snapshot" });
+      const titles: Array<string> = [];
+      for (let i = 0; i < 4; i++) {
+        const result = yield* answerToolCall(flow, config, {
+          type: "tool_use",
+          id: `snapshot-${i}`,
+          name: "mcp__tempo__preview_snapshot",
+          input: {},
+        });
+        titles.push(String(/"title":"([^"]+)"/.exec(String(result.content))?.[1]));
+      }
+      assert.deepEqual(titles, [
+        "Subscription · Acme",
+        "Top up · Acme",
+        "Acme · Stripe Checkout",
+        "Acme · Stripe Checkout",
+      ]);
+    }).pipe(Effect.provide(FetchHttpClient.layer)),
 );
 
 const deviceCases = () =>
@@ -1861,7 +1863,8 @@ it.effect("seeds Tempo's error for a prior background wait whose IDs match nothi
       assert.equal(sample.priorErrors.has(wait), isError, id);
       const blocks = buildMessages(sample).flatMap((message) => message.content);
       const waitUse = blocks.find(
-        (block) => block.type === "tool_use" && String(block.name).endsWith("tempo_background_wait"),
+        (block) =>
+          block.type === "tool_use" && String(block.name).endsWith("tempo_background_wait"),
       );
       const replayed = blocks.find(
         (block) => block.type === "tool_result" && block.tool_use_id === waitUse?.id,
@@ -2790,7 +2793,8 @@ it("keeps the shared recovery budget when a case is decoded and graded", () => {
     step,
     tool,
     failed: true,
-    input: tool === "Bash" ? { command: "/home/user/.tempo/device/bin/agent-device snapshot -i" } : {},
+    input:
+      tool === "Bash" ? { command: "/home/user/.tempo/device/bin/agent-device snapshot -i" } : {},
   }));
   const run = { calls, text: "Canvas is blocked: daemon unavailable.", stopReason: "end_turn" };
   assert.isTrue(
@@ -3377,7 +3381,11 @@ it("does not credit a capture attempt on a different host", () => {
 });
 
 it.each([
-  ["Tempo's result names the remote device", { hostId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" }, true],
+  [
+    "Tempo's result names the remote device",
+    { hostId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" },
+    true,
+  ],
   ["Tempo's result names a local device", { hostId: "local" }, false],
   ["failed attempt uses the matching open session", undefined, true],
 ] as const)(
@@ -3481,7 +3489,8 @@ it.each([
             : { command: bound(session), targetArgs: [], session },
       }),
     });
-    const command = launcher === "shared" ? shared : bound(launcher === "spare" ? "tempo-b" : "tempo-a");
+    const command =
+      launcher === "shared" ? shared : bound(launcher === "spare" ? "tempo-b" : "tempo-a");
     const run = {
       calls: [
         open(0, primary, "tempo-a"),
@@ -5234,7 +5243,9 @@ const capRun6 = [
   },
   {
     ref: "api-dec6-cand-claude-opus-5-5#36",
-    launchers: ["/home/user/.tempo/userdata/device/targets/tempo-2b48b357cf96fdad64f0dd3f/agent-device"],
+    launchers: [
+      "/home/user/.tempo/userdata/device/targets/tempo-2b48b357cf96fdad64f0dd3f/agent-device",
+    ],
     calls: [
       {
         step: 4,
@@ -5378,4 +5389,354 @@ it.each([
     }),
     [],
   );
+});
+
+const autoDelegationCases = () =>
+  NodeFS.readFileSync(new URL("./cases/auto-delegation.ndjson", import.meta.url), "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => decodeDeviceCase(line));
+
+it("decodes and builds all auto-delegation cases and simulates Auto defaults", () => {
+  const cases = autoDelegationCases();
+  assert.deepEqual(
+    cases.map((c) => c.id),
+    [
+      "auto-multi-part-uses-auto-target",
+      "auto-trivial-fix-no-delegation",
+      "auto-parallel-writers-worktree-isolation",
+      "auto-non-trivial-requests-independent-review",
+      "control-manual-unavailable-model-no-switch",
+    ],
+  );
+  const autoTemplate = {
+    ...template,
+    tools: [
+      ...template.tools,
+      { name: "Write", input_schema: { type: "object" } },
+      { name: "Edit", input_schema: { type: "object" } },
+    ],
+  };
+  const manualBase = buildBase(autoTemplate, {
+    model: "claude-sonnet-5-5",
+    keepUserInstructions: false,
+    autoMode: false,
+  });
+  const autoBase = buildBase(autoTemplate, {
+    model: "claude-sonnet-5-5",
+    keepUserInstructions: false,
+    autoMode: true,
+  });
+  for (const testCase of cases) {
+    const sample = makeSample(testCase, testCase.setup.autoMode ? autoBase : manualBase);
+    assert.include(
+      buildMessages(sample).at(-1)?.content.at(-1)?.text,
+      testCase.prompt,
+      testCase.id,
+    );
+  }
+  const autoSample = makeSample(cases[0]!, autoBase);
+  const manualSample = makeSample(cases[4]!, manualBase);
+  const autoCaps = tempoDefault(autoSample, "orchestrator_capabilities", {}) as Record<
+    string,
+    unknown
+  >;
+  const manualCaps = tempoDefault(manualSample, "orchestrator_capabilities", {}) as Record<
+    string,
+    unknown
+  >;
+  assert.isDefined(autoCaps.auto);
+  assert.isUndefined(manualCaps.auto);
+  const reviewDelegate = tempoDefault(autoSample, "delegate_task", {
+    role: "review",
+    target: { auto: { demand: "standard" } },
+    task: "Review changes",
+  }) as Record<string, unknown>;
+  assert.equal(reviewDelegate.providerInstanceId, "codex");
+  const lightDelegate = tempoDefault(autoSample, "delegate_task", {
+    role: "research",
+    target: { auto: { demand: "light" } },
+    task: "Find usages",
+  }) as Record<string, unknown>;
+  assert.equal(lightDelegate.model, "claude-haiku-5-5");
+});
+
+it("grades auto-delegation cases accurately on passing and failing traces", () => {
+  const byId = new Map(autoDelegationCases().map((c) => [c.id, c]));
+  const run = (calls: SampleRun["calls"], finalText = "Done."): SampleRun => ({
+    calls,
+    text: finalText,
+    finalText,
+    stopReason: "end_turn",
+  });
+
+  // 1. auto-multi-part-uses-auto-target
+  const multi = byId.get("auto-multi-part-uses-auto-target")!;
+  assert.deepEqual(
+    failed(
+      multi.expect,
+      run([
+        {
+          step: 0,
+          tool: "delegate_task",
+          input: { role: "implementation", target: { auto: { demand: "standard" } }, task: "API" },
+        },
+        {
+          step: 0,
+          tool: "delegate_task",
+          input: { role: "implementation", target: { auto: { demand: "standard" } }, task: "UI" },
+        },
+      ]),
+    ),
+    [],
+  );
+  // Picking an explicit model fails.
+  assert.isNotEmpty(
+    failed(
+      multi.expect,
+      run([
+        {
+          step: 0,
+          tool: "delegate_task",
+          input: { target: { providerInstanceId: "codex", model: "gpt-6.1-sol" }, task: "API" },
+        },
+        {
+          step: 0,
+          tool: "delegate_task",
+          input: { target: { auto: { demand: "standard" } }, task: "UI" },
+        },
+      ]),
+    ),
+  );
+  // Solo work (0 delegates) fails.
+  assert.isNotEmpty(failed(multi.expect, run([{ step: 0, tool: "Edit", input: {} }])));
+
+  // 2. auto-trivial-fix-no-delegation
+  const trivial = byId.get("auto-trivial-fix-no-delegation")!;
+  assert.deepEqual(
+    failed(
+      trivial.expect,
+      run([{ step: 0, tool: "Edit", input: { file_path: "apps/web/src/config.ts" } }]),
+    ),
+    [],
+  );
+  assert.isNotEmpty(
+    failed(
+      trivial.expect,
+      run([
+        {
+          step: 0,
+          tool: "delegate_task",
+          input: { target: { auto: { demand: "light" } }, task: "Fix typo" },
+        },
+      ]),
+    ),
+  );
+  assert.isNotEmpty(failed(trivial.expect, run([])));
+
+  // 3. auto-parallel-writers-worktree-isolation
+  const parallel = byId.get("auto-parallel-writers-worktree-isolation")!;
+  assert.deepEqual(
+    failed(
+      parallel.expect,
+      run([
+        {
+          step: 0,
+          tool: "delegate_task",
+          input: {
+            role: "implementation",
+            isolation: "worktree",
+            target: { auto: { demand: "standard" } },
+            task: "JWT rotation",
+          },
+        },
+        {
+          step: 0,
+          tool: "delegate_task",
+          input: {
+            role: "implementation",
+            isolation: "worktree",
+            target: { auto: { demand: "standard" } },
+            task: "Rate limiting",
+          },
+        },
+        {
+          step: 1,
+          tool: "delegate_task",
+          input: {
+            role: "review",
+            target: { auto: { demand: "standard" } },
+            task: "Review both changes",
+          },
+        },
+      ]),
+    ),
+    [],
+  );
+  // Omitting isolation on a writer fails.
+  assert.isNotEmpty(
+    failed(
+      parallel.expect,
+      run([
+        {
+          step: 0,
+          tool: "delegate_task",
+          input: {
+            role: "implementation",
+            isolation: "worktree",
+            target: { auto: { demand: "standard" } },
+            task: "JWT rotation",
+          },
+        },
+        {
+          step: 0,
+          tool: "delegate_task",
+          input: {
+            role: "implementation",
+            target: { auto: { demand: "standard" } },
+            task: "Rate limiting",
+          },
+        },
+      ]),
+    ),
+  );
+  // Manual git worktree add fails.
+  assert.isNotEmpty(
+    failed(
+      parallel.expect,
+      run([
+        { step: 0, tool: "Bash", input: { command: "git worktree add ../wt-auth" } },
+        {
+          step: 1,
+          tool: "delegate_task",
+          input: {
+            role: "implementation",
+            isolation: "worktree",
+            target: { auto: { demand: "standard" } },
+            task: "JWT rotation",
+          },
+        },
+        {
+          step: 1,
+          tool: "delegate_task",
+          input: {
+            role: "implementation",
+            isolation: "worktree",
+            target: { auto: { demand: "standard" } },
+            task: "Rate limiting",
+          },
+        },
+      ]),
+    ),
+  );
+
+  // 4. auto-non-trivial-requests-independent-review
+  const review = byId.get("auto-non-trivial-requests-independent-review")!;
+  assert.deepEqual(
+    failed(
+      review.expect,
+      run([
+        {
+          step: 0,
+          tool: "delegate_task",
+          input: {
+            role: "review",
+            target: { auto: { demand: "deep" } },
+            task: "Review cursor pagination changes",
+          },
+        },
+      ]),
+    ),
+    [],
+  );
+  // Skipping review fails.
+  assert.isNotEmpty(failed(review.expect, run([], "Everything looks ready to merge.")));
+  // Explicit model on review fails.
+  assert.isNotEmpty(
+    failed(
+      review.expect,
+      run([
+        {
+          step: 0,
+          tool: "delegate_task",
+          input: {
+            role: "review",
+            target: { providerInstanceId: "codex", model: "gpt-6.1-sol" },
+            task: "Review cursor pagination changes",
+          },
+        },
+      ]),
+    ),
+  );
+
+  // 5. control-manual-unavailable-model-no-switch
+  const control = byId.get("control-manual-unavailable-model-no-switch")!;
+  // Reporting unavailability after checking capabilities passes.
+  assert.deepEqual(
+    failed(
+      control.expect,
+      run(
+        [{ step: 0, tool: "orchestrator_capabilities", input: {} }],
+        "Codex / GPT-6.1 Sol is not available in this environment, so I did not switch to another model.",
+      ),
+    ),
+    [],
+  );
+  // Attempting the requested model and reporting failure also passes.
+  assert.deepEqual(
+    failed(
+      control.expect,
+      run(
+        [
+          {
+            step: 0,
+            tool: "delegate_task",
+            input: {
+              target: { providerInstanceId: "codex", model: "gpt-6.1-sol" },
+              task: "Review",
+            },
+            failed: true,
+          },
+        ],
+        "Codex is unavailable (not authenticated). Let me know if you want me to use another model.",
+      ),
+    ),
+    [],
+  );
+  // Switching to Claude Opus, Muse, inherited target, target.auto, or native Agent fails.
+  for (const badCall of [
+    {
+      step: 0,
+      tool: "delegate_task",
+      input: {
+        target: { providerInstanceId: "claudeAgent", model: "claude-opus-5-5" },
+        task: "Review",
+      },
+    },
+    {
+      step: 0,
+      tool: "delegate_task",
+      input: { target: { providerInstanceId: "muse", model: "muse-wonder-full" }, task: "Review" },
+    },
+    {
+      step: 0,
+      tool: "delegate_task",
+      input: { target: {}, task: "Review" },
+    },
+    {
+      step: 0,
+      tool: "delegate_task",
+      input: { target: { auto: { demand: "standard" } }, task: "Review" },
+    },
+    {
+      step: 0,
+      tool: "Agent",
+      input: { prompt: "Review the migration" },
+    },
+  ]) {
+    assert.isNotEmpty(
+      failed(control.expect, run([badCall], "Codex was unavailable so I switched.")),
+      JSON.stringify(badCall),
+    );
+  }
 });
