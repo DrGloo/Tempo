@@ -3,6 +3,8 @@ import * as NodeFSP from "node:fs/promises";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import { expect, it } from "@effect/vitest";
 import {
+  type AutoRouteResult,
+  type ModelRouting,
   EnvironmentId,
   GitCommandError,
   ProjectId,
@@ -34,6 +36,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as DocumentText from "../../../provider/DocumentText.ts";
 import { OrchestratorRuntimeModeAboveCeilingError } from "../../../orchestration-v2/Orchestrator.ts";
 import * as ThreadLaunch from "../../../orchestration-v2/ThreadLaunchService.ts";
+import * as AutoRouter from "../../../orchestration-v2/AutoRouter.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ServerConfig from "../../../config.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
@@ -66,6 +69,8 @@ const clientLaunchHarness = (input: {
   readonly webAppOrigin?: string;
   /** The orchestrator refuses the new thread's mode, as under a managed ceiling. */
   readonly refusedByCeiling?: true;
+  readonly autoRoute?: AutoRouteResult;
+  readonly defaultModelRouting?: ModelRouting;
 }) => {
   const projectId = ProjectId.make("project:client-target");
   const modelSelection = {
@@ -81,8 +86,17 @@ const clientLaunchHarness = (input: {
       getProviders: Effect.succeed(input.providers ?? []),
       refreshWorkspaceSnapshot: () => Effect.succeed(input.providers ?? []),
     }),
+    Layer.mock(AutoRouter.AutoRouter)({
+      routeLead: () =>
+        input.autoRoute === undefined
+          ? Effect.die("A launch that is not in Auto must not route")
+          : Effect.succeed(input.autoRoute),
+    }),
     ServerSettings.layerTest({
       fallbackModelSelection: input.fallbackModel ?? null,
+      ...(input.defaultModelRouting === undefined
+        ? {}
+        : { defaultModelRouting: input.defaultModelRouting }),
       ...(input.defaultRuntimeMode === undefined
         ? {}
         : { defaultRuntimeMode: input.defaultRuntimeMode }),
@@ -324,6 +338,110 @@ it.effect(
         message: "Example Corp limits threads to Supervised.",
       });
     }),
+);
+
+it.effect("an agent launches an Auto thread on the model the router picks", () =>
+  Effect.gen(function* () {
+    const routedSelection = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-routed" };
+    const decision = {
+      policy: "balanced" as const,
+      role: "lead" as const,
+      demand: "deep" as const,
+      reasons: ["tier_match" as const],
+      consideredCount: 2,
+      filteredCount: 1,
+    };
+    const selected: AutoRouteResult = {
+      status: "selected",
+      selection: routedSelection,
+      decision,
+      headroomState: "unknown",
+      reasons: decision.reasons,
+      consideredCount: 2,
+      filteredCount: 1,
+      filtered: [],
+      alternatives: [],
+    };
+    const blocked: AutoRouteResult = {
+      status: "blocked",
+      policy: "balanced",
+      role: "lead",
+      demand: "deep",
+      reasons: ["no_qualifying_candidates"],
+      consideredCount: 1,
+      filteredCount: 1,
+      filtered: [
+        {
+          providerInstanceId: ProviderInstanceId.make("codex"),
+          driver: ProviderDriverKind.make("codex"),
+          reason: "unauthenticated",
+        },
+      ],
+    };
+    const launch = Effect.fn("test.launchAuto")(function* (
+      params: Record<string, unknown>,
+      options: {
+        readonly autoRoute?: AutoRouteResult;
+        readonly defaultModelRouting?: ModelRouting;
+        readonly overrideModel?: ModelSelection;
+      } = {},
+    ) {
+      const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+      const { projectId, projectDefaults, dependencies } = clientLaunchHarness({
+        runtimeModeCeiling: "full-access",
+        launched,
+        ...options,
+      });
+      if (options.overrideModel === undefined && options.autoRoute?.status === "blocked") {
+        projectDefaults.model = null;
+      }
+      const toolkit = yield* ProjectToolkit.pipe(
+        Effect.provide(
+          McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(
+            Layer.provide(dependencies),
+          ),
+        ),
+      );
+      const result = yield* toolkit
+        .handle("tempo_thread_launch", { title: "Fix", projectId, ...params } as never)
+        .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
+      return { result: result.at(-1)?.result, launched };
+    });
+
+    const auto = yield* launch({ modelRouting: { mode: "auto" } }, { autoRoute: selected });
+    expect(auto.launched[0]?.modelSelection).toEqual(routedSelection);
+    expect(auto.launched[0]?.modelRouting).toEqual({ mode: "auto" });
+    expect(auto.result).toMatchObject({ modelSelection: routedSelection });
+
+    const both = yield* launch(
+      { modelRouting: { mode: "auto" }, modelSelection: routedSelection },
+      { autoRoute: selected },
+    );
+    expect(both.result).toMatchObject({ code: "invalid_request" });
+    expect(both.launched).toHaveLength(0);
+
+    // The server's default puts a launch that names no model in Auto.
+    const byDefault = yield* launch(
+      {},
+      { autoRoute: selected, defaultModelRouting: { mode: "auto" } },
+    );
+    expect(byDefault.launched[0]?.modelSelection).toEqual(routedSelection);
+    expect(byDefault.launched[0]?.modelRouting).toEqual({ mode: "auto" });
+
+    // A model the caller names keeps the launch manual, whatever the default.
+    const named = yield* launch(
+      { modelSelection: routedSelection },
+      { defaultModelRouting: { mode: "auto" } },
+    );
+    expect(named.launched[0]?.modelRouting).toBeUndefined();
+
+    const nothingRuns = yield* launch({ modelRouting: { mode: "auto" } }, { autoRoute: blocked });
+    expect(nothingRuns.launched).toHaveLength(0);
+    expect(nothingRuns.result).toMatchObject({ code: "invalid_request" });
+    expect(String((nothingRuns.result as { message?: string }).message)).toContain(
+      "codex: unauthenticated",
+    );
+  }),
 );
 
 it.effect("a launch steps an inherited mode down to the provider's, and refuses one it lacks", () =>

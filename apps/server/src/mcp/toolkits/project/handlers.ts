@@ -1,4 +1,5 @@
 import {
+  type AutoRouteBlockedResult,
   CommandId,
   MessageId,
   type ModelSelection,
@@ -20,6 +21,7 @@ import * as Schema from "effect/Schema";
 import { OrchestratorRuntimeModeAboveCeilingError } from "../../../orchestration-v2/Orchestrator.ts";
 import { outputRequestProblem } from "../../../orchestration-v2/runOutput.ts";
 import * as ThreadLaunch from "../../../orchestration-v2/ThreadLaunchService.ts";
+import * as AutoRouter from "../../../orchestration-v2/AutoRouter.ts";
 import * as ThreadMessageIntake from "../../../orchestration-v2/ThreadMessageIntake.ts";
 import * as Claims from "../../../orchestration-v2/AttachmentClaims.ts";
 import * as Project from "../../../project/ProjectService.ts";
@@ -217,6 +219,19 @@ const withSavedProjectSettingsAfterCreate = withSavedProjectSettings.pipe(
   Effect.orElseSucceed(() => (project: ProjectRecord) => project),
 );
 
+const autoBlockedSummary = (filtered: AutoRouteBlockedResult["filtered"]) =>
+  [
+    ...new Set(
+      filtered.map((entry) =>
+        entry.model === undefined
+          ? `${entry.providerInstanceId}: ${entry.reason}`
+          : `${entry.providerInstanceId}/${entry.model}: ${entry.reason}`,
+      ),
+    ),
+  ]
+    .slice(0, 8)
+    .join("; ") || "no connected providers";
+
 export const layer = McpToolAccess.toLayer(ProjectToolkit, {
   tempo_thread_launch: McpToolAccess.startsThreads(
     (input) => input,
@@ -239,6 +254,11 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           return yield* new OrchestratorMcpFailure({
             code: "invalid_request",
             message: "Title generation requires a message or attachments. No thread was created.",
+          });
+        if (input.modelRouting !== undefined && input.modelSelection !== undefined)
+          return yield* new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message: "Pass modelSelection or modelRouting, not both. No thread was created.",
           });
         const schemaProblem =
           input.outputSchema === undefined
@@ -417,9 +437,22 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
         // project's effective defaults, as the composer does. Its mode stays
         // within the ceiling it was approved with.
         const projectDefaults = caller === undefined ? projectSettings : undefined;
+        const modelRouting =
+          input.modelRouting ??
+          (input.modelSelection === undefined
+            ? (projectDefaults?.defaultModelRouting ?? undefined)
+            : undefined);
+        const routed =
+          modelRouting === undefined || replaying
+            ? undefined
+            : yield* AutoRouter.AutoRouter.pipe(
+                Effect.flatMap((router) => router.routeLead({ projectId, modelRouting })),
+                Effect.mapError(unavailable),
+              );
         const modelSelection =
           validatedModelSelection ??
           launchedModel ??
+          (routed?.status === "selected" ? routed.selection : undefined) ??
           caller?.modelSelection ??
           (projectDefaults
             ? resolveNewThreadModelSelection({
@@ -438,7 +471,9 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           return yield* new OrchestratorMcpFailure({
             code: "invalid_request",
             message:
-              "Pass modelSelection: the project has no default model. orchestrator_capabilities lists providers and models.",
+              routed?.status === "blocked"
+                ? `Auto found no usable model (${autoBlockedSummary(routed.filtered)}). No thread was created.`
+                : "Pass modelSelection: the project has no default model. orchestrator_capabilities lists providers and models.",
           });
         let startedRuntimeMode =
           projectDefaults !== undefined && input.runtimeMode === undefined
@@ -463,6 +498,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           ...(input.generateTitle === undefined ? {} : { generateTitle: input.generateTitle }),
           ...(input.generateTitle === true ? {} : { titleRenamed: true }),
           modelSelection,
+          ...(modelRouting === undefined ? {} : { modelRouting }),
           runtimeMode: startedRuntimeMode,
           interactionMode,
           workspaceStrategy: strategy ?? { type: "root" },

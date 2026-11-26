@@ -303,7 +303,11 @@ export const OrchestratorMcpCreateThreadRequest = Schema.Struct({
   prompt: Schema.optional(OrchestratorMcpPrompt),
   title: Schema.optional(OrchestratorMcpTitle),
   target: Schema.optional(OrchestratorMcpTarget),
-  modelRouting: Schema.optional(ModelRouting),
+  modelRouting: Schema.optional(
+    ModelRouting.annotate({
+      description: "`{mode:'auto'}`: Tempo picks the model. Not with a target model.",
+    }),
+  ),
   runtimeMode: Schema.optional(OrchestratorMcpRuntimeMode),
   interactionMode: Schema.optional(OrchestratorMcpInteractionMode),
 });
