@@ -1649,6 +1649,7 @@ describe("OrchestratorMcpService provider resolution", () => {
         modelSelection,
         runtimeMode: "full-access",
         interactionMode: "default",
+        lineage: { parentThreadId: null, relationshipToParent: null },
       },
       runs: [
         {
@@ -4446,6 +4447,7 @@ describe("OrchestratorMcpService provider resolution", () => {
       defaults: {
         readonly project: ScheduledTask["modelSelection"] | null;
         readonly environment?: ScheduledTask["modelSelection"];
+        readonly routing?: ScheduledTask["modelRouting"];
       } = { project: existing.modelSelection },
     ) =>
       OrchestratorMcpService.layer.pipe(
@@ -4458,11 +4460,12 @@ describe("OrchestratorMcpService provider resolution", () => {
             Layer.mock(ThreadManagementService.ThreadManagementService)({
               getThreadShell: () => Effect.succeed(null),
             }),
-            ServerSettings.layerTest(
-              defaults.environment === undefined
+            ServerSettings.layerTest({
+              ...(defaults.environment === undefined
                 ? {}
-                : { defaultModelSelection: defaults.environment },
-            ),
+                : { defaultModelSelection: defaults.environment }),
+              ...(defaults.routing === undefined ? {} : { defaultModelRouting: defaults.routing }),
+            }),
             Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
             Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({
               list: () => Effect.succeed([]),
@@ -4535,6 +4538,28 @@ describe("OrchestratorMcpService provider resolution", () => {
         assert.deepEqual(
           (yield* Ref.get(inputs)).map((input) => input.modelSelection),
           [environmentDefault],
+        );
+      }),
+    );
+
+    it.effect("starts in Auto when the environment's new threads do", () =>
+      Effect.gen(function* () {
+        const inputs = yield* Ref.make<ReadonlyArray<ScheduledTaskUpsertInput>>([]);
+        const mcp = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
+          Effect.provide(
+            service(
+              masterRepository,
+              yield* Ref.make<ReadonlyArray<ScheduledTask["workspaceStrategy"]>>([]),
+              existing,
+              inputs,
+              { project: null, environment: existing.modelSelection, routing: { mode: "auto" } },
+            ),
+          ),
+        );
+        yield* mcp.scheduleTask(client, { projectId, prompt: "Check the build", schedule });
+        assert.deepEqual(
+          (yield* Ref.get(inputs)).map((input) => input.modelRouting),
+          [{ mode: "auto" }],
         );
       }),
     );

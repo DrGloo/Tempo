@@ -98,6 +98,16 @@ describe("V2 client presentation", () => {
     ).toBeNull();
   });
 
+  it("presents the Auto routing flag, and null for a manual thread", () => {
+    const auto = presentThreadShell(environmentId, {
+      ...v2ThreadShell,
+      modelRouting: { mode: "auto", policy: "speed" },
+    });
+    expect(auto.modelRouting).toEqual({ mode: "auto", policy: "speed" });
+    expect(auto.modelSelection).toEqual(v2ThreadShell.modelSelection);
+    expect(presentThreadShell(environmentId, v2ThreadShell).modelRouting).toBeNull();
+  });
+
   it("keeps an imported thread that never ran out of Working", () => {
     const imported = presentThreadShell(environmentId, {
       ...v2ThreadShell,

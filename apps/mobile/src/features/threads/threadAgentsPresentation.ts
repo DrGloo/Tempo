@@ -1,4 +1,6 @@
+import { describeRoutingDecision } from "@drgloo/client-runtime/auto-mode";
 import { resolveLinkedThreadOpen } from "@drgloo/client-runtime/linked-thread";
+import { resolveProviderInstanceDisplayName } from "@drgloo/client-runtime/state/provider-instance-display";
 import {
   formatSubagentDisplayTitle,
   resolveSubagentMetadata,
@@ -15,6 +17,7 @@ import { REASONING_EFFORT_OPTION_IDS } from "@drgloo/client-runtime/state/thread
 import type {
   EnvironmentId,
   OrchestrationV2Subagent,
+  RoutingDecision,
   ServerProvider,
   ThreadId,
 } from "@drgloo/contracts";
@@ -133,6 +136,24 @@ export function resolveSubagentRowPresentation(
       subagent.childThreadId !== null || (subagent.remoteChild !== undefined && canOpenRemote),
     runsOn: subagent.remoteChild?.label ?? null,
   };
+}
+
+/** "Role · reason" for an agent Auto routed, naming the model it moved from after a reroute. */
+export function subagentRoutingLine(
+  routing: RoutingDecision | undefined,
+  providers: ReadonlyArray<Pick<ServerProvider, "instanceId" | "driver" | "displayName">>,
+  resolve: MessageResolver = m,
+): string | null {
+  if (!routing) return null;
+  const summary = describeRoutingDecision(
+    routing,
+    (instanceId) => {
+      const provider = providers.find((entry) => entry.instanceId === instanceId);
+      return provider ? resolveProviderInstanceDisplayName(provider) : instanceId;
+    },
+    resolve,
+  );
+  return summary.reason ? `${summary.role} · ${summary.reason}` : summary.role;
 }
 
 export type WorkflowRailTone = SubagentRowTone | "queued";

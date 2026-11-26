@@ -340,6 +340,8 @@ export const McpToolUseCase = Schema.Struct({
     harness: Schema.optional(Schema.Literals(["claude", "codex"])),
     /** The Linked environments beta is on, so Tempo lists its link tools. */
     linkedEnvironments: Schema.optional(Schema.Boolean),
+    /** The thread is in Auto mode, so Tempo appends the Auto lead instructions. */
+    autoMode: Schema.optional(Schema.Boolean),
     /** false: the project is on no forge Tempo reads, so Tempo hides its forge tools. */
     forge: Schema.optional(Schema.Boolean),
     /** delegate_task `role` for a delegated child. Tempo builds the child's first message from it. */
@@ -590,11 +592,12 @@ const visibleTempoTools = (options: {
  * `browser` say whether the thread holds the `device` and `preview` capabilities, as agent device
  * and browser access decide.
  */
-const claudeQueryOptions = (model: Model, device = true, browser = true) => {
-  // Refs whose text follows a capability read its flag; older ones ignore it.
+const claudeQueryOptions = (model: Model, device = true, browser = true, autoMode = false) => {
+  // Refs whose text follows a capability or Auto mode read its flag; older ones ignore it.
   const input: Parameters<typeof makeClaudeQueryOptions>[0] & {
     readonly deviceToolsAvailable?: boolean;
     readonly browserToolsAvailable?: boolean;
+    readonly autoMode?: boolean;
   } = {
     modelSelection: { instanceId: ProviderInstanceId.make(CLAUDE_PROVIDER), model },
     nativeThreadId: "mcp-tool-use-eval",
@@ -603,13 +606,19 @@ const claudeQueryOptions = (model: Model, device = true, browser = true) => {
     mcpServers: { tempo: { type: "http", url: "http://127.0.0.1/mcp" } },
     deviceToolsAvailable: device,
     browserToolsAvailable: browser,
+    autoMode,
   };
   return makeClaudeQueryOptions(input);
 };
 
 /** Text Tempo appends to Claude Code's system prompt. Delegated children get the same text. */
-export const tempoSystemAppend = (model: Model, device = true, browser = true) => {
-  const { systemPrompt } = claudeQueryOptions(model, device, browser);
+export const tempoSystemAppend = (
+  model: Model,
+  device = true,
+  browser = true,
+  autoMode = false,
+) => {
+  const { systemPrompt } = claudeQueryOptions(model, device, browser, autoMode);
   if (isRecord(systemPrompt) && systemPrompt.type === "preset" && systemPrompt.append) {
     return systemPrompt.append;
   }
@@ -699,6 +708,8 @@ export const buildBase = (
     readonly deviceAccess?: boolean;
     /** false: the thread has no agent browser access, so Tempo's text leaves the browser out. */
     readonly browserAccess?: boolean;
+    /** true: the thread is in Auto mode, so Tempo appends the Auto lead instructions. */
+    readonly autoMode?: boolean;
     readonly arm?: Arm;
   },
 ) => {
@@ -725,7 +736,10 @@ export const buildBase = (
   const { model } = options;
   const append = options.nativeSubagent
     ? ""
-    : forArm(tempoSystemAppend(model, options.deviceAccess, options.browserAccess), options.arm);
+    : forArm(
+        tempoSystemAppend(model, options.deviceAccess, options.browserAccess, options.autoMode),
+        options.arm,
+      );
   const modelLine = `You are powered by the model named ${MODELS[model]}. The exact model ID is ${model}.`;
   const joined = systemTexts.join("\n");
   // The capture's home directory names its user. Cases use `/home/user` paths instead.
@@ -795,6 +809,8 @@ const buildCodexBase = (
     readonly deviceAccess?: boolean;
     /** false: the thread has no agent browser access, so Tempo's text leaves the browser out. */
     readonly browserAccess?: boolean;
+    /** true: the thread is in Auto mode, so Tempo appends the Auto lead instructions. */
+    readonly autoMode?: boolean;
     readonly arm?: Arm;
   },
 ): Base => {
@@ -829,9 +845,16 @@ const buildCodexBase = (
     if (item.role === "assistant") return [];
     return [JSON.parse(clean(JSON.stringify(item))) as Block];
   });
+  const availability: Parameters<typeof buildCodexAdditionalContext>[1] & {
+    readonly autoMode?: boolean;
+  } = {
+    browser: options.browserAccess ?? true,
+    device: options.deviceAccess ?? true,
+    autoMode: options.autoMode === true,
+  };
   const context = buildCodexAdditionalContext(
     { model: options.model, reasoningEffort: effort },
-    { browser: options.browserAccess ?? true, device: options.deviceAccess ?? true },
+    availability,
   );
   input.push(
     ...Object.entries(context).map(([key, entry]) =>
@@ -1414,11 +1437,37 @@ export const tempoDefault = (
       return {
         inheritedProviderInstanceId: "claudeAgent",
         inheritedModel: sample.base.model,
+        ...(sample.testCase.setup.autoMode === true
+          ? {
+              auto: {
+                policy: "balanced",
+                maxConcurrentAgents: 4,
+                runningCount: 0,
+                availableTiers: ["frontier", "standard", "fast"],
+              },
+            }
+          : {}),
         providers: PROVIDERS,
       };
     case "delegate_task": {
       const n = sample.nextTask++;
       const target = isRecord(input.target) ? input.target : {};
+      const autoTarget = isRecord(target.auto) ? target.auto : undefined;
+      const defaultProvider = sample.base.codex ? "codex" : "claudeAgent";
+      const routedProvider =
+        autoTarget !== undefined && input.role === "review"
+          ? sample.base.codex
+            ? "claudeAgent"
+            : "codex"
+          : defaultProvider;
+      const routedModel =
+        autoTarget !== undefined
+          ? routedProvider === "codex"
+            ? "gpt-6.1-sol"
+            : autoTarget.demand === "light"
+              ? "claude-haiku-5-5"
+              : "claude-sonnet-5-5"
+          : sample.base.model;
       return {
         taskId: `task-${n}`,
         childThreadId: uuid(n),
@@ -1426,9 +1475,8 @@ export const tempoDefault = (
         status: "running",
         workState: "working",
         hasPendingChildRuns: false,
-        providerInstanceId:
-          target.providerInstanceId ?? (sample.base.codex ? "codex" : "claudeAgent"),
-        model: target.model ?? sample.base.model,
+        providerInstanceId: target.providerInstanceId ?? routedProvider,
+        model: target.model ?? routedModel,
         summary: null,
         hasPendingQuestion: false,
         pendingApproval: null,
@@ -3233,6 +3281,7 @@ const main = Effect.gen(function* () {
     browserAccess: boolean,
     links: boolean,
     forge: boolean,
+    autoMode: boolean,
   ): Effect.Effect<Base, Schema.SchemaError> =>
     codex
       ? decodeCodexCapture(template).pipe(
@@ -3246,6 +3295,7 @@ const main = Effect.gen(function* () {
               forge,
               deviceAccess,
               browserAccess,
+              autoMode,
               arm: flags.arm,
             }),
           ),
@@ -3261,6 +3311,7 @@ const main = Effect.gen(function* () {
               forge,
               deviceAccess,
               browserAccess,
+              autoMode,
               arm: flags.arm,
             });
             return role === "native-subagent"
@@ -3272,14 +3323,15 @@ const main = Effect.gen(function* () {
         );
   // Codex has no native subagents; its cases with that role run as top-level threads.
   const baseKey = ({ setup }: McpToolUseCase) =>
-    `${codex && setup.role === "native-subagent" ? "top" : setup.role}:${setup.world?.deviceAgentAccess !== false}:${setup.world?.browserAgentAccess !== false}:${setup.linkedEnvironments === true}:${setup.forge !== false}`;
-  const base = yield* buildFor("top", true, true, false, true);
-  const bases = new Map<string, Base>([["top:true:true:false:true", base]]);
+    `${codex && setup.role === "native-subagent" ? "top" : setup.role}:${setup.world?.deviceAgentAccess !== false}:${setup.world?.browserAgentAccess !== false}:${setup.linkedEnvironments === true}:${setup.forge !== false}:${setup.autoMode === true}`;
+  const base = yield* buildFor("top", true, true, false, true, false);
+  const bases = new Map<string, Base>([["top:true:true:false:true:false", base]]);
   for (const testCase of selected) {
     const key = baseKey(testCase);
     if (bases.has(key)) continue;
-    const [role = "top", device, browser, links, forge] = key.split(":") as [
+    const [role = "top", device, browser, links, forge, autoMode] = key.split(":") as [
       McpToolUseCase["setup"]["role"],
+      string,
       string,
       string,
       string,
@@ -3293,6 +3345,7 @@ const main = Effect.gen(function* () {
         browser === "true",
         links === "true",
         forge === "true",
+        autoMode === "true",
       ),
     );
   }

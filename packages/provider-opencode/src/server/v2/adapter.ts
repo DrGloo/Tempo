@@ -68,7 +68,10 @@ import * as OpenCodeRuntime from "../OpenCodeRuntime.ts";
 import { readableProviderErrorMessage } from "../providerErrorMessage.ts";
 import * as McpProviderSessions from "@drgloo/provider-core/server/McpProviderSessions";
 import { buildRuntimeInstructions } from "@drgloo/provider-core/server/runtimeInstructions";
-import { tempoOrchestrationSystemPrompt } from "@drgloo/provider-core/server/orchestrationInstructions";
+import {
+  tempoAutoModeFromCapabilities,
+  tempoOrchestrationSystemPrompt,
+} from "@drgloo/provider-core/server/orchestrationInstructions";
 import { SKILL_MENTION_PATTERN } from "@drgloo/shared/composerInlineTokens";
 import { HTML_RENDER_TOOL_NAME } from "@drgloo/shared/htmlRender";
 import {
@@ -4499,7 +4502,11 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           model: turnInput.modelSelection.model,
           runtimePolicy: turnInput.runtimePolicy,
         }),
-        tempoOrchestrationSystemPrompt(mcpAvailable, mcpSession?.capabilities?.has("device") === true),
+        tempoOrchestrationSystemPrompt(
+          mcpAvailable,
+          mcpSession?.capabilities?.has("device") === true,
+          tempoAutoModeFromCapabilities(mcpSession?.capabilities),
+        ),
         mcpAvailable
           ? "To wait for a background shell you started (tests, a build), call `tempo_background_wait` with its shell ID before you end your turn. Do not mark work you leave running, or PRs."
           : undefined,

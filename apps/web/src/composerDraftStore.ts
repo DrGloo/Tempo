@@ -11,6 +11,7 @@ import {
   DEFAULT_MODEL_BY_PROVIDER,
   defaultInstanceIdForDriver,
   EnvironmentId,
+  ModelRouting,
   ModelSelection,
   ProjectId,
   ProviderInstanceId,
@@ -109,6 +110,7 @@ const isElementContextDetails = Schema.is(ElementContextDetails);
 import { ReviewCommentContextSchema, type ReviewCommentContext } from "./reviewCommentContext";
 const isRuntimeMode = Schema.is(RuntimeMode);
 const isProviderDriverKind = Schema.is(ProviderDriverKind);
+const isModelRouting = Schema.is(ModelRouting);
 const isReviewCommentContext = Schema.is(ReviewCommentContextSchema);
 const isThreadContextRecord = Schema.is(ThreadContextRecord);
 const isEnvironmentContextRecord = Schema.is(EnvironmentContextRecord);
@@ -199,6 +201,7 @@ function mergeComposerDraftStates(
     ...pick("stickyModelSelectionByProvider"),
     ...pick("stickyOptionsByModelByProvider"),
     ...pick("stickyActiveProvider"),
+    ...pick("stickyModelRouting"),
   };
 }
 
@@ -421,6 +424,7 @@ const PersistedDraftThreadState = Schema.Struct({
     Schema.Struct({ url: Schema.String, branch: Schema.String }),
   ),
   worktreeRepositories: Schema.optionalKey(Schema.Array(Schema.String)),
+  modelRouting: Schema.optionalKey(Schema.NullOr(ModelRouting)),
   promotedTo: Schema.optionalKey(
     Schema.NullOr(
       Schema.Struct({
@@ -443,6 +447,7 @@ const PersistedComposerDraftStoreState = Schema.Struct({
     Schema.Record(ProviderInstanceId, Schema.Record(Schema.String, ProviderOptionSelections)),
   ),
   stickyActiveProvider: Schema.optionalKey(Schema.NullOr(ProviderInstanceId)),
+  stickyModelRouting: Schema.optionalKey(Schema.NullOr(ModelRouting)),
 });
 type PersistedComposerDraftStoreState = typeof PersistedComposerDraftStoreState.Type;
 
@@ -524,6 +529,8 @@ export interface DraftSessionState {
    * until the user chooses, which leaves the choice to the server's default.
    */
   worktreeRepositories?: ReadonlyArray<string>;
+  /** Absent follows the project's default; null is a manual pick; a value starts the thread in Auto. */
+  modelRouting?: ModelRouting | null;
   promotedTo?: ScopedThreadRef | null;
 }
 
@@ -569,6 +576,8 @@ interface ComposerDraftStoreState {
     Record<ProviderInstanceId, Partial<Record<string, ReadonlyArray<ProviderOptionSelection>>>>
   >;
   stickyActiveProvider: ProviderInstanceId | null;
+  /** The last Auto or model pick: Auto seeds new drafts the way a sticky model does. */
+  stickyModelRouting: ModelRouting | null;
   getComposerDraft: (target: ComposerThreadTarget) => ComposerThreadDraftState | null;
   getDraftSessionByLogicalProjectKey: (logicalProjectKey: string) => ProjectDraftSession | null;
   getDraftThreadByProjectRef: (projectRef: ScopedProjectRef) => ProjectDraftSession | null;
@@ -631,6 +640,7 @@ interface ComposerDraftStoreState {
       loadBalancedEnvironmentId?: EnvironmentId | null;
       checkoutPullRequest?: DraftCheckoutPullRequest | null;
       worktreeRepositories?: ReadonlyArray<string> | null;
+      modelRouting?: ModelRouting | null;
     },
   ) => void;
   clearProjectDraftThreadId: (projectRef: ScopedProjectRef) => void;
@@ -642,6 +652,7 @@ interface ComposerDraftStoreState {
   finalizePromotedDraftThread: (threadRef: ComposerThreadTarget) => void;
   clearDraftThread: (threadRef: ComposerThreadTarget) => void;
   setStickyModelSelection: (modelSelection: ModelSelection | null | undefined) => void;
+  setStickyModelRouting: (modelRouting: ModelRouting | null) => void;
   setPrompt: (threadRef: ComposerThreadTarget, prompt: string) => void;
   setTerminalContexts: (threadRef: ComposerThreadTarget, contexts: TerminalContextDraft[]) => void;
   setModelSelection: (
@@ -655,6 +666,8 @@ interface ComposerDraftStoreState {
   ) => void;
   /** Lets the thread's model show again once the server accepted this exact pick. */
   releaseModelSelection: (threadRef: ScopedThreadRef, modelSelection: ModelSelection) => void;
+  /** Drops the draft's model pick, so the thread's own model or routing shows again. */
+  clearModelSelection: (threadRef: ComposerThreadTarget) => void;
   applyStickyState: (threadRef: ComposerThreadTarget) => void;
   setProviderModelOptions: (
     threadRef: ComposerThreadTarget,
@@ -865,6 +878,7 @@ const EMPTY_PERSISTED_DRAFT_STORE_STATE = Object.freeze<PersistedComposerDraftSt
   stickyModelSelectionByProvider: {},
   stickyOptionsByModelByProvider: {},
   stickyActiveProvider: null,
+  stickyModelRouting: null,
 });
 
 const EMPTY_IMAGES: ComposerImageAttachment[] = [];
@@ -1791,8 +1805,18 @@ function createDraftThreadState(
     ...(!projectChanged && existingThread?.worktreeRepositories !== undefined
       ? { worktreeRepositories: existingThread.worktreeRepositories }
       : {}),
+    ...(existingThread?.modelRouting !== undefined
+      ? { modelRouting: existingThread.modelRouting }
+      : {}),
     promotedTo: null,
   };
+}
+
+function modelRoutingsEqual(
+  left: ModelRouting | null | undefined,
+  right: ModelRouting | null | undefined,
+): boolean {
+  return left === right || (left?.mode === right?.mode && left?.policy === right?.policy);
 }
 
 function worktreeRepositoriesEqual(
@@ -1853,6 +1877,7 @@ function draftThreadsEqual(left: DraftThreadState | undefined, right: DraftThrea
     left.startFromOrigin === right.startFromOrigin &&
     checkoutPullRequestsEqual(left.checkoutPullRequest, right.checkoutPullRequest) &&
     worktreeRepositoriesEqual(left.worktreeRepositories, right.worktreeRepositories) &&
+    modelRoutingsEqual(left.modelRouting, right.modelRouting) &&
     scopedThreadRefsEqual(left.promotedTo, right.promotedTo)
   );
 }
@@ -2033,6 +2058,11 @@ function normalizePersistedDraftThreads(
               ),
             }
           : {}),
+        ...(candidateDraftThread.modelRouting === null
+          ? { modelRouting: null }
+          : isModelRouting(candidateDraftThread.modelRouting)
+            ? { modelRouting: candidateDraftThread.modelRouting }
+            : {}),
         promotedTo,
       };
     }
@@ -2529,6 +2559,7 @@ export function partializeComposerDraftStoreState(
       state.stickyOptionsByModelByProvider,
     ),
     stickyActiveProvider: state.stickyActiveProvider,
+    stickyModelRouting: state.stickyModelRouting,
   };
 }
 
@@ -2600,6 +2631,9 @@ function normalizeCurrentPersistedComposerDraftStoreState(
         ? seedStickyOptionsByModel(stickyModelSelectionByProvider)
         : compactStickyOptionsByModel(normalizedPersistedState.stickyOptionsByModelByProvider),
     stickyActiveProvider,
+    stickyModelRouting: isModelRouting(normalizedPersistedState.stickyModelRouting)
+      ? normalizedPersistedState.stickyModelRouting
+      : null,
   };
 }
 
@@ -2819,6 +2853,9 @@ function toHydratedDraftThreadState(
     ...(persistedDraftThread.worktreeRepositories
       ? { worktreeRepositories: persistedDraftThread.worktreeRepositories }
       : {}),
+    ...(persistedDraftThread.modelRouting !== undefined
+      ? { modelRouting: persistedDraftThread.modelRouting }
+      : {}),
     promotedTo: persistedDraftThread.promotedTo
       ? scopeThreadRef(
           persistedDraftThread.promotedTo.environmentId as EnvironmentId,
@@ -2843,6 +2880,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
         stickyModelSelectionByProvider: {},
         stickyOptionsByModelByProvider: {},
         stickyActiveProvider: null,
+        stickyModelRouting: null,
         getComposerDraft: (target) => getComposerDraftState(get(), target),
         getDraftSessionByLogicalProjectKey: (logicalProjectKey) => {
           const normalizedLogicalProjectKey = logicalProjectDraftKey(logicalProjectKey);
@@ -3089,6 +3127,8 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
                   ? undefined
                   : existing.worktreeRepositories
                 : (options.worktreeRepositories ?? undefined);
+            const modelRouting =
+              options.modelRouting === undefined ? existing.modelRouting : options.modelRouting;
             const nextDraftThread: DraftThreadState = {
               threadId: existing.threadId,
               environmentId: nextProjectRef.environmentId,
@@ -3114,6 +3154,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
               startFromOrigin: nextStartFromOrigin,
               ...(checkoutPullRequest ? { checkoutPullRequest } : {}),
               ...(worktreeRepositories ? { worktreeRepositories } : {}),
+              ...(modelRouting !== undefined ? { modelRouting } : {}),
               promotedTo: existing.promotedTo ?? null,
             };
             const isUnchanged =
@@ -3137,6 +3178,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
                 nextDraftThread.worktreeRepositories,
                 existing.worktreeRepositories,
               ) &&
+              modelRoutingsEqual(nextDraftThread.modelRouting, existing.modelRouting) &&
               scopedThreadRefsEqual(nextDraftThread.promotedTo, existing.promotedTo);
             if (isUnchanged) {
               return state;
@@ -3278,6 +3320,13 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
               stickyActiveProvider: normalized.instanceId,
             };
           });
+        },
+        setStickyModelRouting: (modelRouting) => {
+          set((state) =>
+            modelRoutingsEqual(state.stickyModelRouting, modelRouting)
+              ? state
+              : { stickyModelRouting: modelRouting },
+          );
         },
         applyStickyState: (threadRef) => {
           const threadKey = resolveComposerDraftKey(get(), threadRef) ?? "";
@@ -3428,6 +3477,19 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
             ) {
               return state;
             }
+            const { modelSelectionExplicit: _explicit, ...retained } = draft;
+            const next = { ...retained, activeProvider: null, modelSelectionByProvider: {} };
+            const draftsByThreadKey = { ...state.draftsByThreadKey };
+            if (shouldRemoveDraft(next)) delete draftsByThreadKey[threadKey];
+            else draftsByThreadKey[threadKey] = next;
+            return { draftsByThreadKey };
+          });
+        },
+        clearModelSelection: (threadRef) => {
+          const threadKey = resolveComposerDraftKey(get(), threadRef) ?? "";
+          set((state) => {
+            const draft = state.draftsByThreadKey[threadKey];
+            if (!draft || (!draft.activeProvider && !draft.modelSelectionExplicit)) return state;
             const { modelSelectionExplicit: _explicit, ...retained } = draft;
             const next = { ...retained, activeProvider: null, modelSelectionByProvider: {} };
             const draftsByThreadKey = { ...state.draftsByThreadKey };
@@ -4570,6 +4632,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
           stickyModelSelectionByProvider: normalizedPersisted.stickyModelSelectionByProvider ?? {},
           stickyOptionsByModelByProvider: normalizedPersisted.stickyOptionsByModelByProvider ?? {},
           stickyActiveProvider: normalizedPersisted.stickyActiveProvider ?? null,
+          stickyModelRouting: normalizedPersisted.stickyModelRouting ?? null,
         };
       },
     },

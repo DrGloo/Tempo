@@ -2,6 +2,8 @@ import { McpAttachmentInput } from "../attachment/input.ts";
 import {
   clampedPositiveInt,
   NonNegativeInt,
+  AutoRouteBlockedResult,
+  ModelRouting,
   ModelSelection,
   TrimmedNonEmptyString,
   ThreadId,
@@ -28,6 +30,7 @@ import * as ServerConfig from "../../../config.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
 import * as ThreadLaunchService from "../../../orchestration-v2/ThreadLaunchService.ts";
+import * as AutoRouter from "../../../orchestration-v2/AutoRouter.ts";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Schema from "effect/Schema";
@@ -144,6 +147,11 @@ const ThreadLaunchTool = Tool.make("tempo_thread_launch", {
     title: TrimmedNonEmptyString,
     generateTitle: Schema.optional(Schema.Boolean),
     modelSelection: Schema.optional(ModelSelection),
+    modelRouting: Schema.optional(
+      ModelRouting.annotate({
+        description: "`{mode:'auto'}`: Tempo picks the model. Not with `modelSelection`.",
+      }),
+    ),
     runtimeMode: Schema.optional(RuntimeMode),
     interactionMode: Schema.optional(ProviderInteractionMode),
     workspaceStrategy: Schema.optional(
@@ -174,8 +182,11 @@ const ThreadLaunchTool = Tool.make("tempo_thread_launch", {
     link: Schema.optional(Schema.String),
     projectId: ProjectId,
     modelSelection: ModelSelection,
+    modelRouting: Schema.optional(ModelRouting),
     runId: Schema.NullOr(RunId),
     status: Schema.NullOr(OrchestrationV2RunStatus),
+    /** Set when Auto found no usable model; each entry of `filtered` names a provider and why. */
+    routingBlocked: Schema.optional(AutoRouteBlockedResult),
   }),
   dependencies: [
     ...shared.dependencies,
@@ -186,6 +197,7 @@ const ThreadLaunchTool = Tool.make("tempo_thread_launch", {
     ServerConfig.ServerConfig,
     ServerSettings.ServerSettingsService,
     ProviderRegistry.ProviderRegistry,
+    AutoRouter.AutoRouter,
     DocumentText.DocumentText,
     Digest.Digest,
   ],

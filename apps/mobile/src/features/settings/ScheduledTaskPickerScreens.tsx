@@ -12,6 +12,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppText as Text } from "../../components/ui/AppText";
 import { SelectionRow } from "../../components/ui/SelectionRow";
 import { useSearchToolbarInset } from "../../components/ui/useBarInset";
+import { AUTO_MODEL_ROUTING } from "@drgloo/client-runtime/auto-mode";
+import { autoModelOptionName, previewAutoLeadSelection } from "../../lib/autoMode";
 import { buildModelOptions, groupByProvider } from "../../lib/modelOptions";
 import { resolveProviderOptionDescriptors } from "../../lib/providerOptions";
 import {
@@ -68,6 +70,32 @@ export function ScheduledTaskModelPickerRouteScreen() {
 
   if (!editor) return <MissingTaskDraft />;
 
+  // An older host drops `modelRouting`, so a task there runs on its saved model.
+  const inAuto = config?.autoMode === true && editor.draft.modelRouting?.mode === "auto";
+  const auto =
+    config?.autoMode === true && editor.draft.threadId === null
+      ? {
+          selected: inAuto,
+          resolved: false,
+          loading: config.providers.length === 0,
+          modelName: autoModelOptionName(
+            models,
+            previewAutoLeadSelection({
+              config,
+              projectId,
+              routing: editor.draft.modelRouting ?? AUTO_MODEL_ROUTING,
+              runtimeMode: editor.draft.runtimeMode,
+            }),
+          ),
+          onSelect: () =>
+            setEditor((current) =>
+              current
+                ? { ...current, draft: { ...current.draft, modelRouting: AUTO_MODEL_ROUTING } }
+                : current,
+            ),
+        }
+      : undefined;
+
   return (
     <ThreadSettingsPickerScreen
       environmentId={editor.environmentId}
@@ -90,6 +118,7 @@ export function ScheduledTaskModelPickerRouteScreen() {
                   ...current.draft,
                   modelSelection: option.selection,
                   modelSelectionIsExplicit: true,
+                  modelRouting: null,
                 },
               }
             : current,
@@ -110,6 +139,7 @@ export function ScheduledTaskModelPickerRouteScreen() {
             : current,
         )
       }
+      {...(auto ? { auto } : {})}
       runtimeMode={editor.draft.runtimeMode}
       onUpdateRuntimeMode={(runtimeMode) =>
         setEditor((current) =>

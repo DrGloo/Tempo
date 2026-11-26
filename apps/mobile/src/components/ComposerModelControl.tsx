@@ -4,6 +4,7 @@ import {
   buildTraitsTriggerDisplay,
   getPromptControlledTraits,
 } from "@drgloo/client-runtime/model-traits";
+import { AUTO_MODEL_LABEL } from "../lib/autoMode";
 import type { ModelOption } from "../lib/modelOptions";
 import { resolveProviderOptionDescriptors } from "../lib/providerOptions";
 import { AppText as Text } from "./ui/AppText";
@@ -20,6 +21,12 @@ export function ComposerModelControl(props: {
   readonly disabled?: boolean;
   readonly size?: "regular" | "large";
   readonly iconOnly?: boolean;
+  /** The thread runs under Auto; `modelOption` is then the model it runs on or would pick. */
+  readonly auto?: {
+    readonly modelName: string | null;
+    /** Until Auto has routed the thread, it has no effort to summarize. */
+    readonly resolved: boolean;
+  };
   readonly onPress: () => void;
 }) {
   const gt = useGT();
@@ -29,18 +36,19 @@ export function ComposerModelControl(props: {
     selections: props.selection?.options,
   });
   const promptTraits = getPromptControlledTraits(descriptors, props.prompt);
-  const summary = props.provider
-    ? buildTraitsTriggerDisplay(
-        {
-          descriptors,
-          primarySelectDescriptorId: promptTraits.primarySelectDescriptor?.id ?? null,
-          ultrathinkPromptControlled: promptTraits.ultrathinkPromptControlled,
-          modelSelection: props.selection,
-          reportedModelSelection: props.reportedSelection,
-        },
-        m,
-      ).label
-    : "";
+  const summary =
+    props.provider && (!props.auto || props.auto.resolved)
+      ? buildTraitsTriggerDisplay(
+          {
+            descriptors,
+            primarySelectDescriptorId: promptTraits.primarySelectDescriptor?.id ?? null,
+            ultrathinkPromptControlled: promptTraits.ultrathinkPromptControlled,
+            modelSelection: props.selection,
+            reportedModelSelection: props.reportedSelection,
+          },
+          m,
+        ).label
+      : "";
   const badge = props.modelOption?.providerBadge;
   const label = props.modelOption?.label ?? props.selection?.model ?? gt("Choose model");
   const providerNameLabel = badge
@@ -52,6 +60,45 @@ export function ComposerModelControl(props: {
       })
     : null;
   const shortLabel = props.modelOption?.shortName ?? label;
+  if (props.auto) {
+    const autoLabel = m(AUTO_MODEL_LABEL);
+    const detail = [props.auto.modelName, summary].filter(Boolean).join(" · ");
+    return (
+      <ComposerInlineControl
+        accessibilityLabel={[gt("Model and reasoning settings"), autoLabel, detail]
+          .filter(Boolean)
+          .join(", ")}
+        size={props.size}
+        disabled={props.disabled}
+        emphasized
+        renderIcon={(size) => (
+          <ProviderIcon
+            iconUrl={props.modelOption?.providerIconUrl}
+            provider={props.modelOption?.providerDriver}
+            size={size}
+          />
+        )}
+        label={autoLabel}
+        iconOnly={props.iconOnly}
+        suffix={
+          detail ? (
+            <Text
+              className={
+                props.size === "large"
+                  ? "text-sm text-foreground-muted"
+                  : "text-xs text-foreground-muted"
+              }
+              numberOfLines={1}
+            >
+              {detail}
+            </Text>
+          ) : undefined
+        }
+        maxWidth="100%"
+        onPress={props.onPress}
+      />
+    );
+  }
   return (
     <ComposerInlineControl
       accessibilityLabel={[

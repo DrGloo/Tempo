@@ -506,6 +506,41 @@ describe("remote thread lifecycle commands", () => {
       }),
   );
 
+  it.effect.each([
+    ["another model leaves Auto", "gpt-5.5", undefined],
+    ["the same model with new options stays in Auto", "gpt-5.4", { mode: "auto" }],
+  ] as const)("shows a model pick at once: %s", ([_name, model, routing]) =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness();
+      h.registry.set(h.snapshotAtom(ENVIRONMENT_ID), {
+        ...SNAPSHOT,
+        threads: [{ ...SNAPSHOT.threads[0]!, modelRouting: { mode: "auto" } }],
+      });
+      const result = yield* Effect.forkChild(
+        Effect.exit(
+          h.commands.setModelSelection.run(h.registry, {
+            environmentId: ENVIRONMENT_ID,
+            input: {
+              threadId: THREAD_ID,
+              modelSelection: {
+                instanceId: ProviderInstanceId.make("codex"),
+                model,
+                options: [{ id: "reasoningEffort", value: "high" }],
+              },
+            },
+          }),
+        ),
+        { startImmediately: true },
+      );
+      const shown = h.registry.get(h.visibleAtom)?.threads[0];
+      expect(shown?.modelSelection.model).toBe(model);
+      expect(shown?.modelRouting).toEqual(routing);
+      const request = yield* Queue.take(h.requests);
+      yield* Deferred.fail(request.reply, new Error("Remote rejected the action"));
+      yield* Fiber.join(result);
+    }),
+  );
+
   it.effect("restamps snoozedAt when re-snoozing to the same wake time", () =>
     Effect.gen(function* () {
       const h = yield* makeHarness();

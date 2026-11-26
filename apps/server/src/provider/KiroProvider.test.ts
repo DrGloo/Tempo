@@ -220,6 +220,8 @@ describe("KiroProvider", () => {
         "whoami --format json": { stdout: '{"accountType":"SocialGitHub"}\n', code: 0 },
         "chat --list-models --format json": { stdout: `${KIRO_MODEL_LIST}\n`, code: 0 },
       });
+      // Tier is absent on purpose: `kiro-cli chat --list-models` reports no tier.
+      assert.isTrue(snapshot.models.every((model) => !("tier" in model)));
       assert.deepEqual(
         snapshot.models.map((model) => [model.slug, model.name, model.isDefault === true]),
         [

@@ -366,6 +366,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("checkGrokProvide
         type: "cached_token",
         label: "Grok account",
       });
+      // Tier is absent on purpose: `grok models` and ACP model state report no tier.
+      expect(snapshot.models.every((model) => !("tier" in model))).toBe(true);
       expect(snapshot.models.map((model) => model.slug)).toEqual(["grok-4.6", "grok-mock-alt"]);
       expect(snapshot.models[0]?.isDefault).toBe(true);
       expect(
@@ -440,7 +442,10 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("checkGrokProvide
 
       expect(snapshot.status).toBe("warning");
       expect(snapshot.message).toContain("did not list any models");
-      expect(snapshot.models.map((model) => model.slug)).toEqual(["grok-build"]);
+      // The sentinel-only catalog has no tier and stays selectable.
+      expect(snapshot.models.map((model) => [model.slug, "tier" in model])).toEqual([
+        ["grok-build", false],
+      ]);
     }),
   );
 

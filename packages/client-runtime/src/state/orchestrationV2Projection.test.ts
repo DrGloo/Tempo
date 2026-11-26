@@ -189,6 +189,31 @@ describe("applyOrchestrationV2ProjectionEvent", () => {
     expect(next?.updatedAt).toEqual(archivedAt);
   });
 
+  it("enters and leaves Auto from routing updates without touching the model", () => {
+    const routingUpdate = (thread: OrchestrationV2ThreadProjection["thread"]) =>
+      ({
+        id: "event-routing",
+        type: "thread.model-routing-updated",
+        threadId,
+        occurredAt: now,
+        payload: thread,
+      }) as OrchestrationV2DomainEvent;
+
+    const auto = applyOrchestrationV2ProjectionEvent(
+      emptyProjection,
+      routingUpdate({ ...emptyProjection.thread, modelRouting: { mode: "auto" } }),
+    );
+    expect(auto?.thread.modelRouting).toEqual({ mode: "auto" });
+    expect(auto?.thread.modelSelection).toEqual(emptyProjection.thread.modelSelection);
+
+    const manual = applyOrchestrationV2ProjectionEvent(
+      auto!,
+      routingUpdate(emptyProjection.thread),
+    );
+    expect(manual?.thread.modelRouting).toBeUndefined();
+    expect(manual?.thread.modelSelection).toEqual(emptyProjection.thread.modelSelection);
+  });
+
   it("preserves visible row identity when run updates do not change membership", () => {
     const item = commandItem("item-stable");
     const visibleTurnItems = [
