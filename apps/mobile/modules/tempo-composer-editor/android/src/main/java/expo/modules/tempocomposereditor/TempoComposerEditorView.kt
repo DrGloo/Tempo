@@ -906,7 +906,8 @@ internal class SelectionAwareEditText(
   private fun pasteContextOrImages(): Boolean {
     val payload = TempoComposerClipboard.read(context)
     return when {
-      payload["html"]?.contains("data-tempo-context-fragment=") == true -> pasteContext(payload)
+      !payload["fragment"].isNullOrEmpty() ||
+        payload["html"]?.contains("data-tempo-context-fragment=") == true -> pasteContext(payload)
       pasteImagesOrInterceptedText() -> true
       isSingleItemClip() && TempoComposerClipboard.hasThreadLink(payload["text"].orEmpty()) ->
         pasteContext(payload)
