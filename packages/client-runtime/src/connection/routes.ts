@@ -199,8 +199,9 @@ export function isRouteToSshHost(
 }
 
 /**
- * A switched-off environment whose every route is an address another saved environment now
- * answers at: pairing that one there displaced it.
+ * A switched-off environment whose every paired route is an address another saved environment
+ * now answers at: pairing that one there displaced it. Its learned routes do not count, since
+ * they borrow a paired route's credential.
  */
 export function isDisplacedEnvironment(
   entry: ConnectionCatalogEntry,
@@ -215,10 +216,14 @@ export function isDisplacedEnvironment(
       if (key !== null) taken.add(key);
     }
   }
-  return connectionRoutes(entry).every((route) => {
-    const key = routeAddressKey(route);
-    return key !== null && taken.has(key);
-  });
+  const paired = connectionRoutes(entry).filter((route) => !isLearned(route));
+  return (
+    paired.length > 0 &&
+    paired.every((route) => {
+      const key = routeAddressKey(route);
+      return key !== null && taken.has(key);
+    })
+  );
 }
 
 function routeAddressKey(route: ConnectionRoute): string | null {
