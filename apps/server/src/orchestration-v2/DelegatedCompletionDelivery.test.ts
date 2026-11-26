@@ -26,6 +26,7 @@ import {
   TurnItemId,
 } from "@drgloo/contracts";
 import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Deferred from "effect/Deferred";
 import * as Fiber from "effect/Fiber";
@@ -50,6 +51,7 @@ import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
 import * as EventSink from "./EventSink.ts";
 import * as Orchestrator from "./Orchestrator.ts";
+import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderRuntimeRecovery from "./ProviderRuntimeRecoveryService.ts";
 import { continueRestartedRun } from "./RestartContinuation.ts";
 import * as RuntimeLayer from "./runtimeLayer.ts";
@@ -4429,7 +4431,9 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
           threadId: arm.threadId,
           limitRecovery: arm.limitRecovery,
         });
-        yield* TestClock.adjust("1 minute");
+        yield* TestClock.adjust(
+          Duration.millis(60_000 + ProjectionStore.USAGE_LIMIT_RESUME_MARGIN_MS),
+        );
         const resume = limitRecoveryCommand(
           (yield* childShell)!,
           true,
