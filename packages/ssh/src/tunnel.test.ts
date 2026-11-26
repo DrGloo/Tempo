@@ -516,6 +516,110 @@ describe("ssh tunnel scripts", () => {
     }).pipe(Effect.provide(layerProcess));
   });
 
+  it.effect("runs every remote script without forwarding the local SSH agent", () => {
+    const target = { alias: "devbox", hostname: "devbox", username: null, port: null };
+    const scripts = new Map<string, ReadonlyArray<string>>();
+    const kindOf = (script: string) =>
+      script.includes("nohup env")
+        ? "launch"
+        : script.includes("auth pairing create")
+          ? "pairing"
+          : script.includes('{"stopped":true}')
+            ? "stop"
+            : script.includes('tail -n 80 "$LOG_FILE"')
+              ? "log-tail"
+              : "other";
+    const spawner = ChildProcessSpawner.make((command) =>
+      Effect.gen(function* () {
+        const args = commandArgs(command);
+        const stdin = command._tag === "StandardCommand" ? command.options.stdin : undefined;
+        if (typeof stdin === "object" && "stream" in stdin && Stream.isStream(stdin.stream)) {
+          const script = yield* stdin.stream.pipe(Stream.decodeText(), Stream.mkString);
+          if (script) scripts.set(kindOf(script), args.slice(0, args.indexOf("--")));
+        }
+        return args.includes("-N")
+          ? {
+              ...makeSuccessfulProcess(""),
+              exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(255)),
+            }
+          : makeSuccessfulProcess('{"remotePort":3773,"credential":"test"}\n');
+      }).pipe(Effect.orDie),
+    );
+    const layer = Layer.mergeAll(
+      NodeServices.layer,
+      NodeCrypto.layer,
+      Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner),
+      Layer.succeed(HttpClient.HttpClient, hangingHttpClient),
+      Layer.succeed(NetService.NetService, testNetService),
+      SshAuth.SshPasswordPrompt.disabledLayer,
+      SshTunnel.SshEnvironmentManager.layer({ resolveCliRunner: Effect.succeed(ARCHIVE) }),
+    );
+    return Effect.gen(function* () {
+      const manager = yield* SshTunnel.SshEnvironmentManager;
+      yield* Effect.result(manager.ensureEnvironment(target));
+      yield* SshTunnel.issueRemotePairingToken(target, undefined, ARCHIVE);
+      yield* manager.disconnectEnvironment(target);
+      assert.sameMembers([...scripts.keys()], ["launch", "pairing", "log-tail", "stop"]);
+      for (const [kind, args] of scripts) {
+        const index = args.indexOf("ForwardAgent=no");
+        assert.isAbove(index, 0, `${kind}: ${args.join(" ")}`);
+        assert.equal(args[index - 1], "-o");
+      }
+    }).pipe(Effect.provide(layer), Effect.scoped);
+  });
+
+  it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
+    "records the session's agent socket before login profiles replace it",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const directory = yield* fs.makeTempDirectoryScoped({ prefix: "tempo-ssh-agent-" });
+        const bash = `${directory}/bash`;
+        yield* fs.writeFileString(bash, '#!/bin/sh\nexec /bin/bash --noprofile "$@"\n');
+        yield* fs.chmod(bash, 0o755);
+        const startupFile = `${directory}/bash-env`;
+        yield* fs.writeFileString(
+          startupFile,
+          "if shopt -q login_shell; then export SSH_AUTH_SOCK=/run/user/1000/ssh-agent.socket; fi\n",
+        );
+        const target = { alias: "agent-test", hostname: "agent-test", username: null, port: null };
+        let remoteCommand = "";
+        const capture = ChildProcessSpawner.make((command) =>
+          Effect.sync(() => {
+            const args = commandArgs(command);
+            remoteCommand = args.slice(args.indexOf(target.alias) + 1).join(" ");
+            return makeSuccessfulProcess('{"remotePort":3774}\n');
+          }),
+        );
+        yield* SshTunnel.launchOrReuseRemoteServer(target, undefined, ARCHIVE).pipe(
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, capture),
+        );
+        const environment = yield* HostProcess.Environment;
+        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+        const stdout = yield* spawner.string(
+          ChildProcess.make("/bin/sh", ["-c", remoteCommand], {
+            env: {
+              PATH: environment.PATH ?? "/usr/bin:/bin",
+              HOME: directory,
+              SHELL: bash,
+              BASH_ENV: startupFile,
+              SSH_AUTH_SOCK: "/home/dev/.ssh/agent/s.a.sshd.b",
+            },
+            extendEnv: false,
+            stdin: {
+              stream: Stream.make(
+                new TextEncoder().encode(
+                  'printf "%s|%s" "$TEMPO_SESSION_AUTH_SOCK" "$SSH_AUTH_SOCK"',
+                ),
+              ),
+              endOnDone: true,
+            },
+          }),
+        );
+        assert.equal(stdout, "/home/dev/.ssh/agent/s.a.sshd.b|/run/user/1000/ssh-agent.socket");
+      }).pipe(Effect.provide(Layer.merge(NodeServices.layer, NodeCrypto.layer))),
+  );
+
   it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
     "loads login settings without changing the POSIX bootstrap or its state key",
     () =>
@@ -2145,6 +2249,57 @@ describe("SSH launch during desktop update", () => {
       assert.equal(result.events.filter((event) => event.startsWith("start ")).length, 1);
       assert.equal(result.events.filter((event) => event.startsWith("marker ")).length, 1);
       assert.equal(result.events.filter((event) => event.startsWith("runtime ")).length, 1);
+    }),
+  );
+
+  const forwarded = "/home/dev/.ssh/agent/s.SUIjO4iobl.sshd.U1DmzQ0mYB";
+  const ownAgent = "/run/user/1000/ssh-agent.socket";
+  it.effect.each([
+    {
+      name: "an OpenSSH 10 forwarded socket",
+      session: forwarded,
+      auth: forwarded,
+      started: "unset",
+    },
+    {
+      name: "a keychain agent an rc file exported before the launch",
+      session: "/tmp/ssh-XXXXa1b2c3/agent.4242",
+      auth: "/tmp/ssh-XXXXa1b2c3/agent.4242",
+      started: "/tmp/ssh-XXXXa1b2c3/agent.4242",
+    },
+    {
+      name: "a forwarded socket under a home with spaces and quotes",
+      session: "/home/a 'b\" c/.ssh/agent/s.x.sshd.y",
+      auth: "/home/a 'b\" c/.ssh/agent/s.x.sshd.y",
+      started: "unset",
+    },
+    {
+      name: "a profile's own agent over a forwarded one",
+      session: forwarded,
+      auth: ownAgent,
+      started: ownAgent,
+    },
+    {
+      name: "a keychain agent a login profile exports over a forwarded one",
+      session: forwarded,
+      auth: "/tmp/ssh-XXXXzz9988/agent.77",
+      started: "/tmp/ssh-XXXXzz9988/agent.77",
+    },
+    {
+      name: "a profile's own OpenSSH 10 agent",
+      session: "",
+      auth: "/home/dev/.ssh/agent/s.SUIjO4iobl.agent.Qm1",
+      started: "/home/dev/.ssh/agent/s.SUIjO4iobl.agent.Qm1",
+    },
+    { name: "a session without an agent", session: "", auth: undefined, started: "unset" },
+  ])("gives the server the right agent socket for $name", ({ session, auth, started }) =>
+    Effect.gen(function* () {
+      const result = runLauncher(yield* captureLauncher, {
+        sessionAuthSock: session,
+        ...(auth === undefined ? {} : { authSock: auth }),
+      });
+      assert.deepEqual(result.output, { remotePort: 5999, serverKind: "managed" });
+      assert.equal(result.startedAuthSock, started);
     }),
   );
 });
