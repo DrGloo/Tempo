@@ -219,79 +219,78 @@ it.effect(
   },
 );
 
-it.effect(
-  "an Auto send is checked against the model it will run on, not the client's selection",
-  () => {
-    const projectId = ProjectId.make("project:thread-management:chokepoint");
-    const threadId = ThreadId.make("thread:thread-management:chokepoint");
-    const disabled = ProviderInstanceId.make("codex_work");
-    const enabled = ProviderInstanceId.make("claudeAgent");
-    const send = (name: string) =>
-      ThreadManagementService.ThreadManagementService.pipe(
-        Effect.flatMap((threads) =>
-          threads.dispatch({
-            type: "message.dispatch",
-            commandId: CommandId.make(`command:thread-management:auto-${name}`),
-            threadId,
-            messageId: MessageId.make(`message:thread-management:auto-${name}`),
-            text: "Plan it.",
-            attachments: [],
-            modelSelection: { instanceId: disabled, model: "test" },
-            dispatchMode: { type: "start_immediately" },
-            createdBy: "user",
-            creationSource: "web",
-          }),
-        ),
-      );
-    const layerFor = (
-      projection: Pick<OrchestrationV2ThreadProjection, "thread" | "providerThreads" | "runs">,
-      dispatched: Array<string>,
-    ) =>
-      ThreadManagementService.layer.pipe(
-        Layer.provide(Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({})),
-        Layer.provide(
-          Layer.mock(Orchestrator.OrchestratorV2)({
-            getThreadRecords: () =>
-              Effect.succeed(projection as unknown as OrchestrationV2ThreadProjection),
-            dispatch: (command) =>
-              Effect.sync(() => {
-                dispatched.push(command.type);
-                return { sequence: 1, storedEvents: [] } as never;
-              }),
-          }),
-        ),
-        Layer.provide(
-          ServerSettings.layerTest({
-            providerInstances: { [disabled]: { driver: "codex", enabled: true } },
-            projectSettingsOverrides: {
-              [projectId]: { providerInstances: { [disabled]: { enabled: false } } },
-            },
-          }),
-        ),
-        Layer.provideMerge(layerReceiptsTest),
-      );
-    const thread = {
-      id: threadId,
-      projectId,
-      deletedAt: null,
-      modelRouting: { mode: "auto" },
-      modelSelection: { instanceId: disabled, model: "test" },
-      lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
-      forkedFrom: null,
-    } as unknown as OrchestrationV2ThreadProjection["thread"];
+it.effect("an Auto send is checked against the model it will run on", () => {
+  const projectId = ProjectId.make("project:thread-management:chokepoint");
+  const threadId = ThreadId.make("thread:thread-management:chokepoint");
+  const disabled = ProviderInstanceId.make("codex_work");
+  const enabled = ProviderInstanceId.make("claudeAgent");
+  const send = (name: string) =>
+    ThreadManagementService.ThreadManagementService.pipe(
+      Effect.flatMap((threads) =>
+        threads.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make(`command:thread-management:auto-${name}`),
+          threadId,
+          messageId: MessageId.make(`message:thread-management:auto-${name}`),
+          text: "Plan it.",
+          attachments: [],
+          modelSelection: { instanceId: disabled, model: "test" },
+          dispatchMode: { type: "start_immediately" },
+          createdBy: "user",
+          creationSource: "web",
+        }),
+      ),
+    );
+  const layerFor = (
+    projection: Pick<OrchestrationV2ThreadProjection, "thread" | "providerThreads" | "runs">,
+    dispatched: Array<string>,
+  ) =>
+    ThreadManagementService.layer.pipe(
+      Layer.provide(Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({})),
+      Layer.provide(
+        Layer.mock(Orchestrator.OrchestratorV2)({
+          getThreadRecords: () =>
+            Effect.succeed(projection as unknown as OrchestrationV2ThreadProjection),
+          dispatch: (command) =>
+            Effect.sync(() => {
+              dispatched.push(command.type);
+              return { sequence: 1, storedEvents: [] } as never;
+            }),
+        }),
+      ),
+      Layer.provide(
+        ServerSettings.layerTest({
+          providerInstances: { [disabled]: { driver: "codex", enabled: true } },
+          projectSettingsOverrides: {
+            [projectId]: { providerInstances: { [disabled]: { enabled: false } } },
+          },
+        }),
+      ),
+      Layer.provideMerge(layerReceiptsTest),
+    );
+  const thread = {
+    id: threadId,
+    projectId,
+    deletedAt: null,
+    modelRouting: { mode: "auto" },
+    modelSelection: { instanceId: disabled, model: "test" },
+    lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
+    forkedFrom: null,
+  } as unknown as OrchestrationV2ThreadProjection["thread"];
 
-    return Effect.gen(function* () {
-      // Unrouted: the selection is a preview the router replaces.
-      const unrouted: Array<string> = [];
-      yield* send("unrouted").pipe(
-        Effect.provide(layerFor({ thread, providerThreads: [], runs: [] }, unrouted)),
-      );
-      expect(unrouted).toEqual(["message.dispatch"]);
+  return Effect.gen(function* () {
+    // Unrouted: the selection is a preview the router replaces.
+    const unrouted: Array<string> = [];
+    yield* send("unrouted").pipe(
+      Effect.provide(layerFor({ thread, providerThreads: [], runs: [] }, unrouted)),
+    );
+    expect(unrouted).toEqual(["message.dispatch"]);
 
-      // Routed: the thread's own model runs, whatever the client sent.
-      const routed: Array<string> = [];
-      const routedThread = { ...thread, modelSelection: { instanceId: enabled, model: "opus" } };
-      yield* send("routed").pipe(
+    // Routed: a different model in the send is the user's pick, which leaves Auto and runs.
+    const routed: Array<string> = [];
+    const routedThread = { ...thread, modelSelection: { instanceId: enabled, model: "opus" } };
+    const picked = yield* Effect.flip(
+      send("routed").pipe(
         Effect.provide(
           layerFor(
             {
@@ -302,27 +301,30 @@ it.effect(
             routed,
           ),
         ),
-      );
-      expect(routed).toEqual(["message.dispatch"]);
+      ),
+    );
+    expect(picked).toBeInstanceOf(
+      ThreadManagementService.ThreadManagementProviderInstanceDisabledError,
+    );
+    expect(routed).toEqual([]);
 
-      const onDisabled: Array<string> = [];
-      const error = yield* Effect.flip(
-        send("on-disabled").pipe(
-          Effect.provide(
-            layerFor(
-              { thread, providerThreads: [{ id: "provider-thread" }] as never, runs: [] },
-              onDisabled,
-            ),
+    const onDisabled: Array<string> = [];
+    const error = yield* Effect.flip(
+      send("on-disabled").pipe(
+        Effect.provide(
+          layerFor(
+            { thread, providerThreads: [{ id: "provider-thread" }] as never, runs: [] },
+            onDisabled,
           ),
         ),
-      );
-      expect(error).toBeInstanceOf(
-        ThreadManagementService.ThreadManagementProviderInstanceDisabledError,
-      );
-      expect(onDisabled).toEqual([]);
-    });
-  },
-);
+      ),
+    );
+    expect(error).toBeInstanceOf(
+      ThreadManagementService.ThreadManagementProviderInstanceDisabledError,
+    );
+    expect(onDisabled).toEqual([]);
+  });
+});
 
 it.effect.each([
   { label: "fails a send that starts a turn", running: false },
