@@ -325,7 +325,7 @@ export function routeAuto(input: AutoRouteInput): AutoRouteResult {
     }
   }
 
-  const ranked = eligible.toSorted(
+  const ranked = [...eligible].sort(
     (a, b) =>
       b.score - a.score ||
       Number(b.model.isDefault === true) - Number(a.model.isDefault === true) ||
