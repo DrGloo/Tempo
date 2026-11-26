@@ -12652,5 +12652,6 @@
   "410dded6e21c280d": "Stash is full",
   "5b9fda36b610d25c": "Stop",
   "381ceed77cb8b2b3": "Stop {name}",
-  "1d372f6d555dde3c": "Stop all devices"
+  "1d372f6d555dde3c": "Stop all devices",
+  "36d52134b8b8d455": "{count, plural, one {{count} route} other {{count} routes}}"
 }

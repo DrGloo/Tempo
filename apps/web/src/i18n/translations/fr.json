@@ -12644,5 +12644,6 @@
   "410dded6e21c280d": "La réserve est pleine",
   "5b9fda36b610d25c": "Arrêter",
   "381ceed77cb8b2b3": "Arrêter {name}",
-  "1d372f6d555dde3c": "Arrêter tous les appareils"
+  "1d372f6d555dde3c": "Arrêter tous les appareils",
+  "36d52134b8b8d455": "{count, plural, one {{count} route} other {{count} routes}}"
 }

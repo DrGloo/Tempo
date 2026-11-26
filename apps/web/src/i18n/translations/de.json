@@ -12645,5 +12645,6 @@
   "410dded6e21c280d": "Ablage ist voll",
   "5b9fda36b610d25c": "Stoppen",
   "381ceed77cb8b2b3": "{name} stoppen",
-  "1d372f6d555dde3c": "Alle Geräte stoppen"
+  "1d372f6d555dde3c": "Alle Geräte stoppen",
+  "36d52134b8b8d455": "{count, plural, one {{count} Route} other {{count} Routen}}"
 }
