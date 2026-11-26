@@ -1,32 +1,62 @@
 import {
+  type AutoRouteExclude,
   type AutoRouteResult,
+  type AutoRoutingDemand,
+  type AutoRoutingRole,
   type ModelRouting,
   type ProjectId,
-  type ProviderDriverKind,
+  type ProviderInstanceId,
+  type ProviderInteractionMode,
   resolveProjectAutoModePolicy,
+  type RuntimeMode,
+  type ServerProvider,
   type ServerSettingsError,
 } from "@drgloo/contracts";
-import { autoLeadDemandForPolicy, routeAuto } from "@drgloo/shared/autoRouting";
+import {
+  autoLeadDemandForPolicy,
+  autoRoutingStaleUsageMs,
+  routeAuto,
+} from "@drgloo/shared/autoRouting";
+import { resolveServerBackgroundActivitySettings } from "@drgloo/shared/backgroundActivitySettings";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import { withWorkspaceModels } from "../provider/workspaceModels.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
+
+export interface AutoRouteRequest {
+  readonly projectId: ProjectId;
+  /** The folder the run works in; its workspace snapshot's models replace the machine's. */
+  readonly cwd: string | undefined;
+  readonly role: AutoRoutingRole;
+  /** Absent for a lead, which takes its policy's lead demand. */
+  readonly demand?: AutoRoutingDemand | undefined;
+  /** The thread's own routing; its policy wins over the project's and the server's. */
+  readonly modelRouting?: ModelRouting | null | undefined;
+  readonly runtimeMode: RuntimeMode;
+  readonly requireRuntimeMode?: boolean | undefined;
+  readonly interactionMode: ProviderInteractionMode;
+  readonly parentProviderInstanceId?: ProviderInstanceId | undefined;
+  readonly exclude?: AutoRouteExclude | undefined;
+  /** Snapshots to route against instead of the registry's current ones, e.g. right after a re-probe. */
+  readonly providers?: ReadonlyArray<ServerProvider> | undefined;
+}
 
 export class AutoRouter extends Context.Service<
   AutoRouter,
   {
     /**
-     * Picks the lead model for a thread in Auto from the providers' current snapshots. Reads only
-     * what the registry already holds: it never refreshes, enables or authenticates a provider.
+     * Routes one Auto run from the providers' current snapshots, supplying every input only the
+     * server knows. Reads only what the registry already holds: it never refreshes, enables or
+     * authenticates a provider.
      */
-    readonly routeLead: (input: {
-      readonly projectId: ProjectId;
-      readonly modelRouting: ModelRouting;
-    }) => Effect.Effect<AutoRouteResult, ServerSettingsError>;
+    readonly route: (
+      input: AutoRouteRequest,
+    ) => Effect.Effect<AutoRouteResult, ServerSettingsError>;
   }
 >()("@drgloo/tempo/orchestration-v2/AutoRouter") {}
 
@@ -35,32 +65,32 @@ const make = Effect.gen(function* () {
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const providerAdapters = yield* ProviderAdapterRegistry.ProviderAdapterRegistryV2;
 
-  const routeLead: AutoRouter["Service"]["routeLead"] = Effect.fn("AutoRouter.routeLead")(
-    function* (input) {
-      const settings = yield* serverSettings.getSettings;
-      const providers = yield* providerRegistry.getProviders;
-      const adapterInstances = new Set(yield* providerAdapters.list());
-      const supportedAdapterDrivers = new Set<ProviderDriverKind>(
-        providers
-          .filter((provider) => adapterInstances.has(provider.instanceId))
-          .map((provider) => provider.driver),
-      );
-      const policy =
-        input.modelRouting.policy ?? resolveProjectAutoModePolicy(settings, input.projectId);
-      return routeAuto({
-        providers,
-        settings,
-        projectId: input.projectId,
-        now: yield* Clock.currentTimeMillis,
-        role: "lead",
-        demand: autoLeadDemandForPolicy(policy),
-        policy,
-        supportedAdapterDrivers,
-      });
-    },
-  );
+  const route: AutoRouter["Service"]["route"] = Effect.fn("AutoRouter.route")(function* (input) {
+    const settings = yield* serverSettings.getSettings;
+    const providers = input.providers ?? (yield* providerRegistry.getProviders);
+    const policy =
+      input.modelRouting?.policy ?? resolveProjectAutoModePolicy(settings, input.projectId);
+    return routeAuto({
+      providers: withWorkspaceModels(providers, input.cwd),
+      settings,
+      projectId: input.projectId,
+      now: yield* Clock.currentTimeMillis,
+      role: input.role,
+      demand: input.demand ?? autoLeadDemandForPolicy(policy),
+      policy,
+      parentProviderInstanceId: input.parentProviderInstanceId,
+      exclude: input.exclude,
+      supportedAdapterInstanceIds: new Set(yield* providerAdapters.list()),
+      runtimeMode: input.runtimeMode,
+      requireRuntimeMode: input.requireRuntimeMode,
+      interactionMode: input.interactionMode,
+      staleAfterMs: autoRoutingStaleUsageMs(
+        resolveServerBackgroundActivitySettings(settings).providerHealthRefreshInterval,
+      ),
+    });
+  });
 
-  return AutoRouter.of({ routeLead });
+  return AutoRouter.of({ route });
 });
 
 export const layer = Layer.effect(AutoRouter, make);

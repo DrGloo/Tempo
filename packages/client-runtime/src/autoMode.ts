@@ -8,7 +8,9 @@ import {
   type OrchestrationV2Run,
   type ProjectId,
   type ProviderInstanceId,
+  type ProviderInteractionMode,
   type RoutingDecision,
+  type RuntimeMode,
   type ServerProvider,
   resolveProjectAutoModePolicy,
 } from "@drgloo/contracts";
@@ -38,6 +40,9 @@ export interface AutoLeadPreviewInput {
   readonly settings: AutoLeadPreviewSettings;
   readonly projectId: ProjectId | null;
   readonly routing?: ModelRouting | null | undefined;
+  /** The draft's modes, so the preview prefers the providers the server would. */
+  readonly runtimeMode?: RuntimeMode | undefined;
+  readonly interactionMode?: ProviderInteractionMode | undefined;
   /** Defaults to the newest snapshot's probe time, so the preview changes only with snapshots. */
   readonly now?: number;
 }
@@ -66,8 +71,9 @@ const previewCache = new WeakMap<
 >();
 
 /**
- * The lead model the server would pick for a new Auto thread right now. A preview only:
- * the server routes again from its own snapshots at dispatch.
+ * The lead model the server would pick for a new Auto thread right now. A preview only: it omits
+ * what only the server knows (registered adapters, the folder's workspace models, the refresh
+ * interval), and the server routes again from its own snapshots at dispatch.
  */
 export function previewAutoLeadRoute(input: AutoLeadPreviewInput): AutoRouteResult {
   const policy = resolveAutoLeadPolicy(input.settings, input.projectId, input.routing);
@@ -81,7 +87,9 @@ export function previewAutoLeadRoute(input: AutoLeadPreviewInput): AutoRouteResu
     byKey = new Map();
     bySettings.set(input.settings, byKey);
   }
-  const key = `${input.projectId ?? ""}\u0000${policy}`;
+  const key = [input.projectId ?? "", policy, input.runtimeMode, input.interactionMode].join(
+    "\u0000",
+  );
   const cached = byKey.get(key);
   if (cached) return cached;
   const result = routeAuto({
@@ -92,6 +100,8 @@ export function previewAutoLeadRoute(input: AutoLeadPreviewInput): AutoRouteResu
     role: "lead",
     demand: autoLeadDemandForPolicy(policy),
     policy,
+    runtimeMode: input.runtimeMode,
+    interactionMode: input.interactionMode,
   });
   byKey.set(key, result);
   return result;
@@ -104,6 +114,7 @@ const REASON_PRIORITY: ReadonlyArray<AutoRoutingReasonCode> = [
   "no_independent_model",
   "frontier_preserved",
   "same_provider_as_parent",
+  "runtime_mode_reduced",
   "tier_match",
   "usage_headroom",
   "unknown_capability",
@@ -113,6 +124,7 @@ const REASON_PRIORITY: ReadonlyArray<AutoRoutingReasonCode> = [
   "no_model_meets_tier",
   "no_qualifying_candidates",
   "no_connected_providers",
+  "all_providers_excluded",
 ];
 
 export function primaryRoutingReason(

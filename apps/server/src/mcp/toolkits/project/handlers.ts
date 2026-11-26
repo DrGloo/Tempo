@@ -32,6 +32,7 @@ import * as Repositories from "../../../sourceControl/SourceControlRepositorySer
 import * as GitVcsDriver from "../../../vcs/GitVcsDriver.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
+import { withWorkspaceModels } from "../../../provider/workspaceModels.ts";
 import * as DateTime from "effect/DateTime";
 import { resolveNewThreadModelSelection } from "@drgloo/shared/usageLimits";
 import {
@@ -356,7 +357,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           const validateSelection = Effect.fn("mcp.validateLaunchModelSelection")(function* (
             providers: ReadonlyArray<ServerProvider>,
           ): Effect.fn.Return<ModelSelection, OrchestratorMcpFailure> {
-            const provider = OrchestrationMcp.withWorkspaceModels(providers, cwd).find(
+            const provider = withWorkspaceModels(providers, cwd).find(
               (candidate) => candidate.instanceId === instanceId,
             );
             if (provider === undefined) return requestedSelection;
@@ -446,7 +447,22 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           modelRouting === undefined || replaying
             ? undefined
             : yield* AutoRouter.AutoRouter.pipe(
-                Effect.flatMap((router) => router.routeLead({ projectId, modelRouting })),
+                Effect.flatMap((router) =>
+                  router.route({
+                    projectId,
+                    // A new worktree has no snapshot yet, so it routes on machine models.
+                    cwd:
+                      strategy?.type === "existing_worktree"
+                        ? strategy.worktreePath
+                        : strategy?.type === "worktree"
+                          ? undefined
+                          : project?.workspaceRoot,
+                    role: "lead",
+                    modelRouting,
+                    runtimeMode: input.runtimeMode ?? runtimeMode,
+                    interactionMode,
+                  }),
+                ),
                 Effect.mapError(unavailable),
               );
         const modelSelection =

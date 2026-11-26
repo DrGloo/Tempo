@@ -87,7 +87,7 @@ const clientLaunchHarness = (input: {
       refreshWorkspaceSnapshot: () => Effect.succeed(input.providers ?? []),
     }),
     Layer.mock(AutoRouter.AutoRouter)({
-      routeLead: () =>
+      route: () =>
         input.autoRoute === undefined
           ? Effect.die("A launch that is not in Auto must not route")
           : Effect.succeed(input.autoRoute),
