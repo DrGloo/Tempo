@@ -171,6 +171,9 @@ const decodeWorkspaceStrategyJson = Schema.decodeUnknownEffect(
 const decodeModelSelectionJson = Schema.decodeUnknownEffect(
   Schema.fromJsonString(ScheduledTask.fields.modelSelection),
 );
+const decodeModelRoutingJson = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(ScheduledTask.fields.modelRouting),
+);
 const HeadersJson = Schema.fromJsonString(Schema.Record(Schema.String, Schema.String));
 const MissingFieldsJson = Schema.fromJsonString(Schema.Array(Schema.String));
 const decodeHeadersJson = Schema.decodeUnknownOption(HeadersJson);
@@ -202,6 +205,7 @@ interface ScheduledTaskRow {
   readonly thread_mode: string;
   readonly workspace_strategy_json: string;
   readonly model_selection_json: string;
+  readonly model_routing_json: string | null;
   readonly runtime_mode: string;
   readonly interaction_mode: string;
   readonly created_by: string;
@@ -381,6 +385,10 @@ const decodeRow = Effect.fnUntraced(
     const webhook = schedule.type === "webhook" ? webhookEndpoint(row) : undefined;
     const workspaceStrategy = yield* decodeWorkspaceStrategyJson(row.workspace_strategy_json);
     const modelSelection = yield* decodeModelSelectionJson(row.model_selection_json);
+    const modelRouting =
+      row.model_routing_json === null
+        ? undefined
+        : yield* decodeModelRoutingJson(row.model_routing_json);
     return yield* decodeTask({
       id: row.task_id,
       title: row.title,
@@ -392,6 +400,7 @@ const decodeRow = Effect.fnUntraced(
       threadMode: row.thread_mode,
       workspaceStrategy,
       modelSelection,
+      ...(modelRouting === undefined ? {} : { modelRouting }),
       runtimeMode: row.runtime_mode,
       interactionMode: row.interaction_mode,
       createdBy: row.created_by,
@@ -515,6 +524,7 @@ export const layer = Layer.effect(
         thread_mode,
         workspace_strategy_json,
         model_selection_json,
+        model_routing_json,
         runtime_mode,
         interaction_mode,
         created_by,
@@ -554,6 +564,7 @@ export const layer = Layer.effect(
         thread_mode,
         workspace_strategy_json,
         model_selection_json,
+        model_routing_json,
         runtime_mode,
         interaction_mode,
         created_by,
@@ -634,6 +645,7 @@ export const layer = Layer.effect(
           thread_mode,
           workspace_strategy_json,
           model_selection_json,
+          model_routing_json,
           runtime_mode,
           interaction_mode,
           created_by,
@@ -659,6 +671,7 @@ export const layer = Layer.effect(
           ${scheduledTaskThreadMode(task)},
           ${JSON.stringify(task.workspaceStrategy)},
           ${JSON.stringify(task.modelSelection)},
+          ${task.modelRouting === undefined ? null : JSON.stringify(task.modelRouting)},
           ${task.runtimeMode},
           ${task.interactionMode},
           ${task.createdBy},
@@ -691,6 +704,7 @@ export const layer = Layer.effect(
           thread_mode = excluded.thread_mode,
           workspace_strategy_json = excluded.workspace_strategy_json,
           model_selection_json = excluded.model_selection_json,
+          model_routing_json = excluded.model_routing_json,
           runtime_mode = excluded.runtime_mode,
           interaction_mode = excluded.interaction_mode,
           creation_source = excluded.creation_source,
@@ -1093,6 +1107,9 @@ export const layer = Layer.effect(
                     projectId: active.projectId,
                     title: active.title,
                     modelSelection: active.modelSelection,
+                    ...(active.modelRouting === undefined
+                      ? {}
+                      : { modelRouting: active.modelRouting }),
                     runtimeMode: active.runtimeMode,
                     interactionMode: active.interactionMode,
                     workspaceStrategy: active.workspaceStrategy,
@@ -1106,9 +1123,23 @@ export const layer = Layer.effect(
                     creationSource: active.creationSource,
                   })
                   .pipe(
-                    Effect.map((launched) => launched.threadId),
-                    Effect.tap((threadId) =>
-                      threadMode === "new_thread" ? Effect.void : bindThread(active, threadId),
+                    Effect.tap((launched) =>
+                      threadMode === "new_thread"
+                        ? Effect.void
+                        : bindThread(active, launched.threadId),
+                    ),
+                    Effect.flatMap((launched) =>
+                      active.modelRouting !== undefined &&
+                      launched.projection.runs.some(
+                        (run) => run.userMessageId === messageId && run.routingBlocked,
+                      )
+                        ? Effect.fail(
+                            taskError(
+                              "Auto found no usable model for this run. The thread shows why.",
+                              { taskId: active.id },
+                            ),
+                          )
+                        : Effect.succeed(launched.threadId),
                     ),
                   ),
               )
@@ -1558,6 +1589,10 @@ export const layer = Layer.effect(
         isSameSchedule(existingTask.schedule, schedule);
       if (!scheduleUnchanged)
         yield* requireFutureOnce({ enabled: input.enabled, schedule }, now, id);
+      const modelRouting =
+        input.modelRouting === undefined
+          ? existingTask?.modelRouting
+          : (input.modelRouting ?? undefined);
       const task: ScheduledTask = {
         id,
         title: input.title,
@@ -1569,6 +1604,8 @@ export const layer = Layer.effect(
         threadMode,
         workspaceStrategy,
         modelSelection: input.modelSelection,
+        // Omitted keeps the stored routing, so a client that predates Auto can re-save a task.
+        ...(modelRouting === undefined ? {} : { modelRouting }),
         runtimeMode: input.runtimeMode,
         interactionMode: input.interactionMode,
         createdBy: existingTask?.createdBy ?? input.createdBy ?? "user",
