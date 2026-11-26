@@ -1170,6 +1170,16 @@ const make = Effect.gen(function* () {
             ),
             Effect.uninterruptible,
           );
+      } else if (tracked) {
+        // A blocked Auto launch has no run to release; messages sent while its worktree was
+        // being set up queued behind it and start now.
+        yield* threads
+          .dispatch({
+            type: "queue.resume",
+            commandId: CommandId.make(`${input.commandId}:resume-queue`),
+            threadId,
+          })
+          .pipe(Effect.ignore);
       }
       yield* setupTracker.stageStatus(threadId, "agent", "done");
       yield* awaitAsyncSetup;

@@ -7442,6 +7442,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         updatedAt: now,
       };
       const userOrdinal = yield* nextTurnItemOrdinal(projection);
+      // The workspace the launch asked for stays on the newest blocked run until the thread has
+      // it, so a later send queues behind worktree setup instead of starting in the project checkout.
+      const pendingRun = latestExecutedRun(projection.runs);
+      const workspacePreparation =
+        command.dispatchMode.type === "defer_start"
+          ? command.dispatchMode.workspaceStrategy
+          : projection.thread.worktreePath === null && pendingRun?.routingBlocked !== undefined
+            ? pendingRun.workspacePreparation
+            : undefined;
       yield* emitEvent({
         ...scope,
         type: "run.created",
@@ -7463,6 +7472,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           checkpointId: null,
           contextHandoffId: null,
           routingBlocked: input.blocked,
+          ...(workspacePreparation === undefined ? {} : { workspacePreparation }),
         },
       });
       yield* emitEvent({
@@ -8463,7 +8473,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         projection.providerThreads.find(
           (candidate) => candidate.id === queueBehindRun.providerThreadId,
         );
-      if (queueProviderThread === undefined) {
+      // A blocked Auto run never reached a provider, so it has no provider thread to share.
+      if (queueProviderThread === undefined && queueBehindRun.routingBlocked === undefined) {
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
           commandType: command.type,
@@ -8475,7 +8486,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const runId = idAllocator.derive.run({ threadId: command.threadId, ordinal });
       const targetProviderThread = freshContext
         ? undefined
-        : modelSelection.instanceId === queueProviderThread.providerInstanceId
+        : modelSelection.instanceId === queueProviderThread?.providerInstanceId
           ? queueProviderThread
           : rootProviderThreadsForProvider(projection, modelSelection.instanceId)[0];
       const queuedAdapter = yield* providerAdapters
