@@ -2440,11 +2440,7 @@ describe("EnvironmentRegistry routes", () => {
         }),
       ] as const;
     };
-    const learnFrom = (input: {
-      readonly learned: boolean;
-      readonly otherEnabled: boolean;
-      readonly otherSwitchesOff?: boolean;
-    }) =>
+    const learnFrom = (input: { readonly learned: boolean; readonly otherEnabled: boolean }) =>
       Effect.gen(function* () {
         const [otherTarget, otherProfile] = otherRoute(input.learned);
         const harness = yield* makeHarness(
@@ -2468,14 +2464,7 @@ describe("EnvironmentRegistry routes", () => {
             Stream.filter((routes) => routes.length > 0),
             Stream.runHead,
           );
-          const other = input.otherSwitchesOff
-            ? yield* SubscriptionRef.changes(registry.entries).pipe(
-                Stream.map((entries) => entries.get(OTHER)),
-                Stream.filter((entry) => entry?.enabled === false),
-                Stream.runHead,
-                Effect.map(Option.getOrThrow),
-              )
-            : undefined;
+          const other = (yield* SubscriptionRef.get(registry.entries)).get(OTHER);
           return {
             learned: Option.getOrThrow(learned).map((route) => routeHttpBaseUrl(route)),
             other,
@@ -2507,16 +2496,17 @@ describe("EnvironmentRegistry routes", () => {
       }).pipe(Effect.scoped),
     );
 
-    it.effect("an address another environment only learned moves to the server reporting it", () =>
+    it.effect("both environments keep an address each of them learned", () =>
       Effect.gen(function* () {
         const { learned, other, otherTarget, harness } = yield* learnFrom({
           learned: true,
           otherEnabled: true,
-          otherSwitchesOff: true,
         });
         expect(learned).toEqual([held, free]);
         expect(other?.target).toEqual(otherTarget);
-        expect((yield* Ref.get(harness.storedDisabled)).has(OTHER)).toBe(true);
+        expect(other?.enabled).toBe(true);
+        expect(routesOf(yield* Ref.get(harness.storedTargets), OTHER)).toEqual([otherTarget]);
+        expect((yield* Ref.get(harness.storedDisabled)).has(OTHER)).toBe(false);
       }).pipe(Effect.scoped),
     );
   });

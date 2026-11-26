@@ -181,15 +181,20 @@ export function isAtSameAddress(left: ConnectionRoute, right: ConnectionRoute): 
   return key !== null && key === routeAddressKey(right);
 }
 
-/** Loose on purpose: a username or port left to ssh config can still name the same host. */
+/** A username or port left to ssh config (null) can still name the same host, so it matches any. */
 export function isRouteToSshHost(
   route: ConnectionRoute,
   target: DesktopSshEnvironmentTarget,
 ): boolean {
   const profile = Option.getOrNull(route.profile);
+  if (profile?._tag !== "SshConnectionProfile") return false;
+  const saved = profile.target;
+  const loose = <A>(left: A | null, right: A | null) =>
+    left === null || right === null || left === right;
   return (
-    profile?._tag === "SshConnectionProfile" &&
-    (profile.target.alias === target.alias || profile.target.hostname === target.hostname)
+    (saved.alias === target.alias || saved.hostname === target.hostname) &&
+    loose(saved.username, target.username) &&
+    loose(saved.port, target.port)
   );
 }
 
