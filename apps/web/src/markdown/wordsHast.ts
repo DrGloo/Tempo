@@ -480,7 +480,7 @@ function codexDirective(node: Element, walk: Walk, inLink: boolean): ElementCont
   };
 }
 
-const INLINE_PREFIX = "tempo-markdown-inline-prefix:";
+const INLINE_PREFIX = "tempo-markdown-inline-prefix ";
 
 function stripPositions(node: ElementContent) {
   delete node.position;
