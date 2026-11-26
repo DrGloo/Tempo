@@ -427,6 +427,14 @@
       "types": "./src/usageFormat.ts",
       "import": "./src/usageFormat.ts"
     },
+    "./autoRouting": {
+      "types": "./src/autoRouting.ts",
+      "import": "./src/autoRouting.ts"
+    },
+    "./autoRoutingCopy": {
+      "types": "./src/autoRoutingCopy.ts",
+      "import": "./src/autoRoutingCopy.ts"
+    },
     "./usageLimits": {
       "types": "./src/usageLimits.ts",
       "import": "./src/usageLimits.ts"
@@ -685,9 +693,9 @@
     "test": "vp test run --config ../../vite.config.ts --dir ."
   },
   "dependencies": {
+    "@drgloo/contracts": "workspace:*",
     "@noble/curves": "catalog:",
     "@noble/hashes": "catalog:",
-    "@drgloo/contracts": "workspace:*",
     "effect": "catalog:",
     "ffi-rs": "1.3.2",
     "get-east-asian-width": "^1.6.0",
