@@ -149,16 +149,21 @@ export function useComposerSelection(input: ComposerSelectionInput) {
   const autoResolved =
     activeThread !== undefined && threadHasStarted(activeThread) && !autoRoutingBlocked;
   const providersLoading = providerStatuses.length === 0;
-  const autoPreview = previewAutoLeadRoute({
-    providers: providerStatuses,
-    settings,
-    projectId: activeThread?.projectId ?? draftThread?.projectId ?? null,
-    routing: modelRouting,
-  });
+  // A routed thread keeps its model, so only an unrouted one previews the router's pick.
+  const autoPreview =
+    autoResolved || autoModeSupported === false
+      ? null
+      : previewAutoLeadRoute({
+          providers: providerStatuses,
+          settings,
+          projectId: activeThread?.projectId ?? draftThread?.projectId ?? null,
+          routing: modelRouting,
+          runtimeMode,
+        });
   const autoModel =
     autoResolved && activeThread
       ? activeThread.modelSelection
-      : autoPreview.status === "selected"
+      : autoPreview?.status === "selected"
         ? autoPreview.selection
         : null;
 
@@ -406,7 +411,6 @@ export function useComposerSelection(input: ComposerSelectionInput) {
   };
   return {
     autoModelRouting: inAuto ? modelRouting : null,
-    autoRoutingPreview: autoPreview,
     getModelDisabledReason,
     modelPickerAuto,
     handleRuntimeModeChangeStable,
