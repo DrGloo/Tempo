@@ -181,6 +181,7 @@ export function isAtSameAddress(left: ConnectionRoute, right: ConnectionRoute): 
   return key !== null && key === routeAddressKey(right);
 }
 
+/** Loose on purpose: a username or port left to ssh config can still name the same host. */
 export function isRouteToSshHost(
   route: ConnectionRoute,
   target: DesktopSshEnvironmentTarget,
@@ -188,7 +189,7 @@ export function isRouteToSshHost(
   const profile = Option.getOrNull(route.profile);
   return (
     profile?._tag === "SshConnectionProfile" &&
-    sshTargetKey(profile.target) === sshTargetKey(target)
+    (profile.target.alias === target.alias || profile.target.hostname === target.hostname)
   );
 }
 
