@@ -71,6 +71,7 @@ import * as IdAllocator from "@drgloo/provider-core/server/IdAllocator";
 import * as ProviderEventIngestor from "./ProviderEventIngestor.ts";
 import * as ProviderAdapter from "@drgloo/provider-core/server/ProviderAdapter";
 import { makeProviderFailure } from "@drgloo/provider-core/server/failure";
+import { TEMPO_AUTO_MCP_CAPABILITY } from "@drgloo/provider-core/server/orchestrationInstructions";
 import {
   endOrphanedNativeSubagent,
   endRunlessRootTurns,
@@ -634,10 +635,14 @@ export const layerWithOptions = (
                 if (Option.getOrElse(backgroundWait, () => false)) {
                   capabilities.add("background-wait");
                 }
-                const subagent = yield* projectionStore.getThread(threadId).pipe(
-                  Effect.map((thread) => thread.lineage.relationshipToParent === "subagent"),
-                  Effect.orElseSucceed(() => false),
+                const { subagent, autoMode } = yield* projectionStore.getThread(threadId).pipe(
+                  Effect.map((thread) => ({
+                    subagent: thread.lineage.relationshipToParent === "subagent",
+                    autoMode: thread.modelRouting?.mode === "auto",
+                  })),
+                  Effect.orElseSucceed(() => ({ subagent: false, autoMode: false })),
                 );
+                if (autoMode && !subagent) capabilities.add(TEMPO_AUTO_MCP_CAPABILITY);
                 const existing = yield* mcpSessions.read(threadId);
                 if (existing !== undefined) {
                   // Reserve before async validation so release cannot revoke between validation and reservation.
@@ -659,6 +664,8 @@ export const layerWithOptions = (
                     resolved.thread.providerInstanceId === providerInstanceId &&
                     resolved.capabilities.has("preview") === browserToolsAvailable &&
                     resolved.capabilities.has("device") === deviceToolsAvailable &&
+                    resolved.capabilities.has(TEMPO_AUTO_MCP_CAPABILITY) ===
+                      capabilities.has(TEMPO_AUTO_MCP_CAPABILITY) &&
                     // A failed capability read cannot tell that the live credential is wrong.
                     (Option.isNone(backgroundWait) ||
                       resolved.capabilities.has("background-wait") === backgroundWait.value) &&

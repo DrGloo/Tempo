@@ -3,11 +3,13 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 
 import type { McpProviderSessionConfig } from "@drgloo/provider-core/server/mcpSession";
+import { tempoAutoModeFromCapabilities } from "@drgloo/provider-core/server/orchestrationInstructions";
 import {
   PI_TEMPO_MCP_EXTENSION_FILENAME,
   PI_TEMPO_MCP_EXTENSION_SOURCE,
   TEMPO_MCP_BEARER_ENV,
   TEMPO_MCP_URL_ENV,
+  TEMPO_PI_AUTO_MODE_ENV,
   TEMPO_PI_RUNTIME_MODE_ENV,
   TEMPO_PI_MCP_EXTENSION_PATH_ENV,
 } from "./mcpExtensionSource.ts";
@@ -297,6 +299,7 @@ export function buildPiRpcLaunch(input: {
   delete environment[TEMPO_MCP_URL_ENV];
   delete environment[TEMPO_MCP_BEARER_ENV];
   delete environment[TEMPO_PI_MCP_EXTENSION_PATH_ENV];
+  delete environment[TEMPO_PI_AUTO_MODE_ENV];
 
   return {
     args,
@@ -310,6 +313,9 @@ export function buildPiRpcLaunch(input: {
             [TEMPO_PI_RUNTIME_MODE_ENV]:
               input.runtimeMode === "auto" ? "approval-required" : input.runtimeMode,
           }
+        : {}),
+      ...(hasTempoMcp && tempoAutoModeFromCapabilities(input.mcpSession?.capabilities)
+        ? { [TEMPO_PI_AUTO_MODE_ENV]: "1" }
         : {}),
       ...(hasTempoMcp && input.mcpSession !== undefined
         ? {
