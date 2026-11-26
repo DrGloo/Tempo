@@ -71,6 +71,11 @@ When routing the lead returns blocked, the server SHALL first refresh once each 
 - **WHEN** `tempo_thread_launch` or `create_threads` requests an Auto thread with a first message and routing is blocked
 - **THEN** the result reports the blocked state and lists the blockers by reason code
 
+#### Scenario: Blocked launch asked for a worktree
+
+- **WHEN** a launch that asks for a new worktree (`tempo_thread_launch`, `create_threads` or a new-thread draft) is blocked
+- **THEN** the thread's worktree is still prepared, and the send that later routes starts in it rather than in the shared checkout
+
 #### Scenario: Provider not yet probed
 
 - **WHEN** a first Auto dispatch runs before an otherwise usable provider's first probe completes
