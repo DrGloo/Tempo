@@ -468,28 +468,24 @@ it.effect(
   },
 );
 
-it.effect("a stale selection on a later message does not move an Auto thread's model", () =>
+it.effect("a send that names another model on a routed Auto thread leaves Auto for it", () =>
   Effect.gen(function* () {
     providers = [codexStandard, claudeFrontier];
-    const threadId = ThreadId.make("thread:auto-stale-selection");
+    const threadId = ThreadId.make("thread:auto-send-pick");
     yield* createThread(threadId, { mode: "auto" });
     yield* send(threadId, "first", { modelSelection: placeholder });
-    // The client still shows the preview it had before the server routed.
-    yield* send(threadId, "second", { modelSelection: placeholder });
-    // A selection that keeps the model may still change its options.
-    yield* send(threadId, "third", { modelSelection: { ...opus, options: highEffort } });
-
-    assert.deepEqual((yield* runFor(threadId, "second"))?.modelSelection, opus);
-    assert.deepEqual((yield* runFor(threadId, "third"))?.modelSelection, {
+    // A selection that keeps the model may still change its options and stays in Auto.
+    yield* send(threadId, "effort", { modelSelection: { ...opus, options: highEffort } });
+    assert.deepEqual((yield* runFor(threadId, "effort"))?.modelSelection, {
       ...opus,
       options: highEffort,
     });
-    const { thread } = yield* records(threadId);
-    assert.deepEqual(thread.modelRouting, { mode: "auto" });
+    assert.deepEqual((yield* records(threadId)).thread.modelRouting, { mode: "auto" });
 
-    // Leaving Auto in the same send applies the picked model.
-    yield* send(threadId, "manual", { modelSelection: placeholder, modelRouting: null });
-    assert.deepEqual((yield* runFor(threadId, "manual"))?.modelSelection, placeholder);
+    // Clients defer a cross-provider pick to the next send and never send `modelRouting: null`.
+    yield* send(threadId, "pick", { modelSelection: placeholder });
+    const pick = yield* runFor(threadId, "pick");
+    assert.deepEqual(pick?.modelSelection, placeholder);
     assert.isUndefined((yield* records(threadId)).thread.modelRouting);
   }).pipe(Effect.provide(layerTest)),
 );
