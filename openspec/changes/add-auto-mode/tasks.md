@@ -5,9 +5,9 @@
 ## 2. Model tier
 
 - [x] 2.1 Add optional `tier` (`frontier | standard | fast`) to `ServerProviderModel` in `packages/contracts/src/server.ts`
-- [ ] 2.2 Add tier to the bundled manifest entries for Codex, Claude and Antigravity and carry it through `ModelManifest` / `ModelCatalog`
-- [ ] 2.3 For each remaining driver (cursor, grok, fx, opencode, kiro, pi, muse, acpRegistry) check whether its catalog source reports a usable tier signal; populate it or leave it absent, and record the decision in that driver's status test
-- [ ] 2.4 Tests: manifest-listed model has a tier; runtime-only and custom models have none; picker order and defaults unchanged
+- [x] 2.2 Add tier to the bundled manifest entries for Codex, Claude and Antigravity and carry it through `ModelManifest` / `ModelCatalog`
+- [x] 2.3 For each remaining driver (cursor, grok, fx, opencode, kiro, pi, muse, acpRegistry) check whether its catalog source reports a usable tier signal; populate it or leave it absent, and record the decision in that driver's status test
+- [x] 2.4 Tests: manifest-listed model has a tier; runtime-only and custom models have none; picker order and defaults unchanged
 
 ## 3. Router
 
@@ -28,13 +28,13 @@
 
 - [x] 4.1 Add `modelRouting` to the thread, `thread.create`, `message.dispatch`, `ThreadLaunchInput` and scheduled-task schemas, and a `routing` decision struct to runs
 - [x] 4.2 Add `autoMode` settings (`policy`, `maxConcurrentAgents`, `excludedProviderInstanceIds`) and `defaultModelRouting` to `ServerSettings`, with the project-level policy override
-- [ ] 4.3 Add the persistence migration for the new nullable projection columns, plus a nullable `model_routing` column on `scheduled_tasks`
-- [ ] 4.4 Resolve Auto to a concrete selection at first dispatch in the orchestrator, record the decision, and surface a blocked result to the user without contacting a provider (only for threads with no prior run, no `forkedFrom` and no subagent lineage; the dispatch's `modelSelection` is a preview and is replaced)
+- [x] 4.3 Add the persistence migration for the new nullable projection columns, plus a nullable `model_routing` column on `scheduled_tasks`
+- [x] 4.4 Resolve Auto to a concrete selection at first dispatch in the orchestrator, record the decision, and surface a blocked result to the user without contacting a provider (only for threads with no prior run, no `forkedFrom` and no subagent lineage; the dispatch's `modelSelection` is a preview and is replaced)
 - [ ] 4.5 Add the command to set and clear Auto on an existing thread via `createEnvironmentRpcCommand`, declared in `CLIENT_GUARDED_RPC_SCOPES` (correction: `thread.model-routing.set` travels through `dispatchCommand`, already `orchestration:operate`, so no `CLIENT_GUARDED_RPC_SCOPES` entry is possible or needed; gate the Auto option with the model-selection `permissionAtom`)
-- [ ] 4.6 Accept Auto in `ThreadLaunchService`, `tempo_thread_launch`, `create_threads` and scheduled tasks (route before `assertProviderInstanceEnabled` and runtime-mode clamping; test that an MCP update keeps Auto)
-- [ ] 4.7 Server tests for `specs/auto-mode-threads/spec.md`: first dispatch, blocked, stays on one model, leave and re-enter Auto, manual thread with fallback unchanged
-- [ ] 4.8 Add an optional `autoMode` boolean to `ServerConfig`, following the `secretProviderSettings` pattern
-- [ ] 4.9 Add the typed `auto_routing_blocked` error to `packages/contracts`; on a blocked lead route refresh once the instances filtered for status, route again, then fail with nothing persisted
+- [x] 4.6 Accept Auto in `ThreadLaunchService`, `tempo_thread_launch`, `create_threads` and scheduled tasks (route before `assertProviderInstanceEnabled` and runtime-mode clamping; test that an MCP update keeps Auto)
+- [x] 4.7 Server tests for `specs/auto-mode-threads/spec.md`: first dispatch, blocked, stays on one model, leave and re-enter Auto, manual thread with fallback unchanged
+- [x] 4.8 Add an optional `autoMode` boolean to `ServerConfig`, following the `secretProviderSettings` pattern
+- [ ] 4.9 On a blocked lead route, refresh once the instances filtered for status and route again before recording the blocked run (`routingBlocked` + `auto_routing_blocked` error item, per design decision 1); keep it out of usage-limit auto-resume; report blocked reasons in `tempo_thread_launch` / `create_threads` results
 - [ ] 4.10 Clear `modelRouting` in `thread.model-selection.set` when instance or model changes and in `provider.switch`, never on options-only changes or server resolution writes; add `modelRouting` to the `tempo_thread_configure` read result
 - [ ] 4.11 Strip `modelRouting` in `makeSubagentChildThread`; keep it in `ThreadForkService`; tests for delegated, native-subagent and fork paths
 - [ ] 4.12 Inherit `modelRouting` with the model in `tempo_thread_launch`, `create_threads` and `schedule_task` create; apply default routing on caller-less defaults but not for `delegatedFrom` launches or workflow agent steps; scheduled-task upsert keeps routing when omitted and clears on null; receipt retries reuse the committed selection
@@ -45,13 +45,13 @@
 
 - [x] 5.1 Add eval cases to `evals/mcp-tool-use` first and confirm they fail on current text: Auto lead uses auto targets, does a one-line fix itself, isolates parallel writers, requests review; controls for manual threads never switching unasked
 - [x] 5.2 Add the auto target variant to the `delegate_task` schema and description in `packages/contracts/src/orchestratorMcp.ts`
-- [ ] 5.3 Route auto targets in `OrchestratorMcpService.resolveTarget`; reject on manual parents, on subagent callers, and when mixed with explicit fields (including `options` and `environmentId`, checked before the remote forward)
-- [ ] 5.4 Enforce the concurrency cap per root thread in `delegateTask` with the `concurrency_limit` failure and `next` guidance (correction: per Auto lead thread, counted in the `delegated_task.request` and `delegated_task.remote.request` deciders under the parent's lock; skipped for receipt retries)
-- [ ] 5.5 Add `routing` to `OrchestrationV2Subagent`, write it with the delegation events, and extend the migration from 4.3
-- [ ] 5.6 Implement the single reroute for children that fail before producing a turn item, with the failed instance excluded (per the qualifying-failure rule and mechanics in design decision 7: decided in finalization under the parent's lock, one idempotent command keyed on the failed run id)
-- [ ] 5.7 Add the Auto block to the `orchestrator_capabilities` result
-- [ ] 5.8 Add the Auto instruction section to `orchestrationInstructions.ts`, appended only for Auto threads, under 4,000 bytes, across every delivery path (Claude, Codex, Cursor, OpenCode, Pi, ACP)
-- [ ] 5.9 Server tests for `specs/auto-delegation/spec.md`: auto target, mixed target, manual refusal, review independence, cap, depth, reroute once, no restart after work, mode ceiling, restart recovery, stop
+- [x] 5.3 Route auto targets in `OrchestratorMcpService.resolveTarget`; reject on manual parents, on subagent callers, and when mixed with explicit fields (including `options` and `environmentId`, checked before the remote forward)
+- [x] 5.4 Enforce the concurrency cap per root thread in `delegateTask` with the `concurrency_limit` failure and `next` guidance (correction: per Auto lead thread, counted in the `delegated_task.request` and `delegated_task.remote.request` deciders under the parent's lock; skipped for receipt retries)
+- [x] 5.5 Add `routing` to `OrchestrationV2Subagent`, write it with the delegation events, and extend the migration from 4.3
+- [x] 5.6 Implement the single reroute for children that fail before producing a turn item, with the failed instance excluded (per the qualifying-failure rule and mechanics in design decision 7: decided in finalization under the parent's lock, one idempotent command keyed on the failed run id)
+- [x] 5.7 Add the Auto block to the `orchestrator_capabilities` result
+- [x] 5.8 Add the Auto instruction section to `orchestrationInstructions.ts`, appended only for Auto threads, under 4,000 bytes, across every delivery path (Claude, Codex, Cursor, OpenCode, Pi, ACP)
+- [x] 5.9 Server tests for `specs/auto-delegation/spec.md`: auto target, mixed target, manual refusal, review independence, cap, depth, reroute once, no restart after work, mode ceiling, restart recovery, stop
 - [ ] 5.10 Run the touched eval cases until they pass, then one full `mcp-tool-use` run per model against a baseline
 - [ ] 5.11 Update the `OrchestratorMcpAutoTarget` description to list `options` and `environmentId` as exclusive; reject `target.auto` on `create_threads` and `tempo_thread_launch`, and `modelRouting` auto from subagent or `delegatedFrom` callers
 - [ ] 5.12 Drop `routing` from follow-up tasks in `recordSubagentFollowup`; keep a rerouted failed run out of usage-limit auto-resume
@@ -60,13 +60,13 @@
 
 ## 6. Web client
 
-- [ ] 6.1 Add shared Auto state and the client-side router preview to `packages/client-runtime` (persist Auto in drafts and sticky state: `composerDraftStore`, `seedDraftModelSelection`, the `createThread` command; no preview on resolved threads or before snapshots load; offer Auto only when `ServerConfig.autoMode` is set)
-- [ ] 6.2 Add Auto as an option in the model list of `ProviderModelPicker` / `ModelPickerContent` and show "Auto · <model>" in `ComposerFooterControls` (Auto row first, with its own `$context`; exclusive of multi-select; no effort column or `composer.effort` before resolution; name the provider when the model is a provider-side router; no fallback banner on Auto drafts)
-- [ ] 6.3 Make Auto reachable from the command palette and the picker keybinding
-- [ ] 6.4 Show role and translated routing reason in `ThreadRelationshipsControl` rows and `SubagentTooltipContent`, including the rerouted state
-- [ ] 6.5 Add Auto settings (policy, cap, excluded providers) to the settings panels, and Auto as a choice in `ProjectDefaultsSettings` and `ScheduledTasksSettings` (the default Model row treats `defaultModelSelection` and `defaultModelRouting` as one setting: both in `settingKeys`, Reset clears both, mixed if either differs, picking a model writes routing null, routing written whole never merged; add `autoModePolicy` to project-scoped key handling; say "provider default" instead of "automatic" for a null model; bound scheduled tasks show routing read-only; test that resetting a project row shows the inherited Auto)
-- [ ] 6.6 Show the blocked state with per-provider reasons in the composer
-- [ ] 6.7 Browser tests for selecting Auto, leaving Auto, the blocked state and the agent reason row
+- [x] 6.1 Add shared Auto state and the client-side router preview to `packages/client-runtime` (persist Auto in drafts and sticky state: `composerDraftStore`, `seedDraftModelSelection`, the `createThread` command; no preview on resolved threads or before snapshots load; offer Auto only when `ServerConfig.autoMode` is set)
+- [x] 6.2 Add Auto as an option in the model list of `ProviderModelPicker` / `ModelPickerContent` and show "Auto · <model>" in `ComposerFooterControls` (Auto row first, with its own `$context`; exclusive of multi-select; no effort column or `composer.effort` before resolution; name the provider when the model is a provider-side router; no fallback banner on Auto drafts)
+- [x] 6.3 Make Auto reachable from the command palette and the picker keybinding
+- [x] 6.4 Show role and translated routing reason in `ThreadRelationshipsControl` rows and `SubagentTooltipContent`, including the rerouted state
+- [x] 6.5 Add Auto settings (policy, cap, excluded providers) to the settings panels, and Auto as a choice in `ProjectDefaultsSettings` and `ScheduledTasksSettings` (the default Model row treats `defaultModelSelection` and `defaultModelRouting` as one setting: both in `settingKeys`, Reset clears both, mixed if either differs, picking a model writes routing null, routing written whole never merged; add `autoModePolicy` to project-scoped key handling; say "provider default" instead of "automatic" for a null model; bound scheduled tasks show routing read-only; test that resetting a project row shows the inherited Auto)
+- [x] 6.6 Show the blocked state with per-provider reasons in the composer
+- [x] 6.7 Browser tests for selecting Auto, leaving Auto, the blocked state and the agent reason row
 
 ## 7. Mobile client
 
