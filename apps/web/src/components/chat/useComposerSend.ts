@@ -1550,6 +1550,15 @@ export function useComposerSend(input: ComposerSendInput) {
         failure = startResult;
       } else {
         turnStartSucceeded = true;
+        if (isServerThread && activeThread) {
+          useComposerDraftStore
+            .getState()
+            .recordModelSelectionSend(
+              scopeThreadRef(activeThread.environmentId, activeThread.id),
+              ctxSelectedModelSelection,
+              activeThread.modelSelection,
+            );
+        }
         if (checkoutPullRequestUrl) {
           linkCheckoutPullRequest(
             scopeThreadRef(environmentId, threadIdForSend),
@@ -1599,6 +1608,12 @@ export function useComposerSend(input: ComposerSendInput) {
     }
 
     if (failure !== null) {
+      // The pick may not have reached the server, so it waits until the thread shows it.
+      if (isServerThread && activeThread) {
+        useComposerDraftStore
+          .getState()
+          .forgetModelSelectionSend(scopeThreadRef(activeThread.environmentId, activeThread.id));
+      }
       if (isLocalDraftThread && draftId && draftThread) {
         restoreFailedDraftThread(
           draftId,

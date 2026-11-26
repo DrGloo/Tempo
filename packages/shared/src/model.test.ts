@@ -8,6 +8,8 @@ import {
   createModelCapabilities,
   createModelSelection,
   DEFAULT_VARIANT_CHOICE_ID,
+  draftModelPickSettledByThread,
+  recordDraftModelPickSend,
   getProviderOptionCurrentLabel,
   getProviderOptionCurrentValue,
   getProviderOptionDescriptors,
@@ -282,5 +284,55 @@ describe("withImplicitFastModeDefault", () => {
     expect(withImplicitFastModeDefault(caps, [{ id: "fastMode", value: true }])).toEqual([
       { id: "fastMode", value: true },
     ]);
+  });
+});
+
+describe("draft model pick sends", () => {
+  const codex = ProviderInstanceId.make("codex");
+  const claude = ProviderInstanceId.make("claudeAgent");
+  const before = createModelSelection(codex, "gpt-5.4", [{ id: "reasoningEffort", value: "low" }]);
+  const pick = createModelSelection(claude, "claude-opus-5-5");
+
+  it("settles an unsent pick only when the thread runs it", () => {
+    expect(draftModelPickSettledByThread(pick, undefined, before)).toBe(false);
+    expect(
+      draftModelPickSettledByThread(
+        pick,
+        undefined,
+        createModelSelection(claude, "claude-opus-5-5", [{ id: "fastMode", value: false }]),
+      ),
+    ).toBe(true);
+  });
+
+  it("settles a sent pick once the thread moves to a model no send explains", () => {
+    const sent = recordDraftModelPickSend(undefined, pick, before);
+    expect(sent).toEqual({ pick, threadModels: [before] });
+    expect(recordDraftModelPickSend(sent, { ...pick }, before)).toBe(sent);
+    expect(draftModelPickSettledByThread(pick, sent, before)).toBe(false);
+    expect(draftModelPickSettledByThread(pick, sent, { ...before, model: "gpt-5.3-codex" })).toBe(
+      true,
+    );
+    // Another client changing only the options still moved the thread.
+    expect(
+      draftModelPickSettledByThread(
+        pick,
+        sent,
+        createModelSelection(codex, "gpt-5.4", [{ id: "reasoningEffort", value: "high" }]),
+      ),
+    ).toBe(true);
+    // A record for another pick does not settle this one.
+    const other = createModelSelection(claude, "claude-sonnet-5");
+    expect(draftModelPickSettledByThread(other, sent, { ...before, model: "gpt-5.3-codex" })).toBe(
+      false,
+    );
+  });
+
+  it("keeps an earlier sent pick expected when a newer pick is sent", () => {
+    const first = recordDraftModelPickSend(undefined, pick, before);
+    const second = createModelSelection(codex, "gpt-5.5");
+    const sent = recordDraftModelPickSend(first, second, before);
+    expect(sent).toEqual({ pick: second, threadModels: [before, pick, before] });
+    expect(draftModelPickSettledByThread(second, sent, pick)).toBe(false);
+    expect(draftModelPickSettledByThread(second, sent, second)).toBe(true);
   });
 });
