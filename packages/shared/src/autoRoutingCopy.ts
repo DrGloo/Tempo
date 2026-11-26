@@ -18,7 +18,7 @@ export const AUTO_ROUTING_REASON_COPY: Readonly<Record<AutoRoutingReasonCode, st
   unknown_usage: msg("Usage is not reported"),
   review_independence: msg("Reviewing with a different model than the author"),
   no_independent_model: msg("No other model was available to review"),
-  rerouted: msg("Switched models after a usage limit"),
+  rerouted: msg("Switched models after a provider failure or usage limit"),
   default_model_tiebreak: msg("Provider's default model chosen between equal options"),
   no_qualifying_candidates: msg("No model is currently usable"),
   no_model_meets_tier: msg("No available model is strong enough for this task"),

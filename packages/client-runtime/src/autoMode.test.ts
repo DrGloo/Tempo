@@ -204,6 +204,25 @@ describe("describeRoutingDecision", () => {
         },
         name,
       ),
-    ).toEqual({ role: "Review", reason: "Moved from Claude" });
+    ).toEqual({ role: "Review", reason: "Moved from Claude opus" });
+  });
+
+  it.each([
+    ["usage_limit", "Moved from Claude opus after a usage limit"],
+    ["provider_unavailable", "Moved from Claude opus while it was unavailable"],
+  ])("says why a rerouted agent moved: %s", (reason, expected) => {
+    expect(
+      describeRoutingDecision(
+        {
+          ...decision,
+          reroutedFrom: {
+            providerInstanceId: ProviderInstanceId.make("claude"),
+            model: "opus",
+            reason,
+          },
+        },
+        name,
+      ).reason,
+    ).toBe(expected);
   });
 });

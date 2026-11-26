@@ -87,8 +87,18 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
     selection?.model,
   );
   const activeEntry = entries.find((entry) => entry.instanceId === selection?.instanceId);
-  const mixedRouting = useScopedSettingsMixed(["defaultModelRouting"]);
-  const defaultInAuto = !mixedRouting && settings.defaultModelRouting?.mode === "auto";
+  // An older host drops `defaultModelRouting`, so Auto is offered only where every target has it.
+  const autoSupported =
+    targets.length > 0 &&
+    targets.every(
+      (candidate) =>
+        environments.find((environment) => environment.environmentId === candidate.environmentId)
+          ?.serverConfig?.autoMode === true,
+    );
+  const routingDiffers = useScopedSettingsMixed(["defaultModelRouting"]);
+  const mixedRouting = autoSupported && routingDiffers;
+  const defaultInAuto =
+    autoSupported && !mixedRouting && settings.defaultModelRouting?.mode === "auto";
   const autoPreview = previewAutoLeadRoute({
     providers,
     settings,
@@ -162,14 +172,14 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
         isProjectScope
           ? gt("Model for new threads in this project.")
           : !unavailable && modelSource !== "project" && automaticModel
-            ? gt("Default model for new threads, selected automatically. Projects can override it.")
+            ? gt("Default model for new threads: the provider default. Projects can override it.")
             : gt("Default model for new threads. Projects can override it.")
       }
       status={
         mixedModel
           ? automaticModel
             ? gt(
-                "Automatic defaults differ. Select one environment or choose a shared model to edit effort.",
+                "Provider defaults differ. Select one environment or choose a shared model to edit effort.",
               )
             : gt("Defaults differ. Select one environment or choose a shared model to edit effort.")
           : (presentation.providerNote ?? effortDisabledReason)
@@ -201,21 +211,25 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
               {...(mixedModel
                 ? {
                     triggerLabel: automaticModel
-                      ? gt("Automatic (mixed)")
+                      ? gt("Provider default (mixed)")
                       : gt("Mixed", { $context: "values differ across targets" }),
                   }
                 : {})}
-              auto={{
-                selected: defaultInAuto,
-                model:
-                  autoPreview.status === "selected"
-                    ? {
-                        instanceId: autoPreview.selection.instanceId,
-                        model: autoPreview.selection.model,
-                      }
-                    : null,
-                onSelect: () => updateSettings({ defaultModelRouting: AUTO_MODEL_ROUTING }),
-              }}
+              {...(autoSupported
+                ? {
+                    auto: {
+                      selected: defaultInAuto,
+                      model:
+                        autoPreview.status === "selected"
+                          ? {
+                              instanceId: autoPreview.selection.instanceId,
+                              model: autoPreview.selection.model,
+                            }
+                          : null,
+                      onSelect: () => updateSettings({ defaultModelRouting: AUTO_MODEL_ROUTING }),
+                    },
+                  }
+                : {})}
               getModelDisabledReason={modelDisabledReason}
               onOpenProviderSetup={(instanceId) => {
                 if (representative)
@@ -393,14 +407,14 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
       {category === "project" ? (
         <>
           {modelRow}
-          <AutoModeSettingsRows entries={entries} />
+          {autoSupported ? <AutoModeSettingsRows entries={entries} /> : null}
           {fallbackRow}
           {workspaceRow}
         </>
       ) : category === "general" ? (
         <>
           {modelRow}
-          <AutoModeSettingsRows entries={entries} />
+          {autoSupported ? <AutoModeSettingsRows entries={entries} /> : null}
           {fallbackRow}
           <SettingsRow
             serverScoped

@@ -144,6 +144,21 @@ export function autoRoutingBlockedResult(
   return run?.status === "failed" ? (run.routingBlocked ?? null) : null;
 }
 
+function reroutedCopy(
+  from: NonNullable<RoutingDecision["reroutedFrom"]>,
+  providerName: (instanceId: ProviderInstanceId) => string,
+) {
+  const values = { provider: providerName(from.providerInstanceId), model: from.model };
+  switch (from.reason) {
+    case "usage_limit":
+      return msg("Moved from {provider} {model} after a usage limit", values);
+    case "provider_unavailable":
+      return msg("Moved from {provider} {model} while it was unavailable", values);
+    default:
+      return msg("Moved from {provider} {model}", values);
+  }
+}
+
 export interface RoutingDecisionSummary {
   readonly role: string;
   /** One line: the reroute when there was one, else the most decisive reason. */
@@ -160,11 +175,7 @@ export function describeRoutingDecision(
   return {
     role: resolve(AUTO_ROUTING_ROLE_COPY[decision.role]),
     reason: decision.reroutedFrom
-      ? resolve(
-          msg("Moved from {provider}", {
-            provider: providerName(decision.reroutedFrom.providerInstanceId),
-          }),
-        )
+      ? resolve(reroutedCopy(decision.reroutedFrom, providerName))
       : reason === null
         ? null
         : resolve(AUTO_ROUTING_REASON_COPY[reason]),

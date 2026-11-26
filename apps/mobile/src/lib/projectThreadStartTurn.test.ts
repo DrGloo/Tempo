@@ -100,6 +100,35 @@ describe("project thread title", () => {
     });
   });
 
+  it("creates the thread in Auto only when the task asked for it", () => {
+    const spec = {
+      projectId: ProjectId.make("project"),
+      projectCwd: "/workspace",
+      threadId: "thread",
+      commandId: "command",
+      messageId: "message",
+      createdAt: "2026-09-04T00:00:00Z",
+      text: "Fix the build",
+      uploadedAttachments: [],
+      modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.6-sol" },
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      workspaceMode: "local",
+      branch: null,
+      worktreePath: null,
+      startFromOrigin: false,
+      worktreeBranchName: "unused",
+    } satisfies ProjectThreadStartTurnSpec;
+
+    expect(
+      buildProjectThreadStartTurnInput({ ...spec, modelRouting: { mode: "auto" } }).bootstrap
+        .createThread,
+    ).toMatchObject({ modelRouting: { mode: "auto" } });
+    expect(
+      buildProjectThreadStartTurnInput({ ...spec, modelRouting: null }).bootstrap.createThread,
+    ).not.toHaveProperty("modelRouting");
+  });
+
   it("shortens a long prompt without splitting an emoji", () => {
     expect(deriveThreadTitleFromPrompt(`${"a".repeat(68)}😀 and the rest of the prompt`)).toBe(
       `${"a".repeat(68)}...`,
