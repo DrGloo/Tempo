@@ -43,7 +43,7 @@ import {
   TurnItemId,
 } from "./baseSchemas.ts";
 import { AuthMcpClientAccess } from "./auth.ts";
-import { ModelRouting, RoutingDecision } from "./autoRouting.ts";
+import { AutoRouteBlockedResult, ModelRouting, RoutingDecision } from "./autoRouting.ts";
 import { ChatAttachment } from "./chatAttachment.ts";
 import { ThreadGuestShare } from "./guestShare.ts";
 import { StoredThreadTags, ThreadTag } from "./threadTags.ts";
@@ -805,6 +805,9 @@ export type OrchestrationV2ThreadLaunchWorkspaceStrategy =
 
 export const ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE = "workspace_preparation_failed";
 
+/** The failure code of a run Auto could not route; its details are on `run.routingBlocked`. */
+export const ORCHESTRATION_V2_AUTO_ROUTING_BLOCKED_FAILURE_CODE = "auto_routing_blocked";
+
 /** What a run returned as data: a value the server accepted against the run's `outputSchema`. */
 export const OrchestrationV2RunOutput = Schema.Struct({
   value: Schema.Json,
@@ -820,6 +823,8 @@ export const OrchestrationV2Run = Schema.Struct({
   providerInstanceId: ProviderInstanceId,
   modelSelection: ModelSelection,
   routing: Schema.optional(RoutingDecision),
+  /** Set when Auto found no usable model; the run failed without reaching a provider. */
+  routingBlocked: Schema.optional(AutoRouteBlockedResult),
   providerThreadId: Schema.NullOr(ProviderThreadId),
   userMessageId: MessageId,
   rootNodeId: Schema.NullOr(NodeId),
