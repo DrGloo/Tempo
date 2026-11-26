@@ -19,6 +19,20 @@ Each model entry in a provider snapshot SHALL carry an optional `tier` of `front
 - **WHEN** a user adds a custom model slug to a provider instance
 - **THEN** the model entry has no tier
 
+### Requirement: Users can rate a model that reports no tier
+
+The user SHALL be able to give a tier to a model on a provider instance in Auto's settings. Routing and `orchestrator_capabilities` SHALL apply that rating only to a model whose entry has no tier, and SHALL ignore it when the provider or the manifest gives one.
+
+#### Scenario: Rated untiered model
+
+- **WHEN** the user rates an untiered model `frontier` and a `deep` task is routed
+- **THEN** the model is eligible and is routed as a `frontier` model
+
+#### Scenario: Rating on a model that reports a tier
+
+- **WHEN** the user's rating names a model whose provider reports `fast`
+- **THEN** routing uses `fast`
+
 ### Requirement: Tier is never inferred from a model's name
 
 The system MUST NOT derive a tier from a model's slug, display name or alias.

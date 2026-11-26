@@ -322,6 +322,7 @@ export const SETTINGS_SEARCH_ITEMS = [
       msg(
         "auto mode routing pick model automatically balanced quality speed cost agents at once concurrent skip exclude providers",
       ),
+      msg("model strength rating tier unrated strongest everyday light"),
     ],
   },
   {

@@ -229,17 +229,16 @@ export function createNewThreadHandler(router: AnyRouter) {
     const projectDefaultModelSelection = newThreadDefaults.selection;
     // Without a configured default, a carried thread's routing or the last pick starts the draft,
     // as the carried or sticky model does.
-    const seededModelRouting = newThreadDefaults.configured
-      ? null
-      : carrySourceShell
-        ? (carrySourceShell.modelRouting ?? null)
-        : carrySourceDraft?.modelRouting !== undefined
-          ? carrySourceDraft.modelRouting
-          : useComposerDraftStore.getState().stickyModelRouting;
+    const startingModelRouting = (() => {
+      if (newThreadDefaults.configured) return null;
+      if (carrySourceShell) return carrySourceShell.modelRouting ?? null;
+      if (carrySourceDraft?.modelRouting !== undefined) return carrySourceDraft.modelRouting;
+      return useComposerDraftStore.getState().stickyModelRouting;
+    })();
     const seedModelRouting = (draftId: DraftId) => {
-      if (seededModelRouting === null || targetServerConfig?.autoMode !== true) return;
+      if (startingModelRouting === null || targetServerConfig?.autoMode !== true) return;
       if (getDraftSession(draftId)?.modelRouting !== undefined) return;
-      setDraftThreadContext(draftId, { modelRouting: seededModelRouting });
+      setDraftThreadContext(draftId, { modelRouting: startingModelRouting });
     };
     const defaultRuntimeMode = projectSettings.settings.defaultRuntimeMode;
     const resolveModelSelectionOverride = (destinationDraftId: DraftId) =>

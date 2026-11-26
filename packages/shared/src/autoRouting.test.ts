@@ -95,17 +95,7 @@ describe("routeAuto filter", () => {
     expect(route(providers)).toEqual(route(providers));
   });
 
-  it("filters an unauthenticated provider and records why", () => {
-    const result = selected(
-      route([
-        provider("codex", [model("gpt", "frontier")], { auth: { status: "unauthenticated" } }),
-        provider("claude", [model("sonnet", "standard")]),
-      ]),
-    ).filtered;
-    expect(result).toContainEqual(expect.objectContaining({ reason: "unauthenticated" }));
-  });
-
-  it("does not select an unauthenticated top-tier model", () => {
+  it("does not select an unauthenticated top-tier model and records why", () => {
     const result = selected(
       route([
         provider("codex", [model("gpt", "frontier")], { auth: { status: "unauthenticated" } }),
@@ -113,6 +103,7 @@ describe("routeAuto filter", () => {
       ]),
     );
     expect(result.selection.model).toBe("sonnet");
+    expect(result.filtered).toContainEqual(expect.objectContaining({ reason: "unauthenticated" }));
   });
 
   it.each([
@@ -350,12 +341,42 @@ describe("routeAuto unknown tier", () => {
   });
 });
 
-describe("routeAuto headroom", () => {
-  const pair = (usedA: number | null) => [
-    provider("a", [model("m", "standard")], usedA === null ? {} : { windows: [used(usedA)] }),
-    provider("b", [model("m", "standard")], { windows: [used(50)] }),
-  ];
+describe("routeAuto user-rated models", () => {
+  const rated = (tier: ModelTier, slug = "m") => ({
+    settings: {
+      ...DEFAULT_SERVER_SETTINGS,
+      autoMode: {
+        ...DEFAULT_SERVER_SETTINGS.autoMode,
+        modelTiers: [{ providerInstanceId: id("x"), model: slug, tier }],
+      },
+    },
+  });
 
+  it("gives deep work to an untiered model the user rated strongest", () => {
+    const result = selected(
+      route([provider("x", [model("m")])], { demand: "deep", ...rated("frontier") }),
+    );
+    expect(result.selection).toEqual({ instanceId: "x", model: "m" });
+    expect(result.tier).toBe("frontier");
+    expect(result.reasons).toContain("tier_match");
+    expect(result.reasons).not.toContain("unknown_capability");
+  });
+
+  it("applies the rating only to the named instance and model", () => {
+    const providers = [provider("x", [model("other")]), provider("y", [model("m")])];
+    expect(route(providers, { demand: "deep", ...rated("frontier") }).status).toBe("blocked");
+  });
+
+  it("keeps a reported tier over the user's rating", () => {
+    const result = route([provider("x", [model("m", "fast")])], {
+      demand: "deep",
+      ...rated("frontier"),
+    });
+    expect(result.status).toBe("blocked");
+  });
+});
+
+describe("routeAuto headroom", () => {
   it("known room beats unknown", () => {
     const result = selected(
       route([
@@ -460,10 +481,6 @@ describe("routeAuto headroom", () => {
     );
     expect(result.headroomPercent).toBe(40);
   });
-
-  it("unused fixture helper stays honest", () => {
-    expect(pair(null)).toHaveLength(2);
-  });
 });
 
 describe("routeAuto frontier scarcity", () => {
@@ -490,6 +507,54 @@ describe("routeAuto frontier scarcity", () => {
   it("uses the scarce frontier model when nothing else qualifies", () => {
     const only = provider("a", [model("opus", "frontier")], { windows: [used(92)] });
     expect(selected(route([only], { demand: "light" })).selection.model).toBe("opus");
+  });
+});
+
+describe("routeAuto nearly spent models", () => {
+  const spentParent = () =>
+    provider("a", [model("opus", "frontier"), model("sonnet", "standard")], {
+      windows: [used(92)],
+    });
+
+  it("moves standard work to another provider with room, even an untiered one", () => {
+    const result = selected(
+      route([spentParent(), provider("b", [model("m")])], { parentProviderInstanceId: id("a") }),
+    );
+    expect(result.selection.instanceId).toBe("b");
+    expect(result.reasons).toContain("unknown_capability");
+  });
+
+  it("moves deep work to another frontier model with room", () => {
+    const result = selected(
+      route([spentParent(), provider("b", [model("m", "frontier")], { windows: [used(50)] })], {
+        demand: "deep",
+        parentProviderInstanceId: id("a"),
+      }),
+    );
+    expect(result.selection.instanceId).toBe("b");
+    expect(result.reasons).not.toContain("frontier_preserved");
+  });
+
+  it("keeps the parent's provider while it has room", () => {
+    const result = selected(
+      route(
+        [
+          provider("a", [model("sonnet", "standard")], { windows: [used(70)] }),
+          provider("b", [model("m")]),
+        ],
+        { parentProviderInstanceId: id("a") },
+      ),
+    );
+    expect(result.selection.instanceId).toBe("a");
+  });
+
+  it("still routes when every candidate is nearly spent", () => {
+    const result = selected(
+      route([spentParent(), provider("b", [model("m", "standard")], { windows: [used(99)] })], {
+        parentProviderInstanceId: id("a"),
+      }),
+    );
+    expect(result.selection).toEqual({ instanceId: "a", model: "sonnet" });
   });
 });
 
@@ -574,6 +639,28 @@ describe("routeAuto review independence", () => {
     const result = selected(route(two(), { exclude: { authorModel: author }, demand: "deep" }));
     expect(result.selection.model).toBe("opus");
     expect(result.reasons).not.toContain("review_independence");
+  });
+
+  it("treats the same model on a second account as the author", () => {
+    const work = provider("claude-work", [model("opus", "frontier")], {
+      driver: ProviderDriverKind.make("claude"),
+    });
+    const result = selected(
+      route(
+        [
+          provider("claude", [model("opus", "frontier")]),
+          work,
+          provider("codex", [model("gpt", "frontier")]),
+        ],
+        {
+          role: "review",
+          demand: "deep",
+          exclude: { authorModel: { providerInstanceId: id("claude"), model: "opus" } },
+        },
+      ),
+    );
+    expect(result.selection.instanceId).toBe("codex");
+    expect(result.filtered.filter((entry) => entry.reason === "author_excluded")).toHaveLength(2);
   });
 });
 
@@ -667,29 +754,5 @@ describe("routeAuto runtime mode", () => {
       status: "blocked",
       filtered: [{ reason: "runtime_mode_unsupported" }],
     });
-  });
-});
-
-describe("routeAuto review author", () => {
-  it("treats the same model on a second account as the author", () => {
-    const work = provider("claude-work", [model("opus", "frontier")], {
-      driver: ProviderDriverKind.make("claude"),
-    });
-    const result = selected(
-      route(
-        [
-          provider("claude", [model("opus", "frontier")]),
-          work,
-          provider("codex", [model("gpt", "frontier")]),
-        ],
-        {
-          role: "review",
-          demand: "deep",
-          exclude: { authorModel: { providerInstanceId: id("claude"), model: "opus" } },
-        },
-      ),
-    );
-    expect(result.selection.instanceId).toBe("codex");
-    expect(result.filtered.filter((entry) => entry.reason === "author_excluded")).toHaveLength(2);
   });
 });

@@ -167,7 +167,7 @@ A child started from an auto target SHALL be subject to the same runtime-mode an
 
 ### Requirement: Auto leads receive team-formation instructions
 
-A thread in Auto SHALL receive an additional instruction section telling the lead to do small tasks itself, delegate with auto targets without choosing models, form the smallest team that fits the task, isolate agents that would edit the same checkout, obtain an independent review for non-trivial changes, and consolidate results. Threads not in Auto MUST NOT receive this section and SHALL keep the existing instruction never to switch provider or model unasked.
+A thread in Auto SHALL receive an additional instruction section telling the lead to do small tasks itself, delegate with auto targets by default, name a listed model as an explicit target only when the user or the project's instructions name one for that kind of work or only that model can do the task, form the smallest team that fits the task, isolate agents that would edit the same checkout, obtain an independent review for non-trivial changes, and consolidate results. Threads not in Auto MUST NOT receive this section and SHALL keep the existing instruction never to switch provider or model unasked.
 
 #### Scenario: Trivial request on an Auto thread
 
@@ -178,6 +178,11 @@ A thread in Auto SHALL receive an additional instruction section telling the lea
 
 - **WHEN** a user asks an Auto thread for a feature with separable backend and frontend work
 - **THEN** the lead delegates the parts with auto targets, uses worktree isolation for agents editing in parallel, and requests a review before reporting
+
+#### Scenario: Project names a model for the work
+
+- **WHEN** the project's instructions name a listed model for UI work and the lead of an Auto thread delegates UI work
+- **THEN** it delegates with that provider and model as an explicit target and says why
 
 #### Scenario: Manual thread with an unavailable model
 

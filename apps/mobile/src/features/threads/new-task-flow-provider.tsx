@@ -525,9 +525,10 @@ export function NewTaskFlowProvider(
           runtimeMode,
         })
       : null;
+  const pickedAutoSelection = pickedAuto ? autoPreviewSelection : null;
   const modelOptions = buildModelOptions(
     selectedEnvironmentServerConfig,
-    (pickedAuto ? autoPreviewSelection : null) ??
+    pickedAutoSelection ??
       draftModelSelection ??
       configuredDefaultModelSelection ??
       stickyModelSelection,
@@ -549,7 +550,7 @@ export function NewTaskFlowProvider(
     : configuredDefaultModelSelection;
 
   const selectedModel =
-    (pickedAuto ? autoPreviewSelection : null) ??
+    pickedAutoSelection ??
     resolveNewTaskModelSelection({
       draftSelection: draftModelSelection,
       projectDefaultSelection: projectDefaultModelSelection,

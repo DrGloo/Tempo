@@ -138,9 +138,9 @@ The router SHALL derive headroom from exactly the usage windows whose exhaustion
 - **WHEN** a Cursor auto model has its auto window at 100 percent and its API window at 10 percent
 - **THEN** it is not filtered and its headroom is derived only from windows that can filter it, so it is not reported as 0
 
-### Requirement: Scarce frontier usage is preserved for work that needs it
+### Requirement: A nearly spent model yields to one with room
 
-When a `frontier` model's headroom is below the scarcity threshold, the router MUST NOT select it for `light` or `standard` demand if any other candidate passes the filter, and SHALL still allow it for `deep` demand.
+When a model's known headroom is below the scarcity threshold, the router MUST NOT select it if any other candidate that passes the filter is not also below the threshold, whatever the demand, the other candidate's provider or its tier fit. A candidate with unknown headroom counts as having room. When every candidate is below the threshold the router SHALL score them as usual. When a `frontier` model was set aside this way for `light` or `standard` demand or for a lead, the reasons SHALL include `frontier_preserved`.
 
 #### Scenario: Light task while the frontier model is nearly spent
 
@@ -151,6 +151,16 @@ When a `frontier` model's headroom is below the scarcity threshold, the router M
 
 - **WHEN** a `deep` task is routed and the frontier model at 92 percent used is the only frontier candidate
 - **THEN** the router selects the frontier model
+
+#### Scenario: The parent's provider is nearly spent
+
+- **WHEN** a `standard` task is routed, every model on the parent's provider is at 92 percent used, and another provider has an untiered model
+- **THEN** the router selects the other provider's model
+
+#### Scenario: Deep task with a second frontier model
+
+- **WHEN** a `deep` task is routed, the parent's frontier model is at 92 percent used, and another provider's frontier model has room
+- **THEN** the router selects the other provider's model
 
 ### Requirement: Routing prefers providers that keep the run's runtime mode
 

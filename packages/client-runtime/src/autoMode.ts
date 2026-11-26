@@ -1,5 +1,4 @@
 import {
-  type AutoModePolicy,
   type AutoRouteBlockedResult,
   type AutoRouteInput,
   type AutoRouteResult,
@@ -47,14 +46,6 @@ export interface AutoLeadPreviewInput {
   readonly now?: number;
 }
 
-function resolveAutoLeadPolicy(
-  settings: AutoLeadPreviewSettings,
-  projectId: ProjectId | null,
-  routing?: ModelRouting | null,
-): AutoModePolicy {
-  return routing?.policy ?? resolveProjectAutoModePolicy(settings, projectId);
-}
-
 function newestProbeTime(providers: ReadonlyArray<ServerProvider>): number {
   let newest = 0;
   for (const provider of providers) {
@@ -70,27 +61,36 @@ const previewCache = new WeakMap<
   WeakMap<AutoLeadPreviewSettings, Map<string, AutoRouteResult>>
 >();
 
+function cachedPreviewsFor(
+  providers: ReadonlyArray<ServerProvider>,
+  settings: AutoLeadPreviewSettings,
+): Map<string, AutoRouteResult> {
+  let bySettings = previewCache.get(providers);
+  if (!bySettings) {
+    bySettings = new WeakMap();
+    previewCache.set(providers, bySettings);
+  }
+  let byKey = bySettings.get(settings);
+  if (!byKey) {
+    byKey = new Map();
+    bySettings.set(settings, byKey);
+  }
+  return byKey;
+}
+
 /**
  * The lead model the server would pick for a new Auto thread right now. A preview only: it omits
  * what only the server knows (registered adapters, the folder's workspace models, the refresh
  * interval), and the server routes again from its own snapshots at dispatch.
  */
 export function previewAutoLeadRoute(input: AutoLeadPreviewInput): AutoRouteResult {
-  const policy = resolveAutoLeadPolicy(input.settings, input.projectId, input.routing);
-  let bySettings = previewCache.get(input.providers);
-  if (!bySettings) {
-    bySettings = new WeakMap();
-    previewCache.set(input.providers, bySettings);
-  }
-  let byKey = bySettings.get(input.settings);
-  if (!byKey) {
-    byKey = new Map();
-    bySettings.set(input.settings, byKey);
-  }
+  const policy =
+    input.routing?.policy ?? resolveProjectAutoModePolicy(input.settings, input.projectId);
+  const cachedPreviews = cachedPreviewsFor(input.providers, input.settings);
   const key = [input.projectId ?? "", policy, input.runtimeMode, input.interactionMode].join(
     "\u0000",
   );
-  const cached = byKey.get(key);
+  const cached = cachedPreviews.get(key);
   if (cached) return cached;
   const result = routeAuto({
     providers: input.providers,
@@ -103,7 +103,7 @@ export function previewAutoLeadRoute(input: AutoLeadPreviewInput): AutoRouteResu
     runtimeMode: input.runtimeMode,
     interactionMode: input.interactionMode,
   });
-  byKey.set(key, result);
+  cachedPreviews.set(key, result);
   return result;
 }
 
@@ -176,13 +176,10 @@ export function describeRoutingDecision(
   providerName: (instanceId: ProviderInstanceId) => string,
   resolve: MFunctionType = mFallback,
 ): RoutingDecisionSummary {
+  const role = resolve(AUTO_ROUTING_ROLE_COPY[decision.role]);
+  if (decision.reroutedFrom) {
+    return { role, reason: resolve(reroutedCopy(decision.reroutedFrom, providerName)) };
+  }
   const reason = primaryRoutingReason(decision);
-  return {
-    role: resolve(AUTO_ROUTING_ROLE_COPY[decision.role]),
-    reason: decision.reroutedFrom
-      ? resolve(reroutedCopy(decision.reroutedFrom, providerName))
-      : reason === null
-        ? null
-        : resolve(AUTO_ROUTING_REASON_COPY[reason]),
-  };
+  return { role, reason: reason === null ? null : resolve(AUTO_ROUTING_REASON_COPY[reason]) };
 }

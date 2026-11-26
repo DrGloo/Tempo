@@ -878,15 +878,12 @@ function metadataUpdateContinuation(
       };
 }
 
-// A later command for the first message would leave the new thread committed with no run,
-// and every client would show it idle until that command landed.
 function sameModelRouting(
   left: ModelRouting | null | undefined,
   right: ModelRouting | null | undefined,
 ): boolean {
-  return (left ?? null) === null
-    ? (right ?? null) === null
-    : (right ?? null) !== null && left?.mode === right?.mode && left?.policy === right?.policy;
+  if (left == null || right == null) return (left ?? null) === (right ?? null);
+  return left.mode === right.mode && left.policy === right.policy;
 }
 
 const sameModel = (left: ModelSelection, right: ModelSelection) =>
@@ -911,14 +908,12 @@ export const awaitsForkSource = (
 export const awaitsAutoLeadRouting = (
   projection: Pick<OrchestrationV2ThreadProjection, "thread" | "providerThreads" | "runs">,
   forkSource?: Pick<OrchestrationV2ThreadProjection, "providerThreads" | "runs">,
-) =>
-  projection.thread.modelRouting !== undefined &&
-  (projection.thread.lineage.relationshipToParent === null
-    ? projection.thread.forkedFrom === null
-    : projection.thread.lineage.relationshipToParent === "fork" &&
-      forkSource !== undefined &&
-      !hasRun(forkSource)) &&
-  !hasRun(projection);
+): boolean => {
+  const { modelRouting, lineage, forkedFrom } = projection.thread;
+  if (modelRouting === undefined || hasRun(projection)) return false;
+  if (lineage.relationshipToParent === null) return forkedFrom === null;
+  return lineage.relationshipToParent === "fork" && forkSource !== undefined && !hasRun(forkSource);
+};
 
 /** The English fallback; clients render the per-provider reasons from `run.routingBlocked`. */
 function autoRoutingBlockedMessage(blocked: AutoRouteBlockedResult): string {
@@ -927,6 +922,8 @@ function autoRoutingBlockedMessage(blocked: AutoRouteBlockedResult): string {
     : "Auto found no usable model, so nothing was sent. Pick a model, or try again when a provider has room.";
 }
 
+// A later command for the first message would leave the new thread committed with no run,
+// and every client would show it idle until that command landed.
 function threadCreateInitialMessage(
   command: Extract<OrchestrationV2Command, { readonly type: "thread.create" }>,
 ): Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }> | undefined {
@@ -7469,12 +7466,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const userOrdinal = yield* nextTurnItemOrdinal(projection);
       // The workspace the launch asked for stays on the newest blocked run until the thread has
       // it, so a later send queues behind worktree setup instead of starting in the project checkout.
-      const pendingRun = latestExecutedRun(projection.runs);
+      const latestRun = latestExecutedRun(projection.runs);
       const workspacePreparation =
         command.dispatchMode.type === "defer_start"
           ? command.dispatchMode.workspaceStrategy
-          : projection.thread.worktreePath === null && pendingRun?.routingBlocked !== undefined
-            ? pendingRun.workspacePreparation
+          : projection.thread.worktreePath === null && latestRun?.routingBlocked !== undefined
+            ? latestRun.workspacePreparation
             : undefined;
       yield* emitEvent({
         ...scope,
@@ -7937,12 +7934,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     let modelSelection = command.modelSelection ?? projection.thread.modelSelection;
     // Auto picks the lead model once, before the thread's first provider session. Later turns,
     // and a thread put in Auto after it ran, keep the model the thread already holds.
-    let routing: { readonly routing: RoutingDecision } | undefined;
-    if (
-      projection.thread.modelRouting !== undefined &&
-      awaitsAutoLeadRouting(projection, forkSource)
-    ) {
-      const routed = yield* autoRouter
+    let leadRouting: { readonly routing: RoutingDecision } | undefined;
+    if (awaitsAutoLeadRouting(projection, forkSource)) {
+      const leadRoute = yield* autoRouter
         .route({
           projectId: projection.thread.projectId,
           cwd: yield* threadWorkingDirectory(projection.thread),
@@ -7952,18 +7946,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           interactionMode: projection.thread.interactionMode,
         })
         .pipe(mapDispatchError(command));
-      if (routed.status === "blocked") {
+      if (leadRoute.status === "blocked") {
         yield* dispatchAutoRoutingBlocked({
           command,
           events,
           projection,
           modelSelection,
-          blocked: routed,
+          blocked: leadRoute,
         });
         return;
       }
-      modelSelection = routed.selection;
-      routing = { routing: routed.decision };
+      modelSelection = leadRoute.selection;
+      leadRouting = { routing: leadRoute.decision };
     } else if (
       projection.thread.modelRouting !== undefined &&
       !sameModel(modelSelection, projection.thread.modelSelection)
@@ -8671,7 +8665,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...(continuedTaskId === undefined ? {} : { delegatedTaskId: continuedTaskId }),
         ...(freshContext ? { freshContext: true } : {}),
         ...output,
-        ...routing,
+        ...leadRouting,
       };
       const attempt: OrchestrationV2RunAttempt = {
         id: attemptId,
@@ -9099,7 +9093,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...wakeWorkStartedAt(projection, command),
         ...(freshContext ? { freshContext: true } : {}),
         ...output,
-        ...routing,
+        ...leadRouting,
       };
       const attempt: OrchestrationV2RunAttempt = {
         id: attemptId,
@@ -9922,7 +9916,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ...(continuedTaskId === undefined ? {} : { delegatedTaskId: continuedTaskId }),
       ...wakeWorkStartedAt(projection, command),
       ...output,
-      ...routing,
+      ...leadRouting,
     };
     const attempt: OrchestrationV2RunAttempt = {
       id: attemptId,
@@ -15455,11 +15449,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     readonly childRun: OrchestrationV2Run;
     readonly parentTurnItem: OrchestrationV2TurnItem | undefined;
   }) {
-    const { task, childRun, childThread } = input;
+    const { task, childRun, childThread, parentTurnItem } = input;
     const routing = task.routing;
-    const notRerouted = { rerouted: false, blocked: undefined } as const;
     const reason = yield* autoRerouteQualifies(childThread.id, task, childRun);
-    if (routing === undefined || reason === undefined) return notRerouted;
+    if (routing === undefined || reason === undefined) {
+      return { rerouted: false, blocked: undefined } as const;
+    }
     const parentThread = yield* projectionStore.getThread(input.parentThreadId);
     const failedInstanceId = childRun.providerInstanceId;
     // One snapshot for the route and the mode step-down, so both see the same provider.
@@ -15521,17 +15516,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       providerInstanceId: route.selection.instanceId,
       occurredAt: now,
     };
-    const item = input.parentTurnItem;
     yield* writeSystemEvents(
       [
         { ...scope, type: "subagent.updated", payload: reroutedTask },
-        ...(item?.type === "subagent"
+        ...(parentTurnItem?.type === "subagent"
           ? [
               {
                 ...scope,
                 type: "turn-item.updated" as const,
                 payload: {
-                  ...item,
+                  ...parentTurnItem,
                   driver: adapter.driver,
                   providerInstanceId: route.selection.instanceId,
                   updatedAt: now,

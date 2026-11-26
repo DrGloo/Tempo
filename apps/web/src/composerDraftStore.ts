@@ -2072,11 +2072,10 @@ function normalizePersistedDraftThreads(
               ),
             }
           : {}),
-        ...(candidateDraftThread.modelRouting === null
-          ? { modelRouting: null }
-          : isModelRouting(candidateDraftThread.modelRouting)
-            ? { modelRouting: candidateDraftThread.modelRouting }
-            : {}),
+        ...(candidateDraftThread.modelRouting === null ||
+        isModelRouting(candidateDraftThread.modelRouting)
+          ? { modelRouting: candidateDraftThread.modelRouting }
+          : {}),
         promotedTo,
       };
     }

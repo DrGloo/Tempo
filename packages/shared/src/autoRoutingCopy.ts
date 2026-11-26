@@ -56,14 +56,13 @@ export function describeAutoRouteBlocked(
   const blockers = new Map<string, string>();
   for (const entry of result.filtered) {
     const key = `${entry.providerInstanceId}:${entry.reason}`;
-    if (!blockers.has(key)) {
-      blockers.set(
-        key,
-        `${entry.providerInstanceId}: ${resolve(AUTO_ROUTING_FILTER_REASON_COPY[entry.reason])}`,
-      );
-    }
+    if (blockers.has(key)) continue;
+    blockers.set(
+      key,
+      `${entry.providerInstanceId}: ${resolve(AUTO_ROUTING_FILTER_REASON_COPY[entry.reason])}`,
+    );
   }
-  return [reasons.join(". "), ...(blockers.size === 0 ? [] : [[...blockers.values()].join("; ")])]
+  return [reasons.join(". "), [...blockers.values()].join("; ")]
     .filter((part) => part.length > 0)
     .join(". ");
 }

@@ -204,6 +204,14 @@ export const AutoModeMaxConcurrentAgents = Schema.Int.check(
 );
 export type AutoModeMaxConcurrentAgents = typeof AutoModeMaxConcurrentAgents.Type;
 
+/** A tier the user gave a model that reports none. A reported tier always wins over it. */
+export const AutoModeModelTier = Schema.Struct({
+  providerInstanceId: ProviderInstanceId,
+  model: TrimmedNonEmptyString,
+  tier: ModelTier,
+});
+export type AutoModeModelTier = typeof AutoModeModelTier.Type;
+
 export const AutoModeSettings = Schema.Struct({
   policy: AutoModePolicy.pipe(Schema.withDecodingDefault(Effect.succeed(DEFAULT_AUTO_MODE_POLICY))),
   maxConcurrentAgents: AutoModeMaxConcurrentAgents.pipe(
@@ -212,6 +220,7 @@ export const AutoModeSettings = Schema.Struct({
   excludedProviderInstanceIds: Schema.Array(ProviderInstanceId).pipe(
     Schema.withDecodingDefault(Effect.succeed([])),
   ),
+  modelTiers: Schema.Array(AutoModeModelTier).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
 });
 export type AutoModeSettings = typeof AutoModeSettings.Type;
 
@@ -219,11 +228,13 @@ export const DEFAULT_AUTO_MODE_SETTINGS: AutoModeSettings = {
   policy: DEFAULT_AUTO_MODE_POLICY,
   maxConcurrentAgents: DEFAULT_AUTO_MODE_MAX_CONCURRENT_AGENTS,
   excludedProviderInstanceIds: [],
+  modelTiers: [],
 };
 
 export const AutoModeSettingsPatch = Schema.Struct({
   policy: Schema.optionalKey(AutoModePolicy),
   maxConcurrentAgents: Schema.optionalKey(AutoModeMaxConcurrentAgents),
   excludedProviderInstanceIds: Schema.optionalKey(Schema.Array(ProviderInstanceId)),
+  modelTiers: Schema.optionalKey(Schema.Array(AutoModeModelTier)),
 });
 export type AutoModeSettingsPatch = typeof AutoModeSettingsPatch.Type;

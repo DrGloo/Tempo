@@ -788,6 +788,12 @@ function TaskForm({
       ? previewAutoLeadSelection({ config, projectId: draft.projectId, routing: shownRouting })
       : shownSelection;
   const shownAutoModelName = autoModelOptionName(modelOptions, shownAutoModel, "short");
+  const shownAutoLabel = shownAutoModelName
+    ? gt("Auto · {model}", {
+        model: shownAutoModelName,
+        $context: "Tempo's Auto model choice and the model it runs on",
+      })
+    : m(AUTO_MODEL_LABEL);
   // Existing webhook tasks keep the option so they can still switch to a timer.
   const webhookDenial = managedCapabilityDenial(config?.managedPolicy, "webhookTasks", m);
   const canOperate = useAtomValue(
@@ -900,7 +906,7 @@ function TaskForm({
       prompt: draft.prompt.trim(),
       projectId: draft.projectId,
       modelSelection: withImplicitFastModeSelection(draft.modelSelection, config?.providers ?? []),
-      ...scheduledTaskModelRoutingInput(draft, liveTask, config?.autoMode === true),
+      ...scheduledTaskModelRoutingInput(draft, liveTask, autoModeSupported),
       schedule,
       enabled: draft.enabled,
       threadId: draft.threadId,
@@ -1033,14 +1039,7 @@ function TaskForm({
             label={gt("Model")}
             borderTop
             value={
-              (shownInAuto
-                ? shownAutoModelName
-                  ? gt("Auto · {model}", {
-                      model: shownAutoModelName,
-                      $context: "Tempo's Auto model choice and the model it runs on",
-                    })
-                  : m(AUTO_MODEL_LABEL)
-                : null) ??
+              (shownInAuto ? shownAutoLabel : null) ??
               modelOptions.find(
                 (option) =>
                   option.selection.instanceId === shownSelection?.instanceId &&

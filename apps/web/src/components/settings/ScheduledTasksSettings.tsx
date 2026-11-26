@@ -957,16 +957,16 @@ function ScheduledTaskAutoLabel({
   const selection = useScheduledTaskThread(environmentId, threadId)?.modelSelection ?? null;
   const providers =
     useAtomValue(serverEnvironment.providersValueAtom(environmentId)) ?? EMPTY_SERVER_PROVIDERS;
-  const model = selection
+  const modelName = selection
     ? (providers
         .find((provider) => provider.instanceId === selection.instanceId)
         ?.models.find((candidate) => candidate.slug === selection.model)?.name ?? selection.model)
     : null;
   return (
     <span data-scheduled-task-auto>
-      {model
+      {modelName
         ? gt("Auto · {model}", {
-            model,
+            model: modelName,
             $context: "Tempo's Auto model choice and the model it runs on",
           })
         : gt("Auto", { $context: "model picker choice that lets Tempo pick the model" })}
@@ -1628,6 +1628,26 @@ function ScheduledTaskEditorForm({
     projectId: selectedProject?.id ?? null,
     routing: draft.modelRouting,
   });
+  const modelPickerAuto = (() => {
+    if (!autoSupported) return undefined;
+    // Bound runs follow the thread's own routing, shown here but set on the thread.
+    if (draft.threadId !== "") {
+      return {
+        selected: boundThread?.modelRouting?.mode === "auto",
+        resolved: true,
+        model: boundThread?.modelSelection ?? null,
+        onSelect: () => {},
+      };
+    }
+    return {
+      selected: inAuto,
+      model:
+        autoPreview.status === "selected"
+          ? { instanceId: autoPreview.selection.instanceId, model: autoPreview.selection.model }
+          : null,
+      onSelect: () => setDraft((current) => ({ ...current, modelRouting: AUTO_MODEL_ROUTING })),
+    };
+  })();
   const modelOptionsByInstance = getCustomModelOptionsByInstance(
     settings,
     providers,
@@ -2003,33 +2023,7 @@ function ScheduledTaskEditorForm({
                 modelOptionsByInstance={modelOptionsByInstance}
                 isComposerOwned={false}
                 triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
-                {...(autoSupported && draft.threadId !== ""
-                  ? {
-                      // Bound runs follow the thread's own routing, shown here but set on the thread.
-                      auto: {
-                        selected: boundThread?.modelRouting?.mode === "auto",
-                        resolved: true,
-                        model: boundThread?.modelSelection ?? null,
-                        onSelect: () => {},
-                      },
-                    }
-                  : {})}
-                {...(autoSupported && draft.threadId === ""
-                  ? {
-                      auto: {
-                        selected: inAuto,
-                        model:
-                          autoPreview.status === "selected"
-                            ? {
-                                instanceId: autoPreview.selection.instanceId,
-                                model: autoPreview.selection.model,
-                              }
-                            : null,
-                        onSelect: () =>
-                          setDraft((current) => ({ ...current, modelRouting: AUTO_MODEL_ROUTING })),
-                      },
-                    }
-                  : {})}
+                {...(modelPickerAuto ? { auto: modelPickerAuto } : {})}
                 onInstanceModelChange={(instanceId, model) => {
                   const unchanged =
                     instanceId === activeSelection?.instanceId && model === activeSelection.model;

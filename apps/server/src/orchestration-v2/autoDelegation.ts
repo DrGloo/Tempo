@@ -22,6 +22,10 @@ import type { AutoRouteRequest } from "./AutoRouter.ts";
 export const isAutoThread = (thread: Pick<OrchestrationV2AppThread, "modelRouting">) =>
   thread.modelRouting?.mode === "auto";
 
+/** An Auto thread that leads its own team; a delegated task never does. */
+export const leadsAutoTeam = (thread: Pick<OrchestrationV2AppThread, "modelRouting" | "lineage">) =>
+  isAutoThread(thread) && thread.lineage.relationshipToParent !== "subagent";
+
 const ACTIVE_TASK_STATUSES: ReadonlySet<OrchestrationV2Subagent["status"]> = new Set([
   "pending",
   "running",

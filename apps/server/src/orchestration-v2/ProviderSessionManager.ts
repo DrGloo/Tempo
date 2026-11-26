@@ -72,6 +72,7 @@ import * as ProviderEventIngestor from "./ProviderEventIngestor.ts";
 import * as ProviderAdapter from "@drgloo/provider-core/server/ProviderAdapter";
 import { makeProviderFailure } from "@drgloo/provider-core/server/failure";
 import { TEMPO_AUTO_MCP_CAPABILITY } from "@drgloo/provider-core/server/orchestrationInstructions";
+import { leadsAutoTeam } from "./autoDelegation.ts";
 import {
   endOrphanedNativeSubagent,
   endRunlessRootTurns,
@@ -635,14 +636,14 @@ export const layerWithOptions = (
                 if (Option.getOrElse(backgroundWait, () => false)) {
                   capabilities.add("background-wait");
                 }
-                const { subagent, autoMode } = yield* projectionStore.getThread(threadId).pipe(
+                const { subagent, autoLead } = yield* projectionStore.getThread(threadId).pipe(
                   Effect.map((thread) => ({
                     subagent: thread.lineage.relationshipToParent === "subagent",
-                    autoMode: thread.modelRouting?.mode === "auto",
+                    autoLead: leadsAutoTeam(thread),
                   })),
-                  Effect.orElseSucceed(() => ({ subagent: false, autoMode: false })),
+                  Effect.orElseSucceed(() => ({ subagent: false, autoLead: false })),
                 );
-                if (autoMode && !subagent) capabilities.add(TEMPO_AUTO_MCP_CAPABILITY);
+                if (autoLead) capabilities.add(TEMPO_AUTO_MCP_CAPABILITY);
                 const existing = yield* mcpSessions.read(threadId);
                 if (existing !== undefined) {
                   // Reserve before async validation so release cannot revoke between validation and reservation.
@@ -702,16 +703,13 @@ export const layerWithOptions = (
       const syncAutoCapability = (thread: OrchestrationV2AppThread) =>
         mcpSessions.read(thread.id).pipe(
           Effect.flatMap((session) => {
-            const autoMode =
-              thread.modelRouting?.mode === "auto" &&
-              thread.lineage.relationshipToParent !== "subagent";
-            if (
-              session === undefined ||
-              (session.capabilities?.has(TEMPO_AUTO_MCP_CAPABILITY) === true) === autoMode
-            )
+            if (session === undefined) return Effect.void;
+            const autoLead = leadsAutoTeam(thread);
+            if ((session.capabilities?.has(TEMPO_AUTO_MCP_CAPABILITY) ?? false) === autoLead) {
               return Effect.void;
+            }
             const capabilities = new Set(session.capabilities);
-            if (autoMode) capabilities.add(TEMPO_AUTO_MCP_CAPABILITY);
+            if (autoLead) capabilities.add(TEMPO_AUTO_MCP_CAPABILITY);
             else capabilities.delete(TEMPO_AUTO_MCP_CAPABILITY);
             return mcpSessions.set({ ...session, capabilities });
           }),

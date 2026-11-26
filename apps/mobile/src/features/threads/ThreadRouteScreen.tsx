@@ -2,6 +2,7 @@ import * as Dialog from "../../components/ui/Dialog";
 import { errorDisplayMessage } from "@drgloo/client-runtime/errors";
 import { useRememberThreadProject } from "./useRememberThreadProject";
 import { useOpenPullRequest } from "../../native/useOpenPullRequest";
+import { isDifferentModelPick } from "../../lib/autoMode";
 import { makeTurnCommandMetadata } from "../../lib/commandMetadata";
 import { buildProjectThreadStartTurnInput } from "../../lib/projectThreadStartTurn";
 import { useWorktreeSetup } from "./use-worktree-setup";
@@ -534,12 +535,9 @@ function ThreadRouteContent(
         ...selectedThread,
         modelSelection: composer.modelSelection ?? selectedThread.modelSelection,
         // A picked model the thread has not taken yet leaves Auto when it does.
-        modelRouting:
-          composer.modelSelection &&
-          (composer.modelSelection.instanceId !== selectedThread.modelSelection.instanceId ||
-            composer.modelSelection.model !== selectedThread.modelSelection.model)
-            ? null
-            : (selectedThread.modelRouting ?? null),
+        modelRouting: isDifferentModelPick(composer.modelSelection, selectedThread.modelSelection)
+          ? null
+          : (selectedThread.modelRouting ?? null),
         runtimeMode: composer.runtimeMode ?? selectedThread.runtimeMode,
         interactionMode: composer.interactionMode ?? selectedThread.interactionMode,
       }
