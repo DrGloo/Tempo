@@ -697,6 +697,25 @@ export const layerWithOptions = (
                 return { mcpCredentialId: credential.config.providerSessionId, issued: true };
               }),
             );
+      // Auto can change on a live session. Adapters read this capability each turn, so the stored
+      // session follows the thread without reissuing a credential live MCP clients still hold.
+      const syncAutoCapability = (thread: OrchestrationV2AppThread) =>
+        mcpSessions.read(thread.id).pipe(
+          Effect.flatMap((session) => {
+            const autoMode =
+              thread.modelRouting?.mode === "auto" &&
+              thread.lineage.relationshipToParent !== "subagent";
+            if (
+              session === undefined ||
+              (session.capabilities?.has(TEMPO_AUTO_MCP_CAPABILITY) === true) === autoMode
+            )
+              return Effect.void;
+            const capabilities = new Set(session.capabilities);
+            if (autoMode) capabilities.add(TEMPO_AUTO_MCP_CAPABILITY);
+            else capabilities.delete(TEMPO_AUTO_MCP_CAPABILITY);
+            return mcpSessions.set({ ...session, capabilities });
+          }),
+        );
       const clearMcpSession = (threadId: ThreadId, mcpCredentialId?: string) =>
         mcpCredentialId === undefined
           ? mcpSessionRegistry
@@ -2750,7 +2769,11 @@ export const layerWithOptions = (
             ),
           startTurn: (input) =>
             busyTurn(input, () =>
-              runtime.startTurn(input).pipe(turnMetrics("send", input.modelSelection.model)),
+              syncAutoCapability(input.appThread).pipe(
+                Effect.andThen(
+                  runtime.startTurn(input).pipe(turnMetrics("send", input.modelSelection.model)),
+                ),
+              ),
             ),
           ...(runtime.resumeTurn === undefined
             ? {}
