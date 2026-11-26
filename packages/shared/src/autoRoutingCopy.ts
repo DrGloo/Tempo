@@ -1,5 +1,10 @@
-import type { AutoRoutingFilterReason, AutoRoutingReasonCode } from "@drgloo/contracts";
-import { msg } from "gt-i18n";
+import type {
+  AutoRouteBlockedResult,
+  AutoRoutingFilterReason,
+  AutoRoutingReasonCode,
+} from "@drgloo/contracts";
+import { mFallback, msg } from "gt-i18n";
+import type { MFunctionType } from "gt-i18n/types";
 
 export const AUTO_ROUTING_REASON_COPY: Readonly<Record<AutoRoutingReasonCode, string>> = {
   tier_match: msg("Model tier fits the task"),
@@ -32,3 +37,24 @@ export const AUTO_ROUTING_FILTER_REASON_COPY: Readonly<Record<AutoRoutingFilterR
   below_required_tier: msg("Not strong enough for this task"),
   author_excluded: msg("Author of the work under review"),
 };
+
+/** One line naming why Auto found no model, with each provider's blocker once. */
+export function describeAutoRouteBlocked(
+  result: Pick<AutoRouteBlockedResult, "reasons" | "filtered">,
+  resolve: MFunctionType = mFallback,
+): string {
+  const reasons = result.reasons.map((code) => resolve(AUTO_ROUTING_REASON_COPY[code]));
+  const blockers = new Map<string, string>();
+  for (const entry of result.filtered) {
+    const key = `${entry.providerInstanceId}:${entry.reason}`;
+    if (!blockers.has(key)) {
+      blockers.set(
+        key,
+        `${entry.providerInstanceId}: ${resolve(AUTO_ROUTING_FILTER_REASON_COPY[entry.reason])}`,
+      );
+    }
+  }
+  return [reasons.join(". "), ...(blockers.size === 0 ? [] : [[...blockers.values()].join("; ")])]
+    .filter((part) => part.length > 0)
+    .join(". ");
+}

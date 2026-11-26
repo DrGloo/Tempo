@@ -5427,6 +5427,10 @@ it("decodes and builds all auto-delegation cases and simulates Auto defaults", (
     keepUserInstructions: false,
     autoMode: true,
   });
+  const systemText = (base: typeof autoBase) => base.system.map((block) => String(block.text));
+  assert.isTrue(systemText(autoBase).some((text) => text.includes("## Tempo Auto mode")));
+  assert.isFalse(systemText(manualBase).some((text) => text.includes("## Tempo Auto mode")));
+  assert.include(tempoSystemAppend("claude-sonnet-5-5", true, true, true), "target: {auto:");
   for (const testCase of cases) {
     const sample = makeSample(testCase, testCase.setup.autoMode ? autoBase : manualBase);
     assert.include(

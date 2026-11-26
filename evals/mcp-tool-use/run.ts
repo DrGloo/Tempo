@@ -594,8 +594,6 @@ const visibleTempoTools = (options: {
  */
 const claudeQueryOptions = (model: Model, device = true, browser = true, autoMode = false) => {
   // Refs whose text follows a capability or Auto mode read its flag; older ones ignore it.
-  // Hook point for Task 5.8: makeClaudeQueryOptions reads `autoMode` (or `modelRouting`) to append
-  // the Auto lead instruction section only when the thread is in Auto mode.
   const input: Parameters<typeof makeClaudeQueryOptions>[0] & {
     readonly deviceToolsAvailable?: boolean;
     readonly browserToolsAvailable?: boolean;
@@ -847,8 +845,6 @@ const buildCodexBase = (
     if (item.role === "assistant") return [];
     return [JSON.parse(clean(JSON.stringify(item))) as Block];
   });
-  // Hook point for Task 5.8: buildCodexAdditionalContext reads `autoMode` on availability
-  // to include the Auto lead instruction section only when the thread is in Auto mode.
   const availability: Parameters<typeof buildCodexAdditionalContext>[1] & {
     readonly autoMode?: boolean;
   } = {
