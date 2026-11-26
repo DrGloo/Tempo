@@ -114,6 +114,8 @@
   - Manual Haiku thread calling `target.auto`: failed with `target_required` and no child was created.
   - Not exercised live: parallel implementation agents with worktree isolation, the concurrency cap, and reroute after a failed start. Server tests and browser tests cover these with mocks.
   - Follow-up, same day: the Auto section now says to delegate parts that can be built independently. On a rerun the same free lead started a backend agent, a frontend agent and a review agent, all with `target.auto`. The two writers shared the checkout; neither asked for worktree isolation.
+  - Follow-up: the isolation bullet now says to pass `isolation: "worktree"` on every parallel writer, even when files do not overlap. Rerun on OpenCode `big-pickle` (free) with two agents requested: the backend and frontend agents each ran in their own worktree, the lead integrated both, and a review ran on `hy4-flash-free` in the shared checkout. Tests passed.
+  - Seen with Haiku as the only usable model: the lead did a small app itself, and when asked for two agents, `target.auto` at `standard` was refused because Haiku is fast tier. The lead reported the blockers and did not switch.
   - Follow-up: a blocked launch that asked for a worktree now records it on the blocked run, so later sends queue until the worktree exists. Checked live: the blocked launch created its worktree, and the next send routed and started inside it.
 
 ## Deferred
