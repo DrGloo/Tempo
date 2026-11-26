@@ -28,11 +28,12 @@ import {
   type RefObject,
 } from "react";
 import { ChevronRightIcon } from "lucide-react";
-import { ModelListRow } from "./ModelListRow";
+import { AutoModelListRow, ModelListRow } from "./ModelListRow";
 import { ModelPickerSidebar } from "./ModelPickerSidebar";
 import { useProviderWorkspaceSnapshotRefresh } from "./useProviderWorkspaceSnapshotRefresh";
 import { getProviderStatusMessage, hasProviderSetup } from "./ProviderStatusBanner";
 import {
+  MODEL_PICKER_AUTO_KEY,
   modelPickerLegacySectionKey,
   modelPickerModelKey,
   modelPickerSubProviderSectionKey,
@@ -92,6 +93,22 @@ type ModelPickerItem = {
   isLegacy?: boolean | undefined;
   isUnavailable?: boolean | undefined;
 };
+
+/** Auto as a row in the list: Tempo chooses the model instead of the user. */
+export interface ModelPickerAutoOption {
+  readonly selected: boolean;
+  /** The model Auto would run on now, or why it cannot. */
+  readonly detail: string | null;
+  readonly disabledReason?: string | null;
+  readonly onSelect: () => void;
+}
+
+function modelPickerAutoMatchesSearch(query: string, label: string): boolean {
+  const needle = query.trim().toLocaleLowerCase();
+  return (
+    needle.length > 0 && (label.toLocaleLowerCase().includes(needle) || "auto".includes(needle))
+  );
+}
 
 export function resolveModelPickerSelectedModel(input: {
   driverKind: ProviderDriverKind | undefined;
@@ -370,6 +387,8 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   onFocusEffort?: () => void;
   /** Closes the list column, inside the popup's fixed height. */
   listFooter?: ReactNode;
+  /** Offers Auto as the first row of every tab. It is never one of several selected models. */
+  auto?: ModelPickerAutoOption;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -414,8 +433,12 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     });
     return modelPickerModelKey(selection.instanceId, model?.slug ?? selection.model);
   });
+  // Auto stays offered beside a multi-model pick: choosing it replaces the pick.
+  const autoOption = props.auto;
+  const autoSelected = props.selectedModels === undefined && autoOption?.selected === true;
+  const selectedRowKey = autoSelected ? MODEL_PICKER_AUTO_KEY : activeModelKey;
   const selectedModelKeySet = new Set(
-    selectedModelKeys ?? (activeModelKey ? [activeModelKey] : []),
+    selectedModelKeys ?? (selectedRowKey ? [selectedRowKey] : []),
   );
   const activeInstanceHasSelectableUnavailableModel =
     activeEntry !== undefined &&
@@ -666,7 +689,9 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     for (const [instanceId, subProviders] of subProvidersByInstance) {
       for (const _subProvider of subProviders) addRow(instanceId);
     }
-    return Math.max(0, ...unitsByTab.values());
+    const tallest = Math.max(0, ...unitsByTab.values());
+    if (!autoOption) return tallest;
+    return tallest === 0 ? ROW_UNITS : tallest + ROW_SEPARATOR_UNITS + ROW_UNITS;
   })();
   const lockedDisabledInstanceIds = (() => {
     if (!isLocked) {
@@ -842,11 +867,20 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
       : [];
   });
 
+  const autoLabel = gt("Auto", { $context: "model picker choice that lets Tempo pick the model" });
+  const showAutoRow =
+    autoOption !== undefined &&
+    (!isSearching || modelPickerAutoMatchesSearch(searchQuery, autoLabel));
+  const selectAuto = () => {
+    if (autoOption && !autoOption.disabledReason) autoOption.onSelect();
+  };
+
   const modelJumpModelKeys = visibleModels
     .filter((model) => !getModelDisabledReason?.(model.instanceId, model.slug))
     .slice(0, MODEL_PICKER_JUMP_KEYBINDING_COMMANDS.length)
     .map((model) => modelPickerModelKey(model.instanceId, model.slug));
   const allItemKeys = ((): string[] => [
+    ...(autoOption ? [MODEL_PICKER_AUTO_KEY] : []),
     ...flatModels.map((model) => modelPickerModelKey(model.instanceId, model.slug)),
     ...new Set(
       flatModels
@@ -861,8 +895,10 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   ])();
   const filteredItemKeys = ((): string[] => {
     const keyOf = (model: ModelPickerItem) => modelPickerModelKey(model.instanceId, model.slug);
+    const autoKeys = showAutoRow ? [MODEL_PICKER_AUTO_KEY] : [];
     if (subProviderSections) {
       return [
+        ...autoKeys,
         ...subProviderSections.ungrouped.map(keyOf),
         ...subProviderSections.sections.flatMap((section) => [
           section.key,
@@ -870,7 +906,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
         ]),
       ];
     }
-    const modelKeys = visibleModels.map(keyOf);
+    const modelKeys = [...autoKeys, ...visibleModels.map(keyOf)];
     // The toggle trails the list, so expanding it reveals older models above it.
     return legacySection ? [...modelKeys, legacySection.key] : modelKeys;
   })();
@@ -897,6 +933,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     modelJumpLabelByKey,
     activeModelKey,
     selectedModelKeySet,
+    autoOption,
   };
 
   const onWindowKeyDown = (event: globalThis.KeyboardEvent) => {
@@ -1006,7 +1043,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
           open
           virtualized
           multiple={onToggleModel !== undefined}
-          value={onToggleModel ? [...selectedModelKeySet] : activeModelKey}
+          value={onToggleModel ? [...selectedModelKeySet] : selectedRowKey}
           onItemHighlighted={(modelKey, eventDetails) => {
             highlightedModelKeyRef.current = typeof modelKey === "string" ? modelKey : null;
             if (eventDetails.reason === "keyboard" && eventDetails.index >= 0) {
@@ -1022,6 +1059,10 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                 [...selectedModelKeySet].find((key) => !value.includes(key)))
               : value;
             if (typeof modelKey !== "string") {
+              return;
+            }
+            if (modelKey === MODEL_PICKER_AUTO_KEY) {
+              selectAuto();
               return;
             }
             const legacyInstanceId = parseModelPickerLegacySectionKey(modelKey);
@@ -1118,6 +1159,10 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                   (e as typeof e & { preventBaseUIHandler?: () => void }).preventBaseUIHandler?.();
                   e.preventDefault();
                   e.stopPropagation();
+                  if (highlightedModelKeyRef.current === MODEL_PICKER_AUTO_KEY) {
+                    selectAuto();
+                    return;
+                  }
                   const legacyInstanceId = parseModelPickerLegacySectionKey(
                     highlightedModelKeyRef.current,
                   );
@@ -1146,6 +1191,16 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
               itemKeys={filteredItemKeys}
               extraData={modelListExtraData}
               renderItem={({ item: modelKey, index }) => {
+                if (modelKey === MODEL_PICKER_AUTO_KEY && autoOption) {
+                  return (
+                    <AutoModelListRow
+                      index={index}
+                      isSelected={autoSelected}
+                      detail={autoOption.detail}
+                      disabledReason={autoOption.disabledReason ?? null}
+                    />
+                  );
+                }
                 if (legacySection?.key === modelKey) {
                   return (
                     <ComboboxItem
@@ -1227,7 +1282,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                     isSelected={
                       selectedModelKeys !== undefined
                         ? selectedModelKeySet.has(modelKey)
-                        : modelKey === activeModelKey
+                        : modelKey === selectedRowKey
                     }
                     favoriteStarOnHover={selectedInstanceId === "favorites" && !isSearching}
                     showInstanceBadge={badgedInstanceIds.has(model.instanceId)}

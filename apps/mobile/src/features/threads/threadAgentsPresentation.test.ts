@@ -6,6 +6,7 @@ import {
 import {
   NodeId,
   ProviderDriverKind,
+  ProviderInstanceId,
   RunId,
   ThreadId,
   type OrchestrationV2SubagentWorkflow,
@@ -16,6 +17,7 @@ import {
   nextWorkflowSelection,
   resolveSubagentRowPresentation,
   resolveSubagentStopTarget,
+  subagentRoutingLine,
   workflowMemberDetail,
   workflowMemberMetadata,
   workflowRail,
@@ -353,5 +355,49 @@ describe("resolveSubagentStopTarget", () => {
         nativeTaskRef: { ...native.nativeTaskRef, nativeId: "" },
       }),
     ).toBeNull();
+  });
+});
+
+describe("subagentRoutingLine", () => {
+  const decision = {
+    policy: "balanced" as const,
+    role: "review" as const,
+    demand: "standard" as const,
+    reasons: ["tier_match" as const, "review_independence" as const],
+    consideredCount: 3,
+    filteredCount: 1,
+  };
+  const providers = [
+    {
+      instanceId: ProviderInstanceId.make("codex"),
+      driver: ProviderDriverKind.make("codex"),
+      displayName: "Codex",
+    },
+  ];
+
+  it("names the role and the most decisive reason", () => {
+    expect(subagentRoutingLine(decision, providers)).toBe(
+      "Review · Reviewing with a different model than the author",
+    );
+  });
+
+  it("names the model a rerouted agent moved from", () => {
+    expect(
+      subagentRoutingLine(
+        {
+          ...decision,
+          reroutedFrom: {
+            providerInstanceId: ProviderInstanceId.make("codex"),
+            model: "gpt-5.6-sol",
+            reason: "usage_limit",
+          },
+        },
+        providers,
+      ),
+    ).toBe("Review · Moved from Codex gpt-5.6-sol after a usage limit");
+  });
+
+  it("shows nothing for an agent given an explicit model", () => {
+    expect(subagentRoutingLine(undefined, providers)).toBeNull();
   });
 });

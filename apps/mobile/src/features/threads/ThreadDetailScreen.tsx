@@ -16,7 +16,7 @@ import { parseThreadKey, threadKey } from "@drgloo/client-runtime/state/entities
 import { createThreadVisitTracker } from "@drgloo/client-runtime/state/thread-visits";
 import { useChildThreadInputs, useThreadReportedModelSelection } from "../../state/entities";
 import { UsageLimitRecoveryCard } from "./UsageLimitRecoveryCard";
-import { useFocusEffect, useNavigation } from "@react-navigation/native";
+import { StackActions, useFocusEffect, useNavigation } from "@react-navigation/native";
 import {
   effectiveSnoozed,
   threadWokeAt,
@@ -183,6 +183,11 @@ import { PendingApprovalCard } from "./PendingApprovalCard";
 import { ComposerErrorNotice } from "./ComposerErrorNotice";
 import { ManagedRuntimeModeNotice } from "./ManagedRuntimeModeNotice";
 import { FreshSessionNotice } from "./FreshSessionNotice";
+import { AutoRoutingBlockedNotice } from "./AutoRoutingBlockedNotice";
+import type { ExistingThreadSettingsRouteParams } from "./ThreadSettingsSheet";
+import { isThreadInAuto } from "@drgloo/client-runtime/auto-mode";
+import { openSettings } from "../settings/settings-navigation";
+import { useThreadAutoRoutingBlocked } from "../../state/use-thread-detail";
 import { ComposerUsageLimits } from "./ComposerUsageLimits";
 import { PendingUserInputCard } from "./PendingUserInputCard";
 import { ProviderSubagentBar } from "./ProviderSubagentBar";
@@ -430,6 +435,10 @@ function ThreadDetailBody(
   const openInspector = useOpenThreadInspector();
   const { session: voiceInputSession } = useGlobalVoiceInput();
   const reportedModelSelection = useThreadReportedModelSelection(props.selectedThreadDetailRef);
+  const autoRoutingBlocked = useThreadAutoRoutingBlocked(
+    props.selectedThreadDetailRef,
+    props.selectedThread.latestRun?.runId,
+  );
   const deviceState = useEnvironmentQuery(
     deviceEnvironment.state({ environmentId: props.environmentId, input: {} }),
   );
@@ -1756,6 +1765,28 @@ function ThreadDetailBody(
                         canOperateThread={props.canOperateThread}
                       />
                     )}
+                    {autoRoutingBlocked &&
+                    props.canOperateThread &&
+                    isThreadInAuto(props.selectedThread) ? (
+                      <AutoRoutingBlockedNotice
+                        blocked={autoRoutingBlocked}
+                        providers={props.serverConfig?.providers ?? []}
+                        onChooseModel={() => {
+                          Keyboard.dismiss();
+                          navigation.dispatch(
+                            StackActions.push("ThreadSettingsSheet", {
+                              environmentId: props.environmentId,
+                              threadId: props.selectedThread.id,
+                              draftKey: props.composerDraftKey ?? selectedThreadKey,
+                            } satisfies ExistingThreadSettingsRouteParams),
+                          );
+                        }}
+                        onOpenProviderSettings={() => {
+                          Keyboard.dismiss();
+                          openSettings(navigation, "SettingsProviderAccounts");
+                        }}
+                      />
+                    ) : null}
                     {freshSessionAvailable ? (
                       <FreshSessionNotice threadKey={selectedThreadKey} />
                     ) : null}
@@ -1923,6 +1954,7 @@ function ThreadDetailBody(
                     <>
                       <ThreadComposer
                         isDraft={Boolean(props.draftMode)}
+                        autoRoutingBlocked={autoRoutingBlocked !== null}
                         canOperateThread={props.canOperateThread}
                         reportedModelSelection={reportedModelSelection}
                         editorRef={composerEditorRef}

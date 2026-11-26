@@ -1,3 +1,4 @@
+import { AUTO_MODEL_ROUTING, previewAutoLeadRoute } from "@drgloo/client-runtime/auto-mode";
 import { managedRuntimeModeDenial } from "@drgloo/client-runtime/contract-labels";
 import {
   DEFAULT_SERVER_SETTINGS,
@@ -26,6 +27,7 @@ import { TraitsPicker } from "../chat/TraitsPicker";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { toastManager } from "../ui/toast";
 import { Switch } from "../ui/switch";
+import { AutoModeSettingsRows } from "./AutoModeSettings";
 import { resolveDefaultModelSettingsPresentation } from "./ProjectDefaultsSettings.logic";
 import type { ProjectSettingsCategory } from "./ProjectSettingsPanel";
 import { useSearchableSetting } from "./settingsSearch";
@@ -85,14 +87,34 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
     selection?.model,
   );
   const activeEntry = entries.find((entry) => entry.instanceId === selection?.instanceId);
-  const mixedModel = defaultModelSelectionsAreMixed(
-    clientSettings,
-    targets.map((candidate) => ({
-      projectId: candidate.projectId,
-      settings: candidate.settings,
-      providers: providersByEnvironment.get(candidate.environmentId) ?? EMPTY_SERVER_PROVIDERS,
-    })),
-  );
+  // An older host drops `defaultModelRouting`, so Auto is offered only where every target has it.
+  const autoSupported =
+    targets.length > 0 &&
+    targets.every(
+      (candidate) =>
+        environments.find((environment) => environment.environmentId === candidate.environmentId)
+          ?.serverConfig?.autoMode === true,
+    );
+  const routingDiffers = useScopedSettingsMixed(["defaultModelRouting"]);
+  const mixedRouting = autoSupported && routingDiffers;
+  const defaultInAuto =
+    autoSupported && !mixedRouting && settings.defaultModelRouting?.mode === "auto";
+  const autoPreview = previewAutoLeadRoute({
+    providers,
+    settings,
+    projectId: target?.projectId ?? null,
+    routing: settings.defaultModelRouting,
+  });
+  const mixedModel =
+    mixedRouting ||
+    defaultModelSelectionsAreMixed(
+      clientSettings,
+      targets.map((candidate) => ({
+        projectId: candidate.projectId,
+        settings: candidate.settings,
+        providers: providersByEnvironment.get(candidate.environmentId) ?? EMPTY_SERVER_PROVIDERS,
+      })),
+    );
   const automaticModel =
     targets.length > 0 &&
     targets.every((candidate) => candidate.settings.defaultModelSelection === null);
@@ -111,7 +133,7 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
   const mixedAutoPull = useScopedSettingsMixed(["defaultAutoPull"]);
   const mixedAgentCredits = useScopedSettingsMixed(["removeAgentCreditsOnMerge"]);
   const mixedMergeMethod = useScopedSettingsMixed(["pullRequestMergeMethod"]);
-  const modelSource = useScopedSettingSource(["defaultModelSelection"]);
+  const modelSource = useScopedSettingSource(["defaultModelSelection", "defaultModelRouting"]);
   const isProjectScope = scope.kind === "project" || scope.kind === "checkout";
   const unavailable = connectedEnvironments.length === 0;
   const effective = target
@@ -133,13 +155,16 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
       });
       return;
     }
-    updateSettings({ defaultModelSelection: value });
+    updateSettings({
+      defaultModelSelection: value,
+      ...(defaultInAuto || (mixedRouting && value !== null) ? { defaultModelRouting: null } : {}),
+    });
   };
 
   const modelRow = (
     <SettingsRow
       serverScoped
-      settingKeys={["defaultModelSelection"]}
+      settingKeys={["defaultModelSelection", "defaultModelRouting"]}
       mixed={mixedModel}
       id="default-model"
       title={gt("Model")}
@@ -147,23 +172,28 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
         isProjectScope
           ? gt("Model for new threads in this project.")
           : !unavailable && modelSource !== "project" && automaticModel
-            ? gt("Default model for new threads, selected automatically. Projects can override it.")
+            ? gt("Default model for new threads: the provider default. Projects can override it.")
             : gt("Default model for new threads. Projects can override it.")
       }
       status={
         mixedModel
           ? automaticModel
             ? gt(
-                "Automatic defaults differ. Select one environment or choose a shared model to edit effort.",
+                "Provider defaults differ. Select one environment or choose a shared model to edit effort.",
               )
             : gt("Defaults differ. Select one environment or choose a shared model to edit effort.")
           : (presentation.providerNote ?? effortDisabledReason)
       }
       resetAction={
-        settings.defaultModelSelection !== null ? (
+        settings.defaultModelSelection !== null || settings.defaultModelRouting !== null ? (
           <SettingResetButton
             ariaLabel={gt("Reset default model to default")}
-            onClick={() => setModel(null)}
+            onClick={() =>
+              updateSettings({
+                defaultModelSelection: null,
+                ...(settings.defaultModelRouting !== null ? { defaultModelRouting: null } : {}),
+              })
+            }
           />
         ) : null
       }
@@ -181,8 +211,23 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
               {...(mixedModel
                 ? {
                     triggerLabel: automaticModel
-                      ? gt("Automatic (mixed)")
+                      ? gt("Provider default (mixed)")
                       : gt("Mixed", { $context: "values differ across targets" }),
+                  }
+                : {})}
+              {...(autoSupported
+                ? {
+                    auto: {
+                      selected: defaultInAuto,
+                      model:
+                        autoPreview.status === "selected"
+                          ? {
+                              instanceId: autoPreview.selection.instanceId,
+                              model: autoPreview.selection.model,
+                            }
+                          : null,
+                      onSelect: () => updateSettings({ defaultModelRouting: AUTO_MODEL_ROUTING }),
+                    },
                   }
                 : {})}
               getModelDisabledReason={modelDisabledReason}
@@ -197,7 +242,11 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
                 setModel(pickModelSelection(mixedModel ? null : selection, instanceId, model))
               }
             />
-            {!mixedModel && !presentation.providerNote && !effortDisabledReason && activeEntry ? (
+            {!mixedModel &&
+            !defaultInAuto &&
+            !presentation.providerNote &&
+            !effortDisabledReason &&
+            activeEntry ? (
               <TraitsPicker
                 provider={activeEntry.driverKind}
                 models={activeEntry.models}
@@ -358,12 +407,14 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
       {category === "project" ? (
         <>
           {modelRow}
+          {autoSupported ? <AutoModeSettingsRows entries={entries} /> : null}
           {fallbackRow}
           {workspaceRow}
         </>
       ) : category === "general" ? (
         <>
           {modelRow}
+          {autoSupported ? <AutoModeSettingsRows entries={entries} /> : null}
           {fallbackRow}
           <SettingsRow
             serverScoped

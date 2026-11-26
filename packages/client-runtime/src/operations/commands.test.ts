@@ -49,6 +49,7 @@ import {
   promoteQueuedRun,
   revertThreadCheckpoint,
   resumeThreadQueue,
+  setThreadModelRouting,
   startThreadTurn,
 } from "./commands.ts";
 
@@ -186,6 +187,34 @@ describe("V2 environment commands", () => {
     }).pipe(Effect.provide(layerTestRandom)),
   );
 
+  it.effect("sets and clears Auto routing on a thread", () =>
+    Effect.gen(function* () {
+      const commands: OrchestrationV2Command[] = [];
+      const supervisor = yield* makeSupervisor({ commands, projects: [] });
+      const threadId = ThreadId.make("thread-1");
+      for (const [commandId, modelRouting] of [
+        ["enter-auto", { mode: "auto" as const, policy: "quality" as const }],
+        ["leave-auto", null],
+      ] as const) {
+        yield* setThreadModelRouting({
+          commandId: CommandId.make(commandId),
+          threadId,
+          modelRouting,
+        }).pipe(Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor));
+      }
+
+      expect(commands).toEqual([
+        {
+          type: "thread.model-routing.set",
+          commandId: "enter-auto",
+          threadId,
+          modelRouting: { mode: "auto", policy: "quality" },
+        },
+        { type: "thread.model-routing.set", commandId: "leave-auto", threadId, modelRouting: null },
+      ]);
+    }).pipe(Effect.provide(layerTestRandom)),
+  );
+
   it.effect("resolves run ordinal zero to the persisted thread-start checkpoint", () =>
     Effect.gen(function* () {
       const scopeId = CheckpointScopeId.make("checkpoint-scope-root");
@@ -305,6 +334,40 @@ describe("V2 environment commands", () => {
           branch: "feature",
         },
       });
+    }).pipe(Effect.provide(layerTestRandom)),
+  );
+
+  it.effect("launches a new Auto draft with its routing flag and a manual one without", () =>
+    Effect.gen(function* () {
+      const launches: OrchestrationV2ThreadLaunchInput[] = [];
+      const supervisor = yield* makeSupervisor({ commands: [], projects: [], launches });
+      const launch = (name: string, modelRouting?: { readonly mode: "auto" }) =>
+        startThreadTurn({
+          commandId: CommandId.make(`launch-${name}`),
+          threadId: v2ThreadId,
+          message: { messageId: MessageId.make(name), role: "user", text: "hi", attachments: [] },
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          bootstrap: {
+            createThread: {
+              projectId: ProjectId.make("project-1"),
+              title: "Thread",
+              modelSelection: v2Projection.thread.modelSelection,
+              ...(modelRouting ? { modelRouting } : {}),
+              runtimeMode: "full-access",
+              interactionMode: "default",
+              branch: null,
+              worktreePath: null,
+              createdAt: "2026-06-20T00:00:00.000Z",
+            },
+          },
+        }).pipe(Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor));
+
+      yield* launch("auto", { mode: "auto" });
+      yield* launch("manual");
+
+      expect(launches[0]?.modelRouting).toEqual({ mode: "auto" });
+      expect(launches[1]).not.toHaveProperty("modelRouting");
     }).pipe(Effect.provide(layerTestRandom)),
   );
 

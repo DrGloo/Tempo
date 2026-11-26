@@ -3,6 +3,7 @@ import type {
   EnvironmentId,
   ThreadId,
   ProjectId,
+  ModelRouting,
   ModelSelection,
   RuntimeMode,
   ProviderInteractionMode,
@@ -18,6 +19,7 @@ export function draftThreadShell(
     readonly threadId: ThreadId;
     readonly projectId: ProjectId;
     readonly modelSelection: ModelSelection;
+    readonly modelRouting?: ModelRouting | null;
     readonly runtimeMode: RuntimeMode;
     readonly interactionMode: ProviderInteractionMode;
     readonly branch: string | null;
@@ -33,6 +35,7 @@ export function draftThreadShell(
     title: resolve(msg("New thread")),
     providerInstanceId: input.modelSelection.instanceId,
     modelSelection: input.modelSelection,
+    ...(input.modelRouting ? { modelRouting: input.modelRouting } : {}),
     runtimeMode: input.runtimeMode,
     interactionMode: input.interactionMode,
     branch: input.branch,

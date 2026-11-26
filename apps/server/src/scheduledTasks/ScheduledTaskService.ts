@@ -1,4 +1,5 @@
 import {
+  type AutoRouteBlockedResult,
   CommandId,
   MessageId,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
@@ -171,6 +172,12 @@ const decodeWorkspaceStrategyJson = Schema.decodeUnknownEffect(
 const decodeModelSelectionJson = Schema.decodeUnknownEffect(
   Schema.fromJsonString(ScheduledTask.fields.modelSelection),
 );
+const decodeModelRoutingJson = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(ScheduledTask.fields.modelRouting),
+);
+const decodeRoutingBlockedJson = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(ScheduledTask.fields.lastRunRoutingBlocked),
+);
 const HeadersJson = Schema.fromJsonString(Schema.Record(Schema.String, Schema.String));
 const MissingFieldsJson = Schema.fromJsonString(Schema.Array(Schema.String));
 const decodeHeadersJson = Schema.decodeUnknownOption(HeadersJson);
@@ -202,6 +209,7 @@ interface ScheduledTaskRow {
   readonly thread_mode: string;
   readonly workspace_strategy_json: string;
   readonly model_selection_json: string;
+  readonly model_routing_json: string | null;
   readonly runtime_mode: string;
   readonly interaction_mode: string;
   readonly created_by: string;
@@ -212,6 +220,7 @@ interface ScheduledTaskRow {
   readonly last_run_at: string | null;
   readonly last_run_status: string;
   readonly last_run_error: string | null;
+  readonly last_run_routing_blocked_json: string | null;
   readonly run_count: number;
   readonly webhook_token: string | null;
   readonly webhook_secret: string | null;
@@ -381,6 +390,14 @@ const decodeRow = Effect.fnUntraced(
     const webhook = schedule.type === "webhook" ? webhookEndpoint(row) : undefined;
     const workspaceStrategy = yield* decodeWorkspaceStrategyJson(row.workspace_strategy_json);
     const modelSelection = yield* decodeModelSelectionJson(row.model_selection_json);
+    const modelRouting =
+      row.model_routing_json === null
+        ? undefined
+        : yield* decodeModelRoutingJson(row.model_routing_json);
+    const lastRunRoutingBlocked =
+      row.last_run_routing_blocked_json === null || row.last_run_status !== "failed"
+        ? undefined
+        : yield* decodeRoutingBlockedJson(row.last_run_routing_blocked_json);
     return yield* decodeTask({
       id: row.task_id,
       title: row.title,
@@ -392,6 +409,7 @@ const decodeRow = Effect.fnUntraced(
       threadMode: row.thread_mode,
       workspaceStrategy,
       modelSelection,
+      ...(modelRouting === undefined ? {} : { modelRouting }),
       runtimeMode: row.runtime_mode,
       interactionMode: row.interaction_mode,
       createdBy: row.created_by,
@@ -402,6 +420,7 @@ const decodeRow = Effect.fnUntraced(
       lastRunAt: row.last_run_at,
       lastRunStatus: row.last_run_status,
       lastRunError: row.last_run_error,
+      ...(lastRunRoutingBlocked === undefined ? {} : { lastRunRoutingBlocked }),
       runCount: row.run_count,
       ...(webhook === undefined ? {} : { webhook }),
     });
@@ -515,6 +534,7 @@ export const layer = Layer.effect(
         thread_mode,
         workspace_strategy_json,
         model_selection_json,
+        model_routing_json,
         runtime_mode,
         interaction_mode,
         created_by,
@@ -525,6 +545,7 @@ export const layer = Layer.effect(
         last_run_at,
         last_run_status,
         last_run_error,
+        last_run_routing_blocked_json,
         run_count,
         webhook_token,
         webhook_secret
@@ -554,6 +575,7 @@ export const layer = Layer.effect(
         thread_mode,
         workspace_strategy_json,
         model_selection_json,
+        model_routing_json,
         runtime_mode,
         interaction_mode,
         created_by,
@@ -564,6 +586,7 @@ export const layer = Layer.effect(
         last_run_at,
         last_run_status,
         last_run_error,
+        last_run_routing_blocked_json,
         run_count,
         webhook_token,
         webhook_secret
@@ -634,6 +657,7 @@ export const layer = Layer.effect(
           thread_mode,
           workspace_strategy_json,
           model_selection_json,
+          model_routing_json,
           runtime_mode,
           interaction_mode,
           created_by,
@@ -659,6 +683,7 @@ export const layer = Layer.effect(
           ${scheduledTaskThreadMode(task)},
           ${JSON.stringify(task.workspaceStrategy)},
           ${JSON.stringify(task.modelSelection)},
+          ${task.modelRouting === undefined ? null : JSON.stringify(task.modelRouting)},
           ${task.runtimeMode},
           ${task.interactionMode},
           ${task.createdBy},
@@ -691,6 +716,7 @@ export const layer = Layer.effect(
           thread_mode = excluded.thread_mode,
           workspace_strategy_json = excluded.workspace_strategy_json,
           model_selection_json = excluded.model_selection_json,
+          model_routing_json = excluded.model_routing_json,
           runtime_mode = excluded.runtime_mode,
           interaction_mode = excluded.interaction_mode,
           creation_source = excluded.creation_source,
@@ -749,7 +775,8 @@ export const layer = Layer.effect(
             last_run_at = ${startedAtIso},
             last_run_webhook_delivery_id = ${webhookDeliveryId ?? null},
             last_run_status = 'running',
-            last_run_error = NULL
+            last_run_error = NULL,
+            last_run_routing_blocked_json = NULL
         WHERE task_id = ${id}
         RETURNING task_id
       `.pipe(
@@ -767,6 +794,7 @@ export const layer = Layer.effect(
       readonly nextRunAtIso: string | null;
       readonly status: "succeeded" | "failed";
       readonly error: string | null;
+      readonly routingBlocked: AutoRouteBlockedResult | undefined;
       readonly startedAtIso: string;
     }) =>
       sql`
@@ -775,6 +803,9 @@ export const layer = Layer.effect(
             next_run_at = ${input.nextRunAtIso},
             last_run_status = ${input.status},
             last_run_error = ${input.error},
+            last_run_routing_blocked_json = ${
+              input.routingBlocked === undefined ? null : JSON.stringify(input.routingBlocked)
+            },
             run_count = run_count + 1
         WHERE task_id = ${input.id}
           AND last_run_status = 'running'
@@ -1093,6 +1124,9 @@ export const layer = Layer.effect(
                     projectId: active.projectId,
                     title: active.title,
                     modelSelection: active.modelSelection,
+                    ...(active.modelRouting === undefined
+                      ? {}
+                      : { modelRouting: active.modelRouting }),
                     runtimeMode: active.runtimeMode,
                     interactionMode: active.interactionMode,
                     workspaceStrategy: active.workspaceStrategy,
@@ -1106,32 +1140,52 @@ export const layer = Layer.effect(
                     creationSource: active.creationSource,
                   })
                   .pipe(
-                    Effect.map((launched) => launched.threadId),
-                    Effect.tap((threadId) =>
-                      threadMode === "new_thread" ? Effect.void : bindThread(active, threadId),
+                    Effect.tap((launched) =>
+                      threadMode === "new_thread"
+                        ? Effect.void
+                        : bindThread(active, launched.threadId),
                     ),
+                    Effect.map((launched) => ({
+                      threadId: launched.threadId,
+                      routingBlocked:
+                        active.modelRouting === undefined
+                          ? undefined
+                          : launched.projection.runs.find((run) => run.userMessageId === messageId)
+                              ?.routingBlocked,
+                    })),
                   ),
               )
             : yield* Effect.exit(
                 // The stored selection only seeds fresh threads. A bound run
                 // follows the thread's current provider, so it passes none.
                 sendBound(ThreadId.make(active.threadId), active.projectId, 2).pipe(
-                  Effect.as(ThreadId.make(active.threadId)),
+                  Effect.map((sent) => ({
+                    threadId: ThreadId.make(active.threadId!),
+                    routingBlocked: sent.run.routingBlocked,
+                  })),
                 ),
               );
 
-        const runSucceeded = result._tag === "Success";
+        // A run Auto could not route started nothing; the task records why, and the next run
+        // routes again.
+        const routingBlocked = result._tag === "Success" ? result.value.routingBlocked : undefined;
+        const runSucceeded = result._tag === "Success" && routingBlocked === undefined;
         if (webhook !== undefined && runSucceeded) yield* Ref.set(webhook.dispatched, true);
         const completedAt = yield* localNow;
         const lastRunStatus = runSucceeded ? ("succeeded" as const) : ("failed" as const);
-        const lastRunError = runSucceeded ? null : dispatchErrorMessage(result.cause);
-        const threadId = runSucceeded ? result.value : null;
+        const lastRunError =
+          result._tag === "Failure"
+            ? dispatchErrorMessage(result.cause)
+            : routingBlocked === undefined
+              ? null
+              : "Auto found no usable model for this run. The thread shows why.";
+        const threadId = runSucceeded ? result.value.threadId : null;
         // One transaction, so an edit cannot land between reading the schedule and
         // writing the next run computed from it.
         const record = Effect.gen(function* () {
           const [row] = yield* getRows(task.id);
           const current = row === undefined ? null : yield* decodeRow(row);
-          const scheduleSource = current ?? task;
+          const { lastRunRoutingBlocked: _previous, ...scheduleSource } = current ?? task;
           const completed: ScheduledTask = {
             ...scheduleSource,
             updatedAt: iso(completedAt),
@@ -1143,6 +1197,7 @@ export const layer = Layer.effect(
             ),
             lastRunStatus,
             lastRunError,
+            ...(routingBlocked === undefined ? {} : { lastRunRoutingBlocked: routingBlocked }),
             runCount: scheduleSource.runCount + 1,
           };
           if (current === null) return { recorded: completed, written: false };
@@ -1155,6 +1210,7 @@ export const layer = Layer.effect(
             nextRunAtIso: completed.nextRunAt,
             status: lastRunStatus,
             error: lastRunError,
+            routingBlocked,
             startedAtIso,
           });
           let written = false;
@@ -1258,7 +1314,10 @@ export const layer = Layer.effect(
                     THEN 'failed' ELSE last_run_status END,
                   last_run_error = CASE
                     WHEN last_run_status IS ${task.lastRunStatus} AND last_run_error IS ${task.lastRunError}
-                    THEN ${runError} ELSE last_run_error END`
+                    THEN ${runError} ELSE last_run_error END,
+                  last_run_routing_blocked_json = CASE
+                    WHEN last_run_status IS ${task.lastRunStatus} AND last_run_error IS ${task.lastRunError}
+                    THEN NULL ELSE last_run_routing_blocked_json END`
             }
         WHERE task_id = ${task.id}
           AND next_run_at IS ${task.nextRunAt}
@@ -1558,6 +1617,10 @@ export const layer = Layer.effect(
         isSameSchedule(existingTask.schedule, schedule);
       if (!scheduleUnchanged)
         yield* requireFutureOnce({ enabled: input.enabled, schedule }, now, id);
+      const modelRouting =
+        input.modelRouting === undefined
+          ? existingTask?.modelRouting
+          : (input.modelRouting ?? undefined);
       const task: ScheduledTask = {
         id,
         title: input.title,
@@ -1569,6 +1632,8 @@ export const layer = Layer.effect(
         threadMode,
         workspaceStrategy,
         modelSelection: input.modelSelection,
+        // Omitted keeps the stored routing, so a client that predates Auto can re-save a task.
+        ...(modelRouting === undefined ? {} : { modelRouting }),
         runtimeMode: input.runtimeMode,
         interactionMode: input.interactionMode,
         createdBy: existingTask?.createdBy ?? input.createdBy ?? "user",

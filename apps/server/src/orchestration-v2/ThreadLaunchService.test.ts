@@ -167,7 +167,11 @@ function makeHarness(options: HarnessOptions = {}) {
   const layerOrchestrator = ProviderReplayHarness.layerWithRegistry(
     { name: "thread-launch" },
     layerRegistry,
-    { databaseLayer: layerDatabase, runEffectWorker: false },
+    {
+      databaseLayer: layerDatabase,
+      runEffectWorker: false,
+      providers: Effect.succeed(options.providers ?? []),
+    },
   );
   const layerServerSettings = ServerSettings.layerTest(options.serverSettings);
   const layerReceipts = CommandReceiptStore.layer.pipe(Layer.provide(layerDatabase));
@@ -596,6 +600,374 @@ it.effect("runs a thread-bound automation on the provider the thread uses now", 
     const run = projection.runs.find((item) => item.id === message?.runId);
     assert.deepStrictEqual(run?.modelSelection, claudeModelSelection);
     assert.deepStrictEqual(projection.thread.modelSelection, claudeModelSelection);
+  }).pipe(Effect.provide(Layer.mergeAll(harness.layer, layerScheduledTasks)));
+});
+
+const connectedProvider = (
+  selection: { readonly instanceId: ProviderInstanceId; readonly model: string },
+  tier: "frontier" | "standard",
+  extra: Partial<ServerProvider> = {},
+): ServerProvider =>
+  ({
+    instanceId: selection.instanceId,
+    driver: ProviderDriverKind.make(selection.instanceId),
+    enabled: true,
+    installed: true,
+    version: null,
+    status: "ready",
+    auth: { status: "authenticated" },
+    checkedAt: "2026-11-25T00:00:00.000Z",
+    models: [
+      { slug: selection.model, name: selection.model, isCustom: false, capabilities: null, tier },
+    ],
+    slashCommands: [],
+    skills: [],
+    ...extra,
+  }) as ServerProvider;
+const autoProviders = [
+  connectedProvider(modelSelection, "standard"),
+  connectedProvider(claudeModelSelection, "frontier"),
+];
+
+it.effect("an Auto launch runs its first message on the model the server routes to", () => {
+  const harness = makeHarness({ adapters: [adapter, claudeAdapter], providers: autoProviders });
+  return Effect.gen(function* () {
+    const launches = yield* ThreadLaunch.ThreadLaunchService;
+    const launched = yield* launches.launch({
+      ...launchInput({ command: "command:auto", thread: "thread:auto", message: "Plan it" }),
+      modelRouting: { mode: "auto" },
+    });
+    const run = launched.projection.runs.find(
+      (candidate) => candidate.userMessageId === MessageId.make("Plan it:id"),
+    );
+    assert.deepStrictEqual(launched.projection.thread.modelRouting, { mode: "auto" });
+    assert.deepStrictEqual(launched.projection.thread.modelSelection, claudeModelSelection);
+    assert.deepStrictEqual(run?.modelSelection, claudeModelSelection);
+    assert.equal(run?.routing?.role, "lead");
+  }).pipe(Effect.provide(harness.layer));
+});
+
+it.effect("an Auto launch whose preview instance is disabled starts on the routed one", () => {
+  const harness = makeHarness({
+    adapters: [adapter, claudeAdapter],
+    providers: autoProviders,
+    serverSettings: {
+      projectSettingsOverrides: {
+        [projectId]: { providerInstances: { [modelSelection.instanceId]: { enabled: false } } },
+      },
+    },
+  });
+  return Effect.gen(function* () {
+    const launches = yield* ThreadLaunch.ThreadLaunchService;
+    const launched = yield* launches.launch({
+      ...launchInput({
+        command: "command:auto-disabled",
+        thread: "thread:auto-disabled",
+        message: "Plan it",
+      }),
+      modelRouting: { mode: "auto" },
+    });
+    const run = launched.projection.runs[0];
+    assert.deepStrictEqual(run?.modelSelection, claudeModelSelection);
+    assert.equal(run?.routing?.role, "lead");
+  }).pipe(Effect.provide(harness.layer));
+});
+
+it.effect("a blocked Auto launch still prepares its worktree for the send that routes", () => {
+  const providers: Array<ServerProvider> = [
+    connectedProvider(claudeModelSelection, "frontier", { auth: { status: "unauthenticated" } }),
+  ];
+  const harness = makeHarness({ adapters: [adapter, claudeAdapter], providers });
+  return Effect.gen(function* () {
+    const launches = yield* ThreadLaunch.ThreadLaunchService;
+    const threads = yield* ThreadManagement.ThreadManagementService;
+    const launched = yield* launches.launch({
+      ...launchInput({
+        command: "command:auto-blocked-worktree",
+        thread: "thread:auto-blocked-worktree",
+        message: "Plan it",
+        workspace: { type: "worktree", baseRef: "main" },
+      }),
+      modelRouting: { mode: "auto" },
+    });
+    assert.isDefined(launched.projection.runs[0]?.routingBlocked);
+    yield* threads.streamStoredEventsFrom({ threadId: launched.threadId }).pipe(
+      Stream.filter(
+        (stored) =>
+          stored.event.type.startsWith("thread.") &&
+          (stored.event.payload as { readonly worktreePath?: string | null }).worktreePath ===
+            "/repo-worktrees/feature",
+      ),
+      Stream.runHead,
+    );
+    assert.equal(harness.createWorktree.mock.calls.length, 1);
+
+    providers.splice(0, providers.length, ...autoProviders);
+    const sent = yield* threads.sendToThread({
+      projectId,
+      commandId: CommandId.make("command:auto-blocked-worktree:retry"),
+      threadId: launched.threadId,
+      messageId: MessageId.make("message:auto-blocked-worktree:retry"),
+      text: "Plan it",
+      attachments: [],
+      mode: "queue",
+      createdBy: "user",
+      creationSource: "web",
+    });
+    assert.equal(sent.run.routing?.role, "lead");
+    const projection = yield* threads.getThreadProjection(launched.threadId);
+    assert.equal(projection.thread.worktreePath, "/repo-worktrees/feature");
+    assert.equal(harness.createWorktree.mock.calls.length, 1);
+  }).pipe(Effect.provide(harness.layer));
+});
+
+it.effect("a send during a blocked Auto launch's worktree setup waits for the worktree", () => {
+  const providers: Array<ServerProvider> = [
+    connectedProvider(claudeModelSelection, "frontier", { auth: { status: "unauthenticated" } }),
+  ];
+  let openGate = () => {};
+  const gate = new Promise<void>((resolve) => {
+    openGate = resolve;
+  });
+  const harness = makeHarness({
+    adapters: [adapter, claudeAdapter],
+    providers,
+    createWorktree: (input) =>
+      Effect.promise(() => gate).pipe(
+        Effect.as({
+          worktree: { path: "/repo-worktrees/feature", refName: input.newRefName, headSha: "abc" },
+        } as never),
+      ),
+  });
+  return Effect.gen(function* () {
+    const launches = yield* ThreadLaunch.ThreadLaunchService;
+    const threads = yield* ThreadManagement.ThreadManagementService;
+    const launched = yield* launches.launch({
+      ...launchInput({
+        command: "command:auto-blocked-setup",
+        thread: "thread:auto-blocked-setup",
+        message: "Plan it",
+        workspace: { type: "worktree", baseRef: "main" },
+      }),
+      modelRouting: { mode: "auto" },
+    });
+    assert.equal(launched.projection.runs[0]?.workspacePreparation?.type, "worktree");
+
+    providers.splice(0, providers.length, ...autoProviders);
+    const sent = yield* threads.sendToThread({
+      projectId,
+      commandId: CommandId.make("command:auto-blocked-setup:retry"),
+      threadId: launched.threadId,
+      messageId: MessageId.make("message:auto-blocked-setup:retry"),
+      text: "Plan it",
+      attachments: [],
+      mode: "queue",
+      createdBy: "user",
+      creationSource: "web",
+    });
+    assert.equal(sent.run.status, "queued");
+    assert.equal(sent.run.routing?.role, "lead");
+
+    openGate();
+    yield* threads.streamStoredEventsFrom({ threadId: launched.threadId }).pipe(
+      Stream.filter(
+        (stored) =>
+          stored.event.type === "run.updated" &&
+          stored.event.payload.id === sent.run.id &&
+          stored.event.payload.status !== "queued",
+      ),
+      Stream.runHead,
+    );
+    const projection = yield* threads.getThreadProjection(launched.threadId);
+    assert.equal(projection.thread.worktreePath, "/repo-worktrees/feature");
+  }).pipe(Effect.provide(harness.layer));
+});
+
+it.effect("a failed worktree setup after a blocked Auto launch restarts for a queued send", () => {
+  const providers: Array<ServerProvider> = [
+    connectedProvider(claudeModelSelection, "frontier", { auth: { status: "unauthenticated" } }),
+  ];
+  let attempts = 0;
+  const harness = makeHarness({
+    adapters: [adapter, claudeAdapter],
+    providers,
+    createWorktree: (input) =>
+      ++attempts === 1
+        ? Effect.fail(
+            new GitCommandError({
+              operation: "GitWorkflowService.createWorktree",
+              command: "worktree add",
+              cwd: input.cwd,
+              detail: "disk full",
+            }),
+          )
+        : Effect.succeed({
+            worktree: {
+              path: "/repo-worktrees/feature",
+              refName: input.newRefName,
+              headSha: "abc",
+            },
+          } as never),
+  });
+  return Effect.gen(function* () {
+    const launches = yield* ThreadLaunch.ThreadLaunchService;
+    const threads = yield* ThreadManagement.ThreadManagementService;
+    const tracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
+    const launched = yield* launches.launch({
+      ...launchInput({
+        command: "command:auto-blocked-failed",
+        thread: "thread:auto-blocked-failed",
+        message: "Plan it",
+        workspace: { type: "worktree", baseRef: "main" },
+      }),
+      modelRouting: { mode: "auto" },
+    });
+    yield* tracker.stream(launched.threadId).pipe(
+      Stream.filter((snapshot) => snapshot?.phase === "failed"),
+      Stream.runHead,
+    );
+
+    providers.splice(0, providers.length, ...autoProviders);
+    const commandId = CommandId.make("command:auto-blocked-failed:retry");
+    const sent = yield* threads.sendToThread({
+      projectId,
+      commandId,
+      threadId: launched.threadId,
+      messageId: MessageId.make("message:auto-blocked-failed:retry"),
+      text: "Plan it",
+      attachments: [],
+      mode: "queue",
+      createdBy: "user",
+      creationSource: "web",
+    });
+    assert.equal(sent.run.status, "queued");
+
+    yield* launches.resumeBlockedWorkspace({ commandId, threadId: launched.threadId });
+    yield* threads.streamStoredEventsFrom({ threadId: launched.threadId }).pipe(
+      Stream.filter(
+        (stored) =>
+          stored.event.type === "run.updated" &&
+          stored.event.payload.id === sent.run.id &&
+          stored.event.payload.status !== "queued",
+      ),
+      Stream.runHead,
+    );
+    const projection = yield* threads.getThreadProjection(launched.threadId);
+    assert.equal(projection.thread.worktreePath, "/repo-worktrees/feature");
+    assert.equal(attempts, 2);
+  }).pipe(Effect.provide(harness.layer));
+});
+
+it.effect("a scheduled task in Auto keeps its routing and starts new threads in Auto", () => {
+  const providers: Array<ServerProvider> = [...autoProviders];
+  const harness = makeHarness({ adapters: [adapter, claudeAdapter], providers });
+  const layerScheduledTasks = ScheduledTasks.layer.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        harness.layer,
+        NodeCrypto.layer,
+        Scheduler.layer,
+        Layer.mock(SecretRequests.SecretRequests)({}),
+        ManagedPolicy.layerTest(),
+      ),
+    ),
+  );
+  return Effect.gen(function* () {
+    const tasks = yield* ScheduledTasks.ScheduledTaskService;
+    const threads = yield* ThreadManagement.ThreadManagementService;
+    const save = (modelRouting?: { readonly mode: "auto" } | null) =>
+      tasks.upsert({
+        id: ScheduledTaskId.make("scheduled-task:auto"),
+        title: "Nightly review",
+        prompt: "Review yesterday's changes.",
+        enabled: false,
+        schedule: { type: "interval", everyMs: 3_600_000 },
+        projectId,
+        workspaceStrategy: { type: "root" },
+        modelSelection,
+        ...(modelRouting === undefined ? {} : { modelRouting }),
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        createdBy: "user",
+        creationSource: "web",
+      });
+    const { task } = yield* save({ mode: "auto" });
+    assert.deepStrictEqual(task.modelRouting, { mode: "auto" });
+    // A client that predates Auto re-saves without the field and keeps it.
+    assert.deepStrictEqual((yield* save()).task.modelRouting, { mode: "auto" });
+
+    const result = yield* tasks.runNow({ id: task.id });
+    assert.equal(result.task.lastRunStatus, "succeeded");
+    const threadId = (yield* threads.listProjectThreads({
+      projectId,
+      includeSubagents: false,
+    })).find((thread) => thread.title === "Nightly review")?.id;
+    assert.isDefined(threadId);
+    const projection = yield* threads.getThreadProjection(threadId!);
+    const run = projection.runs.find((candidate) =>
+      projection.messages.some(
+        (message) => message.runId === candidate.id && message.scheduledTaskId === task.id,
+      ),
+    );
+    assert.deepStrictEqual(projection.thread.modelRouting, { mode: "auto" });
+    assert.deepStrictEqual(run?.modelSelection, claudeModelSelection);
+
+    // With nothing connected the run is refused, and the task says so.
+    providers.splice(
+      0,
+      providers.length,
+      ...autoProviders.map((entry) => ({
+        ...entry,
+        auth: { status: "unauthenticated" as const },
+      })),
+    );
+    yield* TestClock.adjust("1 second");
+    const blocked = yield* tasks.runNow({ id: task.id });
+    assert.equal(blocked.task.lastRunStatus, "failed");
+    assert.include(blocked.task.lastRunError ?? "", "Auto found no usable model");
+    assert.deepEqual(
+      blocked.task.lastRunRoutingBlocked?.filtered.map((entry) => entry.reason),
+      ["unauthenticated", "unauthenticated"],
+    );
+    assert.deepEqual(
+      (yield* tasks.list()).tasks.find((entry) => entry.id === task.id)?.lastRunRoutingBlocked,
+      blocked.task.lastRunRoutingBlocked,
+    );
+
+    // A task bound to the thread its first run created routes again on each run until it can.
+    const bound = yield* tasks.upsert({
+      id: ScheduledTaskId.make("scheduled-task:auto-bound"),
+      title: "Bound review",
+      prompt: "Review again.",
+      enabled: false,
+      schedule: { type: "interval", everyMs: 3_600_000 },
+      projectId,
+      threadMode: "continue",
+      workspaceStrategy: { type: "root" },
+      modelSelection,
+      modelRouting: { mode: "auto" },
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      createdBy: "user",
+      creationSource: "web",
+    });
+    const firstBound = yield* tasks.runNow({ id: bound.task.id });
+    assert.equal(firstBound.task.lastRunStatus, "failed");
+    assert.isNotNull(firstBound.task.threadId);
+    yield* TestClock.adjust("1 second");
+    const secondBound = yield* tasks.runNow({ id: bound.task.id });
+    assert.equal(secondBound.task.lastRunStatus, "failed");
+    assert.equal(secondBound.task.lastRunRoutingBlocked?.status, "blocked");
+
+    providers.splice(0, providers.length, ...autoProviders);
+    yield* TestClock.adjust("1 second");
+    const recovered = yield* tasks.runNow({ id: bound.task.id });
+    assert.equal(recovered.task.lastRunStatus, "succeeded");
+    assert.isUndefined(recovered.task.lastRunRoutingBlocked);
+    const boundThread = yield* threads.getThreadProjection(ThreadId.make(recovered.task.threadId!));
+    assert.deepEqual(boundThread.thread.modelSelection, claudeModelSelection);
+
+    assert.isUndefined((yield* save(null)).task.modelRouting);
   }).pipe(Effect.provide(Layer.mergeAll(harness.layer, layerScheduledTasks)));
 });
 
@@ -2726,9 +3098,9 @@ it.effect("creates a strong provider-thread mapping for an imported native sessi
 
 it.effect("shared intake preserves durable attachment bytes after a lost launch result", () => {
   const harness = makeHarness();
-  const layerFiles = ServerConfig.layerTest(process.cwd(), { prefix: "tempo-message-intake-" }).pipe(
-    Layer.provideMerge(DocumentText.layer.pipe(Layer.provideMerge(NodeServices.layer))),
-  );
+  const layerFiles = ServerConfig.layerTest(process.cwd(), {
+    prefix: "tempo-message-intake-",
+  }).pipe(Layer.provideMerge(DocumentText.layer.pipe(Layer.provideMerge(NodeServices.layer))));
   return Effect.gen(function* () {
     const config = yield* ServerConfig.ServerConfig;
     const fs = yield* FileSystem.FileSystem;
@@ -2790,6 +3162,7 @@ it.effect("shared intake preserves durable attachment bytes after a lost launch 
         isNonGitProject: launches.isNonGitProject,
         retryPreparation: launches.retryPreparation,
         prepareRun: launches.prepareRun,
+        resumeBlockedWorkspace: launches.resumeBlockedWorkspace,
       }),
       Effect.flip,
     );

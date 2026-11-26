@@ -3,6 +3,7 @@ import { errorDisplayMessage } from "@drgloo/client-runtime/errors";
 import {
   AuthOrchestrationOperateScope,
   type EnvironmentId,
+  type ModelRouting,
   type ModelSelection,
   type ThreadId,
 } from "@drgloo/contracts";
@@ -69,5 +70,31 @@ export function selectThreadModel(
         ),
       );
     }
+  });
+}
+
+/**
+ * Puts an existing thread in Auto or takes it out. Leaving keeps the model it was last resolved
+ * to; entering drops a model pick still waiting for a send, so the thread shows Auto at once.
+ */
+export function setThreadModelRouting(
+  ref: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId },
+  modelRouting: ModelRouting | null,
+): void {
+  if (!readEnvironmentScope(ref.environmentId, AuthOrchestrationOperateScope)) return;
+  const threadKey = scopedThreadKey(ref.environmentId, ref.threadId);
+  if (modelRouting !== null) updateComposerDraftSettings(threadKey, { modelSelection: undefined });
+  void runAtomCommand(
+    appAtomRegistry,
+    threadEnvironment.setModelRouting,
+    { environmentId: ref.environmentId, input: { threadId: ref.threadId, modelRouting } },
+    { label: "change model routing", reportFailure: true, reportDefect: true },
+  ).then((result) => {
+    if (result._tag === "Success") return;
+    const error = squashAtomCommandFailure(result);
+    Dialog.alert(
+      m(msg("Could not change Auto")),
+      errorDisplayMessage(error, m) ?? m(msg("Try again.")),
+    );
   });
 }

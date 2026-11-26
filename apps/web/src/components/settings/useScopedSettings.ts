@@ -9,6 +9,7 @@ import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import { msg } from "gt-react";
 import {
+  type AutoModePolicy,
   DEFAULT_SERVER_SETTINGS,
   type EnvironmentId,
   type ProjectScopedServerSettingKey,
@@ -27,6 +28,7 @@ import { useOptionalSettingsScope, useSettingsScope } from "./SettingsScopeConte
 import {
   createScopedSettingsWriter,
   pendingScopedWritesAtom,
+  planProjectAutoModePolicy,
   planProjectOverridesClear,
   planScopedSettingsClear,
   planScopedSettingsPatch,
@@ -151,6 +153,13 @@ export function useUpdateScopedSettings() {
       (current) => planScopedSettingsPatch(scope, current, patch, { deviceOnly }),
       options?.onFailed,
     );
+}
+
+export function useSetProjectAutoModePolicy() {
+  const { scope, environments } = useSettingsScope();
+  const run = useRunScopedPlan();
+  return (policy: AutoModePolicy | null) =>
+    run(environments, (current) => planProjectAutoModePolicy(scope, current, policy));
 }
 
 export function useClearScopedSettings() {

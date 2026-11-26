@@ -12,6 +12,7 @@ import {
   withRememberedModelOptions,
 } from "../../state/use-model-option-memory";
 import {
+  autoPickerState,
   canCommitPendingModel,
   pendingModelAfterPress,
   visibleCatalogModels,
@@ -180,5 +181,36 @@ describe("thread settings sheet state", () => {
     expect(visible("")).toEqual(["gpt-next"]);
     expect(visible("   ")).toEqual(["gpt-next"]);
     expect(visible("Claude Opus 4.8")).toEqual(["Claude Opus 4.8"]);
+  });
+});
+
+describe("autoPickerState", () => {
+  const base = {
+    autoSelected: false,
+    autoResolved: false,
+    pendingAuto: false,
+    hasPendingModel: false,
+  };
+
+  it("hides effort on an unrouted Auto pick and shows it once Auto has routed the thread", () => {
+    expect(autoPickerState({ ...base, autoSelected: true })).toEqual({
+      autoDisplayed: true,
+      hidesOptions: true,
+    });
+    expect(autoPickerState({ ...base, autoSelected: true, autoResolved: true })).toEqual({
+      autoDisplayed: true,
+      hidesOptions: false,
+    });
+    expect(autoPickerState({ ...base, pendingAuto: true })).toEqual({
+      autoDisplayed: true,
+      hidesOptions: true,
+    });
+  });
+
+  it("shows a model picked over Auto as the choice", () => {
+    expect(autoPickerState({ ...base, autoSelected: true, hasPendingModel: true })).toEqual({
+      autoDisplayed: false,
+      hidesOptions: false,
+    });
   });
 });
