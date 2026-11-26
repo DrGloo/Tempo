@@ -17,6 +17,7 @@ import {
   applyPendingScopedWrites,
   createScopedSettingsWriter,
   persistScopedSettingsPatch,
+  planProjectAutoModePolicy,
   planProjectOverridesClear,
   planScopedSettingsClear,
   planScopedSettingsPatch,
@@ -343,6 +344,38 @@ describe("scoped settings writes", () => {
       environmentId: server.environmentId,
       input: { patch: { enableProviderUpdateChecks: false } },
     });
+  });
+
+  it("overrides Auto's policy per project, keeps other overrides, and resets it", () => {
+    const withExisting = environment("Server", {
+      settings: {
+        projectSettingsOverrides: {
+          [projectId]: { defaultAutoPull: true, autoModePolicy: "speed" },
+        },
+      },
+    });
+    expect(planProjectAutoModePolicy(project, [laptop, withExisting], "quality")).toMatchObject({
+      unavailableReason: null,
+      serverWrites: [
+        {
+          environmentId: server.environmentId,
+          patch: {
+            projectSettingsOverrides: {
+              [projectId]: { defaultAutoPull: true, autoModePolicy: "quality" },
+            },
+          },
+        },
+        {
+          environmentId: laptop.environmentId,
+          patch: { projectSettingsOverrides: { [laptopProjectId]: { autoModePolicy: "quality" } } },
+        },
+      ],
+    });
+    const reset = planProjectAutoModePolicy(checkout, [laptop, withExisting], null);
+    expect(reset.serverWrites.map((write) => write.patch)).toEqual([
+      { projectSettingsOverrides: { [projectId]: { defaultAutoPull: true } } },
+    ]);
+    expect(planProjectAutoModePolicy(all, environments, "quality").serverWrites).toEqual([]);
   });
 
   it("writes project overrides into each member's entry on its environment", () => {

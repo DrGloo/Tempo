@@ -325,6 +325,46 @@ describe("ScheduledTasksSettings", () => {
       }),
     );
   });
+  it("runs a task in Auto and leaves Auto when a model is picked", async () => {
+    setupEffortTask();
+    await using screen = await render(<ScheduledTasksSettings taskId={task.id} />);
+    await fillTitleAndPrompt();
+    await page.getByRole("button", { name: "GPT-5.4", exact: true }).click();
+    await page.getByRole("option", { name: /^Auto/ }).click();
+    await page.getByRole("button", { name: "Save task" }).click();
+    await vi.waitFor(() =>
+      expect(state.upsert).toHaveBeenLastCalledWith(expect.anything(), {
+        environmentId,
+        input: expect.objectContaining({ modelRouting: { mode: "auto" } }),
+      }),
+    );
+
+    state.tasks = [{ ...state.tasks[0]!, modelRouting: { mode: "auto" } }];
+    await screen.rerender(<ScheduledTasksSettings />);
+    await screen.rerender(<ScheduledTasksSettings taskId={task.id} />);
+    await page.getByRole("button", { name: /^Auto/ }).click();
+    await page.getByRole("option", { name: /Plain model/ }).click();
+    await page.getByRole("button", { name: "Save task" }).click();
+    await vi.waitFor(() =>
+      expect(state.upsert).toHaveBeenLastCalledWith(expect.anything(), {
+        environmentId,
+        input: expect.objectContaining({
+          modelSelection: { instanceId: task.modelSelection.instanceId, model: "plain" },
+          modelRouting: null,
+        }),
+      }),
+    );
+  });
+
+  it("sends no routing for a manual task", async () => {
+    setupEffortTask();
+    await using _screen = await render(<ScheduledTasksSettings taskId={task.id} />);
+    await fillTitleAndPrompt();
+    await page.getByRole("button", { name: "Save task" }).click();
+    await vi.waitFor(() => expect(state.upsert).toHaveBeenCalled());
+    expect(state.upsert.mock.lastCall?.[1].input).not.toHaveProperty("modelRouting");
+  });
+
   it("creates on a permitted secondary and reacts to permission changes", async () => {
     setup();
     state.secondary = true;
