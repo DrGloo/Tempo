@@ -7,16 +7,12 @@ import {
   type OrchestrationV2AppThread,
   type OrchestrationV2Subagent,
   type ProviderInstanceId,
-  resolveProjectAutoModePolicy,
+  type ProviderInteractionMode,
+  type RuntimeMode,
   type ServerProvider,
-  type ServerSettings,
 } from "@drgloo/contracts";
-import { routeAuto } from "@drgloo/shared/autoRouting";
 
-type RoutingSettings = Pick<
-  ServerSettings,
-  "autoMode" | "providerInstances" | "projectSettingsOverrides"
->;
+import type { AutoRouteRequest } from "./AutoRouter.ts";
 
 export const isAutoThread = (thread: Pick<OrchestrationV2AppThread, "modelRouting">) =>
   thread.modelRouting?.mode === "auto";
@@ -35,28 +31,19 @@ export const runningDelegatedTaskCount = (
   subagents.filter((task) => task.origin === "app_owned" && ACTIVE_TASK_STATUSES.has(task.status))
     .length;
 
-const capableDrivers = (
-  providers: ReadonlyArray<ServerProvider>,
-  orchestrationCapableInstanceIds: ReadonlySet<ProviderInstanceId>,
-) =>
-  new Set(
-    providers
-      .filter((provider) => orchestrationCapableInstanceIds.has(provider.instanceId))
-      .map((provider) => provider.driver),
-  );
-
-/** Routes a delegated task of an Auto thread; the thread's own model counts as the parent's. */
-export function routeDelegatedTask(input: {
-  readonly providers: ReadonlyArray<ServerProvider>;
-  readonly settings: RoutingSettings;
+/** The router request for a delegated task of an Auto thread; the thread's own model counts as the parent's. */
+export function delegatedRouteRequest(input: {
   readonly thread: Pick<OrchestrationV2AppThread, "projectId" | "modelRouting" | "modelSelection">;
+  readonly cwd: string | undefined;
   readonly role: AutoRoutingRole;
   readonly demand: AutoRoutingDemand;
-  readonly now: number;
-  readonly orchestrationCapableInstanceIds: ReadonlySet<ProviderInstanceId>;
+  readonly runtimeMode: RuntimeMode;
+  readonly requireRuntimeMode?: boolean | undefined;
+  readonly interactionMode: ProviderInteractionMode;
   readonly authorModel?: AutoRouteModelRef | undefined;
   readonly excludeProviderInstanceIds?: ReadonlyArray<ProviderInstanceId> | undefined;
-}): AutoRouteResult {
+  readonly providers?: ReadonlyArray<ServerProvider> | undefined;
+}): AutoRouteRequest {
   const authorModel =
     input.role === "review"
       ? (input.authorModel ?? {
@@ -64,18 +51,17 @@ export function routeDelegatedTask(input: {
           model: input.thread.modelSelection.model,
         })
       : undefined;
-  return routeAuto({
-    providers: input.providers,
-    settings: input.settings,
+  return {
     projectId: input.thread.projectId,
-    now: input.now,
+    cwd: input.cwd,
     role: input.role,
     demand: input.demand,
-    policy:
-      input.thread.modelRouting?.policy ??
-      resolveProjectAutoModePolicy(input.settings, input.thread.projectId),
+    modelRouting: input.thread.modelRouting,
+    runtimeMode: input.runtimeMode,
+    requireRuntimeMode: input.requireRuntimeMode,
+    interactionMode: input.interactionMode,
     parentProviderInstanceId: input.thread.modelSelection.instanceId,
-    supportedAdapterDrivers: capableDrivers(input.providers, input.orchestrationCapableInstanceIds),
+    providers: input.providers,
     ...(authorModel === undefined && input.excludeProviderInstanceIds === undefined
       ? {}
       : {
@@ -86,23 +72,21 @@ export function routeDelegatedTask(input: {
               : { providerInstanceIds: input.excludeProviderInstanceIds }),
           },
         }),
-  });
+  };
 }
 
 const TIER_ORDER: ReadonlyArray<ModelTier> = ["frontier", "standard", "fast"];
 
-/** Tiers with at least one model Auto could pick right now. */
-export function availableAutoTiers(input: {
-  readonly providers: ReadonlyArray<ServerProvider>;
-  readonly settings: RoutingSettings;
-  readonly thread: Pick<OrchestrationV2AppThread, "projectId" | "modelRouting" | "modelSelection">;
-  readonly now: number;
-  readonly orchestrationCapableInstanceIds: ReadonlySet<ProviderInstanceId>;
-}): ReadonlyArray<ModelTier> {
-  // Light general work has no minimum tier, so only usability filters a model out.
-  const route = routeDelegatedTask({ ...input, role: "general", demand: "light" });
+/**
+ * Tiers with at least one model Auto could pick right now, given a light `general` route over the
+ * same providers: light general work has no minimum tier, so only usability filters a model out.
+ */
+export function availableAutoTiers(
+  providers: ReadonlyArray<ServerProvider>,
+  route: Pick<AutoRouteResult, "filtered">,
+): ReadonlyArray<ModelTier> {
   const tiers = new Set<ModelTier>();
-  for (const provider of input.providers) {
+  for (const provider of providers) {
     for (const model of provider.models) {
       if (model.tier === undefined) continue;
       const filtered = route.filtered.some(

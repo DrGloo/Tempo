@@ -24,56 +24,94 @@ import { isLocalLoopbackHost, isWildcardHost } from "./hostClassification.ts";
 
 const MINUTE = 60_000;
 
+/** A window whose reset time has passed has refilled, even before the next probe says so. */
+export function usageWindowHasReset(window: ServerProviderUsageWindow, now: number): boolean {
+  const resetsAt = window.resetsAt === undefined ? Number.NaN : Date.parse(window.resetsAt);
+  return Number.isFinite(resetsAt) && resetsAt <= now;
+}
+
+const isExhaustedWindow = (window: ServerProviderUsageWindow, now: number) =>
+  window.usedPercent >= 100 && !usageWindowHasReset(window, now);
+
+export interface ApplicableUsageWindows {
+  readonly windows: ReadonlyArray<ServerProviderUsageWindow>;
+  /** `any`: one exhausted window stops the model. `all`: only every window together does. */
+  readonly exhaustedWhen: "any" | "all";
+}
+
+/**
+ * The windows whose exhaustion stops `model`. Limit checks and Auto's headroom both read this,
+ * so a model is never scored on a window that could not stop it.
+ */
+export function applicableUsageWindows(
+  provider: ServerProvider,
+  model: string,
+): ApplicableUsageWindows {
+  const all = provider.usageLimits?.windows ?? [];
+  const windows = all.filter(
+    (window) =>
+      (window.modelIds === undefined || window.modelIds.includes(model)) &&
+      (window.providerIds === undefined || window.providerIds.includes(model.split("/")[0] ?? "")),
+  );
+  switch (provider.driver) {
+    case "cursor": {
+      const api = windows.find((window) => window.id === "apiPercentUsed");
+      if (!/^(auto|default|grok|composer)/.test(model)) {
+        return { windows: api ? [api] : [], exhaustedWhen: "any" };
+      }
+      // Cursor's own models spill into the API allowance once theirs is spent.
+      const auto = windows.find((window) => window.id === "autoPercentUsed");
+      return { windows: api && auto ? [api, auto] : [], exhaustedWhen: "all" };
+    }
+    case "antigravity": {
+      const family = model.match(/^(gemini|claude|gpt)-/)?.[1];
+      return {
+        windows: windows.filter((window) => {
+          const pool = window.id.match(/^(gemini|claude|gpt|3p)-/)?.[1];
+          return (
+            pool === undefined ||
+            family === undefined ||
+            pool === family ||
+            (pool === "3p" && (family === "claude" || family === "gpt"))
+          );
+        }),
+        exhaustedWhen: "any",
+      };
+    }
+    case "codex": {
+      // Seat-based plans spend credits only past their plan windows, so the credit cap blocks only plans without them.
+      const hasPlanWindows = all.some(
+        (window) => window.id === "primary" || window.id === "secondary",
+      );
+      return {
+        windows: windows.filter((window) => window.id !== "individual" || !hasPlanWindows),
+        exhaustedWhen: "any",
+      };
+    }
+    case "opencode":
+      return {
+        windows: windows.filter(
+          (window) => !window.id.startsWith("go_") || model.startsWith("opencode-go/"),
+        ),
+        exhaustedWhen: "any",
+      };
+    default:
+      return { windows, exhaustedWhen: "any" };
+  }
+}
+
 export function exhaustedUsageWindow(
   provider: ServerProvider | undefined,
   now: number,
   model?: string,
 ) {
-  const windows = provider?.usageLimits?.windows ?? [];
-  const exhausted = windows.filter(
-    (window) =>
-      (window.usedPercent ?? 0) >= 100 &&
-      (model === undefined || window.modelIds === undefined || window.modelIds.includes(model)) &&
-      (model === undefined ||
-        window.providerIds === undefined ||
-        window.providerIds.includes(model.split("/")[0] ?? "")) &&
-      (!window.resetsAt ||
-        !Number.isFinite(Date.parse(window.resetsAt)) ||
-        Date.parse(window.resetsAt) > now),
-  );
-  if (model === undefined) return exhausted[0];
-  switch (provider?.driver) {
-    case "cursor": {
-      const api = exhausted.find((window) => window.id === "apiPercentUsed");
-      const auto = exhausted.find((window) => window.id === "autoPercentUsed");
-      return /^(auto|default|grok|composer)/.test(model) ? auto && api : api;
-    }
-    case "antigravity": {
-      const family = model.match(/^(gemini|claude|gpt)-/)?.[1];
-      return exhausted.find((window) => {
-        const pool = window.id.match(/^(gemini|claude|gpt|3p)-/)?.[1];
-        return (
-          pool === undefined ||
-          family === undefined ||
-          pool === family ||
-          (pool === "3p" && (family === "claude" || family === "gpt"))
-        );
-      });
-    }
-    case "codex": {
-      // Seat-based plans spend credits only past their plan windows, so the credit cap blocks only plans without them.
-      const hasPlanWindows = windows.some(
-        (window) => window.id === "primary" || window.id === "secondary",
-      );
-      return exhausted.find((window) => window.id !== "individual" || !hasPlanWindows);
-    }
-    case "opencode":
-      return exhausted.find(
-        (window) => !window.id.startsWith("go_") || model.startsWith("opencode-go/"),
-      );
-    default:
-      return exhausted[0];
+  if (provider === undefined) return undefined;
+  if (model === undefined) {
+    return provider.usageLimits?.windows.find((window) => isExhaustedWindow(window, now));
   }
+  const { windows, exhaustedWhen } = applicableUsageWindows(provider, model);
+  const exhausted = windows.filter((window) => isExhaustedWindow(window, now));
+  return exhaustedWhen === "all" && exhausted.length < windows.length ? undefined : exhausted[0];
 }
 
 export function resolveNewThreadModelSelection(input: {
