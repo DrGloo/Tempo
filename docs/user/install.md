@@ -25,8 +25,8 @@ A server run this way takes the same arguments as `tempo`, for example
 `node apps/server/dist/bin.mjs serve`. `tempo update` and the background service
 do not apply to it; update it with `git pull` and a rebuild.
 
-| Task                                  | Command                                                                 |
-| ------------------------------------- | ----------------------------------------------------------------------- |
+| Task                                  | Command                                                                    |
+| ------------------------------------- | -------------------------------------------------------------------------- |
 | Start the server and open the web app | `tempo`                                                                    |
 | Start the server without a browser    | `tempo serve`                                                              |
 | Use it from your other devices        | `tempo up` ([details](./remote-access.md))                                 |
@@ -134,7 +134,7 @@ computer.
 | Grok Build          | Install [Grok Build CLI](https://x.ai/cli), then run `grok login`.                                                                                        |
 | Kiro                | Install [Kiro CLI](https://kiro.dev/docs/cli/), then run `kiro-cli login`.                                                                                |
 | OpenCode            | Install [OpenCode](https://opencode.ai), then run `opencode auth login`.                                                                                  |
-| Antigravity         | Install and sign in with Google from Tempo's provider settings.                                                                                         |
+| Antigravity         | Install and sign in with Google from Tempo's provider settings.                                                                                           |
 | Pi                  | Install [Pi](./providers-pi.md#set-up-pi) with Node.js 22.19 or newer, then run `pi` and `/login`.                                                        |
 | Muse Code           | Install [Muse Code](https://dev.meta.ai/docs/muse-code) on the server, run `muse login`, then enable it in Settings → Providers.                          |
 | fx                  | Install [fx](https://fx.sh) with `curl -fsSL https://fx.sh/setup.sh \| bash`, then run `fx login`.                                                        |
@@ -203,8 +203,8 @@ default is already longer keeps its default. Providers with several phases can
 take longer than one deadline in total. Values must be whole milliseconds no
 greater than 2147483647; unset or invalid values keep the defaults.
 
-| Provider            | Environment variable                   |
-| ------------------- | -------------------------------------- |
+| Provider            | Environment variable                  |
+| ------------------- | ------------------------------------- |
 | Codex               | `TEMPO_CODEX_PROBE_TIMEOUT_MS`        |
 | Claude              | `TEMPO_CLAUDE_PROBE_TIMEOUT_MS`       |
 | Cursor              | `TEMPO_CURSOR_PROBE_TIMEOUT_MS`       |
@@ -226,6 +226,7 @@ installation, update checks, and shutdown limits keep their existing behavior.
 
 - [Working with threads](./thread-sidebar.md): start tasks and organize parallel work.
 - [Permission modes](./permission-modes.md): choose when agents ask before acting.
+- [Auto mode](./auto-mode.md): let Tempo pick the model and form a team of agents.
 - [Remote access](./remote-access.md): connect from another device.
 - [Running in the background](./background-service.md): keep a host available.
 - [Updating Tempo](./updating.md): update the app and connected servers.
