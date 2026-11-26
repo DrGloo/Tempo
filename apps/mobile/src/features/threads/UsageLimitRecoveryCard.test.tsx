@@ -3,6 +3,7 @@ import type { EnvironmentId } from "@drgloo/contracts";
 import {
   CHATGPT_USAGE_LIMIT_CODE,
   CHATGPT_WORKSPACE_USAGE_LIMIT_CODE,
+  USAGE_LIMIT_RETRY_DELAYS_MS,
 } from "@drgloo/shared/usageLimits";
 import * as Clipboard from "expo-clipboard";
 import type { ReactNode } from "react";
@@ -162,6 +163,74 @@ describe("UsageLimitRecoveryCard", () => {
 
     expect(snooze()?.disabled).toBe(true);
     expect(container.textContent).toContain("Usage limit reached. Reset ");
+    expect([...container.querySelectorAll("button")].map((button) => button.textContent)).toEqual([
+      "Resume now",
+      "Snooze until reset",
+    ]);
+  });
+
+  it("offers to cancel a retry of a resume refused with a reset that had passed", () => {
+    using _timers = { [Symbol.dispose]: () => vi.useRealTimers() };
+    vi.useFakeTimers({ now: DAY_MS });
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    using _root = { [Symbol.dispose]: () => act(() => root.unmount()) };
+    const resetAt = new Date(0).toISOString();
+    const thread = {
+      ...failedThread(resetAt),
+      latestRun: { runId: "run-1", completedAt: new Date(DAY_MS).toISOString() },
+      limitRecovery: {
+        runId: "run-1",
+        resetAt,
+        autoResume: true,
+        retry: { attempt: 1, at: new Date(DAY_MS + 120_000).toISOString() },
+      },
+    } as unknown as EnvironmentThreadShell;
+    act(() =>
+      root.render(
+        <UsageLimitRecoveryCard thread={thread} environmentId={"env-1" as EnvironmentId} />,
+      ),
+    );
+    expect(container.textContent).toContain("Usage limit reached. Resumes ");
+    expect([...container.querySelectorAll("button")].map((button) => button.textContent)).toEqual([
+      "Cancel auto-resume",
+      "Snooze until reset",
+    ]);
+  });
+
+  // Cancelling a pending retry, or Stop, leaves an attempt within the limit.
+  it.each([
+    [
+      "retries ran out",
+      USAGE_LIMIT_RETRY_DELAYS_MS.length + 1,
+      "Usage limit reached. Auto-resume stopped: still limited after retrying.",
+    ],
+    ["the user cancelled a retry", 1, "Usage limit reached. Reset "],
+  ])("offers Resume now once %s", (_case, attempt, description) => {
+    using _timers = { [Symbol.dispose]: () => vi.useRealTimers() };
+    vi.useFakeTimers({ now: DAY_MS });
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    using _root = { [Symbol.dispose]: () => act(() => root.unmount()) };
+    const resetAt = new Date(0).toISOString();
+    const thread = {
+      ...failedThread(resetAt),
+      latestRun: { runId: "run-1", completedAt: new Date(DAY_MS).toISOString() },
+      limitRecovery: {
+        runId: "run-1",
+        resetAt,
+        autoResume: false,
+        retry: { attempt, at: new Date(DAY_MS).toISOString() },
+      },
+    } as unknown as EnvironmentThreadShell;
+    act(() =>
+      root.render(
+        <UsageLimitRecoveryCard thread={thread} environmentId={"env-1" as EnvironmentId} />,
+      ),
+    );
+    expect(container.textContent).toContain(description);
+    if (attempt <= USAGE_LIMIT_RETRY_DELAYS_MS.length)
+      expect(container.textContent).not.toContain("Auto-resume stopped");
     expect([...container.querySelectorAll("button")].map((button) => button.textContent)).toEqual([
       "Resume now",
       "Snooze until reset",

@@ -4514,6 +4514,7 @@
     }
   ],
   "275a97b4af3c6482": "Copy command, for a terminal",
+  "206e76da1089ffe7": "Auto-resume stopped: still limited after retrying",
   "2b07985d23563374": "Resumes {time}",
   "a4b4e5eb6d313af9": "Reset {time}",
   "c0c3aa756405c1df": "Resets {time}",

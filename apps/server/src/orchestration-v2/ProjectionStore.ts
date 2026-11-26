@@ -30,6 +30,7 @@ import type {
   OrchestrationV2Checkpoint,
   OrchestrationV2CheckpointScope,
   OrchestrationV2ExecutionNode,
+  OrchestrationV2LimitRecovery,
   OrchestrationV2PlanArtifact,
   OrchestrationV2PendingRuntimeRequestSummary,
   PlanId,
@@ -103,6 +104,7 @@ import type * as Statement from "effect/sql/Statement";
 
 import { MCP_APP_OUTPUT_KEY } from "@drgloo/shared/mcpApp";
 import { normalizeProjectPathForComparison } from "@drgloo/shared/path";
+import { USAGE_LIMIT_RETRY_DELAYS_MS } from "@drgloo/shared/usageLimits";
 import { threadHtmlRenderAttachmentIds } from "../attachmentStore.ts";
 import { DELEGATED_TASK_MESSAGE_CONDITION } from "./delegatedTaskMessage.ts";
 import {
@@ -200,6 +202,35 @@ export type ProjectionRecoveryKind =
  */
 export const USAGE_LIMIT_RESUME_MARGIN_MS = 2 * 60 * 1000;
 
+type LimitRecoveryRetry = NonNullable<OrchestrationV2LimitRecovery["retry"]>;
+
+/**
+ * The retry for a run whose usage-limit failure reported a reset at or before its completion,
+ * or null when it gets none. Only an auto-resume continuation of the armed run is retried; an
+ * attempt past the last delay records that auto-resume stopped (usageLimitRetryExhausted).
+ */
+export function usageLimitRetry(
+  recovery: OrchestrationV2LimitRecovery | null | undefined,
+  run: Pick<OrchestrationV2Run, "id" | "usageLimitContinuationOfRunId" | "completedAt">,
+  resetAt: string,
+): LimitRecoveryRetry | null {
+  if (recovery == null) return null;
+  if (recovery.runId === run.id && recovery.resetAt === resetAt) return recovery.retry ?? null;
+  if (
+    run.usageLimitContinuationOfRunId === undefined ||
+    recovery.runId !== run.usageLimitContinuationOfRunId ||
+    !recovery.autoResume ||
+    run.completedAt === null
+  )
+    return null;
+  const attempt = (recovery.retry?.attempt ?? 0) + 1;
+  const delayMs = USAGE_LIMIT_RETRY_DELAYS_MS[attempt - 1] ?? 0;
+  return {
+    attempt,
+    at: DateTime.formatIso(DateTime.add(run.completedAt, { milliseconds: delayMs })),
+  };
+}
+
 export type ProjectionLimitRecoveryCandidate = Pick<
   OrchestrationV2ThreadShell,
   | "id"
@@ -214,7 +245,9 @@ export type ProjectionLimitRecoveryCandidate = Pick<
   | "updatedAt"
   | "limitRecovery"
   | "snoozedUntil"
->;
+> & {
+  readonly latestRunUsageLimitContinuationOfRunId?: RunId | undefined;
+};
 
 export type ProjectionThreadPullRequests = Pick<
   OrchestrationV2AppThread,
@@ -5021,10 +5054,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
           readonly payload_json: string;
           readonly run_id: string;
           readonly completed_at: string | null;
+          readonly continuation_of_run_id: string | null;
           readonly failure_payload_json: string;
           readonly last_error: string | null;
         }>`
           SELECT t.payload_json, r.run_id, r.completed_at,
+            json_extract(r.payload_json, '$.usageLimitContinuationOfRunId') AS continuation_of_run_id,
             item.payload_json AS failure_payload_json,
             (
               SELECT json_extract(session.payload_json, '$.lastError')
@@ -5076,13 +5111,27 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
             AND json_valid(item.payload_json)
             AND json_extract(item.payload_json, '$.failure.class') = 'usage_limit'
             AND json_extract(item.payload_json, '$.failure.resetAt') IS NOT NULL
-            AND julianday(json_extract(item.payload_json, '$.failure.resetAt')) > julianday(COALESCE(r.completed_at, json_extract(t.payload_json, '$.updatedAt')))
+            AND (
+              julianday(json_extract(item.payload_json, '$.failure.resetAt')) > julianday(COALESCE(r.completed_at, json_extract(t.payload_json, '$.updatedAt')))
+              -- A refused auto-resume that reported a passed reset (usageLimitRetry).
+              OR (
+                json_extract(t.payload_json, '$.limitRecovery.runId') IS r.run_id
+                AND json_extract(t.payload_json, '$.limitRecovery.retry') IS NOT NULL
+              )
+              OR (
+                json_extract(t.payload_json, '$.limitRecovery.runId') = json_extract(r.payload_json, '$.usageLimitContinuationOfRunId')
+                AND json_extract(t.payload_json, '$.limitRecovery.autoResume') = 1
+              )
+            )
             AND (
               (
                 json_extract(t.payload_json, '$.limitRecovery.runId') IS r.run_id
                 AND json_extract(t.payload_json, '$.limitRecovery.resetAt') IS json_extract(item.payload_json, '$.failure.resetAt')
                 AND json_extract(t.payload_json, '$.limitRecovery.autoResume') = 1
-                AND julianday(json_extract(item.payload_json, '$.failure.resetAt')) <= julianday(${DateTime.formatIso(DateTime.subtract(options.now, { milliseconds: USAGE_LIMIT_RESUME_MARGIN_MS }))})
+                AND CASE WHEN json_extract(t.payload_json, '$.limitRecovery.retry.at') IS NOT NULL
+                  THEN julianday(json_extract(t.payload_json, '$.limitRecovery.retry.at')) <= julianday(${DateTime.formatIso(options.now)})
+                  ELSE julianday(json_extract(item.payload_json, '$.failure.resetAt')) <= julianday(${DateTime.formatIso(DateTime.subtract(options.now, { milliseconds: USAGE_LIMIT_RESUME_MARGIN_MS }))})
+                END
                 AND (
                   json_extract(t.payload_json, '$.snoozedUntil') IS NULL
                   OR julianday(json_extract(t.payload_json, '$.snoozedUntil')) <= julianday(${DateTime.formatIso(options.now)})
@@ -5096,6 +5145,11 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                 AND (
                   ${booleanInt(options.autoResume)}
                   OR (${booleanInt(options.snooze)} AND julianday(json_extract(item.payload_json, '$.failure.resetAt')) > julianday(${DateTime.formatIso(options.now)}))
+                  -- A refused resume follows the thread's own choice, which may have been made by hand.
+                  OR (
+                    json_extract(t.payload_json, '$.limitRecovery.runId') = json_extract(r.payload_json, '$.usageLimitContinuationOfRunId')
+                    AND json_extract(t.payload_json, '$.limitRecovery.autoResume') = 1
+                  )
                 )
                 -- A subagent of a settled, archived or deleted parent is abandoned work.
                 AND NOT EXISTS (
@@ -5131,6 +5185,11 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
             lastErrorClass: summary.lastErrorClass,
             usageLimitResetAt: summary.usageLimitResetAt,
             latestRunId: RunId.make(row.run_id),
+            ...(row.continuation_of_run_id === null
+              ? {}
+              : {
+                  latestRunUsageLimitContinuationOfRunId: RunId.make(row.continuation_of_run_id),
+                }),
             latestRunCompletedAt:
               row.completed_at === null ? null : DateTime.makeUnsafe(row.completed_at),
             updatedAt: thread.updatedAt,
@@ -5149,20 +5208,21 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
     const getLimitRecoveryWakeAt = Effect.fn("ProjectionStore.getLimitRecoveryWakeAt")(
       function* (now: DateTime.Utc) {
         const nowIso = DateTime.formatIso(now);
-        const resumeDueAfterIso = DateTime.formatIso(
-          DateTime.subtract(now, { milliseconds: USAGE_LIMIT_RESUME_MARGIN_MS }),
-        );
         const rows = yield* sql<{
           readonly reset_ms: number | null;
           readonly snooze_ms: number | null;
         }>`
           SELECT
-            MIN(CASE WHEN julianday(reset_at) > julianday(${resumeDueAfterIso})
-              THEN (julianday(reset_at) - 2440587.5) * 86400000 + ${USAGE_LIMIT_RESUME_MARGIN_MS} END) AS reset_ms,
+            MIN(CASE WHEN resume_day > julianday(${nowIso})
+              THEN (resume_day - 2440587.5) * 86400000 END) AS reset_ms,
             MIN(CASE WHEN julianday(snoozed_until) > julianday(${nowIso})
               THEN (julianday(snoozed_until) - 2440587.5) * 86400000 END) AS snooze_ms
           FROM (
-            SELECT json_extract(payload_json, '$.limitRecovery.resetAt') AS reset_at,
+            SELECT COALESCE(
+                julianday(json_extract(payload_json, '$.limitRecovery.retry.at')),
+                julianday(json_extract(payload_json, '$.limitRecovery.resetAt'))
+                  + ${USAGE_LIMIT_RESUME_MARGIN_MS} / 86400000.0
+              ) AS resume_day,
               json_extract(payload_json, '$.snoozedUntil') AS snoozed_until
             FROM orchestration_v2_projection_threads
             WHERE deleted_at IS NULL

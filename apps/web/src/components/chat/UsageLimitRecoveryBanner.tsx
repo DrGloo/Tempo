@@ -12,6 +12,7 @@ import { limitRecoveryOwnsSnooze } from "@drgloo/client-runtime/state/thread-exe
 import {
   CHATGPT_USAGE_LIMIT_CODE,
   CHATGPT_WORKSPACE_USAGE_LIMIT_CODE,
+  usageLimitRetryExhausted,
 } from "@drgloo/shared/usageLimits";
 import { GaugeIcon } from "lucide-react";
 import { useState } from "react";
@@ -51,25 +52,35 @@ function limitRecoveryScheduleState(
     "runId" | "resetAt" | "stoppedAt" | "settled" | "requestPending" | "recovery" | "snoozedUntil"
   >,
 ) {
+  const ownRecovery =
+    props.recovery?.runId === props.runId && props.recovery.resetAt === props.resetAt
+      ? props.recovery
+      : null;
+  // A resume refused with a passed reset is retried later; the server set that time.
+  const retryAt = ownRecovery?.retry?.at ?? null;
   // The server refuses recovery changes while a request is pending.
   const canSchedule =
     !props.settled &&
     !props.requestPending &&
     props.resetAt !== null &&
-    Date.parse(props.resetAt) > Date.parse(props.stoppedAt);
-  const resumes =
-    canSchedule &&
-    props.recovery?.runId === props.runId &&
-    props.recovery.resetAt === props.resetAt &&
-    props.recovery.autoResume;
+    (Date.parse(props.resetAt) > Date.parse(props.stoppedAt) || retryAt !== null);
+  const resumes = canSchedule && ownRecovery?.autoResume === true;
   const displayAt =
-    resumes &&
-    props.resetAt &&
-    props.snoozedUntil &&
-    Date.parse(props.snoozedUntil) > Date.parse(props.resetAt)
-      ? props.snoozedUntil
-      : props.resetAt;
-  return { canSchedule, resumes, displayAt };
+    resumes && retryAt !== null
+      ? retryAt
+      : resumes &&
+          props.resetAt &&
+          props.snoozedUntil &&
+          Date.parse(props.snoozedUntil) > Date.parse(props.resetAt)
+        ? props.snoozedUntil
+        : props.resetAt;
+  // Only the server giving up; a cancelled retry or Stop keeps the plain Resume now state.
+  const retriesStopped =
+    canSchedule &&
+    ownRecovery?.autoResume === false &&
+    ownRecovery.retry !== undefined &&
+    usageLimitRetryExhausted(ownRecovery.retry);
+  return { canSchedule, resumes, displayAt, retriesStopped };
 }
 
 export function useUsageLimitRecoveryBannerItem(
@@ -88,7 +99,7 @@ export function usageLimitRecoveryBannerItem(
   resolve: MessageResolver = m,
 ): ComposerBannerStackItem {
   const { runId, errorCode, resetAt, timestampFormat } = props;
-  const { canSchedule, resumes, displayAt } = limitRecoveryScheduleState(props);
+  const { canSchedule, resumes, displayAt, retriesStopped } = limitRecoveryScheduleState(props);
   const resetAtMs = parseEpochMs(resetAt);
   const displayAtMs = parseEpochMs(displayAt);
   const resetPassed = props.resetPassed ?? (resetAtMs !== null && resetAtMs <= Date.now());
@@ -103,8 +114,9 @@ export function usageLimitRecoveryBannerItem(
   const formattedTime = shownAt
     ? formatUpcomingTimestamp(shownAt, timestampFormat, undefined, undefined, resolve)
     : null;
-  const resetDescription =
-    formattedTime !== null
+  const resetDescription = retriesStopped
+    ? resolve(msg("Auto-resume stopped: still limited after retrying"))
+    : formattedTime !== null
       ? resumesUpcoming
         ? resolve(msg("Resumes {time}", { time: formattedTime }))
         : resetPassed

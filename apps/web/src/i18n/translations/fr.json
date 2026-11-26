@@ -4513,6 +4513,7 @@
     }
   ],
   "275a97b4af3c6482": "Copier la commande, pour un terminal",
+  "206e76da1089ffe7": "Reprise automatique arrêtée : toujours limité après plusieurs tentatives",
   "2b07985d23563374": "Reprise {time}",
   "a4b4e5eb6d313af9": "Réinitialisé {time}",
   "c0c3aa756405c1df": "Réinitialisation {time}",
