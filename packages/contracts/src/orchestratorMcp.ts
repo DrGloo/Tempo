@@ -4,6 +4,13 @@ import * as SchemaTransformation from "effect/SchemaTransformation";
 
 import { AuthMcpClientAccess } from "./auth.ts";
 import {
+  AutoModePolicy,
+  AutoRoutingDemand,
+  ModelRouting,
+  ModelTier,
+  RoutingDecision,
+} from "./autoRouting.ts";
+import {
   ContextTransferId,
   EnvironmentId,
   IsoDateTime,
@@ -95,7 +102,23 @@ export const OrchestratorMcpTargetOptions = Schema.Union([
 ]);
 export type OrchestratorMcpTargetOptions = typeof OrchestratorMcpTargetOptions.Type;
 
+export const OrchestratorMcpAutoTarget = Schema.Struct({
+  demand: AutoRoutingDemand.annotate({
+    description:
+      "'light' for small lookups or formatting, 'standard' for typical implementation/tests/research, 'deep' for hard architecture, debugging, or complex changes.",
+  }),
+  independentOf: Schema.optional(NodeId).annotate({
+    description:
+      "For role 'review': taskId of the sibling whose work is under review, so the router prefers a different model.",
+  }),
+}).annotate({
+  description:
+    "Auto-mode threads only. Mutually exclusive with `providerInstanceId`, `driverKind`, and `model`.",
+});
+export type OrchestratorMcpAutoTarget = typeof OrchestratorMcpAutoTarget.Type;
+
 export const OrchestratorMcpTarget = Schema.Struct({
+  auto: Schema.optional(OrchestratorMcpAutoTarget),
   providerInstanceId: Schema.optional(
     ProviderInstanceId.annotate({
       description: "Provider instance id from `orchestrator_capabilities`.",
@@ -239,6 +262,7 @@ export const OrchestratorMcpDelegateTaskResult = Schema.Struct({
   model: Schema.NullOr(Schema.String),
   executedModel: Schema.optional(OrchestratorMcpExecutedModel),
   options: Schema.optional(Schema.Array(ProviderOptionSelection)),
+  routing: Schema.optional(RoutingDecision),
   summary: Schema.NullOr(Schema.String),
   resultContextTransferId: Schema.NullOr(ContextTransferId),
   hasPendingQuestion: Schema.Boolean.annotate({
@@ -279,6 +303,7 @@ export const OrchestratorMcpCreateThreadRequest = Schema.Struct({
   prompt: Schema.optional(OrchestratorMcpPrompt),
   title: Schema.optional(OrchestratorMcpTitle),
   target: Schema.optional(OrchestratorMcpTarget),
+  modelRouting: Schema.optional(ModelRouting),
   runtimeMode: Schema.optional(OrchestratorMcpRuntimeMode),
   interactionMode: Schema.optional(OrchestratorMcpInteractionMode),
 });
@@ -700,6 +725,14 @@ export const OrchestratorMcpEnvironmentLinksResult = Schema.Struct({
 export type OrchestratorMcpEnvironmentLinksResult =
   typeof OrchestratorMcpEnvironmentLinksResult.Type;
 
+export const OrchestratorMcpAutoCapabilities = Schema.Struct({
+  policy: AutoModePolicy,
+  maxConcurrentAgents: PositiveInt,
+  runningCount: NonNegativeInt,
+  availableTiers: Schema.Array(ModelTier),
+});
+export type OrchestratorMcpAutoCapabilities = typeof OrchestratorMcpAutoCapabilities.Type;
+
 export const OrchestratorMcpCapabilitiesResult = Schema.Struct({
   parentThreadId: Schema.NullOr(ThreadId),
   inheritedProviderInstanceId: Schema.NullOr(ProviderInstanceId),
@@ -707,6 +740,7 @@ export const OrchestratorMcpCapabilitiesResult = Schema.Struct({
   inheritedOptions: Schema.optional(Schema.Array(ProviderOptionSelection)),
   runtimeMode: RuntimeMode,
   interactionMode: ProviderInteractionMode,
+  auto: Schema.optional(OrchestratorMcpAutoCapabilities),
   providers: Schema.Array(OrchestratorMcpProviderCapability),
   features: Schema.Struct({
     appOwnedSubagents: Schema.Boolean,
@@ -1004,6 +1038,7 @@ export class OrchestratorMcpFailure extends Schema.TaggedError<OrchestratorMcpFa
       "orchestration_error",
       "thread_credential_required",
       "target_required",
+      "concurrency_limit",
     ]),
     message: Schema.String,
   },
