@@ -32,11 +32,12 @@ function toTempoProjectFile(
 export async function readTempoProjectFile(
   environmentId: EnvironmentId,
   workspaceRoot: string,
+  signal?: AbortSignal,
 ): Promise<TempoProjectFile | null> {
   const result = await executeAtomQuery(
     appAtomRegistry,
     getProjectFileQueryAtom(environmentId, workspaceRoot, TEMPO_PROJECT_FILE_NAME),
-    { reportDefect: false, reportFailure: false },
+    { reportDefect: false, reportFailure: false, signal },
   );
   return toTempoProjectFile(
     environmentId,
