@@ -412,13 +412,15 @@ function CommandPaletteDialog(props: {
       data-palette-mode={props.mode}
       data-testid="command-palette"
       finalFocus={() => {
+        // Taken first so a request this close cannot act on it does not open a later close.
+        const modelPickerRequested = takeModelPickerRequest();
         if (restoreWorkspaceFocusFromPalette()) return false;
         const returnFocus = getCommandPaletteReturnFocus();
         if (returnFocus === false) return false;
         const composer = composerHandleRef?.current;
         // Behind the Settings modal the composer is inert and cannot take focus.
         if (!composer || document.querySelector("[data-app-modal]")) return returnFocus;
-        if (takeModelPickerRequest()) {
+        if (modelPickerRequested) {
           composer.toggleModelPicker();
         } else {
           composer.focusAtEnd();

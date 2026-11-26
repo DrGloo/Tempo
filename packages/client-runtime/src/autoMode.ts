@@ -137,10 +137,15 @@ export function primaryRoutingReason(
   return decision.reasons[0] ?? null;
 }
 
-/** The router's blocked result when this run is an Auto dispatch that reached no provider. */
+/**
+ * The router's blocked result when this run is an Auto dispatch that reached no provider and the
+ * thread is still in Auto. A thread that left Auto runs its picked model, so nothing is blocked.
+ */
 export function autoRoutingBlockedResult(
   run: Pick<OrchestrationV2Run, "routingBlocked" | "status"> | null | undefined,
+  thread: { readonly modelRouting?: ModelRouting | null | undefined } | null | undefined,
 ): AutoRouteBlockedResult | null {
+  if (!isThreadInAuto(thread)) return null;
   return run?.status === "failed" ? (run.routingBlocked ?? null) : null;
 }
 

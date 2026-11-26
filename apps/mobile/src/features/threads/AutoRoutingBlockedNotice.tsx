@@ -11,6 +11,24 @@ import { autoRoutingBlockedProviderRows } from "../../lib/autoMode";
  * Shown when Auto found no model for the thread's first send. Nothing reached a provider, so the
  * next send routes again; choosing a model leaves Auto.
  */
+/** One line per provider Auto could not use, naming why. */
+export function AutoRoutingBlockedProviderLines(props: {
+  readonly blocked: Pick<AutoRouteBlockedResult, "filtered">;
+  readonly providers: ReadonlyArray<Pick<ServerProvider, "instanceId" | "displayName" | "driver">>;
+}) {
+  const gt = useGT();
+  const messages = useMessages();
+  return autoRoutingBlockedProviderRows(props.blocked, props.providers, messages).map((row) => (
+    <AppText key={row.instanceId} textRole="footnote" className="text-foreground-muted">
+      {gt("{provider}: {reasons}", {
+        provider: row.name,
+        reasons: row.reasons.join(" · "),
+        $context: "a provider Auto could not use, then why",
+      })}
+    </AppText>
+  ));
+}
+
 export function AutoRoutingBlockedNotice(props: {
   readonly blocked: AutoRouteBlockedResult;
   readonly providers: ReadonlyArray<Pick<ServerProvider, "instanceId" | "displayName" | "driver">>;
@@ -20,7 +38,6 @@ export function AutoRoutingBlockedNotice(props: {
   const gt = useGT();
   const messages = useMessages();
   const [reason] = props.blocked.reasons;
-  const rows = autoRoutingBlockedProviderRows(props.blocked, props.providers, messages);
   return (
     <View className="gap-2 px-4 pb-3">
       <AppText textRole="footnote" className="font-tempo-medium text-foreground">
@@ -29,11 +46,7 @@ export function AutoRoutingBlockedNotice(props: {
       <AppText textRole="footnote" className="text-foreground-muted">
         {reason ? messages(AUTO_ROUTING_REASON_COPY[reason]) : gt("No model is currently usable")}
       </AppText>
-      {rows.map((row) => (
-        <AppText key={row.instanceId} textRole="footnote" className="text-foreground-muted">
-          {`${row.name}: ${row.reasons.join(" · ")}`}
-        </AppText>
-      ))}
+      <AutoRoutingBlockedProviderLines blocked={props.blocked} providers={props.providers} />
       <View className="flex-row flex-wrap gap-2">
         <Button size="compact" label={gt("Choose a model")} onPress={props.onChooseModel} />
         <Button
