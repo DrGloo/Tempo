@@ -1,6 +1,7 @@
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
+  EnvironmentId,
   MessageId,
   type ModelTier,
   type OrchestrationV2Command,
@@ -1006,6 +1007,54 @@ it.effect("parallel delegations fill only the free Auto slots", () =>
         assert.lengthOf(after.subagents, 4);
       }),
   ),
+);
+
+it.effect(
+  "a task in a linked environment takes an Auto slot and is refused when none is free",
+  () =>
+    withAutoLead(
+      {
+        name: "auto-cap-remote",
+        children: { [claude]: "hang", [codex]: "hang" },
+        providers: [claudeProvider, codexProvider],
+        maxConcurrentAgents: 2,
+      },
+      (lead) =>
+        Effect.gen(function* () {
+          yield* lead.delegate("local");
+          const remoteRequest = (name: string) =>
+            Effect.gen(function* () {
+              const { parentRunId, parentNodeId } = yield* lead.delegateCommand(name);
+              return {
+                type: "delegated_task.remote.request" as const,
+                commandId: CommandId.make(`remote-${name}`),
+                parentThreadId: lead.parentThreadId,
+                parentRunId,
+                parentNodeId,
+                task: `Run ${name} there`,
+                driver: ProviderDriverKind.make("remote"),
+                modelSelection: { instanceId: codex, model: "gpt-standard" },
+                remoteChild: {
+                  environmentId: EnvironmentId.make("environment:box"),
+                  threadId: ThreadId.make(`thread:box:${name}`),
+                  label: "Box",
+                },
+                completionWake: "always" as const,
+              };
+            });
+          yield* lead.orchestrator.dispatch(yield* remoteRequest("first"));
+          const refusal = yield* lead.orchestrator
+            .dispatch(yield* remoteRequest("second"))
+            .pipe(Effect.flip);
+          assert.equal(refusal._tag, "OrchestratorAutoTeamFullError");
+          const local = yield* lead.orchestrator
+            .dispatch(yield* lead.delegateCommand("local-extra"))
+            .pipe(Effect.flip);
+          assert.equal(local._tag, "OrchestratorAutoTeamFullError");
+          const parent = yield* lead.orchestrator.getThreadProjection(lead.parentThreadId);
+          assert.lengthOf(parent.subagents, 2);
+        }),
+    ),
 );
 
 it.effect("a fork of an Auto thread with a full team can still delegate", () =>
