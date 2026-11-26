@@ -1,11 +1,23 @@
 import type { EnvironmentThreadShell } from "@drgloo/client-runtime/state/shell";
-import type { UnifiedSettings } from "@drgloo/contracts";
-import { useMessages } from "gt-react";
+import type { ModelRouting, UnifiedSettings } from "@drgloo/contracts";
+import {
+  AUTO_MODEL_ROUTING,
+  isAutoModelRouting,
+  previewAutoLeadRoute,
+} from "@drgloo/client-runtime/auto-mode";
+import {
+  isAtomCommandInterrupted,
+  squashAtomCommandFailure,
+} from "@drgloo/client-runtime/state/runtime";
+import { thrownErrorMessage } from "@drgloo/client-runtime/errors";
+import { msg, useMessages } from "gt-react";
+import { useEnvironmentScope } from "../../state/session";
 import type { Dispatch } from "react";
 import type { ComposerThreadTarget, DraftSessionState } from "../../composerDraftStore";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { useApplyThreadModelPick } from "./useApplyThreadModelPick";
 import {
+  AuthOrchestrationOperateScope,
   type EnvironmentId,
   type ModelSelection,
   ProviderInstanceId,
@@ -16,7 +28,11 @@ import {
 import type { deriveThreadStructureRuntime } from "@drgloo/client-runtime/state/thread-execution";
 import { type SetStateAction } from "react";
 import { useNavigate } from "@tanstack/react-router";
-import { toastManager } from "../ui/toast";
+import { stackedThreadToast, toastManager } from "../ui/toast";
+import { m } from "~/i18n/messages";
+import { threadEnvironment } from "../../state/threads";
+import { useOrchestrationCommand } from "../../state/use-orchestration-command";
+import { resolveComposerModelRouting } from "./composerAutoMode";
 import { resolveAppModelSelectionForInstance } from "../../modelSelection";
 import {
   draftModelSelectionApplies,
@@ -30,6 +46,7 @@ import {
   useComposerDraftStore,
 } from "../../composerDraftStore";
 import { cancelHeldComposerSend } from "./preparingComposerImages";
+import { DEFAULT_INTERACTION_MODE } from "../../types";
 import {
   getStartedThreadModelChangeBlockReason,
   deriveLockedProvider,
@@ -42,7 +59,10 @@ interface ComposerSelectionInput {
   readonly activeThread: EnvironmentThreadShell | undefined;
   readonly activeRuntime: ReturnType<typeof deriveThreadStructureRuntime>;
   readonly activeProjectSettings: {
-    readonly settings: { readonly newWorktreesStartFromOrigin: boolean };
+    readonly settings: {
+      readonly newWorktreesStartFromOrigin: boolean;
+      readonly defaultModelRouting: ModelRouting | null;
+    };
   };
   readonly settings: UnifiedSettings;
   readonly providerStatuses: ReadonlyArray<ServerProvider>;
@@ -51,6 +71,12 @@ interface ComposerSelectionInput {
   readonly multipleModelSelections: ReadonlyArray<ModelSelection> | null;
   readonly runtimeMode: RuntimeMode;
   readonly isLocalDraftThread: boolean;
+  /** `ServerConfig.autoMode`, or null before the environment's config has loaded. */
+  readonly autoModeSupported: boolean | null;
+  /** The thread's latest run is an Auto dispatch the router blocked, so it is still unresolved. */
+  readonly autoRoutingBlocked: boolean;
+  /** A model picked in the composer that the thread has not taken yet. */
+  readonly composerModelPick: ModelSelection | null;
   readonly canOverrideServerThreadEnvMode: boolean;
   readonly setPendingServerThreadEnvModeEntry: Dispatch<
     SetStateAction<{ readonly threadId: ThreadId; readonly mode: DraftThreadEnvMode } | null>
@@ -80,6 +106,9 @@ export function useComposerSelection(input: ComposerSelectionInput) {
     multipleModelSelections,
     runtimeMode,
     isLocalDraftThread,
+    autoModeSupported,
+    autoRoutingBlocked,
+    composerModelPick,
     canOverrideServerThreadEnvMode,
     setPendingServerThreadEnvModeEntry,
     setPendingServerThreadStartFromOriginByThreadId,
@@ -93,7 +122,112 @@ export function useComposerSelection(input: ComposerSelectionInput) {
   const setComposerDraftModelSelection = useComposerDraftStore((store) => store.setModelSelection);
   const setComposerDraftRuntimeMode = useComposerDraftStore((store) => store.setRuntimeMode);
   const setDraftThreadContext = useComposerDraftStore((store) => store.setDraftThreadContext);
+  const clearComposerDraftModelSelection = useComposerDraftStore(
+    (store) => store.clearModelSelection,
+  );
   const applyThreadModelPick = useApplyThreadModelPick();
+  const setStickyModelRouting = useComposerDraftStore((store) => store.setStickyModelRouting);
+  const setThreadModelRouting = useOrchestrationCommand(threadEnvironment.setModelRouting, {
+    label: "change model routing",
+  });
+  // Routing travels through dispatchCommand, which needs the same scope as a model pick.
+  const canChangeModel = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+
+  const threadModel = activeThread?.modelSelection;
+  const modelRouting = resolveComposerModelRouting({
+    isLocalDraftThread,
+    autoModeSupported: autoModeSupported !== false,
+    draftThread,
+    threadModelRouting: activeThread?.modelRouting,
+    projectDefaultModelRouting: activeProjectSettings.settings.defaultModelRouting,
+    multipleModelsSelected: multipleModelSelections !== null,
+    pendingModelPick:
+      !isLocalDraftThread &&
+      composerModelPick !== null &&
+      threadModel !== undefined &&
+      (composerModelPick.instanceId !== threadModel.instanceId ||
+        composerModelPick.model !== threadModel.model),
+  });
+  const inAuto = isAutoModelRouting(modelRouting);
+  // A thread that ran on a routed model keeps it; a blocked one routes again on its next send.
+  const autoResolved =
+    activeThread !== undefined && threadHasStarted(activeThread) && !autoRoutingBlocked;
+  const providersLoading = providerStatuses.length === 0;
+  // A routed thread keeps its model, so only an unrouted one previews the router's pick.
+  const previewAutoModel = () => {
+    if (autoResolved || autoModeSupported === false || providersLoading) return null;
+    const preview = previewAutoLeadRoute({
+      providers: providerStatuses,
+      settings,
+      projectId: activeThread?.projectId ?? draftThread?.projectId ?? null,
+      routing: modelRouting,
+      runtimeMode,
+      interactionMode: DEFAULT_INTERACTION_MODE,
+    });
+    return preview.status === "selected"
+      ? { instanceId: preview.selection.instanceId, model: preview.selection.model }
+      : null;
+  };
+  // A manual thread previews only when its open picker shows the Auto row.
+  const autoModel =
+    autoResolved && activeThread
+      ? {
+          instanceId: activeThread.modelSelection.instanceId,
+          model: activeThread.modelSelection.model,
+        }
+      : inAuto
+        ? previewAutoModel()
+        : null;
+
+  const applyModelRouting = (next: ModelRouting | null) => {
+    if (isLocalDraftThread) {
+      setDraftThreadContext(composerDraftTarget, { modelRouting: next });
+      return;
+    }
+    if (!activeThread) return;
+    void setThreadModelRouting({
+      environmentId,
+      input: { threadId: activeThread.id, modelRouting: next },
+    }).then((result) => {
+      if (result._tag !== "Failure" || isAtomCommandInterrupted(result)) return;
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: m(msg("Could not change Auto")),
+          description:
+            thrownErrorMessage(squashAtomCommandFailure(result), m) ?? m(msg("Try again.")),
+        }),
+      );
+    });
+  };
+  const selectAuto = () => {
+    if (!canChangeModel) return;
+    cancelHeldComposerSend(composerTargetKey(composerDraftTarget));
+    // A model pick still waiting for a send would take the thread out of Auto again.
+    clearComposerDraftModelSelection(composerDraftTarget);
+    if (!inAuto) applyModelRouting(AUTO_MODEL_ROUTING);
+    setStickyModelRouting(AUTO_MODEL_ROUTING);
+    scheduleComposerFocus();
+  };
+  const selectAutoStable = useStableCallback(selectAuto);
+  // Auto belongs to leads: a delegated child runs exactly the model chosen for it.
+  const autoOffered =
+    activeThread?.lineage.relationshipToParent !== "subagent" &&
+    activeThread?.delegatedFrom == null &&
+    (autoModeSupported === true || (autoModeSupported === null && inAuto));
+  const modelPickerAuto = autoOffered
+    ? {
+        selected: inAuto,
+        resolved: autoResolved,
+        loading: providersLoading && !autoResolved,
+        model: autoModel,
+        ...(inAuto || autoResolved ? {} : { preview: previewAutoModel }),
+        disabledReason: canChangeModel
+          ? null
+          : m(msg("You do not have permission to change the model")),
+        onSelect: selectAutoStable,
+      }
+    : undefined;
 
   const handleRuntimeModeChange = (mode: RuntimeMode) => {
     if (mode === runtimeMode) return;
@@ -190,6 +324,14 @@ export function useComposerSelection(input: ComposerSelectionInput) {
         shownSelection.instanceId === instanceId &&
         shownSelection.model === resolvedModel)
     ) {
+      if (resolvedModel && isLocalDraftThread) applyModelRouting(null);
+      if (resolvedModel && inAuto) {
+        // The thread already runs on this model, so only the flag changes.
+        if (!isLocalDraftThread) applyModelRouting(null);
+        setStickyModelRouting(null);
+        if (options?.focusComposer !== false) scheduleComposerFocus();
+        return;
+      }
       // Re-picking the shown model keeps its options and saves it again if that save failed.
       if (resolvedModel && !isLocalDraftThread) applyThreadModelPick(composerDraftTarget);
       if (options?.focusComposer !== false) scheduleComposerFocus();
@@ -231,11 +373,15 @@ export function useComposerSelection(input: ComposerSelectionInput) {
       if (options?.focusComposer !== false) scheduleComposerFocus();
       return;
     }
+    // On a thread, the server leaves Auto when the model changes, so the pick is one command.
+    // A draft records the manual pick, so a project whose default is Auto does not take it over.
+    if (isLocalDraftThread) applyModelRouting(null);
     setComposerDraftModelSelection(composerDraftTarget, nextModelSelection, {
       explicit: true,
       replaceOptions: true,
     });
     setStickyComposerModelSelection(nextModelSelection);
+    setStickyModelRouting(null);
     if (!isLocalDraftThread) applyThreadModelPick(composerDraftTarget);
     if (options?.focusComposer !== false) scheduleComposerFocus();
   };
@@ -282,7 +428,9 @@ export function useComposerSelection(input: ComposerSelectionInput) {
     }
   };
   return {
+    autoModelRouting: inAuto ? modelRouting : null,
     getModelDisabledReason,
+    modelPickerAuto,
     handleRuntimeModeChangeStable,
     onEnvModeChangeStable,
     onProviderModelSelectStable,

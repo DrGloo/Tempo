@@ -3,6 +3,7 @@ import type { AtomCommandResult } from "@drgloo/client-runtime/state/runtime";
 import type { EnvironmentThreadShell } from "@drgloo/client-runtime/state/shell";
 import {
   EnvironmentId,
+  ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
   RunId,
@@ -18,6 +19,7 @@ import { page } from "vite-plus/test/browser";
 
 const mocks = vi.hoisted(() => ({
   setModelSelection: null as ((value: unknown) => Promise<AtomCommandResult<void, unknown>>) | null,
+  canChangeModel: true,
 }));
 
 vi.mock(import("../../state/use-orchestration-command"), async (importOriginal) => ({
@@ -36,8 +38,20 @@ vi.mock(import("../../state/threads"), async (original) => {
   };
 });
 
+vi.mock(import("@drgloo/client-runtime/auto-mode"), async (original) => {
+  const actual = await original();
+  return { ...actual, previewAutoLeadRoute: vi.fn(actual.previewAutoLeadRoute) };
+});
+
+vi.mock(import("../../state/session"), async (original) => ({
+  ...(await original()),
+  useEnvironmentScope: () => mocks.canChangeModel,
+}));
+
+import { previewAutoLeadRoute } from "@drgloo/client-runtime/auto-mode";
 import { render } from "../../../test/render";
 import {
+  DraftId,
   deriveEffectiveComposerModelState,
   queuedRunEditDraftId,
   useComposerDraftStore,
@@ -48,7 +62,8 @@ import { useComposerSelection } from "./useComposerSelection";
 // Kept alive so a shell set before the hook mounts is still there when it saves a pick.
 const shellAtom = Atom.family((_threadId: string) => Atom.make<unknown>(null).pipe(Atom.keepAlive));
 
-function setup() {
+function setup(options: { canChangeModel?: boolean } = {}) {
+  mocks.canChangeModel = options.canChangeModel ?? true;
   const setModelSelection = vi.fn<(value: unknown) => Promise<AtomCommandResult<void, unknown>>>();
   mocks.setModelSelection = setModelSelection;
   return { setModelSelection };
@@ -74,9 +89,35 @@ const providers: ReadonlyArray<ServerProvider> = [
   },
 ];
 
-// The hook reads only the thread's identity and stored selection.
+// The hook reads only the thread's identity, lineage and stored selection.
 function cursorThread(id: string) {
-  return { environmentId, id: ThreadId.make(id), modelSelection: stored } as EnvironmentThreadShell;
+  return {
+    environmentId,
+    id: ThreadId.make(id),
+    modelSelection: stored,
+    lineage: { relationshipToParent: null },
+    delegatedFrom: null,
+  } as unknown as EnvironmentThreadShell;
+}
+
+const projectId = ProjectId.make("project-auto");
+
+function unstartedThread(id: string) {
+  return {
+    ...cursorThread(id),
+    projectId,
+    latestRun: null,
+    itemCount: 0,
+    runtime: null,
+  } as unknown as EnvironmentThreadShell;
+}
+
+function localDraft(id: string) {
+  const draftId = DraftId.make(id);
+  useComposerDraftStore.getState().setProjectDraftThreadId({ environmentId, projectId }, draftId, {
+    threadId: ThreadId.make(`${id}-thread`),
+  });
+  return draftId;
 }
 
 function Picker(props: {
@@ -84,33 +125,72 @@ function Picker(props: {
   runtime: Parameters<typeof useComposerSelection>[0]["activeRuntime"];
   model?: string;
   draftTarget?: Parameters<typeof useComposerSelection>[0]["composerDraftTarget"];
+  localDraft?: DraftId;
+  projectDefaultModelRouting?: { readonly mode: "auto" } | null;
+  autoModeSupported?: boolean | null;
 }) {
-  const { onProviderModelSelectStable } = useComposerSelection({
+  const draftTarget =
+    props.localDraft ?? props.draftTarget ?? scopeThreadRef(environmentId, props.thread.id);
+  const draftThread = useComposerDraftStore((store) =>
+    props.localDraft ? store.getDraftSession(props.localDraft) : null,
+  );
+  // Read like ChatView: only an explicit pick counts as one the thread has not taken yet.
+  const composerModelPick = useComposerDraftStore((store) => {
+    const draft = store.getComposerDraft(draftTarget);
+    return draft?.modelSelectionExplicit && draft.activeProvider
+      ? (draft.modelSelectionByProvider[draft.activeProvider] ?? null)
+      : null;
+  });
+  const { onProviderModelSelectStable, modelPickerAuto } = useComposerSelection({
     environmentId,
-    composerDraftTarget: props.draftTarget ?? scopeThreadRef(environmentId, props.thread.id),
-    draftThread: null,
+    composerDraftTarget: draftTarget,
+    draftThread,
     activeThread: props.thread,
     activeRuntime: props.runtime,
-    activeProjectSettings: { settings: { newWorktreesStartFromOrigin: false } },
+    activeProjectSettings: {
+      settings: {
+        newWorktreesStartFromOrigin: false,
+        defaultModelRouting: props.projectDefaultModelRouting ?? null,
+      },
+    },
     settings: DEFAULT_UNIFIED_SETTINGS,
     providerStatuses: providers,
     lockedProvider: null,
     supportsProviderSwitchingViaHandoff: true,
     multipleModelSelections: null,
     runtimeMode: "full-access",
-    isLocalDraftThread: false,
+    isLocalDraftThread: props.localDraft !== undefined,
+    autoModeSupported: props.autoModeSupported === undefined ? true : props.autoModeSupported,
+    autoRoutingBlocked: false,
+    composerModelPick,
     canOverrideServerThreadEnvMode: false,
     setPendingServerThreadEnvModeEntry: () => {},
     setPendingServerThreadStartFromOriginByThreadId: () => {},
     scheduleComposerFocus: () => {},
   });
   return (
-    <button
-      type="button"
-      onClick={() => onProviderModelSelectStable(cursor, props.model ?? stored.model)}
-    >
-      Pick the model
-    </button>
+    <>
+      <button
+        type="button"
+        onClick={() => onProviderModelSelectStable(cursor, props.model ?? stored.model)}
+      >
+        Pick the model
+      </button>
+      {modelPickerAuto ? (
+        <button
+          type="button"
+          disabled={Boolean(modelPickerAuto.disabledReason)}
+          onClick={() => modelPickerAuto.onSelect()}
+        >
+          Pick Auto
+        </button>
+      ) : null}
+      <output data-testid="auto-model">{modelPickerAuto?.model?.model ?? ""}</output>
+      <button type="button" onClick={() => modelPickerAuto?.preview?.()}>
+        Open the picker
+      </button>
+      <output data-testid="auto-selected">{modelPickerAuto?.selected ? "Auto" : "manual"}</output>
+    </>
   );
 }
 
@@ -228,4 +308,241 @@ it("keeps a queued edit's model pick in its own draft", async () => {
   );
   expect(store.getComposerDraft(threadRef)).toBeNull();
   expect(setModelSelection).not.toHaveBeenCalled();
+});
+
+const routingCall = (threadId: ThreadId, modelRouting: unknown) =>
+  expect.objectContaining({ input: { threadId, modelRouting } });
+
+it("puts a manual thread in Auto through the set-routing command", async () => {
+  const { setModelSelection } = setup();
+  setModelSelection.mockResolvedValue(AsyncResult.success(undefined));
+  const thread = cursorThread("thread-enter-auto");
+  await using _screen = await render(<Picker thread={thread} runtime={null} />);
+  await page.getByRole("button", { name: "Pick Auto" }).click();
+
+  await vi.waitFor(() =>
+    expect(setModelSelection).toHaveBeenCalledWith(routingCall(thread.id, { mode: "auto" })),
+  );
+});
+
+it("leaves Auto with the one model command when the user picks another model", async () => {
+  const { setModelSelection } = setup();
+  setModelSelection.mockResolvedValue(AsyncResult.success(undefined));
+  const thread = {
+    ...cursorThread("thread-leave-auto"),
+    modelRouting: { mode: "auto" },
+  } as EnvironmentThreadShell;
+  appAtomRegistry.set(shellAtom(thread.id), thread);
+  await using _screen = await render(
+    <AppAtomRegistryProvider>
+      <Picker thread={thread} runtime={null} model="auto-smart" />
+    </AppAtomRegistryProvider>,
+  );
+  await page.getByRole("button", { name: "Pick the model" }).click();
+
+  await vi.waitFor(() =>
+    expect(setModelSelection.mock.calls).toEqual([
+      [
+        expect.objectContaining({
+          input: {
+            threadId: thread.id,
+            modelSelection: expect.objectContaining({ instanceId: cursor, model: "auto-smart" }),
+          },
+        }),
+      ],
+    ]),
+  );
+});
+
+it("only clears the flag when the user re-picks the model an Auto thread already runs on", async () => {
+  const { setModelSelection } = setup();
+  setModelSelection.mockResolvedValue(AsyncResult.success(undefined));
+  const thread = {
+    ...cursorThread("thread-leave-auto-same-model"),
+    modelRouting: { mode: "auto" },
+  } as EnvironmentThreadShell;
+  await using _screen = await render(<Picker thread={thread} runtime={null} />);
+  await page.getByRole("button", { name: "Pick the model" }).click();
+
+  await vi.waitFor(() =>
+    expect(setModelSelection.mock.calls).toEqual([[routingCall(thread.id, null)]]),
+  );
+  expect(useComposerDraftStore.getState().stickyModelRouting).toBeNull();
+});
+
+it("remembers Auto as the next draft's pick", async () => {
+  const { setModelSelection } = setup();
+  setModelSelection.mockResolvedValue(AsyncResult.success(undefined));
+  const thread = cursorThread("thread-sticky-auto");
+  await using _screen = await render(<Picker thread={thread} runtime={null} />);
+  await page.getByRole("button", { name: "Pick Auto" }).click();
+  await vi.waitFor(() =>
+    expect(useComposerDraftStore.getState().stickyModelRouting).toEqual({ mode: "auto" }),
+  );
+});
+
+it("offers Auto only on a host that advertises it", async () => {
+  setup();
+  const thread = cursorThread("thread-old-host");
+  await using screen = await render(
+    <Picker thread={thread} runtime={null} autoModeSupported={false} />,
+  );
+  await expect.element(screen.getByRole("button", { name: "Pick the model" })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Pick Auto" })).not.toBeInTheDocument();
+});
+
+it("keeps Auto out of reach without permission to change the model", async () => {
+  const { setModelSelection } = setup({ canChangeModel: false });
+  const thread = cursorThread("thread-no-permission");
+  await using screen = await render(<Picker thread={thread} runtime={null} />);
+  await expect.element(screen.getByRole("button", { name: "Pick Auto" })).toBeDisabled();
+  expect(setModelSelection).not.toHaveBeenCalled();
+});
+
+it("does not touch routing when a manual thread picks a model", async () => {
+  const { setModelSelection } = setup();
+  setModelSelection.mockResolvedValue(AsyncResult.success(undefined));
+  const thread = cursorThread("thread-manual-pick");
+  appAtomRegistry.set(shellAtom(thread.id), thread);
+  await using _screen = await render(
+    <AppAtomRegistryProvider>
+      <Picker thread={thread} runtime={null} model="auto-smart" />
+    </AppAtomRegistryProvider>,
+  );
+  await page.getByRole("button", { name: "Pick the model" }).click();
+
+  await vi.waitFor(() => expect(setModelSelection).toHaveBeenCalledTimes(1));
+  expect(setModelSelection).not.toHaveBeenCalledWith(
+    expect.objectContaining({ input: expect.objectContaining({ modelRouting: null }) }),
+  );
+});
+
+it("shows a routed Auto thread on its own model and previews nothing", async () => {
+  setup();
+  vi.mocked(previewAutoLeadRoute).mockClear();
+  const thread = {
+    ...cursorThread("thread-routed-auto"),
+    modelRouting: { mode: "auto" },
+    itemCount: 3,
+    latestRun: null,
+    runtime: null,
+  } as unknown as EnvironmentThreadShell;
+  await using screen = await render(<Picker thread={thread} runtime={null} />);
+  await expect.element(screen.getByTestId("auto-model")).toHaveTextContent(stored.model);
+  expect(previewAutoLeadRoute).not.toHaveBeenCalled();
+});
+
+it("previews an unrouted Auto thread under the composer's permission mode", async () => {
+  setup();
+  vi.mocked(previewAutoLeadRoute).mockClear();
+  const thread = {
+    ...cursorThread("thread-unrouted-auto"),
+    modelRouting: { mode: "auto" },
+    itemCount: 0,
+    latestRun: null,
+    runtime: null,
+  } as unknown as EnvironmentThreadShell;
+  await using _screen = await render(<Picker thread={thread} runtime={null} />);
+  await vi.waitFor(() =>
+    expect(previewAutoLeadRoute).toHaveBeenCalledWith(
+      expect.objectContaining({ runtimeMode: "full-access" }),
+    ),
+  );
+});
+
+it("shows Auto again when the user re-picks it over a model pick the thread never took", async () => {
+  const { setModelSelection } = setup();
+  setModelSelection.mockResolvedValue(AsyncResult.success(undefined));
+  const thread = {
+    ...cursorThread("thread-auto-over-failed-pick"),
+    modelRouting: { mode: "auto" },
+  } as EnvironmentThreadShell;
+  const threadRef = scopeThreadRef(environmentId, thread.id);
+  useComposerDraftStore
+    .getState()
+    .setModelSelection(threadRef, createModelSelection(cursor, "auto-smart"), { explicit: true });
+  await using screen = await render(<Picker thread={thread} runtime={null} />);
+  await expect.element(screen.getByTestId("auto-selected")).toHaveTextContent("manual");
+
+  await page.getByRole("button", { name: "Pick Auto" }).click();
+
+  await expect.element(screen.getByTestId("auto-selected")).toHaveTextContent("Auto");
+  expect(useComposerDraftStore.getState().getComposerDraft(threadRef)?.modelSelectionExplicit).toBe(
+    undefined,
+  );
+});
+
+it("drops a new thread's model pick when the user then picks Auto", async () => {
+  setup();
+  const draftId = localDraft("draft-model-then-auto");
+  const thread = unstartedThread("thread-model-then-auto");
+  await using screen = await render(
+    <Picker thread={thread} runtime={null} localDraft={draftId} model="auto-smart" />,
+  );
+  await page.getByRole("button", { name: "Pick the model" }).click();
+  await expect.element(screen.getByTestId("auto-selected")).toHaveTextContent("manual");
+
+  await page.getByRole("button", { name: "Pick Auto" }).click();
+
+  await expect.element(screen.getByTestId("auto-selected")).toHaveTextContent("Auto");
+  const store = useComposerDraftStore.getState();
+  expect(store.getDraftSession(draftId)?.modelRouting).toEqual({ mode: "auto" });
+  // The promoted thread would otherwise carry this pick and leave Auto on its next send.
+  expect(store.getComposerDraft(draftId)?.modelSelectionExplicit).toBe(undefined);
+  expect(store.getComposerDraft(draftId)?.activeProvider ?? null).toBeNull();
+});
+
+it("keeps a new thread's model pick manual when its project defaults to Auto", async () => {
+  setup();
+  const draftId = localDraft("draft-manual-pick");
+  const thread = unstartedThread("thread-manual-draft-pick");
+  await using screen = await render(
+    <Picker thread={thread} runtime={null} localDraft={draftId} model="auto-smart" />,
+  );
+  await page.getByRole("button", { name: "Pick the model" }).click();
+  await vi.waitFor(() =>
+    expect(useComposerDraftStore.getState().getDraftSession(draftId)?.modelRouting).toBeNull(),
+  );
+
+  await screen.rerender(
+    <Picker
+      thread={thread}
+      runtime={null}
+      localDraft={draftId}
+      model="auto-smart"
+      projectDefaultModelRouting={{ mode: "auto" }}
+    />,
+  );
+  await expect.element(screen.getByTestId("auto-selected")).toHaveTextContent("manual");
+});
+
+it("does not offer Auto on a delegated child thread", async () => {
+  setup();
+  const subagent = {
+    ...cursorThread("thread-subagent"),
+    lineage: { relationshipToParent: "subagent" },
+  } as unknown as EnvironmentThreadShell;
+  const delegated = {
+    ...cursorThread("thread-delegated"),
+    delegatedFrom: { environmentId: "environment-peer", threadId: "thread-lead" },
+  } as unknown as EnvironmentThreadShell;
+  for (const thread of [subagent, delegated]) {
+    await using screen = await render(<Picker thread={thread} runtime={null} />);
+    await expect.element(screen.getByRole("button", { name: "Pick the model" })).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "Pick Auto" })).not.toBeInTheDocument();
+  }
+});
+
+it("previews Auto for a manual thread only when its picker asks, under the composer's modes", async () => {
+  setup();
+  vi.mocked(previewAutoLeadRoute).mockClear();
+  const thread = unstartedThread("thread-manual-preview");
+  await using screen = await render(<Picker thread={thread} runtime={null} />);
+  await expect.element(screen.getByTestId("auto-selected")).toHaveTextContent("manual");
+  expect(previewAutoLeadRoute).not.toHaveBeenCalled();
+
+  await page.getByRole("button", { name: "Open the picker" }).click();
+  expect(previewAutoLeadRoute).toHaveBeenCalledWith(
+    expect.objectContaining({ runtimeMode: "full-access", interactionMode: "default" }),
+  );
 });

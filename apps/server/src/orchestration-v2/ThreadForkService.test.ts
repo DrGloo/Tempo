@@ -369,3 +369,22 @@ it.effect("marks only requested forks as side chats and inherits parent permissi
     assert.equal(fromDelegated.cause, "A subagent cannot start a side chat.");
   }),
 );
+
+it.effect("a fork and a side chat of an Auto thread stay in Auto on the source's model", () =>
+  Effect.gen(function* () {
+    const sourceRun = makeSourceRun("completed");
+    const sourceProjection = {
+      ...makeSourceProjection(sourceRun),
+      thread: {
+        ...makeSourceThread(),
+        modelRouting: { mode: "auto" as const, policy: "speed" as const },
+      },
+    };
+    for (const sideChat of [false, true]) {
+      const { targetThread } = yield* planFork(sourceRun, sourceProjection, { sideChat });
+      assert.deepEqual(targetThread.modelRouting, { mode: "auto", policy: "speed" });
+      assert.deepEqual(targetThread.modelSelection, modelSelection);
+      assert.equal(targetThread.lineage.relationshipToParent, "fork");
+    }
+  }),
+);

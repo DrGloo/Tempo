@@ -1,4 +1,7 @@
 import {
+  type AutoRouteModelRef,
+  type OrchestratorMcpAutoTarget,
+  type OrchestratorMcpTaskRole,
   CommandId,
   type RunId,
   idleCompactionOf,
@@ -64,9 +67,11 @@ import {
   ThreadId,
   isOrchestrationV2WorkActive,
   latestProviderTurnForAttempt,
+  resolveProjectAutoModePolicy,
   resolveProjectProviderInstanceEnabled,
   SECRET_REQUEST_UNSAVED_NOTE,
 } from "@drgloo/contracts";
+import { describeAutoRouteBlocked } from "@drgloo/shared/autoRoutingCopy";
 import { getProviderOptionCurrentValue, withLegacyUltracodeEffort } from "@drgloo/shared/model";
 import { backgroundWorkHoldsCompletion } from "@drgloo/shared/orchestrationV2PendingBackgroundWork";
 import { runRanAfter } from "@drgloo/shared/orchestrationV2ThreadError";
@@ -90,6 +95,7 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
+import * as AutoRouter from "../orchestration-v2/AutoRouter.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import {
   SUBAGENT_RESULT_TURN_ITEM_TYPES,
@@ -113,9 +119,17 @@ import {
   runOutcome,
 } from "../orchestration-v2/RestartBackgroundNote.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import {
+  autoTeamFullMessage,
+  availableAutoTiers,
+  isAutoThread,
+  delegatedRouteRequest,
+  runningDelegatedTaskCount,
+} from "../orchestration-v2/autoDelegation.ts";
 import { placeholderThreadTitle } from "../orchestration-v2/placeholderThreadTitle.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
+import { withWorkspaceModels } from "../provider/workspaceModels.ts";
 import { isSnoozed } from "../orchestration-v2/ThreadSettlementService.ts";
 import { userFacingDispatchErrorMessage } from "../orchestration-v2/UserFacingErrors.ts";
 import * as ProjectService from "../project/ProjectService.ts";
@@ -420,20 +434,6 @@ function antigravitySuffixedModel(provider: ServerProvider, model: string) {
     return { model: family, thinking: { id: thinking.id, value } };
   }
 }
-
-/** A folder's own provider config can add models that only its workspace snapshot lists. */
-export const withWorkspaceModels = (
-  providers: ReadonlyArray<ServerProvider>,
-  cwd: string | undefined,
-): ReadonlyArray<ServerProvider> =>
-  cwd === undefined
-    ? providers
-    : providers.map((provider) => {
-        const models = provider.workspaceSnapshots?.find(
-          (snapshot) => snapshot.cwd === cwd,
-        )?.models;
-        return models === undefined ? provider : { ...provider, models };
-      });
 
 const withV = (version: string) => (version.startsWith("v") ? version : `v${version}`);
 
@@ -1367,6 +1367,7 @@ const make = Effect.gen(function* () {
   const gitDriver = yield* GitVcsDriver.GitVcsDriver;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const remoteDelegation = yield* RemoteDelegation.RemoteDelegation;
+  const autoRouter = yield* AutoRouter.AutoRouter;
 
   const requireProject = (projectId: ProjectId) =>
     projects.getById(projectId).pipe(
@@ -1397,6 +1398,17 @@ const make = Effect.gen(function* () {
       );
     return selection;
   });
+  const projectDefaultModelRouting = Effect.fn("OrchestratorMcpService.projectDefaultModelRouting")(
+    function* (project: Effect.Success<ReturnType<typeof requireProject>>) {
+      const settings = yield* serverSettings.getSettings.pipe(
+        Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
+      );
+      return (
+        resolveProjectSettings(settings, project.id, project).settings.defaultModelRouting ??
+        undefined
+      );
+    },
+  );
   const secretRequests = yield* SecretRequests.SecretRequests;
 
   const requireCapability = (scope: McpInvocationScope) =>
@@ -1837,6 +1849,86 @@ const make = Effect.gen(function* () {
     };
   });
 
+  const countRunningTasks = (threadId: ThreadId) =>
+    loadThreadRecords(threadId, ["subagents"], { omitSettledSubagents: true }).pipe(
+      Effect.map(({ subagents }) => runningDelegatedTaskCount(subagents)),
+    );
+
+  /** Refuses before work that cannot be undone; the request's decider is the authoritative check. */
+  const refuseFullAutoTeam = Effect.fn("OrchestratorMcpService.refuseFullAutoTeam")(function* (
+    thread: Pick<OrchestrationV2ThreadProjection["thread"], "id" | "modelRouting">,
+  ) {
+    if (!isAutoThread(thread)) return;
+    const settings = yield* serverSettings.getSettings.pipe(
+      Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
+    );
+    const running = yield* countRunningTasks(thread.id);
+    if (running >= settings.autoMode.maxConcurrentAgents) {
+      return yield* failure("concurrency_limit", autoTeamFullMessage(running));
+    }
+  });
+
+  const routeAutoTarget = Effect.fn("OrchestratorMcpService.routeAutoTarget")(function* (input: {
+    readonly parent: Pick<OrchestrationV2ThreadProjection, "thread">;
+    readonly role: OrchestratorMcpTaskRole;
+    readonly target: OrchestratorMcpAutoTarget;
+    readonly cwd: string | undefined;
+    readonly runtimeMode: RuntimeMode;
+    /** An explicit mode filters candidates; an inherited one is only preferred. */
+    readonly requireRuntimeMode: boolean;
+    readonly interactionMode: ProviderInteractionMode;
+  }) {
+    let authorModel: AutoRouteModelRef | undefined;
+    const reviewedTaskId = input.role === "review" ? input.target.independentOf : undefined;
+    if (reviewedTaskId !== undefined) {
+      const reviewed = (yield* loadTasks(input.parent.thread.id, [reviewedTaskId])).find(
+        (task) => task.id === reviewedTaskId && task.origin === "app_owned",
+      );
+      if (reviewed === undefined) {
+        return yield* failure(
+          "task_not_found",
+          `target.auto.independentOf names task ${reviewedTaskId}, which this thread did not delegate.`,
+        );
+      }
+      const model = reviewed.modelSelection?.model ?? reviewed.model;
+      authorModel =
+        model === null
+          ? undefined
+          : {
+              providerInstanceId:
+                reviewed.modelSelection?.instanceId ?? reviewed.providerInstanceId,
+              model,
+            };
+    }
+    const route = yield* autoRouter
+      .route(
+        delegatedRouteRequest({
+          thread: input.parent.thread,
+          cwd: input.cwd,
+          role: input.role,
+          demand: input.target.demand,
+          runtimeMode: input.runtimeMode,
+          requireRuntimeMode: input.requireRuntimeMode,
+          interactionMode: input.interactionMode,
+          authorModel,
+        }),
+      )
+      .pipe(
+        Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
+      );
+    if (route.status === "selected") {
+      return {
+        selection: route.selection,
+        // A reroute stays independent of the same sibling; the lead's own model it reads again.
+        decision: authorModel === undefined ? route.decision : { ...route.decision, authorModel },
+      } as const;
+    }
+    return yield* failure(
+      "provider_unavailable",
+      `Auto found no model for this task, so nothing was started. ${describeAutoRouteBlocked(route)}.`,
+    );
+  });
+
   const requestKey = (clientRequestId: string | undefined): Effect.Effect<string> =>
     clientRequestId === undefined ? random.uuidV4() : Effect.succeed(clientRequestId);
 
@@ -2035,6 +2127,7 @@ const make = Effect.gen(function* () {
       model: modelSelection.model,
       executedModel: runExecutedModel(childControls, executionRun),
       options: modelSelection.options ?? [],
+      ...(task.routing === undefined ? {} : { routing: task.routing }),
       summary: derivedResult,
       resultContextTransferId,
       latestTerminalRunId: terminalRun?.id ?? null,
@@ -2460,6 +2553,14 @@ const make = Effect.gen(function* () {
       }
       const modelSelection =
         parent?.thread.modelSelection ?? (yield* projectDefaultModelSelection(project));
+      // Routing comes from where the model does; a delegated thread's tasks stay manual.
+      const modelRouting =
+        parent === undefined
+          ? yield* projectDefaultModelRouting(project)
+          : parent.thread.delegatedFrom !== undefined ||
+              parent.thread.lineage.relationshipToParent === "subagent"
+            ? undefined
+            : parent.thread.modelRouting;
       // Never end on a lone high surrogate, which renders as a broken character.
       const derivedTitle = (input.prompt.split("\n")[0]?.trim() ?? "")
         .slice(0, 80)
@@ -2489,6 +2590,7 @@ const make = Effect.gen(function* () {
             : "new_thread",
         workspaceStrategy: yield* scheduledTaskWorkspaceStrategy(bindToCurrentThread, projectId),
         modelSelection,
+        ...(modelRouting === undefined ? {} : { modelRouting }),
         runtimeMode: limits.runtimeMode,
         interactionMode: limits.interactionMode,
         createdBy: "agent",
@@ -2835,6 +2937,36 @@ const make = Effect.gen(function* () {
       );
       const inherited = parent?.thread.modelSelection;
       const searchTerms = input.search?.toLowerCase().split(/\s+/).filter(Boolean) ?? [];
+      const auto =
+        parent === undefined || !isAutoThread(parent.thread)
+          ? undefined
+          : {
+              policy:
+                parent.thread.modelRouting?.policy ??
+                resolveProjectAutoModePolicy(settings, parent.thread.projectId),
+              maxConcurrentAgents: settings.autoMode.maxConcurrentAgents,
+              runningCount: yield* countRunningTasks(parent.thread.id),
+              availableTiers: availableAutoTiers(
+                providers,
+                yield* autoRouter
+                  .route(
+                    delegatedRouteRequest({
+                      thread: parent.thread,
+                      cwd,
+                      role: "general",
+                      demand: "light",
+                      runtimeMode: parent.thread.runtimeMode,
+                      interactionMode: parent.thread.interactionMode,
+                      providers,
+                    }),
+                  )
+                  .pipe(
+                    Effect.mapError(() =>
+                      failure("orchestration_error", "Unable to read server settings."),
+                    ),
+                  ),
+              ),
+            };
       return {
         parentThreadId: parent?.thread.id ?? null,
         inheritedProviderInstanceId: inherited?.instanceId ?? null,
@@ -2849,6 +2981,7 @@ const make = Effect.gen(function* () {
           ) ?? [],
         runtimeMode: limits.runtimeMode,
         interactionMode: limits.interactionMode,
+        ...(auto === undefined ? {} : { auto }),
         providers: providers.map((provider) => {
           // Snapshots list instances any project enables; delegate_task checks the caller's project.
           const enabledForCaller =
@@ -2911,6 +3044,20 @@ const make = Effect.gen(function* () {
       };
     }),
     delegateTask: Effect.fn("OrchestratorMcpService.delegateTask")(function* (callerScope, input) {
+      const autoTarget = input.target?.auto;
+      if (autoTarget !== undefined) {
+        const conflicts = (
+          ["providerInstanceId", "driverKind", "model", "options", "environmentId"] as const
+        )
+          .filter((field) => input.target?.[field] !== undefined)
+          .map((field) => `target.${field}`);
+        if (conflicts.length > 0) {
+          return yield* failure(
+            "invalid_request",
+            `target.auto cannot be combined with ${conflicts.join(", ")}: Auto picks the provider and model in this environment. Pass target.auto alone, or name the provider and model without it.`,
+          );
+        }
+      }
       const environmentId =
         input.target === undefined
           ? undefined
@@ -2918,6 +3065,15 @@ const make = Effect.gen(function* () {
       if (input.target !== undefined && environmentId !== undefined) {
         yield* requireCapability(callerScope);
         const scope = yield* requireThreadScope(callerScope, "delegate_task");
+        // The task is recorded here only after its thread starts there, so a full team is
+        // refused first. The record rechecks under the lock.
+        const commandId =
+          input.clientRequestId === undefined
+            ? undefined
+            : RemoteDelegation.remoteDelegateCommandId(scope, input.clientRequestId);
+        if (commandId === undefined || !(yield* threadManagement.hasReceipt(commandId))) {
+          yield* refuseFullAutoTeam((yield* loadCallerRecords(scope.thread.threadId, [])).thread);
+        }
         // The task's child runs as an ordinary thread there; this thread keeps the task.
         const { taskId } = yield* remoteDelegation.delegate(scope, {
           ...input,
@@ -2928,6 +3084,18 @@ const make = Effect.gen(function* () {
           : readTask(scope, taskId, false, true);
       }
       const { scope, parent } = yield* loadThreadCaller(callerScope, "delegate_task");
+      if (autoTarget !== undefined && parent.thread.lineage.relationshipToParent === "subagent") {
+        return yield* failure(
+          "invalid_request",
+          "A delegated task cannot use target.auto. Name a target (providerInstanceId and model from orchestrator_capabilities), or omit target to use your own model.",
+        );
+      }
+      if (autoTarget !== undefined && !isAutoThread(parent.thread)) {
+        return yield* failure(
+          "target_required",
+          "This thread is not in Auto, so target.auto is unavailable. Name a target (providerInstanceId and model from orchestrator_capabilities), or omit target to use your own model.",
+        );
+      }
       if (
         input.target?.projectId !== undefined &&
         input.target.projectId !== parent.thread.projectId
@@ -2958,11 +3126,35 @@ const make = Effect.gen(function* () {
         operation: "delegate-task",
       });
       const isRetryOfAcceptedDelegation = yield* threadManagement.hasReceipt(commandId);
+      const cwd = yield* parentWorkspaceCwd(parent);
+      // A retry replays the committed task, so it is neither routed again nor counted.
+      const routed =
+        autoTarget === undefined || isRetryOfAcceptedDelegation
+          ? undefined
+          : yield* routeAutoTarget({
+              parent,
+              role: input.role ?? "general",
+              target: autoTarget,
+              cwd,
+              // Refuse an escalation before routing, so it is never reported as a blocked route.
+              runtimeMode: yield* resolveRuntimeMode(parent.thread.runtimeMode, input.runtimeMode),
+              requireRuntimeMode:
+                input.runtimeMode !== undefined && input.runtimeMode !== "inherit",
+              interactionMode: yield* resolveInteractionMode(
+                parent.thread.interactionMode,
+                input.interactionMode,
+              ),
+            });
       const target = yield* resolveTargetRechecking({
         parent,
-        target: input.target,
+        target:
+          routed !== undefined
+            ? { providerInstanceId: routed.selection.instanceId, model: routed.selection.model }
+            : autoTarget === undefined
+              ? input.target
+              : undefined,
         providers,
-        cwd: yield* parentWorkspaceCwd(parent),
+        cwd,
         skipProjectEnablementFilter: isRetryOfAcceptedDelegation,
       });
       const runtimeMode = yield* resolveRuntimeMode(
@@ -3046,6 +3238,7 @@ const make = Effect.gen(function* () {
               task: taskPrompt(input),
               ...(input.title === undefined ? {} : { title: input.title }),
               modelSelection: target.modelSelection,
+              ...(routed === undefined ? {} : { routing: routed.decision }),
               runtimeMode,
               interactionMode,
               ...(workspaceStrategy === undefined ? {} : { workspaceStrategy }),
@@ -3058,10 +3251,12 @@ const make = Effect.gen(function* () {
               Effect.mapError((error) =>
                 error._tag === "ThreadManagementProviderInstanceDisabledError"
                   ? threadManagementFailure(error)
-                  : failure(
-                      "orchestration_error",
-                      `Unable to create delegated task: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
-                    ),
+                  : error._tag === "OrchestratorAutoTeamFullError"
+                    ? failure("concurrency_limit", error.message)
+                    : failure(
+                        "orchestration_error",
+                        `Unable to create delegated task: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
+                      ),
               ),
             );
           const taskEvent = result.storedEvents.find(
@@ -3332,6 +3527,46 @@ const make = Effect.gen(function* () {
         const parentNodeId = parentRun.rootNodeId;
         const providers = yield* loadProviders;
         const cwd = yield* parentWorkspaceCwd(parent);
+        const autoTarget = input.threads.findIndex(({ target }) => target?.auto !== undefined);
+        if (autoTarget !== -1) {
+          return yield* failure(
+            "invalid_request",
+            `Thread ${autoTarget + 1}: target.auto is for delegate_task. Pass modelRouting: {mode:'auto'} to start a thread in Auto. No thread was created.`,
+          );
+        }
+        const namesModel = (target: (typeof input.threads)[number]["target"]) =>
+          target?.providerInstanceId !== undefined ||
+          target?.driverKind !== undefined ||
+          target?.model !== undefined ||
+          target?.environmentId !== undefined;
+        const mixed = input.threads.findIndex(
+          ({ modelRouting, target }) => modelRouting !== undefined && namesModel(target),
+        );
+        if (mixed !== -1) {
+          return yield* failure(
+            "invalid_request",
+            `Thread ${mixed + 1}: pass modelRouting or a target model, not both. No thread was created.`,
+          );
+        }
+        // Auto belongs to lead threads the user started; a delegated agent cannot start a team.
+        const delegatedCaller =
+          parent.thread.delegatedFrom !== undefined ||
+          parent.thread.lineage.relationshipToParent === "subagent";
+        if (
+          delegatedCaller &&
+          input.threads.some(({ modelRouting }) => modelRouting !== undefined)
+        ) {
+          return yield* failure(
+            "invalid_request",
+            "A delegated thread cannot create threads in Auto. Name a target, or omit it to use your own model. No thread was created.",
+          );
+        }
+        // A thread that takes this thread's model takes its Auto routing too.
+        const routingFor = (request: (typeof input.threads)[number]) =>
+          request.modelRouting ??
+          (delegatedCaller || namesModel(request.target) || request.target?.options !== undefined
+            ? undefined
+            : parent.thread.modelRouting);
         const key = yield* requestKey(input.clientRequestId);
         const created = yield* Effect.forEach(
           input.threads,
@@ -3406,7 +3641,11 @@ const make = Effect.gen(function* () {
                   projectId: parent.thread.projectId,
                   title,
                   ...(request.title?.trim() ? { titleRenamed: true } : {}),
+                  // In Auto this is a placeholder: the first message runs on the router's pick.
                   modelSelection: target.modelSelection,
+                  ...(routingFor(request) === undefined
+                    ? {}
+                    : { modelRouting: routingFor(request) }),
                   runtimeMode,
                   interactionMode,
                   branch: parent.thread.branch,
@@ -3519,6 +3758,9 @@ const make = Effect.gen(function* () {
                 creationSource: projection.thread.creationSource,
                 providerInstanceId: resolvedModelSelection.instanceId,
                 model: resolvedModelSelection.model,
+                ...(run?.routingBlocked === undefined
+                  ? {}
+                  : { routingBlocked: run.routingBlocked }),
               } satisfies OrchestratorMcpCreatedThread;
             }),
           { concurrency: 1 },
@@ -3949,6 +4191,7 @@ const make = Effect.gen(function* () {
   });
 });
 
+// The router is stateless and needs only services this layer already requires.
 export const layer: Layer.Layer<
   OrchestratorMcpService,
   never,
@@ -3963,4 +4206,4 @@ export const layer: Layer.Layer<
   | SecretRequests.SecretRequests
   | ServerSettings.ServerSettingsService
   | RemoteDelegation.RemoteDelegation
-> = Layer.effect(OrchestratorMcpService, make);
+> = Layer.effect(OrchestratorMcpService, make).pipe(Layer.provide(AutoRouter.layer));

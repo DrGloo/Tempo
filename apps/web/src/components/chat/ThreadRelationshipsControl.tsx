@@ -5,6 +5,7 @@ import { ThreadHoverCardPopup } from "../ThreadHoverCard";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
 import { SectionHeaderStatus } from "../ui/collapsible-section-header";
 import { SubagentTooltipContent } from "./SubagentTooltipContent";
+import { subagentRoutingSummary } from "./subagentRouting";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import { scopedThreadKey, scopeThreadRef } from "@drgloo/client-runtime/environment";
 import {
@@ -567,6 +568,7 @@ export function ThreadRelationshipsPanel(props: {
           providerInstanceId: subagent.providerInstanceId,
           origin: subagent.origin,
           modelSelection: subagent.modelSelection,
+          routing: subagent.routing,
         },
       ]),
   );
@@ -876,6 +878,7 @@ export function ThreadRelationshipsPanel(props: {
         providerInstanceId={agent.providerInstanceId}
         origin={agent.origin}
         modelSelection={agent.modelSelection}
+        routing={agent.routing}
         provider={provider}
         providers={providers}
         driver={providerDriver}
@@ -891,6 +894,7 @@ export function ThreadRelationshipsPanel(props: {
     ) : (
       <LineageTooltipContent title={threadTitle} hint={hint} />
     );
+    const routing = agent ? subagentRoutingSummary(agent.routing, providers, m) : null;
     const relationshipContent = (
       <>
         <ThreadRelationshipIcon
@@ -904,6 +908,14 @@ export function ThreadRelationshipsPanel(props: {
           <span className="block truncate text-left text-sm font-medium leading-4 text-foreground/85">
             {threadTitle}
           </span>
+          {routing ? (
+            <span
+              data-subagent-routing
+              className="block truncate text-left text-2xs leading-4 text-muted-foreground"
+            >
+              {routing.reason ? `${routing.role} · ${routing.reason}` : routing.role}
+            </span>
+          ) : null}
         </span>
         {agent ? null : (
           <ArrowRightIcon className="size-3 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
@@ -936,6 +948,7 @@ export function ThreadRelationshipsPanel(props: {
               size="sm"
               variant="ghost"
               part={workflowGroup ? "primary" : "row"}
+              multiline={routing !== null}
               {...openProps}
             />
           }
