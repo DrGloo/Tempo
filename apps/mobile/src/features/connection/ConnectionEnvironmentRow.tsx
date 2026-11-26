@@ -31,8 +31,10 @@ import type { MessageResolver } from "../../i18n/messages";
 
 function connectionStatusLabel(
   environment: ConnectedEnvironmentSummary,
+  displaced: boolean,
   resolve: MessageResolver,
 ): string | null {
+  if (displaced) return resolve(msg("Replaced: another server now answers at this address"));
   if (!environment.isEnabled && environment.connectionState !== "unsupported") {
     return resolve(msg("Off", { $context: "environment is switched off" }));
   }
@@ -79,7 +81,7 @@ export function ConnectionEnvironmentRow(props: {
     presentation,
   );
   const enabled = props.environment.isEnabled && !unsupported;
-  const statusLabel = connectionStatusLabel(props.environment, m);
+  const statusLabel = connectionStatusLabel(props.environment, presentation?.displaced === true, m);
   const statusTraceId = enabled ? props.environment.connectionErrorTraceId : null;
   const hasConnectionFailure = enabled && props.environment.connectionError !== null;
   const freeze = enabled

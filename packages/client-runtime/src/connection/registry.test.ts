@@ -42,7 +42,7 @@ import * as Connectivity from "./connectivity.ts";
 import * as ConnectionCredentialStore from "./credentialStore.ts";
 import * as ConnectionDriver from "./driver.ts";
 import type { RouteCheck } from "./driver.ts";
-import { connectionRouteId, connectionRouteKind } from "./routes.ts";
+import { connectionRouteId, connectionRouteKind, isDisplacedEnvironment } from "./routes.ts";
 import {
   ConnectionTransientError,
   ConnectionBlockedError,
@@ -2219,6 +2219,75 @@ describe("EnvironmentRegistry routes", () => {
           false,
         );
         expect(yield* Ref.get(harness.cacheClears)).toEqual([LAN_TARGET.environmentId]);
+      }).pipe(Effect.provide(harness.layer), Effect.scoped);
+    }),
+  );
+
+  const NEW_SERVER_TARGET = new BearerConnectionTarget({
+    environmentId: EnvironmentId.make("environment-new-server"),
+    label: "New server",
+    connectionId: "bearer:new-server",
+  });
+  const NEW_SERVER_PROFILE = new BearerConnectionProfile({
+    ...LAN_PROFILE,
+    connectionId: NEW_SERVER_TARGET.connectionId,
+    environmentId: NEW_SERVER_TARGET.environmentId,
+    label: NEW_SERVER_TARGET.label,
+    httpBaseUrl: "http://192.168.1.10:3773",
+  });
+
+  it.effect("pairing a new server at a saved address takes that route from the old one", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness(
+        [LAN_TARGET, RELAY_TARGET],
+        [LAN_PROFILE],
+        [[LAN_TARGET.connectionId, BEARER_CREDENTIAL]],
+      );
+      yield* Effect.gen(function* () {
+        const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+        yield* registry.register(lanRegistration(NEW_SERVER_TARGET, NEW_SERVER_PROFILE));
+
+        const stored = yield* Ref.get(harness.storedTargets);
+        expect(routesOf(stored, LAN_TARGET.environmentId)).toEqual([RELAY_TARGET]);
+        expect(routesOf(stored, NEW_SERVER_TARGET.environmentId)).toEqual([NEW_SERVER_TARGET]);
+        const entries = yield* SubscriptionRef.get(registry.entries);
+        const old = entries.get(LAN_TARGET.environmentId);
+        expect(old?.target).toEqual(RELAY_TARGET);
+        expect(old?.enabled).toBe(true);
+        expect(isDisplacedEnvironment(old!, entries.values())).toBe(false);
+      }).pipe(Effect.provide(harness.layer), Effect.scoped);
+    }),
+  );
+
+  it.effect("pairing a new server at an old one's only address switches it off but keeps it", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness(
+        [LAN_TARGET],
+        [LAN_PROFILE],
+        [[LAN_TARGET.connectionId, BEARER_CREDENTIAL]],
+      );
+      yield* Effect.gen(function* () {
+        const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+        yield* registry.register(lanRegistration(NEW_SERVER_TARGET, NEW_SERVER_PROFILE));
+
+        expect(routesOf(yield* Ref.get(harness.storedTargets), LAN_TARGET.environmentId)).toEqual([
+          LAN_TARGET,
+        ]);
+        expect((yield* Ref.get(harness.storedDisabled)).has(LAN_TARGET.environmentId)).toBe(true);
+        expect(yield* Ref.get(harness.cacheClears)).toEqual([]);
+        expect(yield* Ref.get(harness.ownedDataClears)).toEqual([]);
+        const entries = yield* SubscriptionRef.get(registry.entries);
+        const old = entries.get(LAN_TARGET.environmentId);
+        expect(old?.enabled).toBe(false);
+        expect(isDisplacedEnvironment(old!, entries.values())).toBe(true);
+        expect(
+          isDisplacedEnvironment(entries.get(NEW_SERVER_TARGET.environmentId)!, entries.values()),
+        ).toBe(false);
+
+        yield* registry.remove(LAN_TARGET.environmentId);
+        expect((yield* SubscriptionRef.get(registry.entries)).has(LAN_TARGET.environmentId)).toBe(
+          false,
+        );
       }).pipe(Effect.provide(harness.layer), Effect.scoped);
     }),
   );

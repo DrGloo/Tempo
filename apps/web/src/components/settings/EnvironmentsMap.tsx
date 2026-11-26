@@ -1094,6 +1094,9 @@ function connectionStateText(
   refused: boolean,
   gt: GT,
 ): string {
+  if (environment?.displaced) {
+    return gt("Replaced", { $context: "another server now answers at this environment's address" });
+  }
   if (!node.enabled && node.phase !== "unsupported") {
     return gt("Off", { $context: "environment switched off" });
   }
