@@ -1,4 +1,7 @@
 import {
+  type AutoRouteModelRef,
+  type OrchestratorMcpAutoTarget,
+  type OrchestratorMcpTaskRole,
   CommandId,
   type RunId,
   idleCompactionOf,
@@ -64,9 +67,11 @@ import {
   ThreadId,
   isOrchestrationV2WorkActive,
   latestProviderTurnForAttempt,
+  resolveProjectAutoModePolicy,
   resolveProjectProviderInstanceEnabled,
   SECRET_REQUEST_UNSAVED_NOTE,
 } from "@drgloo/contracts";
+import { describeAutoRouteBlocked } from "@drgloo/shared/autoRoutingCopy";
 import { getProviderOptionCurrentValue, withLegacyUltracodeEffort } from "@drgloo/shared/model";
 import { backgroundWorkHoldsCompletion } from "@drgloo/shared/orchestrationV2PendingBackgroundWork";
 import { runRanAfter } from "@drgloo/shared/orchestrationV2ThreadError";
@@ -113,6 +118,12 @@ import {
   runOutcome,
 } from "../orchestration-v2/RestartBackgroundNote.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import {
+  availableAutoTiers,
+  isAutoThread,
+  routeDelegatedTask,
+  runningDelegatedTaskCount,
+} from "../orchestration-v2/autoDelegation.ts";
 import { placeholderThreadTitle } from "../orchestration-v2/placeholderThreadTitle.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
@@ -1837,6 +1848,64 @@ const make = Effect.gen(function* () {
     };
   });
 
+  const countRunningTasks = (threadId: ThreadId) =>
+    loadThreadRecords(threadId, ["subagents"], { omitSettledSubagents: true }).pipe(
+      Effect.map(({ subagents }) => runningDelegatedTaskCount(subagents)),
+    );
+
+  const routeAutoTarget = Effect.fn("OrchestratorMcpService.routeAutoTarget")(function* (input: {
+    readonly parent: Pick<OrchestrationV2ThreadProjection, "thread">;
+    readonly role: OrchestratorMcpTaskRole;
+    readonly target: OrchestratorMcpAutoTarget;
+    readonly providers: ReadonlyArray<ServerProvider>;
+    /** A retried call already started its task, so a now-blocked route must not refuse it. */
+    readonly allowBlocked: boolean;
+  }) {
+    const settings = yield* serverSettings.getSettings.pipe(
+      Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
+    );
+    let authorModel: AutoRouteModelRef | undefined;
+    const reviewedTaskId = input.role === "review" ? input.target.independentOf : undefined;
+    if (reviewedTaskId !== undefined) {
+      const reviewed = (yield* loadTasks(input.parent.thread.id, [reviewedTaskId])).find(
+        (task) => task.id === reviewedTaskId && task.origin === "app_owned",
+      );
+      if (reviewed === undefined) {
+        return yield* failure(
+          "task_not_found",
+          `target.auto.independentOf names task ${reviewedTaskId}, which this thread did not delegate.`,
+        );
+      }
+      const model = reviewed.modelSelection?.model ?? reviewed.model;
+      authorModel =
+        model === null
+          ? undefined
+          : {
+              providerInstanceId:
+                reviewed.modelSelection?.instanceId ?? reviewed.providerInstanceId,
+              model,
+            };
+    }
+    const route = routeDelegatedTask({
+      providers: input.providers,
+      settings,
+      thread: input.parent.thread,
+      role: input.role,
+      demand: input.target.demand,
+      now: yield* Clock.currentTimeMillis,
+      orchestrationCapableInstanceIds: yield* loadOrchestrationCapableInstanceIds(),
+      authorModel,
+    });
+    if (route.status === "selected") {
+      return { selection: route.selection, decision: route.decision } as const;
+    }
+    if (input.allowBlocked) return { selection: undefined, decision: undefined } as const;
+    return yield* failure(
+      "provider_unavailable",
+      `Auto found no model for this task, so nothing was started. ${describeAutoRouteBlocked(route)}.`,
+    );
+  });
+
   const requestKey = (clientRequestId: string | undefined): Effect.Effect<string> =>
     clientRequestId === undefined ? random.uuidV4() : Effect.succeed(clientRequestId);
 
@@ -2035,6 +2104,7 @@ const make = Effect.gen(function* () {
       model: modelSelection.model,
       executedModel: runExecutedModel(childControls, executionRun),
       options: modelSelection.options ?? [],
+      ...(task.routing === undefined ? {} : { routing: task.routing }),
       summary: derivedResult,
       resultContextTransferId,
       latestTerminalRunId: terminalRun?.id ?? null,
@@ -2835,6 +2905,23 @@ const make = Effect.gen(function* () {
       );
       const inherited = parent?.thread.modelSelection;
       const searchTerms = input.search?.toLowerCase().split(/\s+/).filter(Boolean) ?? [];
+      const auto =
+        parent === undefined || !isAutoThread(parent.thread)
+          ? undefined
+          : {
+              policy:
+                parent.thread.modelRouting?.policy ??
+                resolveProjectAutoModePolicy(settings, parent.thread.projectId),
+              maxConcurrentAgents: settings.autoMode.maxConcurrentAgents,
+              runningCount: yield* countRunningTasks(parent.thread.id),
+              availableTiers: availableAutoTiers({
+                providers,
+                settings,
+                thread: parent.thread,
+                now: yield* Clock.currentTimeMillis,
+                orchestrationCapableInstanceIds,
+              }),
+            };
       return {
         parentThreadId: parent?.thread.id ?? null,
         inheritedProviderInstanceId: inherited?.instanceId ?? null,
@@ -2849,6 +2936,7 @@ const make = Effect.gen(function* () {
           ) ?? [],
         runtimeMode: limits.runtimeMode,
         interactionMode: limits.interactionMode,
+        ...(auto === undefined ? {} : { auto }),
         providers: providers.map((provider) => {
           // Snapshots list instances any project enables; delegate_task checks the caller's project.
           const enabledForCaller =
@@ -2911,6 +2999,18 @@ const make = Effect.gen(function* () {
       };
     }),
     delegateTask: Effect.fn("OrchestratorMcpService.delegateTask")(function* (callerScope, input) {
+      const autoTarget = input.target?.auto;
+      if (autoTarget !== undefined) {
+        const conflicts = (["providerInstanceId", "driverKind", "model", "environmentId"] as const)
+          .filter((field) => input.target?.[field] !== undefined)
+          .map((field) => `target.${field}`);
+        if (conflicts.length > 0) {
+          return yield* failure(
+            "invalid_request",
+            `target.auto cannot be combined with ${conflicts.join(", ")}: Auto picks the provider and model in this environment. Pass target.auto alone, or name the provider and model without it.`,
+          );
+        }
+      }
       const environmentId =
         input.target === undefined
           ? undefined
@@ -2928,6 +3028,18 @@ const make = Effect.gen(function* () {
           : readTask(scope, taskId, false, true);
       }
       const { scope, parent } = yield* loadThreadCaller(callerScope, "delegate_task");
+      if (autoTarget !== undefined && parent.thread.lineage.relationshipToParent === "subagent") {
+        return yield* failure(
+          "invalid_request",
+          "A delegated task cannot use target.auto. Name a target (providerInstanceId and model from orchestrator_capabilities), or omit target to use your own model.",
+        );
+      }
+      if (autoTarget !== undefined && !isAutoThread(parent.thread)) {
+        return yield* failure(
+          "target_required",
+          "This thread is not in Auto, so target.auto is unavailable. Name a target (providerInstanceId and model from orchestrator_capabilities), or omit target to use your own model.",
+        );
+      }
       if (
         input.target?.projectId !== undefined &&
         input.target.projectId !== parent.thread.projectId
@@ -2958,11 +3070,45 @@ const make = Effect.gen(function* () {
         operation: "delegate-task",
       });
       const isRetryOfAcceptedDelegation = yield* threadManagement.hasReceipt(commandId);
+      const cwd = yield* parentWorkspaceCwd(parent);
+      if (isAutoThread(parent.thread) && !isRetryOfAcceptedDelegation) {
+        const settings = yield* serverSettings.getSettings.pipe(
+          Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
+        );
+        const running = yield* countRunningTasks(parent.thread.id);
+        if (running >= settings.autoMode.maxConcurrentAgents) {
+          return yield* failure(
+            "concurrency_limit",
+            `${running} delegated tasks are already running, the most this Auto thread runs at once. Nothing was started. Continue when a running task's completion wakes this thread, then delegate again.`,
+          );
+        }
+      }
+      const routed =
+        autoTarget === undefined
+          ? undefined
+          : yield* routeAutoTarget({
+              parent,
+              role: input.role ?? "general",
+              target: autoTarget,
+              providers: withWorkspaceModels(providers, cwd),
+              allowBlocked: isRetryOfAcceptedDelegation,
+            });
       const target = yield* resolveTargetRechecking({
         parent,
-        target: input.target,
+        target:
+          routed === undefined
+            ? input.target
+            : {
+                ...(input.target?.options === undefined ? {} : { options: input.target.options }),
+                ...(routed.selection === undefined
+                  ? {}
+                  : {
+                      providerInstanceId: routed.selection.instanceId,
+                      model: routed.selection.model,
+                    }),
+              },
         providers,
-        cwd: yield* parentWorkspaceCwd(parent),
+        cwd,
         skipProjectEnablementFilter: isRetryOfAcceptedDelegation,
       });
       const runtimeMode = yield* resolveRuntimeMode(
@@ -3046,6 +3192,7 @@ const make = Effect.gen(function* () {
               task: taskPrompt(input),
               ...(input.title === undefined ? {} : { title: input.title }),
               modelSelection: target.modelSelection,
+              ...(routed?.decision === undefined ? {} : { routing: routed.decision }),
               runtimeMode,
               interactionMode,
               ...(workspaceStrategy === undefined ? {} : { workspaceStrategy }),

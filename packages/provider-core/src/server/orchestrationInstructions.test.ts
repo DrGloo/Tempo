@@ -1,6 +1,11 @@
 import { assert, describe, it } from "@effect/vitest";
 
 import {
+  TEMPO_AUTO_MCP_CAPABILITY,
+  TEMPO_AUTO_ORCHESTRATION_SECTION,
+  TEMPO_ORCHESTRATION_SECTIONS,
+  tempoAutoModeFromCapabilities,
+  tempoOrchestrationInstructions,
   TEMPO_DEVICE_TOOL_INSTRUCTIONS,
   TEMPO_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH,
   TEMPO_ORCHESTRATION_INSTRUCTIONS,
@@ -96,5 +101,72 @@ describe("Tempo device instructions", () => {
       "Again.",
     );
     assert.notInclude(tempoAcpPromptWithInstructions({ prompt: "Hi.", state }), "## Tempo devices");
+  });
+});
+
+describe("Tempo Auto instructions", () => {
+  it("stay one section under Codex's per-entry limit and cover team formation", () => {
+    assert.isBelow(new TextEncoder().encode(TEMPO_AUTO_ORCHESTRATION_SECTION).length, 4_000);
+    for (const rule of [
+      "Do small tasks yourself",
+      "smallest team",
+      "target: {auto: {demand}}",
+      'isolation: "worktree"',
+      'role: "review"',
+      "concurrency_limit",
+      "combine their results",
+    ]) {
+      assert.include(TEMPO_AUTO_ORCHESTRATION_SECTION, rule);
+    }
+  });
+
+  it("reach a thread in Auto through every delivery path and leave manual threads unchanged", () => {
+    assert.equal(tempoOrchestrationInstructions(false), TEMPO_ORCHESTRATION_INSTRUCTIONS);
+    assert.include(TEMPO_ORCHESTRATION_INSTRUCTIONS, "Never switch unasked");
+    assert.notInclude(TEMPO_ORCHESTRATION_INSTRUCTIONS, "## Tempo Auto mode");
+    assert.include(tempoOrchestrationInstructions(true), TEMPO_ORCHESTRATION_SECTIONS[0]!);
+    assert.isTrue(
+      tempoOrchestrationInstructions(true).trimEnd().endsWith(TEMPO_AUTO_ORCHESTRATION_SECTION),
+    );
+
+    assert.include(
+      tempoOrchestrationSystemPrompt(true, false, true),
+      TEMPO_AUTO_ORCHESTRATION_SECTION,
+    );
+    assert.equal(tempoOrchestrationSystemPrompt(true, false), TEMPO_ORCHESTRATION_INSTRUCTIONS);
+    const prompt = (autoMode: boolean) =>
+      tempoOrchestrationPrompt({
+        prompt: "Build it.",
+        hasTempoMcp: true,
+        hasDeviceTools: false,
+        autoMode,
+        orchestrationDelivered: false,
+        deviceInstructionsDelivered: false,
+      });
+    assert.include(prompt(true), "## Tempo Auto mode");
+    assert.notInclude(prompt(false), "## Tempo Auto mode");
+
+    const state = { interactionMode: "default", hasTempoMcp: true, hasDeviceTools: false } as const;
+    assert.include(
+      tempoAcpPromptWithInstructions({ prompt: "Build it.", state: { ...state, autoMode: true } }),
+      "## Tempo Auto mode",
+    );
+    assert.notInclude(
+      tempoAcpPromptWithInstructions({ prompt: "Build it.", state }),
+      "## Tempo Auto mode",
+    );
+    // Entering Auto mid-thread sends the instructions again.
+    assert.include(
+      tempoAcpPromptWithInstructions({
+        prompt: "Build it.",
+        state: { ...state, autoMode: true },
+        previousState: state,
+      }),
+      "## Tempo Auto mode",
+    );
+
+    assert.isTrue(tempoAutoModeFromCapabilities(new Set([TEMPO_AUTO_MCP_CAPABILITY])));
+    assert.isFalse(tempoAutoModeFromCapabilities(new Set(["device"])));
+    assert.isFalse(tempoAutoModeFromCapabilities(undefined));
   });
 });

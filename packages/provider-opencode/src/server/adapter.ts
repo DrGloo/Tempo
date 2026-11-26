@@ -65,7 +65,10 @@ import {
   summarizeNativeProtocolPayload,
 } from "@drgloo/provider-core/server/nativeProtocolLogging";
 import { mergeProviderInstanceEnvironment } from "@drgloo/provider-core/server/instanceEnvironment";
-import { tempoOrchestrationSystemPrompt } from "@drgloo/provider-core/server/orchestrationInstructions";
+import {
+  tempoAutoModeFromCapabilities,
+  tempoOrchestrationSystemPrompt,
+} from "@drgloo/provider-core/server/orchestrationInstructions";
 import { buildRuntimeInstructions } from "@drgloo/provider-core/server/runtimeInstructions";
 import * as OpenCodeRuntime from "./OpenCodeRuntime.ts";
 import { readableProviderErrorMessage } from "./providerErrorMessage.ts";
@@ -1095,6 +1098,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
         const orchestrationSystemPrompt = tempoOrchestrationSystemPrompt(
           hasTempoMcp,
           mcpSession?.capabilities?.has("device") === true,
+          tempoAutoModeFromCapabilities(mcpSession?.capabilities),
         );
         if (hasTempoMcp) {
           yield* OpenCodeRuntime.runOpenCodeSdk("mcp.add", () =>

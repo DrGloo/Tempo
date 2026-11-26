@@ -60,7 +60,10 @@ import {
   rewriteCursorSkillMentions,
 } from "./skills.ts";
 import { cursorWorkspaceMcpServers } from "./workspaceMcpServers.ts";
-import { tempoOrchestrationPrompt } from "@drgloo/provider-core/server/orchestrationInstructions";
+import {
+  tempoAutoModeFromCapabilities,
+  tempoOrchestrationPrompt,
+} from "@drgloo/provider-core/server/orchestrationInstructions";
 import { buildRuntimeInstructions } from "@drgloo/provider-core/server/runtimeInstructions";
 import * as IdAllocator from "@drgloo/provider-core/server/IdAllocator";
 import { makeProviderFailure } from "@drgloo/provider-core/server/failure";
@@ -2877,6 +2880,7 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
           turnInput: ProviderAdapter.ProviderAdapterV2TurnInput,
           mcpServers: Record<string, McpServerConfig> | undefined,
           hasDeviceTools: boolean,
+          autoMode: boolean,
           delivered: {
             readonly orchestration: boolean;
             readonly device: boolean;
@@ -2901,6 +2905,7 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
             }),
             hasTempoMcp: mcpServers !== undefined,
             hasDeviceTools,
+            autoMode,
             orchestrationDelivered: delivered.orchestration,
             deviceInstructionsDelivered: delivered.device,
             providerInstructions: CURSOR_BACKGROUND_WAIT_INSTRUCTIONS,
@@ -3044,6 +3049,7 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
                       turnInput,
                       mcpServers,
                       hasDeviceTools,
+                      tempoAutoModeFromCapabilities(mcpSession?.capabilities),
                       delivered,
                       dropped?.text,
                     );

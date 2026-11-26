@@ -24,6 +24,8 @@ const ALL_MCP_CAPABILITIES = [
   "pull-requests",
   "issues",
   "background-wait",
+  // Grants no tool: tells the provider adapter its thread is in Auto, for the Auto instructions.
+  "auto",
 ] as const;
 export type McpCapability = (typeof ALL_MCP_CAPABILITIES)[number];
 
