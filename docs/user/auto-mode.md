@@ -8,7 +8,7 @@ Open the model picker in the composer and choose **Auto**. The composer then sho
 
 After that first message the thread stays on that model. Auto never switches the lead's model between turns. If that model runs out of usage mid-thread, the usual limit handling applies, as it would on any thread.
 
-You can also choose Auto in the mobile thread settings sheet, as a new-thread default in **Settings → General → New threads** or in a project's settings, and for scheduled tasks. Agents that start threads with `tempo_thread_launch` can ask for Auto too.
+You can also choose Auto in the mobile thread settings sheet, as a new-thread default in **Settings → Threads → New threads** or in a project's settings, and for scheduled tasks. Agents that start threads with `tempo_thread_launch` can ask for Auto too.
 
 Auto only appears when the server you're connected to supports it. Older servers keep running threads on the model you pick.
 
@@ -32,7 +32,7 @@ Auto never turns on a provider, signs you in, or asks for credentials. It only u
 
 ## Settings
 
-All of these are optional. Auto works with the defaults. Find them in **Settings → General → New threads**:
+All of these are optional. Auto works with the defaults. Find them in **Settings → Threads → New threads**:
 
 - **Auto policy** sets how Auto weighs model strength against usage. Projects can override it.
   - **Balanced** (default) uses strong models for hard work and lighter ones for routine tasks.
