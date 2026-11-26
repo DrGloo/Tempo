@@ -16,6 +16,7 @@ import {
   type ToolActivitySource,
   type ThreadId,
   type TurnItemId,
+  ORCHESTRATION_V2_AUTO_ROUTING_BLOCKED_FAILURE_CODE,
 } from "@drgloo/contracts";
 import { extractToolActivityPresentation } from "@drgloo/client-runtime/work-log/tool-presentation";
 import { classifyToolActivity, collectToolFilePaths } from "@drgloo/shared/toolActivity";
@@ -315,7 +316,9 @@ export function providerErrorPresentation(
       label:
         item.failure.class === "usage_limit"
           ? resolve(msg("Usage limit reached"))
-          : item.title?.trim() || resolve(msg("Provider error")),
+          : item.failure.code === ORCHESTRATION_V2_AUTO_ROUTING_BLOCKED_FAILURE_CODE
+            ? resolve(msg("Auto could not pick a model"))
+            : item.title?.trim() || resolve(msg("Provider error")),
       detail: item.failure.message,
     };
   }

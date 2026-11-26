@@ -919,10 +919,9 @@ export const awaitsAutoLeadRouting = (
 
 /** The English fallback; clients render the per-provider reasons from `run.routingBlocked`. */
 function autoRoutingBlockedMessage(blocked: AutoRouteBlockedResult): string {
-  const providers = [...new Set(blocked.filtered.map((entry) => entry.providerInstanceId))];
-  return providers.length === 0
-    ? "Auto found no connected provider to run this message. Connect a provider or pick a model."
-    : `Auto found no usable model among ${providers.join(", ")}. Pick a model, or try again when a provider has room.`;
+  return blocked.filtered.length === 0
+    ? "Auto found no connected provider, so nothing was sent. Connect a provider or pick a model."
+    : "Auto found no usable model, so nothing was sent. Pick a model, or try again when a provider has room.";
 }
 
 function threadCreateInitialMessage(
