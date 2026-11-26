@@ -109,6 +109,7 @@ import {
   pendingBackgroundTurnItems,
 } from "@drgloo/shared/orchestrationV2PendingBackgroundWork";
 import * as Context from "effect/Context";
+import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -233,6 +234,34 @@ import {
 import { planThreadDeletion } from "./ThreadDeletion.ts";
 import type * as ProviderAdapter from "@drgloo/provider-core/server/ProviderAdapter";
 import * as ServerSettings from "../serverSettings.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import { describeAutoRouteBlocked } from "@drgloo/shared/autoRoutingCopy";
+import { routeDelegatedTask } from "./autoDelegation.ts";
+
+// A child that produced any of these did work a restart could repeat.
+const DELEGATED_WORK_TURN_ITEM_TYPES = [
+  "assistant_message",
+  "reasoning",
+  "proposed_plan",
+  "todo_list",
+  "user_input_request",
+  "file_change",
+  "command_execution",
+  "file_search",
+  "web_search",
+  "approval_request",
+  "subagent",
+  "dynamic_tool",
+] as const satisfies ReadonlyArray<OrchestrationV2TurnItem["type"]>;
+
+// Failures that say this provider cannot take the task now, not that the task is wrong.
+const REROUTABLE_FAILURE_CLASSES: ReadonlySet<string> = new Set([
+  "usage_limit",
+  "provider_error",
+  "transport_error",
+]);
+
+const autoRerouteEffectId = (runId: RunId) => `effect:auto-reroute:${runId}`;
 
 const isMessageQuestionAnswer = Schema.is(
   Schema.Union([TrimmedNonEmptyString, Schema.NonEmptyArray(TrimmedNonEmptyString)]),
@@ -1714,6 +1743,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const providerSwitchService = yield* ProviderSwitchServiceV2;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const autoRouter = yield* AutoRouter.AutoRouter;
+  // Only Auto reroutes read providers; layers built without a registry never reroute.
+  const providerRegistry = yield* Effect.serviceOption(ProviderRegistry.ProviderRegistry);
   const runtimePolicy = yield* RuntimePolicyV2;
   const threadForkService = yield* ThreadForkServiceV2;
   const threadDispatch = yield* ThreadCommandExecutor.ThreadCommandExecutor;
@@ -10388,6 +10419,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         title: command.title ?? null,
         model: command.modelSelection.model,
         modelSelection: command.modelSelection,
+        ...(command.routing === undefined ? {} : { routing: command.routing }),
         ...(command.completionWake === undefined ? {} : { completionWake: command.completionWake }),
         status: "running",
         result: null,
@@ -15194,6 +15226,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ),
       );
 
+  const awaitsAutoReroute = (run: OrchestrationV2Run) =>
+    run.status !== "failed"
+      ? Effect.succeed(false)
+      : effectOutbox
+          .get(autoRerouteEffectId(run.id))
+          .pipe(
+            Effect.map(
+              Option.exists((effect) => effect.status === "pending" || effect.status === "running"),
+            ),
+          );
+
   const childAwaitsRestartContinuation = (
     runs: ReadonlyArray<OrchestrationV2Run>,
     resultRun: OrchestrationV2Run,
@@ -15205,8 +15248,123 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           run.id !== settledContinuationOf &&
           (run.id === resultRun.id || runRanAfter(run, resultRun)),
       ),
-      awaitsRestartContinuation,
+      (run) =>
+        awaitsRestartContinuation(run).pipe(
+          Effect.flatMap((pending) => (pending ? Effect.succeed(true) : awaitsAutoReroute(run))),
+        ),
     ).pipe(Effect.map((pending) => pending.includes(true)));
+
+  /**
+   * An Auto-routed task whose first run failed on its provider before doing any work starts once
+   * more on another model. Returns whether it did, and the blocker text when no model qualified.
+   */
+  const rerouteAutoTask = Effect.fn("Orchestrator.rerouteAutoTask")(function* (input: {
+    readonly childThreadId: ThreadId;
+    readonly parentThreadId: ThreadId;
+    readonly task: OrchestrationV2Subagent;
+    readonly childRun: OrchestrationV2Run;
+    readonly parentTurnItem: OrchestrationV2TurnItem | undefined;
+  }) {
+    const { task, childRun } = input;
+    const routing = task.routing;
+    if (
+      routing === undefined ||
+      routing.reroutedFrom !== undefined ||
+      Option.isNone(providerRegistry) ||
+      childRun.status !== "failed"
+    )
+      return { rerouted: false, blocked: undefined } as const;
+    const { turnItems } = yield* projectionStore.getThreadRecords(
+      input.childThreadId,
+      ["turnItems"],
+      // A stop request on the run means someone meant to end it, whatever the provider reported.
+      {
+        turnItemTypes: [...DELEGATED_WORK_TURN_ITEM_TYPES, "run_interrupt_request", "error"],
+        turnItemRunIds: [childRun.id],
+      },
+    );
+    const failure = latestRootProviderFailure(childRun, turnItems);
+    if (
+      failure === null ||
+      !REROUTABLE_FAILURE_CLASSES.has(failure.class) ||
+      turnItems.some((item) => item.type !== "error")
+    )
+      return { rerouted: false, blocked: undefined } as const;
+    const parentThread = yield* projectionStore.getThread(input.parentThreadId);
+    const route = routeDelegatedTask({
+      providers: yield* providerRegistry.value.getProviders,
+      settings: yield* serverSettings.getSettings,
+      thread: parentThread,
+      role: routing.role,
+      demand: routing.demand,
+      now: yield* Clock.currentTimeMillis,
+      orchestrationCapableInstanceIds: new Set(yield* providerAdapters.list()),
+      excludeProviderInstanceIds: [childRun.providerInstanceId],
+    });
+    if (route.status === "blocked") {
+      return { rerouted: false, blocked: describeAutoRouteBlocked(route) } as const;
+    }
+    const adapter = yield* providerAdapters.get(route.selection.instanceId);
+    const now = yield* DateTime.now;
+    const reroutedTask: OrchestrationV2Subagent = {
+      ...task,
+      driver: adapter.driver,
+      providerInstanceId: route.selection.instanceId,
+      model: route.selection.model,
+      modelSelection: route.selection,
+      routing: {
+        ...route.decision,
+        reasons: [...route.decision.reasons, "rerouted"],
+        reroutedFrom: {
+          providerInstanceId: childRun.providerInstanceId,
+          model: childRun.modelSelection.model,
+          reason: failure.class,
+        },
+      },
+      updatedAt: now,
+    };
+    const scope = {
+      threadId: input.parentThreadId,
+      ...(task.runId === null ? {} : { runId: task.runId }),
+      nodeId: task.id,
+      driver: adapter.driver,
+      providerInstanceId: route.selection.instanceId,
+      occurredAt: now,
+    };
+    const item = input.parentTurnItem;
+    yield* writeSystemEvents(
+      [
+        { ...scope, type: "subagent.updated", payload: reroutedTask },
+        ...(item?.type === "subagent"
+          ? [
+              {
+                ...scope,
+                type: "turn-item.updated" as const,
+                payload: {
+                  ...item,
+                  driver: adapter.driver,
+                  providerInstanceId: route.selection.instanceId,
+                  updatedAt: now,
+                },
+              },
+            ]
+          : []),
+      ],
+      [
+        {
+          id: autoRerouteEffectId(childRun.id),
+          commandId: CommandId.make(`command:auto-reroute:${childRun.id}`),
+          threadId: input.childThreadId,
+          request: {
+            type: "delegated-task.reroute",
+            sourceRunId: childRun.id,
+            modelSelection: route.selection,
+          },
+        },
+      ],
+    );
+    return { rerouted: true, blocked: undefined } as const;
+  });
 
   const planDelegatedCompletionDelivery = Effect.fn(
     "orchestrationV2.planDelegatedCompletionDelivery",
@@ -15677,17 +15835,41 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       if (existingResultTransfer !== undefined) {
         return;
       }
+      const parentTurnItem = parentTask.turnItems.find(
+        (candidate) => candidate.type === "subagent" && candidate.subagentId === task.id,
+      );
+      const reroute =
+        terminalStatus === "failed" &&
+        !cancelled &&
+        !stopped &&
+        task.cancelledRunId === undefined &&
+        task.completionDelivery?.state !== "disposed" &&
+        task.id === forkedFrom.nodeId &&
+        childRun.id !== options.settledContinuationOf
+          ? yield* rerouteAutoTask({
+              childThreadId,
+              parentThreadId,
+              task,
+              childRun,
+              parentTurnItem,
+            })
+          : undefined;
+      if (reroute?.rerouted === true) return;
 
       const now = yield* DateTime.now;
-      const result = subagentResultForRun(childProjection, { ...childRun, status: outcome });
+      const runResult = subagentResultForRun(childProjection, { ...childRun, status: outcome });
+      const result =
+        reroute?.blocked === undefined
+          ? runResult
+          : {
+              ...runResult,
+              text: `${runResult.text}\n\nAuto found no other model to retry this task on: ${reroute.blocked}.`.trim(),
+            };
       const { parentRun, ...parentProjection } = yield* readDelegatedCompletionPlanRecords(
         parentThreadId,
         task,
       );
       const parentNode = parentTask.nodes.find((candidate) => candidate.id === task.id);
-      const parentTurnItem = parentTask.turnItems.find(
-        (candidate) => candidate.type === "subagent" && candidate.subagentId === task.id,
-      );
       const updatedTask: OrchestrationV2Subagent = {
         ...task,
         providerThreadId: childRun.providerThreadId,
