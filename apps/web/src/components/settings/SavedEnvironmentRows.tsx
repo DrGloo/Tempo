@@ -68,6 +68,11 @@ export function savedBackendStatus(
   readonly text: string;
   readonly tone: "muted" | "error";
 } {
+  if (environment.displaced)
+    return {
+      text: resolve(msg("Replaced: another server now answers at this address")),
+      tone: "error",
+    };
   if (!environment.entry.enabled && environment.connection.phase !== "unsupported")
     return { text: resolve(msg("Off", { $context: "environment switched off" })), tone: "muted" };
   const { connection } = environment;

@@ -3,8 +3,12 @@ import { EnvironmentId, type ServerConfig } from "@drgloo/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 
-import type { ConnectionCatalogEntry } from "../connection/catalog.ts";
-import { AVAILABLE_CONNECTION_STATE, PrimaryConnectionTarget } from "../connection/model.ts";
+import { BearerConnectionProfile, type ConnectionCatalogEntry } from "../connection/catalog.ts";
+import {
+  AVAILABLE_CONNECTION_STATE,
+  BearerConnectionTarget,
+  PrimaryConnectionTarget,
+} from "../connection/model.ts";
 import {
   createEnvironmentPresentationAtoms,
   createEnvironmentSummaryAtoms,
@@ -171,6 +175,51 @@ describe("connection presentation", () => {
       h.registry.set(h.catalog, { isReady: true, entries: new Map([[FIRST, entry(FIRST)]]) });
       h.registry.set(h.state, AsyncResult.success({ ...AVAILABLE_CONNECTION_STATE }));
       expect(phase()).toBe("available");
+    } finally {
+      stop();
+      h.registry.dispose();
+    }
+  });
+});
+
+describe("displaced environments", () => {
+  const bearer = (environmentId: EnvironmentId, enabled: boolean): ConnectionCatalogEntry => ({
+    target: new BearerConnectionTarget({
+      environmentId,
+      label: environmentId,
+      connectionId: `bearer:${environmentId}`,
+    }),
+    profile: Option.some(
+      new BearerConnectionProfile({
+        connectionId: `bearer:${environmentId}`,
+        environmentId,
+        label: environmentId,
+        httpBaseUrl: "http://127.0.0.1:13774/",
+        wsBaseUrl: "ws://127.0.0.1:13774/",
+      }),
+    ),
+    enabled,
+  });
+
+  it("marks a switched-off environment whose address another one now uses", () => {
+    const h = harness();
+    const displaced = () => h.registry.get(h.full.presentationAtom(FIRST))?.displaced;
+    const stop = h.registry.subscribe(h.full.presentationAtom(FIRST), () => {});
+    try {
+      h.registry.set(h.catalog, {
+        isReady: true,
+        entries: new Map([
+          [FIRST, bearer(FIRST, false)],
+          [SECOND, bearer(SECOND, true)],
+        ]),
+      });
+      expect(displaced()).toBe(true);
+      expect(h.registry.get(h.full.presentationAtom(SECOND))?.displaced).toBeUndefined();
+      h.registry.set(h.catalog, {
+        isReady: true,
+        entries: new Map([[FIRST, bearer(FIRST, false)]]),
+      });
+      expect(displaced()).toBeUndefined();
     } finally {
       stop();
       h.registry.dispose();
