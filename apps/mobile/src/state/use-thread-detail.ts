@@ -3,6 +3,7 @@ import type { PendingThreadRequests } from "@drgloo/client-runtime/state/thread-
 import type { EnvironmentThreadStructure } from "@drgloo/client-runtime/state/models";
 import type { EnvironmentThread } from "@drgloo/client-runtime/state/shell";
 import type {
+  AutoRouteBlockedResult,
   EnvironmentId,
   OrchestrationV2ThreadProjection,
   ScopedThreadRef,
@@ -10,6 +11,7 @@ import type {
 } from "@drgloo/contracts";
 import { Atom } from "effect/reactivity";
 
+import { latestRunAutoRoutingBlocked } from "../lib/autoMode";
 import { environmentThreadDetails, useEnvironmentThread } from "./threads";
 import { useThreadSelection } from "./use-thread-selection";
 
@@ -105,5 +107,16 @@ export function useSelectedThreadPendingRequests() {
     selectedThreadDetailRef === null
       ? EMPTY_PENDING_REQUESTS_ATOM
       : environmentThreadDetails.pendingRequestsAtom(selectedThreadDetailRef),
+  );
+}
+
+/** The router's blocked result when this thread's latest run is an Auto dispatch that reached no provider. */
+export function useThreadAutoRoutingBlocked(
+  ref: ScopedThreadRef | null,
+  latestRunId: string | null | undefined,
+): AutoRouteBlockedResult | null {
+  return useAtomValue(
+    ref === null ? EMPTY_THREAD_STRUCTURE_ATOM : environmentThreadDetails.quietThreadAtom(ref),
+    (structure) => latestRunAutoRoutingBlocked(latestRunId, structure?.projection.runs ?? []),
   );
 }

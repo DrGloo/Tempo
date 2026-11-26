@@ -670,10 +670,14 @@ export function createThreadEnvironmentAtoms<R, E>(
       ...thread,
       activeOrderKey: input.orderKey,
     })),
-    // Shown at once, so a composer that releases its accepted pick keeps showing it.
-    setModelSelection: optimistic.wrap(commands.setModelSelection, (thread, input) => ({
-      ...thread,
-      modelSelection: input.modelSelection,
-    })),
+    // Shown at once, so a composer that releases its accepted pick keeps showing it. A new
+    // model leaves Auto on the server in the same event, so it does here too.
+    setModelSelection: optimistic.wrap(commands.setModelSelection, (thread, input) => {
+      const keepsModel =
+        thread.modelSelection.instanceId === input.modelSelection.instanceId &&
+        thread.modelSelection.model === input.modelSelection.model;
+      const { modelRouting: _routing, ...manual } = thread;
+      return { ...(keepsModel ? thread : manual), modelSelection: input.modelSelection };
+    }),
   };
 }

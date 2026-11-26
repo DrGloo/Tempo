@@ -38,6 +38,7 @@ const providers: ServerProvider[] = [
 const state = vi.hoisted(() => ({
   settings: null as unknown as UnifiedSettings,
   updateSettings: vi.fn(),
+  autoMode: true as boolean | undefined,
 }));
 
 vi.mock(import("@tanstack/react-router"), async (original) => ({
@@ -66,7 +67,13 @@ vi.mock(import("./SettingsScopeContext"), async (original) => ({
 vi.mock(import("../../state/environments"), async (original) => ({
   ...(await original()),
   useEnvironments: (() => ({
-    environments: [{ environmentId, label: "Laptop", serverConfig: {} }],
+    environments: [
+      {
+        environmentId,
+        label: "Laptop",
+        serverConfig: state.autoMode === undefined ? {} : { autoMode: state.autoMode },
+      },
+    ],
   })) as never,
   useEnvironmentProviders: (() => new Map([[environmentId, providers]])) as never,
 }));
@@ -85,7 +92,8 @@ vi.mock(import("./settingsLayout"), async (original) => ({
 
 import { ProjectDefaultsSettings } from "./ProjectDefaultsSettings";
 
-function setup(settings: Partial<UnifiedSettings> = {}) {
+function setup(settings: Partial<UnifiedSettings> = {}, autoMode: boolean | null = true) {
+  state.autoMode = autoMode ?? undefined;
   state.settings = {
     ...DEFAULT_UNIFIED_SETTINGS,
     providerInstances: { [claude]: { driver: ProviderDriverKind.make("claudeAgent") } },
@@ -125,5 +133,13 @@ describe("default model Auto choice", () => {
     expect(state.updateSettings).toHaveBeenLastCalledWith({
       defaultModelSelection: { instanceId: claude, model: "opus" },
     });
+  });
+
+  it("offers no Auto on a host that does not advertise it, and shows the manual model", async () => {
+    setup({ defaultModelRouting: { mode: "auto" } }, null);
+    await using _screen = await render(<ProjectDefaultsSettings category="general" />);
+    await page.getByRole("button", { name: "Claude Sonnet" }).click();
+    await expect.element(page.getByRole("option", { name: /^Claude Opus/ })).toBeVisible();
+    expect(page.getByRole("option", { name: /^Auto/ }).elements()).toHaveLength(0);
   });
 });

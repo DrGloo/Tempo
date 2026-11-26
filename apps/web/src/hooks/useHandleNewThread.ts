@@ -29,7 +29,11 @@ import {
   selectProjectGroupingSettings,
   type ProjectGroupingSettings,
 } from "@drgloo/client-runtime/state/project-grouping";
-import { resolveNewThreadEnvMode, resolveProjectSettings } from "@drgloo/shared/projectSettings";
+import {
+  resolveNewThreadDefaults,
+  resolveNewThreadEnvMode,
+  resolveProjectSettings,
+} from "@drgloo/shared/projectSettings";
 import {
   readProjects,
   readThreadShell,
@@ -59,7 +63,6 @@ import { defaultProjectFallbackReadyAtom } from "../state/projects";
 import { useThreadRouteTarget } from "./useThreadRouteTarget";
 import { readUnloadedThreadCount } from "../state/olderSettledShelf";
 import { resolveProjectDefaultProviderModelSelection } from "../providerInstances";
-import { resolveNewThreadModelSelection } from "@drgloo/shared/usageLimits";
 
 export const LAST_USED_PROJECT_STORAGE_KEY = "tempo:last-used-project:v1";
 export const lastUsedProjectKeySchema = Schema.NullOr(Schema.String);
@@ -205,26 +208,39 @@ export function createNewThreadHandler(router: AnyRouter) {
       project?.id ?? null,
       project,
     );
-    const configuredDefaultModelSelection = projectSettings.settings.defaultModelSelection ?? null;
-    const fallbackResolution = resolveNewThreadModelSelection({
-      defaultSelection:
-        configuredDefaultModelSelection ??
-        (carryModelSelection || useComposerDraftStore.getState().stickyActiveProvider !== null
+    const targetServerConfig = environmentServerConfigs.get(projectRef.environmentId);
+    const targetProviders = targetServerConfig?.providers ?? [];
+    const newThreadDefaults = resolveNewThreadDefaults({
+      settings: targetServerSettings,
+      projectId: project?.id ?? null,
+      project,
+      providers: targetProviders,
+      now: Date.now(),
+      autoMode: targetServerConfig?.autoMode === true,
+      unconfiguredSelection:
+        carryModelSelection || useComposerDraftStore.getState().stickyActiveProvider !== null
           ? null
           : resolveProjectDefaultProviderModelSelection(
-              environmentServerConfigs.get(projectRef.environmentId)?.providers ?? [],
+              targetProviders,
               targetServerSettings,
               projectRef.projectId,
-            )),
-      fallbackSelection: targetServerSettings.fallbackModelSelection ?? null,
-      providers: environmentServerConfigs.get(projectRef.environmentId)?.providers ?? [],
-      settings: targetServerSettings,
-      projectId: projectRef.projectId,
-      now: Date.now(),
+            ),
     });
-    const projectDefaultModelSelection = fallbackResolution.fallback
-      ? fallbackResolution.selection
-      : configuredDefaultModelSelection;
+    const projectDefaultModelSelection = newThreadDefaults.selection;
+    // Without a configured default, a carried thread's routing or the last pick starts the draft,
+    // as the carried or sticky model does.
+    const seededModelRouting = newThreadDefaults.configured
+      ? null
+      : carrySourceShell
+        ? (carrySourceShell.modelRouting ?? null)
+        : carrySourceDraft?.modelRouting !== undefined
+          ? carrySourceDraft.modelRouting
+          : useComposerDraftStore.getState().stickyModelRouting;
+    const seedModelRouting = (draftId: DraftId) => {
+      if (seededModelRouting === null || targetServerConfig?.autoMode !== true) return;
+      if (getDraftSession(draftId)?.modelRouting !== undefined) return;
+      setDraftThreadContext(draftId, { modelRouting: seededModelRouting });
+    };
     const defaultRuntimeMode = projectSettings.settings.defaultRuntimeMode;
     const resolveModelSelectionOverride = (destinationDraftId: DraftId) =>
       resolveNewThreadModelSelectionOverride({
@@ -368,6 +384,7 @@ export function createNewThreadHandler(router: AnyRouter) {
         const storedDraft = getComposerDraft(emptyStoredDraftThread.draftId);
         const storedDraftHasExplicitModelPick = hasExplicitComposerModelSelection(storedDraft);
         if (!storedDraftHasExplicitModelPick) {
+          seedModelRouting(emptyStoredDraftThread.draftId);
           applyStickyState(emptyStoredDraftThread.draftId);
           const modelSelectionOverride = resolveModelSelectionOverride(
             emptyStoredDraftThread.draftId,
@@ -458,6 +475,7 @@ export function createNewThreadHandler(router: AnyRouter) {
         ...(carryInteractionMode ? { interactionMode: carryInteractionMode } : {}),
       });
       applyStickyState(draftId);
+      seedModelRouting(draftId);
       const modelSelectionOverride = resolveModelSelectionOverride(draftId);
       if (modelSelectionOverride) {
         setModelSelection(draftId, modelSelectionOverride, { replaceOptions: true });

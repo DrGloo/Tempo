@@ -387,7 +387,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   onFocusEffort?: () => void;
   /** Closes the list column, inside the popup's fixed height. */
   listFooter?: ReactNode;
-  /** Offers Auto as the first row of every tab. Hidden while several models are selected. */
+  /** Offers Auto as the first row of every tab. It is never one of several selected models. */
   auto?: ModelPickerAutoOption;
 }) {
   const gt = useGT();
@@ -433,8 +433,9 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     });
     return modelPickerModelKey(selection.instanceId, model?.slug ?? selection.model);
   });
-  const autoOption = props.selectedModels === undefined ? props.auto : undefined;
-  const autoSelected = autoOption?.selected === true;
+  // Auto stays offered beside a multi-model pick: choosing it replaces the pick.
+  const autoOption = props.auto;
+  const autoSelected = props.selectedModels === undefined && autoOption?.selected === true;
   const selectedRowKey = autoSelected ? MODEL_PICKER_AUTO_KEY : activeModelKey;
   const selectedModelKeySet = new Set(
     selectedModelKeys ?? (selectedRowKey ? [selectedRowKey] : []),

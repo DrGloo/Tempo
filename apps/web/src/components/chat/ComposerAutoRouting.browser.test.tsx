@@ -51,9 +51,19 @@ const providers = [
 
 it("names each provider Auto could not use and why", async () => {
   const onDismiss = vi.fn();
+  const onChooseModel = vi.fn();
+  const onOpenProviderSettings = vi.fn();
   await using screen = await render(
     <ComposerBannerStack
-      items={[autoRoutingBlockedBannerItem({ blocked, providers, onDismiss })]}
+      items={[
+        autoRoutingBlockedBannerItem({
+          blocked,
+          providers,
+          onChooseModel,
+          onOpenProviderSettings,
+          onDismiss,
+        }),
+      ]}
     />,
   );
 
@@ -67,6 +77,11 @@ it("names each provider Auto could not use and why", async () => {
     "ClaudeUsage limit reached · Not strong enough for this task",
     "CodexProvider is not signed in",
   ]);
+
+  await page.getByRole("button", { name: "Choose a model" }).click();
+  expect(onChooseModel).toHaveBeenCalledOnce();
+  await page.getByRole("button", { name: "Provider settings" }).click();
+  expect(onOpenProviderSettings).toHaveBeenCalledWith(claude);
 
   await page.getByRole("button", { name: "Dismiss Auto notice" }).click();
   expect(onDismiss).toHaveBeenCalledOnce();
