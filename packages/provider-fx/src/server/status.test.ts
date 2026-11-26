@@ -223,6 +223,25 @@ describe("checkFxProviderStatus", () => {
     }),
   );
 
+  it.effect("leaves tier absent on every model", () =>
+    Effect.gen(function* () {
+      // tier absent on purpose: `fx models --json` lists ids only, so a `-mini` slug is not a tier.
+      const { draft } = yield* check({
+        " status --json": status("chatgpt subscription", {
+          model: "gpt-5.5",
+          model_source: "Codex subscription",
+        }),
+        "codex status --json": status("chatgpt subscription"),
+        "codex models --json": models(["gpt-5.5", "gpt-5.4-mini"]),
+      });
+      assert.deepEqual(
+        draft.models.map((model) => model.slug),
+        ["default", "codex:gpt-5.5", "codex:gpt-5.4-mini"],
+      );
+      for (const model of draft.models) assert.notProperty(model, "tier");
+    }),
+  );
+
   it.effect("reads configured backends from the profile `FX_HOME` names", () =>
     Effect.gen(function* () {
       const { draft } = yield* check(

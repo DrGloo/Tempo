@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-11-20T23:50:00Z",
+  "updatedAt": "2026-11-26T02:10:00Z",
   "compatibility": [
     {
       "driver": "codex",
@@ -157,18 +157,21 @@
           "slug": "gpt-6.1-sol",
           "name": "GPT-6.1 Sol",
           "status": "current",
+          "tier": "frontier",
           "adapter": { "codex": { "minVersion": "0.153.0" } }
         },
         {
           "slug": "gpt-6-astra",
           "name": "GPT-6 Astra",
           "status": "current",
+          "tier": "standard",
           "adapter": { "codex": { "minVersion": "0.153.0" } }
         },
         {
           "slug": "gpt-6-luna",
           "name": "GPT-6 Luna",
           "status": "current",
+          "tier": "fast",
           "adapter": { "codex": { "minVersion": "0.155.0" } }
         },
         { "slug": "gpt-6-sol", "name": "GPT-6 Sol", "status": "legacy" },
@@ -825,6 +828,7 @@
           "name": "Claude Opus 5.5",
           "aliases": ["opus", "opus-5.5", "claude-opus-5.5"],
           "status": "current",
+          "tier": "frontier",
           "profile": "opus-5-5",
           "adapter": { "claudeCode": { "minVersion": "2.1.280" } }
         },
@@ -833,6 +837,7 @@
           "name": "Claude Sonnet 5.5",
           "aliases": ["sonnet", "sonnet-5.5", "claude-sonnet-5.5"],
           "status": "current",
+          "tier": "standard",
           "profile": "sonnet-5-5",
           "adapter": { "claudeCode": { "minVersion": "2.1.284" } }
         },
@@ -841,6 +846,7 @@
           "name": "Claude Fable 5.2",
           "aliases": ["fable", "fable-5.2", "claude-fable-5.2"],
           "status": "current",
+          "tier": "frontier",
           "profile": "fable-5-2",
           "adapter": { "claudeCode": { "minVersion": "2.1.321" } }
         },
@@ -935,6 +941,7 @@
           "name": "Claude Haiku 5.5",
           "aliases": ["haiku", "haiku-5.5", "claude-haiku-5.5"],
           "status": "current",
+          "tier": "fast",
           "releasedAt": "2026-10-07",
           "profile": "haiku-5-5",
           "adapter": { "claudeCode": { "minVersion": "2.1.293" } }
@@ -958,24 +965,38 @@
           "slug": "gemini-4-carbon",
           "name": "Gemini 4 Carbon",
           "status": "current",
+          "tier": "frontier",
           "releasedAt": "2026-11-10"
         },
-        { "slug": "gemini-4-argon", "name": "Gemini 4 Argon", "status": "current" },
-        { "slug": "gemini-3.8-flash", "name": "Gemini 3.8 Flash", "status": "current" },
+        {
+          "slug": "gemini-4-argon",
+          "name": "Gemini 4 Argon",
+          "status": "current",
+          "tier": "standard"
+        },
+        {
+          "slug": "gemini-3.8-flash",
+          "name": "Gemini 3.8 Flash",
+          "status": "current",
+          "tier": "fast"
+        },
         {
           "slug": "gemini-3.8-flash-high",
           "name": "Gemini 3.8 Flash (High)",
-          "status": "current"
+          "status": "current",
+          "tier": "fast"
         },
         {
           "slug": "gemini-3.8-flash-medium",
           "name": "Gemini 3.8 Flash (Medium)",
-          "status": "current"
+          "status": "current",
+          "tier": "fast"
         },
         {
           "slug": "gemini-3.8-flash-low",
           "name": "Gemini 3.8 Flash (Low)",
-          "status": "current"
+          "status": "current",
+          "tier": "fast"
         },
         { "slug": "gemini-3.7-flash-high", "name": "Gemini 3.7 Flash (High)", "status": "legacy" },
         {
