@@ -106,6 +106,7 @@ import {
   scheduleLabel,
   scheduledTaskDefaultModel,
   weekdayShortLabel,
+  scheduledTaskModelRoutingInput,
   taskToDraft,
   unbindDraftFromThread,
   type DraftState,
@@ -119,6 +120,7 @@ import { Empty, EmptyHeader, EmptyTitle, EmptyDescription, EmptyMedia } from "..
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
 import { TraitsPicker } from "../chat/TraitsPicker";
 import { createModelSelection } from "@drgloo/shared/model";
+import { AUTO_MODEL_ROUTING, previewAutoLeadRoute } from "@drgloo/client-runtime/auto-mode";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import {
@@ -201,6 +203,7 @@ const EMPTY_DRAFT: DraftState = {
   startFromOrigin: true,
   existingWorktreePath: "",
   modelSelection: null,
+  modelRouting: null,
   runtimeMode: "full-access",
   interactionMode: "default",
   signatureEnabled: false,
@@ -1556,6 +1559,13 @@ function ScheduledTaskEditorForm({
   const shownInstanceId = shownSelection?.instanceId ?? activeInstanceId;
   const shownModel = shownSelection?.model ?? "";
   const activeEntry = instanceEntries.find((entry) => entry.instanceId === activeInstanceId);
+  const inAuto = draft.modelRouting?.mode === "auto";
+  const autoPreview = previewAutoLeadRoute({
+    providers,
+    settings,
+    projectId: selectedProject?.id ?? null,
+    routing: draft.modelRouting,
+  });
   const modelOptionsByInstance = getCustomModelOptionsByInstance(
     settings,
     providers,
@@ -1663,6 +1673,7 @@ function ScheduledTaskEditorForm({
       ...(offersThreadModes ? { threadMode: draft.threadMode } : {}),
       workspaceStrategy,
       modelSelection: selection,
+      ...scheduledTaskModelRoutingInput(draft, liveTask),
       // Tasks have no mode picker; a mode above the administrator's ceiling would fail every run.
       runtimeMode:
         clampManagedRuntimeMode(environment?.serverConfig?.managedPolicy, draft.runtimeMode) ??
@@ -1930,16 +1941,36 @@ function ScheduledTaskEditorForm({
                 modelOptionsByInstance={modelOptionsByInstance}
                 isComposerOwned={false}
                 triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
+                {...(draft.threadId === ""
+                  ? {
+                      auto: {
+                        selected: inAuto,
+                        model:
+                          autoPreview.status === "selected"
+                            ? {
+                                instanceId: autoPreview.selection.instanceId,
+                                model: autoPreview.selection.model,
+                              }
+                            : null,
+                        onSelect: () =>
+                          setDraft((current) => ({ ...current, modelRouting: AUTO_MODEL_ROUTING })),
+                      },
+                    }
+                  : {})}
                 onInstanceModelChange={(instanceId, model) => {
-                  if (instanceId === activeSelection?.instanceId && model === activeSelection.model)
-                    return;
+                  const unchanged =
+                    instanceId === activeSelection?.instanceId && model === activeSelection.model;
+                  if (unchanged && !inAuto) return;
                   setDraft((current) => ({
                     ...current,
-                    modelSelection: createModelSelection(instanceId, model),
+                    modelSelection: unchanged
+                      ? current.modelSelection
+                      : createModelSelection(instanceId, model),
+                    modelRouting: null,
                   }));
                 }}
               />
-              {!draft.threadId && activeSelection && activeEntry ? (
+              {!draft.threadId && !inAuto && activeSelection && activeEntry ? (
                 <TraitsPicker
                   provider={activeEntry.driverKind}
                   models={activeEntry.models}

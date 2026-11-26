@@ -1,7 +1,9 @@
 import type {
+  AutoModePolicy,
   AutoRouteBlockedResult,
   AutoRoutingFilterReason,
   AutoRoutingReasonCode,
+  AutoRoutingRole,
 } from "@drgloo/contracts";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
@@ -58,3 +60,34 @@ export function describeAutoRouteBlocked(
     .filter((part) => part.length > 0)
     .join(". ");
 }
+
+export const AUTO_ROUTING_ROLE_COPY: Readonly<Record<AutoRoutingRole, string>> = {
+  lead: msg("Lead", { $context: "role of the agent that leads an Auto thread" }),
+  implementation: msg("Implementation", { $context: "role of a delegated agent" }),
+  research: msg("Research", { $context: "role of a delegated agent" }),
+  review: msg("Review", { $context: "role of a delegated agent" }),
+  design: msg("Design", { $context: "role of a delegated agent" }),
+  test: msg("Testing", { $context: "role of a delegated agent" }),
+  general: msg("General", { $context: "role of a delegated agent" }),
+};
+
+export const AUTO_MODE_POLICY_COPY: Readonly<
+  Record<AutoModePolicy, { readonly label: string; readonly description: string }>
+> = {
+  balanced: {
+    label: msg("Balanced", { $context: "Auto mode policy" }),
+    description: msg("Strong models for hard work, lighter ones for routine tasks"),
+  },
+  quality: {
+    label: msg("Quality", { $context: "Auto mode policy" }),
+    description: msg("Prefers the strongest model available"),
+  },
+  speed: {
+    label: msg("Speed", { $context: "Auto mode policy" }),
+    description: msg("Prefers fast models"),
+  },
+  cost_efficient: {
+    label: msg("Cost efficient", { $context: "Auto mode policy" }),
+    description: msg("Saves usage by preferring lighter models"),
+  },
+};
