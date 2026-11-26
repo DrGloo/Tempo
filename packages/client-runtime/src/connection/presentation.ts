@@ -43,6 +43,8 @@ export interface EnvironmentPresentation {
   readonly serverConfig: EnvironmentServerConfig | null;
   /** See `SupervisorConnectionState.refusedRouteIds`. */
   readonly refusedRouteIds: ReadonlyArray<string>;
+  /** See `isDisplacedEnvironment`. */
+  readonly displaced?: true;
 }
 
 function failureError(

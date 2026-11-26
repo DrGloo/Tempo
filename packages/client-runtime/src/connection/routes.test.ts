@@ -4,11 +4,12 @@ import * as Option from "effect/Option";
 
 import {
   BearerConnectionProfile,
+  SshConnectionProfile,
   type ConnectionCatalogEntry,
   type ConnectionRoute,
 } from "./catalog.ts";
 import { pullRequestRoutingConnectionKey } from "./pullRequestRoutingPermissions.ts";
-import { BearerConnectionTarget, RelayConnectionTarget } from "./model.ts";
+import { BearerConnectionTarget, RelayConnectionTarget, SshConnectionTarget } from "./model.ts";
 import {
   connectionRouteId,
   connectionRouteKind,
@@ -17,6 +18,7 @@ import {
   insertRoute,
   entryWithRoutes,
   isNearbyAddress,
+  isRouteToSshHost,
   mergeLearnedRoutes,
   pendingRouteOrder,
   removedWithRelay,
@@ -471,5 +473,40 @@ describe("learned routes", () => {
     });
     expect(moved).not.toBeNull();
     expect(profileOf(moved![0]!)).toMatchObject({ httpBaseUrl: "https://desk.local:3773/" });
+  });
+});
+
+describe("SSH host matching", () => {
+  const sshRoute = (username: string | null, port: number | null): ConnectionRoute => ({
+    target: new SshConnectionTarget({
+      environmentId: ENVIRONMENT_ID,
+      label: "SSH",
+      connectionId: "ssh",
+    }),
+    profile: Option.some(
+      new SshConnectionProfile({
+        connectionId: "ssh",
+        environmentId: ENVIRONMENT_ID,
+        label: "SSH",
+        target: { alias: "localhost", hostname: "localhost", username, port },
+      }),
+    ),
+  });
+  const localhost = (username: string | null, port: number | null) => ({
+    alias: "localhost",
+    hostname: "localhost",
+    username,
+    port,
+  });
+
+  it("does not match the same host under another user or port", () => {
+    expect(isRouteToSshHost(sshRoute("alice", 22), localhost("alice", 2222))).toBe(false);
+    expect(isRouteToSshHost(sshRoute("alice", 22), localhost("bob", 22))).toBe(false);
+  });
+
+  it("treats a username or port left to ssh config as matching any", () => {
+    expect(isRouteToSshHost(sshRoute("alice", 22), localhost("alice", 22))).toBe(true);
+    expect(isRouteToSshHost(sshRoute(null, null), localhost("alice", 2222))).toBe(true);
+    expect(isRouteToSshHost(sshRoute("alice", 22), localhost(null, 22))).toBe(true);
   });
 });

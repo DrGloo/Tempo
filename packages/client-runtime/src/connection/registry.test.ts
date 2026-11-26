@@ -42,7 +42,12 @@ import * as Connectivity from "./connectivity.ts";
 import * as ConnectionCredentialStore from "./credentialStore.ts";
 import * as ConnectionDriver from "./driver.ts";
 import type { RouteCheck } from "./driver.ts";
-import { connectionRouteId, connectionRouteKind } from "./routes.ts";
+import {
+  connectionRouteId,
+  connectionRouteKind,
+  isDisplacedEnvironment,
+  routeHttpBaseUrl,
+} from "./routes.ts";
 import {
   ConnectionTransientError,
   ConnectionBlockedError,
@@ -2219,6 +2224,374 @@ describe("EnvironmentRegistry routes", () => {
           false,
         );
         expect(yield* Ref.get(harness.cacheClears)).toEqual([LAN_TARGET.environmentId]);
+      }).pipe(Effect.provide(harness.layer), Effect.scoped);
+    }),
+  );
+
+  const NEW_SERVER_TARGET = new BearerConnectionTarget({
+    environmentId: EnvironmentId.make("environment-new-server"),
+    label: "New server",
+    connectionId: "bearer:new-server",
+  });
+  const NEW_SERVER_PROFILE = new BearerConnectionProfile({
+    ...LAN_PROFILE,
+    connectionId: NEW_SERVER_TARGET.connectionId,
+    environmentId: NEW_SERVER_TARGET.environmentId,
+    label: NEW_SERVER_TARGET.label,
+    httpBaseUrl: "http://192.168.1.10:3773",
+  });
+
+  it.effect("pairing a new server at a saved address takes that route from the old one", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness(
+        [LAN_TARGET, RELAY_TARGET],
+        [LAN_PROFILE],
+        [[LAN_TARGET.connectionId, BEARER_CREDENTIAL]],
+      );
+      yield* Effect.gen(function* () {
+        const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+        yield* registry.register(lanRegistration(NEW_SERVER_TARGET, NEW_SERVER_PROFILE), {
+          claimsAddress: true,
+        });
+
+        const stored = yield* Ref.get(harness.storedTargets);
+        expect(routesOf(stored, LAN_TARGET.environmentId)).toEqual([RELAY_TARGET]);
+        expect(routesOf(stored, NEW_SERVER_TARGET.environmentId)).toEqual([NEW_SERVER_TARGET]);
+        const entries = yield* SubscriptionRef.get(registry.entries);
+        const old = entries.get(LAN_TARGET.environmentId);
+        expect(old?.target).toEqual(RELAY_TARGET);
+        expect(old?.enabled).toBe(true);
+        expect(isDisplacedEnvironment(old!, entries.values())).toBe(false);
+      }).pipe(Effect.provide(harness.layer), Effect.scoped);
+    }),
+  );
+
+  it.effect("pairing a new server at an old one's only address switches it off but keeps it", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness(
+        [LAN_TARGET],
+        [LAN_PROFILE],
+        [[LAN_TARGET.connectionId, BEARER_CREDENTIAL]],
+      );
+      yield* Effect.gen(function* () {
+        const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+        yield* registry.register(lanRegistration(NEW_SERVER_TARGET, NEW_SERVER_PROFILE), {
+          claimsAddress: true,
+        });
+
+        expect(routesOf(yield* Ref.get(harness.storedTargets), LAN_TARGET.environmentId)).toEqual([
+          LAN_TARGET,
+        ]);
+        expect((yield* Ref.get(harness.storedDisabled)).has(LAN_TARGET.environmentId)).toBe(true);
+        expect(yield* Ref.get(harness.cacheClears)).toEqual([]);
+        expect(yield* Ref.get(harness.ownedDataClears)).toEqual([]);
+        const entries = yield* SubscriptionRef.get(registry.entries);
+        const old = entries.get(LAN_TARGET.environmentId);
+        expect(old?.enabled).toBe(false);
+        expect(isDisplacedEnvironment(old!, entries.values())).toBe(true);
+        expect(
+          isDisplacedEnvironment(entries.get(NEW_SERVER_TARGET.environmentId)!, entries.values()),
+        ).toBe(false);
+
+        yield* registry.remove(LAN_TARGET.environmentId);
+        expect((yield* SubscriptionRef.get(registry.entries)).has(LAN_TARGET.environmentId)).toBe(
+          false,
+        );
+      }).pipe(Effect.provide(harness.layer), Effect.scoped);
+    }),
+  );
+
+  describe("a displaced paired route takes the learned routes borrowing its credential", () => {
+    const learnedId = `learned:${LAN_TARGET.environmentId}:http://100.64.0.9:3773@${LAN_TARGET.connectionId}`;
+    const LEARNED_TARGET = new BearerConnectionTarget({ ...LAN_TARGET, connectionId: learnedId });
+    const LEARNED_PROFILE = new BearerConnectionProfile({
+      ...LAN_PROFILE,
+      connectionId: learnedId,
+      httpBaseUrl: "http://100.64.0.9:3773/",
+      wsBaseUrl: "ws://100.64.0.9:3773/",
+      learned: true,
+    });
+    const pairNewServer = (targets: ReadonlyArray<ConnectionTarget>) =>
+      Effect.gen(function* () {
+        const harness = yield* makeHarness(
+          targets,
+          [LAN_PROFILE, LEARNED_PROFILE],
+          [[LAN_TARGET.connectionId, BEARER_CREDENTIAL]],
+        );
+        return yield* Effect.gen(function* () {
+          const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+          yield* registry.register(lanRegistration(NEW_SERVER_TARGET, NEW_SERVER_PROFILE), {
+            claimsAddress: true,
+          });
+          return { harness, entries: yield* SubscriptionRef.get(registry.entries) };
+        }).pipe(Effect.provide(harness.layer));
+      });
+
+    it.effect("an environment with another route keeps only routes with their own credential", () =>
+      Effect.gen(function* () {
+        const { harness, entries } = yield* pairNewServer([
+          LAN_TARGET,
+          LEARNED_TARGET,
+          RELAY_TARGET,
+        ]);
+        expect(routesOf(yield* Ref.get(harness.storedTargets), LAN_TARGET.environmentId)).toEqual([
+          RELAY_TARGET,
+        ]);
+        const old = entries.get(LAN_TARGET.environmentId)!;
+        expect(old.enabled).toBe(true);
+        expect(old.target).toEqual(RELAY_TARGET);
+        expect(old.alternateRoutes ?? []).toEqual([]);
+      }).pipe(Effect.scoped),
+    );
+
+    it.effect("an environment left only with borrowing routes is switched off as replaced", () =>
+      Effect.gen(function* () {
+        const { harness, entries } = yield* pairNewServer([LAN_TARGET, LEARNED_TARGET]);
+        expect(routesOf(yield* Ref.get(harness.storedTargets), LAN_TARGET.environmentId)).toEqual([
+          LAN_TARGET,
+          LEARNED_TARGET,
+        ]);
+        expect((yield* Ref.get(harness.storedDisabled)).has(LAN_TARGET.environmentId)).toBe(true);
+        const old = entries.get(LAN_TARGET.environmentId)!;
+        expect(old.enabled).toBe(false);
+        expect(isDisplacedEnvironment(old, entries.values())).toBe(true);
+      }).pipe(Effect.scoped),
+    );
+  });
+
+  it.effect("re-pairing the same environment at its own address does not displace it", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness(
+        [LAN_TARGET, RELAY_TARGET],
+        [LAN_PROFILE],
+        [[LAN_TARGET.connectionId, BEARER_CREDENTIAL]],
+      );
+      yield* Effect.gen(function* () {
+        const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+        yield* registry.register(lanRegistration(), { claimsAddress: true });
+
+        expect(routesOf(yield* Ref.get(harness.storedTargets), LAN_TARGET.environmentId)).toEqual([
+          LAN_TARGET,
+          RELAY_TARGET,
+        ]);
+        expect((yield* Ref.get(harness.storedDisabled)).size).toBe(0);
+      }).pipe(Effect.provide(harness.layer), Effect.scoped);
+    }),
+  );
+
+  it.effect("an address saved without the server answering there displaces nothing", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness(
+        [LAN_TARGET],
+        [LAN_PROFILE],
+        [[LAN_TARGET.connectionId, BEARER_CREDENTIAL]],
+      );
+      yield* Effect.gen(function* () {
+        const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+        yield* registry.register(lanRegistration(NEW_SERVER_TARGET, NEW_SERVER_PROFILE));
+
+        expect(routesOf(yield* Ref.get(harness.storedTargets), LAN_TARGET.environmentId)).toEqual([
+          LAN_TARGET,
+        ]);
+        expect((yield* Ref.get(harness.storedDisabled)).has(LAN_TARGET.environmentId)).toBe(false);
+        expect(
+          (yield* SubscriptionRef.get(registry.entries)).get(LAN_TARGET.environmentId)?.enabled,
+        ).toBe(true);
+      }).pipe(Effect.provide(harness.layer), Effect.scoped);
+    }),
+  );
+
+  it.effect("a platform environment at the paired address is never displaced", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness([]);
+      yield* Effect.gen(function* () {
+        const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+        yield* registry.reconcilePlatform([lanRegistration()]);
+        yield* registry.register(lanRegistration(NEW_SERVER_TARGET, NEW_SERVER_PROFILE), {
+          claimsAddress: true,
+        });
+
+        const platform = (yield* SubscriptionRef.get(registry.entries)).get(
+          LAN_TARGET.environmentId,
+        );
+        expect(platform?.target).toEqual(LAN_TARGET);
+        expect(platform?.enabled).toBe(true);
+        expect((yield* Ref.get(harness.storedDisabled)).size).toBe(0);
+      }).pipe(Effect.provide(harness.layer), Effect.scoped);
+    }),
+  );
+
+  it.effect("relay-only environments are never displaced", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness([SECOND_RELAY_TARGET]);
+      yield* Effect.gen(function* () {
+        const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+        yield* registry.register(lanRegistration(NEW_SERVER_TARGET, NEW_SERVER_PROFILE), {
+          claimsAddress: true,
+        });
+
+        const entries = yield* SubscriptionRef.get(registry.entries);
+        const relay = entries.get(SECOND_RELAY_TARGET.environmentId)!;
+        expect(relay.enabled).toBe(true);
+        expect(isDisplacedEnvironment({ ...relay, enabled: false }, entries.values())).toBe(false);
+      }).pipe(Effect.provide(harness.layer), Effect.scoped);
+    }),
+  );
+
+  it.effect("removing a replaced SSH environment leaves the host's new server running", () =>
+    Effect.gen(function* () {
+      const replacement = new SshConnectionTarget({
+        environmentId: EnvironmentId.make("environment-ssh-new"),
+        label: "New SSH environment",
+        connectionId: "ssh-connection-new",
+      });
+      const harness = yield* makeHarness(
+        [SSH_CONNECTION],
+        [SSH_PROFILE],
+        [[SSH_CONNECTION.connectionId, BEARER_CREDENTIAL]],
+      );
+      yield* Effect.gen(function* () {
+        const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+        yield* registry.register(
+          new SshConnectionRegistration({
+            target: replacement,
+            profile: new SshConnectionProfile({
+              connectionId: replacement.connectionId,
+              environmentId: replacement.environmentId,
+              label: replacement.label,
+              target: SSH_TARGET,
+            }),
+            credential: BEARER_CREDENTIAL,
+          }),
+          { claimsAddress: true },
+        );
+        expect(
+          (yield* SubscriptionRef.get(registry.entries)).get(SSH_CONNECTION.environmentId)?.enabled,
+        ).toBe(false);
+
+        yield* registry.remove(SSH_CONNECTION.environmentId);
+        expect(yield* Ref.get(harness.disconnectedSshTargets)).toEqual([]);
+
+        yield* registry.remove(replacement.environmentId);
+        expect(yield* Ref.get(harness.disconnectedSshTargets)).toEqual([SSH_TARGET]);
+      }).pipe(Effect.provide(harness.layer), Effect.scoped);
+    }),
+  );
+
+  describe("learning an address another saved environment holds", () => {
+    const held = "http://100.101.102.103:3773/";
+    const free = "http://100.101.102.104:3773/";
+    const OTHER = EnvironmentId.make("environment-other");
+    const otherRoute = (learned: boolean) => {
+      const connectionId = learned
+        ? `learned:${OTHER}:http://100.101.102.103:3773@bearer:other`
+        : "bearer:other";
+      return [
+        new BearerConnectionTarget({ environmentId: OTHER, label: "Other", connectionId }),
+        new BearerConnectionProfile({
+          connectionId,
+          environmentId: OTHER,
+          label: "Other",
+          httpBaseUrl: held,
+          wsBaseUrl: "ws://100.101.102.103:3773/",
+          ...(learned ? { learned: true } : {}),
+        }),
+      ] as const;
+    };
+    const learnFrom = (input: { readonly learned: boolean; readonly otherEnabled: boolean }) =>
+      Effect.gen(function* () {
+        const [otherTarget, otherProfile] = otherRoute(input.learned);
+        const harness = yield* makeHarness(
+          [LAN_TARGET, otherTarget],
+          [LAN_PROFILE, otherProfile],
+          [[LAN_TARGET.connectionId, BEARER_CREDENTIAL]],
+          {
+            ...(input.otherEnabled ? {} : { initialDisabled: [OTHER] }),
+            directEndpoints: [
+              { kind: "tailnet", httpBaseUrl: held },
+              { kind: "tailnet", httpBaseUrl: free },
+            ],
+          },
+        );
+        return yield* Effect.gen(function* () {
+          const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+          // Only the reporting environment connects, so the other one learns nothing itself.
+          yield* registry.state(LAN_TARGET.environmentId);
+          const learned = yield* SubscriptionRef.changes(registry.entries).pipe(
+            Stream.map((entries) => entries.get(LAN_TARGET.environmentId)?.alternateRoutes ?? []),
+            Stream.filter((routes) => routes.length > 0),
+            Stream.runHead,
+          );
+          const other = (yield* SubscriptionRef.get(registry.entries)).get(OTHER);
+          return {
+            learned: Option.getOrThrow(learned).map((route) => routeHttpBaseUrl(route)),
+            other,
+            otherTarget,
+            harness,
+          };
+        }).pipe(Effect.provide(harness.layer));
+      });
+
+    it.effect("an address a switched-on environment was paired at stays with it", () =>
+      Effect.gen(function* () {
+        const { learned, otherTarget, harness } = yield* learnFrom({
+          learned: false,
+          otherEnabled: true,
+        });
+        expect(learned).toEqual([free]);
+        expect(routesOf(yield* Ref.get(harness.storedTargets), OTHER)).toEqual([otherTarget]);
+      }).pipe(Effect.scoped),
+    );
+
+    it.effect("a switched-off environment does not keep the reporting server from it", () =>
+      Effect.gen(function* () {
+        const { learned, otherTarget, harness } = yield* learnFrom({
+          learned: false,
+          otherEnabled: false,
+        });
+        expect(learned).toEqual([held, free]);
+        expect(routesOf(yield* Ref.get(harness.storedTargets), OTHER)).toEqual([otherTarget]);
+      }).pipe(Effect.scoped),
+    );
+
+    it.effect("both environments keep an address each of them learned", () =>
+      Effect.gen(function* () {
+        const { learned, other, otherTarget, harness } = yield* learnFrom({
+          learned: true,
+          otherEnabled: true,
+        });
+        expect(learned).toEqual([held, free]);
+        expect(other?.target).toEqual(otherTarget);
+        expect(other?.enabled).toBe(true);
+        expect(routesOf(yield* Ref.get(harness.storedTargets), OTHER)).toEqual([otherTarget]);
+        expect((yield* Ref.get(harness.storedDisabled)).has(OTHER)).toBe(false);
+      }).pipe(Effect.scoped),
+    );
+  });
+
+  it.effect("an SSH backend another environment uses under the same alias keeps running", () =>
+    Effect.gen(function* () {
+      const sibling = new SshConnectionTarget({
+        environmentId: EnvironmentId.make("environment-ssh-sibling"),
+        label: "Sibling",
+        connectionId: "ssh-connection-sibling",
+      });
+      const harness = yield* makeHarness(
+        [SSH_CONNECTION, sibling],
+        [
+          SSH_PROFILE,
+          new SshConnectionProfile({
+            connectionId: sibling.connectionId,
+            environmentId: sibling.environmentId,
+            label: sibling.label,
+            target: { ...SSH_TARGET, username: null, port: null },
+          }),
+        ],
+      );
+      yield* Effect.gen(function* () {
+        const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+        yield* registry.remove(SSH_CONNECTION.environmentId);
+        expect(yield* Ref.get(harness.disconnectedSshTargets)).toEqual([]);
       }).pipe(Effect.provide(harness.layer), Effect.scoped);
     }),
   );
