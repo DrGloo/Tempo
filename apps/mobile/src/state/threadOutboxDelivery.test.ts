@@ -939,6 +939,31 @@ describe("thread outbox recovery rollback", () => {
     }),
   );
 
+  it.effect("forgets a pick's send record when its message is rejected back to the draft", () =>
+    Effect.gen(function* () {
+      const pick = { instanceId: ProviderInstanceId.make("claudeAgent"), model: "claude-opus-5-5" };
+      const message: QueuedThreadMessage = {
+        ...queuedMessage({ messageId: "message-pick-rejected", text: "use the pick" }),
+        modelSelection: pick,
+      };
+      const threadKey = `${message.environmentId}:${message.threadId}`;
+      composerDrafts.updateComposerDraftSettings(threadKey, { modelSelection: pick });
+      composerDrafts.recordComposerDraftModelSelectionSend(threadKey, pick, {
+        instanceId: ProviderInstanceId.make("codex"),
+        model: "gpt-5.4",
+      });
+      expect(composerDrafts.getComposerDraftSnapshot(threadKey).modelSelectionSent).toBeDefined();
+      yield* Effect.promise(() => harness.manager.enqueue(message));
+
+      expect(yield* restoreRejectedQueuedMessage(message, "rejected")).toBe("restored");
+      expect(composerDrafts.getComposerDraftSnapshot(threadKey)).toMatchObject({
+        text: message.text,
+        modelSelection: pick,
+      });
+      expect(composerDrafts.getComposerDraftSnapshot(threadKey).modelSelectionSent).toBeUndefined();
+    }),
+  );
+
   it.effect("keeps the draft unchanged when a standalone goal command is rejected", () =>
     Effect.gen(function* () {
       const message: QueuedThreadMessage = {
