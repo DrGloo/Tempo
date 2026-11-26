@@ -337,6 +337,40 @@ describe("V2 environment commands", () => {
     }).pipe(Effect.provide(layerTestRandom)),
   );
 
+  it.effect("launches a new Auto draft with its routing flag and a manual one without", () =>
+    Effect.gen(function* () {
+      const launches: OrchestrationV2ThreadLaunchInput[] = [];
+      const supervisor = yield* makeSupervisor({ commands: [], projects: [], launches });
+      const launch = (name: string, modelRouting?: { readonly mode: "auto" }) =>
+        startThreadTurn({
+          commandId: CommandId.make(`launch-${name}`),
+          threadId: v2ThreadId,
+          message: { messageId: MessageId.make(name), role: "user", text: "hi", attachments: [] },
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          bootstrap: {
+            createThread: {
+              projectId: ProjectId.make("project-1"),
+              title: "Thread",
+              modelSelection: v2Projection.thread.modelSelection,
+              ...(modelRouting ? { modelRouting } : {}),
+              runtimeMode: "full-access",
+              interactionMode: "default",
+              branch: null,
+              worktreePath: null,
+              createdAt: "2026-06-20T00:00:00.000Z",
+            },
+          },
+        }).pipe(Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor));
+
+      yield* launch("auto", { mode: "auto" });
+      yield* launch("manual");
+
+      expect(launches[0]?.modelRouting).toEqual({ mode: "auto" });
+      expect(launches[1]).not.toHaveProperty("modelRouting");
+    }).pipe(Effect.provide(layerTestRandom)),
+  );
+
   it.effect("uses server-resolved delivery intent without fetching the full projection", () =>
     Effect.gen(function* () {
       const commands: OrchestrationV2Command[] = [];
