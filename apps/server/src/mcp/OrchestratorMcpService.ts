@@ -3332,6 +3332,21 @@ const make = Effect.gen(function* () {
         const parentNodeId = parentRun.rootNodeId;
         const providers = yield* loadProviders;
         const cwd = yield* parentWorkspaceCwd(parent);
+        const mixed = input.threads.findIndex(
+          ({ modelRouting, target }) =>
+            modelRouting !== undefined &&
+            (target?.auto !== undefined ||
+              target?.providerInstanceId !== undefined ||
+              target?.driverKind !== undefined ||
+              target?.model !== undefined ||
+              target?.environmentId !== undefined),
+        );
+        if (mixed !== -1) {
+          return yield* failure(
+            "invalid_request",
+            `Thread ${mixed + 1}: pass modelRouting or a target model, not both. No thread was created.`,
+          );
+        }
         const key = yield* requestKey(input.clientRequestId);
         const created = yield* Effect.forEach(
           input.threads,
@@ -3406,7 +3421,11 @@ const make = Effect.gen(function* () {
                   projectId: parent.thread.projectId,
                   title,
                   ...(request.title?.trim() ? { titleRenamed: true } : {}),
+                  // In Auto this is a placeholder: the first message runs on the router's pick.
                   modelSelection: target.modelSelection,
+                  ...(request.modelRouting === undefined
+                    ? {}
+                    : { modelRouting: request.modelRouting }),
                   runtimeMode,
                   interactionMode,
                   branch: parent.thread.branch,
