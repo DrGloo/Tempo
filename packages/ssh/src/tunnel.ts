@@ -35,6 +35,7 @@ import {
   controlMasterArgs,
   findLiveControlPath,
   getLastNonEmptyOutputLine,
+  NO_AGENT_FORWARDING_ARGS,
   remoteStateKey,
   resolveSshCommand,
   resolveSshTarget,
@@ -42,6 +43,7 @@ import {
   shellSingleQuote,
   sshTargetLogFields,
   targetConnectionKey,
+  unsetSshdAgentSocketScript,
 } from "./command.ts";
 import {
   SshCommandError,
@@ -1058,6 +1060,9 @@ if [ -z "$REMOTE_PORT" ]; then
   # earlier launch can still hold the old log open and keep writing to it.
   rm -f "$LOG_FILE"
   (umask 077 && : >"$LOG_FILE")
+  # The detached server outlives this session and must not keep a socket sshd will delete.
+  @@TEMPO_UNSET_SSHD_AGENT_SOCKET@@
+  unset TEMPO_SESSION_AUTH_SOCK
   nohup env TEMPO_NO_BROWSER=1 "$RUNNER_FILE" serve --host 127.0.0.1 --port "$REMOTE_PORT" --base-dir "$DEFAULT_SERVER_HOME" >>"$LOG_FILE" 2>&1 < /dev/null &
   REMOTE_PID="$!"
   printf '%s\\n' "$REMOTE_PID" >"$PID_FILE"
@@ -1243,6 +1248,7 @@ export function buildRemoteLaunchScript(input?: RemoteTempoRunnerOptions): strin
     TEMPO_PID_EXIT_WAIT_TICKS: String(REMOTE_PID_EXIT_WAIT_MS / 100),
     TEMPO_LAUNCH_LOCK_WAIT_SECONDS: String(REMOTE_LAUNCH_LOCK_WAIT_SECONDS),
     TEMPO_RUNTIME_RECORD_WAIT_SECONDS: String(REMOTE_RUNTIME_RECORD_WAIT_SECONDS),
+    TEMPO_UNSET_SSHD_AGENT_SOCKET: unsetSshdAgentSocketScript("TEMPO_SESSION_AUTH_SOCK"),
   });
 }
 
@@ -1272,17 +1278,14 @@ function buildRemoteLogTailScript(stateKey: string): string {
   });
 }
 
-// sshd deletes a forwarded agent socket when its session ends, and the detached server
-// would keep pointing at it. Without forwarding the server sees only the host's own agent.
-const NO_AGENT_FORWARDING_ARGS = ["-o", "ForwardAgent=no"];
-
 // Shells known to take `-l -c` with a POSIX-style `exec` read their own login
 // profiles first; any other shell (csh, pwsh, ...) keeps the plain `sh -l` launch.
+// The agent socket sshd gave the session is recorded before those profiles run.
 const remoteLoginShellArgs = (args = "") => [
   "sh",
   "-c",
   shellSingleQuote(
-    `case "\${SHELL##*/}" in bash|zsh|ksh|fish|nu) exec "$SHELL" -l -c "exec sh -s${args ? ` -- ${args}` : ""}" ;; *) exec sh -l -s${args ? ` -- ${args}` : ""} ;; esac`,
+    `TEMPO_SESSION_AUTH_SOCK="\${SSH_AUTH_SOCK-}"; export TEMPO_SESSION_AUTH_SOCK; case "\${SHELL##*/}" in bash|zsh|ksh|fish|nu) exec "$SHELL" -l -c "exec sh -s${args ? ` -- ${args}` : ""}" ;; *) exec sh -l -s${args ? ` -- ${args}` : ""} ;; esac`,
   ),
 ];
 

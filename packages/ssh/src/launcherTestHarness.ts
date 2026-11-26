@@ -86,6 +86,9 @@ export function runLauncher(
     readonly recordedServerHome?: string;
     // Another alias's record of a live managed server on port 5999 in this home under HOME.
     readonly siblingServerHome?: string;
+    // The agent sockets the launch session sees: sshd's, and the one left after login profiles.
+    readonly sessionAuthSock?: string;
+    readonly authSock?: string;
   },
 ) {
   const root = NodeURL.fileURLToPath(new URL("../../../", import.meta.url));
@@ -167,7 +170,7 @@ fi`,
     );
     executable(
       "nohup",
-      'printf "%s\\n" "$*" > "$HOME/started-args"; printf "%s" "$$" > "$HOME/started-server"',
+      'printf "%s\\n" "$*" > "$HOME/started-args"; printf "%s" "${SSH_AUTH_SOCK-unset}" > "$HOME/started-auth-sock"; printf "%s" "$$" > "$HOME/started-server"',
     );
     // The test process stands in for a recorded server; report the serve command it would run.
     executable(
@@ -238,6 +241,11 @@ esac
     using _serving = options.serviceServing
       ? holdLock(NodePath.join(runtime, "service-serving.lock"))
       : undefined;
+    const {
+      SSH_AUTH_SOCK: _hostAuthSock,
+      TEMPO_SESSION_AUTH_SOCK: _hostSessionAuthSock,
+      ...hostEnvironment
+    } = process.env;
     const result = NodeChildProcess.spawnSync("/bin/sh", ["-s", "--", "test-target"], {
       input: `kill() {
   if [ "$1" = -0 ]; then command kill "$@"; else
@@ -250,7 +258,11 @@ ${script}`,
       encoding: "utf8",
       timeout: 30_000,
       env: {
-        ...process.env,
+        ...hostEnvironment,
+        ...(options.sessionAuthSock === undefined
+          ? {}
+          : { TEMPO_SESSION_AUTH_SOCK: options.sessionAuthSock }),
+        ...(options.authSock === undefined ? {} : { SSH_AUTH_SOCK: options.authSock }),
         HOME: home,
         PATH: `${bin}:/usr/bin:/bin`,
         TEST_REAL_NODE: process.execPath,
@@ -277,6 +289,9 @@ ${script}`,
       home,
       startedArgs: NodeFS.existsSync(NodePath.join(home, "started-args"))
         ? NodeFS.readFileSync(NodePath.join(home, "started-args"), "utf8").trim()
+        : null,
+      startedAuthSock: NodeFS.existsSync(NodePath.join(home, "started-auth-sock"))
+        ? NodeFS.readFileSync(NodePath.join(home, "started-auth-sock"), "utf8")
         : null,
       recordedServerHome: NodeFS.existsSync(
         NodePath.join(home, ".tempo/ssh-launch/test-target/server-home"),
