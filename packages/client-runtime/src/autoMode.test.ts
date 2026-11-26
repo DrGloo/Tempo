@@ -104,6 +104,34 @@ describe("previewAutoLeadRoute", () => {
     );
   });
 
+  it("routes by the draft's modes and caches per mode", () => {
+    const planless = { ...providers[0]!, showInteractionModeToggle: false };
+    const planning = provider("codex", [model("gpt", "frontier")]);
+    const both = [planless, planning];
+    const settings = settingsFor(both);
+    const plain = previewAutoLeadRoute({ providers: both, settings, projectId: null, now });
+    const plan = previewAutoLeadRoute({
+      providers: both,
+      settings,
+      projectId: null,
+      interactionMode: "plan",
+      now,
+    });
+    expect(plain.status === "selected" && plain.selection.instanceId).toBe("claude");
+    expect(plan.status === "selected" && plan.selection.instanceId).toBe("codex");
+  });
+
+  it("previews a lead on an untiered provider instead of blocking", () => {
+    const untiered = [provider("fx", [model("default", undefined)])];
+    const result = previewAutoLeadRoute({
+      providers: untiered,
+      settings: settingsFor(untiered),
+      projectId: null,
+      now,
+    });
+    expect(result.status).toBe("selected");
+  });
+
   it("is blocked when no provider can run", () => {
     const result = previewAutoLeadRoute({
       providers: [],

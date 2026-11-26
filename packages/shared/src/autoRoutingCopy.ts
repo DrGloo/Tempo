@@ -23,6 +23,8 @@ export const AUTO_ROUTING_REASON_COPY: Readonly<Record<AutoRoutingReasonCode, st
   no_qualifying_candidates: msg("No model is currently usable"),
   no_model_meets_tier: msg("No available model is strong enough for this task"),
   no_connected_providers: msg("No provider is connected"),
+  all_providers_excluded: msg("Every connected provider is turned off for Auto or this project"),
+  runtime_mode_reduced: msg("No usable model offers this permission mode"),
 };
 
 export const AUTO_ROUTING_FILTER_REASON_COPY: Readonly<Record<AutoRoutingFilterReason, string>> = {
@@ -38,6 +40,11 @@ export const AUTO_ROUTING_FILTER_REASON_COPY: Readonly<Record<AutoRoutingFilterR
   exhausted: msg("Usage limit reached"),
   below_required_tier: msg("Not strong enough for this task"),
   author_excluded: msg("Author of the work under review"),
+  incompatible_version: msg("Installed version does not work with Tempo"),
+  hidden: msg("Hidden in the model picker"),
+  interaction_mode_unsupported: msg("Provider has no plan mode"),
+  runtime_mode_unsupported: msg("Provider does not offer the requested permission mode"),
+  no_models: msg("Provider lists no models"),
 };
 
 /** One line naming why Auto found no model, with each provider's blocker once. */
