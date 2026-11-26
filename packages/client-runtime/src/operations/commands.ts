@@ -11,6 +11,7 @@ import {
   WS_METHODS,
   type ChatAttachment,
   MessageId,
+  type ModelRouting,
   type ModelSelection,
   type NodeId,
   type OrchestrationV2Command,
@@ -95,6 +96,7 @@ export interface CreateThreadInput extends CommandMetadata {
   readonly projectId: ProjectId;
   readonly title: string;
   readonly modelSelection: ModelSelection;
+  readonly modelRouting?: ModelRouting;
   readonly runtimeMode: RuntimeMode;
   readonly interactionMode: ProviderInteractionMode;
   readonly branch: string | null;
@@ -165,6 +167,11 @@ export interface SetThreadRuntimeModeInput extends ThreadCommandInput {
 
 export interface SetThreadInteractionModeInput extends ThreadCommandInput {
   readonly interactionMode: ProviderInteractionMode;
+}
+
+export interface SetThreadModelRoutingInput extends ThreadCommandInput {
+  /** Null leaves Auto; the thread keeps the model it was last resolved to. */
+  readonly modelRouting: ModelRouting | null;
 }
 
 interface StartThreadBootstrap {
@@ -510,6 +517,7 @@ export const createThread = Effect.fn("EnvironmentCommands.createThread")(functi
     projectId: input.projectId,
     title: input.title,
     modelSelection: input.modelSelection,
+    ...(input.modelRouting === undefined ? {} : { modelRouting: input.modelRouting }),
     runtimeMode: input.runtimeMode,
     interactionMode: input.interactionMode,
     branch: input.branch,
@@ -771,6 +779,17 @@ export const setThreadInteractionMode = Effect.fn("EnvironmentCommands.setThread
       commandId: yield* allocateCommandId(input),
       threadId: input.threadId,
       interactionMode: input.interactionMode,
+    });
+  },
+);
+
+export const setThreadModelRouting = Effect.fn("EnvironmentCommands.setThreadModelRouting")(
+  function* (input: SetThreadModelRoutingInput) {
+    return yield* dispatch({
+      type: "thread.model-routing.set",
+      commandId: yield* allocateCommandId(input),
+      threadId: input.threadId,
+      modelRouting: input.modelRouting,
     });
   },
 );

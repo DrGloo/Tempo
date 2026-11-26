@@ -49,6 +49,7 @@ import {
   promoteQueuedRun,
   revertThreadCheckpoint,
   resumeThreadQueue,
+  setThreadModelRouting,
   startThreadTurn,
 } from "./commands.ts";
 
@@ -182,6 +183,34 @@ describe("V2 environment commands", () => {
 
       expect(commands).toEqual([
         { type: "thread.archive", commandId: "queued-command", threadId: "thread-1" },
+      ]);
+    }).pipe(Effect.provide(layerTestRandom)),
+  );
+
+  it.effect("sets and clears Auto routing on a thread", () =>
+    Effect.gen(function* () {
+      const commands: OrchestrationV2Command[] = [];
+      const supervisor = yield* makeSupervisor({ commands, projects: [] });
+      const threadId = ThreadId.make("thread-1");
+      for (const [commandId, modelRouting] of [
+        ["enter-auto", { mode: "auto" as const, policy: "quality" as const }],
+        ["leave-auto", null],
+      ] as const) {
+        yield* setThreadModelRouting({
+          commandId: CommandId.make(commandId),
+          threadId,
+          modelRouting,
+        }).pipe(Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor));
+      }
+
+      expect(commands).toEqual([
+        {
+          type: "thread.model-routing.set",
+          commandId: "enter-auto",
+          threadId,
+          modelRouting: { mode: "auto", policy: "quality" },
+        },
+        { type: "thread.model-routing.set", commandId: "leave-auto", threadId, modelRouting: null },
       ]);
     }).pipe(Effect.provide(layerTestRandom)),
   );
