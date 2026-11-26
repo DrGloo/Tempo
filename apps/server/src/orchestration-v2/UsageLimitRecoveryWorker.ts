@@ -8,6 +8,7 @@ import * as DueHint from "../scheduling/DueHint.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { usageLimitRetryExhausted } from "@drgloo/shared/usageLimits";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
@@ -59,7 +60,7 @@ export function limitRecoveryCommand(
         limitRecovery: {
           runId: thread.latestRunId,
           resetAt: thread.usageLimitResetAt,
-          autoResume: !ProjectionStore.usageLimitRetryExhausted(retry),
+          autoResume: !usageLimitRetryExhausted(retry),
           snooze: false,
         },
       };

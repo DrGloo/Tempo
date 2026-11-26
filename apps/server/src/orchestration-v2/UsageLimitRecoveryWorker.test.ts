@@ -11,6 +11,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as Orchestrator from "./Orchestrator.ts";
+import { USAGE_LIMIT_RETRY_DELAYS_MS } from "@drgloo/shared/usageLimits";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 import * as UsageLimitRecoveryWorker from "./UsageLimitRecoveryWorker.ts";
@@ -176,7 +177,7 @@ describe("limitRecoveryCommand after a refused resume", () => {
   });
 
   it("records that auto-resume stopped after the last attempt", () => {
-    const attempts = ProjectionStore.USAGE_LIMIT_RETRY_DELAYS_MS.length;
+    const attempts = USAGE_LIMIT_RETRY_DELAYS_MS.length;
     const last = { attempt: attempts, at: DateTime.formatIso(DateTime.makeUnsafe(nowMs)) };
     const stopped = armedRecovery(limitRecoveryCommand(refused({ retry: last }), true, nowMs));
     assert.equal(stopped?.autoResume, false);
