@@ -4,6 +4,7 @@ import { m } from "../i18n/messages";
 import {
   EnvironmentId as EnvironmentIdSchema,
   ModelSelection as ModelSelectionSchema,
+  ModelRouting as ModelRoutingSchema,
   ComposerContextId,
   ComposerContextRecord,
   COMPOSER_CONTEXT_MAX_RECORDS,
@@ -15,6 +16,7 @@ import {
   ProviderOptionSelection as ProviderOptionSelectionSchema,
   RuntimeMode as RuntimeModeSchema,
   type EnvironmentId,
+  type ModelRouting,
   type ModelSelection,
   type ProjectId,
   type ProviderInteractionMode,
@@ -446,6 +448,8 @@ export interface ComposerDraft {
   readonly attachments: ReadonlyArray<DraftComposerAttachment>;
   readonly importedShareIds?: ReadonlyArray<string>;
   readonly modelSelection?: ModelSelection;
+  /** A new-task draft's Auto (or, as null, manual) pick; absent follows the defaults. */
+  readonly modelRouting?: ModelRouting | null;
   readonly runtimeMode?: RuntimeMode;
   readonly interactionMode?: ProviderInteractionMode;
   /** `/clear` armed this draft: its next message starts a fresh provider session. */
@@ -489,6 +493,7 @@ export interface ComposerDraftWorkspaceSelection {
 export type ComposerDraftSettingsUpdate = Pick<
   ComposerDraft,
   | "modelSelection"
+  | "modelRouting"
   | "runtimeMode"
   | "interactionMode"
   | "freshContext"
@@ -524,6 +529,7 @@ const ComposerDraftSchema = Schema.Struct({
   attachments: Schema.Array(DraftComposerAttachmentSchema),
   importedShareIds: Schema.optional(Schema.Array(Schema.String)),
   modelSelection: Schema.optional(ModelSelectionSchema),
+  modelRouting: Schema.optional(Schema.NullOr(ModelRoutingSchema)),
   runtimeMode: Schema.optional(RuntimeModeSchema),
   interactionMode: Schema.optional(ProviderInteractionModeSchema),
   freshContext: Schema.optional(Schema.Boolean),
@@ -535,6 +541,7 @@ const PersistedComposerDraftsSchema = Schema.Struct({
   schemaVersion: Schema.Literal(COMPOSER_DRAFTS_SCHEMA_VERSION),
   drafts: Schema.Record(Schema.String, ComposerDraftSchema),
   stickyModelSelection: Schema.optional(ModelSelectionSchema),
+  stickyModelRouting: Schema.optional(ModelRoutingSchema),
   modelOptionMemory: Schema.optional(
     Schema.Record(
       Schema.String,
@@ -580,6 +587,12 @@ export const composerDraftsLoadedAtom = Atom.make(false).pipe(
 export const stickyComposerModelSelectionAtom = Atom.make<ModelSelection | null>(null).pipe(
   Atom.keepAlive,
   Atom.withLabel("mobile:sticky-composer-model-selection"),
+);
+
+/** The last Auto pick: it seeds new drafts the way the sticky model does, and a model pick clears it. */
+export const stickyComposerModelRoutingAtom = Atom.make<ModelRouting | null>(null).pipe(
+  Atom.keepAlive,
+  Atom.withLabel("mobile:sticky-composer-model-routing"),
 );
 
 export type ModelOptionMemoryState = Readonly<
@@ -704,6 +717,7 @@ function isEmptyDraft(draft: ComposerDraft): boolean {
     draft.text.length === 0 &&
     draft.attachments.length === 0 &&
     draft.modelSelection === undefined &&
+    draft.modelRouting === undefined &&
     draft.runtimeMode === undefined &&
     draft.interactionMode === undefined &&
     draft.freshContext !== true &&
@@ -756,6 +770,7 @@ export function migrateLegacyNewTaskDraft(
 export function decodePersistedComposerState(value: unknown): {
   readonly drafts: Record<string, ComposerDraft>;
   readonly stickyModelSelection: ModelSelection | null;
+  readonly stickyModelRouting: ModelRouting | null;
   readonly modelOptionMemory: ModelOptionMemoryState;
   readonly cloudDrafts: ComposerCloudDraftState;
 } {
@@ -785,6 +800,7 @@ export function decodePersistedComposerState(value: unknown): {
         .filter(([key]) => !isQueuedEditDraftKey(key)),
     ),
     stickyModelSelection: parsed.stickyModelSelection ?? null,
+    stickyModelRouting: parsed.stickyModelRouting ?? null,
     modelOptionMemory: parsed.modelOptionMemory ?? {},
     cloudDrafts: {
       accountId: parsed.cloudAccountId ?? null,
@@ -822,6 +838,7 @@ async function loadPersistedComposerState(): Promise<
       return {
         drafts: {},
         stickyModelSelection: null,
+        stickyModelRouting: null,
         modelOptionMemory: {},
         cloudDrafts: { accountId: null, signedOut: {} },
       };
@@ -856,6 +873,9 @@ async function writePersistedComposerState(
       schemaVersion: COMPOSER_DRAFTS_SCHEMA_VERSION,
       drafts: nonEmptyDrafts,
       ...(stickyModelSelection ? { stickyModelSelection } : {}),
+      ...(appAtomRegistry.get(stickyComposerModelRoutingAtom)
+        ? { stickyModelRouting: appAtomRegistry.get(stickyComposerModelRoutingAtom) }
+        : {}),
       ...(Object.keys(appAtomRegistry.get(modelOptionMemoryAtom)).length > 0
         ? { modelOptionMemory: appAtomRegistry.get(modelOptionMemoryAtom) }
         : {}),
@@ -1139,6 +1159,12 @@ export function ensureComposerDraftsLoaded(): void {
     ) {
       appAtomRegistry.set(stickyComposerModelSelectionAtom, persisted.stickyModelSelection);
     }
+    if (
+      persisted.stickyModelRouting !== null &&
+      appAtomRegistry.get(stickyComposerModelRoutingAtom) === null
+    ) {
+      appAtomRegistry.set(stickyComposerModelRoutingAtom, persisted.stickyModelRouting);
+    }
     if (Object.keys(persisted.modelOptionMemory).length > 0) {
       const current = appAtomRegistry.get(modelOptionMemoryAtom);
       appAtomRegistry.set(modelOptionMemoryAtom, {
@@ -1384,6 +1410,12 @@ function updateComposerDrafts(
 
 export function setStickyComposerModelSelection(modelSelection: ModelSelection): void {
   appAtomRegistry.set(stickyComposerModelSelectionAtom, modelSelection);
+  schedulePersistComposerState();
+}
+
+export function setStickyComposerModelRouting(modelRouting: ModelRouting | null): void {
+  if (appAtomRegistry.get(stickyComposerModelRoutingAtom)?.mode === modelRouting?.mode) return;
+  appAtomRegistry.set(stickyComposerModelRoutingAtom, modelRouting);
   schedulePersistComposerState();
 }
 
@@ -2236,6 +2268,15 @@ export function useComposerDraft(draftKey: string | null): ComposerDraft {
     ensureComposerDraftsLoaded();
   }, []);
   return draft;
+}
+
+export function useStickyComposerModelRouting(): ModelRouting | null {
+  const routing = useAtomValue(stickyComposerModelRoutingAtom);
+  // oxlint-disable-next-line tempo/no-unreasoned-state-sync -- starts loading persisted composer drafts from native storage on first use
+  useEffect(() => {
+    ensureComposerDraftsLoaded();
+  }, []);
+  return routing;
 }
 
 export function useStickyComposerModelSelection(): ModelSelection | null {
