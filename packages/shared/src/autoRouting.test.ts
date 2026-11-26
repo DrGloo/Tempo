@@ -125,11 +125,103 @@ describe("routeAuto filter", () => {
     expect(result).toMatchObject({ status: "blocked", filtered: [{ reason }] });
   });
 
-  it("filters a provider with no orchestration adapter", () => {
-    const result = route([provider("x", [model("m", "standard")])], {
-      supportedAdapterDrivers: new Set(),
+  it("filters an instance with no registered orchestration adapter, per instance", () => {
+    const second = provider("claude-work", [model("opus", "frontier")], {
+      driver: ProviderDriverKind.make("claude"),
     });
-    expect(result).toMatchObject({ status: "blocked", filtered: [{ reason: "no_adapter" }] });
+    const result = selected(
+      route([claude(), second], { supportedAdapterInstanceIds: new Set([id("claude-work")]) }),
+    );
+    expect(result.selection.instanceId).toBe("claude-work");
+    expect(result.filtered).toContainEqual(
+      expect.objectContaining({ providerInstanceId: "claude", reason: "no_adapter" }),
+    );
+  });
+
+  it("filters a broken CLI version and selects another candidate", () => {
+    const broken = provider("codex", [model("gpt", "frontier")], {
+      compatibilityAdvisory: {
+        status: "broken",
+        message: null,
+        recommendedVersion: null,
+        recommendedRange: null,
+      },
+    });
+    const result = selected(route([broken, claude()], { demand: "deep" }));
+    expect(result.selection.instanceId).toBe("claude");
+    expect(result.filtered).toContainEqual(
+      expect.objectContaining({ providerInstanceId: "codex", reason: "incompatible_version" }),
+    );
+  });
+
+  it("does not filter a version that is only behind or unsupported", () => {
+    const graceful = provider("codex", [model("gpt", "standard")], {
+      compatibilityAdvisory: {
+        status: "unsupported",
+        message: null,
+        recommendedVersion: null,
+        recommendedRange: null,
+      },
+    });
+    expect(selected(route([graceful])).selection.instanceId).toBe("codex");
+  });
+
+  it("never selects a hidden model, but keeps a hidden custom one", () => {
+    const providers = [
+      provider("claude", [
+        model("opus", "frontier"),
+        model("sonnet", "standard"),
+        model("mine", "standard", { isCustom: true }),
+      ]),
+    ];
+    const settings = {
+      ...DEFAULT_SERVER_SETTINGS,
+      providerModelPreferences: {
+        [id("claude")]: { hiddenModels: ["sonnet", "mine"], modelOrder: [] },
+      },
+    };
+    const result = selected(route(providers, { settings }));
+    expect(result.selection.model).toBe("mine");
+    expect(result.filtered).toContainEqual(
+      expect.objectContaining({ model: "sonnet", reason: "hidden" }),
+    );
+  });
+
+  it("selects a provider with a plan toggle for a plan-mode run", () => {
+    const noPlan = provider("antigravity", [model("gemini", "frontier", { isDefault: true })], {
+      showInteractionModeToggle: false,
+    });
+    const withPlan = provider("claude", [model("opus", "frontier")], {
+      showInteractionModeToggle: true,
+    });
+    const result = selected(route([noPlan, withPlan], { interactionMode: "plan" }));
+    expect(result.selection.instanceId).toBe("claude");
+    expect(result.filtered).toContainEqual(
+      expect.objectContaining({
+        providerInstanceId: "antigravity",
+        reason: "interaction_mode_unsupported",
+      }),
+    );
+    expect(selected(route([noPlan, withPlan])).selection.instanceId).toBe("antigravity");
+  });
+
+  it("blocks a plan-mode run when no provider can plan", () => {
+    const noPlan = provider("antigravity", [model("gemini", "frontier")], {
+      showInteractionModeToggle: false,
+    });
+    expect(route([noPlan], { interactionMode: "plan" })).toMatchObject({
+      status: "blocked",
+      filtered: [{ reason: "interaction_mode_unsupported" }],
+    });
+  });
+
+  it("lists a usable provider without models as no_models", () => {
+    const result = selected(route([provider("empty", []), claude()]));
+    expect(result.filtered).toContainEqual({
+      providerInstanceId: "empty",
+      driver: "empty",
+      reason: "no_models",
+    });
   });
 
   it("filters a provider disabled for the project", () => {
@@ -193,6 +285,38 @@ describe("routeAuto filter", () => {
     expect(result).toMatchObject({ status: "blocked", reasons: ["no_model_meets_tier"] });
   });
 
+  it("says every provider is excluded when the project disables all connected ones", () => {
+    const projectId = "p1" as never;
+    const result = route(
+      [
+        provider("x", [model("m", "standard")]),
+        provider("y", [model("m", "standard")]),
+        provider("z", [model("m", "standard")], { auth: { status: "unauthenticated" } }),
+      ],
+      {
+        projectId,
+        settings: {
+          ...DEFAULT_SERVER_SETTINGS,
+          autoMode: {
+            ...DEFAULT_SERVER_SETTINGS.autoMode,
+            excludedProviderInstanceIds: [id("y")],
+          },
+          projectSettingsOverrides: {
+            p1: { providerInstances: { x: { enabled: false } } },
+          } as never,
+        },
+      },
+    );
+    expect(result).toMatchObject({ status: "blocked", reasons: ["all_providers_excluded"] });
+  });
+
+  it("does not call an unhealthy provider excluded", () => {
+    expect(route([provider("x", [model("m", "standard")], { status: "error" })])).toMatchObject({
+      status: "blocked",
+      reasons: ["no_qualifying_candidates"],
+    });
+  });
+
   it("blocks without throwing when no providers are connected", () => {
     expect(route([])).toMatchObject({ status: "blocked", reasons: ["no_connected_providers"] });
     expect(
@@ -253,6 +377,56 @@ describe("routeAuto headroom", () => {
     expect(result.selection.instanceId).toBe("b");
     expect(result.reasons).toContain("unknown_usage");
     expect(result.headroomState).toBe("unknown");
+  });
+
+  it("scores a failed probe from the windows live turns reported", () => {
+    const failed = (name: string, usedPercent: number) =>
+      provider(name, [model("m", "standard")], {
+        usageLimits: {
+          checkedAt: fresh,
+          windows: [used(usedPercent)],
+          unavailable: { reason: "probeFailed" },
+        },
+      });
+    const result = selected(route([failed("a", 95), failed("b", 70)]));
+    expect(result.selection.instanceId).toBe("b");
+    expect(result.headroomState).toBe("known");
+    expect(result.headroomPercent).toBe(30);
+  });
+
+  it("treats an unsupported report as unknown even with windows", () => {
+    const unsupported = provider("a", [model("m", "standard")], {
+      usageLimits: {
+        checkedAt: fresh,
+        windows: [used(10)],
+        unavailable: { reason: "unsupported" },
+      },
+    });
+    expect(selected(route([unsupported])).headroomState).toBe("unknown");
+  });
+
+  it("scores a Cursor auto model only on windows that can stop it", () => {
+    const cursor = provider("cursor", [model("auto", "standard")], {
+      windows: [
+        used(100, { id: "autoPercentUsed" }),
+        used(10, { id: "apiPercentUsed" }),
+        used(100, { id: "totalPercentUsed" }),
+      ],
+    });
+    const result = selected(route([cursor]));
+    expect(result.filtered).toEqual([]);
+    expect(result.headroomPercent).toBe(90);
+  });
+
+  it("marks usage stale against the threshold the caller passes", () => {
+    const recent = provider("a", [model("m", "standard")], {
+      windows: [used(30)],
+      checkedAt: "2026-09-03T11:50:00.000Z",
+    });
+    expect(selected(route([recent])).headroomState).toBe("known");
+    const result = selected(route([recent], { staleAfterMs: 5 * 60_000 }));
+    expect(result.headroomState).toBe("stale");
+    expect(result.reasons).toContain("stale_usage");
   });
 
   it("treats a failed probe as unknown", () => {
@@ -400,5 +574,122 @@ describe("routeAuto review independence", () => {
     const result = selected(route(two(), { exclude: { authorModel: author }, demand: "deep" }));
     expect(result.selection.model).toBe("opus");
     expect(result.reasons).not.toContain("review_independence");
+  });
+});
+
+describe("routeAuto lead", () => {
+  it("routes a lead among untiered providers under Balanced instead of blocking", () => {
+    const result = selected(
+      route([provider("fx", [model("default")]), provider("pi", [model("default")])], {
+        role: "lead",
+        demand: autoLeadDemandForPolicy("balanced"),
+        policy: "balanced",
+      }),
+    );
+    expect(result.selection.instanceId).toBe("fx");
+    expect(result.reasons).toContain("unknown_capability");
+  });
+
+  it("does not filter a lead by tier", () => {
+    const result = selected(
+      route([provider("x", [model("m", "fast")])], { role: "lead", demand: "deep" }),
+    );
+    expect(result.selection.model).toBe("m");
+    expect(result.filtered).toEqual([]);
+  });
+
+  it("preserves a nearly spent frontier model even for a deep lead", () => {
+    const spent = provider("a", [model("opus", "frontier"), model("sonnet", "standard")], {
+      windows: [used(92, { modelIds: ["opus"] })],
+    });
+    const result = selected(route([spent], { role: "lead", demand: "deep", policy: "balanced" }));
+    expect(result.selection.model).toBe("sonnet");
+    expect(result.reasons).toContain("frontier_preserved");
+  });
+
+  it("keeps the frontier minimum for delegated deep work", () => {
+    expect(route([provider("x", [model("m", "standard")])], { demand: "deep" }).status).toBe(
+      "blocked",
+    );
+  });
+
+  it("falls back to the project's policy when none is passed", () => {
+    const projectId = "p1" as never;
+    const result = selected(
+      route([claude()], {
+        projectId,
+        settings: {
+          ...DEFAULT_SERVER_SETTINGS,
+          projectSettingsOverrides: { p1: { autoModePolicy: "cost_efficient" } } as never,
+        },
+      }),
+    );
+    expect(result.decision.policy).toBe("cost_efficient");
+    expect(result.selection.model).toBe("sonnet");
+  });
+});
+
+describe("routeAuto runtime mode", () => {
+  const antigravity = () =>
+    provider("antigravity", [model("gemini", "frontier", { isDefault: true })], {
+      supportedRuntimeModes: ["approval-required", "full-access"],
+    });
+  const claudeAuto = () =>
+    provider("claude", [model("opus", "frontier")], {
+      supportedRuntimeModes: ["approval-required", "auto-accept-edits", "auto", "full-access"],
+    });
+
+  it("prefers a provider that keeps the run's runtime mode", () => {
+    const result = selected(
+      route([antigravity(), claudeAuto()], { role: "lead", demand: "deep", runtimeMode: "auto" }),
+    );
+    expect(result.selection.instanceId).toBe("claude");
+    expect(result.reasons).not.toContain("runtime_mode_reduced");
+    expect(
+      selected(route([antigravity(), claudeAuto()], { role: "lead", demand: "deep" })).selection
+        .instanceId,
+    ).toBe("antigravity");
+  });
+
+  it("still selects a provider that reduces the mode when none keeps it", () => {
+    const result = selected(route([antigravity()], { runtimeMode: "auto", demand: "deep" }));
+    expect(result.selection.instanceId).toBe("antigravity");
+    expect(result.reasons).toContain("runtime_mode_reduced");
+  });
+
+  it("filters providers without an explicitly required mode", () => {
+    const result = route([antigravity()], {
+      runtimeMode: "auto",
+      requireRuntimeMode: true,
+      demand: "deep",
+    });
+    expect(result).toMatchObject({
+      status: "blocked",
+      filtered: [{ reason: "runtime_mode_unsupported" }],
+    });
+  });
+});
+
+describe("routeAuto review author", () => {
+  it("treats the same model on a second account as the author", () => {
+    const work = provider("claude-work", [model("opus", "frontier")], {
+      driver: ProviderDriverKind.make("claude"),
+    });
+    const result = selected(
+      route(
+        [
+          provider("claude", [model("opus", "frontier")]),
+          work,
+          provider("codex", [model("gpt", "frontier")]),
+        ],
+        {
+          role: "review",
+          demand: "deep",
+          exclude: { authorModel: { providerInstanceId: id("claude"), model: "opus" } },
+        },
+      ),
+    );
+    expect(result.selection.instanceId).toBe("codex");
+    expect(result.filtered.filter((entry) => entry.reason === "author_excluded")).toHaveLength(2);
   });
 });

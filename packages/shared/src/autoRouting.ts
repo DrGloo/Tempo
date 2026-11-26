@@ -9,24 +9,39 @@ import {
   type AutoRoutingReasonCode,
   type AutoRoutingRole,
   DEFAULT_AUTO_MODE_POLICY,
+  DEFAULT_PROVIDER_HEALTH_REFRESH_INTERVAL,
   isProviderAvailable,
   type ModelTier,
   type ProviderInstanceId,
+  resolveProjectAutoModePolicy,
   resolveProjectProviderInstanceEnabled,
+  type RuntimeMode,
   type ServerProvider,
   type ServerProviderModel,
-  type ServerProviderUsageWindow,
 } from "@drgloo/contracts";
+import * as Duration from "effect/Duration";
 
-import { exhaustedUsageWindow } from "./usageLimits.ts";
+import {
+  applicableUsageWindows,
+  exhaustedUsageWindow,
+  usageWindowHasReset,
+} from "./usageLimits.ts";
 
-const MINUTE = 60_000;
+/**
+ * Usage older than two provider health refreshes may have moved: one missed refresh is routine
+ * jitter, two means the figure is no longer current. Servers pass this for the resolved interval.
+ */
+export function autoRoutingStaleUsageMs(refreshInterval: Duration.Duration): number {
+  const millis = Duration.toMillis(refreshInterval);
+  return 2 * (millis > 0 ? millis : Duration.toMillis(DEFAULT_PROVIDER_HEALTH_REFRESH_INTERVAL));
+}
 
-// Providers refresh usage about every 5 minutes; two missed refreshes means the figure may have moved.
-export const AUTO_ROUTING_STALE_USAGE_MS = 10 * MINUTE;
+const AUTO_ROUTING_STALE_USAGE_MS = autoRoutingStaleUsageMs(
+  DEFAULT_PROVIDER_HEALTH_REFRESH_INTERVAL,
+);
 
 // Below this much remaining room a frontier model is kept for deep work: roughly one more heavy task.
-export const AUTO_ROUTING_FRONTIER_SCARCITY_HEADROOM = 15;
+const AUTO_ROUTING_FRONTIER_SCARCITY_HEADROOM = 15;
 
 // Unknown usage sits mid-scale: better than nearly exhausted (<50), worse than clear room (>50), never unlimited.
 const UNKNOWN_HEADROOM_SCORE = 0.5;
@@ -59,7 +74,7 @@ interface PolicyWeights {
   readonly tierLean: number;
 }
 
-export const AUTO_ROUTING_POLICY_WEIGHTS: Readonly<Record<AutoModePolicy, PolicyWeights>> = {
+const AUTO_ROUTING_POLICY_WEIGHTS: Readonly<Record<AutoModePolicy, PolicyWeights>> = {
   // Fit and headroom dominate; continuity is a gentle nudge that avoids needless provider hopping.
   balanced: { fit: 50, headroom: 35, continuity: 15, tierLean: 0 },
   // Capability first: a strong lean toward frontier even for standard work.
@@ -78,6 +93,8 @@ export function autoLeadDemandForPolicy(
 }
 
 function minimumTier(role: AutoRoutingRole, demand: AutoRoutingDemand): ModelTier | "any" {
+  // A lead's demand is a preference: blocking the user's whole thread on tier would be worse than a weaker model.
+  if (role === "lead") return "any";
   if (demand === "deep") return "frontier";
   // A review of non-trivial work needs at least a standard model even for light demand.
   if (demand === "standard" || role === "review") return "standard";
@@ -91,78 +108,28 @@ function meetsTier(tier: ModelTier | undefined, minimum: ModelTier | "any"): boo
   return tier === undefined || tier === "standard" || tier === "frontier";
 }
 
-function windowApplies(
-  provider: ServerProvider,
-  window: ServerProviderUsageWindow,
-  model: string,
-): boolean {
-  if (window.modelIds !== undefined && !window.modelIds.includes(model)) return false;
-  if (window.providerIds !== undefined && !window.providerIds.includes(model.split("/")[0] ?? "")) {
-    return false;
-  }
-  const windows = provider.usageLimits?.windows ?? [];
-  switch (provider.driver) {
-    case "cursor": {
-      const isAutoModel = /^(auto|default|grok|composer)/.test(model);
-      if (window.id === "autoPercentUsed") return isAutoModel;
-      return true;
-    }
-    case "antigravity": {
-      const family = model.match(/^(gemini|claude|gpt)-/)?.[1];
-      const pool = window.id.match(/^(gemini|claude|gpt|3p)-/)?.[1];
-      return (
-        pool === undefined ||
-        family === undefined ||
-        pool === family ||
-        (pool === "3p" && (family === "claude" || family === "gpt"))
-      );
-    }
-    case "codex": {
-      const hasPlanWindows = windows.some((w) => w.id === "primary" || w.id === "secondary");
-      return window.id !== "individual" || !hasPlanWindows;
-    }
-    case "opencode":
-      return !window.id.startsWith("go_") || model.startsWith("opencode-go/");
-    default:
-      return true;
-  }
-}
-
 interface Headroom {
   readonly state: "known" | "stale" | "unknown";
   readonly percent?: number;
 }
 
-export function deriveAutoRouteHeadroom(
+function deriveAutoRouteHeadroom(
   provider: ServerProvider,
   model: string,
   now: number,
+  staleAfterMs: number = AUTO_ROUTING_STALE_USAGE_MS,
 ): Headroom {
   const limits = provider.usageLimits;
-  if (!limits || limits.unavailable) return { state: "unknown" };
-  const used = limits.windows
-    .filter((window) => windowApplies(provider, window, model))
-    .filter((window) => window.usedPercent !== undefined && window.usedPercent !== null)
-    .filter((window) => {
-      const resetsAt = window.resetsAt ? Date.parse(window.resetsAt) : Number.NaN;
-      // A window whose reset time has passed has refilled.
-      return !(Number.isFinite(resetsAt) && resetsAt <= now);
-    })
-    .map((window) => window.usedPercent ?? 0);
+  // A failed probe keeps its last windows and live turns update them, so only `unsupported` is blind.
+  if (!limits || limits.unavailable?.reason === "unsupported") return { state: "unknown" };
+  const { windows, exhaustedWhen } = applicableUsageWindows(provider, model);
+  if (windows.length === 0) return { state: "unknown" };
+  const remaining = windows.map((window) =>
+    usageWindowHasReset(window, now) ? 100 : Math.max(0, Math.min(100, 100 - window.usedPercent)),
+  );
+  const percent = exhaustedWhen === "all" ? Math.max(...remaining) : Math.min(...remaining);
   const checkedAt = Date.parse(limits.checkedAt);
-  const stale = Number.isFinite(checkedAt) && now - checkedAt > AUTO_ROUTING_STALE_USAGE_MS;
-  if (used.length === 0) {
-    // Windows exist but all have reset: full room, still honoring staleness.
-    const hasReportedWindows = limits.windows.some(
-      (window) =>
-        windowApplies(provider, window, model) &&
-        window.usedPercent !== undefined &&
-        window.usedPercent !== null,
-    );
-    if (!hasReportedWindows) return { state: "unknown" };
-    return { state: stale ? "stale" : "known", percent: 100 };
-  }
-  const percent = Math.max(0, Math.min(100, 100 - Math.max(...used)));
+  const stale = Number.isFinite(checkedAt) && now - checkedAt > staleAfterMs;
   return { state: stale ? "stale" : "known", percent };
 }
 
@@ -180,6 +147,23 @@ const sameModel = (
   ref: { providerInstanceId: ProviderInstanceId; model: string },
 ) => candidate.provider.instanceId === ref.providerInstanceId && candidate.model.slug === ref.model;
 
+const keepsRuntimeMode = (provider: ServerProvider, mode: RuntimeMode | undefined) =>
+  mode === undefined ||
+  provider.supportedRuntimeModes === undefined ||
+  provider.supportedRuntimeModes.length === 0 ||
+  provider.supportedRuntimeModes.includes(mode);
+
+/** Reasons that mean the user can reach the provider; only these count as connected. */
+const CONNECTION_FILTERS: ReadonlySet<AutoRoutingFilterReason> = new Set([
+  "disabled",
+  "not_installed",
+  "unauthenticated",
+]);
+const USER_EXCLUSION_FILTERS: ReadonlySet<AutoRoutingFilterReason> = new Set([
+  "project_disabled",
+  "excluded",
+]);
+
 function providerFilterReason(
   provider: ServerProvider,
   input: AutoRouteInput,
@@ -187,11 +171,7 @@ function providerFilterReason(
   if (!provider.enabled || provider.status === "disabled") return "disabled";
   if (!provider.installed) return "not_installed";
   if (provider.auth.status === "unauthenticated") return "unauthenticated";
-  if (provider.status === "error") return "error";
-  if (!isProviderAvailable(provider)) return "unavailable";
-  if (input.supportedAdapterDrivers && !input.supportedAdapterDrivers.has(provider.driver)) {
-    return "no_adapter";
-  }
+  // The user's own exclusions come before health so a blocked result says what they can change.
   if (
     !resolveProjectProviderInstanceEnabled(input.settings, input.projectId, provider.instanceId)
   ) {
@@ -203,17 +183,34 @@ function providerFilterReason(
   ) {
     return "excluded";
   }
+  if (provider.status === "error") return "error";
+  if (!isProviderAvailable(provider)) return "unavailable";
+  if (provider.compatibilityAdvisory?.status === "broken") return "incompatible_version";
+  if (
+    input.supportedAdapterInstanceIds &&
+    !input.supportedAdapterInstanceIds.has(provider.instanceId)
+  ) {
+    return "no_adapter";
+  }
+  if (input.interactionMode === "plan" && provider.showInteractionModeToggle === false) {
+    return "interaction_mode_unsupported";
+  }
+  if (input.requireRuntimeMode === true && !keepsRuntimeMode(provider, input.runtimeMode)) {
+    return "runtime_mode_unsupported";
+  }
   return null;
 }
 
 export function routeAuto(input: AutoRouteInput): AutoRouteResult {
-  const policy = input.policy ?? input.settings.autoMode.policy ?? DEFAULT_AUTO_MODE_POLICY;
+  const policy = input.policy ?? resolveProjectAutoModePolicy(input.settings, input.projectId);
   const { role, demand, now } = input;
+  const staleAfterMs = input.staleAfterMs ?? AUTO_ROUTING_STALE_USAGE_MS;
   const weights = AUTO_ROUTING_POLICY_WEIGHTS[policy];
   const minimum = minimumTier(role, demand);
   const filtered: AutoRouteFilteredCandidate[] = [];
   let considered = 0;
-  let providersPassed = 0;
+  let connected = 0;
+  let excludedByUser = 0;
   const preTier: Array<{ provider: ServerProvider; model: ServerProviderModel; order: number }> =
     [];
   const belowTier: Array<{ provider: ServerProvider; model: ServerProviderModel }> = [];
@@ -221,6 +218,8 @@ export function routeAuto(input: AutoRouteInput): AutoRouteResult {
 
   for (const provider of input.providers) {
     const reason = providerFilterReason(provider, input);
+    if (reason === null || !CONNECTION_FILTERS.has(reason)) connected += 1;
+    if (reason !== null && USER_EXCLUSION_FILTERS.has(reason)) excludedByUser += 1;
     if (reason) {
       considered += 1;
       filtered.push({
@@ -230,7 +229,17 @@ export function routeAuto(input: AutoRouteInput): AutoRouteResult {
       });
       continue;
     }
-    providersPassed += 1;
+    if (provider.models.length === 0) {
+      considered += 1;
+      filtered.push({
+        providerInstanceId: provider.instanceId,
+        driver: provider.driver,
+        reason: "no_models",
+      });
+      continue;
+    }
+    const hiddenModels =
+      input.settings.providerModelPreferences?.[provider.instanceId]?.hiddenModels ?? [];
     for (const model of provider.models) {
       considered += 1;
       const base = {
@@ -240,6 +249,9 @@ export function routeAuto(input: AutoRouteInput): AutoRouteResult {
       };
       if (model.isLegacy) {
         filtered.push({ ...base, reason: "legacy" });
+      } else if (!model.isCustom && hiddenModels.includes(model.slug)) {
+        // The picker hides it; an explicit target can still name it.
+        filtered.push({ ...base, reason: "hidden" });
       } else if (
         input.exclude?.models?.some((ref) => sameModel({ provider, model }, ref)) === true
       ) {
@@ -270,17 +282,25 @@ export function routeAuto(input: AutoRouteInput): AutoRouteResult {
   const reasons = new Set<AutoRoutingReasonCode>();
 
   if (pool.length === 0) {
-    if (providersPassed === 0) return blocked("no_connected_providers");
+    if (connected === 0) return blocked("no_connected_providers");
+    if (excludedByUser === connected) return blocked("all_providers_excluded");
     return blocked(belowTier.length > 0 ? "no_model_meets_tier" : "no_qualifying_candidates");
   }
 
-  // Independent review: exclude the author's model when anyone else qualifies.
+  // Independent review: the same model on a second account is not independent, so match by driver.
   const author = input.exclude?.authorModel;
   if (role === "review" && author) {
-    const others = pool.filter((entry) => !sameModel(entry, author));
+    const authorDriver = input.providers.find(
+      (provider) => provider.instanceId === author.providerInstanceId,
+    )?.driver;
+    const isAuthor = (entry: { provider: ServerProvider; model: ServerProviderModel }) =>
+      authorDriver === undefined
+        ? sameModel(entry, author)
+        : entry.provider.driver === authorDriver && entry.model.slug === author.model;
+    const others = pool.filter((entry) => !isAuthor(entry));
     if (others.length > 0 && others.length < pool.length) {
       for (const entry of pool) {
-        if (sameModel(entry, author)) {
+        if (isAuthor(entry)) {
           filtered.push({
             providerInstanceId: entry.provider.instanceId,
             driver: entry.provider.driver,
@@ -296,8 +316,12 @@ export function routeAuto(input: AutoRouteInput): AutoRouteResult {
     }
   }
 
+  // Runtime mode is a preference over the filter, not a score term: losing a mode is never traded for fit.
+  const keepingMode = pool.filter((entry) => keepsRuntimeMode(entry.provider, input.runtimeMode));
+  if (keepingMode.length > 0) pool = keepingMode;
+
   const candidates: Candidate[] = pool.map((entry) => {
-    const headroom = deriveAutoRouteHeadroom(entry.provider, entry.model.slug, now);
+    const headroom = deriveAutoRouteHeadroom(entry.provider, entry.model.slug, now, staleAfterMs);
     const key = entry.model.tier ?? "unknown";
     const headroomScore =
       headroom.state === "unknown" ? UNKNOWN_HEADROOM_SCORE : (headroom.percent ?? 0) / 100;
@@ -311,13 +335,14 @@ export function routeAuto(input: AutoRouteInput): AutoRouteResult {
   });
 
   // Frontier scarcity: keep nearly spent frontier models for deep work when anything else qualifies.
+  // A lead's demand is only a preference, so the lead never counts as deep work here.
   const isScarceFrontier = (candidate: Candidate) =>
     candidate.tier === "frontier" &&
     candidate.headroom.state !== "unknown" &&
     (candidate.headroom.percent ?? 100) < AUTO_ROUTING_FRONTIER_SCARCITY_HEADROOM;
   let eligible = candidates;
   let preserved = false;
-  if (demand !== "deep") {
+  if (demand !== "deep" || role === "lead") {
     const others = candidates.filter((candidate) => !isScarceFrontier(candidate));
     if (others.length > 0 && others.length < candidates.length) {
       eligible = others;
@@ -343,6 +368,7 @@ export function routeAuto(input: AutoRouteInput): AutoRouteResult {
     reasons.add("same_provider_as_parent");
   }
   if (preserved) reasons.add("frontier_preserved");
+  if (!keepsRuntimeMode(best.provider, input.runtimeMode)) reasons.add("runtime_mode_reduced");
   if (
     runnerUp &&
     runnerUp.score === best.score &&
