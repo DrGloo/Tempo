@@ -21,7 +21,10 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
 import type * as ProviderAdapter from "@drgloo/provider-core/server/ProviderAdapter";
-import { OrchestratorDispatchError } from "../orchestration-v2/Orchestrator.ts";
+import {
+  OrchestratorAutoTeamFullError,
+  OrchestratorDispatchError,
+} from "../orchestration-v2/Orchestrator.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
@@ -157,6 +160,9 @@ const run = <A, E>(
     readonly providers: ReadonlyArray<ServerProvider>;
     readonly settings?: Parameters<typeof ServerSettings.layerTest>[0];
     readonly dispatched?: Array<OrchestrationV2ServerCommand>;
+    readonly accepted?: boolean;
+    readonly dispatchError?: (command: OrchestrationV2ServerCommand) => unknown;
+    readonly remoteDelegations?: Array<unknown>;
   },
   body: (service: OrchestratorMcpService.OrchestratorMcpService["Service"]) => Effect.Effect<A, E>,
 ) => {
@@ -164,17 +170,18 @@ const run = <A, E>(
     NodeServices.layer,
     NodeCrypto.layer,
     Layer.mock(ThreadManagementService.ThreadManagementService)({
-      hasReceipt: () => Effect.succeed(false),
+      hasReceipt: () => Effect.succeed(input.accepted === true),
       getThreadRecords: () => Effect.succeed(input.projection),
       dispatch: (command) =>
         Effect.suspend(() => {
           input.dispatched?.push(command);
           return Effect.fail(
-            new OrchestratorDispatchError({
-              commandId: command.commandId,
-              commandType: command.type,
-              cause: dispatchRefused,
-            }) as never,
+            (input.dispatchError?.(command) ??
+              new OrchestratorDispatchError({
+                commandId: command.commandId,
+                commandType: command.type,
+                cause: dispatchRefused,
+              })) as never,
           );
         }),
     }),
@@ -193,7 +200,13 @@ const run = <A, E>(
     ),
     Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
     Layer.mock(SecretRequests.SecretRequests)({}),
-    Layer.mock(RemoteDelegation.RemoteDelegation)({}),
+    Layer.mock(RemoteDelegation.RemoteDelegation)({
+      delegate: (_scope, request) =>
+        Effect.suspend(() => {
+          input.remoteDelegations?.push(request);
+          return Effect.die("remote delegation is not part of these tests");
+        }),
+    }),
     Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
     Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
     Layer.mock(GitVcsDriver.GitVcsDriver)({}),
@@ -264,6 +277,66 @@ describe("delegate_task with an auto target", () => {
       assert.equal(error.code, "invalid_request");
       assert.include(error.message, "target.auto cannot be combined with target.model");
       assert.lengthOf(dispatched, 0);
+    }),
+  );
+
+  it.effect("refuses an auto target with options or environmentId before anything starts", () =>
+    Effect.gen(function* () {
+      for (const extra of [
+        { options: [{ id: "effort", value: "high" }] },
+        { environmentId: EnvironmentId.make("environment:other") },
+      ]) {
+        const dispatched: Array<OrchestrationV2ServerCommand> = [];
+        const remoteDelegations: Array<unknown> = [];
+        const error = yield* run(
+          {
+            projection: parentProjection({ modelRouting: auto }),
+            providers: [codexProvider],
+            dispatched,
+            remoteDelegations,
+          },
+          (service) =>
+            delegate(service, { target: { auto: { demand: "standard" }, ...extra } }).pipe(
+              Effect.flip,
+            ),
+        );
+        const field = Object.keys(extra)[0]!;
+        assert.equal(error.code, "invalid_request");
+        assert.include(error.message, `target.auto cannot be combined with target.${field}`);
+        assert.lengthOf(dispatched, 0);
+        assert.lengthOf(remoteDelegations, 0);
+      }
+    }),
+  );
+
+  it.effect("replays an accepted delegation without routing it again", () =>
+    Effect.gen(function* () {
+      const dispatched: Array<OrchestrationV2ServerCommand> = [];
+      const error = yield* run(
+        {
+          // The team is full now; the retry still reaches its receipt, and a fresh route would
+          // have recorded a decision.
+          projection: parentProjection({
+            modelRouting: auto,
+            subagents: [task("running"), task("running"), task("running"), task("running")],
+          }),
+          providers: [
+            provider({
+              instanceId: codex,
+              driver: "codex",
+              models: [
+                { slug: "gpt-frontier", tier: "frontier" },
+                { slug: "gpt-fast", tier: "fast" },
+              ],
+            }),
+          ],
+          dispatched,
+          accepted: true,
+        },
+        (service) => delegate(service, { target: { auto: { demand: "deep" } } }).pipe(Effect.flip),
+      );
+      assert.equal(error.code, "orchestration_error");
+      assert.isUndefined(delegatedRequest(dispatched).routing);
     }),
   );
 
@@ -538,69 +611,63 @@ describe("independent review", () => {
 });
 
 describe("Auto team cap", () => {
-  it.effect("refuses a delegation past the cap with guidance to wait for a completion", () =>
+  it.effect("reports a full team as concurrency_limit with guidance to wait for a completion", () =>
     Effect.gen(function* () {
-      const dispatched: Array<OrchestrationV2ServerCommand> = [];
       const error = yield* run(
         {
-          projection: parentProjection({
-            modelRouting: auto,
-            subagents: [task("running"), task("running"), task("waiting"), task("pending")],
-          }),
+          projection: parentProjection({ modelRouting: auto }),
           providers: [codexProvider],
-          dispatched,
+          dispatchError: (command) =>
+            new OrchestratorAutoTeamFullError({
+              commandId: command.commandId,
+              threadId: parentThreadId,
+              running: 4,
+            }),
         },
         (service) =>
           delegate(service, { target: { auto: { demand: "standard" } } }).pipe(Effect.flip),
       );
       assert.equal(error.code, "concurrency_limit");
       assert.include(error.message, "completion wakes this thread");
-      assert.lengthOf(dispatched, 0);
     }),
   );
 
-  it.effect("starts a new task once a running one ends", () =>
+  it.effect("refuses a full team before starting a task in a linked environment", () =>
     Effect.gen(function* () {
-      const dispatched: Array<OrchestrationV2ServerCommand> = [];
-      const error = yield* run(
-        {
-          projection: parentProjection({
-            modelRouting: auto,
-            subagents: [task("running"), task("running"), task("waiting"), task("completed")],
-          }),
-          providers: [codexProvider],
-          dispatched,
+      const remoteDelegations: Array<unknown> = [];
+      const remote = {
+        target: {
+          environmentId: EnvironmentId.make("environment:other"),
+          model: "gpt-standard",
         },
-        (service) =>
-          delegate(service, { target: { auto: { demand: "standard" } } }).pipe(Effect.flip),
-      );
-      assert.equal(error.code, "orchestration_error");
-      assert.lengthOf(dispatched, 1);
-    }),
-  );
-
-  it.effect("uses the configured cap and leaves manual threads uncapped", () =>
-    Effect.gen(function* () {
+      };
       const capped = yield* run(
         {
           projection: parentProjection({ modelRouting: auto, subagents: [task("running")] }),
           providers: [codexProvider],
           settings: { autoMode: { maxConcurrentAgents: 1 } },
+          remoteDelegations,
         },
-        (service) => delegate(service, {}).pipe(Effect.flip),
+        (service) => delegate(service, remote).pipe(Effect.flip),
       );
       assert.equal(capped.code, "concurrency_limit");
-      const manual = yield* run(
-        {
-          projection: parentProjection({
-            subagents: Array.from({ length: 6 }, () => task("running")),
-          }),
-          providers: [codexProvider],
-          settings: { autoMode: { maxConcurrentAgents: 1 } },
-        },
-        (service) => delegate(service, {}).pipe(Effect.flip),
-      );
-      assert.equal(manual.code, "orchestration_error");
+      assert.lengthOf(remoteDelegations, 0);
+      // A held (idle) or finished task holds no slot, and manual threads have no cap.
+      for (const projection of [
+        parentProjection({ modelRouting: auto, subagents: [task("idle"), task("completed")] }),
+        parentProjection({ subagents: [task("running"), task("running")] }),
+      ]) {
+        yield* run(
+          {
+            projection,
+            providers: [codexProvider],
+            settings: { autoMode: { maxConcurrentAgents: 1 } },
+            remoteDelegations,
+          },
+          (service) => delegate(service, remote).pipe(Effect.exit),
+        );
+      }
+      assert.lengthOf(remoteDelegations, 2);
     }),
   );
 });
