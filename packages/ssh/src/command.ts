@@ -179,6 +179,21 @@ export function shellSingleQuote(value: string): string {
   return `'${value.replaceAll("'", "'\\''")}'`;
 }
 
+// Remote processes Tempo starts outlive the session a forwarded agent belongs to, so Tempo
+// never forwards one; remote git uses only an agent the host's own login profile exports.
+export const NO_AGENT_FORWARDING_ARGS = ["-o", "ForwardAgent=no"];
+
+// A ControlMaster opened with agent forwarding hands its socket to every later session,
+// and sshd deletes it when that connection closes. OpenSSH 10.1+ names it
+// `~/.ssh/agent/s.*.sshd.*`, older releases `$TMPDIR/ssh-*/agent.<pid>`. The equality check
+// keeps an agent a login profile exported in its place. POSIX sh.
+export function unsetSshdAgentSocketScript(sessionSocketVariable: string): string {
+  return `case "\${${sessionSocketVariable}-}" in
+  */.ssh/agent/s.*.sshd.*|*/ssh-*/agent.*)
+    [ "\${SSH_AUTH_SOCK-}" != "\${${sessionSocketVariable}-}" ] || unset SSH_AUTH_SOCK ;;
+esac`;
+}
+
 const SAFE_SHELL_ARG = /^[\w@%+=:,./-]+$/u;
 
 // cmd.exe and PowerShell both read double quotes, but not POSIX single quotes.
