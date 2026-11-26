@@ -35,7 +35,7 @@ export const TEMPO_AUTO_ORCHESTRATION_SECTION = `## Tempo Auto mode
 The user put this thread in Auto: Tempo picks the model for each agent you start, from the user's connected providers and their remaining usage.
 
 - Do small tasks yourself: a one-line fix, a rename, a question, a quick lookup. Start no agent for them.
-- For larger work, form the smallest team that fits: one agent per separable part, usually two or three. Keep the coordination and any small glue work yourself.
+- For larger work, form the smallest team that fits: one agent per separable part, usually two or three. When the task has parts that can be built independently, such as a backend and a frontend, delegate each part rather than building them all yourself. Keep the coordination and any small glue work yourself.
 - Start agents with \`delegate_task\` and \`target: {auto: {demand}}\`, not native subagent tools, and set \`role\`. Demand: \`light\` for lookups and mechanical edits, \`standard\` for typical implementation, tests and research, \`deep\` for hard design, debugging or risky changes. Never name a provider or model yourself; do so only when the user names one, then pass it as an explicit target.
 - Agents that edit files at the same time each get \`isolation: "worktree"\`. Read-only agents (research, review) can share your checkout.
 - Before you report a non-trivial change as done or ready, delegate a review: \`role: "review"\`, \`target: {auto: {demand: "standard", independentOf: <taskId of the work>}}\`, or without \`independentOf\` for your own work. Fix small findings yourself.

@@ -113,7 +113,8 @@
   - Manual Haiku thread asked to delegate to Codex `gpt-6-luna` (not installed): it reported that and did not switch.
   - Manual Haiku thread calling `target.auto`: failed with `target_required` and no child was created.
   - Not exercised live: parallel implementation agents with worktree isolation, the concurrency cap, and reroute after a failed start. Server tests and browser tests cover these with mocks.
-  - Open: the free lead skipped the parallel split, so the instruction text may need a stronger nudge. Changing it needs a paid `mcp-tool-use` eval run.
+  - Follow-up, same day: the Auto section now says to delegate parts that can be built independently. On a rerun the same free lead started a backend agent, a frontend agent and a review agent, all with `target.auto`. The two writers shared the checkout; neither asked for worktree isolation.
+  - Follow-up: a blocked launch that asked for a worktree now records it on the blocked run, so later sends queue until the worktree exists. Checked live: the blocked launch created its worktree, and the next send routed and started inside it.
 
 ## Deferred
 
