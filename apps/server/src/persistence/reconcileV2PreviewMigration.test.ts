@@ -99,6 +99,7 @@ describe("V2 preview upgrade", () => {
         [117, "WorkflowMailSender"],
         [118, "DropAgentFeedback"],
         [119, "DropWebhookRelayDeliveries"],
+        [120, "ScheduledTaskModelRouting"],
       ]);
       assert.deepStrictEqual(yield* runMigrations(), []);
       assert.deepStrictEqual(yield* sql`SELECT * FROM orchestration_v2_legacy_imports`, imports);
@@ -241,6 +242,7 @@ describe("V2 preview upgrade", () => {
         [117, "WorkflowMailSender"],
         [118, "DropAgentFeedback"],
         [119, "DropWebhookRelayDeliveries"],
+        [120, "ScheduledTaskModelRouting"],
       ]);
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );

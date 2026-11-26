@@ -167,7 +167,11 @@ function makeHarness(options: HarnessOptions = {}) {
   const layerOrchestrator = ProviderReplayHarness.layerWithRegistry(
     { name: "thread-launch" },
     layerRegistry,
-    { databaseLayer: layerDatabase, runEffectWorker: false },
+    {
+      databaseLayer: layerDatabase,
+      runEffectWorker: false,
+      providers: Effect.succeed(options.providers ?? []),
+    },
   );
   const layerServerSettings = ServerSettings.layerTest(options.serverSettings);
   const layerReceipts = CommandReceiptStore.layer.pipe(Layer.provide(layerDatabase));
@@ -596,6 +600,122 @@ it.effect("runs a thread-bound automation on the provider the thread uses now", 
     const run = projection.runs.find((item) => item.id === message?.runId);
     assert.deepStrictEqual(run?.modelSelection, claudeModelSelection);
     assert.deepStrictEqual(projection.thread.modelSelection, claudeModelSelection);
+  }).pipe(Effect.provide(Layer.mergeAll(harness.layer, layerScheduledTasks)));
+});
+
+const connectedProvider = (
+  selection: { readonly instanceId: ProviderInstanceId; readonly model: string },
+  tier: "frontier" | "standard",
+  extra: Partial<ServerProvider> = {},
+): ServerProvider =>
+  ({
+    instanceId: selection.instanceId,
+    driver: ProviderDriverKind.make(selection.instanceId),
+    enabled: true,
+    installed: true,
+    version: null,
+    status: "ready",
+    auth: { status: "authenticated" },
+    checkedAt: "2026-11-25T00:00:00.000Z",
+    models: [
+      { slug: selection.model, name: selection.model, isCustom: false, capabilities: null, tier },
+    ],
+    slashCommands: [],
+    skills: [],
+    ...extra,
+  }) as ServerProvider;
+const autoProviders = [
+  connectedProvider(modelSelection, "standard"),
+  connectedProvider(claudeModelSelection, "frontier"),
+];
+
+it.effect("an Auto launch runs its first message on the model the server routes to", () => {
+  const harness = makeHarness({ adapters: [adapter, claudeAdapter], providers: autoProviders });
+  return Effect.gen(function* () {
+    const launches = yield* ThreadLaunch.ThreadLaunchService;
+    const launched = yield* launches.launch({
+      ...launchInput({ command: "command:auto", thread: "thread:auto", message: "Plan it" }),
+      modelRouting: { mode: "auto" },
+    });
+    const run = launched.projection.runs.find(
+      (candidate) => candidate.userMessageId === MessageId.make("Plan it:id"),
+    );
+    assert.deepStrictEqual(launched.projection.thread.modelRouting, { mode: "auto" });
+    assert.deepStrictEqual(launched.projection.thread.modelSelection, claudeModelSelection);
+    assert.deepStrictEqual(run?.modelSelection, claudeModelSelection);
+    assert.equal(run?.routing?.role, "lead");
+  }).pipe(Effect.provide(harness.layer));
+});
+
+it.effect("a scheduled task in Auto keeps its routing and starts new threads in Auto", () => {
+  const providers: Array<ServerProvider> = [...autoProviders];
+  const harness = makeHarness({ adapters: [adapter, claudeAdapter], providers });
+  const layerScheduledTasks = ScheduledTasks.layer.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        harness.layer,
+        NodeCrypto.layer,
+        Scheduler.layer,
+        Layer.mock(SecretRequests.SecretRequests)({}),
+        ManagedPolicy.layerTest(),
+      ),
+    ),
+  );
+  return Effect.gen(function* () {
+    const tasks = yield* ScheduledTasks.ScheduledTaskService;
+    const threads = yield* ThreadManagement.ThreadManagementService;
+    const save = (modelRouting?: { readonly mode: "auto" } | null) =>
+      tasks.upsert({
+        id: ScheduledTaskId.make("scheduled-task:auto"),
+        title: "Nightly review",
+        prompt: "Review yesterday's changes.",
+        enabled: false,
+        schedule: { type: "interval", everyMs: 3_600_000 },
+        projectId,
+        workspaceStrategy: { type: "root" },
+        modelSelection,
+        ...(modelRouting === undefined ? {} : { modelRouting }),
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        createdBy: "user",
+        creationSource: "web",
+      });
+    const { task } = yield* save({ mode: "auto" });
+    assert.deepStrictEqual(task.modelRouting, { mode: "auto" });
+    // A client that predates Auto re-saves without the field and keeps it.
+    assert.deepStrictEqual((yield* save()).task.modelRouting, { mode: "auto" });
+
+    const result = yield* tasks.runNow({ id: task.id });
+    assert.equal(result.task.lastRunStatus, "succeeded");
+    const threadId = (yield* threads.listProjectThreads({
+      projectId,
+      includeSubagents: false,
+    })).find((thread) => thread.title === "Nightly review")?.id;
+    assert.isDefined(threadId);
+    const projection = yield* threads.getThreadProjection(threadId!);
+    const run = projection.runs.find((candidate) =>
+      projection.messages.some(
+        (message) => message.runId === candidate.id && message.scheduledTaskId === task.id,
+      ),
+    );
+    assert.deepStrictEqual(projection.thread.modelRouting, { mode: "auto" });
+    assert.deepStrictEqual(run?.modelSelection, claudeModelSelection);
+
+    // With nothing connected the run is refused, and the task says so.
+    providers.splice(
+      0,
+      providers.length,
+      ...autoProviders.map((entry) => ({
+        ...entry,
+        auth: { status: "unauthenticated" as const },
+      })),
+    );
+    yield* TestClock.adjust("1 second");
+    const blocked = yield* tasks.runNow({ id: task.id });
+    assert.equal(blocked.task.lastRunStatus, "failed");
+    assert.include(blocked.task.lastRunError ?? "", "Auto found no usable model");
+
+    assert.isUndefined((yield* save(null)).task.modelRouting);
   }).pipe(Effect.provide(Layer.mergeAll(harness.layer, layerScheduledTasks)));
 });
 
@@ -2726,9 +2846,9 @@ it.effect("creates a strong provider-thread mapping for an imported native sessi
 
 it.effect("shared intake preserves durable attachment bytes after a lost launch result", () => {
   const harness = makeHarness();
-  const layerFiles = ServerConfig.layerTest(process.cwd(), { prefix: "tempo-message-intake-" }).pipe(
-    Layer.provideMerge(DocumentText.layer.pipe(Layer.provideMerge(NodeServices.layer))),
-  );
+  const layerFiles = ServerConfig.layerTest(process.cwd(), {
+    prefix: "tempo-message-intake-",
+  }).pipe(Layer.provideMerge(DocumentText.layer.pipe(Layer.provideMerge(NodeServices.layer))));
   return Effect.gen(function* () {
     const config = yield* ServerConfig.ServerConfig;
     const fs = yield* FileSystem.FileSystem;
