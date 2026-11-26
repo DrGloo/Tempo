@@ -10,7 +10,9 @@ import { LAST_USED_PROJECT_STORAGE_KEY } from "../hooks/useHandleNewThread";
 import { removeLocalStorageItem } from "../hooks/useLocalStorage";
 import { makeThreadFixture } from "../test-fixtures";
 import type { Project, Thread } from "../types";
+import { useComposerHandleContext } from "../composerHandleContext";
 import { CommandPalette } from "./CommandPalette";
+import type { ChatComposerHandle } from "./chat/ChatComposer";
 
 const entities = vi.hoisted(() => ({
   projects: [] as ReadonlyArray<Project>,
@@ -383,5 +385,60 @@ describe("CommandPalette open intents", () => {
 
     await userEvent.keyboard("{Escape}");
     await expect.element(palette).not.toBeInTheDocument();
+  });
+
+  it("opens the composer's model picker, where Auto is offered, from Choose model", async () => {
+    setup({ activeThread: makeThreadFixture({ title: "Current thread" }) });
+    const toggleModelPicker = vi.fn();
+    const focusAtEnd = vi.fn();
+    function Composer() {
+      const ref = useComposerHandleContext();
+      if (ref) ref.current = { toggleModelPicker, focusAtEnd } as unknown as ChatComposerHandle;
+      return null;
+    }
+    await using _screen = await render(
+      <CommandPalette>
+        <Composer />
+      </CommandPalette>,
+    );
+
+    openCommandPalette({ query: "auto" });
+    await page.getByRole("option", { name: /Choose model/ }).click();
+
+    await vi.waitFor(() => expect(toggleModelPicker).toHaveBeenCalledOnce());
+    expect(focusAtEnd).not.toHaveBeenCalled();
+  });
+
+  it("drops a Choose model request the composer could not take, so a later close only focuses", async () => {
+    setup({ activeThread: makeThreadFixture({ title: "Current thread" }) });
+    const toggleModelPicker = vi.fn();
+    const focusAtEnd = vi.fn();
+    function Composer() {
+      const ref = useComposerHandleContext();
+      if (ref) ref.current = { toggleModelPicker, focusAtEnd } as unknown as ChatComposerHandle;
+      return null;
+    }
+    await using _screen = await render(
+      <CommandPalette>
+        <Composer />
+      </CommandPalette>,
+    );
+    const palette = page.getByTestId("command-palette");
+    // Behind the Settings modal the composer is inert, so this close cannot open the picker.
+    const modal = document.createElement("div");
+    modal.setAttribute("data-app-modal", "");
+    document.body.append(modal);
+    using _modal = { [Symbol.dispose]: () => modal.remove() };
+    openCommandPalette({ query: "auto" });
+    await page.getByRole("option", { name: /Choose model/ }).click();
+    await expect.element(palette).not.toBeInTheDocument();
+    modal.remove();
+
+    openCommandPalette();
+    await expect.element(palette).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+
+    await vi.waitFor(() => expect(focusAtEnd).toHaveBeenCalledOnce());
+    expect(toggleModelPicker).not.toHaveBeenCalled();
   });
 });

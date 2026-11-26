@@ -124,6 +124,7 @@ import {
 import * as AcpSessionRuntime from "./AcpSessionRuntime.ts";
 import {
   tempoAcpPromptWithInstructions,
+  tempoAutoModeFromCapabilities,
   type TempoAcpInstructionState,
 } from "@drgloo/provider-core/server/orchestrationInstructions";
 import { buildRuntimeInstructions } from "@drgloo/provider-core/server/runtimeInstructions";
@@ -9345,6 +9346,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             interactionMode: turnInput.runtimePolicy.interactionMode,
             hasTempoMcp: mcpSession !== undefined,
             hasDeviceTools: mcpSession?.capabilities?.has("device") === true,
+            autoMode: tempoAutoModeFromCapabilities(mcpSession?.capabilities),
           } satisfies TempoAcpInstructionState;
           const userText =
             flavor.rewriteUserText === undefined

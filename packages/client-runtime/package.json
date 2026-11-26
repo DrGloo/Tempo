@@ -59,6 +59,10 @@
       "types": "./src/modelSearch.ts",
       "default": "./src/modelSearch.ts"
     },
+    "./auto-mode": {
+      "types": "./src/autoMode.ts",
+      "default": "./src/autoMode.ts"
+    },
     "./image-attachment-size": {
       "types": "./src/imageAttachmentSize.ts",
       "default": "./src/imageAttachmentSize.ts"
@@ -674,7 +678,6 @@
     "bench": "vp test bench"
   },
   "dependencies": {
-    "@pierre/diffs": "catalog:",
     "@drgloo/contracts": "workspace:*",
     "@drgloo/issue-tracker-linear": "workspace:*",
     "@drgloo/provider-acp-registry": "workspace:*",
@@ -690,6 +693,7 @@
     "@drgloo/shared": "workspace:*",
     "@drgloo/source-control-core": "workspace:*",
     "@drgloo/source-control-definitions": "workspace:*",
+    "@pierre/diffs": "catalog:",
     "effect": "catalog:",
     "gt-i18n": "1.0.40",
     "jszip": "3.10.1",

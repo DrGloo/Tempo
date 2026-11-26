@@ -1,5 +1,6 @@
 import { errorDisplayMessage } from "@drgloo/client-runtime/errors";
 import {
+  type AutoModePolicy,
   ClientSettingsSchema,
   type ClientSettingsPatch,
   type EnvironmentId,
@@ -439,6 +440,34 @@ export function planScopedSettingsClear(
         : m(
             msg(
               "Connect the selected checkouts, or update their environments, to reset this override.",
+            ),
+          ),
+  };
+}
+
+/** Auto's policy is environment-wide but a project may override it, outside the scoped-key set. */
+export function planProjectAutoModePolicy(
+  scope: ResolvedSettingsScope,
+  environments: readonly ScopedSettingsEnvironment[],
+  policy: AutoModePolicy | null,
+) {
+  const serverWrites =
+    scope.kind === "project" || scope.kind === "checkout"
+      ? projectOverrideWrites(scope, environments, (current) => {
+          const { autoModePolicy: _previous, ...rest } = current;
+          return policy === null ? rest : { ...rest, autoModePolicy: policy };
+        })
+      : [];
+  return {
+    clientPatch: {} as ClientSettingsPatch,
+    hasClientWrite: false,
+    serverWrites,
+    unavailableReason:
+      serverWrites.length > 0
+        ? null
+        : m(
+            msg(
+              "Connect the selected checkouts, or update their environments, to save a project override.",
             ),
           ),
   };

@@ -20,7 +20,7 @@ import { ProviderIcon, ProviderInstanceIcon } from "../../components/ProviderIco
 import { cn } from "../../lib/cn";
 import { useEnvironmentServerConfig, useProject, useThreadShell } from "../../state/entities";
 import { SUBAGENT_TONE_TEXT_CLASS, SubagentStatusDot } from "./SubagentStatusDot";
-import { resolveSubagentRowPresentation } from "./threadAgentsPresentation";
+import { resolveSubagentRowPresentation, subagentRoutingLine } from "./threadAgentsPresentation";
 
 type SubagentRowSubagent = Pick<
   OrchestrationV2Subagent,
@@ -36,6 +36,7 @@ type SubagentRowSubagent = Pick<
   | "progress"
   | "result"
   | "remoteChild"
+  | "routing"
 >;
 
 export function SubagentRow(props: {
@@ -95,6 +96,7 @@ export function SubagentRow(props: {
           ) : null}
         </View>
         <SubagentMetadata environmentId={props.environmentId} subagent={props.subagent} />
+        <SubagentRouting environmentId={props.environmentId} subagent={props.subagent} />
         {detail ? (
           <Text
             numberOfLines={3}
@@ -108,6 +110,23 @@ export function SubagentRow(props: {
         ) : null}
       </View>
     </View>
+  );
+}
+
+function SubagentRouting(props: {
+  readonly environmentId: EnvironmentId;
+  readonly subagent: SubagentRowSubagent;
+}) {
+  const messages = useMessages();
+  const config = useEnvironmentServerConfig(
+    props.subagent.remoteChild?.environmentId ?? props.environmentId,
+  );
+  const line = subagentRoutingLine(props.subagent.routing, config?.providers ?? [], messages);
+  if (line === null) return null;
+  return (
+    <Text className="min-w-0 text-xs text-foreground-muted" numberOfLines={2}>
+      {line}
+    </Text>
   );
 }
 

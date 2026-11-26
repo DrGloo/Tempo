@@ -14,6 +14,7 @@ import type {
   ScheduledTask,
   ScheduledTaskThreadMode,
   ScheduledTaskUpsertInput,
+  ServerProvider,
 } from "@drgloo/contracts";
 import {
   MAX_WEBHOOK_DELIVERY_AGE_MINUTES,
@@ -41,6 +42,8 @@ import {
 } from "@drgloo/client-runtime/scheduled-task-webhook";
 import { scheduledTaskWorktreeBaseRef } from "@drgloo/client-runtime/scheduled-task-worktree";
 import { scheduleTimeZoneLabel } from "@drgloo/client-runtime/scheduled-task-time-zone";
+import { AUTO_ROUTING_REASON_COPY } from "@drgloo/shared/autoRoutingCopy";
+import { AutoRoutingBlockedProviderLines } from "../threads/AutoRoutingBlockedNotice";
 import type { MessageResolver } from "../../i18n/messages";
 import { useRef, useState, type ReactNode } from "react";
 import { useFocusEffect, useNavigation, usePreventRemove } from "@react-navigation/native";
@@ -75,6 +78,11 @@ import { useVoiceInputController } from "../voice-input/useVoiceInputController"
 import { ScheduledTaskPromptField } from "./components/ScheduledTaskPromptField";
 import { useSettingsEnvironmentMenu } from "./components/SettingsEnvironmentFilterHeader";
 import { SettingsScreen } from "./components/SettingsScreen";
+import {
+  AUTO_MODEL_LABEL,
+  autoModelOptionName,
+  previewAutoLeadSelection,
+} from "../../lib/autoMode";
 import { SettingsSection } from "./components/SettingsSection";
 import { useSettingsEnvironmentFilter, type SettingsTarget } from "./settings-environment-filter";
 import {
@@ -82,6 +90,7 @@ import {
   editDraft,
   parseIntervalMinutes,
   scheduledTaskDefaultModel,
+  scheduledTaskModelRoutingInput,
   scheduleFromDraft,
   unbindDraftFromThread,
   type ScheduledTaskDraft as Draft,
@@ -769,6 +778,16 @@ function TaskForm({
   const shownSelection =
     draft.threadId === null ? draft.modelSelection : (boundThread?.modelSelection ?? null);
   const modelOptions = buildModelOptions(config, null, undefined, draft.projectId);
+  const autoModeSupported = config?.autoMode === true;
+  // Bound runs follow the thread's own routing, shown here but set on the thread.
+  const shownRouting =
+    draft.threadId === null ? draft.modelRouting : (boundThread?.modelRouting ?? null);
+  const shownInAuto = autoModeSupported && shownRouting?.mode === "auto";
+  const shownAutoModel =
+    draft.threadId === null
+      ? previewAutoLeadSelection({ config, projectId: draft.projectId, routing: shownRouting })
+      : shownSelection;
+  const shownAutoModelName = autoModelOptionName(modelOptions, shownAutoModel, "short");
   // Existing webhook tasks keep the option so they can still switch to a timer.
   const webhookDenial = managedCapabilityDenial(config?.managedPolicy, "webhookTasks", m);
   const canOperate = useAtomValue(
@@ -881,6 +900,7 @@ function TaskForm({
       prompt: draft.prompt.trim(),
       projectId: draft.projectId,
       modelSelection: withImplicitFastModeSelection(draft.modelSelection, config?.providers ?? []),
+      ...scheduledTaskModelRoutingInput(draft, liveTask, config?.autoMode === true),
       schedule,
       enabled: draft.enabled,
       threadId: draft.threadId,
@@ -1013,6 +1033,14 @@ function TaskForm({
             label={gt("Model")}
             borderTop
             value={
+              (shownInAuto
+                ? shownAutoModelName
+                  ? gt("Auto · {model}", {
+                      model: shownAutoModelName,
+                      $context: "Tempo's Auto model choice and the model it runs on",
+                    })
+                  : m(AUTO_MODEL_LABEL)
+                : null) ??
               modelOptions.find(
                 (option) =>
                   option.selection.instanceId === shownSelection?.instanceId &&
@@ -1590,6 +1618,17 @@ function WebhookScheduleDetails({
   );
 }
 
+const EMPTY_PROVIDERS: ReadonlyArray<ServerProvider> = [];
+
+/** Auto blockers are translated here; other failures arrive as server text. */
+function scheduledTaskLastRunFailure(task: ScheduledTask, resolve: MessageResolver) {
+  if (task.lastRunRoutingBlocked === undefined) return task.lastRunError;
+  const [reason] = task.lastRunRoutingBlocked.reasons;
+  return reason
+    ? resolve(AUTO_ROUTING_REASON_COPY[reason])
+    : resolve(msg("No model is currently usable"));
+}
+
 function EnvironmentTasks({
   environment,
   now,
@@ -1608,6 +1647,7 @@ function EnvironmentTasks({
   const tasks = useEnvironmentQuery(
     serverEnvironment.scheduledTasksLive({ environmentId, input: {} }),
   );
+  const providers = useEnvironmentServerConfig(environmentId)?.providers ?? EMPTY_PROVIDERS;
   const visibleTasks = tasks.data?.tasks.filter(
     (task) => projectIds === null || projectIds.includes(task.projectId),
   );
@@ -1712,12 +1752,18 @@ function EnvironmentTasks({
                   {task.blockedByPolicy}
                 </Text>
               ) : null}
-              {task.lastRunError ? (
+              {scheduledTaskLastRunFailure(task, m) ? (
                 <Text className="text-sm text-danger-foreground" numberOfLines={2}>
                   <T>
-                    Last run failed: <Var>{task.lastRunError}</Var>
+                    Last run failed: <Var>{scheduledTaskLastRunFailure(task, m)}</Var>
                   </T>
                 </Text>
+              ) : null}
+              {task.lastRunRoutingBlocked ? (
+                <AutoRoutingBlockedProviderLines
+                  blocked={task.lastRunRoutingBlocked}
+                  providers={providers}
+                />
               ) : null}
             </Pressable>
             <Menu

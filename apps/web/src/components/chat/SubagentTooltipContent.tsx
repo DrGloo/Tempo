@@ -6,6 +6,7 @@ import type {
   ProviderDriverKind,
   ProviderInstanceId,
   OrchestrationV2Subagent,
+  RoutingDecision,
 } from "@drgloo/contracts";
 import {
   resolveSubagentMetadata,
@@ -23,6 +24,7 @@ import {
   CircleXIcon,
   FolderIcon,
   GitBranchIcon,
+  RouteIcon,
   TerminalIcon,
 } from "lucide-react";
 import { ThreadHoverCard } from "../ThreadHoverCard";
@@ -30,6 +32,7 @@ import { MiddleTruncate } from "../ui/middle-truncate";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { cn } from "~/lib/utils";
 import { deriveProviderInstanceEntries, shouldShowInstanceBadge } from "../../providerInstances";
+import { subagentRoutingSummary } from "./subagentRouting";
 
 export function SubagentTooltipContent(props: {
   title: string;
@@ -37,6 +40,8 @@ export function SubagentTooltipContent(props: {
   providerInstanceId: ProviderInstanceId;
   origin: OrchestrationV2Subagent["origin"];
   modelSelection?: OrchestrationV2Subagent["modelSelection"];
+  /** Set when Auto chose this agent's model. */
+  routing?: RoutingDecision | undefined;
   provider?: ServerProvider | undefined;
   providers?: ReadonlyArray<ServerProvider> | undefined;
   driver?: ProviderDriverKind | undefined;
@@ -66,6 +71,7 @@ export function SubagentTooltipContent(props: {
     props.childProject !== undefined &&
     props.childProject.id !== props.parentThread.projectId;
   const preview = subagentDetailPreview(props);
+  const routing = subagentRoutingSummary(props.routing, props.providers, messages);
   const providerModel = props.provider?.models.find((candidate) => candidate.slug === modelSlug);
   const childModel = props.provider
     ? (resolveSelectableModel(
@@ -197,6 +203,14 @@ export function SubagentTooltipContent(props: {
         </span>
         {props.elapsed}
       </div>
+      {routing ? (
+        <div data-subagent-routing className="flex min-w-0 items-center gap-2">
+          <RouteIcon aria-hidden className="size-3 shrink-0" />
+          <span className="min-w-0 truncate">
+            {routing.reason ? `${routing.role} · ${routing.reason}` : routing.role}
+          </span>
+        </div>
+      ) : null}
       {metadata.map(({ label, value }, index) => {
         const Icon =
           props.childThread?.branch && !(hasProjectRow && index === 0) ? GitBranchIcon : FolderIcon;

@@ -5,7 +5,6 @@ import { ChildThreadApprovals } from "./chat/ChildThreadApprovals";
 import { draftSupportedRuntimeModes } from "./chat/runtimeModeConfig";
 import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { sourceControlClients } from "@drgloo/client-runtime/source-control-clients";
-import { resolveNewThreadModelSelection } from "@drgloo/shared/usageLimits";
 import { queuedRunEditBlockedReason } from "@drgloo/client-runtime/queued-run-edit";
 import { ScrollToEndButton, WorkspaceFileDropOverlay } from "./chat/TimelineOverlays";
 import { usePasteToFocusComposer } from "./chat/usePasteToFocusComposer";
@@ -84,6 +83,7 @@ import {
   type ServerProvider,
   type ScopedThreadRef,
   type ThreadId,
+  ORCHESTRATION_V2_AUTO_ROUTING_BLOCKED_FAILURE_CODE,
   ProviderInteractionMode,
   resolveIdleCompaction,
   RuntimeMode,
@@ -126,7 +126,7 @@ import {
 } from "@drgloo/client-runtime/environment";
 import { formatModelSlugName, resolveSelectableModel } from "@drgloo/shared/model";
 import { projectScriptCwd, resolveProjectScripts } from "@drgloo/shared/projectScripts";
-import { resolveProjectSettings } from "@drgloo/shared/projectSettings";
+import { resolveNewThreadDefaults, resolveProjectSettings } from "@drgloo/shared/projectSettings";
 import { orchestrationV2WorktreePending } from "@drgloo/shared/orchestrationV2ThreadError";
 import { resolveThreadReferenceCopyTarget } from "@drgloo/client-runtime/thread-reference";
 import { resolveTerminalSessionLabel } from "@drgloo/shared/terminalLabelsCopy";
@@ -355,6 +355,8 @@ import { useIncrementalTimelineEntries } from "../hooks/useIncrementalTimelineEn
 import { useRightPanelSurfaceClose } from "../hooks/useRightPanelSurfaceClose";
 import { ComposerBannerStack, type ComposerBannerStackItem } from "./chat/ComposerBannerStack";
 import { modelFallbackBannerItem } from "./chat/ComposerUsageLimits";
+import { autoRoutingBlockedBannerItem } from "./chat/ComposerAutoRouting";
+import { autoRoutingBlockedResult } from "@drgloo/client-runtime/auto-mode";
 import { ComposerSurface } from "./chat/ComposerSurface";
 import { resolveThreadSyncPhase } from "../threadSync";
 import { hasAvailableCompactionProvider } from "./chat/compaction.logic";
@@ -823,6 +825,24 @@ export default function ChatView(props: ChatViewProps) {
     }
   }
   const nowMinute = useNowMinute();
+  const draftAutoModeSupported = draftThread
+    ? environmentById.get(draftThread.environmentId)?.serverConfig?.autoMode === true
+    : false;
+  const draftModelResolution = draftThread
+    ? resolveNewThreadDefaults({
+        settings,
+        projectId: fallbackDraftProject?.id ?? null,
+        project: fallbackDraftProject,
+        providers: providersByEnvironment.get(draftThread.environmentId) ?? [],
+        now: Date.parse(`${nowMinute}:00Z`),
+        autoMode: draftAutoModeSupported,
+        unconfiguredSelection: resolveProjectDefaultProviderModelSelection(
+          providersByEnvironment.get(draftThread.environmentId) ?? [],
+          settings,
+          draftThread.projectId,
+        ),
+      })
+    : null;
   const draftDefaultModelSelection = draftThread
     ? resolveProjectSettings(
         settings,
@@ -830,23 +850,10 @@ export default function ChatView(props: ChatViewProps) {
         fallbackDraftProject ?? undefined,
       ).settings.defaultModelSelection
     : null;
-  const draftModelResolution = draftThread
-    ? resolveNewThreadModelSelection({
-        defaultSelection:
-          draftDefaultModelSelection ??
-          resolveProjectDefaultProviderModelSelection(
-            providersByEnvironment.get(draftThread.environmentId) ?? [],
-            settings,
-            draftThread.projectId,
-          ),
-        fallbackSelection: settings.fallbackModelSelection,
-        providers: providersByEnvironment.get(draftThread.environmentId) ?? [],
-        settings,
-        projectId: draftThread.projectId,
-        now: Date.parse(`${nowMinute}:00Z`),
-      })
-    : null;
-  const draftFallback = draftModelResolution?.fallback ? draftModelResolution : null;
+  // A draft the user put in Auto never falls back, whatever its project's default.
+  const draftPickedAuto = draftAutoModeSupported && draftThread?.modelRouting?.mode === "auto";
+  const draftFallback =
+    draftModelResolution?.fallback && !draftPickedAuto ? draftModelResolution : null;
   const localDraftThread = draftThread
     ? buildLocalDraftThread(
         threadId,
@@ -1024,7 +1031,11 @@ export default function ChatView(props: ChatViewProps) {
     isServerThread,
     localServerError,
     localDraftError,
-    runtimeError: serverRuntime?.lastError ?? null,
+    // The composer notice explains a blocked Auto send; a banner would repeat it.
+    runtimeError:
+      serverRuntime?.lastErrorCode === ORCHESTRATION_V2_AUTO_ROUTING_BLOCKED_FAILURE_CODE
+        ? null
+        : (serverRuntime?.lastError ?? null),
     runtimeErrorSource: serverRuntime?.lastErrorSource ?? null,
   });
   const threadErrorBannerKey =
@@ -1831,6 +1842,7 @@ export default function ChatView(props: ChatViewProps) {
     resumeCompactionPermanentlyDismissed,
     setResumeCompactionPermanentlyDismissed,
   ]);
+  const [dismissedAutoBlockedRunId, setDismissedAutoBlockedRunId] = useState<string | null>(null);
   const [dismissedFallbackWindow, setDismissedFallbackWindow] = useLocalStorage(
     `tempo:fallback-notice-dismissed:${environmentId}`,
     null,
@@ -2735,6 +2747,12 @@ export default function ChatView(props: ChatViewProps) {
       : null,
     messages,
   );
+  const openModelPickerStable = useStableCallback(() => composerRef.current?.toggleModelPicker());
+  const autoBlockedRun =
+    serverLatestRun === null
+      ? null
+      : (serverProjection?.runs.find((run) => run.id === serverLatestRun.runId) ?? null);
+  const autoBlocked = autoRoutingBlockedResult(autoBlockedRun, activeThread);
   const archivedThreadNotice = useArchivedThreadNotice({
     threadRef: routeThreadRef,
     archived:
@@ -2793,6 +2811,21 @@ export default function ChatView(props: ChatViewProps) {
           ]
         : [];
     const limitRecoveryItems = limitRecoveryBanner === null ? [] : [limitRecoveryBanner];
+    const autoBlockedItems =
+      autoBlocked && autoBlockedRun && autoBlockedRun.id !== dismissedAutoBlockedRunId
+        ? [
+            autoRoutingBlockedBannerItem(
+              {
+                blocked: autoBlocked,
+                providers: providerStatuses,
+                onChooseModel: openModelPickerStable,
+                onOpenProviderSettings: (instanceId) => openProviderSetupStable(instanceId),
+                onDismiss: () => setDismissedAutoBlockedRunId(autoBlockedRun.id),
+              },
+              messages,
+            ),
+          ]
+        : [];
     const extensionStatusBanner = extensionStatusBannerItem(
       deriveProviderExtensionStatuses(serverProjection),
     );
@@ -2818,6 +2851,7 @@ export default function ChatView(props: ChatViewProps) {
       return [
         ...archivedItems,
         ...fallbackItems,
+        ...autoBlockedItems,
         ...limitRecoveryItems,
         ...extensionStatusItems,
         ...usageLimitsItems,
@@ -2830,6 +2864,7 @@ export default function ChatView(props: ChatViewProps) {
     return [
       ...archivedItems,
       ...fallbackItems,
+      ...autoBlockedItems,
       ...limitRecoveryItems,
       ...extensionStatusItems,
       ...usageLimitsItems,
@@ -3056,8 +3091,10 @@ export default function ChatView(props: ChatViewProps) {
   };
 
   const {
+    autoModelRouting,
     getModelDisabledReason,
     handleRuntimeModeChangeStable,
+    modelPickerAuto,
     onEnvModeChangeStable,
     onProviderModelSelectStable,
     onStartFromOriginChange,
@@ -3076,6 +3113,14 @@ export default function ChatView(props: ChatViewProps) {
     multipleModelSelections,
     runtimeMode,
     isLocalDraftThread,
+    autoModeSupported:
+      environmentById.get(environmentId)?.serverConfig == null
+        ? null
+        : environmentById.get(environmentId)?.serverConfig?.autoMode === true,
+    // Leaving Auto hides the banner, but the thread still has not routed if Auto is chosen again.
+    autoRoutingBlocked:
+      autoBlockedRun?.status === "failed" && autoBlockedRun.routingBlocked != null,
+    composerModelPick: composerModelSelectionExplicit ? composerSelectedModelSelection : null,
     canOverrideServerThreadEnvMode,
     setPendingServerThreadEnvModeEntry,
     setPendingServerThreadStartFromOriginByThreadId,
@@ -3113,6 +3158,7 @@ export default function ChatView(props: ChatViewProps) {
     activeProject,
     activeProjectIsScratch,
     activeProjectDefaultModelSelection,
+    modelRouting: autoModelRouting,
     activeMessageCount,
     isServerThread,
     isLocalDraftThread,
@@ -3959,6 +4005,7 @@ export default function ChatView(props: ChatViewProps) {
                                   onChangeActivePendingUserInputCustomAnswer
                                 }
                                 onProviderModelSelect={onProviderModelSelectStable}
+                                modelPickerAuto={modelPickerAuto}
                                 onOpenProviderSetup={openProviderSetupStable}
                                 getModelDisabledReason={getModelDisabledReason}
                                 handleRuntimeModeChange={handleRuntimeModeChangeStable}

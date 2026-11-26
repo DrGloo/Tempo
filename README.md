@@ -49,6 +49,7 @@ Before sending changes, run `vp run check:changed`.
 
 - [Install and first run](./docs/user/install.md)
 - [Permission modes](./docs/user/permission-modes.md)
+- [Auto mode](./docs/user/auto-mode.md)
 - [Source control](./docs/user/source-control.md)
 - [Connect outside agents over MCP](./docs/user/outside-agents.md)
 - [All docs](./docs/README.md)

@@ -109,3 +109,74 @@ describe("applyCatalogDefault", () => {
     );
   });
 });
+
+describe("model tier", () => {
+  const tiered = (slug: string, tier?: "frontier" | "standard" | "fast") => ({
+    ...catalogModel(slug, "current"),
+    ...(tier ? { tier } : {}),
+  });
+  const catalog: ModelCatalog.ProviderCatalog = {
+    models: [tiered("listed-model", "frontier"), tiered("unlisted-tier")],
+    defaultChatModel: "listed-model",
+  };
+
+  it("carries a manifest tier onto manifest-listed models only", () => {
+    const models = ModelCatalog.classifyCatalogModels(
+      [
+        model({ slug: "listed-model" }),
+        model({ slug: "example-mini" }),
+        model({ slug: "unlisted-tier" }),
+        model({ slug: "my-own-model", isCustom: true }),
+        model({ slug: "vendor.listed-model" }),
+      ],
+      catalog,
+      prefixFamily,
+    );
+    assert.deepStrictEqual(
+      models.map((entry) => [entry.slug, entry.tier]),
+      [
+        ["listed-model", "frontier"],
+        ["example-mini", undefined],
+        ["unlisted-tier", undefined],
+        ["my-own-model", undefined],
+        ["vendor.listed-model", undefined],
+      ],
+    );
+  });
+
+  it("keeps a tier the provider reports over the manifest's", () => {
+    const [entry] = ModelCatalog.classifyCatalogModels(
+      [model({ slug: "listed-model", tier: "fast" })],
+      catalog,
+    );
+    assert.strictEqual(entry?.tier, "fast");
+  });
+
+  it("builds catalog models with the manifest tier and without inventing one", () => {
+    assert.strictEqual(
+      ModelCatalog.catalogServerModel(catalog, tiered("example-mini", "fast")).tier,
+      "fast",
+    );
+    assert.isFalse("tier" in ModelCatalog.catalogServerModel(catalog, tiered("example-mini")));
+  });
+
+  it("leaves the order and default of models unchanged", () => {
+    const models = [model({ slug: "b" }), model({ slug: "listed-model" }), model({ slug: "a" })];
+    const result = ModelCatalog.applyModelCatalog(
+      { models } as unknown as Parameters<typeof ModelCatalog.applyModelCatalog>[0],
+      catalog,
+    ).models;
+    assert.deepStrictEqual(
+      result.map((entry) => [entry.slug, entry.isDefault ?? false]),
+      [
+        ["b", false],
+        ["listed-model", false],
+        ["a", false],
+      ],
+    );
+    assert.deepStrictEqual(
+      result.map(({ tier: _tier, ...rest }) => rest),
+      models,
+    );
+  });
+});
