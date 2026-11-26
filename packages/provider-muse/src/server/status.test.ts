@@ -119,6 +119,21 @@ it.layer(NodeServices.layer)("Muse status", (it) => {
     }),
   );
 
+  it.effect("leaves tier absent on every model", () =>
+    Effect.gen(function* () {
+      // tier absent on purpose: Muse's model/list reports no tier (its `tier` is a reasoning effort).
+      const binaryPath = yield* fakeCli();
+      const snapshot = yield* checkMuseProviderStatus(
+        settings({ enabled: true, binaryPath, customModels: ["muse-mini"] }),
+        undefined,
+        undefined,
+        async () => makeHost(metaCatalog),
+      );
+      expect(snapshot.models.map((model) => model.slug)).toEqual(["muse-wonder-1.0", "muse-mini"]);
+      for (const model of snapshot.models) expect(model).not.toHaveProperty("tier");
+    }),
+  );
+
   it.effect("keeps an empty discovered catalog empty instead of advertising a fallback model", () =>
     Effect.gen(function* () {
       const binaryPath = yield* fakeCli();
