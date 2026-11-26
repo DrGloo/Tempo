@@ -46,6 +46,8 @@ export function UsageLimitRecoveryCard({
       retryAt !== null);
   const resetPassed = useDeadlinePassed(resetAt === null ? null : Date.parse(resetAt));
   const scheduled = ownRecovery?.autoResume === true;
+  // Retries ran out, or the user cancelled one; either way the provider refused a resume.
+  const retriesStopped = canSchedule && retryAt !== null && ownRecovery?.autoResume === false;
   const displayAt =
     canSchedule && scheduled && retryAt !== null
       ? retryAt
@@ -81,8 +83,9 @@ export function UsageLimitRecoveryCard({
         minute: "2-digit",
       })
     : null;
-  const resetText =
-    resetDate === null
+  const resetText = retriesStopped
+    ? gt("Auto-resume stopped: still limited after retrying.")
+    : resetDate === null
       ? null
       : resumesUpcoming
         ? gt("Resumes {date}.", { date: resetDate })
@@ -180,15 +183,17 @@ export function UsageLimitRecoveryCard({
                 )
             : chatGptLimit
               ? (resetText ?? gt("Review your usage settings in ChatGPT."))
-              : resetDate !== null
-                ? resumesUpcoming
-                  ? gt("Usage limit reached. Resumes {date}.", { date: resetDate })
-                  : resetPassed
-                    ? gt("Usage limit reached. Reset {date}.", { date: resetDate })
-                    : gt("Usage limit reached. Resets {date}.", { date: resetDate })
-                : gt(
-                    "Usage limit reached. The provider did not report a reset time. Retry manually when your limit is available.",
-                  )}
+              : retriesStopped
+                ? gt("Usage limit reached. Auto-resume stopped: still limited after retrying.")
+                : resetDate !== null
+                  ? resumesUpcoming
+                    ? gt("Usage limit reached. Resumes {date}.", { date: resetDate })
+                    : resetPassed
+                      ? gt("Usage limit reached. Reset {date}.", { date: resetDate })
+                      : gt("Usage limit reached. Resets {date}.", { date: resetDate })
+                  : gt(
+                      "Usage limit reached. The provider did not report a reset time. Retry manually when your limit is available.",
+                    )}
         </Text>
         {chatGptLimit || canSchedule ? (
           // The margins cancel the 44pt touch height so the links sit 8pt under the text.
