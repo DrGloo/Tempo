@@ -234,30 +234,16 @@ import { planThreadDeletion } from "./ThreadDeletion.ts";
 import type * as ProviderAdapter from "@drgloo/provider-core/server/ProviderAdapter";
 import * as ServerSettings from "../serverSettings.ts";
 import { describeAutoRouteBlocked } from "@drgloo/shared/autoRoutingCopy";
-import { delegatedRouteRequest } from "./autoDelegation.ts";
-
-// A child that produced any of these did work a restart could repeat.
-const DELEGATED_WORK_TURN_ITEM_TYPES = [
-  "assistant_message",
-  "reasoning",
-  "proposed_plan",
-  "todo_list",
-  "user_input_request",
-  "file_change",
-  "command_execution",
-  "file_search",
-  "web_search",
-  "approval_request",
-  "subagent",
-  "dynamic_tool",
-] as const satisfies ReadonlyArray<OrchestrationV2TurnItem["type"]>;
-
-// Failures that say this provider cannot take the task now, not that the task is wrong.
-const REROUTABLE_FAILURE_CLASSES: ReadonlySet<string> = new Set([
-  "usage_limit",
-  "provider_error",
-  "transport_error",
-]);
+import { broadestRuntimeModeWithin } from "../mcp/delegatedTaskModes.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import {
+  AUTO_REROUTE_TURN_ITEM_TYPES,
+  autoRerouteReason,
+  autoTeamFullMessage,
+  delegatedRouteRequest,
+  isAutoThread,
+  runningDelegatedTaskCount,
+} from "./autoDelegation.ts";
 
 const autoRerouteEffectId = (runId: RunId) => `effect:auto-reroute:${runId}`;
 
@@ -358,6 +344,15 @@ export class OrchestratorThreadAboveModeLimitError extends Schema.TaggedError<Or
   }
 }
 
+export class OrchestratorAutoTeamFullError extends Schema.TaggedError<OrchestratorAutoTeamFullError>()(
+  "OrchestratorAutoTeamFullError",
+  { commandId: CommandId, threadId: ThreadId, running: Schema.Number },
+) {
+  override get message(): string {
+    return autoTeamFullMessage(this.running);
+  }
+}
+
 export class OrchestratorProviderSelectionBusyError extends Schema.TaggedError<OrchestratorProviderSelectionBusyError>()(
   "OrchestratorProviderSelectionBusyError",
   { commandId: CommandId, threadId: ThreadId },
@@ -433,6 +428,7 @@ export const OrchestratorV2Error = Schema.Union([
   OrchestratorThreadAboveModeLimitError,
   OrchestratorProviderSelectionBusyError,
   OrchestratorRuntimeModeAboveCeilingError,
+  OrchestratorAutoTeamFullError,
 ]);
 export type OrchestratorV2Error = typeof OrchestratorV2Error.Type;
 
@@ -1767,6 +1763,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const providerSwitchService = yield* ProviderSwitchServiceV2;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const autoRouter = yield* AutoRouter.AutoRouter;
+  // Only the Auto reroute reads providers itself, to step the child's mode down.
+  const providerRegistry = yield* Effect.serviceOption(ProviderRegistry.ProviderRegistry);
   const runtimePolicy = yield* RuntimePolicyV2;
   const threadForkService = yield* ThreadForkServiceV2;
   const threadDispatch = yield* ThreadCommandExecutor.ThreadCommandExecutor;
@@ -10388,6 +10386,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           cause: `Parent node ${command.parentNodeId} is not part of active run ${parentRun.id}.`,
         });
       }
+      yield* refuseFullAutoTeam(command, parentProjection.thread);
 
       const targetAdapter = yield* providerAdapters.get(command.modelSelection.instanceId).pipe(
         Effect.mapError(
@@ -10725,6 +10724,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       modelSelection: run.modelSelection,
       prompt: command.text,
       title: child.title,
+      // Auto routed the original task, not this follow-up, which never reroutes.
+      routing: undefined,
       completionWake: "always",
       completionDelivery: { state: "pending", observedByRunId: null },
       status: run.status === "queued" ? (run.queueHeld === true ? "idle" : "pending") : "running",
@@ -10861,6 +10862,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         cause: `Parent run ${command.parentRunId} is stopping.`,
       });
     }
+    // A follow-up continues a task that already held its slot.
+    if (!followsUp) yield* refuseFullAutoTeam(command, parentProjection.thread);
     const now = yield* DateTime.now;
     const taskNodeId = idAllocator.derive.delegatedTaskNode({ commandId: command.commandId });
     const taskTurnItemId = idAllocator.derive.delegatedTaskTurnItem({
@@ -13702,6 +13705,29 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
   });
 
+  /** Runs under the parent's lock, so parallel delegations cannot overshoot the Auto team cap. */
+  const refuseFullAutoTeam = Effect.fnUntraced(function* (
+    command: Extract<
+      OrchestrationV2ServerCommand,
+      { readonly type: "delegated_task.request" | "delegated_task.remote.request" }
+    >,
+    parentThread: OrchestrationV2AppThread,
+  ) {
+    if (!isAutoThread(parentThread)) return;
+    const { autoMode } = yield* serverSettings.getSettings.pipe(mapDispatchError(command));
+    const { subagents } = yield* projectionStore
+      .getThreadRecords(command.parentThreadId, ["subagents"], { omitSettledSubagents: true })
+      .pipe(mapDispatchError(command));
+    const running = runningDelegatedTaskCount(subagents);
+    if (running >= autoMode.maxConcurrentAgents) {
+      return yield* new OrchestratorAutoTeamFullError({
+        commandId: command.commandId,
+        threadId: command.parentThreadId,
+        running,
+      });
+    }
+  });
+
   /** Late tool calls and restart continuations must not outlive Stop. */
   const stopReachedRun = (
     command: OrchestrationV2ServerCommand,
@@ -15287,39 +15313,48 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ),
     ).pipe(Effect.map((pending) => pending.includes(true)));
 
+  /** Under the parent's lock: whether a cancel or stop reached the task, its child or the lead's run. */
+  const delegatedTaskStopRecorded = (parentThreadId: ThreadId, task: OrchestrationV2Subagent) =>
+    task.cancelledRunId !== undefined || task.completionDelivery?.state === "disposed"
+      ? Effect.succeed(true)
+      : task.runId === null
+        ? Effect.succeed(false)
+        : projectionStore.hasRunInterruptRequest(parentThreadId, task.runId);
+
   /**
    * An Auto-routed task whose first run failed on its provider before doing any work starts once
-   * more on another model. Returns whether it did, and the blocker text when no model qualified.
+   * more on another model. Decided from persisted state alone, so recovery reaches the same answer.
+   * Returns whether it did, and the blocker text when no model qualified.
    */
   const rerouteAutoTask = Effect.fn("Orchestrator.rerouteAutoTask")(function* (input: {
-    readonly childThreadId: ThreadId;
+    readonly childThread: OrchestrationV2AppThread;
     readonly parentThreadId: ThreadId;
     readonly task: OrchestrationV2Subagent;
     readonly childRun: OrchestrationV2Run;
     readonly parentTurnItem: OrchestrationV2TurnItem | undefined;
   }) {
-    const { task, childRun } = input;
+    const { task, childRun, childThread } = input;
     const routing = task.routing;
-    if (routing === undefined || routing.reroutedFrom !== undefined || childRun.status !== "failed")
-      return { rerouted: false, blocked: undefined } as const;
-    const { turnItems } = yield* projectionStore.getThreadRecords(
-      input.childThreadId,
-      ["turnItems"],
-      // A stop request on the run means someone meant to end it, whatever the provider reported.
-      {
-        turnItemTypes: [...DELEGATED_WORK_TURN_ITEM_TYPES, "run_interrupt_request", "error"],
-        turnItemRunIds: [childRun.id],
-      },
-    );
-    const failure = latestRootProviderFailure(childRun, turnItems);
+    const notRerouted = { rerouted: false, blocked: undefined } as const;
     if (
-      failure === null ||
-      !REROUTABLE_FAILURE_CLASSES.has(failure.class) ||
-      turnItems.some((item) => item.type !== "error")
+      routing === undefined ||
+      routing.reroutedFrom !== undefined ||
+      childRun.status !== "failed" ||
+      childRun.ordinal !== 1
     )
-      return { rerouted: false, blocked: undefined } as const;
+      return notRerouted;
+    const { turnItems } = yield* projectionStore.getThreadRecords(childThread.id, ["turnItems"], {
+      turnItemTypes: AUTO_REROUTE_TURN_ITEM_TYPES,
+      turnItemRunIds: [childRun.id],
+    });
+    const reason = autoRerouteReason(childRun, turnItems);
+    if (reason === undefined) return notRerouted;
     const parentThread = yield* projectionStore.getThread(input.parentThreadId);
-    const childThread = yield* projectionStore.getThread(input.childThreadId);
+    const failedInstanceId = childRun.providerInstanceId;
+    // One snapshot for the route and the mode step-down, so both see the same provider.
+    const providers = Option.isSome(providerRegistry)
+      ? yield* providerRegistry.value.getProviders
+      : undefined;
     const route = yield* autoRouter.route(
       delegatedRouteRequest({
         thread: parentThread,
@@ -15328,13 +15363,26 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         demand: routing.demand,
         runtimeMode: childThread.runtimeMode,
         interactionMode: childThread.interactionMode,
-        excludeProviderInstanceIds: [childRun.providerInstanceId],
+        authorModel: routing.authorModel,
+        // Instances on one credential share its limits, so a sibling would fail the same way.
+        excludeProviderInstanceIds: [
+          failedInstanceId,
+          ...(providerAdapters.credentialPeers === undefined
+            ? []
+            : yield* providerAdapters.credentialPeers(failedInstanceId)),
+        ],
+        providers,
       }),
     );
     if (route.status === "blocked") {
       return { rerouted: false, blocked: describeAutoRouteBlocked(route) } as const;
     }
     const adapter = yield* providerAdapters.get(route.selection.instanceId);
+    const runtimeMode = broadestRuntimeModeWithin(
+      childThread.runtimeMode,
+      providers?.find((provider) => provider.instanceId === route.selection.instanceId)
+        ?.supportedRuntimeModes,
+    );
     const now = yield* DateTime.now;
     const reroutedTask: OrchestrationV2Subagent = {
       ...task,
@@ -15346,10 +15394,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...route.decision,
         reasons: [...route.decision.reasons, "rerouted"],
         reroutedFrom: {
-          providerInstanceId: childRun.providerInstanceId,
+          providerInstanceId: failedInstanceId,
           model: childRun.modelSelection.model,
-          reason: failure.class,
+          reason,
         },
+        ...(routing.authorModel === undefined ? {} : { authorModel: routing.authorModel }),
       },
       updatedAt: now,
     };
@@ -15384,11 +15433,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         {
           id: autoRerouteEffectId(childRun.id),
           commandId: CommandId.make(`command:auto-reroute:${childRun.id}`),
-          threadId: input.childThreadId,
+          threadId: childThread.id,
           request: {
             type: "delegated-task.reroute",
             sourceRunId: childRun.id,
             modelSelection: route.selection,
+            ...(runtimeMode === childThread.runtimeMode ? {} : { runtimeMode }),
           },
         },
       ],
@@ -15868,16 +15918,26 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const parentTurnItem = parentTask.turnItems.find(
         (candidate) => candidate.type === "subagent" && candidate.subagentId === task.id,
       );
+      const autoRouted = terminalStatus === "failed" && task.routing !== undefined;
+      const stopRecorded = autoRouted && (yield* delegatedTaskStopRecorded(parentThreadId, task));
+      // A failure Auto chose to reroute is not the task's result; a stop that beat the new run ends it.
+      if (
+        stopRecorded &&
+        childRun.id === options.settledContinuationOf &&
+        Option.isSome(yield* effectOutbox.get(autoRerouteEffectId(childRun.id)))
+      ) {
+        outcome = terminalStatus = "cancelled";
+      }
       const reroute =
+        autoRouted &&
         terminalStatus === "failed" &&
+        !stopRecorded &&
         !cancelled &&
         !stopped &&
-        task.cancelledRunId === undefined &&
-        task.completionDelivery?.state !== "disposed" &&
         task.id === forkedFrom.nodeId &&
         childRun.id !== options.settledContinuationOf
           ? yield* rerouteAutoTask({
-              childThreadId,
+              childThread: childControls.thread,
               parentThreadId,
               task,
               childRun,
@@ -16951,10 +17011,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ),
       Effect.catch((cause) =>
         Effect.gen(function* () {
-          // Refusals depend on modes the user can change; a recorded rejection would block the retry.
+          // Refusals depend on modes the user can change, or on a team slot that frees up; a
+          // recorded rejection would block the retry.
           if (
             cause._tag === "OrchestratorThreadAboveModeLimitError" ||
-            cause._tag === "OrchestratorRuntimeModeAboveCeilingError"
+            cause._tag === "OrchestratorRuntimeModeAboveCeilingError" ||
+            cause._tag === "OrchestratorAutoTeamFullError"
           ) {
             return yield* cause;
           }
@@ -17785,8 +17847,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           const command = { type: "thread.metadata.update", ...input } as const;
           // A Stop that reached the run before its limit failure landed had nothing to disarm.
           const stopped = yield* stopReachedRun(command, input.threadId, input.limitRecovery.runId);
+          // Auto moved the task to another model, which continues it instead.
+          const rerouted = Option.isSome(
+            yield* effectOutbox
+              .get(autoRerouteEffectId(input.limitRecovery.runId))
+              .pipe(mapDispatchError(command)),
+          );
           yield* dispatchWithReceiptEffect(
-            stopped
+            stopped || rerouted
               ? {
                   ...command,
                   limitRecovery: { ...input.limitRecovery, autoResume: false, snooze: false },
