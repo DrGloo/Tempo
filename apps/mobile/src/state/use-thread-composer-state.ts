@@ -90,6 +90,7 @@ import {
   getComposerDraftSnapshot,
   isFreshSessionPending,
   mergeComposerDraftContent,
+  recordComposerDraftModelSelectionSend,
   removeComposerDraftAttachment,
   scheduleUnusedComposerAttachmentCleanup,
   setComposerDraftText,
@@ -846,6 +847,9 @@ export function useThreadComposerState(input: {
       createdAt: metadata.createdAt,
     });
     clearComposerDraftContent(threadKey, { deferAttachmentCleanup: true });
+    if (draft.modelSelection) {
+      recordComposerDraftModelSelectionSend(threadKey, draft.modelSelection, thread.modelSelection);
+    }
     if (freshContext) setFreshSessionPending(threadKey, false);
     enqueuePromise.then(
       () => {
