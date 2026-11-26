@@ -37,11 +37,17 @@ vi.mock(import("../../state/threads"), async (original) => {
   };
 });
 
+vi.mock(import("@drgloo/client-runtime/auto-mode"), async (original) => {
+  const actual = await original();
+  return { ...actual, previewAutoLeadRoute: vi.fn(actual.previewAutoLeadRoute) };
+});
+
 vi.mock(import("../../state/session"), async (original) => ({
   ...(await original()),
   useEnvironmentScope: () => mocks.canChangeModel,
 }));
 
+import { previewAutoLeadRoute } from "@drgloo/client-runtime/auto-mode";
 import { render } from "../../../test/render";
 import {
   deriveEffectiveComposerModelState,
@@ -134,6 +140,7 @@ function Picker(props: {
           Pick Auto
         </button>
       ) : null}
+      <output data-testid="auto-model">{modelPickerAuto?.model?.model ?? ""}</output>
     </>
   );
 }
@@ -358,5 +365,38 @@ it("does not touch routing when a manual thread picks a model", async () => {
   await vi.waitFor(() => expect(setModelSelection).toHaveBeenCalledTimes(1));
   expect(setModelSelection).not.toHaveBeenCalledWith(
     expect.objectContaining({ input: expect.objectContaining({ modelRouting: null }) }),
+  );
+});
+
+it("shows a routed Auto thread on its own model and previews nothing", async () => {
+  setup();
+  vi.mocked(previewAutoLeadRoute).mockClear();
+  const thread = {
+    ...cursorThread("thread-routed-auto"),
+    modelRouting: { mode: "auto" },
+    itemCount: 3,
+    latestRun: null,
+    runtime: null,
+  } as unknown as EnvironmentThreadShell;
+  await using screen = await render(<Picker thread={thread} runtime={null} />);
+  await expect.element(screen.getByTestId("auto-model")).toHaveTextContent(stored.model);
+  expect(previewAutoLeadRoute).not.toHaveBeenCalled();
+});
+
+it("previews an unrouted Auto thread under the composer's permission mode", async () => {
+  setup();
+  vi.mocked(previewAutoLeadRoute).mockClear();
+  const thread = {
+    ...cursorThread("thread-unrouted-auto"),
+    modelRouting: { mode: "auto" },
+    itemCount: 0,
+    latestRun: null,
+    runtime: null,
+  } as unknown as EnvironmentThreadShell;
+  await using _screen = await render(<Picker thread={thread} runtime={null} />);
+  await vi.waitFor(() =>
+    expect(previewAutoLeadRoute).toHaveBeenCalledWith(
+      expect.objectContaining({ runtimeMode: "full-access" }),
+    ),
   );
 });
