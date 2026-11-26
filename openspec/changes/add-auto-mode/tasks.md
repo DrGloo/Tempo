@@ -1,0 +1,70 @@
+## 1. Preparation
+
+- [x] 1.1 Read `docs/internals/01_architecture.md`, `02_effect-services.md`, `03_providers.md`, `10_web-ui.md`, `14_i18n.md`, `15_testing.md`, `16_performance-regressions.md` and `evals/README.md` before touching their areas
+
+## 2. Model tier
+
+- [x] 2.1 Add optional `tier` (`frontier | standard | fast`) to `ServerProviderModel` in `packages/contracts/src/server.ts`
+- [ ] 2.2 Add tier to the bundled manifest entries for Codex, Claude and Antigravity and carry it through `ModelManifest` / `ModelCatalog`
+- [ ] 2.3 For each remaining driver (cursor, grok, fx, opencode, kiro, pi, muse, acpRegistry) check whether its catalog source reports a usable tier signal; populate it or leave it absent, and record the decision in that driver's status test
+- [ ] 2.4 Tests: manifest-listed model has a tier; runtime-only and custom models have none; picker order and defaults unchanged
+
+## 3. Router
+
+- [x] 3.1 Add router input, result, reason-code and policy types to `packages/contracts`
+- [x] 3.2 Implement the hard filter in `packages/shared`, reusing `exhaustedUsageWindow`, `isProviderAvailable` and `resolveProjectProviderInstanceEnabled`
+- [x] 3.3 Implement headroom derivation with known, stale and unknown states
+- [x] 3.4 Implement scoring (tier fit, headroom, continuity), the frontier scarcity rule, policy weights and deterministic tie-breaks, with a rationale comment per weight and threshold
+- [x] 3.5 Implement the review rule (exclude the author's model when another candidate qualifies)
+- [x] 3.6 Build mocked provider fixtures: several providers, one provider, none, unauthenticated, exhausted, reset-in-past, no usage data, stale usage, unknown tier, sentinel-only models
+- [x] 3.7 Unit tests covering every scenario in `specs/auto-model-routing/spec.md`
+
+## 4. Thread routing flag
+
+- [x] 4.1 Add `modelRouting` to the thread, `thread.create`, `message.dispatch`, `ThreadLaunchInput` and scheduled-task schemas, and a `routing` decision struct to runs
+- [x] 4.2 Add `autoMode` settings (`policy`, `maxConcurrentAgents`, `excludedProviderInstanceIds`) and `defaultModelRouting` to `ServerSettings`, with the project-level policy override
+- [ ] 4.3 Add the persistence migration for the new nullable projection columns
+- [ ] 4.4 Resolve Auto to a concrete selection at first dispatch in the orchestrator, record the decision, and surface a blocked result to the user without contacting a provider
+- [ ] 4.5 Add the command to set and clear Auto on an existing thread via `createEnvironmentRpcCommand`, declared in `CLIENT_GUARDED_RPC_SCOPES`
+- [ ] 4.6 Accept Auto in `ThreadLaunchService`, `tempo_thread_launch`, `create_threads` and scheduled tasks
+- [ ] 4.7 Server tests for `specs/auto-mode-threads/spec.md`: first dispatch, blocked, stays on one model, leave and re-enter Auto, manual thread with fallback unchanged
+
+## 5. Auto delegation
+
+- [x] 5.1 Add eval cases to `evals/mcp-tool-use` first and confirm they fail on current text: Auto lead uses auto targets, does a one-line fix itself, isolates parallel writers, requests review; controls for manual threads never switching unasked
+- [x] 5.2 Add the auto target variant to the `delegate_task` schema and description in `packages/contracts/src/orchestratorMcp.ts`
+- [ ] 5.3 Route auto targets in `OrchestratorMcpService.resolveTarget`; reject on manual parents, on subagent callers, and when mixed with explicit fields
+- [ ] 5.4 Enforce the concurrency cap per root thread in `delegateTask` with the `concurrency_limit` failure and `next` guidance
+- [ ] 5.5 Add `routing` to `OrchestrationV2Subagent`, write it with the delegation events, and extend the migration from 4.3
+- [ ] 5.6 Implement the single reroute for children that fail before producing a turn item, with the failed instance excluded
+- [ ] 5.7 Add the Auto block to the `orchestrator_capabilities` result
+- [ ] 5.8 Add the Auto instruction section to `orchestrationInstructions.ts`, appended only for Auto threads, under 4,000 bytes, across every delivery path (Claude, Codex, Cursor, OpenCode, Pi, ACP)
+- [ ] 5.9 Server tests for `specs/auto-delegation/spec.md`: auto target, mixed target, manual refusal, review independence, cap, depth, reroute once, no restart after work, mode ceiling, restart recovery, stop
+- [ ] 5.10 Run the touched eval cases until they pass, then one full `mcp-tool-use` run per model against a baseline
+
+## 6. Web client
+
+- [ ] 6.1 Add shared Auto state and the client-side router preview to `packages/client-runtime`
+- [ ] 6.2 Add Auto as an option in the model list of `ProviderModelPicker` / `ModelPickerContent` and show "Auto · <model>" in `ComposerFooterControls`
+- [ ] 6.3 Make Auto reachable from the command palette and the picker keybinding
+- [ ] 6.4 Show role and translated routing reason in `ThreadRelationshipsControl` rows and `SubagentTooltipContent`, including the rerouted state
+- [ ] 6.5 Add Auto settings (policy, cap, excluded providers) to the settings panels, and Auto as a choice in `ProjectDefaultsSettings` and `ScheduledTasksSettings`
+- [ ] 6.6 Show the blocked state with per-provider reasons in the composer
+- [ ] 6.7 Browser tests for selecting Auto, leaving Auto, the blocked state and the agent reason row
+
+## 7. Mobile client
+
+- [ ] 7.1 Add Auto to `modelOptions.ts`, `ThreadSettingsSheet` and `ComposerModelControl`
+- [ ] 7.2 Show role and routing reason in `SubagentRow` and `ThreadAgentsSheet`
+- [ ] 7.3 Add Auto settings and Auto in the scheduled-task picker screens
+
+## 8. Copy, docs and verification
+
+- [ ] 8.1 Add translations for all new copy in `apps/web` and `apps/mobile`; run `vp run i18n:generate` and `vp run i18n:check`
+- [ ] 8.2 Write the `docs/user/` page for Auto mode: what it does, policies, what "unknown" means, how to see and stop agents
+- [ ] 8.3 Add a short `docs/internals/` note on why routing is a flag beside the selection and why the router has only three scoring terms; correct the manifest-refresh claim in `03_providers.md`
+- [ ] 8.4 Check the wire budget impact of the new fields against `16_performance-regressions.md`
+- [ ] 8.5 Walk the "Hit every surface" list in AGENTS.md and note which entries applied
+- [ ] 8.6 Run `vp run typecheck` and `vp run check:changed`
+- [ ] 8.7 One integrated pass in the web app with `test-tempo-app` on the `Replay (dev)` provider, and one on mobile with `test-tempo-mobile`
+- [ ] 8.8 One live end-to-end run with two real providers on their cheapest models; report which validation was mocked and which was live
