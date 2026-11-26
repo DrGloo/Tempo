@@ -196,4 +196,35 @@ describe("UsageLimitRecoveryCard", () => {
       "Snooze until reset",
     ]);
   });
+
+  it("says auto-resume stopped and offers Resume now once retries run out", () => {
+    using _timers = { [Symbol.dispose]: () => vi.useRealTimers() };
+    vi.useFakeTimers({ now: DAY_MS });
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    using _root = { [Symbol.dispose]: () => act(() => root.unmount()) };
+    const resetAt = new Date(0).toISOString();
+    const thread = {
+      ...failedThread(resetAt),
+      latestRun: { runId: "run-1", completedAt: new Date(DAY_MS).toISOString() },
+      limitRecovery: {
+        runId: "run-1",
+        resetAt,
+        autoResume: false,
+        retry: { attempt: 4, at: new Date(DAY_MS).toISOString() },
+      },
+    } as unknown as EnvironmentThreadShell;
+    act(() =>
+      root.render(
+        <UsageLimitRecoveryCard thread={thread} environmentId={"env-1" as EnvironmentId} />,
+      ),
+    );
+    expect(container.textContent).toContain(
+      "Usage limit reached. Auto-resume stopped: still limited after retrying.",
+    );
+    expect([...container.querySelectorAll("button")].map((button) => button.textContent)).toEqual([
+      "Resume now",
+      "Snooze until reset",
+    ]);
+  });
 });

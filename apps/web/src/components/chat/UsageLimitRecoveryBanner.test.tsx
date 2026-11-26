@@ -108,4 +108,29 @@ describe("usageLimitRecoveryBannerItem", () => {
     expect(item.description).toBe("Resumes 12:02");
     expect(item.actions).not.toBeNull();
   });
+
+  it("says auto-resume stopped and keeps its actions once retries run out", () => {
+    using _now = vi.spyOn(Date, "now").mockReturnValue(new Date(2026, 9, 20, 12, 30).getTime());
+    const resetAt = new Date(2026, 9, 20, 11, 55).toISOString();
+    const runId = RunId.make("run-1");
+    const item = usageLimitRecoveryBannerItem({
+      runId,
+      errorCode: null,
+      resetAt,
+      stoppedAt: stoppedAt.toISOString(),
+      settled: false,
+      requestPending: false,
+      snoozedUntil: null,
+      recovery: {
+        runId,
+        resetAt,
+        autoResume: false,
+        retry: { attempt: 4, at: stoppedAt.toISOString() },
+      },
+      timestampFormat: "24-hour",
+      onChange: async () => {},
+    });
+    expect(item.description).toBe("Auto-resume stopped: still limited after retrying");
+    expect(item.actions).not.toBeNull();
+  });
 });
