@@ -894,19 +894,38 @@ const sameModel = (left: ModelSelection, right: ModelSelection) =>
  * side chats and subagents keep the model they were given.
  */
 /** The thread already ran on a model: a routed run, or a provider thread it holds. */
-const autoLeadRouted = (
+export const autoLeadRouted = (
   projection: Pick<OrchestrationV2ThreadProjection, "providerThreads" | "runs">,
 ) =>
   projection.providerThreads.length > 0 || projection.runs.some((run) => run.routing !== undefined);
 
+const hasRun = (projection: Pick<OrchestrationV2ThreadProjection, "providerThreads" | "runs">) =>
+  projection.providerThreads.length > 0 ||
+  projection.runs.some((run) => run.routingBlocked === undefined);
+
+/** A fork or side chat routes only when its source never ran, so it holds no model of its own. */
+export const awaitsForkSource = (
+  thread: Pick<OrchestrationV2AppThread, "modelRouting" | "lineage">,
+): ThreadId | null =>
+  thread.modelRouting !== undefined && thread.lineage.relationshipToParent === "fork"
+    ? thread.lineage.parentThreadId
+    : null;
+
+/**
+ * Only a lead thread that has not run is routed: a blocked run leaves it unrouted, while forks
+ * and side chats of a source that ran, and subagents, keep the model they were given.
+ */
 export const awaitsAutoLeadRouting = (
   projection: Pick<OrchestrationV2ThreadProjection, "thread" | "providerThreads" | "runs">,
+  forkSource?: Pick<OrchestrationV2ThreadProjection, "providerThreads" | "runs">,
 ) =>
   projection.thread.modelRouting !== undefined &&
-  projection.thread.lineage.relationshipToParent === null &&
-  projection.thread.forkedFrom === null &&
-  projection.providerThreads.length === 0 &&
-  projection.runs.every((run) => run.routingBlocked !== undefined);
+  (projection.thread.lineage.relationshipToParent === null
+    ? projection.thread.forkedFrom === null
+    : projection.thread.lineage.relationshipToParent === "fork" &&
+      forkSource !== undefined &&
+      !hasRun(forkSource)) &&
+  !hasRun(projection);
 
 /** The English fallback; clients render the per-provider reasons from `run.routingBlocked`. */
 function autoRoutingBlockedMessage(blocked: AutoRouteBlockedResult): string {
@@ -7884,7 +7903,21 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     // Auto picks the lead model once, before the thread's first provider session. Later turns,
     // and a thread put in Auto after it ran, keep the model the thread already holds.
     let routing: { readonly routing: RoutingDecision } | undefined;
-    if (projection.thread.modelRouting !== undefined && awaitsAutoLeadRouting(projection)) {
+    const forkSourceId =
+      projection.providerThreads.length === 0 ? awaitsForkSource(projection.thread) : null;
+    const forkSource =
+      forkSourceId === null
+        ? undefined
+        : yield* projectionStore
+            .getThreadRecords(forkSourceId, ["providerThreads", "runs"])
+            .pipe(
+              Effect.catchTags({ ProjectionStoreThreadNotFoundError: () => Effect.undefined }),
+              mapDispatchError(command),
+            );
+    if (
+      projection.thread.modelRouting !== undefined &&
+      awaitsAutoLeadRouting(projection, forkSource)
+    ) {
       const routed = yield* autoRouter
         .route({
           projectId: projection.thread.projectId,
@@ -9864,6 +9897,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ...(continuedTaskId === undefined ? {} : { delegatedTaskId: continuedTaskId }),
       ...wakeWorkStartedAt(projection, command),
       ...output,
+      ...routing,
     };
     const attempt: OrchestrationV2RunAttempt = {
       id: attemptId,
