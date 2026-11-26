@@ -52,7 +52,6 @@
 - [x] 5.7 Add the Auto block to the `orchestrator_capabilities` result
 - [x] 5.8 Add the Auto instruction section to `orchestrationInstructions.ts`, appended only for Auto threads, under 4,000 bytes, across every delivery path (Claude, Codex, Cursor, OpenCode, Pi, ACP)
 - [x] 5.9 Server tests for `specs/auto-delegation/spec.md`: auto target, mixed target, manual refusal, review independence, cap, depth, reroute once, no restart after work, mode ceiling, restart recovery, stop
-- [ ] 5.10 Run the touched eval cases until they pass, then one full `mcp-tool-use` run per model against a baseline
 - [ ] 5.11 Update the `OrchestratorMcpAutoTarget` description to list `options` and `environmentId` as exclusive; reject `target.auto` on `create_threads` and `tempo_thread_launch`, and `modelRouting` auto from subagent or `delegatedFrom` callers
 - [ ] 5.12 Drop `routing` from follow-up tasks in `recordSubagentFollowup`; keep a rerouted failed run out of usage-limit auto-resume
 - [ ] 5.13 Pass the delegated run's runtime mode (and the explicit `runtimeMode` as a filter) and interaction mode to the router
@@ -83,4 +82,8 @@
 - [ ] 8.5 Walk the "Hit every surface" list in AGENTS.md and note which entries applied
 - [ ] 8.6 Run `vp run typecheck` and `vp run check:changed`
 - [ ] 8.7 One integrated pass in the web app with `test-tempo-app` on the `Replay (dev)` provider, and one on mobile with `test-tempo-mobile`
-- [ ] 8.8 One live end-to-end run with two real providers on their cheapest models; report which validation was mocked and which was live
+- [ ] 8.8 One live end-to-end run with two real providers on their cheapest models; report which validation was mocked and which was live. It also stands in for the paid eval run removed from 5.10: on a real Auto thread, check that the lead does a one-line fix itself, delegates separable work with `target.auto`, uses worktree isolation for parallel writers, asks for a review, and that a manual thread still refuses to switch an unavailable model
+
+## Deferred
+
+- The paid `evals/mcp-tool-use` runs for the Auto delegation cases (formerly 5.10) need an Anthropic API key or a Codex proxy that this setup does not have. The cases and their grader tests are committed and run in CI (`evals/mcp-tool-use/run.test.ts`); run the cases per `evals/README.md` before changing the Auto instruction text again.
