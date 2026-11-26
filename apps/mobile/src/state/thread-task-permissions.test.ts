@@ -59,6 +59,8 @@ const state = vi.hoisted(() => ({
   approve: vi.fn(),
   answer: vi.fn(),
   updateSettings: vi.fn(),
+  recordModelSend: vi.fn(),
+  forgetModelSend: vi.fn(),
   question: {
     id: "language",
     header: "Language",
@@ -218,7 +220,8 @@ vi.mock("./use-composer-drafts", async () => {
     appendComposerDraftAttachments: state.appendAttachments,
     appendComposerDraftText: vi.fn(),
     mergeComposerDraftContent: state.mergeDraft,
-    recordComposerDraftModelSelectionSend: vi.fn(),
+    recordComposerDraftModelSelectionSend: state.recordModelSend,
+    forgetComposerDraftModelSelectionSend: state.forgetModelSend,
     removeComposerDraftAttachment: vi.fn(),
     useComposerDraft: () => state.draft,
     useComposerDraftSettings: () => state.draft,
@@ -332,6 +335,33 @@ describe("mobile task permissions", () => {
     expect(state.clearDraft).not.toHaveBeenCalled();
     composer.onChangeDraftMessage("Edited locally");
     expect(state.draft.text).toBe("Edited locally");
+  });
+
+  it("records a sent model pick only once its message is queued", async () => {
+    state.grantedEnvironments.add("secondary");
+    const pick = { instanceId: ProviderInstanceId.make("claudeAgent"), model: "claude-opus-5-5" };
+    state.draft = { ...state.draft, modelSelection: pick };
+    const queued = Promise.withResolvers<undefined>();
+    state.enqueue.mockReturnValueOnce(queued.promise);
+    expect(await useThreadComposerState(NO_SIDE_CHATS).onSendMessage()).toBe("message");
+    expect(state.recordModelSend).not.toHaveBeenCalled();
+    queued.resolve(undefined);
+    await queued.promise;
+    expect(state.recordModelSend).toHaveBeenCalledWith(
+      "secondary:thread",
+      pick,
+      state.thread.modelSelection,
+    );
+    expect(state.forgetModelSend).not.toHaveBeenCalled();
+
+    vi.clearAllMocks();
+    const failed = Promise.withResolvers<undefined>();
+    state.enqueue.mockReturnValueOnce(failed.promise);
+    expect(await useThreadComposerState(NO_SIDE_CHATS).onSendMessage()).toBe("message");
+    failed.reject(new Error("disk full"));
+    await failed.promise.catch(() => undefined);
+    expect(state.recordModelSend).not.toHaveBeenCalled();
+    expect(state.forgetModelSend).toHaveBeenCalledWith("secondary:thread");
   });
 
   it("keeps an armed fresh session for the message after an approval redirect", async () => {

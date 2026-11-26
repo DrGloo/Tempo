@@ -87,6 +87,7 @@ import {
   clearComposerDraft,
   clearComposerDraftContent,
   composerContextImportsAtom,
+  forgetComposerDraftModelSelectionSend,
   getComposerDraftSnapshot,
   isFreshSessionPending,
   mergeComposerDraftContent,
@@ -847,16 +848,21 @@ export function useThreadComposerState(input: {
       createdAt: metadata.createdAt,
     });
     clearComposerDraftContent(threadKey, { deferAttachmentCleanup: true });
-    if (draft.modelSelection) {
-      recordComposerDraftModelSelectionSend(threadKey, draft.modelSelection, thread.modelSelection);
-    }
     if (freshContext) setFreshSessionPending(threadKey, false);
     enqueuePromise.then(
       () => {
+        if (draft.modelSelection) {
+          recordComposerDraftModelSelectionSend(
+            threadKey,
+            draft.modelSelection,
+            thread.modelSelection,
+          );
+        }
         setKeepFullHistory(threadKey, false);
         scheduleUnusedComposerAttachmentCleanup(attachments);
       },
       (error: unknown) => {
+        forgetComposerDraftModelSelectionSend(threadKey);
         // Restore with uncapped append; capped merge could drop attachments added during the failed write.
         void mergeComposerDraftContent(threadKey, {
           text,

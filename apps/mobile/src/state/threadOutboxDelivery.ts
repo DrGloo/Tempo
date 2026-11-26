@@ -87,6 +87,7 @@ import {
   appendComposerDraftAttachments,
   composerDraftsAtom,
   flushComposerDrafts,
+  forgetComposerDraftModelSelectionSend,
   type ComposerDraft,
   getComposerDraftSnapshot,
   mergeComposerDraftContent,
@@ -533,6 +534,7 @@ export const restoreRejectedQueuedMessage = Effect.fn("ThreadOutbox.restoreRejec
         ),
       );
       if (editing()) return yield* withdraw(getComposerDraftSnapshot(draftKey));
+      forgetComposerDraftModelSelectionSend(draftKey);
       updateComposerDraftSettings(draftKey, {
         ...(queuedMessage.modelSelection ? { modelSelection: queuedMessage.modelSelection } : {}),
         ...(queuedMessage.runtimeMode ? { runtimeMode: queuedMessage.runtimeMode } : {}),

@@ -667,6 +667,7 @@ interface ComposerDraftStoreState {
     modelSelection: ModelSelection,
     threadModelSelection: ModelSelection,
   ) => void;
+  forgetModelSelectionSend: (threadRef: ScopedThreadRef) => void;
   applyStickyState: (threadRef: ComposerThreadTarget) => void;
   setProviderModelOptions: (
     threadRef: ComposerThreadTarget,
@@ -3493,6 +3494,15 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
                 [threadKey]: { ...draft, modelSelectionSent },
               },
             };
+          });
+        },
+        forgetModelSelectionSend: (threadRef) => {
+          const threadKey = scopedThreadKey(threadRef);
+          set((state) => {
+            const draft = state.draftsByThreadKey[threadKey];
+            if (!draft?.modelSelectionSent) return state;
+            const { modelSelectionSent: _sent, ...retained } = draft;
+            return { draftsByThreadKey: { ...state.draftsByThreadKey, [threadKey]: retained } };
           });
         },
         setProviderModelOptions: (threadRef, provider, nextProviderOptions, options) => {
