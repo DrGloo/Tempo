@@ -616,61 +616,56 @@ export const make = Effect.gen(function* () {
   /**
    * A server that answered pairing at an address owns it now, so another saved environment stops
    * connecting there. One left with no other route is switched off, keeping its cached data for
-   * the user to remove. With `learnedOnly`, only routes the other environments learned are taken.
+   * the user to remove.
    */
-  const releaseAddressFromOthers: (
-    route: ConnectionRoute,
-    options?: { readonly learnedOnly?: boolean },
-  ) => Effect.Effect<void> = Effect.fn("EnvironmentRegistry.releaseAddressFromOthers")(function* (
-    route: ConnectionRoute,
-    options?: { readonly learnedOnly?: boolean },
-  ) {
-    const environmentId = route.target.environmentId;
-    const releases = (existing: ConnectionRoute) =>
-      isAtSameAddress(existing, route) && (options?.learnedOnly !== true || isLearned(existing));
-    const displaced = [...(yield* SubscriptionRef.get(entries)).values()]
-      .filter(
-        (entry) =>
-          entry.target.environmentId !== environmentId && connectionRoutes(entry).some(releases),
-      )
-      .map((entry) => entry.target.environmentId);
-    yield* Effect.forEach(
-      displaced,
-      (displacedId) =>
-        withLeaseLock(
-          displacedId,
-          Effect.gen(function* () {
-            if ((yield* Ref.get(platformEnvironmentIds)).has(displacedId)) return;
-            const current = yield* SubscriptionRef.get(entries);
-            const claimant = current.get(environmentId);
-            if (
-              claimant === undefined ||
-              !claimant.enabled ||
-              !connectionRoutes(claimant).some((existing) => isAtSameAddress(existing, route))
-            ) {
-              return;
-            }
-            const entry = current.get(displacedId);
-            if (entry === undefined) return;
-            const routes = connectionRoutes(entry);
-            const remaining = routes.filter((existing) => !releases(existing));
-            if (remaining.length === routes.length) return;
-            if (remaining.length > 0) return yield* replaceRoutesLocked(entry, remaining);
-            if (!entry.enabled) return;
-            yield* registrations.setEnabled(displacedId, false);
-            yield* installEntryLocked({ ...entry, enabled: false });
-          }),
-        ).pipe(
-          Effect.catch((error) =>
-            Effect.logWarning("Could not release an address another environment now uses.", {
-              environmentId: displacedId,
-              error,
+  const releaseAddressFromOthers = Effect.fn("EnvironmentRegistry.releaseAddressFromOthers")(
+    function* (route: ConnectionRoute) {
+      const environmentId = route.target.environmentId;
+      const releases = (existing: ConnectionRoute) => isAtSameAddress(existing, route);
+      const displaced = [...(yield* SubscriptionRef.get(entries)).values()]
+        .filter(
+          (entry) =>
+            entry.target.environmentId !== environmentId && connectionRoutes(entry).some(releases),
+        )
+        .map((entry) => entry.target.environmentId);
+      yield* Effect.forEach(
+        displaced,
+        (displacedId) =>
+          withLeaseLock(
+            displacedId,
+            Effect.gen(function* () {
+              if ((yield* Ref.get(platformEnvironmentIds)).has(displacedId)) return;
+              const current = yield* SubscriptionRef.get(entries);
+              const claimant = current.get(environmentId);
+              if (
+                claimant === undefined ||
+                !claimant.enabled ||
+                !connectionRoutes(claimant).some((existing) => isAtSameAddress(existing, route))
+              ) {
+                return;
+              }
+              const entry = current.get(displacedId);
+              if (entry === undefined) return;
+              const routes = connectionRoutes(entry);
+              const remaining = routes.filter((existing) => !releases(existing));
+              if (remaining.length === routes.length) return;
+              if (remaining.length > 0) return yield* replaceRoutesLocked(entry, remaining);
+              if (!entry.enabled) return;
+              yield* registrations.setEnabled(displacedId, false);
+              yield* installEntryLocked({ ...entry, enabled: false });
             }),
+          ).pipe(
+            Effect.catch((error) =>
+              Effect.logWarning("Could not release an address another environment now uses.", {
+                environmentId: displacedId,
+                error,
+              }),
+            ),
           ),
-        ),
-      { discard: true },
-    );
-  });
+        { discard: true },
+      );
+    },
+  );
 
   const replaceRoutesLocked = Effect.fn("EnvironmentRegistry.replaceRoutesLocked")(function* (
     previous: ConnectionCatalogEntry,
@@ -1005,11 +1000,6 @@ export const make = Effect.gen(function* () {
   const allowInsecureRoutes =
     typeof globalThis.location === "undefined" || globalThis.location.protocol !== "https:";
 
-  interface LearnedRoutes {
-    readonly entry: ConnectionCatalogEntry;
-    readonly taken: ReadonlyArray<ConnectionRoute>;
-  }
-
   /**
    * Learned routes reuse the active route's credential, so they do not revoke pull request routing
    * trust the way a newly paired address does.
@@ -1019,46 +1009,38 @@ export const make = Effect.gen(function* () {
     readonly activeRoute: ConnectionRoute;
     readonly reported: ReadonlyArray<ReportedEndpoint>;
   }) {
-    const learned = yield* withLeaseLock(
+    return yield* withLeaseLock(
       input.environmentId,
       Effect.gen(function* () {
         if ((yield* Ref.get(platformEnvironmentIds)).has(input.environmentId)) {
-          return Option.none<LearnedRoutes>();
+          return Option.none<ConnectionCatalogEntry>();
         }
         const entry = (yield* SubscriptionRef.get(entries)).get(input.environmentId);
-        if (entry === undefined) return Option.none<LearnedRoutes>();
+        if (entry === undefined) return Option.none<ConnectionCatalogEntry>();
         const routes = mergeLearnedRoutes({
           entry,
           activeRoute: input.activeRoute,
           reported: input.reported,
           allowInsecure: allowInsecureRoutes,
         });
-        if (routes === null) return Option.none<LearnedRoutes>();
+        if (routes === null) return Option.none<ConnectionCatalogEntry>();
         const saved = connectionRoutes(entry);
         const savedIds = new Set(saved.map((route) => connectionRouteId(route.target)));
-        const platformIds = yield* Ref.get(platformEnvironmentIds);
-        // An address another switched-on environment was paired at stays theirs; one it only
-        // learned moves here, since this server reported it.
-        const holders = [...(yield* SubscriptionRef.get(entries)).values()].filter(
-          (other) =>
-            other.target.environmentId !== input.environmentId &&
-            (other.enabled || platformIds.has(other.target.environmentId)),
+        // An address another switched-on environment was paired at belongs to that server. A
+        // learned one does not prove anything, so two environments may both learn it.
+        const paired = [...(yield* SubscriptionRef.get(entries)).values()]
+          .filter((other) => other.target.environmentId !== input.environmentId && other.enabled)
+          .flatMap((other) => connectionRoutes(other).filter((route) => !isLearned(route)));
+        const learnable = routes.filter(
+          (route) =>
+            savedIds.has(connectionRouteId(route.target)) ||
+            !paired.some((existing) => isAtSameAddress(existing, route)),
         );
-        const taken: Array<ConnectionRoute> = [];
-        const learnable = routes.filter((route) => {
-          if (savedIds.has(connectionRouteId(route.target))) return true;
-          const held = holders.flatMap((other) =>
-            connectionRoutes(other).filter((existing) => isAtSameAddress(existing, route)),
-          );
-          if (held.some((existing) => !isLearned(existing))) return false;
-          if (held.length > 0) taken.push(route);
-          return true;
-        });
         if (
           learnable.length === saved.length &&
           learnable.every((route, index) => Equal.equals(route, saved[index]))
         ) {
-          return Option.none<LearnedRoutes>();
+          return Option.none<ConnectionCatalogEntry>();
         }
         const next = entryWithRoutes(entry, learnable);
         const previousProfiles = new Map(
@@ -1087,23 +1069,16 @@ export const make = Effect.gen(function* () {
         yield* SubscriptionRef.update(entries, (current) =>
           new Map(current).set(input.environmentId, next),
         );
-        return Option.some<LearnedRoutes>({ entry: next, taken });
+        return Option.some(next);
       }),
     ).pipe(
       Effect.catch((error) =>
         Effect.logWarning("Could not save routes learned from the environment.", {
           environmentId: input.environmentId,
           error,
-        }).pipe(Effect.as(Option.none<LearnedRoutes>())),
+        }).pipe(Effect.as(Option.none<ConnectionCatalogEntry>())),
       ),
     );
-    if (Option.isNone(learned)) return Option.none<ConnectionCatalogEntry>();
-    yield* Effect.forEach(
-      learned.value.taken,
-      (route) => releaseAddressFromOthers(route, { learnedOnly: true }),
-      { discard: true },
-    );
-    return Option.some(learned.value.entry);
   });
 
   const removeRoute = Effect.fn("EnvironmentRegistry.removeRoute")(function* (
