@@ -863,6 +863,16 @@ function ScheduledTaskRow({
               {messages(RUN_STATUS_LABELS[task.lastRunStatus])}
             </Badge>
           ) : null}
+          {task.modelRouting?.mode === "auto" ? (
+            <ScheduledTaskAutoLabel
+              environmentId={environmentId}
+              threadId={
+                task.threadId !== null && scheduledTaskThreadMode(task) !== "new_thread"
+                  ? task.threadId
+                  : null
+              }
+            />
+          ) : null}
           {task.threadId !== null && scheduledTaskThreadMode(task) !== "new_thread" ? (
             <ScheduledTaskThreadLink environmentId={environmentId} threadId={task.threadId} />
           ) : null}
@@ -923,6 +933,35 @@ function ScheduledTaskRow({
         </div>
       }
     />
+  );
+}
+
+/** An Auto task's row names the model its bound thread runs on; a new-thread task keeps none. */
+function ScheduledTaskAutoLabel({
+  environmentId,
+  threadId,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId | null;
+}) {
+  const gt = useGT();
+  const selection = useScheduledTaskThread(environmentId, threadId)?.modelSelection ?? null;
+  const providers =
+    useAtomValue(serverEnvironment.providersValueAtom(environmentId)) ?? EMPTY_SERVER_PROVIDERS;
+  const model = selection
+    ? (providers
+        .find((provider) => provider.instanceId === selection.instanceId)
+        ?.models.find((candidate) => candidate.slug === selection.model)?.name ?? selection.model)
+    : null;
+  return (
+    <span data-scheduled-task-auto>
+      {model
+        ? gt("Auto · {model}", {
+            model,
+            $context: "Tempo's Auto model choice and the model it runs on",
+          })
+        : gt("Auto", { $context: "model picker choice that lets Tempo pick the model" })}
+    </span>
   );
 }
 
@@ -1559,7 +1598,9 @@ function ScheduledTaskEditorForm({
   const shownInstanceId = shownSelection?.instanceId ?? activeInstanceId;
   const shownModel = shownSelection?.model ?? "";
   const activeEntry = instanceEntries.find((entry) => entry.instanceId === activeInstanceId);
-  const inAuto = draft.modelRouting?.mode === "auto";
+  // An older host drops `modelRouting`, so a task there runs on its saved model.
+  const autoSupported = environment?.serverConfig?.autoMode === true;
+  const inAuto = autoSupported && draft.modelRouting?.mode === "auto";
   const autoPreview = previewAutoLeadRoute({
     providers,
     settings,
@@ -1941,7 +1982,18 @@ function ScheduledTaskEditorForm({
                 modelOptionsByInstance={modelOptionsByInstance}
                 isComposerOwned={false}
                 triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
-                {...(draft.threadId === ""
+                {...(autoSupported && draft.threadId !== ""
+                  ? {
+                      // Bound runs follow the thread's own routing, shown here but set on the thread.
+                      auto: {
+                        selected: boundThread?.modelRouting?.mode === "auto",
+                        resolved: true,
+                        model: boundThread?.modelSelection ?? null,
+                        onSelect: () => {},
+                      },
+                    }
+                  : {})}
+                {...(autoSupported && draft.threadId === ""
                   ? {
                       auto: {
                         selected: inAuto,
