@@ -34,23 +34,28 @@ export function UsageLimitRecoveryCard({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const resetAt = thread.runtime?.usageLimitResetAt ?? null;
+  const runId = thread.latestRun?.runId;
+  const recovery = thread.limitRecovery;
+  const ownRecovery = recovery?.runId === runId && recovery?.resetAt === resetAt ? recovery : null;
+  // A resume refused with a passed reset is retried later; the server set that time.
+  const retryAt = ownRecovery?.retry?.at ?? null;
   const canSchedule =
     thread.settledOverride !== "settled" &&
     resetAt !== null &&
-    Date.parse(resetAt) > Date.parse(thread.latestRun?.completedAt ?? thread.updatedAt);
+    (Date.parse(resetAt) > Date.parse(thread.latestRun?.completedAt ?? thread.updatedAt) ||
+      retryAt !== null);
   const resetPassed = useDeadlinePassed(resetAt === null ? null : Date.parse(resetAt));
-  const runId = thread.latestRun?.runId;
-  const recovery = thread.limitRecovery;
-  const scheduled =
-    recovery?.runId === runId && recovery?.resetAt === resetAt && recovery?.autoResume;
+  const scheduled = ownRecovery?.autoResume === true;
   const displayAt =
-    canSchedule &&
-    scheduled &&
-    resetAt &&
-    thread.snoozedUntil &&
-    Date.parse(thread.snoozedUntil) > Date.parse(resetAt)
-      ? thread.snoozedUntil
-      : resetAt;
+    canSchedule && scheduled && retryAt !== null
+      ? retryAt
+      : canSchedule &&
+          scheduled &&
+          resetAt &&
+          thread.snoozedUntil &&
+          Date.parse(thread.snoozedUntil) > Date.parse(resetAt)
+        ? thread.snoozedUntil
+        : resetAt;
   const displayPassed = useDeadlinePassed(displayAt === null ? null : Date.parse(displayAt));
   const [copied, setCopied] = useState(false);
   const [actionPending, setActionPending] = useState(false);

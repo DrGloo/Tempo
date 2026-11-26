@@ -83,4 +83,29 @@ describe("usageLimitRecoveryBannerItem", () => {
       expect(makeScheduled().description).toBe("Reset 15:00");
     }
   });
+
+  it("shows the retry time when a resume was refused with a reset that had passed", () => {
+    using _now = vi.spyOn(Date, "now").mockReturnValue(new Date(2026, 9, 20, 12, 1).getTime());
+    const resetAt = new Date(2026, 9, 20, 11, 55).toISOString();
+    const runId = RunId.make("run-1");
+    const item = usageLimitRecoveryBannerItem({
+      runId,
+      errorCode: null,
+      resetAt,
+      stoppedAt: stoppedAt.toISOString(),
+      settled: false,
+      requestPending: false,
+      snoozedUntil: null,
+      recovery: {
+        runId,
+        resetAt,
+        autoResume: true,
+        retry: { attempt: 1, at: new Date(2026, 9, 20, 12, 2).toISOString() },
+      },
+      timestampFormat: "24-hour",
+      onChange: async () => {},
+    });
+    expect(item.description).toBe("Resumes 12:02");
+    expect(item.actions).not.toBeNull();
+  });
 });

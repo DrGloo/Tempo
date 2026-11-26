@@ -51,24 +51,28 @@ function limitRecoveryScheduleState(
     "runId" | "resetAt" | "stoppedAt" | "settled" | "requestPending" | "recovery" | "snoozedUntil"
   >,
 ) {
+  const ownRecovery =
+    props.recovery?.runId === props.runId && props.recovery.resetAt === props.resetAt
+      ? props.recovery
+      : null;
+  // A resume refused with a passed reset is retried later; the server set that time.
+  const retryAt = ownRecovery?.retry?.at ?? null;
   // The server refuses recovery changes while a request is pending.
   const canSchedule =
     !props.settled &&
     !props.requestPending &&
     props.resetAt !== null &&
-    Date.parse(props.resetAt) > Date.parse(props.stoppedAt);
-  const resumes =
-    canSchedule &&
-    props.recovery?.runId === props.runId &&
-    props.recovery.resetAt === props.resetAt &&
-    props.recovery.autoResume;
+    (Date.parse(props.resetAt) > Date.parse(props.stoppedAt) || retryAt !== null);
+  const resumes = canSchedule && ownRecovery?.autoResume === true;
   const displayAt =
-    resumes &&
-    props.resetAt &&
-    props.snoozedUntil &&
-    Date.parse(props.snoozedUntil) > Date.parse(props.resetAt)
-      ? props.snoozedUntil
-      : props.resetAt;
+    resumes && retryAt !== null
+      ? retryAt
+      : resumes &&
+          props.resetAt &&
+          props.snoozedUntil &&
+          Date.parse(props.snoozedUntil) > Date.parse(props.resetAt)
+        ? props.snoozedUntil
+        : props.resetAt;
   return { canSchedule, resumes, displayAt };
 }
 
