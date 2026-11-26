@@ -11,6 +11,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as Orchestrator from "./Orchestrator.ts";
+import { USAGE_LIMIT_RETRY_DELAYS_MS } from "@drgloo/shared/usageLimits";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 import * as UsageLimitRecoveryWorker from "./UsageLimitRecoveryWorker.ts";
@@ -134,5 +135,67 @@ describe("limitRecoveryCommand resume", () => {
     assert.isNull(limitRecoveryCommand(thread, true, resetMs + 1_000));
     assert.isNull(limitRecoveryCommand(thread, true, resetMs + marginMs - 1));
     assert.equal(limitRecoveryCommand(thread, true, resetMs + marginMs)?.type, "message.dispatch");
+  });
+});
+
+describe("limitRecoveryCommand after a refused resume", () => {
+  const previousRunId = RunId.make("run:previous");
+  // The resumed run failed an hour ago, reporting the reset the resume was sent after.
+  const refused = (
+    recovery: Partial<
+      NonNullable<ProjectionStore.ProjectionLimitRecoveryCandidate["limitRecovery"]>
+    >,
+    continuation: RunId | null = previousRunId,
+  ): ProjectionStore.ProjectionLimitRecoveryCandidate => {
+    const failed = failedThread(HOUR_MS, 2 * HOUR_MS);
+    return {
+      ...failed,
+      latestRunUsageLimitContinuationOfRunId: continuation ?? undefined,
+      limitRecovery: {
+        runId: previousRunId,
+        resetAt: failed.usageLimitResetAt!,
+        autoResume: true,
+        ...recovery,
+      },
+    };
+  };
+
+  const armedRecovery = (command: ReturnType<typeof limitRecoveryCommand>) =>
+    command?.type === "thread.metadata.update" ? command.limitRecovery : undefined;
+
+  // A thread armed by hand follows its own choice even with the global setting off.
+  it.each([true, false])("arms a retry of an auto-resume continuation (setting %s)", (setting) => {
+    assert.equal(
+      armedRecovery(limitRecoveryCommand(refused({}), setting, nowMs))?.autoResume,
+      true,
+    );
+  });
+
+  it("does not retry a run the user started or a cancelled resume", () => {
+    assert.isNull(limitRecoveryCommand(refused({}, null), true, nowMs));
+    assert.isNull(limitRecoveryCommand(refused({ autoResume: false }), true, nowMs));
+  });
+
+  it("records that auto-resume stopped after the last attempt", () => {
+    const attempts = USAGE_LIMIT_RETRY_DELAYS_MS.length;
+    const last = { attempt: attempts, at: DateTime.formatIso(DateTime.makeUnsafe(nowMs)) };
+    const stopped = armedRecovery(limitRecoveryCommand(refused({ retry: last }), true, nowMs));
+    assert.equal(stopped?.autoResume, false);
+  });
+
+  it("resumes an armed retry at its retry time", () => {
+    const failed = failedThread(HOUR_MS, 2 * HOUR_MS);
+    const at = nowMs + 60_000;
+    const thread: ProjectionStore.ProjectionLimitRecoveryCandidate = {
+      ...failed,
+      limitRecovery: {
+        runId: failed.latestRunId!,
+        resetAt: failed.usageLimitResetAt!,
+        autoResume: true,
+        retry: { attempt: 1, at: DateTime.formatIso(DateTime.makeUnsafe(at)) },
+      },
+    };
+    assert.isNull(limitRecoveryCommand(thread, true, at - 1));
+    assert.equal(limitRecoveryCommand(thread, true, at)?.type, "message.dispatch");
   });
 });

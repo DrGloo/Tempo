@@ -448,6 +448,8 @@ export const OrchestrationV2LimitRecovery = Schema.Struct({
   resetAt: IsoDateTime,
   autoResume: Schema.Boolean,
   snooze: Schema.optional(Schema.Boolean),
+  /** Set when the provider refused an auto-resume with a reset that had already passed. */
+  retry: Schema.optional(Schema.Struct({ attempt: PositiveInt, at: IsoDateTime })),
 });
 export type OrchestrationV2LimitRecovery = typeof OrchestrationV2LimitRecovery.Type;
 

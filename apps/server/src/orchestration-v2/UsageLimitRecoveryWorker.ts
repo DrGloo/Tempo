@@ -8,6 +8,7 @@ import * as DueHint from "../scheduling/DueHint.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { usageLimitRetryExhausted } from "@drgloo/shared/usageLimits";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
@@ -31,15 +32,39 @@ export function limitRecoveryCommand(
   )
     return null;
   const resetMs = Date.parse(thread.usageLimitResetAt);
-  // An already-expired window reported with a fresh failure cannot start a retry loop.
-  if (
-    !Number.isFinite(resetMs) ||
+  if (!Number.isFinite(resetMs)) return null;
+  // An already-expired window reported with a fresh failure retries only on a bounded backoff.
+  const retry =
     resetMs <= DateTime.toEpochMillis(thread.latestRunCompletedAt ?? thread.updatedAt)
-  )
-    return null;
+      ? ProjectionStore.usageLimitRetry(
+          thread.limitRecovery,
+          {
+            id: thread.latestRunId,
+            usageLimitContinuationOfRunId: thread.latestRunUsageLimitContinuationOfRunId,
+            completedAt: thread.latestRunCompletedAt ?? null,
+          },
+          thread.usageLimitResetAt,
+        )
+      : undefined;
+  if (retry === null) return null;
   const identity = `${thread.id}:${thread.latestRunId}:${resetMs}`;
   const recovery = thread.limitRecovery;
   if (recovery?.runId !== thread.latestRunId || recovery.resetAt !== thread.usageLimitResetAt) {
+    // The refused resume ran on this thread's own choice, so the global setting does not gate it.
+    if (retry !== undefined) {
+      if (nowMs - Date.parse(retry.at) > MAX_OVERDUE_ARM_MS) return null;
+      return {
+        type: "thread.metadata.update",
+        commandId: CommandId.make(`limit-arm:${identity}`),
+        threadId: thread.id,
+        limitRecovery: {
+          runId: thread.latestRunId,
+          resetAt: thread.usageLimitResetAt,
+          autoResume: !usageLimitRetryExhausted(retry),
+          snooze: false,
+        },
+      };
+    }
     if (nowMs - resetMs > MAX_OVERDUE_ARM_MS) return null;
     if (!autoResume && (!snooze || resetMs <= nowMs)) return null;
     return {
@@ -56,7 +81,9 @@ export function limitRecoveryCommand(
   }
   if (
     !recovery.autoResume ||
-    resetMs + ProjectionStore.USAGE_LIMIT_RESUME_MARGIN_MS > nowMs ||
+    (recovery.retry === undefined
+      ? resetMs + ProjectionStore.USAGE_LIMIT_RESUME_MARGIN_MS
+      : Date.parse(recovery.retry.at)) > nowMs ||
     (thread.snoozedUntil != null && DateTime.toEpochMillis(thread.snoozedUntil) > nowMs)
   )
     return null;
