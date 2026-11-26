@@ -115,6 +115,7 @@ const parentProjection = (input: {
   readonly modelRouting?: ModelRouting;
   readonly subagent?: boolean;
   readonly subagents?: ReadonlyArray<unknown>;
+  readonly interactionMode?: "default" | "plan";
 }): OrchestrationV2ThreadProjection =>
   ({
     thread: {
@@ -126,7 +127,7 @@ const parentProjection = (input: {
       modelSelection: { instanceId: codex, model: "gpt-frontier" },
       ...(input.modelRouting === undefined ? {} : { modelRouting: input.modelRouting }),
       runtimeMode: "full-access",
-      interactionMode: "default",
+      interactionMode: input.interactionMode ?? "default",
       worktreePath: null,
       lineage: {
         parentThreadId: input.subagent === true ? ThreadId.make("thread:lead") : null,
@@ -363,6 +364,81 @@ describe("delegate_task with an auto target", () => {
       const request = delegatedRequest(dispatched);
       assert.equal(request.modelSelection.instanceId, claude);
       assert.equal(request.runtimeMode, "auto-accept-edits");
+    }),
+  );
+});
+
+describe("delegate_task auto target modes", () => {
+  const narrowCodex = provider({
+    instanceId: codex,
+    driver: "codex",
+    models: [{ slug: "gpt-standard", tier: "standard" }],
+    runtimeModes: ["approval-required", "auto-accept-edits"],
+  });
+  const fullClaude = provider({
+    instanceId: claude,
+    driver: "claudeAgent",
+    models: [{ slug: "claude-standard", tier: "standard" }],
+    runtimeModes: ["approval-required", "auto-accept-edits", "full-access"],
+  });
+
+  it.effect("prefers a provider that keeps the parent's runtime mode", () =>
+    Effect.gen(function* () {
+      const dispatched: Array<OrchestrationV2ServerCommand> = [];
+      yield* run(
+        {
+          projection: parentProjection({ modelRouting: auto }),
+          providers: [narrowCodex, fullClaude],
+          dispatched,
+        },
+        (service) =>
+          delegate(service, { target: { auto: { demand: "standard" } } }).pipe(Effect.flip),
+      );
+      const request = delegatedRequest(dispatched);
+      assert.equal(request.modelSelection.instanceId, claude);
+      assert.equal(request.runtimeMode, "full-access");
+    }),
+  );
+
+  it.effect("filters candidates without an explicit runtime mode and reports the blocker", () =>
+    Effect.gen(function* () {
+      const dispatched: Array<OrchestrationV2ServerCommand> = [];
+      const error = yield* run(
+        {
+          projection: parentProjection({ modelRouting: auto }),
+          providers: [narrowCodex],
+          dispatched,
+        },
+        (service) =>
+          delegate(service, {
+            runtimeMode: "full-access",
+            target: { auto: { demand: "standard" } },
+          }).pipe(Effect.flip),
+      );
+      assert.equal(error.code, "provider_unavailable");
+      assert.include(error.message, "Auto found no model");
+      assert.lengthOf(dispatched, 0);
+    }),
+  );
+
+  it.effect("routes a plan-mode child to a provider that can plan", () =>
+    Effect.gen(function* () {
+      const dispatched: Array<OrchestrationV2ServerCommand> = [];
+      yield* run(
+        {
+          projection: parentProjection({ modelRouting: auto, interactionMode: "plan" }),
+          providers: [
+            { ...codexProvider, showInteractionModeToggle: false },
+            { ...claudeProvider, showInteractionModeToggle: true },
+          ],
+          dispatched,
+        },
+        (service) =>
+          delegate(service, { target: { auto: { demand: "standard" } } }).pipe(Effect.flip),
+      );
+      const request = delegatedRequest(dispatched);
+      assert.equal(request.modelSelection.instanceId, claude);
+      assert.equal(request.interactionMode, "plan");
     }),
   );
 });

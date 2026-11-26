@@ -4,6 +4,7 @@ import * as Schema from "effect/Schema";
 import { NonNegativeInt, ProjectId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { ModelSelection } from "./modelSelection.ts";
 import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
+import type { ProviderInteractionMode, RuntimeMode } from "./providerPolicy.ts";
 import type { ServerProvider } from "./server.ts";
 import type { ServerSettings } from "./settings.ts";
 
@@ -44,6 +45,8 @@ export const AutoRoutingReasonCode = Schema.Literals([
   "no_qualifying_candidates",
   "no_model_meets_tier",
   "no_connected_providers",
+  "all_providers_excluded",
+  "runtime_mode_reduced",
 ]);
 export type AutoRoutingReasonCode = typeof AutoRoutingReasonCode.Type;
 
@@ -60,6 +63,11 @@ export const AutoRoutingFilterReason = Schema.Literals([
   "exhausted",
   "below_required_tier",
   "author_excluded",
+  "incompatible_version",
+  "hidden",
+  "interaction_mode_unsupported",
+  "runtime_mode_unsupported",
+  "no_models",
 ]);
 export type AutoRoutingFilterReason = typeof AutoRoutingFilterReason.Type;
 
@@ -154,17 +162,25 @@ export interface AutoRouteInput {
   readonly providers: ReadonlyArray<ServerProvider>;
   readonly settings: Pick<
     ServerSettings,
-    "autoMode" | "providerInstances" | "projectSettingsOverrides"
+    "autoMode" | "providerInstances" | "projectSettingsOverrides" | "providerModelPreferences"
   >;
   readonly projectId: ProjectId | null;
   readonly now: number;
   readonly role: AutoRoutingRole;
   readonly demand: AutoRoutingDemand;
+  /** Absent: the project's policy, then the server's. */
   readonly policy?: AutoModePolicy | undefined;
   readonly parentProviderInstanceId?: ProviderInstanceId | null | undefined;
   readonly exclude?: AutoRouteExclude | undefined;
-  /** When provided, only drivers in this set are treated as having an orchestration adapter. */
-  readonly supportedAdapterDrivers?: ReadonlySet<ProviderDriverKind> | undefined;
+  /** Server only: instances with a registered orchestration adapter. Clients omit it. */
+  readonly supportedAdapterInstanceIds?: ReadonlySet<ProviderInstanceId> | undefined;
+  /** The run's runtime mode; candidates that keep it are preferred. */
+  readonly runtimeMode?: RuntimeMode | undefined;
+  /** The caller asked for `runtimeMode` explicitly, so candidates without it are filtered out. */
+  readonly requireRuntimeMode?: boolean | undefined;
+  readonly interactionMode?: ProviderInteractionMode | undefined;
+  /** Usage checked longer ago than this is marked stale. */
+  readonly staleAfterMs?: number | undefined;
 }
 
 export const DEFAULT_AUTO_MODE_MAX_CONCURRENT_AGENTS = 4;
