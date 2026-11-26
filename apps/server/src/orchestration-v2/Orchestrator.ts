@@ -109,7 +109,6 @@ import {
   pendingBackgroundTurnItems,
 } from "@drgloo/shared/orchestrationV2PendingBackgroundWork";
 import * as Context from "effect/Context";
-import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -234,9 +233,8 @@ import {
 import { planThreadDeletion } from "./ThreadDeletion.ts";
 import type * as ProviderAdapter from "@drgloo/provider-core/server/ProviderAdapter";
 import * as ServerSettings from "../serverSettings.ts";
-import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import { describeAutoRouteBlocked } from "@drgloo/shared/autoRoutingCopy";
-import { routeDelegatedTask } from "./autoDelegation.ts";
+import { delegatedRouteRequest } from "./autoDelegation.ts";
 
 // A child that produced any of these did work a restart could repeat.
 const DELEGATED_WORK_TURN_ITEM_TYPES = [
@@ -1716,6 +1714,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const commandReceipts = yield* CommandReceiptStoreV2;
   const idAllocator = yield* IdAllocator.IdAllocatorV2;
   const projects = yield* ProjectStore.ProjectStoreV2;
+  /** The folder a thread's provider works in; Auto routes among that folder's own models. */
+  const threadWorkingDirectory = (
+    thread: Pick<OrchestrationV2AppThread, "projectId" | "worktreePath">,
+  ) =>
+    thread.worktreePath
+      ? Effect.succeed(thread.worktreePath)
+      : projects.get(thread.projectId).pipe(
+          Effect.map((project) => Option.getOrUndefined(project)?.workspaceRoot),
+          Effect.orElseSucceed(() => undefined),
+        );
   const taskFolderStore = yield* TaskFolderStore.TaskFolderStore;
   const projectionStore = yield* ProjectionStoreV2;
   const effectOutbox = yield* EffectOutbox.EffectOutboxV2;
@@ -1743,8 +1751,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const providerSwitchService = yield* ProviderSwitchServiceV2;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const autoRouter = yield* AutoRouter.AutoRouter;
-  // Only Auto reroutes read providers; layers built without a registry never reroute.
-  const providerRegistry = yield* Effect.serviceOption(ProviderRegistry.ProviderRegistry);
   const runtimePolicy = yield* RuntimePolicyV2;
   const threadForkService = yield* ThreadForkServiceV2;
   const threadDispatch = yield* ThreadCommandExecutor.ThreadCommandExecutor;
@@ -7844,9 +7850,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     let routing: { readonly routing: RoutingDecision } | undefined;
     if (projection.thread.modelRouting !== undefined && projection.providerThreads.length === 0) {
       const routed = yield* autoRouter
-        .routeLead({
+        .route({
           projectId: projection.thread.projectId,
+          cwd: yield* threadWorkingDirectory(projection.thread),
+          role: "lead",
           modelRouting: projection.thread.modelRouting,
+          runtimeMode: projection.thread.runtimeMode,
+          interactionMode: projection.thread.interactionMode,
         })
         .pipe(mapDispatchError(command));
       if (routed.status === "blocked") {
@@ -15267,12 +15277,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   }) {
     const { task, childRun } = input;
     const routing = task.routing;
-    if (
-      routing === undefined ||
-      routing.reroutedFrom !== undefined ||
-      Option.isNone(providerRegistry) ||
-      childRun.status !== "failed"
-    )
+    if (routing === undefined || routing.reroutedFrom !== undefined || childRun.status !== "failed")
       return { rerouted: false, blocked: undefined } as const;
     const { turnItems } = yield* projectionStore.getThreadRecords(
       input.childThreadId,
@@ -15291,16 +15296,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     )
       return { rerouted: false, blocked: undefined } as const;
     const parentThread = yield* projectionStore.getThread(input.parentThreadId);
-    const route = routeDelegatedTask({
-      providers: yield* providerRegistry.value.getProviders,
-      settings: yield* serverSettings.getSettings,
-      thread: parentThread,
-      role: routing.role,
-      demand: routing.demand,
-      now: yield* Clock.currentTimeMillis,
-      orchestrationCapableInstanceIds: new Set(yield* providerAdapters.list()),
-      excludeProviderInstanceIds: [childRun.providerInstanceId],
-    });
+    const childThread = yield* projectionStore.getThread(input.childThreadId);
+    const route = yield* autoRouter.route(
+      delegatedRouteRequest({
+        thread: parentThread,
+        cwd: yield* threadWorkingDirectory(childThread),
+        role: routing.role,
+        demand: routing.demand,
+        runtimeMode: childThread.runtimeMode,
+        interactionMode: childThread.interactionMode,
+        excludeProviderInstanceIds: [childRun.providerInstanceId],
+      }),
+    );
     if (route.status === "blocked") {
       return { rerouted: false, blocked: describeAutoRouteBlocked(route) } as const;
     }

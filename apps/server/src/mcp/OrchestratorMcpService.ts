@@ -95,6 +95,7 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
+import * as AutoRouter from "../orchestration-v2/AutoRouter.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import {
   SUBAGENT_RESULT_TURN_ITEM_TYPES,
@@ -121,7 +122,7 @@ import * as ThreadManagementService from "../orchestration-v2/ThreadManagementSe
 import {
   availableAutoTiers,
   isAutoThread,
-  routeDelegatedTask,
+  delegatedRouteRequest,
   runningDelegatedTaskCount,
 } from "../orchestration-v2/autoDelegation.ts";
 import { placeholderThreadTitle } from "../orchestration-v2/placeholderThreadTitle.ts";
@@ -131,6 +132,7 @@ import { isSnoozed } from "../orchestration-v2/ThreadSettlementService.ts";
 import { userFacingDispatchErrorMessage } from "../orchestration-v2/UserFacingErrors.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import { withWorkspaceModels } from "../provider/workspaceModels.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import {
@@ -431,20 +433,6 @@ function antigravitySuffixedModel(provider: ServerProvider, model: string) {
     return { model: family, thinking: { id: thinking.id, value } };
   }
 }
-
-/** A folder's own provider config can add models that only its workspace snapshot lists. */
-export const withWorkspaceModels = (
-  providers: ReadonlyArray<ServerProvider>,
-  cwd: string | undefined,
-): ReadonlyArray<ServerProvider> =>
-  cwd === undefined
-    ? providers
-    : providers.map((provider) => {
-        const models = provider.workspaceSnapshots?.find(
-          (snapshot) => snapshot.cwd === cwd,
-        )?.models;
-        return models === undefined ? provider : { ...provider, models };
-      });
 
 const withV = (version: string) => (version.startsWith("v") ? version : `v${version}`);
 
@@ -1378,6 +1366,7 @@ const make = Effect.gen(function* () {
   const gitDriver = yield* GitVcsDriver.GitVcsDriver;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const remoteDelegation = yield* RemoteDelegation.RemoteDelegation;
+  const autoRouter = yield* AutoRouter.AutoRouter;
 
   const requireProject = (projectId: ProjectId) =>
     projects.getById(projectId).pipe(
@@ -1857,13 +1846,14 @@ const make = Effect.gen(function* () {
     readonly parent: Pick<OrchestrationV2ThreadProjection, "thread">;
     readonly role: OrchestratorMcpTaskRole;
     readonly target: OrchestratorMcpAutoTarget;
-    readonly providers: ReadonlyArray<ServerProvider>;
+    readonly cwd: string | undefined;
+    readonly runtimeMode: RuntimeMode;
+    /** An explicit mode filters candidates; an inherited one is only preferred. */
+    readonly requireRuntimeMode: boolean;
+    readonly interactionMode: ProviderInteractionMode;
     /** A retried call already started its task, so a now-blocked route must not refuse it. */
     readonly allowBlocked: boolean;
   }) {
-    const settings = yield* serverSettings.getSettings.pipe(
-      Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
-    );
     let authorModel: AutoRouteModelRef | undefined;
     const reviewedTaskId = input.role === "review" ? input.target.independentOf : undefined;
     if (reviewedTaskId !== undefined) {
@@ -1886,16 +1876,22 @@ const make = Effect.gen(function* () {
               model,
             };
     }
-    const route = routeDelegatedTask({
-      providers: input.providers,
-      settings,
-      thread: input.parent.thread,
-      role: input.role,
-      demand: input.target.demand,
-      now: yield* Clock.currentTimeMillis,
-      orchestrationCapableInstanceIds: yield* loadOrchestrationCapableInstanceIds(),
-      authorModel,
-    });
+    const route = yield* autoRouter
+      .route(
+        delegatedRouteRequest({
+          thread: input.parent.thread,
+          cwd: input.cwd,
+          role: input.role,
+          demand: input.target.demand,
+          runtimeMode: input.runtimeMode,
+          requireRuntimeMode: input.requireRuntimeMode,
+          interactionMode: input.interactionMode,
+          authorModel,
+        }),
+      )
+      .pipe(
+        Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
+      );
     if (route.status === "selected") {
       return { selection: route.selection, decision: route.decision } as const;
     }
@@ -2914,13 +2910,26 @@ const make = Effect.gen(function* () {
                 resolveProjectAutoModePolicy(settings, parent.thread.projectId),
               maxConcurrentAgents: settings.autoMode.maxConcurrentAgents,
               runningCount: yield* countRunningTasks(parent.thread.id),
-              availableTiers: availableAutoTiers({
+              availableTiers: availableAutoTiers(
                 providers,
-                settings,
-                thread: parent.thread,
-                now: yield* Clock.currentTimeMillis,
-                orchestrationCapableInstanceIds,
-              }),
+                yield* autoRouter
+                  .route(
+                    delegatedRouteRequest({
+                      thread: parent.thread,
+                      cwd,
+                      role: "general",
+                      demand: "light",
+                      runtimeMode: parent.thread.runtimeMode,
+                      interactionMode: parent.thread.interactionMode,
+                      providers,
+                    }),
+                  )
+                  .pipe(
+                    Effect.mapError(() =>
+                      failure("orchestration_error", "Unable to read server settings."),
+                    ),
+                  ),
+              ),
             };
       return {
         parentThreadId: parent?.thread.id ?? null,
@@ -3090,7 +3099,15 @@ const make = Effect.gen(function* () {
               parent,
               role: input.role ?? "general",
               target: autoTarget,
-              providers: withWorkspaceModels(providers, cwd),
+              cwd,
+              // Refuse an escalation before routing, so it is never reported as a blocked route.
+              runtimeMode: yield* resolveRuntimeMode(parent.thread.runtimeMode, input.runtimeMode),
+              requireRuntimeMode:
+                input.runtimeMode !== undefined && input.runtimeMode !== "inherit",
+              interactionMode: yield* resolveInteractionMode(
+                parent.thread.interactionMode,
+                input.interactionMode,
+              ),
               allowBlocked: isRetryOfAcceptedDelegation,
             });
       const target = yield* resolveTargetRechecking({
@@ -4115,6 +4132,7 @@ const make = Effect.gen(function* () {
   });
 });
 
+// The router is stateless and needs only services this layer already requires.
 export const layer: Layer.Layer<
   OrchestratorMcpService,
   never,
@@ -4129,4 +4147,4 @@ export const layer: Layer.Layer<
   | SecretRequests.SecretRequests
   | ServerSettings.ServerSettingsService
   | RemoteDelegation.RemoteDelegation
-> = Layer.effect(OrchestratorMcpService, make);
+> = Layer.effect(OrchestratorMcpService, make).pipe(Layer.provide(AutoRouter.layer));
