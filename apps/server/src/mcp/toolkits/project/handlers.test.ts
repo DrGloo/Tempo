@@ -437,6 +437,7 @@ it.effect("an agent launches an Auto thread on the model the router picks", () =
         readonly autoRoute?: AutoRouteResult;
         readonly defaultModelRouting?: ModelRouting;
         readonly overrideModel?: ModelSelection;
+        readonly withoutProjectModel?: boolean;
       } = {},
     ) {
       const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
@@ -445,7 +446,10 @@ it.effect("an agent launches an Auto thread on the model the router picks", () =
         launched,
         ...options,
       });
-      if (options.overrideModel === undefined && options.autoRoute?.status === "blocked") {
+      if (
+        options.overrideModel === undefined &&
+        (options.autoRoute?.status === "blocked" || options.withoutProjectModel === true)
+      ) {
         projectDefaults.model = null;
       }
       const toolkit = yield* ProjectToolkit.pipe(
@@ -473,13 +477,17 @@ it.effect("an agent launches an Auto thread on the model the router picks", () =
     expect(both.result).toMatchObject({ code: "invalid_request" });
     expect(both.launched).toHaveLength(0);
 
-    // The server's default puts a launch that names no model in Auto.
+    // The server's default puts a launch that names no model in Auto when no project sets a model.
     const byDefault = yield* launch(
       {},
-      { autoRoute: selected, defaultModelRouting: { mode: "auto" } },
+      { autoRoute: selected, defaultModelRouting: { mode: "auto" }, withoutProjectModel: true },
     );
     expect(byDefault.launched[0]?.modelSelection).toEqual(routedSelection);
     expect(byDefault.launched[0]?.modelRouting).toEqual({ mode: "auto" });
+
+    // A project's own default model decides routing too, so the server's Auto default does not apply.
+    const projectModel = yield* launch({}, { defaultModelRouting: { mode: "auto" } });
+    expect(projectModel.launched[0]?.modelRouting).toBeUndefined();
 
     // A model the caller names keeps the launch manual, whatever the default.
     const named = yield* launch(
