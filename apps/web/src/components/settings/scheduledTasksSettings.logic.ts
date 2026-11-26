@@ -9,6 +9,7 @@ import {
   type ScheduledTaskThreadMode,
   type ScheduledTaskUpsertSchedule,
   scheduledTaskThreadMode,
+  type ModelRouting,
   type ModelSelection,
   type RuntimeMode,
   type ProviderInteractionMode,
@@ -137,6 +138,8 @@ export interface DraftState {
   readonly startFromOrigin: boolean;
   readonly existingWorktreePath: string;
   readonly modelSelection: ModelSelection | null;
+  /** Auto routes each new run's thread; the selection above is kept for when Auto is turned off. */
+  readonly modelRouting: ModelRouting | null;
   readonly runtimeMode: RuntimeMode;
   readonly interactionMode: ProviderInteractionMode;
   readonly signatureEnabled: boolean;
@@ -308,6 +311,14 @@ export function scheduleFromDraft(draft: DraftState): ScheduledTaskUpsertSchedul
   };
 }
 
+/** Sends routing only when the task uses or used Auto, so manual saves keep today's payload. */
+export function scheduledTaskModelRoutingInput(
+  draft: Pick<DraftState, "modelRouting">,
+  saved: Pick<ScheduledTask, "modelRouting"> | null,
+): { readonly modelRouting?: ModelRouting | null } {
+  return draft.modelRouting || saved?.modelRouting ? { modelRouting: draft.modelRouting } : {};
+}
+
 export function taskToDraft(task: ScheduledTask): DraftState {
   const schedule = task.schedule;
   const filters = webhookFilterDrafts(schedule.type === "webhook" ? schedule.filters : undefined);
@@ -343,6 +354,7 @@ export function taskToDraft(task: ScheduledTask): DraftState {
         ? task.workspaceStrategy.worktreePath
         : "",
     modelSelection: task.modelSelection,
+    modelRouting: task.modelRouting ?? null,
     runtimeMode: task.runtimeMode,
     interactionMode: task.interactionMode,
     ...(schedule.type === "webhook" && schedule.signature !== null
