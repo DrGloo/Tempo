@@ -2262,10 +2262,10 @@ describe("SSH launch during desktop update", () => {
       started: "unset",
     },
     {
-      name: "a legacy forwarded socket",
+      name: "a keychain agent an rc file exported before the launch",
       session: "/tmp/ssh-XXXXa1b2c3/agent.4242",
       auth: "/tmp/ssh-XXXXa1b2c3/agent.4242",
-      started: "unset",
+      started: "/tmp/ssh-XXXXa1b2c3/agent.4242",
     },
     {
       name: "a forwarded socket under a home with spaces and quotes",
@@ -2280,8 +2280,8 @@ describe("SSH launch during desktop update", () => {
       started: ownAgent,
     },
     {
-      name: "a profile's legacy ssh-agent over a forwarded one",
-      session: "/tmp/ssh-XXXXa1b2c3/agent.4242",
+      name: "a keychain agent a login profile exports over a forwarded one",
+      session: forwarded,
       auth: "/tmp/ssh-XXXXzz9988/agent.77",
       started: "/tmp/ssh-XXXXzz9988/agent.77",
     },
