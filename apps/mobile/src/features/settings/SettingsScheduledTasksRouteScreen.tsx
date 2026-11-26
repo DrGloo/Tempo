@@ -1616,6 +1616,13 @@ function WebhookScheduleDetails({
   );
 }
 
+/** Auto blockers are translated here; other failures arrive as server text. */
+function scheduledTaskLastRunFailure(task: ScheduledTask, resolve: MessageResolver) {
+  return task.lastRunRoutingBlocked === undefined
+    ? task.lastRunError
+    : describeAutoRouteBlocked(task.lastRunRoutingBlocked, resolve);
+}
+
 function EnvironmentTasks({
   environment,
   now,
@@ -1738,15 +1745,10 @@ function EnvironmentTasks({
                   {task.blockedByPolicy}
                 </Text>
               ) : null}
-              {task.lastRunError || task.lastRunRoutingBlocked !== undefined ? (
+              {scheduledTaskLastRunFailure(task, m) ? (
                 <Text className="text-sm text-danger-foreground" numberOfLines={2}>
                   <T>
-                    Last run failed:{" "}
-                    <Var>
-                      {task.lastRunRoutingBlocked !== undefined
-                        ? describeAutoRouteBlocked(task.lastRunRoutingBlocked, m)
-                        : task.lastRunError}
-                    </Var>
+                    Last run failed: <Var>{scheduledTaskLastRunFailure(task, m)}</Var>
                   </T>
                 </Text>
               ) : null}
