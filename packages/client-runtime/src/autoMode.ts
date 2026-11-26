@@ -1,0 +1,160 @@
+import {
+  type AutoModePolicy,
+  type AutoRouteBlockedResult,
+  type AutoRouteInput,
+  type AutoRouteResult,
+  type AutoRoutingReasonCode,
+  type ModelRouting,
+  type OrchestrationV2Run,
+  type ProjectId,
+  type ProviderInstanceId,
+  type RoutingDecision,
+  type ServerProvider,
+  resolveProjectAutoModePolicy,
+} from "@drgloo/contracts";
+import { autoLeadDemandForPolicy, routeAuto } from "@drgloo/shared/autoRouting";
+import { AUTO_ROUTING_REASON_COPY, AUTO_ROUTING_ROLE_COPY } from "@drgloo/shared/autoRoutingCopy";
+import { mFallback, msg } from "gt-i18n";
+import type { MFunctionType } from "gt-i18n/types";
+
+export const AUTO_MODEL_ROUTING: ModelRouting = { mode: "auto" };
+
+export function isAutoModelRouting(
+  routing: ModelRouting | null | undefined,
+): routing is ModelRouting {
+  return routing?.mode === "auto";
+}
+
+export function isThreadInAuto(
+  thread: { readonly modelRouting?: ModelRouting | null | undefined } | null | undefined,
+): boolean {
+  return isAutoModelRouting(thread?.modelRouting);
+}
+
+export type AutoLeadPreviewSettings = AutoRouteInput["settings"];
+
+export interface AutoLeadPreviewInput {
+  readonly providers: ReadonlyArray<ServerProvider>;
+  readonly settings: AutoLeadPreviewSettings;
+  readonly projectId: ProjectId | null;
+  readonly routing?: ModelRouting | null | undefined;
+  /** Defaults to the newest snapshot's probe time, so the preview changes only with snapshots. */
+  readonly now?: number;
+}
+
+function resolveAutoLeadPolicy(
+  settings: AutoLeadPreviewSettings,
+  projectId: ProjectId | null,
+  routing?: ModelRouting | null,
+): AutoModePolicy {
+  return routing?.policy ?? resolveProjectAutoModePolicy(settings, projectId);
+}
+
+function newestProbeTime(providers: ReadonlyArray<ServerProvider>): number {
+  let newest = 0;
+  for (const provider of providers) {
+    const checkedAt = Date.parse(provider.checkedAt);
+    if (checkedAt > newest) newest = checkedAt;
+  }
+  return newest;
+}
+
+// Snapshots and settings are replaced, never mutated, so their identity is a sound cache key.
+const previewCache = new WeakMap<
+  ReadonlyArray<ServerProvider>,
+  WeakMap<AutoLeadPreviewSettings, Map<string, AutoRouteResult>>
+>();
+
+/**
+ * The lead model the server would pick for a new Auto thread right now. A preview only:
+ * the server routes again from its own snapshots at dispatch.
+ */
+export function previewAutoLeadRoute(input: AutoLeadPreviewInput): AutoRouteResult {
+  const policy = resolveAutoLeadPolicy(input.settings, input.projectId, input.routing);
+  let bySettings = previewCache.get(input.providers);
+  if (!bySettings) {
+    bySettings = new WeakMap();
+    previewCache.set(input.providers, bySettings);
+  }
+  let byKey = bySettings.get(input.settings);
+  if (!byKey) {
+    byKey = new Map();
+    bySettings.set(input.settings, byKey);
+  }
+  const key = `${input.projectId ?? ""}\u0000${policy}`;
+  const cached = byKey.get(key);
+  if (cached) return cached;
+  const result = routeAuto({
+    providers: input.providers,
+    settings: input.settings,
+    projectId: input.projectId,
+    now: input.now ?? newestProbeTime(input.providers),
+    role: "lead",
+    demand: autoLeadDemandForPolicy(policy),
+    policy,
+  });
+  byKey.set(key, result);
+  return result;
+}
+
+// Most decisive first: a reason that changed the outcome beats one that merely describes it.
+const REASON_PRIORITY: ReadonlyArray<AutoRoutingReasonCode> = [
+  "rerouted",
+  "review_independence",
+  "no_independent_model",
+  "frontier_preserved",
+  "same_provider_as_parent",
+  "tier_match",
+  "usage_headroom",
+  "unknown_capability",
+  "unknown_usage",
+  "stale_usage",
+  "default_model_tiebreak",
+  "no_model_meets_tier",
+  "no_qualifying_candidates",
+  "no_connected_providers",
+];
+
+export function primaryRoutingReason(
+  decision: Pick<RoutingDecision, "reasons" | "reroutedFrom">,
+): AutoRoutingReasonCode | null {
+  if (decision.reroutedFrom) return "rerouted";
+  for (const reason of REASON_PRIORITY) {
+    if (decision.reasons.includes(reason)) return reason;
+  }
+  return decision.reasons[0] ?? null;
+}
+
+/** The router's blocked result when this run is an Auto dispatch that reached no provider. */
+export function autoRoutingBlockedResult(
+  run: Pick<OrchestrationV2Run, "routingBlocked" | "status"> | null | undefined,
+): AutoRouteBlockedResult | null {
+  return run?.status === "failed" ? (run.routingBlocked ?? null) : null;
+}
+
+export interface RoutingDecisionSummary {
+  readonly role: string;
+  /** One line: the reroute when there was one, else the most decisive reason. */
+  readonly reason: string | null;
+}
+
+/** What an agents list shows for an Auto-routed agent: its role and why it got its model. */
+export function describeRoutingDecision(
+  decision: RoutingDecision,
+  providerName: (instanceId: ProviderInstanceId) => string,
+  resolve: MFunctionType = mFallback,
+): RoutingDecisionSummary {
+  const reason = primaryRoutingReason(decision);
+  return {
+    role: resolve(AUTO_ROUTING_ROLE_COPY[decision.role]),
+    reason: decision.reroutedFrom
+      ? resolve(
+          msg("Moved from {provider}", {
+            provider: providerName(decision.reroutedFrom.providerInstanceId),
+          }),
+        )
+      : reason === null
+        ? null
+        : resolve(AUTO_ROUTING_REASON_COPY[reason]),
+  };
+}

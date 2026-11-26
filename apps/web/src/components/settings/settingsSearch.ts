@@ -314,6 +314,17 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("new thread project provider reasoning effort")],
   },
   {
+    id: "auto-mode",
+    title: msg("Auto policy"),
+    to: "/settings/threads",
+    scope: "project-defaults",
+    searchTerms: [
+      msg(
+        "auto mode routing pick model automatically balanced quality speed cost agents at once concurrent skip exclude providers",
+      ),
+    ],
+  },
+  {
     id: "fallback-model",
     title: msg("Fallback model"),
     to: "/settings/threads",
