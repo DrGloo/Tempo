@@ -893,6 +893,12 @@ const sameModel = (left: ModelSelection, right: ModelSelection) =>
  * Only a lead thread that has not run is routed: a blocked run leaves it unrouted, while forks,
  * side chats and subagents keep the model they were given.
  */
+/** The thread already ran on a model: a routed run, or a provider thread it holds. */
+const autoLeadRouted = (
+  projection: Pick<OrchestrationV2ThreadProjection, "providerThreads" | "runs">,
+) =>
+  projection.providerThreads.length > 0 || projection.runs.some((run) => run.routing !== undefined);
+
 export const awaitsAutoLeadRouting = (
   projection: Pick<OrchestrationV2ThreadProjection, "thread" | "providerThreads" | "runs">,
 ) =>
@@ -7843,9 +7849,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ]);
       projection = applyToProjection(projection, event);
     }
+    // On a routed Auto thread, a send naming another model is the user's pick and leaves Auto,
+    // as `thread.model-selection.set` does; clients and steers do not send `modelRouting: null`.
+    const modelRouting =
+      command.modelRouting === undefined &&
+      command.modelSelection !== undefined &&
+      projection.thread.modelRouting !== undefined &&
+      autoLeadRouted(projection) &&
+      !sameModel(command.modelSelection, projection.thread.modelSelection)
+        ? null
+        : command.modelRouting;
     if (
-      command.modelRouting !== undefined &&
-      !sameModelRouting(command.modelRouting, projection.thread.modelRouting)
+      modelRouting !== undefined &&
+      !sameModelRouting(modelRouting, projection.thread.modelRouting)
     ) {
       const now = yield* DateTime.now;
       const { modelRouting: _previous, ...manual } = projection.thread;
@@ -7858,9 +7874,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         providerInstanceId: projection.thread.providerInstanceId,
         occurredAt: now,
         payload:
-          command.modelRouting === null
+          modelRouting === null
             ? { ...manual, updatedAt: now }
-            : { ...manual, modelRouting: command.modelRouting, updatedAt: now },
+            : { ...manual, modelRouting, updatedAt: now },
       });
       projection = applyToProjection(projection, event);
     }
@@ -7895,7 +7911,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       projection.thread.modelRouting !== undefined &&
       !sameModel(modelSelection, projection.thread.modelSelection)
     ) {
-      // A client's selection on an Auto thread may be stale; only leaving Auto changes the model.
+      // Before the thread is routed, a client's selection is only the router's preview.
       modelSelection = projection.thread.modelSelection;
     }
     // Native goal commands must not steer an existing turn.
