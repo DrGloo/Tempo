@@ -1,4 +1,4 @@
-import { CommandId, type RunId } from "@drgloo/contracts";
+import { CommandId, MessageId, type RunId } from "@drgloo/contracts";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -711,6 +711,56 @@ export const layerExecutor: Layer.Layer<
                     }),
                 ),
               );
+          case "delegated-task.reroute": {
+            const { sourceRunId, modelSelection } = effect.request;
+            const settle = threads.recoverDelegatedTask(effect.threadId, { sourceRunId });
+            return Effect.gen(function* () {
+              const child = yield* projectionStore.getThread(effect.threadId);
+              const parentThreadId = child.lineage.parentThreadId;
+              const taskId = child.forkedFrom?.type === "node" ? child.forkedFrom.nodeId : null;
+              if (parentThreadId === null || taskId === null) return;
+              const { subagents } = yield* projectionStore.getThreadRecords(
+                parentThreadId,
+                ["subagents"],
+                { subagentIds: [taskId] },
+              );
+              const task = subagents.find((row) => row.id === taskId);
+              // A Stop that reached the task while this waited ends it instead.
+              if (
+                task === undefined ||
+                task.result !== null ||
+                task.cancelledRunId !== undefined ||
+                task.completionDelivery?.state === "disposed"
+              ) {
+                return yield* settle;
+              }
+              yield* threads.dispatch({
+                type: "message.dispatch",
+                commandId: CommandId.make(`command:auto-reroute:${sourceRunId}`),
+                messageId: MessageId.make(`message:auto-reroute:${sourceRunId}`),
+                threadId: effect.threadId,
+                senderThreadId: parentThreadId,
+                text: task.prompt,
+                attachments: [],
+                modelSelection,
+                // The failed run did no work, so the new model starts from the task alone.
+                freshContext: true,
+                dispatchMode: { type: "start_immediately" },
+                createdBy: "agent",
+                creationSource: "server",
+              });
+            }).pipe(
+              Effect.tapError(() => (willRetry ? Effect.void : settle)),
+              Effect.mapError(
+                (cause) =>
+                  new OrchestrationEffectExecutionError({
+                    effectId: effect.id,
+                    effectType: effect.request.type,
+                    cause,
+                  }),
+              ),
+            );
+          }
           case "delegated-tasks.stop":
             return threads
               .stopDelegatedTasks({
