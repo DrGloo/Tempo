@@ -4,9 +4,15 @@ import { EnvironmentRegistry } from "@drgloo/client-runtime/connection";
 import { createEnvironmentSubscriptionAtomFamily } from "@drgloo/client-runtime/state/runtime";
 import {
   AuthFilesystemReadScope,
+  CommandId,
   DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
+  MessageId,
   ProjectId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  type ServerProvider,
+  ThreadId,
   type VcsListRefsResult,
 } from "@drgloo/contracts";
 import * as Effect from "effect/Effect";
@@ -36,6 +42,8 @@ const mocks = vi.hoisted(() => ({
   serverConfig: vi.fn(),
   openScratch: vi.fn(),
   prepareTriage: vi.fn(),
+  stickyRouting: vi.fn(() => null),
+  setStickyRouting: vi.fn(),
 }));
 vi.mock("../../state/atom-registry", () => ({
   appAtomRegistry: {
@@ -91,6 +99,8 @@ vi.mock("../../state/use-composer-drafts", () => ({
   updateComposerDraftSettings: mocks.writeSettings,
   setComposerDraftText: mocks.writeText,
   useStickyComposerModelSelection: () => null,
+  useStickyComposerModelRouting: () => mocks.stickyRouting(),
+  setStickyComposerModelRouting: mocks.setStickyRouting,
   isNewTaskDraftKey: (key: string) => key.startsWith("new-task:"),
   clearComposerDraft: vi.fn(),
   appendComposerDraftAttachments: vi.fn(),
@@ -133,6 +143,7 @@ function setup() {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   vi.useFakeTimers();
   vi.clearAllMocks();
+  mocks.stickyRouting.mockReturnValue(null);
   const registry = AtomRegistry.make();
   mocks.registry.mockReturnValue(registry);
   const projects = [project("one", "a"), project("one", "b"), project("two", "b")];
@@ -461,3 +472,68 @@ it.each([
     expect(screen.current.selectedProject).toEqual(screen.projects[expectedProject]);
   },
 );
+
+function autoHost(settings = DEFAULT_SERVER_SETTINGS) {
+  const provider = {
+    instanceId: ProviderInstanceId.make("codex"),
+    driver: ProviderDriverKind.make("codex"),
+    enabled: true,
+    installed: true,
+    version: null,
+    status: "ready",
+    auth: { status: "authenticated" },
+    checkedAt: "2026-10-26T00:00:00Z",
+    models: [{ slug: "gpt-5.6-sol", name: "GPT-5.6", isCustom: false, capabilities: null }],
+    slashCommands: [],
+    skills: [],
+  } as unknown as ServerProvider;
+  mocks.serverConfig.mockReturnValue({ autoMode: true, providers: [provider], settings });
+}
+
+const metadata = {
+  threadId: ThreadId.make("thread-new"),
+  messageId: MessageId.make("message-new"),
+  commandId: CommandId.make("command-new"),
+  createdAt: "2026-10-26T00:00:00Z",
+};
+
+it("starts a new task in Auto from the settings default and sends it with routing", async () => {
+  using screen = setup();
+  autoHost({ ...DEFAULT_SERVER_SETTINGS, defaultModelRouting: { mode: "auto" } });
+  await screen.render(true);
+  expect(screen.current.modelRouting).toEqual({ mode: "auto" });
+  expect(screen.current.selectedModel).toMatchObject({ model: "gpt-5.6-sol" });
+  act(() => screen.current.setPrompt("Fix the build"));
+  expect(screen.current.buildPendingTaskMessage(metadata)).toMatchObject({
+    modelRouting: { mode: "auto" },
+    modelSelection: { model: "gpt-5.6-sol" },
+  });
+});
+
+it("leaves Auto when a model is picked and comes back when Auto is picked", async () => {
+  using screen = setup();
+  autoHost();
+  await screen.render(true);
+  expect(screen.current.modelRouting).toBeNull();
+  act(() => screen.current.selectAuto());
+  expect(screen.snapshot(screen.current.draftKey)).toMatchObject({
+    modelRouting: { mode: "auto" },
+  });
+  expect(mocks.setStickyRouting).toHaveBeenLastCalledWith({ mode: "auto" });
+  expect(screen.current.modelRouting).toEqual({ mode: "auto" });
+  act(() => screen.current.setSelectedModelKey("codex:gpt-5.6-sol"));
+  expect(screen.current.modelRouting).toBeNull();
+  expect(mocks.setStickyRouting).toHaveBeenLastCalledWith(null);
+  act(() => screen.current.setPrompt("Fix the build"));
+  expect(screen.current.buildPendingTaskMessage(metadata)).not.toHaveProperty("modelRouting");
+});
+
+it("runs an Auto draft as a manual pick on a host without Auto", async () => {
+  using screen = setup();
+  autoHost();
+  mocks.serverConfig.mockReturnValue({ ...mocks.serverConfig(), autoMode: undefined });
+  mocks.stickyRouting.mockReturnValue({ mode: "auto" } as never);
+  await screen.render(true);
+  expect(screen.current.modelRouting).toBeNull();
+  expect(screen.current.selectedModel).toMatchObject({ model: "gpt-5.6-sol" });
+});

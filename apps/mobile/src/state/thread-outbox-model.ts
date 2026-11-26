@@ -13,12 +13,14 @@ import {
   EnvironmentId,
   IsoDateTime,
   MessageId,
+  ModelRouting,
   ModelSelection,
   OrchestrationMessageContext,
   ProjectId,
   ProviderInteractionMode,
   RuntimeMode,
   ThreadId,
+  type ModelRouting as ModelRoutingType,
   type ModelSelection as ModelSelectionType,
   type ProjectId as ProjectIdType,
   type ProviderInteractionMode as ProviderInteractionModeType,
@@ -62,6 +64,7 @@ export const QueuedThreadMessageSchema = Schema.Struct({
   context: Schema.optional(OrchestrationMessageContext),
   attachments: Schema.Array(DraftComposerAttachmentSchema),
   modelSelection: Schema.optional(ModelSelection),
+  modelRouting: Schema.optional(ModelRouting),
   dispatchMode: Schema.optional(Schema.Literals(["auto", "queue", "steer", "restart"])),
   compactBeforeSend: Schema.optional(Schema.Boolean),
   freshContext: Schema.optional(Schema.Boolean),
@@ -99,6 +102,8 @@ export interface QueuedThreadMessage {
   readonly context?: OrchestrationMessageContext;
   readonly attachments: ReadonlyArray<DraftComposerAttachment>;
   readonly modelSelection?: ModelSelectionType;
+  /** A new thread in Auto; its `modelSelection` is only the preview the server replaces. */
+  readonly modelRouting?: ModelRoutingType;
   readonly runtimeMode?: RuntimeModeType;
   readonly interactionMode?: ProviderInteractionModeType;
   /** Captured at enqueue because draining may occur long after the tap. */

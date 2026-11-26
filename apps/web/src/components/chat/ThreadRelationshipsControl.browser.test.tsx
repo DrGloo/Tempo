@@ -658,7 +658,7 @@ it("shows an Auto-routed agent's role and why it got its model, including a rero
     (line) => line.textContent,
   );
   expect(routingLines.toSorted()).toEqual([
-    "Implementation · Moved from claude-work",
+    "Implementation · Moved from claude-work opus",
     "Review · Reviewing with a different model than the author",
   ]);
 });

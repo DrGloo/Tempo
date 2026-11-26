@@ -25,6 +25,7 @@ const testState = vi.hoisted(() => {
     readonly threadId: string;
   } | null = null;
   let openDraftRoute: { readonly kind: "draft"; readonly draftId: string } | null = null;
+  let defaultsConfigured = false;
   const router = {
     state: {
       location: { href: "/" },
@@ -58,6 +59,8 @@ const testState = vi.hoisted(() => {
     setLogicalProjectDraftThreadId: vi.fn(),
     setModelSelection: vi.fn(),
     setPrompt: vi.fn(),
+    stickyActiveProvider: null,
+    stickyModelRouting: null as { readonly mode: "auto" } | null,
   };
 
   return {
@@ -90,6 +93,12 @@ const testState = vi.hoisted(() => {
     get targetSettings() {
       return targetSettings;
     },
+    get defaultsConfigured() {
+      return defaultsConfigured;
+    },
+    configureDefaults(configured: boolean) {
+      defaultsConfigured = configured;
+    },
     reset(
       nextStoredDraft: typeof storedDraft,
       workspaceDefaults = {
@@ -99,6 +108,8 @@ const testState = vi.hoisted(() => {
     ) {
       storedDraft = nextStoredDraft;
       openDraftRoute = null;
+      defaultsConfigured = false;
+      draftStore.stickyModelRouting = null;
       draftSession = {
         envMode: "local",
         worktreePath: null,
@@ -136,7 +147,7 @@ const testServerConfigs = () =>
         },
       },
     ],
-    ["environment-ssh", { settings: testState.targetSettings }],
+    ["environment-ssh", { settings: testState.targetSettings, autoMode: true }],
   ]);
 
 vi.mock("../rpc/atomRegistry", () => ({
@@ -185,6 +196,12 @@ vi.mock("@drgloo/shared/projectSettings", () => ({
   resolveNewThreadEnvMode: (input: {
     projectSettings: { settings: { defaultThreadEnvMode: "local" | "worktree" } };
   }) => input.projectSettings.settings.defaultThreadEnvMode,
+  resolveNewThreadDefaults: () => ({
+    selection: null,
+    routing: null,
+    configured: testState.defaultsConfigured,
+    fallback: null,
+  }),
 }));
 vi.mock("@tanstack/react-router", () => ({
   useParams: () => null,
@@ -213,7 +230,10 @@ vi.mock("../lib/chatThreadActions", async (importOriginal) => ({
   hasExplicitComposerModelSelection: () => false,
   resolveNewThreadModelSelectionOverride: () => null,
 }));
-vi.mock("../providerInstances", () => ({ resolveDefaultProviderModelSelection: () => null }));
+vi.mock("../providerInstances", () => ({
+  resolveDefaultProviderModelSelection: () => null,
+  resolveProjectDefaultProviderModelSelection: () => null,
+}));
 vi.mock("../lib/tempoProjectFileDefaults", () => ({
   readTempoProjectFile: () => testState.projectFileRead,
   peekTempoProjectFile: () => undefined,
@@ -426,5 +446,32 @@ describe("default project selection", () => {
         "last-used:project",
       ),
     ).toEqual({ environmentId: "first", projectId: "project" });
+  });
+});
+
+describe("useNewThreadHandler and Auto", () => {
+  const openNewDraft = () =>
+    useNewThreadHandler()({
+      environmentId: "environment-ssh",
+      projectId: "project-remote",
+    } as never);
+  const autoSeeds = () =>
+    testState.draftStore.setDraftThreadContext.mock.calls.filter(
+      ([, options]) => (options as { modelRouting?: unknown }).modelRouting !== undefined,
+    );
+
+  it("starts a draft in Auto when Auto was the last pick and no setting chooses a model", async () => {
+    testState.reset(null);
+    testState.draftStore.stickyModelRouting = { mode: "auto" };
+    const opened = await openNewDraft();
+    expect(autoSeeds()).toEqual([[opened?.draftId, { modelRouting: { mode: "auto" } }]]);
+  });
+
+  it("lets a configured default win over the last Auto pick", async () => {
+    testState.reset(null);
+    testState.draftStore.stickyModelRouting = { mode: "auto" };
+    testState.configureDefaults(true);
+    await openNewDraft();
+    expect(autoSeeds()).toEqual([]);
   });
 });

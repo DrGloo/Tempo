@@ -75,6 +75,11 @@ import { useVoiceInputController } from "../voice-input/useVoiceInputController"
 import { ScheduledTaskPromptField } from "./components/ScheduledTaskPromptField";
 import { useSettingsEnvironmentMenu } from "./components/SettingsEnvironmentFilterHeader";
 import { SettingsScreen } from "./components/SettingsScreen";
+import {
+  AUTO_MODEL_LABEL,
+  autoModelOptionName,
+  previewAutoLeadSelection,
+} from "../../lib/autoMode";
 import { SettingsSection } from "./components/SettingsSection";
 import { useSettingsEnvironmentFilter, type SettingsTarget } from "./settings-environment-filter";
 import {
@@ -82,6 +87,7 @@ import {
   editDraft,
   parseIntervalMinutes,
   scheduledTaskDefaultModel,
+  scheduledTaskModelRoutingInput,
   scheduleFromDraft,
   unbindDraftFromThread,
   type ScheduledTaskDraft as Draft,
@@ -769,6 +775,16 @@ function TaskForm({
   const shownSelection =
     draft.threadId === null ? draft.modelSelection : (boundThread?.modelSelection ?? null);
   const modelOptions = buildModelOptions(config, null, undefined, draft.projectId);
+  const autoModeSupported = config?.autoMode === true;
+  // Bound runs follow the thread's own routing, shown here but set on the thread.
+  const shownRouting =
+    draft.threadId === null ? draft.modelRouting : (boundThread?.modelRouting ?? null);
+  const shownInAuto = autoModeSupported && shownRouting?.mode === "auto";
+  const shownAutoModel =
+    draft.threadId === null
+      ? previewAutoLeadSelection({ config, projectId: draft.projectId, routing: shownRouting })
+      : shownSelection;
+  const shownAutoModelName = autoModelOptionName(modelOptions, shownAutoModel, "short");
   // Existing webhook tasks keep the option so they can still switch to a timer.
   const webhookDenial = managedCapabilityDenial(config?.managedPolicy, "webhookTasks", m);
   const canOperate = useAtomValue(
@@ -881,6 +897,7 @@ function TaskForm({
       prompt: draft.prompt.trim(),
       projectId: draft.projectId,
       modelSelection: withImplicitFastModeSelection(draft.modelSelection, config?.providers ?? []),
+      ...scheduledTaskModelRoutingInput(draft, liveTask, config?.autoMode === true),
       schedule,
       enabled: draft.enabled,
       threadId: draft.threadId,
@@ -1013,6 +1030,14 @@ function TaskForm({
             label={gt("Model")}
             borderTop
             value={
+              (shownInAuto
+                ? shownAutoModelName
+                  ? gt("Auto · {model}", {
+                      model: shownAutoModelName,
+                      $context: "Tempo's Auto model choice and the model it runs on",
+                    })
+                  : m(AUTO_MODEL_LABEL)
+                : null) ??
               modelOptions.find(
                 (option) =>
                   option.selection.instanceId === shownSelection?.instanceId &&

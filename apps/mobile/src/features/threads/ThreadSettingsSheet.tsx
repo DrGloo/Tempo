@@ -24,10 +24,7 @@ import type {
 import type { LegendListRenderItemProps } from "@legendapp/list/react-native";
 import { RegistryContext, useAtomMount, useAtomValue } from "@effect/atom-react";
 import { AnimatedLegendList } from "@legendapp/list/reanimated";
-import {
-  getProviderOptionCurrentLabel,
-  getProviderOptionCurrentValue,
-} from "@drgloo/shared/model";
+import { getProviderOptionCurrentLabel, getProviderOptionCurrentValue } from "@drgloo/shared/model";
 import {
   useNavigation,
   useRoute,
@@ -90,9 +87,12 @@ import {
   useComposerDraft,
   useComposerDraftSettings,
 } from "../../state/use-composer-drafts";
-import { useQuietThreadStructure } from "../../state/use-thread-detail";
+import {
+  useQuietThreadStructure,
+  useThreadAutoRoutingBlocked,
+} from "../../state/use-thread-detail";
 import { activeComposerDraftKey, useQueuedRunEdit } from "../../state/queued-run-edit";
-import { selectThreadModel } from "../../state/thread-model-selection";
+import { selectThreadModel, setThreadModelRouting } from "../../state/thread-model-selection";
 import { useThreadSelection } from "../../state/use-thread-selection";
 import { useSelectedThreadWorktree } from "../../state/use-selected-thread-worktree";
 import { providerWorkspaceSnapshotRefresh } from "../../state/provider-workspace-snapshot-refresh";
@@ -117,6 +117,7 @@ import {
   selectableChoices,
 } from "./thread-settings-options";
 import {
+  autoPickerState,
   canCommitPendingModel,
   modelFavoriteKey,
   pendingModelAfterPress,
@@ -125,6 +126,8 @@ import {
 } from "./thread-settings-sheet-state";
 import { formatProviderUpdateRequiredNotice } from "@drgloo/client-runtime/providerUpdateRequiredModels";
 import type { MessageResolver } from "../../i18n/messages";
+import { AUTO_MODEL_LABEL, autoModelOptionName, resolveThreadAutoState } from "../../lib/autoMode";
+import { AUTO_MODEL_ROUTING } from "@drgloo/client-runtime/auto-mode";
 
 const PRIMARY_PROVIDER_DRIVERS: ReadonlySet<string> = new Set([
   "claudeAgent",
@@ -285,6 +288,18 @@ type ThreadSettingsSubmenuPage =
   | { readonly kind: "descriptor"; readonly id: string }
   | { readonly kind: "runtime" };
 
+/** Offers Auto above the models. Picking a model afterwards is the caller's cue to leave Auto. */
+export type ThreadSettingsAuto = {
+  readonly selected: boolean;
+  /** The thread ran on its routed model; until then Auto has no effort or options. */
+  readonly resolved: boolean;
+  /** The model Auto runs on, or on a new thread would pick now. */
+  readonly modelName: string | null;
+  /** Provider snapshots have not arrived, so Auto names no model and no failure yet. */
+  readonly loading: boolean;
+  readonly onSelect: () => void;
+};
+
 type ThreadSettingsSessionProps = {
   readonly environmentId: EnvironmentId | null;
   readonly projectId: ProjectId | null;
@@ -302,6 +317,7 @@ type ThreadSettingsSessionProps = {
   readonly onUpdateOptionSelections: (selections: ReadonlyArray<ProviderOptionSelection>) => void;
   readonly runtimeMode: RuntimeMode;
   readonly onUpdateRuntimeMode: (mode: RuntimeMode) => void;
+  readonly auto?: ThreadSettingsAuto;
 };
 
 /** The composer draft the sheet edits: the thread's own, or a queued message being edited. */
@@ -332,6 +348,11 @@ type ThreadSettingsSessionValue = {
   readonly providerExpansionOverrides: ReadonlySet<string>;
   readonly hasLegacyModels: boolean;
   readonly pendingModel: ModelOption | null;
+  readonly auto: ThreadSettingsAuto | undefined;
+  /** Auto is the applied or pending choice. */
+  readonly autoDisplayed: boolean;
+  readonly pendingAuto: boolean;
+  readonly pressAuto: () => void;
   readonly favoritesOnly: boolean;
   readonly providerFilter: string | null;
   readonly searchQuery: string;
@@ -515,21 +536,33 @@ function ThreadSettingsSessionProvider(
     () => new Set(),
   );
   const [pendingModel, setPendingModel] = useState<ModelOption | null>(null);
+  const [pendingAuto, setPendingAuto] = useState(false);
   const [pendingPrompt, setPendingPrompt] = useState<string | null>(null);
   const displayedPrompt = pendingModel ? (pendingPrompt ?? props.prompt) : props.prompt;
+  const autoSelected = props.auto?.selected === true;
+  const { autoDisplayed, hidesOptions } = autoPickerState({
+    autoSelected,
+    autoResolved: props.auto?.resolved === true,
+    pendingAuto,
+    hasPendingModel: pendingModel !== null,
+  });
 
+  // In Auto no model row is the applied pick, so picking the thread's own model leaves Auto.
   const isApplied = (option: ModelOption) =>
+    !autoSelected &&
     option.selection.instanceId === props.selectedModel?.instanceId &&
     option.selection.model === props.selectedModel.model;
   const isDisplayed = (option: ModelOption) =>
-    pendingModel ? option.key === pendingModel.key : isApplied(option);
+    pendingModel ? option.key === pendingModel.key : !autoDisplayed && isApplied(option);
 
   const displayedDescriptors = pendingModel
     ? resolveProviderOptionDescriptors({
         capabilities: pendingModel.capabilities,
         selections: pendingModel.selection.options,
       })
-    : props.optionDescriptors;
+    : hidesOptions
+      ? []
+      : props.optionDescriptors;
   const promptTraits = getPromptControlledTraits(displayedDescriptors, displayedPrompt);
   const displayedModel =
     pendingModel ??
@@ -549,6 +582,11 @@ function ThreadSettingsSessionProvider(
     group.models.some((model) => model.isLegacy),
   );
   const commitPendingModel = () => {
+    if (pendingAuto) {
+      void Haptics.selectionAsync();
+      props.auto?.onSelect();
+      return true;
+    }
     if (pendingModel) {
       if (!canCommitPendingModel(pendingModel, props.providerGroups)) {
         Dialog.alert(
@@ -614,8 +652,16 @@ function ThreadSettingsSessionProvider(
     });
   };
 
+  const pressAuto = () => {
+    void Haptics.selectionAsync();
+    setPendingModel(null);
+    setPendingPrompt(null);
+    setPendingAuto(!autoSelected);
+  };
+
   const pressModel = (option: ModelOption) => {
     void Haptics.selectionAsync();
+    setPendingAuto(false);
     if (isApplied(option) || option.key !== pendingModel?.key) {
       setPendingPrompt(null);
     }
@@ -656,6 +702,10 @@ function ThreadSettingsSessionProvider(
     providerExpansionOverrides,
     hasLegacyModels,
     pendingModel,
+    auto: props.auto,
+    autoDisplayed,
+    pendingAuto,
+    pressAuto,
     favoritesOnly,
     providerFilter,
     searchQuery,
@@ -720,6 +770,10 @@ type ThreadSettingsProviderCatalog = {
 
 type ThreadSettingsCatalogItem =
   | {
+      readonly kind: "auto";
+      readonly key: "auto";
+    }
+  | {
       readonly kind: "provider";
       readonly key: string;
       readonly provider: ThreadSettingsProviderCatalog;
@@ -779,6 +833,27 @@ function ThreadSettingsModelListRow(props: {
       option={props.option}
       selected={session.isDisplayed(props.option)}
     />
+  );
+}
+
+function ThreadSettingsAutoRow() {
+  const gt = useGT();
+  const m = useMessages();
+  const session = useThreadSettingsSession();
+  const auto = session.auto;
+  if (!auto) return null;
+  const description =
+    auto.modelName ?? (auto.loading ? undefined : gt("No model can run right now"));
+  return (
+    <View className="mx-4 mb-2 mt-2 overflow-hidden rounded-2xl">
+      <ChoiceRow
+        isLast
+        label={m(AUTO_MODEL_LABEL)}
+        {...(description === undefined ? {} : { description })}
+        selected={session.autoDisplayed}
+        onPress={session.pressAuto}
+      />
+    </View>
   );
 }
 
@@ -1116,6 +1191,7 @@ function ThreadSettingsMainContent(props: {
     session.providerFilter !== null ||
     session.searchQuery.trim().length > 0;
   const listItems = [
+    ...(session.auto && !hasActiveCatalogFilter ? ([{ kind: "auto", key: "auto" }] as const) : []),
     ...(catalogItems.length === 0 ? ([{ kind: "empty", key: "empty" }] as const) : catalogItems),
     { kind: "options", key: "options" },
   ] satisfies ReadonlyArray<ThreadSettingsCatalogItem>;
@@ -1123,7 +1199,9 @@ function ThreadSettingsMainContent(props: {
     const item = itemProps.item;
     let content: ReactNode;
 
-    if (item.kind === "provider") {
+    if (item.kind === "auto") {
+      content = <ThreadSettingsAutoRow />;
+    } else if (item.kind === "provider") {
       content = <ThreadSettingsProviderListHeader provider={item.provider} />;
     } else if (item.kind === "subProvider") {
       content = <ThreadSettingsSubProviderListHeader item={item} />;
@@ -1410,9 +1488,10 @@ function ThreadSettingsModelsScreen() {
           session.hasLegacyModels,
         ]}
         confirm={{
-          label: session.pendingModel
-            ? gt("Save", { $context: "verb, button" })
-            : gt("Done", { $context: "button that closes the sheet" }),
+          label:
+            session.pendingModel || session.pendingAuto
+              ? gt("Save", { $context: "verb, button" })
+              : gt("Done", { $context: "button that closes the sheet" }),
           onPress: commitAndClose,
         }}
         hideBottomBorder
@@ -1508,6 +1587,10 @@ export function ExistingThreadSettingsRouteScreen({
   const draftSettings = useComposerDraftSettings(draftKey);
   const threadDraftSettings = useComposerDraftSettings(threadKey);
   const prompt = useComposerDraft(draftKey).text;
+  const autoBlocked = useThreadAutoRoutingBlocked(
+    selectedThreadDetailRef,
+    selectedThread?.latestRun?.runId,
+  );
 
   if (!selectedThread) {
     return <View className="flex-1 bg-sheet" />;
@@ -1538,6 +1621,21 @@ export function ExistingThreadSettingsRouteScreen({
     ) ?? null;
   const updateModelSelection = (selection: ModelSelection) =>
     selectThreadModel(route.params, selection);
+  const autoState = resolveThreadAutoState({
+    thread: selectedThread,
+    draftModelSelection: draftSettings.modelSelection,
+    config: serverConfig,
+    blocked: autoBlocked !== null,
+  });
+  const auto = autoState.offered
+    ? {
+        selected: autoState.inAuto,
+        resolved: autoState.resolved,
+        loading: autoState.loading,
+        modelName: autoModelOptionName(modelOptions, autoState.model),
+        onSelect: () => setThreadModelRouting(route.params, AUTO_MODEL_ROUTING),
+      }
+    : undefined;
 
   return (
     <ThreadSettingsPickerScreen
@@ -1551,14 +1649,23 @@ export function ExistingThreadSettingsRouteScreen({
       prompt={prompt}
       onPromptChange={(text) => setComposerDraftText(draftKey, text)}
       reportedModelSelection={reportedModelSelection}
-      onSelectModel={(option) =>
+      onSelectModel={(option) => {
+        // The thread already runs on this model, so leaving Auto changes only the flag.
+        if (
+          autoState.inAuto &&
+          option.selection.instanceId === selectedThread.modelSelection.instanceId &&
+          option.selection.model === selectedThread.modelSelection.model
+        ) {
+          setThreadModelRouting(route.params, null);
+          return;
+        }
         updateModelSelection(
           withStoredThreadModelOptions(
             withRememberedModelOptions(option.selection),
             selectedThread.modelSelection,
           ),
-        )
-      }
+        );
+      }}
       restoreSelection={withRememberedModelOptions}
       optionDescriptors={resolveProviderOptionDescriptors({
         capabilities: currentModelOption?.capabilities,
@@ -1570,6 +1677,7 @@ export function ExistingThreadSettingsRouteScreen({
       }}
       runtimeMode={threadDraftSettings.runtimeMode ?? selectedThread.runtimeMode}
       onUpdateRuntimeMode={(runtimeMode) => updateComposerDraftSettings(threadKey, { runtimeMode })}
+      {...(auto ? { auto } : {})}
       onClose={() => navigation.goBack()}
     />
   );
@@ -1600,6 +1708,17 @@ export function NewTaskThreadSettingsRouteScreen() {
       onUpdateOptionSelections={flow.setSelectedModelOptions}
       runtimeMode={flow.runtimeMode}
       onUpdateRuntimeMode={flow.setRuntimeMode}
+      {...(flow.autoModeSupported === true || flow.modelRouting
+        ? {
+            auto: {
+              selected: flow.modelRouting !== null,
+              resolved: false,
+              loading: flow.modelOptions.length === 0,
+              modelName: autoModelOptionName(flow.modelOptions, flow.autoPreviewSelection),
+              onSelect: flow.selectAuto,
+            },
+          }
+        : {})}
       onClose={() => navigation.goBack()}
     />
   );
