@@ -14,6 +14,7 @@ import type {
   ScheduledTask,
   ScheduledTaskThreadMode,
   ScheduledTaskUpsertInput,
+  ServerProvider,
 } from "@drgloo/contracts";
 import {
   MAX_WEBHOOK_DELIVERY_AGE_MINUTES,
@@ -41,7 +42,8 @@ import {
 } from "@drgloo/client-runtime/scheduled-task-webhook";
 import { scheduledTaskWorktreeBaseRef } from "@drgloo/client-runtime/scheduled-task-worktree";
 import { scheduleTimeZoneLabel } from "@drgloo/client-runtime/scheduled-task-time-zone";
-import { describeAutoRouteBlocked } from "@drgloo/shared/autoRoutingCopy";
+import { AUTO_ROUTING_REASON_COPY } from "@drgloo/shared/autoRoutingCopy";
+import { AutoRoutingBlockedProviderLines } from "../threads/AutoRoutingBlockedNotice";
 import type { MessageResolver } from "../../i18n/messages";
 import { useRef, useState, type ReactNode } from "react";
 import { useFocusEffect, useNavigation, usePreventRemove } from "@react-navigation/native";
@@ -1616,11 +1618,15 @@ function WebhookScheduleDetails({
   );
 }
 
+const EMPTY_PROVIDERS: ReadonlyArray<ServerProvider> = [];
+
 /** Auto blockers are translated here; other failures arrive as server text. */
 function scheduledTaskLastRunFailure(task: ScheduledTask, resolve: MessageResolver) {
-  return task.lastRunRoutingBlocked === undefined
-    ? task.lastRunError
-    : describeAutoRouteBlocked(task.lastRunRoutingBlocked, resolve);
+  if (task.lastRunRoutingBlocked === undefined) return task.lastRunError;
+  const [reason] = task.lastRunRoutingBlocked.reasons;
+  return reason
+    ? resolve(AUTO_ROUTING_REASON_COPY[reason])
+    : resolve(msg("No model is currently usable"));
 }
 
 function EnvironmentTasks({
@@ -1641,6 +1647,7 @@ function EnvironmentTasks({
   const tasks = useEnvironmentQuery(
     serverEnvironment.scheduledTasksLive({ environmentId, input: {} }),
   );
+  const providers = useEnvironmentServerConfig(environmentId)?.providers ?? EMPTY_PROVIDERS;
   const visibleTasks = tasks.data?.tasks.filter(
     (task) => projectIds === null || projectIds.includes(task.projectId),
   );
@@ -1751,6 +1758,12 @@ function EnvironmentTasks({
                     Last run failed: <Var>{scheduledTaskLastRunFailure(task, m)}</Var>
                   </T>
                 </Text>
+              ) : null}
+              {task.lastRunRoutingBlocked ? (
+                <AutoRoutingBlockedProviderLines
+                  blocked={task.lastRunRoutingBlocked}
+                  providers={providers}
+                />
               ) : null}
             </Pressable>
             <Menu
