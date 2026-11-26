@@ -128,6 +128,13 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
    */
   effortColumn?: ReactNode;
   footer?: ReactNode;
+  /** Offers Auto in the list. Picking a model afterwards is the caller's cue to leave Auto. */
+  auto?: {
+    readonly selected: boolean;
+    /** The model Auto runs on, or on a new thread would pick now; null when nothing can run. */
+    readonly model: { readonly instanceId: ProviderInstanceId; readonly model: string } | null;
+    readonly onSelect: () => void;
+  };
 }) {
   const composerFloatingLayerProps = useComposerMenuProps();
   const [uncontrolledIsMenuOpen, setUncontrolledIsMenuOpen] = useState(false);
@@ -182,8 +189,32 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   const triggerLabel = selectedModel
     ? withUnavailable(getDisplayModelName(selectedModel), selectedModel.isUnavailable)
     : triggerTitle;
+  const autoSelected = props.auto?.selected === true && props.selectedModels === undefined;
+  const autoModel = (() => {
+    const pick = props.auto?.model;
+    if (!pick) return null;
+    const entry = props.instanceEntries.find(
+      (candidate) => candidate.instanceId === pick.instanceId,
+    );
+    const model = resolveModelPickerSelectedModel({
+      driverKind: entry?.driverKind,
+      model: pick.model,
+      options: props.modelOptionsByInstance.get(pick.instanceId) ?? [],
+    });
+    return {
+      entry: entry ?? null,
+      shortName: model ? getTriggerDisplayModelName(model, entry?.driverKind) : pick.model,
+      fullName: model ? getDisplayModelName(model) : pick.model,
+    };
+  })();
+  const autoTriggerLabel = autoSelected
+    ? autoModel
+      ? gt("Auto · {model}", { model: autoModel.shortName })
+      : gt("Auto", { $context: "model picker choice that lets Tempo pick the model" })
+    : null;
+  const triggerEntry = autoSelected ? (autoModel?.entry ?? null) : activeEntry;
   const showInstanceBadge =
-    activeEntry !== null && shouldShowInstanceBadge(activeEntry, props.instanceEntries);
+    triggerEntry !== null && shouldShowInstanceBadge(triggerEntry, props.instanceEntries);
 
   const setIsMenuOpen = (open: boolean) => {
     props.onOpenChange?.(open);
@@ -272,15 +303,20 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   const allModelNames = selectedEntries
     ? selectedEntries.map((selection) => selection.fullLabel).join(", ") || gt("Choose models")
     : undefined;
+  const autoTooltipLabel = autoSelected
+    ? autoModel
+      ? gt("Auto · {model}", { model: autoModel.fullName })
+      : autoTriggerLabel
+    : null;
   const triggerTooltipContent = [
-    props.triggerLabel ?? allModelNames ?? triggerLabel,
+    props.triggerLabel ?? allModelNames ?? autoTooltipLabel ?? triggerLabel,
     props.triggerDetail,
     shortcutLabel,
   ]
     .filter(Boolean)
     .join(" · ");
 
-  const triggerText = props.triggerLabel ?? multipleLabel ?? triggerTitle;
+  const triggerText = props.triggerLabel ?? multipleLabel ?? autoTriggerLabel ?? triggerTitle;
   const triggerTextProps = {
     className: cn(
       "min-w-0 flex-1 overflow-hidden truncate",
@@ -319,6 +355,20 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
           : (props.getModelDisabledReason?.(instanceId, model) ?? null)
       }
       onInstanceModelChange={handleInstanceModelChange}
+      {...(props.auto
+        ? {
+            auto: {
+              selected: autoSelected,
+              detail: autoModel?.fullName ?? gt("No model can run right now"),
+              disabledReason: props.disabled ? gt("Model picker is disabled") : null,
+              onSelect: () => {
+                if (props.disabled) return;
+                props.auto?.onSelect();
+                setIsMenuOpen(false);
+              },
+            },
+          }
+        : {})}
       {...(docked
         ? {
             docked,
@@ -352,7 +402,11 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
           <ComposerControl
             ref={triggerRef}
             aria-label={[
-              props.triggerAriaLabel ?? props.triggerLabel ?? allModelNames ?? triggerLabel,
+              props.triggerAriaLabel ??
+                props.triggerLabel ??
+                allModelNames ??
+                autoTooltipLabel ??
+                triggerLabel,
               props.triggerDetail,
             ]
               .filter(Boolean)
@@ -412,15 +466,15 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
                 </span>
               ) : null}
             </span>
-          ) : activeEntry && props.triggerLabel === undefined ? (
+          ) : triggerEntry && props.triggerLabel === undefined ? (
             // Narrow compacted composers hide the provider icon before truncating the name.
             <span data-chat-provider-model-picker-icon className="contents">
               <ProviderInstanceIcon
-                driverKind={activeEntry.driverKind}
-                displayName={activeEntry.displayName}
-                accentColor={activeEntry.accentColor}
-                acpRegistryAgentId={activeEntry.acpRegistryAgentId}
-                acpRegistryIconUrl={activeEntry.acpRegistryIconUrl}
+                driverKind={triggerEntry.driverKind}
+                displayName={triggerEntry.displayName}
+                accentColor={triggerEntry.accentColor}
+                acpRegistryAgentId={triggerEntry.acpRegistryAgentId}
+                acpRegistryIconUrl={triggerEntry.acpRegistryIconUrl}
                 showBadge={showInstanceBadge}
                 className="size-4"
                 iconClassName={cn("size-4", props.activeProviderIconClassName)}
@@ -441,7 +495,10 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
             </Tooltip>
           )}
           {props.triggerSuffix}
-          {selectedModel?.isUnavailable && !selectedEntries && props.triggerLabel === undefined ? (
+          {selectedModel?.isUnavailable &&
+          !selectedEntries &&
+          !autoSelected &&
+          props.triggerLabel === undefined ? (
             <Badge variant="outline" size="sm">
               <T context="badge on a model that cannot be selected">Unavailable</T>
             </Badge>

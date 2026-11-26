@@ -1,7 +1,7 @@
 import { type ProviderDriverKind, type ProviderInstanceId } from "@drgloo/contracts";
 import { T, useGT } from "gt-react";
 import { memo } from "react";
-import { CheckIcon, StarIcon } from "lucide-react";
+import { CheckIcon, RouteIcon, StarIcon } from "lucide-react";
 import { getDisplayModelName } from "./providerIconUtils";
 import { ComboboxItem } from "../ui/combobox";
 import { Button } from "../ui/button";
@@ -9,7 +9,7 @@ import { Badge } from "../ui/badge";
 import { Kbd } from "../ui/kbd";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { cn } from "~/lib/utils";
-import { modelPickerModelKey } from "./modelPickerKeys";
+import { MODEL_PICKER_AUTO_KEY, modelPickerModelKey } from "./modelPickerKeys";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 
 export const ModelListRow = memo(function ModelListRow(props: {
@@ -143,6 +143,54 @@ export const ModelListRow = memo(function ModelListRow(props: {
     return row;
   }
 
+  return (
+    <Tooltip>
+      <TooltipTrigger render={row} />
+      <TooltipPopup side="left" align="center">
+        {props.disabledReason}
+      </TooltipPopup>
+    </Tooltip>
+  );
+});
+
+/** The Auto choice: Tempo picks the model. Same height as a model row so the list never jumps. */
+export const AutoModelListRow = memo(function AutoModelListRow(props: {
+  index: number;
+  isSelected: boolean;
+  /** The model Auto would run on now, or why it cannot. */
+  detail: string | null;
+  disabledReason?: string | null;
+}) {
+  const gt = useGT();
+  const row = (
+    <ComboboxItem
+      hideIndicator
+      selectedFill={false}
+      index={props.index}
+      value={MODEL_PICKER_AUTO_KEY}
+      disabled={Boolean(props.disabledReason)}
+      data-model-picker-auto=""
+      className={cn(
+        "group relative w-full !min-w-0 max-w-full cursor-pointer",
+        props.disabledReason &&
+          "data-disabled:pointer-events-auto data-disabled:cursor-not-allowed",
+      )}
+    >
+      <RouteIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+      <div className="flex min-w-0 flex-1 items-center gap-2 text-left">
+        <div className="shrink-0 text-sm font-normal leading-snug">
+          {gt("Auto", { $context: "model picker choice that lets Tempo pick the model" })}
+        </div>
+        {props.isSelected ? <CheckIcon className="size-3.5 shrink-0" aria-hidden="true" /> : null}
+        {props.detail ? (
+          <span className="min-w-0 shrink truncate text-xs text-muted-foreground/70">
+            {props.detail}
+          </span>
+        ) : null}
+      </div>
+    </ComboboxItem>
+  );
+  if (!props.disabledReason) return row;
   return (
     <Tooltip>
       <TooltipTrigger render={row} />
