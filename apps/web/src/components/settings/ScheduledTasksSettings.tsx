@@ -84,6 +84,7 @@ import { WorktreeBaseBranchPicker } from "../WorktreeBaseBranchPicker";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { ConnectionStatusDot, connectionPhaseDotClassName } from "../ConnectionStatusDot";
 import { AuthOrchestrationOperateScope, clampManagedRuntimeMode } from "@drgloo/contracts";
+import { describeAutoRouteBlocked } from "@drgloo/shared/autoRoutingCopy";
 import { resolvePastedPath } from "@drgloo/shared/path";
 import { useManagedPolicy } from "~/state/managedPolicy";
 import { ManagedNotice } from "../ManagedPolicy";
@@ -876,7 +877,13 @@ function ScheduledTaskRow({
           {task.threadId !== null && scheduledTaskThreadMode(task) !== "new_thread" ? (
             <ScheduledTaskThreadLink environmentId={environmentId} threadId={task.threadId} />
           ) : null}
-          {task.lastRunError ? <span className="text-destructive">{task.lastRunError}</span> : null}
+          {task.lastRunRoutingBlocked !== undefined ? (
+            <span className="text-destructive">
+              {describeAutoRouteBlocked(task.lastRunRoutingBlocked, m)}
+            </span>
+          ) : task.lastRunError ? (
+            <span className="text-destructive">{task.lastRunError}</span>
+          ) : null}
         </div>
       }
       control={

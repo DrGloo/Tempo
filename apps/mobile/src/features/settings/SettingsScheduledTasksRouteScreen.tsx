@@ -41,6 +41,7 @@ import {
 } from "@drgloo/client-runtime/scheduled-task-webhook";
 import { scheduledTaskWorktreeBaseRef } from "@drgloo/client-runtime/scheduled-task-worktree";
 import { scheduleTimeZoneLabel } from "@drgloo/client-runtime/scheduled-task-time-zone";
+import { describeAutoRouteBlocked } from "@drgloo/shared/autoRoutingCopy";
 import type { MessageResolver } from "../../i18n/messages";
 import { useRef, useState, type ReactNode } from "react";
 import { useFocusEffect, useNavigation, usePreventRemove } from "@react-navigation/native";
@@ -1737,10 +1738,15 @@ function EnvironmentTasks({
                   {task.blockedByPolicy}
                 </Text>
               ) : null}
-              {task.lastRunError ? (
+              {task.lastRunError || task.lastRunRoutingBlocked !== undefined ? (
                 <Text className="text-sm text-danger-foreground" numberOfLines={2}>
                   <T>
-                    Last run failed: <Var>{task.lastRunError}</Var>
+                    Last run failed:{" "}
+                    <Var>
+                      {task.lastRunRoutingBlocked !== undefined
+                        ? describeAutoRouteBlocked(task.lastRunRoutingBlocked, m)
+                        : task.lastRunError}
+                    </Var>
                   </T>
                 </Text>
               ) : null}
