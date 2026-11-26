@@ -1658,6 +1658,16 @@ export function recordComposerDraftModelSelectionSend(
   });
 }
 
+/** A send that failed may not have reached the server, so the pick waits until the thread shows it. */
+export function forgetComposerDraftModelSelectionSend(draftKey: string): void {
+  updateComposerDrafts((current) => {
+    const existing = current[draftKey];
+    if (!existing?.modelSelectionSent) return current;
+    const { modelSelectionSent: _sent, ...draft } = existing;
+    return withComposerDraft(current, draftKey, draft);
+  });
+}
+
 export function setFreshSessionPending(draftKey: string, pending: boolean): void {
   if ((getComposerDraftSnapshot(draftKey).freshContext === true) === pending) return;
   updateComposerDraftSettings(draftKey, { freshContext: pending ? true : undefined });

@@ -1381,15 +1381,6 @@ export function useComposerSend(input: ComposerSendInput) {
     // Keep new-thread flows from reusing this draft while attachments and worktree setup settle.
     if (sentDraftThreadRef) markPromotedDraftThreadByRef(sentDraftThreadRef);
     clearComposerDraftContent(composerDraftTarget);
-    if (isServerThread && activeThread) {
-      useComposerDraftStore
-        .getState()
-        .recordModelSelectionSend(
-          scopeThreadRef(activeThread.environmentId, activeThread.id),
-          ctxSelectedModelSelection,
-          activeThread.modelSelection,
-        );
-    }
     // The prompt ref and cursor belong to the thread on screen, which may no longer be this one.
     if (currentRouteThreadKeyRef.current === routeThreadKey) {
       promptRef.current = "";
@@ -1559,6 +1550,15 @@ export function useComposerSend(input: ComposerSendInput) {
         failure = startResult;
       } else {
         turnStartSucceeded = true;
+        if (isServerThread && activeThread) {
+          useComposerDraftStore
+            .getState()
+            .recordModelSelectionSend(
+              scopeThreadRef(activeThread.environmentId, activeThread.id),
+              ctxSelectedModelSelection,
+              activeThread.modelSelection,
+            );
+        }
         if (checkoutPullRequestUrl) {
           linkCheckoutPullRequest(
             scopeThreadRef(environmentId, threadIdForSend),
@@ -1608,6 +1608,12 @@ export function useComposerSend(input: ComposerSendInput) {
     }
 
     if (failure !== null) {
+      // The pick may not have reached the server, so it waits until the thread shows it.
+      if (isServerThread && activeThread) {
+        useComposerDraftStore
+          .getState()
+          .forgetModelSelectionSend(scopeThreadRef(activeThread.environmentId, activeThread.id));
+      }
       if (isLocalDraftThread && draftId && draftThread) {
         restoreFailedDraftThread(
           draftId,

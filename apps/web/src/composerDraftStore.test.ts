@@ -1759,6 +1759,52 @@ describe("composerDraftStore modelSelection", () => {
     expect(draftFor(threadId, TEST_ENVIRONMENT_ID)?.prompt).toBe("next");
   });
 
+  it("keeps a pick whose send failed after another client moves the thread", () => {
+    const h = modelReconciliationHarness(TEST_ENVIRONMENT_ID, threadId);
+    const store = useComposerDraftStore.getState();
+    const before = h.model();
+    const pick = modelSelection(
+      CLAUDE_AGENT_DRIVER,
+      DEFAULT_MODEL_BY_PROVIDER[CLAUDE_AGENT_DRIVER]!,
+    );
+    store.setModelSelection(threadRef, pick, { explicit: true });
+    store.recordModelSelectionSend(threadRef, pick, before);
+    store.forgetModelSelectionSend(threadRef);
+    h.update({ modelSelection: { ...before, model: "gpt-5.3-codex" } });
+    expect(draftFor(threadId, TEST_ENVIRONMENT_ID)?.modelSelectionExplicit).toBe(true);
+    expect(draftFor(threadId, TEST_ENVIRONMENT_ID)?.activeProvider).toBe(CLAUDE_AGENT_INSTANCE);
+  });
+
+  it("persists a sent pick's record and reads drafts saved before it existed", () => {
+    const store = useComposerDraftStore.getState();
+    const before = modelSelection(CODEX_DRIVER, DEFAULT_MODEL);
+    const pick = modelSelection(
+      CLAUDE_AGENT_DRIVER,
+      DEFAULT_MODEL_BY_PROVIDER[CLAUDE_AGENT_DRIVER]!,
+    );
+    store.setModelSelection(threadRef, pick, { explicit: true });
+    store.recordModelSelectionSend(threadRef, pick, before);
+    const key = scopedThreadKey(threadRef);
+    const merge = useComposerDraftStore.persist.getOptions().merge!;
+    const reload = (persisted: unknown) =>
+      merge(JSON.parse(JSON.stringify(persisted)), useComposerDraftStore.getInitialState())
+        .draftsByThreadKey[key];
+    const persisted = partializeComposerDraftStoreState(useComposerDraftStore.getState());
+    expect(reload(persisted)?.modelSelectionSent).toEqual({ pick, threadModels: [before] });
+
+    const { modelSelectionSent: _sent, ...legacy } = persisted.draftsByThreadKey[key]!;
+    const legacyDraft = reload({ ...persisted, draftsByThreadKey: { [key]: legacy } });
+    expect(legacyDraft?.modelSelectionExplicit).toBe(true);
+    expect(legacyDraft).not.toHaveProperty("modelSelectionSent");
+
+    const corrupt = reload({
+      ...persisted,
+      draftsByThreadKey: { [key]: { ...legacy, modelSelectionSent: { pick: "nope" } } },
+    });
+    expect(corrupt?.modelSelectionExplicit).toBe(true);
+    expect(corrupt).not.toHaveProperty("modelSelectionSent");
+  });
+
   it("keeps a sent pick while an earlier pick of the same composer applies first", () => {
     const h = modelReconciliationHarness(TEST_ENVIRONMENT_ID, threadId);
     const store = useComposerDraftStore.getState();
