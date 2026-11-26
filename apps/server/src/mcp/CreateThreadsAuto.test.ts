@@ -190,6 +190,18 @@ it.effect("create_threads starts an Auto thread on the model the router picks", 
     assert.deepEqual(projection.thread.modelRouting, { mode: "auto" });
     assert.equal(projection.runs[0]?.routing?.role, "lead");
     assert.deepEqual(projection.runs[0]?.modelSelection, { instanceId: claude, model: "opus" });
+
+    // A retry reports the committed thread even when the router would now pick another model.
+    routedFrom = [providers[0]!];
+    const retried = yield* service.createThreads(scope, {
+      threads: [{ prompt: "Plan the migration.", modelRouting: { mode: "auto" } }],
+      clientRequestId: "auto-thread",
+    });
+    routedFrom = providers;
+    assert.equal(retried.threads[0]?.threadId, child.threadId);
+    assert.equal(retried.threads[0]?.providerInstanceId, claude);
+    assert.equal(retried.threads[0]?.model, "opus");
+    assert.lengthOf((yield* orchestrator.getThreadProjection(child.threadId)).runs, 1);
   }).pipe(Effect.provide(layerTest)),
 );
 
