@@ -113,7 +113,7 @@ export const OrchestratorMcpAutoTarget = Schema.Struct({
   }),
 }).annotate({
   description:
-    "Auto-mode threads only. Mutually exclusive with `providerInstanceId`, `driverKind`, and `model`.",
+    "Auto-mode threads only. Mutually exclusive with `providerInstanceId`, `driverKind`, `model`, `options`, and `environmentId`.",
 });
 export type OrchestratorMcpAutoTarget = typeof OrchestratorMcpAutoTarget.Type;
 
