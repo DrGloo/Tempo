@@ -1078,6 +1078,7 @@ export function applyToProjection(
     case "thread.runtime-mode-updated":
     case "thread.interaction-mode-updated":
     case "thread.model-selection-updated":
+    case "thread.model-routing-updated":
     case "thread.provider-switched":
     case "thread.guest-share-updated":
       return {
@@ -1959,6 +1960,9 @@ export function threadShellFromProjection(
     title: projection.thread.title,
     providerInstanceId: projection.thread.providerInstanceId,
     modelSelection: projection.thread.modelSelection,
+    ...(projection.thread.modelRouting === undefined
+      ? {}
+      : { modelRouting: projection.thread.modelRouting }),
     runtimeMode: projection.thread.runtimeMode,
     interactionMode: projection.thread.interactionMode,
     branch: projection.thread.branch,
@@ -2280,6 +2284,9 @@ function shellFromState(input: {
     title: input.state.thread.title,
     providerInstanceId: input.state.thread.providerInstanceId,
     modelSelection: input.state.thread.modelSelection,
+    ...(input.state.thread.modelRouting === undefined
+      ? {}
+      : { modelRouting: input.state.thread.modelRouting }),
     runtimeMode: input.state.thread.runtimeMode,
     interactionMode: input.state.thread.interactionMode,
     branch: input.state.thread.branch,
@@ -2562,6 +2569,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
             case "thread.runtime-mode-updated":
             case "thread.interaction-mode-updated":
             case "thread.model-selection-updated":
+            case "thread.model-routing-updated":
             case "thread.provider-switched":
             case "thread.guest-share-updated": {
               const payloadJson = yield* encodeThreadPayload(event.payload);
@@ -3435,6 +3443,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
             event.type !== "thread.runtime-mode-updated" &&
             event.type !== "thread.interaction-mode-updated" &&
             event.type !== "thread.model-selection-updated" &&
+            event.type !== "thread.model-routing-updated" &&
             event.type !== "thread.provider-switched" &&
             event.type !== "thread.guest-share-updated"
           ) {
