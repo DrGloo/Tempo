@@ -53,10 +53,13 @@ const route = (
     readonly providers: ReadonlyArray<ServerProvider>;
     readonly adapters?: ReadonlyArray<string>;
     readonly settings?: Parameters<typeof ServerSettings.layerTest>[0];
+    /** Snapshots a re-probe returns; without it a re-probe changes nothing. */
+    readonly refreshed?: ReadonlyArray<ServerProvider>;
   },
   request: Partial<AutoRouter.AutoRouteRequest> = {},
-) =>
-  Effect.gen(function* () {
+) => {
+  let snapshots = input.providers;
+  return Effect.gen(function* () {
     yield* TestClock.setTime(now);
     const router = yield* AutoRouter.AutoRouter;
     return yield* router.route({
@@ -73,7 +76,12 @@ const route = (
         Layer.provide(
           Layer.mergeAll(
             Layer.mock(ProviderRegistry.ProviderRegistry)({
-              getProviders: Effect.succeed(input.providers),
+              getProviders: Effect.sync(() => snapshots),
+              refreshInstance: () =>
+                Effect.sync(() => {
+                  snapshots = input.refreshed ?? snapshots;
+                  return snapshots;
+                }),
             }),
             ServerSettings.layerTest({
               providerInstances: Object.fromEntries(
@@ -101,6 +109,7 @@ const route = (
       ),
     ),
   );
+};
 
 const selected = <A extends { readonly status: string }>(result: A) => {
   assert.equal(result.status, "selected");
@@ -197,6 +206,27 @@ describe("AutoRouter.route", () => {
       assert.equal(cheap.decision.policy, "cost_efficient");
       assert.equal(cheap.decision.demand, "standard");
       assert.equal(cheap.selection.model, "sonnet");
+    }),
+  );
+
+  it.effect("re-probes a provider filtered for status once before a delegated route gives up", () =>
+    Effect.gen(function* () {
+      const stale = provider("codex", "codex", [model("gpt-5.5", "standard")], {
+        auth: { status: "unauthenticated" },
+      });
+      const routed = selected(
+        yield* route(
+          { providers: [stale], refreshed: [{ ...stale, auth: { status: "authenticated" } }] },
+          { role: "implementation", demand: "standard" },
+        ),
+      );
+      assert.equal(routed.selection.model, "gpt-5.5");
+
+      const still = yield* route(
+        { providers: [stale] },
+        { role: "implementation", demand: "standard" },
+      );
+      assert.equal(still.status, "blocked");
     }),
   );
 

@@ -30,16 +30,16 @@
 - [x] 4.2 Add `autoMode` settings (`policy`, `maxConcurrentAgents`, `excludedProviderInstanceIds`) and `defaultModelRouting` to `ServerSettings`, with the project-level policy override
 - [x] 4.3 Add the persistence migration for the new nullable projection columns, plus a nullable `model_routing` column on `scheduled_tasks`
 - [x] 4.4 Resolve Auto to a concrete selection at first dispatch in the orchestrator, record the decision, and surface a blocked result to the user without contacting a provider (only for threads with no prior run, no `forkedFrom` and no subagent lineage; the dispatch's `modelSelection` is a preview and is replaced)
-- [ ] 4.5 Add the command to set and clear Auto on an existing thread via `createEnvironmentRpcCommand`, declared in `CLIENT_GUARDED_RPC_SCOPES` (correction: `thread.model-routing.set` travels through `dispatchCommand`, already `orchestration:operate`, so no `CLIENT_GUARDED_RPC_SCOPES` entry is possible or needed; gate the Auto option with the model-selection `permissionAtom`)
+- [x] 4.5 Add the command to set and clear Auto on an existing thread via `createEnvironmentRpcCommand`, declared in `CLIENT_GUARDED_RPC_SCOPES` (correction: `thread.model-routing.set` travels through `dispatchCommand`, already `orchestration:operate`, so no `CLIENT_GUARDED_RPC_SCOPES` entry is possible or needed; gate the Auto option with the model-selection `permissionAtom`)
 - [x] 4.6 Accept Auto in `ThreadLaunchService`, `tempo_thread_launch`, `create_threads` and scheduled tasks (route before `assertProviderInstanceEnabled` and runtime-mode clamping; test that an MCP update keeps Auto)
 - [x] 4.7 Server tests for `specs/auto-mode-threads/spec.md`: first dispatch, blocked, stays on one model, leave and re-enter Auto, manual thread with fallback unchanged
 - [x] 4.8 Add an optional `autoMode` boolean to `ServerConfig`, following the `secretProviderSettings` pattern
-- [ ] 4.9 On a blocked lead route, refresh once the instances filtered for status and route again before recording the blocked run (`routingBlocked` + `auto_routing_blocked` error item, per design decision 1); keep it out of usage-limit auto-resume; report blocked reasons in `tempo_thread_launch` / `create_threads` results
-- [ ] 4.10 Clear `modelRouting` in `thread.model-selection.set` when instance or model changes and in `provider.switch`, never on options-only changes or server resolution writes; add `modelRouting` to the `tempo_thread_configure` read result
-- [ ] 4.11 Strip `modelRouting` in `makeSubagentChildThread`; keep it in `ThreadForkService`; tests for delegated, native-subagent and fork paths
-- [ ] 4.12 Inherit `modelRouting` with the model in `tempo_thread_launch`, `create_threads` and `schedule_task` create; apply default routing on caller-less defaults but not for `delegatedFrom` launches or workflow agent steps; scheduled-task upsert keeps routing when omitted and clears on null; receipt retries reuse the committed selection
-- [ ] 4.13 Scheduled tasks: routing applies to `new_thread` runs and the run that creates a bound thread; record blocked runs with a structured reason-code field beside `lastRunError`
-- [ ] 4.14 One shared new-thread default resolver for model and routing (most specific level decides both, project null means manual), used by web `useHandleNewThread` and `seedDraftModelSelection` and mobile `modelOptions`
+- [x] 4.9 On a blocked lead route, refresh once the instances filtered for status and route again before recording the blocked run (`routingBlocked` + `auto_routing_blocked` error item, per design decision 1); keep it out of usage-limit auto-resume; report blocked reasons in `tempo_thread_launch` / `create_threads` results
+- [x] 4.10 Clear `modelRouting` in `thread.model-selection.set` when instance or model changes and in `provider.switch`, never on options-only changes or server resolution writes; add `modelRouting` to the `tempo_thread_configure` read result
+- [x] 4.11 Strip `modelRouting` in `makeSubagentChildThread`; keep it in `ThreadForkService`; tests for delegated, native-subagent and fork paths
+- [x] 4.12 Inherit `modelRouting` with the model in `tempo_thread_launch`, `create_threads` and `schedule_task` create; apply default routing on caller-less defaults but not for `delegatedFrom` launches or workflow agent steps; scheduled-task upsert keeps routing when omitted and clears on null; receipt retries reuse the committed selection
+- [x] 4.13 Scheduled tasks: routing applies to `new_thread` runs and the run that creates a bound thread; record blocked runs with a structured reason-code field beside `lastRunError`
+- [x] 4.14 One shared new-thread default resolver for model and routing (most specific level decides both, project null means manual), used by web `useHandleNewThread` and `seedDraftModelSelection` and mobile `modelOptions`
 
 ## 5. Auto delegation
 
@@ -52,10 +52,10 @@
 - [x] 5.7 Add the Auto block to the `orchestrator_capabilities` result
 - [x] 5.8 Add the Auto instruction section to `orchestrationInstructions.ts`, appended only for Auto threads, under 4,000 bytes, across every delivery path (Claude, Codex, Cursor, OpenCode, Pi, ACP)
 - [x] 5.9 Server tests for `specs/auto-delegation/spec.md`: auto target, mixed target, manual refusal, review independence, cap, depth, reroute once, no restart after work, mode ceiling, restart recovery, stop
-- [ ] 5.11 Update the `OrchestratorMcpAutoTarget` description to list `options` and `environmentId` as exclusive; reject `target.auto` on `create_threads` and `tempo_thread_launch`, and `modelRouting` auto from subagent or `delegatedFrom` callers
-- [ ] 5.12 Drop `routing` from follow-up tasks in `recordSubagentFollowup`; keep a rerouted failed run out of usage-limit auto-resume
+- [x] 5.11 Update the `OrchestratorMcpAutoTarget` description to list `options` and `environmentId` as exclusive; reject `target.auto` on `create_threads` and `tempo_thread_launch`, and `modelRouting` auto from subagent or `delegatedFrom` callers
+- [x] 5.12 Drop `routing` from follow-up tasks in `recordSubagentFollowup`; keep a rerouted failed run out of usage-limit auto-resume
 - [x] 5.13 Pass the delegated run's runtime mode (and the explicit `runtimeMode` as a filter) and interaction mode to the router
-- [ ] 5.14 Server tests for the scenarios added to `specs/auto-delegation/spec.md`: parallel calls at the cap, fork cap, receipt retry, auto with `environmentId`/`options`, child `create_threads`, reroute across restart, cancel before reroute, worktree-prep failure, credential siblings, follow-up without routing
+- [x] 5.14 Server tests for the scenarios added to `specs/auto-delegation/spec.md`: parallel calls at the cap, fork cap, receipt retry, auto with `environmentId`/`options`, child `create_threads`, reroute across restart, cancel before reroute, worktree-prep failure, credential siblings, follow-up without routing
 
 ## 6. Web client
 
@@ -69,9 +69,9 @@
 
 ## 7. Mobile client
 
-- [ ] 7.1 Add Auto to `modelOptions.ts`, `ThreadSettingsSheet` and `ComposerModelControl` (persist Auto in `use-composer-drafts` and `new-task-flow-provider`; use the shared default resolver; label with a `$context` distinct from the permission mode; offer only when `ServerConfig.autoMode` is set)
-- [ ] 7.2 Show role and routing reason in `SubagentRow` and `ThreadAgentsSheet`
-- [ ] 7.3 Add Auto settings and Auto in the scheduled-task picker screens (scope: Auto in the thread settings sheet, new-task flow and scheduled-task model picker only; policy, cap, exclusions and default routing stay web and desktop, per design decision 10)
+- [x] 7.1 Add Auto to `modelOptions.ts`, `ThreadSettingsSheet` and `ComposerModelControl` (persist Auto in `use-composer-drafts` and `new-task-flow-provider`; use the shared default resolver; label with a `$context` distinct from the permission mode; offer only when `ServerConfig.autoMode` is set)
+- [x] 7.2 Show role and routing reason in `SubagentRow` and `ThreadAgentsSheet`
+- [x] 7.3 Add Auto settings and Auto in the scheduled-task picker screens (scope: Auto in the thread settings sheet, new-task flow and scheduled-task model picker only; policy, cap, exclusions and default routing stay web and desktop, per design decision 10)
 
 ## 8. Copy, docs and verification
 

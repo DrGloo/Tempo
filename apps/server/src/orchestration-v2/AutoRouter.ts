@@ -60,7 +60,7 @@ export class AutoRouter extends Context.Service<
   {
     /**
      * Routes one Auto run from the providers' current snapshots, supplying every input only the
-     * server knows. A blocked lead re-checks once the instances filtered for their status and
+     * server knows. A blocked route re-checks once the instances filtered for their status and
      * routes again; it never enables or authenticates a provider.
      */
     readonly route: (
@@ -101,7 +101,7 @@ const make = Effect.gen(function* () {
 
   const route: AutoRouter["Service"]["route"] = Effect.fn("AutoRouter.route")(function* (input) {
     const routed = yield* routeOnce(input);
-    if (routed.status === "selected" || input.role !== "lead" || input.providers !== undefined) {
+    if (routed.status === "selected" || input.providers !== undefined) {
       return routed;
     }
     const stale = [
