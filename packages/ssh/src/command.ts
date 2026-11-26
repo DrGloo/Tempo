@@ -184,12 +184,12 @@ export function shellSingleQuote(value: string): string {
 export const NO_AGENT_FORWARDING_ARGS = ["-o", "ForwardAgent=no"];
 
 // A ControlMaster opened with agent forwarding hands its socket to every later session,
-// and sshd deletes it when that connection closes. OpenSSH 10.1+ names it
-// `~/.ssh/agent/s.*.sshd.*`, older releases `$TMPDIR/ssh-*/agent.<pid>`. The equality check
-// keeps an agent a login profile exported in its place. POSIX sh.
+// and sshd deletes it when that connection closes. Only OpenSSH 10.1+ names it unambiguously
+// (`~/.ssh/agent/s.*.sshd.*`); older sshd shares its path shape with ssh-agent and keychain.
+// The equality check keeps an agent a login profile exported in its place. POSIX sh.
 export function unsetSshdAgentSocketScript(sessionSocketVariable: string): string {
   return `case "\${${sessionSocketVariable}-}" in
-  */.ssh/agent/s.*.sshd.*|*/ssh-*/agent.*)
+  */.ssh/agent/s.*.sshd.*)
     [ "\${SSH_AUTH_SOCK-}" != "\${${sessionSocketVariable}-}" ] || unset SSH_AUTH_SOCK ;;
 esac`;
 }

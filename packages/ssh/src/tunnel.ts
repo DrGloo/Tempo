@@ -1280,7 +1280,8 @@ function buildRemoteLogTailScript(stateKey: string): string {
 
 // Shells known to take `-l -c` with a POSIX-style `exec` read their own login
 // profiles first; any other shell (csh, pwsh, ...) keeps the plain `sh -l` launch.
-// The agent socket sshd gave the session is recorded before those profiles run.
+// The agent socket is recorded before that login-profile pass, though rc files read on
+// every invocation (`.zshenv`, `config.fish`, some `.bashrc`) have already run.
 const remoteLoginShellArgs = (args = "") => [
   "sh",
   "-c",

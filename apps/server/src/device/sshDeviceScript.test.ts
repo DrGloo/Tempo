@@ -310,7 +310,9 @@ it.effect("keeps an sshd-forwarded agent socket away from the detached device to
         return result.stdout;
       });
     expect(yield* agentSocket("/home/dev/.ssh/agent/s.SUIjO4iobl.sshd.U1DmzQ0mYB")).toBe("unset");
-    expect(yield* agentSocket("/tmp/ssh-XXXXa1b2c3/agent.4242")).toBe("unset");
+    expect(yield* agentSocket("/tmp/ssh-XXXXa1b2c3/agent.4242")).toBe(
+      "/tmp/ssh-XXXXa1b2c3/agent.4242",
+    );
     expect(yield* agentSocket("/run/user/1000/ssh-agent.socket")).toBe(
       "/run/user/1000/ssh-agent.socket",
     );
