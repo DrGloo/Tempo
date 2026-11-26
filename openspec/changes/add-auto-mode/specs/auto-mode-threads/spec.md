@@ -97,7 +97,7 @@ Clients MAY preview the router's choice, and the server SHALL resolve the model 
 
 ### Requirement: Leaving Auto is always possible and keeps the current model
 
-A user SHALL be able to switch a thread from Auto to a manually chosen model at any time, and back. Leaving Auto SHALL keep the thread on the model it was last resolved to until the user picks another. `thread.model-selection.set` that changes the instance or model, and `provider.switch`, SHALL clear `modelRouting` in the same event, whichever client or tool sent them. A selection change that keeps the instance and model and changes only options SHALL keep Auto. Server-internal Auto resolution and reroute writes SHALL NOT clear it.
+A user SHALL be able to switch a thread from Auto to a manually chosen model at any time, and back. Leaving Auto SHALL keep the thread on the model it was last resolved to until the user picks another. `thread.model-selection.set` that changes the instance or model, and `provider.switch`, SHALL clear `modelRouting` in the same event, whichever client or tool sent them. A `message.dispatch` on an Auto thread that has already run (a routed run or a provider thread) whose `modelSelection` changes the instance or model SHALL clear `modelRouting` in the same command and run on that selection, even without `modelRouting: null`; only before the thread has run is a dispatch's selection treated as a preview. A selection change that keeps the instance and model and changes only options SHALL keep Auto. Server-internal Auto resolution and reroute writes SHALL NOT clear it.
 
 #### Scenario: Switching to manual mid-thread
 
@@ -113,6 +113,11 @@ A user SHALL be able to switch a thread from Auto to a manually chosen model at 
 
 - **WHEN** `tempo_thread_configure`, or a client that predates Auto, sets a model on an Auto thread
 - **THEN** the thread leaves Auto and keeps that model, and the `tempo_thread_configure` read result shows no `modelRouting`
+
+#### Scenario: Picked model sent with the next message
+
+- **WHEN** a client defers a cross-provider pick on a resolved Auto thread to its next `message.dispatch`, or a steer carries a different model
+- **THEN** that message runs on the picked model and the thread leaves Auto
 
 #### Scenario: Switching back to Auto
 
