@@ -268,3 +268,58 @@ describe("ModelManifest service", () => {
     }
   });
 });
+
+describe("model tier in the bundled manifest", () => {
+  const resolve = (driver: string) =>
+    ModelManifest.resolveProviderCatalog(
+      ModelManifest.BUNDLED_MODEL_MANIFEST,
+      ProviderDriverKind.make(driver),
+    );
+
+  it("lists tiers only for Codex, Claude and Antigravity current models", () => {
+    for (const driver of ["codex", "claudeAgent", "antigravity"]) {
+      const models = resolve(driver)?.models ?? [];
+      assert.isTrue(
+        models.some((model) => model.tier !== undefined),
+        driver,
+      );
+      assert.isTrue(
+        models.every((model) => model.status === "current" || model.tier === undefined),
+        driver,
+      );
+    }
+    assert.strictEqual(resolve("codex")?.models.find((m) => m.slug === "gpt-6-luna")?.tier, "fast");
+    assert.strictEqual(
+      resolve("claudeAgent")?.models.find((m) => m.slug === "claude-opus-5-5")?.tier,
+      "frontier",
+    );
+  });
+
+  it("carries a listed tier and never derives one from a suggestive name", () => {
+    const manifest: ModelManifest.ModelManifestData = {
+      version: 1,
+      currentModels: {},
+      providers: {
+        synthetic: {
+          profiles: {},
+          models: [
+            { slug: "model-big", name: "Model Big", status: "current", tier: "frontier" },
+            { slug: "example-mini", name: "Example Mini", status: "current" },
+          ],
+        },
+      },
+    };
+    const catalog = ModelManifest.resolveProviderCatalog(
+      manifest,
+      ProviderDriverKind.make("synthetic"),
+    );
+    assert.deepStrictEqual(
+      catalog?.models.map((model) => [model.slug, model.tier]),
+      [
+        ["model-big", "frontier"],
+        ["example-mini", undefined],
+      ],
+    );
+    assert.isTrue(ModelManifest.isValidModelManifest(manifest));
+  });
+});
