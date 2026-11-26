@@ -36,6 +36,7 @@ import {
   type ModelSelection,
   OrchestrationV2Command,
   type OrchestrationV2InternalCommand,
+  type OrchestrationV2LimitRecovery,
   type OrchestrationV2LimitRecoveryUpdate,
   type OrchestrationV2Notification,
   type OrchestrationV2ServerCommand,
@@ -199,7 +200,9 @@ import {
   type ActiveThreadListEntry,
   type OlderSettledThreadsQuery,
   type ShellSnapshotOptions,
+  usageLimitRetry,
 } from "./ProjectionStore.ts";
+import { usageLimitRetryExhausted } from "@drgloo/shared/usageLimits";
 import { ProviderAdapterRegistryV2 } from "./ProviderAdapterRegistry.ts";
 import * as ProviderContinuationRequests from "@drgloo/provider-core/server/ProviderContinuationRequests";
 import { makeProviderFailure } from "@drgloo/provider-core/server/failure";
@@ -4923,6 +4926,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
 
     const now = yield* DateTime.now;
+    let limitRecoveryRetry: OrchestrationV2LimitRecovery["retry"];
+    let limitRecoveryStopped = false;
     if (command.type === "thread.metadata.update" && command.limitRecovery != null) {
       const projection = yield* loadProjectionForCommand(
         command,
@@ -4952,7 +4957,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         run?.id !== command.limitRecovery.runId ||
         failure?.class !== "usage_limit" ||
         failure.resetAt !== command.limitRecovery.resetAt ||
-        resetMs <= DateTime.toEpochMillis(run.completedAt ?? run.requestedAt) ||
         projection.runtimeRequests.some((request) => request.status === "pending")
       ) {
         return yield* new OrchestratorDispatchError({
@@ -4960,6 +4964,25 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           commandType: command.type,
           cause: "The provider limit changed before recovery could be configured.",
         });
+      }
+      if (resetMs <= DateTime.toEpochMillis(run.completedAt ?? run.requestedAt)) {
+        const retry = usageLimitRetry(thread.limitRecovery, run, command.limitRecovery.resetAt);
+        if (retry === null) {
+          return yield* new OrchestratorDispatchError({
+            commandId: command.commandId,
+            commandType: command.type,
+            cause: "The provider limit changed before recovery could be configured.",
+          });
+        }
+        const armed = thread.limitRecovery;
+        const rearmedByHand =
+          armed?.runId === run.id &&
+          armed.resetAt === command.limitRecovery.resetAt &&
+          !armed.autoResume &&
+          command.limitRecovery.autoResume === true;
+        // Resume now means now; the attempt count stays, so retries remain bounded.
+        limitRecoveryRetry = rearmedByHand ? { ...retry, at: DateTime.formatIso(now) } : retry;
+        limitRecoveryStopped = armed?.runId !== run.id && usageLimitRetryExhausted(retry);
       }
     }
     let restoredUnsettledAt: DateTime.Utc | null | undefined;
@@ -5223,9 +5246,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 : {
                     ...command.limitRecovery,
                     autoResume:
-                      command.limitRecovery.autoResume ?? previousRecovery?.autoResume ?? false,
+                      !limitRecoveryStopped &&
+                      (command.limitRecovery.autoResume ?? previousRecovery?.autoResume ?? false),
                     snooze: command.limitRecovery.snooze ?? previousRecovery?.snooze ?? false,
                     requestId: command.commandId,
+                    ...(limitRecoveryRetry === undefined ? {} : { retry: limitRecoveryRetry }),
                   };
           return {
             ...thread,
@@ -7401,7 +7426,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         recovery.requestId !== command.usageLimitRecoveryRequestId ||
         recovery.runId !== run.id ||
         recovery.resetAt !== failure.resetAt ||
-        Date.parse(recovery.resetAt) > DateTime.toEpochMillis(now) ||
+        Date.parse(recovery.retry?.at ?? recovery.resetAt) > DateTime.toEpochMillis(now) ||
         projection.thread.archivedAt !== null ||
         projection.thread.deletedAt !== null ||
         projection.thread.settledOverride === "settled" ||

@@ -92,7 +92,7 @@ function armedResumeAtMs(
   const recovery = thread.limitRecovery;
   if (recovery == null || !recovery.autoResume || thread.status !== "failed") return null;
   if (recovery.runId !== thread.latestRunId) return null;
-  const resetMs = Date.parse(recovery.resetAt);
+  const resetMs = Date.parse(recovery.retry?.at ?? recovery.resetAt);
   return Number.isFinite(resetMs) ? resetMs : null;
 }
 
