@@ -66,6 +66,7 @@ import {
   CheckIcon,
   ChevronRightIcon,
   CornerLeftUpIcon,
+  CpuIcon,
   FileSearchIcon,
   FolderGit2Icon,
   FolderIcon,
@@ -329,6 +330,9 @@ function openIntentView(
 
 const NEW_THREAD_NO_PROJECT_VALUE = "new-thread-in:no-project";
 
+// Set by "Choose model"; the picker opens where the closing palette hands focus back.
+let modelPickerRequested = false;
+
 export function CommandPalette({ children }: { children: ReactNode }) {
   useCommandPaletteMount();
   const state = useCommandPaletteStore();
@@ -406,7 +410,12 @@ function CommandPaletteDialog(props: {
         const composer = composerHandleRef?.current;
         // Behind the Settings modal the composer is inert and cannot take focus.
         if (!composer || document.querySelector("[data-app-modal]")) return returnFocus;
-        composer.focusAtEnd();
+        if (modelPickerRequested) {
+          modelPickerRequested = false;
+          composer.toggleModelPicker();
+        } else {
+          composer.focusAtEnd();
+        }
         return false;
       }}
       onBackdropPointerDown={() => {
@@ -1431,6 +1440,24 @@ function OpenCommandPaletteDialog(props: {
       shortcutCommand: "chat.find",
       run: async () => {
         openThreadFind(activeThreadKey);
+      },
+    });
+  }
+
+  if (activeThread || activeDraftThread) {
+    actionItems.push({
+      kind: "action",
+      value: "action:choose-model",
+      searchTerms: ["model", "auto", "provider", "switch", "picker"],
+      title: gt("Choose model"),
+      description: gt("Pick a model, or Auto to let Tempo choose"),
+      icon: <CpuIcon className={ITEM_ICON_CLASS} />,
+      shortcutCommand: "modelPicker.toggle",
+      // The request must be in place before closing, which can restore focus synchronously.
+      keepOpen: true,
+      run: async () => {
+        modelPickerRequested = true;
+        setOpen(false);
       },
     });
   }
