@@ -401,6 +401,37 @@ describe("ScheduledTasksSettings", () => {
     await expect.element(page.getByRole("button", { name: /^Auto · gpt-5\.5/ })).toBeDisabled();
   });
 
+  it("explains why Auto could not run a task's last run", async () => {
+    setup();
+    state.tasks = [
+      {
+        ...task,
+        modelRouting: { mode: "auto" },
+        lastRunStatus: "failed",
+        lastRunError: "Auto found no usable model for this run. The thread shows why.",
+        lastRunRoutingBlocked: {
+          status: "blocked",
+          policy: "balanced",
+          role: "lead",
+          demand: "standard",
+          reasons: ["no_qualifying_candidates"],
+          consideredCount: 1,
+          filteredCount: 1,
+          filtered: [
+            {
+              providerInstanceId: ProviderInstanceId.make("codex"),
+              driver: ProviderDriverKind.make("codex"),
+              reason: "unauthenticated",
+            },
+          ],
+        },
+      },
+    ];
+    await using _screen = await render(<ScheduledTasksSettings />);
+    await expect.element(page.getByText(/codex: /)).toBeVisible();
+    expect(page.getByText(/The thread shows why/).elements()).toHaveLength(0);
+  });
+
   it("sends no routing for a manual task", async () => {
     setupEffortTask();
     await using _screen = await render(<ScheduledTasksSettings taskId={task.id} />);
