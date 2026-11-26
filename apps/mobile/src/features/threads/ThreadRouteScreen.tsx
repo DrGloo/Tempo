@@ -533,6 +533,13 @@ function ThreadRouteContent(
     ? {
         ...selectedThread,
         modelSelection: composer.modelSelection ?? selectedThread.modelSelection,
+        // A picked model the thread has not taken yet leaves Auto when it does.
+        modelRouting:
+          composer.modelSelection &&
+          (composer.modelSelection.instanceId !== selectedThread.modelSelection.instanceId ||
+            composer.modelSelection.model !== selectedThread.modelSelection.model)
+            ? null
+            : (selectedThread.modelRouting ?? null),
         runtimeMode: composer.runtimeMode ?? selectedThread.runtimeMode,
         interactionMode: composer.interactionMode ?? selectedThread.interactionMode,
       }
@@ -932,6 +939,7 @@ function ThreadRouteContent(
         ...(setupMessage.context ? { context: setupMessage.context } : {}),
         uploadedAttachments: setupMessage.attachments,
         modelSelection: selectedThread.modelSelection,
+        modelRouting: selectedThread.modelRouting ?? null,
         runtimeMode: selectedThread.runtimeMode,
         interactionMode: selectedThread.interactionMode,
         workspaceMode: "local",
