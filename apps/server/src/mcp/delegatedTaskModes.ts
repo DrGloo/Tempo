@@ -63,11 +63,20 @@ export function resolveRuntimeMode(
       }),
     );
   }
-  return Effect.succeed(
+  return Effect.succeed(broadestRuntimeModeWithin(resolved, supported));
+}
+
+/** The broadest mode a provider offers that does not exceed `mode`. */
+export function broadestRuntimeModeWithin(
+  mode: RuntimeMode,
+  supported: ReadonlyArray<RuntimeMode> | undefined,
+): RuntimeMode {
+  if (supported === undefined || supported.length === 0 || supported.includes(mode)) return mode;
+  return (
     supported
-      .filter((mode) => runtimeModeRank(mode) <= runtimeModeRank(resolved))
+      .filter((candidate) => runtimeModeRank(candidate) <= runtimeModeRank(mode))
       .toSorted((left, right) => runtimeModeRank(right) - runtimeModeRank(left))[0] ??
-      "approval-required",
+    "approval-required"
   );
 }
 

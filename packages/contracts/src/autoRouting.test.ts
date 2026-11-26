@@ -102,6 +102,13 @@ describe("autoRouting contracts", () => {
       },
     });
     expect(decision.reroutedFrom?.providerInstanceId).toBe(ProviderInstanceId.make("codex"));
+    // A reroute records a code; provider error text has no place in the stored decision.
+    expect(() =>
+      decodeRoutingDecision({
+        ...decision,
+        reroutedFrom: { providerInstanceId: "codex", model: "gpt-5", reason: "Plan limit reached." },
+      }),
+    ).toThrow();
 
     const selected = decodeAutoRouteResult({
       status: "selected",
