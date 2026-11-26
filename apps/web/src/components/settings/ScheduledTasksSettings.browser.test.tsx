@@ -288,7 +288,7 @@ describe("ScheduledTasksSettings", () => {
       }
       await fillTitleAndPrompt();
       await page.getByRole("button", { name: "GPT-5.4", exact: true }).click();
-      await page.getByRole("option", { name: /GPT-5.4/ }).click();
+      await page.getByRole("option", { name: /^GPT-5.4/ }).click();
       await expect.element(page.getByRole("button", { name: "High", exact: true })).toBeVisible();
       await page.getByRole("button", { name: editing ? "Save task" : "Create task" }).click();
       await vi.waitFor(() =>
