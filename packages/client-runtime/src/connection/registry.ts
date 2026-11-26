@@ -53,6 +53,7 @@ import {
   findRouteToSameAddress,
   hasSavedBearerRoute,
   isAtSameAddress,
+  isRouteToSshHost,
   mergeLearnedRoutes,
   routesAfterRemoving,
   upsertRoute,
@@ -105,11 +106,12 @@ export class EnvironmentRegistry extends Context.Service<
     /**
      * Succeeds with `false` and changes nothing when the environment is
      * platform-managed, since the host owns that entry. With `knownAddressOnly`, it fails like
-     * `assertKnownAddress`, checked under the environment's lease.
+     * `assertKnownAddress`, checked under the environment's lease. `claimsAddress` is for a server
+     * that just answered pairing at the route's address: other saved environments give it up.
      */
     readonly register: (
       registration: ConnectionRegistration,
-      options?: { readonly knownAddressOnly?: boolean },
+      options?: { readonly knownAddressOnly?: boolean; readonly claimsAddress?: boolean },
     ) => Effect.Effect<boolean, Persistence.ConnectionPersistenceError | ConnectionBlockedError>;
     /**
      * Fails when the route would add a new address to a saved user environment. Pairing that does
@@ -568,7 +570,7 @@ export const make = Effect.gen(function* () {
 
   const register = Effect.fn("EnvironmentRegistry.register")(function* (
     registration: ConnectionRegistration,
-    options?: { readonly knownAddressOnly?: boolean },
+    options?: { readonly knownAddressOnly?: boolean; readonly claimsAddress?: boolean },
   ) {
     const registered = connectionRegistrationCatalogEntry(registration);
     const environmentId = registered.target.environmentId;
@@ -606,7 +608,7 @@ export const make = Effect.gen(function* () {
         return true;
       }),
     );
-    if (saved) yield* releaseAddressFromOthers(route);
+    if (saved && options?.claimsAddress === true) yield* releaseAddressFromOthers(route);
     return saved;
   });
 
@@ -632,7 +634,15 @@ export const make = Effect.gen(function* () {
             displacedId,
             Effect.gen(function* () {
               if ((yield* Ref.get(platformEnvironmentIds)).has(displacedId)) return;
-              const entry = (yield* SubscriptionRef.get(entries)).get(displacedId);
+              const current = yield* SubscriptionRef.get(entries);
+              const claimant = current.get(environmentId);
+              if (
+                claimant === undefined ||
+                !connectionRoutes(claimant).some((existing) => isAtSameAddress(existing, route))
+              ) {
+                return;
+              }
+              const entry = current.get(displacedId);
               if (entry === undefined) return;
               const routes = connectionRoutes(entry);
               const remaining = routes.filter((existing) => !isAtSameAddress(existing, route));
@@ -959,8 +969,21 @@ export const make = Effect.gen(function* () {
     return yield* withLeaseLock(environmentId, removeLocked(environmentId));
   });
 
-  const disconnectSsh = (environmentId: EnvironmentId, profile: SshConnectionProfile) =>
-    ssh.disconnect(profile.target).pipe(
+  /**
+   * The backend is shared per SSH host, so it keeps running while another switched-on environment
+   * is served through that host, such as the one that replaced this one.
+   */
+  const disconnectSsh = Effect.fn("EnvironmentRegistry.disconnectSsh")(function* (
+    environmentId: EnvironmentId,
+    profile: SshConnectionProfile,
+  ) {
+    for (const entry of (yield* SubscriptionRef.get(entries)).values()) {
+      if (entry.target.environmentId === environmentId || !entry.enabled) continue;
+      if (connectionRoutes(entry).some((route) => isRouteToSshHost(route, profile.target))) {
+        return;
+      }
+    }
+    yield* ssh.disconnect(profile.target).pipe(
       Effect.tapError((error) =>
         Effect.logWarning("Could not disconnect the managed SSH environment.", {
           environmentId,
@@ -969,6 +992,7 @@ export const make = Effect.gen(function* () {
       ),
       Effect.ignore,
     );
+  });
 
   // Plain HTTP routes are unusable from an HTTPS page, which blocks mixed content.
   const allowInsecureRoutes =
@@ -998,14 +1022,33 @@ export const make = Effect.gen(function* () {
           allowInsecure: allowInsecureRoutes,
         });
         if (routes === null) return Option.none<ConnectionCatalogEntry>();
-        const next = entryWithRoutes(entry, routes);
+        const savedIds = new Set(
+          connectionRoutes(entry).map((route) => connectionRouteId(route.target)),
+        );
+        const others = [...(yield* SubscriptionRef.get(entries)).values()].filter(
+          (other) => other.target.environmentId !== input.environmentId,
+        );
+        const learnable = routes.filter(
+          (route) =>
+            savedIds.has(connectionRouteId(route.target)) ||
+            !others.some((other) =>
+              connectionRoutes(other).some((existing) => isAtSameAddress(existing, route)),
+            ),
+        );
+        if (
+          learnable.length === savedIds.size &&
+          learnable.every((route, index) => route === connectionRoutes(entry)[index])
+        ) {
+          return Option.none<ConnectionCatalogEntry>();
+        }
+        const next = entryWithRoutes(entry, learnable);
         const previousProfiles = new Map(
           connectionRoutes(entry).map((route) => [
             connectionRouteId(route.target),
             Option.getOrNull(route.profile),
           ]),
         );
-        for (const route of routes) {
+        for (const route of learnable) {
           const profile = Option.getOrNull(route.profile);
           if (
             profile === null ||
