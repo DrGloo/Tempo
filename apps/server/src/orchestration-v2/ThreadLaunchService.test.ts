@@ -647,6 +647,32 @@ it.effect("an Auto launch runs its first message on the model the server routes 
   }).pipe(Effect.provide(harness.layer));
 });
 
+it.effect("an Auto launch whose preview instance is disabled starts on the routed one", () => {
+  const harness = makeHarness({
+    adapters: [adapter, claudeAdapter],
+    providers: autoProviders,
+    serverSettings: {
+      projectSettingsOverrides: {
+        [projectId]: { providerInstances: { [modelSelection.instanceId]: { enabled: false } } },
+      },
+    },
+  });
+  return Effect.gen(function* () {
+    const launches = yield* ThreadLaunch.ThreadLaunchService;
+    const launched = yield* launches.launch({
+      ...launchInput({
+        command: "command:auto-disabled",
+        thread: "thread:auto-disabled",
+        message: "Plan it",
+      }),
+      modelRouting: { mode: "auto" },
+    });
+    const run = launched.projection.runs[0];
+    assert.deepStrictEqual(run?.modelSelection, claudeModelSelection);
+    assert.equal(run?.routing?.role, "lead");
+  }).pipe(Effect.provide(harness.layer));
+});
+
 it.effect("a scheduled task in Auto keeps its routing and starts new threads in Auto", () => {
   const providers: Array<ServerProvider> = [...autoProviders];
   const harness = makeHarness({ adapters: [adapter, claudeAdapter], providers });
