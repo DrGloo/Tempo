@@ -1,5 +1,6 @@
 import {
   ModelCapabilities,
+  ModelTier,
   TrimmedNonEmptyString,
   type ProviderDriverKind,
 } from "@drgloo/contracts";
@@ -36,6 +37,8 @@ const ManifestProviderModel = Schema.Struct({
   status: ManifestModelStatus,
   /** ISO date or timestamp of the model's public release, as published by its provider. */
   releasedAt: Schema.optional(Schema.String),
+  /** Declared capability tier. Never derived from the slug or name. */
+  tier: Schema.optional(ModelTier),
   profile: Schema.optional(TrimmedNonEmptyString),
   adapter: Schema.optional(Schema.Unknown),
 });
@@ -130,6 +133,7 @@ export function resolveProviderCatalog(
       ...(entry.subProvider ? { subProvider: entry.subProvider } : {}),
       ...(entry.aliases ? { aliases: entry.aliases } : {}),
       ...(showNewBadge ? { badge: "new" as const } : {}),
+      ...(entry.tier ? { tier: entry.tier } : {}),
       status: entry.status,
       capabilities: profile?.capabilities ?? null,
       adapter: entry.adapter,

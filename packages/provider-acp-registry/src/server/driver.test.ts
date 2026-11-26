@@ -593,6 +593,42 @@ describe("acpRegistrySnapshotReadiness", () => {
     expect(snapshot.models[0]?.isDefault).toBe(true);
   });
 
+  it("leaves tier absent on the default and discovered models", () => {
+    // tier absent on purpose: ACP model lists carry no tier, so `example-mini` is not inferred as one.
+    const build = (models: ReadonlyArray<{ id: string; name: string; description: null }>) =>
+      buildCheckedAcpRegistrySnapshot({
+        ...identity,
+        settings: decodeSettings({ agentId: "test-agent" }),
+        checkedAt: "2026-08-13T10:00:00.000Z",
+        inspection: {
+          status: "ready",
+          agentId: "test-agent",
+          version: "1.0.0",
+          distribution: "uvx",
+        },
+        probe: {
+          probe: {
+            instanceId: identity.instanceId,
+            ready: true,
+            icon: null,
+            authMethods: [],
+            models,
+            currentModelId: null,
+            configOptions: [],
+            sessionManagement: noSessionManagement,
+          },
+          slashCommands: [],
+          skills: [],
+        },
+      }).models;
+
+    const fallback = build([]);
+    const discovered = build([{ id: "example-mini", name: "Example Mini", description: null }]);
+    expect(fallback.map((model) => model.slug)).toEqual(["default"]);
+    expect(discovered.map((model) => model.slug)).toContain("example-mini");
+    for (const model of [...fallback, ...discovered]) expect(model).not.toHaveProperty("tier");
+  });
+
   it.each(["registry", "local"] as const)(
     "reports failed authentication after successful %s inspection",
     (source) => {

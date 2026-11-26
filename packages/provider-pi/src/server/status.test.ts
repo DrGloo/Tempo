@@ -328,6 +328,23 @@ describe("PiProvider", () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
+  it.effect("leaves tier absent on every model", () =>
+    Effect.gen(function* () {
+      // tier absent on purpose: Pi's get_available_models reports no tier.
+      const spawner = yield* piDiscoverySpawner({
+        models: [{ provider: "demo", id: "fast-mini" }],
+      });
+      const snapshot = yield* checkPiProviderStatus(settings).pipe(
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+      );
+      assert.deepEqual(
+        snapshot.models.map((model) => model.slug),
+        ["default", "demo/fast-mini"],
+      );
+      for (const model of snapshot.models) assert.notProperty(model, "tier");
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
   it.effect("marks models that only load with Pi extensions as unusable for text generation", () =>
     Effect.gen(function* () {
       const spawner = yield* piDiscoverySpawner(
