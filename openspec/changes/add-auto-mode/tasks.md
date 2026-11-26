@@ -18,11 +18,11 @@
 - [x] 3.5 Implement the review rule (exclude the author's model when another candidate qualifies)
 - [x] 3.6 Build mocked provider fixtures: several providers, one provider, none, unauthenticated, exhausted, reset-in-past, no usage data, stale usage, unknown tier, sentinel-only models
 - [x] 3.7 Unit tests covering every scenario in `specs/auto-model-routing/spec.md`
-- [ ] 3.8 Lead routing: role `lead` uses no tier filter and the scarcity rule whatever the demand; delegated `deep` keeps the frontier minimum; fall back to `resolveProjectAutoModePolicy` when no policy is passed
-- [ ] 3.9 Extend `AutoRouteInput` and the filter: `supportedAdapterInstanceIds` replaces `supportedAdapterDrivers`; `runtimeMode`, `interactionMode` and `staleAfterMs` inputs; `providerModelPreferences` in the settings Pick; filter reasons `incompatible_version` (advisory `broken` only), `hidden`, `interaction_mode_unsupported`, `no_models`; reason codes `runtime_mode_reduced` and `all_providers_excluded`
-- [ ] 3.10 Extract `applicableUsageWindows(provider, model)` in `packages/shared/src/usageLimits.ts` and use it for both `exhaustedUsageWindow` and `deriveAutoRouteHeadroom`; score `probeFailed` reports from their windows
-- [ ] 3.11 Match the review author by driver and model slug; make `RoutingDecisionReroute.reason` a closed literal (`usage_limit`, `provider_unavailable`)
-- [ ] 3.12 Tests for the scenarios added to `specs/auto-model-routing/spec.md`
+- [x] 3.8 Lead routing: role `lead` uses no tier filter and the scarcity rule whatever the demand; delegated `deep` keeps the frontier minimum; fall back to `resolveProjectAutoModePolicy` when no policy is passed
+- [x] 3.9 Extend `AutoRouteInput` and the filter: `supportedAdapterInstanceIds` replaces `supportedAdapterDrivers`; `runtimeMode`, `interactionMode` and `staleAfterMs` inputs; `providerModelPreferences` in the settings Pick; filter reasons `incompatible_version` (advisory `broken` only), `hidden`, `interaction_mode_unsupported`, `runtime_mode_unsupported` (explicit runtime mode only), `no_models`; reason codes `runtime_mode_reduced` and `all_providers_excluded`
+- [x] 3.10 Extract `applicableUsageWindows(provider, model)` in `packages/shared/src/usageLimits.ts` and use it for both `exhaustedUsageWindow` and `deriveAutoRouteHeadroom`; score `probeFailed` reports from their windows
+- [x] 3.11 Match the review author by driver and model slug; make `RoutingDecisionReroute.reason` a closed literal (`usage_limit`, `provider_unavailable`)
+- [x] 3.12 Tests for the scenarios added to `specs/auto-model-routing/spec.md`
 
 ## 4. Thread routing flag
 
@@ -54,7 +54,7 @@
 - [x] 5.9 Server tests for `specs/auto-delegation/spec.md`: auto target, mixed target, manual refusal, review independence, cap, depth, reroute once, no restart after work, mode ceiling, restart recovery, stop
 - [ ] 5.11 Update the `OrchestratorMcpAutoTarget` description to list `options` and `environmentId` as exclusive; reject `target.auto` on `create_threads` and `tempo_thread_launch`, and `modelRouting` auto from subagent or `delegatedFrom` callers
 - [ ] 5.12 Drop `routing` from follow-up tasks in `recordSubagentFollowup`; keep a rerouted failed run out of usage-limit auto-resume
-- [ ] 5.13 Pass the delegated run's runtime mode (and the explicit `runtimeMode` as a filter) and interaction mode to the router
+- [x] 5.13 Pass the delegated run's runtime mode (and the explicit `runtimeMode` as a filter) and interaction mode to the router
 - [ ] 5.14 Server tests for the scenarios added to `specs/auto-delegation/spec.md`: parallel calls at the cap, fork cap, receipt retry, auto with `environmentId`/`options`, child `create_threads`, reroute across restart, cancel before reroute, worktree-prep failure, credential siblings, follow-up without routing
 
 ## 6. Web client
