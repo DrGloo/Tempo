@@ -23,8 +23,12 @@ import {
   legacyThreadPullRequestKey,
 } from "../sourceControl/threadPullRequests.ts";
 import {
+  ORCHESTRATION_V2_AUTO_ROUTING_BLOCKED_FAILURE_CODE,
   ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE,
+  type AutoRouteBlockedResult,
   type ChatAttachment,
+  type ModelRouting,
+  type RoutingDecision,
   CommandId,
   type GuestMessageId,
   isCompactionCommandMessage,
@@ -209,6 +213,7 @@ import { ProviderSessionManagerV2 } from "./ProviderSessionManager.ts";
 import { ProviderSwitchServiceV2 } from "./ProviderSwitchService.ts";
 import { isAutomaticCompletionRun, queuedRunsInDeliveryOrder } from "./QueuedRunOrder.ts";
 import { isRuntimePolicyAboveCeilingError, RuntimePolicyV2 } from "./RuntimePolicy.ts";
+import * as AutoRouter from "./AutoRouter.ts";
 import {
   endOrphanedNativeSubagent,
   endRunlessRootTurns,
@@ -849,6 +854,23 @@ function metadataUpdateContinuation(
 
 // A later command for the first message would leave the new thread committed with no run,
 // and every client would show it idle until that command landed.
+function sameModelRouting(
+  left: ModelRouting | null | undefined,
+  right: ModelRouting | null | undefined,
+): boolean {
+  return (left ?? null) === null
+    ? (right ?? null) === null
+    : (right ?? null) !== null && left?.mode === right?.mode && left?.policy === right?.policy;
+}
+
+/** The English fallback; clients render the per-provider reasons from `run.routingBlocked`. */
+function autoRoutingBlockedMessage(blocked: AutoRouteBlockedResult): string {
+  const providers = [...new Set(blocked.filtered.map((entry) => entry.providerInstanceId))];
+  return providers.length === 0
+    ? "Auto found no connected provider to run this message. Connect a provider or pick a model."
+    : `Auto found no usable model among ${providers.join(", ")}. Pick a model, or try again when a provider has room.`;
+}
+
 function threadCreateInitialMessage(
   command: Extract<OrchestrationV2Command, { readonly type: "thread.create" }>,
 ): Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }> | undefined {
@@ -1691,6 +1713,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const providerSessions = yield* ProviderSessionManagerV2;
   const providerSwitchService = yield* ProviderSwitchServiceV2;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
+  const autoRouter = yield* AutoRouter.AutoRouter;
   const runtimePolicy = yield* RuntimePolicyV2;
   const threadForkService = yield* ThreadForkServiceV2;
   const threadDispatch = yield* ThreadCommandExecutor.ThreadCommandExecutor;
@@ -7305,6 +7328,127 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     return thread;
   });
 
+  // A blocked Auto dispatch keeps the message and explains the block on a run that never starts.
+  const dispatchAutoRoutingBlocked = Effect.fn("Orchestrator.dispatchAutoRoutingBlocked")(
+    function* (input: {
+      readonly command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>;
+      readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
+      readonly projection: OrchestrationV2ThreadProjection;
+      readonly modelSelection: ModelSelection;
+      readonly blocked: AutoRouteBlockedResult;
+    }) {
+      const { command, projection, modelSelection } = input;
+      const now = yield* DateTime.now;
+      const ordinal = nextRunOrdinal(projection);
+      const runId = idAllocator.derive.run({ threadId: command.threadId, ordinal });
+      const emitEvent = emit(input.events, command);
+      const scope = {
+        threadId: command.threadId,
+        runId,
+        providerInstanceId: modelSelection.instanceId,
+        occurredAt: now,
+      };
+      const author = {
+        createdBy: command.createdBy,
+        creationSource: command.creationSource,
+        ...(command.scheduledTaskId === undefined
+          ? {}
+          : { scheduledTaskId: command.scheduledTaskId }),
+        ...(command.senderThreadId === undefined ? {} : { senderThreadId: command.senderThreadId }),
+        ...(command.linkedSender === undefined ? {} : { linkedSender: command.linkedSender }),
+      };
+      const itemBase = {
+        threadId: command.threadId,
+        runId,
+        nodeId: null,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        title: null,
+        startedAt: now,
+        completedAt: now,
+        updatedAt: now,
+      };
+      const userOrdinal = yield* nextTurnItemOrdinal(projection);
+      yield* emitEvent({
+        ...scope,
+        type: "run.created",
+        payload: {
+          id: runId,
+          threadId: command.threadId,
+          ordinal,
+          providerInstanceId: modelSelection.instanceId,
+          modelSelection,
+          providerThreadId: null,
+          userMessageId: command.messageId,
+          rootNodeId: null,
+          activeAttemptId: null,
+          status: "failed",
+          queuePosition: null,
+          requestedAt: now,
+          startedAt: null,
+          completedAt: now,
+          checkpointId: null,
+          contextHandoffId: null,
+          routingBlocked: input.blocked,
+        },
+      });
+      yield* emitEvent({
+        ...scope,
+        type: "message.updated",
+        payload: {
+          ...author,
+          id: command.messageId,
+          threadId: command.threadId,
+          runId,
+          nodeId: null,
+          role: "user",
+          text: command.text,
+          ...(command.context ? { context: command.context } : {}),
+          attachments: command.attachments,
+          streaming: false,
+          createdAt: now,
+          updatedAt: now,
+        },
+      });
+      yield* emitEvent({
+        ...scope,
+        type: "turn-item.updated",
+        payload: {
+          ...author,
+          ...itemBase,
+          id: idAllocator.derive.userTurnItem({ messageId: command.messageId }),
+          ordinal: userOrdinal,
+          status: "completed",
+          type: "user_message",
+          messageId: command.messageId,
+          inputIntent: "turn_start",
+          text: command.text,
+          ...(command.context ? { context: command.context } : {}),
+          attachments: command.attachments,
+        },
+      });
+      yield* emitEvent({
+        ...scope,
+        type: "turn-item.updated",
+        payload: {
+          ...itemBase,
+          id: idAllocator.derive.runSignalTurnItem({ runId, signal: "auto-routing-blocked" }),
+          ordinal: userOrdinal + 1,
+          status: "failed",
+          type: "error",
+          failure: {
+            class: "provider_error",
+            code: ORCHESTRATION_V2_AUTO_ROUTING_BLOCKED_FAILURE_CODE,
+            message: autoRoutingBlockedMessage(input.blocked),
+            retryable: false,
+          },
+        },
+      });
+    },
+  );
+
   const dispatchMessage = Effect.fn("Orchestrator.dispatchMessage")(function* (
     command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
@@ -7642,7 +7786,56 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ]);
       projection = applyToProjection(projection, event);
     }
+    if (
+      command.modelRouting !== undefined &&
+      !sameModelRouting(command.modelRouting, projection.thread.modelRouting)
+    ) {
+      const now = yield* DateTime.now;
+      const { modelRouting: _previous, ...manual } = projection.thread;
+      const event = yield* emit(
+        events,
+        command,
+      )({
+        type: "thread.model-routing-updated",
+        threadId: command.threadId,
+        providerInstanceId: projection.thread.providerInstanceId,
+        occurredAt: now,
+        payload:
+          command.modelRouting === null
+            ? { ...manual, updatedAt: now }
+            : { ...manual, modelRouting: command.modelRouting, updatedAt: now },
+      });
+      projection = applyToProjection(projection, event);
+    }
     let modelSelection = command.modelSelection ?? projection.thread.modelSelection;
+    // Auto picks the lead model once, before the thread's first provider session. Later turns,
+    // and a thread put in Auto after it ran, keep the model the thread already holds.
+    let routing: { readonly routing: RoutingDecision } | undefined;
+    if (projection.thread.modelRouting !== undefined && projection.providerThreads.length === 0) {
+      const routed = yield* autoRouter
+        .routeLead({
+          projectId: projection.thread.projectId,
+          modelRouting: projection.thread.modelRouting,
+        })
+        .pipe(mapDispatchError(command));
+      if (routed.status === "blocked") {
+        yield* dispatchAutoRoutingBlocked({
+          command,
+          events,
+          projection,
+          modelSelection,
+          blocked: routed,
+        });
+        return;
+      }
+      if (
+        modelSelection.instanceId !== routed.selection.instanceId ||
+        modelSelection.model !== routed.selection.model
+      ) {
+        modelSelection = routed.selection;
+      }
+      routing = { routing: routed.decision };
+    }
     // Native goal commands must not steer an existing turn.
     const parsedGoalCommand = parseGoalCommand(command);
     const goalCommand =
@@ -8342,6 +8535,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...(continuedTaskId === undefined ? {} : { delegatedTaskId: continuedTaskId }),
         ...(freshContext ? { freshContext: true } : {}),
         ...output,
+        ...routing,
       };
       const attempt: OrchestrationV2RunAttempt = {
         id: attemptId,
@@ -8769,6 +8963,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...wakeWorkStartedAt(projection, command),
         ...(freshContext ? { freshContext: true } : {}),
         ...output,
+        ...routing,
       };
       const attempt: OrchestrationV2RunAttempt = {
         id: attemptId,
@@ -17607,6 +17802,7 @@ export const layer: Layer.Layer<
   | ProjectionStoreV2
   | RuntimePolicyV2
   | ServerSettings.ServerSettingsService
+  | AutoRouter.AutoRouter
   | TaskFolderStore.TaskFolderStore
   | ThreadForkServiceV2
 > = Layer.effect(OrchestratorV2, makeOrchestrator()).pipe(
