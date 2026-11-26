@@ -103,3 +103,17 @@ export function providerSectionIsCollapsed(input: {
   }
   return input.defaultExpanded ? input.hasExpansionOverride : !input.hasExpansionOverride;
 }
+
+/**
+ * Whether the picker shows Auto as the choice, and whether it hides effort and options: Auto
+ * has none until it has routed the thread to a model.
+ */
+export function autoPickerState(input: {
+  readonly autoSelected: boolean;
+  readonly autoResolved: boolean;
+  readonly pendingAuto: boolean;
+  readonly hasPendingModel: boolean;
+}): { readonly autoDisplayed: boolean; readonly hidesOptions: boolean } {
+  const autoDisplayed = input.pendingAuto || (input.autoSelected && !input.hasPendingModel);
+  return { autoDisplayed, hidesOptions: autoDisplayed && !input.autoResolved };
+}
