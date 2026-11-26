@@ -1,16 +1,21 @@
 import {
+  ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE,
   type AutoRouteModelRef,
   type AutoRouteResult,
   type AutoRoutingDemand,
   type AutoRoutingRole,
   type ModelTier,
   type OrchestrationV2AppThread,
+  type OrchestrationV2Run,
   type OrchestrationV2Subagent,
+  type OrchestrationV2TurnItem,
   type ProviderInstanceId,
   type ProviderInteractionMode,
+  type RoutingDecisionRerouteReason,
   type RuntimeMode,
   type ServerProvider,
 } from "@drgloo/contracts";
+import { latestRootProviderFailureItem } from "@drgloo/shared/orchestrationV2ThreadError";
 
 import type { AutoRouteRequest } from "./AutoRouter.ts";
 
@@ -18,18 +23,20 @@ export const isAutoThread = (thread: Pick<OrchestrationV2AppThread, "modelRoutin
   thread.modelRouting?.mode === "auto";
 
 const ACTIVE_TASK_STATUSES: ReadonlySet<OrchestrationV2Subagent["status"]> = new Set([
-  "idle",
   "pending",
   "running",
   "waiting",
 ]);
 
-/** Delegated tasks that still hold one of the thread's Auto slots. */
+/** Delegated tasks, local or remote, that hold one of the thread's Auto slots. */
 export const runningDelegatedTaskCount = (
   subagents: ReadonlyArray<Pick<OrchestrationV2Subagent, "origin" | "status">>,
 ) =>
   subagents.filter((task) => task.origin === "app_owned" && ACTIVE_TASK_STATUSES.has(task.status))
     .length;
+
+export const autoTeamFullMessage = (running: number) =>
+  `${running} delegated tasks are already running, the most this Auto thread runs at once. Nothing was started. Continue when a running task's completion wakes this thread, then delegate again.`;
 
 /** The router request for a delegated task of an Auto thread; the thread's own model counts as the parent's. */
 export function delegatedRouteRequest(input: {
@@ -98,4 +105,74 @@ export function availableAutoTiers(
     }
   }
   return TIER_ORDER.filter((tier) => tiers.has(tier));
+}
+
+// True for what a run that did no work may hold: the task prompt, its failure and bookkeeping.
+// Anything else is work a restart could repeat, so a task that has it never reroutes.
+const ITEM_BEFORE_WORK: Record<OrchestrationV2TurnItem["type"], boolean> = {
+  user_message: true,
+  reasoning: true,
+  system_notice: true,
+  checkpoint: true,
+  handoff: true,
+  error: true,
+  notification: false,
+  assistant_message: false,
+  proposed_plan: false,
+  todo_list: false,
+  user_input_request: false,
+  file_change: false,
+  command_execution: false,
+  file_search: false,
+  web_search: false,
+  approval_request: false,
+  run_interrupt_request: false,
+  run_interrupt_result: false,
+  compaction: false,
+  fork: false,
+  thread_created: false,
+  subagent: false,
+  dynamic_tool: false,
+  secret_request: false,
+  link_request: false,
+  feedback_request: false,
+};
+
+/** The items `autoRerouteReason` reads: every kind of work, and the failure. */
+export const AUTO_REROUTE_TURN_ITEM_TYPES = [
+  ...Object.entries(ITEM_BEFORE_WORK).flatMap(([type, beforeWork]) =>
+    beforeWork ? [] : [type as OrchestrationV2TurnItem["type"]],
+  ),
+  "error" as const,
+];
+
+/**
+ * Why a failed task run may start again on another model, or undefined when it may not: the
+ * provider could not take it (not the task's own fault, not its workspace), and it did no work.
+ */
+export function autoRerouteReason(
+  run: OrchestrationV2Run,
+  turnItems: ReadonlyArray<OrchestrationV2TurnItem>,
+): RoutingDecisionRerouteReason | undefined {
+  const failureItem = latestRootProviderFailureItem(run, turnItems);
+  if (
+    failureItem === null ||
+    failureItem.failure.code === ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE ||
+    turnItems.some(
+      (item) =>
+        item.runId === run.id &&
+        item.id !== failureItem.id &&
+        (item.type === "error" || !ITEM_BEFORE_WORK[item.type]),
+    )
+  )
+    return undefined;
+  switch (failureItem.failure.class) {
+    case "usage_limit":
+      return "usage_limit";
+    case "provider_error":
+    case "transport_error":
+      return "provider_unavailable";
+    default:
+      return undefined;
+  }
 }
