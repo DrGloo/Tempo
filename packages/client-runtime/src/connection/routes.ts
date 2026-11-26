@@ -176,6 +176,34 @@ export function findRouteToSameAddress(
   return key === null ? undefined : routes.find((existing) => routeAddressKey(existing) === key);
 }
 
+export function isAtSameAddress(left: ConnectionRoute, right: ConnectionRoute): boolean {
+  const key = routeAddressKey(left);
+  return key !== null && key === routeAddressKey(right);
+}
+
+/**
+ * A switched-off environment whose every route is an address another saved environment now
+ * answers at: pairing that one there displaced it.
+ */
+export function isDisplacedEnvironment(
+  entry: ConnectionCatalogEntry,
+  entries: Iterable<ConnectionCatalogEntry>,
+): boolean {
+  if (entry.enabled) return false;
+  const taken = new Set<string>();
+  for (const other of entries) {
+    if (other.target.environmentId === entry.target.environmentId) continue;
+    for (const route of connectionRoutes(other)) {
+      const key = routeAddressKey(route);
+      if (key !== null) taken.add(key);
+    }
+  }
+  return connectionRoutes(entry).every((route) => {
+    const key = routeAddressKey(route);
+    return key !== null && taken.has(key);
+  });
+}
+
 function routeAddressKey(route: ConnectionRoute): string | null {
   const profile = Option.getOrNull(route.profile);
   switch (profile?._tag) {
