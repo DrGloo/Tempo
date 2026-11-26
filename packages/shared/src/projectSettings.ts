@@ -175,6 +175,10 @@ function resolveProjectOverrides(
   if (sources.defaultModelSelection === "project" && sources.defaultModelRouting !== "project") {
     effective.defaultModelRouting = null;
   }
+  if (sources.defaultModelSelection === "project" || sources.defaultModelRouting === "project") {
+    sources.defaultModelSelection = "project";
+    sources.defaultModelRouting = "project";
+  }
   const textGeneration = effective.textGenerationModelSelection as ModelSelection;
   if (!resolveTextGenerationSelectionEnabled(settings, projectId, textGeneration.instanceId)) {
     const fallback = fallbackTextGenerationModelSelection(

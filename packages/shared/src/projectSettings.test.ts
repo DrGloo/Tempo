@@ -528,6 +528,26 @@ describe("resolveNewThreadDefaults", () => {
     );
   });
 
+  it("reports a project that sets either the model or Auto as overriding both", () => {
+    const sourcesFor = (override: Record<string, unknown>) =>
+      resolveProjectSettings(
+        applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
+          defaultModelRouting: auto,
+          projectSettingsOverrides: { [projectId]: override },
+        }),
+        projectId,
+      ).sources;
+    for (const override of [
+      { defaultModelSelection: claudeModel },
+      { defaultModelRouting: null },
+    ]) {
+      expect(sourcesFor(override)).toMatchObject({
+        defaultModelSelection: "project",
+        defaultModelRouting: "project",
+      });
+    }
+  });
+
   it("treats a project routing of null as manual on the inherited model", () => {
     const resolved = resolve({
       defaultModelSelection: claudeModel,
