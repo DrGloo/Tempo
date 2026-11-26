@@ -136,3 +136,55 @@ describe("limitRecoveryCommand resume", () => {
     assert.equal(limitRecoveryCommand(thread, true, resetMs + marginMs)?.type, "message.dispatch");
   });
 });
+
+describe("limitRecoveryCommand after a refused resume", () => {
+  const previousRunId = RunId.make("run:previous");
+  // The resumed run failed an hour ago, reporting the reset the resume was sent after.
+  const refused = (
+    recovery: Partial<
+      NonNullable<ProjectionStore.ProjectionLimitRecoveryCandidate["limitRecovery"]>
+    >,
+    continuation: RunId | null = previousRunId,
+  ): ProjectionStore.ProjectionLimitRecoveryCandidate => {
+    const failed = failedThread(HOUR_MS, 2 * HOUR_MS);
+    return {
+      ...failed,
+      latestRunUsageLimitContinuationOfRunId: continuation ?? undefined,
+      limitRecovery: {
+        runId: previousRunId,
+        resetAt: failed.usageLimitResetAt!,
+        autoResume: true,
+        ...recovery,
+      },
+    };
+  };
+
+  it("arms a retry of an auto-resume continuation", () => {
+    assert.equal(limitRecoveryCommand(refused({}), true, nowMs)?.type, "thread.metadata.update");
+    assert.isNull(limitRecoveryCommand(refused({}), false, nowMs, true));
+  });
+
+  it("does not retry a run the user started, a cancelled resume, or the last attempt", () => {
+    assert.isNull(limitRecoveryCommand(refused({}, null), true, nowMs));
+    assert.isNull(limitRecoveryCommand(refused({ autoResume: false }), true, nowMs));
+    const attempts = ProjectionStore.USAGE_LIMIT_RETRY_DELAYS_MS.length;
+    const last = { attempt: attempts, at: DateTime.formatIso(DateTime.makeUnsafe(nowMs)) };
+    assert.isNull(limitRecoveryCommand(refused({ retry: last }), true, nowMs));
+  });
+
+  it("resumes an armed retry at its retry time", () => {
+    const failed = failedThread(HOUR_MS, 2 * HOUR_MS);
+    const at = nowMs + 60_000;
+    const thread: ProjectionStore.ProjectionLimitRecoveryCandidate = {
+      ...failed,
+      limitRecovery: {
+        runId: failed.latestRunId!,
+        resetAt: failed.usageLimitResetAt!,
+        autoResume: true,
+        retry: { attempt: 1, at: DateTime.formatIso(DateTime.makeUnsafe(at)) },
+      },
+    };
+    assert.isNull(limitRecoveryCommand(thread, true, at - 1));
+    assert.equal(limitRecoveryCommand(thread, true, at)?.type, "message.dispatch");
+  });
+});
