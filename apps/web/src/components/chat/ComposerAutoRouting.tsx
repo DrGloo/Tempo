@@ -8,6 +8,7 @@ import { RouteIcon } from "lucide-react";
 
 import { m, type MessageResolver } from "../../i18n/messages";
 import { providerClients } from "../settings/providerDriverMeta";
+import { Button } from "../ui/button";
 import { ComposerBanner } from "./ComposerBanner";
 import type { ComposerBannerStackItem } from "./ComposerBannerStack";
 
@@ -50,18 +51,24 @@ export function autoRoutingBlockedBannerItem(
   {
     blocked,
     providers,
+    onChooseModel,
+    onOpenProviderSettings,
     onDismiss,
   }: {
     readonly blocked: AutoRouteBlockedResult;
     readonly providers: ReadonlyArray<
       Pick<ServerProvider, "instanceId" | "displayName" | "driver">
     >;
+    /** Opens the model picker; picking a model there leaves Auto. */
+    readonly onChooseModel: () => void;
+    readonly onOpenProviderSettings: (instanceId: ProviderInstanceId) => void;
     readonly onDismiss: () => void;
   },
   resolve: MessageResolver = m,
 ): ComposerBannerStackItem {
   const [reason] = blocked.reasons;
   const rows = autoRoutingBlockedProviderRows(blocked, providers, resolve);
+  const [firstRow] = rows;
   return {
     id: "auto-routing-blocked",
     variant: "warning",
@@ -70,6 +77,18 @@ export function autoRoutingBlockedBannerItem(
     description: reason
       ? resolve(AUTO_ROUTING_REASON_COPY[reason])
       : resolve(msg("No model is currently usable")),
+    actions: (
+      <>
+        <Button size="xs" variant="ghost" onClick={onChooseModel}>
+          {resolve(msg("Choose a model"))}
+        </Button>
+        {firstRow ? (
+          <Button size="xs" variant="ghost" onClick={() => onOpenProviderSettings(firstRow.instanceId)}>
+            {resolve(msg("Provider settings"))}
+          </Button>
+        ) : null}
+      </>
+    ),
     dismissLabel: resolve(msg("Dismiss Auto notice")),
     onDismiss,
     ...(rows.length > 0

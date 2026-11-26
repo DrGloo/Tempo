@@ -292,9 +292,11 @@ export function ComposerModelPicker({
     options?: { focusComposer?: boolean },
   ) => void;
 }) {
-  const { instanceEntries, modelOptionsByInstance } = pickerProps;
+  const { instanceEntries, modelOptionsByInstance, auto } = pickerProps;
   const toggleModel = (instanceId: ProviderInstanceId, model: string) => {
-    const current = multipleModelSelections ?? [selectedModelSelection];
+    // Auto is never one of several models, so adding to it picks just that model.
+    const current =
+      multipleModelSelections ?? (auto?.selected ? [] : [selectedModelSelection]);
     const matchesModel = (selection: ModelSelection) => {
       if (selection.instanceId !== instanceId) return false;
       const entry = instanceEntries.find((entry) => entry.instanceId === selection.instanceId);
@@ -328,6 +330,17 @@ export function ComposerModelPicker({
               ? { selectedModels: multipleModelSelections }
               : {}),
             onToggleModel: toggleModel,
+          }
+        : {})}
+      {...(auto
+        ? {
+            auto: {
+              ...auto,
+              onSelect: () => {
+                onMultipleModelSelectionsChange(null);
+                auto.onSelect();
+              },
+            },
           }
         : {})}
       onInstanceModelChange={(instanceId, model) => {

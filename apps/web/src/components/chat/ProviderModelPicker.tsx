@@ -85,6 +85,24 @@ function lockBackgroundScroll(popup: HTMLElement | null) {
   };
 }
 
+export interface ModelPickerAuto {
+  readonly selected: boolean;
+  /** The model Auto runs on, or on a new thread would pick now; null when nothing can run. */
+  readonly model: { readonly instanceId: ProviderInstanceId; readonly model: string } | null;
+  /** Set once the thread ran on its routed model; until then effort and options stay hidden. */
+  readonly resolved?: boolean;
+  /** Provider snapshots have not arrived, so Auto names no model and no failure yet. */
+  readonly loading?: boolean;
+  readonly disabledReason?: string | null;
+  readonly onSelect: () => void;
+}
+
+/** A provider-side router such as Cursor's "Auto" is named with its provider beside Tempo's Auto. */
+function autoModelLabel(name: string, slug: string, providerName: string | undefined): string {
+  const isRouterModel = slug.toLowerCase() === "auto" || name.trim().toLowerCase() === "auto";
+  return isRouterModel && providerName ? `${providerName} ${name}` : name;
+}
+
 /** What a docked effort column needs from its picker: the model it serves. */
 export const DockedPickerContext = createContext<{ modelLabel: string }>({ modelLabel: "" });
 
@@ -129,12 +147,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   effortColumn?: ReactNode;
   footer?: ReactNode;
   /** Offers Auto in the list. Picking a model afterwards is the caller's cue to leave Auto. */
-  auto?: {
-    readonly selected: boolean;
-    /** The model Auto runs on, or on a new thread would pick now; null when nothing can run. */
-    readonly model: { readonly instanceId: ProviderInstanceId; readonly model: string } | null;
-    readonly onSelect: () => void;
-  };
+  auto?: ModelPickerAuto;
 }) {
   const composerFloatingLayerProps = useComposerMenuProps();
   const [uncontrolledIsMenuOpen, setUncontrolledIsMenuOpen] = useState(false);
@@ -201,15 +214,35 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
       model: pick.model,
       options: props.modelOptionsByInstance.get(pick.instanceId) ?? [],
     });
+    const providerName = entry?.displayName;
     return {
       entry: entry ?? null,
-      shortName: model ? getTriggerDisplayModelName(model, entry?.driverKind) : pick.model,
-      fullName: model ? getDisplayModelName(model) : pick.model,
+      shortName: autoModelLabel(
+        model ? getTriggerDisplayModelName(model, entry?.driverKind) : pick.model,
+        pick.model,
+        providerName,
+      ),
+      fullName: autoModelLabel(
+        model ? getDisplayModelName(model) : pick.model,
+        pick.model,
+        providerName,
+      ),
     };
   })();
+  const autoUnresolved = autoSelected && props.auto?.resolved !== true;
+  const triggerDetail = autoUnresolved ? null : props.triggerDetail;
+  const triggerShortcuts = autoUnresolved
+    ? props.triggerShortcuts
+        ?.split(" ")
+        .filter((command) => command !== "composer.effort")
+        .join(" ") || undefined
+    : props.triggerShortcuts;
   const autoTriggerLabel = autoSelected
     ? autoModel
-      ? gt("Auto · {model}", { model: autoModel.shortName })
+      ? gt("Auto · {model}", {
+          model: autoModel.shortName,
+          $context: "Tempo's Auto model choice and the model it runs on",
+        })
       : gt("Auto", { $context: "model picker choice that lets Tempo pick the model" })
     : null;
   const triggerEntry = autoSelected ? (autoModel?.entry ?? null) : activeEntry;
@@ -305,12 +338,15 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
     : undefined;
   const autoTooltipLabel = autoSelected
     ? autoModel
-      ? gt("Auto · {model}", { model: autoModel.fullName })
+      ? gt("Auto · {model}", {
+          model: autoModel.fullName,
+          $context: "Tempo's Auto model choice and the model it runs on",
+        })
       : autoTriggerLabel
     : null;
   const triggerTooltipContent = [
     props.triggerLabel ?? allModelNames ?? autoTooltipLabel ?? triggerLabel,
-    props.triggerDetail,
+    triggerDetail,
     shortcutLabel,
   ]
     .filter(Boolean)
@@ -359,8 +395,12 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
         ? {
             auto: {
               selected: autoSelected,
-              detail: autoModel?.fullName ?? gt("No model can run right now"),
-              disabledReason: props.disabled ? gt("Model picker is disabled") : null,
+              detail:
+                autoModel?.fullName ??
+                (props.auto.loading ? null : gt("No model can run right now")),
+              disabledReason: props.disabled
+                ? gt("Model picker is disabled")
+                : (props.auto.disabledReason ?? null),
               onSelect: () => {
                 if (props.disabled) return;
                 props.auto?.onSelect();
@@ -407,13 +447,13 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
                 allModelNames ??
                 autoTooltipLabel ??
                 triggerLabel,
-              props.triggerDetail,
+              triggerDetail,
             ]
               .filter(Boolean)
               .join(", ")}
             size={size}
             data-chat-provider-model-picker="true"
-            data-composer-shortcut={props.triggerShortcuts}
+            data-composer-shortcut={triggerShortcuts}
             onClick={(event) => {
               if (!isMenuOpen || !docked) return;
               const target = takeOpenTarget(triggerRef.current);
@@ -494,7 +534,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
               <TooltipPopup side="top">{triggerTooltipContent}</TooltipPopup>
             </Tooltip>
           )}
-          {props.triggerSuffix}
+          {autoUnresolved ? null : props.triggerSuffix}
           {selectedModel?.isUnavailable &&
           !selectedEntries &&
           !autoSelected &&
@@ -526,13 +566,15 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
         padding="none"
         touchBackdrop
       >
-        {props.effortColumn ? (
+        {docked ? (
           <DockedPickerContext value={{ modelLabel: triggerTitle }}>
             <div className="flex max-h-(--available-height) flex-col">
               {/* One fixed height, so a model with more options never resizes the popup. Short
                   windows shrink it and keep the footer. */}
               <div className="flex h-86.5 min-h-0 max-sm:h-auto max-sm:flex-col">
                 {picker}
+                {/* An unresolved Auto pick has no model yet, so it has no levels to show. */}
+                {props.effortColumn && !autoUnresolved ? (
                 <div
                   data-model-picker-effort
                   className="flex min-h-0 w-48 flex-col sm:shrink-0 border-l border-border/70 bg-muted/40 max-sm:h-64 max-sm:w-full max-sm:border-t max-sm:border-l-0"
@@ -546,6 +588,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
                 >
                   {props.effortColumn}
                 </div>
+                ) : null}
               </div>
               {props.footer}
             </div>
