@@ -1272,6 +1272,10 @@ function buildRemoteLogTailScript(stateKey: string): string {
   });
 }
 
+// sshd deletes a forwarded agent socket when its session ends, and the detached server
+// would keep pointing at it. Without forwarding the server sees only the host's own agent.
+const NO_AGENT_FORWARDING_ARGS = ["-o", "ForwardAgent=no"];
+
 // Shells known to take `-l -c` with a POSIX-style `exec` read their own login
 // profiles first; any other shell (csh, pwsh, ...) keeps the plain `sh -l` launch.
 const remoteLoginShellArgs = (args = "") => [
@@ -1302,6 +1306,7 @@ export const launchOrReuseRemoteServer = Effect.fn("ssh/tunnel.launchOrReuseRemo
       stateKey,
     });
     const result = yield* runSshCommand(target, {
+      preHostArgs: NO_AGENT_FORWARDING_ARGS,
       remoteCommandArgs: remoteLoginShellArgs(launchArgs),
       stdin: buildRemoteLaunchScript(runner),
       timeoutMs: isNodeScriptRunner(runner)
@@ -1363,6 +1368,7 @@ export const issueRemotePairingToken = Effect.fn("ssh/tunnel.issueRemotePairingT
     stateKey,
   });
   const result = yield* runSshCommand(target, {
+    preHostArgs: NO_AGENT_FORWARDING_ARGS,
     remoteCommandArgs: remoteLoginShellArgs(),
     stdin: buildRemotePairingScript(stateKey, runner),
     ...(isNodeScriptRunner(runner) ? {} : { timeoutMs: REMOTE_ARCHIVE_LAUNCH_TIMEOUT_MS }),
@@ -1416,6 +1422,7 @@ const stopRemoteServer = Effect.fn("ssh/tunnel.stopRemoteServer")(function* (
     stateKey,
   });
   yield* runSshCommand(target, {
+    preHostArgs: NO_AGENT_FORWARDING_ARGS,
     remoteCommandArgs: ["sh", "-s"],
     stdin: buildRemoteStopScript(stateKey, validLauncherId(launcherId)),
     ...(input?.authSecret === undefined ? {} : { authSecret: input.authSecret }),
@@ -1437,6 +1444,7 @@ const readRemoteServerLogTail = Effect.fn("ssh/tunnel.readRemoteServerLogTail")(
   ChildProcessSpawner.ChildProcessSpawner | Digest.Digest | FileSystem.FileSystem | Path.Path
 > {
   const result = yield* runSshCommand(target, {
+    preHostArgs: NO_AGENT_FORWARDING_ARGS,
     remoteCommandArgs: ["sh", "-s"],
     stdin: buildRemoteLogTailScript(yield* remoteStateKey(target)),
     timeoutMs: 10_000,
