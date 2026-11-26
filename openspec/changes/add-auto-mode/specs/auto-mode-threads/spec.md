@@ -35,7 +35,7 @@ A thread in Auto SHALL store a routing flag alongside a concrete provider instan
 
 ### Requirement: The lead is routed once, when a new Auto thread is created or first dispatched
 
-The server SHALL route the lead only for an Auto thread that has no prior run, is not a fork or side chat, and is not a subagent. Routing SHALL happen in `ThreadLaunchService` and in `thread.create` or the first `message.dispatch`, before the provider-enabled check and before runtime-mode clamping, so both run against the routed selection. The `modelSelection` a client or agent sends for an unresolved Auto thread is only a preview and SHALL be replaced. The routed selection SHALL carry the routed model's default options. Every later dispatch, including restart continuations, usage-limit resumes, completion wakes, compaction and scheduled reuse of an existing thread, SHALL use the thread's current model.
+The server SHALL route the lead only for an Auto thread that has no prior run and is not a subagent; a fork or side chat is routed only when its source has never run either (only blocked runs and no provider thread), and otherwise keeps the source's model. Routing SHALL happen in `ThreadLaunchService` and in `thread.create` or the first `message.dispatch`, before the provider-enabled check and before runtime-mode clamping, so both run against the routed selection. The `modelSelection` a client or agent sends for an unresolved Auto thread is only a preview and SHALL be replaced. The routed selection SHALL carry the routed model's default options. Every later dispatch, including restart continuations, usage-limit resumes, completion wakes, compaction and scheduled reuse of an existing thread, SHALL use the thread's current model.
 
 #### Scenario: Preview instance is disabled
 
@@ -71,6 +71,11 @@ When routing the lead returns blocked, the server SHALL first refresh once each 
 - **WHEN** `tempo_thread_launch` or `create_threads` requests an Auto thread with a first message and routing is blocked
 - **THEN** the result reports the blocked state and lists the blockers by reason code
 
+#### Scenario: Blocked launch asked for a worktree
+
+- **WHEN** a launch that asks for a new worktree (`tempo_thread_launch`, `create_threads` or a new-thread draft) is blocked
+- **THEN** the thread's worktree is still prepared, and the send that later routes starts in it rather than in the shared checkout
+
 #### Scenario: Provider not yet probed
 
 - **WHEN** a first Auto dispatch runs before an otherwise usable provider's first probe completes
@@ -97,7 +102,7 @@ Clients MAY preview the router's choice, and the server SHALL resolve the model 
 
 ### Requirement: Leaving Auto is always possible and keeps the current model
 
-A user SHALL be able to switch a thread from Auto to a manually chosen model at any time, and back. Leaving Auto SHALL keep the thread on the model it was last resolved to until the user picks another. `thread.model-selection.set` that changes the instance or model, and `provider.switch`, SHALL clear `modelRouting` in the same event, whichever client or tool sent them. A selection change that keeps the instance and model and changes only options SHALL keep Auto. Server-internal Auto resolution and reroute writes SHALL NOT clear it.
+A user SHALL be able to switch a thread from Auto to a manually chosen model at any time, and back. Leaving Auto SHALL keep the thread on the model it was last resolved to until the user picks another. `thread.model-selection.set` that changes the instance or model, and `provider.switch`, SHALL clear `modelRouting` in the same event, whichever client or tool sent them. A `message.dispatch` on an Auto thread that has already run (a routed run or a provider thread) whose `modelSelection` changes the instance or model SHALL clear `modelRouting` in the same command and run on that selection, even without `modelRouting: null`; only before the thread has run is a dispatch's selection treated as a preview. A selection change that keeps the instance and model and changes only options SHALL keep Auto. Server-internal Auto resolution and reroute writes SHALL NOT clear it.
 
 #### Scenario: Switching to manual mid-thread
 
@@ -113,6 +118,11 @@ A user SHALL be able to switch a thread from Auto to a manually chosen model at 
 
 - **WHEN** `tempo_thread_configure`, or a client that predates Auto, sets a model on an Auto thread
 - **THEN** the thread leaves Auto and keeps that model, and the `tempo_thread_configure` read result shows no `modelRouting`
+
+#### Scenario: Picked model sent with the next message
+
+- **WHEN** a client defers a cross-provider pick on a resolved Auto thread to its next `message.dispatch`, or a steer carries a different model
+- **THEN** that message runs on the picked model and the thread leaves Auto
 
 #### Scenario: Switching back to Auto
 
