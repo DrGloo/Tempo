@@ -13800,6 +13800,8 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               ? {}
               : { mcpServers: mcpOverrides.mcpServers }),
             deviceToolsAvailable: mcpSession?.capabilities?.has("device") === true,
+            // The system prompt is fixed for the process: a live query keeps the Auto section it
+            // opened with, since replacing it for this alone would end its background work.
             autoMode: tempoAutoModeFromCapabilities(mcpSession?.capabilities),
             permissionMode: queryPolicy.permissionMode,
             ...(queryPolicy.allowDangerouslySkipPermissions === undefined

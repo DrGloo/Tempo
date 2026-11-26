@@ -128,6 +128,8 @@ This is the whole observability story. It lives in the local event store, is ins
 
 A new section in `orchestrationInstructions.ts`, appended when the thread is in Auto, under Codex's 4,000-byte per-section limit. It covers: do small tasks yourself; delegate with `target.auto` and never pick models; smallest useful team; use `isolation: "worktree"` when two agents would edit the same checkout; get a `review` agent for non-trivial changes; consolidate and report. The base section's "Never switch unasked" stays word for word for manual threads.
 
+The session manager keeps the thread's MCP session `auto` capability in step with `modelRouting` at each turn start, without reissuing the credential live MCP clients hold. Providers that build instructions per turn (Codex, ACP, Cursor, OpenCode v2) follow a toggle on their next turn. Claude, Pi and OpenCode v1 fix their instructions when the process or session opens, so a live one keeps the section it opened with until it reopens; restarting Claude for this alone would end its background work.
+
 Evals come first, per `evals/README.md`: cases where an Auto lead must use auto targets, must not over-delegate a one-line fix, must isolate parallel writers; and controls where a manual thread must still refuse to switch.
 
 ### 10. Settings
