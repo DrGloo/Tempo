@@ -712,7 +712,7 @@ export const layerExecutor: Layer.Layer<
                 ),
               );
           case "delegated-task.reroute": {
-            const { sourceRunId, modelSelection } = effect.request;
+            const { sourceRunId, modelSelection, runtimeMode } = effect.request;
             const settle = threads.recoverDelegatedTask(effect.threadId, { sourceRunId });
             return Effect.gen(function* () {
               const child = yield* projectionStore.getThread(effect.threadId);
@@ -725,14 +725,24 @@ export const layerExecutor: Layer.Layer<
                 { subagentIds: [taskId] },
               );
               const task = subagents.find((row) => row.id === taskId);
-              // A Stop that reached the task while this waited ends it instead.
+              // A Stop that reached the task, or the lead's run, while this waited ends it instead.
               if (
                 task === undefined ||
                 task.result !== null ||
                 task.cancelledRunId !== undefined ||
-                task.completionDelivery?.state === "disposed"
+                task.completionDelivery?.state === "disposed" ||
+                (task.runId !== null &&
+                  (yield* projectionStore.hasRunInterruptRequest(parentThreadId, task.runId)))
               ) {
                 return yield* settle;
+              }
+              if (runtimeMode !== undefined) {
+                yield* threads.dispatch({
+                  type: "thread.runtime-mode.set",
+                  commandId: CommandId.make(`command:auto-reroute-mode:${sourceRunId}`),
+                  threadId: effect.threadId,
+                  runtimeMode,
+                });
               }
               yield* threads.dispatch({
                 type: "message.dispatch",

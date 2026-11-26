@@ -120,6 +120,7 @@ import {
 } from "../orchestration-v2/RestartBackgroundNote.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import {
+  autoTeamFullMessage,
   availableAutoTiers,
   isAutoThread,
   delegatedRouteRequest,
@@ -128,11 +129,11 @@ import {
 import { placeholderThreadTitle } from "../orchestration-v2/placeholderThreadTitle.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
+import { withWorkspaceModels } from "../provider/workspaceModels.ts";
 import { isSnoozed } from "../orchestration-v2/ThreadSettlementService.ts";
 import { userFacingDispatchErrorMessage } from "../orchestration-v2/UserFacingErrors.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
-import { withWorkspaceModels } from "../provider/workspaceModels.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import {
@@ -1842,6 +1843,20 @@ const make = Effect.gen(function* () {
       Effect.map(({ subagents }) => runningDelegatedTaskCount(subagents)),
     );
 
+  /** Refuses before work that cannot be undone; the request's decider is the authoritative check. */
+  const refuseFullAutoTeam = Effect.fn("OrchestratorMcpService.refuseFullAutoTeam")(function* (
+    thread: Pick<OrchestrationV2ThreadProjection["thread"], "id" | "modelRouting">,
+  ) {
+    if (!isAutoThread(thread)) return;
+    const settings = yield* serverSettings.getSettings.pipe(
+      Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
+    );
+    const running = yield* countRunningTasks(thread.id);
+    if (running >= settings.autoMode.maxConcurrentAgents) {
+      return yield* failure("concurrency_limit", autoTeamFullMessage(running));
+    }
+  });
+
   const routeAutoTarget = Effect.fn("OrchestratorMcpService.routeAutoTarget")(function* (input: {
     readonly parent: Pick<OrchestrationV2ThreadProjection, "thread">;
     readonly role: OrchestratorMcpTaskRole;
@@ -1851,8 +1866,6 @@ const make = Effect.gen(function* () {
     /** An explicit mode filters candidates; an inherited one is only preferred. */
     readonly requireRuntimeMode: boolean;
     readonly interactionMode: ProviderInteractionMode;
-    /** A retried call already started its task, so a now-blocked route must not refuse it. */
-    readonly allowBlocked: boolean;
   }) {
     let authorModel: AutoRouteModelRef | undefined;
     const reviewedTaskId = input.role === "review" ? input.target.independentOf : undefined;
@@ -1893,9 +1906,12 @@ const make = Effect.gen(function* () {
         Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
       );
     if (route.status === "selected") {
-      return { selection: route.selection, decision: route.decision } as const;
+      return {
+        selection: route.selection,
+        // A reroute stays independent of the same sibling; the lead's own model it reads again.
+        decision: authorModel === undefined ? route.decision : { ...route.decision, authorModel },
+      } as const;
     }
-    if (input.allowBlocked) return { selection: undefined, decision: undefined } as const;
     return yield* failure(
       "provider_unavailable",
       `Auto found no model for this task, so nothing was started. ${describeAutoRouteBlocked(route)}.`,
@@ -3010,7 +3026,9 @@ const make = Effect.gen(function* () {
     delegateTask: Effect.fn("OrchestratorMcpService.delegateTask")(function* (callerScope, input) {
       const autoTarget = input.target?.auto;
       if (autoTarget !== undefined) {
-        const conflicts = (["providerInstanceId", "driverKind", "model", "environmentId"] as const)
+        const conflicts = (
+          ["providerInstanceId", "driverKind", "model", "options", "environmentId"] as const
+        )
           .filter((field) => input.target?.[field] !== undefined)
           .map((field) => `target.${field}`);
         if (conflicts.length > 0) {
@@ -3027,6 +3045,15 @@ const make = Effect.gen(function* () {
       if (input.target !== undefined && environmentId !== undefined) {
         yield* requireCapability(callerScope);
         const scope = yield* requireThreadScope(callerScope, "delegate_task");
+        // The task is recorded here only after its thread starts there, so a full team is
+        // refused first. The record rechecks under the lock.
+        const commandId =
+          input.clientRequestId === undefined
+            ? undefined
+            : RemoteDelegation.remoteDelegateCommandId(scope, input.clientRequestId);
+        if (commandId === undefined || !(yield* threadManagement.hasReceipt(commandId))) {
+          yield* refuseFullAutoTeam((yield* loadCallerRecords(scope.thread.threadId, [])).thread);
+        }
         // The task's child runs as an ordinary thread there; this thread keeps the task.
         const { taskId } = yield* remoteDelegation.delegate(scope, {
           ...input,
@@ -3080,20 +3107,9 @@ const make = Effect.gen(function* () {
       });
       const isRetryOfAcceptedDelegation = yield* threadManagement.hasReceipt(commandId);
       const cwd = yield* parentWorkspaceCwd(parent);
-      if (isAutoThread(parent.thread) && !isRetryOfAcceptedDelegation) {
-        const settings = yield* serverSettings.getSettings.pipe(
-          Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
-        );
-        const running = yield* countRunningTasks(parent.thread.id);
-        if (running >= settings.autoMode.maxConcurrentAgents) {
-          return yield* failure(
-            "concurrency_limit",
-            `${running} delegated tasks are already running, the most this Auto thread runs at once. Nothing was started. Continue when a running task's completion wakes this thread, then delegate again.`,
-          );
-        }
-      }
+      // A retry replays the committed task, so it is neither routed again nor counted.
       const routed =
-        autoTarget === undefined
+        autoTarget === undefined || isRetryOfAcceptedDelegation
           ? undefined
           : yield* routeAutoTarget({
               parent,
@@ -3108,22 +3124,15 @@ const make = Effect.gen(function* () {
                 parent.thread.interactionMode,
                 input.interactionMode,
               ),
-              allowBlocked: isRetryOfAcceptedDelegation,
             });
       const target = yield* resolveTargetRechecking({
         parent,
         target:
-          routed === undefined
-            ? input.target
-            : {
-                ...(input.target?.options === undefined ? {} : { options: input.target.options }),
-                ...(routed.selection === undefined
-                  ? {}
-                  : {
-                      providerInstanceId: routed.selection.instanceId,
-                      model: routed.selection.model,
-                    }),
-              },
+          routed !== undefined
+            ? { providerInstanceId: routed.selection.instanceId, model: routed.selection.model }
+            : autoTarget === undefined
+              ? input.target
+              : undefined,
         providers,
         cwd,
         skipProjectEnablementFilter: isRetryOfAcceptedDelegation,
@@ -3209,7 +3218,7 @@ const make = Effect.gen(function* () {
               task: taskPrompt(input),
               ...(input.title === undefined ? {} : { title: input.title }),
               modelSelection: target.modelSelection,
-              ...(routed?.decision === undefined ? {} : { routing: routed.decision }),
+              ...(routed === undefined ? {} : { routing: routed.decision }),
               runtimeMode,
               interactionMode,
               ...(workspaceStrategy === undefined ? {} : { workspaceStrategy }),
@@ -3222,10 +3231,12 @@ const make = Effect.gen(function* () {
               Effect.mapError((error) =>
                 error._tag === "ThreadManagementProviderInstanceDisabledError"
                   ? threadManagementFailure(error)
-                  : failure(
-                      "orchestration_error",
-                      `Unable to create delegated task: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
-                    ),
+                  : error._tag === "OrchestratorAutoTeamFullError"
+                    ? failure("concurrency_limit", error.message)
+                    : failure(
+                        "orchestration_error",
+                        `Unable to create delegated task: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
+                      ),
               ),
             );
           const taskEvent = result.storedEvents.find(

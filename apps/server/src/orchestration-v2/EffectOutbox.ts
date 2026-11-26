@@ -4,6 +4,7 @@ import {
   CommandId,
   MessageId,
   ModelSelection,
+  RuntimeMode,
   NodeId,
   NonNegativeInt,
   ProviderSessionId,
@@ -146,6 +147,8 @@ export const OrchestrationEffectRequestV2 = Schema.Union([
     type: Schema.Literal("delegated-task.reroute"),
     sourceRunId: RunId,
     modelSelection: ModelSelection,
+    /** Set when the new provider does not offer the child's mode; never broader than it. */
+    runtimeMode: Schema.optional(RuntimeMode),
   }),
 ]);
 export type OrchestrationEffectRequestV2 = typeof OrchestrationEffectRequestV2.Type;

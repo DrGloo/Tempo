@@ -137,6 +137,15 @@ export class RemoteDelegation extends Context.Service<
   }
 >()("@drgloo/tempo/peer/RemoteDelegation") {}
 
+/** Records a task here for its thread there; both the launch and this share the caller's key. */
+export const remoteDelegateCommandId = (
+  scope: Pick<McpInvocationContext.McpInvocationScope, "requestNamespace">,
+  key: string,
+) =>
+  CommandId.make(
+    `command:mcp:${encodeURIComponent(scope.requestNamespace)}:remote-delegate:${encodeURIComponent(key)}`,
+  );
+
 /** The other side refused because the thread there runs above this caller's modes. */
 const isModeRefusal = (error: OrchestratorMcpFailure) =>
   error.code === "runtime_mode_escalation_denied" ||
@@ -368,9 +377,7 @@ const make = Effect.gen(function* () {
         Effect.map(Option.getOrUndefined),
         Effect.orElseSucceed(() => undefined),
       );
-      const commandId = CommandId.make(
-        `command:mcp:${encodeURIComponent(scope.requestNamespace)}:remote-delegate:${encodeURIComponent(key)}`,
-      );
+      const commandId = remoteDelegateCommandId(scope, key);
       const remoteChild: OrchestrationV2RemoteTaskChild = {
         environmentId: target.environmentId,
         threadId: launched.threadId,
@@ -401,12 +408,13 @@ const make = Effect.gen(function* () {
               cause,
             }),
           ),
-          Effect.mapError(
-            () =>
-              new OrchestratorMcpFailure({
-                code: "orchestration_error",
-                message: "Unable to record the delegated task.",
-              }),
+          Effect.mapError((cause) =>
+            cause._tag === "OrchestratorAutoTeamFullError"
+              ? new OrchestratorMcpFailure({ code: "concurrency_limit", message: cause.message })
+              : new OrchestratorMcpFailure({
+                  code: "orchestration_error",
+                  message: "Unable to record the delegated task.",
+                }),
           ),
           // Nothing here follows a thread the task was never recorded for, so stop it there.
           // A crash between the launch and this record still leaves it running there
