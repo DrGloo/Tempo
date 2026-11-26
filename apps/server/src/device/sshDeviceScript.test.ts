@@ -296,3 +296,23 @@ http.createServer((_request, response) => response.end("ok")).listen(Number(args
     });
   }),
 );
+
+it.effect("keeps an sshd-forwarded agent socket away from the detached device tools", () =>
+  Effect.gen(function* () {
+    if ((yield* HostProcess.Platform) === "win32") return;
+    const agentSocket = (socket: string) =>
+      Effect.promise(async () => {
+        const result = await exec(
+          "/bin/sh",
+          ["-c", `${remoteDeviceEnvironment}\nprintf %s "\${SSH_AUTH_SOCK-unset}"`],
+          { env: { HOME: "/home/dev", PATH: "/usr/bin:/bin", SSH_AUTH_SOCK: socket } },
+        );
+        return result.stdout;
+      });
+    expect(yield* agentSocket("/home/dev/.ssh/agent/s.SUIjO4iobl.sshd.U1DmzQ0mYB")).toBe("unset");
+    expect(yield* agentSocket("/tmp/ssh-XXXXa1b2c3/agent.4242")).toBe("unset");
+    expect(yield* agentSocket("/run/user/1000/ssh-agent.socket")).toBe(
+      "/run/user/1000/ssh-agent.socket",
+    );
+  }),
+);

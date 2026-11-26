@@ -5,7 +5,12 @@ import {
   deviceToolInstallMessage,
   type SshDeviceHostConfig,
 } from "@drgloo/contracts";
-import { runSshCommand, baseSshArgs, resolveSshCommand } from "@drgloo/ssh/command";
+import {
+  runSshCommand,
+  baseSshArgs,
+  NO_AGENT_FORWARDING_ARGS,
+  resolveSshCommand,
+} from "@drgloo/ssh/command";
 import { SshCommandError } from "@drgloo/ssh/errors";
 import * as NetService from "@drgloo/shared/Net";
 import { waitForHttpReady } from "@drgloo/shared/httpReadiness";
@@ -93,8 +98,10 @@ const targetFor = (config: SshDeviceHostConfig) => ({
   username: null,
   port: config.port ?? null,
 });
-const identityArgs = (config: SshDeviceHostConfig) =>
-  config.identityFile ? ["-i", config.identityFile] : [];
+const identityArgs = (config: SshDeviceHostConfig) => [
+  ...NO_AGENT_FORWARDING_ARGS,
+  ...(config.identityFile ? ["-i", config.identityFile] : []),
+];
 const commandArgs = (script: string) => [
   "sh",
   "-c",
