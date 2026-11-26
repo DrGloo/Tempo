@@ -183,6 +183,7 @@ function resetComposerDraftStore() {
     stickyModelSelectionByProvider: {},
     stickyOptionsByModelByProvider: {},
     stickyActiveProvider: null,
+    stickyModelRouting: null,
   });
 }
 
@@ -2996,8 +2997,24 @@ describe("composerDraftStore Auto routing on a new-thread draft", () => {
 
     store().setDraftThreadContext(draftId, { modelRouting: null });
     expect(store().getDraftSession(draftId)?.modelRouting).toBeNull();
+  });
 
+  it("keeps an Auto pick when the draft moves to another project", () => {
+    store().setProjectDraftThreadId(projectRef, draftId, { threadId });
+    store().setDraftThreadContext(draftId, { modelRouting: { mode: "auto" } });
     store().setDraftThreadContext(draftId, { projectRef: otherProjectRef });
-    expect(store().getDraftSession(draftId)).not.toHaveProperty("modelRouting");
+    expect(store().getDraftSession(draftId)?.modelRouting).toEqual({ mode: "auto" });
+    store().setProjectDraftThreadId(otherProjectRef, draftId, { threadId });
+    expect(store().getDraftSession(draftId)?.modelRouting).toEqual({ mode: "auto" });
+  });
+
+  it("remembers the last Auto or model pick across reloads", () => {
+    expect(store().stickyModelRouting).toBeNull();
+    store().setStickyModelRouting({ mode: "auto" });
+    expect(partializeComposerDraftStoreState(store()).stickyModelRouting).toEqual({
+      mode: "auto",
+    });
+    store().setStickyModelRouting(null);
+    expect(store().stickyModelRouting).toBeNull();
   });
 });
