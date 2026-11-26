@@ -2747,7 +2747,7 @@ export default function ChatView(props: ChatViewProps) {
     serverLatestRun === null
       ? null
       : (serverProjection?.runs.find((run) => run.id === serverLatestRun.runId) ?? null);
-  const autoBlocked = autoRoutingBlockedResult(autoBlockedRun);
+  const autoBlocked = autoRoutingBlockedResult(autoBlockedRun, activeThread);
   const archivedThreadNotice = useArchivedThreadNotice({
     threadRef: routeThreadRef,
     archived:
