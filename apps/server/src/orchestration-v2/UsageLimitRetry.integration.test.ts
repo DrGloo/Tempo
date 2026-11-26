@@ -29,6 +29,7 @@ import { ClaudeProviderCapabilitiesV2 } from "./Adapters/ClaudeAdapterV2.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import * as EffectWorker from "./EffectWorker.ts";
 import * as Orchestrator from "./Orchestrator.ts";
+import { USAGE_LIMIT_RETRY_DELAYS_MS } from "@drgloo/shared/usageLimits";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
@@ -305,7 +306,7 @@ it.effect.each([
           1,
         );
 
-        for (const [index, delayMs] of ProjectionStore.USAGE_LIMIT_RETRY_DELAYS_MS.entries()) {
+        for (const [index, delayMs] of USAGE_LIMIT_RETRY_DELAYS_MS.entries()) {
           yield* refuseLatestTurn;
           yield* sweep;
           const wakeAt = yield* projections.getLimitRecoveryWakeAt(yield* DateTime.now);
@@ -323,7 +324,7 @@ it.effect.each([
           assert.equal(wakeAt, Date.parse(retry!.at));
         }
 
-        const attempts = ProjectionStore.USAGE_LIMIT_RETRY_DELAYS_MS.length;
+        const attempts = USAGE_LIMIT_RETRY_DELAYS_MS.length;
         yield* refuseLatestTurn;
         yield* sweep;
         yield* TestClock.adjust("2 days");

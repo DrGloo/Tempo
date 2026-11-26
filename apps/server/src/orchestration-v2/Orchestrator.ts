@@ -201,8 +201,8 @@ import {
   type OlderSettledThreadsQuery,
   type ShellSnapshotOptions,
   usageLimitRetry,
-  usageLimitRetryExhausted,
 } from "./ProjectionStore.ts";
+import { usageLimitRetryExhausted } from "@drgloo/shared/usageLimits";
 import { ProviderAdapterRegistryV2 } from "./ProviderAdapterRegistry.ts";
 import * as ProviderContinuationRequests from "@drgloo/provider-core/server/ProviderContinuationRequests";
 import { makeProviderFailure } from "@drgloo/provider-core/server/failure";

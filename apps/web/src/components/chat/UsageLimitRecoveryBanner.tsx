@@ -12,6 +12,7 @@ import { limitRecoveryOwnsSnooze } from "@drgloo/client-runtime/state/thread-exe
 import {
   CHATGPT_USAGE_LIMIT_CODE,
   CHATGPT_WORKSPACE_USAGE_LIMIT_CODE,
+  usageLimitRetryExhausted,
 } from "@drgloo/shared/usageLimits";
 import { GaugeIcon } from "lucide-react";
 import { useState } from "react";
@@ -73,8 +74,12 @@ function limitRecoveryScheduleState(
           Date.parse(props.snoozedUntil) > Date.parse(props.resetAt)
         ? props.snoozedUntil
         : props.resetAt;
-  // Retries ran out, or the user cancelled one; either way the provider refused a resume.
-  const retriesStopped = canSchedule && retryAt !== null && ownRecovery?.autoResume === false;
+  // Only the server giving up; a cancelled retry or Stop keeps the plain Resume now state.
+  const retriesStopped =
+    canSchedule &&
+    ownRecovery?.autoResume === false &&
+    ownRecovery.retry !== undefined &&
+    usageLimitRetryExhausted(ownRecovery.retry);
   return { canSchedule, resumes, displayAt, retriesStopped };
 }
 
