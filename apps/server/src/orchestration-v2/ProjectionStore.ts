@@ -104,6 +104,7 @@ import type * as Statement from "effect/sql/Statement";
 
 import { MCP_APP_OUTPUT_KEY } from "@drgloo/shared/mcpApp";
 import { normalizeProjectPathForComparison } from "@drgloo/shared/path";
+import { USAGE_LIMIT_RETRY_DELAYS_MS } from "@drgloo/shared/usageLimits";
 import { threadHtmlRenderAttachmentIds } from "../attachmentStore.ts";
 import { DELEGATED_TASK_MESSAGE_CONDITION } from "./delegatedTaskMessage.ts";
 import {
@@ -201,12 +202,6 @@ export type ProjectionRecoveryKind =
  */
 export const USAGE_LIMIT_RESUME_MARGIN_MS = 2 * 60 * 1000;
 
-/**
- * Waits before re-sending an auto-resume the provider refused while reporting a reset that had
- * already passed. After the last one the thread stays limited until the user resumes it.
- */
-export const USAGE_LIMIT_RETRY_DELAYS_MS = [2, 5, 15].map((minutes) => minutes * 60 * 1000);
-
 type LimitRecoveryRetry = NonNullable<OrchestrationV2LimitRecovery["retry"]>;
 
 /**
@@ -235,9 +230,6 @@ export function usageLimitRetry(
     at: DateTime.formatIso(DateTime.add(run.completedAt, { milliseconds: delayMs })),
   };
 }
-
-export const usageLimitRetryExhausted = (retry: LimitRecoveryRetry) =>
-  retry.attempt > USAGE_LIMIT_RETRY_DELAYS_MS.length;
 
 export type ProjectionLimitRecoveryCandidate = Pick<
   OrchestrationV2ThreadShell,

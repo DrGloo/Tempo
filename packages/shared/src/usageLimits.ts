@@ -24,6 +24,16 @@ import { isLocalLoopbackHost, isWildcardHost } from "./hostClassification.ts";
 
 const MINUTE = 60_000;
 
+/**
+ * Waits before re-sending an auto-resume the provider refused while reporting a reset that had
+ * already passed. After the last one the thread stays limited until the user resumes it.
+ */
+export const USAGE_LIMIT_RETRY_DELAYS_MS = [2, 5, 15].map((minutes) => minutes * MINUTE);
+
+/** The server records an attempt past the last delay when auto-resume gave up on its own. */
+export const usageLimitRetryExhausted = (retry: { readonly attempt: number }) =>
+  retry.attempt > USAGE_LIMIT_RETRY_DELAYS_MS.length;
+
 export function exhaustedUsageWindow(
   provider: ServerProvider | undefined,
   now: number,

@@ -3,6 +3,7 @@ import type { EnvironmentId } from "@drgloo/contracts";
 import {
   CHATGPT_USAGE_LIMIT_CODE,
   CHATGPT_WORKSPACE_USAGE_LIMIT_CODE,
+  USAGE_LIMIT_RETRY_DELAYS_MS,
 } from "@drgloo/shared/usageLimits";
 import * as Clipboard from "expo-clipboard";
 import type { ReactNode } from "react";
@@ -197,7 +198,15 @@ describe("UsageLimitRecoveryCard", () => {
     ]);
   });
 
-  it("says auto-resume stopped and offers Resume now once retries run out", () => {
+  // Cancelling a pending retry, or Stop, leaves an attempt within the limit.
+  it.each([
+    [
+      "retries ran out",
+      USAGE_LIMIT_RETRY_DELAYS_MS.length + 1,
+      "Usage limit reached. Auto-resume stopped: still limited after retrying.",
+    ],
+    ["the user cancelled a retry", 1, "Usage limit reached. Reset "],
+  ])("offers Resume now once %s", (_case, attempt, description) => {
     using _timers = { [Symbol.dispose]: () => vi.useRealTimers() };
     vi.useFakeTimers({ now: DAY_MS });
     const container = document.createElement("div");
@@ -211,7 +220,7 @@ describe("UsageLimitRecoveryCard", () => {
         runId: "run-1",
         resetAt,
         autoResume: false,
-        retry: { attempt: 4, at: new Date(DAY_MS).toISOString() },
+        retry: { attempt, at: new Date(DAY_MS).toISOString() },
       },
     } as unknown as EnvironmentThreadShell;
     act(() =>
@@ -219,9 +228,9 @@ describe("UsageLimitRecoveryCard", () => {
         <UsageLimitRecoveryCard thread={thread} environmentId={"env-1" as EnvironmentId} />,
       ),
     );
-    expect(container.textContent).toContain(
-      "Usage limit reached. Auto-resume stopped: still limited after retrying.",
-    );
+    expect(container.textContent).toContain(description);
+    if (attempt <= USAGE_LIMIT_RETRY_DELAYS_MS.length)
+      expect(container.textContent).not.toContain("Auto-resume stopped");
     expect([...container.querySelectorAll("button")].map((button) => button.textContent)).toEqual([
       "Resume now",
       "Snooze until reset",

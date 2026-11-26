@@ -1,5 +1,6 @@
 import { RunId } from "@drgloo/contracts";
 import type { TimestampFormat } from "@drgloo/contracts/settings";
+import { USAGE_LIMIT_RETRY_DELAYS_MS } from "@drgloo/shared/usageLimits";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { usageLimitRecoveryBannerItem } from "./UsageLimitRecoveryBanner";
@@ -109,7 +110,15 @@ describe("usageLimitRecoveryBannerItem", () => {
     expect(item.actions).not.toBeNull();
   });
 
-  it("says auto-resume stopped and keeps its actions once retries run out", () => {
+  // Cancelling a pending retry, or Stop, leaves an attempt within the limit.
+  it.each([
+    [
+      "retries ran out",
+      USAGE_LIMIT_RETRY_DELAYS_MS.length + 1,
+      "Auto-resume stopped: still limited after retrying",
+    ],
+    ["the user cancelled a retry", 1, "Reset 11:55"],
+  ])("keeps its actions once %s", (_case, attempt, description) => {
     using _now = vi.spyOn(Date, "now").mockReturnValue(new Date(2026, 9, 20, 12, 30).getTime());
     const resetAt = new Date(2026, 9, 20, 11, 55).toISOString();
     const runId = RunId.make("run-1");
@@ -125,12 +134,12 @@ describe("usageLimitRecoveryBannerItem", () => {
         runId,
         resetAt,
         autoResume: false,
-        retry: { attempt: 4, at: stoppedAt.toISOString() },
+        retry: { attempt, at: stoppedAt.toISOString() },
       },
       timestampFormat: "24-hour",
       onChange: async () => {},
     });
-    expect(item.description).toBe("Auto-resume stopped: still limited after retrying");
+    expect(item.description).toBe(description);
     expect(item.actions).not.toBeNull();
   });
 });

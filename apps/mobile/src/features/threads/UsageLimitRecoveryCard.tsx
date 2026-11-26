@@ -9,6 +9,7 @@ import {
   CHATGPT_USAGE_URL,
   CHATGPT_WORKSPACE_ADMIN_REQUEST,
   CHATGPT_WORKSPACE_USAGE_LIMIT_CODE,
+  usageLimitRetryExhausted,
 } from "@drgloo/shared/usageLimits";
 import * as Clipboard from "expo-clipboard";
 import { T, useGT } from "gt-react-native";
@@ -46,8 +47,12 @@ export function UsageLimitRecoveryCard({
       retryAt !== null);
   const resetPassed = useDeadlinePassed(resetAt === null ? null : Date.parse(resetAt));
   const scheduled = ownRecovery?.autoResume === true;
-  // Retries ran out, or the user cancelled one; either way the provider refused a resume.
-  const retriesStopped = canSchedule && retryAt !== null && ownRecovery?.autoResume === false;
+  // Only the server giving up; a cancelled retry or Stop keeps the plain Resume now state.
+  const retriesStopped =
+    canSchedule &&
+    ownRecovery?.autoResume === false &&
+    ownRecovery.retry !== undefined &&
+    usageLimitRetryExhausted(ownRecovery.retry);
   const displayAt =
     canSchedule && scheduled && retryAt !== null
       ? retryAt
