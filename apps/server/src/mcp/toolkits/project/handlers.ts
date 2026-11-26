@@ -261,6 +261,17 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
             code: "invalid_request",
             message: "Pass modelSelection or modelRouting, not both. No thread was created.",
           });
+        // Auto belongs to lead threads the user started; a delegated agent cannot start a team.
+        const delegatedCaller =
+          input.delegatedFrom !== undefined ||
+          caller?.delegatedFrom !== undefined ||
+          caller?.lineage.relationshipToParent === "subagent";
+        if (input.modelRouting !== undefined && delegatedCaller)
+          return yield* new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message:
+              "A delegated thread cannot launch threads in Auto. Pass modelSelection, or omit both to use your own model. No thread was created.",
+          });
         const schemaProblem =
           input.outputSchema === undefined
             ? null
@@ -438,11 +449,17 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
         // project's effective defaults, as the composer does. Its mode stays
         // within the ceiling it was approved with.
         const projectDefaults = caller === undefined ? projectSettings : undefined;
+        // Routing comes from where the model would: the caller's thread, or the project's
+        // defaults. A linked environment's task or a workflow step never starts a team by default.
         const modelRouting =
           input.modelRouting ??
-          (input.modelSelection === undefined
-            ? (projectDefaults?.defaultModelRouting ?? undefined)
-            : undefined);
+          (input.modelSelection !== undefined || delegatedCaller
+            ? undefined
+            : caller !== undefined
+              ? caller.modelRouting
+              : input.workflowRun === undefined
+                ? (projectDefaults?.defaultModelRouting ?? undefined)
+                : undefined);
         const routed =
           modelRouting === undefined || replaying
             ? undefined
@@ -569,8 +586,10 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           link: McpInvocationContext.threadLinkFor(scope, thread.id, thread.title),
           projectId: thread.projectId,
           modelSelection: thread.modelSelection,
+          ...(thread.modelRouting === undefined ? {} : { modelRouting: thread.modelRouting }),
           runId: run?.id ?? null,
           status: run?.status ?? null,
+          ...(run?.routingBlocked === undefined ? {} : { routingBlocked: run.routingBlocked }),
         };
       }),
     // The launched thread carries the caller's link, if it has one.

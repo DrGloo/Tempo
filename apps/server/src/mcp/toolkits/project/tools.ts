@@ -2,6 +2,7 @@ import { McpAttachmentInput } from "../attachment/input.ts";
 import {
   clampedPositiveInt,
   NonNegativeInt,
+  AutoRouteBlockedResult,
   ModelRouting,
   ModelSelection,
   TrimmedNonEmptyString,
@@ -181,8 +182,11 @@ const ThreadLaunchTool = Tool.make("tempo_thread_launch", {
     link: Schema.optional(Schema.String),
     projectId: ProjectId,
     modelSelection: ModelSelection,
+    modelRouting: Schema.optional(ModelRouting),
     runId: Schema.NullOr(RunId),
     status: Schema.NullOr(OrchestrationV2RunStatus),
+    /** Set when Auto found no usable model; each entry of `filtered` names a provider and why. */
+    routingBlocked: Schema.optional(AutoRouteBlockedResult),
   }),
   dependencies: [
     ...shared.dependencies,

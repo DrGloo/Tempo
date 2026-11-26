@@ -1397,6 +1397,17 @@ const make = Effect.gen(function* () {
       );
     return selection;
   });
+  const projectDefaultModelRouting = Effect.fn("OrchestratorMcpService.projectDefaultModelRouting")(
+    function* (project: Effect.Success<ReturnType<typeof requireProject>>) {
+      const settings = yield* serverSettings.getSettings.pipe(
+        Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
+      );
+      return (
+        resolveProjectSettings(settings, project.id, project).settings.defaultModelRouting ??
+        undefined
+      );
+    },
+  );
   const secretRequests = yield* SecretRequests.SecretRequests;
 
   const requireCapability = (scope: McpInvocationScope) =>
@@ -2526,6 +2537,14 @@ const make = Effect.gen(function* () {
       }
       const modelSelection =
         parent?.thread.modelSelection ?? (yield* projectDefaultModelSelection(project));
+      // Routing comes from where the model does; a delegated thread's tasks stay manual.
+      const modelRouting =
+        parent === undefined
+          ? yield* projectDefaultModelRouting(project)
+          : parent.thread.delegatedFrom !== undefined ||
+              parent.thread.lineage.relationshipToParent === "subagent"
+            ? undefined
+            : parent.thread.modelRouting;
       // Never end on a lone high surrogate, which renders as a broken character.
       const derivedTitle = (input.prompt.split("\n")[0]?.trim() ?? "")
         .slice(0, 80)
@@ -2555,6 +2574,7 @@ const make = Effect.gen(function* () {
             : "new_thread",
         workspaceStrategy: yield* scheduledTaskWorkspaceStrategy(bindToCurrentThread, projectId),
         modelSelection,
+        ...(modelRouting === undefined ? {} : { modelRouting }),
         runtimeMode: limits.runtimeMode,
         interactionMode: limits.interactionMode,
         createdBy: "agent",
@@ -3496,14 +3516,20 @@ const make = Effect.gen(function* () {
         const parentNodeId = parentRun.rootNodeId;
         const providers = yield* loadProviders;
         const cwd = yield* parentWorkspaceCwd(parent);
+        const autoTarget = input.threads.findIndex(({ target }) => target?.auto !== undefined);
+        if (autoTarget !== -1) {
+          return yield* failure(
+            "invalid_request",
+            `Thread ${autoTarget + 1}: target.auto is for delegate_task. Pass modelRouting: {mode:'auto'} to start a thread in Auto. No thread was created.`,
+          );
+        }
+        const namesModel = (target: (typeof input.threads)[number]["target"]) =>
+          target?.providerInstanceId !== undefined ||
+          target?.driverKind !== undefined ||
+          target?.model !== undefined ||
+          target?.environmentId !== undefined;
         const mixed = input.threads.findIndex(
-          ({ modelRouting, target }) =>
-            modelRouting !== undefined &&
-            (target?.auto !== undefined ||
-              target?.providerInstanceId !== undefined ||
-              target?.driverKind !== undefined ||
-              target?.model !== undefined ||
-              target?.environmentId !== undefined),
+          ({ modelRouting, target }) => modelRouting !== undefined && namesModel(target),
         );
         if (mixed !== -1) {
           return yield* failure(
@@ -3511,6 +3537,25 @@ const make = Effect.gen(function* () {
             `Thread ${mixed + 1}: pass modelRouting or a target model, not both. No thread was created.`,
           );
         }
+        // Auto belongs to lead threads the user started; a delegated agent cannot start a team.
+        const delegatedCaller =
+          parent.thread.delegatedFrom !== undefined ||
+          parent.thread.lineage.relationshipToParent === "subagent";
+        if (
+          delegatedCaller &&
+          input.threads.some(({ modelRouting }) => modelRouting !== undefined)
+        ) {
+          return yield* failure(
+            "invalid_request",
+            "A delegated thread cannot create threads in Auto. Name a target, or omit it to use your own model. No thread was created.",
+          );
+        }
+        // A thread that takes this thread's model takes its Auto routing too.
+        const routingFor = (request: (typeof input.threads)[number]) =>
+          request.modelRouting ??
+          (delegatedCaller || namesModel(request.target) || request.target?.options !== undefined
+            ? undefined
+            : parent.thread.modelRouting);
         const key = yield* requestKey(input.clientRequestId);
         const created = yield* Effect.forEach(
           input.threads,
@@ -3587,9 +3632,9 @@ const make = Effect.gen(function* () {
                   ...(request.title?.trim() ? { titleRenamed: true } : {}),
                   // In Auto this is a placeholder: the first message runs on the router's pick.
                   modelSelection: target.modelSelection,
-                  ...(request.modelRouting === undefined
+                  ...(routingFor(request) === undefined
                     ? {}
-                    : { modelRouting: request.modelRouting }),
+                    : { modelRouting: routingFor(request) }),
                   runtimeMode,
                   interactionMode,
                   branch: parent.thread.branch,
@@ -3702,6 +3747,9 @@ const make = Effect.gen(function* () {
                 creationSource: projection.thread.creationSource,
                 providerInstanceId: resolvedModelSelection.instanceId,
                 model: resolvedModelSelection.model,
+                ...(run?.routingBlocked === undefined
+                  ? {}
+                  : { routingBlocked: run.routingBlocked }),
               } satisfies OrchestratorMcpCreatedThread;
             }),
           { concurrency: 1 },
