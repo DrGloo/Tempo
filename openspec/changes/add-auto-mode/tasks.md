@@ -79,8 +79,24 @@
 - [x] 8.2 Write the `docs/user/` page for Auto mode: what it does, policies, what "unknown" means, how to see and stop agents
 - [x] 8.3 Add a short `docs/internals/` note on why routing is a flag beside the selection and why the router has only three scoring terms; correct the manifest-refresh claim in `03_providers.md`
 - [x] 8.4 Check the wire budget impact of the new fields against `16_performance-regressions.md`
-- [ ] 8.5 Walk the "Hit every surface" list in AGENTS.md and note which entries applied
-- [ ] 8.6 Run `vp run typecheck` and `vp run check:changed`
+- [x] 8.5 Walk the "Hit every surface" list in AGENTS.md and note which entries applied
+  - Entry points: composer picker, command palette and picker keybinding, Settings (Threads → New threads, project defaults, scheduled tasks), Agents panel. All applied.
+  - Clients: web and desktop share the web UI. Mobile has the thread settings sheet, composer control, agents sheet, blocked notice, scheduled tasks and the timeline label. Mobile has no Auto settings rows (policy, cap, excluded providers), as the user docs say.
+  - Providers: every adapter only ever receives a concrete model. A tier comes from the bundled manifest (Codex, Claude, Antigravity). Other drivers have none, and their status tests record that.
+  - Agents: `tempo_thread_launch`, `create_threads`, scheduled tasks, `delegate_task` `target.auto` and `orchestrator_capabilities` all go through the AutoRouter service.
+  - Contracts: all wire changes are in `packages/contracts`. `ServerConfig.autoMode` gates older servers.
+  - Reverse states: leave and re-enter Auto, Choose a model from the blocked notice, dismiss the notice, stop a single agent or the whole team.
+  - Connection modes: routing runs on the host server. Clients only preview and render the server's decision, so LAN, Tailscale and SSH behave like local.
+  - Languages: web and mobile catalogs are generated and `i18n:check` passes. Marketing does not apply.
+  - Docs: `docs/user/auto-mode.md`, the Auto routing section in `docs/internals/03_providers.md`, and links from README, docs/README and install.
+- [x] 8.6 Run `vp run typecheck` and `vp run check:changed`
+  - Typecheck, format, lint, knip and the React Compiler check pass.
+  - These failures also happen on main or come from the local environment (Node 24.5 instead of 26.13.1 for `statement.stat`):
+    - DelegatedCompletionDelivery: usage-limit follow-up
+    - Orchestrator.control-reads: 2 tests
+    - ProjectionStore: turn-item window
+    - evals/mcp-tool-use run.test: 2 grader tests
+    - flaky web ChatView: rightPanelOpen
 - [ ] 8.7 One integrated pass in the web app with `test-tempo-app` on the `Replay (dev)` provider, and one on mobile with `test-tempo-mobile`
 - [ ] 8.8 One live end-to-end run with two real providers on their cheapest models; report which validation was mocked and which was live. It also stands in for the paid eval run removed from 5.10: on a real Auto thread, check that the lead does a one-line fix itself, delegates separable work with `target.auto`, uses worktree isolation for parallel writers, asks for a review, and that a manual thread still refuses to switch an unavailable model
 
