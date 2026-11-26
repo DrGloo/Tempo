@@ -516,6 +516,35 @@ describe("ssh tunnel scripts", () => {
     }).pipe(Effect.provide(layerProcess));
   });
 
+  it.effect("launches and pairs without forwarding the local SSH agent", () => {
+    const target = { alias: "devbox", hostname: "devbox", username: null, port: null };
+    const preHostArgs: string[][] = [];
+    const capture = ChildProcessSpawner.make((command) =>
+      Effect.sync(() => {
+        const args = commandArgs(command);
+        preHostArgs.push(args.slice(0, args.indexOf("--")));
+        return makeSuccessfulProcess('{"remotePort":3774,"credential":"test"}\n');
+      }),
+    );
+    return Effect.gen(function* () {
+      yield* SshTunnel.launchOrReuseRemoteServer(target, undefined, ARCHIVE);
+      yield* SshTunnel.issueRemotePairingToken(target, undefined, ARCHIVE);
+      assert.lengthOf(preHostArgs, 2);
+      for (const args of preHostArgs) {
+        const index = args.indexOf("ForwardAgent=no");
+        assert.isAbove(index, 0, args.join(" "));
+        assert.equal(args[index - 1], "-o");
+      }
+    }).pipe(
+      Effect.provide(
+        Layer.merge(
+          Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
+          Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, capture),
+        ),
+      ),
+    );
+  });
+
   it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
     "loads login settings without changing the POSIX bootstrap or its state key",
     () =>
