@@ -98,7 +98,22 @@
     - evals/mcp-tool-use run.test: 2 grader tests
     - flaky web ChatView: rightPanelOpen
 - [ ] 8.7 One integrated pass in the web app with `test-tempo-app` on the `Replay (dev)` provider, and one on mobile with `test-tempo-mobile`
-- [ ] 8.8 One live end-to-end run with two real providers on their cheapest models; report which validation was mocked and which was live. It also stands in for the paid eval run removed from 5.10: on a real Auto thread, check that the lead does a one-line fix itself, delegates separable work with `target.auto`, uses worktree isolation for parallel writers, asks for a review, and that a manual thread still refuses to switch an unavailable model
+  - Web: done on Replay (dev). Choosing Auto, the routed model in the composer, leaving and re-entering Auto, the blocked notice with per-provider reasons, and Choose a model clearing the notice all worked. The Agents panel was checked live in 8.8.
+  - Mobile: not run. This session had no Tempo device tools.
+- [x] 8.8 One live end-to-end run with two real providers on their cheapest models; report which validation was mocked and which was live. It also stands in for the paid eval run removed from 5.10: on a real Auto thread, check that the lead does a one-line fix itself, delegates separable work with `target.auto`, uses worktree isolation for parallel writers, asks for a review, and that a manual thread still refuses to switch an unavailable model
+  - Live, 2026-11-26. Providers: OpenCode (free `deepseek-v4.1-flash-free` and `mimo-v2.6-flash-free`) and Claude Haiku 5.5. Policy: Cost efficient. Every other provider was excluded. Project: a scratch repo.
+  - Lead routing: Auto picked OpenCode DeepSeek for the lead. The recorded decision was lead / standard demand, with reasons `unknown_capability` and `unknown_usage`, and 3 of 50 candidates left. Haiku lost 35.2 to 36 because Claude's weekly window had 38% left, and unknown usage counts as 50%.
+  - One-line fix: the lead did it itself and started no agents.
+  - Small feature (three edits): the lead did it itself. The Auto section allows this.
+  - Larger feature, with backend and frontend stated to be independent:
+    - The lead built both parts itself. It did not split them across parallel agents with worktree isolation.
+    - It then delegated a review with `target.auto` and `role: "review"`. The router put the review on MiMo with reason `review_independence`.
+    - The result was delivered, the lead woke, fixed every finding, and all 30 tests passed.
+    - The Agents panel showed the role, the model and "Reviewing with a different model than the author".
+  - Manual Haiku thread asked to delegate to Codex `gpt-6-luna` (not installed): it reported that and did not switch.
+  - Manual Haiku thread calling `target.auto`: failed with `target_required` and no child was created.
+  - Not exercised live: parallel implementation agents with worktree isolation, the concurrency cap, and reroute after a failed start. Server tests and browser tests cover these with mocks.
+  - Open: the free lead skipped the parallel split, so the instruction text may need a stronger nudge. Changing it needs a paid `mcp-tool-use` eval run.
 
 ## Deferred
 
