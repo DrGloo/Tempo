@@ -2343,9 +2343,11 @@ export function deriveMessagesTimelineRows(
     input.worktreeSetup !== undefined &&
     worktreeSetupAgentStarted(input.worktreeSetup) &&
     input.latestRun?.startedAt != null;
+  // A run that ended without starting, such as a blocked Auto send, is not coming: stop the timer.
   const setupOwnsWorkingSlot =
     !setupHandedOff &&
-    (input.worktreeSetup?.phase === "running" || input.worktreeSetup?.phase === "done");
+    (input.worktreeSetup?.phase === "running" ||
+      (input.worktreeSetup?.phase === "done" && input.latestRun?.completedAt == null));
   if (input.worktreeSetup && (!setupHandedOff || input.worktreeSetup.phase !== "running")) {
     const setupRow = {
       kind: "worktree-setup",

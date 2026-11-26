@@ -83,6 +83,7 @@ import {
   type ServerProvider,
   type ScopedThreadRef,
   type ThreadId,
+  ORCHESTRATION_V2_AUTO_ROUTING_BLOCKED_FAILURE_CODE,
   ProviderInteractionMode,
   resolveIdleCompaction,
   RuntimeMode,
@@ -1030,7 +1031,11 @@ export default function ChatView(props: ChatViewProps) {
     isServerThread,
     localServerError,
     localDraftError,
-    runtimeError: serverRuntime?.lastError ?? null,
+    // The composer notice explains a blocked Auto send; a banner would repeat it.
+    runtimeError:
+      serverRuntime?.lastErrorCode === ORCHESTRATION_V2_AUTO_ROUTING_BLOCKED_FAILURE_CODE
+        ? null
+        : (serverRuntime?.lastError ?? null),
     runtimeErrorSource: serverRuntime?.lastErrorSource ?? null,
   });
   const threadErrorBannerKey =
