@@ -1,7 +1,8 @@
 import { ActiveNewTaskContext } from "../../state/active-new-task";
 import { errorDisplayMessage } from "@drgloo/client-runtime/errors";
 import { msg, useMessages } from "gt-react-native";
-import { resolveNewThreadModelSelection } from "@drgloo/shared/usageLimits";
+import { AUTO_MODEL_ROUTING, isAutoModelRouting } from "@drgloo/client-runtime/auto-mode";
+import { resolveNewThreadDefaults } from "@drgloo/shared/projectSettings";
 import { useNowMinuteMs } from "../../lib/clock";
 import { m, type MessageResolver } from "../../i18n/messages";
 import * as Dialog from "../../components/ui/Dialog";
@@ -9,6 +10,7 @@ import React, { useRef, useState } from "react";
 
 import type {
   EnvironmentId,
+  ModelRouting,
   ModelSelection,
   ProviderOptionSelection,
   RuntimeMode,
@@ -39,6 +41,11 @@ import {
   serverConfigForCwd,
 } from "../../lib/modelOptions";
 import { scopedProjectKey } from "../../lib/scopedEntities";
+import {
+  autoModeSupport,
+  previewAutoLeadSelection,
+  resolveDraftModelRouting,
+} from "../../lib/autoMode";
 import { useAtomValue } from "@effect/atom-react";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { projectEnvironment } from "../../state/projects";
@@ -57,9 +64,11 @@ import {
   replaceComposerDraftAttachments,
   retargetNewTaskDraft,
   setComposerDraftText,
+  setStickyComposerModelRouting,
   setStickyComposerModelSelection,
   updateComposerDraftSettings,
   useComposerDraft,
+  useStickyComposerModelRouting,
   useStickyComposerModelSelection,
 } from "../../state/use-composer-drafts";
 import {
@@ -184,6 +193,13 @@ type NewTaskFlowContextValue = {
   readonly isScratchDraft: boolean;
   readonly modelOptions: ReadonlyArray<ModelOption>;
   readonly selectedModel: ModelSelection | null;
+  /** Auto when the draft runs under it; its `selectedModel` is then the router's preview. */
+  readonly modelRouting: ModelRouting | null;
+  /** `ServerConfig.autoMode`; null until the environment's config has loaded. */
+  readonly autoModeSupported: boolean | null;
+  readonly selectAuto: () => void;
+  /** The model a new Auto thread would run on now. */
+  readonly autoPreviewSelection: ModelSelection | null;
   readonly selectedModelOption: ModelOption | null;
   readonly selectedProviderStatus: ServerProvider | null;
   readonly providerGroups: ReadonlyArray<ProviderGroup>;
@@ -362,6 +378,7 @@ export function NewTaskFlowProvider(
 
   const linkedEnvironments = useLinkedEnvironments(selectedProject?.environmentId ?? null);
   const storedStickyModelSelection = useStickyComposerModelSelection();
+  const stickyModelRouting = useStickyComposerModelRouting();
   const modelSelectionNow = useNowMinuteMs();
   const projectDefaults = useNewTaskProjectDefaults(selectedProject);
   const isScratchDraft = projectDefaults.isScratch;
@@ -462,41 +479,83 @@ export function NewTaskFlowProvider(
     selectedProjectDraft.modelSelection ?? null,
     selectedProject?.id ?? null,
   );
-  const projectDefaultModelSelection = resolveDefaultableModelSelection(
-    selectedEnvironmentServerConfig,
-    projectSettings.settings.defaultModelSelection,
-    selectedProject?.id ?? null,
-  );
   const stickyModelSelection = resolveDefaultableModelSelection(
     selectedEnvironmentServerConfig,
     storedStickyModelSelection,
     selectedProject?.id ?? null,
   );
+  // The most specific settings level that sets a model or Auto decides both; only a manual
+  // default falls back when its model is out of usage.
+  const resolveDefaults = (unconfiguredSelection: ModelSelection | null) =>
+    selectedEnvironmentServerConfig
+      ? resolveNewThreadDefaults({
+          settings: selectedEnvironmentServerConfig.settings,
+          projectId: selectedProject?.id ?? null,
+          project: selectedProject,
+          providers: selectedEnvironmentServerConfig.providers,
+          now: modelSelectionNow,
+          autoMode: selectedEnvironmentServerConfig.autoMode === true,
+          unconfiguredSelection,
+        })
+      : null;
+  const newThreadDefaults = resolveDefaults(null);
+  const configuredDefaultModelSelection = resolveDefaultableModelSelection(
+    selectedEnvironmentServerConfig,
+    newThreadDefaults
+      ? newThreadDefaults.selection
+      : projectSettings.settings.defaultModelSelection,
+    selectedProject?.id ?? null,
+  );
+  const autoModeSupported = autoModeSupport(selectedEnvironmentServerConfig);
+  const pickedModelRouting = resolveDraftModelRouting({
+    draftRouting: selectedProjectDraft.modelRouting,
+    draftHasModelPick: selectedProjectDraft.modelSelection !== undefined,
+    defaults: newThreadDefaults,
+    stickyRouting: stickyModelRouting,
+  });
+  // A host without Auto runs the preview as a manual pick.
+  const modelRouting = autoModeSupported === false ? null : pickedModelRouting;
+  const pickedAuto = isAutoModelRouting(pickedModelRouting);
+  const autoPreviewSelection =
+    pickedAuto || autoModeSupported === true
+      ? previewAutoLeadSelection({
+          config: selectedEnvironmentServerConfig,
+          projectId: selectedProject?.id ?? null,
+          routing: pickedModelRouting ?? AUTO_MODEL_ROUTING,
+          runtimeMode,
+        })
+      : null;
   const modelOptions = buildModelOptions(
     selectedEnvironmentServerConfig,
-    draftModelSelection ?? projectDefaultModelSelection ?? stickyModelSelection,
+    (pickedAuto ? autoPreviewSelection : null) ??
+      draftModelSelection ??
+      configuredDefaultModelSelection ??
+      stickyModelSelection,
     undefined,
     selectedProject?.id ?? null,
   );
+  // With no level setting a model, the provider's default model is what may fall back.
+  const unconfiguredDefaultSelection =
+    newThreadDefaults && !newThreadDefaults.configured && !stickyModelSelection
+      ? (modelOptions.find((option) => option.isDefault && !option.isUnavailable)?.selection ??
+        null)
+      : null;
+  const projectDefaultModelSelection = unconfiguredDefaultSelection
+    ? resolveDefaultableModelSelection(
+        selectedEnvironmentServerConfig,
+        resolveDefaults(unconfiguredDefaultSelection)?.selection ?? null,
+        selectedProject?.id ?? null,
+      )
+    : configuredDefaultModelSelection;
 
-  const selectedDefaultModel = resolveNewTaskModelSelection({
-    draftSelection: draftModelSelection,
-    projectDefaultSelection: projectDefaultModelSelection,
-    stickySelection: stickyModelSelection,
-    modelOptions,
-  });
-  const selectedModel = resolveNewThreadModelSelection({
-    defaultSelection: selectedDefaultModel,
-    explicitSelection:
-      draftModelSelection ?? (projectDefaultModelSelection ? null : stickyModelSelection),
-    fallbackSelection: selectedEnvironmentServerConfig?.settings.fallbackModelSelection ?? null,
-    providers: selectedEnvironmentServerConfig?.providers ?? [],
-    ...(selectedEnvironmentServerConfig
-      ? { settings: selectedEnvironmentServerConfig.settings }
-      : {}),
-    projectId: selectedProject?.id ?? null,
-    now: modelSelectionNow,
-  }).selection;
+  const selectedModel =
+    (pickedAuto ? autoPreviewSelection : null) ??
+    resolveNewTaskModelSelection({
+      draftSelection: draftModelSelection,
+      projectDefaultSelection: projectDefaultModelSelection,
+      stickySelection: stickyModelSelection,
+      modelOptions,
+    });
   const selectedModelKey = selectedModel
     ? `${selectedModel.instanceId}:${selectedModel.model}`
     : null;
@@ -526,8 +585,21 @@ export function NewTaskFlowProvider(
     const selection = withRememberedModelOptions(
       options ? { ...option.selection, options } : option.selection,
     );
-    updateComposerDraftSettings(selectedProjectDraftKey, { modelSelection: selection });
+    updateComposerDraftSettings(selectedProjectDraftKey, {
+      modelSelection: selection,
+      modelRouting: null,
+    });
     setStickyComposerModelSelection(selection);
+    setStickyComposerModelRouting(null);
+  };
+  const selectAuto = () => {
+    if (!selectedProjectDraftKey) return;
+    // The preview stands in for a model until the server routes the first send.
+    updateComposerDraftSettings(selectedProjectDraftKey, {
+      modelSelection: undefined,
+      modelRouting: AUTO_MODEL_ROUTING,
+    });
+    setStickyComposerModelRouting(AUTO_MODEL_ROUTING);
   };
   const setSelectedModelOptions = (options: ReadonlyArray<ProviderOptionSelection> | undefined) => {
     if (!selectedModel || !selectedProjectDraftKey) {
@@ -822,6 +894,7 @@ export function NewTaskFlowProvider(
       attachments: draft.attachments,
       context: draft.context,
       modelSelection: draftModelSelection,
+      ...(modelRouting && autoModeSupported === true ? { modelRouting } : {}),
       runtimeMode: resolveNewThreadRuntimeMode(
         draft.runtimeMode,
         defaultRuntimeMode,
@@ -948,6 +1021,10 @@ export function NewTaskFlowProvider(
     isScratchDraft,
     modelOptions,
     selectedModel,
+    modelRouting,
+    autoModeSupported,
+    selectAuto,
+    autoPreviewSelection,
     selectedModelOption,
     selectedProviderStatus,
     providerGroups,
