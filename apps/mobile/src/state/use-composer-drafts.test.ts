@@ -228,6 +228,7 @@ import {
   setComposerDraftText,
   insertComposerDraftContext,
   insertComposerDraftText,
+  forgetComposerDraftModelSelectionSend,
   recordComposerDraftModelSelectionSend,
   rememberComposerDraftSelection,
   setComposerDraftAttachmentUpload,
@@ -693,6 +694,20 @@ describe("mobile composer drafts", () => {
     // The app slept through the pick's run; another client has since moved the thread on.
     h.update({ modelSelection: { ...before, model: "gpt-5.3-codex" } });
     expect(appAtomRegistry.get(composerDraftsAtom)[key]).toBeUndefined();
+  });
+
+  it("keeps a pick whose send failed after another client moves the thread", () => {
+    const environmentId = EnvironmentId.make("environment-1");
+    const threadId = ThreadId.make("thread-1");
+    const key = `${environmentId}:${threadId}`;
+    const h = modelReconciliationHarness(environmentId, threadId);
+    const before = h.model();
+    const pick = { instanceId: ProviderInstanceId.make("claudeAgent"), model: "claude-opus-5-5" };
+    updateComposerDraftSettings(key, { modelSelection: pick });
+    recordComposerDraftModelSelectionSend(key, pick, before);
+    forgetComposerDraftModelSelectionSend(key);
+    h.update({ modelSelection: { ...before, model: "gpt-5.3-codex" } });
+    expect(getComposerDraftSnapshot(key).modelSelection).toBe(pick);
   });
 
   it("keeps a sent pick while an earlier pick of the same composer applies first", () => {
