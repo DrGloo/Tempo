@@ -73,6 +73,8 @@ const snapshot = (
   skills: [],
 });
 const providers = [snapshot(codex, "gpt-5.4", "standard"), snapshot(claude, "opus", "frontier")];
+// What Auto routes from; target checks keep reading `providers`.
+let routedFrom: ReadonlyArray<ServerProvider> = providers;
 
 const adapter = (
   instanceId: ProviderInstanceId,
@@ -100,7 +102,7 @@ const layerTest = Layer.unwrap(
       {
         databaseLayer: layerDatabase,
         runEffectWorker: false,
-        providers: Effect.succeed(providers),
+        providers: Effect.sync(() => routedFrom),
       },
     );
     const layerSettings = ServerSettings.layerTest();
@@ -188,5 +190,138 @@ it.effect("create_threads starts an Auto thread on the model the router picks", 
     assert.deepEqual(projection.thread.modelRouting, { mode: "auto" });
     assert.equal(projection.runs[0]?.routing?.role, "lead");
     assert.deepEqual(projection.runs[0]?.modelSelection, { instanceId: claude, model: "opus" });
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("create_threads takes Auto with the parent's model and reports a blocked route", () =>
+  Effect.gen(function* () {
+    routedFrom = providers;
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+    const leadThreadId = ThreadId.make("thread:create-threads-auto-lead");
+    const leadScope: McpInvocationScope = {
+      ...scope,
+      requestNamespace: "provider-session:create-threads-auto-lead",
+      thread: {
+        threadId: leadThreadId,
+        providerSessionId: "provider-session:create-threads-auto-lead",
+        providerInstanceId: claude,
+      },
+    };
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      createdBy: "user",
+      creationSource: "web",
+      commandId: CommandId.make("lead:create"),
+      threadId: leadThreadId,
+      projectId,
+      title: "Auto lead",
+      modelSelection: { instanceId: codex, model: "gpt-5.4" },
+      modelRouting: { mode: "auto" },
+      runtimeMode: "approval-required",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+    });
+    yield* orchestrator.dispatch({
+      type: "message.dispatch",
+      createdBy: "user",
+      creationSource: "web",
+      commandId: CommandId.make("lead:start"),
+      threadId: leadThreadId,
+      messageId: MessageId.make("lead:message"),
+      text: "Split the work.",
+      attachments: [],
+      dispatchMode: { type: "start_immediately" },
+    });
+
+    const autoTarget = yield* service
+      .createThreads(leadScope, {
+        threads: [{ prompt: "Plan it.", target: { auto: {} } as never }],
+      })
+      .pipe(Effect.flip);
+    assert.equal(autoTarget.code, "invalid_request");
+    assert.include(autoTarget.message, "modelRouting");
+
+    const inherited = yield* service.createThreads(leadScope, {
+      threads: [{ prompt: "Plan it." }, { prompt: "Name it.", target: { model: "opus" } }],
+      clientRequestId: "inherit",
+    });
+    const [follows, named] = inherited.threads;
+    assert.deepEqual(
+      (yield* orchestrator.getThreadProjection(follows!.threadId)).thread.modelRouting,
+      { mode: "auto" },
+    );
+    assert.isUndefined(
+      (yield* orchestrator.getThreadProjection(named!.threadId)).thread.modelRouting,
+    );
+
+    routedFrom = providers.map((entry) => ({ ...entry, auth: { status: "unauthenticated" } }));
+    const blocked = yield* service.createThreads(leadScope, {
+      threads: [{ prompt: "Try it.", modelRouting: { mode: "auto" } }],
+      clientRequestId: "blocked",
+    });
+    assert.equal(blocked.threads[0]?.status, "failed");
+    assert.deepEqual(
+      blocked.threads[0]?.routingBlocked?.filtered.map((entry) => entry.reason),
+      ["unauthenticated", "unauthenticated"],
+    );
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("create_threads refuses Auto from a thread a linked environment delegated", () =>
+  Effect.gen(function* () {
+    routedFrom = providers;
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+    const delegatedThreadId = ThreadId.make("thread:create-threads-auto-delegated");
+    const delegatedScope: McpInvocationScope = {
+      ...scope,
+      requestNamespace: "provider-session:create-threads-auto-delegated",
+      thread: {
+        threadId: delegatedThreadId,
+        providerSessionId: "provider-session:create-threads-auto-delegated",
+        providerInstanceId: codex,
+      },
+    };
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      createdBy: "agent",
+      creationSource: "mcp",
+      commandId: CommandId.make("delegated:create"),
+      threadId: delegatedThreadId,
+      projectId,
+      title: "Delegated here",
+      modelSelection: { instanceId: codex, model: "gpt-5.4" },
+      runtimeMode: "approval-required",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      linkOrigin: { sessionId: "mcp-session:linked", label: "Linked laptop" },
+      delegatedFrom: {
+        environmentId: EnvironmentId.make("environment:linked"),
+        threadId: ThreadId.make("thread:linked-lead"),
+        title: "Linked lead",
+      },
+    });
+    yield* orchestrator.dispatch({
+      type: "message.dispatch",
+      createdBy: "agent",
+      creationSource: "mcp",
+      commandId: CommandId.make("delegated:start"),
+      threadId: delegatedThreadId,
+      messageId: MessageId.make("delegated:message"),
+      text: "Do the task.",
+      attachments: [],
+      dispatchMode: { type: "start_immediately" },
+    });
+
+    const refused = yield* service
+      .createThreads(delegatedScope, {
+        threads: [{ prompt: "Plan it.", modelRouting: { mode: "auto" } }],
+      })
+      .pipe(Effect.flip);
+    assert.equal(refused.code, "invalid_request");
+    assert.include(refused.message, "cannot create threads in Auto");
   }).pipe(Effect.provide(layerTest)),
 );

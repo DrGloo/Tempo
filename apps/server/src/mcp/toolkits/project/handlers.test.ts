@@ -3,6 +3,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import { expect, it } from "@effect/vitest";
 import {
+  type AutoRouteBlockedResult,
   type AutoRouteResult,
   type ModelRouting,
   EnvironmentId,
@@ -16,6 +17,7 @@ import {
   type ProjectScript,
   type RuntimeMode,
   type OrchestrationV2ThreadShell,
+  RunId,
   ThreadId,
 } from "@drgloo/contracts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -71,7 +73,35 @@ const clientLaunchHarness = (input: {
   readonly refusedByCeiling?: true;
   readonly autoRoute?: AutoRouteResult;
   readonly defaultModelRouting?: ModelRouting;
+  /** The agent's thread that calls the tool; a client outside any thread by default. */
+  readonly caller?: Partial<OrchestrationV2ThreadShell>;
+  /** The launch's first run, which Auto could not route. */
+  readonly routingBlocked?: AutoRouteBlockedResult;
 }) => {
+  const callerThreadId = ThreadId.make("thread:caller");
+  const caller =
+    input.caller === undefined
+      ? undefined
+      : ({
+          id: callerThreadId,
+          projectId: ProjectId.make("project:client-target"),
+          modelSelection: {
+            instanceId: ProviderInstanceId.make("claudeAgent"),
+            model: "claude-opus",
+          },
+          providerInstanceId: ProviderInstanceId.make("claudeAgent"),
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          lineage: {
+            parentThreadId: null,
+            relationshipToParent: null,
+            rootThreadId: callerThreadId,
+          },
+          archivedAt: null,
+          deletedAt: null,
+          activeRunId: RunId.make("run:caller"),
+          ...input.caller,
+        } as unknown as OrchestrationV2ThreadShell);
   const projectId = ProjectId.make("project:client-target");
   const modelSelection = {
     instanceId: ProviderInstanceId.make("claudeAgent"),
@@ -123,19 +153,31 @@ const clientLaunchHarness = (input: {
     Layer.succeed(McpInvocationContext.McpInvocationContext, {
       environmentId: EnvironmentId.make("environment"),
       requestNamespace: "client:session-1",
-      thread: undefined,
-      client: {
-        sessionId: "session-1",
-        label: "Claude Code",
-        access: input.runtimeModeCeiling,
-        webAppOrigin: input.webAppOrigin,
-      },
+      ...(caller === undefined
+        ? {
+            thread: undefined,
+            client: {
+              sessionId: "session-1",
+              label: "Claude Code",
+              access: input.runtimeModeCeiling,
+              webAppOrigin: input.webAppOrigin,
+            },
+          }
+        : {
+            thread: {
+              threadId: callerThreadId,
+              providerSessionId: "provider-session:caller",
+              providerInstanceId: caller.providerInstanceId,
+            },
+            client: undefined,
+          }),
       issuedAt: 0,
       capabilities: new Set(["orchestration" as const]),
     }),
     Layer.mock(ThreadManagement.ThreadManagementService)({
       // A thread exists once a launch started it.
       getThreadShell: (threadId) => {
+        if (threadId === callerThreadId && caller !== undefined) return Effect.succeed(caller);
         const launch = input.launched.find((candidate) => candidate.threadId === threadId);
         return Effect.succeed(
           launch === undefined
@@ -178,8 +220,19 @@ const clientLaunchHarness = (input: {
               projectId: launch.projectId,
               title: launch.title,
               modelSelection: launch.modelSelection,
+              ...(launch.modelRouting === undefined ? {} : { modelRouting: launch.modelRouting }),
             },
-            runs: [],
+            runs:
+              input.routingBlocked === undefined || launch.initialMessage === undefined
+                ? []
+                : [
+                    {
+                      id: RunId.make("run:blocked"),
+                      userMessageId: launch.initialMessage.messageId,
+                      status: "failed",
+                      routingBlocked: input.routingBlocked,
+                    },
+                  ],
           },
           resumed: false,
         } as unknown as ThreadLaunch.ThreadLaunchResult);
@@ -441,6 +494,139 @@ it.effect("an agent launches an Auto thread on the model the router picks", () =
     expect(String((nothingRuns.result as { message?: string }).message)).toContain(
       "codex: unauthenticated",
     );
+  }),
+);
+
+it.effect("Auto follows the model a launch inherits, never a delegated caller's", () =>
+  Effect.gen(function* () {
+    const routedSelection = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-routed" };
+    const decision = {
+      policy: "balanced" as const,
+      role: "lead" as const,
+      demand: "deep" as const,
+      reasons: ["tier_match" as const],
+      consideredCount: 1,
+      filteredCount: 0,
+    };
+    const selected: AutoRouteResult = {
+      status: "selected",
+      selection: routedSelection,
+      decision,
+      headroomState: "unknown",
+      reasons: decision.reasons,
+      consideredCount: 1,
+      filteredCount: 0,
+      filtered: [],
+      alternatives: [],
+    };
+    const blocked: AutoRouteBlockedResult = {
+      status: "blocked",
+      policy: "balanced",
+      role: "lead",
+      demand: "deep",
+      reasons: ["no_qualifying_candidates"],
+      consideredCount: 1,
+      filteredCount: 1,
+      filtered: [
+        {
+          providerInstanceId: ProviderInstanceId.make("codex"),
+          driver: ProviderDriverKind.make("codex"),
+          reason: "unauthenticated",
+        },
+      ],
+    };
+    const launch = Effect.fn("test.launchInherited")(function* (
+      params: Record<string, unknown>,
+      options: Partial<Parameters<typeof clientLaunchHarness>[0]> = {},
+    ) {
+      const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+      const { projectId, dependencies } = clientLaunchHarness({
+        runtimeModeCeiling: "full-access",
+        launched,
+        ...options,
+      });
+      const toolkit = yield* ProjectToolkit.pipe(
+        Effect.provide(
+          McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(
+            Layer.provide(dependencies),
+          ),
+        ),
+      );
+      const result = yield* toolkit
+        .handle("tempo_thread_launch", { title: "Fix", projectId, ...params } as never)
+        .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
+      return { result: result.at(-1)?.result, launched };
+    });
+
+    // An Auto thread's agent launches a thread that takes its model, and so its routing.
+    const inherited = yield* launch(
+      {},
+      { caller: { modelRouting: { mode: "auto" } }, autoRoute: selected },
+    );
+    expect(inherited.launched[0]?.modelRouting).toEqual({ mode: "auto" });
+    expect(inherited.launched[0]?.modelSelection).toEqual(routedSelection);
+    expect(inherited.result).toMatchObject({ modelRouting: { mode: "auto" } });
+
+    // A subagent never starts a team, whether it asks or inherits.
+    const subagent = { relationshipToParent: "subagent", parentThreadId: "thread:lead" };
+    const subagentAsks = yield* launch(
+      { modelRouting: { mode: "auto" } },
+      { caller: { lineage: subagent as never }, autoRoute: selected },
+    );
+    expect(subagentAsks.launched).toHaveLength(0);
+    expect(subagentAsks.result).toMatchObject({ code: "invalid_request" });
+    const delegatedCaller = yield* launch(
+      { modelRouting: { mode: "auto" } },
+      {
+        caller: { delegatedFrom: { threadId: "thread:remote" } as never },
+        autoRoute: selected,
+      },
+    );
+    expect(delegatedCaller.result).toMatchObject({ code: "invalid_request" });
+
+    // A linked environment's task and a workflow step skip the default routing.
+    const linkedTask = yield* launch(
+      {
+        delegatedFrom: {
+          environmentId: EnvironmentId.make("environment:remote"),
+          threadId: ThreadId.make("thread:remote"),
+          title: "Remote lead",
+        },
+      },
+      { defaultModelRouting: { mode: "auto" } },
+    );
+    expect(linkedTask.launched[0]?.modelRouting).toBeUndefined();
+    const workflowStep = yield* launch(
+      {
+        workflowRun: {
+          environmentId: EnvironmentId.make("environment:remote"),
+          runId: "run-1",
+          workflow: "fix",
+          step: "write",
+        },
+      },
+      { defaultModelRouting: { mode: "auto" } },
+    );
+    expect(workflowStep.launched[0]?.modelRouting).toBeUndefined();
+    const linkedAsks = yield* launch({
+      modelRouting: { mode: "auto" },
+      delegatedFrom: {
+        environmentId: EnvironmentId.make("environment:remote"),
+        threadId: ThreadId.make("thread:remote"),
+        title: "Remote lead",
+      },
+    });
+    expect(linkedAsks.result).toMatchObject({ code: "invalid_request" });
+
+    // A first message Auto could not route reports why.
+    const reported = yield* launch(
+      { modelRouting: { mode: "auto" }, message: "Plan it." },
+      { caller: {}, autoRoute: blocked, routingBlocked: blocked },
+    );
+    expect(reported.result).toMatchObject({
+      status: "failed",
+      routingBlocked: { filtered: [{ providerInstanceId: "codex", reason: "unauthenticated" }] },
+    });
   }),
 );
 
