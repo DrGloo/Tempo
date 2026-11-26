@@ -52,24 +52,24 @@ The server SHALL route the lead only for an Auto thread that has no prior run, i
 - **WHEN** the server restarts during an Auto thread's first run and continues it
 - **THEN** the continuation uses the model that run was routed to and the router is not called again
 
-### Requirement: A blocked Auto resolution persists nothing
+### Requirement: A blocked Auto resolution is shown, contacts no provider, and routes again next time
 
-When routing the lead returns blocked, the server SHALL first refresh once each instance the router filtered as unauthenticated, in error, not installed, unavailable or awaiting its first check, and route again. If it is still blocked, the server SHALL fail the creating or dispatching command with a typed `auto_routing_blocked` error defined in `packages/contracts` that carries the blocked result, and SHALL create no thread, message or run for it.
+When routing the lead returns blocked, the server SHALL first refresh once each instance the router filtered as unauthenticated, in error, not installed, unavailable or awaiting its first check, and route again. If it is still blocked, the server SHALL record the run as failed with `routingBlocked` set to the blocked result and an error turn item with code `auto_routing_blocked`, SHALL start no provider session, and MUST NOT arm the run for usage-limit auto-resume. The thread SHALL stay in Auto with no provider thread, so the next dispatch routes again.
 
 #### Scenario: Router is blocked at dispatch
 
-- **WHEN** the first send on an Auto draft is blocked
-- **THEN** no provider is contacted, the composer keeps the draft text and attachments, and it shows each filtered provider with its translated reason plus actions to choose a model (which leaves Auto) and to open provider settings
+- **WHEN** the first send on an Auto thread is blocked
+- **THEN** no provider is contacted, the user's message stays in the thread, and the thread shows each filtered provider with its translated reason plus actions to choose a model (which leaves Auto) and to open provider settings
 
 #### Scenario: Provider becomes usable later
 
 - **WHEN** a provider that caused the block becomes usable
-- **THEN** nothing is sent automatically
+- **THEN** nothing is sent automatically, and the user's next send routes again
 
 #### Scenario: Agent launch is blocked
 
-- **WHEN** `tempo_thread_launch` or `create_threads` requests an Auto thread and routing is blocked
-- **THEN** no thread is created and the MCP error lists the blockers
+- **WHEN** `tempo_thread_launch` or `create_threads` requests an Auto thread with a first message and routing is blocked
+- **THEN** the result reports the blocked state and lists the blockers by reason code
 
 #### Scenario: Provider not yet probed
 
