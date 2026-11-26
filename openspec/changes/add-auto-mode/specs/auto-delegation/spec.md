@@ -2,7 +2,7 @@
 
 ### Requirement: Delegation accepts an auto target
 
-`delegate_task` SHALL accept a target that names a demand level (`light`, `standard` or `deep`) instead of a provider and model. For such a target the server SHALL choose the provider instance and model through the router using the task's role, the stated demand and the parent thread's policy. An auto target SHALL be mutually exclusive with an explicit provider, driver or model.
+`delegate_task` SHALL accept a target that names a demand level (`light`, `standard` or `deep`) instead of a provider and model. For such a target the server SHALL choose the provider instance and model through the router using the task's role, the stated demand and the parent thread's policy. An auto target SHALL be mutually exclusive with an explicit provider, driver, model, `options` or `environmentId`, because option ids are provider-specific and Auto routes only within this environment. A `delegate_task` with no target on an Auto thread SHALL inherit the lead's model as today, record no routing decision, and count toward the concurrency cap. When a call matches an already accepted receipt, the server SHALL return the committed task with its stored selection and routing and SHALL NOT call the router or apply the cap again.
 
 #### Scenario: Auto target on an Auto thread
 
@@ -13,6 +13,16 @@
 
 - **WHEN** a call supplies both an auto target and a model
 - **THEN** the call is rejected with a message naming the conflict
+
+#### Scenario: Auto target with a linked environment or options
+
+- **WHEN** a call supplies an auto target together with `environmentId` or `options`
+- **THEN** it fails with `invalid_request` naming the conflicting field, and no local or remote task is created
+
+#### Scenario: Retry after acceptance
+
+- **WHEN** `delegate_task` is retried with the same `clientRequestId` after acceptance, the cap is now full and the router would now pick another model
+- **THEN** the retry returns the existing task with its committed model
 
 #### Scenario: Explicit target on an Auto thread
 
@@ -30,7 +40,7 @@ When the parent thread is not in Auto, a `delegate_task` call with an auto targe
 
 ### Requirement: Independent review prefers a different model
 
-For a task with role `review`, the router SHALL exclude the model that produced the work under review when another candidate passes the filter, and SHALL fall back to the same model with a stated reason when none does.
+For a task with role `review`, the router SHALL exclude the model that produced the work under review when another candidate passes the filter, and SHALL fall back to the same model with a stated reason when none does. The author's model SHALL be matched by driver and model slug, not by instance.
 
 #### Scenario: Two providers connected
 
@@ -42,9 +52,14 @@ For a task with role `review`, the router SHALL exclude the model that produced 
 - **WHEN** a `review` task is routed and the author's model is the only qualifying candidate
 - **THEN** the review runs on that model and the routing reasons state that no independent model was available
 
-### Requirement: Concurrent delegated agents are capped per thread tree
+#### Scenario: Same model on a second account
 
-On an Auto thread the server SHALL allow at most the configured maximum of non-terminal delegated tasks under one root thread. A call past the limit SHALL fail without creating a child and SHALL tell the caller to continue when a running task completes.
+- **WHEN** the author ran on one Claude instance and the only other qualifying candidate is the same model on another Claude instance
+- **THEN** the reasons state `no_independent_model`
+
+### Requirement: Concurrent delegated agents are capped per Auto lead thread
+
+On an Auto thread the server SHALL allow at most the configured maximum of app-owned delegated tasks, local or remote, whose parent is that thread and whose status is pending, running or waiting. Provider-native subagents and tasks delegated by children SHALL NOT count, and forks and side chats count separately. The server SHALL check the count when it handles `delegated_task.request` or `delegated_task.remote.request` under the parent thread's command lock, and `orchestrator_capabilities` SHALL report the running count by the same definition. A call past the limit SHALL fail without creating a child and SHALL tell the caller to continue when a running task completes. Follow-up turns on an existing child are never rejected by the cap.
 
 #### Scenario: Reaching the cap
 
@@ -56,23 +71,45 @@ On an Auto thread the server SHALL allow at most the configured maximum of non-t
 - **WHEN** one of the running tasks reaches a terminal state and the lead delegates again
 - **THEN** the new task starts
 
+#### Scenario: Parallel calls
+
+- **WHEN** N `delegate_task` calls arrive in parallel with k slots free
+- **THEN** exactly k tasks are created and N-k fail with `concurrency_limit`
+
+#### Scenario: Fork of a busy Auto thread
+
+- **WHEN** an Auto thread has four running tasks and the user forks it
+- **THEN** the fork's lead can delegate
+
 ### Requirement: Children cannot auto-delegate
 
-A delegated child thread MUST NOT be able to use an auto target.
+A delegated child thread MUST NOT be able to use an auto target, and a thread whose `lineage.relationshipToParent` is `subagent` or which has `delegatedFrom` set MUST NOT start a thread in Auto: `create_threads` and `tempo_thread_launch` SHALL reject `modelRouting` auto from such a caller with `invalid_request`. `create_threads` and `tempo_thread_launch` SHALL reject `target.auto` from any caller with `invalid_request` telling it to use `modelRouting`.
 
 #### Scenario: Child attempts auto delegation
 
 - **WHEN** a child started by an Auto lead calls `delegate_task` with an auto target
 - **THEN** the call fails and no grandchild is created
 
+#### Scenario: Child starts Auto threads
+
+- **WHEN** a delegated child calls `create_threads` with `modelRouting` auto
+- **THEN** the call fails and no thread is created; without `modelRouting` the call behaves as today
+
+#### Scenario: Auto target on thread creation
+
+- **WHEN** `create_threads` passes `target.auto`
+- **THEN** the call fails with a message naming `modelRouting`
+
 ### Requirement: A child that fails before doing work is rerouted once
 
-When a child started from an auto target fails with a usage-limit or provider-unavailable failure before producing any turn item, the server SHALL route again excluding the failed provider instance, with the same minimum tier, and restart the task on the new model. This SHALL happen at most once per task. A child that fails after producing work MUST NOT be restarted automatically.
+Only the first child run of a task created by `delegate_task` with an auto target is eligible. It qualifies when its error item has class `usage_limit`, `provider_error` or `transport_error`, its code is not the workspace-preparation failure code, and the run has no turn item other than `user_message`, `reasoning`, `system_notice`, `checkpoint`, `handoff` and that error item. The server SHALL then route again with the current settings (Auto exclusions, project provider enablement), excluding the failed instance and every instance sharing its credential binding, with the same minimum tier, and restart the task on the new model. This SHALL happen at most once per task. A child that fails after producing work MUST NOT be restarted automatically.
+
+The decision SHALL be made inside delegated-task finalization under the parent's lock, from persisted state only, and SHALL NOT happen when a cancel or stop is recorded on the task, the child or the parent run. It SHALL be applied by one idempotent command keyed on the failed run id that keeps the task id, child thread and workspace; sets the child's selection, the task row's provider, driver, model, selection and routing (with `reroutedFrom`) and the parent's subagent turn item; and starts a new run of the original task prompt with fresh context. It SHALL NOT write a terminal task status or open a completion delivery, and the failed run SHALL NOT be armed for usage-limit auto-resume. The child's runtime and interaction modes SHALL be recomputed for the new provider, never above the modes it was first started with.
 
 #### Scenario: Rate limit on start
 
 - **WHEN** a child's provider returns a usage-limit failure before any output and another qualifying model exists
-- **THEN** the task restarts on the other model, keeps its task id, and records both routing decisions
+- **THEN** the task restarts on the other model, keeps its task id, records the final routing decision with the provider and model it was moved from, and the lead receives no completion wake for the failed run
 
 #### Scenario: No alternative
 
@@ -86,8 +123,33 @@ When a child started from an auto target fails with a usage-limit or provider-un
 
 #### Scenario: Failure after edits
 
-- **WHEN** a child fails with a usage limit after it has produced turn items
+- **WHEN** a child fails with a usage limit after it has produced a command, tool call, file change or assistant message
 - **THEN** the task is reported as failed with its partial result and is not restarted
+
+#### Scenario: Worktree preparation fails
+
+- **WHEN** worktree preparation fails for an auto-routed child
+- **THEN** it is not rerouted and keeps today's held-queue and retry behavior
+
+#### Scenario: Restart before the rerouted run exists
+
+- **WHEN** a qualifying failure is persisted and the server restarts before the rerouted run exists
+- **THEN** recovery reroutes the task and does not report it failed
+
+#### Scenario: Cancel lands before the reroute
+
+- **WHEN** `task_cancel` or a lead Stop lands after the failure and before the reroute
+- **THEN** no new run starts and the task ends cancelled
+
+#### Scenario: Sibling instance on the same credential
+
+- **WHEN** two Codex instances share one credential binding and one fails with a usage limit
+- **THEN** the reroute does not select the other
+
+#### Scenario: Follow-up on a routed child
+
+- **WHEN** a follow-up to a completed auto-routed child fails on a usage limit before doing work
+- **THEN** the follow-up task carries no routing, the child keeps its model, and existing limit recovery applies
 
 ### Requirement: Routing never widens permissions
 
@@ -97,6 +159,11 @@ A child started from an auto target SHALL be subject to the same runtime-mode an
 
 - **WHEN** the router selects a provider that does not support the parent's runtime mode
 - **THEN** the child runs in the broadest mode that provider offers that does not exceed the parent's
+
+#### Scenario: Explicit runtime mode on an auto target
+
+- **WHEN** `delegate_task` has an auto target and an explicit `runtimeMode`
+- **THEN** candidates that do not offer that mode are filtered out, and if none remain the call returns the blocked result rather than the mode error
 
 ### Requirement: Auto leads receive team-formation instructions
 
@@ -128,7 +195,7 @@ On an Auto thread, `orchestrator_capabilities` SHALL report the policy, the conc
 
 ### Requirement: Routing decisions are recorded and visible
 
-Each routing decision for a lead run or delegated task SHALL be persisted with the thread's events, including policy, role, demand, reason codes, candidate counts and any reroute. Clients SHALL show, for each delegated agent, its role, provider, model and a translated one-line reason, in the web Agents panel and the mobile agents sheet. Routing records MUST stay in the local data directory.
+Each routing decision for a lead run or delegated task SHALL be persisted with the thread's events, including policy, role, demand, reason codes, candidate counts and any reroute. Every persisted routing field SHALL be a code, count, policy, role, demand or instance and model reference, never provider error text. Clients SHALL show, for each delegated agent, its role, provider, model and a translated one-line reason, in the web Agents panel and the mobile agents sheet. Routing records MUST stay in the local data directory.
 
 #### Scenario: Inspecting an agent
 
@@ -138,7 +205,12 @@ Each routing decision for a lead run or delegated task SHALL be persisted with t
 #### Scenario: Rerouted agent
 
 - **WHEN** an agent was rerouted after a provider failure
-- **THEN** its row shows the model it ran on and that it was moved from another provider
+- **THEN** its row, `task_status` and the stored record show the model it ran on, the provider and model it was moved from and a reason code, and no provider message text
+
+#### Scenario: Follow-up task row
+
+- **WHEN** the Agents panel shows a follow-up task on a routed child
+- **THEN** it shows no routing reason
 
 #### Scenario: After a server restart
 
