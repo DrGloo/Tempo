@@ -6,6 +6,9 @@ import {
   type ModelRouting,
   type ModelSelection,
   type ModelTier,
+  NodeId,
+  type OrchestrationV2AppThread,
+  type OrchestrationV2Run,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -360,3 +363,206 @@ it.effect("an Auto thread routes under its project's policy override", () =>
     ),
   ),
 );
+
+const setSelection = (
+  threadId: ThreadId,
+  name: string,
+  modelSelection: ModelSelection,
+  type: "thread.model-selection.set" | "provider.switch" = "thread.model-selection.set",
+) =>
+  Orchestrator.OrchestratorV2.pipe(
+    Effect.flatMap((orchestrator) =>
+      orchestrator.dispatch({
+        type,
+        commandId: CommandId.make(`select:${threadId}:${name}`),
+        threadId,
+        modelSelection,
+      }),
+    ),
+  );
+
+const highEffort = [{ id: "effort", value: "high" }] as const;
+
+it.effect("the routed lead takes the routed model's defaults, not the preview's options", () =>
+  Effect.gen(function* () {
+    providers = [codexStandard, claudeFrontier];
+    const threadId = ThreadId.make("thread:auto-default-options");
+    yield* createThread(threadId, { mode: "auto" });
+    yield* send(threadId, "first", { modelSelection: { ...opus, options: highEffort } });
+
+    assert.deepEqual((yield* runFor(threadId, "first"))?.modelSelection, opus);
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("a blocked route re-checks providers awaiting a check once and routes to them", () => {
+  const refreshed: Array<ProviderInstanceId> = [];
+  const opencode = ProviderInstanceId.make("opencode");
+  return Effect.gen(function* () {
+    // Codex has not finished its first probe; OpenCode is turned off and is never re-checked.
+    providers = [
+      provider(codex, [{ slug: "gpt-codex", tier: "frontier" }], {
+        installed: false,
+        status: "warning",
+        auth: { status: "unknown" },
+      }),
+      provider(opencode, [{ slug: "big", tier: "frontier" }], {
+        enabled: false,
+        status: "disabled",
+      }),
+    ];
+    const threadId = ThreadId.make("thread:auto-recheck");
+    yield* createThread(threadId, { mode: "auto" });
+    yield* send(threadId, "first");
+
+    const run = yield* runFor(threadId, "first");
+    assert.deepEqual(refreshed, [codex]);
+    assert.isUndefined(run?.routingBlocked);
+    assert.deepEqual(run?.modelSelection, placeholder);
+    assert.equal(run?.routing?.role, "lead");
+  }).pipe(
+    Effect.provide(
+      layerFor({
+        refreshProviderInstance: (instanceId) =>
+          Effect.sync(() => {
+            refreshed.push(instanceId);
+            providers = [codexFrontier, ...providers.filter((entry) => entry.instanceId !== codex)];
+            return providers;
+          }),
+      }),
+    ),
+  );
+});
+
+it.effect(
+  "a route still blocked after the re-check is recorded once and never auto-resumes",
+  () => {
+    const refreshed: Array<ProviderInstanceId> = [];
+    return Effect.gen(function* () {
+      providers = [
+        provider(codex, [{ slug: "gpt-codex", tier: "frontier" }], {
+          auth: { status: "unauthenticated" },
+        }),
+      ];
+      const threadId = ThreadId.make("thread:auto-still-blocked");
+      yield* createThread(threadId, { mode: "auto" });
+      yield* send(threadId, "first");
+
+      const run = yield* runFor(threadId, "first");
+      assert.deepEqual(refreshed, [codex]);
+      assert.equal(run?.status, "failed");
+      assert.equal(run?.routingBlocked?.filtered[0]?.reason, "unauthenticated");
+      const { thread } = yield* records(threadId);
+      assert.isNotOk(thread.limitRecovery);
+      assert.deepEqual(thread.modelRouting, { mode: "auto" });
+    }).pipe(
+      Effect.provide(
+        layerFor({
+          refreshProviderInstance: (instanceId) =>
+            Effect.sync(() => {
+              refreshed.push(instanceId);
+              return providers;
+            }),
+        }),
+      ),
+    );
+  },
+);
+
+it.effect("a stale selection on a later message does not move an Auto thread's model", () =>
+  Effect.gen(function* () {
+    providers = [codexStandard, claudeFrontier];
+    const threadId = ThreadId.make("thread:auto-stale-selection");
+    yield* createThread(threadId, { mode: "auto" });
+    yield* send(threadId, "first", { modelSelection: placeholder });
+    // The client still shows the preview it had before the server routed.
+    yield* send(threadId, "second", { modelSelection: placeholder });
+    // A selection that keeps the model may still change its options.
+    yield* send(threadId, "third", { modelSelection: { ...opus, options: highEffort } });
+
+    assert.deepEqual((yield* runFor(threadId, "second"))?.modelSelection, opus);
+    assert.deepEqual((yield* runFor(threadId, "third"))?.modelSelection, {
+      ...opus,
+      options: highEffort,
+    });
+    const { thread } = yield* records(threadId);
+    assert.deepEqual(thread.modelRouting, { mode: "auto" });
+
+    // Leaving Auto in the same send applies the picked model.
+    yield* send(threadId, "manual", { modelSelection: placeholder, modelRouting: null });
+    assert.deepEqual((yield* runFor(threadId, "manual"))?.modelSelection, placeholder);
+    assert.isUndefined((yield* records(threadId)).thread.modelRouting);
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("picking a model leaves Auto, while changing only its options stays in Auto", () =>
+  Effect.gen(function* () {
+    providers = [codexStandard, claudeFrontier];
+    const threadId = ThreadId.make("thread:auto-picker");
+    yield* createThread(threadId, { mode: "auto" });
+    yield* send(threadId, "first");
+
+    yield* setSelection(threadId, "effort", { ...opus, options: highEffort });
+    let { thread } = yield* records(threadId);
+    assert.deepEqual(thread.modelRouting, { mode: "auto" });
+    assert.deepEqual(thread.modelSelection, { ...opus, options: highEffort });
+    yield* send(threadId, "effort");
+    assert.deepEqual((yield* runFor(threadId, "effort"))?.modelSelection, {
+      ...opus,
+      options: highEffort,
+    });
+
+    yield* setSelection(threadId, "model", { instanceId: claude, model: "sonnet" });
+    ({ thread } = yield* records(threadId));
+    assert.isUndefined(thread.modelRouting);
+    assert.deepEqual(thread.modelSelection, { instanceId: claude, model: "sonnet" });
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("switching provider leaves Auto", () =>
+  Effect.gen(function* () {
+    providers = [codexStandard, claudeFrontier];
+    const threadId = ThreadId.make("thread:auto-provider-switch");
+    yield* createThread(threadId, { mode: "auto" });
+    yield* setSelection(threadId, "switch", opus, "provider.switch");
+
+    const { thread } = yield* records(threadId);
+    assert.isUndefined(thread.modelRouting);
+    assert.deepEqual(thread.modelSelection, opus);
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it("routes only a lead that has not run: never a fork, side chat or subagent", () => {
+  const thread = {
+    modelRouting: { mode: "auto" },
+    lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: "thread:lead" },
+    forkedFrom: null,
+  } as unknown as OrchestrationV2AppThread;
+  const projection = { thread, providerThreads: [], runs: [] };
+  const lineage = (relationshipToParent: "fork" | "subagent") => ({
+    ...projection,
+    thread: {
+      ...thread,
+      lineage: {
+        ...thread.lineage,
+        parentThreadId: ThreadId.make("thread:lead"),
+        relationshipToParent,
+      },
+    },
+  });
+  const blockedRun = { routingBlocked: { status: "blocked" } } as unknown as OrchestrationV2Run;
+  const routedRun = { routing: { role: "lead" } } as unknown as OrchestrationV2Run;
+
+  assert.isTrue(Orchestrator.awaitsAutoLeadRouting(projection));
+  assert.isTrue(Orchestrator.awaitsAutoLeadRouting({ ...projection, runs: [blockedRun] }));
+  assert.isFalse(Orchestrator.awaitsAutoLeadRouting({ ...projection, runs: [routedRun] }));
+  assert.isFalse(Orchestrator.awaitsAutoLeadRouting(lineage("fork")));
+  assert.isFalse(Orchestrator.awaitsAutoLeadRouting(lineage("subagent")));
+  assert.isFalse(
+    Orchestrator.awaitsAutoLeadRouting({
+      ...projection,
+      thread: { ...thread, forkedFrom: { type: "node", nodeId: NodeId.make("node:parent") } },
+    }),
+  );
+  const { modelRouting: _manual, ...manual } = thread;
+  assert.isFalse(Orchestrator.awaitsAutoLeadRouting({ ...projection, thread: manual }));
+});

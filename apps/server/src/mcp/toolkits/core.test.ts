@@ -956,7 +956,10 @@ it.effect("a read-only client reads threads and is refused every write before it
       threadId: "other-project-thread",
     });
     expect(configuration.isError).toBe(false);
-    expect(configuration.structuredContent).toMatchObject({ runtimeMode: "auto" });
+    expect(configuration.structuredContent).toMatchObject({
+      runtimeMode: "auto",
+      modelRouting: { mode: "auto" },
+    });
 
     const pinned = yield* call("tempo_thread_organize", {
       action: "pin",
@@ -990,6 +993,7 @@ it.effect("a read-only client reads threads and is refused every write before it
                   id: ThreadId.make("other-project-thread"),
                   projectId: "other-project",
                   modelSelection: { instanceId: "codex", model: "gpt-5" },
+                  modelRouting: { mode: "auto" },
                   runtimeMode: "auto",
                   interactionMode: "default",
                   deletedAt: null,

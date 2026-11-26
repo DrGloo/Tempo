@@ -7,6 +7,7 @@ import {
   OrchestrationV2ThreadForkSourcePoint,
   OrchestrationV2ContextTransfer,
   TrimmedNonEmptyString,
+  ModelRouting,
   ModelSelection,
   RuntimeMode,
   ProviderInteractionMode,
@@ -149,6 +150,7 @@ const PendingRequestTool = Tool.make("tempo_pending_request", {
 const threadConfiguration = Schema.Struct({
   threadId: ThreadId,
   modelSelection: ModelSelection,
+  modelRouting: Schema.optional(ModelRouting),
   runtimeMode: RuntimeMode,
   interactionMode: ProviderInteractionMode,
 });
