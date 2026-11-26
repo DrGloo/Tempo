@@ -242,14 +242,15 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
         .filter((command) => command !== "composer.effort")
         .join(" ") || undefined
     : props.triggerShortcuts;
-  const autoTriggerLabel = autoSelected
-    ? autoModel
+  const autoChoiceLabel = (modelName: string | undefined) =>
+    modelName !== undefined
       ? gt("Auto · {model}", {
-          model: autoModel.shortName,
+          model: modelName,
           $context: "Tempo's Auto model choice and the model it runs on",
         })
-      : gt("Auto", { $context: "model picker choice that lets Tempo pick the model" })
-    : null;
+      : gt("Auto", { $context: "model picker choice that lets Tempo pick the model" });
+  const autoTriggerLabel = autoSelected ? autoChoiceLabel(autoModel?.shortName) : null;
+  const autoTooltipLabel = autoSelected ? autoChoiceLabel(autoModel?.fullName) : null;
   const triggerEntry = autoSelected ? (autoModel?.entry ?? null) : activeEntry;
   const showInstanceBadge =
     triggerEntry !== null && shouldShowInstanceBadge(triggerEntry, props.instanceEntries);
@@ -341,14 +342,6 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   const allModelNames = selectedEntries
     ? selectedEntries.map((selection) => selection.fullLabel).join(", ") || gt("Choose models")
     : undefined;
-  const autoTooltipLabel = autoSelected
-    ? autoModel
-      ? gt("Auto · {model}", {
-          model: autoModel.fullName,
-          $context: "Tempo's Auto model choice and the model it runs on",
-        })
-      : autoTriggerLabel
-    : null;
   const triggerTooltipContent = [
     props.triggerLabel ?? allModelNames ?? autoTooltipLabel ?? triggerLabel,
     triggerDetail,

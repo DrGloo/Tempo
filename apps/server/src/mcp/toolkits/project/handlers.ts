@@ -451,15 +451,13 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
         const projectDefaults = caller === undefined ? projectSettings : undefined;
         // Routing comes from where the model would: the caller's thread, or the project's
         // defaults. A linked environment's task or a workflow step never starts a team by default.
-        const modelRouting =
-          input.modelRouting ??
-          (input.modelSelection !== undefined || delegatedCaller
-            ? undefined
-            : caller !== undefined
-              ? caller.modelRouting
-              : input.workflowRun === undefined
-                ? (projectDefaults?.defaultModelRouting ?? undefined)
-                : undefined);
+        const inheritedModelRouting = () => {
+          if (input.modelSelection !== undefined || delegatedCaller) return undefined;
+          if (caller !== undefined) return caller.modelRouting;
+          if (input.workflowRun !== undefined) return undefined;
+          return projectDefaults?.defaultModelRouting ?? undefined;
+        };
+        const modelRouting = input.modelRouting ?? inheritedModelRouting();
         const routed =
           modelRouting === undefined || replaying
             ? undefined

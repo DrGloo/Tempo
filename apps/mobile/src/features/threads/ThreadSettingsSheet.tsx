@@ -126,7 +126,12 @@ import {
 } from "./thread-settings-sheet-state";
 import { formatProviderUpdateRequiredNotice } from "@drgloo/client-runtime/providerUpdateRequiredModels";
 import type { MessageResolver } from "../../i18n/messages";
-import { AUTO_MODEL_LABEL, autoModelOptionName, resolveThreadAutoState } from "../../lib/autoMode";
+import {
+  AUTO_MODEL_LABEL,
+  autoModelOptionName,
+  isDifferentModelPick,
+  resolveThreadAutoState,
+} from "../../lib/autoMode";
 import { AUTO_MODEL_ROUTING } from "@drgloo/client-runtime/auto-mode";
 
 const PRIMARY_PROVIDER_DRIVERS: ReadonlySet<string> = new Set([
@@ -317,7 +322,7 @@ type ThreadSettingsSessionProps = {
   readonly onUpdateOptionSelections: (selections: ReadonlyArray<ProviderOptionSelection>) => void;
   readonly runtimeMode: RuntimeMode;
   readonly onUpdateRuntimeMode: (mode: RuntimeMode) => void;
-  readonly auto?: ThreadSettingsAuto;
+  readonly auto?: ThreadSettingsAuto | undefined;
 };
 
 /** The composer draft the sheet edits: the thread's own, or a queued message being edited. */
@@ -555,14 +560,13 @@ function ThreadSettingsSessionProvider(
   const isDisplayed = (option: ModelOption) =>
     pendingModel ? option.key === pendingModel.key : !autoDisplayed && isApplied(option);
 
+  const appliedDescriptors = hidesOptions ? [] : props.optionDescriptors;
   const displayedDescriptors = pendingModel
     ? resolveProviderOptionDescriptors({
         capabilities: pendingModel.capabilities,
         selections: pendingModel.selection.options,
       })
-    : hidesOptions
-      ? []
-      : props.optionDescriptors;
+    : appliedDescriptors;
   const promptTraits = getPromptControlledTraits(displayedDescriptors, displayedPrompt);
   const displayedModel =
     pendingModel ??
@@ -1653,8 +1657,7 @@ export function ExistingThreadSettingsRouteScreen({
         // The thread already runs on this model, so leaving Auto changes only the flag.
         if (
           autoState.inAuto &&
-          option.selection.instanceId === selectedThread.modelSelection.instanceId &&
-          option.selection.model === selectedThread.modelSelection.model
+          !isDifferentModelPick(option.selection, selectedThread.modelSelection)
         ) {
           setThreadModelRouting(route.params, null);
           return;
@@ -1677,7 +1680,7 @@ export function ExistingThreadSettingsRouteScreen({
       }}
       runtimeMode={threadDraftSettings.runtimeMode ?? selectedThread.runtimeMode}
       onUpdateRuntimeMode={(runtimeMode) => updateComposerDraftSettings(threadKey, { runtimeMode })}
-      {...(auto ? { auto } : {})}
+      auto={auto}
       onClose={() => navigation.goBack()}
     />
   );
@@ -1691,6 +1694,16 @@ export function NewTaskThreadSettingsRouteScreen() {
     capabilities: flow.selectedModelOption?.capabilities,
     selections: flow.selectedModel?.options,
   });
+  const auto =
+    flow.autoModeSupported === true || flow.modelRouting
+      ? {
+          selected: flow.modelRouting !== null,
+          resolved: false,
+          loading: flow.modelOptions.length === 0,
+          modelName: autoModelOptionName(flow.modelOptions, flow.autoPreviewSelection),
+          onSelect: flow.selectAuto,
+        }
+      : undefined;
 
   return (
     <ThreadSettingsPickerScreen
@@ -1708,17 +1721,7 @@ export function NewTaskThreadSettingsRouteScreen() {
       onUpdateOptionSelections={flow.setSelectedModelOptions}
       runtimeMode={flow.runtimeMode}
       onUpdateRuntimeMode={flow.setRuntimeMode}
-      {...(flow.autoModeSupported === true || flow.modelRouting
-        ? {
-            auto: {
-              selected: flow.modelRouting !== null,
-              resolved: false,
-              loading: flow.modelOptions.length === 0,
-              modelName: autoModelOptionName(flow.modelOptions, flow.autoPreviewSelection),
-              onSelect: flow.selectAuto,
-            },
-          }
-        : {})}
+      auto={auto}
       onClose={() => navigation.goBack()}
     />
   );

@@ -875,13 +875,12 @@ async function writePersistedComposerState(
     const nonEmptyDrafts = Object.fromEntries(
       Object.entries(drafts).filter(([, draft]) => !isEmptyDraft(draft)),
     );
+    const stickyModelRouting = appAtomRegistry.get(stickyComposerModelRoutingAtom);
     const document = {
       schemaVersion: COMPOSER_DRAFTS_SCHEMA_VERSION,
       drafts: nonEmptyDrafts,
       ...(stickyModelSelection ? { stickyModelSelection } : {}),
-      ...(appAtomRegistry.get(stickyComposerModelRoutingAtom)
-        ? { stickyModelRouting: appAtomRegistry.get(stickyComposerModelRoutingAtom) }
-        : {}),
+      ...(stickyModelRouting ? { stickyModelRouting } : {}),
       ...(Object.keys(appAtomRegistry.get(modelOptionMemoryAtom)).length > 0
         ? { modelOptionMemory: appAtomRegistry.get(modelOptionMemoryAtom) }
         : {}),

@@ -622,6 +622,12 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
           option.selection.model === autoModel.model,
       ) ?? null)
     : null;
+  const autoControl = autoState.inAuto
+    ? {
+        modelName: autoState.loading ? null : autoModelOptionName(modelOptions, autoModel, "short"),
+        resolved: autoState.resolved,
+      }
+    : undefined;
   const openSettings = () => {
     settingsSheetPresentation.open();
   };
@@ -700,16 +706,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
         size={usesLargeControls ? "large" : "regular"}
         modelOption={autoState.inAuto ? autoModelOption : currentModelOption}
         selection={autoState.inAuto ? autoModel : currentModelSelection}
-        {...(autoState.inAuto
-          ? {
-              auto: {
-                modelName: autoState.loading
-                  ? null
-                  : (autoModelOptionName(modelOptions, autoModel, "short") ?? null),
-                resolved: autoState.resolved,
-              },
-            }
-          : {})}
+        auto={autoControl}
         provider={selectedProviderStatus?.driver}
         reportedSelection={props.reportedModelSelection}
         prompt={draftMessage}

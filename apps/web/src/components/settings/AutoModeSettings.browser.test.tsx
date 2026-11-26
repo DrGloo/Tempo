@@ -105,6 +105,7 @@ describe("Auto settings", () => {
           policy: "speed",
           maxConcurrentAgents: 2,
           excludedProviderInstanceIds: [claude],
+          modelTiers: [],
         },
       },
     });
@@ -119,6 +120,44 @@ describe("Auto settings", () => {
     });
     await page.getByRole("button", { name: "Reset Auto policy to default" }).click();
     expect(state.updateSettings).toHaveBeenLastCalledWith({ autoMode: { policy: "balanced" } });
+  });
+
+  it("rates a model that reports no strength, and clears the rating", async () => {
+    const cursor = ProviderInstanceId.make("cursor");
+    const untiered = deriveProviderInstanceEntries([
+      {
+        ...entries[0]!.snapshot,
+        instanceId: cursor,
+        driver: ProviderDriverKind.make("cursor"),
+        displayName: "Cursor",
+        models: [
+          { slug: "composer", name: "Composer", isCustom: false, capabilities: null },
+          { slug: "rated", name: "Rated", isCustom: false, capabilities: null, tier: "fast" },
+        ],
+      },
+    ]);
+    setup();
+    const screen = await render(<AutoModeSettingsRows entries={untiered} />);
+
+    const trigger = page.getByRole("button", { name: "Auto model strength" });
+    await expect.element(trigger).toHaveTextContent("None rated");
+    await trigger.click();
+    expect(page.getByRole("menuitem", { name: /Rated/ }).query()).toBeNull();
+    await page.getByRole("menuitem", { name: /Composer/ }).click();
+    await page.getByRole("menuitemradio", { name: /^Strongest/ }).click();
+    const rating = { providerInstanceId: cursor, model: "composer", tier: "frontier" as const };
+    expect(state.updateSettings).toHaveBeenLastCalledWith({
+      autoMode: { modelTiers: [rating] },
+    });
+
+    setup({
+      settings: { autoMode: { ...DEFAULT_SERVER_SETTINGS.autoMode, modelTiers: [rating] } },
+    });
+    await screen[Symbol.asyncDispose]();
+    await using _rated = await render(<AutoModeSettingsRows entries={untiered} />);
+    await expect.element(trigger).toHaveTextContent("1 rated");
+    await page.getByRole("button", { name: "Reset Auto model strength to default" }).click();
+    expect(state.updateSettings).toHaveBeenLastCalledWith({ autoMode: { modelTiers: [] } });
   });
 
   it("overrides the policy for a project and returns it to the environment's", async () => {

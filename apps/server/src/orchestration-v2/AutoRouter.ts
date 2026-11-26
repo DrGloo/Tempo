@@ -104,18 +104,19 @@ const make = Effect.gen(function* () {
     if (routed.status === "selected" || input.providers !== undefined) {
       return routed;
     }
-    const stale = [
+    const recheckInstanceIds = [
       ...new Set(
         routed.filtered
           .filter((entry) => RECHECKED_FILTER_REASONS.has(entry.reason))
           .map((entry) => entry.providerInstanceId),
       ),
     ];
-    if (stale.length === 0) return routed;
-    yield* Effect.forEach(stale, (instanceId) => providerRegistry.refreshInstance(instanceId), {
-      concurrency: "unbounded",
-      discard: true,
-    });
+    if (recheckInstanceIds.length === 0) return routed;
+    yield* Effect.forEach(
+      recheckInstanceIds,
+      (instanceId) => providerRegistry.refreshInstance(instanceId),
+      { concurrency: "unbounded", discard: true },
+    );
     return yield* routeOnce(input);
   });
 

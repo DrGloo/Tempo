@@ -22,11 +22,13 @@ export function ComposerModelControl(props: {
   readonly size?: "regular" | "large";
   readonly iconOnly?: boolean;
   /** The thread runs under Auto; `modelOption` is then the model it runs on or would pick. */
-  readonly auto?: {
-    readonly modelName: string | null;
-    /** Until Auto has routed the thread, it has no effort to summarize. */
-    readonly resolved: boolean;
-  };
+  readonly auto?:
+    | {
+        readonly modelName: string | null;
+        /** Until Auto has routed the thread, it has no effort to summarize. */
+        readonly resolved: boolean;
+      }
+    | undefined;
   readonly onPress: () => void;
 }) {
   const gt = useGT();
@@ -36,19 +38,19 @@ export function ComposerModelControl(props: {
     selections: props.selection?.options,
   });
   const promptTraits = getPromptControlledTraits(descriptors, props.prompt);
-  const summary =
-    props.provider && (!props.auto || props.auto.resolved)
-      ? buildTraitsTriggerDisplay(
-          {
-            descriptors,
-            primarySelectDescriptorId: promptTraits.primarySelectDescriptor?.id ?? null,
-            ultrathinkPromptControlled: promptTraits.ultrathinkPromptControlled,
-            modelSelection: props.selection,
-            reportedModelSelection: props.reportedSelection,
-          },
-          m,
-        ).label
-      : "";
+  const hasTraitsSummary = props.provider && props.auto?.resolved !== false;
+  const summary = hasTraitsSummary
+    ? buildTraitsTriggerDisplay(
+        {
+          descriptors,
+          primarySelectDescriptorId: promptTraits.primarySelectDescriptor?.id ?? null,
+          ultrathinkPromptControlled: promptTraits.ultrathinkPromptControlled,
+          modelSelection: props.selection,
+          reportedModelSelection: props.reportedSelection,
+        },
+        m,
+      ).label
+    : "";
   const badge = props.modelOption?.providerBadge;
   const label = props.modelOption?.label ?? props.selection?.model ?? gt("Choose model");
   const providerNameLabel = badge

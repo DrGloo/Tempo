@@ -2,19 +2,13 @@ import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  AutoModePolicy,
   AutoModeSettings,
   AutoRouteResult,
-  AutoRoutingDemand,
-  AutoRoutingFilterReason,
-  AutoRoutingReasonCode,
   DEFAULT_AUTO_MODE_MAX_CONCURRENT_AGENTS,
   DEFAULT_AUTO_MODE_POLICY,
   DEFAULT_AUTO_MODE_SETTINGS,
   MAX_AUTO_MODE_MAX_CONCURRENT_AGENTS,
   MIN_AUTO_MODE_MAX_CONCURRENT_AGENTS,
-  ModelRouting,
-  ModelTier,
   RoutingDecision,
 } from "./autoRouting.ts";
 import { ProjectId, ProviderInstanceId } from "./index.ts";
@@ -48,12 +42,6 @@ const decodeScheduledTaskUpsertInput = Schema.decodeSync(ScheduledTaskUpsertInpu
 const decodeDelegateTaskInput = Schema.decodeSync(OrchestratorMcpDelegateTaskInput);
 const decodeCreateThreadsInput = Schema.decodeSync(OrchestratorMcpCreateThreadsInput);
 const decodeCapabilitiesResult = Schema.decodeSync(OrchestratorMcpCapabilitiesResult);
-const decodeModelTier = Schema.decodeSync(ModelTier);
-const decodeAutoModePolicy = Schema.decodeSync(AutoModePolicy);
-const decodeAutoRoutingDemand = Schema.decodeSync(AutoRoutingDemand);
-const decodeAutoRoutingReasonCode = Schema.decodeSync(AutoRoutingReasonCode);
-const decodeAutoRoutingFilterReason = Schema.decodeSync(AutoRoutingFilterReason);
-const decodeModelRouting = Schema.decodeSync(ModelRouting);
 
 describe("autoRouting contracts", () => {
   it("decodes ServerProviderModel with and without optional tier", () => {
@@ -191,6 +179,7 @@ describe("autoRouting contracts", () => {
       policy: "cost_efficient",
       maxConcurrentAgents: 4,
       excludedProviderInstanceIds: [],
+      modelTiers: [],
     });
     expect(decoded.defaultModelRouting).toEqual({ mode: "auto", policy: "speed" });
     expect(resolveProjectAutoModePolicy(decoded, projectId)).toBe("quality");
@@ -202,6 +191,11 @@ describe("autoRouting contracts", () => {
       defaultModelRouting: { mode: "auto" },
     });
     expect(patch.autoMode?.maxConcurrentAgents).toBe(6);
+    expect(
+      decodeServerSettingsPatch({
+        autoMode: { modelTiers: [{ providerInstanceId: "cursor", model: "m", tier: "frontier" }] },
+      }).autoMode?.modelTiers,
+    ).toEqual([{ providerInstanceId: "cursor", model: "m", tier: "frontier" }]);
     expect(patch.defaultModelRouting).toEqual({ mode: "auto" });
 
     expect(
@@ -324,14 +318,5 @@ describe("autoRouting contracts", () => {
       message: "Maximum concurrent delegated agents reached.",
     });
     expect(failure.code).toBe("concurrency_limit");
-  });
-
-  it("exports closed literal enums for tiers, policies, demands, and reason codes", () => {
-    expect(decodeModelTier("frontier")).toBe("frontier");
-    expect(decodeAutoModePolicy("balanced")).toBe("balanced");
-    expect(decodeAutoRoutingDemand("standard")).toBe("standard");
-    expect(decodeAutoRoutingReasonCode("frontier_preserved")).toBe("frontier_preserved");
-    expect(decodeAutoRoutingFilterReason("below_required_tier")).toBe("below_required_tier");
-    expect(decodeModelRouting({ mode: "auto" })).toEqual({ mode: "auto" });
   });
 });

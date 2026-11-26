@@ -2748,11 +2748,11 @@ export default function ChatView(props: ChatViewProps) {
     messages,
   );
   const openModelPickerStable = useStableCallback(() => composerRef.current?.toggleModelPicker());
-  const autoBlockedRun =
+  const latestRunProjection =
     serverLatestRun === null
       ? null
       : (serverProjection?.runs.find((run) => run.id === serverLatestRun.runId) ?? null);
-  const autoBlocked = autoRoutingBlockedResult(autoBlockedRun, activeThread);
+  const autoBlocked = autoRoutingBlockedResult(latestRunProjection, activeThread);
   const archivedThreadNotice = useArchivedThreadNotice({
     threadRef: routeThreadRef,
     archived:
@@ -2812,7 +2812,7 @@ export default function ChatView(props: ChatViewProps) {
         : [];
     const limitRecoveryItems = limitRecoveryBanner === null ? [] : [limitRecoveryBanner];
     const autoBlockedItems =
-      autoBlocked && autoBlockedRun && autoBlockedRun.id !== dismissedAutoBlockedRunId
+      autoBlocked && latestRunProjection && latestRunProjection.id !== dismissedAutoBlockedRunId
         ? [
             autoRoutingBlockedBannerItem(
               {
@@ -2820,7 +2820,7 @@ export default function ChatView(props: ChatViewProps) {
                 providers: providerStatuses,
                 onChooseModel: openModelPickerStable,
                 onOpenProviderSettings: (instanceId) => openProviderSetupStable(instanceId),
-                onDismiss: () => setDismissedAutoBlockedRunId(autoBlockedRun.id),
+                onDismiss: () => setDismissedAutoBlockedRunId(latestRunProjection.id),
               },
               messages,
             ),
@@ -3090,6 +3090,9 @@ export default function ChatView(props: ChatViewProps) {
     void sendStandaloneCommand("/compact", gt("Failed to compact context."));
   };
 
+  const environmentServerConfig = environmentById.get(environmentId)?.serverConfig;
+  const environmentAutoModeSupported =
+    environmentServerConfig == null ? null : environmentServerConfig.autoMode === true;
   const {
     autoModelRouting,
     getModelDisabledReason,
@@ -3113,13 +3116,10 @@ export default function ChatView(props: ChatViewProps) {
     multipleModelSelections,
     runtimeMode,
     isLocalDraftThread,
-    autoModeSupported:
-      environmentById.get(environmentId)?.serverConfig == null
-        ? null
-        : environmentById.get(environmentId)?.serverConfig?.autoMode === true,
+    autoModeSupported: environmentAutoModeSupported,
     // Leaving Auto hides the banner, but the thread still has not routed if Auto is chosen again.
     autoRoutingBlocked:
-      autoBlockedRun?.status === "failed" && autoBlockedRun.routingBlocked != null,
+      latestRunProjection?.status === "failed" && latestRunProjection.routingBlocked != null,
     composerModelPick: composerModelSelectionExplicit ? composerSelectedModelSelection : null,
     canOverrideServerThreadEnvMode,
     setPendingServerThreadEnvModeEntry,
