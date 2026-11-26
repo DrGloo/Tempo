@@ -3,12 +3,14 @@ import {
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
+  type ServerProvider,
 } from "@drgloo/contracts";
 import { describe, expect, it } from "vite-plus/test";
 import { createModelSelection } from "./model.ts";
 import {
   clearProjectSettingsOverrides,
   hasProjectSettingsOverrides,
+  resolveNewThreadDefaults,
   resolveNewThreadEnvMode,
   resolveProjectSettings,
   resolveSendEnvMode,
@@ -458,4 +460,115 @@ it("keeps project speech vocabulary on its originating project and clears it to 
     projectSettingsOverrides: { [projectId]: cleared },
   });
   expect(resolveProjectSettings(restored, projectId).settings.speechProjectCustomWords).toEqual([]);
+});
+
+describe("resolveNewThreadDefaults", () => {
+  const codex = ProviderInstanceId.make("codex");
+  const claude = ProviderInstanceId.make("claudeAgent");
+  const codexModel = createModelSelection(codex, "gpt-6.1-sol");
+  const claudeModel = createModelSelection(claude, "claude-fable-5-1");
+  const auto = { mode: "auto" } as const;
+  const now = Date.parse("2026-09-03T12:00:00.000Z");
+  const provider = (instanceId: ProviderInstanceId, usedPercent: number): ServerProvider => ({
+    instanceId,
+    driver: ProviderDriverKind.make(instanceId === codex ? "codex" : "claudeAgent"),
+    enabled: true,
+    installed: true,
+    version: null,
+    status: "ready",
+    auth: { status: "authenticated" },
+    checkedAt: "2026-09-03T11:00:00.000Z",
+    models: [],
+    slashCommands: [],
+    skills: [],
+    usageLimits: {
+      checkedAt: "2026-09-03T11:00:00.000Z",
+      windows: [
+        {
+          id: "five_hour",
+          kind: "session",
+          label: "Session",
+          usedPercent,
+          windowDurationMins: 300,
+          resetsAt: "2026-09-03T14:00:00.000Z",
+        },
+      ],
+    },
+  });
+  const providers = [provider(codex, 100), provider(claude, 10)];
+  const resolve = (
+    patch: Parameters<typeof applyServerSettingsPatch>[1],
+    options: { autoMode?: boolean; projectId?: typeof projectId | null } = {},
+  ) =>
+    resolveNewThreadDefaults({
+      settings: applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, patch),
+      projectId: options.projectId === undefined ? projectId : options.projectId,
+      providers,
+      now,
+      autoMode: options.autoMode ?? true,
+    });
+
+  it("starts manual on a project's model when the server default is Auto", () => {
+    const resolved = resolve({
+      defaultModelRouting: auto,
+      projectSettingsOverrides: { [projectId]: { defaultModelSelection: claudeModel } },
+    });
+    expect(resolved).toMatchObject({ selection: claudeModel, routing: null, configured: true });
+    expect(
+      resolveProjectSettings(
+        applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
+          defaultModelRouting: auto,
+          projectSettingsOverrides: { [projectId]: { defaultModelSelection: claudeModel } },
+        }),
+        projectId,
+      ).settings.defaultModelRouting,
+    ).toBeNull();
+    expect(resolve({ defaultModelRouting: auto }, { projectId: otherProjectId }).routing).toEqual(
+      auto,
+    );
+  });
+
+  it("treats a project routing of null as manual on the inherited model", () => {
+    const resolved = resolve({
+      defaultModelSelection: claudeModel,
+      defaultModelRouting: auto,
+      projectSettingsOverrides: { [projectId]: { defaultModelRouting: null } },
+    });
+    expect(resolved).toMatchObject({ selection: claudeModel, routing: null, configured: true });
+  });
+
+  it("lets a project turn on Auto over a manual server default", () => {
+    const resolved = resolve({
+      defaultModelSelection: claudeModel,
+      projectSettingsOverrides: { [projectId]: { defaultModelRouting: auto } },
+    });
+    expect(resolved).toMatchObject({ selection: claudeModel, routing: auto, configured: true });
+  });
+
+  it("applies the fallback only to a manual default", () => {
+    const manual = resolve({
+      defaultModelSelection: codexModel,
+      fallbackModelSelection: claudeModel,
+    });
+    expect(manual.selection).toEqual(claudeModel);
+    expect(manual.fallback?.provider.instanceId).toBe(codex);
+
+    const inAuto = resolve({
+      defaultModelSelection: codexModel,
+      defaultModelRouting: auto,
+      fallbackModelSelection: claudeModel,
+    });
+    expect(inAuto).toMatchObject({ selection: codexModel, routing: auto, fallback: null });
+  });
+
+  it("starts manual on a host that does not advertise Auto", () => {
+    expect(resolve({ defaultModelRouting: auto }, { autoMode: false })).toMatchObject({
+      routing: null,
+      configured: false,
+    });
+  });
+
+  it("is unconfigured when no level sets a model or Auto", () => {
+    expect(resolve({})).toMatchObject({ selection: null, routing: null, configured: false });
+  });
 });
