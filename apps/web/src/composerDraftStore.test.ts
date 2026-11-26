@@ -1732,6 +1732,77 @@ describe("composerDraftStore modelSelection", () => {
     expect(draftFor(threadId, TEST_ENVIRONMENT_ID)?.modelSelectionByProvider).toEqual({});
   });
 
+  it("keeps a sent pick for quick follow-ups but drops it once another client moves the thread", () => {
+    const h = modelReconciliationHarness(TEST_ENVIRONMENT_ID, threadId);
+    const store = useComposerDraftStore.getState();
+    const before = h.model();
+    const pick = modelSelection(
+      CLAUDE_AGENT_DRIVER,
+      DEFAULT_MODEL_BY_PROVIDER[CLAUDE_AGENT_DRIVER]!,
+    );
+    store.setPrompt(threadRef, "next");
+    store.setModelSelection(threadRef, pick, { explicit: true });
+    const picked = () =>
+      draftFor(threadId, TEST_ENVIRONMENT_ID)?.modelSelectionByProvider[CLAUDE_AGENT_INSTANCE];
+    store.recordModelSelectionSend(threadRef, pick, before);
+    h.update({ status: "running" });
+    // A follow-up sent before the pick's run starts still carries the pick.
+    expect(picked()).toEqual(pick);
+    store.recordModelSelectionSend(threadRef, pick, before);
+    h.update({ status: "queued" });
+    expect(picked()).toEqual(pick);
+
+    // The tab slept through the pick's run; another client has since moved the thread on.
+    h.update({ modelSelection: { ...before, model: "gpt-5.3-codex" } });
+    expect(draftFor(threadId, TEST_ENVIRONMENT_ID)?.modelSelectionExplicit).toBeUndefined();
+    expect(draftFor(threadId, TEST_ENVIRONMENT_ID)?.modelSelectionByProvider).toEqual({});
+    expect(draftFor(threadId, TEST_ENVIRONMENT_ID)?.prompt).toBe("next");
+  });
+
+  it("keeps a sent pick while an earlier pick of the same composer applies first", () => {
+    const h = modelReconciliationHarness(TEST_ENVIRONMENT_ID, threadId);
+    const store = useComposerDraftStore.getState();
+    const before = h.model();
+    const first = modelSelection(
+      CLAUDE_AGENT_DRIVER,
+      DEFAULT_MODEL_BY_PROVIDER[CLAUDE_AGENT_DRIVER]!,
+    );
+    const second = createModelSelection(CODEX_SECONDARY_INSTANCE, "gpt-5.5");
+    store.setPrompt(threadRef, "next");
+    store.setModelSelection(threadRef, first, { explicit: true });
+    store.recordModelSelectionSend(threadRef, first, before);
+    store.setModelSelection(threadRef, second, { explicit: true });
+    // A pick that was never sent stays however the thread moves.
+    h.update({ modelSelection: { ...before, model: "gpt-5.3-codex" } });
+    expect(draftFor(threadId, TEST_ENVIRONMENT_ID)?.activeProvider).toBe(CODEX_SECONDARY_INSTANCE);
+    h.update({ modelSelection: before });
+    store.recordModelSelectionSend(threadRef, second, before);
+
+    h.update({ modelSelection: first });
+    expect(draftFor(threadId, TEST_ENVIRONMENT_ID)?.activeProvider).toBe(CODEX_SECONDARY_INSTANCE);
+    h.update({ modelSelection: second });
+    expect(draftFor(threadId, TEST_ENVIRONMENT_ID)?.modelSelectionByProvider).toEqual({});
+  });
+
+  it("forgets a send record when the pick stops being explicit", () => {
+    const h = modelReconciliationHarness(TEST_ENVIRONMENT_ID, threadId);
+    const store = useComposerDraftStore.getState();
+    const before = h.model();
+    const pick = modelSelection(
+      CLAUDE_AGENT_DRIVER,
+      DEFAULT_MODEL_BY_PROVIDER[CLAUDE_AGENT_DRIVER]!,
+    );
+    store.setPrompt(threadRef, "next");
+    store.setModelSelection(threadRef, pick, { explicit: true });
+    store.recordModelSelectionSend(threadRef, pick, before);
+    store.setModelSelection(threadRef, pick);
+    h.flush();
+    expect(draftFor(threadId, TEST_ENVIRONMENT_ID)?.modelSelectionSent).toBeUndefined();
+    store.setModelSelection(threadRef, pick, { explicit: true });
+    h.update({ modelSelection: { ...before, model: "gpt-5.3-codex" } });
+    expect(draftFor(threadId, TEST_ENVIRONMENT_ID)?.modelSelectionExplicit).toBe(true);
+  });
+
   it("retains an unavailable provider pick through differing durable model updates", () => {
     const store = useComposerDraftStore.getState();
     const pick = createModelSelection(CODEX_SECONDARY_INSTANCE, "gpt-5.5", [

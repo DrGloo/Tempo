@@ -218,6 +218,7 @@ vi.mock("./use-composer-drafts", async () => {
     appendComposerDraftAttachments: state.appendAttachments,
     appendComposerDraftText: vi.fn(),
     mergeComposerDraftContent: state.mergeDraft,
+    recordComposerDraftModelSelectionSend: vi.fn(),
     removeComposerDraftAttachment: vi.fn(),
     useComposerDraft: () => state.draft,
     useComposerDraftSettings: () => state.draft,

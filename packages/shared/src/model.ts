@@ -2,7 +2,7 @@ import {
   type CustomModelSetting,
   MODEL_SLUG_ALIASES_BY_PROVIDER,
   ModelCapabilities,
-  type ModelSelection,
+  ModelSelection,
   ProviderDriverKind,
   ProviderInstanceId,
   type ProviderOptionDescriptor,
@@ -128,6 +128,48 @@ export function draftModelPickMatchesThread(pick: ModelSelection, thread: ModelS
       selection.options?.filter((option) => option.id !== "fastMode" || option.value !== false),
     );
   return modelSelectionsEqual(withoutFastModeOff(pick), withoutFastModeOff(thread));
+}
+
+/**
+ * A draft pick that went out with a message, and the thread models that composer's own sends
+ * can still show before that message's run starts and applies the pick.
+ */
+export const DraftModelPickSend = Schema.Struct({
+  pick: ModelSelection,
+  threadModels: Schema.Array(ModelSelection),
+});
+export type DraftModelPickSend = typeof DraftModelPickSend.Type;
+
+/** Records that the draft's pick went out while the thread was on `thread`. */
+export function recordDraftModelPickSend(
+  previous: DraftModelPickSend | undefined,
+  pick: ModelSelection,
+  thread: ModelSelection,
+): DraftModelPickSend {
+  if (previous && draftModelPickMatchesThread(previous.pick, pick)) return previous;
+  // An earlier pick still on its way can move the thread to it before this one applies.
+  return {
+    pick,
+    threadModels: previous ? [...previous.threadModels, previous.pick, thread] : [thread],
+  };
+}
+
+/**
+ * Whether the thread's model settles a draft pick, so it stops riding along with later
+ * messages: the thread runs it, or a sent pick saw the thread move to a model none of this
+ * composer's sends explain, which only another client can do.
+ */
+export function draftModelPickSettledByThread(
+  pick: ModelSelection,
+  sent: DraftModelPickSend | undefined,
+  thread: ModelSelection,
+): boolean {
+  if (draftModelPickMatchesThread(pick, thread)) return true;
+  return (
+    sent !== undefined &&
+    draftModelPickMatchesThread(sent.pick, pick) &&
+    !sent.threadModels.some((model) => draftModelPickMatchesThread(model, thread))
+  );
 }
 
 /** Cursor ACP can default Fast to true; Tempo requires a user selection. */
