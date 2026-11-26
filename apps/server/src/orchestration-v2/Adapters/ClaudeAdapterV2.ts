@@ -223,7 +223,8 @@ import {
 import type { ManagedServerProvider } from "@drgloo/provider-core/server/snapshot";
 import {
   TEMPO_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH,
-  TEMPO_ORCHESTRATION_INSTRUCTIONS,
+  tempoAutoModeFromCapabilities,
+  tempoOrchestrationInstructions,
 } from "@drgloo/provider-core/server/orchestrationInstructions";
 import { buildRuntimeInstructions } from "@drgloo/provider-core/server/runtimeInstructions";
 import {
@@ -2537,6 +2538,8 @@ export function makeClaudeQueryOptions(input: {
   readonly mcpServers?: ClaudeQueryOptions["mcpServers"];
   /** The thread's Tempo MCP session holds the `device` capability. */
   readonly deviceToolsAvailable?: boolean;
+  /** The thread is in Auto, so its lead also gets the Auto team instructions. */
+  readonly autoMode?: boolean;
   readonly tools?: ClaudeAgentSdkQueryTools;
   readonly allowedTools?: ReadonlyArray<string>;
   readonly disallowedTools?: ReadonlyArray<string>;
@@ -2699,7 +2702,7 @@ export function makeClaudeQueryOptions(input: {
         }) +
           (input.mcpServers === undefined
             ? ""
-            : TEMPO_ORCHESTRATION_INSTRUCTIONS +
+            : tempoOrchestrationInstructions(input.autoMode === true) +
               CLAUDE_BACKGROUND_WAIT_INSTRUCTIONS +
               CLAUDE_SEND_TO_USER_INSTRUCTIONS +
               (deviceInstructions ? `\n${TEMPO_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH}\n` : "")),
@@ -13797,6 +13800,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               ? {}
               : { mcpServers: mcpOverrides.mcpServers }),
             deviceToolsAvailable: mcpSession?.capabilities?.has("device") === true,
+            autoMode: tempoAutoModeFromCapabilities(mcpSession?.capabilities),
             permissionMode: queryPolicy.permissionMode,
             ...(queryPolicy.allowDangerouslySkipPermissions === undefined
               ? {}
