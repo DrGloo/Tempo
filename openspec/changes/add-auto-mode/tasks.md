@@ -117,6 +117,7 @@
   - Follow-up: the isolation bullet now says to pass `isolation: "worktree"` on every parallel writer, even when files do not overlap. Rerun on OpenCode `big-pickle` (free) with two agents requested: the backend and frontend agents each ran in their own worktree, the lead integrated both, and a review ran on `hy4-flash-free` in the shared checkout. Tests passed.
   - Seen with Haiku as the only usable model: the lead did a small app itself, and when asked for two agents, `target.auto` at `standard` was refused because Haiku is fast tier. The lead reported the blockers and did not switch.
   - Follow-up: a blocked launch that asked for a worktree now records it on the blocked run, so later sends queue until the worktree exists. Checked live: the blocked launch created its worktree, and the next send routed and started inside it.
+  - Follow-up: if that worktree setup fails or a restart cuts it short, the next message a client sends starts it again, and the queued message runs once it is ready. Covered by a server test; not run live.
 
 ## Deferred
 
