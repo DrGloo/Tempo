@@ -15371,6 +15371,53 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ? Effect.succeed(false)
         : projectionStore.hasRunInterruptRequest(parentThreadId, task.runId);
 
+  /** Why an Auto-routed task's failed first run is rerouted; the same answer before and after. */
+  const autoRerouteQualifies = Effect.fn("Orchestrator.autoRerouteQualifies")(function* (
+    childThreadId: ThreadId,
+    task: OrchestrationV2Subagent,
+    childRun: OrchestrationV2Run,
+  ) {
+    if (
+      task.routing === undefined ||
+      task.routing.reroutedFrom !== undefined ||
+      childRun.status !== "failed" ||
+      childRun.ordinal !== 1
+    )
+      return undefined;
+    const { turnItems } = yield* projectionStore.getThreadRecords(childThreadId, ["turnItems"], {
+      turnItemTypes: AUTO_REROUTE_TURN_ITEM_TYPES,
+      turnItemRunIds: [childRun.id],
+    });
+    return autoRerouteReason(childRun, turnItems);
+  });
+
+  const autoRerouteDue = Effect.fn("Orchestrator.autoRerouteDue")(function* (
+    childThread: OrchestrationV2AppThread,
+    runId: RunId,
+  ) {
+    const parentThreadId = childThread.lineage.parentThreadId;
+    const forkedFrom = childThread.forkedFrom;
+    if (
+      childThread.lineage.relationshipToParent !== "subagent" ||
+      parentThreadId === null ||
+      forkedFrom?.type !== "node"
+    )
+      return false;
+    const { subagents } = yield* projectionStore.getThreadRecords(parentThreadId, ["subagents"], {
+      subagentIds: [forkedFrom.nodeId],
+    });
+    const task = subagents.find((candidate) => candidate.id === forkedFrom.nodeId);
+    const { runs } = yield* projectionStore.getThreadRecords(childThread.id, ["runs"], {
+      runIds: [runId],
+    });
+    const childRun = runs.find((run) => run.id === runId);
+    return (
+      task !== undefined &&
+      childRun !== undefined &&
+      (yield* autoRerouteQualifies(childThread.id, task, childRun)) !== undefined
+    );
+  });
+
   /**
    * An Auto-routed task whose first run failed on its provider before doing any work starts once
    * more on another model. Decided from persisted state alone, so recovery reaches the same answer.
@@ -15386,19 +15433,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const { task, childRun, childThread } = input;
     const routing = task.routing;
     const notRerouted = { rerouted: false, blocked: undefined } as const;
-    if (
-      routing === undefined ||
-      routing.reroutedFrom !== undefined ||
-      childRun.status !== "failed" ||
-      childRun.ordinal !== 1
-    )
-      return notRerouted;
-    const { turnItems } = yield* projectionStore.getThreadRecords(childThread.id, ["turnItems"], {
-      turnItemTypes: AUTO_REROUTE_TURN_ITEM_TYPES,
-      turnItemRunIds: [childRun.id],
-    });
-    const reason = autoRerouteReason(childRun, turnItems);
-    if (reason === undefined) return notRerouted;
+    const reason = yield* autoRerouteQualifies(childThread.id, task, childRun);
+    if (routing === undefined || reason === undefined) return notRerouted;
     const parentThread = yield* projectionStore.getThread(input.parentThreadId);
     const failedInstanceId = childRun.providerInstanceId;
     // One snapshot for the route and the mode step-down, so both see the same provider.
@@ -17897,12 +17933,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           const command = { type: "thread.metadata.update", ...input } as const;
           // A Stop that reached the run before its limit failure landed had nothing to disarm.
           const stopped = yield* stopReachedRun(command, input.threadId, input.limitRecovery.runId);
-          // Auto moved the task to another model, which continues it instead.
-          const rerouted = Option.isSome(
-            yield* effectOutbox
-              .get(autoRerouteEffectId(input.limitRecovery.runId))
-              .pipe(mapDispatchError(command)),
-          );
+          // Auto moves the task to another model, which continues it instead. Finalization
+          // decides that under the parent's lock, possibly after this sweep, so ask the same
+          // question of persisted state rather than wait for its outbox entry.
+          const rerouted =
+            Option.isSome(
+              yield* effectOutbox
+                .get(autoRerouteEffectId(input.limitRecovery.runId))
+                .pipe(mapDispatchError(command)),
+            ) ||
+            (yield* autoRerouteDue(thread, input.limitRecovery.runId).pipe(
+              mapDispatchError(command),
+            ));
           yield* dispatchWithReceiptEffect(
             stopped || rerouted
               ? {
