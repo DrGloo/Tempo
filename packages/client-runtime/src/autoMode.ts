@@ -7,11 +7,15 @@ import {
   type ModelRouting,
   type OrchestrationV2Run,
   type ProjectId,
+  type ProviderInstanceId,
   type RoutingDecision,
   type ServerProvider,
   resolveProjectAutoModePolicy,
 } from "@drgloo/contracts";
 import { autoLeadDemandForPolicy, routeAuto } from "@drgloo/shared/autoRouting";
+import { AUTO_ROUTING_REASON_COPY, AUTO_ROUTING_ROLE_COPY } from "@drgloo/shared/autoRoutingCopy";
+import { mFallback, msg } from "gt-i18n";
+import type { MFunctionType } from "gt-i18n/types";
 
 export const AUTO_MODEL_ROUTING: ModelRouting = { mode: "auto" };
 
@@ -126,4 +130,31 @@ export function autoRoutingBlockedResult(
   run: Pick<OrchestrationV2Run, "routingBlocked" | "status"> | null | undefined,
 ): AutoRouteBlockedResult | null {
   return run?.status === "failed" ? (run.routingBlocked ?? null) : null;
+}
+
+export interface RoutingDecisionSummary {
+  readonly role: string;
+  /** One line: the reroute when there was one, else the most decisive reason. */
+  readonly reason: string | null;
+}
+
+/** What an agents list shows for an Auto-routed agent: its role and why it got its model. */
+export function describeRoutingDecision(
+  decision: RoutingDecision,
+  providerName: (instanceId: ProviderInstanceId) => string,
+  resolve: MFunctionType = mFallback,
+): RoutingDecisionSummary {
+  const reason = primaryRoutingReason(decision);
+  return {
+    role: resolve(AUTO_ROUTING_ROLE_COPY[decision.role]),
+    reason: decision.reroutedFrom
+      ? resolve(
+          msg("Moved from {provider}", {
+            provider: providerName(decision.reroutedFrom.providerInstanceId),
+          }),
+        )
+      : reason === null
+        ? null
+        : resolve(AUTO_ROUTING_REASON_COPY[reason]),
+  };
 }

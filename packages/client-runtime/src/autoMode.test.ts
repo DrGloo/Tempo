@@ -11,6 +11,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   autoRoutingBlockedResult,
+  describeRoutingDecision,
   isThreadInAuto,
   previewAutoLeadRoute,
   primaryRoutingReason,
@@ -145,5 +146,36 @@ describe("autoRoutingBlockedResult", () => {
     expect(autoRoutingBlockedResult({ status: "failed", routingBlocked: blocked })).toBe(blocked);
     expect(autoRoutingBlockedResult({ status: "running", routingBlocked: blocked })).toBeNull();
     expect(autoRoutingBlockedResult({ status: "failed" })).toBeNull();
+  });
+});
+
+describe("describeRoutingDecision", () => {
+  const decision = {
+    policy: "balanced" as const,
+    role: "review" as const,
+    demand: "standard" as const,
+    reasons: ["tier_match" as const, "review_independence" as const],
+    consideredCount: 4,
+    filteredCount: 1,
+  };
+  const name = (instanceId: string) => (instanceId === "claude" ? "Claude" : instanceId);
+
+  it("names the role and the reason that decided the model", () => {
+    expect(describeRoutingDecision(decision, name)).toEqual({
+      role: "Review",
+      reason: "Reviewing with a different model than the author",
+    });
+  });
+
+  it("says which provider a rerouted agent moved from", () => {
+    expect(
+      describeRoutingDecision(
+        {
+          ...decision,
+          reroutedFrom: { providerInstanceId: ProviderInstanceId.make("claude"), model: "opus" },
+        },
+        name,
+      ),
+    ).toEqual({ role: "Review", reason: "Moved from Claude" });
   });
 });

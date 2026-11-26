@@ -1,4 +1,8 @@
-import type { AutoRoutingFilterReason, AutoRoutingReasonCode } from "@drgloo/contracts";
+import type {
+  AutoRoutingFilterReason,
+  AutoRoutingReasonCode,
+  AutoRoutingRole,
+} from "@drgloo/contracts";
 import { msg } from "gt-i18n";
 
 export const AUTO_ROUTING_REASON_COPY: Readonly<Record<AutoRoutingReasonCode, string>> = {
@@ -31,4 +35,14 @@ export const AUTO_ROUTING_FILTER_REASON_COPY: Readonly<Record<AutoRoutingFilterR
   exhausted: msg("Usage limit reached"),
   below_required_tier: msg("Not strong enough for this task"),
   author_excluded: msg("Author of the work under review"),
+};
+
+export const AUTO_ROUTING_ROLE_COPY: Readonly<Record<AutoRoutingRole, string>> = {
+  lead: msg("Lead", { $context: "role of the agent that leads an Auto thread" }),
+  implementation: msg("Implementation", { $context: "role of a delegated agent" }),
+  research: msg("Research", { $context: "role of a delegated agent" }),
+  review: msg("Review", { $context: "role of a delegated agent" }),
+  design: msg("Design", { $context: "role of a delegated agent" }),
+  test: msg("Testing", { $context: "role of a delegated agent" }),
+  general: msg("General", { $context: "role of a delegated agent" }),
 };
