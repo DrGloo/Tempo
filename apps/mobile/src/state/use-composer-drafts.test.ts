@@ -228,6 +228,7 @@ import {
   setComposerDraftText,
   insertComposerDraftContext,
   insertComposerDraftText,
+  recordComposerDraftModelSelectionSend,
   rememberComposerDraftSelection,
   setComposerDraftAttachmentUpload,
   waitForComposerDraftsLoaded,
@@ -340,7 +341,9 @@ function contextDraft(start: number, count: number): ComposerDraft {
     name: "skill",
   }));
   return {
-    text: records.map((record) => `[Skill](tempo-context://v1/skill/${record.contextId})`).join(" "),
+    text: records
+      .map((record) => `[Skill](tempo-context://v1/skill/${record.contextId})`)
+      .join(" "),
     context: { version: 1, records },
     attachments: [],
   };
@@ -669,6 +672,69 @@ describe("mobile composer drafts", () => {
     }
     h.update({ modelSelection: { ...pick, options: pick.options!.toReversed() } });
     expect(appAtomRegistry.get(composerDraftsAtom)[key]).toBeUndefined();
+  });
+
+  it("keeps a sent pick for quick follow-ups but drops it once another client moves the thread", () => {
+    const environmentId = EnvironmentId.make("environment-1");
+    const threadId = ThreadId.make("thread-1");
+    const key = `${environmentId}:${threadId}`;
+    const h = modelReconciliationHarness(environmentId, threadId);
+    const before = h.model();
+    const pick = { instanceId: ProviderInstanceId.make("claudeAgent"), model: "claude-opus-5-5" };
+    updateComposerDraftSettings(key, { modelSelection: pick });
+    recordComposerDraftModelSelectionSend(key, pick, before);
+    h.update({ status: "running" });
+    // A follow-up queued before the pick's run starts still carries the pick.
+    expect(getComposerDraftSnapshot(key).modelSelection).toBe(pick);
+    recordComposerDraftModelSelectionSend(key, pick, before);
+    h.update({ status: "queued" });
+    expect(getComposerDraftSnapshot(key).modelSelection).toBe(pick);
+
+    // The app slept through the pick's run; another client has since moved the thread on.
+    h.update({ modelSelection: { ...before, model: "gpt-5.3-codex" } });
+    expect(appAtomRegistry.get(composerDraftsAtom)[key]).toBeUndefined();
+  });
+
+  it("keeps a sent pick while an earlier pick of the same composer applies first", () => {
+    const environmentId = EnvironmentId.make("environment-1");
+    const threadId = ThreadId.make("thread-1");
+    const key = `${environmentId}:${threadId}`;
+    const h = modelReconciliationHarness(environmentId, threadId);
+    const before = h.model();
+    const first = { instanceId: ProviderInstanceId.make("claudeAgent"), model: "claude-opus-5-5" };
+    const second = { instanceId: ProviderInstanceId.make("cursor"), model: "composer-2" };
+    updateComposerDraftSettings(key, { modelSelection: first });
+    recordComposerDraftModelSelectionSend(key, first, before);
+    updateComposerDraftSettings(key, { modelSelection: second });
+    // A pick that was never sent stays however the thread moves.
+    h.update({ modelSelection: { ...before, model: "gpt-5.3-codex" } });
+    expect(getComposerDraftSnapshot(key).modelSelection).toBe(second);
+    h.update({ modelSelection: before });
+    recordComposerDraftModelSelectionSend(key, second, before);
+
+    h.update({ modelSelection: first });
+    expect(getComposerDraftSnapshot(key).modelSelection).toBe(second);
+    h.update({ modelSelection: second });
+    expect(appAtomRegistry.get(composerDraftsAtom)[key]).toBeUndefined();
+  });
+
+  it("forgets a send record when the pick is cleared another way", () => {
+    const environmentId = EnvironmentId.make("environment-1");
+    const threadId = ThreadId.make("thread-1");
+    const key = `${environmentId}:${threadId}`;
+    const h = modelReconciliationHarness(environmentId, threadId);
+    const before = h.model();
+    const pick = { instanceId: ProviderInstanceId.make("claudeAgent"), model: "claude-opus-5-5" };
+    setComposerDraftText(key, "next");
+    updateComposerDraftSettings(key, { modelSelection: pick });
+    recordComposerDraftModelSelectionSend(key, pick, before);
+    updateComposerDraftSettings(key, { modelSelection: undefined });
+    h.flush();
+    expect(getComposerDraftSnapshot(key).modelSelectionSent).toBeUndefined();
+    const again = { ...pick };
+    updateComposerDraftSettings(key, { modelSelection: again });
+    h.update({ modelSelection: { ...before, model: "gpt-5.3-codex" } });
+    expect(getComposerDraftSnapshot(key).modelSelection).toBe(again);
   });
 
   it("drops chips and records for attachments a replace no longer keeps", () => {

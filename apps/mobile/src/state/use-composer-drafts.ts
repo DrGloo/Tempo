@@ -32,7 +32,11 @@ import type {
   EnvironmentShellState,
   EnvironmentThreadShell,
 } from "@drgloo/client-runtime/state/shell";
-import { draftModelPickMatchesThread } from "@drgloo/shared/model";
+import {
+  draftModelPickSettledByThread,
+  DraftModelPickSend,
+  recordDraftModelPickSend,
+} from "@drgloo/shared/model";
 
 import { writeFileAtomically } from "../lib/atomic-file";
 import { createComposerContextHistory, referencedComposerContext } from "../lib/composerContext";
@@ -446,6 +450,7 @@ export interface ComposerDraft {
   readonly attachments: ReadonlyArray<DraftComposerAttachment>;
   readonly importedShareIds?: ReadonlyArray<string>;
   readonly modelSelection?: ModelSelection;
+  readonly modelSelectionSent?: DraftModelPickSend;
   readonly runtimeMode?: RuntimeMode;
   readonly interactionMode?: ProviderInteractionMode;
   /** `/clear` armed this draft: its next message starts a fresh provider session. */
@@ -524,6 +529,7 @@ const ComposerDraftSchema = Schema.Struct({
   attachments: Schema.Array(DraftComposerAttachmentSchema),
   importedShareIds: Schema.optional(Schema.Array(Schema.String)),
   modelSelection: Schema.optional(ModelSelectionSchema),
+  modelSelectionSent: Schema.optional(DraftModelPickSend),
   runtimeMode: Schema.optional(RuntimeModeSchema),
   interactionMode: Schema.optional(ProviderInteractionModeSchema),
   freshContext: Schema.optional(Schema.Boolean),
@@ -1628,8 +1634,27 @@ export function releaseComposerDraftModelSelection(
     const existing = current[draftKey];
     // A newer pick, even of the same model, is still waiting for its own reply.
     if (existing?.modelSelection !== modelSelection) return current;
-    const { modelSelection: _modelSelection, ...draft } = existing;
+    const { modelSelection: _modelSelection, modelSelectionSent: _sent, ...draft } = existing;
     return withComposerDraft(current, draftKey, draft);
+  });
+}
+
+/** Marks the draft's pick as sent while the thread showed `threadModelSelection`. */
+export function recordComposerDraftModelSelectionSend(
+  draftKey: string,
+  modelSelection: ModelSelection,
+  threadModelSelection: ModelSelection,
+): void {
+  updateComposerDrafts((current) => {
+    const existing = current[draftKey];
+    if (existing?.modelSelection !== modelSelection) return current;
+    const modelSelectionSent = recordDraftModelPickSend(
+      existing.modelSelectionSent,
+      modelSelection,
+      threadModelSelection,
+    );
+    if (modelSelectionSent === existing.modelSelectionSent) return current;
+    return { ...current, [draftKey]: { ...existing, modelSelectionSent } };
   });
 }
 
@@ -1663,12 +1688,19 @@ export function subscribeComposerDraftModelReconciliation(input: {
     const threadKeys = get(threadKeysAtom);
     const matches: Array<readonly [string, ComposerDraft]> = [];
     for (const [key, draft] of Object.entries(get(draftsAtom))) {
-      if (!draft.modelSelection || isNewTaskDraftKey(key) || isQueuedEditDraftKey(key)) continue;
+      const pick = draft.modelSelection;
+      if (!pick) {
+        // Another path dropped the pick; its send record must not settle a later equal pick.
+        if (draft.modelSelectionSent) matches.push([key, draft]);
+        continue;
+      }
+      if (isNewTaskDraftKey(key) || isQueuedEditDraftKey(key)) continue;
       const ref = parseScopedThreadKey(key);
       if (!ref || !threadKeys.has(key)) continue;
+      const settled = (thread: ModelSelection) =>
+        draftModelPickSettledByThread(pick, draft.modelSelectionSent, thread);
       const thread = get(input.threadShellAtom(ref));
-      if (!thread || !draftModelPickMatchesThread(draft.modelSelection, thread.modelSelection))
-        continue;
+      if (!thread || !settled(thread.modelSelection)) continue;
       // The pick can match an old model while an earlier pick in flight still replaces it.
       if (get(input.pendingThreadIdsAtom(ref.environmentId)).has(ref.threadId)) continue;
       // Status and selection must come from the same emission; derived atoms can update apart.
@@ -1677,10 +1709,7 @@ export function subscribeComposerDraftModelReconciliation(input: {
       const authoritativeThread = Option.getOrNull(shell.snapshot)?.threads.find(
         (candidate) => candidate.id === ref.threadId,
       );
-      if (
-        authoritativeThread &&
-        draftModelPickMatchesThread(draft.modelSelection, authoritativeThread.modelSelection)
-      ) {
+      if (authoritativeThread && settled(authoritativeThread.modelSelection)) {
         matches.push([key, draft]);
       }
     }
@@ -1694,7 +1723,11 @@ export function subscribeComposerDraftModelReconciliation(input: {
         let next = current;
         for (const [key, matchedDraft] of matches) {
           if (next[key] !== matchedDraft) continue;
-          const { modelSelection: _modelSelection, ...draft } = matchedDraft;
+          const {
+            modelSelection: _modelSelection,
+            modelSelectionSent: _sent,
+            ...draft
+          } = matchedDraft;
           next = withComposerDraft(next, key, draft);
         }
         return next;
@@ -1724,6 +1757,7 @@ export function clearComposerDraftContentState(
     importedShareIds: _importedShareIds,
     context: _context,
     modelSelection,
+    modelSelectionSent,
     workspaceSelection,
     project: _project,
     ...retained
@@ -1731,6 +1765,9 @@ export function clearComposerDraftContentState(
   const draft = {
     ...retained,
     ...(options?.clearModelSelection || modelSelection === undefined ? {} : { modelSelection }),
+    ...(options?.clearModelSelection || modelSelectionSent === undefined
+      ? {}
+      : { modelSelectionSent }),
     ...(options?.clearWorkspaceSelection || workspaceSelection === undefined
       ? {}
       : { workspaceSelection }),
