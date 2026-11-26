@@ -8944,9 +8944,13 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               const admitted = yield* runRuntimeCallbackAtGeneration(
                 handlerGeneration,
                 Effect.gen(function* () {
+<<<<<<< tempo
                   const context = followsAgentWorkState
                     ? yield* Ref.get(activeTurn)
                     : yield* activeContext;
+=======
+                  const context = yield* Ref.get(activeTurn);
+>>>>>>> upstream
                   // An ask that raced session/cancel lands after the turn settled; ACP expects `cancelled`.
                   if (context === null && !followsAgentWorkState) {
                     return {
