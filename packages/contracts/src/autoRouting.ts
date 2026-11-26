@@ -77,10 +77,20 @@ export const ModelRouting = Schema.Struct({
 });
 export type ModelRouting = typeof ModelRouting.Type;
 
+export const AutoRouteModelRef = Schema.Struct({
+  providerInstanceId: ProviderInstanceId,
+  model: TrimmedNonEmptyString,
+});
+export type AutoRouteModelRef = typeof AutoRouteModelRef.Type;
+
+/** Why a task left its first model: a code, never the provider's message. */
+export const RoutingDecisionRerouteReason = Schema.Literals(["usage_limit", "provider_unavailable"]);
+export type RoutingDecisionRerouteReason = typeof RoutingDecisionRerouteReason.Type;
+
 export const RoutingDecisionReroute = Schema.Struct({
   providerInstanceId: ProviderInstanceId,
   model: TrimmedNonEmptyString,
-  reason: Schema.optional(TrimmedNonEmptyString),
+  reason: Schema.optional(RoutingDecisionRerouteReason),
 });
 export type RoutingDecisionReroute = typeof RoutingDecisionReroute.Type;
 
@@ -92,6 +102,8 @@ export const RoutingDecision = Schema.Struct({
   consideredCount: NonNegativeInt,
   filteredCount: NonNegativeInt,
   reroutedFrom: Schema.optional(RoutingDecisionReroute),
+  /** A review's author, kept so a reroute stays independent of it. */
+  authorModel: Schema.optional(AutoRouteModelRef),
 });
 export type RoutingDecision = typeof RoutingDecision.Type;
 
@@ -114,12 +126,6 @@ export const AutoRouteAlternative = Schema.Struct({
   score: Schema.Number,
 });
 export type AutoRouteAlternative = typeof AutoRouteAlternative.Type;
-
-export const AutoRouteModelRef = Schema.Struct({
-  providerInstanceId: ProviderInstanceId,
-  model: TrimmedNonEmptyString,
-});
-export type AutoRouteModelRef = typeof AutoRouteModelRef.Type;
 
 export const AutoRouteExclude = Schema.Struct({
   providerInstanceIds: Schema.optional(Schema.Array(ProviderInstanceId)),
