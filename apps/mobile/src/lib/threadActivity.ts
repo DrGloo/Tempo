@@ -59,7 +59,13 @@ import type {
   ScheduledTaskId,
   TurnItemId,
 } from "@drgloo/contracts";
-import { idleCompactionOf, isCompactionCommandMessage, RunId, ThreadId } from "@drgloo/contracts";
+import {
+  idleCompactionOf,
+  isCompactionCommandMessage,
+  ORCHESTRATION_V2_AUTO_ROUTING_BLOCKED_FAILURE_CODE,
+  RunId,
+  ThreadId,
+} from "@drgloo/contracts";
 import {
   classifyToolActivity,
   collectToolFilePaths,
@@ -688,7 +694,9 @@ function itemSummary(
     case "error":
       return item.failure.class === "usage_limit"
         ? resolve(msg("Usage limit reached"))
-        : resolve(msg("Provider error"));
+        : item.failure.code === ORCHESTRATION_V2_AUTO_ROUTING_BLOCKED_FAILURE_CODE
+          ? resolve(msg("Auto could not pick a model"))
+          : resolve(msg("Provider error"));
     case "handoff":
       return resolve(msg("Context handed off"));
     case "fork":
