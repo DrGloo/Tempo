@@ -714,6 +714,47 @@ it.effect("a scheduled task in Auto keeps its routing and starts new threads in 
     const blocked = yield* tasks.runNow({ id: task.id });
     assert.equal(blocked.task.lastRunStatus, "failed");
     assert.include(blocked.task.lastRunError ?? "", "Auto found no usable model");
+    assert.deepEqual(
+      blocked.task.lastRunRoutingBlocked?.filtered.map((entry) => entry.reason),
+      ["unauthenticated", "unauthenticated"],
+    );
+    assert.deepEqual(
+      (yield* tasks.list()).tasks.find((entry) => entry.id === task.id)?.lastRunRoutingBlocked,
+      blocked.task.lastRunRoutingBlocked,
+    );
+
+    // A task bound to the thread its first run created routes again on each run until it can.
+    const bound = yield* tasks.upsert({
+      id: ScheduledTaskId.make("scheduled-task:auto-bound"),
+      title: "Bound review",
+      prompt: "Review again.",
+      enabled: false,
+      schedule: { type: "interval", everyMs: 3_600_000 },
+      projectId,
+      threadMode: "continue",
+      workspaceStrategy: { type: "root" },
+      modelSelection,
+      modelRouting: { mode: "auto" },
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      createdBy: "user",
+      creationSource: "web",
+    });
+    const firstBound = yield* tasks.runNow({ id: bound.task.id });
+    assert.equal(firstBound.task.lastRunStatus, "failed");
+    assert.isNotNull(firstBound.task.threadId);
+    yield* TestClock.adjust("1 second");
+    const secondBound = yield* tasks.runNow({ id: bound.task.id });
+    assert.equal(secondBound.task.lastRunStatus, "failed");
+    assert.equal(secondBound.task.lastRunRoutingBlocked?.status, "blocked");
+
+    providers.splice(0, providers.length, ...autoProviders);
+    yield* TestClock.adjust("1 second");
+    const recovered = yield* tasks.runNow({ id: bound.task.id });
+    assert.equal(recovered.task.lastRunStatus, "succeeded");
+    assert.isUndefined(recovered.task.lastRunRoutingBlocked);
+    const boundThread = yield* threads.getThreadProjection(ThreadId.make(recovered.task.threadId!));
+    assert.deepEqual(boundThread.thread.modelSelection, claudeModelSelection);
 
     assert.isUndefined((yield* save(null)).task.modelRouting);
   }).pipe(Effect.provide(Layer.mergeAll(harness.layer, layerScheduledTasks)));

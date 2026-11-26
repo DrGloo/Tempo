@@ -2,6 +2,7 @@ import {
   type AutoRouteExclude,
   type AutoRouteResult,
   type AutoRoutingDemand,
+  type AutoRoutingFilterReason,
   type AutoRoutingRole,
   type ModelRouting,
   type ProjectId,
@@ -28,6 +29,14 @@ import { withWorkspaceModels } from "../provider/workspaceModels.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 
+// Statuses a probe can change. A provider awaiting its first check reads as not installed.
+const RECHECKED_FILTER_REASONS: ReadonlySet<AutoRoutingFilterReason> = new Set([
+  "not_installed",
+  "unauthenticated",
+  "error",
+  "unavailable",
+]);
+
 export interface AutoRouteRequest {
   readonly projectId: ProjectId;
   /** The folder the run works in; its workspace snapshot's models replace the machine's. */
@@ -51,8 +60,8 @@ export class AutoRouter extends Context.Service<
   {
     /**
      * Routes one Auto run from the providers' current snapshots, supplying every input only the
-     * server knows. Reads only what the registry already holds: it never refreshes, enables or
-     * authenticates a provider.
+     * server knows. A blocked lead re-checks once the instances filtered for their status and
+     * routes again; it never enables or authenticates a provider.
      */
     readonly route: (
       input: AutoRouteRequest,
@@ -65,7 +74,7 @@ const make = Effect.gen(function* () {
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const providerAdapters = yield* ProviderAdapterRegistry.ProviderAdapterRegistryV2;
 
-  const route: AutoRouter["Service"]["route"] = Effect.fn("AutoRouter.route")(function* (input) {
+  const routeOnce = Effect.fn("AutoRouter.routeOnce")(function* (input: AutoRouteRequest) {
     const settings = yield* serverSettings.getSettings;
     const providers = input.providers ?? (yield* providerRegistry.getProviders);
     const policy =
@@ -88,6 +97,26 @@ const make = Effect.gen(function* () {
         resolveServerBackgroundActivitySettings(settings).providerHealthRefreshInterval,
       ),
     });
+  });
+
+  const route: AutoRouter["Service"]["route"] = Effect.fn("AutoRouter.route")(function* (input) {
+    const routed = yield* routeOnce(input);
+    if (routed.status === "selected" || input.role !== "lead" || input.providers !== undefined) {
+      return routed;
+    }
+    const stale = [
+      ...new Set(
+        routed.filtered
+          .filter((entry) => RECHECKED_FILTER_REASONS.has(entry.reason))
+          .map((entry) => entry.providerInstanceId),
+      ),
+    ];
+    if (stale.length === 0) return routed;
+    yield* Effect.forEach(stale, (instanceId) => providerRegistry.refreshInstance(instanceId), {
+      concurrency: "unbounded",
+      discard: true,
+    });
+    return yield* routeOnce(input);
   });
 
   return AutoRouter.of({ route });
