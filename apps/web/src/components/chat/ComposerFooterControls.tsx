@@ -295,8 +295,7 @@ export function ComposerModelPicker({
   const { instanceEntries, modelOptionsByInstance, auto } = pickerProps;
   const toggleModel = (instanceId: ProviderInstanceId, model: string) => {
     // Auto is never one of several models, so adding to it picks just that model.
-    const current =
-      multipleModelSelections ?? (auto?.selected ? [] : [selectedModelSelection]);
+    const current = multipleModelSelections ?? (auto?.selected ? [] : [selectedModelSelection]);
     const matchesModel = (selection: ModelSelection) => {
       if (selection.instanceId !== instanceId) return false;
       const entry = instanceEntries.find((entry) => entry.instanceId === selection.instanceId);

@@ -84,7 +84,10 @@ export const AutoRouteModelRef = Schema.Struct({
 export type AutoRouteModelRef = typeof AutoRouteModelRef.Type;
 
 /** Why a task left its first model: a code, never the provider's message. */
-export const RoutingDecisionRerouteReason = Schema.Literals(["usage_limit", "provider_unavailable"]);
+export const RoutingDecisionRerouteReason = Schema.Literals([
+  "usage_limit",
+  "provider_unavailable",
+]);
 export type RoutingDecisionRerouteReason = typeof RoutingDecisionRerouteReason.Type;
 
 export const RoutingDecisionReroute = Schema.Struct({
