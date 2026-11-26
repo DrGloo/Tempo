@@ -225,6 +225,7 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
         return {
           threadId: thread.id,
           modelSelection: thread.modelSelection,
+          ...(thread.modelRouting === undefined ? {} : { modelRouting: thread.modelRouting }),
           runtimeMode: thread.runtimeMode,
           interactionMode: thread.interactionMode,
         };

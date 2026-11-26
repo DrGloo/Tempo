@@ -594,3 +594,71 @@ it.each([1, 18])("continues scrolling the panel past a list of %i subagents", as
   await userEvent.wheel(list, { delta: { y: 300 } });
   await vi.waitFor(() => expect(viewport.scrollTop).toBeGreaterThan(0));
 });
+
+it("shows an Auto-routed agent's role and why it got its model, including a reroute", async () => {
+  setup();
+  const projection = makeThreadProjectionFixture();
+  const agent = (id: string, title: string, routing: unknown) => ({
+    id: NodeId.make(id),
+    threadId: projection.thread.id,
+    runId: null,
+    parentNodeId: NodeId.make("parent"),
+    origin: "app_owned",
+    createdBy: "agent",
+    driver: "codex",
+    providerInstanceId: projection.thread.providerInstanceId,
+    providerThreadId: null,
+    childThreadId: ThreadId.make(`${id}-thread`),
+    nativeTaskRef: null,
+    prompt: "Work",
+    title,
+    model: null,
+    routing,
+    status: "completed",
+    result: null,
+    startedAt: null,
+    completedAt: projection.thread.updatedAt,
+    updatedAt: projection.thread.updatedAt,
+  });
+  const decision = {
+    policy: "balanced",
+    demand: "standard",
+    consideredCount: 3,
+    filteredCount: 0,
+  };
+  state.projection = {
+    ...projection,
+    subagents: [
+      agent("reviewer", "Reviewer", {
+        ...decision,
+        role: "review",
+        reasons: ["tier_match", "review_independence"],
+      }),
+      agent("builder", "Builder", {
+        ...decision,
+        role: "implementation",
+        reasons: ["usage_headroom"],
+        reroutedFrom: { providerInstanceId: "claude-work", model: "opus" },
+      }),
+      agent("manual", "Manual", undefined),
+    ],
+  };
+  await using screen = await render(
+    <ThreadRelationshipsPanel
+      environmentId={environmentId}
+      threadId={projection.thread.id}
+      showLineage
+      showSideChats
+    />,
+  );
+  await screen.getByRole("button", { name: /Previous agents/ }).click();
+  await expect.element(screen.getByRole("button", { name: /Reviewer/ })).toBeVisible();
+  const routingLines = Array.from(
+    screen.container.querySelectorAll("[data-subagent-routing]"),
+    (line) => line.textContent,
+  );
+  expect(routingLines.toSorted()).toEqual([
+    "Implementation · Moved from claude-work opus",
+    "Review · Reviewing with a different model than the author",
+  ]);
+});

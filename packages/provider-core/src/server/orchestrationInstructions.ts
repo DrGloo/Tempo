@@ -29,6 +29,42 @@ export const TEMPO_ORCHESTRATION_INSTRUCTIONS = `
 ${TEMPO_ORCHESTRATION_SECTIONS.join("\n\n")}
 `;
 
+/** Sent only to a thread the user put in Auto, after the sections above; under 4,000 bytes. */
+export const TEMPO_AUTO_ORCHESTRATION_SECTION = `## Tempo Auto mode
+
+The user put this thread in Auto: Tempo picks the model for each agent you start, from the user's connected providers and their remaining usage.
+
+- Do small tasks yourself: a one-line fix, a rename, a question, a quick lookup. Start no agent for them.
+- For larger work, form the smallest team that fits: one agent per separable part, usually two or three. When the task has parts that can be built independently, such as a backend and a frontend, delegate each part rather than building them all yourself. Keep the coordination and any small glue work yourself.
+- Start agents with \`delegate_task\` and \`target: {auto: {demand}}\`, not native subagent tools, and set \`role\`. Demand: \`light\` for lookups and mechanical edits, \`standard\` for typical implementation, tests and research, \`deep\` for hard design, debugging or risky changes. Never name a provider or model yourself; do so only when the user names one, then pass it as an explicit target.
+- When two or more agents edit files at the same time, pass \`isolation: "worktree"\` on every one of those \`delegate_task\` calls, even when their files do not overlap. Read-only agents (research, review) can share your checkout.
+- Before you report a non-trivial change as done or ready, delegate a review: \`role: "review"\`, \`target: {auto: {demand: "standard", independentOf: <taskId of the work>}}\`, or without \`independentOf\` for your own work. Fix small findings yourself.
+- \`concurrency_limit\`: the team is full. Continue other work and delegate again after a completion wakes you. A routing failure names its blockers: report them; do not switch to a named model unasked.
+- When the agents finish, check and combine their results, then report what changed, what was verified and what is still open.`;
+
+/** The MCP credential capability that tells an adapter its thread is in Auto. */
+export const TEMPO_AUTO_MCP_CAPABILITY = "auto";
+
+/** Whether this session's MCP credential says its thread is in Auto. */
+export const tempoAutoModeFromCapabilities = (
+  capabilities: ReadonlySet<string> | undefined,
+): boolean => capabilities?.has(TEMPO_AUTO_MCP_CAPABILITY) === true;
+
+/** The orchestration sections for a thread, with the Auto section only when it is in Auto. */
+export const tempoOrchestrationSections = (autoMode = false): ReadonlyArray<string> =>
+  autoMode
+    ? [...TEMPO_ORCHESTRATION_SECTIONS, TEMPO_AUTO_ORCHESTRATION_SECTION]
+    : TEMPO_ORCHESTRATION_SECTIONS;
+
+/** `TEMPO_ORCHESTRATION_INSTRUCTIONS`, with the Auto section for a thread in Auto. */
+export const tempoOrchestrationInstructions = (autoMode = false): string =>
+  autoMode
+    ? `
+
+${tempoOrchestrationSections(true).join("\n\n")}
+`
+    : TEMPO_ORCHESTRATION_INSTRUCTIONS;
+
 export const TEMPO_BROWSER_TOOL_INSTRUCTIONS = `
 
 ## Tempo browser
@@ -71,6 +107,7 @@ export interface TempoAcpInstructionState {
   readonly interactionMode: ProviderInteractionMode;
   readonly hasTempoMcp: boolean;
   readonly hasDeviceTools: boolean;
+  readonly autoMode?: boolean;
 }
 
 /** ACP lacks system/developer fields; inject context on first prompt and tool/mode changes. */
@@ -84,7 +121,8 @@ export function tempoAcpPromptWithInstructions(input: {
   if (
     input.previousState?.interactionMode === input.state.interactionMode &&
     input.previousState.hasTempoMcp === input.state.hasTempoMcp &&
-    input.previousState.hasDeviceTools === input.state.hasDeviceTools
+    input.previousState.hasDeviceTools === input.state.hasDeviceTools &&
+    (input.previousState.autoMode === true) === (input.state.autoMode === true)
   ) {
     return input.prompt;
   }
@@ -96,7 +134,7 @@ export function tempoAcpPromptWithInstructions(input: {
       ? [
           TEMPO_BROWSER_TOOL_INSTRUCTIONS.trim(),
           ...(input.state.hasDeviceTools ? [TEMPO_DEVICE_TOOL_INSTRUCTIONS] : []),
-          TEMPO_ORCHESTRATION_INSTRUCTIONS.trim(),
+          tempoOrchestrationInstructions(input.state.autoMode).trim(),
           TEMPO_ACP_MCP_FALLBACK_INSTRUCTIONS,
         ]
       : []),
@@ -104,10 +142,10 @@ export function tempoAcpPromptWithInstructions(input: {
   return `<tempo_instructions>\n${instructions.join("\n\n")}\n</tempo_instructions>\n\n<user_request>\n${input.prompt}\n</user_request>`;
 }
 
-const orchestrationInstructions = (hasDeviceTools: boolean) =>
+const orchestrationInstructions = (hasDeviceTools: boolean, autoMode = false) =>
   hasDeviceTools
-    ? `${TEMPO_ORCHESTRATION_INSTRUCTIONS}\n${TEMPO_DEVICE_TOOL_INSTRUCTIONS}\n`
-    : TEMPO_ORCHESTRATION_INSTRUCTIONS;
+    ? `${tempoOrchestrationInstructions(autoMode)}\n${TEMPO_DEVICE_TOOL_INSTRUCTIONS}\n`
+    : tempoOrchestrationInstructions(autoMode);
 
 function prependTempoOrchestrationInstructions(prompt: string, instructions: string): string {
   return `<tempo_orchestration_instructions>${instructions.trim()}</tempo_orchestration_instructions>\n\n<user_request>\n${prompt}\n</user_request>`;
@@ -120,6 +158,7 @@ export function tempoOrchestrationPrompt(input: {
   readonly hasDeviceTools: boolean;
   readonly orchestrationDelivered: boolean;
   readonly deviceInstructionsDelivered: boolean;
+  readonly autoMode?: boolean;
   /** Guidance for this provider's own tools, sent until `providerInstructionsDelivered`. */
   readonly providerInstructions?: string;
   readonly providerInstructionsDelivered?: boolean;
@@ -127,7 +166,7 @@ export function tempoOrchestrationPrompt(input: {
   if (!input.hasTempoMcp) return input.prompt;
   const instructions = [
     !input.orchestrationDelivered
-      ? orchestrationInstructions(input.hasDeviceTools)
+      ? orchestrationInstructions(input.hasDeviceTools, input.autoMode)
       : input.hasDeviceTools && !input.deviceInstructionsDelivered
         ? TEMPO_DEVICE_TOOL_INSTRUCTIONS
         : undefined,
@@ -141,6 +180,7 @@ export function tempoOrchestrationPrompt(input: {
 export function tempoOrchestrationSystemPrompt(
   hasTempoMcp: boolean,
   hasDeviceTools: boolean,
+  autoMode = false,
 ): string | undefined {
-  return hasTempoMcp ? orchestrationInstructions(hasDeviceTools) : undefined;
+  return hasTempoMcp ? orchestrationInstructions(hasDeviceTools, autoMode) : undefined;
 }

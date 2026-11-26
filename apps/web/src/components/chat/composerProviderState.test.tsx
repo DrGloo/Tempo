@@ -264,6 +264,12 @@ describe("getComposerReasoningStep", () => {
     });
   }
 
+  it("leaves the options alone while Auto has not picked the model", () => {
+    expect(
+      step({ modelOptions: selections(["reasoningEffort", "low"]), autoUnresolved: true }),
+    ).toBeNull();
+  });
+
   it("walks the catalog order, wrapping at both ends and keeping the other traits", () => {
     const models = modelWith([
       selectDescriptor("contextWindow", [

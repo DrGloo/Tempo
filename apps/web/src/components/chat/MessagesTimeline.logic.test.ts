@@ -4648,6 +4648,27 @@ it("keeps the working header in place across worktree setup handoff", () => {
   });
   expect(settledRows.map((row) => row.kind)).toEqual(["message", "working", "worktree-setup"]);
 
+  const blockedRows = deriveMessagesTimelineRows({
+    timelineEntries: [userEntry],
+    latestRun: {
+      runId: "turn-blocked" as never,
+      status: "failed",
+      startedAt: null,
+      completedAt: "2026-01-01T00:00:01Z",
+      turnEnded: true,
+    },
+    isWorking: false,
+    activeTurnStartedAt: null,
+    turnDiffSummaries: [],
+    supportsConversationRollback: false,
+    worktreeSetup: {
+      ...snapshot,
+      phase: "done",
+      stages: [stage("setup-script", "done"), stage("agent", "done")],
+    },
+  });
+  expect(blockedRows.map((row) => row.kind)).toEqual(["message", "worktree-setup"]);
+
   const finishedRows = deriveMessagesTimelineRows({
     timelineEntries: [userEntry],
     latestRun: liveTurn,

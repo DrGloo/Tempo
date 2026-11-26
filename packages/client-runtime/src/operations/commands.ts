@@ -11,6 +11,7 @@ import {
   WS_METHODS,
   type ChatAttachment,
   MessageId,
+  type ModelRouting,
   type ModelSelection,
   type NodeId,
   type OrchestrationV2Command,
@@ -95,6 +96,7 @@ export interface CreateThreadInput extends CommandMetadata {
   readonly projectId: ProjectId;
   readonly title: string;
   readonly modelSelection: ModelSelection;
+  readonly modelRouting?: ModelRouting;
   readonly runtimeMode: RuntimeMode;
   readonly interactionMode: ProviderInteractionMode;
   readonly branch: string | null;
@@ -167,11 +169,17 @@ export interface SetThreadInteractionModeInput extends ThreadCommandInput {
   readonly interactionMode: ProviderInteractionMode;
 }
 
+export interface SetThreadModelRoutingInput extends ThreadCommandInput {
+  /** Null leaves Auto; the thread keeps the model it was last resolved to. */
+  readonly modelRouting: ModelRouting | null;
+}
+
 interface StartThreadBootstrap {
   readonly createThread?: {
     readonly projectId: ProjectId;
     readonly title: string;
     readonly modelSelection: ModelSelection;
+    readonly modelRouting?: ModelRouting;
     readonly runtimeMode: RuntimeMode;
     readonly interactionMode: ProviderInteractionMode;
     readonly branch: string | null;
@@ -510,6 +518,7 @@ export const createThread = Effect.fn("EnvironmentCommands.createThread")(functi
     projectId: input.projectId,
     title: input.title,
     modelSelection: input.modelSelection,
+    ...(input.modelRouting === undefined ? {} : { modelRouting: input.modelRouting }),
     runtimeMode: input.runtimeMode,
     interactionMode: input.interactionMode,
     branch: input.branch,
@@ -775,6 +784,17 @@ export const setThreadInteractionMode = Effect.fn("EnvironmentCommands.setThread
   },
 );
 
+export const setThreadModelRouting = Effect.fn("EnvironmentCommands.setThreadModelRouting")(
+  function* (input: SetThreadModelRoutingInput) {
+    return yield* dispatch({
+      type: "thread.model-routing.set",
+      commandId: yield* allocateCommandId(input),
+      threadId: input.threadId,
+      modelRouting: input.modelRouting,
+    });
+  },
+);
+
 // Servers without native resume dispatch command.text verbatim; newer ones clear
 // it when manualContinuationOfRunId is set.
 const MANUAL_CONTINUATION_FALLBACK_TEXT = "Continue where you left off.";
@@ -839,6 +859,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
       title: input.titleSeed ?? thread.title,
       generateTitle: input.titleSeed !== undefined,
       modelSelection: input.modelSelection ?? thread.modelSelection,
+      ...(thread.modelRouting ? { modelRouting: thread.modelRouting } : {}),
       runtimeMode: input.runtimeMode,
       interactionMode: input.interactionMode,
       workspaceStrategy,

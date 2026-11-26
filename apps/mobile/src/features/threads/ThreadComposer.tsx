@@ -81,6 +81,7 @@ import {
 } from "../../components/ComposerToolbar";
 import { formatTokens } from "@drgloo/shared/usageFormat";
 import { ComposerModelControl } from "../../components/ComposerModelControl";
+import { autoModelOptionName, resolveThreadAutoState } from "../../lib/autoMode";
 import {
   composerStripAttachments,
   type DraftComposerFileAttachment,
@@ -134,6 +135,8 @@ const NO_MACHINES: ReadonlyArray<ComposerEnvironmentCandidate> = [];
 
 export interface ThreadComposerProps {
   readonly isDraft?: boolean;
+  /** The latest run is an Auto dispatch the router blocked, so the thread is still unrouted. */
+  readonly autoRoutingBlocked?: boolean;
   readonly canOperateThread: boolean;
   readonly placeholder: string;
   readonly contentMaxWidth?: number;
@@ -605,6 +608,20 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
         option.selection.instanceId === currentModelSelection.instanceId &&
         option.selection.model === currentModelSelection.model,
     ) ?? null;
+  const autoState = resolveThreadAutoState({
+    thread: props.selectedThread,
+    draftModelSelection: undefined,
+    config: props.serverConfig,
+    blocked: props.autoRoutingBlocked === true,
+  });
+  const autoModel = autoState.inAuto ? autoState.model : null;
+  const autoModelOption = autoModel
+    ? (modelOptions.find(
+        (option) =>
+          option.selection.instanceId === autoModel.instanceId &&
+          option.selection.model === autoModel.model,
+      ) ?? null)
+    : null;
   const openSettings = () => {
     settingsSheetPresentation.open();
   };
@@ -681,8 +698,18 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     <View className={compactEditor.isExpanded ? "min-w-0 shrink" : "shrink-0"}>
       <ComposerModelControl
         size={usesLargeControls ? "large" : "regular"}
-        modelOption={currentModelOption}
-        selection={currentModelSelection}
+        modelOption={autoState.inAuto ? autoModelOption : currentModelOption}
+        selection={autoState.inAuto ? autoModel : currentModelSelection}
+        {...(autoState.inAuto
+          ? {
+              auto: {
+                modelName: autoState.loading
+                  ? null
+                  : (autoModelOptionName(modelOptions, autoModel, "short") ?? null),
+                resolved: autoState.resolved,
+              },
+            }
+          : {})}
         provider={selectedProviderStatus?.driver}
         reportedSelection={props.reportedModelSelection}
         prompt={draftMessage}

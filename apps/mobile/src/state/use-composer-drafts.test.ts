@@ -233,6 +233,7 @@ import {
   rememberComposerDraftSelection,
   setComposerDraftAttachmentUpload,
   waitForComposerDraftsLoaded,
+  setStickyComposerModelRouting,
   setStickyComposerModelSelection,
   stickyComposerModelSelectionAtom,
   undoComposerDraftMergeState,
@@ -2227,6 +2228,34 @@ describe("mobile composer drafts", () => {
     });
     retargetNewTaskDraft(key, to);
     expect(getComposerDraftSnapshot(key).workspaceSelection).toBeUndefined();
+  });
+
+  it("keeps a new-task draft's Auto pick across a reload and a move to another machine", async () => {
+    vi.useFakeTimers();
+    await waitForComposerDraftsLoaded();
+    const key = createNewTaskDraft({
+      environmentId: EnvironmentId.make("environment-1"),
+      projectId: ProjectId.make("project-1"),
+    });
+    setComposerDraftText(key, "route me");
+    updateComposerDraftSettings(key, { modelSelection: undefined, modelRouting: { mode: "auto" } });
+    setStickyComposerModelRouting({ mode: "auto" });
+    retargetNewTaskDraft(key, {
+      environmentId: EnvironmentId.make("environment-2"),
+      projectId: ProjectId.make("project-2"),
+    });
+    await flushComposerDrafts();
+
+    const reloaded = decodePersistedComposerState(JSON.parse(composerDraftFileMocks.getDocument()));
+    expect(reloaded.drafts[key]?.modelRouting).toEqual({ mode: "auto" });
+    expect(reloaded.stickyModelRouting).toEqual({ mode: "auto" });
+
+    setStickyComposerModelRouting(null);
+    await flushComposerDrafts();
+    expect(
+      decodePersistedComposerState(JSON.parse(composerDraftFileMocks.getDocument()))
+        .stickyModelRouting,
+    ).toBeNull();
   });
 
   it("retargets a saved new-task draft only after drafts load", async () => {

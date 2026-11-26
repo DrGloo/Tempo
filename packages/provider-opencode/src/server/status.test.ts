@@ -715,6 +715,8 @@ it.layer(layerTest)("checkOpenCodeProviderStatus", (it) => {
       const model = snapshot.models.find((entry) => entry.slug === "openai/gpt-5.4");
 
       NodeAssert.ok(model);
+      // Tier is absent on purpose: OpenCode's provider list reports no tier.
+      NodeAssert.equal("tier" in model, false);
       const variantDescriptor = model.capabilities?.optionDescriptors?.find(
         (descriptor) => descriptor.id === "variant" && descriptor.type === "select",
       );

@@ -1,4 +1,5 @@
 import {
+  type ModelRouting,
   type ModelSelection,
   PROJECT_FILE_BACKED_SETTINGS,
   PROJECT_SCOPED_SERVER_SETTING_KEYS,
@@ -9,6 +10,7 @@ import {
   resolveProjectProviderInstanceEnabled,
   resolveTextGenerationSelectionEnabled,
   type ResolvedServerSettings,
+  type ServerProvider,
   type ServerSettings,
   type TempoProjectFile,
   type ThreadEnvMode,
@@ -17,6 +19,7 @@ import {
 import { readCustomModelEntries } from "./model.ts";
 import { normalizeProjectPathForComparison } from "./path.ts";
 import { fallbackTextGenerationModelSelection } from "./serverSettings.ts";
+import { resolveNewThreadModelSelection } from "./usageLimits.ts";
 
 export type ProjectSettingSource = "environment" | "project" | "tempo.json";
 
@@ -167,6 +170,15 @@ function resolveProjectOverrides(
     effective[key] = value;
     sources[key] = "project";
   }
+  // Model and routing are one setting: a project that sets either decides both, so a project
+  // model under a server Auto default starts manual threads.
+  if (sources.defaultModelSelection === "project" && sources.defaultModelRouting !== "project") {
+    effective.defaultModelRouting = null;
+  }
+  if (sources.defaultModelSelection === "project" || sources.defaultModelRouting === "project") {
+    sources.defaultModelSelection = "project";
+    sources.defaultModelRouting = "project";
+  }
   const textGeneration = effective.textGenerationModelSelection as ModelSelection;
   if (!resolveTextGenerationSelectionEnabled(settings, projectId, textGeneration.instanceId)) {
     const fallback = fallbackTextGenerationModelSelection(
@@ -258,5 +270,52 @@ export function resolveWorktreeCleanup(
     worktreeOnMerge,
     worktreeOnDelete,
     worktreeUnchanged,
+  };
+}
+
+export interface NewThreadDefaults {
+  /** The configured model, or the fallback model when a manual default is out of usage. */
+  readonly selection: ModelSelection | null;
+  readonly routing: ModelRouting | null;
+  /** A settings level chose the model or Auto, which then wins over sticky and carried picks. */
+  readonly configured: boolean;
+  readonly fallback: ReturnType<typeof resolveNewThreadModelSelection>["fallback"];
+}
+
+/**
+ * What a new thread starts with: the most specific level that sets a model or Auto decides both,
+ * and only a manual default falls back when its model is out of usage.
+ */
+export function resolveNewThreadDefaults(input: {
+  readonly settings: ServerSettings;
+  readonly projectId: ProjectId | null;
+  readonly project?: LegacyProjectSettingsFields | null | undefined;
+  readonly providers: readonly ServerProvider[];
+  readonly now: number;
+  /** `ServerConfig.autoMode`; an older host drops routing, so its threads start manual. */
+  readonly autoMode: boolean;
+  /** Checked for the fallback when no level sets a model, such as the first provider's default. */
+  readonly unconfiguredSelection?: ModelSelection | null;
+}): NewThreadDefaults {
+  const { settings } = resolveProjectSettings(input.settings, input.projectId, input.project);
+  const configuredSelection = settings.defaultModelSelection;
+  const routing = input.autoMode ? settings.defaultModelRouting : null;
+  const configured = configuredSelection !== null || routing !== null;
+  if (routing !== null) {
+    return { selection: configuredSelection, routing, configured, fallback: null };
+  }
+  const resolution = resolveNewThreadModelSelection({
+    defaultSelection: configuredSelection ?? input.unconfiguredSelection ?? null,
+    fallbackSelection: settings.fallbackModelSelection,
+    providers: input.providers,
+    settings: input.settings,
+    projectId: input.projectId,
+    now: input.now,
+  });
+  return {
+    selection: resolution.fallback ? resolution.selection : configuredSelection,
+    routing: null,
+    configured,
+    fallback: resolution.fallback,
   };
 }
