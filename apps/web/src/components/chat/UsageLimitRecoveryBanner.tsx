@@ -73,7 +73,9 @@ function limitRecoveryScheduleState(
           Date.parse(props.snoozedUntil) > Date.parse(props.resetAt)
         ? props.snoozedUntil
         : props.resetAt;
-  return { canSchedule, resumes, displayAt };
+  // Retries ran out, or the user cancelled one; either way the provider refused a resume.
+  const retriesStopped = canSchedule && retryAt !== null && ownRecovery?.autoResume === false;
+  return { canSchedule, resumes, displayAt, retriesStopped };
 }
 
 export function useUsageLimitRecoveryBannerItem(
@@ -92,7 +94,7 @@ export function usageLimitRecoveryBannerItem(
   resolve: MessageResolver = m,
 ): ComposerBannerStackItem {
   const { runId, errorCode, resetAt, timestampFormat } = props;
-  const { canSchedule, resumes, displayAt } = limitRecoveryScheduleState(props);
+  const { canSchedule, resumes, displayAt, retriesStopped } = limitRecoveryScheduleState(props);
   const resetAtMs = parseEpochMs(resetAt);
   const displayAtMs = parseEpochMs(displayAt);
   const resetPassed = props.resetPassed ?? (resetAtMs !== null && resetAtMs <= Date.now());
@@ -107,8 +109,9 @@ export function usageLimitRecoveryBannerItem(
   const formattedTime = shownAt
     ? formatUpcomingTimestamp(shownAt, timestampFormat, undefined, undefined, resolve)
     : null;
-  const resetDescription =
-    formattedTime !== null
+  const resetDescription = retriesStopped
+    ? resolve(msg("Auto-resume stopped: still limited after retrying"))
+    : formattedTime !== null
       ? resumesUpcoming
         ? resolve(msg("Resumes {time}", { time: formattedTime }))
         : resetPassed
