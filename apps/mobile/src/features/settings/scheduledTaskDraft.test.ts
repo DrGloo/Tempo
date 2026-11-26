@@ -11,7 +11,9 @@ import {
 import {
   createDraft,
   editDraft,
+  hasScheduledTaskDraftChanges,
   scheduledTaskDefaultModel,
+  scheduledTaskModelRoutingInput,
   DEFAULT_SCHEDULE,
   scheduleDraftForTask,
   scheduleFromDraft,
@@ -235,6 +237,20 @@ describe("scheduled task worktree base", () => {
     lastRunError: null,
     runCount: 0,
   } satisfies ScheduledTask;
+
+  it("opens an Auto task in Auto and sends routing only when Auto is or was in use", () => {
+    const autoTask = { ...rootTask, modelRouting: { mode: "auto" as const } };
+    const draft = editDraft(autoTask);
+    expect(draft.modelRouting).toEqual({ mode: "auto" });
+    const manual = { ...draft, modelRouting: null };
+    expect(hasScheduledTaskDraftChanges(draft, manual)).toBe(true);
+    expect(scheduledTaskModelRoutingInput(manual, autoTask, true)).toEqual({ modelRouting: null });
+    expect(scheduledTaskModelRoutingInput(draft, autoTask, true)).toEqual({
+      modelRouting: { mode: "auto" },
+    });
+    expect(scheduledTaskModelRoutingInput(editDraft(rootTask), null, true)).toEqual({});
+    expect(scheduledTaskModelRoutingInput(draft, autoTask, false)).toEqual({});
+  });
 
   it("leaves the base automatic for new tasks and tasks without a worktree", () => {
     expect(createDraft(ProjectId.make("project"), null).baseRef).toBe("");
