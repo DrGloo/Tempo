@@ -5,6 +5,7 @@ import * as SchemaTransformation from "effect/SchemaTransformation";
 import { AuthMcpClientAccess } from "./auth.ts";
 import {
   AutoModePolicy,
+  AutoRouteBlockedResult,
   AutoRoutingDemand,
   ModelRouting,
   ModelTier,
@@ -340,6 +341,8 @@ export const OrchestratorMcpCreatedThread = Schema.Struct({
   creationSource: OrchestrationV2CreationSource,
   providerInstanceId: ProviderInstanceId,
   model: Schema.String,
+  /** Set when Auto found no usable model; each entry of `filtered` names a provider and why. */
+  routingBlocked: Schema.optional(AutoRouteBlockedResult),
 });
 export type OrchestratorMcpCreatedThread = typeof OrchestratorMcpCreatedThread.Type;
 
