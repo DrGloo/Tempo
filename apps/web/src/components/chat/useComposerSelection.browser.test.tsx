@@ -186,6 +186,9 @@ function Picker(props: {
         </button>
       ) : null}
       <output data-testid="auto-model">{modelPickerAuto?.model?.model ?? ""}</output>
+      <button type="button" onClick={() => modelPickerAuto?.preview?.()}>
+        Open the picker
+      </button>
       <output data-testid="auto-selected">{modelPickerAuto?.selected ? "Auto" : "manual"}</output>
     </>
   );
@@ -528,4 +531,18 @@ it("does not offer Auto on a delegated child thread", async () => {
     await expect.element(screen.getByRole("button", { name: "Pick the model" })).toBeVisible();
     await expect.element(screen.getByRole("button", { name: "Pick Auto" })).not.toBeInTheDocument();
   }
+});
+
+it("previews Auto for a manual thread only when its picker asks, under the composer's modes", async () => {
+  setup();
+  vi.mocked(previewAutoLeadRoute).mockClear();
+  const thread = unstartedThread("thread-manual-preview");
+  await using screen = await render(<Picker thread={thread} runtime={null} />);
+  await expect.element(screen.getByTestId("auto-selected")).toHaveTextContent("manual");
+  expect(previewAutoLeadRoute).not.toHaveBeenCalled();
+
+  await page.getByRole("button", { name: "Open the picker" }).click();
+  expect(previewAutoLeadRoute).toHaveBeenCalledWith(
+    expect.objectContaining({ runtimeMode: "full-access", interactionMode: "default" }),
+  );
 });
