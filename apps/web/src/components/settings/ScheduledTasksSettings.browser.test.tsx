@@ -427,8 +427,14 @@ describe("ScheduledTasksSettings", () => {
         },
       },
     ];
-    await using _screen = await render(<ScheduledTasksSettings />);
-    await expect.element(page.getByText(/codex: /)).toBeVisible();
+    await using screen = await render(<ScheduledTasksSettings />);
+    await expect.element(page.getByText("Provider is not signed in")).toBeVisible();
+    const rows = Array.from(
+      screen.container.querySelectorAll("[data-auto-routing-blocked-reasons] li"),
+      (row) => row.textContent,
+    );
+    // The provider's name, not its raw instance id.
+    expect(rows).toEqual(["CodexProvider is not signed in"]);
     expect(page.getByText(/The thread shows why/).elements()).toHaveLength(0);
   });
 

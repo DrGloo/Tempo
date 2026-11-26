@@ -147,12 +147,15 @@ export function getComposerReasoningStep(input: {
   prompt: string;
   cursor: number;
   includePlanAgent?: boolean | undefined;
+  /** Auto has not picked the model yet, so its traits are hidden and the server sets them. */
+  autoUnresolved?: boolean | undefined;
   direction: 1 | -1;
 }): {
   prompt: string;
   cursor: number;
   modelOptions: ReadonlyArray<ProviderOptionSelection>;
 } | null {
+  if (input.autoUnresolved) return null;
   const { prompt, cursor } = input;
   const { selections } = resolveComposerOptionSelections(
     input.models,

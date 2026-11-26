@@ -36,9 +36,10 @@ const options = new Map([
   ],
 ]);
 
-function Picker(props: { initialAuto: boolean; preview: string | null }) {
+function Picker(props: { initialAuto: boolean; preview: string | null; onPreview?: () => void }) {
   const [auto, setAuto] = useState(props.initialAuto);
   const [model, setModel] = useState("sonnet");
+  const pick = props.preview === null ? null : { instanceId, model: props.preview };
   return (
     <ProviderModelPicker
       environmentId={null}
@@ -51,9 +52,18 @@ function Picker(props: { initialAuto: boolean; preview: string | null }) {
         setAuto(false);
         setModel(selected);
       }}
+      // Like the composer: off Auto, the router's pick is only previewed on demand.
       auto={{
         selected: auto,
-        model: props.preview === null ? null : { instanceId, model: props.preview },
+        model: auto ? pick : null,
+        ...(auto
+          ? {}
+          : {
+              preview: () => {
+                props.onPreview?.();
+                return pick;
+              },
+            }),
         onSelect: () => setAuto(true),
       }}
     />
@@ -66,9 +76,15 @@ const optionTexts = () =>
   Array.from(document.querySelectorAll('[role="option"]'), (option) => option.textContent);
 
 it("offers Auto as the first entry of the model list and shows it on the trigger once chosen", async () => {
-  await using screen = await render(<Picker initialAuto={false} preview="opus" />);
+  const onPreview = vi.fn();
+  await using screen = await render(
+    <Picker initialAuto={false} preview="opus" onPreview={onPreview} />,
+  );
+  // A closed picker on a manual thread never runs the router.
+  expect(onPreview).not.toHaveBeenCalled();
   await screen.getByRole("button", { name: "Claude Sonnet 5.5" }).click();
   await vi.waitFor(() => expect(optionTexts()[0]).toBe("AutoClaude Opus 5.5"));
+  expect(onPreview).toHaveBeenCalled();
   expect(optionTexts().slice(1)).toEqual([
     expect.stringContaining("Claude Opus 5.5"),
     expect.stringContaining("Claude Sonnet 5.5"),

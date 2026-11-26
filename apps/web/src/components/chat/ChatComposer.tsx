@@ -3370,6 +3370,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           reportedModelSelection,
           prompt: promptRef.current,
           cursor: readComposerSnapshotStable().expandedCursor,
+          autoUnresolved: modelPickerAuto?.selected === true && modelPickerAuto.resolved !== true,
           direction,
         });
         if (!change) return;

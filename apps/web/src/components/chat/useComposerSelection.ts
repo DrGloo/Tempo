@@ -46,6 +46,7 @@ import {
   useComposerDraftStore,
 } from "../../composerDraftStore";
 import { cancelHeldComposerSend } from "./preparingComposerImages";
+import { DEFAULT_INTERACTION_MODE } from "../../types";
 import {
   getStartedThreadModelChangeBlockReason,
   deriveLockedProvider,
@@ -121,6 +122,9 @@ export function useComposerSelection(input: ComposerSelectionInput) {
   const setComposerDraftModelSelection = useComposerDraftStore((store) => store.setModelSelection);
   const setComposerDraftRuntimeMode = useComposerDraftStore((store) => store.setRuntimeMode);
   const setDraftThreadContext = useComposerDraftStore((store) => store.setDraftThreadContext);
+  const clearComposerDraftModelSelection = useComposerDraftStore(
+    (store) => store.clearModelSelection,
+  );
   const applyThreadModelPick = useApplyThreadModelPick();
   const setStickyModelRouting = useComposerDraftStore((store) => store.setStickyModelRouting);
   const setThreadModelRouting = useOrchestrationCommand(threadEnvironment.setModelRouting, {
@@ -150,21 +154,29 @@ export function useComposerSelection(input: ComposerSelectionInput) {
     activeThread !== undefined && threadHasStarted(activeThread) && !autoRoutingBlocked;
   const providersLoading = providerStatuses.length === 0;
   // A routed thread keeps its model, so only an unrouted one previews the router's pick.
-  const autoPreview =
-    autoResolved || autoModeSupported === false
-      ? null
-      : previewAutoLeadRoute({
-          providers: providerStatuses,
-          settings,
-          projectId: activeThread?.projectId ?? draftThread?.projectId ?? null,
-          routing: modelRouting,
-          runtimeMode,
-        });
+  const previewAutoModel = () => {
+    if (autoResolved || autoModeSupported === false || providersLoading) return null;
+    const preview = previewAutoLeadRoute({
+      providers: providerStatuses,
+      settings,
+      projectId: activeThread?.projectId ?? draftThread?.projectId ?? null,
+      routing: modelRouting,
+      runtimeMode,
+      interactionMode: DEFAULT_INTERACTION_MODE,
+    });
+    return preview.status === "selected"
+      ? { instanceId: preview.selection.instanceId, model: preview.selection.model }
+      : null;
+  };
+  // A manual thread previews only when its open picker shows the Auto row.
   const autoModel =
     autoResolved && activeThread
-      ? activeThread.modelSelection
-      : autoPreview?.status === "selected"
-        ? autoPreview.selection
+      ? {
+          instanceId: activeThread.modelSelection.instanceId,
+          model: activeThread.modelSelection.model,
+        }
+      : inAuto
+        ? previewAutoModel()
         : null;
 
   const applyModelRouting = (next: ModelRouting | null) => {
@@ -191,27 +203,31 @@ export function useComposerSelection(input: ComposerSelectionInput) {
   const selectAuto = () => {
     if (!canChangeModel) return;
     cancelHeldComposerSend(composerTargetKey(composerDraftTarget));
+    // A model pick still waiting for a send would take the thread out of Auto again.
+    clearComposerDraftModelSelection(composerDraftTarget);
     if (!inAuto) applyModelRouting(AUTO_MODEL_ROUTING);
     setStickyModelRouting(AUTO_MODEL_ROUTING);
     scheduleComposerFocus();
   };
   const selectAutoStable = useStableCallback(selectAuto);
-  const modelPickerAuto =
-    autoModeSupported === true || (autoModeSupported === null && inAuto)
-      ? {
-          selected: inAuto,
-          resolved: autoResolved,
-          loading: providersLoading && !autoResolved,
-          model:
-            autoModel && !(providersLoading && !autoResolved)
-              ? { instanceId: autoModel.instanceId, model: autoModel.model }
-              : null,
-          disabledReason: canChangeModel
-            ? null
-            : m(msg("You do not have permission to change the model")),
-          onSelect: selectAutoStable,
-        }
-      : undefined;
+  // Auto belongs to leads: a delegated child runs exactly the model chosen for it.
+  const autoOffered =
+    activeThread?.lineage.relationshipToParent !== "subagent" &&
+    activeThread?.delegatedFrom == null &&
+    (autoModeSupported === true || (autoModeSupported === null && inAuto));
+  const modelPickerAuto = autoOffered
+    ? {
+        selected: inAuto,
+        resolved: autoResolved,
+        loading: providersLoading && !autoResolved,
+        model: autoModel,
+        ...(inAuto || autoResolved ? {} : { preview: previewAutoModel }),
+        disabledReason: canChangeModel
+          ? null
+          : m(msg("You do not have permission to change the model")),
+        onSelect: selectAutoStable,
+      }
+    : undefined;
 
   const handleRuntimeModeChange = (mode: RuntimeMode) => {
     if (mode === runtimeMode) return;
@@ -308,9 +324,10 @@ export function useComposerSelection(input: ComposerSelectionInput) {
         shownSelection.instanceId === instanceId &&
         shownSelection.model === resolvedModel)
     ) {
+      if (resolvedModel && isLocalDraftThread) applyModelRouting(null);
       if (resolvedModel && inAuto) {
         // The thread already runs on this model, so only the flag changes.
-        applyModelRouting(null);
+        if (!isLocalDraftThread) applyModelRouting(null);
         setStickyModelRouting(null);
         if (options?.focusComposer !== false) scheduleComposerFocus();
         return;
@@ -357,7 +374,8 @@ export function useComposerSelection(input: ComposerSelectionInput) {
       return;
     }
     // On a thread, the server leaves Auto when the model changes, so the pick is one command.
-    if (inAuto && isLocalDraftThread) applyModelRouting(null);
+    // A draft records the manual pick, so a project whose default is Auto does not take it over.
+    if (isLocalDraftThread) applyModelRouting(null);
     setComposerDraftModelSelection(composerDraftTarget, nextModelSelection, {
       explicit: true,
       replaceOptions: true,
