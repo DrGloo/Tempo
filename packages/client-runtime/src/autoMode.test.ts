@@ -170,10 +170,25 @@ describe("autoRoutingBlockedResult", () => {
     filtered: [],
   };
 
+  const auto = { modelRouting: { mode: "auto" as const } };
+
   it("reads the blocked result off a failed run only", () => {
-    expect(autoRoutingBlockedResult({ status: "failed", routingBlocked: blocked })).toBe(blocked);
-    expect(autoRoutingBlockedResult({ status: "running", routingBlocked: blocked })).toBeNull();
-    expect(autoRoutingBlockedResult({ status: "failed" })).toBeNull();
+    expect(autoRoutingBlockedResult({ status: "failed", routingBlocked: blocked }, auto)).toBe(
+      blocked,
+    );
+    expect(
+      autoRoutingBlockedResult({ status: "running", routingBlocked: blocked }, auto),
+    ).toBeNull();
+    expect(autoRoutingBlockedResult({ status: "failed" }, auto)).toBeNull();
+  });
+
+  it("reports nothing once the thread left Auto", () => {
+    expect(
+      autoRoutingBlockedResult(
+        { status: "failed", routingBlocked: blocked },
+        { modelRouting: null },
+      ),
+    ).toBeNull();
   });
 });
 
