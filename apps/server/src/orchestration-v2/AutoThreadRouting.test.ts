@@ -557,6 +557,30 @@ it.effect("a side chat of an Auto thread that never ran routes its first message
   }).pipe(Effect.provide(layerTest)),
 );
 
+it.effect("a side chat of a routed Auto thread leaves Auto for a model picked before it runs", () =>
+  Effect.gen(function* () {
+    providers = [codexStandard, claudeFrontier];
+    const sourceId = ThreadId.make("thread:auto-routed-source");
+    yield* createThread(sourceId, { mode: "auto" });
+    yield* send(sourceId, "first", { modelSelection: placeholder });
+    const forkId = ThreadId.make("thread:auto-routed-fork");
+    yield* (yield* Orchestrator.OrchestratorV2).dispatch({
+      type: "thread.fork",
+      commandId: CommandId.make("fork:auto-routed-fork"),
+      sourceThreadId: sourceId,
+      targetThreadId: forkId,
+      sourcePoint: { type: "latest_stable" },
+      sideChat: true,
+      createdBy: "user",
+      creationSource: "web",
+    });
+
+    yield* send(forkId, "pick", { modelSelection: placeholder });
+    assert.deepEqual((yield* runFor(forkId, "pick"))?.modelSelection, placeholder);
+    assert.isUndefined((yield* records(forkId)).thread.modelRouting);
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it("routes only a lead that has not run, or a fork of a source that never ran", () => {
   const thread = {
     modelRouting: { mode: "auto" },
