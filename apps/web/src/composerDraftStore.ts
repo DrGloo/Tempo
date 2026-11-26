@@ -11,6 +11,7 @@ import {
   DEFAULT_MODEL_BY_PROVIDER,
   defaultInstanceIdForDriver,
   EnvironmentId,
+  ModelRouting,
   ModelSelection,
   ProjectId,
   ProviderInstanceId,
@@ -109,6 +110,7 @@ const isElementContextDetails = Schema.is(ElementContextDetails);
 import { ReviewCommentContextSchema, type ReviewCommentContext } from "./reviewCommentContext";
 const isRuntimeMode = Schema.is(RuntimeMode);
 const isProviderDriverKind = Schema.is(ProviderDriverKind);
+const isModelRouting = Schema.is(ModelRouting);
 const isReviewCommentContext = Schema.is(ReviewCommentContextSchema);
 const isThreadContextRecord = Schema.is(ThreadContextRecord);
 const isEnvironmentContextRecord = Schema.is(EnvironmentContextRecord);
@@ -421,6 +423,7 @@ const PersistedDraftThreadState = Schema.Struct({
     Schema.Struct({ url: Schema.String, branch: Schema.String }),
   ),
   worktreeRepositories: Schema.optionalKey(Schema.Array(Schema.String)),
+  modelRouting: Schema.optionalKey(Schema.NullOr(ModelRouting)),
   promotedTo: Schema.optionalKey(
     Schema.NullOr(
       Schema.Struct({
@@ -524,6 +527,8 @@ export interface DraftSessionState {
    * until the user chooses, which leaves the choice to the server's default.
    */
   worktreeRepositories?: ReadonlyArray<string>;
+  /** Absent follows the project's default; null is a manual pick; a value starts the thread in Auto. */
+  modelRouting?: ModelRouting | null;
   promotedTo?: ScopedThreadRef | null;
 }
 
@@ -631,6 +636,7 @@ interface ComposerDraftStoreState {
       loadBalancedEnvironmentId?: EnvironmentId | null;
       checkoutPullRequest?: DraftCheckoutPullRequest | null;
       worktreeRepositories?: ReadonlyArray<string> | null;
+      modelRouting?: ModelRouting | null;
     },
   ) => void;
   clearProjectDraftThreadId: (projectRef: ScopedProjectRef) => void;
@@ -1791,8 +1797,18 @@ function createDraftThreadState(
     ...(!projectChanged && existingThread?.worktreeRepositories !== undefined
       ? { worktreeRepositories: existingThread.worktreeRepositories }
       : {}),
+    ...(!projectChanged && existingThread?.modelRouting !== undefined
+      ? { modelRouting: existingThread.modelRouting }
+      : {}),
     promotedTo: null,
   };
+}
+
+function modelRoutingsEqual(
+  left: ModelRouting | null | undefined,
+  right: ModelRouting | null | undefined,
+): boolean {
+  return left === right || (left?.mode === right?.mode && left?.policy === right?.policy);
 }
 
 function worktreeRepositoriesEqual(
@@ -1853,6 +1869,7 @@ function draftThreadsEqual(left: DraftThreadState | undefined, right: DraftThrea
     left.startFromOrigin === right.startFromOrigin &&
     checkoutPullRequestsEqual(left.checkoutPullRequest, right.checkoutPullRequest) &&
     worktreeRepositoriesEqual(left.worktreeRepositories, right.worktreeRepositories) &&
+    modelRoutingsEqual(left.modelRouting, right.modelRouting) &&
     scopedThreadRefsEqual(left.promotedTo, right.promotedTo)
   );
 }
@@ -2033,6 +2050,11 @@ function normalizePersistedDraftThreads(
               ),
             }
           : {}),
+        ...(candidateDraftThread.modelRouting === null
+          ? { modelRouting: null }
+          : isModelRouting(candidateDraftThread.modelRouting)
+            ? { modelRouting: candidateDraftThread.modelRouting }
+            : {}),
         promotedTo,
       };
     }
@@ -2819,6 +2841,9 @@ function toHydratedDraftThreadState(
     ...(persistedDraftThread.worktreeRepositories
       ? { worktreeRepositories: persistedDraftThread.worktreeRepositories }
       : {}),
+    ...(persistedDraftThread.modelRouting !== undefined
+      ? { modelRouting: persistedDraftThread.modelRouting }
+      : {}),
     promotedTo: persistedDraftThread.promotedTo
       ? scopeThreadRef(
           persistedDraftThread.promotedTo.environmentId as EnvironmentId,
@@ -3089,6 +3114,12 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
                   ? undefined
                   : existing.worktreeRepositories
                 : (options.worktreeRepositories ?? undefined);
+            const modelRouting =
+              options.modelRouting === undefined
+                ? projectChanged
+                  ? undefined
+                  : existing.modelRouting
+                : options.modelRouting;
             const nextDraftThread: DraftThreadState = {
               threadId: existing.threadId,
               environmentId: nextProjectRef.environmentId,
@@ -3114,6 +3145,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
               startFromOrigin: nextStartFromOrigin,
               ...(checkoutPullRequest ? { checkoutPullRequest } : {}),
               ...(worktreeRepositories ? { worktreeRepositories } : {}),
+              ...(modelRouting !== undefined ? { modelRouting } : {}),
               promotedTo: existing.promotedTo ?? null,
             };
             const isUnchanged =
@@ -3137,6 +3169,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
                 nextDraftThread.worktreeRepositories,
                 existing.worktreeRepositories,
               ) &&
+              modelRoutingsEqual(nextDraftThread.modelRouting, existing.modelRouting) &&
               scopedThreadRefsEqual(nextDraftThread.promotedTo, existing.promotedTo);
             if (isUnchanged) {
               return state;

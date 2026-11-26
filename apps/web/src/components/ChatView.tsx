@@ -355,6 +355,8 @@ import { useIncrementalTimelineEntries } from "../hooks/useIncrementalTimelineEn
 import { useRightPanelSurfaceClose } from "../hooks/useRightPanelSurfaceClose";
 import { ComposerBannerStack, type ComposerBannerStackItem } from "./chat/ComposerBannerStack";
 import { modelFallbackBannerItem } from "./chat/ComposerUsageLimits";
+import { autoRoutingBlockedBannerItem } from "./chat/ComposerAutoRouting";
+import { autoRoutingBlockedResult } from "@drgloo/client-runtime/auto-mode";
 import { ComposerSurface } from "./chat/ComposerSurface";
 import { resolveThreadSyncPhase } from "../threadSync";
 import { hasAvailableCompactionProvider } from "./chat/compaction.logic";
@@ -1831,6 +1833,7 @@ export default function ChatView(props: ChatViewProps) {
     resumeCompactionPermanentlyDismissed,
     setResumeCompactionPermanentlyDismissed,
   ]);
+  const [dismissedAutoBlockedRunId, setDismissedAutoBlockedRunId] = useState<string | null>(null);
   const [dismissedFallbackWindow, setDismissedFallbackWindow] = useLocalStorage(
     `tempo:fallback-notice-dismissed:${environmentId}`,
     null,
@@ -2793,6 +2796,24 @@ export default function ChatView(props: ChatViewProps) {
           ]
         : [];
     const limitRecoveryItems = limitRecoveryBanner === null ? [] : [limitRecoveryBanner];
+    const autoBlockedRun =
+      serverLatestRun === null
+        ? null
+        : (serverProjection?.runs.find((run) => run.id === serverLatestRun.runId) ?? null);
+    const autoBlocked = autoRoutingBlockedResult(autoBlockedRun);
+    const autoBlockedItems =
+      autoBlocked && autoBlockedRun && autoBlockedRun.id !== dismissedAutoBlockedRunId
+        ? [
+            autoRoutingBlockedBannerItem(
+              {
+                blocked: autoBlocked,
+                providers: providerStatuses,
+                onDismiss: () => setDismissedAutoBlockedRunId(autoBlockedRun.id),
+              },
+              messages,
+            ),
+          ]
+        : [];
     const extensionStatusBanner = extensionStatusBannerItem(
       deriveProviderExtensionStatuses(serverProjection),
     );
@@ -2818,6 +2839,7 @@ export default function ChatView(props: ChatViewProps) {
       return [
         ...archivedItems,
         ...fallbackItems,
+        ...autoBlockedItems,
         ...limitRecoveryItems,
         ...extensionStatusItems,
         ...usageLimitsItems,
@@ -2830,6 +2852,7 @@ export default function ChatView(props: ChatViewProps) {
     return [
       ...archivedItems,
       ...fallbackItems,
+      ...autoBlockedItems,
       ...limitRecoveryItems,
       ...extensionStatusItems,
       ...usageLimitsItems,
@@ -3056,8 +3079,10 @@ export default function ChatView(props: ChatViewProps) {
   };
 
   const {
+    autoModelRouting,
     getModelDisabledReason,
     handleRuntimeModeChangeStable,
+    modelPickerAuto,
     onEnvModeChangeStable,
     onProviderModelSelectStable,
     onStartFromOriginChange,
@@ -3113,6 +3138,7 @@ export default function ChatView(props: ChatViewProps) {
     activeProject,
     activeProjectIsScratch,
     activeProjectDefaultModelSelection,
+    modelRouting: autoModelRouting,
     activeMessageCount,
     isServerThread,
     isLocalDraftThread,
@@ -3959,6 +3985,7 @@ export default function ChatView(props: ChatViewProps) {
                                   onChangeActivePendingUserInputCustomAnswer
                                 }
                                 onProviderModelSelect={onProviderModelSelectStable}
+                                modelPickerAuto={modelPickerAuto}
                                 onOpenProviderSetup={openProviderSetupStable}
                                 getModelDisabledReason={getModelDisabledReason}
                                 handleRuntimeModeChange={handleRuntimeModeChangeStable}
