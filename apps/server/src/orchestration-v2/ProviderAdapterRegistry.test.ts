@@ -89,6 +89,34 @@ it.effect("routes two configured instances of the same driver independently", ()
   }).pipe(Effect.provide(layerTest)),
 );
 
+it.effect("lists the instances that share an instance's credential", () =>
+  Effect.gen(function* () {
+    const auth = (key: string) =>
+      ({ credentialBinding: { owner: "provider", key } }) as unknown as ProviderAuthController;
+    const otherId = ProviderInstanceId.make("codex_other");
+    const related = [
+      { ...instances[0], auth: auth("shared-cli") },
+      { ...instances[1], auth: auth("shared-cli") },
+      { ...makeInstance(otherId, makeAdapter(otherId)), auth: auth("other-cli") },
+    ];
+    const registry = yield* Effect.service(ProviderAdapterRegistry.ProviderAdapterRegistryV2).pipe(
+      Effect.provide(
+        layerRegistry.pipe(
+          Layer.provide(
+            Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({
+              getInstance: (id) =>
+                Effect.succeed(related.find((instance) => instance.instanceId === id)),
+              listInstances: Effect.succeed(related),
+            }),
+          ),
+        ),
+      ),
+    );
+    assert.deepEqual(yield* registry.credentialPeers!(personalId), [workId]);
+    assert.deepEqual(yield* registry.credentialPeers!(otherId), []);
+  }),
+);
+
 const openOn = Effect.fn("openOn")(function* (instance: ProviderInstance) {
   const registry = yield* Effect.service(ProviderAdapterRegistry.ProviderAdapterRegistryV2).pipe(
     Effect.provide(

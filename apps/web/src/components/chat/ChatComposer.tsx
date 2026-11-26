@@ -62,6 +62,7 @@ import { splitTransferredFiles } from "./workspaceFileDrop";
 import { createModelSelection, normalizeModelSlug } from "@drgloo/shared/model";
 import { USAGE_LIMITS_COMMAND } from "@drgloo/shared/usageLimits";
 import {
+  type ComponentProps,
   memo,
   use,
   useEffect,
@@ -304,6 +305,7 @@ import {
 } from "./preparingComposerImages";
 import { HELD_COMPOSER_SEND_BANNER_ID } from "./ComposerHeldSendBanner";
 import { ComposerControlsBar } from "./ComposerControlsBar";
+import type { ProviderModelPicker } from "./ProviderModelPicker";
 import { composerCommandKeyHandler } from "./composerCommandKey";
 import { promptSuggestionToAccept, usePromptSuggestion } from "./usePromptSuggestion";
 import { useFreshSessionArmed } from "./freshSessionArms";
@@ -509,6 +511,8 @@ export interface ChatComposerProps {
     model: string,
     options?: { focusComposer?: boolean },
   ) => void;
+  /** Auto as a choice in the model picker. */
+  modelPickerAuto?: ComponentProps<typeof ProviderModelPicker>["auto"];
   onOpenProviderSetup: (instanceId: ProviderInstanceId) => void;
   getModelDisabledReason: (instanceId: ProviderInstanceId, model: string) => string | null;
   handleRuntimeModeChange: (mode: RuntimeMode) => void;
@@ -601,6 +605,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     onPreviousActivePendingUserInputQuestion,
     onChangeActivePendingUserInputCustomAnswer,
     onProviderModelSelect,
+    modelPickerAuto,
     onOpenProviderSetup,
     getModelDisabledReason,
     handleRuntimeModeChange,
@@ -2726,6 +2731,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       onMultipleModelSelectionsChange={handleMultipleModelSelectionsChangeStable}
       selectedModelSelection={selectedModelSelection}
       onProviderModelSelect={onProviderModelSelect}
+      modelPickerAuto={modelPickerAuto}
       activeThreadModelSelection={activeThreadModelSelection}
       selectedModelForPickerWithCustomFallback={selectedModelForPickerWithCustomFallback}
       lockedProvider={lockedProvider}
@@ -3364,6 +3370,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           reportedModelSelection,
           prompt: promptRef.current,
           cursor: readComposerSnapshotStable().expandedCursor,
+          autoUnresolved: modelPickerAuto?.selected === true && modelPickerAuto.resolved !== true,
           direction,
         });
         if (!change) return;

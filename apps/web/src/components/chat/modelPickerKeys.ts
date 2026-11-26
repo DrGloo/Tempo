@@ -4,6 +4,9 @@ const MODEL_KEY_PREFIX = "model:";
 const LEGACY_SECTION_KEY_PREFIX = "legacy-models:";
 const SUB_PROVIDER_SECTION_KEY_PREFIX = "sub-provider:";
 
+/** The Auto row. No model key can collide with it: those all start with `model:`. */
+export const MODEL_PICKER_AUTO_KEY = "auto";
+
 export function modelPickerModelKey(instanceId: ProviderInstanceId, slug: string): string {
   return `${MODEL_KEY_PREFIX}${instanceId.length}:${instanceId}${slug}`;
 }

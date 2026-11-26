@@ -1,5 +1,6 @@
 import { isWebhookDedupeTemplate, scheduledTaskThreadMode } from "@drgloo/contracts";
 import type {
+  ModelRouting,
   ModelSelection,
   ServerConfig,
   ProjectId,
@@ -206,6 +207,8 @@ export type ScheduledTaskDraft = {
   readonly threadId: ThreadId | null;
   readonly modelSelection: ModelSelection | null;
   readonly modelSelectionIsExplicit: boolean;
+  /** Auto routes each new run's thread; the selection is kept for when Auto is turned off. */
+  readonly modelRouting: ModelRouting | null;
   readonly schedule: ScheduleDraft;
   readonly threadMode: ScheduledTaskThreadMode;
   readonly workspace: Workspace;
@@ -227,6 +230,7 @@ function draftSignature(draft: ScheduledTaskDraft): string {
     [...(draft.modelSelection?.options ?? [])]
       .sort((a, b) => a.id.localeCompare(b.id))
       .map((option) => [option.id, option.value]),
+    draft.modelRouting?.mode ?? null,
     draft.schedule.mode,
     draft.schedule.timeOfDay,
     draft.schedule.runAt,
@@ -298,6 +302,7 @@ export function createDraft(
     threadId: null,
     modelSelection,
     modelSelectionIsExplicit: false,
+    modelRouting: null,
     schedule: DEFAULT_SCHEDULE,
     threadMode: "new_thread",
     workspace: "worktree",
@@ -318,6 +323,7 @@ export function editDraft(task: ScheduledTask): ScheduledTaskDraft {
     threadId: task.threadId,
     modelSelection: task.modelSelection,
     modelSelectionIsExplicit: true,
+    modelRouting: task.modelRouting ?? null,
     schedule: scheduleDraftForTask(task),
     threadMode: scheduledTaskThreadMode(task),
     workspace: task.workspaceStrategy.type,
@@ -333,4 +339,14 @@ export function editDraft(task: ScheduledTask): ScheduledTaskDraft {
         : true,
     runtimeMode: task.runtimeMode,
   };
+}
+
+/** Sends routing only when the task uses or used Auto, so manual saves keep their payload. */
+export function scheduledTaskModelRoutingInput(
+  draft: Pick<ScheduledTaskDraft, "modelRouting">,
+  saved: Pick<ScheduledTask, "modelRouting"> | null | undefined,
+  autoModeSupported: boolean,
+): { readonly modelRouting?: ModelRouting | null } {
+  if (!autoModeSupported) return {};
+  return draft.modelRouting || saved?.modelRouting ? { modelRouting: draft.modelRouting } : {};
 }

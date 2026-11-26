@@ -1957,6 +1957,30 @@ it.each(["provider_error", "usage_limit"] as const)(
   },
 );
 
+it("labels a blocked Auto send as Auto rather than a provider error", () => {
+  const at = "2026-06-20T00:00:03.000Z";
+  const error: OrchestrationV2TurnItem = {
+    ...base("blocked", at, 1),
+    type: "error",
+    status: "failed",
+    failure: {
+      class: "provider_error",
+      message: "Auto found no usable model, so nothing was sent.",
+      code: "auto_routing_blocked",
+      retryable: false,
+    },
+  };
+  const feed = deriveThreadFeedPresentation(
+    buildThreadFeed([projected(userMessage(), 0), projected(error, 1)]),
+    { runId: RunId.make("run"), status: "failed", startedAt: at, completedAt: at },
+    new Set(),
+  );
+  const activities = feed.flatMap((entry) =>
+    entry.type === "activity-group" ? entry.activities : [],
+  );
+  expect(activities.at(-1)).toMatchObject({ summary: "Auto could not pick a model" });
+});
+
 describe("streamed feed updates", () => {
   const runs = [RunId.make("run-1"), RunId.make("run-2"), RunId.make("run-3")] as const;
   const at = (second: number) => `2026-06-20T00:00:${String(second).padStart(2, "0")}.000Z`;

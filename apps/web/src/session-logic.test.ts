@@ -162,6 +162,19 @@ describe("V2 session presentation", () => {
         failure: { ...retryItem.failure, class: "usage_limit" },
       }),
     ).toMatchObject({ label: "Usage limit reached after 2/10 retries" });
+    expect(
+      providerErrorPresentation({
+        ...retryItem,
+        retry: undefined,
+        status: "failed",
+        failure: {
+          class: "provider_error",
+          code: "auto_routing_blocked",
+          message: "Auto found no usable model, so nothing was sent.",
+          retryable: false,
+        },
+      }),
+    ).toMatchObject({ label: "Auto could not pick a model" });
     const recoveredLimit = {
       ...retryItem,
       status: "completed" as const,

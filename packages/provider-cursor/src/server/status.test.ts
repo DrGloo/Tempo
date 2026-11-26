@@ -135,6 +135,15 @@ describe("buildCursorProviderSnapshot", () => {
 });
 
 describe("Cursor SDK model discovery", () => {
+  it("leaves tier absent on purpose because the SDK model list reports none", () => {
+    const models = buildCursorDiscoveredModelsFromSdk([
+      sdkParameterizedModel,
+      { id: "example-mini", displayName: "Example Mini" },
+    ]);
+    expect(models).toHaveLength(2);
+    expect(models.every((model) => !("tier" in model))).toBe(true);
+  });
+
   it("maps native SDK parameter ids and default variant values to model capabilities", () => {
     expect(buildCursorCapabilitiesFromSdkModel(sdkParameterizedModel)).toEqual(
       createModelCapabilities({

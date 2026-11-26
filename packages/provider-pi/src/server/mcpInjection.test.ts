@@ -4,6 +4,7 @@ import { EnvironmentId, ProviderInstanceId, ThreadId } from "@drgloo/contracts";
 import {
   TEMPO_MCP_BEARER_ENV,
   TEMPO_MCP_URL_ENV,
+  TEMPO_PI_AUTO_MODE_ENV,
   TEMPO_PI_RUNTIME_MODE_ENV,
   TEMPO_PI_MCP_EXTENSION_PATH_ENV,
 } from "./mcpExtensionSource.ts";
@@ -98,6 +99,21 @@ describe("pi Tempo MCP injection", () => {
       permissionOnly.env[TEMPO_PI_MCP_EXTENSION_PATH_ENV],
       "/tmp/cache/pi-tempo-mcp-extension.ts",
     );
+  });
+
+  it("tells the extension a thread is in Auto only from its MCP credential", () => {
+    const launch = (capabilities?: ReadonlySet<string>) =>
+      buildPiRpcLaunch({
+        launchArgs: [],
+        environment: { [TEMPO_PI_AUTO_MODE_ENV]: "1" },
+        mcpSession: { ...mcpSession, ...(capabilities === undefined ? {} : { capabilities }) },
+        extensionPath: "/tmp/cache/pi-tempo-mcp-extension.ts",
+        runtimeMode: "full-access",
+      }).env[TEMPO_PI_AUTO_MODE_ENV];
+    assert.equal(launch(new Set(["orchestration", "auto"])), "1");
+    assert.isUndefined(launch(new Set(["orchestration"])));
+    assert.isUndefined(launch());
+    assert.include(PI_TEMPO_MCP_EXTENSION_SOURCE, "## Tempo Auto mode");
   });
 
   it("forces tools and user extensions off for unattended text generation", () => {
