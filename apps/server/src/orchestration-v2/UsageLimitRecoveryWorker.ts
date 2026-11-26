@@ -49,8 +49,9 @@ export function limitRecoveryCommand(
   const identity = `${thread.id}:${thread.latestRunId}:${resetMs}`;
   const recovery = thread.limitRecovery;
   if (recovery?.runId !== thread.latestRunId || recovery.resetAt !== thread.usageLimitResetAt) {
+    // The refused resume ran on this thread's own choice, so the global setting does not gate it.
     if (retry !== undefined) {
-      if (!autoResume || nowMs - Date.parse(retry.at) > MAX_OVERDUE_ARM_MS) return null;
+      if (nowMs - Date.parse(retry.at) > MAX_OVERDUE_ARM_MS) return null;
       return {
         type: "thread.metadata.update",
         commandId: CommandId.make(`limit-arm:${identity}`),
@@ -58,7 +59,7 @@ export function limitRecoveryCommand(
         limitRecovery: {
           runId: thread.latestRunId,
           resetAt: thread.usageLimitResetAt,
-          autoResume: true,
+          autoResume: !ProjectionStore.usageLimitRetryExhausted(retry),
           snooze: false,
         },
       };
