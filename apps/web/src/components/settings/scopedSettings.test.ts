@@ -148,6 +148,41 @@ describe("scoped settings targets", () => {
 });
 
 describe("scoped settings writes", () => {
+  it("resets a project's model row to the environment's Auto default", () => {
+    const auto = { mode: "auto" } as const;
+    const settings = {
+      defaultModelRouting: auto,
+      projectSettingsOverrides: {
+        [projectId]: {
+          defaultModelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt" },
+        },
+      },
+    };
+    const overridden = environment("Server", { settings });
+    const [before] = resolveScopedSettingsTargets(checkout, [overridden]);
+    expect(before?.settings.defaultModelRouting).toBeNull();
+    expect(scopedSettingsSource([before!], ["defaultModelSelection", "defaultModelRouting"])).toBe(
+      "project",
+    );
+
+    const plan = planScopedSettingsClear(
+      checkout,
+      [overridden],
+      ["defaultModelSelection", "defaultModelRouting"],
+    );
+    const reset = environment("Server", {
+      settings: applyServerSettingsPatch(
+        { ...DEFAULT_SERVER_SETTINGS, ...settings },
+        plan.serverWrites[0]!.patch,
+      ),
+    });
+    const [after] = resolveScopedSettingsTargets(checkout, [reset]);
+    expect(after?.settings.defaultModelRouting).toEqual(auto);
+    expect(scopedSettingsSource([after!], ["defaultModelSelection", "defaultModelRouting"])).toBe(
+      "environment",
+    );
+  });
+
   it("edits the effective machine policy without changing other machines' rules", () => {
     const custom = environment("Laptop", {
       settings: {
