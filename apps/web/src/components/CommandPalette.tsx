@@ -332,6 +332,14 @@ const NEW_THREAD_NO_PROJECT_VALUE = "new-thread-in:no-project";
 
 // Set by "Choose model"; the picker opens where the closing palette hands focus back.
 let modelPickerRequested = false;
+const requestModelPicker = () => {
+  modelPickerRequested = true;
+};
+const takeModelPickerRequest = () => {
+  const requested = modelPickerRequested;
+  modelPickerRequested = false;
+  return requested;
+};
 
 export function CommandPalette({ children }: { children: ReactNode }) {
   useCommandPaletteMount();
@@ -410,8 +418,7 @@ function CommandPaletteDialog(props: {
         const composer = composerHandleRef?.current;
         // Behind the Settings modal the composer is inert and cannot take focus.
         if (!composer || document.querySelector("[data-app-modal]")) return returnFocus;
-        if (modelPickerRequested) {
-          modelPickerRequested = false;
+        if (takeModelPickerRequest()) {
           composer.toggleModelPicker();
         } else {
           composer.focusAtEnd();
@@ -1456,7 +1463,7 @@ function OpenCommandPaletteDialog(props: {
       // The request must be in place before closing, which can restore focus synchronously.
       keepOpen: true,
       run: async () => {
-        modelPickerRequested = true;
+        requestModelPicker();
         setOpen(false);
       },
     });

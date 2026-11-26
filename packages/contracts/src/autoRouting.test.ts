@@ -106,7 +106,11 @@ describe("autoRouting contracts", () => {
     expect(() =>
       decodeRoutingDecision({
         ...decision,
-        reroutedFrom: { providerInstanceId: "codex", model: "gpt-5", reason: "Plan limit reached." },
+        reroutedFrom: {
+          providerInstanceId: "codex",
+          model: "gpt-5",
+          reason: "Plan limit reached.",
+        },
       }),
     ).toThrow();
 

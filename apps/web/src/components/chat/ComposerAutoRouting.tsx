@@ -83,7 +83,11 @@ export function autoRoutingBlockedBannerItem(
           {resolve(msg("Choose a model"))}
         </Button>
         {firstRow ? (
-          <Button size="xs" variant="ghost" onClick={() => onOpenProviderSettings(firstRow.instanceId)}>
+          <Button
+            size="xs"
+            variant="ghost"
+            onClick={() => onOpenProviderSettings(firstRow.instanceId)}
+          >
             {resolve(msg("Provider settings"))}
           </Button>
         ) : null}
