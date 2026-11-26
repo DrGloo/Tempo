@@ -89,6 +89,11 @@ export interface ModelPickerAuto {
   readonly selected: boolean;
   /** The model Auto runs on, or on a new thread would pick now; null when nothing can run. */
   readonly model: { readonly instanceId: ProviderInstanceId; readonly model: string } | null;
+  /** Off Auto, the model Auto would pick, read only while the open picker shows the Auto row. */
+  readonly preview?: () => {
+    readonly instanceId: ProviderInstanceId;
+    readonly model: string;
+  } | null;
   /** Set once the thread ran on its routed model; until then effort and options stay hidden. */
   readonly resolved?: boolean;
   /** Provider snapshots have not arrived, so Auto names no model and no failure yet. */
@@ -204,7 +209,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
     : triggerTitle;
   const autoSelected = props.auto?.selected === true && props.selectedModels === undefined;
   const autoModel = (() => {
-    const pick = props.auto?.model;
+    const pick = props.auto?.model ?? (isMenuOpen ? (props.auto?.preview?.() ?? null) : null);
     if (!pick) return null;
     const entry = props.instanceEntries.find(
       (candidate) => candidate.instanceId === pick.instanceId,
