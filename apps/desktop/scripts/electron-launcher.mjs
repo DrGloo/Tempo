@@ -13,7 +13,7 @@ const repoRoot = NodePath.resolve(desktopDir, "..", "..");
 const devBundleIdSuffix = NodePath.basename(repoRoot)
   .toLowerCase()
   .replaceAll(/[^a-z0-9]+/g, "");
-const APP_DISPLAY_NAME = isDevelopment ? "Tempo (Dev)" : "Tempo (Beta)";
+const APP_DISPLAY_NAME = isDevelopment ? "Tempo (Dev)" : "Tempo";
 const APP_BUNDLE_ID = isDevelopment
   ? `com.drgloo.tempo.dev.${devBundleIdSuffix || "local"}`
   : "com.drgloo.tempo";
