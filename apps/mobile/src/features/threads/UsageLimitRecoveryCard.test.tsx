@@ -167,4 +167,33 @@ describe("UsageLimitRecoveryCard", () => {
       "Snooze until reset",
     ]);
   });
+
+  it("offers to cancel a retry of a resume refused with a reset that had passed", () => {
+    using _timers = { [Symbol.dispose]: () => vi.useRealTimers() };
+    vi.useFakeTimers({ now: DAY_MS });
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    using _root = { [Symbol.dispose]: () => act(() => root.unmount()) };
+    const resetAt = new Date(0).toISOString();
+    const thread = {
+      ...failedThread(resetAt),
+      latestRun: { runId: "run-1", completedAt: new Date(DAY_MS).toISOString() },
+      limitRecovery: {
+        runId: "run-1",
+        resetAt,
+        autoResume: true,
+        retry: { attempt: 1, at: new Date(DAY_MS + 120_000).toISOString() },
+      },
+    } as unknown as EnvironmentThreadShell;
+    act(() =>
+      root.render(
+        <UsageLimitRecoveryCard thread={thread} environmentId={"env-1" as EnvironmentId} />,
+      ),
+    );
+    expect(container.textContent).toContain("Usage limit reached. Resumes ");
+    expect([...container.querySelectorAll("button")].map((button) => button.textContent)).toEqual([
+      "Cancel auto-resume",
+      "Snooze until reset",
+    ]);
+  });
 });
