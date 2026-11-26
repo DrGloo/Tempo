@@ -260,29 +260,10 @@ describe("delegate_task with an auto target", () => {
     }),
   );
 
-  it.effect("refuses an auto target mixed with an explicit model and names the conflict", () =>
-    Effect.gen(function* () {
-      const dispatched: Array<OrchestrationV2ServerCommand> = [];
-      const error = yield* run(
-        {
-          projection: parentProjection({ modelRouting: auto }),
-          providers: [codexProvider],
-          dispatched,
-        },
-        (service) =>
-          delegate(service, {
-            target: { auto: { demand: "standard" }, model: "gpt-frontier" },
-          }).pipe(Effect.flip),
-      );
-      assert.equal(error.code, "invalid_request");
-      assert.include(error.message, "target.auto cannot be combined with target.model");
-      assert.lengthOf(dispatched, 0);
-    }),
-  );
-
-  it.effect("refuses an auto target with options or environmentId before anything starts", () =>
+  it.effect("refuses an auto target mixed with a model, options or environmentId", () =>
     Effect.gen(function* () {
       for (const extra of [
+        { model: "gpt-frontier" },
         { options: [{ id: "effort", value: "high" }] },
         { environmentId: EnvironmentId.make("environment:other") },
       ]) {

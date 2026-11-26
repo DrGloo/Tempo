@@ -71,11 +71,10 @@ export function ScheduledTaskModelPickerRouteScreen() {
   if (!editor) return <MissingTaskDraft />;
 
   // An older host drops `modelRouting`, so a task there runs on its saved model.
-  const inAuto = config?.autoMode === true && editor.draft.modelRouting?.mode === "auto";
   const auto =
     config?.autoMode === true && editor.draft.threadId === null
       ? {
-          selected: inAuto,
+          selected: editor.draft.modelRouting?.mode === "auto",
           resolved: false,
           loading: config.providers.length === 0,
           modelName: autoModelOptionName(
@@ -139,7 +138,7 @@ export function ScheduledTaskModelPickerRouteScreen() {
             : current,
         )
       }
-      {...(auto ? { auto } : {})}
+      auto={auto}
       runtimeMode={editor.draft.runtimeMode}
       onUpdateRuntimeMode={(runtimeMode) =>
         setEditor((current) =>

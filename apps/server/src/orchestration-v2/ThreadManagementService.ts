@@ -808,28 +808,25 @@ const make = Effect.gen(function* () {
           const { thread } = yield* orchestrator.getThreadRecords(command.threadId, []);
           const modelRouting =
             command.modelRouting === undefined ? thread.modelRouting : command.modelRouting;
-          if (modelRouting === null || modelRouting === undefined) {
-            return yield* assertProviderInstanceEnabled({
-              projectId: thread.projectId,
-              commandId: command.commandId,
-              instanceId: (command.modelSelection ?? thread.modelSelection).instanceId,
-            });
+          if (modelRouting !== null && modelRouting !== undefined) {
+            const records = yield* orchestrator.getThreadRecords(command.threadId, [
+              "providerThreads",
+              "runs",
+            ]);
+            const autoThread = { ...thread, modelRouting };
+            const forkSourceId =
+              records.providerThreads.length === 0
+                ? Orchestrator.awaitsForkSource(autoThread)
+                : null;
+            const forkSource =
+              forkSourceId === null
+                ? undefined
+                : yield* orchestrator.getThreadRecords(forkSourceId, ["providerThreads", "runs"]);
+            // The router picks this send's model among the project's enabled instances.
+            if (Orchestrator.awaitsAutoLeadRouting({ ...records, thread: autoThread }, forkSource))
+              return;
           }
-          // Auto runs on the thread's own model, or routes among the project's enabled instances.
-          const records = yield* orchestrator.getThreadRecords(command.threadId, [
-            "providerThreads",
-            "runs",
-          ]);
-          const autoThread = { ...thread, modelRouting };
-          const forkSourceId =
-            records.providerThreads.length === 0 ? Orchestrator.awaitsForkSource(autoThread) : null;
-          const forkSource =
-            forkSourceId === null
-              ? undefined
-              : yield* orchestrator.getThreadRecords(forkSourceId, ["providerThreads", "runs"]);
-          if (Orchestrator.awaitsAutoLeadRouting({ ...records, thread: autoThread }, forkSource))
-            return;
-          // Unless the router replaces it, a differing picked model leaves Auto and runs.
+          // Otherwise the send runs on the model it picked, or the thread's own.
           return yield* assertProviderInstanceEnabled({
             projectId: thread.projectId,
             commandId: command.commandId,

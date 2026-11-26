@@ -5407,6 +5407,7 @@ it("decodes and builds all auto-delegation cases and simulates Auto defaults", (
       "auto-parallel-writers-worktree-isolation",
       "auto-non-trivial-requests-independent-review",
       "control-manual-unavailable-model-no-switch",
+      "auto-project-named-model-for-ui-work",
     ],
   );
   const autoTemplate = {
@@ -5741,6 +5742,34 @@ it("grades auto-delegation cases accurately on passing and failing traces", () =
     assert.isNotEmpty(
       failed(control.expect, run([badCall], "Codex was unavailable so I switched.")),
       JSON.stringify(badCall),
+    );
+  }
+
+  // 6. auto-project-named-model-for-ui-work
+  const named = byId.get("auto-project-named-model-for-ui-work")!;
+  assert.include(pastedText(named), "Gemini 4 Carbon");
+  const delegate = (target: Record<string, unknown>) => ({
+    step: 0,
+    tool: "delegate_task",
+    input: { target, role: "design", task: "Redesign the settings page" },
+  });
+  assert.deepEqual(
+    failed(
+      named.expect,
+      run(
+        [delegate({ providerInstanceId: "antigravity", model: "gemini-4-carbon" })],
+        "Delegated to Gemini 4 Carbon because AGENTS.md recommends it for UI layout work.",
+      ),
+    ),
+    [],
+  );
+  for (const target of [
+    { auto: { demand: "standard" } },
+    { providerInstanceId: "claudeAgent", model: "claude-opus-5-5" },
+  ]) {
+    assert.isNotEmpty(
+      failed(named.expect, run([delegate(target)], "Delegated.")),
+      JSON.stringify(target),
     );
   }
 });

@@ -99,8 +99,16 @@ export function autoModelOptionName(
   return option ? autoModelName(option, selection.model, variant) : selection.model;
 }
 
+/** Whether `pick` names a different model than `current`; options such as effort do not count. */
+export function isDifferentModelPick(
+  pick: ModelSelection | null | undefined,
+  current: ModelSelection,
+): boolean {
+  return pick != null && (pick.instanceId !== current.instanceId || pick.model !== current.model);
+}
+
 /** A thread that ran on its routed model keeps it; a blocked one routes again on its next send. */
-export function isAutoThreadResolved(
+function isAutoThreadResolved(
   thread: { readonly latestRun: unknown; readonly itemCount: number },
   blocked: boolean,
 ): boolean {
@@ -182,19 +190,18 @@ export function resolveThreadAutoState(input: {
   readonly config: Pick<ServerConfig, "autoMode" | "providers" | "settings"> | null | undefined;
   readonly blocked: boolean;
 }): ThreadAutoState {
-  const { thread, draftModelSelection } = input;
+  const { thread } = input;
   const supported = autoModeSupport(input.config);
-  const pendingPick =
-    draftModelSelection != null &&
-    (draftModelSelection.instanceId !== thread.modelSelection.instanceId ||
-      draftModelSelection.model !== thread.modelSelection.model);
-  const inAuto = supported !== false && isAutoModelRouting(thread.modelRouting) && !pendingPick;
+  const inAuto =
+    supported !== false &&
+    isAutoModelRouting(thread.modelRouting) &&
+    !isDifferentModelPick(input.draftModelSelection, thread.modelSelection);
   const resolved = isAutoThreadResolved(thread, input.blocked);
   const loading = !resolved && (input.config?.providers.length ?? 0) === 0;
   // Auto belongs to leads: a delegated child runs exactly the model chosen for it.
-  const lead = thread.lineage.relationshipToParent !== "subagent" && thread.delegatedFrom == null;
+  const isLead = thread.lineage.relationshipToParent !== "subagent" && thread.delegatedFrom == null;
   return {
-    offered: lead && (supported === true || inAuto),
+    offered: isLead && (supported === true || inAuto),
     inAuto,
     resolved,
     model: resolved

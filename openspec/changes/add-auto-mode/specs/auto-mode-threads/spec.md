@@ -191,7 +191,7 @@ Auto MUST NOT enable a disabled provider, start an authentication flow, or reque
 
 ### Requirement: Auto has optional settings with working defaults
 
-Settings SHALL expose an execution policy (default Balanced), a maximum number of concurrent delegated agents (default 4), and a list of provider instances to exclude from Auto. The policy SHALL be overridable per project. Auto SHALL work with none of these changed. The effective policy SHALL be the thread's own `modelRouting.policy` when set (only `tempo_thread_launch`, `create_threads` and scheduled tasks set it), otherwise `resolveProjectAutoModePolicy(settings, projectId)`, read at each routing decision. `defaultModelRouting` SHALL store only the mode, never a policy.
+Settings SHALL expose an execution policy (default Balanced), a maximum number of concurrent delegated agents (default 4), a list of provider instances to exclude from Auto, and tiers the user gives models that report none. The policy SHALL be overridable per project. Auto SHALL work with none of these changed. The effective policy SHALL be the thread's own `modelRouting.policy` when set (only `tempo_thread_launch`, `create_threads` and scheduled tasks set it), otherwise `resolveProjectAutoModePolicy(settings, projectId)`, read at each routing decision. `defaultModelRouting` SHALL store only the mode, never a policy.
 
 #### Scenario: Excluding a provider
 

@@ -134,6 +134,12 @@ export function useComposerSelection(input: ComposerSelectionInput) {
   const canChangeModel = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
 
   const threadModel = activeThread?.modelSelection;
+  const threadHasUntakenModelPick =
+    !isLocalDraftThread &&
+    composerModelPick !== null &&
+    threadModel !== undefined &&
+    (composerModelPick.instanceId !== threadModel.instanceId ||
+      composerModelPick.model !== threadModel.model);
   const modelRouting = resolveComposerModelRouting({
     isLocalDraftThread,
     autoModeSupported: autoModeSupported !== false,
@@ -141,12 +147,7 @@ export function useComposerSelection(input: ComposerSelectionInput) {
     threadModelRouting: activeThread?.modelRouting,
     projectDefaultModelRouting: activeProjectSettings.settings.defaultModelRouting,
     multipleModelsSelected: multipleModelSelections !== null,
-    pendingModelPick:
-      !isLocalDraftThread &&
-      composerModelPick !== null &&
-      threadModel !== undefined &&
-      (composerModelPick.instanceId !== threadModel.instanceId ||
-        composerModelPick.model !== threadModel.model),
+    pendingModelPick: threadHasUntakenModelPick,
   });
   const inAuto = isAutoModelRouting(modelRouting);
   // A thread that ran on a routed model keeps it; a blocked one routes again on its next send.
@@ -168,16 +169,15 @@ export function useComposerSelection(input: ComposerSelectionInput) {
       ? { instanceId: preview.selection.instanceId, model: preview.selection.model }
       : null;
   };
-  // A manual thread previews only when its open picker shows the Auto row.
-  const autoModel =
+  const routedThreadModel =
     autoResolved && activeThread
       ? {
           instanceId: activeThread.modelSelection.instanceId,
           model: activeThread.modelSelection.model,
         }
-      : inAuto
-        ? previewAutoModel()
-        : null;
+      : null;
+  // A manual thread previews only when its open picker shows the Auto row.
+  const autoModel = routedThreadModel ?? (inAuto ? previewAutoModel() : null);
 
   const applyModelRouting = (next: ModelRouting | null) => {
     if (isLocalDraftThread) {
@@ -324,10 +324,9 @@ export function useComposerSelection(input: ComposerSelectionInput) {
         shownSelection.instanceId === instanceId &&
         shownSelection.model === resolvedModel)
     ) {
-      if (resolvedModel && isLocalDraftThread) applyModelRouting(null);
+      if (resolvedModel && (isLocalDraftThread || inAuto)) applyModelRouting(null);
       if (resolvedModel && inAuto) {
         // The thread already runs on this model, so only the flag changes.
-        if (!isLocalDraftThread) applyModelRouting(null);
         setStickyModelRouting(null);
         if (options?.focusComposer !== false) scheduleComposerFocus();
         return;

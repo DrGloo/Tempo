@@ -81,7 +81,7 @@ An absent tier means unknown. The router treats unknown as eligible only for `li
 
 _Alternative rejected:_ inferring tier from model names (`haiku`, `mini`, `flash`). The request forbids it and it rots with every release.
 
-_Alternative rejected:_ user-editable tiers per model. Worth adding if unknown-tier providers turn out common in practice; not before.
+**User ratings.** Unknown-tier providers turned out common in practice (Cursor and OpenCode leave every model untiered), so `autoMode.modelTiers` lets the user rate a model that reports no tier. The router and `orchestrator_capabilities` apply a rating only where the provider and manifest give none, so a rating can never contradict real metadata and goes stale harmlessly when a provider starts reporting tiers.
 
 ### 4. Usage headroom is derived from windows that already exist
 
@@ -89,7 +89,7 @@ Headroom for a candidate is `100 - max(usedPercent)` over the windows that `exha
 
 Unknown headroom scores as a fixed middle value: below a provider known to have room, above one known to be nearly spent. It is never read as unlimited. No new probes are added; the router reads the snapshot the registry already keeps fresh and that live turns already update. The one exception is the existing single re-probe before refusing, which the server runs on a blocked result (decision 1).
 
-A scarcity rule protects strong models: when a `frontier` model's headroom is under a threshold, `light` and `standard` demand tasks and the lead do not select it if any other candidate passes the filter. Delegated `deep` demand still may.
+A scarcity rule keeps work off models about to run out: a model whose headroom is under a threshold is not selected while any other candidate that passes the filter has room, because a child that hits its limit after doing work is not rerouted (decision 7). Without it, tier fit and continuity outweigh headroom, and a nearly spent model on the lead's provider beats an unused one elsewhere. For `light` and `standard` demand and for the lead this also keeps the last of a `frontier` model for deep work.
 
 ### 5. The lead classifies; the server does not call a model to do it
 
@@ -126,7 +126,7 @@ This is the whole observability story. It lives in the local event store, is ins
 
 ### 9. Auto instructions are a separate section, sent only to Auto threads
 
-A new section in `orchestrationInstructions.ts`, appended when the thread is in Auto, under Codex's 4,000-byte per-section limit. It covers: do small tasks yourself; delegate with `target.auto` and never pick models; smallest useful team; use `isolation: "worktree"` when two agents would edit the same checkout; get a `review` agent for non-trivial changes; consolidate and report. The base section's "Never switch unasked" stays word for word for manual threads.
+A new section in `orchestrationInstructions.ts`, appended when the thread is in Auto, under Codex's 4,000-byte per-section limit. It covers: do small tasks yourself; delegate with `target.auto` by default, and name a model only when the user or the project's instructions name one for the work or only that model can do it, since the router sees tier and usage but not those; smallest useful team; use `isolation: "worktree"` when two agents would edit the same checkout; get a `review` agent for non-trivial changes; consolidate and report. The base section's "Never switch unasked" stays word for word for manual threads.
 
 The session manager keeps the thread's MCP session `auto` capability in step with `modelRouting` at each turn start, without reissuing the credential live MCP clients hold. Providers that build instructions per turn (Codex, ACP, OpenCode v2) follow a toggle on their next turn. Claude, Pi and OpenCode v1 fix their instructions when the process or session opens, and Cursor sends them once per native conversation (again after compaction), so a live one keeps the section it opened with until it reopens or compacts; restarting Claude for this alone would end its background work. The lead's `delegate_task` calls are still checked against the thread's current flag, so a stale section can only produce a refused auto target, never an unrouted child.
 
@@ -134,7 +134,7 @@ Evals come first, per `evals/README.md`: cases where an Auto lead must use auto 
 
 ### 10. Settings
 
-`ServerSettings.autoMode: { policy, maxConcurrentAgents, excludedProviderInstanceIds }`, with `policy` overridable per project. `defaultModelRouting` may be set at server and project level so new threads start in Auto. Policies only change router weights and the lead's default tier; there is one code path.
+`ServerSettings.autoMode: { policy, maxConcurrentAgents, excludedProviderInstanceIds, modelTiers }`, with `policy` overridable per project. `defaultModelRouting` may be set at server and project level so new threads start in Auto. Policies only change router weights and the lead's default tier; there is one code path.
 
 Precedence, resolved at each routing call so existing threads follow settings changes: the thread's own `modelRouting.policy` (set only by `tempo_thread_launch`, `create_threads` or a scheduled task; the picker writes `{ mode: "auto" }`), then the project's `autoModePolicy`, then `autoMode.policy`. `routeAuto` falls back to `resolveProjectAutoModePolicy`. `defaultModelRouting` carries only the mode, and `autoModePolicy` joins the project-scoped key handling so project settings can show and reset it.
 

@@ -1,4 +1,5 @@
 import {
+  type AutoModeModelTier,
   type AutoModePolicy,
   type AutoRouteAlternative,
   type AutoRouteFilteredCandidate,
@@ -40,8 +41,8 @@ const AUTO_ROUTING_STALE_USAGE_MS = autoRoutingStaleUsageMs(
   DEFAULT_PROVIDER_HEALTH_REFRESH_INTERVAL,
 );
 
-// Below this much remaining room a frontier model is kept for deep work: roughly one more heavy task.
-const AUTO_ROUTING_FRONTIER_SCARCITY_HEADROOM = 15;
+// Below this much remaining room a model has roughly one more heavy task left in it.
+const AUTO_ROUTING_SCARCITY_HEADROOM = 15;
 
 // Unknown usage sits mid-scale: better than nearly exhausted (<50), worse than clear room (>50), never unlimited.
 const UNKNOWN_HEADROOM_SCORE = 0.5;
@@ -133,10 +134,13 @@ function deriveAutoRouteHeadroom(
   return { state: stale ? "stale" : "known", percent };
 }
 
-interface Candidate {
+interface QualifyingModel {
   readonly provider: ServerProvider;
   readonly model: ServerProviderModel;
   readonly order: number;
+}
+
+interface Candidate extends QualifyingModel {
   readonly headroom: Headroom;
   readonly tier: ModelTier | undefined;
   readonly score: number;
@@ -153,8 +157,8 @@ const keepsRuntimeMode = (provider: ServerProvider, mode: RuntimeMode | undefine
   provider.supportedRuntimeModes.length === 0 ||
   provider.supportedRuntimeModes.includes(mode);
 
-/** Reasons that mean the user can reach the provider; only these count as connected. */
-const CONNECTION_FILTERS: ReadonlySet<AutoRoutingFilterReason> = new Set([
+/** Reasons that mean the user has not connected the provider; every other provider counts as connected. */
+const NOT_CONNECTED_FILTERS: ReadonlySet<AutoRoutingFilterReason> = new Set([
   "disabled",
   "not_installed",
   "unauthenticated",
@@ -198,157 +202,226 @@ function providerFilterReason(
   if (input.requireRuntimeMode === true && !keepsRuntimeMode(provider, input.runtimeMode)) {
     return "runtime_mode_unsupported";
   }
+  if (provider.models.length === 0) return "no_models";
   return null;
 }
 
-export function routeAuto(input: AutoRouteInput): AutoRouteResult {
-  const policy = input.policy ?? resolveProjectAutoModePolicy(input.settings, input.projectId);
-  const { role, demand, now } = input;
-  const staleAfterMs = input.staleAfterMs ?? AUTO_ROUTING_STALE_USAGE_MS;
-  const weights = AUTO_ROUTING_POLICY_WEIGHTS[policy];
-  const minimum = minimumTier(role, demand);
-  const filtered: AutoRouteFilteredCandidate[] = [];
-  let considered = 0;
-  let connected = 0;
-  let excludedByUser = 0;
-  const preTier: Array<{ provider: ServerProvider; model: ServerProviderModel; order: number }> =
-    [];
-  const belowTier: Array<{ provider: ServerProvider; model: ServerProviderModel }> = [];
-  let order = 0;
+/** Fills in the tiers the user gave models that report none. A reported tier always wins. */
+export function withAutoModelTiers(
+  providers: ReadonlyArray<ServerProvider>,
+  modelTiers: ReadonlyArray<AutoModeModelTier>,
+): ReadonlyArray<ServerProvider> {
+  if (modelTiers.length === 0) return providers;
+  return providers.map((provider) => {
+    const ratings = modelTiers.filter((entry) => entry.providerInstanceId === provider.instanceId);
+    if (ratings.length === 0) return provider;
+    return {
+      ...provider,
+      models: provider.models.map((model) => {
+        const tier =
+          model.tier === undefined
+            ? ratings.find((entry) => entry.model === model.slug)?.tier
+            : undefined;
+        return tier === undefined ? model : { ...model, tier };
+      }),
+    };
+  });
+}
 
-  for (const provider of input.providers) {
-    const reason = providerFilterReason(provider, input);
-    if (reason === null || !CONNECTION_FILTERS.has(reason)) connected += 1;
-    if (reason !== null && USER_EXCLUSION_FILTERS.has(reason)) excludedByUser += 1;
-    if (reason) {
-      considered += 1;
+function modelFilterReason(
+  provider: ServerProvider,
+  model: ServerProviderModel,
+  input: AutoRouteInput,
+  minimum: ModelTier | "any",
+): AutoRoutingFilterReason | null {
+  if (model.isLegacy) return "legacy";
+  const hiddenModels =
+    input.settings.providerModelPreferences?.[provider.instanceId]?.hiddenModels ?? [];
+  // The picker hides it; an explicit target can still name it.
+  if (!model.isCustom && hiddenModels.includes(model.slug)) return "hidden";
+  if (input.exclude?.models?.some((ref) => sameModel({ provider, model }, ref)) === true) {
+    return "excluded";
+  }
+  if (exhaustedUsageWindow(provider, input.now, model.slug)) return "exhausted";
+  if (!meetsTier(model.tier, minimum)) return "below_required_tier";
+  return null;
+}
+
+interface CandidateScan {
+  readonly qualifying: ReadonlyArray<QualifyingModel>;
+  readonly filtered: AutoRouteFilteredCandidate[];
+  readonly consideredCount: number;
+  readonly connectedProviderCount: number;
+  readonly userExcludedProviderCount: number;
+  readonly anyBelowTier: boolean;
+}
+
+function scanCandidates(input: AutoRouteInput, minimum: ModelTier | "any"): CandidateScan {
+  const qualifying: QualifyingModel[] = [];
+  const filtered: AutoRouteFilteredCandidate[] = [];
+  let consideredCount = 0;
+  let connectedProviderCount = 0;
+  let userExcludedProviderCount = 0;
+  let anyBelowTier = false;
+
+  for (const provider of withAutoModelTiers(input.providers, input.settings.autoMode.modelTiers)) {
+    const providerReason = providerFilterReason(provider, input);
+    if (providerReason === null || !NOT_CONNECTED_FILTERS.has(providerReason)) {
+      connectedProviderCount += 1;
+    }
+    if (providerReason !== null && USER_EXCLUSION_FILTERS.has(providerReason)) {
+      userExcludedProviderCount += 1;
+    }
+    if (providerReason !== null) {
+      consideredCount += 1;
       filtered.push({
         providerInstanceId: provider.instanceId,
         driver: provider.driver,
-        reason,
+        reason: providerReason,
       });
       continue;
     }
-    if (provider.models.length === 0) {
-      considered += 1;
-      filtered.push({
-        providerInstanceId: provider.instanceId,
-        driver: provider.driver,
-        reason: "no_models",
-      });
-      continue;
-    }
-    const hiddenModels =
-      input.settings.providerModelPreferences?.[provider.instanceId]?.hiddenModels ?? [];
     for (const model of provider.models) {
-      considered += 1;
-      const base = {
+      consideredCount += 1;
+      const reason = modelFilterReason(provider, model, input, minimum);
+      if (reason === null) {
+        qualifying.push({ provider, model, order: qualifying.length });
+        continue;
+      }
+      filtered.push({
         providerInstanceId: provider.instanceId,
         driver: provider.driver,
         model: model.slug,
-      };
-      if (model.isLegacy) {
-        filtered.push({ ...base, reason: "legacy" });
-      } else if (!model.isCustom && hiddenModels.includes(model.slug)) {
-        // The picker hides it; an explicit target can still name it.
-        filtered.push({ ...base, reason: "hidden" });
-      } else if (
-        input.exclude?.models?.some((ref) => sameModel({ provider, model }, ref)) === true
-      ) {
-        filtered.push({ ...base, reason: "excluded" });
-      } else if (exhaustedUsageWindow(provider, now, model.slug)) {
-        filtered.push({ ...base, reason: "exhausted" });
-      } else if (!meetsTier(model.tier, minimum)) {
-        filtered.push({ ...base, reason: "below_required_tier" });
-        belowTier.push({ provider, model });
-      } else {
-        preTier.push({ provider, model, order: order++ });
-      }
+        reason,
+      });
+      if (reason === "below_required_tier") anyBelowTier = true;
     }
   }
 
-  const blocked = (code: AutoRoutingReasonCode): AutoRouteResult => ({
-    status: "blocked",
-    policy,
-    role,
-    demand,
-    reasons: [code],
-    consideredCount: considered,
-    filteredCount: filtered.length,
+  return {
+    qualifying,
     filtered,
-  });
+    consideredCount,
+    connectedProviderCount,
+    userExcludedProviderCount,
+    anyBelowTier,
+  };
+}
 
-  let pool = preTier;
-  const reasons = new Set<AutoRoutingReasonCode>();
-
-  if (pool.length === 0) {
-    if (connected === 0) return blocked("no_connected_providers");
-    if (excludedByUser === connected) return blocked("all_providers_excluded");
-    return blocked(belowTier.length > 0 ? "no_model_meets_tier" : "no_qualifying_candidates");
+function blockedReason(scan: CandidateScan): AutoRoutingReasonCode {
+  if (scan.connectedProviderCount === 0) return "no_connected_providers";
+  if (scan.userExcludedProviderCount === scan.connectedProviderCount) {
+    return "all_providers_excluded";
   }
+  return scan.anyBelowTier ? "no_model_meets_tier" : "no_qualifying_candidates";
+}
 
-  // Independent review: the same model on a second account is not independent, so match by driver.
+interface ReviewIndependence {
+  readonly pool: ReadonlyArray<QualifyingModel>;
+  readonly authorEntries: ReadonlyArray<QualifyingModel>;
+  readonly reason?: AutoRoutingReasonCode;
+}
+
+/** Independent review: the same model on a second account is not independent, so match by driver. */
+function applyReviewIndependence(
+  pool: ReadonlyArray<QualifyingModel>,
+  input: AutoRouteInput,
+): ReviewIndependence {
   const author = input.exclude?.authorModel;
-  if (role === "review" && author) {
-    const authorDriver = input.providers.find(
-      (provider) => provider.instanceId === author.providerInstanceId,
-    )?.driver;
-    const isAuthor = (entry: { provider: ServerProvider; model: ServerProviderModel }) =>
-      authorDriver === undefined
-        ? sameModel(entry, author)
-        : entry.provider.driver === authorDriver && entry.model.slug === author.model;
-    const others = pool.filter((entry) => !isAuthor(entry));
-    if (others.length > 0 && others.length < pool.length) {
-      for (const entry of pool) {
-        if (isAuthor(entry)) {
-          filtered.push({
-            providerInstanceId: entry.provider.instanceId,
-            driver: entry.provider.driver,
-            model: entry.model.slug,
-            reason: "author_excluded",
-          });
-        }
-      }
-      pool = others;
-      reasons.add("review_independence");
-    } else if (others.length === 0) {
-      reasons.add("no_independent_model");
-    }
+  if (input.role !== "review" || !author) return { pool, authorEntries: [] };
+  const authorDriver = input.providers.find(
+    (provider) => provider.instanceId === author.providerInstanceId,
+  )?.driver;
+  const isAuthor = (entry: QualifyingModel) =>
+    authorDriver === undefined
+      ? sameModel(entry, author)
+      : entry.provider.driver === authorDriver && entry.model.slug === author.model;
+  const others = pool.filter((entry) => !isAuthor(entry));
+  if (others.length === 0) return { pool, authorEntries: [], reason: "no_independent_model" };
+  if (others.length === pool.length) return { pool, authorEntries: [] };
+  return { pool: others, authorEntries: pool.filter(isAuthor), reason: "review_independence" };
+}
+
+function scoreCandidate(
+  entry: QualifyingModel,
+  input: AutoRouteInput,
+  weights: PolicyWeights,
+  staleAfterMs: number,
+): Candidate {
+  const headroom = deriveAutoRouteHeadroom(
+    entry.provider,
+    entry.model.slug,
+    input.now,
+    staleAfterMs,
+  );
+  const tierKey = entry.model.tier ?? "unknown";
+  const headroomScore =
+    headroom.state === "unknown" ? UNKNOWN_HEADROOM_SCORE : (headroom.percent ?? 0) / 100;
+  const continuity = input.parentProviderInstanceId === entry.provider.instanceId ? 1 : 0;
+  const score =
+    weights.fit * TIER_FIT[input.demand][tierKey] +
+    weights.headroom * headroomScore +
+    weights.continuity * continuity +
+    weights.tierLean * TIER_RANK[tierKey];
+  return { ...entry, headroom, tier: entry.model.tier, score };
+}
+
+const isNearlySpent = (candidate: Candidate) =>
+  candidate.headroom.state !== "unknown" &&
+  (candidate.headroom.percent ?? 100) < AUTO_ROUTING_SCARCITY_HEADROOM;
+
+export function routeAuto(input: AutoRouteInput): AutoRouteResult {
+  const policy = input.policy ?? resolveProjectAutoModePolicy(input.settings, input.projectId);
+  const { role, demand } = input;
+  const staleAfterMs = input.staleAfterMs ?? AUTO_ROUTING_STALE_USAGE_MS;
+  const scan = scanCandidates(input, minimumTier(role, demand));
+  const { filtered, consideredCount } = scan;
+
+  if (scan.qualifying.length === 0) {
+    return {
+      status: "blocked",
+      policy,
+      role,
+      demand,
+      reasons: [blockedReason(scan)],
+      consideredCount,
+      filteredCount: filtered.length,
+      filtered,
+    };
   }
+
+  const reasons = new Set<AutoRoutingReasonCode>();
+  const review = applyReviewIndependence(scan.qualifying, input);
+  for (const entry of review.authorEntries) {
+    filtered.push({
+      providerInstanceId: entry.provider.instanceId,
+      driver: entry.provider.driver,
+      model: entry.model.slug,
+      reason: "author_excluded",
+    });
+  }
+  if (review.reason) reasons.add(review.reason);
 
   // Runtime mode is a preference over the filter, not a score term: losing a mode is never traded for fit.
-  const keepingMode = pool.filter((entry) => keepsRuntimeMode(entry.provider, input.runtimeMode));
-  if (keepingMode.length > 0) pool = keepingMode;
+  const keepingMode = review.pool.filter((entry) =>
+    keepsRuntimeMode(entry.provider, input.runtimeMode),
+  );
+  const pool = keepingMode.length > 0 ? keepingMode : review.pool;
 
-  const candidates: Candidate[] = pool.map((entry) => {
-    const headroom = deriveAutoRouteHeadroom(entry.provider, entry.model.slug, now, staleAfterMs);
-    const key = entry.model.tier ?? "unknown";
-    const headroomScore =
-      headroom.state === "unknown" ? UNKNOWN_HEADROOM_SCORE : (headroom.percent ?? 0) / 100;
-    const continuity = input.parentProviderInstanceId === entry.provider.instanceId ? 1 : 0;
-    const score =
-      weights.fit * TIER_FIT[demand][key] +
-      weights.headroom * headroomScore +
-      weights.continuity * continuity +
-      weights.tierLean * TIER_RANK[key];
-    return { ...entry, headroom, tier: entry.model.tier, score };
-  });
+  const weights = AUTO_ROUTING_POLICY_WEIGHTS[policy];
+  const candidates = pool.map((entry) => scoreCandidate(entry, input, weights, staleAfterMs));
 
-  // Frontier scarcity: keep nearly spent frontier models for deep work when anything else qualifies.
+  // A task started on a nearly spent model tends to hit the limit after it has done work, where it
+  // is no longer rerouted. So such a model yields to any candidate that still has room, whatever
+  // its provider or tier fit.
+  const withRoom = candidates.filter((candidate) => !isNearlySpent(candidate));
+  const setAside = withRoom.length > 0 && withRoom.length < candidates.length;
+  const eligible = setAside ? withRoom : candidates;
   // A lead's demand is only a preference, so the lead never counts as deep work here.
-  const isScarceFrontier = (candidate: Candidate) =>
-    candidate.tier === "frontier" &&
-    candidate.headroom.state !== "unknown" &&
-    (candidate.headroom.percent ?? 100) < AUTO_ROUTING_FRONTIER_SCARCITY_HEADROOM;
-  let eligible = candidates;
-  let preserved = false;
-  if (demand !== "deep" || role === "lead") {
-    const others = candidates.filter((candidate) => !isScarceFrontier(candidate));
-    if (others.length > 0 && others.length < candidates.length) {
-      eligible = others;
-      preserved = true;
-    }
-  }
+  const preserved =
+    setAside &&
+    (demand !== "deep" || role === "lead") &&
+    candidates.some((candidate) => candidate.tier === "frontier" && isNearlySpent(candidate));
 
   const ranked = [...eligible].sort(
     (a, b) =>
@@ -379,7 +452,6 @@ export function routeAuto(input: AutoRouteInput): AutoRouteResult {
   }
 
   const reasonList = [...reasons];
-  const selection = { instanceId: best.provider.instanceId, model: best.model.slug };
   const alternatives: AutoRouteAlternative[] = ranked.slice(1).map((candidate) => ({
     selection: { instanceId: candidate.provider.instanceId, model: candidate.model.slug },
     ...(candidate.tier ? { tier: candidate.tier } : {}),
@@ -392,20 +464,20 @@ export function routeAuto(input: AutoRouteInput): AutoRouteResult {
 
   return {
     status: "selected",
-    selection,
+    selection: { instanceId: best.provider.instanceId, model: best.model.slug },
     decision: {
       policy,
       role,
       demand,
       reasons: reasonList,
-      consideredCount: considered,
+      consideredCount,
       filteredCount: filtered.length,
     },
     ...(best.tier ? { tier: best.tier } : {}),
     headroomState: best.headroom.state,
     ...(best.headroom.percent !== undefined ? { headroomPercent: best.headroom.percent } : {}),
     reasons: reasonList,
-    consideredCount: considered,
+    consideredCount,
     filteredCount: filtered.length,
     filtered,
     alternatives,

@@ -22,7 +22,7 @@ interface AutoRoutingBlockedProviderRow {
 function autoRoutingBlockedProviderRows(
   blocked: AutoRouteBlockedResult,
   providers: ReadonlyArray<Pick<ServerProvider, "instanceId" | "displayName" | "driver">>,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver,
 ): ReadonlyArray<AutoRoutingBlockedProviderRow> {
   const rows = new Map<ProviderInstanceId, { name: string; reasons: Set<string> }>();
   for (const candidate of blocked.filtered) {
@@ -47,6 +47,13 @@ function autoRoutingBlockedProviderRows(
   }));
 }
 
+function autoRoutingBlockedReason(blocked: AutoRouteBlockedResult, resolve: MessageResolver) {
+  const [reason] = blocked.reasons;
+  return reason
+    ? resolve(AUTO_ROUTING_REASON_COPY[reason])
+    : resolve(msg("No model is currently usable"));
+}
+
 export function autoRoutingBlockedBannerItem(
   {
     blocked,
@@ -66,7 +73,6 @@ export function autoRoutingBlockedBannerItem(
   },
   resolve: MessageResolver = m,
 ): ComposerBannerStackItem {
-  const [reason] = blocked.reasons;
   const rows = autoRoutingBlockedProviderRows(blocked, providers, resolve);
   const [firstRow] = rows;
   return {
@@ -74,9 +80,7 @@ export function autoRoutingBlockedBannerItem(
     variant: "warning",
     icon: <RouteIcon />,
     title: resolve(msg("Auto could not pick a model")),
-    description: reason
-      ? resolve(AUTO_ROUTING_REASON_COPY[reason])
-      : resolve(msg("No model is currently usable")),
+    description: autoRoutingBlockedReason(blocked, resolve),
     actions: (
       <>
         <Button size="xs" variant="ghost" onClick={onChooseModel}>
@@ -128,15 +132,10 @@ export function AutoRoutingBlockedSummary(props: {
   readonly providers: ReadonlyArray<Pick<ServerProvider, "instanceId" | "displayName" | "driver">>;
 }) {
   const messages = useMessages();
-  const [reason] = props.blocked.reasons;
   const rows = autoRoutingBlockedProviderRows(props.blocked, props.providers, messages);
   return (
     <div data-auto-routing-blocked className="grid gap-0.5">
-      <span className="text-destructive">
-        {reason
-          ? messages(AUTO_ROUTING_REASON_COPY[reason])
-          : messages(msg("No model is currently usable"))}
-      </span>
+      <span className="text-destructive">{autoRoutingBlockedReason(props.blocked, messages)}</span>
       {rows.length > 0 ? <AutoRoutingBlockedProviderList rows={rows} /> : null}
     </div>
   );
