@@ -673,6 +673,54 @@ it.effect("an Auto launch whose preview instance is disabled starts on the route
   }).pipe(Effect.provide(harness.layer));
 });
 
+it.effect("a blocked Auto launch still prepares its worktree for the send that routes", () => {
+  const providers: Array<ServerProvider> = [
+    connectedProvider(claudeModelSelection, "frontier", { auth: { status: "unauthenticated" } }),
+  ];
+  const harness = makeHarness({ adapters: [adapter, claudeAdapter], providers });
+  return Effect.gen(function* () {
+    const launches = yield* ThreadLaunch.ThreadLaunchService;
+    const threads = yield* ThreadManagement.ThreadManagementService;
+    const launched = yield* launches.launch({
+      ...launchInput({
+        command: "command:auto-blocked-worktree",
+        thread: "thread:auto-blocked-worktree",
+        message: "Plan it",
+        workspace: { type: "worktree", baseRef: "main" },
+      }),
+      modelRouting: { mode: "auto" },
+    });
+    assert.isDefined(launched.projection.runs[0]?.routingBlocked);
+    yield* threads.streamStoredEventsFrom({ threadId: launched.threadId }).pipe(
+      Stream.filter(
+        (stored) =>
+          stored.event.type.startsWith("thread.") &&
+          (stored.event.payload as { readonly worktreePath?: string | null }).worktreePath ===
+            "/repo-worktrees/feature",
+      ),
+      Stream.runHead,
+    );
+    assert.equal(harness.createWorktree.mock.calls.length, 1);
+
+    providers.splice(0, providers.length, ...autoProviders);
+    const sent = yield* threads.sendToThread({
+      projectId,
+      commandId: CommandId.make("command:auto-blocked-worktree:retry"),
+      threadId: launched.threadId,
+      messageId: MessageId.make("message:auto-blocked-worktree:retry"),
+      text: "Plan it",
+      attachments: [],
+      mode: "queue",
+      createdBy: "user",
+      creationSource: "web",
+    });
+    assert.equal(sent.run.routing?.role, "lead");
+    const projection = yield* threads.getThreadProjection(launched.threadId);
+    assert.equal(projection.thread.worktreePath, "/repo-worktrees/feature");
+    assert.equal(harness.createWorktree.mock.calls.length, 1);
+  }).pipe(Effect.provide(harness.layer));
+});
+
 it.effect("a scheduled task in Auto keeps its routing and starts new threads in Auto", () => {
   const providers: Array<ServerProvider> = [...autoProviders];
   const harness = makeHarness({ adapters: [adapter, claudeAdapter], providers });

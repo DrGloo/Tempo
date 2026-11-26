@@ -20,6 +20,7 @@ import * as IdAllocator from "@drgloo/provider-core/server/IdAllocator";
 import * as ProviderAdapter from "@drgloo/provider-core/server/ProviderAdapter";
 import { checkpointWorkspace } from "@drgloo/provider-testing/replayWorkspace";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
@@ -334,6 +335,8 @@ type AutoLeadInput = {
   readonly providers: ReadonlyArray<ServerProvider>;
   readonly credentialPeers?: Partial<Record<ProviderInstanceId, ReadonlyArray<ProviderInstanceId>>>;
   readonly maxConcurrentAgents?: number;
+  /** Runs inside a reroute decision, under the parent's lock, before it is written. */
+  readonly duringReroute?: Effect.Effect<void>;
 };
 
 type DelegateOptions = {
@@ -464,7 +467,10 @@ const withAutoLead = <A, E>(
             : Effect.succeed(adapter);
         },
         list: () => Effect.succeed(adapters.map((adapter) => adapter.instanceId)),
-        credentialPeers: (instanceId) => Effect.succeed(input.credentialPeers?.[instanceId] ?? []),
+        credentialPeers: (instanceId) =>
+          (input.duringReroute ?? Effect.void).pipe(
+            Effect.as(input.credentialPeers?.[instanceId] ?? []),
+          ),
       }),
     );
     const layerTest = ProviderReplayHarness.layerWithRegistry({ name: input.name }, layerRegistry, {
@@ -920,6 +926,48 @@ it.effect("a failed run Auto rerouted is not armed for usage-limit auto-resume",
         assert.equal(child.thread.limitRecovery?.autoResume, false);
       }),
   ),
+);
+
+it.effect("a limit sweep that beats the reroute decision does not arm auto-resume", () =>
+  Effect.gen(function* () {
+    const reached = yield* Deferred.make<void>();
+    const release = yield* Deferred.make<void>();
+    return yield* withAutoLead(
+      {
+        name: "auto-reroute-limit-race",
+        children: { [claude]: "hang", [codex]: "hang" },
+        providers: [claudeProvider, codexProvider],
+        duringReroute: Deferred.succeed(reached, undefined).pipe(
+          Effect.andThen(Deferred.await(release)),
+        ),
+      },
+      (lead) =>
+        Effect.gen(function* () {
+          const delegated = yield* lead.delegate("task", { routing });
+          yield* lead.settle;
+          yield* failWithUsageLimit(childTurn(lead, delegated), "2099-01-01T00:00:00.000Z");
+          yield* Deferred.await(reached);
+          const failedRunId = (yield* lead.orchestrator.getThreadProjection(
+            delegated.childThreadId,
+          )).runs[0]!.id;
+          yield* lead.orchestrator.autoArmLimitRecovery({
+            commandId: CommandId.make("limit-arm-early"),
+            threadId: delegated.childThreadId,
+            limitRecovery: {
+              runId: failedRunId,
+              resetAt: "2099-01-01T00:00:00.000Z",
+              autoResume: true,
+              snooze: false,
+            },
+          });
+          const child = yield* lead.orchestrator.getThreadProjection(delegated.childThreadId);
+          assert.equal(child.thread.limitRecovery?.autoResume, false);
+          yield* Deferred.succeed(release, undefined);
+          yield* lead.settleEvents;
+          assert.isTrue(Option.isSome((yield* readTask(lead, delegated)).rerouteEffect));
+        }),
+    );
+  }),
 );
 
 it.effect("a follow-up on a routed child carries no routing and is not rerouted", () =>

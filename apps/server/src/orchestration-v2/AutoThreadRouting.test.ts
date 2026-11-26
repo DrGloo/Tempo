@@ -468,28 +468,24 @@ it.effect(
   },
 );
 
-it.effect("a stale selection on a later message does not move an Auto thread's model", () =>
+it.effect("a send that names another model on a routed Auto thread leaves Auto for it", () =>
   Effect.gen(function* () {
     providers = [codexStandard, claudeFrontier];
-    const threadId = ThreadId.make("thread:auto-stale-selection");
+    const threadId = ThreadId.make("thread:auto-send-pick");
     yield* createThread(threadId, { mode: "auto" });
     yield* send(threadId, "first", { modelSelection: placeholder });
-    // The client still shows the preview it had before the server routed.
-    yield* send(threadId, "second", { modelSelection: placeholder });
-    // A selection that keeps the model may still change its options.
-    yield* send(threadId, "third", { modelSelection: { ...opus, options: highEffort } });
-
-    assert.deepEqual((yield* runFor(threadId, "second"))?.modelSelection, opus);
-    assert.deepEqual((yield* runFor(threadId, "third"))?.modelSelection, {
+    // A selection that keeps the model may still change its options and stays in Auto.
+    yield* send(threadId, "effort", { modelSelection: { ...opus, options: highEffort } });
+    assert.deepEqual((yield* runFor(threadId, "effort"))?.modelSelection, {
       ...opus,
       options: highEffort,
     });
-    const { thread } = yield* records(threadId);
-    assert.deepEqual(thread.modelRouting, { mode: "auto" });
+    assert.deepEqual((yield* records(threadId)).thread.modelRouting, { mode: "auto" });
 
-    // Leaving Auto in the same send applies the picked model.
-    yield* send(threadId, "manual", { modelSelection: placeholder, modelRouting: null });
-    assert.deepEqual((yield* runFor(threadId, "manual"))?.modelSelection, placeholder);
+    // Clients defer a cross-provider pick to the next send and never send `modelRouting: null`.
+    yield* send(threadId, "pick", { modelSelection: placeholder });
+    const pick = yield* runFor(threadId, "pick");
+    assert.deepEqual(pick?.modelSelection, placeholder);
     assert.isUndefined((yield* records(threadId)).thread.modelRouting);
   }).pipe(Effect.provide(layerTest)),
 );
@@ -531,7 +527,37 @@ it.effect("switching provider leaves Auto", () =>
   }).pipe(Effect.provide(layerTest)),
 );
 
-it("routes only a lead that has not run: never a fork, side chat or subagent", () => {
+it.effect("a side chat of an Auto thread that never ran routes its first message", () =>
+  Effect.gen(function* () {
+    providers = [
+      provider(codex, [{ slug: "gpt-codex", tier: "frontier" }], {
+        auth: { status: "unauthenticated" },
+      }),
+    ];
+    const sourceId = ThreadId.make("thread:auto-fork-source");
+    yield* createThread(sourceId, { mode: "auto" });
+    yield* send(sourceId, "blocked");
+    const forkId = ThreadId.make("thread:auto-fork");
+    yield* (yield* Orchestrator.OrchestratorV2).dispatch({
+      type: "thread.fork",
+      commandId: CommandId.make("fork:auto-fork"),
+      sourceThreadId: sourceId,
+      targetThreadId: forkId,
+      sourcePoint: { type: "latest_stable" },
+      sideChat: true,
+      createdBy: "user",
+      creationSource: "web",
+    });
+
+    providers = [codexStandard, claudeFrontier];
+    yield* send(forkId, "first", { modelSelection: placeholder });
+    const run = yield* runFor(forkId, "first");
+    assert.deepEqual(run?.modelSelection, opus);
+    assert.equal(run?.routing?.role, "lead");
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it("routes only a lead that has not run, or a fork of a source that never ran", () => {
   const thread = {
     modelRouting: { mode: "auto" },
     lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: "thread:lead" },
@@ -556,6 +582,18 @@ it("routes only a lead that has not run: never a fork, side chat or subagent", (
   assert.isTrue(Orchestrator.awaitsAutoLeadRouting({ ...projection, runs: [blockedRun] }));
   assert.isFalse(Orchestrator.awaitsAutoLeadRouting({ ...projection, runs: [routedRun] }));
   assert.isFalse(Orchestrator.awaitsAutoLeadRouting(lineage("fork")));
+  assert.isTrue(
+    Orchestrator.awaitsAutoLeadRouting(lineage("fork"), {
+      providerThreads: [],
+      runs: [blockedRun],
+    }),
+  );
+  assert.isFalse(
+    Orchestrator.awaitsAutoLeadRouting(lineage("fork"), { providerThreads: [], runs: [routedRun] }),
+  );
+  assert.isFalse(
+    Orchestrator.awaitsAutoLeadRouting(lineage("subagent"), { providerThreads: [], runs: [] }),
+  );
   assert.isFalse(Orchestrator.awaitsAutoLeadRouting(lineage("subagent")));
   assert.isFalse(
     Orchestrator.awaitsAutoLeadRouting({

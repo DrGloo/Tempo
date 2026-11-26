@@ -1637,9 +1637,16 @@ const make = Effect.gen(function* () {
                 : yield* threads
                     .getThreadRecords(threadId, ["runs"], { runIds: [runId] })
                     .pipe(Effect.mapError(mapError(input, "update-thread", threadId)));
+            // A blocked Auto message started no run, but the thread still gets the workspace it
+            // asked for, so the send that routes later starts there, not in the shared checkout.
+            const routingBlocked =
+              current?.runs.some((run) => run.id === runId && run.routingBlocked !== undefined) ===
+              true;
             if (
               current !== null &&
-              !current.runs.some((run) => run.id === runId && run.status === "preparing")
+              (routingBlocked
+                ? current.thread.worktreePath !== null
+                : !current.runs.some((run) => run.id === runId && run.status === "preparing"))
             ) {
               return yield* releasePreparation(input.commandId);
             }
@@ -1693,7 +1700,7 @@ const make = Effect.gen(function* () {
                   : { linkOrigin: committedThread.linkOrigin }),
               },
               threadId,
-              runId,
+              routingBlocked ? null : runId,
             );
           }).pipe(Effect.onError(() => releasePreparation(input.commandId)));
         }
