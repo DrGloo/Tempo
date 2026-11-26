@@ -210,7 +210,7 @@ describe("describeRoutingDecision", () => {
   it.each([
     ["usage_limit", "Moved from Claude opus after a usage limit"],
     ["provider_unavailable", "Moved from Claude opus while it was unavailable"],
-  ])("says why a rerouted agent moved: %s", (reason, expected) => {
+  ] as const)("says why a rerouted agent moved: %s", (reason, expected) => {
     expect(
       describeRoutingDecision(
         {
