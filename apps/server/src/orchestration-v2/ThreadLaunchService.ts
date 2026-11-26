@@ -1,3 +1,4 @@
+import { latestExecutedRun } from "@drgloo/shared/orchestrationV2ThreadError";
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
 import * as ProjectCloneTracker from "../project/ProjectCloneTracker.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
@@ -269,6 +270,10 @@ export class ThreadLaunchService extends Context.Service<
       | ThreadManagement.ThreadManagementProviderInstanceDisabledError
     >;
     readonly prepareRun: (input: ThreadLaunchPreparationInput) => Effect.Effect<void>;
+    /** Restarts worktree setup a blocked Auto launch asked for, when none is running. */
+    readonly resumeBlockedWorkspace: (
+      input: Pick<ThreadLaunchPreparationInput, "commandId" | "threadId">,
+    ) => Effect.Effect<void>;
   }
 >()("@drgloo/tempo/orchestration-v2/ThreadLaunchService") {}
 
@@ -1780,6 +1785,7 @@ const make = Effect.gen(function* () {
     thread: OrchestrationV2ThreadProjection["thread"],
     run: OrchestrationV2ThreadProjection["runs"][number],
     workspacePreparation: ThreadLaunchWorkspaceStrategy,
+    releaseRunId: RunId | null = run.id,
   ) {
     const { messages } = yield* threads.getThreadRecords(input.threadId, ["messages"], {
       messageIds: [run.userMessageId],
@@ -1818,9 +1824,43 @@ const make = Effect.gen(function* () {
             }),
       },
       input.threadId,
-      run.id,
+      releaseRunId,
     );
   });
+
+  // A blocked Auto launch sets up its worktree without a run to retry, so a failed setup, or one a
+  // restart cut short, starts again on the next message. Messages stay queued until it finishes.
+  const resumeBlockedWorkspace: ThreadLaunchService["Service"]["resumeBlockedWorkspace"] =
+    Effect.fn("ThreadLaunchService.resumeBlockedWorkspace")(function* (input) {
+      yield* Effect.gen(function* () {
+        const { thread, runs } = yield* threads.getThreadRecords(input.threadId, ["runs"]);
+        const blocked = latestExecutedRun(runs);
+        const workspacePreparation = blocked?.workspacePreparation;
+        if (
+          thread.worktreePath !== null ||
+          blocked?.routingBlocked === undefined ||
+          workspacePreparation?.type !== "worktree" ||
+          (yield* setupTracker.get(input.threadId))?.phase === "running" ||
+          !(yield* reservePreparation(input.commandId))
+        ) {
+          return;
+        }
+        yield* scheduleRunPreparation(
+          { ...input, runId: blocked.id },
+          thread,
+          blocked,
+          workspacePreparation,
+          null,
+        ).pipe(Effect.onError(() => releasePreparation(input.commandId)));
+      }).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Blocked Auto workspace setup could not restart", {
+            threadId: input.threadId,
+            cause,
+          }),
+        ),
+      );
+    });
 
   return ThreadLaunchService.of({
     launch,
@@ -1828,6 +1868,7 @@ const make = Effect.gen(function* () {
     isNonGitProject,
     retryPreparation,
     prepareRun,
+    resumeBlockedWorkspace,
   });
 });
 

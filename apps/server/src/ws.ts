@@ -1945,6 +1945,22 @@ export const layerWsRpc = (
                   ).pipe(Effect.provide(intakeContext)),
                 )
                 .pipe(
+                  // A message that queued or was blocked may be waiting on worktree setup that a
+                  // blocked Auto launch started and that failed or was cut short.
+                  Effect.tap((result) =>
+                    command.type === "message.dispatch" &&
+                    result.storedEvents.some(
+                      (stored) =>
+                        stored.event.type === "run.created" &&
+                        (stored.event.payload.status === "queued" ||
+                          stored.event.payload.routingBlocked !== undefined),
+                    )
+                      ? threadLaunch.resumeBlockedWorkspace({
+                          commandId: command.commandId,
+                          threadId: command.threadId,
+                        })
+                      : Effect.void,
+                  ),
                   Effect.map((result) => ({ sequence: result.sequence })),
                   Effect.mapError((cause) => {
                     if (cause._tag === "EnvironmentAuthorizationError") return cause;

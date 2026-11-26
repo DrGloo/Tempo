@@ -783,6 +783,81 @@ it.effect("a send during a blocked Auto launch's worktree setup waits for the wo
   }).pipe(Effect.provide(harness.layer));
 });
 
+it.effect("a failed worktree setup after a blocked Auto launch restarts for a queued send", () => {
+  const providers: Array<ServerProvider> = [
+    connectedProvider(claudeModelSelection, "frontier", { auth: { status: "unauthenticated" } }),
+  ];
+  let attempts = 0;
+  const harness = makeHarness({
+    adapters: [adapter, claudeAdapter],
+    providers,
+    createWorktree: (input) =>
+      ++attempts === 1
+        ? Effect.fail(
+            new GitCommandError({
+              operation: "GitWorkflowService.createWorktree",
+              command: "worktree add",
+              cwd: input.cwd,
+              detail: "disk full",
+            }),
+          )
+        : Effect.succeed({
+            worktree: {
+              path: "/repo-worktrees/feature",
+              refName: input.newRefName,
+              headSha: "abc",
+            },
+          } as never),
+  });
+  return Effect.gen(function* () {
+    const launches = yield* ThreadLaunch.ThreadLaunchService;
+    const threads = yield* ThreadManagement.ThreadManagementService;
+    const tracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
+    const launched = yield* launches.launch({
+      ...launchInput({
+        command: "command:auto-blocked-failed",
+        thread: "thread:auto-blocked-failed",
+        message: "Plan it",
+        workspace: { type: "worktree", baseRef: "main" },
+      }),
+      modelRouting: { mode: "auto" },
+    });
+    yield* tracker.stream(launched.threadId).pipe(
+      Stream.filter((snapshot) => snapshot?.phase === "failed"),
+      Stream.runHead,
+    );
+
+    providers.splice(0, providers.length, ...autoProviders);
+    const commandId = CommandId.make("command:auto-blocked-failed:retry");
+    const sent = yield* threads.sendToThread({
+      projectId,
+      commandId,
+      threadId: launched.threadId,
+      messageId: MessageId.make("message:auto-blocked-failed:retry"),
+      text: "Plan it",
+      attachments: [],
+      mode: "queue",
+      createdBy: "user",
+      creationSource: "web",
+    });
+    assert.equal(sent.run.status, "queued");
+
+    yield* launches.resumeBlockedWorkspace({ commandId, threadId: launched.threadId });
+    yield* threads.streamStoredEventsFrom({ threadId: launched.threadId }).pipe(
+      Stream.filter(
+        (stored) =>
+          stored.event.type === "run.updated" &&
+          stored.event.payload.id === sent.run.id &&
+          stored.event.payload.status !== "queued",
+      ),
+      Stream.runHead,
+    );
+    const projection = yield* threads.getThreadProjection(launched.threadId);
+    assert.equal(projection.thread.worktreePath, "/repo-worktrees/feature");
+    assert.equal(attempts, 2);
+  }).pipe(Effect.provide(harness.layer));
+});
+
 it.effect("a scheduled task in Auto keeps its routing and starts new threads in Auto", () => {
   const providers: Array<ServerProvider> = [...autoProviders];
   const harness = makeHarness({ adapters: [adapter, claudeAdapter], providers });
@@ -3087,6 +3162,7 @@ it.effect("shared intake preserves durable attachment bytes after a lost launch 
         isNonGitProject: launches.isNonGitProject,
         retryPreparation: launches.retryPreparation,
         prepareRun: launches.prepareRun,
+        resumeBlockedWorkspace: launches.resumeBlockedWorkspace,
       }),
       Effect.flip,
     );
