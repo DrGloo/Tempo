@@ -74,12 +74,33 @@ and permission claims match what the protocol can enforce.
 
 ## Model manifest
 
-The bundled [`model-manifest.json`](../../apps/server/src/provider/model-manifest.json) enables
-offline startup while remote fetches from `main` update metadata between releases. A bundled
-manifest outranks the cached remote copy by `updatedAt`, so **bump `updatedAt` on every edit**.
-Declare broken-version minimums in the manifest policy rather than as driver constants. Test catalog
-and adapter semantics with synthetic model names so adding a model never requires duplicating config
-in tests.
+The bundled [`model-manifest.json`](../../apps/server/src/provider/model-manifest.json) is the only
+source of model metadata: this build fetches no manifest updates, so model changes ship with a
+release. Declare broken-version minimums in the manifest policy rather than as driver constants. Test
+catalog and adapter semantics with synthetic model names so adding a model never requires duplicating
+config in tests.
+
+A model's `tier` (`frontier`, `standard`, `fast`) comes only from the manifest. Never infer it from a
+model's name; a model without a manifest tier is unknown, and Auto treats it that way.
+
+## Auto routing
+
+Auto is a flag (`modelRouting`) stored beside a concrete `modelSelection`, never a sentinel model.
+Every consumer of `modelSelection` (adapters, the picker, usage, limit recovery, sticky picks) keeps
+working unchanged, and no adapter can receive "auto" as a model id, the trap the `"Default"`
+sentinel already taught. Leaving Auto only clears the flag.
+
+The router ([`autoRouting.ts`](../../packages/shared/src/autoRouting.ts)) is a pure function of
+provider snapshots, settings and the request, so web and mobile can preview with the same code the
+server runs at dispatch. The server's result is authoritative. Server-only inputs (workspace models,
+registered adapters, the stale threshold, the re-probe) are supplied by the `AutoRouter` service;
+call it rather than building router input by hand.
+
+Scoring has three terms: tier fit, usage headroom and continuity with the parent's provider. Those
+are the only signals every provider reports in a comparable form. Benchmark scores, prices and
+latency vary by account and drift, and a term the inputs cannot back would produce reasons the
+router cannot justify. Hard limits (auth, spent windows, permission and plan mode, exclusions) are
+filters, not weights, so no policy can trade them away.
 
 ## Cross-provider traps and testing
 

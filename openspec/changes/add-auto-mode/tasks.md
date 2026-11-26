@@ -75,10 +75,10 @@
 
 ## 8. Copy, docs and verification
 
-- [ ] 8.1 Add translations for all new copy in `apps/web` and `apps/mobile`; run `vp run i18n:generate` and `vp run i18n:check` (include `AUTO_MODE_POLICY_COPY`, `AUTO_ROUTING_ROLE_COPY` and filter-reason copy in `packages/shared/src/autoRoutingCopy.ts`; make the "rerouted" copy cover provider outages too)
-- [ ] 8.2 Write the `docs/user/` page for Auto mode: what it does, policies, what "unknown" means, how to see and stop agents
-- [ ] 8.3 Add a short `docs/internals/` note on why routing is a flag beside the selection and why the router has only three scoring terms; correct the manifest-refresh claim in `03_providers.md`
-- [ ] 8.4 Check the wire budget impact of the new fields against `16_performance-regressions.md`
+- [x] 8.1 Add translations for all new copy in `apps/web` and `apps/mobile`; run `vp run i18n:generate` and `vp run i18n:check` (include `AUTO_MODE_POLICY_COPY`, `AUTO_ROUTING_ROLE_COPY` and filter-reason copy in `packages/shared/src/autoRoutingCopy.ts`; make the "rerouted" copy cover provider outages too)
+- [x] 8.2 Write the `docs/user/` page for Auto mode: what it does, policies, what "unknown" means, how to see and stop agents
+- [x] 8.3 Add a short `docs/internals/` note on why routing is a flag beside the selection and why the router has only three scoring terms; correct the manifest-refresh claim in `03_providers.md`
+- [x] 8.4 Check the wire budget impact of the new fields against `16_performance-regressions.md`
 - [ ] 8.5 Walk the "Hit every surface" list in AGENTS.md and note which entries applied
 - [ ] 8.6 Run `vp run typecheck` and `vp run check:changed`
 - [ ] 8.7 One integrated pass in the web app with `test-tempo-app` on the `Replay (dev)` provider, and one on mobile with `test-tempo-mobile`
