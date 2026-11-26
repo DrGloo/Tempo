@@ -52,6 +52,9 @@ import {
   entryWithRoutes,
   findRouteToSameAddress,
   hasSavedBearerRoute,
+  isAtSameAddress,
+  isLearned,
+  isRouteToSshHost,
   mergeLearnedRoutes,
   routesAfterRemoving,
   upsertRoute,
@@ -104,11 +107,12 @@ export class EnvironmentRegistry extends Context.Service<
     /**
      * Succeeds with `false` and changes nothing when the environment is
      * platform-managed, since the host owns that entry. With `knownAddressOnly`, it fails like
-     * `assertKnownAddress`, checked under the environment's lease.
+     * `assertKnownAddress`, checked under the environment's lease. `claimsAddress` is for a server
+     * that just answered pairing at the route's address: other saved environments give it up.
      */
     readonly register: (
       registration: ConnectionRegistration,
-      options?: { readonly knownAddressOnly?: boolean },
+      options?: { readonly knownAddressOnly?: boolean; readonly claimsAddress?: boolean },
     ) => Effect.Effect<boolean, Persistence.ConnectionPersistenceError | ConnectionBlockedError>;
     /**
      * Fails when the route would add a new address to a saved user environment. Pairing that does
@@ -567,12 +571,12 @@ export const make = Effect.gen(function* () {
 
   const register = Effect.fn("EnvironmentRegistry.register")(function* (
     registration: ConnectionRegistration,
-    options?: { readonly knownAddressOnly?: boolean },
+    options?: { readonly knownAddressOnly?: boolean; readonly claimsAddress?: boolean },
   ) {
     const registered = connectionRegistrationCatalogEntry(registration);
     const environmentId = registered.target.environmentId;
     const route: ConnectionRoute = { target: registered.target, profile: registered.profile };
-    return yield* withLeaseLock(
+    const saved = yield* withLeaseLock(
       environmentId,
       Effect.gen(function* () {
         if ((yield* Ref.get(platformEnvironmentIds)).has(environmentId)) {
@@ -605,7 +609,68 @@ export const make = Effect.gen(function* () {
         return true;
       }),
     );
+    if (saved && options?.claimsAddress === true) yield* releaseAddressFromOthers(route);
+    return saved;
   });
+
+  /**
+   * A server that answered pairing at an address owns it now, so another saved environment stops
+   * connecting there. One left with no other route is switched off, keeping its cached data for
+   * the user to remove.
+   */
+  const releaseAddressFromOthers = Effect.fn("EnvironmentRegistry.releaseAddressFromOthers")(
+    function* (route: ConnectionRoute) {
+      const environmentId = route.target.environmentId;
+      const releases = (existing: ConnectionRoute) => isAtSameAddress(existing, route);
+      const displaced = [...(yield* SubscriptionRef.get(entries)).values()]
+        .filter(
+          (entry) =>
+            entry.target.environmentId !== environmentId && connectionRoutes(entry).some(releases),
+        )
+        .map((entry) => entry.target.environmentId);
+      yield* Effect.forEach(
+        displaced,
+        (displacedId) =>
+          withLeaseLock(
+            displacedId,
+            Effect.gen(function* () {
+              if ((yield* Ref.get(platformEnvironmentIds)).has(displacedId)) return;
+              const current = yield* SubscriptionRef.get(entries);
+              const claimant = current.get(environmentId);
+              if (
+                claimant === undefined ||
+                !claimant.enabled ||
+                !connectionRoutes(claimant).some((existing) => isAtSameAddress(existing, route))
+              ) {
+                return;
+              }
+              const entry = current.get(displacedId);
+              if (entry === undefined) return;
+              const routes = connectionRoutes(entry);
+              const remaining = routes
+                .filter(releases)
+                .reduce(
+                  (kept, released) => routesAfterRemoving(kept, connectionRouteId(released.target)),
+                  routes,
+                );
+              if (remaining.length === routes.length) return;
+              if (remaining.length > 0) return yield* replaceRoutesLocked(entry, remaining);
+              if (!entry.enabled) return;
+              yield* registrations.setEnabled(displacedId, false);
+              yield* installEntryLocked({ ...entry, enabled: false });
+            }),
+          ).pipe(
+            Effect.catch((error) =>
+              Effect.logWarning("Could not release an address another environment now uses.", {
+                environmentId: displacedId,
+                error,
+              }),
+            ),
+          ),
+        { discard: true },
+      );
+    },
+  );
 
   const replaceRoutesLocked = Effect.fn("EnvironmentRegistry.replaceRoutesLocked")(function* (
     previous: ConnectionCatalogEntry,
@@ -911,8 +976,21 @@ export const make = Effect.gen(function* () {
     return yield* withLeaseLock(environmentId, removeLocked(environmentId));
   });
 
-  const disconnectSsh = (environmentId: EnvironmentId, profile: SshConnectionProfile) =>
-    ssh.disconnect(profile.target).pipe(
+  /**
+   * The backend is shared per SSH host, so it keeps running while another switched-on environment
+   * is served through that host, such as the one that replaced this one.
+   */
+  const disconnectSsh = Effect.fn("EnvironmentRegistry.disconnectSsh")(function* (
+    environmentId: EnvironmentId,
+    profile: SshConnectionProfile,
+  ) {
+    for (const entry of (yield* SubscriptionRef.get(entries)).values()) {
+      if (entry.target.environmentId === environmentId || !entry.enabled) continue;
+      if (connectionRoutes(entry).some((route) => isRouteToSshHost(route, profile.target))) {
+        return;
+      }
+    }
+    yield* ssh.disconnect(profile.target).pipe(
       Effect.tapError((error) =>
         Effect.logWarning("Could not disconnect the managed SSH environment.", {
           environmentId,
@@ -921,6 +999,7 @@ export const make = Effect.gen(function* () {
       ),
       Effect.ignore,
     );
+  });
 
   // Plain HTTP routes are unusable from an HTTPS page, which blocks mixed content.
   const allowInsecureRoutes =
@@ -950,14 +1029,32 @@ export const make = Effect.gen(function* () {
           allowInsecure: allowInsecureRoutes,
         });
         if (routes === null) return Option.none<ConnectionCatalogEntry>();
-        const next = entryWithRoutes(entry, routes);
+        const saved = connectionRoutes(entry);
+        const savedIds = new Set(saved.map((route) => connectionRouteId(route.target)));
+        // An address another switched-on environment was paired at belongs to that server. A
+        // learned one does not prove anything, so two environments may both learn it.
+        const paired = [...(yield* SubscriptionRef.get(entries)).values()]
+          .filter((other) => other.target.environmentId !== input.environmentId && other.enabled)
+          .flatMap((other) => connectionRoutes(other).filter((route) => !isLearned(route)));
+        const learnable = routes.filter(
+          (route) =>
+            savedIds.has(connectionRouteId(route.target)) ||
+            !paired.some((existing) => isAtSameAddress(existing, route)),
+        );
+        if (
+          learnable.length === saved.length &&
+          learnable.every((route, index) => Equal.equals(route, saved[index]))
+        ) {
+          return Option.none<ConnectionCatalogEntry>();
+        }
+        const next = entryWithRoutes(entry, learnable);
         const previousProfiles = new Map(
           connectionRoutes(entry).map((route) => [
             connectionRouteId(route.target),
             Option.getOrNull(route.profile),
           ]),
         );
-        for (const route of routes) {
+        for (const route of learnable) {
           const profile = Option.getOrNull(route.profile);
           if (
             profile === null ||

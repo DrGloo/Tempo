@@ -19,7 +19,7 @@ import {
   type EnvironmentServerConfig,
 } from "../connection/presentation.ts";
 import { type EnvironmentCatalogState, enabledEnvironmentIds } from "./connections.ts";
-import { hasRelayRoute } from "../connection/routes.ts";
+import { hasRelayRoute, isDisplacedEnvironment } from "../connection/routes.ts";
 
 function mapsEqual<K, V>(left: ReadonlyMap<K, V>, right: ReadonlyMap<K, V>): boolean {
   if (left.size !== right.size) {
@@ -78,7 +78,8 @@ export function createEnvironmentPresentationAtoms<E>(input: {
 }) {
   const presentationAtom = Atom.family((environmentId: EnvironmentId) =>
     Atom.make((get) => {
-      const entry = get(input.catalogValueAtom).entries.get(environmentId);
+      const { entries } = get(input.catalogValueAtom);
+      const entry = entries.get(environmentId);
       if (entry === undefined) {
         return null;
       }
@@ -108,12 +109,14 @@ export function createEnvironmentPresentationAtoms<E>(input: {
           previous !== null && sameRouteIds(previous.refusedRouteIds, state.refusedRouteIds)
             ? previous.refusedRouteIds
             : state.refusedRouteIds,
+        ...(isDisplacedEnvironment(entry, entries.values()) ? { displaced: true as const } : {}),
       } satisfies EnvironmentPresentation;
       return previous !== null &&
         previous.entry === next.entry &&
         previous.connection === next.connection &&
         previous.serverConfig === next.serverConfig &&
-        previous.refusedRouteIds === next.refusedRouteIds
+        previous.refusedRouteIds === next.refusedRouteIds &&
+        previous.displaced === next.displaced
         ? previous
         : next;
     }).pipe(Atom.withLabel(`environment-presentation:${environmentId}`)),
