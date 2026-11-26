@@ -51,6 +51,10 @@ export interface ProviderAdapterRegistryV2Shape {
    * Undefined when the instance is gone. Registries without rebuilds omit it.
    */
   readonly currentBuild?: (instanceId: ProviderInstanceId) => Effect.Effect<object | undefined>;
+  /** Other instances signed in with this one's credential, so they share its usage limits. */
+  readonly credentialPeers?: (
+    instanceId: ProviderInstanceId,
+  ) => Effect.Effect<ReadonlyArray<ProviderInstanceId>>;
   readonly getMetadata?: (instanceId: ProviderInstanceId) => Effect.Effect<
     {
       readonly driver: ProviderAdapter.ProviderAdapterV2["Service"]["driver"];
@@ -157,6 +161,20 @@ export const layerFromProviderInstanceRegistry: Layer.Layer<
       }),
       currentBuild: Effect.fn("ProviderAdapterRegistryV2.currentBuild")((instanceId) =>
         instances.getInstance(instanceId),
+      ),
+      credentialPeers: Effect.fn("ProviderAdapterRegistryV2.credentialPeers")(
+        function* (instanceId) {
+          const binding = (yield* instances.getInstance(instanceId))?.auth?.credentialBinding;
+          if (binding === undefined) return [];
+          return (yield* instances.listInstances)
+            .filter(
+              (instance) =>
+                instance.instanceId !== instanceId &&
+                instance.auth?.credentialBinding?.key === binding.key &&
+                instance.auth.credentialBinding.owner === binding.owner,
+            )
+            .map((instance) => instance.instanceId);
+        },
       ),
       list: Effect.fn("ProviderAdapterRegistryV2.list")(function () {
         return instances.listInstances.pipe(
