@@ -167,6 +167,9 @@ export function ComposerControlsBar(props: {
     onPromptEdit,
   });
   const effort = describeComposerEffort(traitsInput, props.effortDisplay, controlSize, m);
+  // Until Auto has routed this thread there is no model, so no traits apply.
+  const footerTraits =
+    modelPickerAuto?.selected === true && modelPickerAuto.resolved !== true ? null : traitsInput;
   const restingBlockDefs = showModeBlock
     ? [
         {
@@ -230,7 +233,7 @@ export function ComposerControlsBar(props: {
       effortColumn={<ComposerEffortColumn traits={traitsInput} />}
       footer={
         <ComposerPickerFooter
-          traits={traitsInput}
+          traits={footerTraits}
           runtimeMode={compatibleRuntimeMode}
           runtimeModeOptions={compatibleRuntimeModeOptions}
           onRuntimeModeChange={handleRuntimeModeChange}
