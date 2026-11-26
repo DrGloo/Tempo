@@ -3,7 +3,7 @@ import {
   AUTO_ROUTING_FILTER_REASON_COPY,
   AUTO_ROUTING_REASON_COPY,
 } from "@drgloo/shared/autoRoutingCopy";
-import { msg } from "gt-react";
+import { msg, useMessages } from "gt-react";
 import { RouteIcon } from "lucide-react";
 
 import { m, type MessageResolver } from "../../i18n/messages";
@@ -99,19 +99,45 @@ export function autoRoutingBlockedBannerItem(
       ? {
           children: (
             <ComposerBanner.Body className="pt-1 pb-1.5 pe-2">
-              <ul data-auto-routing-blocked-reasons className="grid gap-0.5 text-xs">
-                {rows.map((row) => (
-                  <li key={row.instanceId} className="flex min-w-0 gap-1.5">
-                    <span className="shrink-0 font-medium text-foreground">{row.name}</span>
-                    <span className="min-w-0 truncate text-muted-foreground">
-                      {row.reasons.join(" · ")}
-                    </span>
-                  </li>
-                ))}
-              </ul>
+              <AutoRoutingBlockedProviderList rows={rows} />
             </ComposerBanner.Body>
           ),
         }
       : {}),
   };
+}
+
+function AutoRoutingBlockedProviderList(props: {
+  readonly rows: ReadonlyArray<AutoRoutingBlockedProviderRow>;
+}) {
+  return (
+    <ul data-auto-routing-blocked-reasons className="grid gap-0.5 text-xs">
+      {props.rows.map((row) => (
+        <li key={row.instanceId} className="flex min-w-0 gap-1.5">
+          <span className="shrink-0 font-medium text-foreground">{row.name}</span>
+          <span className="min-w-0 truncate text-muted-foreground">{row.reasons.join(" · ")}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Why Auto found no model, with one row per provider it could not use. */
+export function AutoRoutingBlockedSummary(props: {
+  readonly blocked: AutoRouteBlockedResult;
+  readonly providers: ReadonlyArray<Pick<ServerProvider, "instanceId" | "displayName" | "driver">>;
+}) {
+  const messages = useMessages();
+  const [reason] = props.blocked.reasons;
+  const rows = autoRoutingBlockedProviderRows(props.blocked, props.providers, messages);
+  return (
+    <div data-auto-routing-blocked className="grid gap-0.5">
+      <span className="text-destructive">
+        {reason
+          ? messages(AUTO_ROUTING_REASON_COPY[reason])
+          : messages(msg("No model is currently usable"))}
+      </span>
+      {rows.length > 0 ? <AutoRoutingBlockedProviderList rows={rows} /> : null}
+    </div>
+  );
 }
