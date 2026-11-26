@@ -890,6 +890,22 @@ function sameModelRouting(
     : (right ?? null) !== null && left?.mode === right?.mode && left?.policy === right?.policy;
 }
 
+const sameModel = (left: ModelSelection, right: ModelSelection) =>
+  left.instanceId === right.instanceId && left.model === right.model;
+
+/**
+ * Only a lead thread that has not run is routed: a blocked run leaves it unrouted, while forks,
+ * side chats and subagents keep the model they were given.
+ */
+export const awaitsAutoLeadRouting = (
+  projection: Pick<OrchestrationV2ThreadProjection, "thread" | "providerThreads" | "runs">,
+) =>
+  projection.thread.modelRouting !== undefined &&
+  projection.thread.lineage.relationshipToParent === null &&
+  projection.thread.forkedFrom === null &&
+  projection.providerThreads.length === 0 &&
+  projection.runs.every((run) => run.routingBlocked !== undefined);
+
 /** The English fallback; clients render the per-provider reasons from `run.routingBlocked`. */
 function autoRoutingBlockedMessage(blocked: AutoRouteBlockedResult): string {
   const providers = [...new Set(blocked.filtered.map((entry) => entry.providerInstanceId))];
@@ -5664,13 +5680,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           return { ...manual, updatedAt: now };
         }
         case "thread.model-selection.set":
-        case "provider.switch":
+        case "provider.switch": {
+          // Picking a model leaves Auto, whoever sends it; an options-only change stays in Auto.
+          const { modelRouting: _left, ...manual } = thread;
           return {
-            ...thread,
+            ...(command.type === "provider.switch" ||
+            !sameModel(command.modelSelection, thread.modelSelection)
+              ? manual
+              : thread),
             providerInstanceId: command.modelSelection.instanceId,
             modelSelection: command.modelSelection,
             updatedAt: now,
           };
+        }
       }
     })();
     if (command.type === "thread.pull-request-watch.checks-reopen") {
@@ -7848,7 +7870,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     // Auto picks the lead model once, before the thread's first provider session. Later turns,
     // and a thread put in Auto after it ran, keep the model the thread already holds.
     let routing: { readonly routing: RoutingDecision } | undefined;
-    if (projection.thread.modelRouting !== undefined && projection.providerThreads.length === 0) {
+    if (projection.thread.modelRouting !== undefined && awaitsAutoLeadRouting(projection)) {
       const routed = yield* autoRouter
         .route({
           projectId: projection.thread.projectId,
@@ -7869,13 +7891,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         });
         return;
       }
-      if (
-        modelSelection.instanceId !== routed.selection.instanceId ||
-        modelSelection.model !== routed.selection.model
-      ) {
-        modelSelection = routed.selection;
-      }
+      modelSelection = routed.selection;
       routing = { routing: routed.decision };
+    } else if (
+      projection.thread.modelRouting !== undefined &&
+      !sameModel(modelSelection, projection.thread.modelSelection)
+    ) {
+      // A client's selection on an Auto thread may be stale; only leaving Auto changes the model.
+      modelSelection = projection.thread.modelSelection;
     }
     // Native goal commands must not steer an existing turn.
     const parsedGoalCommand = parseGoalCommand(command);
