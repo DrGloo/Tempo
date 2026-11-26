@@ -666,6 +666,8 @@ interface ComposerDraftStoreState {
   ) => void;
   /** Lets the thread's model show again once the server accepted this exact pick. */
   releaseModelSelection: (threadRef: ScopedThreadRef, modelSelection: ModelSelection) => void;
+  /** Drops the draft's model pick, so the thread's own model or routing shows again. */
+  clearModelSelection: (threadRef: ComposerThreadTarget) => void;
   applyStickyState: (threadRef: ComposerThreadTarget) => void;
   setProviderModelOptions: (
     threadRef: ComposerThreadTarget,
@@ -3475,6 +3477,19 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
             ) {
               return state;
             }
+            const { modelSelectionExplicit: _explicit, ...retained } = draft;
+            const next = { ...retained, activeProvider: null, modelSelectionByProvider: {} };
+            const draftsByThreadKey = { ...state.draftsByThreadKey };
+            if (shouldRemoveDraft(next)) delete draftsByThreadKey[threadKey];
+            else draftsByThreadKey[threadKey] = next;
+            return { draftsByThreadKey };
+          });
+        },
+        clearModelSelection: (threadRef) => {
+          const threadKey = resolveComposerDraftKey(get(), threadRef) ?? "";
+          set((state) => {
+            const draft = state.draftsByThreadKey[threadKey];
+            if (!draft || (!draft.activeProvider && !draft.modelSelectionExplicit)) return state;
             const { modelSelectionExplicit: _explicit, ...retained } = draft;
             const next = { ...retained, activeProvider: null, modelSelectionByProvider: {} };
             const draftsByThreadKey = { ...state.draftsByThreadKey };

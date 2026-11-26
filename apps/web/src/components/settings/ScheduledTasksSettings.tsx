@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
 import type {
+  AutoRouteBlockedResult,
   EnvironmentId,
   OrchestrationV2ThreadLaunchWorkspaceStrategy,
   ProjectId,
@@ -51,6 +52,7 @@ import {
 } from "@drgloo/client-runtime/state/runtime";
 import { msg, T, useGT, useLocale, useMessages, Var } from "gt-react";
 import { m, type MessageResolver } from "../../i18n/messages";
+import { AutoRoutingBlockedSummary } from "../chat/ComposerAutoRouting";
 
 import { formatRelativeTime } from "../../timestampFormat";
 import { useClientSettings, useEnvironmentSettings } from "../../hooks/useSettings";
@@ -84,7 +86,6 @@ import { WorktreeBaseBranchPicker } from "../WorktreeBaseBranchPicker";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { ConnectionStatusDot, connectionPhaseDotClassName } from "../ConnectionStatusDot";
 import { AuthOrchestrationOperateScope, clampManagedRuntimeMode } from "@drgloo/contracts";
-import { describeAutoRouteBlocked } from "@drgloo/shared/autoRoutingCopy";
 import { resolvePastedPath } from "@drgloo/shared/path";
 import { useManagedPolicy } from "~/state/managedPolicy";
 import { ManagedNotice } from "../ManagedPolicy";
@@ -878,9 +879,10 @@ function ScheduledTaskRow({
             <ScheduledTaskThreadLink environmentId={environmentId} threadId={task.threadId} />
           ) : null}
           {task.lastRunRoutingBlocked !== undefined ? (
-            <span className="text-destructive">
-              {describeAutoRouteBlocked(task.lastRunRoutingBlocked, m)}
-            </span>
+            <ScheduledTaskAutoBlocked
+              environmentId={environmentId}
+              blocked={task.lastRunRoutingBlocked}
+            />
           ) : task.lastRunError ? (
             <span className="text-destructive">{task.lastRunError}</span>
           ) : null}
@@ -970,6 +972,18 @@ function ScheduledTaskAutoLabel({
         : gt("Auto", { $context: "model picker choice that lets Tempo pick the model" })}
     </span>
   );
+}
+
+function ScheduledTaskAutoBlocked({
+  environmentId,
+  blocked,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly blocked: AutoRouteBlockedResult;
+}) {
+  const providers =
+    useAtomValue(serverEnvironment.providersValueAtom(environmentId)) ?? EMPTY_SERVER_PROVIDERS;
+  return <AutoRoutingBlockedSummary blocked={blocked} providers={providers} />;
 }
 
 function ScheduledTaskThreadLink({

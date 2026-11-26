@@ -4026,6 +4026,7 @@
   "bdedf2e56aff9dfa": "Unarchive this thread to send messages",
   "258dc36df7e8447b": "This thread is archived. Unarchive it to send messages.",
   "74e1b6070bb09d8e": "Unarchive",
+  "309b0c3119426e0a": "{provider}: {reasons}",
   "2cfd0cac6244a4ae": "Auto could not pick a model",
   "692ab6310c81b85f": "Choose a model",
   "728e520ffc65b272": "Provider settings",
