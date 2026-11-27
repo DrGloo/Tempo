@@ -12652,5 +12652,7 @@
   "5b9fda36b610d25c": "Stop",
   "381ceed77cb8b2b3": "Stop {name}",
   "1d372f6d555dde3c": "Stop all devices",
-  "36d52134b8b8d455": "{count, plural, one {{count} route} other {{count} routes}}"
+  "36d52134b8b8d455": "{count, plural, one {{count} route} other {{count} routes}}",
+  "5807c08e225c6b3d": "Download",
+  "0d50b5bfe7151ece": "Could not download file"
 }

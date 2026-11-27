@@ -12652,5 +12652,7 @@
   "5b9fda36b610d25c": "Stoppa",
   "381ceed77cb8b2b3": "Stoppa {name}",
   "1d372f6d555dde3c": "Stoppa alla enheter",
-  "36d52134b8b8d455": "{count, plural, one {{count} rutt} other {{count} rutter}}"
+  "36d52134b8b8d455": "{count, plural, one {{count} rutt} other {{count} rutter}}",
+  "5807c08e225c6b3d": "Ladda ned",
+  "0d50b5bfe7151ece": "Det gick inte att ladda ned filen"
 }

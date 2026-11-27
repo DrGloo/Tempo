@@ -12644,5 +12644,7 @@
   "5b9fda36b610d25c": "Parar",
   "381ceed77cb8b2b3": "Parar {name}",
   "1d372f6d555dde3c": "Parar todos os dispositivos",
-  "36d52134b8b8d455": "{count, plural, one {{count} rota} other {{count} rotas}}"
+  "36d52134b8b8d455": "{count, plural, one {{count} rota} other {{count} rotas}}",
+  "5807c08e225c6b3d": "Baixar",
+  "0d50b5bfe7151ece": "Não foi possível baixar o arquivo"
 }

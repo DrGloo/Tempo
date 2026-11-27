@@ -12590,5 +12590,7 @@
   "5b9fda36b610d25c": "停止",
   "381ceed77cb8b2b3": "{name} を停止",
   "1d372f6d555dde3c": "すべてのデバイスを停止",
-  "36d52134b8b8d455": "{count, plural, other {{count} 個のルート}}"
+  "36d52134b8b8d455": "{count, plural, other {{count} 個のルート}}",
+  "5807c08e225c6b3d": "ダウンロード",
+  "0d50b5bfe7151ece": "ファイルをダウンロードできませんでした"
 }

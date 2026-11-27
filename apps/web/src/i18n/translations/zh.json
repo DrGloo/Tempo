@@ -12659,5 +12659,7 @@
   "5b9fda36b610d25c": "停止",
   "381ceed77cb8b2b3": "停止 {name}",
   "1d372f6d555dde3c": "停止所有设备",
-  "36d52134b8b8d455": "{count, plural, other {{count} 条线路}}"
+  "36d52134b8b8d455": "{count, plural, other {{count} 条线路}}",
+  "5807c08e225c6b3d": "下载",
+  "0d50b5bfe7151ece": "无法下载文件"
 }

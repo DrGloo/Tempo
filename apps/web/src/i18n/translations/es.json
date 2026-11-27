@@ -12640,5 +12640,7 @@
   "5b9fda36b610d25c": "Detener",
   "381ceed77cb8b2b3": "Detener {name}",
   "1d372f6d555dde3c": "Detener todos los dispositivos",
-  "36d52134b8b8d455": "{count, plural, one {{count} ruta} other {{count} rutas}}"
+  "36d52134b8b8d455": "{count, plural, one {{count} ruta} other {{count} rutas}}",
+  "5807c08e225c6b3d": "Descargar",
+  "0d50b5bfe7151ece": "No se pudo descargar el archivo"
 }
