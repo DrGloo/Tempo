@@ -22,6 +22,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 
 import * as ElectronSafeStorage from "../electron/ElectronSafeStorage.ts";
 import * as DesktopSavedEnvironments from "../settings/DesktopSavedEnvironments.ts";
@@ -40,6 +41,15 @@ const decodeEncryptedConnectionCatalogDocumentJson = Schema.decodeEffect(
 const encodeEncryptedConnectionCatalogDocumentJson = Schema.encodeEffect(
   EncryptedConnectionCatalogDocumentJson,
 );
+const decodeConnectionCatalogDocumentVersionJson = Schema.decodeUnknownOption(
+  fromLenientJson(Schema.Struct({ version: Schema.Number })),
+);
+
+/** A well-formed document from a newer build, which an upgrade will read again. */
+function isNewerCatalogDocument(raw: string): boolean {
+  const decoded = decodeConnectionCatalogDocumentVersionJson(raw);
+  return Option.isSome(decoded) && decoded.value.version > 1;
+}
 const RuntimeConnectionCatalogDocumentJson = Schema.fromJsonString(
   RuntimeConnectionCatalogDocument,
 );
@@ -251,7 +261,15 @@ const writeDocument = Effect.fn("desktop.connectionCatalogStore.writeDocument")(
     ),
   );
   yield* Effect.gen(function* () {
-    yield* input.fileSystem.writeFileString(tempPath, `${encoded}\n`).pipe(
+    // Flushed before the rename: otherwise a power cut can publish a catalog whose data never
+    // reached the disk, which NTFS leaves zero-filled.
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        const file = yield* input.fileSystem.open(tempPath, { flag: "w" });
+        yield* file.writeAll(new TextEncoder().encode(`${encoded}\n`));
+        yield* file.sync;
+      }),
+    ).pipe(
       Effect.mapError(
         (cause) =>
           new DesktopConnectionCatalogStoreWriteError({
@@ -416,6 +434,11 @@ export const make = Effect.gen(function* () {
       ),
     );
 
+  const unreadableCatalogPath = Effect.gen(function* () {
+    const suffix = (yield* random.uuidV4()).replace(/-/g, "");
+    return `${catalogPath}.unreadable-${yield* Clock.currentTimeMillis}-${suffix}`;
+  });
+
   // A catalog this build cannot decrypt or decode may still hold another build's saved
   // environments and credentials, so a save copies it aside instead of destroying it.
   const keepUnreadableCatalog = Effect.gen(function* () {
@@ -435,7 +458,7 @@ export const make = Effect.gen(function* () {
     if (readable) {
       return;
     }
-    const keptPath = `${catalogPath}.unreadable-${yield* Clock.currentTimeMillis}`;
+    const keptPath = yield* unreadableCatalogPath;
     yield* fileSystem.copyFile(catalogPath, keptPath).pipe(
       Effect.mapError(
         (cause) =>
@@ -449,6 +472,30 @@ export const make = Effect.gen(function* () {
     yield* Effect.logWarning("Kept an unreadable connection catalog before replacing it.", {
       keptPath,
     });
+  });
+
+  // An undecodable document, such as one truncated or zero-filled by a power cut, would fail
+  // every load and wedge the app, so its bytes are moved aside and the catalog reads as missing.
+  const setAsideUndecodableDocument = Effect.fn(
+    "desktop.connectionCatalogStore.setAsideUndecodableDocument",
+  )(function* (error: DesktopConnectionCatalogStoreDocumentDecodeError) {
+    const raw = yield* fileSystem.readFileString(catalogPath).pipe(Effect.mapError(() => error));
+    if (isNewerCatalogDocument(raw)) return yield* error;
+    const keptPath = yield* unreadableCatalogPath;
+    const movedAside = yield* fileSystem.rename(catalogPath, keptPath).pipe(
+      Effect.as(true),
+      Effect.catch((renameError) =>
+        // A concurrent load already moved it; any other failure keeps the file and the error.
+        renameError.reason._tag === "NotFound" ? Effect.succeed(false) : Effect.fail(error),
+      ),
+    );
+    if (movedAside) {
+      yield* Effect.logWarning("Set aside an undecodable connection catalog.", {
+        keptPath,
+        error: error.message,
+      });
+    }
+    return Option.none<EncryptedConnectionCatalogDocument>();
   });
 
   const writeCatalog = Effect.fn("desktop.connectionCatalogStore.writeCatalog")(function* (
@@ -517,9 +564,16 @@ export const make = Effect.gen(function* () {
     return Option.some(encoded);
   });
 
+  // A load can move the document aside and a save can replace it, so one runs at a time.
+  const catalogLock = yield* Semaphore.make(1);
+
   return DesktopConnectionCatalogStore.of({
     get: Effect.gen(function* () {
-      const document = yield* readDocument(fileSystem, catalogPath);
+      const document = yield* readDocument(fileSystem, catalogPath).pipe(
+        Effect.catchTags({
+          DesktopConnectionCatalogStoreDocumentDecodeError: setAsideUndecodableDocument,
+        }),
+      );
       if (Option.isNone(document)) {
         return yield* migrateLegacyCatalog;
       }
@@ -527,14 +581,16 @@ export const make = Effect.gen(function* () {
         return Option.none<string>();
       }
       return Option.some(yield* decryptDocument(document.value));
-    }).pipe(Effect.withSpan("desktop.connectionCatalogStore.get")),
+    }).pipe(catalogLock.withPermits(1), Effect.withSpan("desktop.connectionCatalogStore.get")),
     set: Effect.fn("desktop.connectionCatalogStore.set")(function* (catalog) {
       if (!(yield* encryptionAvailable)) {
         return false;
       }
-      yield* keepUnreadableCatalog;
-      yield* writeCatalog(catalog);
-      return true;
+      return yield* Effect.gen(function* () {
+        yield* keepUnreadableCatalog;
+        yield* writeCatalog(catalog);
+        return true;
+      }).pipe(catalogLock.withPermits(1));
     }),
   });
 });
