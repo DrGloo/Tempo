@@ -103,6 +103,7 @@ import {
 } from "@drgloo/provider-acp/server/adapter";
 
 import { appendUserInputAttachmentPaths } from "../../provider/userInputAttachments.ts";
+import { normalizeAntigravityToolCall } from "../../provider/acp/AntigravityProtocol.ts";
 
 import { makeGrokAcpAdapterFlavor } from "@drgloo/provider-grok/testing";
 import {
@@ -5911,6 +5912,100 @@ describe("AcpAdapterV2", () => {
     }).pipe(Effect.provide(layerTest)),
   );
 
+  it.live("reopens a session on a replacement runtime the way the runtime resumes", () =>
+    Effect.gen(function* () {
+      const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const selfInvocation = yield* resolveSelfInvocation();
+      const mockAgentPath = yield* bundledMockAgentPath;
+      const runtimeInputs: AcpAdapterV2RuntimeInput[] = [];
+      const activations: Array<"load" | "resume"> = [];
+      const baseMakeRuntime = makeMockRuntime({
+        childProcessSpawner,
+        mockAgentPath,
+        // Like Antigravity: the agent offers both methods and the runtime is set to resume.
+        wrapRuntime: (runtime) => ({
+          ...runtime,
+          resumeMethod: "resume",
+          start: () =>
+            runtime.start().pipe(
+              Effect.map((started) => ({
+                ...started,
+                initializeResult: {
+                  ...started.initializeResult,
+                  agentCapabilities: {
+                    ...started.initializeResult.agentCapabilities,
+                    loadSession: true,
+                    sessionCapabilities: {
+                      ...started.initializeResult.agentCapabilities?.sessionCapabilities,
+                      resume: {},
+                    },
+                  },
+                },
+              })),
+            ),
+          loadSession: (sessionId, options) =>
+            Effect.sync(() => void activations.push("load")).pipe(
+              Effect.andThen(runtime.loadSession(sessionId, options)),
+            ),
+          resumeSession: (sessionId, options) =>
+            Effect.sync(() => void activations.push("resume")).pipe(
+              Effect.andThen(runtime.loadSession(sessionId, options)),
+            ),
+        }),
+      });
+      const instanceId = ProviderInstanceId.make("acp-test-restart-resume");
+      const adapter = yield* makeAcpAdapterV2({
+        instanceId,
+        flavor: {
+          driver: ACP_TEST_DRIVER,
+          capabilities: AcpProviderCapabilitiesV2,
+          makeRuntime: (runtimeInput) =>
+            Effect.sync(() => {
+              runtimeInputs.push(runtimeInput);
+            }).pipe(Effect.andThen(baseMakeRuntime(runtimeInput))),
+        },
+        selfInvocation,
+      });
+      const threadId = ThreadId.make("thread-acp-restart-resume");
+      const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        cwd: process.cwd(),
+      });
+      const modelSelection = { instanceId, model: "default" } as const;
+      const runtime = yield* adapter.openSession({
+        threadId,
+        providerSessionId: ProviderSessionId.make("provider-session-acp-restart-resume"),
+        modelSelection,
+        runtimePolicy,
+      });
+      const providerThread = yield* runtime.ensureThread({
+        threadId,
+        modelSelection,
+        runtimePolicy,
+      });
+      yield* runtimeInputs[0]!.onTermination!(
+        new EffectAcpErrors.AcpTransportError({ detail: "agent exited", cause: "test" }),
+      );
+
+      yield* runtime.startTurn(
+        makeTurnInput({
+          threadId,
+          providerThread,
+          instanceId,
+          runtimePolicy,
+          now: yield* DateTime.now,
+        }),
+      );
+      yield* runtime.events.pipe(
+        Stream.filter((event) => event.type === "turn.terminal"),
+        Stream.runHead,
+      );
+      assert.lengthOf(runtimeInputs, 2);
+      assert.deepEqual(activations, ["resume"]);
+    }).pipe(Effect.provide(layerTest)),
+  );
+
   it.live("replaces an unexpectedly terminated ACP runtime before the next turn", () =>
     Effect.gen(function* () {
       const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -6934,6 +7029,104 @@ describe("AcpAdapterV2", () => {
     }).pipe(Effect.provide(layerTest)),
   );
 
+  it.live("Stop ends a client terminal the agent never kills or releases", () =>
+    Effect.gen(function* () {
+      const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      type RuntimeService = AcpSessionRuntime.AcpSessionRuntime["Service"];
+      let createTerminal: Parameters<RuntimeService["handleCreateTerminal"]>[0] | undefined;
+      let readTerminalOutput: Parameters<RuntimeService["handleTerminalOutput"]>[0] | undefined;
+      const instanceId = ProviderInstanceId.make("acp-test-stop-client-terminal");
+      const adapter = yield* makeAcpAdapterV2({
+        instanceId,
+        flavor: {
+          driver: ACP_TEST_DRIVER,
+          capabilities: AcpProviderCapabilitiesV2,
+          interruptPromptOnCancel: true,
+          makeRuntime: makeMockRuntime({
+            childProcessSpawner,
+            mockAgentPath: yield* bundledMockAgentPath,
+            environment: { TEMPO_ACP_HANG_PROMPT_FOREVER: "1" },
+            wrapRuntime: (runtime) => ({
+              ...runtime,
+              handleCreateTerminal: (handler) =>
+                Effect.sync(() => {
+                  createTerminal = handler;
+                }).pipe(Effect.andThen(runtime.handleCreateTerminal(handler))),
+              handleTerminalOutput: (handler) =>
+                Effect.sync(() => {
+                  readTerminalOutput = handler;
+                }).pipe(Effect.andThen(runtime.handleTerminalOutput(handler))),
+            }),
+          }),
+        },
+        selfInvocation: yield* resolveSelfInvocation(),
+        clientTerminals: {},
+      });
+      const threadId = ThreadId.make("thread-acp-stop-client-terminal");
+      const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        cwd: process.cwd(),
+      });
+      const modelSelection = { instanceId, model: "default" } as const;
+      const runtime = yield* adapter.openSession({
+        threadId,
+        providerSessionId: ProviderSessionId.make("provider-session-acp-stop-client-terminal"),
+        modelSelection,
+        runtimePolicy,
+      });
+      const providerThread = yield* runtime.ensureThread({
+        threadId,
+        modelSelection,
+        runtimePolicy,
+      });
+      const turnFiber = yield* runtime
+        .startTurn(
+          makeTurnInput({
+            threadId,
+            providerThread,
+            instanceId,
+            runtimePolicy,
+            now: yield* DateTime.now,
+          }),
+        )
+        .pipe(Effect.forkScoped);
+      if (createTerminal === undefined || readTerminalOutput === undefined) {
+        return yield* Effect.die("ACP runtime must register terminal handlers");
+      }
+      yield* runtime.events.pipe(
+        Stream.filter((event) => event.type === "provider_turn.updated"),
+        Stream.runHead,
+      );
+      // A foreground command the agent is running when the user presses Stop.
+      const { terminalId } = yield* createTerminal(
+        {
+          sessionId: "mock-session-1",
+          command: process.execPath,
+          args: ["-e", "setInterval(() => {}, 1000)"],
+        },
+        { requestId: "stop-client-terminal-create", method: "terminal/create" },
+      );
+
+      // Like Devin, the agent answers session/cancel and never sends terminal/kill or release.
+      yield* runtime.interruptTurn({
+        providerThread,
+        providerTurnId: idAllocator.derive.providerTurn({
+          driver: ACP_TEST_DRIVER,
+          nativeTurnId: acpScopedNativeId(instanceId, "mock-session-1:turn:1"),
+        }),
+      });
+      yield* Fiber.join(turnFiber);
+
+      const afterStop = yield* readTerminalOutput(
+        { sessionId: "mock-session-1", terminalId },
+        { requestId: "stop-client-terminal-output", method: "terminal/output" },
+      );
+      assert.isDefined(afterStop.exitStatus);
+    }).pipe(Effect.provide(layerTest)),
+  );
+
   it.live("Stop closes an MCP-over-ACP call stalled on its SSE response", () =>
     Effect.gen(function* () {
       const responseStarted = yield* Deferred.make<void>();
@@ -7085,6 +7278,19 @@ describe("AcpAdapterV2", () => {
       requestKind: "other",
       granted: false,
     },
+    {
+      label: "shows Antigravity's CommandLine in an ID-only approval",
+      kind: "execute",
+      granted: true,
+      commandField: "CommandLine",
+    },
+    {
+      label: "shows Antigravity's CommandLine in a full approval",
+      kind: "execute",
+      granted: true,
+      commandField: "CommandLine",
+      fullRequest: true,
+    },
   ] as const)("$label", ({ kind, granted, ...testCase }) =>
     Effect.gen(function* () {
       const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -7097,7 +7303,12 @@ describe("AcpAdapterV2", () => {
       const makeRuntime = makeMockRuntime({
         childProcessSpawner,
         mockAgentPath,
-        environment: { TEMPO_ACP_EMIT_TRACKED_TOOL_CALL_KIND_THEN_HANG: kind },
+        environment: {
+          TEMPO_ACP_EMIT_TRACKED_TOOL_CALL_KIND_THEN_HANG: kind,
+          ...("commandField" in testCase
+            ? { TEMPO_ACP_TRACKED_COMMAND_FIELD: testCase.commandField }
+            : {}),
+        },
         wrapRuntime: (runtime) => ({
           ...runtime,
           handleRequestPermission: (handler) =>
@@ -7117,6 +7328,9 @@ describe("AcpAdapterV2", () => {
           driver: ACP_TEST_DRIVER,
           capabilities: AcpProviderCapabilitiesV2,
           interruptPromptOnCancel: true,
+          ...("commandField" in testCase
+            ? { normalizeToolCall: normalizeAntigravityToolCall }
+            : {}),
           makeRuntime: (input) =>
             Effect.sync(() => {
               runtimeInput = input;
@@ -7172,6 +7386,9 @@ describe("AcpAdapterV2", () => {
           toolCall: {
             toolCallId: "tracked-tool-call",
             ...("requestKind" in testCase ? { kind: testCase.requestKind } : {}),
+            ...("fullRequest" in testCase
+              ? { kind, title: "git status", rawInput: { CommandLine: "git status" } }
+              : {}),
           },
           options: [{ optionId: "allow-once", name: "Allow once", kind: "allow_once" }],
         },
@@ -8705,6 +8922,310 @@ describe("AcpAdapterV2", () => {
       );
       assert.equal(terminal.type, "turn.terminal");
     }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect("cancels a permission request the agent sends after an interrupt settled", () =>
+    Effect.gen(function* () {
+      const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const selfInvocation = yield* resolveSelfInvocation();
+      const mockAgentPath = yield* bundledMockAgentPath;
+      type RuntimeService = AcpSessionRuntime.AcpSessionRuntime["Service"];
+      let requestPermission: Parameters<RuntimeService["handleRequestPermission"]>[0] | undefined;
+      const instanceId = ProviderInstanceId.make("acp-test");
+      const adapter = yield* makeAcpAdapterV2({
+        instanceId,
+        flavor: {
+          driver: ACP_TEST_DRIVER,
+          capabilities: AcpProviderCapabilitiesV2,
+          makeRuntime: makeMockRuntime({
+            childProcessSpawner,
+            mockAgentPath,
+            environment: { TEMPO_ACP_EMIT_TOOL_CALLS: "1" },
+            wrapRuntime: (runtime) => ({
+              ...runtime,
+              handleRequestPermission: (handler) =>
+                Effect.sync(() => {
+                  requestPermission = handler;
+                }).pipe(Effect.andThen(runtime.handleRequestPermission(handler))),
+            }),
+          }),
+        },
+        selfInvocation,
+      });
+      const threadId = ThreadId.make("thread-acp-late-permission-after-interrupt");
+      const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+        runtimeMode: "approval-required",
+        interactionMode: "default",
+        cwd: process.cwd(),
+      });
+      const modelSelection = { instanceId, model: "default" } as const;
+      const runtime = yield* adapter.openSession({
+        threadId,
+        providerSessionId: ProviderSessionId.make(
+          "provider-session-acp-late-permission-after-interrupt",
+        ),
+        modelSelection,
+        runtimePolicy,
+      });
+      const providerThread = yield* runtime.ensureThread({
+        threadId,
+        modelSelection,
+        runtimePolicy,
+      });
+      const now = yield* DateTime.now;
+      yield* runtime.startTurn(
+        makeTurnInput({ threadId, providerThread, instanceId, runtimePolicy, now }),
+      );
+      const pendingRequest = Option.getOrThrow(
+        yield* runtime.events.pipe(
+          Stream.filter(
+            (event) =>
+              event.type === "runtime_request.updated" && event.runtimeRequest.status === "pending",
+          ),
+          Stream.runHead,
+        ),
+      );
+      if (
+        pendingRequest.type !== "runtime_request.updated" ||
+        pendingRequest.runtimeRequest.providerTurnId === null
+      ) {
+        return yield* Effect.die("Expected a pending ACP permission request with a provider turn");
+      }
+      yield* runtime.interruptTurn({
+        providerThread,
+        providerTurnId: pendingRequest.runtimeRequest.providerTurnId,
+      });
+      Option.getOrThrow(
+        yield* runtime.events.pipe(
+          Stream.filter((event) => event.type === "turn.terminal"),
+          Stream.runHead,
+        ),
+      );
+      if (requestPermission === undefined) {
+        return yield* Effect.die("ACP runtime must register a permission handler");
+      }
+
+      // An ask that raced session/cancel arrives after the turn settled; ACP expects `cancelled`.
+      const lateResponse = yield* Effect.exit(
+        requestPermission(
+          {
+            sessionId: "mock-session-1",
+            toolCall: { toolCallId: "raced-tool", title: "Bash", kind: "execute" },
+            options: [
+              { optionId: "allow-once", name: "Allow", kind: "allow_once" },
+              { optionId: "reject-once", name: "Reject", kind: "reject_once" },
+            ],
+          },
+          { requestId: "raced-permission", method: "session/request_permission" },
+        ),
+      );
+      assert.deepStrictEqual(lateResponse, Exit.succeed({ outcome: { outcome: "cancelled" } }));
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect.each([
+    {
+      label: "answers the rest of a running turn under a mode switched to mid-turn",
+      startMode: "approval-required",
+      switchedMode: "full-access",
+    },
+    {
+      label: "asks for the rest of a running turn after a mid-turn switch to Supervised",
+      startMode: "full-access",
+      switchedMode: "approval-required",
+    },
+  ] as const)("$label", ({ startMode, switchedMode }) =>
+    Effect.gen(function* () {
+      const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const selfInvocation = yield* resolveSelfInvocation();
+      const mockAgentPath = yield* bundledMockAgentPath;
+      type RuntimeService = AcpSessionRuntime.AcpSessionRuntime["Service"];
+      let requestPermission: Parameters<RuntimeService["handleRequestPermission"]>[0] | undefined;
+      const instanceId = ProviderInstanceId.make("acp-test-mid-turn-mode");
+      const adapter = yield* makeAcpAdapterV2({
+        instanceId,
+        flavor: {
+          driver: ACP_TEST_DRIVER,
+          capabilities: AcpProviderCapabilitiesV2,
+          interruptPromptOnCancel: true,
+          makeRuntime: makeMockRuntime({
+            childProcessSpawner,
+            mockAgentPath,
+            environment: { TEMPO_ACP_HANG_PROMPT_FOREVER: "1" },
+            wrapRuntime: (runtime) => ({
+              ...runtime,
+              handleRequestPermission: (handler) =>
+                Effect.sync(() => {
+                  requestPermission = handler;
+                }).pipe(Effect.andThen(runtime.handleRequestPermission(handler))),
+            }),
+          }),
+        },
+        selfInvocation,
+      });
+      const threadId = ThreadId.make("thread-acp-mid-turn-mode");
+      const policyFor = (runtimeMode: typeof startMode | typeof switchedMode) =>
+        ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+          runtimeMode,
+          interactionMode: "default",
+          cwd: process.cwd(),
+        });
+      const runtimePolicy = policyFor(startMode);
+      const modelSelection = { instanceId, model: "default" } as const;
+      const runtime = yield* adapter.openSession({
+        threadId,
+        providerSessionId: ProviderSessionId.make("provider-session-acp-mid-turn-mode"),
+        modelSelection,
+        runtimePolicy,
+      });
+      const providerThread = yield* runtime.ensureThread({
+        threadId,
+        modelSelection,
+        runtimePolicy,
+      });
+      const turnFiber = yield* runtime
+        .startTurn(
+          makeTurnInput({
+            threadId,
+            providerThread,
+            instanceId,
+            runtimePolicy,
+            now: yield* DateTime.now,
+          }),
+        )
+        .pipe(Effect.forkScoped);
+      if (requestPermission === undefined || runtime.applyRuntimePolicy === undefined) {
+        return yield* Effect.die("ACP runtime must take permission requests and policy changes");
+      }
+      const promptStarted = Option.getOrThrow(
+        yield* runtime.events.pipe(
+          Stream.filter((event) => event.type === "provider_turn.updated"),
+          Stream.runHead,
+        ),
+      );
+      if (promptStarted.type !== "provider_turn.updated") {
+        return yield* Effect.die("Expected the turn to start");
+      }
+
+      yield* runtime.applyRuntimePolicy({ providerThread, runtimePolicy: policyFor(switchedMode) });
+      const permissionFiber = yield* requestPermission(
+        {
+          sessionId: "mock-session-1",
+          toolCall: { toolCallId: "mid-turn-command", kind: "execute", title: "`cat f1.txt`" },
+          options: [
+            { optionId: "allow-once", name: "Allow", kind: "allow_once" },
+            { optionId: "reject-once", name: "Reject", kind: "reject_once" },
+          ],
+        },
+        { requestId: "mid-turn-permission", method: "session/request_permission" },
+      ).pipe(Effect.forkScoped);
+      if (switchedMode === "full-access") {
+        assert.deepEqual(yield* Fiber.join(permissionFiber), {
+          outcome: { outcome: "selected", optionId: "allow-once" },
+        });
+      } else {
+        const asked = Option.getOrThrow(
+          yield* runtime.events.pipe(
+            Stream.filter(
+              (event) =>
+                event.type === "runtime_request.updated" &&
+                event.runtimeRequest.status === "pending",
+            ),
+            Stream.runHead,
+          ),
+        );
+        assert.equal(asked.type, "runtime_request.updated");
+      }
+
+      yield* runtime.interruptTurn({
+        providerThread,
+        providerTurnId: promptStarted.providerTurn.id,
+      });
+      yield* Fiber.join(turnFiber);
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.live("settles interrupts that arrive after the session scope has closed", () =>
+    Effect.gen(function* () {
+      const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const selfInvocation = yield* resolveSelfInvocation();
+      const mockAgentPath = yield* bundledMockAgentPath;
+      const protocolEvents = yield* Queue.bounded<EffectAcpProtocol.AcpProtocolLogEvent>(256);
+      const instanceId = ProviderInstanceId.make("acp-test");
+      const adapter = yield* makeAcpAdapterV2({
+        instanceId,
+        flavor: {
+          driver: ACP_TEST_DRIVER,
+          capabilities: AcpProviderCapabilitiesV2,
+          interruptPromptOnCancel: false,
+          restartRuntimeAfterInterrupt: true,
+          terminateRuntimeProcessGroupOnInterrupt: true,
+          makeRuntime: makeMockRuntime({
+            childProcessSpawner,
+            mockAgentPath,
+            ownDetachedProcessGroup: true,
+            environment: { TEMPO_ACP_HANG_PROMPT_FOREVER: "1" },
+            protocolEvents,
+          }),
+        },
+        selfInvocation,
+      });
+      const threadId = ThreadId.make("thread-acp-interrupt-after-scope-close");
+      const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        cwd: process.cwd(),
+      });
+      const modelSelection = { instanceId, model: "default" } as const;
+      const sessionScope = yield* Scope.make();
+      const runtime = yield* adapter
+        .openSession({
+          threadId,
+          providerSessionId: ProviderSessionId.make(
+            "provider-session-acp-interrupt-after-scope-close",
+          ),
+          modelSelection,
+          runtimePolicy,
+        })
+        .pipe(Effect.provideService(Scope.Scope, sessionScope));
+      const providerThread = yield* runtime.ensureThread({
+        threadId,
+        modelSelection,
+        runtimePolicy,
+      });
+      const now = yield* DateTime.now;
+      yield* runtime
+        .startTurn(makeTurnInput({ threadId, providerThread, instanceId, runtimePolicy, now }))
+        .pipe(Effect.forkScoped);
+      yield* Stream.fromQueue(protocolEvents).pipe(
+        Stream.filter(
+          (event) =>
+            event.direction === "outgoing" && rawProtocolMethod(event) === "session/prompt",
+        ),
+        Stream.runHead,
+      );
+      const providerTurnId = idAllocator.derive.providerTurn({
+        driver: ACP_TEST_DRIVER,
+        nativeTurnId: acpScopedNativeId(instanceId, "mock-session-1:turn:1"),
+      });
+      // A worktree hand-off releases the session, then ingestion cleanup interrupts again.
+      yield* Scope.close(sessionScope, Exit.void);
+      const detachInterrupt = yield* Effect.exit(
+        runtime.interruptTurn({ providerThread, providerTurnId }),
+      );
+      assert.isFalse(
+        Exit.isFailure(detachInterrupt) && Cause.hasInterruptsOnly(detachInterrupt.cause),
+        "an interrupt nobody cancelled must not exit as interrupted",
+      );
+      const cleanupInterrupt = yield* Effect.exit(
+        runtime.interruptTurn({ providerThread, providerTurnId, requestRuntimeRestart: true }),
+      );
+      assert.isFalse(
+        Exit.isFailure(cleanupInterrupt) && Cause.hasInterruptsOnly(cleanupInterrupt.cause),
+        "a later interrupt must settle instead of waiting on a leaked transition permit",
+      );
+    }).pipe(Effect.provide(layerTest), Effect.scoped),
   );
 
   it.live("keeps hard teardown excluded until a permission response is enqueued", () =>
@@ -10273,6 +10794,9 @@ describe("AcpAdapterV2", () => {
         let subagentPhase: "spawn" | "complete" = "spawn";
         let cancelCalled = false;
         let runtimeOrdinalSeen = 0;
+        type RuntimeService = AcpSessionRuntime.AcpSessionRuntime["Service"];
+        let createTerminal: Parameters<RuntimeService["handleCreateTerminal"]>[0] | undefined;
+        let readTerminalOutput: Parameters<RuntimeService["handleTerminalOutput"]>[0] | undefined;
         const promptSettled = yield* Deferred.make<void>();
         const adapter = yield* makeAcpAdapterV2({
           testHooks: {
@@ -10321,9 +10845,21 @@ describe("AcpAdapterV2", () => {
                 Effect.sync(() => {
                   cancelCalled = true;
                 }).pipe(Effect.andThen(cancel)),
+              wrapRuntime: (runtime) => ({
+                ...runtime,
+                handleCreateTerminal: (handler) =>
+                  Effect.sync(() => {
+                    createTerminal = handler;
+                  }).pipe(Effect.andThen(runtime.handleCreateTerminal(handler))),
+                handleTerminalOutput: (handler) =>
+                  Effect.sync(() => {
+                    readTerminalOutput = handler;
+                  }).pipe(Effect.andThen(runtime.handleTerminalOutput(handler))),
+              }),
             }),
           },
           selfInvocation,
+          clientTerminals: {},
         });
         const threadId = ThreadId.make("thread-acp-settled-soft-steer");
         const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
@@ -10353,6 +10889,18 @@ describe("AcpAdapterV2", () => {
           makeTurnInput({ threadId, providerThread, instanceId, runtimePolicy, now }),
         );
         yield* Deferred.await(promptSettled);
+        if (createTerminal === undefined || readTerminalOutput === undefined) {
+          return yield* Effect.die("ACP runtime must register terminal handlers");
+        }
+        // A background command the settled turn's subagent still runs.
+        const { terminalId } = yield* createTerminal(
+          {
+            sessionId: "mock-session-1",
+            command: process.execPath,
+            args: ["-e", "setInterval(() => {}, 1000)"],
+          },
+          { requestId: "settled-soft-steer-terminal", method: "terminal/create" },
+        );
 
         const firstProviderTurnId = idAllocator.derive.providerTurn({
           driver: ACP_TEST_DRIVER,
@@ -10363,6 +10911,11 @@ describe("AcpAdapterV2", () => {
           cancelCalled,
           "settled soft steer must not send session/cancel (the real Grok CLI kills background subagents on cancel)",
         );
+        const afterSoftSteer = yield* readTerminalOutput(
+          { sessionId: "mock-session-1", terminalId },
+          { requestId: "settled-soft-steer-terminal-output", method: "terminal/output" },
+        );
+        assert.isUndefined(afterSoftSteer.exitStatus, "a settled soft steer keeps its commands");
 
         let subagentTurnItemId: string | null = null;
         let firstTerminalStatus: string | null = null;
@@ -13394,6 +13947,245 @@ describe("AcpAdapterV2", () => {
         );
         assert.include(prompts.at(-1) ?? "", tag("Note C"));
       }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.live("declines a prompt steer while the turn waits on an approval", () =>
+    Effect.gen(function* () {
+      const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const selfInvocation = yield* resolveSelfInvocation();
+      const mockAgentPath = yield* bundledMockAgentPath;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      type RuntimeService = AcpSessionRuntime.AcpSessionRuntime["Service"];
+      let requestPermission: Parameters<RuntimeService["handleRequestPermission"]>[0] | undefined;
+      const firstPromptStarted = yield* Deferred.make<void>();
+      const firstPromptGate = yield* Deferred.make<EffectAcpSchema.PromptResponse>();
+      let promptCount = 0;
+      const instanceId = ProviderInstanceId.make("acp-test-steer-during-approval");
+      const threadId = ThreadId.make("thread-acp-steer-during-approval");
+      const adapter = yield* makeAcpAdapterV2({
+        instanceId,
+        selfInvocation,
+        flavor: {
+          driver: ACP_TEST_DRIVER,
+          capabilities: AcpProviderCapabilitiesV2,
+          steersWithPrompt: () => true,
+          makeRuntime: makeMockRuntime({
+            childProcessSpawner,
+            mockAgentPath,
+            wrapRuntime: (runtime) => ({
+              ...runtime,
+              handleRequestPermission: (handler) =>
+                Effect.sync(() => {
+                  requestPermission = handler;
+                }).pipe(Effect.andThen(runtime.handleRequestPermission(handler))),
+              prompt: (_payload, promptOptions) =>
+                Effect.gen(function* () {
+                  promptCount += 1;
+                  if (promptOptions?.dispatched) {
+                    yield* Deferred.succeed(promptOptions.dispatched, undefined);
+                  }
+                  if (promptCount > 1) {
+                    // Antigravity refuses a prompt while its running one waits on an answer.
+                    return yield* EffectAcpErrors.AcpRequestError.internalError(
+                      "the running prompt is waiting for a permission or question answer",
+                    );
+                  }
+                  yield* Deferred.succeed(firstPromptStarted, undefined);
+                  return yield* Deferred.await(firstPromptGate);
+                }),
+            }),
+          }),
+        },
+      });
+      const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+        runtimeMode: "approval-required",
+        interactionMode: "default",
+        cwd: process.cwd(),
+      });
+      const modelSelection = { instanceId, model: "default" } as const;
+      const runtime = yield* adapter.openSession({
+        threadId,
+        providerSessionId: ProviderSessionId.make("provider-session-acp-steer-during-approval"),
+        modelSelection,
+        runtimePolicy,
+      });
+      const providerThread = yield* runtime.ensureThread({
+        threadId,
+        modelSelection,
+        runtimePolicy,
+      });
+      const sessionId = providerThread.nativeThreadRef?.nativeId;
+      if (sessionId == null || requestPermission === undefined) {
+        return assert.fail("expected a native session and permission handler");
+      }
+      yield* runtime.startTurn(
+        makeTurnInput({
+          threadId,
+          providerThread,
+          instanceId,
+          runtimePolicy,
+          now: yield* DateTime.now,
+          ordinal: 1,
+        }),
+      );
+      yield* Deferred.await(firstPromptStarted);
+      const permissionFiber = yield* requestPermission(
+        {
+          sessionId,
+          toolCall: { toolCallId: "waiting-command", kind: "execute", title: "`ls`" },
+          options: [
+            { optionId: "allow-once", name: "Allow", kind: "allow_once" },
+            { optionId: "reject-once", name: "Reject", kind: "reject_once" },
+          ],
+        },
+        { requestId: "steer-during-approval-permission", method: "session/request_permission" },
+      ).pipe(Effect.forkScoped);
+      yield* runtime.events.pipe(
+        Stream.filter(
+          (event) =>
+            event.type === "runtime_request.updated" && event.runtimeRequest.status === "pending",
+        ),
+        Stream.runHead,
+      );
+
+      const providerTurnId = idAllocator.derive.providerTurn({
+        driver: ACP_TEST_DRIVER,
+        nativeTurnId: acpScopedNativeId(instanceId, `${sessionId}:turn:1`),
+      });
+      const steer = yield* runtime
+        .steerTurn({
+          threadId,
+          runId: RunId.make(`run:${threadId}:1`),
+          providerThread,
+          providerTurnId,
+          message: {
+            createdBy: "agent",
+            creationSource: "mcp",
+            messageId: MessageId.make("steer-during-approval"),
+            text: "A delegated task finished",
+            attachments: [],
+          },
+        })
+        .pipe(Effect.flip);
+
+      assert.equal(steer._tag, "ProviderAdapterSteerDeclinedError");
+      assert.equal(promptCount, 1);
+      const stop = yield* runtime
+        .interruptTurn({ providerThread, providerTurnId })
+        .pipe(Effect.forkScoped);
+      yield* Fiber.join(permissionFiber);
+      yield* Deferred.succeed(firstPromptGate, { stopReason: "cancelled" });
+      yield* Fiber.join(stop);
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.live("sends a prompt steer while the agent has a client file read open", () =>
+    Effect.gen(function* () {
+      const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const selfInvocation = yield* resolveSelfInvocation();
+      const mockAgentPath = yield* bundledMockAgentPath;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const firstPromptStarted = yield* Deferred.make<void>();
+      const firstPromptGate = yield* Deferred.make<EffectAcpSchema.PromptResponse>();
+      let promptCount = 0;
+      let runtimeInput: AcpAdapterV2RuntimeInput | undefined;
+      const makeRuntime = makeMockRuntime({
+        childProcessSpawner,
+        mockAgentPath,
+        wrapRuntime: (runtime) => ({
+          ...runtime,
+          prompt: (_payload, promptOptions) =>
+            Effect.gen(function* () {
+              promptCount += 1;
+              if (promptOptions?.dispatched) {
+                yield* Deferred.succeed(promptOptions.dispatched, undefined);
+              }
+              if (promptCount > 1) return { stopReason: "end_turn" as const };
+              yield* Deferred.succeed(firstPromptStarted, undefined);
+              return yield* Deferred.await(firstPromptGate);
+            }),
+        }),
+      });
+      const instanceId = ProviderInstanceId.make("acp-test-steer-during-fs-read");
+      const threadId = ThreadId.make("thread-acp-steer-during-fs-read");
+      const adapter = yield* makeAcpAdapterV2({
+        instanceId,
+        selfInvocation,
+        flavor: {
+          driver: ACP_TEST_DRIVER,
+          capabilities: AcpProviderCapabilitiesV2,
+          steersWithPrompt: () => true,
+          // Open agent requests are tracked only while prompt inactivity is watched.
+          promptInactivityTimeout: "1 hour",
+          makeRuntime: (input) =>
+            Effect.sync(() => {
+              runtimeInput = input;
+            }).pipe(Effect.andThen(makeRuntime(input))),
+        },
+      });
+      const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        cwd: process.cwd(),
+      });
+      const modelSelection = { instanceId, model: "default" } as const;
+      const runtime = yield* adapter.openSession({
+        threadId,
+        providerSessionId: ProviderSessionId.make("provider-session-acp-steer-during-fs-read"),
+        modelSelection,
+        runtimePolicy,
+      });
+      const providerThread = yield* runtime.ensureThread({
+        threadId,
+        modelSelection,
+        runtimePolicy,
+      });
+      const sessionId = providerThread.nativeThreadRef?.nativeId;
+      if (sessionId == null || runtimeInput?.onIncomingRequest === undefined) {
+        return assert.fail("expected a native session that tracks incoming agent requests");
+      }
+      yield* runtime.startTurn(
+        makeTurnInput({
+          threadId,
+          providerThread,
+          instanceId,
+          runtimePolicy,
+          now: yield* DateTime.now,
+          ordinal: 1,
+        }),
+      );
+      yield* Deferred.await(firstPromptStarted);
+      // An fs/read_text_file the agent sent and Tempo has not answered yet.
+      yield* runtimeInput.onIncomingRequest("open-fs-read", "fs/read_text_file", {
+        sessionId,
+        path: "README.md",
+      });
+
+      const providerTurnId = idAllocator.derive.providerTurn({
+        driver: ACP_TEST_DRIVER,
+        nativeTurnId: acpScopedNativeId(instanceId, `${sessionId}:turn:1`),
+      });
+      yield* runtime.steerTurn({
+        threadId,
+        runId: RunId.make(`run:${threadId}:1`),
+        providerThread,
+        providerTurnId,
+        message: {
+          createdBy: "user",
+          creationSource: "web",
+          messageId: MessageId.make("steer-during-fs-read"),
+          text: "One more thing",
+          attachments: [],
+        },
+      });
+
+      assert.equal(promptCount, 2);
+      yield* Deferred.succeed(firstPromptGate, { stopReason: "end_turn" });
+      yield* runtime.events.pipe(
+        Stream.filter((event) => event.type === "turn.terminal"),
+        Stream.runHead,
+      );
+    }).pipe(Effect.provide(layerTest)),
   );
 
   it.live("keeps the reply that completes after a prompt steer as an answer", () =>

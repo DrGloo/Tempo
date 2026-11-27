@@ -14,6 +14,7 @@ import {
   makeAcpClientPolicyGrants,
   type AcpRuntimePolicy,
 } from "./clientPolicy.ts";
+import { withTrackedPermissionToolCall } from "./runtimeModel.ts";
 
 function permissionRequest(
   kind: NonNullable<EffectAcpSchema.RequestPermissionRequest["toolCall"]["kind"]>,
@@ -76,6 +77,43 @@ describe("acpPermissionDisposition", () => {
       acpPermissionDisposition(tracked, permissionRequest("edit", [{ path }]));
     assert.equal(edit(NodePath.join(writableRoot, "generated.ts")), "allow");
     assert.equal(edit(NodePath.resolve(process.cwd(), "untracked-folder", "file.ts")), "deny");
+  });
+
+  // An ID-only request takes its tracked call's locations, so workspace-write judges those files.
+  it("judges an ID-only mutation request by the files of its tracked tool call", () => {
+    const idOnlyEdit: EffectAcpSchema.RequestPermissionRequest = {
+      options: [],
+      sessionId: "permission-session",
+      toolCall: { toolCallId: "permission-tool-call", kind: "edit" },
+    };
+    const trackedEdit = (path: string) => ({
+      toolCallId: "permission-tool-call",
+      kind: "edit",
+      data: { toolCallId: "permission-tool-call", kind: "edit", locations: [{ path }] },
+    });
+    const dispositionWithTracked = (
+      request: EffectAcpSchema.RequestPermissionRequest,
+      trackedPath: string,
+    ) =>
+      acpPermissionDisposition(
+        policy,
+        withTrackedPermissionToolCall(request, trackedEdit(trackedPath)),
+      );
+
+    assert.equal(acpPermissionDisposition(policy, idOnlyEdit), "deny");
+    assert.equal(dispositionWithTracked(idOnlyEdit, NodePath.join(cwd, "notes.md")), "allow");
+    assert.equal(
+      dispositionWithTracked(idOnlyEdit, NodePath.resolve(process.cwd(), "outside", "notes.md")),
+      "deny",
+    );
+    // Locations the request names itself are judged, never the tracked ones.
+    assert.equal(
+      dispositionWithTracked(
+        permissionRequest("edit", [{ path: NodePath.resolve(process.cwd(), "outside", "a.md") }]),
+        NodePath.join(cwd, "notes.md"),
+      ),
+      "deny",
+    );
   });
 
   it("denies missing or out-of-root mutation locations", () => {
