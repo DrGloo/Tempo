@@ -1312,6 +1312,54 @@ it.effect.each([
   }),
 );
 
+it.effect("stops a delegated-task tree with a cycle without walking it forever", () =>
+  Effect.gen(function* () {
+    const parentId = ThreadId.make("thread:thread-management:stop-cycle:parent");
+    const childId = ThreadId.make("thread:thread-management:stop-cycle:child");
+    // The child's own task points back at the parent.
+    const taskTo = (childThreadId: ThreadId) => ({
+      id: `task:${childThreadId}`,
+      origin: "app_owned",
+      childThreadId,
+      status: "completed",
+      runId: null,
+    });
+    const subagentsOf = new Map([
+      [parentId, [taskTo(childId)]],
+      [childId, [taskTo(parentId)]],
+    ]);
+    let reads = 0;
+    const layerTest = ThreadManagementService.layer.pipe(
+      Layer.provide(Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({})),
+      Layer.provide(
+        Layer.mock(Orchestrator.OrchestratorV2)({
+          getThreadRecords: (threadId) =>
+            ++reads > 20
+              ? Effect.die("the walk revisits threads it already stopped")
+              : Effect.succeed({
+                  thread: { id: threadId, deletedAt: null, activeProviderThreadId: null },
+                  runs: [],
+                  providerThreads: [],
+                  turnItems: [],
+                  subagents: subagentsOf.get(threadId) ?? [],
+                } as unknown as OrchestrationV2ThreadProjection),
+        }),
+      ),
+      Layer.provide(ServerSettings.layerTest()),
+      Layer.provide(layerReceiptsTest),
+    );
+    yield* Effect.gen(function* () {
+      const service = yield* ThreadManagementService.ThreadManagementService;
+      yield* service.stopDelegatedTasks({
+        threadId: parentId,
+        commandId: CommandId.make("command:stop-cycle"),
+      });
+    }).pipe(Effect.provide(layerTest));
+    // The parent's tasks, the child's records, then the child's tasks; the parent is not read again.
+    expect(reads).toBe(3);
+  }),
+);
+
 it.effect("Force stop refuses once a newer run has started, before killing anything", () =>
   Effect.gen(function* () {
     const threadId = ThreadId.make("thread:thread-management:force-stop-superseded");
