@@ -4766,6 +4766,62 @@ it.effect("refuses a limited caller's release of a queued message sent outside p
   ),
 );
 
+// regression: upstream #42024
+it.effect("keeps a running turn's session when the thread's mode changes under it", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { events, started, sessionRuntimeModes, layer, startFirstTurn } =
+        yield* nextTurnSelectionHarness(
+          "mode-set-mid-turn",
+          false,
+          true,
+          Effect.void,
+          true,
+          undefined,
+          undefined,
+          [],
+          false,
+        );
+      yield* Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+        const threadId = yield* startFirstTurn;
+        const commandId = CommandId.make("mode-set-mid-turn:runtime-mode");
+        yield* orchestrator.dispatch({
+          type: "thread.runtime-mode.set",
+          commandId,
+          threadId,
+          runtimeMode: "approval-required",
+        });
+        yield* worker.drain();
+
+        const detaches = (yield* (yield* EffectOutbox.EffectOutboxV2).listByCommandId(
+          commandId,
+        )).filter((effect) => effect.request.type === "provider-session.detach");
+        assert.deepEqual(detaches, []);
+        const running = (yield* orchestrator.getThreadProjection(threadId)).runs.find(
+          (run) => run.id === started[0]!.runId,
+        );
+        assert.equal(running?.status, "running");
+
+        yield* queueMessage(threadId, "next");
+        yield* Fiber.join(yield* finishTurnAndStartNext(events, threadId, started[0]!));
+        assert.deepEqual(
+          started.map((input, index) => ({
+            message: input.message.text,
+            turn: input.runtimePolicy.runtimeMode,
+            session: sessionRuntimeModes[index],
+          })),
+          [
+            { message: "first", turn: "full-access", session: "full-access" },
+            { message: "next", turn: "approval-required", session: "approval-required" },
+          ],
+        );
+      }).pipe(Effect.provide(layer));
+    }),
+  ),
+);
+
 // regression: upstream #40204
 it.effect("closes the run's pending secret card when a user steers into it", () =>
   Effect.gen(function* () {

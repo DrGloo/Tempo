@@ -1184,6 +1184,30 @@ function sessionsWithoutRuntimeModeSwitch(
     .map((session) => session.id);
 }
 
+/** Sessions a run is starting or running a turn on. */
+function sessionsHostingLiveTurns({
+  runs,
+  providerThreads,
+}: Pick<
+  OrchestrationV2ThreadProjection,
+  "runs" | "providerThreads"
+>): ReadonlySet<ProviderSessionId> {
+  const liveProviderThreadIds = new Set(
+    runs.flatMap((run) =>
+      (run.status === "starting" || run.status === "running") && run.providerThreadId !== null
+        ? [run.providerThreadId]
+        : [],
+    ),
+  );
+  return new Set(
+    providerThreads.flatMap((providerThread) =>
+      liveProviderThreadIds.has(providerThread.id) && providerThread.providerSessionId !== null
+        ? [providerThread.providerSessionId]
+        : [],
+    ),
+  );
+}
+
 /** The latest run that started a turn on one of these provider threads. */
 function latestStartedRunOn(
   runs: ReadonlyArray<OrchestrationV2Run>,
@@ -5052,6 +5076,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           })
         : null;
 
+    // A session a turn is starting or running on keeps its mode until the turn ends, rather than
+    // end the turn; the next turn start sees the session in another mode and restarts it.
+    const sessionsWithLiveTurns =
+      command.type === "thread.runtime-mode.set"
+        ? sessionsHostingLiveTurns(
+            yield* loadProjectionForCommand(command, ["runs", "providerThreads"], {
+              turnItemTypes: [],
+            }),
+          )
+        : new Set<ProviderSessionId>();
     // Archive and settle stop idle background work; serialized commands prevent starts racing detach.
     // Settlement rejects active or blocked runs.
     const detachSessionIds = new Set(
@@ -5062,7 +5096,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             command.worktreePath !== thread.worktreePath
           ? (providerContext?.providerSessions ?? []).map((session) => session.id)
           : command.type === "thread.runtime-mode.set"
-            ? sessionsWithoutRuntimeModeSwitch(providerContext?.providerSessions ?? [])
+            ? sessionsWithoutRuntimeModeSwitch(providerContext?.providerSessions ?? []).filter(
+                (sessionId) => !sessionsWithLiveTurns.has(sessionId),
+              )
             : (providerSwitchPlan?.releaseProviderSessionIds ?? []),
     );
     const liveSessions = (providerContext?.providerSessions ?? []).filter(
@@ -5076,6 +5112,22 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       command.type !== "thread.settle" &&
       liveSessions.length > 0
     ) {
+      // Detaching ends a started turn, which may never report completion. Only a workspace
+      // handoff (compare-and-set or continuation) ends its own caller's turn on purpose.
+      if (
+        command.type === "thread.metadata.update" &&
+        command.expectedWorktreePath === undefined &&
+        command.continuation === undefined &&
+        (yield* loadProjectionForCommand(command, ["runs"], { turnItemTypes: [] })).runs.some(
+          (run) => run.status === "starting" || run.status === "running",
+        )
+      ) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: `Thread ${command.threadId} has an active turn. Stop the current turn to switch worktrees.`,
+        });
+      }
       // The provider context holds only the active and target provider threads; a session kept
       // busy by an earlier queued hand-off owns neither, so probe every thread of this one.
       const { providerThreads } = yield* projectionStore
