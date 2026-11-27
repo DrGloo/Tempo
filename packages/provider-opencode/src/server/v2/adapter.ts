@@ -52,6 +52,7 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Hex from "effect/encoding/Hex";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as P from "effect/Predicate";
 import * as FileSystem from "effect/FileSystem";
 import * as Queue from "effect/Queue";
@@ -927,6 +928,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
     const announced = new Map<string, EventOf<"session.created">["data"]>();
     const strays = new Map<string, ThreadState>();
     const busy = new Set<string>();
+    const commandStarts = new Map<string, Deferred.Deferred<void>>();
     const pending = new Map<RuntimeRequestId, PendingRequest>();
     const lock = yield* Semaphore.make(1);
     const clearing = new Map<string, Deferred.Deferred<void>>();
@@ -3467,6 +3469,8 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
             else state.unsettledStarted = true;
           }
           busy.add(sessionId);
+          const commandStart = commandStarts.get(sessionId);
+          if (commandStart !== undefined) yield* Deferred.succeed(commandStart, undefined);
         } else if (event.type === "unreadable.execution.ended" || executionEnd(event.type)) {
           busy.delete(sessionId);
         }
@@ -4769,6 +4773,35 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       return mentions.filter((name) => known.has(name));
     });
 
+    // The command's reply waits for its whole execution, which may wait on a question this turn
+    // must answer, so the turn start returns once the execution starts. None means it started.
+    const sendCommandUntilStarted = Effect.fnUntraced(function* (
+      sessionId: string,
+      command: { readonly name: string; readonly text: string },
+    ) {
+      const commandStart = yield* Deferred.make<void>();
+      commandStarts.set(sessionId, commandStart);
+      const forgetCommandStart = Effect.sync(() => {
+        if (commandStarts.get(sessionId) === commandStart) commandStarts.delete(sessionId);
+      });
+      const reply = yield* client.session
+        .command({ sessionID: Session.ID.make(sessionId), ...command })
+        .pipe(
+          Effect.tapCause((cause) =>
+            Deferred.isDoneUnsafe(commandStart)
+              ? Effect.logWarning("OpenCode command failed after it started.", cause)
+              : Effect.void,
+          ),
+          Effect.exit,
+          Effect.ensuring(forgetCommandStart),
+          Effect.forkIn(sessionScope),
+        );
+      return yield* Effect.raceFirst(
+        Fiber.join(reply).pipe(Effect.asSome),
+        Deferred.await(commandStart).pipe(Effect.as(Option.none())),
+      );
+    });
+
     const submit = Effect.fnUntraced(function* (
       sessionId: string,
       turnInput: ProviderAdapter.ProviderAdapterV2TurnInput,
@@ -4824,7 +4857,10 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
             );
             return yield* finishControl;
           }
-          yield* client.session.command({ sessionID, ...command });
+          const replied = yield* sendCommandUntilStarted(sessionId, command);
+          // Once started, the execution's events own the turn.
+          if (Option.isNone(replied)) return;
+          yield* replied.value;
           // A command that never prompts the model starts no execution, so no event ends its turn.
           const idle = () => state.active === turn && !busy.has(sessionId);
           if (!idle()) return;
