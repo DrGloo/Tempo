@@ -23,6 +23,8 @@ import { workflowCommand } from "./workflow.ts";
 
 /** The label of each MCP session the CLI opened, in order. */
 const sessionLabels: Array<string> = [];
+/** The access of each MCP session the CLI opened, in order. */
+const sessionAccess: Array<string> = [];
 
 vi.mock("../auth/EnvironmentAuth.ts", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../auth/EnvironmentAuth.ts")>();
@@ -34,6 +36,7 @@ vi.mock("../auth/EnvironmentAuth.ts", async (importOriginal) => {
           DateTime.now,
           (expiresAt) => (
             sessionLabels.push(input.label),
+            sessionAccess.push(input.access),
             {
               sessionId: AuthSessionId.make("test-session"),
               token: "synthetic-token",
@@ -118,6 +121,36 @@ const serving =
   (status: WorkflowRun["status"]): McpBridge.McpToolSession["call"] =>
   () =>
     Effect.succeed({ structuredContent: { run: makeRun(status), steps: [] } });
+
+it.effect("reads sign in read-only; changes and hook secrets need full access", () =>
+  Effect.gen(function* () {
+    const answer: McpBridge.McpToolSession["call"] = () =>
+      Effect.succeed({
+        structuredContent: {
+          run: makeRun("running"),
+          steps: [],
+          runs: [],
+          questions: [],
+          entries: [],
+          hooks: [],
+        },
+      });
+    for (const [args, access] of [
+      [["list"], "read-only"],
+      [["show", "run-1"], "read-only"],
+      [["questions"], "read-only"],
+      [["store", "list"], "read-only"],
+      [["hooks"], "full-access"],
+      [["cancel", "run-1"], "full-access"],
+      [["store", "set", "flag", "true"], "full-access"],
+    ] as const) {
+      sessionAccess.length = 0;
+      const { error } = yield* runCli(args, answer);
+      assert.isUndefined(error, args.join(" "));
+      assert.deepStrictEqual(sessionAccess, [access], args.join(" "));
+    }
+  }),
+);
 
 it.effect("cancel sends --reason, and steers nothing when the run cannot take it", () =>
   Effect.gen(function* () {
