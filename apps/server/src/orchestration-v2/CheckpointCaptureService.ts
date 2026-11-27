@@ -138,8 +138,14 @@ export const layer: Layer.Layer<
       const captureRoot = Effect.gen(function* () {
         // Materializing a baseline waits on the folder's lock before the capture does.
         const capturesBeforeLock = yield* checkpoints.capturesSoFar(scope.cwd);
+        // A root scope opened mid-thread in another workspace has no thread start to record, and a
+        // missing record there would shadow the first scope's ready one in rewind lookups.
         const threadStartCheckpoint =
-          baselineOrdinalWithinScope === 0 || isPreserved(0) ? null : yield* materializeBaseline(0);
+          baselineOrdinalWithinScope === 0 || isPreserved(0)
+            ? null
+            : yield* materializeBaseline(0).pipe(
+                Effect.map((baseline) => (baseline.status === "ready" ? baseline : null)),
+              );
         const baselineCheckpoint = isPreserved(baselineOrdinalWithinScope)
           ? null
           : yield* materializeBaseline(baselineOrdinalWithinScope);

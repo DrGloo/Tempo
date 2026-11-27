@@ -1891,7 +1891,7 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
             { type: "scope", label: "docs" },
             ready("docs", 1),
             ready("docs", 2, ["README.md"]),
-            missingRoot(0, false),
+            // The thread start recorded on turn 1 is not recorded again.
             missingRoot(2, true),
           ],
         );
