@@ -6,6 +6,7 @@ import * as HostProcess from "@drgloo/shared/HostProcess";
 import * as NetService from "@drgloo/shared/Net";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
@@ -35,17 +36,27 @@ import {
   waitForRun,
 } from "./thread.ts";
 
+/** The access and lifetime, in minutes, of each MCP session the CLI issued, in order. */
+const issuedSessions = vi.hoisted(
+  () => [] as Array<{ readonly access: string; readonly ttlMinutes: number | undefined }>,
+);
+
 vi.mock("../auth/EnvironmentAuth.ts", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../auth/EnvironmentAuth.ts")>();
   return {
     ...actual,
     layerRuntime: Layer.mock(actual.EnvironmentAuth)({
-      issueMcpClientSession: () =>
-        Effect.map(DateTime.now, (expiresAt) => ({
+      issueMcpClientSession: (input) => {
+        issuedSessions.push({
+          access: input.access,
+          ttlMinutes: input.ttl === undefined ? undefined : Duration.toMinutes(input.ttl),
+        });
+        return Effect.map(DateTime.now, (expiresAt) => ({
           sessionId: AuthSessionId.make("test-session"),
           token: "synthetic-token",
           expiresAt,
-        })),
+        }));
+      },
       revokeSession: () => Effect.succeed(true),
     }),
   };
@@ -265,6 +276,55 @@ it.effect("does not sign in to whatever took over a dead server's port", () =>
 
     assert.strictEqual(error._tag, "ThreadServerNotRunningError");
     assert.strictEqual(session.mock.calls.length, 0);
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(
+      Layer.mergeAll(
+        NodeServices.layer,
+        NodeCrypto.layer,
+        NetService.layer,
+        ConfigProvider.layer(ConfigProvider.fromEnv({ env: { TEMPO_PORT: "3773" } })),
+      ),
+    ),
+  ),
+);
+
+it.effect("reads sign in read-only, and only a wait outlives a short session", () =>
+  Effect.gen(function* () {
+    issuedSessions.length = 0;
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "tempo-thread-grant-" });
+    yield* persistServerRuntimeState({
+      path: path.join(baseDir, "userdata", "server-runtime.json"),
+      state: yield* makePersistedServerRuntimeState({
+        config: { host: "127.0.0.1", devUrl: undefined },
+        port: 3_773,
+      }),
+    });
+    using _session = vi
+      .spyOn(McpBridge, "mcpToolSession")
+      .mockReturnValue(Effect.die("only the issued session matters here"));
+
+    for (const args of [
+      ["list"],
+      ["show", threadId],
+      ["send", threadId, "hello"],
+      ["send", threadId, "hello", "--wait"],
+    ]) {
+      yield* Command.runWith(threadCommand, { version: "0.0.0" })([
+        ...args,
+        "--base-dir",
+        baseDir,
+      ]).pipe(Effect.exit);
+    }
+
+    assert.deepStrictEqual(issuedSessions, [
+      { access: "read-only", ttlMinutes: 10 },
+      { access: "read-only", ttlMinutes: 10 },
+      { access: "full-access", ttlMinutes: 10 },
+      { access: "full-access", ttlMinutes: undefined },
+    ]);
   }).pipe(
     Effect.scoped,
     Effect.provide(
