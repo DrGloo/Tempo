@@ -177,6 +177,39 @@ export function describeMcpElicitation(
   };
 }
 
+const DENYING_CHOICE_WORDS = new Set([
+  "block",
+  "blocked",
+  "decline",
+  "deny",
+  "denied",
+  "disallow",
+  "never",
+  "no",
+  "not",
+  "refuse",
+  "reject",
+]);
+
+// Whole words after splitting camelCase, so "unblock" is not read as a denial.
+function isApprovingSessionChoice(value: string): boolean {
+  if (mcpElicitationPersistenceDecision(value) !== "acceptForSession") return false;
+  const words = value
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .toLowerCase()
+    .split(/[^a-z]+/);
+  return !words.some((word) => DENYING_CHOICE_WORDS.has(word));
+}
+
+/** Whether the form itself offers to approve for the session. Claude's SDK drops `_meta.persist`,
+ * so the schema is the only signal that the server asks again on every call. */
+export function mcpElicitationOffersSessionApproval(payload: McpElicitationResponseInput): boolean {
+  const fields = Object.values(mcpElicitationFormFields(payload)?.properties ?? {});
+  return fields.some((field) =>
+    mcpElicitationFieldOptions(field).some((option) => isApprovingSessionChoice(option.value)),
+  );
+}
+
 export function toMcpElicitationResponse(
   payload: McpElicitationResponseInput,
   decision: ProviderApprovalDecision,
