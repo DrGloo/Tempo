@@ -2647,6 +2647,221 @@ it.effect("a tab showing a data: page reports its URL without the content", () =
   ).pipe(Effect.provide(layer)),
 );
 
+it.effect("a snapshot's network entries keep request paths but not their credentials", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { broker, tabId } = yield* ready;
+      const page = contexts[0]!.page;
+      const subresource = (url: string) => ({
+        url: () => url,
+        method: () => "GET",
+        isNavigationRequest: () => false,
+        frame: () => page,
+      });
+      for (const url of [
+        "http://127.0.0.1:18457/secur/contentDoor?startURL=%2Fhome&sid=SYNTHETICSESSIONID&skipRedirect=1",
+        "http://127.0.0.1:18457/api/magic?otp=987654&next=/",
+        "http://127.0.0.1:18457/api/data?access_token=SYNTHETICACCESSTOKEN&q=ok",
+        "http://127.0.0.1:18457/callback?code=SYNTHETICAUTHCODE&client_secret=SYNTHETICCLIENTSECRET",
+        "http://127.0.0.1:18457/app?sessionId=SYNTHETICSESSIONVALUE#id_token=SYNTHETICIDTOKEN",
+        "http://admin:SYNTHETICPASSWORD@127.0.0.1:18457/private",
+        "http://127.0.0.1:18457/s3?X-Amz-Credential=SYNTHETICAMZ&accessKeyId=SYNTHETICKEYID&secret_key=SYNTHETICSECRETKEY",
+        "http://127.0.0.1:18457/legacy?pwd=SYNTHETICPWD&pass=SYNTHETICPASS&authorization=SYNTHETICAUTHZ&assertion=SYNTHETICASSERTION&access_key=SYNTHETICACCESSKEY",
+      ]) {
+        page.emit("response", {
+          url: () => url,
+          status: () => 200,
+          request: () => subresource(url),
+        });
+      }
+      page.emit("requestfailed", {
+        ...subresource("http://127.0.0.1:1/beacon?authToken=FAILEDREQTOKEN"),
+        failure: () => ({ errorText: "net::ERR_UNSAFE_PORT" }),
+      });
+      const snapshot = yield* broker.invoke<PreviewAutomationSnapshot>({
+        scope,
+        tabId,
+        operation: "snapshot",
+        input: {},
+      });
+      const urls = snapshot.networkEntries.map((entry) => entry.url);
+      expect(urls).toEqual([
+        expect.stringContaining("http://127.0.0.1:18457/secur/contentDoor?startURL=%2Fhome"),
+        expect.stringContaining("http://127.0.0.1:18457/api/magic?"),
+        expect.stringContaining("http://127.0.0.1:18457/api/data?"),
+        expect.stringContaining("http://127.0.0.1:18457/callback?"),
+        expect.stringContaining("http://127.0.0.1:18457/app?"),
+        expect.stringContaining("@127.0.0.1:18457/private"),
+        expect.stringContaining("http://127.0.0.1:18457/s3?"),
+        expect.stringContaining("http://127.0.0.1:18457/legacy?"),
+        expect.stringContaining("http://127.0.0.1:1/beacon?"),
+      ]);
+      expect(urls[0]).toContain("skipRedirect=1");
+      expect(urls[1]).toContain("next=/");
+      expect(urls[2]).toContain("q=ok");
+      for (const secret of [
+        "SYNTHETICSESSIONID",
+        "987654",
+        "SYNTHETICACCESSTOKEN",
+        "SYNTHETICAUTHCODE",
+        "SYNTHETICCLIENTSECRET",
+        "SYNTHETICSESSIONVALUE",
+        "SYNTHETICIDTOKEN",
+        "SYNTHETICPASSWORD",
+        "SYNTHETICAMZ",
+        "SYNTHETICKEYID",
+        "SYNTHETICSECRETKEY",
+        "SYNTHETICPWD",
+        "SYNTHETICPASS",
+        "SYNTHETICAUTHZ",
+        "SYNTHETICASSERTION",
+        "SYNTHETICACCESSKEY",
+        "FAILEDREQTOKEN",
+      ]) {
+        expect(JSON.stringify(snapshot.networkEntries)).not.toContain(secret);
+      }
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
+it.effect("the agent reads a tab's URL without its credentials, and the user's bar keeps it", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { broker, tabId } = yield* ready;
+      const manager = yield* Manager.PreviewManager;
+      const events = yield* manager.subscribeEvents;
+      const page = contexts[0]!.page;
+      const status = () =>
+        broker.invoke<PreviewAutomationStatus>({ scope, tabId, operation: "status", input: {} });
+      const snapshot = () =>
+        broker.invoke<PreviewAutomationSnapshot>({
+          scope,
+          tabId,
+          operation: "snapshot",
+          input: {},
+        });
+      const signedIn = "http://127.0.0.1:18457/callback?code=SYNTHETICAUTHCODE&state=kept";
+      yield* Effect.promise(() => page.goto(signedIn));
+      for (const read of [yield* status(), yield* snapshot()]) {
+        expect(read.url).toContain("http://127.0.0.1:18457/callback?");
+        expect(read.url).toContain("state=kept");
+        expect(read.url).not.toContain("SYNTHETICAUTHCODE");
+      }
+      expect(JSON.stringify((yield* status()).tabs)).not.toContain("SYNTHETICAUTHCODE");
+
+      const failedUrl = "https://device.local/reset?token=SYNTHETICRESETTOKEN";
+      const failing = {
+        url: () => failedUrl,
+        method: () => "GET",
+        isNavigationRequest: () => true,
+        frame: () => page,
+        failure: () => ({ errorText: "net::ERR_CERT_AUTHORITY_INVALID" }),
+      };
+      page.emit("request", failing);
+      page.emit("requestfailed", failing);
+      page.url = () => "chrome-error://chromewebdata/";
+      for (const read of [yield* status(), yield* snapshot()]) {
+        expect(read.loadError?.url).toContain("https://device.local/reset?");
+        expect(JSON.stringify(read)).not.toContain("SYNTHETICRESETTOKEN");
+      }
+      let failedEvent: string | undefined;
+      while (failedEvent === undefined) {
+        const event = yield* PubSub.take(events);
+        if (event.type === "failed" && event.tabId === tabId) failedEvent = event.url;
+      }
+      expect(failedEvent).toBe(failedUrl);
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
+/** Makes the tab's next color scheme change hang in Playwright; resolves once it has started. */
+const stallColorScheme = (page: ReturnType<typeof makeContext>["page"]) => {
+  const started = Promise.withResolvers<void>();
+  page.emulateMedia.mockImplementationOnce(() => {
+    started.resolve();
+    return new Promise<void>(() => {});
+  });
+  return Effect.promise(() => started.promise);
+};
+
+it.effect("a stuck agent action is answered at its timeout, and the shared host stays up", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { broker, tabId } = yield* ready;
+      const stalled = stallColorScheme(contexts[0]!.page);
+      const stuck = yield* broker
+        .invoke<void>({
+          scope,
+          tabId,
+          operation: "setColorScheme",
+          input: { colorScheme: "dark" },
+          timeoutMs: 1_000,
+        })
+        .pipe(Effect.flip, Effect.forkScoped);
+      yield* stalled;
+      // The broker evicts a host that has not answered by timeoutMs plus its one second grace.
+      yield* TestClock.adjust("2 seconds");
+      // Answered by the server (a remote tag), not by the broker evicting the host every tab shares.
+      expect(yield* Fiber.join(stuck)).toMatchObject({
+        _tag: "PreviewAutomationTimeoutError",
+        remoteTag: "PreviewAutomationTimeoutError",
+      });
+      const status = yield* broker
+        .invoke({ scope, tabId, operation: "status", input: {} })
+        .pipe(Effect.exit);
+      expect(status).toMatchObject({ _tag: "Success" });
+      // A later action queued behind the stuck one is answered by its own deadline too.
+      const queued = yield* broker
+        .invoke<void>({ scope, tabId, operation: "click", input: { ref: "e1" }, timeoutMs: 1_000 })
+        .pipe(Effect.flip, Effect.forkScoped);
+      yield* broker.invoke({ scope, tabId, operation: "status", input: {} });
+      yield* TestClock.adjust("2 seconds");
+      expect(yield* Fiber.join(queued)).toMatchObject({
+        _tag: "PreviewAutomationTimeoutError",
+        remoteTag: "PreviewAutomationTimeoutError",
+      });
+      expect(
+        yield* broker.invoke({ scope, tabId, operation: "status", input: {} }).pipe(Effect.exit),
+      ).toMatchObject({ _tag: "Success" });
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
+it.effect("a tab stuck in an agent action does not hold back setting changes for other tabs", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { broker, tabId } = yield* ready;
+      const manager = yield* Manager.PreviewManager;
+      const other = yield* broker.invoke<PreviewAutomationStatus>({
+        scope,
+        operation: "open",
+        input: { reuseExistingTab: false, show: false },
+      });
+      const stalled = stallColorScheme(contexts[0]!.page);
+      const applied = Promise.withResolvers<void>();
+      contexts[1]!.page.emulateMedia.mockImplementationOnce(async () => applied.resolve());
+      yield* broker
+        .invoke({
+          scope,
+          tabId,
+          operation: "setColorScheme",
+          input: { colorScheme: "dark" },
+          timeoutMs: 1_000,
+        })
+        .pipe(Effect.ignore, Effect.forkScoped);
+      // The stuck action has already published its own tab's resized event.
+      yield* stalled;
+      yield* manager.adjust({
+        threadId: scope.thread.threadId,
+        tabId: PreviewTabId.make(other.tabId!),
+        colorScheme: "dark",
+      });
+      yield* Effect.promise(() => applied.promise);
+      expect(contexts[1]!.page.emulateMedia).toHaveBeenCalledWith({ colorScheme: "dark" });
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
 it.effect.each(["save failed", "oversized"])(
   "a rejected download releases the original and keeps no saved copy (%s)",
   (outcome) =>

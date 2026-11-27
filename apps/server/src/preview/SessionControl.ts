@@ -138,7 +138,8 @@ export class SessionControl {
     return run();
   }
 
-  system<A>(run: () => Promise<A>) {
+  /** Async, so a closed tab rejects instead of throwing at a caller that only handles rejection. */
+  async system<A>(run: () => Promise<A>) {
     this.assertOpen();
     return this.enqueue(async () => {
       this.assertOpen();

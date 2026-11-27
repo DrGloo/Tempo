@@ -261,6 +261,8 @@ const CHOOSE_SELECT_OPTION_SCRIPT = `function (index) {
 }`;
 const UNATTACHED_FILL_VIEWPORT = { width: 1280, height: 800 } as const;
 const NAVIGATION_TIMEOUT_MS = 15_000;
+// Must stay under the broker's host response grace, which evicts the host every tab shares.
+const HOST_ANSWER_MARGIN_MS = 500;
 // Status reads run in the renderer; a busy page must not hold a status past the broker's grace.
 const STATUS_READ_MS = 250;
 const VIEWER_NAVIGATION_OPTIONS = { waitUntil: "commit", timeout: NAVIGATION_TIMEOUT_MS } as const;
@@ -1428,7 +1430,7 @@ const make = Effect.gen(function* () {
     page.on("requestfailed", (request) => {
       const errorText = request.failure()?.errorText ?? "";
       pushBounded(tab.networkEntries, {
-        url: ServerBrowserPage.withoutDataPayload(request.url()),
+        url: ServerBrowserPage.networkEntryUrl(request.url()),
         method: request.method(),
         status: null,
         failed: true,
@@ -1467,7 +1469,7 @@ const make = Effect.gen(function* () {
     });
     page.on("response", (response) => {
       pushBounded(tab.networkEntries, {
-        url: ServerBrowserPage.withoutDataPayload(response.url()),
+        url: ServerBrowserPage.networkEntryUrl(response.url()),
         method: response.request().method(),
         status: response.status(),
         failed: false,
@@ -2200,13 +2202,17 @@ const make = Effect.gen(function* () {
     });
   };
 
-  const loadErrorOf = (tab: ServerTab): PreviewAutomationLoadError | undefined => {
+  const recordedLoadErrorOf = (tab: ServerTab): PreviewAutomationLoadError | undefined => {
     if (tab.crash) return tab.crash;
     if (!tab.page.url().startsWith("chrome-error://")) return undefined;
     // A desktop failure from before CDP attached is superseded by any navigation we observe.
     if (tab.loadError || !tab.desktop || tab.navigationGeneration > 0) return tab.loadError;
-    const reported = desktopChannel.loadFailure({ threadId: tab.threadId, tabId: tab.tabId });
-    return reported && { ...reported, url: ServerBrowserPage.withoutDataPayload(reported.url) };
+    return desktopChannel.loadFailure({ threadId: tab.threadId, tabId: tab.tabId });
+  };
+  // The agent's copy; the tab's status bar shows the user the whole URL.
+  const loadErrorOf = (tab: ServerTab): PreviewAutomationLoadError | undefined => {
+    const failure = recordedLoadErrorOf(tab);
+    return failure && { ...failure, url: ServerBrowserPage.agentUrl(failure.url) };
   };
 
   const assertNavigationSucceeded = (tab: ServerTab) => {
@@ -2253,7 +2259,7 @@ const make = Effect.gen(function* () {
         ...profileStatus(),
       };
     }
-    const url = ServerBrowserPage.withoutDataPayload(tab.page.url());
+    const url = ServerBrowserPage.agentUrl(tab.page.url());
     const loadError = loadErrorOf(tab);
     const statusUrl = loadError?.url ?? (url === "about:blank" ? null : url);
     const [viewport, title] = await Promise.all([
@@ -2294,8 +2300,7 @@ const make = Effect.gen(function* () {
           url:
             candidate.page.url() === "about:blank"
               ? null
-              : (loadErrorOf(candidate)?.url ??
-                ServerBrowserPage.withoutDataPayload(candidate.page.url())),
+              : (loadErrorOf(candidate)?.url ?? ServerBrowserPage.agentUrl(candidate.page.url())),
           ...(candidate.openerTabId === undefined ? {} : { openerTabId: candidate.openerTabId }),
           owner: tabOwner(candidate),
           ownedByCaller: candidate.control.agentId === agentSessionId,
@@ -2307,7 +2312,7 @@ const make = Effect.gen(function* () {
         fileName,
         path,
         sizeBytes,
-        url,
+        url: ServerBrowserPage.agentUrl(url),
         completedAt,
       })),
     };
@@ -3108,6 +3113,19 @@ const make = Effect.gen(function* () {
         ),
       catch: ServerBrowserPage.toOperationError,
     }).pipe(
+      // An operation reports its own timeout first. One that never settles is answered anyway,
+      // before the broker evicts this host; the abandoned run still holds its tab's queue.
+      Effect.timeoutOrElse({
+        duration: request.timeoutMs + HOST_ANSWER_MARGIN_MS,
+        orElse: () =>
+          Effect.fail(
+            new ServerBrowserPage.ServerBrowserOperationError({
+              tag: "PreviewAutomationTimeoutError",
+              message: `The browser did not finish ${request.operation} in ${request.timeoutMs}ms.`,
+              detail: { timeoutMs: request.timeoutMs },
+            }),
+          ),
+      }),
       Effect.match({
         onSuccess: (result) => ({ ok: true as const, result }),
         onFailure: (error) => ({
@@ -3151,7 +3169,8 @@ const make = Effect.gen(function* () {
       if (event.type === "resized") {
         // Desktop tabs only record the setting, so status need not wait behind an agent action.
         if (tab.desktop) tab.setting = event.snapshot.viewport ?? FILL_PREVIEW_VIEWPORT;
-        await tab.control
+        // Queued on the tab, not awaited: one stuck tab must not hold back every tab's events.
+        void tab.control
           .system(async () => {
             if (
               !viewportSettingsEqual(event.snapshot.viewport ?? FILL_PREVIEW_VIEWPORT, tab.setting)

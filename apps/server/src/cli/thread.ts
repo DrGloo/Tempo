@@ -1,4 +1,5 @@
 import {
+  type AuthMcpClientAccess,
   OrchestratorMcpFailure,
   OrchestratorMcpThreadListResult,
   OrchestratorMcpThreadReadResult,
@@ -16,6 +17,7 @@ import {
 } from "@drgloo/contracts";
 import * as HostProcess from "@drgloo/shared/HostProcess";
 import * as Console from "effect/Console";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -245,6 +247,18 @@ const makeThreadTools = (session: McpToolSession, origin: string) => {
 };
 export type ThreadTools = ReturnType<typeof makeThreadTools>;
 
+// Release does not run when the CLI is killed; expiry bounds what such a session leaves behind.
+const CLI_SESSION_TTL = Duration.minutes(10);
+
+/** What a command's session may do, and whether it waits on an agent for an unbounded time. */
+export interface ThreadToolsGrant {
+  readonly access: AuthMcpClientAccess;
+  readonly waitsForAgent: boolean;
+}
+
+export const READ_ONLY_GRANT: ThreadToolsGrant = { access: "read-only", waitsForAgent: false };
+export const FULL_ACCESS_GRANT: ThreadToolsGrant = { access: "full-access", waitsForAgent: false };
+
 /**
  * Signs in as a short-lived MCP client of the running server, the same way an
  * outside agent does, and revokes that session when the command ends.
@@ -255,6 +269,7 @@ export const withThreadTools = Effect.fn("cli.thread.withThreadTools")(function*
     readonly json: boolean;
     readonly clientLabel?: string;
   },
+  grant: ThreadToolsGrant,
   run: (tools: ThreadTools) => Effect.Effect<A, E, R>,
 ) {
   const logLevel = yield* GlobalFlag.LogLevel;
@@ -272,9 +287,11 @@ export const withThreadTools = Effect.fn("cli.thread.withThreadTools")(function*
         label: flags.clientLabel ?? "tempo thread cli",
         // The CLI runs as the machine's owner. New threads still start at
         // the project's default mode, never at this ceiling by default.
-        access: "full-access",
+        access: grant.access,
         peerLink: false,
         client: { deviceType: "bot" },
+        // A wait has no upper bound, so it keeps the default MCP client lifetime.
+        ...(grant.waitsForAgent ? {} : { ttl: CLI_SESSION_TTL }),
       }),
       (session) =>
         environmentAuth.revokeSession(session.sessionId).pipe(Effect.ignore({ log: true })),
@@ -889,6 +906,7 @@ const threadListCommand = Command.make("list", {
   Command.withHandler((flags) =>
     withThreadTools(
       flags,
+      READ_ONLY_GRANT,
       Effect.fn("cli.thread.list")(function* (tools) {
         const project = yield* resolveProject(tools, flags.project);
         const threads: Array<OrchestratorMcpThreadListItem> = [];
@@ -971,6 +989,7 @@ const threadStartCommand = Command.make("start", {
       ).pipe(Effect.mapError(() => new ThreadUsageError({ detail: "The title is empty." })));
       yield* withThreadTools(
         flags,
+        { access: "full-access", waitsForAgent: flags.wait },
         Effect.fn("cli.thread.start")(function* (tools) {
           const project = yield* resolveProject(tools, flags.project);
           const launched = yield* tools.call(
@@ -1020,6 +1039,7 @@ const threadSendCommand = Command.make("send", {
       const output = yield* readOutputSchema(flags.outputSchema);
       yield* withThreadTools(
         flags,
+        { access: "full-access", waitsForAgent: flags.wait },
         Effect.fn("cli.thread.send")(function* (tools) {
           // Work already running when this is sent is not this message's to wait for.
           const followWakes = flags.wait ? yield* threadIsIdle(tools, threadId) : false;
@@ -1060,6 +1080,7 @@ const threadShowCommand = Command.make("show", {
       const threadId = yield* decodeThreadId(flags.thread);
       yield* withThreadTools(
         flags,
+        READ_ONLY_GRANT,
         Effect.fn("cli.thread.show")(function* (tools) {
           const { thread, messages: latest } = yield* readLatestMessages(
             tools,
