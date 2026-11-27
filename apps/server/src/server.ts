@@ -35,6 +35,7 @@ import { withRootRequestSpans, withUntracedRequests } from "./http.ts";
 import * as ServerHttp from "./http.ts";
 import {
   guardHttpResponseWriteErrors,
+  holdLoopbackOnWildcard,
   keepIdleConnections,
   rejectRequestsUntilServing,
 } from "./httpResponseErrorGuard.ts";
@@ -325,10 +326,21 @@ const layerHttpServer = Layer.unwrap(
     });
     yield* ManagedLimits.closeTailscaleServeTo(policy, { host: bindHost, port: config.port });
     const runSync = Effect.runSyncWith(yield* Effect.context<never>());
+    const platform = yield* HostProcess.Platform;
+    const warnLoopbackTaken = (loopback: { readonly host: string; readonly port: number }) =>
+      runSync(
+        Effect.logWarning(
+          "Another process listens on this server's port on loopback, so local agents and clients reach it instead of Tempo. Stop it or change Tempo's port.",
+          loopback,
+        ),
+      );
     return NodeHttpServer.layer(
       () => {
         const server = rejectRequestsUntilServing(
-          keepIdleConnections(guardHttpResponseWriteErrors(NodeHttp.createServer())),
+          holdLoopbackOnWildcard(
+            keepIdleConnections(guardHttpResponseWriteErrors(NodeHttp.createServer())),
+            platform === "darwin" ? warnLoopbackTaken : undefined,
+          ),
           () => Ref.getUnsafe(migrationProgress.current),
         );
         if (config.privateNetworkOnly) {

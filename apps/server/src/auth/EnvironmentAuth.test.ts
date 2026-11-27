@@ -7,6 +7,7 @@ import {
 } from "@drgloo/contracts";
 import { expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
@@ -36,7 +37,9 @@ const layerServerConfig = (overrides?: Partial<ServerConfig.ServerConfig["Servic
         port: TEST_SERVER_PORT,
       } satisfies ServerConfig.ServerConfig["Service"];
     }),
-  ).pipe(Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "tempo-auth-server-test-" })));
+  ).pipe(
+    Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "tempo-auth-server-test-" })),
+  );
 
 const layerEnvironmentAuth = (overrides?: Partial<ServerConfig.ServerConfig["Service"]>) =>
   EnvironmentAuth.layer.pipe(
@@ -589,6 +592,30 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
         // Renewed links still end 30 days after their last use.
         yield* TestClock.adjust("30 days");
         expect(yield* use(used)).toBe("refused");
+      }).pipe(Effect.provide(layerEnvironmentAuth({ mode: "web", host: "192.168.1.50" }))),
+    );
+
+    it.effect("refuses an MCP client session past the shorter lifetime it was issued with", () =>
+      Effect.gen(function* () {
+        const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
+        const session = yield* serverAuth.issueMcpClientSession({
+          label: "tempo thread cli",
+          access: "read-only",
+          peerLink: false,
+          client: requestMetadata,
+          ttl: Duration.minutes(10),
+        });
+        const use = serverAuth.authenticateMcpClient(makeBearerRequest(session.token)).pipe(
+          Effect.as("accepted" as const),
+          Effect.catchTags({
+            ServerAuthInvalidCredentialError: () => Effect.succeed("refused" as const),
+          }),
+        );
+
+        yield* TestClock.adjust("9 minutes");
+        expect(yield* use).toBe("accepted");
+        yield* TestClock.adjust("2 minutes");
+        expect(yield* use).toBe("refused");
       }).pipe(Effect.provide(layerEnvironmentAuth({ mode: "web", host: "192.168.1.50" }))),
     );
 
