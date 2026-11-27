@@ -1,8 +1,10 @@
 import { expect, it } from "@effect/vitest";
 import {
   EnvironmentId,
+  type OrchestrationV2ThreadProjection,
   type OrchestrationV2ThreadShell,
   ProviderInstanceId,
+  RunId,
   ThreadId,
 } from "@drgloo/contracts";
 import * as Effect from "effect/Effect";
@@ -10,8 +12,8 @@ import * as Layer from "effect/Layer";
 
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
-import { liveThreadShell } from "./McpToolAccess.testkit.ts";
-import { assertTargetWithinLimits, readThread } from "./threadAccess.ts";
+import { liveThreadShell, runsWithoutModes } from "./McpToolAccess.testkit.ts";
+import { assertTargetWithinLimits, readCaller, readThread } from "./threadAccess.ts";
 
 const bareId = ThreadId.make("5d0b4a3e-8c1f-4a52-9d37-2f6c7e1b9a04");
 const claudeCode: McpInvocationContext.McpClientCaller = {
@@ -44,6 +46,7 @@ const readBare = (
     Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
     Effect.provide(
       Layer.mock(ThreadManagement.ThreadManagementService)({
+        getThreadRecords: runsWithoutModes,
         getThreadShell: (threadId) =>
           Effect.succeed(shells.find((shell) => shell.id === threadId) ?? null),
       }),
@@ -136,5 +139,59 @@ it.effect("identifies the target and effective caller ceiling when a thread writ
       expect(error.message).toContain(`${runtimeMode}/${interactionMode}`);
       expect(error.message).not.toMatch(/child|parent mode/i);
     }
+  }),
+);
+
+const readCallerOfRun = (
+  shell: Parameters<typeof liveThreadShell>[1],
+  run: {
+    readonly runtimeMode: "approval-required" | "full-access";
+    readonly interactionMode: "plan" | "default";
+  },
+) => {
+  const threadId = ThreadId.make("thread:caller-run-modes");
+  const runId = RunId.make("run:caller-run-modes");
+  return readCaller().pipe(
+    Effect.provideService(McpInvocationContext.McpInvocationContext, {
+      ...client,
+      client: undefined,
+      thread: {
+        threadId,
+        providerSessionId: `provider:${threadId}`,
+        providerInstanceId: ProviderInstanceId.make("codex"),
+      },
+    }),
+    Effect.provide(
+      Layer.mock(ThreadManagement.ThreadManagementService)({
+        getThreadShell: (id) =>
+          Effect.succeed(liveThreadShell(id, { ...shell, activeRunId: runId })),
+        getThreadRecords: () =>
+          Effect.succeed({
+            runs: [{ id: runId, ...run }],
+          } as unknown as OrchestrationV2ThreadProjection),
+      }),
+    ),
+  );
+};
+
+// regression: upstream #31290
+it.effect("gives a thread caller the modes its active run executes in, not the thread's", () =>
+  Effect.gen(function* () {
+    const caller = yield* readCallerOfRun(
+      {},
+      { runtimeMode: "approval-required", interactionMode: "plan" },
+    );
+    expect(caller.limits).toEqual({ runtimeMode: "approval-required", interactionMode: "plan" });
+  }),
+);
+
+it.effect("lowers a running caller's modes when its thread is lowered mid-run", () =>
+  Effect.gen(function* () {
+    // The user switched the thread to plan mode mid-turn: its agent may not dispatch default work.
+    const caller = yield* readCallerOfRun(
+      { runtimeMode: "approval-required", interactionMode: "plan" },
+      { runtimeMode: "full-access", interactionMode: "default" },
+    );
+    expect(caller.limits).toEqual({ runtimeMode: "approval-required", interactionMode: "plan" });
   }),
 );

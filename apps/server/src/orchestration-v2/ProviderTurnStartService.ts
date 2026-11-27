@@ -54,6 +54,7 @@ import * as EventSink from "./EventSink.ts";
 import * as ContextHandoffService from "./ContextHandoffService.ts";
 import { canForkBusySourceNatively, isActiveRun } from "./CommandPolicy.ts";
 import { contextBoundaryOrdinal, isScheduledFreshRun } from "./contextBoundary.ts";
+import { effectiveRunModes } from "./DispatchModeLimit.ts";
 import {
   DEFAULT_HANDOFF_TOKEN_CAP,
   handoffTokenCapConfig,
@@ -930,9 +931,11 @@ export const layer: Layer.Layer<
       });
       const { isCurrentAttemptInStatus } = runControls;
 
+      // A run keeps the modes it was sent with, narrowed to the thread's current runtime mode.
+      const startedModes = effectiveRunModes(projection.thread, run);
       const resolvedPolicy = yield* runtimePolicy
         .resolve({
-          thread: projection.thread,
+          thread: { ...projection.thread, ...startedModes },
           modelSelection: run.modelSelection,
         })
         .pipe(Effect.result);
@@ -2012,10 +2015,7 @@ export const layer: Layer.Layer<
           : { nativeThreadId: runningProviderThread.nativeThreadRef.nativeId }),
         status: "running",
         startedAt: now,
-        startedModes: {
-          runtimeMode: projection.thread.runtimeMode,
-          interactionMode: projection.thread.interactionMode,
-        },
+        startedModes,
       };
       const runningRootNode: OrchestrationV2ExecutionNode = {
         ...rootNode,

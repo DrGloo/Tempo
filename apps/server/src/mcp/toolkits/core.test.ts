@@ -176,6 +176,7 @@ it.effect("an answered question reports already answered instead of not found", 
         Layer.provide(NodeCrypto.layer),
         Layer.provide(
           Layer.mock(ThreadManagement.ThreadManagementService)({
+            getThreadRecords: McpToolAccessTestkit.runsWithoutModes,
             getThreadShell: () => Effect.succeed(shell),
             getProjectThreadRecords: () =>
               Effect.succeed({
@@ -252,6 +253,7 @@ it.effect("a pending question read keeps option previews", () => {
         Layer.provide(NodeCrypto.layer),
         Layer.provide(
           Layer.mock(ThreadManagement.ThreadManagementService)({
+            getThreadRecords: McpToolAccessTestkit.runsWithoutModes,
             getThreadShell: () => Effect.succeed(shell),
             getProjectThreadRecords: () =>
               Effect.succeed({
@@ -397,6 +399,7 @@ it.effect("returns an HTML render reference that Codex and Claude tool rows both
         Layer.provide(FetchHttpClient.layer),
         Layer.provide(
           Layer.mock(ThreadManagement.ThreadManagementService)({
+            getThreadRecords: McpToolAccessTestkit.runsWithoutModes,
             getThreadShell: (id) =>
               Effect.succeed({
                 id,
@@ -593,6 +596,7 @@ it.effect("rejects an unknown organize target instead of archiving the calling t
         Layer.provide(NodeCrypto.layer),
         Layer.provide(
           Layer.mock(ThreadManagement.ThreadManagementService)({
+            getThreadRecords: McpToolAccessTestkit.runsWithoutModes,
             getThreadShell: (id) => Effect.succeed(McpToolAccessTestkit.liveThreadShell(id)),
             getProjectThreadRecords: ({ threadId: id }) =>
               Effect.succeed(
@@ -636,6 +640,7 @@ it.effect("tells an agent it cannot archive its own thread mid-turn, and archive
         Layer.provide(NodeCrypto.layer),
         Layer.provide(
           Layer.mock(ThreadManagement.ThreadManagementService)({
+            getThreadRecords: McpToolAccessTestkit.runsWithoutModes,
             getThreadShell: (id) => Effect.succeed(McpToolAccessTestkit.liveThreadShell(id)),
             getProjectThreadRecords: ({ threadId: id }) =>
               Effect.succeed(
@@ -674,6 +679,7 @@ it.effect("keeps unexpected handler defects private through the production regis
         Layer.provide(NodeCrypto.layer),
         Layer.provide(
           Layer.mock(ThreadManagement.ThreadManagementService)({
+            getThreadRecords: McpToolAccessTestkit.runsWithoutModes,
             getThreadShell: () => Effect.die(new Error("private-storage-path")),
           }),
         ),
@@ -792,6 +798,7 @@ it.effect("a client caller targets any thread within its ceiling and cannot act 
         Layer.provide(NodeCrypto.layer),
         Layer.provide(
           Layer.mock(ThreadManagement.ThreadManagementService)({
+            getThreadRecords: McpToolAccessTestkit.runsWithoutModes,
             getThreadShell: (id) =>
               Effect.succeed(McpToolAccessTestkit.liveThreadShell(id, { runtimeMode: "auto" })),
             getProjectThreadRecords: () =>
@@ -856,6 +863,7 @@ it.effect("an MCP pin lands above every existing pin, as a client pin does", () 
         Layer.provide(NodeCrypto.layer),
         Layer.provide(
           Layer.mock(ThreadManagement.ThreadManagementService)({
+            getThreadRecords: McpToolAccessTestkit.runsWithoutModes,
             getThreadShell: (id) =>
               Effect.succeed(McpToolAccessTestkit.liveThreadShell(id, { runtimeMode: "auto" })),
             getProjectThreadRecords: ({ threadId: id }) => {
@@ -981,6 +989,7 @@ it.effect("a read-only client reads threads and is refused every write before it
         Layer.provide(NodeCrypto.layer),
         Layer.provide(
           Layer.mock(ThreadManagement.ThreadManagementService)({
+            getThreadRecords: McpToolAccessTestkit.runsWithoutModes,
             getThreadShell: () =>
               Effect.succeed({
                 id: ThreadId.make("other-project-thread"),
@@ -1273,6 +1282,7 @@ it.effect.each(["tempo_thread_interrupt", "tempo_workflow_stop"])(
           Layer.provide(NodeCrypto.layer),
           Layer.provide(
             Layer.mock(ThreadManagement.ThreadManagementService)({
+              getThreadRecords: McpToolAccessTestkit.runsWithoutModes,
               getThreadShell: () =>
                 Effect.succeed({
                   projectId: "project-a",
@@ -1335,6 +1345,7 @@ it.effect(
           Layer.provide(NodeCrypto.layer),
           Layer.provide(
             Layer.mock(ThreadManagement.ThreadManagementService)({
+              getThreadRecords: McpToolAccessTestkit.runsWithoutModes,
               getThreadShell: (id) =>
                 Effect.succeed(McpToolAccessTestkit.liveThreadShell(id, { activeRunId: null })),
               awaitBackgroundTasks: ({ taskIds }) =>
@@ -1427,6 +1438,7 @@ it.effect("discovers workflow stop targets and requires orchestration capability
         Layer.provide(NodeCrypto.layer),
         Layer.provide(
           Layer.mock(ThreadManagement.ThreadManagementService)({
+            getThreadRecords: McpToolAccessTestkit.runsWithoutModes,
             getThreadShell: (id) => Effect.succeed(McpToolAccessTestkit.liveThreadShell(id)),
             getProjectThreadRecords: () =>
               Effect.succeed(McpToolAccessTestkit.idleThreadProjection(shell)),
@@ -1584,6 +1596,7 @@ it.effect.each([
         Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
         Layer.provide(
           Layer.mock(ThreadManagement.ThreadManagementService)({
+            getThreadRecords: McpToolAccessTestkit.runsWithoutModes,
             getThreadShell: (id) => Effect.succeed(McpToolAccessTestkit.liveThreadShell(id)),
             getProjectThreadRecords: () =>
               Effect.succeed({
@@ -1642,6 +1655,7 @@ it.effect(
           Layer.provide(NodeCrypto.layer),
           Layer.provide(
             Layer.mock(ThreadManagement.ThreadManagementService)({
+              getThreadRecords: McpToolAccessTestkit.runsWithoutModes,
               listProjectThreads: () => Effect.succeed([unsettled, settled]),
               getShellSnapshot: () => Effect.succeed({ threads: [unsettled, settled] } as never),
             }),

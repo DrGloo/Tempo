@@ -23,7 +23,7 @@ import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.t
 import * as McpHttpServer from "./McpHttpServer.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as McpToolAccess from "./McpToolAccess.ts";
-import { liveThreadShell } from "./McpToolAccess.testkit.ts";
+import { liveThreadShell, runsWithoutModes } from "./McpToolAccess.testkit.ts";
 
 const supervisedThreadId = ThreadId.make("thread:supervised");
 const planThreadId = ThreadId.make("thread:plan");
@@ -351,6 +351,7 @@ it.effect.each([
     Effect.provide(
       probeServer(
         Layer.mock(ThreadManagement.ThreadManagementService)({
+          getThreadRecords: runsWithoutModes,
           getThreadShell: (threadId) => Effect.succeed(shells.get(threadId) ?? null),
         }),
       ),
@@ -380,6 +381,7 @@ it.effect("refuses a change when the calling thread cannot be read", () =>
     Effect.provide(
       probeServer(
         Layer.mock(ThreadManagement.ThreadManagementService)({
+          getThreadRecords: runsWithoutModes,
           getThreadShell: (threadId) =>
             Effect.fail(new OrchestratorProjectionError({ threadId, cause: "unreadable" })),
         }),
@@ -425,6 +427,7 @@ const linkedProbeServer = McpHttpServer.toolkitRegistration(
   Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
   Layer.provideMerge(
     Layer.mock(ThreadManagement.ThreadManagementService)({
+      getThreadRecords: runsWithoutModes,
       getThreadShell: (threadId) => Effect.succeed(shells.get(threadId) ?? null),
     }),
   ),
