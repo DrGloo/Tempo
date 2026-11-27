@@ -182,6 +182,7 @@ import type {
 import { PendingApprovalCard } from "./PendingApprovalCard";
 import { ComposerErrorNotice } from "./ComposerErrorNotice";
 import { ManagedRuntimeModeNotice } from "./ManagedRuntimeModeNotice";
+import { RuntimeModeKeptNotice } from "./RuntimeModeKeptNotice";
 import { FreshSessionNotice } from "./FreshSessionNotice";
 import { AutoRoutingBlockedNotice } from "./AutoRoutingBlockedNotice";
 import type { ExistingThreadSettingsRouteParams } from "./ThreadSettingsSheet";
@@ -1792,7 +1793,10 @@ function ThreadDetailBody(
                     ) : null}
                     {props.canOperateThread ? (
                       <ManagedRuntimeModeNotice
-                        threadKey={selectedThreadKey}
+                        threadRef={{
+                          environmentId: props.selectedThread.environmentId,
+                          threadId: props.selectedThread.id,
+                        }}
                         threadRuntimeMode={props.selectedThread.runtimeMode}
                         supportedRuntimeModes={
                           props.serverConfig?.providers.find(
@@ -1804,6 +1808,11 @@ function ThreadDetailBody(
                         policy={props.serverConfig?.managedPolicy}
                       />
                     ) : null}
+                    <RuntimeModeKeptNotice
+                      detailRef={props.selectedThreadDetailRef}
+                      threadRuntimeMode={props.selectedThread.runtimeMode}
+                      onStopTurn={props.canOperateThread ? props.onStopThread : null}
+                    />
                     {composerError !== null ? (
                       <Animated.View
                         className="shrink-0"

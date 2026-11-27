@@ -18,6 +18,7 @@ import {
   deriveAvailableRevertTurnCounts,
   deriveThreadPendingBackgroundTasks,
   resolveProactiveTurnDiffAction,
+  resolveComposerRuntimeMode,
 } from "./ChatView.logic";
 import {
   isThreadEnvironmentLocked,
@@ -149,6 +150,28 @@ describe("deriveComposerSendState", () => {
     expect(state.trimmedPrompt).toBe("yoo  waddup");
     expect(state.expiredTerminalContextCount).toBe(1);
     expect(state.hasSendableContent).toBe(true);
+  });
+});
+
+describe("resolveComposerRuntimeMode", () => {
+  it("shows a started thread's own mode over a mode left in its draft", () => {
+    expect(
+      resolveComposerRuntimeMode({
+        serverThreadRuntimeMode: "full-access",
+        draftRuntimeMode: "approval-required",
+        defaultRuntimeMode: "approval-required",
+      }),
+    ).toBe("full-access");
+  });
+
+  it("shows a new thread's draft mode before the project default", () => {
+    expect(
+      resolveComposerRuntimeMode({
+        serverThreadRuntimeMode: null,
+        draftRuntimeMode: "approval-required",
+        defaultRuntimeMode: "full-access",
+      }),
+    ).toBe("approval-required");
   });
 });
 

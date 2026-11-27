@@ -1862,6 +1862,14 @@ export function createServerEnvironmentAtoms<R, E>(
       concurrency: configConcurrency,
     }),
     updateSettings,
+    // Queued behind this client's settings writes, so it reads what they saved; the config
+    // stream can still be behind an acknowledged write.
+    readSettings: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:read-settings",
+      tag: WS_METHODS.serverGetSettings,
+      scheduler: configScheduler,
+      concurrency: configConcurrency,
+    }),
     mutateProviderInstance: updateSettings,
     prepareAcpRegistryAgent: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:acp-registry:prepare",

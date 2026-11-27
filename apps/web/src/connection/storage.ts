@@ -43,12 +43,15 @@ import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
+import { toastManager } from "../components/ui/toast";
 import { m } from "../i18n/messages";
 import { projectFaviconCache } from "../assets/projectFaviconCache";
 import { browserThreadTriageOutboxStore } from "./threadTriageOutboxStore";
 
 const DATABASE_NAME = "tempo:connection-runtime";
 const DATABASE_VERSION = 5;
+// An open that a deleteDatabase or an upgrade in another tab holds up gets no event at all.
+const OPEN_TIMEOUT = "5 seconds";
 const CATALOG_STORE_NAME = "catalog";
 const SHELL_STORE_NAME = "shell";
 const THREAD_STORE_NAME = "thread";
@@ -158,6 +161,10 @@ const openDatabase = Effect.fn("web.connectionStorage.openDatabase")(function* (
     }
     try {
       const request = indexedDB.open(DATABASE_NAME, DATABASE_VERSION);
+      // An open given up on that succeeds later must not keep a connection that blocks other tabs.
+      const closeLateOpen = Effect.sync(() =>
+        request.addEventListener("success", () => request.result.close()),
+      );
       request.addEventListener("upgradeneeded", () => {
         if (!request.result.objectStoreNames.contains(CATALOG_STORE_NAME)) {
           request.result.createObjectStore(CATALOG_STORE_NAME);
@@ -188,10 +195,16 @@ const openDatabase = Effect.fn("web.connectionStorage.openDatabase")(function* (
       request.addEventListener("success", () => {
         resume(Effect.succeed(request.result));
       });
+      return closeLateOpen;
     } catch (cause) {
       resume(Effect.fail(catalogError("open", cause)));
     }
-  });
+  }).pipe(
+    Effect.timeoutOrElse({
+      duration: OPEN_TIMEOUT,
+      orElse: () => Effect.fail(catalogError("open", m(msg("IndexedDB did not open in time.")))),
+    }),
+  );
 });
 
 interface DatabaseHandle {
@@ -202,6 +215,8 @@ interface DatabaseHandle {
 const makeDatabaseHandle = Effect.fn("web.connectionStorage.makeDatabaseHandle")(function* () {
   const lock = yield* Semaphore.make(1);
   let current: IDBDatabase | null = null;
+  // Not retried: every later operation would wait out another timeout.
+  let openFailure: ConnectionTransientError | null = null;
   const forget = (database: IDBDatabase) => {
     if (current === database) current = null;
   };
@@ -211,7 +226,30 @@ const makeDatabaseHandle = Effect.fn("web.connectionStorage.makeDatabaseHandle")
       : lock.withPermits(1)(
           Effect.gen(function* () {
             if (current !== null) return current;
-            const opened = yield* openDatabase();
+            if (openFailure !== null) return yield* openFailure;
+            const opened = yield* openDatabase().pipe(
+              Effect.tapError((error) =>
+                Effect.andThen(
+                  Effect.sync(() => {
+                    openFailure = error;
+                    // Once per page load: the failure is kept, so no later operation opens again.
+                    toastManager.add({
+                      type: "warning",
+                      title: m(msg("Browser storage is unavailable")),
+                      description: m(
+                        msg(
+                          "Saved connections may not appear, and ones you add now are forgotten when the page reloads.",
+                        ),
+                      ),
+                    });
+                  }),
+                  Effect.logWarning(
+                    "Browser storage is unavailable, so connections and caches are not saved until the page reloads.",
+                    { error: error.detail },
+                  ),
+                ),
+              ),
+            );
             current = opened;
             opened.addEventListener("close", () => forget(opened));
             // Another tab upgrading the schema waits on this connection.
@@ -543,11 +581,27 @@ export function makeCatalogBackend(database: DatabaseHandle): CatalogBackend {
     };
   }
 
+  // Without a database the catalog lives in memory for this page load, so the client still
+  // connects, and a stored catalog it could not read is never overwritten.
+  const unlessUnopenable = <A>(
+    operation: Effect.Effect<A, ConnectionTransientError>,
+    inMemory: A,
+  ) =>
+    database.get.pipe(
+      Effect.matchEffect({ onFailure: () => Effect.succeed(inMemory), onSuccess: () => operation }),
+    );
   return {
-    read: readDatabaseValue(database, CATALOG_STORE_NAME, CATALOG_KEY).pipe(
-      Effect.map((value) => (typeof value === "string" ? value : null)),
+    read: unlessUnopenable(
+      readDatabaseValue(database, CATALOG_STORE_NAME, CATALOG_KEY).pipe(
+        Effect.map((value) => (typeof value === "string" ? value : null)),
+      ),
+      null,
     ),
-    write: (raw) => writeDatabaseValue(database, CATALOG_STORE_NAME, CATALOG_KEY, raw),
+    write: (raw) =>
+      unlessUnopenable(
+        writeDatabaseValue(database, CATALOG_STORE_NAME, CATALOG_KEY, raw),
+        undefined,
+      ),
     quarantine: (raw) =>
       writeDatabaseValue(database, CATALOG_STORE_NAME, `${CATALOG_KEY}:corrupt:${Date.now()}`, raw),
   };

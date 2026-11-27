@@ -141,33 +141,34 @@ function Picker(props: {
       ? (draft.modelSelectionByProvider[draft.activeProvider] ?? null)
       : null;
   });
-  const { onProviderModelSelectStable, modelPickerAuto } = useComposerSelection({
-    environmentId,
-    composerDraftTarget: draftTarget,
-    draftThread,
-    activeThread: props.thread,
-    activeRuntime: props.runtime,
-    activeProjectSettings: {
-      settings: {
-        newWorktreesStartFromOrigin: false,
-        defaultModelRouting: props.projectDefaultModelRouting ?? null,
+  const { onProviderModelSelectStable, modelPickerAuto, handleRuntimeModeChangeStable } =
+    useComposerSelection({
+      environmentId,
+      composerDraftTarget: draftTarget,
+      draftThread,
+      activeThread: props.thread,
+      activeRuntime: props.runtime,
+      activeProjectSettings: {
+        settings: {
+          newWorktreesStartFromOrigin: false,
+          defaultModelRouting: props.projectDefaultModelRouting ?? null,
+        },
       },
-    },
-    settings: DEFAULT_UNIFIED_SETTINGS,
-    providerStatuses: providers,
-    lockedProvider: null,
-    supportsProviderSwitchingViaHandoff: true,
-    multipleModelSelections: null,
-    runtimeMode: "full-access",
-    isLocalDraftThread: props.localDraft !== undefined,
-    autoModeSupported: props.autoModeSupported === undefined ? true : props.autoModeSupported,
-    autoRoutingBlocked: false,
-    composerModelPick,
-    canOverrideServerThreadEnvMode: false,
-    setPendingServerThreadEnvModeEntry: () => {},
-    setPendingServerThreadStartFromOriginByThreadId: () => {},
-    scheduleComposerFocus: () => {},
-  });
+      settings: DEFAULT_UNIFIED_SETTINGS,
+      providerStatuses: providers,
+      lockedProvider: null,
+      supportsProviderSwitchingViaHandoff: true,
+      multipleModelSelections: null,
+      runtimeMode: "full-access",
+      isLocalDraftThread: props.localDraft !== undefined,
+      autoModeSupported: props.autoModeSupported === undefined ? true : props.autoModeSupported,
+      autoRoutingBlocked: false,
+      composerModelPick,
+      canOverrideServerThreadEnvMode: false,
+      setPendingServerThreadEnvModeEntry: () => {},
+      setPendingServerThreadStartFromOriginByThreadId: () => {},
+      scheduleComposerFocus: () => {},
+    });
   return (
     <>
       <button
@@ -190,6 +191,9 @@ function Picker(props: {
         Open the picker
       </button>
       <output data-testid="auto-selected">{modelPickerAuto?.selected ? "Auto" : "manual"}</output>
+      <button type="button" onClick={() => handleRuntimeModeChangeStable("approval-required")}>
+        Pick Supervised
+      </button>
     </>
   );
 }
@@ -545,4 +549,41 @@ it("previews Auto for a manual thread only when its picker asks, under the compo
   expect(previewAutoLeadRoute).toHaveBeenCalledWith(
     expect.objectContaining({ runtimeMode: "full-access", interactionMode: "default" }),
   );
+});
+
+const runtimeModeCall = (threadId: ThreadId, runtimeMode: unknown) =>
+  expect.objectContaining({ input: expect.objectContaining({ threadId, runtimeMode }) });
+
+it("changes a started thread's permission mode on the server when the user picks it", async () => {
+  const { setModelSelection } = setup();
+  setModelSelection.mockResolvedValue(AsyncResult.success(undefined));
+  const thread = cursorThread("thread-pick-supervised");
+  await using _screen = await render(<Picker thread={thread} runtime={null} />);
+  await page.getByRole("button", { name: "Pick Supervised" }).click();
+
+  await vi.waitFor(() =>
+    expect(setModelSelection).toHaveBeenCalledWith(runtimeModeCall(thread.id, "approval-required")),
+  );
+  // A draft-only mode would show as the thread's while turns started elsewhere ran without it.
+  const draft = useComposerDraftStore
+    .getState()
+    .getComposerDraft(scopeThreadRef(environmentId, thread.id));
+  expect(draft?.runtimeMode ?? null).toBeNull();
+});
+
+it("keeps a new thread's permission mode in its draft until the thread is created", async () => {
+  const { setModelSelection } = setup();
+  const draftId = localDraft("draft-pick-supervised");
+  const thread = unstartedThread("thread-draft-pick-supervised");
+  await using _screen = await render(
+    <Picker thread={thread} runtime={null} localDraft={draftId} />,
+  );
+  await page.getByRole("button", { name: "Pick Supervised" }).click();
+
+  await vi.waitFor(() =>
+    expect(useComposerDraftStore.getState().getDraftSession(draftId)?.runtimeMode).toBe(
+      "approval-required",
+    ),
+  );
+  expect(setModelSelection).not.toHaveBeenCalled();
 });

@@ -106,3 +106,15 @@ export function primaryProjectScript(scripts: ReadonlyArray<ProjectScript>): Pro
   const regular = scripts.find((script) => !script.runOnWorktreeCreate && !script.runOnSettle);
   return regular ?? scripts.find((script) => !script.runOnSettle) ?? null;
 }
+
+/** A shared action is already in the list when an action has its command or, in any case, its name. */
+export function hasMatchingProjectScript(
+  scripts: ReadonlyArray<Pick<ProjectScript, "name" | "command">>,
+  candidate: Pick<ProjectScript, "name" | "command">,
+): boolean {
+  return scripts.some(
+    (script) =>
+      script.command === candidate.command ||
+      script.name.toLowerCase() === candidate.name.toLowerCase(),
+  );
+}
