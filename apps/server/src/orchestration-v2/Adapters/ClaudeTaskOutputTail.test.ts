@@ -48,6 +48,39 @@ describe("tailClaudeTaskOutput", () => {
     ).pipe(Effect.provide(NodeServices.layer)),
   );
 
+  it.effect.each([
+    { field: "session", sessionId: "../outside", taskId: TASK_ID },
+    { field: "task", sessionId: SESSION_ID, taskId: "../../outside/secret" },
+  ])("never reads a file outside the session for a $field id with path segments", (ids) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const { root, tasks } = yield* makeTaskFile;
+        // The files the crafted ids resolve to, outside the session's tasks directory.
+        const outsideFiles = [
+          path.join(root, "outside", "tasks", `${TASK_ID}.output`),
+          path.join(root, "-private-tmp-project", "outside", "secret.output"),
+        ];
+        for (const outsideFile of outsideFiles) {
+          yield* fileSystem.makeDirectory(path.dirname(outsideFile), { recursive: true });
+          yield* fileSystem.writeFileString(outsideFile, "leak");
+        }
+        yield* fileSystem.makeDirectory(tasks, { recursive: true });
+        const chunks: Array<string> = [];
+        const stop = yield* Deferred.make<void>();
+        yield* Deferred.succeed(stop, undefined);
+        yield* tailClaudeTaskOutput({
+          ...ids,
+          root,
+          stop,
+          onChunk: (chunk) => Effect.sync(() => chunks.push(chunk)),
+        });
+        assert.deepEqual(chunks, []);
+      }),
+    ).pipe(Effect.provide(NodeServices.layer)),
+  );
+
   it.effect("drops a split character when the file is truncated and rewritten", () =>
     Effect.scoped(
       Effect.gen(function* () {
