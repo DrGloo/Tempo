@@ -62,6 +62,7 @@ const agentVersion = process.env.TEMPO_ACP_AGENT_VERSION ?? "0.0.0";
 const geminiApiKey = process.env.GEMINI_API_KEY;
 const idleError = process.env.TEMPO_ACP_IDLE_ERROR;
 const emitTrackedToolCallKindThenHang = process.env.TEMPO_ACP_EMIT_TRACKED_TOOL_CALL_KIND_THEN_HANG;
+const trackedCommandField = process.env.TEMPO_ACP_TRACKED_COMMAND_FIELD ?? "command";
 const clientFsProbePath = process.env.TEMPO_ACP_CLIENT_FS_PROBE_PATH;
 const clientFsProbeLogPath = process.env.TEMPO_ACP_CLIENT_FS_PROBE_LOG_PATH;
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
@@ -1596,7 +1597,7 @@ const program = Effect.gen(function* () {
             title: "git status",
             kind: emitTrackedToolCallKindThenHang as AcpSchema.ToolKind,
             status: "pending",
-            rawInput: { command: "git status" },
+            rawInput: { [trackedCommandField]: "git status" },
           },
         });
         if (!failPrompt && promptCount !== failPromptOrdinal) return yield* Effect.never;

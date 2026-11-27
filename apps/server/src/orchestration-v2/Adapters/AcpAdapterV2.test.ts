@@ -103,6 +103,7 @@ import {
 } from "@drgloo/provider-acp/server/adapter";
 
 import { appendUserInputAttachmentPaths } from "../../provider/userInputAttachments.ts";
+import { normalizeAntigravityToolCall } from "../../provider/acp/AntigravityProtocol.ts";
 
 import { makeGrokAcpAdapterFlavor } from "@drgloo/provider-grok/testing";
 import {
@@ -7085,6 +7086,19 @@ describe("AcpAdapterV2", () => {
       requestKind: "other",
       granted: false,
     },
+    {
+      label: "shows Antigravity's CommandLine in an ID-only approval",
+      kind: "execute",
+      granted: true,
+      commandField: "CommandLine",
+    },
+    {
+      label: "shows Antigravity's CommandLine in a full approval",
+      kind: "execute",
+      granted: true,
+      commandField: "CommandLine",
+      fullRequest: true,
+    },
   ] as const)("$label", ({ kind, granted, ...testCase }) =>
     Effect.gen(function* () {
       const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -7097,7 +7111,12 @@ describe("AcpAdapterV2", () => {
       const makeRuntime = makeMockRuntime({
         childProcessSpawner,
         mockAgentPath,
-        environment: { TEMPO_ACP_EMIT_TRACKED_TOOL_CALL_KIND_THEN_HANG: kind },
+        environment: {
+          TEMPO_ACP_EMIT_TRACKED_TOOL_CALL_KIND_THEN_HANG: kind,
+          ...("commandField" in testCase
+            ? { TEMPO_ACP_TRACKED_COMMAND_FIELD: testCase.commandField }
+            : {}),
+        },
         wrapRuntime: (runtime) => ({
           ...runtime,
           handleRequestPermission: (handler) =>
@@ -7117,6 +7136,9 @@ describe("AcpAdapterV2", () => {
           driver: ACP_TEST_DRIVER,
           capabilities: AcpProviderCapabilitiesV2,
           interruptPromptOnCancel: true,
+          ...("commandField" in testCase
+            ? { normalizeToolCall: normalizeAntigravityToolCall }
+            : {}),
           makeRuntime: (input) =>
             Effect.sync(() => {
               runtimeInput = input;
@@ -7172,6 +7194,9 @@ describe("AcpAdapterV2", () => {
           toolCall: {
             toolCallId: "tracked-tool-call",
             ...("requestKind" in testCase ? { kind: testCase.requestKind } : {}),
+            ...("fullRequest" in testCase
+              ? { kind, title: "git status", rawInput: { CommandLine: "git status" } }
+              : {}),
           },
           options: [{ optionId: "allow-once", name: "Allow once", kind: "allow_once" }],
         },
