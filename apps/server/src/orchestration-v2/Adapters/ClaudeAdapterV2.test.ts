@@ -9868,6 +9868,126 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       ),
   );
 
+  it.effect(
+    "resumes and forks at the persisted message a per-block assistant uuid belongs to",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const configDir = yield* fileSystem.makeTempDirectoryScoped();
+        let forkBoundary: string | undefined;
+        const harness = yield* makeWakeHarnessWithOptions({
+          environment: { CLAUDE_CONFIG_DIR: configDir },
+          freshQueueOnReopen: true,
+          forkSession: ({ options }) =>
+            Effect.sync(() => {
+              forkBoundary = options.upToMessageId;
+              return { sessionId: "forked-session" };
+            }),
+          close: (sdkMessages) => Queue.shutdown(sdkMessages),
+        });
+        const persistedUuid = "e24a04a2-7981-436f-b48e-64e9b3777081";
+        // The SDK streams the [thinking, text] message's text block under this derived uuid.
+        const blockUuid = "e24a04a2-7981-436f-b48e-000000000001";
+        yield* fileSystem.makeDirectory(`${configDir}/projects/p`, { recursive: true });
+        yield* fileSystem.writeFileString(
+          `${configDir}/projects/p/${WAKE_NATIVE_SESSION}.jsonl`,
+          [
+            {
+              type: "assistant",
+              uuid: persistedUuid,
+              message: {
+                id: "msg_block",
+                content: [
+                  { type: "thinking", thinking: "Thinking." },
+                  { type: "text", text: "Delegating." },
+                ],
+              },
+            },
+            // A subagent message sharing the prefix lives only in its sidechain.
+            {
+              type: "assistant",
+              uuid: "e24a04a2-7981-436f-b48e-aaaaaaaaaaaa",
+              isSidechain: true,
+              message: { content: [{}, {}] },
+            },
+          ]
+            .map((entry) => JSON.stringify(entry))
+            .join("\n") + "\n",
+        );
+        const now = yield* DateTime.now;
+        yield* harness.runtime.startTurn(
+          makeClaudeTestTurnInput({
+            threadId: harness.threadId,
+            providerThread: harness.providerThread,
+            now,
+            attemptId: RunAttemptId.make("attempt-claude-block-cursor"),
+            text: "Continue.",
+            attachments: [],
+          }),
+        );
+        yield* Queue.offerAll(harness.sdkMessages, [
+          makeAssistantTextFrame({ uuid: blockUuid, text: "Delegating." }),
+          makeResultFrame({ uuid: "00000000-0000-4000-8000-000000000663", result: "Done." }),
+        ]);
+        yield* Queue.take(harness.terminalReceipts);
+        const providerTurn = lastProviderTurn(harness.events);
+
+        const rolledBack = yield* harness.runtime.rollbackThread({
+          providerThread: harness.providerThread,
+          target: {
+            type: "provider_turn",
+            checkpointId: CheckpointId.make("checkpoint-claude-block-cursor"),
+            appRunOrdinal: 1,
+            providerTurn,
+          },
+          providerThreadTurns: [
+            providerTurn,
+            { ...providerTurn, id: ProviderTurnId.make("provider-turn-block-next"), ordinal: 2 },
+          ],
+        });
+        assert.equal(rolledBack.providerThread.nativeConversationHeadRef?.nativeId, persistedUuid);
+
+        yield* harness.runtime.forkThread({
+          sourceProviderThread: harness.providerThread,
+          targetThreadId: ThreadId.make("forked-thread"),
+          providerTurnId: providerTurn.id,
+          sourceProviderTurns: [providerTurn],
+        });
+        assert.equal(forkBoundary, persistedUuid);
+
+        // A head pinned before this fix still names the derived uuid.
+        yield* harness.runtime.startTurn(
+          makeClaudeTestTurnInput({
+            threadId: harness.threadId,
+            providerThread: {
+              ...rolledBack.providerThread,
+              nativeConversationHeadRef: {
+                driver: ClaudeAdapterV2.CLAUDE_PROVIDER,
+                nativeId: blockUuid,
+                strength: "weak",
+              },
+            },
+            now,
+            attemptId: RunAttemptId.make("attempt-after-block-cursor-pin"),
+            text: "Continue after the retained turn.",
+            attachments: [],
+            providerTurnOrdinal: 2,
+            nativeThreadHasTurns: true,
+          }),
+        );
+        assert.equal(harness.getOpenedOptions()?.resumeSessionAt, persistedUuid);
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            IdAllocator.layer,
+            McpProviderSessions.layer,
+            NodeServices.layer,
+            NodeCrypto.layer,
+          ),
+        ),
+      ),
+  );
+
   it.effect("an interrupted turn after a rollback stops resuming at the rolled-back head", () =>
     Effect.gen(function* () {
       const harness = yield* makeWakeHarnessWithOptions({
