@@ -46,7 +46,16 @@ const state = vi.hoisted(() => ({
     id: ThreadId;
     lineage: { parentThreadId: ThreadId | null; sideChat?: boolean };
   }[],
-  requests: [] as { action: string; environmentId: string; input: { threadId?: string } }[],
+  requests: [] as {
+    action: string;
+    environmentId: string;
+    input: { threadId?: string; force?: boolean; cwd?: string };
+  }[],
+  worktreeChanges: [] as string[],
+  worktreeStatusFails: false,
+  worktreeIsRepo: true,
+  /** Why the server refuses a non-forced removal of a worktree with no listed changes. */
+  worktreeRefusal: null as string | null,
   localEffects: [] as string[],
   confirm: vi.fn<(message: string) => Promise<boolean>>(),
   toasts: [] as string[],
@@ -76,12 +85,39 @@ vi.mock("../state/session", () => ({
 vi.mock("../state/use-atom-command", () => ({
   useAtomCommand:
     (action: string) =>
-    async (request: { environmentId: string; input: { threadId?: string } }) => {
+    async (request: {
+      environmentId: string;
+      input: { threadId?: string; force?: boolean; cwd?: string };
+    }) => {
       state.requests.push({ action, ...request });
       const scope =
         action === "removeWorktree" ? AuthSourceControlWriteScope : AuthOrchestrationOperateScope;
       if (!state.scopes.get(request.environmentId)?.has(scope)) {
         return AsyncResult.failure(Cause.fail(new Error("Server denied the request")));
+      }
+      // Git refuses to remove a worktree with local changes unless forced.
+      if (action === "removeWorktree" && !request.input.force) {
+        if (state.worktreeChanges.length > 0) {
+          return AsyncResult.failure(Cause.fail(new Error("git worktree remove failed")));
+        }
+        if (state.worktreeRefusal !== null) {
+          return AsyncResult.failure(Cause.fail(new Error(state.worktreeRefusal)));
+        }
+      }
+      if (
+        action === "refreshStatus" &&
+        state.worktreeStatusFails &&
+        request.input.cwd === "/worktrees/thread"
+      ) {
+        return AsyncResult.failure(Cause.fail(new Error("git status failed")));
+      }
+      if (action === "refreshStatus") {
+        const isRepo = request.input.cwd !== "/worktrees/thread" || state.worktreeIsRepo;
+        return AsyncResult.success({
+          isRepo,
+          hasWorkingTreeChanges: isRepo && state.worktreeChanges.length > 0,
+          workingTree: { files: state.worktreeChanges.map((path) => ({ path })) },
+        });
       }
       state.afterRequest?.(action);
       return AsyncResult.success(undefined);
@@ -286,6 +322,10 @@ beforeEach(() => {
   state.localEffects = [];
   state.confirm.mockReset().mockResolvedValue(true);
   state.toasts = [];
+  state.worktreeChanges = [];
+  state.worktreeStatusFails = false;
+  state.worktreeIsRepo = true;
+  state.worktreeRefusal = null;
   state.afterRequest = undefined;
   state.sessionLookupFails = false;
   useRightPanelStore.setState(useRightPanelStore.getInitialState(), true);
@@ -456,6 +496,119 @@ describe("thread action permissions", () => {
       "removeWorktree",
       "refreshStatus",
     ]);
+    expect(
+      state.requests.find((request) => request.action === "removeWorktree")?.input,
+    ).not.toHaveProperty("force", true);
+  });
+
+  it.each([
+    { discard: true, forced: [false, true] },
+    { discard: false, forced: [false] },
+  ])(
+    "lists a worktree's local changes before forcing its removal (discard: $discard)",
+    async ({ discard, forced }) => {
+      state.scopes
+        .get(secondary)!
+        .add(AuthOrchestrationOperateScope)
+        .add(AuthSourceControlWriteScope);
+      state.threads[0]!.worktreePath = "/worktrees/thread";
+      state.worktreeChanges = ["tracked.txt", "nested/"];
+      state.confirm.mockResolvedValueOnce(true).mockResolvedValueOnce(discard);
+      expect((await useThreadActions().deleteThread(target))._tag).toBe("Success");
+      expect(state.confirm).toHaveBeenCalledTimes(2);
+      expect(state.confirm.mock.calls[1]![0]).toContain("tracked.txt\nnested/");
+      expect(
+        state.requests
+          .filter((request) => request.action === "removeWorktree")
+          .map((request) => request.input.force === true),
+      ).toEqual(forced);
+      expect(state.toasts).toEqual([]);
+    },
+  );
+
+  it("lists the first ten local changes and counts the rest", async () => {
+    state.scopes
+      .get(secondary)!
+      .add(AuthOrchestrationOperateScope)
+      .add(AuthSourceControlWriteScope);
+    state.threads[0]!.worktreePath = "/worktrees/thread";
+    state.worktreeChanges = Array.from({ length: 12 }, (_, index) => `file-${index}.txt`);
+    state.confirm.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    expect((await useThreadActions().deleteThread(target))._tag).toBe("Success");
+    const prompt = state.confirm.mock.calls[1]![0];
+    expect(prompt).toContain("file-9.txt\n…and 2 more");
+    expect(prompt).not.toContain("file-10.txt");
+  });
+
+  const forcedRemovals = () =>
+    state.requests
+      .filter((request) => request.action === "removeWorktree")
+      .map((request) => request.input.force === true);
+
+  it.each([
+    {
+      case: "a clean worktree with checked-out submodules",
+      refusal: "git worktree remove failed",
+      rootIsRepo: true,
+    },
+    {
+      case: "a task folder that kept a dirty checkout",
+      refusal: "Kept /worktrees/thread/api (git worktree remove failed).",
+      // The task folder's root is not a repository, so its own status lists nothing.
+      rootIsRepo: false,
+    },
+  ])(
+    "asks before forcing $case that Git refused without listing changes",
+    async ({ refusal, rootIsRepo }) => {
+      state.scopes
+        .get(secondary)!
+        .add(AuthOrchestrationOperateScope)
+        .add(AuthSourceControlWriteScope);
+      state.threads[0]!.worktreePath = "/worktrees/thread";
+      state.worktreeRefusal = refusal;
+      state.worktreeIsRepo = rootIsRepo;
+      state.confirm.mockResolvedValueOnce(true).mockResolvedValueOnce(true);
+      expect((await useThreadActions().deleteThread(target))._tag).toBe("Success");
+      expect(state.confirm).toHaveBeenCalledTimes(2);
+      const prompt = state.confirm.mock.calls[1]![0];
+      expect(prompt).toContain("Git would not remove this worktree without forcing it:");
+      expect(prompt).toContain(refusal);
+      expect(prompt).toContain("Uncommitted changes in it, its submodules");
+      expect(forcedRemovals()).toEqual([false, true]);
+      expect(state.toasts).toEqual([]);
+    },
+  );
+
+  it("keeps a worktree Git refuses to remove when its local changes cannot be read", async () => {
+    state.scopes
+      .get(secondary)!
+      .add(AuthOrchestrationOperateScope)
+      .add(AuthSourceControlWriteScope);
+    state.threads[0]!.worktreePath = "/worktrees/thread";
+    state.worktreeChanges = ["tracked.txt"];
+    state.worktreeStatusFails = true;
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect((await useThreadActions().deleteThread(target))._tag).toBe("Success");
+    } finally {
+      consoleError.mockRestore();
+    }
+    expect(state.confirm).toHaveBeenCalledOnce();
+    expect(forcedRemovals()).toEqual([false]);
+    expect(state.toasts).toContain("Failed to delete worktree");
+  });
+
+  it("keeps a refused worktree when the user declines to force it", async () => {
+    state.scopes
+      .get(secondary)!
+      .add(AuthOrchestrationOperateScope)
+      .add(AuthSourceControlWriteScope);
+    state.threads[0]!.worktreePath = "/worktrees/thread";
+    state.worktreeRefusal = "git worktree remove failed";
+    state.confirm.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    expect((await useThreadActions().deleteThread(target))._tag).toBe("Success");
+    expect(forcedRemovals()).toEqual([false]);
+    expect(state.toasts).toEqual([]);
   });
 
   it("clears the drafts of the side chats deleted with it", async () => {
