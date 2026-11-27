@@ -565,6 +565,15 @@ export interface ThreadManagementServiceShape {
   readonly streamDomainEvents: Orchestrator.OrchestratorV2["Service"]["streamDomainEvents"];
 }
 
+/**
+ * Reported each time a delegated-task stop finishes one task, so the effect worker can time out a
+ * stalled walk without cutting off a long one that is still making progress.
+ */
+export const DelegatedTasksStopProgress = Context.Reference<Effect.Effect<void>>(
+  "tempo/orchestration-v2/ThreadManagementService/DelegatedTasksStopProgress",
+  { defaultValue: () => Effect.void },
+);
+
 export class ThreadManagementService extends Context.Service<
   ThreadManagementService,
   ThreadManagementServiceShape
@@ -1832,9 +1841,14 @@ const make = Effect.gen(function* () {
     );
   };
 
-  const stopDelegatedTasks: ThreadManagementServiceShape["stopDelegatedTasks"] = Effect.fn(
-    "ThreadManagementService.stopDelegatedTasks",
-  )(function* (input) {
+  // One visited set for the whole walk: a task tree with a cycle would otherwise recurse forever.
+  const stopDelegatedTasksOf = Effect.fn("ThreadManagementService.stopDelegatedTasksOf")(function* (
+    input: Parameters<ThreadManagementServiceShape["stopDelegatedTasks"]>[0],
+    visitedThreadIds: Set<ThreadId>,
+  ): Effect.fn.Return<
+    void,
+    Orchestrator.OrchestratorV2Error | ThreadManagementProviderInstanceDisabledError
+  > {
     const { subagents } = yield* orchestrator.getThreadRecords(input.threadId, ["subagents"]);
     const failures: Array<
       Orchestrator.OrchestratorV2Error | ThreadManagementProviderInstanceDisabledError
@@ -1848,9 +1862,10 @@ const make = Effect.gen(function* () {
           : [],
       ),
     );
-    const stoppedChildThreadIds = new Set<ThreadId>();
+    const reportProgress = yield* DelegatedTasksStopProgress;
     for (const task of subagents) {
       if (task.origin !== "app_owned") continue;
+      yield* reportProgress;
       if (task.childThreadId === null) {
         // A task in a linked environment ends here; its follower then stops it there.
         // One with its result keeps it, but its thread there may run follow-up work.
@@ -1888,8 +1903,8 @@ const make = Effect.gen(function* () {
       }
       const threadId = task.childThreadId;
       // Follow-up tasks reuse a child thread; walk its subtree only once.
-      if (stoppedChildThreadIds.has(threadId)) continue;
-      stoppedChildThreadIds.add(threadId);
+      if (visitedThreadIds.has(threadId)) continue;
+      visitedThreadIds.add(threadId);
       yield* Effect.gen(function* () {
         let shouldStop = activeChildThreadIds.has(threadId);
         let hasAppOwnedChildren = true;
@@ -1917,7 +1932,10 @@ const make = Effect.gen(function* () {
           });
         }
         if (hasAppOwnedChildren) {
-          yield* stopDelegatedTasks({ threadId, commandId: input.commandId, reason: input.reason });
+          yield* stopDelegatedTasksOf(
+            { threadId, commandId: input.commandId, reason: input.reason },
+            visitedThreadIds,
+          );
         }
       }).pipe(
         Effect.catch((error) =>
@@ -1931,6 +1949,9 @@ const make = Effect.gen(function* () {
     }
     if (failures[0] !== undefined) return yield* failures[0];
   });
+
+  const stopDelegatedTasks: ThreadManagementServiceShape["stopDelegatedTasks"] = (input) =>
+    stopDelegatedTasksOf(input, new Set([input.threadId]));
 
   return ThreadManagementService.of({
     ensureLegacyTranscript,
