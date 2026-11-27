@@ -171,7 +171,11 @@ export function mcpAppContentSecurityPolicy(csp: McpAppCsp | undefined): string 
     domains === undefined || domains.length === 0 ? fallback : domains.join(" ");
   return [
     "default-src 'none'",
+<<<<<<< tempo
     // wasm-unsafe-eval lets MCP apps that compile WebAssembly start.
+=======
+    // Allows WebAssembly compilation, not JS eval.
+>>>>>>> upstream
     `script-src 'unsafe-inline' 'wasm-unsafe-eval' ${resources}`.trim(),
     `style-src 'unsafe-inline' ${resources}`.trim(),
     `img-src data: blob: ${resources}`.trim(),
