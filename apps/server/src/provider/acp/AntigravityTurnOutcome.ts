@@ -54,6 +54,9 @@ const QUOTA_EXHAUSTED = /\breason:QUOTA_EXHAUSTED\b/;
 // history, so every later prompt to that session fails the same way.
 const INVALID_THINKING_SIGNATURE =
   /\bmessages\.\d+\.content\.\d+(?:\.thinking\.signature: Field required|: Invalid `signature` in `thinking` block)/;
+// The runtime stores a failed context-summarization step and replays it on every later prompt to
+// that session, whatever first made it fail.
+const FAILED_CHECKPOINT = /\bcontext summarization: checkpoint step \d+ failed\b/;
 const RESET_TIMESTAMP = /\bquotaResetTimeStamp:([^\s\]]+)/;
 const RESET_DELAY = /\bquotaResetDelay:((?:\d+(?:\.\d+)?(?:ns|us|µs|μs|ms|h|m|s))+)(?=[\s\]])/;
 // google.rpc.RetryInfo, which plain rate limits carry instead of a quota reset.
@@ -196,21 +199,51 @@ function verificationErrorInfo(text: string) {
   return undefined;
 }
 
+type TurnFailure = {
+  readonly failure: OrchestrationV2ProviderFailure;
+  readonly threadDisposition: "reusable" | "broken";
+  readonly resumeWith?: string;
+};
+
+function errorStepText(step: LastStep | undefined): string | undefined {
+  return step?.type === ERROR_STEP_TYPE
+    ? new TextDecoder().decode(step.payload ?? new Uint8Array())
+    : undefined;
+}
+
+/** A failed checkpoint fails every later prompt; a quota failure keeps its reset time for recovery. */
+function failedCheckpointFailure(failure: OrchestrationV2ProviderFailure): TurnFailure {
+  return {
+    failure:
+      failure.class === "usage_limit"
+        ? failure
+        : makeProviderFailure({
+            class: "provider_error",
+            message:
+              "Antigravity could not summarize this conversation, so its saved session can no longer continue. The next message starts a fresh Antigravity session with this thread's context.",
+            code: "CHECKPOINT_FAILED",
+            retryable: true,
+          }),
+    threadDisposition: "broken",
+  };
+}
+
 function turnFailure(
   stopReason: EffectAcpSchema.StopReason,
   step: LastStep | undefined,
   now: DateTime.Utc | undefined,
-):
-  | {
-      readonly failure: OrchestrationV2ProviderFailure;
-      readonly threadDisposition: "reusable" | "broken";
-      readonly resumeWith?: string;
-    }
-  | undefined {
-  const errorText =
-    step?.type === ERROR_STEP_TYPE
-      ? new TextDecoder().decode(step.payload ?? new Uint8Array())
-      : undefined;
+): TurnFailure | undefined {
+  const failure = upstreamTurnFailure(stopReason, step, now);
+  if (failure === undefined || !FAILED_CHECKPOINT.test(errorStepText(step) ?? "")) return failure;
+  return failedCheckpointFailure(failure.failure);
+}
+
+function upstreamTurnFailure(
+  stopReason: EffectAcpSchema.StopReason,
+  step: LastStep | undefined,
+  now: DateTime.Utc | undefined,
+): TurnFailure | undefined {
+  const errorText = errorStepText(step);
   // The agent maps only the SDK's QUOTA_EXHAUSTED stop reason to `refusal`.
   if (errorText === undefined && stopReason !== "refusal") return undefined;
   const text = errorText ?? "";
