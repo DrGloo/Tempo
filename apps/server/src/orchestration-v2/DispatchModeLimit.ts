@@ -1,6 +1,7 @@
 import {
   isRuntimeModeAbove,
   type OrchestrationV2DomainEvent,
+  type OrchestrationV2Run,
   type ProviderInteractionMode,
   type RuntimeMode,
   type ThreadId,
@@ -27,6 +28,38 @@ export const DispatchModeLimit = Context.Reference<DispatchModeLimitValue | unde
   "tempo/orchestration-v2/DispatchModeLimit",
   { defaultValue: () => undefined },
 );
+
+/**
+ * The modes a run executes and acts in. Its runtime mode is the narrower of the one it was sent
+ * with and the thread's current one, so lowering the thread lowers every run at once and raising
+ * it never broadens a run sent before. Its interaction mode is the one it was sent with. Runs
+ * recorded without modes take the thread's.
+ */
+export const effectiveRunModes = (
+  thread: DispatchModes,
+  run: Pick<OrchestrationV2Run, "runtimeMode" | "interactionMode"> | undefined,
+): DispatchModes => {
+  const sentRuntimeMode = run?.runtimeMode ?? thread.runtimeMode;
+  return {
+    runtimeMode: isRuntimeModeAbove(sentRuntimeMode, thread.runtimeMode)
+      ? thread.runtimeMode
+      : sentRuntimeMode,
+    interactionMode: run?.interactionMode ?? thread.interactionMode,
+  };
+};
+
+/**
+ * The modes a run's agent acts with when it dispatches work: its run's effective modes, with
+ * plan from either side. Switching the thread to plan mid-turn stops its agent dispatching
+ * default-mode work, though its own turn keeps the mode it was sent with.
+ */
+export const effectiveCallerModes = (
+  thread: DispatchModes,
+  run: Pick<OrchestrationV2Run, "runtimeMode" | "interactionMode"> | undefined,
+): DispatchModes => {
+  const modes = effectiveRunModes(thread, run);
+  return thread.interactionMode === "plan" ? { ...modes, interactionMode: "plan" } : modes;
+};
 
 const interactionModeRank: Record<ProviderInteractionMode, number> = { plan: 0, default: 1 };
 

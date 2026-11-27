@@ -81,6 +81,7 @@ import {
   resolveProviderInstanceEnabled,
   resolveProjectProviderInstanceEnabled,
   type ProviderSessionId,
+  type ProviderThreadId,
   RunId,
   RuntimeMode,
   ThreadLinkedPullRequest,
@@ -182,8 +183,10 @@ import * as IdAllocator from "@drgloo/provider-core/server/IdAllocator";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import {
   DispatchModeLimit,
+  type DispatchModes,
   exceededDispatchModeLimit,
   narrowToCeiling,
+  effectiveRunModes,
   type RuntimeModeCeiling,
   runtimeModeCeilingRefusal,
   threadsStartingWork,
@@ -1158,6 +1161,73 @@ function queuedRunModelSelection(
     : run.modelSelection;
 }
 
+function threadModes(
+  thread: Pick<OrchestrationV2ThreadProjection["thread"], "runtimeMode" | "interactionMode">,
+): DispatchModes {
+  return { runtimeMode: thread.runtimeMode, interactionMode: thread.interactionMode };
+}
+
+/** Wakes that follow the conversation take the thread's modes, as they take its selection. */
+function queuedRunModes(
+  thread: Pick<OrchestrationV2ThreadProjection["thread"], "runtimeMode" | "interactionMode">,
+  run: OrchestrationV2Run,
+  followsCurrent: boolean,
+): DispatchModes {
+  return followsCurrent ? threadModes(thread) : effectiveRunModes(thread, run);
+}
+
+function sessionsWithoutRuntimeModeSwitch(
+  sessions: OrchestrationV2ThreadProjection["providerSessions"],
+): ReadonlyArray<ProviderSessionId> {
+  return sessions
+    .filter((session) => !session.capabilities.sessions.supportsRuntimeModeSwitchInSession)
+    .map((session) => session.id);
+}
+
+/** The latest run that started a turn on one of these provider threads. */
+function latestStartedRunOn(
+  runs: ReadonlyArray<OrchestrationV2Run>,
+  providerThreadIds: ReadonlySet<ProviderThreadId>,
+): OrchestrationV2Run | undefined {
+  let latest: OrchestrationV2Run | undefined;
+  for (const run of runs) {
+    if (run.providerThreadId === null || !providerThreadIds.has(run.providerThreadId)) continue;
+    if (run.startedAt === null && run.status !== "starting") continue;
+    if (latest === undefined || run.ordinal > latest.ordinal) latest = run;
+  }
+  return latest;
+}
+
+// A session that cannot switch modes keeps the runtime mode the latest turn on it started in, so
+// a turn that starts in another mode must restart it. That covers a thread mode change made while
+// a turn ran, which leaves the session open rather than end the turn.
+function sessionsOpenedInOtherRuntimeMode(
+  projection: Pick<
+    OrchestrationV2ThreadProjection,
+    "thread" | "runs" | "attempts" | "providerThreads" | "providerSessions"
+  >,
+  providerInstanceId: ProviderInstanceId,
+  runtimeMode: RuntimeMode,
+): ReadonlyArray<ProviderSessionId> {
+  const fixedModeSessionIds = sessionsWithoutRuntimeModeSwitch(
+    projection.providerSessions.filter(
+      (session) => session.providerInstanceId === providerInstanceId,
+    ),
+  );
+  return fixedModeSessionIds.filter((sessionId) => {
+    const providerThreadIds = new Set(
+      projection.providerThreads
+        .filter((providerThread) => providerThread.providerSessionId === sessionId)
+        .map((providerThread) => providerThread.id),
+    );
+    const opener = latestStartedRunOn(projection.runs, providerThreadIds);
+    const startedModes =
+      projection.attempts.find((attempt) => attempt.id === opener?.activeAttemptId)?.startedModes ??
+      effectiveRunModes(projection.thread, opener);
+    return startedModes.runtimeMode !== runtimeMode;
+  });
+}
+
 /** The selection the thread will be on once every queued run has started. */
 function queueTailModelSelection(
   projection: Pick<OrchestrationV2ThreadProjection, "thread" | "runs" | "messages">,
@@ -1649,6 +1719,7 @@ function sessionsReleasedByFreshContext(
 }
 
 const FRESH_CONTEXT_DETACH_REASON = "Started a fresh session.";
+const RUNTIME_MODE_DETACH_REASON = "Runtime mode changed.";
 
 function uniqueSessions(
   sessions: ReadonlyArray<OrchestrationV2ProviderSession>,
@@ -2692,9 +2763,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const queuedMessage = projection.messages.find(
         (candidate) => candidate.id === storedQueuedRun.userMessageId,
       );
+      const followsCurrent = followsCurrentConversation(queuedMessage);
       const modelSelection = queuedRunModelSelection(projection, storedQueuedRun);
+      const modes = queuedRunModes(projection.thread, storedQueuedRun, followsCurrent);
       const queuedRun = {
         ...storedQueuedRun,
+        ...modes,
         modelSelection,
         providerInstanceId: modelSelection.instanceId,
       };
@@ -2709,7 +2783,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         return;
       }
       // Waits without a hold: lowering the thread's mode starts the queue again.
-      if (isRuntimeModeAbove(projection.thread.runtimeMode, runtimeModeCeiling?.maxRuntimeMode)) {
+      if (isRuntimeModeAbove(modes.runtimeMode, runtimeModeCeiling?.maxRuntimeMode)) {
         return;
       }
       // Failed worktree creation would run queued work in the project checkout; wait for the user.
@@ -2849,7 +2923,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             }),
         ),
       );
-      const followsCurrent = followsCurrentConversation(queuedMessage);
       const freshContext = queuedRun.freshContext === true;
       // A scheduled fresh run is a side conversation, so it must not drop the fork's context.
       const supersededForkTransfer =
@@ -2940,10 +3013,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 ),
               )
           : null;
+      const runtimeModeRestartIds = new Set(
+        sessionsOpenedInOtherRuntimeMode(
+          projection,
+          queuedRun.providerInstanceId,
+          modes.runtimeMode,
+        ),
+      );
       const releasableSessions = uniqueSessions([
         ...projection.providerSessions.filter(
           (session) =>
-            switchPlan?.releaseProviderSessionIds.includes(session.id) &&
+            (switchPlan?.releaseProviderSessionIds.includes(session.id) ||
+              runtimeModeRestartIds.has(session.id)) &&
             session.status !== "stopped" &&
             session.status !== "error",
         ),
@@ -2958,11 +3039,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       // Nobody waits on a queued start to refuse it. A handoff runs in its own session, so a
       // busy one stays up; a restart resumes the busy session's native thread, so wait instead.
       // A fresh run resumes nothing, so it never waits.
-      if (
-        busySessionIds.size > 0 &&
-        !freshContext &&
-        switchPlan?.transition.type === "restart_and_resume"
-      ) {
+      const restartsBusySession =
+        switchPlan?.transition.type === "restart_and_resume" ||
+        Array.from(busySessionIds).some((id) => runtimeModeRestartIds.has(id));
+      if (busySessionIds.size > 0 && !freshContext && restartsBusySession) {
         yield* Effect.logInfo(
           "Holding the queue: the replaced provider session still runs background work",
           { threadId, runId: queuedRun.id, providerSessionIds: Array.from(busySessionIds) },
@@ -3148,7 +3228,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         storedCheckpointScope.cwd === projection.thread.worktreePath
           ? storedCheckpointScope.cwd
           : yield* runtimePolicy
-              .resolve({ thread: projection.thread, modelSelection: queuedRun.modelSelection })
+              .resolve({
+                thread: { ...projection.thread, ...modes },
+                modelSelection: queuedRun.modelSelection,
+              })
               .pipe(
                 Effect.map(
                   (resolvedRuntimePolicy) =>
@@ -3367,9 +3450,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               },
             ]
           : [];
-      const detachReason = freshContext
-        ? FRESH_CONTEXT_DETACH_REASON
-        : "Provider or model selection changed.";
+      const detachReason = (sessionId: ProviderSessionId) =>
+        freshContext
+          ? FRESH_CONTEXT_DETACH_REASON
+          : switchPlan?.releaseProviderSessionIds.includes(sessionId) === true
+            ? "Provider or model selection changed."
+            : RUNTIME_MODE_DETACH_REASON;
       yield* writeSystemEvents(
         [
           ...(selectionChanged
@@ -3480,7 +3566,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             payload: {
               providerSessionId: session.id,
               detachedAt: now,
-              reason: detachReason,
+              reason: detachReason(session.id),
             },
           })),
           ...executionIdentityEvents,
@@ -3522,7 +3608,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             request: {
               type: "provider-session.detach" as const,
               providerSessionId: session.id,
-              detail: detachReason,
+              detail: detachReason(session.id),
             },
           })),
           {
@@ -4976,11 +5062,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             command.worktreePath !== thread.worktreePath
           ? (providerContext?.providerSessions ?? []).map((session) => session.id)
           : command.type === "thread.runtime-mode.set"
-            ? (providerContext?.providerSessions ?? [])
-                .filter(
-                  (session) => !session.capabilities.sessions.supportsRuntimeModeSwitchInSession,
-                )
-                .map((session) => session.id)
+            ? sessionsWithoutRuntimeModeSwitch(providerContext?.providerSessions ?? [])
             : (providerSwitchPlan?.releaseProviderSessionIds ?? []),
     );
     const liveSessions = (providerContext?.providerSessions ?? []).filter(
@@ -6218,6 +6300,44 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     },
   );
 
+  // A queued run keeps the interaction mode it was sent with, which can be above the thread's now.
+  const refuseQueuedRunsAboveDispatchModeLimit = Effect.fn(
+    "orchestrationV2.dispatch.refuseQueuedRunsAboveModeLimit",
+  )(function* (
+    command: Extract<
+      OrchestrationV2ServerCommand,
+      { readonly type: "queued-run.edit" | "queued-run.start" | "queue.resume" }
+    >,
+    thread: DispatchModes,
+  ) {
+    const threadId = command.threadId;
+    const readRecords = (
+      fields: ReadonlyArray<"runs" | "messages">,
+      filter: ProjectionRecordFilter,
+    ) =>
+      projectionStore
+        .getThreadRecords(threadId, fields, filter)
+        .pipe(Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause })));
+    // Starting one queued run or resuming the queue releases every queued run.
+    const { runs } = yield* readRecords(
+      ["runs"],
+      command.type === "queued-run.edit"
+        ? { runIds: [command.runId], runStatuses: ["queued"] }
+        : { runStatuses: ["queued"] },
+    );
+    const { messages } = yield* readRecords(["messages"], {
+      messageIds: runs.map((run) => run.userMessageId),
+    });
+    for (const run of queuedRunsInDeliveryOrder({ runs, messages })) {
+      const message = messages.find((candidate) => candidate.id === run.userMessageId);
+      yield* refuseAboveDispatchModeLimit(
+        command,
+        threadId,
+        queuedRunModes(thread, run, followsCurrentConversation(message)),
+      );
+    }
+  });
+
   const refuseAboveRuntimeModeCeiling = Effect.fn(
     "orchestrationV2.dispatch.refuseAboveRuntimeModeCeiling",
   )(function* (
@@ -6970,8 +7090,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const requiresProviderThreadHandoff =
       (providerInstanceChanged && !canResumeAcrossInstances) ||
       selectionTransition?.type === "create_with_handoff";
+    // The restarted turn takes the thread's modes, which can differ from the ones the run was sent with.
+    const sessionKeepsOtherRuntimeMode = sessionsOpenedInOtherRuntimeMode(
+      input.projection,
+      targetRun.providerInstanceId,
+      input.projection.thread.runtimeMode,
+    ).includes(providerSessionId);
     const requiresProviderSessionRestart =
-      canResumeAcrossInstances || selectionTransition?.type === "restart_session";
+      canResumeAcrossInstances ||
+      selectionTransition?.type === "restart_session" ||
+      sessionKeepsOtherRuntimeMode;
     if (requiresProviderThreadHandoff) {
       const targetAdapter = yield* providerAdapters.get(input.modelSelection.instanceId).pipe(
         Effect.mapError(
@@ -7159,6 +7287,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ...targetRun,
       providerInstanceId: input.modelSelection.instanceId,
       modelSelection: input.modelSelection,
+      // The restarting send's modes, like its selection, replace those the run was sent with.
+      ...threadModes(input.projection.thread),
       providerThreadId: restartProviderThread.id,
       rootNodeId: nextRootNodeId,
       activeAttemptId: nextAttemptId,
@@ -8622,6 +8752,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ordinal,
         providerInstanceId: modelSelection.instanceId,
         modelSelection,
+        ...threadModes(projection.thread),
         providerThreadId: queuedProviderThread.id,
         userMessageId: command.messageId,
         rootNodeId,
@@ -8931,16 +9062,63 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       isProviderSwitch &&
       activeProviderThread.nativeThreadRef !== null &&
       providerSwitchPlan?.transition.type === "restart_and_resume";
+    // A queued run that kept the modes it was sent with can leave its session in another one.
+    const runtimeModeRestartIds = sessionsOpenedInOtherRuntimeMode(
+      projection,
+      modelSelection.instanceId,
+      projection.thread.runtimeMode,
+    );
     const releasableSessions = uniqueSessions([
       ...projection.providerSessions.filter(
         (session) =>
-          providerSwitchPlan?.releaseProviderSessionIds.includes(session.id) &&
+          (providerSwitchPlan?.releaseProviderSessionIds.includes(session.id) ||
+            runtimeModeRestartIds.includes(session.id)) &&
           session.status !== "stopped" &&
           session.status !== "error",
       ),
       ...(freshContext ? sessionsReleasedByFreshContext(projection, activeProviderThread) : []),
     ]);
     const sessionsToDetach: Array<OrchestrationV2ProviderSession> = [];
+    const sessionDetachReason = (sessionId: ProviderSessionId) =>
+      runtimeModeRestartIds.includes(sessionId)
+        ? RUNTIME_MODE_DETACH_REASON
+        : freshContext
+          ? FRESH_CONTEXT_DETACH_REASON
+          : canResumeAcrossInstances
+            ? "Provider account changed; continuing the native thread."
+            : "Provider or model selection changed.";
+    const emitSessionDetaches = Effect.fn("Orchestrator.detachDispatchSessions")(function* (
+      keptProviderSessionId?: ProviderSessionId,
+    ) {
+      for (const session of sessionsToDetach) {
+        const reason = sessionDetachReason(session.id);
+        if (session.id === keptProviderSessionId && reason !== RUNTIME_MODE_DETACH_REASON) continue;
+        yield* emit(
+          events,
+          command,
+        )({
+          type: "provider-session.detached",
+          threadId: command.threadId,
+          driver: session.driver,
+          providerInstanceId: session.providerInstanceId,
+          occurredAt: now,
+          payload: { providerSessionId: session.id, detachedAt: now, reason },
+        });
+        yield* Ref.update(effects, (existing) => [
+          ...existing,
+          {
+            id: `effect:${command.commandId}:provider-session.detach:${session.id}`,
+            commandId: command.commandId,
+            threadId: command.threadId,
+            request: {
+              type: "provider-session.detach",
+              providerSessionId: session.id,
+              detail: reason,
+            },
+          } satisfies PendingOrchestrationEffectV2,
+        ]);
+      }
+    });
     for (const detaching of releasableSessions) {
       if (yield* sessionHasBackgroundWork(detaching, projection.providerThreads)) {
         // A schedule has nobody to wait or press Stop; like a queued fresh start, leave it running.
@@ -8950,7 +9128,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           commandType: command.type,
           cause: freshContext
             ? "The current session is still running background agents or commands, and a fresh session would end them. Wait for them to finish, or press Stop, then send the message again."
-            : "The previous provider is still running background agents or commands, and switching would end them. Wait for them to finish, or press Stop, then send the message again.",
+            : "The current provider session is still running background agents or commands, and replacing it would end them. Wait for them to finish, or press Stop, then send the message again.",
         });
       }
       sessionsToDetach.push(detaching);
@@ -9065,6 +9243,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ordinal,
         providerInstanceId: modelSelection.instanceId,
         modelSelection,
+        ...threadModes(projection.thread),
         providerThreadId,
         userMessageId: command.messageId,
         rootNodeId,
@@ -9309,34 +9488,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           payload: preparationTurnItem,
         });
       }
-      for (const session of sessionsToDetach) {
-        if (session.id === providerSessionId) continue;
-        yield* emitEvent({
-          type: "provider-session.detached",
-          threadId: command.threadId,
-          driver: session.driver,
-          providerInstanceId: session.providerInstanceId,
-          occurredAt: now,
-          payload: {
-            providerSessionId: session.id,
-            detachedAt: now,
-            reason: FRESH_CONTEXT_DETACH_REASON,
-          },
-        });
-        yield* Ref.update(effects, (existing) => [
-          ...existing,
-          {
-            id: `effect:${command.commandId}:provider-session.detach:${session.id}`,
-            commandId: command.commandId,
-            threadId: command.threadId,
-            request: {
-              type: "provider-session.detach",
-              providerSessionId: session.id,
-              detail: FRESH_CONTEXT_DETACH_REASON,
-            },
-          } satisfies PendingOrchestrationEffectV2,
-        ]);
-      }
+      yield* emitSessionDetaches(providerSessionId);
       const pendingEffect = {
         id: `effect:${command.commandId}:provider-turn.start:${runId}`,
         commandId: command.commandId,
@@ -9887,6 +10039,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ordinal,
       providerInstanceId: modelSelection.instanceId,
       modelSelection,
+      ...threadModes(projection.thread),
       providerThreadId: providerThread.id,
       userMessageId: command.messageId,
       rootNodeId,
@@ -10353,36 +10506,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
     }
 
-    const detachDetail = canResumeAcrossInstances
-      ? "Provider account changed; continuing the native thread."
-      : "Provider or model selection changed.";
-    for (const session of sessionsToDetach) {
-      yield* emitEvent({
-        type: "provider-session.detached",
-        threadId: command.threadId,
-        driver: session.driver,
-        providerInstanceId: session.providerInstanceId,
-        occurredAt: now,
-        payload: {
-          providerSessionId: session.id,
-          detachedAt: now,
-          reason: detachDetail,
-        },
-      });
-      yield* Ref.update(effects, (existing) => [
-        ...existing,
-        {
-          id: `effect:${command.commandId}:provider-session.detach:${session.id}`,
-          commandId: command.commandId,
-          threadId: command.threadId,
-          request: {
-            type: "provider-session.detach",
-            providerSessionId: session.id,
-            detail: detachDetail,
-          },
-        } satisfies PendingOrchestrationEffectV2,
-      ]);
-    }
+    yield* emitSessionDetaches();
     const pendingEffect = {
       id: `effect:${command.commandId}:provider-turn.start:${runId}`,
       commandId: command.commandId,
@@ -17069,6 +17193,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         .getThreadShell(threadId)
         .pipe(Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause })));
       if (shell !== null) yield* refuseAboveDispatchModeLimit(command, threadId, shell);
+      if (
+        shell !== null &&
+        (command.type === "queued-run.edit" ||
+          command.type === "queued-run.start" ||
+          command.type === "queue.resume")
+      ) {
+        yield* refuseQueuedRunsAboveDispatchModeLimit(command, shell);
+      }
     }
 
     // The run-end release can lag behind a new send; start the queue first so the send waits behind it.
