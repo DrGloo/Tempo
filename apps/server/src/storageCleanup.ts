@@ -33,6 +33,7 @@ import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
+import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
@@ -44,6 +45,8 @@ import { parse as parseYaml } from "yaml";
 
 import * as ServerConfig from "./config.ts";
 import * as GitManager from "./git/GitManager.ts";
+import { cursorOriginLookupUnavailable } from "./sourceControl/cursorOriginLookup.ts";
+import { sourceControlDefinitions } from "./sourceControl/sourceControlDefinitions.ts";
 import * as GitWorkflowService from "./git/GitWorkflowService.ts";
 import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
 import { scratchFolderRoot } from "./project/ManagedProjectFolders.ts";
@@ -1804,7 +1807,18 @@ const make = Effect.gen(function* () {
               refreshed.set(defaultRef, refresh);
               refreshedDefaultRefs.set(repositoryCwd, refreshed);
             }
-            yield* refresh;
+            if (Exit.isFailure(refresh)) {
+              if (Cause.hasInterruptsOnly(refresh.cause)) {
+                return yield* Effect.interrupt;
+              }
+              const failure = Option.getOrUndefined(Cause.findErrorOption(refresh.cause));
+              // Auth failures leave the default ref stale; keep the worktree instead of failing
+              // the sweep. Other errors keep their specific cleanupFailureReason via Effect.catch.
+              if (failure !== undefined && failure.reason === "authentication_failed") {
+                return keep("could not refresh the default branch (authentication failed)");
+              }
+              return yield* Effect.failCause(refresh.cause);
+            }
           }
           const base = yield* git.resolveCommit({
             cwd: worktreePath,
@@ -1833,7 +1847,33 @@ const make = Effect.gen(function* () {
             eligible = true;
             removalReason = "work is on the default branch";
           }
-          if (!eligible && remote !== null && settings.worktreeOnMerge && thread.branch !== null) {
+          const originProvider =
+            project !== undefined &&
+            "repositoryIdentity" in project &&
+            project.repositoryIdentity?.provider !== undefined
+              ? project.repositoryIdentity.provider
+              : yield* Effect.gen(function* () {
+                  // Deleted threads only keep workspaceRoot; read the remote host from that checkout.
+                  const repositoryCwd = path.resolve(project?.workspaceRoot ?? worktreePath);
+                  const remote = yield* git
+                    .resolvePrimaryRemoteName(repositoryCwd)
+                    .pipe(Effect.orElseSucceed(() => null));
+                  if (remote === null) return undefined;
+                  const remoteUrl = yield* git
+                    .readConfigValue(repositoryCwd, `remote.${remote}.url`)
+                    .pipe(Effect.orElseSucceed(() => null));
+                  return remoteUrl === null
+                    ? undefined
+                    : sourceControlDefinitions.recognizeRemote(remoteUrl)?.kind;
+                });
+          const originLookupUnavailable = yield* cursorOriginLookupUnavailable(originProvider);
+          if (
+            !eligible &&
+            remote !== null &&
+            settings.worktreeOnMerge &&
+            thread.branch !== null &&
+            !originLookupUnavailable
+          ) {
             const pullRequest = yield* gitManager.branchPullRequest(
               { cwd: worktreePath, branch: thread.branch },
               { refresh: true, includeHeadRepository: true },
@@ -1848,7 +1888,7 @@ const make = Effect.gen(function* () {
           }
           // Squash and rebase merges leave a subagent's commits off the default branch, so
           // its work counts as shipped when a parent's merged pull request head contains it.
-          if (!eligible && subagentFinished && remote !== null) {
+          if (!eligible && subagentFinished && remote !== null && !originLookupUnavailable) {
             const seen = new Set<string>([thread.id]);
             let child: Pick<OrchestrationV2ThreadShell, "lineage"> = thread;
             while (!eligible && child.lineage.relationshipToParent === "subagent") {

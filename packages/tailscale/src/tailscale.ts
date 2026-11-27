@@ -5,6 +5,7 @@ import { isLocalLoopbackHost, normalizeHostname } from "@drgloo/shared/hostClass
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
@@ -241,10 +242,19 @@ export const parseTailscaleStatus = (
     }),
   );
 
+const isMissingTailscaleBinary = (error: TailscaleCommandSpawnError) =>
+  PlatformError.isPlatformError(error.cause) && error.cause.reason._tag === "NotFound";
+
+const missingTailscaleBinary = Symbol("missingTailscaleBinary");
+
 const readTailscaleOutput = Effect.fn("tailscale.readTailscaleOutput")(function* (
   subcommand: "status" | "serve" | "debug",
   args: readonly string[],
-) {
+): Effect.fn.Return<
+  { readonly stdout: string } | { readonly missing: TailscaleCommandSpawnError },
+  TailscaleCommandError,
+  ChildProcessSpawner.ChildProcessSpawner
+> {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const hostPlatform = yield* HostProcess.Platform;
   const executable = tailscaleCommandForPlatform(hostPlatform);
@@ -257,7 +267,7 @@ const readTailscaleOutput = Effect.fn("tailscale.readTailscaleOutput")(function*
     forceKillAfter: TAILSCALE_KILL_GRACE,
   });
   return yield* Effect.gen(function* () {
-    const child = yield* spawner.spawn(command).pipe(
+    const spawned = yield* spawner.spawn(command).pipe(
       Effect.mapError((cause) => new TailscaleCommandSpawnError({ ...commandContext, cause })),
       // Spawning can also fail as a defect rather than a typed error - a
       // non-directory entry on PATH makes node throw ENOTDIR synchronously.
@@ -265,7 +275,16 @@ const readTailscaleOutput = Effect.fn("tailscale.readTailscaleOutput")(function*
       Effect.catchDefect((cause) =>
         Effect.fail(new TailscaleCommandSpawnError({ ...commandContext, cause })),
       ),
+      // Status is read on every client connect. A machine without the CLI is an
+      // ordinary absence: succeed here so the span stays clean, and fail outside
+      // it so callers still see the spawn error.
+      Effect.catchIf(
+        (error) => subcommand === "status" && isMissingTailscaleBinary(error),
+        (error) => Effect.succeed({ [missingTailscaleBinary]: error }),
+      ),
     );
+    if (missingTailscaleBinary in spawned) return { missing: spawned[missingTailscaleBinary] };
+    const child = spawned;
     const [stdout, stderr, exitCode] = yield* Effect.all(
       [
         collectStdout(child.stdout),
@@ -287,7 +306,7 @@ const readTailscaleOutput = Effect.fn("tailscale.readTailscaleOutput")(function*
           : {}),
       });
     }
-    return stdout;
+    return { stdout } as const;
   }).pipe(
     Effect.scoped,
     Effect.timeout(TAILSCALE_STATUS_TIMEOUT),
@@ -304,8 +323,15 @@ const readTailscaleOutput = Effect.fn("tailscale.readTailscaleOutput")(function*
   );
 });
 
+const tailscaleStdout = (
+  result: { readonly stdout: string } | { readonly missing: TailscaleCommandSpawnError },
+) => ("missing" in result ? Effect.fail(result.missing) : Effect.succeed(result.stdout));
+
 export const readTailscaleStatus = readTailscaleOutput("status", ["status", "--json"]).pipe(
-  Effect.flatMap(parseTailscaleStatus),
+  Effect.flatMap(
+    (result): Effect.Effect<TailscaleStatus, TailscaleCommandError | TailscaleStatusParseError> =>
+      "missing" in result ? Effect.fail(result.missing) : parseTailscaleStatus(result.stdout),
+  ),
 );
 
 const TailscaleExitNodeJson = Schema.Struct({
@@ -375,6 +401,7 @@ export const parseTailscaleSshEnabled = (
   );
 
 export const readTailscaleSshEnabled = readTailscaleOutput("debug", ["debug", "prefs"]).pipe(
+  Effect.flatMap(tailscaleStdout),
   Effect.flatMap(parseTailscaleSshEnabled),
 );
 
@@ -674,6 +701,7 @@ export const readTailscaleServeRoutesTo = (target: {
   readonly port: number;
 }) =>
   readTailscaleOutput("serve", ["serve", "status", "--json"]).pipe(
+    Effect.flatMap(tailscaleStdout),
     Effect.flatMap((status) => {
       const routes = parseTailscaleServeRoutesTo(status, target);
       return routes === undefined
@@ -728,6 +756,7 @@ const readTailscaleServeRootHolders = (
   target: { readonly host: string; readonly port: number },
 ) =>
   readTailscaleOutput("serve", ["serve", "status", "--json"]).pipe(
+    Effect.flatMap(tailscaleStdout),
     Effect.flatMap((status) => {
       const holders = parseTailscaleServeRootHolders(status, servePort, target);
       return holders === undefined

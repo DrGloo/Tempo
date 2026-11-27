@@ -178,8 +178,34 @@ const makeHarness = Effect.fn("makePullRequestsToolkitHarness")(function* (
       yield* Ref.update(commands, (recorded) => [...recorded, command]);
       return { sequence: 1, storedEvents: [] };
     });
+  const watches = yield* Ref.make<
+    ReadonlyArray<{
+      readonly threadId: ThreadId;
+      readonly url: string | undefined;
+      readonly watching: boolean;
+    }>
+  >([]);
   const layerDependencies = Layer.mergeAll(
-    Layer.mock(PullRequestWatchService.PullRequestWatchService)({}),
+    Layer.mock(PullRequestWatchService.PullRequestWatchService)({
+      setWatching: (input) =>
+        Ref.update(watches, (recorded) => [
+          ...recorded,
+          {
+            threadId: input.threadId,
+            url: input.target.url,
+            watching: input.watching,
+          },
+        ]).pipe(
+          Effect.as({
+            host: "github.com",
+            repository: "drgloo/tempo",
+            number: 11,
+            url: input.target.url ?? "https://github.com/drgloo/tempo/pull/11",
+            watching: input.watching,
+            wasWatching: !input.watching,
+          }),
+        ),
+    }),
     Layer.mock(ProjectService.ProjectService)({
       getShell: () => Effect.succeed(Option.fromNullishOr(project)),
       listShells: () => Effect.succeed(options.projects ?? (project ? [project] : [])),
@@ -236,7 +262,7 @@ const makeHarness = Effect.fn("makePullRequestsToolkitHarness")(function* (
       Effect.provideService(McpInvocationContext.McpInvocationContext, invocation(capabilities)),
       Effect.provide(layerDependencies),
     );
-  return { commands, guideRequests, call };
+  return { commands, guideRequests, watches, call };
 });
 
 describe("pull request toolkit handlers", () => {
@@ -416,6 +442,10 @@ describe("pull request toolkit handlers", () => {
       expect(yield* Ref.get(harness.commands)).toMatchObject([
         { type: "thread.pull-request.link", number: 123, url: supplied },
       ]);
+
+      const aliased = "https://scm.example.test/tfs/Collection/Project/_git/Repo/pullrequest/99";
+      const fromAlias = yield* harness.call("link_pull_request", { pullRequestUrl: aliased });
+      expect(fromAlias).toMatchObject({ number: 99, url: aliased, alreadyLinked: false });
     }),
   );
 
@@ -448,9 +478,11 @@ describe("pull request toolkit handlers", () => {
   it.effect("unlinks a linked pull request and reports a missing one as wasLinked=false", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness({
-        thread: makeThread([makeLink(5)]),
+        thread: makeThread([makeLink(5), makeLink(8)]),
         reject: (command) =>
-          command.type === "thread.pull-request.unlink" && command.number !== 5
+          command.type === "thread.pull-request.unlink" &&
+          command.number !== 5 &&
+          command.number !== 8
             ? "not linked"
             : null,
       });
@@ -468,8 +500,42 @@ describe("pull request toolkit handlers", () => {
         url: "https://github.com/drgloo/tempo/pull/9",
       });
       expect(missing.wasLinked).toBe(false);
+      const fromAlias = yield* harness.call("unlink_pull_request", {
+        pullRequestUrl: "https://github.com/drgloo/tempo/pull/8",
+      });
+      expect(fromAlias).toMatchObject({ number: 8, wasLinked: true });
       expect(yield* Ref.get(harness.commands)).toMatchObject([
         { type: "thread.pull-request.unlink", number: 5 },
+        { type: "thread.pull-request.unlink", number: 8 },
+      ]);
+    }),
+  );
+
+  it.effect("prefers url over pullRequestUrl when both name a pull request", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness();
+      const result = yield* harness.call("link_pull_request", {
+        url: "https://github.com/drgloo/tempo/pull/10",
+        pullRequestUrl: "https://github.com/drgloo/tempo/pull/99",
+      });
+      expect(result).toMatchObject({ number: 10, url: "https://github.com/drgloo/tempo/pull/10" });
+      expect(yield* Ref.get(harness.commands)).toMatchObject([
+        { type: "thread.pull-request.link", number: 10 },
+      ]);
+    }),
+  );
+
+  it.effect("watches and unwatches a pull request named by pullRequestUrl", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness();
+      const url = "https://github.com/drgloo/tempo/pull/11";
+      const watched = yield* harness.call("watch_pull_request", { pullRequestUrl: url });
+      expect(watched).toMatchObject({ number: 11, watching: true, url });
+      const unwatched = yield* harness.call("unwatch_pull_request", { pullRequestUrl: url });
+      expect(unwatched).toMatchObject({ number: 11, watching: false, url });
+      expect(yield* Ref.get(harness.watches)).toEqual([
+        { threadId: THREAD_ID, url, watching: true },
+        { threadId: THREAD_ID, url, watching: false },
       ]);
     }),
   );
