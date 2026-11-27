@@ -31,6 +31,7 @@ import * as ProjectionStore from "./ProjectionStore.ts";
 import type * as ProviderAdapter from "@drgloo/provider-core/server/ProviderAdapter";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import * as ProviderTurnControlService from "./ProviderTurnControlService.ts";
+import * as RuntimePolicy from "./RuntimePolicy.ts";
 
 const driver = ProviderDriverKind.make("codex");
 const providerInstanceId = ProviderInstanceId.make("codex");
@@ -126,8 +127,12 @@ function makeProjection(input: {
   };
 }
 
+const layerUnusedRuntimePolicy = Layer.mock(RuntimePolicy.RuntimePolicyV2)({});
+
 function layerProjectionStore(
   getProviderControlContext: ProjectionStore.ProjectionStoreV2["Service"]["getProviderControlContext"],
+  getThreadRecords: ProjectionStore.ProjectionStoreV2["Service"]["getThreadRecords"] = () =>
+    Effect.die("unused record read"),
 ) {
   return Layer.succeed(
     ProjectionStore.ProjectionStoreV2,
@@ -177,7 +182,7 @@ function layerProjectionStore(
       getNextTurnItemOrdinal: () => Effect.die("unused ordinal read"),
       getTurnItem: () => Effect.die("unused turn item read"),
       getMessagesById: () => Effect.die("unused getMessagesById"),
-      getThreadRecords: () => Effect.die("unused record read"),
+      getThreadRecords,
       getRuntimeRequest: () => Effect.die("unused getRuntimeRequest"),
       getRunningTurnContext: () => Effect.die("unused getRunningTurnContext"),
       getThreadProviderContext: () => Effect.die("unused getThreadProviderContext"),
@@ -330,6 +335,7 @@ it.effect(
             layerSessionManager,
             Layer.mock(EventSink.EventSinkV2)({}),
             McpAppModelContext.layerEmpty,
+            layerUnusedRuntimePolicy,
           ),
         ),
       );
@@ -429,6 +435,7 @@ it.effect("steers a running turn with its sender and the thread's MCP app model 
             }),
           ),
           layerSessions(sessionId, runtime),
+          layerUnusedRuntimePolicy,
           Layer.mock(EventSink.EventSinkV2)({}),
           Layer.mock(McpAppModelContext.McpAppModelContext)({
             forThread: () =>
@@ -464,5 +471,118 @@ it.effect("steers a running turn with its sender and the thread's MCP app model 
     assert.deepEqual("appContext" in steered[0]! ? steered[0].appContext : undefined, [
       { key: "mcp_app_turn-item_call-1", text: "Pressed: blue" },
     ]);
+  }),
+);
+
+it.effect("applies the thread's current mode to its live session without a message", () =>
+  Effect.gen(function* () {
+    const now = yield* DateTime.now;
+    const threadId = ThreadId.make("thread:apply-runtime-policy");
+    const sessionId = ProviderSessionId.make("provider-session:apply-runtime-policy");
+    const providerThread = {
+      id: ProviderThreadId.make("provider-thread:apply-runtime-policy"),
+      driver,
+      providerInstanceId,
+      providerSessionId: sessionId,
+    } as OrchestrationV2ProviderThread;
+    const baseProjection = makeProjection({
+      now,
+      threadId,
+      providerThread,
+      providerTurnId: ProviderTurnId.make("provider-turn:apply-runtime-policy"),
+      attemptId: RunAttemptId.make("run-attempt:apply-runtime-policy"),
+    });
+    // The thread's selection moved on; the running run keeps the one its turn started with.
+    const runSelection = {
+      instanceId: providerInstanceId,
+      model: "gpt-5.3",
+    } satisfies ModelSelection;
+    const projection = {
+      ...baseProjection,
+      runs: [
+        {
+          id: RunId.make("run:apply-runtime-policy"),
+          status: "running",
+          providerThreadId: providerThread.id,
+          modelSelection: runSelection,
+        } as OrchestrationV2Run,
+      ],
+    };
+    const resolvedFor: Array<ModelSelection> = [];
+    const fullAccess = {
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      cwd: "/workspace",
+    } as ProviderAdapter.ProviderAdapterV2RuntimePolicy;
+    const applied: Array<ProviderAdapter.ProviderAdapterV2RuntimePolicy> = [];
+    const runtime = {
+      instanceId: providerInstanceId,
+      driver,
+      providerSessionId: sessionId,
+      applyRuntimePolicy: (input: {
+        readonly runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy;
+      }) => Effect.sync(() => void applied.push(input.runtimePolicy)),
+    } as unknown as ProviderAdapter.ProviderAdapterV2SessionRuntime;
+    const layerControl = (resolve: RuntimePolicy.RuntimePolicyV2Shape["resolve"]) =>
+      ProviderTurnControlService.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            layerProjectionStore(() => Effect.die("unused control context"), (() =>
+              Effect.succeed(
+                projection,
+              )) as ProjectionStore.ProjectionStoreV2["Service"]["getThreadRecords"]),
+            layerSessions(sessionId, runtime),
+            Layer.succeed(RuntimePolicy.RuntimePolicyV2, { resolve }),
+            Layer.mock(EventSink.EventSinkV2)({}),
+            McpAppModelContext.layerEmpty,
+          ),
+        ),
+      );
+    const apply = Effect.gen(function* () {
+      const control = yield* ProviderTurnControlService.ProviderTurnControlServiceV2;
+      yield* control.applyRuntimePolicy({ threadId });
+    });
+
+    yield* apply.pipe(
+      Effect.provide(
+        layerControl((input) =>
+          Effect.sync(() => {
+            resolvedFor.push(input.modelSelection);
+            return fullAccess;
+          }),
+        ),
+      ),
+    );
+    assert.deepEqual(applied, [fullAccess]);
+    assert.deepEqual(resolvedFor, [runSelection]);
+
+    // Above the ceiling the running turn keeps the policy it started with.
+    yield* apply.pipe(
+      Effect.provide(
+        layerControl(() =>
+          Effect.fail(
+            new RuntimePolicy.RuntimePolicyAboveCeilingError({
+              threadId,
+              runtimeMode: "full-access",
+              maxRuntimeMode: "approval-required",
+              organization: "Example",
+            }),
+          ),
+        ),
+      ),
+    );
+    assert.lengthOf(applied, 1);
+
+    // A policy that fails to resolve fails the effect so the worker retries it.
+    const failure = new RuntimePolicy.RuntimePolicyResolveError({
+      projectId: projection.thread.projectId,
+      providerInstanceId,
+    });
+    const failed = yield* apply.pipe(
+      Effect.provide(layerControl(() => Effect.fail(failure))),
+      Effect.flip,
+    );
+    assert.strictEqual(failed, failure);
+    assert.lengthOf(applied, 1);
   }),
 );
