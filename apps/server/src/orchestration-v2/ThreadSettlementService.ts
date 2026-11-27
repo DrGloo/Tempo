@@ -37,6 +37,7 @@ import { forkParked } from "../serverActivation.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as ProjectStore from "./ProjectStore.ts";
+import { cursorOriginLookupUnavailable } from "../sourceControl/cursorOriginLookup.ts";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
 import {
   legacyThreadPullRequestKey,
@@ -605,6 +606,18 @@ export const make = Effect.gen(function* () {
       ) {
         return undefined;
       }
+      // `undefined` settles deferred threads with null. An open stub leaves them waiting when a
+      // Cursor Origin lookup cannot run without the CLI.
+      const deferWithoutConfirming = () =>
+        group.some((member) => deferred.has(member.id))
+          ? ({ state: "open", closedAt: null, mergedAt: null } satisfies SettlementPullRequest)
+          : undefined;
+      const originLookupUnavailable = yield* cursorOriginLookupUnavailable(
+        projects.get(thread.projectId)?.repositoryIdentity?.provider ??
+          (reference != null
+            ? projects.get(reference.projectId)?.repositoryIdentity?.provider
+            : undefined),
+      );
       if (reference != null) {
         // Only matching PR links settle from this merge event; unrelated links require fresh lookup.
         const matchesMerge =
@@ -615,6 +628,8 @@ export const make = Effect.gen(function* () {
         if (!matchesMerge && !projects.has(reference.projectId)) {
           return yield* Effect.die(new Error("linked pull request project not found"));
         }
+        // A forge summary for Origin needs the CLI; leave shell-close refresh for a later sweep.
+        if (originLookupUnavailable && !matchesMerge) return deferWithoutConfirming();
         const readKey = quietReadKey(reference);
         const shellClosed =
           group.filter((member) => shellClosedThreads.delete(member.id)).length > 0;
@@ -652,6 +667,9 @@ export const make = Effect.gen(function* () {
         const cwd = lookupCwdByThreadId.get(thread.id);
         if (summary.state !== "open" && thread.branch !== null && cwd !== undefined) {
           if (!(yield* wouldSettle(group, terminal))) return undefined;
+          // A closed summary can hide a new open pull request on a reused branch.
+          // Without the Origin CLI that check cannot run, so leave the thread unsettled.
+          if (originLookupUnavailable) return deferWithoutConfirming();
           const current = yield* git.branchPullRequest(
             { cwd, branch: thread.branch },
             { refresh: true },
@@ -672,6 +690,7 @@ export const make = Effect.gen(function* () {
       if (cwd === undefined) {
         return yield* Effect.die(new Error("thread project not found"));
       }
+      if (originLookupUnavailable) return deferWithoutConfirming();
       const refresh = group.filter((member) => shellClosedThreads.delete(member.id)).length > 0;
       const key = lookupKey(thread);
       const hasDeferred = group.some((member) => deferred.has(member.id));

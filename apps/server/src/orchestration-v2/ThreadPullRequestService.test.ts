@@ -607,7 +607,11 @@ describe("ThreadPullRequestServiceV2 reads", () => {
                 ),
             }),
             Layer.mock(PullRequestService.PullRequestService)({}),
-            Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({}),
+            Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({
+              // No project/folder identity: discovery skips the thread branch, and tracked-folder
+              // linking still runs because an unknown host is not Origin-without-CLI.
+              resolve: () => Effect.succeed(null),
+            }),
             Layer.mock(BackgroundPolicy.BackgroundPolicy)({
               shouldRunScopeWork: () => Effect.succeed(false),
               shouldRunOpportunisticWork: Effect.succeed(false),

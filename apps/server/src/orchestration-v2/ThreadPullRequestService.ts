@@ -29,6 +29,7 @@ import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import { makeLinkedThreadsChangeDetector } from "../pullRequest/linkedThreads.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
 import { forkParked } from "../serverActivation.ts";
+import { cursorOriginLookupUnavailable } from "../sourceControl/cursorOriginLookup.ts";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
 import { makeNoPullRequestRechecks } from "./noPullRequestRechecks.ts";
 import { logSweepFailure } from "./sourceControlRateLimitPause.ts";
@@ -183,6 +184,9 @@ export const make = Effect.gen(function* () {
           // A worktree thread's repositories are on its branch. A scope recorded before the
           // thread moved still names the shared checkout, whose branch is someone else's.
           if (thread.worktreePath !== null && local.refName !== thread.branch) return;
+          // Tracked folders are their own repositories; the parent project's host may differ.
+          const folderIdentity = yield* repositoryIdentities.resolve(cwd, { refresh });
+          if (yield* cursorOriginLookupUnavailable(folderIdentity?.provider)) return;
           const detected = yield* git.branchPullRequest(
             { cwd, branch: local.refName },
             { refresh, confirmTerminal: false },
@@ -330,6 +334,9 @@ export const make = Effect.gen(function* () {
               refresh: request.refresh,
             });
           if (first.branch !== null && repository === null) return finishBackfill(group);
+          if (yield* cursorOriginLookupUnavailable(resolvedProject.repositoryIdentity?.provider)) {
+            return finishBackfill(group);
+          }
           const cwd = lookupCwds.get(first.id) ?? project.workspaceRoot;
           // A detected PR is confirmed against fresh git state before it is saved.
           const detected =

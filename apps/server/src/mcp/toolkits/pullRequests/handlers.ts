@@ -60,6 +60,7 @@ import {
   PullRequestUnlinkFailedError,
   PullRequestListFailedError,
   type PullRequestTargetInput,
+  withPullRequestUrl,
   PullRequestThreadRequiredError,
   PullRequestGuideFailedError,
   PullRequestProjectNotFoundError,
@@ -329,21 +330,20 @@ const make = Effect.gen(function* () {
     const scope = yield* McpInvocationContext.requireMcpCapability("pull-requests");
     const threadId = input.threadId ?? scope.thread?.threadId;
     if (threadId === undefined) return yield* new PullRequestThreadRequiredError();
-    return yield* watches
-      .setWatching({ threadId, target: input, watching, until: input.until })
-      .pipe(
-        Effect.map((result) =>
-          result.state !== undefined
-            ? { ...result, next: alreadyEndedWatchNext(result.state) }
-            : result.checksState === "passing"
-              ? { ...result, next: CHECKS_ALREADY_PASSED_WATCH_NEXT }
-              : result,
-        ),
-        Effect.catchTags({
-          PullRequestWatchThreadNotFoundError: (error) =>
-            threadNotFound(engine, scope, error.threadId, error.message),
-        }),
-      );
+    const target = withPullRequestUrl(input);
+    return yield* watches.setWatching({ threadId, target, watching, until: input.until }).pipe(
+      Effect.map((result) =>
+        result.state !== undefined
+          ? { ...result, next: alreadyEndedWatchNext(result.state) }
+          : result.checksState === "passing"
+            ? { ...result, next: CHECKS_ALREADY_PASSED_WATCH_NEXT }
+            : result,
+      ),
+      Effect.catchTags({
+        PullRequestWatchThreadNotFoundError: (error) =>
+          threadNotFound(engine, scope, error.threadId, error.message),
+      }),
+    );
   });
 
   const locateAll = Effect.fn("PullRequestsToolkit.locateAll")(function* (
@@ -368,16 +368,18 @@ const make = Effect.gen(function* () {
             .pipe(Effect.mapError((cause) => new PullRequestListFailedError({ cause })));
     // A pull request named by host and repository builds its URL through the project that holds
     // it, which need not be the caller's.
-    const urlProject = (input: PullRequestTargetInput) =>
-      input.url === undefined && input.host !== undefined && input.repository !== undefined
+    const urlProject = (input: PullRequestTargetInput) => {
+      const named = withPullRequestUrl(input);
+      return named.url === undefined && named.host !== undefined && named.repository !== undefined
         ? (projectForPullRequest(
             known,
-            { host: input.host, repository: input.repository },
+            { host: named.host, repository: named.repository },
             callerProject,
           ) ?? callerProject)
         : callerProject;
+    };
     return yield* Effect.forEach(targets, (input) =>
-      resolveTarget(input, urlProject(input)).pipe(
+      resolveTarget(withPullRequestUrl(input), urlProject(input)).pipe(
         Effect.map((target) => ({
           input,
           target,
@@ -734,7 +736,7 @@ const make = Effect.gen(function* () {
             ? { next: CHILD_PULL_REQUEST_REPORT_NEXT }
             : {};
         const project = yield* projectOf(thread, PullRequestLinkFailedError);
-        const target = yield* resolveTarget(input, project);
+        const target = yield* resolveTarget(withPullRequestUrl(input), project);
         const existing = threadPullRequestsOf(thread).find((link) =>
           threadPullRequestKeysEqual(link, target),
         );
@@ -812,7 +814,7 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         const thread = yield* requireThread(PullRequestUnlinkFailedError, input.threadId);
         const project = yield* projectOf(thread, PullRequestUnlinkFailedError);
-        const target = yield* resolveTarget(input, project);
+        const target = yield* resolveTarget(withPullRequestUrl(input), project);
         if (
           !threadPullRequestsOf(thread).some(
             (link) => link.source !== "stack-dismissed" && threadPullRequestKeysEqual(link, target),
@@ -897,11 +899,12 @@ const make = Effect.gen(function* () {
           (entry) =>
             Effect.gen(function* () {
               if (entry.target === null) {
+                const named = withPullRequestUrl(entry.input);
                 return {
-                  host: entry.input.host ?? "",
-                  repository: entry.input.repository ?? "",
-                  number: entry.input.number ?? 0,
-                  url: entry.input.url ?? "",
+                  host: named.host ?? "",
+                  repository: named.repository ?? "",
+                  number: named.number ?? 0,
+                  url: named.url ?? "",
                   outcome: "failed" as const,
                   detail: entry.failure,
                 };

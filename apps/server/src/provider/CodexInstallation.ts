@@ -615,6 +615,8 @@ export const makeCodexInstallation = Effect.fn("makeCodexInstallation")(function
   // Each update lands in its own directory. Best effort: a busy gate means a session is
   // resolving, so the next start or update finishes the cleanup.
   const pruneInactiveReleases = Effect.gen(function* () {
+    // No managed install yet: active.json is absent, which is not a failed read.
+    if (!(yield* fs.exists(activePath))) return;
     const active = yield* readRecord(activePath, ActiveRelease);
     for (const entry of yield* fs.readDirectory(managedDirectory)) {
       if (

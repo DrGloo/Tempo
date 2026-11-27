@@ -82,8 +82,25 @@ export const PullRequestTargetInput = Schema.Struct({
       description: "Default: this project's host.",
     }),
   ),
+  pullRequestUrl: Schema.optional(
+    TrimmedNonEmptyString.annotate({
+      description: "Alias of `url`.",
+    }),
+  ),
 });
 export type PullRequestTargetInput = typeof PullRequestTargetInput.Type;
+
+/** Models often send `pullRequestUrl` for `url`. Either names the pull request. */
+export function withPullRequestUrl<
+  T extends {
+    readonly url?: string | undefined;
+    readonly pullRequestUrl?: string | undefined;
+  },
+>(input: T): T {
+  const url = input.url !== undefined && input.url.length > 0 ? input.url : input.pullRequestUrl;
+  if (url === undefined || url === input.url) return input;
+  return { ...input, url };
+}
 
 export class PullRequestThreadRequiredError extends Schema.TaggedError<PullRequestThreadRequiredError>()(
   "PullRequestThreadRequiredError",
@@ -434,6 +451,7 @@ const UnwatchPullRequestTool = Tool.make("unwatch_pull_request", {
 
 const GuideTarget = Schema.Struct({
   url: PullRequestTargetInput.fields.url,
+  pullRequestUrl: PullRequestTargetInput.fields.pullRequestUrl,
   repository: PullRequestTargetInput.fields.repository,
   number: PullRequestTargetInput.fields.number,
   host: PullRequestTargetInput.fields.host,

@@ -92,6 +92,8 @@ export class SourceControlHost extends Context.Service<
         readonly args: ReadonlyArray<string>;
         readonly maxOutputBytes?: number;
         readonly appendTruncationMarker?: boolean;
+        /** A non-zero exit, such as `git grep` finding nothing, is returned instead of failing. */
+        readonly allowNonZeroExit?: boolean;
       }) => Effect.Effect<SourceControlGitOutput, GitCommandError>;
       readonly resolveCommit: (input: {
         readonly cwd: string;

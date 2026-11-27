@@ -21,6 +21,7 @@ import { CURSOR_ORIGIN_GIT_HOST } from "../shared/definition.ts";
 import { retryAtFromHeader } from "@drgloo/source-control-core/server/SourceControlRateLimit";
 import * as SourceControlHost from "@drgloo/source-control-core/server/SourceControlHost";
 import type { SourceControlProviderContext } from "@drgloo/source-control-core/server/SourceControlProvider";
+import { isExecutableOnPath } from "@drgloo/source-control-core/server/discovery";
 import { repositoryPathFromRemoteUrl } from "@drgloo/source-control-core/server/SourceControlProvider";
 
 const DEFAULT_TIMEOUT_MS = 30_000;
@@ -224,8 +225,17 @@ const make = Effect.gen(function* () {
   const httpClient = yield* HttpClient.HttpClient;
   const scope = yield* Effect.scope;
 
-  const run = (input: Parameters<OriginCli["Service"]["execute"]>[0]) =>
-    host.process
+  const run = Effect.fnUntraced(function* (input: Parameters<OriginCli["Service"]["execute"]>[0]) {
+    // A missing CLI is not a process spawn. Spawning it records a failure span on every sync.
+    if (!(yield* isExecutableOnPath(ORIGIN_COMMAND))) {
+      return yield* new OriginCliError({
+        operation: input.operation,
+        cwd: input.cwd,
+        reason: "missing-tool",
+        detail: "Cursor Origin CLI (`origin`) is required but not available on PATH.",
+      });
+    }
+    return yield* host.process
       .run({
         operation: `CursorOrigin.${input.operation}`,
         command: ORIGIN_COMMAND,
@@ -254,6 +264,7 @@ const make = Effect.gen(function* () {
           });
         }),
       );
+  });
 
   const execute: OriginCli["Service"]["execute"] = Effect.fn("OriginCli.execute")(
     function* (input) {
