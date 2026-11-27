@@ -4022,6 +4022,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
             streamFailure = "The OpenCode event stream was lost. Reconnecting.";
             yield* Effect.logWarning("Lost the OpenCode event stream; reconnecting.");
             // Failures may contain URLs or response text; annotate only the tag and keep details in cause.
+            // A defect (e.g. a decoder stack overflow) must fail the session too, not wedge it.
             const next = yield* reconnect.pipe(
               Effect.tapCause((cause) =>
                 Effect.logWarning(
@@ -4029,9 +4030,9 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
                   cause,
                 ).pipe(Effect.annotateLogs({ errorTag: causeErrorTag(cause) })),
               ),
-              Effect.option,
+              Effect.exit,
             );
-            if (next._tag === "None") {
+            if (Exit.isFailure(next)) {
               return yield* lock.withPermit(
                 failAll("The OpenCode event stream was lost and could not reconnect."),
               );
