@@ -55,9 +55,17 @@ export function extractDevinSubagentUpdate(
   };
 }
 
+// Devin marks project, global and bypass grants allow_always too, in no promised order;
+// Tempo answers "this session" only with the option Devin scopes to the session.
+function isDevinSessionScopedOrSingleUse(option: AcpSchema.PermissionOption): boolean {
+  return option.kind !== "allow_always" || option.optionId.trim() === "allow_session";
+}
+
 // Devin's plan exit offers several allow_once options in no promised order; Tempo never answers with bypass.
 export function devinAnswerablePermissionOptions(
   request: AcpSchema.RequestPermissionRequest,
 ): ReadonlyArray<AcpSchema.PermissionOption> {
-  return request.options.filter((option) => option.optionId.trim() !== "plan_bypass");
+  return request.options.filter(
+    (option) => option.optionId.trim() !== "plan_bypass" && isDevinSessionScopedOrSingleUse(option),
+  );
 }
