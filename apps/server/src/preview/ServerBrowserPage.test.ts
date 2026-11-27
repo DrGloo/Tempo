@@ -23,6 +23,41 @@ import { SessionControl } from "./SessionControl.ts";
 
 const decodeEvaluateInput = Schema.decodeUnknownSync(PreviewAutomationEvaluateInput);
 
+describe("agentUrl", () => {
+  it("redacts credentials in a fragment as in a query, keeping routes and other pairs", () => {
+    const implicit = ServerBrowserPage.agentUrl(
+      "https://app.local/cb#access_token=SECRETX&expires_in=3600",
+    );
+    expect(implicit).not.toContain("SECRETX");
+    expect(implicit).toContain("https://app.local/cb#access_token=");
+    expect(implicit).toContain("expires_in=3600");
+
+    const hashRoute = ServerBrowserPage.agentUrl("https://app.local/#/cb?code=SECRETY&tab=1");
+    expect(hashRoute).not.toContain("SECRETY");
+    expect(hashRoute).toContain("#/cb?code=");
+    expect(hashRoute).toContain("tab=1");
+
+    // `#` before `?` makes the whole tail a fragment.
+    const both = ServerBrowserPage.agentUrl(
+      "https://app.local/?sid=SECRETQ&q=ok#id_token=SECRETF&state=kept",
+    );
+    for (const secret of ["SECRETQ", "SECRETF"]) expect(both).not.toContain(secret);
+    for (const kept of ["q=ok", "state=kept"]) expect(both).toContain(kept);
+
+    expect(ServerBrowserPage.agentUrl("https://app.local/docs#section-2")).toBe(
+      "https://app.local/docs#section-2",
+    );
+  });
+
+  it("cuts a long URL before redacting it", () => {
+    const url = ServerBrowserPage.agentUrl(
+      `https://app.local/?q=${"a".repeat(3000)}#access_token=SECRETZ`,
+    );
+    expect(url.length).toBeLessThanOrEqual(2048);
+    expect(url).not.toContain("SECRETZ");
+  });
+});
+
 describe("JPEG screenshot dimensions", () => {
   const encode = (bytes: number[]) => Buffer.from(bytes).toString("base64");
   const frame = [0xff, 0xd8, 0xff, 0xc0, 0, 7, 8, 0, 24, 0, 32];

@@ -239,9 +239,41 @@ const CREDENTIAL_PARAM_NAMES: ReadonlyArray<string | RegExp> = [
   "jwt",
   "ticket",
   "SAMLResponse",
-  // Compound names: access_token, refreshToken, client_secret, api_key, PHPSESSID, sessionId.
-  /(?:token|secret|passw(?:or)?d|api[_-]?key|credentials?|signature|session(?:[_-]?id)?|sessid)$/i,
+  "pwd",
+  "pass",
+  "authorization",
+  "assertion",
+  // Compound names: access_token, refreshToken, client_secret, api_key, PHPSESSID, sessionId,
+  // access_key, accessKeyId, secret_key.
+  /(?:token|secret|passw(?:or)?d|api[_-]?key|credentials?|signature|session(?:[_-]?id)?|sessid|access[_-]?key(?:[_-]?id)?|secret[_-]?key)$/i,
 ];
+
+const redactParams = (params: string) =>
+  UrlParams.redactUrl(`?${params}`, CREDENTIAL_PARAM_NAMES).slice(1);
+
+// Sign-ins put tokens in the fragment as `#access_token=…&…` or, for a hash route, `#/cb?code=…`.
+const redactFragment = (fragment: string) => {
+  const queryStart = fragment.indexOf("?");
+  if (queryStart !== -1 && !fragment.slice(0, queryStart).includes("=")) {
+    return fragment.slice(0, queryStart + 1) + redactParams(fragment.slice(queryStart + 1));
+  }
+  return fragment.includes("=") ? redactParams(fragment) : fragment;
+};
+
+/**
+ * A page URL as the agent reads it, without the credentials a sign-in or the page put in its
+ * query or fragment. Only the agent's copy: the user's address bar keeps the whole URL.
+ */
+export const agentUrl = (url: string) => {
+  const bounded = withoutDataPayload(url).slice(0, 2048);
+  const hashStart = bounded.indexOf("#");
+  if (hashStart === -1) return UrlParams.redactUrl(bounded, CREDENTIAL_PARAM_NAMES);
+  return (
+    UrlParams.redactUrl(bounded.slice(0, hashStart), CREDENTIAL_PARAM_NAMES) +
+    "#" +
+    redactFragment(bounded.slice(hashStart + 1))
+  );
+};
 
 /**
  * Network entries reach the agent unasked, so session ids, sign-in codes and tokens a page put in
@@ -251,8 +283,7 @@ const CREDENTIAL_PARAM_NAMES: ReadonlyArray<string | RegExp> = [
 export const networkEntryUrl = (url: string) => {
   const bounded = withoutDataPayload(url).slice(0, 2048);
   const hashStart = bounded.indexOf("#");
-  const withoutFragment = hashStart === -1 ? bounded : bounded.slice(0, hashStart);
-  return UrlParams.redactUrl(withoutFragment, CREDENTIAL_PARAM_NAMES);
+  return agentUrl(hashStart === -1 ? bounded : bounded.slice(0, hashStart));
 };
 
 /**
@@ -786,7 +817,7 @@ const capture = async (
     });
   return {
     ...page,
-    url: withoutDataPayload(page.url),
+    url: agentUrl(page.url),
     // Mask text before truncating so a value crossing the cut cannot leak its prefix.
     visibleText: mask(page.visibleText).slice(0, MAX_VISIBLE_TEXT_LENGTH),
     accessibilityTree,
