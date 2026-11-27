@@ -5476,7 +5476,7 @@ function formatClaudeUsageLimitWait(waitMs: number): string {
 
 interface ActiveClaudeTurnContext {
   retryBudgetFailure?: OrchestrationV2ProviderFailure;
-  // Set when the prompt starts or a request goes out; cleared by the turn's next frame.
+  // Set when the prompt starts or Claude reports a request or compaction; cleared by progress.
   unansweredRequestSince?: DateTime.Utc | undefined;
   // Interrupted once the silence clears, so the session scope stops holding this context.
   unansweredRequestWatch?: Fiber.Fiber<unknown> | undefined;
@@ -7044,12 +7044,30 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             makeProviderFailure({
               class: "transport_error",
               code: "claude_request_unanswered",
-              message: `Claude sent nothing for ${PROVIDER_RETRY_BUDGET_MS / 60_000} minutes. The API or a gateway in front of it is not responding.`,
+              message: `Claude made no progress for ${PROVIDER_RETRY_BUDGET_MS / 60_000} minutes. The API or a gateway in front of it is not responding.`,
               retryable: false,
             }),
             // Once the stop is sent, a frame clearing the silence must not skip forced settlement.
             Effect.map(Ref.get(activeTurn), (active) => active === context),
           );
+        });
+
+        const armUnansweredRequestWatch = Effect.fnUntraced(function* (
+          context: ActiveClaudeTurnContext,
+        ) {
+          const since = yield* DateTime.now;
+          context.unansweredRequestSince = since;
+          const previousWatch = context.unansweredRequestWatch;
+          // Only the wait is interruptible: a fired failure runs on its own fiber.
+          context.unansweredRequestWatch = yield* Effect.sleep(PROVIDER_RETRY_BUDGET_MS).pipe(
+            Effect.andThen(failUnansweredRequest(context, since).pipe(Effect.forkIn(sessionScope))),
+            Effect.forkIn(sessionScope),
+          );
+          if (previousWatch !== undefined) yield* Fiber.interrupt(previousWatch);
+          // A turn that settled meanwhile already cleared its watch, so drop the new one too.
+          if ((yield* Ref.get(activeTurn)) !== context) {
+            yield* clearUnansweredRequestWatch(context);
+          }
         });
 
         const clearUnansweredRequestWatch = (context: ActiveClaudeTurnContext) => {
@@ -11422,36 +11440,26 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           }
           if (context === (yield* Ref.get(activeTurn))) {
             const lifecycle = claudePromptLifecycle(message);
+            const isWaitingStatus =
+              message.type === "system" && message.subtype === "status" && message.status !== null;
             if (
-              (message.type === "system" &&
-                message.subtype === "status" &&
-                message.status === "requesting") ||
+              isWaitingStatus ||
               (lifecycle?.state === "started" && lifecycle.uuid === context.promptUuid)
             ) {
               if (
                 message.type === "system" &&
                 message.subtype === "status" &&
+                message.status === "requesting" &&
                 !requestedQueries.has(input.query)
               ) {
                 requestedQueries.add(input.query);
                 connectingTurn = context;
                 yield* reportStartupPhase("connecting");
               }
-              const since = yield* DateTime.now;
-              context.unansweredRequestSince = since;
-              const previousWatch = context.unansweredRequestWatch;
-              // Only the wait is interruptible: a fired failure runs on its own fiber.
-              context.unansweredRequestWatch = yield* Effect.sleep(PROVIDER_RETRY_BUDGET_MS).pipe(
-                Effect.andThen(
-                  failUnansweredRequest(context, since).pipe(Effect.forkIn(sessionScope)),
-                ),
-                Effect.forkIn(sessionScope),
-              );
-              if (previousWatch !== undefined) yield* Fiber.interrupt(previousWatch);
-              // A turn that settled meanwhile already cleared its watch, so drop the new one too.
-              if ((yield* Ref.get(activeTurn)) !== context) {
-                yield* clearUnansweredRequestWatch(context);
-              }
+              // Claude repeats a stuck request or compaction status; a repeat is not progress.
+              const isRepeatedWait =
+                isWaitingStatus && context.unansweredRequestSince !== undefined;
+              if (!isRepeatedWait) yield* armUnansweredRequestWatch(context);
             } else if (
               // Background tasks from earlier turns keep streaming while the root request hangs.
               // Only the root starts depth-1 tasks, so such a start (a forked skill) is this turn's.
