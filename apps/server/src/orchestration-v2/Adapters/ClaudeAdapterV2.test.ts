@@ -6762,6 +6762,94 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     ),
   );
 
+  it.effect.each([
+    { sender: "the user", origin: undefined, dispatches: true },
+    { sender: "another thread's agent", origin: "thread", dispatches: false },
+    { sender: "a linked environment's agent", origin: "linked", dispatches: false },
+    { sender: "an agent over MCP", origin: "mcp", dispatches: false },
+  ] as const)("a skill mention from $sender dispatches: $dispatches", ({ origin, dispatches }) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const homePath = yield* fs.makeTempDirectoryScoped({ prefix: "tempo-claude-skill-origin-" });
+      const directory = path.join(homePath, "skills", "review");
+      yield* fs.makeDirectory(directory, { recursive: true });
+      yield* fs.writeFileString(
+        path.join(directory, "SKILL.md"),
+        "---\nname: review\n---\nFollow the review instructions.\n",
+      );
+      const harness = yield* makeWakeHarnessWithOptions({
+        settings: { ...DEFAULT_CLAUDE_SETTINGS, homePath },
+      });
+      const turnInput = makeClaudeTestTurnInput({
+        threadId: harness.threadId,
+        providerThread: harness.providerThread,
+        now: yield* DateTime.now,
+        attemptId: RunAttemptId.make("skill-origin"),
+        text: "Please $review the diff",
+        attachments: [],
+        runtimePolicy: { ...CLAUDE_TEST_RUNTIME_POLICY, cwd: homePath },
+        ...(origin === undefined ? {} : { messageCreatedBy: "agent" as const }),
+        ...(origin === "mcp" ? { messageCreationSource: "mcp" as const } : {}),
+      });
+      const senderThreadId = ThreadId.make("sender-thread");
+      const sender =
+        origin === "thread"
+          ? { senderThreadId }
+          : origin === "linked"
+            ? {
+                linkedSender: {
+                  environmentId: EnvironmentId.make("linked-environment"),
+                  threadId: senderThreadId,
+                  title: "Sender",
+                },
+              }
+            : {};
+      yield* harness.runtime.startTurn({
+        ...turnInput,
+        message: { ...turnInput.message, ...sender },
+      });
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      yield* harness.runtime.steerTurn({
+        threadId: harness.threadId,
+        runId: turnInput.runId,
+        providerThread: harness.providerThread,
+        providerTurnId: idAllocator.derive.providerTurn({
+          driver: ClaudeAdapterV2.CLAUDE_PROVIDER,
+          nativeTurnId: `turn:${turnInput.attemptId}`,
+        }),
+        message: {
+          ...turnInput.message,
+          ...sender,
+          messageId: MessageId.make("skill-origin-steer"),
+        },
+      });
+
+      // The prompt and the steer each dispatch only for the user.
+      assert.lengthOf(harness.offeredMessages, 2);
+      for (const offered of harness.offeredMessages) {
+        const content = offered.message.content;
+        const blocks =
+          typeof content === "string"
+            ? [content]
+            : (content ?? []).map((block) => (block.type === "text" ? block.text : ""));
+        assert.equal(
+          blocks.some((text) => text.startsWith("/review")),
+          dispatches,
+        );
+      }
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+
   // regression: #15475 MCP title arriving after the tool starts must survive to completion
   it.effect.each([
     { isError: false, title: "Check weather" },
