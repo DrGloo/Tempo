@@ -62,10 +62,18 @@ const worktree = { type: "worktree", baseRef: "main" } as const;
 function run(
   status: OrchestrationV2Run["status"],
   workspacePreparation?: typeof worktree,
-): Pick<OrchestrationV2Run, "id" | "status" | "workspacePreparation"> {
+  ordinal = 1,
+): Pick<
+  OrchestrationV2Run,
+  "id" | "status" | "workspacePreparation" | "ordinal" | "startedAt" | "completedAt"
+> {
+  const ended = status !== "queued" && status !== "cancelled";
   return {
-    id: RunId.make("run-1"),
+    id: RunId.make(`run-${ordinal}`),
+    ordinal,
     status,
+    startedAt: ended ? DateTime.makeUnsafe(ordinal * 1000) : null,
+    completedAt: ended ? DateTime.makeUnsafe(ordinal * 1000) : null,
     ...(workspacePreparation === undefined ? {} : { workspacePreparation }),
   };
 }
@@ -75,6 +83,20 @@ describe("turnItemIsWorkspacePreparation", () => {
     expect(turnItemIsWorkspacePreparation(preparationFailure("failed"))).toBe(false);
     expect(turnItemIsWorkspacePreparation(preparationFailure("cancelled"))).toBe(true);
     expect(turnItemIsWorkspacePreparation(preparationFailure("cancelled", null))).toBe(false);
+    const {
+      input: _input,
+      output: _output,
+      exitCode: _exitCode,
+      ...base
+    } = command("") as Extract<OrchestrationV2TurnItem, { type: "command_execution" }>;
+    const interrupted = (status: OrchestrationV2TurnItem["status"]): OrchestrationV2TurnItem => ({
+      ...base,
+      status,
+      type: "run_interrupt_result",
+      message: "Run interrupted before provider start",
+    });
+    expect(turnItemIsWorkspacePreparation(interrupted("interrupted"))).toBe(false);
+    expect(turnItemIsWorkspacePreparation(interrupted("cancelled"))).toBe(true);
   });
 });
 
@@ -90,6 +112,31 @@ describe("workspacePreparationRetryRunIds", () => {
       workspacePreparationRetryRunIds(
         [run("failed", worktree)],
         [preparationFailure("failed", "provider_crashed")],
+      ).size,
+    ).toBe(0);
+    // regression: upstream #37196
+    const stopped = [{ ...command("Preparing workspace"), status: "interrupted" as const }];
+    expect([...workspacePreparationRetryRunIds([run("interrupted", worktree)], stopped)]).toEqual([
+      RunId.make("run-1"),
+    ]);
+    expect(
+      workspacePreparationRetryRunIds(
+        [run("interrupted", worktree)],
+        [command("Preparing workspace")],
+      ).size,
+    ).toBe(0);
+    // A held message deleted after the stop leaves a cancelled run that never started.
+    expect([
+      ...workspacePreparationRetryRunIds(
+        [run("interrupted", worktree), run("cancelled", undefined, 2)],
+        stopped,
+      ),
+    ]).toEqual([RunId.make("run-1")]);
+    // A later run has started since the stop.
+    expect(
+      workspacePreparationRetryRunIds(
+        [run("interrupted", worktree), run("completed", undefined, 2)],
+        stopped,
       ).size,
     ).toBe(0);
   });
