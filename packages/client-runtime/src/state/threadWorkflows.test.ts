@@ -6,6 +6,7 @@ import {
   deriveThreadQueueWorkflowState,
   getUserQueuedThreadRuns,
   resolveLatestMergeBackRun,
+  runningTurnRuntimeMode,
   threadCanSteer,
   threadSupportsProviderHandoff,
 } from "./threadWorkflows.ts";
@@ -115,6 +116,30 @@ describe("thread workflows", () => {
       }),
     ).toBe(true);
     expect(threadSupportsProviderHandoff({ ...projection, providerThreads: [] })).toBe(false);
+  });
+
+  it.each([
+    ["a running turn", "running", "full-access"],
+    ["a turn waiting on approval", "waiting", "full-access"],
+    ["an idle thread", "completed", null],
+  ] as const)("the mode a running turn started in, for %s", (_label, runStatus, started) => {
+    const projection = {
+      runs: [{ id: "run", status: runStatus, ordinal: 1, activeAttemptId: "attempt" }],
+      attempts: [
+        { id: "attempt", startedModes: { runtimeMode: "full-access", interactionMode: "default" } },
+      ],
+    } as never;
+    expect(runningTurnRuntimeMode(projection)).toBe(started);
+  });
+
+  it("names no starting mode before the detail loads or when the server does not record it", () => {
+    expect(runningTurnRuntimeMode(null)).toBeNull();
+    expect(
+      runningTurnRuntimeMode({
+        runs: [{ id: "run", status: "running", ordinal: 1, activeAttemptId: "attempt" }],
+        attempts: [{ id: "attempt" }],
+      } as never),
+    ).toBeNull();
   });
 
   it("sorts queued messages and gates promotion from capabilities", () => {

@@ -83,7 +83,6 @@ import { scopedThreadKey } from "../../lib/scopedEntities";
 import { useThreadReportedModelSelection } from "../../state/entities";
 import {
   setComposerDraftText,
-  updateComposerDraftSettings,
   useComposerDraft,
   useComposerDraftSettings,
 } from "../../state/use-composer-drafts";
@@ -93,6 +92,7 @@ import {
 } from "../../state/use-thread-detail";
 import { activeComposerDraftKey, useQueuedRunEdit } from "../../state/queued-run-edit";
 import { selectThreadModel, setThreadModelRouting } from "../../state/thread-model-selection";
+import { useThreadRuntimeModePick } from "../../state/use-thread-runtime-mode";
 import { useThreadSelection } from "../../state/use-thread-selection";
 import { useSelectedThreadWorktree } from "../../state/use-selected-thread-worktree";
 import { providerWorkspaceSnapshotRefresh } from "../../state/provider-workspace-snapshot-refresh";
@@ -1589,7 +1589,7 @@ export function ExistingThreadSettingsRouteScreen({
   // A queued edit can end while the sheet is open; the prompt then belongs to the thread's draft.
   const draftKey = activeComposerDraftKey(threadKey, route.params.draftKey, queuedRunEdit);
   const draftSettings = useComposerDraftSettings(draftKey);
-  const threadDraftSettings = useComposerDraftSettings(threadKey);
+  const pickRuntimeMode = useThreadRuntimeModePick(route.params);
   const prompt = useComposerDraft(draftKey).text;
   const autoBlocked = useThreadAutoRoutingBlocked(
     selectedThreadDetailRef,
@@ -1678,8 +1678,8 @@ export function ExistingThreadSettingsRouteScreen({
         rememberModelOptions(modelSelection.instanceId, modelSelection.model, options ?? []);
         updateModelSelection({ ...modelSelection, options });
       }}
-      runtimeMode={threadDraftSettings.runtimeMode ?? selectedThread.runtimeMode}
-      onUpdateRuntimeMode={(runtimeMode) => updateComposerDraftSettings(threadKey, { runtimeMode })}
+      runtimeMode={selectedThread.runtimeMode}
+      onUpdateRuntimeMode={pickRuntimeMode}
       auto={auto}
       onClose={() => navigation.goBack()}
     />
