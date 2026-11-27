@@ -21,6 +21,7 @@ import {
   type PreviewAutomationWaitForInput,
 } from "@drgloo/contracts";
 import { constVoid } from "effect/Function";
+import * as UrlParams from "effect/http/UrlParams";
 import * as Schema from "effect/Schema";
 import type { CDPSession, ConsoleMessage, Frame, Locator, Page } from "playwright-core";
 import * as NodeCrypto from "node:crypto";
@@ -226,6 +227,32 @@ export const withoutDataPayload = (url: string) => {
   const type = parsed[1]!.trim();
   const mediaType = /^[\w.+-]{1,64}\/[\w.+-]{1,64}$/.test(type) ? type : "";
   return `data:${mediaType},…`;
+};
+
+const CREDENTIAL_PARAM_NAMES: ReadonlyArray<string | RegExp> = [
+  ...UrlParams.CurrentRedactedNames.defaultValue(),
+  "sid",
+  "otp",
+  "code",
+  "key",
+  "auth",
+  "jwt",
+  "ticket",
+  "SAMLResponse",
+  // Compound names: access_token, refreshToken, client_secret, api_key, PHPSESSID, sessionId.
+  /(?:token|secret|passw(?:or)?d|api[_-]?key|credentials?|signature|session(?:[_-]?id)?|sessid)$/i,
+];
+
+/**
+ * Network entries reach the agent unasked, so session ids, sign-in codes and tokens a page put in
+ * a request URL stay out. A fragment never reaches the server, so it goes whole. Cut first:
+ * redacting costs time per parameter, and a page picks its request URLs.
+ */
+export const networkEntryUrl = (url: string) => {
+  const bounded = withoutDataPayload(url).slice(0, 2048);
+  const hashStart = bounded.indexOf("#");
+  const withoutFragment = hashStart === -1 ? bounded : bounded.slice(0, hashStart);
+  return UrlParams.redactUrl(withoutFragment, CREDENTIAL_PARAM_NAMES);
 };
 
 /**
