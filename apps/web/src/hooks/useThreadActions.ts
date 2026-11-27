@@ -13,6 +13,7 @@ import {
   AuthSourceControlWriteScope,
   EnvironmentAuthorizationError,
   EnvironmentId,
+  type LocalApi,
   type ScopedThreadRef,
   ThreadId,
   sessionGrantsScope,
@@ -286,6 +287,53 @@ export function canTurnThreadIntoProject(threadRef: ScopedThreadRef): boolean {
   });
   return project !== null && isScratchProject(project, config.scratchWorkspaceRoot);
 }
+
+const LISTED_WORKTREE_CHANGES_LIMIT = 10;
+
+function worktreeChangesDiscardPrompt(worktreeLabel: string, changedPaths: readonly string[]) {
+  const listedPaths = changedPaths.slice(0, LISTED_WORKTREE_CHANGES_LIMIT);
+  const unlistedCount = changedPaths.length - listedPaths.length;
+  return [
+    m(msg("This worktree has uncommitted changes:")),
+    worktreeLabel,
+    "",
+    ...listedPaths,
+    ...(unlistedCount > 0
+      ? [
+          m(
+            msg("{count, plural, one {…and {count} more} other {…and {count} more}}", {
+              count: unlistedCount,
+            }),
+          ),
+        ]
+      : []),
+    "",
+    m(msg("Delete the worktree anyway? These changes will be lost.")),
+  ].join("\n");
+}
+
+// Git also refuses a clean worktree that holds submodules, and a task folder keeps the
+// checkouts it could not remove; neither leaves changes the worktree's own status can list.
+function worktreeRefusalDiscardPrompt(worktreeLabel: string, refusal: string) {
+  return [
+    m(msg("Git would not remove this worktree without forcing it:")),
+    worktreeLabel,
+    "",
+    refusal,
+    "",
+    m(
+      msg(
+        "Tempo couldn't list what would be lost. Delete it anyway? Uncommitted changes in it, its submodules, and any checkouts named above will be lost.",
+      ),
+    ),
+  ].join("\n");
+}
+
+/** What a worktree's own status says about the work a forced removal would discard. */
+type WorktreeChanges =
+  | { readonly kind: "unreadable" }
+  | { readonly kind: "unlisted" }
+  | { readonly kind: "listed"; readonly paths: readonly string[] };
 
 function threadOperationFailure(target: ScopedThreadRef) {
   return readEnvironmentScope(target.environmentId, AuthOrchestrationOperateScope)
@@ -683,23 +731,42 @@ export function useThreadActions() {
       return deleteResult;
     }
 
-    const removeResult = readEnvironmentScope(threadRef.environmentId, AuthSourceControlWriteScope)
-      ? await removeWorktree({
-          environmentId: threadRef.environmentId,
-          input: {
-            cwd: threadProject.workspaceRoot,
-            path: orphanedWorktreePath,
-            force: true,
-          },
-        })
-      : AsyncResult.failure(
-          Cause.fail(
-            new EnvironmentAuthorizationError({
-              message: m(msg("This connection can no longer remove worktrees.")),
-              requiredScope: AuthSourceControlWriteScope,
-            }),
-          ),
-        );
+    const worktreePath = orphanedWorktreePath;
+    const removeOrphanedWorktree = async (force: boolean) =>
+      readEnvironmentScope(threadRef.environmentId, AuthSourceControlWriteScope)
+        ? removeWorktree({
+            environmentId: threadRef.environmentId,
+            input: {
+              cwd: threadProject.workspaceRoot,
+              path: worktreePath,
+              ...(force ? { force } : {}),
+            },
+          })
+        : AsyncResult.failure(
+            Cause.fail(
+              new EnvironmentAuthorizationError({
+                message: m(msg("This connection can no longer remove worktrees.")),
+                requiredScope: AuthSourceControlWriteScope,
+              }),
+            ),
+          );
+    // Git refuses to remove a worktree with local changes unless forced; those changes are
+    // only discarded after the user has seen them and confirmed.
+    let removeResult = await removeOrphanedWorktree(false);
+    if (removeResult._tag === "Failure" && localApi) {
+      const refusal =
+        thrownErrorMessage(squashAtomCommandFailure(removeResult), m) ??
+        m(msg("An error occurred."));
+      const decision = await confirmForcedWorktreeRemoval({
+        environmentId: threadRef.environmentId,
+        worktreePath,
+        worktreeLabel: displayWorktreePath ?? worktreePath,
+        refusal,
+        confirm: localApi.dialogs.confirm,
+      });
+      if (decision === "keep") return deleteResult;
+      if (decision === "discard") removeResult = await removeOrphanedWorktree(true);
+    }
     const refreshResult =
       removeResult._tag === "Success"
         ? await refreshVcsStatus({
@@ -742,6 +809,48 @@ export function useThreadActions() {
       // Cleanup has its own toast; reporting its failure would falsely imply deletion failed.
     }
     return deleteResult;
+  };
+
+  // "unavailable" keeps the worktree and reports the refusal: no permission, no status, or no dialog.
+  const confirmForcedWorktreeRemoval = async (input: {
+    environmentId: EnvironmentId;
+    worktreePath: string;
+    worktreeLabel: string;
+    refusal: string;
+    confirm: LocalApi["dialogs"]["confirm"];
+  }): Promise<"discard" | "keep" | "unavailable"> => {
+    if (!readEnvironmentScope(input.environmentId, AuthSourceControlWriteScope)) {
+      return "unavailable";
+    }
+    const changes = await readWorktreeChanges(input.environmentId, input.worktreePath);
+    // Without a status, local edits could be anywhere in it: never offer to force.
+    if (changes.kind === "unreadable") return "unavailable";
+    const prompt =
+      changes.kind === "listed"
+        ? worktreeChangesDiscardPrompt(input.worktreeLabel, changes.paths)
+        : worktreeRefusalDiscardPrompt(input.worktreeLabel, input.refusal);
+    const confirmationResult = await settlePromise(() =>
+      input.confirm(prompt, { variant: "destructive" }),
+    );
+    if (confirmationResult._tag === "Failure") return "unavailable";
+    return confirmationResult.value ? "discard" : "keep";
+  };
+
+  const readWorktreeChanges = async (
+    environmentId: EnvironmentId,
+    worktreePath: string,
+  ): Promise<WorktreeChanges> => {
+    const statusResult = await refreshVcsStatus({
+      environmentId,
+      input: { cwd: worktreePath, localOnly: true },
+    });
+    if (statusResult._tag !== "Success") return { kind: "unreadable" };
+    // Clean, or a task folder's root, which is not a repository itself.
+    if (!statusResult.value.hasWorkingTreeChanges) return { kind: "unlisted" };
+    return {
+      kind: "listed",
+      paths: statusResult.value.workingTree.files.map((file) => file.path),
+    };
   };
 
   const unsettleThread = async (target: ScopedThreadRef, restoreUnsettledAt?: string | null) => {
