@@ -9988,6 +9988,96 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       ),
   );
 
+  it.effect("rolls back past a thinking-only entry that Claude Code drops on load", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const configDir = yield* fileSystem.makeTempDirectoryScoped();
+      const harness = yield* makeWakeHarnessWithOptions({
+        environment: { CLAUDE_CONFIG_DIR: configDir },
+        close: (sdkMessages) => Queue.shutdown(sdkMessages),
+      });
+      const toolUseUuid = "00000000-0000-4000-8000-000000000651";
+      const toolResultUuid = "00000000-0000-4000-8000-000000000652";
+      const thinkingUuid = "00000000-0000-4000-8000-000000000653";
+      yield* fileSystem.makeDirectory(`${configDir}/projects/p`, { recursive: true });
+      yield* fileSystem.writeFileString(
+        `${configDir}/projects/p/${WAKE_NATIVE_SESSION}.jsonl`,
+        [
+          {
+            type: "assistant",
+            uuid: toolUseUuid,
+            message: { id: "msg_tool", content: [{ type: "tool_use", id: "toolu_docs" }] },
+          },
+          {
+            type: "user",
+            uuid: toolResultUuid,
+            parentUuid: toolUseUuid,
+            message: { content: [{ type: "tool_result", tool_use_id: "toolu_docs" }] },
+          },
+          // Stopped before the reply's next block: no other entry shares this message id.
+          {
+            type: "assistant",
+            uuid: thinkingUuid,
+            parentUuid: toolResultUuid,
+            message: { id: "msg_reply", content: [{ type: "thinking", thinking: "Writing." }] },
+          },
+        ]
+          .map((entry) => JSON.stringify(entry))
+          .join("\n") + "\n",
+      );
+      yield* harness.runtime.startTurn(
+        makeClaudeTestTurnInput({
+          threadId: harness.threadId,
+          providerThread: harness.providerThread,
+          now: yield* DateTime.now,
+          attemptId: RunAttemptId.make("attempt-claude-thinking-only-cursor"),
+          text: "Read the docs.",
+          attachments: [],
+        }),
+      );
+      yield* Queue.offerAll(harness.sdkMessages, [
+        claudeSdkFrame({
+          type: "assistant",
+          uuid: thinkingUuid,
+          session_id: WAKE_NATIVE_SESSION,
+          parent_tool_use_id: null,
+          message: {
+            id: "msg_reply",
+            model: "claude-sonnet-4-6",
+            content: [{ type: "thinking", thinking: "Writing.", signature: "signature" }],
+          },
+        }),
+        makeResultFrame({ uuid: "00000000-0000-4000-8000-000000000654", result: "" }),
+      ]);
+      yield* Queue.take(harness.terminalReceipts);
+      const providerTurn = lastProviderTurn(harness.events);
+
+      const rolledBack = yield* harness.runtime.rollbackThread({
+        providerThread: harness.providerThread,
+        target: {
+          type: "provider_turn",
+          checkpointId: CheckpointId.make("checkpoint-claude-thinking-only-cursor"),
+          appRunOrdinal: 1,
+          providerTurn,
+        },
+        providerThreadTurns: [
+          providerTurn,
+          { ...providerTurn, id: ProviderTurnId.make("provider-turn-thinking-next"), ordinal: 2 },
+        ],
+      });
+      assert.equal(rolledBack.providerThread.nativeConversationHeadRef?.nativeId, toolResultUuid);
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+
   it.effect("an interrupted turn after a rollback stops resuming at the rolled-back head", () =>
     Effect.gen(function* () {
       const harness = yield* makeWakeHarnessWithOptions({
