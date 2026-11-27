@@ -1721,7 +1721,9 @@ describe("AntigravityAdapterV2 work after the prompt ends", () => {
     }).pipe(Effect.provide(layerSession)),
   );
 
-  it.effect("keeps a silent scheduled wake in its run past the command hold bound", () =>
+  // A schedule reports nothing until its wake fires, often hours later; holding the run that long
+  // kept queued messages and scheduled tasks from starting.
+  it.effect("settles a silent scheduled wake after the post-settle hold and wakes later", () =>
     Effect.gen(function* () {
       const { usage, offers, send, startTurn, until, throughPromptSettled } =
         yield* openSessionWithRunningCommand({}, undefined, undefined, {
@@ -1732,13 +1734,21 @@ describe("AntigravityAdapterV2 work after the prompt ends", () => {
               kind: "other",
               title: "Run schedule",
               status: "in_progress",
-              rawInput: { DurationSeconds: 3600, Prompt: "Continue the task" },
+              rawInput: { DurationSeconds: 10800, Prompt: "Continue the task" },
             },
           ],
         });
       yield* startTurn(1, false);
       yield* throughPromptSettled;
-      yield* TestClock.adjust("61 minutes");
+      yield* TestClock.adjust("31 minutes");
+      const run = yield* until((event) => event.type === "turn.terminal");
+      const terminal = run.at(-1);
+      assert.equal(
+        terminal?.type === "turn.terminal" && terminal.status,
+        "completed",
+        "the bounded hold releases the run so queued work can start",
+      );
+      assert.lengthOf(offers, 0, "nothing woke the thread yet");
       yield* send({
         sessionUpdate: "tool_call_update",
         toolCallId: "call_schedule",
@@ -1750,13 +1760,7 @@ describe("AntigravityAdapterV2 work after the prompt ends", () => {
       });
       yield* send(usage);
       yield* TestClock.adjust("3 seconds");
-      const run = yield* until((event) => event.type === "turn.terminal");
-      assert.include(
-        JSON.stringify(run),
-        "Picked the task back up.",
-        "the wake reply stays in the run",
-      );
-      assert.lengthOf(offers, 0);
+      assert.lengthOf(offers, 1, "the wake reply starts its own run");
     }).pipe(Effect.provide(layerSession)),
   );
 
@@ -2030,7 +2034,9 @@ describe("AntigravityAdapterV2 work after the prompt ends", () => {
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
-        const profile = yield* fileSystem.makeTempDirectoryScoped({ prefix: "tempo-agy-pre-settle-" });
+        const profile = yield* fileSystem.makeTempDirectoryScoped({
+          prefix: "tempo-agy-pre-settle-",
+        });
         const generated = (kind: string) =>
           path.join(
             profile,
@@ -2109,7 +2115,10 @@ describe("AntigravityAdapterV2 work after the prompt ends", () => {
       yield* startTurn(1, false);
       yield* throughPromptSettled;
       const taskIds = ["mock-session-1/task-2"];
-      assert.isDefined(session.awaitBackgroundTasks, "tempo_background_wait must not be unsupported");
+      assert.isDefined(
+        session.awaitBackgroundTasks,
+        "tempo_background_wait must not be unsupported",
+      );
       const result = yield* session.awaitBackgroundTasks!({
         providerThread,
         taskIds,
@@ -2273,7 +2282,9 @@ describe("AntigravityAdapterV2 work after the prompt ends", () => {
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const profile = yield* fileSystem.makeTempDirectoryScoped({ prefix: "tempo-antigravity-kids-" });
+      const profile = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "tempo-antigravity-kids-",
+      });
       const records = (conversationId: string, kind: string) =>
         path.join(profile, "antigravity-acp", "brain", conversationId, ".system_generated", kind);
       const write = (directory: string, name: string, value: unknown) =>
@@ -2345,7 +2356,9 @@ describe("AntigravityAdapterV2 work after the prompt ends", () => {
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const profile = yield* fileSystem.makeTempDirectoryScoped({ prefix: "tempo-antigravity-kids-" });
+      const profile = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "tempo-antigravity-kids-",
+      });
       const records = (conversationId: string, kind: string) =>
         path.join(profile, "antigravity-acp", "brain", conversationId, ".system_generated", kind);
       const write = (directory: string, name: string, value: unknown) =>
@@ -2402,7 +2415,9 @@ describe("AntigravityAdapterV2 work after the prompt ends", () => {
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       // No records: nothing proves a child is at work, so none may hold a run open.
-      const profile = yield* fileSystem.makeTempDirectoryScoped({ prefix: "tempo-antigravity-kids-" });
+      const profile = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "tempo-antigravity-kids-",
+      });
       const { usage, offers, send, startTurn, throughTerminal } =
         yield* openSessionWithRunningCommand({}, profile);
       yield* startTurn(1, false);
@@ -2839,7 +2854,9 @@ describe("AntigravityAdapterV2 session system prompt", () => {
         const mockAgentPath = yield* path.fromFileUrl(
           new URL("../../../scripts/acp-mock-agent.ts", import.meta.url),
         );
-        const logs = yield* fileSystem.makeTempDirectoryScoped({ prefix: "tempo-antigravity-log-" });
+        const logs = yield* fileSystem.makeTempDirectoryScoped({
+          prefix: "tempo-antigravity-log-",
+        });
         const requestLog = path.join(logs, "requests.ndjson");
         type RuntimeService = AcpSessionRuntime.AcpSessionRuntime["Service"];
         const promptReceived = yield* Deferred.make<Parameters<RuntimeService["prompt"]>[0]>();
