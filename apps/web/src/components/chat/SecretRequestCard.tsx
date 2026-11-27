@@ -129,12 +129,14 @@ function PendingSecretRequestForm(props: {
     const input = secretRequestAnswerInput(item, reply);
     if (input === null || inFlight.current) return;
     inFlight.current = true;
-    setSubmitting(true);
-    setError(null);
     // A password field that leaves the page with text in it can prompt to save a login,
     // so the card is emptied before it closes; a failed answer puts the values back.
     const typed = values;
-    setValues({});
+    // Emptied in a render of its own: React disables a field before it sets its value, and
+    // macOS ends Secure Input on a disabled field, so text still in it would reach QuickType.
+    flushSync(() => setValues({}));
+    setSubmitting(true);
+    setError(null);
     const result = await answer({ environmentId: props.environmentId, input }).finally(() => {
       inFlight.current = false;
       setSubmitting(false);
