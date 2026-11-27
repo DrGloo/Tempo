@@ -17759,6 +17759,53 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       ),
   );
 
+  it.effect.each(["requesting", "compacting"] as const)(
+    "fails a turn whose %s status repeats without progress",
+    (status) =>
+      Effect.gen(function* () {
+        const harness = yield* makeWakeHarness;
+        yield* harness.runtime.startTurn(
+          makeClaudeTestTurnInput({
+            threadId: harness.threadId,
+            providerThread: harness.providerThread,
+            now: yield* DateTime.now,
+            attemptId: RunAttemptId.make(`attempt-claude-repeated-${status}`),
+            text: "Continue the long thread.",
+            attachments: [],
+          }),
+        );
+        // Claude repeats the status about every 30 seconds while the request or compaction hangs.
+        const minutesOfHeartbeats = PROVIDER_RETRY_BUDGET_MS / 60_000 + 1;
+        for (let index = 0; index < minutesOfHeartbeats * 2; index++) {
+          yield* harness.offerAndWait(
+            claudeSdkFrame({
+              type: "system",
+              subtype: "status",
+              status,
+              uuid: `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
+              session_id: WAKE_NATIVE_SESSION,
+            }),
+          );
+          yield* TestClock.adjust("30 seconds");
+          yield* yieldTicks(5);
+        }
+        yield* yieldTicks(50);
+        const [terminal] = harness.terminalEvents();
+        assert.equal(terminal?.status, "failed");
+        if (terminal?.status !== "failed") return;
+        assert.equal(terminal.failure.code, "claude_request_unanswered");
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            IdAllocator.layer,
+            McpProviderSessions.layer,
+            NodeServices.layer,
+            NodeCrypto.layer,
+          ),
+        ),
+      ),
+  );
+
   it.effect("releases the silence watch once Claude answers each request", () =>
     Effect.gen(function* () {
       // Counts pending sleeps of the silence budget: each one holds the whole turn context.
