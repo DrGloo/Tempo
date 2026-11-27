@@ -1,7 +1,10 @@
 import { ProviderDriverKind, type CodexSettings } from "@drgloo/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Random from "effect/Random";
 import * as Schema from "effect/Schema";
 import * as PlatformError from "effect/PlatformError";
 
@@ -29,16 +32,31 @@ const KNOWN_SHARED_DIRECTORIES = [
   "thread-writer-locks",
 ] as const;
 
-// auth.lock guards the shadow home's private auth.json.
-const PRIVATE_ENTRY_NAMES = new Set(["auth.json", "auth.lock", "models_cache.json"]);
+// auth.lock guards the shadow home's private auth.json. Codex sends installation_id with the
+// account's runtime auth, and the cloud config cache holds that account's workspace policy.
+const PRIVATE_ENTRY_NAMES = new Set([
+  "auth.json",
+  "auth.lock",
+  "models_cache.json",
+  "installation_id",
+  "cloud-config-bundle-cache.json",
+]);
 // Credential copies such as auth.json.bak or auth-work.json; author.json stays shared.
 const AUTH_LIKE_ENTRY_NAME = /^auth(?:$|[._-])/i;
 
 function isPrivateEntryName(entryName: string): boolean {
   return PRIVATE_ENTRY_NAMES.has(entryName) || AUTH_LIKE_ENTRY_NAME.test(entryName);
 }
+
+const SHADOW_CONFLICTS_DIRECTORY = ".tempo-shadow-conflicts";
 // Finder maintains metadata separately for each directory, including shadow homes.
-const SHADOW_LOCAL_ENTRY_NAMES = new Set(["log", "memories", "tmp", ".DS_Store"]);
+const SHADOW_LOCAL_ENTRY_NAMES = new Set([
+  "log",
+  "memories",
+  "tmp",
+  ".DS_Store",
+  SHADOW_CONFLICTS_DIRECTORY,
+]);
 // Shadow homes may create local runtime locks first; replace them with shared links because they guard shared state.
 const REPLACEABLE_SHARED_RUNTIME_ENTRIES = new Set([
   "mcp-oauth-locks",
@@ -115,7 +133,14 @@ export class CodexShadowHomeFileSystemError extends Schema.TaggedError<CodexShad
   "CodexShadowHomeFileSystemError",
   {
     ...CodexShadowHomeContext,
-    operation: Schema.Literals(["readLink", "makeDirectory", "readDirectory", "remove", "symlink"]),
+    operation: Schema.Literals([
+      "readLink",
+      "makeDirectory",
+      "readDirectory",
+      "remove",
+      "rename",
+      "symlink",
+    ]),
     path: Schema.String,
     targetPath: Schema.optional(Schema.String),
     entryName: Schema.optional(Schema.String),
@@ -137,20 +162,6 @@ export class CodexShadowHomePathConflictError extends Schema.TaggedError<CodexSh
   }
 }
 
-export class CodexShadowHomeEntryConflictError extends Schema.TaggedError<CodexShadowHomeEntryConflictError>()(
-  "CodexShadowHomeEntryConflictError",
-  {
-    ...CodexShadowHomeContext,
-    entryName: Schema.String,
-    linkPath: Schema.String,
-    targetPath: Schema.String,
-  },
-) {
-  override get message(): string {
-    return `Cannot create Codex shadow home entry '${this.entryName}' because '${this.linkPath}' already exists and is not a symlink.`;
-  }
-}
-
 export class CodexShadowHomePrivateEntrySymlinkError extends Schema.TaggedError<CodexShadowHomePrivateEntrySymlinkError>()(
   "CodexShadowHomePrivateEntrySymlinkError",
   {
@@ -167,7 +178,6 @@ export class CodexShadowHomePrivateEntrySymlinkError extends Schema.TaggedError<
 export const CodexShadowHomeError = Schema.Union([
   CodexShadowHomeFileSystemError,
   CodexShadowHomePathConflictError,
-  CodexShadowHomeEntryConflictError,
   CodexShadowHomePrivateEntrySymlinkError,
 ]);
 export type CodexShadowHomeError = typeof CodexShadowHomeError.Type;
@@ -254,11 +264,184 @@ const removeSymlinkedEntry = Effect.fn("CodexHomeLayout.removeSymlinkedEntry")(f
   }
 });
 
+// One folder per setup run, made only when a conflict needs it.
+const makeConflictBackupDirectory = Effect.fn("CodexHomeLayout.makeConflictBackupDirectory")(
+  function* (input: {
+    readonly fileSystem: FileSystem.FileSystem;
+    readonly sharedHomePath: string;
+    readonly effectiveHomePath: string;
+  }): Effect.fn.Return<string, CodexShadowHomeError, Path.Path> {
+    const path = yield* Path.Path;
+    const conflictsPath = path.join(input.effectiveHomePath, SHADOW_CONFLICTS_DIRECTORY);
+    const timestamp = DateTime.formatIso(yield* DateTime.now).replace(/[:.]/g, "-");
+    return yield* input.fileSystem.makeDirectory(conflictsPath, { recursive: true }).pipe(
+      Effect.andThen(
+        input.fileSystem.makeTempDirectory({ directory: conflictsPath, prefix: `${timestamp}-` }),
+      ),
+      Effect.catchTags({
+        PlatformError: (cause) =>
+          new CodexShadowHomeFileSystemError({
+            sharedHomePath: input.sharedHomePath,
+            effectiveHomePath: input.effectiveHomePath,
+            operation: "makeDirectory",
+            path: conflictsPath,
+            cause,
+          }),
+      }),
+    );
+  },
+);
+
+type ShadowCopyInput = {
+  readonly fileSystem: FileSystem.FileSystem;
+  readonly sharedHomePath: string;
+  readonly effectiveHomePath: string;
+  readonly entryName: string;
+  readonly linkPath: string;
+  readonly createLink: Effect.Effect<void, CodexShadowHomeFileSystemError>;
+  readonly backupDirectory: Effect.Effect<string, CodexShadowHomeError>;
+};
+
+function hasSameBytes(left: Uint8Array, right: Uint8Array): boolean {
+  return left.length === right.length && left.every((byte, index) => byte === right[index]);
+}
+
+const readRegularFile = (fileSystem: FileSystem.FileSystem, filePath: string) =>
+  fileSystem.stat(filePath).pipe(
+    Effect.flatMap((info) =>
+      info.type === "File" ? fileSystem.readFile(filePath).pipe(Effect.asSome) : Effect.succeedNone,
+    ),
+    Effect.orElseSucceed(() => Option.none<Uint8Array>()),
+  );
+
+type SavedShadowCopy = { readonly backupPath: string | undefined };
+
+// A copy equal to the shared file, or to one already backed up, needs no new backup folder.
+const findSavedShadowCopy = Effect.fn("CodexHomeLayout.findSavedShadowCopy")(function* (
+  input: ShadowCopyInput,
+  heldPath: string,
+): Effect.fn.Return<SavedShadowCopy | undefined, never, Path.Path> {
+  const path = yield* Path.Path;
+  const contents = yield* readRegularFile(input.fileSystem, heldPath);
+  if (Option.isNone(contents)) return undefined;
+  const isEqualTo = (filePath: string) =>
+    readRegularFile(input.fileSystem, filePath).pipe(
+      Effect.map((other) => Option.isSome(other) && hasSameBytes(other.value, contents.value)),
+    );
+
+  if (yield* isEqualTo(path.join(input.sharedHomePath, input.entryName))) {
+    return { backupPath: undefined };
+  }
+  const conflictsPath = path.join(input.effectiveHomePath, SHADOW_CONFLICTS_DIRECTORY);
+  const backupRuns = yield* input.fileSystem
+    .readDirectory(conflictsPath)
+    .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
+  for (const backupRun of backupRuns) {
+    const backupPath = path.join(conflictsPath, backupRun, input.entryName);
+    if (yield* isEqualTo(backupPath)) return { backupPath };
+  }
+  return undefined;
+});
+
+const renameShadowCopy = (input: ShadowCopyInput, fromPath: string, toPath: string) =>
+  input.fileSystem.rename(fromPath, toPath).pipe(
+    Effect.catchTags({
+      PlatformError: (cause) =>
+        new CodexShadowHomeFileSystemError({
+          sharedHomePath: input.sharedHomePath,
+          effectiveHomePath: input.effectiveHomePath,
+          operation: "rename",
+          path: fromPath,
+          targetPath: toPath,
+          entryName: input.entryName,
+          cause,
+        }),
+    }),
+  );
+
+// Holds the copy at a temporary name first, so a newer one Codex renames into place meanwhile
+// is never removed, and the copy keeps its file mode if it has to come back.
+const moveShadowCopy = (input: ShadowCopyInput, toPath: string) =>
+  input.fileSystem.rename(input.linkPath, toPath).pipe(
+    Effect.as(true),
+    Effect.catchTags({
+      PlatformError: (cause) =>
+        Effect.logWarning(
+          "Could not move a Codex shadow home entry aside; it stays local until a later setup.",
+          { path: input.linkPath, cause },
+        ).pipe(Effect.as(false)),
+    }),
+  );
+
+// A failed restore fails setup: the copy is then only at its temporary or backup path.
+const linkOrRestoreShadowCopy = (input: ShadowCopyInput, heldPath: string) =>
+  input.createLink.pipe(
+    Effect.as(true),
+    Effect.catchTags({
+      CodexShadowHomeFileSystemError: (linkError) =>
+        renameShadowCopy(input, heldPath, input.linkPath).pipe(
+          Effect.andThen(
+            Effect.logWarning(
+              "Could not link a Codex shadow home entry; it stays local until a later setup.",
+              { path: input.linkPath, cause: linkError },
+            ),
+          ),
+          Effect.as(false),
+        ),
+    }),
+  );
+
+const moveHeldCopyToBackup = Effect.fn("CodexHomeLayout.moveHeldCopyToBackup")(function* (
+  input: ShadowCopyInput,
+  heldPath: string,
+): Effect.fn.Return<void, CodexShadowHomeError, Path.Path> {
+  const path = yield* Path.Path;
+  const restoreHeldCopy = renameShadowCopy(input, heldPath, input.linkPath);
+  const backupDirectory = yield* input.backupDirectory.pipe(Effect.tapError(() => restoreHeldCopy));
+  const backupPath = path.join(backupDirectory, input.entryName);
+  yield* renameShadowCopy(input, heldPath, backupPath).pipe(Effect.tapError(() => restoreHeldCopy));
+  if (!(yield* linkOrRestoreShadowCopy(input, backupPath))) return;
+  yield* Effect.logWarning(
+    "Moved a Codex shadow home entry aside so the shared entry could be linked.",
+    { path: input.linkPath, backupPath },
+  );
+});
+
+// Codex replaces a linked file by renaming over it and creates new entries in each home, so a
+// shadow copy of a shared entry is expected. Keep a differing copy as a backup instead of failing.
+const replaceShadowCopyWithLink = Effect.fn("CodexHomeLayout.replaceShadowCopyWithLink")(function* (
+  input: ShadowCopyInput,
+): Effect.fn.Return<void, CodexShadowHomeError, Path.Path> {
+  const path = yield* Path.Path;
+  const suffix = (yield* Random.nextIntBetween(0, 2 ** 31)).toString(36);
+  const heldPath = path.join(input.effectiveHomePath, `.${input.entryName}.tempo-relink-${suffix}`);
+  if (!(yield* moveShadowCopy(input, heldPath))) return;
+
+  const savedCopy = yield* findSavedShadowCopy(input, heldPath);
+  if (savedCopy === undefined) return yield* moveHeldCopyToBackup(input, heldPath);
+  if (!(yield* linkOrRestoreShadowCopy(input, heldPath))) return;
+  yield* input.fileSystem.remove(heldPath).pipe(
+    Effect.catchTags({
+      PlatformError: (cause) =>
+        Effect.logWarning("Could not remove a replaced Codex shadow home copy.", {
+          path: heldPath,
+          cause,
+        }),
+    }),
+  );
+  if (savedCopy.backupPath === undefined) return;
+  yield* Effect.logWarning(
+    "Linked the shared Codex entry over a shadow home copy that was already backed up.",
+    { path: input.linkPath, backupPath: savedCopy.backupPath },
+  );
+});
+
 const ensureSymlink = Effect.fn("CodexHomeLayout.ensureSymlink")(function* (input: {
   readonly fileSystem: FileSystem.FileSystem;
   readonly sharedHomePath: string;
   readonly effectiveHomePath: string;
   readonly entryName: string;
+  readonly backupDirectory: Effect.Effect<string, CodexShadowHomeError>;
 }): Effect.fn.Return<void, CodexShadowHomeError, Path.Path> {
   const path = yield* Path.Path;
   const target = path.join(input.sharedHomePath, input.entryName);
@@ -285,13 +468,7 @@ const ensureSymlink = Effect.fn("CodexHomeLayout.ensureSymlink")(function* (inpu
 
   if (state._tag === "NotSymlink") {
     if (!REPLACEABLE_SHARED_RUNTIME_ENTRIES.has(input.entryName)) {
-      return yield* new CodexShadowHomeEntryConflictError({
-        sharedHomePath: input.sharedHomePath,
-        effectiveHomePath: input.effectiveHomePath,
-        entryName: input.entryName,
-        linkPath: link,
-        targetPath: target,
-      });
+      return yield* replaceShadowCopyWithLink({ ...input, linkPath: link, createLink });
     }
 
     if (input.entryName === "thread-writer-locks") {
@@ -479,6 +656,13 @@ export const materializeCodexShadowHome = Effect.fn("materializeCodexShadowHome"
     { discard: true },
   );
 
+  const backupDirectory = yield* Effect.cached(
+    makeConflictBackupDirectory({
+      fileSystem,
+      sharedHomePath: layout.sharedHomePath,
+      effectiveHomePath,
+    }).pipe(Effect.provideService(Path.Path, path)),
+  );
   yield* Effect.forEach(
     entries,
     (entryName) =>
@@ -487,6 +671,7 @@ export const materializeCodexShadowHome = Effect.fn("materializeCodexShadowHome"
         sharedHomePath: layout.sharedHomePath,
         effectiveHomePath,
         entryName,
+        backupDirectory,
       }),
     { discard: true },
   );
