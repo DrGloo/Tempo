@@ -1,4 +1,5 @@
 import { managedRuntimeModeDenial } from "@drgloo/client-runtime/contract-labels";
+import { runningTurnRuntimeMode } from "@drgloo/client-runtime/state/thread-workflows";
 import type { ManagedPolicySummary, RuntimeMode } from "@drgloo/contracts";
 import { msg } from "gt-react-native";
 
@@ -85,3 +86,25 @@ export function compatibleRuntimeModeForChoices(
 }
 
 export { selectableProviderOptionChoices as selectableChoices } from "@drgloo/client-runtime/model-traits";
+
+/**
+ * Said while a turn runs in a mode other than the thread's. Every provider applies the thread's
+ * mode in full from the next turn; how much of it reaches the running turn depends on the
+ * provider, so the message does not claim either way. Null when no turn runs or the modes match.
+ */
+export function runtimeModeKeptMessage(
+  projection: Parameters<typeof runningTurnRuntimeMode>[0],
+  threadRuntimeMode: RuntimeMode,
+  resolve: MessageResolver = m,
+): string | null {
+  const turnMode = runningTurnRuntimeMode(projection);
+  if (turnMode === null || turnMode === threadRuntimeMode) return null;
+  const label = (mode: RuntimeMode) =>
+    resolve(RUNTIME_MODE_CHOICES.find((choice) => choice.mode === mode)?.label ?? mode);
+  return resolve(
+    msg("This turn started in {turnMode}. {threadMode} applies fully from the next turn.", {
+      turnMode: label(turnMode),
+      threadMode: label(threadRuntimeMode),
+    }),
+  );
+}

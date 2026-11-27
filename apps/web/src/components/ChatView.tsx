@@ -47,7 +47,11 @@ import {
   resolveThreadErrorBanner,
 } from "./ChatView.logic";
 import { useQueuedRunEdit } from "./chat/useQueuedRunEdit";
-import { recallCheckoutIsRepo, rememberCheckoutIsRepo } from "./ChatView.logic";
+import {
+  recallCheckoutIsRepo,
+  rememberCheckoutIsRepo,
+  resolveComposerRuntimeMode,
+} from "./ChatView.logic";
 import { useLogicalProjectEnvironments } from "../hooks/useLogicalProjectEnvironments";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { useProjectScriptEditing } from "./chat/useProjectScriptEditing";
@@ -58,6 +62,7 @@ import { resolveWorktreeRepositorySelection } from "@drgloo/client-runtime/state
 import { visibleThreadPullRequests } from "@drgloo/shared/threadPullRequests";
 import type { UsageLimitSourceSnapshots } from "@drgloo/contracts";
 import { freshSessionBannerItem } from "./chat/ComposerFreshSession";
+import { runtimeModeKeptBannerItem } from "./chat/ComposerRuntimeModeNotice";
 import { useArchivedThreadNotice } from "./chat/useArchivedThreadNotice";
 import { heldComposerSendBannerItem } from "./chat/ComposerHeldSendBanner";
 import { armFreshSession, disarmFreshSession, useFreshSessionArmed } from "./chat/freshSessionArms";
@@ -1058,10 +1063,11 @@ export default function ChatView(props: ChatViewProps) {
     localServerError === null && visibleThreadError === serverRuntime?.lastError;
   const defaultRuntimeMode = resolveProjectSettings(settings, activeThread?.projectId ?? null)
     .settings.defaultRuntimeMode;
-  const runtimeMode =
-    composerRuntimeMode ??
-    (isServerThread ? activeThread?.runtimeMode : undefined) ??
-    defaultRuntimeMode;
+  const runtimeMode = resolveComposerRuntimeMode({
+    serverThreadRuntimeMode: isServerThread ? (activeThread?.runtimeMode ?? null) : null,
+    draftRuntimeMode: composerRuntimeMode,
+    defaultRuntimeMode,
+  });
   const isLocalDraftThread = !isServerThread && localDraftThread !== undefined;
   const canCheckoutPullRequestIntoThread = canWriteSourceControl && isLocalDraftThread;
   const activeThreadId = activeThread?.id ?? null;
@@ -2067,13 +2073,12 @@ export default function ChatView(props: ChatViewProps) {
   });
   const {
     saveProjectScript: saveProjectScriptStable,
+    importProjectScript: importProjectScriptStable,
     updateProjectScript: updateProjectScriptStable,
     deleteProjectScript: deleteProjectScriptStable,
   } = useProjectScriptEditing({
     environmentId,
     project: activeProject,
-    scripts: activeProjectScripts,
-    settings,
   });
   const canOperatePreview = useEnvironmentScope(
     activeThreadRef?.environmentId ?? null,
@@ -2847,6 +2852,17 @@ export default function ChatView(props: ChatViewProps) {
       : [];
     const archivedItems =
       archivedThreadNotice.bannerItem === null ? [] : [archivedThreadNotice.bannerItem];
+    const runtimeModeKeptBanner = isServerThread
+      ? runtimeModeKeptBannerItem(
+          {
+            projection: serverProjection,
+            threadRuntimeMode: activeThread?.runtimeMode ?? null,
+            onStopTurn: canInterruptRunningThread ? () => void onInterruptStable() : null,
+          },
+          messages,
+        )
+      : null;
+    const runtimeModeKeptItems = runtimeModeKeptBanner === null ? [] : [runtimeModeKeptBanner];
     if (!localCheckoutBranchMismatch || !showBranchMismatchBanner || !activeBranchMismatchKey) {
       return [
         ...archivedItems,
@@ -2856,6 +2872,7 @@ export default function ChatView(props: ChatViewProps) {
         ...extensionStatusItems,
         ...usageLimitsItems,
         ...projectCloneItems,
+        ...runtimeModeKeptItems,
         ...freshSessionItems,
         ...heldSendItems,
         ...systemComposerBannerItems,
@@ -2869,6 +2886,7 @@ export default function ChatView(props: ChatViewProps) {
       ...extensionStatusItems,
       ...usageLimitsItems,
       ...projectCloneItems,
+      ...runtimeModeKeptItems,
       ...freshSessionItems,
       ...heldSendItems,
       ...systemComposerBannerItems,
@@ -4198,6 +4216,7 @@ export default function ChatView(props: ChatViewProps) {
                     : {})}
                   onRunProjectScript={runProjectScriptStable}
                   onAddProjectScript={saveProjectScriptStable}
+                  onImportProjectScript={importProjectScriptStable}
                   onUpdateProjectScript={updateProjectScriptStable}
                   onDeleteProjectScript={deleteProjectScriptStable}
                   usage={{

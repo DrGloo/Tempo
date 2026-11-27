@@ -18,6 +18,7 @@ import {
 import {
   RUNTIME_MODE_CHOICES,
   resolveNewThreadRuntimeMode,
+  runtimeModeKeptMessage,
   selectableChoices,
   withManagedRuntimeModeLimits,
 } from "./thread-settings-options";
@@ -128,5 +129,62 @@ describe("prompt-controlled reasoning", () => {
     const selected = { ...getPromptControlledTraits(descriptors, prompt), descriptors };
     expect(selected.ultrathinkInBodyText).toBe(true);
     expect(getTraitSelectChange(selected, effortDescriptor, prompt, "low")).toBeNull();
+  });
+});
+
+describe("runtimeModeKeptMessage", () => {
+  const projection = (input: { readonly running: boolean; readonly switchesInSession: boolean }) =>
+    ({
+      runs: [
+        {
+          id: "run",
+          status: input.running ? "running" : "completed",
+          ordinal: 1,
+          activeAttemptId: "attempt",
+        },
+      ],
+      attempts: [
+        { id: "attempt", startedModes: { runtimeMode: "full-access", interactionMode: "default" } },
+      ],
+      providerSessions: [
+        {
+          id: "session",
+          status: "running",
+          capabilities: {
+            sessions: { supportsRuntimeModeSwitchInSession: input.switchesInSession },
+          },
+        },
+      ],
+    }) as never;
+
+  it.each([
+    // Codex keeps its session, and the running turn keeps the policy it started with.
+    ["Codex, which switches in session", true],
+    ["Claude, which does not", false],
+  ])("says when a narrowed pick during a running %s turn applies", (_label, switches) => {
+    expect(
+      runtimeModeKeptMessage(
+        projection({ running: true, switchesInSession: switches }),
+        "approval-required",
+      ),
+    ).toBe("This turn started in Full access. Supervised applies fully from the next turn.");
+  });
+
+  it("says nothing when no turn runs", () => {
+    expect(
+      runtimeModeKeptMessage(
+        projection({ running: false, switchesInSession: false }),
+        "approval-required",
+      ),
+    ).toBeNull();
+  });
+
+  it("says nothing while the turn runs under the thread's mode", () => {
+    expect(
+      runtimeModeKeptMessage(
+        projection({ running: true, switchesInSession: false }),
+        "full-access",
+      ),
+    ).toBeNull();
   });
 });

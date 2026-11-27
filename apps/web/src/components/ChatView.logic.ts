@@ -45,6 +45,7 @@ import {
   type ThreadId,
   type ThreadLinkedPullRequest,
   type RunId,
+  type RuntimeMode,
   type WorktreeSetupSnapshot,
 } from "@drgloo/contracts";
 import { worktreeSetupAgentStarted } from "@drgloo/client-runtime/worktree-setup";
@@ -450,6 +451,18 @@ export function resolveThreadMetadataUpdateForNextTurn(input: {
     ...(modelSelectionChanged ? { modelSelection: nextModelSelection } : {}),
     ...(branchChanged ? { branch: input.nextBranch, worktreePath: null } : {}),
   };
+}
+
+/**
+ * The permission mode the composer shows. A started thread shows its own mode, never a draft's:
+ * turns started over MCP, from another client or on a schedule run under the thread's mode.
+ */
+export function resolveComposerRuntimeMode(input: {
+  readonly serverThreadRuntimeMode: RuntimeMode | null;
+  readonly draftRuntimeMode: RuntimeMode | null;
+  readonly defaultRuntimeMode: RuntimeMode;
+}): RuntimeMode {
+  return input.serverThreadRuntimeMode ?? input.draftRuntimeMode ?? input.defaultRuntimeMode;
 }
 
 export function buildLocalDraftThread(

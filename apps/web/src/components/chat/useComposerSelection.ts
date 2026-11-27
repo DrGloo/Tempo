@@ -130,6 +130,9 @@ export function useComposerSelection(input: ComposerSelectionInput) {
   const setThreadModelRouting = useOrchestrationCommand(threadEnvironment.setModelRouting, {
     label: "change model routing",
   });
+  const setThreadRuntimeMode = useOrchestrationCommand(threadEnvironment.setRuntimeMode, {
+    label: "change permission mode",
+  });
   // Routing travels through dispatchCommand, which needs the same scope as a model pick.
   const canChangeModel = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
 
@@ -229,10 +232,32 @@ export function useComposerSelection(input: ComposerSelectionInput) {
       }
     : undefined;
 
+  // The picker shows a started thread's own mode, so the change goes to the thread at once:
+  // a turn started from MCP, another client or a schedule runs under what the picker shows.
+  const applyThreadRuntimeMode = (threadId: ThreadId, mode: RuntimeMode) => {
+    void setThreadRuntimeMode({
+      environmentId,
+      input: { threadId, runtimeMode: mode },
+    }).then((result) => {
+      if (result._tag !== "Failure" || isAtomCommandInterrupted(result)) return;
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: m(msg("Could not change the permission mode")),
+          description:
+            thrownErrorMessage(squashAtomCommandFailure(result), m) ?? m(msg("Try again.")),
+        }),
+      );
+    });
+  };
   const handleRuntimeModeChange = (mode: RuntimeMode) => {
     if (mode === runtimeMode) return;
     cancelHeldComposerSend(composerTargetKey(composerDraftTarget));
-    setComposerDraftRuntimeMode(composerDraftTarget, mode);
+    if (!isLocalDraftThread && activeThread) {
+      applyThreadRuntimeMode(activeThread.id, mode);
+    } else {
+      setComposerDraftRuntimeMode(composerDraftTarget, mode);
+    }
     if (isLocalDraftThread) {
       setDraftThreadContext(composerDraftTarget, { runtimeMode: mode });
     }
