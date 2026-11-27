@@ -282,7 +282,7 @@ If you stop the agent or the server restarts, queued messages keep their order a
 Press **Resume** in an empty composer to continue. For stopped runs and usage limits,
 this uses the provider's native continuation without sending a new prompt. If the provider
 does not support it, send a message to continue instead. If the original request never reached
-the provider, Resume sends that request again.
+the provider, Resume sends that request again. A `/compact` cut by a restart runs again, and messages queued behind it send when it finishes.
 
 Sending a new message also resumes the queue, unless it steers a turn that is already
 running. You can edit or remove held messages without starting them.

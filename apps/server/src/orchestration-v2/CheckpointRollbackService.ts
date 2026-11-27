@@ -3,6 +3,8 @@ import {
   CheckpointScopeId,
   type CommandId,
   latestProviderTurnForAttempt,
+  type OrchestrationV2AppThread,
+  type OrchestrationV2CheckpointScope,
   type OrchestrationV2DomainEvent,
   ProviderThreadId,
   repositoryRewindCheckpoint,
@@ -146,6 +148,19 @@ export const layer: Layer.Layer<
     const taskFolders = yield* TaskFolders.TaskFolders;
     const threadCommands = yield* ThreadCommandExecutor.ThreadCommandExecutor;
     const isManagedWorktreePath = yield* makeIsManagedWorktreePath;
+
+    // Where the thread works now: its worktree, else the project checkout.
+    const threadWorkspace = Effect.fnUntraced(function* (
+      thread: Pick<OrchestrationV2AppThread, "projectId" | "worktreePath">,
+      targetScope: Pick<OrchestrationV2CheckpointScope, "cwd">,
+    ) {
+      if (thread.worktreePath !== null) return thread.worktreePath;
+      const project = yield* projects.get(thread.projectId);
+      return Option.match(project, {
+        onNone: () => targetScope.cwd,
+        onSome: (found) => found.workspaceRoot,
+      });
+    });
 
     const execute = Effect.fn("orchestrationV2.checkpointRollback.execute")(function* (input: {
       readonly threadId: ThreadId;
@@ -432,9 +447,14 @@ export const layer: Layer.Layer<
       if (restoreFiles) {
         yield* checkpoints.restore({ targets: restoreTargets, scopes: [scope, ...repositories] });
       }
-      const staleScopeCheckpoints = staleCheckpoints.filter((stale) => stale.scopeId === scope.id);
-      if (staleScopeCheckpoints.length > 0) {
-        yield* checkpoints.deleteStaleRefs({ scope, checkpoints: staleScopeCheckpoints });
+      // Later turns may have run in another workspace the thread used, each in its own root scope.
+      const currentWorkspace = yield* threadWorkspace(context.thread, scope);
+      for (const staleRootScope of context.staleRootScopes) {
+        yield* checkpoints.deleteStaleRefs({
+          scope: staleRootScope,
+          checkpoints: staleCheckpoints.filter((stale) => stale.scopeId === staleRootScope.id),
+          fallbackCwd: currentWorkspace,
+        });
       }
       yield* checkpoints.discardRepositorySnapshots({
         rootScope: scope,
