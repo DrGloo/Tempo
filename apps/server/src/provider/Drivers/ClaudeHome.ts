@@ -46,9 +46,10 @@ export const makeClaudeEnvironment = Effect.fn("makeClaudeEnvironment")(function
 });
 
 // A Claude Code session that launched Tempo exports these. A claude spawned with them acts as part of
-// that session: its session id, messaging socket and token, and effort.
+// that session: its session id, messaging socket and token, effort, and entrypoint.
 const CLAUDE_HOST_SESSION_VARIABLES = [
   "CLAUDECODE",
+  "CLAUDE_CODE_ENTRYPOINT",
   "CLAUDE_CODE_SESSION_ID",
   "CLAUDE_CODE_HOST_SESSION_ID",
   "CLAUDE_CODE_CHILD_SESSION",
@@ -64,17 +65,16 @@ const CLAUDE_HOST_SESSION_VARIABLES = [
 
 /**
  * Base env for the Claude processes Tempo runs, before `makeClaudeEnvironment`.
- * Claude Code reads its entrypoint from the process env, not its settings `env`, so Tempo applies that override itself.
+ * The entrypoint stays unset so the Agent SDK applies `sdk-ts`: Claude Code picks billing, feature gates and
+ * the Artifact default by that label. It reads the entrypoint from the process env, not its settings `env`,
+ * so Tempo applies that override itself.
  */
 export const mergeClaudeProcessEnvironment = Effect.fn("mergeClaudeProcessEnvironment")(function* (
   config: Pick<ClaudeSettings, "homePath">,
   instanceEnvironment: ProviderInstanceEnvironment | undefined,
   hostEnvironment: NodeJS.ProcessEnv,
 ) {
-  const baseEnvironment: NodeJS.ProcessEnv = {
-    ...hostEnvironment,
-    CLAUDE_CODE_ENTRYPOINT: "tempo",
-  };
+  const baseEnvironment: NodeJS.ProcessEnv = { ...hostEnvironment };
   for (const name of CLAUDE_HOST_SESSION_VARIABLES) delete baseEnvironment[name];
   // The desktop runs the server as Node through Electron. Commands Claude runs inherit its env, so
   // an Electron app they start (Tempo itself, VS Code) would run as Node and exit.
