@@ -4765,3 +4765,48 @@ it.effect("refuses a limited caller's release of a queued message sent outside p
     }),
   ),
 );
+
+// regression: upstream #40204
+it.effect("closes the run's pending secret card when a user steers into it", () =>
+  Effect.gen(function* () {
+    const { started, steered, layer, startFirstTurn } =
+      yield* nextTurnSelectionHarness("steer-closes-secret");
+    yield* Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+      const threadId = yield* startFirstTurn;
+      const run = started[0]!;
+      const cardId = TurnItemId.make("turn-item:secret-request:steer-closes-secret");
+      yield* orchestrator.dispatch({
+        type: "secret_request.record",
+        commandId: CommandId.make("secret-pending"),
+        threadId,
+        runId: run.runId,
+        nodeId: run.rootNodeId,
+        turnItemId: cardId,
+        label: "API key",
+        reason: "testing",
+        secretStatus: "pending",
+      });
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("steer"),
+        threadId,
+        messageId: MessageId.make("message:steer"),
+        text: "Never mind the key.",
+        attachments: [],
+        modelSelection: runSelection,
+        dispatchMode: { type: "steer_active", targetRunId: run.runId },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      yield* worker.drain();
+
+      const card = (yield* orchestrator.getThreadProjection(threadId)).turnItems.find(
+        (item) => item.id === cardId,
+      );
+      assert.deepEqual(steered, ["Never mind the key."]);
+      assert.equal(card?.type === "secret_request" ? card.secretStatus : undefined, "cancelled");
+    }).pipe(Effect.provide(layer));
+  }),
+);

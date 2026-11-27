@@ -6708,6 +6708,42 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
   });
 
+  const cancelPendingSecretRequests = Effect.fn("Orchestrator.cancelPendingSecretRequests")(
+    function* (
+      events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+      command: OrchestrationV2ServerCommand,
+      run: OrchestrationV2Run,
+      now: DateTime.Utc,
+    ) {
+      const threadId = run.threadId;
+      const emitEvent = emit(events, command);
+      const { turnItems } = yield* projectionStore
+        .getThreadRecords(threadId, ["turnItems"], {
+          turnItemTypes: ["secret_request"],
+          turnItemRunIds: [run.id],
+        })
+        .pipe(Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause })));
+      for (const item of turnItems) {
+        if (item.type !== "secret_request" || item.secretStatus !== "pending") continue;
+        yield* emitEvent({
+          type: "turn-item.updated",
+          threadId,
+          runId: run.id,
+          ...(item.nodeId === null ? {} : { nodeId: item.nodeId }),
+          providerInstanceId: run.providerInstanceId,
+          occurredAt: now,
+          payload: {
+            ...item,
+            status: "cancelled",
+            secretStatus: "cancelled",
+            completedAt: now,
+            updatedAt: now,
+          },
+        });
+      }
+    },
+  );
+
   const dispatchSteerIntoRun = Effect.fn("Orchestrator.dispatchSteerIntoRun")(function* (input: {
     readonly command: Extract<
       OrchestrationV2Command,
@@ -7023,6 +7059,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         providerThreadId: providerThread.id,
         providerInstanceId: targetRun.providerInstanceId,
       });
+      // Some providers read a steer only after the running tool returns, and request_secret
+      // returns only once its card closes, so a sender's steer closes it.
+      if (steerCarriesSelection) {
+        yield* cancelPendingSecretRequests(input.events, input.command, targetRun, now);
+      }
       yield* Ref.update(input.effects, (existing) => [
         ...existing,
         {
