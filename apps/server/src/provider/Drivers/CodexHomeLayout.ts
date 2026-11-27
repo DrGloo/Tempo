@@ -31,6 +31,12 @@ const KNOWN_SHARED_DIRECTORIES = [
 
 // auth.lock guards the shadow home's private auth.json.
 const PRIVATE_ENTRY_NAMES = new Set(["auth.json", "auth.lock", "models_cache.json"]);
+// Credential copies such as auth.json.bak or auth-work.json; author.json stays shared.
+const AUTH_LIKE_ENTRY_NAME = /^auth(?:$|[._-])/i;
+
+function isPrivateEntryName(entryName: string): boolean {
+  return PRIVATE_ENTRY_NAMES.has(entryName) || AUTH_LIKE_ENTRY_NAME.test(entryName);
+}
 // Finder maintains metadata separately for each directory, including shadow homes.
 const SHADOW_LOCAL_ENTRY_NAMES = new Set(["log", "memories", "tmp", ".DS_Store"]);
 // Shadow homes may create local runtime locks first; replace them with shared links because they guard shared state.
@@ -418,13 +424,30 @@ export const materializeCodexShadowHome = Effect.fn("materializeCodexShadowHome"
   );
   const entries = new Set<string>(KNOWN_SHARED_DIRECTORIES);
   for (const entryName of sharedEntryNames) {
-    if (!PRIVATE_ENTRY_NAMES.has(entryName) && !SHADOW_LOCAL_ENTRY_NAMES.has(entryName)) {
+    if (!isPrivateEntryName(entryName) && !SHADOW_LOCAL_ENTRY_NAMES.has(entryName)) {
       entries.add(entryName);
     }
   }
 
+  const shadowEntryNames = yield* fileSystem.readDirectory(effectiveHomePath).pipe(
+    Effect.catchTags({
+      PlatformError: (cause) =>
+        new CodexShadowHomeFileSystemError({
+          sharedHomePath: layout.sharedHomePath,
+          effectiveHomePath,
+          operation: "readDirectory",
+          path: effectiveHomePath,
+          cause,
+        }),
+    }),
+  );
+  const privateEntryNames = new Set([
+    ...PRIVATE_ENTRY_NAMES,
+    ...shadowEntryNames.filter(isPrivateEntryName),
+  ]);
+
   yield* Effect.forEach(
-    PRIVATE_ENTRY_NAMES,
+    privateEntryNames,
     (entryName) =>
       entryName === "auth.json"
         ? Effect.void
@@ -439,17 +462,13 @@ export const materializeCodexShadowHome = Effect.fn("materializeCodexShadowHome"
 
   yield* Effect.forEach(
     entries,
-    (entryName) => {
-      if (PRIVATE_ENTRY_NAMES.has(entryName)) {
-        return Effect.void;
-      }
-      return ensureSymlink({
+    (entryName) =>
+      ensureSymlink({
         fileSystem,
         sharedHomePath: layout.sharedHomePath,
         effectiveHomePath,
         entryName,
-      });
-    },
+      }),
     { discard: true },
   );
 
