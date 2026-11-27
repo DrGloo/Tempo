@@ -202,6 +202,10 @@ itself, or **Skip** to leave them for a setup script. It resolves in the same or
 workspace default: a `"worktreeSubmodules"` value in the `tempo.json` of the branch being checked out
 applies when the project and environment are both on **Inherit**.
 
+Submodules are cloned without sign-in prompts, so a private submodule needs credentials Git
+already has on the server, such as a saved credential helper login or an SSH agent key. Without
+them, the worktree starts with that submodule empty.
+
 New worktrees check out every file. For a large repository, set `"worktreeSparsePatternsPath"` in
 `tempo.json` to a repository-relative file of git sparse-checkout patterns in non-cone syntax. New
 worktrees then check out only the matching files, before any other file is written. Both files are
