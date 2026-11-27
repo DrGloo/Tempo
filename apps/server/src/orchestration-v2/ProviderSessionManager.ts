@@ -54,6 +54,7 @@ import {
 import { ProviderWorkspaceMissingError } from "../provider/Errors.ts";
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
 import * as ProjectService from "../project/ProjectService.ts";
+import type { McpProviderSessionConfig } from "@drgloo/provider-core/server/mcpSession";
 import * as McpProviderSessions from "@drgloo/provider-core/server/McpProviderSessions";
 import * as ServerSettings from "../serverSettings.ts";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
@@ -456,6 +457,18 @@ function providerThreadLoadKey(input: {
   });
 }
 
+/** The config with the Auto team capability set to `autoLead`, or the same config when it is. */
+const withAutoCapability = (
+  config: McpProviderSessionConfig,
+  autoLead: boolean,
+): McpProviderSessionConfig => {
+  if ((config.capabilities?.has(TEMPO_AUTO_MCP_CAPABILITY) ?? false) === autoLead) return config;
+  const capabilities = new Set(config.capabilities);
+  if (autoLead) capabilities.add(TEMPO_AUTO_MCP_CAPABILITY);
+  else capabilities.delete(TEMPO_AUTO_MCP_CAPABILITY);
+  return { ...config, capabilities };
+};
+
 export const layerWithOptions = (
   options: ProviderSessionManagerV2LayerOptions = {},
 ): Layer.Layer<
@@ -608,6 +621,39 @@ export const layerWithOptions = (
       const isMcpCredentialReserved = (threadId: ThreadId, mcpCredentialId: string) =>
         (mcpCredentialReservations.get(mcpReservationKey(threadId, mcpCredentialId)) ?? 0) > 0;
       const mcpPrepareLock = yield* KeyedLock.make<ThreadId>();
+      /** The thread's MCP slot holds one config; sessions still attached get theirs back on reuse. */
+      const mcpConfigByCredentialId = new Map<string, McpProviderSessionConfig>();
+      const forgetMcpConfigs = (threadId: ThreadId, keep: ReadonlySet<string> = new Set()) => {
+        for (const [id, config] of mcpConfigByCredentialId) {
+          if (config.threadId === threadId && !keep.has(id)) mcpConfigByCredentialId.delete(id);
+        }
+      };
+      /**
+       * Credentials of other sessions still attached to the thread, which a queued hand-off keeps
+       * up while they run background work. Their processes still use them, unless agent access
+       * was narrowed since they were issued.
+       */
+      const heldMcpCredentialIds = (
+        threadId: ThreadId,
+        access: { readonly browser: boolean; readonly device: boolean },
+      ) =>
+        Ref.get(sessions).pipe(
+          Effect.map((current) => {
+            const held = new Set<string>();
+            for (const entry of current.values()) {
+              const heldId = entry.mcpCredentialIdByThread.get(threadId);
+              if (heldId === undefined || !entry.attachedThreadIds.has(threadId)) continue;
+              const capabilities = mcpConfigByCredentialId.get(heldId)?.capabilities;
+              if (
+                capabilities?.has("preview") === access.browser &&
+                capabilities.has("device") === access.device
+              ) {
+                held.add(heldId);
+              }
+            }
+            return held;
+          }),
+        );
       /** Serialize prepares per thread so concurrent rotations cannot revoke each other's credentials. */
       const prepareMcpSession = (
         threadId: ThreadId,
@@ -677,7 +723,12 @@ export const layerWithOptions = (
                   }
                   dropMcpCredentialReservation(threadId, existing.providerSessionId);
                 }
-                yield* mcpSessionRegistry.revokeThread(threadId);
+                const held = yield* heldMcpCredentialIds(threadId, {
+                  browser: browserToolsAvailable,
+                  device: deviceToolsAvailable,
+                });
+                yield* mcpSessionRegistry.revokeThread(threadId, held);
+                forgetMcpConfigs(threadId, held);
                 const credential = yield* mcpSessionRegistry.issue({
                   threadId,
                   providerInstanceId,
@@ -685,7 +736,7 @@ export const layerWithOptions = (
                   capabilities,
                   subagent,
                 });
-                yield* mcpSessions.set({
+                const config: McpProviderSessionConfig = {
                   ...credential.config,
                   hasPendingWake: projectionStore
                     .getThreadRecords(threadId, ["runs", "subagents"])
@@ -693,7 +744,9 @@ export const layerWithOptions = (
                       Effect.map(delegatedTaskWillWake),
                       Effect.orElseSucceed(() => false),
                     ),
-                });
+                };
+                mcpConfigByCredentialId.set(credential.config.providerSessionId, config);
+                yield* mcpSessions.set(config);
                 reserveMcpCredential(threadId, credential.config.providerSessionId);
                 return { mcpCredentialId: credential.config.providerSessionId, issued: true };
               }),
@@ -704,30 +757,64 @@ export const layerWithOptions = (
         mcpSessions.read(thread.id).pipe(
           Effect.flatMap((session) => {
             if (session === undefined) return Effect.void;
-            const autoLead = leadsAutoTeam(thread);
-            if ((session.capabilities?.has(TEMPO_AUTO_MCP_CAPABILITY) ?? false) === autoLead) {
-              return Effect.void;
-            }
-            const capabilities = new Set(session.capabilities);
-            if (autoLead) capabilities.add(TEMPO_AUTO_MCP_CAPABILITY);
-            else capabilities.delete(TEMPO_AUTO_MCP_CAPABILITY);
-            return mcpSessions.set({ ...session, capabilities });
+            const synced = withAutoCapability(session, leadsAutoTeam(thread));
+            return synced === session ? Effect.void : mcpSessions.set(synced);
           }),
         );
       const clearMcpSession = (threadId: ThreadId, mcpCredentialId?: string) =>
         mcpCredentialId === undefined
-          ? mcpSessionRegistry
-              .revokeThread(threadId)
-              .pipe(Effect.tap(() => mcpSessions.clear(threadId)))
+          ? mcpSessionRegistry.revokeThread(threadId).pipe(
+              Effect.tap(() => Effect.sync(() => forgetMcpConfigs(threadId))),
+              Effect.tap(() => mcpSessions.clear(threadId)),
+            )
           : mcpSessionRegistry.revokeProviderSession(mcpCredentialId).pipe(
               Effect.tap(() =>
                 Effect.gen(function* () {
+                  mcpConfigByCredentialId.delete(mcpCredentialId);
                   if ((yield* mcpSessions.read(threadId))?.providerSessionId === mcpCredentialId) {
                     yield* mcpSessions.clear(threadId);
                   }
                 }),
               ),
             );
+
+      /**
+       * Puts a still-attached session's own credential back in the thread's MCP slot, which another
+       * session's attach may have taken. False when that credential is gone, so the caller issues one.
+       */
+      const restoreHeldMcpSession = (providerSessionId: ProviderSessionId, threadId: ThreadId) =>
+        mcpPrepareLock.withLock(
+          threadId,
+          Effect.gen(function* () {
+            const mcpCredentialId = (yield* Ref.get(sessions))
+              .get(sessionKey(providerSessionId))
+              ?.mcpCredentialIdByThread.get(threadId);
+            if (mcpCredentialId === undefined) return true;
+            if ((yield* mcpSessions.read(threadId))?.providerSessionId === mcpCredentialId) {
+              return true;
+            }
+            const config = mcpConfigByCredentialId.get(mcpCredentialId);
+            if (config === undefined) return false;
+            const issued = yield* mcpSessionRegistry.resolve(
+              config.authorizationHeader.replace(/^Bearer\s+/, ""),
+            );
+            const access = yield* agentAccessSettings(threadId);
+            const stillGranted =
+              issued !== undefined &&
+              issued.capabilities.has("preview") === access.browser &&
+              issued.capabilities.has("device") === access.device;
+            if (!stillGranted) return false;
+            // Auto may have changed while another session held the slot.
+            const autoLead = yield* projectionStore.getThread(threadId).pipe(
+              Effect.map(leadsAutoTeam),
+              Effect.orElseSucceed(() => false),
+            );
+            const restored = withAutoCapability(config, autoLead);
+            mcpConfigByCredentialId.set(mcpCredentialId, restored);
+            yield* mcpSessions.set(restored);
+            return true;
+          }),
+        );
 
       const subscriberReleaseCleanup = new WeakMap<
         Queue.Queue<ProviderSessionEventSignal, Cause.Done>,
@@ -1955,6 +2042,22 @@ export const layerWithOptions = (
               dropMcpCredentialReservation(input.threadId, preparedForCleanup.mcpCredentialId);
             }
           };
+          const prepareAndRecordMcpCredential = Effect.gen(function* () {
+            const prepared = yield* prepareMcpSession(input.threadId, input.providerInstanceId);
+            preparedForCleanup = prepared;
+            if (prepared.mcpCredentialId === undefined) return;
+            const mcpCredentialId = prepared.mcpCredentialId;
+            yield* Ref.update(sessions, (current) => {
+              const key = sessionKey(input.providerSessionId);
+              const entry = current.get(key);
+              if (entry === undefined) return current;
+              const mcpCredentialIdByThread = new Map(entry.mcpCredentialIdByThread);
+              mcpCredentialIdByThread.set(input.threadId, mcpCredentialId);
+              const updated = new Map(current);
+              updated.set(key, { ...entry, mcpCredentialIdByThread });
+              return updated;
+            });
+          });
           // Lock attach through rollback so concurrent attaches cannot observe an attachment about to be undone.
           const attach = Effect.gen(function* () {
             const attached = yield* attachThread(input).pipe(
@@ -1962,22 +2065,15 @@ export const layerWithOptions = (
               Effect.tap((runtime) => Effect.sync(() => (attachedTo = runtime))),
               Effect.uninterruptible,
             );
-            if (attached !== undefined) {
-              const prepared = yield* prepareMcpSession(input.threadId, input.providerInstanceId);
-              preparedForCleanup = prepared;
-              if (prepared.mcpCredentialId !== undefined) {
-                const mcpCredentialId = prepared.mcpCredentialId;
-                yield* Ref.update(sessions, (current) => {
-                  const key = sessionKey(input.providerSessionId);
-                  const entry = current.get(key);
-                  if (entry === undefined) return current;
-                  const mcpCredentialIdByThread = new Map(entry.mcpCredentialIdByThread);
-                  mcpCredentialIdByThread.set(input.threadId, mcpCredentialId);
-                  const updated = new Map(current);
-                  updated.set(key, { ...entry, mcpCredentialIdByThread });
-                  return updated;
-                });
-              }
+            if (attached === undefined) {
+              // Another session's attach may have taken the thread's MCP slot meanwhile.
+              const restored = yield* restoreHeldMcpSession(
+                input.providerSessionId,
+                input.threadId,
+              );
+              if (!restored) yield* prepareAndRecordMcpCredential;
+            } else {
+              yield* prepareAndRecordMcpCredential;
               const entry = (yield* Ref.get(sessions)).get(sessionKey(input.providerSessionId));
               if (entry !== undefined) {
                 yield* withActivityError(
