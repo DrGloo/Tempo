@@ -56,6 +56,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { Atom } from "effect/reactivity";
 import * as DateTime from "effect/DateTime";
 import { scopeThreadRef } from "@drgloo/client-runtime/environment";
+import { workspacePreparationRetryRunIds } from "@drgloo/client-runtime/state/turn-item-presentation";
 import { environmentThreadDetails, threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { toolActivityFaviconUrl } from "@drgloo/shared/favicon";
@@ -122,13 +123,7 @@ export const THREAD_DISCLOSURE_TRANSITION_MS = 180;
 const WORK_LOG_LAYOUT_TRANSITION = LinearTransition.duration(THREAD_DISCLOSURE_TRANSITION_MS);
 const WORK_LOG_DETAIL_ENTER_TRANSITION = FadeIn.duration(140);
 const WORK_LOG_DETAIL_EXIT_TRANSITION = FadeOut.duration(120);
-type WorkContentIcon =
-  | AppSymbolName
-  | "browser"
-  | "computer"
-  | "device"
-  | "tempo"
-  | "pull-request";
+type WorkContentIcon = AppSymbolName | "browser" | "computer" | "device" | "tempo" | "pull-request";
 
 function WorkLogIcon(props: {
   readonly icon: WorkContentIcon;
@@ -139,7 +134,10 @@ function WorkLogIcon(props: {
   const colorClassName = props.highlighted ? "accent-foreground" : props.colorClassName;
   if (props.icon === "tempo") {
     return (
-      <TempoWordmark height={10} {...(colorClassName ? { colorClassName } : { color: props.color })} />
+      <TempoWordmark
+        height={10}
+        {...(colorClassName ? { colorClassName } : { color: props.color })}
+      />
     );
   }
   if (props.icon === "computer") {
@@ -789,7 +787,13 @@ function WorkspacePreparationRetryButton(props: {
     environmentThreadDetails.threadAtom(scopeThreadRef(props.environmentId, props.threadId)),
     (thread) => {
       const run = thread?.projection.runs.find((candidate) => candidate.id === props.runId);
-      return run?.status === "failed" && run.workspacePreparation !== undefined;
+      return (
+        run !== undefined &&
+        workspacePreparationRetryRunIds(
+          thread?.projection.runs ?? [],
+          thread?.projection.turnItems.filter((item) => item.runId === run.id) ?? [],
+        ).has(run.id)
+      );
     },
   );
   const gt = useGT();
@@ -1254,6 +1258,13 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
           </View>
         </View>
       </WorkLogPressable>
+      {notice.type === "run_interrupt_result" && notice.runId !== null ? (
+        <WorkspacePreparationRetryButton
+          environmentId={props.environmentId}
+          threadId={notice.threadId}
+          runId={notice.runId}
+        />
+      ) : null}
       {mcpSignInOpen && mcpSignInTarget !== null ? (
         <McpSignInSheet
           environmentId={props.environmentId}

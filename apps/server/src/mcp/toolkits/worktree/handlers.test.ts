@@ -168,6 +168,7 @@ const handoffFrom = <A, E>(
     Layer.succeed(McpInvocationContext.McpInvocationContext, scope),
     Layer.mock(ThreadManagementService.ThreadManagementService)({
       getThreadShell: () => Effect.succeed(shell()),
+      getThreadRecords: McpToolAccessTestkit.runsWithoutModes,
     }),
     Layer.mock(ProjectService.ProjectService)({}),
   ).pipe(Layer.provideMerge(git));
