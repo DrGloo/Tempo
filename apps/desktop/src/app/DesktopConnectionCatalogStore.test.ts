@@ -242,7 +242,24 @@ describe("DesktopConnectionCatalogStore", () => {
     ),
   );
 
-  it.effect("surfaces malformed catalog documents without deleting them", () =>
+  const emptyCatalog =
+    '{"schemaVersion":1,"targets":[],"profiles":[],"credentials":[],"remoteDpopTokens":[],"disabledEnvironmentIds":[]}';
+  const savedFilesHolding = Effect.fn(function* (stateDir: string, contents: string) {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const kept: string[] = [];
+    for (const name of yield* fileSystem.readDirectory(stateDir)) {
+      const file = path.join(stateDir, name);
+      if ((yield* fileSystem.stat(file)).type !== "File") continue;
+      if ((yield* fileSystem.readFileString(file)) === contents) kept.push(name);
+    }
+    return kept;
+  });
+
+  it.effect.each([
+    { damage: "truncated JSON", contents: "{not-json" },
+    { damage: "zero-filled after a power cut", contents: "\0".repeat(1408) },
+  ])("sets an undecodable catalog document aside without deleting it ($damage)", ({ contents }) =>
     withStore(
       Effect.gen(function* () {
         const path = yield* Path.Path;
@@ -250,17 +267,132 @@ describe("DesktopConnectionCatalogStore", () => {
         const fileSystem = yield* FileSystem.FileSystem;
         const store = yield* DesktopConnectionCatalogStore.DesktopConnectionCatalogStore;
         const catalogPath = path.join(environment.stateDir, "connection-catalog.json");
+        const catalog = '{"schemaVersion":1,"targets":[]}';
         yield* fileSystem.makeDirectory(environment.stateDir, { recursive: true });
-        yield* fileSystem.writeFileString(catalogPath, "{not-json");
+        yield* fileSystem.writeFileString(catalogPath, contents);
+
+        assert.deepStrictEqual(yield* store.get, Option.none());
+        assert.isTrue(yield* store.set(catalog));
+        assert.deepStrictEqual(yield* store.get, Option.some(catalog));
+
+        const kept = yield* savedFilesHolding(environment.stateDir, contents);
+        assert.lengthOf(kept, 1);
+        assert.isTrue(kept[0]!.startsWith("connection-catalog.json.unreadable-"));
+      }),
+    ),
+  );
+
+  it.effect("sets a damaged catalog aside once when loads overlap", () =>
+    withStore(
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const environment = yield* DesktopEnvironment.DesktopEnvironment;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const store = yield* DesktopConnectionCatalogStore.DesktopConnectionCatalogStore;
+        const damaged = "\0".repeat(32);
+        yield* fileSystem.makeDirectory(environment.stateDir, { recursive: true });
+        yield* fileSystem.writeFileString(
+          path.join(environment.stateDir, "connection-catalog.json"),
+          damaged,
+        );
+
+        const loads = yield* Effect.all([store.get, store.get, store.get], {
+          concurrency: "unbounded",
+        });
+
+        assert.deepStrictEqual(loads, [Option.none(), Option.none(), Option.none()]);
+        assert.lengthOf(yield* savedFilesHolding(environment.stateDir, damaged), 1);
+      }),
+    ),
+  );
+
+  it.effect("leaves a catalog document from a newer build in place", () =>
+    withStore(
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const environment = yield* DesktopEnvironment.DesktopEnvironment;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const store = yield* DesktopConnectionCatalogStore.DesktopConnectionCatalogStore;
+        const catalogPath = path.join(environment.stateDir, "connection-catalog.json");
+        const newer = '{"version":2,"encryptedCatalog":"future"}\n';
+        yield* fileSystem.makeDirectory(environment.stateDir, { recursive: true });
+        yield* fileSystem.writeFileString(catalogPath, newer);
 
         const error = yield* store.get.pipe(Effect.flip);
         assert.instanceOf(
           error,
           DesktopConnectionCatalogStore.DesktopConnectionCatalogStoreDocumentDecodeError,
         );
-        assert.equal(error.catalogPath, catalogPath);
-        assert.exists(error.cause);
-        assert.equal(yield* fileSystem.readFileString(catalogPath), "{not-json");
+        assert.equal(yield* fileSystem.readFileString(catalogPath), newer);
+        assert.deepEqual(yield* savedFilesHolding(environment.stateDir, newer), [
+          "connection-catalog.json",
+        ]);
+      }),
+    ),
+  );
+
+  it.effect("still migrates legacy saved environments after setting a damaged catalog aside", () =>
+    withStore(
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const environment = yield* DesktopEnvironment.DesktopEnvironment;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const store = yield* DesktopConnectionCatalogStore.DesktopConnectionCatalogStore;
+        yield* fileSystem.makeDirectory(environment.stateDir, { recursive: true });
+        yield* fileSystem.writeFileString(
+          environment.savedEnvironmentRegistryPath,
+          yield* encodeLegacySavedEnvironments({
+            version: 1,
+            records: [
+              {
+                environmentId: EnvironmentId.make("ssh-environment"),
+                label: "SSH",
+                httpBaseUrl: "http://127.0.0.1:41773/",
+                wsBaseUrl: "ws://127.0.0.1:41773/",
+                createdAt: "2026-06-02T00:00:00.000Z",
+                lastConnectedAt: null,
+                desktopSsh: {
+                  alias: "devbox",
+                  hostname: "devbox.example.com",
+                  username: null,
+                  port: null,
+                },
+              },
+            ],
+          }),
+        );
+        yield* fileSystem.writeFileString(
+          path.join(environment.stateDir, "connection-catalog.json"),
+          "\0".repeat(64),
+        );
+
+        const migrated = yield* store.get;
+        assert.isTrue(Option.isSome(migrated));
+        const document = yield* decodeConnectionCatalog(Option.getOrThrow(migrated));
+        assert.deepEqual(
+          document.targets.map((target) => target.environmentId),
+          ["ssh-environment"],
+        );
+      }),
+    ),
+  );
+
+  it.effect("surfaces an unreadable catalog file without moving it", () =>
+    withStore(
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const environment = yield* DesktopEnvironment.DesktopEnvironment;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const store = yield* DesktopConnectionCatalogStore.DesktopConnectionCatalogStore;
+        const catalogPath = path.join(environment.stateDir, "connection-catalog.json");
+        yield* fileSystem.makeDirectory(catalogPath, { recursive: true });
+
+        const error = yield* store.get.pipe(Effect.flip);
+        assert.instanceOf(
+          error,
+          DesktopConnectionCatalogStore.DesktopConnectionCatalogStoreReadError,
+        );
+        assert.equal((yield* fileSystem.stat(catalogPath)).type, "Directory");
       }),
     ),
   );
@@ -300,20 +432,6 @@ describe("DesktopConnectionCatalogStore", () => {
       assert.deepStrictEqual(yield* store.get, Option.some('{"schemaVersion":1,"targets":[]}'));
     }).pipe(Effect.provide(NodeServices.layer)),
   );
-
-  const emptyCatalog =
-    '{"schemaVersion":1,"targets":[],"profiles":[],"credentials":[],"remoteDpopTokens":[],"disabledEnvironmentIds":[]}';
-  const savedFilesHolding = Effect.fn(function* (stateDir: string, contents: string) {
-    const fileSystem = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const kept: string[] = [];
-    for (const name of yield* fileSystem.readDirectory(stateDir)) {
-      const file = path.join(stateDir, name);
-      if ((yield* fileSystem.stat(file)).type !== "File") continue;
-      if ((yield* fileSystem.readFileString(file)) === contents) kept.push(name);
-    }
-    return kept;
-  });
 
   it.effect("keeps a catalog this build cannot decode when the next save replaces it", () =>
     withStore(
