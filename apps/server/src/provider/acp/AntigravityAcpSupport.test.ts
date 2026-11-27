@@ -17,6 +17,7 @@ import {
   applyAntigravityAcpModelSelection,
   antigravityClientInfo,
   antigravityPermissionDisposition,
+  antigravityPolicySessionMode,
   antigravitySessionMeta,
   antigravitySessionMode,
   buildAntigravityPrompt,
@@ -99,6 +100,60 @@ describe("Antigravity Auto", () => {
       availableModes: offered.map((id) => ({ id, name: id })),
     };
     expect(antigravitySessionMode("auto", modeState)).toBe(expected);
+  });
+
+  // Detached subagents keep the session's own mode and never forward permission prompts.
+  it.each([
+    { requested: "yolo", offered: ["default", "accept-edits", "auto", "plan"], expected: "auto" },
+    { requested: "yolo", offered: ["default", "accept-edits", "plan"], expected: "accept-edits" },
+    { requested: "yolo", offered: ["default", "plan"], expected: "default" },
+    {
+      requested: "auto_edit",
+      offered: ["default", "accept-edits", "auto", "plan"],
+      expected: "accept-edits",
+    },
+    { requested: "auto_edit", offered: ["default", "auto", "plan"], expected: "default" },
+    { requested: "default", offered: ["default", "accept-edits", "auto"], expected: "default" },
+  ])(
+    "runs $requested as $expected when the session offers $offered",
+    ({ requested, offered, expected }) => {
+      const modeState = {
+        currentModeId: "default",
+        availableModes: offered.map((id) => ({ id, name: id })),
+      };
+      expect(antigravitySessionMode(requested, modeState)).toBe(expected);
+    },
+  );
+
+  it("keeps the CLI asking when Tempo's own approval or sandbox rules apply", () => {
+    expect(antigravityPolicySessionMode({ runtimeMode: "full-access", cwd: null })).toBe("yolo");
+    expect(antigravityPolicySessionMode({ runtimeMode: "auto-accept-edits", cwd: null })).toBe(
+      "auto_edit",
+    );
+    expect(
+      antigravityPolicySessionMode({
+        runtimeMode: "full-access",
+        cwd: null,
+        approvalPolicy: "never",
+      }),
+    ).toBe("yolo");
+    expect(
+      antigravityPolicySessionMode({
+        runtimeMode: "full-access",
+        cwd: null,
+        approvalPolicy: "on-request",
+      }),
+    ).toBe("default");
+    expect(
+      antigravityPolicySessionMode({
+        runtimeMode: "auto-accept-edits",
+        cwd: "/workspace",
+        sandboxPolicy: { type: "workspaceWrite" },
+      }),
+    ).toBe("default");
+    expect(antigravityPolicySessionMode({ runtimeMode: "approval-required", cwd: null })).toBe(
+      "default",
+    );
   });
 
   it.each(["execute", "edit", "delete", "fetch", "other"] as const)(
