@@ -447,6 +447,30 @@ function modelReconciliationHarness(
 }
 
 describe("mobile composer drafts", () => {
+  it("drops a thread's saved permission mode on load but keeps a new task's", () => {
+    const decoded = decodePersistedComposerState({
+      schemaVersion: 1,
+      drafts: {
+        "env:thread": { text: "keep me", attachments: [], runtimeMode: "full-access" },
+        "new-task:draft": { text: "", attachments: [], runtimeMode: "full-access" },
+        "pending-task:message": { text: "", attachments: [], runtimeMode: "full-access" },
+      },
+      signedOutDrafts: {
+        account: {
+          drafts: { "env:thread": { text: "", attachments: [], runtimeMode: "full-access" } },
+          queuedMessages: [],
+        },
+      },
+    });
+
+    expect(decoded.drafts["env:thread"]).toEqual({ text: "keep me", attachments: [] });
+    expect(decoded.drafts["new-task:draft"]?.runtimeMode).toBe("full-access");
+    expect(decoded.drafts["pending-task:message"]?.runtimeMode).toBe("full-access");
+    expect(decoded.cloudDrafts.signedOut.account?.drafts["env:thread"]?.runtimeMode).toBe(
+      undefined,
+    );
+  });
+
   it.each([false, true])(
     "restores visible file chips from legacy drafts (archived: %s)",
     async (archived) => {

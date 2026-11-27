@@ -538,7 +538,7 @@ function ThreadRouteContent(
         modelRouting: isDifferentModelPick(composer.modelSelection, selectedThread.modelSelection)
           ? null
           : (selectedThread.modelRouting ?? null),
-        runtimeMode: composer.runtimeMode ?? selectedThread.runtimeMode,
+        runtimeMode: selectedThread.runtimeMode,
         interactionMode: composer.interactionMode ?? selectedThread.interactionMode,
       }
     : null;
@@ -714,7 +714,7 @@ function ThreadRouteContent(
       thread: selectedThread,
       resumableRunId: composer.resumableRunId,
       queueHeld: composer.queueHeld,
-      runtimeMode: composer.runtimeMode ?? selectedThread.runtimeMode,
+      runtimeMode: selectedThread.runtimeMode,
       interactionMode: composer.interactionMode ?? selectedThread.interactionMode,
       modelSelection: composer.modelSelection,
       messageId: MessageId.make(uuidv4()),

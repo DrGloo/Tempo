@@ -2428,6 +2428,25 @@ function stripLegacyModelSeedsFromEmptyDraftSessions(
   );
 }
 
+/**
+ * A started thread's composer shows and sends under the thread's own mode, so a mode an older
+ * build left in its draft would only mislead. Draft threads the server does not have keep theirs.
+ */
+function stripStartedThreadRuntimeModes(
+  draftsByThreadKey: PersistedComposerDraftStoreState["draftsByThreadKey"],
+  draftThreadsByThreadKey: PersistedComposerDraftStoreState["draftThreadsByThreadKey"],
+): PersistedComposerDraftStoreState["draftsByThreadKey"] {
+  return Object.fromEntries(
+    Object.entries(draftsByThreadKey).map(([threadKey, draft]) => {
+      if (draft.runtimeMode === undefined || draftThreadsByThreadKey[threadKey] !== undefined) {
+        return [threadKey, draft];
+      }
+      const { runtimeMode: _runtimeMode, ...retained } = draft;
+      return [threadKey, retained];
+    }),
+  );
+}
+
 function migratePersistedComposerDraftStoreState(
   persistedState: unknown,
 ): PersistedComposerDraftStoreState {
@@ -4685,10 +4704,12 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
         const normalizedPersisted =
           normalizeCurrentPersistedComposerDraftStoreState(persistedState);
         const draftsByThreadKey = Object.fromEntries(
-          Object.entries(normalizedPersisted.draftsByThreadKey).map(([threadKey, draft]) => [
-            threadKey,
-            toHydratedThreadDraft(draft),
-          ]),
+          Object.entries(
+            stripStartedThreadRuntimeModes(
+              normalizedPersisted.draftsByThreadKey,
+              normalizedPersisted.draftThreadsByThreadKey,
+            ),
+          ).map(([threadKey, draft]) => [threadKey, toHydratedThreadDraft(draft)]),
         );
         const draftThreadsByThreadKey = Object.fromEntries(
           Object.entries(normalizedPersisted.draftThreadsByThreadKey).map(
