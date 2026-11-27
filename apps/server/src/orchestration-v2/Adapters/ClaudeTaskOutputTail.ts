@@ -34,11 +34,20 @@ export function claudeTaskOutputRoot(
   return path.resolve(cwd ?? ".", base, `claude-${uid}`);
 }
 
+// Session and task ids come from the provider stream; a separator or `..` would leave the root.
+const CLAUDE_STREAM_ID_PATTERN = /^[A-Za-z0-9_-]+$/;
+
 const locate = Effect.fn("ClaudeTaskOutputTail.locate")(function* (input: {
   readonly root: string;
   readonly sessionId: string;
   readonly taskId: string;
 }) {
+  if (
+    !CLAUDE_STREAM_ID_PATTERN.test(input.sessionId) ||
+    !CLAUDE_STREAM_ID_PATTERN.test(input.taskId)
+  ) {
+    return Option.none<string>();
+  }
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const projects = yield* fileSystem.readDirectory(input.root).pipe(Effect.orElseSucceed(() => []));
