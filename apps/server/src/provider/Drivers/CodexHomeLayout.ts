@@ -264,6 +264,42 @@ const removeSymlinkedEntry = Effect.fn("CodexHomeLayout.removeSymlinkedEntry")(f
   }
 });
 
+// Codex now opens the shared databases, so a shadow file is either a stale link or data no
+// process reads. Move real files, sidecars with them, into the backup folder rather than delete
+// them: a stale WAL may hold this account's last writes, which a user can still recover.
+const retireShadowSqliteFile = Effect.fn("CodexHomeLayout.retireShadowSqliteFile")(
+  function* (input: {
+    readonly fileSystem: FileSystem.FileSystem;
+    readonly sharedHomePath: string;
+    readonly effectiveHomePath: string;
+    readonly entryName: string;
+    readonly backupDirectory: Effect.Effect<string, CodexShadowHomeError>;
+  }): Effect.fn.Return<void, CodexShadowHomeError, Path.Path> {
+    const path = yield* Path.Path;
+    const shadowPath = path.join(input.effectiveHomePath, input.entryName);
+    const state = yield* readLinkState({ ...input, linkPath: shadowPath });
+    if (state._tag === "Missing") return;
+    if (state._tag === "Symlink") return yield* removeSymlinkedEntry(input);
+
+    const backupPath = path.join(yield* input.backupDirectory, input.entryName);
+    yield* input.fileSystem.rename(shadowPath, backupPath).pipe(
+      Effect.andThen(
+        Effect.logWarning(
+          "Moved an unused Codex shadow home database file aside; Codex uses the shared databases.",
+          { path: shadowPath, backupPath },
+        ),
+      ),
+      Effect.catchTags({
+        PlatformError: (cause) =>
+          Effect.logWarning("Could not move an unused Codex shadow home database file aside.", {
+            path: shadowPath,
+            cause,
+          }),
+      }),
+    );
+  },
+);
+
 // One folder per setup run, made only when a conflict needs it.
 const makeConflictBackupDirectory = Effect.fn("CodexHomeLayout.makeConflictBackupDirectory")(
   function* (input: {
@@ -561,6 +597,7 @@ const ensureShadowAuthIsPrivate = Effect.fn("CodexHomeLayout.ensureShadowAuthIsP
 
 export const materializeCodexShadowHome = Effect.fn("materializeCodexShadowHome")(function* (
   layout: CodexHomeLayout,
+  environment: NodeJS.ProcessEnv = {},
 ) {
   if (layout.mode !== "authOverlay") return;
   const effectiveHomePath = layout.effectiveHomePath;
@@ -638,9 +675,7 @@ export const materializeCodexShadowHome = Effect.fn("materializeCodexShadowHome"
   // auth.json fails closed below instead; the rest must stay unshared.
   const unsharedEntryNames = new Set([
     ...PRIVATE_ENTRY_NAMES,
-    ...shadowEntryNames.filter(
-      (entryName) => isPrivateEntryName(entryName) || SQLITE_FILE_NAME.test(entryName),
-    ),
+    ...shadowEntryNames.filter(isPrivateEntryName),
   ]);
   unsharedEntryNames.delete("auth.json");
 
@@ -663,6 +698,23 @@ export const materializeCodexShadowHome = Effect.fn("materializeCodexShadowHome"
       effectiveHomePath,
     }).pipe(Effect.provideService(Path.Path, path)),
   );
+  const routesSqliteToSharedHome =
+    withSharedCodexSqliteHome(layout, environment).CODEX_SQLITE_HOME === layout.sharedHomePath;
+  if (routesSqliteToSharedHome) {
+    yield* Effect.forEach(
+      shadowEntryNames.filter((entryName) => SQLITE_FILE_NAME.test(entryName)),
+      (entryName) =>
+        retireShadowSqliteFile({
+          fileSystem,
+          sharedHomePath: layout.sharedHomePath,
+          effectiveHomePath,
+          entryName,
+          backupDirectory,
+        }),
+      { discard: true },
+    );
+  }
+
   yield* Effect.forEach(
     entries,
     (entryName) =>

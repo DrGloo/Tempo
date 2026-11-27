@@ -2173,8 +2173,12 @@ export const createCodexAdapterV2 = Effect.fn("CodexAdapterV2.createCodexAdapter
   const portDiscovery = yield* PortScanner.PortDiscovery;
   const serverConfig = yield* ServerConfig;
   const homeLayout = yield* resolveCodexHomeLayout(config);
+  const processEnvironment = withSharedCodexSqliteHome(
+    homeLayout,
+    yield* mergeProviderInstanceEnvironment(environment, hostEnvironment),
+  );
 
-  yield* materializeCodexShadowHome(homeLayout).pipe(
+  yield* materializeCodexShadowHome(homeLayout, processEnvironment).pipe(
     Effect.mapError(
       (cause) =>
         new ProviderAdapterDriverCreateError({
@@ -2197,10 +2201,7 @@ export const createCodexAdapterV2 = Effect.fn("CodexAdapterV2.createCodexAdapter
   return yield* makeCodexAdapterV2({
     instanceId,
     settings,
-    environment: withSharedCodexSqliteHome(
-      homeLayout,
-      yield* mergeProviderInstanceEnvironment(environment, hostEnvironment),
-    ),
+    environment: processEnvironment,
     clientFactory,
     digest,
     fileSystem,

@@ -224,13 +224,30 @@ it.layer(NodeServices.layer)("CodexHomeLayout", (it) => {
             decodeCodexSettings({ homePath: sharedHome, shadowHomePath: shadowHome }),
           );
 
-          yield* materializeCodexShadowHome(layout);
+          const shadowSqliteEntries = Effect.map(fileSystem.readDirectory(shadowHome), (names) =>
+            names.filter((name) => name.includes(".sqlite")).toSorted(),
+          );
 
-          const shadowEntries = yield* fileSystem.readDirectory(shadowHome);
-          expect(shadowEntries.filter((name) => name.includes(".sqlite")).toSorted()).toEqual([
+          // A Codex SQLite home the user chose keeps the shadow's databases where they are.
+          yield* materializeCodexShadowHome(layout, { CODEX_SQLITE_HOME: shadowHome });
+          expect(yield* shadowSqliteEntries).toEqual([
             "queue_1.sqlite",
+            "state_5.sqlite",
             "state_5.sqlite-wal",
           ]);
+
+          yield* materializeCodexShadowHome(layout);
+
+          expect(yield* shadowSqliteEntries).toEqual([]);
+          const conflictsPath = path.join(shadowHome, ".tempo-shadow-conflicts");
+          const [backupRun] = yield* fileSystem.readDirectory(conflictsPath);
+          const backupPath = path.join(conflictsPath, backupRun!);
+          expect(yield* fileSystem.readFileString(path.join(backupPath, "queue_1.sqlite"))).toBe(
+            "shadow queue",
+          );
+          expect(
+            yield* fileSystem.readFileString(path.join(backupPath, "state_5.sqlite-wal")),
+          ).toBe("stale wal");
           expect(yield* fileSystem.readFileString(sharedDatabase)).toBe("db");
           expect(withSharedCodexSqliteHome(layout, { KEEP: "1" })).toEqual({
             KEEP: "1",
