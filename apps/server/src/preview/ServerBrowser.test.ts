@@ -2665,6 +2665,8 @@ it.effect("a snapshot's network entries keep request paths but not their credent
         "http://127.0.0.1:18457/callback?code=SYNTHETICAUTHCODE&client_secret=SYNTHETICCLIENTSECRET",
         "http://127.0.0.1:18457/app?sessionId=SYNTHETICSESSIONVALUE#id_token=SYNTHETICIDTOKEN",
         "http://admin:SYNTHETICPASSWORD@127.0.0.1:18457/private",
+        "http://127.0.0.1:18457/s3?X-Amz-Credential=SYNTHETICAMZ&accessKeyId=SYNTHETICKEYID&secret_key=SYNTHETICSECRETKEY",
+        "http://127.0.0.1:18457/legacy?pwd=SYNTHETICPWD&pass=SYNTHETICPASS&authorization=SYNTHETICAUTHZ&assertion=SYNTHETICASSERTION&access_key=SYNTHETICACCESSKEY",
       ]) {
         page.emit("response", {
           url: () => url,
@@ -2690,6 +2692,8 @@ it.effect("a snapshot's network entries keep request paths but not their credent
         expect.stringContaining("http://127.0.0.1:18457/callback?"),
         expect.stringContaining("http://127.0.0.1:18457/app?"),
         expect.stringContaining("@127.0.0.1:18457/private"),
+        expect.stringContaining("http://127.0.0.1:18457/s3?"),
+        expect.stringContaining("http://127.0.0.1:18457/legacy?"),
         expect.stringContaining("http://127.0.0.1:1/beacon?"),
       ]);
       expect(urls[0]).toContain("skipRedirect=1");
@@ -2704,10 +2708,68 @@ it.effect("a snapshot's network entries keep request paths but not their credent
         "SYNTHETICSESSIONVALUE",
         "SYNTHETICIDTOKEN",
         "SYNTHETICPASSWORD",
+        "SYNTHETICAMZ",
+        "SYNTHETICKEYID",
+        "SYNTHETICSECRETKEY",
+        "SYNTHETICPWD",
+        "SYNTHETICPASS",
+        "SYNTHETICAUTHZ",
+        "SYNTHETICASSERTION",
+        "SYNTHETICACCESSKEY",
         "FAILEDREQTOKEN",
       ]) {
         expect(JSON.stringify(snapshot.networkEntries)).not.toContain(secret);
       }
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
+it.effect("the agent reads a tab's URL without its credentials, and the user's bar keeps it", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { broker, tabId } = yield* ready;
+      const manager = yield* Manager.PreviewManager;
+      const events = yield* manager.subscribeEvents;
+      const page = contexts[0]!.page;
+      const status = () =>
+        broker.invoke<PreviewAutomationStatus>({ scope, tabId, operation: "status", input: {} });
+      const snapshot = () =>
+        broker.invoke<PreviewAutomationSnapshot>({
+          scope,
+          tabId,
+          operation: "snapshot",
+          input: {},
+        });
+      const signedIn = "http://127.0.0.1:18457/callback?code=SYNTHETICAUTHCODE&state=kept";
+      yield* Effect.promise(() => page.goto(signedIn));
+      for (const read of [yield* status(), yield* snapshot()]) {
+        expect(read.url).toContain("http://127.0.0.1:18457/callback?");
+        expect(read.url).toContain("state=kept");
+        expect(read.url).not.toContain("SYNTHETICAUTHCODE");
+      }
+      expect(JSON.stringify((yield* status()).tabs)).not.toContain("SYNTHETICAUTHCODE");
+
+      const failedUrl = "https://device.local/reset?token=SYNTHETICRESETTOKEN";
+      const failing = {
+        url: () => failedUrl,
+        method: () => "GET",
+        isNavigationRequest: () => true,
+        frame: () => page,
+        failure: () => ({ errorText: "net::ERR_CERT_AUTHORITY_INVALID" }),
+      };
+      page.emit("request", failing);
+      page.emit("requestfailed", failing);
+      page.url = () => "chrome-error://chromewebdata/";
+      for (const read of [yield* status(), yield* snapshot()]) {
+        expect(read.loadError?.url).toContain("https://device.local/reset?");
+        expect(JSON.stringify(read)).not.toContain("SYNTHETICRESETTOKEN");
+      }
+      let failedEvent: string | undefined;
+      while (failedEvent === undefined) {
+        const event = yield* PubSub.take(events);
+        if (event.type === "failed" && event.tabId === tabId) failedEvent = event.url;
+      }
+      expect(failedEvent).toBe(failedUrl);
     }),
   ).pipe(Effect.provide(layer)),
 );
