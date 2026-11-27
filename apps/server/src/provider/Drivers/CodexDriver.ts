@@ -206,7 +206,7 @@ export const CodexDriver: ProviderDriver<
       accentColor,
       continuationGroupKey: continuationIdentity.continuationKey,
     });
-    yield* materializeCodexShadowHome(homeLayout).pipe(
+    yield* materializeCodexShadowHome(homeLayout, processEnv).pipe(
       Effect.mapError(
         (cause) =>
           new ProviderDriverError({
