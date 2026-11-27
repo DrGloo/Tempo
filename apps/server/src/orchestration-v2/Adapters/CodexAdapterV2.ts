@@ -850,6 +850,29 @@ const isProviderAdapterRuntimeRequestResponseError = Schema.is(
   ProviderAdapter.ProviderAdapterRuntimeRequestResponseError,
 );
 
+/** A permissions profile from the user's Codex config, as a thread start or resume reports it. */
+export interface CodexUserPermissionProfile {
+  readonly id: string;
+  readonly sandboxType: string;
+}
+
+// The generated thread response schemas drop the experimental activePermissionProfile.
+const decodeCodexActivePermissionProfile = Schema.decodeUnknownOption(
+  Schema.Struct({
+    activePermissionProfile: Schema.Struct({ id: Schema.String }),
+    sandbox: Schema.Struct({ type: Schema.String }),
+  }),
+);
+
+function codexUserPermissionProfile(response: unknown): CodexUserPermissionProfile | undefined {
+  const decoded = decodeCodexActivePermissionProfile(response);
+  if (Option.isNone(decoded)) return undefined;
+  const { id } = decoded.value.activePermissionProfile;
+  // Built-in ids start with ":" and are what the legacy sandboxPolicy already expresses.
+  if (id.startsWith(":")) return undefined;
+  return { id, sandboxType: decoded.value.sandbox.type };
+}
+
 function codexRuntimeModeTurnDefaults(runtimeMode: RuntimeMode): {
   readonly approvalPolicy: CodexSchema.V2TurnStartParams__AskForApproval;
   readonly approvalsReviewer: CodexSchema.V2TurnStartParams__ApprovalsReviewer;
@@ -948,6 +971,23 @@ function codexCyberAccess(
   return descriptor?.type === "select" ? { defaultProgram: descriptor.currentValue } : undefined;
 }
 
+// Codex drops a named profile, with its deny-read rules, once a turn's legacy sandboxPolicy
+// stops matching it, so a mode with the profile's sandbox selects it by id instead. Codex
+// rejects `permissions` next to sandboxPolicy, the only way to add extra writable roots.
+function selectedPermissionProfileId(
+  input: {
+    readonly runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy;
+    readonly permissionProfile?: CodexUserPermissionProfile | undefined;
+  },
+  runtimeModeSandboxType: string,
+): string | undefined {
+  const profile = input.permissionProfile;
+  if (profile === undefined || profile.sandboxType !== runtimeModeSandboxType) return undefined;
+  if (input.runtimePolicy.sandboxPolicy !== undefined) return undefined;
+  if ((input.runtimePolicy.workspace?.extraRoots ?? []).length > 0) return undefined;
+  return profile.id;
+}
+
 export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTurnStartParams")(
   function* (input: {
     readonly nativeThreadId: string;
@@ -967,19 +1007,23 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
     readonly configuredReasoningSummary?: CodexSchema.V2TurnStartParams__ReasoningSummary;
     /** The user's `sandbox_workspace_write` from the Codex config, when set. */
     readonly configuredWorkspaceWrite?: CodexSchema.V2ConfigReadResponse__SandboxWorkspaceWrite;
+    /** The user's named permissions profile Codex last reported for this thread. */
+    readonly permissionProfile?: CodexUserPermissionProfile | undefined;
   }) {
     const runtimeModeDefaults = codexRuntimeModeTurnDefaults(input.runtimePolicy.runtimeMode);
+    const permissions = selectedPermissionProfileId(input, runtimeModeDefaults.sandboxPolicy.type);
     const approvalPolicy =
       input.runtimePolicy.approvalPolicy === undefined
         ? runtimeModeDefaults.approvalPolicy
         : yield* decodeTurnApprovalPolicy(input.runtimePolicy.approvalPolicy);
-    const baseSandboxPolicy =
+    const legacySandboxPolicy =
       input.runtimePolicy.sandboxPolicy === undefined
         ? withConfiguredWorkspaceWrite(
             runtimeModeDefaults.sandboxPolicy,
             input.configuredWorkspaceWrite,
           )
         : yield* decodeTurnSandboxPolicy(input.runtimePolicy.sandboxPolicy);
+    const baseSandboxPolicy = permissions === undefined ? legacySandboxPolicy : undefined;
     const extraRoots = input.runtimePolicy.workspace?.extraRoots ?? [];
     const sandboxPolicy =
       baseSandboxPolicy?.type === "workspaceWrite" && extraRoots.length > 0
@@ -1053,6 +1097,7 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
       approvalsReviewer: runtimeModeDefaults.approvalsReviewer,
       ...(approvalPolicy === undefined ? {} : { approvalPolicy }),
       ...(sandboxPolicy === undefined ? {} : { sandboxPolicy }),
+      ...(permissions === undefined ? {} : { permissions }),
       ...(effort === undefined ? {} : { effort }),
       ...(serviceTier === undefined ? {} : { serviceTier }),
       // Codex keeps no per-thread choice for this, so every turn must carry it.
@@ -1796,6 +1841,24 @@ function codexThreadRuntimeParams(input: {
   };
 }
 
+const decodeCodexThreadStartResponse = Schema.decodeUnknownEffect(
+  CodexSchema.V2ThreadStartResponse,
+);
+const decodeCodexThreadForkResponse = Schema.decodeUnknownEffect(CodexSchema.V2ThreadForkResponse);
+
+// Codex's errors for a profile renamed or removed from config.toml since it reported it.
+const REMOVED_PERMISSION_PROFILE_ERROR =
+  /default_permissions refers to undefined profile|default_permissions requires a `\[permissions\]` table/;
+
+function isStalePermissionProfileError(
+  params: CodexTurnStartParams,
+  error: CodexErrors.CodexAppServerRequestError,
+): boolean {
+  return (
+    params.permissions !== undefined && REMOVED_PERMISSION_PROFILE_ERROR.test(error.errorMessage)
+  );
+}
+
 const decodeCodexResumeMetadata = Schema.decodeUnknownEffect(
   Schema.Struct({ thread: Schema.Struct({ id: Schema.String, updatedAt: Schema.Number }) }),
 );
@@ -2399,6 +2462,13 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
         // By server name: the shared app-server signs a server in for every thread at once.
         const mcpSignIns = new Map<string, CodexMcpSignIn>();
         const turnTokenUsageByThread = new Map<string, CodexTurnTokenUsageState>();
+        const permissionProfilesByThread = new Map<string, CodexUserPermissionProfile>();
+        // Resuming a loaded thread reports its current state, which has no profile after a
+        // legacy sandboxPolicy turn, so only a reported profile replaces the remembered one.
+        const rememberPermissionProfile = (nativeThreadId: string, response: unknown) => {
+          const profile = codexUserPermissionProfile(response);
+          if (profile !== undefined) permissionProfilesByThread.set(nativeThreadId, profile);
+        };
         const usageStateForThread = (nativeThreadId: string) => {
           let state = turnTokenUsageByThread.get(nativeThreadId);
           if (!state) {
@@ -5487,7 +5557,14 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
         );
 
         yield* client.handleServerNotification("thread/settings/updated", (payload) =>
-          Effect.sync(() => reroutedThreads.delete(payload.threadId)).pipe(
+          Effect.sync(() => {
+            reroutedThreads.delete(payload.threadId);
+            // Keeps the profile's sandbox current when the user edits the profile.
+            rememberPermissionProfile(payload.threadId, {
+              activePermissionProfile: payload.threadSettings.activePermissionProfile,
+              sandbox: payload.threadSettings.sandboxPolicy,
+            });
+          }).pipe(
             Effect.andThen(
               updateSubagentSelection(
                 payload.threadId,
@@ -8055,7 +8132,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
           params: Record<string, unknown>,
         ) {
           const resume = client.raw.request("thread/resume", { threadId, ...params });
-          return yield* resume.pipe(
+          const resumed = yield* resume.pipe(
             Effect.catchTags({
               CodexAppServerRequestError: (cause) => {
                 if (/\bsession \S+ is archived\b|\bcodex unarchive\b/i.test(cause.errorMessage)) {
@@ -8075,6 +8152,8 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               },
             }),
           );
+          rememberPermissionProfile(threadId, resumed);
+          return resumed;
         });
 
         const startNativeTurn = Effect.fn("CodexAdapterV2.startNativeTurn")(
@@ -8102,30 +8181,37 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 ),
                 withAppServerDeadline("config/read"),
               );
-            const turnStartParams = yield* buildCodexTurnStartParams({
-              cyberAccess: codexCyberAccess(models, turnInput.modelSelection.model),
-              nativeThreadId: threadId,
-              codexInput,
-              runtimePolicy: turnInput.runtimePolicy,
-              modelSelection: turnInput.modelSelection,
-              hasTempoMcp: mcpSession !== undefined,
-              browserToolsAvailable: mcpSession?.browserToolsAvailable ?? true,
-              deviceToolsAvailable: mcpSession?.capabilities?.has("device") ?? false,
-              autoMode: tempoAutoModeFromCapabilities(mcpSession?.capabilities),
-              omitServiceTier: adapterOptions.resolveRuntime !== undefined,
-              ...(turnInput.appContext === undefined ? {} : { appContext: turnInput.appContext }),
-              ...(configured?.reasoningSummary === undefined
-                ? {}
-                : { configuredReasoningSummary: configured.reasoningSummary }),
-              ...(configured?.workspaceWrite === undefined
-                ? {}
-                : {
-                    configuredWorkspaceWrite: absoluteWritableRoots(
-                      path,
-                      configured.workspaceWrite,
-                    ),
-                  }),
-            });
+            const buildTurnStartParams = (
+              permissionProfile: CodexUserPermissionProfile | undefined,
+            ) =>
+              buildCodexTurnStartParams({
+                permissionProfile,
+                cyberAccess: codexCyberAccess(models, turnInput.modelSelection.model),
+                nativeThreadId: threadId,
+                codexInput,
+                runtimePolicy: turnInput.runtimePolicy,
+                modelSelection: turnInput.modelSelection,
+                hasTempoMcp: mcpSession !== undefined,
+                browserToolsAvailable: mcpSession?.browserToolsAvailable ?? true,
+                deviceToolsAvailable: mcpSession?.capabilities?.has("device") ?? false,
+                autoMode: tempoAutoModeFromCapabilities(mcpSession?.capabilities),
+                omitServiceTier: adapterOptions.resolveRuntime !== undefined,
+                ...(turnInput.appContext === undefined ? {} : { appContext: turnInput.appContext }),
+                ...(configured?.reasoningSummary === undefined
+                  ? {}
+                  : { configuredReasoningSummary: configured.reasoningSummary }),
+                ...(configured?.workspaceWrite === undefined
+                  ? {}
+                  : {
+                      configuredWorkspaceWrite: absoluteWritableRoots(
+                        path,
+                        configured.workspaceWrite,
+                      ),
+                    }),
+              });
+            const turnStartParams = yield* buildTurnStartParams(
+              permissionProfilesByThread.get(threadId),
+            );
             yield* Ref.update(pendingRootTurns, (current) => {
               const updated = new Map(current);
               updated.set(threadId, turnInput);
@@ -8143,9 +8229,24 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               ...(yield* Ref.get(settledTurns)),
               ...(yield* Ref.get(activeTurns)),
             ]);
-            const started = yield* client
-              .request("turn/start", turnStartParams)
-              .pipe(withAppServerDeadline("turn/start"));
+            const started = yield* client.request("turn/start", turnStartParams).pipe(
+              Effect.catchTags({
+                CodexAppServerRequestError: (error) => {
+                  if (!isStalePermissionProfileError(turnStartParams, error)) {
+                    return Effect.fail(error);
+                  }
+                  permissionProfilesByThread.delete(threadId);
+                  return Effect.logWarning(
+                    "Codex no longer has the thread's permissions profile; using the runtime mode's sandbox.",
+                    { profile: turnStartParams.permissions, cause: error.errorMessage },
+                  ).pipe(
+                    Effect.andThen(buildTurnStartParams(undefined)),
+                    Effect.flatMap((params) => client.request("turn/start", params)),
+                  );
+                },
+              }),
+              withAppServerDeadline("turn/start"),
+            );
             const previousTurn =
               previousTurns.get(started.turn.id) ??
               (yield* Ref.get(activeTurns)).get(started.turn.id);
@@ -8525,7 +8626,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 ]),
               ),
               Effect.flatMap(([mcpSession, stdioMcpServers]) =>
-                client.request("thread/start", {
+                client.raw.request("thread/start", {
                   ...codexThreadRuntimeParams({
                     threadId: threadInput.threadId,
                     mcpSession,
@@ -8538,6 +8639,13 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                     ? { threadSource: "subagent" }
                     : {}),
                 }),
+              ),
+              Effect.flatMap((raw) =>
+                decodeCodexThreadStartResponse(raw).pipe(
+                  Effect.tap((response) =>
+                    Effect.sync(() => rememberPermissionProfile(response.thread.id, raw)),
+                  ),
+                ),
               ),
               Effect.tap((response) => {
                 appThreadByNativeThread.set(response.thread.id, threadInput.threadId);
@@ -9603,7 +9711,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             function* (threadInput) {
               const threadId = yield* getNativeThreadId(threadInput.sourceProviderThread);
               const boundary = yield* resolveCodexForkBoundary(threadInput);
-              const fork = client.request("thread/fork", {
+              const fork = client.raw.request("thread/fork", {
                 threadId,
                 excludeTurns: true,
                 ...(boundary.lastTurnId === undefined ? {} : { lastTurnId: boundary.lastTurnId }),
@@ -9630,6 +9738,13 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                               .pipe(Effect.andThen(fork))
                           : Effect.fail(cause),
                     }),
+                  ),
+                ),
+                Effect.flatMap((raw) =>
+                  decodeCodexThreadForkResponse(raw).pipe(
+                    Effect.tap((forked) =>
+                      Effect.sync(() => rememberPermissionProfile(forked.thread.id, raw)),
+                    ),
                   ),
                 ),
                 Effect.mapError(
