@@ -100,6 +100,10 @@ const STATUS_QUOTA_ERROR = Buffer.concat([
     "RESOURCE_EXHAUSTED (code 429): Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 4m42s.",
   ),
 ]);
+// Media the model rejected stays in the native history, so text-only follow-ups fail the same way.
+const MALFORMED_MEDIA_ERROR = Buffer.from(
+  "INVALID_ARGUMENT (code 400): Unable to process input: the file or media data is empty, corrupted, or malformed.",
+);
 // The model's reply quoting the agent's quota notice is an ordinary planner response.
 const QUOTED_NOTICE = Buffer.from(
   "Usage Limit Reached\n\nYou have reached your current quota for this period. Your limit will reset in 1 hour.",
@@ -312,6 +316,12 @@ describe("watchAntigravityPromptOutcome", () => {
       ]);
       assert.equal(checkpoint?.failure.code, "CHECKPOINT_FAILED");
       assert.equal(checkpoint?.threadDisposition, "broken");
+      const malformedMedia = yield* turn([
+        [USER_INPUT, input],
+        [ERROR_MESSAGE, MALFORMED_MEDIA_ERROR],
+      ]);
+      assert.equal(malformedMedia?.failure.code, "MALFORMED_MEDIA");
+      assert.equal(malformedMedia?.threadDisposition, "broken");
       // A checkpoint that failed on quota keeps the reset time usage-limit recovery waits for.
       const checkpointQuota = yield* turn([
         [USER_INPUT, input],

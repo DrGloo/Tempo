@@ -54,6 +54,9 @@ const QUOTA_EXHAUSTED = /\breason:QUOTA_EXHAUSTED\b/;
 // history, so every later prompt to that session fails the same way.
 const INVALID_THINKING_SIGNATURE =
   /\bmessages\.\d+\.content\.\d+(?:\.thinking\.signature: Field required|: Invalid `signature` in `thinking` block)/;
+// Media the model rejected stays in the native history, so every later prompt fails the same way.
+const MALFORMED_MEDIA =
+  /\bUnable to process input: the file or media data is empty, corrupted, or malformed\b/;
 // The runtime stores a failed context-summarization step and replays it on every later prompt to
 // that session, whatever first made it fail.
 const FAILED_CHECKPOINT = /\bcontext summarization: checkpoint step \d+ failed\b/;
@@ -268,6 +271,18 @@ function upstreamTurnFailure(
         message:
           "Antigravity's saved conversation can no longer be sent to the model. The next message starts a fresh Antigravity session with this thread's context.",
         code: "INVALID_THINKING_SIGNATURE",
+        retryable: true,
+      }),
+      threadDisposition: "broken",
+    };
+  }
+  if (MALFORMED_MEDIA.test(text)) {
+    return {
+      failure: makeProviderFailure({
+        class: "provider_error",
+        message:
+          "Antigravity's saved conversation holds a file the model cannot read. The next message starts a fresh Antigravity session with this thread's context.",
+        code: "MALFORMED_MEDIA",
         retryable: true,
       }),
       threadDisposition: "broken",
