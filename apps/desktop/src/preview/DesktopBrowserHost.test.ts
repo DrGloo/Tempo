@@ -440,8 +440,9 @@ describe("DesktopBrowserHost", () => {
       expect(debuggee.nativeCaptures()).toBe(6);
 
       // A command that outlasts its first prod is painted like a capture, which also unthrottles it.
-      // A wait the agent's turn gave up on is no longer prodded.
-      yield* command(host, 5, "Runtime.evaluate");
+      // (Not agent input, which paints from the start.) A wait the agent's turn gave up on is no
+      // longer prodded.
+      yield* command(host, 5, "DOM.describeNode");
       yield* settle;
       painting.length = 0;
       yield* TestClock.adjust("250 millis");
@@ -797,6 +798,39 @@ describe("DesktopBrowserHost", () => {
       expect(yield* Queue.take(replies)).toBe(4);
       yield* settle;
       expect(painting).toEqual([true, false]);
+    }),
+  );
+
+  it.effect("paints a hidden guest the agent drives until its turn ends", () =>
+    Effect.gen(function* () {
+      const host = yield* makeDrawnHost;
+      const debuggee = makeDebuggee();
+      host.attach(key, debuggee.tab);
+      const painting = yield* watchPainting(host);
+      const turn = (active: boolean) =>
+        host.handleCommandLine(encodeJson({ type: "turn", threadId: key.threadId, active }));
+
+      // Between the agent's steps the page keeps its frames, so clicks and waits see it live.
+      yield* turn(true);
+      yield* command(host, 1, "Runtime.callFunctionOn");
+      yield* settle;
+      expect(painting).toEqual([true]);
+      debuggee.release();
+      yield* settle;
+      yield* TestClock.adjust("1 minute");
+      expect(painting).toEqual([true]);
+
+      yield* turn(false);
+      expect(painting).toEqual([true, false]);
+
+      // Outside a turn it paints until the agent has been idle for a while.
+      yield* command(host, 2, "Input.dispatchMouseEvent");
+      yield* settle;
+      debuggee.release();
+      yield* settle;
+      expect(painting).toEqual([true, false, true]);
+      yield* TestClock.adjust("1 minute");
+      expect(painting).toEqual([true, false, true, false]);
     }),
   );
 
