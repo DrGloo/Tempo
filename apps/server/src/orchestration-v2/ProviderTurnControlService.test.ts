@@ -15,6 +15,7 @@ import {
   RunAttemptId,
   RunId,
   ThreadId,
+  type RuntimeMode,
 } from "@drgloo/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -584,5 +585,92 @@ it.effect("applies the thread's current mode to its live session without a messa
     );
     assert.strictEqual(failed, failure);
     assert.lengthOf(applied, 1);
+  }),
+);
+
+// regression: upstream #39866, #31290
+it.effect("applies the stricter of a running turn's sent mode and the thread's", () =>
+  Effect.gen(function* () {
+    const now = yield* DateTime.now;
+    const threadId = ThreadId.make("thread:apply-effective-runtime-policy");
+    const sessionId = ProviderSessionId.make("provider-session:apply-effective-runtime-policy");
+    const providerThread = {
+      id: ProviderThreadId.make("provider-thread:apply-effective-runtime-policy"),
+      driver,
+      providerInstanceId,
+      providerSessionId: sessionId,
+    } as OrchestrationV2ProviderThread;
+    const baseProjection = makeProjection({
+      now,
+      threadId,
+      providerThread,
+      providerTurnId: ProviderTurnId.make("provider-turn:apply-effective-runtime-policy"),
+      attemptId: RunAttemptId.make("run-attempt:apply-effective-runtime-policy"),
+    });
+    const runtime = {
+      instanceId: providerInstanceId,
+      driver,
+      providerSessionId: sessionId,
+      applyRuntimePolicy: () => Effect.void,
+    } as unknown as ProviderAdapter.ProviderAdapterV2SessionRuntime;
+    const resolvedModeFor = (sent: RuntimeMode, threadMode: RuntimeMode) =>
+      Effect.gen(function* () {
+        const projection = {
+          ...baseProjection,
+          thread: { ...baseProjection.thread, runtimeMode: threadMode },
+          runs: [
+            {
+              id: RunId.make("run:apply-effective-runtime-policy"),
+              status: "running",
+              providerThreadId: providerThread.id,
+              modelSelection: baseProjection.thread.modelSelection,
+              runtimeMode: sent,
+              interactionMode: "default",
+            } as OrchestrationV2Run,
+          ],
+        };
+        const resolved: Array<RuntimeMode> = [];
+        yield* Effect.gen(function* () {
+          const control = yield* ProviderTurnControlService.ProviderTurnControlServiceV2;
+          yield* control.applyRuntimePolicy({ threadId });
+        }).pipe(
+          Effect.provide(
+            ProviderTurnControlService.layer.pipe(
+              Layer.provide(
+                Layer.mergeAll(
+                  layerProjectionStore(() => Effect.die("unused control context"), (() =>
+                    Effect.succeed(
+                      projection,
+                    )) as ProjectionStore.ProjectionStoreV2["Service"]["getThreadRecords"]),
+                  layerSessions(sessionId, runtime),
+                  Layer.succeed(RuntimePolicy.RuntimePolicyV2, {
+                    resolve: (input) =>
+                      Effect.sync(() => {
+                        resolved.push(input.thread.runtimeMode);
+                        return {
+                          runtimeMode: input.thread.runtimeMode,
+                          interactionMode: input.thread.interactionMode,
+                          cwd: "/workspace",
+                        } as ProviderAdapter.ProviderAdapterV2RuntimePolicy;
+                      }),
+                  }),
+                  Layer.mock(EventSink.EventSinkV2)({}),
+                  McpAppModelContext.layerEmpty,
+                ),
+              ),
+            ),
+          ),
+        );
+        return resolved;
+      });
+
+    // Raising the thread does not broaden a turn sent supervised.
+    assert.deepEqual(yield* resolvedModeFor("approval-required", "full-access"), [
+      "approval-required",
+    ]);
+    // Lowering the thread narrows the running turn at once.
+    assert.deepEqual(yield* resolvedModeFor("full-access", "approval-required"), [
+      "approval-required",
+    ]);
   }),
 );
