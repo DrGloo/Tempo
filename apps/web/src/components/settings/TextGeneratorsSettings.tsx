@@ -250,12 +250,26 @@ const STEPS = [msg("Connect", { $context: "wizard step" }), msg("Use it")] as co
 
 /** Text tasks a generator can write, in the order the settings pages show them. */
 const TASKS = [
-  { key: "textGenerationModelSelection", label: msg("Thread titles and other generated text") },
+  {
+    key: "textGenerationModelSelection",
+    label: msg("Thread titles and other generated text"),
+    textGeneratorsOnly: false,
+  },
   {
     key: "sourceControlWriterModelSelection",
     label: msg("Commit messages, pull requests, and branch names"),
+    textGeneratorsOnly: false,
   },
-  { key: "speechPostProcessingModelSelection", label: msg("Voice transcript cleanup") },
+  {
+    key: "speechPostProcessingModelSelection",
+    label: msg("Voice transcript cleanup"),
+    textGeneratorsOnly: false,
+  },
+  {
+    key: "inlineSuggestionsModelSelection",
+    label: msg("Inline suggestions in the file editor"),
+    textGeneratorsOnly: true,
+  },
 ] as const;
 
 /**
@@ -498,6 +512,7 @@ function TextGeneratorWizard({
                     providers={providers}
                     settingKey={task.key}
                     label={messages(task.label)}
+                    textGeneratorsOnly={task.textGeneratorsOnly}
                   />
                 ))}
               </div>
@@ -541,34 +556,44 @@ function TextGenerationTaskPicker({
   providers,
   settingKey,
   label,
+  textGeneratorsOnly,
 }: {
   readonly environmentId: EnvironmentId;
   readonly providers: ReadonlyArray<ServerProvider>;
   readonly settingKey: (typeof TASKS)[number]["key"];
   readonly label: string;
+  readonly textGeneratorsOnly: boolean;
 }) {
   const settings = useEnvironmentSettings(environmentId);
   const updateSettings = useUpdateEnvironmentSettings(environmentId);
+  const gt = useGT();
   const own = settings[settingKey];
   // Source control and voice follow the text generation model until they get their own.
-  const selection = own ?? settings.textGenerationModelSelection;
+  // Inline suggestions never fall back to a coding agent; null means none selected.
+  const selection = textGeneratorsOnly ? own : (own ?? settings.textGenerationModelSelection);
   const targets = useTextGenerationTargets({
     environmentId,
     settings,
-    providers: providers.filter((provider) => provider.supportsTextGeneration !== false),
+    providers: textGeneratorsOnly
+      ? []
+      : providers.filter((provider) => provider.supportsTextGeneration !== false),
     projectId: null,
-    selections: [selection],
+    selections: selection ? [selection] : [],
   });
+  const activeInstanceId = selection?.instanceId ?? targets.entries[0]?.instanceId;
+  const activeModel = selection?.model ?? "";
   // Only a text generator's model can be tried cheaply; agents start a whole session.
-  const testable = Object.hasOwn(settings.textGenerators, selection.instanceId);
-  const testKey = `${selection.instanceId}:${selection.model}`;
+  const testable =
+    selection !== null && Object.hasOwn(settings.textGenerators, selection.instanceId);
+  const testKey = selection ? `${selection.instanceId}:${selection.model}` : "";
   const [testing, setTesting] = useState(false);
   const [result, setResult] = useState<{
     readonly key: string;
     readonly error: string | null;
   } | null>(null);
-  const shown = result?.key === testKey ? result : null;
+  const shown = result?.key === testKey && testKey !== "" ? result : null;
   const test = async () => {
+    if (selection === null) return;
     setTesting(true);
     const error = await testTextGeneratorModel(
       environmentId,
@@ -586,7 +611,7 @@ function TextGenerationTaskPicker({
           <span role="alert" className="text-xs text-destructive">
             {shown.error}
           </span>
-        ) : shown ? (
+        ) : shown && selection !== null ? (
           <span role="status" className="text-xs text-muted-foreground">
             <T>
               <Var>{selection.model}</Var> answered. It works.
@@ -594,30 +619,48 @@ function TextGenerationTaskPicker({
           </span>
         ) : own === null ? (
           <span className="text-xs text-muted-foreground">
-            <T>Follows the text generation model</T>
+            {textGeneratorsOnly ? <T>None selected</T> : <T>Follows the text generation model</T>}
           </span>
         ) : null}
       </div>
       <div className="justify-self-end">
-        <ProviderModelPicker
-          environmentId={environmentId}
-          activeInstanceId={selection.instanceId}
-          model={selection.model}
-          lockedProvider={null}
-          instanceEntries={targets.entries}
-          modelOptionsByInstance={getTextGenerationModelOptionsByInstance(
-            settings,
-            targets.providers,
-            selection.instanceId,
-            selection.model,
-          )}
-          triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
-          onInstanceModelChange={(instanceId, model) =>
-            updateSettings({ [settingKey]: pickModelSelection(selection, instanceId, model) })
-          }
-        />
+        {activeInstanceId !== undefined ? (
+          <ProviderModelPicker
+            environmentId={environmentId}
+            activeInstanceId={activeInstanceId}
+            model={activeModel}
+            lockedProvider={null}
+            instanceEntries={targets.entries}
+            modelOptionsByInstance={getTextGenerationModelOptionsByInstance(
+              settings,
+              targets.providers,
+              activeInstanceId,
+              activeModel,
+            )}
+            triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
+            onInstanceModelChange={(instanceId, model) =>
+              updateSettings({
+                [settingKey]: pickModelSelection(
+                  selection ?? { instanceId, model },
+                  instanceId,
+                  model,
+                ),
+              })
+            }
+          />
+        ) : null}
       </div>
-      <div className="justify-self-end">
+      <div className="flex items-center justify-self-end gap-1">
+        {textGeneratorsOnly && selection !== null ? (
+          <Button
+            size="xs"
+            variant="ghost"
+            onClick={() => updateSettings({ [settingKey]: null })}
+            aria-label={gt("Clear inline suggestions model")}
+          >
+            <T>Clear</T>
+          </Button>
+        ) : null}
         {testable ? (
           <Button
             size="xs"

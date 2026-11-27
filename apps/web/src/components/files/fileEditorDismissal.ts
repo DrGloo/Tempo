@@ -27,6 +27,14 @@ function isFileEditorFocused(root: HTMLElement): boolean {
   return file?.shadowRoot?.activeElement?.hasAttribute("data-content") === true;
 }
 
+function hasVisibleEditPrediction(root: HTMLElement): boolean {
+  const shadowRoot = root.querySelector<HTMLElement>("diffs-container")?.shadowRoot;
+  if (!shadowRoot) return false;
+  return (
+    shadowRoot.querySelector("[data-edit-prediction], [data-edit-prediction-deletion]") !== null
+  );
+}
+
 export function installFileEditorDismissal({
   root,
   editor,
@@ -39,6 +47,7 @@ export function installFileEditorDismissal({
   };
   const handleKeyDown = (event: KeyboardEvent) => {
     if (event.key !== "Escape" || isBlocked() || !isFileEditorFocused(root)) return;
+    if (hasVisibleEditPrediction(root)) return;
     event.stopImmediatePropagation();
     if (event.isComposing || event.keyCode === 229) return;
     event.preventDefault();

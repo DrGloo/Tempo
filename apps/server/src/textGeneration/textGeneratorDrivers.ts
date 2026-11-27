@@ -1,4 +1,5 @@
 import type { TextGeneratorKind, TextGeneratorModel } from "@drgloo/contracts";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import {
@@ -19,8 +20,23 @@ export interface TextGeneratorConnection {
 /** Why a model API call failed, worded for the person who configured it. */
 export class TextGeneratorRequestError extends Schema.TaggedError<TextGeneratorRequestError>()(
   "TextGeneratorRequestError",
-  { detail: Schema.String, cause: Schema.optional(Schema.Defect()) },
+  {
+    detail: Schema.String,
+    status: Schema.optional(Schema.Number),
+    timedOut: Schema.optional(Schema.Boolean),
+    cause: Schema.optional(Schema.Defect()),
+  },
 ) {}
+
+export interface TextGeneratorPredictRequest {
+  readonly systemPrompt: string;
+  readonly userPrompt: string;
+  /** Current editable region text; sent as OpenAI Predicted Output when supported. */
+  readonly predictedOutput?: string | undefined;
+  readonly maxTokens: number;
+  readonly timeout?: Duration.Input | undefined;
+  readonly usePredictedOutput?: boolean | undefined;
+}
 
 export interface TextGeneratorDriver {
   readonly kind: TextGeneratorKind;
@@ -28,6 +44,11 @@ export interface TextGeneratorDriver {
     connection: TextGeneratorConnection,
     model: string,
     prompt: string,
+  ) => Effect.Effect<string, TextGeneratorRequestError, HttpClient.HttpClient>;
+  readonly predict: (
+    connection: TextGeneratorConnection,
+    model: string,
+    request: TextGeneratorPredictRequest,
   ) => Effect.Effect<string, TextGeneratorRequestError, HttpClient.HttpClient>;
   readonly listModels: (
     connection: TextGeneratorConnection,
@@ -39,6 +60,7 @@ export interface TextGeneratorDriver {
 }
 
 const GENERATE_TIMEOUT = "2 minutes";
+const PREDICT_TIMEOUT = "6 seconds";
 const LIST_MODELS_TIMEOUT = "25 seconds";
 const MAX_MODEL_PAGES = 10;
 
@@ -89,6 +111,7 @@ const sendJson = Effect.fn("TextGenerator.sendJson")(function* <S extends Schema
     );
     return yield* new TextGeneratorRequestError({
       detail: describeStatus(label, response.status, message),
+      status: response.status,
     });
   }
   return yield* Schema.decodeUnknownEffect(schema)(body).pipe(
@@ -103,14 +126,17 @@ const sendJson = Effect.fn("TextGenerator.sendJson")(function* <S extends Schema
 });
 
 const withTimeout =
-  (label: string, duration: typeof GENERATE_TIMEOUT | typeof LIST_MODELS_TIMEOUT) =>
+  (label: string, duration: Duration.Input) =>
   <A, R>(effect: Effect.Effect<A, TextGeneratorRequestError, R>) =>
     effect.pipe(
       Effect.timeoutOrElse({
         duration,
         orElse: () =>
           Effect.fail(
-            new TextGeneratorRequestError({ detail: `${label} took too long to respond.` }),
+            new TextGeneratorRequestError({
+              detail: `${label} took too long to respond.`,
+              timedOut: true,
+            }),
           ),
       }),
     );
@@ -157,6 +183,43 @@ const openAICompatible: TextGeneratorDriver = {
           : Effect.fail(new TextGeneratorRequestError({ detail: `${label} returned no text.` }));
       }),
       withTimeout(label, GENERATE_TIMEOUT),
+    );
+  },
+  predict: (connection, model, predictRequest) => {
+    const { label } = connection;
+    const includePrediction =
+      predictRequest.usePredictedOutput !== false &&
+      predictRequest.predictedOutput !== undefined &&
+      predictRequest.predictedOutput.length > 0;
+    let request = HttpClientRequest.post(endpoint(connection, "/chat/completions")).pipe(
+      HttpClientRequest.bodyJsonUnsafe({
+        model,
+        temperature: 0,
+        max_tokens: predictRequest.maxTokens,
+        messages: [
+          { role: "system", content: predictRequest.systemPrompt },
+          { role: "user", content: predictRequest.userPrompt },
+        ],
+        ...(includePrediction
+          ? { prediction: { type: "content", content: predictRequest.predictedOutput } }
+          : {}),
+      }),
+    );
+    if (connection.apiKey) request = HttpClientRequest.bearerToken(request, connection.apiKey);
+    return sendJson(label, request, ChatCompletion).pipe(
+      Effect.flatMap((completion) => {
+        const choice = completion.choices[0];
+        const text = choice?.message.content;
+        if (choice?.finish_reason === "length") {
+          return Effect.fail(
+            new TextGeneratorRequestError({ detail: `${label} reached its output limit.` }),
+          );
+        }
+        return text !== null && text !== undefined && text.length > 0
+          ? Effect.succeed(text)
+          : Effect.fail(new TextGeneratorRequestError({ detail: `${label} returned no text.` }));
+      }),
+      withTimeout(label, predictRequest.timeout ?? PREDICT_TIMEOUT),
     );
   },
   listModels: (connection) => {
@@ -221,6 +284,37 @@ const anthropic: TextGeneratorDriver = {
           : Effect.fail(new TextGeneratorRequestError({ detail: `${label} returned no text.` }));
       }),
       withTimeout(label, GENERATE_TIMEOUT),
+    );
+  },
+  predict: (connection, model, predictRequest) => {
+    const { label } = connection;
+    const request = anthropicRequest(
+      HttpClientRequest.post(endpoint(connection, "/messages")).pipe(
+        HttpClientRequest.bodyJsonUnsafe({
+          model,
+          temperature: 0,
+          max_tokens: predictRequest.maxTokens,
+          system: predictRequest.systemPrompt,
+          messages: [{ role: "user", content: predictRequest.userPrompt }],
+        }),
+      ),
+      connection.apiKey,
+    );
+    return sendJson(label, request, AnthropicMessage).pipe(
+      Effect.flatMap((message) => {
+        if (message.stop_reason === "max_tokens") {
+          return Effect.fail(
+            new TextGeneratorRequestError({ detail: `${label} reached its output limit.` }),
+          );
+        }
+        const text = message.content
+          .flatMap((block) => (block.type === "text" && block.text ? [block.text] : []))
+          .join("");
+        return text.length > 0
+          ? Effect.succeed(text)
+          : Effect.fail(new TextGeneratorRequestError({ detail: `${label} returned no text.` }));
+      }),
+      withTimeout(label, predictRequest.timeout ?? PREDICT_TIMEOUT),
     );
   },
   listModels: Effect.fn("TextGenerator.anthropic.listModels")(
