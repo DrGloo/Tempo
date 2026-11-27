@@ -2523,6 +2523,19 @@ const subagentDeviceInstructions: HookCallback = () =>
     },
   });
 
+// Settings are an object here (a --settings file is read first), so the disabled list always lands.
+function withDisabledProjectMcpServers(
+  settings: ClaudeSdkSettings | undefined,
+  disabledServers: ReadonlyArray<string>,
+): ClaudeSdkSettings | undefined {
+  if (disabledServers.length === 0) return settings;
+  const alreadyDisabled = settings?.disabledMcpjsonServers ?? [];
+  return {
+    ...settings,
+    disabledMcpjsonServers: [...new Set([...alreadyDisabled, ...disabledServers])],
+  } as ClaudeSdkSettings;
+}
+
 export function makeClaudeQueryOptions(input: {
   readonly modelSelection: ModelSelection;
   readonly modelCatalog?: ClaudeModelCatalog;
@@ -2536,7 +2549,7 @@ export function makeClaudeQueryOptions(input: {
   readonly attachmentsDir?: string;
   readonly settings?: ClaudeSettings;
   readonly promptSuggestions?: boolean;
-  readonly sdkSettings?: string | ClaudeSdkSettings;
+  readonly sdkSettings?: ClaudeSdkSettings;
   readonly environment?: NodeJS.ProcessEnv;
   readonly mcpServers?: ClaudeQueryOptions["mcpServers"];
   /** The thread's Tempo MCP session holds the `device` capability. */
@@ -2556,6 +2569,8 @@ export function makeClaudeQueryOptions(input: {
   readonly appendSystemPromptFileText?: string;
   // Flag settings, because a user's settings.json env beats the process env in Claude Code.
   readonly toolSearchOverride?: "true";
+  /** Project `.mcp.json` servers the user has not approved; flag settings keep them stopped. */
+  readonly disabledProjectMcpServers?: ReadonlyArray<string>;
 }): ClaudeAgentSdkQueryOptions {
   const compiledSelection = compileClaudeModelSelection(input.modelSelection, input.modelCatalog);
   const {
@@ -2601,18 +2616,24 @@ export function makeClaudeQueryOptions(input: {
   const querySettings =
     selectionSettings === undefined
       ? input.sdkSettings
-      : typeof input.sdkSettings === "object" && input.sdkSettings !== null
-        ? ({ ...input.sdkSettings, ...selectionSettings } as ClaudeSdkSettings)
-        : selectionSettings;
+      : input.sdkSettings === undefined
+        ? selectionSettings
+        : ({ ...input.sdkSettings, ...selectionSettings } as ClaudeSdkSettings);
+  const mcpQuerySettings = withDisabledProjectMcpServers(
+    querySettings,
+    input.disabledProjectMcpServers ?? [],
+  );
   const autoCompactWindow =
     input.settings?.autoCompactWindow === undefined || input.settings.autoCompactWindow.length === 0
       ? undefined
       : input.settings.autoCompactWindow;
   const compactQuerySettings =
     autoCompactWindow === undefined
-      ? querySettings
+      ? mcpQuerySettings
       : ({
-          ...(typeof querySettings === "object" && querySettings !== null ? querySettings : {}),
+          ...(typeof mcpQuerySettings === "object" && mcpQuerySettings !== null
+            ? mcpQuerySettings
+            : {}),
           autoCompactWindow: Number(autoCompactWindow),
         } as ClaudeSdkSettings);
   // Claude Code expands a bare alias to its own model, so a custom model with an alias's name
@@ -3968,6 +3989,43 @@ function claudeSdkLaunchArgSettings(settings: ClaudeSdkSettings): ClaudeSdkSetti
   return Option.isNone(decoded)
     ? settings
     : (claudeSdkBypassSettings(decoded.value) as ClaudeSdkSettings);
+}
+
+const ClaudeProjectMcpApprovals = Schema.Struct({
+  enableAllProjectMcpServers: Schema.optionalKey(Schema.Boolean),
+  enabledMcpjsonServers: Schema.optionalKey(Schema.Array(Schema.String)),
+});
+const decodeClaudeProjectMcpApprovals = Schema.decodeUnknownOption(ClaudeProjectMcpApprovals);
+const decodeClaudeHomeProjectMcpApprovals = Schema.decodeUnknownEffect(
+  fromLenientJson(ClaudeProjectMcpApprovals),
+);
+const decodeClaudeGlobalConfigProjects = Schema.decodeUnknownEffect(
+  fromLenientJson(
+    Schema.Struct({
+      projects: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
+    }),
+  ),
+);
+const decodeClaudeMcpJsonServerNames = Schema.decodeUnknownEffect(
+  fromLenientJson(
+    Schema.Struct({
+      mcpServers: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
+    }),
+  ),
+);
+
+/** `.mcp.json` servers no settings source approved. Claude Code asks about these in a terminal,
+ * but a headless session starts them, so Tempo disables them. Approvals need the exact name. */
+function pendingClaudeProjectMcpServers(
+  serverNames: ReadonlyArray<string>,
+  approvalSources: ReadonlyArray<unknown>,
+): ReadonlyArray<string> {
+  const approvals = approvalSources.flatMap((source) =>
+    Option.toArray(decodeClaudeProjectMcpApprovals(source)),
+  );
+  if (approvals.some((approval) => approval.enableAllProjectMcpServers === true)) return [];
+  const approved = new Set(approvals.flatMap((approval) => approval.enabledMcpjsonServers ?? []));
+  return serverNames.filter((name) => !approved.has(name));
 }
 
 const ClaudePromptCacheTtl = Schema.Literals(["5m", "1h"]);
@@ -6262,6 +6320,107 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
     }
     return adapterOptions.environment[name];
   });
+  // Claude Code reads .mcp.json from the working folder and the folders above it.
+  const readClaudeMcpJsonServerNames = Effect.fnUntraced(function* (cwd: string) {
+    const names = new Set<string>();
+    for (let directory = path.resolve(cwd); ; directory = path.dirname(directory)) {
+      const mcpJsonPath = path.join(directory, ".mcp.json");
+      const text = yield* fileSystem
+        .readFileString(mcpJsonPath)
+        .pipe(Effect.orElseSucceed(() => undefined));
+      if (text !== undefined) {
+        const parsed = yield* decodeClaudeMcpJsonServerNames(text).pipe(Effect.option);
+        if (Option.isNone(parsed)) {
+          yield* Effect.logWarning("orchestration-v2.claude-mcp-json-unreadable", { mcpJsonPath });
+        } else {
+          for (const name of Object.keys(parsed.value.mcpServers ?? {})) names.add(name);
+        }
+      }
+      if (path.dirname(directory) === directory) return [...names];
+    }
+  });
+
+  // Older Claude Code kept approvals in the global config's per-project entries; Claude Code moves
+  // them into settings.local.json on a later start, so until then they still count.
+  const readLegacyProjectMcpApprovals = Effect.fnUntraced(function* (
+    cwd: string,
+    localSettingsDirectory: string,
+  ) {
+    const configuredDir = adapterOptions.environment.CLAUDE_CONFIG_DIR?.trim() ?? "";
+    const configPath = path.join(
+      configuredDir.length > 0
+        ? path.resolve(cwd, configuredDir)
+        : yield* HostProcess.HomeDirectory,
+      ".claude.json",
+    );
+    const config = yield* fileSystem.readFileString(configPath).pipe(
+      Effect.flatMap(decodeClaudeGlobalConfigProjects),
+      Effect.orElseSucceed(() => ({ projects: undefined })),
+    );
+    const projects = config.projects ?? {};
+    const projectKeys = new Set([path.resolve(localSettingsDirectory)]);
+    for (let directory = path.resolve(cwd); ; directory = path.dirname(directory)) {
+      projectKeys.add(directory);
+      if (path.dirname(directory) === directory) break;
+    }
+    return [...projectKeys].flatMap((key) => (Object.hasOwn(projects, key) ? [projects[key]] : []));
+  });
+
+  // A worktree or subfolder keeps its approvals at the main checkout's root, which resolveSettings
+  // does not read. A missing file approves nothing; an unreadable one fails closed.
+  const readRootLocalProjectMcpApprovals = Effect.fnUntraced(function* (
+    cwd: string,
+    localSettingsDirectory: string,
+  ) {
+    if (path.resolve(localSettingsDirectory) === path.resolve(cwd)) return Option.some({});
+    return yield* fileSystem
+      .readFileString(path.join(localSettingsDirectory, ".claude", "settings.local.json"))
+      .pipe(
+        Effect.flatMap(decodeClaudeHomeProjectMcpApprovals),
+        Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed({})),
+        Effect.option,
+      );
+  });
+
+  // Fails closed: when the approvals cannot be read, every project server is disabled.
+  const resolvePendingProjectMcpServers = Effect.fn(
+    "ClaudeAdapterV2.resolvePendingProjectMcpServers",
+  )(function* (cwd: string | null, launchArgSettings: ClaudeSdkSettings | undefined) {
+    if (cwd === null) return [];
+    const serverNames = yield* readClaudeMcpJsonServerNames(cwd);
+    if (serverNames.length === 0) return [];
+    const resolved = yield* Effect.tryPromise({
+      try: () =>
+        resolveClaudeSettings({
+          cwd,
+          settingSources: customHome ? ["project", "local"] : ["user", "project", "local"],
+        }),
+      catch: (cause) => queryRunnerError(cause, "resolveSettings"),
+    }).pipe(Effect.option);
+    if (Option.isNone(resolved)) return serverNames;
+    const home = customHome
+      ? yield* fileSystem.readFileString(path.join(homePath, "settings.json")).pipe(
+          Effect.flatMap(decodeClaudeHomeProjectMcpApprovals),
+          Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed({})),
+          Effect.option,
+        )
+      : Option.some({});
+    if (Option.isNone(home)) return serverNames;
+    const localSettingsDirectory = yield* claudeLocalSettingsDirectory(cwd).pipe(
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+      Effect.provideService(Path.Path, path),
+    );
+    const rootLocal = yield* readRootLocalProjectMcpApprovals(cwd, localSettingsDirectory);
+    if (Option.isNone(rootLocal)) return serverNames;
+    return pendingClaudeProjectMcpServers(serverNames, [
+      resolved.value.effective,
+      home.value,
+      rootLocal.value,
+      launchArgSettings ?? {},
+      ...(yield* readLegacyProjectMcpApprovals(cwd, localSettingsDirectory)),
+    ]);
+  });
+
   const resolveToolSearchOverride = (
     cwd: string | null,
     launchArgSettings: ClaudeSdkSettings | undefined,
@@ -13900,18 +14059,20 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           }
 
           // Read before closing the live process so a bad path leaves it running.
-          const [appendSystemPromptFileText, toolSearchOverride] = yield* Effect.all(
-            [
-              readClaudeAppendSystemPromptFile({
-                settings: adapterOptions.settings,
-                cwd: turnInput.runtimePolicy.cwd,
-                fileSystem,
-                path,
-              }),
-              resolveToolSearchOverride(turnInput.runtimePolicy.cwd, launchArgSettings),
-            ],
-            { concurrency: "unbounded" },
-          );
+          const [appendSystemPromptFileText, toolSearchOverride, pendingProjectMcpServers] =
+            yield* Effect.all(
+              [
+                readClaudeAppendSystemPromptFile({
+                  settings: adapterOptions.settings,
+                  cwd: turnInput.runtimePolicy.cwd,
+                  fileSystem,
+                  path,
+                }),
+                resolveToolSearchOverride(turnInput.runtimePolicy.cwd, launchArgSettings),
+                resolvePendingProjectMcpServers(turnInput.runtimePolicy.cwd, launchArgSettings),
+              ],
+              { concurrency: "unbounded" },
+            );
           const closedExistingNativeThreadId = existing !== null ? existing.nativeThreadId : null;
           clearedNativeSessions.delete(nativeThreadId);
           if (existing !== null) {
@@ -13982,6 +14143,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             supportedDialogKinds: ["resume_return"],
             ...(appendSystemPromptFileText === undefined ? {} : { appendSystemPromptFileText }),
             ...(toolSearchOverride === undefined ? {} : { toolSearchOverride }),
+            disabledProjectMcpServers: pendingProjectMcpServers,
           });
           const resolvedTurnCwd = yield* fileSystem
             .realPath(turnInput.runtimePolicy.cwd ?? ".")
