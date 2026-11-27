@@ -310,6 +310,7 @@ export const make = Effect.gen(function* () {
         // The agent pauses to think between steps; its tab stays focused until the turn ends.
         if (tab.agentUsed && agentTurns.has(tab.key.threadId)) return;
         tab.agentUsed = false;
+        syncPainting(tab);
         if (tabs.get(keyOf(tab.key)) === tab) setFocusEmulation(tab, false);
       }),
     );
@@ -317,13 +318,15 @@ export const make = Effect.gen(function* () {
 
   /**
    * Electron composites no offscreen guest, so a screenshot, screencast or stalled command waits for a frame
-   * that never comes. The client paints the guest behind the app while one is pending; the
-   * capture then finishes on its own, and the guest goes back offscreen once none is.
+   * that never comes. The client paints the guest behind the app while one is pending, or while
+   * the agent drives the tab, so the page stays live between its steps. The guest goes back
+   * offscreen once none of these holds; an inactive guest nobody drives never paints.
    */
   const syncPainting = (tab: AttachedTab) => {
     const active =
       tabs.get(keyOf(tab.key)) === tab &&
-      (tab.screencasts.size > 0 ||
+      (tab.agentUsed ||
+        tab.screencasts.size > 0 ||
         tab.capturing.size > 0 ||
         tab.frameStalled ||
         tab.waitingScreenshots.some((waiting) => waiting.live()));
@@ -552,6 +555,7 @@ export const make = Effect.gen(function* () {
             if (owner === undefined || !streamingOwners.has(owner)) {
               tab.agentUsed = true;
               tab.agentLedAt = performance.now();
+              syncPainting(tab);
             } else if (method.startsWith("Input.") && !POINTER_TRAVEL.has(params["type"])) {
               tab.agentLedAt = Number.NEGATIVE_INFINITY;
             }
