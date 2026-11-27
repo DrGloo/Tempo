@@ -2712,6 +2712,94 @@ it.effect("a snapshot's network entries keep request paths but not their credent
   ).pipe(Effect.provide(layer)),
 );
 
+/** Makes the tab's next color scheme change hang in Playwright; resolves once it has started. */
+const stallColorScheme = (page: ReturnType<typeof makeContext>["page"]) => {
+  const started = Promise.withResolvers<void>();
+  page.emulateMedia.mockImplementationOnce(() => {
+    started.resolve();
+    return new Promise<void>(() => {});
+  });
+  return Effect.promise(() => started.promise);
+};
+
+it.effect("a stuck agent action is answered at its timeout, and the shared host stays up", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { broker, tabId } = yield* ready;
+      const stalled = stallColorScheme(contexts[0]!.page);
+      const stuck = yield* broker
+        .invoke<void>({
+          scope,
+          tabId,
+          operation: "setColorScheme",
+          input: { colorScheme: "dark" },
+          timeoutMs: 1_000,
+        })
+        .pipe(Effect.flip, Effect.forkScoped);
+      yield* stalled;
+      // The broker evicts a host that has not answered by timeoutMs plus its one second grace.
+      yield* TestClock.adjust("2 seconds");
+      // Answered by the server (a remote tag), not by the broker evicting the host every tab shares.
+      expect(yield* Fiber.join(stuck)).toMatchObject({
+        _tag: "PreviewAutomationTimeoutError",
+        remoteTag: "PreviewAutomationTimeoutError",
+      });
+      const status = yield* broker
+        .invoke({ scope, tabId, operation: "status", input: {} })
+        .pipe(Effect.exit);
+      expect(status).toMatchObject({ _tag: "Success" });
+      // A later action queued behind the stuck one is answered by its own deadline too.
+      const queued = yield* broker
+        .invoke<void>({ scope, tabId, operation: "click", input: { ref: "e1" }, timeoutMs: 1_000 })
+        .pipe(Effect.flip, Effect.forkScoped);
+      yield* broker.invoke({ scope, tabId, operation: "status", input: {} });
+      yield* TestClock.adjust("2 seconds");
+      expect(yield* Fiber.join(queued)).toMatchObject({
+        _tag: "PreviewAutomationTimeoutError",
+        remoteTag: "PreviewAutomationTimeoutError",
+      });
+      expect(
+        yield* broker.invoke({ scope, tabId, operation: "status", input: {} }).pipe(Effect.exit),
+      ).toMatchObject({ _tag: "Success" });
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
+it.effect("a tab stuck in an agent action does not hold back setting changes for other tabs", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { broker, tabId } = yield* ready;
+      const manager = yield* Manager.PreviewManager;
+      const other = yield* broker.invoke<PreviewAutomationStatus>({
+        scope,
+        operation: "open",
+        input: { reuseExistingTab: false, show: false },
+      });
+      const stalled = stallColorScheme(contexts[0]!.page);
+      const applied = Promise.withResolvers<void>();
+      contexts[1]!.page.emulateMedia.mockImplementationOnce(async () => applied.resolve());
+      yield* broker
+        .invoke({
+          scope,
+          tabId,
+          operation: "setColorScheme",
+          input: { colorScheme: "dark" },
+          timeoutMs: 1_000,
+        })
+        .pipe(Effect.ignore, Effect.forkScoped);
+      // The stuck action has already published its own tab's resized event.
+      yield* stalled;
+      yield* manager.adjust({
+        threadId: scope.thread.threadId,
+        tabId: PreviewTabId.make(other.tabId!),
+        colorScheme: "dark",
+      });
+      yield* Effect.promise(() => applied.promise);
+      expect(contexts[1]!.page.emulateMedia).toHaveBeenCalledWith({ colorScheme: "dark" });
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
 it.effect.each(["save failed", "oversized"])(
   "a rejected download releases the original and keeps no saved copy (%s)",
   (outcome) =>
