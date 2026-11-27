@@ -2202,13 +2202,17 @@ const make = Effect.gen(function* () {
     });
   };
 
-  const loadErrorOf = (tab: ServerTab): PreviewAutomationLoadError | undefined => {
+  const recordedLoadErrorOf = (tab: ServerTab): PreviewAutomationLoadError | undefined => {
     if (tab.crash) return tab.crash;
     if (!tab.page.url().startsWith("chrome-error://")) return undefined;
     // A desktop failure from before CDP attached is superseded by any navigation we observe.
     if (tab.loadError || !tab.desktop || tab.navigationGeneration > 0) return tab.loadError;
-    const reported = desktopChannel.loadFailure({ threadId: tab.threadId, tabId: tab.tabId });
-    return reported && { ...reported, url: ServerBrowserPage.withoutDataPayload(reported.url) };
+    return desktopChannel.loadFailure({ threadId: tab.threadId, tabId: tab.tabId });
+  };
+  // The agent's copy; the tab's status bar shows the user the whole URL.
+  const loadErrorOf = (tab: ServerTab): PreviewAutomationLoadError | undefined => {
+    const failure = recordedLoadErrorOf(tab);
+    return failure && { ...failure, url: ServerBrowserPage.agentUrl(failure.url) };
   };
 
   const assertNavigationSucceeded = (tab: ServerTab) => {
@@ -2255,7 +2259,7 @@ const make = Effect.gen(function* () {
         ...profileStatus(),
       };
     }
-    const url = ServerBrowserPage.withoutDataPayload(tab.page.url());
+    const url = ServerBrowserPage.agentUrl(tab.page.url());
     const loadError = loadErrorOf(tab);
     const statusUrl = loadError?.url ?? (url === "about:blank" ? null : url);
     const [viewport, title] = await Promise.all([
@@ -2296,8 +2300,7 @@ const make = Effect.gen(function* () {
           url:
             candidate.page.url() === "about:blank"
               ? null
-              : (loadErrorOf(candidate)?.url ??
-                ServerBrowserPage.withoutDataPayload(candidate.page.url())),
+              : (loadErrorOf(candidate)?.url ?? ServerBrowserPage.agentUrl(candidate.page.url())),
           ...(candidate.openerTabId === undefined ? {} : { openerTabId: candidate.openerTabId }),
           owner: tabOwner(candidate),
           ownedByCaller: candidate.control.agentId === agentSessionId,
@@ -2309,7 +2312,7 @@ const make = Effect.gen(function* () {
         fileName,
         path,
         sizeBytes,
-        url,
+        url: ServerBrowserPage.agentUrl(url),
         completedAt,
       })),
     };
