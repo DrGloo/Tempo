@@ -23,6 +23,7 @@ import {
   nestedScopePaths,
 } from "../orchestration-v2/CheckpointService.ts";
 import type { ProjectionCheckpointContext } from "../orchestration-v2/ProjectionStore.ts";
+import { newestRootScopes } from "../orchestration-v2/CheckpointRestoreSafety.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import {
   CheckpointDiffResultInvalidError,
@@ -115,6 +116,27 @@ function repositoryDiffRange(
   return from === undefined || to === undefined || from === to ? undefined : { from, to };
 }
 
+type CheckpointScope = ProjectionCheckpointContext["checkpointScopes"][number];
+
+const rootScopes = (projection: ProjectionCheckpointContext) =>
+  projection.checkpointScopes.filter((scope) => scope.kind === "root_run");
+
+// A thread that moved workspaces has a root scope per workspace; only the first holds the thread start.
+function threadStartScope(projection: ProjectionCheckpointContext) {
+  const threadStartScopeIds = new Set(
+    projection.checkpoints
+      .filter(
+        (checkpoint) =>
+          checkpoint.status === "ready" &&
+          checkpoint.ordinalWithinScope === 0 &&
+          checkpoint.appRunOrdinal === null,
+      )
+      .map((checkpoint) => checkpoint.scopeId),
+  );
+  const candidates = rootScopes(projection);
+  return candidates.find((scope) => threadStartScopeIds.has(scope.id)) ?? candidates[0];
+}
+
 /** @public */
 export const make = Effect.gen(function* () {
   const threads = yield* ThreadManagement.ThreadManagementService;
@@ -131,6 +153,19 @@ export const make = Effect.gen(function* () {
     readonly ignoreWhitespace: boolean;
     readonly excludePaths?: ReadonlyArray<string>;
   }
+
+  // Worktrees of a repository share refs, so a removed worktree's turns read through the latest one.
+  const readableScopeCwd = Effect.fn("CheckpointDiffQuery.readableScopeCwd")(function* (
+    projection: ProjectionCheckpointContext,
+    scope: Pick<CheckpointScope, "id" | "cwd">,
+  ) {
+    const latestScope = newestRootScopes(projection)[0];
+    if (latestScope === undefined || latestScope.id === scope.id) return scope.cwd;
+    const isReadable = yield* checkpointStore
+      .isGitRepository(scope.cwd)
+      .pipe(Effect.orElseSucceed(() => false));
+    return isReadable ? scope.cwd : latestScope.cwd;
+  });
 
   // What a pull or rebase brought in is not the turn's work. Null keeps every changed file.
   const retainedFilePaths = Effect.fn("CheckpointDiffQuery.retainedFilePaths")(function* (
@@ -390,10 +425,7 @@ export const make = Effect.gen(function* () {
             )
           : undefined;
 
-      const firstScope =
-        input.fromTurnCount === 0
-          ? projection.checkpointScopes.find((scope) => scope.kind === "root_run")
-          : undefined;
+      const firstScope = input.fromTurnCount === 0 ? threadStartScope(projection) : undefined;
       const fromCheckpointRef =
         input.fromTurnCount === 0
           ? firstScope === undefined
@@ -420,7 +452,7 @@ export const make = Effect.gen(function* () {
       const excludePaths = nested?.get(toScope.id);
       const diff = yield* patchBetween(
         {
-          cwd: toScope.cwd,
+          cwd: yield* readableScopeCwd(projection, toScope),
           fromCheckpointRef,
           toCheckpointRef: toCheckpoint.ref,
           fallbackFromToHead: false,
