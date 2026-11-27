@@ -172,4 +172,147 @@ describe("installFileEditorDismissal", () => {
 
     expect(content!.contains(beside)).toBe(true);
   });
+
+  it("dismisses a visible inline suggestion on first Escape and blurs on second Escape", async () => {
+    let editor: Editor<"file" | "file-diff", undefined, undefined> | undefined;
+    const createEditor: EditorFactory<undefined, undefined> = (...args) =>
+      (editor = new Editor(...args));
+    await preloadHighlighter({ themes: Object.values(DEFAULT_THEMES), langs: ["typescript"] });
+    const editPrediction = {
+      mode: "eager" as const,
+      provider: {
+        predict: async () => ({
+          edits: [
+            {
+              range: { start: { line: 0, character: 12 }, end: { line: 0, character: 12 } },
+              newText: "oo()",
+            },
+          ],
+          newCursor: { line: 0, character: 16 },
+        }),
+      },
+    };
+    await using screen = await render(
+      <div data-testid="file-surface">
+        <EditProvider createEditor={createEditor}>
+          <File
+            file={{ name: "server.ts", contents: "const val = f" }}
+            edit
+            editorOptions={{ editPrediction }}
+          />
+        </EditProvider>
+      </div>,
+    );
+    const shadowRoot = screen.container.querySelector("diffs-container")?.shadowRoot;
+    const content = shadowRoot?.querySelector<HTMLElement>("[data-content]");
+    expect(content).toBeTruthy();
+    content!.focus();
+    editor!.setSelections([
+      { start: { line: 0, character: 12 }, end: { line: 0, character: 12 }, direction: "none" },
+    ]);
+
+    await vi.waitFor(() => {
+      expect(shadowRoot!.querySelector("[data-edit-prediction]")).toBeTruthy();
+    });
+
+    const onDismiss = vi.fn();
+    using _dismissal = {
+      [Symbol.dispose]: installFileEditorDismissal({
+        root: screen.getByTestId("file-surface").element() as HTMLElement,
+        editor: editor!,
+        isBlocked: () => false,
+        onDismiss,
+      }),
+    };
+
+    const pressEscape = () => {
+      content!.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Escape",
+          bubbles: true,
+          composed: true,
+          cancelable: true,
+        }),
+      );
+    };
+
+    pressEscape();
+    expect(shadowRoot!.querySelector("[data-edit-prediction]")).toBeNull();
+    expect(onDismiss).not.toHaveBeenCalled();
+    expect(shadowRoot!.activeElement).toBe(content);
+    expect(editor!.getViewState().selections?.[0]?.start).toEqual({ line: 0, character: 12 });
+
+    pressEscape();
+    expect(onDismiss).toHaveBeenCalledOnce();
+    expect(shadowRoot!.activeElement).toBeNull();
+  });
+
+  it("accepts a visible inline suggestion on Tab as one undo step and indents when none is shown", async () => {
+    let editor: Editor<"file" | "file-diff", undefined, undefined> | undefined;
+    const createEditor: EditorFactory<undefined, undefined> = (...args) =>
+      (editor = new Editor(...args));
+    await preloadHighlighter({ themes: Object.values(DEFAULT_THEMES), langs: ["typescript"] });
+    const predict = vi
+      .fn()
+      .mockResolvedValueOnce({
+        edits: [
+          {
+            range: { start: { line: 0, character: 12 }, end: { line: 0, character: 12 } },
+            newText: "oo()",
+          },
+        ],
+        newCursor: { line: 0, character: 16 },
+      })
+      .mockResolvedValue({ edits: [], newCursor: { line: 0, character: 0 } });
+    const editPrediction = { mode: "eager" as const, provider: { predict } };
+
+    await using screen = await render(
+      <div data-testid="file-surface">
+        <EditProvider createEditor={createEditor}>
+          <File
+            file={{ name: "server.ts", contents: "const val = f" }}
+            edit
+            editorOptions={{ editPrediction }}
+          />
+        </EditProvider>
+      </div>,
+    );
+    const shadowRoot = screen.container.querySelector("diffs-container")?.shadowRoot;
+    const content = shadowRoot?.querySelector<HTMLElement>("[data-content]");
+    expect(content).toBeTruthy();
+    content!.focus();
+    editor!.setSelections([
+      { start: { line: 0, character: 12 }, end: { line: 0, character: 12 }, direction: "none" },
+    ]);
+
+    await vi.waitFor(() => {
+      expect(shadowRoot!.querySelector("[data-edit-prediction]")).toBeTruthy();
+    });
+
+    const pressTab = () => {
+      content!.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Tab",
+          code: "Tab",
+          bubbles: true,
+          composed: true,
+          cancelable: true,
+        }),
+      );
+    };
+
+    pressTab();
+    expect(editor!.getText()).toBe("const val = foo()");
+    expect(editor!.getViewState().selections?.[0]?.start).toEqual({ line: 0, character: 16 });
+
+    editor!.undo();
+    expect(editor!.getText()).toBe("const val = f");
+
+    // With no suggestion visible, Tab indents normally.
+    editor!.setSelections([
+      { start: { line: 0, character: 0 }, end: { line: 0, character: 0 }, direction: "none" },
+    ]);
+    pressTab();
+    expect(editor!.getText()).not.toBe("const val = f");
+  });
 });

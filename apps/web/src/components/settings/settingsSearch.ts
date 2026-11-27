@@ -593,6 +593,15 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("beta tab autocomplete predict next message claude codex ghost text")],
   },
   {
+    id: "inline-suggestions-beta",
+    title: msg("Inline suggestions"),
+    to: "/settings/labs",
+    scope: "environment",
+    searchTerms: [
+      msg("beta file editor autocomplete ghost text tab next edit prediction text generator"),
+    ],
+  },
+  {
     id: "simlock-hosts",
     title: msg("Simlock device hosts (alpha)"),
     to: "/settings/labs",

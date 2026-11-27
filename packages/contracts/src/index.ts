@@ -53,6 +53,7 @@ export * from "./threadTags.ts";
 export * from "./threadTitle.ts";
 export * from "./tempoProjectFile.ts";
 export * from "./editor.ts";
+export * from "./editPrediction.ts";
 export * from "./project.ts";
 export * from "./workspaceFolders.ts";
 export * from "./filesystem.ts";

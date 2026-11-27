@@ -68,7 +68,7 @@ import { fileManagerActionForPath } from "~/components/chat/OpenInPicker.logic";
 import { MediaVideoPlayer } from "~/components/media/MediaVideoPlayer";
 import { MediaActions, type MediaActionSource } from "~/components/media/MediaActions";
 import { useRemoteOpenState } from "~/remoteOpen";
-import { useClientSettings } from "~/hooks/useSettings";
+import { useClientSettings, useEnvironmentSettings } from "~/hooks/useSettings";
 import { useTheme } from "~/hooks/useTheme";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { getLocalStorageItem, setLocalStorageItem, useLocalStorage } from "~/hooks/useLocalStorage";
@@ -78,6 +78,7 @@ import { cn, isMacPlatform } from "~/lib/utils";
 import { requestWorkspaceFocus } from "~/lib/workspaceFocus";
 import type { ChatFileAttachment } from "~/types";
 import { isHostPath } from "@drgloo/shared/path";
+import { SENSITIVE_FILE_EXCLUDE_PATTERNS } from "@drgloo/shared/sensitiveFiles";
 import { resolvePathLinkTarget } from "@drgloo/shared/fileLinks";
 import { ScrollArea } from "~/components/ui/scroll-area";
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
@@ -115,6 +116,7 @@ import {
   promptFileCommentEntries,
 } from "./fileCommentAnnotations";
 import { installFileEditorDismissal } from "./fileEditorDismissal";
+import { createInlineSuggestionProvider } from "./inlineSuggestions";
 import {
   FILE_LINK_REVEAL_ATTRIBUTE,
   FILE_LINK_REVEAL_UNSAFE_CSS,
@@ -910,8 +912,51 @@ function EditableFileSurface({
   }
   const { ready: editable, onPostRender: onEditablePostRender } =
     useEditableAfterHighlight(externalFile);
+  const canWriteFiles = useEnvironmentScope(environmentId, AuthFilesystemWriteScope);
+  const environmentSettings = useEnvironmentSettings(environmentId);
+  const inlineSuggestionsSelection = environmentSettings.inlineSuggestionsModelSelection;
+  const inlineSuggestionsGenerator =
+    inlineSuggestionsSelection !== null &&
+    Object.hasOwn(environmentSettings.textGenerators, inlineSuggestionsSelection.instanceId)
+      ? environmentSettings.textGenerators[inlineSuggestionsSelection.instanceId]
+      : undefined;
+  const inlineSuggestionsConfigKey =
+    editable &&
+    canWriteFiles &&
+    environmentSettings.inlineSuggestionsEnabled &&
+    inlineSuggestionsSelection !== null &&
+    inlineSuggestionsGenerator?.enabled === true
+      ? `${environmentId}\u0000${cwd}\u0000${projectId ?? ""}\u0000${inlineSuggestionsSelection.instanceId}\u0000${inlineSuggestionsSelection.model}`
+      : null;
+  // @pierre/diffs resets predictions and edit history whenever `editPrediction` changes identity.
+  const [cachedEditPrediction, setCachedEditPrediction] = useState<{
+    readonly key: string;
+    readonly option: NonNullable<
+      EditorOptions<"file", FileCommentAnnotationGroup, undefined>["editPrediction"]
+    >;
+  } | null>(null);
+  if (inlineSuggestionsConfigKey === null && cachedEditPrediction !== null) {
+    setCachedEditPrediction(null);
+  } else if (
+    inlineSuggestionsConfigKey !== null &&
+    cachedEditPrediction?.key !== inlineSuggestionsConfigKey
+  ) {
+    setCachedEditPrediction({
+      key: inlineSuggestionsConfigKey,
+      option: {
+        mode: "eager",
+        provider: createInlineSuggestionProvider({ environmentId, cwd, projectId }),
+        exclude: SENSITIVE_FILE_EXCLUDE_PATTERNS,
+      },
+    });
+  }
+  const editPredictionOption =
+    inlineSuggestionsConfigKey !== null && cachedEditPrediction?.key === inlineSuggestionsConfigKey
+      ? cachedEditPrediction.option
+      : undefined;
   const editorRef = useRef<FileEditor | null>(null);
   const editorOptions: EditorOptions<"file", FileCommentAnnotationGroup, undefined> = {
+    ...(editPredictionOption !== undefined ? { editPrediction: editPredictionOption } : {}),
     onAttach: (editor) => {
       editorRef.current = editor;
       onEditorChange(editor);

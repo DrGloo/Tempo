@@ -1,6 +1,9 @@
 import { createEnvironmentProjectAtoms } from "@drgloo/client-runtime/state/projects";
 import { createProjectEnvironmentAtoms } from "@drgloo/client-runtime/state/projects";
-import { createEnvironmentRpcQueryAtomFamily } from "@drgloo/client-runtime/state/runtime";
+import {
+  createEnvironmentRpcCommand,
+  createEnvironmentRpcQueryAtomFamily,
+} from "@drgloo/client-runtime/state/runtime";
 import { WS_METHODS } from "@drgloo/contracts";
 
 import { environmentCatalog } from "../connection/catalog";
@@ -24,6 +27,10 @@ export const projectContentSearch = createEnvironmentRpcQueryAtomFamily(connecti
   tag: WS_METHODS.projectsSearchContents,
   staleTimeMs: 5_000,
   idleTtlMs: 60_000,
+});
+export const projectPredictEdit = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-data:projects:predict-edit",
+  tag: WS_METHODS.projectsPredictEdit,
 });
 
 export const defaultProjectFallbackReadyAtom = Atom.family((projectKey: string | null) =>
