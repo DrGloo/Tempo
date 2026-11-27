@@ -5603,6 +5603,14 @@ interface ActiveClaudeTurnContext {
   executedModel: string | undefined;
 }
 
+// Claude stores a started prompt under its own uuid even with no reply, unless it merged queued
+// steers into it. A resume sends an empty prompt, which is not known to reach the transcript.
+const claudeTranscriptCursor = (context: ActiveClaudeTurnContext): string | null =>
+  context.nativeMessageCursor ??
+  (context.promptStarted && context.steerUuids.size === 0 && context.input.resume !== true
+    ? context.promptUuid
+    : null);
+
 interface ActiveClaudeProviderRetry {
   readonly retry: OrchestrationV2ProviderRetry;
   readonly failure: OrchestrationV2ProviderFailure;
@@ -7662,7 +7670,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           runAttemptId: input.context.input.attemptId,
           nativeTurnRef: {
             driver: CLAUDE_PROVIDER,
-            nativeId: input.context.nativeMessageCursor ?? input.context.nativeTurnId,
+            nativeId: claudeTranscriptCursor(input.context) ?? input.context.nativeTurnId,
             strength: "weak",
           },
           ordinal: input.context.providerTurnOrdinal,
@@ -10307,7 +10315,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                   nativeThreadId === null
                     ? []
                     : yield* owedWakeTasksForNativeThread(nativeThreadId);
-                // A stopped turn that wrote to the transcript moved past the pinned head.
+                // A stopped turn that wrote to the transcript moved past the pinned head. A started
+                // prompt alone may not be written yet, and resuming at the newest leaf would bring
+                // the reverted branch back.
                 const clearConversationHead =
                   (input.status === "completed" || input.context.nativeMessageCursor !== null) &&
                   input.context.input.providerThread.nativeConversationHeadRef !== null;
