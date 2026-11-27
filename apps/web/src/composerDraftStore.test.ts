@@ -2479,6 +2479,40 @@ describe("composerDraftStore model seed migration", () => {
     }
   });
 
+  it("drops a started thread's saved permission mode but keeps a draft thread's", async () => {
+    vi.useFakeTimers();
+    try {
+      const storage = useComposerDraftStore.persist.getOptions().storage;
+      expect(storage).toBeDefined();
+      storage?.setItem(COMPOSER_DRAFT_STORAGE_KEY, {
+        version: 9,
+        state: {
+          draftsByThreadKey: {
+            [staleDraftId]: { prompt: "", attachments: [], runtimeMode: "full-access" },
+            [serverThreadKey]: {
+              prompt: "keep this prompt",
+              attachments: [],
+              runtimeMode: "full-access",
+            },
+          },
+          draftThreadsByThreadKey: { [staleDraftId]: draftThread(staleThreadId) },
+          logicalProjectDraftThreadKeyByLogicalProjectKey: {},
+        },
+      } as never);
+      await vi.advanceTimersByTimeAsync(300);
+
+      await useComposerDraftStore.persist.rehydrate();
+
+      expect(draftByKey(staleDraftId)?.runtimeMode).toBe("full-access");
+      expect(draftByKey(serverThreadKey)).toMatchObject({
+        prompt: "keep this prompt",
+        runtimeMode: null,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("keeps v8 file-only draft sessions and their seeded models", async () => {
     vi.useFakeTimers();
     try {

@@ -476,7 +476,8 @@ describe("mobile task permissions", () => {
       ...state.serverConfig,
       environment: { capabilities: { sideChats: true } },
     } as ServerConfig;
-    // The thread gets the composer's mode and model only on its next send.
+    // The thread gets the composer's model only on its next send; a mode an older build left in
+    // the draft never reaches the side chat, which starts in the thread's own mode.
     const selection: ModelSelection = {
       instanceId: ProviderInstanceId.make("codex"),
       model: "gpt-5.4",
@@ -495,7 +496,7 @@ describe("mobile task permissions", () => {
     expect(startSideChat).toHaveBeenCalledExactlyOnceWith(
       { environmentId: "secondary", threadId: "thread" },
       { text: "why does this fail?", attachments: [], titleSeed: "why does this fail?" },
-      { runtimeMode: "approval-required", modelSelection: selection },
+      { runtimeMode: "full-access", modelSelection: selection },
     );
     expect(state.enqueue).not.toHaveBeenCalled();
     expect(state.clearDraft).toHaveBeenCalled();

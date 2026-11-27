@@ -773,6 +773,24 @@ export function migrateLegacyNewTaskDraft(
   ];
 }
 
+/**
+ * A thread's own draft runs under the thread's mode, so a mode an older build saved there would
+ * show over the mode the server applies. New-task and queued-task editors keep theirs: those
+ * threads do not exist yet.
+ */
+function withoutStartedThreadRuntimeMode(key: string, draft: ComposerDraft): ComposerDraft {
+  if (
+    draft.runtimeMode === undefined ||
+    isNewTaskDraftKey(key) ||
+    key.startsWith("pending-task:") ||
+    key.startsWith("draft-task:")
+  ) {
+    return draft;
+  }
+  const { runtimeMode: _runtimeMode, ...rest } = draft;
+  return rest;
+}
+
 export function decodePersistedComposerState(value: unknown): {
   readonly drafts: Record<string, ComposerDraft>;
   readonly stickyModelSelection: ModelSelection | null;
@@ -800,6 +818,7 @@ export function decodePersistedComposerState(value: unknown): {
             now,
           ),
         )
+        .map(([key, draft]) => [key, withoutStartedThreadRuntimeMode(key, draft)] as const)
         // Retain contentless drafts with import receipts to prevent re-importing native shares after restart.
         .filter(([, draft]) => !isEmptyDraft(draft) || (draft.importedShareIds?.length ?? 0) > 0)
         // Queued-edit sessions are memory-only; persisted drafts would outlive their run association and become unreachable.
@@ -816,7 +835,7 @@ export function decodePersistedComposerState(value: unknown): {
           {
             drafts: Object.fromEntries(
               Object.entries(saved.drafts).map(([key, draft]) =>
-                migrateLegacyNewTaskDraft(key, draft, now),
+                migrateLegacyNewTaskDraft(key, withoutStartedThreadRuntimeMode(key, draft), now),
               ),
             ),
             queuedMessages: saved.queuedMessages.map(decodeQueuedThreadMessage),
