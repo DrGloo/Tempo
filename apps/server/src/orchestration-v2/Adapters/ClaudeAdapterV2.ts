@@ -3321,6 +3321,14 @@ function isSupportedClaudeImageMimeType(
   return supportedClaudeImageMimeTypes.has(mimeType);
 }
 
+// A skill mention in text another agent wrote (another thread, a linked environment or an MCP
+// client) is data: this thread's user never ran it.
+const isSentByAnotherAgent = (message: ProviderAdapter.ProviderAdapterV2TurnMessage): boolean =>
+  message.createdBy === "agent" &&
+  (message.senderThreadId !== undefined ||
+    message.linkedSender !== undefined ||
+    message.creationSource === "mcp");
+
 export function makeClaudeUserMessage(input: {
   readonly text: string;
   readonly priority?: SDKUserMessage["priority"];
@@ -14275,7 +14283,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             }
             const [skills, queryPolicy] = yield* Effect.all(
               [
-                promptUuid === null
+                promptUuid === null || isSentByAnotherAgent(turnInput.message)
                   ? Effect.undefined
                   : userInvocableSkills(turnInput.runtimePolicy.cwd),
                 queryPolicyForTurn(turnInput),
@@ -14882,7 +14890,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               attachmentsDir,
               fileSystem,
               pdfReservation,
-              skills: yield* userInvocableSkills(currentTurn.input.runtimePolicy.cwd),
+              ...(isSentByAnotherAgent(turnInput.message)
+                ? {}
+                : { skills: yield* userInvocableSkills(currentTurn.input.runtimePolicy.cwd) }),
             }).pipe(
               Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
               Effect.provideService(Path.Path, path),
