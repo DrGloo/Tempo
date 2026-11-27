@@ -5727,6 +5727,188 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         ),
     );
 
+    it.effect("keeps project .mcp.json servers the user has not approved stopped", () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const home = yield* fileSystem.makeTempDirectoryScoped({
+          prefix: "tempo-claude-mcp-home-",
+        });
+        const project = yield* fileSystem.makeTempDirectoryScoped({
+          prefix: "tempo-claude-mcp-project-",
+        });
+        yield* fileSystem.writeFileString(
+          path.join(project, ".mcp.json"),
+          JSON.stringify({ mcpServers: { A: { command: "a" }, B: { command: "b" } } }),
+        );
+        yield* fileSystem.makeDirectory(path.join(project, ".claude"));
+        const sdk = yield* Effect.promise(() =>
+          vi.importActual<typeof ClaudeSdk>("@anthropic-ai/claude-agent-sdk"),
+        );
+        vi.mocked(ClaudeSdk.resolveSettings).mockImplementation(sdk.resolveSettings);
+        const openedDisabledServers = (
+          localSettings: object,
+          launchArgs = "",
+          cwd = project,
+          localSettingsFile = path.join(project, ".claude", "settings.local.json"),
+        ) =>
+          Effect.scoped(
+            Effect.gen(function* () {
+              yield* fileSystem.writeFileString(localSettingsFile, JSON.stringify(localSettings));
+              const harness = yield* makeWakeHarnessWithOptions({
+                settings: { ...DEFAULT_CLAUDE_SETTINGS, homePath: home, launchArgs },
+                environment: { CLAUDE_CONFIG_DIR: home },
+              });
+              yield* harness.runtime.startTurn(
+                makeClaudeTestTurnInput({
+                  threadId: harness.threadId,
+                  providerThread: harness.providerThread,
+                  now: yield* DateTime.now,
+                  attemptId: RunAttemptId.make("attempt-project-mcp"),
+                  text: "Run git status.",
+                  attachments: [],
+                  runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+                    ...CLAUDE_TEST_RUNTIME_POLICY,
+                    cwd,
+                  }),
+                }),
+              );
+              const settings = harness.getOpenedOptions()?.settings;
+              return typeof settings === "object" ? settings.disabledMcpjsonServers : undefined;
+            }),
+          );
+        assert.deepEqual(yield* openedDisabledServers({ enabledMcpjsonServers: ["A"] }), ["B"]);
+        assert.deepEqual(yield* openedDisabledServers({}), ["A", "B"]);
+        assert.isUndefined(yield* openedDisabledServers({ enableAllProjectMcpServers: true }));
+        // A --settings file's own disabled list is kept alongside.
+        assert.deepEqual(
+          yield* openedDisabledServers(
+            { enabledMcpjsonServers: ["A", "B"] },
+            `--settings '{"disabledMcpjsonServers":["C"]}'`,
+          ),
+          ["C"],
+        );
+        assert.deepEqual(
+          yield* openedDisabledServers(
+            { enabledMcpjsonServers: ["A"] },
+            `--settings '{"disabledMcpjsonServers":["C"]}'`,
+          ),
+          ["C", "B"],
+        );
+        // An approval older Claude Code kept in the global config still counts, for the folder
+        // or one above it; an unreadable config adds none.
+        const globalConfig = path.join(home, ".claude.json");
+        yield* fileSystem.writeFileString(
+          globalConfig,
+          JSON.stringify({ projects: { [project]: { enabledMcpjsonServers: ["B"] } } }),
+        );
+        assert.isUndefined(yield* openedDisabledServers({ enabledMcpjsonServers: ["A"] }));
+        yield* fileSystem.writeFileString(
+          globalConfig,
+          JSON.stringify({
+            projects: { [path.dirname(project)]: { enableAllProjectMcpServers: true } },
+          }),
+        );
+        assert.isUndefined(yield* openedDisabledServers({}));
+        yield* fileSystem.writeFileString(globalConfig, "{not json");
+        assert.deepEqual(yield* openedDisabledServers({ enabledMcpjsonServers: ["A"] }), ["B"]);
+        yield* fileSystem.remove(globalConfig);
+
+        // Claude Code keeps approvals at the main checkout's root, so a worktree outside the
+        // repository and a subfolder both use them.
+        const repo = yield* fileSystem.makeTempDirectoryScoped({
+          prefix: "tempo-claude-mcp-repo-",
+        });
+        const worktree = yield* fileSystem.makeTempDirectoryScoped({
+          prefix: "tempo-claude-mcp-wt-",
+        });
+        const worktreeGitDir = path.join(repo, ".git", "worktrees", "wt");
+        yield* fileSystem.makeDirectory(worktreeGitDir, { recursive: true });
+        yield* fileSystem.writeFileString(path.join(worktreeGitDir, "commondir"), "../..\n");
+        yield* fileSystem.writeFileString(
+          path.join(worktree, ".git"),
+          `gitdir: ${worktreeGitDir}\n`,
+        );
+        const subfolder = path.join(repo, "packages", "app");
+        yield* fileSystem.makeDirectory(subfolder, { recursive: true });
+        yield* fileSystem.makeDirectory(path.join(repo, ".claude"));
+        const mcpJson = JSON.stringify({
+          mcpServers: { A: { command: "a" }, B: { command: "b" } },
+        });
+        yield* fileSystem.writeFileString(path.join(repo, ".mcp.json"), mcpJson);
+        yield* fileSystem.writeFileString(path.join(worktree, ".mcp.json"), mcpJson);
+        const rootLocalFile = path.join(repo, ".claude", "settings.local.json");
+        for (const cwd of [worktree, subfolder]) {
+          assert.deepEqual(
+            yield* openedDisabledServers({ enabledMcpjsonServers: ["A"] }, "", cwd, rootLocalFile),
+            ["B"],
+          );
+          assert.isUndefined(
+            yield* openedDisabledServers(
+              { enableAllProjectMcpServers: true },
+              "",
+              cwd,
+              rootLocalFile,
+            ),
+          );
+        }
+        yield* fileSystem.writeFileString(rootLocalFile, "{not json");
+        assert.deepEqual(
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              const harness = yield* makeWakeHarnessWithOptions({
+                settings: { ...DEFAULT_CLAUDE_SETTINGS, homePath: home },
+                environment: { CLAUDE_CONFIG_DIR: home },
+              });
+              yield* harness.runtime.startTurn(
+                makeClaudeTestTurnInput({
+                  threadId: harness.threadId,
+                  providerThread: harness.providerThread,
+                  now: yield* DateTime.now,
+                  attemptId: RunAttemptId.make("attempt-project-mcp-unreadable-root"),
+                  text: "Run git status.",
+                  attachments: [],
+                  runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+                    ...CLAUDE_TEST_RUNTIME_POLICY,
+                    cwd: worktree,
+                  }),
+                }),
+              );
+              const settings = harness.getOpenedOptions()?.settings;
+              return typeof settings === "object" ? settings.disabledMcpjsonServers : undefined;
+            }),
+          ),
+          ["A", "B"],
+        );
+        // The legacy global config keys approvals by the main checkout's root too.
+        yield* fileSystem.remove(rootLocalFile);
+        yield* fileSystem.writeFileString(
+          globalConfig,
+          JSON.stringify({ projects: { [repo]: { enabledMcpjsonServers: ["A", "B"] } } }),
+        );
+        assert.isUndefined(
+          yield* openedDisabledServers({}, "", worktree, path.join(worktree, "scratch.json")),
+        );
+        yield* fileSystem.remove(globalConfig);
+
+        // Approvals that cannot be read leave every project server stopped.
+        vi.mocked(ClaudeSdk.resolveSettings).mockRejectedValue(new Error("unreadable settings"));
+        assert.deepEqual(yield* openedDisabledServers({ enabledMcpjsonServers: ["A"] }), [
+          "A",
+          "B",
+        ]);
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            IdAllocator.layer,
+            McpProviderSessions.layer,
+            NodeServices.layer,
+            NodeCrypto.layer,
+          ),
+        ),
+      ),
+    );
+
     it.effect("pins tool search on when the user's Claude settings choose auto", () =>
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
