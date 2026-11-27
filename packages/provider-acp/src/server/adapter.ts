@@ -2158,6 +2158,15 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
     openSession: Effect.fn("AcpAdapterV2.openSession")(
       function* (input: ProviderAdapter.ProviderAdapterV2OpenSessionInput) {
         const sessionScope = yield* Effect.scope;
+        // forkIn on a closed scope returns a fiber that never starts, so a transition forked
+        // there would never release its permit; once the session scope closed it runs detached.
+        const forkTransitionInSessionScope = <A, E, R>(transition: Effect.Effect<A, E, R>) =>
+          Effect.suspend(() => {
+            const options = { startImmediately: true, uninterruptible: true } as const;
+            return sessionScope.state._tag === "Closed"
+              ? Effect.forkDetach(transition, options)
+              : Effect.forkIn(transition, sessionScope, options);
+          });
         let itemIdentityVersion: 2 | undefined =
           input.initialProviderItemIdentityVersion ??
           (input.initialNativeThreadId === undefined ? 2 : undefined);
@@ -11095,7 +11104,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                     );
                   }).pipe(
                     Effect.ensuring(runtimeTransitionPermit.release(1)),
-                    Effect.forkIn(sessionScope, { startImmediately: true, uninterruptible: true }),
+                    forkTransitionInSessionScope,
                   );
                   return yield* restore(Fiber.join(transitionFiber)).pipe(
                     Effect.onInterrupt(() =>
