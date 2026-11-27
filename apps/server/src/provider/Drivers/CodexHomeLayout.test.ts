@@ -11,6 +11,7 @@ import {
   CodexShadowHomePathConflictError,
   materializeCodexShadowHome,
   resolveCodexHomeLayout,
+  withSharedCodexSqliteHome,
 } from "./CodexHomeLayout.ts";
 import { symlinksSupported } from "@drgloo/shared/testing/symlinks";
 const decodeCodexSettingsValue = Schema.decodeSync(CodexSettings);
@@ -201,6 +202,44 @@ it.layer(NodeServices.layer)("CodexHomeLayout", (it) => {
           expect(yield* fileSystem.readLink(path.join(shadowHome, "author.json"))).toBe(
             path.join(sharedHome, "author.json"),
           );
+        }),
+    );
+
+    it.effect.skipIf(!symlinksSupported)(
+      "keeps SQLite databases out of the shadow home and routes Codex to the shared ones",
+      () =>
+        Effect.gen(function* () {
+          const fileSystem = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const sharedHome = yield* makeTempDir("tempo-codex-shared-");
+          const shadowHome = yield* makeTempDir("tempo-codex-shadow-");
+          const sharedDatabase = path.join(sharedHome, "state_5.sqlite");
+          yield* writeTextFile(sharedDatabase, "db");
+          yield* writeTextFile(path.join(sharedHome, "state_5.sqlite-wal"), "wal");
+          yield* writeTextFile(path.join(sharedHome, "queue_1.sqlite"), "queue");
+          yield* writeTextFile(path.join(shadowHome, "queue_1.sqlite"), "shadow queue");
+          yield* fileSystem.symlink(sharedDatabase, path.join(shadowHome, "state_5.sqlite"));
+          yield* writeTextFile(path.join(shadowHome, "state_5.sqlite-wal"), "stale wal");
+          const layout = yield* resolveCodexHomeLayout(
+            decodeCodexSettings({ homePath: sharedHome, shadowHomePath: shadowHome }),
+          );
+
+          yield* materializeCodexShadowHome(layout);
+
+          const shadowEntries = yield* fileSystem.readDirectory(shadowHome);
+          expect(shadowEntries.filter((name) => name.includes(".sqlite")).toSorted()).toEqual([
+            "queue_1.sqlite",
+            "state_5.sqlite-wal",
+          ]);
+          expect(yield* fileSystem.readFileString(sharedDatabase)).toBe("db");
+          expect(withSharedCodexSqliteHome(layout, { KEEP: "1" })).toEqual({
+            KEEP: "1",
+            CODEX_SQLITE_HOME: sharedHome,
+          });
+          expect(withSharedCodexSqliteHome(layout, { CODEX_SQLITE_HOME: "/chosen" })).toEqual({
+            CODEX_SQLITE_HOME: "/chosen",
+          });
+          expect(withSharedCodexSqliteHome({ ...layout, mode: "direct" }, {})).toEqual({});
         }),
     );
 

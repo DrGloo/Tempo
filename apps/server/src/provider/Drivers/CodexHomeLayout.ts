@@ -46,6 +46,10 @@ const REPLACEABLE_SHARED_RUNTIME_ENTRIES = new Set([
   ".sqlite-maintenance.lock",
 ]);
 
+// SQLite names its -wal/-shm after the path it opens, so a linked database would get a
+// journal per shadow home. Codex opens these from CODEX_SQLITE_HOME instead.
+const SQLITE_FILE_NAME = /\.sqlite(?:-wal|-shm|-journal)?$/;
+
 function resolveHomePath(path: Path.Path, home: string, value: string | undefined): string {
   const expanded =
     value && value.trim().length > 0 ? expandHomePath(value, home) : path.join(home, ".codex");
@@ -76,6 +80,15 @@ export const resolveCodexHomeLayout = Effect.fn("resolveCodexHomeLayout")(functi
     continuationKey: `codex:home:${sharedHomePath}`,
   };
 });
+
+export function withSharedCodexSqliteHome(
+  layout: CodexHomeLayout,
+  environment: NodeJS.ProcessEnv,
+): NodeJS.ProcessEnv {
+  if (layout.mode !== "authOverlay") return environment;
+  if (environment.CODEX_SQLITE_HOME?.trim()) return environment;
+  return { ...environment, CODEX_SQLITE_HOME: layout.sharedHomePath };
+}
 
 // Codex accepts bundled plugins only from this path under CODEX_HOME. The shared
 // config names the original home, so shadow homes must override it through their .tmp link.
@@ -212,7 +225,7 @@ const readLinkState = Effect.fn("CodexHomeLayout.readLinkState")(function* (inpu
   );
 });
 
-const removePrivateSymlink = Effect.fn("CodexHomeLayout.removePrivateSymlink")(function* (input: {
+const removeSymlinkedEntry = Effect.fn("CodexHomeLayout.removeSymlinkedEntry")(function* (input: {
   readonly fileSystem: FileSystem.FileSystem;
   readonly sharedHomePath: string;
   readonly effectiveHomePath: string;
@@ -424,7 +437,11 @@ export const materializeCodexShadowHome = Effect.fn("materializeCodexShadowHome"
   );
   const entries = new Set<string>(KNOWN_SHARED_DIRECTORIES);
   for (const entryName of sharedEntryNames) {
-    if (!isPrivateEntryName(entryName) && !SHADOW_LOCAL_ENTRY_NAMES.has(entryName)) {
+    if (
+      !isPrivateEntryName(entryName) &&
+      !SHADOW_LOCAL_ENTRY_NAMES.has(entryName) &&
+      !SQLITE_FILE_NAME.test(entryName)
+    ) {
       entries.add(entryName);
     }
   }
@@ -441,22 +458,24 @@ export const materializeCodexShadowHome = Effect.fn("materializeCodexShadowHome"
         }),
     }),
   );
-  const privateEntryNames = new Set([
+  // auth.json fails closed below instead; the rest must stay unshared.
+  const unsharedEntryNames = new Set([
     ...PRIVATE_ENTRY_NAMES,
-    ...shadowEntryNames.filter(isPrivateEntryName),
+    ...shadowEntryNames.filter(
+      (entryName) => isPrivateEntryName(entryName) || SQLITE_FILE_NAME.test(entryName),
+    ),
   ]);
+  unsharedEntryNames.delete("auth.json");
 
   yield* Effect.forEach(
-    privateEntryNames,
+    unsharedEntryNames,
     (entryName) =>
-      entryName === "auth.json"
-        ? Effect.void
-        : removePrivateSymlink({
-            fileSystem,
-            sharedHomePath: layout.sharedHomePath,
-            effectiveHomePath,
-            entryName,
-          }),
+      removeSymlinkedEntry({
+        fileSystem,
+        sharedHomePath: layout.sharedHomePath,
+        effectiveHomePath,
+        entryName,
+      }),
     { discard: true },
   );
 
