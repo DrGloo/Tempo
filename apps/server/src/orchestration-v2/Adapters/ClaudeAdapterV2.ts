@@ -3064,6 +3064,61 @@ const isClaudeConversationLine = (line: string): boolean =>
     onSome: (entry) => entry.type === "user" || entry.type === "assistant",
   });
 
+const decodeClaudePersistedEntry = Schema.decodeUnknownResult(
+  Schema.fromJsonString(
+    Schema.Struct({
+      type: Schema.Literals(["user", "assistant"]),
+      uuid: Schema.String,
+      parentUuid: Schema.optionalKey(Schema.NullOr(Schema.String)),
+      isSidechain: Schema.optionalKey(Schema.Boolean),
+      message: Schema.Struct({ id: Schema.optionalKey(Schema.String), content: Schema.Unknown }),
+    }),
+  ),
+);
+
+type ClaudePersistedEntry = Extract<
+  ReturnType<typeof decodeClaudePersistedEntry>,
+  { readonly _tag: "Success" }
+>["success"];
+
+// SDK block frames keep the first 24 characters of the persisted message uuid and end in the
+// block index as 12 hex digits. Only the persisted uuid is in the transcript.
+const CLAUDE_BLOCK_UUID_PREFIX_LENGTH = 24;
+const CLAUDE_BLOCK_UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-0000[0-9a-f]{8}$/i;
+
+function persistedClaudeBlockOwner(
+  cursor: string,
+  entries: ReadonlyArray<ClaudePersistedEntry>,
+): ClaudePersistedEntry | undefined {
+  if (!CLAUDE_BLOCK_UUID_PATTERN.test(cursor)) return undefined;
+  const prefix = cursor.slice(0, CLAUDE_BLOCK_UUID_PREFIX_LENGTH);
+  const blockIndex = Number.parseInt(cursor.slice(CLAUDE_BLOCK_UUID_PREFIX_LENGTH), 16);
+  const candidates = entries.filter(
+    (entry) => entry.type === "assistant" && entry.uuid.startsWith(prefix),
+  );
+  const [owner] = candidates;
+  // Two messages sharing the prefix cannot be told apart, so neither is chosen.
+  if (owner === undefined || candidates.some((entry) => entry.uuid !== owner.uuid)) {
+    return undefined;
+  }
+  return Array.isArray(owner.message.content) && owner.message.content.length > blockIndex
+    ? owner
+    : undefined;
+}
+
+/** The transcript entry Claude Code can resume or fork at for a recorded cursor. A cursor the
+ * transcript does not hold yet is returned unchanged. */
+function loadableClaudeMessageCursor(
+  cursor: string,
+  transcriptEntries: ReadonlyArray<ClaudePersistedEntry>,
+): string {
+  const rootEntries = transcriptEntries.filter((entry) => entry.isSidechain !== true);
+  const entriesByUuid = new Map(rootEntries.map((entry) => [entry.uuid, entry]));
+  const entry = entriesByUuid.get(cursor) ?? persistedClaudeBlockOwner(cursor, rootEntries);
+  return entry?.uuid ?? cursor;
+}
+
 const getNativeThreadId = Effect.fnUntraced(function* (
   providerThread: OrchestrationV2ProviderThread,
 ) {
@@ -13497,6 +13552,36 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           return newest?.path;
         });
 
+        const readTranscriptEntries = Effect.fnUntraced(function* (nativeThreadId: string) {
+          const projectsDir = yield* claudeProjectsDir;
+          const entries: Array<ClaudePersistedEntry> = [];
+          for (const project of yield* fileSystem.readDirectory(projectsDir)) {
+            const transcriptPath = path.join(projectsDir, project, `${nativeThreadId}.jsonl`);
+            // Stray files beside the project dirs fail with ENOTDIR.
+            const isTranscript = yield* fileSystem
+              .exists(transcriptPath)
+              .pipe(Effect.orElseSucceed(() => false));
+            if (!isTranscript) continue;
+            yield* fileSystem.stream(transcriptPath).pipe(
+              Stream.decodeText,
+              Stream.splitLines,
+              Stream.filterMap(decodeClaudePersistedEntry),
+              Stream.runForEach((entry) => Effect.sync(() => entries.push(entry))),
+            );
+          }
+          return entries;
+        });
+
+        // An unreadable transcript keeps the cursor; Claude reports a miss when it resumes.
+        const resolveLoadableMessageCursor = Effect.fn(
+          "ClaudeAdapterV2.resolveLoadableMessageCursor",
+        )(function* (nativeThreadId: string, cursor: string) {
+          const entries = yield* readTranscriptEntries(nativeThreadId).pipe(
+            Effect.orElseSucceed(() => []),
+          );
+          return loadableClaudeMessageCursor(cursor, entries);
+        });
+
         // A failed read keeps the process: replacing it is only right when the file proves a miss.
         const liveProcessMissedTranscriptMessages = Effect.fn(
           "ClaudeAdapterV2.liveProcessMissedTranscriptMessages",
@@ -13596,7 +13681,11 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             mcpOverrides,
             turnInput.runtimePolicy.workspace,
           );
-          const resumeSessionAt = yield* getNativeConversationHeadId(turnInput.providerThread);
+          const pinnedHead = yield* getNativeConversationHeadId(turnInput.providerThread);
+          const resumeSessionAt =
+            pinnedHead === undefined
+              ? undefined
+              : yield* resolveLoadableMessageCursor(nativeThreadId, pinnedHead);
           const existing = yield* Ref.get(queryContext);
           // Continuations drain existing output without prompting; retain the live process regardless of selection.
           if (
@@ -15469,7 +15558,11 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               // The rewound history may no longer hold the turns that carried app notes.
               deliveredAppContext.delete(nativeThreadId);
               const now = yield* DateTime.now;
-              const resumeSessionAt = yield* resolveClaudeRollbackResumeSessionAt(rollbackInput);
+              const recordedCursor = yield* resolveClaudeRollbackResumeSessionAt(rollbackInput);
+              const resumeSessionAt =
+                recordedCursor === null
+                  ? null
+                  : yield* resolveLoadableMessageCursor(nativeThreadId, recordedCursor);
 
               if (rollbackInput.target.type === "thread_start" && resumeSessionAt === null) {
                 const resetNativeThreadId = yield* queryRunner.allocateSessionId;
@@ -15541,7 +15634,11 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
 
               const sourceNativeThreadId = yield* getNativeThreadId(forkInput.sourceProviderThread);
               yield* closeLiveQueryForNativeThread(sourceNativeThreadId);
-              const upToMessageId = yield* resolveClaudeForkUpToMessageId(forkInput);
+              const recordedCursor = yield* resolveClaudeForkUpToMessageId(forkInput);
+              const upToMessageId =
+                recordedCursor === undefined
+                  ? undefined
+                  : yield* resolveLoadableMessageCursor(sourceNativeThreadId, recordedCursor);
               // A moved project still has its transcript under the original cwd.
               // Let the SDK find the session by ID within this Claude home.
               const forkOptions: ForkSessionOptions =
