@@ -118,6 +118,19 @@ To show Claude task lists in the web and desktop apps, add
 **Environment** section in **Settings > Providers**. Each update shows as a Tasks
 row in the thread; open it to see every step.
 
+## Project MCP servers
+
+Claude threads start the servers in a project's `.mcp.json` only after you approve them in
+Claude Code, because Tempo cannot show Claude Code's approval question. To approve them, run
+`claude` in that folder once and accept, or list them under `enabledMcpjsonServers` in the
+project's `.claude/settings.local.json` or your `~/.claude/settings.json`. In a worktree or a
+subfolder, the approvals in the main checkout's `.claude/settings.local.json` apply. Servers you
+haven't approved stay off.
+
+This only keeps servers that are waiting for approval from starting. It doesn't protect you from a
+project you don't trust: the project's own `.claude/settings.json` can approve its servers, and
+they start. Tempo doesn't ask yet whether you trust a project.
+
 ## Sign in to an MCP server
 
 When an MCP server you added to Claude needs you to sign in, the thread shows a notice with
