@@ -455,28 +455,38 @@ const mcpRules = (mcpServerName: string | null): ReadonlyArray<Rule> =>
         { action: `${mcpServerName}_*`, resource: "*", effect: "allow" },
       ];
 
+// Plan asks before shell commands even in Full access: under `* allow` they could write, and
+// Plan's `edit` deny never matches `shell`.
+const fullAccessRules = (policy: RulesPolicy): ReadonlyArray<Rule> =>
+  policy.interactionMode === "plan"
+    ? [rule("*", "allow"), rule("shell", "ask")]
+    : [rule("*", "allow")];
+
+const askingModeRules = (policy: RulesPolicy): ReadonlyArray<Rule> => [
+  rule("shell", "ask"),
+  rule("edit", policy.runtimeMode === "auto-accept-edits" ? "allow" : "ask"),
+  rule("external_directory", "ask"),
+  // The thread's other folders count as workspace; `edit` still decides whether writes ask.
+  // A glob character in the path would allow sibling folders, so such a root keeps asking.
+  ...(policy.workspace?.extraRoots ?? [])
+    .filter((root) => !/[*?]/.test(root))
+    .map((root): Rule => ({
+      action: "external_directory",
+      resource: `${root.replace(/\/$/, "")}/*`,
+      effect: "allow",
+    })),
+];
+
+const isUnrestrictedFullAccess = (policy: RulesPolicy) =>
+  policy.runtimeMode === "full-access" && policy.interactionMode !== "plan";
+
 const sessionRules = (
   policy: RulesPolicy,
   paths: ReadonlyArray<Rule>,
   grants: ReadonlyArray<Rule>,
   mcpServerName: string | null,
 ): ReadonlyArray<Rule> => [
-  ...(policy.runtimeMode === "full-access"
-    ? [rule("*", "allow")]
-    : [
-        rule("shell", "ask"),
-        rule("edit", policy.runtimeMode === "auto-accept-edits" ? "allow" : "ask"),
-        rule("external_directory", "ask"),
-        // The thread's other folders count as workspace; `edit` still decides whether writes ask.
-        // A glob character in the path would allow sibling folders, so such a root keeps asking.
-        ...(policy.workspace?.extraRoots ?? [])
-          .filter((root) => !/[*?]/.test(root))
-          .map((root): Rule => ({
-            action: "external_directory",
-            resource: `${root.replace(/\/$/, "")}/*`,
-            effect: "allow",
-          })),
-      ]),
+  ...(policy.runtimeMode === "full-access" ? fullAccessRules(policy) : askingModeRules(policy)),
   ...grants,
   // Plan edits are re-allowed only for plan paths; free-tier sessions refuse denied shell/read.
   ...(policy.interactionMode === "plan" ? [rule("edit", "deny")] : []),
@@ -4172,14 +4182,13 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       appThreadId: string | null,
     ) {
       const plan = policy.interactionMode === "plan";
-      const paths =
-        policy.runtimeMode === "full-access" && !plan
-          ? []
-          : yield* pathsFor(thread.directory, plan ? [thread.agent, "plan"] : [thread.agent]);
+      const paths = isUnrestrictedFullAccess(policy)
+        ? []
+        : yield* pathsFor(thread.directory, plan ? [thread.agent, "plan"] : [thread.agent]);
       return sessionRules(
         policy,
         paths,
-        policy.runtimeMode === "full-access" ? [] : thread.grants,
+        isUnrestrictedFullAccess(policy) ? [] : thread.grants,
         appThreadId === null ? null : yield* mcpServerNameFor(appThreadId),
       );
     });

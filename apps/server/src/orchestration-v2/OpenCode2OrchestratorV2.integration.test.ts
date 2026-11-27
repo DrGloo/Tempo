@@ -117,8 +117,10 @@ const autoEditRules = (name: string) => [
   ...mcpRules(name),
 ];
 
+// Full access still asks before shell in Plan; under `* allow` a shell command could write past the `edit` deny.
 const planRules = (name: string) => [
   { action: "*", resource: "*", effect: "allow" },
+  { action: "shell", resource: "*", effect: "ask" },
   { action: "edit", resource: "*", effect: "deny" },
   ...PLAN_PATHS,
   ...mcpRules(name),

@@ -333,6 +333,7 @@ const resumed = (
     readonly contextUsage?: OrchestrationV2ProviderThread["contextUsage"];
     readonly external?: boolean;
     readonly supervised?: boolean;
+    readonly interactionMode?: "plan";
     readonly processExit?: Effect.Effect<void>;
     readonly beforeResponse?: (path: string) => Effect.Effect<void>;
     readonly borrowers?: { current: number };
@@ -406,7 +407,12 @@ const resumed = (
       },
       threadId,
       modelSelection: bigPickle,
-      runtimePolicy: policy(options?.supervised === true ? "approval-required" : "full-access"),
+      runtimePolicy: {
+        ...policy(options?.supervised === true ? "approval-required" : "full-access"),
+        ...(options?.interactionMode === undefined
+          ? {}
+          : { interactionMode: options.interactionMode }),
+      },
     });
     return { runtime, thread };
   });
@@ -3406,6 +3412,64 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
       const requested = yield* requestOf(runtime).pipe(Effect.forkScoped);
       const terminal = yield* terminalOf(runtime).pipe(Effect.forkScoped);
       yield* runtime.startTurn(turnInput(thread, bigPickle, "approval-required"));
+      const request = yield* Fiber.join(requested);
+      yield* runtime.respondToRuntimeRequest({
+        requestId: request!.id,
+        decision: "acceptForSession",
+      });
+      assert.equal((yield* Fiber.join(terminal))?.status, "completed");
+    }),
+  );
+
+  // regression: upstream #43428 Plan in Full access let shell commands write
+  it.effect("asks before shell in a Plan turn in Full access and keeps its session grants", () =>
+    Effect.gen(function* () {
+      const planRules = (
+        paths: ReadonlyArray<unknown>,
+        grants: ReadonlyArray<unknown> = [],
+      ): ReadonlyArray<ProviderReplayEntry> => [
+        out("session.update", {
+          sessionID: SESSION,
+          permissions: [
+            { action: "*", resource: "*", effect: "allow" },
+            { action: "shell", resource: "*", effect: "ask" },
+            ...grants,
+            { action: "edit", resource: "*", effect: "deny" },
+            ...paths,
+            ...mcpRules,
+          ],
+        }),
+        reply("session.update", null),
+      ];
+      const { runtime, thread } = yield* resumed(
+        [
+          out("agent.list", "<any>"),
+          reply("agent.list", agentList),
+          ...planRules(buildPaths),
+          out("session.switchAgent", { sessionID: SESSION, agent: "<any>" }),
+          reply("session.switchAgent", null),
+          // The plan agent is not listed here, so the rewrite carries only the mode's own rules.
+          ...planRules([]),
+          out("session.prompt", { sessionID: SESSION, id: "<any>", text: "<any>" }),
+          promptAccepted,
+          shellAskEvent,
+          ...planRules([], [{ action: "shell", resource: "echo *", effect: "allow" }]),
+          out("permission.reply", {
+            sessionID: SESSION,
+            requestID: shellAsk.data.id,
+            decision: "once",
+          }),
+          reply("permission.reply", null),
+          event("session.execution.succeeded", { sessionID: SESSION }),
+        ],
+        { interactionMode: "plan" },
+      );
+      const requested = yield* requestOf(runtime).pipe(Effect.forkScoped);
+      const terminal = yield* terminalOf(runtime).pipe(Effect.forkScoped);
+      yield* runtime.startTurn({
+        ...turnInput(thread),
+        runtimePolicy: { ...policy(), interactionMode: "plan" },
+      });
       const request = yield* Fiber.join(requested);
       yield* runtime.respondToRuntimeRequest({
         requestId: request!.id,
