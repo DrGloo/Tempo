@@ -2,15 +2,23 @@ import { managedCapabilityDenial } from "@drgloo/client-runtime/contract-labels"
 import {
   DEFAULT_WORKFLOW_SKIPPED_RUNS_KEPT,
   MAX_WORKFLOW_SKIPPED_RUNS_KEPT,
+  type EnvironmentId,
+  type ProviderInstanceId,
 } from "@drgloo/contracts";
+import { pickModelSelection } from "@drgloo/shared/model";
 import { Link } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
 
+import { getTextGenerationModelOptionsByInstance } from "../../modelSelection";
+import { useTextGenerationTargets } from "../../textGenerators";
+import { ProviderModelPicker } from "../chat/ProviderModelPicker";
+import { Button } from "../ui/button";
 import { NumberField, NumberFieldGroup, NumberFieldInput } from "../ui/number-field";
 import { Switch } from "../ui/switch";
 import { commitNumberFieldOnEnter } from "./commitNumberFieldOnEnter";
 import { ScopedSwitch } from "./ScopedSwitch";
 import {
+  SETTINGS_PICKER_TRIGGER_CLASSNAME,
   SettingResetButton,
   SettingsPageContainer,
   SettingsRow,
@@ -37,6 +45,7 @@ export function LabsSettingsPanel() {
         <WorkflowsRow />
         <WorkflowSkippedRunsRow />
         <PromptSuggestionsRow />
+        <InlineSuggestionsRow />
         <SimlockHostsRow />
         <FastWorktreeCheckoutRow />
       </SettingsSection>
@@ -276,6 +285,141 @@ function PromptSuggestionsRow() {
         />
       }
     />
+  );
+}
+
+function InlineSuggestionsModelSubRow({
+  environmentId,
+}: {
+  readonly environmentId: EnvironmentId;
+}) {
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const gt = useGT();
+  const selection = settings.inlineSuggestionsModelSelection;
+  const targets = useTextGenerationTargets({
+    environmentId,
+    settings,
+    providers: [],
+    projectId: null,
+    selections: selection ? [selection] : [],
+  });
+  const firstEntry = targets.entries[0];
+  const activeInstanceId = selection?.instanceId ?? firstEntry?.instanceId;
+  const activeModel = selection?.model ?? "";
+
+  if (targets.entries.length === 0 || activeInstanceId === undefined) {
+    return null;
+  }
+
+  return (
+    <SettingsRow
+      serverScoped
+      settingKeys={["inlineSuggestionsModelSelection"]}
+      className="px-0 py-2 sm:px-0"
+      title={gt("Model")}
+      description={gt(
+        "Only configured text generator models are offered so suggestions stay fast.",
+      )}
+      control={
+        <div className="flex items-center gap-2">
+          <ProviderModelPicker
+            environmentId={environmentId}
+            activeInstanceId={activeInstanceId}
+            model={activeModel}
+            lockedProvider={null}
+            instanceEntries={targets.entries}
+            modelOptionsByInstance={getTextGenerationModelOptionsByInstance(
+              settings,
+              targets.providers,
+              activeInstanceId,
+              activeModel,
+            )}
+            triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
+            onInstanceModelChange={(instanceId, model) =>
+              updateSettings({
+                inlineSuggestionsModelSelection: pickModelSelection(
+                  selection ?? { instanceId: instanceId as ProviderInstanceId, model },
+                  instanceId,
+                  model,
+                ),
+              })
+            }
+          />
+          {selection !== null ? (
+            <Button
+              size="xs"
+              variant="ghost"
+              onClick={() => updateSettings({ inlineSuggestionsModelSelection: null })}
+            >
+              <T>Clear</T>
+            </Button>
+          ) : null}
+        </div>
+      }
+    />
+  );
+}
+
+function InlineSuggestionsRow() {
+  const searchableSetting = useSearchableSetting();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const scope = useOptionalSettingsScope();
+  const gt = useGT();
+  const selection = settings.inlineSuggestionsModelSelection;
+  const hasEnabledGenerator =
+    selection !== null &&
+    Object.hasOwn(settings.textGenerators, selection.instanceId) &&
+    settings.textGenerators[selection.instanceId]?.enabled === true;
+  const singleEnvironmentId =
+    scope && scope.connectedEnvironments.length === 1
+      ? scope.connectedEnvironments[0]?.environmentId
+      : undefined;
+  const needsModel = settings.inlineSuggestionsEnabled && !hasEnabledGenerator;
+
+  return (
+    <SettingsRow
+      serverScoped
+      {...searchableSetting("inline-suggestions-beta")}
+      settingKeys={["inlineSuggestionsEnabled"]}
+      description={
+        needsModel ? (
+          <T>
+            Show inline completions and nearby edit suggestions in the file editor. Tab accepts,
+            Escape dismisses. Choose a model in{" "}
+            <Link
+              to="/settings/providers"
+              hash="text-generators"
+              className="underline underline-offset-2"
+            >
+              Text Generators
+            </Link>{" "}
+            before suggestions can appear.
+          </T>
+        ) : (
+          gt(
+            "Show inline completions and nearby edit suggestions in the file editor. Tab accepts, Escape dismisses. Runs only on a configured text generator model and skips secret files.",
+          )
+        )
+      }
+      control={
+        <ScopedSwitch
+          settingKeys={["inlineSuggestionsEnabled"]}
+          checked={settings.inlineSuggestionsEnabled}
+          onCheckedChange={(checked) =>
+            updateSettings({ inlineSuggestionsEnabled: Boolean(checked) })
+          }
+          aria-label={gt("Inline suggestions")}
+        />
+      }
+    >
+      {settings.inlineSuggestionsEnabled && singleEnvironmentId !== undefined ? (
+        <div className="mt-2 mb-2 border-l-2 border-border/60 ps-3">
+          <InlineSuggestionsModelSubRow environmentId={singleEnvironmentId} />
+        </div>
+      ) : null}
+    </SettingsRow>
   );
 }
 

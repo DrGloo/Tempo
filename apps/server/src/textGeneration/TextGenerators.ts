@@ -24,6 +24,7 @@ import { SECRET_REDACTED } from "../settingsSecrets.ts";
 import {
   TEXT_GENERATOR_DRIVERS,
   type TextGeneratorConnection,
+  type TextGeneratorPredictRequest,
   TextGeneratorRequestError,
 } from "./textGeneratorDrivers.ts";
 
@@ -35,6 +36,11 @@ export class TextGenerators extends Context.Service<
     readonly runner: (
       id: ProviderInstanceId,
     ) => Effect.Effect<TextGenerationOperations.Runner | undefined>;
+    readonly predict: (input: {
+      readonly instanceId: ProviderInstanceId;
+      readonly model: string;
+      readonly request: TextGeneratorPredictRequest;
+    }) => Effect.Effect<string, TextGeneratorRequestError>;
     readonly listModels: (
       input: ListTextGeneratorModelsInput,
     ) => Effect.Effect<ListTextGeneratorModelsResult, TextGeneratorError>;
@@ -62,6 +68,7 @@ export const make = Effect.gen(function* () {
   const secrets = yield* SecretResolver.SecretResolver;
   const http = yield* HttpClient.HttpClient;
   const modelCache = yield* Ref.make(new Map<ProviderInstanceId, CachedModels>());
+  const predictedOutputUnsupported = yield* Ref.make(new Set<string>());
   // Settings already drop saved generators under an allow-list; this stops unsaved ones too.
   const allowListed =
     settingsService.managedPolicy?.limits?.providers?.allowedDrivers !== undefined;
@@ -120,6 +127,61 @@ export const make = Effect.gen(function* () {
         )) satisfies TextGenerationOperations.Runner;
     }
     return TextGenerationOperations.withoutInvestigation(label, runnerFor(config));
+  });
+
+  const predict = Effect.fn("TextGenerators.predict")(function* (input: {
+    readonly instanceId: ProviderInstanceId;
+    readonly model: string;
+    readonly request: TextGeneratorPredictRequest;
+  }) {
+    if (allowListed) {
+      return yield* new TextGeneratorRequestError({
+        detail: "Your organization's provider policy turns off text generators.",
+      });
+    }
+    const config = yield* readConfig(input.instanceId);
+    if (config === undefined) {
+      return yield* new TextGeneratorRequestError({
+        detail: "That text generator no longer exists.",
+      });
+    }
+    const label = generatorLabel(config);
+    if (!config.enabled) {
+      return yield* new TextGeneratorRequestError({
+        detail: `${label} is off. Turn it on in Settings → Providers.`,
+      });
+    }
+    const connection = yield* connect(config);
+    const driver = TEXT_GENERATOR_DRIVERS[config.kind];
+    const generatorKey = `${input.instanceId}\u0000${config.baseUrl}`;
+    const unsupportedSet = yield* Ref.get(predictedOutputUnsupported);
+    const tryPredictedOutput =
+      config.kind === "openaiCompatible" &&
+      input.request.usePredictedOutput !== false &&
+      input.request.predictedOutput !== undefined &&
+      input.request.predictedOutput.length > 0 &&
+      !unsupportedSet.has(generatorKey);
+
+    const runPredict = (usePredictedOutput: boolean) =>
+      driver
+        .predict(connection, input.model, { ...input.request, usePredictedOutput })
+        .pipe(Effect.provideService(HttpClient.HttpClient, http));
+
+    if (!tryPredictedOutput) {
+      return yield* runPredict(false);
+    }
+
+    return yield* runPredict(true).pipe(
+      Effect.catchIf(
+        (error) => error.status === 400,
+        () =>
+          Ref.update(predictedOutputUnsupported, (current) => {
+            const next = new Set(current);
+            next.add(generatorKey);
+            return next;
+          }).pipe(Effect.andThen(runPredict(false))),
+      ),
+    );
   });
 
   const listModels = Effect.fn("TextGenerators.listModels")(
@@ -186,7 +248,7 @@ export const make = Effect.gen(function* () {
     Effect.mapError((error) => new TextGeneratorError({ detail: error.detail })),
   );
 
-  return TextGenerators.of({ runner, listModels });
+  return TextGenerators.of({ runner, predict, listModels });
 });
 
 export const layer = Layer.effect(TextGenerators, make).pipe(
