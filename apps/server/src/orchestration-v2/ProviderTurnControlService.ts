@@ -25,6 +25,7 @@ import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import * as RuntimePolicy from "./RuntimePolicy.ts";
 import { isActiveRun } from "./CommandPolicy.ts";
+import { effectiveRunModes } from "./DispatchModeLimit.ts";
 
 const yieldToRuntime = Effect.yieldNow.pipe(
   Effect.andThen(
@@ -305,10 +306,12 @@ export const layer: Layer.Layer<
           const runningRun = runs.find(
             (run) => isActiveRun(run) && run.providerThreadId === providerThread.id,
           );
-          // Above the ceiling the running turn keeps the policy it started with.
+          // The turn takes the narrower of its sent mode and the thread's: a raised thread never
+          // broadens it, a lowered one narrows it at once. Above the ceiling the running turn
+          // keeps the policy it started with.
           const runtimePolicy = yield* runtimePolicies
             .resolve({
-              thread,
+              thread: { ...thread, ...effectiveRunModes(thread, runningRun) },
               modelSelection: runningRun?.modelSelection ?? thread.modelSelection,
             })
             .pipe(
