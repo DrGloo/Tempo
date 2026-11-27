@@ -44,7 +44,7 @@ import {
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { ChildProcessSpawner } from "effect/process";
 import * as HostProcess from "@drgloo/shared/HostProcess";
-import { WindowsShellEnvironment } from "@drgloo/shared/shell";
+import { SpawnExecutableResolution, WindowsShellEnvironment } from "@drgloo/shared/shell";
 import { deepMerge } from "@drgloo/shared/Struct";
 import { createModelCapabilities } from "@drgloo/shared/model";
 import { applyServerSettingsPatch } from "@drgloo/shared/serverSettings";
@@ -999,6 +999,9 @@ it.layer(
         );
         const fiber = yield* checkCodexProviderStatus(defaultCodexSettings).pipe(
           Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+          // The default probe skips when `codex` is absent; keep a synthetic PATH hit so the
+          // mocked spawner still runs the timed usage reply.
+          Effect.provideService(SpawnExecutableResolution, (command) => command),
           Effect.forkChild,
         );
         yield* Deferred.await(usageRequested);
@@ -1032,6 +1035,27 @@ it.layer(
         assert.strictEqual(status.installed, false);
         assert.strictEqual(status.version, null);
         assert.isFalse(yield* fs.exists(path.join(directory, "ran")));
+      }),
+    );
+
+    it.effect("skips the default Codex probe when the binary is not on PATH", () =>
+      Effect.gen(function* () {
+        let spawned = 0;
+        const spawner = ChildProcessSpawner.make(() =>
+          Effect.sync(() => {
+            spawned += 1;
+            return mockHandle({ stdout: "", stderr: "", code: 1 });
+          }),
+        );
+        const status = yield* checkCodexProviderStatus(defaultCodexSettings).pipe(
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+          Effect.provideService(SpawnExecutableResolution, () => undefined),
+        );
+
+        assert.strictEqual(spawned, 0);
+        assert.strictEqual(status.installed, false);
+        assert.strictEqual(status.status, "error");
+        assert.match(status.message ?? "", /Could not start Codex CLI/);
       }),
     );
   });
@@ -4427,6 +4451,9 @@ it.layer(
             }),
           ),
           Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+          // Synthetic binary names are not on PATH; treat them as present so the probe still
+          // spawns and the settings change can re-probe.
+          Layer.provideMerge(Layer.succeed(SpawnExecutableResolution, (command) => command)),
           Layer.provideMerge(layerBackgroundPolicyAlwaysRun),
         );
         const runtimeServices = yield* Layer.build(layerProviderRegistry).pipe(

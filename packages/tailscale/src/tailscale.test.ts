@@ -11,6 +11,7 @@ import { HttpClient, HttpClientResponse } from "effect/http";
 import * as TestClock from "effect/testing/TestClock";
 import { ChildProcessSpawner } from "effect/process";
 import * as HostProcess from "@drgloo/shared/HostProcess";
+import * as PlatformError from "effect/PlatformError";
 
 import {
   ensureTailscaleServe,
@@ -380,6 +381,24 @@ describe("tailscale", () => {
         Effect.provide(layer),
       );
       assert.equal(degraded, null);
+    });
+  });
+
+  it.effect("reports a missing tailscale binary as a spawn error", () => {
+    const missing = PlatformError.systemError({
+      _tag: "NotFound",
+      module: "ChildProcess",
+      method: "spawn",
+      pathOrDescriptor: "tailscale",
+      syscall: "spawn tailscale",
+    });
+    const layer = layerSpawner(ChildProcessSpawner.make(() => Effect.fail(missing)));
+
+    return Effect.gen(function* () {
+      const error = yield* readTailscaleStatus.pipe(Effect.flip, Effect.provide(layer));
+      assert.instanceOf(error, TailscaleCommandSpawnError);
+      assert.equal(error.subcommand, "status");
+      assert.strictEqual(error.cause, missing);
     });
   });
 

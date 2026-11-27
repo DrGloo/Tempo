@@ -43,6 +43,8 @@ import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 import { TestClock } from "effect/testing";
 
+import { SpawnExecutableResolution } from "@drgloo/shared/shell";
+
 import * as GitManager from "../git/GitManager.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
@@ -641,6 +643,8 @@ interface HarnessOptions {
   readonly currentThreads?: ReadonlyArray<OrchestrationV2AppThread>;
   readonly projections?: ProjectionStore.ProjectionStoreV2Shape;
   readonly deviceSessions?: ReadonlyArray<DeviceSession>;
+  /** Override PATH resolution (e.g. hide `origin` for Cursor Origin projects). */
+  readonly resolveExecutable?: (command: string) => string | undefined;
 }
 
 const makeHarness = Effect.fn("makeThreadSettlementHarness")(function* (options: HarnessOptions) {
@@ -826,6 +830,9 @@ const makeHarness = Effect.fn("makeThreadSettlementHarness")(function* (options:
     Layer.succeed(ServerSettings.ServerSettingsService, serverSettings),
     Layer.succeed(ServerActivation.ServerActivation, Deferred.await(activation)),
     Layer.succeed(SecureRandom.SecureRandom, testCrypto),
+    ...(options.resolveExecutable === undefined
+      ? []
+      : [Layer.succeed(SpawnExecutableResolution, options.resolveExecutable)]),
     FileSystem.layerNoop({
       exists: (path) =>
         options.unreadablePaths?.includes(path)
@@ -1082,6 +1089,58 @@ describe("ThreadSettlementServiceV2 worker", () => {
         ).toEqual([failed.id, merged.id, noPr.id]);
       }).pipe(Effect.provide(fixture.layer));
     }),
+  );
+
+  it.effect(
+    "leaves deferred Origin threads unsettled when the CLI is missing instead of settling them",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse(NOW));
+        const linked = makeThread("origin-linked", {
+          branch: "feature",
+          linkedPullRequest: {
+            projectId: PROJECT_ID,
+            repository: "owner/repository",
+            number: 42,
+            url: "https://origin.cursor.com/owner/repository/pull/42",
+          },
+        });
+        const branchOnly = makeThread("origin-branch", { branch: "feature-2" });
+        const originProject: OrchestrationProjectShell = {
+          ...makeProject(),
+          repositoryIdentity: {
+            canonicalKey: "origin.cursor.com/owner/repository",
+            locator: {
+              source: "git-remote",
+              remoteName: "origin",
+              remoteUrl: "https://origin.cursor.com/owner/repository.git",
+            },
+            provider: SourceControlProviderKind.make("cursor-origin"),
+            owner: "owner",
+            name: "repository",
+          },
+        };
+        const fixture = yield* makeHarness({
+          snapshot: makeSnapshot([linked, branchOnly], [originProject]),
+          settings: {
+            ...DEFAULT_SERVER_SETTINGS,
+            sidebarAutoSettleAfterDays: 3,
+            sidebarAutoSettleKeepPullRequests: true,
+          },
+          resolveExecutable: (command) => (command === "origin" ? undefined : `/bin/${command}`),
+          pullRequestSummary: () =>
+            Effect.die(new Error("Origin summary must not run without the CLI")),
+          branchPullRequest: () =>
+            Effect.die(new Error("Origin branch lookup must not run without the CLI")),
+        });
+        yield* Effect.gen(function* () {
+          const service = yield* ThreadSettlementService.ThreadSettlementServiceV2;
+          yield* startHarness(service, fixture.activation, fixture.snapshotReads);
+          expect(yield* Ref.get(fixture.commands)).toEqual([]);
+          expect(yield* Ref.get(fixture.summaryCalls)).toEqual([]);
+          expect(yield* Ref.get(fixture.branchCalls)).toEqual([]);
+        }).pipe(Effect.provide(fixture.layer));
+      }),
   );
 
   it.effect("logs a source control rate-limit pause without a warning stack", () =>

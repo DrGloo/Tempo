@@ -158,17 +158,17 @@ export const detect = Effect.fn("gitHubChangeRequestTemplate.detect")(function* 
         ...TEMPLATE_PATHS.map((path) => `:(top,icase,literal)${path}`),
       ],
       maxOutputBytes: TREE_LIST_MAX_BYTES,
+      // grep exits 1 when nothing matches. That is an empty template list, not a failed command.
+      allowNonZeroExit: true,
     }).pipe(
       Effect.map((result) =>
-        result.stdoutTruncated
+        result.exitCode !== 0 || result.stdoutTruncated
           ? []
           : result.stdout
               .split("\0")
               .filter((path) => path.startsWith(`${treeish}:`))
               .map((path) => path.slice(treeish.length + 1)),
       ),
-      // grep exits with status 1 when no nonempty templates match.
-      Effect.orElseSucceed(() => []),
     );
     const result = yield* executeGit({
       operation: "gitHubChangeRequestTemplate.listTemplates",

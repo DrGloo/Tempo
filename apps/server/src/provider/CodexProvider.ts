@@ -38,7 +38,7 @@ import {
   createModelCapabilities,
   formatCodexModelName,
 } from "@drgloo/shared/model";
-import { resolveSpawnCommand } from "@drgloo/shared/shell";
+import { resolveSpawnCommand, SpawnExecutableResolution } from "@drgloo/shared/shell";
 import { codexAppServerArgs, resolveCodexLaunchArgs } from "./codexLaunchArgs.ts";
 import {
   buildServerProvider,
@@ -1057,6 +1057,38 @@ export const checkCodexProviderStatus = Effect.fn("checkCodexProviderStatus")(fu
     CODEX_AUTH_PROBE_TIMEOUT_MS,
     resolvedEnvironment,
   );
+  // The default probe spawns `codex app-server`. Skip that when the binary is not installed so
+  // provider refresh does not record a spawn failure. Injected probes still run. Match
+  // `withCodexAppServerClient`: a partial `environment` still inherits the host PATH.
+  if (probe === probeCodexAppServerProvider) {
+    const resolveExecutable = yield* SpawnExecutableResolution;
+    const platform = yield* HostProcess.Platform;
+    const hostEnvironment = yield* HostProcess.Environment;
+    const lookupEnvironment = { ...hostEnvironment, ...resolvedEnvironment };
+    const found = yield* Effect.promise(async () =>
+      resolveExecutable(codexSettings.binaryPath, platform, lookupEnvironment),
+    );
+    if (found === undefined) {
+      return buildServerProvider({
+        presentation: CODEX_PRESENTATION,
+        enabled: codexSettings.enabled,
+        checkedAt,
+        models: emptyModels,
+        skills: [],
+        probe: {
+          installed: false,
+          version: null,
+          status: "error",
+          auth: { status: "unknown" },
+          message:
+            `Could not start Codex CLI (\`${codexSettings.binaryPath}\`). Check Settings → Providers → Codex → Binary path on the server.` +
+            (codexSettings.binaryPath === "codex"
+              ? " Installing ChatGPT or Codex desktop may not add codex to PATH."
+              : " Make sure the configured executable exists and can be run."),
+        },
+      });
+    }
+  }
   const probeResult = yield* probe({
     probeTimeoutMs,
     binaryPath: codexSettings.binaryPath,
