@@ -10,8 +10,10 @@ import * as Workflows from "../workflows/Workflows.ts";
 import { WorkflowRun, WorkflowStep } from "../workflows/WorkflowStore.ts";
 import { projectLocationFlags } from "./config.ts";
 import {
+  FULL_ACCESS_GRANT,
   jsonFlag,
   printJson,
+  READ_ONLY_GRANT,
   reportThreadErrors,
   type ThreadTools,
   ThreadUsageError,
@@ -83,6 +85,7 @@ const startCommand = Command.make("start", {
       }
       yield* withThreadTools(
         flags,
+        FULL_ACCESS_GRANT,
         Effect.fn("cli.workflow.start")(function* (tools) {
           const started = yield* tools.call(
             "tempo_workflow",
@@ -114,6 +117,7 @@ const listCommand = Command.make("list", {
   Command.withHandler((flags) =>
     withThreadTools(
       flags,
+      READ_ONLY_GRANT,
       Effect.fn("cli.workflow.list")(function* (tools) {
         const { runs } = yield* tools.call(
           "tempo_workflow",
@@ -144,6 +148,7 @@ const showCommand = Command.make("show", {
   Command.withHandler((flags) =>
     withThreadTools(
       flags,
+      READ_ONLY_GRANT,
       Effect.fn("cli.workflow.show")(function* (tools) {
         yield* printRun(yield* readRun(tools, flags.run), flags.json);
       }),
@@ -194,7 +199,7 @@ const resumeCommand = Command.make("resume", {
 }).pipe(
   Command.withDescription("Run a paused run's failed step again."),
   Command.withHandler((flags) =>
-    withThreadTools(flags, (tools) =>
+    withThreadTools(flags, FULL_ACCESS_GRANT, (tools) =>
       steer(tools, "resume", { ...flags, reason: Option.none() }),
     ).pipe(reportThreadErrors),
   ),
@@ -211,7 +216,9 @@ const cancelCommand = Command.make("cancel", {
 }).pipe(
   Command.withDescription("Cancel a run."),
   Command.withHandler((flags) =>
-    withThreadTools(flags, (tools) => steer(tools, "cancel", flags)).pipe(reportThreadErrors),
+    withThreadTools(flags, FULL_ACCESS_GRANT, (tools) => steer(tools, "cancel", flags)).pipe(
+      reportThreadErrors,
+    ),
   ),
 );
 
@@ -267,7 +274,7 @@ const signalCommand = Command.make("signal", {
       const threadTitle =
         callingThread === undefined || callingThread === ""
           ? undefined
-          : yield* withThreadTools({ ...flags, json: false }, (tools) =>
+          : yield* withThreadTools({ ...flags, json: false }, READ_ONLY_GRANT, (tools) =>
               tools.call(
                 "tempo_thread_read",
                 { threadId: callingThread, limit: 1, runLimit: 1 },
@@ -280,6 +287,7 @@ const signalCommand = Command.make("signal", {
       yield* withThreadTools(
         // Named on the answer to a question it sends.
         { ...flags, json: false, clientLabel: threadTitle || "tempo workflow signal" },
+        FULL_ACCESS_GRANT,
         Effect.fn("cli.workflow.signal")(function* (tools) {
           const { delivery } = yield* tools.call(
             "tempo_workflow",
@@ -319,6 +327,7 @@ const withdrawCommand = Command.make("withdraw", {
   Command.withHandler((flags) =>
     withThreadTools(
       flags,
+      FULL_ACCESS_GRANT,
       Effect.fn("cli.workflow.withdraw")(function* (tools) {
         const { withdrawal, ...result } = yield* tools.call(
           "tempo_workflow",
@@ -354,6 +363,7 @@ const questionsCommand = Command.make("questions", {
   Command.withHandler((flags) =>
     withThreadTools(
       flags,
+      READ_ONLY_GRANT,
       Effect.fn("cli.workflow.questions")(function* (tools) {
         const { questions } = yield* tools.call(
           "tempo_workflow",
@@ -382,6 +392,7 @@ const hooksCommand = Command.make("hooks", {
   Command.withHandler((flags) =>
     withThreadTools(
       flags,
+      FULL_ACCESS_GRANT,
       Effect.fn("cli.workflow.hooks")(function* (tools) {
         const { hooks } = yield* tools.call("tempo_workflow", { action: "hooks" }, HooksResult);
         if (flags.json) return yield* printJson(hooks);
@@ -410,6 +421,7 @@ const storeListCommand = Command.make("list", {
   Command.withHandler((flags) =>
     withThreadTools(
       flags,
+      READ_ONLY_GRANT,
       Effect.fn("cli.workflow.store.list")(function* (tools) {
         const { entries } = yield* tools.call(
           "tempo_workflow",
@@ -437,6 +449,7 @@ const storeSetCommand = Command.make("set", {
       const value = yield* jsonArgument(flags.value, "The value");
       yield* withThreadTools(
         { ...flags, json: false },
+        FULL_ACCESS_GRANT,
         Effect.fn("cli.workflow.store.set")(function* (tools) {
           yield* tools.call(
             "tempo_workflow",
@@ -458,8 +471,13 @@ const storeDeleteCommand = Command.make("delete", {
   Command.withHandler((flags) =>
     withThreadTools(
       { ...flags, json: false },
+      FULL_ACCESS_GRANT,
       Effect.fn("cli.workflow.store.delete")(function* (tools) {
-        yield* tools.call("tempo_workflow", { action: "store_delete", key: flags.key }, StoreResult);
+        yield* tools.call(
+          "tempo_workflow",
+          { action: "store_delete", key: flags.key },
+          StoreResult,
+        );
         yield* Console.log(`Deleted ${flags.key}.`);
       }),
     ).pipe(reportThreadErrors),
