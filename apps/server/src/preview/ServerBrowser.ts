@@ -261,6 +261,8 @@ const CHOOSE_SELECT_OPTION_SCRIPT = `function (index) {
 }`;
 const UNATTACHED_FILL_VIEWPORT = { width: 1280, height: 800 } as const;
 const NAVIGATION_TIMEOUT_MS = 15_000;
+// Must stay under the broker's host response grace, which evicts the host every tab shares.
+const HOST_ANSWER_MARGIN_MS = 500;
 // Status reads run in the renderer; a busy page must not hold a status past the broker's grace.
 const STATUS_READ_MS = 250;
 const VIEWER_NAVIGATION_OPTIONS = { waitUntil: "commit", timeout: NAVIGATION_TIMEOUT_MS } as const;
@@ -3108,6 +3110,19 @@ const make = Effect.gen(function* () {
         ),
       catch: ServerBrowserPage.toOperationError,
     }).pipe(
+      // An operation reports its own timeout first. One that never settles is answered anyway,
+      // before the broker evicts this host; the abandoned run still holds its tab's queue.
+      Effect.timeoutOrElse({
+        duration: request.timeoutMs + HOST_ANSWER_MARGIN_MS,
+        orElse: () =>
+          Effect.fail(
+            new ServerBrowserPage.ServerBrowserOperationError({
+              tag: "PreviewAutomationTimeoutError",
+              message: `The browser did not finish ${request.operation} in ${request.timeoutMs}ms.`,
+              detail: { timeoutMs: request.timeoutMs },
+            }),
+          ),
+      }),
       Effect.match({
         onSuccess: (result) => ({ ok: true as const, result }),
         onFailure: (error) => ({
@@ -3151,7 +3166,8 @@ const make = Effect.gen(function* () {
       if (event.type === "resized") {
         // Desktop tabs only record the setting, so status need not wait behind an agent action.
         if (tab.desktop) tab.setting = event.snapshot.viewport ?? FILL_PREVIEW_VIEWPORT;
-        await tab.control
+        // Queued on the tab, not awaited: one stuck tab must not hold back every tab's events.
+        void tab.control
           .system(async () => {
             if (
               !viewportSettingsEqual(event.snapshot.viewport ?? FILL_PREVIEW_VIEWPORT, tab.setting)
