@@ -5912,6 +5912,100 @@ describe("AcpAdapterV2", () => {
     }).pipe(Effect.provide(layerTest)),
   );
 
+  it.live("reopens a session on a replacement runtime the way the runtime resumes", () =>
+    Effect.gen(function* () {
+      const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const selfInvocation = yield* resolveSelfInvocation();
+      const mockAgentPath = yield* bundledMockAgentPath;
+      const runtimeInputs: AcpAdapterV2RuntimeInput[] = [];
+      const activations: Array<"load" | "resume"> = [];
+      const baseMakeRuntime = makeMockRuntime({
+        childProcessSpawner,
+        mockAgentPath,
+        // Like Antigravity: the agent offers both methods and the runtime is set to resume.
+        wrapRuntime: (runtime) => ({
+          ...runtime,
+          resumeMethod: "resume",
+          start: () =>
+            runtime.start().pipe(
+              Effect.map((started) => ({
+                ...started,
+                initializeResult: {
+                  ...started.initializeResult,
+                  agentCapabilities: {
+                    ...started.initializeResult.agentCapabilities,
+                    loadSession: true,
+                    sessionCapabilities: {
+                      ...started.initializeResult.agentCapabilities?.sessionCapabilities,
+                      resume: {},
+                    },
+                  },
+                },
+              })),
+            ),
+          loadSession: (sessionId, options) =>
+            Effect.sync(() => void activations.push("load")).pipe(
+              Effect.andThen(runtime.loadSession(sessionId, options)),
+            ),
+          resumeSession: (sessionId, options) =>
+            Effect.sync(() => void activations.push("resume")).pipe(
+              Effect.andThen(runtime.loadSession(sessionId, options)),
+            ),
+        }),
+      });
+      const instanceId = ProviderInstanceId.make("acp-test-restart-resume");
+      const adapter = yield* makeAcpAdapterV2({
+        instanceId,
+        flavor: {
+          driver: ACP_TEST_DRIVER,
+          capabilities: AcpProviderCapabilitiesV2,
+          makeRuntime: (runtimeInput) =>
+            Effect.sync(() => {
+              runtimeInputs.push(runtimeInput);
+            }).pipe(Effect.andThen(baseMakeRuntime(runtimeInput))),
+        },
+        selfInvocation,
+      });
+      const threadId = ThreadId.make("thread-acp-restart-resume");
+      const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        cwd: process.cwd(),
+      });
+      const modelSelection = { instanceId, model: "default" } as const;
+      const runtime = yield* adapter.openSession({
+        threadId,
+        providerSessionId: ProviderSessionId.make("provider-session-acp-restart-resume"),
+        modelSelection,
+        runtimePolicy,
+      });
+      const providerThread = yield* runtime.ensureThread({
+        threadId,
+        modelSelection,
+        runtimePolicy,
+      });
+      yield* runtimeInputs[0]!.onTermination!(
+        new EffectAcpErrors.AcpTransportError({ detail: "agent exited", cause: "test" }),
+      );
+
+      yield* runtime.startTurn(
+        makeTurnInput({
+          threadId,
+          providerThread,
+          instanceId,
+          runtimePolicy,
+          now: yield* DateTime.now,
+        }),
+      );
+      yield* runtime.events.pipe(
+        Stream.filter((event) => event.type === "turn.terminal"),
+        Stream.runHead,
+      );
+      assert.lengthOf(runtimeInputs, 2);
+      assert.deepEqual(activations, ["resume"]);
+    }).pipe(Effect.provide(layerTest)),
+  );
+
   it.live("replaces an unexpectedly terminated ACP runtime before the next turn", () =>
     Effect.gen(function* () {
       const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;

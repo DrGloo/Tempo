@@ -1162,6 +1162,8 @@ export class AcpSessionRuntime extends Context.Service<
       sessionId: string,
       options?: AcpSessionActivationOptions,
     ) => Effect.Effect<AcpSessionRuntimeStartResult, EffectAcpErrors.AcpError>;
+    /** How this runtime reopens a saved session when the agent offers both methods. */
+    readonly resumeMethod?: "load" | "resume";
     readonly forkSession: (
       sessionId: string,
       options?: AcpSessionActivationOptions,
@@ -2709,6 +2711,7 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
     getModeState: Ref.get(modeStateRef),
     getConfigOptions: SubscriptionRef.get(configOptionsRef),
     configOptionChanges: SubscriptionRef.changes(configOptionsRef),
+    ...(options.resumeMethod === undefined ? {} : { resumeMethod: options.resumeMethod }),
     loadSession: (sessionId, activationOptions) =>
       start.pipe(
         Effect.flatMap((started) => {
