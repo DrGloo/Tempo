@@ -240,6 +240,40 @@ describe("CodexAdapterV2 runtime policy", () => {
     }),
   );
 
+  it.effect("selects a permissions profile only for a mode with the profile's sandbox", () =>
+    Effect.gen(function* () {
+      const build = (
+        runtimePolicy: Partial<ProviderAdapter.ProviderAdapterV2RuntimePolicy> &
+          Pick<ProviderAdapter.ProviderAdapterV2RuntimePolicy, "runtimeMode">,
+      ) =>
+        CodexAdapterV2.buildCodexTurnStartParams({
+          nativeThreadId: "native-profile",
+          codexInput: [{ type: "text", text: "test" }],
+          runtimePolicy: { interactionMode: "default", cwd: "/work/app", ...runtimePolicy },
+          modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+          permissionProfile: { id: "env-protected", sandboxType: "workspaceWrite" },
+        });
+
+      for (const runtimeMode of ["auto", "auto-accept-edits"] as const) {
+        const params = yield* build({ runtimeMode });
+        assert.equal(params.permissions, "env-protected");
+        assert.notProperty(params, "sandboxPolicy");
+      }
+      for (const runtimeMode of ["approval-required", "full-access"] as const) {
+        assert.notProperty(yield* build({ runtimeMode }), "permissions");
+      }
+      const extraRoots = yield* build({
+        runtimeMode: "auto",
+        workspace: { folders: [], extraRoots: ["/work/api"] },
+      });
+      assert.notProperty(extraRoots, "permissions");
+      assert.deepEqual(extraRoots.sandboxPolicy, {
+        type: "workspaceWrite",
+        writableRoots: ["/work/api"],
+      });
+    }),
+  );
+
   it.effect("grants a multi-folder thread's other folders only to a writable sandbox", () =>
     Effect.gen(function* () {
       const workspace = {
@@ -921,7 +955,8 @@ function withConfigReadBeforeTurnStart(
           { config: {}, origins: {} },
         ]);
       }
-      if (frame.method === "turn/start") {
+      // A turn/start retried after Codex rejected it reuses the config it already read.
+      if (frame.method === "turn/start" && failedMethod !== "turn/start") {
         if (!namedThreads.has(params.threadId)) {
           namedThreads.add(params.threadId);
           exchanges.push(["thread/name/set", { threadId: params.threadId, name: threadName }, {}]);
@@ -1152,17 +1187,14 @@ describe("CodexAdapterV2 process exit", () => {
     ),
   );
 
-  it.effect("counts the app-server as a running agent until its session closes", () => {
-    let runningAgents = 0;
-    const factoryLayer = CodexAdapterV2.layerAppServerClientFactory.pipe(
+  const makeAppServerClientFactoryLayer = (input: {
+    readonly trackAgent?: () => () => void;
+    readonly onSpawn?: (command: ChildProcess.Command) => void;
+  }) =>
+    CodexAdapterV2.layerAppServerClientFactory.pipe(
       Layer.provide(
         Layer.mock(PortScanner.PortDiscovery)({
-          trackAgent: () => {
-            runningAgents += 1;
-            return () => {
-              runningAgents -= 1;
-            };
-          },
+          trackAgent: input.trackAgent ?? (() => () => undefined),
         }),
       ),
       Layer.provide(
@@ -1174,8 +1206,9 @@ describe("CodexAdapterV2 process exit", () => {
       Layer.provide(
         Layer.succeed(
           ChildProcessSpawner.ChildProcessSpawner,
-          ChildProcessSpawner.make(() =>
-            Effect.succeed(
+          ChildProcessSpawner.make((command) => {
+            input.onSpawn?.(command);
+            return Effect.succeed(
               ChildProcessSpawner.makeHandle({
                 pid: ChildProcessSpawner.ProcessId(999_999_999),
                 exitCode: Effect.never,
@@ -1189,27 +1222,58 @@ describe("CodexAdapterV2 process exit", () => {
                 getInputFd: () => Sink.drain,
                 getOutputFd: () => Stream.empty,
               }),
-            ),
-          ),
+            );
+          }),
         ),
       ),
+      Layer.provide(NodeServices.layer),
     );
-    return Effect.gen(function* () {
+
+  const openAppServerClient = (environment: NodeJS.ProcessEnv) =>
+    Effect.gen(function* () {
       const factory = yield* CodexAdapterV2.CodexAppServerClientFactory;
+      return yield* factory.open({
+        instanceId: CodexAdapterV2.CODEX_DEFAULT_INSTANCE_ID,
+        threadId: ThreadId.make("thread-codex-agent"),
+        providerSessionId: ProviderSessionId.make("session-codex-agent"),
+        runtimePolicy: CODEX_TEST_RUNTIME_POLICY,
+        settings: DEFAULT_CODEX_SETTINGS,
+        environment,
+      });
+    });
+
+  it.effect("counts the app-server as a running agent until its session closes", () => {
+    let runningAgents = 0;
+    const factoryLayer = makeAppServerClientFactoryLayer({
+      trackAgent: () => {
+        runningAgents += 1;
+        return () => {
+          runningAgents -= 1;
+        };
+      },
+    });
+    return Effect.gen(function* () {
       yield* Effect.scoped(
-        factory
-          .open({
-            instanceId: CodexAdapterV2.CODEX_DEFAULT_INSTANCE_ID,
-            threadId: ThreadId.make("thread-codex-agent"),
-            providerSessionId: ProviderSessionId.make("session-codex-agent"),
-            runtimePolicy: CODEX_TEST_RUNTIME_POLICY,
-            settings: DEFAULT_CODEX_SETTINGS,
-            environment: {},
-          })
-          .pipe(Effect.tap(() => Effect.sync(() => assert.equal(runningAgents, 1)))),
+        openAppServerClient({}).pipe(
+          Effect.tap(() => Effect.sync(() => assert.equal(runningAgents, 1))),
+        ),
       );
       assert.equal(runningAgents, 0);
     }).pipe(Effect.provide(factoryLayer));
+  });
+
+  it.effect("lets the app-server reach Tempo's loopback MCP endpoint past an HTTP proxy", () => {
+    const spawnedNoProxy: Array<unknown> = [];
+    const factoryLayer = makeAppServerClientFactoryLayer({
+      onSpawn: (command) => {
+        if (command._tag === "StandardCommand") spawnedNoProxy.push(command.options.env?.NO_PROXY);
+      },
+    });
+    return Effect.gen(function* () {
+      yield* Effect.scoped(openAppServerClient({ HTTPS_PROXY: "http://proxy.example:8080" }));
+      const noProxy = typeof spawnedNoProxy[0] === "string" ? spawnedNoProxy[0].split(",") : [];
+      assert.includeMembers(noProxy, ["127.0.0.1", "localhost", "::1"]);
+    }).pipe(Effect.provide(factoryLayer), Effect.provideService(HostProcess.Platform, "linux"));
   });
 });
 
@@ -1999,6 +2063,222 @@ describe("CodexAdapterV2 post-settle continuation", () => {
           ),
         ),
       ),
+  );
+
+  // regression: upstream #20266 a Full access turn dropped the profile's deny-read rules
+  it.effect("selects the thread's Codex permissions profile again after a Full access turn", () =>
+    Effect.gen(function* () {
+      const nativeThreadId = "permission-profile-thread";
+      const withActiveProfile = (entry: CodexReplay.CodexAppServerReplayEntry) =>
+        entry.type === "emit_inbound" &&
+        entry.label === "thread/start" &&
+        Predicate.isObject(entry.frame) &&
+        Predicate.isObject(entry.frame["result"])
+          ? {
+              ...entry,
+              frame: {
+                ...entry.frame,
+                result: {
+                  ...entry.frame["result"],
+                  activePermissionProfile: { id: "env-protected", extends: ":workspace" },
+                },
+              },
+            }
+          : entry;
+      const completed = (nativeTurnId: string): CodexReplay.CodexAppServerReplayEntry => ({
+        type: "emit_inbound",
+        frame: {
+          method: "turn/completed",
+          params: {
+            threadId: nativeThreadId,
+            turn: makeCodexReplayTurn({ id: nativeTurnId, status: "completed" }),
+          },
+        },
+      });
+      const harness = yield* makeCodexReplayHarness(
+        makeCodexReplayTranscript({
+          scenario: "permission-profile",
+          entries: [
+            ...codexReplayPreamble({
+              nativeThreadId,
+              nativeTurnId: "full-access-turn",
+              prompt: "Run the build.",
+            }).map(withActiveProfile),
+            completed("full-access-turn"),
+            {
+              type: "expect_outbound",
+              label: "turn/start",
+              frame: {
+                id: 4,
+                method: "turn/start",
+                params: {
+                  threadId: nativeThreadId,
+                  input: [{ type: "text", text: "Check the config." }],
+                  cwd: "/workspace",
+                  model: "gpt-5.4",
+                  approvalPolicy: "on-request",
+                  approvalsReviewer: "user",
+                  permissions: "env-protected",
+                  summary: "auto",
+                  collaborationMode: { mode: "default", settings: { model: "gpt-5.4" } },
+                },
+              },
+            },
+            {
+              type: "emit_inbound",
+              frame: {
+                id: 4,
+                result: {
+                  turn: makeCodexReplayTurn({ id: "profile-turn", status: "inProgress" }),
+                },
+              },
+            },
+            completed("profile-turn"),
+          ],
+        }),
+      );
+      const turnInput = (attemptId: string, text: string) =>
+        Effect.map(DateTime.now, (now) =>
+          makeCodexTestTurnInput({
+            threadId: harness.threadId,
+            providerThread: harness.providerThread,
+            now,
+            attemptId: RunAttemptId.make(attemptId),
+            text,
+          }),
+        );
+
+      yield* harness.runtime.startTurn(yield* turnInput("full-access-attempt", "Run the build."));
+      yield* harness.awaitTerminal(1);
+      const profileTurn = yield* turnInput("profile-attempt", "Check the config.");
+      yield* harness.runtime.startTurn({
+        ...profileTurn,
+        runtimePolicy: { ...profileTurn.runtimePolicy, runtimeMode: "auto-accept-edits" },
+      });
+      yield* harness.awaitTerminal(2);
+
+      assert.deepEqual(
+        harness.terminalEvents().map((event) => event.status),
+        ["completed", "completed"],
+      );
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+
+  it.effect("falls back to the mode's sandbox when Codex no longer has the profile", () =>
+    Effect.gen(function* () {
+      const nativeThreadId = "stale-profile-thread";
+      const withActiveProfile = (entry: CodexReplay.CodexAppServerReplayEntry) =>
+        entry.type === "emit_inbound" &&
+        entry.label === "thread/start" &&
+        Predicate.isObject(entry.frame) &&
+        Predicate.isObject(entry.frame["result"])
+          ? {
+              ...entry,
+              frame: {
+                ...entry.frame,
+                result: { ...entry.frame["result"], activePermissionProfile: { id: "renamed" } },
+              },
+            }
+          : entry;
+      const turnStart = (id: number, policy: Record<string, unknown>) => ({
+        type: "expect_outbound" as const,
+        label: "turn/start",
+        frame: {
+          id,
+          method: "turn/start",
+          params: {
+            threadId: nativeThreadId,
+            input: [{ type: "text", text: "Check the config." }],
+            cwd: "/workspace",
+            model: "gpt-5.4",
+            approvalPolicy: "on-request",
+            approvalsReviewer: "user",
+            ...policy,
+            summary: "auto",
+            collaborationMode: { mode: "default", settings: { model: "gpt-5.4" } },
+          },
+        },
+      });
+      const harness = yield* makeCodexReplayHarness(
+        makeCodexReplayTranscript({
+          scenario: "stale-permission-profile",
+          entries: [
+            ...codexReplayPreamble({ nativeThreadId, nativeTurnId: "unused", prompt: "unused" })
+              .slice(0, 5)
+              .map(withActiveProfile),
+            turnStart(3, { permissions: "renamed" }),
+            {
+              type: "emit_inbound",
+              frame: {
+                id: 3,
+                error: {
+                  code: -32600,
+                  message: "default_permissions refers to undefined profile `renamed`",
+                },
+              },
+            },
+            turnStart(4, { sandboxPolicy: { type: "workspaceWrite" } }),
+            {
+              type: "emit_inbound",
+              frame: {
+                id: 4,
+                result: {
+                  turn: makeCodexReplayTurn({ id: "fallback-turn", status: "inProgress" }),
+                },
+              },
+            },
+            {
+              type: "emit_inbound",
+              frame: {
+                method: "turn/completed",
+                params: {
+                  threadId: nativeThreadId,
+                  turn: makeCodexReplayTurn({ id: "fallback-turn", status: "completed" }),
+                },
+              },
+            },
+          ],
+        }),
+      );
+      const turnInput = makeCodexTestTurnInput({
+        threadId: harness.threadId,
+        providerThread: harness.providerThread,
+        now: yield* DateTime.now,
+        attemptId: RunAttemptId.make("stale-profile-attempt"),
+        text: "Check the config.",
+      });
+
+      yield* harness.runtime.startTurn({
+        ...turnInput,
+        runtimePolicy: { ...turnInput.runtimePolicy, runtimeMode: "auto-accept-edits" },
+      });
+      yield* harness.firstTerminal;
+
+      assert.deepEqual(
+        harness.terminalEvents().map((event) => event.status),
+        ["completed"],
+      );
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
   );
 
   it.effect.each([
