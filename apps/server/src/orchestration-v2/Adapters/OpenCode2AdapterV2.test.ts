@@ -333,6 +333,7 @@ const resumed = (
     readonly contextUsage?: OrchestrationV2ProviderThread["contextUsage"];
     readonly external?: boolean;
     readonly supervised?: boolean;
+    readonly agents?: typeof agentList;
     readonly interactionMode?: "plan";
     readonly processExit?: Effect.Effect<void>;
     readonly beforeResponse?: (path: string) => Effect.Effect<void>;
@@ -366,7 +367,7 @@ const resumed = (
           ...(options?.supervised === true
             ? [
                 out("agent.list", "<any>"),
-                reply("agent.list", agentList),
+                reply("agent.list", options.agents ?? agentList),
                 out("session.update", { sessionID: SESSION, permissions: supervisedRules }),
                 reply("session.update", null),
               ]
@@ -1757,9 +1758,11 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
         ...tool,
         metadata: { sessionID: CHILD, status: "running" },
       }),
-      // The adapter writes a child's rules only when they changed.
+      // The adapter writes a child's rules only when they changed; its agent's denies need the agent list.
       ...(writesRules
         ? [
+            out("agent.list", "<any>"),
+            reply("agent.list", agentList),
             out("session.update", { sessionID: CHILD, permissions: "<any>" }),
             reply("session.update", null),
           ]
@@ -1985,6 +1988,8 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
           ...again,
           metadata: { sessionID: CHILD, status: "running" },
         }),
+        out("agent.list", "<any>"),
+        reply("agent.list", agentList),
         out("session.update", { sessionID: CHILD, permissions: "<any>" }),
         reply("session.update", null),
         // The child fails while the joined call is still the foreground one.
@@ -2029,6 +2034,93 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
         Again: { status: "completed", result: "CHILD_OK" },
       });
     }),
+  );
+
+  // regression: upstream #38100 a subagent's own agent denies were overridden by the mode's rules
+  const docsWriter = {
+    ...agentList,
+    data: [
+      ...agentList.data,
+      {
+        ...agentList.data[0]!,
+        id: "general",
+        name: "General",
+        mode: "subagent",
+        permissions: [
+          { action: "*", resource: "*", effect: "allow" },
+          { action: "edit", resource: "*", effect: "deny" },
+          { action: "edit", resource: "docs/*", effect: "allow" },
+        ],
+      },
+    ],
+  };
+  it.effect.each([
+    {
+      mode: "Full access",
+      supervised: false,
+      // Root Full access lists no agents, so the subagent's first rule write does.
+      listing: [out("agent.list", "<any>"), reply("agent.list", docsWriter)],
+      childRules: [
+        { action: "*", resource: "*", effect: "allow" },
+        { action: "edit", resource: "*", effect: "deny" },
+        { action: "edit", resource: "docs/*", effect: "allow" },
+        ...mcpRules,
+      ],
+    },
+    {
+      mode: "a supervised mode",
+      supervised: true,
+      listing: [],
+      childRules: [
+        ...supervisedRules.slice(0, 3),
+        { action: "edit", resource: "docs/*", effect: "allow" },
+        { action: "edit", resource: "*", effect: "deny" },
+        // The mode asks before edits, so the agent's own exception asks too.
+        { action: "edit", resource: "docs/*", effect: "ask" },
+        ...mcpRules,
+      ],
+    },
+  ])(
+    "keeps a subagent's own agent denies and their exceptions in its rules in $mode",
+    ({ supervised, listing, childRules }) =>
+      Effect.gen(function* () {
+        const again = { sessionID: SESSION, assistantMessageID: "msg_assistant", id: "call-again" };
+        const { runtime, thread } = yield* resumed(
+          [
+            ...launchedAndRunning,
+            event("session.tool.input.started", { ...again, name: "subagent" }),
+            event("session.tool.called", {
+              ...again,
+              name: "subagent",
+              input: {
+                description: "Again",
+                prompt: "also this",
+                sessionID: CHILD,
+                background: true,
+              },
+              executed: false,
+            }),
+            event("session.tool.progress", {
+              ...again,
+              metadata: { sessionID: CHILD, status: "running" },
+            }),
+            ...listing,
+            out("session.update", { sessionID: CHILD, permissions: childRules }),
+            reply("session.update", null),
+            returnedRunning(again.id),
+            event("session.execution.succeeded", { sessionID: SESSION }),
+            event("session.execution.succeeded", { sessionID: CHILD }),
+            childReport("msg_report", "CHILD_OK"),
+          ],
+          { supervised, agents: docsWriter },
+        );
+        const watch = yield* watchCalls(runtime, thread);
+        yield* runtime.startTurn({
+          ...withLineage(thread),
+          runtimePolicy: policy(supervised ? "approval-required" : "full-access"),
+        });
+        yield* watch.until(() => watch.calls.get("Again")?.status === "completed");
+      }),
   );
 
   it.effect("keeps a call to a finished subagent for its own run's report", () =>
@@ -2534,6 +2626,8 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
             ...toolOf(SESSION, "call-other"),
             metadata: { sessionID: OTHER, status: "running" },
           }),
+          out("agent.list", "<any>"),
+          reply("agent.list", agentList),
           event("session.tool.success", {
             ...toolOf(SESSION, "call-other"),
             content: [{ type: "text", text: "OTHER_OK" }],
@@ -2920,6 +3014,8 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
         [
           ...backgroundLaunch(CHILD),
           event("session.execution.succeeded", { sessionID: SESSION }),
+          out("agent.list", "<any>"),
+          reply("agent.list", agentList),
           out("session.update", { sessionID: CHILD, permissions: tempoRules }),
           reply("session.update", null),
           out("session.prompt", { sessionID: SESSION, text: "<any>" }),
