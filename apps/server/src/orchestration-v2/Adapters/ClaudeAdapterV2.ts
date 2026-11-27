@@ -3107,6 +3107,36 @@ function persistedClaudeBlockOwner(
     : undefined;
 }
 
+function isClaudeThinkingOnlyEntry(entry: ClaudePersistedEntry): boolean {
+  const content = entry.message.content;
+  return (
+    entry.type === "assistant" &&
+    Array.isArray(content) &&
+    content.length > 0 &&
+    content.every(
+      (block: unknown) =>
+        Predicate.isObject(block) &&
+        (block.type === "thinking" || block.type === "redacted_thinking"),
+    )
+  );
+}
+
+// Claude Code drops a thinking-only assistant entry with no same-id sibling when it loads a session.
+function isClaudeOrphanedThinkingEntry(
+  entry: ClaudePersistedEntry,
+  entries: ReadonlyArray<ClaudePersistedEntry>,
+): boolean {
+  if (!isClaudeThinkingOnlyEntry(entry)) return false;
+  const messageId = entry.message.id;
+  return !entries.some(
+    (other) =>
+      other.uuid !== entry.uuid &&
+      other.type === "assistant" &&
+      messageId !== undefined &&
+      other.message.id === messageId,
+  );
+}
+
 /** The transcript entry Claude Code can resume or fork at for a recorded cursor. A cursor the
  * transcript does not hold yet is returned unchanged. */
 function loadableClaudeMessageCursor(
@@ -3115,7 +3145,15 @@ function loadableClaudeMessageCursor(
 ): string {
   const rootEntries = transcriptEntries.filter((entry) => entry.isSidechain !== true);
   const entriesByUuid = new Map(rootEntries.map((entry) => [entry.uuid, entry]));
-  const entry = entriesByUuid.get(cursor) ?? persistedClaudeBlockOwner(cursor, rootEntries);
+  let entry = entriesByUuid.get(cursor) ?? persistedClaudeBlockOwner(cursor, rootEntries);
+  // A stop mid-thinking leaves such an entry last; resume at the result or prompt it follows.
+  const visited = new Set<string>();
+  while (entry !== undefined && isClaudeOrphanedThinkingEntry(entry, rootEntries)) {
+    visited.add(entry.uuid);
+    const parent = entry.parentUuid == null ? undefined : entriesByUuid.get(entry.parentUuid);
+    if (parent === undefined || visited.has(parent.uuid)) return cursor;
+    entry = parent;
+  }
   return entry?.uuid ?? cursor;
 }
 
