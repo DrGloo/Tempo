@@ -3,7 +3,11 @@ import * as NodeAssert from "node:assert/strict";
 import { describe, it } from "vite-plus/test";
 import type * as EffectCodexSchema from "effect-codex-app-server/schema";
 
-import { describeMcpElicitation, toMcpElicitationResponse } from "./CodexMcpElicitation.ts";
+import {
+  describeMcpElicitation,
+  mcpElicitationOffersSessionApproval,
+  toMcpElicitationResponse,
+} from "./CodexMcpElicitation.ts";
 
 describe("Codex MCP elicitation approvals", () => {
   const request = {
@@ -43,6 +47,31 @@ describe("Codex MCP elicitation approvals", () => {
         { decision: "accept", label: "Approve" },
       ],
     });
+  });
+
+  it("reads a session grant only from an approving session choice", () => {
+    const withChoices = (values: ReadonlyArray<string>) => ({
+      mode: "form",
+      requestedSchema: {
+        type: "object",
+        properties: { approval: { type: "string", enum: values } },
+      },
+    });
+    NodeAssert.equal(mcpElicitationOffersSessionApproval(request), true);
+    NodeAssert.equal(mcpElicitationOffersSessionApproval(withChoices(["allowForSession"])), true);
+    NodeAssert.equal(
+      mcpElicitationOffersSessionApproval({
+        mode: "form",
+        requestedSchema: { type: "object", properties: {} },
+      }),
+      false,
+    );
+    NodeAssert.equal(
+      mcpElicitationOffersSessionApproval(
+        withChoices(["once", "deny_for_session", "neverAllowForSession"]),
+      ),
+      false,
+    );
   });
 
   it("returns the accepted form option to Codex", () => {
