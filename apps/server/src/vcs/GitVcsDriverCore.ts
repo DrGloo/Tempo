@@ -137,7 +137,7 @@ const LIST_REFS_REFRESH_FAILURE_COOLDOWN = Duration.seconds(30);
 const STATUS_DEFAULT_BRANCH_CACHE_TTL = Duration.minutes(5);
 const STATUS_ORIGIN_EXISTS_CACHE_TTL = Duration.minutes(5);
 const BASE_BRANCH_CACHE_TTL = Duration.minutes(5);
-const STATUS_UPSTREAM_REFRESH_ENV = Object.freeze({
+const NON_INTERACTIVE_GIT_AUTH_ENV = Object.freeze({
   GCM_INTERACTIVE: "never",
   GIT_ASKPASS: "",
   GIT_TERMINAL_PROMPT: "0",
@@ -1587,7 +1587,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         const options = (writableObjects: string) => ({
           ...fetchOptions,
           env: {
-            ...STATUS_UPSTREAM_REFRESH_ENV,
+            ...NON_INTERACTIVE_GIT_AUTH_ENV,
             ...privateObjectDirectoryEnv(writableObjects, objectsPath, objectDirectories),
           },
         });
@@ -6210,15 +6210,16 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           {
             // Cloning scales with remote size; let it finish or be cancelled, like worktree add.
             timeoutMs: null,
+            // With no timeout, a hidden credential prompt would wait forever; fail auth instead.
             ...(onSubmoduleLine
               ? {
-                  env: { LANGUAGE: "C" },
+                  env: { ...NON_INTERACTIVE_GIT_AUTH_ENV, LANGUAGE: "C" },
                   progress: { onStdoutLine: onSubmoduleLine, onStderrLine: onSubmoduleLine },
                   // Progress for many submodules can pass the output cap; truncate instead of failing.
                   appendTruncationMarker: true,
                   keepLineCallbacksAfterTruncation: true,
                 }
-              : {}),
+              : { env: NON_INTERACTIVE_GIT_AUTH_ENV }),
           },
         );
       // One failed clone stops Git before it checks out any submodule, leaving the cloned ones
@@ -6437,7 +6438,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
   const fetchRemote = Effect.fn("fetchRemote")(function* (input: GitVcsDriver.GitFetchRemoteInput) {
     const args = ["fetch", "--quiet", "--", input.remoteName];
     const options = {
-      env: STATUS_UPSTREAM_REFRESH_ENV,
+      env: NON_INTERACTIVE_GIT_AUTH_ENV,
       fallbackErrorDetail: `git fetch ${input.remoteName} failed`,
       timeoutMs: FETCH_REMOTE_TIMEOUT_MS,
     };
