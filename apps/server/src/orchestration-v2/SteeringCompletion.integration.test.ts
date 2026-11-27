@@ -21,6 +21,7 @@ import {
   TurnItemId,
   type ModelSelection,
   type OrchestrationV2DomainEvent,
+  type RuntimeMode,
 } from "@drgloo/contracts";
 import {
   expandAssistantCitationsForProvider,
@@ -527,6 +528,7 @@ const nextTurnSelectionHarness = Effect.fn("nextTurnSelectionHarness")(function*
     turn: ProviderAdapter.ProviderAdapterV2SteerInput,
   ) => Effect.Effect<void, ProviderAdapter.ProviderAdapterV2Error> = () => Effect.void,
   extraAdapters: ReadonlyArray<ProviderAdapter.ProviderAdapterV2["Service"]> = [],
+  switchesRuntimeModeInSession = true,
 ) {
   const driver = ProviderDriverKind.make(nativeGoals === undefined ? "codex" : "opencode");
   const cwd = yield* checkpointWorkspace(name);
@@ -534,6 +536,7 @@ const nextTurnSelectionHarness = Effect.fn("nextTurnSelectionHarness")(function*
   const started: ProviderAdapter.ProviderAdapterV2TurnInput[] = [];
   const steered: string[] = [];
   const steeredSelections: Array<ModelSelection | undefined> = [];
+  const sessionRuntimeModes: RuntimeMode[] = [];
   const interrupted: ProviderTurnId[] = [];
   const capabilities = {
     ...CodexProviderCapabilitiesV2,
@@ -543,6 +546,12 @@ const nextTurnSelectionHarness = Effect.fn("nextTurnSelectionHarness")(function*
       supportsSteeringByInterruptRestart: canRestart,
       activeSteeringAcceptsAttachments: steeringAcceptsAttachments,
       ...(nativeGoals === undefined ? {} : { supportsNativeGoals: nativeGoals }),
+    },
+    // Providers that restart for a mode change, such as Cursor and Pi, run one thread per session.
+    sessions: {
+      ...CodexProviderCapabilitiesV2.sessions,
+      supportsMultipleProviderThreadsPerSession: switchesRuntimeModeInSession,
+      supportsRuntimeModeSwitchInSession: switchesRuntimeModeInSession,
     },
   };
   const adapter: ProviderAdapter.ProviderAdapterV2["Service"] = {
@@ -579,6 +588,7 @@ const nextTurnSelectionHarness = Effect.fn("nextTurnSelectionHarness")(function*
         const startTurn = (turn: ProviderAdapter.ProviderAdapterV2TurnInput) =>
           Effect.gen(function* () {
             started.push(turn);
+            sessionRuntimeModes.push(input.runtimePolicy.runtimeMode);
             yield* turnUpdated(turn, "running");
           });
         return {
@@ -710,7 +720,17 @@ const nextTurnSelectionHarness = Effect.fn("nextTurnSelectionHarness")(function*
     yield* (yield* ThreadCommandExecutor.ThreadCommandExecutor).withLock(threadId, Effect.void);
     return threadId;
   });
-  return { cwd, events, started, steered, steeredSelections, interrupted, layer, startFirstTurn };
+  return {
+    cwd,
+    events,
+    started,
+    sessionRuntimeModes,
+    steered,
+    steeredSelections,
+    interrupted,
+    layer,
+    startFirstTurn,
+  };
 });
 
 it.effect.each([
@@ -4455,6 +4475,394 @@ it.effect("a side chat that opens with /goal gets its context on the next questi
       assert.include(question, "You are in a side chat beside the main thread.");
       assert.include(question, "- User: first");
       assert.isTrue(question?.endsWith("What is the main thread doing?"));
+    }).pipe(Effect.provide(layer));
+  }),
+);
+
+const finishTurnAndStartNext = Effect.fn("finishTurnAndStartNext")(function* (
+  events: Queue.Queue<ProviderAdapter.ProviderAdapterV2Event>,
+  threadId: ThreadId,
+  turnInput: ProviderAdapter.ProviderAdapterV2TurnInput,
+) {
+  const orchestrator = yield* Orchestrator.OrchestratorV2;
+  const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+  const turn = (yield* orchestrator.getThreadProjection(threadId)).providerTurns.find(
+    (candidate) => candidate.runAttemptId === turnInput.attemptId,
+  )!;
+  const settled = yield* orchestrator.streamDomainEvents.pipe(
+    Stream.filter(
+      (event) =>
+        event.type === "run.updated" &&
+        event.payload.id === turnInput.runId &&
+        event.payload.status === "completed",
+    ),
+    Stream.take(1),
+    Stream.runDrain,
+    Effect.forkScoped,
+  );
+  yield* Queue.offer(events, {
+    type: "provider_turn.updated",
+    driver,
+    providerTurn: { ...turn, status: "completed", completedAt: yield* DateTime.now },
+  });
+  yield* Queue.offer(events, {
+    type: "turn.terminal",
+    driver,
+    providerThreadId: turn.providerThreadId,
+    providerTurnId: turn.id,
+    runOrdinal: turnInput.runOrdinal,
+    status: "completed",
+    failure: null,
+    threadDisposition: "reusable",
+  });
+  yield* Fiber.join(settled);
+  const nextRunning = yield* orchestrator.streamDomainEvents.pipe(
+    Stream.filter(
+      (event) =>
+        event.type === "provider-turn.updated" &&
+        event.payload.runAttemptId !== turnInput.attemptId &&
+        event.payload.status === "running",
+    ),
+    Stream.take(1),
+    Stream.runDrain,
+    Effect.forkScoped,
+  );
+  yield* worker.drain();
+  yield* orchestrator.resumeQueuedRuns;
+  yield* worker.drain();
+  return nextRunning;
+});
+
+const queueMessage = (threadId: ThreadId, name: string) =>
+  Effect.flatMap(Orchestrator.OrchestratorV2, (orchestrator) =>
+    orchestrator.dispatch({
+      type: "message.dispatch",
+      commandId: CommandId.make(`${name}:message`),
+      threadId,
+      messageId: MessageId.make(`message:${name}`),
+      text: name,
+      attachments: [],
+      modelSelection: runSelection,
+      dispatchMode: { type: "queue_after_active" },
+      createdBy: "user",
+      creationSource: "web",
+    }),
+  );
+
+const setThreadModes = (
+  threadId: ThreadId,
+  name: string,
+  modes: { readonly runtimeMode: RuntimeMode; readonly interactionMode: "plan" | "default" },
+) =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    yield* orchestrator.dispatch({
+      type: "thread.interaction-mode.set",
+      commandId: CommandId.make(`${name}:interaction-mode`),
+      threadId,
+      interactionMode: modes.interactionMode,
+    });
+    yield* orchestrator.dispatch({
+      type: "thread.runtime-mode.set",
+      commandId: CommandId.make(`${name}:runtime-mode`),
+      threadId,
+      runtimeMode: modes.runtimeMode,
+    });
+  });
+
+// regression: upstream #31290
+it.effect("starts each queued message in the modes it was sent with", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { events, started, layer, startFirstTurn } =
+        yield* nextTurnSelectionHarness("queued-modes");
+      yield* Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const threadId = yield* startFirstTurn;
+        const sends = [
+          { name: "plan", interactionMode: "plan", runtimeMode: "approval-required" },
+          { name: "default", interactionMode: "default", runtimeMode: "full-access" },
+        ] as const;
+        for (const send of sends) {
+          yield* setThreadModes(threadId, send.name, send);
+          yield* queueMessage(threadId, send.name);
+        }
+        yield* Fiber.join(yield* finishTurnAndStartNext(events, threadId, started[0]!));
+        yield* finishTurnAndStartNext(events, threadId, started[1]!);
+
+        assert.deepEqual(
+          started.slice(1).map((turn) => ({
+            message: turn.message.text,
+            interactionMode: turn.runtimePolicy.interactionMode,
+            runtimeMode: turn.runtimePolicy.runtimeMode,
+          })),
+          sends.map((send) => ({
+            message: send.name,
+            interactionMode: send.interactionMode,
+            runtimeMode: send.runtimeMode,
+          })),
+        );
+        const { thread, attempts } = yield* orchestrator.getThreadProjection(threadId);
+        assert.equal(thread.runtimeMode, "full-access");
+        assert.deepEqual(
+          attempts.find((attempt) => attempt.runId === started[1]!.runId)?.startedModes,
+          { runtimeMode: "approval-required", interactionMode: "plan" },
+        );
+      }).pipe(Effect.provide(layer));
+    }),
+  ),
+);
+
+// regression: upstream #31290
+it.effect("restarts a session that cannot switch modes for a queued message sent in another", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { events, started, sessionRuntimeModes, layer, startFirstTurn } =
+        yield* nextTurnSelectionHarness(
+          "queued-modes-restart",
+          false,
+          true,
+          Effect.void,
+          true,
+          undefined,
+          undefined,
+          [],
+          false,
+        );
+      yield* Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const sink = yield* EventSink.EventSinkV2;
+        const threadId = yield* startFirstTurn;
+        // The mode command would restart the session and end the running turn; write its result.
+        const setRuntimeMode = (runtimeMode: RuntimeMode) =>
+          Effect.gen(function* () {
+            const { thread } = yield* orchestrator.getThreadRecords(threadId, []);
+            yield* sink.write({
+              events: [
+                {
+                  id: EventId.make(`queued-modes-restart:${runtimeMode}`),
+                  type: "thread.runtime-mode-updated",
+                  threadId,
+                  occurredAt: yield* DateTime.now,
+                  payload: { ...thread, runtimeMode },
+                },
+              ],
+            });
+          });
+        yield* setRuntimeMode("approval-required");
+        yield* queueMessage(threadId, "queued");
+        yield* setRuntimeMode("full-access");
+        yield* Fiber.join(yield* finishTurnAndStartNext(events, threadId, started[0]!));
+        yield* finishTurnAndStartNext(events, threadId, started[1]!);
+        // The next send runs in the thread's mode, so the session the queued run left is replaced.
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make("next"),
+          threadId,
+          messageId: MessageId.make("message:next"),
+          text: "next",
+          attachments: [],
+          modelSelection: runSelection,
+          dispatchMode: { type: "start_immediately" },
+          createdBy: "user",
+          creationSource: "web",
+        });
+        yield* (yield* EffectWorker.OrchestrationEffectWorkerV2).drain();
+
+        assert.deepEqual(
+          started.map((input, index) => ({
+            message: input.message.text,
+            turn: input.runtimePolicy.runtimeMode,
+            session: sessionRuntimeModes[index],
+          })),
+          [
+            { message: "first", turn: "full-access", session: "full-access" },
+            { message: "queued", turn: "approval-required", session: "approval-required" },
+            { message: "next", turn: "full-access", session: "full-access" },
+          ],
+        );
+      }).pipe(Effect.provide(layer));
+    }),
+  ),
+);
+
+// regression: upstream #31290
+it.effect("starts a queued message in the thread's mode once the thread is lowered", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { events, started, layer, startFirstTurn } =
+        yield* nextTurnSelectionHarness("queued-modes-lowered");
+      yield* Effect.gen(function* () {
+        const threadId = yield* startFirstTurn;
+        yield* queueMessage(threadId, "broad");
+        yield* setThreadModes(threadId, "lower", supervised);
+        // A caller limited to the lowered mode may release it: it starts in that mode.
+        yield* (yield* Orchestrator.OrchestratorV2)
+          .dispatch({ type: "queue.resume", commandId: CommandId.make("resume"), threadId })
+          .pipe(Effect.provideService(DispatchModeLimit, supervised));
+        yield* Fiber.join(yield* finishTurnAndStartNext(events, threadId, started[0]!));
+
+        assert.deepEqual(
+          {
+            message: started[1]?.message.text,
+            runtimeMode: started[1]?.runtimePolicy.runtimeMode,
+          },
+          { message: "broad", runtimeMode: "approval-required" },
+        );
+      }).pipe(Effect.provide(layer));
+    }),
+  ),
+);
+
+it.effect("refuses a limited caller's release of a queued message sent outside plan mode", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { layer, startFirstTurn } = yield* nextTurnSelectionHarness("queued-above-limit");
+      yield* Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const threadId = yield* startFirstTurn;
+        yield* queueMessage(threadId, "broad");
+        const planOnly = { runtimeMode: "full-access", interactionMode: "plan" } as const;
+        yield* setThreadModes(threadId, "plan", planOnly);
+        const queued = (yield* orchestrator.getThreadProjection(threadId)).runs.find(
+          (run) => run.userMessageId === MessageId.make("message:broad"),
+        )!;
+        const refusals = yield* Effect.forEach(
+          [
+            {
+              type: "queued-run.edit",
+              commandId: CommandId.make("edit"),
+              threadId,
+              runId: queued.id,
+              text: "rewritten",
+            },
+            {
+              type: "queued-run.start",
+              commandId: CommandId.make("start"),
+              threadId,
+              runId: queued.id,
+            },
+            { type: "queue.resume", commandId: CommandId.make("resume"), threadId },
+          ] as const,
+          (command) =>
+            orchestrator
+              .dispatch(command)
+              .pipe(Effect.provideService(DispatchModeLimit, planOnly), Effect.flip),
+        );
+        assert.deepEqual(
+          refusals.map((refusal) => refusal._tag),
+          [
+            "OrchestratorThreadAboveModeLimitError",
+            "OrchestratorThreadAboveModeLimitError",
+            "OrchestratorThreadAboveModeLimitError",
+          ],
+        );
+        const kept = (yield* orchestrator.getThreadProjection(threadId)).messages.find(
+          (message) => message.id === queued.userMessageId,
+        );
+        assert.equal(kept?.text, "broad");
+      }).pipe(Effect.provide(layer));
+    }),
+  ),
+);
+
+// regression: upstream #42024
+it.effect("keeps a running turn's session when the thread's mode changes under it", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { events, started, sessionRuntimeModes, layer, startFirstTurn } =
+        yield* nextTurnSelectionHarness(
+          "mode-set-mid-turn",
+          false,
+          true,
+          Effect.void,
+          true,
+          undefined,
+          undefined,
+          [],
+          false,
+        );
+      yield* Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+        const threadId = yield* startFirstTurn;
+        const commandId = CommandId.make("mode-set-mid-turn:runtime-mode");
+        yield* orchestrator.dispatch({
+          type: "thread.runtime-mode.set",
+          commandId,
+          threadId,
+          runtimeMode: "approval-required",
+        });
+        yield* worker.drain();
+
+        const detaches = (yield* (yield* EffectOutbox.EffectOutboxV2).listByCommandId(
+          commandId,
+        )).filter((effect) => effect.request.type === "provider-session.detach");
+        assert.deepEqual(detaches, []);
+        const running = (yield* orchestrator.getThreadProjection(threadId)).runs.find(
+          (run) => run.id === started[0]!.runId,
+        );
+        assert.equal(running?.status, "running");
+
+        yield* queueMessage(threadId, "next");
+        yield* Fiber.join(yield* finishTurnAndStartNext(events, threadId, started[0]!));
+        assert.deepEqual(
+          started.map((input, index) => ({
+            message: input.message.text,
+            turn: input.runtimePolicy.runtimeMode,
+            session: sessionRuntimeModes[index],
+          })),
+          [
+            { message: "first", turn: "full-access", session: "full-access" },
+            { message: "next", turn: "approval-required", session: "approval-required" },
+          ],
+        );
+      }).pipe(Effect.provide(layer));
+    }),
+  ),
+);
+
+// regression: upstream #40204
+it.effect("closes the run's pending secret card when a user steers into it", () =>
+  Effect.gen(function* () {
+    const { started, steered, layer, startFirstTurn } =
+      yield* nextTurnSelectionHarness("steer-closes-secret");
+    yield* Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+      const threadId = yield* startFirstTurn;
+      const run = started[0]!;
+      const cardId = TurnItemId.make("turn-item:secret-request:steer-closes-secret");
+      yield* orchestrator.dispatch({
+        type: "secret_request.record",
+        commandId: CommandId.make("secret-pending"),
+        threadId,
+        runId: run.runId,
+        nodeId: run.rootNodeId,
+        turnItemId: cardId,
+        label: "API key",
+        reason: "testing",
+        secretStatus: "pending",
+      });
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("steer"),
+        threadId,
+        messageId: MessageId.make("message:steer"),
+        text: "Never mind the key.",
+        attachments: [],
+        modelSelection: runSelection,
+        dispatchMode: { type: "steer_active", targetRunId: run.runId },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      yield* worker.drain();
+
+      const card = (yield* orchestrator.getThreadProjection(threadId)).turnItems.find(
+        (item) => item.id === cardId,
+      );
+      assert.deepEqual(steered, ["Never mind the key."]);
+      assert.equal(card?.type === "secret_request" ? card.secretStatus : undefined, "cancelled");
     }).pipe(Effect.provide(layer));
   }),
 );
