@@ -155,7 +155,7 @@ export const makeAntigravityAcpRuntime = Effect.fn("makeAntigravityAcpRuntime")(
   return yield* Effect.service(AcpSessionRuntime.AcpSessionRuntime).pipe(Effect.provide(context));
 });
 
-export function antigravityPermissionMode(runtimeMode: RuntimeMode): string {
+function antigravityPermissionMode(runtimeMode: RuntimeMode): string {
   switch (runtimeMode) {
     case "full-access":
       return "yolo";
@@ -168,21 +168,35 @@ export function antigravityPermissionMode(runtimeMode: RuntimeMode): string {
   }
 }
 
+/** Tempo's approval or sandbox rules must see each action, so the CLI keeps asking under them. */
+export function antigravityPolicySessionMode(policy: AcpRuntimePolicy): string {
+  const mode = antigravityPermissionMode(policy.runtimeMode);
+  const hasTempoRules =
+    policy.sandboxPolicy !== undefined ||
+    (policy.approvalPolicy !== undefined && policy.approvalPolicy !== "never");
+  return hasTempoRules && (mode === "yolo" || mode === "auto_edit") ? "default" : mode;
+}
+
+// Native modes to try, most permissive first, for each mode Tempo requests.
+const ANTIGRAVITY_NATIVE_MODE_CANDIDATES: Readonly<Record<string, ReadonlyArray<string>>> = {
+  yolo: ["auto", "accept-edits"],
+  auto_edit: ["accept-edits"],
+  auto: ["auto"],
+};
+
 /**
- * The agy CLI rejects `yolo` and `auto_edit`, and sessions without native Auto reject `auto`.
- * Those stay in `default`, where it asks before acting and Tempo answers from the live runtime
- * policy, so permission changes apply on the next turn without a restart.
+ * The agy CLI rejects `yolo` and `auto_edit`, so they run in the closest mode the session offers,
+ * else `default`, where it asks and Tempo answers from the live runtime policy. Detached subagents
+ * never forward those prompts, so in `default` they would wait on them until they time out.
  */
 export function antigravitySessionMode(
   modeId: string,
   modeState: AcpSessionModeState | undefined,
 ): string {
-  if (modeId === "auto") {
-    return modeState?.availableModes.some((mode) => mode.id === "auto") === true
-      ? "auto"
-      : "default";
-  }
-  return modeId === "yolo" || modeId === "auto_edit" ? "default" : modeId;
+  const candidates = ANTIGRAVITY_NATIVE_MODE_CANDIDATES[modeId];
+  if (candidates === undefined) return modeId;
+  const offered = new Set(modeState?.availableModes.map((mode) => mode.id));
+  return candidates.find((candidate) => offered.has(candidate)) ?? "default";
 }
 
 // Only calls that name Tempo's server: before agy 1.5.8 "Running <tool>" names no server, so another

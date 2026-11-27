@@ -22,7 +22,7 @@ import type * as AcpSessionRuntime from "@drgloo/provider-acp/server/AcpSessionR
 import {
   antigravityAppendsSystemPrompt,
   antigravityPermissionDisposition,
-  antigravityPermissionMode,
+  antigravityPolicySessionMode,
   antigravityRuntimeModeForSessionMode,
   antigravitySteersWithPrompt,
   applyAntigravityAcpModelSelection,
@@ -275,7 +275,7 @@ export function makeAntigravityAcpAdapterFlavor(
         mapError: (cause) => cause,
       });
     }),
-    sessionModeForPolicy: (policy) => antigravityPermissionMode(policy.runtimeMode),
+    sessionModeForPolicy: antigravityPolicySessionMode,
     runtimeModeForSessionMode: antigravityRuntimeModeForSessionMode,
     clientFileSystem: {
       readTextFile: (request, cwd) =>
