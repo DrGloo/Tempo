@@ -11,13 +11,35 @@ import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import type * as Path from "effect/Path";
-import type { ProjectionStoreV2 } from "./ProjectionStore.ts";
+import type { ProjectionCheckpointContext, ProjectionStoreV2 } from "./ProjectionStore.ts";
 import type * as ProjectStore from "./ProjectStore.ts";
 
 const UNFINISHED_RUN_STATUSES = new Set(["queued", "preparing", "starting", "running", "waiting"]);
 
 export const SHARED_WORKSPACE_RESTORE_MESSAGE =
   "File restore requires an isolated worktree. This workspace may contain changes from another thread or a side chat. Rewind the conversation without restoring files instead, or delete side chats you no longer need.";
+
+/**
+ * A thread keeps a root scope per workspace it used; the ones whose run is newest are where it
+ * works now. Scopes keep their projected order.
+ */
+export const newestRootScopes = (
+  context: Pick<ProjectionCheckpointContext, "runs" | "checkpointScopes">,
+) => {
+  const runOrdinals = new Map(context.runs.map((run) => [run.id, run.ordinal]));
+  const scopeRunOrdinal = (scope: ProjectionCheckpointContext["checkpointScopes"][number]) =>
+    (scope.runId === null ? undefined : runOrdinals.get(scope.runId)) ?? 0;
+  const rootScopes = context.checkpointScopes.filter((scope) => scope.kind === "root_run");
+  const newestRootRunOrdinal = Math.max(-1, ...rootScopes.map(scopeRunOrdinal));
+  return rootScopes.filter((scope) => scopeRunOrdinal(scope) === newestRootRunOrdinal);
+};
+
+const currentCheckpointScopes = (
+  context: Pick<ProjectionCheckpointContext, "runs" | "checkpointScopes">,
+) => {
+  const newest = new Set(newestRootScopes(context));
+  return context.checkpointScopes.filter((scope) => scope.kind !== "root_run" || newest.has(scope));
+};
 
 // Check isolation at admission and rollback; checkpoints restore whole checkouts, which may become shared.
 export const isCheckpointRestoreIsolated = Effect.fn("orchestrationV2.isCheckpointRestoreIsolated")(
@@ -178,7 +200,7 @@ export const isCheckpointRestoreIsolated = Effect.fn("orchestrationV2.isCheckpoi
           const providerContext = yield* projections.getThreadProviderContext(otherThread.id);
           const paths = [
             otherThread.worktreePath,
-            ...other.checkpointScopes.map((candidate) => candidate.cwd),
+            ...currentCheckpointScopes(other).map((candidate) => candidate.cwd),
             // Errored sessions can still stream. Shared sessions retain another thread's opening cwd;
             // turn worktrees and project roots are already covered here.
             ...providerContext.providerSessions

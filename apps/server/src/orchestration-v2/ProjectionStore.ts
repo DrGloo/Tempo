@@ -359,8 +359,10 @@ export interface ProjectionCheckpointRollbackContext {
   readonly rolledBackAttemptIds: ReadonlyArray<RunAttemptId>;
   readonly runsToRollback: ReadonlyArray<OrchestrationV2Run>;
   readonly rootNodes: ReadonlyArray<OrchestrationV2ExecutionNode>;
-  /** Ready checkpoints of the target scope and of repository scopes that the rollback discards. */
+  /** Ready checkpoints of the thread's root scopes and of repository scopes that the rollback discards. */
   readonly staleCheckpoints: ReadonlyArray<OrchestrationV2Checkpoint>;
+  /** The root scopes holding stale checkpoints: a thread that changed workspaces has one per workspace. */
+  readonly staleRootScopes: ReadonlyArray<OrchestrationV2CheckpointScope>;
 }
 
 export interface ProjectionProviderControlContext {
@@ -6622,6 +6624,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
               runsToRollback: [],
               rootNodes: [],
               staleCheckpoints: [],
+              staleRootScopes: [],
             };
             if (
               providerThread === undefined ||
@@ -6661,7 +6664,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
               AND attempt.thread_id = ${threadId}`,
                 sql<PayloadRow>`SELECT payload_json FROM orchestration_v2_projection_checkpoints
             WHERE thread_id = ${threadId} AND status = 'ready'
-              AND ((scope_id = ${scope.id} AND app_run_ordinal > ${targetOrdinal})
+              AND ((app_run_ordinal > ${targetOrdinal} AND (scope_id = ${scope.id} OR scope_id IN (
+                  SELECT scope_id FROM orchestration_v2_projection_checkpoint_scopes
+                  WHERE thread_id = ${threadId} AND kind = 'root_run')))
                 -- Repository checkpoints carry no app run ordinal; theirs is the run's ordinal.
                 OR (ordinal_within_scope > ${targetOrdinal} AND scope_id IN (
                   SELECT scope_id FROM orchestration_v2_projection_checkpoint_scopes
@@ -6670,7 +6675,11 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
               ]);
             const targetAttempt = (yield* decodeRollbackTargetAttempts(attemptRows))[0];
             const runsToRollback = yield* decodeRows(decodeRunPayload, threadId)(runRows);
-            const [nodeRows, turnRows] = yield* Effect.all([
+            const staleCheckpoints = yield* decodeRows(
+              decodeCheckpointPayload,
+              threadId,
+            )(staleRows);
+            const [nodeRows, turnRows, staleRootScopeRows] = yield* Effect.all([
               sql<PayloadRow>`SELECT payload_json FROM orchestration_v2_projection_nodes
             WHERE thread_id = ${threadId} AND ${sql.in(
               "node_id",
@@ -6683,6 +6692,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
               OR provider_turn_id = ${targetAttempt?.providerTurnId ?? null}
               OR run_attempt_id = ${targetAttempt?.id ?? null})
             ORDER BY provider_thread_id ASC, ordinal ASC`,
+              sql<PayloadRow>`SELECT payload_json FROM orchestration_v2_projection_checkpoint_scopes
+            WHERE thread_id = ${threadId} AND kind = 'root_run' AND ${sql.in(
+              "scope_id",
+              Array.from(new Set(staleCheckpoints.map((stale) => stale.scopeId))),
+            )}
+            ORDER BY scope_id ASC`,
             ]);
             return {
               ...context,
@@ -6695,7 +6710,11 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
               rolledBackAttemptIds: rolledBackAttempts.map(({ id }) => id),
               rootNodes: yield* decodeRows(decodeNodePayload, threadId)(nodeRows),
               providerTurns: yield* decodeRows(decodeProviderTurnPayload, threadId)(turnRows),
-              staleCheckpoints: yield* decodeRows(decodeCheckpointPayload, threadId)(staleRows),
+              staleCheckpoints,
+              staleRootScopes: yield* decodeRows(
+                decodeCheckpointScopePayload,
+                threadId,
+              )(staleRootScopeRows),
             };
           }),
         )

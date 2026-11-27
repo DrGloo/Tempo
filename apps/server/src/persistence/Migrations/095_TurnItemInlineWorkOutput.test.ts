@@ -21,6 +21,12 @@ layer("095_TurnItemInlineWorkOutput", (it) => {
         ["sent", "dynamic_tool", { toolName: "execute", output: '{"sentMessage":"Hi"}' }, 1],
         ["plain", "dynamic_tool", { toolName: "mcp__docs__search", output: "ok" }, 0],
         ["command", "command_execution", { output: "htmlRender" }, 0],
+        // Matching rows past one page, interleaved with ones that do not match.
+        ...Array.from({ length: 1001 }, (_, index) =>
+          index % 3 === 0
+            ? ([`plain-${index}`, "dynamic_tool", { toolName: "x", output: "ok" }, 0] as const)
+            : ([`page-${index}`, "dynamic_tool", { output: { htmlRender: {} } }, 1] as const),
+        ),
       ];
       for (const [id, type, payload] of rows) {
         yield* sql`

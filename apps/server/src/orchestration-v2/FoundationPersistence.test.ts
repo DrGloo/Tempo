@@ -64,6 +64,7 @@ import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EffectWorker from "./EffectWorker.ts";
 import * as EventSink from "./EventSink.ts";
+import * as ThreadManagementService from "./ThreadManagementService.ts";
 import * as ThreadViewers from "./ThreadViewers.ts";
 import * as EventStore from "./EventStore.ts";
 import * as IdAllocator from "@drgloo/provider-core/server/IdAllocator";
@@ -3563,6 +3564,61 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
               .pipe(Effect.orDie),
           ),
         );
+      }),
+  );
+
+  it.effect(
+    "finishes a delegated-task stop that outlasts the deadline while it makes progress",
+    () =>
+      Effect.gen(function* () {
+        const outbox = yield* EffectOutbox.EffectOutboxV2;
+        const key = "foundation-slow-delegated-stop";
+        const threadId = ThreadId.make(`thread:${key}`);
+        const stopEffectId = `effect:${key}:stop`;
+        const stopStarted = yield* Deferred.make<void>();
+        const stopFinished = yield* Deferred.make<void>();
+        yield* outbox.enqueue([
+          {
+            id: stopEffectId,
+            commandId: CommandId.make(`command:${key}:stop`),
+            threadId,
+            request: { type: "delegated-tasks.stop" },
+          },
+        ]);
+        // A walk of many child threads: each step is quick, the whole walk is not.
+        const layerExecutor = Layer.succeed(
+          EffectWorker.OrchestrationEffectExecutorV2,
+          EffectWorker.OrchestrationEffectExecutorV2.of({
+            execute: () =>
+              Effect.gen(function* () {
+                const reportProgress = yield* ThreadManagementService.DelegatedTasksStopProgress;
+                yield* Deferred.succeed(stopStarted, undefined);
+                for (let step = 0; step < 4; step++) {
+                  yield* Effect.sleep("20 seconds");
+                  yield* reportProgress;
+                }
+                yield* Deferred.succeed(stopFinished, undefined);
+              }),
+          }),
+        );
+        const layerWorker = EffectWorker.layerWithOptions({
+          workerId: "slow-delegated-stop-worker",
+        }).pipe(
+          Layer.provide(
+            Layer.merge(Layer.succeed(EffectOutbox.EffectOutboxV2, outbox), layerExecutor),
+          ),
+        );
+
+        yield* Effect.gen(function* () {
+          const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+          const running = yield* worker.runOnce().pipe(Effect.forkChild);
+          yield* Deferred.await(stopStarted);
+          yield* TestClock.adjust("80 seconds");
+          yield* Fiber.join(running);
+          assert.isTrue(yield* Deferred.isDone(stopFinished));
+          const stop = yield* outbox.get(stopEffectId);
+          assert.equal(Option.getOrUndefined(stop)?.status, "succeeded");
+        }).pipe(Effect.provide(layerWorker), Effect.scoped);
       }),
   );
 

@@ -35,6 +35,7 @@ it.effect.each([
   "sibling",
   "shared-provider",
   "conversation",
+  "moved",
 ] as const)("preserves overlapping workspace files, owner=%s", (owner) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
@@ -89,6 +90,7 @@ it.effect.each([
       targetAttempt: undefined,
       rolledBackAttemptIds: [],
       staleCheckpoints: [],
+      staleRootScopes: [],
       checkpoint: { id: checkpointId, scopeId, status: "ready", appRunOrdinal: null },
       scope: { id: scopeId, cwd },
       runsToRollback: [{ id: "later-run", ordinal: 1, status: "completed", rootNodeId: null }],
@@ -118,10 +120,20 @@ it.effect.each([
               }),
             getCheckpointContext: () =>
               Effect.succeed({
-                runs: [],
+                runs: [
+                  { id: "other-run-1", ordinal: 1 },
+                  { id: "other-run-2", ordinal: 2 },
+                ],
                 checkpoints: [],
-                checkpointScopes: [],
-              }),
+                // A thread that left this worktree keeps its old root scope here.
+                checkpointScopes:
+                  owner === "moved"
+                    ? [
+                        { kind: "root_run", runId: "other-run-1", cwd: nested },
+                        { kind: "root_run", runId: "other-run-2", cwd: sibling },
+                      ]
+                    : [],
+              }) as never,
             getThreadProviderContext: () =>
               Effect.succeed({
                 thread: otherThread as never,
@@ -170,7 +182,7 @@ it.effect.each([
       Effect.provide(layerTest),
     );
     const restoreFiles = owner !== "conversation";
-    const rejected = !["sibling", "shared-provider", "conversation"].includes(owner);
+    const rejected = !["sibling", "shared-provider", "conversation", "moved"].includes(owner);
     if (rejected) {
       const error = yield* service
         .execute({ threadId, providerThreadId, checkpointId, scopeId, restoreFiles })
@@ -190,7 +202,9 @@ it.effect("lets rollback recreate a worktree storage cleanup removed", () =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    const parent = yield* fileSystem.makeTempDirectoryScoped({ prefix: "tempo-v2-restore-removed-" });
+    const parent = yield* fileSystem.makeTempDirectoryScoped({
+      prefix: "tempo-v2-restore-removed-",
+    });
     const worktreePath = path.join(parent, "worktree");
     const isolated = yield* isCheckpointRestoreIsolated(
       { id: ThreadId.make("restore-removed"), worktreePath },
@@ -247,7 +261,7 @@ it.effect("counts a task folder's repository worktrees as part of what a restore
           path,
           projections: {
             getShellSnapshot: () => Effect.succeed({ threads: [other], archivedThreads: [] }),
-            getCheckpointContext: () => Effect.succeed({ checkpointScopes: [] }),
+            getCheckpointContext: () => Effect.succeed({ runs: [], checkpointScopes: [] }),
             getThreadProviderContext: () => Effect.succeed({ providerSessions: [] }),
           } as never,
           projects: {} as never,
@@ -299,7 +313,7 @@ it.effect.each([
               Effect.succeed({
                 turnItems: Array.from({ length: toolItems }, () => ({ type: "command_execution" })),
               }),
-            getCheckpointContext: () => Effect.succeed({ checkpointScopes: [] }),
+            getCheckpointContext: () => Effect.succeed({ runs: [], checkpointScopes: [] }),
             getThreadProviderContext: () => Effect.succeed({ providerSessions: [] }),
           } as never,
           projects: {} as never,
@@ -331,7 +345,9 @@ it.effect.each([
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    const worktreePath = yield* fileSystem.makeTempDirectoryScoped({ prefix: "tempo-restore-child-" });
+    const worktreePath = yield* fileSystem.makeTempDirectoryScoped({
+      prefix: "tempo-restore-child-",
+    });
     const parentId = ThreadId.make("restore-parent");
     const childId = ThreadId.make("restore-child");
     const ancestorId = ThreadId.make("restore-ancestor");

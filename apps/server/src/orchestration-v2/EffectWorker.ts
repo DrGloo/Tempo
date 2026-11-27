@@ -1,5 +1,6 @@
 import { CommandId, MessageId, type RunId } from "@drgloo/contracts";
 import * as Cause from "effect/Cause";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -9,6 +10,7 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Metric from "effect/Metric";
 import * as Option from "effect/Option";
+import * as Ref from "effect/Ref";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as SqlError from "effect/sql/SqlError";
@@ -795,26 +797,48 @@ export const layerExecutor: Layer.Layer<
 );
 
 // A running effect blocks later work on its thread and its lease is never reclaimed in-process,
-// so a stop that hangs must give up and fall through to the normal retry/fail path.
+// so a stop that hangs must give up and fall through to the normal retry/fail path. A large task
+// tree can take longer than this to walk, so only a stretch without progress counts: a retry
+// starts the walk over and would never finish it.
 const DELEGATED_TASKS_STOP_TIMEOUT = Duration.seconds(30);
+
+const failAfterStall = Effect.fn("EffectWorker.failAfterStall")(function* (
+  effect: EffectOutbox.OrchestrationEffectV2,
+  lastProgressMillis: Ref.Ref<number>,
+) {
+  while (true) {
+    const stalledFor = (yield* Clock.currentTimeMillis) - (yield* Ref.get(lastProgressMillis));
+    const remainingMillis = Duration.toMillis(DELEGATED_TASKS_STOP_TIMEOUT) - stalledFor;
+    if (remainingMillis <= 0) {
+      return yield* new OrchestrationEffectExecutionError({
+        effectId: effect.id,
+        effectType: effect.request.type,
+        cause: `Timed out after ${Duration.format(DELEGATED_TASKS_STOP_TIMEOUT)} without progress.`,
+      });
+    }
+    yield* Effect.sleep(Duration.millis(remainingMillis));
+  }
+});
 
 const boundExecution =
   (effect: EffectOutbox.OrchestrationEffectV2) =>
   (execution: Effect.Effect<void, OrchestrationEffectExecutionError>) =>
     effect.request.type === "delegated-tasks.stop"
-      ? execution.pipe(
-          Effect.timeoutOrElse({
-            duration: DELEGATED_TASKS_STOP_TIMEOUT,
-            orElse: () =>
-              Effect.fail(
-                new OrchestrationEffectExecutionError({
-                  effectId: effect.id,
-                  effectType: effect.request.type,
-                  cause: `Timed out after ${Duration.format(DELEGATED_TASKS_STOP_TIMEOUT)}.`,
-                }),
+      ? Effect.gen(function* () {
+          const lastProgressMillis = yield* Ref.make(yield* Clock.currentTimeMillis);
+          const reportProgress = Clock.currentTimeMillis.pipe(
+            Effect.flatMap((now) => Ref.set(lastProgressMillis, now)),
+          );
+          return yield* Effect.raceFirst(
+            execution.pipe(
+              Effect.provideService(
+                ThreadManagementService.DelegatedTasksStopProgress,
+                reportProgress,
               ),
-          }),
-        )
+            ),
+            failAfterStall(effect, lastProgressMillis),
+          );
+        })
       : execution;
 
 export class OrchestrationEffectWorkerError extends Schema.TaggedError<OrchestrationEffectWorkerError>()(
