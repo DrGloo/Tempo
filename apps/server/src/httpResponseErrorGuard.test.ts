@@ -7,6 +7,8 @@ import * as Effect from "effect/Effect";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import { afterEach, describe, expect, it } from "@effect/vitest";
 
+import * as HostProcess from "@drgloo/shared/HostProcess";
+
 import * as HttpResponseErrorGuard from "./httpResponseErrorGuard.ts";
 
 const { guardHttpResponseWriteErrors } = HttpResponseErrorGuard;
@@ -217,6 +219,76 @@ describe("keepIdleConnections", () => {
     expect(received.endsWith(thirdBody)).toBe(true);
     await closed.promise;
   });
+});
+
+describe("holdLoopbackOnWildcard", () => {
+  it.each([
+    ["0.0.0.0", "127.0.0.1"],
+    ["::", "127.0.0.1"],
+    ["::", "::1"],
+  ])("keeps another listener from taking %s's loopback %s", async (wildcard, loopback) => {
+    const server = HttpResponseErrorGuard.holdLoopbackOnWildcard(NodeHttp.createServer());
+    servers.push(server);
+    server.on("request", (_request, response) => response.end());
+    await new Promise<void>((resolve) => server.listen(0, wildcard, resolve));
+    const { port } = server.address() as NodeNet.AddressInfo;
+
+    const forward = NodeNet.createServer();
+    const bound = await new Promise<string>((resolve) => {
+      forward.once("error", (error: NodeJS.ErrnoException) => resolve(error.code ?? ""));
+      forward.listen(port, loopback, () => resolve("listening"));
+    });
+    forward.close();
+
+    expect(bound).toBe("EADDRINUSE");
+    await expect(fetchStatus(port, "/")).resolves.toBe(200);
+  });
+});
+
+describe("holdLoopbackOnWildcard on close and conflicts", () => {
+  const bindLoopback = (port: number) =>
+    new Promise<string>((resolve) => {
+      const forward = NodeNet.createServer();
+      forward.once("error", (error: NodeJS.ErrnoException) => resolve(error.code ?? ""));
+      forward.listen(port, "127.0.0.1", () => forward.close(() => resolve("listening")));
+    });
+
+  it("releases loopback as soon as closing starts, while a connection still drains", async () => {
+    const server = HttpResponseErrorGuard.holdLoopbackOnWildcard(NodeHttp.createServer());
+    const inFlight = Promise.withResolvers<NodeHttp.ServerResponse>();
+    server.on("request", (_request, response) => inFlight.resolve(response));
+    await new Promise<void>((resolve) => server.listen(0, "0.0.0.0", resolve));
+    const { port } = server.address() as NodeNet.AddressInfo;
+    const request = NodeHttp.get({ host: "127.0.0.1", port, path: "/" });
+    request.on("error", () => {});
+    requests.push(request);
+    const response = await inFlight.promise;
+
+    const closed = new Promise<void>((resolve) => server.close(() => resolve()));
+    await expect(bindLoopback(port)).resolves.toBe("listening");
+    response.end();
+    await closed;
+  });
+
+  // Linux refuses the wildcard bind itself once loopback is taken.
+  it.runIf(HostProcess.Platform.defaultValue() === "darwin")(
+    "reports a loopback listener that was there before the server",
+    async () => {
+      const forward = NodeNet.createServer();
+      await new Promise<void>((resolve) => forward.listen(0, "127.0.0.1", resolve));
+      const { port } = forward.address() as NodeNet.AddressInfo;
+      const taken = Promise.withResolvers<{ readonly host: string; readonly port: number }>();
+      const server = HttpResponseErrorGuard.holdLoopbackOnWildcard(
+        NodeHttp.createServer(),
+        taken.resolve,
+      );
+      servers.push(server);
+      await new Promise<void>((resolve) => server.listen(port, "0.0.0.0", resolve));
+
+      await expect(taken.promise).resolves.toEqual({ host: "127.0.0.1", port });
+      await new Promise<void>((resolve) => forward.close(() => resolve()));
+    },
+  );
 });
 
 describe("rejectRequestsUntilServing", () => {

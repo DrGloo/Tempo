@@ -1,6 +1,7 @@
 // These guards run on the raw Node HTTP server before Effect handles requests.
 // @effect-diagnostics nodeBuiltinImport:off
 import type * as NodeHttp from "node:http";
+import * as NodeNet from "node:net";
 import type * as NodeStream from "node:stream";
 import type { DatabaseMigrationProgress, ServerStartupStatus } from "@drgloo/contracts";
 
@@ -43,6 +44,48 @@ export function keepIdleConnections<T extends NodeHttp.Server>(server: T): T {
       if (left === 0 && !server.listening) socket.end();
     });
   });
+  return server;
+}
+
+const loopbackHostsOfWildcard = (address: string): ReadonlyArray<string> => {
+  if (address === "0.0.0.0") return ["127.0.0.1"];
+  if (address === "::") return ["127.0.0.1", "::1"];
+  return [];
+};
+
+/**
+ * macOS lets another process (a Remote SSH port forward, say) bind loopback on a port held on a
+ * wildcard address, taking local agents' traffic; holding loopback too refuses that bind. Linux
+ * refuses it itself, so a failed hold means harm only on macOS, where callers pass `onLoopbackTaken`.
+ */
+export function holdLoopbackOnWildcard<T extends NodeHttp.Server>(
+  server: T,
+  onLoopbackTaken: (address: { readonly host: string; readonly port: number }) => void = () => {},
+): T {
+  const holders: Array<NodeNet.Server> = [];
+  server.once("listening", () => {
+    const address = server.address();
+    if (address === null || typeof address === "string") return;
+    for (const host of loopbackHostsOfWildcard(address.address)) {
+      const loopback = NodeNet.createServer((socket) => {
+        if (server.listening) server.emit("connection", socket);
+        else socket.destroy();
+      });
+      loopback.on("error", (error: NodeJS.ErrnoException) => {
+        if (error.code === "EADDRINUSE") {
+          onLoopbackTaken({ host, port: address.port });
+        }
+      });
+      loopback.listen({ host, port: address.port });
+      holders.push(loopback);
+    }
+  });
+  // Release loopback when closing starts, not once connections drain, so a restart can bind it.
+  const close = server.close.bind(server);
+  server.close = (callback) => {
+    for (const holder of holders.splice(0)) holder.close();
+    return close(callback);
+  };
   return server;
 }
 
