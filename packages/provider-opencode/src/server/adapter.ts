@@ -650,8 +650,46 @@ const OPENCODE_RESTRICTED_PERMISSIONS = [
   "doom_loop",
 ] as const;
 
+function lastMatchingAction(rules: PermissionRuleset, permission: string) {
+  return rules.findLast((rule) => rule.permission === "*" || rule.permission === permission)
+    ?.action;
+}
+
+// The plan agent writes its plan here in a project with version control.
+const OPENCODE_PLAN_FILE_PATTERN = ".opencode/plans/*.md";
+
+/**
+ * OpenCode checks session rules after the plan agent's own, so a mode's `* allow` or `edit allow`
+ * would undo Plan. Plan denies edits except the plan agent's own plan files, which keep the mode's
+ * edit decision, and asks before shell commands the mode would allow.
+ */
+function withPlanRules(rules: PermissionRuleset): PermissionRuleset {
+  const shellRule =
+    lastMatchingAction(rules, "bash") === "allow"
+      ? [{ permission: "bash", pattern: "*", action: "ask" as const }]
+      : [];
+  const modeEdit = lastMatchingAction(rules, "edit");
+  const planFileRule =
+    modeEdit === "allow" || modeEdit === "ask"
+      ? [{ permission: "edit", pattern: OPENCODE_PLAN_FILE_PATTERN, action: modeEdit }]
+      : [];
+  return [
+    ...rules,
+    ...shellRule,
+    { permission: "edit", pattern: "*", action: "deny" },
+    ...planFileRule,
+  ];
+}
+
 /** OpenCode has no OS sandbox; permission rules must enforce non-interactive policies too. */
 export function openCodePermissionRules(
+  runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy,
+): PermissionRuleset {
+  const rules = openCodeModePermissionRules(runtimePolicy);
+  return runtimePolicy.interactionMode === "plan" ? withPlanRules(rules) : rules;
+}
+
+function openCodeModePermissionRules(
   runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy,
 ): PermissionRuleset {
   const sandboxPolicy = recordValue(runtimePolicy, "sandboxPolicy");

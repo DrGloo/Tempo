@@ -5056,6 +5056,36 @@ describe("OpenCodeAdapterV2", () => {
       "allow",
     );
 
+    // regression: upstream #43428 session rules outrank the plan agent's own edit deny
+    const editAction = (rules: ReturnType<typeof openCodePermissionRules>, pattern: string) =>
+      rules.findLast(
+        (rule) =>
+          (rule.permission === "*" || rule.permission === "edit") &&
+          (rule.pattern === "*" || rule.pattern === pattern),
+      )?.action;
+    const planFullAccess = openCodePermissionRules(
+      runtimePolicy("full-access", { interactionMode: "plan" }),
+    );
+    assert.equal(editAction(planFullAccess, "src/app.ts"), "deny");
+    assert.equal(permissionAction(planFullAccess, "bash"), "ask");
+    assert.equal(permissionAction(planFullAccess, "external_directory"), "allow");
+    assert.equal(permissionAction(planFullAccess, "read"), "allow");
+    const planAutoAcceptEdits = openCodePermissionRules(
+      runtimePolicy("auto-accept-edits", { interactionMode: "plan" }),
+    );
+    assert.equal(editAction(planAutoAcceptEdits, "src/app.ts"), "deny");
+    assert.equal(permissionAction(planAutoAcceptEdits, "bash"), "ask");
+    // The plan agent can still write its own plan file, as the mode decides for edits.
+    const planFile = ".opencode/plans/*.md";
+    assert.equal(editAction(planFullAccess, planFile), "allow");
+    assert.equal(
+      editAction(
+        openCodePermissionRules(runtimePolicy("approval-required", { interactionMode: "plan" })),
+        planFile,
+      ),
+      "ask",
+    );
+
     const granularApproval = openCodePermissionRules(
       runtimePolicy("full-access", {
         approvalPolicy: { granular: { request_permissions: true } },

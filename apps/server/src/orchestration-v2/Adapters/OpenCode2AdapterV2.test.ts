@@ -333,6 +333,8 @@ const resumed = (
     readonly contextUsage?: OrchestrationV2ProviderThread["contextUsage"];
     readonly external?: boolean;
     readonly supervised?: boolean;
+    readonly agents?: typeof agentList;
+    readonly interactionMode?: "plan";
     readonly processExit?: Effect.Effect<void>;
     readonly beforeResponse?: (path: string) => Effect.Effect<void>;
     readonly borrowers?: { current: number };
@@ -365,7 +367,7 @@ const resumed = (
           ...(options?.supervised === true
             ? [
                 out("agent.list", "<any>"),
-                reply("agent.list", agentList),
+                reply("agent.list", options.agents ?? agentList),
                 out("session.update", { sessionID: SESSION, permissions: supervisedRules }),
                 reply("session.update", null),
               ]
@@ -406,7 +408,12 @@ const resumed = (
       },
       threadId,
       modelSelection: bigPickle,
-      runtimePolicy: policy(options?.supervised === true ? "approval-required" : "full-access"),
+      runtimePolicy: {
+        ...policy(options?.supervised === true ? "approval-required" : "full-access"),
+        ...(options?.interactionMode === undefined
+          ? {}
+          : { interactionMode: options.interactionMode }),
+      },
     });
     return { runtime, thread };
   });
@@ -1751,9 +1758,11 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
         ...tool,
         metadata: { sessionID: CHILD, status: "running" },
       }),
-      // The adapter writes a child's rules only when they changed.
+      // The adapter writes a child's rules only when they changed; its agent's denies need the agent list.
       ...(writesRules
         ? [
+            out("agent.list", "<any>"),
+            reply("agent.list", agentList),
             out("session.update", { sessionID: CHILD, permissions: "<any>" }),
             reply("session.update", null),
           ]
@@ -1979,6 +1988,8 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
           ...again,
           metadata: { sessionID: CHILD, status: "running" },
         }),
+        out("agent.list", "<any>"),
+        reply("agent.list", agentList),
         out("session.update", { sessionID: CHILD, permissions: "<any>" }),
         reply("session.update", null),
         // The child fails while the joined call is still the foreground one.
@@ -2023,6 +2034,93 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
         Again: { status: "completed", result: "CHILD_OK" },
       });
     }),
+  );
+
+  // regression: upstream #38100 a subagent's own agent denies were overridden by the mode's rules
+  const docsWriter = {
+    ...agentList,
+    data: [
+      ...agentList.data,
+      {
+        ...agentList.data[0]!,
+        id: "general",
+        name: "General",
+        mode: "subagent",
+        permissions: [
+          { action: "*", resource: "*", effect: "allow" },
+          { action: "edit", resource: "*", effect: "deny" },
+          { action: "edit", resource: "docs/*", effect: "allow" },
+        ],
+      },
+    ],
+  };
+  it.effect.each([
+    {
+      mode: "Full access",
+      supervised: false,
+      // Root Full access lists no agents, so the subagent's first rule write does.
+      listing: [out("agent.list", "<any>"), reply("agent.list", docsWriter)],
+      childRules: [
+        { action: "*", resource: "*", effect: "allow" },
+        { action: "edit", resource: "*", effect: "deny" },
+        { action: "edit", resource: "docs/*", effect: "allow" },
+        ...mcpRules,
+      ],
+    },
+    {
+      mode: "a supervised mode",
+      supervised: true,
+      listing: [],
+      childRules: [
+        ...supervisedRules.slice(0, 3),
+        { action: "edit", resource: "docs/*", effect: "allow" },
+        { action: "edit", resource: "*", effect: "deny" },
+        // The mode asks before edits, so the agent's own exception asks too.
+        { action: "edit", resource: "docs/*", effect: "ask" },
+        ...mcpRules,
+      ],
+    },
+  ])(
+    "keeps a subagent's own agent denies and their exceptions in its rules in $mode",
+    ({ supervised, listing, childRules }) =>
+      Effect.gen(function* () {
+        const again = { sessionID: SESSION, assistantMessageID: "msg_assistant", id: "call-again" };
+        const { runtime, thread } = yield* resumed(
+          [
+            ...launchedAndRunning,
+            event("session.tool.input.started", { ...again, name: "subagent" }),
+            event("session.tool.called", {
+              ...again,
+              name: "subagent",
+              input: {
+                description: "Again",
+                prompt: "also this",
+                sessionID: CHILD,
+                background: true,
+              },
+              executed: false,
+            }),
+            event("session.tool.progress", {
+              ...again,
+              metadata: { sessionID: CHILD, status: "running" },
+            }),
+            ...listing,
+            out("session.update", { sessionID: CHILD, permissions: childRules }),
+            reply("session.update", null),
+            returnedRunning(again.id),
+            event("session.execution.succeeded", { sessionID: SESSION }),
+            event("session.execution.succeeded", { sessionID: CHILD }),
+            childReport("msg_report", "CHILD_OK"),
+          ],
+          { supervised, agents: docsWriter },
+        );
+        const watch = yield* watchCalls(runtime, thread);
+        yield* runtime.startTurn({
+          ...withLineage(thread),
+          runtimePolicy: policy(supervised ? "approval-required" : "full-access"),
+        });
+        yield* watch.until(() => watch.calls.get("Again")?.status === "completed");
+      }),
   );
 
   it.effect("keeps a call to a finished subagent for its own run's report", () =>
@@ -2448,8 +2546,7 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
         // One reader: the runtime's event queue hands each event to only one taker.
         const launchSeen = yield* Deferred.make<void>();
         const marked = yield* Deferred.make<boolean | undefined>();
-        const settled =
-          yield* Deferred.make<import("@drgloo/contracts").OrchestrationV2TurnItem>();
+        const settled = yield* Deferred.make<import("@drgloo/contracts").OrchestrationV2TurnItem>();
         yield* runtime.events.pipe(
           Stream.tap((e) =>
             e.type === "turn_item.updated" &&
@@ -2529,6 +2626,8 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
             ...toolOf(SESSION, "call-other"),
             metadata: { sessionID: OTHER, status: "running" },
           }),
+          out("agent.list", "<any>"),
+          reply("agent.list", agentList),
           event("session.tool.success", {
             ...toolOf(SESSION, "call-other"),
             content: [{ type: "text", text: "OTHER_OK" }],
@@ -2915,6 +3014,8 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
         [
           ...backgroundLaunch(CHILD),
           event("session.execution.succeeded", { sessionID: SESSION }),
+          out("agent.list", "<any>"),
+          reply("agent.list", agentList),
           out("session.update", { sessionID: CHILD, permissions: tempoRules }),
           reply("session.update", null),
           out("session.prompt", { sessionID: SESSION, text: "<any>" }),
@@ -3416,6 +3517,64 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
     }),
   );
 
+  // regression: upstream #43428 Plan in Full access let shell commands write
+  it.effect("asks before shell in a Plan turn in Full access and keeps its session grants", () =>
+    Effect.gen(function* () {
+      const planRules = (
+        paths: ReadonlyArray<unknown>,
+        grants: ReadonlyArray<unknown> = [],
+      ): ReadonlyArray<ProviderReplayEntry> => [
+        out("session.update", {
+          sessionID: SESSION,
+          permissions: [
+            { action: "*", resource: "*", effect: "allow" },
+            { action: "shell", resource: "*", effect: "ask" },
+            ...grants,
+            { action: "edit", resource: "*", effect: "deny" },
+            ...paths,
+            ...mcpRules,
+          ],
+        }),
+        reply("session.update", null),
+      ];
+      const { runtime, thread } = yield* resumed(
+        [
+          out("agent.list", "<any>"),
+          reply("agent.list", agentList),
+          ...planRules(buildPaths),
+          out("session.switchAgent", { sessionID: SESSION, agent: "<any>" }),
+          reply("session.switchAgent", null),
+          // The plan agent is not listed here, so the rewrite carries only the mode's own rules.
+          ...planRules([]),
+          out("session.prompt", { sessionID: SESSION, id: "<any>", text: "<any>" }),
+          promptAccepted,
+          shellAskEvent,
+          ...planRules([], [{ action: "shell", resource: "echo *", effect: "allow" }]),
+          out("permission.reply", {
+            sessionID: SESSION,
+            requestID: shellAsk.data.id,
+            decision: "once",
+          }),
+          reply("permission.reply", null),
+          event("session.execution.succeeded", { sessionID: SESSION }),
+        ],
+        { interactionMode: "plan" },
+      );
+      const requested = yield* requestOf(runtime).pipe(Effect.forkScoped);
+      const terminal = yield* terminalOf(runtime).pipe(Effect.forkScoped);
+      yield* runtime.startTurn({
+        ...turnInput(thread),
+        runtimePolicy: { ...policy(), interactionMode: "plan" },
+      });
+      const request = yield* Fiber.join(requested);
+      yield* runtime.respondToRuntimeRequest({
+        requestId: request!.id,
+        decision: "acceptForSession",
+      });
+      assert.equal((yield* Fiber.join(terminal))?.status, "completed");
+    }),
+  );
+
   it.effect("reads the agents again while a fresh server still lists none", () =>
     Effect.gen(function* () {
       // OpenCode 2.0.18 briefly returns no agents on startup; using that response drops agent paths.
@@ -3816,6 +3975,39 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
     }).pipe(Effect.scoped),
   );
 
+  // regression: upstream #44130 an answer and Stop queued behind a command waiting on its question
+  it.effect("returns from a plugin command that waits on its own question", () =>
+    Effect.gen(function* () {
+      // A plugin command that prompts and waits holds the session.command reply until its question is answered.
+      const { runtime, thread } = yield* resumed([
+        out("command.list", "<any>"),
+        reply("command.list", { location: { directory: WORK }, data: [{ name: "askwait" }] }),
+        out("message.list", { sessionID: SESSION, order: "desc", limit: "1" }),
+        reply("message.list", { data: [], cursor: {} }),
+        out("session.command", { sessionID: SESSION, name: "askwait", text: "" }),
+        event("session.execution.started", { sessionID: SESSION }),
+        event("form.created", { form: colorForm }),
+      ]);
+      const requested = yield* requestOf(runtime).pipe(Effect.forkScoped);
+      const started = yield* runtime
+        .startTurn({
+          ...turnInput(thread),
+          message: { ...turnInput(thread).message, text: "/askwait" },
+        })
+        .pipe(Effect.forkScoped);
+      assert.isDefined(yield* Fiber.join(requested));
+      const returned = yield* Fiber.join(started).pipe(
+        Effect.timeoutOption("10 seconds"),
+        Effect.forkScoped,
+      );
+      yield* TestClock.adjust("10 seconds");
+      assert.isTrue(
+        Option.isSome(yield* Fiber.join(returned)),
+        "startTurn must return once the command is admitted, or the answer queues behind it",
+      );
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("ends a command from execution events that arrive after its reply", () =>
     Effect.gen(function* () {
       const offers: Array<ProviderContinuationRequests.ProviderContinuationRequest> = [];
@@ -3963,6 +4155,37 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
       for (let attempt = 0; attempt < 8; attempt++) yield* TestClock.adjust("15 seconds");
       assert.equal((yield* Fiber.join(terminal))?.status, "completed");
       assert.equal(subscriptions, 7);
+    }),
+  );
+
+  // regression: upstream #25751 a defect while reconnecting left the session wedged
+  it.effect("fails the session when reconnecting dies with a defect", () =>
+    Effect.gen(function* () {
+      let subscriptions = 0;
+      const { runtime, thread } = yield* resumed(
+        [
+          out("session.prompt", { sessionID: SESSION, id: PROMPT_ID, text: "<any>" }),
+          promptAccepted,
+          { type: "runtime_exit", status: "success" },
+          out("event.subscribe"),
+        ],
+        {
+          beforeResponse: (path) =>
+            path === "/api/event"
+              ? Effect.suspend(() => {
+                  subscriptions += 1;
+                  return subscriptions >= 2
+                    ? Effect.die(new RangeError("Maximum call stack size exceeded"))
+                    : Effect.void;
+                })
+              : Effect.void,
+        },
+      );
+      const terminal = yield* terminalOf(runtime).pipe(Effect.forkScoped);
+      yield* runtime.startTurn(turnInput(thread));
+      const ended = yield* Fiber.join(terminal);
+      assert.equal(ended?.status, "failed");
+      assert.equal(subscriptions, 2);
     }),
   );
 
