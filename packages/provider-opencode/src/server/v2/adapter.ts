@@ -45,6 +45,7 @@ import {
   type RuntimeRequestId,
 } from "@drgloo/contracts";
 import type * as Cause from "effect/Cause";
+import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Digest from "effect/crypto/Digest";
@@ -478,6 +479,9 @@ const askingModeRules = (policy: RulesPolicy): ReadonlyArray<Rule> => [
     })),
 ];
 
+const modeRules = (policy: RulesPolicy) =>
+  policy.runtimeMode === "full-access" ? fullAccessRules(policy) : askingModeRules(policy);
+
 const isUnrestrictedFullAccess = (policy: RulesPolicy) =>
   policy.runtimeMode === "full-access" && policy.interactionMode !== "plan";
 
@@ -485,13 +489,15 @@ const sessionRules = (
   policy: RulesPolicy,
   paths: ReadonlyArray<Rule>,
   grants: ReadonlyArray<Rule>,
+  subagentDenies: ReadonlyArray<Rule>,
   mcpServerName: string | null,
 ): ReadonlyArray<Rule> => [
-  ...(policy.runtimeMode === "full-access" ? fullAccessRules(policy) : askingModeRules(policy)),
+  ...modeRules(policy),
   ...grants,
   // Plan edits are re-allowed only for plan paths; free-tier sessions refuse denied shell/read.
   ...(policy.interactionMode === "plan" ? [rule("edit", "deny")] : []),
   ...paths,
+  ...subagentDenies,
   ...mcpRules(mcpServerName),
 ];
 
@@ -581,6 +587,54 @@ const formGone = {
   FormAlreadySettledError: () => Effect.void,
   SessionNotFoundError: () => Effect.void,
 };
+
+const WRITE_ACTIONS = ["edit", "shell"] as const;
+
+const ruleAppliesTo = (entry: Rule, action: string) =>
+  entry.action === action || entry.action === "*";
+
+// A catch-all deny stands for each write action; other denies for their own action.
+const deniedActions = (rules: ReadonlyArray<Rule>) => [
+  ...new Set(
+    rules.flatMap((entry): ReadonlyArray<string> => {
+      if (entry.effect !== "deny") return [];
+      return entry.action === "*" ? WRITE_ACTIONS : [entry.action];
+    }),
+  ),
+];
+
+// An agent's exception to its own deny may not loosen the mode: an allow stays one only where
+// the mode itself lets the action run, and Plan's edit deny admits none.
+const exceptionEffect = (
+  policy: RulesPolicy,
+  action: string,
+  effect: Rule["effect"],
+): Rule["effect"] | undefined => {
+  if (effect === "deny") return "deny";
+  if (policy.interactionMode === "plan" && action === "edit") return undefined;
+  if (effect === "ask") return "ask";
+  const modeDecision = modeRules(policy).findLast(
+    (entry) => entry.resource === "*" && ruleAppliesTo(entry, action),
+  );
+  return modeDecision === undefined || modeDecision.effect === "allow" ? "allow" : "ask";
+};
+
+// OpenCode checks session rules after the agent's own, so a subagent's denies must be repeated
+// after the mode's rules to hold. Each denied action repeats the agent's rules for it from its
+// first deny on, so the agent's narrower exceptions survive without loosening the mode.
+const subagentDenies = (policy: RulesPolicy, rules: ReadonlyArray<Rule>): ReadonlyArray<Rule> =>
+  deniedActions(rules).flatMap((action) => {
+    const firstDeny = rules.findIndex(
+      (entry) => entry.effect === "deny" && ruleAppliesTo(entry, action),
+    );
+    return rules
+      .slice(firstDeny)
+      .filter((entry) => ruleAppliesTo(entry, action))
+      .flatMap((entry): ReadonlyArray<Rule> => {
+        const effect = exceptionEffect(policy, action, entry.effect);
+        return effect === undefined ? [] : [{ action, resource: entry.resource, effect }];
+      });
+  });
 
 const agentPaths = (rules: ReadonlyArray<Rule>) =>
   rules.filter(
@@ -715,6 +769,9 @@ class OpenCode2ServerExitedError extends Schema.TaggedError<OpenCode2ServerExite
 const LOST_BACKGROUND =
   "Tempo lost its connection to OpenCode while this subagent ran, so its result is not shown.";
 const INVENTORY_TIMEOUT = "5 seconds";
+// A failed agent list is not retried for this long, so every subagent rule write does not wait
+// out another listing while it is broken; those writes skip the agents' rules meanwhile.
+const AGENT_LIST_RETRY_AFTER = Duration.seconds(30);
 const MCP_TOOL_RELOAD_SETTLE = "250 millis";
 const ACTIVE_CHECK_TIMEOUT = "5 seconds";
 // Other failures may still have admitted the prompt.
@@ -4144,36 +4201,47 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
     yield* readModels(session.cwd);
 
     const agentRules = new Map<string, ReadonlyMap<string, ReadonlyArray<Rule>>>();
+    const agentListFailedAt = new Map<string, number>();
+    const agentRulesIn = Effect.fnUntraced(function* (directory: string) {
+      const cached = agentRules.get(directory);
+      if (cached !== undefined) return cached;
+      const now = yield* Clock.currentTimeMillis;
+      const failedAt = agentListFailedAt.get(directory);
+      if (failedAt !== undefined && now - failedAt < Duration.toMillis(AGENT_LIST_RETRY_AFTER)) {
+        return new Map<string, ReadonlyArray<Rule>>();
+      }
+      // A fresh server lists no agents for its first moments, like its models.
+      const listed = yield* client.agent.list({ location: { directory } }).pipe(
+        Effect.repeat({
+          until: (list) => list.data.length > 0,
+          schedule: Schedule.spaced("250 millis"),
+        }),
+        Effect.timeout("5 seconds"),
+        Effect.tapCause((cause) =>
+          Effect.logWarning(
+            "Could not list OpenCode agents; their path and deny rules are skipped.",
+            cause,
+          ).pipe(Effect.annotateLogs({ errorTag: causeErrorTag(cause) })),
+        ),
+        Effect.option,
+      );
+      if (listed._tag === "None") {
+        agentListFailedAt.set(directory, yield* Clock.currentTimeMillis);
+        return new Map<string, ReadonlyArray<Rule>>();
+      }
+      agentListFailedAt.delete(directory);
+      const known = new Map(listed.value.data.map((agent) => [agent.id, agent.permissions]));
+      agentRules.set(directory, known);
+      return known;
+    });
     const pathsFor = Effect.fnUntraced(function* (
       directory: string,
       agents: ReadonlyArray<string>,
     ) {
-      let known = agentRules.get(directory);
-      if (known === undefined) {
-        // A fresh server lists no agents for its first moments, like its models.
-        const listed = yield* client.agent.list({ location: { directory } }).pipe(
-          Effect.repeat({
-            until: (list) => list.data.length > 0,
-            schedule: Schedule.spaced("250 millis"),
-          }),
-          Effect.timeout("5 seconds"),
-          Effect.tapCause((cause) =>
-            Effect.logWarning(
-              "Could not list OpenCode agents; their path rules are skipped.",
-              cause,
-            ).pipe(Effect.annotateLogs({ errorTag: causeErrorTag(cause) })),
-          ),
-          Effect.option,
-        );
-        if (listed._tag === "None") return [];
-        known = new Map(
-          listed.value.data.map((agent) => [agent.id, agentPaths(agent.permissions)]),
-        );
-        agentRules.set(directory, known);
-      }
+      const known = yield* agentRulesIn(directory);
       const paths = new Map<string, Rule>();
       for (const agent of agents) {
-        for (const entry of known.get(agent) ?? []) {
+        for (const entry of agentPaths(known.get(agent) ?? [])) {
           paths.set(`${entry.action}\u0000${entry.resource}`, entry);
         }
       }
@@ -4181,7 +4249,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
     });
 
     const rulesFor = Effect.fnUntraced(function* (
-      thread: Pick<ThreadState, "directory" | "agent" | "grants">,
+      thread: Pick<ThreadState, "directory" | "agent" | "grants" | "subagent">,
       policy: RulesPolicy,
       appThreadId: string | null,
     ) {
@@ -4189,10 +4257,15 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       const paths = isUnrestrictedFullAccess(policy)
         ? []
         : yield* pathsFor(thread.directory, plan ? [thread.agent, "plan"] : [thread.agent]);
+      const denies =
+        thread.subagent === undefined
+          ? []
+          : subagentDenies(policy, (yield* agentRulesIn(thread.directory)).get(thread.agent) ?? []);
       return sessionRules(
         policy,
         paths,
         isUnrestrictedFullAccess(policy) ? [] : thread.grants,
+        denies,
         appThreadId === null ? null : yield* mcpServerNameFor(appThreadId),
       );
     });
@@ -4958,7 +5031,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           const directory = threadInput.runtimePolicy.cwd ?? host.paths.cwd;
           const policy = threadInput.runtimePolicy;
           const permissions = yield* rulesFor(
-            { directory, agent: "build", grants: [] },
+            { directory, agent: "build", grants: [], subagent: undefined },
             policy,
             threadInput.threadId,
           );
