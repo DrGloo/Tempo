@@ -1152,17 +1152,14 @@ describe("CodexAdapterV2 process exit", () => {
     ),
   );
 
-  it.effect("counts the app-server as a running agent until its session closes", () => {
-    let runningAgents = 0;
-    const factoryLayer = CodexAdapterV2.layerAppServerClientFactory.pipe(
+  const makeAppServerClientFactoryLayer = (input: {
+    readonly trackAgent?: () => () => void;
+    readonly onSpawn?: (command: ChildProcess.Command) => void;
+  }) =>
+    CodexAdapterV2.layerAppServerClientFactory.pipe(
       Layer.provide(
         Layer.mock(PortScanner.PortDiscovery)({
-          trackAgent: () => {
-            runningAgents += 1;
-            return () => {
-              runningAgents -= 1;
-            };
-          },
+          trackAgent: input.trackAgent ?? (() => () => undefined),
         }),
       ),
       Layer.provide(
@@ -1174,8 +1171,9 @@ describe("CodexAdapterV2 process exit", () => {
       Layer.provide(
         Layer.succeed(
           ChildProcessSpawner.ChildProcessSpawner,
-          ChildProcessSpawner.make(() =>
-            Effect.succeed(
+          ChildProcessSpawner.make((command) => {
+            input.onSpawn?.(command);
+            return Effect.succeed(
               ChildProcessSpawner.makeHandle({
                 pid: ChildProcessSpawner.ProcessId(999_999_999),
                 exitCode: Effect.never,
@@ -1189,27 +1187,58 @@ describe("CodexAdapterV2 process exit", () => {
                 getInputFd: () => Sink.drain,
                 getOutputFd: () => Stream.empty,
               }),
-            ),
-          ),
+            );
+          }),
         ),
       ),
+      Layer.provide(NodeServices.layer),
     );
-    return Effect.gen(function* () {
+
+  const openAppServerClient = (environment: NodeJS.ProcessEnv) =>
+    Effect.gen(function* () {
       const factory = yield* CodexAdapterV2.CodexAppServerClientFactory;
+      return yield* factory.open({
+        instanceId: CodexAdapterV2.CODEX_DEFAULT_INSTANCE_ID,
+        threadId: ThreadId.make("thread-codex-agent"),
+        providerSessionId: ProviderSessionId.make("session-codex-agent"),
+        runtimePolicy: CODEX_TEST_RUNTIME_POLICY,
+        settings: DEFAULT_CODEX_SETTINGS,
+        environment,
+      });
+    });
+
+  it.effect("counts the app-server as a running agent until its session closes", () => {
+    let runningAgents = 0;
+    const factoryLayer = makeAppServerClientFactoryLayer({
+      trackAgent: () => {
+        runningAgents += 1;
+        return () => {
+          runningAgents -= 1;
+        };
+      },
+    });
+    return Effect.gen(function* () {
       yield* Effect.scoped(
-        factory
-          .open({
-            instanceId: CodexAdapterV2.CODEX_DEFAULT_INSTANCE_ID,
-            threadId: ThreadId.make("thread-codex-agent"),
-            providerSessionId: ProviderSessionId.make("session-codex-agent"),
-            runtimePolicy: CODEX_TEST_RUNTIME_POLICY,
-            settings: DEFAULT_CODEX_SETTINGS,
-            environment: {},
-          })
-          .pipe(Effect.tap(() => Effect.sync(() => assert.equal(runningAgents, 1)))),
+        openAppServerClient({}).pipe(
+          Effect.tap(() => Effect.sync(() => assert.equal(runningAgents, 1))),
+        ),
       );
       assert.equal(runningAgents, 0);
     }).pipe(Effect.provide(factoryLayer));
+  });
+
+  it.effect("lets the app-server reach Tempo's loopback MCP endpoint past an HTTP proxy", () => {
+    const spawnedNoProxy: Array<unknown> = [];
+    const factoryLayer = makeAppServerClientFactoryLayer({
+      onSpawn: (command) => {
+        if (command._tag === "StandardCommand") spawnedNoProxy.push(command.options.env?.NO_PROXY);
+      },
+    });
+    return Effect.gen(function* () {
+      yield* Effect.scoped(openAppServerClient({ HTTPS_PROXY: "http://proxy.example:8080" }));
+      const noProxy = typeof spawnedNoProxy[0] === "string" ? spawnedNoProxy[0].split(",") : [];
+      assert.includeMembers(noProxy, ["127.0.0.1", "localhost", "::1"]);
+    }).pipe(Effect.provide(factoryLayer), Effect.provideService(HostProcess.Platform, "linux"));
   });
 });
 

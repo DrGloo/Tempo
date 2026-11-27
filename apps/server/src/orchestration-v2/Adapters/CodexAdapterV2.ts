@@ -134,6 +134,7 @@ import {
 } from "../../provider/EventNdjsonLogger.ts";
 import * as ProviderEventLoggers from "@drgloo/provider-core/server/ProviderEventLoggers";
 import { codexAppServerArgs, resolveCodexLaunchArgs } from "../../provider/codexLaunchArgs.ts";
+import { codexLoopbackProxyBypass } from "../../provider/codexLoopbackProxy.ts";
 import { mergeProviderInstanceEnvironment } from "@drgloo/provider-core/server/instanceEnvironment";
 import * as McpProviderSession from "@drgloo/provider-core/server/mcpSession";
 import * as McpProviderSessions from "@drgloo/provider-core/server/McpProviderSessions";
@@ -2004,12 +2005,16 @@ export const layerAppServerClientFactory: Layer.Layer<
   CodexAppServerClientFactory,
   never,
   | ChildProcessSpawner.ChildProcessSpawner
+  | FileSystem.FileSystem
+  | Path.Path
   | PortScanner.PortDiscovery
   | ProviderEventLoggers.ProviderEventLoggers
 > = Layer.effect(
   CodexAppServerClientFactory,
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
     const { native: nativeEventLogger } = yield* ProviderEventLoggers.ProviderEventLoggers;
     const agentScope = yield* AgentScope;
     const portDiscovery = yield* PortScanner.PortDiscovery;
@@ -2017,14 +2022,28 @@ export const layerAppServerClientFactory: Layer.Layer<
     return CodexAppServerClientFactory.of({
       open: Effect.fn("CodexAdapterV2.open")(function* (input) {
         const scope = yield* Scope.Scope;
+        const homeDirectory = yield* HostProcess.HomeDirectory;
+        const codexHome = expandHomePath(
+          input.settings.homePath || input.environment.CODEX_HOME || "~/.codex",
+          homeDirectory,
+        );
+        const userConfigToml = yield* fileSystem
+          .readFileString(path.join(codexHome, "config.toml"))
+          .pipe(Effect.orElseSucceed(() => ""));
+        const proxyBypass = codexLoopbackProxyBypass({
+          environment: input.environment,
+          platform: yield* HostProcess.Platform,
+          userConfigToml,
+        });
         const environment = {
-          ...codexAppServerEnvironment(input.environment),
+          ...codexAppServerEnvironment(proxyBypass.environment),
           ...(input.settings.homePath ? { CODEX_HOME: input.settings.homePath } : {}),
         };
         const command = yield* makeCodexAppServerSpawnCommand({
           command: input.settings.binaryPath || "codex",
           args: codexAppServerArgs(
             resolveCodexLaunchArgs(input.settings.launchArgs, input.environment),
+            proxyBypass.configArgs,
           ),
           env: environment,
           threadId: input.threadId,
