@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import {
+  projectComposerContextForProvider,
+  toComposerContextId,
+} from "@drgloo/shared/composerContextReferences";
+
 import { planClaudeSkillDispatch, type ClaudeSkillTarget } from "./ClaudeSkillDispatch.ts";
 
 const skillPath = (name: string) => `/home/me/.claude/skills/${name}/SKILL.md`;
@@ -14,6 +19,30 @@ describe("planClaudeSkillDispatch", () => {
   it("leaves a prompt without a known skill untouched", () => {
     expect(planClaudeSkillDispatch("fix the build", SKILLS)).toBeUndefined();
     expect(planClaudeSkillDispatch("echo $HOME then $unknown", SKILLS)).toBeUndefined();
+  });
+
+  it("leaves skill mentions in attached context as data", () => {
+    const projected = projectComposerContextForProvider({
+      text: "Explain [Terminal $review](tempo-context://v1/terminal/ctx_t)",
+      records: [
+        {
+          version: 1,
+          contextId: toComposerContextId("ctx_t"),
+          kind: "terminal",
+          label: "Terminal $review",
+          terminalId: "term-1",
+          terminalLabel: "Terminal 1",
+          lineStart: 1,
+          lineEnd: 1,
+          text: "$implement",
+        },
+      ],
+    });
+    expect(projected).toContain("$implement");
+    expect(planClaudeSkillDispatch(projected, SKILLS)).toBeUndefined();
+    expect(planClaudeSkillDispatch(`$review ${projected}`, SKILLS)?.commandText).toMatch(
+      /^\/review Explain/,
+    );
   });
 
   it("keeps the whole request ahead of a mid-prompt slash command", () => {

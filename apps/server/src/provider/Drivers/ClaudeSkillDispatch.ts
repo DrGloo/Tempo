@@ -1,4 +1,5 @@
 import type { ServerProviderSkill } from "@drgloo/contracts";
+import { composerContextProviderDataSpans } from "@drgloo/shared/composerContextReferences";
 
 /**
  * Claude expands one skill per message only when `/name` starts the text block.
@@ -25,11 +26,15 @@ export function planClaudeSkillDispatch(
   /** Mentions before this offset, such as inline handoff history, stay plain text. */
   mentionsFrom = 0,
 ): ClaudeSkillDispatch | undefined {
+  // Attached context, such as a terminal selection, is data the user did not type as a request.
+  const attachedContext = composerContextProviderDataSpans(prompt);
+  const isInAttachedContext = (offset: number) =>
+    attachedContext.some((span) => offset >= span.start && offset < span.end);
   const mentions = [...prompt.matchAll(SKILL_MENTION_PATTERN)].flatMap((match) => {
     const name = match[2] ?? "";
     const skill = skills.get(name);
     const start = (match.index ?? 0) + (match[1]?.length ?? 0);
-    if (!skill || start < mentionsFrom) return [];
+    if (!skill || start < mentionsFrom || isInAttachedContext(start)) return [];
     return [{ name, skill, start, end: (match.index ?? 0) + match[0].length }];
   });
   const last = mentions.at(-1);
