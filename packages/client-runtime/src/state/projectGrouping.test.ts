@@ -352,6 +352,41 @@ describe("buildProjectGroups", () => {
     expect(label(renamed)).toBe("tempo");
   });
 
+  it("labels a renamed group by its rename after a checkout with a folder title joins it", () => {
+    const checkout = (id: string, root: string, overrides: Partial<EnvironmentProject> = {}) =>
+      makeProject(id, root, {
+        title: "tempo",
+        repositoryIdentity: { ...repositoryIdentity, rootPath: root },
+        ...overrides,
+      });
+    const renamed = checkout("renamed", "/work/tempo", { title: "Tempo", hasCustomTitle: true });
+    const joined = checkout("joined", "/remote/tempo", {
+      environmentId: EnvironmentId.make("remote"),
+    });
+    const renamedSubfolder = makeProject("web", "/remote/tempo/apps/web", {
+      title: "Web",
+      hasCustomTitle: true,
+      repositoryIdentity: { ...repositoryIdentity, rootPath: "/remote/tempo" },
+    });
+
+    const label = (projects: ReadonlyArray<EnvironmentProject>) =>
+      buildProjectGroups({ projects, settings: settings("repository") })[0]?.label;
+    expect(label([renamed, joined])).toBe("Tempo");
+    expect(label([joined, renamedSubfolder])).toBe("Tempo");
+    // An older server may not send the repository root; like grouping, read that as the root.
+    expect(label([{ ...renamed, repositoryIdentity }, joined])).toBe("Tempo");
+
+    const joinedSubfolder = makeProject("web", "/work/tempo/apps/web", {
+      title: "web",
+      repositoryIdentity: { ...repositoryIdentity, rootPath: "/work/tempo" },
+    });
+    const folderGroupLabel = buildProjectGroups({
+      projects: [renamedSubfolder, joinedSubfolder],
+      settings: settings("repository_path"),
+    })[0]?.label;
+    expect(folderGroupLabel).toBe("Web");
+  });
+
   it("labels a group by its repository when clones disagree on its casing", () => {
     // A subfolder project, its repository root, and a clone whose remote URL is
     // lowercased: no shared title or display name, but one repository.
