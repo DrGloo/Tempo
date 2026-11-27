@@ -2448,8 +2448,7 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
         // One reader: the runtime's event queue hands each event to only one taker.
         const launchSeen = yield* Deferred.make<void>();
         const marked = yield* Deferred.make<boolean | undefined>();
-        const settled =
-          yield* Deferred.make<import("@drgloo/contracts").OrchestrationV2TurnItem>();
+        const settled = yield* Deferred.make<import("@drgloo/contracts").OrchestrationV2TurnItem>();
         yield* runtime.events.pipe(
           Stream.tap((e) =>
             e.type === "turn_item.updated" &&
@@ -3963,6 +3962,37 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
       for (let attempt = 0; attempt < 8; attempt++) yield* TestClock.adjust("15 seconds");
       assert.equal((yield* Fiber.join(terminal))?.status, "completed");
       assert.equal(subscriptions, 7);
+    }),
+  );
+
+  // regression: upstream #25751 a defect while reconnecting left the session wedged
+  it.effect("fails the session when reconnecting dies with a defect", () =>
+    Effect.gen(function* () {
+      let subscriptions = 0;
+      const { runtime, thread } = yield* resumed(
+        [
+          out("session.prompt", { sessionID: SESSION, id: PROMPT_ID, text: "<any>" }),
+          promptAccepted,
+          { type: "runtime_exit", status: "success" },
+          out("event.subscribe"),
+        ],
+        {
+          beforeResponse: (path) =>
+            path === "/api/event"
+              ? Effect.suspend(() => {
+                  subscriptions += 1;
+                  return subscriptions >= 2
+                    ? Effect.die(new RangeError("Maximum call stack size exceeded"))
+                    : Effect.void;
+                })
+              : Effect.void,
+        },
+      );
+      const terminal = yield* terminalOf(runtime).pipe(Effect.forkScoped);
+      yield* runtime.startTurn(turnInput(thread));
+      const ended = yield* Fiber.join(terminal);
+      assert.equal(ended?.status, "failed");
+      assert.equal(subscriptions, 2);
     }),
   );
 
