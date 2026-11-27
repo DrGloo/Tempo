@@ -3,16 +3,23 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
   ChatAttachmentId,
+  CheckpointId,
+  CheckpointRef,
+  CheckpointScopeId,
   CommandId,
   EventId,
   GuestShareId,
   type GuestStreamEvent,
   MessageId,
+  NodeId,
+  type OrchestrationV2DomainEvent,
   type OrchestrationV2ThreadHistoryPage,
   type OrchestrationV2TurnItem,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
+  ProviderSessionId,
+  ProviderThreadId,
   RunId,
   ThreadId,
   TurnItemId,
@@ -454,6 +461,214 @@ const writeItem = (
     return TurnItemId.make(id);
   });
 
+it.effect("sends the guest no owner paths, branches, checkpoint files or subagent records", () =>
+  Effect.gen(function* () {
+    const worktreePath = "/Users/owner/code/secret-worktree";
+    const branch = "owner/secret-branch";
+    const changedFile = "src/secret-changed-file.ts";
+    const subagentPrompt = "Owner-only subagent prompt";
+    const subagentResult = "Owner-only subagent result";
+    const backgroundCommand = "deploy --token owner-only-token";
+    const driver = ProviderDriverKind.make("codex");
+    const { orchestrator, guestShares, credential } = yield* shareThread;
+    const { token: session } = yield* guestShares.redeem({ credential, name: "Sam" });
+    const eventSink = yield* EventSink.EventSinkV2;
+    const now = yield* DateTime.now;
+    const ownerEvent = (
+      id: string,
+      event: Pick<OrchestrationV2DomainEvent, "type" | "payload">,
+    ): OrchestrationV2DomainEvent =>
+      ({
+        id: EventId.make(id),
+        threadId,
+        driver,
+        providerInstanceId: instanceId,
+        occurredAt: now,
+        ...event,
+      }) as OrchestrationV2DomainEvent;
+    const providerSession = (type: "provider-session.attached" | "provider-session.updated") =>
+      ownerEvent(`event:${type}`, {
+        type,
+        payload: {
+          id: ProviderSessionId.make("session:owner"),
+          driver,
+          providerInstanceId: instanceId,
+          // Live, so the windowed snapshot includes it.
+          status: "running",
+          cwd: worktreePath,
+          model: null,
+          capabilities: CodexProviderCapabilitiesV2,
+          extensionStatuses: [],
+          createdAt: now,
+          updatedAt: now,
+          lastError: null,
+        },
+      });
+    const cursorThread = (id: string) =>
+      ownerEvent(`event:${id}`, {
+        type: "provider-thread.updated",
+        payload: {
+          id: ProviderThreadId.make("provider-thread:owner"),
+          driver: ProviderDriverKind.make("cursor"),
+          providerInstanceId: ProviderInstanceId.make("cursor"),
+          providerSessionId: null,
+          appThreadId: threadId,
+          ownerNodeId: null,
+          nativeThreadRef: null,
+          nativeConversationHeadRef: null,
+          // Active, so the windowed snapshot includes it.
+          status: "active",
+          firstRunOrdinal: null,
+          lastRunOrdinal: null,
+          handoffIds: [],
+          forkedFrom: null,
+          pendingBackgroundTasks: [
+            { kind: "command", taskId: "task:owner", command: backgroundCommand },
+          ],
+          contextUsage: null,
+          nativeMetadata: { cursorStoreCwd: worktreePath, title: "Cursor chat" },
+          goal: null,
+          createdAt: now,
+          updatedAt: now,
+        },
+      });
+    const runId = yield* ownerRun;
+    const [ownerRunRecord] = (yield* orchestrator.getThreadSnapshotWindow(threadId, {
+      rowLimit: 10,
+    })).projection.runs;
+    if (ownerRunRecord === undefined) return assert.fail("Expected the owner's run.");
+    const preparedRun = (id: string) =>
+      ownerEvent(`event:${id}`, {
+        type: "run.updated",
+        payload: {
+          ...ownerRunRecord,
+          workspacePreparation: { type: "existing_worktree", worktreePath, branch },
+        },
+      });
+    const subagent = (id: string) =>
+      ownerEvent(`event:${id}`, {
+        type: "subagent.updated",
+        payload: {
+          id: NodeId.make(id),
+          threadId,
+          runId,
+          parentNodeId: NodeId.make("node:owner"),
+          origin: "provider_native",
+          createdBy: "agent",
+          driver,
+          providerInstanceId: instanceId,
+          providerThreadId: null,
+          childThreadId: null,
+          nativeTaskRef: null,
+          prompt: subagentPrompt,
+          title: "review",
+          model: null,
+          status: "running",
+          result: subagentResult,
+          startedAt: now,
+          completedAt: null,
+          updatedAt: now,
+        },
+      });
+    const checkpointCaptured = (id: string, ordinalWithinScope: number) =>
+      ownerEvent(`event:${id}`, {
+        type: "checkpoint.captured",
+        payload: {
+          id: CheckpointId.make(id),
+          threadId,
+          scopeId: CheckpointScopeId.make("scope:owner"),
+          runId,
+          nodeId: NodeId.make("node:owner"),
+          parentCheckpointId: null,
+          ordinalWithinScope,
+          appRunOrdinal: null,
+          ref: CheckpointRef.make(`refs/tempo/${id}`),
+          status: "ready",
+          files: [{ path: changedFile, kind: "modified", additions: 1, deletions: 0 }],
+          capturedAt: now,
+        },
+      });
+
+    // Before the guest connects, so the opening snapshot carries them.
+    yield* orchestrator.dispatch({
+      type: "thread.metadata.update",
+      commandId: CommandId.make("owner-worktree"),
+      threadId,
+      branch,
+      worktreePath,
+    });
+    yield* eventSink.write({
+      events: [
+        providerSession("provider-session.attached"),
+        cursorThread("provider-thread:before"),
+        preparedRun("run:before"),
+        subagent("subagent:before"),
+        checkpointCaptured("checkpoint:before", 0),
+      ],
+    });
+    const events = yield* guestShares.stream(session);
+    // While the guest watches, so the live events carry them.
+    yield* orchestrator.dispatch({
+      type: "thread.metadata.update",
+      commandId: CommandId.make("owner-rename"),
+      threadId,
+      title: "Renamed",
+    });
+    yield* eventSink.write({
+      events: [
+        providerSession("provider-session.updated"),
+        cursorThread("provider-thread:live"),
+        preparedRun("run:live"),
+        subagent("subagent:live"),
+        checkpointCaptured("checkpoint:live", 1),
+      ],
+    });
+    yield* orchestrator.dispatch({
+      type: "thread.guest-share.close",
+      commandId: CommandId.make("close-after-owner-paths"),
+      threadId,
+    });
+
+    const received = Array.from(yield* Stream.runCollect(events));
+    const snapshot = received.find(
+      (event) => event.type === "thread" && event.item.kind === "snapshot",
+    );
+    if (snapshot?.type !== "thread" || snapshot.item.kind !== "snapshot") {
+      return assert.fail("Expected a thread snapshot.");
+    }
+    // The guest page still gets the records it reads, without the owner's paths.
+    assert.lengthOf(snapshot.item.projection.providerSessions, 1);
+    assert.equal(snapshot.item.projection.providerThreads[0]?.nativeMetadata?.title, "Cursor chat");
+    assert.equal(snapshot.item.projection.runs[0]?.workspacePreparation?.type, "existing_worktree");
+    assert.lengthOf(snapshot.item.projection.subagents, 0);
+    assert.lengthOf(snapshot.item.projection.checkpoints, 0);
+    assert.lengthOf(snapshot.item.projection.providerThreads[0]?.pendingBackgroundTasks ?? [], 1);
+    assert.isNull(snapshot.item.projection.thread.lastVisitedAt);
+    const liveTypes = received.flatMap((event) =>
+      event.type === "thread" && event.item.kind === "event" ? [event.item.event.type] : [],
+    );
+    assert.includeMembers(liveTypes, [
+      "thread.metadata-updated",
+      "provider-session.updated",
+      "provider-thread.updated",
+      "run.updated",
+    ]);
+    assert.notInclude(liveTypes, "subagent.updated");
+    assert.notInclude(liveTypes, "checkpoint.captured");
+    const wire = JSON.stringify(received);
+    for (const secret of [
+      worktreePath,
+      branch,
+      changedFile,
+      subagentPrompt,
+      subagentResult,
+      backgroundCommand,
+    ]) {
+      assert.notInclude(wire, secret);
+    }
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect("gives the guest a command's detail and output, but no file diffs", () =>
   Effect.gen(function* () {
     const { guestShares, credential } = yield* shareThread;
@@ -715,6 +930,124 @@ it.effect("pages the guest back through turns older than the stream's snapshot",
       path: shot,
       mimeType: "image/png",
     });
+  }).pipe(Effect.scoped, Effect.provide(layerTest)),
+);
+
+it.effect("pages the guest back without the owner's subagent records", () =>
+  Effect.gen(function* () {
+    const { guestShares, credential } = yield* shareThread;
+    const { token: session } = yield* guestShares.redeem({ credential, name: "Sam" });
+    const runId = yield* ownerRun;
+    const eventSink = yield* EventSink.EventSinkV2;
+    const now = yield* DateTime.now;
+    const transcriptDir = "/Users/owner/code/secret-worktree/.claude/workflows/run-1";
+    const subagentId = NodeId.make("node:old-subagent");
+    const driver = ProviderDriverKind.make("codex");
+    const event = (id: string, rest: Pick<OrchestrationV2DomainEvent, "type" | "payload">) =>
+      ({
+        id: EventId.make(`event:${id}`),
+        threadId,
+        driver,
+        providerInstanceId: instanceId,
+        occurredAt: now,
+        ...rest,
+      }) as OrchestrationV2DomainEvent;
+    const base = { threadId, runId, nodeId: null, providerThreadId: null, providerTurnId: null };
+    const turnItem = (id: string, ordinal: number, payload: object) =>
+      event(id, {
+        type: "turn-item.updated",
+        payload: {
+          ...base,
+          id: TurnItemId.make(id),
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal,
+          title: null,
+          status: "completed",
+          startedAt: now,
+          completedAt: now,
+          updatedAt: now,
+          ...payload,
+        } as OrchestrationV2TurnItem,
+      });
+    yield* eventSink.write({
+      events: [
+        event("subagent:old", {
+          type: "subagent.updated",
+          payload: {
+            id: subagentId,
+            threadId,
+            runId,
+            parentNodeId: NodeId.make("node:owner"),
+            origin: "provider_native",
+            createdBy: "agent",
+            driver,
+            providerInstanceId: instanceId,
+            providerThreadId: null,
+            childThreadId: null,
+            nativeTaskRef: null,
+            prompt: "review",
+            title: "review",
+            model: null,
+            status: "completed",
+            workflow: {
+              runHandles: {
+                runId: "workflow-run",
+                transcriptDir,
+                scriptPath: `${transcriptDir}.js`,
+              },
+              phases: [],
+              agents: [],
+            },
+            result: "done",
+            startedAt: now,
+            completedAt: now,
+            updatedAt: now,
+          },
+        }),
+        turnItem("item:old-subagent", 1, {
+          type: "subagent",
+          subagentId,
+          origin: "provider_native",
+          driver,
+          providerInstanceId: instanceId,
+          childThreadId: null,
+          prompt: "review",
+          result: "done",
+        }),
+        ...Array.from({ length: 30 }, (_, index) =>
+          turnItem(`item:ask-${index}`, index + 2, {
+            type: "user_message",
+            messageId: MessageId.make(`item:ask-${index}`),
+            text: `Ask ${index}`,
+            createdBy: "user",
+            creationSource: "web",
+            inputIntent: "turn_start",
+            attachments: [],
+          }),
+        ),
+      ],
+    });
+
+    const [, opening] = Array.from(
+      yield* Stream.runCollect(Stream.take(yield* guestShares.stream(session), 2)),
+    );
+    if (opening?.type !== "thread" || opening.item.kind !== "snapshot") {
+      return assert.fail("Expected the thread snapshot second.");
+    }
+    let cursor = opening.item.historyCursor ?? null;
+    const pages: Array<OrchestrationV2ThreadHistoryPage> = [];
+    while (cursor !== null) {
+      const page: OrchestrationV2ThreadHistoryPage = yield* guestShares.history(session, cursor);
+      pages.push(page);
+      cursor = page.hasMoreHistory ? page.nextCursor : null;
+    }
+    assert.include(
+      pages.flatMap((page) => page.items.map((row): string => row.sourceItemId)),
+      "item:old-subagent",
+    );
+    for (const page of pages) assert.notProperty(page, "subagents");
+    assert.notInclude(JSON.stringify([opening, pages]), transcriptDir);
   }).pipe(Effect.scoped, Effect.provide(layerTest)),
 );
 
