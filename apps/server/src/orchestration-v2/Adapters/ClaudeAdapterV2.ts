@@ -3100,10 +3100,39 @@ const decodeClaudePersistedEntry = Schema.decodeUnknownResult(
   ),
 );
 
-type ClaudePersistedEntry = Extract<
-  ReturnType<typeof decodeClaudePersistedEntry>,
-  { readonly _tag: "Success" }
->["success"];
+/** What the cursor lookup needs from a transcript entry; content is reduced to its shape. */
+interface ClaudePersistedEntry {
+  readonly type: "user" | "assistant";
+  readonly uuid: string;
+  readonly parentUuid: string | null;
+  readonly isSidechain: boolean;
+  readonly messageId: string | undefined;
+  readonly blockCount: number;
+  readonly isThinkingOnly: boolean;
+}
+
+const isClaudeThinkingBlock = (block: unknown): boolean =>
+  Predicate.isObject(block) && (block.type === "thinking" || block.type === "redacted_thinking");
+
+function toClaudePersistedEntry(
+  entry: Extract<
+    ReturnType<typeof decodeClaudePersistedEntry>,
+    { readonly _tag: "Success" }
+  >["success"],
+): ClaudePersistedEntry {
+  const content = entry.message.content;
+  const blocks: ReadonlyArray<unknown> = Array.isArray(content) ? content : [];
+  return {
+    type: entry.type,
+    uuid: entry.uuid,
+    parentUuid: entry.parentUuid ?? null,
+    isSidechain: entry.isSidechain === true,
+    messageId: entry.message.id,
+    blockCount: blocks.length,
+    isThinkingOnly:
+      entry.type === "assistant" && blocks.length > 0 && blocks.every(isClaudeThinkingBlock),
+  };
+}
 
 // SDK block frames keep the first 24 characters of the persisted message uuid and end in the
 // block index as 12 hex digits. Only the persisted uuid is in the transcript.
@@ -3126,23 +3155,7 @@ function persistedClaudeBlockOwner(
   if (owner === undefined || candidates.some((entry) => entry.uuid !== owner.uuid)) {
     return undefined;
   }
-  return Array.isArray(owner.message.content) && owner.message.content.length > blockIndex
-    ? owner
-    : undefined;
-}
-
-function isClaudeThinkingOnlyEntry(entry: ClaudePersistedEntry): boolean {
-  const content = entry.message.content;
-  return (
-    entry.type === "assistant" &&
-    Array.isArray(content) &&
-    content.length > 0 &&
-    content.every(
-      (block: unknown) =>
-        Predicate.isObject(block) &&
-        (block.type === "thinking" || block.type === "redacted_thinking"),
-    )
-  );
+  return owner.blockCount > blockIndex ? owner : undefined;
 }
 
 // Claude Code drops a thinking-only assistant entry with no same-id sibling when it loads a session.
@@ -3150,14 +3163,14 @@ function isClaudeOrphanedThinkingEntry(
   entry: ClaudePersistedEntry,
   entries: ReadonlyArray<ClaudePersistedEntry>,
 ): boolean {
-  if (!isClaudeThinkingOnlyEntry(entry)) return false;
-  const messageId = entry.message.id;
+  if (!entry.isThinkingOnly) return false;
+  const messageId = entry.messageId;
   return !entries.some(
     (other) =>
       other.uuid !== entry.uuid &&
       other.type === "assistant" &&
       messageId !== undefined &&
-      other.message.id === messageId,
+      other.messageId === messageId,
   );
 }
 
@@ -3167,14 +3180,14 @@ function loadableClaudeMessageCursor(
   cursor: string,
   transcriptEntries: ReadonlyArray<ClaudePersistedEntry>,
 ): string {
-  const rootEntries = transcriptEntries.filter((entry) => entry.isSidechain !== true);
+  const rootEntries = transcriptEntries.filter((entry) => !entry.isSidechain);
   const entriesByUuid = new Map(rootEntries.map((entry) => [entry.uuid, entry]));
   let entry = entriesByUuid.get(cursor) ?? persistedClaudeBlockOwner(cursor, rootEntries);
   // A stop mid-thinking leaves such an entry last; resume at the result or prompt it follows.
   const visited = new Set<string>();
   while (entry !== undefined && isClaudeOrphanedThinkingEntry(entry, rootEntries)) {
     visited.add(entry.uuid);
-    const parent = entry.parentUuid == null ? undefined : entriesByUuid.get(entry.parentUuid);
+    const parent = entry.parentUuid === null ? undefined : entriesByUuid.get(entry.parentUuid);
     if (parent === undefined || visited.has(parent.uuid)) return cursor;
     entry = parent;
   }
@@ -13802,7 +13815,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               Stream.decodeText,
               Stream.splitLines,
               Stream.filterMap(decodeClaudePersistedEntry),
-              Stream.runForEach((entry) => Effect.sync(() => entries.push(entry))),
+              Stream.runForEach((entry) =>
+                Effect.sync(() => entries.push(toClaudePersistedEntry(entry))),
+              ),
             );
           }
           return entries;
