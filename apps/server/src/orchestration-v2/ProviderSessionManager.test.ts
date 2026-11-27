@@ -43,6 +43,7 @@ import { ProviderWorkspaceMissingError } from "../provider/Errors.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as McpProviderSession from "@drgloo/provider-core/server/mcpSession";
+import { TEMPO_AUTO_MCP_CAPABILITY } from "@drgloo/provider-core/server/orchestrationInstructions";
 import * as McpProviderSessions from "@drgloo/provider-core/server/McpProviderSessions";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
@@ -495,8 +496,10 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
     readonly spawnBeforeOpen?: boolean;
     readonly scopeCloseReached?: Deferred.Deferred<void>;
     readonly eventStreamsEnded?: Queue.Queue<ProviderSessionId>;
+    readonly instanceId?: ProviderInstanceId;
   } = {},
 ) {
+  const instanceId = options.instanceId ?? modelSelection.instanceId;
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
   const countClose = Effect.addFinalizer(() =>
     Ref.update(state, (current) => ({
@@ -516,7 +519,7 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
     ).pipe(Effect.andThen(Effect.never)),
   );
   return ProviderAdapter.ProviderAdapterV2.of({
-    instanceId: ProviderInstanceId.make("codex"),
+    instanceId,
     driver: CODEX_DRIVER,
     getCapabilities: () => Effect.succeed(options.capabilities ?? CodexCapabilities),
     planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
@@ -564,7 +567,7 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
         }
 
         return {
-          instanceId: ProviderInstanceId.make("codex"),
+          instanceId,
           driver: CODEX_DRIVER,
           providerSessionId: input.providerSessionId,
           ...(options.normalizeThreadLoadModelSelection === undefined
@@ -690,6 +693,7 @@ function layerTest(input: {
   readonly projectServiceLayer?: Layer.Layer<ProjectService.ProjectService>;
   readonly installationGateLayer?: Layer.Layer<ProviderInstallationGate.ProviderInstallationGate>;
   readonly instanceBuild?: Ref.Ref<object>;
+  readonly secondInstanceId?: ProviderInstanceId;
 }) {
   const layerConfiguredEventSink =
     input.flakyReleaseWrites !== undefined
@@ -743,8 +747,17 @@ function layerTest(input: {
         ? {}
         : { eventStreamsEnded: input.eventStreamsEnded }),
     }).pipe(
-      Effect.map((adapter) => {
-        const single = ProviderAdapterRegistry.layerSingle(adapter);
+      Effect.flatMap((adapter) =>
+        input.secondInstanceId === undefined
+          ? Effect.succeed(ProviderAdapterRegistry.layerSingle(adapter))
+          : makeProviderAdapter(input.state, {
+              ...(input.mcpConfigs === undefined ? {} : { mcpConfigs: input.mcpConfigs }),
+              instanceId: input.secondInstanceId,
+            }).pipe(
+              Effect.map((second) => ProviderAdapterRegistry.layerFromAdapters([adapter, second])),
+            ),
+      ),
+      Effect.map((single) => {
         const build = input.instanceBuild;
         if (build === undefined) return single;
         return Layer.effect(
@@ -3308,6 +3321,110 @@ it.effect("ProviderSessionManagerV2 duplicate detach preserves replacement MCP c
       ),
     );
   }),
+);
+
+// A queued hand-off keeps a busy session attached while another instance opens on the thread.
+it.effect(
+  "ProviderSessionManagerV2 keeps a retained session's own MCP credential across a hand-off to another instance",
+  () =>
+    Effect.gen(function* () {
+      const state = yield* Ref.make(emptyState);
+      const settings = yield* ServerSettings.ServerSettingsService.pipe(
+        Effect.provide(ServerSettings.layerTest()),
+      );
+      const otherInstanceId = ProviderInstanceId.make("codex-other");
+      const effect = Effect.gen(function* () {
+        const eventSink = yield* EventSink.EventSinkV2;
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+        const registry = yield* McpSessionRegistry.McpSessionRegistry;
+        const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+        const now = yield* DateTime.now;
+        const threadId = ThreadId.make("thread-provider-session-manager-retained-handoff");
+        const slotToken = mcpSessions
+          .read(threadId)
+          .pipe(Effect.map((config) => config?.authorizationHeader.replace(/^Bearer\s+/, "")));
+        const openOther = Effect.gen(function* () {
+          yield* manager.open({
+            threadId,
+            providerSessionId: yield* idAllocator.allocate.providerSession({
+              providerInstanceId: otherInstanceId,
+              threadId,
+            }),
+            modelSelection: { instanceId: otherInstanceId, model: "gpt-5.4" },
+            runtimePolicy,
+          });
+        });
+        const retainedSessionId = yield* idAllocator.allocate.providerSession({
+          providerInstanceId: modelSelection.instanceId,
+          threadId,
+        });
+        const openRetained = manager.open({
+          threadId,
+          providerSessionId: retainedSessionId,
+          modelSelection,
+          runtimePolicy,
+        });
+        const created = yield* makeThreadCreatedEvent({ idAllocator, threadId, now });
+        yield* eventSink.write({ events: [created] });
+
+        yield* openRetained;
+        const retainedToken = yield* slotToken;
+        if (retainedToken === undefined) return assert.fail("Expected a credential.");
+
+        // The busy session stays attached; the hand-off opens its own.
+        yield* openOther;
+        const otherToken = yield* slotToken;
+        assert.notEqual(otherToken, retainedToken);
+        assert.equal(
+          (yield* registry.resolve(retainedToken))?.thread.providerInstanceId,
+          modelSelection.instanceId,
+          "the retained process still holds its credential",
+        );
+
+        // The thread turns to Auto while the other session holds the slot.
+        yield* eventSink.write({
+          events: [
+            {
+              ...created,
+              id: yield* idAllocator.allocate.event({ threadId }),
+              type: "thread.model-routing-updated",
+              payload: { ...created.payload, modelRouting: { mode: "auto" } },
+            },
+          ],
+        });
+
+        // Switching back reuses the retained session, which reads its own credential again,
+        // with the thread's current Auto capability.
+        yield* openRetained;
+        assert.equal(yield* slotToken, retainedToken);
+        assert.isTrue(
+          (yield* mcpSessions.read(threadId))?.capabilities?.has(TEMPO_AUTO_MCP_CAPABILITY),
+        );
+
+        // Narrowed agent access is not kept alive by the retained session.
+        yield* settings.updateSettings({ enableAgentBrowserAccess: false });
+        yield* openOther;
+        assert.isUndefined(yield* registry.resolve(retainedToken));
+        yield* openRetained;
+        const reissued = yield* slotToken;
+        if (reissued === undefined) return assert.fail("Expected a credential.");
+        const reissuedScope = yield* registry.resolve(reissued);
+        assert.equal(reissuedScope?.thread.providerInstanceId, modelSelection.instanceId);
+        assert.isFalse(reissuedScope?.capabilities.has("preview"));
+      });
+
+      yield* effect.pipe(
+        Effect.provide(
+          layerTest({
+            state,
+            idleTimeoutMs: 1_000,
+            secondInstanceId: otherInstanceId,
+            serverSettingsLayer: Layer.succeed(ServerSettings.ServerSettingsService, settings),
+          }),
+        ),
+      );
+    }),
 );
 
 it.effect(
