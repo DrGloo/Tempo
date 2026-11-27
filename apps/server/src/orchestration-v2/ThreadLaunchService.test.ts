@@ -2549,9 +2549,112 @@ it.effect.each(["failed", "interrupted"] as const)(
         ],
       );
       assert.equal(after.thread.worktreePath, null);
+
+      // regression: upstream #37196. The hold needs a way out: retrying the setup, for a stopped setup too.
+      const retried = yield* threads
+        .dispatch({
+          type: "prepared-run.retry",
+          commandId: CommandId.make(`command:launch:late-queued-follow-up-${ending}:retry`),
+          threadId: launched.threadId,
+          runId: launched.projection.runs[0]!.id,
+        })
+        .pipe(Effect.exit);
+      assert.isTrue(Exit.isSuccess(retried), String(Exit.isFailure(retried) && retried.cause));
+      // The Stop that ended the setup no longer counts as a Stop of the retried run.
+      const retriedProjection = yield* threads.getThreadProjection(launched.threadId);
+      assert.deepStrictEqual(
+        retriedProjection.turnItems
+          .filter(
+            (item) => item.type === "run_interrupt_request" || item.type === "run_interrupt_result",
+          )
+          .map((item) => item.status),
+        ending === "interrupted" ? ["cancelled", "cancelled"] : [],
+      );
     }).pipe(Effect.provide(harness.layer));
   },
 );
+
+// regression: upstream #37196
+it.effect("refuses to retry a stopped setup once a later run has started", () => {
+  let fetchEntered: Deferred.Deferred<void> | null = null;
+  const harness = makeHarness({
+    fetchWorktreeBaseCommit: () =>
+      Deferred.succeed(fetchEntered!, undefined).pipe(Effect.andThen(Effect.never)),
+  });
+  return Effect.gen(function* () {
+    fetchEntered = yield* Deferred.make<void>();
+    const launches = yield* ThreadLaunch.ThreadLaunchService;
+    const threads = yield* ThreadManagement.ThreadManagementService;
+    const launched = yield* launches.launch(
+      launchInput({
+        command: "command:launch:stale-stop-retry",
+        thread: "thread:launch:stale-stop-retry",
+        message: "First message",
+        workspace: { type: "worktree", baseRef: "main", startFromOrigin: true },
+      }),
+    );
+    const setupRun = launched.projection.runs[0]!;
+    yield* Deferred.await(fetchEntered);
+    yield* threads.dispatch({
+      type: "run.interrupt",
+      commandId: CommandId.make("command:launch:stale-stop-retry:interrupt"),
+      threadId: launched.threadId,
+      runId: setupRun.id,
+    });
+    yield* threads.streamStoredEventsFrom({ threadId: launched.threadId }).pipe(
+      Stream.filter(
+        (stored) =>
+          stored.event.type === "run.updated" && stored.event.payload.status === "interrupted",
+      ),
+      Stream.runHead,
+    );
+    yield* threads.sendToThread({
+      projectId,
+      commandId: CommandId.make("command:launch:stale-stop-retry:send"),
+      threadId: launched.threadId,
+      messageId: MessageId.make("message:launch:stale-stop-retry:send"),
+      text: "Sent after the stop",
+      attachments: [],
+      mode: "queue",
+      createdBy: "user",
+      creationSource: "web",
+    });
+    const held = (yield* threads.getThreadProjection(launched.threadId)).runs.at(-1)!;
+    // The user chooses a workspace and runs the held message, then stops it.
+    yield* threads.dispatch({
+      type: "thread.metadata.update",
+      commandId: CommandId.make("command:launch:stale-stop-retry:workspace"),
+      threadId: launched.threadId,
+      worktreePath: "/repo-worktrees/chosen",
+    });
+    yield* threads.dispatch({
+      type: "queued-run.start",
+      commandId: CommandId.make("command:launch:stale-stop-retry:start"),
+      threadId: launched.threadId,
+      runId: held.id,
+    });
+    yield* threads.dispatch({
+      type: "run.interrupt",
+      commandId: CommandId.make("command:launch:stale-stop-retry:stop-later"),
+      threadId: launched.threadId,
+      runId: held.id,
+    });
+    const later = (yield* threads.getThreadProjection(launched.threadId)).runs.find(
+      (run) => run.id === held.id,
+    );
+    assert.equal(later?.status, "interrupted");
+
+    const retried = yield* threads
+      .dispatch({
+        type: "prepared-run.retry",
+        commandId: CommandId.make("command:launch:stale-stop-retry:retry"),
+        threadId: launched.threadId,
+        runId: setupRun.id,
+      })
+      .pipe(Effect.exit);
+    assert.isTrue(Exit.isFailure(retried));
+  }).pipe(Effect.provide(harness.layer));
+});
 
 it.effect("replays a server-allocated launch", () =>
   Effect.gen(function* () {
