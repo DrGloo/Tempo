@@ -3,14 +3,15 @@ import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+import * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 
 import { CodexSettings } from "@drgloo/contracts";
 import {
-  CodexShadowHomeEntryConflictError,
   CodexShadowHomePathConflictError,
   materializeCodexShadowHome,
   resolveCodexHomeLayout,
+  withSharedCodexSqliteHome,
 } from "./CodexHomeLayout.ts";
 import { symlinksSupported } from "@drgloo/shared/testing/symlinks";
 const decodeCodexSettingsValue = Schema.decodeSync(CodexSettings);
@@ -162,6 +163,100 @@ it.layer(NodeServices.layer)("CodexHomeLayout", (it) => {
           expect(authLinkResult._tag).toBe("Failure");
           expect(authContents).toContain("shadow");
           expect(authLockLinkResult._tag).toBe("Failure");
+        }),
+    );
+
+    it.effect.skipIf(!symlinksSupported)(
+      "keeps auth-like entries private to each home and drops stale links to them",
+      () =>
+        Effect.gen(function* () {
+          const fileSystem = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const sharedHome = yield* makeTempDir("tempo-codex-shared-");
+          const shadowHome = yield* makeTempDir("tempo-codex-shadow-");
+          const authLikeNames = ["auth-work.json", "auth_backup.json", "auth.json.bak", "AUTH.old"];
+          for (const name of authLikeNames) {
+            yield* writeTextFile(path.join(sharedHome, name), `{"shared":"${name}"}\n`);
+          }
+          yield* writeTextFile(path.join(sharedHome, "author.json"), '{"author":true}\n');
+          yield* writeTextFile(path.join(shadowHome, "auth.json"), '{"shadow":true}\n');
+          yield* fileSystem.symlink(
+            path.join(sharedHome, "auth.json.bak"),
+            path.join(shadowHome, "auth.json.bak"),
+          );
+          const layout = yield* resolveCodexHomeLayout(
+            decodeCodexSettings({ homePath: sharedHome, shadowHomePath: shadowHome }),
+          );
+
+          yield* materializeCodexShadowHome(layout);
+
+          for (const name of authLikeNames) {
+            const shadowEntry = yield* fileSystem
+              .readLink(path.join(shadowHome, name))
+              .pipe(Effect.result);
+            expect({ name, tag: shadowEntry._tag }).toEqual({ name, tag: "Failure" });
+            expect(yield* fileSystem.readFileString(path.join(sharedHome, name))).toBe(
+              `{"shared":"${name}"}\n`,
+            );
+          }
+          expect(yield* fileSystem.readLink(path.join(shadowHome, "author.json"))).toBe(
+            path.join(sharedHome, "author.json"),
+          );
+        }),
+    );
+
+    it.effect.skipIf(!symlinksSupported)(
+      "keeps SQLite databases out of the shadow home and routes Codex to the shared ones",
+      () =>
+        Effect.gen(function* () {
+          const fileSystem = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const sharedHome = yield* makeTempDir("tempo-codex-shared-");
+          const shadowHome = yield* makeTempDir("tempo-codex-shadow-");
+          const sharedDatabase = path.join(sharedHome, "state_5.sqlite");
+          yield* writeTextFile(sharedDatabase, "db");
+          yield* writeTextFile(path.join(sharedHome, "state_5.sqlite-wal"), "wal");
+          yield* writeTextFile(path.join(sharedHome, "queue_1.sqlite"), "queue");
+          yield* writeTextFile(path.join(shadowHome, "queue_1.sqlite"), "shadow queue");
+          yield* fileSystem.symlink(sharedDatabase, path.join(shadowHome, "state_5.sqlite"));
+          yield* writeTextFile(path.join(shadowHome, "state_5.sqlite-wal"), "stale wal");
+          const layout = yield* resolveCodexHomeLayout(
+            decodeCodexSettings({ homePath: sharedHome, shadowHomePath: shadowHome }),
+          );
+
+          const shadowSqliteEntries = Effect.map(fileSystem.readDirectory(shadowHome), (names) =>
+            names.filter((name) => name.includes(".sqlite")).toSorted(),
+          );
+
+          // A Codex SQLite home the user chose keeps the shadow's databases where they are.
+          yield* materializeCodexShadowHome(layout, { CODEX_SQLITE_HOME: shadowHome });
+          expect(yield* shadowSqliteEntries).toEqual([
+            "queue_1.sqlite",
+            "state_5.sqlite",
+            "state_5.sqlite-wal",
+          ]);
+
+          yield* materializeCodexShadowHome(layout);
+
+          expect(yield* shadowSqliteEntries).toEqual([]);
+          const conflictsPath = path.join(shadowHome, ".tempo-shadow-conflicts");
+          const [backupRun] = yield* fileSystem.readDirectory(conflictsPath);
+          const backupPath = path.join(conflictsPath, backupRun!);
+          expect(yield* fileSystem.readFileString(path.join(backupPath, "queue_1.sqlite"))).toBe(
+            "shadow queue",
+          );
+          expect(
+            yield* fileSystem.readFileString(path.join(backupPath, "state_5.sqlite-wal")),
+          ).toBe("stale wal");
+          expect(yield* fileSystem.readFileString(sharedDatabase)).toBe("db");
+          expect(withSharedCodexSqliteHome(layout, { KEEP: "1" })).toEqual({
+            KEEP: "1",
+            CODEX_SQLITE_HOME: sharedHome,
+          });
+          expect(withSharedCodexSqliteHome(layout, { CODEX_SQLITE_HOME: "/chosen" })).toEqual({
+            CODEX_SQLITE_HOME: "/chosen",
+          });
+          expect(withSharedCodexSqliteHome({ ...layout, mode: "direct" }, {})).toEqual({});
         }),
     );
 
@@ -331,36 +426,141 @@ it.layer(NodeServices.layer)("CodexHomeLayout", (it) => {
     );
 
     it.effect.skipIf(!symlinksSupported)(
-      "rejects shared entries that already exist in the shadow home as real files",
+      "moves shadow copies of shared entries aside and links the shared ones",
       () =>
         Effect.gen(function* () {
+          const fileSystem = yield* FileSystem.FileSystem;
           const path = yield* Path.Path;
           const sharedHome = yield* makeTempDir("tempo-codex-shared-");
-          const shadowRoot = yield* makeTempDir("tempo-codex-shadow-root-");
-          const shadowHome = path.join(shadowRoot, "shadow");
-          yield* writeTextFile(path.join(sharedHome, "config.toml"), 'model = "gpt-5-codex"\n');
+          const shadowHome = yield* makeTempDir("tempo-codex-shadow-");
+          yield* writeTextFile(path.join(sharedHome, "config.toml"), 'model = "shared"\n');
           yield* writeTextFile(path.join(shadowHome, "config.toml"), 'model = "local"\n');
-
+          yield* writeTextFile(path.join(sharedHome, "db-backups", "shared.bak"), "shared");
+          yield* writeTextFile(path.join(shadowHome, "db-backups", "local.bak"), "local");
           const layout = yield* resolveCodexHomeLayout(
-            decodeCodexSettings({
-              homePath: sharedHome,
-              shadowHomePath: shadowHome,
-            }),
+            decodeCodexSettings({ homePath: sharedHome, shadowHomePath: shadowHome }),
           );
 
-          const error = yield* materializeCodexShadowHome(layout).pipe(Effect.flip);
+          yield* materializeCodexShadowHome(layout);
+          yield* materializeCodexShadowHome(layout);
 
-          expect(error).toBeInstanceOf(CodexShadowHomeEntryConflictError);
-          expect(error).toMatchObject({
-            sharedHomePath: sharedHome,
-            effectiveHomePath: shadowHome,
-            entryName: "config.toml",
-            linkPath: path.join(shadowHome, "config.toml"),
-            targetPath: path.join(sharedHome, "config.toml"),
+          expect(yield* fileSystem.readLink(path.join(shadowHome, "config.toml"))).toBe(
+            path.join(sharedHome, "config.toml"),
+          );
+          expect(yield* fileSystem.readLink(path.join(shadowHome, "db-backups"))).toBe(
+            path.join(sharedHome, "db-backups"),
+          );
+          expect(yield* fileSystem.readFileString(path.join(sharedHome, "config.toml"))).toBe(
+            'model = "shared"\n',
+          );
+          expect(yield* fileSystem.readDirectory(path.join(sharedHome, "db-backups"))).toEqual([
+            "shared.bak",
+          ]);
+          const conflictsPath = path.join(shadowHome, ".tempo-shadow-conflicts");
+          const backups = yield* fileSystem.readDirectory(conflictsPath);
+          expect(backups).toHaveLength(1);
+          const backupPath = path.join(conflictsPath, backups[0]!);
+          expect(yield* fileSystem.readFileString(path.join(backupPath, "config.toml"))).toBe(
+            'model = "local"\n',
+          );
+          expect(
+            yield* fileSystem.readFileString(path.join(backupPath, "db-backups", "local.bak")),
+          ).toBe("local");
+
+          // Codex rewriting the same local copy, or a copy equal to the shared one, adds no backup.
+          const shadowConfig = path.join(shadowHome, "config.toml");
+          for (const contents of ['model = "local"\n', 'model = "shared"\n']) {
+            yield* fileSystem.remove(shadowConfig);
+            yield* writeTextFile(shadowConfig, contents);
+            yield* materializeCodexShadowHome(layout);
+            expect(yield* fileSystem.readLink(shadowConfig)).toBe(
+              path.join(sharedHome, "config.toml"),
+            );
+          }
+          expect(yield* fileSystem.readDirectory(conflictsPath)).toEqual(backups);
+        }),
+    );
+
+    it.effect.skipIf(!symlinksSupported)(
+      "puts a shadow copy back, with its file mode, when the shared link cannot be made",
+      () =>
+        Effect.gen(function* () {
+          const fileSystem = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const sharedHome = yield* makeTempDir("tempo-codex-shared-");
+          const shadowHome = yield* makeTempDir("tempo-codex-shadow-");
+          const shadowConfig = path.join(shadowHome, "config.toml");
+          yield* writeTextFile(path.join(sharedHome, "config.toml"), 'model = "shared"\n');
+          const layout = yield* resolveCodexHomeLayout(
+            decodeCodexSettings({ homePath: sharedHome, shadowHomePath: shadowHome }),
+          );
+          const failingLinks = FileSystem.FileSystem.of({
+            ...fileSystem,
+            symlink: (target, link) =>
+              link === shadowConfig
+                ? Effect.fail(
+                    PlatformError.systemError({
+                      _tag: "PermissionDenied",
+                      module: "FileSystem",
+                      method: "symlink",
+                      pathOrDescriptor: link,
+                    }),
+                  )
+                : fileSystem.symlink(target, link),
           });
-          expect(error.message).toBe(
-            `Cannot create Codex shadow home entry 'config.toml' because '${path.join(shadowHome, "config.toml")}' already exists and is not a symlink.`,
+
+          // An identical copy is replaced without a backup; a differing one is backed up.
+          for (const contents of ['model = "shared"\n', 'model = "local"\n']) {
+            yield* writeTextFile(shadowConfig, contents);
+            yield* fileSystem.chmod(shadowConfig, 0o600);
+
+            yield* materializeCodexShadowHome(layout).pipe(
+              Effect.provideService(FileSystem.FileSystem, failingLinks),
+            );
+
+            expect(yield* fileSystem.readFileString(shadowConfig)).toBe(contents);
+            expect((yield* fileSystem.stat(shadowConfig)).mode & 0o777).toBe(0o600);
+            const shadowEntries = yield* fileSystem.readDirectory(shadowHome);
+            expect(shadowEntries.filter((name) => name.includes("tempo-relink"))).toEqual([]);
+          }
+        }),
+    );
+
+    it.effect.skipIf(!symlinksSupported)(
+      "keeps each home's installation id and cloud config cache private",
+      () =>
+        Effect.gen(function* () {
+          const fileSystem = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const sharedHome = yield* makeTempDir("tempo-codex-shared-");
+          const shadowHome = yield* makeTempDir("tempo-codex-shadow-");
+          const accountFiles = ["installation_id", "cloud-config-bundle-cache.json"];
+          for (const name of accountFiles) {
+            yield* writeTextFile(path.join(sharedHome, name), "account A");
+          }
+          yield* writeTextFile(path.join(shadowHome, "installation_id"), "account B");
+          yield* fileSystem.symlink(
+            path.join(sharedHome, "cloud-config-bundle-cache.json"),
+            path.join(shadowHome, "cloud-config-bundle-cache.json"),
           );
+          const layout = yield* resolveCodexHomeLayout(
+            decodeCodexSettings({ homePath: sharedHome, shadowHomePath: shadowHome }),
+          );
+
+          yield* materializeCodexShadowHome(layout);
+
+          expect(yield* fileSystem.readFileString(path.join(shadowHome, "installation_id"))).toBe(
+            "account B",
+          );
+          expect(
+            yield* fileSystem.exists(path.join(shadowHome, "cloud-config-bundle-cache.json")),
+          ).toBe(false);
+          expect(yield* fileSystem.exists(path.join(shadowHome, ".tempo-shadow-conflicts"))).toBe(
+            false,
+          );
+          for (const name of accountFiles) {
+            expect(yield* fileSystem.readFileString(path.join(sharedHome, name))).toBe("account A");
+          }
         }),
     );
   });
