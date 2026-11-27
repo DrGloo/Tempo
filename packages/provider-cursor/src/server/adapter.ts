@@ -34,6 +34,7 @@ import {
 } from "@drgloo/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -944,6 +945,20 @@ const CURSOR_POST_TURN_RETRY_ERRORS = new Set([
   "Agent turn stopped after repeated resume attempts made no progress",
   "Connection failed repeatedly",
 ]);
+// Cursor's SDK can hold `run.wait` open for hours after the turn ended, so a turn whose
+// agent has started no new work for this long is settled from what it streamed.
+const CURSOR_TURN_ENDED_SETTLE_DELAY = Duration.minutes(2);
+
+// A summary in progress is work the turn's end does not cover yet.
+const startsSummary = (update: InteractionUpdate) =>
+  update.type === "summary" || update.type === "summary-started";
+
+// Only these can leave a turn idle after it ended; token and shell-output trickle never restart
+// the wait, and real work (steps, text, thinking, tool starts) clears `turnEnded` instead.
+const mayLeaveTurnIdle = (update: InteractionUpdate) =>
+  update.type === "turn-ended" ||
+  update.type === "tool-call-completed" ||
+  update.type === "summary-completed";
 
 interface ActiveCursorToolCall {
   readonly callId: string;
@@ -1005,12 +1020,20 @@ interface ActiveCursorTurn {
   finalized: boolean;
   /** The agent's latest turn ended and no new work has started since. */
   turnEnded: boolean;
+  /** Bumped whenever a settle timer is armed or disarmed, so a stale timer does nothing. */
+  settleGeneration: number;
   readonly session: CursorAgentSdk.CursorAgentSdkSession;
   /** What Cursor billed for this run, summed over its turn-ended updates. */
   usage: CursorTurnUsage | undefined;
 }
 
 type CursorTurnUsage = NonNullable<Extract<InteractionUpdate, { type: "turn-ended" }>["usage"]>;
+
+const hasOpenWork = (context: ActiveCursorTurn) =>
+  context.tools.size > 0 ||
+  [...context.subagents.values()].some((subagent) =>
+    isOrchestrationV2WorkActive(subagent.task.status),
+  );
 
 const CURSOR_BACKGROUND_WAIT_INSTRUCTIONS =
   "To wait for a background shell you started (tests, a build), call `tempo_background_wait` with its shell ID or pid before you end your turn. It returns at once, and Tempo wakes you when the shell exits. Do not mark work you leave running, or PRs.";
@@ -2419,6 +2442,25 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
           if (context.finalized) {
             return;
           }
+          yield* applyInteractionUpdate(context, update);
+          if (startsSummary(update)) {
+            context.settleGeneration += 1;
+            return;
+          }
+          if (!mayLeaveTurnIdle(update)) return;
+          if (context.turnEnded && !context.finalized && !hasOpenWork(context)) {
+            context.settleGeneration += 1;
+            yield* Effect.forkIn(
+              settleTurnAfterIdle(context, context.settleGeneration),
+              sessionScope,
+            );
+          }
+        });
+
+        const applyInteractionUpdate = Effect.fnUntraced(function* (
+          context: ActiveCursorTurn,
+          update: InteractionUpdate,
+        ) {
           if (update.type === "turn-ended") {
             context.turnEnded = true;
             if (update.usage !== undefined) {
@@ -2720,6 +2762,41 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
             current?.providerTurnId === input.context.providerTurnId ? null : current,
           );
           yield* Deferred.succeed(input.context.completed, undefined);
+        });
+
+        const settleTurnAfterIdle = Effect.fnUntraced(function* (
+          context: ActiveCursorTurn,
+          settleGeneration: number,
+        ) {
+          yield* Effect.sleep(CURSOR_TURN_ENDED_SETTLE_DELAY);
+          const isStillIdle =
+            context.turnEnded &&
+            context.settleGeneration === settleGeneration &&
+            !context.interrupted &&
+            !hasOpenWork(context);
+          if (context.finalized || !isStillIdle) return;
+          yield* Effect.logWarning("orchestration-v2.cursor-run-wait-outlived-turn-end", {
+            providerSessionId: input.providerSessionId,
+            providerThreadId: context.input.providerThread.id,
+            providerTurnId: context.providerTurnId,
+          });
+          // run.wait never resolved, so its `result` fallback text is unavailable here: a turn that
+          // streamed no answer settles without one.
+          const transportFailure = context.assistantReply.failure;
+          yield* finalizeTurn(
+            transportFailure === undefined
+              ? { context, status: "completed" }
+              : {
+                  context,
+                  status: "failed",
+                  failure: makeProviderFailure({
+                    message: transportFailure,
+                    class: "transport_error",
+                  }),
+                },
+          );
+          // The SDK still counts the hung run as active, which would block the agent's next run.
+          yield* context.run.cancel.pipe(Effect.ignore({ log: true }));
         });
 
         const isResumeFailureAfterTurnEnded = (context: ActiveCursorTurn, result: RunResult) =>
@@ -3147,6 +3224,7 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
               interrupted: false,
               finalized: false,
               turnEnded: false,
+              settleGeneration: 0,
               session: agent.session,
               usage: undefined,
             };
