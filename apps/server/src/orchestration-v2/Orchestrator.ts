@@ -1104,6 +1104,28 @@ function delegatedTaskTerminalStatus(
 }
 
 /**
+ * The queued runs a restart held when it cut a compaction that this completed run redid. Retried
+ * or re-cut continuations chain back to the run that recorded them.
+ */
+function restartHeldBehindCompaction(
+  completedRun: OrchestrationV2Run,
+  projection: Pick<OrchestrationV2ThreadProjection, "runs" | "messages">,
+): ReadonlySet<RunId> {
+  const restartHeld = new Set<RunId>();
+  const isCompaction = projection.messages.some(
+    (message) => message.id === completedRun.userMessageId && isCompactionCommandMessage(message),
+  );
+  if (!isCompaction) return restartHeld;
+  let sourceRunId = completedRun.restartContinuationOfRunId;
+  for (let hops = 0; sourceRunId !== undefined && hops < projection.runs.length; hops++) {
+    const source = projection.runs.find((run) => run.id === sourceRunId);
+    for (const heldRunId of source?.restartHeldRunIds ?? []) restartHeld.add(heldRunId);
+    sourceRunId = source?.restartContinuationOfRunId;
+  }
+  return restartHeld;
+}
+
+/**
  * Failed worktree setup keeps the queue held so queued messages cannot start in the project checkout.
  * A run that started had its worktree, so ending it later is not a failed setup.
  */
@@ -3597,15 +3619,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   // the server or scheduled tasks, so a later completed run releases those unless it was stopped.
   const releaseUnattendedHolds = Effect.fn("Orchestrator.releaseUnattendedHolds")(function* (
     threadId: ThreadId,
-    completedRunId: RunId,
+    completedRun: OrchestrationV2Run,
   ) {
+    const completedRunId = completedRun.id;
     const held = yield* projectionStore.getHeldQueuedRuns(threadId);
     if (held.length === 0) return;
     const projection = yield* projectionStore.getThreadRecords(
       threadId,
       ["runs", "messages", "turnItems"],
       {
-        messageIds: held.map((run) => run.userMessageId),
+        messageIds: [...held.map((run) => run.userMessageId), completedRun.userMessageId],
         turnItemTypes: ["run_interrupt_request"],
         turnItemRunIds: [completedRunId],
       },
@@ -3624,8 +3647,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         .filter((message) => message.createdBy !== "user" || message.scheduledTaskId !== undefined)
         .map((message) => message.id),
     );
+    const restartHeld = restartHeldBehindCompaction(completedRun, projection);
     const now = yield* DateTime.now;
-    const released = held.filter((run) => unattended.has(run.userMessageId));
+    const released = held.filter(
+      (run) => unattended.has(run.userMessageId) || restartHeld.has(run.id),
+    );
     if (released.length === 0) return;
     yield* writeSystemEvents(
       released.map((run) => ({
@@ -7728,8 +7754,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
     // The service checked idleness before this command; a run or a delegated result that landed
     // since makes the thread busy, and that turn refreshes the cache anyway.
+    // A restart's queued runs are held, so they will not refresh the cache.
     if (
       command.idleCompaction === "beforeCacheExpires" &&
+      command.restartContinuationOfRunId === undefined &&
       projection.runs.some(
         (run) =>
           run.status === "queued" ||
@@ -17503,10 +17531,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         yield* threadDispatch
           .withLock(
             threadId,
-            (run.status === "completed"
-              ? releaseUnattendedHolds(threadId, run.id)
-              : Effect.void
-            ).pipe(
+            (run.status === "completed" ? releaseUnattendedHolds(threadId, run) : Effect.void).pipe(
               Effect.andThen(
                 requeueUnreadSteers(threadId, [run.id]).pipe(
                   Effect.catchCause((cause) =>
