@@ -21,8 +21,10 @@ import {
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as ChildProcess from "effect/process/ChildProcess";
 import { spawnAndCollect } from "@drgloo/provider-core/server/snapshotProbe";
 import * as HostProcess from "@drgloo/shared/HostProcess";
@@ -31,6 +33,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 import { vi } from "vite-plus/test";
 
 import { symlinksSupported } from "@drgloo/shared/testing/symlinks";
@@ -525,134 +528,291 @@ describe("CursorAdapterV2", () => {
       // The checkpoint holds the context fill; billed input counts every step.
       contextFill: { usedTokens: 8_304, maxTokens: 200_000 },
     },
-  ])("ends the turn with $reason", ({ updates = [], wait, failure, answers, usage, contextFill }) =>
-    Effect.gen(function* () {
-      const fileSystem = yield* FileSystem.FileSystem;
-      const workspace = yield* fileSystem.makeTempDirectoryScoped({
-        prefix: "cursor-v2-failure-",
-      });
-      const instanceId = ProviderInstanceId.make("cursor");
-      const threadId = ThreadId.make("cursor-failure-thread");
-      const modelSelection = { instanceId, model: "claude-fable-5" };
-      const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
-        runtimeMode: "full-access",
-        interactionMode: "default",
-        cwd: workspace,
-      });
-      const adapter = yield* makeCursorAdapterV2({
-        instanceId,
-        environment: { HOME: workspace },
-      }).pipe(
-        Effect.provideService(CursorAgentSdk.CursorAgentSdkRunner, {
-          assertComplete: Effect.void,
-          open: () =>
-            Effect.succeed({
-              agentId: "native-cursor-failure",
-              listMessages: Effect.succeed([]),
-              readContextUsage: Effect.succeed(contextFill),
-              close: Effect.void,
-              send: (input) =>
-                Effect.gen(function* () {
-                  for (const update of updates) {
-                    yield* input.onDelta!(update).pipe(Effect.orDie);
-                  }
-                  return {
-                    agentId: "native-cursor-failure",
-                    runId: "native-cursor-run",
-                    wait,
-                    cancel: Effect.void,
-                  };
-                }),
-            }),
-        }),
-        Effect.provide(TestProviderHost.layer({ cwd: workspace })),
-      );
-      const runtime = yield* adapter.openSession({
-        threadId,
-        providerSessionId: ProviderSessionId.make("cursor-failure-session"),
-        modelSelection,
-        runtimePolicy,
-      });
-      const providerThread = yield* runtime.ensureThread({
-        threadId,
-        modelSelection,
-        runtimePolicy,
-      });
-      const now = yield* DateTime.now;
-      yield* runtime.startTurn({
-        threadId,
-        providerThread,
-        modelSelection,
-        runtimePolicy,
-        runId: RunId.make("cursor-failure-run"),
-        runOrdinal: 1,
-        providerTurnOrdinal: 1,
-        attemptId: RunAttemptId.make("cursor-failure-attempt"),
-        rootNodeId: NodeId.make("cursor-failure-root"),
-        appThread: {
-          id: threadId,
-          projectId: ProjectId.make("cursor-failure-project"),
-          createdBy: "user",
-          creationSource: "web",
-          title: "Cursor failure",
-          providerInstanceId: instanceId,
-          modelSelection,
+    {
+      // regression: upstream #28444 a run stayed running for hours after its answer
+      reason: "its answer when Cursor's run.wait stays open long after the turn ended",
+      updates: [
+        { type: "text-delta", text: "Done." },
+        { type: "turn-ended" },
+      ] satisfies ReadonlyArray<InteractionUpdate>,
+      wait: Effect.never,
+      failure: null,
+      // Streamed, then completed.
+      answers: ["Done.", "Done."],
+      idleFor: Duration.minutes(2),
+      cancelCalls: 1,
+    },
+    {
+      reason: "the run's own result when work resumed after the turn ended",
+      updates: [
+        { type: "text-delta", text: "Done." },
+        { type: "turn-ended" },
+        { type: "step-started", stepId: 2 },
+      ] satisfies ReadonlyArray<InteractionUpdate>,
+      wait: Effect.succeed({
+        id: "native-cursor-run",
+        requestId: "native-request",
+        status: "finished" as const,
+        model: { id: "claude-fable-5" },
+        durationMs: 1,
+      }).pipe(Effect.delay("10 minutes")),
+      failure: null,
+      idleFor: Duration.minutes(10),
+      cancelCalls: 0,
+    },
+    {
+      reason: "the run's own result while a tool stayed open after the turn ended",
+      updates: [
+        { type: "text-delta", text: "Checking." },
+        {
+          type: "tool-call-started",
+          modelCallId: "native-model-call",
+          callId: "read-file",
+          toolCall: { type: "read", args: { path: "src/env.ts" } },
+        },
+        { type: "turn-ended" },
+      ] satisfies ReadonlyArray<InteractionUpdate>,
+      wait: Effect.succeed({
+        id: "native-cursor-run",
+        requestId: "native-request",
+        status: "finished" as const,
+        model: { id: "claude-fable-5" },
+        durationMs: 1,
+      }).pipe(Effect.delay("10 minutes")),
+      failure: null,
+      idleFor: Duration.minutes(10),
+      cancelCalls: 0,
+    },
+    {
+      reason: "its answer once the last tool closed after the turn ended and run.wait hangs",
+      updates: [
+        { type: "text-delta", text: "Checking." },
+        {
+          type: "tool-call-started",
+          modelCallId: "native-model-call",
+          callId: "read-file",
+          toolCall: { type: "read", args: { path: "src/env.ts" } },
+        },
+        { type: "turn-ended" },
+        {
+          type: "tool-call-completed",
+          modelCallId: "native-model-call",
+          callId: "read-file",
+          toolCall: {
+            type: "read",
+            args: { path: "src/env.ts" },
+            result: {
+              status: "success",
+              value: { fileSize: 2, content: "ok", totalLines: 1 },
+            },
+          },
+        },
+      ] satisfies ReadonlyArray<InteractionUpdate>,
+      wait: Effect.never,
+      failure: null,
+      idleFor: Duration.minutes(2),
+      cancelCalls: 1,
+    },
+    {
+      reason: "the run's own result when a summary started after the turn ended",
+      updates: [
+        { type: "text-delta", text: "Done." },
+        { type: "turn-ended" },
+        { type: "summary-started" },
+      ] satisfies ReadonlyArray<InteractionUpdate>,
+      wait: Effect.succeed({
+        id: "native-cursor-run",
+        requestId: "native-request",
+        status: "finished" as const,
+        model: { id: "claude-fable-5" },
+        durationMs: 1,
+      }).pipe(Effect.delay("10 minutes")),
+      failure: null,
+      idleFor: Duration.minutes(10),
+      cancelCalls: 0,
+    },
+    {
+      reason: "its answer when a summary after the turn ended completed and run.wait hangs",
+      updates: [
+        { type: "text-delta", text: "Done." },
+        { type: "turn-ended" },
+        { type: "summary-started" },
+        { type: "summary-completed" },
+      ] satisfies ReadonlyArray<InteractionUpdate>,
+      wait: Effect.never,
+      failure: null,
+      idleFor: Duration.minutes(2),
+      cancelCalls: 1,
+    },
+    {
+      reason: "its answer on time when shell output trickles in after the turn ended",
+      updates: [
+        { type: "text-delta", text: "Done." },
+        { type: "turn-ended" },
+      ] satisfies ReadonlyArray<InteractionUpdate>,
+      lateUpdates: {
+        after: Duration.minutes(1),
+        updates: [
+          { type: "shell-output-delta", event: { case: "stdout", value: { data: "tick" } } },
+        ] satisfies ReadonlyArray<InteractionUpdate>,
+      },
+      wait: Effect.never,
+      failure: null,
+      idleFor: Duration.minutes(2),
+      cancelCalls: 1,
+    },
+  ])(
+    "ends the turn with $reason",
+    ({
+      updates = [],
+      wait,
+      failure,
+      answers,
+      usage,
+      contextFill,
+      idleFor = Duration.zero,
+      cancelCalls,
+      lateUpdates,
+    }) =>
+      Effect.gen(function* () {
+        let cancelled = 0;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const workspace = yield* fileSystem.makeTempDirectoryScoped({
+          prefix: "cursor-v2-failure-",
+        });
+        const instanceId = ProviderInstanceId.make("cursor");
+        const threadId = ThreadId.make("cursor-failure-thread");
+        const modelSelection = { instanceId, model: "claude-fable-5" };
+        const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
           runtimeMode: "full-access",
           interactionMode: "default",
-          branch: null,
-          worktreePath: null,
-          activeProviderThreadId: providerThread.id,
-          lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
-          forkedFrom: null,
-          createdAt: now,
-          updatedAt: now,
-          archivedAt: null,
-          settledOverride: null,
-          settledAt: null,
-          lastVisitedAt: null,
-          deletedAt: null,
-        },
-        message: {
-          messageId: MessageId.make("cursor-failure-message"),
-          createdBy: "user",
-          creationSource: "web",
-          text: "hi",
-          attachments: [],
-        },
-      });
-      const events = yield* runtime.events.pipe(
-        Stream.takeUntil((event) => event.type === "turn.terminal"),
-        Stream.runCollect,
-      );
-      const terminal = events.find((event) => event.type === "turn.terminal");
-      assert.equal(terminal?.status, failure === null ? "completed" : "failed");
-      assert.equal(terminal?.failure?.class, failure?.class);
-      assert.equal(terminal?.failure?.message, failure?.message);
-      if (answers !== undefined) {
-        assert.deepEqual(
-          events.flatMap((event) =>
-            event.type === "message.updated" && event.message.role === "assistant"
-              ? [event.message.text]
-              : [],
-          ),
-          answers,
+          cwd: workspace,
+        });
+        const adapter = yield* makeCursorAdapterV2({
+          instanceId,
+          environment: { HOME: workspace },
+        }).pipe(
+          Effect.provideService(CursorAgentSdk.CursorAgentSdkRunner, {
+            assertComplete: Effect.void,
+            open: () =>
+              Effect.succeed({
+                agentId: "native-cursor-failure",
+                listMessages: Effect.succeed([]),
+                readContextUsage: Effect.succeed(contextFill),
+                close: Effect.void,
+                send: (input) =>
+                  Effect.gen(function* () {
+                    for (const update of updates) {
+                      yield* input.onDelta!(update).pipe(Effect.orDie);
+                    }
+                    if (lateUpdates !== undefined) {
+                      yield* Effect.forEach(lateUpdates.updates, (update) =>
+                        input.onDelta!(update).pipe(Effect.orDie),
+                      ).pipe(Effect.delay(lateUpdates.after), Effect.forkDetach);
+                    }
+                    return {
+                      agentId: "native-cursor-failure",
+                      runId: "native-cursor-run",
+                      wait,
+                      cancel: Effect.sync(() => {
+                        cancelled += 1;
+                      }),
+                    };
+                  }),
+              }),
+          }),
+          Effect.provide(TestProviderHost.layer({ cwd: workspace })),
         );
-      }
-      if (usage !== undefined) {
-        const completedTurn = events.findLast(
-          (event) =>
-            event.type === "provider_turn.updated" && event.providerTurn.completedAt !== null,
+        const runtime = yield* adapter.openSession({
+          threadId,
+          providerSessionId: ProviderSessionId.make("cursor-failure-session"),
+          modelSelection,
+          runtimePolicy,
+        });
+        const providerThread = yield* runtime.ensureThread({
+          threadId,
+          modelSelection,
+          runtimePolicy,
+        });
+        const now = yield* DateTime.now;
+        yield* runtime.startTurn({
+          threadId,
+          providerThread,
+          modelSelection,
+          runtimePolicy,
+          runId: RunId.make("cursor-failure-run"),
+          runOrdinal: 1,
+          providerTurnOrdinal: 1,
+          attemptId: RunAttemptId.make("cursor-failure-attempt"),
+          rootNodeId: NodeId.make("cursor-failure-root"),
+          appThread: {
+            id: threadId,
+            projectId: ProjectId.make("cursor-failure-project"),
+            createdBy: "user",
+            creationSource: "web",
+            title: "Cursor failure",
+            providerInstanceId: instanceId,
+            modelSelection,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: null,
+            activeProviderThreadId: providerThread.id,
+            lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
+            forkedFrom: null,
+            createdAt: now,
+            updatedAt: now,
+            archivedAt: null,
+            settledOverride: null,
+            settledAt: null,
+            lastVisitedAt: null,
+            deletedAt: null,
+          },
+          message: {
+            messageId: MessageId.make("cursor-failure-message"),
+            createdBy: "user",
+            creationSource: "web",
+            text: "hi",
+            attachments: [],
+          },
+        });
+        const collecting = yield* runtime.events.pipe(
+          Stream.takeUntil((event) => event.type === "turn.terminal"),
+          Stream.runCollect,
+          Effect.forkScoped,
         );
-        assert(completedTurn?.type === "provider_turn.updated");
-        assert.deepInclude(completedTurn.providerTurn.turnTokenUsage, usage);
-        assert.deepInclude(completedTurn.providerTurn.tokenUsage, contextFill);
-      }
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(
-        Layer.mergeAll(NodeServices.layer, IdAllocator.layer, McpProviderSessions.layer),
+        yield* TestClock.adjust(idleFor);
+        const events = yield* Fiber.join(collecting);
+        const terminal = events.find((event) => event.type === "turn.terminal");
+        assert.equal(terminal?.status, failure === null ? "completed" : "failed");
+        if (cancelCalls !== undefined) assert.equal(cancelled, cancelCalls);
+        assert.equal(terminal?.failure?.class, failure?.class);
+        assert.equal(terminal?.failure?.message, failure?.message);
+        if (answers !== undefined) {
+          assert.deepEqual(
+            events.flatMap((event) =>
+              event.type === "message.updated" && event.message.role === "assistant"
+                ? [event.message.text]
+                : [],
+            ),
+            answers,
+          );
+        }
+        if (usage !== undefined) {
+          const completedTurn = events.findLast(
+            (event) =>
+              event.type === "provider_turn.updated" && event.providerTurn.completedAt !== null,
+          );
+          assert(completedTurn?.type === "provider_turn.updated");
+          assert.deepInclude(completedTurn.providerTurn.turnTokenUsage, usage);
+          assert.deepInclude(completedTurn.providerTurn.tokenUsage, contextFill);
+        }
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          Layer.mergeAll(NodeServices.layer, IdAllocator.layer, McpProviderSessions.layer),
+        ),
       ),
-    ),
   );
 
   it.effect("fails standalone SDK transport diagnostics and compacts with SDK summarize", () =>
