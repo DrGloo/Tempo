@@ -47,6 +47,7 @@ import {
   KIRO_MODEL_CONFIG_ID,
   kiroApprovalOptions,
   kiroAutopilotValue,
+  kiroNormalizePermissionRequest,
   kiroPermissionDisposition,
   makeKiroAcpRuntime,
 } from "./acpSupport.ts";
@@ -579,6 +580,7 @@ function makeKiroAcpAdapterFlavor(options: KiroAdapterV2Options): AcpAdapterV2Fl
     // `session/prompt` and run the turn to completion.
     cancelAfterPromptStarts: { isStart: isKiroPromptActivity, bound: KIRO_CANCEL_HOLD_BOUND },
     permissionDisposition: kiroPermissionDisposition,
+    normalizePermissionRequest: kiroNormalizePermissionRequest,
     approvalOptions: kiroApprovalOptions,
     compactSession: kiroCompactSession,
     steering: kiroSteering,

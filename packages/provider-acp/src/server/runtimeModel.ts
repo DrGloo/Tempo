@@ -1275,7 +1275,7 @@ export function withTrackedPermissionToolCall(
   tracked: AcpToolCallState | undefined,
 ): EffectAcpSchema.RequestPermissionRequest {
   if (tracked === undefined) return params;
-  const { title, kind, rawInput } = params.toolCall;
+  const { title, kind, rawInput, locations } = params.toolCall;
   return {
     ...params,
     toolCall: {
@@ -1283,13 +1283,54 @@ export function withTrackedPermissionToolCall(
       ...(title === undefined && typeof tracked.data.title === "string"
         ? { title: tracked.data.title }
         : {}),
-      // Unrecognised kinds map to command approvals, so only a tracked execute kind may grant execution.
-      ...(kind === undefined && tracked.kind === "execute" ? { kind: "execute" as const } : {}),
+      // Policy already judges an ID-only request by its tracked kind; the card follows it.
+      // Grants open terminals only for execute approvals, so another kind cannot grant execution.
+      ...(kind === undefined && tracked.kind !== undefined ? { kind: tracked.kind } : {}),
       ...(rawInput === undefined && tracked.data.rawInput !== undefined
         ? { rawInput: tracked.data.rawInput }
         : {}),
+      ...(locations === undefined && Array.isArray(tracked.data.locations)
+        ? { locations: tracked.data.locations }
+        : {}),
     },
   };
+}
+
+function toolCallLocationPaths(toolCall: AcpToolCallState | undefined): ReadonlyArray<string> {
+  const locations = toolCall?.data.locations;
+  if (!Array.isArray(locations)) return [];
+  return locations.flatMap((location) =>
+    isRecord(location) && typeof location.path === "string" ? [location.path] : [],
+  );
+}
+
+function permissionSubjectCommand(
+  params: EffectAcpSchema.RequestPermissionRequest,
+): string | undefined {
+  const subject = params.subject;
+  if (subject?.type !== "command" || typeof subject.command !== "string") return undefined;
+  return subject.command.trim() || undefined;
+}
+
+// Their presentation titles are generic ("Ran command", "Changed files").
+const KINDS_WITH_GENERIC_TITLES = new Set(["execute", "edit", "delete", "move"]);
+
+/** Names what a permission request asks to approve: its command, or its title and the files it touches. */
+function permissionRequestDetail(
+  params: EffectAcpSchema.RequestPermissionRequest,
+  kind: string,
+  toolCall: AcpToolCallState | undefined,
+): string | undefined {
+  const command = permissionSubjectCommand(params) ?? toolCall?.command;
+  if (command !== undefined) return command;
+  const agentTitle = KINDS_WITH_GENERIC_TITLES.has(kind)
+    ? params.toolCall.title?.trim() || undefined
+    : undefined;
+  const summary = agentTitle ?? toolCall?.title ?? toolCall?.detail;
+  const unnamedPaths = toolCallLocationPaths(toolCall).filter((path) => !summary?.includes(path));
+  const lines = [...(summary === undefined ? [] : [summary]), ...unnamedPaths];
+  if (lines.length > 0) return lines.join("\n");
+  return typeof params.sessionId === "string" ? `Session ${params.sessionId}` : undefined;
 }
 
 export function parsePermissionRequest(
@@ -1309,11 +1350,7 @@ export function parsePermissionRequest(
     { fallbackStatus: "pending" },
   );
   const kind = normalizeToolKind(params.toolCall.kind) ?? "unknown";
-  const detail =
-    toolCall?.command ??
-    toolCall?.title ??
-    toolCall?.detail ??
-    (typeof params.sessionId === "string" ? `Session ${params.sessionId}` : undefined);
+  const detail = permissionRequestDetail(params, kind, toolCall);
   return {
     kind,
     ...(detail ? { detail } : {}),
