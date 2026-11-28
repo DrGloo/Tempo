@@ -107,15 +107,26 @@ it.layer(Layer.mergeAll(NodeServices.layer, NetService.layer))("tempo uninstall 
   it.effect.each([
     {
       label: "names another home's service it leaves installed",
+      installedBaseDir: "/home/me/.tempo",
       otherFromRead: 1,
       removed: [],
       output: "--base-dir '/home/me/.tempo'",
     },
     {
       label: "leaves a service that serves another home by the time it is removed",
+      installedBaseDir: "/home/me/.tempo",
       otherFromRead: 2,
       removed: [],
       output: "Left the background service: it now serves another Tempo home.",
+    },
+    {
+      // A unit that names no home Tempo can read, such as a quoted Environment= line.
+      label: "names a service whose home it cannot read instead of saying nothing is installed",
+      installedBaseDir: undefined,
+      otherFromRead: Infinity,
+      removed: [],
+      output:
+        "A Tempo service definition was found, but its Tempo home could not be determined, so it was not removed. Check /home/me/.config/systemd/user/tempo.service.",
     },
   ])("$label", (input) =>
     Effect.gen(function* () {
@@ -131,7 +142,9 @@ it.layer(Layer.mergeAll(NodeServices.layer, NetService.layer))("tempo uninstall 
               supported: true,
               installed: true,
               current: true,
-              installedBaseDir: "/home/me/.tempo",
+              ...(input.installedBaseDir === undefined
+                ? {}
+                : { installedBaseDir: input.installedBaseDir }),
               ...(++reads >= input.otherFromRead ? { otherBaseDir: "/home/me/.tempo" } : {}),
               unitPath: "/home/me/.config/systemd/user/tempo.service",
               logPath: "/home/me/.tempo/userdata/logs/boot-service.log",
