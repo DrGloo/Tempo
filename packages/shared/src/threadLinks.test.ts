@@ -323,6 +323,20 @@ describe("thread links", () => {
     for (const escaped of ["\\``<tempo-thread://v2/env-1/t1>`", "\\```<tempo-thread://v2/env-1/t1>``"]) {
       expect(threadLinkRefs(escaped, local)).toEqual([]);
     }
+    const indented = "    <tempo-thread://v2/local/demo>\n\nSee <tempo-thread://v2/local/prose>";
+    expect(threadLinkRefs(indented, local)).toEqual([ref("local", "prose")]);
+    expect(relabelThreadLinks(indented, local, () => "New")).toBe(
+      "    <tempo-thread://v2/local/demo>\n\nSee [New](tempo-thread://v2/local/prose)",
+    );
+    expect(relabelThreadLinks("\t<tempo-thread://v2/local/demo>", local, () => "New")).toBe(
+      "\t<tempo-thread://v2/local/demo>",
+    );
+    expect(relabelThreadLinks(">     <tempo-thread://v2/local/demo>", local, () => "New")).toBe(
+      ">     <tempo-thread://v2/local/demo>",
+    );
+    expect(relabelThreadLinks("Intro\n    <tempo-thread://v2/local/prose>", local, () => "New")).toBe(
+      "Intro\n    [New](tempo-thread://v2/local/prose)",
+    );
   });
 
   it("ends code where CommonMark does, so a link after it stays live", () => {
