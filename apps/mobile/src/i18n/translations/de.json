@@ -5597,5 +5597,12 @@
   "9d8a07827c079e83": "Hintergrundbild-Galerie",
   "6ddbc7543b01c765": "Eingebaute Loops. Vorschaubilder bleiben still; aktiviere „Hintergrundbild animieren“ zum Abspielen.",
   "ed5c85bb4aecb472": "{count, plural, one {{speaker} · {count} Zeichen} other {{speaker} · {count} Zeichen}}",
-  "15e5597f8f93ce12": "{start} bis {end}"
+  "15e5597f8f93ce12": "{start} bis {end}",
+  "be348514e8486295": "Noch keine nicht angesehenen Dateien geladen",
+  "872bf68b2e05f055": "{count, plural, one {{count} angesehene Datei ausgeblendet} other {{count} angesehene Dateien ausgeblendet}}",
+  "15db3431c35d4927": "{count, plural, one {{count} angesehene ausgeblendet} other {{count} angesehene ausgeblendet}}",
+  "6ae1484aa5bd2bc8": "Angesehene Dateien anzeigen",
+  "bd2cfcb7be24cd38": "Angesehene Dateien sind in diesem Review ausgeblendet.",
+  "f538b8016f5ca2f3": "Angesehene Dateien ausblenden",
+  "6b7765835778dc77": "Alle Dateien sind ausgeblendet"
 }

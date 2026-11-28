@@ -5591,5 +5591,12 @@
   "9d8a07827c079e83": "Galería de fondos de pantalla",
   "6ddbc7543b01c765": "Bucles integrados. Las miniaturas permanecen quietas; activa Animar fondo de pantalla para reproducir.",
   "ed5c85bb4aecb472": "{count, plural, one {{speaker} · {count} carácter} other {{speaker} · {count} caracteres}}",
-  "15e5597f8f93ce12": "{start} a {end}"
+  "15e5597f8f93ce12": "{start} a {end}",
+  "be348514e8486295": "Aún no se han cargado archivos sin ver",
+  "872bf68b2e05f055": "{count, plural, one {{count} archivo visto oculto} other {{count} archivos vistos ocultos}}",
+  "15db3431c35d4927": "{count, plural, one {{count} visto oculto} other {{count} vistos ocultos}}",
+  "6ae1484aa5bd2bc8": "Mostrar archivos vistos",
+  "bd2cfcb7be24cd38": "Los archivos vistos están ocultos en esta revisión.",
+  "f538b8016f5ca2f3": "Ocultar archivos vistos",
+  "6b7765835778dc77": "Todos los archivos están ocultos"
 }

@@ -5591,5 +5591,12 @@
   "9d8a07827c079e83": "Galeria de papéis de parede",
   "6ddbc7543b01c765": "Loops embutidos. As miniaturas ficam paradas; ative Animar papel de parede para reproduzir.",
   "ed5c85bb4aecb472": "{count, plural, one {{speaker} · {count} caractere} other {{speaker} · {count} caracteres}}",
-  "15e5597f8f93ce12": "{start} a {end}"
+  "15e5597f8f93ce12": "{start} a {end}",
+  "be348514e8486295": "Nenhum arquivo não visto carregado ainda",
+  "872bf68b2e05f055": "{count, plural, one {{count} arquivo visto oculto} other {{count} arquivos vistos ocultos}}",
+  "15db3431c35d4927": "{count, plural, one {{count} visto oculto} other {{count} vistos ocultos}}",
+  "6ae1484aa5bd2bc8": "Mostrar arquivos vistos",
+  "bd2cfcb7be24cd38": "Os arquivos vistos estão ocultos nesta revisão.",
+  "f538b8016f5ca2f3": "Ocultar arquivos vistos",
+  "6b7765835778dc77": "Todos os arquivos estão ocultos"
 }

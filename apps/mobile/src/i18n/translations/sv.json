@@ -5597,5 +5597,12 @@
   "9d8a07827c079e83": "Bakgrundsgalleri",
   "6ddbc7543b01c765": "Inbyggda loopar. Miniatyrerna står stilla; slå på Animera bakgrundsbild för att spela upp.",
   "ed5c85bb4aecb472": "{count, plural, one {{speaker} · {count} tecken} other {{speaker} · {count} tecken}}",
-  "15e5597f8f93ce12": "{start} till {end}"
+  "15e5597f8f93ce12": "{start} till {end}",
+  "be348514e8486295": "Inga ovisade filer har lästs in än",
+  "872bf68b2e05f055": "{count, plural, one {{count} visad fil dold} other {{count} visade filer dolda}}",
+  "15db3431c35d4927": "{count, plural, one {{count} visad dold} other {{count} visade dolda}}",
+  "6ae1484aa5bd2bc8": "Visa visade filer",
+  "bd2cfcb7be24cd38": "Visade filer är dolda i den här granskningen.",
+  "f538b8016f5ca2f3": "Dölj visade filer",
+  "6b7765835778dc77": "Alla filer är dolda"
 }

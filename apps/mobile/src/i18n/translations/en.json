@@ -5599,5 +5599,12 @@
   "9d8a07827c079e83": "Wallpaper gallery",
   "6ddbc7543b01c765": "Built-in loops. Thumbnails stay still; turn on Animate wallpaper to play.",
   "ed5c85bb4aecb472": "{count, plural, one {{speaker} · {count} character} other {{speaker} · {count} characters}}",
-  "15e5597f8f93ce12": "{start} to {end}"
+  "15e5597f8f93ce12": "{start} to {end}",
+  "be348514e8486295": "No unviewed files loaded yet",
+  "872bf68b2e05f055": "{count, plural, one {{count} viewed file hidden} other {{count} viewed files hidden}}",
+  "15db3431c35d4927": "{count, plural, one {{count} viewed hidden} other {{count} viewed hidden}}",
+  "6ae1484aa5bd2bc8": "Show viewed files",
+  "bd2cfcb7be24cd38": "Viewed files are hidden from this review.",
+  "f538b8016f5ca2f3": "Hide viewed files",
+  "6b7765835778dc77": "All files are hidden"
 }
