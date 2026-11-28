@@ -5567,5 +5567,6 @@
   "a844b8ee11ea1d06": "減光",
   "9d8a07827c079e83": "壁紙ギャラリー",
   "6ddbc7543b01c765": "内蔵ループ。サムネイルは静止します。再生するには「壁紙をアニメーション」をオンにしてください。",
-  "ed5c85bb4aecb472": "{count, plural, other {{speaker} · {count} 文字}}"
+  "ed5c85bb4aecb472": "{count, plural, other {{speaker} · {count} 文字}}",
+  "15e5597f8f93ce12": "{start}〜{end}"
 }

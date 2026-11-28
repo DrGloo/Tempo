@@ -5596,5 +5596,6 @@
   "a844b8ee11ea1d06": "Abdunkeln",
   "9d8a07827c079e83": "Hintergrundbild-Galerie",
   "6ddbc7543b01c765": "Eingebaute Loops. Vorschaubilder bleiben still; aktiviere „Hintergrundbild animieren“ zum Abspielen.",
-  "ed5c85bb4aecb472": "{count, plural, one {{speaker} · {count} Zeichen} other {{speaker} · {count} Zeichen}}"
+  "ed5c85bb4aecb472": "{count, plural, one {{speaker} · {count} Zeichen} other {{speaker} · {count} Zeichen}}",
+  "15e5597f8f93ce12": "{start} bis {end}"
 }

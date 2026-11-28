@@ -5596,5 +5596,6 @@
   "a844b8ee11ea1d06": "Dämpa",
   "9d8a07827c079e83": "Bakgrundsgalleri",
   "6ddbc7543b01c765": "Inbyggda loopar. Miniatyrerna står stilla; slå på Animera bakgrundsbild för att spela upp.",
-  "ed5c85bb4aecb472": "{count, plural, one {{speaker} · {count} tecken} other {{speaker} · {count} tecken}}"
+  "ed5c85bb4aecb472": "{count, plural, one {{speaker} · {count} tecken} other {{speaker} · {count} tecken}}",
+  "15e5597f8f93ce12": "{start} till {end}"
 }

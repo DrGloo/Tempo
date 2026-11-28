@@ -5590,5 +5590,6 @@
   "a844b8ee11ea1d06": "Assombrir",
   "9d8a07827c079e83": "Galerie de fonds d’écran",
   "6ddbc7543b01c765": "Boucles intégrées. Les miniatures restent immobiles ; activez Animer le fond d’écran pour lire.",
-  "ed5c85bb4aecb472": "{count, plural, one {{speaker} · {count} caractère} other {{speaker} · {count} caractères}}"
+  "ed5c85bb4aecb472": "{count, plural, one {{speaker} · {count} caractère} other {{speaker} · {count} caractères}}",
+  "15e5597f8f93ce12": "{start} à {end}"
 }

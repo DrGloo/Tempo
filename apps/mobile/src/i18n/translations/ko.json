@@ -5574,5 +5574,6 @@
   "a844b8ee11ea1d06": "딤",
   "9d8a07827c079e83": "배경화면 갤러리",
   "6ddbc7543b01c765": "기본 제공 루프. 썸네일은 정지 상태입니다. 재생하려면 배경화면 애니메이션을 켜세요.",
-  "ed5c85bb4aecb472": "{count, plural, other {{speaker} · {count}자}}"
+  "ed5c85bb4aecb472": "{count, plural, other {{speaker} · {count}자}}",
+  "15e5597f8f93ce12": "{start}~{end}"
 }

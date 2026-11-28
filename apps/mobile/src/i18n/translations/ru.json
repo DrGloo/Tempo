@@ -5622,5 +5622,6 @@
   "a844b8ee11ea1d06": "Затемнение",
   "9d8a07827c079e83": "Галерея обоев",
   "6ddbc7543b01c765": "Встроенные циклы. Миниатюры неподвижны; включите «Анимация обоев» для воспроизведения.",
-  "ed5c85bb4aecb472": "{count, plural, one {{speaker} · {count} симв.} few {{speaker} · {count} симв.} many {{speaker} · {count} симв.} other {{speaker} · {count} симв.}}"
+  "ed5c85bb4aecb472": "{count, plural, one {{speaker} · {count} симв.} few {{speaker} · {count} симв.} many {{speaker} · {count} симв.} other {{speaker} · {count} симв.}}",
+  "15e5597f8f93ce12": "{start}–{end}"
 }

@@ -5577,5 +5577,6 @@
   "a844b8ee11ea1d06": "暗化",
   "9d8a07827c079e83": "壁纸图库",
   "6ddbc7543b01c765": "内置循环。缩略图保持静止；打开“动画壁纸”以播放。",
-  "ed5c85bb4aecb472": "{count, plural, other {{speaker} · {count} 个字符}}"
+  "ed5c85bb4aecb472": "{count, plural, other {{speaker} · {count} 个字符}}",
+  "15e5597f8f93ce12": "{start} 至 {end}"
 }
