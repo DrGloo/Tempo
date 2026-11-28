@@ -12642,5 +12642,6 @@
   "1d372f6d555dde3c": "Detener todos los dispositivos",
   "36d52134b8b8d455": "{count, plural, one {{count} ruta} other {{count} rutas}}",
   "5807c08e225c6b3d": "Descargar",
-  "0d50b5bfe7151ece": "No se pudo descargar el archivo"
+  "0d50b5bfe7151ece": "No se pudo descargar el archivo",
+  "d454bfdeea6f1129": "Abrir vista previa"
 }

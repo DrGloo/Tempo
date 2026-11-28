@@ -12654,5 +12654,6 @@
   "1d372f6d555dde3c": "Stop all devices",
   "36d52134b8b8d455": "{count, plural, one {{count} route} other {{count} routes}}",
   "5807c08e225c6b3d": "Download",
-  "0d50b5bfe7151ece": "Could not download file"
+  "0d50b5bfe7151ece": "Could not download file",
+  "d454bfdeea6f1129": "Open preview"
 }
