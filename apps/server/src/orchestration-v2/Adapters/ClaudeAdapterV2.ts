@@ -6668,7 +6668,14 @@ export interface ClaudeAdapterV2Options {
   readonly queryRunner: ClaudeAgentSdkQueryRunnerShape;
   readonly scopedLimitNames?: Ref.Ref<ClaudeScopedLimitNames>;
   readonly onUsageLimits?: ManagedServerProvider["applyUsageLimits"];
+<<<<<<< tempo
   readonly onAuthenticationFailed?: (message: string) => Effect.Effect<void>;
+=======
+  readonly onModelAuthentication?: (
+    state: "rejected" | "accepted",
+    cwd: string | null,
+  ) => Effect.Effect<void>;
+>>>>>>> upstream
   /**
    * Called with the requested cwd on a process's first init message, after its synchronous
    * SessionStart hooks have run, so cwd-keyed workspace scans can be refreshed.
@@ -13894,6 +13901,27 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                     failureHint,
                     usageLimited,
                   );
+            if (
+              adapterOptions.onModelAuthentication &&
+              !interrupted &&
+              message.subtype === "success"
+            ) {
+              const rejected =
+                resultFailure !== null &&
+                (message.api_error_status === 401 ||
+                  (message.api_error_status == null &&
+                    context.authenticationFailureMessage !== undefined &&
+                    /\bAPI Error: 401\b/i.test(message.result)));
+              if (
+                rejected ||
+                (resultFailure === null && message.duration_api_ms > 0 && !message.local_command)
+              ) {
+                yield* adapterOptions.onModelAuthentication(
+                  rejected ? "rejected" : "accepted",
+                  context.input.runtimePolicy.cwd,
+                );
+              }
+            }
             const resultResetAt =
               resultFailure?.class === "usage_limit" ? resultFailure.resetAt : null;
             // An untyped rejection without a reset is the gateway's own 429; its text names the reset.
@@ -17299,7 +17327,11 @@ export const createClaudeAdapterV2 = Effect.fn("ClaudeAdapterV2Driver.create")(
       ClaudeAdapterV2Options,
       | "scopedLimitNames"
       | "onUsageLimits"
+<<<<<<< tempo
       | "onAuthenticationFailed"
+=======
+      | "onModelAuthentication"
+>>>>>>> upstream
       | "onSessionInit"
       | "modelCatalog"
       | "routeModelCatalog"
