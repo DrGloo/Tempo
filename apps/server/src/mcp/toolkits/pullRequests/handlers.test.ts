@@ -164,6 +164,8 @@ interface HarnessOptions {
   readonly pullRequests?: Partial<PullRequestService.PullRequestService["Service"]>;
   readonly git?: Partial<GitManager.GitManager["Service"]>;
   readonly managedPolicy?: Parameters<typeof ServerSettings.layerTest>[1];
+  /** Call as an outside MCP client (OAuth), which has no calling thread. */
+  readonly external?: boolean;
 }
 
 const NO_GUIDE: PullRequestReviewGuideResult = { guide: null, run: null, currentHeadSha: "head-1" };
@@ -274,7 +276,23 @@ const makeHarness = Effect.fn("makePullRequestsToolkitHarness")(function* (
       Effect.map(
         (chunk) => chunk.at(-1)!.result as Tool.Success<(typeof PullRequestsToolkit.tools)[Name]>,
       ),
-      Effect.provideService(McpInvocationContext.McpInvocationContext, invocation(capabilities)),
+      Effect.provideService(
+        McpInvocationContext.McpInvocationContext,
+        options.external === true
+          ? {
+              ...invocation(capabilities),
+              requestNamespace: "client:session-1",
+              thread: undefined,
+              client: {
+                sessionId: "session-1",
+                label: "ChatGPT",
+                access: "full-access",
+                linked: false,
+                linkExpiresAt: undefined,
+              },
+            }
+          : invocation(capabilities),
+      ),
       Effect.provide(layerDependencies),
     );
   return { commands, guideRequests, watches, call };
@@ -1090,6 +1108,62 @@ describe("source control tools", () => {
       expect(asked).toMatchObject([
         { host: "dev.azure.com", repository: "contoso/project/_git/repo", number: 123 },
       ]);
+    }),
+  );
+
+  it.effect("reads a PR and its CI logs for an outside MCP client with no calling thread", () =>
+    Effect.gen(function* () {
+      const asked: Array<PullRequestRef> = [];
+      const harness = yield* makeHarness({
+        external: true,
+        thread: null,
+        pullRequests: {
+          detail: (ref) => Effect.sync(() => asked.push(ref)).pipe(Effect.as(detail)),
+          activity: () => Effect.succeed(activity),
+          checkLogs: (ref) => Effect.sync(() => asked.push(ref)).pipe(Effect.as([])),
+        },
+      });
+      const read = yield* harness.call("pull_request_read", {
+        repository: "TempoTools/Tempo",
+        number: 42,
+      });
+      expect(read).toMatchObject({ repository: "drgloo/tempo", number: 42 });
+      const logs = yield* harness.call("ci_logs", { repository: "TempoTools/Tempo", number: 42 });
+      expect(logs).toMatchObject({ number: 42, checks: [] });
+      expect(asked).toMatchObject([
+        { projectId: PROJECT_ID, repository: "drgloo/tempo", number: 42 },
+        { projectId: PROJECT_ID, repository: "drgloo/tempo", number: 42 },
+      ]);
+    }),
+  );
+
+  it.effect("lists a named repository's PRs for an outside MCP client", () =>
+    Effect.gen(function* () {
+      const listed: Array<ProjectId | undefined> = [];
+      const harness = yield* makeHarness({
+        external: true,
+        thread: null,
+        pullRequests: {
+          list: (input) =>
+            Effect.sync(() => listed.push(input.projectId)).pipe(
+              Effect.as({
+                viewers: {},
+                providers: [],
+                entries: [],
+                errors: [],
+                truncated: false,
+                nextCursors: {},
+              }),
+            ),
+        },
+      });
+      const unnamed = yield* harness.call("pull_request_list", {}).pipe(
+        Effect.flip,
+        Effect.map((error) => error.message),
+      );
+      expect(unnamed).toBe("Pass repository: this MCP client is not running inside a Tempo thread.");
+      yield* harness.call("pull_request_list", { repository: "drgloo/tempo" });
+      expect(listed).toEqual([PROJECT_ID]);
     }),
   );
 
