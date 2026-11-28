@@ -12648,5 +12648,16 @@
   "36d52134b8b8d455": "{count, plural, one {{count} Route} other {{count} Routen}}",
   "5807c08e225c6b3d": "Herunterladen",
   "0d50b5bfe7151ece": "Datei konnte nicht heruntergeladen werden",
-  "d454bfdeea6f1129": "Vorschau öffnen"
+  "d454bfdeea6f1129": "Vorschau öffnen",
+  "09d64bd5fdc06a60": "{count, plural, one {{count} CPU} other {{count} CPUs}}",
+  "f2794ede6bf61adb": "{available} verfügbar",
+  "236911500e5aff7c": "Agents warten immer wieder, während das System Arbeitsspeicher freigibt.",
+  "7bf57d0b2a7d6fa1": "Rechnerauslastung",
+  "aa178bd3094f0e60": "{free} frei",
+  "c51c980459a069c6": "Arbeitsspeicher",
+  "79a21371b8db96da": "Die Arbeit wartet auf eine freie CPU oder auf die Festplatte, daher laufen Agents langsam.",
+  "4c5abe08ddf306a2": "Festplatte",
+  "81aafe06d7fede9a": "Wo Tempo seine Daten und Worktrees speichert",
+  "393308c663f983cb": "Rechnerauslastung",
+  "9429f8ff8866edac": "CPU"
 }

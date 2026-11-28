@@ -12643,5 +12643,16 @@
   "36d52134b8b8d455": "{count, plural, one {{count} ruta} other {{count} rutas}}",
   "5807c08e225c6b3d": "Descargar",
   "0d50b5bfe7151ece": "No se pudo descargar el archivo",
-  "d454bfdeea6f1129": "Abrir vista previa"
+  "d454bfdeea6f1129": "Abrir vista previa",
+  "09d64bd5fdc06a60": "{count, plural, one {{count} CPU} other {{count} CPU}}",
+  "f2794ede6bf61adb": "{available} disponibles",
+  "236911500e5aff7c": "Los agentes esperan una y otra vez mientras el sistema libera memoria.",
+  "7bf57d0b2a7d6fa1": "Carga del equipo",
+  "aa178bd3094f0e60": "{free} libres",
+  "c51c980459a069c6": "Memoria",
+  "79a21371b8db96da": "El trabajo espera una CPU libre o el disco, así que los agentes van lentos.",
+  "4c5abe08ddf306a2": "Disco",
+  "81aafe06d7fede9a": "Donde Tempo guarda sus datos y worktrees",
+  "393308c663f983cb": "Carga del equipo",
+  "9429f8ff8866edac": "CPU"
 }
