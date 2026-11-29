@@ -2982,13 +2982,86 @@ it.effect("a refresh or a finished turn drops the provider's own change request 
 
     yield* service.invalidate({ reference });
     yield* service.refreshAfterTurn(reference.projectId);
+    yield* service.refreshAfterTurn(reference.projectId, { pushed: true });
     yield* service.invalidate({});
 
     assert.deepStrictEqual(forgotten, [
       { repository: "acme/web", number: 1 },
+      { repository: "acme/web" },
       undefined,
       undefined,
     ]);
+  }),
+);
+
+it.effect("reads a non-Git project's pull requests through the repositories it tracks", () =>
+  Effect.gen(function* () {
+    const reads: Array<string> = [];
+    const identities = new Map(
+      [
+        project({ id: "x", title: "api", workspaceRoot: "/root/api", repository: "acme/api" }),
+        project({
+          id: "x",
+          title: "tools",
+          workspaceRoot: "/root/tools",
+          repository: "team/tools",
+          provider: "gitlab",
+        }),
+      ].map((folder) => [folder.workspaceRoot, folder.repositoryIdentity!] as const),
+    );
+    const root = {
+      ...project({ id: "p1", title: "root", workspaceRoot: "/root" }),
+      trackedFolders: [
+        { path: "/root/api", name: "api" },
+        { path: "/root/tools", name: "tools" },
+      ],
+    };
+    const service = yield* makeService({
+      projects: [root],
+      providers: [
+        fakePullRequestProvider(SourceControlProviderKind.make("github")),
+        fakePullRequestProvider(SourceControlProviderKind.make("gitlab"), {
+          getChangeRequest: ({ cwd }) =>
+            Effect.sync(() => {
+              reads.push(cwd);
+              return hostedChangeRequest("body");
+            }),
+        }),
+      ],
+      resolveRepositoryIdentity: (cwd) => Effect.succeed(identities.get(cwd) ?? null),
+    });
+    const projectId = "p1" as ProjectId;
+
+    assert.isTrue(yield* service.servesProject(projectId));
+    assert.strictEqual((yield* service.addressedProject(projectId))?.workspaceRoot, "/root/api");
+    const tools = yield* service.addressedProject(projectId, { repository: "team/tools" });
+    assert.strictEqual(tools?.workspaceRoot, "/root/tools");
+    assert.strictEqual(tools?.repositoryIdentity?.provider, "gitlab");
+
+    yield* service.detail({ projectId, host: "gitlab.com", repository: "team/tools", number: 1 });
+    assert.deepStrictEqual(reads, ["/root/tools"]);
+  }),
+);
+
+it.effect("a finished turn keeps other repositories' provider reads", () =>
+  Effect.gen(function* () {
+    const forgotten: Array<string | undefined> = [];
+    const service = yield* makeService({
+      projects: [
+        project({ id: "p1", title: "web", workspaceRoot: "/a", repository: "acme/web" }),
+        project({ id: "p2", title: "api", workspaceRoot: "/b", repository: "acme/api" }),
+      ],
+      providers: [
+        fakePullRequestProvider(SourceControlProviderKind.make("github"), {
+          forgetChangeRequestReads: (scope) =>
+            Effect.sync(() => void forgotten.push(scope?.repository)),
+        }),
+      ],
+    });
+
+    yield* service.refreshAfterTurn("p1" as ProjectId);
+
+    assert.deepStrictEqual(forgotten, ["acme/web"]);
   }),
 );
 

@@ -667,6 +667,17 @@ describe("AcpRegistryAdapterV2", () => {
         errorMessage: "Request rejected. api_key=private-key https://example.test/?token=secret",
       }),
     );
+    assert.isNull(rejected.retryable);
+    assert.isTrue(
+      acpRegistryPromptFailure(
+        "devin",
+        new EffectAcpErrors.AcpRequestError({
+          code: -32603,
+          errorMessage: "Overloaded",
+          data: { "cognition.ai/retryable": true },
+        }),
+      ).retryable,
+    );
     assert.include(rejected.message, "Request rejected.");
     assert.notInclude(rejected.message, "private-key");
     assert.notInclude(rejected.message, "token=secret");

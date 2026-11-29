@@ -22,6 +22,7 @@ import * as ProviderProcesses from "./providerProcesses.ts";
 import { classifyScope, make, ownedAgentSlice, type ScopeState } from "./agentScope.ts";
 
 const GiB = 1024 ** 3;
+const serverCgroup = "/user.slice/app.slice/tempo.service";
 const memory = vi.hoisted(() => ({ total: 16 * 1024 ** 3, swapKb: 2 * 1024 ** 2 }));
 vi.mock("node:os", async (importOriginal) => ({
   ...(await importOriginal<typeof import("node:os")>()),
@@ -136,7 +137,9 @@ const withFakeSystemd = <A, E>(
         readFileString: (path, encoding) =>
           path === "/proc/meminfo"
             ? Effect.sync(() => `MemTotal:       16384 kB\nSwapTotal:      ${memory.swapKb} kB\n`)
-            : fileSystem.readFileString(path.replace("/sys/fs/cgroup", cgroupRoot), encoding),
+            : path === "/proc/self/cgroup"
+              ? Effect.succeed(`0::${serverCgroup}\n`)
+              : fileSystem.readFileString(path.replace("/sys/fs/cgroup", cgroupRoot), encoding),
         writeFileString: (path, data, options) =>
           fileSystem.writeFileString(path.replace("/sys/fs/cgroup", cgroupRoot), data, options),
       }),
@@ -409,6 +412,35 @@ describe("AgentScope service", () => {
         yield* launch;
         expect(memoryLimits().at(-1)).toEqual(["MemoryHigh=infinity", `MemoryMax=${18 * GiB}`]);
         memory.swapKb = 2 * 1024 ** 2;
+      }),
+    );
+  });
+
+  it.effect("treats a swap cap of 0 on a server ancestor cgroup as no swap", () => {
+    memory.total = 16 * GiB;
+    memory.swapKb = 2 * 1024 ** 2;
+    return withFakeSystemd(({ scope, calls, cgroupRoot }) =>
+      Effect.gen(function* () {
+        const memoryHigh = () =>
+          calls
+            .filter(
+              ([, verb, , slice]) => verb === "set-property" && slice === "app-tempo-agents.slice",
+            )
+            .map((args) => args[4])
+            .at(-1);
+        const launch = scope.wrap({ command: "agent", args: [], name: "t", threadId: "a" });
+        const setSwapMax = (cgroup: string, value: string) => {
+          NodeFS.mkdirSync(NodePath.join(cgroupRoot, cgroup), { recursive: true });
+          NodeFS.writeFileSync(NodePath.join(cgroupRoot, cgroup, "memory.swap.max"), value);
+        };
+
+        setSwapMax("/user.slice/app.slice", "max\n");
+        yield* launch;
+        expect(memoryHigh()).toBe(`MemoryHigh=${10 * GiB}`);
+
+        setSwapMax("/user.slice", "0\n");
+        yield* launch;
+        expect(memoryHigh()).toBe("MemoryHigh=infinity");
       }),
     );
   });

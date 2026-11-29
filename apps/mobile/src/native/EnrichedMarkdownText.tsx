@@ -5,16 +5,18 @@ import {
   formatComposerContextReference,
 } from "@drgloo/shared/composerContextReferences";
 import {
+  exceedsNativeMarkdownBudget,
   markdownForNativeRendering,
   markdownWithFileEmbeds,
   markdownForNativeParsing,
   markdownWithInlineFileLinks,
+  markdownWithLiteralSingleTildes,
   markdownWithTableBreaks,
   markdownWithTextDirection,
 } from "../lib/markdownDocument";
 import { useGT } from "gt-react-native";
 import { isValidElement, useMemo, useState, type ReactElement, type ReactNode } from "react";
-import { Platform, Share, StyleSheet, useWindowDimensions, View } from "react-native";
+import { Platform, Share, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import {
   EnrichedMarkdownText,
   type AccessibilityLabels,
@@ -232,7 +234,7 @@ function codeBlockElement(
   return undefined;
 }
 
-export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
+function RichMarkdownText(props: SelectableMarkdownTextProps) {
   const { renderImage, resolveImageSource, fileEmbedLabel } = props;
   const gt = useGT();
   const { themeAppearance, mathRenderingEnabled } = useAppearancePreferences();
@@ -270,10 +272,14 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
     [gt],
   );
   const { markdown, fileHrefs } = useMemo(() => {
+    const literalTildes = (value: string) =>
+      props.userMessage ? markdownWithLiteralSingleTildes(value) : value;
     if (!fileEmbedLabel) {
       return {
-        markdown: markdownWithTextDirection(
-          markdownForNativeRendering(props.markdown, ENRICHED_INLINE_FILE_LINK_REGEX),
+        markdown: literalTildes(
+          markdownWithTextDirection(
+            markdownForNativeRendering(props.markdown, ENRICHED_INLINE_FILE_LINK_REGEX),
+          ),
         ),
         fileHrefs: new Set<string>(),
       };
@@ -285,9 +291,9 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
     const files = markdownWithFileEmbeds(content, fileEmbedLabel);
     return {
       ...files,
-      markdown: markdownWithTextDirection(markdownWithTableBreaks(files.markdown)),
+      markdown: literalTildes(markdownWithTextDirection(markdownWithTableBreaks(files.markdown))),
     };
-  }, [props.markdown, fileEmbedLabel]);
+  }, [props.markdown, props.userMessage, fileEmbedLabel]);
   const [parsedLinkUrls, setParsedLinkUrls] = useState<ReadonlyArray<string>>([]);
   const onLinksChange = (links: MarkdownLinkOccurrence[]) => {
     const urls = [...new Set(links.map((link) => link.url))];
@@ -541,4 +547,27 @@ function MarkdownMenuAnchor(props: {
   readonly onLongPress?: () => void;
 }) {
   return props.renderMarkdown(props.onLongPress);
+}
+
+export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
+  const overBudget = useMemo(() => exceedsNativeMarkdownBudget(props.markdown), [props.markdown]);
+  if (!overBudget) return <RichMarkdownText {...props} />;
+  const { textStyle } = props;
+  return (
+    <Text
+      selectable
+      style={{
+        color: textStyle.color,
+        fontFamily: textStyle.fontFamily,
+        fontSize: textStyle.fontSize,
+        lineHeight: textStyle.lineHeight,
+        marginTop: props.marginTop,
+        marginBottom: props.marginBottom,
+        textAlign: props.textAlign,
+        writingDirection: props.writingDirection,
+      }}
+    >
+      {props.markdown}
+    </Text>
+  );
 }

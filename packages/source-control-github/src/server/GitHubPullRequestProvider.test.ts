@@ -183,6 +183,30 @@ describe("gitHubViewerPermissions", () => {
     });
   });
 
+  it("withholds Merge when branch rules block the pull request", () => {
+    expect(
+      gitHubViewerPermissions({
+        canWrite: true,
+        canDeleteBranch: true,
+        canTriage: true,
+        canUpdate: true,
+        didAuthor: false,
+        autoMergeAllowed: true,
+        canMergeNow: false,
+      }).actions,
+    ).toEqual([
+      "delete-branch",
+      "enable-auto-merge",
+      "disable-auto-merge",
+      "revert",
+      "approve-workflows",
+      "ready",
+      "draft",
+      "close",
+      "reopen",
+    ]);
+  });
+
   it("leaves a passer-by on a repository they can only read nothing but the review", () => {
     expect(
       gitHubViewerPermissions({

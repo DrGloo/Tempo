@@ -9,6 +9,7 @@ import {
   ProviderSessionId,
   ThreadId,
   type AntigravitySettings,
+  type ProviderInstallState,
 } from "@drgloo/contracts";
 import * as HostProcess from "@drgloo/shared/HostProcess";
 import * as Effect from "effect/Effect";
@@ -58,6 +59,18 @@ const blockedCredentialKeys = new Set([
 function shellQuote(value: string): string {
   return `'${value.replaceAll("'", `'"'"'`)}'`;
 }
+
+const idleInstallState: ProviderInstallState = {
+  driver: ProviderDriverKind.make("antigravity"),
+  operationId: null,
+  phase: "idle",
+  downloadedBytes: 0,
+  totalBytes: null,
+  version: null,
+  installedVersion: null,
+  canRemove: false,
+  message: null,
+};
 
 const makeHarness = Effect.fn("makeAntigravityDriverHarness")(function* (
   options: {
@@ -136,7 +149,13 @@ const makeHarness = Effect.fn("makeAntigravityDriverHarness")(function* (
     selected: AntigravityInstallation.AntigravityExecutable;
     failResolution: boolean;
     beforeAcquire: Effect.Effect<void>;
-  } = { selected: first, failResolution: false, beforeAcquire: Effect.void };
+    install: ProviderInstallState;
+  } = {
+    selected: first,
+    failResolution: false,
+    beforeAcquire: Effect.void,
+    install: idleInstallState,
+  };
   const acquisitions: Array<{ binaryPath: string | undefined; path: string | undefined }> = [];
   const releases: Array<string | null> = [];
   const launches: Array<{
@@ -155,6 +174,7 @@ const makeHarness = Effect.fn("makeAntigravityDriverHarness")(function* (
 
   const layerInstallation = Layer.mock(AntigravityInstallation.AntigravityInstallation)({
     managedDirectory: root,
+    state: Effect.sync(() => controls.install),
     compatibility: (version) =>
       Effect.succeed(
         resolveProviderCompatibility(
@@ -335,12 +355,13 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
           h.second.executablePath,
         ]);
         for (const launch of agentLaunches) {
+          const runId = launch.tempDirectory?.split(/[/\\]/).at(-1);
           expect(launch.args).toEqual([
             "acp",
             "--gemini-dir",
             h.profileDirectory,
             "--app-data-dir",
-            "antigravity-acp",
+            `antigravity-acp-${runId}`,
           ]);
           expect(launch.profileDirectory).toBe(h.profileDirectory);
           expect(launch.forceFileStorage).toBe("1");
@@ -434,12 +455,14 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
             modelSelection,
             runtimePolicy: cliPolicy,
           });
-          expect(h.launches.at(-1)?.args).toEqual([
+          const cliLaunch = h.launches.at(-1);
+          const cliRunId = cliLaunch?.tempDirectory?.split(/[/\\]/).at(-1);
+          expect(cliLaunch?.args).toEqual([
             "acp",
             "--gemini-dir",
             h.profileDirectory,
             "--app-data-dir",
-            "antigravity-acp",
+            `antigravity-acp-${cliRunId}`,
           ]);
           expect(
             (yield* h.readRequests)
@@ -588,6 +611,26 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
       }),
   );
 
+  it.effect.skipIf(windowsHost)(
+    "advertises a newer release when the managed runtime is behind",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* makeHarness();
+        h.controls.install = { ...idleInstallState, installedVersion: "1.5.12", version: "1.6.0" };
+        yield* h.refresh();
+        const behind = yield* h.instance.snapshot.getSnapshot;
+        expect(behind.versionAdvisory).toMatchObject({
+          status: "behind_latest",
+          currentVersion: "1.5.12",
+          latestVersion: "1.6.0",
+          canUpdate: false,
+        });
+        h.controls.install = { ...idleInstallState, installedVersion: "1.5.12", version: "1.5.12" };
+        expect((yield* h.instance.snapshot.getSnapshot).versionAdvisory).toBeUndefined();
+        yield* h.assertClosed;
+      }),
+  );
+
   it.effect.skipIf(windowsHost)("keeps the previous catalog when executable resolution fails", () =>
     Effect.gen(function* () {
       const h = yield* makeHarness();
@@ -691,6 +734,7 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
           Effect.provide(
             Layer.mock(AntigravityInstallation.AntigravityInstallation)({
               managedDirectory: config.stateDir,
+              state: Effect.succeed(idleInstallState),
               resolve: () => Effect.die("unused"),
               acquire: () => Effect.die("unused"),
             }),

@@ -1856,6 +1856,45 @@ export const layerWithOptions = (
           ),
         );
 
+      // Without native resume a live session may still be asked to resume, so it waits out the long
+      // timeout; one holding only delivered delegated children has nothing left to resume.
+      const onlyDeliveredDelegatedChildren = Effect.fn(
+        "ProviderSessionManager.onlyDeliveredDelegatedChildren",
+      )(function* (providerSessionId: ProviderSessionId, generation: number) {
+        const entry = (yield* Ref.get(sessions)).get(sessionKey(providerSessionId));
+        if (
+          entry === undefined ||
+          entry.idleGeneration !== generation ||
+          entry.attachedThreadIds.size === 0
+        ) {
+          return false;
+        }
+        return yield* Effect.forEach(
+          entry.attachedThreadIds,
+          (threadId) => delegatedChildArchive(threadId).pipe(Effect.map((c) => c === "ready")),
+          { concurrency: 4 },
+        ).pipe(Effect.map((ready) => ready.every(Boolean)));
+      });
+
+      const idleReleaseAfterTimeout = (
+        providerSessionId: ProviderSessionId,
+        entry: LiveSessionEntry,
+        generation: number,
+      ) => {
+        const timeoutMs = idleTimeoutFor(entry.runtime);
+        const release = releaseIfStillIdle({ providerSessionId, generation });
+        if (options.idleTimeoutMs !== undefined || timeoutMs <= DEFAULT_IDLE_TIMEOUT_MS) {
+          return Effect.sleep(Duration.millis(timeoutMs)).pipe(Effect.andThen(release));
+        }
+        return Effect.gen(function* () {
+          yield* Effect.sleep(Duration.millis(DEFAULT_IDLE_TIMEOUT_MS));
+          if (!(yield* onlyDeliveredDelegatedChildren(providerSessionId, generation))) {
+            yield* Effect.sleep(Duration.millis(timeoutMs - DEFAULT_IDLE_TIMEOUT_MS));
+          }
+          return yield* release;
+        });
+      };
+
       // Provider activity restarts the pin budget, so background work that keeps
       // reporting progress (a long Claude workflow) is never cut off; only work
       // that went silent for maxIdlePinMs is released. Progress events can be
@@ -1871,26 +1910,32 @@ export const layerWithOptions = (
           return;
         }
 
-        yield* cancelIdleFiber(entry.idleFiber);
         const generation = entry.idleGeneration + 1;
-        const idleFiber = yield* Effect.sleep(Duration.millis(idleTimeoutFor(entry.runtime))).pipe(
-          Effect.andThen(releaseIfStillIdle({ providerSessionId, generation })),
-          Effect.forkIn(layerScope),
+        // An interrupt between cancel and install would leave the session with no idle timer.
+        yield* Effect.uninterruptible(
+          Effect.gen(function* () {
+            yield* cancelIdleFiber(entry.idleFiber);
+            const idleFiber = yield* idleReleaseAfterTimeout(
+              providerSessionId,
+              entry,
+              generation,
+            ).pipe(Effect.interruptible, Effect.forkIn(layerScope));
+            yield* Ref.update(sessions, (latest) => {
+              const latestEntry = latest.get(key);
+              if (latestEntry === undefined || latestEntry.busyTurns.size > 0) {
+                return latest;
+              }
+              const updated = new Map(latest);
+              updated.set(key, {
+                ...latestEntry,
+                idleGeneration: generation,
+                idleFiber,
+                ...(options?.providerActivity === true ? { pinnedSinceMs: null } : {}),
+              });
+              return updated;
+            });
+          }),
         );
-        yield* Ref.update(sessions, (latest) => {
-          const latestEntry = latest.get(key);
-          if (latestEntry === undefined || latestEntry.busyTurns.size > 0) {
-            return latest;
-          }
-          const updated = new Map(latest);
-          updated.set(key, {
-            ...latestEntry,
-            idleGeneration: generation,
-            idleFiber,
-            ...(options?.providerActivity === true ? { pinnedSinceMs: null } : {}),
-          });
-          return updated;
-        });
       });
 
       const scheduleIdleRelease = (providerSessionId: ProviderSessionId) =>

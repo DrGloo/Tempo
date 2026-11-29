@@ -2,9 +2,11 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   AuthMcpClientAccess,
+  AuthSessionId,
   AuthStandardClientScopes,
   type AuthCreatePairingCredentialInput,
   EnvironmentHttpApi,
+  EnvironmentId,
   MCP_PEER_LINK_SOFTWARE_ID,
   mcpClientScopes,
 } from "@drgloo/contracts";
@@ -26,6 +28,7 @@ import * as ServerConfig from "../config.ts";
 import { makeDpopKey } from "./dpop.testkit.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ServerHttp from "../http.ts";
+import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as EnvironmentAuth from "./EnvironmentAuth.ts";
@@ -1003,6 +1006,42 @@ it.live("a sign-in that asks only to read is never approved for more", () =>
         expect(wide.status, scope).toBe(200);
       }
     }),
+  ),
+);
+
+it.effect("grants an external client the capabilities its advertised tools need", () =>
+  Effect.gen(function* () {
+    const authenticator = yield* McpHttpServer.McpClientAuthenticator;
+    const scope = yield* authenticator.authenticate(
+      HttpServerRequest.fromWeb(at("/mcp", { headers: { authorization: "Bearer token" } })),
+    );
+    expect([...scope!.capabilities].toSorted()).toEqual([
+      "issues",
+      "orchestration",
+      "pull-requests",
+      "worktree",
+    ]);
+  }).pipe(
+    Effect.provide(
+      McpOAuth.layerMcpClientAuthenticator.pipe(
+        Layer.provide(
+          Layer.mock(EnvironmentAuth.EnvironmentAuth)({
+            authenticateMcpClient: () =>
+              Effect.succeed({
+                sessionId: AuthSessionId.make("session-1"),
+                label: "Claude Code",
+                access: "auto",
+                peerLink: false,
+              }),
+          }),
+        ),
+        Layer.provide(
+          Layer.mock(ServerEnvironment.ServerEnvironment)({
+            getEnvironmentId: Effect.succeed(EnvironmentId.make("environment-1")),
+          }),
+        ),
+      ),
+    ),
   ),
 );
 

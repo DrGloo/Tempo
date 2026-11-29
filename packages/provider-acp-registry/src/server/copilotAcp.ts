@@ -172,6 +172,13 @@ export function makeCopilotSubagentRouting() {
         // Copilot holds session/prompt while an attached async shell runs (github/copilot-cli#5293).
         case "assistant.turn_start":
         case "assistant.idle": {
+          if (
+            event.type === "assistant.turn_start" &&
+            event.agentId !== undefined &&
+            typeof data.parentToolCallId === "string"
+          ) {
+            session(event.sessionId).taskByAgentId.set(event.agentId, data.parentToolCallId);
+          }
           if (event.agentId !== undefined || data.aborted === true) return Effect.void;
           return context.reportForegroundWork({
             sessionId: event.sessionId,

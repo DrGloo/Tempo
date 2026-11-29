@@ -63,10 +63,22 @@ export function readHtmlRenderReference(value: unknown): HtmlRenderReference | u
   const measured = readMeasuredHeights(heights);
   return {
     attachmentId,
-    title: title.trim().slice(0, HTML_RENDER_MAX_TITLE_LENGTH) || "HTML",
+    title: truncateHtmlRenderTitle(title) || "HTML",
     height: clampHtmlRenderHeight(height),
     ...(measured === undefined ? {} : { heights: measured }),
   };
+}
+
+/** Cut at a code-unit boundary so a 200-char limit never ends on half an emoji. */
+function truncateHtmlRenderTitle(title: string): string {
+  const text = title.trim();
+  if (text.length <= HTML_RENDER_MAX_TITLE_LENGTH) return text;
+  const last = text.charCodeAt(HTML_RENDER_MAX_TITLE_LENGTH - 1);
+  const end =
+    last >= 0xd800 && last <= 0xdbff
+      ? HTML_RENDER_MAX_TITLE_LENGTH - 1
+      : HTML_RENDER_MAX_TITLE_LENGTH;
+  return text.slice(0, end);
 }
 
 export function htmlRenderReferencesEqual(left: HtmlRenderReference, right: HtmlRenderReference) {
