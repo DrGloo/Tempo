@@ -1,11 +1,13 @@
 import { thrownErrorMessage } from "@drgloo/client-runtime/errors";
 import * as DateTime from "effect/DateTime";
+import type { TimestampFormat } from "@drgloo/contracts/settings";
 import { msg } from "gt-react";
 
 import { resolveDesktopPairingUrl } from "./pairingUrls";
 import { getPairingTokenFromUrl, setPairingTokenOnUrl } from "@drgloo/shared/remote";
 import { readPairingRequest } from "../../pairingRequest";
 import { m, type MessageResolver } from "../../i18n/messages";
+import { formatDateTimeTimestamp } from "../../timestampFormat";
 import {
   isLoopbackHostname,
   type ServerClientSessionRecord,
@@ -198,17 +200,8 @@ export async function applyWslEnableSelection(input: {
   return await bridge.setWslBackendEnabled(true);
 }
 
-const accessTimestampFormatter = new Intl.DateTimeFormat(undefined, {
-  dateStyle: "medium",
-  timeStyle: "short",
-});
-
-export function formatAccessTimestamp(value: string): string {
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) {
-    return value;
-  }
-  return accessTimestampFormatter.format(parsed);
+export function formatAccessTimestamp(value: string, timestampFormat: TimestampFormat): string {
+  return formatDateTimeTimestamp(value, timestampFormat) || value;
 }
 
 export function parseManualDesktopSshTarget(
