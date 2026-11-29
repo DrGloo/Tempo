@@ -1466,6 +1466,7 @@
   "b48540ebc8788b76": "ChatGPT sign-in couldn't finish",
   "52e824623cffe356": "Return to the provider and try again.",
   "68883cb3342998e5": "Reconnect to the environment and try again.",
+  "cc12c53de27ea4f2": "The environment it was for isn't available on this device.",
   "cb4b97318340b585": "Device",
   "2cfd0cac6244a4ae": "Auto could not pick a model",
   "81d48ad533f04c08": "Provider error",
