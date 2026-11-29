@@ -85,7 +85,9 @@ export function gitHubViewerPermissions(
       // Keep disabling available if the repository has since turned auto-merge off.
       ...(access.canWrite
         ? ([
-            "merge",
+            // BLOCKED (canMergeNow false) must not offer Merge — GitHub lets bypass-capable
+            // admins through silently. Auto-merge stays available when the host allows it.
+            ...(access.canMergeNow !== false ? (["merge"] as const) : []),
             ...(access.autoMergeAllowed && access.canMergeNow !== true
               ? (["enable-auto-merge"] as const)
               : []),

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { truncate } from "./String.ts";
+import { truncate, withoutModelUnsafeControls } from "./String.ts";
 
 describe("truncate", () => {
   it("cuts by Unicode code point so emoji stay whole", () => {
@@ -10,5 +10,15 @@ describe("truncate", () => {
 
   it("trims before measuring", () => {
     expect(truncate("  hello  ", 5)).toBe("hello");
+  });
+});
+
+describe("withoutModelUnsafeControls", () => {
+  it("drops DEL and C0 controls but keeps tab and newline", () => {
+    expect(withoutModelUnsafeControls("a\u007f\u0019b\tc\nd")).toBe("ab\tc\nd");
+  });
+
+  it("leaves ordinary text alone", () => {
+    expect(withoutModelUnsafeControls('say "hi" \\ ok')).toBe('say "hi" \\ ok');
   });
 });

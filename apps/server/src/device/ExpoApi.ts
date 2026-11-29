@@ -153,7 +153,9 @@ export interface CreateEasSessionInput {
 }
 
 /** Sends every operation with the resolved credential. */
-class ExpoAuth extends GraphQLMiddleware.Service<ExpoAuth>()("tempo/server/device/ExpoApi/ExpoAuth") {}
+class ExpoAuth extends GraphQLMiddleware.Service<ExpoAuth>()(
+  "tempo/server/device/ExpoApi/ExpoAuth",
+) {}
 
 const ExpoGroup = ExpoApiGraphQLGroup.middleware(ExpoAuth);
 
@@ -309,21 +311,38 @@ export const makeExpoApi = (http: HttpClient.HttpClient, credential: ExpoCredent
             }),
       ),
     ),
-    create: (input: CreateEasSessionInput) =>
-      call("start a simulator session", (expo) =>
-        expo.TempoCreateEasSimulatorSession({
-          input: {
-            appId: input.appId,
-            platform: input.platform === "ios" ? "IOS" : "ANDROID",
-            type: "AGENT_DEVICE",
-            name: input.name,
-            maxRunTimeMinutes: input.maxRunTimeMinutes,
-            maxIdleTimeMinutes: input.maxIdleTimeMinutes,
-            // Expo only issues the preview host's API URL when preview access is configured.
-            corsOrigins: ["http://localhost"],
-          },
-        }),
-      ).pipe(Effect.map(({ deviceRunSession }) => deviceRunSession.createDeviceRunSession.id)),
+    create: (input: CreateEasSessionInput) => {
+      const sessionInput = {
+        appId: input.appId,
+        platform: input.platform === "ios" ? ("IOS" as const) : ("ANDROID" as const),
+        type: "AGENT_DEVICE" as const,
+        name: input.name,
+        maxRunTimeMinutes: input.maxRunTimeMinutes,
+        maxIdleTimeMinutes: input.maxIdleTimeMinutes,
+      };
+      const start = (withPreviewCors: boolean) =>
+        call("start a simulator session", (expo) =>
+          expo.TempoCreateEasSimulatorSession({
+            input: {
+              ...sessionInput,
+              // Expo only issues the preview host's API URL when preview access is configured.
+              // Starter plans reject corsOrigins; retry without it and skip the live preview.
+              ...(withPreviewCors ? { corsOrigins: ["http://localhost"] } : {}),
+            },
+          }),
+        ).pipe(Effect.map(({ deviceRunSession }) => deviceRunSession.createDeviceRunSession.id));
+      return start(true).pipe(
+        Effect.catchIf(
+          (error): error is ExpoApiError =>
+            error._tag === "ExpoApiError" &&
+            error.rejected === true &&
+            /corsOrigins|frameAncestors|Starter plan|Production and Enterprise/iu.test(
+              error.detail ?? "",
+            ),
+          () => start(false),
+        ),
+      );
+    },
     session: (id: string) =>
       call("read a simulator session", (expo) => expo.TempoEasSimulatorSession({ id })).pipe(
         Effect.map(({ deviceRunSessions }) => toSession(deviceRunSessions.byId)),

@@ -104,6 +104,7 @@ const STATUS_QUOTA_ERROR = Buffer.concat([
 const MALFORMED_MEDIA_ERROR = Buffer.from(
   "INVALID_ARGUMENT (code 400): Unable to process input: the file or media data is empty, corrupted, or malformed.",
 );
+const INVALID_STREAM_CHUNK_ERROR = errorPayload("invalid stream chunk");
 // The model's reply quoting the agent's quota notice is an ordinary planner response.
 const QUOTED_NOTICE = Buffer.from(
   "Usage Limit Reached\n\nYou have reached your current quota for this period. Your limit will reset in 1 hour.",
@@ -322,6 +323,19 @@ describe("watchAntigravityPromptOutcome", () => {
       ]);
       assert.equal(malformedMedia?.failure.code, "MALFORMED_MEDIA");
       assert.equal(malformedMedia?.threadDisposition, "broken");
+      assert.deepEqual(
+        yield* turn([
+          [USER_INPUT, input],
+          [ERROR_MESSAGE, INVALID_STREAM_CHUNK_ERROR],
+        ]),
+        reusable({
+          class: "provider_error",
+          message:
+            "Antigravity stopped this turn because the model's response stream was cut off or malformed. Send the message again.",
+          code: "INVALID_STREAM_CHUNK",
+          retryable: true,
+        }),
+      );
       // A checkpoint that failed on quota keeps the reset time usage-limit recovery waits for.
       const checkpointQuota = yield* turn([
         [USER_INPUT, input],

@@ -14,6 +14,7 @@ import {
   RunId,
   ThreadId,
 } from "@drgloo/contracts";
+import { AgentScope, type AgentScopeShape } from "@drgloo/shared/AgentScope";
 import * as HostProcess from "@drgloo/shared/HostProcess";
 import { resolveSelfInvocation } from "@drgloo/shared/nodeRuntime";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -296,4 +297,61 @@ it.effect("a steer reaches Grok as an interjection that carries its images", () 
     const refused = yield* steering.send(runtime, "session-1", "Late", []).pipe(Effect.flip);
     assert.strictEqual(refused._tag, "AcpRequestError");
   }),
+);
+
+it.live("Grok runs in the agent scope instead of a cgroup lease when a scope is available", () =>
+  Effect.gen(function* () {
+    const path = yield* Path.Path;
+    const agentPath = yield* path.fromFileUrl(
+      new URL("./testFixtures/grok-model-selection-agent.mjs", import.meta.url),
+    );
+    const unit = "tempo-acp-test.scope";
+    const wrapped: Array<string> = [];
+    const stopped: Array<string> = [];
+    let leasesCreated = 0;
+    const agentScope: AgentScopeShape = {
+      ...AgentScope.defaultValue(),
+      wrap: ({ command, args, name }) =>
+        Effect.sync(() => {
+          wrapped.push(name);
+          return { command: "/bin/sh", args: ["-c", 'exec "$@"', "scope", command, ...args], unit };
+        }),
+      stop: (stoppedUnit) => Effect.sync(() => void stopped.push(stoppedUnit)),
+    };
+    yield* Effect.gen(function* () {
+      yield* AcpSessionRuntime.make({
+        spawn: { command: process.execPath, args: [agentPath] },
+        cwd: process.cwd(),
+        clientInfo: { name: "tempo-test", version: "0.0.0" },
+        authMethodId: "cached_token",
+        ownDescendantProcessGroups: true,
+        ownDetachedProcessGroup: true,
+        processGroupPlatform: "linux",
+        posixProcessTreeController: {
+          childPidsOf: () => [],
+          childrenOf: () => [],
+          identity: (pid) => ({
+            executable: process.execPath,
+            pgid: pid,
+            pid,
+            ppid: process.pid,
+            sid: pid,
+            startTime: "0",
+            state: "S",
+          }),
+          snapshot: () => [],
+          signalProcess: () => {},
+        },
+        linuxCgroupController: {
+          create: () => {
+            leasesCreated += 1;
+            throw new Error("a scoped agent must not get a lease");
+          },
+        },
+      });
+      assert.deepEqual(wrapped, ["acp"]);
+      assert.equal(leasesCreated, 0);
+    }).pipe(Effect.scoped, Effect.provideService(AgentScope, agentScope));
+    assert.deepEqual(stopped, [unit]);
+  }).pipe(Effect.provide(layerTest)),
 );

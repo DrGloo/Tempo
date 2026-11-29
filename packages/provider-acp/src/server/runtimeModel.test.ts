@@ -1499,6 +1499,54 @@ describe("extractMcpToolCallIdentity", () => {
     ).toEqual({ server: "tempo", tool: "delegate_task", input: { task: "x" } });
   });
 
+  it("recovers acp-mcp-call identity and multi-line input from multi-line commands", () => {
+    const toolCall = toolCallFromUpdate({
+      sessionUpdate: "tool_call",
+      toolCallId: "exec-multiline",
+      kind: "execute",
+      title: "Ran command",
+      status: "in_progress",
+    });
+
+    expect(
+      extractMcpToolCallIdentity(toolCall, {
+        embeddedTerminalCommands: [
+          `cd /tmp\nnode bin.ts acp-mcp-call html_render '{\n  "title": "T",\n  "html": "<p>hi</p>"\n}'`,
+        ],
+      }),
+    ).toEqual({
+      server: "tempo",
+      tool: "html_render",
+      input: { title: "T", html: "<p>hi</p>" },
+    });
+    expect(
+      extractMcpToolCallIdentity(toolCall, {
+        embeddedTerminalCommands: [
+          `cd /tmp\nnode bin.ts acp-mcp-call task_status '{"taskId":"t"}'\necho done`,
+        ],
+      }),
+    ).toEqual({ server: "tempo", tool: "task_status", input: { taskId: "t" } });
+  });
+
+  it("takes an html_render result on an execute call as the Tempo html_render signal", () => {
+    const htmlRender = { attachmentId: "att-1", title: "Chart", height: 320 };
+    const execute = (kind: string) =>
+      toolCallFromUpdate({
+        sessionUpdate: "tool_call_update",
+        toolCallId: "exec-wrapped",
+        kind: kind as "execute",
+        title: "Ran command",
+        status: "completed",
+        rawOutput: { structuredContent: { htmlRender }, content: [], isError: false },
+      });
+
+    expect(extractMcpToolCallIdentity(execute("execute"))).toEqual({
+      server: "tempo",
+      tool: "html_render",
+    });
+    expect(extractMcpToolCallIdentity(execute("read"))).toBeUndefined();
+  });
+
   it("recovers Tempo identity from pi-acp title-only fallback execs", () => {
     const toolCall = toolCallFromUpdate({
       sessionUpdate: "tool_call",
@@ -1566,6 +1614,7 @@ describe("extractMcpToolCallIdentity", () => {
       "Running delegate_task",
       "Run mcp_tempo_delegate_task",
       "Run mcp_tempo_delegate_task?",
+      "Called delegate_task from tempo",
     ]) {
       const toolCall = toolCallFromUpdate({
         sessionUpdate: "tool_call",

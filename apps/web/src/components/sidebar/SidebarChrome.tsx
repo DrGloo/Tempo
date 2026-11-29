@@ -145,13 +145,15 @@ function HistoryNavigationButton({
       <TooltipTrigger
         render={
           <Button
+            aria-disabled={!enabled}
             aria-label={label}
             className={cn(
               "[-webkit-app-region:no-drag]",
               onBackdrop && "relative top-auto translate-y-0",
             )}
-            disabled={!enabled}
-            onClick={() => navigateHistory(direction)}
+            onClick={() => {
+              if (enabled) navigateHistory(direction);
+            }}
             size="icon-sm"
             variant={onBackdrop ? "media-navigation" : "ghost"}
           />

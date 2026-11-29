@@ -8,6 +8,7 @@ import {
   normalizeDevinToolCall,
   extractDevinSubagentUpdate,
   devinAnswerablePermissionOptions,
+  isDevinRetryablePromptError,
 } from "./devinAcp.ts";
 import { extractDroidElicitationForm } from "./droidAcp.ts";
 import { makeKimiPromptOutcomeWatch } from "./kimiAcp.ts";
@@ -41,8 +42,10 @@ import * as McpProviderSessions from "@drgloo/provider-core/server/McpProviderSe
 import * as ProviderContinuationRequests from "@drgloo/provider-core/server/ProviderContinuationRequests";
 import * as ProviderHost from "@drgloo/provider-core/server/ProviderHost";
 import {
+  acpRegistryCurrentModelId,
   acpRegistryLiveCatalogKey,
   normalizeAcpRegistryCommands,
+  makeAcpRegistryVariantOptionTracker,
   normalizeAcpRegistryLiveConfiguration,
   normalizeAcpRegistryWebUrl,
 } from "./probe.ts";
@@ -134,6 +137,7 @@ export function acpRegistryPromptFailure(agentId: string, cause: unknown) {
               : ("provider_error" as const),
         }
       : { class: "provider_error" as const }),
+    ...(isDevinRetryablePromptError(cause) ? { retryable: true } : {}),
   });
 }
 
@@ -258,6 +262,7 @@ export const makeAcpRegistryAdapterV2 = Effect.fn("makeAcpRegistryAdapterV2")(fu
     ? yield* makeKimiPromptOutcomeWatch(options.environment.KIMI_CODE_HOME)
     : undefined;
   const copilotRouting = isCopilot ? makeCopilotSubagentRouting() : undefined;
+  const observeVariantOptions = makeAcpRegistryVariantOptionTracker();
   // Copilot CLI 1.0.105 rejects stdio MCP servers from the client, and Command Code cannot
   // start the stdio bridge on Windows (it spawns MCP commands through cmd.exe, which splits
   // the unquoted "Tempo.exe" path). Both take Tempo's MCP endpoint over ACP HTTP.
@@ -327,6 +332,8 @@ export const makeAcpRegistryAdapterV2 = Effect.fn("makeAcpRegistryAdapterV2")(fu
           normalizeToolCall: normalizeDevinToolCall,
           extractSubagentUpdate: extractDevinSubagentUpdate,
           answerablePermissionOptions: devinAnswerablePermissionOptions,
+          resumePromptAfterError: (error) =>
+            isDevinRetryablePromptError(error) ? "continue" : undefined,
         }
       : {}),
     ...(copilotRouting === undefined
@@ -376,10 +383,15 @@ export const makeAcpRegistryAdapterV2 = Effect.fn("makeAcpRegistryAdapterV2")(fu
               }
             : {}),
           onSessionConfigurationUpdate: (configOptions, modeState, modelState, updateOptions) => {
+            const variantOptionIds = observeVariantOptions(
+              configOptions,
+              acpRegistryCurrentModelId(configOptions, modelState),
+            );
             const normalized = normalizeAcpRegistryLiveConfiguration(
               configOptions,
               modeState,
               modelState,
+              { variantOptionIds },
             );
             const catalogKey = acpRegistryLiveCatalogKey(normalized);
             const includeCatalog =
@@ -388,6 +400,7 @@ export const makeAcpRegistryAdapterV2 = Effect.fn("makeAcpRegistryAdapterV2")(fu
               ? normalized
               : normalizeAcpRegistryLiveConfiguration(configOptions, modeState, modelState, {
                   includeCatalog: false,
+                  variantOptionIds,
                 });
             return runtimeCoordinator
               .publishLiveConfiguration(options.instanceId, published)

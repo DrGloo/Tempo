@@ -231,7 +231,11 @@ export function normalizeAcpRegistryLiveConfiguration(
   configOptions: ReadonlyArray<EffectAcpSchema.SessionConfigOption>,
   modeState?: Parameters<typeof acpProviderOptionDescriptors>[0]["modeState"],
   modelState?: EffectAcpSchema.SessionModelState | null,
-  options?: { readonly includeCatalog?: boolean },
+  options?: {
+    readonly includeCatalog?: boolean;
+    /** Option ids a model switch added or removed, which therefore belong to one model. */
+    readonly variantOptionIds?: ReadonlySet<string>;
+  },
 ): AcpRegistryLiveConfiguration {
   const modelOption = findModelConfigOption(configOptions);
   const currentModelId =
@@ -265,7 +269,12 @@ export function normalizeAcpRegistryLiveConfiguration(
   const descriptors = acpProviderOptionDescriptors({ configOptions, modeState });
   const modelOptionIds = new Set(
     configOptions
-      .filter((option) => isAcpThoughtLevelOption(option) || option.category === "model_config")
+      .filter(
+        (option) =>
+          isAcpThoughtLevelOption(option) ||
+          option.category === "model_config" ||
+          options?.variantOptionIds?.has(option.id) === true,
+      )
       .map((option) => option.id),
   );
   const includeCatalog = options?.includeCatalog !== false;
@@ -279,6 +288,37 @@ export function normalizeAcpRegistryLiveConfiguration(
       .filter((descriptor) => modelOptionIds.has(descriptor.id))
       .map((descriptor) => descriptor.id),
     modelsFromModelSelect: includeCatalog && modelOption !== undefined,
+  };
+}
+
+export function acpRegistryCurrentModelId(
+  configOptions: ReadonlyArray<EffectAcpSchema.SessionConfigOption>,
+  modelState?: EffectAcpSchema.SessionModelState | null,
+): string | null {
+  const modelOption = findModelConfigOption(configOptions);
+  return (
+    (modelOption?.type === "select" ? modelOption.currentValue : modelState?.currentModelId) ?? null
+  );
+}
+
+/**
+ * Options that appear or vanish when the session switches models describe one model only,
+ * whatever their category (e.g. a context tier). Remembers them for later reports.
+ */
+export function makeAcpRegistryVariantOptionTracker() {
+  const variant = new Set<string>();
+  let previous: { readonly modelId: string | null; readonly ids: ReadonlySet<string> } | undefined;
+  return (
+    configOptions: ReadonlyArray<EffectAcpSchema.SessionConfigOption>,
+    modelId: string | null,
+  ): ReadonlySet<string> => {
+    const ids = new Set(configOptions.map((option) => option.id));
+    if (previous !== undefined && previous.modelId !== modelId) {
+      for (const id of ids) if (!previous.ids.has(id)) variant.add(id);
+      for (const id of previous.ids) if (!ids.has(id)) variant.add(id);
+    }
+    previous = { modelId, ids };
+    return variant;
   };
 }
 
@@ -430,10 +470,13 @@ const discoverAcpRegistryModelOptions = Effect.fn("AcpRegistryProbe.discoverMode
     result: AcpRegistryConfigurationProbeResult,
     discovery: AcpRegistryModelDiscovery,
   ) {
-    const modelOption = findModelConfigOption(yield* runtime.getConfigOptions);
+    const initialConfigOptions = yield* runtime.getConfigOptions;
+    const modelOption = findModelConfigOption(initialConfigOptions);
     if (modelOption === undefined || originalModelId === null) return;
     const offered = new Set(flattenSelectChoices(modelOption.options).map(({ value }) => value));
     const attempted = new Set([originalModelId]);
+    const observeVariantOptions = makeAcpRegistryVariantOptionTracker();
+    observeVariantOptions(initialConfigOptions, originalModelId);
     const discoverBatches = Effect.gen(function* () {
       // Each answer is a bounded batch; asking again after it publishes progress and
       // continues, and every model is tried at most once per probe.
@@ -449,9 +492,15 @@ const discoverAcpRegistryModelOptions = Effect.fn("AcpRegistryProbe.discoverMode
             runtime.setConfigOption(modelOption.id, modelId).pipe(
               Effect.andThen(Effect.all([runtime.getConfigOptions, runtime.getModeState])),
               Effect.flatMap(([configOptions, modeState]) => {
+                const variantOptionIds = observeVariantOptions(
+                  configOptions,
+                  acpRegistryCurrentModelId(configOptions),
+                );
                 const configuration = normalizeAcpRegistryLiveConfiguration(
                   configOptions,
                   modeState,
+                  undefined,
+                  { variantOptionIds },
                 );
                 return configuration.currentModelId === modelId
                   ? discovery.onDiscovered(configuration)

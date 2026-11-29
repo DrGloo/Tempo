@@ -10,6 +10,10 @@
     "./server/driver": {
       "types": "./src/server/driver.ts",
       "import": "./src/server/driver.ts"
+    },
+    "./server/gitHttpsAuth": {
+      "types": "./src/server/gitHttpsAuth.ts",
+      "import": "./src/server/gitHttpsAuth.ts"
     }
   },
   "scripts": {
@@ -18,18 +22,18 @@
     "generate": "graphqlgen"
   },
   "dependencies": {
-    "@effect/platform-node": "catalog:",
     "@drgloo/contracts": "workspace:*",
     "@drgloo/provider-core": "workspace:*",
     "@drgloo/shared": "workspace:*",
     "@drgloo/source-control-core": "workspace:*",
+    "@effect/platform-node": "catalog:",
     "effect": "catalog:",
     "yaml": "catalog:"
   },
   "devDependencies": {
+    "@drgloo/source-control-testing": "workspace:*",
     "@effect/graphql-generator": "catalog:",
     "@effect/vitest": "catalog:",
-    "@drgloo/source-control-testing": "workspace:*",
     "@types/node": "catalog:",
     "vite-plus": "catalog:"
   }

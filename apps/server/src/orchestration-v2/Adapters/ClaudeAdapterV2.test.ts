@@ -3850,6 +3850,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       Partial<Pick<ClaudeAdapterV2.ClaudeAgentSdkQuerySession, "listPermissionRules">>;
     readonly environment?: NodeJS.ProcessEnv;
     readonly onSessionInit?: (cwd: string) => Effect.Effect<void>;
+    readonly onAuthenticationFailed?: ClaudeAdapterV2.ClaudeAdapterV2Options["onAuthenticationFailed"];
     readonly subagentLaunchToolUseId?: string;
     readonly subagentModel?: string;
     readonly nativeSessionId?: string;
@@ -3926,6 +3927,9 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         random: yield* SecureRandom.SecureRandom,
         idAllocator,
         ...(options?.onSessionInit ? { onSessionInit: options.onSessionInit } : {}),
+        ...(options?.onAuthenticationFailed
+          ? { onAuthenticationFailed: options.onAuthenticationFailed }
+          : {}),
         ...(options?.routeModelCatalog ? { routeModelCatalog: options.routeModelCatalog } : {}),
         continuationRequests: {
           offer: (request) =>
@@ -7740,7 +7744,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     ),
   );
 
-  it.effect("asks to sign in to a configured MCP server, but not to a claude.ai connector", () =>
+  it.effect.each(["main", "subagent"])("offers MCP sign-in only in main threads (%s)", (thread) =>
     Effect.gen(function* () {
       const harness = yield* makeWakeHarnessWithOptions({
         mcp: {
@@ -7753,16 +7757,29 @@ describe("ClaudeAdapterV2 background wake turns", () => {
           callMcpTool: () => Effect.die("unexpected MCP tool call"),
         },
       });
-      yield* harness.runtime.startTurn(
-        makeClaudeTestTurnInput({
-          threadId: harness.threadId,
-          providerThread: harness.providerThread,
-          now: yield* DateTime.now,
-          attemptId: RunAttemptId.make("mcp-sign-in"),
-          text: "Plan the sprint",
-          attachments: [],
-        }),
-      );
+      const turn = makeClaudeTestTurnInput({
+        threadId: harness.threadId,
+        providerThread: harness.providerThread,
+        now: yield* DateTime.now,
+        attemptId: RunAttemptId.make("mcp-sign-in"),
+        text: "Plan the sprint",
+        attachments: [],
+      });
+      const parentThreadId = ThreadId.make("parent");
+      yield* harness.runtime.startTurn({
+        ...turn,
+        appThread:
+          thread === "main"
+            ? turn.appThread
+            : {
+                ...turn.appThread,
+                lineage: {
+                  relationshipToParent: "subagent",
+                  parentThreadId,
+                  rootThreadId: parentThreadId,
+                },
+              },
+      });
       // Remote servers are still connecting at init; whether they need a sign-in settles later.
       yield* harness.offerAndWait(
         claudeSdkFrame({
@@ -7789,7 +7806,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
           ? [event.turnItem.mcpSignIn.server]
           : [],
       );
-      assert.deepEqual(signIns, ["linear"]);
+      assert.deepEqual(signIns, thread === "main" ? ["linear"] : []);
     }).pipe(
       Effect.scoped,
       Effect.provide(
@@ -8973,7 +8990,12 @@ describe("ClaudeAdapterV2 background wake turns", () => {
           stream({
             type: "content_block_start",
             index: 0,
-            content_block: { type: "thinking", thinking: "Partial thought" },
+            content_block: { type: "thinking", thinking: "" },
+          }),
+          stream({
+            type: "content_block_delta",
+            index: 0,
+            delta: { type: "thinking_delta", thinking: "Partial thought" },
           }),
           makeResultFrame({
             uuid: "reasoning-result",
@@ -8996,6 +9018,10 @@ describe("ClaudeAdapterV2 background wake turns", () => {
           ["Authoritative first thought", "Second thought", "Completion only", "Partial thought"],
         );
         assert.equal(new Set([...latest.values()].map((item) => item.ordinal)).size, 4);
+        assert.deepEqual(
+          [...latest.values()].map((item) => item.status),
+          ["completed", "completed", "completed", status],
+        );
         for (const item of latest.values()) {
           assert.equal(item.streaming, false);
           assert.isNotNull(item.completedAt);
@@ -9906,8 +9932,13 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       const configDir = "/synthetic/Claude config";
       // The adapter resolves the cwd on the host, which adds a drive letter on Windows.
       const cwd = NodePath.resolve("/synthetic/project");
+      const authFailures: Array<string> = [];
       const harness = yield* makeWakeHarnessWithOptions({
         environment: { CLAUDE_CONFIG_DIR: configDir },
+        onAuthenticationFailed: (message) =>
+          Effect.sync(() => {
+            authFailures.push(message);
+          }),
       });
       const now = yield* DateTime.now;
       yield* harness.runtime.startTurn(
@@ -9944,6 +9975,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       assert.include(terminal.failure.message, configDir);
       assert.include(terminal.failure.message, JSON.stringify(cwd));
       assert.notInclude(terminal.failure.message, "repeated API errors");
+      assert.deepEqual(authFailures, [terminal.failure.message]);
     }).pipe(
       Effect.provide(
         Layer.mergeAll(
@@ -9958,7 +9990,13 @@ describe("ClaudeAdapterV2 background wake turns", () => {
 
   it.effect("shows a 403 permission error instead of the login hint", () =>
     Effect.gen(function* () {
-      const harness = yield* makeWakeHarness;
+      const authFailures: Array<string> = [];
+      const harness = yield* makeWakeHarnessWithOptions({
+        onAuthenticationFailed: (message) =>
+          Effect.sync(() => {
+            authFailures.push(message);
+          }),
+      });
       const now = yield* DateTime.now;
       yield* harness.runtime.startTurn(
         makeClaudeTestTurnInput({
@@ -9992,6 +10030,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       if (terminal.status !== "failed") return;
       assert.equal(terminal.failure.message, cliText);
       assert.equal(terminal.failure.code, "api_error_403");
+      assert.deepEqual(authFailures, []);
     }).pipe(
       Effect.provide(
         Layer.mergeAll(

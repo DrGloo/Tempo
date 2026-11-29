@@ -2669,9 +2669,11 @@ export default function ChatView(props: ChatViewProps) {
   const freshSessionArmed = useFreshSessionArmed(routeThreadKey);
   const freshSessionPending = freshSessionAvailable && freshSessionArmed;
   // The context window is the current conversation's, so neither a handoff destination nor
-  // the fresh session armed by /clear inherits it.
+  // the fresh session armed by /clear inherits it. A thread still syncing may be a cached copy
+  // that is busy or already compacted elsewhere, so only a live one offers it.
   const resumeCompactionTokens =
     activeContextWindow &&
+    threadSyncPhase === null &&
     pendingHandoff === null &&
     !freshSessionPending &&
     resolveIdleCompaction(

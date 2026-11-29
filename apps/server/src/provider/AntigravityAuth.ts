@@ -45,11 +45,15 @@ const NO_RESPONSE_MESSAGE =
   "Antigravity has not reached Google after 30 seconds. Check this machine's network connection. Broken IPv6 is a common cause.";
 const UNREACHABLE_MESSAGE =
   "Antigravity could not reach Google. Check this machine's network connection, then start sign-in again.";
+const TOKEN_EXCHANGE_NETWORK_ERROR = /token exchange failed due to network error/i;
+const PROXY_HINT_MESSAGE =
+  "Antigravity could not reach Google to finish sign-in. If this machine needs a proxy, set HTTPS_PROXY in this provider's environment variables, then start sign-in again.";
 const FORWARDING_FAILED_MESSAGE = "Could not deliver the sign-in response. Start sign-in again.";
 const LOGIN_CODE_FIELD = "code";
 const isSetupError = Schema.is(ProviderSetupError);
 const isAcpRequestError = Schema.is(AcpErrors.AcpRequestError);
 const isAcpProcessExitedError = Schema.is(AcpErrors.AcpProcessExitedError);
+const isAcpErrorDetails = Schema.is(Schema.Struct({ details: Schema.String }));
 
 interface AuthSnapshot {
   readonly ownerSessionId: string | null;
@@ -154,6 +158,13 @@ function safeAuthFailure(cause: Cause.Cause<unknown>, usesBrowser: boolean): str
       return `Antigravity exited unexpectedly${reason}. Start sign-in again.`;
     }
     if (isAcpRequestError(error.value)) {
+      const details = isAcpErrorDetails(error.value.data) ? error.value.data.details : "";
+      if (
+        TOKEN_EXCHANGE_NETWORK_ERROR.test(error.value.errorMessage) ||
+        TOKEN_EXCHANGE_NETWORK_ERROR.test(details)
+      ) {
+        return PROXY_HINT_MESSAGE;
+      }
       if (error.value.errorMessage.includes("SUBSCRIPTION_REQUIRED")) {
         return "Google requires an eligible Antigravity subscription for this account.";
       }

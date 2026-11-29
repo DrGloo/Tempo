@@ -258,9 +258,13 @@ export class PullRequestService extends Context.Service<
     readonly changes: (input: PullRequestRef) => Stream.Stream<void>;
     /** Whether the project's checkout is on a forge Tempo reads change requests from. */
     readonly servesProject: (projectId: ProjectId) => Effect.Effect<boolean>;
-    /** The project as `servesProject` sees it: identity resolved, its forge refined. */
+    /**
+     * The project as `servesProject` sees it: identity resolved, its forge refined. A project
+     * whose root is no repository answers as the tracked repository `target` names, else its first.
+     */
     readonly addressedProject: (
       projectId: ProjectId,
+      target?: { readonly host?: string | undefined; readonly repository?: string | undefined },
     ) => Effect.Effect<OrchestrationProjectShell | undefined, PullRequestError>;
     readonly threadComments: (
       input: PullRequestThreadCommentsInput,
@@ -944,6 +948,28 @@ export const make = Effect.gen(function* () {
       );
     });
 
+  // A project root that is no repository holds its pull requests in the repositories it tracks,
+  // each read from its own folder.
+  const trackedRepositories = (project: OrchestrationProjectShell) => {
+    const folders = project.trackedFolders ?? [];
+    return project.repositoryIdentity != null || folders.length === 0
+      ? Effect.succeed([project])
+      : Effect.forEach(
+          folders,
+          (folder) =>
+            repositoryIdentities
+              .resolve(folder.path)
+              .pipe(
+                Effect.map((repositoryIdentity) =>
+                  repositoryIdentity === null
+                    ? []
+                    : [{ ...project, workspaceRoot: folder.path, repositoryIdentity }],
+                ),
+              ),
+          { concurrency: REPOSITORY_CONCURRENCY },
+        ).pipe(Effect.map((found) => (found.flat().length === 0 ? [project] : found.flat())));
+  };
+
   const readWorkspaceProjects = (
     filter: Pick<PullRequestListInput, "projectId" | "projectIds" | "host">,
   ): Effect.Effect<WorkspaceProjects, PullRequestError> =>
@@ -974,11 +1000,16 @@ export const make = Effect.gen(function* () {
         ),
       ),
       Effect.flatMap((projects) =>
-        resolveRemoteHosts(projects, filter).pipe(
-          Effect.map((remoteHosts) => ({ remoteHosts, projects })),
+        Effect.forEach(projects, trackedRepositories, {
+          concurrency: REPOSITORY_CONCURRENCY,
+        }).pipe(Effect.map((repositories) => ({ projects, repositories: repositories.flat() }))),
+      ),
+      Effect.flatMap(({ projects, repositories }) =>
+        resolveRemoteHosts(repositories, filter).pipe(
+          Effect.map((remoteHosts) => ({ remoteHosts, projects, repositories })),
         ),
       ),
-      Effect.map(({ remoteHosts, projects }) => {
+      Effect.map(({ remoteHosts, projects, repositories }) => {
         const supported: SupportedProject[] = [];
         const unimplemented = new Map<
           string,
@@ -987,7 +1018,7 @@ export const make = Effect.gen(function* () {
         const viewerRoots = new Map<string, string[]>();
         const refinedProjectIdsByHost = new Map<string, ProjectId[]>();
         const seen = new Set<string>();
-        for (const project of projects) {
+        for (const project of repositories) {
           if (filter.projectId !== undefined && project.id !== filter.projectId) continue;
           if (filter.projectIds !== undefined && !filter.projectIds.includes(project.id)) continue;
           const identity = project.repositoryIdentity;
@@ -1175,10 +1206,18 @@ export const make = Effect.gen(function* () {
       Effect.orElseSucceed(() => true),
     );
 
-  const addressedProject: PullRequestService["Service"]["addressedProject"] = (projectId) =>
+  const addressedProject: PullRequestService["Service"]["addressedProject"] = (projectId, target) =>
     listWorkspaceProjects({ projectId }).pipe(
       Effect.map(({ projects, supported }) => {
-        const own = supported[0];
+        const own =
+          supported.find(
+            (candidate) =>
+              target !== undefined &&
+              (target.host !== undefined || target.repository !== undefined) &&
+              (target.host === undefined || candidate.host === target.host.toLowerCase()) &&
+              (target.repository === undefined ||
+                candidate.repository.toLowerCase() === target.repository.toLowerCase()),
+          ) ?? supported[0];
         if (own === undefined) return projects.find((project) => project.id === projectId);
         const identity = own.project.repositoryIdentity;
         return identity == null || identity.provider === own.kind
@@ -3883,10 +3922,19 @@ export const make = Effect.gen(function* () {
   const refreshAfterTurn: PullRequestService["Service"]["refreshAfterTurn"] = Effect.fn(
     "PullRequestService.refreshAfterTurn",
   )(function* (projectId, options) {
-    // Everything the provider holds, not just the project's repository: a turn can touch a
-    // change request reached through another repository, and no epoch may move until those
-    // reads are gone, or a reader in between keeps the old one under the new epoch.
-    yield* forgetProviderReads();
+    // A push can reach any repository's change requests; a plain turn only the project's own.
+    // No epoch may move until those reads are gone, or a reader in between keeps the old one
+    // under the new epoch.
+    yield* options?.pushed === true
+      ? forgetProviderReads()
+      : listWorkspaceProjects({ projectId }).pipe(
+          Effect.flatMap(({ supported }) =>
+            Effect.forEach(supported, ({ repository }) => forgetProviderReads({ repository }), {
+              discard: true,
+            }),
+          ),
+          Effect.catch(() => forgetProviderReads()),
+        );
     const epoch = ++epochCounter;
     // A push can open or move a PR; a plain turn waits for the listing TTL to spare the API quota.
     if (options?.pushed === true) listingsEpoch = epoch;

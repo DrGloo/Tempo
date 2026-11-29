@@ -179,16 +179,20 @@ export function pendingStoppedDelegatedTasks(input: {
       .filter((turn) => turn.status === "completed")
       .map((turn) => turn.runAttemptId),
   );
-  const toldRunRequests = input.runs
+  // One pass: runs × attempts on a long thread blocked the event loop for seconds.
+  const runsWithCompletedAttempt = new Set(
+    input.attempts
+      .filter((attempt) => completedAttemptIds.has(attempt.id))
+      .map((attempt) => attempt.runId),
+  );
+  const latestToldRequest = input.runs
     .filter(
       (run) =>
         run.providerThreadId === input.providerThreadId &&
         !input.compactionMessageIds.has(run.userMessageId) &&
-        input.attempts.some(
-          (attempt) => attempt.runId === run.id && completedAttemptIds.has(attempt.id),
-        ),
+        runsWithCompletedAttempt.has(run.id),
     )
-    .map((run) => DateTime.toEpochMillis(run.requestedAt));
+    .reduce((latest, run) => Math.max(latest, DateTime.toEpochMillis(run.requestedAt)), -Infinity);
   return input.subagents.filter(
     (task) =>
       task.origin === "app_owned" &&
@@ -198,9 +202,7 @@ export function pendingStoppedDelegatedTasks(input: {
       task.cancelledRunId === undefined &&
       task.completionDelivery?.state === "disposed" &&
       task.completedAt !== null &&
-      !toldRunRequests.some(
-        (requestedAt) => requestedAt > DateTime.toEpochMillis(task.completedAt!),
-      ),
+      !(latestToldRequest > DateTime.toEpochMillis(task.completedAt)),
   );
 }
 

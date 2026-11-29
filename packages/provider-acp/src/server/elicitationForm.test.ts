@@ -46,7 +46,7 @@ describe("parseElicitationForm", () => {
   }
 
   it("asks each question once when a choice has a free-text companion field", () => {
-    // OMP's ask dialog follows each choice `q<n>` with a free-text `q<n>__other` field.
+    // OMP uses `q<n>__other`; Antigravity uses `q<n>_other`.
     const ask = (question: string, header: string) => ({
       type: "string",
       title: question,
@@ -63,7 +63,7 @@ describe("parseElicitationForm", () => {
           q0: ask("Use Postgres for the new service?", "Database"),
           q0__other: { type: "string", title: "Other (type your own)" },
           q1: ask("Deploy to staging first?", "Deploy"),
-          q1__other: { type: "string", title: "Other (type your own)" },
+          q1_other: { type: "string", title: "Other (type your own)" },
         },
       },
       "Answer 2 questions",
@@ -77,7 +77,7 @@ describe("parseElicitationForm", () => {
     );
     assert.deepStrictEqual(form.content({ q0: "Yes", q1: "Only on Fridays" }), {
       q0: "Yes",
-      q1__other: "Only on Fridays",
+      q1_other: "Only on Fridays",
     });
 
     // A multi-select answer can carry options and free text together, so both fields stay.

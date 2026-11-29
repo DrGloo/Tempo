@@ -2379,6 +2379,57 @@ it.effect("replays a thread.create receipt without changing the thread", () =>
   }).pipe(Effect.provide(layerTest)),
 );
 
+// regression: #44933 agent-to-agent tempo_thread_send cleared the receiver's snooze
+it.effect("keeps a snooze when an agent sends a message to the thread", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const threadId = ThreadId.make("thread:agent-send-snoozed");
+    const senderThreadId = ThreadId.make("thread:agent-send-snoozed-sender");
+    for (const [id, title] of [
+      [threadId, "Snoozed receiver"],
+      [senderThreadId, "Sender"],
+    ] as const) {
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make(`create-${id}`),
+        threadId: id,
+        projectId: ProjectId.make("project:agent-send-snoozed"),
+        title,
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        createdBy: "user",
+        creationSource: "web",
+      });
+    }
+    yield* orchestrator.dispatch({
+      type: "thread.snooze",
+      commandId: CommandId.make("snooze-agent-send"),
+      threadId,
+      snoozedUntil: "2099-07-25T09:00:00.000Z",
+    });
+    const before = yield* projections.getThread(threadId);
+    yield* orchestrator.dispatch({
+      type: "message.dispatch",
+      commandId: CommandId.make("agent-send-while-snoozed"),
+      threadId,
+      messageId: MessageId.make("message:agent-send-while-snoozed"),
+      text: "Progress update from the orchestrator.",
+      attachments: [],
+      dispatchMode: { type: "defer_start" },
+      createdBy: "agent",
+      creationSource: "mcp",
+      senderThreadId,
+    });
+    const after = yield* projections.getThread(threadId);
+    assert.deepEqual(after.snoozedUntil, before.snoozedUntil);
+    assert.deepEqual(after.snoozedAt, before.snoozedAt);
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect("explicit settle clears snooze atomically and stays idempotent after re-snoozing", () =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
