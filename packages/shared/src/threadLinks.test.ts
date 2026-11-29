@@ -669,6 +669,18 @@ describe("hosted thread links", () => {
       `[Review][thread]\n\n[thread]: ${hosted}\n\nSee [Demo](tempo-thread://v2/local/demo)`,
     );
 
+    for (const markdown of [
+      `[${hosted}][site]\n\n[site]: https://example.com`,
+      `![${hosted}][site]\n\n[site]: https://example.com`,
+    ]) {
+      expect(relabelThreadLinks(markdown, local, () => "Demo")).toBe(markdown);
+      expect(threadLinkRefs(markdown, local)).toEqual([]);
+    }
+    const labelWithLiveAfter = `[${hosted}][site]\n\n[site]: https://example.com\n\n${hosted}`;
+    expect(relabelThreadLinks(labelWithLiveAfter, local, () => "Demo")).toBe(
+      `[${hosted}][site]\n\n[site]: https://example.com\n\n[Demo](tempo-thread://v2/local/demo)`,
+    );
+
     const paragraphContinuation = `Intro\n[thread]: ${hosted}`;
     expect(relabelThreadLinks(paragraphContinuation, local, () => "Demo")).toBe(
       `Intro\n[thread]: [Demo](tempo-thread://v2/local/demo)`,
