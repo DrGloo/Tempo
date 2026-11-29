@@ -7991,11 +7991,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
     }
 
-    // The service checked idleness before this command; a run or a delegated result that landed
-    // since makes the thread busy, and that turn refreshes the cache anyway.
+    // The service or the sending client checked idleness before this command; a run or a delegated
+    // result that landed since makes the thread busy, and that turn refreshes the cache anyway.
     // A restart's queued runs are held, so they will not refresh the cache.
     if (
-      command.idleCompaction === "beforeCacheExpires" &&
+      command.idleCompaction !== undefined &&
       command.restartContinuationOfRunId === undefined &&
       projection.runs.some(
         (run) =>
@@ -8072,10 +8072,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
       projection = applyToProjection(projection, event);
     }
-    // Background wakes and delegated completions continue work the user already snoozed, so
-    // only a message someone actually sent ends the snooze.
+    // Background wakes, delegated completions, scheduled tasks, and agent-to-agent sends continue
+    // work the user already snoozed. Only a message a person sent ends the snooze.
     const automaticWake =
-      command.notification !== undefined || command.delegatedCompletion !== undefined;
+      command.notification !== undefined ||
+      command.delegatedCompletion !== undefined ||
+      command.createdBy === "agent" ||
+      command.scheduledTaskId !== undefined;
     if (projection.thread.snoozedUntil != null && !automaticWake) {
       const now = yield* DateTime.now;
       const thread: OrchestrationV2AppThread = {

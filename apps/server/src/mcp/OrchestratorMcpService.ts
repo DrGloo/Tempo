@@ -77,6 +77,7 @@ import { getProviderOptionCurrentValue, withLegacyUltracodeEffort } from "@drglo
 import { backgroundWorkHoldsCompletion } from "@drgloo/shared/orchestrationV2PendingBackgroundWork";
 import { runRanAfter } from "@drgloo/shared/orchestrationV2ThreadError";
 import { resolveProjectSettings } from "@drgloo/shared/projectSettings";
+import { withoutModelUnsafeControls } from "@drgloo/shared/String";
 import { formatThreadLink } from "@drgloo/shared/threadLinks";
 import { threadPullRequestUpdatedAtMs } from "@drgloo/shared/threadPullRequests";
 import {
@@ -1255,7 +1256,9 @@ function timelineItem(input: {
   readonly messagesByThreadId: ReadonlyMap<ThreadId, OrchestrationV2ThreadProjection["messages"]>;
 }): OrchestratorMcpThreadTimelineItem {
   const itemText = turnItemText(input.row.item);
-  const text = itemText === null ? null : withoutWebhookUrlToken(itemText);
+  // Strip DEL/C0 so tempo_thread_read cannot poison another Claude session.
+  const text =
+    itemText === null ? null : withoutModelUnsafeControls(withoutWebhookUrlToken(itemText));
   const offset = input.textOffset ?? 0;
   const end = textPageEnd(text, offset, input.maxChars);
   const textTruncated = text !== null && text.length > end;
@@ -1269,6 +1272,10 @@ function timelineItem(input: {
       : input.messagesByThreadId
           .get(input.row.sourceThreadId)
           ?.find((candidate) => candidate.id === messageId);
+  const title =
+    input.row.item.title === null || input.row.item.title === undefined
+      ? input.row.item.title
+      : withoutModelUnsafeControls(input.row.item.title);
   return {
     position: input.row.position,
     visibility: input.row.visibility,
@@ -1283,7 +1290,7 @@ function timelineItem(input: {
     ...(message?.senderThreadId === undefined ? {} : { senderThreadId: message.senderThreadId }),
     type: input.row.item.type,
     status: input.row.item.status,
-    title: input.row.item.title,
+    title,
     text: text === null ? null : text.slice(offset, end),
     textTruncated,
     nextTextOffset: textTruncated ? end : null,
@@ -3191,9 +3198,12 @@ const make = Effect.gen(function* () {
       if (
         input.isolation === "worktree" &&
         !isRetryOfAcceptedDelegation &&
+        parent.thread.worktreePath === null &&
         (yield* threadLaunch.isNonGitProject(parent.thread.projectId))
       ) {
         // A plain project folder has no commit of its own; `HEAD` leaves each repository on its default branch.
+        // When the parent already works in a nested Git checkout (Scratch), fall through to the
+        // guard below so the child is not given an empty non-git mirror of the Scratch root.
         workspaceStrategy = { type: "worktree", baseRef: "HEAD" };
       } else if (input.isolation === "worktree" && !isRetryOfAcceptedDelegation) {
         const project = yield* requireProject(parent.thread.projectId);
@@ -4009,6 +4019,42 @@ const make = Effect.gen(function* () {
 
       const mode = input.mode ?? "auto";
       const key = yield* requestKey(input.clientRequestId);
+      // A user send switches an idle plan thread to build; agent sends must do the same or
+      // Full-access plan children keep asking for every edit with no MCP way out.
+      if (
+        target.thread.interactionMode === "plan" &&
+        withinLimits(limits, {
+          runtimeMode: target.thread.runtimeMode,
+          interactionMode: "default",
+        })
+      ) {
+        const shell = yield* threadManagement
+          .getThreadShell(input.threadId)
+          .pipe(Effect.mapError(threadManagementFailure));
+        if (shell !== null && shell.activeRunId === null) {
+          yield* threadManagement
+            .dispatch({
+              type: "thread.interaction-mode.set",
+              commandId: stableCommandId({
+                scope,
+                requestKey: key,
+                operation: "thread-send-build",
+              }),
+              threadId: input.threadId,
+              interactionMode: "default",
+            })
+            .pipe(
+              Effect.mapError((error) =>
+                isThreadManagementError(error)
+                  ? threadManagementFailure(error)
+                  : failure(
+                      "orchestration_error",
+                      `Unable to leave plan mode on thread ${input.threadId}: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
+                    ),
+              ),
+            );
+        }
+      }
       const messageId = stableOperationMessageId({
         scope,
         requestKey: key,

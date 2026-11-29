@@ -59,7 +59,10 @@ import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as DueHint from "../scheduling/DueHint.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
-import { latestRootProviderFailure } from "@drgloo/shared/orchestrationV2ThreadError";
+import {
+  latestRootProviderFailure,
+  usageLimitBlockedRun,
+} from "@drgloo/shared/orchestrationV2ThreadError";
 import { isMissedFixedTimeRun, isSameSchedule, nextScheduledRunAt } from "./Schedule.ts";
 import {
   redactHeaders,
@@ -1021,10 +1024,10 @@ export const layer = Layer.effect(
           active.schedule.type !== "once" &&
           active.threadId !== null
         ) {
-          const occurrence = yield* queuedOccurrence(
-            active.id,
-            ThreadId.make(active.threadId),
-          ).pipe(Effect.orElseSucceed(() => null));
+          const boundThreadId = ThreadId.make(active.threadId);
+          const occurrence = yield* queuedOccurrence(active.id, boundThreadId).pipe(
+            Effect.orElseSucceed(() => null),
+          );
           if (occurrence !== null) {
             yield* rescheduleMissedRun(
               active,
@@ -1032,6 +1035,24 @@ export const layer = Layer.effect(
               "previous occurrence still queued",
               occurrence === "held" ? HELD_OCCURRENCE_ERROR : undefined,
             );
+            return { task: active, threadId: null, dispatchFailed: false };
+          }
+          // An idle usage-limited thread accepts the send and fails again; skip until reset.
+          const limited = yield* threadManagement
+            .getThreadRecords(boundThreadId, ["runs", "turnItems"])
+            .pipe(
+              Effect.map((records) => {
+                const run = usageLimitBlockedRun(records.runs, records.turnItems, null);
+                if (run === null) return null;
+                const resetAt = latestRootProviderFailure(run, records.turnItems)?.resetAt;
+                return resetAt != null && Date.parse(resetAt) > DateTime.toEpochMillis(startedAt)
+                  ? resetAt
+                  : null;
+              }),
+              Effect.orElseSucceed(() => null),
+            );
+          if (limited !== null) {
+            yield* rescheduleMissedRun(active, startedAt, "provider usage limit not yet reset");
             return { task: active, threadId: null, dispatchFailed: false };
           }
         }

@@ -307,11 +307,26 @@ const linkAntigravityUserConfig = Effect.fn("linkAntigravityUserConfig")(functio
         Effect.catchReason("PlatformError", "NotFound", () => Effect.undefined),
         // An empty folder is the harness's placeholder from a launch without the link.
         // rmdir refuses a non-empty folder, so content added meanwhile is never deleted.
+        // A regular file on a skill-directory path is a stale fake symlink; remove it.
+        // A regular file on a config-file path is the profile's own rule — leave it.
         Effect.catch((error) =>
           Effect.tryPromise({
-            try: () => NodeFSP.rmdir(link),
+            try: () => NodeFSP.lstat(link),
             catch: (cause) => new AntigravitySkillLinkError({ link, cause }),
           }).pipe(
+            Effect.flatMap((stat) => {
+              const clear = stat.isDirectory()
+                ? () => NodeFSP.rmdir(link)
+                : type !== "file"
+                  ? () => NodeFSP.unlink(link)
+                  : null;
+              return clear === null
+                ? Effect.fail(error)
+                : Effect.tryPromise({
+                    try: clear,
+                    catch: (cause) => new AntigravitySkillLinkError({ link, cause }),
+                  });
+            }),
             Effect.as(undefined),
             Effect.mapError(() => error),
           ),
@@ -560,6 +575,12 @@ export function buildAntigravityAcpSpawnInput(input: {
   readonly auth?: AntigravityAuthConfig;
   readonly runtimeTempDirectory?: string;
 }): AcpSessionRuntime.AcpSpawnInput {
+  // A shared app-data dir lets a second thread "resume" the first's live conversation.
+  // Per-run temp folders already isolate TEMP/TMP; reuse that uniqueness here.
+  const appDataDir =
+    input.runtimeTempDirectory === undefined
+      ? "antigravity-acp"
+      : `antigravity-acp-${input.runtimeTempDirectory.split(/[/\\]/).at(-1) ?? "run"}`;
   return {
     command: input.installation.executablePath,
     args: [
@@ -568,7 +589,7 @@ export function buildAntigravityAcpSpawnInput(input: {
       input.profile.geminiHome,
       "--app-data-dir",
       // The CLI joins this beneath gemini-dir, including when the value is absolute.
-      "antigravity-acp",
+      appDataDir,
     ],
     cwd: input.cwd,
     env: antigravityEnvironment(

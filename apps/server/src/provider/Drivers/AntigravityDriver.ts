@@ -5,8 +5,11 @@ import {
   ProviderSetupError,
   RuntimeMode,
   settingsSecretLiteral,
+  type ProviderInstallState,
+  type ServerProvider,
 } from "@drgloo/contracts";
 import { writeFileStringAtomically } from "@drgloo/shared/atomicWrite";
+import { compareSemverVersions } from "@drgloo/shared/semver";
 import * as HostProcess from "@drgloo/shared/HostProcess";
 import { resolveSelfInvocation } from "@drgloo/shared/nodeRuntime";
 import {
@@ -104,6 +107,33 @@ function refreshFailureDetail(cause: unknown) {
     cause.data.details.includes(PYTHON_SOCKS_REQUIRED)
     ? `${REFRESH_FAILED} Antigravity reported: ${PYTHON_SOCKS_REQUIRED}`
     : REFRESH_FAILED;
+}
+
+function withManagedVersionAdvisory(
+  provider: ServerProvider,
+  install: ProviderInstallState,
+): ServerProvider {
+  const { installedVersion, version: latestVersion } = install;
+  if (
+    !installedVersion ||
+    !latestVersion ||
+    provider.version !== installedVersion ||
+    compareSemverVersions(installedVersion, latestVersion) >= 0
+  ) {
+    return provider;
+  }
+  return {
+    ...provider,
+    versionAdvisory: {
+      status: "behind_latest",
+      currentVersion: installedVersion,
+      latestVersion,
+      updateCommand: null,
+      canUpdate: false,
+      checkedAt: provider.checkedAt,
+      message: `Version ${latestVersion} is out. Update it in Antigravity setup.`,
+    },
+  };
 }
 
 export type AntigravityDriverEnv =
@@ -216,8 +246,11 @@ export const AntigravityDriver: ProviderDriver<
       continuationGroupKey: continuationIdentity.continuationKey,
     });
     const classifyModels = (draft: ServerProviderDraft) =>
-      currentCatalog.pipe(
-        Effect.map((catalog) => stampIdentity(ModelCatalog.applyModelCatalog(draft, catalog))),
+      Effect.zipWith(currentCatalog, installation.state, (catalog, installState) =>
+        withManagedVersionAdvisory(
+          stampIdentity(ModelCatalog.applyModelCatalog(draft, catalog)),
+          installState,
+        ),
       );
 
     const prepareSpawn = Effect.fn("AntigravityDriver.prepareSpawn")(function* (

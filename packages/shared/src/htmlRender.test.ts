@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  HTML_RENDER_MAX_TITLE_LENGTH,
   htmlRenderFileName,
   injectHtmlRenderBootstrap,
   readHtmlRenderImageRequest,
   readHtmlRenderLinkRequest,
+  readHtmlRenderReference,
 } from "./htmlRender.ts";
 import { htmlRenderFromToolItem } from "./toolOutput.ts";
 
@@ -16,6 +18,27 @@ describe("htmlRenderFileName", () => {
     const crosses = "a".repeat(119);
     expect(htmlRenderFileName(`${fits}🚀 report`)).toBe(`${fits}🚀.html`);
     expect(htmlRenderFileName(`${crosses}🚀 report`)).toBe(`${crosses}.html`);
+  });
+});
+
+describe("readHtmlRenderReference", () => {
+  it("never ends a title on half of an emoji at the length limit", () => {
+    const fits = "a".repeat(HTML_RENDER_MAX_TITLE_LENGTH - 2);
+    const crosses = "a".repeat(HTML_RENDER_MAX_TITLE_LENGTH - 1);
+    expect(
+      readHtmlRenderReference({
+        attachmentId: "a.html",
+        title: `${fits}🚀`,
+        height: 420,
+      })?.title,
+    ).toBe(`${fits}🚀`);
+    expect(
+      readHtmlRenderReference({
+        attachmentId: "a.html",
+        title: `${crosses}🚀`,
+        height: 420,
+      })?.title,
+    ).toBe(crosses);
   });
 });
 
@@ -73,7 +96,9 @@ describe("injectHtmlRenderBootstrap", () => {
   ])("keeps the bootstrap outside inert template content: %s", (fragment) => {
     const injected = injectHtmlRenderBootstrap(fragment);
     expect(injected.startsWith("<!doctype html><head>")).toBe(true);
-    expect(injected.indexOf('<style id="tempo-theme">')).toBeLessThan(injected.indexOf("<template"));
+    expect(injected.indexOf('<style id="tempo-theme">')).toBeLessThan(
+      injected.indexOf("<template"),
+    );
     expect(injected).toContain('<meta name="viewport" content="width=device-width');
     expect(injected.endsWith(fragment)).toBe(true);
   });

@@ -792,6 +792,46 @@ describe("makeManagedServerProvider", () => {
     ).pipe(Effect.provide(layerAlwaysRunTest)),
   );
 
+  it.effect("marks an authenticated provider unverified until the next check", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const provider = yield* makeManagedServerProvider<TestSettings>({
+          resolveMaintenance: () => Effect.succeed(maintenanceCapabilities),
+          getSettings: Effect.succeed({ enabled: true }),
+          streamSettings: Stream.empty,
+          haveSettingsChanged: (previous, next) => previous.enabled !== next.enabled,
+          initialSnapshot: () => Effect.succeed(initialSnapshot),
+          checkProvider: Effect.succeed({
+            ...refreshedSnapshot,
+            auth: { status: "authenticated", email: "dev@example.com" },
+          } satisfies ServerProvider),
+          refreshInterval: "1 hour",
+        });
+        yield* Stream.take(provider.streamChanges, 1).pipe(Stream.runDrain);
+
+        const updateFiber = yield* Stream.take(provider.streamChanges, 1).pipe(
+          Stream.runCollect,
+          Effect.forkChild,
+        );
+        yield* Effect.yieldNow;
+        const markAuthUnverified = provider.markAuthUnverified;
+        if (!markAuthUnverified) return yield* Effect.die("markAuthUnverified is not implemented");
+        yield* markAuthUnverified("Sign in again.");
+        yield* markAuthUnverified("Sign in again.");
+
+        const [update] = Array.from(yield* Fiber.join(updateFiber));
+        assert.strictEqual(update?.status, "warning");
+        assert.deepStrictEqual(update?.auth, { status: "unknown", email: "dev@example.com" });
+        assert.strictEqual(update?.message, "Sign in again.");
+        assert.deepStrictEqual(yield* provider.getSnapshot, update);
+
+        const refreshed = yield* provider.refresh;
+        assert.strictEqual(refreshed.auth.status, "authenticated");
+        assert.strictEqual(refreshed.status, "ready");
+      }),
+    ).pipe(Effect.provide(layerAlwaysRunTest)),
+  );
+
   // regression: upstream #30602
   it.effect("keeps the credential fingerprint when a complete reading replaces the windows", () =>
     Effect.scoped(
