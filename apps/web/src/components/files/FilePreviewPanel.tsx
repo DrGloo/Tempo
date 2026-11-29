@@ -1444,6 +1444,7 @@ export default function FilePreviewPanel({
     canWriteFiles &&
     file.error === null &&
     !file.data?.truncated &&
+    !file.data?.readOnly &&
     !isMedia &&
     !isDocument &&
     !renderBrowserFile &&
