@@ -51,7 +51,12 @@ import { subscribeComposerDraftModelReconciliation } from "./state/use-composer-
 import { environmentThreadShells, threadEnvironment } from "./state/threads";
 import { environmentShell, shellCachesReadAtom } from "./state/shell";
 import { OverlayPortalHost } from "./components/ui/OverlayPortal";
+<<<<<<< tempo
 import { shouldHandleAppLink, restoreDraftLinkState } from "./lib/appLinking";
+=======
+import { shouldHandleAppLink, restoreDraftLinkState, rootLinkResetAction } from "./lib/appLinking";
+import { hasCloudPublicConfig } from "./features/cloud/publicConfig";
+>>>>>>> upstream
 import { takeScheduledTaskNewLink } from "./features/settings/scheduled-task-editor-state";
 import {
   pairingFormLinkAction,
@@ -130,6 +135,15 @@ function getAppStateFromPath(path: string, options: Parameters<typeof getStateFr
   );
 }
 
+function defaultLinkAction(
+  state: Parameters<typeof getActionFromState>[0],
+  options: Parameters<typeof getActionFromState>[1],
+  current: NavigationState | undefined,
+): ReturnType<typeof getActionFromState> {
+  const action = getActionFromState(state, options);
+  return action?.type === "RESET" ? (rootLinkResetAction(state, current) ?? action) : action;
+}
+
 const appLinking = {
   prefixes: [Linking.createURL("/"), "tempo://", "tempo-dev://", "tempo-preview://"],
   config: { initialRouteName: "Home" },
@@ -145,7 +159,7 @@ const appLinking = {
       (workspaceDetailLinkAction(state) as ReturnType<typeof getActionFromState>) ??
       pairingFormLinkAction(state, current) ??
       settingsLinkAction(state, current) ??
-      getActionFromState(state, options)
+      defaultLinkAction(state, options, current)
     );
   },
   getStateFromPath: getAppStateFromPath,
