@@ -163,6 +163,7 @@ function makeService(input: {
   readonly readBindings?: ReturnType<
     IssueTrackerBindings.IssueTrackerBindingsRepository["Service"]["list"]
   >;
+  readonly resolveRepositoryIdentity?: RepositoryIdentityResolver.RepositoryIdentityResolver["Service"]["resolve"];
 }) {
   return IssueService.IssueService.pipe(
     Effect.provide(
@@ -193,7 +194,11 @@ function makeService(input: {
                 ),
             }),
             Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({
+<<<<<<< tempo
               resolve: input.resolveIdentity ?? (() => Effect.succeed(null)),
+=======
+              resolve: input.resolveRepositoryIdentity ?? (() => Effect.succeed(null)),
+>>>>>>> upstream
             }),
           ),
         ),
@@ -396,6 +401,38 @@ describe("IssueService", () => {
           });
         }
       }),
+  );
+
+  it.effect("serves the repositories a multi-repository project tracks", () =>
+    Effect.gen(function* () {
+      // The root groups checkouts and has no remote; each tracked folder is on github.com.
+      const identities: Record<string, OrchestrationProjectShell["repositoryIdentity"]> = {
+        "/w/group/web": project({ id: "x", repository: "acme/web" }).repositoryIdentity,
+        "/w/group/api": project({ id: "x", repository: "acme/api" }).repositoryIdentity,
+      };
+      const service = yield* makeService({
+        projects: [
+          {
+            ...project({ id: "group" }),
+            repositoryIdentity: null,
+            trackedFolders: [
+              { name: "web", path: "/w/group/web" },
+              { name: "api", path: "/w/group/api" },
+            ],
+          },
+        ],
+        trackers: [fakeTracker()],
+        resolveRepositoryIdentity: (cwd) => Effect.succeed(identities[cwd] ?? null),
+      });
+      expect(
+        yield* service.resolveUrl("https://github.com/acme/api/issues/1", "group" as ProjectId),
+      ).toMatchObject({
+        projectId: "group",
+        host: "github.com",
+        scope: "acme/api",
+        writable: true,
+      });
+    }),
   );
 
   it.effect("resolves both legacy Azure work item URLs through the bound project", () =>
