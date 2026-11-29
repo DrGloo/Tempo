@@ -756,3 +756,22 @@ describe("wordsHast", () => {
     expect(preserved).not.toContain('id="user-content-user-content-fnref-1"');
   });
 });
+
+describe("Codex Computer Use browser-complete directive", () => {
+  const BROWSER_COMPLETE = '::browser-complete{title="Checked rebuild options"}';
+
+  it("does not render the standalone directive as literal text", () => {
+    expect(wordsHtml(BROWSER_COMPLETE)).not.toContain("::browser-complete");
+  });
+
+  it("does not copy the standalone directive as literal text", () => {
+    expect(renderCodexDirectivesForCopy(BROWSER_COMPLETE)).not.toContain("::browser-complete");
+  });
+
+  it("keeps the inline form and fenced examples as text", () => {
+    const inline = 'See :browser-complete{title="x"} here.';
+    expect(wordsHtml(inline)).toContain(inline);
+    expect(renderCodexDirectivesForCopy(inline)).toBe(inline);
+    expect(wordsHtml(`\`\`\`\n${BROWSER_COMPLETE}\n\`\`\``)).toContain("::browser-complete");
+  });
+});
