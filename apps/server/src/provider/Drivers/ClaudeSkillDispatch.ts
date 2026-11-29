@@ -1,5 +1,9 @@
 import type { ServerProviderSkill } from "@drgloo/contracts";
+<<<<<<< tempo
 import { composerContextProviderDataSpans } from "@drgloo/shared/composerContextReferences";
+=======
+import { composerContextProviderGeneratedSpans } from "@drgloo/shared/composerContextReferences";
+>>>>>>> upstream
 
 /**
  * Claude expands one skill per message only when `/name` starts the text block.
@@ -26,15 +30,25 @@ export function planClaudeSkillDispatch(
   /** Mentions before this offset, such as inline handoff history, stay plain text. */
   mentionsFrom = 0,
 ): ClaudeSkillDispatch | undefined {
+<<<<<<< tempo
   // Attached context, such as a terminal selection, is data the user did not type as a request.
   const attachedContext = composerContextProviderDataSpans(prompt);
   const isInAttachedContext = (offset: number) =>
     attachedContext.some((span) => offset >= span.start && offset < span.end);
+=======
+  // Attached context is data the user did not type, so a `$name` in it never runs a skill.
+  const generated = composerContextProviderGeneratedSpans(prompt);
+>>>>>>> upstream
   const mentions = [...prompt.matchAll(SKILL_MENTION_PATTERN)].flatMap((match) => {
     const name = match[2] ?? "";
     const skill = skills.get(name);
     const start = (match.index ?? 0) + (match[1]?.length ?? 0);
+<<<<<<< tempo
     if (!skill || start < mentionsFrom || isInAttachedContext(start)) return [];
+=======
+    if (!skill || start < mentionsFrom) return [];
+    if (generated.some((span) => start >= span.start && start < span.end)) return [];
+>>>>>>> upstream
     return [{ name, skill, start, end: (match.index ?? 0) + match[0].length }];
   });
   const last = mentions.at(-1);
