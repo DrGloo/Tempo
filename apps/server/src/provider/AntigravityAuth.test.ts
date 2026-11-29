@@ -321,6 +321,35 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AntigravityAuth"
     }),
   );
 
+  it.effect.each([
+    {
+      name: "the message",
+      fields: { errorMessage: "Internal error: token exchange failed due to network error" },
+    },
+    {
+      name: "its details",
+      fields: {
+        errorMessage: "Internal error",
+        data: { details: "token exchange failed due to network error: connection reset" },
+      },
+    },
+  ])("hints at a proxy when the token exchange hits a network error in $name", ({ fields }) =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness();
+      const state = yield* harness.auth.controller.start(owner);
+      yield* phase(harness.auth, "waiting");
+      yield* harness.auth.controller.complete(owner, { flowId: state.flowId!, callbackUrl });
+      yield* Deferred.fail(
+        harness.authenticated,
+        new AcpErrors.AcpRequestError({ code: -32603, method: "authenticate", ...fields }),
+      );
+      const failed = yield* phase(harness.auth, "failed");
+      assert.include(failed.message ?? "", "HTTPS_PROXY");
+      assert.notInclude(failed.message ?? "", "connection reset");
+      yield* Deferred.await(harness.closed);
+    }),
+  );
+
   it.effect("says Antigravity exited when its process dies during sign-in", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness({ interactive: false });

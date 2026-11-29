@@ -95,6 +95,7 @@ import { detachStackFrame } from "./detachStackFrame.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import type { GitManagerServiceError } from "@drgloo/contracts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
+import { envForRemoteUrl as gitRemoteAuthEnv } from "../vcs/GitRemoteAuth.ts";
 import { isNonRepositoryGitStderr } from "../vcs/GitVcsDriverCore.ts";
 import * as SourceControlProvider from "@drgloo/source-control-core/server/SourceControlProvider";
 import * as SourceControlRateLimit from "@drgloo/source-control-core/server/SourceControlRateLimit";
@@ -2989,6 +2990,7 @@ export const make = Effect.gen(function* () {
         cwd,
         args: ["push", "--", remoteName, `refs/heads/${branch}:refs/heads/${branch}`],
         timeoutMs: null,
+        env: yield* gitRemoteAuthEnv(companion.url),
       })
       .pipe(
         Effect.mapError((cause) =>

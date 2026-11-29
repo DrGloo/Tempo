@@ -1474,8 +1474,22 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
   const commandLookupEnv = spawnExtendsEnv(options.spawn)
     ? { ...process.env, ...options.spawn.env }
     : (options.spawn.env ?? {});
+  const agentScope = yield* AgentScope;
+  const scopedLaunch = spawnCommand.shell
+    ? undefined
+    : yield* agentScope.wrap({
+        command: spawnCommand.command,
+        args: spawnCommand.args,
+        name: "acp",
+        threadId: yield* AgentScopeThreadId,
+        env: commandLookupEnv,
+      });
+  const scopeUnit = scopedLaunch?.unit;
+  // The lease wrapper moves the agent into its own cgroup, which would leave the agents slice.
   const linuxCgroupLease =
-    options.ownDescendantProcessGroups === true && options.processGroupPlatform === "linux"
+    scopeUnit === undefined &&
+    options.ownDescendantProcessGroups === true &&
+    options.processGroupPlatform === "linux"
       ? yield* Effect.sync(() => {
           try {
             if (options.linuxCgroupController === null) return undefined;
@@ -1510,21 +1524,11 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
             cause: new Error("Contained ACP command was not found on PATH"),
           });
         });
-  const agentScope = yield* AgentScope;
-  const scopedLaunch =
-    linuxCgroupLease !== undefined || spawnCommand.shell
-      ? undefined
-      : yield* agentScope.wrap({
-          command: spawnCommand.command,
-          args: spawnCommand.args,
-          name: "acp",
-          threadId: yield* AgentScopeThreadId,
-          env: commandLookupEnv,
-        });
   const scopedSpawnCommand =
-    scopedLaunch === undefined ? spawnCommand : { ...scopedLaunch, shell: false };
+    scopedLaunch === undefined || linuxCgroupLease !== undefined
+      ? spawnCommand
+      : { ...scopedLaunch, shell: false };
   // Finalizers run in reverse order: reap detached work after terminating the agent.
-  const scopeUnit = scopedLaunch?.unit;
   const stopScope =
     scopeUnit === undefined ? Effect.void : yield* Effect.cached(agentScope.stop(scopeUnit));
   yield* Scope.addFinalizer(runtimeScope, stopScope);

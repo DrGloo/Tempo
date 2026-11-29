@@ -9,6 +9,7 @@ import type {
   OrchestrationV2TurnItem,
 } from "@drgloo/contracts";
 import { withMessageSenderNote } from "@drgloo/contracts";
+import { withoutModelUnsafeControls } from "@drgloo/shared/String";
 
 import * as Config from "effect/Config";
 
@@ -178,15 +179,19 @@ export function historicalMessage(
 }
 
 function renderHistoricalMessage(message: OrchestrationV2HistoricalMessage): string {
-  return `[Historical ${message.role}; ${message.kind}; thread=${message.threadId}; run=${message.runId ?? "imported"}; item=${message.itemId}; provider-thread=${message.providerThreadId ?? "none"}; status=${message.status}${message.runStatus === undefined ? "" : `; run-status=${message.runStatus}`}]\n${message.text}`;
+  // Drop DEL/C0 that poison Claude sessions when this text is re-read.
+  return withoutModelUnsafeControls(
+    `[Historical ${message.role}; ${message.kind}; thread=${message.threadId}; run=${message.runId ?? "imported"}; item=${message.itemId}; provider-thread=${message.providerThreadId ?? "none"}; status=${message.status}${message.runStatus === undefined ? "" : `; run-status=${message.runStatus}`}]\n${message.text}`,
+  );
 }
 
 export function historyResponseItems(
   messages: ReadonlyArray<OrchestrationV2HistoricalMessage>,
   context: string,
 ) {
+  const safeContext = withoutModelUnsafeControls(context);
   return [
-    { type: "message", role: "user", content: [{ type: "input_text", text: context }] },
+    { type: "message", role: "user", content: [{ type: "input_text", text: safeContext }] },
     ...messages.map((message) => ({
       type: "message",
       role: message.role,
@@ -204,7 +209,9 @@ export function renderHistory(
   messages: ReadonlyArray<OrchestrationV2HistoricalMessage>,
   context: string,
 ): string {
-  return [context, ...messages.map(renderHistoricalMessage)].join("\n\n");
+  return [withoutModelUnsafeControls(context), ...messages.map(renderHistoricalMessage)].join(
+    "\n\n",
+  );
 }
 
 const jsonByteLength = (value: unknown) => Buffer.byteLength(JSON.stringify(value));

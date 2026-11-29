@@ -114,6 +114,12 @@ function nonEmptyString(value: unknown): string | null {
   return typeof value === "string" && value.trim().length > 0 ? value.trim() : null;
 }
 
+// `@latest` never installs a prerelease or platform build such as `1.0.0-darwin-arm64`.
+function stableVersion(value: unknown): string | null {
+  const version = nonEmptyString(value);
+  return version !== null && !/[-+]/.test(version) ? version : null;
+}
+
 function quoteShellWord(word: string, platform: NodeJS.Platform): string {
   const safeWord = platform === "win32" ? /^[\w./:\\@=-]+$/ : /^[\w./:@=-]+$/;
   if (safeWord.test(word)) return word;
@@ -488,7 +494,7 @@ const resolvePnpmGlobalLatestVersion = Effect.fn("resolvePnpmGlobalLatestVersion
   );
   const outdatedEntries = outdated ? Option.getOrUndefined(decodeOutdated(outdated)) : undefined;
   if (!outdatedEntries) return null;
-  const latest = nonEmptyString(outdatedEntries[packageName]?.latest);
+  const latest = stableVersion(outdatedEntries[packageName]?.latest);
   if (latest) return latest;
   // An empty result means the installed version is still the eligible release.
   const listed = yield* runProbe(
@@ -497,7 +503,7 @@ const resolvePnpmGlobalLatestVersion = Effect.fn("resolvePnpmGlobalLatestVersion
     env,
   );
   const listedEntries = listed ? Option.getOrUndefined(decodePnpmList(listed)) : undefined;
-  return nonEmptyString(listedEntries?.[0]?.dependencies?.[packageName]?.version);
+  return stableVersion(listedEntries?.[0]?.dependencies?.[packageName]?.version);
 });
 
 // Provider packages npm may own. Naming all of them costs one npm start, about a second on
@@ -542,7 +548,7 @@ const runNpmGlobalLatestVersions = Effect.fn("runNpmGlobalLatestVersions")(funct
   // npm prints failures such as an unreachable registry as `{"error": ...}`, also exiting 1.
   if (!outdatedEntries || "error" in outdatedEntries) return versions;
   for (const name of packageNames) {
-    versions.set(name, nonEmptyString(outdatedEntries[name]?.latest));
+    versions.set(name, stableVersion(outdatedEntries[name]?.latest));
   }
   // An empty result means the installed version is still the eligible release.
   const current = packageNames.filter((name) => versions.get(name) === null);
@@ -556,7 +562,7 @@ const runNpmGlobalLatestVersions = Effect.fn("runNpmGlobalLatestVersions")(funct
   );
   const listedEntries = listed ? Option.getOrUndefined(decodeNpmList(listed)) : undefined;
   for (const name of current) {
-    versions.set(name, nonEmptyString(listedEntries?.dependencies?.[name]?.version));
+    versions.set(name, stableVersion(listedEntries?.dependencies?.[name]?.version));
   }
   return versions;
 });
@@ -612,7 +618,7 @@ function parseNpmPackVersion(stdout: string, packageName: string): string | null
   const filename = stdout.trim();
   if (!filename.startsWith(prefix) || !filename.endsWith(".tgz")) return null;
   const version = filename.slice(prefix.length, -".tgz".length);
-  return version && !/\s/.test(version) ? version : null;
+  return version && !/\s/.test(version) ? stableVersion(version) : null;
 }
 
 const decodeVitePlusCurrentEnv = Schema.decodeUnknownOption(
@@ -655,7 +661,7 @@ function parseBunOutdatedLatestVersion(output: string, packageName: string): str
   for (const line of output.split("\n")) {
     const cells = line.split("|").map((cell) => cell.trim());
     if (cells.length === 6 && cells[1] === packageName) {
-      return nonEmptyString(cells[4]?.replace(/ \*$/, ""));
+      return stableVersion(cells[4]?.replace(/ \*$/, ""));
     }
   }
   return null;
@@ -1475,7 +1481,7 @@ const fetchNpmLatestVersion = Effect.fn("fetchNpmLatestVersion")(function* (pack
     Effect.timeoutOption(LATEST_VERSION_TIMEOUT_MS),
     Effect.orElseSucceed(() => Option.none()),
   );
-  return Option.isSome(payload) ? nonEmptyString(payload.value.version) : null;
+  return Option.isSome(payload) ? stableVersion(payload.value.version) : null;
 });
 
 /**

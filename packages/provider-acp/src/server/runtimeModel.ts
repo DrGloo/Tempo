@@ -7,7 +7,9 @@ import * as Schema from "effect/Schema";
 import * as EffectAcpSchema from "effect-acp/compat";
 import * as EffectAcpSchemaV1 from "effect-acp/schema-v1";
 import { deriveToolActivityPresentation, mergeToolActivityData } from "@drgloo/shared/toolActivity";
+import { HTML_RENDER_TOOL_NAME } from "@drgloo/shared/htmlRender";
 import { TEMPO_MCP_TOOL_NAMES } from "@drgloo/shared/tempoMcpToolPresentation";
+import { htmlRenderFromToolItem } from "@drgloo/shared/toolOutput";
 import type {
   OrchestrationV2ProviderThreadNativeMetadata,
   ThreadTokenUsageSnapshot,
@@ -1087,14 +1089,21 @@ export interface AcpMcpToolCallIdentity {
   readonly input?: Record<string, unknown>;
 }
 
-const ACP_MCP_FALLBACK_CALL = /(?:^|[\s"'=])acp-mcp-call[\s"']+([A-Za-z0-9_.-]+)(?:\s+(.+?))?\s*$/u;
+const ACP_MCP_FALLBACK_CALL =
+  /(?:^|[\s"'=])acp-mcp-call[\s"']+([A-Za-z0-9_.-]+)(?:\s+([\s\S]+?))?\s*$/u;
 
 function acpMcpFallbackInput(value: string | undefined): Record<string, unknown> | undefined {
   if (value === undefined) return undefined;
   const trimmed = value.trim();
+  const firstQuote = trimmed.indexOf("'");
+  const lastQuote = trimmed.lastIndexOf("'");
   const candidates = [
     trimmed,
     ...(trimmed.startsWith("'") && trimmed.endsWith("'") ? [trimmed.slice(1, -1)] : []),
+    ...(firstQuote >= 0 && lastQuote > firstQuote
+      ? [trimmed.slice(firstQuote + 1, lastQuote)]
+      : []),
+    ...(trimmed.includes("\n") ? [trimmed.slice(0, trimmed.indexOf("\n")).trim()] : []),
   ];
   for (const candidate of candidates) {
     try {
@@ -1114,6 +1123,8 @@ const TEMPO_MCP_TITLE_CALL =
 
 const TEMPO_MCP_TITLE_SUFFIX_CALL =
   /^(?<tool>[A-Za-z0-9][A-Za-z0-9_.-]*?)(?: \(tempo MCP Server\)(?::|$)|[-_.]tempo$)/i;
+
+const TEMPO_MCP_DEVIN_TITLE_CALL = /^Called (?<tool>[A-Za-z0-9][A-Za-z0-9_.-]*) from tempo$/i;
 
 const TEMPO_MCP_SERVER_NAME = /^tempo$/i;
 
@@ -1232,6 +1243,7 @@ export function extractMcpToolCallIdentity(
       TEMPO_MCP_BARE_TITLE_CALL,
       TEMPO_MCP_TITLE_CALL,
       TEMPO_MCP_TITLE_SUFFIX_CALL,
+      TEMPO_MCP_DEVIN_TITLE_CALL,
     ]) {
       const candidateTool = pattern.exec(name)?.groups?.tool;
       if (candidateTool !== undefined && TEMPO_MCP_TOOL_NAMES.has(candidateTool)) {
@@ -1251,6 +1263,16 @@ export function extractMcpToolCallIdentity(
       const input = acpMcpFallbackInput(match[2]);
       return { server: "tempo", tool: match[1], ...(input === undefined ? {} : { input }) };
     }
+  }
+  // A wrapper script can hide the fallback command, but only Tempo's html_render result carries this reference.
+  if (
+    toolCall.kind === "execute" &&
+    htmlRenderFromToolItem({
+      toolName: HTML_RENDER_TOOL_NAME,
+      output: toolCall.data.rawOutput ?? toolCall.data.content,
+    }) !== undefined
+  ) {
+    return { server: "tempo", tool: HTML_RENDER_TOOL_NAME };
   }
   return undefined;
 }
