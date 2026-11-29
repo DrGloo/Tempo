@@ -91,11 +91,12 @@ it.live(
       expect(result._tag, "an unavailable cleanup shell must fail uninstall").toBe("Failure");
       const [, args, options] = spawned[0]!;
       expect(args.at(-1)).toBe(
-        '""%TEMPO_UNINSTALL_PING%" -n 3 127.0.0.1 >nul & rmdir /s /q "%TEMPO_UNINSTALL_RUNTIME%""',
+        '"start "" /wait "%TEMPO_UNINSTALL_CONHOST%" --headless "%TEMPO_UNINSTALL_PING%" -n 3 127.0.0.1 >nul & rmdir /s /q "%TEMPO_UNINSTALL_RUNTIME%""',
       );
       expect(options).toMatchObject({
         cwd: String.raw`C:\Windows\System32`,
         env: {
+          TEMPO_UNINSTALL_CONHOST: String.raw`C:\Windows\System32\conhost.exe`,
           TEMPO_UNINSTALL_PING: String.raw`C:\Windows\System32\ping.exe`,
           TEMPO_UNINSTALL_RUNTIME: runtimeDir,
         },
