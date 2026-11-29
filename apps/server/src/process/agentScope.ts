@@ -91,7 +91,13 @@ function parseCgroupCounter(text: string, key: string): number | undefined {
 
 // systemd's default 90 s stop timeout would outlast our leftover-agent wait.
 // Delegation lets rootless containers (Podman, kind) manage their own cgroups.
-const SCOPE_OPTIONS = ["--property=TimeoutStopSec=10s", "--property=Delegate=yes"];
+// --no-ask-password keeps systemd < 250 from spawning pkttyagent, which would
+// otherwise look like a live child and block worktree setup forever.
+const SCOPE_OPTIONS = [
+  "--no-ask-password",
+  "--property=TimeoutStopSec=10s",
+  "--property=Delegate=yes",
+];
 const STOPPING_POLL_INTERVAL = "100 millis";
 const STOPPING_POLL_ATTEMPTS = 20;
 const CLEAR_FAILED_INTERVAL = "1 second";
@@ -204,10 +210,26 @@ export const make = Effect.gen(function* () {
       // VMs and containers can resize RAM live, so each launch re-checks the total
       // the limits came from. A failed update is retried by the next launch.
       // An unreadable meminfo keeps the throttle, as before swap was checked.
-      const readHasSwap = fileSystem.readFileString("/proc/meminfo").pipe(
-        Effect.map((text) => /^SwapTotal:\s*0 kB$/m.exec(text) === null),
-        Effect.orElseSucceed(() => true),
-      );
+      // A container or user slice can cap swap at 0 while the host still reports SwapTotal.
+      const readHasSwap = Effect.gen(function* () {
+        const hostHasSwap = yield* fileSystem.readFileString("/proc/meminfo").pipe(
+          Effect.map((text) => /^SwapTotal:\s*0 kB$/m.exec(text) === null),
+          Effect.orElseSucceed(() => true),
+        );
+        if (!hostHasSwap) return false;
+        const own = yield* fileSystem
+          .readFileString("/proc/self/cgroup")
+          .pipe(Effect.orElseSucceed(() => ""));
+        const segments = (/^0::(\/.*)$/m.exec(own)?.[1] ?? "").split("/").filter(Boolean);
+        for (let depth = segments.length; depth > 0; depth--) {
+          const limit = yield* readCgroupFile(
+            segments.slice(0, depth).join("/"),
+            "memory.swap.max",
+          );
+          if (limit.trim() === "0") return false;
+        }
+        return true;
+      });
       let appliedTotal: number | undefined;
       let appliedHasSwap: boolean | undefined;
       const memoryLimitsLock = yield* Semaphore.make(1);

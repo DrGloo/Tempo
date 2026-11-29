@@ -60,6 +60,7 @@ const MALFORMED_MEDIA =
 // The runtime stores a failed context-summarization step and replays it on every later prompt to
 // that session, whatever first made it fail.
 const FAILED_CHECKPOINT = /\bcontext summarization: checkpoint step \d+ failed\b/;
+const INVALID_STREAM_CHUNK = /\binvalid stream chunk\b/i;
 const RESET_TIMESTAMP = /\bquotaResetTimeStamp:([^\s\]]+)/;
 const RESET_DELAY = /\bquotaResetDelay:((?:\d+(?:\.\d+)?(?:ns|us|µs|μs|ms|h|m|s))+)(?=[\s\]])/;
 // google.rpc.RetryInfo, which plain rate limits carry instead of a quota reset.
@@ -301,6 +302,17 @@ function upstreamTurnFailure(
     );
   }
   if (apiError === null) {
+    if (INVALID_STREAM_CHUNK.test(text)) {
+      return reusable(
+        makeProviderFailure({
+          class: "provider_error",
+          message:
+            "Antigravity stopped this turn because the model's response stream was cut off or malformed. Send the message again.",
+          code: "INVALID_STREAM_CHUNK",
+          retryable: true,
+        }),
+      );
+    }
     return reusable(
       makeProviderFailure({
         class: "provider_error",
