@@ -565,13 +565,25 @@ export const makeCodexInstallation = Effect.fn("makeCodexInstallation")(function
     },
     Effect.orElseSucceed(() => null),
   );
+  // Windows .cmd/.bat shims re-parse -c overrides through cmd.exe and corrupt managed
+  // launch args (paths with spaces/parens). Prefer the managed .exe when both exist.
+  const isWindowsShellLauncher = (executablePath: string) =>
+    platform === "win32" && /^\.(?:cmd|bat)$/iu.test(path.extname(executablePath));
   const resolve = Effect.fn("CodexInstallation.resolve")(function* () {
     const local = yield* resolveLocal();
-    return local ?? (yield* resolveManaged());
+    if (local !== null && !isWindowsShellLauncher(local.executablePath)) return local;
+    const managed = yield* resolveManaged().pipe(Effect.option);
+    if (Option.isSome(managed)) return managed.value;
+    if (local !== null) return local;
+    return yield* resolveManaged();
   });
   const reuseLocal = Effect.fn("CodexInstallation.reuseLocal")(function* () {
     const local = yield* resolveLocal();
     if (!local) return false;
+    if (isWindowsShellLauncher(local.executablePath)) {
+      const managed = yield* resolveManaged().pipe(Effect.option);
+      if (Option.isSome(managed)) return false;
+    }
     yield* SubscriptionRef.update(
       state,
       (current) =>

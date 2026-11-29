@@ -10,7 +10,6 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Predicate from "effect/Predicate";
 import * as Scope from "effect/Scope";
@@ -237,8 +236,17 @@ export function antigravityPermissionDisposition(
   ) {
     return "allow";
   }
-  // agy's Auto reviews the commands it sends but never reads, so reads keep the shared policy's answer.
-  if (policy.runtimeMode !== "auto" || isAcpReadKind(request.toolCall.kind ?? "other")) {
+  // agy's Auto reviews the commands and edits it sends; Tempo only forced asks on top of that.
+  // Reads and mutations keep the shared policy (sandbox denials still apply). Execute/fetch/other
+  // still ask because those can escape the review's intent more easily.
+  const kind = request.toolCall.kind ?? "other";
+  if (
+    policy.runtimeMode !== "auto" ||
+    isAcpReadKind(kind) ||
+    kind === "edit" ||
+    kind === "delete" ||
+    kind === "move"
+  ) {
     return disposition;
   }
   return "ask";
@@ -366,66 +374,6 @@ const AUDIO_MIME_TYPES = new Set([
   "audio/webm",
 ]);
 const ANTIGRAVITY_MAX_AUDIO_ATTACHMENT_BYTES = 20 * 1024 * 1024;
-const TEXT_MIME_TYPES = new Set([
-  "application/json",
-  "application/ld+json",
-  "application/javascript",
-  "application/typescript",
-  "application/xml",
-  "application/yaml",
-  "application/x-yaml",
-  "application/x-sh",
-]);
-const TEXT_FILE_EXTENSIONS = new Set([
-  ".txt",
-  ".md",
-  ".mdx",
-  ".json",
-  ".jsonl",
-  ".yaml",
-  ".yml",
-  ".toml",
-  ".xml",
-  ".csv",
-  ".tsv",
-  ".js",
-  ".jsx",
-  ".mjs",
-  ".cjs",
-  ".ts",
-  ".tsx",
-  ".html",
-  ".css",
-  ".scss",
-  ".less",
-  ".py",
-  ".rs",
-  ".go",
-  ".java",
-  ".kt",
-  ".swift",
-  ".c",
-  ".h",
-  ".cc",
-  ".cpp",
-  ".hpp",
-  ".cs",
-  ".rb",
-  ".php",
-  ".sh",
-  ".bash",
-  ".zsh",
-  ".sql",
-  ".graphql",
-  ".svelte",
-  ".vue",
-  ".log",
-  ".diff",
-  ".patch",
-  ".ini",
-  ".conf",
-]);
-const ANTIGRAVITY_MAX_TEXT_ATTACHMENT_BYTES = 1024 * 1024;
 const MAX_TOTAL_ATTACHMENT_BYTES = PROVIDER_SEND_TURN_MAX_FILE_BYTES;
 
 export const buildAntigravityPrompt = Effect.fn("buildAntigravityPrompt")(function* (input: {
@@ -452,23 +400,18 @@ export const buildAntigravityPrompt = Effect.fn("buildAntigravityPrompt")(functi
       attachment.type === "file" &&
       "source" in attachment &&
       attachment.source?._tag === "pasted-text";
-    // The text already carries the path; keep folded pastes lazy so agents can search without embedding the whole file.
+    // The text already carries the path; text files stay lazy so agents can search without embedding the whole file.
     const mimeType = attachment.mimeType.split(";", 1)[0]?.trim().toLowerCase() ?? "";
     const image = attachment.type === "image" && IMAGE_MIME_TYPES.has(mimeType);
     const audio = attachment.type === "file" && AUDIO_MIME_TYPES.has(mimeType);
     const pdf = attachment.type === "file" && mimeType === "application/pdf";
-    const textFile =
-      attachment.type === "file" &&
-      (mimeType.startsWith("text/") ||
-        TEXT_MIME_TYPES.has(mimeType) ||
-        TEXT_FILE_EXTENSIONS.has(path.extname(attachment.name).toLowerCase()));
     const isPathOnly =
       (attachment.type === "image" && (!image || input.promptCapabilities?.image !== true)) ||
       (attachment.type === "file" &&
         (isPastedText ||
           (audio
             ? input.promptCapabilities?.audio !== true
-            : !(pdf || textFile) || input.promptCapabilities?.embeddedContext !== true)));
+            : !pdf || input.promptCapabilities?.embeddedContext !== true)));
     const attachmentPath = input.resolveAttachmentPath(attachment);
     if (!attachmentPath) {
       return yield* EffectAcpErrors.AcpRequestError.invalidParams(
@@ -495,9 +438,7 @@ export const buildAntigravityPrompt = Effect.fn("buildAntigravityPrompt")(functi
       ? PROVIDER_SEND_TURN_MAX_IMAGE_BYTES
       : audio
         ? ANTIGRAVITY_MAX_AUDIO_ATTACHMENT_BYTES
-        : pdf
-          ? MAX_TOTAL_ATTACHMENT_BYTES
-          : ANTIGRAVITY_MAX_TEXT_ATTACHMENT_BYTES;
+        : MAX_TOTAL_ATTACHMENT_BYTES;
     if (
       attachment.type === "file" &&
       (size > limit || totalBytes + size > MAX_TOTAL_ATTACHMENT_BYTES)
@@ -539,22 +480,6 @@ export const buildAntigravityPrompt = Effect.fn("buildAntigravityPrompt")(functi
       blocks.push({ type: "image", data: Buffer.from(bytes).toString("base64"), mimeType });
     } else if (audio) {
       blocks.push({ type: "audio", data: Buffer.from(bytes).toString("base64"), mimeType });
-    } else {
-      const encoding =
-        bytes[0] === 0xff && bytes[1] === 0xfe
-          ? "UTF-16LE"
-          : bytes[0] === 0xfe && bytes[1] === 0xff
-            ? "UTF-16BE"
-            : "UTF-8";
-      const decoded = Option.liftThrowable((data: Uint8Array) =>
-        new TextDecoder(encoding, { fatal: true }).decode(data),
-      )(bytes);
-      // Other encodings and binary data stay path-only so the agent reads them with its own tools.
-      if (Option.isNone(decoded) || decoded.value.includes("\0")) {
-        totalBytes -= bytes.length;
-        continue;
-      }
-      blocks.push({ type: "resource", resource: { uri, mimeType, text: decoded.value } });
     }
   }
   if (blocks.length === 0) {

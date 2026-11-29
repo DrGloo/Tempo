@@ -1,4 +1,6 @@
+import * as Schema from "effect/Schema";
 import type * as AcpSchema from "effect-acp/compat";
+import * as AcpErrors from "effect-acp/errors";
 import type { AcpToolCallState } from "@drgloo/provider-acp/server/runtimeModel";
 import type { AcpAdapterV2SubagentUpdate } from "@drgloo/provider-acp/server/adapter";
 
@@ -67,5 +69,17 @@ export function devinAnswerablePermissionOptions(
 ): ReadonlyArray<AcpSchema.PermissionOption> {
   return request.options.filter(
     (option) => option.optionId.trim() !== "plan_bypass" && isDevinSessionScopedOrSingleUse(option),
+  );
+}
+
+const isAcpRequestError = Schema.is(AcpErrors.AcpRequestError);
+
+/** Devin marks a rejected `session/prompt` it can carry on after (provider overload, dropped stream). */
+export function isDevinRetryablePromptError(error: unknown): boolean {
+  if (!isAcpRequestError(error)) return false;
+  const data = record(error.data);
+  return (
+    data?.["cognition.ai/retryable"] === true ||
+    record(data?._meta)?.["cognition.ai/retryable"] === true
   );
 }

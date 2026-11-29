@@ -287,4 +287,55 @@ describe("Expo API", () => {
       ]).toEqual([true, true, true, true, false, false, false, false, false]);
     }),
   );
+
+  it.effect("retries a Starter-plan corsOrigins refusal without preview CORS", () =>
+    Effect.gen(function* () {
+      const bodies: Array<unknown> = [];
+      let attempts = 0;
+      const http = HttpClient.make((request) =>
+        Effect.sync(() => {
+          attempts += 1;
+          const body =
+            request.body._tag === "Uint8Array"
+              ? JSON.parse(new TextDecoder().decode(request.body.body))
+              : null;
+          bodies.push(body);
+          if (attempts === 1) {
+            return HttpClientResponse.fromWeb(
+              request,
+              Response.json({
+                errors: [
+                  {
+                    message:
+                      "frameAncestors and corsOrigins are supported on Production and Enterprise plans. This account currently has a subscription to the Starter plan.",
+                    extensions: { errorType: "USER", errorCode: "FORBIDDEN" },
+                  },
+                ],
+                data: null,
+              }),
+            );
+          }
+          return HttpClientResponse.fromWeb(
+            request,
+            Response.json({
+              data: {
+                deviceRunSession: { createDeviceRunSession: { id: "session-starter" } },
+              },
+            }),
+          );
+        }),
+      );
+      const id = yield* makeExpoApi(http, credential).create({
+        appId: "app-1",
+        platform: "ios",
+        name: "sim",
+        maxRunTimeMinutes: 30,
+        maxIdleTimeMinutes: 10,
+      });
+      expect(id).toBe("session-starter");
+      expect(attempts).toBe(2);
+      expect(JSON.stringify(bodies[0])).toContain("corsOrigins");
+      expect(JSON.stringify(bodies[1])).not.toContain("corsOrigins");
+    }),
+  );
 });

@@ -43,15 +43,15 @@ function makeModelRuntime(
     if (failure) return yield* failure;
     selections.push(model);
   });
-  const setConfigOption = Effect.fn("AntigravityAcpSupportTest.setConfigOption")(function* (
+  const setConfigOption = Effect.fn("AntigravityAcpSupportTest.setConfigOption")((
     configId: string,
     value: string | boolean,
     options?: { readonly allowUnlistedValue?: boolean },
-  ) {
+  ) => {
     selections.push(
       `${configId}=${String(value)}${options?.allowUnlistedValue === true ? " (unlisted)" : ""}`,
     );
-    return { configOptions };
+    return Effect.succeed({ configOptions });
   });
   return {
     runtime: { getConfigOptions: Effect.succeed(configOptions), setModel, setConfigOption },
@@ -156,7 +156,7 @@ describe("Antigravity Auto", () => {
     );
   });
 
-  it.each(["execute", "edit", "delete", "fetch", "other"] as const)(
+  it.each(["execute", "fetch", "other"] as const)(
     "asks about the %s requests agy's Auto sends",
     (kind) => {
       const request = {
@@ -166,6 +166,20 @@ describe("Antigravity Auto", () => {
       } satisfies EffectAcpSchema.RequestPermissionRequest;
       expect(antigravityPermissionDisposition({ runtimeMode: "auto", cwd: null }, request)).toBe(
         "ask",
+      );
+    },
+  );
+
+  it.each(["edit", "delete", "move"] as const)(
+    "lets Auto use the shared disposition for %s requests agy already reviewed",
+    (kind) => {
+      const request = {
+        sessionId: "session-1",
+        toolCall: { toolCallId: "call-1", title: "Tool call", kind },
+        options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }],
+      } satisfies EffectAcpSchema.RequestPermissionRequest;
+      expect(antigravityPermissionDisposition({ runtimeMode: "auto", cwd: null }, request)).toBe(
+        "allow",
       );
     },
   );
@@ -450,36 +464,28 @@ it.layer(NodeServices.layer)("buildAntigravityPrompt", (it) => {
     }),
   );
 
-  it.effect.each(["utf8", "utf16le", "utf16be"] as const)(
-    "embeds %s code from the selected environment and keeps the upload in place",
-    (encoding) =>
-      Effect.gen(function* () {
-        const selectedEnvironment = yield* makeAttachmentFixture();
-        const otherEnvironment = yield* makeAttachmentFixture();
-        const source = '  const name = "caf\u00e9 🚀";\r\n';
-        const bytes =
-          encoding === "utf8" ? Buffer.from(source) : Buffer.from("\ufeff" + source, "utf16le");
-        if (encoding === "utf16be") bytes.swap16();
-        const upload = yield* selectedEnvironment.write(textAttachment, bytes);
-        yield* otherEnvironment.write(textAttachment, "Different environment.");
-        const prompt = yield* buildAntigravityPrompt({
-          input: undefined,
-          attachments: [textAttachment],
-          resolveAttachmentPath: selectedEnvironment.resolve,
-          promptCapabilities: { image: true, audio: true, embeddedContext: true },
-        });
-
-        expect(prompt).toEqual([
-          {
-            type: "resource",
-            resource: { uri: upload.uri, mimeType: "application/octet-stream", text: source },
+  it.effect("keeps a text upload as a path instead of embedding its contents", () =>
+    Effect.gen(function* () {
+      const fixture = yield* makeAttachmentFixture();
+      const upload = yield* fixture.write(textAttachment, 'const name = "caf\u00e9";\n');
+      const input = `Review ${upload.filePath}`;
+      const prompt = yield* buildAntigravityPrompt({
+        input,
+        attachments: [textAttachment],
+        resolveAttachmentPath: fixture.resolve,
+        promptCapabilities: { image: true, audio: true, embeddedContext: true },
+      }).pipe(
+        Effect.provideService(FileSystem.FileSystem, {
+          ...fixture.fs,
+          stream: () => {
+            throw new Error("Text attachments must not be read into the prompt");
           },
-        ]);
-        expect(Buffer.from(yield* selectedEnvironment.fs.readFile(upload.filePath))).toEqual(bytes);
-        expect(
-          yield* selectedEnvironment.fs.readDirectory(selectedEnvironment.attachmentsDir),
-        ).toHaveLength(1);
-      }),
+        }),
+      );
+
+      expect(prompt).toEqual([{ type: "text", text: input }]);
+      expect(yield* fixture.fs.readFileString(upload.filePath)).toBe('const name = "caf\u00e9";\n');
+    }),
   );
 
   it.effect("keeps folded clipboard text out of native context", () =>
@@ -756,59 +762,6 @@ it.layer(NodeServices.layer)("buildAntigravityPrompt", (it) => {
         _tag: "AcpRequestError",
         errorMessage: expect.stringContaining("'screen.png' is too large"),
       });
-    }),
-  );
-
-  it.effect("rejects aggregate overflow when a text upload grows after its size check", () =>
-    Effect.gen(function* () {
-      const fixture = yield* makeAttachmentFixture();
-      const pdf = yield* fixture.write(pdfAttachment, "");
-      const text = yield* fixture.write(textAttachment, "a");
-      yield* fixture.fs.truncate(pdf.filePath, 50 * 1024 * 1024 - 1);
-      const error = yield* buildAntigravityPrompt({
-        input: undefined,
-        attachments: [pdfAttachment, textAttachment],
-        resolveAttachmentPath: fixture.resolve,
-        promptCapabilities: { image: true, audio: true, embeddedContext: true },
-      }).pipe(
-        Effect.provideService(FileSystem.FileSystem, {
-          ...fixture.fs,
-          stat: Effect.fn("AntigravityAcpSupportTest.growAfterStat")(function* (filePath: string) {
-            const info = yield* fixture.fs.stat(filePath);
-            if (filePath === text.filePath) {
-              yield* fixture.fs.writeFileString(filePath, "ab");
-            }
-            return info;
-          }),
-        }),
-        Effect.flip,
-      );
-
-      expect(error).toMatchObject({
-        _tag: "AcpRequestError",
-        code: -32602,
-        errorMessage: "Attachment 'example.tsx' changed while being read and is too large.",
-      });
-    }),
-  );
-
-  it.effect.each([
-    { bytes: new Uint8Array([0x80]), name: "invalid UTF-8" },
-    { bytes: new Uint8Array([0xff, 0xfe, 0x61]), name: "invalid UTF-16LE" },
-    { bytes: new Uint8Array([0xfe, 0xff, 0x00, 0x00]), name: "UTF-16BE NUL" },
-    { bytes: new Uint8Array([0x61, 0, 0x62]), name: "NUL byte" },
-  ])("keeps undecodable code as a file path: $name", ({ bytes }) =>
-    Effect.gen(function* () {
-      const fixture = yield* makeAttachmentFixture();
-      yield* fixture.write(textAttachment, bytes);
-      const prompt = yield* buildAntigravityPrompt({
-        input: "Read this file.",
-        attachments: [textAttachment],
-        resolveAttachmentPath: fixture.resolve,
-        promptCapabilities: { image: true, audio: true, embeddedContext: true },
-      });
-
-      expect(prompt).toEqual([{ type: "text", text: "Read this file." }]);
     }),
   );
 

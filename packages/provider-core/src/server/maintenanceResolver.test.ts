@@ -555,6 +555,55 @@ it.layer(
       ),
   );
 
+  it.effect.each([
+    { name: "a platform build", latest: "1.2.0-darwin-arm64", expected: "1.1.0" },
+    { name: "a prerelease", latest: "1.2.0-beta.1", expected: "1.1.0" },
+    { name: "a stable release", latest: "1.2.0", expected: "1.2.0" },
+  ])(
+    "reads $name from npm outdated as the latest version",
+    ({ latest, expected }) =>
+      Effect.gen(function* () {
+        const tempDir = yield* makeTempDir("tempo-npm-stable-only");
+        yield* Effect.addFinalizer(() =>
+          Effect.sync(() => NodeFS.rmSync(tempDir, { recursive: true, force: true })),
+        );
+        const npmBinDir = NodePath.join(tempDir, "npm-bin");
+        writeExecutable(NodePath.join(npmBinDir, "npm"));
+        const binaryPath = linkIntoPackage(tempDir, "package-tool", [
+          "lib",
+          "node_modules",
+          "@example",
+          "package-tool",
+        ]);
+        const resolved = yield* resolveProviderMaintenanceCapabilitiesEffect(packageToolUpdate, {
+          binaryPath,
+          env: { PATH: npmBinDir },
+        }).pipe(
+          Effect.provideService(
+            ChildProcessSpawner.ChildProcessSpawner,
+            stdoutSpawner((_command, args) =>
+              args[0] === "outdated"
+                ? JSON.stringify({ "@example/package-tool": { latest } })
+                : JSON.stringify({
+                    dependencies: { "@example/package-tool": { version: "1.1.0" } },
+                  }),
+            ),
+          ),
+          Effect.flatMap(resolveLatestProviderVersion),
+        );
+        expect(resolved).toBe(expected);
+      }).pipe(
+        Effect.provide(ProviderLatestVersions.layer),
+        Effect.provideService(
+          HttpClient.HttpClient,
+          HttpClient.make(() =>
+            Effect.die("an npm-global lookup must not fall back to public npm"),
+          ),
+        ),
+      ),
+    { skip: !symlinksSupported || windowsHost },
+  );
+
   it("pins the advertised stable version in a pnpm-global update command", () => {
     const advisoryFor = (
       maintenanceCapabilities: ReturnType<typeof makeProviderMaintenanceCapabilities>,

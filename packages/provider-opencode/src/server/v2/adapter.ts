@@ -437,10 +437,17 @@ interface PendingRequest {
 
 const rule = (action: string, effect: Rule["effect"]): Rule => ({ action, resource: "*", effect });
 
+/** Longest Tempo MCP tool name; OpenCode hides tools when `server_tool` exceeds 64 chars. */
+const LONGEST_TEMPO_MCP_TOOL_NAME = "tempo_environment_preferences_update";
+const OPENCODE_TOOL_NAME_LIMIT = 64;
+
 /** OpenCode hides tools for names over 64 chars and rejects names over 100; hash long thread IDs. */
 export const tempoMcpServerName = Effect.fn("tempoMcpServerName")(function* (threadId: string) {
   const name = `tempo-${threadId.replaceAll(/[^a-zA-Z0-9_-]/g, "_")}`;
-  if (name.length <= 64) return name;
+  // Bound `server + "_" + longest tool`, not just the server name alone.
+  if (name.length + 1 + LONGEST_TEMPO_MCP_TOOL_NAME.length <= OPENCODE_TOOL_NAME_LIMIT) {
+    return name;
+  }
   const crypto = yield* Digest.Digest;
   const digest = yield* crypto
     .digest(Digest.sha256, new TextEncoder().encode(threadId))

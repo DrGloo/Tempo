@@ -33,6 +33,7 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 const state = vi.hoisted(() => ({
   grantedEnvironments: new Set<string>(),
   connectionState: "connected",
+  detailStatus: "live",
   draft: {
     text: "Keep my draft",
     attachments: [] as DraftComposerImageAttachment[],
@@ -166,6 +167,7 @@ vi.mock("./use-thread-selection", () => ({
   }),
 }));
 vi.mock("./use-thread-detail", () => ({
+  useSelectedThreadDetailState: () => ({ status: state.detailStatus }),
   useSelectedThreadProjection: () =>
     state.projection === null ? null : { projection: state.projection },
   useSelectedThreadVisibleTurnItems: () => [],
@@ -268,6 +270,7 @@ beforeEach(() => {
   state.questionDrafts = {};
   state.compactModel = null;
   state.compactDueAt = "";
+  state.detailStatus = "live";
   state.thread.latestRun = null;
   state.projection = null;
   state.serverConfig = {
@@ -414,6 +417,14 @@ describe("mobile task permissions", () => {
       expect.not.objectContaining({ compactBeforeSend: true }),
     );
     state.compactDueAt = "";
+    // A cached copy of the thread may be busy or compacted elsewhere, so it never offers it.
+    state.detailStatus = "cached";
+    expect(useThreadComposerState(NO_SIDE_CHATS).compactBeforeSend).toBeNull();
+    await useThreadComposerState(NO_SIDE_CHATS).onSendMessage();
+    expect(state.enqueue).toHaveBeenLastCalledWith(
+      expect.not.objectContaining({ compactBeforeSend: true }),
+    );
+    state.detailStatus = "live";
     const composer = useThreadComposerState(NO_SIDE_CHATS);
     expect(composer.compactBeforeSend?.tokens).toBe(248_000);
     await composer.onSendMessage();

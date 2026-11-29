@@ -676,3 +676,54 @@ export function markdownWithTextDirection(markdown: string): string {
   }
   return applyMarkdownEdits(markdown, edits);
 }
+
+/**
+ * The native parser always reads `~text~` as strikethrough in GitHub flavor, and has no flag to
+ * narrow it to `~~`. Web's user messages keep a lone `~` literal, so escape each one here:
+ * `~5 min or ~10` stays text while `~~struck~~` still strikes.
+ */
+export function markdownWithLiteralSingleTildes(markdown: string): string {
+  if (!markdown.includes("~")) return markdown;
+  const edits: MarkdownEdit[] = [];
+  const escapeAt = (offset: number) => edits.push({ start: offset, end: offset, content: "\\" });
+  const visit = (node: MarkdownNode) => {
+    if (node.type === "text") {
+      const start = node.position?.start.offset;
+      const end = node.position?.end.offset;
+      if (start === undefined || end === undefined) return;
+      for (const match of markdown.slice(start, end).matchAll(/(?<![~\\])~(?!~)/g)) {
+        escapeAt(start + match.index);
+      }
+      return;
+    }
+    if (!("children" in node)) return;
+    if (node.type === "delete") {
+      const start = node.position?.start.offset;
+      const end = node.position?.end.offset;
+      if (start !== undefined && end !== undefined && markdown[start] === "~") {
+        if (markdown[start + 1] !== "~") {
+          escapeAt(start);
+          if (markdown[end - 1] === "~") escapeAt(end - 1);
+        }
+      }
+    }
+    // An autolink literal has no brackets, so a backslash inside it would end up in the URL.
+    if (node.type === "link" && markdown[node.position?.start.offset ?? 0] !== "[") return;
+    node.children.forEach(visit);
+  };
+  visit(parser.parse(markdown));
+  edits.sort((a, b) => a.start - b.start);
+  return applyMarkdownEdits(markdown, edits);
+}
+
+// A message past either limit would hand the native renderer thousands of blocks at once.
+const MAX_NATIVE_MARKDOWN_LENGTH = 150_000;
+const MAX_NATIVE_THEMATIC_BREAKS = 200;
+const THEMATIC_BREAK_LINE = /^ {0,3}(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})\r?$/gm;
+
+export function exceedsNativeMarkdownBudget(markdown: string): boolean {
+  return (
+    markdown.length > MAX_NATIVE_MARKDOWN_LENGTH ||
+    (markdown.match(THEMATIC_BREAK_LINE)?.length ?? 0) > MAX_NATIVE_THEMATIC_BREAKS
+  );
+}

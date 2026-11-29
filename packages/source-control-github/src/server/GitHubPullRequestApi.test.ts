@@ -554,7 +554,7 @@ const checkRun = (fields: Record<string, unknown>) => ({
   startedAt: null,
   completedAt: null,
   detailsUrl: null,
-  checkSuite: { workflowRun: null },
+  checkSuite: { id: "CS_app", workflowRun: null },
   ...fields,
 });
 
@@ -4188,6 +4188,7 @@ layer("GitHubPullRequestApi.layer", (it) => {
                                 status: "COMPLETED",
                                 conclusion: "SUCCESS",
                                 checkSuite: {
+                                  id: "CS_run",
                                   workflowRun: {
                                     event: "push",
                                     runNumber: 1,
@@ -4200,6 +4201,7 @@ layer("GitHubPullRequestApi.layer", (it) => {
                                 status: "COMPLETED",
                                 conclusion: "FAILURE",
                                 checkSuite: {
+                                  id: "CS_run",
                                   workflowRun: {
                                     event: "push",
                                     runNumber: 1,
