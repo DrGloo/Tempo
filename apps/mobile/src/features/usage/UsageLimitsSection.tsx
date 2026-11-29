@@ -1,4 +1,4 @@
-import { resetCreditFailureText } from "@drgloo/client-runtime/state/usage";
+import { environmentIdsKey, resetCreditFailureText } from "@drgloo/client-runtime/state/usage";
 import * as Dialog from "../../components/ui/Dialog";
 import { RegistryContext, useAtomMount, useAtomValue } from "@effect/atom-react";
 import { normalizeProviderAccentColor } from "@drgloo/client-runtime/state/provider-instance-display";
@@ -34,7 +34,6 @@ import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useNowMinuteMs } from "../../lib/clock";
 import {
-  environmentIdsKey,
   limitsAutoRefreshSetAtom,
   limitsRefreshFailuresAtom,
   refreshEnvironmentLimits,
