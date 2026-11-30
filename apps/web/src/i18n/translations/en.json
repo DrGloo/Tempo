@@ -489,7 +489,6 @@
   "f5bf314f4bd18441": "This device is waiting for approval on the host.",
   "94c2caab0a9d17a6": "The environment could not authorize the connection.",
   "d084f7f88e5bf041": "{host} froze for {seconds}s",
-  "ca97b6934f016952": "Its CPU is overloaded (load {load} on {cpuCount} cores).",
   "eeef13802f9ce1a9": "Tempo on {host} was too busy to answer.",
   "5c5941732d5dfac6": "The pairing details are invalid.",
   "b8ca23ad7dda376e": "That address reaches {host}, a different machine. Add it as its own environment instead.",
@@ -12667,5 +12666,6 @@
   "81aafe06d7fede9a": "Where Tempo keeps its data and worktrees",
   "393308c663f983cb": "Machine load",
   "9429f8ff8866edac": "CPU",
-  "cf52a36d7e3addbc": "Dismiss notice"
+  "cf52a36d7e3addbc": "Dismiss notice",
+  "08b9f06856f3c309": "Its CPU is overloaded (load {load} on {cpuCount, plural, one {{cpuCount} core} other {{cpuCount} cores}})."
 }
