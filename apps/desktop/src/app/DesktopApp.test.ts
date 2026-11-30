@@ -115,6 +115,7 @@ const runStubbedDesktop = (stub: StubbedDesktop) =>
         } as unknown as DesktopEnvironment.DesktopEnvironment["Service"]),
         Effect.provideService(DesktopPreReadyPlatform.DesktopPreReadyElectronOptions, {
           linux: null,
+          installedUrlHandler: null,
           linuxPasswordStoreCommandLine: "basic",
         }),
         Effect.provideService(DesktopShellEnvironment.DesktopShellEnvironment, {
@@ -151,7 +152,7 @@ const runStubbedDesktop = (stub: StubbedDesktop) =>
           configure: Effect.void,
         } as unknown as DesktopUpdates.DesktopUpdates["Service"]),
         Effect.provideService(DesktopLinuxUrlHandler.DesktopLinuxUrlHandler, {
-          register: stub.registerLinuxUrlHandler,
+          register: () => stub.registerLinuxUrlHandler,
         }),
       )
       .pipe(

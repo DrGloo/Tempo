@@ -223,6 +223,46 @@ describe("DesktopPreReadyPlatform", () => {
     },
   );
 
+  it.effect.each([
+    { appImage: "", userEntry: undefined, packagedHandler: true },
+    { appImage: "/portable/Tempo.AppImage", userEntry: undefined, packagedHandler: false },
+    { appImage: "", userEntry: "[Desktop Entry]\nHidden=true", packagedHandler: false },
+  ])("resolves the effective packaged URL handler with $appImage and $userEntry", (testCase) => {
+    vi.stubEnv("VITE_DEV_SERVER_URL", "");
+    const systemEntry = [
+      "[Desktop Entry]",
+      `Exec="${process.execPath}" %U`,
+      "Type=Application",
+      "MimeType=x-scheme-handler/tempo;x-scheme-handler/tempo-dev;",
+    ].join("\n");
+    readFileSyncMock.mockImplementation((path: string) => {
+      if (path === "/system/applications/tempo.desktop") return systemEntry;
+      if (path === "/xdg/applications/tempo.desktop" && testCase.userEntry !== undefined) {
+        return testCase.userEntry;
+      }
+      throw Object.assign(new Error("Missing fixture"), { code: "ENOENT" });
+    });
+    return Effect.gen(function* () {
+      const options = yield* DesktopPreReadyPlatform.make;
+      assert.equal(options.installedUrlHandler, testCase.packagedHandler ? "tempo.desktop" : null);
+      const identity = writeFileSyncMock.mock.calls.find(
+        ([path]) => path === "/xdg/applications/com.tempotools.Tempo.desktop",
+      )?.[1];
+      assert.isString(identity);
+      assert.equal(identity.includes("MimeType="), !testCase.packagedHandler);
+    }).pipe(
+      Effect.provideService(HostProcess.Platform, "linux"),
+      Effect.provide(
+        DesktopConfig.layerTest({
+          XDG_DATA_HOME: "/xdg",
+          XDG_DATA_DIRS: "/system",
+          APPIMAGE: testCase.appImage,
+        }),
+      ),
+      Effect.ensuring(Effect.sync(() => vi.unstubAllEnvs())),
+    );
+  });
+
   it.effect("points the early portal entry at a configured distribution launcher", () => {
     vi.stubEnv("VITE_DEV_SERVER_URL", "");
     getSwitchValueMock.mockReturnValue("");
@@ -284,6 +324,7 @@ describe("DesktopPreReadyPlatform", () => {
         preReady: DesktopPreReadyPlatform.DesktopPreReadyElectronOptions,
       }).pipe(Effect.provide(layerRuntime));
 
+<<<<<<< tempo
       assert.deepEqual(result, {
         asyncStartup: { ready: true },
         preReady: {
@@ -296,5 +337,20 @@ describe("DesktopPreReadyPlatform", () => {
       assert.equal(appendSwitchMock.mock.calls.length, 0);
       assert.equal(setDesktopNameMock.mock.calls.length, 0);
     }),
+=======
+        assert.deepEqual(result, {
+          clerk: { ready: true },
+          preReady: {
+            linux: null,
+            installedUrlHandler: null,
+            linuxPasswordStoreCommandLine: null,
+          },
+        });
+        assert.deepEqual(events, ["pre-ready", "clerk"]);
+        assert.equal(registerSchemesMock.mock.calls.length, 1);
+        assert.equal(appendSwitchMock.mock.calls.length, 0);
+        assert.equal(setDesktopNameMock.mock.calls.length, 0);
+      }),
+>>>>>>> upstream
   );
 });
