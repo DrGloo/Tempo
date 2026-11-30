@@ -90,6 +90,7 @@ import * as ProviderProcesses from "../../process/providerProcesses.ts";
 import * as SpawnWorker from "../../process/SpawnWorker.ts";
 import * as HostProcess from "@drgloo/shared/HostProcess";
 import { applyClaudePromptEffortPrefix } from "@drgloo/shared/model";
+import { quoteGitPatchPath } from "@drgloo/shared/gitPatchPath";
 import { compareSemverVersions } from "@drgloo/shared/semver";
 import {
   CLAUDE_RESUME_COMPACTION_COMPACT_ANSWER,
@@ -4587,7 +4588,16 @@ function claudeFileChangeText(output: ClaudeNativeToolOutput): string {
           newHeader: undefined,
           hunks: result.structuredPatch,
         };
-  return patch.hunks.length === 0 ? "" : formatPatch(patch, FILE_HEADERS_ONLY);
+  return patch.hunks.length === 0
+    ? ""
+    : formatPatch(
+        {
+          ...patch,
+          oldFileName: quoteGitPatchPath(patch.oldFileName),
+          newFileName: quoteGitPatchPath(patch.newFileName),
+        },
+        FILE_HEADERS_ONLY,
+      );
 }
 
 function claudeCommandOutputText(output: ClaudeNativeToolOutput): string {
