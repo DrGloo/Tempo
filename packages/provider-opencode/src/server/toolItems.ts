@@ -1,4 +1,5 @@
 import type { OrchestrationV2TurnItem } from "@drgloo/contracts";
+import { splitsSurrogatePair } from "@drgloo/shared/assistantCitations";
 import { parseGrepOutput } from "@drgloo/shared/grepOutput";
 import { HTML_RENDER_TOOL_NAME } from "@drgloo/shared/htmlRender";
 import { resolveTempoMcpToolId } from "@drgloo/shared/tempoMcpToolPresentation";
@@ -31,6 +32,14 @@ export function openCodeToolOutput(
 
 // Search results stay on the timeline wire, so keep their text a preview.
 const SEARCH_PREVIEW_MAX_CHARS = 8_000;
+
+const searchPreview = (output: string) =>
+  output.slice(
+    0,
+    splitsSurrogatePair(output, SEARCH_PREVIEW_MAX_CHARS)
+      ? SEARCH_PREVIEW_MAX_CHARS - 1
+      : SEARCH_PREVIEW_MAX_CHARS,
+  );
 
 type ToolItemBase = Omit<
   Extract<OrchestrationV2TurnItem, { type: "dynamic_tool" }>,
@@ -319,7 +328,7 @@ export function openCodeToolTurnItem(
           : {
               results: [
                 ...(parseGrepOutput(output, searchRoot) ?? [
-                  { fileName: searchRoot, preview: output.slice(0, SEARCH_PREVIEW_MAX_CHARS) },
+                  { fileName: searchRoot, preview: searchPreview(output) },
                 ]),
               ],
             }),
@@ -338,7 +347,7 @@ export function openCodeToolTurnItem(
               results: [
                 {
                   ...(url === undefined ? {} : { url }),
-                  snippet: output.slice(0, SEARCH_PREVIEW_MAX_CHARS),
+                  snippet: searchPreview(output),
                 },
               ],
             }),
