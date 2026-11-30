@@ -29,7 +29,7 @@ import {
   type ThreadSearchResultsState,
   type ThreadSearchScope,
 } from "@drgloo/client-runtime/state/thread-search";
-import { THREAD_SEARCH_QUERY_MAX_LENGTH } from "@drgloo/contracts";
+import { THREAD_SEARCH_QUERY_MAX_LENGTH, trimAsciiWhitespace } from "@drgloo/contracts";
 import { messageSearchTokens } from "@drgloo/shared/paletteSearch";
 import { useAtomValue } from "@effect/atom-react";
 import * as Cause from "effect/Cause";
@@ -294,7 +294,7 @@ export function useBranches(input: {
   readonly cwd: string | null;
   readonly query?: string | null;
 }) {
-  const query = input.query?.trim() ?? "";
+  const query = trimAsciiWhitespace(input.query ?? "");
   return useEnvironmentQuery(
     input.environmentId !== null && input.cwd !== null
       ? vcsEnvironment.listRefs({
@@ -313,7 +313,7 @@ export function usePaginatedBranches(
   target: VcsRefTarget & { readonly refKind?: VcsListRefsInput["refKind"] },
 ) {
   const resolve = useMessages();
-  const query = target.query?.trim() ?? "";
+  const query = trimAsciiWhitespace(target.query ?? "");
   const { refKind } = target;
   const targetKey =
     target.environmentId !== null && target.cwd !== null
