@@ -24,6 +24,7 @@ import {
   type UnknownRemoteVerdict,
 } from "@drgloo/source-control-core/server/discovery";
 import * as SourceControlHost from "@drgloo/source-control-core/server/SourceControlHost";
+import { isSshRemoteUrl } from "@drgloo/shared/sourceControl";
 
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -33,6 +34,8 @@ const PROVIDER_DETECTION_CACHE_CAPACITY = 2_048;
 const PROVIDER_DETECTION_CACHE_TTL = Duration.seconds(5);
 const UNKNOWN_REMOTE_CACHE_CAPACITY = 512;
 const UNKNOWN_REMOTE_CACHE_TTL = Duration.hours(1);
+// An SSH host names no forge, so only a CLI's sign-in can claim it, and that can happen any time.
+const UNCLAIMED_SSH_REMOTE_CACHE_TTL = Duration.minutes(1);
 
 export interface SourceControlProviderRegistration {
   readonly kind: SourceControlProviderKind;
@@ -160,6 +163,7 @@ function selectProviderContext(
 // Failed probes are not cached, so cwd is irrelevant; equality ignores lookup, unlike Data.Class.
 class UnknownRemoteLookup {
   readonly key: string;
+  readonly ssh: boolean;
   readonly lookup: Effect.Effect<UnknownRemoteVerdict>;
 
   constructor(
@@ -167,6 +171,7 @@ class UnknownRemoteLookup {
     lookup: Effect.Effect<UnknownRemoteVerdict>,
   ) {
     this.lookup = lookup;
+    this.ssh = isSshRemoteUrl(context.remoteUrl);
     this.key = [
       context.provider.name,
       context.provider.baseUrl,
@@ -276,8 +281,12 @@ export const makeWithProviders = Effect.fn("makeSourceControlProviderRegistryWit
       (request: UnknownRemoteLookup) => request.lookup,
       {
         capacity: UNKNOWN_REMOTE_CACHE_CAPACITY,
-        timeToLive: (exit) =>
-          Exit.isSuccess(exit) && exit.value.settled ? UNKNOWN_REMOTE_CACHE_TTL : Duration.zero,
+        timeToLive: (exit, request) =>
+          !Exit.isSuccess(exit) || !exit.value.settled
+            ? Duration.zero
+            : exit.value.provider === null && request.ssh
+              ? UNCLAIMED_SSH_REMOTE_CACHE_TTL
+              : UNKNOWN_REMOTE_CACHE_TTL,
       },
     );
     const settingsChanges = yield* serverSettings.subscribeChanges;
@@ -386,9 +395,9 @@ export const makeWithProviders = Effect.fn("makeSourceControlProviderRegistryWit
         Effect.tap((items) => {
           const fingerprint = discoveryFingerprint(items);
           if (fingerprint === lastDiscovery) return Effect.void;
-          const changed = lastDiscovery !== undefined;
+          // The first discovery counts: a remote may have been asked about before the sign-in.
           lastDiscovery = fingerprint;
-          return changed ? Cache.invalidateAll(unknownRemoteCache) : Effect.void;
+          return Cache.invalidateAll(unknownRemoteCache);
         }),
       ),
     });
