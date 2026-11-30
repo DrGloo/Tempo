@@ -44,12 +44,12 @@ import { pullRequestFilterProjects } from "@drgloo/client-runtime/pull-request-p
 import { pullRequestListEntryId } from "./pullRequestListGroups.logic";
 
 export interface PullRequestsSearch extends PullRequestListPreferences {
-  readonly selectedUrl?: string;
-  readonly environmentId?: EnvironmentId;
-  readonly projectId?: ProjectId;
+  readonly selectedUrl?: string | undefined;
+  readonly environmentId?: EnvironmentId | undefined;
+  readonly projectId?: ProjectId | undefined;
   readonly host?: string | undefined;
   readonly repository?: string | undefined;
-  readonly number?: number;
+  readonly number?: number | undefined;
   readonly selectedProjectId?: ProjectId | undefined;
   readonly selectedHost?: string | undefined;
   readonly selectedEnvironmentId?: EnvironmentId | undefined;
