@@ -10,6 +10,7 @@ import {
   EnvironmentThemeFile,
   EnvironmentThemeId,
   environmentThemeFileHasColors,
+  THEME_BACKGROUND_MAX_BYTES,
   THEME_CSS_MAX_LENGTH,
 } from "@drgloo/contracts";
 import { fromJsonStringPretty } from "@drgloo/shared/schemaJson";
@@ -61,8 +62,7 @@ export const MAX_THEME_FILE_BYTES = 6 * THEME_CSS_MAX_LENGTH + 16 * 1024;
 const MAX_THEME_TOTAL_BYTES = 2 * 1024 * 1024;
 
 /** A theme's background is `<id>.<extension>` beside `<id>.json`; earlier extensions win. */
-const THEME_BACKGROUND_EXTENSIONS = ["webp", "png", "jpg", "jpeg"] as const;
-const MAX_THEME_BACKGROUND_BYTES = 16 * 1024 * 1024;
+export const THEME_BACKGROUND_EXTENSIONS = ["webp", "png", "jpg", "jpeg", "gif"] as const;
 
 interface PublishedThemes {
   readonly seq: number;
@@ -212,7 +212,7 @@ export function findThemeBackground(
     } catch {
       continue;
     }
-    if (!info.isFile() || info.size > MAX_THEME_BACKGROUND_BYTES) continue;
+    if (!info.isFile() || info.size > THEME_BACKGROUND_MAX_BYTES) continue;
     return {
       path: filePath,
       revision: [info.ino, info.size, info.mtimeNs].map((part) => part.toString(36)).join("-"),

@@ -9,7 +9,7 @@ import {
   Trash2Icon,
   UploadIcon,
 } from "lucide-react";
-import { useState, type ReactElement } from "react";
+import { useState, type ReactElement, type ReactNode } from "react";
 import { useEnvironmentThemeDefinitions } from "../../hooks/useEnvironmentTheme";
 import { readThemeHalvesRaw } from "../../hooks/useTheme";
 import { cn } from "../../lib/utils";
@@ -40,6 +40,7 @@ import {
 import { Button } from "../ui/button";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipProvider, TooltipTrigger } from "../ui/tooltip";
+import { PublishedThemeBackgroundActions } from "./PublishedThemeBackgroundActions";
 import { ThemeImportDialog } from "./ThemeImportDialog";
 import { useSearchableSetting } from "./settingsSearch";
 import { useThemeEditorStore } from "./themeEditorStore";
@@ -107,6 +108,7 @@ function ThemeLibraryCard({
   onDuplicate,
   onDownload,
   onRemove,
+  extraActions,
   variantNavigation,
 }: {
   theme: ThemeCardDefinition;
@@ -118,6 +120,7 @@ function ThemeLibraryCard({
   onDuplicate?: () => void;
   onDownload?: () => void;
   onRemove?: () => void;
+  extraActions?: ReactNode;
   variantNavigation?: {
     collectionLabel: string;
     options: ReadonlyArray<{
@@ -361,8 +364,9 @@ function ThemeLibraryCard({
                   </button>
                 </div>
               </div>
-              {onEdit || onDuplicate || onDownload || onRemove ? (
+              {onEdit || onDuplicate || onDownload || onRemove || extraActions ? (
                 <div className="flex shrink-0 items-center gap-1">
+                  {extraActions}
                   {onDuplicate ? (
                     <Tooltip>
                       <TooltipTrigger
@@ -839,6 +843,12 @@ export function ThemeLibrary({
             <ThemeLibraryCard
               activeModes={pickedModesFor(environmentTheme.id)}
               isActive={false}
+              extraActions={
+                <PublishedThemeBackgroundActions
+                  label={environmentTheme.label}
+                  themeId={environmentTheme.id}
+                />
+              }
               key={environmentTheme.id}
               onDuplicate={() =>
                 openThemeEditor({

@@ -135,15 +135,32 @@ Invalid files are not published.
 
 ### Background image
 
-A published theme can have a full-size background image. Ask an agent, for example "use
-~/Pictures/wallpaper.jpg as Tempo's background", or save a JPEG, PNG, or WebP file of up to
-16 MB beside the theme file: `nightfall.jpg` beside `nightfall.json`. The theme's CSS decides
-where the image shows:
+On web and desktop, a theme can show a JPEG, PNG, WebP, or GIF image of up to 16 MB behind the whole
+app. By default it sits behind the sidebar and conversation. Lower **Glass opacity** in
+**Settings → Appearance** to let more of it through.
+
+Animated images stay still until you turn on **Animate backgrounds** in **Settings → Appearance**
+(off by default, saved separately on each device). Playback pauses when the operating system asks
+for reduced motion, when Tempo is hidden, or when another window has focus—even if the switch is
+on. An animated image you already set does not start moving until you turn the switch on.
+
+**Custom themes:** open the theme in the theme editor (Create theme or Edit) and choose an image
+under **Background image**. The image stays on this device with the theme, and duplicating a theme
+keeps its image. Built-in themes need a duplicate first.
+
+**Environment themes:** on a theme's card, use **Set background image**, **Replace background image**, or
+**Remove background image** when your connection is allowed to change themes. The image is shared with every device connected
+to that environment. An agent can do the same: ask it to "use ~/Pictures/wallpaper.jpg as
+Tempo's background", or save the image beside the theme file (`nightfall.jpg` beside
+`nightfall.json`). Remove the file to clear it.
+
+If the theme's custom CSS uses `var(--theme-background-image)`, your CSS decides where the image
+goes; otherwise Tempo uses the default placement. For example:
 
 ```css
-[data-workspace-area="conversation"] {
-  background: var(--theme-background-image) center / cover no-repeat;
+html {
+  background: var(--theme-background-image) center / cover no-repeat fixed;
 }
 ```
 
-Delete the image file to remove it.
+Exporting a theme does not include its image. Set it again after importing on another device.
