@@ -5519,13 +5519,31 @@ it.effect(
               (stored.event.type === "turn-item.updated" &&
                 stored.event.payload.type === "approval_request"),
           ),
-          Stream.take(3),
+          Stream.take(4),
           Stream.runCollect,
           Effect.forkScoped,
         );
+        const approvalItem = pendingRequest.providerEvents.flatMap((event) =>
+          event.type === "turn_item.updated" ? [event.turnItem] : [],
+        )[0]!;
+        // A request asked after its run ended keeps its place at the end of that run.
+        const anchoredApproval = {
+          ...approvalItem,
+          id: idAllocator.derive.turnItemFromProviderItem({
+            driver: CODEX_DRIVER,
+            nativeItemId: "approval_anchored",
+          }),
+          runId: anchored.runId,
+        };
         const adapterEvents = (yield* Ref.get(state)).eventQueues.get(String(providerSessionId));
         assert.isDefined(adapterEvents);
         yield* Queue.offerAll(adapterEvents!, [
+          {
+            type: "turn_item.updated",
+            driver: CODEX_DRIVER,
+            sessionScoped: true,
+            turnItem: anchoredApproval,
+          },
           ...commandEvents,
           {
             type: "turn_item.updated",
@@ -5545,7 +5563,7 @@ it.effect(
 
         assert.sameMembers(
           persisted.map((stored) => stored.event.type),
-          ["runtime-request.updated", "node.updated", "turn-item.updated"],
+          ["turn-item.updated", "runtime-request.updated", "node.updated", "turn-item.updated"],
         );
         const projection = yield* projectionStore.getThreadProjection(threadId);
         const request = projection.runtimeRequests.find(
@@ -5555,7 +5573,8 @@ it.effect(
         const turnItem = projection.turnItems.find(
           (candidate) =>
             candidate.type === "approval_request" &&
-            candidate.requestId === pendingRequest.requestId,
+            candidate.requestId === pendingRequest.requestId &&
+            candidate.id !== anchoredApproval.id,
         );
         const recovered = projection.turnItems.find((item) => item.id === command.id);
         assert.deepInclude(recovered, {
@@ -5582,6 +5601,10 @@ it.effect(
         assert.equal(node?.status, "waiting");
         assert.equal(turnItem?.runId, null);
         assert.equal(turnItem?.status, "waiting");
+        assert.equal(
+          projection.turnItems.find((item) => item.id === anchoredApproval.id)?.runId,
+          anchored.runId,
+        );
       });
 
       yield* effect.pipe(Effect.provide(layerTest({ state, idleTimeoutMs: 1000 })));
