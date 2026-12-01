@@ -1,7 +1,7 @@
 import { ProviderInstanceId } from "@drgloo/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { cursorSdkModelSelection } from "./sdkModel.ts";
+import { cursorContextWindowTokens, cursorSdkModelSelection } from "./sdkModel.ts";
 import { buildCursorDiscoveredModelsFromSdk } from "./status.ts";
 
 const instanceId = ProviderInstanceId.make("cursor");
@@ -102,5 +102,72 @@ describe("cursorSdkModelSelection", () => {
     expect(cursorSdkModelSelection({ instanceId, model: "auto" }, models)).toEqual({
       id: "default",
     });
+  });
+
+  it.each(["composer-2", "composer"] as const)("remaps %s to composer-2.5", (model) => {
+    expect(cursorSdkModelSelection({ instanceId, model })).toEqual({
+      id: "composer-2.5",
+    });
+  });
+
+  it("prefers remapped catalog parameters over a stale composer-2 row", () => {
+    const sdkModels = [
+      {
+        id: "composer-2",
+        displayName: "Composer 2",
+        parameters: [
+          { id: "fast", values: [{ value: "false" }, { value: "true" }] },
+          { id: "context", values: [{ value: "200k" }] },
+        ],
+        variants: [
+          {
+            displayName: "Composer 2",
+            isDefault: true,
+            params: [
+              { id: "fast", value: "false" },
+              { id: "context", value: "200k" },
+            ],
+          },
+        ],
+      },
+      {
+        id: "composer-2.5",
+        displayName: "Composer 2.5",
+        aliases: ["composer-2", "composer"],
+        parameters: [
+          { id: "fast", values: [{ value: "false" }, { value: "true" }] },
+          { id: "context", values: [{ value: "200k" }, { value: "1m" }] },
+        ],
+        variants: [
+          {
+            displayName: "Composer 2.5",
+            isDefault: true,
+            isMaxMode: true,
+            params: [
+              { id: "fast", value: "false" },
+              { id: "context", value: "1m" },
+            ],
+          },
+        ],
+      },
+    ];
+    const catalog = buildCursorDiscoveredModelsFromSdk(sdkModels);
+    const selection = cursorSdkModelSelection(
+      { instanceId, model: "composer-2" },
+      catalog,
+      sdkModels,
+    );
+    expect({
+      ...selection,
+      params: selection.params?.toSorted((a, b) => a.id.localeCompare(b.id)),
+    }).toEqual({
+      id: "composer-2.5",
+      params: [
+        { id: "context", value: "1m" },
+        { id: "fast", value: "false" },
+      ],
+      maxMode: true,
+    });
+    expect(cursorContextWindowTokens({ instanceId, model: "composer-2" }, catalog)).toBe(1_000_000);
   });
 });
