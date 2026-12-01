@@ -3179,7 +3179,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "en el ordenador que abrió esta página"]
+      "c": [
+        " ",
+        "en el ordenador que abrió esta página"
+      ]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3191,7 +3194,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "· quien lo ejecute obtiene este acceso"]
+      "c": [
+        " ",
+        "· quien lo ejecute obtiene este acceso"
+      ]
     }
   ],
   "c54cc9c75db9dc58": "Aprueba solo un inicio de sesión que acabes de iniciar.",
@@ -7261,7 +7267,6 @@
   "9d49e865858d0305": "Ajusta el contraste de los colores y los bordes en toda la interfaz.",
   "199811de07f00b73": "Restablecer el contraste al valor predeterminado",
   "b5f33a40e3a8d9a0": "Contraste",
-  "c05b2ac13a3ec7a0": "Los valores más altos hacen más sólidos los menús, los cuadros de diálogo y el cuadro de mensaje.",
   "a6c98b12b16f01a7": "Restablecer la opacidad del cristal al valor predeterminado",
   "8d7f3714a5b7e094": "Opacidad del cristal",
   "03338c6aec8edacd": "Define cuánto pueden crecer los mensajes y el cuadro de mensaje en pantallas grandes.",
@@ -11458,7 +11463,6 @@
   "d7bccc302862b538": "Temas",
   "8f5966eebd2b110f": "apariencia colores paleta personalizada importar",
   "633ed64e952cca3b": "colores bordes interfaz",
-  "9cf8308531b4ff31": "transparente transparencia sólido menús diálogos cuadro mensaje compositor",
   "d8d6cfd630cff22d": "rojo verde azul naranja adiciones eliminaciones cambios recuentos paleta daltonismo",
   "717e49895cfee1c7": "ancho ancho completo columna diseño mensajes cuadro mensaje compositor monitor",
   "9d5c7430a7ff76cf": "ancho ancho completo en línea página renderizar gráfico panel artefacto centrado",
@@ -12509,5 +12513,29 @@
   "27d76249d09eb69f": "Guía de revisión lista",
   "faa3bb26abb39c93": "Falló la guía de revisión",
   "b7df38b7d8792d78": "Abrir guía",
-  "9e91e9a77b664e4e": "No se pudo iniciar una guía de revisión"
+  "9e91e9a77b664e4e": "No se pudo iniciar una guía de revisión",
+  "9faf8f51cb9ed232": "Quitar imagen de fondo",
+  "5813b2e9568858cf": "Los valores más altos hacen más sólidos los menús, los cuadros de diálogo y el cuadro de mensaje. Los valores más bajos dejan ver las imágenes de fondo del tema.",
+  "125643fb3727f968": "Establecer imagen de fondo",
+  "c0c493631ef61970": "Reproduce fondos de tema animados cuando Tempo es la ventana enfocada. Permanecen quietos mientras esto está desactivado, y se pausan con movimiento reducido o cuando Tempo está oculto o sin foco.",
+  "48b5924b38f25dc9": "No se pudo quitar la imagen de fondo",
+  "0fe13f2efe8afbd4": "Reemplazar imagen de fondo",
+  "77bcc658e9eacc44": "Restablecer animar fondos al valor predeterminado",
+  "301f672465c452eb": "No se pudo guardar la imagen de fondo. Inténtalo de nuevo.",
+  "9eafb46cb4c97c77": "Elegir",
+  "326001d549448f2e": "Imagen de fondo",
+  "0bebc3453741f51a": "animar animado fondo movimiento gif wallpaper imagen de fondo",
+  "e4d7e5ca4ff4e997": "JPEG, PNG, WebP o GIF de hasta {mb} MB. Se muestra detrás de la barra lateral y la conversación. Reduce la opacidad del cristal para verla más.",
+  "3b984544332625f4": "transparente transparencia sólido menús diálogos cuadro mensaje compositor fondo imagen de fondo",
+  "596371c23688e766": "Imagen de fondo",
+  "27de18cf1af4a825": "Establecer imagen de fondo para {label}",
+  "b9a6ddc35fc716ad": "Las imágenes deben pesar como máximo {mb} MB.",
+  "a83b5d32977e934a": "Reemplazar la imagen de fondo de {label}",
+  "59c561c06a310869": "imagen de fondo fondo de pantalla foto imagen tema fondo",
+  "6c2573ffb9eade31": "Reemplazar",
+  "caff222fe13548f8": "Usa una imagen JPEG, PNG, WebP o GIF.",
+  "8356bdfbd4e04f77": "Quitar imagen de fondo",
+  "e54926269a89b83c": "Animar fondos",
+  "5caf35be8eef9feb": "No se pudo establecer la imagen de fondo",
+  "0997cc64d9bddfcc": "Quitar la imagen de fondo de {label}"
 }

@@ -3179,7 +3179,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "på datorn som öppnade den här sidan"]
+      "c": [
+        " ",
+        "på datorn som öppnade den här sidan"
+      ]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3191,7 +3194,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "· den som kör den får den här åtkomsten"]
+      "c": [
+        " ",
+        "· den som kör den får den här åtkomsten"
+      ]
     }
   ],
   "c54cc9c75db9dc58": "Godkänn bara en inloggning som du själv precis har startat.",
@@ -7267,7 +7273,6 @@
   "9d49e865858d0305": "Justera kontrasten för färger och kantlinjer i hela gränssnittet.",
   "199811de07f00b73": "Återställ kontrast till standard",
   "b5f33a40e3a8d9a0": "Kontrast",
-  "c05b2ac13a3ec7a0": "Högre värden gör menyer, dialogrutor och inmatningsfältet mer täckande.",
   "a6c98b12b16f01a7": "Återställ glasopacitet till standard",
   "8d7f3714a5b7e094": "Glasopacitet",
   "03338c6aec8edacd": "Ange hur breda meddelanden och inmatningsfältet kan bli på stora skärmar.",
@@ -11471,7 +11476,6 @@
   "d7bccc302862b538": "Teman",
   "8f5966eebd2b110f": "utseende färger palett anpassad import",
   "633ed64e952cca3b": "färger kanter gränssnitt",
-  "9cf8308531b4ff31": "transparent genomskinlighet solid menyer dialoger inmatningsfält",
   "d8d6cfd630cff22d": "röd grön blå orange tillägg borttagningar ändringar antal palett färgblind",
   "717e49895cfee1c7": "bred full bredd kolumn layout meddelanden inmatningsfält skärm",
   "9d5c7430a7ff76cf": "bred full bredd inbäddad sida rendera diagram instrumentpanel artefakt centrerad",
@@ -12521,5 +12525,29 @@
   "27d76249d09eb69f": "Granskningsguiden är klar",
   "faa3bb26abb39c93": "Granskningsguiden misslyckades",
   "b7df38b7d8792d78": "Öppna guiden",
-  "9e91e9a77b664e4e": "Kunde inte starta en granskningsguide"
+  "9e91e9a77b664e4e": "Kunde inte starta en granskningsguide",
+  "9faf8f51cb9ed232": "Ta bort bakgrundsbild",
+  "5813b2e9568858cf": "Högre värden gör menyer, dialogrutor och inmatningsfältet mer täckande. Lägre värden visar temats bakgrundsbilder.",
+  "125643fb3727f968": "Ange bakgrundsbild",
+  "c0c493631ef61970": "Spelar upp animerade temabakgrunder när Tempo är det fokuserade fönstret. De står stilla medan detta är avstängt och pausas vid minskad rörelse eller när Tempo är dolt eller ofokuserat.",
+  "48b5924b38f25dc9": "Det gick inte att ta bort bakgrundsbilden",
+  "0fe13f2efe8afbd4": "Ersätt bakgrundsbild",
+  "77bcc658e9eacc44": "Återställ animera bakgrunder till standard",
+  "301f672465c452eb": "Det gick inte att spara bakgrundsbilden. Försök igen.",
+  "9eafb46cb4c97c77": "Välj",
+  "326001d549448f2e": "Bakgrundsbild",
+  "0bebc3453741f51a": "animera animerad bakgrund rörelse gif wallpaper bakgrundsbild",
+  "e4d7e5ca4ff4e997": "JPEG, PNG, WebP eller GIF upp till {mb} MB. Visas bakom sidofältet och konversationen. Sänk glasopaciteten för att se mer av den.",
+  "3b984544332625f4": "transparent genomskinlighet solid menyer dialoger inmatningsfält bakgrund tapet bakgrundsbild",
+  "596371c23688e766": "Bakgrundsbild",
+  "27de18cf1af4a825": "Ange bakgrundsbild för {label}",
+  "b9a6ddc35fc716ad": "Bilder får vara högst {mb} MB.",
+  "a83b5d32977e934a": "Ersätt bakgrundsbilden för {label}",
+  "59c561c06a310869": "bakgrundsbild bakgrund tapet bild foto tema",
+  "6c2573ffb9eade31": "Ersätt",
+  "caff222fe13548f8": "Använd en JPEG-, PNG-, WebP- eller GIF-bild.",
+  "8356bdfbd4e04f77": "Ta bort bakgrundsbild",
+  "e54926269a89b83c": "Animera bakgrunder",
+  "5caf35be8eef9feb": "Det gick inte att ange bakgrundsbilden",
+  "0997cc64d9bddfcc": "Ta bort bakgrundsbilden från {label}"
 }

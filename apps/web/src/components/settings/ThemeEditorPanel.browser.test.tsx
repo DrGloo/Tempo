@@ -4,6 +4,23 @@ import { page, userEvent } from "vite-plus/test/browser";
 import type { ReactNode } from "react";
 
 import { act, render } from "../../../test/render";
+import { THEME_BACKGROUND_MAX_BYTES } from "@drgloo/contracts";
+import { applyThemeBackground } from "../../themeBackground";
+import {
+  deleteCustomThemeBackground,
+  getCustomThemeBackgroundUrl,
+  loadCustomThemeBackground,
+  setCustomThemeBackground,
+} from "../../themeBackgroundStore";
+import {
+  CUSTOM_THEMES_STORAGE_KEY,
+  getCustomThemes,
+  installCustomTheme,
+  invalidateCustomThemes,
+  parseThemeFile,
+  THEME_FILE_VERSION,
+  type ThemeDefinition,
+} from "../../themePalette";
 import { Dialog, DialogPopup, DialogTitle } from "../ui/dialog";
 import { ThemeEditorPanel } from "./ThemeEditorPanel";
 
@@ -374,5 +391,232 @@ describe("ThemeEditorPanel", () => {
     expect(filter.value).toBe("accent");
     expect(view.onEditorOpenChange).not.toHaveBeenCalled();
     expect(view.onSettingsOpenChange).not.toHaveBeenCalled();
+  });
+});
+
+describe("ThemeEditorPanel background image", () => {
+  const BACKGROUND = "--theme-background-image";
+  const image = (name: string, type = "image/png", size = 8) =>
+    new File([new Uint8Array(size)], name, { type });
+  const wallpaper = () => document.documentElement.style.getPropertyValue(BACKGROUND);
+  const thumbnail = () =>
+    document.querySelector<HTMLElement>(
+      "[data-theme-editor-panel] #theme-background-image [style*='background-image']",
+    );
+  const thumbnailUrl = () => thumbnail()?.style.backgroundImage.slice(5, -2) ?? null;
+
+  async function renderEditor(
+    input: {
+      readonly editing?: ThemeDefinition;
+      readonly seed?: ThemeDefinition;
+      readonly stored?: ReadonlyArray<readonly [string, File]>;
+    } = {},
+  ) {
+    await page.viewport(1280, 900);
+    await using stack = new AsyncDisposableStack();
+    stack.defer(() => {
+      window.localStorage.removeItem(CUSTOM_THEMES_STORAGE_KEY);
+      invalidateCustomThemes();
+      applyThemeBackground(undefined);
+    });
+    for (const [id, file] of input.stored ?? []) {
+      stack.defer(() => deleteCustomThemeBackground(id));
+      await setCustomThemeBackground(id, file);
+    }
+    const onSaved = vi.fn(() => true);
+    const onOpenChange = vi.fn();
+    const restoreTheme = vi.fn();
+    const screen = stack.use(
+      await render(
+        <ThemeEditorPanel
+          open
+          onOpenChange={onOpenChange}
+          onSaved={onSaved}
+          editingTheme={input.editing ?? null}
+          seedTheme={input.seed ?? null}
+          seedName={input.seed ? `${input.seed.label} copy` : undefined}
+          initialAppearance="dark"
+          restoreTheme={restoreTheme}
+        />,
+      ),
+    );
+    const upload = async (file: File) =>
+      userEvent.upload(
+        document.querySelector<HTMLInputElement>('[data-theme-editor-panel] input[type="file"]')!,
+        file,
+      );
+    const owned = stack.move();
+    return {
+      screen,
+      upload,
+      onSaved,
+      onOpenChange,
+      save: () => page.getByRole("button", { name: /^(Create theme|Save changes)$/ }).click(),
+      [Symbol.asyncDispose]: () => owned.disposeAsync(),
+    };
+  }
+
+  const installTheme = (name: string) => {
+    const theme = installCustomTheme(
+      parseThemeFile({
+        version: THEME_FILE_VERSION,
+        name,
+        appearance: "dark",
+        colors: { accent: "#3b82f6" },
+      }),
+    );
+    return getCustomThemes().find((candidate) => candidate.id === theme.id)!;
+  };
+
+  it("stores a chosen image with the new theme and previews it while editing", async () => {
+    await using view = await renderEditor();
+    await userEvent.fill(page.getByPlaceholder("e.g. Aurora"), "Wallpaper one");
+    await view.upload(image("one.png"));
+    await expect.poll(thumbnailUrl).toMatch(/^blob:/);
+    expect(wallpaper()).toBe(`url("${thumbnailUrl()}")`);
+
+    await view.save();
+    await expect.poll(() => view.onSaved.mock.calls.length).toBe(1);
+    const saved = getCustomThemes().find((theme) => theme.label === "Wallpaper one")!;
+    expect(await loadCustomThemeBackground(saved.id)).toMatch(/^blob:/);
+    expect(view.onOpenChange).toHaveBeenCalledWith(false);
+    await deleteCustomThemeBackground(saved.id);
+  });
+
+  it("keeps showing the image of the theme being edited, then replaces it on save", async () => {
+    const theme = installTheme("Wallpaper two");
+    await using view = await renderEditor({
+      editing: theme,
+      stored: [[theme.id, image("old.png")]],
+    });
+    const stored = getCustomThemeBackgroundUrl(theme.id);
+    await expect.poll(thumbnailUrl).toMatch(/^blob:/);
+    expect(wallpaper()).toBe(`url("${thumbnailUrl()}")`);
+
+    await view.upload(image("new.webp", "image/webp"));
+    await expect.poll(thumbnailUrl).not.toBe(stored);
+    await view.save();
+    await expect.poll(() => getCustomThemeBackgroundUrl(theme.id)).not.toBe(stored);
+    expect(getCustomThemeBackgroundUrl(theme.id)).toMatch(/^blob:/);
+  });
+
+  it("removes the stored image only when the theme is saved", async () => {
+    const theme = installTheme("Wallpaper three");
+    await using view = await renderEditor({
+      editing: theme,
+      stored: [[theme.id, image("old.png")]],
+    });
+    await expect.poll(thumbnailUrl).toMatch(/^blob:/);
+    await page.getByRole("button", { name: "Remove background image" }).click();
+    await expect.poll(thumbnail).toBeNull();
+    expect(wallpaper()).toBe("");
+    expect(getCustomThemeBackgroundUrl(theme.id)).toMatch(/^blob:/);
+
+    await view.save();
+    await expect.poll(() => getCustomThemeBackgroundUrl(theme.id)).toBeNull();
+  });
+
+  it.each([
+    [
+      "an unsupported type",
+      () => image("a.svg", "image/svg+xml"),
+      "Use a JPEG, PNG, WebP, or GIF image.",
+    ],
+    [
+      "an oversize file",
+      () => image("big.png", "image/png", THEME_BACKGROUND_MAX_BYTES + 1),
+      "Images must be at most 16 MB.",
+    ],
+  ])("refuses %s and keeps the current draft", async (_name, file, message) => {
+    await using view = await renderEditor();
+    await view.upload(image("keep.png"));
+    await expect.poll(thumbnailUrl).toMatch(/^blob:/);
+    const draft = thumbnailUrl();
+
+    await view.upload(file());
+    await expect.element(page.getByText(message)).toBeVisible();
+    expect(thumbnailUrl()).toBe(draft);
+    expect(wallpaper()).toBe(`url("${draft}")`);
+  });
+
+  it("accepts a GIF and keeps the thumbnail still while animate backgrounds is off", async () => {
+    const gif = new File(
+      [
+        Uint8Array.from([
+          0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x01, 0x00, 0x01, 0x00, 0x80, 0x01, 0x00, 0xff, 0xff,
+          0xff, 0x00, 0x00, 0x00, 0x21, 0xf9, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x2c, 0x00, 0x00,
+          0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x02, 0x02, 0x44, 0x01, 0x00, 0x21, 0xf9, 0x04,
+          0x00, 0x00, 0x00, 0x00, 0x00, 0x2c, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00,
+          0x02, 0x02, 0x44, 0x01, 0x00, 0x3b,
+        ]),
+      ],
+      "loop.gif",
+      { type: "image/gif" },
+    );
+    await using view = await renderEditor();
+    await userEvent.fill(page.getByPlaceholder("e.g. Aurora"), "Animated wallpaper");
+    await view.upload(gif);
+    await expect.poll(thumbnailUrl).toMatch(/^blob:/);
+    const shown = thumbnailUrl();
+    expect(wallpaper()).toBe(`url("${shown}")`);
+    expect(document.documentElement.dataset.themeBackgroundAnimated).toBeUndefined();
+    // The still frame is a PNG; the GIF itself must not be what is painted.
+    expect((await (await fetch(shown!)).blob()).type).toBe("image/png");
+
+    await view.save();
+    await expect.poll(() => view.onSaved.mock.calls.length).toBe(1);
+    const saved = getCustomThemes().find((theme) => theme.label === "Animated wallpaper")!;
+    expect(await loadCustomThemeBackground(saved.id)).toMatch(/^blob:/);
+    await deleteCustomThemeBackground(saved.id);
+  });
+
+  it("carries the duplicated theme's image into the copy", async () => {
+    const seed = installTheme("Wallpaper four");
+    await using view = await renderEditor({ seed, stored: [[seed.id, image("seed.png")]] });
+    await expect.poll(thumbnailUrl).toMatch(/^blob:/);
+    expect(wallpaper()).toBe(`url("${thumbnailUrl()}")`);
+    await view.save();
+    await expect.poll(() => view.onSaved.mock.calls.length).toBe(1);
+    const copy = getCustomThemes().find((theme) => theme.label === "Wallpaper four copy")!;
+    expect(await loadCustomThemeBackground(copy.id)).toMatch(/^blob:/);
+    await deleteCustomThemeBackground(copy.id);
+  });
+
+  it("leaves the image out of a copy when it was removed before saving", async () => {
+    const seed = installTheme("Wallpaper five");
+    await using view = await renderEditor({ seed, stored: [[seed.id, image("seed.png")]] });
+    await expect.poll(thumbnailUrl).toMatch(/^blob:/);
+    await page.getByRole("button", { name: "Remove background image" }).click();
+    await view.save();
+    await expect.poll(() => view.onSaved.mock.calls.length).toBe(1);
+    const copy = getCustomThemes().find((theme) => theme.label === "Wallpaper five copy")!;
+    expect(await loadCustomThemeBackground(copy.id)).toBeNull();
+  });
+
+  it("revokes a draft image and hands the theme back when the editor closes", async () => {
+    await using view = await renderEditor();
+    await view.upload(image("draft.png"));
+    await expect.poll(thumbnailUrl).toMatch(/^blob:/);
+    const draft = thumbnailUrl()!;
+    using revoke = vi.spyOn(URL, "revokeObjectURL");
+    await view.screen.unmount();
+    expect(revoke).toHaveBeenCalledWith(draft);
+  });
+
+  it("keeps the dialog open with the error when the image cannot be stored", async () => {
+    await using view = await renderEditor();
+    await userEvent.fill(page.getByPlaceholder("e.g. Aurora"), "Wallpaper quota");
+    await view.upload(image("one.png"));
+    await expect.poll(thumbnailUrl).toMatch(/^blob:/);
+    using _fail = vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(() => {
+      throw new Error("QuotaExceededError");
+    });
+    await view.save();
+    await expect
+      .element(page.getByText("Could not save the background image. Try again."))
+      .toBeVisible();
+    expect(view.onSaved).not.toHaveBeenCalled();
+    expect(view.onOpenChange).not.toHaveBeenCalled();
+    expect(getCustomThemes().some((theme) => theme.label === "Wallpaper quota")).toBe(false);
   });
 });
