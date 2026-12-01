@@ -37,7 +37,7 @@ const ManifestProviderModel = Schema.Struct({
   status: ManifestModelStatus,
   /** ISO date or timestamp of the model's public release, as published by its provider. */
   releasedAt: Schema.optional(Schema.String),
-  /** Declared capability tier. Never derived from the slug or name. */
+  /** Declared capability tier. Never derived from the slug or name; OpenCode models inherit it only by exact slug or alias identity. */
   tier: Schema.optional(ModelTier),
   profile: Schema.optional(TrimmedNonEmptyString),
   adapter: Schema.optional(Schema.Unknown),

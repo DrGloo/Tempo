@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import {
+  DEFAULT_SERVER_SETTINGS,
   type ModelTier,
   ProjectId,
   ProviderDriverKind,
@@ -11,6 +12,8 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as TestClock from "effect/testing/TestClock";
 
+import { manifestTierIndex, withInheritedModelTiers } from "../provider/inheritedModelTiers.ts";
+import { BUNDLED_MODEL_MANIFEST } from "../provider/ModelManifest.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as AutoRouter from "./AutoRouter.ts";
@@ -244,6 +247,99 @@ describe("AutoRouter.route", () => {
       );
       assert.equal(result.status, "blocked");
       assert.equal(result.filtered[0]?.reason, "interaction_mode_unsupported");
+    }),
+  );
+
+  it.effect("lets OpenCode models that are rated models win when Claude cannot take the work", () =>
+    Effect.gen(function* () {
+      const claude = provider("claude", "claudeAgent", [
+        model("claude-opus-5-5", "frontier"),
+        model("claude-sonnet-5-5", "standard"),
+      ]);
+      const unrated = provider("opencode", "opencode", [
+        model("github-copilot/claude-sonnet-5.5"),
+        model("github-copilot/gpt-6.1-terra"),
+        model("opencode/big-pickle-free"),
+      ]);
+      const index = manifestTierIndex(BUNDLED_MODEL_MANIFEST);
+      const inherited = withInheritedModelTiers(unrated, index);
+      const work = { role: "implementation", demand: "standard" } as const;
+      const exclude = {
+        providerInstanceIds: [ProviderInstanceId.make("claude")],
+      };
+
+      const before = yield* route({ providers: [unrated] }, { ...work, exclude });
+      assert.equal(before.status, "selected");
+      assert.equal(
+        before.status === "selected" && before.decision.reasons.includes("unknown_capability"),
+        true,
+      );
+
+      const after = selected(
+        yield* route({ providers: [claude, inherited] }, { ...work, exclude }),
+      );
+      assert.equal(after.selection.model, "github-copilot/claude-sonnet-5.5");
+      assert.equal(after.decision.reasons.includes("unknown_capability"), false);
+
+      const deep = yield* route(
+        { providers: [claude, inherited] },
+        { role: "implementation", demand: "deep", exclude },
+      );
+      assert.equal(deep.status, "blocked");
+
+      const rated = selected(
+        yield* route(
+          {
+            providers: [unrated],
+            settings: {
+              autoMode: {
+                ...DEFAULT_SERVER_SETTINGS.autoMode,
+                modelTiers: [
+                  {
+                    providerInstanceId: ProviderInstanceId.make("opencode"),
+                    model: "opencode/big-pickle-free",
+                    tier: "standard",
+                  },
+                ],
+              },
+            },
+          },
+          {
+            ...work,
+            exclude: {
+              models: [
+                {
+                  providerInstanceId: ProviderInstanceId.make("opencode"),
+                  model: "github-copilot/claude-sonnet-5.5",
+                },
+                {
+                  providerInstanceId: ProviderInstanceId.make("opencode"),
+                  model: "github-copilot/gpt-6.1-terra",
+                },
+              ],
+            },
+          },
+        ),
+      );
+      assert.equal(rated.selection.model, "opencode/big-pickle-free");
+      assert.equal(rated.decision.reasons.includes("unknown_capability"), false);
+
+      const review = selected(
+        yield* route(
+          { providers: [claude, inherited] },
+          {
+            role: "review",
+            demand: "standard",
+            exclude: {
+              authorModel: {
+                providerInstanceId: ProviderInstanceId.make("claude"),
+                model: "claude-sonnet-5-5",
+              },
+            },
+          },
+        ),
+      );
+      assert.equal(review.selection.instanceId, "opencode");
     }),
   );
 });
