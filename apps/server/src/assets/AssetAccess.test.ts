@@ -241,6 +241,27 @@ describe("AssetAccess", () => {
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
+  it.effect("serves a .gif theme background as image/gif", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const { environmentThemesDir } = yield* ServerConfig.ServerConfig;
+      yield* fs.makeDirectory(environmentThemesDir, { recursive: true });
+      const imagePath = `${environmentThemesDir}/frieren.gif`;
+      const gifBytes = new TextEncoder().encode("GIF89a......");
+      yield* fs.writeFile(imagePath, gifBytes);
+      const result = yield* issueAssetUrl({
+        resource: { _tag: "environment-theme-background", themeId: "frieren" },
+      });
+      const suffix = result.relativeUrl.slice(`${ASSET_ROUTE_PREFIX}/`.length);
+      const separator = suffix.indexOf("/");
+      const asset = yield* resolveAsset(suffix.slice(0, separator), suffix.slice(separator + 1));
+      expect(asset).toMatchObject({ kind: "file", path: yield* fs.realPath(imagePath) });
+      if (asset?.kind !== "file") return;
+      const response = yield* assetFileResponse(asset);
+      expect(response.headers["content-type"]).toBe("image/gif");
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
   it.effect("issues exact URLs for media and browser documents outside the workspace", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -620,7 +641,9 @@ describe("AssetAccess", () => {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const { mountRoot, underWsl } = yield* makeFakeWslHost;
-        const workspaceRoot = yield* fs.makeTempDirectoryScoped({ prefix: "tempo-media-wsl-root-" });
+        const workspaceRoot = yield* fs.makeTempDirectoryScoped({
+          prefix: "tempo-media-wsl-root-",
+        });
         const filePath = path.join(mountRoot, "c", "Users", "me", "Pictures", "shot.png");
         yield* fs.makeDirectory(path.dirname(filePath), { recursive: true });
         yield* fs.writeFile(filePath, screenshotPng);
@@ -754,7 +777,9 @@ describe("AssetAccess", () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
-        const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: "tempo-link-" }));
+        const root = yield* fs.realPath(
+          yield* fs.makeTempDirectoryScoped({ prefix: "tempo-link-" }),
+        );
         yield* fs.writeFileString(path.join(root, "page.xhtml"), "<html/>");
         yield* fs.writeFileString(path.join(root, "real.pdf"), "%PDF-1.4");
         const link = path.join(root, "report.pdf");

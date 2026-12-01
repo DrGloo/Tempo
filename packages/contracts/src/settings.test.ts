@@ -544,6 +544,14 @@ describe("voice settings", () => {
   });
 });
 
+describe("animate backgrounds", () => {
+  it("defaults to off when the key is missing", () => {
+    expect(decodeClientSettings({}).animateBackgrounds).toBe(false);
+    expect(decodeClientSettingsPatch({})).not.toHaveProperty("animateBackgrounds");
+    expect(decodeClientSettings({ animateBackgrounds: true }).animateBackgrounds).toBe(true);
+  });
+});
+
 describe("server model preferences", () => {
   it("distinguishes unmigrated lists from deliberately cleared lists", () => {
     expect(decodeServerSettings({})).toMatchObject({

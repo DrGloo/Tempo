@@ -39,6 +39,20 @@ import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { getThemeRoleLabel, ThemeColorField } from "./ThemeColorPicker";
 import { ThemeCssEditor } from "./ThemeCssEditor";
+import { ThemeBackgroundSection, type ThemeBackgroundDraft } from "./ThemeBackgroundSection";
+import {
+  useCustomThemeBackgroundBlob,
+  useCustomThemeBackgroundUrl,
+  usePublishedThemeBackground,
+} from "../../hooks/useThemeBackground";
+import {
+  copyCustomThemeBackground,
+  deleteCustomThemeBackground,
+  loadCustomThemeBackground,
+  setCustomThemeBackground,
+} from "../../themeBackgroundStore";
+import { fetchPublishedThemeBackgroundBlob } from "../../state/themeBackgrounds";
+import { previewThemeBackground } from "../../themeBackground";
 import {
   clearThemeInspectorHover,
   clearThemeInspectorHighlights,
@@ -362,7 +376,11 @@ export function ThemeEditorPanel({
   const [shouldRegenerateGuidedColors, setShouldRegenerateGuidedColors] = useState(false);
   const [css, setCss] = useState("");
   const [cssOpen, setCssOpen] = useState(false);
+  const [backgroundDraft, setBackgroundDraft] = useState<ThemeBackgroundDraft>({
+    kind: "unchanged",
+  });
   const [error, setError] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
   const [isMinimized, setIsMinimized] = useState(false);
   const [roleQuery, setRoleQuery] = useState("");
   const [isInspecting, setIsInspecting] = useState(false);
@@ -416,12 +434,43 @@ export function ThemeEditorPanel({
       setColorsByAppearance(nextColors);
       setCss(sourceTheme?.css ?? "");
       setCssOpen(Boolean(sourceTheme?.css));
+      setBackgroundDraft({ kind: "unchanged" });
       setSelectedRole(null);
       setUsageCount(null);
       setIsInspecting(false);
       setError(null);
     }
   }
+
+  const backgroundSourceId = editingTheme?.id ?? seedTheme?.id ?? null;
+  const backgroundSourceIsCustom =
+    backgroundSourceId !== null &&
+    getCustomThemes().some((theme) => theme.id === backgroundSourceId);
+  const storedBackgroundUrl = useCustomThemeBackgroundUrl(
+    backgroundSourceIsCustom ? backgroundSourceId : null,
+  );
+  const storedBackgroundBlob = useCustomThemeBackgroundBlob(
+    backgroundSourceIsCustom ? backgroundSourceId : null,
+  );
+  const publishedBackground = usePublishedThemeBackground(
+    backgroundSourceIsCustom ? null : backgroundSourceId,
+  );
+  const backgroundBlob =
+    backgroundDraft.kind === "file"
+      ? backgroundDraft.file
+      : backgroundDraft.kind === "removed"
+        ? null
+        : (storedBackgroundBlob ?? publishedBackground.blob);
+  const backgroundDownloading =
+    backgroundDraft.kind === "unchanged" &&
+    publishedBackground.exists &&
+    publishedBackground.blob === null;
+  const hasBackgroundImage =
+    backgroundDraft.kind === "file"
+      ? true
+      : backgroundDraft.kind === "removed"
+        ? false
+        : storedBackgroundUrl !== null || publishedBackground.url !== null;
 
   const nameTargetId = themeIdFromName(name);
   const normalizedName = name.trim().toLowerCase();
@@ -476,10 +525,19 @@ export function ThemeEditorPanel({
     applyThemeColorPreview(colorsByAppearance[activeAppearance], activeAppearance, cssForSave);
   }, [activeAppearance, colorsByAppearance, cssForSave, open]);
 
+  // oxlint-disable-next-line tempo/no-unreasoned-state-sync -- shows the draft wallpaper with the draft CSS as part of the live theme preview
+  useEffect(() => {
+    // Previewing "no image" while the published image downloads would blank the wallpaper.
+    if (!open || backgroundDownloading) return;
+    previewThemeBackground(backgroundBlob, cssForSave);
+  }, [backgroundBlob, backgroundDownloading, cssForSave, open]);
+
   // oxlint-disable-next-line tempo/no-unreasoned-state-sync -- restores the document theme when the editor closes or unmounts
   useEffect(() => {
     if (!open) return;
     return () => {
+      // The draft wallpaper has to go first: restoring repaints the active theme's image.
+      previewThemeBackground(null, "");
       restoreTheme();
     };
   }, [open, restoreTheme]);
@@ -775,7 +833,7 @@ export function ThemeEditorPanel({
     setShouldRegenerateGuidedColors(false);
   };
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     if (!name.trim()) {
       setError(gt("Name your theme first."));
       return;
@@ -895,22 +953,60 @@ export function ThemeEditorPanel({
           }),
         );
       }
+
+      const undoSave = () => {
+        try {
+          if (!editingTheme && mergedAppearance === null) {
+            removeCustomTheme(savedTheme.id);
+          } else if (mergeTarget && mergedAppearance !== null) {
+            updateCustomTheme(mergeTarget);
+            if (retiredTheme) installCustomTheme(retiredTheme);
+          } else if (editingTheme) {
+            updateCustomTheme(editingTheme);
+          }
+        } catch {}
+      };
+
+      const persistBackground = async () => {
+        const targetId = savedTheme.id;
+        if (backgroundDraft.kind === "file") {
+          await setCustomThemeBackground(targetId, backgroundDraft.file);
+          return;
+        }
+        if (editingTheme !== null) {
+          if (backgroundDraft.kind === "removed") await deleteCustomThemeBackground(targetId);
+          return;
+        }
+        if (backgroundDraft.kind !== "unchanged" || !seedTheme || seedTheme.id === targetId) return;
+        if ((await loadCustomThemeBackground(targetId)) !== null) return;
+        if (backgroundSourceIsCustom) {
+          await copyCustomThemeBackground(seedTheme.id, targetId);
+        } else if (publishedBackground.exists) {
+          const blob =
+            publishedBackground.blob ?? (await fetchPublishedThemeBackgroundBlob(seedTheme.id));
+          if (blob === null) throw new Error("The published background could not be downloaded.");
+          await setCustomThemeBackground(targetId, blob);
+        }
+      };
+      setIsSaving(true);
+      const persistFailure = await persistBackground().then(
+        () => null,
+        (cause: unknown) => ({ cause }),
+      );
+      setIsSaving(false);
+      if (persistFailure !== null) {
+        undoSave();
+        setError(gt("Could not save the background image. Try again."));
+        return;
+      }
+
       if (
         !onSaved(savedTheme, {
           created: editingTheme === null && mergedAppearance === null,
           ...(mergedAppearance ? { mergedAppearance } : {}),
         })
       ) {
-        if (!editingTheme && mergedAppearance === null) {
-          try {
-            removeCustomTheme(savedTheme.id);
-          } catch {}
-        } else if (mergeTarget && mergedAppearance !== null) {
-          try {
-            updateCustomTheme(mergeTarget);
-            if (retiredTheme) installCustomTheme(retiredTheme);
-          } catch {}
-        }
+        undoSave();
         setError(gt("Theme saved, but it could not be made active. Try again."));
         return;
       }
@@ -1292,6 +1388,10 @@ export function ThemeEditorPanel({
               {renderColorsHeader()}
               {renderColorFields()}
             </div>
+            <ThemeBackgroundSection
+              hasImage={hasBackgroundImage}
+              onDraftChange={setBackgroundDraft}
+            />
             <div className="space-y-2">
               <Button
                 aria-expanded={cssOpen}
@@ -1319,7 +1419,7 @@ export function ThemeEditorPanel({
             <Button size="sm" variant="ghost" onClick={() => onOpenChange(false)}>
               <T>Cancel</T>
             </Button>
-            <Button disabled={!name.trim()} size="sm" onClick={handleSubmit}>
+            <Button disabled={!name.trim() || isSaving} size="sm" onClick={handleSubmit}>
               {isEditing ? (
                 mergeTarget ? (
                   gt("Merge into “{label}”", { label: mergeTarget.label })

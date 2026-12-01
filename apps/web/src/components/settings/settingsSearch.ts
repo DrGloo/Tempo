@@ -357,6 +357,13 @@ export const SETTINGS_SEARCH_ITEMS = [
     targetId: "appearance",
   },
   {
+    id: "theme-background-image",
+    title: msg("Background image"),
+    to: "/settings/appearance",
+    searchTerms: [msg("wallpaper picture photo backdrop theme background")],
+    targetId: "theme",
+  },
+  {
     // Prefixed because the slider control already owns the `appearance-contrast` id.
     id: "setting-appearance-contrast",
     title: msg("Contrast"),
@@ -368,7 +375,15 @@ export const SETTINGS_SEARCH_ITEMS = [
     id: "setting-glass-opacity",
     title: msg("Glass opacity"),
     to: "/settings/appearance",
-    searchTerms: [msg("transparent transparency solid menus dialogs composer")],
+    searchTerms: [
+      msg("transparent transparency solid menus dialogs composer background wallpaper"),
+    ],
+  },
+  {
+    id: "animate-backgrounds",
+    title: msg("Animate backgrounds"),
+    to: "/settings/appearance",
+    searchTerms: [msg("animate animated background motion gif wallpaper")],
   },
   {
     id: "diff-color-scheme",

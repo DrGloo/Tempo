@@ -1498,6 +1498,15 @@ export function removeCustomThemes(themeIds: ReadonlyArray<string>): void {
     ),
     nextThemes,
   );
+  void import("./themeBackgroundStore")
+    .then(({ deleteCustomThemeBackground }) =>
+      Promise.all(
+        [...removedIds].map((themeId) =>
+          deleteCustomThemeBackground(themeId).catch(() => undefined),
+        ),
+      ),
+    )
+    .catch(() => undefined);
 }
 
 function parseThemeColorOverrides(value: unknown): ThemeColorOverrides {

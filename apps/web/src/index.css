@@ -763,6 +763,73 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(tempo-mo
   }
 }
 
+/* Theme wallpaper: one fixed image behind the app; chrome goes translucent with glass opacity.
+   Gated by data-theme-background from themeBackground.ts when the theme CSS does not place it.
+   !important beats html.dark body / preflight chrome fills that share specificity. */
+html[data-theme-background] {
+  /* Page chrome sits straight on the wallpaper, so pull the backdrop toward the theme's own
+     lightness; at the lowest glass opacity a bright image otherwise washes out muted text. */
+  --theme-background-backdrop: blur(calc(var(--glass-blur) * 2)) saturate(var(--glass-saturation))
+    brightness(1.2) contrast(0.7);
+  background-color: transparent !important;
+  background-image: var(--theme-background-image);
+  background-position: center;
+  background-size: cover;
+  background-repeat: no-repeat;
+  background-attachment: fixed;
+}
+html.dark[data-theme-background] {
+  --theme-background-backdrop: blur(calc(var(--glass-blur) * 2)) saturate(var(--glass-saturation))
+    brightness(0.6);
+}
+html[data-theme-background] body {
+  background-color: transparent !important;
+  /* Keep grain; do not let the body fill hide the html wallpaper. */
+  background-image: var(--surface-grain);
+}
+html[data-theme-background] [data-slot="sidebar-inner"],
+html[data-theme-background] [data-slot="sidebar"][data-mobile="true"],
+html[data-theme-background] [data-slot="sidebar"]:not([data-state]) {
+  background-color: color-mix(in srgb, var(--sidebar) var(--glass-opacity), transparent) !important;
+  -webkit-backdrop-filter: var(--theme-background-backdrop);
+  backdrop-filter: var(--theme-background-backdrop);
+}
+/* Main column shell is opaque bg-background; glass it so the html wallpaper shows through.
+   The blur sits on a pseudo-element: backdrop-filter on the shell itself would make it the
+   containing block for the viewport-fixed window controls inside it. */
+html[data-theme-background] [data-slot="sidebar-inset"] {
+  background-color: color-mix(
+    in srgb,
+    var(--background) var(--glass-opacity),
+    transparent
+  ) !important;
+}
+html[data-theme-background] [data-slot="sidebar-inset"]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  -webkit-backdrop-filter: var(--theme-background-backdrop);
+  backdrop-filter: var(--theme-background-backdrop);
+}
+html[data-theme-background] [data-app-workspace],
+html[data-theme-background] [data-app-workspace] [data-chat-header],
+html[data-theme-background] [data-app-workspace] [data-workspace-area="conversation"] {
+  background-color: transparent !important;
+}
+@supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+  html[data-theme-background] [data-slot="sidebar-inner"],
+  html[data-theme-background] [data-slot="sidebar"][data-mobile="true"],
+  html[data-theme-background] [data-slot="sidebar"]:not([data-state]) {
+    background-color: var(--sidebar) !important;
+  }
+  html[data-theme-background] [data-slot="sidebar-inset"] {
+    background-color: var(--background) !important;
+  }
+}
+
 @layer components {
   /* AnimatedHeight owns resizing for its contents. Nested collapsibles must
      expose their final layout immediately, otherwise each animation frame
