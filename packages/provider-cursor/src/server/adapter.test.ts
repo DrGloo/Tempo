@@ -3122,7 +3122,7 @@ describe("CursorAdapterV2", () => {
               apiKey: "synthetic-cursor-api-key",
               modelSelection: {
                 instanceId: ProviderInstanceId.make("cursor"),
-                model: "composer-2",
+                model: "composer-2.5",
               },
               runtimePolicy: {
                 runtimeMode: "full-access",
@@ -3183,9 +3183,9 @@ describe("CursorAdapterV2", () => {
         );
 
       yield* open("composer-2");
-      backend.models.push("composer-2.5");
+      backend.models.push("composer-3-test");
 
-      const exit = yield* Effect.exit(open("composer-2.5"));
+      const exit = yield* Effect.exit(open("composer-3-test"));
       assert.isTrue(
         Exit.isSuccess(exit),
         Exit.isFailure(exit) ? Cause.pretty(exit.cause) : "opened",
@@ -4250,7 +4250,7 @@ const fakeCursorBackend = Effect.gen(function* () {
     2,
     Buffer.concat([Buffer.from([0x08, 0x01]), protoField(15, Buffer.from("ctx")), protoField(10)]),
   );
-  const models = ["composer-2"];
+  const models = ["composer-2.5"];
   const runFrame = Buffer.alloc(5 + requestContextExec.length);
   runFrame.writeUInt32BE(requestContextExec.length, 1);
   requestContextExec.copy(runFrame, 5);

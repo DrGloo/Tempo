@@ -37,14 +37,29 @@ function workerTextGenerationDetail(error: CursorAgentSdk.CursorAgentSdkRunnerEr
   return TEXT_GENERATION_STAGE_DETAIL[error.method] ?? "Cursor SDK text generation failed.";
 }
 
+function cursorSdkErrorMessage(error: unknown): string | undefined {
+  if (typeof error !== "object" || error === null) return undefined;
+  const message = Reflect.get(error, "message");
+  if (typeof message !== "string") return undefined;
+  const short = message.trim().split(/\r?\n/, 1)[0]?.trim() ?? "";
+  if (short.length === 0) return undefined;
+  return short.length > 200 ? `${short.slice(0, 197)}...` : short;
+}
+
 function cursorSdkResultDetail(result: RunResult): string {
   switch (result.status) {
     case "cancelled":
       return "Cursor SDK request was cancelled.";
     case "error":
-      return CursorAgentSdk.isCursorUsageLimitError(result.error)
-        ? "Cursor usage limit reached. Try again later or choose another text-generation provider."
-        : "Cursor SDK request finished with an error.";
+      if (CursorAgentSdk.isCursorUsageLimitError(result.error)) {
+        return "Cursor usage limit reached. Try again later or choose another text-generation provider.";
+      }
+      {
+        const message = cursorSdkErrorMessage(result.error);
+        return message === undefined
+          ? "Cursor SDK request finished with an error."
+          : `Cursor SDK request finished with an error: ${message}`;
+      }
     case "finished":
       return "Cursor SDK returned empty output.";
   }
