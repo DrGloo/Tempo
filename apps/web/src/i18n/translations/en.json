@@ -2722,7 +2722,6 @@
   "179817bafafe263b": "Update downloaded",
   "cfd874b32f0c1855": "Read more",
   "9592253e7bd2bc04": "Restart the app from the update button to install it.",
-  "2172bc45e188ef06": "Play",
   "5ed80fd96269f7e4": "Test",
   "4302c12ffe46d49e": "Lint",
   "ec77b26bbc2e556b": "Configure",
@@ -12668,5 +12667,12 @@
   "9429f8ff8866edac": "CPU",
   "cf52a36d7e3addbc": "Dismiss notice",
   "08b9f06856f3c309": "Its CPU is overloaded (load {load} on {cpuCount, plural, one {{cpuCount} core} other {{cpuCount} cores}}).",
-  "fe58cbefbe807434": "Retry or remove failed file uploads before stashing this prompt"
+  "fe58cbefbe807434": "Retry or remove failed file uploads before stashing this prompt",
+  "59dd8214466eb9f2": "About",
+  "6402ef271989506f": "Rotate",
+  "bb6c71994ad014a4": "Search languages",
+  "1537e62d607ddc01": "Play",
+  "aee094370640046e": "Input",
+  "3689737c892f50dd": "Desktop",
+  "5142b3a21348886f": "Input"
 }

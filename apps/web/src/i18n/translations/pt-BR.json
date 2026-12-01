@@ -2722,7 +2722,6 @@
   "179817bafafe263b": "Atualização baixada",
   "cfd874b32f0c1855": "Saiba mais",
   "9592253e7bd2bc04": "Reinicie o app pelo botão de atualização para instalá-la.",
-  "2172bc45e188ef06": "Executar",
   "5ed80fd96269f7e4": "Testar",
   "4302c12ffe46d49e": "Lint",
   "ec77b26bbc2e556b": "Configurar",
@@ -11043,7 +11042,7 @@
   "0e3e59f7185ccebb": "Texto",
   "7209a59b76cf3f7c": "Texto atenuado",
   "d931a596ec64c02f": "Borda",
-  "e10c96adbf6581f7": "Campo de entrada",
+  "e10c96adbf6581f7": "Entrada",
   "ab4a0c0d07105379": "Marca e conteúdo",
   "27bc6f13e71610ef": "Superfície sutil",
   "0db294703dcc1a7f": "Superfície de destaque",
@@ -12665,5 +12664,12 @@
   "5170ee5a3814cc69": "Pasta…",
   "cf52a36d7e3addbc": "Dispensar aviso",
   "08b9f06856f3c309": "A CPU está sobrecarregada (carga {load} em {cpuCount, plural, one {{cpuCount} núcleo} other {{cpuCount} núcleos}}).",
-  "fe58cbefbe807434": "Tente novamente ou remova os uploads de arquivos que falharam antes de guardar este prompt"
+  "fe58cbefbe807434": "Tente novamente ou remova os uploads de arquivos que falharam antes de guardar este prompt",
+  "59dd8214466eb9f2": "Assunto",
+  "6402ef271989506f": "Trocar",
+  "bb6c71994ad014a4": "Pesquisar idiomas",
+  "1537e62d607ddc01": "Executar",
+  "aee094370640046e": "Campo de entrada",
+  "3689737c892f50dd": "Desktop",
+  "5142b3a21348886f": "Entrada"
 }

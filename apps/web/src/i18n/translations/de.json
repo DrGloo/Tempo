@@ -2723,7 +2723,6 @@
   "179817bafafe263b": "Update heruntergeladen",
   "cfd874b32f0c1855": "Mehr erfahren",
   "9592253e7bd2bc04": "Starte die App über die Update-Schaltfläche neu, um es zu installieren.",
-  "2172bc45e188ef06": "Abspielen",
   "5ed80fd96269f7e4": "Test",
   "4302c12ffe46d49e": "Lint",
   "ec77b26bbc2e556b": "Konfigurieren",
@@ -12666,5 +12665,12 @@
   "5170ee5a3814cc69": "Ordner…",
   "cf52a36d7e3addbc": "Hinweis ausblenden",
   "08b9f06856f3c309": "Die CPU ist überlastet (Last {load} auf {cpuCount, plural, one {{cpuCount} Kern} other {{cpuCount} Kernen}}).",
-  "fe58cbefbe807434": "Versuche fehlgeschlagene Datei-Uploads erneut oder entferne sie, bevor du diesen Prompt ablegst"
+  "fe58cbefbe807434": "Versuche fehlgeschlagene Datei-Uploads erneut oder entferne sie, bevor du diesen Prompt ablegst",
+  "59dd8214466eb9f2": "Betreff",
+  "6402ef271989506f": "Rotieren",
+  "bb6c71994ad014a4": "Sprachen durchsuchen",
+  "1537e62d607ddc01": "Abspielen",
+  "aee094370640046e": "Eingabe",
+  "3689737c892f50dd": "Desktop",
+  "5142b3a21348886f": "Eingabe"
 }

@@ -2722,7 +2722,6 @@
   "179817bafafe263b": "Uppdateringen har laddats ned",
   "cfd874b32f0c1855": "Läs mer",
   "9592253e7bd2bc04": "Starta om appen från uppdateringsknappen för att installera den.",
-  "2172bc45e188ef06": "Spela",
   "5ed80fd96269f7e4": "Testa",
   "4302c12ffe46d49e": "Linta",
   "ec77b26bbc2e556b": "Konfigurera",
@@ -12673,5 +12672,12 @@
   "5170ee5a3814cc69": "Mapp…",
   "cf52a36d7e3addbc": "Avfärda meddelandet",
   "08b9f06856f3c309": "Processorn är överbelastad (belastning {load} på {cpuCount, plural, one {{cpuCount} kärna} other {{cpuCount} kärnor}}).",
-  "fe58cbefbe807434": "Försök igen eller ta bort misslyckade filuppladdningar innan du sparar denna prompt"
+  "fe58cbefbe807434": "Försök igen eller ta bort misslyckade filuppladdningar innan du sparar denna prompt",
+  "59dd8214466eb9f2": "Ämne",
+  "6402ef271989506f": "Rotera",
+  "bb6c71994ad014a4": "Sök språk",
+  "1537e62d607ddc01": "Spela",
+  "aee094370640046e": "Inmatning",
+  "3689737c892f50dd": "Skrivbord",
+  "5142b3a21348886f": "Indata"
 }

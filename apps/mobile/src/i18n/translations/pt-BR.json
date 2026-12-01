@@ -2157,7 +2157,7 @@
   "d571d60b694abe9b": "Voltar 15 segundos",
   "2ca561694eb0463f": "Pausar",
   "4ff72c2acc7f6656": "Carregando…",
-  "2172bc45e188ef06": "Executar",
+  "2172bc45e188ef06": "Reproduzir",
   "5cf78d0a83b217d7": "Avançar 15 segundos",
   "393214c42bc1b7a0": "Não foi possível reproduzir este áudio. Tente novamente ou salve-o para abrir em outro app.",
   "3cef81faa5462c62": "Tabela limitada às primeiras 100 linhas e 30 colunas. Código-fonte mostra o restante.",
@@ -5598,5 +5598,6 @@
   "bd2cfcb7be24cd38": "Os arquivos vistos estão ocultos nesta revisão.",
   "f538b8016f5ca2f3": "Ocultar arquivos vistos",
   "6b7765835778dc77": "Todos os arquivos estão ocultos",
-  "08b9f06856f3c309": "A CPU está sobrecarregada (carga {load} em {cpuCount, plural, one {{cpuCount} núcleo} other {{cpuCount} núcleos}})."
+  "08b9f06856f3c309": "A CPU está sobrecarregada (carga {load} em {cpuCount, plural, one {{cpuCount} núcleo} other {{cpuCount} núcleos}}).",
+  "59dd8214466eb9f2": "Assunto"
 }
