@@ -3,8 +3,14 @@ import type {
   ModelParameterValue,
   SDKModel,
 } from "@cursor/sdk";
-import type { ModelSelection, ServerProviderModel } from "@drgloo/contracts";
-import { getProviderOptionCurrentValue } from "@drgloo/shared/model";
+import {
+  type ModelSelection,
+  ProviderDriverKind,
+  type ServerProviderModel,
+} from "@drgloo/contracts";
+import { getProviderOptionCurrentValue, normalizeModelSlug } from "@drgloo/shared/model";
+
+const CURSOR_DRIVER_KIND = ProviderDriverKind.make("cursor");
 
 const CURSOR_SDK_PARAMETER_TO_PROVIDER_OPTION: Readonly<Record<string, string>> = {
   context: "contextWindow",
@@ -40,6 +46,35 @@ export function cursorSdkParameterPriority(parameterId: string): number {
   }
 }
 
+function cursorSdkModelId(modelSelection: ModelSelection): string {
+  return modelSelection.model === "auto"
+    ? "default"
+    : (normalizeModelSlug(modelSelection.model, CURSOR_DRIVER_KIND) ?? modelSelection.model);
+}
+
+function findBySlugOrAlias<
+  T extends {
+    readonly slug?: string;
+    readonly id?: string;
+    readonly aliases?: ReadonlyArray<string>;
+  },
+>(entries: ReadonlyArray<T>, key: string, getId: (entry: T) => string | undefined): T | undefined {
+  return entries.find((entry) => getId(entry) === key || entry.aliases?.includes(key));
+}
+
+/** Prefer the remapped SDK id; only fall back to the stored slug when that miss. */
+function findCatalogEntry<T extends { readonly aliases?: ReadonlyArray<string> }>(
+  entries: ReadonlyArray<T>,
+  modelId: string,
+  requestedModel: string,
+  getId: (entry: T) => string | undefined,
+): T | undefined {
+  return (
+    findBySlugOrAlias(entries, modelId, getId) ??
+    (modelId === requestedModel ? undefined : findBySlugOrAlias(entries, requestedModel, getId))
+  );
+}
+
 export function cursorContextWindowTokens(
   modelSelection: ModelSelection,
   models: ReadonlyArray<ServerProviderModel>,
@@ -48,9 +83,13 @@ export function cursorContextWindowTokens(
   const explicit = modelSelection.options?.find((option) => option.id === "contextWindow");
   let value = explicit?.value;
   if (explicit === undefined) {
-    const descriptor = models
-      .find((model) => model.slug === modelSelection.model)
-      ?.capabilities?.optionDescriptors?.find((option) => option.id === "contextWindow");
+    const modelId = cursorSdkModelId(modelSelection);
+    const descriptor = findCatalogEntry(
+      models,
+      modelId,
+      modelSelection.model,
+      (model) => model.slug,
+    )?.capabilities?.optionDescriptors?.find((option) => option.id === "contextWindow");
     value = getProviderOptionCurrentValue(descriptor);
   }
   const match = /^(\d+)([km])$/i.exec(typeof value === "string" ? value.trim() : "");
@@ -81,10 +120,11 @@ export function cursorSdkModelSelection(
   models: ReadonlyArray<ServerProviderModel> = [],
   sdkModels: ReadonlyArray<SDKModel> = [],
 ): CursorSdkModelSelection {
+  const modelId = cursorSdkModelId(modelSelection);
   const explicit = modelSelection.options ?? [];
   const descriptors =
-    models.find((model) => model.slug === modelSelection.model)?.capabilities?.optionDescriptors ??
-    [];
+    findCatalogEntry(models, modelId, modelSelection.model, (model) => model.slug)?.capabilities
+      ?.optionDescriptors ?? [];
   // Some Cursor plans reject runs that leave a catalog parameter unset; Tempo keeps Fast off until picked.
   const defaults = descriptors.flatMap((descriptor) => {
     if (explicit.some((option) => option.id === descriptor.id)) return [];
@@ -95,11 +135,9 @@ export function cursorSdkModelSelection(
     id: cursorSdkParameterId(option.id),
     value: String(option.value),
   }));
-  const sdkModel = sdkModels.find(
-    (model) => model.id === modelSelection.model || model.aliases?.includes(modelSelection.model),
-  );
+  const sdkModel = findCatalogEntry(sdkModels, modelId, modelSelection.model, (model) => model.id);
   return {
-    id: modelSelection.model === "auto" ? "default" : modelSelection.model,
+    id: modelId,
     ...(params.length === 0 ? {} : { params }),
     ...(cursorSdkMaxMode(sdkModel, params) ? { maxMode: true } : {}),
   };
