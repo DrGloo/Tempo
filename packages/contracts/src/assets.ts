@@ -148,6 +148,52 @@ export const AttachmentDeleteInput = Schema.Struct({
 });
 export type AttachmentDeleteInput = typeof AttachmentDeleteInput.Type;
 
+/** Matches the filesystem cap beside published environment themes. */
+export const THEME_BACKGROUND_MAX_BYTES = 16 * 1024 * 1024;
+export const THEME_BACKGROUND_MIME_TYPES = [
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/gif",
+] as const;
+export const THEME_BACKGROUND_UPLOAD_URL_TTL_MS = 10 * 60_000;
+
+export const ThemeBackgroundCreateUploadUrlInput = Schema.Struct({
+  themeId: EnvironmentThemeId,
+  mimeType: Schema.Literals(THEME_BACKGROUND_MIME_TYPES),
+  sizeBytes: NonNegativeInt.check(
+    Schema.isGreaterThanOrEqualTo(1),
+    Schema.isLessThanOrEqualTo(THEME_BACKGROUND_MAX_BYTES),
+  ),
+});
+export type ThemeBackgroundCreateUploadUrlInput = typeof ThemeBackgroundCreateUploadUrlInput.Type;
+
+export const ThemeBackgroundCreateUploadUrlResult = Schema.Struct({
+  relativeUrl: TrimmedNonEmptyString.check(
+    Schema.isMaxLength(4096),
+    Schema.isPattern(/^\/api\/themes\/background\/upload\/(?!\.{1,2}$)[\w.-]+$/u),
+  ),
+  expiresAt: Schema.Number,
+});
+export type ThemeBackgroundCreateUploadUrlResult = typeof ThemeBackgroundCreateUploadUrlResult.Type;
+
+export const ThemeBackgroundDeleteInput = Schema.Struct({
+  themeId: EnvironmentThemeId,
+});
+export type ThemeBackgroundDeleteInput = typeof ThemeBackgroundDeleteInput.Type;
+
+export class ThemeBackgroundRefusedError extends Schema.TaggedError<ThemeBackgroundRefusedError>()(
+  "ThemeBackgroundRefusedError",
+  {
+    themeId: Schema.String,
+    problem: Schema.String,
+  },
+) {
+  override get message(): string {
+    return `Theme "${this.themeId}" ${this.problem}`;
+  }
+}
+
 export class AttachmentUploadSigningKeyError extends Schema.TaggedError<AttachmentUploadSigningKeyError>()(
   "AttachmentUploadSigningKeyError",
   {

@@ -3179,7 +3179,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "sur l’ordinateur qui a ouvert cette page"]
+      "c": [
+        " ",
+        "sur l’ordinateur qui a ouvert cette page"
+      ]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3191,7 +3194,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "· quiconque l’exécute obtient cet accès"]
+      "c": [
+        " ",
+        "· quiconque l’exécute obtient cet accès"
+      ]
     }
   ],
   "c54cc9c75db9dc58": "N’approuvez qu’une connexion que vous venez de lancer.",
@@ -7262,7 +7268,6 @@
   "9d49e865858d0305": "Ajustez le contraste des couleurs et des bordures dans toute l’interface.",
   "199811de07f00b73": "Réinitialiser le contraste à la valeur par défaut",
   "b5f33a40e3a8d9a0": "Contraste",
-  "c05b2ac13a3ec7a0": "Des valeurs plus élevées rendent les menus, les boîtes de dialogue et la zone de saisie plus opaques.",
   "a6c98b12b16f01a7": "Réinitialiser l’opacité du verre à la valeur par défaut",
   "8d7f3714a5b7e094": "Opacité du verre",
   "03338c6aec8edacd": "Définissez la largeur maximale des messages et de la zone de saisie sur les grands écrans.",
@@ -11462,7 +11467,6 @@
   "d7bccc302862b538": "Thèmes",
   "8f5966eebd2b110f": "apparence couleurs palette personnalisée importer",
   "633ed64e952cca3b": "couleurs bordures interface",
-  "9cf8308531b4ff31": "transparent transparence opaque menus boîtes de dialogue zone de saisie",
   "d8d6cfd630cff22d": "rouge vert bleu orange ajouts suppressions modifications compteurs palette daltonien",
   "717e49895cfee1c7": "large pleine largeur colonne mise en page messages zone de saisie écran",
   "9d5c7430a7ff76cf": "large pleine largeur intégré page rendu graphique tableau de bord artefact centré",
@@ -12513,5 +12517,29 @@
   "27d76249d09eb69f": "Guide de revue prêt",
   "faa3bb26abb39c93": "Échec du guide de revue",
   "b7df38b7d8792d78": "Ouvrir le guide",
-  "9e91e9a77b664e4e": "Impossible de démarrer un guide de revue"
+  "9e91e9a77b664e4e": "Impossible de démarrer un guide de revue",
+  "9faf8f51cb9ed232": "Supprimer l’image d’arrière-plan",
+  "5813b2e9568858cf": "Des valeurs plus élevées rendent les menus, les boîtes de dialogue et la zone de saisie plus opaques. Des valeurs plus faibles laissent apparaître les images d’arrière-plan du thème.",
+  "125643fb3727f968": "Définir une image d’arrière-plan",
+  "c0c493631ef61970": "Lit les images d’arrière-plan de thème animées lorsque Tempo est la fenêtre active. Elles restent figées tant que cette option est désactivée, et se mettent en pause en cas de réduction des animations ou lorsque Tempo est masqué ou inactif.",
+  "48b5924b38f25dc9": "Impossible de supprimer l’image d’arrière-plan",
+  "0fe13f2efe8afbd4": "Remplacer l’image d’arrière-plan",
+  "77bcc658e9eacc44": "Réinitialiser l’animation des arrière-plans à la valeur par défaut",
+  "301f672465c452eb": "Impossible d’enregistrer l’image d’arrière-plan. Réessayez.",
+  "9eafb46cb4c97c77": "Choisir",
+  "326001d549448f2e": "Image d’arrière-plan",
+  "0bebc3453741f51a": "animer animé arrière-plan mouvement gif wallpaper fond d’écran",
+  "e4d7e5ca4ff4e997": "JPEG, PNG, WebP ou GIF jusqu’à {mb} Mo. Affichée derrière la barre latérale et la conversation. Réduisez l’opacité du verre pour mieux la voir.",
+  "3b984544332625f4": "transparent transparence opaque menus boîtes de dialogue zone de saisie arrière-plan fond d’écran",
+  "596371c23688e766": "Image d’arrière-plan",
+  "27de18cf1af4a825": "Définir une image d’arrière-plan pour {label}",
+  "b9a6ddc35fc716ad": "Les images ne doivent pas dépasser {mb} Mo.",
+  "a83b5d32977e934a": "Remplacer l’image d’arrière-plan de {label}",
+  "59c561c06a310869": "image d’arrière-plan fond d’écran photo image thème arrière-plan",
+  "6c2573ffb9eade31": "Remplacer",
+  "caff222fe13548f8": "Utilisez une image JPEG, PNG, WebP ou GIF.",
+  "8356bdfbd4e04f77": "Supprimer l’image d’arrière-plan",
+  "e54926269a89b83c": "Animer les arrière-plans",
+  "5caf35be8eef9feb": "Impossible de définir l’image d’arrière-plan",
+  "0997cc64d9bddfcc": "Supprimer l’image d’arrière-plan de {label}"
 }

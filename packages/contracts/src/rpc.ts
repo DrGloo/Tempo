@@ -137,6 +137,10 @@ import {
   AttachmentCreateUploadUrlResult,
   AttachmentDeleteInput,
   AttachmentUploadSigningKeyError,
+  ThemeBackgroundCreateUploadUrlInput,
+  ThemeBackgroundCreateUploadUrlResult,
+  ThemeBackgroundDeleteInput,
+  ThemeBackgroundRefusedError,
 } from "./assets.ts";
 import {
   PersistChatAttachmentsError,
@@ -514,6 +518,8 @@ export const WS_METHODS = {
   assetsPersistChatAttachments: "assets.persistChatAttachments",
   attachmentsCreateUploadUrl: "attachments.createUploadUrl",
   attachmentsDelete: "attachments.delete",
+  themesCreateBackgroundUploadUrl: "themes.createBackgroundUploadUrl",
+  themesDeleteBackground: "themes.deleteBackground",
 
   mcpAppsCallTool: "mcpApps.callTool",
   mcpAppsToolInfo: "mcpApps.toolInfo",
@@ -1781,6 +1787,21 @@ const WsAttachmentsDeleteRpc = Rpc.make(WS_METHODS.attachmentsDelete, {
   error: EnvironmentAuthorizationError,
 });
 
+const WsThemesCreateBackgroundUploadUrlRpc = Rpc.make(WS_METHODS.themesCreateBackgroundUploadUrl, {
+  payload: ThemeBackgroundCreateUploadUrlInput,
+  success: ThemeBackgroundCreateUploadUrlResult,
+  error: Schema.Union([
+    AttachmentUploadSigningKeyError,
+    ThemeBackgroundRefusedError,
+    EnvironmentAuthorizationError,
+  ]),
+});
+
+const WsThemesDeleteBackgroundRpc = Rpc.make(WS_METHODS.themesDeleteBackground, {
+  payload: ThemeBackgroundDeleteInput,
+  error: Schema.Union([ThemeBackgroundRefusedError, EnvironmentAuthorizationError]),
+});
+
 const WsMcpAppsCallToolRpc = Rpc.make(WS_METHODS.mcpAppsCallTool, {
   payload: McpAppCallToolInput,
   success: McpAppCallToolResult,
@@ -2637,6 +2658,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsAssetsPersistChatAttachmentsRpc,
   WsAttachmentsCreateUploadUrlRpc,
   WsAttachmentsDeleteRpc,
+  WsThemesCreateBackgroundUploadUrlRpc,
+  WsThemesDeleteBackgroundRpc,
   WsMcpAppsCallToolRpc,
   WsMcpAppsToolInfoRpc,
   WsMcpAppsReadResourceRpc,

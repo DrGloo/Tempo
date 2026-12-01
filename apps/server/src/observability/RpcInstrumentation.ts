@@ -212,6 +212,8 @@ const RPC_AGGREGATES = {
   [WS_METHODS.assetsPersistChatAttachments]: "orchestration",
   [WS_METHODS.attachmentsCreateUploadUrl]: "workspace",
   [WS_METHODS.attachmentsDelete]: "workspace",
+  [WS_METHODS.themesCreateBackgroundUploadUrl]: "server",
+  [WS_METHODS.themesDeleteBackground]: "server",
   [WS_METHODS.mcpAppsCallTool]: "provider",
   [WS_METHODS.mcpAppsToolInfo]: "provider",
   [WS_METHODS.mcpAppsUpdateModelContext]: "provider",
