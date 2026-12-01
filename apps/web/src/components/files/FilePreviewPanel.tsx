@@ -139,7 +139,7 @@ import {
 } from "./filePreviewMode";
 import { setMarkdownTaskChecked } from "@drgloo/shared/markdownTaskEdits";
 import { changeFileSaveSession, useFileSaveSession } from "./fileSaveSessions";
-import { revisionedQuery } from "~/state/revisionedQuery";
+import { revisionedQuery } from "@drgloo/client-runtime/state/revisionedQuery";
 import {
   getOptimisticProjectFileQueryData,
   getProjectFileContents,
