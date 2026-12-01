@@ -187,7 +187,12 @@ function EnvironmentAutoModeRows({
   // Only models that report no tier can be rated; a reported tier always wins on the server.
   const rateableModelGroups = entries.flatMap((entry) => {
     const hiddenSlugs = modelPreferences?.[entry.instanceId]?.hiddenModels ?? [];
-    const models = entry.models.filter(
+    const known = new Set(entry.models.map((model) => model.slug));
+    // A folder's own config can list models the machine snapshot lacks; Auto routes on them too.
+    const workspaceModels = (entry.snapshot.workspaceSnapshots ?? []).flatMap((snapshot) =>
+      (snapshot.models ?? []).filter((model) => !known.has(model.slug) && known.add(model.slug)),
+    );
+    const models = [...entry.models, ...workspaceModels].filter(
       (model) =>
         model.tier === undefined &&
         !model.isLegacy &&

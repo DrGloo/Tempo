@@ -31,6 +31,7 @@ import * as HostProcess from "@drgloo/shared/HostProcess";
 
 import * as ProviderLatestVersions from "@drgloo/provider-core/server/ProviderLatestVersions";
 import * as ModelManifest from "./ModelManifest.ts";
+import { manifestTierIndex, withInheritedModelTiers } from "./inheritedModelTiers.ts";
 import { applyProviderCompatibility } from "./providerCompatibility.ts";
 import * as ServerConfig from "../config.ts";
 import { refreshPathFromLoginShell, refreshWindowsPath } from "../os-jank.ts";
@@ -534,10 +535,13 @@ export const layer = Layer.effect(
       provider: ServerProvider,
       manifest: ModelManifest.ModelManifestData,
     ) =>
-      applyProviderCompatibility(
-        provider,
-        manifest.compatibility,
-        ModelManifest.BUNDLED_MODEL_MANIFEST.compatibility,
+      withInheritedModelTiers(
+        applyProviderCompatibility(
+          provider,
+          manifest.compatibility,
+          ModelManifest.BUNDLED_MODEL_MANIFEST.compatibility,
+        ),
+        manifestTierIndex(manifest),
       );
     const providersRef = yield* Ref.make<ReadonlyArray<ServerProvider>>(
       bootProviders.map((provider) => classifyCompatibility(provider, initialManifest)),
@@ -1183,16 +1187,21 @@ export const layer = Layer.effect(
     const updateProviders = (
       update: (providers: ReadonlyArray<ServerProvider>) => ReadonlyArray<ServerProvider>,
     ) =>
-      Ref.modify(providersRef, (currentProviders) => {
-        const nextProviders = update(currentProviders);
-        return [[currentProviders, nextProviders] as const, nextProviders];
-      }).pipe(
-        Effect.tap(([previousProviders, nextProviders]) =>
-          haveProvidersChanged(previousProviders, nextProviders)
-            ? PubSub.publish(changesPubSub, nextProviders)
-            : Effect.void,
+      // Workspace scans publish models here; reclassify so OpenCode inherits tiers before Auto reads them.
+      Effect.flatMap(manifestService.current, (manifest) =>
+        Ref.modify(providersRef, (currentProviders) => {
+          const nextProviders = update(currentProviders).map((provider) =>
+            classifyCompatibility(provider, manifest),
+          );
+          return [[currentProviders, nextProviders] as const, nextProviders];
+        }).pipe(
+          Effect.tap(([previousProviders, nextProviders]) =>
+            haveProvidersChanged(previousProviders, nextProviders)
+              ? PubSub.publish(changesPubSub, nextProviders)
+              : Effect.void,
+          ),
+          Effect.map(([, nextProviders]) => nextProviders),
         ),
-        Effect.map(([, nextProviders]) => nextProviders),
       );
 
     const refreshWorkspaceSnapshot = Effect.fn("refreshWorkspaceSnapshot")(function* (input: {
