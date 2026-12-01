@@ -12672,5 +12672,6 @@
   "5f1018e6ac1d0b37": "Filer…",
   "5170ee5a3814cc69": "Mapp…",
   "cf52a36d7e3addbc": "Avfärda meddelandet",
-  "08b9f06856f3c309": "Processorn är överbelastad (belastning {load} på {cpuCount, plural, one {{cpuCount} kärna} other {{cpuCount} kärnor}})."
+  "08b9f06856f3c309": "Processorn är överbelastad (belastning {load} på {cpuCount, plural, one {{cpuCount} kärna} other {{cpuCount} kärnor}}).",
+  "fe58cbefbe807434": "Försök igen eller ta bort misslyckade filuppladdningar innan du sparar denna prompt"
 }

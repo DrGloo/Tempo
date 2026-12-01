@@ -12667,5 +12667,6 @@
   "393308c663f983cb": "Machine load",
   "9429f8ff8866edac": "CPU",
   "cf52a36d7e3addbc": "Dismiss notice",
-  "08b9f06856f3c309": "Its CPU is overloaded (load {load} on {cpuCount, plural, one {{cpuCount} core} other {{cpuCount} cores}})."
+  "08b9f06856f3c309": "Its CPU is overloaded (load {load} on {cpuCount, plural, one {{cpuCount} core} other {{cpuCount} cores}}).",
+  "fe58cbefbe807434": "Retry or remove failed file uploads before stashing this prompt"
 }
