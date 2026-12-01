@@ -84,6 +84,7 @@ interface EditingQueuedRun {
   readonly originalAttachments: ReadonlyArray<ChatAttachment>;
   readonly existingAttachments: ReadonlyArray<ChatAttachment>;
   readonly context?: OrchestrationMessageContext | undefined;
+  readonly originalReplyContextId?: ResponseContextRecord["contextId"] | undefined;
 }
 
 // Keyed by the route thread, so an edit survives navigating away and back.
@@ -261,7 +262,7 @@ export function useQueuedRunEdit(input: {
       (record) =>
         isDraftOwnedRecord(record) ||
         "attachmentId" in record ||
-        (record.kind === "response" && originalReferencedContextIds!.has(record.contextId)),
+        (record.kind === "response" && record.contextId === editing.originalReplyContextId),
     );
   const editingAttachments =
     editing === null
@@ -345,6 +346,7 @@ export function useQueuedRunEdit(input: {
         originalAttachments: request.attachments,
         existingAttachments: request.attachments,
         context,
+        originalReplyContextId: reply?.contextId,
       },
       {
         runs: makeQueuedRunsAtom({
