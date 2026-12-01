@@ -5657,7 +5657,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ];
           } else if (command.type === "thread.pull-request.unlink") {
             if (!existing) return thread;
-            const belongsToStack =
+            // Clients show the branch's pull request when nothing is linked, so it needs a
+            // tombstone too, or unlinking it brings it straight back.
+            const isBranchPullRequest =
+              thread.branchPullRequest != null &&
+              threadPullRequestKeysEqual(legacyThreadPullRequestKey(thread.branchPullRequest), key);
+            const keepsTombstone =
+              isBranchPullRequest ||
               existing.source === "stack" ||
               existing.stack !== null ||
               links.some(
@@ -5666,7 +5672,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                   link.repository.toLowerCase() === key.repository &&
                   link.stack?.layers.some((layer) => layer.number === key.number),
               );
-            pullRequests = belongsToStack
+            pullRequests = keepsTombstone
               ? links.map((link) =>
                   link === existing
                     ? {
