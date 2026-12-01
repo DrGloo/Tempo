@@ -59,6 +59,22 @@ describe("restoring pasted Markdown links", () => {
       html: '<pre><code>pub fn new(v: <a href="https://doc.rust-lang.org/std/vec/struct.Vec.html">Vec</a>&lt;<a href="https://doc.rust-lang.org/std/primitive.u8.html">u8</a>&gt;) -&gt; Self</code></pre>',
       expected: "pub fn new(v: Vec<u8>) -> Self",
     },
+    {
+      case: "bare web addresses that URL normalization rewrites",
+      plain:
+        "See https://tempo.codes, https://de.wikipedia.org/wiki/Straße, https://Tempo.CODES/docs, https://tempo.codes:443/docs, http://tempo.codes:80/docs, https://tempo.codes?q=1, and https://tempo.codes#top.",
+      html: '<p>See <a href="https://tempo.codes/">https://tempo.codes</a>, <a href="https://de.wikipedia.org/wiki/Stra%C3%9Fe">https://de.wikipedia.org/wiki/Straße</a>, <a href="https://tempo.codes/docs">https://Tempo.CODES/docs</a>, <a href="https://tempo.codes/docs">https://tempo.codes:443/docs</a>, <a href="http://tempo.codes/docs">http://tempo.codes:80/docs</a>, <a href="https://tempo.codes/?q=1">https://tempo.codes?q=1</a>, and <a href="https://tempo.codes/#top">https://tempo.codes#top</a>.</p>',
+      expected:
+        "See https://tempo.codes, https://de.wikipedia.org/wiki/Straße, https://Tempo.CODES/docs, https://tempo.codes:443/docs, http://tempo.codes:80/docs, https://tempo.codes?q=1, and https://tempo.codes#top.",
+    },
+    {
+      case: "URL-shaped labels whose destination differs or cannot autolink bare",
+      plain:
+        "Check https://tempo.codes, https://tempo.codes/docs, http://tempo.codes, and https://tempo.codes/a b.",
+      html: '<p>Check <a href="https://example.org/other">https://tempo.codes</a>, <a href="https://tempo.codes/docs/">https://tempo.codes/docs</a>, <a href="https://tempo.codes/">http://tempo.codes</a>, and <a href="https://tempo.codes/a%20b">https://tempo.codes/a b</a>.</p>',
+      expected:
+        "Check [https://tempo.codes](https://example.org/other), [https://tempo.codes/docs](https://tempo.codes/docs/), [http://tempo.codes](https://tempo.codes/), and [https://tempo.codes/a b](https://tempo.codes/a%20b).",
+    },
   ])("keeps $case", ({ plain, html, expected }) => {
     expect(restorePastedMarkdownLinks(plain, html)).toBe(expected);
   });
