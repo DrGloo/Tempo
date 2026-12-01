@@ -73,6 +73,7 @@ import * as ProviderHost from "@drgloo/provider-core/server/ProviderHost";
 import * as AcpSessionRuntime from "@drgloo/provider-acp/server/AcpSessionRuntime";
 import {
   ACP_EMPTY_OPTION_VALUE,
+  ACP_LITERAL_EMPTY_OPTION_VALUE,
   ACP_SESSION_MODE_OPTION_ID,
   acpProviderOptionDescriptors,
 } from "@drgloo/provider-acp/server/sessionConfig";
@@ -8861,33 +8862,35 @@ describe("AcpAdapterV2", () => {
         options: [
           { id: ACP_EMPTY_OPTION_VALUE, label: "Copilot" },
           { id: "example", label: "example" },
+          { id: ACP_LITERAL_EMPTY_OPTION_VALUE, label: "Literal" },
         ],
         currentValue: "example",
       });
 
-      yield* runtime.startTurn(
-        makeTurnInput({
-          threadId,
-          providerThread,
-          instanceId,
-          runtimePolicy,
-          modelSelection: {
-            instanceId,
-            model: "default",
-            options: [{ id: "agent", value: ACP_EMPTY_OPTION_VALUE }],
-          },
-          now: yield* DateTime.now,
-        }),
-      );
-      yield* runtime.events.pipe(
-        Stream.filter((event) => event.type === "turn.terminal"),
-        Stream.runHead,
-      );
+      const runAgentTurn = (value: string) =>
+        Effect.gen(function* () {
+          yield* runtime.startTurn(
+            makeTurnInput({
+              threadId,
+              providerThread,
+              instanceId,
+              runtimePolicy,
+              modelSelection: { instanceId, model: "default", options: [{ id: "agent", value }] },
+              now: yield* DateTime.now,
+            }),
+          );
+          yield* runtime.events.pipe(
+            Stream.filter((event) => event.type === "turn.terminal"),
+            Stream.runHead,
+          );
+          return agentDescriptor?.type === "select" ? agentDescriptor.currentValue : undefined;
+        });
 
       assert.equal(
-        agentDescriptor?.type === "select" ? agentDescriptor.currentValue : undefined,
-        ACP_EMPTY_OPTION_VALUE,
+        yield* runAgentTurn(ACP_LITERAL_EMPTY_OPTION_VALUE),
+        ACP_LITERAL_EMPTY_OPTION_VALUE,
       );
+      assert.equal(yield* runAgentTurn(ACP_EMPTY_OPTION_VALUE), ACP_EMPTY_OPTION_VALUE);
       const sentAgentValues = Array.from(yield* Queue.takeAll(protocolEvents))
         .filter(
           (event) =>
@@ -8896,7 +8899,7 @@ describe("AcpAdapterV2", () => {
             rawProtocolRequestParam(event, "configId") === "agent",
         )
         .map((event) => rawProtocolRequestParam(event, "value"));
-      assert.deepEqual(sentAgentValues, ["example", ""]);
+      assert.deepEqual(sentAgentValues, ["example", "_t3/empty", ""]);
     }).pipe(Effect.provide(layerTest)),
   );
 
