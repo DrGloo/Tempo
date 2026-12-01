@@ -333,6 +333,32 @@ describe("CursorTextGeneration", () => {
       });
 
       expect(generated.title).toBe("Trim reconnect spinner status after resume.");
+      expect(cursorSdkMock.create).toHaveBeenCalledWith(
+        expect.objectContaining({ model: { id: "composer-2.5" } }),
+      );
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect("remaps retired composer-2 to composer-2.5 for Cursor SDK create", () =>
+    Effect.gen(function* () {
+      const textGeneration = yield* makeCursorTextGeneration(cursorSettings, {
+        CURSOR_API_KEY: "test-cursor-key",
+      });
+
+      yield* textGeneration.generateCommitMessage({
+        cwd: process.cwd(),
+        branch: "feature/cursor-composer-remap",
+        stagedSummary: "M README.md",
+        stagedPatch: "diff --git a/README.md b/README.md",
+        modelSelection: {
+          instanceId: ProviderInstanceId.make("cursor"),
+          model: "composer-2",
+        },
+      });
+
+      expect(cursorSdkMock.create).toHaveBeenCalledWith(
+        expect.objectContaining({ model: { id: "composer-2.5" } }),
+      );
     }).pipe(Effect.provide(layerTest)),
   );
 
@@ -345,8 +371,12 @@ describe("CursorTextGeneration", () => {
     },
     {
       status: "error",
-      error: { message: "Raw Cursor backend text", code: "internal" },
-      detail: "Cursor SDK request finished with an error.",
+      error: {
+        message: "Composer 2 is retired We're upgrading you to Composer 2.5...",
+        code: "internal",
+      },
+      detail:
+        "Cursor SDK request finished with an error: Composer 2 is retired We're upgrading you to Composer 2.5...",
     },
     { status: "cancelled", error: undefined, detail: "Cursor SDK request was cancelled." },
     { status: "finished", error: undefined, detail: "Cursor SDK returned empty output." },
@@ -377,7 +407,6 @@ describe("CursorTextGeneration", () => {
         expect(failure).toBeInstanceOf(TextGenerationError);
         expect(failure.operation).toBe("generateThreadTitle");
         expect(failure.detail).toBe(detail);
-        expect(failure.message).not.toContain("Raw Cursor");
         expect(failure.cause).toBe(error);
         expect(cursorSdkMock.close).toHaveBeenCalledOnce();
         expect(cursorSdkMock.prompt).toHaveBeenCalledOnce();
