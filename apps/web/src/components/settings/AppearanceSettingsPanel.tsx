@@ -225,7 +225,9 @@ export function AppearanceSettingsPanel() {
 
         <SettingsRow
           {...searchableSetting("setting-glass-opacity")}
-          description={gt("Higher values make menus, dialogs, and the composer more solid.")}
+          description={gt(
+            "Higher values make menus, dialogs, and the composer more solid. Lower values reveal theme background images.",
+          )}
           resetAction={
             settings.glassOpacity !== DEFAULT_UNIFIED_SETTINGS.glassOpacity ? (
               <SettingResetButton
@@ -266,6 +268,34 @@ export function AppearanceSettingsPanel() {
                 value={settings.glassOpacity}
               />
             </div>
+          }
+        />
+
+        <SettingsRow
+          {...searchableSetting("animate-backgrounds")}
+          description={gt(
+            "Play animated theme backgrounds when Tempo is the focused window. They stay still while this is off, and pause under reduced motion or when Tempo is hidden or unfocused.",
+          )}
+          resetAction={
+            settings.animateBackgrounds !== DEFAULT_UNIFIED_SETTINGS.animateBackgrounds ? (
+              <SettingResetButton
+                ariaLabel={gt("Reset animate backgrounds to default")}
+                onClick={() =>
+                  updateSettings({
+                    animateBackgrounds: DEFAULT_UNIFIED_SETTINGS.animateBackgrounds,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={settings.animateBackgrounds}
+              onCheckedChange={(checked) =>
+                updateSettings({ animateBackgrounds: Boolean(checked) })
+              }
+              aria-label={gt("Animate backgrounds")}
+            />
           }
         />
 

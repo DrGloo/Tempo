@@ -3179,7 +3179,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "on the computer that opened this page"]
+      "c": [
+        " ",
+        "on the computer that opened this page"
+      ]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3191,7 +3194,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "· whoever runs it gets this access"]
+      "c": [
+        " ",
+        "· whoever runs it gets this access"
+      ]
     }
   ],
   "c54cc9c75db9dc58": "Only approve a sign-in you just started.",
@@ -7268,7 +7274,6 @@
   "9d49e865858d0305": "Adjust the contrast of colors and borders across the interface.",
   "199811de07f00b73": "Reset contrast to default",
   "b5f33a40e3a8d9a0": "Contrast",
-  "c05b2ac13a3ec7a0": "Higher values make menus, dialogs, and the composer more solid.",
   "a6c98b12b16f01a7": "Reset glass opacity to default",
   "8d7f3714a5b7e094": "Glass opacity",
   "03338c6aec8edacd": "Set how wide messages and the composer can grow on large screens.",
@@ -11472,7 +11477,6 @@
   "d7bccc302862b538": "Themes",
   "8f5966eebd2b110f": "appearance colors palette custom import",
   "633ed64e952cca3b": "colors borders interface",
-  "9cf8308531b4ff31": "transparent transparency solid menus dialogs composer",
   "d8d6cfd630cff22d": "red green blue orange additions deletions changes counts palette colorblind",
   "717e49895cfee1c7": "wide full width column layout messages composer monitor",
   "9d5c7430a7ff76cf": "wide full width inline page render chart dashboard artifact centered",
@@ -12522,5 +12526,29 @@
   "27d76249d09eb69f": "Review guide ready",
   "faa3bb26abb39c93": "Review guide failed",
   "b7df38b7d8792d78": "Open guide",
-  "9e91e9a77b664e4e": "Could not start a review guide"
+  "9e91e9a77b664e4e": "Could not start a review guide",
+  "9faf8f51cb9ed232": "Remove background image",
+  "5813b2e9568858cf": "Higher values make menus, dialogs, and the composer more solid. Lower values reveal theme background images.",
+  "125643fb3727f968": "Set background image",
+  "c0c493631ef61970": "Play animated theme backgrounds when Tempo is the focused window. They stay still while this is off, and pause under reduced motion or when Tempo is hidden or unfocused.",
+  "48b5924b38f25dc9": "Couldn’t remove background image",
+  "0fe13f2efe8afbd4": "Replace background image",
+  "77bcc658e9eacc44": "Reset animate backgrounds to default",
+  "301f672465c452eb": "Could not save the background image. Try again.",
+  "9eafb46cb4c97c77": "Choose",
+  "326001d549448f2e": "Background image",
+  "0bebc3453741f51a": "animate animated background motion gif wallpaper",
+  "e4d7e5ca4ff4e997": "JPEG, PNG, WebP, or GIF up to {mb} MB. Shown behind the sidebar and conversation. Lower glass opacity to see more of it.",
+  "3b984544332625f4": "transparent transparency solid menus dialogs composer background wallpaper",
+  "596371c23688e766": "Background image",
+  "27de18cf1af4a825": "Set background image for {label}",
+  "b9a6ddc35fc716ad": "Images must be at most {mb} MB.",
+  "a83b5d32977e934a": "Replace background image for {label}",
+  "59c561c06a310869": "wallpaper picture photo backdrop theme background",
+  "6c2573ffb9eade31": "Replace",
+  "caff222fe13548f8": "Use a JPEG, PNG, WebP, or GIF image.",
+  "8356bdfbd4e04f77": "Remove background image",
+  "e54926269a89b83c": "Animate backgrounds",
+  "5caf35be8eef9feb": "Couldn’t set background image",
+  "0997cc64d9bddfcc": "Remove background image from {label}"
 }

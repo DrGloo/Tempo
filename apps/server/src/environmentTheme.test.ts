@@ -430,7 +430,9 @@ describe("environment theme", () => {
       }),
   );
 
-  it.live.skipIf(!symlinksSupported)(
+  // Probes are held, so only native watches can see the ancestor rename. inotify follows the moved
+  // inodes; macOS FSEvents (and Windows) watch paths and report nothing for an ancestor's rename.
+  it.live.skipIf(!symlinksSupported || HostProcess.Platform.defaultValue() !== "linux")(
     "publishes themes when a linked theme directory's original grandparent is restored between probes",
     () =>
       Effect.gen(function* () {
@@ -683,6 +685,17 @@ describe("environment theme", () => {
           }
         }),
       ),
+  );
+
+  it.effect("publishes a .gif beside a theme file with a background revision", () =>
+    withEnvironmentThemes(
+      { "look.json": encodeThemeFile(NIGHTFALL_THEME), "look.gif": "GIF89a-look" },
+      Effect.gen(function* () {
+        const themes = yield* currentThemes;
+        assert.strictEqual(themes.length, 1);
+        assert.isDefined(themes[0]?.background);
+      }),
+    ),
   );
 
   it.effect("keeps the served theme when an update does not fit the size limit", () => {
