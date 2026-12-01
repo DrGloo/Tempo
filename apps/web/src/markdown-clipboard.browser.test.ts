@@ -70,10 +70,10 @@ describe("restoring pasted Markdown links", () => {
     {
       case: "URL-shaped labels whose destination differs or cannot autolink bare",
       plain:
-        "Check https://tempo.codes, https://tempo.codes/docs, http://tempo.codes, and https://tempo.codes/a b.",
-      html: '<p>Check <a href="https://example.org/other">https://tempo.codes</a>, <a href="https://tempo.codes/docs/">https://tempo.codes/docs</a>, <a href="https://tempo.codes/">http://tempo.codes</a>, and <a href="https://tempo.codes/a%20b">https://tempo.codes/a b</a>.</p>',
+        "Check https://tempo.codes, https://tempo.codes/docs, http://tempo.codes, https://Tempo.CODES/docs., and https://tempo.codes/a b.",
+      html: '<p>Check <a href="https://example.org/other">https://tempo.codes</a>, <a href="https://tempo.codes/docs/">https://tempo.codes/docs</a>, <a href="https://tempo.codes/">http://tempo.codes</a>, <a href="https://tempo.codes/docs.">https://Tempo.CODES/docs.</a>, and <a href="https://tempo.codes/a%20b">https://tempo.codes/a b</a>.</p>',
       expected:
-        "Check [https://tempo.codes](https://example.org/other), [https://tempo.codes/docs](https://tempo.codes/docs/), [http://tempo.codes](https://tempo.codes/), and [https://tempo.codes/a b](https://tempo.codes/a%20b).",
+        "Check [https://tempo.codes](https://example.org/other), [https://tempo.codes/docs](https://tempo.codes/docs/), [http://tempo.codes](https://tempo.codes/), [https://Tempo.CODES/docs.](https://tempo.codes/docs.), and [https://tempo.codes/a b](https://tempo.codes/a%20b).",
     },
   ])("keeps $case", ({ plain, html, expected }) => {
     expect(restorePastedMarkdownLinks(plain, html)).toBe(expected);
