@@ -134,6 +134,18 @@ describe("Auto settings", () => {
           { slug: "composer", name: "Composer", isCustom: false, capabilities: null },
           { slug: "rated", name: "Rated", isCustom: false, capabilities: null, tier: "fast" },
         ],
+        workspaceSnapshots: [
+          {
+            cwd: "/work/app",
+            checkedAt: "2026-01-01T00:00:00.000Z",
+            slashCommands: [],
+            skills: [],
+            models: [
+              { slug: "composer", name: "Composer", isCustom: false, capabilities: null },
+              { slug: "project-only", name: "Project only", isCustom: false, capabilities: null },
+            ],
+          },
+        ],
       },
     ]);
     setup();
@@ -143,6 +155,7 @@ describe("Auto settings", () => {
     await expect.element(trigger).toHaveTextContent("None rated");
     await trigger.click();
     expect(page.getByRole("menuitem", { name: /Rated/ }).query()).toBeNull();
+    expect(page.getByRole("menuitem", { name: /Project only/ }).query()).not.toBeNull();
     await page.getByRole("menuitem", { name: /Composer/ }).click();
     await page.getByRole("menuitemradio", { name: /^Strongest/ }).click();
     const rating = { providerInstanceId: cursor, model: "composer", tier: "frontier" as const };
