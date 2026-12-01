@@ -140,6 +140,7 @@ const layerTools = Layer.mergeAll(
   Layer.provide(Layer.mock(ScheduledTaskService.ScheduledTaskService)({})),
   Layer.provide(
     Layer.mock(ProjectService.ProjectService)({
+      linkedWorktreeOwner: () => Effect.succeedNone,
       getById: (id) =>
         Effect.succeed(
           id === projectId

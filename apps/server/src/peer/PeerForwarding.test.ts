@@ -189,6 +189,7 @@ const boxLaunches = (seen: Ref.Ref<Seen>) =>
 const boxProjects = (seen: Ref.Ref<Seen>) =>
   Layer.merge(
     Layer.mock(ProjectService.ProjectService)({
+      linkedWorktreeOwner: () => Effect.succeedNone,
       getById: (id) =>
         Effect.succeed(
           id === boxProject
