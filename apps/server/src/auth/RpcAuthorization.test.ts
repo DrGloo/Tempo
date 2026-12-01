@@ -1022,3 +1022,53 @@ it.effect("requires provider management to send /logout through chat", () =>
     ]);
   }).pipe(Effect.scoped),
 );
+
+it.effect("writes theme backgrounds only with the operate scope", () =>
+  Effect.gen(function* () {
+    const tested = [
+      WS_METHODS.themesCreateBackgroundUploadUrl,
+      WS_METHODS.themesDeleteBackground,
+    ] as const;
+    const group = WsRpcGroup.omit(
+      ...[...WsRpcGroup.requests.keys()].filter(
+        (tag): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, (typeof tested)[number]> =>
+          !(tested as ReadonlyArray<string>).includes(tag),
+      ),
+    );
+    const handled: Array<string> = [];
+    const handlers = Layer.mergeAll(
+      group.toLayerHandler(WS_METHODS.themesCreateBackgroundUploadUrl, () =>
+        Effect.sync(() => handled.push("create")).pipe(
+          Effect.as({ relativeUrl: "/api/themes/background/upload/a.b", expiresAt: 1 }),
+        ),
+      ),
+      group.toLayerHandler(WS_METHODS.themesDeleteBackground, () =>
+        Effect.sync(() => handled.push("delete")).pipe(Effect.asVoid),
+      ),
+    );
+    const input = { themeId: "look", mimeType: "image/png", sizeBytes: 4 } as const;
+
+    const reader = yield* RpcTest.makeClient(group).pipe(
+      Effect.provide(Layer.merge(handlers, RpcAuthorization.layer([AuthOrchestrationReadScope]))),
+    );
+    for (const denied of [
+      yield* reader[WS_METHODS.themesCreateBackgroundUploadUrl](input).pipe(Effect.flip),
+      yield* reader[WS_METHODS.themesDeleteBackground]({ themeId: "look" }).pipe(Effect.flip),
+    ]) {
+      expect(denied).toMatchObject({
+        _tag: "EnvironmentAuthorizationError",
+        requiredPermission: AuthOrchestrationOperateScope,
+      });
+    }
+    expect(handled).toEqual([]);
+
+    const operator = yield* RpcTest.makeClient(group).pipe(
+      Effect.provide(
+        Layer.merge(handlers, RpcAuthorization.layer([AuthOrchestrationOperateScope])),
+      ),
+    );
+    yield* operator[WS_METHODS.themesCreateBackgroundUploadUrl](input);
+    yield* operator[WS_METHODS.themesDeleteBackground]({ themeId: "look" });
+    expect(handled).toEqual(["create", "delete"]);
+  }).pipe(Effect.scoped),
+);

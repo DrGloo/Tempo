@@ -37,11 +37,25 @@ vi.mock(
     }) as never,
 );
 
-import { applyThemeBackground, startThemeBackground } from "./themeBackground";
+import { useFakeIndexedDb } from "../test/fakeIndexedDb";
+import * as themeBackgroundStill from "./themeBackgroundStill";
+import {
+  applyThemeBackground,
+  previewThemeBackground,
+  setAnimateBackgrounds,
+  startThemeBackground,
+} from "./themeBackground";
+import {
+  deleteCustomThemeBackground,
+  getCustomThemeBackgroundUrls,
+  setCustomThemeBackground,
+  subscribeToCustomThemeBackgrounds,
+} from "./themeBackgroundStore";
 import {
   CUSTOM_THEMES_STORAGE_KEY,
   getThemeDefinition,
   invalidateCustomThemes,
+  removeCustomThemes,
   THEME_PREVIEW_ID,
 } from "./themePalette";
 
@@ -50,35 +64,96 @@ const image = new Blob(["image"], { type: "image/png" });
 const offline = () => Promise.reject(new TypeError("Failed to fetch"));
 const loaded = async () => ({ ok: true, blob: async () => image });
 
+type MotionMedia = {
+  matches: boolean;
+  addEventListener: (type: string, listener: () => void) => void;
+  removeEventListener: (type: string, listener: () => void) => void;
+};
+
 function setup(storage: Record<string, string> = {}) {
   vi.useFakeTimers();
   const properties = new Map<string, string>();
+  const motionListeners = new Set<() => void>();
+  const media: MotionMedia = {
+    matches: false,
+    addEventListener: (_type, listener) => motionListeners.add(listener),
+    removeEventListener: (_type, listener) => motionListeners.delete(listener),
+  };
+  let hidden = false;
+  let focused = true;
+  let activeElement: { matches: (selector: string) => boolean } | null = null;
   const browser = Object.assign(new EventTarget(), {
-    localStorage: { getItem: (key: string) => storage[key] ?? null },
+    localStorage: {
+      getItem: (key: string) => storage[key] ?? null,
+      setItem: (key: string, value: string) => void (storage[key] = value),
+    },
+    matchMedia: (query: string) =>
+      query.includes("prefers-reduced-motion")
+        ? media
+        : { matches: false, addEventListener() {}, removeEventListener() {} },
   });
+  const indexedDb = useFakeIndexedDb();
   vi.stubGlobal("window", browser);
+  vi.stubGlobal("matchMedia", browser.matchMedia);
   invalidateCustomThemes();
-  vi.stubGlobal("document", {
+  const dataset = { themeId: "nightfall" } as DOMStringMap & {
+    themeId: string;
+    themeBackground?: string;
+    themeBackgroundAnimated?: string;
+  };
+  const documentStub = {
     documentElement: {
-      dataset: { themeId: "nightfall" },
+      dataset,
       style: {
         setProperty: (name: string, value: string) => properties.set(name, value),
         removeProperty: (name: string) => properties.delete(name),
       },
     },
-  });
+    get hidden() {
+      return hidden;
+    },
+    set hidden(value: boolean) {
+      hidden = value;
+    },
+    hasFocus: () => focused,
+    get activeElement() {
+      return activeElement;
+    },
+    addEventListener: browser.addEventListener.bind(browser),
+    removeEventListener: browser.removeEventListener.bind(browser),
+  };
+  vi.stubGlobal("document", documentStub);
   query.mockResolvedValue({ _tag: "Success", value: { relativeUrl: "/background.png" } });
   const fetchBackground = vi.fn<() => Promise<unknown>>(offline);
   vi.stubGlobal("fetch", fetchBackground);
+  setAnimateBackgrounds(false);
   const stop = startThemeBackground();
   return {
     properties,
+    dataset,
+    storage,
+    indexedDb,
     browser,
     fetchBackground,
+    media,
+    motionListeners,
+    setHidden: (value: boolean) => {
+      hidden = value;
+      browser.dispatchEvent(new Event("visibilitychange"));
+    },
+    setFocused: (value: boolean) => {
+      focused = value;
+      browser.dispatchEvent(new Event(value ? "focus" : "blur"));
+    },
+    setActiveElement: (element: { matches: (selector: string) => boolean } | null) => {
+      activeElement = element;
+      browser.dispatchEvent(new Event("blur"));
+    },
     stop,
     [Symbol.dispose]() {
       stop();
       applyThemeBackground(undefined);
+      setAnimateBackgrounds(false);
       vi.unstubAllGlobals();
       invalidateCustomThemes();
       vi.useRealTimers();
@@ -171,5 +246,273 @@ describe("theme backgrounds", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(t.fetchBackground).not.toHaveBeenCalled();
     expect(t.properties.has(BACKGROUND)).toBe(false);
+  });
+
+  describe("custom themes", () => {
+    const customTheme = (id: string, css?: string) => ({
+      id,
+      label: id,
+      appearance: "dark",
+      colors: { canvas: "#162327", accent: "#cc3344" },
+      ...(css === undefined ? {} : { css }),
+    });
+    const placedCss = "html { background: var(--theme-background-image) center / cover; }";
+    const png = (label: string) => new Blob([label], { type: "image/png" });
+    const withTheme = (id: string, css?: string) =>
+      setup({ [CUSTOM_THEMES_STORAGE_KEY]: JSON.stringify([customTheme(id, css)]) });
+
+    it("paints the device-local image of a custom theme and turns on the default placement", async () => {
+      using t = withTheme("local-apply");
+      t.indexedDb.seed("local-apply", png("stored"));
+      applyThemeBackground("local-apply");
+      expect(t.properties.has(BACKGROUND)).toBe(false);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(t.properties.get(BACKGROUND)).toMatch(/^url\("blob:/);
+      expect(t.dataset.themeBackground).toBe("");
+      expect(t.fetchBackground).not.toHaveBeenCalled();
+    });
+
+    it("leaves the placement to theme CSS that references the variable", async () => {
+      using t = withTheme("local-placed", placedCss);
+      await setCustomThemeBackground("local-placed", png("one"));
+      applyThemeBackground("local-placed");
+      expect(t.properties.get(BACKGROUND)).toMatch(/^url\("blob:/);
+      expect(t.dataset.themeBackground).toBeUndefined();
+    });
+
+    it("follows a CSS-only edit that adds or removes the variable without a reload", async () => {
+      using t = withTheme("local-css");
+      await setCustomThemeBackground("local-css", png("one"));
+      applyThemeBackground("local-css");
+      expect(t.dataset.themeBackground).toBe("");
+
+      t.storage[CUSTOM_THEMES_STORAGE_KEY] = JSON.stringify([customTheme("local-css", placedCss)]);
+      invalidateCustomThemes();
+      applyThemeBackground("local-css");
+      expect(t.dataset.themeBackground).toBeUndefined();
+
+      t.storage[CUSTOM_THEMES_STORAGE_KEY] = JSON.stringify([customTheme("local-css")]);
+      invalidateCustomThemes();
+      applyThemeBackground("local-css");
+      expect(t.dataset.themeBackground).toBe("");
+    });
+
+    it("shows a replaced image instead of the revoked one", async () => {
+      using t = withTheme("local-replace");
+      const revoke = vi.spyOn(URL, "revokeObjectURL");
+      await setCustomThemeBackground("local-replace", png("first"));
+      applyThemeBackground("local-replace");
+      const first = t.properties.get(BACKGROUND);
+
+      await setCustomThemeBackground("local-replace", png("second"));
+      const second = t.properties.get(BACKGROUND);
+      expect(second).toMatch(/^url\("blob:/);
+      expect(second).not.toBe(first);
+      expect(revoke).toHaveBeenCalledWith(first?.slice(5, -2));
+    });
+
+    it("clears the image when it is removed and when its theme is removed", async () => {
+      using t = withTheme("local-remove");
+      await setCustomThemeBackground("local-remove", png("one"));
+      applyThemeBackground("local-remove");
+      await deleteCustomThemeBackground("local-remove");
+      expect(t.properties.has(BACKGROUND)).toBe(false);
+      expect(t.dataset.themeBackground).toBeUndefined();
+
+      await setCustomThemeBackground("local-remove", png("two"));
+      expect(t.indexedDb.storedIds()).toEqual(["local-remove"]);
+      const deleted = new Promise<void>((resolve) => {
+        const stop = subscribeToCustomThemeBackgrounds(() => {
+          stop();
+          resolve();
+        });
+      });
+      removeCustomThemes(["local-remove"]);
+      await deleted;
+      expect(t.indexedDb.storedIds()).toEqual([]);
+    });
+
+    it("keeps a failed write from changing what is shown", async () => {
+      using t = withTheme("local-quota");
+      await setCustomThemeBackground("local-quota", png("one"));
+      applyThemeBackground("local-quota");
+      const shown = t.properties.get(BACKGROUND);
+      t.indexedDb.failWrites();
+      await expect(setCustomThemeBackground("local-quota", png("two"))).rejects.toThrow();
+      expect(t.properties.get(BACKGROUND)).toBe(shown);
+    });
+
+    it("previews a draft image with the draft CSS and gives the active theme back afterwards", async () => {
+      using t = withTheme("local-preview");
+      await setCustomThemeBackground("local-preview", png("saved"));
+      applyThemeBackground("local-preview");
+      const saved = t.properties.get(BACKGROUND);
+
+      previewThemeBackground(png("draft"), "");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(t.properties.get(BACKGROUND)).toMatch(/^url\("blob:/);
+      expect(t.dataset.themeBackground).toBe("");
+      previewThemeBackground(png("draft"), placedCss);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(t.dataset.themeBackground).toBeUndefined();
+      previewThemeBackground(null, "");
+      expect(t.properties.has(BACKGROUND)).toBe(false);
+
+      applyThemeBackground("local-preview");
+      expect(t.properties.get(BACKGROUND)).toBe(saved);
+      expect(t.dataset.themeBackground).toBe("");
+    });
+
+    it("keeps a draft preview when a stored image changes behind the editor", async () => {
+      using t = withTheme("local-behind");
+      applyThemeBackground("local-behind");
+      previewThemeBackground(png("draft"), "");
+      await vi.advanceTimersByTimeAsync(0);
+      const draft = t.properties.get(BACKGROUND);
+      await setCustomThemeBackground("local-behind", png("other"));
+      expect(t.properties.get(BACKGROUND)).toBe(draft);
+    });
+  });
+
+  describe("animated play state", () => {
+    const customTheme = (id: string) => ({
+      id,
+      label: id,
+      appearance: "dark",
+      colors: { canvas: "#162327", accent: "#cc3344" },
+    });
+    const withTheme = (id: string) =>
+      setup({ [CUSTOM_THEMES_STORAGE_KEY]: JSON.stringify([customTheme(id)]) });
+
+    async function animatedUrls(file = "blob:file", still: string | null = "blob:still") {
+      return { fileUrl: file, stillUrl: still } satisfies themeBackgroundStill.ThemeBackgroundUrls;
+    }
+
+    it("shows the still frame while the setting is off", async () => {
+      using t = withTheme("anim-off");
+      using _urls = vi
+        .spyOn(themeBackgroundStill, "themeBackgroundUrlsFromBlob")
+        .mockImplementation(async () => animatedUrls());
+      await setCustomThemeBackground("anim-off", image);
+      applyThemeBackground("anim-off");
+      expect(t.properties.get(BACKGROUND)).toBe('url("blob:still")');
+      expect(t.dataset.themeBackgroundAnimated).toBeUndefined();
+    });
+
+    it("plays when the setting is on and pauses under each condition", async () => {
+      using t = withTheme("anim-on");
+      using _urls = vi
+        .spyOn(themeBackgroundStill, "themeBackgroundUrlsFromBlob")
+        .mockImplementation(async () => animatedUrls());
+      await setCustomThemeBackground("anim-on", image);
+      applyThemeBackground("anim-on");
+      setAnimateBackgrounds(true);
+      expect(t.properties.get(BACKGROUND)).toBe('url("blob:file")');
+      expect(t.dataset.themeBackgroundAnimated).toBe("");
+
+      t.media.matches = true;
+      for (const listener of t.motionListeners) listener();
+      expect(t.properties.get(BACKGROUND)).toBe('url("blob:still")');
+      expect(t.dataset.themeBackgroundAnimated).toBeUndefined();
+
+      t.media.matches = false;
+      for (const listener of t.motionListeners) listener();
+      expect(t.properties.get(BACKGROUND)).toBe('url("blob:file")');
+
+      t.setHidden(true);
+      expect(t.properties.get(BACKGROUND)).toBe('url("blob:still")');
+      t.setHidden(false);
+      expect(t.properties.get(BACKGROUND)).toBe('url("blob:file")');
+
+      t.setFocused(false);
+      expect(t.properties.get(BACKGROUND)).toBe('url("blob:still")');
+      t.setFocused(true);
+      expect(t.properties.get(BACKGROUND)).toBe('url("blob:file")');
+    });
+
+    it("keeps playing when focus is inside an iframe", async () => {
+      using t = withTheme("anim-iframe");
+      using _urls = vi
+        .spyOn(themeBackgroundStill, "themeBackgroundUrlsFromBlob")
+        .mockImplementation(async () => animatedUrls());
+      await setCustomThemeBackground("anim-iframe", image);
+      applyThemeBackground("anim-iframe");
+      setAnimateBackgrounds(true);
+      t.setFocused(false);
+      t.setActiveElement({ matches: (selector) => selector.includes("iframe") });
+      expect(t.properties.get(BACKGROUND)).toBe('url("blob:file")');
+      expect(t.dataset.themeBackgroundAnimated).toBe("");
+    });
+
+    it("leaves a static image on its file URL regardless of the setting", async () => {
+      using t = withTheme("anim-static");
+      await setCustomThemeBackground("anim-static", image);
+      applyThemeBackground("anim-static");
+      const urls = getCustomThemeBackgroundUrls("anim-static");
+      expect(urls?.stillUrl).toBeUndefined();
+      const shown = t.properties.get(BACKGROUND);
+      setAnimateBackgrounds(true);
+      expect(t.properties.get(BACKGROUND)).toBe(shown);
+      expect(t.dataset.themeBackgroundAnimated).toBeUndefined();
+    });
+
+    it("shows nothing when a still cannot be produced while not playing", async () => {
+      using t = withTheme("anim-fail");
+      using _urls = vi
+        .spyOn(themeBackgroundStill, "themeBackgroundUrlsFromBlob")
+        .mockImplementation(async () => animatedUrls("blob:file", null));
+      await setCustomThemeBackground("anim-fail", image);
+      applyThemeBackground("anim-fail");
+      expect(t.properties.has(BACKGROUND)).toBe(false);
+      setAnimateBackgrounds(true);
+      expect(t.properties.get(BACKGROUND)).toBe('url("blob:file")');
+      setAnimateBackgrounds(false);
+      expect(t.properties.has(BACKGROUND)).toBe(false);
+    });
+
+    it("still shows a replaced image when focus changes while it decodes", async () => {
+      using t = withTheme("anim-race");
+      const decodes: Array<() => void> = [];
+      vi.stubGlobal(
+        "Image",
+        class {
+          src = "";
+          decode = () => new Promise<void>((resolve) => decodes.push(resolve));
+        },
+      );
+      using _urls = vi
+        .spyOn(themeBackgroundStill, "themeBackgroundUrlsFromBlob")
+        .mockImplementationOnce(async () => animatedUrls("blob:first", "blob:first-still"))
+        .mockImplementationOnce(async () => animatedUrls("blob:second", "blob:second-still"));
+      const settle = async () => {
+        for (const resolve of decodes.splice(0)) resolve();
+        await Promise.resolve();
+        await Promise.resolve();
+      };
+      await setCustomThemeBackground("anim-race", image);
+      applyThemeBackground("anim-race");
+      await settle();
+      expect(t.properties.get(BACKGROUND)).toBe('url("blob:first-still")');
+
+      await setCustomThemeBackground("anim-race", image);
+      applyThemeBackground("anim-race");
+      t.setFocused(false);
+      await settle();
+      expect(t.properties.get(BACKGROUND)).toBe('url("blob:second-still")');
+    });
+
+    it("toggles the setting live without a reload", async () => {
+      using t = withTheme("anim-toggle");
+      using _urls = vi
+        .spyOn(themeBackgroundStill, "themeBackgroundUrlsFromBlob")
+        .mockImplementation(async () => animatedUrls());
+      await setCustomThemeBackground("anim-toggle", image);
+      applyThemeBackground("anim-toggle");
+      expect(t.properties.get(BACKGROUND)).toBe('url("blob:still")');
+      setAnimateBackgrounds(true);
+      expect(t.properties.get(BACKGROUND)).toBe('url("blob:file")');
+      setAnimateBackgrounds(false);
+      expect(t.properties.get(BACKGROUND)).toBe('url("blob:still")');
+    });
   });
 });

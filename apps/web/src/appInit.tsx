@@ -37,7 +37,7 @@ import {
 } from "./composerDraftStore";
 import { startDefaultThemeAdoption } from "./hooks/useDefaultTheme";
 import { startEnvironmentThemeRepaint } from "./hooks/useEnvironmentTheme";
-import { startThemeBackground } from "./themeBackground";
+import { setAnimateBackgrounds, startThemeBackground } from "./themeBackground";
 import { readLocalStorageValue, subscribeLocalStorageKey } from "./hooks/useLocalStorage";
 import { startHostEnvironmentLookup } from "./state/primaryEnvironment";
 import {
@@ -103,6 +103,9 @@ function startClientAppearance(): void {
       } else {
         root.style.removeProperty("--glass-blur");
       }
+    }
+    if (previous?.animateBackgrounds !== settings.animateBackgrounds) {
+      setAnimateBackgrounds(settings.animateBackgrounds);
     }
     if (
       previous?.fontFamilySans !== settings.fontFamilySans ||

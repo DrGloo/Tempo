@@ -3179,7 +3179,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "no computador que abriu esta página"]
+      "c": [
+        " ",
+        "no computador que abriu esta página"
+      ]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3191,7 +3194,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "· quem executar recebe este acesso"]
+      "c": [
+        " ",
+        "· quem executar recebe este acesso"
+      ]
     }
   ],
   "c54cc9c75db9dc58": "Aprove apenas um login que você acabou de iniciar.",
@@ -7261,7 +7267,6 @@
   "9d49e865858d0305": "Ajusta o contraste das cores e bordas em toda a interface.",
   "199811de07f00b73": "Redefinir o contraste para o padrão",
   "b5f33a40e3a8d9a0": "Contraste",
-  "c05b2ac13a3ec7a0": "Valores mais altos deixam menus, caixas de diálogo e o editor de mensagens mais sólidos.",
   "a6c98b12b16f01a7": "Redefinir a opacidade do vidro para o padrão",
   "8d7f3714a5b7e094": "Opacidade do vidro",
   "03338c6aec8edacd": "Define até que largura as mensagens e o editor de mensagens podem crescer em telas grandes.",
@@ -11462,7 +11467,6 @@
   "d7bccc302862b538": "Temas",
   "8f5966eebd2b110f": "aparência cores paleta personalizada importar",
   "633ed64e952cca3b": "cores bordas interface",
-  "9cf8308531b4ff31": "transparente transparência sólido menus caixas de diálogo editor de mensagens",
   "d8d6cfd630cff22d": "vermelho verde azul laranja adições exclusões alterações contagens paleta daltonismo",
   "717e49895cfee1c7": "largo largura total coluna layout mensagens editor de mensagens monitor",
   "9d5c7430a7ff76cf": "largo largura total em linha página renderizar gráfico painel artefato centralizado",
@@ -12513,5 +12517,29 @@
   "27d76249d09eb69f": "Guia de revisão pronto",
   "faa3bb26abb39c93": "O guia de revisão falhou",
   "b7df38b7d8792d78": "Abrir guia",
-  "9e91e9a77b664e4e": "Não foi possível iniciar um guia de revisão"
+  "9e91e9a77b664e4e": "Não foi possível iniciar um guia de revisão",
+  "9faf8f51cb9ed232": "Remover imagem de fundo",
+  "5813b2e9568858cf": "Valores mais altos deixam menus, caixas de diálogo e o editor de mensagens mais sólidos. Valores mais baixos revelam as imagens de fundo do tema.",
+  "125643fb3727f968": "Definir imagem de fundo",
+  "c0c493631ef61970": "Reproduz planos de fundo de tema animados quando o Tempo é a janela em foco. Eles ficam estáticos enquanto isso estiver desativado e pausam com movimento reduzido ou quando o Tempo estiver oculto ou sem foco.",
+  "48b5924b38f25dc9": "Não foi possível remover a imagem de fundo",
+  "0fe13f2efe8afbd4": "Substituir imagem de fundo",
+  "77bcc658e9eacc44": "Redefinir animar planos de fundo para o padrão",
+  "301f672465c452eb": "Não foi possível salvar a imagem de fundo. Tente novamente.",
+  "9eafb46cb4c97c77": "Escolher",
+  "326001d549448f2e": "Imagem de fundo",
+  "0bebc3453741f51a": "animar animado fundo movimento gif wallpaper imagem de fundo",
+  "e4d7e5ca4ff4e997": "JPEG, PNG, WebP ou GIF de até {mb} MB. Exibida atrás da barra lateral e da conversa. Reduza a opacidade do vidro para ver mais dela.",
+  "3b984544332625f4": "transparente transparência sólido menus caixas de diálogo editor de mensagens fundo papel de parede",
+  "596371c23688e766": "Imagem de fundo",
+  "27de18cf1af4a825": "Definir imagem de fundo para {label}",
+  "b9a6ddc35fc716ad": "As imagens devem ter no máximo {mb} MB.",
+  "a83b5d32977e934a": "Substituir a imagem de fundo de {label}",
+  "59c561c06a310869": "imagem de fundo papel de parede foto imagem tema fundo",
+  "6c2573ffb9eade31": "Substituir",
+  "caff222fe13548f8": "Use uma imagem JPEG, PNG, WebP ou GIF.",
+  "8356bdfbd4e04f77": "Remover imagem de fundo",
+  "e54926269a89b83c": "Animar planos de fundo",
+  "5caf35be8eef9feb": "Não foi possível definir a imagem de fundo",
+  "0997cc64d9bddfcc": "Remover a imagem de fundo de {label}"
 }
