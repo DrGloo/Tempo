@@ -479,6 +479,9 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.animateBackgrounds !== DEFAULT_UNIFIED_SETTINGS.animateBackgrounds
       ? [gt("Animate backgrounds")]
       : []),
+    ...(settings.backgroundPauseOnBlur !== DEFAULT_UNIFIED_SETTINGS.backgroundPauseOnBlur
+      ? [gt("Pause when unfocused")]
+      : []),
     ...(settings.backgroundStillMotion !== DEFAULT_UNIFIED_SETTINGS.backgroundStillMotion
       ? [gt("Still image motion")]
       : []),
@@ -719,6 +722,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       environmentIdentificationMode: DEFAULT_UNIFIED_SETTINGS.environmentIdentificationMode,
       glassOpacity: DEFAULT_UNIFIED_SETTINGS.glassOpacity,
       animateBackgrounds: DEFAULT_UNIFIED_SETTINGS.animateBackgrounds,
+      backgroundPauseOnBlur: DEFAULT_UNIFIED_SETTINGS.backgroundPauseOnBlur,
       backgroundBlur: DEFAULT_UNIFIED_SETTINGS.backgroundBlur,
       backgroundDim: DEFAULT_UNIFIED_SETTINGS.backgroundDim,
       backgroundPlaybackSpeed: DEFAULT_UNIFIED_SETTINGS.backgroundPlaybackSpeed,

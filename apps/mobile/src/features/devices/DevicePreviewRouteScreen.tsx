@@ -312,16 +312,19 @@ export function DevicePreviewScreen({
       )}
       {embedded ? (
         <View
-          className="flex-row items-center justify-center gap-2 px-3 py-2"
+          className="items-center px-3 py-2"
           style={{ paddingBottom: Math.max(insets.bottom, 8) }}
         >
-          <ControlPill
-            accessibilityLabel={gt("Home", { $context: "device home button" })}
-            icon="house"
-            disabled={!inputConnected}
-            onPress={pressHome}
-          />
-          <DeviceOptionsMenu items={menuItems} />
+          <GlassSurface className="flex-row items-center gap-1 p-1">
+            <ControlPill
+              accessibilityLabel={gt("Home", { $context: "device home button" })}
+              icon="house"
+              disabled={!inputConnected}
+              onPress={pressHome}
+              className="bg-transparent"
+            />
+            <DeviceOptionsMenu items={menuItems} />
+          </GlassSurface>
         </View>
       ) : controlsVisible ? (
         <Animated.View
@@ -348,6 +351,7 @@ export function DevicePreviewScreen({
                 icon="house"
                 disabled={!inputConnected}
                 onPress={pressHome}
+                className="bg-transparent"
               />
               <DeviceOptionsMenu items={menuItems} />
             </GlassSurface>
@@ -368,6 +372,7 @@ export function DevicePreviewScreen({
               accessibilityLabel={gt("Show device controls")}
               icon="chevron.down"
               onPress={() => setControlsVisible(true)}
+              className="bg-transparent"
             />
           </GlassSurface>
         </View>

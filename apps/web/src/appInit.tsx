@@ -39,6 +39,7 @@ import { startDefaultThemeAdoption } from "./hooks/useDefaultTheme";
 import { startEnvironmentThemeRepaint } from "./hooks/useEnvironmentTheme";
 import {
   setAnimateBackgrounds,
+  setBackgroundPauseOnBlur,
   setBackgroundPlaybackSpeed,
   setBackgroundStillMotion,
   startThemeBackground,
@@ -105,12 +106,17 @@ function startClientAppearance(): void {
       root.style.setProperty("--glass-opacity", `${settings.glassOpacity}%`);
       if (settings.glassOpacity === 100) {
         root.style.setProperty("--glass-blur", "0px");
+        root.dataset.glassSolid = "";
       } else {
         root.style.removeProperty("--glass-blur");
+        delete root.dataset.glassSolid;
       }
     }
     if (previous?.animateBackgrounds !== settings.animateBackgrounds) {
       setAnimateBackgrounds(settings.animateBackgrounds);
+    }
+    if (previous?.backgroundPauseOnBlur !== settings.backgroundPauseOnBlur) {
+      setBackgroundPauseOnBlur(settings.backgroundPauseOnBlur);
     }
     if (previous?.backgroundBlur !== settings.backgroundBlur) {
       root.style.setProperty("--theme-background-blur", `${settings.backgroundBlur}%`);
