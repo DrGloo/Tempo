@@ -54,6 +54,7 @@ let videoPlaybackFailed = false;
 let crossfadeTimer: ReturnType<typeof setTimeout> | null = null;
 
 let animateBackgrounds = false;
+let backgroundPauseOnBlur = false;
 let backgroundPlaybackSpeed = 1 as 0.5 | 0.75 | 1;
 let backgroundStillMotion: "none" | "drift" = "none";
 let prefersReducedMotion = false;
@@ -84,9 +85,20 @@ export function getThemeBackgroundVideoElement(): HTMLVideoElement | null {
   return videoElement;
 }
 
+/** Reactive video `src` for `useSyncExternalStore` consumers such as the editor thumbnail. */
+export function getThemeBackgroundVideoSrc(): string | null {
+  return videoElement?.src || null;
+}
+
 export function setAnimateBackgrounds(enabled: boolean): void {
   if (animateBackgrounds === enabled) return;
   animateBackgrounds = enabled;
+  show(wanted.urls, { owned: wanted.owned });
+}
+
+export function setBackgroundPauseOnBlur(enabled: boolean): void {
+  if (backgroundPauseOnBlur === enabled) return;
+  backgroundPauseOnBlur = enabled;
   show(wanted.urls, { owned: wanted.owned });
 }
 
@@ -123,7 +135,7 @@ function themeStylesVideoElement(css: string | undefined): boolean {
 }
 
 function pauseConditionsActive(): boolean {
-  return prefersReducedMotion || documentHidden || !windowInUse;
+  return prefersReducedMotion || documentHidden || (backgroundPauseOnBlur && !windowInUse);
 }
 
 function shouldPlay(urls: ThemeBackgroundUrls | null): boolean {
