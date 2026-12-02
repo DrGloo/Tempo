@@ -223,3 +223,28 @@ describe("preview stream agent pointer", () => {
     });
   });
 });
+
+describe("preview stream host setup", () => {
+  beforeEach(() => vi.stubGlobal("WebSocket", FakeSocket));
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("shows the full setup command sent ahead of the bounded close reason", () => {
+    const onHostSetup = vi.fn();
+    createPreviewStreamClient(target, {
+      onFrame: vi.fn(),
+      onHostSetup,
+      onViewport: vi.fn(),
+      onConnectedChange: vi.fn(),
+      onUnauthorized: vi.fn(),
+    });
+    const command = "sudo /opt/tempo/bin/tempo browser setup --base-dir /srv/a-long-server-home/.tempo";
+    FakeSocket.current.message(JSON.stringify({ type: "hostSetup", need: "libraries", command }));
+    FakeSocket.current.dispatchEvent(
+      Object.assign(new Event("close"), {
+        code: 4503,
+        reason: JSON.stringify({ need: "libraries", command: "sudo npx tempo browser setup" }),
+      }),
+    );
+    expect(onHostSetup).toHaveBeenCalledExactlyOnceWith({ need: "libraries", command });
+  });
+});
