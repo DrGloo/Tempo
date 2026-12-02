@@ -227,6 +227,31 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AntigravityAuth"
     }),
   );
 
+  it.effect("says the sign-in was not kept when the fresh process finds none after the code", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({ codeLogin: true });
+      const state = yield* harness.auth.controller.start(owner);
+      yield* phase(harness.auth, "waiting");
+      yield* harness.auth.controller.respond!(owner, {
+        instanceId,
+        flowId: state.flowId!,
+        interactionId: state.flowId!,
+        response: { type: "credentials", values: { code: "4/0Ab-code" } },
+      });
+      yield* Deferred.fail(
+        harness.authenticated,
+        new AcpErrors.AcpRequestError({
+          code: -32603,
+          method: "authenticate",
+          errorMessage: "No browser is available here (this is a remote (SSH) session).",
+        }),
+      );
+      const failed = yield* phase(harness.auth, "failed");
+      assert.include(failed.message ?? "", "did not keep the sign-in");
+      assert.notInclude(failed.message ?? "", "Google sign-in failed");
+    }),
+  );
+
   it.effect("rejects a different second authorization URL", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness({
