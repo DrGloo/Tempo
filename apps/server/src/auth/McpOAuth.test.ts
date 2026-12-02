@@ -202,7 +202,15 @@ it.effect("derives discovery metadata from the origin the client reached", () =>
         code_challenge_methods_supported: ["S256"],
       });
 
+<<<<<<< tempo
       const proxied = { host: "127.0.0.1:3773", "x-forwarded-host": "box.example.ts.net" };
+=======
+      const proxied = {
+        host: "127.0.0.1:3773",
+        "x-forwarded-proto": "https",
+        "x-forwarded-host": "box.example.ts.net",
+      };
+>>>>>>> upstream
       expect(
         yield* json<unknown>(
           yield* handler(at("/.well-known/oauth-protected-resource/mcp", { headers: proxied })),

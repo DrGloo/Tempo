@@ -6,6 +6,7 @@ const SECURE_FORWARDED_PROTOS = new Set(["https", "wss"]);
 
 /**
 <<<<<<< tempo
+<<<<<<< tempo
  * `HttpServerRequest.toURL` that honors `X-Forwarded-Proto: https`. Effect 4.1
  * stopped reading it, but TLS-terminating proxies in front of the server
  * (Tailscale Serve, tunnels) rely on it for OAuth, DPoP and pairing URLs.
@@ -31,6 +32,13 @@ export const requestUrl = (request: HttpServerRequest.HttpServerRequest): Option
  * `X-Forwarded-Host`. Effect reads neither, but proxies in front of the server
  * (Tailscale Serve, tunnels) rely on them for OAuth, DPoP and pairing URLs.
  */
+=======
+ * `HttpServerRequest.toURL` that honors `X-Forwarded-Proto: https` and
+ * `X-Forwarded-Host`. Effect 4.1 reads neither, but proxies in front of the
+ * server (Tailscale Serve, tunnels, Host-rewriting HTTPS proxies) rely on them
+ * for OAuth, DPoP and pairing URLs.
+ */
+>>>>>>> upstream
 export const requestUrl = (request: HttpServerRequest.HttpServerRequest): Option.Option<URL> => {
   const url = HttpServerRequest.toURL(
     request.headers["x-forwarded-proto"] === "https" && request.protocol !== "https"
@@ -39,6 +47,7 @@ export const requestUrl = (request: HttpServerRequest.HttpServerRequest): Option
   );
   const forwardedHost = request.headers["x-forwarded-host"]?.split(",")[0]?.trim();
   if (!forwardedHost || Option.isNone(url)) return url;
+<<<<<<< tempo
   const { protocol, pathname, search, hash } = url.value;
   try {
     // `.` keeps a pathname starting with `//` from replacing the host, as in `toURL`.
@@ -53,5 +62,13 @@ export const requestUrl = (request: HttpServerRequest.HttpServerRequest): Option
       ? request.modify({ protocol: "https" })
       : request,
   );
+>>>>>>> upstream
+=======
+  const forwarded = URL.parse(`${url.value.protocol}//${forwardedHost}`);
+  if (forwarded) {
+    url.value.hostname = forwarded.hostname;
+    url.value.port = forwarded.port;
+  }
+  return url;
 >>>>>>> upstream
 };
