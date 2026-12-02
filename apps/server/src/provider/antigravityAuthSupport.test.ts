@@ -197,7 +197,9 @@ describe("Antigravity process environment", () => {
     expect(perRun.env?.TEMP).toBe(`${windowsProfile.tempDirectory}\\run-1`);
     expect(perRun.env?.TMP).toBe(`${windowsProfile.tempDirectory}\\run-1`);
     expect(perRun.args).toContain("--app-data-dir");
-    expect(perRun.args?.[perRun.args.indexOf("--app-data-dir") + 1]).toBe("antigravity-acp-run-1");
+    // The sign-in one process stores must be where the next process looks for it.
+    expect(perRun.args).toEqual(shared.args);
+    expect(perRun.args?.[perRun.args.indexOf("--app-data-dir") + 1]).toBe("antigravity-acp");
   });
 
   it.effect("keeps accounts separate even when instance IDs differ only by case", () =>
