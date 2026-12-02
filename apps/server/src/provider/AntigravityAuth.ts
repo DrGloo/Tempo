@@ -22,6 +22,7 @@ import * as AcpErrors from "effect-acp/errors";
 import type * as AcpSessionRuntime from "@drgloo/provider-acp/server/AcpSessionRuntime";
 import {
   antigravityLoginResponse,
+  isAntigravitySignInRequiredError,
   parseAntigravityAuthorizationUrl,
   type AntigravityAuthorizationUrl,
 } from "./antigravityAuthSupport.ts";
@@ -48,6 +49,8 @@ const UNREACHABLE_MESSAGE =
 const TOKEN_EXCHANGE_NETWORK_ERROR = /token exchange failed due to network error/i;
 const PROXY_HINT_MESSAGE =
   "Antigravity could not reach Google to finish sign-in. If this machine needs a proxy, set HTTPS_PROXY in this provider's environment variables, then start sign-in again.";
+const SIGN_IN_NOT_KEPT_MESSAGE =
+  "Google accepted the code, but Antigravity did not keep the sign-in. Start sign-in again.";
 const FORWARDING_FAILED_MESSAGE = "Could not deliver the sign-in response. Start sign-in again.";
 const LOGIN_CODE_FIELD = "code";
 const isSetupError = Schema.is(ProviderSetupError);
@@ -141,9 +144,17 @@ function visibleSnapshot(snapshot: AuthSnapshot, ownerSessionId: string): Provid
   };
 }
 
-function safeAuthFailure(cause: Cause.Cause<unknown>, usesBrowser: boolean): string {
+function safeAuthFailure(
+  cause: Cause.Cause<unknown>,
+  usesBrowser: boolean,
+  codeSent: boolean,
+): string {
   const error = Cause.findErrorOption(cause);
   if (Option.isSome(error)) {
+    // The code login finished, yet the process that followed found no sign-in.
+    if (codeSent && isAntigravitySignInRequiredError(error.value)) {
+      return SIGN_IN_NOT_KEPT_MESSAGE;
+    }
     if (isSetupError(error.value)) {
       return error.value.detail;
     }
@@ -292,7 +303,7 @@ export const makeAntigravityAuth = Effect.fn("makeAntigravityAuth")(function* <
             ? usesBrowser
               ? "Signed in with Google."
               : "Connected to Antigravity."
-            : safeAuthFailure(result.cause, usesBrowser),
+            : safeAuthFailure(result.cause, usesBrowser, flow.codeLogin && flow.callbackSent),
         });
       }),
     );
