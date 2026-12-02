@@ -27,6 +27,7 @@ import {
 export const ANTIGRAVITY_AUTH_STDOUT_PREFIX =
   "Open the following link to authenticate the ACP server: ";
 export const ANTIGRAVITY_AUTH_BROWSER_MARKER = "__TEMPO_ANTIGRAVITY_AUTH_URL__";
+export const ANTIGRAVITY_APP_DATA_DIR = "antigravity-acp";
 export const ANTIGRAVITY_SIGN_IN_REQUIRED_MESSAGE =
   "Sign in to Antigravity in Settings before you continue.";
 
@@ -575,12 +576,6 @@ export function buildAntigravityAcpSpawnInput(input: {
   readonly auth?: AntigravityAuthConfig;
   readonly runtimeTempDirectory?: string;
 }): AcpSessionRuntime.AcpSpawnInput {
-  // A shared app-data dir lets a second thread "resume" the first's live conversation.
-  // Per-run temp folders already isolate TEMP/TMP; reuse that uniqueness here.
-  const appDataDir =
-    input.runtimeTempDirectory === undefined
-      ? "antigravity-acp"
-      : `antigravity-acp-${input.runtimeTempDirectory.split(/[/\\]/).at(-1) ?? "run"}`;
   return {
     command: input.installation.executablePath,
     args: [
@@ -588,8 +583,9 @@ export function buildAntigravityAcpSpawnInput(input: {
       "--gemini-dir",
       input.profile.geminiHome,
       "--app-data-dir",
-      // The CLI joins this beneath gemini-dir, including when the value is absolute.
-      appDataDir,
+      // The CLI joins this beneath gemini-dir, including when the value is absolute. Every process
+      // shares it: the Google sign-in `--login` stores there is the one the next process reads.
+      ANTIGRAVITY_APP_DATA_DIR,
     ],
     cwd: input.cwd,
     env: antigravityEnvironment(

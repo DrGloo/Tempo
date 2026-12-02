@@ -355,13 +355,12 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
           h.second.executablePath,
         ]);
         for (const launch of agentLaunches) {
-          const runId = launch.tempDirectory?.split(/[/\\]/).at(-1);
           expect(launch.args).toEqual([
             "acp",
             "--gemini-dir",
             h.profileDirectory,
             "--app-data-dir",
-            `antigravity-acp-${runId}`,
+            "antigravity-acp",
           ]);
           expect(launch.profileDirectory).toBe(h.profileDirectory);
           expect(launch.forceFileStorage).toBe("1");
@@ -456,13 +455,12 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
             runtimePolicy: cliPolicy,
           });
           const cliLaunch = h.launches.at(-1);
-          const cliRunId = cliLaunch?.tempDirectory?.split(/[/\\]/).at(-1);
           expect(cliLaunch?.args).toEqual([
             "acp",
             "--gemini-dir",
             h.profileDirectory,
             "--app-data-dir",
-            `antigravity-acp-${cliRunId}`,
+            "antigravity-acp",
           ]);
           expect(
             (yield* h.readRequests)
@@ -724,6 +722,15 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
           yield* fs.makeDirectory(orphan, { recursive: true });
           yield* fs.writeFileString(path.join(orphan, "payload.bin"), "stale");
         }
+        const sharedToken = path.join(
+          directories.profile,
+          "antigravity-acp",
+          "antigravity-oauth-token",
+        );
+        const strayAppData = path.join(directories.profile, "antigravity-acp-run-AbC123");
+        yield* fs.writeFileString(sharedToken, "kept");
+        yield* fs.makeDirectory(strayAppData);
+        yield* fs.writeFileString(path.join(strayAppData, "antigravity-oauth-token"), "stray");
         yield* AntigravityDriver.create({
           instanceId,
           displayName: "Sweep",
@@ -742,6 +749,8 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
         );
         expect(yield* fs.exists(directories.runtimeTemp)).toBe(false);
         expect(yield* fs.exists(legacyRoot)).toBe(false);
+        expect(yield* fs.exists(strayAppData)).toBe(false);
+        expect(yield* fs.readFileString(sharedToken)).toBe("kept");
       }),
   );
 });
