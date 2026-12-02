@@ -150,6 +150,6 @@ Read the matching doc before changing code in that area; code review enforces th
 - Inferred types over annotations. `any` is the enemy.
 - Default to no comment. Write one only for a constraint, external quirk, or invariant the code can't show (1–4 lines max; `tempo/no-low-value-comments` enforces this).
 - React effects are only for synchronizing with external systems. Derive in render and act in handlers; any remaining effect states its reason via `// oxlint-disable-next-line tempo/no-unreasoned-state-sync -- <why>`.
-- No continuously repainting animations; they peg the GPU on high-refresh displays. Exception: an animated theme background, which is opt-in, off by default, and pauses when Tempo is not the window in use.
+- No continuously repainting animations; they peg the GPU on high-refresh displays. Exception: an animated theme background, which is opt-in, off by default, and pauses when Tempo is hidden or minimized (or when unfocused if the user enables Pause when unfocused).
 - Security matters, but do not over-index on dev-mode or maintainer-only features. Read [SECURITY.md](SECURITY.md) before auditing or triaging reports.
 - If a rule here fights the task in front of you, say so loudly and get a human sign-off before breaking it.

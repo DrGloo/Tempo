@@ -2,7 +2,9 @@ import { useGT } from "gt-react-native";
 import { useEffect } from "react";
 import { AccessibilityInfo, Platform, Pressable, View } from "react-native";
 
+import { useAppearancePreferences } from "../../features/settings/appearance/AppearancePreferencesProvider";
 import { cn } from "../../lib/cn";
+import { themeColorWithAlpha } from "../../lib/mobileTheme";
 import { AppText } from "./AppText";
 import { SymbolView, type AppSymbolName } from "./AppSymbol";
 import { GlassSurface } from "./GlassSurface";
@@ -17,6 +19,7 @@ export function Notice(props: {
   readonly dismissLabel?: string;
 }) {
   const gt = useGT();
+  const { themeVariables } = useAppearancePreferences();
   const danger = props.tone === "danger";
   // oxlint-disable-next-line tempo/no-unreasoned-state-sync -- announces the message to VoiceOver through AccessibilityInfo
   useEffect(() => {
@@ -68,18 +71,24 @@ export function Notice(props: {
       ) : null}
     </View>
   );
-  if (props.floating && Platform.OS === "ios")
+  if (props.floating) {
+    const dangerColor = themeVariables["--color-danger"];
     return (
-      <GlassSurface className="p-4" style={{ borderRadius: 20 }}>
+      <GlassSurface
+        className="p-4"
+        style={{ borderRadius: 20 }}
+        tintColor={danger ? dangerColor : undefined}
+        fallbackColor={danger ? themeColorWithAlpha(dangerColor, 0.9) : undefined}
+      >
         {content}
       </GlassSurface>
     );
+  }
   return (
     <View
       className={cn(
         "rounded-2xl border px-3.5 py-3",
         danger ? "border-danger-border bg-danger" : "border-border bg-card",
-        props.floating && "p-4",
       )}
     >
       {content}

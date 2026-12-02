@@ -20,9 +20,9 @@ describe("wallpaperSurface", () => {
     expect(wallpaperBubbleColor(true, "#224466")).toBe("rgba(34, 68, 102, 0.82)");
   });
 
-  it("keeps a readability floor at dim 0 and reaches 0.8 at dim 80", () => {
-    expect(wallpaperScrimOpacity(0)).toBeCloseTo(0.4);
-    expect(wallpaperScrimOpacity(80)).toBeCloseTo(0.8);
-    expect(wallpaperScrimOpacity(40)).toBeCloseTo(0.6);
+  it("keeps a readability floor at dim 0 and reaches 0.75 at dim 80", () => {
+    expect(wallpaperScrimOpacity(0)).toBeCloseTo(0.15);
+    expect(wallpaperScrimOpacity(80)).toBeCloseTo(0.75);
+    expect(wallpaperScrimOpacity(40)).toBeCloseTo(0.45);
   });
 });

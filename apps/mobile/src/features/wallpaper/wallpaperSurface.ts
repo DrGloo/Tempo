@@ -23,5 +23,5 @@ export function wallpaperBubbleColor(wallpaperActive: boolean, color: string): s
 /** Scrim opacity over the wallpaper: a readability floor plus Wallpaper dim. */
 export function wallpaperScrimOpacity(dim: number): number {
   const clamped = Math.min(80, Math.max(0, dim));
-  return 0.4 + (clamped / 80) * 0.4;
+  return 0.15 + (clamped / 80) * 0.6;
 }

@@ -115,6 +115,12 @@ describe("searchSettings", () => {
     ]);
     expect(searchSettings("motion").map((item) => item.id)).toContain("animate-backgrounds");
     expect(searchSettings("gif").map((item) => item.id)).toContain("animate-backgrounds");
+    expect(searchSettings("pause when unfocused").map((item) => item.id)).toEqual([
+      "background-pause-on-blur",
+    ]);
+    expect(searchSettings("unfocused").map((item) => item.id)).toContain(
+      "background-pause-on-blur",
+    );
     expect(searchSettings("blur").map((item) => item.id)).toContain("setting-background-blur");
     expect(searchSettings("dim").map((item) => item.id)).toContain("setting-background-dim");
     expect(searchSettings("playback speed").map((item) => item.id)).toContain(

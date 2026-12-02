@@ -16,6 +16,7 @@ import { withUniwind } from "uniwind";
 
 import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
 import { AppText } from "../../components/ui/AppText";
+import { GlassSurface } from "../../components/ui/GlassSurface";
 import { deriveSharedTopBand } from "../../lib/reserved-regions";
 import { isDarkThemeColor, themeColorWithAlpha } from "../../lib/mobileTheme";
 import { useBarInset } from "../../components/ui/useBarInset";
@@ -377,14 +378,15 @@ function Glass(props: {
     );
   }
   return (
-    <View
+    <GlassSurface
+      chrome="none"
+      colorScheme={props.ink === "light" ? "dark" : "light"}
       className={props.className}
-      style={{
-        backgroundColor: props.ink === "light" ? "rgba(255,255,255,0.12)" : "rgba(0,0,0,0.06)",
-      }}
+      fallbackColor={props.ink === "light" ? "rgba(255,255,255,0.18)" : "rgba(0,0,0,0.12)"}
+      style={{ borderRadius: 999 }}
     >
       {props.children}
-    </View>
+    </GlassSurface>
   );
 }
 
