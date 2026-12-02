@@ -141,17 +141,19 @@ conversation. Lower **Glass opacity** or **Background blur** in **Settings → A
 more of it through.
 
 **Gallery:** in the theme editor or on a published theme's card, open **Gallery** to pick a built-in
-loop. Thumbnails stay still there; the loop plays only after you save and turn animation on.
+loop. Cards show a still poster at rest; hover or focus a card to preview the loop. The theme's
+animation starts after you save and turn animation on.
 
 Animated images and videos stay still until you turn on **Animate backgrounds** in
 **Settings → Appearance** (off by default, saved separately on each device). Playback pauses when
-the operating system asks for reduced motion, when Tempo is hidden, or when another window has
-focus—even if the switch is on. A background you already set does not start moving until you turn
-the switch on. When you pick an animated background while the switch is off, Tempo offers to turn
-it on.
+the operating system asks for reduced motion, or when Tempo is hidden or minimized—even if the
+switch is on. Turn on **Pause when unfocused** if you also want playback to pause when another
+window has focus. A background you already set does not start moving until you turn the switch on.
+When you pick an animated background while the switch is off, Tempo offers to turn it on.
 
 The same **Background** section also has:
 
+- **Pause when unfocused** — optional pause when another window has focus (off by default)
 - **Still image motion** — optional slow drift for a static image while Animate backgrounds is on
 - **Background blur** — how strongly surfaces blur the wallpaper (lower values let motion show through)
 - **Background dim** — tint toward the theme background color for readability
