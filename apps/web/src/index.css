@@ -772,11 +772,19 @@ html[data-theme-background] {
   --theme-background-backdrop: blur(calc(var(--glass-blur) * 2)) saturate(var(--glass-saturation))
     brightness(1.2) contrast(0.7);
   background-color: transparent !important;
-  background-image: var(--theme-background-image);
-  background-position: center;
-  background-size: cover;
-  background-repeat: no-repeat;
-  background-attachment: fixed;
+}
+/* The image has its own layer. As the root background, Chromium stops advancing an animated
+   image once backdrop-filter surfaces cover the viewport, then skips frames on unrelated repaints. */
+html[data-theme-background] body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  /* The body's own grain now paints under the image, so it is repeated on top here. */
+  background:
+    var(--surface-grain) 0 0 / var(--surface-grain-size) repeat,
+    var(--theme-background-image) center / cover no-repeat;
 }
 html.dark[data-theme-background] {
   --theme-background-backdrop: blur(calc(var(--glass-blur) * 2)) saturate(var(--glass-saturation))
@@ -784,8 +792,6 @@ html.dark[data-theme-background] {
 }
 html[data-theme-background] body {
   background-color: transparent !important;
-  /* Keep grain; do not let the body fill hide the html wallpaper. */
-  background-image: var(--surface-grain);
 }
 html[data-theme-background] [data-slot="sidebar-inner"],
 html[data-theme-background] [data-slot="sidebar"][data-mobile="true"],
