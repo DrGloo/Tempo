@@ -81,7 +81,10 @@ catalog and adapter semantics with synthetic model names so adding a model never
 config in tests.
 
 A model's `tier` (`frontier`, `standard`, `fast`) comes only from the manifest. Never infer it from a
-model's name; a model without a manifest tier is unknown, and Auto treats it that way.
+model's name; a model without a manifest tier is unknown, and Auto treats it that way. The one
+exception is OpenCode, which reports no tiers: a model whose id (after the last `/`) is exactly a
+rated manifest slug or alias inherits that tier ([`inheritedModelTiers.ts`](../../apps/server/src/provider/inheritedModelTiers.ts)),
+applied where the registry classifies snapshots. Never widen it to prefix or family matching.
 
 ## Auto routing
 

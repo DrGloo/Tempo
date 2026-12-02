@@ -130,7 +130,7 @@ function renumberPositions<Row extends HistoryRow>(items: ReadonlyArray<Row>): R
   return items.map((row, position) => (row.position === position ? row : { ...row, position }));
 }
 
-function encodeCursorPayload(payload: ThreadHistoryCursorPayload): string {
+function encodeGrokBuildPayload(payload: ThreadHistoryCursorPayload): string {
   return Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
 }
 
@@ -141,7 +141,7 @@ export function encodeThreadHistoryCursor(input: {
   readonly position: number;
   readonly inclusive?: boolean;
 }): string {
-  return encodeCursorPayload({
+  return encodeGrokBuildPayload({
     v: 1,
     seq: input.snapshotSequence,
     st: String(input.sourceThreadId),

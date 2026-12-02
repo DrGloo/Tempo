@@ -12,10 +12,10 @@ interface SessionEvent {
   readonly data?: Record<string, unknown>;
 }
 
-function makeRouting() {
+const makeRouting = Effect.fnUntraced(function* () {
   const routing = makeCopilotSubagentRouting();
   let deliver: ((event: SessionEvent) => Effect.Effect<void>) | undefined;
-  routing.registerExtensions({
+  yield* routing.registerExtensions({
     runtime: {
       handleExtNotification: (_method: string, _schema: unknown, handler: typeof deliver) => {
         deliver = handler;
@@ -29,7 +29,7 @@ function makeRouting() {
     send: (event: SessionEvent) =>
       deliver === undefined ? Effect.die("no deliver handler") : deliver(event),
   };
-}
+});
 
 const toolUpdate = (agentId: string): AcpSchema.SessionNotification => ({
   sessionId: "session-1",
@@ -47,7 +47,7 @@ it.effect(
   "routes a subagent's updates to its task from the turn_start that names the parent tool call",
   () =>
     Effect.gen(function* () {
-      const { routing, send } = makeRouting();
+      const { routing, send } = yield* makeRouting();
       yield* send({
         sessionId: "session-1",
         type: "assistant.turn_start",
@@ -64,7 +64,7 @@ it.effect(
 
 it.effect("leaves updates on the parent session when no event names the agent's task", () =>
   Effect.gen(function* () {
-    const { routing, send } = makeRouting();
+    const { routing, send } = yield* makeRouting();
     yield* send({
       sessionId: "session-1",
       type: "assistant.turn_start",

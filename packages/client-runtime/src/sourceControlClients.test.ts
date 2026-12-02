@@ -318,10 +318,7 @@ describe("sourceControlClients repository keys", () => {
   it.each([
     ["git@github.com:DrGloo/Tempo.git", "github.com/drgloo/tempo"],
     ["ssh://git@gitlab.company.com:2222/team/project.git", "gitlab.company.com/team/project"],
-    [
-      "git@ssh.dev.azure.com:v3/DrGloo/Platform/Tempo",
-      "dev.azure.com/drgloo/platform/_git/tempo",
-    ],
+    ["git@ssh.dev.azure.com:v3/DrGloo/Platform/Tempo", "dev.azure.com/drgloo/platform/_git/tempo"],
     [
       "DrGloo@vs-ssh.visualstudio.com:v3/DrGloo/Platform/Tempo",
       "drgloo.visualstudio.com/platform/_git/tempo",

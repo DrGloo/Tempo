@@ -16,10 +16,10 @@
     "typecheck": "effect-tsgo tsrs --noEmit"
   },
   "dependencies": {
-    "@effect/platform-node": "catalog:",
     "@drgloo/contracts": "workspace:*",
     "@drgloo/shared": "workspace:*",
     "@drgloo/source-control-core": "workspace:*",
+    "@effect/platform-node": "catalog:",
     "effect": "catalog:"
   },
   "devDependencies": {

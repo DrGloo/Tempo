@@ -95,7 +95,9 @@ function layer(input: {
     Layer.provide(
       ServerConfig.layerTest(
         process.cwd(),
-        input.fileSystem ? "/tmp/tempo-source-control-repos" : { prefix: "tempo-source-control-repos-" },
+        input.fileSystem
+          ? "/tmp/tempo-source-control-repos"
+          : { prefix: "tempo-source-control-repos-" },
       ),
     ),
   );

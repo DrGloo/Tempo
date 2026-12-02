@@ -321,7 +321,7 @@ const linkAntigravityUserConfig = Effect.fn("linkAntigravityUserConfig")(functio
                   ? () => NodeFSP.unlink(link)
                   : null;
               return clear === null
-                ? Effect.fail(error)
+                ? Effect.fail(new AntigravitySkillLinkError({ link, cause: error }))
                 : Effect.tryPromise({
                     try: clear,
                     catch: (cause) => new AntigravitySkillLinkError({ link, cause }),

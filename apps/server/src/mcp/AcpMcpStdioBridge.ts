@@ -369,7 +369,9 @@ export async function runAcpMcpCliFastPath(
   const endpoint = process.env.TEMPO_ACP_MCP_ENDPOINT;
   const authorization = process.env.TEMPO_ACP_MCP_AUTHORIZATION;
   if (endpoint === undefined || authorization === undefined) {
-    process.stderr.write(`${command} requires TEMPO_ACP_MCP_ENDPOINT and TEMPO_ACP_MCP_AUTHORIZATION.\n`);
+    process.stderr.write(
+      `${command} requires TEMPO_ACP_MCP_ENDPOINT and TEMPO_ACP_MCP_AUTHORIZATION.\n`,
+    );
     process.exitCode = 2;
     return;
   }

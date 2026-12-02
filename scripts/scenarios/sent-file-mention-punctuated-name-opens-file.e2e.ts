@@ -20,7 +20,9 @@ test(
         return null;
       });
 
-    const project = await tempo.project("demo", { [FILE]: "static void Main() {}\nProgram body\n" });
+    const project = await tempo.project("demo", {
+      [FILE]: "static void Main() {}\nProgram body\n",
+    });
     const thread = await tempo.thread({ project, title: "Mention", messages: ["Show me around"] });
     await tempo.open(thread);
 

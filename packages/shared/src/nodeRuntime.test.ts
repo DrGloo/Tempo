@@ -33,7 +33,11 @@ describe("Self invocation", () => {
       const invocation = yield* resolveSelfInvocation().pipe(
         Effect.provideService(HostProcess.ExecutablePath, "/packaged/tempo"),
         Effect.provideService(HostProcess.IsExecutable, true),
-        Effect.provideService(HostProcess.Arguments, ["/packaged/tempo", "/packaged/tempo", "serve"]),
+        Effect.provideService(HostProcess.Arguments, [
+          "/packaged/tempo",
+          "/packaged/tempo",
+          "serve",
+        ]),
       );
       expect(invocation).toEqual({ command: "/packaged/tempo", entrypoint: undefined });
       expect(selfInvocationArgs(invocation, ["acp-mcp-bridge"])).toEqual(["acp-mcp-bridge"]);
