@@ -26,7 +26,7 @@ import type {
 } from "@drgloo/contracts";
 import * as HostProcess from "@drgloo/shared/HostProcess";
 import { isExplicitRelativePath, isNetworkPath, isWindowsAbsolutePath } from "@drgloo/shared/path";
-import { normalizeSearchQuery } from "@drgloo/shared/searchRanking";
+import { normalizeSearchQuery, PATH_QUERY_PREFIX_PATTERN } from "@drgloo/shared/searchRanking";
 
 import { expandHomePath } from "@drgloo/provider-core/server/pathExpansion";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
@@ -319,7 +319,7 @@ export const make = Effect.gen(function* () {
     function* (input) {
       const normalizedCwd = yield* normalizeWorkspaceRoot(input.cwd);
       const normalizedQuery = normalizeSearchQuery(input.query, {
-        trimLeadingPattern: /^[@./]+/,
+        trimLeadingPattern: PATH_QUERY_PREFIX_PATTERN,
       });
       const indexKey = WorkspaceSearchIndex.workspaceSearchIndexKey(normalizedCwd, "paths");
       markSearched(indexKey, yield* Clock.currentTimeMillis);
