@@ -2,6 +2,7 @@ import { GlassView, isGlassEffectAPIAvailable } from "expo-glass-effect";
 import type { ReactNode, Ref } from "react";
 import {
   Platform,
+  StyleSheet,
   View,
   type ColorValue,
   type ViewInstance,
@@ -28,9 +29,33 @@ interface GlassSurfaceProps extends ViewProps {
   // null leaves UIKit's material untinted instead of applying the theme tint.
   readonly tintColor?: ColorValue | null;
   readonly tintColorClassName?: string;
-  readonly chrome?: "default" | "none";
+  readonly chrome?: "default" | "subtle" | "none";
+  readonly colorScheme?: "light" | "dark";
+  readonly isInteractive?: boolean;
   readonly fallbackColor?: ColorValue;
   readonly fallbackClassName?: string;
+}
+
+function glassElevation(isDarkMode: boolean): ViewStyle {
+  if (Platform.OS === "android") {
+    return { elevation: 10 };
+  }
+  return {
+    boxShadow: [
+      {
+        offsetX: 0,
+        offsetY: isDarkMode ? 12 : 10,
+        blurRadius: isDarkMode ? 28 : 22,
+        color: isDarkMode ? "rgba(0, 0, 0, 0.42)" : "rgba(0, 0, 0, 0.14)",
+      },
+      {
+        offsetX: 0,
+        offsetY: 2,
+        blurRadius: 6,
+        color: isDarkMode ? "rgba(0, 0, 0, 0.28)" : "rgba(0, 0, 0, 0.06)",
+      },
+    ],
+  };
 }
 
 export function GlassSurface({
@@ -38,6 +63,8 @@ export function GlassSurface({
   children,
   glassEffectStyle = "regular",
   chrome = "default",
+  colorScheme,
+  isInteractive,
   tintColor,
   tintColorClassName,
   fallbackColor,
@@ -47,56 +74,80 @@ export function GlassSurface({
   ...props
 }: GlassSurfaceProps) {
   const { themeAppearance } = useAppearancePreferences();
-  const isDarkMode = themeAppearance === "dark";
+  const resolvedScheme = colorScheme ?? (themeAppearance === "dark" ? "dark" : "light");
+  const isDarkMode = resolvedScheme === "dark";
   const supportsGlass = Platform.OS === "ios" && isGlassEffectAPIAvailable();
-  const hasShadow = chrome !== "none" && Platform.OS !== "android";
-  const surfaceStyle: ViewStyle = {
-    borderRadius: MOBILE_SHAPE.glass,
-    overflow: "hidden",
-    shadowColor: hasShadow ? "#000000" : "transparent",
-    shadowOpacity: hasShadow ? (isDarkMode ? 0.22 : 0.08) : 0,
-    shadowRadius: hasShadow ? 28 : 0,
-    shadowOffset: { width: 0, height: hasShadow ? 14 : 0 },
-    elevation: hasShadow ? 12 : 0,
-  };
+  const hasBorder = chrome !== "none";
+  const hasElevatedShadow = chrome === "default";
+  const flatStyle = StyleSheet.flatten(style);
+  const borderRadius =
+    typeof flatStyle?.borderRadius === "number" ? flatStyle.borderRadius : MOBILE_SHAPE.glass;
 
   if (supportsGlass) {
+    const glassStyle: ViewStyle = {
+      borderRadius: MOBILE_SHAPE.glass,
+      overflow: "hidden",
+      ...(hasElevatedShadow ? glassElevation(isDarkMode) : null),
+    };
     return (
       <ThemedGlassView
         {...props}
         ref={ref}
         className={cn(
-          chrome === "none"
-            ? "border-0 border-transparent bg-transparent"
-            : "border border-border bg-glass-surface",
+          hasBorder
+            ? "border border-border bg-glass-surface"
+            : "border-0 border-transparent bg-transparent",
           className,
         )}
         glassEffectStyle={glassEffectStyle}
+        isInteractive={isInteractive}
         tintColor={tintColor == null ? undefined : String(tintColor)}
         tintColorClassName={
           tintColorClassName ?? (tintColor === undefined ? "accent-glass-tint" : undefined)
         }
-        colorScheme={isDarkMode ? "dark" : "light"}
-        style={[surfaceStyle, style]}
+        colorScheme={resolvedScheme}
+        style={[glassStyle, style]}
       >
         {children}
       </ThemedGlassView>
     );
   }
 
+  const fallbackBorderColor = isDarkMode ? "rgba(255, 255, 255, 0.2)" : "rgba(0, 0, 0, 0.1)";
+  const outerStyle: ViewStyle = {
+    borderRadius: MOBILE_SHAPE.glass,
+    overflow: hasElevatedShadow && Platform.OS === "ios" ? "visible" : "hidden",
+    ...(hasElevatedShadow ? glassElevation(isDarkMode) : null),
+    elevation: hasElevatedShadow && Platform.OS === "android" ? 10 : 0,
+  };
+
   return (
     <View
       {...props}
       ref={ref}
-      className={cn(
-        chrome === "none" ? "border-0 border-transparent" : "border border-border",
-        fallbackClassName,
-        className,
-      )}
-      style={[surfaceStyle, style]}
+      className={cn("border-0 border-transparent", fallbackClassName, className)}
+      style={[outerStyle, style]}
     >
-      <GlassBackdrop fallbackColor={fallbackColor} />
+      <View
+        pointerEvents="none"
+        style={[StyleSheet.absoluteFill, { borderRadius, overflow: "hidden" }]}
+      >
+        <GlassBackdrop fallbackColor={fallbackColor} colorScheme={resolvedScheme} />
+      </View>
       {children}
+      {hasBorder ? (
+        <View
+          pointerEvents="none"
+          style={[
+            StyleSheet.absoluteFill,
+            {
+              borderRadius,
+              borderWidth: StyleSheet.hairlineWidth,
+              borderColor: fallbackBorderColor,
+            },
+          ]}
+        />
+      ) : null}
     </View>
   );
 }

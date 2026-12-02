@@ -110,6 +110,7 @@ export function ThreadWorkflowGroup(props: {
               return (
                 <Chip
                   key={item.key}
+                  glass
                   icon={RAIL_ICON[item.tone]}
                   label={count ? `${count} ${item.title}` : item.title}
                   selected={item.key === selected}

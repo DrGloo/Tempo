@@ -632,7 +632,7 @@ describe("ThemeEditorPanel background image", () => {
     expect(poster!.type).toBe("image/png");
   });
 
-  it("accepts an MP4 and shows the poster as the thumbnail", async () => {
+  it("accepts an MP4 and shows a live looping thumbnail while Animate backgrounds is on", async () => {
     __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, animateBackgrounds: true });
     await using view = await renderEditor();
     const response = await fetch(THEME_BACKGROUND_LOOPS[0]!.fileUrl);
@@ -641,6 +641,13 @@ describe("ThemeEditorPanel background image", () => {
     await view.upload(mp4);
     await expect.poll(thumbnailUrl).toMatch(/^blob:/);
     expect((await (await fetch(thumbnailUrl()!)).blob()).type).toBe("image/png");
+    const thumbnailVideo = () =>
+      document.querySelector<HTMLVideoElement>(
+        "[data-theme-editor-panel] [data-theme-background-thumbnail] video",
+      );
+    await expect.poll(() => thumbnailVideo()?.src ?? null).toMatch(/^blob:/);
+    expect(thumbnailVideo()?.muted).toBe(true);
+    expect(thumbnailVideo()?.loop).toBe(true);
   });
 
   it("refuses an oversize video with the 64 MB message", async () => {
@@ -666,10 +673,12 @@ describe("ThemeEditorPanel background image", () => {
     for (const loop of THEME_BACKGROUND_LOOPS) {
       const item = gallery.querySelector(`[data-theme-background-gallery-item="${loop.id}"]`)!;
       expect(item).toBeTruthy();
-      expect(item.querySelector("video")).toBeNull();
       const poster = item.querySelector<HTMLElement>("[style*='background-image']");
       expect(poster?.style.backgroundImage).toContain(loop.posterUrl);
     }
+    // Dialog focus can mount one preview; blur so resting cards stay poster-only.
+    (document.activeElement as HTMLElement | null)?.blur();
+    await expect.poll(() => gallery.querySelectorAll("video").length).toBe(0);
     await userEvent.click(
       gallery.querySelector(
         `[data-theme-background-gallery-item="${THEME_BACKGROUND_LOOPS[0]!.id}"]`,
@@ -678,6 +687,35 @@ describe("ThemeEditorPanel background image", () => {
     await expect.poll(thumbnailUrl).toMatch(/^blob:/);
     expect(document.querySelector("[data-theme-background-animation-offer]")).toBeNull();
     await view.screen.unmount();
+  });
+
+  it("previews one gallery loop video on hover and unmounts it on leave", async () => {
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, animateBackgrounds: true });
+    await using _view = await renderEditor();
+    await page.getByRole("button", { name: "Gallery" }).click();
+    const gallery = document.querySelector<HTMLElement>("[data-theme-background-gallery]")!;
+    await expect.element(gallery).toBeVisible();
+    (document.activeElement as HTMLElement | null)?.blur();
+    await expect.poll(() => gallery.querySelectorAll("video").length).toBe(0);
+    const first = gallery.querySelector<HTMLElement>(
+      `[data-theme-background-gallery-item="${THEME_BACKGROUND_LOOPS[0]!.id}"]`,
+    )!;
+    const second = gallery.querySelector<HTMLElement>(
+      `[data-theme-background-gallery-item="${THEME_BACKGROUND_LOOPS[1]!.id}"]`,
+    )!;
+    await userEvent.hover(first);
+    await expect
+      .poll(() => first.querySelector("video")?.getAttribute("src") ?? null)
+      .toBe(THEME_BACKGROUND_LOOPS[0]!.fileUrl);
+    expect(gallery.querySelectorAll("video")).toHaveLength(1);
+    await userEvent.unhover(first);
+    await expect.poll(() => first.querySelector("video")).toBeNull();
+    await userEvent.hover(second);
+    await expect
+      .poll(() => second.querySelector("video")?.getAttribute("src") ?? null)
+      .toBe(THEME_BACKGROUND_LOOPS[1]!.fileUrl);
+    expect(first.querySelector("video")).toBeNull();
+    expect(gallery.querySelectorAll("video")).toHaveLength(1);
   });
 
   it("offers Turn on when a gallery loop is picked while Animate backgrounds is off", async () => {
@@ -693,6 +731,9 @@ describe("ThemeEditorPanel background image", () => {
     await expect
       .element(page.getByText("Stays still until Animate backgrounds is on."))
       .toBeVisible();
+    expect(
+      document.querySelector("[data-theme-editor-panel] [data-theme-background-thumbnail] video"),
+    ).toBeNull();
     await page.getByRole("button", { name: "Turn on" }).click();
     await expect
       .poll(() => document.querySelector("[data-theme-background-animation-offer]"))

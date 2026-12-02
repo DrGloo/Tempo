@@ -143,7 +143,7 @@ export const DEFAULT_SNOOZE_PRESETS: ReadonlyArray<SnoozePresetSetting> = [
   { kind: "at", day: "monday", time: "09:00" },
 ];
 
-export const MIN_GLASS_OPACITY = 40;
+export const MIN_GLASS_OPACITY = 25;
 export const MAX_GLASS_OPACITY = 100;
 export const GlassOpacity = Schema.Int.check(
   Schema.isBetween({
@@ -163,7 +163,7 @@ export const BackgroundBlur = Schema.Int.check(
   }),
 );
 export type BackgroundBlur = typeof BackgroundBlur.Type;
-const DEFAULT_BACKGROUND_BLUR: BackgroundBlur = 100;
+const DEFAULT_BACKGROUND_BLUR: BackgroundBlur = 25;
 
 export const MIN_BACKGROUND_DIM = 0;
 export const MAX_BACKGROUND_DIM = 80;
@@ -174,7 +174,7 @@ export const BackgroundDim = Schema.Int.check(
   }),
 );
 export type BackgroundDim = typeof BackgroundDim.Type;
-const DEFAULT_BACKGROUND_DIM: BackgroundDim = 0;
+const DEFAULT_BACKGROUND_DIM: BackgroundDim = 15;
 
 export const BackgroundPlaybackSpeed = Schema.Literals([0.5, 0.75, 1]);
 export type BackgroundPlaybackSpeed = typeof BackgroundPlaybackSpeed.Type;
@@ -533,6 +533,7 @@ export const ClientSettingsSchema = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_GLASS_OPACITY)),
   ),
   animateBackgrounds: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  backgroundPauseOnBlur: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   backgroundBlur: BackgroundBlur.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_BACKGROUND_BLUR)),
   ),
@@ -2196,6 +2197,7 @@ export const ClientSettingsPatch = Schema.Struct({
   environmentIdentificationMode: Schema.optionalKey(EnvironmentIdentificationMode),
   glassOpacity: Schema.optionalKey(GlassOpacity),
   animateBackgrounds: Schema.optionalKey(Schema.Boolean),
+  backgroundPauseOnBlur: Schema.optionalKey(Schema.Boolean),
   backgroundBlur: Schema.optionalKey(BackgroundBlur),
   backgroundDim: Schema.optionalKey(BackgroundDim),
   backgroundPlaybackSpeed: Schema.optionalKey(BackgroundPlaybackSpeed),
