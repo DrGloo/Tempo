@@ -272,9 +272,7 @@ it.effect("adds a fork remote with the protocol of the URL origin fetches from",
     git: {
       execute: () =>
         Effect.succeed(
-          gitOutput(
-            "https://bitbucket.org/drgloo/tempo.git\ngit@bitbucket.org:drgloo/tempo.git\n",
-          ),
+          gitOutput("https://bitbucket.org/drgloo/tempo.git\ngit@bitbucket.org:drgloo/tempo.git\n"),
         ),
     },
     response: (request) =>
