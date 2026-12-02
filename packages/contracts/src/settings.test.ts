@@ -552,17 +552,33 @@ describe("animate backgrounds", () => {
   });
 });
 
+describe("background pause on blur", () => {
+  it("defaults to off when the key is missing", () => {
+    expect(decodeClientSettings({}).backgroundPauseOnBlur).toBe(false);
+    expect(decodeClientSettingsPatch({})).not.toHaveProperty("backgroundPauseOnBlur");
+    expect(decodeClientSettings({ backgroundPauseOnBlur: true }).backgroundPauseOnBlur).toBe(true);
+    expect(decodeClientSettingsPatch({ backgroundPauseOnBlur: true })).toEqual({
+      backgroundPauseOnBlur: true,
+    });
+  });
+});
+
 describe("background display settings", () => {
-  it("defaults so missing keys reproduce the previous look", () => {
+  it("defaults so custom and animated backgrounds stay visible without washing out text", () => {
     const settings = decodeClientSettings({});
-    expect(settings.backgroundBlur).toBe(100);
-    expect(settings.backgroundDim).toBe(0);
+    expect(settings.backgroundBlur).toBe(25);
+    expect(settings.backgroundDim).toBe(15);
     expect(settings.backgroundPlaybackSpeed).toBe(1);
     expect(settings.backgroundStillMotion).toBe("none");
     expect(decodeClientSettingsPatch({})).not.toHaveProperty("backgroundBlur");
     expect(decodeClientSettingsPatch({})).not.toHaveProperty("backgroundDim");
     expect(decodeClientSettingsPatch({})).not.toHaveProperty("backgroundPlaybackSpeed");
     expect(decodeClientSettingsPatch({})).not.toHaveProperty("backgroundStillMotion");
+  });
+
+  it("accepts glass opacity down to the lowered minimum", () => {
+    expect(decodeClientSettings({ glassOpacity: 25 }).glassOpacity).toBe(25);
+    expect(() => decodeClientSettings({ glassOpacity: 24 })).toThrow();
   });
 });
 

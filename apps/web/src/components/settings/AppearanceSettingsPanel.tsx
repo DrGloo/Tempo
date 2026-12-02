@@ -579,7 +579,7 @@ export function AppearanceSettingsPanel() {
         <SettingsRow
           {...searchableSetting("animate-backgrounds")}
           description={gt(
-            "Play animated theme backgrounds when Tempo is the focused window. They stay still while this is off, and pause under reduced motion or when Tempo is hidden or unfocused.",
+            "Play animated theme backgrounds while this is on. They pause when Tempo is hidden or minimized, under reduced motion, and when unfocused if Pause when unfocused is on.",
           )}
           resetAction={
             settings.animateBackgrounds !== DEFAULT_UNIFIED_SETTINGS.animateBackgrounds ? (
@@ -600,6 +600,34 @@ export function AppearanceSettingsPanel() {
                 updateSettings({ animateBackgrounds: Boolean(checked) })
               }
               aria-label={gt("Animate backgrounds")}
+            />
+          }
+        />
+
+        <SettingsRow
+          {...searchableSetting("background-pause-on-blur")}
+          description={gt(
+            "Pause animated backgrounds when another window has focus. They still pause when Tempo is hidden or minimized, and under reduced motion.",
+          )}
+          resetAction={
+            settings.backgroundPauseOnBlur !== DEFAULT_UNIFIED_SETTINGS.backgroundPauseOnBlur ? (
+              <SettingResetButton
+                ariaLabel={gt("Reset pause when unfocused to default")}
+                onClick={() =>
+                  updateSettings({
+                    backgroundPauseOnBlur: DEFAULT_UNIFIED_SETTINGS.backgroundPauseOnBlur,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={settings.backgroundPauseOnBlur}
+              onCheckedChange={(checked) =>
+                updateSettings({ backgroundPauseOnBlur: Boolean(checked) })
+              }
+              aria-label={gt("Pause when unfocused")}
             />
           }
         />

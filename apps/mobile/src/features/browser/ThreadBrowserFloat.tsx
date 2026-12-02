@@ -8,6 +8,7 @@ import { Pressable, View } from "react-native";
 import Animated, { FadeIn, FadeOut, ReduceMotion } from "react-native-reanimated";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
+import { GlassSurface } from "../../components/ui/GlassSurface";
 import { useAppForeground } from "../../lib/appState";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { browserTabTitle } from "./browserTabs";
@@ -134,9 +135,17 @@ function FloatingBrowserPlayer(props: {
         accessibilityLabel={gt("Close floating preview")}
         hitSlop={8}
         onPress={props.onClose}
-        className="absolute right-1.5 top-1.5 size-6 items-center justify-center rounded-full bg-black/55"
+        className="absolute right-1.5 top-1.5"
       >
-        <SymbolView name="xmark" size={11} tintColor="#ffffff" type="monochrome" />
+        <GlassSurface
+          colorScheme="dark"
+          tintColor="rgba(0, 0, 0, 0.45)"
+          className="size-6 items-center justify-center"
+          style={{ borderRadius: 999 }}
+          fallbackColor="rgba(0, 0, 0, 0.55)"
+        >
+          <SymbolView name="xmark" size={11} tintColor="#ffffff" type="monochrome" />
+        </GlassSurface>
       </Pressable>
     </Animated.View>
   );

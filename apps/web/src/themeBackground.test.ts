@@ -44,6 +44,7 @@ import {
   getThemeBackgroundVideoElement,
   previewThemeBackground,
   setAnimateBackgrounds,
+  setBackgroundPauseOnBlur,
   setBackgroundPlaybackSpeed,
   setBackgroundStillMotion,
   startThemeBackground,
@@ -181,6 +182,7 @@ function setup(storage: Record<string, string> = {}) {
   const fetchBackground = vi.fn<() => Promise<unknown>>(offline);
   vi.stubGlobal("fetch", fetchBackground);
   setAnimateBackgrounds(false);
+  setBackgroundPauseOnBlur(false);
   const stop = startThemeBackground();
   return {
     properties,
@@ -208,6 +210,7 @@ function setup(storage: Record<string, string> = {}) {
       stop();
       applyThemeBackground(undefined);
       setAnimateBackgrounds(false);
+      setBackgroundPauseOnBlur(false);
       setBackgroundStillMotion("none");
       setBackgroundPlaybackSpeed(1);
       vi.unstubAllGlobals();
@@ -495,13 +498,20 @@ describe("theme backgrounds", () => {
 
       t.setFocused(false);
       await settleCrossfade();
+      expect(t.properties.get(BACKGROUND)).toBe('url("blob:file")');
+      expect(t.dataset.themeBackgroundAnimated).toBe("");
+      t.setFocused(true);
+
+      setBackgroundPauseOnBlur(true);
+      t.setFocused(false);
+      await settleCrossfade();
       expect(t.properties.get(BACKGROUND)).toBe('url("blob:still")');
       t.setFocused(true);
       await settleCrossfade();
       expect(t.properties.get(BACKGROUND)).toBe('url("blob:file")');
     });
 
-    it("keeps playing when focus is inside an iframe", async () => {
+    it("keeps playing when focus is inside an iframe while pause on blur is on", async () => {
       using t = withTheme("anim-iframe");
       using _urls = vi
         .spyOn(themeBackgroundStill, "themeBackgroundUrlsFromBlob")
@@ -509,6 +519,7 @@ describe("theme backgrounds", () => {
       await setCustomThemeBackground("anim-iframe", image);
       applyThemeBackground("anim-iframe");
       setAnimateBackgrounds(true);
+      setBackgroundPauseOnBlur(true);
       await settleCrossfade();
       t.setFocused(false);
       t.setActiveElement({ matches: (selector) => selector.includes("iframe") });
@@ -569,6 +580,7 @@ describe("theme backgrounds", () => {
 
       await setCustomThemeBackground("anim-race", image);
       applyThemeBackground("anim-race");
+      setBackgroundPauseOnBlur(true);
       t.setFocused(false);
       await settle();
       await settleCrossfade();
@@ -613,6 +625,11 @@ describe("theme backgrounds", () => {
       expect(t.dataset.themeBackgroundDrift).toBe("");
       expect(t.dataset.themeBackgroundDriftPaused).toBeUndefined();
 
+      t.setFocused(false);
+      expect(t.dataset.themeBackgroundDrift).toBe("");
+      expect(t.dataset.themeBackgroundDriftPaused).toBeUndefined();
+
+      setBackgroundPauseOnBlur(true);
       t.setFocused(false);
       expect(t.dataset.themeBackgroundDrift).toBe("");
       expect(t.dataset.themeBackgroundDriftPaused).toBe("");
@@ -684,6 +701,11 @@ describe("theme backgrounds", () => {
       expect(video.paused).toBe(false);
       expect(t.properties.get(BACKGROUND)).toBe('url("blob:poster")');
 
+      t.setFocused(false);
+      expect(getThemeBackgroundVideoElement()).toBe(video);
+      expect(video.paused).toBe(false);
+
+      setBackgroundPauseOnBlur(true);
       t.setFocused(false);
       expect(getThemeBackgroundVideoElement()).toBe(video);
       expect(video.paused).toBe(true);

@@ -386,6 +386,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("animate animated background motion gif wallpaper video background")],
   },
   {
+    id: "background-pause-on-blur",
+    title: msg("Pause when unfocused"),
+    to: "/settings/appearance",
+    searchTerms: [msg("pause unfocused blur focus window background animation")],
+  },
+  {
     id: "background-still-motion",
     title: msg("Still image motion"),
     to: "/settings/appearance",
