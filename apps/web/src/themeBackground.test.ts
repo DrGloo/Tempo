@@ -41,8 +41,11 @@ import { useFakeIndexedDb } from "../test/fakeIndexedDb";
 import * as themeBackgroundStill from "./themeBackgroundStill";
 import {
   applyThemeBackground,
+  getThemeBackgroundVideoElement,
   previewThemeBackground,
   setAnimateBackgrounds,
+  setBackgroundPlaybackSpeed,
+  setBackgroundStillMotion,
   startThemeBackground,
 } from "./themeBackground";
 import {
@@ -100,7 +103,11 @@ function setup(storage: Record<string, string> = {}) {
     themeId: string;
     themeBackground?: string;
     themeBackgroundAnimated?: string;
+    themeBackgroundDrift?: string;
+    themeBackgroundDriftPaused?: string;
+    themeBackgroundCrossfade?: string;
   };
+  const bodyChildren: Array<{ remove: () => void }> = [];
   const documentStub = {
     documentElement: {
       dataset,
@@ -108,6 +115,53 @@ function setup(storage: Record<string, string> = {}) {
         setProperty: (name: string, value: string) => properties.set(name, value),
         removeProperty: (name: string) => properties.delete(name),
       },
+    },
+    body: {
+      prepend: (node: { remove: () => void }) => {
+        bodyChildren.unshift(node);
+      },
+    },
+    createElement: (tag: string) => {
+      if (tag !== "video") throw new Error(`unexpected createElement(${tag})`);
+      const listeners = new Map<string, Set<() => void>>();
+      const video = {
+        muted: false,
+        loop: false,
+        playsInline: false,
+        disablePictureInPicture: false,
+        tabIndex: 0,
+        style: { cssText: "" },
+        src: "",
+        playbackRate: 1,
+        paused: true,
+        setAttribute: () => undefined,
+        addEventListener: (type: string, listener: () => void) => {
+          const set = listeners.get(type) ?? new Set();
+          set.add(listener);
+          listeners.set(type, set);
+        },
+        removeEventListener: (type: string, listener: () => void) => {
+          listeners.get(type)?.delete(listener);
+        },
+        play: async () => {
+          video.paused = false;
+        },
+        pause: () => {
+          video.paused = true;
+        },
+        removeAttribute: (name: string) => {
+          if (name === "src") video.src = "";
+        },
+        load: () => undefined,
+        remove: () => {
+          const index = bodyChildren.indexOf(video);
+          if (index >= 0) bodyChildren.splice(index, 1);
+        },
+        dispatchError: () => {
+          for (const listener of listeners.get("error") ?? []) listener();
+        },
+      };
+      return video;
     },
     get hidden() {
       return hidden;
@@ -154,6 +208,8 @@ function setup(storage: Record<string, string> = {}) {
       stop();
       applyThemeBackground(undefined);
       setAnimateBackgrounds(false);
+      setBackgroundStillMotion("none");
+      setBackgroundPlaybackSpeed(1);
       vi.unstubAllGlobals();
       invalidateCustomThemes();
       vi.useRealTimers();
@@ -385,8 +441,16 @@ describe("theme backgrounds", () => {
       setup({ [CUSTOM_THEMES_STORAGE_KEY]: JSON.stringify([customTheme(id)]) });
 
     async function animatedUrls(file = "blob:file", still: string | null = "blob:still") {
-      return { fileUrl: file, stillUrl: still } satisfies themeBackgroundStill.ThemeBackgroundUrls;
+      return {
+        kind: "animated-image",
+        fileUrl: file,
+        stillUrl: still,
+      } satisfies themeBackgroundStill.ThemeBackgroundUrls;
     }
+
+    const settleCrossfade = async () => {
+      await vi.advanceTimersByTimeAsync(200);
+    };
 
     it("shows the still frame while the setting is off", async () => {
       using t = withTheme("anim-off");
@@ -407,26 +471,33 @@ describe("theme backgrounds", () => {
       await setCustomThemeBackground("anim-on", image);
       applyThemeBackground("anim-on");
       setAnimateBackgrounds(true);
+      await settleCrossfade();
       expect(t.properties.get(BACKGROUND)).toBe('url("blob:file")');
       expect(t.dataset.themeBackgroundAnimated).toBe("");
 
       t.media.matches = true;
       for (const listener of t.motionListeners) listener();
+      await settleCrossfade();
       expect(t.properties.get(BACKGROUND)).toBe('url("blob:still")');
       expect(t.dataset.themeBackgroundAnimated).toBeUndefined();
 
       t.media.matches = false;
       for (const listener of t.motionListeners) listener();
+      await settleCrossfade();
       expect(t.properties.get(BACKGROUND)).toBe('url("blob:file")');
 
       t.setHidden(true);
+      await settleCrossfade();
       expect(t.properties.get(BACKGROUND)).toBe('url("blob:still")');
       t.setHidden(false);
+      await settleCrossfade();
       expect(t.properties.get(BACKGROUND)).toBe('url("blob:file")');
 
       t.setFocused(false);
+      await settleCrossfade();
       expect(t.properties.get(BACKGROUND)).toBe('url("blob:still")');
       t.setFocused(true);
+      await settleCrossfade();
       expect(t.properties.get(BACKGROUND)).toBe('url("blob:file")');
     });
 
@@ -438,8 +509,10 @@ describe("theme backgrounds", () => {
       await setCustomThemeBackground("anim-iframe", image);
       applyThemeBackground("anim-iframe");
       setAnimateBackgrounds(true);
+      await settleCrossfade();
       t.setFocused(false);
       t.setActiveElement({ matches: (selector) => selector.includes("iframe") });
+      await settleCrossfade();
       expect(t.properties.get(BACKGROUND)).toBe('url("blob:file")');
       expect(t.dataset.themeBackgroundAnimated).toBe("");
     });
@@ -498,6 +571,7 @@ describe("theme backgrounds", () => {
       applyThemeBackground("anim-race");
       t.setFocused(false);
       await settle();
+      await settleCrossfade();
       expect(t.properties.get(BACKGROUND)).toBe('url("blob:second-still")');
     });
 
@@ -510,9 +584,186 @@ describe("theme backgrounds", () => {
       applyThemeBackground("anim-toggle");
       expect(t.properties.get(BACKGROUND)).toBe('url("blob:still")');
       setAnimateBackgrounds(true);
+      await settleCrossfade();
       expect(t.properties.get(BACKGROUND)).toBe('url("blob:file")');
       setAnimateBackgrounds(false);
+      await settleCrossfade();
       expect(t.properties.get(BACKGROUND)).toBe('url("blob:still")');
+    });
+  });
+
+  describe("still image drift", () => {
+    const customTheme = (id: string, css?: string) => ({
+      id,
+      label: id,
+      appearance: "dark" as const,
+      colors: { canvas: "#162327", accent: "#cc3344" },
+      ...(css ? { css } : {}),
+    });
+    const withTheme = (id: string, css?: string) =>
+      setup({ [CUSTOM_THEMES_STORAGE_KEY]: JSON.stringify([customTheme(id, css)]) });
+
+    it("sets the drift attribute only while static, default placement, setting on and playing", async () => {
+      using t = withTheme("drift-on");
+      await setCustomThemeBackground("drift-on", image);
+      applyThemeBackground("drift-on");
+      setBackgroundStillMotion("drift");
+      expect(t.dataset.themeBackgroundDrift).toBeUndefined();
+      setAnimateBackgrounds(true);
+      expect(t.dataset.themeBackgroundDrift).toBe("");
+      expect(t.dataset.themeBackgroundDriftPaused).toBeUndefined();
+
+      t.setFocused(false);
+      expect(t.dataset.themeBackgroundDrift).toBe("");
+      expect(t.dataset.themeBackgroundDriftPaused).toBe("");
+      t.setFocused(true);
+      expect(t.dataset.themeBackgroundDriftPaused).toBeUndefined();
+
+      setAnimateBackgrounds(false);
+      expect(t.dataset.themeBackgroundDrift).toBeUndefined();
+    });
+
+    it("does not drift when theme CSS places the image", async () => {
+      using t = withTheme(
+        "drift-placed",
+        "body { background-image: var(--theme-background-image); }",
+      );
+      await setCustomThemeBackground("drift-placed", image);
+      applyThemeBackground("drift-placed");
+      setBackgroundStillMotion("drift");
+      setAnimateBackgrounds(true);
+      expect(t.dataset.themeBackgroundDrift).toBeUndefined();
+    });
+  });
+
+  describe("video play state", () => {
+    const customTheme = (id: string, css?: string) => ({
+      id,
+      label: id,
+      appearance: "dark" as const,
+      colors: { canvas: "#162327", accent: "#cc3344" },
+      ...(css ? { css } : {}),
+    });
+    const withTheme = (id: string, css?: string) =>
+      setup({ [CUSTOM_THEMES_STORAGE_KEY]: JSON.stringify([customTheme(id, css)]) });
+
+    async function videoUrls(file = "blob:video", still: string | null = "blob:poster") {
+      return {
+        kind: "video",
+        fileUrl: file,
+        stillUrl: still,
+      } satisfies themeBackgroundStill.ThemeBackgroundUrls;
+    }
+
+    it("creates no video element while the setting is off", async () => {
+      using t = withTheme("video-off");
+      using _urls = vi
+        .spyOn(themeBackgroundStill, "themeBackgroundUrlsFromBlob")
+        .mockImplementation(async () => videoUrls());
+      await setCustomThemeBackground("video-off", image);
+      applyThemeBackground("video-off");
+      expect(getThemeBackgroundVideoElement()).toBeNull();
+      expect(t.properties.get(BACKGROUND)).toBe('url("blob:poster")');
+    });
+
+    it("plays, pauses in place, and resumes the same element", async () => {
+      using t = withTheme("video-on");
+      using _urls = vi
+        .spyOn(themeBackgroundStill, "themeBackgroundUrlsFromBlob")
+        .mockImplementation(async () => videoUrls());
+      await setCustomThemeBackground("video-on", image);
+      applyThemeBackground("video-on");
+      setAnimateBackgrounds(true);
+      const video = getThemeBackgroundVideoElement() as HTMLVideoElement & {
+        paused: boolean;
+        src: string;
+        playbackRate: number;
+      };
+      expect(video).not.toBeNull();
+      expect(video.src).toBe("blob:video");
+      expect(video.paused).toBe(false);
+      expect(t.properties.get(BACKGROUND)).toBe('url("blob:poster")');
+
+      t.setFocused(false);
+      expect(getThemeBackgroundVideoElement()).toBe(video);
+      expect(video.paused).toBe(true);
+
+      t.setFocused(true);
+      expect(getThemeBackgroundVideoElement()).toBe(video);
+      expect(video.paused).toBe(false);
+
+      setBackgroundPlaybackSpeed(0.5);
+      expect(getThemeBackgroundVideoElement()).toBe(video);
+      expect(video.playbackRate).toBe(0.5);
+      expect(video.src).toBe("blob:video");
+    });
+
+    it("keeps the poster and skips the element when theme CSS places the image", async () => {
+      using t = withTheme(
+        "video-placed",
+        "body { background-image: var(--theme-background-image); }",
+      );
+      using _urls = vi
+        .spyOn(themeBackgroundStill, "themeBackgroundUrlsFromBlob")
+        .mockImplementation(async () => videoUrls());
+      await setCustomThemeBackground("video-placed", image);
+      applyThemeBackground("video-placed");
+      setAnimateBackgrounds(true);
+      expect(getThemeBackgroundVideoElement()).toBeNull();
+      expect(t.properties.get(BACKGROUND)).toBe('url("blob:poster")');
+    });
+
+    it("mounts the element when theme CSS styles the video selector", async () => {
+      using _t = withTheme(
+        "video-opt-in",
+        "[data-theme-background-video] { opacity: 0.5; } body { background-image: var(--theme-background-image); }",
+      );
+      using _urls = vi
+        .spyOn(themeBackgroundStill, "themeBackgroundUrlsFromBlob")
+        .mockImplementation(async () => videoUrls());
+      await setCustomThemeBackground("video-opt-in", image);
+      applyThemeBackground("video-opt-in");
+      setAnimateBackgrounds(true);
+      expect(getThemeBackgroundVideoElement()).not.toBeNull();
+    });
+
+    it("falls back to the poster on playback error and removes the element", async () => {
+      using t = withTheme("video-error");
+      using _urls = vi
+        .spyOn(themeBackgroundStill, "themeBackgroundUrlsFromBlob")
+        .mockImplementation(async () => videoUrls());
+      await setCustomThemeBackground("video-error", image);
+      applyThemeBackground("video-error");
+      setAnimateBackgrounds(true);
+      const video = getThemeBackgroundVideoElement() as HTMLVideoElement & {
+        dispatchError: () => void;
+      };
+      expect(video).not.toBeNull();
+      video.dispatchError();
+      expect(getThemeBackgroundVideoElement()).toBeNull();
+      expect(t.properties.get(BACKGROUND)).toBe('url("blob:poster")');
+    });
+
+    it("revokes URLs and removes the element when the background is replaced", async () => {
+      using _t = withTheme("video-replace");
+      using _urls = vi
+        .spyOn(themeBackgroundStill, "themeBackgroundUrlsFromBlob")
+        .mockImplementationOnce(async () => videoUrls("blob:video-1", "blob:poster-1"))
+        .mockImplementationOnce(async () => ({
+          kind: "static",
+          fileUrl: "blob:still-image",
+          stillUrl: undefined,
+        }));
+      const revoke = vi.spyOn(URL, "revokeObjectURL");
+      await setCustomThemeBackground("video-replace", image);
+      applyThemeBackground("video-replace");
+      setAnimateBackgrounds(true);
+      expect(getThemeBackgroundVideoElement()).not.toBeNull();
+      await setCustomThemeBackground("video-replace", image);
+      applyThemeBackground("video-replace");
+      expect(getThemeBackgroundVideoElement()).toBeNull();
+      expect(revoke).toHaveBeenCalledWith("blob:video-1");
+      expect(revoke).toHaveBeenCalledWith("blob:poster-1");
     });
   });
 });

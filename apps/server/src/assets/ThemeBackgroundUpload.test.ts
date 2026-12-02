@@ -1,3 +1,8 @@
+import {
+  THEME_BACKGROUND_MAX_BYTES,
+  THEME_BACKGROUND_VIDEO_MAX_BYTES,
+  type ThemeBackgroundMimeType,
+} from "@drgloo/contracts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
@@ -56,8 +61,15 @@ const gif87a = (tail: string) =>
   Uint8Array.from([...encoder.encode("GIF87a"), ...encoder.encode(tail)]);
 const gif89a = (tail: string) =>
   Uint8Array.from([...encoder.encode("GIF89a"), ...encoder.encode(tail)]);
-
-type ThemeBackgroundMime = "image/png" | "image/jpeg" | "image/webp" | "image/gif";
+const mp4 = (tail: string) => {
+  const brandAndTail = encoder.encode(`isom${tail}`);
+  const bytes = new Uint8Array(8 + brandAndTail.byteLength);
+  new DataView(bytes.buffer).setUint32(0, bytes.byteLength);
+  bytes.set(encoder.encode("ftyp"), 4);
+  bytes.set(brandAndTail, 8);
+  return bytes;
+};
+const webm = (tail: string) => Uint8Array.from([0x1a, 0x45, 0xdf, 0xa3, ...encoder.encode(tail)]);
 
 const seedTheme = Effect.fn("seedTheme")(function* (themeId: string, contents?: string) {
   const { environmentThemesDir } = yield* ServerConfig.ServerConfig;
@@ -73,7 +85,7 @@ const seedTheme = Effect.fn("seedTheme")(function* (themeId: string, contents?: 
 });
 
 const mint = Effect.fn("mint")(function* (
-  mimeType: ThemeBackgroundMime,
+  mimeType: ThemeBackgroundMimeType,
   sizeBytes: number,
   themeId = "look",
 ) {
@@ -84,7 +96,10 @@ const mint = Effect.fn("mint")(function* (
   return { token, claims, minted };
 });
 
-const upload = Effect.fn("upload")(function* (mimeType: ThemeBackgroundMime, bytes: Uint8Array) {
+const upload = Effect.fn("upload")(function* (
+  mimeType: ThemeBackgroundMimeType,
+  bytes: Uint8Array,
+) {
   const { claims } = yield* mint(mimeType, bytes.byteLength);
   return yield* storeThemeBackgroundUpload(claims, bytes);
 });
@@ -236,6 +251,9 @@ describe("ThemeBackgroundUpload", () => {
     { mimeType: "image/gif", body: png("not a gif!") },
     { mimeType: "image/gif", body: encoder.encode("GIF8Xa....") },
     { mimeType: "image/png", body: encoder.encode("<html><script>1</script></html>") },
+    { mimeType: "video/mp4", body: png("not an mp4") },
+    { mimeType: "video/webm", body: mp4("not webm") },
+    { mimeType: "video/mp4", body: webm("not mp4") },
   ] as const)("refuses $mimeType bytes with the wrong signature", ({ mimeType, body }) =>
     Effect.gen(function* () {
       const { themesDir, fs, path } = yield* seedTheme("look");
@@ -287,6 +305,69 @@ describe("ThemeBackgroundUpload", () => {
         Array.from(pngBody),
       );
       expect((yield* fs.readDirectory(themesDir)).toSorted()).toEqual(["look.json", "look.png"]);
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect("stores MP4 and WebM uploads and replaces each other and an image", () =>
+    Effect.gen(function* () {
+      const { themesDir, fs, path } = yield* seedTheme("look");
+      yield* fs.writeFile(path.join(themesDir, "look.png"), png("still"));
+
+      const mp4Body = mp4("loop");
+      expect(yield* upload("video/mp4", mp4Body)).toEqual({ ok: true });
+      expect(yield* fs.exists(path.join(themesDir, "look.png"))).toBe(false);
+      expect(Array.from(yield* fs.readFile(path.join(themesDir, "look.mp4")))).toEqual(
+        Array.from(mp4Body),
+      );
+      expect((yield* fs.readDirectory(themesDir)).toSorted()).toEqual(["look.json", "look.mp4"]);
+
+      const webmBody = webm("alt");
+      expect(yield* upload("video/webm", webmBody)).toEqual({ ok: true });
+      expect(yield* fs.exists(path.join(themesDir, "look.mp4"))).toBe(false);
+      expect(Array.from(yield* fs.readFile(path.join(themesDir, "look.webm")))).toEqual(
+        Array.from(webmBody),
+      );
+
+      const pngBody = png("back");
+      expect(yield* upload("image/png", pngBody)).toEqual({ ok: true });
+      expect(yield* fs.exists(path.join(themesDir, "look.webm"))).toBe(false);
+      expect(Array.from(yield* fs.readFile(path.join(themesDir, "look.png")))).toEqual(
+        Array.from(pngBody),
+      );
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect("mints video uploads up to 64 MB and refuses larger videos and 20 MB images", () =>
+    Effect.gen(function* () {
+      yield* seedTheme("look");
+      expect((yield* mint("video/mp4", THEME_BACKGROUND_VIDEO_MAX_BYTES)).claims.sizeBytes).toBe(
+        THEME_BACKGROUND_VIDEO_MAX_BYTES,
+      );
+      expect((yield* mint("video/webm", THEME_BACKGROUND_VIDEO_MAX_BYTES)).claims.sizeBytes).toBe(
+        THEME_BACKGROUND_VIDEO_MAX_BYTES,
+      );
+
+      const overVideo = yield* issueThemeBackgroundUploadUrl({
+        themeId: "look",
+        mimeType: "video/mp4",
+        sizeBytes: THEME_BACKGROUND_VIDEO_MAX_BYTES + 1,
+      }).pipe(Effect.flip);
+      expect(overVideo._tag).toBe("ThemeBackgroundRefusedError");
+      expect(overVideo.message).toMatch(/larger than the/);
+
+      const overImage = yield* issueThemeBackgroundUploadUrl({
+        themeId: "look",
+        mimeType: "image/png",
+        sizeBytes: THEME_BACKGROUND_MAX_BYTES + 1,
+      }).pipe(Effect.flip);
+      expect(overImage._tag).toBe("ThemeBackgroundRefusedError");
+
+      const twentyMbImage = yield* issueThemeBackgroundUploadUrl({
+        themeId: "look",
+        mimeType: "image/jpeg",
+        sizeBytes: 20 * 1024 * 1024,
+      }).pipe(Effect.flip);
+      expect(twentyMbImage._tag).toBe("ThemeBackgroundRefusedError");
     }).pipe(Effect.provide(layerTest)),
   );
 

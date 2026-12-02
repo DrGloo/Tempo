@@ -10,6 +10,11 @@ import {
   subscribeToCustomThemeBackgrounds,
 } from "./themeBackgroundStore";
 import {
+  prunePublishedVideoCache,
+  readPublishedVideoCache,
+  writePublishedVideoCache,
+} from "./themeBackgroundPublishedCache";
+import {
   revokeThemeBackgroundUrls,
   selectThemeBackgroundUrl,
   themeBackgroundUrlsFromBlob,
@@ -17,9 +22,15 @@ import {
 } from "./themeBackgroundStill";
 
 const THEME_BACKGROUND_VARIABLE = "--theme-background-image";
+const THEME_BACKGROUND_NEXT_VARIABLE = "--theme-background-image-next";
 /** Marks html so index.css can paint the wallpaper behind chrome (see [data-theme-background]). */
 const THEME_BACKGROUND_ATTR = "themeBackground";
 const THEME_BACKGROUND_ANIMATED_ATTR = "themeBackgroundAnimated";
+const THEME_BACKGROUND_CROSSFADE_ATTR = "themeBackgroundCrossfade";
+const THEME_BACKGROUND_DRIFT_ATTR = "themeBackgroundDrift";
+const THEME_BACKGROUND_DRIFT_PAUSED_ATTR = "themeBackgroundDriftPaused";
+const THEME_BACKGROUND_VIDEO_ATTR = "data-theme-background-video";
+const CROSSFADE_MS = 200;
 const RETRY_DELAYS_MS = [1_000, 2_000, 4_000, 8_000];
 
 // The editor's draft preview replaces the root's theme id, so retries track this instead.
@@ -38,8 +49,13 @@ let wanted: { readonly urls: ThemeBackgroundUrls | null; readonly owned: boolean
   owned: false,
 };
 let showGeneration = 0;
+let videoElement: HTMLVideoElement | null = null;
+let videoPlaybackFailed = false;
+let crossfadeTimer: ReturnType<typeof setTimeout> | null = null;
 
 let animateBackgrounds = false;
+let backgroundPlaybackSpeed = 1 as 0.5 | 0.75 | 1;
+let backgroundStillMotion: "none" | "drift" = "none";
 let prefersReducedMotion = false;
 let documentHidden = false;
 let windowInUse = true;
@@ -63,9 +79,26 @@ export function getThemeBackgroundDisplayUrl(): string | null {
   return paintedUrl;
 }
 
+/** The mounted video element, if any. Exposed for tests. */
+export function getThemeBackgroundVideoElement(): HTMLVideoElement | null {
+  return videoElement;
+}
+
 export function setAnimateBackgrounds(enabled: boolean): void {
   if (animateBackgrounds === enabled) return;
   animateBackgrounds = enabled;
+  show(wanted.urls, { owned: wanted.owned });
+}
+
+export function setBackgroundPlaybackSpeed(speed: 0.5 | 0.75 | 1): void {
+  if (backgroundPlaybackSpeed === speed) return;
+  backgroundPlaybackSpeed = speed;
+  show(wanted.urls, { owned: wanted.owned });
+}
+
+export function setBackgroundStillMotion(motion: "none" | "drift"): void {
+  if (backgroundStillMotion === motion) return;
+  backgroundStillMotion = motion;
   show(wanted.urls, { owned: wanted.owned });
 }
 
@@ -74,22 +107,142 @@ function isWindowInUse(): boolean {
   return document.hasFocus() || !!document.activeElement?.matches("iframe, webview");
 }
 
+function activeThemeCss(): string | undefined {
+  return (
+    previewCss ??
+    (appliedThemeId === undefined ? undefined : getThemeDefinition(appliedThemeId)?.css)
+  );
+}
+
+function themePlacesBackgroundImage(css: string | undefined): boolean {
+  return typeof css === "string" && css.includes(THEME_BACKGROUND_VARIABLE);
+}
+
+function themeStylesVideoElement(css: string | undefined): boolean {
+  return typeof css === "string" && css.includes(THEME_BACKGROUND_VIDEO_ATTR);
+}
+
+function pauseConditionsActive(): boolean {
+  return prefersReducedMotion || documentHidden || !windowInUse;
+}
+
 function shouldPlay(urls: ThemeBackgroundUrls | null): boolean {
   if (!animateBackgrounds || urls === null) return false;
-  if (urls.stillUrl === undefined) return false;
-  if (prefersReducedMotion || documentHidden || !windowInUse) return false;
+  if (urls.kind === "static") return false;
+  if (urls.kind === "video" && videoPlaybackFailed) return false;
+  if (pauseConditionsActive()) return false;
   return true;
+}
+
+function shouldDrift(urls: ThemeBackgroundUrls | null): boolean {
+  if (!animateBackgrounds || backgroundStillMotion !== "drift" || urls?.kind !== "static") {
+    return false;
+  }
+  if (themePlacesBackgroundImage(activeThemeCss())) return false;
+  return true;
+}
+
+function shouldMountVideo(urls: ThemeBackgroundUrls | null): boolean {
+  if (!animateBackgrounds || urls?.kind !== "video" || videoPlaybackFailed) return false;
+  const css = activeThemeCss();
+  if (themePlacesBackgroundImage(css) && !themeStylesVideoElement(css)) return false;
+  return true;
+}
+
+function removeVideoElement(): void {
+  if (videoElement === null) return;
+  videoElement.pause();
+  videoElement.removeAttribute("src");
+  videoElement.load();
+  videoElement.remove();
+  videoElement = null;
+}
+
+function syncVideoElement(urls: ThemeBackgroundUrls | null, playing: boolean): void {
+  if (typeof document === "undefined") return;
+  if (!shouldMountVideo(urls)) {
+    removeVideoElement();
+    return;
+  }
+  if (videoElement === null) {
+    const video = document.createElement("video");
+    video.setAttribute(THEME_BACKGROUND_VIDEO_ATTR, "");
+    video.muted = true;
+    video.loop = true;
+    video.playsInline = true;
+    video.disablePictureInPicture = true;
+    video.setAttribute("aria-hidden", "true");
+    video.tabIndex = -1;
+    video.style.cssText =
+      "position:fixed;inset:0;width:100%;height:100%;object-fit:cover;z-index:-1;pointer-events:none;";
+    video.addEventListener("error", () => {
+      videoPlaybackFailed = true;
+      removeVideoElement();
+      refreshPlayState();
+    });
+    document.body.prepend(video);
+    videoElement = video;
+  }
+  if (videoElement.src !== urls!.fileUrl) {
+    videoElement.src = urls!.fileUrl;
+  }
+  videoElement.playbackRate = backgroundPlaybackSpeed;
+  if (playing) {
+    void videoElement.play().catch(() => {
+      videoPlaybackFailed = true;
+      removeVideoElement();
+      refreshPlayState();
+    });
+  } else {
+    videoElement.pause();
+  }
 }
 
 function syncDefaultBackgroundRule(): void {
   if (typeof document === "undefined") return;
-  const css =
-    previewCss ??
-    (appliedThemeId === undefined ? undefined : getThemeDefinition(appliedThemeId)?.css);
-  const placedByTheme = typeof css === "string" && css.includes(THEME_BACKGROUND_VARIABLE);
+  const placedByTheme = themePlacesBackgroundImage(activeThemeCss());
   const root = document.documentElement;
   if (paintedUrl !== null && !placedByTheme) root.dataset[THEME_BACKGROUND_ATTR] = "";
   else delete root.dataset[THEME_BACKGROUND_ATTR];
+}
+
+function clearCrossfade(root: HTMLElement): void {
+  if (crossfadeTimer !== null) {
+    clearTimeout(crossfadeTimer);
+    crossfadeTimer = null;
+  }
+  delete root.dataset[THEME_BACKGROUND_CROSSFADE_ATTR];
+  root.style.removeProperty(THEME_BACKGROUND_NEXT_VARIABLE);
+}
+
+function stageCrossfade(root: HTMLElement, fromUrl: string, toUrl: string): void {
+  if (prefersReducedMotion) {
+    root.style.setProperty(THEME_BACKGROUND_VARIABLE, `url("${toUrl}")`);
+    clearCrossfade(root);
+    return;
+  }
+  clearCrossfade(root);
+  root.style.setProperty(THEME_BACKGROUND_VARIABLE, `url("${fromUrl}")`);
+  root.style.setProperty(THEME_BACKGROUND_NEXT_VARIABLE, `url("${toUrl}")`);
+  // Force style flush so the transition runs from opacity 0 → 1.
+  void root.offsetWidth;
+  root.dataset[THEME_BACKGROUND_CROSSFADE_ATTR] = "";
+  crossfadeTimer = setTimeout(() => {
+    root.style.setProperty(THEME_BACKGROUND_VARIABLE, `url("${toUrl}")`);
+    clearCrossfade(root);
+  }, CROSSFADE_MS);
+}
+
+function syncDrift(urls: ThemeBackgroundUrls | null): void {
+  const root = document.documentElement;
+  if (!shouldDrift(urls)) {
+    delete root.dataset[THEME_BACKGROUND_DRIFT_ATTR];
+    delete root.dataset[THEME_BACKGROUND_DRIFT_PAUSED_ATTR];
+    return;
+  }
+  root.dataset[THEME_BACKGROUND_DRIFT_ATTR] = "";
+  if (pauseConditionsActive()) root.dataset[THEME_BACKGROUND_DRIFT_PAUSED_ATTR] = "";
+  else delete root.dataset[THEME_BACKGROUND_DRIFT_PAUSED_ATTR];
 }
 
 function paint(
@@ -99,16 +252,33 @@ function paint(
   options?: { readonly owned?: boolean },
 ): void {
   const root = document.documentElement;
-  if (nextUrl === null) root.style.removeProperty(THEME_BACKGROUND_VARIABLE);
-  else root.style.setProperty(THEME_BACKGROUND_VARIABLE, `url("${nextUrl}")`);
-  if (playing) root.dataset[THEME_BACKGROUND_ANIMATED_ATTR] = "";
+  const previousUrl = paintedUrl;
+  const canCrossfade =
+    urls?.kind === "animated-image" &&
+    previousUrl !== null &&
+    nextUrl !== null &&
+    previousUrl !== nextUrl &&
+    !themePlacesBackgroundImage(activeThemeCss());
+  if (nextUrl === null) {
+    root.style.removeProperty(THEME_BACKGROUND_VARIABLE);
+    clearCrossfade(root);
+  } else if (canCrossfade) {
+    stageCrossfade(root, previousUrl!, nextUrl);
+  } else {
+    root.style.setProperty(THEME_BACKGROUND_VARIABLE, `url("${nextUrl}")`);
+    clearCrossfade(root);
+  }
+  if (playing || shouldDrift(urls)) root.dataset[THEME_BACKGROUND_ANIMATED_ATTR] = "";
   else delete root.dataset[THEME_BACKGROUND_ANIMATED_ATTR];
   if (ownsUrls && currentUrls !== null && currentUrls !== urls) {
     revokeThemeBackgroundUrls(currentUrls);
   }
+  if (currentUrls !== urls) videoPlaybackFailed = false;
   currentUrls = urls;
   ownsUrls = options?.owned === true && urls !== null;
   paintedUrl = nextUrl;
+  syncVideoElement(urls, playing);
+  syncDrift(urls);
   syncDefaultBackgroundRule();
   notifyDisplay();
 }
@@ -211,22 +381,64 @@ export function applyThemeBackground(themeId: string | undefined): void {
     // Lets the next repaint or `online` event try again.
     shownKey = null;
   };
+  const cacheKey = {
+    environmentId,
+    themeId,
+    revision: revision!,
+  };
   const load = () => {
-    fetchPublishedThemeBackgroundBlob(themeId, controller.signal)
-      .then((blob) => (blob === null ? null : themeBackgroundUrlsFromBlob(blob)))
-      .then((urls) => {
-        if (controller.signal.aborted) {
-          if (urls !== null) revokeThemeBackgroundUrls(urls);
-          return;
-        }
-        if (urls === null) failed();
-        else {
+    void (async () => {
+      try {
+        const cached = await readPublishedVideoCache(cacheKey);
+        if (controller.signal.aborted) return;
+        if (cached !== null) {
+          const fileUrl = URL.createObjectURL(cached.blob);
+          const stillUrl = cached.poster === null ? null : URL.createObjectURL(cached.poster);
+          const urls: ThemeBackgroundUrls = { kind: "video", fileUrl, stillUrl };
+          if (controller.signal.aborted) {
+            revokeThemeBackgroundUrls(urls);
+            return;
+          }
           loading = null;
           show(urls, { owned: true });
+          return;
         }
-      }, failed);
+        const blob = await fetchPublishedThemeBackgroundBlob(themeId, controller.signal);
+        if (controller.signal.aborted) return;
+        if (blob === null) {
+          failed();
+          return;
+        }
+        const urls = await themeBackgroundUrlsFromBlob(blob);
+        if (controller.signal.aborted) {
+          revokeThemeBackgroundUrls(urls);
+          return;
+        }
+        loading = null;
+        show(urls, { owned: true });
+        if (urls.kind === "video") {
+          const poster =
+            typeof urls.stillUrl === "string"
+              ? await fetch(urls.stillUrl).then((response) => response.blob())
+              : null;
+          void writePublishedVideoCache(cacheKey, blob, poster);
+        }
+      } catch {
+        failed();
+      }
+    })();
   };
   load();
+}
+
+function prunePublishedCaches(): void {
+  const environmentId = appAtomRegistry.get(localEnvironmentIdAtom);
+  if (environmentId === null) return;
+  const themes = appAtomRegistry.get(themeServerEnvironmentThemesAtom) ?? [];
+  const published = new Set(
+    themes.filter((theme) => theme.background !== undefined).map((theme) => theme.id),
+  );
+  void prunePublishedVideoCache(environmentId, published);
 }
 
 function refreshPlayState(): void {
@@ -263,8 +475,10 @@ export function startThemeBackground(): () => void {
   window.addEventListener("blur", onFocusChange);
 
   const reapply = () => {
+    prunePublishedCaches();
     if (previewCss === null) applyThemeBackground(appliedThemeId);
   };
+  prunePublishedCaches();
   const unsubscribeServer = subscribeAtomChanges(themeServerEnvironmentThemesAtom, reapply);
   const unsubscribeCustom = subscribeToCustomThemeBackgrounds(reapply);
   window.addEventListener("online", reapply);
@@ -280,6 +494,7 @@ export function startThemeBackground(): () => void {
     loading = null;
     shownKey = null;
     previewCss = null;
+    removeVideoElement();
     show(null);
   };
 }

@@ -32,20 +32,25 @@ export function getThreadListV2RowAppearance(
   theme: MobileThemeVariables,
   sidebarPane: boolean,
   selected: boolean,
+  wallpaperActive = false,
 ) {
   const selectedBackgroundColor = theme["--color-thread-selected"];
+  const opaqueSurface = theme[sidebarPane ? "--color-drawer" : "--color-screen"];
+  const surfaceColor = wallpaperActive && !selected ? "transparent" : opaqueSurface;
   const style: ViewStyle | undefined = sidebarPane
     ? {
-        backgroundColor: selected ? selectedBackgroundColor : theme["--color-drawer"],
+        backgroundColor: selected ? selectedBackgroundColor : surfaceColor,
         borderRadius: THREAD_LIST_V2_SIDEBAR_ROW_STYLE.borderRadius,
       }
-    : undefined;
+    : wallpaperActive
+      ? { backgroundColor: selected ? selectedBackgroundColor : "transparent" }
+      : undefined;
   const swipeContainerStyle: ViewStyle | undefined = sidebarPane
     ? THREAD_LIST_V2_SIDEBAR_ROW_CONTAINER_STYLE
     : undefined;
 
   return {
-    className: sidebarPane ? undefined : "bg-screen",
+    className: sidebarPane || wallpaperActive ? undefined : "bg-screen",
     interactionClassName: sidebarPane ? "bg-thread-hover" : "bg-row-hover",
     interactionOpacity: selected ? 0 : 1,
     foregroundClassName: sidebarPane ? "text-drawer-foreground" : "text-foreground",
@@ -64,11 +69,17 @@ export function getThreadListV2RowAppearance(
     style,
     cardStyle: sidebarPane ? { ...style, ...THREAD_LIST_V2_SIDEBAR_ROW_STYLE } : undefined,
     swipeContainerStyle,
-    swipeBackgroundColor: theme[sidebarPane ? "--color-drawer" : "--color-screen"],
+    swipeBackgroundColor: wallpaperActive ? "transparent" : opaqueSurface,
     providerIconSurfaceColor: sidebarPane
       ? selected
         ? selectedBackgroundColor
-        : theme["--color-drawer"]
-      : theme["--color-screen"],
+        : wallpaperActive
+          ? "transparent"
+          : theme["--color-drawer"]
+      : wallpaperActive
+        ? selected
+          ? selectedBackgroundColor
+          : "transparent"
+        : theme["--color-screen"],
   };
 }

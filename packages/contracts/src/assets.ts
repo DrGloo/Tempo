@@ -148,24 +148,38 @@ export const AttachmentDeleteInput = Schema.Struct({
 });
 export type AttachmentDeleteInput = typeof AttachmentDeleteInput.Type;
 
-/** Matches the filesystem cap beside published environment themes. */
+/** Matches the filesystem cap beside published environment themes for images. */
 export const THEME_BACKGROUND_MAX_BYTES = 16 * 1024 * 1024;
+/** Separate cap for video backgrounds; images stay at `THEME_BACKGROUND_MAX_BYTES`. */
+export const THEME_BACKGROUND_VIDEO_MAX_BYTES = 64 * 1024 * 1024;
 export const THEME_BACKGROUND_MIME_TYPES = [
   "image/jpeg",
   "image/png",
   "image/webp",
   "image/gif",
+  "video/mp4",
+  "video/webm",
 ] as const;
+export type ThemeBackgroundMimeType = (typeof THEME_BACKGROUND_MIME_TYPES)[number];
 export const THEME_BACKGROUND_UPLOAD_URL_TTL_MS = 10 * 60_000;
+
+export const themeBackgroundMaxBytes = (mimeType: ThemeBackgroundMimeType): number =>
+  mimeType.startsWith("video/") ? THEME_BACKGROUND_VIDEO_MAX_BYTES : THEME_BACKGROUND_MAX_BYTES;
 
 export const ThemeBackgroundCreateUploadUrlInput = Schema.Struct({
   themeId: EnvironmentThemeId,
   mimeType: Schema.Literals(THEME_BACKGROUND_MIME_TYPES),
   sizeBytes: NonNegativeInt.check(
     Schema.isGreaterThanOrEqualTo(1),
-    Schema.isLessThanOrEqualTo(THEME_BACKGROUND_MAX_BYTES),
+    Schema.isLessThanOrEqualTo(THEME_BACKGROUND_VIDEO_MAX_BYTES),
   ),
-});
+}).check(
+  Schema.makeFilter(
+    (input) =>
+      input.sizeBytes <= themeBackgroundMaxBytes(input.mimeType) ||
+      `sizeBytes must be at most ${themeBackgroundMaxBytes(input.mimeType)} for ${input.mimeType}`,
+  ),
+);
 export type ThemeBackgroundCreateUploadUrlInput = typeof ThemeBackgroundCreateUploadUrlInput.Type;
 
 export const ThemeBackgroundCreateUploadUrlResult = Schema.Struct({

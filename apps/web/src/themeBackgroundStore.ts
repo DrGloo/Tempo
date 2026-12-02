@@ -1,4 +1,10 @@
-import { THEME_BACKGROUND_MAX_BYTES, THEME_BACKGROUND_MIME_TYPES } from "@drgloo/contracts";
+import {
+  THEME_BACKGROUND_MAX_BYTES,
+  THEME_BACKGROUND_MIME_TYPES,
+  THEME_BACKGROUND_VIDEO_MAX_BYTES,
+  themeBackgroundMaxBytes,
+  type ThemeBackgroundMimeType as ContractThemeBackgroundMimeType,
+} from "@drgloo/contracts";
 import { msg } from "gt-react";
 
 import { m, type MessageResolver } from "./i18n/messages";
@@ -9,12 +15,14 @@ import {
 } from "./themeBackgroundStill";
 
 const DB_NAME = "tempo:theme-backgrounds";
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORE_NAME = "backgrounds";
+const PUBLISHED_STORE_NAME = "published-videos";
 const CHANNEL_NAME = "tempo:theme-backgrounds";
-const MAX_MEGABYTES = THEME_BACKGROUND_MAX_BYTES / (1024 * 1024);
+const MAX_IMAGE_MEGABYTES = THEME_BACKGROUND_MAX_BYTES / (1024 * 1024);
+const MAX_VIDEO_MEGABYTES = THEME_BACKGROUND_VIDEO_MAX_BYTES / (1024 * 1024);
 
-export type ThemeBackgroundMimeType = (typeof THEME_BACKGROUND_MIME_TYPES)[number];
+export type ThemeBackgroundMimeType = ContractThemeBackgroundMimeType;
 
 type ThemeBackgroundRecord = {
   readonly themeId: string;
@@ -139,6 +147,9 @@ function openDatabase(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains(STORE_NAME)) {
         db.createObjectStore(STORE_NAME, { keyPath: "themeId" });
       }
+      if (!db.objectStoreNames.contains(PUBLISHED_STORE_NAME)) {
+        db.createObjectStore(PUBLISHED_STORE_NAME, { keyPath: "key" });
+      }
     };
     request.onsuccess = () => resolve(request.result);
   });
@@ -156,18 +167,24 @@ export function validateThemeBackgroundFile(file: {
   readonly type: string;
   readonly size: number;
 }): ThemeBackgroundProblem | null {
-  if (themeBackgroundMimeType(file) === null) return "type";
-  if (file.size < 1 || file.size > THEME_BACKGROUND_MAX_BYTES) return "size";
+  const mimeType = themeBackgroundMimeType(file);
+  if (mimeType === null) return "type";
+  if (file.size < 1 || file.size > themeBackgroundMaxBytes(mimeType)) return "size";
   return null;
 }
 
 export function describeThemeBackgroundProblem(
   problem: ThemeBackgroundProblem,
   resolve: MessageResolver = m,
+  mimeType?: ThemeBackgroundMimeType | null,
 ): string {
-  return problem === "type"
-    ? resolve(msg("Use a JPEG, PNG, WebP, or GIF image."))
-    : resolve(msg("Images must be at most {mb} MB.", { mb: MAX_MEGABYTES }));
+  if (problem === "type") {
+    return resolve(msg("Use a JPEG, PNG, WebP, GIF, MP4, or WebM file."));
+  }
+  if (mimeType?.startsWith("video/")) {
+    return resolve(msg("Videos must be at most {mb} MB.", { mb: MAX_VIDEO_MEGABYTES }));
+  }
+  return resolve(msg("Images must be at most {mb} MB.", { mb: MAX_IMAGE_MEGABYTES }));
 }
 
 async function readRecord(themeId: string): Promise<ThemeBackgroundRecord | null> {
@@ -224,10 +241,10 @@ function commit(themeId: string, urls: ThemeBackgroundUrls | null, blob: Blob | 
 }
 
 export async function setCustomThemeBackground(themeId: string, file: Blob): Promise<void> {
-  const problem = validateThemeBackgroundFile(file);
   const mimeType = themeBackgroundMimeType(file);
+  const problem = validateThemeBackgroundFile(file);
   if (problem !== null || mimeType === null) {
-    throw new Error(describeThemeBackgroundProblem(problem ?? "type"));
+    throw new Error(describeThemeBackgroundProblem(problem ?? "type", undefined, mimeType));
   }
   const record: ThemeBackgroundRecord = {
     themeId,

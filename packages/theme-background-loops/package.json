@@ -1,0 +1,21 @@
+{
+  "name": "@drgloo/theme-background-loops",
+  "version": "0.0.0",
+  "private": true,
+  "files": [
+    "assets",
+    "src"
+  ],
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "import": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
+    "./assets/*": "./assets/*"
+  },
+  "scripts": {
+    "typecheck": "effect-tsgo tsrs --noEmit"
+  }
+}

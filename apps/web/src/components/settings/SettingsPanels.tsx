@@ -479,6 +479,18 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.animateBackgrounds !== DEFAULT_UNIFIED_SETTINGS.animateBackgrounds
       ? [gt("Animate backgrounds")]
       : []),
+    ...(settings.backgroundStillMotion !== DEFAULT_UNIFIED_SETTINGS.backgroundStillMotion
+      ? [gt("Still image motion")]
+      : []),
+    ...(settings.backgroundBlur !== DEFAULT_UNIFIED_SETTINGS.backgroundBlur
+      ? [gt("Background blur")]
+      : []),
+    ...(settings.backgroundDim !== DEFAULT_UNIFIED_SETTINGS.backgroundDim
+      ? [gt("Background dim")]
+      : []),
+    ...(settings.backgroundPlaybackSpeed !== DEFAULT_UNIFIED_SETTINGS.backgroundPlaybackSpeed
+      ? [gt("Playback speed")]
+      : []),
     ...(settings.diffColorScheme !== DEFAULT_UNIFIED_SETTINGS.diffColorScheme
       ? [gt("Diff colors")]
       : []),
@@ -707,6 +719,10 @@ export function useSettingsRestore(onRestored?: () => void) {
       environmentIdentificationMode: DEFAULT_UNIFIED_SETTINGS.environmentIdentificationMode,
       glassOpacity: DEFAULT_UNIFIED_SETTINGS.glassOpacity,
       animateBackgrounds: DEFAULT_UNIFIED_SETTINGS.animateBackgrounds,
+      backgroundBlur: DEFAULT_UNIFIED_SETTINGS.backgroundBlur,
+      backgroundDim: DEFAULT_UNIFIED_SETTINGS.backgroundDim,
+      backgroundPlaybackSpeed: DEFAULT_UNIFIED_SETTINGS.backgroundPlaybackSpeed,
+      backgroundStillMotion: DEFAULT_UNIFIED_SETTINGS.backgroundStillMotion,
       panelAnimationDurationMs: DEFAULT_UNIFIED_SETTINGS.panelAnimationDurationMs,
       sidebarProjectGroupingMode: DEFAULT_UNIFIED_SETTINGS.sidebarProjectGroupingMode,
       sidebarProjectSortOrder: DEFAULT_UNIFIED_SETTINGS.sidebarProjectSortOrder,
