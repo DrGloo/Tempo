@@ -115,8 +115,8 @@ create the folder with its own command. Add this to the `tempo.json` in the proj
 `create` runs in the project folder and must leave the thread's copy of the project folder in
 place. It receives these environment variables:
 
-| Variable                   | Value                                                      |
-| -------------------------- | ---------------------------------------------------------- |
+| Variable                      | Value                                                      |
+| ----------------------------- | ---------------------------------------------------------- |
 | `TEMPO_PROJECT_ROOT`          | The project folder.                                        |
 | `TEMPO_WORKTREE_ROOT`         | The empty folder to fill for this thread.                  |
 | `TEMPO_WORKTREE_PROJECT_PATH` | Where the project folder goes inside it.                   |

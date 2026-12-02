@@ -382,7 +382,9 @@ export const makeAcpRegistryAdapterV2 = Effect.fn("makeAcpRegistryAdapterV2")(fu
                   ),
               }
             : {}),
-          onSessionConfigurationUpdate: (configOptions, modeState, modelState, updateOptions) => {
+          onSessionConfigurationUpdate: Effect.fn(
+            "AcpRegistryAdapter.onSessionConfigurationUpdate",
+          )(function* (configOptions, modeState, modelState, updateOptions) {
             const variantOptionIds = observeVariantOptions(
               configOptions,
               acpRegistryCurrentModelId(configOptions, modelState),
@@ -402,10 +404,9 @@ export const makeAcpRegistryAdapterV2 = Effect.fn("makeAcpRegistryAdapterV2")(fu
                   includeCatalog: false,
                   variantOptionIds,
                 });
-            return runtimeCoordinator
-              .publishLiveConfiguration(options.instanceId, published)
-              .pipe(Effect.as(catalogKey.length > 0 ? catalogKey : null));
-          },
+            yield* runtimeCoordinator.publishLiveConfiguration(options.instanceId, published);
+            return catalogKey.length > 0 ? catalogKey : null;
+          }),
           onUrlElicitation: ({ elicitationId, url, message }) => {
             const normalizedUrl = normalizeAcpRegistryWebUrl(url);
             if (normalizedUrl === undefined || elicitationId.trim().length === 0) {

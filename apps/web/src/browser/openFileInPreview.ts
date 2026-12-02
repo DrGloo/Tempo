@@ -7,10 +7,7 @@ import type {
   ScopedThreadRef,
 } from "@drgloo/contracts";
 import { mediaFileReference } from "@drgloo/client-runtime/media-reference";
-import {
-  type AtomCommandResult,
-  mapAtomCommandResult,
-} from "@drgloo/client-runtime/state/runtime";
+import { type AtomCommandResult, mapAtomCommandResult } from "@drgloo/client-runtime/state/runtime";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";

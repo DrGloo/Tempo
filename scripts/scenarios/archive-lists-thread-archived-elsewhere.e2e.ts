@@ -97,7 +97,11 @@ test(
     try {
       await runPromise(settings.apply);
       const project = await tempo.project("demo");
-      const thread = await tempo.thread({ project, title: "Archived elsewhere", messages: ["first"] });
+      const thread = await tempo.thread({
+        project,
+        title: "Archived elsewhere",
+        messages: ["first"],
+      });
       await tempo.open("/settings/archived");
       await expect(screen.getByText("No archived threads")).toBeVisible();
 

@@ -295,10 +295,7 @@ describe("collectChannelSwitchTargets", () => {
       ],
       ["old-desktop", "change the update track on that machine"],
       ["behind-desktop", "update Tempo on that machine"],
-      [
-        "no-nightly",
-        "Example Corp manages Tempo updates. Only stable releases can be installed.",
-      ],
+      ["no-nightly", "Example Corp manages Tempo updates. Only stable releases can be installed."],
     ]);
   });
 });

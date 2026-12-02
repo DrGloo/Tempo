@@ -626,6 +626,7 @@ it.effect("detaches owned ACP processes on POSIX hosts but not on Windows", () =
 );
 
 const isProviderAdapterProtocolError = Schema.is(ProviderAdapter.ProviderAdapterProtocolError);
+const isAcpRequestError = Schema.is(EffectAcpErrors.AcpRequestError);
 
 const makePromptInactivityHarness = Effect.fnUntraced(function* (input: {
   readonly environment: (runtimeOrdinal: number) => Readonly<Record<string, string>>;
@@ -1670,8 +1671,7 @@ describe("AcpAdapterV2", () => {
           driver: ACP_TEST_DRIVER,
           capabilities: AcpProviderCapabilitiesV2,
           promptFailure: (cause) => acpRegistryPromptFailure("devin", cause),
-          resumePromptAfterError: (error) =>
-            error instanceof EffectAcpErrors.AcpRequestError ? "continue" : undefined,
+          resumePromptAfterError: (error) => (isAcpRequestError(error) ? "continue" : undefined),
           makeRuntime: makeMockRuntime({
             childProcessSpawner: yield* ChildProcessSpawner.ChildProcessSpawner,
             mockAgentPath: yield* bundledMockAgentPath,

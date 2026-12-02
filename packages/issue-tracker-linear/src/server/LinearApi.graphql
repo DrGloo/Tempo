@@ -107,7 +107,12 @@ query TempoViewer {
   }
 }
 
-query TempoIssues($first: Int!, $after: String, $filter: IssueFilter!, $orderBy: PaginationOrderBy!) {
+query TempoIssues(
+  $first: Int!
+  $after: String
+  $filter: IssueFilter!
+  $orderBy: PaginationOrderBy!
+) {
   issues(first: $first, after: $after, filter: $filter, orderBy: $orderBy) {
     nodes {
       ...LinearIssue

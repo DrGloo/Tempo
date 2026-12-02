@@ -17,11 +17,11 @@
     "test": "vp test run --config ../../vite.config.ts --dir ."
   },
   "dependencies": {
-    "@effect/platform-node": "catalog:",
     "@drgloo/contracts": "workspace:*",
     "@drgloo/provider-core": "workspace:*",
     "@drgloo/shared": "workspace:*",
     "@drgloo/source-control-core": "workspace:*",
+    "@effect/platform-node": "catalog:",
     "effect": "catalog:"
   },
   "devDependencies": {

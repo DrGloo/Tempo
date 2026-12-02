@@ -14,7 +14,10 @@ export function tempoToolSentence(labels: ReadonlyArray<string>): TempoToolSente
   return TEMPO_TOOL_SENTENCES.get(labels.join("\n"));
 }
 
-const TEMPO_TOOL_SENTENCES: ReadonlyMap<string, TempoToolSentence> = new Map<string, TempoToolSentence>([
+const TEMPO_TOOL_SENTENCES: ReadonlyMap<string, TempoToolSentence> = new Map<
+  string,
+  TempoToolSentence
+>([
   [
     "Link\nLinking\nLinked\na pull request",
     {
