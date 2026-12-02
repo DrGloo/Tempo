@@ -552,6 +552,20 @@ describe("animate backgrounds", () => {
   });
 });
 
+describe("background display settings", () => {
+  it("defaults so missing keys reproduce the previous look", () => {
+    const settings = decodeClientSettings({});
+    expect(settings.backgroundBlur).toBe(100);
+    expect(settings.backgroundDim).toBe(0);
+    expect(settings.backgroundPlaybackSpeed).toBe(1);
+    expect(settings.backgroundStillMotion).toBe("none");
+    expect(decodeClientSettingsPatch({})).not.toHaveProperty("backgroundBlur");
+    expect(decodeClientSettingsPatch({})).not.toHaveProperty("backgroundDim");
+    expect(decodeClientSettingsPatch({})).not.toHaveProperty("backgroundPlaybackSpeed");
+    expect(decodeClientSettingsPatch({})).not.toHaveProperty("backgroundStillMotion");
+  });
+});
+
 describe("server model preferences", () => {
   it("distinguishes unmigrated lists from deliberately cleared lists", () => {
     expect(decodeServerSettings({})).toMatchObject({

@@ -28,7 +28,7 @@ export async function uploadPublishedThemeBackground(
   const mimeType = themeBackgroundMimeType(file);
   const problem = validateThemeBackgroundFile(file);
   if (mimeType === null || problem !== null) {
-    throw new Error(describeThemeBackgroundProblem(problem ?? "type"));
+    throw new Error(describeThemeBackgroundProblem(problem ?? "type", undefined, mimeType));
   }
   const minted = await runAtomCommand(
     appAtomRegistry,

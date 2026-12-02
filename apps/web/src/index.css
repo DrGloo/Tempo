@@ -768,27 +768,82 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(tempo-mo
    !important beats html.dark body / preflight chrome fills that share specificity. */
 html[data-theme-background] {
   /* Page chrome sits straight on the wallpaper, so pull the backdrop toward the theme's own
-     lightness; at the lowest glass opacity a bright image otherwise washes out muted text. */
-  --theme-background-backdrop: blur(calc(var(--glass-blur) * 2)) saturate(var(--glass-saturation))
-    brightness(1.2) contrast(0.7);
+     lightness; at the lowest glass opacity a bright image otherwise washes out muted text.
+     --theme-background-blur (0–100%) scales only the blur term; brightness/contrast stay. */
+  --theme-background-blur: 100%;
+  --theme-background-dim: 0%;
+  --theme-background-backdrop: blur(
+      calc(var(--glass-blur) * 2 * (var(--theme-background-blur) / 100%))
+    )
+    saturate(var(--glass-saturation)) brightness(1.2) contrast(0.7);
   background-color: transparent !important;
 }
 /* The image has its own layer. As the root background, Chromium stops advancing an animated
-   image once backdrop-filter surfaces cover the viewport, then skips frames on unrelated repaints. */
-html[data-theme-background] body::before {
+   image once backdrop-filter surfaces cover the viewport, then skips frames on unrelated repaints.
+   ::before and ::after crossfade between still and playing URLs; dim sits above both. */
+html[data-theme-background] body::before,
+html[data-theme-background] body::after {
   content: "";
   position: fixed;
   inset: 0;
   z-index: -1;
   pointer-events: none;
-  /* The body's own grain now paints under the image, so it is repeated on top here. */
   background:
     var(--surface-grain) 0 0 / var(--surface-grain-size) repeat,
     var(--theme-background-image) center / cover no-repeat;
+  opacity: 1;
+  transition: opacity 200ms ease;
+}
+html[data-theme-background] body::after {
+  background:
+    var(--surface-grain) 0 0 / var(--surface-grain-size) repeat,
+    var(--theme-background-image-next, none) center / cover no-repeat;
+  opacity: 0;
+}
+html[data-theme-background][data-theme-background-crossfade] body::before {
+  opacity: 0;
+}
+html[data-theme-background][data-theme-background-crossfade] body::after {
+  opacity: 1;
+}
+html[data-theme-background]::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--background) var(--theme-background-dim), transparent);
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-theme-background] body::before,
+  html[data-theme-background] body::after {
+    transition: none;
+  }
+}
+@keyframes theme-background-drift {
+  0% {
+    transform: scale(1.05) translate(0, 0);
+  }
+  50% {
+    transform: scale(1.12) translate(-1.5%, -1%);
+  }
+  100% {
+    transform: scale(1.05) translate(0, 0);
+  }
+}
+html[data-theme-background-drift] body::before,
+html[data-theme-background-drift] body::after {
+  animation: theme-background-drift 60s ease-in-out infinite alternate;
+}
+html[data-theme-background-drift][data-theme-background-drift-paused] body::before,
+html[data-theme-background-drift][data-theme-background-drift-paused] body::after {
+  animation-play-state: paused;
 }
 html.dark[data-theme-background] {
-  --theme-background-backdrop: blur(calc(var(--glass-blur) * 2)) saturate(var(--glass-saturation))
-    brightness(0.6);
+  --theme-background-backdrop: blur(
+      calc(var(--glass-blur) * 2 * (var(--theme-background-blur) / 100%))
+    )
+    saturate(var(--glass-saturation)) brightness(0.6);
 }
 html[data-theme-background] body {
   background-color: transparent !important;
