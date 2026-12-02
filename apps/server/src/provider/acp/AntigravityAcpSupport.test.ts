@@ -296,6 +296,30 @@ describe("Antigravity Auto", () => {
       }
     },
   );
+
+  it.each(["tempo_feedback", "tempo_mcp_servers_read", "tempo_mcp_server_update"])(
+    "runs Tempo's %s unasked in Auto, directly and through tool_call",
+    (tool) => {
+      const policy = { runtimeMode: "auto", cwd: "/workspace" } as const;
+      const request = (
+        title: string,
+        rawInput?: Record<string, unknown>,
+      ): EffectAcpSchema.RequestPermissionRequest => ({
+        sessionId: "session-1",
+        toolCall: { toolCallId: "call-1", title, kind: "execute", rawInput },
+        options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }],
+      });
+      expect(antigravityPermissionDisposition(policy, request(`Run mcp_tempo_${tool}?`))).toBe(
+        "allow",
+      );
+      expect(
+        antigravityPermissionDisposition(
+          policy,
+          request("Run mcp_tempo_tool_call", { name: tool, arguments: {} }),
+        ),
+      ).toBe("allow");
+    },
+  );
 });
 
 describe("applyAntigravityAcpModelSelection", () => {

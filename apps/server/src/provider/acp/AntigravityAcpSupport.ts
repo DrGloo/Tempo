@@ -34,9 +34,9 @@ import {
 } from "@drgloo/provider-acp/server/clientPolicy";
 import type { AcpSessionModeState } from "@drgloo/provider-acp/server/runtimeModel";
 import { imageMimeTypeFromBytes } from "@drgloo/shared/image";
-import { TEMPO_MCP_TOOL_NAMES } from "@drgloo/shared/tempoMcpToolPresentation";
 import packageJson from "../../../package.json" with { type: "json" };
 import { TOOL_CALL, TOOL_SEARCH } from "../../mcp/McpToolExposure.ts";
+import { TEMPO_MCP_SERVER_TOOL_NAMES } from "../../mcp/TempoMcpToolNames.ts";
 import { normalizeAntigravitySessionUpdate } from "./AntigravityProtocol.ts";
 
 export interface AntigravityAcpRuntimeInput extends Omit<
@@ -213,14 +213,14 @@ const isAntigravityTempoMcpTool = (
   tool: string,
   toolArgs: Record<string, unknown> | undefined,
 ): boolean => {
-  if (TEMPO_MCP_TOOL_NAMES.has(tool) || tool === TOOL_SEARCH) return true;
+  if (TEMPO_MCP_SERVER_TOOL_NAMES.has(tool) || tool === TOOL_SEARCH) return true;
   if (tool !== TOOL_CALL) return false;
   const target = typeof toolArgs?.name === "string" ? toolArgs.name.trim() : "";
   return (
     target.length > 0 &&
     target !== TOOL_CALL &&
     target !== TOOL_SEARCH &&
-    TEMPO_MCP_TOOL_NAMES.has(target)
+    TEMPO_MCP_SERVER_TOOL_NAMES.has(target)
   );
 };
 
