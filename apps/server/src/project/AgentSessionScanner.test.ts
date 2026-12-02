@@ -1092,9 +1092,7 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
 
         // Not offered: the config is unreadable, so the repository could be bare; and
         // the main checkout is reached through a symlink into Tempo's own state.
-        const configBaseDir = yield* fileSystem.realPath(
-          yield* makeTempDir("tempo-scanner-base-"),
-        );
+        const configBaseDir = yield* fileSystem.realPath(yield* makeTempDir("tempo-scanner-base-"));
         const links = yield* makeTempDir("tempo-workspace-links-");
         const unknown = yield* makeTempDir("tempo-workspace-unknown-");
         yield* fileSystem.makeDirectory(path.join(configBaseDir, "state-repo"));
@@ -1298,26 +1296,28 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
       }),
     );
 
-    it.effect("excludes sandboxes under the configured worktrees dir without .tempo in the path", () =>
-      Effect.gen(function* () {
-        const path = yield* Path.Path;
-        const claudeHomePath = yield* makeTempDir("tempo-claude-home-");
-        const codexHomePath = yield* makeTempDir("tempo-codex-home-");
-        const configBaseDir = yield* makeTempDir("tempo-scanner-base-");
-        const fileSystem = yield* FileSystem.FileSystem;
+    it.effect(
+      "excludes sandboxes under the configured worktrees dir without .tempo in the path",
+      () =>
+        Effect.gen(function* () {
+          const path = yield* Path.Path;
+          const claudeHomePath = yield* makeTempDir("tempo-claude-home-");
+          const codexHomePath = yield* makeTempDir("tempo-codex-home-");
+          const configBaseDir = yield* makeTempDir("tempo-scanner-base-");
+          const fileSystem = yield* FileSystem.FileSystem;
 
-        const worktreeCwd = path.join(configBaseDir, "worktrees", "tempo", "wt-2");
-        yield* fileSystem.makeDirectory(worktreeCwd, { recursive: true });
-        yield* writeTranscript({
-          filePath: path.join(claudeHomePath, "projects", "-slug", "a.jsonl"),
-          contents: claudeSessionLine(worktreeCwd),
-          mtimeMs: Date.parse("2026-01-01T00:00:00.000Z"),
-        });
+          const worktreeCwd = path.join(configBaseDir, "worktrees", "tempo", "wt-2");
+          yield* fileSystem.makeDirectory(worktreeCwd, { recursive: true });
+          yield* writeTranscript({
+            filePath: path.join(claudeHomePath, "projects", "-slug", "a.jsonl"),
+            contents: claudeSessionLine(worktreeCwd),
+            mtimeMs: Date.parse("2026-01-01T00:00:00.000Z"),
+          });
 
-        const result = yield* runScan({ claudeHomePath, codexHomePath, configBaseDir });
+          const result = yield* runScan({ claudeHomePath, codexHomePath, configBaseDir });
 
-        expect(result.candidates).toEqual([]);
-      }),
+          expect(result.candidates).toEqual([]);
+        }),
     );
 
     it.effect("excludes sandboxes reached through a symlink into the worktrees dir", () =>
@@ -1376,9 +1376,7 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
         const fileSystem = yield* FileSystem.FileSystem;
         const claudeHomePath = yield* makeTempDir("tempo-claude-home-");
         const codexHomePath = yield* makeTempDir("tempo-codex-home-");
-        const projectDir = yield* fileSystem.realPath(
-          yield* makeTempDir("tempo-scanner-project-"),
-        );
+        const projectDir = yield* fileSystem.realPath(yield* makeTempDir("tempo-scanner-project-"));
         const realBaseDir = yield* fileSystem.realPath(yield* makeTempDir("tempo-scanner-base-"));
         const linkParent = yield* makeTempDir("tempo-scanner-links-");
         const configBaseDir = path.join(linkParent, "tempo-home");

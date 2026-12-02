@@ -5,11 +5,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
-import {
-  androidSdk,
-  NativeClientError,
-  prebuildAndroid,
-} from "./mobile-native-client.ts";
+import { androidSdk, NativeClientError, prebuildAndroid } from "./mobile-native-client.ts";
 
 const caches = [".gradle/history", "app/.cxx/object"];
 

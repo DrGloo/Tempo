@@ -318,7 +318,7 @@ const makeHarnessFor = Effect.fnUntraced(function* (
         discoveryUrl: `${origin}/discovery`,
         resource: `${origin}/v1`,
       }).pipe(
-            Effect.provideService(ServerSecretStore.ServerSecretStore, destinationStore),
+        Effect.provideService(ServerSecretStore.ServerSecretStore, destinationStore),
         Effect.provideService(ServerEnvironment.ServerEnvironmentIdentity, environment),
       );
       return { auth: destination, bytes: destinationBytes };

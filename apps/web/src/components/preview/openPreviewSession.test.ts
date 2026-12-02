@@ -193,7 +193,11 @@ describe("openUrlInPreview from a link", () => {
       });
 
       if (entryPoint === "link") {
-        await openUrlInPreview({ openPreview, threadRef: sideChatRef, url: "https://chat.tempo.example/" });
+        await openUrlInPreview({
+          openPreview,
+          threadRef: sideChatRef,
+          url: "https://chat.tempo.example/",
+        });
       } else {
         await openFileInPreview({
           threadRef: sideChatRef,
