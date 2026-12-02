@@ -38,9 +38,13 @@
 
 - [ ] 5.1 Run targeted server and web tests, package typechecks, and `vp run check:changed`
   - Targeted web tests (89) and web typecheck passed, and the server GIF tests passed when written. `vp run check:changed` cannot go green in this checkout until the unrelated `provider-grok-build` rename in progress here is installed; re-run it then.
+  - Carried into `appearance-video-backgrounds` section 10 (task 10.1).
 - [ ] 5.2 Verify in the web app: animated WebP, APNG and GIF on a custom theme and a published theme; switch off and on; blur the window; hide the tab; OS reduced motion; no flash on swap
   - Done in the web app: GIF, APNG and animated WebP on a custom theme; WebP and an uploaded GIF on a published theme; switch off and on; window blur and focus; no empty frame on swap; editor thumbnail still when off. Not exercised in the app (unit tests only): hidden tab and OS reduced motion.
+  - Carried into `appearance-video-backgrounds` section 10 (task 10.2).
 - [x] 5.3 Measure frame times with the wallpaper chrome's backdrop filters on and off per design decision 6, record the numbers, and add the fallback rule if the threshold is crossed
   - Chrome 120 Hz, Apple M4 Max, 1440×813 at 2×, 1280×800 8-frame GIF, three 5 s runs each: p95 8.9 / 9.2 / 9.3 ms with filters on, 9.2 / 9.2 / 9.2 ms off. Ratio about 1.0 and under 20 ms, so no fallback was added. Measured on a stand-in page with the same wallpaper and filter values because the dev server could not start at the time; repeat in the app on slower hardware before relying on it.
 - [ ] 5.4 Verify focus behaviour in the desktop shell, including focus inside the embedded browser panel
+  - Carried into `appearance-video-backgrounds` section 10 (task 10.4).
 - [ ] 5.5 Maintainer: run the theme background eval live (needs `ANTHROPIC_API_KEY` in the repo root `.env`)
+  - Carried into `appearance-video-backgrounds` section 10 (task 10.8).

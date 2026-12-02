@@ -20,6 +20,17 @@ Repository and package scripts are written in TypeScript with Effect and `effect
 
 - **References:** [`scripts/build-cli-archive.ts`](../../scripts/build-cli-archive.ts) and [`scripts/resolve-nightly-release.ts`](../../scripts/resolve-nightly-release.ts).
 
+## Theme background loops
+
+[`scripts/generate-theme-background-loops.ts`](../../scripts/generate-theme-background-loops.ts)
+renders the abstract H.264 MP4 candidates (plus PNG posters) for the built-in background gallery.
+Requires `ffmpeg` on `PATH`. Default output is `packages/theme-background-loops/candidates`; copy
+approved files into `packages/theme-background-loops/assets` and update the package manifest.
+
+```bash
+node scripts/generate-theme-background-loops.ts --out packages/theme-background-loops/candidates
+```
+
 ## Exceptions
 
 Thin bootstrap shims that run before dependencies exist and e2e test files under `scripts/scenarios/` (which run under the `e2e` runner) do not use `effect/cli`.

@@ -1,23 +1,39 @@
-import { THEME_BACKGROUND_MAX_BYTES, THEME_BACKGROUND_MIME_TYPES } from "@drgloo/contracts";
-import { ImageIcon, Trash2Icon } from "lucide-react";
+import {
+  THEME_BACKGROUND_MAX_BYTES,
+  THEME_BACKGROUND_MIME_TYPES,
+  THEME_BACKGROUND_VIDEO_MAX_BYTES,
+} from "@drgloo/contracts";
+import { ImageIcon, ImagesIcon, Trash2Icon } from "lucide-react";
 import { useRef, useState, useSyncExternalStore, type ChangeEvent } from "react";
 import { T, useGT, useMessages } from "gt-react";
 
-import { Button } from "../ui/button";
+import { persistClientSettingsPatch, useClientSettings } from "../../hooks/useSettings";
 import {
   getThemeBackgroundDisplayUrl,
   subscribeThemeBackgroundDisplay,
 } from "../../themeBackground";
+import { themeBackgroundLoopAsFile, type ThemeBackgroundLoop } from "../../themeBackgroundGallery";
+import { classifyThemeBackgroundBytes, makeVideoPoster } from "../../themeBackgroundStill";
 import {
   describeThemeBackgroundProblem,
+  themeBackgroundMimeType,
   validateThemeBackgroundFile,
+  type ThemeBackgroundMimeType,
   type ThemeBackgroundProblem,
 } from "../../themeBackgroundStore";
+import { Button } from "../ui/button";
+import { ThemeBackgroundGalleryDialog } from "./ThemeBackgroundGalleryDialog";
 
 export type ThemeBackgroundDraft =
   | { readonly kind: "unchanged" }
   | { readonly kind: "file"; readonly file: File }
   | { readonly kind: "removed" };
+
+async function backgroundNeedsAnimationOffer(file: File): Promise<boolean> {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const kind = classifyThemeBackgroundBytes(bytes);
+  return kind === "video" || kind === "animated-image";
+}
 
 export function ThemeBackgroundSection({
   hasImage,
@@ -30,24 +46,70 @@ export function ThemeBackgroundSection({
   const messages = useMessages();
   const inputRef = useRef<HTMLInputElement>(null);
   const [problem, setProblem] = useState<ThemeBackgroundProblem | null>(null);
+  const [problemMimeType, setProblemMimeType] = useState<ThemeBackgroundMimeType | null>(null);
+  const [playbackError, setPlaybackError] = useState<string | null>(null);
+  const [galleryOpen, setGalleryOpen] = useState(false);
+  const [animationOfferVisible, setAnimationOfferVisible] = useState(false);
+  const animateBackgrounds = useClientSettings((settings) => settings.animateBackgrounds);
   const displayUrl = useSyncExternalStore(
     subscribeThemeBackgroundDisplay,
     getThemeBackgroundDisplayUrl,
     () => null,
   );
 
+  const acceptFile = (file: File) => {
+    const mimeType = themeBackgroundMimeType(file);
+    const nextProblem = validateThemeBackgroundFile(file);
+    setProblem(nextProblem);
+    setProblemMimeType(nextProblem === null ? null : mimeType);
+    setPlaybackError(null);
+    if (nextProblem !== null) {
+      setAnimationOfferVisible(false);
+      return;
+    }
+    const finish = async () => {
+      onDraftChange({ kind: "file", file });
+      if (animateBackgrounds) {
+        setAnimationOfferVisible(false);
+        return;
+      }
+      setAnimationOfferVisible(await backgroundNeedsAnimationOffer(file));
+    };
+    if (mimeType?.startsWith("video/")) {
+      void makeVideoPoster(file).then((poster) => {
+        if (poster === null) {
+          setPlaybackError(gt("This device cannot play this video."));
+          setAnimationOfferVisible(false);
+          return;
+        }
+        void finish();
+      });
+      return;
+    }
+    void finish();
+  };
+
   const onFile = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.currentTarget.files?.[0];
     event.currentTarget.value = "";
     if (!file) return;
-    const nextProblem = validateThemeBackgroundFile(file);
-    setProblem(nextProblem);
-    if (nextProblem !== null) return;
-    onDraftChange({ kind: "file", file });
+    acceptFile(file);
+  };
+
+  const onGalleryPick = (loop: ThemeBackgroundLoop) => {
+    void themeBackgroundLoopAsFile(loop)
+      .then(acceptFile)
+      .catch(() => {
+        setPlaybackError(gt("Couldn’t load that gallery background."));
+        setAnimationOfferVisible(false);
+      });
   };
 
   const remove = () => {
     setProblem(null);
+    setProblemMimeType(null);
+    setPlaybackError(null);
+    setAnimationOfferVisible(false);
     onDraftChange({ kind: "removed" });
   };
 
@@ -60,12 +122,19 @@ export function ThemeBackgroundSection({
           </p>
           <p className="text-xs text-muted-foreground">
             {gt(
-              "JPEG, PNG, WebP, or GIF up to {mb} MB. Shown behind the sidebar and conversation. Lower glass opacity to see more of it.",
-              { mb: THEME_BACKGROUND_MAX_BYTES / (1024 * 1024) },
+              "JPEG, PNG, WebP, or GIF up to {imageMb} MB, or MP4 or WebM up to {videoMb} MB. Shown behind the sidebar and conversation. Lower glass opacity or background blur to see more of it.",
+              {
+                imageMb: THEME_BACKGROUND_MAX_BYTES / (1024 * 1024),
+                videoMb: THEME_BACKGROUND_VIDEO_MAX_BYTES / (1024 * 1024),
+              },
             )}
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
+          <Button size="xs" type="button" variant="secondary" onClick={() => setGalleryOpen(true)}>
+            <ImagesIcon />
+            {gt("Gallery")}
+          </Button>
           <Button
             size="xs"
             type="button"
@@ -104,9 +173,41 @@ export function ThemeBackgroundSection({
       ) : null}
       {problem ? (
         <p aria-live="polite" className="text-sm text-destructive">
-          {describeThemeBackgroundProblem(problem, messages)}
+          {describeThemeBackgroundProblem(problem, messages, problemMimeType)}
         </p>
       ) : null}
+      {playbackError ? (
+        <p aria-live="polite" className="text-sm text-destructive">
+          {playbackError}
+        </p>
+      ) : null}
+      {animationOfferVisible ? (
+        <p
+          aria-live="polite"
+          className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground"
+          data-theme-background-animation-offer
+        >
+          <span>
+            <T>Stays still until Animate backgrounds is on.</T>
+          </span>
+          <Button
+            size="xs"
+            type="button"
+            variant="secondary"
+            onClick={() => {
+              persistClientSettingsPatch({ animateBackgrounds: true });
+              setAnimationOfferVisible(false);
+            }}
+          >
+            <T>Turn on</T>
+          </Button>
+        </p>
+      ) : null}
+      <ThemeBackgroundGalleryDialog
+        open={galleryOpen}
+        onOpenChange={setGalleryOpen}
+        onPick={onGalleryPick}
+      />
     </div>
   );
 }

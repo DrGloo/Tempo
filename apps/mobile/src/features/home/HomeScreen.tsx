@@ -47,6 +47,9 @@ import {
   ANDROID_READING_MAX_WIDTH,
   deriveCenteredContentHorizontalPadding,
 } from "../../lib/layout";
+import { useAdaptiveWorkspaceLayout } from "../layout/adaptive-workspace-context";
+import { WallpaperBackdrop, useWallpaperSurfaceActive } from "../wallpaper/WallpaperBackdrop";
+import { wallpaperSurfaceClassName } from "../wallpaper/wallpaperSurface";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { FloatingActionButton } from "../../components/ui/FloatingActionButton";
 import type { WorkspaceEnvironment, WorkspaceState } from "../../state/workspaceModel";
@@ -168,6 +171,7 @@ function HomeTopContentSpacer() {
 function HomeScrollView(props: ComponentProps<typeof ScrollView>) {
   const primaryColumn = use(NativePrimaryColumnContext);
   const sidebarSurface = usePaneRole() === "sidebar" && primaryColumn !== null;
+  const wallpaperActive = useWallpaperSurfaceActive();
   if (Platform.OS !== "ios") return <ScrollView {...props} />;
 
   // Register the scroll view explicitly; layout and header siblings hide it from UIKit.
@@ -182,7 +186,10 @@ function HomeScrollView(props: ComponentProps<typeof ScrollView>) {
       <ScrollView
         {...props}
         // UIKit's scroll-edge material needs the scroll view's own surface color.
-        className={cn(props.className, sidebarSurface ? "bg-drawer" : "bg-screen")}
+        className={cn(
+          props.className,
+          wallpaperActive ? undefined : sidebarSurface ? "bg-drawer" : "bg-screen",
+        )}
       />
     </ScrollViewMarker>
   );
@@ -201,10 +208,14 @@ export function HomeScreen(props: HomeScreenProps) {
   const [initialScrollOffset] = useState(() => workspace?.getScrollOffset("threads") ?? 0);
   const primaryColumn = use(NativePrimaryColumnContext);
   const sidebarSurface = usePaneRole() === "sidebar" && primaryColumn !== null;
-  const contentBackground = sidebarSurface ? "bg-drawer" : "bg-screen";
+  const wallpaperActive = useWallpaperSurfaceActive();
+  const sharedWallpaper = useAdaptiveWorkspaceLayout().layout.usesSplitView && wallpaperActive;
+  const contentBackground =
+    wallpaperSurfaceClassName(wallpaperActive, sidebarSurface ? "bg-drawer" : "bg-screen") ??
+    undefined;
   const containerClassName = cn(
     "flex-1",
-    Platform.OS === "android" ? "bg-header" : contentBackground,
+    wallpaperActive ? undefined : Platform.OS === "android" ? "bg-header" : contentBackground,
   );
   const columnMetrics = useNativeColumnLayoutMetrics();
   const activeNewTask = useActiveNewTask();
@@ -633,6 +644,7 @@ export function HomeScreen(props: HomeScreenProps) {
   if (!hasAnyThreads) {
     return (
       <View className={containerClassName}>
+        {wallpaperActive && !sharedWallpaper ? <WallpaperBackdrop /> : null}
         <ScreenContent surface={sidebarSurface ? "drawer" : "screen"}>
           <View
             className={cn(
@@ -750,19 +762,23 @@ export function HomeScreen(props: HomeScreenProps) {
 
   if (Platform.OS === "android" && threadListV2Items.length === 0) {
     return (
-      <ScreenContent surface="screen">
-        <View
-          className="flex-1 items-center justify-center px-4"
-          style={{ paddingBottom: insets.bottom }}
-        >
-          {v2ListEmpty}
-        </View>
-      </ScreenContent>
+      <View className="flex-1">
+        {wallpaperActive && !sharedWallpaper ? <WallpaperBackdrop /> : null}
+        <ScreenContent surface="screen">
+          <View
+            className="flex-1 items-center justify-center px-4"
+            style={{ paddingBottom: insets.bottom }}
+          >
+            {v2ListEmpty}
+          </View>
+        </ScreenContent>
+      </View>
     );
   }
 
   return (
     <View className={containerClassName}>
+      {wallpaperActive && !sharedWallpaper ? <WallpaperBackdrop /> : null}
       <ScreenContent surface="screen">
         <View className={cn("flex-1", Platform.OS !== "android" && contentBackground)}>
           <SwipeableScrollGateProvider enabled={swipeEnabled} activation={swipeRowActivation}>

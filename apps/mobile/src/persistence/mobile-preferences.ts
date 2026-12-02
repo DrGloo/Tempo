@@ -24,6 +24,12 @@ import type { ComposerEnterBehavior } from "../lib/composerEnterBehavior";
 import type { FollowUpBehavior } from "../lib/followUpBehavior";
 import { isMicrophoneKind, type MicrophoneEntry } from "../lib/microphonePriority";
 import { MOBILE_THEME_IDS, type MobileThemeId, type MobileThemeMode } from "../lib/mobileTheme";
+import {
+  normalizeWallpaperAnimate,
+  normalizeWallpaperDim,
+  normalizeWallpaperSource,
+  type WallpaperSource,
+} from "../lib/wallpaperPreferences";
 import * as MobileDatabase from "./mobile-database";
 import * as MobileSecureStorage from "./mobile-secure-storage";
 import { MobileStorageDecodeError, MobileStorageEncodeError } from "./mobile-storage";
@@ -148,6 +154,9 @@ export interface Preferences {
   readonly darkThemeId?: MobileThemeId;
   readonly themeMode?: MobileThemeMode;
   readonly androidNavigationStyle?: AndroidNavigationStyle;
+  readonly wallpaper?: WallpaperSource | null;
+  readonly wallpaperAnimate?: boolean;
+  readonly wallpaperDim?: number;
   readonly baseFontSize?: number;
   readonly terminalFontSize?: number | null;
   readonly markdownFontSize?: number;
@@ -243,6 +252,9 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     darkThemeId?: MobileThemeId;
     themeMode?: MobileThemeMode;
     androidNavigationStyle?: AndroidNavigationStyle;
+    wallpaper?: WallpaperSource | null;
+    wallpaperAnimate?: boolean;
+    wallpaperDim?: number;
     baseFontSize?: number;
     terminalFontSize?: number | null;
     markdownFontSize?: number;
@@ -333,6 +345,16 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   }
   if (parsed.androidNavigationStyle === "one-ui" || parsed.androidNavigationStyle === "material") {
     preferences.androidNavigationStyle = parsed.androidNavigationStyle;
+  }
+  const wallpaper = normalizeWallpaperSource(parsed.wallpaper);
+  if (wallpaper !== null || parsed.wallpaper === null) {
+    preferences.wallpaper = wallpaper;
+  }
+  if (typeof parsed.wallpaperAnimate === "boolean") {
+    preferences.wallpaperAnimate = normalizeWallpaperAnimate(parsed.wallpaperAnimate);
+  }
+  if (typeof parsed.wallpaperDim === "number") {
+    preferences.wallpaperDim = normalizeWallpaperDim(parsed.wallpaperDim);
   }
   if (typeof parsed.baseFontSize === "number") preferences.baseFontSize = parsed.baseFontSize;
   if (typeof parsed.terminalFontSize === "number" || parsed.terminalFontSize === null) {

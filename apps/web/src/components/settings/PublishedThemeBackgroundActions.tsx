@@ -1,10 +1,11 @@
 import { THEME_BACKGROUND_MIME_TYPES } from "@drgloo/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { errorDisplayMessage } from "@drgloo/client-runtime/errors";
-import { ImageIcon, ImageOffIcon } from "lucide-react";
-import { useRef, type ChangeEvent } from "react";
+import { ImageIcon, ImageOffIcon, ImagesIcon } from "lucide-react";
+import { useRef, useState, type ChangeEvent } from "react";
 import { T, useGT, useMessages } from "gt-react";
 
+import { persistClientSettingsPatch, useClientSettings } from "../../hooks/useSettings";
 import { localEnvironmentIdAtom } from "../../state/primaryEnvironment";
 import { themeServerEnvironmentThemesAtom } from "../../state/server";
 import {
@@ -12,13 +13,17 @@ import {
   themeBackgroundEnvironment,
   uploadPublishedThemeBackground,
 } from "../../state/themeBackgroundActions";
+import { themeBackgroundLoopAsFile, type ThemeBackgroundLoop } from "../../themeBackgroundGallery";
+import { classifyThemeBackgroundBytes } from "../../themeBackgroundStill";
 import {
   describeThemeBackgroundProblem,
+  themeBackgroundMimeType,
   validateThemeBackgroundFile,
 } from "../../themeBackgroundStore";
 import { Button } from "../ui/button";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { ThemeBackgroundGalleryDialog } from "./ThemeBackgroundGalleryDialog";
 
 /** Card actions that write a published theme's wallpaper on the environment; the theme stream repaints. */
 export function PublishedThemeBackgroundActions({
@@ -31,6 +36,8 @@ export function PublishedThemeBackgroundActions({
   const gt = useGT();
   const messages = useMessages();
   const inputRef = useRef<HTMLInputElement>(null);
+  const [galleryOpen, setGalleryOpen] = useState(false);
+  const animateBackgrounds = useClientSettings((settings) => settings.animateBackgrounds);
   const environmentId = useAtomValue(localEnvironmentIdAtom);
   const canWrite = useAtomValue(
     themeBackgroundEnvironment.createUploadUrl.permissionAtom(environmentId),
@@ -53,24 +60,50 @@ export function PublishedThemeBackgroundActions({
       }),
     );
 
-  const onFile = (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.currentTarget.files?.[0];
-    event.currentTarget.value = "";
-    if (!file) return;
+  const upload = (file: File) => {
+    const mimeType = themeBackgroundMimeType(file);
     const problem = validateThemeBackgroundFile(file);
     if (problem !== null) {
       toastManager.add(
         stackedThreadToast({
           type: "error",
           title: gt("Couldn’t set background image"),
-          description: describeThemeBackgroundProblem(problem, messages),
+          description: describeThemeBackgroundProblem(problem, messages, mimeType),
         }),
       );
       return;
     }
-    void uploadPublishedThemeBackground(environmentId, themeId, file).catch((cause: unknown) =>
-      fail(gt("Couldn’t set background image"), cause),
-    );
+    void uploadPublishedThemeBackground(environmentId, themeId, file)
+      .then(async () => {
+        if (animateBackgrounds) return;
+        const kind = classifyThemeBackgroundBytes(new Uint8Array(await file.arrayBuffer()));
+        if (kind === "static") return;
+        toastManager.add(
+          stackedThreadToast({
+            type: "info",
+            title: gt("Background stays still"),
+            description: gt("Turn on Animate backgrounds to play it."),
+            actionProps: {
+              children: gt("Turn on"),
+              onClick: () => persistClientSettingsPatch({ animateBackgrounds: true }),
+            },
+          }),
+        );
+      })
+      .catch((cause: unknown) => fail(gt("Couldn’t set background image"), cause));
+  };
+
+  const onFile = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = "";
+    if (!file) return;
+    upload(file);
+  };
+
+  const onGalleryPick = (loop: ThemeBackgroundLoop) => {
+    void themeBackgroundLoopAsFile(loop)
+      .then(upload)
+      .catch((cause: unknown) => fail(gt("Couldn’t set background image"), cause));
   };
 
   return (
@@ -83,6 +116,26 @@ export function PublishedThemeBackgroundActions({
         type="file"
         onChange={onFile}
       />
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Button
+              aria-label={gt("Open background gallery for {label}", { label })}
+              size="icon-xs"
+              variant="ghost"
+              onClick={(event) => {
+                event.stopPropagation();
+                setGalleryOpen(true);
+              }}
+            >
+              <ImagesIcon />
+            </Button>
+          }
+        />
+        <TooltipPopup>
+          <T>Background gallery</T>
+        </TooltipPopup>
+      </Tooltip>
       <Tooltip>
         <TooltipTrigger
           render={
@@ -131,6 +184,11 @@ export function PublishedThemeBackgroundActions({
           </TooltipPopup>
         </Tooltip>
       ) : null}
+      <ThemeBackgroundGalleryDialog
+        open={galleryOpen}
+        onOpenChange={setGalleryOpen}
+        onPick={onGalleryPick}
+      />
     </>
   );
 }

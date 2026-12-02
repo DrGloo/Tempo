@@ -37,7 +37,12 @@ import {
 } from "./composerDraftStore";
 import { startDefaultThemeAdoption } from "./hooks/useDefaultTheme";
 import { startEnvironmentThemeRepaint } from "./hooks/useEnvironmentTheme";
-import { setAnimateBackgrounds, startThemeBackground } from "./themeBackground";
+import {
+  setAnimateBackgrounds,
+  setBackgroundPlaybackSpeed,
+  setBackgroundStillMotion,
+  startThemeBackground,
+} from "./themeBackground";
 import { readLocalStorageValue, subscribeLocalStorageKey } from "./hooks/useLocalStorage";
 import { startHostEnvironmentLookup } from "./state/primaryEnvironment";
 import {
@@ -106,6 +111,18 @@ function startClientAppearance(): void {
     }
     if (previous?.animateBackgrounds !== settings.animateBackgrounds) {
       setAnimateBackgrounds(settings.animateBackgrounds);
+    }
+    if (previous?.backgroundBlur !== settings.backgroundBlur) {
+      root.style.setProperty("--theme-background-blur", `${settings.backgroundBlur}%`);
+    }
+    if (previous?.backgroundDim !== settings.backgroundDim) {
+      root.style.setProperty("--theme-background-dim", `${settings.backgroundDim}%`);
+    }
+    if (previous?.backgroundPlaybackSpeed !== settings.backgroundPlaybackSpeed) {
+      setBackgroundPlaybackSpeed(settings.backgroundPlaybackSpeed);
+    }
+    if (previous?.backgroundStillMotion !== settings.backgroundStillMotion) {
+      setBackgroundStillMotion(settings.backgroundStillMotion);
     }
     if (
       previous?.fontFamilySans !== settings.fontFamilySans ||
