@@ -386,9 +386,12 @@ const make = Effect.gen(function* () {
       ? { askedByAgent: { threadId: message?.senderThreadId } }
       : {};
 
-  const recordBranchRenameFailure = Effect.fn("ThreadLaunchService.recordBranchRenameFailure")(
-    function* (threadId: ThreadId, runId: RunId, branch: string, cause: Cause.Cause<unknown>) {
-      const error = Cause.squash(cause);
+  const recordRunNotice = Effect.fn("ThreadLaunchService.recordRunNotice")(
+    function* (
+      threadId: ThreadId,
+      runId: RunId,
+      notice: { readonly signal: string; readonly title: string; readonly message: string },
+    ) {
       const now = yield* DateTime.now;
       yield* eventSink.write({
         events: [
@@ -399,7 +402,7 @@ const make = Effect.gen(function* () {
             runId,
             occurredAt: now,
             payload: {
-              id: ids.derive.runSignalTurnItem({ runId, signal: "branch-rename" }),
+              id: ids.derive.runSignalTurnItem({ runId, signal: notice.signal }),
               threadId,
               runId,
               nodeId: null,
@@ -410,21 +413,33 @@ const make = Effect.gen(function* () {
               // EventSink allocates the real position, after the run's existing items.
               ordinal: 0,
               status: "completed",
-              title: "Branch not renamed",
+              title: notice.title,
               startedAt: now,
               completedAt: now,
               updatedAt: now,
               type: "system_notice",
-              message: `Could not rename the worktree branch, so it stays ${branch}. ${error instanceof Error ? error.message : String(error)}`,
+              message: notice.message,
             },
           },
         ],
       });
     },
-    Effect.catchCause((cause) =>
-      Effect.logWarning("Could not record the branch rename failure", { cause }),
-    ),
+    Effect.catchCause((cause) => Effect.logWarning("Could not record a run notice", { cause })),
   );
+
+  const recordBranchRenameFailure = (
+    threadId: ThreadId,
+    runId: RunId,
+    branch: string,
+    cause: Cause.Cause<unknown>,
+  ) => {
+    const error = Cause.squash(cause);
+    return recordRunNotice(threadId, runId, {
+      signal: "branch-rename",
+      title: "Branch not renamed",
+      message: `Could not rename the worktree branch, so it stays ${branch}. ${error instanceof Error ? error.message : String(error)}`,
+    });
+  };
 
   const readReceipt = (input: ThreadLaunchInput, commandId: CommandId) =>
     receipts
@@ -1136,29 +1151,31 @@ const make = Effect.gen(function* () {
       yield* setupTracker.stageStatus(threadId, "setup-script", "running");
       // The saved setup script is the project's code too.
       const setup =
-        worktreePath === null || (yield* projectCommandsNow) === "agent-below-full-access"
+        worktreePath === null
           ? ({ status: "no-script" } as const)
-          : yield* setupScripts
-              .runForThread({
-                threadId,
-                projectId: input.projectId,
-                projectCwd: project.workspaceRoot,
-                worktreePath,
-                ...(tracked
-                  ? {
-                      observeCompletion: {
-                        onOutputLine: (line: string) =>
-                          setupTracker.appendTail(threadId, "setup-script", line),
-                      },
-                    }
-                  : {}),
-                project: {
-                  id: project.id,
-                  workspaceRoot: project.workspaceRoot,
-                  scripts: project.scripts,
-                },
-              })
-              .pipe(Effect.mapError(mapError(input, "run-setup-script", threadId)));
+          : (yield* projectCommandsNow) === "agent-below-full-access"
+            ? ({ status: "agent-below-full-access" } as const)
+            : yield* setupScripts
+                .runForThread({
+                  threadId,
+                  projectId: input.projectId,
+                  projectCwd: project.workspaceRoot,
+                  worktreePath,
+                  ...(tracked
+                    ? {
+                        observeCompletion: {
+                          onOutputLine: (line: string) =>
+                            setupTracker.appendTail(threadId, "setup-script", line),
+                        },
+                      }
+                    : {}),
+                  project: {
+                    id: project.id,
+                    workspaceRoot: project.workspaceRoot,
+                    scripts: project.scripts,
+                  },
+                })
+                .pipe(Effect.mapError(mapError(input, "run-setup-script", threadId)));
 
       let awaitAsyncSetup = Effect.void;
       if (setup.status === "started") {
@@ -1207,6 +1224,17 @@ const make = Effect.gen(function* () {
         } else {
           yield* setupTracker.stageStatus(threadId, "setup-script", "done");
         }
+      } else if (setup.status === "agent-below-full-access") {
+        const message =
+          "Project setup scripts do not run for a worktree an agent starts from a thread below Full access.";
+        yield* setupTracker.stageStatus(threadId, "setup-script", "skipped", message);
+        // The setup card is dropped soon after preparation; the run keeps the reason.
+        if (runId !== null)
+          yield* recordRunNotice(threadId, runId, {
+            signal: "setup-script-skipped",
+            title: "Setup script skipped",
+            message,
+          });
       } else {
         yield* setupTracker.stageStatus(threadId, "setup-script", "skipped");
       }
