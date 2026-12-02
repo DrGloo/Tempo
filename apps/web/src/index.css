@@ -929,6 +929,7 @@ html[data-glass-solid] {
   }
 }
 
+<<<<<<< tempo
 /* Theme wallpaper: one fixed image behind the app. Canvas blur/dim stay independent of
    floating-control glass so custom/animated wallpapers stay recognizable.
    Gated by data-theme-background from themeBackground.ts when the theme CSS does not place it.
@@ -1335,6 +1336,12 @@ html[data-theme-background] [data-app-workspace] [data-workspace-area="conversat
   html[data-theme-background] [data-slot="sidebar-inset"]::before {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
+=======
+/* Focus rings are box-shadows, which forced colors removes. Unlayered so it beats layered outline-none. */
+@media (forced-colors: active) {
+  :focus-visible {
+    outline: 2px solid;
+>>>>>>> upstream
   }
 }
 
@@ -3200,9 +3207,12 @@ code {
   margin: 0;
 }
 
-.composer-tiptap:focus,
-.composer-tiptap .ProseMirror:focus {
-  outline: none;
+/* Forced colors keeps the shared :focus-visible outline, the editor's only focus cue there. */
+@media (forced-colors: none) {
+  .composer-tiptap:focus,
+  .composer-tiptap .ProseMirror:focus {
+    outline: none;
+  }
 }
 
 .composer-tiptap :not(pre) > code {
