@@ -850,10 +850,7 @@ export const makeCodexChatGptAuth = Effect.fn("makeCodexChatGptAuth")(function* 
         })),
       ];
     }),
-    authenticate: (method, context) =>
-      lock.withPermit(
-        authenticate(method, context),
-      ),
+    authenticate: (method, context) => lock.withPermit(authenticate(method, context)),
     removeMethod: Effect.fn("CodexChatGptAuth.removeMethod")(function (methodId) {
       return lock.withPermit(
         withSessionLock(

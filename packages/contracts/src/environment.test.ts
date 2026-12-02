@@ -28,7 +28,11 @@ describe("ExecutionEnvironmentDescriptor", () => {
         }).capabilities.serverInstallation,
       ).toEqual(installation);
     }
-    const spaced = { kind: "tempo-launcher", launcher: "/opt/bin/tempo ", baseDir: " /data/tempo " };
+    const spaced = {
+      kind: "tempo-launcher",
+      launcher: "/opt/bin/tempo ",
+      baseDir: " /data/tempo ",
+    };
     expect(
       decodeDescriptor({
         ...descriptor,

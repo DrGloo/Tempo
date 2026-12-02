@@ -89,7 +89,7 @@ const encodeListCursorsJson = Schema.encodeSync(ListCursorsJson);
 const decodeReadCursorJson = Schema.decodeUnknownEffect(ReadCursorJson);
 const decodeListCursorsJson = Schema.decodeUnknownEffect(ListCursorsJson);
 
-const decodeCursorText = (cursor: string) =>
+const decodeGrokBuildText = (cursor: string) =>
   Effect.fromResult(Base64Url.decodeString(cursor)).pipe(
     Effect.mapError(() => new PullRequestCursorInvalidError({})),
   );
@@ -97,7 +97,7 @@ const decodeCursorText = (cursor: string) =>
 const readCursors = {
   encode: (value: ReadCursor) => Base64Url.encode(encodeReadCursorJson(value)),
   decode: (cursor: string) =>
-    decodeCursorText(cursor).pipe(
+    decodeGrokBuildText(cursor).pipe(
       Effect.flatMap(decodeReadCursorJson),
       Effect.mapError(() => new PullRequestCursorInvalidError({})),
     ),
@@ -106,7 +106,7 @@ const readCursors = {
 const listCursors = {
   encode: (value: PullRequestListCursors) => Base64Url.encode(encodeListCursorsJson(value)),
   decode: (cursor: string) =>
-    decodeCursorText(cursor).pipe(
+    decodeGrokBuildText(cursor).pipe(
       Effect.flatMap(decodeListCursorsJson),
       Effect.mapError(() => new PullRequestCursorInvalidError({})),
     ),

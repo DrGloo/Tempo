@@ -38,11 +38,7 @@ const decodeCache = Schema.decodeUnknownEffect(cacheCodec);
 
 function envOutput(values: Readonly<Record<string, string>>): string {
   return Object.entries(values)
-    .flatMap(([name, value]) => [
-      `__TEMPO_ENV_${name}_START__`,
-      value,
-      `__TEMPO_ENV_${name}_END__`,
-    ])
+    .flatMap(([name, value]) => [`__TEMPO_ENV_${name}_START__`, value, `__TEMPO_ENV_${name}_END__`])
     .join("\n");
 }
 
@@ -270,7 +266,10 @@ describe("DesktopShellEnvironment", () => {
     { platform: "darwin" as const, env: { PATH: "/usr/bin" }, expectedPath: "/usr/bin" },
     {
       platform: "linux" as const,
-      env: { APPDIR: "/tmp/.mount_Tempo-Codnew123", PATH: ":/tmp/.mount_Tempo-Codold123/bin::/usr/bin:" },
+      env: {
+        APPDIR: "/tmp/.mount_Tempo-Codnew123",
+        PATH: ":/tmp/.mount_Tempo-Codold123/bin::/usr/bin:",
+      },
       expectedPath: "::/usr/bin:",
     },
     {

@@ -109,7 +109,9 @@ describe("ReviewService", () => {
   it.effect("rejects diff preview cwd outside the configured workspace roots", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
-      const workspaceRoot = yield* fs.makeTempDirectoryScoped({ prefix: "tempo-review-workspace-" });
+      const workspaceRoot = yield* fs.makeTempDirectoryScoped({
+        prefix: "tempo-review-workspace-",
+      });
       const outsideRoot = yield* fs.makeTempDirectoryScoped({ prefix: "tempo-review-outside-" });
       const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "tempo-review-base-" });
       const detectCalls: Array<{ readonly cwd: string }> = [];
@@ -132,7 +134,9 @@ describe("ReviewService", () => {
   it.effect("allows previous custom worktree locations but never a filesystem root", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
-      const workspaceRoot = yield* fs.makeTempDirectoryScoped({ prefix: "tempo-review-workspace-" });
+      const workspaceRoot = yield* fs.makeTempDirectoryScoped({
+        prefix: "tempo-review-workspace-",
+      });
       const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "tempo-review-base-" });
       const previous = yield* fs.makeTempDirectoryScoped({ prefix: "tempo-review-old-worktrees-" });
       const outsideRoot = yield* fs.makeTempDirectoryScoped({ prefix: "tempo-review-outside-" });
@@ -167,7 +171,9 @@ describe("ReviewService", () => {
   it.effect("allows registered project roots outside the server cwd", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
-      const workspaceRoot = yield* fs.makeTempDirectoryScoped({ prefix: "tempo-review-workspace-" });
+      const workspaceRoot = yield* fs.makeTempDirectoryScoped({
+        prefix: "tempo-review-workspace-",
+      });
       const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "tempo-review-base-" });
       const projectRoot = yield* fs.makeTempDirectoryScoped({ prefix: "tempo-review-project-" });
       const projectChild = `${projectRoot}/packages/app`;
@@ -201,7 +207,9 @@ describe("ReviewService", () => {
   it.effect("allows a project's tracked folders outside the project folder", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
-      const workspaceRoot = yield* fs.makeTempDirectoryScoped({ prefix: "tempo-review-workspace-" });
+      const workspaceRoot = yield* fs.makeTempDirectoryScoped({
+        prefix: "tempo-review-workspace-",
+      });
       const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "tempo-review-base-" });
       const projectRoot = yield* fs.makeTempDirectoryScoped({ prefix: "tempo-review-project-" });
       const outside = yield* fs.makeTempDirectoryScoped({ prefix: "tempo-review-tracked-" });
@@ -247,7 +255,9 @@ describe("ReviewService", () => {
   it.effect("allows the worktree a thread is bound to, and nothing else outside the project", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
-      const workspaceRoot = yield* fs.makeTempDirectoryScoped({ prefix: "tempo-review-workspace-" });
+      const workspaceRoot = yield* fs.makeTempDirectoryScoped({
+        prefix: "tempo-review-workspace-",
+      });
       const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "tempo-review-base-" });
       const project = yield* fs.makeTempDirectoryScoped({ prefix: "tempo-review-project-" });
       const bound = yield* fs.makeTempDirectoryScoped({ prefix: "tempo-review-bound-" });
@@ -291,7 +301,9 @@ describe("ReviewService", () => {
   it.effect("allows a thread's worktree linked from a managed folder to a checkout elsewhere", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
-      const workspaceRoot = yield* fs.makeTempDirectoryScoped({ prefix: "tempo-review-workspace-" });
+      const workspaceRoot = yield* fs.makeTempDirectoryScoped({
+        prefix: "tempo-review-workspace-",
+      });
       const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "tempo-review-base-" });
       const managed = yield* fs.realPath(
         yield* fs.makeTempDirectoryScoped({ prefix: "tempo-review-worktrees-" }),
