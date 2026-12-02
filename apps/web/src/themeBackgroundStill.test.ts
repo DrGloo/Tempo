@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { isAnimatedImageBytes } from "./themeBackgroundStill";
+import {
+  classifyThemeBackgroundBytes,
+  isAnimatedImageBytes,
+  isVideoBytes,
+} from "./themeBackgroundStill";
 
 function png(
   chunks: ReadonlyArray<{ readonly type: string; readonly data: Uint8Array }>,
@@ -105,5 +109,25 @@ describe("isAnimatedImageBytes", () => {
   it("ignores unrelated bytes", () => {
     expect(isAnimatedImageBytes(Uint8Array.from([0xff, 0xd8, 0xff]))).toBe(false);
     expect(isAnimatedImageBytes(new Uint8Array())).toBe(false);
+  });
+});
+
+describe("video background bytes", () => {
+  it("detects MP4 via an ftyp box at offset 4", () => {
+    const bytes = new Uint8Array(12);
+    bytes.set([0x66, 0x74, 0x79, 0x70], 4);
+    expect(isVideoBytes(bytes)).toBe(true);
+    expect(classifyThemeBackgroundBytes(bytes)).toBe("video");
+  });
+
+  it("detects WebM via the EBML magic", () => {
+    const bytes = Uint8Array.from([0x1a, 0x45, 0xdf, 0xa3, 0x00]);
+    expect(isVideoBytes(bytes)).toBe(true);
+    expect(classifyThemeBackgroundBytes(bytes)).toBe("video");
+  });
+
+  it("does not treat images as video", () => {
+    expect(isVideoBytes(Uint8Array.from([0xff, 0xd8, 0xff]))).toBe(false);
+    expect(classifyThemeBackgroundBytes(Uint8Array.from([0xff, 0xd8, 0xff]))).toBe("static");
   });
 });

@@ -30,5 +30,8 @@ export async function fetchPublishedThemeBackgroundBlob(
   const response = await fetch(url, signal ? { signal } : {});
   if (!response.ok) return null;
   const blob = await response.blob();
-  return blob.type.startsWith("image/") ? blob : null;
+  if (blob.type.startsWith("image/") || blob.type.startsWith("video/")) return blob;
+  // Published blobs can arrive without a reliable Content-Type; accept opaque media.
+  if (blob.type === "" || blob.type === "application/octet-stream") return blob;
+  return null;
 }

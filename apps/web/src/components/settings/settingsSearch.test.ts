@@ -115,6 +115,15 @@ describe("searchSettings", () => {
     ]);
     expect(searchSettings("motion").map((item) => item.id)).toContain("animate-backgrounds");
     expect(searchSettings("gif").map((item) => item.id)).toContain("animate-backgrounds");
+    expect(searchSettings("blur").map((item) => item.id)).toContain("setting-background-blur");
+    expect(searchSettings("dim").map((item) => item.id)).toContain("setting-background-dim");
+    expect(searchSettings("playback speed").map((item) => item.id)).toContain(
+      "background-playback-speed",
+    );
+    expect(searchSettings("drift").map((item) => item.id)).toContain("background-still-motion");
+    expect(searchSettings("video background").map((item) => item.id)).toContain(
+      "animate-backgrounds",
+    );
     expect(searchSettings("panel animations").map((item) => item.id)).toEqual(["panel-animations"]);
     expect(searchSettings("thè\u{1ab0}mes")[0]?.id).toBe("theme");
     const localeLowerCase = vi.spyOn(String.prototype, "toLocaleLowerCase").mockReturnValue("gıt");

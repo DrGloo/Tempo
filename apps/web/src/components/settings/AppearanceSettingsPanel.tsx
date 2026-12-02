@@ -4,14 +4,20 @@ import { msg, useGT, useMessages } from "gt-react";
 import {
   DEFAULT_ENVIRONMENT_IDENTIFICATION_MODE,
   DEFAULT_UNIFIED_SETTINGS,
+  type BackgroundPlaybackSpeed,
+  type BackgroundStillMotion,
   type ChatWidth,
   type HtmlPreviewWidth,
   type EffortDisplay,
   type EnvironmentIdentificationMode,
   MAX_APPEARANCE_CONTRAST,
+  MAX_BACKGROUND_BLUR,
+  MAX_BACKGROUND_DIM,
   MAX_GLASS_OPACITY,
   MAX_PANEL_ANIMATION_DURATION_MS,
   MIN_APPEARANCE_CONTRAST,
+  MIN_BACKGROUND_BLUR,
+  MIN_BACKGROUND_DIM,
   MIN_GLASS_OPACITY,
   MIN_PANEL_ANIMATION_DURATION_MS,
 } from "@drgloo/contracts/settings";
@@ -92,6 +98,17 @@ const EFFORT_DISPLAY_LABELS: Record<EffortDisplay, string> = {
   bars: msg("Bars", { $context: "show effort as bars" }),
 };
 
+const PLAYBACK_SPEED_LABELS: Record<BackgroundPlaybackSpeed, string> = {
+  0.5: msg("0.5×"),
+  0.75: msg("0.75×"),
+  1: msg("1×"),
+};
+
+const STILL_MOTION_LABELS: Record<BackgroundStillMotion, string> = {
+  none: msg("None", { $context: "still image motion" }),
+  drift: msg("Drift"),
+};
+
 export function AppearanceSettingsPanel() {
   const searchableSetting = useSearchableSetting();
   const {
@@ -152,6 +169,18 @@ export function AppearanceSettingsPanel() {
   const panelAnimationDurationSliderStyle = {
     "--settings-slider-progress": `${panelAnimationDurationRatio * 100}%`,
     "--settings-slider-fill-offset": `${0.5 - panelAnimationDurationRatio}rem`,
+  } as CSSProperties;
+  const backgroundBlurRatio =
+    (settings.backgroundBlur - MIN_BACKGROUND_BLUR) / (MAX_BACKGROUND_BLUR - MIN_BACKGROUND_BLUR);
+  const backgroundBlurSliderStyle = {
+    "--settings-slider-progress": `${backgroundBlurRatio * 100}%`,
+    "--settings-slider-fill-offset": `${0.5 - backgroundBlurRatio}rem`,
+  } as CSSProperties;
+  const backgroundDimRatio =
+    (settings.backgroundDim - MIN_BACKGROUND_DIM) / (MAX_BACKGROUND_DIM - MIN_BACKGROUND_DIM);
+  const backgroundDimSliderStyle = {
+    "--settings-slider-progress": `${backgroundDimRatio * 100}%`,
+    "--settings-slider-fill-offset": `${0.5 - backgroundDimRatio}rem`,
   } as CSSProperties;
 
   return (
@@ -268,34 +297,6 @@ export function AppearanceSettingsPanel() {
                 value={settings.glassOpacity}
               />
             </div>
-          }
-        />
-
-        <SettingsRow
-          {...searchableSetting("animate-backgrounds")}
-          description={gt(
-            "Play animated theme backgrounds when Tempo is the focused window. They stay still while this is off, and pause under reduced motion or when Tempo is hidden or unfocused.",
-          )}
-          resetAction={
-            settings.animateBackgrounds !== DEFAULT_UNIFIED_SETTINGS.animateBackgrounds ? (
-              <SettingResetButton
-                ariaLabel={gt("Reset animate backgrounds to default")}
-                onClick={() =>
-                  updateSettings({
-                    animateBackgrounds: DEFAULT_UNIFIED_SETTINGS.animateBackgrounds,
-                  })
-                }
-              />
-            ) : null
-          }
-          control={
-            <Switch
-              checked={settings.animateBackgrounds}
-              onCheckedChange={(checked) =>
-                updateSettings({ animateBackgrounds: Boolean(checked) })
-              }
-              aria-label={gt("Animate backgrounds")}
-            />
           }
         />
 
@@ -572,6 +573,221 @@ export function AppearanceSettingsPanel() {
             }
           />
         </AdvancedSettings>
+      </SettingsSection>
+
+      <SettingsSection id="appearance-background" title={gt("Background")}>
+        <SettingsRow
+          {...searchableSetting("animate-backgrounds")}
+          description={gt(
+            "Play animated theme backgrounds when Tempo is the focused window. They stay still while this is off, and pause under reduced motion or when Tempo is hidden or unfocused.",
+          )}
+          resetAction={
+            settings.animateBackgrounds !== DEFAULT_UNIFIED_SETTINGS.animateBackgrounds ? (
+              <SettingResetButton
+                ariaLabel={gt("Reset animate backgrounds to default")}
+                onClick={() =>
+                  updateSettings({
+                    animateBackgrounds: DEFAULT_UNIFIED_SETTINGS.animateBackgrounds,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={settings.animateBackgrounds}
+              onCheckedChange={(checked) =>
+                updateSettings({ animateBackgrounds: Boolean(checked) })
+              }
+              aria-label={gt("Animate backgrounds")}
+            />
+          }
+        />
+
+        <SettingsRow
+          {...searchableSetting("background-still-motion")}
+          description={gt(
+            "Slow pan and zoom for static backgrounds while Animate backgrounds is on.",
+          )}
+          resetAction={
+            settings.backgroundStillMotion !== DEFAULT_UNIFIED_SETTINGS.backgroundStillMotion ? (
+              <SettingResetButton
+                ariaLabel={gt("Reset still image motion to default")}
+                onClick={() =>
+                  updateSettings({
+                    backgroundStillMotion: DEFAULT_UNIFIED_SETTINGS.backgroundStillMotion,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <div className="w-full sm:w-40">
+              <Select
+                value={settings.backgroundStillMotion}
+                onValueChange={(value) => {
+                  if (value === "none" || value === "drift")
+                    updateSettings({ backgroundStillMotion: value });
+                }}
+              >
+                <SelectTrigger
+                  size="sm"
+                  className="w-full min-w-0"
+                  aria-label={gt("Still image motion")}
+                >
+                  <SelectValue>
+                    {m(STILL_MOTION_LABELS[settings.backgroundStillMotion])}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectPopup align="end" alignItemWithTrigger={false}>
+                  <SelectItem value="none">{m(STILL_MOTION_LABELS.none)}</SelectItem>
+                  <SelectItem value="drift">{m(STILL_MOTION_LABELS.drift)}</SelectItem>
+                </SelectPopup>
+              </Select>
+            </div>
+          }
+        />
+
+        <SettingsRow
+          {...searchableSetting("setting-background-blur")}
+          description={gt(
+            "How strongly surfaces blur the wallpaper. Lower values let motion show through.",
+          )}
+          resetAction={
+            settings.backgroundBlur !== DEFAULT_UNIFIED_SETTINGS.backgroundBlur ? (
+              <SettingResetButton
+                ariaLabel={gt("Reset background blur to default")}
+                onClick={() =>
+                  updateSettings({ backgroundBlur: DEFAULT_UNIFIED_SETTINGS.backgroundBlur })
+                }
+              />
+            ) : null
+          }
+          control={
+            <div className="flex w-full items-center gap-3 sm:w-52">
+              <output
+                className="min-w-12 rounded-md bg-muted px-2 py-1 text-center font-mono text-xs font-medium tabular-nums text-foreground"
+                htmlFor="background-blur"
+              >
+                {settings.backgroundBlur}%
+              </output>
+              <input
+                aria-label={gt("Background blur")}
+                className="settings-slider min-w-0 flex-1"
+                id="background-blur"
+                max={MAX_BACKGROUND_BLUR}
+                min={MIN_BACKGROUND_BLUR}
+                onChange={(event) => {
+                  const backgroundBlur = Number(event.currentTarget.value);
+                  if (
+                    Number.isInteger(backgroundBlur) &&
+                    backgroundBlur >= MIN_BACKGROUND_BLUR &&
+                    backgroundBlur <= MAX_BACKGROUND_BLUR
+                  ) {
+                    updateSettings({ backgroundBlur });
+                  }
+                }}
+                step={5}
+                style={backgroundBlurSliderStyle}
+                type="range"
+                value={settings.backgroundBlur}
+              />
+            </div>
+          }
+        />
+
+        <SettingsRow
+          {...searchableSetting("setting-background-dim")}
+          description={gt(
+            "Tint the wallpaper toward the theme background color to keep text readable.",
+          )}
+          resetAction={
+            settings.backgroundDim !== DEFAULT_UNIFIED_SETTINGS.backgroundDim ? (
+              <SettingResetButton
+                ariaLabel={gt("Reset background dim to default")}
+                onClick={() =>
+                  updateSettings({ backgroundDim: DEFAULT_UNIFIED_SETTINGS.backgroundDim })
+                }
+              />
+            ) : null
+          }
+          control={
+            <div className="flex w-full items-center gap-3 sm:w-52">
+              <output
+                className="min-w-12 rounded-md bg-muted px-2 py-1 text-center font-mono text-xs font-medium tabular-nums text-foreground"
+                htmlFor="background-dim"
+              >
+                {settings.backgroundDim}%
+              </output>
+              <input
+                aria-label={gt("Background dim")}
+                className="settings-slider min-w-0 flex-1"
+                id="background-dim"
+                max={MAX_BACKGROUND_DIM}
+                min={MIN_BACKGROUND_DIM}
+                onChange={(event) => {
+                  const backgroundDim = Number(event.currentTarget.value);
+                  if (
+                    Number.isInteger(backgroundDim) &&
+                    backgroundDim >= MIN_BACKGROUND_DIM &&
+                    backgroundDim <= MAX_BACKGROUND_DIM
+                  ) {
+                    updateSettings({ backgroundDim });
+                  }
+                }}
+                step={5}
+                style={backgroundDimSliderStyle}
+                type="range"
+                value={settings.backgroundDim}
+              />
+            </div>
+          }
+        />
+
+        <SettingsRow
+          {...searchableSetting("background-playback-speed")}
+          description={gt("Playback rate for video backgrounds.")}
+          resetAction={
+            settings.backgroundPlaybackSpeed !==
+            DEFAULT_UNIFIED_SETTINGS.backgroundPlaybackSpeed ? (
+              <SettingResetButton
+                ariaLabel={gt("Reset playback speed to default")}
+                onClick={() =>
+                  updateSettings({
+                    backgroundPlaybackSpeed: DEFAULT_UNIFIED_SETTINGS.backgroundPlaybackSpeed,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <div className="w-full sm:w-40">
+              <Select
+                value={String(settings.backgroundPlaybackSpeed)}
+                onValueChange={(value) => {
+                  const speed = Number(value);
+                  if (speed === 0.5 || speed === 0.75 || speed === 1)
+                    updateSettings({ backgroundPlaybackSpeed: speed });
+                }}
+              >
+                <SelectTrigger
+                  size="sm"
+                  className="w-full min-w-0"
+                  aria-label={gt("Playback speed")}
+                >
+                  <SelectValue>
+                    {m(PLAYBACK_SPEED_LABELS[settings.backgroundPlaybackSpeed])}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectPopup align="end" alignItemWithTrigger={false}>
+                  <SelectItem value="0.5">{m(PLAYBACK_SPEED_LABELS[0.5])}</SelectItem>
+                  <SelectItem value="0.75">{m(PLAYBACK_SPEED_LABELS[0.75])}</SelectItem>
+                  <SelectItem value="1">{m(PLAYBACK_SPEED_LABELS[1])}</SelectItem>
+                </SelectPopup>
+              </Select>
+            </div>
+          }
+        />
       </SettingsSection>
 
       <TypographySection />

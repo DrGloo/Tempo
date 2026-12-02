@@ -383,7 +383,33 @@ export const SETTINGS_SEARCH_ITEMS = [
     id: "animate-backgrounds",
     title: msg("Animate backgrounds"),
     to: "/settings/appearance",
-    searchTerms: [msg("animate animated background motion gif wallpaper")],
+    searchTerms: [msg("animate animated background motion gif wallpaper video background")],
+  },
+  {
+    id: "background-still-motion",
+    title: msg("Still image motion"),
+    to: "/settings/appearance",
+    searchTerms: [msg("drift pan zoom static wallpaper still")],
+  },
+  {
+    // Prefixed because the slider control already owns the `background-blur` id.
+    id: "setting-background-blur",
+    title: msg("Background blur"),
+    to: "/settings/appearance",
+    searchTerms: [msg("blur sharp wallpaper backdrop video background")],
+  },
+  {
+    // Prefixed because the slider control already owns the `background-dim` id.
+    id: "setting-background-dim",
+    title: msg("Background dim"),
+    to: "/settings/appearance",
+    searchTerms: [msg("dim darken tint overlay readability wallpaper")],
+  },
+  {
+    id: "background-playback-speed",
+    title: msg("Playback speed"),
+    to: "/settings/appearance",
+    searchTerms: [msg("playback speed rate video background slow")],
   },
   {
     id: "diff-color-scheme",
