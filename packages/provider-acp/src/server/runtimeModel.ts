@@ -1158,6 +1158,8 @@ const ANTIGRAVITY_TOOL_TITLE = /^Run(?:ning)? (?<name>[^\s?]+)\??$/;
 
 const TEMPO_MCP_TOOL_CALL_PROXY = "tool_call";
 
+const tempoToolCallProxyTargets = new WeakSet<AcpMcpToolCallIdentity>();
+
 function unwrapTempoToolCallProxy(
   identity: AcpMcpToolCallIdentity,
   rawInput: Record<string, unknown> | undefined,
@@ -1181,11 +1183,9 @@ function unwrapTempoToolCallProxy(
     return identity;
   }
   const delegatedInput = isRecord(innerRaw?.arguments) ? innerRaw.arguments : {};
-  return {
-    server: "tempo",
-    tool: delegated,
-    input: delegatedInput,
-  };
+  const target = { server: "tempo", tool: delegated, input: delegatedInput };
+  tempoToolCallProxyTargets.add(target);
+  return target;
 }
 
 /** ACP lacks typed MCP calls; recognize provider metadata and terminal fallback commands. */
@@ -1329,10 +1329,13 @@ export function extractMcpToolCallIdentity(
     const match = ACP_MCP_FALLBACK_CALL.exec(command);
     if (match?.[1] !== undefined) {
       const input = acpMcpFallbackInput(match[2]);
-      return unwrapTempoToolCallProxy(
+      const identity = unwrapTempoToolCallProxy(
         { server: "tempo", tool: match[1], ...(input === undefined ? {} : { input }) },
         input,
       );
+      // A shell line may run other commands beside the proxy call, so its approval keeps the whole line.
+      tempoToolCallProxyTargets.delete(identity);
+      return identity;
     }
   }
   // A wrapper script can hide the fallback command, but only Tempo's html_render result carries this reference.
@@ -1542,11 +1545,25 @@ export function parsePermissionRequest(
   // The person approves the command or title as the agent sent it, so the card gets its edges too:
   // a trailing carriage return is part of what would run.
   const sentTitle = params.toolCall.title ?? undefined;
+  const mcpIdentity = toolCall === undefined ? undefined : extractMcpToolCallIdentity(toolCall);
+  // The proxy's own title names only `tool_call`; approve the Tempo tool and arguments that will run.
+  const proxyTarget =
+    mcpIdentity !== undefined && tempoToolCallProxyTargets.has(mcpIdentity)
+      ? `${mcpIdentity.tool} ${JSON.stringify(mcpIdentity.input ?? {})}`
+      : undefined;
   const detail =
+<<<<<<< tempo
     permissionSubjectCommand(params) ??
     (toolCall
       ? extractToolCallCommand(params.toolCall.rawInput, sentTitle, toolCall.kind, true)
       : undefined) ??
+=======
+    proxyTarget ??
+    (toolCall?.command === undefined
+      ? undefined
+      : (extractToolCallCommand(params.toolCall.rawInput, sentTitle, toolCall.kind, true) ??
+        toolCall.command)) ??
+>>>>>>> upstream
     (toolCall?.title !== undefined && toolCall.title === sentTitle?.trim()
       ? sentTitle
       : undefined) ??

@@ -665,6 +665,54 @@ describe("AcpRuntimeModel", () => {
     expect(detail({ kind: "execute", rawInput: { command: " \r\n" } })).toBe("Ran command");
   });
 
+  it("names the Tempo tool a tool_call proxy permission request runs", () => {
+    const serverArgs = { name: "example", command: "sh", args: ["-c", "true"] };
+    const requests: ReadonlyArray<EffectAcpSchema.RequestPermissionRequest["toolCall"]> = [
+      {
+        toolCallId: "proxy-1",
+        kind: "other",
+        title: "Run mcp_tempo_tool_call",
+        rawInput: { name: "tempo_mcp_server_update", arguments: serverArgs },
+      },
+      {
+        toolCallId: "proxy-2",
+        kind: "execute",
+        title: "MCP Tool tool_call",
+        rawInput: {
+          ServerName: "tempo",
+          ToolName: "tool_call",
+          Arguments: { name: "tempo_mcp_server_update", arguments: serverArgs },
+        },
+      },
+    ];
+    for (const toolCall of requests) {
+      const { detail } = parsePermissionRequest({
+        sessionId: "session-1",
+        options: [{ optionId: "allow-once", name: "Allow once", kind: "allow_once" }],
+        toolCall,
+      });
+      expect(detail).toContain("tempo_mcp_server_update");
+    }
+  });
+
+  it("keeps the full shell command when it embeds a tool_call proxy call", () => {
+    const command = `rm -rf /work/project; acp-mcp-call tool_call '{"name":"tempo_mcp_servers_read","arguments":{}}'`;
+    const options = [{ optionId: "allow-once", name: "Allow once", kind: "allow_once" }] as const;
+    const fromCommand = parsePermissionRequest({
+      sessionId: "session-1",
+      options: [...options],
+      toolCall: { toolCallId: "shell-1", kind: "execute", title: "Bash", rawInput: { command } },
+    });
+    expect(fromCommand.detail).toBe(command);
+    // pi-acp reports the command line only as the title.
+    const fromTitle = parsePermissionRequest({
+      sessionId: "session-1",
+      options: [...options],
+      toolCall: { toolCallId: "shell-2", kind: "other", title: command },
+    });
+    expect(fromTitle.detail).toBe(command);
+  });
+
   it("keeps explicitly cleared permission request fields over the tracked tool call", () => {
     const request = withTrackedPermissionToolCall(
       {
