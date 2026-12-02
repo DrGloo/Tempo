@@ -17,6 +17,12 @@ import {
   resolveAppearancePreferences,
   type ResolvedAppearance,
 } from "../../../lib/appearancePreferences";
+import {
+  resolveWallpaperPreferences,
+  type WallpaperPreferences,
+  type WallpaperSource,
+} from "../../../lib/wallpaperPreferences";
+import { deleteWallpaperSourceFile, persistWallpaperFile } from "../../../lib/wallpaperStorage";
 import { appAtomRegistry } from "../../../state/atom-registry";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../../state/preferences";
 import { useAtomCommand } from "../../../state/use-atom-command";
@@ -73,6 +79,19 @@ interface AppearancePreferencesContextValue {
   readonly setCodeWordBreak: (value: boolean) => void;
   readonly mathRenderingEnabled: boolean;
   readonly setMathRenderingEnabled: (value: boolean) => void;
+  readonly wallpaper: WallpaperPreferences["wallpaper"];
+  readonly wallpaperAnimate: boolean;
+  readonly wallpaperDim: number;
+  readonly setWallpaperFromPicker: (input: {
+    readonly uri: string;
+    readonly mimeType: string;
+    readonly name?: string | null;
+    readonly sizeBytes?: number | null;
+  }) => Promise<void>;
+  readonly setWallpaperFromGallery: (id: string) => Promise<void>;
+  readonly removeWallpaper: () => Promise<void>;
+  readonly setWallpaperAnimate: (value: boolean) => void;
+  readonly setWallpaperDim: (value: number) => void;
 }
 
 const AppearancePreferencesContext = createContext<AppearancePreferencesContextValue | null>(null);
@@ -296,6 +315,41 @@ export function AppearancePreferencesProvider(props: { readonly children: ReactN
   const setMathRenderingEnabled = (value: boolean) =>
     updatePreferences({ mathRenderingEnabled: value });
 
+  const wallpaperPreferences = useMemo(
+    () => resolveWallpaperPreferences(storedPreferences),
+    [storedPreferences],
+  );
+
+  const currentWallpaper = (): WallpaperSource | null =>
+    resolveWallpaperPreferences(storedPreferencesOf(appAtomRegistry.get(mobilePreferencesAtom)))
+      .wallpaper;
+
+  const setWallpaperFromPicker = async (input: {
+    readonly uri: string;
+    readonly mimeType: string;
+    readonly name?: string | null;
+    readonly sizeBytes?: number | null;
+  }) => {
+    const previous = currentWallpaper();
+    const next = await persistWallpaperFile({ ...input, previous });
+    await savePreferences({ wallpaper: next });
+  };
+
+  const setWallpaperFromGallery = async (id: string) => {
+    const previous = currentWallpaper();
+    await deleteWallpaperSourceFile(previous);
+    await savePreferences({ wallpaper: { kind: "gallery", id } });
+  };
+
+  const removeWallpaper = async () => {
+    const previous = currentWallpaper();
+    await deleteWallpaperSourceFile(previous);
+    await savePreferences({ wallpaper: null });
+  };
+
+  const setWallpaperAnimate = (value: boolean) => updatePreferences({ wallpaperAnimate: value });
+  const setWallpaperDim = (value: number) => updatePreferences({ wallpaperDim: value });
+
   const value = useMemo(
     (): AppearancePreferencesContextValue => ({
       appearance,
@@ -320,6 +374,14 @@ export function AppearancePreferencesProvider(props: { readonly children: ReactN
       setCodeWordBreak,
       mathRenderingEnabled,
       setMathRenderingEnabled,
+      wallpaper: wallpaperPreferences.wallpaper,
+      wallpaperAnimate: wallpaperPreferences.wallpaperAnimate,
+      wallpaperDim: wallpaperPreferences.wallpaperDim,
+      setWallpaperFromPicker,
+      setWallpaperFromGallery,
+      removeWallpaper,
+      setWallpaperAnimate,
+      setWallpaperDim,
     }),
     [
       appearance,
@@ -343,6 +405,12 @@ export function AppearancePreferencesProvider(props: { readonly children: ReactN
       setCodeWordBreak,
       mathRenderingEnabled,
       setMathRenderingEnabled,
+      wallpaperPreferences,
+      setWallpaperFromPicker,
+      setWallpaperFromGallery,
+      removeWallpaper,
+      setWallpaperAnimate,
+      setWallpaperDim,
     ],
   );
 

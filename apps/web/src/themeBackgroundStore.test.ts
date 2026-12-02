@@ -1,4 +1,4 @@
-import { THEME_BACKGROUND_MAX_BYTES } from "@drgloo/contracts";
+import { THEME_BACKGROUND_MAX_BYTES, THEME_BACKGROUND_VIDEO_MAX_BYTES } from "@drgloo/contracts";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { useFakeIndexedDb } from "../test/fakeIndexedDb";
@@ -28,16 +28,24 @@ describe("validateThemeBackgroundFile", () => {
     ["image/JPEG", 4, null],
     ["image/webp", THEME_BACKGROUND_MAX_BYTES, null],
     ["image/gif", 4, null],
+    ["video/mp4", THEME_BACKGROUND_VIDEO_MAX_BYTES, null],
+    ["video/webm", 4, null],
     ["image/svg+xml", 4, "type"],
     ["image/png", 0, "size"],
     ["image/png", THEME_BACKGROUND_MAX_BYTES + 1, "size"],
+    ["video/mp4", THEME_BACKGROUND_VIDEO_MAX_BYTES + 1, "size"],
   ] as const)("%s of %i bytes is %s", (type, size, expected) => {
     expect(validateThemeBackgroundFile(file(type, size))).toBe(expected);
   });
 
-  it("keeps a single size message", () => {
+  it("keeps distinct size messages for images and videos", () => {
     expect(describeThemeBackgroundProblem("size")).toBe("Images must be at most 16 MB.");
-    expect(describeThemeBackgroundProblem("type")).toBe("Use a JPEG, PNG, WebP, or GIF image.");
+    expect(describeThemeBackgroundProblem("size", undefined, "video/mp4")).toBe(
+      "Videos must be at most 64 MB.",
+    );
+    expect(describeThemeBackgroundProblem("type")).toBe(
+      "Use a JPEG, PNG, WebP, GIF, MP4, or WebM file.",
+    );
   });
 });
 
@@ -65,7 +73,7 @@ describe("custom theme background store", () => {
     const shown = getCustomThemeBackgroundUrl("store-b");
     await expect(
       setCustomThemeBackground("store-b", new Blob(["x"], { type: "image/svg+xml" })),
-    ).rejects.toThrow("Use a JPEG, PNG, WebP, or GIF image.");
+    ).rejects.toThrow("Use a JPEG, PNG, WebP, GIF, MP4, or WebM file.");
     expect(getCustomThemeBackgroundUrl("store-b")).toBe(shown);
     expect(db.storedIds()).toEqual(["store-b"]);
   });
@@ -78,13 +86,18 @@ describe("custom theme background store", () => {
       .mockImplementation(async () => {
         pair += 1;
         return {
+          kind: "animated-image",
           fileUrl: `blob:file-${pair}`,
           stillUrl: `blob:still-${pair}`,
         };
       });
     await setCustomThemeBackground("store-still", new Blob(["a"], { type: "image/png" }));
     const first = getCustomThemeBackgroundUrls("store-still");
-    expect(first).toEqual({ fileUrl: "blob:file-1", stillUrl: "blob:still-1" });
+    expect(first).toEqual({
+      kind: "animated-image",
+      fileUrl: "blob:file-1",
+      stillUrl: "blob:still-1",
+    });
     const revoke = vi.spyOn(URL, "revokeObjectURL");
     await setCustomThemeBackground("store-still", new Blob(["b"], { type: "image/png" }));
     expect(revoke).toHaveBeenCalledWith("blob:file-1");

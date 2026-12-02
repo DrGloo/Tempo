@@ -34,11 +34,17 @@ export function getThreadListV2RowAppearance(
   theme: MobileThemeVariables,
   sidebarPane: boolean,
   selected: boolean,
+  wallpaperActive = false,
 ) {
   const selectedBackgroundColor = theme["--color-thread-selected"];
-  const backgroundColor = theme[sidebarPane ? "--color-drawer" : "--color-screen"];
+  const opaqueSurface = theme[sidebarPane ? "--color-drawer" : "--color-screen"];
+  const backgroundColor = selected
+    ? selectedBackgroundColor
+    : wallpaperActive
+      ? "transparent"
+      : opaqueSurface;
   const style: ViewStyle = {
-    backgroundColor: selected ? selectedBackgroundColor : backgroundColor,
+    backgroundColor,
     borderRadius: THREAD_LIST_V2_SIDEBAR_ROW_STYLE.borderRadius,
   };
   const swipeContainerStyle = THREAD_LIST_V2_SIDEBAR_ROW_CONTAINER_STYLE;
@@ -63,7 +69,11 @@ export function getThreadListV2RowAppearance(
     style,
     cardStyle: sidebarPane ? { ...style, ...THREAD_LIST_V2_SIDEBAR_ROW_STYLE } : style,
     swipeContainerStyle,
-    swipeBackgroundColor: backgroundColor,
-    providerIconSurfaceColor: selected ? selectedBackgroundColor : backgroundColor,
+    swipeBackgroundColor: wallpaperActive ? "transparent" : opaqueSurface,
+    providerIconSurfaceColor: selected
+      ? selectedBackgroundColor
+      : wallpaperActive
+        ? "transparent"
+        : opaqueSurface,
   };
 }

@@ -125,6 +125,8 @@ import {
 import { useNativeWorkspaceColumnsSupported } from "../../native/NativeWorkspaceColumns";
 import { useDeviceType, useNativeColumnLayoutMetrics } from "../../native/native-layout-metrics";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
+import { useAdaptiveWorkspaceLayout } from "../layout/adaptive-workspace-context";
+import { WallpaperBackdrop, useWallpaperSurfaceActive } from "../wallpaper/WallpaperBackdrop";
 import { collectProviderUsageLimits } from "@drgloo/shared/usageLimits";
 import type { ComposerEditorHandle } from "../../components/ComposerEditor";
 import type { StatusTone } from "../../components/StatusPill";
@@ -1477,6 +1479,8 @@ function ThreadDetailBody(
 
   const showScrollToEndButton = !props.draftMode && contentPresentationKind === "ready" && !isAtEnd;
   const { themeAppearance } = useAppearancePreferences();
+  const wallpaperActive = useWallpaperSurfaceActive();
+  const sharedWallpaper = useAdaptiveWorkspaceLayout().layout.usesSplitView && wallpaperActive;
   const isDarkMode = themeAppearance === "dark";
 
   const handleFeedTouchStart = (event: GestureResponderEvent) => {
@@ -1511,6 +1515,7 @@ function ThreadDetailBody(
 
   return (
     <View className="flex-1" onLayout={handleScreenLayout}>
+      {wallpaperActive && !sharedWallpaper ? <WallpaperBackdrop /> : null}
       {!usesNativeWorkspaceColumns ? <NativeLayoutObserver onChange={setScreenMetrics} /> : null}
       {props.draftMode ? (
         props.draftMode.content(
@@ -1526,14 +1531,16 @@ function ThreadDetailBody(
           onTouchEnd={handleFeedTouchEnd}
           onTouchCancel={handleFeedTouchCancel}
         >
-          <View
-            pointerEvents="none"
-            className={
-              Platform.OS === "android"
-                ? "absolute inset-0 bg-thread-canvas"
-                : "absolute inset-0 bg-screen"
-            }
-          />
+          {wallpaperActive ? null : (
+            <View
+              pointerEvents="none"
+              className={
+                Platform.OS === "android"
+                  ? "absolute inset-0 bg-thread-canvas"
+                  : "absolute inset-0 bg-screen"
+              }
+            />
+          )}
           <RenderErrorBoundary
             key={selectedThreadKey}
             resetKeys={[props.threadCwd]}

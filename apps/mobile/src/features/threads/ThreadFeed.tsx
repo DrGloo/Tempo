@@ -232,6 +232,8 @@ import {
 import { uuidv4 } from "../../lib/uuid";
 import { resolveNativeMarkdownTypography } from "../../lib/appearancePreferences";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
+import { useWallpaperSurfaceActive } from "../wallpaper/WallpaperBackdrop";
+import { wallpaperBubbleColor } from "../wallpaper/wallpaperSurface";
 import { PierreEntryIcon } from "../../components/PierreEntryIcon";
 import {
   normalizeNativeMarkdownUrl,
@@ -3214,8 +3216,9 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
         : { button: 28, icon: 13 },
     [androidButtonSize, androidIconSize],
   );
-  const screenColor = theme["--color-screen"];
-  const userBubbleColor = theme["--color-user-bubble"];
+  const wallpaperActive = useWallpaperSurfaceActive();
+  const screenColor = wallpaperActive ? "transparent" : theme["--color-screen"];
+  const userBubbleColor = wallpaperBubbleColor(wallpaperActive, theme["--color-user-bubble"]);
   const openSkillInstructions = (path: string) => {
     void Haptics.selectionAsync();
     navigation.navigate("ThreadFile", {

@@ -11,6 +11,7 @@ import {
   EnvironmentThemeId,
   environmentThemeFileHasColors,
   THEME_BACKGROUND_MAX_BYTES,
+  THEME_BACKGROUND_VIDEO_MAX_BYTES,
   THEME_CSS_MAX_LENGTH,
 } from "@drgloo/contracts";
 import { fromJsonStringPretty } from "@drgloo/shared/schemaJson";
@@ -62,7 +63,22 @@ export const MAX_THEME_FILE_BYTES = 6 * THEME_CSS_MAX_LENGTH + 16 * 1024;
 const MAX_THEME_TOTAL_BYTES = 2 * 1024 * 1024;
 
 /** A theme's background is `<id>.<extension>` beside `<id>.json`; earlier extensions win. */
-export const THEME_BACKGROUND_EXTENSIONS = ["webp", "png", "jpg", "jpeg", "gif"] as const;
+export const THEME_BACKGROUND_EXTENSIONS = [
+  "webp",
+  "png",
+  "jpg",
+  "jpeg",
+  "gif",
+  "mp4",
+  "webm",
+] as const;
+
+const themeBackgroundMaxBytesForExtension = (
+  extension: (typeof THEME_BACKGROUND_EXTENSIONS)[number],
+): number =>
+  extension === "mp4" || extension === "webm"
+    ? THEME_BACKGROUND_VIDEO_MAX_BYTES
+    : THEME_BACKGROUND_MAX_BYTES;
 
 interface PublishedThemes {
   readonly seq: number;
@@ -212,7 +228,7 @@ export function findThemeBackground(
     } catch {
       continue;
     }
-    if (!info.isFile() || info.size > THEME_BACKGROUND_MAX_BYTES) continue;
+    if (!info.isFile() || info.size > themeBackgroundMaxBytesForExtension(extension)) continue;
     return {
       path: filePath,
       revision: [info.ino, info.size, info.mtimeNs].map((part) => part.toString(36)).join("-"),

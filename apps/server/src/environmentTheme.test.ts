@@ -1,7 +1,11 @@
+import * as NodeFS from "node:fs";
+
 import {
   DEFAULT_SERVER_SETTINGS,
   EnvironmentThemeFile,
   ServerSettingsError,
+  THEME_BACKGROUND_MAX_BYTES,
+  THEME_BACKGROUND_VIDEO_MAX_BYTES,
   THEME_CSS_MAX_LENGTH,
 } from "@drgloo/contracts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -694,6 +698,52 @@ describe("environment theme", () => {
         const themes = yield* currentThemes;
         assert.strictEqual(themes.length, 1);
         assert.isDefined(themes[0]?.background);
+      }),
+    ),
+  );
+
+  it.effect("publishes a .mp4 beside a theme file with a background revision", () =>
+    withEnvironmentThemes(
+      { "look.json": encodeThemeFile(NIGHTFALL_THEME), "look.mp4": "ftyp-look-mp4" },
+      Effect.gen(function* () {
+        const themes = yield* currentThemes;
+        assert.strictEqual(themes.length, 1);
+        assert.isDefined(themes[0]?.background);
+      }),
+    ),
+  );
+
+  it.effect("accepts a video at the video size cap and ignores oversized backgrounds", () =>
+    withEnvironmentThemes(
+      { "look.json": encodeThemeFile(NIGHTFALL_THEME) },
+      Effect.gen(function* () {
+        const { environmentThemesDir } = yield* ServerConfig.ServerConfig;
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+
+        const writeSized = (name: string, size: number) =>
+          Effect.sync(() => {
+            const filePath = path.join(environmentThemesDir, name);
+            const handle = NodeFS.openSync(filePath, "w");
+            try {
+              NodeFS.ftruncateSync(handle, size);
+            } finally {
+              NodeFS.closeSync(handle);
+            }
+          });
+
+        yield* writeSized("look.mp4", THEME_BACKGROUND_VIDEO_MAX_BYTES);
+        assert.isDefined((yield* currentThemes)[0]?.background);
+
+        yield* writeSized("look.mp4", THEME_BACKGROUND_VIDEO_MAX_BYTES + 1);
+        assert.isUndefined((yield* currentThemes)[0]?.background);
+
+        yield* fs.remove(path.join(environmentThemesDir, "look.mp4"));
+        yield* writeSized("look.png", THEME_BACKGROUND_MAX_BYTES + 1);
+        assert.isUndefined((yield* currentThemes)[0]?.background);
+
+        yield* writeSized("look.png", THEME_BACKGROUND_MAX_BYTES);
+        assert.isDefined((yield* currentThemes)[0]?.background);
       }),
     ),
   );
