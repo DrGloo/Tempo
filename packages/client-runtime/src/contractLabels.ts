@@ -146,7 +146,9 @@ function managedCapabilityDeniedMessage(
         }),
       );
     case "connect":
-      return resolve(msg("{organization}'s policy does not allow Tempo Connect.", { organization }));
+      return resolve(
+        msg("{organization}'s policy does not allow Tempo Connect.", { organization }),
+      );
     case "webhookTasks":
       return resolve(
         msg("{organization}'s policy does not allow webhook tasks.", { organization }),

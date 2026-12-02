@@ -18,10 +18,12 @@ Tempo is local-only. Every hosted URL now points at the reserved, non-resolving 
 ## Capabilities
 
 ### New Capabilities
+
 - `brand-domain-config`: a single source of truth for Tempo's public hostnames, used by server, web, desktop, mobile, marketing, and infra.
 - `self-hosted-remote-access`: optional relay/tunnel and account auth running on infrastructure we own (only if we decide to restore remote access).
 
 ### Modified Capabilities
+
 <!-- None yet; openspec/specs/ is empty at the time of writing. -->
 
 ## Impact

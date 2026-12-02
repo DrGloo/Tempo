@@ -9,7 +9,11 @@ test(
   IOS,
   async ({ tempo, app, screen, device }) => {
     const project = await tempo.project("demo");
-    const { threadId } = await tempo.thread({ project, title: "Latched keys", messages: ["hello"] });
+    const { threadId } = await tempo.thread({
+      project,
+      title: "Latched keys",
+      messages: ["hello"],
+    });
     await tempo.open();
     await screen.getByText("Latched keys", { exact: false }).first().waitFor({ timeout: 120_000 });
 
