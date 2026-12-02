@@ -154,6 +154,36 @@ export const GlassOpacity = Schema.Int.check(
 export type GlassOpacity = typeof GlassOpacity.Type;
 const DEFAULT_GLASS_OPACITY: GlassOpacity = 80;
 
+export const MIN_BACKGROUND_BLUR = 0;
+export const MAX_BACKGROUND_BLUR = 100;
+export const BackgroundBlur = Schema.Int.check(
+  Schema.isBetween({
+    minimum: MIN_BACKGROUND_BLUR,
+    maximum: MAX_BACKGROUND_BLUR,
+  }),
+);
+export type BackgroundBlur = typeof BackgroundBlur.Type;
+const DEFAULT_BACKGROUND_BLUR: BackgroundBlur = 100;
+
+export const MIN_BACKGROUND_DIM = 0;
+export const MAX_BACKGROUND_DIM = 80;
+export const BackgroundDim = Schema.Int.check(
+  Schema.isBetween({
+    minimum: MIN_BACKGROUND_DIM,
+    maximum: MAX_BACKGROUND_DIM,
+  }),
+);
+export type BackgroundDim = typeof BackgroundDim.Type;
+const DEFAULT_BACKGROUND_DIM: BackgroundDim = 0;
+
+export const BackgroundPlaybackSpeed = Schema.Literals([0.5, 0.75, 1]);
+export type BackgroundPlaybackSpeed = typeof BackgroundPlaybackSpeed.Type;
+const DEFAULT_BACKGROUND_PLAYBACK_SPEED: BackgroundPlaybackSpeed = 1;
+
+export const BackgroundStillMotion = Schema.Literals(["none", "drift"]);
+export type BackgroundStillMotion = typeof BackgroundStillMotion.Type;
+const DEFAULT_BACKGROUND_STILL_MOTION: BackgroundStillMotion = "none";
+
 export const MIN_APPEARANCE_CONTRAST = 50;
 export const MAX_APPEARANCE_CONTRAST = 200;
 export const AppearanceContrast = Schema.Int.check(
@@ -503,6 +533,18 @@ export const ClientSettingsSchema = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_GLASS_OPACITY)),
   ),
   animateBackgrounds: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  backgroundBlur: BackgroundBlur.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_BACKGROUND_BLUR)),
+  ),
+  backgroundDim: BackgroundDim.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_BACKGROUND_DIM)),
+  ),
+  backgroundPlaybackSpeed: BackgroundPlaybackSpeed.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_BACKGROUND_PLAYBACK_SPEED)),
+  ),
+  backgroundStillMotion: BackgroundStillMotion.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_BACKGROUND_STILL_MOTION)),
+  ),
   fontSizeInterface: InterfaceFontSize.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_INTERFACE_FONT_SIZE)),
   ),
@@ -2154,6 +2196,10 @@ export const ClientSettingsPatch = Schema.Struct({
   environmentIdentificationMode: Schema.optionalKey(EnvironmentIdentificationMode),
   glassOpacity: Schema.optionalKey(GlassOpacity),
   animateBackgrounds: Schema.optionalKey(Schema.Boolean),
+  backgroundBlur: Schema.optionalKey(BackgroundBlur),
+  backgroundDim: Schema.optionalKey(BackgroundDim),
+  backgroundPlaybackSpeed: Schema.optionalKey(BackgroundPlaybackSpeed),
+  backgroundStillMotion: Schema.optionalKey(BackgroundStillMotion),
   onboardingCompletedAt: Schema.optionalKey(Schema.NullOr(Schema.String)),
   fontSizeInterface: Schema.optionalKey(InterfaceFontSize),
   fontSizePrompt: Schema.optionalKey(PromptFontSize),

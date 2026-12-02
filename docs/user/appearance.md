@@ -135,27 +135,43 @@ Invalid files are not published.
 
 ### Background image
 
-On web and desktop, a theme can show a JPEG, PNG, WebP, or GIF image of up to 16 MB behind the whole
-app. By default it sits behind the sidebar and conversation. Lower **Glass opacity** in
-**Settings → Appearance** to let more of it through.
+On web and desktop, a theme can show a JPEG, PNG, WebP, or GIF image of up to 16 MB, or an MP4 or
+WebM video of up to 64 MB, behind the whole app. By default it sits behind the sidebar and
+conversation. Lower **Glass opacity** or **Background blur** in **Settings → Appearance** to let
+more of it through.
 
-Animated images stay still until you turn on **Animate backgrounds** in **Settings → Appearance**
-(off by default, saved separately on each device). Playback pauses when the operating system asks
-for reduced motion, when Tempo is hidden, or when another window has focus—even if the switch is
-on. An animated image you already set does not start moving until you turn the switch on.
+**Gallery:** in the theme editor or on a published theme's card, open **Gallery** to pick a built-in
+loop. Thumbnails stay still there; the loop plays only after you save and turn animation on.
 
-**Custom themes:** open the theme in the theme editor (Create theme or Edit) and choose an image
-under **Background image**. The image stays on this device with the theme, and duplicating a theme
-keeps its image. Built-in themes need a duplicate first.
+Animated images and videos stay still until you turn on **Animate backgrounds** in
+**Settings → Appearance** (off by default, saved separately on each device). Playback pauses when
+the operating system asks for reduced motion, when Tempo is hidden, or when another window has
+focus—even if the switch is on. A background you already set does not start moving until you turn
+the switch on. When you pick an animated background while the switch is off, Tempo offers to turn
+it on.
 
-**Environment themes:** on a theme's card, use **Set background image**, **Replace background image**, or
-**Remove background image** when your connection is allowed to change themes. The image is shared with every device connected
-to that environment. An agent can do the same: ask it to "use ~/Pictures/wallpaper.jpg as
-Tempo's background", or save the image beside the theme file (`nightfall.jpg` beside
-`nightfall.json`). Remove the file to clear it.
+The same **Background** section also has:
 
-If the theme's custom CSS uses `var(--theme-background-image)`, your CSS decides where the image
-goes; otherwise Tempo uses the default placement. For example:
+- **Still image motion** — optional slow drift for a static image while Animate backgrounds is on
+- **Background blur** — how strongly surfaces blur the wallpaper (lower values let motion show through)
+- **Background dim** — tint toward the theme background color for readability
+- **Playback speed** — 0.5×, 0.75×, or 1× for video backgrounds
+
+**Custom themes:** open the theme in the theme editor (Create theme or Edit) and choose a file or
+gallery loop under **Background image**. The file stays on this device with the theme, and
+duplicating a theme keeps its background. Built-in themes need a duplicate first.
+
+**Environment themes:** on a theme's card, use **Set background image**, **Replace background image**,
+**Gallery**, or **Remove background image** when your connection is allowed to change themes. The
+background is shared with every device connected to that environment. An agent can do the same: ask
+it to "use ~/Pictures/wallpaper.jpg as Tempo's background", or save the file beside the theme file
+(`nightfall.jpg` or `nightfall.mp4` beside `nightfall.json`). Remove the file to clear it.
+
+If the theme's custom CSS uses `var(--theme-background-image)`, that variable holds a still frame
+(for video, a poster). Your CSS decides where that still goes; Tempo does not place a playing video
+in the default layer. To place the video yourself, style `[data-theme-background-video]` in the
+theme CSS—Tempo then provides that element while animation is on. Otherwise Tempo uses the default
+placement. For example:
 
 ```css
 html {
@@ -163,4 +179,16 @@ html {
 }
 ```
 
-Exporting a theme does not include its image. Set it again after importing on another device.
+Exporting a theme does not include its background file. Set it again after importing on another
+device.
+
+### Mobile wallpaper
+
+On mobile, **Settings → Appearance** has a **Wallpaper** section. Choose a photo or video from the
+device (videos up to 64 MB) or pick a built-in loop from **Gallery**. The wallpaper stays on this
+device and is never sent to a Tempo server. It appears behind the home list and conversations.
+
+**Animate wallpaper** (off by default) plays animated wallpapers. Playback pauses under Reduce
+Motion, when the app is in the background, when those screens are not focused, or in Low Power Mode.
+**Dim** darkens the wallpaper toward the theme color so text stays readable. Settings and the
+composer stay opaque.

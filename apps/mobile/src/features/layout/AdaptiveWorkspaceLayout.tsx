@@ -4,6 +4,7 @@ import {
   WorkspacePresentationHostContext,
 } from "./workspace-presentation-context";
 import { useAndroidFloatingTabs } from "../settings/appearance/AppearancePreferencesProvider";
+import { WallpaperBackdrop, useWallpaperSurfaceActive } from "../wallpaper/WallpaperBackdrop";
 import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   AdaptiveWorkspaceContext,
@@ -269,6 +270,7 @@ function AdaptiveWorkspaceLayoutContent(
 ) {
   const gt = useGT();
   const floatingTabsEnabled = useAndroidFloatingTabs();
+  const wallpaperActive = useWallpaperSurfaceActive();
   const projectGroupingMode = props.projectGroupingMode;
   const nativeWorkspace = use(NativeWorkspaceModeContext);
   const usesPresentationHost = use(WorkspacePresentationHostContext);
@@ -1017,8 +1019,17 @@ function AdaptiveWorkspaceLayoutContent(
   const renderColumns = (children: ReactNode, sidebar?: ReactNode) => (
     <View
       testID="adaptive-workspace-layout"
-      className={Platform.OS === "android" ? "flex-1 flex-row bg-header" : "flex-1 flex-row"}
+      className={
+        wallpaperActive && layout.usesSplitView
+          ? "flex-1 flex-row"
+          : Platform.OS === "android"
+            ? "flex-1 flex-row bg-header"
+            : "flex-1 flex-row"
+      }
     >
+      {wallpaperActive && layout.usesSplitView ? (
+        <WallpaperBackdrop focused={!workspacePage} />
+      ) : null}
       <AndroidHingeObserver onChange={handleHingeChange} />
       {shouldRenderNavigationRail ? (
         <Animated.View className="shrink self-stretch" style={railAnimatedStyle} />
@@ -1072,9 +1083,13 @@ function AdaptiveWorkspaceLayoutContent(
       ) : null}
       <Animated.View
         className={
-          Platform.OS === "android"
-            ? "max-w-full shrink-0 overflow-hidden bg-header"
-            : "flex-1 overflow-hidden bg-screen"
+          wallpaperActive && layout.usesSplitView
+            ? Platform.OS === "android"
+              ? "max-w-full shrink-0 overflow-hidden"
+              : "flex-1 overflow-hidden"
+            : Platform.OS === "android"
+              ? "max-w-full shrink-0 overflow-hidden bg-header"
+              : "flex-1 overflow-hidden bg-screen"
         }
         style={Platform.OS === "android" ? androidContentSlotStyle : undefined}
         collapsable={false}

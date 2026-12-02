@@ -3,6 +3,7 @@ import {
   THEME_BACKGROUND_MIME_TYPES,
   THEME_BACKGROUND_UPLOAD_URL_TTL_MS,
   ThemeBackgroundRefusedError,
+  themeBackgroundMaxBytes,
   type ThemeBackgroundCreateUploadUrlInput,
   AttachmentUploadSigningKeyError,
 } from "@drgloo/contracts";
@@ -28,6 +29,8 @@ const MIME_TO_EXTENSION = {
   "image/png": "png",
   "image/webp": "webp",
   "image/gif": "gif",
+  "video/mp4": "mp4",
+  "video/webm": "webm",
 } as const satisfies Record<(typeof THEME_BACKGROUND_MIME_TYPES)[number], string>;
 
 const ThemeBackgroundUploadClaims = Schema.Struct({
@@ -54,7 +57,7 @@ function decodeClaims(encodedPayload: string): ThemeBackgroundUploadClaims | nul
 
 const SIGNATURE_BYTES = 12;
 
-const hasImageSignature = (mimeType: ThemeBackgroundUploadClaims["mimeType"], head: Uint8Array) => {
+const hasMediaSignature = (mimeType: ThemeBackgroundUploadClaims["mimeType"], head: Uint8Array) => {
   const startsWith = (offset: number, bytes: ReadonlyArray<number>) =>
     bytes.every((byte, index) => head[offset + index] === byte);
   switch (mimeType) {
@@ -69,6 +72,12 @@ const hasImageSignature = (mimeType: ThemeBackgroundUploadClaims["mimeType"], he
         startsWith(0, [0x47, 0x49, 0x46, 0x38, 0x37, 0x61]) ||
         startsWith(0, [0x47, 0x49, 0x46, 0x38, 0x39, 0x61])
       );
+    case "video/mp4":
+      // ISO BMFF: a 4-byte size, then the "ftyp" box type at offset 4.
+      return startsWith(4, [0x66, 0x74, 0x79, 0x70]);
+    case "video/webm":
+      // EBML header magic.
+      return startsWith(0, [0x1a, 0x45, 0xdf, 0xa3]);
   }
 };
 
@@ -102,6 +111,12 @@ export const issueThemeBackgroundUploadUrl = Effect.fn("ThemeBackgroundUpload.is
 ) {
   if (!(yield* isPublishedTheme(input.themeId))) {
     return yield* refuseUnpublished(input.themeId);
+  }
+  if (input.sizeBytes > themeBackgroundMaxBytes(input.mimeType)) {
+    return yield* new ThemeBackgroundRefusedError({
+      themeId: input.themeId,
+      problem: `background is larger than the ${themeBackgroundMaxBytes(input.mimeType)}-byte limit for ${input.mimeType}.`,
+    });
   }
 
   const nowMs = yield* Clock.currentTimeMillis;
@@ -206,7 +221,7 @@ export const storeThemeBackgroundUpload = Effect.fn("ThemeBackgroundUpload.store
       Effect.flatMap(fileSystem.open(partPath), (file) => file.readAlloc(SIGNATURE_BYTES)),
     );
     if (
-      !hasImageSignature(
+      !hasMediaSignature(
         claims.mimeType,
         Option.getOrElse(head, () => new Uint8Array()),
       )
@@ -214,7 +229,7 @@ export const storeThemeBackgroundUpload = Effect.fn("ThemeBackgroundUpload.store
       return {
         ok: false,
         status: 415,
-        detail: `Body is not a ${claims.mimeType} image.`,
+        detail: `Body is not a ${claims.mimeType} file.`,
       } satisfies StoreThemeBackgroundResult;
     }
 

@@ -4,8 +4,12 @@ import { page, userEvent } from "vite-plus/test/browser";
 import type { ReactNode } from "react";
 
 import { act, render } from "../../../test/render";
-import { THEME_BACKGROUND_MAX_BYTES } from "@drgloo/contracts";
+import { THEME_BACKGROUND_MAX_BYTES, THEME_BACKGROUND_VIDEO_MAX_BYTES } from "@drgloo/contracts";
+import { DEFAULT_CLIENT_SETTINGS } from "@drgloo/contracts/settings";
+import { __setClientSettingsForTests } from "../../hooks/useSettings";
+import { THEME_BACKGROUND_LOOPS } from "../../themeBackgroundGallery";
 import { applyThemeBackground } from "../../themeBackground";
+import { makeVideoPoster } from "../../themeBackgroundStill";
 import {
   deleteCustomThemeBackground,
   getCustomThemeBackgroundUrl,
@@ -520,7 +524,7 @@ describe("ThemeEditorPanel background image", () => {
     [
       "an unsupported type",
       () => image("a.svg", "image/svg+xml"),
-      "Use a JPEG, PNG, WebP, or GIF image.",
+      "Use a JPEG, PNG, WebP, GIF, MP4, or WebM file.",
     ],
     [
       "an oversize file",
@@ -618,5 +622,80 @@ describe("ThemeEditorPanel background image", () => {
     expect(view.onSaved).not.toHaveBeenCalled();
     expect(view.onOpenChange).not.toHaveBeenCalled();
     expect(getCustomThemes().some((theme) => theme.label === "Wallpaper quota")).toBe(false);
+  });
+
+  it("captures a poster from a short MP4 clip", async () => {
+    const response = await fetch(THEME_BACKGROUND_LOOPS[0]!.fileUrl);
+    const blob = await response.blob();
+    const poster = await makeVideoPoster(blob);
+    expect(poster).not.toBeNull();
+    expect(poster!.type).toBe("image/png");
+  });
+
+  it("accepts an MP4 and shows the poster as the thumbnail", async () => {
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, animateBackgrounds: true });
+    await using view = await renderEditor();
+    const response = await fetch(THEME_BACKGROUND_LOOPS[0]!.fileUrl);
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    const mp4 = new File([bytes], "loop.mp4", { type: "video/mp4" });
+    await view.upload(mp4);
+    await expect.poll(thumbnailUrl).toMatch(/^blob:/);
+    expect((await (await fetch(thumbnailUrl()!)).blob()).type).toBe("image/png");
+  });
+
+  it("refuses an oversize video with the 64 MB message", async () => {
+    await using _view = await renderEditor();
+    const input = document.querySelector<HTMLInputElement>(
+      '[data-theme-editor-panel] input[type="file"]',
+    )!;
+    const oversize = new File([new Uint8Array(8)], "huge.mp4", { type: "video/mp4" });
+    Object.defineProperty(oversize, "size", { value: THEME_BACKGROUND_VIDEO_MAX_BYTES + 1 });
+    const transfer = new DataTransfer();
+    transfer.items.add(oversize);
+    input.files = transfer.files;
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    await expect.element(page.getByText("Videos must be at most 64 MB.")).toBeVisible();
+  });
+
+  it("lists every gallery loop as a still thumbnail and sets the draft on pick", async () => {
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, animateBackgrounds: true });
+    await using view = await renderEditor();
+    await page.getByRole("button", { name: "Gallery" }).click();
+    const gallery = document.querySelector<HTMLElement>("[data-theme-background-gallery]")!;
+    await expect.element(gallery).toBeVisible();
+    for (const loop of THEME_BACKGROUND_LOOPS) {
+      const item = gallery.querySelector(`[data-theme-background-gallery-item="${loop.id}"]`)!;
+      expect(item).toBeTruthy();
+      expect(item.querySelector("video")).toBeNull();
+      const poster = item.querySelector<HTMLElement>("[style*='background-image']");
+      expect(poster?.style.backgroundImage).toContain(loop.posterUrl);
+    }
+    await userEvent.click(
+      gallery.querySelector(
+        `[data-theme-background-gallery-item="${THEME_BACKGROUND_LOOPS[0]!.id}"]`,
+      )!,
+    );
+    await expect.poll(thumbnailUrl).toMatch(/^blob:/);
+    expect(document.querySelector("[data-theme-background-animation-offer]")).toBeNull();
+    await view.screen.unmount();
+  });
+
+  it("offers Turn on when a gallery loop is picked while Animate backgrounds is off", async () => {
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, animateBackgrounds: false });
+    await using _view = await renderEditor();
+    await page.getByRole("button", { name: "Gallery" }).click();
+    await userEvent.click(
+      document.querySelector(
+        `[data-theme-background-gallery-item="${THEME_BACKGROUND_LOOPS[0]!.id}"]`,
+      )!,
+    );
+    await expect.poll(thumbnailUrl).toMatch(/^blob:/);
+    await expect
+      .element(page.getByText("Stays still until Animate backgrounds is on."))
+      .toBeVisible();
+    await page.getByRole("button", { name: "Turn on" }).click();
+    await expect
+      .poll(() => document.querySelector("[data-theme-background-animation-offer]"))
+      .toBeNull();
   });
 });

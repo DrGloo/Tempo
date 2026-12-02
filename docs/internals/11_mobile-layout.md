@@ -57,3 +57,13 @@ Platform splits live in layers 1, 2 and 4, as `.ios` and `.android` files.
   and UIKit shows them over the visible pane.
 - A route opened from the inspector sheet must wait for the sheet to close, through
   `InspectorSheetContext`. Presenting over a closing sheet races its dismissal on iOS.
+
+## Wallpaper translucency
+
+Device wallpaper is a React Native layer behind the home thread list and the conversation. While
+it is set, those two screens clear their screen, row and bubble fills so the wallpaper shows
+through under a canvas-coloured scrim. Settings, sheets, the terminal, the composer and other
+native views stay on their normal opaque backgrounds: they are not React Native surfaces that
+share the wallpaper host, and making them translucent would require platform-native chrome
+changes for little gain. On wide layouts one shared wallpaper sits behind the JS column pair so
+the list and thread panes read as one plane.

@@ -262,6 +262,33 @@ describe("AssetAccess", () => {
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
+  it.effect.each([
+    { fileName: "frieren.mp4", mimeType: "video/mp4" },
+    { fileName: "frieren.webm", mimeType: "video/webm" },
+  ] as const)(
+    "serves a $fileName theme background as $mimeType with byte ranges",
+    ({ fileName, mimeType }) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const { environmentThemesDir } = yield* ServerConfig.ServerConfig;
+        yield* fs.makeDirectory(environmentThemesDir, { recursive: true });
+        const videoPath = `${environmentThemesDir}/${fileName}`;
+        yield* fs.writeFile(videoPath, new TextEncoder().encode("theme-background-video-bytes"));
+        const result = yield* issueAssetUrl({
+          resource: { _tag: "environment-theme-background", themeId: "frieren" },
+        });
+        const suffix = result.relativeUrl.slice(`${ASSET_ROUTE_PREFIX}/`.length);
+        const separator = suffix.indexOf("/");
+        const asset = yield* resolveAsset(suffix.slice(0, separator), suffix.slice(separator + 1));
+        expect(asset).toMatchObject({ kind: "file", path: yield* fs.realPath(videoPath) });
+        if (asset?.kind !== "file") return;
+        const response = yield* assetFileResponse(asset);
+        expect(response.headers["content-type"]).toBe(mimeType);
+        expect(response.headers["accept-ranges"]).toBe("bytes");
+        expect(response.headers["cache-control"]).toBe("private, no-store");
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
   it.effect("issues exact URLs for media and browser documents outside the workspace", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
