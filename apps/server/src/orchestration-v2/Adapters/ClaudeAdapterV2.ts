@@ -187,6 +187,7 @@ import {
 } from "../../provider/Drivers/ClaudeExecutable.ts";
 import * as ProviderInstallationGate from "../../provider/ProviderInstallationGate.ts";
 import {
+  hasClaudeSkillMention,
   planClaudeSkillDispatch,
   type ClaudeSkillTarget,
 } from "../../provider/Drivers/ClaudeSkillDispatch.ts";
@@ -3905,13 +3906,19 @@ const makeClaudeUserMessageWithAttachments = Effect.fnUntraced(function* (input:
   readonly attachmentsDir: string;
   readonly fileSystem: FileSystem.FileSystem;
   readonly pdfReservation: Effect.Success<ReturnType<typeof reserveClaudePdfBudget>>;
-  readonly skills?: ReadonlyMap<string, ClaudeSkillTarget>;
+  /** Run only when the text names a skill, because discovery reads every plugin's skills. */
+  readonly skills?: Effect.Effect<ReadonlyMap<string, ClaudeSkillTarget>>;
   readonly skillMentionsFrom?: number;
 }) {
+  const skillsFor = (text: string) =>
+    input.skills !== undefined && hasClaudeSkillMention(text, input.skillMentionsFrom)
+      ? input.skills
+      : Effect.undefined;
   if (input.attachments.length === 0) {
+    const skills = yield* skillsFor(input.text);
     const message = makeClaudeUserMessage({
       text: input.text,
-      ...(input.skills === undefined ? {} : { skills: input.skills }),
+      ...(skills === undefined ? {} : { skills }),
       ...(input.skillMentionsFrom === undefined
         ? {}
         : { skillMentionsFrom: input.skillMentionsFrom }),
@@ -3936,10 +3943,11 @@ const makeClaudeUserMessageWithAttachments = Effect.fnUntraced(function* (input:
       resolveAttachmentPath({ attachmentsDir: input.attachmentsDir, attachment }),
   });
 
+  const skills = yield* skillsFor(textWithAttachmentPaths);
   const dispatch =
-    input.skills === undefined
+    skills === undefined
       ? undefined
-      : planClaudeSkillDispatch(textWithAttachmentPaths, input.skills, input.skillMentionsFrom);
+      : planClaudeSkillDispatch(textWithAttachmentPaths, skills, input.skillMentionsFrom);
   const content: Array<ClaudeUserContentBlock> = [];
   // Base64 adds a third to the payload. Leave room below Anthropic's 32 MB
   // request limit for text, instructions, and SDK framing. The SDK does not
@@ -15875,6 +15883,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                 appliedSessionTitles.set(nativeThreadId, recordedTitle);
               }
             }
+<<<<<<< tempo
             const [skills, queryPolicy] = yield* Effect.all(
               [
                 promptUuid === null || isSentByAnotherAgent(turnInput.message)
@@ -15884,6 +15893,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               ],
               { concurrency: "unbounded" },
             );
+=======
+            const queryPolicy = yield* queryPolicyForTurn(turnInput);
+>>>>>>> upstream
             const pdfReservation = yield* reserveClaudePdfBudget(
               pdfBudgets.get(nativeThreadId)!,
               Effect.suspend(() => persistAttachmentBudget(nativeThreadId)),
@@ -15920,7 +15932,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                       attachmentsDir,
                       fileSystem,
                       pdfReservation,
-                      ...(skills === undefined ? {} : { skills }),
+                      skills: userInvocableSkills(turnInput.runtimePolicy.cwd),
                       uuid: promptUuid,
                       origin: claudePromptOrigin(turnInput.message),
                     }).pipe(
@@ -16555,9 +16567,13 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               attachmentsDir,
               fileSystem,
               pdfReservation,
+<<<<<<< tempo
               ...(isSentByAnotherAgent(turnInput.message)
                 ? {}
                 : { skills: yield* userInvocableSkills(currentTurn.input.runtimePolicy.cwd) }),
+=======
+              skills: userInvocableSkills(currentTurn.input.runtimePolicy.cwd),
+>>>>>>> upstream
             }).pipe(
               Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
               Effect.provideService(Path.Path, path),
