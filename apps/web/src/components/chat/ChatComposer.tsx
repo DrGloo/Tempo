@@ -262,6 +262,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { assistantCitationLabel } from "@drgloo/shared/assistantCitations";
 import { assistantCitationNavigation } from "../../lib/assistantCitationNavigation";
 import { Button } from "../ui/button";
+import { closeOpenPopups } from "../ui/open-popups";
 import { Spinner } from "../ui/spinner";
 import { useManagedPolicy } from "../../state/managedPolicy";
 import { hasProviderSetup } from "./ProviderStatusBanner";
@@ -3469,6 +3470,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             !element.closest("[inert]") && element.checkVisibility({ visibilityProperty: true }),
         );
         if (!trigger) return;
+        if (trigger.getAttribute("aria-expanded") !== "true") closeOpenPopups();
         trigger.focus({ preventScroll: true });
         if (command === "composer.mode") markOpenToPermissions(trigger);
         if (command === "composer.effort") markOpenToEffort(trigger);
