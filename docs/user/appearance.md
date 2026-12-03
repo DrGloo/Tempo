@@ -137,8 +137,9 @@ Invalid files are not published.
 
 On web and desktop, a theme can show a JPEG, PNG, WebP, or GIF image of up to 16 MB, or an MP4 or
 WebM video of up to 64 MB, behind the whole app. By default it sits behind the sidebar and
-conversation. Lower **Glass opacity** or **Background blur** in **Settings → Appearance** to let
-more of it through.
+conversation. Lower **Background blur** or **Background dim** in **Settings → Appearance** to let
+more of it through; a soft band behind the conversation column keeps text readable. **Glass
+opacity** controls the sidebar, composer, and menus.
 
 **Gallery:** in the theme editor or on a published theme's card, open **Gallery** to pick a built-in
 loop. Cards show a still poster at rest; hover or focus a card to preview the loop. The theme's
@@ -155,7 +156,7 @@ The same **Background** section also has:
 
 - **Pause when unfocused** — optional pause when another window has focus (off by default)
 - **Still image motion** — optional slow drift for a static image while Animate backgrounds is on
-- **Background blur** — how strongly surfaces blur the wallpaper (lower values let motion show through)
+- **Background blur** — how much the wallpaper behind the conversation is blurred (lower values let motion show through)
 - **Background dim** — tint toward the theme background color for readability
 - **Playback speed** — 0.5×, 0.75×, or 1× for video backgrounds
 
