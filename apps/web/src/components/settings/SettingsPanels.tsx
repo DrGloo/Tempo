@@ -482,8 +482,18 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.backgroundPauseOnBlur !== DEFAULT_UNIFIED_SETTINGS.backgroundPauseOnBlur
       ? [gt("Pause when unfocused")]
       : []),
-    ...(settings.backgroundStillMotion !== DEFAULT_UNIFIED_SETTINGS.backgroundStillMotion
+    ...(settings.backgroundStillMotion !== DEFAULT_UNIFIED_SETTINGS.backgroundStillMotion ||
+    Object.keys(settings.backgroundStillMotionByTheme).length > 0
       ? [gt("Still image motion")]
+      : []),
+    ...(settings.backgroundMotionPerTheme !== DEFAULT_UNIFIED_SETTINGS.backgroundMotionPerTheme
+      ? [gt("Motion per theme")]
+      : []),
+    ...(settings.backgroundMotionSpeed !== DEFAULT_UNIFIED_SETTINGS.backgroundMotionSpeed
+      ? [gt("Motion speed")]
+      : []),
+    ...(settings.backgroundEffect !== DEFAULT_UNIFIED_SETTINGS.backgroundEffect
+      ? [gt("Background effect")]
       : []),
     ...(settings.backgroundBlur !== DEFAULT_UNIFIED_SETTINGS.backgroundBlur
       ? [gt("Background blur")]
@@ -727,6 +737,10 @@ export function useSettingsRestore(onRestored?: () => void) {
       backgroundDim: DEFAULT_UNIFIED_SETTINGS.backgroundDim,
       backgroundPlaybackSpeed: DEFAULT_UNIFIED_SETTINGS.backgroundPlaybackSpeed,
       backgroundStillMotion: DEFAULT_UNIFIED_SETTINGS.backgroundStillMotion,
+      backgroundStillMotionByTheme: DEFAULT_UNIFIED_SETTINGS.backgroundStillMotionByTheme,
+      backgroundMotionPerTheme: DEFAULT_UNIFIED_SETTINGS.backgroundMotionPerTheme,
+      backgroundMotionSpeed: DEFAULT_UNIFIED_SETTINGS.backgroundMotionSpeed,
+      backgroundEffect: DEFAULT_UNIFIED_SETTINGS.backgroundEffect,
       panelAnimationDurationMs: DEFAULT_UNIFIED_SETTINGS.panelAnimationDurationMs,
       sidebarProjectGroupingMode: DEFAULT_UNIFIED_SETTINGS.sidebarProjectGroupingMode,
       sidebarProjectSortOrder: DEFAULT_UNIFIED_SETTINGS.sidebarProjectSortOrder,

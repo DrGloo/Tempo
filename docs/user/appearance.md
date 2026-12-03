@@ -139,7 +139,8 @@ On web and desktop, a theme can show a JPEG, PNG, WebP, or GIF image of up to 16
 WebM video of up to 64 MB, behind the whole app. By default it sits behind the sidebar and
 conversation. Lower **Background blur** or **Background dim** in **Settings → Appearance** to let
 more of it through; a soft band behind the conversation column keeps text readable. **Glass
-opacity** controls the sidebar, composer, and menus.
+opacity** controls the sidebar, composer, and menus. Lower glass opacity shows more of the wallpaper's
+color; Tempo evens out the image behind each surface so text stays readable.
 
 **Gallery:** in the theme editor or on a published theme's card, open **Gallery** to pick a built-in
 loop. Cards show a still poster at rest; hover or focus a card to preview the loop. The theme's
@@ -155,7 +156,12 @@ When you pick an animated background while the switch is off, Tempo offers to tu
 The same **Background** section also has:
 
 - **Pause when unfocused** — optional pause when another window has focus (off by default)
-- **Still image motion** — optional slow drift for a static image while Animate backgrounds is on
+- **Still image motion** — how a static image moves while Animate backgrounds is on; choose **None** to keep it still
+  - Loops: **Drift** (a slow wander), **Zoom**, **Pan**, **Sway**, **Ken Burns** (pushes into one corner, then fades to another), **Orbit** (a slow circle), **Breathe** (the subtlest), **Rise**, and **Shuffle**, which changes loop every few minutes
+  - Reactive: **Follow pointer** shifts the image against your mouse so panels seem to float above it, **Follow scroll** shifts it as a long conversation scrolls, and **Agent activity** moves it only while an agent is working
+- **Motion per theme** — remember a still image motion for each theme; the motion you pick then applies to the theme you are using (off by default)
+- **Motion speed** — Slow, Normal, or Fast for still image motion and background effects
+- **Background effect** — an extra layer over any background: **Color shift** slowly cycles its colors, **Aurora** adds drifting glows, **Day and night** dims and warms it with your local time, and **Shimmer** sweeps a band of light across
 - **Background blur** — how much the wallpaper behind the conversation is blurred (lower values let motion show through)
 - **Background dim** — tint toward the theme background color for readability
 - **Playback speed** — 0.5×, 0.75×, or 1× for video backgrounds

@@ -44,11 +44,16 @@ import {
   getThemeBackgroundVideoElement,
   previewThemeBackground,
   setAnimateBackgrounds,
+  setBackgroundAgentActive,
+  setBackgroundEffect,
+  setBackgroundMotionSpeed,
   setBackgroundPauseOnBlur,
   setBackgroundPlaybackSpeed,
   setBackgroundStillMotion,
+  setBackgroundStillMotionByTheme,
   startThemeBackground,
 } from "./themeBackground";
+import { SHUFFLE_CUT_MS, SHUFFLE_INTERVAL_MS, SHUFFLE_MOTIONS } from "./themeBackgroundMotion";
 import {
   deleteCustomThemeBackground,
   getCustomThemeBackgroundUrls,
@@ -87,6 +92,8 @@ function setup(storage: Record<string, string> = {}) {
   let focused = true;
   let activeElement: { matches: (selector: string) => boolean } | null = null;
   const browser = Object.assign(new EventTarget(), {
+    innerWidth: 1000,
+    innerHeight: 800,
     localStorage: {
       getItem: (key: string) => storage[key] ?? null,
       setItem: (key: string, value: string) => void (storage[key] = value),
@@ -104,10 +111,14 @@ function setup(storage: Record<string, string> = {}) {
     themeId: string;
     themeBackground?: string;
     themeBackgroundAnimated?: string;
-    themeBackgroundDrift?: string;
-    themeBackgroundDriftPaused?: string;
+    themeBackgroundMotion?: string;
+    themeBackgroundMotionPaused?: string;
+    themeBackgroundEffect?: string;
+    themeBackgroundAgentActive?: string;
+    themeBackgroundCut?: string;
     themeBackgroundCrossfade?: string;
   };
+  const bodyProperties = new Map<string, string>();
   const bodyChildren: Array<{ remove: () => void }> = [];
   const documentStub = {
     documentElement: {
@@ -120,6 +131,10 @@ function setup(storage: Record<string, string> = {}) {
     body: {
       prepend: (node: { remove: () => void }) => {
         bodyChildren.unshift(node);
+      },
+      style: {
+        setProperty: (name: string, value: string) => bodyProperties.set(name, value),
+        removeProperty: (name: string) => bodyProperties.delete(name),
       },
     },
     createElement: (tag: string) => {
@@ -186,6 +201,7 @@ function setup(storage: Record<string, string> = {}) {
   const stop = startThemeBackground();
   return {
     properties,
+    bodyProperties,
     dataset,
     storage,
     indexedDb,
@@ -212,6 +228,10 @@ function setup(storage: Record<string, string> = {}) {
       setAnimateBackgrounds(false);
       setBackgroundPauseOnBlur(false);
       setBackgroundStillMotion("none");
+      setBackgroundStillMotionByTheme(null);
+      setBackgroundEffect("none");
+      setBackgroundMotionSpeed(1);
+      setBackgroundAgentActive(false);
       setBackgroundPlaybackSpeed(1);
       vi.unstubAllGlobals();
       invalidateCustomThemes();
@@ -620,24 +640,37 @@ describe("theme backgrounds", () => {
       await setCustomThemeBackground("drift-on", image);
       applyThemeBackground("drift-on");
       setBackgroundStillMotion("drift");
-      expect(t.dataset.themeBackgroundDrift).toBeUndefined();
+      expect(t.dataset.themeBackgroundMotion).toBeUndefined();
       setAnimateBackgrounds(true);
-      expect(t.dataset.themeBackgroundDrift).toBe("");
-      expect(t.dataset.themeBackgroundDriftPaused).toBeUndefined();
+      expect(t.dataset.themeBackgroundMotion).toBe("drift");
+      expect(t.dataset.themeBackgroundMotionPaused).toBeUndefined();
 
       t.setFocused(false);
-      expect(t.dataset.themeBackgroundDrift).toBe("");
-      expect(t.dataset.themeBackgroundDriftPaused).toBeUndefined();
+      expect(t.dataset.themeBackgroundMotion).toBe("drift");
+      expect(t.dataset.themeBackgroundMotionPaused).toBeUndefined();
 
       setBackgroundPauseOnBlur(true);
       t.setFocused(false);
-      expect(t.dataset.themeBackgroundDrift).toBe("");
-      expect(t.dataset.themeBackgroundDriftPaused).toBe("");
+      expect(t.dataset.themeBackgroundMotion).toBe("drift");
+      expect(t.dataset.themeBackgroundMotionPaused).toBe("");
       t.setFocused(true);
-      expect(t.dataset.themeBackgroundDriftPaused).toBeUndefined();
+      expect(t.dataset.themeBackgroundMotionPaused).toBeUndefined();
 
       setAnimateBackgrounds(false);
-      expect(t.dataset.themeBackgroundDrift).toBeUndefined();
+      expect(t.dataset.themeBackgroundMotion).toBeUndefined();
+    });
+
+    it("names the chosen motion so each one gets its own animation", async () => {
+      using t = withTheme("motion-kinds");
+      await setCustomThemeBackground("motion-kinds", image);
+      applyThemeBackground("motion-kinds");
+      setAnimateBackgrounds(true);
+      for (const motion of ["zoom", "pan", "sway", "drift"] as const) {
+        setBackgroundStillMotion(motion);
+        expect(t.dataset.themeBackgroundMotion).toBe(motion);
+      }
+      setBackgroundStillMotion("none");
+      expect(t.dataset.themeBackgroundMotion).toBeUndefined();
     });
 
     it("does not drift when theme CSS places the image", async () => {
@@ -649,7 +682,212 @@ describe("theme backgrounds", () => {
       applyThemeBackground("drift-placed");
       setBackgroundStillMotion("drift");
       setAnimateBackgrounds(true);
-      expect(t.dataset.themeBackgroundDrift).toBeUndefined();
+      expect(t.dataset.themeBackgroundMotion).toBeUndefined();
+    });
+  });
+
+  describe("still image motion extras", () => {
+    const SHIFT_X = "--theme-background-shift-x";
+    const SHIFT_Y = "--theme-background-shift-y";
+    const customTheme = (id: string, css?: string) => ({
+      id,
+      label: id,
+      appearance: "dark" as const,
+      colors: { canvas: "#162327", accent: "#cc3344" },
+      ...(css ? { css } : {}),
+    });
+    const withThemes = (...themes: ReadonlyArray<ReturnType<typeof customTheme>>) =>
+      setup({ [CUSTOM_THEMES_STORAGE_KEY]: JSON.stringify(themes) });
+    async function moving(id: string, motion: Parameters<typeof setBackgroundStillMotion>[0]) {
+      await setCustomThemeBackground(id, image);
+      applyThemeBackground(id);
+      setBackgroundStillMotion(motion);
+      setAnimateBackgrounds(true);
+    }
+    const pointerMove = (clientX: number, clientY: number) =>
+      Object.assign(new Event("pointermove"), { clientX, clientY });
+
+    it("shifts the image opposite the pointer and recentres when the motion stops", async () => {
+      using t = withThemes(customTheme("parallax"));
+      await moving("parallax", "parallax");
+      expect(t.dataset.themeBackgroundMotion).toBe("parallax");
+
+      t.browser.dispatchEvent(pointerMove(1000, 0));
+      expect(t.bodyProperties.get(SHIFT_X)).toBe("-25.0px");
+      expect(t.bodyProperties.get(SHIFT_Y)).toBe("20.0px");
+      t.browser.dispatchEvent(pointerMove(500, 400));
+      expect(t.bodyProperties.get(SHIFT_X)).toBe("0.0px");
+
+      t.browser.dispatchEvent(pointerMove(0, 800));
+      setBackgroundStillMotion("drift");
+      expect(t.bodyProperties.has(SHIFT_X)).toBe(false);
+      t.browser.dispatchEvent(pointerMove(1000, 0));
+      expect(t.bodyProperties.has(SHIFT_X)).toBe(false);
+    });
+
+    it("stops following the pointer while paused", async () => {
+      using t = withThemes(customTheme("parallax-paused"));
+      await moving("parallax-paused", "parallax");
+      t.browser.dispatchEvent(pointerMove(1000, 0));
+      t.setHidden(true);
+      expect(t.dataset.themeBackgroundMotionPaused).toBe("");
+      expect(t.bodyProperties.has(SHIFT_X)).toBe(false);
+      t.browser.dispatchEvent(pointerMove(0, 0));
+      expect(t.bodyProperties.has(SHIFT_X)).toBe(false);
+      t.setHidden(false);
+      t.browser.dispatchEvent(pointerMove(0, 0));
+      expect(t.bodyProperties.get(SHIFT_X)).toBe("25.0px");
+    });
+
+    it("shifts with a long scroller's progress and ignores short ones", async () => {
+      class FakeElement extends EventTarget {
+        scrollTop = 0;
+        scrollHeight = 0;
+        clientHeight = 0;
+      }
+      using t = withThemes(customTheme("scroll"));
+      vi.stubGlobal("Element", FakeElement);
+      await moving("scroll", "scroll");
+      const scrollTo = (scroller: FakeElement, scrollTop: number) => {
+        scroller.scrollTop = scrollTop;
+        const event = new Event("scroll");
+        Object.defineProperty(event, "target", { value: scroller });
+        t.browser.dispatchEvent(event);
+      };
+      const menu = Object.assign(new FakeElement(), { scrollHeight: 600, clientHeight: 300 });
+      scrollTo(menu, 300);
+      expect(t.bodyProperties.has(SHIFT_Y)).toBe(false);
+
+      const chat = Object.assign(new FakeElement(), { scrollHeight: 5800, clientHeight: 800 });
+      scrollTo(chat, 0);
+      expect(t.bodyProperties.get(SHIFT_Y)).toBe("20.0px");
+      scrollTo(chat, 5000);
+      expect(t.bodyProperties.get(SHIFT_Y)).toBe("-20.0px");
+      expect(t.bodyProperties.get(SHIFT_X)).toBe("0.0px");
+    });
+
+    it("marks agent activity only for the Activity motion", async () => {
+      using t = withThemes(customTheme("activity"));
+      await moving("activity", "activity");
+      expect(t.dataset.themeBackgroundMotion).toBe("activity");
+      expect(t.dataset.themeBackgroundAgentActive).toBeUndefined();
+      setBackgroundAgentActive(true);
+      expect(t.dataset.themeBackgroundAgentActive).toBe("");
+      setBackgroundStillMotion("drift");
+      expect(t.dataset.themeBackgroundAgentActive).toBeUndefined();
+      setBackgroundStillMotion("activity");
+      expect(t.dataset.themeBackgroundAgentActive).toBe("");
+      setBackgroundAgentActive(false);
+      expect(t.dataset.themeBackgroundAgentActive).toBeUndefined();
+    });
+
+    it("shuffles through the loops behind a cut and holds while paused", async () => {
+      using t = withThemes(customTheme("shuffle"));
+      await moving("shuffle", "shuffle");
+      const first = t.dataset.themeBackgroundMotion;
+      expect(SHUFFLE_MOTIONS).toContain(first);
+      const next =
+        SHUFFLE_MOTIONS[(SHUFFLE_MOTIONS.indexOf(first as never) + 1) % SHUFFLE_MOTIONS.length];
+
+      vi.advanceTimersByTime(SHUFFLE_INTERVAL_MS);
+      expect(t.dataset.themeBackgroundCut).toBe("");
+      expect(t.dataset.themeBackgroundMotion).toBe(first);
+      vi.advanceTimersByTime(SHUFFLE_CUT_MS);
+      expect(t.dataset.themeBackgroundMotion).toBe(next);
+      expect(t.dataset.themeBackgroundCut).toBe("");
+      vi.advanceTimersByTime(SHUFFLE_CUT_MS);
+      expect(t.dataset.themeBackgroundCut).toBeUndefined();
+
+      t.setHidden(true);
+      vi.advanceTimersByTime(SHUFFLE_INTERVAL_MS * 3);
+      expect(t.dataset.themeBackgroundMotion).toBe(next);
+      expect(t.dataset.themeBackgroundCut).toBeUndefined();
+
+      t.setHidden(false);
+      vi.advanceTimersByTime(SHUFFLE_INTERVAL_MS);
+      setBackgroundStillMotion("none");
+      expect(t.dataset.themeBackgroundCut).toBeUndefined();
+      expect(t.dataset.themeBackgroundMotion).toBeUndefined();
+    });
+
+    it("uses each theme's own motion only while per-theme motion is on", async () => {
+      using t = withThemes(customTheme("calm"), customTheme("lively"));
+      await setCustomThemeBackground("calm", image);
+      await setCustomThemeBackground("lively", image);
+      await moving("calm", "drift");
+      setBackgroundStillMotionByTheme({ calm: "breathe", lively: "none" });
+      expect(t.dataset.themeBackgroundMotion).toBe("breathe");
+
+      applyThemeBackground("lively");
+      await vi.waitFor(() => expect(t.dataset.themeBackgroundMotion).toBeUndefined());
+
+      setBackgroundStillMotionByTheme({ calm: "breathe" });
+      expect(t.dataset.themeBackgroundMotion).toBe("drift");
+      setBackgroundStillMotionByTheme(null);
+      applyThemeBackground("calm");
+      await vi.waitFor(() => expect(t.dataset.themeBackgroundMotion).toBe("drift"));
+    });
+
+    it("writes the speed only while something moves", async () => {
+      using t = withThemes(customTheme("speed"));
+      const SPEED = "--theme-background-motion-speed";
+      setBackgroundMotionSpeed(2);
+      expect(t.properties.has(SPEED)).toBe(false);
+      await moving("speed", "pan");
+      expect(t.properties.get(SPEED)).toBe("2");
+      setBackgroundMotionSpeed(0.5);
+      expect(t.properties.get(SPEED)).toBe("0.5");
+      setBackgroundMotionSpeed(1);
+      expect(t.properties.has(SPEED)).toBe(false);
+    });
+
+    it("shows an effect with or without motion, but not while the setting is off", async () => {
+      using t = withThemes(customTheme("effect"));
+      await setCustomThemeBackground("effect", image);
+      applyThemeBackground("effect");
+      setBackgroundEffect("aurora");
+      expect(t.dataset.themeBackgroundEffect).toBeUndefined();
+      setAnimateBackgrounds(true);
+      expect(t.dataset.themeBackgroundEffect).toBe("aurora");
+      expect(t.dataset.themeBackgroundMotion).toBeUndefined();
+
+      t.setHidden(true);
+      expect(t.dataset.themeBackgroundEffect).toBe("aurora");
+      expect(t.dataset.themeBackgroundMotionPaused).toBe("");
+      t.setHidden(false);
+      expect(t.dataset.themeBackgroundMotionPaused).toBeUndefined();
+
+      setBackgroundEffect("none");
+      expect(t.dataset.themeBackgroundEffect).toBeUndefined();
+    });
+
+    it("does not put an effect on an image the theme CSS places", async () => {
+      using t = withThemes(
+        customTheme("effect-placed", "body { background-image: var(--theme-background-image); }"),
+      );
+      await setCustomThemeBackground("effect-placed", image);
+      applyThemeBackground("effect-placed");
+      setBackgroundEffect("shimmer");
+      setAnimateBackgrounds(true);
+      expect(t.dataset.themeBackgroundEffect).toBeUndefined();
+    });
+
+    it("keeps the day and night tone current and drops it with the effect", async () => {
+      using t = withThemes(customTheme("tone"));
+      const TONE = "--theme-background-tone";
+      vi.setSystemTime(new Date(2026, 5, 1, 14, 0));
+      await setCustomThemeBackground("tone", image);
+      applyThemeBackground("tone");
+      setAnimateBackgrounds(true);
+      setBackgroundEffect("dayNight");
+      expect(t.properties.get(TONE)).toBe("brightness(1.000) sepia(0.000)");
+
+      vi.setSystemTime(new Date(2026, 5, 2, 2, 0));
+      vi.advanceTimersByTime(10 * 60_000);
+      expect(t.properties.get(TONE)).toBe("brightness(0.600) sepia(0.000)");
+
+      setBackgroundEffect("colorShift");
+      expect(t.properties.has(TONE)).toBe(false);
     });
   });
 
