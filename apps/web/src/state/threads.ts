@@ -126,6 +126,15 @@ export function createRunningThreadKeepAliveAtom<E>(input: {
   }).pipe(Atom.withLabel("web-running-thread-keep-alive"));
 }
 
+/** True while any thread in an enabled environment has a run in flight. */
+export const anyThreadRunningAtom = Atom.make((get) =>
+  [...enabledEnvironmentIds(get(environmentCatalog.catalogValueAtom))].some((environmentId) =>
+    get(environmentThreadShells.environmentThreadsAtom(environmentId)).some((thread) =>
+      isRunning(thread.status),
+    ),
+  ),
+).pipe(Atom.withLabel("web-any-thread-running"));
+
 export const runningThreadKeepAliveAtom = createRunningThreadKeepAliveAtom({
   environmentIdsAtom: Atom.map(environmentCatalog.catalogValueAtom, (catalog) => [
     ...enabledEnvironmentIds(catalog),

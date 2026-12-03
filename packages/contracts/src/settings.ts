@@ -180,9 +180,40 @@ export const BackgroundPlaybackSpeed = Schema.Literals([0.5, 0.75, 1]);
 export type BackgroundPlaybackSpeed = typeof BackgroundPlaybackSpeed.Type;
 const DEFAULT_BACKGROUND_PLAYBACK_SPEED: BackgroundPlaybackSpeed = 1;
 
-export const BackgroundStillMotion = Schema.Literals(["none", "drift"]);
+export const BackgroundStillMotion = Schema.Literals([
+  "none",
+  "drift",
+  "zoom",
+  "pan",
+  "sway",
+  "kenBurns",
+  "orbit",
+  "breathe",
+  "rise",
+  "parallax",
+  "scroll",
+  "activity",
+  "shuffle",
+]);
 export type BackgroundStillMotion = typeof BackgroundStillMotion.Type;
-const DEFAULT_BACKGROUND_STILL_MOTION: BackgroundStillMotion = "none";
+const DEFAULT_BACKGROUND_STILL_MOTION: BackgroundStillMotion = "drift";
+
+export const BackgroundMotionSpeed = Schema.Literals([0.5, 1, 2]);
+export type BackgroundMotionSpeed = typeof BackgroundMotionSpeed.Type;
+const DEFAULT_BACKGROUND_MOTION_SPEED: BackgroundMotionSpeed = 1;
+
+export const BackgroundEffect = Schema.Literals([
+  "none",
+  "colorShift",
+  "aurora",
+  "dayNight",
+  "shimmer",
+]);
+export type BackgroundEffect = typeof BackgroundEffect.Type;
+const DEFAULT_BACKGROUND_EFFECT: BackgroundEffect = "none";
+
+/** Still image motion chosen per theme id, used while `backgroundMotionPerTheme` is on. */
+const BackgroundStillMotionByTheme = Schema.Record(TrimmedNonEmptyString, BackgroundStillMotion);
 
 export const MIN_APPEARANCE_CONTRAST = 50;
 export const MAX_APPEARANCE_CONTRAST = 200;
@@ -545,6 +576,16 @@ export const ClientSettingsSchema = Schema.Struct({
   ),
   backgroundStillMotion: BackgroundStillMotion.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_BACKGROUND_STILL_MOTION)),
+  ),
+  backgroundMotionSpeed: BackgroundMotionSpeed.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_BACKGROUND_MOTION_SPEED)),
+  ),
+  backgroundEffect: BackgroundEffect.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_BACKGROUND_EFFECT)),
+  ),
+  backgroundMotionPerTheme: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  backgroundStillMotionByTheme: BackgroundStillMotionByTheme.pipe(
+    Schema.withDecodingDefault(Effect.succeed({})),
   ),
   fontSizeInterface: InterfaceFontSize.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_INTERFACE_FONT_SIZE)),
@@ -2202,6 +2243,10 @@ export const ClientSettingsPatch = Schema.Struct({
   backgroundDim: Schema.optionalKey(BackgroundDim),
   backgroundPlaybackSpeed: Schema.optionalKey(BackgroundPlaybackSpeed),
   backgroundStillMotion: Schema.optionalKey(BackgroundStillMotion),
+  backgroundMotionSpeed: Schema.optionalKey(BackgroundMotionSpeed),
+  backgroundEffect: Schema.optionalKey(BackgroundEffect),
+  backgroundMotionPerTheme: Schema.optionalKey(Schema.Boolean),
+  backgroundStillMotionByTheme: Schema.optionalKey(BackgroundStillMotionByTheme),
   onboardingCompletedAt: Schema.optionalKey(Schema.NullOr(Schema.String)),
   fontSizeInterface: Schema.optionalKey(InterfaceFontSize),
   fontSizePrompt: Schema.optionalKey(PromptFontSize),
