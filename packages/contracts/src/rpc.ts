@@ -2452,6 +2452,7 @@ export const WsSubscribeServerConfigRpc = Rpc.make(WS_METHODS.subscribeServerCon
     /** Send provider changes as `providerStatusDeltas`; older clients reject the event type. */
     providerStatusDeltas: Schema.optional(Schema.Boolean),
 <<<<<<< tempo
+<<<<<<< tempo
     /**
      * Send each distinct model capability set once per provider in `capabilityTable`, and have
      * models point at it with `capabilitiesIndex`. Clients expand it with `expandModelCapabilities`.
@@ -2460,6 +2461,10 @@ export const WsSubscribeServerConfigRpc = Rpc.make(WS_METHODS.subscribeServerCon
 =======
     /** Digest of the config snapshot this client already holds; matching hosts reply `snapshot-unchanged`. */
     knownConfigDigest: Schema.optional(Schema.String),
+>>>>>>> upstream
+=======
+    /** Send late open/endpoint discovery as `discoveryUpdated`; older clients reject the event type. */
+    discoveryDeltas: Schema.optional(Schema.Boolean),
 >>>>>>> upstream
   }),
   success: ServerConfigStreamEvent,

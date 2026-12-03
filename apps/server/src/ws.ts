@@ -400,7 +400,9 @@ export const withLateConfigDiscovery = <E, R>(
   launcher: EditorDiscovery,
   remoteOpenTargets: RemoteOpenTargets.RemoteOpenTargets["Service"],
   directEndpoints: Pick<DirectEndpoints.DirectEndpoints["Service"], "resolve">,
+  options?: { readonly discoveryDeltas?: boolean },
 ) => {
+  const discoveryDeltas = options?.discoveryDeltas === true;
   const lateEditorConfig = Stream.fromEffect(launcher.resolveAvailableEditors()).pipe(
     Stream.filter(
       (editors) =>
@@ -451,12 +453,18 @@ export const withLateConfigDiscovery = <E, R>(
             return [
               next,
               [
+<<<<<<< tempo
                 {
                   version: 1,
                   type: "snapshot",
                   config: next,
                   configDigest: serverConfigDigest(next),
                 },
+=======
+                discoveryDeltas
+                  ? { version: 1, type: "discoveryUpdated", payload: event.editorConfig }
+                  : { version: 1, type: "snapshot", config: next },
+>>>>>>> upstream
               ],
             ];
           }
@@ -465,12 +473,22 @@ export const withLateConfigDiscovery = <E, R>(
             return [
               next,
               [
+<<<<<<< tempo
                 {
                   version: 1,
                   type: "snapshot",
                   config: next,
                   configDigest: serverConfigDigest(next),
                 },
+=======
+                discoveryDeltas
+                  ? {
+                      version: 1,
+                      type: "discoveryUpdated",
+                      payload: { remoteOpenTargets: event.targets },
+                    }
+                  : { version: 1, type: "snapshot", config: next },
+>>>>>>> upstream
               ],
             ];
           }
@@ -482,6 +500,7 @@ export const withLateConfigDiscovery = <E, R>(
             return [
               next,
               [
+<<<<<<< tempo
                 {
                   version: 1,
                   type: "snapshot",
@@ -502,6 +521,17 @@ export const withLateConfigDiscovery = <E, R>(
           case "settingsUpdated": {
             const next = { ...current, settings: event.payload.settings };
             return [next, [{ ...event, configDigest: serverConfigDigest(next) }]];
+=======
+                discoveryDeltas
+                  ? {
+                      version: 1,
+                      type: "discoveryUpdated",
+                      payload: { directEndpoints: event.endpoints },
+                    }
+                  : { version: 1, type: "snapshot", config: next },
+              ],
+            ];
+>>>>>>> upstream
           }
           // Themes and usage-limit sources survive snapshots because snapshots never include them.
           default:
@@ -674,6 +704,88 @@ const withProviderStatusDeltas = (sent: ReadonlyArray<ServerProvider>) =>
       ];
     },
   );
+
+function sameJsonValue(left: unknown, right: unknown): boolean {
+  if (Object.is(left, right)) return true;
+  if (typeof left !== "object" || typeof right !== "object" || left === null || right === null) {
+    return false;
+  }
+  if (Array.isArray(left) || Array.isArray(right)) {
+    if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length) {
+      return false;
+    }
+    for (let index = 0; index < left.length; index += 1) {
+      if (!sameJsonValue(left[index], right[index])) return false;
+    }
+    return true;
+  }
+  const before = left as Record<string, unknown>;
+  const after = right as Record<string, unknown>;
+  for (const key of Object.keys(before)) {
+    if (!sameJsonValue(before[key], Object.hasOwn(after, key) ? after[key] : undefined)) {
+      return false;
+    }
+  }
+  for (const key of Object.keys(after)) {
+    if (!Object.hasOwn(before, key) && after[key] !== undefined) {
+      return false;
+    }
+  }
+  return true;
+}
+
+const PROVIDER_CHECKED_AT_ONLY_KEYS = new Set(["usageLimits", "versionAdvisory"]);
+
+// Keep workspaceSnapshots[].checkedAt sensitive so legacy non-on-demand clients still observe rescans.
+function sameProviderObjectIgnoringCheckedAt(
+  left: object,
+  right: object,
+  nested: boolean,
+): boolean {
+  if (Object.is(left, right)) return true;
+  const before = left as Record<string, unknown>;
+  const after = right as Record<string, unknown>;
+  const compareKey = (key: string): boolean => {
+    if (key === "checkedAt") return true;
+    const prevValue = Object.hasOwn(before, key) ? before[key] : undefined;
+    const nextValue = Object.hasOwn(after, key) ? after[key] : undefined;
+    if (Object.is(prevValue, nextValue)) return true;
+    if (
+      !nested &&
+      PROVIDER_CHECKED_AT_ONLY_KEYS.has(key) &&
+      typeof prevValue === "object" &&
+      typeof nextValue === "object" &&
+      prevValue !== null &&
+      nextValue !== null &&
+      !Array.isArray(prevValue) &&
+      !Array.isArray(nextValue)
+    ) {
+      return sameProviderObjectIgnoringCheckedAt(prevValue, nextValue, true);
+    }
+    return sameJsonValue(prevValue, nextValue);
+  };
+  for (const key of Object.keys(before)) {
+    if (!compareKey(key)) return false;
+  }
+  for (const key of Object.keys(after)) {
+    if (!Object.hasOwn(before, key) && !compareKey(key)) return false;
+  }
+  return true;
+}
+
+export function sameProvidersIgnoringCheckedAt(
+  previous: ReadonlyArray<ServerProvider>,
+  next: ReadonlyArray<ServerProvider>,
+): boolean {
+  if (previous === next) return true;
+  if (previous.length !== next.length) return false;
+  for (let index = 0; index < previous.length; index += 1) {
+    if (!sameProviderObjectIgnoringCheckedAt(previous[index]!, next[index]!, false)) {
+      return false;
+    }
+  }
+  return true;
+}
 
 function unexpectedCompatibilityError(error: never): never {
   throw new Error(`Unhandled compatibility error: ${String(error)}`);
@@ -3804,9 +3916,7 @@ export const layerWsRpc = (
                 ),
                 // Compare initial paired values with the snapshot; blindly dropping them loses changes between snapshot and subscription.
                 (updates) => Stream.concat(rpcInitialItems([config.providers]), updates),
-                Stream.changesWith(
-                  (previous, next) => JSON.stringify(previous) === JSON.stringify(next),
-                ),
+                Stream.changesWith(sameProvidersIgnoringCheckedAt),
                 Stream.drop(1),
                 Stream.map((providers) => ({
                   version: 1 as const,
@@ -3895,6 +4005,7 @@ export const layerWsRpc = (
                   resolveTargets: () => Fiber.join(remoteTargets),
                 },
                 { resolve: () => Fiber.join(directResult) },
+                { discoveryDeltas: input.discoveryDeltas === true },
               );
               const initialDigest = serverConfigDigest(initialConfig);
               const initialEvent: ServerConfigStreamEvent =

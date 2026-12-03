@@ -6,7 +6,7 @@ import {
   AuthOrchestrationReadScope,
 } from "@drgloo/contracts";
 import { useEnvironmentScope, readEnvironmentScope } from "../../state/session";
-import { useAtomValue } from "@effect/atom-react";
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { connectionErrorText, connectionStatusTitle } from "@drgloo/client-runtime/connection";
 import {
   errorDisplayMessage,
@@ -42,7 +42,7 @@ import * as Duration from "effect/Duration";
 import * as Equal from "effect/Equal";
 import * as Result from "effect/Result";
 import { PlusIcon } from "lucide-react";
-import { useRef, useState, type ReactNode } from "react";
+import { useContext, useRef, useState, type ReactNode } from "react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { m as resolveNow, type MessageResolver } from "../../i18n/messages";
 
@@ -66,6 +66,9 @@ import {
 } from "../../state/environments";
 import {
   EMPTY_SERVER_PROVIDERS,
+  latestProviderCheckedAt,
+  providerLastCheckedAtAtom,
+  providerManualRefreshStampAtom,
   providersIgnoringCheckedAtAtom,
   serverEnvironment,
 } from "../../state/server";
@@ -181,17 +184,9 @@ function configuredBinaryPath(config: unknown): string {
   return typeof config.binaryPath === "string" ? config.binaryPath.trim() : "";
 }
 
-// Subscribe only in the label because every status push restamps all providers' checkedAt.
+// Subscribe only in the label so checkedAt updates and manual refreshes do not rerender the panel.
 function ProviderLastChecked({ environmentId }: { environmentId: EnvironmentId }) {
-  const serverProviders =
-    useAtomValue(serverEnvironment.providersValueAtom(environmentId)) ?? EMPTY_SERVER_PROVIDERS;
-  const lastCheckedAt =
-    serverProviders.length > 0
-      ? serverProviders.reduce(
-          (latest, provider) => (provider.checkedAt > latest ? provider.checkedAt : latest),
-          serverProviders[0]!.checkedAt,
-        )
-      : null;
+  const lastCheckedAt = useAtomValue(providerLastCheckedAtAtom(environmentId));
   const lastCheckedRelative = useRelativeTimeState(lastCheckedAt);
   const gt = useGT();
 
@@ -579,6 +574,7 @@ export function EnvironmentProviderSettings({
 }) {
   const searchableSetting = useSearchableSetting();
   const gt = useGT();
+  const registry = useContext(RegistryContext);
   const settings = useEnvironmentSettings(environmentId);
   const managedPolicy = useManagedPolicy(environmentId);
   // A policy that allows no provider leaves nothing to add.
@@ -671,17 +667,27 @@ export function EnvironmentProviderSettings({
       return;
     refreshingRef.current = true;
     setIsRefreshingProviders(true);
+    const refreshedEnvironmentId = environmentId;
+    const serverCheckedAt = latestProviderCheckedAt(
+      registry.get(serverEnvironment.providersValueAtom(refreshedEnvironmentId)) ??
+        EMPTY_SERVER_PROVIDERS,
+    );
     void (async () => {
       const result = await refreshServerProviders({
-        environmentId,
+        environmentId: refreshedEnvironmentId,
         input: { refreshModels: true, reloadSecrets: true },
       });
       refreshingRef.current = false;
       setIsRefreshingProviders(false);
-      if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+      if (result._tag === "Success") {
+        registry.set(providerManualRefreshStampAtom(refreshedEnvironmentId), {
+          refreshedAt: new Date().toISOString(),
+          serverCheckedAt,
+        });
+      } else if (!isAtomCommandInterrupted(result)) {
         console.warn("Failed to refresh providers", {
           operation: "refresh-providers",
-          environmentId,
+          environmentId: refreshedEnvironmentId,
           ...safeErrorLogAttributes(squashAtomCommandFailure(result)),
         });
       }
