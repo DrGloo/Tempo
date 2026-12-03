@@ -68,9 +68,13 @@ import {
   abortComposerDraftOperationsWhere,
 } from "./composerDraftOperations";
 import {
+  clearRemovedComposerDraftEnvironment,
   isNewTaskDraftKey,
   newTaskDraftKey,
   parseLegacyNewTaskDraftKey,
+  recordRemovedComposerDraftEnvironment,
+  registerComposerDraftEnvironmentReader,
+  resetRemovedComposerDraftEnvironmentsForTests,
 } from "./new-task-draft-key";
 import {
   decodeQueuedThreadMessage,
@@ -586,6 +590,10 @@ export const composerDraftsAtom = Atom.make<Record<string, ComposerDraft>>({}).p
   Atom.withLabel("mobile:composer-drafts"),
 );
 
+registerComposerDraftEnvironmentReader(
+  (draftKey) => appAtomRegistry.get(composerDraftsAtom)[draftKey]?.project?.environmentId,
+);
+
 /**
  * Whether persisted drafts have merged in. Hydration starts with the app's
  * attachment upload worker; a failed load stays false until the next
@@ -640,6 +648,7 @@ export function resetComposerDraftsLoadState(): void {
   loadPromise = null;
   appAtomRegistry.set(composerDraftsLoadedAtom, false);
   persistRetryNeeded = false;
+  resetRemovedComposerDraftEnvironmentsForTests();
 }
 
 function isImageDraftAttachment(attachment: DraftComposerAttachment): boolean {
@@ -2169,6 +2178,7 @@ export function createNewTaskDraft(project: {
   readonly projectId: ProjectId;
 }): string {
   const draftKey = newTaskDraftKey(newDraftId());
+  clearRemovedComposerDraftEnvironment(draftKey);
   const stamp: ComposerDraftProject = {
     environmentId: project.environmentId,
     projectId: project.projectId,
@@ -2186,6 +2196,7 @@ export function retargetNewTaskDraft(
   project: { readonly environmentId: EnvironmentId; readonly projectId: ProjectId },
   options?: { readonly keepPullRequestWorkspace?: boolean },
 ): void {
+  clearRemovedComposerDraftEnvironment(draftKey);
   updateComposerDrafts((current) => {
     const existing = current[draftKey];
     const stamp = existing?.project;
@@ -2263,6 +2274,14 @@ export async function clearComposerDraftsEnvironment(environmentId: EnvironmentI
 
   const current = appAtomRegistry.get(composerDraftsAtom);
   const next = removeComposerDraftsForEnvironment(current, environmentId);
+  for (const [draftKey, draft] of Object.entries(current)) {
+    if (next[draftKey] === undefined && isNewTaskDraftKey(draftKey)) {
+      recordRemovedComposerDraftEnvironment(
+        draftKey,
+        draft.project?.environmentId ?? environmentId,
+      );
+    }
+  }
   const removedAttachments = Object.entries(current)
     .filter(([draftKey]) => next[draftKey] === undefined)
     .flatMap(([, draft]) => draft.attachments);

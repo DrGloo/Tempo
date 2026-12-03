@@ -1,7 +1,7 @@
 import {
   tempoConnectTroubleshootingUrl,
   type TempoConnectTroubleshootingSection,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/environmentHttp";
 import type { RelayEnvironmentStatusResponse } from "@drgloo/contracts/relay";
 import * as DateTime from "effect/DateTime";
 import type { MessageResolver } from "../errors/translatable.ts";

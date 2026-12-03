@@ -54,7 +54,7 @@ import {
   formatComposerModelMention,
   rankComposerModelMentions,
 } from "@drgloo/client-runtime/composer-model-mentions";
-import { useAtomRefresh } from "@effect/atom-react";
+import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { Atom } from "effect/reactivity";
 import { msg, useGT, useMessages } from "gt-react-native";
 import { useEffect, useState } from "react";
@@ -74,6 +74,9 @@ import { scoreSlashSkillQuery } from "./composerSlashSkillSearch";
 const idleWorkspaceSnapshotRefreshAtom: Atom.Atom<unknown> = Atom.make<void>(undefined).pipe(
   Atom.withLabel("mobile:provider-workspace-snapshot-refresh:idle"),
 );
+const emptyThreadShellsAtom: Atom.Atom<ReadonlyArray<EnvironmentThreadShell>> = Atom.make<
+  ReadonlyArray<EnvironmentThreadShell>
+>(EMPTY_THREAD_SHELLS).pipe(Atom.withLabel("mobile:composer-command-menu:empty-thread-shells"));
 
 function composerSelectionAtEnd(draftMessage: string): ComposerEditorSelection {
   return { start: draftMessage.length, end: draftMessage.length };
@@ -251,7 +254,13 @@ export function useComposerCommandMenu({
   draftMessage,
   ownerKey,
   environmentId,
+<<<<<<< tempo
   threadShells = EMPTY_THREAD_SHELLS,
+=======
+  threadShells,
+  threadShellsAtom,
+  projects = EMPTY_PROJECTS,
+>>>>>>> upstream
   environments = EMPTY_ENVIRONMENTS,
   linkedEnvironments = NO_LINKED_ENVIRONMENTS,
   currentThreadId = null,
@@ -276,6 +285,12 @@ export function useComposerCommandMenu({
   readonly ownerKey: string | null;
   readonly environmentId: EnvironmentId | null;
   readonly threadShells?: ReadonlyArray<EnvironmentThreadShell>;
+<<<<<<< tempo
+=======
+  /** Subscribed only while an `@` mention picker is active so typing or background shell updates do not re-render the composer. */
+  readonly threadShellsAtom?: Atom.Atom<ReadonlyArray<EnvironmentThreadShell>> | undefined;
+  readonly projects?: ReadonlyArray<ComposerProjectCandidate>;
+>>>>>>> upstream
   readonly environments?: ReadonlyArray<ComposerEnvironmentCandidate>;
   /** The machines `environmentId` links to, by name, whose threads the picker also offers. */
   readonly linkedEnvironments?: ReadonlyMap<EnvironmentId, string>;
@@ -350,6 +365,12 @@ export function useComposerCommandMenu({
     }
     return detectComposerMenuTrigger(draftMessage, selection.end);
   })();
+  const subscribedThreadShells = useAtomValue(
+    trigger?.kind === "path" && threadShells === undefined && threadShellsAtom !== undefined
+      ? threadShellsAtom
+      : emptyThreadShellsAtom,
+  );
+  const resolvedThreadShells = threadShells ?? subscribedThreadShells;
   const pathSearch = useComposerPathSearch({
     environmentId,
     cwd: trigger?.kind === "path" ? projectCwd : null,
@@ -524,7 +545,7 @@ export function useComposerCommandMenu({
       const threadItems = environmentId
         ? matchComposerThreadItems(
             {
-              shells: threadShells,
+              shells: resolvedThreadShells,
               environmentId,
               linkedEnvironments,
               excludeThreadId: currentThreadId,
@@ -598,7 +619,7 @@ export function useComposerCommandMenu({
     }
     if (item.type === "thread") {
       if (!ownerKey || trigger.kind !== "path") return;
-      const shell = threadShells.find(
+      const shell = resolvedThreadShells.find(
         (candidate) =>
           candidate.environmentId === item.thread.environmentId &&
           candidate.id === item.thread.threadId,

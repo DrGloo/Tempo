@@ -51,7 +51,12 @@ import {
 } from "../../state/use-composer-drafts";
 import { keptQueuedEditAttachments, type QueuedRunEdit } from "../../state/queued-run-edit";
 import type { ComposerDocumentAttachment } from "../../lib/composerContext";
+<<<<<<< tempo
 import { useProject, useVisibleThreadShells } from "../../state/entities";
+=======
+import { useProject, useProjects } from "../../state/entities";
+import { environmentThreadShells } from "../../state/threads";
+>>>>>>> upstream
 import { useMentionableEnvironments } from "../../state/environments";
 import { useLinkedEnvironments } from "../../state/peerLinks";
 import { useEnvironmentScopeDenied } from "../../state/session";
@@ -430,7 +435,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     draftMessage: draftMessage,
     ownerKey: composerDraftKey,
     environmentId: props.environmentId,
-    threadShells: useVisibleThreadShells(),
+    threadShellsAtom: environmentThreadShells?.visibleThreadShellsAtom,
     environments: offersLinkedEnvironments(props.serverConfig)
       ? mentionableEnvironments
       : NO_MACHINES,

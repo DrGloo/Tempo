@@ -498,6 +498,7 @@ it("keeps backslashes in drive paths in mobile Markdown prose", () => {
   ]);
 });
 
+<<<<<<< tempo
 // regression: #31938 only an image alone in its paragraph gets the sized, gallery-aware media slot
 it("gives images that share a line with caption text their own paragraph", async () => {
   const markdown = [
@@ -531,4 +532,19 @@ it("leaves a captioned image in place when its caption alone would open another 
   ]) {
     expect(markdownForNativeRendering(markdown, ENRICHED_INLINE_FILE_LINK_REGEX)).toBe(markdown);
   }
+=======
+// Regression: PLAIN_LABEL in mayHaveHtmlNode must not treat bare URLs inside [...] as harmless
+// plain labels, or a following `<br>` can be misclassified and skipped.
+it.each([
+  ["foo][https://a.b/c]<br>next", "foo][https://a.b/c]  \nnext"],
+  ["[^www.a.b/c]<br>next", "[^www.a.b/c]  \nnext"],
+  ["foo][http://example.com]<br>after", "foo][http://example.com]  \nafter"],
+])("does not skip HTML conversion after bracketed bare URLs: %s", (input, expected) => {
+  expect(markdownWithHtml(input)).toBe(expected);
+});
+
+it("returns plain markdown without HTML or entities unchanged via the fast path", () => {
+  const plain = "Simple paragraph with **bold**, `code()`, and [link](https://example.com).";
+  expect(markdownWithHtml(plain)).toBe(plain);
+>>>>>>> upstream
 });

@@ -1,8 +1,15 @@
 import { ClientCapabilities, PlatformConnectionSource } from "@drgloo/client-runtime/platform";
+<<<<<<< tempo
 import { ConnectionBlockedError, Connectivity, Wakeups } from "@drgloo/client-runtime/connection";
+=======
+import {
+  ConnectionBlockedError,
+  ConnectionTransientError,
+  Wakeups,
+} from "@drgloo/client-runtime/connection";
+import { managedRelayAccountChanges, managedRelaySessionAtom } from "@drgloo/client-runtime/relay";
+>>>>>>> upstream
 import * as Clock from "effect/Clock";
-import { msg } from "gt-react-native";
-import { m } from "../i18n/messages";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -10,65 +17,42 @@ import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import Constants from "expo-constants";
 import * as Network from "expo-network";
+import { msg } from "gt-react-native";
 import { AppState } from "react-native";
 
+import { m } from "../i18n/messages";
 import { authClientMetadata } from "../lib/authClientMetadata";
 import * as Runtime from "../lib/runtime";
+<<<<<<< tempo
 import { mobileApplicationActiveWakeup } from "./app-state-wakeups";
+=======
+import { flushBootSnapshotSync } from "../persistence/boot-snapshot";
+import * as MobileStorage from "../persistence/mobile-storage";
+import { appAtomRegistry } from "../state/atom-registry";
+import { createMobileAppStateWakeupTracker } from "./app-state-wakeups";
+>>>>>>> upstream
 import * as EnvironmentOwnedDataCleanup from "./environment-owned-data-cleanup";
+import { refreshActiveLaunchHint } from "./launch-hint";
+import * as NetworkStatus from "./network-status";
 import * as ConnectionStorage from "./storage";
 
-function networkStatus(state: Network.NetworkState): "unknown" | "offline" | "online" {
-  if (state.isConnected === false) {
-    return "offline";
-  }
-  if (state.isConnected === true) {
-    return "online";
-  }
-  return "unknown";
+// Keep gt-react-native / i18n/messages referenced only inside error-formatting branches so
+// inlineRequires never evaluates them on the happy path at cold start.
+function formatSignInRequired(): string {
+  return m(msg`Sign in to ${{ product: "Tempo Connect" }} to connect this environment.`);
 }
 
-const layerConnectivity = Connectivity.layer({
-  status: Effect.tryPromise({
-    try: () => Network.getNetworkStateAsync(),
-    catch: () => undefined,
-  }).pipe(
-    Effect.match({
-      onFailure: () => "unknown" as const,
-      onSuccess: networkStatus,
-    }),
-  ),
-  changes: Stream.callback((queue) =>
-    Effect.acquireRelease(
-      Effect.sync(() => {
-        let active = true;
-        const networkSubscription = Network.addNetworkStateListener((state) => {
-          Queue.offerUnsafe(queue, networkStatus(state));
-        });
-        const appStateSubscription = AppState.addEventListener("change", (state) => {
-          if (state !== "active") {
-            return;
-          }
-          void Network.getNetworkStateAsync()
-            .then((current) => {
-              if (active) {
-                Queue.offerUnsafe(queue, networkStatus(current));
-              }
-            })
-            .catch(() => undefined);
-        });
-        return {
-          close: () => {
-            active = false;
-            networkSubscription.remove();
-            appStateSubscription.remove();
-          },
-        };
-      }),
-      ({ close }) => Effect.sync(close),
-    ).pipe(Effect.asVoid),
-  ),
-});
+function formatRelaySessionUnavailable(): string {
+  return m(msg`The ${{ product: "Tempo Connect" }} session is unavailable.`);
+}
+
+function formatDeviceIdentityLoadFailed(cause: unknown): string {
+  return m(msg`Could not load the mobile device identity: ${{ cause: String(cause) }}`);
+}
+
+function formatSshUnsupported(): string {
+  return m(msg`${{ feature: "SSH" }} environments are only available in the desktop app.`);
+}
 
 /** Wake connections on network path changes; online/offline misses Wi-Fi-to-cellular moves. */
 const networkPathChanges = Stream.callback<"network-changed">((queue) =>
@@ -110,17 +94,26 @@ const layerWakeups = Wakeups.layer({
         Effect.acquireRelease(
           Effect.gen(function* () {
             const nowMs = yield* Clock.currentTimeMillis;
-            let backgroundedAtMs = AppState.currentState === "background" ? nowMs : null;
+            let seeded = false;
+            const tracker = createMobileAppStateWakeupTracker({
+              initialState: AppState.currentState,
+              now: () => {
+                if (!seeded) {
+                  seeded = true;
+                  return nowMs;
+                }
+                return Date.now();
+              },
+              onBackground: () => {
+                flushBootSnapshotSync();
+                refreshActiveLaunchHint();
+              },
+              onWakeup: (wakeup) => {
+                Queue.offerUnsafe(queue, wakeup);
+              },
+            });
             return AppState.addEventListener("change", (state) => {
-              if (state === "background") {
-                backgroundedAtMs = Date.now();
-                return;
-              }
-              if (state === "active") {
-                const wakeup = mobileApplicationActiveWakeup(backgroundedAtMs, Date.now());
-                if (wakeup !== null) Queue.offerUnsafe(queue, wakeup);
-                backgroundedAtMs = null;
-              }
+              tracker.handleAppStateChange(state);
             });
           }),
           (subscription) => Effect.sync(() => subscription.remove()),
@@ -132,6 +125,7 @@ const layerWakeups = Wakeups.layer({
   ),
 });
 
+<<<<<<< tempo
 // Tempo has no hosted account or relay: relay-managed connections are never constructed here.
 const layerCapabilities = Layer.succeedContext(
   Context.make(
@@ -142,6 +136,48 @@ const layerCapabilities = Layer.succeedContext(
         new ConnectionBlockedError({
           reason: "unsupported",
           detail: m(msg("Relay connections are not supported in this app.")),
+=======
+const layerCapabilities = Layer.effectContext(
+  Effect.gen(function* () {
+    const storage = yield* MobileStorage.MobileStorage;
+    return Context.make(
+      ClientCapabilities.CloudSession,
+      ClientCapabilities.CloudSession.of({
+        identity: Effect.sync(() =>
+          Option.fromNullishOr(appAtomRegistry.get(managedRelaySessionAtom)),
+        ),
+        clerkToken: Effect.gen(function* () {
+          const session = appAtomRegistry.get(managedRelaySessionAtom);
+          if (session === null) {
+            return yield* new ConnectionBlockedError({
+              reason: "authentication",
+              detail: formatSignInRequired(),
+            });
+          }
+          const token = yield* session.readClerkToken().pipe(
+            Effect.mapError(
+              (error) =>
+                new ConnectionTransientError({
+                  reason: "network",
+                  detail: error.message,
+                }),
+            ),
+          );
+          if (token === null) {
+            return yield* new ConnectionBlockedError({
+              reason: "authentication",
+              detail: formatRelaySessionUnavailable(),
+            });
+          }
+          return token;
+        }),
+      }),
+    ).pipe(
+      Context.add(
+        ClientCapabilities.PrimaryEnvironmentAuth,
+        ClientCapabilities.PrimaryEnvironmentAuth.of({
+          bearerToken: Effect.succeedNone,
+>>>>>>> upstream
         }),
       ),
     }),
@@ -151,6 +187,7 @@ const layerCapabilities = Layer.succeedContext(
       ClientCapabilities.PrimaryEnvironmentAuth.of({
         bearerToken: Effect.succeedNone,
       }),
+<<<<<<< tempo
     ),
     Context.add(
       ClientCapabilities.RelayDeviceIdentity,
@@ -175,6 +212,47 @@ const layerCapabilities = Layer.succeedContext(
                 }),
               ),
             }),
+=======
+      Context.add(
+        ClientCapabilities.RelayDeviceIdentity,
+        ClientCapabilities.RelayDeviceIdentity.of({
+          deviceId: storage.loadOrCreateAgentAwarenessDeviceId.pipe(
+            Effect.mapError(
+              (cause) =>
+                new ConnectionTransientError({
+                  reason: "remote-unavailable",
+                  detail: formatDeviceIdentityLoadFailed(cause),
+                }),
+            ),
+            Effect.asSome,
+          ),
+        }),
+      ),
+      Context.add(
+        ClientCapabilities.ClientPresentation,
+        ClientCapabilities.ClientPresentation.of({
+          metadata: authClientMetadata(Constants.expoConfig?.version),
+        }),
+      ),
+      Context.add(
+        ClientCapabilities.SshEnvironmentGateway,
+        ClientCapabilities.SshEnvironmentGateway.of({
+          provision: Effect.fn("ClientCapabilities.SshEnvironmentGateway.provision")(() =>
+            Effect.fail(
+              new ConnectionBlockedError({
+                reason: "unsupported",
+                detail: formatSshUnsupported(),
+              }),
+            ),
+          ),
+          prepare: Effect.fn("ClientCapabilities.SshEnvironmentGateway.prepare")(() =>
+            Effect.fail(
+              new ConnectionBlockedError({
+                reason: "unsupported",
+                detail: formatSshUnsupported(),
+              }),
+            ),
+>>>>>>> upstream
           ),
         ),
         prepare: Effect.fn("ClientCapabilities.SshEnvironmentGateway.prepare")(() =>
@@ -210,7 +288,7 @@ const layerProvidedCapabilities = layerCapabilities.pipe(Layer.provide(Runtime.l
 type ConnectionPlatformLayerSource =
   | typeof layerProvidedConnectionStorage
   | typeof Runtime.layer
-  | typeof layerConnectivity
+  | typeof NetworkStatus.layer
   | typeof layerWakeups
   | typeof layerProvidedCapabilities
   | typeof layerPlatformConnectionSource
@@ -223,7 +301,7 @@ export const layer: Layer.Layer<
 > = Layer.mergeAll(
   layerProvidedConnectionStorage,
   Runtime.layer,
-  layerConnectivity,
+  NetworkStatus.layer,
   layerWakeups,
   layerProvidedCapabilities,
   layerPlatformConnectionSource,

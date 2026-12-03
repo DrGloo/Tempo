@@ -1,4 +1,4 @@
-import type { ServerConfig } from "@drgloo/contracts";
+import type { ServerConfig } from "@drgloo/contracts/server";
 import { isLocalLoopbackHost } from "@drgloo/shared/hostClassification";
 import * as Option from "effect/Option";
 import { mFallback, msg } from "gt-i18n";

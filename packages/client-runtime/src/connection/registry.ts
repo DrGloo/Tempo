@@ -1,6 +1,6 @@
 import { msg } from "gt-i18n";
 import { translatableDetail } from "../errors/translatable.ts";
-import { EnvironmentId } from "@drgloo/contracts";
+import { EnvironmentId } from "@drgloo/contracts/baseSchemas";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
@@ -40,6 +40,7 @@ import * as Persistence from "../platform/persistence.ts";
 import * as EnvironmentSupervisor from "./supervisor.ts";
 import * as ConnectionDriver from "./driver.ts";
 import * as ConnectionWakeups from "./wakeups.ts";
+import * as RpcSession from "../rpc/session.ts";
 import {
   PullRequestRoutingPermissions,
   pullRequestRoutingConnectionKey,
@@ -226,6 +227,21 @@ export class EnvironmentRegistry extends Context.Service<
   }
 >()("@drgloo/client-runtime/connection/registry/EnvironmentRegistry") {}
 
+/**
+ * @public
+ * Remembers, per environment, the route that last reached a validated session,
+ * so the next cold start can dial it early. Platforms without it never dial early.
+ */
+export class LastConnectedRoutes extends Context.Reference<{
+  readonly get: (environmentId: EnvironmentId) => Effect.Effect<string | undefined>;
+  readonly remember: (environmentId: EnvironmentId, routeId: string) => Effect.Effect<void>;
+}>("@drgloo/client-runtime/connection/registry/LastConnectedRoutes", {
+  defaultValue: () => ({
+    get: () => Effect.undefined,
+    remember: () => Effect.void,
+  }),
+}) {}
+
 interface EnvironmentServiceScope {
   readonly entry: ConnectionCatalogEntry;
   readonly supervisor: EnvironmentSupervisor.EnvironmentSupervisor["Service"];
@@ -245,7 +261,9 @@ export const make = Effect.gen(function* () {
   const connectivity = yield* Connectivity.Connectivity;
   const driver = yield* ConnectionDriver.ConnectionDriver;
   const wakeups = yield* ConnectionWakeups.ConnectionWakeups;
+  const upgradeHeaders = yield* RpcSession.WebSocketUpgradeHeaders;
   const ssh = yield* ClientCapabilities.SshEnvironmentGateway;
+  const lastConnectedRoutes = yield* LastConnectedRoutes;
   const persistedTargets = yield* storage.list;
   const disabledEnvironmentIds = new Set(yield* storage.listDisabled);
   const loadRoute = Effect.fn("EnvironmentRegistry.loadRoute")(function* (
@@ -393,6 +411,9 @@ export const make = Effect.gen(function* () {
             // Seed the intent to avoid publishing a false switched-off state
             // before an enabled, compatible environment starts connecting.
             initiallyDesired: entry.enabled && entry.unsupportedReason === undefined,
+            initialNetwork: yield* SubscriptionRef.get(networkStatus),
+            lastRouteId: yield* lastConnectedRoutes.get(environmentId),
+            rememberRoute: (routeId) => lastConnectedRoutes.remember(environmentId, routeId),
             learnRoutes: (input) => learnRoutes({ environmentId, ...input }),
           }).pipe(
             Effect.provideService(Connectivity.Connectivity, connectivity),
@@ -429,6 +450,7 @@ export const make = Effect.gen(function* () {
               ),
             }),
             Effect.provideService(ConnectionWakeups.ConnectionWakeups, wakeups),
+            Effect.provideService(RpcSession.WebSocketUpgradeHeaders, upgradeHeaders),
             Scope.provide(scope),
             Effect.onError(() => Scope.close(scope, Exit.void)),
           );
@@ -1359,7 +1381,7 @@ export const make = Effect.gen(function* () {
   );
   yield* connectivity.changes.pipe(
     Stream.runForEach((status) => SubscriptionRef.set(networkStatus, status)),
-    Effect.forkScoped,
+    Effect.forkScoped({ startImmediately: true }),
   );
 
   const setCompatibility = Effect.fn("EnvironmentRegistry.setCompatibility")(function* (

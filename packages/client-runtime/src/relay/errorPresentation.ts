@@ -1,4 +1,4 @@
-import type { DpopFailureReason } from "@drgloo/contracts";
+import type { DpopFailureReason } from "@drgloo/contracts/baseSchemas";
 import {
   TEMPOCHAT_PLAN_TUNNEL_LIMITS,
   type RelayEnvironmentStatusResponse,

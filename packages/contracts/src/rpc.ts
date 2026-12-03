@@ -2451,11 +2451,16 @@ export const WsSubscribeServerConfigRpc = Rpc.make(WS_METHODS.subscribeServerCon
     providerCatalogDigests: Schema.optional(Schema.Boolean),
     /** Send provider changes as `providerStatusDeltas`; older clients reject the event type. */
     providerStatusDeltas: Schema.optional(Schema.Boolean),
+<<<<<<< tempo
     /**
      * Send each distinct model capability set once per provider in `capabilityTable`, and have
      * models point at it with `capabilitiesIndex`. Clients expand it with `expandModelCapabilities`.
      */
     modelCapabilityTables: Schema.optional(Schema.Boolean),
+=======
+    /** Digest of the config snapshot this client already holds; matching hosts reply `snapshot-unchanged`. */
+    knownConfigDigest: Schema.optional(Schema.String),
+>>>>>>> upstream
   }),
   success: ServerConfigStreamEvent,
   error: Schema.Union([KeybindingsConfigError, ServerSettingsError, EnvironmentAuthorizationError]),

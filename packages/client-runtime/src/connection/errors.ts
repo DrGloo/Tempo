@@ -1,4 +1,4 @@
-import type { ClientConnectionMethod, EnvironmentId } from "@drgloo/contracts";
+import type { ClientConnectionMethod, EnvironmentId } from "@drgloo/contracts/baseSchemas";
 import type { RelayProtectedError } from "@drgloo/contracts/relay";
 import type { ManagedRelayClientError } from "../relay/managedRelay.ts";
 import { msg } from "gt-i18n";
