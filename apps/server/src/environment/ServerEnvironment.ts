@@ -5,6 +5,7 @@ import {
   type ExecutionEnvironmentDescriptor,
 } from "@drgloo/contracts";
 import * as HostProcess from "@drgloo/shared/HostProcess";
+import { MAX_SOCKET_ACK_WINDOW } from "@drgloo/shared/socketFrameParts";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
@@ -303,6 +304,12 @@ export const make = Effect.gen(function* () {
       peerLinkPairingCodes: true,
       shellThreadFamilies: true,
       shellOlderSettled: true,
+<<<<<<< tempo
+=======
+      htmlPreviewTheme: true,
+      agentFeedback: true,
+      wsAckWindow: MAX_SOCKET_ACK_WINDOW,
+>>>>>>> upstream
     },
   };
 
