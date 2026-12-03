@@ -2,6 +2,7 @@ import { PASTED_TEXT_ATTACHMENT_THRESHOLD_BYTES } from "@drgloo/client-runtime/t
 import { PROVIDER_SEND_TURN_MAX_INPUT_CHARS } from "@drgloo/contracts";
 import { collectComposerInlineTokens } from "@drgloo/shared/composerInlineTokens";
 import { markdownMathRanges } from "@drgloo/shared/markdownMath";
+import { fileDisplayName } from "@drgloo/shared/path";
 import { composerContextEditorTokens, composerSkillLabels } from "../lib/composerContext";
 import { DEFAULT_COMPOSER_ENTER_BEHAVIOR } from "../lib/composerEnterBehavior";
 import { useComposerModelTokens } from "./useComposerModelTokens";
@@ -125,11 +126,6 @@ function settleViewCommand(command: Promise<void> | undefined): void {
   command?.catch(() => undefined);
 }
 
-function basename(path: string): string {
-  const separator = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
-  return separator >= 0 ? path.slice(separator + 1) : path;
-}
-
 export function ComposerEditor({
   ref,
   skills = EMPTY_SKILLS,
@@ -224,7 +220,7 @@ export function ComposerEditor({
                   ? `${token.label}${props.context?.records.some((record) => record.contextId === token.contextId) ? "" : " · unavailable"}`
                   : token.type === "citation"
                     ? token.value
-                    : basename(token.value).normalize("NFC"),
+                    : fileDisplayName(token.value),
           detail: token.type === "context" ? composerChipSizeSuffix(record, messages) : "",
           iconUri: model ? modelChipIconUri(model) : contextChipIconUri(icon),
           tintsIcon: model ? modelChipIcon(model).tintsIcon : icon.kind === "chip",
