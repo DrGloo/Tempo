@@ -8,7 +8,11 @@ import { THEME_BACKGROUND_MAX_BYTES, THEME_BACKGROUND_VIDEO_MAX_BYTES } from "@d
 import { DEFAULT_CLIENT_SETTINGS } from "@drgloo/contracts/settings";
 import { __setClientSettingsForTests } from "../../hooks/useSettings";
 import { THEME_BACKGROUND_LOOPS } from "../../themeBackgroundGallery";
-import { applyThemeBackground } from "../../themeBackground";
+import {
+  applyThemeBackground,
+  getThemeBackgroundVideoElement,
+  setAnimateBackgrounds,
+} from "../../themeBackground";
 import { makeVideoPoster } from "../../themeBackgroundStill";
 import {
   deleteCustomThemeBackground,
@@ -634,6 +638,9 @@ describe("ThemeEditorPanel background image", () => {
 
   it("accepts an MP4 and shows a live looping thumbnail while Animate backgrounds is on", async () => {
     __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, animateBackgrounds: true });
+    // appInit forwards the setting to the background runtime; mirror it here.
+    setAnimateBackgrounds(true);
+    using _animate = { [Symbol.dispose]: () => setAnimateBackgrounds(false) };
     await using view = await renderEditor();
     const response = await fetch(THEME_BACKGROUND_LOOPS[0]!.fileUrl);
     const bytes = new Uint8Array(await response.arrayBuffer());
@@ -648,6 +655,8 @@ describe("ThemeEditorPanel background image", () => {
     await expect.poll(() => thumbnailVideo()?.src ?? null).toMatch(/^blob:/);
     expect(thumbnailVideo()?.muted).toBe(true);
     expect(thumbnailVideo()?.loop).toBe(true);
+    // The thumbnail reuses the draft video the editor already shows as the wallpaper.
+    expect(thumbnailVideo()?.src).toBe(getThemeBackgroundVideoElement()?.src);
   });
 
   it("refuses an oversize video with the 64 MB message", async () => {

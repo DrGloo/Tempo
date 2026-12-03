@@ -13,10 +13,11 @@ export function GlassBackdrop(props: {
   const supportsBlur = Platform.OS === "ios";
   const hasExplicitColor = props.fallbackColor !== undefined;
   const color = props.fallbackColor ?? themeVariables["--color-glass-fallback"];
+  // Without blur, a translucent fill lets text behind floating controls show through unblurred.
   const fillColor =
     hasExplicitColor || supportsBlur || typeof color !== "string"
       ? color
-      : themeColorWithAlpha(color, isDarkMode ? 0.88 : 0.9);
+      : themeColorWithAlpha(color, 1);
   const colorStyle = { backgroundColor: fillColor };
 
   return (
@@ -34,7 +35,7 @@ export function GlassBackdrop(props: {
         className={hasExplicitColor ? "absolute inset-0" : "absolute inset-0 bg-glass-fallback"}
         style={colorStyle}
       />
-      {hasExplicitColor ? null : (
+      {hasExplicitColor || !supportsBlur ? null : (
         <View
           pointerEvents="none"
           style={[
