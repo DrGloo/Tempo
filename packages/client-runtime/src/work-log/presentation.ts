@@ -815,6 +815,7 @@ function summaryActionPriority(action: ToolGroupAction | TempoMcpToolSummaryActi
     case "thread-update":
     case "queue-edit":
     case "queue-cancel":
+    case "queue-resume":
     case "queue-reorder":
     case "queue-steer":
     case "question-respond":

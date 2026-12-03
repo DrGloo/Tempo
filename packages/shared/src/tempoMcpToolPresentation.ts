@@ -35,6 +35,7 @@ export type TempoMcpToolSummaryAction =
   | "queue-read"
   | "queue-edit"
   | "queue-cancel"
+  | "queue-resume"
   | "queue-reorder"
   | "queue-steer"
   | "question-list"
@@ -372,10 +373,15 @@ const TEMPO_MCP_TOOLS: Readonly<Record<string, TempoMcpToolDefinition>> = {
     ["Cancel", "Canceling", "Requested cancellation of", "a queued run"],
     "queue-cancel",
   ),
+<<<<<<< tempo
   tempo_queue_reorder: tool(
     ["Reorder", "Reordering", "Reordered", "a queued run"],
     "queue-reorder",
   ),
+=======
+  tempo_queue_resume: tool(["Resume", "Resuming", "Resumed", "a held queue"], "queue-resume"),
+  tempo_queue_reorder: tool(["Reorder", "Reordering", "Reordered", "a queued run"], "queue-reorder"),
+>>>>>>> upstream
   tempo_queue_promote_to_steer: tool(
     ["Steer with", "Steering with", "Requested steering with", "a queued message"],
     "queue-steer",

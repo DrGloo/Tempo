@@ -22253,5 +22253,62 @@
     ],
     " alors que cette machine est surchargée. L’arrêter aide les autres."
   ],
-  "a7ca66ab2f3d308b": "Autoriser"
+  "a7ca66ab2f3d308b": "Autoriser",
+  "c18fe54252b95998": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "Tentative de reprise de ",
+          [
+            "count"
+          ],
+          " file d’attente suspendue"
+        ],
+        "other": [
+          "Tentative de reprise de ",
+          [
+            "count"
+          ],
+          " files d’attente suspendues"
+        ]
+      }
+    ]
+  ],
+  "a8d48f40628058c2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          [
+            "count"
+          ],
+          " file d’attente suspendue reprise"
+        ],
+        "other": [
+          [
+            "count"
+          ],
+          " files d’attente suspendues reprises"
+        ]
+      }
+    ]
+  ],
+  "4d06bf79fd0b15e5": "Reprendre une file d’attente suspendue",
+  "841cc76f70d71c44": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "File d’attente suspendue reprise",
+        "declined": "Reprise d’une file d’attente suspendue refusée",
+        "failed": "Échec de la reprise d’une file d’attente suspendue",
+        "inProgress": "Reprise d’une file d’attente suspendue",
+        "other": "Reprise d’une file d’attente suspendue",
+        "stopped": "Reprise d’une file d’attente suspendue arrêtée"
+      }
+    ]
+  ]
 }
