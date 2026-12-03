@@ -9698,6 +9698,7 @@ describe("AcpAdapterV2", () => {
     }).pipe(Effect.provide(layerTest)),
   );
 
+<<<<<<< tempo
   it.effect.each([
     {
       label: "answers the rest of a running turn under a mode switched to mid-turn",
@@ -9710,6 +9711,241 @@ describe("AcpAdapterV2", () => {
       switchedMode: "approval-required",
     },
   ] as const)("$label", ({ startMode, switchedMode }) =>
+=======
+  it.live("keeps explicit empty selections and checks selection counts", () =>
+    Effect.gen(function* () {
+      const items = { type: "string", enum: ["a", "b", "c"] };
+      const requestedSchema = {
+        type: "object",
+        properties: {
+          none: { type: "array", items, default: [] },
+          all: { type: "array", items, maxItems: 3 },
+          optionalNone: { type: "array", items },
+          some: { type: "array", items, minItems: 1 },
+          tooMany: { type: "array", items, maxItems: 1 },
+          single: { type: "array", items },
+          unknownOnly: { type: "array", items },
+          omitted: { type: "array", items },
+        },
+        required: ["none", "all", "some"],
+      };
+      const accepted = yield* runFormElicitation({
+        name: "selection-counts",
+        requestedSchema,
+        answer: () => ({
+          none: [],
+          all: ["a", "b", "c"],
+          optionalNone: [],
+          some: ["b"],
+          // Optional and not valid selections, so they are left out.
+          tooMany: ["a", "b"],
+          single: "a",
+          unknownOnly: ["z"],
+        }),
+      });
+      assert.deepStrictEqual(accepted.response, {
+        action: "accept",
+        content: { none: [], all: ["a", "b", "c"], optionalNone: [], some: ["b"] },
+      });
+      const belowMinimum = yield* runFormElicitation({
+        name: "selection-below-minimum",
+        requestedSchema,
+        answer: () => ({ none: [], all: ["a"], some: [] }),
+      });
+      assert.deepStrictEqual(belowMinimum.response, { action: "cancel" });
+      const requiredOmitted = yield* runFormElicitation({
+        name: "selection-required-omitted",
+        requestedSchema,
+        answer: () => ({ all: ["a"], some: ["a"] }),
+      });
+      assert.deepStrictEqual(requiredOmitted.response, { action: "cancel" });
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.live("answers a field named __proto__ like any other field", () =>
+    Effect.gen(function* () {
+      const { questions, response } = yield* runFormElicitation({
+        name: "proto-field",
+        requestedSchema: {
+          type: "object",
+          properties: {
+            ["__proto__"]: { type: "string", enum: ["a", "b"] },
+            name: { type: "string" },
+          },
+          required: ["__proto__", "name"],
+        },
+        answer: () => ({ ["__proto__"]: "b", name: "hi" }),
+      });
+      assert.deepStrictEqual(
+        questions?.map((question) => question.id),
+        ["__proto__", "name"],
+      );
+      assert.deepStrictEqual(response, {
+        action: "accept",
+        content: { ["__proto__"]: "b", name: "hi" },
+      });
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.live("declines a form whose selection counts the client cannot answer, without asking", () =>
+    Effect.gen(function* () {
+      const items = { type: "string", enum: ["a", "b"] };
+      for (const [name, bounds] of [
+        ["min-above-max", { minItems: 2, maxItems: 1 }],
+        ["min-above-options", { minItems: 3 }],
+        ["empty-only", { maxItems: 0 }],
+      ] as const) {
+        const { questions, response } = yield* runFormElicitation({
+          name,
+          requestedSchema: {
+            type: "object",
+            properties: { tags: { type: "array", items, ...bounds } },
+          },
+          answer: () => assert.fail("an impossible form must not reach the user"),
+        });
+        assert.isUndefined(questions);
+        assert.deepStrictEqual(response, { action: "decline" });
+      }
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.live("cancels a form whose required answer does not fit, or that is dismissed", () =>
+    Effect.gen(function* () {
+      const requestedSchema = {
+        type: "object",
+        properties: { count: { type: "integer" }, note: { type: "string" } },
+        required: ["count"],
+      };
+      const invalid = yield* runFormElicitation({
+        name: "invalid-required",
+        requestedSchema,
+        answer: () => ({ count: "two", note: "hi" }),
+      });
+      assert.deepStrictEqual(invalid.response, { action: "cancel" });
+      const dismissed = yield* runFormElicitation({
+        name: "dismissed",
+        requestedSchema,
+        answer: () => undefined,
+      });
+      assert.deepStrictEqual(dismissed.response, { action: "cancel" });
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.live("declines a form with a field it cannot ask for, without asking", () =>
+    Effect.gen(function* () {
+      const { questions, response } = yield* runFormElicitation({
+        name: "unsupported",
+        requestedSchema: {
+          type: "object",
+          properties: {
+            color: { type: "string", enum: ["red"] },
+            files: { type: "array", items: { type: "_upload" } },
+          },
+        },
+        answer: () => assert.fail("an unsupported form must not reach the user"),
+      });
+      assert.isUndefined(questions);
+      assert.deepStrictEqual(response, { action: "decline" });
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.live(
+    "asks a form with no fields as an approval, not as a question with nothing to answer",
+    () =>
+      Effect.gen(function* () {
+        const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const mockAgentPath = yield* bundledMockAgentPath;
+        const directory = yield* fileSystem.makeTempDirectoryScoped({
+          prefix: "tempo-acp-consent-elicitation-",
+        });
+        const responseLog = path.join(directory, "responses.jsonl");
+        const instanceId = ProviderInstanceId.make("acp-test-form-consent");
+        const adapter = yield* makeAcpAdapterV2({
+          instanceId,
+          flavor: {
+            driver: ACP_TEST_DRIVER,
+            capabilities: AcpProviderCapabilitiesV2,
+            makeRuntime: makeMockRuntime({
+              childProcessSpawner,
+              mockAgentPath,
+              environment: {
+                TEMPO_ACP_EMIT_ELICITATION: "1",
+                // `McpClientInput.askApproval`'s consent form, as `pull_request_create` sends it.
+                TEMPO_ACP_ELICITATION_SCHEMA: JSON.stringify({ type: "object", properties: {} }),
+                TEMPO_ACP_ELICITATION_RESPONSE_LOG_PATH: responseLog,
+              },
+            }),
+          },
+          selfInvocation: yield* resolveSelfInvocation(),
+        });
+        const threadId = ThreadId.make("thread-acp-form-consent");
+        const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+          runtimeMode: "approval-required",
+          interactionMode: "default",
+          cwd: process.cwd(),
+        });
+        const modelSelection = { instanceId, model: "default" } as const;
+        const runtime = yield* adapter.openSession({
+          threadId,
+          providerSessionId: ProviderSessionId.make("provider-session-acp-form-consent"),
+          modelSelection,
+          runtimePolicy,
+        });
+        const providerThread = yield* runtime.ensureThread({
+          threadId,
+          modelSelection,
+          runtimePolicy,
+        });
+        yield* runtime.startTurn(
+          makeTurnInput({
+            threadId,
+            providerThread,
+            instanceId,
+            runtimePolicy,
+            now: yield* DateTime.now,
+          }),
+        );
+        const first = Option.getOrThrow(
+          yield* runtime.events.pipe(
+            Stream.filter(
+              (event) =>
+                event.type === "turn.terminal" ||
+                (event.type === "turn_item.updated" &&
+                  (event.turnItem.type === "user_input_request" ||
+                    event.turnItem.type === "approval_request")),
+            ),
+            Stream.runHead,
+          ),
+        );
+        if (first.type === "turn_item.updated" && first.turnItem.type === "user_input_request") {
+          assert.isNotEmpty(
+            first.turnItem.questions,
+            "a form with no fields was shown as a question card with no questions",
+          );
+        }
+        if (first.type !== "turn_item.updated" || first.turnItem.type !== "approval_request") {
+          return assert.fail(`expected an approval request, got ${first.type}`);
+        }
+        yield* runtime.respondToRuntimeRequest({
+          requestId: first.turnItem.requestId,
+          decision: "accept",
+        });
+        yield* runtime.events.pipe(
+          Stream.filter((event) => event.type === "turn.terminal"),
+          Stream.runHead,
+        );
+        const responses = (yield* fileSystem.readFileString(responseLog))
+          .split("\n")
+          .filter((line) => line.length > 0)
+          .map((line) => Option.getOrThrow(decodeUnknownJson(line)));
+        assert.deepStrictEqual(responses, [{ action: "accept", content: {} }]);
+      }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.live("auto-approves tagged MCP elicitations under full-access policy", () =>
+>>>>>>> upstream
     Effect.gen(function* () {
       const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
       const selfInvocation = yield* resolveSelfInvocation();
