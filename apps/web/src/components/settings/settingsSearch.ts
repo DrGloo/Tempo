@@ -395,7 +395,29 @@ export const SETTINGS_SEARCH_ITEMS = [
     id: "background-still-motion",
     title: msg("Still image motion"),
     to: "/settings/appearance",
-    searchTerms: [msg("drift pan zoom static wallpaper still")],
+    searchTerms: [
+      msg(
+        "drift pan zoom sway ken burns orbit breathe rise parallax pointer scroll agent activity shuffle static wallpaper still motion",
+      ),
+    ],
+  },
+  {
+    id: "background-motion-per-theme",
+    title: msg("Motion per theme"),
+    to: "/settings/appearance",
+    searchTerms: [msg("still image motion each theme remember wallpaper")],
+  },
+  {
+    id: "background-motion-speed",
+    title: msg("Motion speed"),
+    to: "/settings/appearance",
+    searchTerms: [msg("slow fast still image motion effect speed wallpaper")],
+  },
+  {
+    id: "background-effect",
+    title: msg("Background effect"),
+    to: "/settings/appearance",
+    searchTerms: [msg("color shift hue aurora day night shimmer glow wallpaper effect")],
   },
   {
     // Prefixed because the slider control already owns the `background-blur` id.
