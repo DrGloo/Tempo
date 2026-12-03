@@ -569,11 +569,36 @@ describe("background display settings", () => {
     expect(settings.backgroundBlur).toBe(25);
     expect(settings.backgroundDim).toBe(15);
     expect(settings.backgroundPlaybackSpeed).toBe(1);
-    expect(settings.backgroundStillMotion).toBe("none");
+    expect(settings.backgroundStillMotion).toBe("drift");
     expect(decodeClientSettingsPatch({})).not.toHaveProperty("backgroundBlur");
     expect(decodeClientSettingsPatch({})).not.toHaveProperty("backgroundDim");
     expect(decodeClientSettingsPatch({})).not.toHaveProperty("backgroundPlaybackSpeed");
     expect(decodeClientSettingsPatch({})).not.toHaveProperty("backgroundStillMotion");
+  });
+
+  it("keeps motion extras off until chosen and rejects unknown motions", () => {
+    const settings = decodeClientSettings({});
+    expect(settings.backgroundMotionSpeed).toBe(1);
+    expect(settings.backgroundEffect).toBe("none");
+    expect(settings.backgroundMotionPerTheme).toBe(false);
+    expect(settings.backgroundStillMotionByTheme).toEqual({});
+    expect(
+      decodeClientSettings({
+        backgroundStillMotion: "kenBurns",
+        backgroundEffect: "aurora",
+        backgroundMotionSpeed: 2,
+        backgroundStillMotionByTheme: { nightfall: "parallax" },
+      }),
+    ).toMatchObject({
+      backgroundStillMotion: "kenBurns",
+      backgroundEffect: "aurora",
+      backgroundMotionSpeed: 2,
+      backgroundStillMotionByTheme: { nightfall: "parallax" },
+    });
+    expect(() => decodeClientSettings({ backgroundStillMotion: "spin" })).toThrow();
+    expect(() =>
+      decodeClientSettings({ backgroundStillMotionByTheme: { nightfall: "spin" } }),
+    ).toThrow();
   });
 
   it("accepts glass opacity down to the lowered minimum", () => {
