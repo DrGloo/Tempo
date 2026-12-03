@@ -530,6 +530,7 @@ function WorkspaceDocumentPreview(props: {
   readonly name: string;
   readonly workspaceMutationId: string | null;
   readonly refreshRevision: number;
+  readonly actionsTarget: HTMLElement | null | undefined;
 }) {
   const resource =
     props.draft && props.document
@@ -574,7 +575,12 @@ function WorkspaceDocumentPreview(props: {
       mimeType="application/octet-stream"
       sizeBytes={0}
       asset={{ environmentId: props.environmentId, resource }}
+<<<<<<< tempo
       origin={gt("File", { $context: "label for a file opened from the workspace" })}
+=======
+      origin={gt({ context: "label for a file opened from the workspace" })`File`}
+      actionsTarget={props.actionsTarget}
+>>>>>>> upstream
     />
   );
 }
@@ -1382,6 +1388,7 @@ export default function FilePreviewPanel({
   // Everything preview-related keys off previewPath; a folder has no preview.
   const previewPath = isFolder ? null : relativePath;
   const [explorerOpen, setExplorerOpen] = useState(initialExplorerOpen);
+  const [documentActionsSlot, setDocumentActionsSlot] = useState<HTMLElement | null>(null);
   const showExplorer = shouldShowFileExplorer({
     relativePath: previewPath,
     explorerOpen,
@@ -1639,9 +1646,10 @@ export default function FilePreviewPanel({
     );
   }
 
+  const showsHeader = breadcrumbPath !== null && breadcrumbTrail !== null;
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
-      {breadcrumbPath !== null && breadcrumbTrail !== null ? (
+      {showsHeader ? (
         <div className={FILE_SURFACE_SUBHEADER_CLASS} data-surface-subheader>
           <ScrollArea
             radius="none"
@@ -1737,6 +1745,16 @@ export default function FilePreviewPanel({
               <Globe2 className="size-3.5" />
             </FileSurfaceAction>
           ) : null}
+<<<<<<< tempo
+=======
+          {handleSave ? (
+            <FileSurfaceAction label={gt`Save file`} onPress={handleSave}>
+              <DownloadIcon className="size-3.5" />
+            </FileSurfaceAction>
+          ) : null}
+          {/* Document previews render their actions here instead of a second header row. */}
+          <div ref={setDocumentActionsSlot} className="contents" />
+>>>>>>> upstream
           {!isHostFile && previewPath !== null ? (
             <FileSurfaceAction
               label={explorerOpen ? gt("Hide file explorer") : gt("Show file explorer")}
@@ -1871,6 +1889,7 @@ export default function FilePreviewPanel({
               name={relativePath.split(/[\\/]/).at(-1) || relativePath}
               workspaceMutationId={workspaceMutationId}
               refreshRevision={fileRefreshRevision}
+              actionsTarget={showsHeader ? documentActionsSlot : undefined}
             />
           ) : relativePath && file.error && file.data === null ? (
             <div
