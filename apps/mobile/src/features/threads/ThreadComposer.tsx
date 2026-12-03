@@ -592,6 +592,27 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
       console.error("[composer] send failed", squashAtomCommandFailure(sent));
       return;
     }
+<<<<<<< tempo
+=======
+    if (sent.value === null) return;
+    if (isSkillReloadCommand(draftAtSend.text) && props.projectCwd) {
+      void refreshProviders({
+        environmentId: props.environmentId,
+        input: {
+          instanceId: currentModelSelection.instanceId,
+          cwd: props.projectCwd,
+          fresh: true,
+        },
+      });
+    }
+    // Arm after send so preference reads and native Activity startup do not delay tap-frame feedback.
+    armAgentAwarenessLiveActivityForLocalWork({
+      environmentId: props.environmentId,
+      threadId: props.selectedThread.id,
+      threadTitle: props.selectedThread.title,
+      projectTitle: props.environmentLabel ?? "Tempo",
+    });
+>>>>>>> upstream
   };
 
   const nativeImageSubmit = useSubmitAfterNativeImages({
