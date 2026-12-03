@@ -1,7 +1,13 @@
+import type {
+  BackgroundEffect,
+  BackgroundMotionSpeed,
+  BackgroundStillMotion,
+} from "@drgloo/contracts";
 import { appAtomRegistry, subscribeAtomChanges } from "./rpc/atomRegistry";
 import { localEnvironmentIdAtom } from "./state/primaryEnvironment";
 import { themeServerEnvironmentThemesAtom } from "./state/server";
 import { fetchPublishedThemeBackgroundBlob } from "./state/themeBackgrounds";
+import { applyBackgroundMotion } from "./themeBackgroundMotion";
 import { getCustomThemes, getThemeDefinition } from "./themePalette";
 import {
   getCustomThemeBackgroundUrls,
@@ -27,8 +33,6 @@ const THEME_BACKGROUND_NEXT_VARIABLE = "--theme-background-image-next";
 const THEME_BACKGROUND_ATTR = "themeBackground";
 const THEME_BACKGROUND_ANIMATED_ATTR = "themeBackgroundAnimated";
 const THEME_BACKGROUND_CROSSFADE_ATTR = "themeBackgroundCrossfade";
-const THEME_BACKGROUND_DRIFT_ATTR = "themeBackgroundDrift";
-const THEME_BACKGROUND_DRIFT_PAUSED_ATTR = "themeBackgroundDriftPaused";
 const THEME_BACKGROUND_VIDEO_ATTR = "data-theme-background-video";
 const CROSSFADE_MS = 200;
 const RETRY_DELAYS_MS = [1_000, 2_000, 4_000, 8_000];
@@ -56,7 +60,12 @@ let crossfadeTimer: ReturnType<typeof setTimeout> | null = null;
 let animateBackgrounds = false;
 let backgroundPauseOnBlur = false;
 let backgroundPlaybackSpeed = 1 as 0.5 | 0.75 | 1;
-let backgroundStillMotion: "none" | "drift" = "none";
+let backgroundStillMotion: BackgroundStillMotion = "none";
+/** Per-theme choices, or `null` while every theme shares `backgroundStillMotion`. */
+let backgroundStillMotionByTheme: Readonly<Record<string, BackgroundStillMotion>> | null = null;
+let backgroundMotionSpeed: BackgroundMotionSpeed = 1;
+let backgroundEffect: BackgroundEffect = "none";
+let agentActive = false;
 let prefersReducedMotion = false;
 let documentHidden = false;
 let windowInUse = true;
@@ -78,6 +87,11 @@ export function subscribeThemeBackgroundDisplay(listener: () => void): () => voi
 /** The URL currently painted for the wallpaper and editor thumbnail. */
 export function getThemeBackgroundDisplayUrl(): string | null {
   return paintedUrl;
+}
+
+/** The theme whose background is applied, which is the one per-theme motion is saved under. */
+export function getThemeBackgroundThemeId(): string | undefined {
+  return appliedThemeId;
 }
 
 /** The mounted video element, if any. Exposed for tests. */
@@ -108,10 +122,37 @@ export function setBackgroundPlaybackSpeed(speed: 0.5 | 0.75 | 1): void {
   show(wanted.urls, { owned: wanted.owned });
 }
 
-export function setBackgroundStillMotion(motion: "none" | "drift"): void {
+export function setBackgroundStillMotion(motion: BackgroundStillMotion): void {
   if (backgroundStillMotion === motion) return;
   backgroundStillMotion = motion;
   show(wanted.urls, { owned: wanted.owned });
+}
+
+export function setBackgroundStillMotionByTheme(
+  byTheme: Readonly<Record<string, BackgroundStillMotion>> | null,
+): void {
+  if (backgroundStillMotionByTheme === byTheme) return;
+  backgroundStillMotionByTheme = byTheme;
+  show(wanted.urls, { owned: wanted.owned });
+}
+
+export function setBackgroundMotionSpeed(speed: BackgroundMotionSpeed): void {
+  if (backgroundMotionSpeed === speed) return;
+  backgroundMotionSpeed = speed;
+  syncMotion(currentUrls);
+}
+
+export function setBackgroundEffect(effect: BackgroundEffect): void {
+  if (backgroundEffect === effect) return;
+  backgroundEffect = effect;
+  show(wanted.urls, { owned: wanted.owned });
+}
+
+/** Whether any agent is working, which is what the Activity motion follows. */
+export function setBackgroundAgentActive(active: boolean): void {
+  if (agentActive === active) return;
+  agentActive = active;
+  syncMotion(currentUrls);
 }
 
 function isWindowInUse(): boolean {
@@ -146,10 +187,22 @@ function shouldPlay(urls: ThemeBackgroundUrls | null): boolean {
   return true;
 }
 
-function shouldDrift(urls: ThemeBackgroundUrls | null): boolean {
-  if (!animateBackgrounds || backgroundStillMotion !== "drift" || urls?.kind !== "static") {
-    return false;
-  }
+/** The motion for the applied theme: its own choice when per-theme motion is on, else the shared one. */
+function stillMotion(): BackgroundStillMotion {
+  const own =
+    appliedThemeId === undefined ? undefined : backgroundStillMotionByTheme?.[appliedThemeId];
+  return own ?? backgroundStillMotion;
+}
+
+function shouldMove(urls: ThemeBackgroundUrls | null): boolean {
+  if (!animateBackgrounds || stillMotion() === "none" || urls?.kind !== "static") return false;
+  if (themePlacesBackgroundImage(activeThemeCss())) return false;
+  return true;
+}
+
+/** Effects sit on the default layers, so they follow any kind of background Tempo places itself. */
+function shouldShowEffect(urls: ThemeBackgroundUrls | null): boolean {
+  if (!animateBackgrounds || backgroundEffect === "none" || urls === null) return false;
   if (themePlacesBackgroundImage(activeThemeCss())) return false;
   return true;
 }
@@ -245,16 +298,15 @@ function stageCrossfade(root: HTMLElement, fromUrl: string, toUrl: string): void
   }, CROSSFADE_MS);
 }
 
-function syncDrift(urls: ThemeBackgroundUrls | null): void {
-  const root = document.documentElement;
-  if (!shouldDrift(urls)) {
-    delete root.dataset[THEME_BACKGROUND_DRIFT_ATTR];
-    delete root.dataset[THEME_BACKGROUND_DRIFT_PAUSED_ATTR];
-    return;
-  }
-  root.dataset[THEME_BACKGROUND_DRIFT_ATTR] = "";
-  if (pauseConditionsActive()) root.dataset[THEME_BACKGROUND_DRIFT_PAUSED_ATTR] = "";
-  else delete root.dataset[THEME_BACKGROUND_DRIFT_PAUSED_ATTR];
+function syncMotion(urls: ThemeBackgroundUrls | null): void {
+  if (typeof document === "undefined") return;
+  applyBackgroundMotion({
+    motion: shouldMove(urls) ? stillMotion() : "none",
+    effect: shouldShowEffect(urls) ? backgroundEffect : "none",
+    speed: backgroundMotionSpeed,
+    paused: pauseConditionsActive(),
+    agentActive,
+  });
 }
 
 function paint(
@@ -280,7 +332,7 @@ function paint(
     root.style.setProperty(THEME_BACKGROUND_VARIABLE, `url("${nextUrl}")`);
     clearCrossfade(root);
   }
-  if (playing || shouldDrift(urls)) root.dataset[THEME_BACKGROUND_ANIMATED_ATTR] = "";
+  if (playing || shouldMove(urls)) root.dataset[THEME_BACKGROUND_ANIMATED_ATTR] = "";
   else delete root.dataset[THEME_BACKGROUND_ANIMATED_ATTR];
   if (ownsUrls && currentUrls !== null && currentUrls !== urls) {
     revokeThemeBackgroundUrls(currentUrls);
@@ -290,7 +342,7 @@ function paint(
   ownsUrls = options?.owned === true && urls !== null;
   paintedUrl = nextUrl;
   syncVideoElement(urls, playing);
-  syncDrift(urls);
+  syncMotion(urls);
   syncDefaultBackgroundRule();
   notifyDisplay();
 }
@@ -339,7 +391,10 @@ function show(urls: ThemeBackgroundUrls | null, options?: { readonly owned?: boo
 export function applyThemeBackground(themeId: string | undefined): void {
   if (typeof document === "undefined") return;
   previewCss = null;
+  const themeChanged = appliedThemeId !== themeId;
   appliedThemeId = themeId;
+  // Two themes without a background share a key and return early below, so tell listeners here.
+  if (themeChanged) notifyDisplay();
   const customTheme =
     themeId !== undefined && getCustomThemes().some((theme) => theme.id === themeId);
   if (customTheme && themeId !== undefined) {

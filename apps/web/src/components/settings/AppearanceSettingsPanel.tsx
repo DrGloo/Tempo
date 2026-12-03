@@ -1,11 +1,13 @@
 import type { CSSProperties } from "react";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { msg, useGT, useMessages } from "gt-react";
 import {
   DEFAULT_ENVIRONMENT_IDENTIFICATION_MODE,
   DEFAULT_UNIFIED_SETTINGS,
   type BackgroundPlaybackSpeed,
-  type BackgroundStillMotion,
+  BackgroundEffect,
+  BackgroundMotionSpeed,
+  BackgroundStillMotion,
   type ChatWidth,
   type HtmlPreviewWidth,
   type EffortDisplay,
@@ -29,8 +31,17 @@ import {
 import { useCustomThemes } from "../../hooks/useCustomThemes";
 import { useEnvironmentIdentificationMode } from "../../hooks/useSettings";
 import { useTheme } from "../../hooks/useTheme";
+import { getThemeBackgroundThemeId, subscribeThemeBackgroundDisplay } from "../../themeBackground";
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
-import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import {
+  Select,
+  SelectGroup,
+  SelectGroupLabel,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
+} from "../ui/select";
 import { Switch } from "../ui/switch";
 import { ThemeLibrary } from "./ThemeSettings";
 import {
@@ -106,7 +117,58 @@ const PLAYBACK_SPEED_LABELS: Record<BackgroundPlaybackSpeed, string> = {
 
 const STILL_MOTION_LABELS: Record<BackgroundStillMotion, string> = {
   none: msg("None", { $context: "still image motion" }),
-  drift: msg("Drift"),
+  drift: msg("Drift", { $context: "still image motion: slow wandering pan and zoom" }),
+  zoom: msg("Zoom", { $context: "still image motion: slowly zooms in and out" }),
+  pan: msg("Pan", { $context: "still image motion: slides side to side" }),
+  sway: msg("Sway", { $context: "still image motion: gently rocks left and right" }),
+  kenBurns: msg("Ken Burns", {
+    $context: "still image motion: documentary-style zoom into one corner, then another",
+  }),
+  orbit: msg("Orbit", { $context: "still image motion: travels in a slow circle" }),
+  breathe: msg("Breathe", { $context: "still image motion: very subtle slow pulse" }),
+  rise: msg("Rise", { $context: "still image motion: slow vertical travel" }),
+  parallax: msg("Follow pointer", {
+    $context: "still image motion: shifts opposite the mouse pointer",
+  }),
+  scroll: msg("Follow scroll", {
+    $context: "still image motion: shifts as the conversation scrolls",
+  }),
+  activity: msg("Agent activity", {
+    $context: "still image motion: moves only while an agent is working",
+  }),
+  shuffle: msg("Shuffle", {
+    $context: "still image motion: rotates through the looping motions",
+  }),
+};
+
+const STILL_MOTION_GROUPS: ReadonlyArray<{
+  readonly label: string;
+  readonly motions: ReadonlyArray<BackgroundStillMotion>;
+}> = [
+  {
+    label: msg("Loops", { $context: "group of still image motions that repeat on their own" }),
+    motions: ["drift", "zoom", "pan", "sway", "kenBurns", "orbit", "breathe", "rise", "shuffle"],
+  },
+  {
+    label: msg("Reactive", { $context: "group of still image motions that respond to the user" }),
+    motions: ["parallax", "scroll", "activity"],
+  },
+];
+
+const MOTION_SPEED_LABELS: Record<BackgroundMotionSpeed, string> = {
+  0.5: msg("Slow", { $context: "background motion speed" }),
+  1: msg("Normal", { $context: "background motion speed" }),
+  2: msg("Fast", { $context: "background motion speed" }),
+};
+
+const BACKGROUND_EFFECT_LABELS: Record<BackgroundEffect, string> = {
+  none: msg("None", { $context: "background effect" }),
+  colorShift: msg("Color shift", { $context: "background effect: colors slowly cycle" }),
+  aurora: msg("Aurora", { $context: "background effect: soft moving glows of color" }),
+  dayNight: msg("Day and night", {
+    $context: "background effect: brightness and warmth follow the local time",
+  }),
+  shimmer: msg("Shimmer", { $context: "background effect: a band of light sweeps across" }),
 };
 
 export function AppearanceSettingsPanel() {
@@ -127,6 +189,42 @@ export function AppearanceSettingsPanel() {
   const [isImportThemeOpen, setIsImportThemeOpen] = useState(false);
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
+  const backgroundThemeId = useSyncExternalStore(
+    subscribeThemeBackgroundDisplay,
+    getThemeBackgroundThemeId,
+  );
+  const motionThemeId = settings.backgroundMotionPerTheme ? backgroundThemeId : undefined;
+  const themeStillMotion =
+    motionThemeId === undefined ? undefined : settings.backgroundStillMotionByTheme[motionThemeId];
+  const stillMotion = themeStillMotion ?? settings.backgroundStillMotion;
+  const stillMotionIsCustom =
+    motionThemeId === undefined
+      ? settings.backgroundStillMotion !== DEFAULT_UNIFIED_SETTINGS.backgroundStillMotion
+      : themeStillMotion !== undefined;
+  const setStillMotion = (motion: BackgroundStillMotion) =>
+    updateSettings(
+      motionThemeId === undefined
+        ? { backgroundStillMotion: motion }
+        : {
+            backgroundStillMotionByTheme: {
+              ...settings.backgroundStillMotionByTheme,
+              [motionThemeId]: motion,
+            },
+          },
+    );
+  const resetStillMotion = () => {
+    if (motionThemeId === undefined) {
+      updateSettings({ backgroundStillMotion: DEFAULT_UNIFIED_SETTINGS.backgroundStillMotion });
+      return;
+    }
+    updateSettings({
+      backgroundStillMotionByTheme: Object.fromEntries(
+        Object.entries(settings.backgroundStillMotionByTheme).filter(
+          ([themeId]) => themeId !== motionThemeId,
+        ),
+      ),
+    });
+  };
   const environmentStageLabel = useEnvironmentStageLabel();
   const environmentStageVariant = resolveSidebarStageBackdropVariant(environmentStageLabel);
   const environmentIdentificationOptionList =
@@ -634,16 +732,94 @@ export function AppearanceSettingsPanel() {
 
         <SettingsRow
           {...searchableSetting("background-still-motion")}
-          description={gt(
-            "Slow pan and zoom for static backgrounds while Animate backgrounds is on.",
-          )}
+          description={
+            motionThemeId === undefined
+              ? gt("How a static background moves while Animate backgrounds is on.")
+              : gt("How this theme's static background moves while Animate backgrounds is on.")
+          }
           resetAction={
-            settings.backgroundStillMotion !== DEFAULT_UNIFIED_SETTINGS.backgroundStillMotion ? (
+            stillMotionIsCustom ? (
               <SettingResetButton
                 ariaLabel={gt("Reset still image motion to default")}
+                onClick={resetStillMotion}
+              />
+            ) : null
+          }
+          control={
+            <div className="w-full sm:w-40">
+              <Select
+                value={stillMotion}
+                onValueChange={(value) => {
+                  const motion = BackgroundStillMotion.literals.find(
+                    (candidate) => candidate === value,
+                  );
+                  if (motion) setStillMotion(motion);
+                }}
+              >
+                <SelectTrigger
+                  size="sm"
+                  className="w-full min-w-0"
+                  aria-label={gt("Still image motion")}
+                >
+                  <SelectValue>{m(STILL_MOTION_LABELS[stillMotion])}</SelectValue>
+                </SelectTrigger>
+                <SelectPopup align="end" alignItemWithTrigger={false}>
+                  <SelectItem value="none">{m(STILL_MOTION_LABELS.none)}</SelectItem>
+                  {STILL_MOTION_GROUPS.map((group) => (
+                    <SelectGroup key={group.label}>
+                      <SelectGroupLabel>{m(group.label)}</SelectGroupLabel>
+                      {group.motions.map((motion) => (
+                        <SelectItem key={motion} value={motion}>
+                          {m(STILL_MOTION_LABELS[motion])}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  ))}
+                </SelectPopup>
+              </Select>
+            </div>
+          }
+        />
+
+        <SettingsRow
+          {...searchableSetting("background-motion-per-theme")}
+          description={gt(
+            "Remember a still image motion for each theme instead of sharing one across all of them.",
+          )}
+          resetAction={
+            settings.backgroundMotionPerTheme !==
+            DEFAULT_UNIFIED_SETTINGS.backgroundMotionPerTheme ? (
+              <SettingResetButton
+                ariaLabel={gt("Reset motion per theme to default")}
                 onClick={() =>
                   updateSettings({
-                    backgroundStillMotion: DEFAULT_UNIFIED_SETTINGS.backgroundStillMotion,
+                    backgroundMotionPerTheme: DEFAULT_UNIFIED_SETTINGS.backgroundMotionPerTheme,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={settings.backgroundMotionPerTheme}
+              onCheckedChange={(checked) =>
+                updateSettings({ backgroundMotionPerTheme: Boolean(checked) })
+              }
+              aria-label={gt("Motion per theme")}
+            />
+          }
+        />
+
+        <SettingsRow
+          {...searchableSetting("background-motion-speed")}
+          description={gt("How fast still image motion and background effects play.")}
+          resetAction={
+            settings.backgroundMotionSpeed !== DEFAULT_UNIFIED_SETTINGS.backgroundMotionSpeed ? (
+              <SettingResetButton
+                ariaLabel={gt("Reset motion speed to default")}
+                onClick={() =>
+                  updateSettings({
+                    backgroundMotionSpeed: DEFAULT_UNIFIED_SETTINGS.backgroundMotionSpeed,
                   })
                 }
               />
@@ -652,24 +828,68 @@ export function AppearanceSettingsPanel() {
           control={
             <div className="w-full sm:w-40">
               <Select
-                value={settings.backgroundStillMotion}
+                value={String(settings.backgroundMotionSpeed)}
                 onValueChange={(value) => {
-                  if (value === "none" || value === "drift")
-                    updateSettings({ backgroundStillMotion: value });
+                  const speed = BackgroundMotionSpeed.literals.find(
+                    (candidate) => String(candidate) === value,
+                  );
+                  if (speed !== undefined) updateSettings({ backgroundMotionSpeed: speed });
+                }}
+              >
+                <SelectTrigger size="sm" className="w-full min-w-0" aria-label={gt("Motion speed")}>
+                  <SelectValue>
+                    {m(MOTION_SPEED_LABELS[settings.backgroundMotionSpeed])}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectPopup align="end" alignItemWithTrigger={false}>
+                  {BackgroundMotionSpeed.literals.map((speed) => (
+                    <SelectItem key={speed} value={String(speed)}>
+                      {m(MOTION_SPEED_LABELS[speed])}
+                    </SelectItem>
+                  ))}
+                </SelectPopup>
+              </Select>
+            </div>
+          }
+        />
+
+        <SettingsRow
+          {...searchableSetting("background-effect")}
+          description={gt("A light effect over any background while Animate backgrounds is on.")}
+          resetAction={
+            settings.backgroundEffect !== DEFAULT_UNIFIED_SETTINGS.backgroundEffect ? (
+              <SettingResetButton
+                ariaLabel={gt("Reset background effect to default")}
+                onClick={() =>
+                  updateSettings({ backgroundEffect: DEFAULT_UNIFIED_SETTINGS.backgroundEffect })
+                }
+              />
+            ) : null
+          }
+          control={
+            <div className="w-full sm:w-40">
+              <Select
+                value={settings.backgroundEffect}
+                onValueChange={(value) => {
+                  const effect = BackgroundEffect.literals.find((candidate) => candidate === value);
+                  if (effect) updateSettings({ backgroundEffect: effect });
                 }}
               >
                 <SelectTrigger
                   size="sm"
                   className="w-full min-w-0"
-                  aria-label={gt("Still image motion")}
+                  aria-label={gt("Background effect")}
                 >
                   <SelectValue>
-                    {m(STILL_MOTION_LABELS[settings.backgroundStillMotion])}
+                    {m(BACKGROUND_EFFECT_LABELS[settings.backgroundEffect])}
                   </SelectValue>
                 </SelectTrigger>
                 <SelectPopup align="end" alignItemWithTrigger={false}>
-                  <SelectItem value="none">{m(STILL_MOTION_LABELS.none)}</SelectItem>
-                  <SelectItem value="drift">{m(STILL_MOTION_LABELS.drift)}</SelectItem>
+                  {BackgroundEffect.literals.map((effect) => (
+                    <SelectItem key={effect} value={effect}>
+                      {m(BACKGROUND_EFFECT_LABELS[effect])}
+                    </SelectItem>
+                  ))}
                 </SelectPopup>
               </Select>
             </div>
