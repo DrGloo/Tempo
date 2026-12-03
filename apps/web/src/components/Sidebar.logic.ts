@@ -1,4 +1,8 @@
 import type { EnvironmentServerConfig } from "@drgloo/client-runtime/connection";
+import type {
+  EnvironmentProject,
+  EnvironmentThreadShell,
+} from "@drgloo/client-runtime/state/shell";
 import { scopeThreadRef, scopedThreadKey } from "@drgloo/client-runtime/environment";
 import {
   resolveThreadConnectionStatus,
@@ -1499,6 +1503,20 @@ export function sortSidebarV2ProjectGroups<
     projects,
     filterSidebarV2VisibleThreads(threads, null, delegatedUnderParent),
     sortOrder,
+  );
+}
+
+/** The project whose draft the home route (and the Tempo logo) opens. */
+export function resolveHomeDraftProject(
+  projects: ReadonlyArray<EnvironmentProject>,
+  threads: ReadonlyArray<EnvironmentThreadShell>,
+): EnvironmentProject | null {
+  return (
+    sortScopedProjectsForSidebar(
+      projects.filter((project) => project.archivedAt == null),
+      threads,
+      "updated_at",
+    )[0] ?? null
   );
 }
 
