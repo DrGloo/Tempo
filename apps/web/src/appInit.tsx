@@ -119,7 +119,12 @@ function startClientAppearance(): void {
       setBackgroundPauseOnBlur(settings.backgroundPauseOnBlur);
     }
     if (previous?.backgroundBlur !== settings.backgroundBlur) {
-      root.style.setProperty("--theme-background-blur", `${settings.backgroundBlur}%`);
+      // Pixels are computed here: Chromium mis-evaluates `%/%` in calc(), and blur(0px) would
+      // still allocate a full-viewport backdrop layer over a playing wallpaper.
+      root.style.setProperty(
+        "--theme-background-backdrop",
+        settings.backgroundBlur === 0 ? "none" : `blur(${(settings.backgroundBlur * 20) / 100}px)`,
+      );
     }
     if (previous?.backgroundDim !== settings.backgroundDim) {
       root.style.setProperty("--theme-background-dim", `${settings.backgroundDim}%`);
