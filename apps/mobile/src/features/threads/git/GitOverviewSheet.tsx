@@ -290,10 +290,21 @@ function GitOverviewSheetContent(props: GitOverviewSheetProps) {
       return undefined;
     }
     if (item.dialogAction === "commit" && status.hasWorkingTreeChanges) {
+<<<<<<< tempo
       const fileCount = status.workingTree?.files.length ?? 0;
       return gt("{count, plural, one {{count} file changed} other {{count} files changed}}", {
         count: fileCount,
       });
+=======
+      const fileCount = status.workingTree?.fileCount ?? status.workingTree?.files.length ?? 0;
+      return gt`${plural(
+        { count: fileCount },
+        {
+          one: part`${{ count: fileCount }} file changed`,
+          other: part`${{ count: fileCount }} files changed`,
+        },
+      )}`;
+>>>>>>> upstream
     }
     if (item.dialogAction === "push" && (status.aheadCount ?? 0) > 0) {
       const ahead = status.aheadCount ?? 0;
