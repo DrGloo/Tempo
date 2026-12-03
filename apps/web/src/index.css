@@ -118,6 +118,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(tempo-mo
   --glass-blur: 16px;
   --glass-opacity: 80%;
   --glass-saturation: 1.5;
+  --glass-backdrop: blur(var(--glass-blur)) saturate(var(--glass-saturation));
   --glass-specular-top: rgb(255 255 255 / 65%);
   --glass-specular-edge: color-mix(in srgb, var(--contrast-foreground) 12%, transparent);
   --glass-specular-edge-hover: color-mix(in srgb, var(--contrast-foreground) 22%, transparent);
@@ -399,44 +400,57 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(tempo-mo
   }
 }
 
+/* Solid glass: no backdrop-filter support, reduced transparency, or Glass opacity 100%. Utilities
+   read these tokens, so flipping them here is the only fallback. !important beats the inline
+   --glass-opacity/--glass-blur appInit writes on <html> and the dark-variant token block. */
+@supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+  :root {
+    --glass-opacity: 100% !important;
+    --glass-blur: 0px !important;
+    --glass-backdrop: none !important;
+    --glass-tint-sheen: none !important;
+    --glass-specular-top: transparent !important;
+    --glass-specular-edge: color-mix(
+      in srgb,
+      var(--contrast-foreground) 12%,
+      transparent
+    ) !important;
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --glass-opacity: 100% !important;
+    --glass-blur: 0px !important;
+    --glass-backdrop: none !important;
+    --glass-tint-sheen: none !important;
+    --glass-specular-top: transparent !important;
+    --glass-specular-edge: color-mix(
+      in srgb,
+      var(--contrast-foreground) 12%,
+      transparent
+    ) !important;
+  }
+}
+html[data-glass-solid] {
+  --glass-opacity: 100% !important;
+  --glass-blur: 0px !important;
+  --glass-backdrop: none !important;
+  --glass-tint-sheen: none !important;
+  --glass-specular-top: transparent !important;
+  --glass-specular-edge: color-mix(in srgb, var(--contrast-foreground) 12%, transparent) !important;
+}
+
 /* Composer floating glass: sheen + tint + specular rim. Positioning/visibility stay in TSX. */
 @utility composer-glass-before {
   &::before {
     background:
       var(--glass-tint-sheen),
       color-mix(in srgb, var(--chat-composer-glass-surface) var(--glass-opacity), transparent);
-    -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
-    backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+    -webkit-backdrop-filter: var(--glass-backdrop);
+    backdrop-filter: var(--glass-backdrop);
     box-shadow:
       inset 0 1px 0 var(--glass-specular-top),
       var(--shadow-liquid-glass);
-  }
-
-  @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
-    &::before {
-      background: var(--chat-composer-glass-surface);
-      -webkit-backdrop-filter: none;
-      backdrop-filter: none;
-      box-shadow: var(--shadow-liquid-glass);
-    }
-  }
-
-  @media (prefers-reduced-transparency: reduce) {
-    &::before {
-      background: var(--chat-composer-glass-surface);
-      -webkit-backdrop-filter: none;
-      backdrop-filter: none;
-      box-shadow: var(--shadow-liquid-glass);
-    }
-  }
-
-  :is(html[data-glass-solid], html[data-glass-solid] *) & {
-    &::before {
-      background: var(--chat-composer-glass-surface);
-      -webkit-backdrop-filter: none;
-      backdrop-filter: none;
-      box-shadow: var(--shadow-liquid-glass);
-    }
   }
 }
 
@@ -444,64 +458,22 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(tempo-mo
   background:
     var(--glass-tint-sheen),
     color-mix(in srgb, var(--chat-composer-glass-surface) var(--glass-opacity), transparent);
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
-  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  -webkit-backdrop-filter: var(--glass-backdrop);
+  backdrop-filter: var(--glass-backdrop);
   box-shadow:
     inset 0 1px 0 var(--glass-specular-top),
     var(--shadow-liquid-glass);
-
-  @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
-    background: var(--chat-composer-glass-surface);
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-  }
-
-  @media (prefers-reduced-transparency: reduce) {
-    background: var(--chat-composer-glass-surface);
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-    box-shadow: var(--shadow-liquid-glass);
-  }
-
-  :is(html[data-glass-solid], html[data-glass-solid] *) & {
-    background: var(--chat-composer-glass-surface);
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-    box-shadow: var(--shadow-liquid-glass);
-  }
 }
 
 @utility surface-glass {
   background:
     var(--glass-tint-sheen), color-mix(in srgb, var(--background) var(--glass-opacity), transparent);
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
-  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  -webkit-backdrop-filter: var(--glass-backdrop);
+  backdrop-filter: var(--glass-backdrop);
   border-color: var(--glass-specular-edge);
   box-shadow:
     inset 0 1px 0 var(--glass-specular-top),
     var(--shadow-liquid-glass);
-
-  @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
-    background: var(--background) !important;
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-  }
-
-  @media (prefers-reduced-transparency: reduce) {
-    background: var(--background) !important;
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-    border-color: color-mix(in srgb, var(--contrast-foreground) 12%, transparent);
-    box-shadow: var(--shadow-liquid-glass);
-  }
-
-  :is(html[data-glass-solid], html[data-glass-solid] *) & {
-    background: var(--background) !important;
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-    border-color: color-mix(in srgb, var(--contrast-foreground) 12%, transparent);
-    box-shadow: var(--shadow-liquid-glass);
-  }
 }
 
 @utility alert-glass {
@@ -513,15 +485,14 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(tempo-mo
       color-mix(in srgb, var(--alert-glass-tint) 4%, transparent)
     ),
     color-mix(in srgb, var(--background) var(--glass-opacity), transparent) !important;
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
-  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  -webkit-backdrop-filter: var(--glass-backdrop);
+  backdrop-filter: var(--glass-backdrop);
   box-shadow:
     inset 0 1px 0 var(--glass-specular-top),
     var(--shadow-liquid-glass);
 
-  &:not([data-variant="error"]):not([data-variant="info"]):not([data-variant="success"]):not(
-      [data-variant="warning"]
-    ) {
+  &:not([data-variant]),
+  &[data-variant="default"] {
     border-color: var(--glass-specular-edge);
   }
 
@@ -539,26 +510,6 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(tempo-mo
 
   &[data-variant="warning"] {
     --alert-glass-tint: var(--warning);
-  }
-
-  @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
-    background: var(--background) !important;
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-  }
-
-  @media (prefers-reduced-transparency: reduce) {
-    background: var(--background) !important;
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-    box-shadow: var(--shadow-liquid-glass);
-  }
-
-  :is(html[data-glass-solid], html[data-glass-solid] *) & {
-    background: var(--background) !important;
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-    box-shadow: var(--shadow-liquid-glass);
   }
 }
 
@@ -584,34 +535,12 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(tempo-mo
 @utility dialog-glass {
   background:
     var(--glass-tint-sheen), color-mix(in srgb, var(--background) var(--glass-opacity), transparent);
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
-  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  -webkit-backdrop-filter: var(--glass-backdrop);
+  backdrop-filter: var(--glass-backdrop);
   border-color: var(--glass-specular-edge);
   box-shadow:
     inset 0 1px 0 var(--glass-specular-top),
     var(--shadow-liquid-glass-elevated);
-
-  @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
-    background: var(--popover) !important;
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-  }
-
-  @media (prefers-reduced-transparency: reduce) {
-    background: var(--popover) !important;
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-    border-color: color-mix(in srgb, var(--contrast-foreground) 12%, transparent);
-    box-shadow: var(--shadow-liquid-glass-elevated);
-  }
-
-  :is(html[data-glass-solid], html[data-glass-solid] *) & {
-    background: var(--popover) !important;
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-    border-color: color-mix(in srgb, var(--contrast-foreground) 12%, transparent);
-    box-shadow: var(--shadow-liquid-glass-elevated);
-  }
 }
 
 @utility dialog-backdrop {
@@ -638,34 +567,12 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(tempo-mo
       var(--popover) 18%,
       color-mix(in srgb, var(--popover) var(--glass-opacity), transparent)
     );
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
-  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  -webkit-backdrop-filter: var(--glass-backdrop);
+  backdrop-filter: var(--glass-backdrop);
   border: 1px solid var(--glass-specular-edge);
   box-shadow:
     inset 0 1px 0 var(--glass-specular-top),
     var(--shadow-liquid-glass-elevated);
-
-  @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
-    background: var(--popover) !important;
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-  }
-
-  @media (prefers-reduced-transparency: reduce) {
-    background: var(--popover) !important;
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-    border-color: color-mix(in srgb, var(--contrast-foreground) 12%, transparent);
-    box-shadow: var(--shadow-liquid-glass-elevated);
-  }
-
-  :is(html[data-glass-solid], html[data-glass-solid] *) & {
-    background: var(--popover) !important;
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-    border-color: color-mix(in srgb, var(--contrast-foreground) 12%, transparent);
-    box-shadow: var(--shadow-liquid-glass-elevated);
-  }
 }
 
 @utility topbar-scroll-fade {
@@ -944,12 +851,15 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(tempo-mo
    Gated by data-theme-background from themeBackground.ts when the theme CSS does not place it.
    !important beats html.dark body / preflight chrome fills that share specificity. */
 html[data-theme-background] {
-  /* --theme-background-blur (0–100%) maps to a clean 0–20px canvas blur. Dim is a separate
-     overlay via html::after; floating chrome uses Liquid Glass tokens, not this backdrop. */
-  --theme-background-blur: 25%;
+  /* appInit maps Background blur (0–100%) to 0–20px here; this is the 25% default. Dim is a
+     separate overlay via html::after; floating chrome uses Liquid Glass tokens, not this. */
   --theme-background-dim: 15%;
-  --theme-background-backdrop: blur(calc(20px * (var(--theme-background-blur) / 100%)));
+  --theme-background-veil: 55%;
+  --theme-background-backdrop: blur(5px);
   background-color: transparent !important;
+}
+html.dark[data-theme-background] {
+  --theme-background-veil: 35%;
 }
 /* The image has its own layer. As the root background, Chromium stops advancing an animated
    image once backdrop-filter surfaces cover the viewport, then skips frames on unrelated repaints.
@@ -1021,13 +931,20 @@ html[data-theme-background] [data-slot="sidebar"][data-mobile="true"],
 html[data-theme-background] [data-slot="sidebar"]:not([data-state]) {
   background:
     var(--glass-tint-sheen), color-mix(in srgb, var(--sidebar) var(--glass-opacity), transparent) !important;
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
-  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  -webkit-backdrop-filter: var(--glass-backdrop);
+  backdrop-filter: var(--glass-backdrop);
   border-color: var(--glass-specular-edge);
   box-shadow: inset 0 1px 0 var(--glass-specular-top);
 }
+html[data-theme-background]
+  [data-slot="sidebar"][data-variant="floating"]
+  [data-slot="sidebar-inner"] {
+  box-shadow:
+    inset 0 1px 0 var(--glass-specular-top),
+    var(--shadow-liquid-glass);
+}
 /* Main column stays clear so wallpaper visibility is governed by --theme-background-dim and
-   --theme-background-blur only. Blur sits on a pseudo-element: backdrop-filter on the shell
+   --theme-background-backdrop only. Blur sits on a pseudo-element: backdrop-filter on the shell
    itself would make it the containing block for the viewport-fixed window controls inside it. */
 html[data-theme-background] [data-slot="sidebar-inset"] {
   background-color: transparent !important;
@@ -1047,27 +964,42 @@ html[data-theme-background] [data-app-workspace] [data-chat-header],
 html[data-theme-background] [data-app-workspace] [data-workspace-area="conversation"] {
   background-color: transparent !important;
 }
+/* Reading veil: a static band of the theme background behind the chat column, fading out at the
+   sides, so text stays legible on any wallpaper while the edges stay vivid. */
+html[data-theme-background] [data-app-workspace] [data-workspace-area="conversation"] {
+  --theme-background-veil-color: color-mix(
+    in srgb,
+    var(--background) var(--theme-background-veil),
+    transparent
+  );
+  /* The lane is the area between the floating side panels; the column centres inside it. */
+  --theme-background-veil-center: calc(
+    50% + (var(--chat-lane-inset-start, 0px) - var(--chat-lane-inset-end, 0px)) / 2
+  );
+  --theme-background-veil-half: calc(
+    min(
+        var(--chat-content-max-width),
+        100% - var(--chat-lane-inset-start, 0px) - var(--chat-lane-inset-end, 0px)
+      ) /
+      2
+  );
+  background-image: linear-gradient(
+    90deg,
+    transparent calc(var(--theme-background-veil-center) - var(--theme-background-veil-half) - 4rem),
+    var(--theme-background-veil-color)
+      calc(var(--theme-background-veil-center) - var(--theme-background-veil-half)),
+    var(--theme-background-veil-color)
+      calc(var(--theme-background-veil-center) + var(--theme-background-veil-half)),
+    transparent calc(var(--theme-background-veil-center) + var(--theme-background-veil-half) + 4rem)
+  );
+}
+/* Sidebar and floating chrome go solid through the root glass tokens; the canvas goes solid here. */
 @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
-  html[data-theme-background] [data-slot="sidebar-inner"],
-  html[data-theme-background] [data-slot="sidebar"][data-mobile="true"],
-  html[data-theme-background] [data-slot="sidebar"]:not([data-state]) {
-    background: var(--sidebar) !important;
-    box-shadow: none;
-  }
   html[data-theme-background] [data-slot="sidebar-inset"] {
     background-color: var(--background) !important;
   }
 }
 @media (prefers-reduced-transparency: reduce) {
-  html[data-theme-background] [data-slot="sidebar-inner"],
-  html[data-theme-background] [data-slot="sidebar"][data-mobile="true"],
-  html[data-theme-background] [data-slot="sidebar"]:not([data-state]) {
-    background: var(--sidebar) !important;
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-    border-color: var(--sidebar-border);
-    box-shadow: none;
-  }
   html[data-theme-background] [data-slot="sidebar-inset"] {
     background-color: var(--background) !important;
   }

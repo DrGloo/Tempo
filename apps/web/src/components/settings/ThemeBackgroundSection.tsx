@@ -4,7 +4,7 @@ import {
   THEME_BACKGROUND_VIDEO_MAX_BYTES,
 } from "@drgloo/contracts";
 import { ImageIcon, ImagesIcon, Trash2Icon } from "lucide-react";
-import { useEffect, useRef, useState, useSyncExternalStore, type ChangeEvent } from "react";
+import { useRef, useState, useSyncExternalStore, type ChangeEvent } from "react";
 import { T, useGT, useMessages } from "gt-react";
 
 import { useMediaQuery } from "../../hooks/useMediaQuery";
@@ -47,13 +47,11 @@ export function ThemeBackgroundSection({
   const gt = useGT();
   const messages = useMessages();
   const inputRef = useRef<HTMLInputElement>(null);
-  const draftVideoObjectUrlRef = useRef<string | null>(null);
   const [problem, setProblem] = useState<ThemeBackgroundProblem | null>(null);
   const [problemMimeType, setProblemMimeType] = useState<ThemeBackgroundMimeType | null>(null);
   const [playbackError, setPlaybackError] = useState<string | null>(null);
   const [galleryOpen, setGalleryOpen] = useState(false);
   const [animationOfferVisible, setAnimationOfferVisible] = useState(false);
-  const [draftVideoUrl, setDraftVideoUrl] = useState<string | null>(null);
   const animateBackgrounds = useClientSettings((settings) => settings.animateBackgrounds);
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
   const displayUrl = useSyncExternalStore(
@@ -66,34 +64,8 @@ export function ThemeBackgroundSection({
     getThemeBackgroundVideoSrc,
     () => null,
   );
-  const livePreviewVideoSrc =
-    animateBackgrounds && !prefersReducedMotion ? (activeVideoSrc ?? draftVideoUrl) : null;
-
-  // oxlint-disable-next-line tempo/no-unreasoned-state-sync -- revoke draft object URLs when the section unmounts
-  useEffect(() => {
-    return () => {
-      if (draftVideoObjectUrlRef.current !== null) {
-        URL.revokeObjectURL(draftVideoObjectUrlRef.current);
-        draftVideoObjectUrlRef.current = null;
-      }
-    };
-  }, []);
-
-  const clearDraftVideoUrl = () => {
-    if (draftVideoObjectUrlRef.current !== null) {
-      URL.revokeObjectURL(draftVideoObjectUrlRef.current);
-      draftVideoObjectUrlRef.current = null;
-    }
-    setDraftVideoUrl(null);
-  };
-
-  const replaceDraftVideoUrl = (file: File | null) => {
-    clearDraftVideoUrl();
-    if (file === null) return;
-    const nextUrl = URL.createObjectURL(file);
-    draftVideoObjectUrlRef.current = nextUrl;
-    setDraftVideoUrl(nextUrl);
-  };
+  // The editor previews its draft as the live background, so that video is the draft's.
+  const livePreviewVideoSrc = animateBackgrounds && !prefersReducedMotion ? activeVideoSrc : null;
 
   const acceptFile = (file: File) => {
     const mimeType = themeBackgroundMimeType(file);
@@ -103,13 +75,10 @@ export function ThemeBackgroundSection({
     setPlaybackError(null);
     if (nextProblem !== null) {
       setAnimationOfferVisible(false);
-      clearDraftVideoUrl();
       return;
     }
     const finish = async () => {
       onDraftChange({ kind: "file", file });
-      if (mimeType?.startsWith("video/")) replaceDraftVideoUrl(file);
-      else clearDraftVideoUrl();
       if (animateBackgrounds) {
         setAnimationOfferVisible(false);
         return;
@@ -121,7 +90,6 @@ export function ThemeBackgroundSection({
         if (poster === null) {
           setPlaybackError(gt("This device cannot play this video."));
           setAnimationOfferVisible(false);
-          clearDraftVideoUrl();
           return;
         }
         void finish();
@@ -152,7 +120,6 @@ export function ThemeBackgroundSection({
     setProblemMimeType(null);
     setPlaybackError(null);
     setAnimationOfferVisible(false);
-    clearDraftVideoUrl();
     onDraftChange({ kind: "removed" });
   };
 

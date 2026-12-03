@@ -113,7 +113,6 @@ export function GlassSurface({
     );
   }
 
-  const fallbackBorderColor = isDarkMode ? "rgba(255, 255, 255, 0.2)" : "rgba(0, 0, 0, 0.1)";
   const outerStyle: ViewStyle = {
     borderRadius: MOBILE_SHAPE.glass,
     overflow: hasElevatedShadow && Platform.OS === "ios" ? "visible" : "hidden",
@@ -138,14 +137,8 @@ export function GlassSurface({
       {hasBorder ? (
         <View
           pointerEvents="none"
-          style={[
-            StyleSheet.absoluteFill,
-            {
-              borderRadius,
-              borderWidth: StyleSheet.hairlineWidth,
-              borderColor: fallbackBorderColor,
-            },
-          ]}
+          className="border-border"
+          style={[StyleSheet.absoluteFill, { borderRadius, borderWidth: StyleSheet.hairlineWidth }]}
         />
       ) : null}
     </View>
