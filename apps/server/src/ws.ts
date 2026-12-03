@@ -7,6 +7,7 @@ import {
 import * as NodeCrypto from "node:crypto";
 import * as FeatureFlags from "@drgloo/shared/FeatureFlags";
 import * as HostProcess from "@drgloo/shared/HostProcess";
+import { extractKeybindingOverrides } from "@drgloo/shared/keybindings";
 import * as Context from "effect/Context";
 import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -89,11 +90,20 @@ import {
   ProjectMutationError,
   ProviderSetupError,
   RelayClientInstallFailedError,
+<<<<<<< tempo
   ServerNpmReleaseError,
+=======
+  type RelayClientInstallProgressEvent,
+  type CompactServerConfig,
+>>>>>>> upstream
   type ServerConfig as ClientServerConfig,
   type ServerConfigStreamEvent,
   type ServerLifecycleStreamEvent,
   type ServerProvider,
+  type ServerSettings as ContractServerSettings,
+  compactProviderModelCapabilities,
+  diffServerSettingsWire,
+  encodeSparseServerSettings,
   serverProviderDeltas,
   shareModelCapabilities,
   type FilesystemBrowseFailure,
@@ -705,6 +715,7 @@ const withProviderStatusDeltas = (sent: ReadonlyArray<ServerProvider>) =>
     },
   );
 
+<<<<<<< tempo
 function sameJsonValue(left: unknown, right: unknown): boolean {
   if (Object.is(left, right)) return true;
   if (typeof left !== "object" || typeof right !== "object" || left === null || right === null) {
@@ -786,6 +797,100 @@ export function sameProvidersIgnoringCheckedAt(
   }
   return true;
 }
+=======
+// Runs outermost after discovery and provider deltas so internal comparisons stay uncompacted.
+const withCompactServerConfigStream = (options: {
+  readonly modelCapabilityProfiles: boolean;
+  readonly sparseSettings: boolean;
+}) =>
+  Stream.mapAccum(
+    (): ContractServerSettings | undefined => undefined,
+    (
+      lastSentSettings,
+      event: ServerConfigStreamEvent,
+    ): readonly [ContractServerSettings | undefined, ReadonlyArray<ServerConfigStreamEvent>] => {
+      switch (event.type) {
+        case "snapshot": {
+          const nextSettings = event.config.settings;
+          if (!options.modelCapabilityProfiles && !options.sparseSettings) {
+            return [nextSettings, [event]];
+          }
+          const compactedProviders = options.modelCapabilityProfiles
+            ? compactProviderModelCapabilities(event.config.providers)
+            : { providers: event.config.providers };
+          const { settings, ...restConfig } = event.config;
+          const compactConfig: CompactServerConfig = {
+            ...restConfig,
+            providers: compactedProviders.providers,
+            ...(options.sparseSettings
+              ? { sparseSettings: encodeSparseServerSettings(settings) }
+              : { settings }),
+            ...(compactedProviders.modelCapabilityProfiles === undefined
+              ? {}
+              : { modelCapabilityProfiles: compactedProviders.modelCapabilityProfiles }),
+          };
+          return [nextSettings, [{ version: 1, type: "compactSnapshot", config: compactConfig }]];
+        }
+        case "providerStatuses": {
+          if (!options.modelCapabilityProfiles) return [lastSentSettings, [event]];
+          const compacted = compactProviderModelCapabilities(event.payload.providers);
+          return [
+            lastSentSettings,
+            [
+              compacted.modelCapabilityProfiles === undefined
+                ? event
+                : {
+                    version: 1,
+                    type: "providerStatuses",
+                    payload: {
+                      providers: compacted.providers,
+                      modelCapabilityProfiles: compacted.modelCapabilityProfiles,
+                    },
+                  },
+            ],
+          ];
+        }
+        case "providerStatusDeltas": {
+          if (!options.modelCapabilityProfiles) return [lastSentSettings, [event]];
+          const compacted = compactProviderModelCapabilities(event.payload.providers);
+          return [
+            lastSentSettings,
+            [
+              compacted.modelCapabilityProfiles === undefined
+                ? event
+                : {
+                    version: 1,
+                    type: "providerStatusDeltas",
+                    payload: {
+                      providers: compacted.providers,
+                      modelCapabilityProfiles: compacted.modelCapabilityProfiles,
+                    },
+                  },
+            ],
+          ];
+        }
+        case "settingsUpdated": {
+          const nextSettings = event.payload.settings;
+          if (!options.sparseSettings || lastSentSettings === undefined) {
+            return [nextSettings, [event]];
+          }
+          return [
+            nextSettings,
+            [
+              {
+                version: 1,
+                type: "settingsPatched",
+                payload: diffServerSettingsWire(lastSentSettings, nextSettings),
+              },
+            ],
+          ];
+        }
+        default:
+          return [lastSentSettings, [event]];
+      }
+    },
+  );
+>>>>>>> upstream
 
 function unexpectedCompatibilityError(error: never): never {
   throw new Error(`Unhandled compatibility error: ${String(error)}`);
@@ -2054,6 +2159,7 @@ export const layerWsRpc = (
         readonly workspaceSnapshotsOnDemand: boolean;
         readonly deferOpenDiscovery: boolean;
         readonly omitKeybindings?: boolean;
+        readonly keybindingsOverridesOnly?: boolean;
         readonly catalogsPerCwd?: ReadonlySet<string>;
         readonly catalogDigests?: boolean;
         readonly modelCapabilityTables?: boolean;
@@ -2123,7 +2229,9 @@ export const layerWsRpc = (
           cwd: config.cwd,
           hostname: yield* HostProcess.Hostname,
           keybindingsConfigPath: config.keybindingsConfigPath,
-          keybindings: keybindingsConfig.keybindings,
+          keybindings: options.keybindingsOverridesOnly
+            ? extractKeybindingOverrides(keybindingsConfig.keybindings)
+            : keybindingsConfig.keybindings,
           issues: keybindingsConfig.issues,
           providers,
           ...discovery,
@@ -2991,12 +3099,18 @@ export const layerWsRpc = (
         [WS_METHODS.serverUpsertKeybinding]:
           /* Request instrumentation already owns the span; keep this helper in that context. */
           Effect.fnUntraced(function* (rule) {
-            return yield* keybindings.upsertKeybindingRule(rule);
+            const result = yield* keybindings.upsertKeybindingRule(rule);
+            return rule.overridesOnly === true
+              ? { ...result, keybindings: extractKeybindingOverrides(result.keybindings) }
+              : result;
           }),
         [WS_METHODS.serverRemoveKeybinding]:
           /* Request instrumentation already owns the span; keep this helper in that context. */
           Effect.fnUntraced(function* (rule) {
-            return yield* keybindings.removeKeybindingRule(rule);
+            const result = yield* keybindings.removeKeybindingRule(rule);
+            return rule.overridesOnly === true
+              ? { ...result, keybindings: extractKeybindingOverrides(result.keybindings) }
+              : result;
           }),
         [WS_METHODS.serverRunStorageCleanup]: () => storageCleanup.runNow,
         [WS_METHODS.serverGetStorageCleanupReport]: () => storageCleanup.reports,
@@ -3098,7 +3212,7 @@ export const layerWsRpc = (
           ),
         [WS_METHODS.serverUpdateSettings]:
           /* Request instrumentation already owns the span; keep this helper in that context. */
-          Effect.fnUntraced(function* ({ patch, providerInstanceMutation }) {
+          Effect.fnUntraced(function* ({ patch, providerInstanceMutation, sparseResult }) {
             const deviceHosts = patch.deviceHosts
               ? yield* remoteSshDeviceHosts(patch.deviceHosts).pipe(
                   Effect.provide(deviceHostContext),
@@ -3108,7 +3222,8 @@ export const layerWsRpc = (
             const settings = yield* providerInstanceMutation === undefined
               ? serverSettings.updateSettings(nextPatch)
               : serverSettings.updateProviderInstance(providerInstanceMutation, nextPatch);
-            return ServerSettings.redactServerSettingsForClient(settings, settingsClient);
+            const redacted = ServerSettings.redactServerSettingsForClient(settings, settingsClient);
+            return sparseResult === true ? { ...redacted, sparseWire: true as const } : redacted;
           }),
         [WS_METHODS.serverDiscoverSourceControl]: (_input) => sourceControlDiscovery.discover,
         [WS_METHODS.serverCheckSecretSource]: (input) => secretCheck.check(input.source),
@@ -3837,6 +3952,11 @@ export const layerWsRpc = (
         [WS_METHODS.subscribeServerConfig]: (input) =>
           Stream.unwrap(
             Effect.gen(function* () {
+              const omitKeybindings = input.omitKeybindings === true;
+              const keybindingsOverridesOnly =
+                !omitKeybindings && input.keybindingsOverridesOnly === true;
+              const modelCapabilityProfiles = input.modelCapabilityProfiles === true;
+              const sparseSettings = input.sparseSettings === true;
               const usageLimitsCommand = input.usageLimitsCommand === true;
               const workspaceSnapshotsOnDemand = input.workspaceSnapshotsOnDemand === true;
               // Only providers that can scan a cwd answer the client's on-demand catalog fetch.
@@ -3857,8 +3977,9 @@ export const layerWsRpc = (
               const catalogDigests = input.providerCatalogDigests === true;
               const modelCapabilityTables = input.modelCapabilityTables === true;
               // Buffer changes through discovery and the initial snapshot's send.
-              const keybindingsChanges =
-                input.omitKeybindings === true ? Stream.empty : yield* keybindings.subscribeChanges;
+              const keybindingsChanges = omitKeybindings
+                ? Stream.empty
+                : yield* keybindings.subscribeChanges;
               const settingsChanges = yield* serverSettings.subscribeChanges;
               const remoteTargets = yield* Effect.forkScoped(remoteOpenTargets.resolveTargets(), {
                 startImmediately: true,
@@ -3879,7 +4000,8 @@ export const layerWsRpc = (
                 usageLimitsCommand,
                 workspaceSnapshotsOnDemand,
                 deferOpenDiscovery: true,
-                omitKeybindings: input.omitKeybindings === true,
+                omitKeybindings,
+                keybindingsOverridesOnly,
                 catalogsPerCwd: yield* currentCatalogsPerCwd,
                 catalogDigests,
                 modelCapabilityTables,
@@ -3889,7 +4011,9 @@ export const layerWsRpc = (
                   version: 1 as const,
                   type: "keybindingsUpdated" as const,
                   payload: {
-                    keybindings: event.keybindings,
+                    keybindings: keybindingsOverridesOnly
+                      ? extractKeybindingOverrides(event.keybindings)
+                      : event.keybindings,
                     issues: event.issues,
                   },
                 })),
@@ -4018,6 +4142,7 @@ export const layerWsRpc = (
                 { resolve: () => Fiber.join(directResult) },
                 { discoveryDeltas: input.discoveryDeltas === true },
               );
+<<<<<<< tempo
               const initialDigest = serverConfigDigest(initialConfig);
               const initialEvent: ServerConfigStreamEvent =
                 input.knownConfigDigest !== undefined && input.knownConfigDigest === initialDigest
@@ -4038,10 +4163,21 @@ export const layerWsRpc = (
                     };
               return Stream.concat(
                 rpcInitialItems([initialEvent]),
+=======
+              const baseStream = Stream.concat(
+                rpcInitialItems([
+                  { version: 1 as const, type: "snapshot" as const, config: initialConfig },
+                ]),
+>>>>>>> upstream
                 input.providerStatusDeltas === true
                   ? updates.pipe(withProviderStatusDeltas(initialConfig.providers))
                   : updates,
               );
+              return modelCapabilityProfiles || sparseSettings
+                ? baseStream.pipe(
+                    withCompactServerConfigStream({ modelCapabilityProfiles, sparseSettings }),
+                  )
+                : baseStream;
             }),
           ),
         [WS_METHODS.subscribeServerLifecycle]: (_input) =>
