@@ -30,8 +30,12 @@ export const fetchEnvironmentThreadHistoryPage = Effect.fn(
     query: {
       cursor: input.cursor,
       compactIds: "1",
+<<<<<<< tempo
       compactItemBodies: "1",
       ...(input.view === undefined ? { deferWork: "1" } : {}),
+=======
+      ...(input.view === undefined ? { deferWork: "2" } : {}),
+>>>>>>> upstream
       ...(input.detach === true ? { detach: "1" } : {}),
       ...(input.view === undefined ? {} : { view: input.view }),
       ...(input.throughEntryId === undefined ? {} : { throughEntryId: input.throughEntryId }),

@@ -38,6 +38,7 @@ import {
   THREAD_HISTORY_SNAPSHOT_ROW_LIMIT,
   THREAD_HISTORY_PAGE_POLICY,
   OLDER_THREAD_USER_TURN_LIMIT,
+  type DeferredWorkMode,
 } from "./threadHistoryPaging.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 import * as ProjectStore from "./ProjectStore.ts";
@@ -179,7 +180,7 @@ export const layer = HttpApiBuilder.group(
         anchorThreadId?: Parameters<
           typeof threadManagement.getThreadSnapshotWindow
         >[1]["anchorThreadId"],
-        deferWork = false,
+        deferWork: boolean | DeferredWorkMode = false,
       ) {
         return yield* threadManagement
           .getThreadSnapshotWindow(threadId, {
@@ -284,12 +285,16 @@ export const layer = HttpApiBuilder.group(
             undefined,
             undefined,
 <<<<<<< tempo
+<<<<<<< tempo
             args.query.deferWork === "1",
 <<<<<<< tempo
           );
 =======
 =======
             deferWork,
+>>>>>>> upstream
+=======
+            args.query.deferWork === "2" ? "turn" : args.query.deferWork === "1",
 >>>>>>> upstream
           ).pipe(traceLocalHandlerWork);
           const compactTurnItems = args.query.compactTurnItems === "1";
@@ -362,10 +367,14 @@ export const layer = HttpApiBuilder.group(
               args.query.view === "work"
                 ? "work"
                 : args.query.detach === "1"
-                  ? "detached"
-                  : args.query.deferWork === "1"
-                    ? "deferred"
-                    : undefined,
+                  ? args.query.deferWork === "2"
+                    ? "detached-v2"
+                    : "detached"
+                  : args.query.deferWork === "2"
+                    ? "deferred-v2"
+                    : args.query.deferWork === "1"
+                      ? "deferred"
+                      : undefined,
             )
             .pipe(
 <<<<<<< tempo

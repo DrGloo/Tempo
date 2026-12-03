@@ -1603,7 +1603,10 @@ function timelineRowEntries(
   } else if (visibility !== "showAll") {
     shown = entries.filter(
       (entry) =>
-        entry.kind !== "work" || !workEntryHiddenByToolCallVisibility(entry.entry, visibility),
+        entry.kind !== "work" ||
+        !workEntryHiddenByToolCallVisibility(entry.entry, visibility) ||
+        // Keep deferred-turn anchors so their fold stays reachable even when tool calls are hidden.
+        entry.entry.projectedItem?.item.deferredWork?.deferredTurn === true,
     );
   }
   return withoutSubagentDelegationRows(settleSupersededReasoning(shown));
@@ -1771,6 +1774,12 @@ export function deriveMessagesTimelineRows(
     ? lastResponseBoundaryIndex(timelineEntries) + 1
     : timelineEntries.length;
 
+  const isHiddenDeferredTurnAnchor = (entry: WorkLogEntry) =>
+    input.toolCallVisibility !== undefined &&
+    input.toolCallVisibility !== "showAll" &&
+    input.toolCallVisibility !== "zen" &&
+    workEntryHiddenByToolCallVisibility(entry, input.toolCallVisibility);
+
   const activeToolEntries: Array<Extract<TimelineEntry, { kind: "work" }>> = [];
   if (input.isWorking && (unsettledRunId !== null || runlessWorkActive)) {
     let tailAttemptId: string | null | undefined;
@@ -1778,6 +1787,7 @@ export function deriveMessagesTimelineRows(
       const entry = timelineEntries[index]!;
       if (
         entry.kind !== "work" ||
+        isHiddenDeferredTurnAnchor(entry.entry) ||
         entry.entry.tone === "error" ||
         entry.entry.sourceActivityKind === "runtime.error" ||
         entry.entry.itemType === "system_notice" ||
@@ -2021,6 +2031,10 @@ export function deriveMessagesTimelineRows(
       continue;
     }
 
+    if (timelineEntry.kind === "work" && isHiddenDeferredTurnAnchor(timelineEntry.entry)) {
+      continue;
+    }
+
     const supersededFold = supersededFoldsByAnchorEntryId.get(timelineEntry.id);
     if (supersededFold) {
       const expanded = input.expandedAttemptIds?.has(supersededFold.attemptId) ?? false;
@@ -2130,6 +2144,7 @@ export function deriveMessagesTimelineRows(
         if (
           !nextEntry ||
           nextEntry.kind !== "work" ||
+          isHiddenDeferredTurnAnchor(nextEntry.entry) ||
           nextEntry.entry.sourceActivityKind === "context-compaction" ||
           (nextEntry.entry.itemType === "error" &&
             nextEntry.entry.toolLifecycleStatus === "failed") ||
