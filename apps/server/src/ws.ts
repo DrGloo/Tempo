@@ -189,6 +189,7 @@ import {
   THREAD_HISTORY_SNAPSHOT_ROW_LIMIT,
 } from "./orchestration-v2/threadHistoryPaging.ts";
 import {
+  compactThreadStreamItemForWire,
   makeLiveBodyDeduper,
   projectDomainEventForWire,
   projectThreadProjectionForWire,
@@ -1215,6 +1216,7 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
     readonly acceptCompactTurnItems?: boolean;
     readonly acceptDedupedBodies?: boolean;
     readonly acceptCompactIds?: boolean;
+<<<<<<< tempo
     readonly acceptTextDeltas?: boolean;
   }) {
     const threadManagement = yield* ThreadManagementService.ThreadManagementService;
@@ -1227,6 +1229,19 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
         ? Stream.suspend(() => Stream.map(withDeltas, makeLiveBodyDeduper()))
         : withDeltas;
     };
+=======
+    readonly acceptCompactItemBodies?: boolean;
+  }) {
+    const threadManagement = yield* ThreadManagementService.ThreadManagementService;
+    const dedupeBodies = input.acceptDedupedBodies === true;
+    const compactItemBodies = input.acceptCompactItemBodies === true;
+    const withCompactItemBodies = <E, R>(
+      stream: Stream.Stream<OrchestrationV2ThreadStreamItem, E, R>,
+    ) => (compactItemBodies ? Stream.map(stream, compactThreadStreamItemForWire) : stream);
+    // Replay, snapshot, and live tail share one deduper: it must see every delivered record.
+    const withLiveDedupe = <E, R>(stream: Stream.Stream<OrchestrationV2ThreadStreamItem, E, R>) =>
+      dedupeBodies ? Stream.suspend(() => Stream.map(stream, makeLiveBodyDeduper())) : stream;
+>>>>>>> upstream
     const applicationEvents = yield* OrchestrationEventStore.OrchestrationEventStore;
 
     yield* Effect.annotateCurrentSpan({
@@ -1252,6 +1267,7 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
         .pipe(
           Stream.map(threadStreamEventItem),
           coalesceThreadLiveStream,
+          withCompactItemBodies,
           Stream.mapError(
             (cause) =>
               new OrchestrationV2GetThreadProjectionError({
@@ -1276,7 +1292,7 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
           Stream.map((stored) => ({
             kind: "event" as const,
             sequence: stored.sequence,
-            event: projectDomainEventForWire(stored.event),
+            event: projectDomainEventForWire(stored.event, { compactItemBodies }),
           })),
           Stream.runCollect,
           Effect.map((items) => Array.from(items)),
@@ -1320,9 +1336,12 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
             compactTurnItems: input.acceptCompactTurnItems === true,
             dedupeBodies,
             compactIds: input.acceptCompactIds === true,
+            compactItemBodies,
           })
         : (() => {
-            const projection = projectThreadProjectionForWire(snapshot.projection);
+            const projection = projectThreadProjectionForWire(snapshot.projection, {
+              compactItemBodies,
+            });
             return {
               kind: "snapshot" as const,
               snapshotSequence,

@@ -48,7 +48,7 @@ import {
 } from "./ShellStream.ts";
 import { encodeThreadSnapshotBody } from "./threadSnapshotBody.ts";
 import { boundedSnapshotResponseFields } from "./ThreadStream.ts";
-import { projectThreadProjectionForWire } from "./WireProjection.ts";
+import { compactHistoryPageForWire, projectThreadProjectionForWire } from "./WireProjection.ts";
 
 const isInvalidThreadHistoryCursorError = Schema.is(InvalidThreadHistoryCursorError);
 
@@ -307,9 +307,13 @@ export const layer = HttpApiBuilder.group(
 <<<<<<< tempo
               dedupeBodies: args.query.dedupeBodies === "1",
               compactIds: args.query.compactIds === "1",
+<<<<<<< tempo
 =======
               dedupeBodies,
               compactIds,
+>>>>>>> upstream
+=======
+              compactItemBodies: args.query.compactItemBodies === "1",
 >>>>>>> upstream
             }),
           };
@@ -364,9 +368,20 @@ export const layer = HttpApiBuilder.group(
                     : undefined,
             )
             .pipe(
+<<<<<<< tempo
               Effect.map((page) =>
                 args.query.compactIds === "1" ? { ...page, idTable: true as const } : page,
               ),
+=======
+              Effect.map((page) => {
+                const compacted =
+                  args.query.compactItemBodies === "1" ? compactHistoryPageForWire(page) : page;
+                return args.query.compactIds === "1"
+                  ? { ...compacted, idTable: true as const }
+                  : compacted;
+              }),
+              traceLocalHandlerWork,
+>>>>>>> upstream
               Effect.catch(
                 Effect.fnUntraced(function* (cause) {
                   if (isThreadNotFound(cause))

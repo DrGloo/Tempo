@@ -1524,7 +1524,11 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
               }
             : {}),
           acceptDedupedBodies: true as const,
+<<<<<<< tempo
           acceptTextDeltas: true as const,
+=======
+          acceptCompactItemBodies: true as const,
+>>>>>>> upstream
         };
         attempt = input;
         return input;
