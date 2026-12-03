@@ -5605,5 +5605,11 @@
   "f538b8016f5ca2f3": "Dölj visade filer",
   "6b7765835778dc77": "Alla filer är dolda",
   "08b9f06856f3c309": "Processorn är överbelastad (belastning {load} på {cpuCount, plural, one {{cpuCount} kärna} other {{cpuCount} kärnor}}).",
-  "59dd8214466eb9f2": "Ämne"
+  "59dd8214466eb9f2": "Ämne",
+  "730db67b8fa5c1ac": [
+    [
+      "label"
+    ],
+    " · inte tillgänglig"
+  ]
 }

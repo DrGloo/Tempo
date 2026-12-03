@@ -5599,5 +5599,11 @@
   "f538b8016f5ca2f3": "Ocultar arquivos vistos",
   "6b7765835778dc77": "Todos os arquivos estão ocultos",
   "08b9f06856f3c309": "A CPU está sobrecarregada (carga {load} em {cpuCount, plural, one {{cpuCount} núcleo} other {{cpuCount} núcleos}}).",
-  "59dd8214466eb9f2": "Assunto"
+  "59dd8214466eb9f2": "Assunto",
+  "730db67b8fa5c1ac": [
+    [
+      "label"
+    ],
+    " · indisponível"
+  ]
 }

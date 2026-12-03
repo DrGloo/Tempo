@@ -5599,5 +5599,11 @@
   "f538b8016f5ca2f3": "Masquer les fichiers consultés",
   "6b7765835778dc77": "Tous les fichiers sont masqués",
   "08b9f06856f3c309": "Son processeur est surchargé (charge {load} sur {cpuCount, plural, one {{cpuCount} cœur} other {{cpuCount} cœurs}}).",
-  "59dd8214466eb9f2": "Sujet"
+  "59dd8214466eb9f2": "Sujet",
+  "730db67b8fa5c1ac": [
+    [
+      "label"
+    ],
+    " · indisponible"
+  ]
 }
