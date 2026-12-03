@@ -243,6 +243,12 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
     archivedShellSnapshot: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:orchestration:archived-shell-snapshot",
       tag: ORCHESTRATION_V2_WS_METHODS.getArchivedShellSnapshot,
+      execute: (input) =>
+        request(ORCHESTRATION_V2_WS_METHODS.getArchivedShellSnapshot, {
+          compactShell: true,
+          compactIds: true,
+          ...input,
+        }),
       // The shell reports archiving a thread, and deleting or changing an archived one, as a removal,
       // and replaces `removedAt` on each one. Waits for removals to go quiet: one server change can
       // touch hundreds of archived threads, and each reload reads the whole archive.
@@ -259,6 +265,12 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
     threadFamily: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:orchestration:thread-family-for-delete",
       tag: ORCHESTRATION_V2_WS_METHODS.getThreadFamily,
+      execute: (input) =>
+        request(ORCHESTRATION_V2_WS_METHODS.getThreadFamily, {
+          compactShell: true,
+          compactIds: true,
+          ...input,
+        }),
       staleTimeMs: 0,
       idleTtlMs: 0,
     }),
