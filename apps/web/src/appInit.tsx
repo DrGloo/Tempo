@@ -39,9 +39,13 @@ import { startDefaultThemeAdoption } from "./hooks/useDefaultTheme";
 import { startEnvironmentThemeRepaint } from "./hooks/useEnvironmentTheme";
 import {
   setAnimateBackgrounds,
+  setBackgroundAgentActive,
+  setBackgroundEffect,
+  setBackgroundMotionSpeed,
   setBackgroundPauseOnBlur,
   setBackgroundPlaybackSpeed,
   setBackgroundStillMotion,
+  setBackgroundStillMotionByTheme,
   startThemeBackground,
 } from "./themeBackground";
 import { readLocalStorageValue, subscribeLocalStorageKey } from "./hooks/useLocalStorage";
@@ -71,7 +75,7 @@ import { startI18n, subscribeI18n } from "./i18n/runtime";
 import { guardDomAgainstPageTranslation } from "./lib/pageTranslationGuard";
 import { installCommandPaletteCommands } from "./shortcuts/commandPaletteCommands";
 import { registerOpenFavoriteEditorCommand } from "./components/chat/OpenInPickerShortcut";
-import { environmentThreadShells, threadEnvironment } from "./state/threads";
+import { anyThreadRunningAtom, environmentThreadShells, threadEnvironment } from "./state/threads";
 import { resolveActiveThreadRouteRef, resolveThreadRouteTarget } from "./threadRoutes";
 
 /** Writes appearance settings onto the document, touching only the groups that changed. */
@@ -79,6 +83,7 @@ function startClientAppearance(): void {
   const root = document.documentElement;
   let applied: ClientSettings | null = null;
   let appliedSeparateFonts: boolean | null = null;
+  let stopFollowingAgents: (() => void) | null = null;
   const apply = () => {
     const settings = getClientSettings();
     const previous = applied;
@@ -134,6 +139,36 @@ function startClientAppearance(): void {
     }
     if (previous?.backgroundStillMotion !== settings.backgroundStillMotion) {
       setBackgroundStillMotion(settings.backgroundStillMotion);
+    }
+    if (
+      previous?.backgroundMotionPerTheme !== settings.backgroundMotionPerTheme ||
+      previous.backgroundStillMotionByTheme !== settings.backgroundStillMotionByTheme
+    ) {
+      setBackgroundStillMotionByTheme(
+        settings.backgroundMotionPerTheme ? settings.backgroundStillMotionByTheme : null,
+      );
+    }
+    if (previous?.backgroundMotionSpeed !== settings.backgroundMotionSpeed) {
+      setBackgroundMotionSpeed(settings.backgroundMotionSpeed);
+    }
+    if (previous?.backgroundEffect !== settings.backgroundEffect) {
+      setBackgroundEffect(settings.backgroundEffect);
+    }
+    // Only the Activity motion reads thread state, so nothing else keeps that subscription open.
+    const followsAgents =
+      settings.backgroundStillMotion === "activity" ||
+      (settings.backgroundMotionPerTheme &&
+        Object.values(settings.backgroundStillMotionByTheme).includes("activity"));
+    if (followsAgents && stopFollowingAgents === null) {
+      stopFollowingAgents = appAtomRegistry.subscribe(
+        anyThreadRunningAtom,
+        setBackgroundAgentActive,
+        { immediate: true },
+      );
+    } else if (!followsAgents && stopFollowingAgents !== null) {
+      stopFollowingAgents();
+      stopFollowingAgents = null;
+      setBackgroundAgentActive(false);
     }
     if (
       previous?.fontFamilySans !== settings.fontFamilySans ||
