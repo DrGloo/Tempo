@@ -114,7 +114,9 @@ it.layer(NodeServices.layer)("ensurePinnedRuntimeInstalled", (it) => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "tempo-pinned-progress-failed-" });
+      const baseDir = yield* fs.makeTempDirectoryScoped({
+        prefix: "tempo-pinned-progress-failed-",
+      });
       const checksums = yield* validChecksums;
       const progress: PinnedRuntimeProgress[] = [];
       let cancelled = false;
@@ -169,7 +171,9 @@ it.layer(NodeServices.layer)("ensurePinnedRuntimeInstalled", (it) => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "tempo-pinned-archive-missing-" });
+      const baseDir = yield* fs.makeTempDirectoryScoped({
+        prefix: "tempo-pinned-archive-missing-",
+      });
       const checksums = yield* validChecksums;
       const failsWith = (status: number) =>
         ensurePinnedRuntimeInstalled({
@@ -604,7 +608,9 @@ it.layer(NodeServices.layer)("ensurePinnedRuntimeInstalled", (it) => {
 
 it("isVersionExecutable accepts only <version>/tempo, never another drive or program", () => {
   const win32 = NodePath.win32 as unknown as Path.Path;
-  assert.isTrue(isVersionExecutable(win32, "C:\\tempo\\versions", "C:\\tempo\\versions\\1.0.0\\tempo.exe"));
+  assert.isTrue(
+    isVersionExecutable(win32, "C:\\tempo\\versions", "C:\\tempo\\versions\\1.0.0\\tempo.exe"),
+  );
   assert.isFalse(isVersionExecutable(win32, "C:\\tempo\\versions", "D:\\tempo.exe"));
   assert.isFalse(
     isVersionExecutable(win32, "C:\\tempo\\versions", "C:\\tempo\\versions\\1.0.0\\node.exe"),
@@ -679,7 +685,10 @@ it.layer(NodeServices.layer)("prunePinnedRuntimes", (it) => {
       yield* fs.makeDirectory(binDir);
       yield* fs.makeDirectory(customBinDir);
       // Chained: the launcher reaches its runtime through a second link.
-      yield* fs.symlink(path.join(versionsDir, "1.2.0", "tempo"), path.join(baseDir, "alias-tempo"));
+      yield* fs.symlink(
+        path.join(versionsDir, "1.2.0", "tempo"),
+        path.join(baseDir, "alias-tempo"),
+      );
       yield* fs.symlink(path.join(baseDir, "alias-tempo"), path.join(binDir, "tempo"));
       yield* fs.symlink(path.join(versionsDir, "1.2.5", "tempo"), path.join(customBinDir, "tempo"));
       yield* fs.writeFileString(
