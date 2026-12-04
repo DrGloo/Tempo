@@ -12681,5 +12681,17 @@
   "3689737c892f50dd": "Skrivbord",
   "5142b3a21348886f": "Indata",
   "0fd73b26bb7d56d5": "Återställ den här prompten när dess bilder har sparats.",
-  "1739c231b22644c5": "Den här filen är inte UTF-8-text. Öppna den i en annan app för att visa innehållet."
+  "1739c231b22644c5": "Den här filen är inte UTF-8-text. Öppna den i en annan app för att visa innehållet.",
+  "2c50aed59a4f08c7": [
+    [
+      "value"
+    ],
+    " min"
+  ],
+  "7fd6e543b3d475d1": [
+    [
+      "value"
+    ],
+    " tim"
+  ]
 }

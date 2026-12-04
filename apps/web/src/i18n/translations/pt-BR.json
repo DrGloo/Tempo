@@ -12673,5 +12673,17 @@
   "3689737c892f50dd": "Desktop",
   "5142b3a21348886f": "Entrada",
   "0fd73b26bb7d56d5": "Restaure este prompt quando as imagens dele forem salvas.",
-  "1739c231b22644c5": "Este arquivo não é texto UTF-8. Abra-o em outro aplicativo para ver o conteúdo."
+  "1739c231b22644c5": "Este arquivo não é texto UTF-8. Abra-o em outro aplicativo para ver o conteúdo.",
+  "2c50aed59a4f08c7": [
+    [
+      "value"
+    ],
+    " min"
+  ],
+  "7fd6e543b3d475d1": [
+    [
+      "value"
+    ],
+    " h"
+  ]
 }

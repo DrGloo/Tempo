@@ -13117,5 +13117,17 @@
   "cf52a36d7e3addbc": "Odrzuć powiadomienie",
   "fe58cbefbe807434": "Ponów albo usuń nieudane przesyłanie plików przed odłożeniem tego promptu",
   "0fd73b26bb7d56d5": "Przywróć ten prompt, gdy jego obrazy zostaną zapisane.",
-  "1739c231b22644c5": "Ten plik nie jest tekstem UTF-8. Otwórz go w innej aplikacji, aby zobaczyć jego zawartość."
+  "1739c231b22644c5": "Ten plik nie jest tekstem UTF-8. Otwórz go w innej aplikacji, aby zobaczyć jego zawartość.",
+  "2c50aed59a4f08c7": [
+    [
+      "value"
+    ],
+    " min"
+  ],
+  "7fd6e543b3d475d1": [
+    [
+      "value"
+    ],
+    " godz."
+  ]
 }

@@ -12673,5 +12673,17 @@
   "3689737c892f50dd": "Ordinateur de bureau",
   "5142b3a21348886f": "Entrée",
   "0fd73b26bb7d56d5": "Restaurez ce prompt une fois ses images enregistrées.",
-  "1739c231b22644c5": "Ce fichier n’est pas du texte UTF-8. Ouvrez-le dans une autre application pour afficher son contenu."
+  "1739c231b22644c5": "Ce fichier n’est pas du texte UTF-8. Ouvrez-le dans une autre application pour afficher son contenu.",
+  "2c50aed59a4f08c7": [
+    [
+      "value"
+    ],
+    " min"
+  ],
+  "7fd6e543b3d475d1": [
+    [
+      "value"
+    ],
+    " h"
+  ]
 }
