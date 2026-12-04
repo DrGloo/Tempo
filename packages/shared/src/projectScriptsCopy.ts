@@ -1,17 +1,15 @@
 import type { ProjectScript } from "@drgloo/contracts";
 import { mFallback, msg } from "gt-i18n";
-import type { MFunctionType } from "gt-i18n/types";
+import type { M } from "gt-i18n";
+import type { MessageResolver } from "./messageResolver.ts";
 
 /** @public */
-export function projectScriptMenuLabel(
-  script: ProjectScript,
-  resolve: MFunctionType = mFallback,
-): string {
+export function projectScriptMenuLabel(script: ProjectScript, resolve: MessageResolver = mFallback): string {
   const name = script.name;
   if (script.runOnWorktreeCreate && script.runOnSettle) {
-    return resolve(msg("{name} (setup, on settle)", { name }));
+    return resolve(msg`${{ name }} (setup, on settle)`);
   }
-  if (script.runOnWorktreeCreate) return resolve(msg("{name} (setup)", { name }));
-  if (script.runOnSettle) return resolve(msg("{name} (on settle)", { name }));
+  if (script.runOnWorktreeCreate) return resolve(msg`${{ name }} (setup)`);
+  if (script.runOnSettle) return resolve(msg`${{ name }} (on settle)`);
   return name;
 }

@@ -924,7 +924,7 @@ export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
           onAddToChat={onAddToChat && chat !== null ? () => onAddToChat(chat) : undefined}
           reactionBar={reactionBarFor(comment)}
           resolveButton={resolveButtonFor(thread)}
-          openKey={`${commentEditing.viewKey}:${item.kind}:${item.id}`}
+          openKey={`${environmentId}:${detail.url}:${item.kind}:${item.id}`}
         />
       );
     }

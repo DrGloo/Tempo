@@ -1259,6 +1259,8 @@ function WorkflowBeatRow({
         return child === null ? gt("running") : workflowRunNow(child, m);
       case "step":
         return gt("running");
+      default:
+        return null;
     }
   })();
   const aside = (() => {
@@ -1291,6 +1293,17 @@ function WorkflowBeatRow({
       }
     }
   })();
+  const lead =
+    beat.kind === "agent" && provider !== undefined ? (
+      <ProviderInstanceIcon
+        driverKind={provider.driver}
+        displayName={provider.displayName ?? provider.instanceId}
+        accentColor={provider.accentColor}
+        size="compact"
+      />
+    ) : beat.kind === "run" ? (
+      <WorkflowChip name={beat.childRun?.workflow ?? beat.name} />
+    ) : undefined;
 
   return (
     <TimelineRow
@@ -1307,25 +1320,14 @@ function WorkflowBeatRow({
       }
       enters={beat.startMs > openedAtMs}
       draw={!under && beat.endMs > openedAtMs}
-      lead={
-        beat.kind === "agent" && provider !== undefined ? (
-          <ProviderInstanceIcon
-            driverKind={provider.driver}
-            displayName={provider.displayName ?? provider.instanceId}
-            accentColor={provider.accentColor}
-            size="compact"
-          />
-        ) : beat.kind === "run" ? (
-          <WorkflowChip name={beat.childRun?.workflow ?? beat.name} />
-        ) : undefined
-      }
+      {...(lead !== undefined ? { lead } : {})}
       name={beat.childRun?.title ?? beat.name}
       note={beat.kind === "agent" && (under || said === null) ? model : null}
       verb={verb}
       verbTone={
         needsYou ? "input" : beat.kind === "sleep" || beat.kind === "wait" ? "quiet" : "working"
       }
-      aside={aside}
+      aside={aside ?? null}
       {...(failed ? { asideTone: "failed" as const } : {})}
       duration={workflowStepTime(elapsedOf(beat))}
       selected={selected}

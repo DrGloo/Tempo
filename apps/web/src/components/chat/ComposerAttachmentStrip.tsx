@@ -506,10 +506,10 @@ export function ComposerAttachmentFileList({
                 <ComposerAttachmentUploadProgress
                   id={file.id}
                   upload={upload}
-                  fallback={formatAttachmentSize(file.sizeBytes, messages)}
+                  fallback={formatAttachmentSize(file.sizeBytes, messages, undefined)}
                 />
               ) : (
-                formatAttachmentSize(file.sizeBytes, messages)
+                formatAttachmentSize(file.sizeBytes, messages, undefined)
               )}
             </span>
             {!needsReattach && upload?.status === "failed" ? (

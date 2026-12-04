@@ -1,10 +1,12 @@
 import { safeErrorLogAttributes } from "@drgloo/client-runtime/errors";
 import { Persistence } from "@drgloo/client-runtime/platform";
+import { clearIssueCommentDraftsEnvironment } from "@drgloo/client-runtime/state/issues";
 import type { EnvironmentId } from "@drgloo/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 
+import { appAtomRegistry } from "../state/atom-registry";
 import { clearThreadComposerErrorsForEnvironment } from "../state/thread-composer-error";
 import { clearThreadOutboxEnvironment } from "../state/thread-outbox-removal";
 import { clearComposerDraftsEnvironment } from "../state/use-composer-drafts";
@@ -40,6 +42,7 @@ export const layer = Layer.succeed(
         [
           settle("outbox", clearThreadOutboxEnvironment),
           settle("drafts", clearComposerDraftsEnvironment),
+          Effect.sync(() => clearIssueCommentDraftsEnvironment(appAtomRegistry, environmentId)),
           Effect.sync(() => clearThreadComposerErrorsForEnvironment(environmentId)),
           Effect.ignore(mobileThreadTriageOutboxStore.clearEnvironment(environmentId)),
         ],

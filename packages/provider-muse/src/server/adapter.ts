@@ -25,6 +25,7 @@ import {
   type ThreadId,
 } from "@drgloo/contracts";
 import type { MuseSettings } from "../settings.ts";
+import { imageMimeTypeFromBytes } from "@drgloo/shared/image";
 import { AgentScope } from "@drgloo/shared/AgentScope";
 import { getModelSelectionStringOptionValue } from "@drgloo/shared/model";
 import { formatDuration } from "@drgloo/shared/orchestrationTiming";
@@ -2126,7 +2127,7 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
             parts.push({
               type: "image",
               base64Data: Buffer.from(bytes).toString("base64"),
-              mediaType: attachment.mimeType,
+              mediaType: imageMimeTypeFromBytes(bytes) ?? attachment.mimeType,
             });
           }
         if (!parts.length) return yield* protocolError("Muse needs text or an image");

@@ -383,7 +383,7 @@ const userMessageContextPresentationRegistry = createContextPresentationRegistry
           <ImageChipButton
             name={record.name}
             previewUrl={attachment.previewUrl}
-            size={formatAttachmentSize(record.sizeBytes, context.m)}
+            size={formatAttachmentSize(record.sizeBytes, context.m, undefined)}
             data-markdown-copy={context.copyMarkdown}
             onClick={() => context.onExpandImage(attachment)}
           />
@@ -410,7 +410,7 @@ const userMessageContextPresentationRegistry = createContextPresentationRegistry
         const size =
           attachment.downloadable === false
             ? context.m(msg("Sending…"))
-            : formatAttachmentSize(record.sizeBytes, context.m);
+            : formatAttachmentSize(record.sizeBytes, context.m, undefined);
         return (
           <FileChip
             name={label}

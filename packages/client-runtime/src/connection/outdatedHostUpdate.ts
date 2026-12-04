@@ -116,9 +116,7 @@ export const updateOutdatedHost = Effect.fn("clientRuntime.connection.updateOutd
       return yield* new OutdatedHostUpdateError({
         environmentId,
         ...translatableMessage(
-          msg("Update Tempo on {host} manually; it cannot update itself.", {
-            host: descriptor.label,
-          }),
+          msg`Update Tempo on ${{ host: descriptor.label }} manually; it cannot update itself.`,
         ),
       });
     }
@@ -241,9 +239,7 @@ export const updateOutdatedHost = Effect.fn("clientRuntime.connection.updateOutd
       return yield* new OutdatedHostUpdateError({
         environmentId,
         ...translatableMessage(
-          msg("{host} did not come back on a compatible Tempo version.", {
-            host: descriptor.label,
-          }),
+          msg`${{ host: descriptor.label }} did not come back on a compatible Tempo version.`,
         ),
       });
     }

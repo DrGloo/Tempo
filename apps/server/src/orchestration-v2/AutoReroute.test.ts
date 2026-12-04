@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
@@ -488,7 +489,9 @@ const withAutoLead = <A, E>(
           : { autoMode: { maxConcurrentAgents: input.maxConcurrentAgents } }),
       },
     }).pipe(
-      Layer.merge(ProjectionStore.layer.pipe(Layer.provide(layerDatabase))),
+      Layer.merge(
+        ProjectionStore.layer.pipe(Layer.provide(layerDatabase), Layer.provide(NodeCrypto.layerDigest)),
+      ),
       Layer.provide(
         Layer.mock(ProviderRegistry.ProviderRegistry)({
           getProviders: Effect.succeed(input.providers),

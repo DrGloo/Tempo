@@ -495,6 +495,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     targetId: "appearance-interface",
   },
   {
+    id: "sidebar-row-layout",
+    title: msg("Sidebar thread rows"),
+    to: "/settings/appearance",
+    searchTerms: [msg("sidebar thread card layout preview fields")],
+  },
+  {
     id: "interface-font",
     title: msg("Interface font"),
     to: "/settings/appearance",

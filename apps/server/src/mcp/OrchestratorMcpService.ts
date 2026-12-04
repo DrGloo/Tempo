@@ -132,6 +132,7 @@ import {
   runningDelegatedTaskCount,
 } from "../orchestration-v2/autoDelegation.ts";
 import { placeholderThreadTitle } from "../orchestration-v2/placeholderThreadTitle.ts";
+import { firstLineTitle } from "./firstLineTitle.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import { withWorkspaceModels } from "../provider/workspaceModels.ts";
@@ -187,6 +188,20 @@ const THREAD_PULL_REQUEST_PREVIEW_LIMIT = 5;
 // Claude Code saves MCP results over ~25k tokens to a file instead of showing them. Bytes, not
 // chars: CJK text runs near one token per char, which a char budget lets through at 30k tokens.
 const THREAD_READ_RESULT_MAX_BYTES = 30_000;
+
+const titleGraphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+function promptTitle(prompt: string): string {
+  const line = prompt.split(/[\r\n\u2028\u2029]/, 1)[0]?.trim() ?? "";
+  if (line.length <= 80) return line;
+  // Cut between grapheme clusters so a flag or joined emoji is never left half drawn.
+  let title = "";
+  for (const { segment } of titleGraphemes.segment(line)) {
+    if (title.length + segment.length > 80) break;
+    title += segment;
+  }
+  return title;
+}
 
 interface ResolvedTarget {
   readonly modelSelection: ModelSelection;
@@ -301,7 +316,7 @@ export function threadManagementFailure(error: unknown): OrchestratorMcpFailure 
   }
 }
 
-// Without a reason, a Stop reads as the user's (see RunExecutionService.USER_STOP_REASON).
+// Without a reason, a Stop reads as the user's (see RUN_STOPPED_BY_USER_REASON).
 function agentStopReason(reason: string | undefined): string {
   return reason === undefined ? "Stopped by an agent" : `Stopped by an agent: ${reason}`;
 }
@@ -337,7 +352,7 @@ function scheduledTaskSummary(task: ScheduledTask, mayRun: boolean): Orchestrato
  * get a short list by default and search for the rest. These providers have
  * small official catalogs, so all their current models are listed.
  */
-const FULL_CATALOG_DRIVERS: ReadonlySet<string> = new Set(["codex", "claudeAgent", "muse", "grok"]);
+const FULL_CATALOG_DRIVERS: ReadonlySet<string> = new Set(["codex", "claudeAgent", "muse"]);
 const LISTED_MODEL_LIMIT = 8;
 
 /**
@@ -951,7 +966,7 @@ function threadTitle(input: {
   readonly index: number;
 }): string {
   const detail =
-    input.title?.trim() ||
+    firstLineTitle(input.title) ||
     input.prompt
       ?.trim()
       .split(/[\r\n\u2028\u2029]/, 1)[0]
@@ -1298,6 +1313,8 @@ function turnItemText(item: OrchestrationV2TurnItem): string | null {
       return `Asked the user for ${item.label}: ${item.secretStatus}.`;
     case "feedback_request":
       return null;
+    case "handoff_request":
+      return `Asked the user to move this thread${item.label === undefined ? "" : ` to ${item.label}`}: ${item.handoffStatus}.`;
     case "link_request":
       return item.linkStatus === "linked"
         ? `Linked ${item.linkedLabel ?? item.url ?? "an environment"} (${item.linkedAccess}).`
@@ -1322,6 +1339,13 @@ function textPageEnd(text: string | null, offset: number, maxChars: number): num
   return end - 1 > offset ? end - 1 : end + 1;
 }
 
+function textPageStart(text: string | null, offset: number): number {
+  if (text === null || offset <= 0 || offset >= text.length) return offset;
+  const code = text.charCodeAt(offset);
+  const prev = text.charCodeAt(offset - 1);
+  return code >= 0xdc00 && code <= 0xdfff && prev >= 0xd800 && prev <= 0xdbff ? offset - 1 : offset;
+}
+
 function timelineItem(input: {
   readonly row: OrchestrationV2ThreadProjection["visibleTurnItems"][number];
   readonly maxChars: number;
@@ -1332,7 +1356,7 @@ function timelineItem(input: {
   // Strip DEL/C0 so tempo_thread_read cannot poison another Claude session.
   const text =
     itemText === null ? null : withoutModelUnsafeControls(withoutWebhookUrlToken(itemText));
-  const offset = input.textOffset ?? 0;
+  const offset = textPageStart(text, input.textOffset ?? 0);
   const end = textPageEnd(text, offset, input.maxChars);
   const textTruncated = text !== null && text.length > end;
   const messageId =
@@ -2713,11 +2737,9 @@ const make = Effect.gen(function* () {
           : isDelegatedThread(parent.thread)
             ? undefined
             : parent.thread.modelRouting;
-      // Never end on a lone high surrogate, which renders as a broken character.
-      const derivedTitle = (input.prompt.split(/[\r\n\u2028\u2029]/, 1)[0]?.trim() ?? "")
-        .slice(0, 80)
-        .replace(/[\uD800-\uDBFF]$/, "");
-      const title = input.title ?? (derivedTitle.length > 0 ? derivedTitle : "Scheduled task");
+      const derivedTitle = promptTitle(input.prompt);
+      const title =
+        firstLineTitle(input.title) ?? (derivedTitle.length > 0 ? derivedTitle : "Scheduled task");
       // Scope the idempotency key by provider session so two callers
       // reusing the same clientRequestId cannot collide on one task row.
       const commandId =
@@ -2836,7 +2858,7 @@ const make = Effect.gen(function* () {
         const upsertInput: ScheduledTaskUpsertInput = {
           id: existing.id,
           requireExisting: true,
-          title: input.title ?? existing.title,
+          title: firstLineTitle(input.title) ?? existing.title,
           prompt: input.prompt ?? existing.prompt,
           enabled: input.enabled ?? existing.enabled,
           schedule: input.schedule ?? existing.schedule,
@@ -3187,6 +3209,7 @@ const make = Effect.gen(function* () {
           );
         }
       }
+      const title = firstLineTitle(input.title);
       const environmentId =
         input.target === undefined
           ? undefined
@@ -3206,6 +3229,7 @@ const make = Effect.gen(function* () {
         // The task's child runs as an ordinary thread there; this thread keeps the task.
         const { taskId } = yield* remoteDelegation.delegate(scope, {
           ...input,
+          ...(title === undefined ? {} : { title }),
           target: { ...input.target, environmentId },
         });
         return yield* input.mode === "wait"
@@ -3304,10 +3328,26 @@ const make = Effect.gen(function* () {
         parent.thread.worktreePath === null &&
         (yield* threadLaunch.isNonGitProject(parent.thread.projectId))
       ) {
-        // A plain project folder has no commit of its own; `HEAD` leaves each repository on its default branch.
-        // When the parent already works in a nested Git checkout (Scratch), fall through to the
-        // guard below so the child is not given an empty non-git mirror of the Scratch root.
-        workspaceStrategy = { type: "worktree", baseRef: "HEAD" };
+        const repositories = yield* threadLaunch
+          .childWorktreeRepositories({
+            projectId: parent.thread.projectId,
+            parentWorktreePath: parent.thread.worktreePath,
+          })
+          .pipe(
+            Effect.mapError((error) =>
+              failure(
+                "invalid_request",
+                `${error.detail} Use isolation "shared" to work in the parent's folder.`,
+              ),
+            ),
+          );
+        // A plain project folder has no commit of its own: each repository starts from the
+        // parent's branch where it has it, and `HEAD` leaves it on its default branch.
+        workspaceStrategy = {
+          type: "worktree",
+          baseRef: parent.thread.branch ?? "HEAD",
+          ...(repositories === undefined ? {} : { repositories }),
+        };
       } else if (input.isolation === "worktree" && !isRetryOfAcceptedDelegation) {
         const project = yield* requireProject(parent.thread.projectId);
         const base = yield* gitDriver
@@ -3370,7 +3410,7 @@ const make = Effect.gen(function* () {
               parentRunId: parentRun.id,
               parentNodeId,
               task: taskPrompt(input),
-              ...(input.title === undefined ? {} : { title: input.title }),
+              ...(title === undefined ? {} : { title }),
               modelSelection: target.modelSelection,
               ...(routed === undefined ? {} : { routing: routed.decision }),
               runtimeMode,
@@ -3786,6 +3826,9 @@ const make = Effect.gen(function* () {
                   interactionMode,
                   branch: parent.thread.branch,
                   worktreePath: parent.thread.worktreePath,
+                  ...(parent.thread.toolOverrides === undefined
+                    ? {}
+                    : { toolOverrides: parent.thread.toolOverrides }),
                   ...(parent.thread.linkOrigin === undefined
                     ? {}
                     : { linkOrigin: parent.thread.linkOrigin }),

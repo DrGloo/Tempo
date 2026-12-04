@@ -4,6 +4,7 @@ import { serializeComposerFileLink } from "./composerTrigger.ts";
 import {
   extractInlineCodeSpans,
   extractMarkdownLinkHrefs,
+  resolveMarkdownFileLink,
   resolveMarkdownFileLinkTarget,
 } from "./markdownLinks.ts";
 
@@ -248,6 +249,13 @@ describe("workspaceRelativeFilePath", () => {
 
 describe("extractInlineCodeSpans", () => {
   it.each([
+    ['[example](https://example.com "`/tmp/other/main.ts`")', ["/tmp/current/main.ts"]],
+    ["[`example`](https://example.com/`/tmp/other/main.ts`)", ["example", "/tmp/current/main.ts"]],
+  ])("ignores backticks in accepted link tails: %s", (link, spans) => {
+    expect(extractInlineCodeSpans(`${link} and \`/tmp/current/main.ts\``)).toEqual(spans);
+  });
+
+  it.each([
     ["``./a/shared.ts`` and `./b/shared.ts`", ["./a/shared.ts", "./b/shared.ts"]],
     ["``a ` b`` and `./b/shared.ts`", ["a ` b", "./b/shared.ts"]],
     ["``unclosed and `./b/shared.ts`", ["./b/shared.ts"]],
@@ -311,7 +319,10 @@ describe("extractMarkdownLinkHrefs", () => {
     ["See [the [docs] guide](docs/guide.md) and [[1]](src/a.ts)", ["docs/guide.md", "src/a.ts"]],
     ["[a [b](x) [c \\[d](y) [e\\]](z)", ["x", "y", "z"]],
     ["[a [b]\n\nc](src/a.ts) [outer [inner]()](src/b.ts)", []],
+    ["[literal](\n\n./old/a.ts)\n\n[actual](./new/a.ts)", ["./new/a.ts"]],
+    ["[a]( \n \n<./old/a.ts>) [b](\n./new/a.ts)", ["./new/a.ts"]],
     [`See ${serializeComposerFileLink("pages/posts/[id].tsx")} now`, ["pages/posts/%5Bid%5D.tsx"]],
+    ["[a](</tmp/one/a.ts >) [b]( /tmp/two/b.ts )", ["/tmp/one/a.ts ", "/tmp/two/b.ts"]],
   ])("extracts links from incomplete and nested text", (markdown, hrefs) => {
     expect(extractMarkdownLinkHrefs(markdown)).toEqual(hrefs);
   });
@@ -415,6 +426,21 @@ describe("extractMarkdownLinkHrefs", () => {
   ])("keeps balanced parentheses in a destination like the parser: %s", (markdown, hrefs) => {
     expect(extractMarkdownLinkHrefs(markdown)).toEqual(hrefs);
   });
+
+  it.each([
+    [
+      "[left](./left\u00a0folder/a.ts) and [right](./right/a.ts)",
+      ["./left\u00a0folder/a.ts", "./right/a.ts"],
+    ],
+    ["[a](./a.ts\f) [b](./b.ts\v) [c](ok)", ["ok"]],
+    [
+      "[left](./left/a.ts\u00a0) and [right](./right/a.ts\u00a0)",
+      ["./left/a.ts\u00a0", "./right/a.ts\u00a0"],
+    ],
+    ["[x](./a\0b.ts)", ["./a\0b.ts"]],
+  ])("ends bare destinations only at ASCII whitespace in %j", (markdown, hrefs) => {
+    expect(extractMarkdownLinkHrefs(markdown)).toEqual(hrefs);
+  });
 });
 
 describe("resolveMarkdownFileLinkTarget", () => {
@@ -439,6 +465,11 @@ describe("resolveMarkdownFileLinkTarget", () => {
     expect(resolveMarkdownFileLinkTarget("./foo%5Cbar.ts", "/repo")).toBe("/repo/foo\\bar.ts");
   });
 
+  it("keeps a final nonbreaking space in the path, before a line anchor too", () => {
+    expect(resolveMarkdownFileLinkTarget("./a.ts\u00a0", "/repo")).toBe("/repo/a.ts\u00a0");
+    expect(resolveMarkdownFileLinkTarget("./a.ts\u00a0#L3", "/repo")).toBe("/repo/a.ts\u00a0:3");
+  });
+
   it("does not treat filename line references as external schemes", () => {
     expect(resolveMarkdownFileLinkTarget("script.ts:10", "/Users/julius/project")).toBe(
       "/Users/julius/project/script.ts:10",
@@ -460,6 +491,28 @@ describe("resolveMarkdownFileLinkTarget", () => {
     expect(resolveMarkdownFileLinkTarget("file:///Users/julius/project/file%2520name.md")).toBe(
       "/Users/julius/project/file%20name.md",
     );
+  });
+
+  it("decodes escaped spaces in a file URL that also holds a literal percent", () => {
+    expect(
+      resolveMarkdownFileLink("file:///C:/My%20Folder/100%/notes.md#L10-L20", "C:/"),
+    ).toMatchObject({
+      targetPath: "C:/My Folder/100%/notes.md:10",
+      position: { path: "C:/My Folder/100%/notes.md", line: 10, endLine: 20 },
+    });
+    expect(resolveMarkdownFileLinkTarget("file:///tmp/My%20Folder/100%25%/a%2520b.md")).toBe(
+      "/tmp/My Folder/100%%/a%20b.md",
+    );
+    expect(resolveMarkdownFileLinkTarget("file:///tmp/100%/notes%FF.md#L10")).toBe(
+      "/tmp/100%/notes%FF.md:10",
+    );
+  });
+
+  it("opens an explicit file URL to an extensionless file outside known roots", () => {
+    expect(resolveMarkdownFileLink("file:///nix/store/test/bin/tool#L10-L20")).toMatchObject({
+      targetPath: "/nix/store/test/bin/tool:10",
+      position: { path: "/nix/store/test/bin/tool", line: 10, endLine: 20 },
+    });
   });
 
   it("links a network path only inside the project's share", () => {

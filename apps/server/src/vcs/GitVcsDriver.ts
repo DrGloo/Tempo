@@ -68,6 +68,8 @@ export interface ExecuteGitInput {
   readonly progress?: ExecuteGitProgress;
   /** Writes .git/config, which every worktree shares and Git locks without waiting. */
   readonly writesSharedConfig?: boolean;
+  /** A push: the one command `RepositoryHooks` "approved-push" lets run the repository's hooks. */
+  readonly pushes?: boolean;
 }
 
 export interface ExecuteGitResult {
@@ -193,6 +195,8 @@ export interface GitCommitProgress {
 export interface GitCommitOptions {
   readonly timeoutMs?: number;
   readonly progress?: GitCommitProgress;
+  /** Fails, committing and staging nothing, when the checkout is on another branch. */
+  readonly expectedBranch?: string;
   readonly stage?: {
     readonly filePaths?: readonly string[];
     /** The caller has not run `prepareCommitContext`, so an empty result must keep the index. */
@@ -354,12 +358,60 @@ export interface GitRemoteStatusOptions {
  * slow status fetch land. Its status read waits for a running fetch instead of using the last
  * fetched references after five seconds. The fetch keeps its own safety limit.
  */
-export const AwaitStatusFetch = Context.Reference<boolean>("tempo/vcs/AwaitStatusFetch", {
+export const AwaitStatusFetch = Context.Reference<boolean>("@drgloo/tempo/vcs/AwaitStatusFetch", {
   defaultValue: () => false,
 });
 
+/**
+ * The hooks Git would run for a push from a checkout, and a digest of what the named files hold.
+ * What those files go on to run is not part of it.
+ */
+export interface PushHooks {
+  /**
+   * The files the digest covers: each hook file Git starts and, where that is the shim husky 9
+   * and Vite+ install, the runner `h` beside it and the script of the hook's name one directory up.
+   */
+  readonly files: ReadonlyArray<string>;
+  /** The hooks Git's configuration defines for a push (`hook.<name>.command`), which Git 2.54 runs too. */
+  readonly commands: ReadonlyArray<{ readonly name: string; readonly command: string }>;
+  /**
+   * Changes when one of `files` is added, removed, moved or edited, or one of `commands` changes
+   * or is started at another point of the push.
+   */
+  readonly digest: string;
+}
+
+/** A push was about to run hooks other than the ones approved; `hooks` is what would run now. */
+export class PushHooksUnapprovedError extends Schema.TaggedError<PushHooksUnapprovedError>()(
+  "PushHooksUnapprovedError",
+  {
+    files: Schema.Array(Schema.String),
+    commands: Schema.Array(Schema.Struct({ name: Schema.String, command: Schema.String })),
+    digest: Schema.String,
+  },
+) {
+  override get message(): string {
+    return "The repository's push hooks are not the ones that were approved.";
+  }
+}
+
+/**
+ * Which repository hooks Git runs for the calling work. "approved-push" runs them for the push
+ * alone, while they are what `digest` was taken from (null: none approved): the driver reads them
+ * again as its last step before starting that push and lets it start those and no other.
+ * Everything else runs with hooks off: no hooks directory and no configured hook.
+ */
+export type RepositoryHooksPolicy =
+  | { readonly _tag: "all" }
+  | { readonly _tag: "none" }
+  | { readonly _tag: "approved-push"; readonly digest: string | null };
+
+export const RepositoryHooks = Context.Reference<RepositoryHooksPolicy>("@drgloo/tempo/vcs/RepositoryHooks", {
+  defaultValue: () => ({ _tag: "all" }),
+});
+
 /** Set by background discovery so its Git commands run in their own small lane, not the user's. */
-export const BackgroundGitWork = Context.Reference<boolean>("tempo/vcs/BackgroundGitWork", {
+export const BackgroundGitWork = Context.Reference<boolean>("@drgloo/tempo/vcs/BackgroundGitWork", {
   defaultValue: () => false,
 });
 
@@ -414,8 +466,14 @@ export class GitVcsDriver extends Context.Service<
     readonly pushCurrentBranch: (
       cwd: string,
       fallbackBranch: string | null,
-      options?: { readonly remoteName?: string | null },
+      options?: {
+        readonly remoteName?: string | null;
+        /** Fails, pushing nothing, when the checkout is on another branch. */
+        readonly expectedBranch?: string | undefined;
+      },
     ) => Effect.Effect<GitPushResult, GitCommandError>;
+    /** The hooks a push from `cwd` would run now; null when it would run none. */
+    readonly pushHooks: (cwd: string) => Effect.Effect<PushHooks | null, GitCommandError>;
     /** Where `pushCurrentBranch` would push the checked-out branch; null with no remote or when Git picks. */
     readonly resolvePushTarget: (
       cwd: string,
@@ -458,6 +516,14 @@ export class GitVcsDriver extends Context.Service<
       input: VcsCreateWorktreeInput,
       options?: CreateWorktreeOptions,
     ) => Effect.Effect<VcsCreateWorktreeResult, GitCommandError>;
+    /**
+     * Checks out a worktree's submodules as worktree creation does, honoring the same setting.
+     * Best effort: a failure is logged and leaves them incomplete.
+     */
+    readonly updateWorktreeSubmodules: (
+      worktreePath: string,
+      options?: Pick<CreateWorktreeOptions, "progress" | "submodules">,
+    ) => Effect.Effect<void>;
     /** Deletes the macOS worktree checkout cache in the background. */
     readonly clearWorktreeCheckoutCache: Effect.Effect<void>;
     /** Force-updates local `branch` to the primary remote's `ref`. */
@@ -475,6 +541,10 @@ export class GitVcsDriver extends Context.Service<
     ) => Effect.Effect<GitRefreshCheckedOutBranchResult, GitCommandError>;
     readonly ensureRemote: (input: GitEnsureRemoteInput) => Effect.Effect<string, GitCommandError>;
     readonly resolvePrimaryRemoteName: (cwd: string) => Effect.Effect<string, GitCommandError>;
+    readonly resolvePublishedBranchRef: (
+      cwd: string,
+      branch: string,
+    ) => Effect.Effect<string | null, GitCommandError>;
     readonly resolveDefaultBranchName: (
       cwd: string,
       remoteName: string,
@@ -613,7 +683,7 @@ function parseGitRemoteVerboseOutput(
   for (const line of output.split(/\r?\n/)) {
     // Git uses a tab before the URL and one space before the direction; both can occur in URLs.
     // Partial clones append the promisor filter, e.g. `(fetch) [blob:none]`.
-    const match = /^(\S+)\t(.+) \((fetch|push)\)(?:\s+\[[^\]]+\])?$/.exec(line);
+    const match = /^([^\t]+)\t(.+) \((fetch|push)\)(?:\s+\[[^\]]+\])?$/.exec(line);
     if (!match) {
       continue;
     }

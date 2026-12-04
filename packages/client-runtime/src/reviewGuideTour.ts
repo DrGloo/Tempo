@@ -1,8 +1,9 @@
 import type { FileDiffMetadata } from "@pierre/diffs";
 import type { PullRequestReviewGuideExcerpt, PullRequestReviewGuideStop } from "@drgloo/contracts";
 import { quoteGitPatchPath } from "@drgloo/shared/gitPatchPath";
-import { mFallback, msg } from "gt-i18n";
-import type { MFunctionType } from "gt-i18n/types";
+import { mFallback, msg, plural, part } from "gt-i18n";
+import type { M } from "gt-i18n";
+import type { MessageResolver } from "./errors/translatable.ts";
 
 export function stepTourPosition(current: number, delta: 1 | -1, stopCount: number): number {
   return Math.max(Math.min(current + delta, stopCount - 1), 0);
@@ -17,13 +18,18 @@ export function stopFilePaths(stop: PullRequestReviewGuideStop): ReadonlyArray<s
   ];
 }
 
-export function stopSubline(
-  stop: PullRequestReviewGuideStop,
-  resolve: MFunctionType = mFallback,
-): string {
+export function stopSubline(stop: PullRequestReviewGuideStop, resolve: MessageResolver = mFallback): string {
   const count = stopFilePaths(stop).length;
   if (count === 0) return resolve(msg("Context, no code"));
-  return resolve(msg("{count, plural, one {{count} file} other {{count} files}}", { count }));
+  return resolve(
+    msg`${plural(
+      { count },
+      {
+        one: part`${{ count }} file`,
+        other: part`${{ count }} files`,
+      },
+    )}`,
+  );
 }
 
 function noteMarker(index: number): string {

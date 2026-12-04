@@ -283,7 +283,7 @@ export default function LargeTextViewer(props: {
                 formatted: countFormat.format(meta.count),
               })}
         {meta.complete && meta.sizeBytes !== undefined
-          ? ` · ${meta.sizeBytes === 0 ? gt("0 bytes") : formatAttachmentSize(meta.sizeBytes, messages)}`
+          ? ` · ${meta.sizeBytes === 0 ? gt("0 bytes") : formatAttachmentSize(meta.sizeBytes, messages, undefined)}`
           : null}
       </div>
       {!meta.complete ? (

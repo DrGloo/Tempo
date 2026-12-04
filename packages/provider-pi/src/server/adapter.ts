@@ -1,3 +1,4 @@
+import { imageMimeTypeFromBytes } from "@drgloo/shared/image";
 import * as HostProcess from "@drgloo/shared/HostProcess";
 import * as NodeUtil from "node:util";
 import { AgentScope } from "@drgloo/shared/AgentScope";
@@ -3417,7 +3418,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             images.push({
               type: "image",
               data: Buffer.from(bytes).toString("base64"),
-              mimeType: attachment.mimeType,
+              mimeType: imageMimeTypeFromBytes(bytes) ?? attachment.mimeType,
             });
           }
         }
@@ -4030,6 +4031,10 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
                   const isCurrentFile = (file: string) =>
                     currentFile != null &&
                     path.resolve(cwd, file) === path.resolve(cwd, currentFile);
+                  const targetPath =
+                    targetFile === undefined ? undefined : path.resolve(cwd, targetFile);
+                  const isTargetFile = (file: string | null | undefined) =>
+                    file != null && path.resolve(cwd, file) === targetPath;
                   const boundaryFile =
                     firstBoundary.type === "nothing"
                       ? undefined
@@ -4040,7 +4045,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
                   if (
                     targetFile !== undefined &&
                     boundaryFile != null &&
-                    path.resolve(cwd, boundaryFile) !== path.resolve(cwd, targetFile)
+                    !isTargetFile(boundaryFile)
                   ) {
                     // A previous fork can carry the checkpoint into the session with the discard boundary.
                     const listing =

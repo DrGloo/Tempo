@@ -1,135 +1,398 @@
 {
   "e481f1980d0af649": "Tempo failed to start",
   "f48557e295622746": "This Tempo home is unavailable",
-  "97665653aa9129ad": "Checking for a newer version…",
-  "dce25e68e60eb512": "Version {version} is available. It can contain a fix.",
-  "2f015e6d5459dce9": "Update to {version}",
   "a75381f159f579f7": "Downloading {version}. Tempo restarts when the download is done.",
   "4395e8600449d16c": "Downloading {version} ({percent}%). Tempo restarts when the download is done.",
-  "4b4cf6843a4e0aba": "Version {version} started correctly on this computer. Download it and install it to go back.",
-  "b57c6134d74c0848": "Download {version}",
-  "1eeed583c2254507": "Get a different version from the releases page.",
-  "4cd5b64eeb26e1ee": "Open releases",
   "f1a5cda1ce85196d": "Your organization's managed policy stopped Tempo from starting. Send the details below to your IT administrator.",
   "b8fd015c02f98582": "Tempo could not start",
-  "4825d2a18a5fc093": "Copy details",
-  "3874c9f538653a6d": "Quit",
-  "0eec8b51246f5e2c": "The server wrote no output.",
   "1677e7e92081ee43": "Version {version}. Tempo tries again in the background. Logs: {logDir}",
-  "895f988b9de16f88": "WSL backend is still unavailable",
   "9e42ae64a3352909": "Tempo will use the Windows backend for this launch and retry WSL the next time the app starts.",
-  "b5435aa5b470bafd": "WSL backend couldn't start",
   "ac1519c75d7886e3": "Falling back to the Windows backend so Tempo can open. Re-enable the WSL backend from Settings > Sharing & access once the WSL distro is fixed.",
   "cc5a8327816d2706": "Another Tempo server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try `tempo update`. If the older launcher cannot update, run `tempo service uninstall` and optionally reinstall with `tempo service install` from a current CLI. If `tempo` is missing or outdated, install a current Tempo CLI, and pass `--base-dir` with the service's Tempo home to each command. Then reopen Tempo. You can also set a separate TEMPO_HOME and pair with the running server.",
   "1a972b4891705db5": "The Tempo background service is using this Tempo home (PID {pid}, port {port}, version {version}). Stop it with `tempo service uninstall`, passing `--base-dir` with this Tempo home, and reopen Tempo. You can also set a separate TEMPO_HOME and pair with the running server.",
   "629f73ba29810cf9": "The Tempo background service is using this Tempo home (PID {pid}, port {port}). Stop it with `tempo service uninstall`, passing `--base-dir` with this Tempo home, and reopen Tempo. You can also set a separate TEMPO_HOME and pair with the running server.",
   "29122ce96e87da80": "Another Tempo server (for example `tempo serve`, or one started over SSH) is using this Tempo home (PID {pid}, port {port}, version {version}). If a Tempo app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen Tempo. You can also set a separate TEMPO_HOME and pair with the running server.",
   "2b0ed95bb74c46e4": "Another Tempo server (for example `tempo serve`, or one started over SSH) is using this Tempo home (PID {pid}, port {port}). If a Tempo app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen Tempo. You can also set a separate TEMPO_HOME and pair with the running server.",
-  "6574442caf8bfd15": "Set up Screen Recording",
-  "a8210440c691b062": "Set up Accessibility",
-  "0cbbbd8abd25f9d4": "Set up Full Disk Access",
-  "4cd679200c978949": "Close permission helper",
   "53f30f8ec2c658de": "↑ Drag Tempo into the list above",
   "c622b0d9c787958c": "Drag Tempo to System Settings, or click to reveal in Finder",
-  "278648c9ff6fb9ce": "No trusted authority issued this certificate.",
-  "cf346dcfb658d4d3": "This certificate is not for this address.",
-  "20665d9b0c7c3e52": "This certificate has expired or is not valid yet.",
-  "e632aac04674913c": "{origin} wants to use your camera and microphone",
-  "379c230d24c9b5c5": "{origin} wants to use your microphone",
-  "576ac67fdb145936": "{origin} wants to use your camera",
   "7867158a36dc61fa": "macOS blocked Tempo from using your camera and microphone",
   "1cd37275fd03d85d": "macOS blocked Tempo from using your microphone",
   "03d3691a6871ec29": "macOS blocked Tempo from using your camera",
-  "565970a378986341": "Open",
-  "00ad8aeed0a6c461": "Cancel",
-  "2107cc3e7c4ac833": "Open this {protocol} link?",
-  "050db36de6624203": "A page in the browser wants to open another application:\n\n{url}",
-  "c1d7515ac0214ca1": "Trust and Remember",
-  "e89b5b30b1bc99bb": "{host} has an untrusted certificate",
-  "16d4c8a1431bd8c2": "Issued to: {name}",
-  "5862c92e2dabefab": "Issued by: {name}",
-  "cf559f06dc2e5432": "Valid: {start} – {end}",
-  "86fe6451f52e722a": "Fingerprint: {fingerprint}",
-  "7b20c92539acb4b6": "Trust it only if you know this certificate belongs to the site. Clearing this browser profile's cookies forgets it.",
-  "c67ec08c2c8d0cd9": "Could not trust the certificate for {host}",
   "b2e65cd7d1133150": "Tempo could not save this approval, so the page stays blocked. Check that the disk is not full and its data folder is writable, then try again.",
-  "a0315d43e8e5be7e": "Allow",
-  "2ec823ca24387055": "Block",
-  "709219ff9ff49a4f": "{origin} wants to know your location",
-  "8fc0b116123fb50b": "{origin} wants to see text and images copied to the clipboard",
-  "b6e5b31255e011c5": "OK",
   "d08a0e54f2805c60": "Allow Tempo in System Settings › Privacy & Security, then restart Tempo.",
-  "c0f756221736393f": "Preview · {title}",
-  "6994444f4fec4070": "Browser preview",
-  "49de6209699eb616": "Unnamed passkey",
-  "b4a5bb1075d95154": "Choose a passkey",
-  "61aa0109862ff7ca": "Nightly",
-  "f3430cac09a505a0": "Stable",
-  "1f12213f4d809e89": "You're up to date!",
   "9e914024312712dd": "Tempo {version} is currently the newest version available.",
-  "2ee2077700686fbb": "Update available",
   "19f3fbd01f8e74df": "A new version of Tempo is available.",
   "2a786c310784287d": "Tempo {version} is available.",
   "03da4d6c57e29244": "You're running Tempo {version}.",
-  "374b1cb8cb616d27": "Download",
-  "b0d022fe9d78def7": "Later",
-  "b9a0301ee1348da9": "Update downloading",
   "81221c6eaec7fa60": "A new version of Tempo is already downloading.",
   "863c737f6824a4f2": "Tempo {version} is already downloading.",
-  "bd6818c7f005654c": "Update ready",
   "8b7026777fd10a39": "A new version of Tempo is ready to install.",
   "1a32404e4d70eb40": "Tempo {version} is ready to install.",
   "0004202fbc68a26f": "Tempo will restart to install it. Any running tasks will be interrupted.",
-  "2f0a8211a72e29aa": "Restart",
-  "116a21f6cc215e5f": "Update check failed",
-  "32c88cd9421abf33": "Could not check for updates.",
-  "9e5ada64a94c10de": "This {build} build can't update from the {saved} track on its own. Switch the update track back to {build}, or use Review beside Update track to retry the switch to {saved}.",
-  "b37aca07d3c644d9": "An unknown error occurred. Please try again later.",
-  "c8c23435e780a60c": "Updates unavailable",
-  "aecf7c98b81bef7a": "Automatic updates are not available right now.",
-  "835247f842c92bc9": "About {appName}",
-  "959e09151d75e25b": "Check for Updates...",
-  "0c753e71e2dca0d0": "Settings...",
-  "d510731926e3ceed": "Services",
-  "a9fad846cd549d96": "Hide {appName}",
-  "4bd5ee69cf690b2d": "Hide Others",
-  "9d2c1417fb5f62ec": "Show All",
-  "4b375f39bfce229e": "Quit {appName}",
-  "83506e64878b7b48": "File",
   "0c6dd07f6daae397": "Show Main Window",
-  "b1f24efbd4e80225": "Close Developer Tools",
-  "2c85ee66be8b81b5": "Close Window",
-  "a4bf583403a4125b": "Exit",
-  "35b959237c8b221c": "Quit",
-  "31bfa0ca146dc77f": "Edit",
-  "8a6e013aa2aba5df": "Undo",
-  "ccae47bbef819830": "Redo",
-  "228c600d0e283938": "Cut",
-  "30b1b78cffc780c2": "Copy",
-  "7aced881395f74eb": "Paste",
-  "ebf150404ed417d5": "Paste as Text",
-  "983c993d804f0b29": "Delete",
-  "efb0c6cb3adb0d8d": "Select All",
-  "660715835d05ddca": "Speech",
-  "f0995859f0a14a6b": "Start Speaking",
-  "660e62472f879a5f": "Stop Speaking",
-  "25994350fd047a38": "View",
-  "573a9e6b17f4e9e3": "Reload",
-  "826cb3059ebc7cc3": "Force Reload",
-  "8340487d05e832e8": "Toggle Developer Tools",
-  "a7ab66e786347118": "Actual Size",
-  "a4ad1b27fdc9032d": "Zoom In",
-  "df6ed2014f1737a8": "Zoom Out",
-  "50fe114d093a5bc7": "Toggle Full Screen",
-  "d8c6d6d9845353da": "Window",
-  "f184aa190588625e": "Minimize",
-  "c20a9deaed71bd1c": "Zoom",
-  "d207ba3a23f94223": "Bring All to Front",
-  "7a72a6736dd09f82": "Help",
-  "953979a4737f48fa": "No suggestions",
-  "202e13f15a3dcd30": "Copy Link",
-  "8af79268f2349f4c": "Copy Email Address",
-  "a9f9254d458e49fe": "Copy Image",
-  "9c1b20fbc881de5d": "Desktop config",
-  "1b14230874f19eb9": "Images"
+  "e53efea34895f488": "Update ready",
+  "bc180ba81f137d59": "Update available",
+  "1f0546c43b56fda7": "Tempo will use the Windows backend for this launch and retry WSL the next time the app starts.",
+  "ced465c680b76749": [
+    "Another Tempo server (for example `tempo serve`, or one started over SSH) is using this Tempo home (PID ",
+    [
+      "pid"
+    ],
+    ", port ",
+    [
+      "port"
+    ],
+    "). If a Tempo app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen Tempo. You can also set a separate TEMPO_HOME and pair with the running server."
+  ],
+  "8a377dbaf8e3aa33": "Minimize",
+  "d330689bf4d09b3c": [
+    "The Tempo background service is using this Tempo home (PID ",
+    [
+      "pid"
+    ],
+    ", port ",
+    [
+      "port"
+    ],
+    "). Stop it with `tempo service uninstall`, passing `--base-dir` with this Tempo home, and reopen Tempo. You can also set a separate TEMPO_HOME and pair with the running server."
+  ],
+  "66f4021184b218f3": "↑ Drag Tempo into the list above",
+  "60372d4553a730fd": "Get a different version from the releases page.",
+  "36376190a4b2e0fa": "Quit",
+  "fae6dfa023d0a4a4": [
+    [
+      "origin"
+    ],
+    " wants to use your camera"
+  ],
+  "cf80c5ce72c27154": [
+    "Issued to: ",
+    [
+      "name"
+    ]
+  ],
+  "d2531b5fc19c58b3": [
+    [
+      "origin"
+    ],
+    " wants to see text and images copied to the clipboard"
+  ],
+  "936b24e87270b744": "Nightly",
+  "3e5d36d1fd7f2bf4": "Allow Tempo in System Settings › Privacy & Security, then restart Tempo.",
+  "3f9808d216329e7f": "Actual Size",
+  "b6276c40af82225c": [
+    "Issued by: ",
+    [
+      "name"
+    ]
+  ],
+  "534feb3050ddeb82": "This certificate has expired or is not valid yet.",
+  "fd5639b545281ae6": "Could not check for updates.",
+  "f8a451b31416092a": [
+    "The Tempo background service is using this Tempo home (PID ",
+    [
+      "pid"
+    ],
+    ", port ",
+    [
+      "port"
+    ],
+    ", version ",
+    [
+      "version"
+    ],
+    "). Stop it with `tempo service uninstall`, passing `--base-dir` with this Tempo home, and reopen Tempo. You can also set a separate TEMPO_HOME and pair with the running server."
+  ],
+  "399c67c8d01fcfa7": "Close permission helper",
+  "9a977b37cce7d9ea": "Unnamed passkey",
+  "b99b41c2bbd45a69": "Block",
+  "4188ef53a7b02ef1": "Images",
+  "fafa28a9a0c86ad8": "This certificate is not for this address.",
+  "ee00a5e4bf95c9bf": "Tempo could not save this approval, so the page stays blocked. Check that the disk is not full and its data folder is writable, then try again.",
+  "ea5807311cde5ccb": [
+    "Hide ",
+    [
+      "appName"
+    ]
+  ],
+  "65f3b974446a77d7": "Copy Link",
+  "08b5d738539b7463": [
+    "Could not trust the certificate for ",
+    [
+      "host"
+    ]
+  ],
+  "6b1b0f96f8c91702": "Update downloading",
+  "1c99bdb4ea717497": [
+    [
+      "host"
+    ],
+    " has an untrusted certificate"
+  ],
+  "f000bce73720651f": "macOS blocked Tempo from using your camera",
+  "8fad8b3d58041567": [
+    "Tempo ",
+    [
+      "version"
+    ],
+    " is currently the newest version available."
+  ],
+  "0b59c01867047580": "Paste",
+  "0ba0dfc92fae4ea6": "Drag Tempo to System Settings, or click to reveal in Finder",
+  "eb8939d7f18bd058": "Tempo failed to start",
+  "5fc83e63e028cfed": "Browser preview",
+  "2d865f0f73e3358d": "Delete",
+  "a99041bf11de0677": "Desktop config",
+  "d6aea91e5a2a33c0": [
+    "Valid: ",
+    [
+      "start"
+    ],
+    " – ",
+    [
+      "end"
+    ]
+  ],
+  "1f5f812f6dfbddce": "An unknown error occurred. Please try again later.",
+  "57a607f86f2e172e": [
+    "Another Tempo server (for example `tempo serve`, or one started over SSH) is using this Tempo home (PID ",
+    [
+      "pid"
+    ],
+    ", port ",
+    [
+      "port"
+    ],
+    ", version ",
+    [
+      "version"
+    ],
+    "). If a Tempo app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen Tempo. You can also set a separate TEMPO_HOME and pair with the running server."
+  ],
+  "0d91c5bf1f88e860": "File",
+  "f2fcf18e12c0e62e": "Another Tempo server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try `tempo update`. If the older launcher cannot update, run `tempo service uninstall` and optionally reinstall with `tempo service install` from a current CLI. Use `npx tempo@latest` if `tempo` is missing or outdated, and pass `--base-dir` with the service's Tempo home to each command. Then reopen Tempo. You can also set a separate TEMPO_HOME and pair with the running server.",
+  "f5d6ce2d99bfd656": [
+    "Downloading ",
+    [
+      "version"
+    ],
+    ". Tempo restarts when the download is done."
+  ],
+  "d9798df2bfdb7606": "Your organization's managed policy stopped Tempo from starting. Send the details below to your IT administrator.",
+  "30a8ef3bc97aaaae": "macOS blocked Tempo from using your camera and microphone",
+  "9729883c44cfa502": "Window",
+  "b5c3a0e2519a5be0": [
+    [
+      "origin"
+    ],
+    " wants to use your camera and microphone"
+  ],
+  "c7854618856ecd2f": [
+    "Version ",
+    [
+      "version"
+    ],
+    ". Tempo tries again in the background. Logs: ",
+    [
+      "logDir"
+    ]
+  ],
+  "2605288cfd106cc8": [
+    "Preview · ",
+    [
+      "title"
+    ]
+  ],
+  "0d4569fb5cff90e0": "Checking for a newer version…",
+  "2a756fa33474e953": "Restart",
+  "ff98238d55935e08": "Update check failed",
+  "a26766a65f6111e3": "A new version of Tempo is available.",
+  "8ac85f6f6b935f15": "The server wrote no output.",
+  "401d077e95c45668": "You're up to date!",
+  "2fc9e196cf9b50a6": "Close Window",
+  "063d52948fe3de2b": "Select All",
+  "20e91b9d22c2f46f": "Tempo will restart to install it. Any running tasks will be interrupted.",
+  "5565c71b971fc3dd": "A new version of Tempo is ready to install.",
+  "212f81a832f97856": "Bring All to Front",
+  "8cfcc2b2943aae3e": "Choose a passkey",
+  "45e4a6de6b15817b": "No suggestions",
+  "5145d26d268fab9c": [
+    "Tempo ",
+    [
+      "version"
+    ],
+    " is already downloading."
+  ],
+  "683ee862a8f20cb3": "Show All",
+  "bfea98a52f6d0ffa": "Stop Speaking",
+  "f1c4123bdda8f587": "Copy",
+  "b6cdad5a66a21f36": "Help",
+  "c3833e8fb4e7d79b": "Falling back to the Windows backend so Tempo can open. Re-enable the WSL backend from Settings > Sharing & access once the WSL distro is fixed.",
+  "e0b83984bb26f730": "Stable",
+  "c92718b6fe31d19d": "Tempo could not start",
+  "5cba23e34a00dd4f": "Zoom Out",
+  "0bd4046617777107": [
+    "Downloading ",
+    [
+      "version"
+    ],
+    " (",
+    [
+      "percent"
+    ],
+    "%). Tempo restarts when the download is done."
+  ],
+  "3b81d07d6c446645": [
+    "Quit ",
+    [
+      "appName"
+    ]
+  ],
+  "e0475c1e40e72822": "Exit",
+  "72dea87608e4858d": [
+    "Update to ",
+    [
+      "version"
+    ]
+  ],
+  "b6885e2f5a4dda1a": [
+    "Fingerprint: ",
+    [
+      "fingerprint"
+    ]
+  ],
+  "cc423ba542c74378": "Reload",
+  "518893f91e445430": [
+    "Download ",
+    [
+      "version"
+    ]
+  ],
+  "e65bbe9fcd576a10": "OK",
+  "4590a513415c6cef": "View",
+  "68efd8afc5acda41": "Allow",
+  "4f12f349194f1c68": "WSL backend is still unavailable",
+  "4a68edd86ac8138e": "Services",
+  "f2a4757041c347dd": "Toggle Full Screen",
+  "b4083a48aa3b4572": "Set up Full Disk Access",
+  "7b82ecc522028dbb": "Copy Image",
+  "27887a295c8c4ffa": "Toggle Developer Tools",
+  "f3ff0e3448460f67": "Force Reload",
+  "124158efd50f261b": "macOS blocked Tempo from using your microphone",
+  "1314a9133a4e95ce": "Start Speaking",
+  "1d2cdba7f33a334f": "WSL backend couldn't start",
+  "02adc8412a6aa3bf": "Zoom In",
+  "f0a4283faf8a9b3e": "Quit",
+  "e63b9fa18a099b0c": [
+    "Tempo ",
+    [
+      "version"
+    ],
+    " is available."
+  ],
+  "3d4f5cfdfbc1ee83": "Close Developer Tools",
+  "8b7c108f4c450ea9": "Redo",
+  "bec9cd92b8557fb9": "Set up Accessibility",
+  "e821adbeb7085e2f": "Later",
+  "e2bde7802b0fb8b2": [
+    "A page in the browser wants to open another application:\n\n",
+    [
+      "url"
+    ]
+  ],
+  "7fbe6d61df6b59b8": [
+    "Open this ",
+    [
+      "protocol"
+    ],
+    " link?"
+  ],
+  "50f30c68d9047924": [
+    [
+      "origin"
+    ],
+    " wants to know your location"
+  ],
+  "bf2b26aeee1552f1": [
+    "Version ",
+    [
+      "version"
+    ],
+    " started correctly on this computer. Download it and install it to go back."
+  ],
+  "f50c240922fc42a6": "Automatic updates are not available right now.",
+  "875c75f97723efa8": "Paste as Text",
+  "48b3cd9af32266c7": "Speech",
+  "be924a534cb8ecc5": [
+    "Version ",
+    [
+      "version"
+    ],
+    " is available. It can contain a fix."
+  ],
+  "c345d00924a92be1": "Open",
+  "adb80c5e0028772a": "Trust it only if you know this certificate belongs to the site. Clearing this browser profile's cookies forgets it.",
+  "8930286b4c6e67d8": "No trusted authority issued this certificate.",
+  "87111169e6f002e4": "Settings...",
+  "c53bda742e62e95f": "Open releases",
+  "90ccaf218f2b1927": "Set up Screen Recording",
+  "cb7c384358c99ef5": "Undo",
+  "c9d7dc5db1cde9e3": "A new version of Tempo is already downloading.",
+  "6b66a40eb1b6de36": "Cut",
+  "461d2709ee66419a": [
+    "About ",
+    [
+      "appName"
+    ]
+  ],
+  "ea99dc48faea2f7d": [
+    "You're running Tempo ",
+    [
+      "version"
+    ],
+    "."
+  ],
+  "302750b9666e25e9": [
+    "Tempo ",
+    [
+      "version"
+    ],
+    " is ready to install."
+  ],
+  "744985ab3a0d1e4e": "Cancel",
+  "716c7a6c7bba40ad": "Download",
+  "77e5b4caff8b68af": "Edit",
+  "e70c04e71faf3b55": "Zoom",
+  "2a1bb6d6e945a5e9": "Copy details",
+  "7899be6b2ab267c9": "Check for Updates...",
+  "699e785bd8e7ccee": "Copy Email Address",
+  "21f3082feec7a4a3": "Updates unavailable",
+  "ed6261c81e85b1be": "Hide Others",
+  "b1ae3d5ae4066f18": [
+    [
+      "origin"
+    ],
+    " wants to use your microphone"
+  ],
+  "eb7a98801da6a8d7": "This Tempo home is unavailable",
+  "e370358afa225f8f": [
+    "This ",
+    [
+      "build"
+    ],
+    " build can't update from the ",
+    [
+      "saved"
+    ],
+    " track on its own. Switch the update track back to ",
+    [
+      "build"
+    ],
+    ", or use Review beside Update track to retry the switch to ",
+    [
+      "saved"
+    ],
+    "."
+  ],
+  "c4e4ae0b8fe1b147": "Trust and Remember"
 }

@@ -18,8 +18,9 @@ import type {
   ThreadId,
 } from "@drgloo/contracts";
 import * as DateTime from "effect/DateTime";
-import { mFallback, msg } from "gt-i18n";
-import type { MFunctionType } from "gt-i18n/types";
+import { mFallback, msg, type Msg } from "gt-i18n";
+import type { M } from "gt-i18n";
+import type { MessageResolver } from "../errors/translatable.ts";
 
 import { formatSubagentDisplayTitle } from "./subagentDisplay.ts";
 import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
@@ -100,7 +101,7 @@ export interface ThreadRunSummary {
    */
   readonly providerStartingLabel?: string;
   /** `providerStartingLabel` as a `msg()` string; display sites resolve this one. */
-  readonly providerStartingLabelMsg?: string;
+  readonly providerStartingLabelMsg?: string | Msg;
   /** The starting provider, so clients can show its logo beside the label. */
   readonly providerStarting?: {
     readonly instanceId: ProviderInstanceId;
@@ -184,6 +185,8 @@ function threadRunStatusIsActive(status: ThreadRuntimeSummary["status"]): boolea
 export interface EnvironmentThreadShell {
   readonly environmentId: EnvironmentId;
   readonly connectionPhase?: EnvironmentConnectionPhase | undefined;
+  /** A task it delegated to a linked environment is at work while it has no state of its own. */
+  readonly remoteWorking?: boolean | undefined;
   readonly id: ThreadId;
   readonly projectId: ProjectId;
   readonly title: string;
@@ -200,6 +203,8 @@ export interface EnvironmentThreadShell {
   readonly linkOrigin: OrchestrationV2ThreadShell["linkOrigin"] | null;
   /** The thread in a linked environment that delegated this one, if one did. */
   readonly delegatedFrom: OrchestrationV2ThreadShell["delegatedFrom"] | null;
+  /** A move to a linked environment: waiting, under way, done, or failed. */
+  readonly handoff: NonNullable<OrchestrationV2ThreadShell["handoff"]> | null;
   /** The workflow run this thread is an agent step of, if it is one. */
   readonly workflowRun: OrchestrationV2ThreadShell["workflowRun"] | null;
   readonly activeProviderThreadId: OrchestrationV2ThreadShell["activeProviderThreadId"];
@@ -269,6 +274,11 @@ function terminalRunStatus(status: OrchestrationV2RunStatus): boolean {
     status === "cancelled" ||
     status === "rolled_back"
   );
+}
+
+/** Whether a delegated child's thread is at work now, read the way its own row reads. */
+export function delegatedChildIsWorking(thread: OrchestrationV2ThreadShell): boolean {
+  return threadRuntimeIsActive(shellRuntime(thread)) && thread.blockedOnThreadWait !== true;
 }
 
 // Only work the agent waits on holds it: commands and monitors it left running
@@ -360,6 +370,7 @@ export function presentThreadShell(
     forkedFrom: thread.forkedFrom,
     linkOrigin: thread.linkOrigin ?? null,
     delegatedFrom: thread.delegatedFrom ?? null,
+    handoff: thread.handoff ?? null,
     workflowRun: thread.workflowRun ?? null,
     activeProviderThreadId: thread.activeProviderThreadId,
     latestRun,
@@ -444,15 +455,10 @@ export function resolveThreadWorkingStartedAt(input: {
   return null;
 }
 
-export function formatWorkingDurationLabel(
-  elapsedMs: number,
-  resolve: MFunctionType = mFallback,
-): string {
+export function formatWorkingDurationLabel(elapsedMs: number, resolve: MessageResolver = mFallback): string {
   const seconds = Number.isFinite(elapsedMs) ? Math.max(0, Math.floor(elapsedMs / 1000)) : 0;
-  if (seconds < 60) return resolve(msg("{count}s", { count: seconds }));
+  if (seconds < 60) return resolve(msg`${{ count: seconds }}s`);
   const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return resolve(msg("{count}m", { count: minutes }));
-  return resolve(
-    msg("{hours}h {minutes}m", { hours: Math.floor(minutes / 60), minutes: minutes % 60 }),
-  );
+  if (minutes < 60) return resolve(msg`${{ count: minutes }}m`);
+  return resolve(msg`${{ hours: Math.floor(minutes / 60) }}h ${{ minutes: minutes % 60 }}m`);
 }

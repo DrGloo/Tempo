@@ -19,7 +19,8 @@ import {
   AuthTerminalReadScope,
 } from "@drgloo/contracts";
 import { mFallback, msg } from "gt-i18n";
-import type { MFunctionType } from "gt-i18n/types";
+import type { M } from "gt-i18n";
+import type { MessageResolver } from "./messageResolver.ts";
 
 export const AUTH_SCOPE_OPTIONS: ReadonlyArray<{
   readonly scope: AuthGrantScope;
@@ -124,7 +125,7 @@ export function sessionPermissionsUnavailableMessage(
     /** The environment answered that this session is not signed in; retrying will not change that. */
     readonly rejected: boolean;
   },
-  resolve: MFunctionType = mFallback,
+  resolve: MessageResolver = mFallback,
 ): string {
   if (!input.connected)
     return resolve(msg("Connect to this environment to view this session’s permissions."));

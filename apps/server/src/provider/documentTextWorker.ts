@@ -6,7 +6,7 @@ import * as NodeUtil from "node:util";
 import { characterEntities } from "character-entities";
 import { SaxesParser, type SaxesTagPlain } from "saxes";
 import * as Yauzl from "yauzl";
-import { terminalOutputCollapseRedraws } from "@drgloo/shared/terminalOutput";
+import { notebookOutputGroups, notebookStreamText } from "@drgloo/shared/notebookOutput";
 
 const MAX_INPUT = 16 * 1024 * 1024;
 const MAX_EXPANDED = 32 * 1024 * 1024;
@@ -75,9 +75,9 @@ type TextPart =
   | { columnGap: number }
   | { imageDescription: string }
   | { fallback: string }
-  | { notebookOutput: Iterable<string> };
+  | { notebookCell: string; source: Iterable<string>; outputs: Iterable<string> };
 
-const NOTEBOOK_OUTPUT_HEADING = "\nOutput:\n";
+const NOTEBOOK_OUTPUT_HEADING = "Output:\n";
 const NOTEBOOK_OUTPUT_TEXT = /[^\s\0]/u;
 
 const TRUNCATED = "\n\n[Extracted text truncated at document extraction limits.]";
@@ -1401,14 +1401,31 @@ function* notebook(source: string): Generator<TextPart, void> {
   }
   function outputText(value: unknown, stream = false): string {
     // Notebook fragments can split a terminal escape sequence or a CRLF pair.
-    const plain = NodeUtil.stripVTControlCharacters([...lines(value)].join(""));
-    return stream ? terminalOutputCollapseRedraws(plain) : plain;
+    const text = [...lines(value)].join("");
+    return stream
+      ? notebookStreamText(text, NodeUtil.stripVTControlCharacters)
+      : NodeUtil.stripVTControlCharacters(text);
   }
   function* cellOutputParts(outputs: readonly unknown[]): Generator<string, void> {
-    for (const output of outputs) {
+    let needsLineBreak = false;
+    function* line(text: string, keepEmpty = false) {
+      if (keepEmpty || /[^\0]/u.test(text)) {
+        if (needsLineBreak) yield "\n";
+        needsLineBreak = !/\n\0*$/u.test(text);
+      }
+      yield text;
+    }
+    for (const group of notebookOutputGroups(outputs, (value) => [...lines(value)].join(""))) {
+      if (group.kind === "stream") {
+        yield* line(outputText(group.text, true));
+        continue;
+      }
+      const output = group.output;
       if (!output || typeof output !== "object") continue;
       if ("text" in output)
-        yield outputText(output.text, "output_type" in output && output.output_type === "stream");
+        yield* line(
+          outputText(output.text, "output_type" in output && output.output_type === "stream"),
+        );
       else if (
         "data" in output &&
         output.data &&
@@ -1418,24 +1435,24 @@ function* notebook(source: string): Generator<TextPart, void> {
         const plain = outputText(
           "text/plain" in output.data ? output.data["text/plain"] : undefined,
         );
-        yield "text/markdown" in output.data && !NOTEBOOK_OUTPUT_TEXT.test(plain)
-          ? outputText(output.data["text/markdown"])
-          : plain;
+        yield* line(
+          "text/markdown" in output.data && !NOTEBOOK_OUTPUT_TEXT.test(plain)
+            ? outputText(output.data["text/markdown"])
+            : plain,
+        );
       } else if ("output_type" in output && output.output_type === "error") {
         const name = outputText("ename" in output ? output.ename : undefined);
         const value = outputText("evalue" in output ? output.evalue : undefined);
-        if (NOTEBOOK_OUTPUT_TEXT.test(name + value)) {
-          yield name;
-          if ("evalue" in output) yield ": " + value;
-        } else yield name + value;
-        yield "\n";
+        yield* line(
+          "evalue" in output && NOTEBOOK_OUTPUT_TEXT.test(name + value)
+            ? `${name}: ${value}`
+            : name + value,
+        );
         if ("traceback" in output)
-          for (const line of lines(output.traceback)) {
-            yield NodeUtil.stripVTControlCharacters(line);
-            yield "\n";
+          for (const frame of lines(output.traceback)) {
+            yield* line(NodeUtil.stripVTControlCharacters(frame), true);
           }
       }
-      yield "\n";
     }
   }
   for (const [index, cell] of book.cells.entries()) {
@@ -1443,12 +1460,11 @@ function* notebook(source: string): Generator<TextPart, void> {
     if (!cell || typeof cell !== "object") continue;
     const cellType = "cell_type" in cell ? cell.cell_type : undefined;
     const kind = NOTEBOOK_CELL_TYPES.find((type) => type === cellType) ?? "markdown";
-    yield `## Cell ${index + 1} (${kind})\n`;
-    if ("source" in cell) yield* lines(cell.source);
-    if ("outputs" in cell && Array.isArray(cell.outputs)) {
-      yield { notebookOutput: cellOutputParts(cell.outputs) };
-    }
-    yield "\n\n";
+    yield {
+      notebookCell: `## Cell ${index + 1} (${kind})`,
+      source: lines(cell.source),
+      outputs: cellOutputParts(Array.isArray(cell.outputs) ? cell.outputs : []),
+    };
   }
 }
 
@@ -1624,6 +1640,7 @@ function* rtfParts(
   let fallback = 0;
   let verifiedThrough = 0;
   const footnoteStart = /[\r\n]*(?:\\\*[\r\n]*)?\\footnote(?![a-zA-Z]|-?\d) ?/y;
+  const shapeInstructions = /\*[\r\n]*\\shpinst(?![a-z])/iy;
   let footnoteDepth: number | undefined;
   for (let i = 0; i < source.length; i++) {
     const char = source[i]!;
@@ -1755,7 +1772,8 @@ function* rtfParts(
         else {
           yield* flushBytes();
           // Shape instructions are an optional destination, but a text box keeps its text there.
-          if (rest[0] === "*" && !/^\*[\r\n]*\\shpinst(?![a-z])/i.test(rest)) state.skip = true;
+          shapeInstructions.lastIndex = i;
+          if (rest[0] === "*" && !shapeInstructions.test(source)) state.skip = true;
           // A backslash before a line break is \par; TextEdit ends paragraphs this way.
           else if (!hidden() && (rest[0] === "\n" || rest[0] === "\r"))
             yield state.inTable ? " " : "\n";
@@ -1946,7 +1964,7 @@ async function* document(path: string, extension: string): AsyncGenerator<TextPa
         let index = 0;
         for (const part of all(content, extension === ".ods" ? "table" : "page")) {
           yield extension === ".ods"
-            ? `\n\n## Sheet: ${part.attrs.name ?? "Untitled"}\n`
+            ? `\n\n## Sheet: ${part.attrs.name?.trim() ? part.attrs.name : "Untitled"}\n`
             : `\n\n## Slide ${++index}\n`;
           if (extension === ".ods") {
             yield* table(part);
@@ -2229,6 +2247,18 @@ export async function extractDocumentText(path: string, extension: string): Prom
     remaining -= Math.min(raw.length, remaining);
     return value;
   };
+  let notebookTail = "\n\n";
+  const notebookPadding = (gap: "\n" | "\n\n") =>
+    gap.slice(/\n\r?\n$/u.test(notebookTail) ? 2 : notebookTail.endsWith("\n") ? 1 : 0);
+  const appendNotebook = (value: string) => {
+    if (!value) return;
+    result += value;
+    notebookTail = (notebookTail + value.slice(-3)).slice(-3);
+  };
+  const writeNotebook = (raw: string) => {
+    appendNotebook(takeRaw(raw));
+    if (remaining === 0) throw new Truncation("Output budget");
+  };
   try {
     // Charge raw text before normalization so repeated whitespace also exhausts the budget.
     for await (let part of document(path, extension)) {
@@ -2278,29 +2308,35 @@ export async function extractDocumentText(path: string, extension: string): Prom
       } else if ("imageDescription" in part) {
         raw = part.imageDescription;
         isImageDescription = true;
-      } else if ("notebookOutput" in part) {
+      } else if ("notebookCell" in part) {
+        writeNotebook(notebookPadding("\n\n") + part.notebookCell);
+        let firstSource = true;
+        for (const source of part.source) {
+          if (!source) continue;
+          if (firstSource && /[^\0]/u.test(source)) {
+            writeNotebook("\n");
+            firstSource = false;
+          }
+          writeNotebook(source);
+        }
+        const heading = notebookPadding("\n") + NOTEBOOK_OUTPUT_HEADING;
         // Charge leading whitespace as it arrives, but render it only with readable output.
         let pending: string | undefined = "";
-        for (const output of part.notebookOutput) {
-          if (pending !== undefined) {
-            if (NOTEBOOK_OUTPUT_TEXT.test(output.slice(0, remaining))) {
-              const roomAfterHeading = Math.max(0, remaining - NOTEBOOK_OUTPUT_HEADING.length);
-              const fittingOutput =
-                output.length < roomAfterHeading
-                  ? output
-                  : output.slice(0, roomAfterHeading).replace(TRAILING_HIGH_SURROGATE, "");
-              if (!NOTEBOOK_OUTPUT_TEXT.test(fittingOutput)) throw new Truncation("Output budget");
-              result += takeRaw(NOTEBOOK_OUTPUT_HEADING) + pending;
-              pending = undefined;
-              midLine = false;
-            }
+        for (const output of part.outputs) {
+          if (pending !== undefined && NOTEBOOK_OUTPUT_TEXT.test(output.slice(0, remaining))) {
+            const roomAfterHeading = Math.max(0, remaining - heading.length);
+            const fittingOutput =
+              output.length < roomAfterHeading
+                ? output
+                : output.slice(0, roomAfterHeading).replace(TRAILING_HIGH_SURROGATE, "");
+            if (!NOTEBOOK_OUTPUT_TEXT.test(fittingOutput)) throw new Truncation("Output budget");
+            writeNotebook(heading);
+            appendNotebook(pending);
+            pending = undefined;
           }
           const value = takeRaw(output);
           if (pending !== undefined) pending += value;
-          else {
-            result += value;
-            midLine = endsMidLine(value) ?? midLine;
-          }
+          else appendNotebook(value);
           if (remaining === 0) throw new Truncation("Output budget");
         }
         continue;
@@ -2389,7 +2425,10 @@ export async function extractDocumentText(path: string, extension: string): Prom
     truncated = true;
   }
   if (rtfNote !== undefined) result += rtfNote;
-  result = result.replaceAll(/\n(?:[ \t]*\n){2,}/g, "\n\n").trimEnd();
+  // Notebook blank lines can be part of a string literal or saved output.
+  if (extension !== ".ipynb") result = result.replaceAll(/\n(?:[ \t]*\n){2,}/g, "\n\n").trimEnd();
   if (!result && !truncated) throw new Error("No text extracted");
-  return truncated ? result.replace(TRAILING_HIGH_SURROGATE, "").trimEnd() + TRUNCATED : result;
+  if (!truncated) return result;
+  const prefix = result.replace(TRAILING_HIGH_SURROGATE, "");
+  return (extension === ".ipynb" ? prefix : prefix.trimEnd()) + TRUNCATED;
 }

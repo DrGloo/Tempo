@@ -1,3 +1,4 @@
+import type { MessageResolver } from "../errors/translatable.ts";
 // @effect-diagnostics globalTimers:off globalFetch:off - This browser and WebView transport runs without an Effect runtime.
 import { type DeviceHubAccess, withDeviceHubQuery } from "../device/hubAccess.ts";
 import {
@@ -6,7 +7,7 @@ import {
   type PreviewViewportSetting,
 } from "@drgloo/contracts";
 import { mFallback, msg } from "gt-i18n";
-import type { MFunctionType } from "gt-i18n/types";
+import type { M } from "gt-i18n";
 
 export const PREVIEW_STREAM_BASE_PATH = "/api/preview-stream";
 
@@ -25,12 +26,13 @@ export interface PreviewStreamControl {
     readonly type: string;
     readonly message: string;
     readonly defaultValue: string;
+    readonly authChallengeId?: string;
   };
 }
 
 export const previewStreamControlLabel = (
   control: PreviewStreamControl | null,
-  resolve: MFunctionType = mFallback,
+  resolve: MessageResolver = mFallback,
 ): string =>
   !control
     ? resolve(msg("Connecting..."))
@@ -42,9 +44,7 @@ export const previewStreamControlLabel = (
           ? resolve(msg("Agent has control"))
           : control.controller === "another-viewer"
             ? resolve(msg("Another viewer has control"))
-            : resolve(
-                msg("Watching", { $context: "preview stream status, viewing without control" }),
-              );
+            : resolve(msg({ context: "preview stream status, viewing without control" })`Watching`);
 
 const isPreviewStreamDialog = (value: unknown): value is PreviewStreamControl["dialog"] =>
   value === null ||
@@ -54,13 +54,21 @@ const isPreviewStreamDialog = (value: unknown): value is PreviewStreamControl["d
     "message" in value &&
     typeof value.message === "string" &&
     "defaultValue" in value &&
-    typeof value.defaultValue === "string");
+    typeof value.defaultValue === "string" &&
+    (!("authChallengeId" in value) || typeof value.authChallengeId === "string"));
 
 /** Coordinates are page CSS px. */
 export type PreviewStreamInput =
   | { readonly type: "takeControl" }
   | { readonly type: "releaseControl" }
-  | { readonly type: "dialog"; readonly accept: boolean; readonly promptText?: string }
+  | {
+      readonly type: "dialog";
+      readonly accept: boolean;
+      readonly promptText?: string;
+      readonly authChallengeId?: string | undefined;
+      readonly username?: string;
+      readonly password?: string;
+    }
   | { readonly type: "viewport"; readonly setting: PreviewViewportSetting }
   | {
       readonly type: "mouse";
@@ -526,7 +534,7 @@ const decodeHostSetup = (reason: string): PreviewStreamHostSetup => {
 
 export const previewStreamHostSetupMessage = (
   setup: PreviewStreamHostSetup,
-  resolve: MFunctionType = mFallback,
+  resolve: MessageResolver = mFallback,
 ) =>
   setup.need === "sandbox"
     ? resolve(

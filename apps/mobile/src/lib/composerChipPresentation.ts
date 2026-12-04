@@ -100,20 +100,17 @@ export function contextChipLabel(
 ): string {
   return available
     ? label
-    : resolve(
-        msg({
-          context: "composer chip whose attached context is missing",
-        })`${{ label }} · unavailable`,
-      );
+    : resolve(msg("{label} · unavailable", { label, $context: "composer chip whose attached context is missing" }));
 }
 
 export function composerChipSizeSuffix(
   record?: { readonly kind?: string; readonly sizeBytes?: number },
   resolve: MessageResolver = m,
+  locale?: string,
 ): string {
   if (record?.kind !== "file" && record?.kind !== "image") return "";
   return typeof record.sizeBytes === "number"
-    ? formatAttachmentSize(record.sizeBytes, resolve)
+    ? formatAttachmentSize(record.sizeBytes, resolve, locale)
     : "";
 }
 

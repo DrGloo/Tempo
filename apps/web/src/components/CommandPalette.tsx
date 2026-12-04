@@ -2103,6 +2103,13 @@ function OpenCommandPaletteDialog(props: {
     };
   }
 
+  function captureProjectViewCurrent(): () => boolean {
+    const palette = useCommandPaletteStore.getState();
+    const view = viewGeneration.current;
+    return () =>
+      useCommandPaletteStore.getState() === palette && viewGeneration.current === view;
+  }
+
   type AddProjectInput = {
     readonly environmentId: EnvironmentId;
     readonly rawCwd: string;

@@ -79,9 +79,7 @@ import { useTextGenerationTargets } from "../../textGenerators";
 import { ensureLocalApi, readLocalApi } from "../../localApi";
 import { isDefaultSidebarRowLayout, resolveSidebarRowLayout } from "../sidebar/sidebarRowLayout";
 import {
-  isDefaultThreadDetailsOrder,
   isDefaultThreadDetailsVisibility,
-  resolveThreadDetailsOrder,
   resolveThreadDetailsVisibility,
   RESET_THREAD_DETAILS_ITEMS,
 } from "../chat/threadDetailsItems";
@@ -577,11 +575,10 @@ export function useSettingsRestore(onRestored?: () => void) {
       : []),
     ...getChangedTypographySettingLabels(settings, messages),
     ...(!isDefaultSidebarRowLayout(resolveSidebarRowLayout(settings.sidebarRowLayout))
-      ? [gt`Sidebar thread rows`]
+      ? [gt("Sidebar thread rows")]
       : []),
-    ...(!isDefaultThreadDetailsVisibility(resolveThreadDetailsVisibility(settings)) ||
-    !isDefaultThreadDetailsOrder(resolveThreadDetailsOrder(settings))
-      ? [gt`Thread details`]
+    ...(!isDefaultThreadDetailsVisibility(resolveThreadDetailsVisibility(settings))
+      ? [gt("Thread details")]
       : []),
     ...(settings.diffFilesCollapsed !== DEFAULT_UNIFIED_SETTINGS.diffFilesCollapsed
       ? [gt("Default diff file state")]

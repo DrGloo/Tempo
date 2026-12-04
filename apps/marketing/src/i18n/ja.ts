@@ -7,6 +7,7 @@ export const ja: Messages = {
     socialImageAlt:
       "黒い背景に Tempo のロゴと名前。",
     homeLabel: "Tempo ホーム",
+    docs: "ドキュメント",
     download: "ダウンロード",
     language: "言語",
     mitLicensed: "MIT ライセンス",
@@ -18,14 +19,14 @@ export const ja: Messages = {
     description: "Tempo。ローカルファーストのコーディングエージェント制御プレーン。",
     heroTitle: ["ローカルファーストの", "コーディングエージェント", "制御プレーン。"],
     heroSub:
-      "Claude Code、Codex、Antigravity、OpenCode、Cursor、Grok をひとつの画面からオーケストレーション。サブスクリプションは手持ちのものをそのまま。まるごとフォークも自由です。",
+      "Claude Code、Codex、Antigravity、OpenCode、Grok Build をひとつの画面からオーケストレーション。サブスクリプションは手持ちのものをそのまま。まるごとフォークも自由です。",
     downloadForMac: "macOS 版をダウンロード",
     downloadForWindows: "Windows 版をダウンロード",
     downloadForLinux: "Linux 版をダウンロード",
     sourceLink: "コードを盗もう（合法的に）",
     harnessTitle: "サブスクは持ち込みで",
     harnessBody:
-      "Tempo はトークンの上乗せ販売を行いません。すでにお持ちの認証情報で、Claude Code、Codex、Antigravity、OpenCode、Cursor、Grok をつなぐだけ。Tempo は制御プレーンのみを提供。プランは今のままで。",
+      "Tempo はトークンの上乗せ販売を行いません。すでにお持ちの認証情報で、Claude Code、Codex、Antigravity、OpenCode、Grok Build をつなぐだけ。Tempo は制御プレーンのみを提供。プランは今のままで。",
     googleSignIn: "Google でサインイン",
     harnessPoints: [
       "キーの再販なし。使用量の上限なし。",

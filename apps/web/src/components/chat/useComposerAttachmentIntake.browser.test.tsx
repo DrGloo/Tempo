@@ -446,7 +446,7 @@ it("returns focus to the composer editor after confirming removal of a reference
       countReservedAttachments: () => images.length,
       addComposerImage: () => [],
       addComposerImagesToDraft: () => [],
-      addComposerFilesToDraft: () => ({ addedIds: [], committedIds: [] }),
+      addComposerFilesToDraft: () => [],
       removeComposerImageFromDraft: (id) => {
         composerImagesRef.current = composerImagesRef.current.filter((image) => image.id !== id);
         setImages(composerImagesRef.current);

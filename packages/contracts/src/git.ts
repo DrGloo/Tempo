@@ -3,6 +3,7 @@ import * as Schema from "effect/Schema";
 import {
   GitRefName,
   ForwardCompatibleOptional,
+  NonBlankString,
   NonNegativeInt,
   PositiveInt,
   ProjectId,
@@ -108,7 +109,7 @@ const GitResolvedPullRequest = Schema.Struct({
 export type GitResolvedPullRequest = typeof GitResolvedPullRequest.Type;
 
 export const VcsStatusInput = Schema.Struct({
-  cwd: TrimmedNonEmptyStringSchema,
+  cwd: NonBlankString,
 });
 export type VcsStatusInput = typeof VcsStatusInput.Type;
 
@@ -137,6 +138,8 @@ export const GitRunStackedActionInput = Schema.Struct({
   action: GitStackedAction,
   commitMessage: Schema.optional(TrimmedNonEmptyStringSchema.check(Schema.isMaxLength(10_000))),
   featureBranch: Schema.optional(Schema.Boolean),
+  /** The branch the user confirmed; the action fails if the checkout has moved off it. */
+  expectedBranch: Schema.optional(GitRefName),
   filePaths: Schema.optional(Schema.Array(GitFilePath).check(Schema.isMinLength(1))),
   threadId: Schema.optional(ThreadId),
   projectId: Schema.optional(ProjectId),

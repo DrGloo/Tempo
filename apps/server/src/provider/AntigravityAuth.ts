@@ -57,6 +57,7 @@ const isSetupError = Schema.is(ProviderSetupError);
 const isAcpRequestError = Schema.is(AcpErrors.AcpRequestError);
 const isAcpProcessExitedError = Schema.is(AcpErrors.AcpProcessExitedError);
 const isAcpErrorDetails = Schema.is(Schema.Struct({ details: Schema.String }));
+const isAcpTransportError = Schema.is(AcpErrors.AcpTransportError);
 
 interface AuthSnapshot {
   readonly ownerSessionId: string | null;
@@ -157,6 +158,10 @@ function safeAuthFailure(
     }
     if (isSetupError(error.value)) {
       return error.value.detail;
+    }
+    // The driver wraps a refused runtime's update instruction in a transport error.
+    if (isAcpTransportError(error.value) && isSetupError(error.value.cause)) {
+      return error.value.cause.detail;
     }
     if (isAcpProcessExitedError(error.value)) {
       const { code, signal } = error.value;
@@ -259,7 +264,9 @@ export const makeAntigravityAuth = Effect.fn("makeAntigravityAuth")(function* <
             if (operation !== "idle") {
               return yield* setupError(
                 "startProcess",
-                "Antigravity sign-in or sign-out is in progress. Try again after it finishes.",
+                operation === "closed"
+                  ? "This Antigravity session belongs to a provider instance that was reconfigured. Send the message again to start a new session."
+                  : "Antigravity sign-in or sign-out is in progress. Try again after it finishes.",
               );
             }
             processes.add(owned);

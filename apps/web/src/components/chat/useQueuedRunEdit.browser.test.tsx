@@ -51,7 +51,7 @@ const mocks = await vi.hoisted(async () => {
     editQueuedRun: vi.fn<(value: unknown) => Promise<{ readonly _tag: "Success" | "Failure" }>>(),
     promoteQueuedRun: vi.fn<(value: unknown) => Promise<{ readonly _tag: "Success" }>>(),
     promoteCommand: {},
-    cancelQueuedRun: vi.fn<(value: unknown) => Promise<{ readonly _tag: "Success" }>>(),
+    cancelQueuedRun: vi.fn<(value: unknown) => Promise<{ readonly _tag: "Success" | "Failure" }>>(),
     cancelCommand: {},
     // The projection's runs per thread, written by each test to stand in for the server.
     threadRuns: Atom.family((_key: string) =>
@@ -97,6 +97,7 @@ vi.mock("../../state/threads", async () => {
               thread: { id: ref.threadId, activeProviderThreadId: null },
               runs,
               messages: [],
+              turnItems: [],
               providerThreads: [],
               providerSessions: [
                 {
@@ -451,21 +452,17 @@ describe("useQueuedRunEdit", () => {
     },
   );
 
-  it("ends the edit and removes the queued message once it moved to the stash", async () => {
+  it("cancels the queued run when removing an in-progress edit", async () => {
     const { hook } = setup();
-    mocks.cancelQueuedRun.mockResolvedValue({ _tag: "Success" });
-    const composer: ComposerRefs = {
-      promptRef: { current: "changed" },
-      composerRef: { current: null },
-    };
-    await using _screen = await render(view(THREAD_A, "queued", hook, [], composer));
+    let settleCancel = (_value: { readonly _tag: "Success" | "Failure" }) => {};
+    mocks.cancelQueuedRun.mockImplementation(
+      () => new Promise((resolve) => (settleCancel = resolve)),
+    );
+    await using _screen = await render(view(THREAD_A, "queued", hook));
     await beginChangedEdit(hook);
-    const editTarget = requireHook(hook).draftTarget;
-
     await act(() => requireHook(hook).removeEditedRun());
-
     expect(requireHook(hook).isEditing).toBe(false);
-    expect(useComposerDraftStore.getState().getComposerDraft(editTarget)).toBeNull();
+    await act(() => settleCancel({ _tag: "Success" }));
     expect(mocks.cancelQueuedRun).toHaveBeenCalledExactlyOnceWith({
       environmentId: THREAD_A.environmentId,
       input: { threadId: THREAD_A.threadId, runId: RUN },

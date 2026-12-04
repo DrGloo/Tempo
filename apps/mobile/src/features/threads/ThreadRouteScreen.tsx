@@ -1108,22 +1108,24 @@ function ThreadRouteContent(
     );
   };
   const setupTurnStartedAt = composer.selectedThreadActivityRun?.startedAt ?? null;
+  const worktreeUserMessages = composer.selectedThreadFeed.flatMap((entry) =>
+    entry.type === "message" && entry.message.role === "user"
+      ? [{ id: entry.message.id, createdAt: entry.message.createdAt }]
+      : [],
+  );
   const { visible: worktreeSetup } = useWorktreeSetup({
     environmentId: selectedThread?.environmentId ?? null,
     threadId: selectedThread?.id ?? null,
     preparing:
       composer.selectedThreadActivityRun?.status === "preparing" ||
       selectedThread?.runtime?.status === "preparing" ||
-      selectedThread?.worktreePath != null ||
       (selectedThreadCreation?.message.creation?.workspaceMode === "worktree" &&
         selectedThreadCreation.outcome == null),
+    hasWorktree: selectedThread?.worktreePath != null,
+    retryablePreparation:
+      selectedThreadDetail?.runs.some((run) => run.status === "preparing") ?? false,
     runs: selectedThreadDetail?.runs ?? [],
-    followUpSent:
-      composer.selectedThreadFeed.filter(
-        (entry) => entry.type === "message" && entry.message.role === "user",
-      ).length +
-        composer.selectedThreadQueueCount >
-      1,
+    userMessages: worktreeUserMessages,
   });
   const awaitingBootstrapTurn =
     worktreeSetup !== null
@@ -1298,7 +1300,23 @@ function ThreadRouteContent(
           environmentLabel={selectedEnvironmentConnection?.environmentLabel ?? null}
           selectedThreadFeed={composer.selectedThreadFeed}
           pendingHandoff={composer.pendingHandoff}
-          activityRun={composer.selectedThreadActivityRun}
+          activityRun={
+            composer.selectedThreadActivityRun
+              ? {
+                  runId: composer.selectedThreadActivityRun.runId,
+                  status: composer.selectedThreadActivityRun.status,
+                  startedAt: composer.selectedThreadActivityRun.startedAt,
+                  completedAt: composer.selectedThreadActivityRun.completedAt,
+                  turnEnded: composer.selectedThreadActivityRun.turnEnded,
+                  providerStartingLabel: composer.selectedThreadActivityRun.providerStartingLabel,
+                  providerStartingLabelMsg:
+                    typeof composer.selectedThreadActivityRun.providerStartingLabelMsg === "string"
+                      ? composer.selectedThreadActivityRun.providerStartingLabelMsg
+                      : undefined,
+                  providerStarting: composer.selectedThreadActivityRun.providerStarting,
+                }
+              : null
+          }
           activeWorkStartedAt={
             creationState?.kind === "preparing" ||
             (worktreeSetup !== null && setupTurnStartedAt === null)

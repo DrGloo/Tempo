@@ -1,5 +1,6 @@
 import { mFallback, msg } from "gt-i18n";
-import type { MFunctionType } from "gt-i18n/types";
+import type { M } from "gt-i18n";
+import type { MessageResolver } from "./errors/translatable.ts";
 /**
  * A queued-message edit ends on save, cancel, or when its run leaves the queue.
  * The store owns one watcher per edit, so "run left the queue" is handled exactly
@@ -72,7 +73,7 @@ export function queuedRunEditBlockedReason(
   input: {
     readonly openQuestionCount: number;
   },
-  resolve: MFunctionType = mFallback,
+  resolve: MessageResolver = mFallback,
 ): string | null {
   return input.openQuestionCount > 0
     ? resolve(msg("Answer the question to edit queued messages"))

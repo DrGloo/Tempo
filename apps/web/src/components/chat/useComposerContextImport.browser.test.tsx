@@ -1,4 +1,7 @@
-import { threadContextRecord } from "@drgloo/shared/composerContextReferences";
+import {
+  threadContextRecord,
+  toKindScopedComposerContextId,
+} from "@drgloo/shared/composerContextReferences";
 import { scopeThreadRef } from "@drgloo/client-runtime/environment";
 import {
   makeThreadRequestsResolvedAnnouncer,
@@ -27,6 +30,7 @@ import {
 } from "../../questionAttachments";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { environmentThreadDetails } from "../../state/threads";
+import { toastManager } from "../ui/toast";
 import { pendingDraftWork } from "./pendingDraftWork";
 import {
   addPreparingComposerImages,
@@ -74,6 +78,7 @@ it.each([
   { kind: "file", edit: "switch" },
   { kind: "image", edit: "reload" },
   { kind: "file", edit: "cached" },
+  { kind: "file", edit: "marker" },
   { kind: "image", edit: "cached" },
   { kind: "file", edit: "question" },
   { kind: "image", edit: "question" },
@@ -140,6 +145,19 @@ it.each([
   using _copy = {
     [Symbol.dispose]: () => rememberCopiedComposerAttachments(sourceEnvironmentId, new Map()),
   };
+  if (edit === "marker") {
+    store.addFiles(target, [
+      {
+        type: "file",
+        id: "marker",
+        name: "notes.txt",
+        mimeType: "text/plain",
+        sizeBytes: 5,
+        file: null,
+      },
+    ]);
+  }
+  using toast = vi.spyOn(toastManager, "add");
   const downloaded = deferred<Response>();
   const requested = deferred<void>();
   const settled = deferred<void>();
@@ -157,7 +175,7 @@ it.each([
     composerImages: [],
     pendingThreadImportsRef: { current: new Map() },
     addComposerFilesToDraft: (files: Parameters<typeof store.addFiles>[1]) =>
-      store.addFiles(target, files, { appendReference: !isQuestion }),
+      store.addFiles(target, files, { appendReference: !isQuestion }).committedIds,
   } satisfies ImportInput;
   let importer!: Importer;
   await using screen = await render(
@@ -229,11 +247,13 @@ it.each([
   } satisfies ComposerContextRecord;
   const annotated = edit === "annotation" || edit === "delete-annotation";
   let pastedPrompt = "";
+  let pastedContextId: string | undefined;
   await act(async () => {
     const remapped = importer.importContextRecords(
       annotated ? [attachment, annotation] : [attachment],
       sourceEnvironmentId,
     );
+    pastedContextId = remapped.get(contextId);
     pastedPrompt = formatInlineContextReference({
       kind: annotated ? "preview-annotation" : kind,
       contextId: remapped.get(annotated ? annotation.contextId : contextId)!,
@@ -274,6 +294,7 @@ it.each([
     await settled.promise;
   });
   expect(pendingDraftWork.has(target)).toBe(false);
+  expect(toast).not.toHaveBeenCalled();
   if (
     kind === "image" &&
     (edit === "delete" || edit === "delete-annotation" || edit === "question-close")
@@ -299,6 +320,12 @@ it.each([
     edit === "delete" || edit === "delete-annotation" ? "Keep this edit" : pastedPrompt,
   );
   const attachments = kind === "file" ? draft.files : draft.images;
+  if (edit === "marker") {
+    expect(draft.files.map((file) => toKindScopedComposerContextId("file", file.id))).toEqual([
+      pastedContextId,
+    ]);
+    expect(await draft.files[0]?.file?.text()).toBe("notes");
+  }
   if (kind === "image" && edit === "retain")
     expect(draft.images[0]?.source).toEqual(
       attachment.kind === "image" ? attachment.source : undefined,
@@ -310,6 +337,7 @@ it.each([
       edit === "reload" ||
       edit === "annotation" ||
       edit === "cached" ||
+      edit === "marker" ||
       isQuestion
       ? ["notes.txt"]
       : [],
@@ -431,7 +459,7 @@ it("points a pasted terminal excerpt at the draft's own chip when the same rows 
         composerContextRecords: new Map(),
         composerImages: [],
         pendingThreadImportsRef: { current: new Map() },
-        addComposerFilesToDraft: () => ({ committedIds: [] }),
+        addComposerFilesToDraft: () => [],
       }}
       ready={(value) => {
         importer = value;
@@ -516,7 +544,7 @@ it.each([
           composerContextRecords: new Map(),
           composerImages: [],
           pendingThreadImportsRef: { current: new Map() },
-          addComposerFilesToDraft: (files) => store.addFiles(target, files),
+          addComposerFilesToDraft: (files) => store.addFiles(target, files).committedIds,
         }}
         ready={(value) => {
           importer = value;

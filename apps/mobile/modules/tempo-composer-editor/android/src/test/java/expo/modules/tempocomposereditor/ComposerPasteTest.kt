@@ -306,6 +306,79 @@ class ComposerPasteTest {
   }
 
   @Test
+  fun attachContextClipboardPreservesExistingRichHtml() {
+    val copied = "Bold [short](tempo-context://v1/file/file_1)"
+    val canonical = "Bold [index.ts](tempo-context://v1/file/file_1)"
+    val fragment =
+      """{"version":1,"source":{"environmentId":"env-1"},""" +
+        """"records":[{"contextId":"file_1","kind":"file","label":"index.ts"}]}"""
+    clipboard.setPrimaryClip(
+      ClipData.newHtmlText(
+        "EnrichedMarkdown",
+        copied,
+        "<html><body><b>Bold</b> <a href=\"tempo-context://v1/file/file_1\">short</a></body></html>"
+      )
+    )
+
+    TempoComposerClipboard.attach(context, canonical, fragment, copied)
+
+    val item = clipboard.primaryClip?.getItemAt(0)
+    assertEquals(canonical, item?.text?.toString())
+    val html = item?.htmlText.orEmpty()
+    assertTrue(html.startsWith("<html data-tempo-context-fragment=\""))
+    assertTrue(html.contains("<b>Bold</b>"))
+  }
+
+  @Test
+  fun attachContextClipboardAddsMetadataWhenBodyMentionsFragmentAttribute() {
+    val copied = "Check data-tempo-context-fragment=foo and [index.ts](tempo-context://v1/file/file_1)"
+    val fragment =
+      """{"version":1,"source":{"environmentId":"env-1"},""" +
+        """"records":[{"contextId":"file_1","kind":"file","label":"index.ts"}]}"""
+    clipboard.setPrimaryClip(
+      ClipData.newHtmlText(
+        "EnrichedMarkdown",
+        copied,
+        "<html><body><p>Check data-tempo-context-fragment=foo and index.ts</p></body></html>"
+      )
+    )
+
+    TempoComposerClipboard.attach(context, copied, fragment, copied)
+
+    val item = clipboard.primaryClip?.getItemAt(0)
+    val html = item?.htmlText.orEmpty()
+    assertTrue(html.startsWith("<html data-tempo-context-fragment=\""))
+    assertTrue(html.contains("Check data-tempo-context-fragment=foo"))
+
+    clipboard.setPrimaryClip(
+      ClipData.newHtmlText(
+        "Bridge",
+        copied,
+        "<p>Check data-tempo-context-fragment=foo and index.ts</p>"
+      )
+    )
+    assertTrue(TempoComposerClipboard.read(context)["fragment"].orEmpty().contains("file_1"))
+  }
+
+  @Test
+  fun attachContextClipboardSkipsWhenClipboardAlreadyChanged() {
+    val fragment =
+      """{"version":1,"source":{"environmentId":"env-1"},""" +
+        """"records":[{"contextId":"file_1","kind":"file","label":"index.ts"}]}"""
+    clipboard.setPrimaryClip(ClipData.newPlainText("Other", "newer copy"))
+
+    TempoComposerClipboard.attach(
+      context,
+      "Bold [index.ts](tempo-context://v1/file/file_1)",
+      fragment
+    )
+
+    val item = clipboard.primaryClip?.getItemAt(0)
+    assertEquals("newer copy", item?.text?.toString())
+    assertNull(item?.htmlText)
+  }
+
+  @Test
   fun autofillCannotWriteIntoTheDraft() {
     assertEquals(
       "Autofill services such as SMS verification codes must not target the composer",

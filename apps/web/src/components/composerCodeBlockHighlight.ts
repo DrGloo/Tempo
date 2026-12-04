@@ -150,7 +150,6 @@ export function composerCodeBlockHighlight(options: {
             themeObserver.observe(document.documentElement, {
               attributeFilter: ["class"],
             });
-
             return {
               update: () => refresh(true),
               destroy() {

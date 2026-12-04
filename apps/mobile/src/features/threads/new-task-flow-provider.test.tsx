@@ -26,6 +26,7 @@ import { expect, it, vi } from "vite-plus/test";
 import type { ComposerDraft } from "../../state/use-composer-drafts";
 
 const mocks = vi.hoisted(() => ({
+  restoreModelOptions: vi.fn((value: unknown) => value),
   projects: vi.fn(),
   status: vi.fn(),
   refs: vi.fn(),
@@ -44,6 +45,9 @@ const mocks = vi.hoisted(() => ({
   prepareTriage: vi.fn(),
   stickyRouting: vi.fn(() => null),
   setStickyRouting: vi.fn(),
+  repositoryChoices: vi.fn(),
+  refreshRepositoryChoices: vi.fn(),
+  appActive: new Set<() => void>(),
 }));
 vi.mock("../../state/atom-registry", () => ({
   appAtomRegistry: {
@@ -88,7 +92,7 @@ vi.mock("../../state/use-remote-environment-registry", () => ({
 }));
 vi.mock("../../state/use-model-option-memory", () => ({
   rememberModelOptions: vi.fn(),
-  withRememberedModelOptions: (value: unknown) => value,
+  withRememberedModelOptions: mocks.restoreModelOptions,
 }));
 vi.mock("../../state/use-composer-drafts", () => ({
   composerDraftsLoadedAtom: Atom.make(true),
@@ -121,6 +125,15 @@ vi.mock("../../state/workspace", () => ({
 }));
 vi.mock("../../state/shell", () => ({ useEnvironmentShellReadiness: () => ({}) }));
 vi.mock("../../lib/clock", () => ({ useNowMinuteMs: () => 0 }));
+vi.mock("../../lib/appState", () => ({
+  subscribeAppActive: (onActive: () => void) => {
+    mocks.appActive.add(onActive);
+    return () => mocks.appActive.delete(onActive);
+  },
+}));
+vi.mock("../../state/use-worktree-repository-choices", () => ({
+  useWorktreeRepositoryChoices: () => mocks.repositoryChoices(),
+}));
 
 import { NewTaskFlowProvider, useNewTaskFlow } from "./new-task-flow-provider";
 
@@ -144,6 +157,12 @@ function setup() {
   vi.useFakeTimers();
   vi.clearAllMocks();
   mocks.stickyRouting.mockReturnValue(null);
+  mocks.appActive.clear();
+  mocks.repositoryChoices.mockReturnValue({
+    choices: [],
+    tracksGitRepositories: false,
+    refresh: mocks.refreshRepositoryChoices,
+  });
   const registry = AtomRegistry.make();
   mocks.registry.mockReturnValue(registry);
   const projects = [project("one", "a"), project("one", "b"), project("two", "b")];
@@ -381,6 +400,20 @@ it("does not persist a provisional workspace default after releasing inactive st
   expect(mocks.writeSettings).not.toHaveBeenCalled();
 });
 
+it("re-reads tracked folders while a new worktree has no repository to offer", async () => {
+  using screen = setup();
+  await screen.render(true);
+  expect(screen.current.workspaceMode).toBe("worktree");
+  expect(mocks.refreshRepositoryChoices).toHaveBeenCalledOnce();
+
+  // A repository can get its first commit while the app is in the background.
+  act(() => mocks.appActive.forEach((onActive) => onActive()));
+  expect(mocks.refreshRepositoryChoices).toHaveBeenCalledTimes(2);
+
+  act(() => screen.current.setWorkspaceMode("local"));
+  expect(mocks.appActive.size).toBe(0);
+});
+
 it("uses cached repository capability and branch defaults while offline", async () => {
   using screen = setup();
   screen.offline();
@@ -536,4 +569,34 @@ it("runs an Auto draft as a manual pick on a host without Auto", async () => {
   await screen.render(true);
   expect(screen.current.modelRouting).toBeNull();
   expect(screen.current.selectedModel).toMatchObject({ model: "gpt-5.6-sol" });
+});
+
+it("saves the effort chosen in the picker over the previously remembered effort", async () => {
+  using screen = setup();
+  mocks.serverConfig.mockReturnValue({
+    settings: DEFAULT_SERVER_SETTINGS,
+    providers: [
+      {
+        instanceId: "codex",
+        driver: "codex",
+        displayName: "Codex",
+        enabled: true,
+        installed: true,
+        auth: { status: "authenticated" },
+        models: [{ slug: "test-model", name: "Test Model", isCustom: false, capabilities: null }],
+      },
+    ],
+  });
+  await screen.render(true);
+  const options = [{ id: "reasoningEffort", value: "high" }];
+  const selection = { instanceId: "codex", model: "test-model" };
+  mocks.restoreModelOptions.mockReturnValueOnce({
+    ...selection,
+    options: [{ id: "reasoningEffort", value: "low" }],
+  });
+  act(() => screen.current.setSelectedModelKey("codex:test-model", options));
+  expect(screen.snapshot(screen.current.draftKey).modelSelection).toEqual({
+    ...selection,
+    options,
+  });
 });

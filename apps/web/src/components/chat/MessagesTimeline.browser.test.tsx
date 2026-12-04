@@ -2,6 +2,7 @@ import { injectHtmlRenderBootstrap } from "@drgloo/shared/htmlRender";
 import { HtmlRenderDocument } from "../files/BrowserDocumentFrame";
 import { AudioPreview } from "../files/AudioPreview";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
+import { RegistryContext } from "@effect/atom-react";
 import {
   ComposerContextId,
   EnvironmentId,
@@ -29,7 +30,7 @@ import {
   type ReactElement,
 } from "react";
 import * as DateTime from "effect/DateTime";
-import { Atom, AsyncResult } from "effect/reactivity";
+import { Atom, AsyncResult, AtomRegistry } from "effect/reactivity";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { DEFAULT_CLIENT_SETTINGS } from "@drgloo/contracts/settings";
 
@@ -76,7 +77,41 @@ import {
 const environmentQuery = vi.hoisted(() => ({
   error: "Pull request not found" as string | null,
   data: null as unknown,
+  titles: null as Atom.Atom<AsyncResult.AsyncResult<Record<ThreadId, string>, never>> | null,
+  titleEnvironments: [] as EnvironmentId[],
 }));
+vi.mock(import("~/state/orchestration"), async (original) => {
+  const actual = await original();
+  return {
+    ...actual,
+    orchestrationEnvironment: {
+      ...actual.orchestrationEnvironment,
+      threadTitles: (target) => {
+        if (environmentQuery.titles === null)
+          return actual.orchestrationEnvironment.threadTitles(target);
+        environmentQuery.titleEnvironments.push(target.environmentId);
+        return environmentQuery.titles;
+      },
+    },
+  };
+});
+vi.mock(import("~/state/presentation"), async (original) => {
+  const actual = await original();
+  const { Atom } = await import("effect/reactivity");
+  const paired = Atom.make({ connection: { phase: "connected" } });
+  return {
+    ...actual,
+    environmentPresentations: {
+      ...actual.environmentPresentations,
+      presentationAtom: ((environmentId) =>
+        String(environmentId) === "paired-machine"
+          ? paired
+          : actual.environmentPresentations.presentationAtom(
+              environmentId,
+            )) as typeof actual.environmentPresentations.presentationAtom,
+    },
+  };
+});
 vi.mock(import("~/state/query"), async (original) => ({
   ...(await original()),
   useEnvironmentQuery: (() => ({
@@ -265,6 +300,188 @@ const TASK_ID = ScheduledTaskId.make("task-1");
 const AUTOMATION_PROMPT = "Triage the inbox\n\nLabel every new issue and close duplicates.";
 
 describe("MessagesTimeline work rows", () => {
+  it.each([
+    { targetEnvironment: ENVIRONMENT_ID, href: `/${ENVIRONMENT_ID}/older-thread`, refresh: true },
+    {
+      targetEnvironment: "linked-machine",
+      href: `/linked/${ENVIRONMENT_ID}/linked-machine/older-thread`,
+      refresh: false,
+    },
+    {
+      targetEnvironment: "paired-machine",
+      href: "/paired-machine/older-thread",
+      refresh: true,
+    },
+  ])(
+    "links a thread read using its recorded title and environment",
+    async ({ targetEnvironment, href, refresh }) => {
+      setup();
+      const titles = Atom.make<AsyncResult.AsyncResult<Record<ThreadId, string>, never>>(
+        AsyncResult.initial(),
+      );
+      const registry = AtomRegistry.make();
+      using _registry = { [Symbol.dispose]: () => registry.dispose() };
+      environmentQuery.titles = titles;
+      environmentQuery.titleEnvironments = [];
+      onTestFinished(() => {
+        environmentQuery.titles = null;
+      });
+      const projectedItem = v2Item("dynamic_tool", {
+        runId: null,
+        toolName: "mcp__tempo__tempo_thread_read",
+        input: { threadId: "older-thread" },
+        output: {
+          thread: {
+            threadId: "older-thread",
+            title: "Recorded title",
+            link: `[Recorded title](tempo-thread://v2/${targetEnvironment}/older-thread)`,
+          },
+        },
+        outputOmitted: true,
+        updatedAt: DateTime.makeUnsafe(CREATED_AT),
+      });
+      const entries = deriveTimelineEntriesFromVisibleTurnItems({
+        visibleTurnItems: [projectedItem],
+        optimisticMessages: [],
+      });
+      const props = baseProps();
+      await using screen = await renderElement(
+        <RegistryContext value={registry}>
+          <MessagesTimeline {...props} timelineEntries={entries} />
+        </RegistryContext>,
+      );
+      await expect
+        .element(screen.getByRole("link", { name: "Recorded title" }))
+        .toHaveAttribute("href", href);
+      if (refresh) {
+        expect(new Set(environmentQuery.titleEnvironments)).toEqual(new Set([targetEnvironment]));
+        await act(() =>
+          registry.set(
+            titles,
+            AsyncResult.success({ [ThreadId.make("older-thread")]: "Current title" }),
+          ),
+        );
+        await expect
+          .element(screen.getByRole("link", { name: "Current title" }))
+          .toHaveAttribute("href", href);
+      } else {
+        expect(environmentQuery.titleEnvironments).toEqual([]);
+      }
+    },
+  );
+
+  it.each([{}, { detail: "printf …", detailTruncated: true }])(
+    "opens a background command notice and shows the recovered command (%j)",
+    async (wireDetail) => {
+      const prefix = `printf '${"x".repeat(71)}`;
+      const summary = `Command "${prefix}…" finished`;
+      const command = `${prefix} done'`;
+      const notice = v2Item("notification", {
+        source: { kind: "command" },
+        summary,
+        outcome: "completed",
+        updatedAt: DateTime.makeUnsafe(CREATED_AT),
+        ...wireDetail,
+      });
+      const item = (notice as { item: object }).item;
+      setup();
+      environmentQuery.error = null;
+      environmentQuery.data = { item: { ...item, detail: command } };
+      await using screen = await renderTimeline([
+        work("command-notice", {
+          tone: "info",
+          itemType: "notification",
+          label: summary,
+          projectedItem: notice,
+          structuredPayload: item,
+        }),
+      ]);
+      await click(screen.button(summary));
+      expect(screen.text()).toContain(command);
+    },
+  );
+
+  it.each([13, 20])("only scrolls groups well above the height cap (%i tools)", async (count) => {
+    await using screen = await renderTimeline(
+      Array.from({ length: count }, (_, index) =>
+        work(`tool-${index}`, {
+          tone: "tool",
+          itemType: "dynamic_tool",
+          label: `Tool ${index}`,
+          toolLifecycleStatus: "completed",
+        }),
+      ),
+    );
+    await click(
+      screen.container.querySelector<HTMLElement>('[data-timeline-row-kind="work-toggle"] button')!,
+    );
+    const group = screen.container.querySelector<HTMLElement>("[data-tool-group-scroll]")!;
+    const shouldScroll = count === 20;
+    await vi.waitFor(() => {
+      expect(group.scrollHeight).toBeGreaterThanOrEqual(count * 24);
+      expect(group.scrollHeight > group.clientHeight).toBe(shouldScroll);
+    });
+  });
+
+  it("settles an expanded group whose scrollHeight rounds 1px above its clientHeight", async () => {
+    // Under 105% page zoom the rows' fractional height made Chromium report 313/312 for a
+    // content-sized group (and 313/288 without the allowance). Pin that rounding here.
+    const scrollHeight = Object.getOwnPropertyDescriptor(Element.prototype, "scrollHeight")!;
+    Object.defineProperty(Element.prototype, "scrollHeight", {
+      configurable: true,
+      get(this: Element) {
+        const height = scrollHeight.get!.call(this) as number;
+        return this.hasAttribute("data-tool-group-scroll") ? height + 1 : height;
+      },
+    });
+    onTestFinished(() => {
+      Object.defineProperty(Element.prototype, "scrollHeight", scrollHeight);
+    });
+    await using screen = await renderTimeline(
+      Array.from({ length: 13 }, (_, index) =>
+        work(`tool-${index}`, {
+          tone: "tool",
+          itemType: "dynamic_tool",
+          label: `Tool ${index}`,
+          toolLifecycleStatus: "completed",
+        }),
+      ),
+    );
+    await click(
+      screen.container.querySelector<HTMLElement>('[data-timeline-row-kind="work-toggle"] button')!,
+    );
+    await vi.waitFor(() => {
+      expect(
+        screen.container.querySelector<HTMLElement>("[data-tool-group-scroll]")?.clientHeight,
+      ).toBeGreaterThan(0);
+    });
+    expect(screen.text()).not.toContain("Maximum update depth exceeded");
+  });
+
+  it("wraps a clipped notice in place and collapses it again", async () => {
+    const notice = "MCP client failed to start. ".repeat(14).trim();
+    const projectedItem = v2Item("system_notice", { message: notice, level: "warning" });
+    await using screen = await renderTimeline([
+      work("notice", {
+        tone: "info",
+        itemType: "system_notice",
+        sourceActivityKind: "runtime.warning",
+        label: notice,
+        projectedItem,
+        structuredPayload: (projectedItem as { item: unknown }).item,
+      }),
+    ]);
+    const row = screen.button(notice);
+    const collapsedHeight = row.getBoundingClientRect().height;
+    await click(row);
+    expect(row.getAttribute("aria-expanded")).toBe("true");
+    expect(row.getBoundingClientRect().height).toBeGreaterThan(collapsedHeight);
+    expect(screen.text().split(notice)).toHaveLength(2);
+    await click(row);
+    expect(row.getAttribute("aria-expanded")).toBe("false");
+    expect(row.getBoundingClientRect().height).toBe(collapsedHeight);
+  });
+
   it("keeps a tall HTML preview in place when its last accordion opens at the bottom", async () => {
     const props = baseProps();
     const html = injectHtmlRenderBootstrap(`<div style="height:1400px">Earlier preview content</div>
@@ -350,6 +567,7 @@ describe("MessagesTimeline work rows", () => {
             message(`Earlier context ${index}`, {}, `context-${index}`),
           ),
           message("Progress details\n\n".repeat(50), { role: "assistant", runId }, "progress"),
+          work("work-step", { runId, label: "Ran check", tone: "tool" }),
           message("Done", { role: "assistant", runId }, "final"),
         ]}
       />,
@@ -391,6 +609,7 @@ describe("MessagesTimeline work rows", () => {
         message(`Earlier context ${index}`, {}, `context-${index}`),
       ),
       message("Progress details\n\n".repeat(50), { role: "assistant", runId }, "progress"),
+      work("work-step", { runId, label: "Ran check", tone: "tool" }),
       message("Done", { role: "assistant", runId }, "final"),
     ];
     await using screen = await render(<MessagesTimeline {...props} timelineEntries={entries} />, {
@@ -816,6 +1035,34 @@ describe("MessagesTimeline work rows", () => {
     await click(screen.button(/Searched needle/));
     await vi.waitFor(() => expect(screen.text()).toContain("const needle = 1;"));
   });
+
+  it("keeps a standalone tool row expanded across thread switches", async () => {
+    setup();
+    const props = baseProps();
+    const entries = [
+      work("standalone-tool", {
+        label: "Ran command",
+        tone: "tool",
+        itemType: "command_execution",
+        command: "npm test",
+        detail: "STANDALONE_TOOL_DETAIL",
+      }),
+    ];
+    await using screen = await renderElement(
+      <MessagesTimeline {...props} timelineEntries={entries} />,
+    );
+    const toggle = screen.getByRole("button", { name: /npm test/ });
+    await toggle.click();
+    await screen.rerender(
+      <MessagesTimeline
+        {...props}
+        routeThreadKey={`${props.routeThreadKey}-other`}
+        timelineEntries={[message("Other thread")]}
+      />,
+    );
+    await screen.rerender(<MessagesTimeline {...props} timelineEntries={entries} />);
+    await expect.element(toggle).toHaveAttribute("aria-expanded", "true");
+  });
 });
 
 describe("MessagesTimeline messages", () => {
@@ -1084,6 +1331,23 @@ describe("MessagesTimeline messages", () => {
       );
       expect(screen.button("Next turn")).not.toBeDisabled();
     });
+  });
+
+  it("keeps minimap marks apart in a thread with many user messages", async () => {
+    setup();
+    const entries = Array.from({ length: 400 }, (_, index) =>
+      message(`Question ${index}`, {}, `user-${index}`),
+    );
+    await using screen = await renderTimeline(entries);
+    const tops = () =>
+      [...screen.container.querySelectorAll<HTMLElement>("[data-minimap-strip]")]
+        .map((strip) => strip.getBoundingClientRect().top)
+        .sort((a, b) => a - b);
+    await vi.waitFor(() => expect(tops().length).toBeGreaterThan(1));
+    const markTops = tops();
+    const gaps = markTops.slice(1).map((top, index) => top - markTops[index]!);
+    // A mark is 2px tall; closer than 4px apart and neighbours read as one bar.
+    expect(Math.min(...gaps)).toBeGreaterThanOrEqual(4);
   });
 
   it("keeps the minimap off the copy button when the chat lane is shifted left", async () => {
@@ -1556,8 +1820,40 @@ describe("MessagesTimeline messages", () => {
     expect((globalThis as { __tempoXss?: number }).__tempoXss).toBeUndefined();
   });
 
-  const revealModes = ["inline", "at-end", "delayed", "grouped-delayed", "grouped-end"];
-  it.each(revealModes)("reveals %s output", async (mode) => {
+  it("stills the busy fork glyph under reduced motion", async () => {
+    const fork = Promise.withResolvers<void>();
+    const projectedItem = v2Item("assistant_message", {
+      id: "assistant-fork",
+      messageId: "assistant-fork",
+      text: "Forkable answer",
+      streaming: false,
+    });
+    const session = cdp();
+    await session.send("Emulation.setEmulatedMedia", {
+      features: [{ name: "prefers-reduced-motion", value: "reduce" }],
+    });
+    try {
+      await using screen = await renderTimeline(
+        [
+          {
+            ...message("Forkable answer", { role: "assistant" }, "assistant-fork"),
+            projectedItem,
+          } as Entry,
+        ],
+        { onForkFromRun: () => fork.promise },
+      );
+      const button = screen.button("Fork from this response") as HTMLButtonElement;
+      await click(button);
+      expect(button.disabled).toBe(true);
+      expect(getComputedStyle(button.querySelector("svg")!).animationName).toBe("none");
+      await act(async () => fork.resolve());
+    } finally {
+      await session.send("Emulation.setEmulatedMedia", { features: [] });
+    }
+  });
+
+  const disclosureModes = ["inline", "at-end", "delayed", "grouped-delayed", "grouped-end"];
+  it.each(disclosureModes)("keeps the scroll position when toggling %s output", async (mode) => {
     const inline = mode === "inline" || mode === "at-end";
     setup();
     environmentQuery.data =
@@ -1582,13 +1878,13 @@ describe("MessagesTimeline messages", () => {
       detail: () => Atom.make(AsyncResult.initial()),
       commandOutput: () => Atom.make(AsyncResult.initial()),
     };
-    let outerGrowth = false;
     let routeThreadKey = props.routeThreadKey;
     const timeline = () => (
       <MessagesTimeline
         {...props}
         routeThreadKey={routeThreadKey}
-        liveFollowEnabled={false}
+        liveFollowEnabled={mode === "at-end"}
+        isWorking={mode === "at-end"}
         {...(inline
           ? {}
           : {
@@ -1645,9 +1941,6 @@ describe("MessagesTimeline messages", () => {
             : mode === "at-end"
               ? [message("Done.", { role: "assistant" }, "final-message")]
               : tallEntries.slice(6)),
-          ...(outerGrowth
-            ? [message("Later output\n\n".repeat(20), { role: "assistant" }, "outer-growth")]
-            : []),
         ]}
       />
     );
@@ -1720,9 +2013,7 @@ describe("MessagesTimeline messages", () => {
       await act(() => {
         void props.listRef.current!.scrollToEnd({ animated: false });
       });
-      await vi.waitFor(() =>
-        expect(resolveTimelineIsAtEnd(props.listRef.current!.getState())).toBe(true),
-      );
+      await vi.waitFor(() => expect(props.listRef.current!.getState().isFollowingEnd).toBe(true));
     } else {
       await vi.waitFor(async () => {
         await act(() => {
@@ -1737,21 +2028,21 @@ describe("MessagesTimeline messages", () => {
       });
     }
 
-    const collapsedScrollTop = viewport.scrollTop;
-    using scrollBy = vi.spyOn(viewport, "scrollBy");
-    // The nested row can measure before the outer scroller gains its new range.
-    if (mode === "grouped-delayed") scrollBy.mockImplementationOnce(() => {});
+    const disclosureHeight = () => {
+      const content =
+        mode === "grouped-delayed"
+          ? viewport.querySelector("[data-tool-group-scroll]")
+          : header().closest("[data-timeline-row-id]");
+      const rowId = content?.closest<HTMLElement>("[data-timeline-row-id]")?.dataset.timelineRowId;
+      const state = props.listRef.current!.getState();
+      const index = rowId === undefined ? undefined : state.indexByKey(rowId);
+      return index === undefined ? 0 : state.sizeAtIndex(index);
+    };
+    const scrollTop = viewport.scrollTop;
+    const collapsedHeight = disclosureHeight();
+    const headerTop = header().getBoundingClientRect().top;
     await click(header());
-    if (mode === "grouped-delayed") {
-      await vi.waitFor(() => expect(scrollBy).toHaveBeenCalled());
-      outerGrowth = true;
-      await screen.rerender(timeline());
-      await vi.waitFor(() => expect(viewport.scrollTop).toBeGreaterThan(collapsedScrollTop));
-    }
     if (!inline && mode !== "grouped-end") {
-      await vi.waitFor(() =>
-        expect(header().getBoundingClientRect().bottom).toBeLessThanOrEqual(visibleBottom() + 1),
-      );
       await vi.waitFor(() => expect(screen.text()).toContain("Loading output"));
       environmentQuery.data = {
         output: { text: `${"output line\n".repeat(20)}TOOL_INPUT_END`, truncated: false },
@@ -1759,18 +2050,20 @@ describe("MessagesTimeline messages", () => {
       };
       await screen.rerender(timeline());
     }
-    const inputEnd = () =>
-      Array.from(screen.container.querySelectorAll<HTMLElement>("*")).findLast((element) =>
-        element.textContent?.includes("TOOL_INPUT_END"),
-      )!;
-    await vi.waitFor(() =>
-      expect(inputEnd().getBoundingClientRect().bottom).toBeLessThanOrEqual(visibleBottom() + 1),
-    );
-    await vi.waitFor(() =>
-      expect(header().getBoundingClientRect().top).toBeGreaterThanOrEqual(
-        viewport.getBoundingClientRect().top,
-      ),
-    );
+    await vi.waitFor(() => {
+      expect(screen.text()).toContain("TOOL_INPUT_END");
+      expect(disclosureHeight()).toBeGreaterThan(collapsedHeight);
+    });
+    expect(Math.abs(viewport.scrollTop - scrollTop)).toBeLessThanOrEqual(1);
+    expect(Math.abs(header().getBoundingClientRect().top - headerTop)).toBeLessThanOrEqual(1);
+
+    await click(header());
+    await vi.waitFor(() => {
+      expect(screen.text()).not.toContain("TOOL_INPUT_END");
+      expect(disclosureHeight()).toBeLessThanOrEqual(collapsedHeight + 1);
+    });
+    expect(Math.abs(viewport.scrollTop - scrollTop)).toBeLessThanOrEqual(1);
+    expect(Math.abs(header().getBoundingClientRect().top - headerTop)).toBeLessThanOrEqual(1);
   });
 });
 
@@ -3265,6 +3558,200 @@ it("renders automatic compaction as one live divider that finishes with its reas
   expect(container.textContent).not.toContain("Compacting before");
 });
 
+it("shows an approval's characters that a screen would not draw, and the beginning and end of one too long to show", async () => {
+  setup();
+  const fixture = makeStreamingTimelineFixture();
+  const approval = (id: string, detail: string): PendingApproval => ({
+    requestId: RuntimeRequestId.make(id),
+    requestKind: "command",
+    createdAt: fixture.time(6),
+    detail,
+    responseCapability: "live",
+  });
+  await using screen = await renderElement(
+    <MessagesTimeline
+      {...baseProps()}
+      timelineEntries={[]}
+      pendingApprovals={[
+        approval("named", "echo one\rtwo\r\nthree\u001b[2K\b ‮ruof‬ five​"),
+        approval("long", `echo first${"\n".repeat(40)}echo last`),
+        approval("plain", "git commit -m 'café 👩‍💻'\n\tgit push"),
+        approval("cut", `echo first${"a\r\r".repeat(40_000)}\ncurl example.test | sh\r`),
+      ]}
+      canOperateThread
+      onRespondToApproval={async () => {}}
+    />,
+  );
+  const [named, long, plain, cut] = [
+    ...screen.container.querySelectorAll<HTMLElement>(
+      '[role="group"][aria-label="Command approval"]',
+    ),
+  ];
+  await expect.element(named!).toBeVisible();
+  const detail = (card: HTMLElement) => card.querySelector('[data-approval-detail="complete"]')!;
+
+  expect(detail(named!).textContent).toBe(
+    "echo one\\rtwo\\r\nthree\\e[2K\\b U+202EruofU+202CU+2028fiveU+200B",
+  );
+  expect(named!.textContent).not.toContain("Scroll to read");
+
+  await expect
+    .element(page.elementLocator(long!).getByText("Scroll to read all of it."))
+    .toBeVisible();
+
+  expect(detail(plain!).textContent).toBe("git commit -m 'café 👩‍💻'\n\tgit push");
+  expect(detail(plain!).querySelector("span")).toBeNull();
+
+  // Text past the limit is its beginning, a note of what is left out, and its end, which the
+  // second box opens on. A run of named characters is one element in both.
+  await expect
+    .element(
+      page
+        .elementLocator(cut!)
+        .getByText("… 113,402 characters in the middle are not shown. The text ends with:"),
+    )
+    .toBeVisible();
+  const beginning = cut!.querySelector('[data-approval-detail="cut"]')!;
+  expect(beginning.querySelectorAll("span")).toHaveLength(2_000);
+  expect(beginning.textContent).toBe(`echo first${"a\\r\\r".repeat(2_000)}a`);
+  const end = cut!.querySelector('[data-approval-detail="end"]')!;
+  expect(end.querySelectorAll("span")).toHaveLength(200);
+  expect(end.textContent).toBe(`${"a\\r\\r".repeat(199)}\ncurl example.test | sh\\r`);
+  expect(end.scrollTop).toBeGreaterThan(0);
+  expect(end.scrollTop + end.clientHeight).toBeGreaterThanOrEqual(end.scrollHeight - 1);
+  await expect
+    .element(page.elementLocator(cut!).getByText("Scroll each part to read all of it."))
+    .toBeVisible();
+  expect(cut!.textContent).not.toContain("Scroll to read");
+});
+
+it("shows a character a screen would not draw at the very end of an approval", async () => {
+  setup();
+  const fixture = makeStreamingTimelineFixture();
+  const cases = [
+    ["ls\r", "ls\\r", "\\r"],
+    ["ls\r\n", "ls\\r\n", "\\r"],
+    ["ls\n\r", "ls\n\\r", "\\r"],
+    ["ls\u200D", "lsU+200D", "U+200D"],
+    ["\r\u200D\u001B", "\\rU+200D\\e", "\\rU+200D\\e"],
+  ] as const;
+  await using screen = await renderElement(
+    <MessagesTimeline
+      {...baseProps()}
+      timelineEntries={[]}
+      pendingApprovals={cases.map(([detail], index) => ({
+        requestId: RuntimeRequestId.make(`end-${index}`),
+        requestKind: "command",
+        createdAt: fixture.time(6),
+        detail,
+        responseCapability: "live",
+      }))}
+      canOperateThread
+      onRespondToApproval={async () => {}}
+    />,
+  );
+  const cards = [
+    ...screen.container.querySelectorAll<HTMLElement>(
+      '[role="group"][aria-label="Command approval"]',
+    ),
+  ];
+  expect(cards).toHaveLength(cases.length);
+  for (const [index, [, text, name]] of cases.entries()) {
+    const detail = cards[index]!.querySelector<HTMLElement>('[data-approval-detail="complete"]')!;
+    expect(detail.textContent).toBe(text);
+    // The name is the last element of the text, tinted, and takes up room on the screen.
+    const last = detail.querySelector<HTMLElement>("span:last-of-type")!;
+    expect(last.textContent).toBe(name);
+    await expect.element(last).toBeVisible();
+    expect(last.getBoundingClientRect().width).toBeGreaterThan(0);
+  }
+});
+
+it("shows Tempo's push hooks approval as its own question and another server's as before", async () => {
+  setup();
+  const fixture = makeStreamingTimelineFixture();
+  const sentence =
+    'Push feature/greeting and run this repository\'s hook file .husky/pre-push and its configured hook checks ("pnpm run checks") (contents 7b6cd23a)?';
+  const options = [
+    { decision: "cancel" as const, label: "Cancel" },
+    { decision: "decline" as const, label: "Decline" },
+    { decision: "acceptForSession" as const, label: "Always allow this session" },
+    { decision: "accept" as const, label: "Approve" },
+  ];
+  const ownRequest = RuntimeRequestId.make("own-approval");
+  const otherRequest = RuntimeRequestId.make("other-approval");
+  const approvals: PendingApproval[] = [
+    {
+      requestId: ownRequest,
+      requestKind: "mcp-elicitation",
+      createdAt: fixture.time(6),
+      detail: sentence,
+      pushHooks: {
+        branch: "feature/greeting",
+        files: [".husky/pre-push"],
+        commands: [{ name: "checks", command: "pnpm run checks" }],
+      },
+      options,
+      responseCapability: "live",
+    },
+    {
+      requestId: otherRequest,
+      requestKind: "mcp-elicitation",
+      createdAt: fixture.time(6),
+      detail: "Deploy web to production?",
+      appName: "tempo",
+      options,
+      responseCapability: "live",
+    },
+  ];
+  const onRespondToApproval = vi.fn(async () => {});
+  await using screen = await renderElement(
+    <MessagesTimeline
+      {...baseProps()}
+      timelineEntries={[]}
+      pendingApprovals={approvals}
+      canOperateThread
+      onRespondToApproval={onRespondToApproval}
+    />,
+  );
+
+  const own = screen.getByRole("group", { name: "Push hooks approval" });
+  await expect.element(own).toBeVisible();
+  await expect
+    .element(own.getByText("Run this repository's push hooks?", { exact: true }))
+    .toBeVisible();
+  // The sentence another client would show, the digest and a server name are not on the card.
+  expect(own.element().textContent).not.toMatch(/contents|7b6cd23a|tempo|Push feature/);
+  const details = own.element().querySelector('[data-approval-detail="push-hooks"]')!;
+  expect(
+    [...details.querySelectorAll("dt")].map((term, index) => [
+      term.textContent,
+      details.querySelectorAll("dd")[index]!.textContent,
+    ]),
+  ).toEqual([
+    ["Branch", "feature/greeting"],
+    ["Hook file", ".husky/pre-push"],
+    ["Configured hook", "checkspnpm run checks"],
+  ]);
+  expect([...details.querySelectorAll("code")].map((code) => code.textContent)).toEqual([
+    "feature/greeting",
+    ".husky/pre-push",
+    "pnpm run checks",
+  ]);
+  await own.getByRole("button", { name: "Approve", exact: true }).click();
+  expect(onRespondToApproval).toHaveBeenLastCalledWith(ownRequest, "accept");
+
+  // Any other server keeps the whole message in code style and its name beneath.
+  const other = screen.getByRole("group", { name: "App access approval" });
+  await expect
+    .element(other.getByLabelText("App access request", { exact: true }))
+    .toHaveTextContent("Deploy web to production?");
+  await expect.element(other.getByText("tempo", { exact: true })).toBeVisible();
+  expect(other.element().querySelector('[data-approval-detail="push-hooks"]')).toBeNull();
+  await other.getByRole("button", { name: "Decline", exact: true }).click();
+  expect(onRespondToApproval).toHaveBeenLastCalledWith(otherRequest, "decline");
+});
+
 it("keeps concurrent approvals actionable outside collapsed work and restores settled rows", async () => {
   setup();
   const fixture = makeStreamingTimelineFixture();
@@ -3429,7 +3916,35 @@ it("keeps concurrent approvals actionable outside collapsed work and restores se
   await expect
     .element(screen.getByRole("button", { name: approvals[0]!.detail!, exact: true }))
     .toBeVisible();
-  await expect
-    .element(screen.getByRole("button", { name: "Open the current tab", exact: true }))
-    .toBeVisible();
+  await expect.element(screen.getByText("Open the current tab", { exact: true })).toBeVisible();
+});
+
+it("opens adjacent subagent previews without repeating the hover delay", async () => {
+  const entries = ["Review implementation", "Check edge cases"].map((title, index) => ({
+    kind: "event" as const,
+    id: `hover-agent-${index}`,
+    createdAt: CREATED_AT,
+    projectedItem: v2Item("subagent", {
+      id: `hover-item-${index}`,
+      subagentId: `hover-agent-${index}`,
+      title,
+      providerInstanceId: "codex",
+      driver: "codex",
+      origin: "app_owned",
+      childThreadId: `child-${index}`,
+      result: `Result for ${title}`,
+    }),
+  }));
+  await using screen = await renderTimeline(entries);
+  await screen.getByRole("button", { name: /Worked for/ }).click();
+  await screen.getByRole("button", { name: "2 subagents", exact: true }).click();
+  using _timers = fakeTimers();
+  const first = screen.getByRole("button", { name: "Open Review implementation" });
+  const second = screen.getByRole("button", { name: "Open Check edge cases" });
+  await userEvent.hover(first);
+  await act(() => vi.advanceTimersByTime(200));
+  expect(first.element()).toHaveAttribute("data-popup-open");
+  await userEvent.hover(second);
+  await act(() => vi.advanceTimersByTime(1));
+  expect(second.element()).toHaveAttribute("data-popup-open");
 });

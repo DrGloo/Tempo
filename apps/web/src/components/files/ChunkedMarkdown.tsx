@@ -1,16 +1,13 @@
 import type { ScopedThreadRef } from "@drgloo/contracts";
 import { LegendList, type LegendListRef } from "@legendapp/list/react";
-import {
-  useRef,
-  type KeyboardEvent as ReactKeyboardEvent,
-  type MouseEvent as ReactMouseEvent,
-} from "react";
+import { useRef, type MouseEvent as ReactMouseEvent } from "react";
 
 import { normalizeMarkdownFragmentId } from "~/components/chat/markdownFragments";
 import { Spinner } from "~/components/ui/spinner";
-import { isMacPlatform } from "~/lib/utils";
 import type { MarkdownExtensions } from "~/markdown/wordsHast";
 import { FileMarkdownPreview } from "./FileMarkdownPreview";
+import { selectRenderedContentOnSelectAll } from "./fileSurfaceChrome";
+import { createPositionMemory, previewPositionKey } from "./previewPosition";
 import {
   buildMarkdownFootnotesSection,
   findFootnoteRefChunkIndex,
@@ -23,7 +20,6 @@ import {
 } from "@drgloo/shared/markdownChunks";
 
 const ESTIMATED_LINE_PX = 24;
-const MAX_SAVED_POSITIONS = 100;
 const FOOTNOTE_TARGET_ID = /^fn-\d+$/;
 const FOOTNOTE_REF_ID = /^fnref-(\d+)(?:-(\d+))?$/;
 
@@ -31,8 +27,10 @@ const CHUNK_FOOTNOTES_OMIT: MarkdownExtensions = { footnotes: "omit" };
 const CHUNK_FOOTNOTES_OMIT_SEEDED: MarkdownExtensions = { footnotes: "omit-seeded" };
 const CHUNK_FOOTNOTES_ONLY: MarkdownExtensions = { footnotes: "only" };
 
-/** Reading positions outlive the preview, which unmounts when the file or thread changes. */
-const savedPositions = new Map<string, { readonly index: number; readonly viewOffset: number }>();
+const savedPositions = createPositionMemory<{
+  readonly index: number;
+  readonly viewOffset: number;
+}>();
 
 type ChunkItem =
   | {
@@ -55,25 +53,6 @@ function findScopedFragmentTarget(
     if (normalizeMarkdownFragmentId(element.id) === normalizedId) return element;
   }
   return null;
-}
-
-function selectRenderedContentOnSelectAll(event: ReactKeyboardEvent<HTMLElement>) {
-  const mac = isMacPlatform(navigator.platform);
-  const selectAll =
-    event.key.toLowerCase() === "a" &&
-    (mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey) &&
-    !event.shiftKey &&
-    !event.altKey;
-  // React bubbles keys from portaled children (the image dialog) through this surface.
-  if (
-    !selectAll ||
-    !(event.target instanceof Node) ||
-    !event.currentTarget.contains(event.target)
-  ) {
-    return;
-  }
-  event.preventDefault();
-  window.getSelection()?.selectAllChildren(event.currentTarget);
 }
 
 /** Renders Markdown pieces in a virtualized list; task offsets are file offsets. */
@@ -109,12 +88,12 @@ export function ChunkedMarkdown(props: {
   }
   const containerRef = useRef<HTMLDivElement | null>(null);
   const listRef = useRef<LegendListRef | null>(null);
-  const positionKey = JSON.stringify([
+  const positionKey = previewPositionKey(
     props.threadRef.environmentId,
     props.threadRef.threadId,
     props.cwd,
     props.relativePath,
-  ]);
+  );
   const saved = savedPositions.get(positionKey);
   // The list applies its initial index once, so wait for the saved chunk to stream in.
   const awaitingSaved = props.loading && saved !== undefined && saved.index >= items.length;
@@ -182,9 +161,12 @@ export function ChunkedMarkdown(props: {
       });
   };
 
-  const extraData = props.footnotes
-    ? `${props.definitions}\0${props.footnotes.stubs}\0${props.footnotes.definitions}\0${props.footnotes.chunkRefs.map((refs) => refs.join(",")).join("|")}`
-    : props.definitions;
+  // Rows re-render only when this changes; a new workspace revision re-mints their images.
+  const extraData = `${props.workspaceMutationId ?? ""}\0${
+    props.footnotes
+      ? `${props.definitions}\0${props.footnotes.stubs}\0${props.footnotes.definitions}\0${props.footnotes.chunkRefs.map((refs) => refs.join(",")).join("|")}`
+      : props.definitions
+  }`;
 
   return (
     <div
@@ -229,14 +211,10 @@ export function ChunkedMarkdown(props: {
         onScroll={() => {
           const list = listRef.current?.getState();
           if (!list) return;
-          savedPositions.delete(positionKey);
           savedPositions.set(positionKey, {
             index: list.start,
             viewOffset: list.positionAtIndex(list.start) - list.scroll,
           });
-          if (savedPositions.size > MAX_SAVED_POSITIONS) {
-            savedPositions.delete(savedPositions.keys().next().value!);
-          }
         }}
         extraData={extraData}
         keyExtractor={(item) => (item.kind === "footnotes" ? "footnotes" : String(item.index))}

@@ -3,10 +3,12 @@ import type { ToolCallDiffTarget } from "../../diffPanelStore";
 import type {
   EnvironmentId,
   OrchestrationV2ProjectedTurnItem,
+  OrchestrationV2TurnItem,
   ScopedThreadRef,
 } from "@drgloo/contracts";
 import {
   isJsonToolText,
+  toolArgumentLanguage,
   toolCallLines,
   turnItemDetailRevision,
   turnItemNeedsDetailFetch,
@@ -244,6 +246,10 @@ function ToolCallBody(
     readonly command?: string;
     readonly args?: unknown;
     readonly toolName?: string | null;
+    readonly nativeItemRef?: Extract<
+      OrchestrationV2TurnItem,
+      { type: "dynamic_tool" }
+    >["nativeItemRef"];
     readonly exitCode?: number | undefined;
     /** Replaces fetched output. */
     readonly outputSlot?: ReactNode;
@@ -256,20 +262,24 @@ function ToolCallBody(
       {call.command ? <ShellCommandBlock command={call.command} /> : null}
       {call.args ? (
         <div className="text-foreground/85">
-          {call.args.map(([key, value]) => (
-            <div key={key}>
-              <span className="text-muted-foreground">{key} </span>
-              {key === "html" ? (
-                <StructuredValue value={value} language="html" />
-              ) : key === "code" && isJavaScriptReplTool(props.toolName) ? (
-                <StructuredValue value={value} language="typescript" />
-              ) : isJsonToolText(value) ? (
-                <StructuredValue value={value} language="json" />
-              ) : (
-                value
-              )}
-            </div>
-          ))}
+          {call.args.map((argument) => {
+            const language = toolArgumentLanguage(
+              argument,
+              props.toolName != null
+                ? { toolName: props.toolName, nativeItemRef: props.nativeItemRef ?? null }
+                : undefined,
+            );
+            return (
+              <div key={argument.key}>
+                <span className="text-muted-foreground">{argument.key} </span>
+                {language ? (
+                  <StructuredValue value={argument.text} language={language} />
+                ) : (
+                  argument.text
+                )}
+              </div>
+            );
+          })}
         </div>
       ) : null}
       {call.argsText ? <StructuredValue value={call.argsText} highlightJson /> : null}
@@ -429,6 +439,7 @@ export const V2ItemInspector = memo(function V2ItemInspector(props: V2ItemInspec
       {item.type === "dynamic_tool" ? (
         <ToolCallBody
           toolName={item.toolName}
+          nativeItemRef={item.nativeItemRef}
           args={item.input}
           {...outputState}
           onImageExpand={props.onImageExpand}

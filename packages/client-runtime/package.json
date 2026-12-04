@@ -75,6 +75,26 @@
       "types": "./src/handoff.ts",
       "default": "./src/handoff.ts"
     },
+    "./handoff-request": {
+      "types": "./src/handoffRequest.ts",
+      "default": "./src/handoffRequest.ts"
+    },
+    "./upload-progress": {
+      "types": "./src/uploadProgress.ts",
+      "default": "./src/uploadProgress.ts"
+    },
+    "./highlighting-extensions": {
+      "types": "./src/highlightingExtensions.ts",
+      "default": "./src/highlightingExtensions.ts"
+    },
+    "./thread-row-layout": {
+      "types": "./src/threadRowLayout.ts",
+      "default": "./src/threadRowLayout.ts"
+    },
+    "./host-pressure-dismissals": {
+      "types": "./src/hostPressureDismissals.ts",
+      "default": "./src/hostPressureDismissals.ts"
+    },
     "./device/stream": {
       "types": "./src/device/stream.ts",
       "default": "./src/device/stream.ts"
@@ -686,17 +706,16 @@
   },
   "scripts": {
     "typecheck": "effect-tsgo tsrs --noEmit",
-    "test": "vp test run",
-    "bench": "vp test bench"
+    "test": "vp test run"
   },
   "dependencies": {
+    "@pierre/diffs": "catalog:",
     "@drgloo/contracts": "workspace:*",
     "@drgloo/issue-tracker-linear": "workspace:*",
     "@drgloo/provider-acp-registry": "workspace:*",
     "@drgloo/provider-core": "workspace:*",
     "@drgloo/provider-cursor": "workspace:*",
     "@drgloo/provider-fx": "workspace:*",
-    "@drgloo/provider-grok": "workspace:*",
     "@drgloo/provider-kiro": "workspace:*",
     "@drgloo/provider-muse": "workspace:*",
     "@drgloo/provider-opencode": "workspace:*",
@@ -705,9 +724,9 @@
     "@drgloo/shared": "workspace:*",
     "@drgloo/source-control-core": "workspace:*",
     "@drgloo/source-control-definitions": "workspace:*",
-    "@pierre/diffs": "catalog:",
+    "@zip.js/zip.js": "2.25.0",
     "effect": "catalog:",
-    "gt-i18n": "1.0.40",
+    "gt-i18n": "2.0.0-samsara.15",
     "jszip": "3.10.1",
     "three": "0.180.0",
     "unbash": "^5.0.0"

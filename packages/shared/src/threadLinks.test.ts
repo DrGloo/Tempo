@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { EnvironmentId, ThreadId, type ScopedThreadRef } from "@drgloo/contracts";
 import { mFallback } from "gt-i18n";
-import type { MFunctionType } from "gt-i18n/types";
+import type { M } from "gt-i18n";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
 
@@ -27,7 +27,7 @@ const titlesIn =
   (titles: Record<string, Record<string, string>>) =>
   ({ environmentId, threadId }: ScopedThreadRef) =>
     titles[environmentId]?.[threadId];
-const japanese: MFunctionType = (encodedMsg, options) => {
+const japanese: M = (encodedMsg, options) => {
   const english = mFallback(encodedMsg, options);
   return (
     english === "Thread no longer available" ? "スレッドは利用できなくなりました" : english
@@ -420,6 +420,165 @@ describe("thread links", () => {
     );
   });
 
+  it.each(["\r", "\r\n", "\n"])(
+    "keeps BOM-prefixed thread link examples literal with %j line endings",
+    (eol) => {
+      const link = "<tempo-thread://v2/local/t>";
+      for (const fence of ["~~~", "```"]) {
+        const example = [`\uFEFF${fence}`, link, fence].join(eol);
+        expect(replaceThreadLinks(`${example}${eol}${link}`, () => "linked")).toBe(
+          `${example}${eol}linked`,
+        );
+      }
+    },
+  );
+
+  it.each([
+    ["    ", ""],
+    ["\t", ""],
+    [">     ", "> "],
+    ["-     ", ""],
+  ])(
+    "rewrites prose links after an indented code line that looks like a fence (%j)",
+    (indent, prose) => {
+      for (const bom of ["", "\uFEFF"]) {
+        const example = `${bom}${indent}~~~\n${prose.trimEnd()}\n${prose}See `;
+        expect(replaceThreadLinks(`${example}<tempo-thread://v2/local/t>`, () => "linked")).toBe(
+          `${example}linked`,
+        );
+      }
+    },
+  );
+
+  it.each([
+    ["a blank line", "Intro\n\n", "    ", "~~~", ""],
+    ["an indented heading", "Intro\n  # Example\n", "    ", "~~~", ""],
+    ["a closed fence", "Intro\n```\nexample\n```\n", "    ", "~~~", ""],
+    ["a literal list marker", "# Example\n", "    ", "- ```md", ""],
+    ["a heading in a quote", "> # Example\n", ">     ", "~~~", "> "],
+  ])(
+    "keeps indented code literal and rewrites prose after %s",
+    (_name, before, indent, fence, quote) => {
+      const inside = "<tempo-thread://v2/local/code>";
+      const outside = "<tempo-thread://v2/local/prose>";
+      const example = `${before}${indent}${fence}\n${indent}${inside}\n${quote.trimEnd()}\n${quote}See `;
+      expect(replaceThreadLinks(`${example}${outside}`, () => "linked")).toBe(`${example}linked`);
+    },
+  );
+
+  it.each([
+    ["a paragraph with four spaces", "Intro\n    ~~~"],
+    ["a paragraph with a tab", "Intro\n\t```"],
+    ["a list paragraph", "- Intro\n      ~~~"],
+    ["an HTML block", "<div>\n    ~~~\n</div>"],
+    ["deeply nested quotes", ">".repeat(6000) + " text\n\n    ~~~"],
+  ])("rewrites the prose link after %s", (_name, before) => {
+    const prose = `${before}\n\nSee `;
+    expect(replaceThreadLinks(`${prose}<tempo-thread://v2/local/prose>`, () => "linked")).toBe(
+      `${prose}linked`,
+    );
+  });
+
+  it("rewrites a link in footnote prose before an indented fence", () => {
+    const footnote = "Note[^n].\n\n[^n]: note\n\n    See ";
+    expect(
+      replaceThreadLinks(`${footnote}<tempo-thread://v2/local/prose>\n\n    ~~~`, () => "linked"),
+    ).toBe(`${footnote}linked\n\n    ~~~`);
+  });
+
+  it.each([
+    ["a paragraph code span", "Intro\n    ```\n    <tempo-thread://v2/local/code>\n    ```"],
+    [
+      "a fence with over-indented markers",
+      "~~~\n    ~~~\n    ~~~\n<tempo-thread://v2/local/code>\n~~~",
+    ],
+    [
+      "a fence in a footnote",
+      "Note[^n].\n\n[^n]: note\n\n    ~~~\n    <tempo-thread://v2/local/code>\n    ~~~",
+    ],
+  ])("keeps links literal inside %s and rewrites the link after it", (_name, code) => {
+    const prose = `${code}\n\nSee `;
+    expect(replaceThreadLinks(`${prose}<tempo-thread://v2/local/prose>`, () => "linked")).toBe(
+      `${prose}linked`,
+    );
+  });
+
+  it.each([
+    ["4 spaces", "    ```md\n    <tempo-thread://v1/abc>\n    ```", ""],
+    ["tab", "\t```md\n\t<tempo-thread://v1/abc>\n\t```", ""],
+    ["list + 5 spaces", "-     ```md\n      <tempo-thread://v1/abc>\n      ```", ""],
+    ["nested list", "- a\n  -     ```md\n        <tempo-thread://v1/abc>\n        ```", ""],
+    ["nested list with tab", "-\t-     ~~~\n          <tempo-thread://v1/abc>", ""],
+    ["quote + 5 spaces", ">     ```md\n>     <tempo-thread://v1/abc>\n>     ```", "> "],
+    [
+      "spaced nested quote + 5 spaces",
+      ">    >     ```md\n>    >     <tempo-thread://v1/abc>",
+      ">    > ",
+    ],
+    ["quote + list + 5 spaces", "> -     ```md\n>       <tempo-thread://v1/abc>\n>       ```", "> "],
+    ["quote + space + tab + list", "> \t-     ```md\n>         <tempo-thread://v1/abc>", "> "],
+    [
+      "quote + list after para",
+      "> para\n> -     ```md\n>       <tempo-thread://v1/abc>\n>       ```",
+      "> ",
+    ],
+    ["1. after paragraph", "Intro\n1.     ```md\n       <tempo-thread://v1/abc>\n       ```", ""],
+    ["ordered list >= 2 after blank", "Intro\n\n2.     ```md\n       <tempo-thread://v1/abc>", ""],
+    [
+      "quote after blank line past closer",
+      "Example\n\n>       ~~~\n>       ~~~\n>       <tempo-thread://v1/abc>",
+      "> ",
+    ],
+    ["quote after autolink", "<https://example.com>\n>     ~~~\n>     <tempo-thread://v1/abc>", "> "],
+    ["blank line inside indented code", "    ```md\n\n    <tempo-thread://v1/abc>", ""],
+    ["quote after indented code", "    ```md\n>     ```\n>     <tempo-thread://v1/abc>", "> "],
+    ["4 spaces after closer", "    ```md\n    a\n    ```\n    <tempo-thread://v1/abc>", ""],
+    ["4 spaces with U+2028", "    ```\u2028<tempo-thread://v1/t1>```", ""],
+    ["hosted link", "    ```\n    https://app.tempo.codes/threads/env/thr\n    ```", ""],
+  ])(
+    "keeps links inside fence-looking indented code blocks literal (%s)",
+    (_name, block, prose) => {
+      expect(replaceThreadLinks(block, () => "linked")).toBe(block);
+      const after = `${block}\n${prose.trimEnd()}\n${prose}See `;
+      expect(replaceThreadLinks(`${after}<tempo-thread://v2/local/t>`, () => "linked")).toBe(
+        `${after}linked`,
+      );
+    },
+  );
+
+  it.each([
+    ['<span title="`">note</span>', "`code`"],
+    [
+      '<span title="` > [Hidden](tempo-thread://v2/env/attribute)">note</span>',
+      "`[Hidden](tempo-thread://v2/env/code)`",
+    ],
+    ['<div title="``">\n', "`[Hidden](tempo-thread://v2/env/code)`"],
+  ])("rewrites links after HTML attribute backticks (%s)", (html, code) => {
+    const markdown = `${html} [Thread](tempo-thread://v2/env/id) ${code}`;
+    expect(replaceThreadLinks(markdown, (link, label) => `{${link.threadId}: ${label}}`)).toBe(
+      `${html} {id: Thread} ${code}`,
+    );
+  });
+
+  it("keeps an escaped HTML opener's backtick as a code span", () => {
+    const markdown = '\\<span title="`"> [Thread](tempo-thread://v2/env/id) `';
+    expect(replaceThreadLinks(markdown, () => "chip")).toBe(markdown);
+  });
+
+  it("leaves tag-like text inside a fence unmasked", () => {
+    const markdown = '~~~\n<span title="`\n~~~\n[Live](tempo-thread://v2/env/live) `">';
+    expect(replaceThreadLinks(markdown, (link) => `{${link.threadId}}`)).toBe(
+      '~~~\n<span title="`\n~~~\n{live} `">',
+    );
+  });
+
+  it("leaves tag-like text inside a code span unmasked", () => {
+    const markdown = '`<span title="`"> [Live](tempo-thread://v2/env/live) `x`';
+    expect(replaceThreadLinks(markdown, (link) => `{${link.threadId}}`)).toBe(
+      '`<span title="`"> {live} `x`',
+    );
+  });
+
   it("leaves links inside code spans and fences as written", () => {
     const markdown = [
       "Live [old](tempo-thread://v1/t1), literal `[old](tempo-thread://v1/t1)`.",
@@ -617,16 +776,38 @@ describe("hosted thread links", () => {
     expect(link).toBe(
       "https://app.tempo.example/threads/env%2E1/thread%3Adelegated%2Fmcp%253A1%2E",
     );
-    expect(parseThreadLinkHref(link)).toEqual(thread);
+    expect(parseThreadLinkHref(link)).toEqual({ ...thread, hosted: true });
     expect(hostedThreadLink(thread, "https://preview.tempo.example/")).toMatch(
       /^https:\/\/preview\.tempo\.example\/threads\//,
     );
+
+    const literal = ref("local", "task%3A1");
+    const literalUrl = hostedThreadLink(literal);
+    expect(literalUrl).toBe("https://app.tempo.example/threads/local/task%253A1");
+    expect(threadLinkCandidates(parseThreadLinkHref(literalUrl)!, local)).toEqual([literal]);
+    expect(threadLinkRefs(literalUrl, local)).toEqual([literal]);
+    expect(relabelThreadLinks(literalUrl, local, titlesIn({ local: { "task:1": "Other" } }))).toBe(
+      "Thread no longer available",
+    );
+    expect(
+      relabelThreadLinks(
+        literalUrl,
+        local,
+        titlesIn({ local: { "task%3A1": "Literal", "task:1": "Other" } }),
+      ),
+    ).toBe("[Literal](tempo-thread://v2/local/task%3A1)");
   });
 
   it("reads only a bare thread path on the hosted app", () => {
-    expect(parseThreadLinkHref("https://app.tempo.example/threads/env-1/thread-1")).toEqual(
-      ref("env-1", "thread-1"),
-    );
+    expect(parseThreadLinkHref("https://app.tempo.example/threads/env-1/thread-1")).toEqual({
+      ...ref("env-1", "thread-1"),
+      hosted: true,
+    });
+    expect(parseThreadLinkHref("https://app.tempo.example/threads/env.1/task.foo")).toEqual({
+      ...ref("env.1", "task.foo"),
+      hosted: true,
+    });
+    expect(parseThreadLinkHref("https://app.tempo.example/threads/local/task.")).toBeNull();
     expect(
       parseThreadLinkHref("https://app.tempo.example/threads/env-1/thread-1?prompt=go"),
     ).toBeNull();
@@ -648,15 +829,18 @@ describe("hosted thread links", () => {
   });
 
   it("titles hosted links in every Markdown form and writes them as v2 links", () => {
-    const title = titlesIn({ there: { t1: "There" } });
+    const title = titlesIn({ there: { t1: "There" }, local: { "task.foo": "Dotted" } });
     expect(
       relabelThreadLinks(
         [
           "See https://app.tempo.example/threads/there/t1.",
+          "See https://app.tempo.example/threads/local/task.foo.",
           "[old](https://app.tempo.example/threads/there/t1)",
           "<https://app.tempo.example/threads/there/t1>",
           "`https://app.tempo.example/threads/there/t1`",
           "https://app.tempo.example/threads/there/t1?prompt=go",
+          "https://app.tempo.example/threads/local/task.foo?prompt=go",
+          "https://app.tempo.example/threads/local/task.foo/extra",
         ].join("\n"),
         local,
         title,
@@ -664,10 +848,13 @@ describe("hosted thread links", () => {
     ).toBe(
       [
         "See [There](tempo-thread://v2/there/t1).",
+        "See [Dotted](tempo-thread://v2/local/task.foo).",
         "[There](tempo-thread://v2/there/t1)",
         "[There](tempo-thread://v2/there/t1)",
         "`https://app.tempo.example/threads/there/t1`",
         "https://app.tempo.example/threads/there/t1?prompt=go",
+        "https://app.tempo.example/threads/local/task.foo?prompt=go",
+        "https://app.tempo.example/threads/local/task.foo/extra",
       ].join("\n"),
     );
     expect(
@@ -676,6 +863,12 @@ describe("hosted thread links", () => {
     expect(threadLinkRefs("Open https://app.tempo.example/threads/there/t%3A1", local)).toEqual([
       ref("there", "t:1"),
     ]);
+    expect(threadLinkRefs("https://app.tempo.codes/threads/local/task.foo", local)).toEqual([
+      ref("local", "task.foo"),
+    ]);
+    expect(threadLinkRefs("https://app.tempo.codes/threads/local/task.foo?prompt=go", local)).toEqual(
+      [],
+    );
   });
 
   it("leaves a hosted link that is part of another link as written", () => {
@@ -753,7 +946,7 @@ describe("hosted thread links", () => {
     const titles = titlesIn({ local: { "work item": "Review", "work%20item": "Encoded" } });
 
     const relabeled = relabelThreadLinks(hostedThreadLink(thread), local, titles);
-    expect(parseThreadLinkHref(linkUrl(relabeled) ?? "")).toEqual(thread);
+    expect(parseThreadLinkHref(linkUrl(relabeled) ?? "")).toEqual({ ...thread, hosted: true });
     expect(threadLinkRefs(relabeled, local)).toEqual([thread]);
 
     const v1Relabeled = relabelThreadLinks("[old](tempo-thread://v1/work%20item)", local, titles);

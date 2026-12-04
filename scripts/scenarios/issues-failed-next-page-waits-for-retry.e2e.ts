@@ -3,7 +3,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
-import { MOBILE, MOBILE_T3_HOME } from "../e2e.config.ts";
+import { MOBILE, MOBILE_TEMPO_HOME } from "../e2e.config.ts";
 import { run } from "./shell.ts";
 import { makeState, runPromise } from "./tempo.ts";
 import { IOS, test } from "./tempo-mobile.ts";
@@ -83,13 +83,13 @@ test(
       Effect.gen(function* () {
         const path = yield* Path.Path;
         const fs = yield* FileSystem.FileSystem;
-        const bin = path.join(MOBILE_T3_HOME, "bin");
+        const bin = path.join(MOBILE_TEMPO_HOME, "bin");
         yield* fs.writeFileString(path.join(bin, "az"), azureCli);
         yield* fs.chmod(path.join(bin, "az"), 0o755);
         yield* fs.writeFileString(path.join(bin, "next-page-fails"), "");
         yield* fs.writeFileString(path.join(bin, "next-page-requests"), "");
         return {
-          repository: path.join(MOBILE_T3_HOME, "release"),
+          repository: path.join(MOBILE_TEMPO_HOME, "release"),
           fails: path.join(bin, "next-page-fails"),
           requests: path.join(bin, "next-page-requests"),
         };
@@ -109,7 +109,7 @@ test(
         { cwd: repository },
       ),
     );
-    const primary = makeState(MOBILE_T3_HOME, { TEMPO_PORT: String(MOBILE.serverPort) });
+    const primary = makeState(MOBILE_TEMPO_HOME, { TEMPO_PORT: String(MOBILE.serverPort) });
     await runPromise(primary.cli(["project", "add", repository, "--title", "Release"]));
     try {
       // A local simulator keeps the last run's pairing.

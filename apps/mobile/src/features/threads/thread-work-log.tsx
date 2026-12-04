@@ -1339,7 +1339,8 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
                     theme={props.themeAppearance}
                   />
                 ) : null,
-                ...(call.args ?? []).map(([key, value]) => {
+                ...(call.args ?? []).map((entry) => {
+                  const { key, text: value } = entry;
                   const language =
                     key === "html"
                       ? "html"
@@ -1725,4 +1726,5 @@ function toolGroupSummarySymbolName(kind: ToolGroupSummaryKind): AppSymbolName {
     case "mixed":
       return { ios: "hammer", android: "construction" };
   }
+  return { ios: "hammer", android: "construction" };
 }

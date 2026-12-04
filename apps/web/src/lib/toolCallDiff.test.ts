@@ -1,8 +1,25 @@
 import { describe, expect, it } from "vite-plus/test";
-import { getRenderablePatch, resolveFileDiffPath } from "./diffRendering";
+import { getDiffLineStat, getRenderablePatch, resolveFileDiffPath } from "./diffRendering";
 import { toolCallDiff } from "./toolCallDiff";
 
 describe("toolCallDiff", () => {
+  it("builds a diff from the before and after snippets of a completed edit", () => {
+    const { patch, content } = toolCallDiff(
+      {
+        fileName: "/workspace/src/file with spaces.ts",
+        oldStr: "  validateRetries();\n  return options;",
+        newStr: "  validateRetries();\n  validateAllowance();\n  return options;",
+      },
+      "/workspace",
+    );
+    expect(content).toEqual([]);
+    const rendered = getRenderablePatch(patch);
+    expect(rendered?.kind).toBe("files");
+    if (rendered?.kind !== "files") throw new Error("Expected a file diff");
+    expect(resolveFileDiffPath(rendered.files[0]!)).toBe("src/file with spaces.ts");
+    expect(getDiffLineStat(rendered.files)).toEqual({ additions: 1, deletions: 0 });
+  });
+
   it("renders recorded hunks without reading a repository, including renamed paths", () => {
     for (const changes of [
       undefined,
@@ -75,14 +92,6 @@ describe("toolCallDiff", () => {
         },
       ]);
     }
-    expect(toolCallDiff({ fileName: "a.ts", oldStr: "before", newStr: "" })).toEqual({
-      patch: undefined,
-      content: [
-        { label: "Recorded content before", text: "before" },
-        { label: "Recorded content after", text: "" },
-      ],
-      truncated: false,
-    });
     expect(toolCallDiff({ fileName: "a.ts", newStr: "after" }).content).toEqual([
       { label: "Recorded content after", text: "after" },
     ]);
@@ -100,6 +109,14 @@ describe("toolCallDiff", () => {
     expect(getRenderablePatch(diff.patch)?.kind).toBe("files");
     expect(toolCallDiff({ fileName: "a.ts", newStr: `content${suffix}` })).toMatchObject({
       content: [{ label: "Recorded content after", text: "content" }],
+      truncated: true,
+    });
+    expect(toolCallDiff({ fileName: "a.ts", oldStr: `before${suffix}`, newStr: "after" })).toEqual({
+      patch: undefined,
+      content: [
+        { label: "Recorded content before", text: "before" },
+        { label: "Recorded content after", text: "after" },
+      ],
       truncated: true,
     });
   });
@@ -231,7 +248,6 @@ describe("toolCallDiff", () => {
       {
         fileName: "/w/odd\u0007name.txt",
         diffStr,
-        status: "completed",
         changes: [
           { operation: "add", path: "/w/odd\u0007name.txt" },
           { operation: "add", path: "/w/z-normal.txt" },

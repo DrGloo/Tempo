@@ -493,6 +493,7 @@ function RichMarkdownText(props: SelectableMarkdownTextProps) {
                 ]
               : undefined
           }
+          // @ts-expect-error selectionClipboard is supported by the native markdown view
           selectionClipboard={selectionClipboard}
           selectionMenuConfig={selectionMenuConfig}
           selectionColor={props.textStyle.selectionColor}

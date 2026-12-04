@@ -2,12 +2,18 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodePath from "@effect/platform-node/NodePath";
 import { describe, expect, it } from "@effect/vitest";
-import { DEFAULT_SERVER_SETTINGS, ProviderDriverKind, ProviderInstanceId } from "@drgloo/contracts";
+import { vi } from "vite-plus/test";
+import {
+  DEFAULT_SERVER_SETTINGS,
+  ProviderDriverKind,
+  ProviderInstanceId,
+} from "@drgloo/contracts";
 import { AcpRegistrySettings } from "../settings.ts";
 import * as HostProcess from "@drgloo/shared/HostProcess";
 import { SpawnExecutableResolution } from "@drgloo/shared/shell";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Fiber from "effect/Fiber";
@@ -997,59 +1003,111 @@ describe("AcpRegistrySupport", () => {
     );
   });
 
-  it.effect(
-    "gives Antigravity a Tempo-owned temp directory that is removed with the process",
-    () => {
-      const agent = {
-        ...makeAgent({ binary: { "linux-x86_64": { archive: archiveUrl, cmd: "./agy" } } }),
-        id: "antigravity-acp",
-      };
-      return Effect.gen(function* () {
-        const fileSystem = yield* FileSystem.FileSystem;
-        const cacheDir = yield* fileSystem.makeTempDirectoryScoped({
-          prefix: "tempo-acp-registry-runtime-temp-",
-        });
-        const runtimeTempDir = `${cacheDir}/antigravity-tmp/acp-registry`;
-        yield* fileSystem.makeDirectory(`${runtimeTempDir}/run-killed/_MEI123`, {
-          recursive: true,
-        });
-        const resolver = yield* AcpRegistrySupport.makeAcpRegistryCatalog({
-          cacheDir,
-          toolsDir: `${cacheDir}/tools`,
-          runtimeTempDir,
-          registryUrl,
-        });
-        expect(yield* fileSystem.exists(`${runtimeTempDir}/run-killed`)).toBe(false);
-
-        const temp = yield* Effect.scoped(
-          Effect.gen(function* () {
-            const resolved = yield* resolver.resolve(
-              settings({ agentId: "antigravity-acp" }),
-              "/workspace",
-              { TMPDIR: "/tmp" },
-            );
-            const directory = resolved.spawn.env?.TMPDIR ?? "";
-            expect(directory.startsWith(`${runtimeTempDir}/run-`)).toBe(true);
-            expect(yield* fileSystem.exists(directory)).toBe(true);
-            return directory;
-          }),
-        );
-        expect(yield* fileSystem.exists(temp)).toBe(false);
+  it.effect("removes the install lock when an update is interrupted right after creating it", () => {
+    let agent = makeAgent({
+      binary: { "linux-x86_64": { archive: archiveUrl, cmd: "./example-agent" } },
+    });
+    return Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const cacheDir = yield* fs.makeTempDirectoryScoped({ prefix: "tempo-acp-registry-lock-" });
+      const lockCreated = yield* Deferred.make<void>();
+      const finishWrite = yield* Deferred.make<void>();
+      const updateLock = path.join("1.2.4", "linux-x86_64.lock");
+      const resolver = yield* AcpRegistrySupport.makeAcpRegistryCatalog({
+        cacheDir,
+        toolsDir: `${cacheDir}/tools`,
+        registryUrl,
       }).pipe(
-        Effect.scoped,
-        Effect.provide(
-          layerResolver((request) =>
-            Effect.succeed(
-              HttpClientResponse.fromWeb(
-                request,
-                new Response(request.url === registryUrl ? makeRegistry(agent) : "#!/bin/sh\n"),
-              ),
+        Effect.provideService(FileSystem.FileSystem, {
+          ...fs,
+          writeFileString: (file, data, options) => {
+            const write = fs.writeFileString(file, data, options);
+            return options?.flag === "wx" && file.endsWith(updateLock)
+              ? write.pipe(
+                  Effect.andThen(Deferred.succeed(lockCreated, undefined)),
+                  Effect.andThen(Deferred.await(finishWrite)),
+                )
+              : write;
+          },
+        }),
+      );
+      yield* resolver.prepare({ agentId: agent.id });
+      agent = { ...agent, version: "1.2.4" };
+      yield* resolver.refreshIndex();
+
+      const first = yield* resolver.resolve(settings(), cacheDir).pipe(Effect.forkChild);
+      yield* Deferred.await(lockCreated);
+      const interruptor = yield* Effect.fiberId;
+      first.interruptUnsafe(interruptor);
+      yield* Deferred.succeed(finishWrite, undefined);
+      expect(Exit.hasInterrupts(yield* Fiber.await(first))).toBe(true);
+      expect(yield* fs.exists(path.join(cacheDir, "tools", "example-agent", updateLock))).toBe(
+        false,
+      );
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        layerResolver((request) =>
+          Effect.succeed(
+            HttpClientResponse.fromWeb(
+              request,
+              new Response(request.url === registryUrl ? makeRegistry(agent) : "#!/bin/sh\n"),
             ),
           ),
         ),
+      ),
+    );
+  });
+
+  it.effect("gives Antigravity a Tempo-owned temp directory that is removed with the process", () => {
+    const agent = {
+      ...makeAgent({ binary: { "linux-x86_64": { archive: archiveUrl, cmd: "./agy" } } }),
+      id: "antigravity-acp",
+    };
+    return Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const cacheDir = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "tempo-acp-registry-runtime-temp-",
+      });
+      const runtimeTempDir = `${cacheDir}/antigravity-tmp/acp-registry`;
+      yield* fileSystem.makeDirectory(`${runtimeTempDir}/run-killed/_MEI123`, { recursive: true });
+      const resolver = yield* AcpRegistrySupport.makeAcpRegistryCatalog({
+        cacheDir,
+        toolsDir: `${cacheDir}/tools`,
+        runtimeTempDir,
+        registryUrl,
+      });
+      expect(yield* fileSystem.exists(`${runtimeTempDir}/run-killed`)).toBe(false);
+
+      const temp = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const resolved = yield* resolver.resolve(
+            settings({ agentId: "antigravity-acp" }),
+            "/workspace",
+            { TMPDIR: "/tmp" },
+          );
+          const directory = resolved.spawn.env?.TMPDIR ?? "";
+          expect(directory.startsWith(`${runtimeTempDir}/run-`)).toBe(true);
+          expect(yield* fileSystem.exists(directory)).toBe(true);
+          return directory;
+        }),
       );
-    },
-  );
+      expect(yield* fileSystem.exists(temp)).toBe(false);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        layerResolver((request) =>
+          Effect.succeed(
+            HttpClientResponse.fromWeb(
+              request,
+              new Response(request.url === registryUrl ? makeRegistry(agent) : "#!/bin/sh\n"),
+            ),
+          ),
+        ),
+      ),
+    );
+  });
 
   it.effect("installs a contained binary whose name starts with two dots", () => {
     const agent = makeAgent({
@@ -2577,4 +2635,43 @@ describe("acpRegistryManagedBinaryDirectories", () => {
       Effect.provideService(HostProcess.LinuxLibc, "gnu"),
     ),
   );
+});
+
+describe("on a Windows host", () => {
+  // Node's report walks worker threads and can corrupt the heap on Windows (nodejs/node#67133).
+  it.effect("never builds a Node diagnostic report to detect Linux libc", () => {
+    const getReport = vi.spyOn(process.report, "getReport");
+    return Effect.gen(function* () {
+      const cacheDir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+      yield* AcpRegistrySupport.makeAcpRegistryCatalog({
+        cacheDir,
+        toolsDir: `${cacheDir}/tools`,
+        registryUrl,
+      });
+      yield* AcpRegistrySupport.acpRegistryManagedBinaryDirectories({
+        cacheDir,
+        toolsDir: `${cacheDir}/tools`,
+        platform: "win32",
+        architecture: "x64",
+      });
+      expect(getReport).not.toHaveBeenCalled();
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          NodeServices.layer,
+          NodeCrypto.layer,
+          TestProviderHost.layer().pipe(
+            Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+          ),
+          Layer.succeed(HostProcess.Platform, "win32"),
+          Layer.succeed(HostProcess.Architecture, "x64"),
+          Layer.succeed(
+            HttpClient.HttpClient,
+            HttpClient.make(() => Effect.die("no network")),
+          ),
+        ),
+      ),
+      Effect.ensuring(Effect.sync(() => getReport.mockRestore())),
+    );
+  });
 });

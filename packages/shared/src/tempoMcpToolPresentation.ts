@@ -77,6 +77,7 @@ export type TempoMcpToolSummaryAction =
   | "list-thread-issues"
   | "read-pr"
   | "list-repo-prs"
+  | "search-repo-prs"
   | "create-pr"
   | "update-pr"
   | "respond-pr"
@@ -108,6 +109,12 @@ function tool(
 
 // Codex registers "tempo-direct" for Tempo tools kept out of Code Mode.
 const TEMPO_MCP_SERVER_ALIASES = new Set(["tempo", "tempo-direct", "tempo_direct"]);
+
+const PULL_REQUEST_SEARCH = tool(
+  ["Search", "Searching", "Searched", "pull requests"],
+  "search-repo-prs",
+  "pull-request",
+);
 
 const TEMPO_MCP_TOOLS: Readonly<Record<string, TempoMcpToolDefinition>> = {
   link_pull_request: tool(
@@ -416,6 +423,10 @@ const TEMPO_MCP_TOOLS: Readonly<Record<string, TempoMcpToolDefinition>> = {
     ["Read", "Reading", "Read", "environment preferences"],
     "environment-read",
   ),
+  tempo_thread_handoff: tool(
+    ["Ask", "Asking", "Asked", "to move this thread to another environment"],
+    "thread-update",
+  ),
   tempo_environment_links: tool(
     ["List", "Listing", "Listed", "linked environments"],
     "environment-links",
@@ -437,6 +448,10 @@ const TEMPO_MCP_TOOLS: Readonly<Record<string, TempoMcpToolDefinition>> = {
   tempo_thread_launch: tool(
     ["Launch", "Launching", "Launched", "a project thread"],
     "thread-create",
+  ),
+  tempo_thread_import: tool(
+    ["Import", "Importing", "Imported", "a thread from another environment"],
+    "thread-fork",
   ),
   tempo_project_list: tool(["List", "Listing", "Listed", "projects"], "project-list"),
   tempo_project_read: tool(["Read", "Reading", "Read", "a project"], "project-read"),
@@ -550,7 +565,12 @@ export function resolveTempoMcpToolDefinition(
 ): TempoMcpToolDefinition | null {
   const name = toolName == null ? null : resolveTempoMcpToolName(toolName);
   if (name === null || !Object.hasOwn(TEMPO_MCP_TOOLS, name)) return null;
-  const action = asSummaryInput(input)?.action;
+  const fields = asSummaryInput(input);
+  if (name === "pull_request_list") {
+    const query = fields?.query ?? asSummaryInput(fields?.args)?.query;
+    if (typeof query === "string" && query.trim() !== "") return PULL_REQUEST_SEARCH;
+  }
+  const action = fields?.action;
   const actionTool = typeof action === "string" ? ACTION_TOOLS[name]?.(action) : undefined;
   return actionTool !== undefined && Object.hasOwn(TEMPO_MCP_TOOLS, actionTool)
     ? TEMPO_MCP_TOOLS[actionTool]!

@@ -1,5 +1,6 @@
 import { mFallback, msg } from "gt-i18n";
-import type { MFunctionType } from "gt-i18n/types";
+import type { M } from "gt-i18n";
+import type { MessageResolver } from "./messageResolver.ts";
 
 import type { CodexArtifactTemplateKind } from "./codexArtifactTemplates.ts";
 
@@ -19,7 +20,7 @@ const PRESENTATION_LABEL_BY_KIND = {
 /** @public */
 export function codexArtifactTemplatePresentationLabel(
   kind: CodexArtifactTemplateKind,
-  resolve: MFunctionType = mFallback,
+  resolve: MessageResolver = mFallback,
 ): string {
   return resolve(PRESENTATION_LABEL_BY_KIND[kind]);
 }

@@ -98,66 +98,27 @@ Tempo.
 - To list threads across projects, call `tempo_thread_list` with
   `allProjects: true`, or use `tempo_thread_search`.
 
-## Claude Code
+- **MCP Events (`io.modelcontextprotocol/events`)**: Bots can poll, stream, or subscribe via HTTPS webhooks (up to 1-hour leases; latest 1,000 milestones buffered in memory) for turn, approval, guest, PR watch, and workflow events. For local webhook testing, set `TEMPO_MCP_WEBHOOK_ALLOWED_HOSTS=localhost,127.0.0.1` on the server.
 
-```sh
-claude mcp add --transport http tempo https://<environment-address>/mcp
-claude mcp login tempo
-```
+### CLI clients and ChatGPT
 
-`claude mcp login` opens the sign-in page in your browser. On a machine
-without a browser, add `--no-browser`, open the printed URL elsewhere, and
-paste the final URL back when asked. `claude mcp list` shows `tempo` as connected
-once you approve.
+- **Claude Code**:
+  ```sh
+  claude mcp add --transport http tempo https://<environment-address>/mcp
+  claude mcp login tempo   # add --no-browser on headless hosts
+  ```
+- **Codex**:
+  ```sh
+  codex mcp add tempo --url https://<environment-address>/mcp
+  codex mcp login tempo    # add --no-browser on headless hosts
+  ```
+- **ChatGPT / other OAuth MCP clients**: Add a custom remote MCP server pointing to `https://<environment-address>/mcp` with **OAuth** authentication (no client ID or secret needed). Hosted agents need an `https` address reachable from the internet—Tempo does not provide one; use [Tailscale HTTPS](./remote-access.md#tailscale-https) or another endpoint you control.
 
-## Codex
+Sign-ins last **30 days**; revoke anytime in **Settings → Sharing & access**.
 
-```sh
-codex mcp add tempo --url https://<environment-address>/mcp
-codex mcp login tempo
-```
+## Host scripts (`tempo thread`)
 
-`codex mcp login --no-browser` prints the sign-in URL instead of opening it.
-`codex mcp list` shows `tempo` with OAuth once you approve.
-
-## ChatGPT
-
-Add the environment as a custom MCP app in ChatGPT's apps settings:
-
-1. Create a new app or plugin with a custom MCP server.
-2. Set the server URL to `https://<environment-address>/mcp`, using an `https`
-   address ChatGPT can reach from the internet.
-3. Choose **OAuth** for authentication. ChatGPT discovers the rest; you do not
-   need a client ID or secret.
-4. Create the app, then approve the sign-in page that opens.
-
-## Other agents and bots
-
-Any agent that supports remote MCP servers over HTTP with OAuth can connect. Give
-it the MCP URL and choose OAuth, and the agent finds the sign-in settings itself.
-Agents without OAuth support cannot connect.
-
-A bot that supports MCP Events (`io.modelcontextprotocol/events`) can learn
-when something happens without reading threads over and over: a turn ended, an
-agent waits on a person, a guest asked something, a watched pull request woke
-its thread. [Workflow runs](workflows.md) are events too: a run started, paused,
-resumed or ended, or waits on a person. A bot can poll, stream, or receive each
-event type by webhook, narrowed to projects and threads or to workflows and
-runs; runs another run started are left out unless asked for, as subagent
-threads are, and narrowing thread events to a run picks out its agent steps.
-The environment keeps its latest 1,000 milestones in memory, so a bot that was
-away longer, or reconnects after a restart, is told some may be missing and
-should reread what it cares about. Webhooks go only to public `https` addresses,
-a subscription lasts at most an hour before the bot must renew it, and signing
-the bot out ends its subscriptions. To test with a receiver on your own machine
-or network, start the environment with `TEMPO_MCP_WEBHOOK_ALLOWED_HOSTS` set to
-its host names, for example `localhost,127.0.0.1`; those hosts may also use
-plain `http`.
-
-## Scripts on the host
-
-On the machine that runs the environment, `tempo thread` uses the same tools
-without a sign-in:
+On the server machine itself, drive threads directly without OAuth:
 
 ```sh
 id=$(tempo thread start . "Find why the tests are slow")
@@ -166,26 +127,5 @@ tempo thread show "$id"
 tempo thread list
 ```
 
-`.` means the project that contains the current folder, or a git worktree of
-its repository; a project id also works. A new thread uses the project's
-default model and permission mode, and runs in the project folder unless you
-pass `--worktree <base-branch>`. Its title is the message's first line, or
-`--title`; add `--generate-title` to have it named from the message, as threads
-started in the app are. `send` never interrupts: a busy thread gets the message
-as its next turn. Pass `-` as the message to read it from stdin.
-
-To choose the model, pass `--provider <instance-id> --model <slug>`. Add
-`--option id=value` for each model option. For reasoning effort, Codex uses
-`--option reasoningEffort=high`, while Claude uses `--option effort=high`.
-Option ids and allowed values depend on the provider and model; use those
-reported by `orchestrator_capabilities`. `true` and `false` set on/off options.
-
-`--wait` prints the agent's reply. It exits 1 when the run fails or stops, and
-2 when the agent waits for an answer you give in the app. Add `--json` for a
-result that always includes the thread id.
-
-## Remove an agent
-
-Approved agents appear under **Settings → Sharing & access** like other clients.
-Revoke one there to cut off its access immediately. A sign-in lasts 30 days;
-after that the agent asks you to approve it again.
+- Pass `--worktree <base-branch>`, `--title` / `--generate-title`, `--provider <id> --model <slug>`, `--option id=value` (e.g. `reasoningEffort=high` for Codex, `effort=high` for Claude), or `-` to read the prompt from stdin.
+- `--wait` prints the reply and exits `1` on failure/stop or `2` when waiting for user input. Add `--json` for structured output including the thread ID.

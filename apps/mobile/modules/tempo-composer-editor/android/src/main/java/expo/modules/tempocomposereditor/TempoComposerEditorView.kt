@@ -284,6 +284,7 @@ class TempoComposerEditorView(context: Context, appContext: AppContext) : ExpoVi
   }
 
   fun setFontFamily(fontFamily: String) {
+    chipTypeface = TempoContextChip.typefaceFor(fontFamily)
     editor.typeface = if (fontFamily.contains("Mono", ignoreCase = true)) {
       Typeface.MONOSPACE
     } else {
@@ -291,6 +292,7 @@ class TempoComposerEditorView(context: Context, appContext: AppContext) : ExpoVi
     }
     applyLineHeight()
     editor.applyPlaceholder()
+    applyTokenSpans()
   }
 
   fun setFontSize(fontSize: Float) {
@@ -489,6 +491,8 @@ class TempoComposerEditorView(context: Context, appContext: AppContext) : ExpoVi
       x >= minOf(left, right) && x <= maxOf(left, right)
   }
 
+  private var chipTypeface = TempoContextChip.typefaceFor("DMSans-Regular")
+
   private fun applyTokenSpans() {
     val editable = editor.text ?: return
     editable.getSpans(
@@ -511,6 +515,7 @@ class TempoComposerEditorView(context: Context, appContext: AppContext) : ExpoVi
               tintsIcon = token.tintsIcon
             ),
             fontSize = editor.textSize,
+            chipTypeface = chipTypeface,
             color = TempoContextChip.color(token.accent, editor.currentTextColor),
             maximumWidth = (
               editor.width.takeIf {

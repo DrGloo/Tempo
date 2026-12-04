@@ -254,7 +254,7 @@ export function useComposerAttachmentIntake(input: {
           title: m(msg("Large paste attached as {name}", { name: attached.name })),
           description: m(
             msg("{size} · Use {shortcut} to keep a large paste inline.", {
-              size: formatAttachmentSize(attached.sizeBytes, m),
+              size: formatAttachmentSize(attached.sizeBytes, m, undefined),
               shortcut: isMacPlatform(navigator.platform) ? "⌘⇧V" : "Ctrl+Shift+V",
             }),
           ),

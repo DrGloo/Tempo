@@ -7,11 +7,12 @@ import {
   type SidebarProjectGroupingMode,
 } from "@drgloo/contracts";
 import type { ClientSettings } from "@drgloo/contracts/settings";
+import type { MessageResolver } from "../errors/translatable.ts";
 
 import type { EnvironmentProject } from "./models.ts";
 import { normalizeProjectPathForComparison, preferredPathSeparator } from "./projects.ts";
 import { mFallback, msg } from "gt-i18n";
-import type { MFunctionType } from "gt-i18n/types";
+import type { M } from "gt-i18n";
 
 const SCRATCH_PROJECT_SCOPE_KEY = "\0no-project";
 
@@ -386,7 +387,7 @@ export function buildProjectGroups<TProject extends EnvironmentProject>(
     readonly preferredEnvironmentId?: EnvironmentId | null;
     readonly groupScratchProjects?: boolean;
   },
-  resolve: MFunctionType = mFallback,
+  resolve: MessageResolver = mFallback,
 ): ReadonlyArray<ProjectGroup<TProject>> {
   const projectsByPhysicalKey = new Map<string, TProject[]>();
   for (const project of input.projects) {

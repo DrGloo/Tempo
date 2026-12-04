@@ -1,3 +1,5 @@
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- the rule builders below need a sync hash.
+import * as NodeCrypto from "node:crypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import {
@@ -60,10 +62,18 @@ const event = (type: string, data: Record<string, unknown>): ProviderReplayEntry
 });
 const labelled = (entry: ProviderReplayEntry, label: string): ProviderReplayEntry =>
   entry.type === "runtime_exit" ? entry : { ...entry, label };
-/** MCP rules are last-match-wins; allow this thread after denying all Tempo servers. */
+/**
+ * MCP rules are last-match-wins; allow this thread after denying all Tempo servers.
+ * No thread's own MCP servers are allowed, since these threads have none.
+ */
 const mcpRules = (name: string) => [
   { action: "tempo-*", resource: "*", effect: "deny" },
-  { action: `tempo-thread_${name}_*`, resource: "*", effect: "allow" },
+  {
+    action: `tempo-${NodeCrypto.createHash("sha256").update(`thread:${name}`).digest("hex").slice(0, 16)}_*`,
+    resource: "*",
+    effect: "allow",
+  },
+  { action: "tempou-*", resource: "*", effect: "deny" },
 ];
 const FULL_ACCESS = [{ action: "*", resource: "*", effect: "allow" }];
 
@@ -202,7 +212,7 @@ const createdSession = (
   }),
   ...(narrows ? [out("agent.list", "<any>"), reply("agent.list", agentList(directory))] : []),
 
-  out("session.create", { location: { directory }, model: "<any>", permissions, title: name }),
+  out("session.create", { location: { directory }, model: "<any>", permissions }),
   reply("session.create", sessionInfo(directory, permissions, name)),
 ];
 

@@ -31,6 +31,7 @@ import {
   workflowReferenceIssue,
   workflowReferenceLabel,
   workflowReferencePullRequest,
+  workflowReferenceThreadId,
   workflowRunState,
   workflowSaidStart,
   workflowStepReferences,
@@ -575,29 +576,36 @@ describe("readWorkflowQuestion", () => {
     });
   });
 
-  it("reads what each choice does, which need a reason, and the links that open on the web", () => {
-    expect(
-      readWorkflowQuestion(
-        question("r", {
-          title: "Build this?",
-          choices: ["Yes", "No"],
-          choiceDetails: [{ value: "No", description: "It is closed", requireReason: true }],
-          links: [
-            { label: "The request", url: "https://example.com/1" },
-            { label: "Script", url: "javascript:alert(1)" },
-            { label: " ", url: "https://example.com/2" },
-          ],
-        }),
-      ),
-    ).toEqual({
-      title: "Build this?",
-      choices: [
-        { value: "Yes", description: null, requireReason: false },
-        { value: "No", description: "It is closed", requireReason: true },
-      ],
-      body: null,
-      links: [{ label: "The request", url: "https://example.com/1" }],
-    });
+  it("reads what each choice does, which need a reason, and the links that open on the web even where URL.parse is missing", () => {
+    const parse = URL.parse;
+    Reflect.deleteProperty(URL, "parse");
+    try {
+      expect(
+        readWorkflowQuestion(
+          question("r", {
+            title: "Build this?",
+            choices: ["Yes", "No"],
+            choiceDetails: [{ value: "No", description: "It is closed", requireReason: true }],
+            links: [
+              { label: "The request", url: "https://example.com/1" },
+              { label: "Script", url: "javascript:alert(1)" },
+              { label: "Broken", url: "not a url" },
+              { label: " ", url: "https://example.com/2" },
+            ],
+          }),
+        ),
+      ).toEqual({
+        title: "Build this?",
+        choices: [
+          { value: "Yes", description: null, requireReason: false },
+          { value: "No", description: "It is closed", requireReason: true },
+        ],
+        body: null,
+        links: [{ label: "The request", url: "https://example.com/1" }],
+      });
+    } finally {
+      URL.parse = parse;
+    }
   });
 });
 
@@ -685,6 +693,27 @@ describe("workflow references", () => {
     expect(workflowReferenceIssue(machine)).toBeNull();
   });
 
+  it("opens a thread subject as its thread, and names a web address by its host even where URL.canParse is missing", () => {
+    expect(
+      workflowReferenceThreadId(
+        reference({ kind: "thread", key: "t1", address: { threadId: "t1" } }),
+      ),
+    ).toBe("t1");
+    expect(workflowReferenceThreadId(issue("412"))).toBeNull();
+    const canParse = URL.canParse;
+    Reflect.deleteProperty(URL, "canParse");
+    try {
+      expect(
+        workflowReferenceLabel(
+          reference({ kind: "url", key: "u", url: "https://status.example.com/incidents/9" }),
+        ),
+      ).toBe("status.example.com");
+      expect(workflowReferenceLabel(reference({ kind: "url", url: "not a url" }))).toBe("url");
+    } finally {
+      URL.canParse = canParse;
+    }
+  });
+
   it("gives a step the things it touched", () => {
     const all = [issue("412"), pullRequest, machine];
     expect(workflowStepReferences(all, "checks")).toEqual([pullRequest]);
@@ -714,6 +743,14 @@ describe("workflowOneLine", () => {
     expect(workflowOneLine("- See [the issue](https://x.test/2) first")).toBe(
       "See the issue first",
     );
+    expect(workflowOneLine("See [the issue](https://example.com/file(test)). Fixed.")).toBe(
+      "See the issue.",
+    );
+    expect(
+      workflowOneLine(
+        'Check [docs](<https://example.com/a(b)>) and [fn](https://example.com/foo(bar(1)) "title"). Next.',
+      ),
+    ).toBe("Check docs and fn.");
     expect(workflowOneLine("_italic_ __bold__ *italic* **bold** (_nested_) **yes**_now_.")).toBe(
       "italic bold italic bold (nested) yesnow.",
     );
@@ -753,6 +790,18 @@ describe("workflowOneLine", () => {
     expect(workflowOneLine("Run `__init__`, ``*glob*`` and `[api](url)` now.")).toBe(
       "Run __init__, *glob* and [api](url) now.",
     );
+  });
+
+  it.each([
+    ["See [A [B [C]]](one) and [D [E]](two). Next.", "See A [B [C]] and D [E]."],
+    ["See [A [`x]`]](one).", "See A [x]]."],
+    [String.raw`See [Review \[draft\] \\ notes](one).`, String.raw`See Review [draft] \ notes.`],
+    ["See [Review ![draft](draft.png) notes](one).", "See Review draft notes."],
+    [String.raw`See [Review \![draft]](one).`, "See Review ![draft]."],
+    ["See ![Review [draft](one)](badge).", "See Review draft."],
+    ["See [before ![foo [bar](one)](badge) after](outer).", "See [before foo bar after](outer)."],
+  ])("keeps balanced brackets in the label of %s", (input, expected) => {
+    expect(workflowOneLine(input)).toBe(expected);
   });
 
   it("skips fenced code blocks to read the prose sentence after them", () => {

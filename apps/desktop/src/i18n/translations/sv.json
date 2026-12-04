@@ -1,135 +1,398 @@
 {
   "e481f1980d0af649": "Tempo kunde inte starta",
   "f48557e295622746": "Den här Tempo-hemkatalogen är inte tillgänglig",
-  "97665653aa9129ad": "Söker efter en nyare version…",
-  "dce25e68e60eb512": "Version {version} är tillgänglig. Den kan innehålla en korrigering.",
-  "2f015e6d5459dce9": "Uppdatera till {version}",
   "a75381f159f579f7": "Laddar ner {version}. Tempo startar om när nedladdningen är klar.",
   "4395e8600449d16c": "Laddar ner {version} ({percent} %). Tempo startar om när nedladdningen är klar.",
-  "4b4cf6843a4e0aba": "Version {version} startade korrekt på den här datorn. Ladda ner och installera den för att gå tillbaka.",
-  "b57c6134d74c0848": "Ladda ner {version}",
-  "1eeed583c2254507": "Hämta en annan version från versionssidan.",
-  "4cd5b64eeb26e1ee": "Öppna versioner",
   "f1a5cda1ce85196d": "Din organisations hanterade policy hindrade Tempo från att starta. Skicka informationen nedan till din IT-administratör.",
   "b8fd015c02f98582": "Tempo kunde inte starta",
-  "4825d2a18a5fc093": "Kopiera detaljer",
-  "3874c9f538653a6d": "Avsluta",
-  "0eec8b51246f5e2c": "Servern skrev ingen utdata.",
   "1677e7e92081ee43": "Version {version}. Tempo försöker igen i bakgrunden. Loggar: {logDir}",
-  "895f988b9de16f88": "WSL-backend är fortfarande inte tillgänglig",
   "9e42ae64a3352909": "Tempo använder Windows-backend för den här starten och försöker med WSL igen nästa gång appen startar.",
-  "b5435aa5b470bafd": "WSL-backend kunde inte starta",
   "ac1519c75d7886e3": "Faller tillbaka på Windows-backend så att Tempo kan öppnas. Aktivera WSL-backend igen i Inställningar > Delning och åtkomst när WSL-distributionen är åtgärdad.",
   "cc5a8327816d2706": "En annan Tempo-server, till exempel bakgrundstjänsten, använder den här datakatalogen, eller så är en äldre bakgrundstjänst konfigurerad för den. Stoppa den servern eller prova `tempo update`. Om den äldre startaren inte kan uppdateras kör du `tempo service uninstall` och installerar eventuellt om med `tempo service install` från en aktuell CLI. Om `tempo` saknas eller är föråldrad installerar du en aktuell Tempo-CLI och skickar `--base-dir` med tjänstens Tempo-hem till varje kommando. Öppna sedan Tempo igen. Du kan också ange ett separat TEMPO_HOME och parkoppla med den körande servern.",
   "1a972b4891705db5": "Tempos bakgrundstjänst använder den här Tempo-hemkatalogen (PID {pid}, port {port}, version {version}). Stoppa den med `tempo service uninstall`, med `--base-dir` satt till den här Tempo-hemkatalogen, och öppna Tempo igen. Du kan också ange en separat TEMPO_HOME och parkoppla med servern som körs.",
   "629f73ba29810cf9": "Tempos bakgrundstjänst använder den här Tempo-hemkatalogen (PID {pid}, port {port}). Stoppa den med `tempo service uninstall`, med `--base-dir` satt till den här Tempo-hemkatalogen, och öppna Tempo igen. Du kan också ange en separat TEMPO_HOME och parkoppla med servern som körs.",
   "29122ce96e87da80": "En annan Tempo-server (till exempel `tempo serve` eller en som startats över SSH) använder den här Tempo-hemkatalogen (PID {pid}, port {port}, version {version}). Om en Tempo-app på en annan dator startade den över SSH startar den appen om den: ta bort eller koppla från SSH-miljön där, eller avsluta appen. Stoppa sedan servern och öppna Tempo igen. Du kan också ange en separat TEMPO_HOME och parkoppla med servern som körs.",
   "2b0ed95bb74c46e4": "En annan Tempo-server (till exempel `tempo serve` eller en som startats över SSH) använder den här Tempo-hemkatalogen (PID {pid}, port {port}). Om en Tempo-app på en annan dator startade den över SSH startar den appen om den: ta bort eller koppla från SSH-miljön där, eller avsluta appen. Stoppa sedan servern och öppna Tempo igen. Du kan också ange en separat TEMPO_HOME och parkoppla med servern som körs.",
-  "6574442caf8bfd15": "Konfigurera skärminspelning",
-  "a8210440c691b062": "Konfigurera hjälpmedel",
-  "0cbbbd8abd25f9d4": "Konfigurera Full skivåtkomst",
-  "4cd679200c978949": "Stäng behörighetshjälpen",
   "53f30f8ec2c658de": "↑ Dra Tempo till listan ovan",
   "c622b0d9c787958c": "Dra Tempo till Systeminställningar eller klicka för att visa i Finder",
-  "278648c9ff6fb9ce": "Ingen betrodd utfärdare utfärdade det här certifikatet.",
-  "cf346dcfb658d4d3": "Det här certifikatet gäller inte den här adressen.",
-  "20665d9b0c7c3e52": "Det här certifikatet har gått ut eller är inte giltigt än.",
-  "e632aac04674913c": "{origin} vill använda din kamera och mikrofon",
-  "379c230d24c9b5c5": "{origin} vill använda din mikrofon",
-  "576ac67fdb145936": "{origin} vill använda din kamera",
   "7867158a36dc61fa": "macOS har blockerat Tempo från att använda din kamera och mikrofon",
   "1cd37275fd03d85d": "macOS har blockerat Tempo från att använda din mikrofon",
   "03d3691a6871ec29": "macOS har blockerat Tempo från att använda din kamera",
-  "565970a378986341": "Öppna",
-  "00ad8aeed0a6c461": "Avbryt",
-  "2107cc3e7c4ac833": "Öppna den här {protocol}-länken?",
-  "050db36de6624203": "En sida i webbläsaren vill öppna ett annat program:\n\n{url}",
-  "c1d7515ac0214ca1": "Lita på och kom ihåg",
-  "e89b5b30b1bc99bb": "{host} har ett certifikat som inte är betrott",
-  "16d4c8a1431bd8c2": "Utfärdat till: {name}",
-  "5862c92e2dabefab": "Utfärdat av: {name}",
-  "cf559f06dc2e5432": "Giltigt: {start} – {end}",
-  "86fe6451f52e722a": "Fingeravtryck: {fingerprint}",
-  "7b20c92539acb4b6": "Lita bara på det om du vet att certifikatet tillhör webbplatsen. Om du rensar cookies i den här webbläsarprofilen glöms det.",
-  "c67ec08c2c8d0cd9": "Kunde inte lita på certifikatet för {host}",
   "b2e65cd7d1133150": "Tempo kunde inte spara det här godkännandet, så sidan förblir blockerad. Kontrollera att disken inte är full och att datamappen är skrivbar och försök sedan igen.",
-  "a0315d43e8e5be7e": "Tillåt",
-  "2ec823ca24387055": "Blockera",
-  "709219ff9ff49a4f": "{origin} vill veta var du befinner dig",
-  "8fc0b116123fb50b": "{origin} vill se text och bilder som kopierats till urklipp",
-  "b6e5b31255e011c5": "OK",
   "d08a0e54f2805c60": "Tillåt Tempo i Systeminställningar › Integritet och säkerhet och starta sedan om Tempo.",
-  "c0f756221736393f": "Förhandsvisning · {title}",
-  "6994444f4fec4070": "Förhandsvisning i webbläsaren",
-  "49de6209699eb616": "Namnlös lösenordsnyckel",
-  "b4a5bb1075d95154": "Välj en lösenordsnyckel",
-  "61aa0109862ff7ca": "Nightly",
-  "f3430cac09a505a0": "Stable",
-  "1f12213f4d809e89": "Du har den senaste versionen!",
   "9e914024312712dd": "Tempo {version} är den senaste tillgängliga versionen.",
-  "2ee2077700686fbb": "Uppdatering tillgänglig",
   "19f3fbd01f8e74df": "En ny version av Tempo är tillgänglig.",
   "2a786c310784287d": "Tempo {version} är tillgänglig.",
   "03da4d6c57e29244": "Du kör Tempo {version}.",
-  "374b1cb8cb616d27": "Ladda ned",
-  "b0d022fe9d78def7": "Senare",
-  "b9a0301ee1348da9": "Uppdateringen laddas ner",
   "81221c6eaec7fa60": "En ny version av Tempo laddas redan ner.",
   "863c737f6824a4f2": "Tempo {version} laddas redan ner.",
-  "bd6818c7f005654c": "Uppdatering klar",
   "8b7026777fd10a39": "En ny version av Tempo är redo att installeras.",
   "1a32404e4d70eb40": "Tempo {version} är redo att installeras.",
   "0004202fbc68a26f": "Tempo startar om för att installera den. Uppgifter som körs avbryts.",
-  "2f0a8211a72e29aa": "Starta om",
-  "116a21f6cc215e5f": "Sökningen efter uppdateringar misslyckades",
-  "32c88cd9421abf33": "Kunde inte söka efter uppdateringar.",
-  "9e5ada64a94c10de": "Den här {build}-versionen kan inte uppdatera sig själv från spåret {saved}. Byt tillbaka uppdateringsspåret till {build}, eller använd Granska bredvid Uppdateringsspår för att försöka byta till {saved} igen.",
-  "b37aca07d3c644d9": "Ett okänt fel inträffade. Försök igen senare.",
-  "c8c23435e780a60c": "Uppdateringar är inte tillgängliga",
-  "aecf7c98b81bef7a": "Automatiska uppdateringar är inte tillgängliga just nu.",
-  "835247f842c92bc9": "Om {appName}",
-  "959e09151d75e25b": "Sök efter uppdateringar...",
-  "0c753e71e2dca0d0": "Inställningar...",
-  "d510731926e3ceed": "Tjänster",
-  "a9fad846cd549d96": "Dölj {appName}",
-  "4bd5ee69cf690b2d": "Göm andra",
-  "9d2c1417fb5f62ec": "Visa alla",
-  "4b375f39bfce229e": "Avsluta {appName}",
-  "83506e64878b7b48": "Arkiv",
   "0c6dd07f6daae397": "Visa huvudfönster",
-  "b1f24efbd4e80225": "Stäng utvecklarverktyg",
-  "2c85ee66be8b81b5": "Stäng fönster",
-  "a4bf583403a4125b": "Avsluta",
-  "35b959237c8b221c": "Avsluta",
-  "31bfa0ca146dc77f": "Redigera",
-  "8a6e013aa2aba5df": "Ångra",
-  "ccae47bbef819830": "Gör om",
-  "228c600d0e283938": "Klipp ut",
-  "30b1b78cffc780c2": "Kopiera",
-  "7aced881395f74eb": "Klistra in",
-  "ebf150404ed417d5": "Klistra in som text",
-  "983c993d804f0b29": "Radera",
-  "efb0c6cb3adb0d8d": "Markera allt",
-  "660715835d05ddca": "Tal",
-  "f0995859f0a14a6b": "Börja tala",
-  "660e62472f879a5f": "Sluta tala",
-  "25994350fd047a38": "Visa",
-  "573a9e6b17f4e9e3": "Läs in igen",
-  "826cb3059ebc7cc3": "Tvinga omladdning",
-  "8340487d05e832e8": "Växla utvecklarverktyg",
-  "a7ab66e786347118": "Verklig storlek",
-  "a4ad1b27fdc9032d": "Zooma in",
-  "df6ed2014f1737a8": "Zooma ut",
-  "50fe114d093a5bc7": "Växla helskärm",
-  "d8c6d6d9845353da": "Fönster",
-  "f184aa190588625e": "Minimera",
-  "c20a9deaed71bd1c": "Zooma",
-  "d207ba3a23f94223": "Lägg alla överst",
-  "7a72a6736dd09f82": "Hjälp",
-  "953979a4737f48fa": "Inga förslag",
-  "202e13f15a3dcd30": "Kopiera länk",
-  "8af79268f2349f4c": "Kopiera e-postadress",
-  "a9f9254d458e49fe": "Kopiera bild",
-  "9c1b20fbc881de5d": "Skrivbordskonfiguration",
-  "1b14230874f19eb9": "Bilder"
+  "e53efea34895f488": "Uppdatering klar",
+  "bc180ba81f137d59": "Uppdatering tillgänglig",
+  "1f0546c43b56fda7": "Tempo använder Windows-backend för den här starten och försöker med WSL igen nästa gång appen startar.",
+  "ced465c680b76749": [
+    "En annan Tempo-server (till exempel `tempo serve` eller en som startats över SSH) använder den här Tempo-hemkatalogen (PID ",
+    [
+      "pid"
+    ],
+    ", port ",
+    [
+      "port"
+    ],
+    "). Om en Tempo-app på en annan dator startade den över SSH startar den appen om den: ta bort eller koppla från SSH-miljön där, eller avsluta appen. Stoppa sedan servern och öppna Tempo igen. Du kan också ange en separat TEMPO_HOME och parkoppla med servern som körs."
+  ],
+  "8a377dbaf8e3aa33": "Minimera",
+  "d330689bf4d09b3c": [
+    "Tempos bakgrundstjänst använder den här Tempo-hemkatalogen (PID ",
+    [
+      "pid"
+    ],
+    ", port ",
+    [
+      "port"
+    ],
+    "). Stoppa den med `tempo service uninstall`, med `--base-dir` satt till den här Tempo-hemkatalogen, och öppna Tempo igen. Du kan också ange en separat TEMPO_HOME och parkoppla med servern som körs."
+  ],
+  "66f4021184b218f3": "↑ Dra Tempo till listan ovan",
+  "60372d4553a730fd": "Hämta en annan version från versionssidan.",
+  "36376190a4b2e0fa": "Avsluta",
+  "fae6dfa023d0a4a4": [
+    [
+      "origin"
+    ],
+    " vill använda din kamera"
+  ],
+  "cf80c5ce72c27154": [
+    "Utfärdat till: ",
+    [
+      "name"
+    ]
+  ],
+  "d2531b5fc19c58b3": [
+    [
+      "origin"
+    ],
+    " vill se text och bilder som kopierats till urklipp"
+  ],
+  "936b24e87270b744": "Nightly",
+  "3e5d36d1fd7f2bf4": "Tillåt Tempo i Systeminställningar › Integritet och säkerhet och starta sedan om Tempo.",
+  "3f9808d216329e7f": "Verklig storlek",
+  "b6276c40af82225c": [
+    "Utfärdat av: ",
+    [
+      "name"
+    ]
+  ],
+  "534feb3050ddeb82": "Det här certifikatet har gått ut eller är inte giltigt än.",
+  "fd5639b545281ae6": "Kunde inte söka efter uppdateringar.",
+  "f8a451b31416092a": [
+    "Tempos bakgrundstjänst använder den här Tempo-hemkatalogen (PID ",
+    [
+      "pid"
+    ],
+    ", port ",
+    [
+      "port"
+    ],
+    ", version ",
+    [
+      "version"
+    ],
+    "). Stoppa den med `tempo service uninstall`, med `--base-dir` satt till den här Tempo-hemkatalogen, och öppna Tempo igen. Du kan också ange en separat TEMPO_HOME och parkoppla med servern som körs."
+  ],
+  "399c67c8d01fcfa7": "Stäng behörighetshjälpen",
+  "9a977b37cce7d9ea": "Namnlös lösenordsnyckel",
+  "b99b41c2bbd45a69": "Blockera",
+  "4188ef53a7b02ef1": "Bilder",
+  "fafa28a9a0c86ad8": "Det här certifikatet gäller inte den här adressen.",
+  "ee00a5e4bf95c9bf": "Tempo kunde inte spara det här godkännandet, så sidan förblir blockerad. Kontrollera att disken inte är full och att datamappen är skrivbar och försök sedan igen.",
+  "ea5807311cde5ccb": [
+    "Dölj ",
+    [
+      "appName"
+    ]
+  ],
+  "65f3b974446a77d7": "Kopiera länk",
+  "08b5d738539b7463": [
+    "Kunde inte lita på certifikatet för ",
+    [
+      "host"
+    ]
+  ],
+  "6b1b0f96f8c91702": "Uppdateringen laddas ner",
+  "1c99bdb4ea717497": [
+    [
+      "host"
+    ],
+    " har ett certifikat som inte är betrott"
+  ],
+  "f000bce73720651f": "macOS har blockerat Tempo från att använda din kamera",
+  "8fad8b3d58041567": [
+    "Tempo ",
+    [
+      "version"
+    ],
+    " är den senaste tillgängliga versionen."
+  ],
+  "0b59c01867047580": "Klistra in",
+  "0ba0dfc92fae4ea6": "Dra Tempo till Systeminställningar eller klicka för att visa i Finder",
+  "eb8939d7f18bd058": "Tempo kunde inte starta",
+  "5fc83e63e028cfed": "Förhandsvisning i webbläsaren",
+  "2d865f0f73e3358d": "Radera",
+  "a99041bf11de0677": "Skrivbordskonfiguration",
+  "d6aea91e5a2a33c0": [
+    "Giltigt: ",
+    [
+      "start"
+    ],
+    " – ",
+    [
+      "end"
+    ]
+  ],
+  "1f5f812f6dfbddce": "Ett okänt fel inträffade. Försök igen senare.",
+  "57a607f86f2e172e": [
+    "En annan Tempo-server (till exempel `tempo serve` eller en som startats över SSH) använder den här Tempo-hemkatalogen (PID ",
+    [
+      "pid"
+    ],
+    ", port ",
+    [
+      "port"
+    ],
+    ", version ",
+    [
+      "version"
+    ],
+    "). Om en Tempo-app på en annan dator startade den över SSH startar den appen om den: ta bort eller koppla från SSH-miljön där, eller avsluta appen. Stoppa sedan servern och öppna Tempo igen. Du kan också ange en separat TEMPO_HOME och parkoppla med servern som körs."
+  ],
+  "0d91c5bf1f88e860": "Arkiv",
+  "f2fcf18e12c0e62e": "En annan Tempo-server, till exempel bakgrundstjänsten, använder den här datakatalogen, eller så är en äldre bakgrundstjänst konfigurerad för den. Stoppa den servern eller prova `tempo update`. Om den äldre startaren inte kan uppdatera kör du `tempo service uninstall` och installerar eventuellt om med `tempo service install` från ett aktuellt CLI. Använd `npx tempo@latest` om `tempo` saknas eller är inaktuellt, och skicka med `--base-dir` med tjänstens Tempo-hemkatalog till varje kommando. Öppna sedan Tempo igen. Du kan också ange en separat TEMPO_HOME och parkoppla med servern som körs.",
+  "f5d6ce2d99bfd656": [
+    "Laddar ner ",
+    [
+      "version"
+    ],
+    ". Tempo startar om när nedladdningen är klar."
+  ],
+  "d9798df2bfdb7606": "Din organisations hanterade policy hindrade Tempo från att starta. Skicka informationen nedan till din IT-administratör.",
+  "30a8ef3bc97aaaae": "macOS har blockerat Tempo från att använda din kamera och mikrofon",
+  "9729883c44cfa502": "Fönster",
+  "b5c3a0e2519a5be0": [
+    [
+      "origin"
+    ],
+    " vill använda din kamera och mikrofon"
+  ],
+  "c7854618856ecd2f": [
+    "Version ",
+    [
+      "version"
+    ],
+    ". Tempo försöker igen i bakgrunden. Loggar: ",
+    [
+      "logDir"
+    ]
+  ],
+  "2605288cfd106cc8": [
+    "Förhandsvisning · ",
+    [
+      "title"
+    ]
+  ],
+  "0d4569fb5cff90e0": "Söker efter en nyare version…",
+  "2a756fa33474e953": "Starta om",
+  "ff98238d55935e08": "Sökningen efter uppdateringar misslyckades",
+  "a26766a65f6111e3": "En ny version av Tempo är tillgänglig.",
+  "8ac85f6f6b935f15": "Servern skrev ingen utdata.",
+  "401d077e95c45668": "Du har den senaste versionen!",
+  "2fc9e196cf9b50a6": "Stäng fönster",
+  "063d52948fe3de2b": "Markera allt",
+  "20e91b9d22c2f46f": "Tempo startar om för att installera den. Uppgifter som körs avbryts.",
+  "5565c71b971fc3dd": "En ny version av Tempo är redo att installeras.",
+  "212f81a832f97856": "Lägg alla överst",
+  "8cfcc2b2943aae3e": "Välj en lösenordsnyckel",
+  "45e4a6de6b15817b": "Inga förslag",
+  "5145d26d268fab9c": [
+    "Tempo ",
+    [
+      "version"
+    ],
+    " laddas redan ner."
+  ],
+  "683ee862a8f20cb3": "Visa alla",
+  "bfea98a52f6d0ffa": "Sluta tala",
+  "f1c4123bdda8f587": "Kopiera",
+  "b6cdad5a66a21f36": "Hjälp",
+  "c3833e8fb4e7d79b": "Faller tillbaka på Windows-backend så att Tempo kan öppnas. Aktivera WSL-backend igen i Inställningar > Delning och åtkomst när WSL-distributionen är åtgärdad.",
+  "e0b83984bb26f730": "Stable",
+  "c92718b6fe31d19d": "Tempo kunde inte starta",
+  "5cba23e34a00dd4f": "Zooma ut",
+  "0bd4046617777107": [
+    "Laddar ner ",
+    [
+      "version"
+    ],
+    " (",
+    [
+      "percent"
+    ],
+    " %). Tempo startar om när nedladdningen är klar."
+  ],
+  "3b81d07d6c446645": [
+    "Avsluta ",
+    [
+      "appName"
+    ]
+  ],
+  "e0475c1e40e72822": "Avsluta",
+  "72dea87608e4858d": [
+    "Uppdatera till ",
+    [
+      "version"
+    ]
+  ],
+  "b6885e2f5a4dda1a": [
+    "Fingeravtryck: ",
+    [
+      "fingerprint"
+    ]
+  ],
+  "cc423ba542c74378": "Läs in igen",
+  "518893f91e445430": [
+    "Ladda ner ",
+    [
+      "version"
+    ]
+  ],
+  "e65bbe9fcd576a10": "OK",
+  "4590a513415c6cef": "Visa",
+  "68efd8afc5acda41": "Tillåt",
+  "4f12f349194f1c68": "WSL-backend är fortfarande inte tillgänglig",
+  "4a68edd86ac8138e": "Tjänster",
+  "f2a4757041c347dd": "Växla helskärm",
+  "b4083a48aa3b4572": "Konfigurera Full skivåtkomst",
+  "7b82ecc522028dbb": "Kopiera bild",
+  "27887a295c8c4ffa": "Växla utvecklarverktyg",
+  "f3ff0e3448460f67": "Tvinga omladdning",
+  "124158efd50f261b": "macOS har blockerat Tempo från att använda din mikrofon",
+  "1314a9133a4e95ce": "Börja tala",
+  "1d2cdba7f33a334f": "WSL-backend kunde inte starta",
+  "02adc8412a6aa3bf": "Zooma in",
+  "f0a4283faf8a9b3e": "Avsluta",
+  "e63b9fa18a099b0c": [
+    "Tempo ",
+    [
+      "version"
+    ],
+    " är tillgänglig."
+  ],
+  "3d4f5cfdfbc1ee83": "Stäng utvecklarverktyg",
+  "8b7c108f4c450ea9": "Gör om",
+  "bec9cd92b8557fb9": "Konfigurera hjälpmedel",
+  "e821adbeb7085e2f": "Senare",
+  "e2bde7802b0fb8b2": [
+    "En sida i webbläsaren vill öppna ett annat program:\n\n",
+    [
+      "url"
+    ]
+  ],
+  "7fbe6d61df6b59b8": [
+    "Öppna den här ",
+    [
+      "protocol"
+    ],
+    "-länken?"
+  ],
+  "50f30c68d9047924": [
+    [
+      "origin"
+    ],
+    " vill veta var du befinner dig"
+  ],
+  "bf2b26aeee1552f1": [
+    "Version ",
+    [
+      "version"
+    ],
+    " startade korrekt på den här datorn. Ladda ner och installera den för att gå tillbaka."
+  ],
+  "f50c240922fc42a6": "Automatiska uppdateringar är inte tillgängliga just nu.",
+  "875c75f97723efa8": "Klistra in som text",
+  "48b3cd9af32266c7": "Tal",
+  "be924a534cb8ecc5": [
+    "Version ",
+    [
+      "version"
+    ],
+    " är tillgänglig. Den kan innehålla en korrigering."
+  ],
+  "c345d00924a92be1": "Öppna",
+  "adb80c5e0028772a": "Lita bara på det om du vet att certifikatet tillhör webbplatsen. Om du rensar cookies i den här webbläsarprofilen glöms det.",
+  "8930286b4c6e67d8": "Ingen betrodd utfärdare utfärdade det här certifikatet.",
+  "87111169e6f002e4": "Inställningar...",
+  "c53bda742e62e95f": "Öppna versioner",
+  "90ccaf218f2b1927": "Konfigurera skärminspelning",
+  "cb7c384358c99ef5": "Ångra",
+  "c9d7dc5db1cde9e3": "En ny version av Tempo laddas redan ner.",
+  "6b66a40eb1b6de36": "Klipp ut",
+  "461d2709ee66419a": [
+    "Om ",
+    [
+      "appName"
+    ]
+  ],
+  "ea99dc48faea2f7d": [
+    "Du kör Tempo ",
+    [
+      "version"
+    ],
+    "."
+  ],
+  "302750b9666e25e9": [
+    "Tempo ",
+    [
+      "version"
+    ],
+    " är redo att installeras."
+  ],
+  "744985ab3a0d1e4e": "Avbryt",
+  "716c7a6c7bba40ad": "Ladda ned",
+  "77e5b4caff8b68af": "Redigera",
+  "e70c04e71faf3b55": "Zooma",
+  "2a1bb6d6e945a5e9": "Kopiera detaljer",
+  "7899be6b2ab267c9": "Sök efter uppdateringar...",
+  "699e785bd8e7ccee": "Kopiera e-postadress",
+  "21f3082feec7a4a3": "Uppdateringar är inte tillgängliga",
+  "ed6261c81e85b1be": "Göm andra",
+  "b1ae3d5ae4066f18": [
+    [
+      "origin"
+    ],
+    " vill använda din mikrofon"
+  ],
+  "eb7a98801da6a8d7": "Den här Tempo-hemkatalogen är inte tillgänglig",
+  "e370358afa225f8f": [
+    "Den här ",
+    [
+      "build"
+    ],
+    "-versionen kan inte uppdatera sig själv från spåret ",
+    [
+      "saved"
+    ],
+    ". Byt tillbaka uppdateringsspåret till ",
+    [
+      "build"
+    ],
+    ", eller använd Granska bredvid Uppdateringsspår för att försöka byta till ",
+    [
+      "saved"
+    ],
+    " igen."
+  ],
+  "c4e4ae0b8fe1b147": "Lita på och kom ihåg"
 }

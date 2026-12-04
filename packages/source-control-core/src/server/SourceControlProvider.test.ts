@@ -35,12 +35,16 @@ it("keeps clipped repository error details valid Unicode across surrogate bounda
 
 it.each([
   ["git@github.com:DrGloo/tempo.git", "DrGloo/tempo"],
+  ["git@github.com:/DrGloo/tempo.git", "DrGloo/tempo"],
   ["github.com:DrGloo/tempo.git", "DrGloo/tempo"],
+  ["github.com:/DrGloo/tempo.git", "DrGloo/tempo"],
   ["gitlab.com:DrGloo/platform/tempo", "DrGloo/platform/tempo"],
+  ["hg::user@host:Owner/Repo.git", null],
   ["https://github.com/DrGloo/tempo.git", "DrGloo/tempo"],
   ["https://github.com/DrGloo/tempo.git?view=compact", "DrGloo/tempo"],
   ["https://github.com/DrGloo/tempo.git#section", "DrGloo/tempo"],
   ["C:/repos/tempo", null],
+  ["file:///tmp/TempoTools/tempo.git", null],
 ])("reads the repository path of %s", (remoteUrl, expected) => {
   assert.strictEqual(repositoryPathFromRemoteUrl(remoteUrl), expected);
 });

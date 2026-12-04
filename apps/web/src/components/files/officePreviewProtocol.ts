@@ -1,3 +1,4 @@
+import type { PreviewPassword, PreviewUnlock } from "./previewUnlock";
 import type { OfficePreviewKind } from "@drgloo/shared/filePreview";
 import type { PreviewFailure } from "./previewFailure";
 
@@ -14,8 +15,11 @@ export type WorkbookView = {
 };
 
 export type OfficeWorkerRequest =
+  | PreviewUnlock
   | { readonly type: "open"; readonly kind: OfficePreviewKind; readonly bytes: ArrayBuffer }
-  | { readonly type: "sheet-page"; readonly sheet: number; readonly index: number };
+  | { readonly type: "epub-page"; readonly index: number }
+  | { readonly type: "sheet-page"; readonly sheet: number; readonly index: number }
+  | { readonly type: "sheet-copy"; readonly sheet: number };
 
 export type NotebookCell = {
   readonly kind: "markdown" | "code" | "raw";
@@ -23,7 +27,38 @@ export type NotebookCell = {
   readonly outputs: { readonly kind: "text" | "image" | "html"; readonly text: string }[];
 };
 
+export type EpubLocation = { readonly index: number; readonly anchor?: string };
+export type EpubNarrationCue = {
+  readonly src: string;
+  readonly begin: number;
+  readonly end?: number;
+  readonly anchor?: string;
+};
+export type EpubPage = {
+  readonly html: string;
+  readonly title?: string | undefined;
+  readonly styles?: readonly { css: string; media: string }[];
+  readonly htmlAttrs?: string | undefined;
+  readonly bodyAttrs?: string | undefined;
+  readonly fixed?: { width: number; height: number } | undefined;
+  readonly imagePage?: boolean;
+  readonly narration?: readonly EpubNarrationCue[];
+};
+
 export type OfficeWorkerResult =
+  | PreviewPassword
+  | {
+      readonly type: "epub";
+      readonly first: number;
+      readonly rtl: boolean;
+      readonly chapters: readonly { title: string | undefined; linear: boolean }[];
+      readonly contents: readonly (EpubLocation & { title: string })[];
+    }
+  | {
+      readonly type: "epub-page";
+      readonly index: number;
+      readonly result: EpubPage | PreviewFailure;
+    }
   | {
       readonly type: "document";
       readonly navigation: "page" | "slide" | "chapter";
@@ -46,6 +81,9 @@ export type OfficeWorkerResult =
         truncated: boolean;
         rowCount: number;
         columns: number;
+        /** Zero-based sheet positions of the rows and columns shown, when some are hidden. */
+        rowIndexes: number[] | undefined;
+        columnIndexes: number[] | undefined;
       }[];
     }
   | {
@@ -53,4 +91,5 @@ export type OfficeWorkerResult =
       readonly sheet: number;
       readonly index: number;
       readonly rows: string[][];
-    };
+    }
+  | { readonly type: "sheet-copy"; readonly sheet: number; readonly text: string };

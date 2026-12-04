@@ -1,6 +1,6 @@
-import { m } from "../i18n/messages";
 import { thrownErrorMessage } from "@drgloo/client-runtime/errors";
 import { useGT, useMessages } from "gt-react";
+import { m } from "~/i18n/messages";
 import { ChildThreadApprovals } from "./chat/ChildThreadApprovals";
 import { draftSupportedRuntimeModes } from "./chat/runtimeModeConfig";
 import { workspaceAreaProps } from "../lib/workspaceFocus";
@@ -1736,8 +1736,9 @@ export default function ChatView(props: ChatViewProps) {
     activityRun: activeActivityRun,
     localPreparing: isLocallyPreparingWorktree,
     sendQueuesBehindSetup,
-    // Include optimistic sends to retire the row before the server echo.
-    followUpSent: timelineMessages.filter((message) => message.role === "user").length > 1,
+    userMessages: timelineMessages
+      .filter((message) => message.role === "user")
+      .map((message) => ({ id: message.id, createdAt: message.createdAt })),
   });
   const onCancelWorktreeSetupStable = useStableCallback(() => void cancelWorktreeSetup());
   const [dockedDraftHeroThreadKey, setDockedDraftHeroThreadKey] = useState<string | null>(null);
@@ -3729,8 +3730,14 @@ export default function ChatView(props: ChatViewProps) {
                   }
                   activeTurnStartedAt={activeWorkStartedAt}
                   providerStartingLabel={
-                    providerStartingRun?.providerStartingLabelMsg
-                      ? messages(providerStartingRun.providerStartingLabelMsg)
+                    providerStartingRun?.providerStartingLabelMsg != null
+                      ? String(
+                          messages(
+                            providerStartingRun.providerStartingLabelMsg as Parameters<
+                              typeof messages
+                            >[0],
+                          ),
+                        )
                       : null
                   }
                   providerStarting={

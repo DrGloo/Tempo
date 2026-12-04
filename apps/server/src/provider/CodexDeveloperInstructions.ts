@@ -2,9 +2,10 @@ import type { V2TurnStartParams__AdditionalContextEntry } from "effect-codex-app
 import { buildRuntimeInstructions } from "@drgloo/provider-core/server/runtimeInstructions";
 
 import {
+  TEMPO_AUTO_ORCHESTRATION_SECTION,
   TEMPO_BROWSER_TOOL_INSTRUCTIONS,
   TEMPO_DEVICE_TOOL_INSTRUCTIONS,
-  tempoOrchestrationSections,
+  tempoOrchestrationCoreSections,
 } from "@drgloo/provider-core/server/orchestrationInstructions";
 
 /** Codex silently truncates additionalContext values over 1,000 tokens, counted as UTF-8 bytes / 4. */
@@ -15,6 +16,8 @@ export interface TempoToolAvailability {
   readonly device: boolean;
   /** The thread is in Auto, so its lead also gets the Auto team instructions. */
   readonly autoMode?: boolean;
+  /** When false, steer Codex away from native spawn_agent/Agent and toward delegate_task. */
+  readonly nativeSubagents?: boolean;
 }
 
 const normalizeAvailability = (
@@ -44,13 +47,16 @@ export function buildCodexAdditionalContext(
   runtime: CodexRuntimeInfo,
   toolsAvailable: boolean | TempoToolAvailability = true,
 ): Record<string, V2TurnStartParams__AdditionalContextEntry> {
-  const tools = toolInstructions(toolsAvailable);
+  const availability = normalizeAvailability(toolsAvailable);
+  const tools = toolInstructions(availability);
+  const orchestrationSections = [
+    ...tempoOrchestrationCoreSections(availability.nativeSubagents !== false),
+    ...(availability.autoMode === true ? [TEMPO_AUTO_ORCHESTRATION_SECTION] : []),
+  ];
   // Split values to fit per-entry caps; number keys because Codex emits them in key order.
   return {
     ...Object.fromEntries(
-      tempoOrchestrationSections(
-        typeof toolsAvailable === "boolean" ? false : toolsAvailable.autoMode === true,
-      ).map((section, index) => [
+      orchestrationSections.map((section, index) => [
         `tempo_orchestration_${String(index + 1).padStart(2, "0")}`,
         { kind: "application" as const, value: section },
       ]),

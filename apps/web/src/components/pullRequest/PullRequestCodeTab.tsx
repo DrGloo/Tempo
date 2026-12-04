@@ -1940,6 +1940,7 @@ function PullRequestCodeTab({
         error={diffQuery.error}
         provider={detail.provider}
         url={detail.url}
+        threadRef={null}
         onRetry={() => diffQuery.refresh()}
       />,
     );

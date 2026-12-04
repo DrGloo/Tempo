@@ -4,7 +4,9 @@ import {
   RuntimeRequestId,
   ThreadId,
 } from "@drgloo/contracts";
+import { useState } from "react";
 import { expect, it, vi } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import { act, render } from "../../../test/render";
 import {
@@ -17,6 +19,7 @@ import { useAttachmentUploadStore } from "../../lib/attachmentUploadQueue";
 import { removeLocalStorageItem } from "../../hooks/useLocalStorage";
 import { isMacPlatform } from "../../lib/utils";
 import {
+  MAX_STASH_ENTRIES,
   PROMPT_STASH_STORAGE_KEY,
   usePromptStashStore,
   writePromptStashStorageForTest,
@@ -27,6 +30,9 @@ import {
   removePreparingComposerImages,
 } from "./preparingComposerImages";
 import { BackgroundThreadContext } from "./backgroundThread";
+import { ComposerCodeBlockLanguagePicker } from "./ComposerCodeBlockLanguagePicker";
+import { useChatShortcuts } from "./useChatShortcuts";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { ToastProvider, toastManager } from "../ui/toast";
 import { useComposerStash } from "./useComposerStash";
 import { fileContextReference } from "../../lib/composerContextRecords";
@@ -219,6 +225,117 @@ it("stashes a side chat's prompt when Mod+S is pressed inside its pane", async (
   });
 });
 
+// The side chat's shortcut hook, which records the pane whose composer opened a portalled popup.
+function SideChatPane(props: { input: StashInput }) {
+  const [composerElement, setComposerElement] = useState<HTMLElement | null>(null);
+  useChatShortcuts({
+    enabled: true,
+    embedded: true,
+    composerElement,
+    keybindings: [],
+    scriptKeybindings: [],
+    getShortcutContext: () => ({
+      terminalFocus: false,
+      terminalOpen: false,
+      previewFocus: false,
+      previewOpen: false,
+      isWeb: true,
+      isDesktop: false,
+      modelPickerOpen: false,
+    }),
+    threadFindActive: false,
+    composerRef: { current: null },
+    branchToolbarRef: { current: null },
+    closeThreadFind: () => {},
+    commands: {},
+    fallback: () => undefined,
+  });
+  return (
+    <BackgroundThreadContext value>
+      <div data-side-chat-pane="stash-side-thread">
+        <Menu>
+          <MenuTrigger>Side chat actions</MenuTrigger>
+          <MenuPopup>
+            <MenuItem>Copy</MenuItem>
+          </MenuPopup>
+        </Menu>
+        <div ref={setComposerElement}>
+          <textarea aria-label="Side chat composer" data-testid="composer-editor" />
+          <ComposerCodeBlockLanguagePicker
+            language="text"
+            theme="light"
+            disabled={false}
+            onChange={() => {}}
+          />
+        </div>
+        <Harness input={props.input} />
+      </div>
+    </BackgroundThreadContext>
+  );
+}
+
+it("stashes the side chat's prompt, not the main one, from a popup its composer opened", async () => {
+  const mainTarget = DraftId.make("stash-main-chat");
+  const sideTarget = DraftId.make("stash-side-chat-popup");
+  using _drafts = {
+    [Symbol.dispose]: () => {
+      useComposerDraftStore.getState().clearComposerContent(mainTarget);
+      useComposerDraftStore.getState().clearComposerContent(sideTarget);
+    },
+  };
+  using _stash = {
+    [Symbol.dispose]: () => {
+      writePromptStashStorageForTest("");
+      removeLocalStorageItem(PROMPT_STASH_STORAGE_KEY);
+    },
+  };
+  const mainPrompt = { current: "Main draft" };
+  const sidePrompt = { current: "Side chat snippet" };
+  await using screen = await render(
+    <>
+      <Harness input={queuedEditInput(mainTarget, mainPrompt)} />
+      <SideChatPane input={queuedEditInput(sideTarget, sidePrompt)} />
+    </>,
+  );
+
+  const mod = isMacPlatform(navigator.platform) ? { metaKey: true } : { ctrlKey: true };
+  // A menu that is not a composer popup keeps the key: the browser's save dialog stays shut
+  // and neither draft moves.
+  await screen.getByRole("button", { name: "Side chat actions" }).click();
+  const menu = page.getByRole("menu").element();
+  const menuEvent = new KeyboardEvent("keydown", {
+    key: "s",
+    ...mod,
+    bubbles: true,
+    cancelable: true,
+  });
+  await act(() => {
+    menu.dispatchEvent(menuEvent);
+  });
+  expect(menuEvent.defaultPrevented).toBe(true);
+  expect(usePromptStashStore.getState().entries).toEqual([]);
+  expect(sidePrompt.current).toBe("Side chat snippet");
+  await userEvent.keyboard("{Escape}");
+
+  await screen.getByRole("combobox", { name: /^Code language:/ }).click();
+  const search = page.getByPlaceholder("Search languages").element() as HTMLElement;
+  search.focus();
+  await expect.element(search).toHaveFocus();
+  const event = new KeyboardEvent("keydown", { key: "s", ...mod, bubbles: true, cancelable: true });
+  await act(() => {
+    search.dispatchEvent(event);
+  });
+
+  await vi.waitFor(() => {
+    expect(event.defaultPrevented).toBe(true);
+    expect(usePromptStashStore.getState().entries.map((entry) => entry.prompt)).toEqual([
+      "Side chat snippet",
+    ]);
+  });
+  expect(mainPrompt.current).toBe("Main draft");
+  expect(sidePrompt.current).toBe("");
+});
+
 function queuedEditInput(
   target: ReturnType<typeof DraftId.make>,
   promptRef: { current: string },
@@ -287,8 +404,42 @@ it("moves an edited queued message to the stash and ends the edit", async () => 
       "Queued follow-up, edited",
     ]);
   });
+  await vi.waitFor(() => expect(promptRef.current).toBe(""));
   expect(onMovedToStash).toHaveBeenCalledTimes(1);
-  expect(promptRef.current).toBe("");
+});
+
+it("leaves the thread on screen alone when a queued edit's cancel settles after switching", async () => {
+  const target = DraftId.make("stash-queued-edit-switched");
+  using _draft = {
+    [Symbol.dispose]: () => useComposerDraftStore.getState().clearComposerContent(target),
+  };
+  using _stash = {
+    [Symbol.dispose]: () => {
+      writePromptStashStorageForTest("");
+      removeLocalStorageItem(PROMPT_STASH_STORAGE_KEY);
+    },
+  };
+  useComposerDraftStore.getState().setPrompt(target, "Queued follow-up, edited");
+  const promptRef = { current: "Queued follow-up, edited" };
+  let targetOpen = true;
+  const onMovedToStash = vi.fn(() => {
+    targetOpen = false;
+    promptRef.current = "Another thread's draft";
+  });
+  await using _screen = await render(
+    <Harness
+      input={{
+        ...queuedEditInput(target, promptRef, { canMoveToStash: true, onMovedToStash }),
+        isComposerDraftTargetOpen: () => targetOpen,
+      }}
+    />,
+  );
+
+  await act(pressStashShortcut);
+
+  await vi.waitFor(() => expect(onMovedToStash).toHaveBeenCalledTimes(1));
+  expect(promptRef.current).toBe("Another thread's draft");
+  expect(useComposerDraftStore.getState().getComposerDraft(target)?.prompt ?? "").toBe("");
 });
 
 it("leaves an edited queued message alone when the stash cannot hold all of it", async () => {
@@ -315,6 +466,42 @@ it("leaves an edited queued message alone when the stash cannot hold all of it",
   expect(usePromptStashStore.getState().entries).toEqual([]);
   expect(onMovedToStash).not.toHaveBeenCalled();
   expect(promptRef.current).toBe("Queued follow-up with a screenshot");
+});
+
+it("leaves an edited queued message queued when the stash is full", async () => {
+  const target = DraftId.make("stash-queued-edit-full");
+  using _draft = {
+    [Symbol.dispose]: () => useComposerDraftStore.getState().clearComposerContent(target),
+  };
+  using _stash = {
+    [Symbol.dispose]: () => {
+      writePromptStashStorageForTest("");
+      removeLocalStorageItem(PROMPT_STASH_STORAGE_KEY);
+    },
+  };
+  for (let index = 0; index < MAX_STASH_ENTRIES; index++) {
+    usePromptStashStore.getState().stashEntry({
+      id: `full-${index}`,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      prompt: `Stashed ${index}`,
+      attachments: [],
+      droppedImageNames: [],
+      unreadableImageNames: [],
+      pendingImageCount: 0,
+    });
+  }
+  const promptRef = { current: "Queued follow-up, edited" };
+  const onMovedToStash = vi.fn();
+  await using _screen = await render(
+    <Harness
+      input={queuedEditInput(target, promptRef, { canMoveToStash: true, onMovedToStash })}
+    />,
+  );
+
+  await act(pressStashShortcut);
+
+  expect(onMovedToStash).not.toHaveBeenCalled();
+  expect(promptRef.current).toBe("Queued follow-up, edited");
 });
 
 it("reports a failed file upload instead of asking to wait when stashing", async () => {

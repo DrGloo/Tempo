@@ -44,6 +44,7 @@ async function loadHooks(
   );
   await NodeVM.runInNewContext(`${source}\ntempoMcpExtension(pi)`, {
     process: { env: {}, argv },
+    Buffer,
     NodeFSP,
     NodePath,
     stripFrontmatter: (content: string) => content,
@@ -123,6 +124,47 @@ describe("Pi project trust", () => {
     assert.equal(sent.length, notices * 2);
     for (const message of sent)
       assert.include(message, "for /repo because the folder is not trusted");
+  });
+});
+
+describe("Pi image media types", () => {
+  it("relabels a mislabelled image already in history before each model call", async () => {
+    const handlers = (await loadHooks()) as Map<
+      string,
+      (event: {
+        messages: ReadonlyArray<unknown>;
+      }) => { messages: ReadonlyArray<unknown> } | undefined
+    >;
+    const png = "iVBORw0KGgoAAAANSUhEUg==";
+    const jpeg = "/9j/4AAQSkZJRg==";
+    const history = [
+      {
+        role: "user",
+        content: [
+          { type: "text", text: "What colours are in this image?" },
+          { type: "image", data: png, mimeType: "image/jpeg" },
+          { type: "image", data: jpeg, mimeType: "image/jpeg" },
+        ],
+      },
+      { role: "assistant", content: [{ type: "text", text: "Provider error" }] },
+      { role: "user", content: [{ type: "text", text: "Say hi." }] },
+    ];
+
+    const result = handlers.get("context")!({ messages: history });
+
+    assert.deepEqual(result?.messages, [
+      {
+        role: "user",
+        content: [
+          { type: "text", text: "What colours are in this image?" },
+          { type: "image", data: png, mimeType: "image/png" },
+          { type: "image", data: jpeg, mimeType: "image/jpeg" },
+        ],
+      },
+      history[1],
+      history[2],
+    ]);
+    assert.isUndefined(handlers.get("context")!({ messages: [history[1], history[2]] }));
   });
 });
 
@@ -292,6 +334,30 @@ describe("Pi MCP tool exposure", () => {
       "a tool the restored loadout switched off stays off",
     );
     assert.equal(bridge.requests.length, requestCount + 1);
+  });
+
+  it("keeps a deferred tool's hidden alias active after tool_search loads its public tool", async () => {
+    const bridge = await loadMcpBridge({
+      modern: true,
+      toolSearchAvailable: true,
+      activatesOnRegistration: true,
+    });
+    const event = { systemPrompt: "" };
+    await bridge.handlers.get("session_start")!(event, discoveryContext);
+    assert.include(bridge.getActiveTools(), "mcp__tempo__preview_snapshot");
+
+    // tool_search loads the deferred public tool during a run.
+    bridge.restoreActiveTools([...bridge.getActiveTools(), "mcp__tempo__preview_snapshot"]);
+    await bridge.handlers.get("before_agent_start")!(event, discoveryContext);
+
+    // Pi hides recorded declarations with the current hidden set, so dropping the alias
+    // re-declares it in the prompt head and the next request misses the prompt cache.
+    assert.include(
+      bridge.getActiveTools(),
+      "mcp__tempo__preview_snapshot",
+      "the next run drops the alias recorded in the transcript",
+    );
+    assert.notInclude(bridge.declaredTools(), "mcp__tempo__preview_snapshot");
   });
 
   it.each(["legacy Pi", "disabled tool search"])(

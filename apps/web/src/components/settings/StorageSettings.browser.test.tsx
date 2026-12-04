@@ -1,7 +1,6 @@
 import { act, fakeTimers, render, type Screen } from "../../../test/render";
 import { RegistryProvider } from "@effect/atom-react";
 import { DEFAULT_SERVER_SETTINGS, type StorageCleanupReport } from "@drgloo/contracts";
-import { getTranslationsSnapshot, GTProvider } from "gt-react";
 import { type ReactNode } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
@@ -184,12 +183,7 @@ it.each([
   async ({ locale, one, other }) => {
     setup();
     setRetentionValues([1], [8]);
-    const translations = await getTranslationsSnapshot(locale);
-    await using screen = await render(
-      <GTProvider locale={locale} translations={translations}>
-        {panel()}
-      </GTProvider>,
-    );
+    await using screen = await render(panel(), { locale });
 
     const unitBesideAge = (age: string) =>
       Array.from(screen.container.querySelectorAll("input")).find((input) => input.value === age)

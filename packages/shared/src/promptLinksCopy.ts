@@ -1,5 +1,6 @@
 import { mFallback, msg } from "gt-i18n";
-import type { MFunctionType } from "gt-i18n/types";
+import type { M } from "gt-i18n";
+import type { MessageResolver } from "./messageResolver.ts";
 
 import {
   type LinkedPrompt,
@@ -11,13 +12,11 @@ import {
   type PromptLinkResult,
 } from "./promptLinks.ts";
 
-function promptLinkErrorMessage(error: PromptLinkError, resolve: MFunctionType): string {
+function promptLinkErrorMessage(error: PromptLinkError, resolve: MessageResolver): string {
   switch (error) {
     case "prompt-too-long":
       return resolve(
-        msg("This prompt is longer than {maxLength} characters, so Tempo did not open it.", {
-          maxLength: PROMPT_LINK_MAX_PROMPT_LENGTH.toLocaleString("en-US"),
-        }),
+        msg`This prompt is longer than ${{ maxLength: PROMPT_LINK_MAX_PROMPT_LENGTH.toLocaleString("en-US") }} characters, so Tempo did not open it.`,
       );
     case "prompt-only-hidden":
       return resolve(
@@ -37,7 +36,7 @@ function promptLinkErrorMessage(error: PromptLinkError, resolve: MFunctionType):
 /** @public */
 export function parseNewThreadLink(
   search: string,
-  resolve: MFunctionType = mFallback,
+  resolve: MessageResolver = mFallback,
 ): PromptLinkResult<NewThreadLink> {
   return parseNewThreadLinkWith(search, (error) => promptLinkErrorMessage(error, resolve));
 }
@@ -45,7 +44,7 @@ export function parseNewThreadLink(
 /** @public */
 export function parseThreadLinkPrompt(
   search: string,
-  resolve: MFunctionType = mFallback,
+  resolve: MessageResolver = mFallback,
 ): PromptLinkResult<LinkedPrompt | null> {
   return parseThreadLinkPromptWith(search, (error) => promptLinkErrorMessage(error, resolve));
 }

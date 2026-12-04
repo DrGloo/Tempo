@@ -87,8 +87,10 @@ export function formatHistoryWindowLabel(windowMs: number, resolve: MessageResol
   const minutes = Math.round(windowMs / 60_000);
   const hours = Math.round(minutes / 60);
   return minutes < 60
-    ? resolve(msg({ context: "diagnostics history period in minutes" })`${{ value: minutes }}m`)
-    : resolve(msg({ context: "diagnostics history period in hours" })`${{ value: hours }}h`);
+    ? resolve(
+        msg("{value}m", { value: minutes, $context: "diagnostics history period in minutes" }),
+      )
+    : resolve(msg("{value}h", { value: hours, $context: "diagnostics history period in hours" }));
 }
 
 export function formatSamplingStatus(intervalMs: number, resolve: MessageResolver = m): string {

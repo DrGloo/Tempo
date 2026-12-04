@@ -172,7 +172,7 @@ export default function BinaryViewer(props: {
       else if (result.type === "archive") setArchive(result);
       else if (result.type === "entry") setEntry(result);
       else if (result.type === "rows") setRows(result);
-      else {
+      else if (result.type === "sqlite") {
         setDatabase(result);
         const table = result.tables[0];
         if (table) {
@@ -268,7 +268,7 @@ export default function BinaryViewer(props: {
           </span>
           <span className="shrink-0 text-muted-foreground">
             {entriesLabel(archive.entries.length, gt, numberFormat)}
-            {sizeBytes !== null ? ` · ${formatAttachmentSize(sizeBytes, messages)}` : ""}
+            {sizeBytes !== null ? ` · ${formatAttachmentSize(sizeBytes, messages, undefined)}` : ""}
           </span>
         </div>
       ) : null}
@@ -331,7 +331,7 @@ export default function BinaryViewer(props: {
           >
             {rowsLabel(table.count, gt, numberFormat)} ·{" "}
             {rows ? columnsLabel(rows.columns.length, gt, numberFormat) : gt("… columns")}
-            {sizeBytes !== null ? ` · ${formatAttachmentSize(sizeBytes, messages)}` : ""}
+            {sizeBytes !== null ? ` · ${formatAttachmentSize(sizeBytes, messages, undefined)}` : ""}
           </div>
           <FileSurfaceNotice>
             <T>
@@ -399,7 +399,7 @@ export default function BinaryViewer(props: {
                     </button>
                   </td>
                   <td className="w-20 border-b border-border/60 px-3 py-2 text-right whitespace-nowrap text-muted-foreground tabular-nums">
-                    {formatAttachmentSize(item.size, messages)}
+                    {formatAttachmentSize(item.size, messages, undefined)}
                   </td>
                   <td className="w-28 border-b border-border/60 px-3 py-2 text-right whitespace-nowrap text-muted-foreground">
                     {formatArchiveModifiedDate(item.modified, locale)}

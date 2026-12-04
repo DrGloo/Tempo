@@ -72,7 +72,7 @@ function makeBridge(
     getLocalEnvironmentEnabled: () => true,
     ensureSshEnvironment: async (
       target: DesktopSshEnvironmentTarget,
-      ensureOptions?: { issuePairingToken?: boolean },
+      ensureOptions?: { issuePairingToken?: boolean; claimTunnel?: boolean },
     ) => {
       calls.push("ensure");
       return {
@@ -80,7 +80,11 @@ function makeBridge(
         httpBaseUrl: "http://127.0.0.1:3201/",
         wsBaseUrl: "ws://127.0.0.1:3201/",
         pairingToken: ensureOptions?.issuePairingToken === true ? "pairing-token" : null,
+        ...(ensureOptions?.claimTunnel === true ? { tunnelClaim: "claim" } : {}),
       };
+    },
+    releaseSshTunnelClaim: async (claim: string) => {
+      calls.push(`release:${claim}`);
     },
     disconnectSshEnvironment: async () => {
       calls.push("disconnect");

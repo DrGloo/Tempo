@@ -130,5 +130,371 @@
   "d8d5fbd2529b6bd3": "macOS zablokował Tempo możliwość korzystania z kamery i mikrofonu",
   "65dff766a75b43d5": "macOS zablokował Tempo możliwość korzystania z mikrofonu",
   "39e3d7326db9af25": "macOS zablokował Tempo możliwość korzystania z kamery",
-  "fb7c135eaced773b": "Zezwól Tempo w Ustawieniach systemowych › Prywatność i ochrona, a następnie uruchom Tempo ponownie."
+  "fb7c135eaced773b": "Zezwól Tempo w Ustawieniach systemowych › Prywatność i ochrona, a następnie uruchom Tempo ponownie.",
+  "e53efea34895f488": "Aktualizacja gotowa",
+  "bc180ba81f137d59": "Dostępna aktualizacja",
+  "1f0546c43b56fda7": "Przy tym uruchomieniu Tempo użyje backendu Windows i spróbuje ponownie z WSL przy następnym starcie aplikacji.",
+  "ced465c680b76749": [
+    "Inny serwer Tempo (na przykład `tempo serve` albo serwer uruchomiony przez SSH) korzysta z tego katalogu domowego Tempo (PID ",
+    [
+      "pid"
+    ],
+    ", port ",
+    [
+      "port"
+    ],
+    "). Jeśli aplikacja Tempo na innym komputerze uruchomiła go przez SSH, ta aplikacja zrestartuje go ponownie: usuń lub rozłącz tam to środowisko SSH albo zamknij tę aplikację. Następnie zatrzymaj serwer i otwórz Tempo ponownie. Możesz też ustawić oddzielne TEMPO_HOME i sparować się z uruchomionym serwerem."
+  ],
+  "8a377dbaf8e3aa33": "Minimalizuj",
+  "d330689bf4d09b3c": [
+    "Usługa w tle Tempo korzysta z tego katalogu domowego Tempo (PID ",
+    [
+      "pid"
+    ],
+    ", port ",
+    [
+      "port"
+    ],
+    "). Zatrzymaj ją poleceniem `tempo service uninstall`, przekazując `--base-dir` z tym katalogiem domowym Tempo, a następnie otwórz Tempo ponownie. Możesz też ustawić oddzielne TEMPO_HOME i sparować się z uruchomionym serwerem."
+  ],
+  "66f4021184b218f3": "↑ Przeciągnij Tempo na powyższą listę",
+  "60372d4553a730fd": "Inną wersję znajdziesz na stronie wydań.",
+  "36376190a4b2e0fa": "Zakończ",
+  "fae6dfa023d0a4a4": [
+    [
+      "origin"
+    ],
+    " chce korzystać z Twojej kamery"
+  ],
+  "cf80c5ce72c27154": [
+    "Wydany dla: ",
+    [
+      "name"
+    ]
+  ],
+  "d2531b5fc19c58b3": [
+    [
+      "origin"
+    ],
+    " chce zobaczyć tekst i obrazy skopiowane do schowka"
+  ],
+  "936b24e87270b744": "Nightly",
+  "3e5d36d1fd7f2bf4": "Zezwól Tempo w Ustawieniach systemowych › Prywatność i ochrona, a następnie uruchom Tempo ponownie.",
+  "3f9808d216329e7f": "Rzeczywisty rozmiar",
+  "b6276c40af82225c": [
+    "Wydany przez: ",
+    [
+      "name"
+    ]
+  ],
+  "534feb3050ddeb82": "Ten certyfikat wygasł albo jeszcze nie obowiązuje.",
+  "fd5639b545281ae6": "Nie można sprawdzić aktualizacji.",
+  "f8a451b31416092a": [
+    "Usługa w tle Tempo korzysta z tego katalogu domowego Tempo (PID ",
+    [
+      "pid"
+    ],
+    ", port ",
+    [
+      "port"
+    ],
+    ", wersja ",
+    [
+      "version"
+    ],
+    "). Zatrzymaj ją poleceniem `tempo service uninstall`, przekazując `--base-dir` z tym katalogiem domowym Tempo, a następnie otwórz Tempo ponownie. Możesz też ustawić oddzielne TEMPO_HOME i sparować się z uruchomionym serwerem."
+  ],
+  "399c67c8d01fcfa7": "Zamknij pomocnika uprawnień",
+  "9a977b37cce7d9ea": "Klucz dostępu bez nazwy",
+  "b99b41c2bbd45a69": "Zablokuj",
+  "4188ef53a7b02ef1": "Obrazy",
+  "fafa28a9a0c86ad8": "Ten certyfikat nie jest przeznaczony dla tego adresu.",
+  "ee00a5e4bf95c9bf": "Tempo nie mógł zapisać tej zgody, więc strona pozostaje zablokowana. Sprawdź, czy dysk nie jest pełny i czy folder danych umożliwia zapis, a następnie spróbuj ponownie.",
+  "ea5807311cde5ccb": [
+    "Ukryj ",
+    [
+      "appName"
+    ]
+  ],
+  "65f3b974446a77d7": "Kopiuj link",
+  "08b5d738539b7463": [
+    "Nie udało się oznaczyć certyfikatu dla ",
+    [
+      "host"
+    ],
+    " jako zaufanego"
+  ],
+  "6b1b0f96f8c91702": "Pobieranie aktualizacji",
+  "1c99bdb4ea717497": [
+    [
+      "host"
+    ],
+    " używa niezaufanego certyfikatu"
+  ],
+  "f000bce73720651f": "macOS zablokował Tempo możliwość korzystania z kamery",
+  "8fad8b3d58041567": [
+    "Tempo ",
+    [
+      "version"
+    ],
+    " to obecnie najnowsza dostępna wersja."
+  ],
+  "0b59c01867047580": "Wklej",
+  "0ba0dfc92fae4ea6": "Przeciągnij Tempo do Ustawień systemowych albo kliknij, aby pokazać go w Finderze",
+  "eb8939d7f18bd058": "Nie udało się uruchomić Tempo",
+  "5fc83e63e028cfed": "Podgląd w przeglądarce",
+  "2d865f0f73e3358d": "Usuń",
+  "a99041bf11de0677": "Konfiguracja pulpitu",
+  "d6aea91e5a2a33c0": [
+    "Ważność: ",
+    [
+      "start"
+    ],
+    " – ",
+    [
+      "end"
+    ]
+  ],
+  "1f5f812f6dfbddce": "Wystąpił nieznany błąd. Spróbuj ponownie później.",
+  "57a607f86f2e172e": [
+    "Inny serwer Tempo (na przykład `tempo serve` albo serwer uruchomiony przez SSH) korzysta z tego katalogu domowego Tempo (PID ",
+    [
+      "pid"
+    ],
+    ", port ",
+    [
+      "port"
+    ],
+    ", wersja ",
+    [
+      "version"
+    ],
+    "). Jeśli aplikacja Tempo na innym komputerze uruchomiła go przez SSH, ta aplikacja zrestartuje go ponownie: usuń lub rozłącz tam to środowisko SSH albo zamknij tę aplikację. Następnie zatrzymaj serwer i otwórz Tempo ponownie. Możesz też ustawić oddzielne TEMPO_HOME i sparować się z uruchomionym serwerem."
+  ],
+  "0d91c5bf1f88e860": "Plik",
+  "f2fcf18e12c0e62e": "Inny serwer Tempo, na przykład usługa w tle, korzysta z tego katalogu danych albo jest dla niego skonfigurowana starsza usługa w tle. Zatrzymaj ten serwer lub wykonaj `tempo update`. Jeśli starszy program uruchamiający nie może się zaktualizować, wykonaj `tempo service uninstall`, a opcjonalnie zainstaluj ponownie poleceniem `tempo service install` z aktualnego interfejsu CLI. Użyj `npx tempo@latest`, jeśli polecenie `tempo` nie istnieje lub jest nieaktualne, i do każdego polecenia przekaż `--base-dir` z katalogiem domowym Tempo usługi. Następnie otwórz Tempo ponownie. Możesz też ustawić oddzielne TEMPO_HOME i sparować się z uruchomionym serwerem.",
+  "f5d6ce2d99bfd656": [
+    "Pobieranie wersji ",
+    [
+      "version"
+    ],
+    ". Tempo uruchomi się ponownie po zakończeniu pobierania."
+  ],
+  "d9798df2bfdb7606": "Zarządzana zasada Twojej organizacji zablokowała uruchomienie Tempo. Przekaż poniższe szczegóły administratorowi IT.",
+  "30a8ef3bc97aaaae": "macOS zablokował Tempo możliwość korzystania z kamery i mikrofonu",
+  "9729883c44cfa502": "Okno",
+  "b5c3a0e2519a5be0": [
+    [
+      "origin"
+    ],
+    " chce korzystać z Twojej kamery i mikrofonu"
+  ],
+  "c7854618856ecd2f": [
+    "Wersja ",
+    [
+      "version"
+    ],
+    ". Tempo spróbuje ponownie w tle. Dzienniki: ",
+    [
+      "logDir"
+    ]
+  ],
+  "2605288cfd106cc8": [
+    "Podgląd · ",
+    [
+      "title"
+    ]
+  ],
+  "0d4569fb5cff90e0": "Sprawdzanie, czy jest nowsza wersja…",
+  "2a756fa33474e953": "Uruchom ponownie",
+  "ff98238d55935e08": "Nie udało się sprawdzić aktualizacji",
+  "a26766a65f6111e3": "Dostępna jest nowa wersja Tempo.",
+  "8ac85f6f6b935f15": "Serwer nie zwrócił żadnych komunikatów.",
+  "401d077e95c45668": "Masz najnowszą wersję!",
+  "1314a9133a4e95ce": "Rozpocznij czytanie",
+  "2fc9e196cf9b50a6": "Zamknij okno",
+  "063d52948fe3de2b": "Zaznacz wszystko",
+  "20e91b9d22c2f46f": "Tempo uruchomi się ponownie, aby ją zainstalować. Wszystkie uruchomione zadania zostaną przerwane.",
+  "5565c71b971fc3dd": "Nowa wersja Tempo jest gotowa do instalacji.",
+  "212f81a832f97856": "Umieść wszystkie na wierzchu",
+  "8cfcc2b2943aae3e": "Wybierz klucz dostępu",
+  "45e4a6de6b15817b": "Brak podpowiedzi",
+  "5145d26d268fab9c": [
+    "Tempo ",
+    [
+      "version"
+    ],
+    " już się pobiera."
+  ],
+  "683ee862a8f20cb3": "Pokaż wszystkie",
+  "bfea98a52f6d0ffa": "Zatrzymaj czytanie",
+  "f1c4123bdda8f587": "Kopiuj",
+  "b6cdad5a66a21f36": "Pomoc",
+  "c3833e8fb4e7d79b": "Przechodzimy na backend Windows, aby Tempo mógł się otworzyć. Po naprawieniu dystrybucji WSL włącz ponownie backend WSL w Ustawienia > Udostępnianie i dostęp.",
+  "e0b83984bb26f730": "Stabilna",
+  "c92718b6fe31d19d": "Nie udało się uruchomić Tempo",
+  "5cba23e34a00dd4f": "Zmniejsz",
+  "0bd4046617777107": [
+    "Pobieranie wersji ",
+    [
+      "version"
+    ],
+    " (",
+    [
+      "percent"
+    ],
+    "%). Tempo uruchomi się ponownie po zakończeniu pobierania."
+  ],
+  "e370358afa225f8f": [
+    "Ta kompilacja ",
+    [
+      "build"
+    ],
+    " nie może samodzielnie zaktualizować się z kanału ",
+    [
+      "saved"
+    ],
+    ". Przełącz kanał aktualizacji z powrotem na ",
+    [
+      "build"
+    ],
+    " albo użyj opcji Przejrzyj obok ustawienia Kanał aktualizacji, aby ponowić przełączenie na ",
+    [
+      "saved"
+    ],
+    "."
+  ],
+  "3b81d07d6c446645": [
+    "Zakończ ",
+    [
+      "appName"
+    ]
+  ],
+  "e0475c1e40e72822": "Wyjście",
+  "72dea87608e4858d": [
+    "Zaktualizuj do wersji ",
+    [
+      "version"
+    ]
+  ],
+  "b6885e2f5a4dda1a": [
+    "Odcisk: ",
+    [
+      "fingerprint"
+    ]
+  ],
+  "cc423ba542c74378": "Odśwież",
+  "518893f91e445430": [
+    "Pobierz wersję ",
+    [
+      "version"
+    ]
+  ],
+  "e65bbe9fcd576a10": "OK",
+  "4590a513415c6cef": "Widok",
+  "68efd8afc5acda41": "Zezwól",
+  "4f12f349194f1c68": "Backend WSL nadal jest niedostępny",
+  "4a68edd86ac8138e": "Usługi",
+  "f2a4757041c347dd": "Przełącz pełny ekran",
+  "b4083a48aa3b4572": "Skonfiguruj pełny dostęp do dysku",
+  "7b82ecc522028dbb": "Kopiuj obraz",
+  "27887a295c8c4ffa": "Przełącz narzędzia deweloperskie",
+  "f3ff0e3448460f67": "Wymuś odświeżenie",
+  "124158efd50f261b": "macOS zablokował Tempo możliwość korzystania z mikrofonu",
+  "1d2cdba7f33a334f": "Nie udało się uruchomić backendu WSL",
+  "02adc8412a6aa3bf": "Powiększ",
+  "f0a4283faf8a9b3e": "Zakończ",
+  "e63b9fa18a099b0c": [
+    "Dostępny jest Tempo ",
+    [
+      "version"
+    ],
+    "."
+  ],
+  "3d4f5cfdfbc1ee83": "Zamknij narzędzia deweloperskie",
+  "8b7c108f4c450ea9": "Ponów",
+  "bec9cd92b8557fb9": "Skonfiguruj dostępność",
+  "e821adbeb7085e2f": "Później",
+  "e2bde7802b0fb8b2": [
+    "Strona w przeglądarce chce otworzyć inną aplikację:\n\n",
+    [
+      "url"
+    ]
+  ],
+  "7fbe6d61df6b59b8": [
+    "Otworzyć ten link ",
+    [
+      "protocol"
+    ],
+    "?"
+  ],
+  "50f30c68d9047924": [
+    [
+      "origin"
+    ],
+    " chce poznać Twoją lokalizację"
+  ],
+  "bf2b26aeee1552f1": [
+    "Wersja ",
+    [
+      "version"
+    ],
+    " działała poprawnie na tym komputerze. Pobierz ją i zainstaluj, aby przywrócić starszą wersję."
+  ],
+  "f50c240922fc42a6": "Automatyczne aktualizacje są obecnie niedostępne.",
+  "875c75f97723efa8": "Wklej jako tekst",
+  "48b3cd9af32266c7": "Mowa",
+  "be924a534cb8ecc5": [
+    "Wersja ",
+    [
+      "version"
+    ],
+    " jest dostępna. Może zawierać poprawkę."
+  ],
+  "c345d00924a92be1": "Otwórz",
+  "adb80c5e0028772a": "Zaufaj, tylko jeśli wiesz, że ten certyfikat należy do tej witryny. Wyczyszczenie plików cookie tego profilu przeglądarki spowoduje utratę zaufania.",
+  "8930286b4c6e67d8": "Tego certyfikatu nie wydał żaden zaufany urząd.",
+  "87111169e6f002e4": "Ustawienia...",
+  "c53bda742e62e95f": "Otwórz stronę wydań",
+  "90ccaf218f2b1927": "Skonfiguruj nagrywanie ekranu",
+  "cb7c384358c99ef5": "Cofnij",
+  "c9d7dc5db1cde9e3": "Nowa wersja Tempo już się pobiera.",
+  "6b66a40eb1b6de36": "Wytnij",
+  "461d2709ee66419a": [
+    "O aplikacji ",
+    [
+      "appName"
+    ]
+  ],
+  "ea99dc48faea2f7d": [
+    "Korzystasz z Tempo ",
+    [
+      "version"
+    ],
+    "."
+  ],
+  "302750b9666e25e9": [
+    "Tempo ",
+    [
+      "version"
+    ],
+    " jest gotowy do instalacji."
+  ],
+  "744985ab3a0d1e4e": "Anuluj",
+  "716c7a6c7bba40ad": "Pobierz",
+  "77e5b4caff8b68af": "Edycja",
+  "e70c04e71faf3b55": "Powiększanie",
+  "2a1bb6d6e945a5e9": "Skopiuj szczegóły",
+  "7899be6b2ab267c9": "Sprawdź aktualizacje...",
+  "699e785bd8e7ccee": "Kopiuj adres e-mail",
+  "21f3082feec7a4a3": "Aktualizacje niedostępne",
+  "ed6261c81e85b1be": "Ukryj pozostałe",
+  "b1ae3d5ae4066f18": [
+    [
+      "origin"
+    ],
+    " chce korzystać z Twojego mikrofonu"
+  ],
+  "eb7a98801da6a8d7": "Ten katalog domowy Tempo jest niedostępny",
+  "c4e4ae0b8fe1b147": "Zaufaj i zapamiętaj"
 }

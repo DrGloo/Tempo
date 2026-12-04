@@ -110,6 +110,14 @@ export type GitHubApiError =
   | GitHubApiResponseError
   | SourceControlRateLimit.SourceControlRateLimitPausedError;
 
+export function isForbiddenResponse(error: GitHubApiResponseError): boolean {
+  return (
+    error.status === 403 ||
+    (error.githubErrorTypes?.includes("FORBIDDEN") === true &&
+      error.githubErrorTypes.every((type) => type === "FORBIDDEN" || type === "NOT_FOUND"))
+  );
+}
+
 export function gitHubApiUrls(host: string): { readonly rest: string; readonly graphql: string } {
   const normalized = normalizeHost(host);
   if (normalized === "github.com") {

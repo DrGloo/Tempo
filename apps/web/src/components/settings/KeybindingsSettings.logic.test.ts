@@ -6,7 +6,7 @@ import {
   parseKeybindingShortcut,
 } from "@drgloo/shared/keybindings";
 
-import { decodeOptions } from "gt-react";
+import { mFallback } from "gt-react";
 
 import type { MessageResolver } from "../../i18n/messages";
 import { resolveShortcutCommand } from "../../keybindings";
@@ -56,7 +56,7 @@ describe("KeybindingsSettings.logic", () => {
     );
     const german = { Custom: "Benutzerdefiniert", Project: "Projekt" };
     const resolve = ((message: string) => {
-      const source = decodeOptions(message)?.$_source ?? message;
+      const source = mFallback(message);
       return german[source as keyof typeof german] ?? source;
     }) as MessageResolver;
     const search = (query: string) =>
@@ -78,7 +78,7 @@ describe("KeybindingsSettings.logic", () => {
       "Sidebar: Toggle": "Barre latérale : afficher/masquer",
       Custom: "Personnalisé",
     };
-    const resolve = ((message: string | Msg) => {
+    const resolve = ((message: string) => {
       const source = mFallback(message);
       return french[source as keyof typeof french] ?? source;
     }) as MessageResolver;

@@ -79,9 +79,8 @@ export function DiffTokenText(props: {
       <NativeText
         numberOfLines={1}
         selectable
-        className={cn("font-normal text-foreground", props.className)}
+        className={cn("font-mono font-normal text-foreground", props.className)}
         style={{
-          fontFamily: REVIEW_MONO_FONT_FAMILY,
           fontSize,
           lineHeight,
         }}
@@ -95,9 +94,8 @@ export function DiffTokenText(props: {
     <NativeText
       numberOfLines={1}
       selectable
-      className={cn("font-normal text-foreground", props.className)}
+      className={cn("font-mono font-normal text-foreground", props.className)}
       style={{
-        fontFamily: REVIEW_MONO_FONT_FAMILY,
         fontSize,
         lineHeight,
       }}
@@ -123,7 +121,6 @@ export function DiffTokenText(props: {
               selectable
               style={{
                 color: token.color ?? undefined,
-                fontFamily: REVIEW_MONO_FONT_FAMILY,
                 fontWeight,
                 fontStyle,
                 backgroundColor:

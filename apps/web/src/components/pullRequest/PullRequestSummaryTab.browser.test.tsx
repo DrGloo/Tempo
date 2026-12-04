@@ -116,9 +116,10 @@ const detail: PullRequestDetailView = {
 
 // The comment filter persists to localStorage, so tests that touch it start and end empty.
 
-const tab = (value = detail) => (
+const tab = (value = detail, revealUrl?: string) => (
   <PullRequestSummaryTab
     scrollerRef={() => {}}
+    revealUrl={revealUrl}
     environmentId={EnvironmentId.make("environment")}
     threadRef={null}
     reference={value}
@@ -370,6 +371,51 @@ it("keeps an opened resolved conversation open when the right panel remounts the
   }
 });
 
+it("keeps a collapsed section closed when the right panel remounts the tab", async () => {
+  setup();
+  const value: PullRequestDetailView = {
+    ...detail,
+    url: "https://github.com/owner/repo/pull/section-open-state",
+  };
+  {
+    await using screen = await render(value);
+    const description = screen.getByRole("button", { name: "Description", exact: true });
+    await userEvent.click(description);
+    await expect.element(description).toHaveAttribute("aria-expanded", "false");
+  }
+  await using screen = await render(value);
+  await expect
+    .element(screen.getByRole("button", { name: "Description", exact: true }))
+    .toHaveAttribute("aria-expanded", "false");
+});
+
+it("does not replay another pull request's Checks reveal onto a collapsed Checks section", async () => {
+  setup();
+  const prA: PullRequestDetailView = {
+    ...detail,
+    number: 1001,
+    url: "https://github.com/owner/repo/pull/1001",
+  };
+  const prB: PullRequestDetailView = {
+    ...detail,
+    number: 1002,
+    url: "https://github.com/owner/repo/pull/1002",
+  };
+  await using screen = await render(prA);
+  const checksButton = () => screen.getByRole("button", { name: "Checks", exact: true });
+
+  await userEvent.click(checksButton());
+  await expect.element(checksButton()).toHaveAttribute("aria-expanded", "true");
+  await userEvent.click(checksButton());
+  await expect.element(checksButton()).toHaveAttribute("aria-expanded", "false");
+
+  await screen.rerender(tab(prB, `${prB.url}/checks`));
+  await expect.element(checksButton()).toHaveAttribute("aria-expanded", "true");
+
+  await screen.rerender(tab(prA));
+  await expect.element(checksButton()).toHaveAttribute("aria-expanded", "false");
+});
+
 it("comes back at the scroll position it left when the right panel remounts the tab", async () => {
   setup();
   const body = Array.from({ length: 80 }, (_, index) => `Paragraph ${index}`).join("\n\n");
@@ -485,4 +531,49 @@ it("opens a comment author's profile through the link-target setting, not a popu
   expect(click.defaultPrevented).toBe(true);
   expect(state.openLink).toHaveBeenCalledOnce();
   expect(state.openLink).toHaveBeenCalledWith(href, { event: expect.anything() });
+});
+
+it("opens a thread's remaining replies through the link-target setting, not a popup", async () => {
+  setup();
+  await using screen = await render({
+    ...detail,
+    reviewThreads: [
+      {
+        id: "thread",
+        path: "a.ts",
+        line: 3,
+        side: "right",
+        isResolved: false,
+        isOutdated: false,
+        commentCount: 3,
+        comments: [
+          {
+            id: "comment",
+            body: "Please rename this",
+            author: { login: "reviewer", name: null, avatarUrl: null },
+            createdAt: "2026-09-01T00:00:00Z",
+            url: "https://github.com/owner/repo/pull/1#discussion_r1",
+          },
+        ],
+      },
+    ],
+  });
+  const link = await vi.waitFor(() => {
+    const found = [...screen.container.querySelectorAll("a")].find(
+      (anchor) => anchor.textContent === "View on host",
+    );
+    expect(found).toBeDefined();
+    return found!;
+  });
+  const click = new MouseEvent("click", { bubbles: true, cancelable: true });
+  link.dispatchEvent(click);
+
+  expect(click.defaultPrevented).toBe(true);
+  expect(state.openLink).toHaveBeenCalledOnce();
+  expect(state.openLink).toHaveBeenCalledWith(
+    "https://github.com/owner/repo/pull/1#discussion_r1",
+    {
+      event: expect.anything(),
+    },
+  );
 });

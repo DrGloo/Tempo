@@ -29,15 +29,17 @@ function streamDetailText(detail: string, resolve: MessageResolver): string {
   const options = decodeOptions(detail);
   if (typeof options?.$_source !== "string") return detail;
   const { $_source: source, ...variables } = options;
-  return resolve(
-    source,
-    Object.fromEntries(
-      Object.entries(variables).map(([key, value]) => [
-        key,
-        typeof value === "string" && !key.startsWith("$")
-          ? streamDetailText(value, resolve)
-          : value,
-      ]),
+  return String(
+    resolve(
+      source,
+      Object.fromEntries(
+        Object.entries(variables).map(([key, value]) => [
+          key,
+          typeof value === "string" && !key.startsWith("$")
+            ? streamDetailText(value, resolve)
+            : value,
+        ]),
+      ),
     ),
   );
 }
@@ -131,13 +133,13 @@ function DeviceStreamDocumentView({
     clearTimeout(bootstrapTimer.current);
     bootstrapTimer.current = null;
   };
-  const fail = (message: string) => {
+  const fail = (message: ReturnType<MessageResolver>) => {
     if (!active.current || failed.current) return;
     failed.current = true;
     clearBootstrapTimer();
     void onInputConnected(false);
     webView.current?.injectJavaScript("window.TempoDeviceStream?.stop(); true;");
-    setError(message);
+    setError(String(message));
     setStatus("error");
   };
   const bootstrapTimedOut = useEffectEvent(() =>
@@ -214,8 +216,8 @@ function DeviceStreamDocumentView({
             if (message.status === "error")
               fail(
                 message.detail === undefined
-                  ? m(msg("Device stream failed."))
-                  : streamDetailText(message.detail, m),
+                  ? m("Device stream failed.")
+                  : streamDetailText(String(message.detail), m),
               );
             else {
               setStatus(message.status);

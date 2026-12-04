@@ -73,6 +73,21 @@ export function applicableUsageWindows(
       const auto = windows.find((window) => window.id === "autoPercentUsed");
       return { windows: api && auto ? [api, auto] : [], exhaustedWhen: "all" };
     }
+    case "antigravity": {
+      const family = model.match(/^(gemini|claude|gpt)-/)?.[1];
+      return {
+        windows: windows.filter((window) => {
+          const pool = window.id.match(/^(gemini|claude|gpt|3p)-/)?.[1];
+          return (
+            pool === undefined ||
+            family === undefined ||
+            pool === family ||
+            (pool === "3p" && (family === "claude" || family === "gpt"))
+          );
+        }),
+        exhaustedWhen: "any",
+      };
+    }
     case "codex": {
       // Seat-based plans spend credits only past their plan windows, so the credit cap blocks only plans without them.
       const hasPlanWindows = all.some(

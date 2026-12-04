@@ -7,6 +7,7 @@ export const ko: Messages = {
     socialImageAlt:
       "검은 배경 위의 Tempo 로고와 이름.",
     homeLabel: "Tempo 홈",
+    docs: "문서",
     download: "다운로드",
     language: "언어",
     mitLicensed: "MIT 라이선스",
@@ -18,14 +19,14 @@ export const ko: Messages = {
     description: "Tempo. 코딩 에이전트를 위한 로컬 우선 컨트롤 플레인.",
     heroTitle: ["코딩 에이전트를 위한", "로컬 우선", "컨트롤 플레인."],
     heroSub:
-      "Claude Code, Codex, Antigravity, OpenCode, Cursor, Grok을 한 화면에서 오케스트레이션하세요. 구독은 쓰던 그대로. 통째로 포크하세요.",
+      "Claude Code, Codex, Antigravity, OpenCode, Grok Build를 한 화면에서 오케스트레이션하세요. 구독은 쓰던 그대로. 통째로 포크하세요.",
     downloadForMac: "macOS용 다운로드",
     downloadForWindows: "Windows용 다운로드",
     downloadForLinux: "Linux용 다운로드",
     sourceLink: "코드 훔쳐 가기(합법적으로)",
     harnessTitle: "쓰던 구독 그대로",
     harnessBody:
-      "Tempo는 토큰을 재판매하지 않습니다. 이미 쓰고 있는 계정으로 Claude Code, Codex, Antigravity, OpenCode, Cursor, Grok을 연결하세요. 오케스트레이션은 저희가, 요금제는 그대로.",
+      "Tempo는 토큰을 재판매하지 않습니다. 이미 쓰고 있는 계정으로 Claude Code, Codex, Antigravity, OpenCode, Grok Build를 연결하세요. 오케스트레이션은 저희가, 요금제는 그대로.",
     googleSignIn: "Google 로그인",
     harnessPoints: [
       "키 재판매 없음. 사용량 한도 없음.",

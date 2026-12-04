@@ -431,7 +431,7 @@ export function AttachmentFilePreview(props: {
           </span>
           {props.sizeBytes > 0 ? (
             <span className="ml-2 shrink-0 text-muted-foreground">
-              {formatAttachmentSize(props.sizeBytes, messages)}
+              {formatAttachmentSize(props.sizeBytes, messages, undefined)}
             </span>
           ) : null}
         </div>
