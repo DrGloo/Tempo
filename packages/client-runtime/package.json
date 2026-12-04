@@ -7,10 +7,6 @@
       "types": "./src/pullRequestDiffFold.ts",
       "default": "./src/pullRequestDiffFold.ts"
     },
-    "./assembly-highlighting": {
-      "types": "./src/assemblyHighlighting.ts",
-      "default": "./src/assemblyHighlighting.ts"
-    },
     "./zip/bounded-zip": {
       "types": "./src/zip/boundedZip.ts",
       "default": "./src/zip/boundedZip.ts"
@@ -715,6 +711,7 @@
     "@drgloo/provider-core": "workspace:*",
     "@drgloo/provider-cursor": "workspace:*",
     "@drgloo/provider-fx": "workspace:*",
+    "@drgloo/provider-grok": "workspace:*",
     "@drgloo/provider-kiro": "workspace:*",
     "@drgloo/provider-muse": "workspace:*",
     "@drgloo/provider-opencode": "workspace:*",

@@ -3246,7 +3246,7 @@ export const layerWsRpc = (
               ),
             ),
           ),
-        // Tempo Connect and its cloudflared connector are not part of this build.
+        // Hosted remote linking and its cloudflared connector are not part of this build.
         [WS_METHODS.cloudGetRelayClientStatus]: (_input) =>
           Effect.all({ platform: HostProcess.Platform, arch: HostProcess.Architecture }).pipe(
             Effect.map(({ platform, arch }) => ({
@@ -3260,7 +3260,7 @@ export const layerWsRpc = (
           Stream.fail(
             new RelayClientInstallFailedError({
               reason: "unsupported_platform",
-              message: "Tempo Connect is not available in this build.",
+              message: "Remote linking is not available in this build.",
             }),
           ),
         [WS_METHODS.pullRequestsList]: (input) => pullRequests.list(input),

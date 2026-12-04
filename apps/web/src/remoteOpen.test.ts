@@ -82,7 +82,7 @@ describe("resolveRemoteOpenState", () => {
 
   it("keeps exec behavior for the environment that owns the desktop's Tempo home", () => {
     // With Local environment off, a background service on this machine can own the
-    // desktop's home and still be reached through Tempo Connect.
+    // desktop's home and still be reached through a linked remote.
     expect(
       resolveRemoteOpenState({
         target: new RelayConnectionTarget({ environmentId, label: "sol" }),

@@ -194,7 +194,7 @@ const connectDeviceListCommand = Command.make("list", {
   json: jsonFlag,
 }).pipe(
   Command.withDescription(
-    "List Tempo Connect devices waiting for approval and those already trusted.",
+    "List linked remote devices waiting for approval and those already trusted.",
   ),
   Command.withHandler((flags) =>
     runWithEnvironmentAuth(
@@ -220,7 +220,7 @@ const connectDeviceApproveCommand = Command.make("approve", {
   ...authLocationFlags,
   code: verificationCodeArgument,
 }).pipe(
-  Command.withDescription("Approve the waiting Tempo Connect device that shows this code."),
+  Command.withDescription("Approve the waiting linked remote device that shows this code."),
   Command.withHandler((flags) =>
     runWithEnvironmentAuth(flags, (environmentAuth) =>
       Effect.gen(function* () {
@@ -252,7 +252,7 @@ const connectDeviceRevokeCommand = Command.make("revoke", {
   ...authLocationFlags,
   code: verificationCodeArgument,
 }).pipe(
-  Command.withDescription("Stop trusting a Tempo Connect device and end its sessions."),
+  Command.withDescription("Stop trusting a linked remote device and end its sessions."),
   Command.withHandler((flags) =>
     runWithEnvironmentAuth(flags, (environmentAuth) =>
       Effect.gen(function* () {

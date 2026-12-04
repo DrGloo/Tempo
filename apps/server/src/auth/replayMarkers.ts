@@ -70,7 +70,7 @@ export const removeLegacyCloudSecrets = Effect.fn("replayMarkers.removeLegacyClo
       { discard: true },
     );
     if (stale.length > 0) {
-      yield* Effect.logInfo("Removed stored Tempo Connect secrets", { count: stale.length });
+      yield* Effect.logInfo("Removed stored linked remote secrets", { count: stale.length });
     }
   },
 );
@@ -79,7 +79,7 @@ export const layer = Layer.effectDiscard(
   forkParked(
     removeLegacyCloudSecrets().pipe(
       Effect.catch((cause) =>
-        Effect.logWarning("Failed to remove stored Tempo Connect secrets", { cause }),
+        Effect.logWarning("Failed to remove stored linked remote secrets", { cause }),
       ),
       Effect.andThen(
         pruneExpiredReplayMarkers().pipe(

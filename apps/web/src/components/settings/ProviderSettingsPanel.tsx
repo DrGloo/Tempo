@@ -219,7 +219,7 @@ function ProviderLastChecked({ environmentId }: { environmentId: EnvironmentId }
   );
 }
 
-const TEMPO_CONNECT_NAME = "Tempo Connect";
+const LINKED_REMOTE_NAME = "Linked remote";
 
 function providerEnvironmentDetail(
   environment: EnvironmentPresentation,
@@ -227,7 +227,7 @@ function providerEnvironmentDetail(
 ): string {
   if (environment.entry.target._tag === "PrimaryConnectionTarget")
     return resolve(msg("Primary device"));
-  if (environment.relayManaged) return TEMPO_CONNECT_NAME;
+  if (environment.relayManaged) return LINKED_REMOTE_NAME;
   if (environment.entry.target._tag === "SshConnectionTarget") return "SSH";
   if (isDesktopLocalConnectionTarget(environment.entry.target)) return resolve(msg("Local device"));
   return environment.displayUrl ?? resolve(msg("Remote device"));

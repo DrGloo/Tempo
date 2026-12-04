@@ -258,7 +258,7 @@ export function useComposerCommandMenu({
   environmentId,
   threadShells,
   threadShellsAtom,
-  _projects = EMPTY_PROJECTS,
+  projects: _projects = EMPTY_PROJECTS,
   environments = EMPTY_ENVIRONMENTS,
   linkedEnvironments = NO_LINKED_ENVIRONMENTS,
   currentThreadId = null,
