@@ -23,9 +23,9 @@ import {
   MessageSquareIcon,
   MessageSquarePlusIcon,
 } from "lucide-react";
-import { msg, T, useGT, useMessages, Var } from "gt-react";
+import { msg, T, useGT, Var } from "gt-react";
 
-import { m } from "~/i18n/messages";
+import { m, useMessages } from "~/i18n/messages";
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 
 import { useOpenLink } from "~/browser/useOpenLink";

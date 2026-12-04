@@ -1,7 +1,8 @@
 import { resolvePullRequestDetailChecks } from "@drgloo/client-runtime/pull-request-checks";
 import { sourceControlClients } from "@drgloo/client-runtime/source-control-clients";
 import { changeRequestTermKind } from "../pullRequest/changeRequestTerm";
-import { T, useGT, useMessages, Var } from "gt-react";
+import { T, useGT, Var } from "gt-react";
+import { useMessages } from "~/i18n/messages";
 import { PullRequestChangeBreakdownRows } from "../pullRequest/PullRequestChangeBreakdownStat";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";

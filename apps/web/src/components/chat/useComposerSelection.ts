@@ -10,7 +10,7 @@ import {
   squashAtomCommandFailure,
 } from "@drgloo/client-runtime/state/runtime";
 import { thrownErrorMessage } from "@drgloo/client-runtime/errors";
-import { msg, useMessages } from "gt-react";
+import { msg } from "gt-react";
 import { useEnvironmentScope } from "../../state/session";
 import type { Dispatch } from "react";
 import type { ComposerThreadTarget, DraftSessionState } from "../../composerDraftStore";
@@ -29,7 +29,7 @@ import type { deriveThreadStructureRuntime } from "@drgloo/client-runtime/state/
 import { type SetStateAction } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { stackedThreadToast, toastManager } from "../ui/toast";
-import { m } from "~/i18n/messages";
+import { m, useMessages } from "~/i18n/messages";
 import { threadEnvironment } from "../../state/threads";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { resolveComposerModelRouting } from "./composerAutoMode";

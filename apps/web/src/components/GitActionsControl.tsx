@@ -1,7 +1,7 @@
 import { thrownErrorMessage } from "@drgloo/client-runtime/errors";
 import { sourceControlInstallHintText } from "@drgloo/client-runtime/contract-labels";
-import { msg, T, useGT, useMessages, Var } from "gt-react";
-import { m, type MessageResolver } from "../i18n/messages";
+import { msg, T, useGT, Var } from "gt-react";
+import { m, type MessageResolver, useMessages } from "../i18n/messages";
 import { changeRequestTermKind } from "./pullRequest/changeRequestTerm";
 import { ThreadDetailsControl } from "./chat/ThreadDetailsControl";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";

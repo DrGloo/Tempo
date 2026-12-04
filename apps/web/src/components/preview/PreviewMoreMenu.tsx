@@ -1,5 +1,6 @@
 import type { DesktopPreviewColorScheme } from "@drgloo/contracts";
-import { msg, T, useGT, useMessages, Var } from "gt-react";
+import { msg, T, useGT, Var } from "gt-react";
+import { useMessages } from "~/i18n/messages";
 import { Minus, MoreVertical, Plus as PlusIcon, RotateCcw } from "lucide-react";
 
 import { Button } from "~/components/ui/button";

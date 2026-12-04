@@ -1,7 +1,7 @@
 import type { EnvironmentId } from "@drgloo/contracts";
+import { useMessages } from "~/i18n/messages";
 import { formatAttachmentSize } from "@drgloo/client-runtime/state/attachments";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
-import { useMessages } from "gt-react";
 
 import { useFileMetadata } from "../../hooks/useFileMetadata";
 import { PierreEntryIcon } from "./PierreEntryIcon";

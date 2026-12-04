@@ -1,6 +1,6 @@
-import { msg, T, useGT, useMessages } from "gt-react";
+import { msg, T, useGT } from "gt-react";
 import { contextMenuSourceOf } from "../contextMenuSource";
-import { m, type MessageResolver } from "../i18n/messages";
+import { m, useMessages, type MessageResolver } from "../i18n/messages";
 import { sourceControlClients } from "@drgloo/client-runtime/source-control-clients";
 import { scopeThreadRef } from "@drgloo/client-runtime/environment";
 import {

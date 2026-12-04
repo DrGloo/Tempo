@@ -18,9 +18,9 @@ import {
   type ThreadPullRequestLink,
   type VcsStatusResult,
 } from "@drgloo/contracts";
-import { msg, T, useGT, useMessages } from "gt-react";
+import { msg, T, useGT } from "gt-react";
 import { TerminalIcon } from "lucide-react";
-import { m, type MessageResolver } from "../i18n/messages";
+import { m, type MessageResolver, useMessages } from "../i18n/messages";
 import { useEnvironment, usePrimaryEnvironmentId } from "../state/environments";
 import { EnvironmentMachineIcon } from "./EnvironmentMachineIcon";
 import { useProject } from "../state/entities";

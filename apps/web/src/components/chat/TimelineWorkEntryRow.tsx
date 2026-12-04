@@ -27,7 +27,8 @@ import {
   turnItemNeedsDetailFetch,
 } from "@drgloo/client-runtime/work-log/item-detail";
 import { claudeSkillInvocation } from "@drgloo/shared/toolActivity";
-import { msg, T, useGT, useMessages, Var } from "gt-react";
+import { msg, T, useGT, Var } from "gt-react";
+import { useMessages } from "~/i18n/messages";
 import { memo, use, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import {
   workEntryDisplayIndicatesToolFailure,

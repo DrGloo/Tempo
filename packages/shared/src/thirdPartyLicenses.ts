@@ -1,5 +1,6 @@
-import { mFallback, msg } from "gt-i18n";
+import { msg } from "gt-i18n";
 import type { MessageResolver } from "./messageResolver.ts";
+import { bridgeResolver } from "./resolveMarked.ts";
 
 export interface ThirdPartyLicenseEntry {
   readonly bundles: ReadonlyArray<string>;
@@ -69,8 +70,9 @@ function decodeEntry(
 
 export function decodeThirdPartyLicenseManifest(
   value: unknown,
-  resolve: MessageResolver = mFallback,
+  resolve: MessageResolver = bridgeResolver(),
 ): ThirdPartyLicenseManifest {
+  resolve = bridgeResolver(resolve);
   if (!isRecord(value) || value.schemaVersion !== 1 || !Array.isArray(value.entries)) {
     throw new Error(resolve(msg("The open-source license manifest has an unsupported format.")));
   }
@@ -94,8 +96,9 @@ export function decodeThirdPartyLicenseManifest(
 export function filterThirdPartyLicenseEntries(
   entries: ReadonlyArray<ThirdPartyLicenseEntry>,
   query: string,
-  resolve: MessageResolver = mFallback,
+  resolve: MessageResolver = bridgeResolver(),
 ): ReadonlyArray<ThirdPartyLicenseEntry> {
+  resolve = bridgeResolver(resolve);
   const terms = query
     .trim()
     .toLowerCase()
@@ -130,8 +133,9 @@ const BUNDLE_LABELS: Readonly<Record<string, string>> = {
 
 export function formatLicenseBundles(
   bundles: ReadonlyArray<string>,
-  resolve: MessageResolver = mFallback,
+  resolve: MessageResolver = bridgeResolver(),
 ): string {
+  resolve = bridgeResolver(resolve);
   return bundles
     .map((bundle) =>
       Object.prototype.hasOwnProperty.call(BUNDLE_LABELS, bundle)

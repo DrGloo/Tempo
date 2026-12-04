@@ -1,5 +1,6 @@
 import { type EnvironmentId, type WorkflowRunReference } from "@drgloo/contracts";
-import { msg, T, useGT, useMessages } from "gt-react";
+import { msg, T, useGT } from "gt-react";
+import { useMessages } from "../../i18n/messages";
 import { WorkflowIcon } from "lucide-react";
 import * as Schema from "effect/Schema";
 import { useState, type ReactNode } from "react";

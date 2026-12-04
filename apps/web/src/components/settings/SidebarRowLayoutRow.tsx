@@ -7,7 +7,8 @@ import {
   useSensor,
   useSensors,
 } from "@dnd-kit/core";
-import { T, useGT, useMessages } from "gt-react";
+import { T, useGT } from "gt-react";
+import { useMessages } from "~/i18n/messages";
 import {
   BotIcon,
   ChevronDownIcon,

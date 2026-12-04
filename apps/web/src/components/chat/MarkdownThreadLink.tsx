@@ -1,6 +1,7 @@
 import type { EnvironmentId, ScopedThreadRef } from "@drgloo/contracts";
 import { useNavigate } from "@tanstack/react-router";
-import { useGT, useMessages } from "gt-react";
+import { useGT } from "gt-react";
+import { useMessages } from "../../i18n/messages";
 import { MessagesSquareIcon } from "lucide-react";
 import {
   guessThreadLinkRef,

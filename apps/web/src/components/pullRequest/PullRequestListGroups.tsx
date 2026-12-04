@@ -1,6 +1,7 @@
 import type { EnvironmentId, PullRequestAction } from "@drgloo/contracts";
+import { useMessages } from "~/i18n/messages";
 import { EyeIcon, LayersIcon, PenLineIcon, UsersIcon, type LucideIcon } from "lucide-react";
-import { useMessages } from "gt-react";
+
 import { useDeferredValue, type RefCallback } from "react";
 
 import { cn } from "~/lib/utils";

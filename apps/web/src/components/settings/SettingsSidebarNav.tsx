@@ -27,7 +27,8 @@ import {
 } from "lucide-react";
 import { resolveEventKeys } from "@drgloo/shared/keybindings";
 import { useLocation, useNavigate } from "@tanstack/react-router";
-import { T, useGT, useMessages } from "gt-react";
+import { T, useGT } from "gt-react";
+import { useMessages } from "../../i18n/messages";
 
 import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
