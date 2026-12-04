@@ -45,11 +45,11 @@ Every user on the machine can read the policy, so do not put credentials in it.
 
 Use one of these per machine:
 
-| OS      | Native policy                                                                                        | Policy file                                       |
-| ------- | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| OS      | Native policy                                                                                      | Policy file                                      |
+| ------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
 | macOS   | Configuration profile for `com.drgloo.tempo`                                                       | `/Library/Application Support/Tempo/policy.json` |
 | Windows | Group Policy template, or a `Policy` JSON value (both under `HKLM\SOFTWARE\Policies\DrGloo\Tempo`) | `C:\Program Files\Tempo\policy.json`             |
-| Linux   |                                                                                                      | `/etc/tempo/policy.json`                         |
+| Linux   |                                                                                                    | `/etc/tempo/policy.json`                         |
 
 Tempo does not merge sources. If a machine has both a native policy and a policy file, Tempo
 refuses to start until you remove one.

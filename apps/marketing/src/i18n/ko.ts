@@ -4,8 +4,7 @@ export const ko: Messages = {
   layout: {
     defaultTitle: "Tempo",
     defaultDescription: "Tempo. 코딩 에이전트를 위한 로컬 우선 컨트롤 플레인.",
-    socialImageAlt:
-      "검은 배경 위의 Tempo 로고와 이름.",
+    socialImageAlt: "검은 배경 위의 Tempo 로고와 이름.",
     homeLabel: "Tempo 홈",
     download: "다운로드",
     language: "언어",
@@ -63,8 +62,7 @@ export const ko: Messages = {
   },
   download: {
     title: "macOS, Windows, Linux용 Tempo 다운로드 | Tempo",
-    description:
-      "macOS, Windows, Linux용 Tempo 데스크톱 앱을 다운로드하세요.",
+    description: "macOS, Windows, Linux용 Tempo 데스크톱 앱을 다운로드하세요.",
     breadcrumb: "다운로드",
     heading: "Tempo 다운로드",
     channelLabel: "릴리스 채널",
