@@ -35,7 +35,9 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
   );
   const text = liveText ?? row.message.text;
   const messageText =
-    text || (row.message.streaming || row.suppressEmptyResponse ? "" : gt("(empty response)"));
+    !row.message.streaming && !row.suppressEmptyResponse && text.trim().length === 0
+      ? gt("(empty response)")
+      : text;
 
   return (
     <>
@@ -52,6 +54,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
             <ChatMarkdown
               text={messageText}
               renderInsights
+              previewMarkdownFences
               cwd={ctx.markdownCwd}
               agentDirectories={() =>
                 ctx.threadRef && row.projectedItem
@@ -60,6 +63,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
               }
               threadRef={ctx.threadRef ?? undefined}
               isStreaming={Boolean(row.message.streaming)}
+              streamingId={row.message.id}
               lineBreaks={shouldPreserveAssistantLineBreaks(messageText)}
               skills={ctx.skills}
               headingLevelOffset={MESSAGE_HEADING_LEVEL}
@@ -109,6 +113,7 @@ export function SentMessageTimelineRow({
       >
         <ChatMarkdown
           text={row.text}
+          previewMarkdownFences
           cwd={ctx.markdownCwd}
           threadRef={ctx.threadRef ?? undefined}
           lineBreaks={shouldPreserveAssistantLineBreaks(row.text)}
@@ -383,6 +388,9 @@ export function McpAppTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "
   const ctx = use(TimelineRowCtx);
   const { awaitingUser } = use(TimelineRowActivityCtx);
 
+  if (ctx.renderMcpApp) {
+    return <div className="min-w-0 px-1">{ctx.renderMcpApp(row)}</div>;
+  }
   return (
     <div className="min-w-0 px-1">
       <McpAppFrame

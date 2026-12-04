@@ -232,6 +232,10 @@ function PdfPage(props: {
                   event.preventDefault();
                   props.onPageLink(link.page);
                 }}
+                onAuxClick={(event) => {
+                  // Middle-clicking an <a> skips onClick and would open #page=N in a new app tab.
+                  if (event.button === 1) event.preventDefault();
+                }}
               />
             );
           })}
@@ -260,6 +264,14 @@ export default function PdfViewer(props: {
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [revision, setRevision] = useState(0);
+  // Signed URL renewals do not reload the document, but a retry follows them until its fetch succeeds.
+  const [src, setSrc] = useState(props.src);
+  const [retrying, setRetrying] = useState(false);
+  if (retrying && src !== props.src) {
+    setSrc(props.src);
+    setError(null);
+    setPdf(null);
+  }
   const [ratios, setRatios] = useState<readonly number[]>([]);
   const [zoom, setZoom] = useState(initialView.zoom);
   const [pageWidth, setPageWidth] = useState(612);
@@ -285,13 +297,14 @@ export default function PdfViewer(props: {
       void task?.destroy();
     }, 30_000);
     void readBoundedDocument(
-      props.src,
+      src,
       controller.signal,
       50 * 1024 * 1024,
       revision > 0 ? "reload" : "default",
     )
       .then(async (bytes) => {
         controller.signal.throwIfAborted();
+        setRetrying(false);
         task = openPdf(bytes);
         const document = await task.promise;
         if (document.numPages > MAX_PAGES)
@@ -328,7 +341,7 @@ export default function PdfViewer(props: {
       clearTimeout(timeout);
       void task?.destroy();
     };
-  }, [props.src, revision, initialPage, savedPosition]);
+  }, [src, revision, initialPage, savedPosition]);
   // oxlint-disable-next-line tempo/no-unreasoned-state-sync -- Measure the PDF viewport before paint and observe resizes for fit-width sizing and visible-page selection.
   useLayoutEffect(() => {
     const node = scroll.current;
@@ -591,6 +604,7 @@ export default function PdfViewer(props: {
             onRetry={() => {
               setError(null);
               setPdf(null);
+              setRetrying(true);
               setRevision((value) => value + 1);
             }}
           />

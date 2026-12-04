@@ -16,6 +16,7 @@ import * as PlatformError from "effect/PlatformError";
 import {
   ensureTailscaleServe,
   parseTailscaleExitNode,
+  parseTailscaleRoutedAddresses,
   parseTailscaleServeRootHolders,
   parseTailscaleServeRoutesTo,
   parseTailscaleSshEnabled,
@@ -64,6 +65,10 @@ function mockHandle(result: { stdout?: string; stderr?: string; code?: number })
   return ChildProcessSpawner.makeHandle({
     pid: ChildProcessSpawner.ProcessId(1),
     exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(result.code ?? 0)),
+    exitStatus: Effect.succeed({
+      _tag: "Exited",
+      code: ChildProcessSpawner.ExitCode(result.code ?? 0),
+    }),
     isRunning: Effect.succeed(false),
     kill: () => Effect.void,
     unref: Effect.succeed(Effect.void),
@@ -151,6 +156,43 @@ describe("tailscale", () => {
       assert.isTrue(yield* probe("this-environment"));
       assert.isFalse(yield* probe("another-environment"));
     }),
+  );
+
+  it.effect(
+    "waits out the first request to a new Serve route while Tailscale gets its certificate",
+    () =>
+      Effect.gen(function* () {
+        // A fresh route's first HTTPS request blocks on ACME issuance: ~10s to tens of seconds.
+        const firstRequestDelay = Duration.seconds(10);
+        const probe = yield* probeTailscaleHttpsEndpoint({
+          baseUrl: "https://desktop.example.ts.net",
+          environmentId: "this-environment",
+        }).pipe(
+          Effect.provideService(
+            HttpClient.HttpClient,
+            HttpClient.make((request) =>
+              Effect.sleep(firstRequestDelay).pipe(
+                Effect.as(
+                  HttpClientResponse.fromWeb(
+                    request,
+                    Response.json({
+                      environmentId: "this-environment",
+                      label: "Tempo server",
+                      platform: { os: "darwin", arch: "arm64" },
+                      serverVersion: "0.1.12",
+                      capabilities: { repositoryIdentity: true },
+                    }),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Effect.forkChild,
+        );
+        yield* TestClock.adjust(firstRequestDelay);
+
+        assert.isTrue(yield* Fiber.join(probe));
+      }),
   );
 
   it("finds the Serve routes that forward to the bound address, and only those", () => {
@@ -314,6 +356,46 @@ describe("tailscale", () => {
       assert.deepEqual(unnamed, { name: null, online: false });
 
       assert.equal(yield* parseTailscaleExitNode(tailscaleStatusJson), null);
+
+      // `tailscale down` keeps ExitNodeStatus, but a stopped backend routes nothing through it.
+      const stopped = yield* parseTailscaleExitNode(
+        JSON.stringify({
+          BackendState: "Stopped",
+          ExitNodeStatus: { ID: "nX", Online: true, TailscaleIPs: ["100.101.102.103/32"] },
+          Peer: {
+            "nodekey:b": {
+              HostName: "raspberrypi",
+              DNSName: "home-pi.tail.ts.net.",
+              ExitNode: true,
+            },
+          },
+        }),
+      );
+      assert.equal(stopped, null);
+    }),
+  );
+
+  it.effect("lists tailnet addresses only while Tailscale routes traffic to them", () =>
+    Effect.gen(function* () {
+      const status = (BackendState: string, TUN: boolean) =>
+        JSON.stringify({
+          BackendState,
+          TUN,
+          Self: { TailscaleIPs: ["100.101.0.1"] },
+          Peer: { "nodekey:box": { TailscaleIPs: ["100.105.1.20", "fd7a:115c:a1e0::5"] } },
+        });
+      assert.deepEqual(
+        [...(yield* parseTailscaleRoutedAddresses(status("Running", true)))],
+        ["100.101.0.1", "100.105.1.20", "fd7a:115c:a1e0::5"],
+      );
+      assert.equal((yield* parseTailscaleRoutedAddresses(status("Stopped", true))).size, 0);
+      // Userspace networking: the OS sends traffic for peers around Tailscale.
+      assert.equal((yield* parseTailscaleRoutedAddresses(status("Running", false))).size, 0);
+      assert.equal(
+        (yield* parseTailscaleRoutedAddresses(`{"BackendState":"Running","TUN":true,"Peer":null}`))
+          .size,
+        0,
+      );
     }),
   );
 
@@ -438,6 +520,9 @@ describe("tailscale", () => {
               pid: ChildProcessSpawner.ProcessId(1),
               exitCode: Deferred.await(stdoutDrained).pipe(
                 Effect.as(ChildProcessSpawner.ExitCode(0)),
+              ),
+              exitStatus: Deferred.await(stdoutDrained).pipe(
+                Effect.as({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(0) }),
               ),
               isRunning: Effect.succeed(true),
               kill: () => Effect.void,

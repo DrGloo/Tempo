@@ -1,6 +1,6 @@
 import { msg } from "gt-i18n";
 import { translatableDetail } from "../errors/translatable.ts";
-import { EnvironmentId } from "@drgloo/contracts";
+import { EnvironmentId } from "@drgloo/contracts/baseSchemas";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
@@ -40,6 +40,7 @@ import * as Persistence from "../platform/persistence.ts";
 import * as EnvironmentSupervisor from "./supervisor.ts";
 import * as ConnectionDriver from "./driver.ts";
 import * as ConnectionWakeups from "./wakeups.ts";
+import * as RpcSession from "../rpc/session.ts";
 import {
   PullRequestRoutingPermissions,
   pullRequestRoutingConnectionKey,
@@ -51,12 +52,14 @@ import {
   credentialConnectionId,
   entryWithRoutes,
   findRouteToSameAddress,
+  hasRelayRoute,
   hasSavedBearerRoute,
   isAtSameAddress,
   isLearned,
   isRouteToSshHost,
   mergeLearnedRoutes,
   routesAfterRemoving,
+  targetWithLabel,
   upsertRoute,
   type ReportedEndpoint,
 } from "./routes.ts";
@@ -104,19 +107,20 @@ export class EnvironmentRegistry extends Context.Service<
     >;
     readonly networkStatus: SubscriptionRef.SubscriptionRef<NetworkStatus>;
     readonly start: Effect.Effect<void>;
-    /**
-     * Succeeds with `false` and changes nothing when the environment is
-     * platform-managed, since the host owns that entry. With `knownAddressOnly`, it fails like
-     * `assertKnownAddress`, checked under the environment's lease. `claimsAddress` is for a server
-     * that just answered pairing at the route's address: other saved environments give it up.
-     */
+    /** No-op for platform-managed hosts. `knownAddressOnly` / `claimsAddress` / `useRegistrationLabel` tune pairing edits. */
     readonly register: (
       registration: ConnectionRegistration,
-      options?: { readonly knownAddressOnly?: boolean; readonly claimsAddress?: boolean },
+      options?: {
+        readonly knownAddressOnly?: boolean;
+        readonly claimsAddress?: boolean;
+        readonly useRegistrationLabel?: boolean;
+        readonly sshTunnelClaim?: string;
+      },
     ) => Effect.Effect<boolean, Persistence.ConnectionPersistenceError | ConnectionBlockedError>;
     /**
-     * Fails when the route would add a new address to a saved user environment. Pairing that does
-     * not target an environment checks this, because the server reports its own environment id.
+     * Fails when the route would add a new address to a saved user environment, or names a
+     * platform-managed one. Pairing that does not target an environment checks this, because the
+     * server reports its own environment id.
      */
     readonly assertKnownAddress: (
       route: ConnectionRoute,
@@ -150,6 +154,16 @@ export class EnvironmentRegistry extends Context.Service<
     readonly reorderRoutes: (
       environmentId: EnvironmentId,
       routeIds: ReadonlyArray<string>,
+    ) => Effect.Effect<
+      void,
+      | Persistence.ConnectionPersistenceError
+      | EnvironmentNotRegisteredError
+      | PlatformEnvironmentRemovalError
+      | ConnectionBlockedError
+    >;
+    readonly setLabel: (
+      environmentId: EnvironmentId,
+      label: string,
     ) => Effect.Effect<
       void,
       | Persistence.ConnectionPersistenceError
@@ -206,6 +220,21 @@ export class EnvironmentRegistry extends Context.Service<
   }
 >()("@drgloo/client-runtime/connection/registry/EnvironmentRegistry") {}
 
+/**
+ * @public
+ * Remembers, per environment, the route that last reached a validated session,
+ * so the next cold start can dial it early. Platforms without it never dial early.
+ */
+export class LastConnectedRoutes extends Context.Reference<{
+  readonly get: (environmentId: EnvironmentId) => Effect.Effect<string | undefined>;
+  readonly remember: (environmentId: EnvironmentId, routeId: string) => Effect.Effect<void>;
+}>("@drgloo/client-runtime/connection/registry/LastConnectedRoutes", {
+  defaultValue: () => ({
+    get: () => Effect.undefined,
+    remember: () => Effect.void,
+  }),
+}) {}
+
 interface EnvironmentServiceScope {
   readonly entry: ConnectionCatalogEntry;
   readonly supervisor: EnvironmentSupervisor.EnvironmentSupervisor["Service"];
@@ -225,7 +254,9 @@ export const make = Effect.gen(function* () {
   const connectivity = yield* Connectivity.Connectivity;
   const driver = yield* ConnectionDriver.ConnectionDriver;
   const wakeups = yield* ConnectionWakeups.ConnectionWakeups;
+  const upgradeHeaders = yield* RpcSession.WebSocketUpgradeHeaders;
   const ssh = yield* ClientCapabilities.SshEnvironmentGateway;
+  const lastConnectedRoutes = yield* LastConnectedRoutes;
   const persistedTargets = yield* storage.list;
   const disabledEnvironmentIds = new Set(yield* storage.listDisabled);
   const loadRoute = Effect.fn("EnvironmentRegistry.loadRoute")(function* (
@@ -373,11 +404,46 @@ export const make = Effect.gen(function* () {
             // Seed the intent to avoid publishing a false switched-off state
             // before an enabled, compatible environment starts connecting.
             initiallyDesired: entry.enabled && entry.unsupportedReason === undefined,
+            initialNetwork: yield* SubscriptionRef.get(networkStatus),
+            lastRouteId: yield* lastConnectedRoutes.get(environmentId),
+            rememberRoute: (routeId) => lastConnectedRoutes.remember(environmentId, routeId),
             learnRoutes: (input) => learnRoutes({ environmentId, ...input }),
           }).pipe(
             Effect.provideService(Connectivity.Connectivity, connectivity),
-            Effect.provideService(ConnectionDriver.ConnectionDriver, driver),
+            Effect.provideService(ConnectionDriver.ConnectionDriver, {
+              ...driver,
+              // A rejected platform bearer is evicted so the platform source exchanges a fresh one.
+              connect: Effect.fn("EnvironmentRegistry.connectPlatformBearer")(
+                function* (current, reportProgress) {
+                  const target = current.target;
+                  if (
+                    target._tag !== "BearerConnectionTarget" ||
+                    !(yield* Ref.get(platformEnvironmentIds)).has(environmentId)
+                  ) {
+                    return yield* driver.connect(current, reportProgress);
+                  }
+                  const before = yield* credentials
+                    .get(target.connectionId)
+                    .pipe(Effect.orElseSucceed(() => Option.none<ConnectionCredential>()));
+                  return yield* driver
+                    .connect(current, reportProgress)
+                    .pipe(
+                      Effect.tapError((error) =>
+                        error._tag === "ConnectionBlockedError" &&
+                        error.reason === "authentication" &&
+                        Option.isSome(before) &&
+                        credentials.removeIfMatches !== undefined
+                          ? credentials
+                              .removeIfMatches(target.connectionId, before.value)
+                              .pipe(Effect.ignore)
+                          : Effect.void,
+                      ),
+                    );
+                },
+              ),
+            }),
             Effect.provideService(ConnectionWakeups.ConnectionWakeups, wakeups),
+            Effect.provideService(RpcSession.WebSocketUpgradeHeaders, upgradeHeaders),
             Scope.provide(scope),
             Effect.onError(() => Scope.close(scope, Exit.void)),
           );
@@ -453,23 +519,20 @@ export const make = Effect.gen(function* () {
       Stream.changesWith(
         (previous, current) => Option.getOrNull(previous) === Option.getOrNull(current),
       ),
+      Stream.mapEffect(
+        Option.match({
+          onNone: () => Effect.succeedNone,
+          onSome: () => Effect.option(acquireSupervisor(environmentId)),
+        }),
+      ),
+      Stream.changesWith(
+        (previous, current) => Option.getOrNull(previous) === Option.getOrNull(current),
+      ),
       Stream.switchMap(
         Option.match({
           onNone: () => Stream.empty,
-          onSome: () =>
-            Stream.unwrap(
-              acquireSupervisor(environmentId).pipe(
-                Effect.match({
-                  onFailure: () => Stream.empty,
-                  onSuccess: (supervisor) =>
-                    Stream.provideService(
-                      stream,
-                      EnvironmentSupervisor.EnvironmentSupervisor,
-                      supervisor,
-                    ),
-                }),
-              ),
-            ),
+          onSome: (supervisor) =>
+            Stream.provideService(stream, EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
         }),
       ),
     );
@@ -551,8 +614,13 @@ export const make = Effect.gen(function* () {
     route: ConnectionRoute,
   ) {
     const environmentId = route.target.environmentId;
-    if ((yield* Ref.get(platformEnvironmentIds)).has(environmentId)) return;
     const saved = (yield* SubscriptionRef.get(entries)).get(environmentId);
+    if ((yield* Ref.get(platformEnvironmentIds)).has(environmentId)) {
+      return yield* new ConnectionBlockedError({
+        reason: "configuration",
+        detail: `That machine reports the same environment ID as ${saved?.target.label ?? "an environment this app already manages"}, so it can't be added. This happens when one machine's Tempo data was copied to another.`,
+      });
+    }
     if (
       saved !== undefined &&
       findRouteToSameAddress(connectionRoutes(saved), route) === undefined
@@ -560,10 +628,7 @@ export const make = Effect.gen(function* () {
       return yield* new ConnectionBlockedError({
         reason: "configuration",
         ...translatableDetail(
-          msg(
-            "That address claims to be {host}, which is already saved. Add it as a route from that environment's settings instead.",
-            { host: saved.target.label },
-          ),
+          msg`That address claims to be ${{ host: saved.target.label }}, which is already saved. Add it as a route from that environment's settings instead.`,
         ),
       });
     }
@@ -571,37 +636,54 @@ export const make = Effect.gen(function* () {
 
   const register = Effect.fn("EnvironmentRegistry.register")(function* (
     registration: ConnectionRegistration,
-    options?: { readonly knownAddressOnly?: boolean; readonly claimsAddress?: boolean },
+    options?: {
+      readonly knownAddressOnly?: boolean;
+      readonly claimsAddress?: boolean;
+      readonly useRegistrationLabel?: boolean;
+      readonly sshTunnelClaim?: string;
+    },
   ) {
     const registered = connectionRegistrationCatalogEntry(registration);
     const environmentId = registered.target.environmentId;
     const route: ConnectionRoute = { target: registered.target, profile: registered.profile };
+    const incoming = route;
     const saved = yield* withLeaseLock(
       environmentId,
       Effect.gen(function* () {
+        if (options?.knownAddressOnly === true) {
+          yield* assertKnownAddress(incoming);
+        }
         if ((yield* Ref.get(platformEnvironmentIds)).has(environmentId)) {
           return false;
-        }
-        if (options?.knownAddressOnly === true) {
-          yield* assertKnownAddress(route);
         }
         const previous = (yield* SubscriptionRef.get(entries)).get(environmentId);
         let entry = registered;
         if (previous !== undefined) {
+          // Keep the saved label (a local rename) unless Tempo Connect, which owns relay labels, sent it.
+          const route =
+            incoming.target._tag === "RelayConnectionTarget" ||
+            options?.useRegistrationLabel === true
+              ? incoming
+              : { ...incoming, target: targetWithLabel(incoming.target, previous.target.label) };
           const existing = connectionRoutes(previous);
           const sameAddress = findRouteToSameAddress(existing, route);
-          const routes = existing.filter(
-            (existing) =>
-              existing !== sameAddress ||
-              connectionRouteId(existing.target) === connectionRouteId(route.target),
-          );
+          // An address saved under another id is replaced, along with the routes borrowing its login.
+          const routes =
+            sameAddress === undefined ||
+            connectionRouteId(sameAddress.target) === connectionRouteId(route.target)
+              ? existing
+              : routesAfterRemoving(existing, connectionRouteId(sameAddress.target));
           const next = withRoutes(previous, upsertRoute(routes, route));
           if (next.addressesChanged) {
             yield* forgetRoutingTrust(environmentId, "register-connection");
           }
           entry = next.entry;
         }
-        yield* registrations.register(registration, persistedRoutes(entry));
+        yield* registrations.register(
+          registration,
+          persistedRoutes(entry),
+          options?.sshTunnelClaim,
+        );
         yield* Ref.update(persistedEnvironmentIds, (current) =>
           new Set(current).add(environmentId),
         );
@@ -740,12 +822,20 @@ export const make = Effect.gen(function* () {
           // token instead of the primary's same-origin cookie. Stash it where
           // the resolver's bearer broker looks it up.
           let bearerChanged = false;
+          let bearerRejected = false;
           if (registration._tag === "BearerConnectionRegistration") {
-            const stored = yield* credentials
-              .get(registration.target.connectionId)
-              .pipe(Effect.orElseSucceed(() => Option.none<ConnectionCredential>()));
-            bearerChanged =
-              Option.isSome(stored) && !Equal.equals(stored.value, registration.credential);
+            bearerRejected = yield* (
+              credentials
+                .wasRejected?.(registration.target.connectionId, registration.credential)
+                .pipe(Effect.orElseSucceed(() => false)) ?? Effect.succeed(false)
+            );
+            if (!bearerRejected) {
+              const stored = yield* credentials
+                .get(registration.target.connectionId)
+                .pipe(Effect.orElseSucceed(() => Option.none<ConnectionCredential>()));
+              bearerChanged =
+                Option.isNone(stored) || !Equal.equals(stored.value, registration.credential);
+            }
           }
 
           if (persisted) {
@@ -772,7 +862,7 @@ export const make = Effect.gen(function* () {
           }
 
           let bearerReplaced = false;
-          if (registration._tag === "BearerConnectionRegistration") {
+          if (registration._tag === "BearerConnectionRegistration" && !bearerRejected) {
             const written = yield* credentials
               .put(registration.target.connectionId, registration.credential)
               .pipe(
@@ -790,9 +880,13 @@ export const make = Effect.gen(function* () {
             applied &&= written;
           }
 
+          const existingScope = (yield* SubscriptionRef.get(serviceScopes)).get(
+            target.environmentId,
+          );
           yield* installEntryLocked(entry, { retainEquivalentRuntime: true });
 
           if (
+            existingScope !== undefined &&
             bearerReplaced &&
             registration._tag === "BearerConnectionRegistration" &&
             registration.credential._tag === "BearerConnectionCredential"
@@ -1014,6 +1108,8 @@ export const make = Effect.gen(function* () {
     readonly activeRoute: ConnectionRoute;
     readonly reported: ReadonlyArray<ReportedEndpoint>;
   }) {
+    // Keep lock acquisition interruptible. Once locked, publish the result of a
+    // catalog write even if the session closes while desktop IPC is pending.
     return yield* withLeaseLock(
       input.environmentId,
       Effect.gen(function* () {
@@ -1075,13 +1171,13 @@ export const make = Effect.gen(function* () {
           new Map(current).set(input.environmentId, next),
         );
         return Option.some(next);
-      }),
+      }).pipe(Effect.uninterruptible),
     ).pipe(
-      Effect.catch((error) =>
+      Effect.tapError((error) =>
         Effect.logWarning("Could not save routes learned from the environment.", {
           environmentId: input.environmentId,
           error,
-        }).pipe(Effect.as(Option.none<ConnectionCatalogEntry>())),
+        }),
       ),
     );
   });
@@ -1129,6 +1225,39 @@ export const make = Effect.gen(function* () {
         }
         if (reordered.every((route, index) => route === routes[index])) return;
         yield* replaceRoutesLocked(entry, reordered);
+      }),
+    );
+  });
+
+  const setLabel = Effect.fn("EnvironmentRegistry.setLabel")(function* (
+    environmentId: EnvironmentId,
+    label: string,
+  ) {
+    const trimmed = label.trim();
+    if (trimmed === "") {
+      return yield* new ConnectionBlockedError({
+        reason: "configuration",
+        ...translatableDetail(msg("Environment label cannot be empty.")),
+      });
+    }
+    yield* withLeaseLock(
+      environmentId,
+      Effect.gen(function* () {
+        const entry = yield* userEntry(environmentId);
+        // Tempo Connect owns the label of relay environments and would overwrite a local rename.
+        if (hasRelayRoute(entry)) {
+          return yield* new ConnectionBlockedError({
+            reason: "unsupported",
+            ...translatableDetail(msg("Tempo Connect environments cannot be renamed here.")),
+          });
+        }
+        const routes = connectionRoutes(entry);
+        if (routes.every((route) => route.target.label === trimmed)) return;
+        // Only targets' labels are read, so profiles keep what the SSH broker last saved.
+        yield* replaceRoutesLocked(
+          entry,
+          routes.map((route) => ({ ...route, target: targetWithLabel(route.target, trimmed) })),
+        );
       }),
     );
   });
@@ -1245,7 +1374,7 @@ export const make = Effect.gen(function* () {
   );
   yield* connectivity.changes.pipe(
     Stream.runForEach((status) => SubscriptionRef.set(networkStatus, status)),
-    Effect.forkScoped,
+    Effect.forkScoped({ startImmediately: true }),
   );
 
   const setCompatibility = Effect.fn("EnvironmentRegistry.setCompatibility")(function* (
@@ -1301,6 +1430,7 @@ export const make = Effect.gen(function* () {
     remove,
     removeRoute,
     reorderRoutes,
+    setLabel,
     removeRelayEnvironments,
     retryNow,
     setEnabled,

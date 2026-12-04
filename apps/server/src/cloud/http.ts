@@ -5,7 +5,9 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 // The hosted relay is gone from this build; the routes stay only while the contract still lists them.
 const unavailable = () =>
   Effect.fail(
-    new EnvironmentHttpForbiddenError({ message: "Tempo Connect is not available in this build." }),
+    new EnvironmentHttpForbiddenError({
+      message: "Remote linking is not available in this build.",
+    }),
   );
 
 export const layer = HttpApiBuilder.group(EnvironmentHttpApi, "connect", (handlers) =>

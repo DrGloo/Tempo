@@ -5,10 +5,12 @@ import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as SqlError from "effect/sql/SqlError";
 
+import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore.ts";
 import {
   EVENT_LOG_PRUNE_MARK,
   EVENT_LOG_PRUNED_THROUGH,
@@ -59,6 +61,9 @@ const REFERENCE_SCAN_WINDOW = 1000;
 // Bounds how long one purge statement holds the writer: on a real database a 500-row batch of
 // turn items took about 400 ms, index and count-trigger work included.
 const PURGE_BATCH_SIZE = 50;
+// Only the v2 migration made legacy receipts, so every later receipt has a higher rowid. This
+// holds the newest legacy thread receipt a pass left, and later passes read no further.
+const LEGACY_RECEIPTS_THROUGH = "legacy-receipts-through";
 // Titles default to the first message, so a tombstone cannot keep the real one.
 export const DELETED_THREAD_TITLE = "Deleted thread";
 
@@ -90,6 +95,9 @@ export const layer: Layer.Layer<ProjectionMaintenanceV2, never, SqlClient.SqlCli
   ProjectionMaintenanceV2,
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
+    const orchestrationEventStore = yield* Effect.serviceOption(
+      OrchestrationEventStore.OrchestrationEventStore,
+    );
 
     const writeMetadata = (name: string, sequence: number, at: DateTime.Utc) => sql`
       INSERT INTO orchestration_v2_projection_metadata (
@@ -227,6 +235,7 @@ export const layer: Layer.Layer<ProjectionMaintenanceV2, never, SqlClient.SqlCli
     ) {
       let deletedEventCount = 0;
       let deletedReceiptCount = 0;
+      let legacyReceiptsThrough = 0;
       for (let cursor = 0; ;) {
         const rows = yield* sql<{ readonly sequence: number; readonly imported: number }>`
           SELECT
@@ -259,11 +268,13 @@ export const layer: Layer.Layer<ProjectionMaintenanceV2, never, SqlClient.SqlCli
         const rows = yield* sql<{
           readonly row_id: number;
           readonly command_id: string;
+          readonly legacy: number;
           readonly imported: number;
         }>`
           SELECT
             receipt.rowid AS row_id,
             receipt.command_id,
+            receipt.command_type = 'legacy' AND receipt.aggregate_kind = 'thread' AS legacy,
             receipt.command_type = 'legacy' AND receipt.aggregate_kind = 'thread' AND EXISTS (
               SELECT 1 FROM orchestration_v2_legacy_imports AS legacy_import
               WHERE legacy_import.thread_id = receipt.aggregate_id
@@ -275,6 +286,9 @@ export const layer: Layer.Layer<ProjectionMaintenanceV2, never, SqlClient.SqlCli
           LIMIT ${PAGE_SIZE}
         `.pipe(NodeSqliteClient.readOnly);
         const obsolete = rows.filter((row) => row.imported === 1).map((row) => row.command_id);
+        for (const row of rows) {
+          if (row.legacy === 1 && row.imported === 0) legacyReceiptsThrough = row.row_id;
+        }
         yield* Effect.yieldNow;
         if (obsolete.length > 0) {
           yield* sql`DELETE FROM orchestration_command_receipts WHERE command_id IN ${sql.in(obsolete)}`;
@@ -285,7 +299,7 @@ export const layer: Layer.Layer<ProjectionMaintenanceV2, never, SqlClient.SqlCli
         if (rows.length < PAGE_SIZE) break;
         cursor = rows.at(-1)?.row_id ?? cursor;
       }
-      return { deletedEventCount, deletedReceiptCount };
+      return { deletedEventCount, deletedReceiptCount, legacyReceiptsThrough };
     });
 
     // A run fork shows its source's history without copying it, through any chain of forks, and a
@@ -413,6 +427,12 @@ export const layer: Layer.Layer<ProjectionMaintenanceV2, never, SqlClient.SqlCli
         }
       });
       for (const { thread_id: threadId } of threads) {
+        // A re-import restores a deleted thread in one transaction, and each statement here
+        // commits on its own, so each checks again that the thread is still deleted.
+        const stillDeleted = sql`EXISTS (
+          SELECT 1 FROM orchestration_v2_projection_threads
+          WHERE thread_id = ${threadId} AND deleted_at IS NOT NULL
+        )`;
         const tombstone = sql`(
           SELECT json_remove(json_set(payload_json, '$.title', ${DELETED_THREAD_TITLE}), '$.guestShare')
           FROM orchestration_v2_projection_threads WHERE thread_id = ${threadId}
@@ -427,6 +447,7 @@ export const layer: Layer.Layer<ProjectionMaintenanceV2, never, SqlClient.SqlCli
             AND aggregate_kind = 'thread'
             AND stream_id = ${threadId}
             AND event_type IN ('thread.created', 'thread.deleted')
+            AND ${stillDeleted}
         `;
         // The head row only holds the stream's position, so any other head becomes the tombstone.
         // First, so the head never borrows a prompt from an anchor already deleted below.
@@ -443,6 +464,7 @@ export const layer: Layer.Layer<ProjectionMaintenanceV2, never, SqlClient.SqlCli
             AND NOT (
               event_type = 'run.updated' AND json_extract(payload_json, '$.status') = 'running'
             )
+            AND ${stillDeleted}
         `;
         for (const table of DELETED_THREAD_CONTENT_TABLES) {
           yield* drain(sql`
@@ -450,6 +472,7 @@ export const layer: Layer.Layer<ProjectionMaintenanceV2, never, SqlClient.SqlCli
             WHERE rowid IN (
               SELECT rowid FROM ${sql(table)} WHERE thread_id = ${threadId} LIMIT ${PURGE_BATCH_SIZE}
             )
+              AND ${stillDeleted}
             RETURNING 1 AS purged
           `);
         }
@@ -476,6 +499,7 @@ export const layer: Layer.Layer<ProjectionMaintenanceV2, never, SqlClient.SqlCli
             ORDER BY sequence DESC
             LIMIT ${PURGE_BATCH_SIZE}
           )
+            AND ${stillDeleted}
           RETURNING 1 AS purged
         `);
         // Settled requests can hold answers, feedback, and titles. A failed one stays as the
@@ -483,6 +507,7 @@ export const layer: Layer.Layer<ProjectionMaintenanceV2, never, SqlClient.SqlCli
         yield* sql`
           DELETE FROM orchestration_v2_effect_outbox
           WHERE thread_id = ${threadId} AND status IN ('succeeded', 'cancelled')
+            AND ${stillDeleted}
         `;
         yield* sql`
           UPDATE orchestration_v2_effect_outbox
@@ -492,22 +517,23 @@ export const layer: Layer.Layer<ProjectionMaintenanceV2, never, SqlClient.SqlCli
             ELSE json_remove(payload_json, '$.feedback', '$.answers')
           END,
             last_error = NULL
-          WHERE thread_id = ${threadId} AND status = 'failed'
+          WHERE thread_id = ${threadId} AND status = 'failed' AND ${stillDeleted}
         `;
         // Its v1 events then go with the imported-history prune, and no import refills it.
         yield* sql`
           UPDATE orchestration_v2_legacy_imports
           SET transcript_imported_at = ${now}
-          WHERE thread_id = ${threadId} AND transcript_imported_at IS NULL
+          WHERE thread_id = ${threadId} AND transcript_imported_at IS NULL AND ${stillDeleted}
         `;
         // Last, because the new title is what marks the purge as done.
         yield* sql`
-          UPDATE projection_threads SET title = ${DELETED_THREAD_TITLE} WHERE thread_id = ${threadId}
+          UPDATE projection_threads SET title = ${DELETED_THREAD_TITLE}
+          WHERE thread_id = ${threadId} AND ${stillDeleted}
         `;
         yield* sql`
           UPDATE orchestration_v2_projection_threads
           SET title = ${DELETED_THREAD_TITLE}, payload_json = ${tombstone}
-          WHERE thread_id = ${threadId}
+          WHERE thread_id = ${threadId} AND deleted_at IS NOT NULL
         `;
       }
       return purged;
@@ -530,7 +556,8 @@ export const layer: Layer.Layer<ProjectionMaintenanceV2, never, SqlClient.SqlCli
           SELECT projection_name, last_sequence, updated_at
           FROM orchestration_v2_projection_metadata
           WHERE projection_name IN (
-            'thread-projections', ${EVENT_LOG_PRUNE_MARK}, ${EVENT_LOG_PRUNED_THROUGH}
+            'thread-projections', ${EVENT_LOG_PRUNE_MARK}, ${EVENT_LOG_PRUNED_THROUGH},
+            ${LEGACY_RECEIPTS_THROUGH}
           )
         `.pipe(NodeSqliteClient.readOnly);
         const read = (name: string) => metadata.find((row) => row.projection_name === name);
@@ -555,6 +582,9 @@ export const layer: Layer.Layer<ProjectionMaintenanceV2, never, SqlClient.SqlCli
           if (throughSequence > prunedThrough) {
             // Publish the boundary first so resuming clients take a snapshot, never a partial replay.
             yield* writeMetadata(EVENT_LOG_PRUNED_THROUGH, throughSequence, now);
+            if (Option.isSome(orchestrationEventStore)) {
+              yield* orchestrationEventStore.value.invalidatePrunedThrough;
+            }
           }
           deletedEventCount += yield* pruneEvents(throughSequence, head, betweenPages);
         }
@@ -564,12 +594,17 @@ export const layer: Layer.Layer<ProjectionMaintenanceV2, never, SqlClient.SqlCli
         // It runs first so the legacy prune below takes the v1 events of threads it marks.
         const purgedRowCount = yield* purgeThreads(undefined, betweenPages);
 
+        const receiptRowId = bounds[0]?.receipt_row_id ?? 0;
+        const legacyReceiptsThrough = read(LEGACY_RECEIPTS_THROUGH)?.last_sequence;
         const legacy = yield* pruneImportedLegacyHistory(
           head,
-          bounds[0]?.receipt_row_id ?? 0,
+          Math.min(receiptRowId, legacyReceiptsThrough ?? receiptRowId),
           betweenPages,
         );
         deletedEventCount += legacy.deletedEventCount;
+        if (legacy.legacyReceiptsThrough !== legacyReceiptsThrough) {
+          yield* writeMetadata(LEGACY_RECEIPTS_THROUGH, legacy.legacyReceiptsThrough, now);
+        }
 
         const freelistRows = yield* sql<{ readonly freelist_count: number }>`PRAGMA freelist_count`;
         const pageSizeRows = yield* sql<{ readonly page_size: number }>`PRAGMA page_size`;

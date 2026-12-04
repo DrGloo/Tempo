@@ -21,8 +21,10 @@ import {
   ProviderInstanceId,
   ProviderSessionId,
   ProviderThreadId,
+  ProviderTurnId,
   RunAttemptId,
   RunId,
+  RuntimeRequestId,
   ThreadId,
   TurnItemId,
 } from "@drgloo/contracts";
@@ -40,6 +42,7 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
@@ -103,7 +106,10 @@ const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
 const layerDatabase = SqlitePersistence.layerMemory;
 const layerEventStoreProvided = EventStore.layer.pipe(Layer.provideMerge(layerDatabase));
-const layerProjectionStoreProvided = ProjectionStore.layer.pipe(Layer.provideMerge(layerDatabase));
+const layerProjectionStoreProvided = ProjectionStore.layer.pipe(
+  Layer.provide(NodeCrypto.layerDigest),
+  Layer.provideMerge(layerDatabase),
+);
 const layerStoresProvided = Layer.mergeAll(
   layerDatabase,
   layerEventStoreProvided,
@@ -234,6 +240,39 @@ it.effect("discovers on the reader worker and deletes on the writer", () =>
       assert(workerStatements.some(({ readOnly, sql }) => readOnly && /\bSELECT\b/.test(sql)));
       assert(writer.some(({ sql }) => sql.includes("DELETE FROM orchestration_events")));
       assert(writer.some(({ sql }) => sql.includes("DELETE FROM orchestration_command_receipts")));
+    }).pipe(
+      Effect.provide(
+        ProjectionMaintenance.layer.pipe(
+          Layer.provideMerge(SqlitePersistence.layerFromPath(filename)),
+        ),
+      ),
+    );
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("does not reread receipts an earlier pass found nothing to prune in", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const filename = path.join(yield* fs.makeTempDirectoryScoped(), "fixture.sqlite");
+    yield* Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`WITH RECURSIVE receipts(n) AS (
+        SELECT 1 UNION ALL SELECT n + 1 FROM receipts WHERE n < 120
+      ) INSERT INTO orchestration_command_receipts (
+        command_id, aggregate_kind, aggregate_id, accepted_at, result_sequence, status, command_type
+      ) SELECT 'command-' || n, 'thread', 'thread', '2026-10-17', 0, 'accepted', 'thread.turn.start'
+        FROM receipts`;
+      yield* sql`SELECT 1`.pipe(NodeSqliteClient.readOnly);
+      const maintenance = yield* ProjectionMaintenance.ProjectionMaintenanceV2;
+      yield* maintenance.pruneEventStore();
+      workerStatements.length = 0;
+      yield* maintenance.pruneEventStore();
+      const receiptPages = workerStatements.filter(
+        ({ readOnly, sql }) =>
+          readOnly && sql.includes("FROM orchestration_command_receipts AS receipt"),
+      );
+      assert.isAtMost(receiptPages.length, 1);
     }).pipe(
       Effect.provide(
         ProjectionMaintenance.layer.pipe(
@@ -414,9 +453,10 @@ it.effect(
         published.map((stored) => stored.event.id),
         ["batch-first", "batch-second"],
       );
+      // The second streaming snapshot of the message replaces the first in the log.
       assert.deepEqual(
         yield* store.read({ afterSequence: highWater }).pipe(Stream.runCollect),
-        published,
+        published.slice(1),
       );
     }).pipe(Effect.provide(Layer.fresh(layerTest))),
 );
@@ -902,6 +942,7 @@ it.effect.each([false, true])("groups shutdown commits with rollback=%s", (fail)
           runRecoveryOnce: Effect.succeed(false),
           runOnce: () => Effect.succeed(false),
           nextClaimableAt: () => Effect.succeedNone,
+          awaitAnyWork: Effect.void,
           drain: () => Effect.succeed(0),
         }),
       ),
@@ -1584,6 +1625,20 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
         remainingReceipts.map((row) => row.command_id),
         ["command:foundation-compact:pending"],
       );
+
+      // A later pass still reaches a kept legacy receipt once its thread is imported.
+      yield* sql`
+        INSERT INTO orchestration_command_receipts (
+          command_id, aggregate_kind, aggregate_id, accepted_at, result_sequence, status, command_type
+        )
+        VALUES ('command:foundation-compact:ordinary', 'thread', ${threadId}, ${nowIso}, 1, 'accepted', 'thread.turn.start')
+      `;
+      yield* sql`
+        UPDATE orchestration_v2_legacy_imports SET transcript_imported_at = ${nowIso}
+        WHERE thread_id = ${pendingV1ThreadId}
+      `;
+      const afterImport = yield* maintenance.pruneEventStore();
+      assert.equal(afterImport.deletedReceiptCount, 1);
 
       assert.deepEqual(yield* projections.getThreadProjection(threadId), beforeCompaction);
     }),
@@ -2868,6 +2923,249 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
     }),
   );
 
+  it.effect("claims one capture per cwd, the user's thread ahead of delegated ones", () => {
+    const commandId = CommandId.make("command:foundation-capture-cwd");
+    const parentThreadId = ThreadId.make("thread:foundation-capture-cwd:parent");
+    const childThreadIds = [1, 2].map((index) =>
+      ThreadId.make(`thread:foundation-capture-cwd:child-${index}`),
+    );
+    const otherThreadId = ThreadId.make("thread:foundation-capture-cwd:other");
+    const threadIds = [parentThreadId, ...childThreadIds, otherThreadId];
+    const capture = (id: string, threadId: ThreadId) => ({
+      id,
+      commandId,
+      threadId,
+      request: {
+        type: "checkpoint.capture" as const,
+        runId: RunId.make(`run:${id}`),
+        scopeId: CheckpointScopeId.make(`scope:${id}`),
+      },
+    });
+    const parentCaptureId = "effect:foundation-capture-cwd:a-parent-capture";
+    const childCaptureIds = [1, 2].map((index) => `effect:foundation-capture-cwd:b-child-${index}`);
+    const otherCaptureId = "effect:foundation-capture-cwd:c-other-cwd";
+    const turnStartId = "effect:foundation-capture-cwd:z-turn-start";
+    const parentNextCaptureId = "effect:foundation-capture-cwd:z-parent-next-capture";
+    const scopes = [
+      { id: parentCaptureId, threadId: parentThreadId, cwd: "/repo-a" },
+      ...childCaptureIds.map((id, index) => ({
+        id,
+        threadId: childThreadIds[index]!,
+        cwd: "/repo-a",
+      })),
+      { id: otherCaptureId, threadId: otherThreadId, cwd: "/repo-b" },
+      { id: parentNextCaptureId, threadId: parentThreadId, cwd: "/repo-a" },
+    ];
+    return Effect.gen(function* () {
+      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const sql = yield* SqlClient.SqlClient;
+      yield* Effect.forEach(
+        scopes,
+        ({ id, threadId, cwd }) => sql`
+          INSERT INTO orchestration_v2_projection_checkpoint_scopes (
+            scope_id, thread_id, node_id, kind, ordinal_within_parent,
+            advances_app_run_count, created_at, payload_json
+          )
+          VALUES (
+            ${`scope:${id}`}, ${threadId}, 'node', 'root', 0, 1, '2026-01-01T00:00:00.000Z',
+            ${JSON.stringify({ cwd })}
+          )
+        `,
+        { discard: true },
+      );
+      yield* Effect.forEach(
+        childThreadIds,
+        (threadId) => sql`
+          INSERT INTO orchestration_v2_projection_threads (
+            thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
+            created_at, updated_at, payload_json
+          )
+          VALUES (
+            ${threadId}, 'project', 'child', 'pi', 'full-access', 'default',
+            '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z',
+            ${JSON.stringify({ lineage: { relationshipToParent: "subagent" } })}
+          )
+        `,
+        { discard: true },
+      );
+      yield* outbox.enqueue(
+        scopes
+          .filter(({ id }) => id !== parentNextCaptureId)
+          .map(({ id, threadId }) => capture(id, threadId)),
+      );
+      yield* TestClock.adjust("1 second");
+      yield* outbox.enqueue([
+        {
+          id: turnStartId,
+          commandId,
+          threadId: parentThreadId,
+          request: {
+            type: "provider-turn.start",
+            runId: RunId.make("run:foundation-capture-cwd:replacement"),
+          },
+        },
+      ]);
+      const claim = () =>
+        outbox
+          .claimNext({ workerId: "cwd-worker" })
+          .pipe(Effect.map((effect) => Option.getOrUndefined(effect)?.id));
+
+      assert.equal(yield* claim(), parentCaptureId);
+      assert.equal(yield* claim(), otherCaptureId, "a capture in another cwd must still run");
+      assert.isUndefined(
+        yield* claim(),
+        "same-cwd captures wait for the running one; the turn start waits for its thread",
+      );
+
+      yield* outbox.succeed({ effectId: parentCaptureId, workerId: "cwd-worker" });
+      assert.equal(
+        yield* claim(),
+        turnStartId,
+        "queued same-cwd checkpoint captures took the worker a claimable turn start needed",
+      );
+      assert.equal(yield* claim(), childCaptureIds[0]);
+
+      yield* outbox.succeed({ effectId: turnStartId, workerId: "cwd-worker" });
+      yield* outbox.enqueue([capture(parentNextCaptureId, parentThreadId)]);
+      yield* outbox.succeed({ effectId: childCaptureIds[0]!, workerId: "cwd-worker" });
+      assert.equal(
+        yield* claim(),
+        parentNextCaptureId,
+        "the user's thread finalized behind a delegated tree's capture backlog",
+      );
+    }).pipe(
+      Effect.ensuring(
+        Effect.gen(function* () {
+          const outbox = yield* EffectOutbox.EffectOutboxV2;
+          const sql = yield* SqlClient.SqlClient;
+          yield* Effect.forEach(
+            threadIds,
+            (threadId) =>
+              outbox.cancelUnsettled({
+                threadId,
+                effectTypes: ["checkpoint.capture", "provider-turn.start"],
+                reason: "Test cleanup.",
+              }),
+            { discard: true },
+          );
+          yield* sql`
+            DELETE FROM orchestration_v2_projection_threads
+            WHERE thread_id IN ${sql.in(childThreadIds)}
+          `;
+          yield* sql`
+            DELETE FROM orchestration_v2_projection_checkpoint_scopes
+            WHERE scope_id IN ${sql.in(scopes.map(({ id }) => `scope:${id}`))}
+          `;
+        }).pipe(Effect.orDie),
+      ),
+    );
+  });
+  it.effect(
+    "claims a runtime request answer while the same thread's provider turn start runs",
+    () =>
+      Effect.gen(function* () {
+        const outbox = yield* EffectOutbox.EffectOutboxV2;
+        const commandId = CommandId.make("command:foundation-respond-during-start");
+        const threadId = ThreadId.make("thread:foundation-respond-during-start");
+        const startEffectId = "effect:foundation-respond-during-start:a-start";
+        const respondEffectId = "effect:foundation-respond-during-start:b-respond";
+        const nextStartEffectId = "effect:foundation-respond-during-start:c-start";
+        yield* outbox.enqueue([
+          {
+            id: startEffectId,
+            commandId,
+            threadId,
+            request: {
+              type: "provider-turn.start",
+              runId: RunId.make("run:foundation-respond-during-start:a"),
+            },
+          },
+          {
+            id: respondEffectId,
+            commandId,
+            threadId,
+            request: {
+              type: "runtime-request.respond",
+              providerSessionId: ProviderSessionId.make("session:foundation-respond-during-start"),
+              requestId: RuntimeRequestId.make("request:foundation-respond-during-start"),
+              decision: "accept",
+            },
+          },
+          {
+            id: nextStartEffectId,
+            commandId,
+            threadId,
+            request: {
+              type: "provider-turn.start",
+              runId: RunId.make("run:foundation-respond-during-start:b"),
+            },
+          },
+        ]);
+
+        const start = yield* outbox.claimNext({ workerId: "start-worker" });
+        assert.isTrue(Option.isSome(start));
+        if (Option.isNone(start)) return;
+        assert.equal(start.value.id, startEffectId);
+
+        // The running start may be blocked on this answer (Pi withholds switch_session until a
+        // session_start confirm is answered), so the answer must not queue behind it.
+        const respond = yield* outbox.claimNext({ workerId: "respond-worker" });
+        assert.equal(
+          Option.getOrUndefined(respond)?.id,
+          respondEffectId,
+          "runtime-request.respond stays pending behind the running provider-turn.start",
+        );
+        yield* outbox.succeed({ effectId: respondEffectId, workerId: "respond-worker" });
+        assert.isTrue(Option.isNone(yield* outbox.claimNext({ workerId: "blocked-worker" })));
+
+        yield* outbox.succeed({ effectId: startEffectId, workerId: "start-worker" });
+        const nextStart = yield* outbox.claimNext({ workerId: "start-worker" });
+        assert.equal(Option.getOrUndefined(nextStart)?.id, nextStartEffectId);
+        yield* outbox.succeed({ effectId: nextStartEffectId, workerId: "start-worker" });
+
+        const interruptEffectId = "effect:foundation-respond-during-start:d-interrupt";
+        const laterRespondEffectId = "effect:foundation-respond-during-start:e-respond";
+        yield* outbox.enqueue([
+          {
+            id: interruptEffectId,
+            commandId,
+            threadId,
+            request: {
+              type: "provider-turn.interrupt",
+              providerSessionId: ProviderSessionId.make("session:foundation-respond-during-start"),
+              providerThreadId: ProviderThreadId.make("provider-thread:foundation-respond"),
+              providerTurnId: ProviderTurnId.make("provider-turn:foundation-respond"),
+            },
+          },
+          {
+            id: laterRespondEffectId,
+            commandId,
+            threadId,
+            request: {
+              type: "runtime-request.respond",
+              providerSessionId: ProviderSessionId.make("session:foundation-respond-during-start"),
+              requestId: RuntimeRequestId.make("request:foundation-respond-during-start:later"),
+              decision: "accept",
+            },
+          },
+        ]);
+        const interrupt = yield* outbox.claimNext({ workerId: "interrupt-worker" });
+        assert.equal(Option.getOrUndefined(interrupt)?.id, interruptEffectId);
+        const respondFilter = { effectType: "runtime-request.respond" } as const;
+        assert.isTrue(
+          Option.isNone(yield* outbox.claimNext({ workerId: "respond-worker", ...respondFilter })),
+          "runtime-request.respond passed a running provider-turn.interrupt",
+        );
+        assert.isTrue(Option.isNone(yield* outbox.nextClaimableAt(respondFilter)));
+        yield* outbox.succeed({ effectId: interruptEffectId, workerId: "interrupt-worker" });
+        const laterRespond = yield* outbox.claimNext({
+          workerId: "respond-worker",
+          ...respondFilter,
+        });
+        assert.equal(Option.getOrUndefined(laterRespond)?.id, laterRespondEffectId);
+      }),
+  );
+
   it.effect("ignores deadlines blocked by a running effect on the same thread", () =>
     Effect.gen(function* () {
       const outbox = yield* EffectOutbox.EffectOutboxV2;
@@ -3311,6 +3609,99 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
     }),
   );
 
+  it.effect("delivers a runtime request answer while turn starts occupy every worker", () =>
+    Effect.gen(function* () {
+      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const commandId = CommandId.make("command:foundation-reserved-respond");
+      const threadA = ThreadId.make("thread:foundation-reserved-respond:a");
+      const threadB = ThreadId.make("thread:foundation-reserved-respond:b");
+      const startA = "effect:foundation-reserved-respond:a-start";
+      const startB = "effect:foundation-reserved-respond:b-start";
+      const respondA = "effect:foundation-reserved-respond:a-respond";
+      const startedA = yield* Deferred.make<void>();
+      const startedB = yield* Deferred.make<void>();
+      const answeredA = yield* Deferred.make<void>();
+      const releaseB = yield* Deferred.make<void>();
+      const layerExecutor = Layer.succeed(
+        EffectWorker.OrchestrationEffectExecutorV2,
+        EffectWorker.OrchestrationEffectExecutorV2.of({
+          execute: (effect) => {
+            switch (effect.id) {
+              case startA:
+                return Deferred.succeed(startedA, undefined).pipe(
+                  Effect.andThen(Deferred.await(answeredA)),
+                );
+              case startB:
+                return Deferred.succeed(startedB, undefined).pipe(
+                  Effect.andThen(Deferred.await(releaseB)),
+                );
+              case respondA:
+                return Deferred.succeed(answeredA, undefined).pipe(Effect.asVoid);
+              default:
+                return Effect.die(`Unexpected effect ${effect.id}`);
+            }
+          },
+        }),
+      );
+      const layerWorker = EffectWorker.layerWithOptions({
+        workerId: "reserved-respond-worker",
+      }).pipe(
+        Layer.provide(
+          Layer.merge(Layer.succeed(EffectOutbox.EffectOutboxV2, outbox), layerExecutor),
+        ),
+      );
+
+      yield* Effect.gen(function* () {
+        yield* EffectWorker.runDaemonWithOptions({ concurrency: 2 }).pipe(Effect.forkScoped);
+        yield* outbox.enqueue([
+          {
+            id: startA,
+            commandId,
+            threadId: threadA,
+            request: {
+              type: "provider-turn.start",
+              runId: RunId.make("run:foundation-reserved-respond:a"),
+            },
+          },
+          {
+            id: startB,
+            commandId,
+            threadId: threadB,
+            request: {
+              type: "provider-turn.start",
+              runId: RunId.make("run:foundation-reserved-respond:b"),
+            },
+          },
+        ]);
+        yield* outbox.notifyAvailable(2);
+        yield* Effect.all([Deferred.await(startedA), Deferred.await(startedB)]);
+
+        // Both ordinary workers now wait inside turn starts; only the reserved lane can answer.
+        yield* outbox.enqueue([
+          {
+            id: respondA,
+            commandId,
+            threadId: threadA,
+            request: {
+              type: "runtime-request.respond",
+              providerSessionId: ProviderSessionId.make("session:foundation-reserved-respond"),
+              requestId: RuntimeRequestId.make("request:foundation-reserved-respond"),
+              decision: "accept",
+            },
+          },
+        ]);
+        yield* outbox.notifyAvailable(1);
+        yield* outbox.awaitSettled(startA);
+        yield* Deferred.succeed(releaseB, undefined);
+        yield* outbox.awaitSettled(startB);
+        yield* outbox.awaitSettled(respondA);
+        const effects = yield* outbox.listByCommandId(commandId);
+        assert.equal(effects.length, 3);
+        assert.isTrue(effects.every((effect) => effect.status === "succeeded"));
+      }).pipe(Effect.provide(layerWorker), Effect.scoped);
+    }).pipe(Effect.provide(Layer.fresh(layerEffectOutboxProvided))),
+  );
+
   it.effect("starts a provider turn while slow title generations are running", () =>
     Effect.gen(function* () {
       const outbox = yield* EffectOutbox.EffectOutboxV2;
@@ -3410,6 +3801,81 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
       const second = yield* outbox.claimNext({ workerId: "title-cap-worker", ...cap });
       assert.strictEqual(Option.getOrUndefined(second)?.id, title("second").id);
       yield* outbox.succeed({ effectId: title("second").id, workerId: "title-cap-worker" });
+    }),
+  );
+
+  it.effect("holds restart continuations while resumed runs are starting", () =>
+    Effect.gen(function* () {
+      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const sql = yield* SqlClient.SqlClient;
+      const cap = { maxActiveRestartContinuations: 1 };
+      const workerId = "continuation-cap-worker";
+      const threadOf = (name: string) =>
+        ThreadId.make(`thread:foundation-continuation-cap:${name}`);
+      const effect = (
+        name: string,
+        thread: string,
+        request: EffectOutbox.OrchestrationEffectRequestV2,
+      ) => ({
+        id: `effect:foundation-continuation-cap:${name}`,
+        commandId: CommandId.make(`command:foundation-continuation-cap:${name}`),
+        threadId: threadOf(thread),
+        request,
+      });
+      const sourceRunOf = (thread: string) =>
+        RunId.make(`run:foundation-continuation-cap:${thread}`);
+      const resumedRunOf = (thread: string) =>
+        RunId.make(`run:foundation-continuation-cap:${thread}-resumed`);
+      const resume = (thread: string) =>
+        effect(`${thread}-continue`, thread, {
+          type: "provider-runtime.continue",
+          sourceRunId: sourceRunOf(thread),
+        });
+      const insertResumedRun = (thread: string) => sql`
+        INSERT INTO orchestration_v2_projection_runs
+          (run_id, thread_id, ordinal, provider, status, requested_at, payload_json)
+        VALUES (${resumedRunOf(thread)}, ${threadOf(thread)}, 2, 'codex', 'starting',
+          '2026-01-01T00:00:00.000Z',
+          ${JSON.stringify({ restartContinuationOfRunId: sourceRunOf(thread) })})
+      `;
+      const cleanup = effect("b-cleanup", "b", { type: "terminal.cleanup" });
+      const start = effect("a-start", "a", {
+        type: "provider-turn.start",
+        runId: resumedRunOf("a"),
+      });
+      const claimId = Effect.map(
+        outbox.claimNext({ workerId, ...cap }),
+        (claimed) => Option.getOrUndefined(claimed)?.id,
+      );
+      yield* outbox.enqueue([resume("a"), resume("b"), resume("c"), cleanup]);
+
+      assert.strictEqual(yield* claimId, resume("a").id);
+      // The held continuation does not hold up newer work on its own thread.
+      assert.strictEqual(yield* claimId, cleanup.id);
+      assert.isUndefined(yield* claimId);
+      assert.isTrue(Option.isNone(yield* outbox.nextClaimableAt(cap)));
+      yield* outbox.succeed({ effectId: cleanup.id, workerId });
+
+      yield* insertResumedRun("a");
+      yield* outbox.enqueue([start]);
+      yield* outbox.succeed({ effectId: resume("a").id, workerId });
+      assert.strictEqual(yield* claimId, start.id);
+      assert.isUndefined(yield* claimId);
+      // The run is 'running' before the provider accepts the turn, so its start still holds the slot.
+      yield* sql`UPDATE orchestration_v2_projection_runs SET status = 'running' WHERE run_id = ${resumedRunOf("a")}`;
+      assert.isUndefined(yield* claimId);
+      yield* outbox.succeed({ effectId: start.id, workerId });
+
+      // A resumed run that is working no longer holds a slot, however long it runs.
+      assert.strictEqual(yield* claimId, resume("b").id);
+      yield* insertResumedRun("b");
+      yield* outbox.succeed({ effectId: resume("b").id, workerId });
+      assert.isUndefined(yield* claimId);
+
+      // A resumed run stuck starting gives up its slot after a bounded wait.
+      yield* TestClock.adjust(Duration.minutes(3));
+      assert.strictEqual(yield* claimId, resume("c").id);
+      yield* outbox.succeed({ effectId: resume("c").id, workerId });
     }),
   );
 
@@ -3956,6 +4422,7 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
             runRecoveryOnce: Effect.succeed(false),
             runOnce: () => Effect.succeed(false),
             nextClaimableAt: () => Effect.succeedNone,
+            awaitAnyWork: Effect.void,
             drain: () => Effect.succeed(0),
           }),
         ),
@@ -4173,6 +4640,7 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
             runRecoveryOnce: Effect.succeed(false),
             runOnce: () => Effect.succeed(false),
             nextClaimableAt: () => Effect.succeedNone,
+            awaitAnyWork: Effect.void,
             drain: () => Effect.succeed(0),
           }),
         ),
@@ -4556,7 +5024,10 @@ it.effect("routes projection node lookups to the reader connection", () =>
     const path = yield* Path.Path;
     const directory = yield* fs.makeTempDirectoryScoped({ prefix: "projection-reader-" });
     const database = SqlitePersistence.layerFromPath(path.join(directory, "statev2.sqlite"));
-    const projectionLayer = ProjectionStore.layer.pipe(Layer.provideMerge(database));
+    const projectionLayer = ProjectionStore.layer.pipe(
+      Layer.provide(NodeCrypto.layerDigest),
+      Layer.provideMerge(database),
+    );
     yield* Effect.gen(function* () {
       const projections = yield* ProjectionStore.ProjectionStoreV2;
       const now = yield* DateTime.now;
@@ -4607,7 +5078,10 @@ it.effect("loads a shell snapshot while the writer connection is occupied", () =
     const path = yield* Path.Path;
     const directory = yield* fs.makeTempDirectoryScoped({ prefix: "shell-reader-" });
     const database = SqlitePersistence.layerFromPath(path.join(directory, "statev2.sqlite"));
-    const projectionLayer = ProjectionStore.layer.pipe(Layer.provideMerge(database));
+    const projectionLayer = ProjectionStore.layer.pipe(
+      Layer.provide(NodeCrypto.layerDigest),
+      Layer.provideMerge(database),
+    );
     yield* Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       const projections = yield* ProjectionStore.ProjectionStoreV2;

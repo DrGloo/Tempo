@@ -10,6 +10,7 @@ import {
 import {
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
+  trimAsciiWhitespace,
   type ContextMenuItem,
   type EnvironmentId,
   type VcsRef,
@@ -75,6 +76,7 @@ import {
 import { ComboboxItem, ComboboxTrigger } from "./ui/combobox";
 import { ComposerControl } from "./chat/ComposerControl";
 import { MiddleTruncate } from "./ui/middle-truncate";
+import { closeOpenPopups } from "./ui/open-popups";
 import { BranchPicker, BranchPickerRefItem } from "./BranchPicker";
 import { stackedThreadToast, toastManager } from "./ui/toast";
 
@@ -101,6 +103,9 @@ interface BranchToolbarBranchSelectorProps {
 }
 
 const WORKTREE_CHANGE_BLOCKED_MESSAGE = msg("Stop the current turn to switch worktrees.");
+
+// Both branch pickers for a draft share the latest selection.
+const latestDraftPicks = new Map<DraftId, { token: symbol; stop: () => void }>();
 
 // Picker checkouts by environment and checkout: null while in flight, then the branch it landed
 // on. Shared because a draft thread mounts two selectors on one checkout, and the switch's own
@@ -130,7 +135,6 @@ export function BranchToolbarBranchSelector({
   const composerFloatingLayerProps = useComposerMenuProps();
   const canWriteSourceControl = useEnvironmentScope(environmentId, AuthSourceControlWriteScope);
   const canOperateThread = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
-  const stopThreadSession = useAtomCommand(threadEnvironment.stopSession, "thread session stop");
   const updateThreadMetadata = useAtomCommand(
     threadEnvironment.updateMetadata,
     "thread metadata update",
@@ -218,12 +222,6 @@ export function BranchToolbarBranchSelector({
       );
       return false;
     }
-    if (latest.runtime && worktreePath !== latest.worktreePath) {
-      void stopThreadSession({
-        environmentId,
-        input: { threadId: activeThreadId },
-      });
-    }
     if (hasServerThread) {
       void (automatic ? updateEmptyThreadMetadata : updateThreadMetadata)({
         environmentId,
@@ -273,7 +271,7 @@ export function BranchToolbarBranchSelector({
       : vcsEnvironment.status({ environmentId, input: { cwd: activeProjectCwd } }),
   );
   const activeProjectCheckoutRoot = projectStatusQuery.data?.workingTree.rootPath;
-  const trimmedBranchQuery = branchQuery.trim();
+  const trimmedBranchQuery = trimAsciiWhitespace(branchQuery);
   const branchRefState = usePaginatedBranches(
     {
       environmentId,
@@ -336,8 +334,9 @@ export function BranchToolbarBranchSelector({
     branchRefState.data?.nextCursor !== null && branchRefState.data?.nextCursor !== undefined;
   const isFetchingNextPage = branchRefState.isFetchingNextPage;
   const isInitialBranchesLoadPending = branchRefState.isPending && branchRefState.data === null;
-  const currentGitBranch =
-    branchStatusQuery.data?.refName ?? refs.find((refName) => refName.current)?.name ?? null;
+  const currentGitBranch = branchStatusQuery.data?.isRepo
+    ? branchStatusQuery.data.refName
+    : refs.find((refName) => refName.current)?.name;
   const sourceControlPresentation = getSourceControlPresentation(
     branchStatusQuery.data?.sourceControlProvider,
   );
@@ -386,7 +385,7 @@ export function BranchToolbarBranchSelector({
         : null;
   const [isBranchActionPending, startBranchActionTransition] = useTransition();
   const totalBranchCount = branchRefState.data?.totalCount ?? 0;
-  const branchStatusText = isInitialBranchesLoadPending
+  const branchStatusText = branchRefState.isLoadingFirstPage
     ? gt("Loading refs...")
     : isFetchingNextPage
       ? gt("Loading more refs...")
@@ -449,10 +448,40 @@ export function BranchToolbarBranchSelector({
     });
   };
 
+  const latestSelectionRef = useRef<symbol | null>(null);
+  const beginBranchPick = () => {
+    const token = Symbol();
+    latestSelectionRef.current = token;
+    if (hasServerThread) return () => latestSelectionRef.current === token;
+    const store = useComposerDraftStore.getState();
+    const target = draftId ?? threadRef;
+    const targetId = draftId ?? store.getDraftIdByRef(threadRef);
+    if (!targetId) return () => latestSelectionRef.current === token;
+    latestDraftPicks.get(targetId)?.stop();
+    // Watches the draft for the pick's own lifetime, not the selector's: closing Thread Details
+    // must not drop a checkout that lands later, but any workspace change in between must.
+    let previous = store.getDraftThread(target);
+    const stop = useComposerDraftStore.subscribe((state) => {
+      const current = state.getDraftThread(target);
+      if (
+        current?.environmentId !== previous?.environmentId ||
+        current?.projectId !== previous?.projectId ||
+        current?.envMode !== previous?.envMode ||
+        current?.worktreePath !== previous?.worktreePath ||
+        current?.promotedTo !== previous?.promotedTo
+      ) {
+        stop();
+        if (latestDraftPicks.get(targetId)?.token === token) latestDraftPicks.delete(targetId);
+      }
+      previous = current;
+    });
+    latestDraftPicks.set(targetId, { token, stop });
+    return () => latestDraftPicks.get(targetId)?.token === token;
+  };
+
   // The picker's list, and the server's coalesced ref listing, can predate a checkout an agent
   // ran itself. Only the claimed worktree's live HEAD confirms the claim; an unconfirmed one
   // falls back to a real checkout, which Git refuses if the branch is checked out elsewhere.
-  const latestSelectionIdRef = useRef(0);
   const readSelectedRef = async (worktreePath: string, listedRef: VcsRef): Promise<VcsRef> => {
     const result = await readRefs({
       environmentId,
@@ -463,25 +492,25 @@ export function BranchToolbarBranchSelector({
 
   const selectBranch = async (listedRef: VcsRef) => {
     if (!canUpdateThreadBranch || !branchCwd || !activeProjectCwd || isBranchActionPending) return;
-    const selectionId = ++latestSelectionIdRef.current;
+    const isCurrentPick = beginBranchPick();
 
     let latest = readLatestThreadState();
     if (isSelectingWorktreeBase) {
       if (latest.worktreePath) return;
       setThreadBranch(listedRef.name, null);
-      setIsBranchMenuOpen(false);
+      handleOpenChange(false);
       onComposerFocusRequest?.();
       return;
     }
 
-    setIsBranchMenuOpen(false);
+    handleOpenChange(false);
     onComposerFocusRequest?.();
 
     const refName = listedRef.worktreePath
       ? await readSelectedRef(listedRef.worktreePath, listedRef)
       : listedRef;
     // A later pick made while this one was confirming its worktree wins.
-    if (selectionId !== latestSelectionIdRef.current) return;
+    if (!isCurrentPick()) return;
     latest = readLatestThreadState();
     const selectionTarget = resolveBranchSelectionTarget({
       activeProjectCwd,
@@ -530,15 +559,17 @@ export function BranchToolbarBranchSelector({
         pickerCheckouts.set(checkoutKey, nextBranchName);
         const movesCheckout = selectionTarget.checkoutCwd !== branchCwd;
         let hold: BranchHold | null = null;
-        const applied = setThreadBranch(
-          nextBranchName,
-          selectionTarget.nextWorktreePath,
-          false,
-          // A failed move leaves the thread in its old checkout, which never had the new branch.
-          movesCheckout
-            ? () => setBranchHold((current) => (current === hold ? null : current))
-            : undefined,
-        );
+        const applied =
+          (hasServerThread || isCurrentPick()) &&
+          setThreadBranch(
+            nextBranchName,
+            selectionTarget.nextWorktreePath,
+            false,
+            // A failed move leaves the thread in its old checkout, which never had the new branch.
+            movesCheckout
+              ? () => setBranchHold((current) => (current === hold ? null : current))
+              : undefined,
+          );
         if (applied) {
           hold = {
             branch: nextBranchName,
@@ -579,9 +610,9 @@ export function BranchToolbarBranchSelector({
     if (!canChangeThreadBranch) return;
     const name = sanitizeNewRefName(rawName);
     if (!branchCwd || !name || isBranchActionPending) return;
-    latestSelectionIdRef.current++;
+    const isCurrentPick = beginBranchPick();
 
-    setIsBranchMenuOpen(false);
+    handleOpenChange(false);
     onComposerFocusRequest?.();
 
     runBranchAction(async () => {
@@ -600,7 +631,9 @@ export function BranchToolbarBranchSelector({
       if (createBranchResult._tag === "Success") {
         const nextBranchName = createBranchResult.value.refName;
         pickerCheckouts.set(checkoutKey, nextBranchName);
-        const applied = setThreadBranch(nextBranchName, activeWorktreePath);
+        const applied =
+          (hasServerThread || isCurrentPick()) &&
+          setThreadBranch(nextBranchName, activeWorktreePath);
         if (applied) {
           setBranchHold({
             branch: nextBranchName,
@@ -700,11 +733,12 @@ export function BranchToolbarBranchSelector({
     ref,
     () => ({
       open: () => {
-        if (isInitialBranchesLoadPending || isBranchActionPending) return;
+        if (isInitialBranchesLoadPending || isBranchActionPending || isBranchMenuOpen) return;
+        closeOpenPopups();
         handleOpenChange(true);
       },
     }),
-    [handleOpenChange, isBranchActionPending, isInitialBranchesLoadPending],
+    [handleOpenChange, isBranchActionPending, isBranchMenuOpen, isInitialBranchesLoadPending],
   );
 
   const triggerLabel = resolveBranchTriggerLabel(
@@ -725,6 +759,7 @@ export function BranchToolbarBranchSelector({
   const branchPr = resolveDisplayedThreadPr({
     threadBranch: branchPrBranch,
     gitStatus: branchStatusQuery.data,
+    pullRequests: serverThread?.pullRequests,
   });
   const {
     badge: prBadge,
@@ -742,9 +777,8 @@ export function BranchToolbarBranchSelector({
 
   function selectPickerItem(itemValue: string) {
     if (itemValue === checkoutPullRequestItemValue && prReference && onCheckoutPullRequestRequest) {
-      latestSelectionIdRef.current++;
+      beginBranchPick();
       handleOpenChange(false);
-      onComposerFocusRequest?.();
       onCheckoutPullRequestRequest(prReference);
     } else if (itemValue === createBranchItemValue) {
       createRef(trimmedBranchQuery);
@@ -839,6 +873,7 @@ export function BranchToolbarBranchSelector({
       isFetchingNextPage={isFetchingNextPage}
       onLoadNext={branchRefState.loadNext}
       statusText={branchStatusText}
+      isLoadingRefs={branchRefState.isLoadingFirstPage}
       notice={
         refs.some((refName) => isWorktreeChangeBlockedForRef(refName))
           ? messages(WORKTREE_CHANGE_BLOCKED_MESSAGE)

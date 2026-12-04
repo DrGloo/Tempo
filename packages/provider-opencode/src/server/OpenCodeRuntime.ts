@@ -16,6 +16,7 @@ import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
@@ -26,8 +27,8 @@ import * as Result from "effect/Result";
 import * as Scope from "effect/Scope";
 import * as Schema from "effect/Schema";
 import * as Schedule from "effect/Schedule";
-import * as Stream from "effect/Stream";
 import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Stream from "effect/Stream";
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
@@ -38,6 +39,7 @@ import * as OpenCodeServerLedger from "./OpenCodeServerLedger.ts";
 import { collectStreamAsString } from "@drgloo/provider-core/server/snapshotProbe";
 import * as NetService from "@drgloo/shared/Net";
 import { AgentScope } from "@drgloo/shared/AgentScope";
+import { imageMimeTypeFromBytes } from "@drgloo/shared/image";
 import * as HostProcess from "@drgloo/shared/HostProcess";
 import {
   DEFAULT_VARIANT_CHOICE_ID,
@@ -219,8 +221,12 @@ export interface OpenCodeInventory {
 
 export type OpenCodeSlashCommand = Pick<Command, "name" | "description" | "source" | "hints">;
 
-export const loadOpenCodeCommands = (client: OpencodeClient) =>
-  runOpenCodeSdk("command.list", (signal) => client.command.list(undefined, { signal })).pipe(
+export const loadOpenCodeCommands = (client: OpencodeClient, requestSignal?: AbortSignal) =>
+  runOpenCodeSdk("command.list", (signal) =>
+    client.command.list(undefined, {
+      signal: requestSignal === undefined ? signal : AbortSignal.any([signal, requestSignal]),
+    }),
+  ).pipe(
     Effect.map((result): ReadonlyArray<OpenCodeSlashCommand> =>
       (result.data ?? []).map(({ name, description, source, hints }) => ({
         name,
@@ -430,38 +436,51 @@ function isOpenCodeNativeFilePart(input: {
   );
 }
 
-export function toOpenCodeFileParts(input: {
-  readonly attachments: ReadonlyArray<ChatAttachment> | undefined;
-  readonly resolveAttachmentPath: (attachment: ChatAttachment) => string | null;
-}): Array<FilePartInput> {
-  const parts: Array<FilePartInput> = [];
+export const toOpenCodeFileParts = Effect.fn("OpenCodeRuntime.toOpenCodeFileParts")(
+  function* (input: {
+    readonly attachments: ReadonlyArray<ChatAttachment> | undefined;
+    readonly resolveAttachmentPath: (attachment: ChatAttachment) => string | null;
+    readonly fileSystem: FileSystem.FileSystem;
+  }) {
+    const parts: Array<FilePartInput> = [];
 
-  for (const attachment of input.attachments ?? []) {
-    if (
-      attachment.type === "file" &&
-      "source" in attachment &&
-      attachment.source?._tag === "pasted-text"
-    ) {
-      continue;
-    }
-    if (!isOpenCodeNativeFilePart(attachment)) {
-      continue;
-    }
-    const attachmentPath = input.resolveAttachmentPath(attachment);
-    if (!attachmentPath) {
-      continue;
+    for (const attachment of input.attachments ?? []) {
+      if (
+        attachment.type === "file" &&
+        "source" in attachment &&
+        attachment.source?._tag === "pasted-text"
+      ) {
+        continue;
+      }
+      if (!isOpenCodeNativeFilePart(attachment)) {
+        continue;
+      }
+      const attachmentPath = input.resolveAttachmentPath(attachment);
+      if (!attachmentPath) {
+        continue;
+      }
+
+      // OpenCode inlines the file under `mime`; Anthropic rejects a type that disagrees with the bytes.
+      const sniffedMimeType = OPENCODE_NATIVE_IMAGE_MIMES.has(
+        attachment.mimeType.trim().toLowerCase(),
+      )
+        ? yield* input.fileSystem.stream(attachmentPath, { bytesToRead: 12 }).pipe(
+            Stream.runCollect,
+            Effect.map((chunks) => imageMimeTypeFromBytes(Buffer.concat(chunks))),
+            Effect.orElseSucceed(() => null),
+          )
+        : null;
+      parts.push({
+        type: "file",
+        mime: sniffedMimeType ?? attachment.mimeType,
+        filename: attachment.name,
+        url: NodeURL.pathToFileURL(attachmentPath).href,
+      });
     }
 
-    parts.push({
-      type: "file",
-      mime: attachment.mimeType,
-      filename: attachment.name,
-      url: NodeURL.pathToFileURL(attachmentPath).href,
-    });
-  }
-
-  return parts;
-}
+    return parts;
+  },
+);
 
 export function toOpenCodePermissionReply(
   decision: ProviderApprovalDecision,
@@ -631,6 +650,7 @@ const makeOpenCodeRuntime = Effect.gen(function* () {
     // Scopes close in reverse order. Forking this before the group kill is
     // registered forgets the ledger entry only once the group is stopped.
     const ledgerScope = yield* Scope.fork(runtimeScope);
+    const marker = yield* Effect.sync(() => SecureRandom.uuidV4Unsafe());
     const child = yield* spawner
       .spawn(
         ChildProcess.make(spawnCommand.command, spawnCommand.args, {
@@ -642,6 +662,7 @@ const makeOpenCodeRuntime = Effect.gen(function* () {
             // The value is set explicitly (rather than relying on inheritance) because
             // `extendEnv` is false whenever `input.environment` is provided.
             OPENCODE_CONFIG_CONTENT: resolveOpenCodeConfigContent(input.environment),
+            [OpenCodeServerLedger.SERVER_MARKER_ENV]: marker,
           },
           extendEnv: input.environment === undefined,
         }),
@@ -666,7 +687,12 @@ const makeOpenCodeRuntime = Effect.gen(function* () {
     // Registered before recording, so an interrupt while the ledger writes
     // still stops the group.
     yield* Scope.addFinalizer(runtimeScope, terminateChild);
-    const forgetServer = yield* serverLedger.track({ pid: Number(child.pid), port, args });
+    const forgetServer = yield* serverLedger.track({
+      pid: Number(child.pid),
+      port,
+      args,
+      marker,
+    });
     yield* Scope.addFinalizer(ledgerScope, forgetServer);
 
     const stdoutRef = yield* Ref.make<string | null>("");

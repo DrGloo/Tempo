@@ -38,7 +38,6 @@ import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import { Button } from "../components/ui/button";
 import { StandalonePage, StandalonePageHeader } from "../components/ui/standalone-page";
 import { AnchoredToastProvider, ToastProvider } from "../components/ui/toast";
-import { isElectron } from "../env";
 import { useClientSettings } from "../hooks/useSettings";
 import {
   deriveLogicalProjectKeyFromSettings,
@@ -49,6 +48,7 @@ import { useUiStateStore } from "../uiStateStore";
 import { configureClientTracing } from "../observability/clientTracing";
 import { resolveInitialServerAuthGateState } from "../environments/primary";
 import { GUEST_PAGE_PATH } from "../guestPage";
+import { isElectron } from "../env";
 import { hasPairingRequest } from "../pairingRequest";
 import { isLocalEnvironmentDisabled } from "../localEnvironment";
 import { useAtomValue } from "@effect/atom-react";
@@ -56,7 +56,7 @@ import { primaryServerConfigAtom, primaryServerWelcomeAtom } from "../state/serv
 import { readProject } from "../state/entities";
 
 import { getDesktopSnapShotBridge } from "../lib/desktopSnapShot";
-import { isChunkLoadError } from "../lib/chunkReloadGuard";
+import { chunkLoadState, isChunkLoadError } from "../lib/chunkReloadGuard";
 import { shouldResumeSnapShotSetupOnStartup } from "../lib/snapShotSetupResume";
 
 export const Route = createRootRoute({
@@ -105,7 +105,7 @@ export const Route = createRootRoute({
     };
   },
   component: RootRouteView,
-  errorComponent: RootRouteErrorView,
+  errorComponent: RootRouteErrorGate,
   notFoundComponent: RootRouteNotFoundView,
   head: () => ({
     meta: [{ name: "title", content: APP_DISPLAY_NAME }],
@@ -223,6 +223,11 @@ function RootRouteBranch() {
       <ThemeEditorHost />
     </>
   );
+}
+
+// A failed chunk load has already scheduled the reload that fixes it; showing its error would only flash.
+function RootRouteErrorGate(props: ErrorComponentProps) {
+  return chunkLoadState.reloadScheduled ? null : <RootRouteErrorView {...props} />;
 }
 
 function RootRouteErrorView({ error }: ErrorComponentProps) {

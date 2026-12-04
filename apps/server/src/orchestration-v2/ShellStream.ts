@@ -5,6 +5,7 @@ import type {
   OrchestrationV2OlderSettledThreads,
   OrchestrationV2ShellSnapshot,
   OrchestrationV2ThreadShell,
+  OrchestrationV2ThreadShellPatch,
   OrchestrationV2ThreadShellSnapshot,
   OrchestrationV2ShellStreamItem,
   OrchestrationV2StoredEvent,
@@ -29,6 +30,7 @@ import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Pull from "effect/Pull";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import type * as SqlClient from "effect/sql/SqlClient";
@@ -150,12 +152,16 @@ export const bufferShellLiveStream = <E, R>(
     source,
     (item) => {
       switch (item.kind) {
+        case "cursor":
+          return "cursor";
         case "project.updated":
           return `project:${item.project.id}`;
         case "project.removed":
           return `project:${item.projectId}`;
         case "thread.updated":
           return `thread:${item.location}:${item.thread.id}`;
+        case "thread.patched":
+          return `thread:${item.location}:${item.threadId}`;
         case "thread.removed":
           return `thread:${item.location}:${item.threadId}`;
       }
@@ -529,7 +535,25 @@ export type ShellApplicationEvent =
   | {
       readonly sequence: number;
       readonly event: Pick<OrchestrationV2StoredEvent["event"], "threadId">;
+      readonly acknowledgesCommand?: true;
     };
+
+/** Optimistic client updates wait for these receipts, even when the command changed nothing. */
+const ACKNOWLEDGED_THREAD_EVENTS: ReadonlySet<string> = new Set<
+  OrchestrationV2StoredEvent["event"]["type"]
+>([
+  "thread.settled",
+  "thread.unsettled",
+  "thread.snoozed",
+  "thread.unsnoozed",
+  "thread.auto-settle-set",
+  "thread.pinned",
+  "thread.unpinned",
+  "thread.pin-reordered",
+  "thread.active-reordered",
+  "thread.model-selection-updated",
+  "thread.provider-switched",
+]);
 
 /** Focused subagents receive these updates through their thread subscription. */
 export function shouldPublishShellApplicationEvent(
@@ -569,7 +593,11 @@ export function toShellApplicationEvent(stored: ApplicationStoredEvent): ShellAp
         type: stored.type,
         sequence: stored.sequence,
       }
-    : { sequence: stored.sequence, event: { threadId: stored.event.threadId } };
+    : {
+        sequence: stored.sequence,
+        event: { threadId: stored.event.threadId },
+        ...(ACKNOWLEDGED_THREAD_EVENTS.has(stored.event.type) && { acknowledgesCommand: true }),
+      };
 }
 
 export function coalesceShellApplicationEvents<A extends ShellApplicationEvent>(
@@ -581,7 +609,13 @@ export function coalesceShellApplicationEvents<A extends ShellApplicationEvent>(
       "aggregateKind" in stored
         ? `project:${stored.aggregateId}`
         : `thread:${stored.event.threadId}`;
-    latestByAggregate.set(key, stored);
+    const previous = latestByAggregate.get(key);
+    latestByAggregate.set(
+      key,
+      previous && "acknowledgesCommand" in previous
+        ? { ...stored, acknowledgesCommand: true }
+        : stored,
+    );
   }
   return Array.from(latestByAggregate.values()).sort(
     (left, right) => left.sequence - right.sequence,
@@ -594,18 +628,22 @@ export function composeShellStreamWithEnrichment<A, E, R, A2, E2, R2, A3, E3, R3
   readonly tail: Stream.Stream<A2, E2, R2>;
   readonly enrichment: Stream.Stream<A3, E3, R3>;
 }): Stream.Stream<A | A2 | A3, E | E2 | E3, R | R2 | R3> {
-  const merged = Stream.fromPull(
+  return Stream.fromPull(
     Effect.gen(function* () {
+      const scope = yield* Effect.scope;
       const output = yield* Queue.bounded<
         {
-          readonly items: Arr.NonEmptyReadonlyArray<A2 | A3>;
+          readonly items: Arr.NonEmptyReadonlyArray<A | A2 | A3>;
           readonly acknowledged?: Deferred.Deferred<void>;
         },
         E2 | E3 | Cause.Done
       >(0);
       yield* Effect.addFinalizer(() => Queue.shutdown(output));
       let remaining = 2;
-      const drain = (effect: Effect.Effect<void, E2 | E3, R2 | R3>) =>
+      const drain = (
+        effect: Effect.Effect<void, E2 | E3, R2 | R3>,
+        options?: { readonly startImmediately?: boolean },
+      ) =>
         effect.pipe(
           Effect.exit,
           Effect.flatMap((exit) =>
@@ -615,28 +653,42 @@ export function composeShellStreamWithEnrichment<A, E, R, A2, E2, R2, A3, E3, R3
                 ? Queue.end(output)
                 : Effect.void,
           ),
-          Effect.forkScoped,
+          Effect.forkIn(scope, options),
         );
-      yield* drain(
-        input.tail.pipe(
-          Stream.runForEachArray((items) =>
-            Effect.gen(function* () {
-              const acknowledged = yield* Deferred.make<void>();
-              yield* Queue.offer(output, { items, acknowledged });
-              yield* Deferred.await(acknowledged);
-            }),
-          ),
-        ),
-      );
-      // Keep draining the sliding enrichment subscription after each handoff,
-      // as Stream.merge does, while only the budgeted tail waits for an ACK.
+      // Start draining enrichment immediately so refreshes arriving right after Chunk #1
+      // (including synchronized in initial) are already grouped, while still holding
+      // enrichment items behind initial chunks.
       yield* drain(
         input.enrichment.pipe(Stream.runForEachArray((items) => Queue.offer(output, { items }))),
+        { startImmediately: true },
       );
+      const initialPull = yield* Stream.toPull(input.initial);
+      let initialDone = false;
       let previous: Deferred.Deferred<void> | undefined;
       // Stream.merge pulls ahead after handing off each batch. Wait for the next
       // downstream pull so shell delivery keeps that batch charged until its RPC ACK.
       return Effect.gen(function* () {
+        if (!initialDone) {
+          const nextInitial: Arr.NonEmptyReadonlyArray<A | A2 | A3> | undefined =
+            yield* Pull.catchDone(initialPull, () => {
+              initialDone = true;
+              return Effect.undefined;
+            });
+          if (nextInitial !== undefined) return nextInitial;
+          // Start the live tail only after initial completes so caught-up resumes emit
+          // Chunk #1 before live tail setup (such as loading subagent thread ids).
+          yield* drain(
+            input.tail.pipe(
+              Stream.runForEachArray((items) =>
+                Effect.gen(function* () {
+                  const acknowledged = yield* Deferred.make<void>();
+                  yield* Queue.offer(output, { items, acknowledged });
+                  yield* Deferred.await(acknowledged);
+                }),
+              ),
+            ),
+          );
+        }
         if (previous) yield* Deferred.succeed(previous, undefined);
         const next = yield* Queue.take(output);
         previous = next.acknowledged;
@@ -644,7 +696,6 @@ export function composeShellStreamWithEnrichment<A, E, R, A2, E2, R2, A3, E3, R3
       });
     }),
   ).pipe(Stream.scoped);
-  return Stream.concat(input.initial, merged);
 }
 
 const sameProjects = Schema.toEquivalence(Schema.Array(ProjectShellSchema));
@@ -711,46 +762,259 @@ export function shellStreamItemFromEnrichmentRefresh(input: {
   };
 }
 
+function enrichmentSnapshotItem(
+  snapshot: OrchestrationV2ShellSnapshot,
+  roots: ReadonlyArray<string>,
+): Extract<OrchestrationV2ShellStreamItem, { readonly kind: "snapshot" }> {
+  const uniqueRoots = [...new Set(roots)];
+  return {
+    kind: "snapshot",
+    snapshot: {
+      ...snapshot,
+      projects: snapshot.projects.filter((project) => uniqueRoots.includes(project.workspaceRoot)),
+      threads: [],
+      archivedThreads: [],
+    },
+    resolvedRepositoryIdentityRoots: uniqueRoots,
+  };
+}
+
 export function shellStreamItemsFromInitialSnapshot(input: {
   readonly snapshot: OrchestrationV2ShellSnapshot;
   readonly resolvedRepositoryIdentityRoots: ReadonlyArray<string>;
+  readonly projectIdentities?: string;
 }): ReadonlyArray<Extract<OrchestrationV2ShellStreamItem, { readonly kind: "snapshot" }>> {
+  const identities =
+    input.projectIdentities === undefined ? {} : { projectIdentities: input.projectIdentities };
   const authoritative = {
     kind: "snapshot" as const,
     snapshot: input.snapshot,
+    ...identities,
   };
   if (input.resolvedRepositoryIdentityRoots.length === 0) {
     return [authoritative];
   }
-  return [
-    authoritative,
-    {
-      kind: "snapshot" as const,
-      snapshot: {
-        ...input.snapshot,
-        projects: input.snapshot.projects.filter((project) =>
-          input.resolvedRepositoryIdentityRoots.includes(project.workspaceRoot),
-        ),
-        threads: [],
-        archivedThreads: [],
-      },
-      resolvedRepositoryIdentityRoots: [...new Set(input.resolvedRepositoryIdentityRoots)],
-    },
-  ];
+  // Authoritative snapshots already apply non-null repository identities; a marked follow-up
+  // is only needed so clients clear a stale cached identity on roots resolved to null.
+  const hasResolvedIdentity = (root: string) => {
+    let matched = false;
+    for (const project of input.snapshot.projects) {
+      if (project.workspaceRoot !== root) continue;
+      matched = true;
+      if (project.repositoryIdentity == null) return false;
+    }
+    return matched;
+  };
+  const rootsToConfirmNull = [...new Set(input.resolvedRepositoryIdentityRoots)].filter(
+    (root) => !hasResolvedIdentity(root),
+  );
+  if (rootsToConfirmNull.length === 0) {
+    return [authoritative];
+  }
+  return [authoritative, enrichmentSnapshotItem(input.snapshot, rootsToConfirmNull)];
 }
 
 export function shellStreamItemsFromResumeSnapshot(input: {
   readonly snapshot: OrchestrationV2ShellSnapshot;
   readonly resolvedRepositoryIdentityRoots: ReadonlyArray<string>;
+  readonly projectIdentities?: string;
 }): ReadonlyArray<Extract<OrchestrationV2ShellStreamItem, { readonly kind: "snapshot" }>> {
-  return shellStreamItemsFromInitialSnapshot(input).filter(
-    (item) => item.resolvedRepositoryIdentityRoots !== undefined,
-  );
+  if (input.resolvedRepositoryIdentityRoots.length === 0) {
+    return [];
+  }
+  return [enrichmentSnapshotItem(input.snapshot, input.resolvedRepositoryIdentityRoots)];
 }
 
 const sameThreadShell = Schema.toEquivalence(ThreadShellSchema);
 
 const UNCHANGED_THREAD_SHELL_RESEND_MS = 5_000;
+const MAX_SHELL_PATCH_FIELDS = 12;
+const MAX_TRACKED_SHELL_THREADS = 2_048;
+
+function shellValuesEqual(left: unknown, right: unknown): boolean {
+  if (Object.is(left, right)) return true;
+  if (left === null || right === null || typeof left !== "object" || typeof right !== "object") {
+    return false;
+  }
+  if (DateTime.isDateTime(left) && DateTime.isDateTime(right)) {
+    return DateTime.toEpochMillis(left) === DateTime.toEpochMillis(right);
+  }
+  if (Array.isArray(left) || Array.isArray(right)) {
+    if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length) {
+      return false;
+    }
+    for (let index = 0; index < left.length; index++) {
+      if (!shellValuesEqual(left[index], right[index])) return false;
+    }
+    return true;
+  }
+  const leftObj = left as Readonly<Record<string, unknown>>;
+  const rightObj = right as Readonly<Record<string, unknown>>;
+  let leftCount = 0;
+  for (const key of Object.keys(leftObj)) {
+    if (leftObj[key] === undefined) continue;
+    leftCount++;
+    if (!shellValuesEqual(leftObj[key], rightObj[key])) return false;
+  }
+  let rightCount = 0;
+  for (const key of Object.keys(rightObj)) {
+    if (rightObj[key] !== undefined) rightCount++;
+  }
+  return leftCount === rightCount;
+}
+
+/**
+ * Computes a sparse field patch between two versions of the same thread shell, or `null` when
+ * a key became undefined or too many fields changed (calling for a full `thread.updated` row).
+ */
+export function diffThreadShell(
+  previous: OrchestrationV2ThreadShell,
+  next: OrchestrationV2ThreadShell,
+): OrchestrationV2ThreadShellPatch | null {
+  if (previous.id !== next.id) return null;
+  const prevRecord = previous as Readonly<Record<string, unknown>>;
+  const nextRecord = next as Readonly<Record<string, unknown>>;
+  for (const key of Object.keys(prevRecord)) {
+    if (key === "id") continue;
+    if (prevRecord[key] !== undefined && nextRecord[key] === undefined) return null;
+  }
+  const patch: Record<string, unknown> = {};
+  let changed = 0;
+  for (const key of Object.keys(nextRecord)) {
+    if (key === "id") continue;
+    const nextValue = nextRecord[key];
+    if (nextValue === undefined) continue;
+    if (shellValuesEqual(prevRecord[key], nextValue)) continue;
+    changed++;
+    if (changed > MAX_SHELL_PATCH_FIELDS) return null;
+    patch[key] = nextValue;
+  }
+  return patch as OrchestrationV2ThreadShellPatch;
+}
+
+interface TrackedShellEntry {
+  readonly thread: OrchestrationV2ThreadShell;
+  readonly sentAt: number;
+}
+
+function rememberSentThread(
+  lastSent: Map<OrchestrationV2ThreadShell["id"], TrackedShellEntry>,
+  thread: OrchestrationV2ThreadShell,
+  sentAt: number,
+): void {
+  lastSent.delete(thread.id);
+  lastSent.set(thread.id, { thread, sentAt });
+  if (lastSent.size > MAX_TRACKED_SHELL_THREADS) {
+    const oldest = lastSent.keys().next().value;
+    if (oldest !== undefined) lastSent.delete(oldest);
+  }
+}
+
+interface ShellStreamWireOptions {
+  readonly compactShell?: boolean;
+  readonly compactIds?: boolean;
+  readonly acceptShellDeltas?: boolean;
+}
+
+/**
+ * Applies opt-in wire compaction (`compactShell`, `compactIds`) and sparse delta delivery
+ * (`cursor` heartbeats and `thread.patched` diffs) after slow-client coalescing so buffered
+ * full rows never drop earlier patch fields.
+ */
+export function applyShellStreamWireOptions<E, R>(
+  stream: Stream.Stream<OrchestrationV2ShellStreamItem, E, R>,
+  options: ShellStreamWireOptions,
+): Stream.Stream<OrchestrationV2ShellStreamItem, E, R> {
+  const compactShell = options.compactShell === true;
+  const compactIds = options.compactIds === true;
+  const acceptShellDeltas = options.acceptShellDeltas === true;
+  if (!compactShell && !compactIds && !acceptShellDeltas) return stream;
+  return Stream.suspend(() => {
+    const lastSent = new Map<OrchestrationV2ThreadShell["id"], TrackedShellEntry>();
+    return stream.pipe(
+      Stream.mapEffect((item) =>
+        Effect.map(Clock.currentTimeMillis, (now): OrchestrationV2ShellStreamItem | null => {
+          switch (item.kind) {
+            case "snapshot": {
+              if (acceptShellDeltas && item.resolvedRepositoryIdentityRoots === undefined) {
+                lastSent.clear();
+                for (const thread of item.snapshot.threads) {
+                  rememberSentThread(lastSent, thread, now);
+                }
+              }
+              return {
+                ...item,
+                ...(compactShell ? { compactShell: true as const } : {}),
+                ...(compactIds ? { idTable: true as const } : {}),
+              };
+            }
+            case "project.updated":
+              return compactShell ? { ...item, compactShell: true as const } : item;
+            case "thread.removed":
+              lastSent.delete(item.threadId);
+              return item;
+            case "thread.updated": {
+              const acknowledgesCommand =
+                "acknowledgesCommand" in item &&
+                (item as { readonly acknowledgesCommand?: true }).acknowledgesCommand === true;
+              const fullItem = {
+                kind: "thread.updated" as const,
+                sequence: item.sequence,
+                location: item.location,
+                thread: item.thread,
+                ...(compactShell ? { compactShell: true as const } : {}),
+              };
+              if (item.location !== "active") {
+                lastSent.delete(item.thread.id);
+                return fullItem;
+              }
+              if (!acceptShellDeltas) {
+                return fullItem;
+              }
+              const previous = lastSent.get(item.thread.id);
+              if (previous !== undefined) {
+                if (
+                  sameThreadShell(
+                    { ...item.thread, updatedAt: previous.thread.updatedAt },
+                    previous.thread,
+                  )
+                ) {
+                  if (
+                    acknowledgesCommand ||
+                    now - previous.sentAt >= UNCHANGED_THREAD_SHELL_RESEND_MS
+                  ) {
+                    // Client still holds previous.thread.updatedAt; keep it as the diff base.
+                    rememberSentThread(lastSent, previous.thread, now);
+                    return { kind: "cursor" as const, sequence: item.sequence };
+                  }
+                  return null;
+                }
+                const patch = diffThreadShell(previous.thread, item.thread);
+                if (patch !== null) {
+                  rememberSentThread(lastSent, item.thread, now);
+                  return Object.keys(patch).length === 0
+                    ? { kind: "cursor" as const, sequence: item.sequence }
+                    : {
+                        kind: "thread.patched" as const,
+                        sequence: item.sequence,
+                        location: item.location,
+                        threadId: item.thread.id,
+                        patch,
+                      };
+                }
+              }
+              rememberSentThread(lastSent, item.thread, now);
+              return fullItem;
+            }
+            default:
+              return item;
+          }
+        }),
+      ),
+      Stream.filter((item): item is OrchestrationV2ShellStreamItem => item !== null),
+    );
+  });
+}
 
 /** Resend unchanged shells after UNCHANGED_THREAD_SHELL_RESEND_MS so skipped deltas cannot leave resume cursors behind. */
 export function skipUnchangedThreadShells<A extends OrchestrationV2ShellStreamItem, E, R>(
@@ -772,6 +1036,7 @@ export function skipUnchangedThreadShells<A extends OrchestrationV2ShellStreamIt
           const previous = lastSent.get(item.thread.id);
           if (
             previous !== undefined &&
+            !("acknowledgesCommand" in item) &&
             now - previous.sentAt < UNCHANGED_THREAD_SHELL_RESEND_MS &&
             sameThreadShell(
               { ...item.thread, updatedAt: previous.thread.updatedAt },
@@ -794,7 +1059,7 @@ export function shellStreamItemFromThreadShell(input: {
 }): Extract<
   OrchestrationV2ShellStreamItem,
   { readonly kind: "thread.updated" | "thread.removed" }
-> {
+> & { readonly acknowledgesCommand?: true } {
   if (input.shell !== null) {
     if (input.shell.archivedAt !== null) {
       return {
@@ -809,6 +1074,7 @@ export function shellStreamItemFromThreadShell(input: {
       sequence: input.stored.sequence,
       location: "active",
       thread: input.shell,
+      ...("acknowledgesCommand" in input.stored && { acknowledgesCommand: true }),
     };
   }
 

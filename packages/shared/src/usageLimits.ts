@@ -73,6 +73,21 @@ export function applicableUsageWindows(
       const auto = windows.find((window) => window.id === "autoPercentUsed");
       return { windows: api && auto ? [api, auto] : [], exhaustedWhen: "all" };
     }
+    case "antigravity": {
+      const family = model.match(/^(gemini|claude|gpt)-/)?.[1];
+      return {
+        windows: windows.filter((window) => {
+          const pool = window.id.match(/^(gemini|claude|gpt|3p)-/)?.[1];
+          return (
+            pool === undefined ||
+            family === undefined ||
+            pool === family ||
+            (pool === "3p" && (family === "claude" || family === "gpt"))
+          );
+        }),
+        exhaustedWhen: "any",
+      };
+    }
     case "codex": {
       // Seat-based plans spend credits only past their plan windows, so the credit cap blocks only plans without them.
       const hasPlanWindows = all.some(
@@ -106,7 +121,20 @@ export function exhaustedUsageWindow(
   }
   const { windows, exhaustedWhen } = applicableUsageWindows(provider, model);
   const exhausted = windows.filter((window) => isExhaustedWindow(window, now));
-  return exhaustedWhen === "all" && exhausted.length < windows.length ? undefined : exhausted[0];
+  if (exhausted.length === 0) return undefined;
+  if (exhaustedWhen === "all" && exhausted.length < windows.length) return undefined;
+  if (provider.driver === "codex") {
+    const hasPlanWindows = (provider.usageLimits?.windows ?? []).some(
+      (window) => window.id === "primary" || window.id === "secondary",
+    );
+    const coveredByCredits =
+      hasPlanWindows &&
+      provider.usageLimits?.continuesOnCredits === true &&
+      !exhausted.some((window) => window.id === "individual");
+    if (coveredByCredits) return undefined;
+    return exhausted.find((window) => window.id !== "individual" || !hasPlanWindows);
+  }
+  return exhausted[0];
 }
 
 export function resolveNewThreadModelSelection(input: {
@@ -251,6 +279,7 @@ function accountKey(
   driver: ServerProvider["driver"],
   email: string | undefined,
   limits?: ServerProviderUsageLimits,
+  subscriptions?: ReadonlyMap<string, string>,
 ): string | null {
   const normalizedEmail = email?.trim().toLowerCase();
   const credential = limits?.credentialFingerprint
@@ -263,7 +292,39 @@ function accountKey(
       ? `${credential}:${normalizedEmail}`
       : `${driver}:${normalizedEmail}`;
   }
-  return credential;
+  if (!limits?.credentialFingerprint) return null;
+  const subscription = subscriptions?.get(limits.credentialFingerprint);
+  return subscription ? `${driver}:subscription:${subscription}` : credential;
+}
+
+// OpenCode derives resets from now plus a remaining duration rounded to seconds, so anchors drift by 1s.
+const SUBSCRIPTION_ANCHOR_TOLERANCE_MS = 1_000;
+
+// Go keys of one subscription share its monthly reset, anchored to the subscription start.
+// Each key takes its freshest anchor so its own readings still merge across a monthly rollover.
+function goSubscriptions(reports: readonly AccountReport[]): ReadonlyMap<string, string> {
+  const anchors = new Map<string, { readonly anchor: number; readonly checkedAt: number }>();
+  for (const { usageLimits: limits } of reports) {
+    const resetsAt = limits?.windows.find((window) => window.id === "go_monthly")?.resetsAt;
+    if (!limits?.credentialFingerprint || !resetsAt) continue;
+    const anchor = Date.parse(resetsAt);
+    if (Number.isNaN(anchor)) continue;
+    const checkedAt = Date.parse(limits.checkedAt);
+    if (checkedAt > (anchors.get(limits.credentialFingerprint)?.checkedAt ?? -Infinity)) {
+      anchors.set(limits.credentialFingerprint, { anchor, checkedAt });
+    }
+  }
+  const subscriptions = new Map<string, string>();
+  let group: { readonly owner: string; readonly anchor: number } | undefined;
+  for (const [fingerprint, { anchor }] of [...anchors].sort(
+    ([, a], [, b]) => a.anchor - b.anchor,
+  )) {
+    if (!group || anchor - group.anchor > SUBSCRIPTION_ANCHOR_TOLERANCE_MS) {
+      group = { owner: fingerprint, anchor };
+    }
+    subscriptions.set(fingerprint, group.owner);
+  }
+  return subscriptions;
 }
 
 interface AccountReport {
@@ -281,16 +342,17 @@ const nativeReport = (provider: ServerProvider): AccountReport => ({
 });
 
 // Include every enabled login, even unreadable workspaces.
-function accountKeyResolver(reports: Iterable<AccountReport>) {
+function accountKeyResolver(reports: readonly AccountReport[]) {
+  const subscriptions = goSubscriptions(reports);
   const workspaces = new Map<string, Set<string>>();
   for (const report of reports) {
-    const key = accountKey(report.driver, report.email, report.usageLimits);
+    const key = accountKey(report.driver, report.email, report.usageLimits, subscriptions);
     if (key && report.workspaceId) {
       workspaces.set(key, (workspaces.get(key) ?? new Set()).add(report.workspaceId));
     }
   }
   return (report: AccountReport): string | null => {
-    const key = accountKey(report.driver, report.email, report.usageLimits);
+    const key = accountKey(report.driver, report.email, report.usageLimits, subscriptions);
     if (!key) return null;
     if (report.workspaceId) return `${key}:${report.workspaceId}`;
     const known = workspaces.get(key);
@@ -560,6 +622,7 @@ export interface LimitPoolWindow {
   readonly remainingPercent: number;
   readonly usedPercent: number;
   readonly pace: LimitPace | null;
+  readonly paceRemainingPercent: number | null;
   readonly resets: ReadonlyArray<{
     readonly member: LimitPoolMember;
     readonly at: number;
@@ -707,54 +770,53 @@ function poolKey(driver: ServerProvider["driver"], window: ServerProviderUsageWi
   return driver === "codex" ? window.kind : `${window.kind}:${window.id}`;
 }
 
-// Whether spending `window` leaves `reported` unusable until `window` resets too.
-function blocksWindow(
-  driver: ServerProvider["driver"],
-  window: ServerProviderUsageWindow,
-  reported: ServerProviderUsageWindow,
-): boolean {
-  switch (driver) {
-    case "claudeAgent":
-      return reported.kind === "session" && window.id === "seven_day";
-    case "codex":
-      return reported.kind === "session" && window.kind === "weekly";
-    case "opencode":
-      return (
-        reported.id.startsWith("go_") &&
-        window.id.startsWith("go_") &&
-        WINDOW_KIND_ORDER[window.kind] > WINDOW_KIND_ORDER[reported.kind] &&
-        window.kind !== "other"
-      );
-    default:
-      return false;
-  }
-}
+// A spent blocker window leaves no usable quota in the windows it blocks.
+const BLOCKS = new Map<
+  string,
+  (blocker: ServerProviderUsageWindow, reported: ServerProviderUsageWindow) => boolean
+>([
+  ["claudeAgent", (blocker, reported) => reported.kind === "session" && blocker.id === "seven_day"],
+  ["codex", (blocker, reported) => reported.kind === "session" && blocker.kind === "weekly"],
+  [
+    "opencode",
+    (blocker, reported) =>
+      blocker.id === "go_monthly"
+        ? reported.id === "go_rolling" || reported.id === "go_weekly"
+        : blocker.id === "go_weekly" && reported.id === "go_rolling",
+  ],
+]);
 
 function poolMember(account: LimitAccount, reported: ServerProviderUsageWindow, now: number) {
-  // The latest-resetting spent blocker decides when the quota becomes usable; an unknown clock wins.
-  const blocker = account.limits.windows
-    .filter((window) => window.usedPercent >= 100 && blocksWindow(account.driver, window, reported))
-    .sort((left, right) =>
-      compareMillis(
-        resetMillis(right) ?? Number.POSITIVE_INFINITY,
-        resetMillis(left) ?? Number.POSITIVE_INFINITY,
-      ),
-    )[0];
+  const blocks = BLOCKS.get(account.driver);
+  // With several spent blockers, quota returns only when the last of them resets.
+  const blocker = blocks
+    ? account.limits.windows
+        .filter((window) => window.usedPercent >= 100 && blocks(window, reported))
+        .reduce<ServerProviderUsageWindow | undefined>(
+          (latest, window) =>
+            latest &&
+            (resetMillis(latest) ?? Number.POSITIVE_INFINITY) >=
+              (resetMillis(window) ?? Number.POSITIVE_INFINITY)
+              ? latest
+              : window,
+          undefined,
+        )
+    : undefined;
   if (!blocker) return { account, window: reported, refillPercent: reported.usedPercent };
 
-  const weeklyReset = resetMillis(blocker);
-  const sessionReset = resetMillis(reported);
+  const blockerReset = resetMillis(blocker);
+  const reportedReset = resetMillis(reported);
   const cutoff = Math.max(now, Date.parse(account.limits.checkedAt));
   let resetsAt: string | undefined;
   let refillPercent = 0;
   // A stale or missing clock cannot tell us when blocked quota becomes usable.
   if (
-    weeklyReset !== null &&
-    sessionReset !== null &&
-    weeklyReset > cutoff &&
-    sessionReset > cutoff
+    blockerReset !== null &&
+    reportedReset !== null &&
+    blockerReset > cutoff &&
+    reportedReset > cutoff
   ) {
-    if (sessionReset <= weeklyReset) {
+    if (reportedReset <= blockerReset) {
       resetsAt = blocker.resetsAt;
       refillPercent = 100;
     } else if (reported.usedPercent >= 100) {
@@ -767,7 +829,7 @@ function poolMember(account: LimitAccount, reported: ServerProviderUsageWindow, 
   }
   return {
     account,
-    // Suppression is not session spending, so it has no session pace clock.
+    // Suppression is not spending in the reported window, so it has no pace clock.
     window: { ...reported, usedPercent: 100, resetsAt, windowDurationMins: undefined },
     refillPercent,
   };
@@ -856,6 +918,7 @@ function poolWindows(accounts: readonly LimitAccount[], now: number): readonly L
       usedPercent: Math.round(usedPercent),
       remainingPercent: Math.round(100 - usedPercent),
       pace: meanElapsed === null ? null : paceOfShares(timedUsed, meanElapsed),
+      paceRemainingPercent: meanElapsed === null ? null : Math.round((1 - meanElapsed) * 100),
       resets,
     };
   });
@@ -948,6 +1011,11 @@ export function isUsageLimitsCommand(prompt: string): boolean {
   return prompt.trim().toLowerCase() === "/usage-limits";
 }
 
+// A hub that could not be read may route any driver. An HTTP quota source never lists accounts
+// here, so its failure says nothing about which providers have limits.
+const unreadableHub = (source: UsageLimitSourceSnapshots[number]) =>
+  source.kind === "cliproxy" && source.error !== undefined && source.accounts.length === 0;
+
 export function hasProviderUsageLimits(
   driver: ServerProvider["driver"],
   providers: readonly ServerProvider[],
@@ -957,8 +1025,7 @@ export function hasProviderUsageLimits(
     providersWithLimits(providers).some((provider) => provider.driver === driver) ||
     sources.some(
       (source) =>
-        source.accounts.some((account) => account.driver === driver) ||
-        (source.error !== undefined && source.accounts.length === 0),
+        source.accounts.some((account) => account.driver === driver) || unreadableHub(source),
     )
   );
 }
@@ -970,9 +1037,7 @@ export function sameUsageLimitCommandCoverage(
   const coverage = (sources: UsageLimitSourceSnapshots) =>
     new Set(
       sources.flatMap((source) =>
-        source.error !== undefined && source.accounts.length === 0
-          ? ["*"]
-          : source.accounts.map((account) => String(account.driver)),
+        unreadableHub(source) ? ["*"] : source.accounts.map((account) => String(account.driver)),
       ),
     );
   const before = coverage(previous);
@@ -989,9 +1054,7 @@ export function withUsageLimitsCommands(
     ...providersWithLimits(providers).map((provider) => provider.driver),
     ...sources.flatMap((source) => source.accounts.map((account) => account.driver)),
   ]);
-  const unreadableSource = sources.some(
-    (source) => source.error !== undefined && source.accounts.length === 0,
-  );
+  const unreadableSource = sources.some(unreadableHub);
   return providers.map((provider) => {
     if (!unreadableSource && !supportedDrivers.has(provider.driver)) return provider;
     const commands = (items: readonly ServerProviderSlashCommand[]) => [

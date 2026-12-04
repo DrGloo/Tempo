@@ -293,6 +293,124 @@ layer("OrchestrationEventStore", (it) => {
     }),
   );
 
+  // Every snapshot the paragraph filter passes is appended holding the full text so far.
+  it.effect(
+    "stores snapshots of a long stream whose combined text stays within a few times its final text",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* OrchestrationEventStore.OrchestrationEventStore;
+        const sql = yield* SqlClient.SqlClient;
+        const now = yield* DateTime.now;
+        const threadId = ThreadId.make("thread:long-stream");
+        const reasoning = (index: number, text: string, streaming = true) =>
+          ({
+            id: EventId.make(`event:long-stream:${index}`),
+            type: "turn-item.updated",
+            threadId,
+            occurredAt: now,
+            payload: {
+              id: TurnItemId.make("item:long-stream"),
+              type: "reasoning",
+              threadId,
+              runId: null,
+              nodeId: null,
+              providerThreadId: null,
+              providerTurnId: null,
+              nativeItemRef: null,
+              parentItemId: null,
+              ordinal: 1,
+              status: streaming ? "running" : "completed",
+              title: null,
+              text,
+              streaming,
+              startedAt: now,
+              completedAt: streaming ? null : now,
+              updatedAt: now,
+            },
+          }) satisfies OrchestrationV2DomainEvent;
+        const storedTexts = sql<{ readonly text: string }>`
+          SELECT json_extract(payload_json, '$.text') AS text FROM orchestration_events
+          WHERE stream_id = ${threadId} AND event_type = 'turn-item.updated'
+          ORDER BY sequence ASC
+        `.pipe(Effect.map((rows) => rows.map((row) => row.text)));
+        const providerInstanceId = ProviderInstanceId.make("codex");
+        // An open client records a visit every few seconds while the item streams.
+        const visited = (index: number) =>
+          ({
+            id: EventId.make(`event:long-stream:visited:${index}`),
+            type: "thread.visited",
+            threadId,
+            occurredAt: now,
+            payload: {
+              id: threadId,
+              projectId: ProjectId.make("project:long-stream"),
+              title: "Thread",
+              providerInstanceId,
+              modelSelection: { instanceId: providerInstanceId, model: "gpt-5.4" },
+              runtimeMode: "full-access",
+              interactionMode: "default",
+              branch: null,
+              worktreePath: null,
+              activeProviderThreadId: null,
+              lineage: { rootThreadId: threadId, parentThreadId: null, relationshipToParent: null },
+              forkedFrom: null,
+              createdBy: "user",
+              creationSource: "web",
+              createdAt: now,
+              updatedAt: now,
+              archivedAt: null,
+              settledOverride: null,
+              settledAt: null,
+              lastVisitedAt: now,
+              deletedAt: null,
+            },
+          }) satisfies OrchestrationV2DomainEvent;
+        const paragraph = `${"Checking the next case in detail. ".repeat(8)}\n\n`;
+        let text = "";
+        for (let index = 0; index < 300; index++) {
+          text += paragraph;
+          if (index % 20 === 0) yield* store.appendAgentEvents({ events: [visited(index)] });
+          const [stored] = yield* store.appendAgentEvents({ events: [reasoning(index, text)] });
+          // Live clients and the projections still get every snapshot.
+          assert.deepEqual(stored?.event, reasoning(index, text));
+          // The newest text is durable after each append, as it was before.
+          assert.equal((yield* storedTexts).at(-1), text);
+        }
+        const storedChars = (yield* storedTexts).reduce((sum, stored) => sum + stored.length, 0);
+        assert.isAtMost(storedChars, text.length * 4);
+
+        // A snapshot rolled back with its transaction leaves the committed one in place.
+        yield* sql
+          .withTransaction(
+            store
+              .appendAgentEvents({ events: [reasoning(300, `${text}lost`)] })
+              .pipe(Effect.andThen(Effect.fail("rollback"))),
+          )
+          .pipe(Effect.flip);
+        assert.deepEqual(yield* storedTexts, [text]);
+        // The retried write reuses the event id; an event for something else ends the run.
+        const other = { ...reasoning(302, "Other."), id: EventId.make("event:long-stream:other") };
+        yield* store.appendAgentEvents({
+          events: [
+            reasoning(300, `${text}A`),
+            {
+              ...other,
+              payload: { ...other.payload, id: TurnItemId.make("item:long-stream-other") },
+            },
+            reasoning(301, `${text}AB`),
+            reasoning(303, `${text}ABC`, false),
+          ],
+        });
+        assert.deepEqual(yield* storedTexts, [
+          text,
+          `${text}A`,
+          "Other.",
+          `${text}AB`,
+          `${text}ABC`,
+        ]);
+      }),
+  );
+
   it.effect("orders project and V2 agent events in the retained application event source", () =>
     Effect.gen(function* () {
       const eventStore = yield* OrchestrationEventStore.OrchestrationEventStore;
@@ -627,4 +745,102 @@ it.effect.each(["high-water", "replay"] as const)(
         }
       }),
     ).pipe(Effect.provide(Layer.fresh(layerTest))),
+);
+
+it.effect(
+  "uses idx_orchestration_events_agent_stream_sequence for thread replay queries and memoizes prunedThroughSequence",
+  () =>
+    Effect.gen(function* () {
+      const store = yield* OrchestrationEventStore.OrchestrationEventStore;
+      const sql = yield* SqlClient.SqlClient;
+      const threadId = ThreadId.make("thread:index-and-prune-cache");
+      const now = "2026-10-13T00:00:00.000Z";
+
+      const replayPlan = yield* sql<{ readonly detail: string }>`
+        EXPLAIN QUERY PLAN
+        SELECT sequence, event_id
+        FROM orchestration_events INDEXED BY idx_orchestration_events_agent_stream_sequence
+        WHERE sequence > 0
+          AND sequence <= 100
+          AND (application_event_version = 2 AND aggregate_kind = 'thread')
+          AND stream_id = ${threadId}
+        ORDER BY sequence ASC
+        LIMIT 500
+      `;
+      assert.isTrue(
+        replayPlan.some((row) =>
+          row.detail.includes("idx_orchestration_events_agent_stream_sequence"),
+        ),
+      );
+      assert.isFalse(replayPlan.some((row) => row.detail.includes("TEMP B-TREE")));
+
+      const statsPlan = yield* sql<{ readonly detail: string }>`
+        EXPLAIN QUERY PLAN
+        SELECT COUNT(*)
+        FROM (
+          SELECT payload_json, event_type
+          FROM orchestration_events INDEXED BY idx_orchestration_events_agent_stream_sequence
+          WHERE aggregate_kind = 'thread'
+            AND stream_id = ${threadId}
+            AND application_event_version = 2
+            AND sequence > 0
+            AND sequence <= 100
+          ORDER BY sequence ASC
+          LIMIT 129
+        )
+      `;
+      assert.isTrue(
+        statsPlan.some((row) =>
+          row.detail.includes("idx_orchestration_events_agent_stream_sequence"),
+        ),
+      );
+
+      // Exercise the real store methods with the INDEXED BY hints.
+      const stats = yield* store.getAgentReplayStats({
+        threadId,
+        afterSequence: 0,
+        throughSequence: 100,
+        maxEvents: 128,
+      });
+      assert.deepEqual(stats, { eventCount: 0, rawPayloadBytes: 0, hasCreateEvent: false });
+      const rows = yield* store
+        .readAgentEvents({ threadId, afterSequence: 0, throughSequence: 100 })
+        .pipe(Stream.runCollect);
+      assert.equal(rows.length, 0);
+
+      // Memoizes prunedThroughSequence (only one SQLite read until invalidatePrunedThrough).
+      let metadataQueries = 0;
+      const countMetadataQueries: Statement.Transformer = (statement) => {
+        const [query] = statement.compile();
+        if (query.includes("orchestration_v2_projection_metadata")) {
+          metadataQueries += 1;
+        }
+        return Effect.succeed(statement);
+      };
+      const first = yield* store.prunedThroughSequence.pipe(
+        Effect.provideService(Statement.CurrentTransformer, countMetadataQueries),
+      );
+      const second = yield* store.prunedThroughSequence.pipe(
+        Effect.provideService(Statement.CurrentTransformer, countMetadataQueries),
+      );
+      assert.equal(first, 0);
+      assert.equal(second, 0);
+      assert.equal(metadataQueries, 1);
+
+      yield* sql`
+        INSERT INTO orchestration_v2_projection_metadata (
+          projection_name, schema_version, last_sequence, updated_at
+        ) VALUES (${OrchestrationEventStore.EVENT_LOG_PRUNED_THROUGH}, 2, 42, ${now})
+      `;
+      yield* store.invalidatePrunedThrough;
+      const refreshed = yield* store.prunedThroughSequence.pipe(
+        Effect.provideService(Statement.CurrentTransformer, countMetadataQueries),
+      );
+      const cachedAgain = yield* store.prunedThroughSequence.pipe(
+        Effect.provideService(Statement.CurrentTransformer, countMetadataQueries),
+      );
+      assert.equal(refreshed, 42);
+      assert.equal(cachedAgain, 42);
+      assert.equal(metadataQueries, 2);
+    }).pipe(Effect.provide(Layer.fresh(layerTest))),
 );

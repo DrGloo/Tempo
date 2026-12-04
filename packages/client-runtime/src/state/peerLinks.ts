@@ -1,5 +1,6 @@
 import {
   type EnvironmentId,
+  type OrchestrationV2ThreadShell,
   type PeerLinkSummary,
   type PeerLinkThreadInput,
   WS_METHODS,
@@ -168,6 +169,60 @@ export function createPeerLinkEnvironmentAtoms<R, E>(
     }),
   };
 }
+
+/** Moving threads to linked environments, as one environment's server does it. */
+export function createThreadHandoffEnvironmentAtoms<R, E>(
+  runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
+) {
+  const sameThread = {
+    mode: "singleFlight" as const,
+    key: (target: {
+      readonly environmentId: EnvironmentId;
+      readonly input: { threadId: string };
+    }) => JSON.stringify([target.environmentId, target.input.threadId]),
+  };
+  const adopt = createEnvironmentRpcCommand(runtime, {
+    label: "environment-data:thread-handoff:adopt",
+    tag: WS_METHODS.threadHandoffAdopt,
+    concurrency: sameThread,
+  });
+  return {
+    adopt,
+    options: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:thread-handoff:options",
+      tag: WS_METHODS.threadHandoffOptions,
+      // Each read asks every linked environment for a matching project.
+      staleTimeMs: 15_000,
+    }),
+    start: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:thread-handoff:start",
+      tag: WS_METHODS.threadHandoffStart,
+      concurrency: sameThread,
+      // The user who moved the thread makes it theirs where it landed, when this client has
+      // its own connection there. Otherwise the thread offers that itself once they open it.
+      onSuccess: (_target, registry, moved) =>
+        moved.state === "departed"
+          ? adopt
+              .run(registry, {
+                environmentId: moved.environmentId,
+                input: { threadId: moved.threadId },
+              })
+              .pipe(Effect.ignore)
+          : Effect.void,
+    }),
+    cancel: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:thread-handoff:cancel",
+      tag: WS_METHODS.threadHandoffCancel,
+      concurrency: sameThread,
+    }),
+  };
+}
+
+type ThreadHandoff = NonNullable<OrchestrationV2ThreadShell["handoff"]>;
+
+/** A thread can start a move unless one is waiting, under way or done. */
+export const threadCanStartHandoff = (handoff: ThreadHandoff | null | undefined): boolean =>
+  handoff == null || handoff.state === "failed";
 
 const EXPIRY_WARNING_DAYS = 5;
 

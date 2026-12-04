@@ -8,8 +8,10 @@ import { assert, describe, it } from "@effect/vitest";
 import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@drgloo/provider-core/server/runtimeInstructions";
 
 import {
+  PI_TEMPO_ADMIT_COMMAND,
   PI_TEMPO_MCP_EXTENSION_SOURCE,
   PI_TEMPO_SERVICE_TIER_COMMAND,
+  TEMPO_PI_RESUMED_STARTUP_ENV,
 } from "./mcpExtensionSource.ts";
 import { loadMcpBridge } from "./mcpBridge.testkit.ts";
 
@@ -44,6 +46,7 @@ async function loadHooks(
   );
   await NodeVM.runInNewContext(`${source}\ntempoMcpExtension(pi)`, {
     process: { env: {}, argv },
+    Buffer,
     NodeFSP,
     NodePath,
     stripFrontmatter: (content: string) => content,
@@ -100,6 +103,62 @@ describe("Pi orchestration prompt section", () => {
   });
 });
 
+describe("Pi resume admission", () => {
+  const loadGate = async (env: Record<string, string>) => {
+    const handlers = new Map<string, Array<(event: unknown) => unknown>>();
+    const commands = new Map<string, CommandHandler>();
+    const source = NodeModule.stripTypeScriptTypes(
+      PI_TEMPO_MCP_EXTENSION_SOURCE.replace(/^import .*;$/gm, "").replace(
+        "export default async function",
+        "async function",
+      ),
+    );
+    await NodeVM.runInNewContext(`${source}\nt3McpExtension(pi)`, {
+      process: { env, argv: [] },
+      pi: {
+        on: (name: string, handler: (event: unknown) => unknown) =>
+          handlers.set(name, [...(handlers.get(name) ?? []), handler]),
+        registerCommand: (name: string, options: { handler: CommandHandler }) =>
+          commands.set(name, options.handler),
+      },
+    });
+    return {
+      sessionStart: handlers.get("session_start")![0]!,
+      gate: handlers.get("before_agent_start")![0]!,
+      admit: commands.get(PI_TEMPO_ADMIT_COMMAND)!,
+    };
+  };
+  const settled = async (run: unknown) => {
+    let done = false;
+    void Promise.resolve(run).then(() => (done = true));
+    for (let tick = 0; tick < 5; tick++) await Promise.resolve();
+    return done;
+  };
+
+  it("holds runs of a resumed session until Tempo admits them", async () => {
+    const { sessionStart, gate, admit } = await loadGate({});
+    await sessionStart({ type: "session_start", reason: "startup" });
+    assert.isTrue(await settled(gate({})));
+    await sessionStart({ type: "session_start", reason: "resume" });
+    const held = gate({});
+    // Pi emits resume twice for one switch_session.
+    await sessionStart({ type: "session_start", reason: "resume" });
+    assert.isFalse(await settled(held));
+    await admit("");
+    assert.isTrue(await settled(held));
+    assert.isTrue(await settled(gate({})));
+  });
+
+  it("holds startup runs when Tempo spawned Pi on an existing session", async () => {
+    const { sessionStart, gate, admit } = await loadGate({ [TEMPO_PI_RESUMED_STARTUP_ENV]: "1" });
+    await sessionStart({ type: "session_start", reason: "startup" });
+    const held = gate({});
+    assert.isFalse(await settled(held));
+    await admit("");
+    assert.isTrue(await settled(held));
+  });
+});
+
 describe("Pi project trust", () => {
   it.each([
     { name: "a trusted folder", trusted: true, argv: [], notices: 0 },
@@ -123,6 +182,47 @@ describe("Pi project trust", () => {
     assert.equal(sent.length, notices * 2);
     for (const message of sent)
       assert.include(message, "for /repo because the folder is not trusted");
+  });
+});
+
+describe("Pi image media types", () => {
+  it("relabels a mislabelled image already in history before each model call", async () => {
+    const handlers = (await loadHooks()) as Map<
+      string,
+      (event: {
+        messages: ReadonlyArray<unknown>;
+      }) => { messages: ReadonlyArray<unknown> } | undefined
+    >;
+    const png = "iVBORw0KGgoAAAANSUhEUg==";
+    const jpeg = "/9j/4AAQSkZJRg==";
+    const history = [
+      {
+        role: "user",
+        content: [
+          { type: "text", text: "What colours are in this image?" },
+          { type: "image", data: png, mimeType: "image/jpeg" },
+          { type: "image", data: jpeg, mimeType: "image/jpeg" },
+        ],
+      },
+      { role: "assistant", content: [{ type: "text", text: "Provider error" }] },
+      { role: "user", content: [{ type: "text", text: "Say hi." }] },
+    ];
+
+    const result = handlers.get("context")!({ messages: history });
+
+    assert.deepEqual(result?.messages, [
+      {
+        role: "user",
+        content: [
+          { type: "text", text: "What colours are in this image?" },
+          { type: "image", data: png, mimeType: "image/png" },
+          { type: "image", data: jpeg, mimeType: "image/jpeg" },
+        ],
+      },
+      history[1],
+      history[2],
+    ]);
+    assert.isUndefined(handlers.get("context")!({ messages: [history[1], history[2]] }));
   });
 });
 
@@ -292,6 +392,30 @@ describe("Pi MCP tool exposure", () => {
       "a tool the restored loadout switched off stays off",
     );
     assert.equal(bridge.requests.length, requestCount + 1);
+  });
+
+  it("keeps a deferred tool's hidden alias active after tool_search loads its public tool", async () => {
+    const bridge = await loadMcpBridge({
+      modern: true,
+      toolSearchAvailable: true,
+      activatesOnRegistration: true,
+    });
+    const event = { systemPrompt: "" };
+    await bridge.handlers.get("session_start")!(event, discoveryContext);
+    assert.include(bridge.getActiveTools(), "mcp__tempo__preview_snapshot");
+
+    // tool_search loads the deferred public tool during a run.
+    bridge.restoreActiveTools([...bridge.getActiveTools(), "mcp__tempo__preview_snapshot"]);
+    await bridge.handlers.get("before_agent_start")!(event, discoveryContext);
+
+    // Pi hides recorded declarations with the current hidden set, so dropping the alias
+    // re-declares it in the prompt head and the next request misses the prompt cache.
+    assert.include(
+      bridge.getActiveTools(),
+      "mcp__tempo__preview_snapshot",
+      "the next run drops the alias recorded in the transcript",
+    );
+    assert.notInclude(bridge.declaredTools(), "mcp__tempo__preview_snapshot");
   });
 
   it.each(["legacy Pi", "disabled tool search"])(

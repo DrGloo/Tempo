@@ -1,6 +1,6 @@
 import * as HostProcess from "@drgloo/shared/HostProcess";
 import type { Certificate, Session, WebContents } from "electron";
-import { BrowserWindow, session, systemPreferences } from "electron";
+import { app, BrowserWindow, session, systemPreferences } from "electron";
 import { msg } from "gt-i18n";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -19,6 +19,7 @@ import * as SynchronizedRef from "effect/SynchronizedRef";
 import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as ElectronDialog from "../electron/ElectronDialog.ts";
 import { m } from "../i18n/messages.ts";
+import { resolveSpellCheckerLanguages } from "../window/SpellCheckerLanguages.ts";
 
 const PREVIEW_PARTITION_PREFIX = "persist:tempo-preview-";
 /** Ephemeral partitions omit persist: but retain a product prefix so the webview gate recognizes them. */
@@ -63,10 +64,9 @@ const externalProtocolPromptUrl = (rawUrl: string | undefined): string | null =>
   }
 };
 
-// Teams sends Electron User-Agents to an error page before sign-in. Electron allows one listener per session.
-const isTeamsUrl = (url: string): boolean =>
-  url.startsWith("https://teams.cloud.microsoft/") ||
-  url.startsWith("https://teams.microsoft.com/");
+// A Chrome User-Agent from a browser without Chrome's brands gets Google's full sign-in flow, which
+// rejects this browser as embedded after the email step. The Electron User-Agent gets the lite flow.
+const isGoogleSignInUrl = (url: string): boolean => url.startsWith("https://accounts.google.com/");
 
 const GREASE_CHARS = [" ", "(", ":", "-", ".", "/", ")", ";", "=", "?", "_"];
 const GREASE_VERSIONS = ["8", "99", "24"];
@@ -88,6 +88,13 @@ export const lowEntropyClientHints = (
     "sec-ch-ua-platform": `"${platform === "darwin" ? "macOS" : platform === "win32" ? "Windows" : "Linux"}"`,
   };
 };
+
+/** Chrome's reduced User-Agent on this engine: Electron's own without its app and `Electron/` tokens. */
+export const chromeUserAgent = (nativeUserAgent: string, chromeVersion: string): string =>
+  nativeUserAgent.replace(
+    /\(KHTML, like Gecko\) .* Safari\/537\.36$/,
+    `(KHTML, like Gecko) Chrome/${Number.parseInt(chromeVersion, 10)}.0.0.0 Safari/537.36`,
+  );
 
 const isPotentiallyTrustworthy = (rawUrl: string): boolean => {
   try {
@@ -163,7 +170,7 @@ const CERTIFICATE_APPROVALS_FILE = "tempo-certificate-approvals.json";
 /** Server-chosen certificate names must not add lines or flood the prompt. */
 const promptCertificateName = (name: string): string => {
   const flat = name.replace(/\s+/g, " ").trim();
-  return flat.length > 120 ? `${flat.slice(0, 120)}…` : flat;
+  return flat.length > 120 ? `${flat.slice(0, 120).replace(/\p{Surrogate}$/u, "")}…` : flat;
 };
 
 const promptCertificateDate = (seconds: number): string =>
@@ -407,6 +414,28 @@ export const make = Effect.gen(function* BrowserSessionMake() {
         ),
     );
   };
+  /**
+   * App links the user declined, by page. A page that retries one is refused without a prompt
+   * until the user presses a key or mouse button in it or it loads another document.
+   */
+  const declinedExternalUrls = new WeakMap<WebContents, Set<string>>();
+  const rememberDeclinedExternal = (requester: WebContents, url: string): void => {
+    const known = declinedExternalUrls.get(requester);
+    if (known !== undefined) {
+      known.add(url);
+      return;
+    }
+    const declined = new Set([url]);
+    declinedExternalUrls.set(requester, declined);
+    requester.on("did-navigate", () => declined.clear());
+    // Main sees these for every frame and for popups, which have no preload to report a press.
+    requester.on("before-input-event", (_event, input) => {
+      if (input.type === "keyDown") declined.clear();
+    });
+    requester.on("before-mouse-event", (_event, mouse) => {
+      if (mouse.type === "mouseDown") declined.clear();
+    });
+  };
   /** Electron launches external protocols after granting openExternal; untrusted pages require confirmation. */
   const confirmOpenExternal = (
     requester: WebContents | null,
@@ -414,7 +443,7 @@ export const make = Effect.gen(function* BrowserSessionMake() {
     callback: (granted: boolean) => void,
   ): void => {
     const url = externalProtocolPromptUrl(rawUrl);
-    if (url === null) {
+    if (url === null || (requester !== null && declinedExternalUrls.get(requester)?.has(url))) {
       callback(false);
       return;
     }
@@ -432,7 +461,10 @@ export const make = Effect.gen(function* BrowserSessionMake() {
           url: truncateForPrompt(url),
         }),
       },
-      (answer) => callback(answer === true),
+      (answer) => {
+        if (answer === false && requester !== null) rememberDeclinedExternal(requester, url);
+        callback(answer === true);
+      },
     );
   };
 
@@ -706,12 +738,32 @@ export const make = Effect.gen(function* BrowserSessionMake() {
     namespace?: BrowserSessionPartitionNamespace,
   ) {
     const partition = yield* getPartition(scope, persistent, namespace);
+    const preferredSystemLanguages = yield* electronApp.preferredSystemLanguages;
     return yield* SynchronizedRef.modifyEffect(sessionsRef, (sessions) => {
       const existing = sessions.get(partition);
       if (existing) return Effect.succeed([existing, sessions] as const);
       return Effect.try({
         try: () => {
+          // Sites refuse the app and Electron tokens. Workers read only the app-wide fallback, and a
+          // page whose workers disagree with it fails Turnstile (600010), so a session override can't
+          // do this. The app window's session follows the fallback too, so it is pinned first.
+          const nativeUserAgent = app.userAgentFallback;
+          const previewUserAgent = chromeUserAgent(nativeUserAgent, process.versions.chrome);
+          if (previewUserAgent !== nativeUserAgent) {
+            session.defaultSession.setUserAgent(nativeUserAgent);
+            app.userAgentFallback = previewUserAgent;
+          }
           const browserSession = session.fromPartition(partition);
+          // Each session has its own dictionaries; the app window's follow the OS the same way.
+          if (platform !== "darwin") {
+            const spellCheckerLanguages = resolveSpellCheckerLanguages(
+              browserSession.getSpellCheckerLanguages(),
+              preferredSystemLanguages,
+              browserSession.availableSpellCheckerLanguages,
+            );
+            if (spellCheckerLanguages)
+              browserSession.setSpellCheckerLanguages(spellCheckerLanguages);
+          }
           // Location and clipboard decisions are remembered separately for each origin.
           const permissionDecisions = {
             "clipboard-read": new Map<string, boolean>(),
@@ -856,7 +908,6 @@ export const make = Effect.gen(function* BrowserSessionMake() {
               },
             );
           };
-          // Rewriting Electron's native User-Agent makes Turnstile fail integrity checks with error 600010.
           browserSession.setPermissionRequestHandler(
             (webContents, permission, callback, details) => {
               if (permission === "openExternal") {
@@ -912,6 +963,7 @@ export const make = Effect.gen(function* BrowserSessionMake() {
             },
           );
           const clientHints = lowEntropyClientHints(process.versions.chrome, platform);
+          const electronUserAgent = session.defaultSession.getUserAgent();
           // Electron adds client hints to subresources only; sites that compare them across a session reject navigations without them.
           browserSession.webRequest.onBeforeSendHeaders(
             { urls: ["http://*/*", "https://*/*"] },
@@ -924,14 +976,9 @@ export const make = Effect.gen(function* BrowserSessionMake() {
               ) {
                 next = { ...next, ...clientHints };
               }
-              if (isTeamsUrl(url)) {
-                const userAgent = Object.entries(next).find(
-                  ([name]) => name.toLowerCase() === "user-agent",
-                );
-                if (userAgent !== undefined) {
-                  const [name, value] = userAgent;
-                  next = { ...next, [name]: value.replace(/ Electron\/\S+/, "") };
-                }
+              if (isGoogleSignInUrl(url)) {
+                const name = Object.keys(next).find((key) => key.toLowerCase() === "user-agent");
+                if (name !== undefined) next = { ...next, [name]: electronUserAgent };
               }
               callback(next === requestHeaders ? {} : { requestHeaders: next });
             },

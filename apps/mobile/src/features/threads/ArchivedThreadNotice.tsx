@@ -17,15 +17,13 @@ export function archivedThreadSendBlockReason(
   return thread.archivedAt === null ? null : resolve(ARCHIVED_SEND_BLOCK);
 }
 
-const ignoreCompletion = () => {};
-
 /** Without `canOperateThread` the notice only explains; the connection cannot change threads. */
 export function ArchivedThreadNotice(props: {
   readonly thread: EnvironmentThreadShell;
   readonly canOperateThread: boolean;
 }) {
   const gt = useGT();
-  const { unarchiveThread } = useArchivedThreadListActions(ignoreCompletion);
+  const { unarchiveThread } = useArchivedThreadListActions();
   if (props.thread.archivedAt === null) return null;
   return (
     <View className="gap-2 px-4 pb-3">

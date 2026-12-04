@@ -982,7 +982,15 @@ layer("GitHubPullRequestApi.layer", (it) => {
               output(
                 encodeJson({
                   data: {
-                    nodes: [{ __typename: "Commit", oid: "regular", additions: 18, deletions: 7 }],
+                    nodes: [
+                      {
+                        __typename: "Commit",
+                        oid: "regular",
+                        additions: 18,
+                        deletions: 7,
+                        changedFilesIfAvailable: 12,
+                      },
+                    ],
                   },
                 }),
               ),
@@ -999,7 +1007,11 @@ layer("GitHubPullRequestApi.layer", (it) => {
           "deletions",
         );
         if (kind === "mixed") {
-          expect(activity.commits[0]).toMatchObject({ additions: 18, deletions: 7 });
+          expect(activity.commits[0]).toMatchObject({
+            additions: 18,
+            deletions: 7,
+            changedFiles: 12,
+          });
         } else if (kind === "unavailable") {
           expect(activity.commits[0]).not.toHaveProperty("additions");
         }
@@ -1054,7 +1066,15 @@ layer("GitHubPullRequestApi.layer", (it) => {
               output(
                 encodeJson({
                   data: {
-                    nodes: [{ __typename: "Commit", oid: "regular", additions: 3, deletions: 1 }],
+                    nodes: [
+                      {
+                        __typename: "Commit",
+                        oid: "regular",
+                        additions: 3,
+                        deletions: 1,
+                        changedFilesIfAvailable: null,
+                      },
+                    ],
                   },
                 }),
               ),
@@ -1074,6 +1094,7 @@ layer("GitHubPullRequestApi.layer", (it) => {
       const activity = yield* cli.getPullRequestActivity(pullRequestInput);
 
       expect(activity.commits[0]).toMatchObject({ additions: 3, deletions: 1 });
+      expect(activity.commits[0]).not.toHaveProperty("changedFiles");
       expect(activity.truncated).toBe(false);
       expect(mockedExecute).toHaveBeenCalledTimes(3);
     }),
@@ -1586,6 +1607,58 @@ layer("GitHubPullRequestApi.layer", (it) => {
 
       assert.strictEqual(mockedExecute.mock.calls.length, 2);
       assert.isTrue(batch.truncated);
+    }),
+  );
+
+  it.effect("lists the rows the app can read when the user's own login is rate limited", () =>
+    Effect.gen(function* () {
+      mockedAppToken.mockReturnValue(Effect.succeedSome("app"));
+      mockedCredential.mockReturnValue(
+        // Its own token: the pause this test leaves is scoped to the credential's fingerprint.
+        Effect.succeed({ token: Redacted.make("spent"), fingerprint: "github.com:spent" }),
+      );
+      mockedExecute.mockImplementation((call) =>
+        Effect.succeed(
+          call.kind === "graphql" && call.authorization === "Bearer app"
+            ? output(
+                encodeJson({
+                  data: { search: { pageInfo: lastPage, nodes: rows(2, 1) } },
+                  errors: [
+                    {
+                      type: "FORBIDDEN",
+                      message: "Resource not accessible by integration",
+                      path: ["search", "nodes", 0, "reviewRequests"],
+                    },
+                  ],
+                }),
+              )
+            : output(
+                encodeJson({
+                  data: null,
+                  errors: [{ type: "RATE_LIMITED", message: "API rate limit exceeded" }],
+                }),
+                false,
+                false,
+                graphqlQuota(0),
+              ),
+        ),
+      );
+      const cli = yield* GitHubPullRequestApi.GitHubPullRequestApi;
+      const list = cli.listPullRequests({
+        cwd: "/w",
+        repository: "acme/web",
+        host: "github.com",
+        state: "open",
+        involvement: "all",
+        viewer: "bilal",
+        limit: 10,
+      });
+
+      // The first read meets the personal limit; the second finds the host paused for it.
+      for (const _ of [1, 2]) {
+        const batch = yield* list;
+        expect(batch.items.map((item) => item.number)).toEqual([1, 2]);
+      }
     }),
   );
 
@@ -2611,6 +2684,48 @@ layer("GitHubPullRequestApi.layer", (it) => {
     }),
   );
 
+  it.effect("names the gh account a pull request read of an unseen repository used", () =>
+    Effect.gen(function* () {
+      mockedCredential.mockImplementation((host) =>
+        Effect.succeed({
+          token: Redacted.make("account-a-token"),
+          fingerprint: `${host}:account-a-token`,
+          source: "gh",
+        }),
+      );
+      route(
+        [
+          "PullRequestCore",
+          {
+            data: { repository: null },
+            errors: [
+              {
+                type: "NOT_FOUND",
+                path: ["repository"],
+                message: "Could not resolve to a Repository with the name 'acme/private'.",
+              },
+            ],
+          },
+        ],
+        ["user", { id: 1, login: "account-a" }],
+      );
+      const provider = yield* GitHubPullRequestProvider.make;
+      const error = yield* Effect.flip(
+        provider.getChangeRequest({
+          cwd: "/w",
+          repository: "acme/private",
+          host: "github.com",
+          number: 7,
+        }),
+      );
+      expect(error.reason).toBe("not-found");
+      expect(`${error.detail} ${error.accessHint ?? ""}`).toContain("account-a");
+      expect(`${error.detail} ${error.accessHint ?? ""}`).toContain(
+        "Settings → Source control & issues",
+      );
+    }),
+  );
+
   const branchToDelete = (pullRequest: Readonly<Record<string, unknown>> = {}) => ({
     data: {
       repository: {
@@ -3209,6 +3324,67 @@ layer("GitHubPullRequestApi.layer", (it) => {
 
       expect(runs.map((run) => run.id)).toEqual([10]);
       assert.strictEqual(restCallsTo("actions/runs?").length, 0);
+    }),
+  );
+
+  it.effect("revalidates the action-required workflow runs read with its ETag", () =>
+    Effect.gen(function* () {
+      mockedExecute.mockImplementation((call) => {
+        if (call.kind === "graphql") return Effect.succeed(output(encodeJson(heads([7]))));
+        if (call.ifNoneMatch === 'W/"runs-v1"') {
+          return Effect.succeed(output("", false, false, {}, 304));
+        }
+        return Effect.succeed(
+          output(encodeJson(workflowRuns([10])), false, false, { etag: 'W/"runs-v1"' }),
+        );
+      });
+      const cli = yield* GitHubPullRequestApi.GitHubPullRequestApi;
+      const read = cli.listWorkflowRunsRequiringApproval({
+        cwd: "/w",
+        repository: "acme/web",
+        host: "github.com",
+        number: 7,
+        headSha: "abc123",
+        headBranch: "feat/page",
+        headRepositoryOwner: "octocat",
+        isCrossRepository: true,
+      });
+
+      yield* read;
+      const second = yield* read;
+
+      expect(second.map((run) => run.id)).toEqual([10]);
+      expect(restCallsTo("actions/runs?")[1]).toMatchObject({ ifNoneMatch: 'W/"runs-v1"' });
+    }),
+  );
+
+  it.effect("leaves an app credential unpinned so the policy can hand it to the gh login", () =>
+    Effect.gen(function* () {
+      mockedCredential.mockReturnValue(
+        Effect.succeed({ token: Redacted.make("app"), fingerprint: "app", source: "app" }),
+      );
+      const pins: Array<unknown> = [];
+      mockedExecute.mockImplementation((call) =>
+        Effect.gen(function* () {
+          if (call.kind === "graphql") return output(encodeJson(heads([7])));
+          pins.push(yield* GitHubRequestPolicy.PinnedGitHubCredential);
+          return output(encodeJson(workflowRuns([10])), false, false, { etag: 'W/"runs-v1"' });
+        }),
+      );
+      const cli = yield* GitHubPullRequestApi.GitHubPullRequestApi;
+
+      yield* cli.listWorkflowRunsRequiringApproval({
+        cwd: "/w",
+        repository: "acme/web",
+        host: "github.com",
+        number: 7,
+        headSha: "abc123",
+        headBranch: "feat/page",
+        headRepositoryOwner: "octocat",
+        isCrossRepository: true,
+      });
+
+      expect(pins).toEqual([null]);
     }),
   );
 

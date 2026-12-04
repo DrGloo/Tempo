@@ -290,7 +290,7 @@ function GitOverviewSheetContent(props: GitOverviewSheetProps) {
       return undefined;
     }
     if (item.dialogAction === "commit" && status.hasWorkingTreeChanges) {
-      const fileCount = status.workingTree?.files.length ?? 0;
+      const fileCount = status.workingTree?.fileCount ?? status.workingTree?.files.length ?? 0;
       return gt("{count, plural, one {{count} file changed} other {{count} files changed}}", {
         count: fileCount,
       });
@@ -472,7 +472,12 @@ function GitOverviewSheetContent(props: GitOverviewSheetProps) {
       ) : null}
 
       {repository === undefined && linkedPrLines.length > 0 ? (
-        <ListSection title={gt("Linked {terms}", { terms: linkedPrActions.terminology.plural })}>
+        <ListSection
+          title={gt(
+            "{term, select, mr {Linked merge requests} cr {Linked change requests} other {Linked pull requests}}",
+            { term: changeRequestTermKind(linkedPrActions.terminology) },
+          )}
+        >
           {linkedPrLines.map((line, index) => (
             <LinkedPullRequestRow
               key={linkedPullRequestKey(line)}

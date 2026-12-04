@@ -22,6 +22,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as HandoffTestkit from "../peer/handoff/ThreadHandoff.testkit.ts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
@@ -293,7 +294,12 @@ describe("orchestrator MCP toolkit", () => {
             Layer.provide(layerOrchestration),
           ),
         ),
-        Layer.provide(Layer.mock(RemoteDelegation.RemoteDelegation)({})),
+        Layer.provide(
+          Layer.merge(
+            Layer.mock(RemoteDelegation.RemoteDelegation)({}),
+            HandoffTestkit.layerUnused,
+          ),
+        ),
         Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
       );
 
@@ -401,6 +407,15 @@ describe("orchestrator MCP toolkit", () => {
               }),
             ),
           );
+        // A compacted parent often keeps only the child thread link, so the child id resolves and acknowledges too.
+        const byChildThread = yield* invoke("task_status", {
+          taskId: delegatedStart.childThreadId,
+        });
+        expect(byChildThread.isError).not.toBe(true);
+        expect(
+          (yield* decodeDelegateTaskResult(byChildThread.structuredContent).pipe(Effect.orDie))
+            .taskId,
+        ).toBe(delegatedStart.taskId);
         const delegatedStatusCall = yield* invoke("task_status", {
           taskId: delegatedStart.taskId,
         });
@@ -418,6 +433,15 @@ describe("orchestrator MCP toolkit", () => {
           latestTerminalResultContextTransferId: null,
         });
         expect(delegated.resultContextTransferId).not.toBeNull();
+
+        // An id that matches nothing is not an ownership problem; name the caller's real tasks.
+        const unknown = yield* invoke("task_status", {
+          taskId: "node:delegated-task:does-not-exist",
+        });
+        expect(unknown.isError).toBe(true);
+        const unknownText = JSON.stringify(unknown.content);
+        expect(unknownText).not.toContain("does not belong");
+        expect(unknownText).toContain(delegatedStart.taskId);
 
         const delegatedChild = yield* orchestrator.getThreadProjection(
           localChild(delegated.childThreadId),

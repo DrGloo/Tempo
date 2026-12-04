@@ -21,12 +21,23 @@ import type {
   ServerProvider,
   ThreadId,
 } from "@drgloo/contracts";
+import { copySorted } from "@drgloo/shared/Array";
 import { resolveSelectableModel } from "@drgloo/shared/model";
 import { msg } from "gt-react-native";
 
 import { m, type MessageResolver } from "../../i18n/messages";
 
 export type SubagentRowTone = "working" | "completed" | "failed" | "stopped";
+
+export function orderAgentsSheetRows<T extends Pick<OrchestrationV2Subagent, "status">>(
+  subagents: ReadonlyArray<T>,
+): ReadonlyArray<T> {
+  return copySorted(
+    subagents,
+    (left, right) =>
+      Number(isActiveSubagentStatus(right.status)) - Number(isActiveSubagentStatus(left.status)),
+  );
+}
 
 export interface SubagentRowPresentation {
   readonly title: string;

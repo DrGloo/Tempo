@@ -221,7 +221,7 @@ function ExtendedOfficeViewer(props: {
   }[navigation];
   const sizeDetails =
     fileSize !== undefined
-      ? ` · ${fileSize === 0 ? gt("0 bytes") : formatAttachmentSize(fileSize, messages)}`
+      ? ` · ${fileSize === 0 ? gt("0 bytes") : formatAttachmentSize(fileSize, messages, undefined)}`
       : "";
   return (
     <div className="flex min-h-0 flex-1 flex-col">

@@ -3,8 +3,10 @@ import {
   type DeviceServiceState,
   type EnvironmentId,
   type PreviewSessionSnapshot,
+  type ServerConfig,
   ThreadId,
 } from "@drgloo/contracts";
+import { Atom, AtomRegistry } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { browserMiniPlayerSource, usePreviewMiniPlayerStore } from "../../previewMiniPlayerStore";
@@ -14,17 +16,24 @@ import {
   applyPreviewServerSnapshot,
   beginPreviewSessionClose,
   cancelPreviewSessionClose,
+  type DesktopPreviewOverlay,
   reconcilePreviewServerSessions,
   resetPreviewStateForTests,
+  type ThreadPreviewState,
 } from "../../previewStateStore";
 import { useRightPanelStore } from "../../rightPanelStore";
 import {
   applyDeviceSnapshot,
+  dockFloatingPreviewInPanel,
+  floatBrowserSurface,
   floatDeviceSurface,
+  floatPanelSurfaceOnClose,
   followPreviewSessions,
   resetDeviceSessionBaselinesForTests,
   revealServerTabs,
+  shouldWatchEnvironmentDevices,
   startAgentOpenedPreviews,
+  startEnvironmentDeviceWatches,
 } from "./agentOpenedPreviews";
 
 vi.mock("../../state/entities", () => ({
@@ -192,6 +201,106 @@ describe("floatDeviceSurface", () => {
     setup();
     floatDeviceSurface(ref, source, deviceState({ sessions: [] }));
     expect(miniPlayerSource()).toBeUndefined();
+  });
+});
+
+describe("floatBrowserSurface", () => {
+  const tab = (navStatus: PreviewSessionSnapshot["navStatus"]): PreviewSessionSnapshot => ({
+    threadId: "thread-1",
+    tabId: "tab_a",
+    navStatus,
+    canGoBack: false,
+    canGoForward: false,
+    updatedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const state = (
+    snapshot: PreviewSessionSnapshot,
+    desktopNavStatus?: PreviewSessionSnapshot["navStatus"],
+  ) => ({
+    ...previewStateTesting.EMPTY_THREAD_PREVIEW_STATE,
+    sessions: { tab_a: snapshot },
+    desktopByTabId: desktopNavStatus
+      ? { tab_a: { navStatus: desktopNavStatus } as DesktopPreviewOverlay }
+      : {},
+  });
+  const loading = { _tag: "Loading", url: "http://localhost:5173/", title: "" } as const;
+
+  it("floats a navigated tab but not one that never left the empty page", () => {
+    setup();
+    floatBrowserSurface(ref, "tab_a", state(tab({ _tag: "Idle" })));
+    expect(miniPlayerSource()).toBeUndefined();
+
+    floatBrowserSurface(ref, "tab_a", state(tab(loading)));
+    expect(miniPlayerSource()).toEqual(browserMiniPlayerSource("tab_a"));
+  });
+
+  it("follows the desktop page when the server snapshot has not caught up", () => {
+    setup();
+    floatBrowserSurface(ref, "tab_a", state(tab({ _tag: "Idle" }), loading));
+    expect(miniPlayerSource()).toEqual(browserMiniPlayerSource("tab_a"));
+  });
+});
+
+describe("floatPanelSurfaceOnClose", () => {
+  const browser = browserMiniPlayerSource("tab_panel");
+  const previewState = {
+    ...previewStateTesting.EMPTY_THREAD_PREVIEW_STATE,
+    sessions: {
+      tab_panel: {
+        threadId: "thread-1",
+        tabId: "tab_panel",
+        navStatus: { _tag: "Loading", url: "http://localhost:5173/", title: "" },
+        canGoBack: false,
+        canGoForward: false,
+        updatedAt: "2026-01-01T00:00:00.000Z",
+      },
+    },
+  } satisfies ThreadPreviewState;
+
+  it.each([
+    { name: "floats a browser", source: browser, autoShow: true, before: null, after: browser },
+    {
+      name: "floats no browser with Auto-show off",
+      source: browser,
+      autoShow: false,
+      before: null,
+      after: undefined,
+    },
+    {
+      name: "keeps a float the user opened with Auto-show off",
+      source: browser,
+      autoShow: false,
+      before: browser,
+      after: browser,
+    },
+  ])("$name", ({ source, autoShow, before, after }) => {
+    setup();
+    if (before) usePreviewMiniPlayerStore.getState().open(ref, before);
+    floatPanelSurfaceOnClose(ref, source, {
+      autoShowFloatingPreview: autoShow,
+      previewState,
+      deviceState: deviceState({ sessions: [session] }),
+    });
+    expect(miniPlayerSource()).toEqual(after);
+  });
+});
+
+describe("dockFloatingPreviewInPanel", () => {
+  it("ends the float when the reopened panel shows that browser, and keeps other floats", () => {
+    setup();
+    useRightPanelStore.getState().openBrowser(ref, "tab_panel");
+    useRightPanelStore.getState().close(ref);
+    usePreviewMiniPlayerStore.getState().open(ref, browserMiniPlayerSource("tab_panel"));
+    dockFloatingPreviewInPanel(ref);
+    expect(miniPlayerSource()).toEqual(browserMiniPlayerSource("tab_panel"));
+
+    useRightPanelStore.getState().toggleVisibility(ref);
+    dockFloatingPreviewInPanel(ref);
+    expect(miniPlayerSource()).toBeUndefined();
+
+    usePreviewMiniPlayerStore.getState().open(ref, browserMiniPlayerSource("tab_other"));
+    dockFloatingPreviewInPanel(ref);
+    expect(miniPlayerSource()).toEqual(browserMiniPlayerSource("tab_other"));
   });
 });
 
@@ -404,5 +513,205 @@ describe("startAgentOpenedPreviews", () => {
       revision: 3,
     });
     expect(floatingTabId()).toBeNull();
+  });
+});
+
+describe("startEnvironmentDeviceWatches", () => {
+  const configWithDeviceSettings = (input: {
+    readonly enableDeviceSupport: boolean;
+    readonly enableAgentDeviceAccess: boolean;
+  }) =>
+    ({
+      settings: input,
+    }) as unknown as ServerConfig;
+
+  it("watches an environment only when agent device access is enabled or a device is floating", () => {
+    expect(shouldWatchEnvironmentDevices(undefined, false)).toBe(false);
+    expect(
+      shouldWatchEnvironmentDevices(
+        configWithDeviceSettings({ enableDeviceSupport: false, enableAgentDeviceAccess: true }),
+        false,
+      ),
+    ).toBe(false);
+    expect(
+      shouldWatchEnvironmentDevices(
+        configWithDeviceSettings({ enableDeviceSupport: true, enableAgentDeviceAccess: false }),
+        false,
+      ),
+    ).toBe(false);
+    expect(
+      shouldWatchEnvironmentDevices(
+        configWithDeviceSettings({ enableDeviceSupport: true, enableAgentDeviceAccess: true }),
+        false,
+      ),
+    ).toBe(true);
+    expect(shouldWatchEnvironmentDevices(undefined, true)).toBe(true);
+  });
+
+  it("stays quiet when device access is off and starts/stops dynamically with settings and floating devices", () => {
+    setup();
+    const registry = AtomRegistry.make();
+    const connectedEnvironmentIdsAtom = Atom.make<ReadonlyArray<EnvironmentId>>([
+      ref.environmentId,
+    ]).pipe(Atom.keepAlive);
+    const serverConfigsAtom = Atom.make<ReadonlyMap<EnvironmentId, ServerConfig>>(
+      new Map([
+        [
+          ref.environmentId,
+          configWithDeviceSettings({
+            enableDeviceSupport: false,
+            enableAgentDeviceAccess: false,
+          }),
+        ],
+      ]),
+    ).pipe(Atom.keepAlive);
+
+    const active = new Set<EnvironmentId>();
+    const watchEnvironment = vi.fn((environmentId: EnvironmentId) => {
+      active.add(environmentId);
+      return () => {
+        active.delete(environmentId);
+      };
+    });
+
+    const stop = startEnvironmentDeviceWatches({
+      registry,
+      connectedEnvironmentIdsAtom,
+      serverConfigsAtom,
+      watchEnvironment,
+    });
+
+    expect(watchEnvironment).not.toHaveBeenCalled();
+    expect([...active]).toEqual([]);
+
+    registry.set(
+      serverConfigsAtom,
+      new Map([
+        [
+          ref.environmentId,
+          configWithDeviceSettings({
+            enableDeviceSupport: true,
+            enableAgentDeviceAccess: false,
+          }),
+        ],
+      ]),
+    );
+    expect(watchEnvironment).not.toHaveBeenCalled();
+
+    usePreviewMiniPlayerStore.getState().open(ref, {
+      kind: "device",
+      hostId: "local",
+      deviceId: "pixel",
+      platform: "android",
+      name: "Pixel 8",
+    });
+    expect(watchEnvironment).toHaveBeenCalledTimes(1);
+    expect([...active]).toEqual([ref.environmentId]);
+
+    usePreviewMiniPlayerStore.getState().close(ref);
+    expect([...active]).toEqual([]);
+
+    registry.set(
+      serverConfigsAtom,
+      new Map([
+        [
+          ref.environmentId,
+          configWithDeviceSettings({
+            enableDeviceSupport: true,
+            enableAgentDeviceAccess: true,
+          }),
+        ],
+      ]),
+    );
+    expect(watchEnvironment).toHaveBeenCalledTimes(2);
+    expect([...active]).toEqual([ref.environmentId]);
+
+    registry.set(connectedEnvironmentIdsAtom, []);
+    expect([...active]).toEqual([]);
+
+    stop();
+    registry.dispose();
+  });
+
+  it("clears the baseline when demand ends but preserves it across transient disconnects", () => {
+    setup();
+    const otherRef = scopeThreadRef(ref.environmentId, ThreadId.make("thread-2"));
+    const otherSession = { ...session, threadId: otherRef.threadId };
+    const registry = AtomRegistry.make();
+    const connectedEnvironmentIdsAtom = Atom.make<ReadonlyArray<EnvironmentId>>([
+      ref.environmentId,
+    ]).pipe(Atom.keepAlive);
+    const serverConfigsAtom = Atom.make<ReadonlyMap<EnvironmentId, ServerConfig>>(
+      new Map([
+        [
+          ref.environmentId,
+          configWithDeviceSettings({
+            enableDeviceSupport: true,
+            enableAgentDeviceAccess: false,
+          }),
+        ],
+      ]),
+    ).pipe(Atom.keepAlive);
+    const stop = startEnvironmentDeviceWatches({
+      registry,
+      connectedEnvironmentIdsAtom,
+      serverConfigsAtom,
+      watchEnvironment: () => () => {},
+    });
+
+    usePreviewMiniPlayerStore.getState().open(ref, {
+      kind: "device",
+      hostId: "local",
+      deviceId: "pixel",
+      platform: "android",
+      name: "Pixel 8",
+    });
+    applyDeviceSnapshot(ref.environmentId, deviceState({ sessions: [session] }), floating);
+
+    usePreviewMiniPlayerStore.getState().close(ref);
+    usePreviewMiniPlayerStore.getState().open(ref, {
+      kind: "device",
+      hostId: "local",
+      deviceId: "pixel",
+      platform: "android",
+      name: "Pixel 8",
+    });
+    applyDeviceSnapshot(
+      ref.environmentId,
+      deviceState({ sessions: [session, otherSession] }),
+      floating,
+    );
+    expect(
+      usePreviewMiniPlayerStore.getState().byThreadKey[scopedThreadKey(otherRef)],
+    ).toBeUndefined();
+
+    usePreviewMiniPlayerStore.getState().close(ref);
+    registry.set(
+      serverConfigsAtom,
+      new Map([
+        [
+          ref.environmentId,
+          configWithDeviceSettings({
+            enableDeviceSupport: true,
+            enableAgentDeviceAccess: true,
+          }),
+        ],
+      ]),
+    );
+    applyDeviceSnapshot(ref.environmentId, deviceState({ sessions: [session] }), floating);
+
+    registry.set(connectedEnvironmentIdsAtom, []);
+    registry.set(connectedEnvironmentIdsAtom, [ref.environmentId]);
+    applyDeviceSnapshot(
+      ref.environmentId,
+      deviceState({ sessions: [session, otherSession] }),
+      floating,
+    );
+    expect(
+      usePreviewMiniPlayerStore.getState().byThreadKey[scopedThreadKey(otherRef)]?.source,
+    ).toMatchObject({ kind: "device", deviceId: "pixel" });
+
+    stop();
+    registry.dispose();
   });
 });

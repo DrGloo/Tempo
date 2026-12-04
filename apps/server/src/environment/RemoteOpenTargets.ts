@@ -1,13 +1,14 @@
 import { type RemoteOpenTarget } from "@drgloo/contracts";
 import * as HostProcess from "@drgloo/shared/HostProcess";
 import * as NetService from "@drgloo/shared/Net";
-import { readTailscaleSshEnabled, readTailscaleStatus } from "@drgloo/tailscale";
+import { readTailscaleSshEnabled } from "@drgloo/tailscale";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import { makeStaleWhileRevalidate } from "./staleWhileRevalidate.ts";
+import * as TailnetDiscovery from "./TailnetDiscovery.ts";
 
 const SSH_PORT = 22;
 const TARGETS_CACHE_TTL = "60 seconds";
@@ -23,6 +24,7 @@ export class RemoteOpenTargets extends Context.Service<
 export const make = Effect.gen(function* () {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const net = yield* NetService.NetService;
+  const readTailnet = yield* TailnetDiscovery.makeReadTailnet;
 
   const discoverTargets = Effect.gen(function* () {
     // Check both loopback families: sshd can be bound IPv6-only.
@@ -33,43 +35,38 @@ export const make = Effect.gen(function* () {
     );
     const username = yield* HostProcess.Username;
 
-    const tailscaleStatus = yield* readTailscaleStatus.pipe(
-      Effect.orElseSucceed(() => null),
-      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-    );
-    const magicDnsName =
-      tailscaleStatus?.running === false ? null : (tailscaleStatus?.magicDnsName ?? null);
+    const tailnet = yield* readTailnet;
 
     const targets: Array<RemoteOpenTarget> = [];
 
     if (!sshdListening) {
       // sshd may listen only on the tailnet address (ListenAddress), and Tailscale SSH
       // needs no local sshd; tailscaled alone does not prove an SSH route.
-      if (magicDnsName === null) return targets;
-      const tailnetSshdListening = yield* Effect.forEach(
-        tailscaleStatus?.tailnetIpv4Addresses ?? [],
-        (address) => net.hasListenerOnHost(SSH_PORT, address),
+      if (tailnet === null) return targets;
+      const tailnetSshdListening = yield* Effect.forEach(tailnet.ipv4Addresses, (address) =>
+        net.hasListenerOnHost(SSH_PORT, address),
       ).pipe(Effect.map((listening) => listening.includes(true)));
       const sshRoute =
         tailnetSshdListening ||
-        (yield* readTailscaleSshEnabled.pipe(
-          Effect.orElseSucceed(() => false),
-          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-        ));
+        (tailnet.fromCli &&
+          (yield* readTailscaleSshEnabled.pipe(
+            Effect.orElseSucceed(() => false),
+            Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+          )));
       if (sshRoute) {
         targets.push({
           kind: "tailscale",
-          host: magicDnsName,
+          host: tailnet.magicDnsName,
           ...(username === null ? {} : { username }),
         });
       }
       return targets;
     }
 
-    if (magicDnsName !== null) {
+    if (tailnet !== null) {
       targets.push({
         kind: "tailscale",
-        host: magicDnsName,
+        host: tailnet.magicDnsName,
         ...(username === null ? {} : { username }),
       });
     }

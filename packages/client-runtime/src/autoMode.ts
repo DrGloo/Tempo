@@ -16,7 +16,7 @@ import {
 import { autoLeadDemandForPolicy, routeAuto } from "@drgloo/shared/autoRouting";
 import { AUTO_ROUTING_REASON_COPY, AUTO_ROUTING_ROLE_COPY } from "@drgloo/shared/autoRoutingCopy";
 import { mFallback, msg } from "gt-i18n";
-import type { MFunctionType } from "gt-i18n/types";
+import type { MessageResolver } from "./errors/translatable.ts";
 
 export const AUTO_MODEL_ROUTING: ModelRouting = { mode: "auto" };
 
@@ -153,14 +153,15 @@ function reroutedCopy(
   from: NonNullable<RoutingDecision["reroutedFrom"]>,
   providerName: (instanceId: ProviderInstanceId) => string,
 ) {
-  const values = { provider: providerName(from.providerInstanceId), model: from.model };
+  const provider = providerName(from.providerInstanceId);
+  const model = from.model;
   switch (from.reason) {
     case "usage_limit":
-      return msg("Moved from {provider} {model} after a usage limit", values);
+      return msg`Moved from ${{ provider }} ${{ model }} after a usage limit`;
     case "provider_unavailable":
-      return msg("Moved from {provider} {model} while it was unavailable", values);
+      return msg`Moved from ${{ provider }} ${{ model }} while it was unavailable`;
     default:
-      return msg("Moved from {provider} {model}", values);
+      return msg`Moved from ${{ provider }} ${{ model }}`;
   }
 }
 
@@ -174,7 +175,7 @@ export interface RoutingDecisionSummary {
 export function describeRoutingDecision(
   decision: RoutingDecision,
   providerName: (instanceId: ProviderInstanceId) => string,
-  resolve: MFunctionType = mFallback,
+  resolve: MessageResolver = mFallback,
 ): RoutingDecisionSummary {
   const role = resolve(AUTO_ROUTING_ROLE_COPY[decision.role]);
   if (decision.reroutedFrom) {

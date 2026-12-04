@@ -52,6 +52,7 @@ import {
   PULL_REQUEST_WATCH_NO_CHECKS_MS,
   pullRequestWatchEndMessage,
   pullRequestWatchMessage,
+  type PullRequestWatchRemarkScope,
 } from "./pullRequestWatch.ts";
 
 /** Checks take minutes; faster sweeps waste the account's shared host quota. */
@@ -99,9 +100,16 @@ interface LastRead {
   readonly fingerprint: string;
   readonly inFlight: boolean;
   readonly remarksComplete: boolean;
+  /** The host could not list every review thread, so only top-level remarks were read. */
+  readonly inlineUnread: boolean;
   readonly watches: ReadonlySet<string>;
   readonly status: string | null;
   readonly remarks: string | null;
+}
+
+interface ReadRemarks {
+  readonly remarks: ReadonlyArray<PullRequestComment>;
+  readonly scope: PullRequestWatchRemarkScope;
 }
 
 interface ReadPlan {
@@ -133,6 +141,7 @@ type WatchEndReason =
   | "unreadable"
   | "comment-limit"
   | "settled"
+  | "moved"
   | "subagent"
   | "stopped";
 
@@ -193,10 +202,12 @@ function planRead(
       now - last.at >= QUIET_REREAD_MS;
     return { detail: read || checksDue, activity: read };
   }
+  // A thread list that failed once should come back soon; one that stays unreadable must not be
+  // read again every sweep.
   const activity =
     last.remarks !== fingerprint.remarks ||
     !last.remarksComplete ||
-    now - last.at >= FINGERPRINT_REREAD_MS;
+    now - last.at >= (last.inlineUnread ? QUIET_REREAD_MS : FINGERPRINT_REREAD_MS);
   return {
     detail:
       activity ||
@@ -223,6 +234,8 @@ function watchesEqual(left: ThreadPullRequestWatch, right: ThreadPullRequestWatc
     (left.approvalAnnounced ?? false) === (right.approvalAnnounced ?? false) &&
     left.remarksThrough === right.remarksThrough &&
     left.remarkIds.join("\n") === right.remarkIds.join("\n") &&
+    left.topLevelRemarkCursor?.through === right.topLevelRemarkCursor?.through &&
+    left.topLevelRemarkCursor?.ids.join("\n") === right.topLevelRemarkCursor?.ids.join("\n") &&
     left.conflicting === right.conflicting &&
     left.rebaseRequired === right.rebaseRequired &&
     left.mergeQueueRemovalId === right.mergeQueueRemovalId &&
@@ -365,10 +378,14 @@ export const make = Effect.gen(function* () {
       error?._tag === "PullRequestUnavailableError" && error.reason !== "provider-unsupported"
         ? error.message
         : null;
+    const accessHint =
+      error?._tag === "PullRequestOperationError" && isProviderError(error.cause)
+        ? error.cause.accessHint
+        : undefined;
     return record(target, null, {
       text:
         unusable === null
-          ? `Tempo stopped watching pull request #${target.link.number} (${target.link.url}) because it failed to read it from the host ${READ_FAILURE_LIMIT} times in a row. Check it yourself, and call watch_pull_request only if it is still open.`
+          ? `Tempo stopped watching pull request #${target.link.number} (${target.link.url}) because it failed to read it from the host ${READ_FAILURE_LIMIT} times in a row.${accessHint === undefined ? "" : ` ${accessHint}`} Check it yourself, and call watch_pull_request only if it is still open.`
           : `Tempo stopped watching pull request #${target.link.number} (${target.link.url}) because the Tempo server cannot use the host: ${unusable} Fix that on the server, then call watch_pull_request only if it is still open.`,
       notification: {
         source: { kind: "monitor" },
@@ -390,8 +407,13 @@ export const make = Effect.gen(function* () {
       now: number,
       rereadMs: number,
     ) {
-      // Comment cursors cannot account for missing threads. Only finish a truncated read
-      // when the host confirms that every thread was listed.
+      // Missing threads hide inline comments, not the issue comments and reviews listed apart
+      // from them, so those are still reported.
+      if (activity.reviewThreadsTruncated === true) {
+        threadTails.delete(key);
+        return { remarks: activity.comments, scope: "top-level" } satisfies ReadRemarks;
+      }
+      // A host that cannot say whether every thread was listed leaves nothing to trust.
       if (activity.commentsTruncated && activity.reviewThreadsTruncated !== false) return null;
 
       const visibleThrough = activity.comments.reduce(
@@ -455,7 +477,10 @@ export const make = Effect.gen(function* () {
         visibleThrough,
         tails,
       });
-      return remarks.sort((left, right) => left.createdAt.localeCompare(right.createdAt));
+      return {
+        remarks: remarks.sort((left, right) => left.createdAt.localeCompare(right.createdAt)),
+        scope: "all",
+      } satisfies ReadRemarks;
     },
     Effect.catch((error) =>
       Effect.logWarning("pull request watch comment pagination failed", { error }).pipe(
@@ -579,11 +604,13 @@ export const make = Effect.gen(function* () {
 
   // A merged snapshot still gets one read, so the wake can name the merge commit.
   const endsWithoutRead = ({ thread }: WatchTarget): WatchEndReason | undefined =>
-    thread.settledOverride === "settled" || thread.settledAt !== null
-      ? "settled"
-      : thread.lineage.relationshipToParent === "subagent"
-        ? "subagent"
-        : undefined;
+    thread.handoff?.state === "departed"
+      ? "moved"
+      : thread.settledOverride === "settled" || thread.settledAt !== null
+        ? "settled"
+        : thread.lineage.relationshipToParent === "subagent"
+          ? "subagent"
+          : undefined;
 
   const eachTarget = <E>(
     group: WatchGroup,
@@ -723,7 +750,7 @@ export const make = Effect.gen(function* () {
       : Option.none<PullRequestActivity>();
 
     // Never advance the remark watermark past comments an incomplete read could have missed.
-    const remarks = Option.isSome(activity)
+    const read = Option.isSome(activity)
       ? yield* readRemarks(
           group.key,
           reference,
@@ -741,13 +768,20 @@ export const make = Effect.gen(function* () {
       inFlight:
         detail.mergeability === "unknown" ||
         detail.checks.some((check) => check.status === "pending"),
-      remarksComplete: plan.activity ? remarks !== null : (last?.remarksComplete ?? false),
+      remarksComplete: plan.activity ? read !== null : (last?.remarksComplete ?? false),
+      inlineUnread: plan.activity ? read?.scope === "top-level" : (last?.inlineUnread ?? false),
       watches: new Set(group.targets.map(watchKey)),
       status: fingerprint?.status ?? null,
       remarks: fingerprint?.remarks ?? null,
     });
     yield* eachTarget(group, (target) => {
-      const report = evaluatePullRequestWatch(target.watch, detail, remarks, now);
+      const report = evaluatePullRequestWatch(
+        target.watch,
+        detail,
+        read?.remarks ?? null,
+        now,
+        read?.scope,
+      );
       if (report.changes.length > 0) {
         const wake = {
           ...pullRequestWatchMessage({
@@ -807,6 +841,8 @@ export const make = Effect.gen(function* () {
         ending.push([target, reason]);
         continue;
       }
+      // The watch must survive a failed handoff, but it cannot wake the source during the move.
+      if (target.thread.handoff?.state === "departing") continue;
       // Group by project because checkout access differs; one failure must not end another project's watches.
       const key = `${target.thread.projectId} ${threadPullRequestKeyOf(target.link)}`;
       byPullRequest.set(key, [...(byPullRequest.get(key) ?? []), target]);

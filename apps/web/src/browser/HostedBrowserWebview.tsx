@@ -4,6 +4,7 @@ import type {
   ScopedThreadRef,
 } from "@drgloo/contracts";
 import { useShallow } from "zustand/react/shallow";
+import { useGT } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { previewBridge } from "~/components/preview/previewBridge";
@@ -12,11 +13,16 @@ import {
   takeThumbButtonNavigation,
 } from "~/components/preview/thumbButtons";
 import { usePreviewBridge } from "~/components/preview/usePreviewBridge";
+import { useThreadPreviewState } from "~/previewStateStore";
 import { useClientSettingsHydrated } from "~/hooks/useSettings";
 import { useViewportSize } from "~/hooks/useViewportSize";
 import { cn } from "~/lib/utils";
 
-import { resolveBrowserSurfacePanelRect, useBrowserSurfaceStore } from "./browserSurfaceStore";
+import {
+  browserSurfaceElementId,
+  resolveBrowserSurfacePanelRect,
+  useBrowserSurfaceStore,
+} from "./browserSurfaceStore";
 import { useActiveBrowserRecordingTabIds } from "./browserRecording";
 import {
   browserViewportSettingKey,
@@ -59,6 +65,7 @@ export function HostedBrowserWebview(props: {
   readonly tabId: string;
   readonly runtimeTabId: string;
   readonly initialUrl: string | null;
+  readonly pageTitle: string | null;
   readonly viewport: PreviewViewportSetting;
   readonly pictureInPicture: boolean;
   /** Fixed for the tab lifetime; Electron reads partition before guest attachment. */
@@ -82,6 +89,8 @@ export function HostedBrowserWebview(props: {
     serverDriven = false,
     serverRendering,
   } = props;
+  const gt = useGT();
+  const frameTitle = props.pageTitle?.trim() || gt("Browser page");
   const clientSettingsHydrated = useClientSettingsHydrated();
   const config = usePreviewWebviewConfig(threadRef.environmentId, profileId);
   const [initialSrc] = useState(() => initialUrl ?? "about:blank");
@@ -109,6 +118,7 @@ export function HostedBrowserWebview(props: {
   );
   const recordingActive = useActiveBrowserRecordingTabIds().has(runtimeTabId);
   usePreviewBridge({ threadRef, tabId, runtimeTabId, serverDriven });
+  const viewerSize = useThreadPreviewState(threadRef).desktopByTabId[tabId]?.viewerSize ?? null;
 
   const serverColorScheme = serverRendering?.colorScheme;
   const serverZoomFactor = serverRendering?.zoomFactor;
@@ -153,6 +163,18 @@ export function HostedBrowserWebview(props: {
 
   const setWebviewRef = (node: HTMLElement | null) => {
     webviewRef.current = node as ElectronWebview | null;
+    if (!node) return;
+    // Electron exposes its shadow iframe as the frame in the accessibility tree.
+    const nameFrame = () => {
+      const frame = node.shadowRoot?.querySelector("iframe");
+      if (frame) frame.title = frameTitle;
+    };
+    nameFrame();
+    node.addEventListener("did-attach", nameFrame);
+    return () => {
+      node.removeEventListener("did-attach", nameFrame);
+      webviewRef.current = null;
+    };
   };
 
   // oxlint-disable-next-line tempo/no-unreasoned-state-sync -- registers the webview's webContents with the desktop bridge and listens for crashes and focus
@@ -247,13 +269,20 @@ export function HostedBrowserWebview(props: {
   };
   const content = presentation.content;
   const windowSize = useViewportSize();
-  const { width: hiddenWidth, height: hiddenHeight } = resolveHiddenBrowserViewportSize({
-    setting: viewport,
-    zoomFactor: layoutZoomFactor,
-    content,
-    lastRect,
-    windowSize,
-  });
+  // A streamed viewer's size is a page size at zoom 1, as a server-rendered tab applies it.
+  const watchedSize = shown || viewport._tag !== "fill" ? null : viewerSize;
+  const { width: hiddenWidth, height: hiddenHeight } = watchedSize
+    ? {
+        width: (watchedSize.width / zoomFactor) * layoutZoomFactor,
+        height: (watchedSize.height / zoomFactor) * layoutZoomFactor,
+      }
+    : resolveHiddenBrowserViewportSize({
+        setting: viewport,
+        zoomFactor: layoutZoomFactor,
+        content,
+        lastRect,
+        windowSize,
+      });
   // Build from primitives on each side of the resize hook to keep both objects cached.
   const containerSize =
     active && lastRect ? lastRect : { width: hiddenWidth, height: hiddenHeight };
@@ -274,7 +303,7 @@ export function HostedBrowserWebview(props: {
     aspectRatio: lockedAspectRatio,
   });
   const fittedSourceViewport =
-    presentation.fitSourceContent && lastRect
+    presentation.fitSourceContent && lastRect && !watchedSize
       ? resolveFittedBrowserViewport(viewport, presentation.fittedSourceContent, layoutZoomFactor)
       : null;
   const layout =
@@ -284,7 +313,8 @@ export function HostedBrowserWebview(props: {
 
   const syncContentPresentation = () => {
     const wrapper = wrapperRef.current;
-    if (!wrapper) return;
+    // The hidden fallback reads content back, so a viewer-sized layout would outlive the viewer.
+    if (!wrapper || watchedSize) return;
     useBrowserSurfaceStore.getState().presentContent(runtimeTabId, {
       x: layout.viewportX,
       y: layout.viewportY,
@@ -371,6 +401,7 @@ export function HostedBrowserWebview(props: {
   return (
     <div
       ref={wrapperRef}
+      id={browserSurfaceElementId(runtimeTabId)}
       className="fixed overflow-hidden bg-muted/35"
       style={{ ...wrapperStyle, overscrollBehavior: "contain" }}
       onScroll={syncContentPresentation}

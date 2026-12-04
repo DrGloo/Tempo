@@ -144,6 +144,20 @@ const incomingShareStorageMocks = vi.hoisted(() => ({
   ),
 }));
 
+const appStateMocks = vi.hoisted(() => ({
+  listeners: new Set<(state: string) => void>(),
+}));
+
+vi.mock("react-native", () => ({
+  AppState: {
+    currentState: "active",
+    addEventListener: (_event: string, listener: (state: string) => void) => {
+      appStateMocks.listeners.add(listener);
+      return { remove: () => appStateMocks.listeners.delete(listener) };
+    },
+  },
+}));
+
 vi.mock("expo-file-system", () => ({
   Directory: composerDraftFileMocks.Directory,
   File: composerDraftFileMocks.File,
@@ -186,6 +200,7 @@ import {
 } from "@drgloo/shared/composerContextReferences";
 import { appAtomRegistry } from "./atom-registry";
 import { startComposerDraftOperation } from "./composerDraftOperations";
+import { installComposerDraftsForegroundFlush } from "./composer-drafts-foreground-flush";
 import { questionAttachmentDraftKey } from "./question-attachments";
 import {
   pickQuestionAttachments,
@@ -211,6 +226,7 @@ import {
   decodePersistedComposerState,
   ensureComposerDraftsLoaded,
   type ComposerDraft,
+  findLocalComposerClipboardAttachment,
   findNewTaskDraftKeys,
   flushComposerDrafts,
   getComposerDraftSnapshot,
@@ -239,6 +255,7 @@ import {
   undoComposerDraftMergeState,
   updateComposerDraftSettings,
 } from "./use-composer-drafts";
+import { resolveComposerDraftEnvironment } from "./new-task-draft-key";
 import { retainComposerAttachmentFileForPreview } from "../lib/composerAttachmentPreviewRetention";
 
 const DRAFT: ComposerDraft = {
@@ -403,6 +420,7 @@ function modelReconciliationHarness(
   const noPendingThreadIdsAtom = Atom.make((): ReadonlySet<ThreadId> => new Set());
   const shells = createEnvironmentThreadShellAtoms({
     catalogValueAtom,
+    connectionPhaseAtom: () => Atom.make("connected" as const),
     snapshotAtom: () => snapshotAtom,
     hiddenThreadTagsAtom: () => Atom.make(null),
   });
@@ -1016,6 +1034,102 @@ describe("mobile composer drafts", () => {
     expect(getComposerDraftSnapshot(key).text).toBe(`Before ${link} yaz`);
     const caret = `Before ${link} yaz`.length;
     expect(captureComposerDraftInsertion(key)).toMatchObject({ start: caret, end: caret });
+  });
+
+  describe("image chips without prompt text", () => {
+    const image = {
+      id: "photo",
+      type: "image" as const,
+      name: "photo.png",
+      mimeType: "image/png",
+      sizeBytes: 4,
+      fileUri: "file:///photo.png",
+      previewUri: "file:///photo.png",
+    };
+    const pickedImage = {
+      id: "picked-image",
+      type: "file" as const,
+      name: "scan.jpg",
+      mimeType: "image/jpeg",
+      sizeBytes: 4,
+      fileUri: "file:///scan.jpg",
+    };
+    const video = {
+      id: "clip",
+      type: "file" as const,
+      name: "clip.mp4",
+      mimeType: "video/mp4",
+      sizeBytes: 4,
+      fileUri: "file:///clip.mp4",
+    };
+    const notes = {
+      id: "notes",
+      type: "file" as const,
+      name: "notes.txt",
+      mimeType: "text/plain",
+      sizeBytes: 4,
+      fileUri: "file:///notes.txt",
+    };
+    const options = { appendReference: true, skipImageReferencesWithoutText: true } as const;
+
+    it("adds image chips only once the prompt has text, and always chips other files", () => {
+      const key = "environment-1:image-only-draft";
+      expect(appendComposerDraftAttachments(key, [image, pickedImage, video, notes], options)).toBe(
+        0,
+      );
+      const empty = getComposerDraftSnapshot(key);
+      expect(empty.text).toBe(
+        "[clip.mp4](tempo-context://v1/file/clip) [notes.txt](tempo-context://v1/file/notes) ",
+      );
+      expect(empty.attachments).toEqual([image, pickedImage, video, notes]);
+
+      const textKey = "environment-1:image-with-text-draft";
+      setComposerDraftText(textKey, "Look at ");
+      const insertion = captureComposerDraftInsertion(textKey, { start: 8, end: 8 });
+      expect(appendComposerDraftAttachments(textKey, [image], { ...options, insertion })).toBe(0);
+      expect(getComposerDraftSnapshot(textKey).text).toBe(
+        "Look at ![photo.png](tempo-context://v1/image/photo) ",
+      );
+    });
+
+    it("treats a prompt holding only chips as empty and leaves its selected chip in place", () => {
+      const key = "environment-1:chip-only-draft";
+      appendComposerDraftAttachments(key, [notes], options);
+      const { text } = getComposerDraftSnapshot(key);
+      const insertion = captureComposerDraftInsertion(key, { start: 0, end: text.length });
+      expect(appendComposerDraftAttachments(key, [image], { ...options, insertion })).toBe(0);
+      const draft = getComposerDraftSnapshot(key);
+      expect(draft.text).toBe(text);
+      expect(draft.attachments).toEqual([notes, image]);
+    });
+
+    it("keeps the selected chip and the attachment cap when only an image survives duplicates", async () => {
+      const outboxLoad = vi.spyOn(threadOutboxManager, "load").mockResolvedValue(true);
+      onTestFinished(() => outboxLoad.mockRestore());
+      const cleanup = Promise.withResolvers<void>();
+      composerAttachmentCleanupMocks.remove.mockImplementationOnce(async () => {
+        cleanup.resolve();
+      });
+      const key = "environment-1:duplicate-file-with-image-draft";
+      appendComposerDraftAttachments(key, [notes, video], options);
+      const before = getComposerDraftSnapshot(key);
+      const notesChip = "[notes.txt](tempo-context://v1/file/notes)";
+      const start = before.text.indexOf(notesChip);
+      const insertion = captureComposerDraftInsertion(key, {
+        start,
+        end: start + notesChip.length,
+      });
+      expect(
+        appendComposerDraftAttachments(key, [{ ...video, id: "clip-again" }, image], {
+          ...options,
+          insertion,
+          maxAttachments: 2,
+        }),
+      ).toBe(1);
+      expect(getComposerDraftSnapshot(key)).toEqual(before);
+      await cleanup.promise;
+      expect(composerAttachmentCleanupMocks.remove).toHaveBeenCalledExactlyOnceWith(image.fileUri);
+    });
   });
 
   it.each(["attachment", "context", "imported context"])(
@@ -1760,6 +1874,48 @@ describe("mobile composer drafts", () => {
     expect(composerAttachmentCleanupMocks.remove.mock.calls).toEqual([[file.fileUri]]);
   });
 
+  it("lets a paste find a file whose chip was cut from the draft", async () => {
+    const environmentId = EnvironmentId.make("environment");
+    const key = `${environmentId}:cut-file`;
+    const file = {
+      type: "file" as const,
+      id: "cut-file",
+      name: "harbor-notes.txt",
+      mimeType: "text/plain",
+      sizeBytes: 1,
+      fileUri: "file:///documents/tempo-composer-attachments/cut-file.txt",
+      uploadedAttachmentId: "server-cut-file",
+      uploadEnvironmentId: environmentId,
+    };
+    setComposerDraftText(key, "Paste two ");
+    appendComposerDraftAttachments(key, [file], { appendReference: true });
+    const history = createComposerDraftContextHistory();
+    try {
+      // The native editor writes the cut to the clipboard; JS sees only the text change.
+      const cut = "Paste two ";
+      const restored = history.restore(cut, getComposerDraftSnapshot(key));
+      setComposerDraftText(key, cut);
+      setComposerDraftContext(key, restored.context);
+      appendComposerDraftAttachments(key, restored.attachments, { restore: true });
+      expect(getComposerDraftSnapshot(key).attachments).toEqual([]);
+
+      // ComposerEditor serializes the upload id once the background upload has finished.
+      expect(
+        findLocalComposerClipboardAttachment(
+          [environmentId],
+          environmentId,
+          file.uploadedAttachmentId,
+        ),
+      ).toMatchObject({ id: file.id, fileUri: file.fileUri });
+      expect(
+        findLocalComposerClipboardAttachment([environmentId], environmentId, file.id),
+      ).toMatchObject({ id: file.id, fileUri: file.fileUri });
+    } finally {
+      history.dispose();
+    }
+    await releaseUnusedComposerAttachmentFiles([file]);
+  });
+
   it("removes an unreferenced local file and its pending upload", async () => {
     const outboxLoad = vi.spyOn(threadOutboxManager, "load").mockResolvedValue(true);
     onTestFinished(() => outboxLoad.mockRestore());
@@ -2462,6 +2618,58 @@ describe("mobile composer drafts", () => {
     });
   });
 
+  it.each(["inactive", "background"])(
+    "persists a cleared send before the app goes %s",
+    async (state) => {
+      vi.useFakeTimers();
+      onTestFinished(installComposerDraftsForegroundFlush());
+      const draftKey = "environment-1:thread-1";
+      setComposerDraftText(draftKey, "Ship the release notes");
+      await flushComposerDrafts();
+      expect(composerDraftFileMocks.getDocument()).toContain("Ship the release notes");
+
+      clearComposerDraftContent(draftKey);
+      appStateMocks.listeners.forEach((listener) => listener(state));
+      // One macrotask lets a started flush land; the 200 ms debounce stays pending.
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(composerDraftFileMocks.getDocument()).not.toContain("Ship the release notes");
+    },
+  );
+
+  it("keeps a sent draft on disk until its outbox write lands when the app leaves", async () => {
+    vi.useFakeTimers();
+    onTestFinished(installComposerDraftsForegroundFlush());
+    const draftKey = "environment-1:thread-1";
+    const text = "Recover this unsent message";
+    setComposerDraftText(draftKey, text);
+    await flushComposerDrafts();
+
+    const busyOutbox = Promise.withResolvers<void>();
+    const earlierOutboxOperation = threadOutboxManager.serialize(() => busyOutbox.promise);
+    const enqueue = threadOutboxManager.enqueue({
+      environmentId: EnvironmentId.make("environment-1"),
+      threadId: ThreadId.make("thread-1"),
+      messageId: MessageId.make("message-1"),
+      commandId: CommandId.make("command-1"),
+      text,
+      attachments: [],
+      createdAt: "2026-11-07T00:00:00.000Z",
+    });
+    clearComposerDraftContent(draftKey, { deferAttachmentCleanup: true });
+    appStateMocks.listeners.forEach((listener) => listener("background"));
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(composerDraftFileMocks.getDocument()).toContain(text);
+
+    busyOutbox.resolve();
+    await earlierOutboxOperation;
+    await enqueue;
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(composerDraftFileMocks.getDocument()).not.toContain(text);
+  });
+
   it("clears sent content without clearing the selected model or workspace", () => {
     const draftKey = "environment-1:thread-1";
     const draft: ComposerDraft = {
@@ -3062,5 +3270,25 @@ describe("mobile composer drafts", () => {
       },
     });
     expect(composerAttachmentCleanupMocks.remove).not.toHaveBeenCalled();
+  });
+
+  it("tracks composer draft ownership across creation, retargeting, and environment removal", async () => {
+    const envA = EnvironmentId.make("environment-a");
+    const envB = EnvironmentId.make("environment-b");
+    const projectA = ProjectId.make("project-a");
+    const projectB = ProjectId.make("project-b");
+
+    const draftKey = createNewTaskDraft({ environmentId: envA, projectId: projectA });
+    expect(resolveComposerDraftEnvironment(draftKey)).toBe(envA);
+
+    retargetNewTaskDraft(draftKey, { environmentId: envB, projectId: projectB });
+    expect(resolveComposerDraftEnvironment(draftKey)).toBe(envB);
+
+    await clearComposerDraftsEnvironment(envA);
+    expect(resolveComposerDraftEnvironment(draftKey)).toBe(envB);
+
+    await clearComposerDraftsEnvironment(envB);
+    expect(getComposerDraftSnapshot(draftKey).project).toBeUndefined();
+    expect(resolveComposerDraftEnvironment(draftKey)).toBe(envB);
   });
 });

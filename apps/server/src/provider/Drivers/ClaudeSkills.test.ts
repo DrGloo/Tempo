@@ -5,7 +5,10 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as HostProcess from "@drgloo/shared/HostProcess";
 
-import { discoverClaudeSkills as discoverSkills } from "./ClaudeSkills.ts";
+import {
+  discoverClaudeSkills as discoverSkills,
+  hasClaudeAuthenticationOverride,
+} from "./ClaudeSkills.ts";
 import { planClaudeSkillDispatch } from "./ClaudeSkillDispatch.ts";
 
 // Windows makes the managed directory fixture-controlled without reading host policy or skills.
@@ -29,6 +32,128 @@ const writeSkill = Effect.fn(function* (
 });
 
 it.layer(NodeServices.layer)("discoverClaudeSkills", (it) => {
+  it.effect("discovers the signed-in account's synced org skills under anthropic-skills", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const tempDir = yield* fs.makeTempDirectoryScoped({ prefix: "tempo-claude-skills-" });
+      const configDir = path.join(tempDir, "claude-home");
+      const org = "11111111-1111-4111-8111-111111111111";
+      const account = "22222222-2222-4222-8222-222222222222";
+      const synced = path.join(configDir, "skills", "synced");
+      yield* writeSkill(
+        path.join(synced, `${org}_${account}`),
+        "pdf",
+        "---\ndescription: PDFs.\n---\n",
+      );
+      yield* writeSkill(
+        path.join(synced, `33333333-3333-4333-8333-333333333333_${account}`),
+        "other-org",
+        "# Other org",
+      );
+      yield* fs.writeFileString(
+        path.join(configDir, ".claude.json"),
+        JSON.stringify({
+          oauthAccount: { organizationUuid: org.toUpperCase(), accountUuid: account },
+        }),
+      );
+
+      assert.deepEqual(yield* discoverClaudeSkills({ homePath: configDir }), []);
+      yield* fs.writeFileString(path.join(synced, `.bucket-${org}_${account}`), "");
+      yield* writeSkill(path.join(synced, `${org}_${account}`), "pdf.v2", "# Unsupported name");
+      const skills = yield* discoverClaudeSkills({ homePath: configDir });
+      assert.deepEqual(skills, [
+        {
+          name: "anthropic-skills:pdf",
+          path: path.join(synced, `${org}_${account}`, "pdf", "SKILL.md"),
+          enabled: true,
+          scope: "user",
+          description: "PDFs.",
+        },
+      ]);
+      yield* fs.writeFileString(
+        path.join(configDir, "settings.json"),
+        '{"syncClaudeAiSkills":false}',
+      );
+      assert.deepEqual(yield* discoverClaudeSkills({ homePath: configDir }), []);
+      yield* fs.writeFileString(path.join(configDir, "settings.json"), "{}");
+      const tokenAccount = "55555555-5555-4555-8555-555555555555";
+      yield* writeSkill(path.join(synced, `${org}_${tokenAccount}`), "token-skill", "# Token");
+      yield* fs.writeFileString(path.join(synced, `.bucket-${org}_${tokenAccount}`), "");
+      assert.deepEqual(
+        (yield* discoverClaudeSkills({ homePath: configDir }, undefined, {
+          CLAUDE_CODE_OAUTH_TOKEN: "token",
+          CLAUDE_CODE_ACCOUNT_UUID: tokenAccount,
+        })).map((skill) => skill.name),
+        ["anthropic-skills:token-skill"],
+      );
+    }),
+  );
+
+  it.effect("picks the session org's synced bucket and reserves its namespace", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const tempDir = yield* fs.makeTempDirectoryScoped({ prefix: "tempo-claude-skills-" });
+      const configDir = path.join(tempDir, "claude-home");
+      const storedOrg = "11111111-1111-4111-8111-111111111111";
+      const sessionOrg = "44444444-4444-4444-8444-444444444444";
+      const account = "22222222-2222-4222-8222-222222222222";
+      const synced = path.join(configDir, "skills", "synced");
+      const bucket = path.join(synced, `${sessionOrg}_${account}`);
+      yield* writeSkill(path.join(synced, `${storedOrg}_${account}`), "stored-org", "# Stored");
+      yield* writeSkill(bucket, "pdf", "---\ndescription: Synced PDFs.\n---\n");
+      yield* fs.writeFileString(path.join(synced, `.bucket-${sessionOrg}_${account}`), "");
+      yield* writeSkill(bucket, "docs", "# Docs");
+      yield* writeSkill(bucket, "xlsx", "# Sheets");
+      const local = path.join(configDir, "skills");
+      yield* writeSkill(local, "anthropic-skills", "---\ndescription: Local docs.\n---\n");
+      yield* writeSkill(local, "notes", "---\nname: anthropic-skills:notes\n---\n");
+      const plugin = path.join(configDir, "plugins", "cache", "shop", "anthropic-skills");
+      yield* writeSkill(
+        path.join(plugin, "skills"),
+        "pdf",
+        "---\ndescription: Plugin PDFs.\n---\n",
+      );
+      yield* writeSkill(path.join(plugin, "skills"), "zip", "# Zip");
+      yield* fs.makeDirectory(path.join(plugin, ".claude-plugin"), { recursive: true });
+      yield* fs.writeFileString(
+        path.join(plugin, ".claude-plugin", "plugin.json"),
+        '{"name":"anthropic-skills"}',
+      );
+      yield* fs.writeFileString(
+        path.join(configDir, "plugins", "installed_plugins.json"),
+        JSON.stringify({
+          plugins: { "anthropic-skills@shop": [{ scope: "user", installPath: plugin }] },
+        }),
+      );
+      yield* fs.writeFileString(
+        path.join(configDir, "settings.json"),
+        JSON.stringify({
+          enabledPlugins: { "anthropic-skills@shop": true },
+          skillOverrides: { "anthropic-skills:docs": "off", xlsx: "off", zip: "off" },
+        }),
+      );
+      yield* fs.writeFileString(
+        path.join(configDir, ".claude.json"),
+        JSON.stringify({ oauthAccount: { organizationUuid: storedOrg, accountUuid: account } }),
+      );
+
+      const skills = yield* discoverClaudeSkills({ homePath: configDir }, undefined, {
+        CLAUDE_CODE_ORGANIZATION_UUID: sessionOrg,
+      });
+      assert.deepEqual(
+        skills.map((skill) => [skill.name, skill.enabled, skill.description ?? null]),
+        [
+          ["anthropic-skills:docs", false, null],
+          ["anthropic-skills:pdf", true, "Synced PDFs."],
+          ["anthropic-skills:xlsx", false, null],
+          ["anthropic-skills:zip", true, null],
+        ],
+      );
+    }),
+  );
+
   it.effect("discovers enabled plugin skills with manifest names and ignores skill overrides", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -82,6 +207,65 @@ it.layer(NodeServices.layer)("discoverClaudeSkills", (it) => {
           userInvocable: false,
         },
       ]);
+    }),
+  );
+
+  it.effect("loads only the skills a non-strict marketplace entry declares", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const tempDir = yield* fs.makeTempDirectoryScoped({ prefix: "tempo-claude-skills-" });
+      const configDir = path.join(tempDir, "claude-home");
+      const marketplace = path.join(tempDir, "marketplace");
+      const marketplaceJson = JSON.stringify({
+        name: "shared-root",
+        plugins: [
+          { name: "collection-a", source: "./", strict: false, skills: ["./skills/skill-one"] },
+          { name: "collection-b", source: "./", strict: false, skills: ["./skills/skill-two"] },
+        ],
+      });
+      // `claude plugin install` copies the whole repository into each plugin's cache folder.
+      const installs = ["collection-a", "collection-b"].map((name) =>
+        path.join(configDir, "plugins", "cache", "shared-root", name, "abc123"),
+      );
+      for (const root of [marketplace, ...installs]) {
+        yield* writeSkill(path.join(root, "skills"), "skill-one", "# One");
+        yield* writeSkill(path.join(root, "skills"), "skill-two", "# Two");
+        yield* fs.makeDirectory(path.join(root, ".claude-plugin"), { recursive: true });
+        yield* fs.writeFileString(
+          path.join(root, ".claude-plugin", "marketplace.json"),
+          marketplaceJson,
+        );
+      }
+      yield* fs.writeFileString(
+        path.join(configDir, "plugins", "known_marketplaces.json"),
+        JSON.stringify({
+          "shared-root": {
+            source: { source: "directory", path: marketplace },
+            installLocation: marketplace,
+          },
+        }),
+      );
+      yield* fs.writeFileString(
+        path.join(configDir, "plugins", "installed_plugins.json"),
+        JSON.stringify({
+          version: 2,
+          plugins: {
+            "collection-a@shared-root": [{ scope: "user", installPath: installs[0] }],
+            "collection-b@shared-root": [{ scope: "user", installPath: installs[1] }],
+          },
+        }),
+      );
+      yield* fs.writeFileString(
+        path.join(configDir, "settings.json"),
+        '{"enabledPlugins":{"collection-a@shared-root":true,"collection-b@shared-root":true}}',
+      );
+
+      const skills = yield* discoverClaudeSkills({ homePath: configDir });
+      assert.deepEqual(
+        skills.map((skill) => skill.name),
+        ["collection-a:skill-one", "collection-b:skill-two"],
+      );
     }),
   );
 
@@ -217,6 +401,52 @@ it.layer(NodeServices.layer)("discoverClaudeSkills", (it) => {
       assert.deepEqual(
         yield* discoverClaudeSkills({ homePath: configDir }, linkedWorktree),
         localSettings,
+      );
+    }),
+  );
+
+  it.effect("finds a project plugin from a worktree whose name ends in Unicode whitespace", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const tempDir = yield* fs.realPath(
+        yield* fs.makeTempDirectoryScoped({ prefix: "tempo-claude-skills-" }),
+      );
+      const configDir = path.join(tempDir, "claude-home");
+      const workspace = path.join(tempDir, "workspace");
+      const projectInstall = path.join(configDir, "plugins", "project");
+      yield* fs.makeDirectory(path.join(workspace, ".git"), { recursive: true });
+      yield* writeSkill(path.join(projectInstall, "skills"), "review", "# Review");
+      yield* fs.writeFileString(
+        path.join(configDir, "plugins", "installed_plugins.json"),
+        JSON.stringify({
+          plugins: {
+            "plugin@shop": [
+              { scope: "project", projectPath: workspace, installPath: projectInstall },
+            ],
+          },
+        }),
+      );
+      yield* fs.writeFileString(
+        path.join(configDir, "settings.json"),
+        '{"enabledPlugins":{"plugin@shop":true}}',
+      );
+      // Git keeps Unicode whitespace such as U+3000 at the end of a worktree's name.
+      const worktree = path.join(tempDir, "feature\u3000");
+      const worktreeGitDirectory = path.join(workspace, ".git", "worktrees", "feature\u3000");
+      yield* fs.makeDirectory(worktree);
+      yield* fs.makeDirectory(worktreeGitDirectory, { recursive: true });
+      yield* fs.writeFileString(path.join(worktree, ".git"), `gitdir: ${worktreeGitDirectory}\n`);
+      yield* fs.writeFileString(path.join(worktreeGitDirectory, "commondir"), "../..\n");
+      yield* fs.writeFileString(
+        path.join(worktreeGitDirectory, "gitdir"),
+        `${path.join(worktree, ".git")}\n`,
+      );
+
+      const skills = yield* discoverClaudeSkills({ homePath: configDir }, worktree);
+      assert.deepEqual(
+        skills.map((skill) => [skill.name, skill.scope, skill.path]),
+        [["plugin:review", "project", path.join(projectInstall, "skills", "review", "SKILL.md")]],
       );
     }),
   );
@@ -1363,6 +1593,59 @@ it.layer(NodeServices.layer)("discoverClaudeSkills", (it) => {
           ["user-only-yes", true, false],
         ],
       );
+    }),
+  );
+
+  it.effect("finds credentials that replace the saved sign-in", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const tempDir = yield* fs.makeTempDirectoryScoped({ prefix: "tempo-claude-auth-" });
+      const configDir = path.join(tempDir, "claude-home");
+      const repo = path.join(tempDir, "repo");
+      const workspace = path.join(repo, "packages", "app");
+      const sibling = path.join(repo, "packages", "other");
+      const plain = path.join(tempDir, "plain");
+      for (const directory of [
+        configDir,
+        path.join(repo, ".git"),
+        path.join(repo, ".claude"),
+        path.join(workspace, ".claude"),
+        sibling,
+        plain,
+      ]) {
+        yield* fs.makeDirectory(directory, { recursive: true });
+      }
+      const overrides = (cwd: string | undefined, environment: NodeJS.ProcessEnv = {}) =>
+        hasClaudeAuthenticationOverride({ homePath: configDir }, cwd, environment).pipe(
+          Effect.provideService(HostProcess.Platform, "win32"),
+        );
+
+      assert.isFalse(yield* overrides(plain, { ANTHROPIC_API_KEY: " " }));
+      assert.isTrue(yield* overrides(plain, { ANTHROPIC_API_KEY: "key" }));
+      assert.isTrue(yield* overrides(plain, { CLAUDE_CODE_USE_BEDROCK: "1" }));
+
+      yield* fs.writeFileString(
+        path.join(workspace, ".claude", "settings.json"),
+        '{ "env": { "ANTHROPIC_AUTH_TOKEN": "token" } }',
+      );
+      assert.isTrue(yield* overrides(workspace));
+      assert.isFalse(yield* overrides(sibling));
+
+      yield* fs.writeFileString(
+        path.join(repo, ".claude", "settings.local.json"),
+        '{ "apiKeyHelper": "echo key" }',
+      );
+      assert.isTrue(yield* overrides(sibling));
+      assert.isFalse(yield* overrides(plain));
+      assert.isFalse(yield* overrides(undefined));
+
+      yield* fs.writeFileString(
+        path.join(configDir, "settings.json"),
+        '{ "env": { "ANTHROPIC_BASE_URL": "https://gateway.example" } }',
+      );
+      assert.isTrue(yield* overrides(plain));
+      assert.isTrue(yield* overrides(undefined));
     }),
   );
 });
