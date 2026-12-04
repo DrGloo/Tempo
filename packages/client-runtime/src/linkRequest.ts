@@ -12,12 +12,12 @@ import {
 } from "@drgloo/contracts";
 import { isLocalLoopbackHost } from "@drgloo/shared/hostClassification";
 import * as Option from "effect/Option";
+import type { MessageResolver } from "./errors/translatable.ts";
 
 import type { EnvironmentPresentation } from "./connection/presentation.ts";
 import { connectionRoutes, routeHttpBaseUrl } from "./connection/routes.ts";
 import type { RelayDiscoveredEnvironment } from "./relay/discovery.ts";
 import { mFallback, msg } from "gt-i18n";
-import type { MFunctionType } from "gt-i18n/types";
 
 export type LinkRequestItem = Extract<OrchestrationV2TurnItem, { readonly type: "link_request" }>;
 
@@ -73,7 +73,7 @@ export const linkDestination = (address: string): string => originOf(address) ??
 /** What the card calls the other environment: where the address asked for leads, never a name it answers with. */
 export const linkRequestTargetName = (
   item: Pick<LinkRequestItem, "url">,
-  resolve: MFunctionType = mFallback,
+  resolve: MessageResolver = mFallback,
 ): string => (item.url === undefined ? resolve(msg("a machine")) : linkDestination(item.url));
 
 /** A machine the user could link a thread's environment to. */
@@ -249,7 +249,7 @@ export function linkRequestTarget(
   item: Pick<LinkRequestItem, "environmentId" | "url">,
   machines: ReadonlyArray<LinkableMachine>,
   choice: string | null,
-  resolve: MFunctionType = mFallback,
+  resolve: MessageResolver = mFallback,
 ): LinkRequestTarget {
   const asked = item.url === undefined ? undefined : originOf(item.url);
   // Two machines on separate networks can share a private address.
@@ -266,11 +266,14 @@ export function linkRequestTarget(
   if (chosen === null) return { kind: "none" };
   if (chosen === ANOTHER_ADDRESS) return { kind: "address" };
   const machine = machines.find((candidate) => candidate.environmentId === chosen);
+  const urls = machine?.urls ?? [];
+  // The server signs in at the first address that answers, so the one asked for leads.
+  const isAsked = (url: string) => asked !== undefined && originOf(url) === asked;
   return {
     kind: "machine",
     environmentId: machine?.environmentId ?? (chosen as EnvironmentId),
     label: machine?.label ?? linkRequestTargetName(item, resolve),
-    urls: machine?.urls ?? [],
+    urls: [...urls.filter(isAsked), ...urls.filter((url) => !isAsked(url))],
     linked: machine?.linked ?? false,
   };
 }
@@ -294,7 +297,7 @@ export function linkRequestDisplay(
   item: Pick<LinkRequestItem, "linkStatus" | "url" | "linkedLabel" | "linkedAccess" | "failure">,
   visibility: "local" | "inherited" | "synthetic",
   accessLabel: (access: AuthMcpClientAccess) => string,
-  resolve: MFunctionType = mFallback,
+  resolve: MessageResolver = mFallback,
 ): LinkRequestDisplay {
   switch (item.linkStatus) {
     case "pending":
@@ -315,10 +318,10 @@ export function linkRequestDisplay(
           access === undefined
             ? target === undefined
               ? resolve(msg("Linked a machine"))
-              : resolve(msg("Linked {target}", { target }))
+              : resolve(msg`Linked ${{ target }}`)
             : target === undefined
-              ? resolve(msg("Linked a machine · {access}", { access }))
-              : resolve(msg("Linked {target} · {access}", { target, access })),
+              ? resolve(msg`Linked a machine · ${{ access }}`)
+              : resolve(msg`Linked ${{ target }} · ${{ access }}`),
       };
     }
     case "declined":
@@ -330,7 +333,7 @@ export function linkRequestDisplay(
         label:
           item.failure === undefined
             ? resolve(msg("Could not link: the other environment refused"))
-            : resolve(msg("Could not link: {failure}", { failure: item.failure })),
+            : resolve(msg`Could not link: ${{ failure: item.failure }}`),
       };
     case "cancelled":
       return { kind: "answered", outcome: "ended", label: resolve(msg("Request ended")) };
@@ -395,7 +398,7 @@ const USER_FACING_FAILURE_TAGS = new Set([
  */
 export function linkRequestFailureMessage(
   failure: unknown,
-  resolve: MFunctionType = mFallback,
+  resolve: MessageResolver = mFallback,
 ): string {
   if (
     typeof failure === "object" &&

@@ -140,6 +140,7 @@ const ITEM_BEFORE_WORK: Record<OrchestrationV2TurnItem["type"], boolean> = {
   secret_request: false,
   link_request: false,
   feedback_request: false,
+  handoff_request: false,
 };
 
 /** The items `autoRerouteReason` reads: every kind of work, and the failure. */

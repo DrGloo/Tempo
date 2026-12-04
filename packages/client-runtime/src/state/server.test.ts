@@ -7,18 +7,24 @@ import {
   type ProviderSetupInput,
   ServerObservability,
   EnvironmentThemeId,
+  UsageDay,
   UsageLimitSourceId,
   type ServerConfig,
   type ServerConfigStreamEvent,
+  type ServerLifecycleLegacyThreadMigrationPayload,
   type ServerLifecycleStreamEvent,
   type ServerLifecycleWelcomePayload,
   type ServerSelfUpdateOutcome,
+  type UsageSummary,
+  type UsageSummaryInput,
   WS_METHODS,
+  CALM_HOST_PRESSURE,
 } from "@drgloo/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import { vi } from "vite-plus/test";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -109,6 +115,7 @@ function session(client: WsRpcProtocolClient): RpcSession {
     ready: Effect.void,
     probe: Effect.void,
     inboundFrames: Effect.succeed(0),
+    awaitingReply: Effect.succeed(false),
     closed: Effect.never,
   };
 }
@@ -452,7 +459,8 @@ const makeConfigPersistenceHarness = Effect.fn("test.makeConfigPersistenceHarnes
     loadThread: () => Effect.succeedNone,
     saveThread: () => Effect.void,
     removeThread: () => Effect.void,
-    loadServerConfig: () => Effect.succeedSome(CONFIG),
+    loadServerConfig: () =>
+      Effect.succeedSome({ ...CONFIG, keybindingsConfigPath: "/cached/keybindings.json" }),
     saveServerConfig,
     loadVcsRefs: () => Effect.succeedNone,
     saveVcsRefs: () => Effect.void,
@@ -568,6 +576,51 @@ describe("server state projection", () => {
           yield* TestClock.adjust("10 seconds");
           expect((yield* Ref.get(saved)).length).toBe(writesBeforeChange + 1);
           expect((yield* Ref.get(saved)).at(-1)).toEqual(changed.config);
+        }),
+      );
+    }),
+  );
+
+  it.effect("saves provider check stamps at most every five minutes", () =>
+    Effect.gen(function* () {
+      const saved = yield* Ref.make<ReadonlyArray<ServerConfig>>([]);
+      const checked = (checkedAt: string, enabled = true) =>
+        snapshotEvent({
+          ...CONFIG,
+          providers: [
+            {
+              instanceId: ProviderInstanceId.make("codex"),
+              enabled,
+              checkedAt,
+              usageLimits: { checkedAt },
+            } as unknown as ServerConfig["providers"][number],
+          ],
+        });
+      const savedStamps = Effect.map(Ref.get(saved), (configs) =>
+        configs.map((config) => config.providers[0]?.checkedAt),
+      );
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const h = yield* makeConfigPersistenceHarness((_id, config) =>
+            Ref.update(saved, (values) => [...values, config]),
+          );
+          yield* h.send(checked("2026-11-28T00:00:00.000Z"));
+          yield* TestClock.adjust("10 seconds");
+          yield* h.send(checked("2026-11-28T00:00:10.000Z"));
+          yield* TestClock.adjust("10 seconds");
+          expect(yield* savedStamps).toEqual(["2026-11-28T00:00:00.000Z"]);
+
+          yield* h.send(checked("2026-11-28T00:00:20.000Z", false));
+          yield* TestClock.adjust("10 seconds");
+          expect(yield* savedStamps).toEqual([
+            "2026-11-28T00:00:00.000Z",
+            "2026-11-28T00:00:20.000Z",
+          ]);
+
+          yield* TestClock.adjust("5 minutes");
+          yield* h.send(checked("2026-11-28T00:05:40.000Z", false));
+          yield* TestClock.adjust("10 seconds");
+          expect((yield* savedStamps).at(-1)).toBe("2026-11-28T00:05:40.000Z");
         }),
       );
     }),
@@ -1362,68 +1415,71 @@ describe("server state projection", () => {
     expect(record(fetched, claude, true, [])).toEqual([]);
   });
 
-  it.effect("starts from cached configuration and persists the live projection", () =>
-    Effect.gen(function* () {
-      const events = yield* Queue.unbounded<ServerConfigStreamEvent>();
-      const client = {
-        [WS_METHODS.subscribeServerConfig]: () => Stream.fromQueue(events),
-      } as unknown as WsRpcProtocolClient;
-      const supervisor = EnvironmentSupervisor.EnvironmentSupervisor.of({
-        target: TARGET,
-        state: yield* SubscriptionRef.make(AVAILABLE_CONNECTION_STATE),
-        session: yield* SubscriptionRef.make(Option.some(session(client))),
-        prepared: yield* SubscriptionRef.make(Option.none<PreparedConnection>()),
-        connect: Effect.void,
-        disconnect: Effect.void,
-        retryNow: Effect.void,
-      } satisfies EnvironmentSupervisor.EnvironmentSupervisor["Service"]);
-      const savedConfigs = yield* Queue.unbounded<ServerConfig>();
-      const cache = Persistence.EnvironmentCacheStore.of({
-        loadShell: () => Effect.succeedNone,
-        saveShell: () => Effect.void,
-        loadThread: () => Effect.succeedNone,
-        saveThread: () => Effect.void,
-        removeThread: () => Effect.void,
-        loadServerConfig: () => Effect.succeedSome(CONFIG),
-        saveServerConfig: (_environmentId, config) => Queue.offer(savedConfigs, config),
-        loadVcsRefs: () => Effect.succeedNone,
-        saveVcsRefs: () => Effect.void,
-        removeVcsRefs: () => Effect.void,
-        clearVcsRefs: () => Effect.void,
-        clear: () => Effect.void,
-      });
+  it.effect.each([true, false])(
+    "starts from cached configuration and writes only a changed live projection (changed: %s)",
+    (changed) =>
+      Effect.gen(function* () {
+        const events = yield* Queue.unbounded<ServerConfigStreamEvent>();
+        const client = {
+          [WS_METHODS.subscribeServerConfig]: () => Stream.fromQueue(events),
+        } as unknown as WsRpcProtocolClient;
+        const supervisor = EnvironmentSupervisor.EnvironmentSupervisor.of({
+          target: TARGET,
+          state: yield* SubscriptionRef.make(AVAILABLE_CONNECTION_STATE),
+          session: yield* SubscriptionRef.make(Option.some(session(client))),
+          prepared: yield* SubscriptionRef.make(Option.none<PreparedConnection>()),
+          connect: Effect.void,
+          disconnect: Effect.void,
+          retryNow: Effect.void,
+        } satisfies EnvironmentSupervisor.EnvironmentSupervisor["Service"]);
+        const savedConfigs = yield* Queue.unbounded<ServerConfig>();
+        const cache = Persistence.EnvironmentCacheStore.of({
+          loadShell: () => Effect.succeedNone,
+          saveShell: () => Effect.void,
+          loadThread: () => Effect.succeedNone,
+          saveThread: () => Effect.void,
+          removeThread: () => Effect.void,
+          loadServerConfig: () => Effect.succeedSome(CONFIG),
+          saveServerConfig: (_environmentId, config) => Queue.offer(savedConfigs, config),
+          loadVcsRefs: () => Effect.succeedNone,
+          saveVcsRefs: () => Effect.void,
+          removeVcsRefs: () => Effect.void,
+          clearVcsRefs: () => Effect.void,
+          clear: () => Effect.void,
+        });
 
-      yield* Effect.scoped(
-        Effect.gen(function* () {
-          const state = yield* makeEnvironmentServerConfigState({}).pipe(
-            Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
-            Effect.provideService(Persistence.EnvironmentCacheStore, cache),
-          );
-          expect(Option.getOrThrow(yield* SubscriptionRef.get(state)).config).toBe(CONFIG);
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const state = yield* makeEnvironmentServerConfigState({}).pipe(
+              Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+              Effect.provideService(Persistence.EnvironmentCacheStore, cache),
+            );
+            expect(Option.getOrThrow(yield* SubscriptionRef.get(state)).config).toBe(CONFIG);
 
-          const providers: ServerConfig["providers"] = [];
-          yield* Queue.offer(events, {
-            version: 1,
-            type: "providerStatuses",
-            payload: { providers },
-          });
-          const projected = yield* SubscriptionRef.changes(state).pipe(
-            Stream.filter((value) =>
-              Option.match(value, {
-                onNone: () => false,
-                onSome: (projection) => projection.latestEvent.type === "providerStatuses",
-              }),
-            ),
-            Stream.runHead,
-          );
-          expect(Option.getOrThrow(Option.getOrThrow(projected)).config.providers).toEqual(
-            providers,
-          );
-        }),
-      );
+            const live = changed
+              ? { ...CONFIG, keybindingsConfigPath: "/live/keybindings.json" }
+              : CONFIG;
+            yield* Queue.offer(events, snapshotEvent(live));
+            const projected = yield* SubscriptionRef.changes(state).pipe(
+              Stream.filter((value) =>
+                Option.match(value, {
+                  onNone: () => false,
+                  onSome: (projection) => projection.source === "live",
+                }),
+              ),
+              Stream.runHead,
+            );
+            expect(Option.getOrThrow(Option.getOrThrow(projected)).config).toEqual(live);
+          }),
+        );
 
-      expect((yield* Queue.take(savedConfigs)).providers).toEqual([]);
-    }),
+        const saved = yield* Queue.poll(savedConfigs);
+        if (changed) {
+          expect(Option.getOrThrow(saved).keybindingsConfigPath).toBe("/live/keybindings.json");
+        } else {
+          expect(Option.isNone(saved)).toBe(true);
+        }
+      }),
   );
 
   it.effect("shows a reported stall but never caches it", () =>
@@ -1474,7 +1530,12 @@ describe("server state projection", () => {
           yield* Queue.offer(events, {
             version: 1,
             type: "snapshot",
-            config: { ...CONFIG, lastEventLoopStall },
+            config: {
+              ...CONFIG,
+              keybindingsConfigPath: "/live/keybindings.json",
+              lastEventLoopStall,
+              hostPressure: { ...CALM_HOST_PRESSURE, memory: "severe" },
+            },
           });
           const projected = yield* SubscriptionRef.changes(state).pipe(
             Stream.filter((value) =>
@@ -1492,7 +1553,10 @@ describe("server state projection", () => {
       );
 
       // Cached, it would read as a fresh freeze on the next launch.
-      expect(yield* Queue.take(savedConfigs)).not.toHaveProperty("lastEventLoopStall");
+      const saved = yield* Queue.take(savedConfigs);
+      expect(saved).not.toHaveProperty("lastEventLoopStall");
+      // Never read back, and changes every sample while memory is short.
+      expect(saved).not.toHaveProperty("hostPressure");
     }),
   );
 });
@@ -1980,5 +2044,636 @@ describe("resource telemetry history", () => {
           vi.useRealTimers();
         }
       }),
+  );
+
+  it.effect.each([
+    ["resourceTelemetryHistory", WS_METHODS.serverGetResourceTelemetryHistory],
+    ["processResourceHistory", WS_METHODS.serverGetProcessResourceHistory],
+  ] as const)(
+    "%s sends sinceTimestamp on subsequent polls, merges incremental buckets, and prunes expired buckets",
+    ([atomKey, method]) =>
+      Effect.gen(function* () {
+        vi.useFakeTimers();
+        try {
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              const baseMs = Date.parse("2026-06-17T12:00:00.000Z");
+              const bucket = (
+                startOffsetMs: number,
+                endOffsetMs: number,
+                avgCpuPercent: number,
+              ) => ({
+                startedAt: DateTime.makeUnsafe(baseMs + startOffsetMs),
+                endedAt: DateTime.makeUnsafe(baseMs + endOffsetMs),
+                avgCpuPercent,
+                maxCpuPercent: avgCpuPercent,
+                maxRssBytes: 1_024,
+                ioReadBytes: 0,
+                ioWriteBytes: 0,
+                maxProcessCount: 1,
+              });
+              const requests: Array<{
+                readonly windowMs: number;
+                readonly bucketMs: number;
+                readonly sinceTimestamp?: number;
+              }> = [];
+              const client = {
+                [method]: (input: {
+                  readonly windowMs: number;
+                  readonly bucketMs: number;
+                  readonly sinceTimestamp?: number;
+                }) =>
+                  Effect.sync(() => {
+                    requests.push(input);
+                    if (requests.length === 1) {
+                      return {
+                        readAt: DateTime.makeUnsafe(baseMs + 30_000),
+                        windowMs: 30_000,
+                        bucketMs: 10_000,
+                        sampleIntervalMs: 1_000,
+                        retainedSampleCount: 3,
+                        buckets: [
+                          bucket(0, 10_000, 10),
+                          bucket(10_000, 20_000, 20),
+                          bucket(20_000, 30_000, 30),
+                        ],
+                        topProcesses: [],
+                      };
+                    }
+                    if (requests.length === 2) {
+                      return {
+                        readAt: DateTime.makeUnsafe(baseMs + 42_000),
+                        windowMs: 30_000,
+                        bucketMs: 10_000,
+                        sampleIntervalMs: 1_000,
+                        retainedSampleCount: 4,
+                        incremental: true,
+                        buckets: [
+                          bucket(20_000, 30_000, 35),
+                          bucket(30_000, 40_000, 40),
+                          bucket(40_000, 42_000, 42),
+                        ],
+                        topProcesses: [],
+                      };
+                    }
+                    // Legacy full response without incremental replaces buckets cleanly.
+                    return {
+                      readAt: DateTime.makeUnsafe(baseMs + 50_000),
+                      windowMs: 30_000,
+                      bucketMs: 10_000,
+                      sampleIntervalMs: 1_000,
+                      retainedSampleCount: 1,
+                      buckets: [bucket(40_000, 50_000, 50)],
+                      topProcesses: [],
+                    };
+                  }),
+              } as unknown as WsRpcProtocolClient;
+              const supervisor = EnvironmentSupervisor.EnvironmentSupervisor.of({
+                target: TARGET,
+                state: yield* SubscriptionRef.make<SupervisorConnectionState>({
+                  ...AVAILABLE_CONNECTION_STATE,
+                  phase: "connected",
+                }),
+                session: yield* SubscriptionRef.make(Option.some(session(client))),
+                prepared: yield* SubscriptionRef.make(Option.none<PreparedConnection>()),
+                connect: Effect.void,
+                disconnect: Effect.void,
+                retryNow: Effect.void,
+              });
+              const environments = EnvironmentRegistry.EnvironmentRegistry.of({
+                run: (_id, effect) =>
+                  Effect.provideService(
+                    effect,
+                    EnvironmentSupervisor.EnvironmentSupervisor,
+                    supervisor,
+                  ),
+                followStream: (_id, stream) =>
+                  Stream.provideService(
+                    stream,
+                    EnvironmentSupervisor.EnvironmentSupervisor,
+                    supervisor,
+                  ),
+              } as EnvironmentRegistry.EnvironmentRegistry["Service"]);
+              const runtime = Atom.runtime(
+                Layer.merge(
+                  Layer.succeed(EnvironmentRegistry.EnvironmentRegistry, environments),
+                  Layer.succeed(Persistence.EnvironmentCacheStore, {
+                    loadServerConfig: () => Effect.succeedNone,
+                  } as unknown as Persistence.EnvironmentCacheStore["Service"]),
+                ),
+              );
+              const atoms = createServerEnvironmentAtoms(runtime, {
+                initialConfigValueAtom: () => Atom.make(CONFIG),
+              });
+              const registry = yield* Effect.acquireRelease(
+                Effect.sync(AtomRegistry.make),
+                (value) => Effect.sync(() => value.dispose()),
+              );
+              const history: Atom.Atom<
+                AsyncResult.AsyncResult<
+                  {
+                    readonly buckets: ReadonlyArray<{
+                      readonly startedAt: DateTime.Utc;
+                      readonly avgCpuPercent: number;
+                    }>;
+                    readonly incremental?: boolean | undefined;
+                  },
+                  Error
+                >
+              > = atoms[atomKey]({
+                environmentId: TARGET.environmentId,
+                input: { windowMs: 30_000, bucketMs: 10_000 },
+              });
+              const unmount = registry.mount(history);
+              const first = yield* AtomRegistry.getResult(registry, history, {
+                suspendOnWaiting: true,
+              });
+              expect(requests[0]).toEqual({ windowMs: 30_000, bucketMs: 10_000 });
+              expect(first.buckets.map((entry) => entry.avgCpuPercent)).toEqual([10, 20, 30]);
+
+              yield* Effect.promise(() => vi.advanceTimersByTimeAsync(5_000));
+              const merged = yield* AtomRegistry.getResult(registry, history, {
+                suspendOnWaiting: true,
+              });
+              expect(requests[1]).toEqual({
+                windowMs: 30_000,
+                bucketMs: 10_000,
+                sinceTimestamp: baseMs + 20_000,
+              });
+              expect(merged.incremental).toBe(false);
+              // Bucket [0, 10_000] expired past readAt(42_000) - windowMs(30_000) = 12_000; [10_000, 20_000] stayed.
+              expect(merged.buckets.map((entry) => entry.avgCpuPercent)).toEqual([20, 35, 40, 42]);
+
+              yield* Effect.promise(() => vi.advanceTimersByTimeAsync(5_000));
+              const replaced = yield* AtomRegistry.getResult(registry, history, {
+                suspendOnWaiting: true,
+              });
+              expect(requests[2]).toEqual({
+                windowMs: 30_000,
+                bucketMs: 10_000,
+                sinceTimestamp: baseMs + 40_000,
+              });
+              expect(replaced.buckets.map((entry) => entry.avgCpuPercent)).toEqual([50]);
+              unmount();
+            }),
+          );
+        } finally {
+          vi.useRealTimers();
+        }
+      }),
+  );
+});
+
+describe("usage summary revision deduplication", () => {
+  it.effect(
+    "passes ifRevision across provisional, plain, and awaitRefresh reads and hydrates cached buckets",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const requests: UsageSummaryInput[] = [];
+          const bucket = {
+            day: UsageDay.make("2026-08-01"),
+            provider: "claude" as const,
+            model: "claude-fable-5",
+            totals: {
+              uncachedInputTokens: 10,
+              cachedInputTokens: 0,
+              cacheCreationTokens: 0,
+              outputTokens: 5,
+              reasoningTokens: 0,
+            },
+            costUsd: 0.01,
+            cacheSavingsUsd: 0,
+            costSource: "modelPriced" as const,
+            records: 1,
+            unpricedRecords: 0,
+            sessions: 1,
+          };
+          const baseSource = {
+            fingerprint: {
+              hostId: "host-1",
+              provider: "claude" as const,
+              resolvedHomePath: "/home/user/.claude",
+              volumeId: "1:1",
+            },
+            status: "ok" as const,
+            scannedFiles: 1,
+            skippedFiles: 0,
+            malformedRecords: 0,
+            distinctSessions: 1,
+            message: null,
+          };
+          const baseSummary: UsageSummary = {
+            contractVersion: 6,
+            readAt: "2026-08-01T10:00:00.000Z",
+            timeZone: "UTC",
+            sinceDay: UsageDay.make("2026-08-01"),
+            untilDay: UsageDay.make("2026-08-01"),
+            buckets: [bucket],
+            sources: [{ ...baseSource, refreshing: true }],
+            pricing: {
+              status: "fresh",
+              source: "litellm",
+              fetchedAt: "2026-08-01T09:00:00.000Z",
+              knownModels: 1,
+            },
+            scanDurationMs: 12,
+            revision: "rev-1",
+          };
+          const client = {
+            [WS_METHODS.serverGetUsageSummary]: (input: UsageSummaryInput) =>
+              Effect.sync((): UsageSummary => {
+                requests.push(input);
+                if (input.provisional === true) {
+                  return baseSummary;
+                }
+                if (input.awaitRefresh === true) {
+                  return {
+                    ...baseSummary,
+                    readAt: "2026-08-01T10:00:02.000Z",
+                    buckets: [],
+                    sources: [baseSource],
+                    notModified: true,
+                  };
+                }
+                if (requests.length === 2) {
+                  return {
+                    ...baseSummary,
+                    readAt: "2026-08-01T10:00:01.000Z",
+                    buckets: [],
+                    notModified: true,
+                  };
+                }
+                // Warm refresh with changed usage returns new buckets and new revision.
+                return {
+                  ...baseSummary,
+                  readAt: "2026-08-01T10:05:00.000Z",
+                  buckets: [{ ...bucket, records: 2 }],
+                  sources: [baseSource],
+                  revision: "rev-2",
+                };
+              }),
+          } as unknown as WsRpcProtocolClient;
+          const supervisor = EnvironmentSupervisor.EnvironmentSupervisor.of({
+            target: TARGET,
+            state: yield* SubscriptionRef.make<SupervisorConnectionState>({
+              ...AVAILABLE_CONNECTION_STATE,
+              phase: "connected",
+            }),
+            session: yield* SubscriptionRef.make(Option.some(session(client))),
+            prepared: yield* SubscriptionRef.make(Option.none<PreparedConnection>()),
+            connect: Effect.void,
+            disconnect: Effect.void,
+            retryNow: Effect.void,
+          });
+          const environments = EnvironmentRegistry.EnvironmentRegistry.of({
+            run: (_id, effect) =>
+              Effect.provideService(
+                effect,
+                EnvironmentSupervisor.EnvironmentSupervisor,
+                supervisor,
+              ),
+            followStream: (_id, stream) =>
+              Stream.provideService(
+                stream,
+                EnvironmentSupervisor.EnvironmentSupervisor,
+                supervisor,
+              ),
+          } as EnvironmentRegistry.EnvironmentRegistry["Service"]);
+          const runtime = Atom.runtime(
+            Layer.merge(
+              Layer.succeed(EnvironmentRegistry.EnvironmentRegistry, environments),
+              Layer.succeed(Persistence.EnvironmentCacheStore, {
+                loadServerConfig: () => Effect.succeedNone,
+              } as unknown as Persistence.EnvironmentCacheStore["Service"]),
+            ),
+          );
+          const atoms = createServerEnvironmentAtoms(runtime, {
+            initialConfigValueAtom: () => Atom.make(CONFIG),
+          });
+          const registry = yield* Effect.acquireRelease(Effect.sync(AtomRegistry.make), (value) =>
+            Effect.sync(() => value.dispose()),
+          );
+          const queryInput: UsageSummaryInput = {
+            timeZone: "UTC",
+            sinceDay: UsageDay.make("2026-08-01"),
+            untilDay: UsageDay.make("2026-08-01"),
+          };
+          const query = atoms.usageSummary({
+            environmentId: TARGET.environmentId,
+            input: queryInput,
+          });
+          const unmount = registry.mount(query);
+          const settled = yield* AtomRegistry.getResult(registry, query, {
+            suspendOnWaiting: true,
+          });
+          expect(requests).toEqual([
+            { ...queryInput, provisional: true },
+            { ...queryInput, ifRevision: "rev-1" },
+            { ...queryInput, awaitRefresh: true, ifRevision: "rev-1" },
+          ]);
+          expect(settled.revision).toBe("rev-1");
+          expect(settled.notModified).toBeUndefined();
+          expect(settled.buckets).toEqual([bucket]);
+          expect(settled.sources[0]?.refreshing).toBeUndefined();
+
+          registry.refresh(query);
+          const refreshed = yield* AtomRegistry.getResult(registry, query, {
+            suspendOnWaiting: true,
+          });
+          expect(requests[3]).toEqual({ ...queryInput, ifRevision: "rev-1" });
+          expect(refreshed.revision).toBe("rev-2");
+          expect(refreshed.buckets).toEqual([{ ...bucket, records: 2 }]);
+          unmount();
+        }),
+      ),
+  );
+});
+
+describe("shared server lifecycle stream", () => {
+  it.effect(
+    "opens one subscribeServerLifecycle stream per environment for welcome, updateOutcome, and legacyThreadMigration",
+    () =>
+      Effect.gen(function* () {
+        let subscribeCalls = 0;
+        const firstEvents = yield* Queue.unbounded<ServerLifecycleStreamEvent>();
+        const secondEvents = yield* Queue.unbounded<ServerLifecycleStreamEvent>();
+        const firstSubscribed = yield* Deferred.make<void>();
+        const secondSubscribed = yield* Deferred.make<void>();
+        const firstClient = {
+          [WS_METHODS.subscribeServerLifecycle]: () => {
+            subscribeCalls += 1;
+            return Stream.fromEffect(Deferred.succeed(firstSubscribed, undefined)).pipe(
+              Stream.drain,
+              Stream.concat(Stream.fromQueue(firstEvents)),
+            );
+          },
+        } as unknown as WsRpcProtocolClient;
+        const secondClient = {
+          [WS_METHODS.subscribeServerLifecycle]: () => {
+            subscribeCalls += 1;
+            return Stream.fromEffect(Deferred.succeed(secondSubscribed, undefined)).pipe(
+              Stream.drain,
+              Stream.concat(Stream.fromQueue(secondEvents)),
+            );
+          },
+        } as unknown as WsRpcProtocolClient;
+        const firstSession = session(firstClient);
+        const secondSession = session(secondClient);
+        const supervisorSession = yield* SubscriptionRef.make(Option.some(firstSession));
+        const supervisor = EnvironmentSupervisor.EnvironmentSupervisor.of({
+          target: TARGET,
+          state: yield* SubscriptionRef.make<SupervisorConnectionState>({
+            ...AVAILABLE_CONNECTION_STATE,
+            phase: "connected",
+          }),
+          session: supervisorSession,
+          prepared: yield* SubscriptionRef.make(Option.none<PreparedConnection>()),
+          connect: Effect.void,
+          disconnect: Effect.void,
+          retryNow: Effect.void,
+        });
+        const environments = EnvironmentRegistry.EnvironmentRegistry.of({
+          run: (_id, effect) =>
+            Effect.provideService(effect, EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+          followStream: (_id, stream) =>
+            Stream.provideService(stream, EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+        } as EnvironmentRegistry.EnvironmentRegistry["Service"]);
+        const runtime = Atom.runtime(
+          Layer.merge(
+            Layer.succeed(EnvironmentRegistry.EnvironmentRegistry, environments),
+            Layer.succeed(Persistence.EnvironmentCacheStore, {
+              loadServerConfig: () => Effect.succeedNone,
+            } as unknown as Persistence.EnvironmentCacheStore["Service"]),
+          ),
+        );
+        const atoms = createServerEnvironmentAtoms(runtime, {
+          initialConfigValueAtom: () => Atom.make(CONFIG),
+        });
+
+        const firstWelcome = {
+          environment: {} as ServerLifecycleWelcomePayload["environment"],
+          cwd: "/first",
+          projectName: "first",
+        } as ServerLifecycleWelcomePayload;
+        const secondWelcome = {
+          environment: {} as ServerLifecycleWelcomePayload["environment"],
+          cwd: "/second",
+          projectName: "second",
+        } as ServerLifecycleWelcomePayload;
+        const outcome: ServerSelfUpdateOutcome = {
+          id: "update-1",
+          fromVersion: "0.0.30",
+          targetVersion: "0.0.31",
+          status: "rolled-back",
+          reason: "prepared-timeout",
+        };
+        const migration: ServerLifecycleLegacyThreadMigrationPayload = {
+          status: "running",
+          totalThreadCount: 4,
+        };
+
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const registry = yield* Effect.acquireRelease(Effect.sync(AtomRegistry.make), (value) =>
+              Effect.sync(() => value.dispose()),
+            );
+            const target = { environmentId: TARGET.environmentId, input: {} };
+            const welcomeAtom = atoms.welcome(target);
+            const outcomeAtom = atoms.updateOutcome(target);
+            const migrationAtom = atoms.legacyThreadMigration(target);
+
+            yield* AtomRegistry.mount(registry, welcomeAtom);
+            yield* AtomRegistry.mount(registry, outcomeAtom);
+            yield* AtomRegistry.mount(registry, migrationAtom);
+            yield* Deferred.await(firstSubscribed);
+            expect(subscribeCalls).toBe(1);
+
+            let welcomeNotifications = 0;
+            const unwatchWelcome = registry.subscribe(welcomeAtom, () => {
+              welcomeNotifications += 1;
+            });
+            yield* Effect.addFinalizer(() => Effect.sync(unwatchWelcome));
+
+            const awaitMatch = <A, E>(
+              atom: Atom.Atom<AsyncResult.AsyncResult<A, E>>,
+              predicate: (result: AsyncResult.AsyncResult<A, E>) => boolean,
+            ) =>
+              AtomRegistry.toStream(registry, atom).pipe(
+                Stream.filter(predicate),
+                Stream.runHead,
+                Effect.map(Option.getOrThrow),
+              );
+
+            const welcomeReceived = yield* awaitMatch(
+              welcomeAtom,
+              (result) => AsyncResult.isSuccess(result) && result.value === firstWelcome,
+            ).pipe(Effect.forkChild);
+            const outcomeReceived = yield* awaitMatch(
+              outcomeAtom,
+              (result) => AsyncResult.isSuccess(result) && result.value === outcome,
+            ).pipe(Effect.forkChild);
+            const migrationReceived = yield* awaitMatch(
+              migrationAtom,
+              (result) => AsyncResult.isSuccess(result) && result.value === migration,
+            ).pipe(Effect.forkChild);
+
+            yield* Queue.offer(firstEvents, {
+              version: 1,
+              sequence: 1,
+              type: "welcome",
+              payload: firstWelcome,
+            });
+            expect(AsyncResult.getOrElse(yield* Fiber.join(welcomeReceived), () => null)).toBe(
+              firstWelcome,
+            );
+            const welcomeNotificationsAfterWelcome = welcomeNotifications;
+
+            yield* Queue.offer(firstEvents, {
+              version: 1,
+              sequence: 2,
+              type: "ready",
+              payload: {
+                at: "2026-08-01T00:00:00.000Z",
+                environment: {} as ServerLifecycleWelcomePayload["environment"],
+                updateOutcome: outcome,
+              },
+            });
+            yield* Queue.offer(firstEvents, {
+              version: 1,
+              sequence: 3,
+              type: "legacyThreadMigration",
+              payload: migration,
+            });
+
+            expect(AsyncResult.getOrElse(yield* Fiber.join(outcomeReceived), () => null)).toBe(
+              outcome,
+            );
+            expect(AsyncResult.getOrElse(yield* Fiber.join(migrationReceived), () => null)).toBe(
+              migration,
+            );
+            expect(welcomeNotifications).toBe(welcomeNotificationsAfterWelcome);
+            expect(subscribeCalls).toBe(1);
+
+            const cleared = yield* awaitMatch(welcomeAtom, AsyncResult.isInitial).pipe(
+              Effect.forkChild,
+            );
+            yield* SubscriptionRef.set(supervisorSession, Option.some(secondSession));
+            yield* Deferred.await(secondSubscribed);
+            yield* Fiber.join(cleared);
+            expect(subscribeCalls).toBe(2);
+
+            const reconnectedWelcome = yield* awaitMatch(
+              welcomeAtom,
+              (result) => AsyncResult.isSuccess(result) && result.value === secondWelcome,
+            ).pipe(Effect.forkChild);
+            yield* Queue.offer(firstEvents, {
+              version: 1,
+              sequence: 4,
+              type: "welcome",
+              payload: { ...firstWelcome, cwd: "/stale" },
+            });
+            yield* Queue.offer(secondEvents, {
+              version: 1,
+              sequence: 1,
+              type: "welcome",
+              payload: secondWelcome,
+            });
+            expect(AsyncResult.getOrElse(yield* Fiber.join(reconnectedWelcome), () => null)).toBe(
+              secondWelcome,
+            );
+          }),
+        );
+      }),
+  );
+});
+
+describe("live host resources", () => {
+  it.effect("polls every 15s while mounted and stops immediately on unmount", () =>
+    Effect.gen(function* () {
+      vi.useFakeTimers();
+      try {
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            let reads = 0;
+            const client = {
+              [WS_METHODS.serverGetHostResources]: () =>
+                Effect.sync(() => ({
+                  sampledAt: reads++,
+                  cpuUtilization: 0.25,
+                  cpuCount: 8,
+                  availableMemoryBytes: 8_000,
+                  totalMemoryBytes: 16_000,
+                })),
+            } as unknown as WsRpcProtocolClient;
+            const supervisor = EnvironmentSupervisor.EnvironmentSupervisor.of({
+              target: TARGET,
+              state: yield* SubscriptionRef.make<SupervisorConnectionState>({
+                ...AVAILABLE_CONNECTION_STATE,
+                phase: "connected",
+              }),
+              session: yield* SubscriptionRef.make(Option.some(session(client))),
+              prepared: yield* SubscriptionRef.make(Option.none<PreparedConnection>()),
+              connect: Effect.void,
+              disconnect: Effect.void,
+              retryNow: Effect.void,
+            });
+            const environments = EnvironmentRegistry.EnvironmentRegistry.of({
+              run: (_id, effect) =>
+                Effect.provideService(
+                  effect,
+                  EnvironmentSupervisor.EnvironmentSupervisor,
+                  supervisor,
+                ),
+              followStream: (_id, stream) =>
+                Stream.provideService(
+                  stream,
+                  EnvironmentSupervisor.EnvironmentSupervisor,
+                  supervisor,
+                ),
+            } as EnvironmentRegistry.EnvironmentRegistry["Service"]);
+            const runtime = Atom.runtime(
+              Layer.merge(
+                Layer.succeed(EnvironmentRegistry.EnvironmentRegistry, environments),
+                Layer.succeed(Persistence.EnvironmentCacheStore, {
+                  loadServerConfig: () => Effect.succeedNone,
+                } as unknown as Persistence.EnvironmentCacheStore["Service"]),
+              ),
+            );
+            const atoms = createServerEnvironmentAtoms(runtime, {
+              initialConfigValueAtom: () => Atom.make(CONFIG),
+            });
+            const registry = yield* Effect.acquireRelease(Effect.sync(AtomRegistry.make), (value) =>
+              Effect.sync(() => value.dispose()),
+            );
+            const live = atoms.liveHostResources({
+              environmentId: TARGET.environmentId,
+              input: {},
+            });
+            const unmount = registry.mount(live);
+            const initial = yield* AtomRegistry.getResult(registry, live, {
+              suspendOnWaiting: true,
+            });
+            expect(initial.sampledAt).toBe(0);
+            expect(reads).toBe(1);
+
+            yield* Effect.promise(() => vi.advanceTimersByTimeAsync(5_000));
+            expect(reads).toBe(1);
+
+            yield* Effect.promise(() => vi.advanceTimersByTimeAsync(9_999));
+            expect(reads).toBe(1);
+
+            yield* Effect.promise(() => vi.advanceTimersByTimeAsync(1));
+            expect(reads).toBe(2);
+
+            unmount();
+            yield* Effect.promise(() => vi.advanceTimersByTimeAsync(30_000));
+            expect(reads).toBe(2);
+          }),
+        );
+      } finally {
+        vi.useRealTimers();
+      }
+    }),
   );
 });

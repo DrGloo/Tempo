@@ -23,6 +23,20 @@ class TempoDpopKeysTest {
     assertTrue(TempoDpopKeys.matches(privateKey, publicKey))
     assertFalse(TempoDpopKeys.matches(TempoDpopKeys.generate().copyOfRange(0, 32), publicKey))
 
+    // Negating y (p - y) yields a valid curve point with the same x that must not match.
+    val p = BigInteger("ffffffff00000001000000000000000000000000ffffffffffffffffffffffff", 16)
+    val y = BigInteger(1, publicKey.copyOfRange(33, 65))
+    val negatedY = p.subtract(y).toByteArray().let { bytes ->
+      if (bytes.size > 32) {
+        bytes.copyOfRange(bytes.size - 32, bytes.size)
+      } else {
+        ByteArray(32 - bytes.size) + bytes
+      }
+    }
+    val negatedPublicKey = publicKey.copyOfRange(0, 33) + negatedY
+    assertFalse(TempoDpopKeys.matches(privateKey, negatedPublicKey))
+    assertFalse(TempoDpopKeys.matches(ByteArray(32), publicKey))
+
     val input = "header.payload".toByteArray()
     repeat(32) {
       val raw = TempoDpopKeys.sign(privateKey, input)

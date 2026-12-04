@@ -1,6 +1,6 @@
-import type { ServerEventLoopStall } from "@drgloo/contracts";
-import { mFallback, msg } from "gt-i18n";
-import type { MFunctionType } from "gt-i18n/types";
+import type { ServerEventLoopStall } from "@drgloo/contracts/server";
+import { mFallback, msg, plural, part } from "gt-i18n";
+import type { MessageResolver } from "../errors/translatable.ts";
 
 export interface HostFreezeNotice {
   readonly title: string;
@@ -14,25 +14,25 @@ export interface HostFreezeNotice {
 export function hostFreezeNotice(
   hostLabel: string,
   stall: ServerEventLoopStall | undefined,
-  resolve: MFunctionType = mFallback,
+  resolve: MessageResolver = mFallback,
 ): HostFreezeNotice | null {
   if (stall === undefined) return null;
   const { loadAverage, cpuCount } = stall;
   return {
     title: resolve(
-      msg("{host} froze for {seconds}s", {
-        host: hostLabel,
-        seconds: Math.round(stall.durationMs / 1000),
-      }),
+      msg`${{ host: hostLabel }} froze for ${{ seconds: Math.round(stall.durationMs / 1000) }}s`,
     ),
     description:
       loadAverage !== undefined && loadAverage > cpuCount
         ? resolve(
-            msg("Its CPU is overloaded (load {load} on {cpuCount} cores).", {
-              load: Math.round(loadAverage),
-              cpuCount,
-            }),
+            msg`Its CPU is overloaded (load ${{ load: Math.round(loadAverage) }} on ${plural(
+              { cpuCount },
+              {
+                one: part`${{ cpuCount }} core`,
+                other: part`${{ cpuCount }} cores`,
+              },
+            )}).`,
           )
-        : resolve(msg("Tempo on {host} was too busy to answer.", { host: hostLabel })),
+        : resolve(msg`Tempo on ${{ host: hostLabel }} was too busy to answer.`),
   };
 }

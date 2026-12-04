@@ -15,13 +15,17 @@ import { cn } from "~/lib/utils";
 
 // All lucide icons load as one chunk, only once a project uses a lucide override.
 const LucideProjectIcon = lazy(() =>
-  import("../lib/lucideIconByName").then(({ lucideIconByName }) => ({
-    default: function LucideProjectIcon(props: { name: string; className: string }) {
-      return createElement(lucideIconByName(props.name) ?? FolderCodeIcon, {
-        className: props.className,
-      });
-    },
-  })),
+  import("../lib/lucideIconByName")
+    .then(({ lucideIconByName }) => lucideIconByName)
+    // The icon is optional: if its chunk still fails after the one reload, show the folder icon.
+    .catch(() => (_name: string) => undefined)
+    .then((iconByName) => ({
+      default: function LucideProjectIcon(props: { name: string; className: string }) {
+        return createElement(iconByName(props.name) ?? FolderCodeIcon, {
+          className: props.className,
+        });
+      },
+    })),
 );
 
 function DynamicProjectIconFallback() {
@@ -35,7 +39,11 @@ export type ProjectFaviconProject = Pick<
 export function ProjectFavicon(input: {
   project: ProjectFaviconProject;
   className?: string | undefined;
-  fallbackIcon?: ComponentType<{ className?: string }>;
+  fallbackIcon?: ComponentType<{ className?: string }> | undefined;
+  /** Projects whose icon to show, in order, when this project has none. */
+  fallbackProjects?: ReadonlyArray<ProjectFaviconProject>;
+  /** The monogram shown when none of them has an icon. Defaults to this project's title. */
+  monogramTitle?: string;
 }) {
   const { project } = input;
   if (project.projectIcon?.kind === "monogram") {
@@ -86,13 +94,26 @@ function AutomaticProjectFavicon(input: Parameters<typeof ProjectFavicon>[0]) {
   };
   const src = useAtomValue(projectFaviconUrlAtom(target));
   const FallbackIcon = input.fallbackIcon ?? FolderCodeIcon;
+  const monogramTitle = input.monogramTitle ?? project.title;
 
   if (!src || isProjectFaviconFallbackUrl(src)) {
+    const [nextProject, ...laterProjects] = input.fallbackProjects ?? [];
+    if (nextProject) {
+      return (
+        <ProjectFavicon
+          project={nextProject}
+          className={input.className}
+          fallbackIcon={input.fallbackIcon}
+          fallbackProjects={laterProjects}
+          monogramTitle={monogramTitle}
+        />
+      );
+    }
     return (
       <ProjectFaviconFallback
         className={input.className}
         icon={FallbackIcon}
-        projectName={project.title}
+        projectName={monogramTitle}
       />
     );
   }
@@ -109,7 +130,7 @@ function AutomaticProjectFavicon(input: Parameters<typeof ProjectFavicon>[0]) {
       src={src}
       className={input.className}
       fallbackIcon={FallbackIcon}
-      fallbackProjectName={project.title}
+      fallbackProjectName={monogramTitle}
       // An icon too large to cache inline loads from a signed URL that expires.
       onRemoteLoadError={() => refreshProjectFaviconUrl(target)}
     />
@@ -195,9 +216,12 @@ function ProjectFaviconImage({
         />
       ) : null}
       {isLoading ? (
+        // The attribute, not just the class: preflight hides [hidden] with !important, which
+        // unlayered rules such as `.chat-markdown img` cannot override.
         <img
           src={src}
           alt=""
+          hidden
           className="hidden"
           onLoad={() => {
             setDisplayedSrc(src);

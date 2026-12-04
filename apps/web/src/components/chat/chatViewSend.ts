@@ -251,7 +251,9 @@ export async function rewindToMessage(input: {
       });
     }
     const currentPrompt = store.getComposerDraft(draftTarget)?.prompt ?? "";
-    const { prompt: restoredPrompt, mentions } = recallComposerMessage(message, input.runs);
+    const { prompt: restoredPrompt, mentions } = recallComposerMessage(message, {
+      runs: input.runs,
+    });
     const nextPrompt =
       restoredPrompt.length === 0
         ? currentPrompt

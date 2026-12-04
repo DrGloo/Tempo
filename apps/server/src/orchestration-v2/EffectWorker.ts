@@ -68,8 +68,10 @@ function isNonRetryableProviderTurnControlFailure(effectType: string, errorText:
 }
 
 // Keep an owner for starting runs when persistence or restart cleanup fails.
-const ownsStartingRun = (effectType: EffectOutbox.OrchestrationEffectV2["request"]["type"]) =>
-  effectType === "provider-turn.start" || effectType === "provider-turn.restart";
+const ownsStartingRun = (request: EffectOutbox.OrchestrationEffectV2["request"]) =>
+  request.type === "provider-turn.start" ||
+  request.type === "provider-turn.restart" ||
+  (request.type === "provider-session.detach" && request.handoffRunId !== undefined);
 
 const cannotSettleRun = (cause: Cause.Cause<unknown>) =>
   Cause.findErrorOption(cause).pipe(
@@ -190,26 +192,58 @@ export const layerExecutor: Layer.Layer<
               ),
             );
           }
-          case "provider-session.detach":
-            return providerSessions
-              .detach({
-                providerSessionId: effect.request.providerSessionId,
-                threadId: effect.threadId,
-                ...(effect.request.detail === undefined ? {} : { detail: effect.request.detail }),
-                ...(effect.request.revokeMcpCredential === undefined
-                  ? {}
-                  : { revokeMcpCredential: effect.request.revokeMcpCredential }),
-              })
-              .pipe(
-                Effect.mapError(
-                  (cause) =>
-                    new OrchestrationEffectExecutionError({
-                      effectId: effect.id,
-                      effectType: effect.request.type,
+          case "provider-session.detach": {
+            const { handoffRunId } = effect.request;
+            const detach = providerSessions.detach({
+              providerSessionId: effect.request.providerSessionId,
+              threadId: effect.threadId,
+              ...(effect.request.detail === undefined ? {} : { detail: effect.request.detail }),
+              ...(effect.request.revokeMcpCredential === undefined
+                ? {}
+                : { revokeMcpCredential: effect.request.revokeMcpCredential }),
+              ...(effect.request.handoffProviderThread === undefined
+                ? {}
+                : { handoffProviderThread: effect.request.handoffProviderThread }),
+            });
+            return Effect.gen(function* () {
+              if (handoffRunId === undefined) return yield* detach;
+              const run = yield* projectionStore.getRun(effect.threadId, handoffRunId);
+              const attemptId = run?.activeAttemptId;
+              const rootNodeId = run?.rootNodeId;
+              if (run?.status !== "starting" || attemptId == null || rootNodeId == null) return;
+              yield* detach.pipe(
+                Effect.catch((cause) =>
+                  Effect.logWarning(
+                    "Provider account handoff could not release the source thread",
+                    {
+                      runId: handoffRunId,
                       cause,
-                    }),
+                    },
+                  ).pipe(
+                    Effect.andThen(
+                      providerTurnStart.failStartingRun({
+                        threadId: effect.threadId,
+                        runId: handoffRunId,
+                        attemptId,
+                        rootNodeId,
+                        message:
+                          "The previous provider did not release this conversation. Wait a moment and try again.",
+                      }),
+                    ),
+                  ),
                 ),
               );
+            }).pipe(
+              Effect.mapError(
+                (cause) =>
+                  new OrchestrationEffectExecutionError({
+                    effectId: effect.id,
+                    effectType: effect.request.type,
+                    cause,
+                  }),
+              ),
+            );
+          }
           case "provider-session.apply-model-selection":
             return providerTurnControl
               .applyModelSelection({
@@ -877,13 +911,13 @@ type ClaimFilter = Omit<Parameters<EffectOutbox.EffectOutboxV2Shape["claimNext"]
 
 export interface OrchestrationEffectWorkerV2Shape {
   readonly awaitWork: Effect.Effect<void>;
-  readonly runOnce: (input?: {
-    readonly maxRunningTitleGenerations?: number;
-  }) => Effect.Effect<boolean, OrchestrationEffectWorkerError>;
+  /** Wakes on any notification without taking one from the shared workers. */
+  readonly awaitAnyWork: Effect.Effect<void>;
+  readonly runOnce: (input?: ClaimFilter) => Effect.Effect<boolean, OrchestrationEffectWorkerError>;
   readonly runRecoveryOnce: Effect.Effect<boolean, OrchestrationEffectWorkerError>;
-  readonly nextClaimableAt: (input?: {
-    readonly maxRunningTitleGenerations?: number;
-  }) => Effect.Effect<Option.Option<DateTime.Utc>, OrchestrationEffectWorkerError>;
+  readonly nextClaimableAt: (
+    input?: ClaimFilter,
+  ) => Effect.Effect<Option.Option<DateTime.Utc>, OrchestrationEffectWorkerError>;
   readonly drain: (maxEffects?: number) => Effect.Effect<number, OrchestrationEffectWorkerError>;
 }
 
@@ -1084,7 +1118,7 @@ export const layerWithOptions = (
                 .succeed({ effectId: effect.id, workerId })
                 .pipe(Effect.onError((cause) => terminalizeClaim(effect, cause)))
             : effect.attemptCount >= maxAttempts &&
-                (!ownsStartingRun(effect.request.type) || cannotSettleRun(exit.cause))
+                (!ownsStartingRun(effect.request) || cannotSettleRun(exit.cause))
               ? yield* outbox
                   .fail({ effectId: effect.id, workerId, error })
                   .pipe(Effect.onError((cause) => terminalizeClaim(effect, cause)))
@@ -1118,6 +1152,7 @@ export const layerWithOptions = (
 
       return OrchestrationEffectWorkerV2.of({
         awaitWork: outbox.awaitAvailable,
+        awaitAnyWork: outbox.awaitAnyAvailable,
         runOnce,
         runRecoveryOnce: runOnce({ excludeRestartContinuations: true }),
         // Idle workers poll this; a span per poll would bury useful traces.
@@ -1156,6 +1191,8 @@ const DEFAULT_EFFECT_WORKER_LIVENESS_POLL_INTERVAL_MS = 30_000;
 // A provider request can go unanswered indefinitely. After this wait the slot claims other work
 // while the execution keeps its running row (which blocks its own thread) and settles it later.
 const EFFECT_WORKER_SLOT_WAIT = Duration.seconds(30);
+// After a restart, only a few resumed runs work at once so provider processes cannot saturate the server.
+const MAX_ACTIVE_RESTART_CONTINUATIONS = 2;
 
 export const runDaemonWithOptions = (options: OrchestrationEffectDaemonOptions = {}) =>
   Effect.scoped(
@@ -1172,11 +1209,17 @@ export const runDaemonWithOptions = (options: OrchestrationEffectDaemonOptions =
         ? Math.max(1, Math.floor(requestedLivenessPollIntervalMs))
         : DEFAULT_EFFECT_WORKER_LIVENESS_POLL_INTERVAL_MS;
       // Title generation can run for minutes; leave at least one worker free for turn work.
-      const claimLimits = concurrency > 1 ? { maxRunningTitleGenerations: concurrency - 1 } : {};
+      const claimLimits = {
+        maxActiveRestartContinuations: MAX_ACTIVE_RESTART_CONTINUATIONS,
+        ...(concurrency > 1 ? { maxRunningTitleGenerations: concurrency - 1 } : {}),
+      };
       // Notifications wake promptly; availableAt persists retry timing, and liveness polling recovers missed wakeups.
-      const runWorker = Effect.gen(function* () {
+      const runWorker = Effect.fnUntraced(function* (lane: {
+        readonly filter: ClaimFilter;
+        readonly awaitWork: Effect.Effect<void>;
+      }) {
         while (true) {
-          const attempt = yield* worker.runOnce(claimLimits).pipe(
+          const attempt = yield* worker.runOnce(lane.filter).pipe(
             Effect.map((worked) => (worked ? ("worked" as const) : ("idle" as const))),
             Effect.catchCause((cause) =>
               Effect.logWarning("Orchestration effect worker failed", cause).pipe(
@@ -1200,7 +1243,7 @@ export const runDaemonWithOptions = (options: OrchestrationEffectDaemonOptions =
           }
 
           const nextClaimableAt = yield* worker
-            .nextClaimableAt(claimLimits)
+            .nextClaimableAt(lane.filter)
             .pipe(
               Effect.catchCause((cause) =>
                 Effect.logWarning(
@@ -1218,14 +1261,23 @@ export const runDaemonWithOptions = (options: OrchestrationEffectDaemonOptions =
             },
           });
           yield* Effect.raceFirst(
-            worker.awaitWork.pipe(Effect.as("notified" as const)),
+            lane.awaitWork.pipe(Effect.as("notified" as const)),
             Effect.sleep(Duration.millis(sleepMs)).pipe(Effect.as("scheduled" as const)),
           );
         }
       });
 
+      // Turn starts can occupy every ordinary worker while they wait on the answers this lane delivers.
       return yield* Effect.all(
-        Array.from({ length: concurrency }, () => runWorker),
+        [
+          ...Array.from({ length: concurrency }, () =>
+            runWorker({ filter: claimLimits, awaitWork: worker.awaitWork }),
+          ),
+          runWorker({
+            filter: { effectType: "runtime-request.respond" },
+            awaitWork: worker.awaitAnyWork,
+          }),
+        ],
         {
           concurrency: "unbounded",
           discard: true,

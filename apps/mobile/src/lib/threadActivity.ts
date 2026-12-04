@@ -30,8 +30,9 @@ import {
   resolveWorkEntryToolPresentation,
   summarizeToolGroup,
   toolGroupSummaryKind,
-  workEntriesViewedImagePaths,
+  workEntriesViewedImages,
   type ToolGroupSummaryKind,
+  type ViewedImage,
   type WorkLogPresentationEntry,
   type WorkLogToolLifecycleStatus,
   workEntryHiddenByToolCallVisibility,
@@ -174,7 +175,7 @@ export interface LocalThreadMessage {
   readonly updatedAt: string;
 }
 
-type RawThreadFeedEntry =
+type RawThreadFeedEntry = (
   | {
       readonly type: "message";
       readonly id: string;
@@ -212,11 +213,21 @@ type RawThreadFeedEntry =
       readonly itemId: TurnItemId;
       readonly revision: string;
       readonly app: McpAppReference;
-    };
+    }
+) & { readonly historyEndOrdinal?: number | undefined };
 
 export type ThreadFeedEntry = ThreadFeedEntryContent & {
   readonly continuesWorkLog?: boolean;
+  readonly historyEndOrdinal?: number | undefined;
 };
+
+export function feedEntryHistoryEndOrdinal(entry: ThreadFeedEntry): number | undefined {
+  if (entry.type === "message") return entry.message.projectedItem?.item.ordinal;
+  if (entry.type === "activity-group") {
+    return entry.activities.at(-1)?.projectedItem.item.ordinal;
+  }
+  return entry.historyEndOrdinal;
+}
 
 type ThreadFeedEntryContent =
   | Extract<RawThreadFeedEntry, { type: "message" | "html-render" | "sent-message" | "mcp-app" }>
@@ -251,7 +262,7 @@ type ThreadFeedEntryContent =
       readonly id: string;
       readonly createdAt: string;
       readonly runId: RunId | null;
-      readonly paths: ReadonlyArray<string>;
+      readonly images: ReadonlyArray<ViewedImage>;
     }
   | {
       readonly type: "run-fold";
@@ -535,7 +546,7 @@ function itemLifecycleStatus(item: OrchestrationV2TurnItem): WorkLogToolLifecycl
       return "failed";
     case "cancelled":
     case "interrupted":
-      return "stopped";
+      return item.toolNonExecutionKind === "declined" ? "declined" : "stopped";
   }
 }
 
@@ -632,6 +643,7 @@ function itemIcon(item: OrchestrationV2TurnItem): ThreadFeedActivity["icon"] {
     case "link_request":
       return "globe";
   }
+  return "zap";
 }
 
 function itemToolPresentation(
@@ -736,6 +748,7 @@ function itemSummary(
     case "assistant_message":
       return resolve(msg("Assistant message"));
   }
+  return resolve(msg("Activity"));
 }
 
 function itemPreview(item: OrchestrationV2TurnItem, resolve: MessageResolver): string | null {
@@ -754,14 +767,16 @@ function itemPreview(item: OrchestrationV2TurnItem, resolve: MessageResolver): s
       return item.prompt ?? null;
     case "user_input_request":
       return item.questions.map((question) => question.question).join(" · ") || null;
-    case "checkpoint":
-      return item.files.length === 1
+    case "checkpoint": {
+      const count = item.filesTotal?.count ?? item.files.length;
+      return item.files.length === 1 && count === 1
         ? (item.files[0]?.path ?? null)
         : resolve(
             msg("{count, plural, one {{count} changed file} other {{count} changed files}}", {
-              count: item.files.length,
+              count,
             }),
           );
+    }
     case "run_interrupt_request":
     case "run_interrupt_result":
     case "system_notice":
@@ -798,6 +813,7 @@ function itemPreview(item: OrchestrationV2TurnItem, resolve: MessageResolver): s
     case "assistant_message":
       return item.text || null;
   }
+  return null;
 }
 
 function toWorkLogEntry(
@@ -892,6 +908,30 @@ export function formatItemFullDetail(
     null,
     2,
   );
+}
+
+export function formatItemCopyText(
+  row: OrchestrationV2ProjectedTurnItem,
+  item: OrchestrationV2TurnItem,
+  resolve: MessageResolver = m,
+  options?: { readonly isRead?: boolean },
+): string {
+  if (item.type === "proposed_plan") {
+    return `${item.markdown.trimEnd()}\n`;
+  }
+  const summary = itemSummary(item, itemToolPresentation(item, resolve), resolve);
+  const detail = item.type === "notification" ? null : itemPreview(item, resolve);
+  const fullDetail =
+    item.type === "dynamic_tool" && options?.isRead
+      ? collectToolFilePaths(item).join("\n") || null
+      : item.type === "notification"
+        ? item.detail?.trim() || null
+        : formatItemFullDetail(row, item);
+  return [summary, detail, fullDetail]
+    .filter(
+      (value, index, values): value is string => Boolean(value) && values.indexOf(value) === index,
+    )
+    .join("\n");
 }
 
 function toFeedActivity(
@@ -1125,6 +1165,7 @@ interface ThreadFeedRunFold {
   readonly runId: RunId;
   readonly createdAt: string;
   readonly hiddenEntryIds: ReadonlySet<string>;
+  readonly historyEndOrdinal: number | undefined;
   readonly label: string;
 }
 
@@ -1279,7 +1320,13 @@ function deriveThreadFeedRunFolds(
         : ownRunId;
     let group = groupsByRunId.get(runId);
     if (!group) {
-      group = { entries: [], startBoundary: pendingUserBoundary, steerSegments: [] };
+      // A prompt starts only its own run. After a gap in the history the run's prompt can
+      // be unloaded, and the last prompt above the gap is not when this run began.
+      group = {
+        entries: [],
+        startBoundary: responseKey === runId ? pendingUserBoundary : null,
+        steerSegments: [],
+      };
       pendingUserBoundary = null;
       groupsByRunId.set(runId, group);
     }
@@ -1308,7 +1355,8 @@ function deriveThreadFeedRunFolds(
     if (
       runId === activeRunId ||
       (runlessWorkActive && runId === runlessKey) ||
-      interruptedRunIds.has(runId) ||
+      // A stopped run stays itemized only until a newer run starts.
+      (interruptedRunIds.has(runId) && (latestRun === null || latestRun.runId === runId)) ||
       failedRunIds.has(runId) ||
       group.entries.some((entry) => entry.type === "message" && entry.message.streaming)
     ) {
@@ -1358,7 +1406,9 @@ function deriveThreadFeedRunFolds(
           );
     const duration = elapsedMs === null ? null : formatDuration(elapsedMs, resolve);
     const interrupted =
-      latestRunMatches && (latestRun.status === "interrupted" || latestRun.status === "cancelled");
+      interruptedRunIds.has(runId) ||
+      (latestRunMatches &&
+        (latestRun.status === "interrupted" || latestRun.status === "cancelled"));
     const label = interrupted
       ? duration
         ? resolve(msg("You stopped after {duration}", { duration }))
@@ -1397,6 +1447,7 @@ function deriveThreadFeedRunFolds(
     for (const segment of segments) {
       const firstHiddenEntry = segment.entries.find((entry) => hiddenEntryIds.has(entry.id));
       if (!firstHiddenEntry || !hidesNonCompactionWork(segment.entries)) continue;
+      const lastHiddenEntry = segment.entries.findLast((entry) => hiddenEntryIds.has(entry.id));
       const deferredWorkItemIds = segment.entries.flatMap((entry) =>
         entry.type === "activity-group"
           ? entry.activities.flatMap((activity) =>
@@ -1410,6 +1461,7 @@ function deriveThreadFeedRunFolds(
         ...(deferredWorkItemIds.length > 0 ? { deferredWorkItemIds } : {}),
         runId: segment.runId,
         createdAt: firstHiddenEntry.createdAt,
+        historyEndOrdinal: lastHiddenEntry && feedEntryHistoryEndOrdinal(lastHiddenEntry),
         hiddenEntryIds: new Set(
           segment.entries.flatMap((entry) => (hiddenEntryIds.has(entry.id) ? [entry.id] : [])),
         ),
@@ -1429,6 +1481,7 @@ function deriveThreadFeedRunFolds(
     foldsByAnchorId.set(entry.id, {
       runId: RunId.make(`deferred-work:${entry.id}`),
       createdAt: entry.createdAt,
+      historyEndOrdinal: feedEntryHistoryEndOrdinal(entry),
       hiddenEntryIds: new Set([entry.id]),
       label: resolve(msg("Earlier work")),
       deferredWorkItemIds,
@@ -1603,7 +1656,9 @@ function activityGroupForVisibility(
   const activities = entry.activities.filter((activity) =>
     visibility === "zen"
       ? zenKeepsActivity(activity)
-      : !workEntryHiddenByToolCallVisibility(activity.workEntry, visibility),
+      : !workEntryHiddenByToolCallVisibility(activity.workEntry, visibility) ||
+        // Keep deferred-turn anchors so their fold stays reachable even when tool calls are hidden.
+        activity.projectedItem.item.deferredWork?.deferredTurn === true,
   );
   const group =
     activities.length === 0
@@ -1887,11 +1942,15 @@ export function deriveThreadFeedPresentation(
     const fold = foldsByAnchorId.get(entry.id);
     if (fold) {
       const expanded = expandedRunIds.has(fold.runId);
+      const historyEndOrdinal = expanded
+        ? feedEntryHistoryEndOrdinal(entry)
+        : fold.historyEndOrdinal;
       let row = runFoldRowsCache.get(entry);
       if (
         !row ||
         row.runId !== fold.runId ||
         row.createdAt !== fold.createdAt ||
+        row.historyEndOrdinal !== historyEndOrdinal ||
         row.label !== fold.label ||
         row.expanded !== expanded ||
         row.deferredWorkItemIds?.join("|") !== fold.deferredWorkItemIds?.join("|")
@@ -1901,6 +1960,7 @@ export function deriveThreadFeedPresentation(
           id: `run-fold:${fold.runId}`,
           ...(fold.deferredWorkItemIds ? { deferredWorkItemIds: fold.deferredWorkItemIds } : {}),
           createdAt: fold.createdAt,
+          historyEndOrdinal,
           runId: fold.runId,
           label: fold.label,
           expanded,
@@ -1922,31 +1982,49 @@ export function deriveThreadFeedPresentation(
       continue;
     }
     if (!collapsedEntryIds.has(entry.id)) {
+      let visibleEntry: typeof entry | null = entry;
       if (
-        entry.type === "activity-group" &&
-        entry.runId !== null &&
-        failedRunIds.has(entry.runId)
+        visibleEntry.type === "activity-group" &&
+        toolCallVisibility !== "showAll" &&
+        toolCallVisibility !== "zen"
       ) {
-        let rows = failedActivityGroupsCache.get(entry);
+        const activities = visibleEntry.activities.filter(
+          (activity) =>
+            !workEntryHiddenByToolCallVisibility(activity.workEntry, toolCallVisibility),
+        );
+        visibleEntry =
+          activities.length === 0
+            ? null
+            : activities.length === visibleEntry.activities.length
+              ? visibleEntry
+              : { ...visibleEntry, activities };
+      }
+      if (visibleEntry === null) continue;
+      if (
+        visibleEntry.type === "activity-group" &&
+        visibleEntry.runId !== null &&
+        failedRunIds.has(visibleEntry.runId)
+      ) {
+        let rows = failedActivityGroupsCache.get(visibleEntry);
         if (!rows) {
           rows =
-            entry.activities.length === 1
-              ? [entry]
-              : entry.activities.map((activity) => ({
+            visibleEntry.activities.length === 1
+              ? [visibleEntry]
+              : visibleEntry.activities.map((activity) => ({
                   type: "activity-group" as const,
                   id: activity.id,
                   createdAt: activity.createdAt,
                   runId: activity.runId,
                   activities: [activity],
                 }));
-          failedActivityGroupsCache.set(entry, rows);
+          failedActivityGroupsCache.set(visibleEntry, rows);
         }
         result.push(...rows);
         continue;
       }
       appendPresentedFeedEntry(
         result,
-        entry,
+        visibleEntry,
         expandedWorkGroupIds,
         activeRunId,
         isWorking,
@@ -2237,14 +2315,14 @@ function appendActivityGroupRows(
       activeTail && isTrailingRun,
       resolve,
     );
-    const paths = workEntriesViewedImagePaths(groupableRun.map((activity) => activity.workEntry));
-    if (paths.length > 0) {
+    const images = workEntriesViewedImages(groupableRun.map((activity) => activity.workEntry));
+    if (images.length > 0) {
       result.push({
         type: "viewed-images",
         id: `${groupId}:viewed-images`,
         createdAt: groupableRun[0]!.createdAt,
         runId: groupableRun[0]!.runId,
-        paths,
+        images,
       });
     }
     groupableRun = [];
@@ -2356,6 +2434,7 @@ function appendToolGroupRows(
   result.push({
     type: "work-toggle",
     id,
+    historyEndOrdinal: activities.at(-1)?.projectedItem.item.ordinal,
     createdAt: sourceGroup.createdAt,
     runId: sourceGroup.runId,
     groupId,
@@ -2634,6 +2713,7 @@ export function buildThreadFeed(
       const entry: RawThreadFeedEntry = {
         type: "html-render",
         id: `html-render:${row.visibility}:${row.sourceThreadId}:${row.sourceItemId}`,
+        historyEndOrdinal: item.ordinal,
         createdAt,
         runId: item.runId,
         render,
@@ -2651,6 +2731,7 @@ export function buildThreadFeed(
       const entry: RawThreadFeedEntry = {
         type: "sent-message",
         id: `sent-message:${row.visibility}:${row.sourceThreadId}:${row.sourceItemId}`,
+        historyEndOrdinal: item.ordinal,
         createdAt,
         runId: item.runId,
         text: sentMessage,
@@ -2707,6 +2788,7 @@ export function buildThreadFeed(
       rowEntries.push({
         type: "mcp-app",
         id: `mcp-app:${row.visibility}:${row.sourceThreadId}:${row.sourceItemId}`,
+        historyEndOrdinal: item.ordinal,
         createdAt,
         runId: item.runId,
         sourceThreadId: row.sourceThreadId,

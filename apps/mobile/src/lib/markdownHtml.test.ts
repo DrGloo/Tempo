@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
+import { renderCodexInlineDirectivesAsMarkdown } from "@drgloo/shared/codexMarkdownDirectives";
 import {
   markdownForNativeParsing,
   markdownForNativeRendering,
@@ -13,9 +14,30 @@ import { markdownFileEmbedLabel, resolveMarkdownMediaPreview } from "./markdownM
 import { resolveMarkdownLinkPresentation } from "./markdownLinks";
 import { ENRICHED_INLINE_FILE_LINK_REGEX } from "./enrichedLinkPresentation";
 import { EnvironmentId, ThreadId } from "@drgloo/contracts";
-import { parseMarkdown } from "react-native-enriched-markdown/src/web/parseMarkdown";
+import { parseEnrichedMarkdown as parseMarkdown } from "./parseEnrichedMarkdown.test-support";
 
 describe("HTML in native Markdown", () => {
+  it.each([
+    [":codex-followup[# Draft]", ["# Draft"]],
+    ["Intro<br>:codex-followup[# Draft]", ["Intro", "# Draft"]],
+    [":codex-followup[   ## Draft]", ["## Draft"]],
+  ])("keeps a Codex follow-up hash literal in %j", async (directive, expectedText) => {
+    const source = `${directive}{prompt="Draft it"}`;
+    const markdown = renderCodexInlineDirectivesAsMarkdown(source);
+    for (const native of [
+      markdownForNativeRendering(markdown, ENRICHED_INLINE_FILE_LINK_REGEX),
+      markdownForNativeParsing(markdown),
+    ]) {
+      const tree = await parseMarkdown(native);
+      expect(tree.children?.map(({ type }) => type)).toEqual(["Paragraph"]);
+      expect(
+        tree.children?.[0]?.children
+          ?.filter(({ type }) => type === "Text")
+          .map(({ content }) => content),
+      ).toEqual(expectedText);
+    }
+  });
+
   it("preserves screenshot URLs and captions from GitHub HTML image embeds", () => {
     expect(
       markdownHtmlContent(
@@ -27,6 +49,17 @@ describe("HTML in native Markdown", () => {
         "<a href='https://example.com'><img src='https://example.com/banner.svg' alt='Review' /></a>",
       ),
     ).toBe("[![Review](<https://example.com/banner.svg>)](<https://example.com>)");
+  });
+
+  it.each(["\r\n", "\r"])("strips HTML destination line endings (%j)", (lineEnding) => {
+    const link = `<a href="https://example.com/${lineEnding}foo">link</a>`;
+    const image = `<img src="https://example.com/${lineEnding}foo.png" alt="pic">`;
+
+    expect(markdownWithHtml(link)).toBe("[link](<https://example.com/foo>)");
+    expect(markdownWithHtml(image)).toBe("![pic](<https://example.com/foo.png>)");
+    expect(parseMarkdownDocument(link).children).toMatchObject([
+      { type: "paragraph", children: [{ type: "link", url: "https://example.com/foo" }] },
+    ]);
   });
 
   it("decodes HTML attributes once and preserves entity-shaped query values through Markdown", () => {
@@ -406,13 +439,19 @@ describe("Windows paths in native Markdown", () => {
   it("keeps backslashes in Windows image and link destinations", async () => {
     const image = String.raw`C:\work\.tempo\_build\shot.png`;
     const link = String.raw`\\server\share\.tempo\notes.md`;
+    const ampLeaf = String.raw`C:\work\&report.pdf`;
+    const htmlAmpLeaf = String.raw`C:\work\&report.png`;
+    const htmlLeadingNewlineAmp = String.raw`C:\work\a&b.png`;
     const markdown = [
       `![shot](${image} "Shot")`,
       String.raw`![paren](C:\a\)b.png)`,
       `[notes](<${link}>)`,
+      `[Report](${ampLeaf})`,
       `<img src="${image}">`,
       String.raw`![amp](C:\R&D\.tempo\a&amp;b.png)`,
       String.raw`<img src="C:\R&amp;D\.tempo\b.png">`,
+      String.raw`<img src="C:\work\&amp;report.png">`,
+      `<img src="\n${String.raw`C:\work\a&amp;b.png`}">`,
       "> ![quoted](\n> " + image + ")",
     ].join("\n\n");
 
@@ -428,8 +467,26 @@ describe("Windows paths in native Markdown", () => {
     const paren = String.raw`C:\a\)b.png`;
     const amp = String.raw`C:\R&D\.tempo\a&b.png`;
     const htmlAmp = String.raw`C:\R&D\.tempo\b.png`;
-    expect(urls).toEqual([image, paren, link, image, amp, htmlAmp, image]);
-    expect(markdownImageSources(markdown)).toEqual([image, paren, amp, htmlAmp]);
+    expect(urls).toEqual([
+      image,
+      paren,
+      link,
+      ampLeaf,
+      image,
+      amp,
+      htmlAmp,
+      htmlAmpLeaf,
+      htmlLeadingNewlineAmp,
+      image,
+    ]);
+    expect(markdownImageSources(markdown)).toEqual([
+      image,
+      paren,
+      amp,
+      htmlAmp,
+      htmlAmpLeaf,
+      htmlLeadingNewlineAmp,
+    ]);
   });
 });
 
@@ -439,4 +496,54 @@ it("keeps backslashes in drive paths in mobile Markdown prose", () => {
   expect(parseMarkdownDocument(String.raw`${path} Then \*this\*.`).children).toMatchObject([
     { type: "paragraph", children: [{ type: "text", value: `${path} Then *this*.` }] },
   ]);
+});
+
+// regression: #31938 only an image alone in its paragraph gets the sized, gallery-aware media slot
+it("gives images that share a line with caption text their own paragraph", async () => {
+  const markdown = [
+    "**Petition: empty form** ![](/abs/path/empty.png)",
+    "**Petition: after an empty submit.** Errors fill the reserved lines. ![](/abs/path/errors.png)",
+  ].join("\n\n");
+
+  const native = await parseMarkdown(
+    markdownForNativeRendering(markdown, ENRICHED_INLINE_FILE_LINK_REGEX),
+  );
+  expect(native.children).toMatchObject([
+    { type: "Paragraph", children: [{ type: "Strong" }] },
+    {
+      type: "Paragraph",
+      children: [{ type: "Image", attributes: { url: "/abs/path/empty.png" } }],
+    },
+    { type: "Paragraph", children: [{ type: "Strong" }, { type: "Text" }] },
+    {
+      type: "Paragraph",
+      children: [{ type: "Image", attributes: { url: "/abs/path/errors.png" } }],
+    },
+  ]);
+});
+
+it("leaves a captioned image in place when its caption alone would open another block or sits in math", () => {
+  for (const markdown of [
+    "Title\n--- ![a](a.png)",
+    "[id]: target.png ![a](a.png)",
+    "$\\text{![a](a.png)}$",
+    "$$\n\\text{![a](a.png)}\n$$",
+  ]) {
+    expect(markdownForNativeRendering(markdown, ENRICHED_INLINE_FILE_LINK_REGEX)).toBe(markdown);
+  }
+});
+
+// Regression: PLAIN_LABEL in mayHaveHtmlNode must not treat bare URLs inside [...] as harmless
+// plain labels, or a following `<br>` can be misclassified and skipped.
+it.each([
+  ["foo][https://a.b/c]<br>next", "foo][https://a.b/c]  \nnext"],
+  ["[^www.a.b/c]<br>next", "[^www.a.b/c]  \nnext"],
+  ["foo][http://example.com]<br>after", "foo][http://example.com]  \nafter"],
+])("does not skip HTML conversion after bracketed bare URLs: %s", (input, expected) => {
+  expect(markdownWithHtml(input)).toBe(expected);
+});
+
+it("returns plain markdown without HTML or entities unchanged via the fast path", () => {
+  const plain = "Simple paragraph with **bold**, `code()`, and [link](https://example.com).";
+  expect(markdownWithHtml(plain)).toBe(plain);
 });

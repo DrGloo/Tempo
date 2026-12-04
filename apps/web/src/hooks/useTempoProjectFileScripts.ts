@@ -14,6 +14,7 @@ export interface TempoProjectFileState {
   status: "loading" | "missing" | "invalid" | "valid";
   file: TempoProjectFile | null;
   scripts: ReadonlyArray<TempoProjectFileScript>;
+  refresh: () => void;
 }
 
 export function useTempoProjectFileState(
@@ -28,23 +29,18 @@ export function useTempoProjectFileState(
   );
   const contents = query.data && !query.data.truncated ? query.data.contents : null;
   const isPending = query.isPending;
+  const refresh = query.refresh;
   if (contents === null) {
     return {
       status: isPending ? "loading" : "missing",
       file: null,
       scripts: NO_SCRIPTS,
+      refresh,
     } as const;
   }
   const file = parseTempoProjectFile(contents);
   if (file === null) {
-    return { status: "invalid", file: null, scripts: NO_SCRIPTS } as const;
+    return { status: "invalid", file: null, scripts: NO_SCRIPTS, refresh } as const;
   }
-  return { status: "valid", file, scripts: file.scripts ?? NO_SCRIPTS } as const;
-}
-
-export function useTempoProjectFileScripts(
-  environmentId: EnvironmentId,
-  cwd: string | null,
-): ReadonlyArray<TempoProjectFileScript> {
-  return useTempoProjectFileState(environmentId, cwd).scripts;
+  return { status: "valid", file, scripts: file.scripts ?? NO_SCRIPTS, refresh } as const;
 }

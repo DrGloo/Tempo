@@ -188,6 +188,8 @@ const STATUS_LABEL: Record<ThreadGuestMessageStatus, string> = {
 /** Same column as the owner's timeline, so both views wrap text at the same width. */
 const LANE = "chat-content-lane px-4";
 
+const renderNothing = () => null;
+
 type GuestAccess = "checking" | "session" | "name" | "none";
 
 export function GuestPage() {
@@ -442,6 +444,8 @@ function GuestThread({
           onImageExpand={openExpandedImage}
           onFileOpen={openFile}
           renderHtmlRender={renderHtmlRender}
+          // MCP Apps run against the host environment, which guests cannot reach.
+          renderMcpApp={renderNothing}
           renderFooter={(items) => {
             const unplaced = unplacedGuestMessages(messages, items, awaitingRowIds);
             return unplaced.length === 0 ? null : (
@@ -628,7 +632,7 @@ function GuestComposer({
     // Same as the app composer: Enter sends, Shift+Enter adds a line, IME composition is left alone.
     if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault();
-      void send();
+      if (!event.repeat) void send();
     }
   };
   // As in the app composer: pasted images attach, and other files attach when no text came along.
@@ -673,7 +677,7 @@ function GuestComposer({
                   <PierreEntryIcon pathValue={staged.file.name} kind="file" theme={resolvedTheme} />
                   <span className="max-w-40 truncate">{staged.file.name}</span>
                   <span className="shrink-0 text-xs text-muted-foreground">
-                    {formatAttachmentSize(staged.file.size, m)}
+                    {formatAttachmentSize(staged.file.size, m, undefined)}
                   </span>
                 </span>
               )}

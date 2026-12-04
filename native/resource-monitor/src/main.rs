@@ -72,6 +72,9 @@ enum Command {
         request_id: String,
     },
     ProcessTable {
+        #[cfg(target_os = "macos")]
+        #[serde(default)]
+        identities: bool,
         version: u32,
         request_id: String,
     },
@@ -79,6 +82,10 @@ enum Command {
         version: u32,
         request_id: String,
         window_ms: u64,
+    },
+    MemoryPressure {
+        version: u32,
+        request_id: String,
     },
     Shutdown {
         version: u32,
@@ -95,6 +102,7 @@ impl Command {
             | Self::SampleNow { version, .. }
             | Self::ProcessTable { version, .. }
             | Self::ReadHistory { version, .. }
+            | Self::MemoryPressure { version, .. }
             | Self::Shutdown { version } => *version,
         }
     }
@@ -115,6 +123,18 @@ struct Capabilities {
     io_bytes: bool,
     process_start_time: bool,
     process_tree: bool,
+    process_identities: bool,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct MemoryPressureEvent<'a> {
+    version: u32,
+    #[serde(rename = "type")]
+    event_type: &'static str,
+    request_id: &'a str,
+    /// macOS `kern.memorystatus_vm_pressure_level`: 1 normal, 2 warning, 4 critical.
+    level: Option<u32>,
 }
 
 #[derive(Debug, Serialize)]
@@ -166,12 +186,96 @@ struct ProcessTableEntry {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct ProcessTableEvent<'a> {
+struct ProcessTableEvent<'a, T> {
     version: u32,
     #[serde(rename = "type")]
     event_type: &'static str,
     request_id: &'a str,
-    processes: Vec<ProcessTableEntry>,
+    processes: Vec<T>,
+}
+
+#[cfg(target_os = "macos")]
+mod mac_process_identities {
+    use serde::Serialize;
+    use std::ffi::{CStr, c_char, c_void};
+
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    pub struct Identity {
+        pid: i32,
+        ppid: i32,
+        pgid: i32,
+        start_time_micros: i64,
+        name: String,
+    }
+
+    unsafe extern "C" {
+        fn tempo_process_identities(
+            context: *mut c_void,
+            visit: extern "C" fn(*mut c_void, i32, i32, i32, i64, *const c_char),
+        ) -> i32;
+    }
+
+    extern "C" fn visit(
+        context: *mut c_void,
+        pid: i32,
+        ppid: i32,
+        pgid: i32,
+        start_time_micros: i64,
+        name: *const c_char,
+    ) {
+        // The C function calls back synchronously with the vector passed by read().
+        let rows = unsafe { &mut *context.cast::<Vec<Identity>>() };
+        rows.push(Identity {
+            pid,
+            ppid,
+            pgid,
+            start_time_micros,
+            name: unsafe { CStr::from_ptr(name) }
+                .to_string_lossy()
+                .into_owned(),
+        });
+    }
+
+    pub fn read() -> Vec<Identity> {
+        let mut rows = Vec::<Identity>::new();
+        if unsafe { tempo_process_identities((&raw mut rows).cast(), visit) } != 0 {
+            rows.clear();
+        }
+        rows
+    }
+    #[test]
+    fn reports_the_same_process_group_and_start_second_as_ps() {
+        use std::process::{Command, id};
+        let row = read()
+            .into_iter()
+            .find(|row| row.pid == id() as i32)
+            .unwrap();
+        let output = Command::new("ps")
+            .env("TZ", "UTC0")
+            .env("LC_ALL", "C")
+            .args(["-p", &id().to_string(), "-o", "ppid=,pgid=,lstart="])
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        let text = String::from_utf8(output.stdout).unwrap();
+        let mut fields = text.split_whitespace();
+        assert_eq!(fields.next().unwrap().parse::<i32>().unwrap(), row.ppid);
+        assert_eq!(fields.next().unwrap().parse::<i32>().unwrap(), row.pgid);
+        let date = Command::new("date")
+            .env("LC_ALL", "C")
+            .args([
+                "-u",
+                "-r",
+                &(row.start_time_micros / 1_000_000).to_string(),
+                "+%a %b %e %T %Y",
+            ])
+            .output()
+            .unwrap();
+        assert!(date.status.success());
+        let utc = String::from_utf8(date.stdout).unwrap();
+        assert!(fields.eq(utc.split_whitespace()));
+    }
 }
 
 impl ProcessSample {
@@ -640,16 +744,7 @@ impl Collector {
                     return None;
                 }
                 let disk_usage = details.disk_usage();
-                let command = if details.cmd().is_empty() {
-                    process.name().to_string_lossy().into_owned()
-                } else {
-                    details
-                        .cmd()
-                        .iter()
-                        .map(|part| part.to_string_lossy())
-                        .collect::<Vec<_>>()
-                        .join(" ")
-                };
+                let command = command_label(details.cmd(), &process.name().to_string_lossy());
 
                 Some(ProcessSample {
                     pid,
@@ -861,6 +956,151 @@ fn select_tracked_pids(rows: &[(u32, u32, u64)], roots: &HashSet<u32>) -> HashSe
     tracked
 }
 
+const SCRIPT_EXTENSIONS: [&str; 8] = ["js", "mjs", "cjs", "jsx", "ts", "mts", "cts", "tsx"];
+
+/// How a JavaScript runtime's arguments lead up to the script, package script or package it runs.
+struct ScriptRuntime {
+    subcommands: &'static [&'static str],
+    /// Flags whose value is the next argument. Only forms the runtime accepts as two arguments.
+    value_flags: &'static [&'static str],
+    /// Flags that run code from their value, so no argument is a script.
+    inline_code_flags: &'static [&'static str],
+}
+
+const INLINE_CODE_FLAGS: &[&str] = &["-e", "--eval", "-p", "--print"];
+const NODE: ScriptRuntime = ScriptRuntime {
+    subcommands: &[],
+    value_flags: &[
+        "-r",
+        "--require",
+        "--import",
+        "--loader",
+        "--experimental-loader",
+        "-C",
+        "--conditions",
+        "--env-file",
+    ],
+    inline_code_flags: INLINE_CODE_FLAGS,
+};
+const BUN: ScriptRuntime = ScriptRuntime {
+    subcommands: &["run", "x"],
+    value_flags: &[
+        "-r",
+        "--preload",
+        "--require",
+        "--import",
+        "--env-file",
+        "--cwd",
+    ],
+    inline_code_flags: INLINE_CODE_FLAGS,
+};
+const DENO: ScriptRuntime = ScriptRuntime {
+    subcommands: &["run", "task"],
+    value_flags: &[
+        "-c",
+        "--config",
+        "--import-map",
+        "--cert",
+        "-L",
+        "--log-level",
+        "--preload",
+        "--import",
+        "--require",
+    ],
+    inline_code_flags: &[],
+};
+
+fn script_runtime(executable: &str) -> Option<&'static ScriptRuntime> {
+    let file_name = executable.rsplit(['/', '\\']).next().unwrap_or(executable);
+    let file_name = file_name.to_ascii_lowercase();
+    match file_name.strip_suffix(".exe").unwrap_or(&file_name) {
+        "node" => Some(&NODE),
+        "bun" => Some(&BUN),
+        "deno" => Some(&DENO),
+        _ => None,
+    }
+}
+
+/// The argument a runtime runs, found without reading anything past it.
+fn runtime_script<'a>(
+    runtime: &ScriptRuntime,
+    arguments: &'a [impl AsRef<str>],
+) -> Option<&'a str> {
+    let mut arguments = arguments.iter().map(AsRef::as_ref);
+    let mut unknown_flag_seen = false;
+    while let Some(argument) = arguments.next() {
+        if runtime.inline_code_flags.contains(&argument) {
+            return None;
+        }
+        if runtime.value_flags.contains(&argument) {
+            arguments.next();
+        } else if argument.starts_with('-') {
+            unknown_flag_seen = true;
+        } else {
+            // An unknown flag may take this argument as its value, so past one only a file
+            // with a script extension counts as the script.
+            return (!unknown_flag_seen || has_script_extension(argument)).then_some(argument);
+        }
+    }
+    None
+}
+
+fn has_script_extension(argument: &str) -> bool {
+    argument
+        .rsplit_once('.')
+        .is_some_and(|(_, extension)| SCRIPT_EXTENSIONS.contains(&extension))
+}
+
+fn is_process_type_argument(argument: &str) -> bool {
+    argument.strip_prefix("--type=").is_some_and(|value| {
+        !value.is_empty()
+            && value
+                .bytes()
+                .all(|byte| byte.is_ascii_lowercase() || byte == b'-')
+    })
+}
+
+/// Samples and history carry a label, never the argument list: the executable, the script a
+/// JavaScript runtime was started with, and the Chromium process type. The server groups and
+/// categorizes processes by those three.
+fn command_label<Argument: AsRef<std::ffi::OsStr>>(arguments: &[Argument], name: &str) -> String {
+    let arguments = arguments
+        .iter()
+        .map(|argument| argument.as_ref().to_string_lossy())
+        .collect::<Vec<_>>();
+    // A lone argument with spaces is a path without arguments or a title the process wrote over
+    // its own argument list. The two cannot be told apart, so the process name stands in.
+    let executable = match arguments.as_slice() {
+        [] => name,
+        [only] if only.contains(char::is_whitespace) => name,
+        [executable, ..] => executable,
+    };
+    let mut label = executable.to_owned();
+    if let Some(runtime) = script_runtime(executable) {
+        let mut rest = arguments.get(1..).unwrap_or_default();
+        if let Some((first, after)) = rest.split_first()
+            && runtime.subcommands.contains(&first.as_ref())
+        {
+            label.push(' ');
+            label.push_str(first);
+            rest = after;
+        }
+        if let Some(script) = runtime_script(runtime, rest) {
+            label.push(' ');
+            label.push_str(script);
+        }
+    }
+    if let Some(process_type) = arguments
+        .iter()
+        .flat_map(|argument| argument.split_whitespace())
+        .find(|argument| is_process_type_argument(argument))
+    {
+        label.push(' ');
+        label.push_str(process_type);
+    }
+    label
+}
+
 fn truncate_utf8(mut value: String, max_bytes: usize) -> String {
     if value.len() <= max_bytes {
         return value;
@@ -941,6 +1181,39 @@ fn sample_now_deadline(
     current.or_else(|| interval.map(|duration| now + duration))
 }
 
+// A syscall, not a spawned `sysctl`: under memory pressure a new process may not start at all.
+#[cfg(target_os = "macos")]
+fn memory_pressure_level() -> Option<u32> {
+    use std::ffi::{c_char, c_int, c_void};
+    unsafe extern "C" {
+        fn sysctlbyname(
+            name: *const c_char,
+            oldp: *mut c_void,
+            oldlenp: *mut usize,
+            newp: *mut c_void,
+            newlen: usize,
+        ) -> c_int;
+    }
+    let mut level: c_int = 0;
+    let mut size = std::mem::size_of::<c_int>();
+    // SAFETY: the name is NUL-terminated and `level` is an int buffer of `size` bytes.
+    let status = unsafe {
+        sysctlbyname(
+            c"kern.memorystatus_vm_pressure_level".as_ptr(),
+            (&raw mut level).cast(),
+            &mut size,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    (status == 0 && level > 0).then_some(level as u32)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn memory_pressure_level() -> Option<u32> {
+    None
+}
+
 fn write_event<T: Serialize>(writer: &mut impl Write, event: &T) -> io::Result<()> {
     serde_json::to_writer(&mut *writer, event)?;
     writer.write_all(b"\n")?;
@@ -1018,6 +1291,7 @@ fn main() -> io::Result<()> {
                 io_bytes: true,
                 process_start_time: true,
                 process_tree: true,
+                process_identities: cfg!(target_os = "macos"),
             },
         },
     )?;
@@ -1145,6 +1419,22 @@ fn main() -> io::Result<()> {
                             )?;
                         }
                     }
+                    #[cfg(target_os = "macos")]
+                    Command::ProcessTable {
+                        identities: true,
+                        request_id,
+                        ..
+                    } => {
+                        write_event(
+                            &mut writer,
+                            &ProcessTableEvent {
+                                version: PROTOCOL_VERSION,
+                                event_type: "processTable",
+                                request_id: &request_id,
+                                processes: mac_process_identities::read(),
+                            },
+                        )?;
+                    }
                     Command::ProcessTable { request_id, .. } => {
                         let event = ProcessTableEvent {
                             version: PROTOCOL_VERSION,
@@ -1171,6 +1461,17 @@ fn main() -> io::Result<()> {
                             )?;
                         }
                     }
+                    Command::MemoryPressure { request_id, .. } => {
+                        write_event(
+                            &mut writer,
+                            &MemoryPressureEvent {
+                                version: PROTOCOL_VERSION,
+                                event_type: "memoryPressure",
+                                request_id: &request_id,
+                                level: memory_pressure_level(),
+                            },
+                        )?;
+                    }
                     Command::Shutdown { .. } => return Ok(()),
                 }
             }
@@ -1183,6 +1484,27 @@ fn main() -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_the_memory_pressure_level_only_on_macos() {
+        let command: Command = serde_json::from_str(
+            r#"{"version":3,"type":"memoryPressure","requestId":"pressure-1"}"#,
+        )
+        .unwrap();
+        assert!(
+            matches!(command, Command::MemoryPressure { ref request_id, .. } if request_id == "pressure-1")
+        );
+
+        let level = memory_pressure_level();
+        if cfg!(target_os = "macos") {
+            assert!(
+                matches!(level, Some(1 | 2 | 4)),
+                "unexpected level {level:?}"
+            );
+        } else {
+            assert_eq!(level, None);
+        }
+    }
 
     #[test]
     fn selects_roots_and_all_descendants() {
@@ -1660,6 +1982,202 @@ mod tests {
         assert_eq!(own.ppid, expected.parent().map(Pid::as_u32).unwrap_or(0));
         assert_eq!(own.name, expected.name().to_string_lossy());
         assert!(table.windows(2).all(|pair| pair[0].pid < pair[1].pid));
+    }
+
+    #[test]
+    fn labels_commands_by_executable_script_and_process_type() {
+        for (arguments, name, label) in [
+            (vec![], "idle", "idle"),
+            (
+                vec!["/usr/bin/git", "fetch", "origin"],
+                "git",
+                "/usr/bin/git",
+            ),
+            (vec!["pi", "--option", "value"], "pi", "pi"),
+            (
+                vec!["/usr/bin/node", "/opt/pi/cli.js", "--option", "value"],
+                "node",
+                "/usr/bin/node /opt/pi/cli.js",
+            ),
+            (
+                vec!["C:\\Program Files\\nodejs\\Node.EXE", "cli.js", "serve"],
+                "node.exe",
+                "C:\\Program Files\\nodejs\\Node.EXE cli.js",
+            ),
+            (vec!["bun", "--eval", "value"], "bun", "bun"),
+            (vec!["node", "--eval", "value", "cli.js"], "node", "node"),
+            (
+                vec![
+                    "node",
+                    "--no-warnings",
+                    "--max-old-space-size=4096",
+                    "cli.js",
+                    "serve",
+                ],
+                "node",
+                "node cli.js",
+            ),
+            (vec!["node", "run", "value"], "node", "node run"),
+            (
+                vec!["deno", "run", "/opt/pi/cli.ts", "value"],
+                "deno",
+                "deno run /opt/pi/cli.ts",
+            ),
+            (
+                vec![
+                    "deno",
+                    "run",
+                    "-A",
+                    "--allow-net=example.com",
+                    "main.ts",
+                    "value",
+                ],
+                "deno",
+                "deno run main.ts",
+            ),
+            (
+                vec!["deno", "task", "dev", "value"],
+                "deno",
+                "deno task dev",
+            ),
+            (vec!["deno", "main.ts", "run"], "deno", "deno main.ts"),
+            (
+                vec!["/usr/local/bin/bun", "run", "/opt/pi/cli.js", "value"],
+                "bun",
+                "/usr/local/bin/bun run /opt/pi/cli.js",
+            ),
+            (vec!["bun", "run", "dev", "value"], "bun", "bun run dev"),
+            (
+                vec!["bun", "run", "--watch", "cli.tsx", "value"],
+                "bun",
+                "bun run cli.tsx",
+            ),
+            (vec!["bun", "x", "package", "value"], "bun", "bun x package"),
+            (vec!["bun", "run"], "bun", "bun run"),
+            (vec!["bun", "task", "value"], "bun", "bun task"),
+            (vec!["sh", "-c", "node cli.js"], "sh", "sh"),
+            (
+                vec!["/opt/Tempo/tempo", "--type=renderer", "--field=value"],
+                "tempo",
+                "/opt/Tempo/tempo --type=renderer",
+            ),
+            (
+                vec!["/opt/tempo/tempo --type=gpu-process --field=value"],
+                "tempo",
+                "tempo --type=gpu-process",
+            ),
+            (
+                vec!["/Applications/Tempo.app/Tempo"],
+                "Tempo",
+                "Tempo",
+            ),
+            (vec!["tool", "--type=Value1"], "tool", "tool"),
+        ] {
+            assert_eq!(command_label(&arguments, name), label);
+        }
+    }
+
+    #[test]
+    fn labels_runtime_commands_past_flags_that_take_a_value() {
+        for (command, label) in [
+            (
+                "node --require ./preload.js ./app.js value",
+                "node ./app.js",
+            ),
+            (
+                "node -r ./preload.js /usr/bin/tool value",
+                "node /usr/bin/tool",
+            ),
+            ("node --import tsx cli.ts value", "node cli.ts"),
+            ("node --loader ./loader.mjs cli.ts", "node cli.ts"),
+            (
+                "node --experimental-loader ./loader.mjs cli.ts",
+                "node cli.ts",
+            ),
+            ("node -C development cli.js", "node cli.js"),
+            ("node --conditions development cli.js", "node cli.js"),
+            ("node --env-file .env cli.js", "node cli.js"),
+            ("node -r ./a.js --import ./b.mjs tool value.js", "node tool"),
+            (
+                "node --require=./preload.js ./app.js value",
+                "node ./app.js",
+            ),
+            ("node --require", "node"),
+            ("node --require ./preload.js", "node"),
+            ("node -e value cli.js", "node"),
+            ("node -p value cli.js", "node"),
+            ("node --print value cli.js", "node"),
+            ("node --require ./preload.js --eval value cli.js", "node"),
+            ("node --title value cli", "node"),
+            ("node --no-warnings --require ./preload.js tool", "node"),
+            ("bun -r ./preload.ts cli.ts value", "bun cli.ts"),
+            ("bun --preload ./preload.ts cli.ts", "bun cli.ts"),
+            ("bun --require ./preload.ts cli.ts", "bun cli.ts"),
+            ("bun --import ./preload.ts cli.ts", "bun cli.ts"),
+            ("bun --env-file .env cli.ts", "bun cli.ts"),
+            ("bun run --cwd /opt/pi cli value", "bun run cli"),
+            ("bun -c bunfig.toml cli.ts", "bun"),
+            ("bun -e value cli.ts", "bun"),
+            ("bun --print value cli.ts", "bun"),
+            ("deno run -c deno.json main.ts value", "deno run main.ts"),
+            ("deno run --config deno.json main.ts", "deno run main.ts"),
+            ("deno run --import-map map.json main.ts", "deno run main.ts"),
+            ("deno run --cert ca.pem main.ts", "deno run main.ts"),
+            ("deno run -L debug main.ts", "deno run main.ts"),
+            ("deno run --log-level debug main.ts", "deno run main.ts"),
+            (
+                "deno run --preload ./preload.ts main.ts",
+                "deno run main.ts",
+            ),
+            ("deno run --import ./preload.ts main.ts", "deno run main.ts"),
+            (
+                "deno run --require ./preload.cjs main.ts",
+                "deno run main.ts",
+            ),
+            ("deno run --lock main.ts value", "deno run main.ts"),
+            ("deno run --lock deno.lock main.ts", "deno run"),
+            ("deno run --env-file main.ts value", "deno run main.ts"),
+        ] {
+            let arguments = command.split(' ').collect::<Vec<_>>();
+            assert_eq!(command_label(&arguments, arguments[0]), label, "{command}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn keeps_process_arguments_out_of_samples_and_history() {
+        const ARGUMENT: &str = "tempo-sampled-argument-value";
+        // The trailing `:` keeps the shell from replacing itself with its last command.
+        let mut child = std::process::Command::new("sh")
+            .args(["-c", "read _; :", "sh", ARGUMENT])
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .expect("spawn child");
+        let mut collector = Collector::new();
+        let config = CollectorConfig {
+            root_pid: std::process::id(),
+            sample_interval: None,
+            external_processes: HashMap::new(),
+        };
+        let snapshot = collector.sample(&config, None);
+        let mut history = HistoryRecorder::default();
+        history.record(&snapshot);
+        child.kill().expect("stop child");
+        child.wait().expect("reap child");
+
+        let sampled = snapshot
+            .processes
+            .iter()
+            .find(|process| process.pid == child.id())
+            .expect("child sample");
+        assert_eq!(sampled.command, "sh");
+        for serialized in [
+            serde_json::to_string(&snapshot).expect("snapshot json"),
+            serde_json::to_string(&history.snapshots).expect("history json"),
+        ] {
+            assert!(serialized.contains(&format!("\"pid\":{}", child.id())));
+            assert!(!serialized.contains(ARGUMENT));
+        }
     }
 
     #[test]

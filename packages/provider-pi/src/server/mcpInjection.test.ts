@@ -5,12 +5,14 @@ import {
   TEMPO_MCP_BEARER_ENV,
   TEMPO_MCP_URL_ENV,
   TEMPO_PI_AUTO_MODE_ENV,
+  TEMPO_PI_RESUMED_STARTUP_ENV,
   TEMPO_PI_RUNTIME_MODE_ENV,
   TEMPO_PI_MCP_EXTENSION_PATH_ENV,
 } from "./mcpExtensionSource.ts";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import * as NodePath from "effect/Path";
 import * as NodeFS from "effect/FileSystem";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -20,7 +22,9 @@ import {
   resolvePiLaunchArgs,
 } from "./mcpInjection.ts";
 import { PI_TEMPO_MCP_EXTENSION_SOURCE } from "./mcpExtensionSource.ts";
+import { PiSettings } from "../settings.ts";
 
+const decodePiSettings = Schema.decodeSync(PiSettings);
 const threadId = ThreadId.make("thread-pi-tempo-mcp");
 
 const mcpSession = {
@@ -74,6 +78,7 @@ describe("pi Tempo MCP injection", () => {
       launch.env[TEMPO_PI_MCP_EXTENSION_PATH_ENV],
       "/tmp/cache/pi-tempo-mcp-extension.ts",
     );
+    assert.isUndefined(launch.env[TEMPO_PI_RESUMED_STARTUP_ENV]);
 
     const permissionOnly = buildPiRpcLaunch({
       launchArgs: [],
@@ -84,17 +89,21 @@ describe("pi Tempo MCP injection", () => {
       },
       mcpSession: undefined,
       extensionPath: "/tmp/cache/pi-tempo-mcp-extension.ts",
+      sessionPath: "/fake/persisted.jsonl",
       runtimeMode: "auto-accept-edits",
     });
     assert.deepEqual(permissionOnly.args, [
       "--mode",
       "rpc",
+      "--session",
+      "/fake/persisted.jsonl",
       "--extension",
       "/tmp/cache/pi-tempo-mcp-extension.ts",
     ]);
     assert.isUndefined(permissionOnly.env[TEMPO_MCP_URL_ENV]);
     assert.isUndefined(permissionOnly.env[TEMPO_MCP_BEARER_ENV]);
     assert.equal(permissionOnly.env[TEMPO_PI_RUNTIME_MODE_ENV], "auto-accept-edits");
+    assert.equal(permissionOnly.env[TEMPO_PI_RESUMED_STARTUP_ENV], "1");
     assert.equal(
       permissionOnly.env[TEMPO_PI_MCP_EXTENSION_PATH_ENV],
       "/tmp/cache/pi-tempo-mcp-extension.ts",
@@ -173,6 +182,17 @@ describe("pi Tempo MCP injection", () => {
     assert.deepInclude(resolvePiLaunchArgs("--provider=openrouter --models gpt-6"), rejection);
     assert.isTrue(resolvePiLaunchArgs("--provider openrouter --model=deepseek/v4").ok);
     assert.isTrue(resolvePiLaunchArgs("--model deepseek/v4").ok);
+  });
+
+  it.each([
+    { launchArgs: "\u00a0--session-dir /tmp/pi-history\u00a0", sessionDir: "/tmp/pi-history" },
+    { launchArgs: " --session-dir /tmp/pi-history\\  ", sessionDir: "/tmp/pi-history " },
+  ])("drops unescaped edge padding from $launchArgs", ({ launchArgs, sessionDir }) => {
+    const settings = decodePiSettings({ launchArgs });
+    assert.deepInclude(resolvePiLaunchArgs(settings.launchArgs), {
+      ok: true,
+      args: ["--session-dir", sessionDir],
+    });
   });
 });
 

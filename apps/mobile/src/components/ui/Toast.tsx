@@ -28,7 +28,7 @@ export type ToastProps = {
   readonly message: string;
   readonly description?: string;
   readonly singleLine?: boolean;
-  readonly tone?: "default" | "success" | "danger";
+  readonly tone?: "default" | "success" | "danger" | "warning";
   readonly busy?: boolean;
   readonly action?: { readonly label: string; readonly onPress: () => void };
 } & (

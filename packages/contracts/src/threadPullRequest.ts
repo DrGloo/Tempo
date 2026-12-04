@@ -25,7 +25,10 @@ export const ThreadLinkedPullRequest = Schema.Struct({
 });
 export type ThreadLinkedPullRequest = typeof ThreadLinkedPullRequest.Type;
 
-/** stack-dismissed hides an unlinked native member and prevents sync from re-adding it. */
+/**
+ * stack-dismissed hides an unlinked native stack member or branch pull request, so neither sync
+ * nor the branch fallback brings it back.
+ */
 export const ThreadPullRequestLinkSource = Schema.Literals([
   "manual",
   "created",
@@ -101,6 +104,13 @@ export const ThreadPullRequestWatch = Schema.Struct({
   remarksThrough: IsoDateTime,
   /** Reported remarks at remarksThrough, so late arrivals at that timestamp still count. */
   remarkIds: Schema.Array(TrimmedNonEmptyString),
+  /**
+   * Issue comments and reviews reported while inline review comments could not be read, when
+   * remarksThrough has to stand still. Absent once a read shows every remark again.
+   */
+  topLevelRemarkCursor: Schema.optional(
+    Schema.Struct({ through: IsoDateTime, ids: Schema.Array(TrimmedNonEmptyString) }),
+  ),
   conflicting: Schema.Boolean,
   rebaseRequired: Schema.optional(Schema.Boolean),
   /** Last removal seen; null after an empty read, absent before the first read. */

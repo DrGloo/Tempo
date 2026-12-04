@@ -39,6 +39,7 @@ import {
   layerLinkingEnvironment,
   servePeer,
   type ServedPeer,
+  TAILNET_PEER_ADDRESS,
 } from "./PeerLinks.testkit.ts";
 import * as PeerMcpClient from "./PeerMcpClient.ts";
 
@@ -406,6 +407,28 @@ it.effect("never sends a link's token to an address that stops answering as that
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
+it.effect("a peer that answers the listing again no longer lists the call that missed it", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const b = yield* serveB(box);
+      const a = yield* makeA(laptop);
+      const pairing = yield* b.auth.issuePairingCredential();
+      yield* a.links.link({ url: b.url, pairingCode: pairing.credential, access: "auto" });
+      yield* probe(a);
+
+      // One linked call while the peer is away, as a laptop asleep with its lid closed.
+      yield* Ref.set(b.descriptor, descriptorOf("environment-impostor", "Impostor"));
+      const missed = yield* probe(a).pipe(Effect.flip);
+      expect(missed.message).toContain("Box did not answer");
+
+      yield* Ref.set(b.descriptor, box);
+      const [listed] = yield* a.links.list;
+      expect(listed?.status).toBe("reachable");
+      expect(listed?.lastError).toBeNull();
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
 it.effect("lists a peer asleep at every address as unreachable within one probe budget", () =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -657,6 +680,22 @@ it.effect(
     ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
+it.effect("a link that lost its credential is not listed as reachable", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const b = yield* serveB(box);
+      const a = yield* makeA(laptop);
+      const pairing = yield* b.auth.issuePairingCredential();
+      yield* a.links.link({ url: b.url, pairingCode: pairing.credential, access: "auto" });
+      yield* a.sql`UPDATE peer_environment_links SET secret_name = 'missing-secret'`;
+
+      const lost = yield* probe(a).pipe(Effect.flip);
+      expect(lost.message).toContain("lost its credential");
+      expect((yield* a.links.list).map((link) => link.status)).not.toEqual(["reachable"]);
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
 it.effect("tells the agent to link again once the peer revokes the link or it expires", () =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -850,6 +889,33 @@ it.effect("linking a picked machine that answers nowhere names it and links noth
         })
         .pipe(Effect.flip);
       expect(refused.message).toContain("could not reach Box");
+      expect(refused.message).toContain("plain http");
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("linking a machine at its numeric Tailscale address is not refused as plain http", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const b = yield* serveB(box);
+      const a = yield* makeA(laptop);
+      const failed = yield* a.links
+        .link({
+          url: `http://${TAILNET_PEER_ADDRESS}:${new URL(b.url).port}`,
+          pairingCode: "unused",
+          access: "auto",
+          expectedEnvironmentId: box.environmentId,
+          expectedLabel: "Box",
+        })
+        .pipe(Effect.flip);
+      expect(failed.message).not.toContain("plain http");
+      // It reached the peer, which refused the code.
+      expect(failed.reason).toBe("pairing_rejected");
+
+      // WARP and carrier-grade NAT share the range: an address Tailscale does not list.
+      const refused = yield* a.links
+        .link({ url: "http://100.105.9.9:3773", pairingCode: "unused", access: "auto" })
+        .pipe(Effect.flip);
       expect(refused.message).toContain("plain http");
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),

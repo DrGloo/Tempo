@@ -1,8 +1,6 @@
 import { ClientCapabilities, PlatformConnectionSource } from "@drgloo/client-runtime/platform";
-import { ConnectionBlockedError, Connectivity, Wakeups } from "@drgloo/client-runtime/connection";
+import { ConnectionBlockedError, Wakeups } from "@drgloo/client-runtime/connection";
 import * as Clock from "effect/Clock";
-import { msg } from "gt-react-native";
-import { m } from "../i18n/messages";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -10,65 +8,18 @@ import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import Constants from "expo-constants";
 import * as Network from "expo-network";
+import { msg } from "gt-react-native";
 import { AppState } from "react-native";
 
+import { m } from "../i18n/messages";
 import { authClientMetadata } from "../lib/authClientMetadata";
 import * as Runtime from "../lib/runtime";
-import { mobileApplicationActiveWakeup } from "./app-state-wakeups";
+import { createMobileAppStateWakeupTracker } from "./app-state-wakeups";
 import * as EnvironmentOwnedDataCleanup from "./environment-owned-data-cleanup";
+import { refreshActiveLaunchHint } from "./launch-hint";
+import * as NetworkStatus from "./network-status";
 import * as ConnectionStorage from "./storage";
-
-function networkStatus(state: Network.NetworkState): "unknown" | "offline" | "online" {
-  if (state.isConnected === false) {
-    return "offline";
-  }
-  if (state.isConnected === true) {
-    return "online";
-  }
-  return "unknown";
-}
-
-const layerConnectivity = Connectivity.layer({
-  status: Effect.tryPromise({
-    try: () => Network.getNetworkStateAsync(),
-    catch: () => undefined,
-  }).pipe(
-    Effect.match({
-      onFailure: () => "unknown" as const,
-      onSuccess: networkStatus,
-    }),
-  ),
-  changes: Stream.callback((queue) =>
-    Effect.acquireRelease(
-      Effect.sync(() => {
-        let active = true;
-        const networkSubscription = Network.addNetworkStateListener((state) => {
-          Queue.offerUnsafe(queue, networkStatus(state));
-        });
-        const appStateSubscription = AppState.addEventListener("change", (state) => {
-          if (state !== "active") {
-            return;
-          }
-          void Network.getNetworkStateAsync()
-            .then((current) => {
-              if (active) {
-                Queue.offerUnsafe(queue, networkStatus(current));
-              }
-            })
-            .catch(() => undefined);
-        });
-        return {
-          close: () => {
-            active = false;
-            networkSubscription.remove();
-            appStateSubscription.remove();
-          },
-        };
-      }),
-      ({ close }) => Effect.sync(close),
-    ).pipe(Effect.asVoid),
-  ),
-});
+import { flushBootSnapshotSync } from "../persistence/boot-snapshot";
 
 /** Wake connections on network path changes; online/offline misses Wi-Fi-to-cellular moves. */
 const networkPathChanges = Stream.callback<"network-changed">((queue) =>
@@ -110,19 +61,26 @@ const layerWakeups = Wakeups.layer({
         Effect.acquireRelease(
           Effect.gen(function* () {
             const nowMs = yield* Clock.currentTimeMillis;
-            let backgroundedAtMs = AppState.currentState === "background" ? nowMs : null;
+            let seeded = false;
+            const tracker = createMobileAppStateWakeupTracker({
+              initialState: AppState.currentState,
+              now: () => {
+                if (!seeded) {
+                  seeded = true;
+                  return nowMs;
+                }
+                return Date.now();
+              },
+              onBackground: () => {
+                flushBootSnapshotSync();
+                refreshActiveLaunchHint();
+              },
+              onWakeup: (wakeup) => {
+                Queue.offerUnsafe(queue, wakeup);
+              },
+            });
             return AppState.addEventListener("change", (state) => {
-              if (state === "background") {
-                backgroundedAtMs = Date.now();
-                return;
-              }
-              if (state === "active") {
-                Queue.offerUnsafe(
-                  queue,
-                  mobileApplicationActiveWakeup(backgroundedAtMs, Date.now()),
-                );
-                backgroundedAtMs = null;
-              }
+              tracker.handleAppStateChange(state);
             });
           }),
           (subscription) => Effect.sync(() => subscription.remove()),
@@ -212,7 +170,7 @@ const layerProvidedCapabilities = layerCapabilities.pipe(Layer.provide(Runtime.l
 type ConnectionPlatformLayerSource =
   | typeof layerProvidedConnectionStorage
   | typeof Runtime.layer
-  | typeof layerConnectivity
+  | typeof NetworkStatus.layer
   | typeof layerWakeups
   | typeof layerProvidedCapabilities
   | typeof layerPlatformConnectionSource
@@ -225,7 +183,7 @@ export const layer: Layer.Layer<
 > = Layer.mergeAll(
   layerProvidedConnectionStorage,
   Runtime.layer,
-  layerConnectivity,
+  NetworkStatus.layer,
   layerWakeups,
   layerProvidedCapabilities,
   layerPlatformConnectionSource,

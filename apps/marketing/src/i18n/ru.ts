@@ -6,6 +6,7 @@ export const ru: Messages = {
     defaultDescription: "Tempo. Локальный пульт управления ИИ-агентами для программирования.",
     socialImageAlt: "Логотип и название Tempo на чёрном фоне.",
     homeLabel: "Главная страница Tempo",
+    docs: "Документация",
     download: "Скачать",
     language: "Язык",
     mitLicensed: "Лицензия MIT",
@@ -17,14 +18,14 @@ export const ru: Messages = {
     description: "Tempo. Локальный пульт управления ИИ-агентами для программирования.",
     heroTitle: ["Локальный пульт", "управления", "ИИ-агентами для кода."],
     heroSub:
-      "Управляйте Claude Code, Codex, Antigravity, OpenCode, Cursor и Grok из одного окна. Пользуйтесь своей подпиской. Форкайте всё целиком.",
+      "Управляйте Claude Code, Codex, Antigravity, OpenCode и Grok Build из одного окна. Пользуйтесь своей подпиской. Форкайте всё целиком.",
     downloadForMac: "Скачать для macOS",
     downloadForWindows: "Скачать для Windows",
     downloadForLinux: "Скачать для Linux",
     sourceLink: "Украдите наш код (легально)",
     harnessTitle: "Со своей подпиской",
     harnessBody:
-      "Tempo не перепродаёт токены. Подключайте Claude Code, Codex, Antigravity, OpenCode, Cursor или Grok с учётными данными, которые у вас уже есть. Мы управляем агентами, тариф остаётся вашим.",
+      "Tempo не перепродаёт токены. Подключайте Claude Code, Codex, Antigravity, OpenCode или Grok Build с учётными данными, которые у вас уже есть. Мы управляем агентами, тариф остаётся вашим.",
     googleSignIn: "Вход через Google",
     harnessPoints: [
       "Никакой перепродажи ключей. Никаких лимитов.",

@@ -10,6 +10,7 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   resolveProviderInstanceEnabled,
+  trimAsciiWhitespace,
   type AgentSessionProjectCandidate,
   type AgentSessionProjectGit,
   type AgentSessionScanResult,
@@ -29,7 +30,6 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
-import { splitsSurrogatePair } from "@drgloo/shared/assistantCitations";
 import { isBareGitConfig, parseOriginUrlFromGitConfig } from "@drgloo/shared/git";
 import * as HostProcess from "@drgloo/shared/HostProcess";
 import { normalizeProjectPathForComparison } from "@drgloo/shared/path";
@@ -45,6 +45,7 @@ import { expandHomePath } from "@drgloo/provider-core/server/pathExpansion";
 import { piHome, resolvePiSessionsDir } from "@drgloo/provider-pi/server/usage";
 import * as ServerSettings from "../serverSettings.ts";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
+import { parseGitfileTarget } from "./worktreeContainer.ts";
 import {
   createTranscriptJsonReader,
   createTranscriptJsonSelector,
@@ -321,14 +322,16 @@ function isTextContentBlock(block: typeof TranscriptContentBlock.Type): boolean 
   return block.type === "text" || block.type === "input_text" || block.type === "output_text";
 }
 
+const trimBlankLines = (text: string) => text.replace(/^\s*\n/, "").trimEnd();
+
 function extractText(
   content: string | ReadonlyArray<typeof TranscriptContentBlock.Type> | undefined,
 ): string {
-  if (typeof content === "string") return content.trim();
+  if (typeof content === "string") return trimBlankLines(content);
   if (content === undefined) return "";
   return content
     .filter(isTextContentBlock)
-    .map((block) => block.text?.trim() ?? "")
+    .map((block) => trimBlankLines(block.text ?? ""))
     .filter((text) => text.length > 0)
     .join("\n");
 }
@@ -420,10 +423,36 @@ function codexHistoryBase(records: ReadonlyArray<DecodedTranscriptRecord>) {
     : undefined;
 }
 
+// Where the run of sticky `block` matches at the start of `text` ends.
+function leadingBlocksEnd(text: string, block: RegExp): number {
+  let end = 0;
+  while (block.test(text)) {
+    end = block.lastIndex;
+  }
+  return end;
+}
+
 // Claude Code records its own UI as user turns: slash commands, `!` shell runs and
 // their output, task notifications. Keep what the user typed, as they typed it.
-const CLAUDE_UI_OUTPUT =
-  /^(?:<(?:task-notification|local-command-stdout|local-command-stderr|local-command-caveat|bash-stdout|bash-stderr)>|\[Request interrupted by user(?: for tool use)?\]$)/;
+function claudeUiOutputEnd(text: string): number {
+  return leadingBlocksEnd(
+    text,
+    /<(local-command-stdout|local-command-stderr|local-command-caveat|bash-stdout|bash-stderr)>[\s\S]*?<\/\1>\s*/y,
+  );
+}
+
+// Shell payloads can print closing tags verbatim, so a complete envelope is
+// judged by its outer tags; prose after a quoted block stays visible.
+function isClaudeShellOutput(text: string): boolean {
+  if (text.startsWith("<bash-stderr>")) return text.endsWith("</bash-stderr>");
+  if (!text.startsWith("<bash-stdout>")) return false;
+  return (
+    text.endsWith("</bash-stdout>") ||
+    (text.endsWith("</bash-stderr>") && /<\/bash-stdout>\s*<bash-stderr>/.test(text))
+  );
+}
+
+const CLAUDE_COMMAND_BLOCK = /<command-(name|message|args)>[\s\S]*?<\/command-\1>\s*/y;
 
 /**
  * A slash command as typed. Its arguments may name the thread; a bare command
@@ -431,6 +460,7 @@ const CLAUDE_UI_OUTPUT =
  */
 function claudeCommand(text: string): { readonly text: string; readonly titleText: string } | null {
   if (!/^<command-(?:name|message)>/.test(text)) return null;
+  if (leadingBlocksEnd(text, CLAUDE_COMMAND_BLOCK) !== text.length) return null;
   const name =
     /<command-name>([^<]*)<\/command-name>/.exec(text)?.[1]?.trim() ||
     `/${/<command-message>([^<]*)<\/command-message>/.exec(text)?.[1]?.trim() ?? ""}`;
@@ -440,10 +470,24 @@ function claudeCommand(text: string): { readonly text: string; readonly titleTex
 
 /** What a Claude user turn shows the user typed, and the part of it that may name the thread. */
 function claudeUserText(text: string): { readonly text: string; readonly titleText: string } {
-  if (CLAUDE_UI_OUTPUT.test(text)) return { text: "", titleText: "" };
+  const outputEnd = claudeUiOutputEnd(text);
+  if (
+    outputEnd === text.length ||
+    // Only Claude writes task notifications, sometimes with trailing markup of its own.
+    text.startsWith("<task-notification>") ||
+    isClaudeShellOutput(text) ||
+    /^\[Request interrupted by user(?: for tool use)?\]$/.test(text)
+  ) {
+    return { text: "", titleText: "" };
+  }
   const shellInput = /^<bash-input>([\s\S]*)<\/bash-input>$/.exec(text)?.[1];
   if (shellInput !== undefined) return { text: `!${shellInput}`, titleText: "" };
-  return claudeCommand(text) ?? { text, titleText: text };
+  return (
+    claudeCommand(text) ?? {
+      text,
+      titleText: text.slice(outputEnd || leadingBlocksEnd(text, CLAUDE_COMMAND_BLOCK)),
+    }
+  );
 }
 
 function claudeVisibleText(record: DecodedTranscriptRecord) {
@@ -462,13 +506,22 @@ function claudeTitle(title: string | undefined): string | undefined {
 // envelope; title them after the prompt inside it.
 const WAKE_ENVELOPE = /^\s*<wake(?:\s[^>]*)?>([\s\S]*?)(?:<\/wake>|$)/;
 
+const titleGraphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
 function deriveTitle(source: AgentSessionSource, text: string): string | undefined {
   const request = (source === "codex" ? text.replace(CODEX_TITLE_PREAMBLE, "") : text).replace(
     WAKE_ENVELOPE,
     "$1",
   );
   const line = request.trim().split("\n")[0] ?? "";
-  return line.slice(0, splitsSurrogatePair(line, 100) ? 99 : 100).trim() || undefined;
+  if (line.length <= 100) return line.trim() || undefined;
+  // Cut between grapheme clusters so a flag or joined emoji is never left half drawn.
+  let title = "";
+  for (const { segment } of titleGraphemes.segment(line)) {
+    if (title.length + segment.length > 100) break;
+    title += segment;
+  }
+  return title.trim() || undefined;
 }
 
 // Pi keeps abandoned branches in the file; its active branch runs from the last entry to the root.
@@ -598,7 +651,7 @@ function parseAgentSessionRecords(
         const turnId = codexTurnId(record.payload.internal_chat_message_metadata_passthrough);
         const text = extractText(record.payload.content);
         if (turnId !== null && text.length > 0) {
-          responseUsersInTurn.push({ index: recordIndex, turnId, text });
+          responseUsersInTurn.push({ index: recordIndex, turnId, text: text.trim() });
         }
       }
     }
@@ -821,6 +874,107 @@ function createClaudeHistoryWindow() {
       const held = recent.map((entry) => entry.record);
       return firstUser === undefined || held.includes(firstUser) ? held : [firstUser, ...held];
     },
+    droppedMessageCount: () => droppedMessageCount,
+  };
+}
+
+// Codex records a prompt as an event plus response copies (the prompt and generated
+// context under its turn ID), so the window drops whole turns (an assistant message
+// and the user records after it) and counts a completed turn the way the parser does.
+function createCodexHistoryWindow() {
+  type Turn = {
+    readonly indices: Array<number>;
+    bytes: number;
+    assistantMessages: number;
+    readonly events: Array<string>;
+    readonly responses: Array<{ readonly text: string; readonly turnId: string | null }>;
+  };
+  const newTurn = (): Turn => ({
+    indices: [],
+    bytes: 0,
+    assistantMessages: 0,
+    events: [],
+    responses: [],
+  });
+  // Mirrors parseAgentSessionRecords' Codex dedupe within one turn.
+  const messageCount = (turn: Turn) => {
+    const eventTexts = new Set(turn.events);
+    const canonicalTurnIds = new Set(
+      turn.responses.flatMap((response) =>
+        response.turnId !== null && eventTexts.has(response.text) ? [response.turnId] : [],
+      ),
+    );
+    return (
+      turn.assistantMessages +
+      turn.events.length +
+      turn.responses.filter(
+        (response) =>
+          !eventTexts.has(response.text) &&
+          (response.turnId === null || !canonicalTurnIds.has(response.turnId)),
+      ).length
+    );
+  };
+  const held: Array<DecodedTranscriptRecord | undefined> = [];
+  const completed: Array<{ readonly turn: Turn; readonly messageCount: number }> = [];
+  let current: Turn | undefined;
+  let pinningFirstTurn = true;
+  let seenUser = false;
+  let completedMessageCount = 0;
+  let droppedMessageCount = 0;
+  return {
+    // Takes a record shouldRetainDecodedRecord kept; returns the bytes it released.
+    push: (record: DecodedTranscriptRecord, bytes: number): number => {
+      const index = held.push(record) - 1;
+      const isEvent = record.type === "event_msg" && record.payload?.type === "user_message";
+      const role =
+        record.type === "response_item" && record.payload?.type === "message"
+          ? record.payload.role
+          : undefined;
+      if (!isEvent && role !== "user" && role !== "assistant") return 0;
+      if (pinningFirstTurn && role === "assistant" && seenUser) pinningFirstTurn = false;
+      seenUser ||= isEvent || role === "user";
+      if (pinningFirstTurn) return 0;
+      let released = 0;
+      if (role === "assistant") {
+        if (current !== undefined) {
+          const count = messageCount(current);
+          completed.push({ turn: current, messageCount: count });
+          completedMessageCount += count;
+        }
+        current = newTurn();
+        for (
+          let oldest = completed[0];
+          oldest !== undefined &&
+          completedMessageCount - oldest.messageCount >= MAX_IMPORTED_MESSAGES;
+          oldest = completed[0]
+        ) {
+          completed.shift();
+          for (const heldIndex of oldest.turn.indices) held[heldIndex] = undefined;
+          completedMessageCount -= oldest.messageCount;
+          droppedMessageCount += oldest.messageCount;
+          released += oldest.turn.bytes;
+        }
+      }
+      if (current === undefined) return released;
+      current.indices.push(index);
+      current.bytes += bytes;
+      const text = (
+        isEvent ? (record.payload?.message ?? "") : extractText(record.payload?.content)
+      ).trim();
+      if (text.length === 0) return released;
+      if (role === "assistant") current.assistantMessages += 1;
+      else if (isEvent) current.events.push(text);
+      else {
+        current.responses.push({
+          text,
+          turnId: codexTurnId(record.payload?.internal_chat_message_metadata_passthrough),
+        });
+      }
+      return released;
+    },
+    // Counts dropped records too, so the record cap applies as it did before the window.
+    size: () => held.length,
+    records: () => held.filter((record) => record !== undefined),
     droppedMessageCount: () => droppedMessageCount,
   };
 }
@@ -1108,8 +1262,8 @@ export const make = Effect.gen(function* () {
     const pointerTexts = yield* readGitFiles(pointers.map(({ gitPath }) => gitPath));
     const linkedWorktrees: Array<{ directory: string; gitDir: string }> = [];
     for (const { directory, gitPath } of pointers) {
-      const target = /^gitdir:\s*(.+)$/m.exec(pointerTexts.get(gitPath) ?? "")?.[1]?.trim();
-      if (target === undefined || target.length === 0) {
+      const target = parseGitfileTarget(pointerTexts.get(gitPath) ?? "");
+      if (target === undefined) {
         identities.set(directory, { _tag: "NotGit" });
         continue;
       }
@@ -1376,6 +1530,7 @@ export const make = Effect.gen(function* () {
             const readChunk = yield* transcriptChunkReader(file, filePath);
             const records: Array<DecodedTranscriptRecord> = [];
             const claudeHistory = createClaudeHistoryWindow();
+            const codexHistory = createCodexHistoryWindow();
             let cwd = Option.none<string>();
             let claudeFields = emptyClaudeFields;
             let historyBytes = prefix?.historyBytes ?? 0;
@@ -1413,6 +1568,8 @@ export const make = Effect.gen(function* () {
                 if (shouldRetainDecodedRecord(source, decoded.value)) {
                   if (source === "claudeAgent") {
                     historyBytes += recordBytes - claudeHistory.push(decoded.value, recordBytes);
+                  } else if (source === "codex") {
+                    historyBytes += recordBytes - codexHistory.push(decoded.value, recordBytes);
                   } else if (
                     source === "pi" &&
                     decoded.value.type === "message" &&
@@ -1431,7 +1588,9 @@ export const make = Effect.gen(function* () {
               reader = createTranscriptJsonReader(reserve, selectTranscriptPath);
               decoder = new TextDecoder();
               recordStarted = false;
-              return records.length <= MAX_IMPORT_RECORDS;
+              return (
+                (source === "codex" ? codexHistory.size() : records.length) <= MAX_IMPORT_RECORDS
+              );
             };
 
             while (bytesRead < readBytes) {
@@ -1480,8 +1639,16 @@ export const make = Effect.gen(function* () {
               return null;
             return sameTranscriptIdentity(expected, transcriptIdentity(filePath, yield* file.stat))
               ? {
-                  records: source === "claudeAgent" ? claudeHistory.records() : records,
-                  droppedMessageCount: claudeHistory.droppedMessageCount(),
+                  records:
+                    source === "claudeAgent"
+                      ? claudeHistory.records()
+                      : source === "codex"
+                        ? codexHistory.records()
+                        : records,
+                  droppedMessageCount:
+                    source === "codex"
+                      ? codexHistory.droppedMessageCount()
+                      : claudeHistory.droppedMessageCount(),
                   cwd,
                   claudeFields,
                   historyBytes,
@@ -1507,14 +1674,14 @@ export const make = Effect.gen(function* () {
       Effect.gen(function* () {
         const file = yield* fileSystem.open(indexPath, { flag: "r" });
         const size = Number((yield* file.stat).size);
-        const start = Math.max(0, size - MAX_CODEX_SESSION_INDEX_BYTES);
+        const start = Math.max(0, size - MAX_CODEX_SESSION_INDEX_BYTES - 1);
         yield* file.seek(BigInt(start), "start");
         const bytes = yield* file.readAlloc(size - start);
         const contents = Option.match(bytes, {
           onNone: () => "",
           onSome: (value) => new TextDecoder().decode(value),
         });
-        // A tail read can start mid-record.
+        // A tail read starts one byte early so a preceding newline keeps the first complete record.
         return parseCodexThreadNames(
           start > 0 ? contents.slice(contents.indexOf("\n") + 1) : contents,
         );
@@ -2180,10 +2347,25 @@ export const make = Effect.gen(function* () {
       if (gitDir !== null) {
         const headPath = path.join(gitDir, "HEAD");
         const head = (yield* readGitFiles([headPath])).get(headPath) ?? "";
-        worktree = {
-          path: resolved,
-          branch: /^ref: refs\/heads\/(.+)$/.exec(head.trim())?.[1] ?? null,
-        };
+        let branch = /^ref: refs\/heads\/(.+)$/.exec(trimAsciiWhitespace(head))?.[1] ?? null;
+        // Reftable repositories keep this placeholder in HEAD, so only Git knows the branch.
+        if (branch === ".invalid") {
+          const result = yield* processRunner
+            .run({
+              command: "git",
+              args: ["-C", resolved, "symbolic-ref", "--quiet", "HEAD"],
+              timeout: GIT_FILE_READ_DEADLINE,
+              timeoutBehavior: "timedOutResult",
+              maxOutputBytes: MAX_GIT_FILE_BYTES,
+              outputMode: "truncate",
+            })
+            .pipe(Effect.option);
+          branch =
+            Option.isSome(result) && result.value.code === 0
+              ? (/^refs\/heads\/(.+)$/.exec(trimAsciiWhitespace(result.value.stdout))?.[1] ?? null)
+              : null;
+        }
+        worktree = { path: resolved, branch };
       }
       worktreesByDirectory.set(resolved, worktree);
       return worktree;
@@ -2257,6 +2439,7 @@ export const make = Effect.gen(function* () {
       historyBytes: number,
     ) {
       const prefixes: Array<ReadonlyArray<DecodedTranscriptRecord>> = [];
+      let droppedMessageCount = 0;
       const visited = new Set<string>();
       for (let base = codexHistoryBase(records); base !== undefined;) {
         const filePath = visited.has(base.thread_id)
@@ -2282,11 +2465,12 @@ export const make = Effect.gen(function* () {
         );
         if (inherited === null) return null;
         historyBytes = inherited.historyBytes;
+        droppedMessageCount += inherited.droppedMessageCount;
         // The rollout's own session_meta names the thread; inherited ones may name a fork parent.
         prefixes.unshift(inherited.records.filter((record) => record.type !== "session_meta"));
         base = codexHistoryBase(inherited.records);
       }
-      return prefixes.flat();
+      return { records: prefixes.flat(), droppedMessageCount };
     });
     return Stream.fromIteratorSucceed(eligibleTranscripts.values(), 1).pipe(
       Stream.mapEffect(({ candidate, transcript }) =>
@@ -2369,9 +2553,9 @@ export const make = Effect.gen(function* () {
             },
             inheritedRecords === null
               ? snapshot.records
-              : [...inheritedRecords, ...snapshot.records],
+              : [...inheritedRecords.records, ...snapshot.records],
             snapshot.claudeFields,
-            snapshot.droppedMessageCount,
+            snapshot.droppedMessageCount + (inheritedRecords?.droppedMessageCount ?? 0),
           );
           if (parsedThread === "empty") {
             // null means an unreadable history base, which may hold the conversation.

@@ -9,6 +9,7 @@ import {
   type McpAppHost,
   type McpAppHostContext,
 } from "@drgloo/client-runtime/mcp-apps";
+import { assetUrlStateFromResult } from "@drgloo/client-runtime/state/assets";
 import { squashAtomCommandFailure } from "@drgloo/client-runtime/state/runtime";
 import {
   clampMcpAppHeight,
@@ -33,10 +34,13 @@ import { Button } from "~/components/ui/button";
 import { isElectron } from "~/env";
 import { m } from "~/i18n/messages";
 import { cn } from "~/lib/utils";
+import { assetEnvironment } from "~/state/assets";
 import { useEnvironmentQuery } from "~/state/query";
 import { useTurnItemDetail } from "~/state/queries";
 import { mcpAppEnvironment } from "~/state/mcpApps";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { useAtomQueryRunner } from "~/state/use-atom-query-runner";
+import { usePreparedConnection } from "~/state/session";
 import { observeResize } from "~/lib/observeResize";
 import { attachMcpAppDocumentLink } from "./mcpAppDocumentLink";
 import { useNativeTitlebarHeight } from "~/lib/windowControlsOverlay";
@@ -55,6 +59,8 @@ const fullscreenSupported =
   typeof HTMLElement !== "undefined" && "popover" in HTMLElement.prototype;
 
 const MAX_DOWNLOAD_BYTES = 25 * 1024 * 1024;
+// Shows an app that never finishes `ui/initialize` instead of hiding it for good.
+const REVEAL_FALLBACK_MS = 3_000;
 // Exclude activation left by input elsewhere in Tempo.
 const PAGE_ACTIVATION_MS = 5_000;
 
@@ -105,6 +111,8 @@ export function McpAppFrame(props: {
   const [displayMode, setDisplayMode] = useState<McpAppDisplayMode>("inline");
   const [closed, setClosed] = useState(false);
   const [documentGeneration, setDocumentGeneration] = useState(0);
+  // Apps can paint their own light default until they apply the host theme.
+  const [revealed, setRevealed] = useState(false);
   // Closing and reopening replaces the box, which re-attaches this.
   const attachBox = (box: HTMLDivElement) => {
     boxRef.current = box;
@@ -170,6 +178,12 @@ export function McpAppFrame(props: {
   const updateModelContext = useAtomCommand(mcpAppEnvironment.updateModelContext, {
     reportFailure: false,
   });
+  const createAssetUrl = useAtomQueryRunner(assetEnvironment.createUrl, {
+    reportFailure: false,
+    refresh: true,
+  });
+  const connection = usePreparedConnection(props.environmentId);
+  const httpBaseUrl = connection._tag === "Some" ? connection.value.httpBaseUrl : null;
 
   // Read live values without rebuilding the host and losing the app session.
   const readLive = useStableCallback(() => ({
@@ -180,6 +194,8 @@ export function McpAppFrame(props: {
     toolInfo,
     readResource,
     updateModelContext,
+    createAssetUrl,
+    httpBaseUrl,
     displayMode,
     toolDefinition,
   }));
@@ -225,6 +241,7 @@ export function McpAppFrame(props: {
       loads.current = { generation: documentGeneration, count: 0 };
     }
     loads.current.count += 1;
+    if (loads.current.count === 1) setTimeout(() => setRevealed(true), REVEAL_FALLBACK_MS);
     if (loads.current.count > 1) {
       hostRef.current?.dispose();
       setNavigatedAway(true);
@@ -399,11 +416,24 @@ export function McpAppFrame(props: {
           if (hostRef.current === host) setClosed(true);
         });
       },
+      loadToolOutputImage: async (index) => {
+        const current = readLive();
+        const { environmentId, threadId, itemId } = current.props;
+        const resource = { _tag: "tool-output-image" as const, threadId, itemId, index };
+        const asset = assetUrlStateFromResult(
+          await current.createAssetUrl({ environmentId, input: { resource } }),
+          readLive().httpBaseUrl,
+        );
+        if (asset._tag !== "Success") return undefined;
+        const response = await fetch(asset.url);
+        return response.ok ? new Uint8Array(await response.arrayBuffer()) : undefined;
+      },
       onSizeChanged: (size) => {
         // Ignore fullscreen height when restoring inline sizing.
         if (readLive().displayMode === "fullscreen") return;
         if (size.height !== undefined) setHeight(clampMcpAppHeight(size.height));
       },
+      onInitialized: () => setRevealed(true),
     });
     hostRef.current = host;
     window.addEventListener("message", documentLink.receive);
@@ -441,6 +471,7 @@ export function McpAppFrame(props: {
           onClick={() => {
             setSrc(null);
             setDocumentGeneration((value) => value + 1);
+            setRevealed(false);
             setClosed(false);
           }}
         >
@@ -514,7 +545,11 @@ export function McpAppFrame(props: {
             sandbox="allow-scripts allow-forms"
             allow={mcpAppAllowAttribute(app.permissions)}
             onLoad={onFrameLoad}
-            className={cn("block w-full border-0", fullscreen ? "min-h-0 flex-1" : "h-full")}
+            className={cn(
+              "block w-full border-0",
+              fullscreen ? "min-h-0 flex-1" : "h-full",
+              !revealed && "opacity-0",
+            )}
             style={{ colorScheme: theme.appearance }}
           />
         ) : asset._tag === "Failure" ? (

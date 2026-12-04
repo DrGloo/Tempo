@@ -10,6 +10,7 @@ import {
   parseCommitPath,
   remoteWebOrigin,
 } from "@drgloo/source-control-core/shared/definition";
+import { azureDevOpsWorkItemAttachment } from "./azureDevOpsMedia.ts";
 import { icon } from "./icon.ts";
 
 // Azure DevOps Server runs on any hostname; its `_git` route identifies it.
@@ -61,9 +62,11 @@ function canonicalRepositoryKey(key: string): string | null {
       "dev.azure.com/$1/$2/_git/$3",
     )
     .replace(
-      /^([^.]+)\.visualstudio\.com\/(?:defaultcollection\/)?([^/]+)\/_git\/([^/]+)$/u,
-      "dev.azure.com/$1/$2/_git/$3",
-    );
+      /^([^./]+)\.visualstudio\.com\/(?:defaultcollection\/)?((?:[^/]+\/)?_git\/[^/]+)$/u,
+      "dev.azure.com/$1/$2",
+    )
+    // Shorthand URLs omit a project named like its repository; DefaultCollection is reserved.
+    .replace(/^(dev\.azure\.com\/[^/]+)\/(?:defaultcollection\/)?_git\/([^/]+)$/u, "$1/$2/_git/$2");
   return canonical.startsWith("dev.azure.com/") ? canonical : null;
 }
 
@@ -158,7 +161,14 @@ export const definition = defineSourceControl({
     const args = CHECKOUT_COMMAND.exec(input)?.[1];
     return args ? checkoutCommandId(args) : null;
   },
-  isChangeRequestReference: (url) => CHANGE_REQUEST_REFERENCE.test(url),
+  // A project or repository named with spaces is pasted as written; its URL encodes them.
+  isChangeRequestReference: (url) => {
+    try {
+      return CHANGE_REQUEST_REFERENCE.test(new URL(url).href);
+    } catch {
+      return false;
+    }
+  },
   checkoutChangeRequestHost: () => null,
   recognizeRemote: ({ host, hostname }) =>
     isAzureHostname(hostname)
@@ -206,4 +216,8 @@ export const definition = defineSourceControl({
     );
   },
   canReadChangeRequestOnHost: () => false,
+  mediaUrl: (url) => {
+    const attachment = azureDevOpsWorkItemAttachment(url);
+    return attachment && { fetchUrl: attachment.fetchUrl, fileName: attachment.fileName };
+  },
 });

@@ -6,6 +6,7 @@ export const fr: Messages = {
     defaultDescription: "Tempo. Le poste de pilotage local pour agents de codage.",
     socialImageAlt: "Le logo et le nom de Tempo sur fond noir.",
     homeLabel: "Accueil Tempo",
+    docs: "Docs",
     download: "Télécharger",
     language: "Langue",
     mitLicensed: "Licence MIT",
@@ -17,14 +18,14 @@ export const fr: Messages = {
     description: "Tempo. Le poste de pilotage local pour agents de codage.",
     heroTitle: ["Le poste de pilotage", "local", "pour agents de codage."],
     heroSub:
-      "Orchestrez Claude Code, Codex, Antigravity, OpenCode, Cursor et Grok depuis une seule interface. Utilisez votre propre abonnement. Forkez tout le projet.",
+      "Orchestrez Claude Code, Codex, Antigravity, OpenCode, Grok Build depuis une seule interface. Utilisez votre propre abonnement. Forkez tout le projet.",
     downloadForMac: "Télécharger pour macOS",
     downloadForWindows: "Télécharger pour Windows",
     downloadForLinux: "Télécharger pour Linux",
     sourceLink: "Volez notre code (légalement)",
     harnessTitle: "Apportez votre abonnement",
     harnessBody:
-      "Tempo ne revend pas de tokens. Branchez Claude Code, Codex, Antigravity, OpenCode, Cursor ou Grok avec les identifiants que vous avez déjà. Nous les orchestrons, vous gardez votre abonnement.",
+      "Tempo ne revend pas de tokens. Branchez Claude Code, Codex, Antigravity, OpenCode ou Grok Build avec les identifiants que vous avez déjà. Nous les orchestrons, vous gardez votre abonnement.",
     googleSignIn: "Connexion Google",
     harnessPoints: [
       "Aucune clé revendue. Aucun quota imposé.",

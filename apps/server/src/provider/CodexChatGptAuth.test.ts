@@ -717,7 +717,8 @@ it.effect(
         yield* h.phase("succeeded");
         assert.strictEqual(Option.getOrThrow(yield* h.auth.read).subject, "user-test");
         assert.strictEqual(h.exchanges[0]?.get("client_id"), "oaiapp_test");
-        yield* h.seedExpired;
+        // 75 s left on the one-hour token: inside the renewal margin Codex's 60 s token cache needs.
+        yield* TestClock.adjust("3525 seconds");
         const records = yield* Effect.all([h.auth.access, h.auth.access], {
           concurrency: "unbounded",
         });
@@ -1347,13 +1348,15 @@ it.effect(
     ),
 );
 
-it.effect("an expired initial code retains the issued ID for a fresh authorization", () =>
+it.effect("a rejected initial code retains the issued ID for a fresh authorization", () =>
   provision(
     Effect.gen(function* () {
       const h = yield* makeHarness;
       h.setCodeError("invalid_grant");
       yield* h.signIn;
       const failed = yield* h.phase("failed");
+      assert.notInclude(failed.message!, "expired");
+      assert.include(failed.message!, "Reconnect the saved ChatGPT profile");
       assert.isTrue(Option.isNone(yield* h.auth.read));
       assert.isTrue(failed.methods!.some((method) => method.id === "chatgpt-profile:oaiapp_test"));
       h.setCodeError(undefined);

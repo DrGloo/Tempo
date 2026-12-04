@@ -4,13 +4,15 @@
 
 No. A harness is what turns an LLM into an agent: it gives the model tools, a way to call them, runs them, and hands the results back. Claude Code is an interface plus a harness underneath (the Anthropic Agent SDK). Codex is the same split: the app plus the Codex App Server. Tempo uses those harnesses. It is not a harness, and it does not work without one.
 
-Bring your own: Claude Code, Codex, Cursor, Grok Build, OpenCode, Google Antigravity, Kiro, Pi, Muse Code, or fx. [Provider setup](./install.md#providers)
+Bring your own: Claude Code, Codex, Cursor, Grok Build, OpenCode, Google Antigravity, Kiro, Pi, Muse Code, fx, or any [ACP agent](./providers-acp.md). See [Provider setup](./install.md#providers).
 
 ## Why use Tempo instead of Claude Code or the Codex app?
 
-- Bring your own subscription. Claude, Codex, and whatever else you already have installed.
-- Every agent in one interface, with threads, terminals, and diffs together.
-- Runs locally, with no telemetry.
+- **Bring your own subscription**: Use Claude, Codex, and every other agent you already have installed in one place.
+- **Every agent in one interface**, with threads, terminals, and diffs together.
+- **Remote-ready**: Run `tempo up` on a box and drive it from your local network or Tailscale.
+- **Native mobile app**: Approve steps, review PRs, and steer threads from iOS and Android.
+- **Local first**: Runs on your machine with no telemetry to Tempo.
 
 [Install](./install.md)
 
@@ -24,15 +26,23 @@ Nothing. You bring your own subscription and keep paying your provider as you al
 
 ## Can I use an API key or OpenRouter instead of a subscription?
 
-Yes. Add another provider instance in Settings and give it its own keys and endpoint. Claude has a full OpenRouter recipe. Your subscription setup stays untouched. [OpenRouter](./providers-claude.md#openrouter) · [Provider instances](./install.md#providers)
+Yes. Add another provider instance in **Settings → Providers** and give it its own keys and endpoint. Claude has a full OpenRouter recipe. Your subscription setup stays untouched. [OpenRouter](./providers-claude.md#openrouter) · [Provider instances](./install.md#providers)
+
+## Can I fork or redistribute Tempo?
+
+Yes, for the source code. The [MIT License](https://github.com/drgloo/tempo/blob/main/LICENSE) covers source code only—not Tempo's trademarks, name, wordmark, logos, or icons. Any public fork or build must use its own branding and clearly state that it is unofficial and not affiliated with Tempo Tools, Inc. See [TRADEMARK.md](https://github.com/drgloo/tempo/blob/main/TRADEMARK.md).
 
 ## Can I add several accounts for one provider?
 
-A separate work account is fine. Setup for two: [Codex](./providers-codex.md#use-multiple-accounts) · [Claude](./providers-claude.md#separate-accounts-or-configurations). For a bigger pool, manage them outside Tempo with a self-hosted proxy like [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI), and check your provider's terms first. After you set up a hub, Tempo can show its pooled limits under Usage. [Connect a hub](./usage.md#connect-a-cliproxyapi-hub)
+A separate work account is fine. Tempo intentionally does not include an automatic multi-account switcher to avoid risking provider terms-of-service issues. Setup for two: [Codex](./providers-codex.md#use-multiple-accounts) · [Claude](./providers-claude.md#multiple-accounts-and-presets). For a bigger pool, manage accounts outside Tempo with a self-hosted proxy like [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI), and check your provider's terms first. After you set up a hub, Tempo can show its pooled limits under Usage. [Connect a hub](./usage.md#connect-a-cliproxyapi-hub)
+
+## Why is my Claude 5-hour limit draining so fast?
+
+Since v0.1.7, Claude in Tempo drains your 5-hour limit at the same rate as Claude Code directly (an earlier Anthropic Agent SDK discrepancy has been resolved). If you still see it, [update Tempo](./updating.md) on the machine running your agents.
 
 ## Does Tempo support local models?
 
-Not directly. Tempo drives agent CLIs; if an agent you use can be pointed at a local model, Tempo uses whatever that agent is configured for.
+Not directly. Tempo drives agent CLIs; if an agent you use can be pointed at a local model or custom endpoint, add a provider instance with the right environment variables. See [OpenRouter for Claude](./providers-claude.md#openrouter-and-local-routers) and [Providers](./install.md#providers).
 
 ## Does my code go to the Tempo authors?
 
@@ -40,20 +50,28 @@ No. Tempo collects no telemetry, analytics, or crash data and sends nothing to t
 
 ## How do I use Tempo remotely?
 
-Your agents run wherever the Tempo server runs: your desktop or another machine you control. Connect to it from another device over your local network or Tailscale. [Remote access](./remote-access.md)
+Your agents run wherever the Tempo server runs: your desktop or another machine you control. Connect from another device over your local network or Tailscale. See [Remote access](./remote-access.md).
+
+## How do I use Tempo on my phone?
+
+Build the mobile app from source ([Mobile app](./install.md#mobile-app)) or use a published build when available, then connect with a pairing link or LAN/Tailscale. The phone is a remote control—the host runs the agents and must stay on. See [Remote access](./remote-access.md).
+
+## Will I get banned for using my subscription?
+
+No. Tempo stays within the terms of service of Claude Code, Codex, Google Antigravity, Grok Build, and official ACP bindings when you use each provider as documented.
 
 ## Worktrees are eating my disk. How do I clean them up?
 
-Open **Settings → Worktrees → Cleanup** and turn on automatic worktree cleanup. You can also run it now from there. [Storage cleanup](./project-settings.md#storage-cleanup)
+Enable automatic cleanup or run **Delete now** in **Settings → Worktrees → Cleanup**. See [Storage cleanup](./project-settings.md#storage-cleanup).
 
 ## Is there voice input?
 
-Yes. On iPhone and Android, dictation uses on-device speech by default, with the option to use a paired environment. On macOS 26 or later, desktop users can choose Apple Speech directly under **On this Mac** or choose an environment. Web and other desktop users can enable dictation by choosing an environment. The transcript goes into your draft for review. See [Voice input](./voice-input.md).
+Yes—on-device speech on iOS, Android, and macOS 26+ desktop, or via a paired environment on web/desktop/mobile. See [Voice input](./voice-input.md).
 
 ## Does it work on Windows, Mac, and Linux?
 
-Yes. One catch: there is no prebuilt `tempo` for Intel Macs, so use the desktop app or build it from source there. Windows users can also run agents inside WSL. [Install](./install.md)
+Yes, all three (desktop app and CLI). Note: there is no standalone `tempo` binary for Intel Macs (use the desktop app or build from source there), and Windows users can also run agents inside WSL. See [Install](./install.md).
 
 ## Why is my provider not showing up?
 
-Almost always, the CLI is not installed or not on the `PATH` of the machine that runs the server. Log in on that machine first, like `codex login` or `claude auth login`. Still missing? Point **Binary path** at it in provider settings. Version managers often cause this. [Provider setup](./install.md#providers)
+Usually the provider CLI is not installed, not signed in, or not on the `PATH` of the **server machine** (especially with version managers). Authenticate on the server machine first (e.g. `codex login` or `claude auth login`) and set **Binary path** in **Settings → Providers** if needed. See [Provider setup](./install.md#providers).

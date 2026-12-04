@@ -1,5 +1,5 @@
 import { mFallback, msg } from "gt-i18n";
-import type { MFunctionType } from "gt-i18n/types";
+import type { MessageResolver } from "./messageResolver.ts";
 
 import {
   resolveTempoMcpToolDefinition,
@@ -19,6 +19,7 @@ const DISPLAY_NAMES: ReadonlyMap<string, string> = new Map([
   ["Read a review guide", msg("Read a review guide")],
   ["Read a pull request", msg("Read a pull request")],
   ["List pull requests", msg("List pull requests")],
+  ["Search pull requests", msg("Search pull requests")],
   ["Open a pull request", msg("Open a pull request")],
   ["Update a pull request", msg("Update a pull request")],
   ["Respond on a pull request", msg("Respond on a pull request")],
@@ -85,6 +86,7 @@ const DISPLAY_NAMES: ReadonlyMap<string, string> = new Map([
   ["Read a queued message", msg("Read a queued message")],
   ["Edit a queued message", msg("Edit a queued message")],
   ["Cancel a queued run", msg("Cancel a queued run")],
+  ["Resume a held queue", msg("Resume a held queue")],
   ["Reorder a queued run", msg("Reorder a queued run")],
   ["Steer with a queued message", msg("Steer with a queued message")],
   ["List pending questions", msg("List pending questions")],
@@ -128,7 +130,7 @@ const DISPLAY_NAMES: ReadonlyMap<string, string> = new Map([
 export function resolveTempoMcpToolPresentation(
   toolName: string | null | undefined,
   input?: unknown,
-  resolve: MFunctionType = mFallback,
+  resolve: MessageResolver = mFallback,
 ): TempoMcpToolPresentation | null {
   const definition = resolveTempoMcpToolDefinition(toolName, input);
   if (definition === null) return null;

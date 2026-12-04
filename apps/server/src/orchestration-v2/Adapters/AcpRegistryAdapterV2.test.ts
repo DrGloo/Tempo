@@ -907,6 +907,90 @@ describe("AcpRegistryAdapterV2", () => {
       }).pipe(Effect.provide(layerTest)),
     );
 
+    // Cline 3.0.76: the model catalog follows the provider option, so a ClinePass
+    // model is offered only after provider=cline-pass is applied.
+    it.effect("applies the selected provider before checking the model it offers", () => {
+      const providerOption = (currentValue: string) => ({
+        id: "provider",
+        name: "Provider",
+        category: "_provider",
+        type: "select",
+        currentValue,
+        options: ["cline", "cline-pass"].map((value) => ({ value, name: value })),
+      });
+      const clineModelOption = (currentValue: string, values: ReadonlyArray<string>) => ({
+        id: "model",
+        name: "Model",
+        category: "model",
+        type: "select",
+        currentValue,
+        options: values.map((value) => ({ value, name: value })),
+      });
+      const passModel = "cline-pass/deepseek-v4.1-flash-1017";
+      const freeModel = "cline-free/nemotron-3.5-super-vl";
+      const passCatalog = [passModel, freeModel];
+      return openWithStoredPicks({
+        setup: {
+          configOptions: [providerOption("cline"), clineModelOption(freeModel, [freeModel])],
+        },
+        storedModel: passModel,
+        storedOptions: [{ id: "provider", value: "cline-pass" }],
+        pickFrames: [
+          outbound("session/set_config_option", {
+            sessionId: "agent-session",
+            configId: "provider",
+            value: "cline-pass",
+          }),
+          answer("session/set_config_option", {
+            configOptions: [providerOption("cline-pass"), clineModelOption(freeModel, passCatalog)],
+          }),
+          outbound("session/set_config_option", {
+            sessionId: "agent-session",
+            configId: "model",
+            value: passModel,
+          }),
+          answer("session/set_config_option", {
+            configOptions: [providerOption("cline-pass"), clineModelOption(passModel, passCatalog)],
+          }),
+        ],
+      }).pipe(Effect.provide(layerTest));
+    });
+
+    it.effect("rejects a model the selected provider still does not offer", () => {
+      const providerOption = (currentValue: string) => ({
+        id: "provider",
+        name: "Provider",
+        category: "_provider",
+        type: "select",
+        currentValue,
+        options: ["cline", "cline-pass"].map((value) => ({ value, name: value })),
+      });
+      const freeModelOption = {
+        id: "model",
+        name: "Model",
+        category: "model",
+        type: "select",
+        currentValue: "free",
+        options: [{ value: "free", name: "free" }],
+      };
+      return openWithStoredPicks({
+        setup: { configOptions: [providerOption("cline"), freeModelOption] },
+        storedModel: "bogus",
+        storedOptions: [{ id: "provider", value: "cline-pass" }],
+        rejectedModel: "bogus",
+        pickFrames: [
+          outbound("session/set_config_option", {
+            sessionId: "agent-session",
+            configId: "provider",
+            value: "cline-pass",
+          }),
+          answer("session/set_config_option", {
+            configOptions: [providerOption("cline-pass"), freeModelOption],
+          }),
+        ],
+      }).pipe(Effect.provide(layerTest));
+    });
+
     const modelOption = (id: string, currentValue: string, grouped = false) => ({
       id,
       name: "Model",
@@ -1632,6 +1716,30 @@ describe("AcpRegistryAdapterV2", () => {
           new: stdio("Bearer opened-token"),
           load: stdio("Bearer rotated-token"),
         },
+      );
+      // Local agy / antigravity commands defer optional tools through tool_call, as the Antigravity provider does.
+      const agyStdio = stdio("Bearer opened-token");
+      const expectedAgyStdio = [
+        {
+          ...agyStdio[0],
+          env: [
+            ...agyStdio[0]!.env,
+            { name: "TEMPO_ACP_MCP_TOOL_EXPOSURE", value: "deferred-proxy" },
+          ],
+        },
+      ];
+      assert.deepEqual(
+        (yield* sessionMcpServers({ source: "local", commandPath: "agy", commandArgs: ["acp"] }))
+          .new,
+        expectedAgyStdio,
+      );
+      assert.deepEqual(
+        (yield* sessionMcpServers({
+          source: "local",
+          commandPath: "antigravity",
+          commandArgs: ["acp"],
+        })).new,
+        expectedAgyStdio,
       );
       // Command Code cannot start the stdio bridge on Windows: it spawns MCP commands through
       // cmd.exe, which splits the unquoted Tempo executable path at the space.
@@ -2851,7 +2959,153 @@ describe("AcpRegistryAdapterV2", () => {
     }).pipe(Effect.provide(layerTest)),
   );
 
-  it.effect("approves Devin's plan without choosing a bypass option it lists first", () =>
+  it.effect.each([
+    ["registry", "devin"],
+    ["local", { source: "local", commandPath: "/opt/devin/bin/devin" }],
+  ] as const)(
+    "approves %s Devin's plan without choosing a bypass option it lists first",
+    ([, agent]) =>
+      Effect.gen(function* () {
+        const session = yield* openClaudeReplaySession(
+          [
+            ...claudeFrames.open.map((entry) =>
+              entry.frame.method === "initialize" && entry.type === "emit_inbound"
+                ? {
+                    ...entry,
+                    frame: {
+                      ...entry.frame,
+                      result: { protocolVersion: 1, agentCapabilities: {}, authMethods: [] },
+                    },
+                  }
+                : entry,
+            ),
+            {
+              type: "expect_outbound",
+              frame: { kind: "request", method: "session/prompt", params: "<any>" },
+            },
+            claudeFrames.update(CLAUDE_ROOT_SESSION, {
+              sessionUpdate: "tool_call",
+              toolCallId: "exit-plan",
+              title: "Exit plan mode",
+              kind: "switch_mode",
+              status: "pending",
+            }),
+            {
+              type: "emit_inbound",
+              frame: {
+                kind: "request",
+                method: "session/request_permission",
+                params: {
+                  sessionId: CLAUDE_ROOT_SESSION,
+                  toolCall: { toolCallId: "exit-plan" },
+                  // Devin gives both plan approvals allow_once and does not promise their order.
+                  options: [
+                    {
+                      optionId: "plan_bypass",
+                      name: "Yes, implement plan and bypass permissions",
+                      kind: "allow_once",
+                    },
+                    {
+                      optionId: "plan_accept_edits",
+                      name: "Yes, implement plan and accept edits",
+                      kind: "allow_once",
+                    },
+                    {
+                      optionId: "reject_once",
+                      name: "No, plan needs changes",
+                      kind: "reject_once",
+                    },
+                  ],
+                },
+              },
+            },
+            {
+              type: "expect_outbound",
+              frame: {
+                kind: "response",
+                method: "session/request_permission",
+                result: { outcome: { outcome: "selected", optionId: "<any>" } },
+              },
+            },
+            {
+              type: "emit_inbound",
+              frame: {
+                kind: "response",
+                method: "session/prompt",
+                result: { stopReason: "end_turn" },
+              },
+            },
+            claudeFrames.closeRequest,
+            claudeFrames.closed,
+          ],
+          undefined,
+          false,
+          agent,
+        );
+        yield* session.runtime.startTurn(session.turnInput(1)).pipe(Effect.forkScoped);
+        const seen = yield* session.until(
+          (event) =>
+            event.type === "runtime_request.updated" && event.runtimeRequest.status === "pending",
+        );
+        const request = seen.at(-1)!;
+        if (request.type !== "runtime_request.updated") throw new Error("Missing request");
+        yield* session.runtime.respondToRuntimeRequest({
+          requestId: request.runtimeRequest.id,
+          decision: "accept",
+        });
+        let answer: unknown;
+        while (answer === undefined) {
+          const frame = (yield* Queue.take(session.outgoing)) as {
+            readonly result?: { readonly outcome?: { readonly optionId?: string } };
+          };
+          answer = frame.result?.outcome;
+        }
+        assert.deepEqual(answer, { outcome: "selected", optionId: "plan_accept_edits" });
+        assert.equal((yield* session.terminal).status, "completed");
+      }).pipe(Effect.provide(layerTest), Effect.scoped),
+  );
+
+  it.effect.each([
+    {
+      offered: "a persistent grant listed first",
+      // Devin 3000.11.234 marks every allow-more-than-once option allow_always.
+      options: [
+        { optionId: "allow_once", name: "Allow", kind: "allow_once" },
+        {
+          optionId: "allow_always",
+          name: "Yes, always allow `curl` commands in project",
+          kind: "allow_always",
+        },
+        {
+          optionId: "allow_session",
+          name: "Yes, allow `curl` commands (this session)",
+          kind: "allow_always",
+        },
+        {
+          optionId: "allow_always_global",
+          name: "Yes, always allow `curl` commands in all projects",
+          kind: "allow_always",
+        },
+        { optionId: "switch_bypass", name: "Yes, switch to bypass mode", kind: "allow_always" },
+        { optionId: "reject_once", name: "Reject", kind: "reject_once" },
+      ],
+      selected: "allow_session",
+    },
+    {
+      offered: "no session option",
+      options: [
+        { optionId: "allow_once", name: "Allow", kind: "allow_once" },
+        { optionId: "switch_bypass", name: "Yes, switch to bypass mode", kind: "allow_always" },
+        {
+          optionId: "allow_always",
+          name: "Yes, always allow `curl` commands in project",
+          kind: "allow_always",
+        },
+        { optionId: "reject_once", name: "Reject", kind: "reject_once" },
+      ],
+      selected: "allow_once",
+    },
+  ] as const)("answers Devin's this-session approval with $selected given $offered", (testCase) =>
     Effect.gen(function* () {
       const session = yield* openClaudeReplaySession(
         [
@@ -2870,13 +3124,6 @@ describe("AcpRegistryAdapterV2", () => {
             type: "expect_outbound",
             frame: { kind: "request", method: "session/prompt", params: "<any>" },
           },
-          claudeFrames.update(CLAUDE_ROOT_SESSION, {
-            sessionUpdate: "tool_call",
-            toolCallId: "exit-plan",
-            title: "Exit plan mode",
-            kind: "switch_mode",
-            status: "pending",
-          }),
           {
             type: "emit_inbound",
             frame: {
@@ -2884,21 +3131,14 @@ describe("AcpRegistryAdapterV2", () => {
               method: "session/request_permission",
               params: {
                 sessionId: CLAUDE_ROOT_SESSION,
-                toolCall: { toolCallId: "exit-plan" },
-                // Devin gives both plan approvals allow_once and does not promise their order.
-                options: [
-                  {
-                    optionId: "plan_bypass",
-                    name: "Yes, implement plan and bypass permissions",
-                    kind: "allow_once",
-                  },
-                  {
-                    optionId: "plan_accept_edits",
-                    name: "Yes, implement plan and accept edits",
-                    kind: "allow_once",
-                  },
-                  { optionId: "reject_once", name: "No, plan needs changes", kind: "reject_once" },
-                ],
+                toolCall: {
+                  toolCallId: "curl-command",
+                  title: "curl https://example.com",
+                  kind: "execute",
+                  status: "pending",
+                  rawInput: { command: "curl https://example.com" },
+                },
+                options: testCase.options,
               },
             },
           },
@@ -2907,7 +3147,7 @@ describe("AcpRegistryAdapterV2", () => {
             frame: {
               kind: "response",
               method: "session/request_permission",
-              result: { outcome: { outcome: "selected", optionId: "<any>" } },
+              result: { outcome: { outcome: "selected", optionId: testCase.selected } },
             },
           },
           {
@@ -2934,7 +3174,7 @@ describe("AcpRegistryAdapterV2", () => {
       if (request.type !== "runtime_request.updated") throw new Error("Missing request");
       yield* session.runtime.respondToRuntimeRequest({
         requestId: request.runtimeRequest.id,
-        decision: "accept",
+        decision: "acceptForSession",
       });
       let answer: unknown;
       while (answer === undefined) {
@@ -2943,7 +3183,7 @@ describe("AcpRegistryAdapterV2", () => {
         };
         answer = frame.result?.outcome;
       }
-      assert.deepEqual(answer, { outcome: "selected", optionId: "plan_accept_edits" });
+      assert.deepEqual(answer, { outcome: "selected", optionId: testCase.selected });
       assert.equal((yield* session.terminal).status, "completed");
     }).pipe(Effect.provide(layerTest), Effect.scoped),
   );

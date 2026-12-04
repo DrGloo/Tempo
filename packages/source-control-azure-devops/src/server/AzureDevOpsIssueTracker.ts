@@ -89,6 +89,7 @@ const LIST_FIELDS = [
   "System.CommentCount",
   "System.Tags",
   "System.TeamProject",
+  "System.WorkItemType",
   "Microsoft.VSTS.Common.ClosedDate",
 ];
 
@@ -122,7 +123,7 @@ const decodeMembers = Schema.decodeUnknownResult(
         uniqueName: Schema.String,
         displayName: Schema.optional(Schema.NullOr(Schema.String)),
         imageUrl: Schema.optional(Schema.NullOr(Schema.String)),
-        isContainer: Schema.optional(Schema.Boolean),
+        isContainer: Schema.optional(Schema.NullOr(Schema.Boolean)),
       }),
     }),
   ),
@@ -156,27 +157,56 @@ function quoted(value: string): string {
   return `'${value.replaceAll("'", "''")}'`;
 }
 
+// A search that is a work item number (`46`, `#46`) also matches that ID. Nine digits stay
+// within WIQL's integer field, so a longer number cannot turn the query into an error.
+function searchClause(text: string): string {
+  if (text.length === 0) return "";
+  const title = `[System.Title] CONTAINS ${quoted(text)}`;
+  const id = /^#?(\d{1,9})$/.exec(text)?.[1];
+  return id === undefined ? ` AND ${title}` : ` AND (${title} OR [System.Id] = ${Number(id)})`;
+}
+
 function involvementClause(involvement: IssueInvolvement): string {
   switch (involvement) {
     case "assigned":
       return " AND [System.AssignedTo] = @Me";
     case "authored":
       return " AND [System.CreatedBy] = @Me";
-    // WIQL over REST has no way to ask who was mentioned (`@RecentMentions` is a web portal
-    // macro), so a mention filter has nothing to narrow by.
+    // Azure keeps mentions for 30 days only, so older ones drop out of this list.
     case "mentioned":
+      return " AND [System.Id] IN (@RecentMentions)";
     case "all":
       return "";
   }
 }
 
 function stateClause(state: "all" | "open" | "closed", closedStates: ClosedStates): string {
-  const closed = `(${[...closedStates].map(quoted).join(", ")})`;
+  const list = (names: Iterable<string>) => `(${[...names].map(quoted).join(", ")})`;
+  const everyType = [...closedStates].flatMap(([name, owners]) => (owners === null ? [name] : []));
+  const someTypes = [...closedStates].flatMap(([name, owners]) =>
+    owners === null ? [] : [{ name, owners }],
+  );
   switch (state) {
     case "open":
-      return ` AND [System.State] NOT IN ${closed}`;
-    case "closed":
-      return ` AND [System.State] IN ${closed}`;
+      return (
+        (everyType.length === 0 ? "" : ` AND [System.State] NOT IN ${list(everyType)}`) +
+        someTypes
+          .map(
+            ({ name, owners }) =>
+              ` AND ([System.State] <> ${quoted(name)} OR [System.WorkItemType] NOT IN ${list(owners)})`,
+          )
+          .join("")
+      );
+    case "closed": {
+      const terms = [
+        ...(everyType.length === 0 ? [] : [`[System.State] IN ${list(everyType)}`]),
+        ...someTypes.map(
+          ({ name, owners }) =>
+            `([System.State] = ${quoted(name)} AND [System.WorkItemType] IN ${list(owners)})`,
+        ),
+      ];
+      return terms.length === 1 ? ` AND ${terms[0]}` : ` AND (${terms.join(" OR ")})`;
+    }
     case "all":
       return "";
   }
@@ -463,6 +493,7 @@ export const make: Effect.Effect<
     readonly organization: string;
     readonly project: string;
     readonly number: number;
+    readonly type: string | null;
     readonly closed: ClosedStates;
   }) {
     const events: IssueEvent[] = [];
@@ -476,7 +507,7 @@ export const make: Effect.Effect<
           route: [`id=${input.number}`],
           query: [`$top=${PAGE_SIZE}`, ...(page === 0 ? [] : [`$skip=${page * PAGE_SIZE}`])],
         }),
-        decode: (raw) => decodeUpdatesJson(raw, input.closed),
+        decode: (raw) => decodeUpdatesJson(raw, input.type, input.closed),
       });
       events.push(...answer.events);
       if (answer.count < PAGE_SIZE) break;
@@ -630,7 +661,7 @@ export const make: Effect.Effect<
                 `SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = ${quoted(scope.project)}` +
                 stateClause(input.state, closed) +
                 involvementClause(input.involvement) +
-                (text.length === 0 ? "" : ` AND [System.Title] CONTAINS ${quoted(text)}`) +
+                searchClause(text) +
                 (input.labels ?? [])
                   .map((label) => ` AND [System.Tags] CONTAINS ${quoted(label)}`)
                   .join("") +
@@ -706,7 +737,7 @@ export const make: Effect.Effect<
               Effect.all(
                 [
                   comments({ ...scope, cwd: input.cwd, operation: "getIssue" }),
-                  updates({ ...scope, cwd: input.cwd, closed }),
+                  updates({ ...scope, cwd: input.cwd, type: item.workItemType, closed }),
                   linkedPullRequests({ cwd: input.cwd, organization: scope.organization, item }),
                 ],
                 { concurrency: 3 },
@@ -839,7 +870,7 @@ export const make: Effect.Effect<
         // `az` names a work item by id alone, so the read proves the item is the scope's own; it
         // also names the field the item keeps its text in.
         Effect.flatMap(({ scope, fields }) =>
-          workItem({ ...scope, cwd: input.cwd, operation: "update", closed: new Set() }).pipe(
+          workItem({ ...scope, cwd: input.cwd, operation: "update", closed: new Map() }).pipe(
             Effect.map((item) => ({ scope, fields, bodyField: item.bodyField })),
           ),
         ),
@@ -887,7 +918,7 @@ export const make: Effect.Effect<
       target("setState", input).pipe(
         // `az` names a work item by id alone, so the read also proves the item is the scope's own.
         Effect.flatMap((scope) =>
-          workItem({ ...scope, cwd: input.cwd, operation: "setState", closed: new Set() }).pipe(
+          workItem({ ...scope, cwd: input.cwd, operation: "setState", closed: new Map() }).pipe(
             Effect.flatMap((item) =>
               workItemTypes({ ...scope, cwd: input.cwd, operation: "setState" }).pipe(
                 Effect.map((types) => workItemStates(types, item)),

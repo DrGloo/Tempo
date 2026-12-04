@@ -13,18 +13,28 @@ internal object TempoComposerClipboard {
   fun hasThreadLink(text: String): Boolean =
     text.contains("tempo-thread://v2/") || text.contains("https://app.tempo.example/threads/")
 
-  fun write(context: Context, text: String, fragment: String) {
-    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+  // Clipboard bridges can echo our text back without its HTML context metadata.
+  private var copiedContext: Pair<String, String>? = null
+
+  private val htmlOpenTagRegex = Regex("<html(?=[\\s>])", RegexOption.IGNORE_CASE)
+  private val htmlFragmentAttrRegex =
+    Regex(
+      """^(?:\s*<!DOCTYPE[^>]*>)?\s*<(?:html|div|pre)\b[^>]*""" +
+        """\bdata-tempo-context-fragment=(?:"[^"]+"|'[^']+')""",
+      RegexOption.IGNORE_CASE
+    )
+
+  private fun hasContextFragmentAttribute(html: String): Boolean =
+    htmlFragmentAttrRegex.containsMatchIn(html)
+
+  private fun filterFragment(text: String, fragment: String): Pair<String, String>? {
     val payload = try {
       JSONObject(fragment)
     } catch (_: Exception) {
       null
     }
     val records = payload?.optJSONArray("records")
-    if (payload == null || records == null) {
-      clipboard.setPrimaryClip(ClipData.newPlainText("Tempo", text))
-      return
-    }
+    if (payload == null || records == null) return null
     val all = (0 until records.length()).map { records.getJSONObject(it) }
     val selected = all.filter { text.contains("/${it.optString("contextId")})") }.toMutableList()
     val screenshots = selected.map { it.optString("screenshotContextId") }.toSet()
@@ -34,33 +44,90 @@ internal object TempoComposerClipboard {
           !selected.contains(it)
       }
     )
-    payload.put("records", JSONArray(selected))
-    val encoded = java.net.URLEncoder.encode(payload.toString(), "UTF-8").replace("+", "%20")
-    val escaped = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-    clipboard.setPrimaryClip(
-      if (selected.isEmpty()) {
-        ClipData.newPlainText(
-          "Tempo",
-          text
-        )
-      } else {
-        ClipData.newHtmlText(
-          "Tempo",
-          text,
-          "<pre data-tempo-context-fragment=\"$encoded\">$escaped</pre>"
-        )
+    return if (selected.isEmpty()) {
+      null
+    } else {
+      payload.put("records", JSONArray(selected))
+      val serialized = payload.toString()
+      val encoded = java.net.URLEncoder.encode(serialized, "UTF-8").replace("+", "%20")
+      serialized to encoded
+    }
+  }
+
+  private fun htmlWithFragment(existingHtml: String?, text: String, encoded: String): String =
+    when {
+      existingHtml.isNullOrEmpty() -> {
+        val escaped = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        "<pre data-tempo-context-fragment=\"$encoded\">$escaped</pre>"
       }
+      hasContextFragmentAttribute(existingHtml) -> existingHtml
+      else -> {
+        val match = htmlOpenTagRegex.find(existingHtml)
+        if (match != null) {
+          existingHtml.replaceRange(
+            match.range,
+            "${match.value} data-tempo-context-fragment=\"$encoded\""
+          )
+        } else {
+          "<div data-tempo-context-fragment=\"$encoded\">$existingHtml</div>"
+        }
+      }
+    }
+
+  @Synchronized
+  fun write(context: Context, text: String, fragment: String) {
+    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    val filtered = filterFragment(text, fragment)
+    if (filtered == null) {
+      copiedContext = null
+      clipboard.setPrimaryClip(ClipData.newPlainText("Tempo", text))
+      return
+    }
+    val (serialized, encoded) = filtered
+    copiedContext = text to serialized
+    clipboard.setPrimaryClip(
+      ClipData.newHtmlText(
+        "Tempo",
+        text,
+        htmlWithFragment(null, text, encoded)
+      )
     )
   }
 
+  @Synchronized
+  fun attach(context: Context, text: String, fragment: String, expectedText: String? = null) {
+    val filtered = filterFragment(text, fragment) ?: return
+    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    val clip = clipboard.primaryClip
+    val item = if (clip != null && clip.itemCount > 0) clip.getItemAt(0) else null
+    if (item?.text?.toString() != (expectedText ?: text)) return
+    val (serialized, encoded) = filtered
+    copiedContext = text to serialized
+    clipboard.setPrimaryClip(
+      ClipData.newHtmlText(
+        "Tempo",
+        text,
+        htmlWithFragment(item.htmlText, text, encoded)
+      )
+    )
+  }
+
+  @Synchronized
   fun read(context: Context): Map<String, String> {
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     val clip = clipboard.primaryClip
     val item = if (clip != null && clip.itemCount > 0) clip.getItemAt(0) else null
+    val text = item?.text?.toString() ?: ""
+    val html = item?.htmlText ?: ""
+    val copied = copiedContext?.takeIf {
+      clip?.itemCount == 1 && item?.uri == null && it.first == text
+    }
+    if (copied == null) copiedContext = null
     return mapOf(
-      "text" to (item?.text?.toString() ?: ""),
-      "html" to (item?.htmlText ?: ""),
-      "fragment" to ""
+      "text" to text,
+      "html" to html,
+      "fragment" to
+        if (!hasContextFragmentAttribute(html)) copied?.second.orEmpty() else ""
     )
   }
 }
@@ -72,6 +139,19 @@ class TempoComposerEditorModule : Module() {
 
     AsyncFunction("writeContextClipboard") { text: String, fragment: String ->
       TempoComposerClipboard.write(requireNotNull(appContext.reactContext), text, fragment)
+    }
+
+    AsyncFunction("attachContextClipboard") {
+        text: String,
+        fragment: String,
+        expectedText: String?
+      ->
+      TempoComposerClipboard.attach(
+        requireNotNull(appContext.reactContext),
+        text,
+        fragment,
+        expectedText
+      )
     }
 
     View(TempoComposerEditorView::class) {

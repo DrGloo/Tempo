@@ -183,6 +183,183 @@ describe("native device stream transport", () => {
       expect(vi.getTimerCount()).toBe(0);
     },
   );
+
+  it("types AltGr characters on Android when the browser also reports Ctrl", async () => {
+    const { client, opened } = setup("android");
+    client.start();
+    const socket = await opened;
+    socket.onopen?.();
+    socket.send.mockClear();
+    const press = (key: string, ctrlKey: boolean, altGraph: boolean) =>
+      client.sendKey(
+        {
+          key,
+          code: "Digit0",
+          ctrlKey,
+          altKey: ctrlKey,
+          metaKey: false,
+          getModifierState: (name: string) => name === "AltGraph" && altGraph,
+        } as unknown as KeyboardEvent,
+        "down",
+      );
+    // Firefox on Windows reports AltGr as Ctrl and Alt.
+    press("@", true, true);
+    press("0", true, false);
+    expect(socket.send.mock.calls).toEqual([[JSON.stringify({ type: "text", text: "@" })]]);
+    client.stop();
+  });
+
+  type Modifiers = Partial<Record<"shiftKey" | "ctrlKey" | "altKey" | "metaKey", boolean>>;
+  const connectIosKeys = async (usLayout: boolean) => {
+    const { client, opened } = setup("ios");
+    client.start();
+    const socket = await opened;
+    socket.onopen?.();
+    socket.onmessage?.({ data: Uint8Array.of(0x83).buffer });
+    const setInputUnavailable = (inputUnavailable: boolean) =>
+      socket.onmessage?.({
+        data: new Uint8Array([
+          0x82,
+          ...new TextEncoder().encode(
+            JSON.stringify({ width: 400, height: 800, orientation: "portrait", inputUnavailable }),
+          ),
+        ]).buffer,
+      });
+    const take = () => {
+      const keys = socket.send.mock.calls.map(([packet]) => {
+        const { type, usage } = JSON.parse(new TextDecoder().decode(packet.subarray(1)));
+        return `${type} ${usage.toString(16)}`;
+      });
+      socket.send.mockClear();
+      return keys;
+    };
+    take();
+    const send = (
+      phase: "down" | "up",
+      code: string,
+      key: string,
+      modifiers: Modifiers = {},
+      altGraph = false,
+    ) =>
+      client.sendKey(
+        {
+          code,
+          key,
+          shiftKey: false,
+          ctrlKey: false,
+          altKey: false,
+          metaKey: false,
+          ...modifiers,
+          getModifierState: (name: string) => name === "AltGraph" && altGraph,
+        } as unknown as KeyboardEvent,
+        phase,
+        usLayout,
+      );
+    const press = (code: string, key: string, modifiers?: Modifiers, altGraph?: boolean) => {
+      send("down", code, key, modifiers, altGraph);
+      send("up", code, key, modifiers, altGraph);
+    };
+    return { client, take, send, press, setInputUnavailable };
+  };
+
+  it("holds a key typed through the US layout until its keyup", async () => {
+    const { client, take, send } = await connectIosKeys(true);
+    // AZERTY "a" sits on the US "q" key.
+    send("down", "KeyQ", "a");
+    send("down", "KeyQ", "a");
+    expect(take()).toEqual(["down 4", "down 4"]);
+    send("up", "KeyQ", "a");
+    expect(take()).toEqual(["up 4"]);
+    send("down", "Space", " ");
+    expect(take()).toEqual(["down 2c"]);
+    send("up", "Space", " ");
+    expect(take()).toEqual(["up 2c"]);
+    client.stop();
+  });
+
+  it("types the character from the user's layout with the US key for it", async () => {
+    const { client, take, send, press } = await connectIosKeys(true);
+
+    // AZERTY Shift+";" types ".", which needs no Shift on the US layout.
+    send("down", "ShiftLeft", "Shift", { shiftKey: true });
+    send("down", "Comma", ".", { shiftKey: true });
+    expect(take()).toEqual(["down e1", "up e1", "down 37"]);
+    send("up", "Comma", ".", { shiftKey: true });
+    send("up", "ShiftLeft", "Shift");
+    expect(take()).toEqual(["up 37", "down e1", "up e1"]);
+
+    // Chromium on Windows: AltGr is a Ctrl key, then AltGraph, and the character has no flags.
+    send("down", "ControlLeft", "Control", { ctrlKey: true });
+    send("down", "AltRight", "AltGraph", {}, true);
+    send("down", "Digit0", "@", {}, true);
+    expect(take()).toEqual(["down e0", "down e6", "up e0", "up e6", "down e1", "down 1f"]);
+    send("up", "Digit0", "@", {}, true);
+    send("up", "AltRight", "AltGraph");
+    send("up", "ControlLeft", "Control");
+    expect(take()).toEqual(["up 1f", "up e1", "down e6", "up e6"]);
+
+    // The US layout types accents with Option dead keys and "€" with Option+Shift+2.
+    press("BracketLeft", "Dead");
+    press("KeyE", "ê");
+    expect(take()).toEqual(["down e2", "down c", "up c", "up e2", "down 8", "up 8"]);
+    send("down", "AltRight", "AltGraph", {}, true);
+    press("KeyE", "€", {}, true);
+    send("up", "AltRight", "AltGraph");
+    expect(take()).toEqual(["down e6", "down e1", "down 1f", "up 1f", "up e1", "up e6"]);
+
+    // A character the US layout cannot type goes by its key place.
+    press("Backquote", "²");
+    expect(take()).toEqual(["down 35", "up 35"]);
+    client.stop();
+  });
+
+  it("sends shortcuts with their modifiers and the letter the user's layout names", async () => {
+    const { client, take, send, press } = await connectIosKeys(true);
+    send("down", "ControlLeft", "Control", { ctrlKey: true });
+    press("KeyQ", "a", { ctrlKey: true });
+    send("up", "ControlLeft", "Control");
+    expect(take()).toEqual(["down e0", "down 4", "up 4", "up e0"]);
+    // A Mac browser keeps the Cmd keydown and sends no keyup for the letter.
+    send("down", "KeyQ", "a", { metaKey: true });
+    expect(take()).toEqual(["down e3", "down 4", "up 4"]);
+    send("up", "MetaLeft", "Meta");
+    expect(take()).toEqual(["up e3"]);
+    // Mac Option+P types "π", which the simulator's US layout also has on Option+P.
+    send("down", "AltLeft", "Alt", { altKey: true });
+    press("KeyP", "π", { altKey: true });
+    send("up", "AltLeft", "Alt");
+    expect(take()).toEqual(["down e2", "down 13", "up 13", "up e2"]);
+    client.stop();
+  });
+
+  it("sends key places when the simulator layout is not US", async () => {
+    const { client, take, send, press } = await connectIosKeys(false);
+    press("KeyQ", "a");
+    press("BracketLeft", "Dead");
+    expect(take()).toEqual(["down 14", "up 14", "down 2f", "up 2f"]);
+    // Firefox on Windows reports AltGr as Ctrl and Alt. The simulator's AltGr is Option alone.
+    const ctrlAlt = { ctrlKey: true, altKey: true };
+    send("down", "ControlLeft", "Control", { ctrlKey: true });
+    send("down", "AltRight", "AltGraph", ctrlAlt, true);
+    press("Digit0", "@", ctrlAlt, true);
+    send("up", "AltRight", "AltGraph", { ctrlKey: true });
+    send("up", "ControlLeft", "Control");
+    expect(take()).toEqual(["down e0", "down e6", "up e0", "down 27", "up 27", "up e6"]);
+    client.stop();
+  });
+
+  it("releases a key whose keyup came while simulator input was closed", async () => {
+    const { client, take, send, setInputUnavailable } = await connectIosKeys(true);
+    send("down", "ShiftLeft", "Shift", { shiftKey: true });
+    send("down", "KeyA", "A", { shiftKey: true });
+    expect(take()).toEqual(["down e1", "down 4"]);
+    setInputUnavailable(true);
+    send("up", "KeyA", "A", { shiftKey: true });
+    send("up", "ShiftLeft", "Shift");
+    setInputUnavailable(false);
+    expect(take()).toEqual(["up 4", "up e1"]);
+    client.stop();
+  });
 });
 
 describe("iOS keypad protocol", () => {
@@ -515,6 +692,40 @@ describe("shared device stream readiness and recovery", () => {
     client.stop();
   });
 
+  it("bounds the restarted AVCC feed by the first-frame window when Duo panels are cleared", async () => {
+    const { client, events, fetch, sockets, videoBodies, decodedFrame } = recoveryFixture(
+      "ios",
+      false,
+    );
+    client.start();
+    await vi.advanceTimersByTimeAsync(0);
+    videoBodies[0]!.enqueue(
+      new Uint8Array([...envelope(1, [1, 0x64, 0, 0x1f]), ...envelope(2, [2])]),
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    sockets[0]!.onmessage?.({
+      data: new Uint8Array([
+        0x82,
+        ...new TextEncoder().encode(
+          '{"width":400,"height":800,"orientation":"portrait","supportsHingeAngle":true}',
+        ),
+      ]).buffer,
+    });
+    decodedFrame();
+    expect(events.onStatus).toHaveBeenLastCalledWith("streaming", undefined);
+    const panel = { present: vi.fn(() => true) };
+    client.setDuoPanels({ cover: panel, inner: panel } as unknown as Parameters<
+      typeof client.setDuoPanels
+    >[0]);
+    await vi.advanceTimersByTimeAsync(0);
+    // The restarted feed's response headers never arrive.
+    fetch.mockImplementation(() => new Promise<Response>(() => {}));
+    client.setDuoPanels(null);
+    expect(events.onStatus).toHaveBeenLastCalledWith("connecting", undefined);
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(events.onStatus).toHaveBeenLastCalledWith("error", expect.any(String));
+  });
+
   it("does not repaint a delayed JPEG seed over newer decoded video", async () => {
     const { client, videoBodies, drawImage, decodedFrame } = recoveryFixture("ios", false);
     let resolveBitmap!: (bitmap: ImageBitmap) => void;
@@ -599,14 +810,19 @@ describe("shared device stream readiness and recovery", () => {
   });
 });
 
-describe("Android WebRTC device streams", () => {
+describe("WebRTC device streams", () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
   });
 
-  function setup() {
+  function setup(
+    platform: "ios" | "android" = "android",
+    stream: unknown = { transport: "webrtc" },
+  ) {
     vi.useFakeTimers();
+    // The iOS cases model an Android WebView on a plain-http origin: no WebCodecs.
+    expect("VideoDecoder" in globalThis).toBe(false);
     const sockets: Socket[] = [];
     class Socket {
       static OPEN = 1;
@@ -657,7 +873,9 @@ describe("Android WebRTC device streams", () => {
       addTransceiver = vi.fn(() => ({ setCodecPreferences: vi.fn() }));
       addEventListener = vi.fn();
       removeEventListener = vi.fn();
-      constructor() {
+      readonly config: unknown;
+      constructor(config: unknown) {
+        this.config = config;
         peers.push(this);
       }
     }
@@ -668,7 +886,7 @@ describe("Android WebRTC device streams", () => {
     const fetch = vi.fn((url: string, _init?: RequestInit) =>
       Promise.resolve(
         url.includes("/api?")
-          ? Response.json({ serial: "emulator-5554", stream: { transport: "webrtc" } })
+          ? Response.json({ serial: "emulator-5554", stream })
           : Response.json({ type: "answer", sdp: "answer-sdp" }),
       ),
     );
@@ -678,12 +896,13 @@ describe("Android WebRTC device streams", () => {
       onScreen: vi.fn(),
       onUnauthorized: vi.fn(),
       onMjpegFallback: vi.fn(),
+      onCanvasVideo: vi.fn(),
       onInputConnected: vi.fn(),
     };
     const present = vi.fn(() => true);
     const client = createDeviceStreamClient(
       {
-        platform: "android",
+        platform,
         deviceId: "session-1",
         access: {
           httpBase: "https://test/api/device-hub",
@@ -695,8 +914,13 @@ describe("Android WebRTC device streams", () => {
       { present },
       events,
     );
-    return { client, events, fetch, peers, videos, sockets, present };
+    const image = new MjpegImage();
+    client.setMjpegImage(image as unknown as HTMLImageElement);
+    return { client, events, fetch, peers, videos, sockets, present, image };
   }
+
+  const serveSim = "https://test/api/device-hub/vendor/serve-sim";
+  const mjpegUrl = `${serveSim}/helper/session-1/stream.mjpeg?hostId=eas`;
 
   it("streams over WebRTC when serve-emu advertises it, with input that reconnects on its own", async () => {
     const { client, events, fetch, peers, videos, sockets, present } = setup();
@@ -730,4 +954,217 @@ describe("Android WebRTC device streams", () => {
     expect(events.onStatus).not.toHaveBeenCalled();
     client.stop();
   });
+
+  it("streams an iOS simulator over WebRTC instead of MJPEG when WebCodecs is missing", async () => {
+    // Tempo's own device hub reports "http" and still answers WebRTC offers.
+    const iceServers = [{ urls: "turn:turn.test:3478", username: "u", credential: "c" }];
+    const { client, events, fetch, peers, videos, present, image } = setup("ios", {
+      transport: "http",
+      h264Fps: 60,
+      iceServers,
+      iceTransportPolicy: "relay",
+    });
+    client.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+      // The input socket primes serve-sim's capture with one aborted MJPEG request.
+      mjpegUrl,
+      `${serveSim}/api?device=session-1&hostId=eas`,
+      `${serveSim}/helper/session-1/webrtc/offer?hostId=eas`,
+    ]);
+    expect(peers[0]?.config).toEqual({ iceServers, iceTransportPolicy: "relay" });
+    peers[0]?.ontrack?.({ streams: [{}], track: {} });
+    videos[0]?.callback?.();
+    expect(present).toHaveBeenCalledWith(videos[0], 400, 800);
+    expect(events.onStatus).toHaveBeenLastCalledWith("streaming", undefined);
+    expect(events.onMjpegFallback).not.toHaveBeenCalled();
+    expect(image.src).toBe("");
+    client.stop();
+  });
+
+  it("drops to MJPEG at once when serve-sim refuses the iOS WebRTC offer", async () => {
+    const { client, events, fetch, peers, image } = setup("ios", null);
+    fetch.mockImplementation((url: string) =>
+      Promise.resolve(
+        url.includes("/webrtc/offer")
+          ? new Response(null, { status: 404 })
+          : Response.json({ serial: "sim" }),
+      ),
+    );
+    client.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(peers).toHaveLength(1);
+    expect(peers[0]?.close).toHaveBeenCalled();
+    expect(events.onMjpegFallback).toHaveBeenCalledWith(mjpegUrl);
+    expect(image.src).toBe(mjpegUrl);
+    client.stop();
+  });
+
+  it("falls back to MJPEG once when an iOS WebRTC attempt shows no video", async () => {
+    const stream = { transport: "http" };
+    const { client, events, peers, image } = setup("ios", stream);
+    const imageReady = () => {
+      image.naturalWidth = 400;
+      image.naturalHeight = 800;
+      image.dispatchEvent(new Event("load"));
+    };
+    client.start();
+    await vi.advanceTimersByTimeAsync(0);
+    peers[0]!.connectionState = "failed";
+    peers[0]!.onconnectionstatechange?.();
+    await vi.advanceTimersByTimeAsync(7_000);
+    expect(events.onMjpegFallback).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(events.onMjpegFallback).toHaveBeenCalledWith(mjpegUrl);
+    expect(image.src).toBe(mjpegUrl);
+    expect(peers.every((peer) => peer.close.mock.calls.length > 0)).toBe(true);
+    imageReady();
+    expect(events.onStatus).toHaveBeenLastCalledWith("streaming", undefined);
+    const attempts = peers.length;
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(peers).toHaveLength(attempts);
+    expect(events.onStatus).not.toHaveBeenCalledWith("error", expect.anything());
+
+    // A refused MJPEG image switches to WebRTC, which then fails instead of bouncing back.
+    stream.transport = "webrtc";
+    image.dispatchEvent(new Event("error"));
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(peers).toHaveLength(attempts + 1);
+    expect(events.onMjpegFallback).toHaveBeenCalledOnce();
+    expect(events.onStatus).toHaveBeenLastCalledWith("error", expect.any(String));
+    client.stop();
+  });
+
+  it("keeps an iOS host that reports WebRTC on WebRTC for the full first-frame window", async () => {
+    const { client, events, peers } = setup("ios");
+    client.start();
+    await vi.advanceTimersByTimeAsync(0);
+    peers[0]!.connectionState = "failed";
+    peers[0]!.onconnectionstatechange?.();
+    await vi.advanceTimersByTimeAsync(14_000);
+    expect(peers.length).toBeGreaterThan(1);
+    expect(events.onStatus).not.toHaveBeenCalledWith("error", expect.anything());
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(events.onMjpegFallback).not.toHaveBeenCalled();
+    expect(events.onStatus).toHaveBeenLastCalledWith("error", expect.any(String));
+    client.stop();
+  });
+
+  it("gives WebRTC and then MJPEG a full window each after the probe times out", async () => {
+    const { client, events, fetch, peers, image } = setup("ios");
+    fetch.mockImplementation((url: string, init?: RequestInit) =>
+      url.includes("/api?")
+        ? new Promise<Response>((_resolve, reject) =>
+            init?.signal?.addEventListener("abort", () =>
+              reject(new DOMException("aborted", "AbortError")),
+            ),
+          )
+        : Promise.resolve(Response.json({ type: "answer", sdp: "answer-sdp" })),
+    );
+    client.start();
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(peers).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(7_000);
+    expect(events.onMjpegFallback).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(events.onMjpegFallback).toHaveBeenCalledWith(mjpegUrl);
+    await vi.advanceTimersByTimeAsync(14_000);
+    expect(events.onStatus).not.toHaveBeenCalledWith("error", expect.anything());
+    image.naturalWidth = 400;
+    image.naturalHeight = 800;
+    image.dispatchEvent(new Event("load"));
+    expect(events.onStatus).toHaveBeenLastCalledWith("streaming", undefined);
+    client.stop();
+  });
+
+  it("shows the WebRTC canvas again when a restart follows an MJPEG fallback", async () => {
+    const { client, events, peers, videos, present } = setup("ios", { transport: "http" });
+    client.start();
+    await vi.advanceTimersByTimeAsync(0);
+    peers[0]!.connectionState = "failed";
+    peers[0]!.onconnectionstatechange?.();
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(events.onMjpegFallback).toHaveBeenCalledWith(mjpegUrl);
+    client.stop();
+    events.onCanvasVideo.mockClear();
+    client.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(events.onCanvasVideo).toHaveBeenCalledOnce();
+    const video = videos.at(-1)!;
+    peers.at(-1)!.ontrack?.({ streams: [{}], track: {} });
+    video.callback?.();
+    expect(present).toHaveBeenLastCalledWith(video, 400, 800);
+    expect(events.onStatus).toHaveBeenLastCalledWith("streaming", undefined);
+    client.stop();
+  });
+
+  it.each(["http", "webrtc"])(
+    "restarts the iOS WebRTC feed when Duo panels are cleared without WebCodecs (%s host)",
+    async (transport) => {
+      const { client, events, fetch, sockets, peers, videos, present } = setup("ios", {
+        transport,
+      });
+      client.start();
+      await vi.advanceTimersByTimeAsync(0);
+      // A screen config (tag 0x82) with a hinge lets the viewer enter Duo.
+      const sendScreen = (supportsPhysicalOrientation: boolean) => {
+        const config = new TextEncoder().encode(
+          JSON.stringify({
+            width: 400,
+            height: 800,
+            orientation: "portrait",
+            supportsHingeAngle: true,
+            supportsPhysicalOrientation,
+          }),
+        );
+        const message = new Uint8Array(1 + config.length);
+        message[0] = 0x82;
+        message.set(config, 1);
+        sockets[0]!.onmessage?.({ data: message.buffer } as unknown as { data: string });
+      };
+      sendScreen(false);
+      const panel = { present: vi.fn(() => true) };
+      const panels = { cover: panel, inner: panel } as unknown as Parameters<
+        typeof client.setDuoPanels
+      >[0];
+      client.setDuoPanels(panels);
+      const mainOffer = `${serveSim}/helper/session-1/webrtc/offer?hostId=eas`;
+      const offers = () => fetch.mock.calls.filter(([url]) => url === mainOffer).length;
+      const before = offers();
+      client.setDuoPanels(null);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(offers()).toBe(before + 1);
+      present.mockClear();
+      peers.at(-1)!.ontrack?.({ streams: [{}], track: {} });
+      videos.at(-1)!.callback?.();
+      expect(present).toHaveBeenCalledWith(videos.at(-1), 400, 800);
+
+      // Panels installed again while the restart probes /api keep the main feed closed.
+      client.setDuoPanels(panels);
+      client.setDuoPanels(null);
+      client.setDuoPanels(panels);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(offers()).toBe(before + 1);
+
+      // Panels installed again before the restarted feed's first frame keep the Duo feed streaming.
+      client.setDuoPanels(null);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(offers()).toBe(before + 2);
+      sendScreen(true);
+      client.setDuoPanels(panels);
+      await vi.advanceTimersByTimeAsync(0);
+      peers.at(-1)!.ontrack?.({ streams: [{}], track: {} });
+      for (let i = 0; i < 4; i++) {
+        present.mockClear();
+        videos.at(-1)!.callback?.();
+        expect(present).toHaveBeenCalledWith(videos.at(-1), 400, 800);
+        await vi.advanceTimersByTimeAsync(5_000);
+      }
+      expect(events.onMjpegFallback).not.toHaveBeenCalled();
+      expect(events.onStatus).not.toHaveBeenCalledWith("error", expect.anything());
+      // Duo's frames are the viewer's frames, so the status does not stay connecting.
+      expect(events.onStatus).toHaveBeenLastCalledWith("streaming", undefined);
+      client.stop();
+    },
+  );
 });
