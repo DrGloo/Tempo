@@ -14,8 +14,11 @@ import {
 
 // These cases read the head once or at one moment, so the no-checks notice never comes due.
 const evaluatePullRequestWatch = (
-  ...args: Parameters<typeof evaluate> extends [...infer Head, number] ? Head : never
-) => evaluate(...args, 0);
+  watch: ThreadPullRequestWatch,
+  detail: Parameters<typeof evaluate>[1],
+  remarks: Parameters<typeof evaluate>[2],
+  scope?: Parameters<typeof evaluate>[4],
+) => evaluate(watch, detail, remarks, 0, scope);
 
 const STARTED = "2026-10-02T12:00:00.000Z";
 
@@ -291,7 +294,10 @@ describe("evaluatePullRequestWatch", () => {
         detail({ checks: [check("lint", "success"), check("gated", "failure")] }),
         noRemarks,
       ).changes,
-      [{ kind: "checks-failed", failed: [check("gated", "failure")] }],
+      [
+        { kind: "checks-failed", failed: [check("gated", "failure")] },
+        { kind: "checks-finished", passed: 1, failing: [check("gated", "failure")] },
+      ],
     );
   });
 
@@ -317,6 +323,38 @@ describe("evaluatePullRequestWatch", () => {
     assert.isTrue(baseline.next.conflicting);
     assert.equal(baseline.next.wakes, 1);
     assert.deepEqual(evaluatePullRequestWatch(baseline.next, green, comments).changes, []);
+  });
+
+  it("reports top-level remarks while inline ones are unreadable, then the inline ones it held back", () => {
+    const green = detail({ checks: [check("test", "success")] });
+    const topLevel = (createdAt: string): PullRequestComment => ({
+      ...remark("reviewer", createdAt),
+      kind: "issue-comment",
+      path: null,
+    });
+    const first = topLevel("2026-10-02T12:01:00Z");
+    const inline = remark("reviewer", "2026-10-02T12:02:00Z");
+    const second = topLevel("2026-10-02T12:03:00Z");
+    const told = (report: ReturnType<typeof evaluatePullRequestWatch>) =>
+      report.changes.flatMap((change) => (change.kind === "remarks" ? change.remarks : []));
+
+    const blind = evaluatePullRequestWatch(watch(), green, [first, inline], "top-level");
+    assert.deepEqual(told(blind), [first]);
+    assert.equal(blind.next.remarksThrough, STARTED);
+    assert.deepEqual(
+      told(evaluatePullRequestWatch(blind.next, green, [first, second], "top-level")),
+      [second],
+    );
+
+    const full = evaluatePullRequestWatch(blind.next, green, [first, inline, second]);
+    assert.deepEqual(told(full), [inline, second]);
+    assert.equal(full.next.remarksThrough, second.createdAt);
+    assert.isUndefined(full.next.topLevelRemarkCursor);
+    assert.deepEqual(told(evaluatePullRequestWatch(full.next, green, [first, inline, second])), []);
+    assert.deepEqual(
+      told(evaluatePullRequestWatch(full.next, green, [first, second], "top-level")),
+      [],
+    );
   });
 
   it("reports a failure once the head SHA appears after a baseline without one", () => {
@@ -763,6 +801,31 @@ describe("evaluatePullRequestWatch", () => {
     },
   );
 
+  // regression: #46387 a failure first seen after every check finished never said CI was done
+  it.each([true, false])(
+    "says the checks finished when a failure is first seen with nothing running (required: %s)",
+    (required) => {
+      const gated = (name: string, status: PullRequestCheck["status"]) => ({
+        ...check(name, status),
+        required,
+      });
+      const macos = gated("macos", "failure");
+      const running = evaluatePullRequestWatch(
+        watch(),
+        detail({ checks: [gated("macos", "pending"), gated("windows", "pending")] }),
+        noRemarks,
+      );
+      assert.deepEqual(running.changes, []);
+
+      const done = detail({ checks: [macos, gated("windows", "success")] });
+      const finished = evaluatePullRequestWatch(running.next, done, noRemarks);
+      assert.deepEqual(finished.changes, [
+        { kind: "checks-failed", failed: [macos] },
+        { kind: "checks-finished", passed: 1, failing: [macos] },
+      ]);
+    },
+  );
+
   it("says the checks finished only once every check has, a maintainer's approval included", () => {
     const required = (name: string, status: PullRequestCheck["status"]) => ({
       ...check(name, status),
@@ -853,19 +916,44 @@ describe("evaluatePullRequestWatch", () => {
     const pushed = detail({ ...recovered, headSha: "bbbbbbbbbb" });
     assert.deepEqual(evaluatePullRequestWatch(rerun.next, pushed, noRemarks).changes, [
       { kind: "checks-failed", failed: [labels] },
+      { kind: "checks-finished", passed: 1, failing: [labels] },
     ]);
   });
 
-  // regression: #16208 PR watches burned GitHub's rate limit and gave up
-  it("does not report passed again for a new passed check where none is required", () => {
+  // A check that started and finished between reads left the agent waiting on a watch that never woke.
+  it("reports passed once more for a check that shows up already passed where none is required", () => {
     const first = evaluatePullRequestWatch(
       watch(),
       detail({ checks: [check("test", "success")] }),
       noRemarks,
     );
     assert.deepEqual(first.changes, [{ kind: "checks-passed", count: 1, required: false }]);
-    const both = detail({ checks: [check("test", "success"), check("lint", "success")] });
-    assert.deepEqual(evaluatePullRequestWatch(first.next, both, noRemarks).changes, []);
+    const both = detail({ checks: [check("test", "success"), check("e2e", "success")] });
+    const second = evaluatePullRequestWatch(first.next, both, noRemarks);
+    assert.deepEqual(second.changes, [{ kind: "checks-passed", count: 2, required: false }]);
+    // regression: #16208 a check list that varies between reads must not wake again and again
+    const flipped = evaluatePullRequestWatch(
+      second.next,
+      detail({ checks: [check("test", "success")] }),
+      noRemarks,
+    );
+    assert.deepEqual(flipped.changes, []);
+    assert.deepEqual(evaluatePullRequestWatch(flipped.next, both, noRemarks).changes, []);
+
+    // Advisory names told earlier do not hide a check that later turns required.
+    const required = (name: string) => ({ ...check(name, "success"), required: true });
+    const promoted = evaluatePullRequestWatch(
+      second.next,
+      detail({ checks: [required("test"), check("e2e", "success")] }),
+      noRemarks,
+    );
+    assert.deepEqual(promoted.changes, []);
+    const gated = detail({
+      checks: [required("test"), required("e2e"), check("deploy", "pending")],
+    });
+    assert.deepEqual(evaluatePullRequestWatch(promoted.next, gated, noRemarks).changes, [
+      { kind: "checks-passed", count: 2, required: true },
+    ]);
   });
 
   it("does not wake a watch saved before passed checks were recorded", () => {
@@ -1072,8 +1160,8 @@ Review triggered.
     ],
     [
       "code spans and fences",
-      "Replace `<div>` with ``<span>``:\n~~~html\n<p>Done</p>\n~~~\r\nor\r\n```html\r\n<b>Done</b>\r\n```",
-      "Replace `<div>` with ``<span>``: ~~~html <p>Done</p> ~~~ or ```html <b>Done</b> ```",
+      "Replace `<div>` with ``<span>``:\n~~~html\n<p>Done</p>\n~~~\r\nor\r\n```html\r\n<b>Done</b>\r\n    ```\r\n<div>KEEP</div>\r\n   ```\r\n<i>after</i>",
+      "Replace `<div>` with ``<span>``: ~~~html <p>Done</p> ~~~ or ```html <b>Done</b> ``` <div>KEEP</div> ``` after",
     ],
     [
       "indented code",

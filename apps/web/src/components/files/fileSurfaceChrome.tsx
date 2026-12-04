@@ -1,4 +1,6 @@
-import type { ReactNode } from "react";
+import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
+
+import { isMacPlatform } from "~/lib/utils";
 
 import { T, useGT } from "gt-react";
 import { Spinner } from "~/components/ui/spinner";
@@ -151,4 +153,36 @@ export function FileSurfaceFailure(props: {
       ) : null}
     </div>
   );
+}
+
+export function isScopedSelectAllEvent(event: {
+  readonly key: string;
+  readonly metaKey: boolean;
+  readonly ctrlKey: boolean;
+  readonly shiftKey: boolean;
+  readonly altKey: boolean;
+  readonly target: EventTarget | null;
+  readonly currentTarget: EventTarget | null;
+}): boolean {
+  const mac = isMacPlatform(navigator.platform);
+  const selectAll =
+    event.key.toLowerCase() === "a" &&
+    (mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey) &&
+    !event.shiftKey &&
+    !event.altKey;
+  if (
+    !selectAll ||
+    !(event.target instanceof Node) ||
+    !(event.currentTarget instanceof Node) ||
+    !event.currentTarget.contains(event.target)
+  ) {
+    return false;
+  }
+  return true;
+}
+
+export function selectRenderedContentOnSelectAll(event: ReactKeyboardEvent<HTMLElement>) {
+  if (!isScopedSelectAllEvent(event)) return;
+  event.preventDefault();
+  window.getSelection()?.selectAllChildren(event.currentTarget);
 }

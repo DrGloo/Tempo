@@ -34,7 +34,8 @@ export const fetchEnvironmentBoundedThreadSnapshot = Effect.fn(
       compactTurnItems: "1",
       dedupeBodies: "1",
       compactIds: "1",
-      deferWork: "1",
+      compactItemBodies: "1",
+      deferWork: "2",
     },
   };
   return yield* executeAuthenticatedEnvironmentHttpRequest({

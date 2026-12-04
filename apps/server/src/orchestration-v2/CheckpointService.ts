@@ -17,8 +17,10 @@ import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as Hex from "effect/encoding/Hex";
 import * as FileSystem from "effect/FileSystem";
@@ -37,7 +39,7 @@ import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
 const CHECKPOINT_REFS_PREFIX = "refs/tempo/orchestration-v2/checkpoints";
 const ROOT_CHECKPOINT_SCOPE_NAME = "root";
 // The provider turn waits on the baseline, so a workspace too slow for this starts without one.
-// It bounds only the snapshot: waiting on the lock lets an in-flight capture finish the same ref.
+// It bounds a copy and the snapshot each; waiting on the lock lets a capture finish the same ref.
 const BASELINE_CAPTURE_BUDGET = "5 seconds";
 // Git processes are already capped server-wide; this keeps one thread from taking every slot.
 const REPOSITORY_SCOPE_CONCURRENCY = 6;
@@ -197,6 +199,8 @@ export interface CheckpointServiceV2Shape {
   readonly captureBaseline: (input: {
     readonly scope: OrchestrationV2CheckpointScope;
     readonly ordinalWithinScope: number;
+    /** An earlier checkpoint that still holds this baseline: no run since it has run. */
+    readonly sourceOrdinalWithinScope?: number | undefined;
     /**
      * Also baselines the tracked repositories this thread reaches, a few at a time and all within
      * one budget, so many repositories delay a turn no longer than one. A repository that misses
@@ -229,8 +233,9 @@ export interface CheckpointServiceV2Shape {
   readonly capturesSoFar: (cwd: string) => Effect.Effect<number>;
   /**
    * A tracked repository's checkpoint for a run, with the baseline before it unless that is
-   * already recorded. None when the run left the repository as it found it, which costs one
-   * status and writes nothing: a project can track dozens of repositories a turn never touches.
+   * already recorded. None when the run left the repository as it found it, which costs a status
+   * and, with uncommitted work in it, a copied ref instead of a capture: a project can track
+   * dozens of repositories a turn never touches.
    */
   readonly captureRepository: (input: {
     readonly scope: OrchestrationV2CheckpointScope;
@@ -251,16 +256,12 @@ export interface CheckpointServiceV2Shape {
   /**
    * Restores a thread's folders together. Every snapshot is checked before a folder changes and
    * each folder is snapshotted first, so a restore that fails puts back the ones already
-   * restored: a rewind changes all of them or none.
+   * restored: a rewind changes all of them or none. `whileRestored` runs once every folder is
+   * restored, and its failure puts them back too.
    */
-  readonly restore: (input: {
-    readonly targets: ReadonlyArray<{
-      readonly scope: Pick<OrchestrationV2CheckpointScope, "id" | "cwd">;
-      readonly checkpoint: Pick<OrchestrationV2Checkpoint, "ordinalWithinScope" | "ref" | "status">;
-    }>;
-    /** Every folder of the thread with checkpoints of its own; a restore leaves the others' alone. */
-    readonly scopes: ReadonlyArray<Pick<OrchestrationV2CheckpointScope, "id" | "cwd">>;
-  }) => Effect.Effect<void, CheckpointServiceV2Error>;
+  readonly restore: <A, E>(
+    input: CheckpointRestoreInput<A, E>,
+  ) => Effect.Effect<A, CheckpointServiceV2Error | E>;
   readonly deleteStaleRefs: (input: {
     readonly scope: OrchestrationV2CheckpointScope;
     readonly checkpoints: ReadonlyArray<OrchestrationV2Checkpoint>;
@@ -277,6 +278,16 @@ export interface CheckpointServiceV2Shape {
     readonly thread: Pick<OrchestrationV2AppThread, "projectId" | "worktreePath">;
     readonly ordinals: ReadonlyArray<number>;
   }) => Effect.Effect<void>;
+}
+
+interface CheckpointRestoreInput<A, E> {
+  readonly targets: ReadonlyArray<{
+    readonly scope: Pick<OrchestrationV2CheckpointScope, "id" | "cwd">;
+    readonly checkpoint: Pick<OrchestrationV2Checkpoint, "ordinalWithinScope" | "ref" | "status">;
+  }>;
+  /** Every folder of the thread with checkpoints of its own; a restore leaves the others' alone. */
+  readonly scopes: ReadonlyArray<Pick<OrchestrationV2CheckpointScope, "id" | "cwd">>;
+  readonly whileRestored: Effect.Effect<A, E>;
 }
 
 export class CheckpointServiceV2 extends Context.Service<
@@ -393,6 +404,7 @@ export const layer: Layer.Layer<
     const checkpointRefFor = (input: Parameters<typeof checkpointRefForScopeOrdinal>[0]) =>
       checkpointRefForScopeOrdinal(input).pipe(Effect.provideService(Digest.Digest, crypto));
     const idAllocator = yield* IdAllocator.IdAllocatorV2;
+    const backgroundScope = yield* Effect.scope;
     const workspaceLocks = yield* KeyedLock.make<string>();
     const withWorkspaceLock = <A, E, R>(cwd: string, effect: Effect.Effect<A, E, R>) =>
       workspaceLocks.withLock(cwd, effect);
@@ -417,33 +429,32 @@ export const layer: Layer.Layer<
       return yield* withWorkspaceLock(cwd, effect(capturesBeforeLock ?? capturesSoFar(cwd)));
     });
     // Both callers hold the workspace lock; post-turn captures always probe for recovery.
+    const trackCapture = <A>(
+      cwd: string,
+      capture: Effect.Effect<A, CheckpointStoreError>,
+      baseline: boolean,
+    ) => {
+      const bounded: Effect.Effect<A, CheckpointStoreError | Cause.TimeoutError> = baseline
+        ? capture.pipe(Effect.timeout(BASELINE_CAPTURE_BUDGET))
+        : capture;
+      return bounded.pipe(
+        Effect.tap(() =>
+          Effect.andThen(Cache.invalidate(captureTimeouts, cwd), noteCapture(cwd, false)),
+        ),
+        Effect.tapError((error) =>
+          error._tag === "VcsProcessTimeoutError" || error._tag === "TimeoutError"
+            ? Effect.gen(function* () {
+                const previous = yield* Cache.get(captureTimeouts, cwd);
+                yield* Cache.set(captureTimeouts, cwd, previous + 1);
+                yield* noteCapture(cwd, !baseline);
+              })
+            : Effect.andThen(Cache.invalidate(captureTimeouts, cwd), noteCapture(cwd, false)),
+        ),
+      );
+    };
     const captureWorkspaceCheckpoint = Effect.fn("CheckpointService.captureWorkspaceCheckpoint")(
       function* (input: CheckpointStore.CaptureCheckpointInput, baseline = false) {
-        const capture = checkpointStore.captureCheckpoint(input);
-        const bounded: Effect.Effect<
-          CheckpointStore.CheckpointRange | null,
-          CheckpointStoreError | Cause.TimeoutError
-        > = baseline ? capture.pipe(Effect.timeout(BASELINE_CAPTURE_BUDGET)) : capture;
-        return yield* bounded.pipe(
-          Effect.tap(() =>
-            Effect.andThen(
-              Cache.invalidate(captureTimeouts, input.cwd),
-              noteCapture(input.cwd, false),
-            ),
-          ),
-          Effect.tapError((error) =>
-            error._tag === "VcsProcessTimeoutError" || error._tag === "TimeoutError"
-              ? Effect.gen(function* () {
-                  const previous = yield* Cache.get(captureTimeouts, input.cwd);
-                  yield* Cache.set(captureTimeouts, input.cwd, previous + 1);
-                  yield* noteCapture(input.cwd, !baseline);
-                })
-              : Effect.andThen(
-                  Cache.invalidate(captureTimeouts, input.cwd),
-                  noteCapture(input.cwd, false),
-                ),
-          ),
-        );
+        return yield* trackCapture(input.cwd, checkpointStore.captureCheckpoint(input), baseline);
       },
     );
 
@@ -473,6 +484,19 @@ export const layer: Layer.Layer<
         readonly seenAt: number;
       }
     >();
+    // Baselines a turn has queued but not finished. A post-turn capture waits for its own, or a
+    // queued one would lose the race for the workspace lock and leave the scope without a baseline.
+    const pendingBaselines = new Map<
+      CheckpointScopeId,
+      { readonly ordinal: number; readonly done: Deferred.Deferred<void> }
+    >();
+    const settleBaseline = (scopeId: CheckpointScopeId, done: Deferred.Deferred<void>) =>
+      Effect.andThen(
+        Deferred.succeed(done, undefined),
+        Effect.sync(() => {
+          if (pendingBaselines.get(scopeId)?.done === done) pendingBaselines.delete(scopeId);
+        }),
+      );
     const noteRepositoryState = Effect.fnUntraced(function* (
       scopeId: CheckpointScopeId,
       state: { readonly ordinal: number; readonly cleanHead: string | null },
@@ -481,9 +505,23 @@ export const layer: Layer.Layer<
       repositoryStates.set(scopeId, { ...state, seenAt });
     });
 
-    const captureScopeBaseline = (input: {
+    const skipBaselineAfterRepeatedTimeouts = Effect.fnUntraced(function* (input: {
       readonly scope: OrchestrationV2CheckpointScope;
       readonly ordinalWithinScope: number;
+    }) {
+      const timeouts = yield* Cache.getOption(captureTimeouts, input.scope.cwd);
+      if (Option.isNone(timeouts) || timeouts.value < 2) return false;
+      yield* Effect.logWarning(
+        "orchestration V2 checkpoint baseline skipped after repeated capture timeouts",
+        { scopeId: input.scope.id, ordinalWithinScope: input.ordinalWithinScope },
+      );
+      return true;
+    });
+
+    const captureScopeBaselineLocked = (input: {
+      readonly scope: OrchestrationV2CheckpointScope;
+      readonly ordinalWithinScope: number;
+      readonly sourceOrdinalWithinScope?: number | undefined;
       readonly excludePaths: ReadonlyArray<string> | undefined;
     }) =>
       withWorkspaceLock(
@@ -504,12 +542,45 @@ export const layer: Layer.Layer<
           if (exists) {
             return;
           }
+          const copied =
+            input.sourceOrdinalWithinScope !== undefined &&
+            (yield* checkpointStore
+              .copyCheckpointRef({
+                cwd: input.scope.cwd,
+                fromCheckpointRef: yield* checkpointRefFor({
+                  scopeId: input.scope.id,
+                  ordinalWithinScope: input.sourceOrdinalWithinScope,
+                }),
+                toCheckpointRef: checkpointRef,
+              })
+              .pipe(
+                Effect.timeout(BASELINE_CAPTURE_BUDGET),
+                Effect.orElseSucceed(() => false),
+              ));
+          if (copied) return;
 
-          const timeouts = yield* Cache.getOption(captureTimeouts, input.scope.cwd);
-          if (Option.isSome(timeouts) && timeouts.value >= 2) {
-            return yield* Effect.logWarning(
-              "orchestration V2 checkpoint baseline skipped after repeated capture timeouts",
-              { scopeId: input.scope.id, ordinalWithinScope: input.ordinalWithinScope },
+          if (yield* skipBaselineAfterRepeatedTimeouts(input)) return;
+
+          // A clean folder's snapshot is HEAD's tree, written without staging the workspace.
+          // Only at a repository's top without submodules: those need refs of their own.
+          const { cwd } = input.scope;
+          const cleanHead =
+            (yield* fileSystem
+              .exists(path.join(cwd, ".git"))
+              .pipe(Effect.orElseSucceed(() => false))) &&
+            !(yield* fileSystem
+              .exists(path.join(cwd, ".gitmodules"))
+              .pipe(Effect.orElseSucceed(() => true)))
+              ? yield* checkpointStore.resolveCleanHead(cwd).pipe(
+                  Effect.timeout(BASELINE_CAPTURE_BUDGET),
+                  Effect.orElseSucceed(() => null),
+                )
+              : null;
+          if (cleanHead !== null) {
+            return yield* trackCapture(
+              cwd,
+              checkpointStore.captureHeadCheckpoint({ cwd, checkpointRef, head: cleanHead }),
+              true,
             );
           }
 
@@ -536,6 +607,20 @@ export const layer: Layer.Layer<
             }),
         ),
       );
+
+    // With no ref to copy, the skip needs no lock: waiting on another thread's capture only to
+    // learn it would hold this turn start for that capture's whole timeout.
+    const captureScopeBaseline = Effect.fnUntraced(function* (
+      input: Parameters<typeof captureScopeBaselineLocked>[0],
+    ) {
+      if (
+        input.sourceOrdinalWithinScope === undefined &&
+        (yield* skipBaselineAfterRepeatedTimeouts(input))
+      ) {
+        return;
+      }
+      return yield* captureScopeBaselineLocked(input);
+    });
 
     // A clean repository is only noted, which costs one status. One with uncommitted work is
     // snapshotted now, before the turn can change it.
@@ -845,7 +930,7 @@ export const layer: Layer.Layer<
       );
 
     const restore: CheckpointServiceV2Shape["restore"] = Effect.fn("CheckpointService.restore")(
-      function* (input) {
+      function* <A, E>(input: CheckpointRestoreInput<A, E>) {
         type Target = (typeof input.targets)[number];
         const failed = (target: Target, cause: unknown) =>
           isCheckpointRestoreError(cause)
@@ -857,7 +942,7 @@ export const layer: Layer.Layer<
                 }),
                 (checkpointId) =>
                   new CheckpointRestoreError({ scopeId: target.scope.id, checkpointId, cause }),
-              );
+              ).pipe(Effect.orDie);
         for (const target of input.targets) {
           if (target.checkpoint.status !== "ready") {
             return yield* Effect.flip(
@@ -873,7 +958,7 @@ export const layer: Layer.Layer<
         const snapshots: Array<Omit<CheckpointStore.RestoreCheckpointInput, "fallbackToHead">> = [];
         // A snapshot that could not be put back is the only copy of the folder's pre-rewind state.
         const unrecovered = new Set<string>();
-        yield* Effect.forEach(
+        return yield* Effect.forEach(
           input.targets,
           (target) =>
             withWorkspaceLock(
@@ -911,6 +996,7 @@ export const layer: Layer.Layer<
             ).pipe(Effect.catch((cause) => Effect.flip(failed(target, cause)))),
           { discard: true },
         ).pipe(
+          Effect.andThen(input.whileRestored),
           Effect.onError(() =>
             Effect.forEach(
               snapshots.toReversed(),
@@ -1004,9 +1090,21 @@ export const layer: Layer.Layer<
         readonly ordinalWithinScope: number;
         readonly nested: NestedScopePaths;
       }) {
-        const captured = yield* Effect.forEach(
-          input.scopes,
-          (scope) =>
+        // Snapshots still running when the turn stops waiting finish on their own: interrupted,
+        // a dirty repository would end the turn with no baseline and read as changed.
+        const pending = yield* Effect.forEach(input.scopes, (scope) =>
+          Deferred.make<void>().pipe(
+            Effect.tap((done) =>
+              Effect.sync(() =>
+                pendingBaselines.set(scope.id, { ordinal: input.ordinalWithinScope, done }),
+              ),
+            ),
+            Effect.map((done) => ({ scope, done })),
+          ),
+        );
+        const baselines = yield* Effect.forEach(
+          pending,
+          ({ scope, done }) =>
             noteRepositoryBaseline({
               scope,
               ordinalWithinScope: input.ordinalWithinScope,
@@ -1018,12 +1116,23 @@ export const layer: Layer.Layer<
                   cause,
                 }),
               ),
+              Effect.ensuring(settleBaseline(scope.id, done)),
             ),
           { concurrency: REPOSITORY_SCOPE_CONCURRENCY, discard: true },
-        ).pipe(Effect.timeoutOption(BASELINE_CAPTURE_BUDGET));
+        ).pipe(
+          Effect.ensuring(
+            Effect.forEach(pending, ({ scope, done }) => settleBaseline(scope.id, done), {
+              discard: true,
+            }),
+          ),
+          Effect.forkIn(backgroundScope),
+        );
+        const captured = yield* Fiber.await(baselines).pipe(
+          Effect.timeoutOption(BASELINE_CAPTURE_BUDGET),
+        );
         if (Option.isNone(captured)) {
           yield* Effect.logWarning(
-            "orchestration V2 repository baselines ran out of time; the rest start without one",
+            "orchestration V2 repository baselines ran out of time; the rest finish after the turn starts",
             { scopeCount: input.scopes.length },
           );
         }
@@ -1035,6 +1144,8 @@ export const layer: Layer.Layer<
     )(function* (input) {
       const { cwd, id } = input.scope;
       const baselineOrdinal = input.ordinalWithinScope - 1;
+      const pendingBaseline = pendingBaselines.get(id);
+      if (pendingBaseline?.ordinal === baselineOrdinal) yield* Deferred.await(pendingBaseline.done);
       const capturesBeforeLock = capturesSoFar(cwd);
       const start = yield* withWorkspaceLock(
         cwd,
@@ -1051,6 +1162,25 @@ export const layer: Layer.Layer<
             scopeId: id,
             ordinalWithinScope: baselineOrdinal,
           });
+          // Uncommitted work the turn left alone is the baseline's snapshot again, so its ref is
+          // copied instead of every file being staged: most repositories of a turn are untouched.
+          if (
+            cleanHead === null &&
+            cleanAtStart === null &&
+            (yield* checkpointStore
+              .copyCheckpointRefIfUnchanged({
+                cwd,
+                fromCheckpointRef: baselineRef,
+                toCheckpointRef: yield* checkpointRefFor({
+                  scopeId: id,
+                  ordinalWithinScope: input.ordinalWithinScope,
+                }),
+                ...(input.excludePaths === undefined ? {} : { excludePaths: input.excludePaths }),
+              })
+              .pipe(Effect.orElseSucceed(() => false)))
+          ) {
+            return unchanged;
+          }
           const baselineExists = yield* checkpointStore
             .hasCheckpointRef({ cwd, checkpointRef: baselineRef })
             .pipe(Effect.orElseSucceed(() => false));

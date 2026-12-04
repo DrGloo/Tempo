@@ -22,6 +22,7 @@ import { isTerminalFocused } from "../lib/terminalFocus";
 import { isModelPickerOpen } from "../modelPickerVisibility";
 import {
   planNextReopen,
+  issuesSearchForRestore,
   pullRequestsSearchForRestore,
   reopenClosedView,
 } from "../reopenClosedView";
@@ -48,6 +49,7 @@ import {
 } from "../threadRoutes";
 import { toastManager } from "./ui/toast";
 import { readIssueListPreferences } from "./issue/issueListPreferences";
+import { readPullRequestListPreferences } from "./pullRequest/pullRequestListPreferences";
 
 declare module "@tanstack/react-router" {
   interface HistoryState {
@@ -96,6 +98,9 @@ export function ReopenClosedViewShortcut() {
   );
   const previewOpen = useRightPanelStore(
     (state) => selectActiveRightPanel(state.byThreadKey, threadRef) === "preview",
+  );
+  const rightPanelOpen = useRightPanelStore(
+    (state) => selectThreadRightPanelState(state.byThreadKey, threadRef).isOpen,
   );
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const hasHistory = useClosedViewStore((state) => state.entries.length > 0);
@@ -154,17 +159,20 @@ export function ReopenClosedViewShortcut() {
     if (router.history.location !== request.location) return;
 
     let destination;
-    if (globalPullRequests) {
+    if (globalPullRequests || globalIssues) {
       const selected = selectSelectedRightPanelSurface(
         useRightPanelStore.getState().byThreadKey,
         ref,
       );
-      destination = linkOptions({
-        to: "/pull-requests",
-        search: (previous) => pullRequestsSearchForRestore(previous, selected),
-      });
-    } else if (globalIssues) {
-      destination = linkOptions({ to: "/issues", search: readIssueListPreferences() });
+      destination = globalPullRequests
+        ? linkOptions({
+            to: "/pull-requests",
+            search: pullRequestsSearchForRestore(readPullRequestListPreferences(), selected),
+          })
+        : linkOptions({
+            to: "/issues",
+            search: issuesSearchForRestore(readIssueListPreferences(), selected),
+          });
     } else {
       const draftId = thread === null ? drafts.getDraftIdByRef(ref) : null;
       destination =
@@ -229,6 +237,7 @@ export function ReopenClosedViewShortcut() {
           terminalOpen,
           previewFocus: isPreviewFocused(),
           previewOpen,
+          rightPanelOpen,
           editableFocus: isEditableFocused(event.target),
           modelPickerOpen: isModelPickerOpen(),
         },
@@ -246,7 +255,7 @@ export function ReopenClosedViewShortcut() {
       window.removeEventListener("keydown", onKeyDown, true);
       unsubscribe?.();
     };
-  }, [keybindings, previewOpen, terminalOpen]);
+  }, [keybindings, previewOpen, rightPanelOpen, terminalOpen]);
 
   // oxlint-disable-next-line tempo/no-unreasoned-state-sync -- registers forwarded shortcut chords with the desktop preview bridge and clears them on cleanup
   useEffect(() => {

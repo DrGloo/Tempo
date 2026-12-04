@@ -40,9 +40,11 @@ import {
   type ModelSelection,
   type PlanId,
   type ProviderApprovalDecision,
+  mcpServerVariableRecord,
   type ProviderInstanceId,
   type RunId,
   type RuntimeRequestId,
+  ThreadId,
 } from "@drgloo/contracts";
 import type * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
@@ -68,12 +70,14 @@ import * as OpenCode2Client from "./OpenCode2Client.ts";
 import * as OpenCode2Server from "./OpenCode2Server.ts";
 import * as OpenCodeRuntime from "../OpenCodeRuntime.ts";
 import { readableProviderErrorMessage } from "../providerErrorMessage.ts";
+import * as McpProviderSession from "@drgloo/provider-core/server/mcpSession";
 import * as McpProviderSessions from "@drgloo/provider-core/server/McpProviderSessions";
 import { buildRuntimeInstructions } from "@drgloo/provider-core/server/runtimeInstructions";
 import {
   tempoAutoModeFromCapabilities,
   tempoOrchestrationSystemPrompt,
 } from "@drgloo/provider-core/server/orchestrationInstructions";
+import { splitsSurrogatePair } from "@drgloo/shared/assistantCitations";
 import { SKILL_MENTION_PATTERN } from "@drgloo/shared/composerInlineTokens";
 import { HTML_RENDER_TOOL_NAME } from "@drgloo/shared/htmlRender";
 import {
@@ -402,6 +406,8 @@ interface ThreadState {
   mcp:
     | { readonly name: string; readonly directory: string; readonly credential: string }
     | undefined;
+  /** The user's MCP servers OpenCode may hold for this thread, kept until a removal succeeds. */
+  userMcp: Array<{ readonly name: string; readonly directory: string }>;
   instructions: string | undefined;
 }
 
@@ -441,7 +447,8 @@ const rule = (action: string, effect: Rule["effect"]): Rule => ({ action, resour
 const LONGEST_TEMPO_MCP_TOOL_NAME = "tempo_environment_preferences_update";
 const OPENCODE_TOOL_NAME_LIMIT = 64;
 
-/** OpenCode hides tools for names over 64 chars and rejects names over 100; hash long thread IDs. */
+/** OpenCode names tools `<server>_<tool>` and models reject names over 64 chars; a short hashed
+ * server name leaves room for the longest Tempo tool name. */
 export const tempoMcpServerName = Effect.fn("tempoMcpServerName")(function* (threadId: string) {
   const name = `tempo-${threadId.replaceAll(/[^a-zA-Z0-9_-]/g, "_")}`;
   // Bound `server + "_" + longest tool`, not just the server name alone.
@@ -455,14 +462,56 @@ export const tempoMcpServerName = Effect.fn("tempoMcpServerName")(function* (thr
   return `tempo-${Hex.encode(digest).slice(0, 16)}`;
 });
 
-// Last match wins: deny all threads' Tempo servers, then allow only this thread's.
-const mcpRules = (mcpServerName: string | null): ReadonlyArray<Rule> =>
-  mcpServerName === null
+/**
+ * The user's servers are registered per directory like Tempo's own, so each
+ * thread registers its own copies under `tempou-<thread digest>-<name>` (at most
+ * 61 characters, under OpenCode's 64) and its rules allow only those.
+ */
+const userMcpServerPrefix = Effect.fn("userMcpServerPrefix")(function* (threadId: string) {
+  const crypto = yield* Digest.Digest;
+  const digest = yield* crypto
+    .digest(Digest.sha256, new TextEncoder().encode(threadId))
+    .pipe(Effect.orDie);
+  return `tempou-${Hex.encode(digest).slice(0, 8)}`;
+});
+
+/**
+ * The rules that keep Tempo's MCP servers to their own thread, after the mode's:
+ * the last matching rule wins, so every thread's Tempo server is denied and then
+ * this thread's own is allowed again, in every mode. A subagent's session
+ * inherits the thread's.
+ */
+const mcpRules = (
+  mcpServerName: string | null,
+  userMcpServers: ReadonlyArray<string>,
+  staleUserMcpServers: ReadonlyArray<string>,
+): ReadonlyArray<Rule> => [
+  ...(mcpServerName === null
     ? []
     : [
-        { action: "tempo-*", resource: "*", effect: "deny" },
-        { action: `${mcpServerName}_*`, resource: "*", effect: "allow" },
-      ];
+        { action: "tempo-*", resource: "*", effect: "deny" as const },
+        { action: `${mcpServerName}_*`, resource: "*", effect: "allow" as const },
+      ]),
+  // Registrations are shared per directory, so another thread's user servers
+  // are denied even when this thread has none of its own.
+  ...(mcpServerName === null && userMcpServers.length === 0 && staleUserMcpServers.length === 0
+    ? []
+    : [rule("tempou-*", "deny")]),
+  // Only the servers settings give the thread, so one Tempo failed to remove stays denied. Names may
+  // hold "_", so `docs_*` also matches `docs_wiki`'s tools: the longer pattern goes last and wins.
+  ...[
+    ...userMcpServers.map((name) => rule(`${name}_*`, "allow")),
+    ...staleUserMcpServers.map((name) => rule(`${name}_*`, "deny")),
+  ].toSorted((left, right) => left.action.length - right.action.length),
+];
+
+interface UserToolRules {
+  /** Registered names of the thread's MCP servers. */
+  readonly mcpServers: ReadonlyArray<string>;
+  /** Registered names OpenCode may still hold that settings no longer give the thread. */
+  readonly staleMcpServers: ReadonlyArray<string>;
+  readonly disabledSkills: ReadonlyArray<string>;
+}
 
 // Plan asks before shell commands even in Full access: under `* allow` they could write, and
 // Plan's `edit` deny never matches `shell`.
@@ -498,6 +547,7 @@ const sessionRules = (
   grants: ReadonlyArray<Rule>,
   subagentDenies: ReadonlyArray<Rule>,
   mcpServerName: string | null,
+  userTools: UserToolRules,
 ): ReadonlyArray<Rule> => [
   ...modeRules(policy),
   ...grants,
@@ -505,7 +555,13 @@ const sessionRules = (
   ...(policy.interactionMode === "plan" ? [rule("edit", "deny")] : []),
   ...paths,
   ...subagentDenies,
-  ...mcpRules(mcpServerName),
+  ...mcpRules(mcpServerName, userTools.mcpServers, userTools.staleMcpServers),
+  // Skills the user switched off follow every allow, including saved grants.
+  ...userTools.disabledSkills.map((name): Rule => ({
+    action: "skill",
+    resource: name,
+    effect: "deny",
+  })),
 ];
 
 const sameRules = (left: ReadonlyArray<Rule> | undefined, right: ReadonlyArray<Rule>) =>
@@ -780,6 +836,9 @@ const INVENTORY_TIMEOUT = "5 seconds";
 // out another listing while it is broken; those writes skip the agents' rules meanwhile.
 const AGENT_LIST_RETRY_AFTER = Duration.seconds(30);
 const MCP_TOOL_RELOAD_SETTLE = "250 millis";
+const MCP_CONNECT_POLL = "100 millis";
+const mcpStatus = (servers: ReadonlyArray<Mcp.Server>, name: string) =>
+  servers.find((server) => server.name === name)?.status.status;
 const ACTIVE_CHECK_TIMEOUT = "5 seconds";
 // Other failures may still have admitted the prompt.
 const CLEAR_PROMPT_REJECTIONS: ReadonlySet<string> = new Set([
@@ -817,33 +876,7 @@ const promptOf = (turn: OrchestrationV2ProviderTurn) => {
   return nativeId?.startsWith("msg_") === true ? nativeId : undefined;
 };
 
-const boundaryAfter = (
-  turns: ReadonlyArray<OrchestrationV2ProviderTurn>,
-  providerThreadId: OrchestrationV2ProviderThread["id"],
-  kept: OrchestrationV2ProviderTurn | undefined,
-  prompts: ReadonlySet<string>,
-) => {
-  const later = turns
-    .filter(
-      (turn) =>
-        turn.providerThreadId === providerThreadId &&
-        (kept === undefined || turn.ordinal > kept.ordinal),
-    )
-    .toSorted((left, right) => left.ordinal - right.ordinal);
-  if (later.some((turn) => promptOf(turn) === undefined && !isWakeTurn(turn))) {
-    return Effect.fail(
-      new ProviderAdapter.ProviderAdapterProtocolError({
-        driver: OPENCODE_PROVIDER,
-        detail:
-          "This OpenCode conversation has turns from an earlier Tempo version, so it can't be cut there.",
-      }),
-    );
-  }
-  return Effect.succeed(
-    later.map(promptOf).find((messageId) => messageId !== undefined && prompts.has(messageId)) ??
-      null,
-  );
-};
+const COMMAND_CURSOR = "command-cursor:";
 
 const isProviderAdapterError = Schema.is(ProviderAdapter.ProviderAdapterV2Error);
 
@@ -927,6 +960,8 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
   let nativeGoalSupport: boolean | undefined;
   const mcpServerNameFor = (threadId: string) =>
     tempoMcpServerName(threadId).pipe(Effect.provideService(Digest.Digest, crypto));
+  const userMcpPrefixFor = (threadId: string) =>
+    userMcpServerPrefix(threadId).pipe(Effect.provideService(Digest.Digest, crypto));
 
   const borrow = Effect.gen(function* () {
     const lent = yield* Deferred.make<
@@ -1044,6 +1079,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       strandedSteers: new Set(),
       externalPrompts: new Map(),
       mcp: undefined,
+      userMcp: [],
       instructions: undefined,
     });
 
@@ -1089,13 +1125,20 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
     const requestTurn = (sessionId: string) => {
       const state = ownerOf(sessionId);
       if (state === undefined) return undefined;
-      const background = callsAbove(sessionId).findLast((call) => call.background);
+      const calls = callsAbove(sessionId);
+      const background = calls.findLast((call) => call.background);
       if (background !== undefined) {
-        return isOrchestrationV2WorkActive(background.status)
-          ? { state, turn: background.turn }
-          : undefined;
+        if (isOrchestrationV2WorkActive(background.status)) {
+          return { state, turn: background.turn, detached: false };
+        }
+        // A finished background subagent can start turns of its own (a shell's end note), even
+        // one whose start a stream gap hid. No run owns them, so its requests go to the root
+        // thread outside any run.
+        return { state, turn: calls.at(-1)!.turn, detached: true };
       }
-      return state.active === undefined ? undefined : { state, turn: state.active };
+      return state.active === undefined
+        ? undefined
+        : { state, turn: state.active, detached: false };
     };
 
     const shellInfo = new Map<string, Shell.Info>();
@@ -1226,6 +1269,14 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
         session = { ...session, status, lastError, updatedAt: yield* DateTime.now };
         yield* emit({ type: "provider_session.updated", driver, providerSession: session });
       });
+
+    const setStartupPhase = Effect.fnUntraced(function* (phase: string | undefined) {
+      if (session.startupPhase === phase) return;
+      const updatedAt = yield* DateTime.now;
+      const { startupPhase: _reported, ...current } = session;
+      session = { ...current, ...(phase === undefined ? {} : { startupPhase: phase }), updatedAt };
+      yield* emit({ type: "provider_session.updated", driver, providerSession: session });
+    });
 
     const ordinalOf = (turn: ActiveTurn, nativeId: string) => {
       const known = turn.ordinals.get(nativeId);
@@ -2005,7 +2056,9 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           cursor,
           limit: 65536,
         });
-        output = (output + data.output).slice(-262144);
+        output += data.output;
+        const start = Math.max(0, output.length - 262144);
+        output = output.slice(splitsSurrogatePair(output, start) ? start + 1 : start);
         const previous = cursor;
         cursor = data.cursor;
         if (data.cursor >= data.size || data.cursor <= previous) break;
@@ -2139,7 +2192,8 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
               state.sessionScopedBackground = true;
               delete state.publishedBackgroundWork;
             }
-            const target = requestTurn(owner.sessionId);
+            const request = requestTurn(owner.sessionId);
+            const target = request?.detached === false ? request : undefined;
             shells.set(info.id, {
               state: owner,
               ...(target === undefined
@@ -2485,6 +2539,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
     ) {
       const turn = state.active;
       if (turn === undefined) return;
+      const promptDropped = terminal.status === "interrupted" && turn.unsent;
       state.active = undefined;
       for (const inboxID of turn.steers) state.strandedSteers.add(inboxID);
       for (const entry of pending.values()) {
@@ -2551,6 +2606,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
         ...turn.providerTurn,
         status: terminal.status,
         completedAt,
+        ...(promptDropped ? { promptDropped: true } : {}),
         turnTokenUsage: turnTokenUsage(turn, terminal.status),
         ...(lastStep === undefined
           ? {}
@@ -2604,6 +2660,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
         providerTurnId: turn.providerTurn.id,
         runOrdinal: turn.input.runOrdinal,
         threadDisposition,
+        ...(promptDropped ? { promptDropped: true as const } : {}),
         ...retainedRequestsOf(turn),
       };
       yield* emit(
@@ -2652,6 +2709,10 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       return true;
     });
 
+    // No run is left to carry a detached request, so the session persists its item.
+    const sessionScopedOf = (request: OrchestrationV2RuntimeRequest) =>
+      request.providerTurnId === null ? { sessionScoped: true } : {};
+
     // The orchestrator already recorded Tempo-owned answers; only forget them here.
     const settleRequest = Effect.fnUntraced(function* (
       entry: PendingRequest,
@@ -2675,6 +2736,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
         type: "turn_item.updated",
         driver,
         turnItem: { ...entry.item, status: itemStatus, completedAt: now, updatedAt: now },
+        ...sessionScopedOf(entry.request),
       });
     });
 
@@ -2748,6 +2810,14 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       if (target === undefined) return;
       const { state, turn } = target;
       if ([...pending.values()].some((entry) => entry.native.id === native.id)) return;
+      const providerTurnId = target.detached ? null : turn.providerTurn.id;
+      const runId = target.detached ? null : turn.input.runId;
+      // A runless item sorts before every run, so a detached one joins the thread's latest run.
+      const lastRun = state.providerThread.lastRunOrdinal;
+      const itemRunId =
+        !target.detached || lastRun === null
+          ? runId
+          : idAllocator.derive.run({ threadId: turn.input.threadId, ordinal: lastRun });
       const now = yield* DateTime.now;
       const requestId = yield* idAllocator.allocate.runtimeRequest({
         driver,
@@ -2758,7 +2828,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       const request: OrchestrationV2RuntimeRequest = {
         id: requestId,
         nodeId,
-        providerTurnId: turn.providerTurn.id,
+        providerTurnId,
         nativeRequestRef: ref(native.id),
         kind: body.type === "approval_request" ? body.requestKind : "user_input",
         status: "pending",
@@ -2769,14 +2839,14 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       const node: OrchestrationV2ExecutionNode = {
         id: nodeId,
         threadId: turn.input.threadId,
-        runId: turn.input.runId,
+        runId,
         parentNodeId: turn.input.rootNodeId,
         rootNodeId: turn.input.rootNodeId,
         kind: body.type,
         status: "waiting",
         countsForRun: false,
         providerThreadId: state.providerThread.id,
-        providerTurnId: turn.providerTurn.id,
+        providerTurnId,
         nativeItemRef: ref(native.id),
         runtimeRequestId: requestId,
         checkpointScopeId: null,
@@ -2786,10 +2856,10 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       const base = {
         id: idAllocator.derive.approvalTurnItem({ requestId }),
         threadId: turn.input.threadId,
-        runId: turn.input.runId,
+        runId: itemRunId,
         nodeId,
         providerThreadId: state.providerThread.id,
-        providerTurnId: turn.providerTurn.id,
+        providerTurnId,
         nativeItemRef: ref(native.id),
         parentItemId: null,
         ordinal: ordinalOf(turn, native.id),
@@ -2827,7 +2897,12 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
         native,
       });
       yield* emit({ type: "node.updated", driver, node });
-      yield* emit({ type: "turn_item.updated", driver, turnItem: item });
+      yield* emit({
+        type: "turn_item.updated",
+        driver,
+        turnItem: item,
+        ...sessionScopedOf(request),
+      });
       // A response can commit as soon as the actionable request is published.
       yield* emit({
         type: "runtime_request.updated",
@@ -4033,6 +4108,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       currentScope = scope;
       yield* Scope.close(previous, Exit.void);
       // A restarted server forgot Tempo's MCP servers; the next turn adds them again.
+      // The user's stay tracked for removal: a server that only dropped its stream still holds them.
       // The gap may have started a pending prompt unseen, so none may set a later wake's boundary.
       for (const state of threads.values()) {
         state.mcp = undefined;
@@ -4099,6 +4175,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           Effect.gen(function* () {
             streamFailure = "The OpenCode event stream was lost. Reconnecting.";
             yield* Effect.logWarning("Lost the OpenCode event stream; reconnecting.");
+            yield* setStartupPhase("connecting");
             // Failures may contain URLs or response text; annotate only the tag and keep details in cause.
             // A defect (e.g. a decoder stack overflow) must fail the session too, not wedge it.
             const next = yield* reconnect.pipe(
@@ -4108,9 +4185,10 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
                   cause,
                 ).pipe(Effect.annotateLogs({ errorTag: causeErrorTag(cause) })),
               ),
-              Effect.exit,
+              Effect.option,
+              Effect.ensuring(setStartupPhase(undefined)),
             );
-            if (Exit.isFailure(next)) {
+            if (next._tag === "None") {
               return yield* lock.withPermit(
                 failAll("The OpenCode event stream was lost and could not reconnect."),
               );
@@ -4259,6 +4337,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       thread: Pick<ThreadState, "directory" | "agent" | "grants" | "subagent">,
       policy: RulesPolicy,
       appThreadId: string | null,
+      registered: ReadonlyArray<{ readonly name: string }> = [],
     ) {
       const plan = policy.interactionMode === "plan";
       const paths = isUnrestrictedFullAccess(policy)
@@ -4268,17 +4347,36 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
         thread.subagent === undefined
           ? []
           : subagentDenies(policy, (yield* agentRulesIn(thread.directory)).get(thread.agent) ?? []);
+      const tools =
+        appThreadId === null
+          ? undefined
+          : (yield* mcpSessions.read(ThreadId.make(appThreadId)))?.tools;
+      const servers = tools?.servers ?? [];
+      const prefix =
+        appThreadId === null || servers.length === 0
+          ? undefined
+          : yield* userMcpPrefixFor(appThreadId);
+      const mcpServers =
+        prefix === undefined ? [] : servers.map((server) => `${prefix}-${server.name}`);
       return sessionRules(
         policy,
         paths,
         isUnrestrictedFullAccess(policy) ? [] : thread.grants,
         denies,
         appThreadId === null ? null : yield* mcpServerNameFor(appThreadId),
+        {
+          mcpServers,
+          staleMcpServers: registered
+            .map((mcp) => mcp.name)
+            .filter((name) => !mcpServers.includes(name)),
+          disabledSkills: tools?.disabledSkills ?? [],
+        },
       );
     });
 
     const writeRules = Effect.fnUntraced(function* (state: ThreadState, policy: RulesPolicy) {
-      const rules = yield* rulesFor(state, policy, rootOf(state).providerThread.appThreadId);
+      const root = rootOf(state);
+      const rules = yield* rulesFor(state, policy, root.providerThread.appThreadId, root.userMcp);
       if (!sameRules(state.rules, rules)) {
         yield* client.session.update({
           sessionID: Session.ID.make(state.sessionId),
@@ -4420,29 +4518,59 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       );
     });
 
-    // Rollback must validate full history before native mutation; forks only need prompts.
-    const userMessages = (sessionId: string, types?: ReadonlyArray<"user" | "synthetic">) =>
-      Stream.fromIterable(types ?? [undefined]).pipe(
-        Stream.flatMap((type) =>
-          OpenCode2Client.paginate(
-            {
+    // Looked up by id: listing a long session's history to find one prompt takes seconds.
+    const isPrompt = (sessionId: string, messageId: string) =>
+      client.session.message
+        .get({
+          sessionID: Session.ID.make(sessionId),
+          messageID: SessionMessage.ID.make(messageId),
+        })
+        .pipe(
+          Effect.map((message) => message.type === "user" || message.type === "synthetic"),
+          Effect.catchTags({ MessageNotFoundError: () => Effect.succeed(false) }),
+          Effect.timeout(REQUEST_REPLY_TIMEOUT),
+        );
+
+    const boundaryAfter = Effect.fnUntraced(function* (
+      sessionId: string,
+      turns: ReadonlyArray<OrchestrationV2ProviderTurn>,
+      providerThreadId: OrchestrationV2ProviderThread["id"],
+      kept: OrchestrationV2ProviderTurn | undefined,
+      operation: "fork" | "rollback",
+    ) {
+      const later = turns
+        .filter(
+          (turn) =>
+            turn.providerThreadId === providerThreadId &&
+            turn.ordinal > (kept?.ordinal ?? 0) &&
+            !turn.promptDropped &&
+            !isWakeTurn(turn),
+        )
+        .toSorted((left, right) => left.ordinal - right.ordinal);
+      for (const turn of later) {
+        const id = turn.nativeTurnRef?.nativeId;
+        if (id?.startsWith(COMMAND_CURSOR)) {
+          const cursor = id.slice(COMMAND_CURSOR.length);
+          const page = yield* client.message
+            .list({
               sessionID: Session.ID.make(sessionId),
-              limit: 100,
-              ...(type === undefined ? {} : { type }),
-            },
-            client.message.list,
-          ),
-        ),
-        Stream.runCollect,
-        Effect.map(
-          (messages) =>
-            new Set(
-              messages.flatMap((message) =>
-                message.type === "user" || message.type === "synthetic" ? [String(message.id)] : [],
-              ),
-            ),
-        ),
-      );
+              ...(cursor ? { cursor } : { order: "asc" }),
+              limit: 1,
+            })
+            .pipe(Effect.timeout(REQUEST_REPLY_TIMEOUT));
+          return page.data[0]?.id ?? null;
+        }
+        const prompt = promptOf(turn);
+        if (prompt !== undefined && (yield* isPrompt(sessionId, prompt))) return prompt;
+        if (operation === "fork" || prompt === undefined) {
+          return yield* new ProviderAdapter.ProviderAdapterProtocolError({
+            driver: OPENCODE_PROVIDER,
+            detail: "Tempo could not locate the exact turn boundary in this OpenCode conversation.",
+          });
+        }
+      }
+      return null;
+    });
 
     const snapshotOf = Effect.fnUntraced(function* (
       providerThread: OrchestrationV2ProviderThread,
@@ -4498,6 +4626,41 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       };
     });
 
+    const rolledBack = Effect.fnUntraced(function* (
+      providerThread: OrchestrationV2ProviderThread,
+      sessionId: string,
+      cut: boolean,
+    ) {
+      const read = client.message
+        .list({ sessionID: Session.ID.make(sessionId), type: "user", order: "desc", limit: 1 })
+        .pipe(
+          Effect.map((page) => page.data[0]?.id),
+          Effect.timeout(REQUEST_REPLY_TIMEOUT),
+        );
+      // After a cut, a failed read must not fail the rollback; without one it is the only check.
+      const head = cut
+        ? yield* read.pipe(
+            Effect.catch((cause) =>
+              Effect.logWarning("OpenCode rollback could not read the new conversation head", {
+                sessionId,
+                cause,
+              }).pipe(Effect.as(undefined)),
+            ),
+          )
+        : yield* read;
+      return {
+        providerThread: {
+          ...providerThread,
+          providerSessionId: input.providerSessionId,
+          nativeConversationHeadRef: head === undefined ? null : ref(head, "weak"),
+          status: "idle" as const,
+          updatedAt: yield* DateTime.now,
+        },
+        messages: [],
+        runtimeRequests: [],
+      };
+    });
+
     const promptText = Effect.fnUntraced(function* (
       turnInput: ProviderAdapter.ProviderAdapterV2TurnInput,
     ) {
@@ -4524,18 +4687,108 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       return files;
     });
 
+    // Gone counts as removed: OpenCode forgets runtime servers when it restarts or evicts a Location.
     const removeMcp = (mcp: { readonly name: string; readonly directory: string }) =>
       Effect.suspend(() =>
         client.mcp.remove({ server: mcp.name, location: { directory: mcp.directory } }),
-      ).pipe(Effect.timeout("5 seconds"), Effect.ignore({ log: true }));
+      ).pipe(
+        Effect.catchTags({ McpServerNotFoundError: () => Effect.void }),
+        Effect.timeout("5 seconds"),
+        Effect.as(true),
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Could not remove an MCP server from OpenCode.", {
+            server: mcp.name,
+            errorTag: causeErrorTag(cause),
+            reasonCount: cause.reasons.length,
+          }).pipe(Effect.as(false)),
+        ),
+      );
+
+    // User servers an unloaded thread failed to remove, retried at shutdown.
+    const strandedUserMcp: Array<{ readonly name: string; readonly directory: string }> = [];
 
     yield* Effect.addFinalizer(() =>
       Effect.forEach(
-        [...threads.values()].flatMap((state) => (state.mcp === undefined ? [] : [state.mcp])),
+        [
+          ...[...threads.values()].flatMap((state) => [
+            ...(state.mcp === undefined ? [] : [state.mcp]),
+            ...state.userMcp,
+          ]),
+          ...strandedUserMcp,
+        ],
         removeMcp,
         { concurrency: 8, discard: true },
       ),
     );
+
+    /**
+     * Registers the thread's MCP servers every turn, since idle Location
+     * eviction drops them, and removes the ones settings no longer give it.
+     * Each server is optional: one OpenCode rejects is logged and the turn still runs.
+     */
+    const prepareUserMcp = Effect.fnUntraced(function* (
+      state: ThreadState,
+      threadId: ThreadId,
+      directory: string,
+      mcpSession: McpProviderSession.McpProviderSessionConfig | undefined,
+    ) {
+      // Unlike Tempo's own endpoint, the user's servers do not depend on reaching
+      // Tempo, so an external OpenCode server gets them too.
+      const servers = mcpSession?.tools?.servers ?? [];
+      if (servers.length === 0 && state.userMcp.length === 0) return;
+      const prefix = yield* userMcpPrefixFor(threadId);
+      const wanted = new Set(servers.map((server) => `${prefix}-${server.name}`));
+      // One whose removal fails stays tracked, so the next turn or Stop retries it.
+      state.userMcp = yield* Effect.filter(
+        state.userMcp,
+        (mcp) =>
+          mcp.directory === directory && wanted.has(mcp.name)
+            ? Effect.succeed(true)
+            : removeMcp(mcp).pipe(Effect.map((removed) => !removed)),
+        { concurrency: 8 },
+      );
+      let fresh = false;
+      for (const server of servers) {
+        const name = `${prefix}-${server.name}`;
+        // Tracked before the add, so Stop also removes one an interruption cut short.
+        if (!state.userMcp.some((mcp) => mcp.name === name && mcp.directory === directory)) {
+          state.userMcp.push({ name, directory });
+          fresh = true;
+        }
+        // Re-adding an unchanged config keeps its existing connection.
+        yield* client.mcp
+          .add({
+            server: name,
+            location: { directory },
+            config:
+              server.transport.type === "stdio"
+                ? new Mcp.LocalConfig({
+                    type: "local",
+                    command: [server.transport.command, ...server.transport.args],
+                    environment: mcpServerVariableRecord(server.transport.env),
+                  })
+                : new Mcp.RemoteConfig({
+                    type: "remote",
+                    url: server.transport.url,
+                    headers: mcpServerVariableRecord(server.transport.headers),
+                  }),
+          })
+          .pipe(
+            Effect.timeout(INVENTORY_TIMEOUT),
+            Effect.catchCause((cause) =>
+              Effect.logWarning("Could not add an MCP server to OpenCode.", {
+                server: server.name,
+                errorTag: causeErrorTag(cause),
+                reasonCount: cause.reasons.length,
+              }),
+            ),
+          );
+      }
+      // As for Tempo's server: before 2.2.6 a new server's tools load 100 ms after it connects.
+      if (fresh && compareSemverVersions(connection.version, "2.2.6") < 0) {
+        yield* Effect.sleep(MCP_TOOL_RELOAD_SETTLE);
+      }
+    });
 
     const prepareTurn = Effect.fnUntraced(function* (
       sessionId: string,
@@ -4563,11 +4816,11 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       // Re-adding an unchanged config keeps its existing connection.
       let mcpAvailable = false;
       if (wanted !== undefined) {
-        const fresh = state.mcp === undefined;
+        const location = { directory };
         mcpAvailable = yield* client.mcp
           .add({
             server: name,
-            location: { directory },
+            location,
             config: new Mcp.RemoteConfig({
               type: "remote",
               url: mcpSession!.endpoint,
@@ -4576,20 +4829,37 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
             }),
           })
           .pipe(
+            // A recreated Location answers the add while the server is still connecting.
+            Effect.andThen(
+              client.mcp.list({ location }).pipe(
+                Effect.repeat({
+                  until: (list) => mcpStatus(list.data, name) !== "pending",
+                  schedule: Schedule.spaced(MCP_CONNECT_POLL),
+                }),
+              ),
+            ),
+            Effect.map((list) => mcpStatus(list.data, name) === "connected"),
             Effect.timeout(INVENTORY_TIMEOUT),
-            Effect.as(true),
             Effect.catchCause((cause) =>
               Effect.logWarning("Could not add Tempo's MCP server to OpenCode.", cause).pipe(
                 Effect.as(false),
               ),
             ),
           );
-        if (mcpAvailable) state.mcp = wanted;
-        // Before 2.2.6, OpenCode loads a new server's tools 100 ms after it connects, and a prompt sent sooner lacks them.
-        if (mcpAvailable && fresh && compareSemverVersions(connection.version, "2.2.6") < 0) {
-          yield* Effect.sleep(MCP_TOOL_RELOAD_SETTLE);
+        if (mcpAvailable) {
+          state.mcp = wanted;
+          // Before 2.2.6, OpenCode loads a server's tools 100 ms after it connects, and a reconnect
+          // can finish inside the add, so every turn waits rather than have them join mid-turn.
+          if (compareSemverVersions(connection.version, "2.2.6") < 0) {
+            yield* Effect.sleep(MCP_TOOL_RELOAD_SETTLE);
+          }
+        } else {
+          // A server left registered could still connect and change the tool catalog mid-turn.
+          yield* removeMcp(wanted);
+          state.mcp = undefined;
         }
       }
+      yield* prepareUserMcp(state, turnInput.threadId, directory, mcpSession);
       const instructions = [
         buildRuntimeInstructions({
           harness: "OpenCode",
@@ -4602,7 +4872,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           tempoAutoModeFromCapabilities(mcpSession?.capabilities),
         ),
         mcpAvailable
-          ? "To wait for a background shell you started (tests, a build), call `tempo_background_wait` with its shell ID before you end your turn. Do not mark work you leave running, or PRs."
+          ? 'To wait for a background shell you started (tests, a build), call `tempo_background_wait` with `taskIds: ["<shellId>"]` before you end your turn. Do not mark work you leave running, or PRs.'
           : undefined,
       ]
         .filter((part) => part !== undefined && part.length > 0)
@@ -4616,12 +4886,6 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
         state.instructions = instructions;
       }
     });
-
-    const markBefore = (sessionId: string, before: string | null) =>
-      Effect.sync(() => {
-        const turn = threads.get(sessionId)?.active;
-        if (turn !== undefined) turn.before = before;
-      });
 
     const beginTurn = Effect.fn("OpenCode2Adapter.beginTurn")(function* (
       state: ThreadState,
@@ -4924,8 +5188,14 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           // session.command neither accepts nor returns our ID; record the preceding history boundary.
           const newest = yield* client.message.list({ sessionID, order: "desc", limit: 1 });
           const before = newest.data[0]?.id ?? null;
-          yield* markBefore(sessionId, before);
           if (!sending()) return;
+          turn.before = before;
+          if (newest.cursor.previous !== undefined || before === null) {
+            turn.providerTurn = {
+              ...turn.providerTurn,
+              nativeTurnRef: ref(COMMAND_CURSOR + (newest.cursor.previous ?? ""), "weak"),
+            };
+          }
           if (goalCommand?.type === "pause" || goalCommand?.type === "clear") {
             // OpenCode rejects pausing or clearing a missing goal; Codex treats that as a no-op.
             yield* client.session.command({ sessionID, ...command }).pipe(
@@ -5042,13 +5312,11 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
             policy,
             threadInput.threadId,
           );
-          const title = threadInput.title?.trim() || undefined;
-          // A session created with a title is never titled by OpenCode's own model.
+          // A session created with a title is never titled by OpenCode's own model, so leave it unset.
           const created = yield* client.session.create({
             location: Location.PublicRef.make({ directory: AbsolutePath.make(directory) }),
             model,
             permissions,
-            ...(title === undefined ? {} : { title }),
           });
           const createdAt = yield* DateTime.now;
           const providerThread: OrchestrationV2ProviderThread = {
@@ -5076,7 +5344,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
               id: created.id,
               model: created.model,
               agent: created.agent,
-              title: title ?? created.title,
+              title: created.title,
               permissions,
             },
             directory,
@@ -5228,10 +5496,16 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
               }
               // Refresh stale mode rules; running subagent updates are best effort because they outlive this turn.
               yield* writeRules(state, turnInput.runtimePolicy);
-              yield* writeTitle(state, turnInput.appThread.title).pipe(
-                Effect.timeout(REQUEST_REPLY_TIMEOUT),
-                Effect.ignore({ log: true }),
-              );
+              // A root thread's seed or generated title is left to OpenCode, which titles the session itself.
+              if (
+                turnInput.appThread.titleRenamed === true ||
+                turnInput.appThread.lineage.parentThreadId !== null
+              ) {
+                yield* writeTitle(state, turnInput.appThread.title).pipe(
+                  Effect.timeout(REQUEST_REPLY_TIMEOUT),
+                  Effect.ignore({ log: true }),
+                );
+              }
               for (const call of runningCalls(state)) {
                 if (call.child === undefined) continue;
                 yield* writeRules(call.child, turnInput.runtimePolicy).pipe(
@@ -5538,6 +5812,13 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           threads.delete(child);
         }
         if (state.mcp !== undefined) yield* removeMcp(state.mcp);
+        strandedUserMcp.push(
+          ...(yield* Effect.filter(
+            state.userMcp,
+            (mcp) => removeMcp(mcp).pipe(Effect.map((removed) => !removed)),
+            { concurrency: 8 },
+          )),
+        );
       }),
       respondToRuntimeRequest: Effect.fn("OpenCode2Adapter.respondToRuntimeRequest")(
         function* (requestInput) {
@@ -5656,15 +5937,16 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
             yield* ensureQuiet(sessionId, "roll back");
           }
           const boundary = yield* boundaryAfter(
+            sessionId,
             rollbackInput.providerThreadTurns,
             providerThread.id,
             target.type === "provider_turn" ? target.providerTurn : undefined,
-            yield* userMessages(sessionId),
+            "rollback",
           );
           if (boundary !== null) {
             yield* rollBackTo(sessionId, SessionMessage.ID.make(boundary));
           }
-          return yield* snapshotOf(providerThread, sessionId);
+          return yield* rolledBack(providerThread, sessionId, boundary !== null);
         },
         (effect, rollbackInput) =>
           effect.pipe(
@@ -5701,10 +5983,11 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
             selected === undefined
               ? null
               : yield* boundaryAfter(
+                  sourceId,
                   forkInput.sourceProviderTurns ?? [],
                   source.id,
                   selected,
-                  yield* userMessages(sourceId, ["user", "synthetic"]),
+                  "fork",
                 );
           const forked = yield* client.session.fork({
             sessionID: Session.ID.make(sourceId),

@@ -165,6 +165,7 @@ export function projectDomainEventForGuest(
     case "thread.pin-reordered":
     case "thread.active-reordered":
     case "thread.tags-updated":
+    case "thread.tool-overrides-updated":
     case "thread.visited":
     case "thread.marked-unread":
     case "thread.metadata-updated":

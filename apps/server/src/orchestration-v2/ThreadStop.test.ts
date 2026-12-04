@@ -21,6 +21,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
@@ -41,8 +42,10 @@ import * as EffectOutbox from "./EffectOutbox.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
+import { pendingStoppedDelegatedTasks } from "./RestartBackgroundNote.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
+import * as IdAllocator from "@drgloo/provider-core/server/IdAllocator";
 import { checkpointWorkspace } from "@drgloo/provider-testing/replayWorkspace";
 import type * as ProviderAdapter from "@drgloo/provider-core/server/ProviderAdapter";
 
@@ -60,7 +63,10 @@ const layerTest = ThreadManagementService.layer.pipe(
   Layer.provideMerge(
     Layer.mergeAll(
       layerDatabase,
-      ProjectionStore.layer.pipe(Layer.provide(layerDatabase)),
+      ProjectionStore.layer.pipe(
+        Layer.provide(NodeCrypto.layerDigest),
+        Layer.provide(layerDatabase),
+      ),
       EventStore.layer.pipe(Layer.provide(layerDatabase)),
       EffectOutbox.layer.pipe(Layer.provide(layerDatabase)),
       ProviderReplayHarness.layerWithRegistry(
@@ -1874,6 +1880,112 @@ it.effect("an unanswered Stop is flagged until Force stop ends the run with its 
   }).pipe(Effect.provide(layerTest)),
 );
 
+it.effect("Force stop answers an unresponsive Stop of an ended run's background work", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const threadId = ThreadId.make("thread:force-stop-ended");
+    yield* createWatchingThread(threadId, 8);
+    yield* send(threadId, "work", "start_immediately");
+    const now = yield* DateTime.now;
+    const started = yield* orchestrator.getThreadProjection(threadId);
+    const run = started.runs[0]!;
+    const attempt = started.attempts[0]!;
+    const providerThreadId = run.providerThreadId!;
+    const providerTurnId = ProviderTurnId.make("provider-turn:force-stop-ended");
+    const requestId = IdAllocator.derive.runSignalTurnItem({
+      runId: run.id,
+      signal: "interrupt-request",
+    });
+    const apply = (event: Omit<OrchestrationV2DomainEvent, "id" | "threadId">) =>
+      projections.apply({
+        ...event,
+        id: EventId.make(`event:force-stop-ended:${event.type}`),
+        threadId,
+      } as OrchestrationV2DomainEvent);
+    yield* apply({
+      type: "run.updated",
+      runId: run.id,
+      occurredAt: now,
+      payload: {
+        ...run,
+        status: "completed",
+        startedAt: now,
+        completedAt: now,
+        activeAttemptId: attempt.id,
+      },
+    });
+    yield* apply({
+      type: "run-attempt.updated",
+      occurredAt: now,
+      payload: { ...attempt, status: "completed", startedAt: now, completedAt: now },
+    });
+    yield* apply({
+      type: "provider-turn.updated",
+      occurredAt: now,
+      payload: {
+        id: providerTurnId,
+        providerThreadId,
+        nodeId: run.rootNodeId!,
+        runAttemptId: attempt.id,
+        nativeTurnRef: null,
+        ordinal: 1,
+        status: "completed",
+        startedAt: now,
+        completedAt: now,
+      },
+    });
+    yield* apply({
+      type: "turn-item.updated",
+      runId: run.id,
+      occurredAt: now,
+      payload: {
+        id: requestId,
+        threadId,
+        runId: run.id,
+        nodeId: run.rootNodeId!,
+        providerThreadId,
+        providerTurnId,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: 1_000,
+        status: "completed",
+        title: "Interrupt requested",
+        startedAt: now,
+        completedAt: now,
+        updatedAt: now,
+        type: "run_interrupt_request",
+        message: "Stopped by user",
+      },
+    });
+    const target = { threadId, providerThreadId, providerTurnId };
+    yield* orchestrator.dispatch({
+      ...target,
+      type: "thread.interrupt.unresponsive",
+      commandId: CommandId.make("force-stop-ended:unresponsive"),
+    });
+
+    yield* orchestrator.dispatch({
+      ...target,
+      type: "thread.background-work.settle",
+      commandId: CommandId.make("force-stop-ended:settle"),
+      reason: "Force stopped by user",
+    });
+    const settled = yield* orchestrator.getThreadProjection(threadId);
+    const result = settled.turnItems.find((item) => item.type === "run_interrupt_result");
+    assert.equal(
+      result?.type === "run_interrupt_result" ? result.message : undefined,
+      "Force stopped by user",
+      "Force stop must answer the unresponsive Stop of an ended run",
+    );
+    assert.equal(result?.parentItemId, requestId);
+    assert.deepEqual(
+      settled.runs.map((candidate) => candidate.status),
+      ["completed"],
+    );
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect.each(["Stop", "Force stop"] as const)(
   "%s ends a running run whose provider turn already completed",
   (action) =>
@@ -2298,7 +2410,10 @@ it.effect.each([
         Layer.provideMerge(
           Layer.mergeAll(
             layerDatabase,
-            ProjectionStore.layer.pipe(Layer.provide(layerDatabase)),
+            ProjectionStore.layer.pipe(
+              Layer.provide(NodeCrypto.layerDigest),
+              Layer.provide(layerDatabase),
+            ),
             EventStore.layer.pipe(Layer.provide(layerDatabase)),
             EffectOutbox.layer.pipe(Layer.provide(layerDatabase)),
             ProviderReplayHarness.layerWithRegistry(
@@ -2418,4 +2533,104 @@ it.effect.each([
         );
       }).pipe(Effect.provide(layerLive));
     }),
+);
+
+it.effect(
+  "a child the user resumes after the parent's Stop wakes the parent when it finishes",
+  () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const threads = yield* ThreadManagementService.ThreadManagementService;
+      const parentThreadId = ThreadId.make("thread:stop-resume-parent");
+      yield* createWatchingThread(parentThreadId, 3);
+      yield* send(parentThreadId, "first", "start_immediately");
+      const childThreadId = yield* delegate(parentThreadId, "resumed child task");
+      const parentRun = (yield* orchestrator.getThreadProjection(parentThreadId)).runs[0]!;
+      const stopCommandId = CommandId.make("stop-resume-parent");
+      yield* orchestrator.dispatch({
+        type: "run.interrupt",
+        commandId: stopCommandId,
+        threadId: parentThreadId,
+        runId: parentRun.id,
+        holdQueue: true,
+      });
+      yield* threads.stopDelegatedTasks({ threadId: parentThreadId, commandId: stopCommandId });
+      yield* orchestrator.recoverDelegatedTasks;
+      const interrupted = (yield* orchestrator.getThreadProjection(childThreadId)).runs[0]!;
+      assert.equal(interrupted.status, "interrupted");
+      const childTask = (yield* orchestrator.getThreadProjection(parentThreadId)).subagents[0]!;
+      assert.equal(childTask.status, "interrupted");
+
+      // The user presses Resume on the stopped child.
+      const resumeMessageId = MessageId.make("message:stop-resume-child:resume");
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("resume:stop-resume-child"),
+        threadId: childThreadId,
+        messageId: resumeMessageId,
+        text: "",
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
+        manualContinuationOfRunId: interrupted.id,
+        createdBy: "user",
+        creationSource: "web",
+      });
+      const resumed = (yield* orchestrator.getThreadProjection(childThreadId)).runs.find(
+        (run) => run.userMessageId === resumeMessageId,
+      )!;
+      assert.isDefined(resumed.delegatedTaskId);
+
+      const now = yield* DateTime.now;
+      yield* projections.apply({
+        id: EventId.make("event:stop-resume-child:answer"),
+        type: "message.updated",
+        threadId: childThreadId,
+        runId: resumed.id,
+        occurredAt: now,
+        payload: {
+          id: MessageId.make("message:stop-resume-child:answer"),
+          threadId: childThreadId,
+          runId: resumed.id,
+          nodeId: null,
+          role: "assistant",
+          text: "CHILD_DONE",
+          attachments: [],
+          streaming: false,
+          createdBy: "agent",
+          creationSource: "server",
+          createdAt: now,
+          updatedAt: now,
+        },
+      });
+      yield* projections.apply({
+        id: EventId.make("event:stop-resume-child:completed"),
+        type: "run.updated",
+        threadId: childThreadId,
+        runId: resumed.id,
+        occurredAt: now,
+        payload: { ...resumed, status: "completed", startedAt: now, completedAt: now },
+      });
+      yield* orchestrator.recoverDelegatedTasks;
+
+      const followup = (yield* orchestrator.getThreadProjection(parentThreadId)).subagents.find(
+        (task) => task.id === resumed.delegatedTaskId,
+      );
+      assert.equal(followup?.status, "completed");
+      // The resume came after the Stop, so its result is owed to the parent like any follow-up's.
+      assert.notEqual(followup?.completionDelivery?.state, "disposed");
+      // Reopening the cohort for the follow-up must not drop the Stop note for the interrupted task.
+      const parentProjection = yield* orchestrator.getThreadProjection(parentThreadId);
+      assert.deepEqual(
+        pendingStoppedDelegatedTasks({
+          providerThreadId: parentRun.providerThreadId,
+          runs: parentProjection.runs,
+          providerTurns: parentProjection.providerTurns,
+          attempts: parentProjection.attempts,
+          subagents: parentProjection.subagents,
+          compactionMessageIds: new Set(),
+        }).map((task) => task.id),
+        [childTask.id],
+      );
+    }).pipe(Effect.provide(layerTest)),
 );

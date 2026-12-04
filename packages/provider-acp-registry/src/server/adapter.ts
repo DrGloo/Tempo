@@ -201,10 +201,15 @@ export const makeAcpRegistryAdapterV2 = Effect.fn("makeAcpRegistryAdapterV2")(fu
   const registryAgentId = options.settings.source === "local" ? "" : options.settings.agentId;
   const startupKey =
     options.settings.source === "local" ? `local:${options.instanceId}` : registryAgentId;
-  const isDevin = registryAgentId === "devin";
+  const isDevin =
+    registryAgentId === "devin" ||
+    (options.settings.source === "local" &&
+      /^devin(\.exe|\.cmd)?$/i.test(options.settings.commandPath.split(/[\\/]/).pop() ?? ""));
   const isAntigravityCli =
     options.settings.source === "local" &&
-    /^agy(\.exe|\.cmd)?$/i.test(options.settings.commandPath.split(/[\\/]/).pop() ?? "");
+    /^(?:agy|antigravity)(?:\.(?:exe|cmd|bat))?$/i.test(
+      options.settings.commandPath.split(/[\\/]/).pop() ?? "",
+    );
   const isOmp =
     options.settings.source === "local" &&
     /^omp(\.exe|\.cmd)?$/i.test(options.settings.commandPath.split(/[\\/]/).pop() ?? "");
@@ -248,6 +253,12 @@ export const makeAcpRegistryAdapterV2 = Effect.fn("makeAcpRegistryAdapterV2")(fu
       /^(?:mistral-)?vibe(?:-acp)?(\.exe|\.cmd)?$/i.test(
         options.settings.commandPath.split(/[\\/]/).pop() ?? "",
       ));
+  const isKilo =
+    registryAgentId === "kilo" ||
+    (options.settings.source === "local" &&
+      /^kilo(?:code)?(\.exe|\.cmd)?$/i.test(
+        options.settings.commandPath.split(/[\\/]/).pop() ?? "",
+      ));
   const runtimeOptions = isClaude
     ? {
         ...options,
@@ -257,7 +268,17 @@ export const makeAcpRegistryAdapterV2 = Effect.fn("makeAcpRegistryAdapterV2")(fu
             options.environment.CLAUDE_AGENT_ACP_EXPERIMENTAL_V2 ?? "1",
         },
       }
-    : options;
+    : isKilo
+      ? {
+          ...options,
+          // Kilo (7.8.32) reads its client at startup, before `kilo acp` sets it, so it offers
+          // its question tool over ACP, which never asks the client and hangs the turn.
+          environment: {
+            ...options.environment,
+            KILO_CLIENT: options.environment.KILO_CLIENT ?? "acp",
+          },
+        }
+      : options;
   const watchKimiPromptOutcome = isKimi
     ? yield* makeKimiPromptOutcomeWatch(options.environment.KIMI_CODE_HOME)
     : undefined;
@@ -279,7 +300,9 @@ export const makeAcpRegistryAdapterV2 = Effect.fn("makeAcpRegistryAdapterV2")(fu
       : AcpProviderCapabilitiesV2,
     customModels: readCustomModelEntries(options.settings.customModels).map((entry) => entry.slug),
     compactViaAdvertisedCommand: true,
-    ...(isAntigravityCli ? { wakeOnDetachedRequest: true, replyEndsWithUsageUpdate: true } : {}),
+    ...(isAntigravityCli
+      ? { wakeOnDetachedRequest: true, replyEndsWithUsageUpdate: true, deferMcpTools: "proxy" }
+      : {}),
     promptFailure: (cause) =>
       acpRegistryPromptFailure(isVibe ? "mistral-vibe" : registryAgentId, cause),
     ...(isDroid

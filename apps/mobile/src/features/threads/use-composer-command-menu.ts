@@ -9,17 +9,20 @@ import type {
 } from "@drgloo/contracts";
 import {
   type ComposerEnvironmentCandidate,
+  type ComposerProjectCandidate,
   matchComposerEnvironmentItems,
   matchComposerThreadItems,
 } from "@drgloo/client-runtime/composerThreadItems";
 import type { EnvironmentThreadShell } from "@drgloo/client-runtime/state/models";
 
 const EMPTY_THREAD_SHELLS: ReadonlyArray<EnvironmentThreadShell> = [];
+const EMPTY_PROJECTS: ReadonlyArray<ComposerProjectCandidate> = [];
 const EMPTY_ENVIRONMENTS: ReadonlyArray<ComposerEnvironmentCandidate> = [];
 const NO_LINKED_ENVIRONMENTS: ReadonlyMap<EnvironmentId, string> = new Map();
 import { COMPOSER_CONTEXT_MAX_RECORDS } from "@drgloo/contracts";
 import {
   formatComposerContextReference,
+  isInsideMarkdownCode,
   threadContextRecord,
 } from "@drgloo/shared/composerContextReferences";
 import { environmentComposerContext, pullRequestComposerContext } from "../../lib/composerContext";
@@ -53,7 +56,7 @@ import {
   formatComposerModelMention,
   rankComposerModelMentions,
 } from "@drgloo/client-runtime/composer-model-mentions";
-import { useAtomRefresh } from "@effect/atom-react";
+import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { Atom } from "effect/reactivity";
 import { msg, useGT, useMessages } from "gt-react-native";
 import { useEffect, useState } from "react";
@@ -68,11 +71,14 @@ import {
 import type { ModelOption } from "../../lib/modelOptions";
 import { m, type MessageResolver } from "../../i18n/messages";
 import type { ComposerCommandItem } from "./ComposerCommandPopover";
-import { matchesSlashSkillQuery } from "./composerSlashSkillSearch";
+import { scoreSlashSkillQuery } from "./composerSlashSkillSearch";
 
 const idleWorkspaceSnapshotRefreshAtom: Atom.Atom<unknown> = Atom.make<void>(undefined).pipe(
   Atom.withLabel("mobile:provider-workspace-snapshot-refresh:idle"),
 );
+const emptyThreadShellsAtom: Atom.Atom<ReadonlyArray<EnvironmentThreadShell>> = Atom.make<
+  ReadonlyArray<EnvironmentThreadShell>
+>(EMPTY_THREAD_SHELLS).pipe(Atom.withLabel("mobile:composer-command-menu:empty-thread-shells"));
 
 function composerSelectionAtEnd(draftMessage: string): ComposerEditorSelection {
   return { start: draftMessage.length, end: draftMessage.length };
@@ -83,6 +89,11 @@ function composerSelectionAtEnd(draftMessage: string): ComposerEditorSelection {
  * still has the text it was placed in. Otherwise the composer's own caret is
  * clamped to the draft, and a caret from another owner starts at the end.
  */
+export function detectComposerMenuTrigger(text: string, cursor: number) {
+  const trigger = detectComposerTrigger(text, cursor);
+  return trigger && !isInsideMarkdownCode(text, cursor) ? trigger : null;
+}
+
 export function resolveComposerMenuSelection(input: {
   readonly draftMessage: string;
   readonly ownerKey: string | null;
@@ -245,7 +256,9 @@ export function useComposerCommandMenu({
   draftMessage,
   ownerKey,
   environmentId,
-  threadShells = EMPTY_THREAD_SHELLS,
+  threadShells,
+  threadShellsAtom,
+  projects: _projects = EMPTY_PROJECTS,
   environments = EMPTY_ENVIRONMENTS,
   linkedEnvironments = NO_LINKED_ENVIRONMENTS,
   currentThreadId = null,
@@ -270,6 +283,9 @@ export function useComposerCommandMenu({
   readonly ownerKey: string | null;
   readonly environmentId: EnvironmentId | null;
   readonly threadShells?: ReadonlyArray<EnvironmentThreadShell>;
+  /** Subscribed only while an `@` mention picker is active so typing or background shell updates do not re-render the composer. */
+  readonly threadShellsAtom?: Atom.Atom<ReadonlyArray<EnvironmentThreadShell>> | undefined;
+  readonly projects?: ReadonlyArray<ComposerProjectCandidate>;
   readonly environments?: ReadonlyArray<ComposerEnvironmentCandidate>;
   /** The machines `environmentId` links to, by name, whose threads the picker also offers. */
   readonly linkedEnvironments?: ReadonlyMap<EnvironmentId, string>;
@@ -342,8 +358,14 @@ export function useComposerCommandMenu({
     if (!enabled || selection.start !== selection.end) {
       return null;
     }
-    return detectComposerTrigger(draftMessage, selection.end);
+    return detectComposerMenuTrigger(draftMessage, selection.end);
   })();
+  const subscribedThreadShells = useAtomValue(
+    trigger?.kind === "path" && threadShells === undefined && threadShellsAtom !== undefined
+      ? threadShellsAtom
+      : emptyThreadShellsAtom,
+  );
+  const resolvedThreadShells = threadShells ?? subscribedThreadShells;
   const pathSearch = useComposerPathSearch({
     environmentId,
     cwd: trigger?.kind === "path" ? projectCwd : null,
@@ -415,8 +437,12 @@ export function useComposerCommandMenu({
       );
 
       const skillItems = visibleSkills
-        .filter((skill) => matchesSlashSkillQuery(skill, q))
-        .map((skill) => ({
+        .flatMap((skill) => {
+          const score = scoreSlashSkillQuery(skill, q);
+          return score === null ? [] : [{ skill, score }];
+        })
+        .sort((left, right) => left.score - right.score)
+        .map(({ skill }) => ({
           id: `skill:${skill.name}`,
           type: "skill" as const,
           skill,
@@ -514,7 +540,7 @@ export function useComposerCommandMenu({
       const threadItems = environmentId
         ? matchComposerThreadItems(
             {
-              shells: threadShells,
+              shells: resolvedThreadShells,
               environmentId,
               linkedEnvironments,
               excludeThreadId: currentThreadId,
@@ -588,7 +614,7 @@ export function useComposerCommandMenu({
     }
     if (item.type === "thread") {
       if (!ownerKey || trigger.kind !== "path") return;
-      const shell = threadShells.find(
+      const shell = resolvedThreadShells.find(
         (candidate) =>
           candidate.environmentId === item.thread.environmentId &&
           candidate.id === item.thread.threadId,

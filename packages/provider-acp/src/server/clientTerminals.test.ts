@@ -58,6 +58,7 @@ describe("AcpClientTerminals", () => {
       const child = ChildProcessSpawner.makeHandle({
         pid: ChildProcessSpawner.ProcessId(1),
         exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+        exitStatus: Effect.succeed({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(0) }),
         isRunning: Effect.succeed(false),
         kill: () => Effect.void,
         stdin: Sink.drain,
@@ -173,6 +174,24 @@ describe("AcpClientTerminals", () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
+  it.live("runs Devin shell source under bash", () =>
+    Effect.gen(function* () {
+      const terminals = yield* makeAcpClientTerminals({
+        defaultCwd: process.cwd(),
+        shellCommands: true,
+      });
+      yield* Effect.addFinalizer(() => terminals.disposeAll);
+      const terminal = yield* terminals.create({
+        sessionId: "devin",
+        command: "[[ -n x ]] && echo {1..3} && cat <(printf ok)",
+      });
+      const exit = yield* terminals.waitForExit({ sessionId: "devin", ...terminal });
+      const output = yield* terminals.output({ sessionId: "devin", ...terminal });
+      expect(output.output.trim()).toBe("1 2 3\nok");
+      expect(exit.exitCode).toBe(0);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
   it.live.each([
     { text: "a".repeat(64) + "TAIL", limit: 16 },
     { text: "€".repeat(16) + "TAIL", limit: 6 },
@@ -239,6 +258,7 @@ describe("AcpClientTerminals", () => {
       const child = ChildProcessSpawner.makeHandle({
         pid: ChildProcessSpawner.ProcessId(1),
         exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+        exitStatus: Effect.succeed({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(0) }),
         isRunning: Effect.succeed(false),
         kill: () => Effect.void,
         stdin: Sink.drain,
@@ -282,6 +302,10 @@ describe("AcpClientTerminals", () => {
         const child = ChildProcessSpawner.makeHandle({
           pid: ChildProcessSpawner.ProcessId(1),
           exitCode: Deferred.await(exited),
+          exitStatus: Effect.map(Deferred.await(exited), (code) => ({
+            _tag: "Exited",
+            code,
+          })),
           isRunning: Deferred.isDone(exited).pipe(Effect.map((done) => !done)),
           // Model a process that only exits when the spawner escalates after its deadline.
           kill: (options) =>

@@ -1,4 +1,5 @@
 import type { DeviceHubAccess } from "@drgloo/client-runtime/device/hub-access";
+import { isMarked } from "@drgloo/client-runtime/errors";
 import type { DevicePlatform } from "@drgloo/contracts";
 import type { PlatformOSType } from "react-native";
 
@@ -68,13 +69,12 @@ export function deviceStreamMessage(data: string) {
       (message.status === "connecting" ||
         message.status === "streaming" ||
         message.status === "error") &&
-      (!("detail" in message) || typeof message.detail === "string")
+      (!("detail" in message) || isMarked(message.detail))
     ) {
       return {
         type: message.type,
         status: message.status,
-        detail:
-          "detail" in message && typeof message.detail === "string" ? message.detail : undefined,
+        detail: "detail" in message && isMarked(message.detail) ? message.detail : undefined,
       } as const;
     }
   } catch {}

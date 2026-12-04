@@ -7,7 +7,6 @@ import { act, render } from "../../../test/render";
 import { formatAssistantCitationForComposer } from "../../composer-logic";
 import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
 import { SidebarDraftBlock, useSidebarDrafts } from "./SidebarDraftBlock";
-
 const NO_TERMINAL_LABELS: ReadonlyMap<string, string> = new Map();
 
 function DraftBlock(props: {

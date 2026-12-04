@@ -57,6 +57,10 @@ function answerValues(
 ): ReadonlyArray<readonly [FieldName, string]> | undefined {
   if (item.fields === undefined)
     return "secret" in answer ? [[undefined, answer.secret]] : undefined;
+  // Clients older than `fields` render a one-field card as their single input.
+  const [only, ...rest] = item.fields;
+  if ("secret" in answer)
+    return only !== undefined && rest.length === 0 ? [[only.name, answer.secret]] : undefined;
   if (!("values" in answer)) return undefined;
   const { values } = answer;
   if (Object.keys(values).length !== item.fields.length) return undefined;
@@ -142,7 +146,7 @@ const make = Effect.gen(function* () {
     // The resolver keeps failed reads for the server's life; a retry after unlocking must re-read.
     yield* resolver.invalidate([reference]);
     const [value] = yield* resolver.read([reference]);
-    if (value === undefined || value.trim() === "") {
+    if (value === undefined || value === "") {
       return yield* new SecretRequestError({
         reason: "reference_unreadable",
         provider: yield* resolver.label(reference.provider),
@@ -293,8 +297,10 @@ const make = Effect.gen(function* () {
     const decoded = Option.flatMap(stored, (bytes) =>
       decodeStored(new TextDecoder().decode(bytes)),
     );
-    if (Option.isNone(decoded) || decoded.value.projectId !== input.projectId) {
-      return yield* new SecretRequestError({ reason: "ref_unavailable" });
+    if (Option.isNone(decoded)) return yield* new SecretRequestError({ reason: "ref_unavailable" });
+    // Before the expiry check, so a caller from another project never deletes the value.
+    if (decoded.value.projectId !== input.projectId) {
+      return yield* new SecretRequestError({ reason: "ref_wrong_project" });
     }
     if ((yield* Clock.currentTimeMillis) - decoded.value.savedAt > SECRET_REF_TTL_MS) {
       yield* removeLogged(storeName(input.ref));

@@ -1,8 +1,14 @@
 import { T, Var, useGT } from "gt-react";
 import type { ToolCallDiffTarget } from "../../diffPanelStore";
-import type { EnvironmentId, OrchestrationV2ProjectedTurnItem } from "@drgloo/contracts";
+import type {
+  EnvironmentId,
+  OrchestrationV2ProjectedTurnItem,
+  OrchestrationV2TurnItem,
+  ScopedThreadRef,
+} from "@drgloo/contracts";
 import {
   isJsonToolText,
+  toolArgumentLanguage,
   toolCallLines,
   turnItemDetailRevision,
   turnItemNeedsDetailFetch,
@@ -10,10 +16,12 @@ import {
   turnItemOutputText,
 } from "@drgloo/client-runtime/work-log/item-detail";
 import { formatDiffCount } from "@drgloo/client-runtime/diff-count";
-import { isJavaScriptReplTool } from "@drgloo/shared/toolActivity";
 import { ExternalLinkIcon } from "lucide-react";
 import { memo, type ReactNode, Suspense, use } from "react";
 
+import { canOpenLinksInApp, resolveLinkTarget } from "../../browser/browserLinkTarget";
+import { useOpenLink } from "../../browser/useOpenLink";
+import { useClientSettings } from "../../hooks/useSettings";
 import { useRenderedAppearance } from "../../hooks/useTheme";
 import { cn } from "../../lib/utils";
 import { resolveDiffThemeName } from "../../lib/diffRendering";
@@ -30,6 +38,7 @@ import { resolveExternalWebLinkHref } from "./externalLinkContextMenu";
 import type { ExpandedImagePreview } from "./ExpandedImagePreview";
 import { ShellCommandBlock } from "./ShellCommandBlock";
 import { useInitialOutputReady, type TurnItemSource } from "./timelineRowContext";
+import { fileSearchInspectorShowsPattern, formatFileChangeLine } from "./V2ItemInspector.logic";
 
 interface V2ItemInspectorProps {
   readonly onInitialOutputReady?: (() => void) | undefined;
@@ -159,6 +168,38 @@ function ToolOutputImages(props: ToolOutputState) {
   ));
 }
 
+export function TurnItemDetailStatus(props: {
+  readonly pending: boolean;
+  readonly error: string | null;
+  readonly unavailable?: boolean;
+}) {
+  const gt = useGT();
+  if (props.pending) {
+    return (
+      <div className="text-muted-foreground text-xs italic">
+        <T>Loading output…</T>
+      </div>
+    );
+  }
+  if (props.unavailable) {
+    return (
+      <div className="text-muted-foreground text-xs italic">
+        {gt("Output is no longer available.")}
+      </div>
+    );
+  }
+  if (props.error) {
+    return (
+      <div className="text-destructive text-xs">
+        <T>
+          Couldn&apos;t load output: <Var>{props.error}</Var>
+        </T>
+      </div>
+    );
+  }
+  return null;
+}
+
 function ToolOutput(props: ToolOutputState) {
   return props.output ? (
     <StructuredValue value={props.output} highlightJson />
@@ -196,11 +237,50 @@ export function FetchedToolOutput(props: {
   );
 }
 
+function WebSearchResultLink(props: {
+  readonly href: string;
+  readonly threadRef: ScopedThreadRef;
+  readonly children: ReactNode;
+}) {
+  const openLink = useOpenLink(props.threadRef);
+  // Subscribe so the synchronous _blank decision sees hydrated settings, as ChatMarkdown does.
+  const linkTargetPreference = useClientSettings((settings) => settings.browserLinkTarget);
+  return (
+    <a
+      href={props.href}
+      target="_blank"
+      rel="noreferrer"
+      className="inline-flex items-center gap-1 font-medium text-foreground hover:underline"
+      onClick={(event) => {
+        if (
+          resolveLinkTarget({
+            url: props.href,
+            event,
+            preference: linkTargetPreference,
+            canOpenInApp: canOpenLinksInApp(props.threadRef),
+          }) !== "app"
+        ) {
+          return;
+        }
+        event.preventDefault();
+        void openLink(props.href, { event }).catch(console.error);
+      }}
+    >
+      {props.children}
+      <ExternalLinkIcon className="size-3" />
+    </a>
+  );
+}
+
 function ToolCallBody(
   props: ToolOutputState & {
     readonly command?: string;
     readonly args?: unknown;
     readonly toolName?: string | null;
+    readonly nativeItemRef?: Extract<
+      OrchestrationV2TurnItem,
+      { type: "dynamic_tool" }
+    >["nativeItemRef"];
     readonly exitCode?: number | undefined;
     /** Replaces fetched output. */
     readonly outputSlot?: ReactNode;
@@ -213,20 +293,24 @@ function ToolCallBody(
       {call.command ? <ShellCommandBlock command={call.command} /> : null}
       {call.args ? (
         <div className="text-foreground/85">
-          {call.args.map(([key, value]) => (
-            <div key={key}>
-              <span className="text-muted-foreground">{key} </span>
-              {key === "html" ? (
-                <StructuredValue value={value} language="html" />
-              ) : key === "code" && isJavaScriptReplTool(props.toolName) ? (
-                <StructuredValue value={value} language="typescript" />
-              ) : isJsonToolText(value) ? (
-                <StructuredValue value={value} language="json" />
-              ) : (
-                value
-              )}
-            </div>
-          ))}
+          {call.args.map((argument) => {
+            const language = toolArgumentLanguage(
+              argument,
+              props.toolName != null
+                ? { toolName: props.toolName, nativeItemRef: props.nativeItemRef ?? null }
+                : undefined,
+            );
+            return (
+              <div key={argument.key}>
+                <span className="text-muted-foreground">{argument.key} </span>
+                {language ? (
+                  <StructuredValue value={argument.text} language={language} />
+                ) : (
+                  argument.text
+                )}
+              </div>
+            );
+          })}
         </div>
       ) : null}
       {call.argsText ? <StructuredValue value={call.argsText} highlightJson /> : null}
@@ -262,17 +346,24 @@ export const V2ItemInspector = memo(function V2ItemInspector(props: V2ItemInspec
   useInitialOutputReady(streamsOutput || outputState.pending, props.onInitialOutputReady);
   return (
     <div className="space-y-2 text-xs" data-v2-item-inspector={item.type}>
-      {item.type === "reasoning" && item.text ? (
-        <div className="rounded-md border border-border/45 bg-muted/15 p-2 italic text-muted-foreground">
-          <ChatMarkdown
-            text={item.text}
-            cwd={props.cwd}
-            threadRef={{
-              environmentId: props.environmentId,
-              threadId: props.projectedItem.sourceThreadId,
-            }}
-            lineBreaks
-          />
+      {item.type === "reasoning" && (item.text || outputState.pending || outputState.error) ? (
+        <div className="space-y-1.5">
+          {item.text ? (
+            <div className="rounded-md border border-border/45 bg-muted/15 p-2 italic text-muted-foreground">
+              <ChatMarkdown
+                text={item.text}
+                cwd={props.cwd}
+                threadRef={{
+                  environmentId: props.environmentId,
+                  threadId: props.projectedItem.sourceThreadId,
+                }}
+                lineBreaks
+              />
+            </div>
+          ) : null}
+          {outputState.pending || outputState.error ? (
+            <ToolOutput {...outputState} output={null} empty={false} />
+          ) : null}
         </div>
       ) : null}
 
@@ -331,11 +422,7 @@ export const V2ItemInspector = memo(function V2ItemInspector(props: V2ItemInspec
             <ul className="space-y-1 font-mono text-muted-foreground">
               {item.changes.map((change) => (
                 <li key={JSON.stringify([change.operation, change.oldPath, change.path])}>
-                  {change.operation} {change.oldPath ? `${change.oldPath} → ` : ""}
-                  {formatWorkspaceRelativePath(change.path, props.workspaceRoot)}
-                  {change.fileType || change.mimeType
-                    ? ` (${[change.fileType, change.mimeType].filter(Boolean).join(", ")})`
-                    : ""}
+                  {formatFileChangeLine(change, props.workspaceRoot)}
                 </li>
               ))}
             </ul>
@@ -343,11 +430,7 @@ export const V2ItemInspector = memo(function V2ItemInspector(props: V2ItemInspec
         </div>
       ) : null}
 
-      {/* The row label already shows the pattern unless the provider titled the search itself. */}
-      {item.type === "file_search" &&
-      item.pattern?.trim() &&
-      item.title &&
-      !item.title.includes(item.pattern.trim()) ? (
+      {item.type === "file_search" && fileSearchInspectorShowsPattern(item) ? (
         <div className={cn("text-foreground/85", monoClassName)}>{item.pattern}</div>
       ) : null}
 
@@ -370,15 +453,15 @@ export const V2ItemInspector = memo(function V2ItemInspector(props: V2ItemInspec
             return (
               <li key={JSON.stringify(result)}>
                 {safeHref ? (
-                  <a
+                  <WebSearchResultLink
                     href={safeHref}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1 font-medium text-foreground hover:underline"
+                    threadRef={{
+                      environmentId: props.environmentId,
+                      threadId: props.projectedItem.sourceThreadId,
+                    }}
                   >
                     {result.title ?? result.url}
-                    <ExternalLinkIcon className="size-3" />
-                  </a>
+                  </WebSearchResultLink>
                 ) : (
                   <p className="font-medium text-foreground">
                     {result.title ?? result.url ?? gt("Search result")}
@@ -394,6 +477,7 @@ export const V2ItemInspector = memo(function V2ItemInspector(props: V2ItemInspec
       {item.type === "dynamic_tool" ? (
         <ToolCallBody
           toolName={item.toolName}
+          nativeItemRef={item.nativeItemRef}
           args={item.input}
           {...outputState}
           onImageExpand={props.onImageExpand}

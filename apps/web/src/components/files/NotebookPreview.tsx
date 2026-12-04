@@ -96,7 +96,7 @@ export default function NotebookPreview(props: {
         })}{" "}
         · {props.notebook.language}
         {props.sizeBytes !== undefined
-          ? ` · ${props.sizeBytes === 0 ? gt("0 bytes") : formatAttachmentSize(props.sizeBytes, messages)}`
+          ? ` · ${props.sizeBytes === 0 ? gt("0 bytes") : formatAttachmentSize(props.sizeBytes, messages, undefined)}`
           : ""}
       </div>
       <FileSurfaceNotice>

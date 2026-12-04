@@ -702,6 +702,65 @@ describe("AcpSessionRuntime", () => {
     );
   });
 
+  // agy 1.5.22 advertises no mcpCapabilities, yet Antigravity threads must still reach the
+  // user's HTTP MCP servers. Agents that did not opt in keep the strict ACP filter.
+  it.effect.each([
+    { verb: "keeps", acceptsUnadvertisedHttpMcp: true },
+    { verb: "drops", acceptsUnadvertisedHttpMcp: undefined },
+  ])(
+    "$verb a user's HTTP MCP server for an agent that advertises no MCP transports",
+    ({ acceptsUnadvertisedHttpMcp }) => {
+      const requestEvents: Array<AcpSessionRuntime.AcpSessionRequestLogEvent> = [];
+      return Effect.gen(function* () {
+        const runtime = yield* AcpSessionRuntime.AcpSessionRuntime;
+        yield* runtime.start();
+
+        const created = requestEvents.find(
+          (event) => event.method === "session/new" && event.status === "started",
+        );
+        const names = (
+          (created?.payload as { mcpServers?: ReadonlyArray<{ name: string }> } | undefined)
+            ?.mcpServers ?? []
+        ).map((server) => server.name);
+        expect(names).toEqual(acceptsUnadvertisedHttpMcp ? ["tempo", "better-auth"] : ["tempo"]);
+      }).pipe(
+        Effect.provide(
+          AcpSessionRuntime.layer({
+            spawn: { command: mockAgentCommand, args: mockAgentArgs },
+            cwd: process.cwd(),
+            clientInfo: { name: "tempo-test", version: "0.0.0" },
+            authMethodId: "test",
+            ...(acceptsUnadvertisedHttpMcp ? { acceptsUnadvertisedHttpMcp } : {}),
+            mcpServers: [
+              { name: "tempo", command: "/usr/bin/node", args: [], env: [] },
+              {
+                type: "http",
+                name: "better-auth",
+                url: "https://mcp.better-auth.com/mcp",
+                headers: [],
+              },
+            ],
+            httpMcpServers: [
+              { type: "http", name: "tempo", url: "http://127.0.0.1:1/mcp", headers: [] },
+              {
+                type: "http",
+                name: "better-auth",
+                url: "https://mcp.better-auth.com/mcp",
+                headers: [],
+              },
+            ],
+            requestLogger: (event) =>
+              Effect.sync(() => {
+                requestEvents.push(event);
+              }),
+          }),
+        ),
+        Effect.scoped,
+        Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+      );
+    },
+  );
+
   it.effect("supports v2 session deletion and secret-safe provider management", () => {
     const requestEvents: Array<AcpSessionRuntime.AcpSessionRequestLogEvent> = [];
     return Effect.gen(function* () {
@@ -784,6 +843,38 @@ describe("AcpSessionRuntime", () => {
               TEMPO_ACP_AUTH_METHOD_ID: "test",
               TEMPO_ACP_REQUIRE_AUTH: "1",
             },
+          },
+          cwd: process.cwd(),
+          clientInfo: { name: "tempo-test", version: "0.0.0" },
+          requestLogger: (event) =>
+            Effect.sync(() => {
+              requestEvents.push(event);
+            }),
+        }),
+      ),
+      Effect.scoped,
+      Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+    );
+  });
+
+  it.effect("does not log in when a v2 agent omits authMethods", () => {
+    const requestEvents: Array<AcpSessionRuntime.AcpSessionRequestLogEvent> = [];
+    return Effect.gen(function* () {
+      const runtime = yield* AcpSessionRuntime.AcpSessionRuntime;
+      const result = yield* Effect.result(runtime.start());
+
+      expect(Result.isFailure(result)).toBe(true);
+      expect(
+        requestEvents.filter((event) => event.status === "started").map((event) => event.method),
+      ).toEqual(["initialize", "session/new"]);
+    }).pipe(
+      Effect.provide(
+        AcpSessionRuntime.layer({
+          authMethodId: "test",
+          spawn: {
+            command: mockAgentCommand,
+            args: mockAgentArgs,
+            env: { TEMPO_ACP_REQUIRE_AUTH: "1" },
           },
           cwd: process.cwd(),
           clientInfo: { name: "tempo-test", version: "0.0.0" },

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - pre-ready Electron setup reads settings, prepares the Linux desktop entry, and asks Hyprland for its version synchronously before app services are available.
+// @effect-diagnostics nodeBuiltinImport:off - pre-ready Electron setup reads settings, prepares the Linux desktop entry, and asks Hyprland and D-Bus synchronously before app services are available.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
@@ -15,10 +15,12 @@ import * as DesktopEarlyElectronStartup from "./DesktopEarlyElectronStartup.ts";
 import { trimmedString } from "./DesktopConfig.ts";
 import { resolveDesktopAppBranding } from "./DesktopEnvironment.ts";
 import {
+  isInstalledUrlHandler,
   renderUrlHandlerDesktopEntry,
   replacedVersionedAppImagePath,
 } from "./DesktopLinuxUrlHandler.ts";
 import * as ElectronProtocol from "../electron/ElectronProtocol.ts";
+import { parseDbusSendStrings } from "../linuxSecretStorage.ts";
 
 export interface DesktopPreReadyCommandLineReader {
   readonly hasSwitch: (switchName: string) => boolean;
@@ -45,23 +47,75 @@ export const resolveEarlyLinuxElectronOptionsFromProcess = (
     homeDirectory,
     joinPath: NodePath.posix.join,
     readFileString: (path) => NodeFS.readFileSync(path, "utf8"),
+    sessionBus: {
+      listNames: () =>
+        ["ListNames", "ListActivatableNames"].flatMap((method) =>
+          parseDbusSendStrings(callSessionBus(method)),
+        ),
+      getNameOwner: (name) => {
+        try {
+          return parseDbusSendStrings(callSessionBus("GetNameOwner", `string:${name}`))[0] ?? null;
+        } catch {
+          return null;
+        }
+      },
+    },
   });
+
+const callSessionBus = (method: string, ...args: ReadonlyArray<string>): string =>
+  NodeChildProcess.execFileSync(
+    "dbus-send",
+    [
+      "--session",
+      "--print-reply",
+      "--dest=org.freedesktop.DBus",
+      "/org/freedesktop/DBus",
+      `org.freedesktop.DBus.${method}`,
+      ...args,
+    ],
+    { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 1000, maxBuffer: 256 * 1024 },
+  );
 
 export class DesktopPreReadyElectronOptions extends Context.Service<
   DesktopPreReadyElectronOptions,
   {
     readonly linux: DesktopEarlyElectronStartup.EarlyLinuxElectronOptions | null;
+    readonly installedUrlHandler: string | null;
     readonly linuxPasswordStoreCommandLine: string | null;
   }
 >()("@drgloo/desktop/app/DesktopPreReadyPlatform/DesktopPreReadyElectronOptions") {}
 
 const LinuxDesktopEntryConfig = Config.all({
+  xdgDataDirs: trimmedString("XDG_DATA_DIRS"),
   xdgDataHome: trimmedString("XDG_DATA_HOME"),
   launcherPath: trimmedString("TEMPO_DESKTOP_LAUNCHER_PATH"),
   appImagePath: trimmedString("APPIMAGE"),
   // electron-updater sets this on the AppImage it relaunches after installing an update.
   relaunchedByUpdater: trimmedString("APPIMAGE_SILENT_INSTALL"),
 });
+
+function findInstalledUrlHandler(
+  applicationsDir: string,
+  dataDirs: string,
+  execTarget: string,
+  scheme: string,
+): string | null {
+  const name = "tempo.desktop";
+  const systemDirs = dataDirs.split(":").filter((dir) => NodePath.posix.isAbsolute(dir));
+  for (const dir of [
+    applicationsDir,
+    ...systemDirs.map((dir) => NodePath.posix.join(dir, "applications")),
+  ]) {
+    try {
+      const entry = NodeFS.readFileSync(NodePath.posix.join(dir, name), "utf8");
+      // The first entry with this ID takes precedence, including a user's Hidden=true override.
+      return isInstalledUrlHandler(entry, execTarget, scheme) ? name : null;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") return null;
+    }
+  }
+  return null;
+}
 
 /** @public */
 export const make = Effect.gen(function* () {
@@ -76,6 +130,7 @@ export const make = Effect.gen(function* () {
     const linux =
       platform === "linux" ? resolveEarlyLinuxElectronOptionsFromProcess(homeDirectory) : null;
 
+    let installedUrlHandler: string | null = null;
     if (linux !== null) {
       DesktopEarlyElectronStartup.restoreEarlyLinuxDeviceScaleFactor({
         env: process.env,
@@ -139,6 +194,22 @@ export const make = Effect.gen(function* () {
             }
           } catch {}
         }
+        const execTarget =
+          Option.getOrUndefined(linuxDesktopEntryConfig.launcherPath) ??
+          Option.getOrUndefined(appImagePath) ??
+          process.execPath;
+        const scheme = ElectronProtocol.getDesktopScheme(linux.isDevelopment);
+        if (Electron.app.isPackaged && !linux.isDevelopment && Option.isNone(appImagePath)) {
+          installedUrlHandler = findInstalledUrlHandler(
+            applicationsDir,
+            Option.getOrElse(
+              linuxDesktopEntryConfig.xdgDataDirs,
+              () => "/usr/local/share:/usr/share",
+            ),
+            execTarget,
+            scheme,
+          );
+        }
         NodeFS.writeFileSync(
           desktopEntryPath,
           renderUrlHandlerDesktopEntry({
@@ -146,14 +217,8 @@ export const make = Effect.gen(function* () {
               isDevelopment: linux.isDevelopment,
               appVersion: Electron.app.getVersion(),
             }).displayName,
-            execTarget:
-              Option.getOrUndefined(
-                Option.orElse(
-                  linuxDesktopEntryConfig.launcherPath,
-                  () => linuxDesktopEntryConfig.appImagePath,
-                ),
-              ) ?? process.execPath,
-            scheme: ElectronProtocol.getDesktopScheme(linux.isDevelopment),
+            execTarget,
+            scheme: installedUrlHandler === null ? scheme : null,
             ...(iconPath === undefined ? {} : { iconPath }),
           }),
           "utf8",
@@ -183,7 +248,7 @@ export const make = Effect.gen(function* () {
       }
     }
 
-    return { linux, linuxPasswordStoreCommandLine };
+    return { linux, installedUrlHandler, linuxPasswordStoreCommandLine };
   });
 }).pipe(Effect.withSpan("desktop.electron.configureBeforeReady"));
 

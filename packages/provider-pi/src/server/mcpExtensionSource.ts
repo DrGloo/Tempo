@@ -12,8 +12,11 @@ export const TEMPO_MCP_BEARER_ENV = "TEMPO_MCP_BEARER_TOKEN";
 export const TEMPO_PI_RUNTIME_MODE_ENV = "TEMPO_PI_RUNTIME_MODE";
 /** Set to "1" for a thread in Auto, so its lead also gets the Auto team instructions. */
 export const TEMPO_PI_AUTO_MODE_ENV = "TEMPO_PI_AUTO_MODE";
+// Set when Tempo spawns Pi on an existing session, whose startup hooks act as a resume.
+export const TEMPO_PI_RESUMED_STARTUP_ENV = "TEMPO_PI_RESUMED_STARTUP";
 export const TEMPO_PI_MCP_EXTENSION_PATH_ENV = "TEMPO_PI_MCP_EXTENSION_PATH";
 export const PI_TEMPO_SERVICE_TIER_COMMAND = "tempo-service-tier";
+export const PI_TEMPO_ADMIT_COMMAND = "tempo-admit";
 
 // These tools trigger file-change approvals, bypassed by Auto-accept edits.
 export const PI_FILE_CHANGE_TOOLS = ["edit", "write"] as const;
@@ -28,12 +31,14 @@ import { Type } from "typebox";
 const URL_ENV = ${JSON.stringify(TEMPO_MCP_URL_ENV)};
 const TOKEN_ENV = ${JSON.stringify(TEMPO_MCP_BEARER_ENV)};
 const RUNTIME_MODE_ENV = ${JSON.stringify(TEMPO_PI_RUNTIME_MODE_ENV)};
+const RESUMED_STARTUP_ENV = ${JSON.stringify(TEMPO_PI_RESUMED_STARTUP_ENV)};
 const EXTENSION_PATH_ENV = ${JSON.stringify(TEMPO_PI_MCP_EXTENSION_PATH_ENV)};
 const ORCHESTRATION_INSTRUCTIONS = ${JSON.stringify(TEMPO_ORCHESTRATION_INSTRUCTIONS.trim())};
 const AUTO_MODE_ENV = ${JSON.stringify(TEMPO_PI_AUTO_MODE_ENV)};
 const AUTO_ORCHESTRATION_INSTRUCTIONS = ${JSON.stringify(TEMPO_AUTO_ORCHESTRATION_SECTION)};
 const PULL_REQUEST_LINKING_INSTRUCTIONS = ${JSON.stringify(PULL_REQUEST_LINKING_INSTRUCTIONS)};
 const SERVICE_TIER_COMMAND = ${JSON.stringify(PI_TEMPO_SERVICE_TIER_COMMAND)};
+const ADMIT_COMMAND = ${JSON.stringify(PI_TEMPO_ADMIT_COMMAND)};
 const PROTOCOL = "2025-06-18";
 const READ_ONLY_TOOLS = new Set(["read", "grep", "find", "ls"]);
 const FILE_CHANGE_TOOLS = new Set(${JSON.stringify(PI_FILE_CHANGE_TOOLS)});
@@ -260,6 +265,30 @@ function createMcpClient(endpoint: string, token: string) {
 }
 
 export default async function tempoMcpExtension(pi: ExtensionAPI) {
+  // A resumed session's hooks can start a run before Tempo owns the thread or applies its model.
+  // Hold every run before its first model call until Tempo admits it from an owned turn. CLI
+  // extensions load first, so this gate closes before other session_start hooks run.
+  let admission: { readonly opened: Promise<void>; readonly open: () => void } | undefined;
+  pi.on("session_start", (event) => {
+    // Pi can emit resume twice for one switch; a replaced gate would strand runs held on the first.
+    const resumed =
+      event.reason === "resume" || (event.reason === "startup" && env(RESUMED_STARTUP_ENV) === "1");
+    if (!resumed || admission !== undefined) return;
+    let open = () => {};
+    const opened = new Promise<void>((resolve) => (open = resolve));
+    admission = { opened, open };
+  });
+  pi.on("before_agent_start", async () => {
+    await admission?.opened;
+  });
+  pi.registerCommand(ADMIT_COMMAND, {
+    description: "Release runs Tempo held until it owned the resumed session",
+    handler: async () => {
+      admission?.open();
+      admission = undefined;
+    },
+  });
+
   // RPC has no trust prompt, so Pi skips an untrusted folder's protected resources. Session
   // replacement reruns this factory without project_trust, and Tempo drops notices outside a turn,
   // so check each session's first turn. An explicit --no-approve is deliberate and stays quiet.
@@ -314,6 +343,39 @@ export default async function tempoMcpExtension(pi: ExtensionAPI) {
     handler: async (args) => {
       serviceTier = args.trim() || undefined;
     },
+  });
+
+  // An image whose declared type disagrees with its bytes makes Anthropic reject the request, and it
+  // stays in history. Relabel every image from its bytes before each model call, including older ones.
+  const imageMimeType = (data: string): string | undefined => {
+    const bytes = Buffer.from(data.slice(0, 16), "base64");
+    const startsWith = (signature: readonly number[], offset = 0) =>
+      signature.every((byte, index) => bytes[offset + index] === byte);
+    if (startsWith([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return "image/png";
+    if (startsWith([0xff, 0xd8, 0xff])) return "image/jpeg";
+    if (startsWith([0x47, 0x49, 0x46, 0x38, 0x37, 0x61]) || startsWith([0x47, 0x49, 0x46, 0x38, 0x39, 0x61]))
+      return "image/gif";
+    if (startsWith([0x52, 0x49, 0x46, 0x46]) && startsWith([0x57, 0x45, 0x42, 0x50], 8)) return "image/webp";
+    return undefined;
+  };
+  pi.on("context", (event) => {
+    let changed = false;
+    const messages = event.messages.map((message) => {
+      const content = (message as { content?: unknown }).content;
+      if (!Array.isArray(content)) return message;
+      let relabelled = false;
+      const next = content.map((block) => {
+        if (block?.type !== "image" || typeof block.data !== "string") return block;
+        const mimeType = imageMimeType(block.data);
+        if (mimeType === undefined || mimeType === block.mimeType) return block;
+        relabelled = true;
+        return { ...block, mimeType };
+      });
+      if (!relabelled) return message;
+      changed = true;
+      return { ...message, content: next };
+    });
+    if (changed) return { messages };
   });
 
   pi.on("before_provider_request", (event, ctx) => {
@@ -481,13 +543,30 @@ export default async function tempoMcpExtension(pi: ExtensionAPI) {
     // in history or guidance. Eagerly load Tempo schemas, including after tree
     // restores, while retaining deferred exposure for Pi's allowlist rules.
     // Pi still applies --tools/--exclude-tools to this active loadout.
+    const eagerSchemas = ctx.model?.api === "openai-completions";
     const required = [
       ...(hasToolSearch ? ["tool_search"] : []),
-      ...(ctx.model?.api === "openai-completions" ? catalog.map((tool) => TOOL_PREFIX + tool.name) : []),
+      ...(eagerSchemas ? catalog.map((tool) => TOOL_PREFIX + tool.name) : []),
     ];
     const current = pi.getActiveTools();
     const missing = required.filter((name) => !current.includes(name));
     if (missing.length > 0) pi.setActiveTools([...current, ...missing]);
+    // An alias is callable only while active, and Pi records every active
+    // declaration in the transcript, hidden or not. Calls to the alias of an
+    // active public tool are renamed at message_end instead. Once tool_search
+    // loads a deferred tool, its alias is already in the transcript: dropping it
+    // re-declares it in the prompt head, so the next request misses the cache.
+    const registered = new Set(pi.getAllTools().map((tool) => tool.name));
+    const loaded = pi.getActiveTools();
+    const aliases = catalog
+      .filter((tool) => registered.has(ALIAS_PREFIX + tool.name) &&
+        followsPublicTool(tool.name, registered, loaded) &&
+        (!loaded.includes(TOOL_PREFIX + tool.name) ||
+          (!eagerSchemas && isDeferred(tool.name) && loaded.includes(ALIAS_PREFIX + tool.name))))
+      .map((tool) => ALIAS_PREFIX + tool.name);
+    const kept = loaded.filter((name) => !name.startsWith(ALIAS_PREFIX) || aliases.includes(name));
+    const added = aliases.filter((name) => !loaded.includes(name));
+    if (added.length > 0 || kept.length !== loaded.length) pi.setActiveTools([...kept, ...added]);
   };
 
   // Tree navigation restores its saved loadout after session_start.

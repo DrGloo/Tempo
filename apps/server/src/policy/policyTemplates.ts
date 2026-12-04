@@ -76,7 +76,7 @@ const policies = (): ReadonlyArray<Policy> => [
   {
     id: "Clients",
     title: "Allowed clients",
-    help: "What may connect to Tempo on this machine.\n\nWithout Remote, Tempo only listens on this machine, does not create pairing links, signs out devices that paired earlier, and turns Tempo Connect off. Check at least one client.\n\nDisabled or Not Configured: no restriction.",
+    help: "What may connect to Tempo on this machine.\n\nWithout Remote, Tempo only listens on this machine, does not create pairing links, signs out devices that paired earlier, and turns remote linking off. Check at least one client.\n\nDisabled or Not Configured: no restriction.",
     elements: [
       {
         kind: "checkbox",
@@ -103,8 +103,8 @@ const policies = (): ReadonlyArray<Policy> => [
   },
   {
     id: "Connect",
-    title: "Allow Tempo Connect",
-    help: "Disabled turns Tempo Connect off and unlinks this machine. Other remote access still follows Allowed clients.\n\nEnabled or Not Configured leaves Tempo Connect available.",
+    title: "Allow remote linking",
+    help: "Disabled turns remote linking off and unlinks this machine. Other remote access still follows Allowed clients.\n\nEnabled or Not Configured leaves remote linking available.",
     toggle: "Connect",
   },
   {
@@ -188,7 +188,9 @@ const escapeXml = (text: string) =>
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
+    .replaceAll('"', "&quot;")
+    // XML parsers can normalize literal carriage returns before decoding text.
+    .replaceAll("\r", "&#13;");
 
 // ADMX keys are relative to the hive the policy class picks.
 const ADMX_KEY = WINDOWS_POLICY_KEY.replace(/^HKLM\\/, "");

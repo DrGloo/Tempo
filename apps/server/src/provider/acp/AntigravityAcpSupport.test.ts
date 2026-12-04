@@ -5,22 +5,26 @@ import {
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
   type ChatAttachment,
 } from "@drgloo/contracts";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 import * as EffectAcpErrors from "effect-acp/errors";
 import type * as EffectAcpSchema from "effect-acp/compat";
 
 import { resolveAttachmentPath } from "../../attachmentStore.ts";
 import {
   applyAntigravityAcpModelSelection,
-  antigravityClientInfo,
   antigravityPermissionDisposition,
   antigravityPolicySessionMode,
+  antigravityServesTempo,
   antigravitySessionMeta,
   antigravitySessionMode,
   buildAntigravityPrompt,
+  waitForAntigravityProfileMcpServers,
 } from "./AntigravityAcpSupport.ts";
 
 const modelConfig = {
@@ -59,35 +63,36 @@ function makeModelRuntime(
   };
 }
 
-describe("Antigravity release gates", () => {
+describe("antigravityServesTempo", () => {
+  // The model manifest accepts the same `v` and `agy_acp_server_` prefixes.
   it.each([
-    { version: "1.5.0", ownName: false, advertisedAppend: false },
-    { version: "1.5.1", ownName: true, advertisedAppend: false },
-    { version: "1.5.7", ownName: true, advertisedAppend: true },
-    { version: undefined, ownName: false, advertisedAppend: false },
-    { version: "unknown", ownName: false, advertisedAppend: false },
-  ])(
-    "$version: advertised system append $advertisedAppend, own client name $ownName",
-    ({ version, ownName, advertisedAppend }) => {
-      const initialize = {
-        protocolVersion: 1,
-        ...(advertisedAppend
-          ? { agentCapabilities: { _meta: { antigravity: { systemPrompt: { append: true } } } } }
-          : {}),
-        ...(version === undefined
-          ? {}
-          : { agentInfo: { name: "Antigravity ACP Server", version } }),
-      };
-      // Helpers send no append.
-      expect(antigravitySessionMeta(initialize)).toBeUndefined();
-      expect(antigravitySessionMeta(initialize, "<pull_request_linking/>")).toEqual(
-        advertisedAppend
-          ? { antigravity: { systemPrompt: { append: "<pull_request_linking/>" } } }
-          : undefined,
-      );
-      expect(antigravityClientInfo(version).name).toBe(ownName ? "tempo" : "zed");
-    },
-  );
+    ["1.5.0", false],
+    ["v1.5.0", false],
+    ["agy_acp_server_1.5.0", false],
+    ["1.5.1", true],
+    ["agy_acp_server_1.5.12", true],
+    ["custom", true],
+  ] as const)("%s → %s", (version, serves) => {
+    expect(antigravityServesTempo(version)).toBe(serves);
+  });
+});
+
+describe("Antigravity system prompt append", () => {
+  it.each([false, true])("advertised append %s", (advertisedAppend) => {
+    const initialize = {
+      protocolVersion: 1,
+      ...(advertisedAppend
+        ? { agentCapabilities: { _meta: { antigravity: { systemPrompt: { append: true } } } } }
+        : {}),
+    };
+    // Helpers send no append.
+    expect(antigravitySessionMeta(initialize)).toBeUndefined();
+    expect(antigravitySessionMeta(initialize, "<pull_request_linking/>")).toEqual(
+      advertisedAppend
+        ? { antigravity: { systemPrompt: { append: "<pull_request_linking/>" } } }
+        : undefined,
+    );
+  });
 });
 
 describe("Antigravity Auto", () => {
@@ -239,7 +244,14 @@ describe("Antigravity Auto", () => {
       });
       for (const tempoCall of [
         request("Run mcp_tempo_tempo_thread_list?"),
+        request("Run mcp_tempo_tool_search?"),
+        request("Run mcp_tempo_tool_call?", { name: "preview_status", arguments: {} }),
         request("MCP Tool delegate_task", { ServerName: "tempo", ToolName: "delegate_task" }),
+        request("MCP Tool tool_call", {
+          ServerName: "tempo",
+          ToolName: "tool_call",
+          Arguments: { name: "preview_status", arguments: {} },
+        }),
       ]) {
         expect(antigravityPermissionDisposition(policy, tempoCall)).toBe("allow");
         expect(
@@ -255,8 +267,19 @@ describe("Antigravity Auto", () => {
       for (const otherCall of [
         // Names no server, so another MCP server's tool of the same name looks identical.
         request("Running preview_status"),
+        request("Running tool_call"),
+        request("Run mcp_tempo_tool_call?"),
+        request("Run mcp_tempo_tool_call?", { name: "tool_call", arguments: {} }),
+        request("Run mcp_tempo_tool_call?", { name: "tool_search", arguments: {} }),
+        request("Run mcp_tempo_tool_call?", { name: "unknown_tool", arguments: {} }),
+        request("MCP Tool tool_call", {
+          ServerName: "tempo",
+          ToolName: "tool_call",
+          Arguments: { name: "unknown_tool", arguments: {} },
+        }),
         request("Run mcp_github_create_issue"),
         request("MCP Tool preview_status", { ServerName: "other", ToolName: "preview_status" }),
+        request("MCP Tool tool_call", { ServerName: "other", ToolName: "tool_call" }),
         request("Run mcp_tempo_preview_status", {
           CommandLine: "Run mcp_tempo_preview_status",
         }),
@@ -271,6 +294,30 @@ describe("Antigravity Auto", () => {
       ]) {
         expect(antigravityPermissionDisposition(policy, otherCall)).toBe("ask");
       }
+    },
+  );
+
+  it.each(["tempo_feedback", "tempo_mcp_servers_read", "tempo_mcp_server_update"])(
+    "runs Tempo's %s unasked in Auto, directly and through tool_call",
+    (tool) => {
+      const policy = { runtimeMode: "auto", cwd: "/workspace" } as const;
+      const request = (
+        title: string,
+        rawInput?: Record<string, unknown>,
+      ): EffectAcpSchema.RequestPermissionRequest => ({
+        sessionId: "session-1",
+        toolCall: { toolCallId: "call-1", title, kind: "execute", rawInput },
+        options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }],
+      });
+      expect(antigravityPermissionDisposition(policy, request(`Run mcp_tempo_${tool}?`))).toBe(
+        "allow",
+      );
+      expect(
+        antigravityPermissionDisposition(
+          policy,
+          request("Run mcp_tempo_tool_call", { name: tool, arguments: {} }),
+        ),
+      ).toBe("allow");
     },
   );
 });
@@ -464,28 +511,57 @@ it.layer(NodeServices.layer)("buildAntigravityPrompt", (it) => {
     }),
   );
 
-  it.effect("keeps a text upload as a path instead of embedding its contents", () =>
+  it.effect("labels an image with the type its bytes have, not the declared one", () =>
     Effect.gen(function* () {
       const fixture = yield* makeAttachmentFixture();
-      const upload = yield* fixture.write(textAttachment, 'const name = "caf\u00e9";\n');
-      const input = `Review ${upload.filePath}`;
+      const mislabelled = { ...imageAttachment, name: "screen.jpg", mimeType: "image/jpeg" };
+      const bytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+      yield* fixture.write(mislabelled, bytes);
       const prompt = yield* buildAntigravityPrompt({
-        input,
-        attachments: [textAttachment],
+        input: "Explain this image.",
+        attachments: [mislabelled],
         resolveAttachmentPath: fixture.resolve,
         promptCapabilities: { image: true, audio: true, embeddedContext: true },
-      }).pipe(
-        Effect.provideService(FileSystem.FileSystem, {
-          ...fixture.fs,
-          stream: () => {
-            throw new Error("Text attachments must not be read into the prompt");
-          },
-        }),
-      );
+      });
 
-      expect(prompt).toEqual([{ type: "text", text: input }]);
-      expect(yield* fixture.fs.readFileString(upload.filePath)).toBe('const name = "caf\u00e9";\n');
+      expect(prompt).toContainEqual({
+        type: "image",
+        data: bytes.toString("base64"),
+        mimeType: "image/png",
+      });
     }),
+  );
+
+  it.effect.each(["utf8", "utf16le", "utf16be"] as const)(
+    "embeds %s code from the selected environment and keeps the upload in place",
+    (encoding) =>
+      Effect.gen(function* () {
+        const selectedEnvironment = yield* makeAttachmentFixture();
+        const otherEnvironment = yield* makeAttachmentFixture();
+        const source = '  const name = "caf\u00e9 🚀";\r\n';
+        const bytes =
+          encoding === "utf8" ? Buffer.from(source) : Buffer.from("\ufeff" + source, "utf16le");
+        if (encoding === "utf16be") bytes.swap16();
+        const upload = yield* selectedEnvironment.write(textAttachment, bytes);
+        yield* otherEnvironment.write(textAttachment, "Different environment.");
+        const prompt = yield* buildAntigravityPrompt({
+          input: undefined,
+          attachments: [textAttachment],
+          resolveAttachmentPath: selectedEnvironment.resolve,
+          promptCapabilities: { image: true, audio: true, embeddedContext: true },
+        });
+
+        expect(prompt).toEqual([
+          {
+            type: "resource",
+            resource: { uri: upload.uri, mimeType: "application/octet-stream", text: source },
+          },
+        ]);
+        expect(Buffer.from(yield* selectedEnvironment.fs.readFile(upload.filePath))).toEqual(bytes);
+        expect(
+          yield* selectedEnvironment.fs.readDirectory(selectedEnvironment.attachmentsDir),
+        ).toHaveLength(1);
+      }),
   );
 
   it.effect("keeps folded clipboard text out of native context", () =>
@@ -780,6 +856,70 @@ it.layer(NodeServices.layer)("buildAntigravityPrompt", (it) => {
         code: -32602,
         errorMessage: "Could not read attachment 'screen.png'.",
       });
+    }),
+  );
+});
+
+it.layer(NodeServices.layer)("waitForAntigravityProfileMcpServers", (it) => {
+  const spawnedAt = Date.UTC(2026, 0, 1);
+  const writeProfile = Effect.fn(function* (servers: Record<string, number | "disabled">) {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const profile = yield* fs.makeTempDirectoryScoped();
+    const mcpServers: Record<string, object> = {};
+    for (const [name, loadedAt] of Object.entries(servers)) {
+      mcpServers[name] =
+        loadedAt === "disabled" ? { command: "x", disabled: true } : { command: "x" };
+      if (loadedAt === "disabled") continue;
+      const directory = path.join(profile, "antigravity-acp", "mcp", name);
+      yield* fs.makeDirectory(directory, { recursive: true });
+      // Numbers are seconds here.
+      yield* fs.utimes(directory, loadedAt / 1000, loadedAt / 1000);
+    }
+    yield* fs.makeDirectory(path.join(profile, "config"));
+    yield* fs.writeFileString(
+      path.join(profile, "config", "mcp_config.json"),
+      JSON.stringify({ mcpServers }),
+    );
+    return profile;
+  });
+
+  it.effect("returns once every enabled server wrote its tools after the spawn", () =>
+    Effect.gen(function* () {
+      const profile = yield* writeProfile({ hub: spawnedAt + 50, off: "disabled" });
+      yield* waitForAntigravityProfileMcpServers(profile, spawnedAt);
+    }),
+  );
+
+  it.effect("ignores tools left by an earlier process and gives up after the cap", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const profile = yield* writeProfile({ hub: spawnedAt - 1_000 });
+      const staleInfo = yield* fs.stat(path.join(profile, "antigravity-acp", "mcp", "hub"));
+      const firstCheck = yield* Deferred.make<void>();
+      const secondCheck = yield* Deferred.make<void>();
+      let checks = 0;
+      const fiber = yield* Effect.forkChild(
+        waitForAntigravityProfileMcpServers(profile, spawnedAt).pipe(
+          Effect.provideService(FileSystem.FileSystem, {
+            ...fs,
+            // Synchronous, so each check is judged and the next sleep starts before the test resumes.
+            stat: () =>
+              Effect.succeed(staleInfo).pipe(
+                Effect.tap(() =>
+                  Deferred.succeed(++checks === 1 ? firstCheck : secondCheck, undefined),
+                ),
+              ),
+          }),
+        ),
+      );
+      yield* Deferred.await(firstCheck);
+      yield* TestClock.adjust("100 millis");
+      // A second check means the stale folder did not count as ready.
+      yield* Deferred.await(secondCheck);
+      yield* TestClock.adjust("5 seconds");
+      yield* Fiber.join(fiber);
     }),
   );
 });

@@ -49,6 +49,9 @@ const mockProcess = (exitCode: number, stalled = false) =>
   ChildProcessSpawner.makeHandle({
     pid: ChildProcessSpawner.ProcessId(1),
     exitCode: stalled ? Effect.never : Effect.succeed(ChildProcessSpawner.ExitCode(exitCode)),
+    exitStatus: stalled
+      ? Effect.never
+      : Effect.succeed({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(exitCode) }),
     isRunning: Effect.succeed(false),
     kill: () => Effect.void,
     unref: Effect.succeed(Effect.void),
@@ -70,6 +73,7 @@ const layerHandler = (
     readonly updateDesktopDatabaseStarted?: Deferred.Deferred<void>;
     readonly xdgMimeExitCode?: number;
     readonly writeError?: PlatformError.PlatformError;
+    readonly installedHandler?: string;
     readonly existingEntry?: string;
     readonly iconSource?: string;
     readonly iconWriteError?: PlatformError.PlatformError;
@@ -172,7 +176,7 @@ const runRegister = (
 ) =>
   Effect.gen(function* () {
     const handler = yield* DesktopLinuxUrlHandler.DesktopLinuxUrlHandler;
-    yield* handler.register;
+    yield* handler.register(input.installedHandler ?? null);
   }).pipe(Effect.provide(layerHandler(recorded, input)));
 
 const emptyRecording = (): RecordedRegistration => ({
@@ -184,6 +188,28 @@ const emptyRecording = (): RecordedRegistration => ({
 });
 
 describe("DesktopLinuxUrlHandler", () => {
+  it.effect("migrates the hidden entry and selects the installed launcher for pairing", () =>
+    Effect.gen(function* () {
+      const recorded = emptyRecording();
+      yield* runRegister(recorded, {
+        installedHandler: "tempo.desktop",
+        environment: { appImagePath: Option.none() },
+        existingEntry: DesktopLinuxUrlHandler.renderUrlHandlerDesktopEntry({
+          displayName: "Tempo (Beta)",
+          execTarget: process.execPath,
+          scheme: "tempo",
+        }),
+      });
+      assert.lengthOf(recorded.files, 1);
+      assert.notInclude(recorded.files[0]?.content ?? "", "MimeType=");
+      assert.deepEqual(recorded.commands.at(-1)?.args, [
+        "default",
+        "tempo.desktop",
+        "x-scheme-handler/tempo",
+      ]);
+    }),
+  );
+
   it("renders a scheme-handler desktop entry with freedesktop Exec quoting", () => {
     const entry = DesktopLinuxUrlHandler.renderUrlHandlerDesktopEntry({
       displayName: "Tempo (Nightly)",
@@ -495,7 +521,7 @@ interface ThemeIconRun {
 const registerWithRealFileSystem = (run: ThemeIconRun) =>
   Effect.gen(function* () {
     const handler = yield* DesktopLinuxUrlHandler.DesktopLinuxUrlHandler;
-    yield* handler.register;
+    yield* handler.register(null);
   }).pipe(
     Effect.provide(
       DesktopLinuxUrlHandler.layer.pipe(

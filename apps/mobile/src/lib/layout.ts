@@ -54,13 +54,10 @@ export function deriveThreadWorkLogSizing(input: {
 }
 
 const AUXILIARY_PANE_MIN_WIDTH = 260;
-const AUXILIARY_PANE_MAX_WIDTH = 480;
-const AUXILIARY_PANE_DEFAULT_MAX_WIDTH = 320;
 const FILE_INSPECTOR_MIN_VIEWPORT_WIDTH = 820;
-const FILE_INSPECTOR_MIN_MAIN_WIDTH = 560;
-// UIKit's inspector column keeps its own width, so the sidebar steps aside only when the page
-// would get narrower than this: landscape 11" and 13" iPads keep three columns, portrait ones don't.
-export const NATIVE_INSPECTOR_MIN_MAIN_WIDTH = 320;
+// The inspector keeps its own width, so the sidebar steps aside only when the page would get
+// narrower than this: landscape 11" and 13" iPads keep three columns, portrait ones don't.
+export const INSPECTOR_MIN_MAIN_WIDTH = 320;
 
 /**
  * The window's width class. Compact: the sidebar is the root and pages push over it. Medium: the
@@ -168,6 +165,58 @@ export function deriveLayout(input: {
   };
 }
 
+/**
+ * Synchronous first-frame viewport estimate for a split detail column before native `onLayout`
+ * reports its exact width. Expanded layouts reserve the primary sidebar; compact/medium layouts
+ * span the full window.
+ */
+export function estimateSplitDetailViewport(input: {
+  readonly windowWidth: number;
+  readonly windowHeight: number;
+  readonly layoutVariant: LayoutVariant;
+  readonly sidebarVisible?: boolean;
+}): { readonly width: number; readonly height: number } {
+  const width = Math.max(0, Math.round(input.windowWidth));
+  const height = Math.max(0, Math.round(input.windowHeight));
+  if (input.layoutVariant !== "expanded" || input.sidebarVisible === false) {
+    return { width, height };
+  }
+  const derived = deriveLayout({ width, height, nativeWorkspace: true });
+  if (!derived.usesSplitView || derived.variant !== "expanded") {
+    return { width, height };
+  }
+  return {
+    width: Math.max(
+      INSPECTOR_MIN_MAIN_WIDTH,
+      Math.round(width - nativeSidebarColumnWidth(derived)),
+    ),
+    height,
+  };
+}
+
+/**
+ * Whether a window has columns before its native metrics arrive, or undefined when only the
+ * metrics can say. A window narrower than every column layout has none, hinge or not. A
+ * full-screen iPad window has them: UIKit gives it a regular width, and an iPad has no hinge.
+ */
+export function windowHasColumnsBeforeMetrics(input: {
+  readonly isPad: boolean;
+  readonly window: { readonly width: number; readonly height: number };
+  readonly screen: { readonly width: number; readonly height: number };
+}): boolean | undefined {
+  const { window, screen } = input;
+  if (window.width < Math.min(MEDIUM_LAYOUT_MIN_WIDTH, SPLIT_SIDEBAR_MIN_WIDTH + 320)) {
+    return false;
+  }
+  // The screen's size can be the one of another orientation.
+  const fullScreen =
+    Math.min(window.width, window.height) === Math.min(screen.width, screen.height) &&
+    Math.max(window.width, window.height) === Math.max(screen.width, screen.height);
+  return input.isPad && fullScreen && deriveLayout(window).variant === "expanded"
+    ? true
+    : undefined;
+}
+
 export interface VerticalHinge {
   readonly x: number;
   readonly width: number;
@@ -240,7 +289,6 @@ export function deriveWorkspacePaneLayout(input: {
     layout: input.layout,
     viewportWidth,
     preferredWidth: input.auxiliaryPanePreferredWidth,
-    reservedLeadingWidth: preferredPrimarySidebarWidth,
   });
   const auxiliaryPaneVisible = fileInspector.supported && input.auxiliaryPanePreferredVisible;
   const inspectorWidth = input.nativeWorkspace
@@ -257,7 +305,7 @@ export function deriveWorkspacePaneLayout(input: {
       input.layout.listPaneWidth -
       (input.layout.listPaneGap ?? 0) -
       inspectorWidth <
-      (input.nativeWorkspace ? NATIVE_INSPECTOR_MIN_MAIN_WIDTH : FILE_INSPECTOR_MIN_MAIN_WIDTH);
+      INSPECTOR_MIN_MAIN_WIDTH;
   const primarySidebarVisible =
     preferredPrimarySidebarVisible && !primarySidebarSuppressedByAuxiliary;
   const primarySidebarWidth = primarySidebarVisible ? preferredPrimarySidebarWidth : 0;
@@ -285,7 +333,7 @@ export function nativeInspectorColumnWidth(input: {
   const { viewportWidth } = input;
   const maxWidth = Math.min(
     viewportWidth * 0.6,
-    viewportWidth - input.horizontalSafeArea - NATIVE_INSPECTOR_MIN_MAIN_WIDTH,
+    viewportWidth - input.horizontalSafeArea - INSPECTOR_MIN_MAIN_WIDTH,
   );
   return Math.max(260, Math.min(maxWidth, viewportWidth * input.fraction));
 }
@@ -294,13 +342,8 @@ export function deriveFileInspectorPaneLayout(input: {
   readonly layout: Layout;
   readonly viewportWidth: number;
   readonly preferredWidth?: number;
-  readonly reservedLeadingWidth?: number;
 }): FileInspectorPaneLayout {
   const viewportWidth = Math.max(0, input.viewportWidth);
-  const reservedLeadingWidth = Number.isFinite(input.reservedLeadingWidth)
-    ? Math.max(0, input.reservedLeadingWidth ?? 0)
-    : 0;
-  const availableContentWidth = Math.max(0, viewportWidth - reservedLeadingWidth);
   const supported =
     input.layout.usesSplitView && viewportWidth >= FILE_INSPECTOR_MIN_VIEWPORT_WIDTH;
 
@@ -308,32 +351,28 @@ export function deriveFileInspectorPaneLayout(input: {
     supported,
     width: supported
       ? constrainAuxiliaryPaneWidth({
-          preferredWidth:
-            input.preferredWidth ??
-            clamp(
-              Math.round(availableContentWidth * 0.28),
-              AUXILIARY_PANE_MIN_WIDTH,
-              AUXILIARY_PANE_DEFAULT_MAX_WIDTH,
-            ),
-          availableWidth: availableContentWidth,
+          preferredWidth: input.preferredWidth ?? viewportWidth * 0.4,
+          viewportWidth,
         })
       : null,
   };
 }
 
+/**
+ * Sized against the whole workspace, like the iOS inspector: the sidebar steps aside when the
+ * page would get too narrow, so the sidebar never caps how wide the inspector can grow.
+ */
 export function constrainAuxiliaryPaneWidth(input: {
   readonly preferredWidth: number;
-  readonly availableWidth: number;
+  readonly viewportWidth: number;
 }): number {
   const safePreferredWidth = Number.isFinite(input.preferredWidth)
     ? input.preferredWidth
     : AUXILIARY_PANE_MIN_WIDTH;
-  const availableWidth = Number.isFinite(input.availableWidth)
-    ? Math.max(0, input.availableWidth)
-    : 0;
+  const viewportWidth = Number.isFinite(input.viewportWidth) ? Math.max(0, input.viewportWidth) : 0;
   const maxWidth = Math.max(
     AUXILIARY_PANE_MIN_WIDTH,
-    Math.min(AUXILIARY_PANE_MAX_WIDTH, availableWidth - FILE_INSPECTOR_MIN_MAIN_WIDTH),
+    Math.min(viewportWidth * 0.6, viewportWidth - INSPECTOR_MIN_MAIN_WIDTH),
   );
   return clamp(Math.round(safePreferredWidth), AUXILIARY_PANE_MIN_WIDTH, maxWidth);
 }

@@ -1,6 +1,7 @@
 import { Button } from "../../components/ui/Button";
 import deviceStreamScript from "@drgloo/mobile-device-stream";
 import {
+  useEffect,
   useEffectEvent,
   useImperativeHandle,
   useLayoutEffect,
@@ -29,15 +30,17 @@ function streamDetailText(detail: string, resolve: MessageResolver): string {
   const options = decodeOptions(detail);
   if (typeof options?.$_source !== "string") return detail;
   const { $_source: source, ...variables } = options;
-  return resolve(
-    source,
-    Object.fromEntries(
-      Object.entries(variables).map(([key, value]) => [
-        key,
-        typeof value === "string" && !key.startsWith("$")
-          ? streamDetailText(value, resolve)
-          : value,
-      ]),
+  return String(
+    resolve(
+      source,
+      Object.fromEntries(
+        Object.entries(variables).map(([key, value]) => [
+          key,
+          typeof value === "string" && !key.startsWith("$")
+            ? streamDetailText(value, resolve)
+            : value,
+        ]),
+      ),
     ),
   );
 }
@@ -51,6 +54,8 @@ export interface DeviceStreamRef {
 
 type NativeStreamBridge = {
   readonly ref?: Ref<DeviceStreamRef>;
+  /** iOS only: the simulator's hardware keyboard is US, so characters are typed through US keys. */
+  readonly usKeyboardLayout: boolean;
   readonly onUnauthorized: () => Promise<void>;
   readonly onInputConnected: (connected: boolean) => Promise<void>;
 };
@@ -80,6 +85,7 @@ export function DeviceStreamWebView({
       configuration={configuration}
       baseUrl={deviceStreamBaseUrl(Platform.OS, props.platform, props.access.httpBase)}
       background={props.colors.background}
+      usKeyboardLayout={props.usKeyboardLayout}
       onUnauthorized={props.onUnauthorized}
       onInputConnected={props.onInputConnected}
       onRetry={() => {
@@ -106,6 +112,7 @@ function DeviceStreamDocumentView({
   configuration,
   baseUrl,
   background,
+  usKeyboardLayout,
   onUnauthorized,
   onInputConnected,
   onRetry,
@@ -131,13 +138,13 @@ function DeviceStreamDocumentView({
     clearTimeout(bootstrapTimer.current);
     bootstrapTimer.current = null;
   };
-  const fail = (message: string) => {
+  const fail = (message: ReturnType<MessageResolver>) => {
     if (!active.current || failed.current) return;
     failed.current = true;
     clearBootstrapTimer();
     void onInputConnected(false);
     webView.current?.injectJavaScript("window.TempoDeviceStream?.stop(); true;");
-    setError(message);
+    setError(String(message));
     setStatus("error");
   };
   const bootstrapTimedOut = useEffectEvent(() =>
@@ -159,6 +166,13 @@ function DeviceStreamDocumentView({
       resetInput();
     };
   }, []);
+  // Not part of the document's configuration: a layout read that answers late must not reload
+  // the stream.
+  const keyboardLayoutScript = `window.TempoDeviceStream?.keyboard(${usKeyboardLayout ? "true" : "false"}); true;`;
+  // oxlint-disable-next-line tempo/no-unreasoned-state-sync -- passes the simulator's keyboard layout to the WebView device stream when its read answers
+  useEffect(() => {
+    webView.current?.injectJavaScript(keyboardLayoutScript);
+  }, [keyboardLayoutScript]);
   const source = {
     html: deviceStreamDocument(
       configuration,
@@ -206,6 +220,9 @@ function DeviceStreamDocumentView({
         onMessage={(event) => {
           if (!active.current || failed.current) return;
           const message = deviceStreamMessage(event.nativeEvent.data);
+          // The first message proves the stream script runs, which the effect above cannot know.
+          if (message?.type === "input" && !message.connected)
+            webView.current?.injectJavaScript(keyboardLayoutScript);
           if (message?.type === "unauthorized") void onUnauthorized();
           else if (message?.type === "input") void onInputConnected(message.connected);
           else if (message?.type === "retry") onRetry();
@@ -214,8 +231,8 @@ function DeviceStreamDocumentView({
             if (message.status === "error")
               fail(
                 message.detail === undefined
-                  ? m(msg("Device stream failed."))
-                  : streamDetailText(message.detail, m),
+                  ? m("Device stream failed.")
+                  : streamDetailText(String(message.detail), m),
               );
             else {
               setStatus(message.status);

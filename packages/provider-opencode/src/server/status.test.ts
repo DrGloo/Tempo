@@ -30,6 +30,7 @@ import {
   loadOpenCode2Workspace,
   makeOpenCode2CatalogWatch,
   makeOpenCode2ModelLoader,
+  openCode2ProviderModels,
   type OpenCode2Model,
   type OpenCode2Workspace,
 } from "./status.ts";
@@ -1102,6 +1103,33 @@ it.layer(layerTest)("checkOpenCodeProviderStatus", (it) => {
     }),
   );
 
+  it("keeps a model current when a later variant of another kind shares its family and price", () => {
+    // OpenCode 2.4.3 lists OpenAI's Healthcare variants a week after GPT-6.2, at the same prices.
+    const releases = [
+      ["gpt-6.2-astra", "gpt-astra", "2026-11-17", "8/40"],
+      ["gpt-6.2-astra-pro", "gpt-astra", "2026-11-17", "8/40"],
+      ["gpt-6.2-astra-healthcare", "gpt-astra", "2026-11-24", "8/40"],
+      ["gpt-6.2-sol", "gpt-sol", "2026-11-17", "2/10"],
+      ["gpt-6.1-sol-healthcare", "gpt-sol", "2026-11-24", "2/10"],
+    ] as const;
+    const models = openCode2ProviderModels(
+      makeOpenCodeSettings(),
+      releases.map(([id, family, released, price]) => ({
+        providerID: "openai",
+        id,
+        name: id,
+        variants: [],
+        family,
+        released: Date.parse(released),
+        price,
+      })),
+    );
+    NodeAssert.deepEqual(
+      models.filter((model) => model.isLegacy).map((model) => model.slug),
+      [],
+    );
+  });
+
   it.effect("reports a failed OpenCode 2 model list without the server's response", () =>
     Effect.gen(function* () {
       runtimeMock.state.versionStdout = "opencode v2.0.18\n";
@@ -1497,5 +1525,35 @@ it.effect("reads later changes after a catalog read that never answered", () =>
     yield* Queue.offer(events, { type: "model.updated" });
     yield* TestClock.adjust("1 second");
     NodeAssert.deepEqual(seen.at(-1), live);
+  }),
+);
+
+it.effect("publishes a catalog whose only change is a field that decides legacy models", () =>
+  Effect.gen(function* () {
+    let listed: ReadonlyArray<OpenCode2Model> = [
+      { ...model("gpt-6.2-astra"), family: "gpt-astra" },
+    ];
+    const read = Effect.sync(() => listed);
+    const events = yield* Queue.unbounded<{ readonly type: string }>();
+    const watch = yield* makeOpenCode2CatalogWatch();
+    const seen: Array<ReadonlyArray<OpenCode2Model> | undefined> = [];
+    yield* Stream.runForEach(watch.changes, (catalog) =>
+      Effect.sync(() => seen.push(catalog)),
+    ).pipe(Effect.forkScoped);
+    yield* watch.follow("server", Effect.succeed(Stream.fromQueue(events)), read);
+    yield* TestClock.adjust("1 second");
+    NodeAssert.deepEqual(seen.at(-1), listed);
+
+    for (const change of [
+      { family: "gpt-astra-general" },
+      { released: 1_794_873_600_000 },
+      { deprecated: true },
+      { price: "8/40" },
+    ]) {
+      listed = [{ ...listed[0]!, ...change }];
+      yield* Queue.offer(events, { type: "model.updated" });
+      yield* TestClock.adjust("1 second");
+      NodeAssert.deepEqual(seen.at(-1), listed);
+    }
   }),
 );

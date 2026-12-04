@@ -125,6 +125,7 @@ describe("Azure DevOps remotes", () => {
     for (const remote of [
       "git@ssh.dev.azure.com:v3/org/project/repo",
       "ssh://git@ssh.dev.azure.com:22/v3/org/project/repo",
+      "ssh.dev.azure.com:v3/Org/My Project/My Repo",
       "git@vs-ssh.visualstudio.com:v3/org/project/repo",
       "https://org@dev.azure.com/org/project/_git/repo",
     ]) {
@@ -145,6 +146,18 @@ describe("Azure DevOps repository keys", () => {
     ]) {
       expect(registry.repositoryKeyFromRemote(remote), remote).toBe(
         "dev.azure.com/drgloo/platform/_git/tempo",
+      );
+    }
+  });
+
+  it("gives a project with spaces in its name the same key over SSH as over HTTPS", () => {
+    for (const remote of [
+      "git@ssh.dev.azure.com:v3/Org/My Project/My Repo",
+      "ssh.dev.azure.com:v3/Org/My Project/My Repo",
+      "https://dev.azure.com/Org/My%20Project/_git/My%20Repo",
+    ]) {
+      expect(registry.repositoryKeyFromRemote(remote), remote).toBe(
+        "dev.azure.com/org/my%20project/_git/my%20repo",
       );
     }
   });
@@ -230,10 +243,37 @@ describe("Azure DevOps repository keys", () => {
       expect(registry.canonicalRepositoryKey(key), key).toBe("dev.azure.com/org/project/_git/repo");
       expect(registry.findByRepositoryKey(key), key).toBe(definition);
     }
+    // A repository named like its project may leave the project out of its URL.
+    for (const key of [
+      "dev.azure.com/org/_git/repo",
+      "dev.azure.com/org/defaultcollection/_git/repo",
+      "org.visualstudio.com/_git/repo",
+      "org.visualstudio.com/defaultcollection/_git/repo",
+    ]) {
+      expect(registry.canonicalRepositoryKey(key), key).toBe("dev.azure.com/org/repo/_git/repo");
+    }
+    expect(registry.findByRepositoryKey("tfs/foo.visualstudio.com/_git/repo")).toBeUndefined();
     expect(registry.canonicalRepositoryKey("tfs.example/c/p/_git/r")).toBe(
       "tfs.example/c/p/_git/r",
     );
     expect(registry.findByRepositoryKey("tfs.example/c/p/_git/r")).toBeUndefined();
+  });
+
+  it("matches a shorthand pull request URL against an SSH checkout and builds its canonical URL", () => {
+    const remoteUrl = "git@ssh.dev.azure.com:v3/org/repo/repo";
+    const identity: ChangeRequestProjectIdentity = {
+      canonicalKey: registry.repositoryKeyFromRemote(remoteUrl),
+      locator: { source: "git-remote", remoteName: "origin", remoteUrl },
+    };
+    const link = parse("https://org.visualstudio.com/DefaultCollection/_git/repo/pullrequest/7")!;
+    expect(definition.isChangeRequestInRepository(identity, link)).toBe(true);
+    expect(
+      definition.changeRequestUrl({
+        host: "org.visualstudio.com",
+        repository: "defaultcollection/_git/repo",
+        number: 7,
+      }),
+    ).toBe("https://dev.azure.com/org/repo/_git/repo/pullrequest/7");
   });
 });
 
@@ -308,5 +348,21 @@ describe("Azure DevOps issue scope", () => {
     expect(
       definition.parseIssueUrl?.(new URL("https://dev.azure.com/acme/_workitems/edit/9")),
     ).toBeNull();
+  });
+});
+
+describe("Azure DevOps media", () => {
+  it("claims work item attachments, which load only with a credential", () => {
+    const media = makeSourceControlDefinitionRegistry([definition]).mediaUrl;
+    expect(
+      media(
+        "https://acme.visualstudio.com/0d4f3c1e-6b1a-4c3e-9a51-1f0b7c2d9e11/_apis/wit/attachments/9a858b34-9e29-4e25-98f0-c12e4d355206?fileName=image.png",
+      ),
+    ).toMatchObject({ fileName: "image.png" });
+    expect(
+      media(
+        "https://dev.azure.com/acme/0d4f3c1e-6b1a-4c3e-9a51-1f0b7c2d9e11/_apis/wit/attachments/9a858b34-9e29-4e25-98f0-c12e4d355206?fileName=image.png",
+      ),
+    ).toMatchObject({ fileName: "image.png" });
   });
 });

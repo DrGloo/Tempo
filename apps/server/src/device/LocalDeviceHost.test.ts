@@ -114,6 +114,7 @@ const agentFixture = Effect.fn("agentFixture")(function* (
                     Stream.make("  Local:   http://localhost:1/?token=hub-token\n"),
                   ),
                   exitCode: Effect.never,
+                  exitStatus: Effect.never,
                   isRunning: Effect.sync(() => hub.running),
                   kill: () => Effect.void,
                   stdin: Sink.drain,
@@ -317,6 +318,29 @@ describe("AgentDevice startup", () => {
         expect(run.env?.ANDROID_HOME).toBe(profile);
         expect(run.env?.PATH?.split(":")[0]).toBe(`${profile}/platform-tools`);
       }
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  // regression: #43876 the hub only looks for adb at $ANDROID_HOME/platform-tools/adb
+  it.effect("gives a standalone adb on PATH an SDK layout for the hub", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: "tempo-device-standalone-adb-" });
+      yield* fs.makeDirectory(`${home}/bin`);
+      yield* fs.writeFileString(`${home}/bin/adb`, "");
+      const adb = yield* fs.realPath(`${home}/bin/adb`);
+      const { hub } = yield* agentFixture(
+        () => Effect.succeed(processOutput(0)),
+        processOutput(0),
+        undefined,
+        {
+          HOME: home,
+          PATH: `${home}/bin`,
+        },
+      );
+      const androidHome = hub.spawnedEnvironments[0]?.ANDROID_HOME;
+      expect(androidHome).toBeDefined();
+      expect(yield* fs.realPath(`${androidHome}/platform-tools/adb`)).toBe(adb);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
@@ -673,34 +697,13 @@ describe("Android SDK availability", () => {
     }),
   );
 
-  // regression: #12017 detect unsupported legacy Android command-line tools
-  it.effect("explains how to upgrade legacy command-line tools in the standard macOS SDK", () =>
+  // regression: #30629 connected phones were hidden on hosts without emulator tooling
+  it.effect("supports connected Android devices with only Platform-Tools installed", () =>
     Effect.gen(function* () {
-      const root = "/test/home/Library/Android/sdk";
-      const reason = yield* diagnose(
-        [`${root}/platform-tools/adb`, `${root}/emulator/emulator`, `${root}/tools/bin/avdmanager`],
-        { HOME: "/test/home" },
+      expect(yield* diagnose(["/sdk/platform-tools/adb"], { ANDROID_HOME: "/sdk" })).toBeNull();
+      expect(yield* diagnose(["/sdk/emulator/emulator"], { ANDROID_HOME: "/sdk" })).toContain(
+        "Platform-Tools are missing from /sdk",
       );
-      expect(reason).toContain("older, unsupported version");
-      expect(reason).toContain(root);
-      expect(reason).toContain(
-        "Install Android SDK Command-line Tools (latest) in Android Studio's SDK Manager under SDK Tools.",
-      );
-    }),
-  );
-
-  it.effect("accepts the latest command-line tools when legacy tools are also installed", () =>
-    Effect.gen(function* () {
-      const reason = yield* diagnose(
-        [
-          "/sdk/platform-tools/adb",
-          "/sdk/emulator/emulator",
-          "/sdk/tools/bin/avdmanager",
-          "/sdk/cmdline-tools/latest/bin/avdmanager",
-        ],
-        { ANDROID_HOME: "/sdk" },
-      );
-      expect(reason).toBeNull();
     }),
   );
 
@@ -718,6 +721,17 @@ describe("Android SDK availability", () => {
       ]) {
         expect(yield* diagnose(complete, environment)).toBeNull();
       }
+    }),
+  );
+
+  // regression: #43876 distro adb (android-tools, Homebrew) is a standalone binary outside any SDK
+  it.effect("supports connected Android devices with only a system adb on PATH", () =>
+    Effect.gen(function* () {
+      const reason = yield* diagnose(["/usr/bin/adb"], {
+        HOME: "/test/home",
+        PATH: "/usr/local/bin:/usr/bin",
+      });
+      expect(reason).toBeNull();
     }),
   );
 
