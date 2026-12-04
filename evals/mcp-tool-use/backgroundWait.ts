@@ -78,6 +78,7 @@ export const makeBackgroundWait = Effect.fn("evaluateMcpToolUse.makeBackgroundWa
               Effect.succeed({
                 thread: { id: threadId, deletedAt: null, activeProviderThreadId: providerThreadId },
                 providerThreads: [providerThread],
+                runs: [],
               } as unknown as OrchestrationV2ThreadProjection),
           }),
           Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({
@@ -91,10 +92,11 @@ export const makeBackgroundWait = Effect.fn("evaluateMcpToolUse.makeBackgroundWa
     // The receipt store's in-memory migrations log every step.
   ).pipe(Effect.provideService(References.MinimumLogLevel, "Error"));
   const service = Context.get(real, ThreadManagementService.ThreadManagementService);
-  // The caller's thread is live on the Claude instance, mid-turn.
+  // No active run: loadCaller would fetch runs, and this harness has none.
   const threads = Layer.mock(ThreadManagementService.ThreadManagementService)({
     ...service,
-    getThreadShell: () => Effect.succeed({ ...liveThreadShell(threadId), providerInstanceId }),
+    getThreadShell: () =>
+      Effect.succeed({ ...liveThreadShell(threadId, { activeRunId: null }), providerInstanceId }),
   });
   const context = yield* Layer.build(
     McpHttpServer.toolkitRegistration(OrchestratorToolkit, OrchestratorHandlers.layer).pipe(

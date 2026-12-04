@@ -626,6 +626,7 @@ export const AntigravityDriver: ProviderDriver<
       profileDirectory,
       prepare: prepareSpawn(profileDirectory, processEnvironment).pipe(
         Effect.map(({ spawn }) => ({ command: spawn.command, env: spawn.env ?? {} })),
+        Effect.orDie,
       ),
     }).pipe(
       Effect.provideService(FileSystem.FileSystem, fileSystem),
