@@ -56,14 +56,14 @@ function findBySlugOrAlias<
   T extends {
     readonly slug?: string;
     readonly id?: string;
-    readonly aliases?: ReadonlyArray<string>;
+    readonly aliases?: ReadonlyArray<string> | undefined;
   },
 >(entries: ReadonlyArray<T>, key: string, getId: (entry: T) => string | undefined): T | undefined {
   return entries.find((entry) => getId(entry) === key || entry.aliases?.includes(key));
 }
 
 /** Prefer the remapped SDK id; only fall back to the stored slug when that miss. */
-function findCatalogEntry<T extends { readonly aliases?: ReadonlyArray<string> }>(
+function findCatalogEntry<T extends { readonly aliases?: ReadonlyArray<string> | undefined }>(
   entries: ReadonlyArray<T>,
   modelId: string,
   requestedModel: string,

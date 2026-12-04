@@ -4,8 +4,7 @@ export const ru: Messages = {
   layout: {
     defaultTitle: "Tempo",
     defaultDescription: "Tempo. Локальный пульт управления ИИ-агентами для программирования.",
-    socialImageAlt:
-      "Логотип и название Tempo на чёрном фоне.",
+    socialImageAlt: "Логотип и название Tempo на чёрном фоне.",
     homeLabel: "Главная страница Tempo",
     download: "Скачать",
     language: "Язык",
@@ -63,8 +62,7 @@ export const ru: Messages = {
   },
   download: {
     title: "Скачать Tempo для macOS, Windows и Linux | Tempo",
-    description:
-      "Скачайте десктопное приложение Tempo для macOS, Windows или Linux.",
+    description: "Скачайте десктопное приложение Tempo для macOS, Windows или Linux.",
     breadcrumb: "Скачать",
     heading: "Скачать Tempo",
     channelLabel: "Канал релизов",

@@ -101,6 +101,7 @@ describe("V2 preview upgrade", () => {
         [119, "DropWebhookRelayDeliveries"],
         [120, "ScheduledTaskModelRouting"],
         [121, "ScheduledTaskRoutingBlocked"],
+        [122, "ThreadScanPartialIndexes"],
       ]);
       assert.deepStrictEqual(yield* runMigrations(), []);
       assert.deepStrictEqual(yield* sql`SELECT * FROM orchestration_v2_legacy_imports`, imports);
@@ -245,6 +246,7 @@ describe("V2 preview upgrade", () => {
         [119, "DropWebhookRelayDeliveries"],
         [120, "ScheduledTaskModelRouting"],
         [121, "ScheduledTaskRoutingBlocked"],
+        [122, "ThreadScanPartialIndexes"],
       ]);
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );

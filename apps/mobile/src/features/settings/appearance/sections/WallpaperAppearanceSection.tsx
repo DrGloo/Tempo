@@ -113,10 +113,13 @@ export function WallpaperAppearanceSection() {
   const {
     isReady,
     wallpaper,
+    hasSyncedWallpaper,
+    isUsingSyncedWallpaper,
     wallpaperAnimate,
     wallpaperDim,
     setWallpaperFromPicker,
     setWallpaperFromGallery,
+    restoreSyncedWallpaper,
     removeWallpaper,
     setWallpaperAnimate,
     setWallpaperDim,
@@ -145,9 +148,16 @@ export function WallpaperAppearanceSection() {
     <View className="gap-3">
       <SettingsSection
         title={gt("Wallpaper")}
-        footer={gt("Photos and videos stay on this device. Videos can be up to {mb} MB.", {
-          mb: videoLimitMb,
-        })}
+        footer={
+          isUsingSyncedWallpaper
+            ? gt(
+                "Using the background synced from your paired server. Photos and videos picked here stay on this device (up to {mb} MB).",
+                { mb: videoLimitMb },
+              )
+            : gt("Photos and videos stay on this device. Videos can be up to {mb} MB.", {
+                mb: videoLimitMb,
+              })
+        }
       >
         <ListActionRow
           icon="photo"
@@ -174,10 +184,20 @@ export function WallpaperAppearanceSection() {
           disabled={!isReady || busy}
           onPress={() => setGalleryOpen(true)}
         />
+        {hasSyncedWallpaper && !isUsingSyncedWallpaper ? (
+          <ListActionRow
+            icon="arrow.clockwise"
+            label={gt("Use synced background")}
+            disabled={!isReady || busy}
+            onPress={() => {
+              void run(restoreSyncedWallpaper);
+            }}
+          />
+        ) : null}
         {wallpaper !== null ? (
           <ListActionRow
             icon="trash"
-            label={gt("Remove wallpaper")}
+            label={isUsingSyncedWallpaper ? gt("Hide synced background") : gt("Remove wallpaper")}
             tone="danger"
             disabled={!isReady || busy}
             onPress={() => {

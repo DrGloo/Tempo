@@ -4,8 +4,7 @@ export const fr: Messages = {
   layout: {
     defaultTitle: "Tempo",
     defaultDescription: "Tempo. Le poste de pilotage local pour agents de codage.",
-    socialImageAlt:
-      "Le logo et le nom de Tempo sur fond noir.",
+    socialImageAlt: "Le logo et le nom de Tempo sur fond noir.",
     homeLabel: "Accueil Tempo",
     download: "Télécharger",
     language: "Langue",
@@ -66,8 +65,7 @@ export const fr: Messages = {
   },
   download: {
     title: "Télécharger Tempo pour macOS, Windows et Linux | Tempo",
-    description:
-      "Téléchargez l'app de bureau Tempo pour macOS, Windows ou Linux.",
+    description: "Téléchargez l'app de bureau Tempo pour macOS, Windows ou Linux.",
     breadcrumb: "Télécharger",
     heading: "Télécharger Tempo",
     channelLabel: "Canal de publication",

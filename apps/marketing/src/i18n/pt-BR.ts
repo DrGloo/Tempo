@@ -4,8 +4,7 @@ export const ptBR: Messages = {
   layout: {
     defaultTitle: "Tempo",
     defaultDescription: "Tempo. O painel de controle local para agentes de programação.",
-    socialImageAlt:
-      "O logotipo e o nome do Tempo em fundo preto.",
+    socialImageAlt: "O logotipo e o nome do Tempo em fundo preto.",
     homeLabel: "Página inicial do Tempo",
     download: "Baixar",
     language: "Idioma",
@@ -66,8 +65,7 @@ export const ptBR: Messages = {
   },
   download: {
     title: "Baixe o Tempo para macOS, Windows e Linux | Tempo",
-    description:
-      "Baixe o app de desktop do Tempo para macOS, Windows ou Linux.",
+    description: "Baixe o app de desktop do Tempo para macOS, Windows ou Linux.",
     breadcrumb: "Baixar",
     heading: "Baixar o Tempo",
     channelLabel: "Canal de versões",

@@ -4,8 +4,7 @@ export const zh: Messages = {
   layout: {
     defaultTitle: "Tempo",
     defaultDescription: "Tempo：面向编程智能体的本地优先控制中心。",
-    socialImageAlt:
-      "黑色背景上的 Tempo 标志和名称。",
+    socialImageAlt: "黑色背景上的 Tempo 标志和名称。",
     homeLabel: "Tempo 首页",
     download: "下载",
     language: "语言",
@@ -61,8 +60,7 @@ export const zh: Messages = {
   },
   download: {
     title: "下载 Tempo：macOS、Windows 和 Linux 版 | Tempo",
-    description:
-      "下载 Tempo 桌面应用（macOS、Windows 或 Linux）。",
+    description: "下载 Tempo 桌面应用（macOS、Windows 或 Linux）。",
     breadcrumb: "下载",
     heading: "下载 Tempo",
     channelLabel: "发布通道",
