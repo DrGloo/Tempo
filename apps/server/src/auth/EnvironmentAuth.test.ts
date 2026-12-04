@@ -391,7 +391,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
           const [oldestDeviceSession, newestDeviceSession] = yield* deviceSessions();
           expect(newestDeviceSession).toBeDefined();
           // Authorized clients lists Tempo Connect sessions under this name.
-          expect(newestDeviceSession?.client.label).toBe("Tempo Connect");
+          expect(newestDeviceSession?.client.label).toBe("Linked remote");
           // Revoking any one of the device's sessions ends all of them and its trust.
           expect(
             yield* serverAuth.revokeClientSession(admin.sessionId, oldestDeviceSession!.sessionId),

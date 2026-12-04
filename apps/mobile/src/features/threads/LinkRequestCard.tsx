@@ -506,7 +506,7 @@ function MachineRow(props: {
     : machine.connected
       ? null
       : machine.connectOnly
-        ? "Tempo Connect"
+        ? "Linked remote"
         : gt("Not connected");
   return (
     <Pressable
