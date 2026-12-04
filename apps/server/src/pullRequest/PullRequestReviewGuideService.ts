@@ -9,9 +9,11 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
 import * as Semaphore from "effect/Semaphore";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 
 import {
   PullRequestOperationError,
+  type OrchestrationProjectShell,
   type PullRequestDetail,
   type PullRequestRef,
   type PullRequestReviewGuide,
@@ -29,6 +31,7 @@ import { sourceControlDefinitions } from "../sourceControl/sourceControlDefiniti
 import * as ServerConfig from "../config.ts";
 import * as PullRequestReviewGuides from "../persistence/PullRequestReviewGuides.ts";
 import * as ProjectService from "../project/ProjectService.ts";
+import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
@@ -66,6 +69,7 @@ const make = Effect.gen(function* () {
   const pullRequests = yield* PullRequestService.PullRequestService;
   const guides = yield* PullRequestReviewGuides.PullRequestReviewGuideRepository;
   const projects = yield* ProjectService.ProjectService;
+  const repositoryIdentities = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
   const textGeneration = yield* TextGeneration.TextGeneration;
@@ -73,8 +77,8 @@ const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const config = yield* ServerConfig.ServerConfig;
   const serviceScope = yield* Effect.scope;
+  const random = yield* SecureRandom.SecureRandom;
   const runs = yield* Ref.make<ReadonlyMap<string, PullRequestReviewGuideRun>>(new Map());
-  let runCounter = 0;
   // Serialize claims and guide writes so a newer claim cannot steal ownership between checking and storing.
   const ownership = yield* Semaphore.make(1);
 
@@ -91,23 +95,30 @@ const make = Effect.gen(function* () {
         detail: "Could not identify this pull request's host.",
       });
     }
-    return { key, workspaceRoot: project.workspaceRoot, identity: project.repositoryIdentity };
+    return { key, project };
   });
 
-  const requireOwnRepository = Effect.fn("PullRequestReviewGuideService.requireOwnRepository")(
-    function* (key: ThreadPullRequestKey, identity: RepositoryIdentity | null | undefined) {
-      const own = ownPullRequestRepositories(identity).find(
-        (candidate) =>
-          candidate.key.host === key.host && candidate.key.repository === key.repository,
-      );
-      if (own === undefined) {
-        return yield* new PullRequestOperationError({
-          operation: "generateReviewGuide",
-          detail:
-            "Guides are written from this project's checkout, and this pull request is in another repository. Write it from a project that is a checkout of that repository.",
-        });
+  const ownLocator = (key: ThreadPullRequestKey, identity: RepositoryIdentity | null | undefined) =>
+    ownPullRequestRepositories(identity).find(
+      (candidate) => candidate.key.host === key.host && candidate.key.repository === key.repository,
+    )?.locator;
+
+  // The project root's checkout first, then each tracked folder that is a checkout of the PR's repository.
+  const requireOwnCheckout = Effect.fn("PullRequestReviewGuideService.requireOwnCheckout")(
+    function* (key: ThreadPullRequestKey, project: OrchestrationProjectShell) {
+      const rootLocator = ownLocator(key, project.repositoryIdentity);
+      if (rootLocator !== undefined) {
+        return { workspaceRoot: project.workspaceRoot, locator: rootLocator };
       }
-      return own.locator;
+      for (const folder of project.trackedFolders ?? []) {
+        const locator = ownLocator(key, yield* repositoryIdentities.resolve(folder.path));
+        if (locator !== undefined) return { workspaceRoot: folder.path, locator };
+      }
+      return yield* new PullRequestOperationError({
+        operation: "generateReviewGuide",
+        detail:
+          "Guides are written from this project's checkout, and this pull request is in another repository. Write it from a project that is a checkout of that repository.",
+      });
     },
   );
 
@@ -213,7 +224,7 @@ const make = Effect.gen(function* () {
       );
     // FETCH_HEAD is workspace-global; isolate this run's base from concurrent fetches.
     const baseRef = `refs/tempo/review-guide/${runId}/base`;
-    yield* fetch([`+refs/heads/${detail.baseBranch}:${baseRef}`]);
+    // Registered before the fetch: git can write the ref before an interrupt reaches the fetch.
     yield* Effect.addFinalizer(() =>
       git
         .execute({
@@ -223,6 +234,7 @@ const make = Effect.gen(function* () {
         })
         .pipe(Effect.ignore({ log: true })),
     );
+    yield* fetch([`+refs/heads/${detail.baseBranch}:${baseRef}`]);
     const baseTip = yield* git.resolveCommit({ cwd: workspaceRoot, revision: baseRef });
     const fetchHead = Effect.fn("PullRequestReviewGuideService.fetchHead")(function* (
       number: number,
@@ -455,8 +467,8 @@ const make = Effect.gen(function* () {
         detail: "Review guides are off. Turn them on in Settings → Source control & issues.",
       });
     }
-    const { key, workspaceRoot, identity } = yield* keyFor(input);
-    const locator = yield* requireOwnRepository(key, identity);
+    const { key, project } = yield* keyFor(input);
+    const { workspaceRoot, locator } = yield* requireOwnCheckout(key, project);
     const runKey = keyString(key);
     yield* pullRequests.invalidate({ reference: input });
     const [detail, stored] = yield* Effect.all([pullRequests.detail(input), readStored(key)], {
@@ -506,7 +518,8 @@ const make = Effect.gen(function* () {
         else updated.set(runKey, next);
         return updated;
       });
-    const runId = `${runCounter++}`;
+    // Servers sharing this repository's refs (linked worktrees) must not name the same base ref.
+    const runId = yield* random.uuidV4();
     yield* write(input, key, workspaceRoot, locator, detail, currentHeadSha, runId, owns).pipe(
       Effect.andThen(finish(null)),
       Effect.catchCause((cause) =>

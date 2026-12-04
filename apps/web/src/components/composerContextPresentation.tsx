@@ -241,7 +241,7 @@ function attachmentTooltip(
   upload: AttachmentUploadState | undefined,
   resolve: MessageResolver,
 ): string {
-  const lines = [attachment.name, formatAttachmentSize(attachment.sizeBytes, resolve)];
+  const lines = [attachment.name, formatAttachmentSize(attachment.sizeBytes, resolve, undefined)];
   if (upload?.status === "failed") lines.push("", attachmentUploadFailureText(upload, resolve));
   return lines.join("\n");
 }
@@ -260,7 +260,7 @@ function ImageContextChip(props: {
           <ImageChipButton
             name={props.record.name}
             previewUrl={props.record.previewUrl}
-            size={formatAttachmentSize(props.record.sizeBytes, messages)}
+            size={formatAttachmentSize(props.record.sizeBytes, messages, undefined)}
             suffix={suffix}
             onClick={() => actions.expandImage(props.record.id)}
           />
@@ -284,7 +284,7 @@ function FileContextChip(props: {
   const needsReattach = composerFileNeedsReattach(props.record);
   const uploadSuffix = useUploadStatusSuffix(props.record.id, props.upload);
   const suffix = needsReattach ? gt("attach again") : uploadSuffix;
-  const size = formatAttachmentSize(props.record.sizeBytes, messages);
+  const size = formatAttachmentSize(props.record.sizeBytes, messages, undefined);
   const isVideo = videoMimeType(props.record) !== null;
   return (
     <FileChip

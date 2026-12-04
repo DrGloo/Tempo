@@ -50,6 +50,7 @@ interface FakeCodexInput {
   stderr?: string;
   requireImage?: boolean;
   requireServiceTier?: string;
+  requireApprovalPolicy?: string;
   requireReasoningEffort?: string;
   forbidReasoningEffort?: boolean;
   requireArg?: string;
@@ -67,6 +68,7 @@ function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
   const check = JSON.stringify({
     requireImage: input.requireImage ?? false,
     requireServiceTier: input.requireServiceTier ?? null,
+    requireApprovalPolicy: input.requireApprovalPolicy ?? null,
     requireReasoningEffort: input.requireReasoningEffort ?? null,
     forbidReasoningEffort: input.forbidReasoningEffort ?? false,
     requireArg: input.requireArg ?? null,
@@ -110,6 +112,7 @@ function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
         "let outputPath = null;",
         "let seenImage = false;",
         'let seenServiceTier = "";',
+        'let seenApprovalPolicy = "";',
         'let seenReasoningEffort = "";',
         'let instructions = "";',
         "for (let index = 0; index < args.length; index += 1) {",
@@ -121,6 +124,7 @@ function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
         '    const value = args[index] ?? "";',
         '    if (value.startsWith("developer_instructions=")) instructions = JSON.parse(value.slice("developer_instructions=".length));',
         '    if (value.startsWith("service_tier=")) seenServiceTier = value;',
+        '    if (value.startsWith("approval_policy=")) seenApprovalPolicy = value;',
         '    if (value.startsWith("model_reasoning_effort=")) seenReasoningEffort = value;',
         '  } else if (args[index] === "--output-last-message") {',
         "    index += 1;",
@@ -146,6 +150,9 @@ function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
         "    for (const name of [...servers.keys()]) {",
         "      if (named.includes(name)) servers.set(name, false);",
         "      else servers.delete(name);",
+        "    }",
+        '    for (const [, name, body] of value.matchAll(/"([^"]+)"=\\{([^}]*)\\}/g)) {',
+        "      if (/\\b(command|url)\\b/.test(body)) servers.set(name, true);",
         "    }",
         '  } else if (value.startsWith("mcp_servers.")) {',
         '    const [name, key] = value.slice("mcp_servers.".length).split(/[.=]/);',
@@ -180,6 +187,12 @@ function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
         '  fail("unexpected service tier config: " + seenServiceTier, 5);',
         "}",
         "if (",
+        "  check.requireApprovalPolicy !== null &&",
+        '  seenApprovalPolicy !== `approval_policy="${check.requireApprovalPolicy}"`',
+        ") {",
+        '  fail("unexpected approval policy config: " + seenApprovalPolicy, 15);',
+        "}",
+        "if (",
         "  check.requireReasoningEffort !== null &&",
         '  seenReasoningEffort !== `model_reasoning_effort="${check.requireReasoningEffort}"`',
         ") {",
@@ -211,6 +224,7 @@ function withFakeCodexEnv<A, E, R>(
     defaultModel?: string;
     customModels?: ReadonlyArray<string>;
     managedRuntime?: boolean;
+    cliVersion?: string | null;
   },
   effectFn: (textGeneration: TextGeneration.TextGeneration["Service"]) => Effect.Effect<A, E, R>,
 ) {
@@ -226,15 +240,16 @@ function withFakeCodexEnv<A, E, R>(
     const textGeneration = yield* makeCodexTextGeneration(
       config,
       input.environment === undefined ? undefined : { ...process.env, ...input.environment },
-      Effect.succeed(
-        (input.models ?? []).map((slug) => ({
+      Effect.succeed({
+        version: input.cliVersion ?? null,
+        models: (input.models ?? []).map((slug) => ({
           slug,
           name: slug,
           isCustom: false,
           ...(slug === input.defaultModel ? { isDefault: true } : {}),
           capabilities: null,
         })),
-      ),
+      }),
       input.managedRuntime
         ? Effect.succeed({
             config,
@@ -441,7 +456,7 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
     ),
   );
 
-  it.effect("keeps MCP servers off when launch args set their own mcp_servers table", () =>
+  it.effect("still runs when launch args set their own mcp_servers table", () =>
     withFakeCodexEnv(
       {
         output: JSON.stringify({ title: "Remove default shapes" }),
@@ -451,7 +466,7 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
           { name: "my server", enabled: true },
         ],
         requireArg:
-          '--config features.apps=false --config mcp_servers={"my.server"={enabled=false},"my server"={enabled=false}} --config mcp_servers.my server.enabled=false --ephemeral',
+          "--config features.apps=false --config mcp_servers.my server.enabled=false --ephemeral",
       },
       (textGeneration) =>
         Effect.gen(function* () {
@@ -461,6 +476,72 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
             modelSelection: DEFAULT_TEST_MODEL_SELECTION,
           });
           expect(result.title).toBe("Remove default shapes");
+        }),
+    ),
+  );
+
+  it.effect("keeps the transport of a server a launch-arg mcp_servers table defines", () =>
+    withFakeCodexEnv(
+      {
+        output: JSON.stringify({ title: "Remove default shapes" }),
+        launchArgs: `-c 'mcp_servers={"demo"={"command"="echo","args"=["hi"]}}'`,
+        mcpServers: [{ name: "demo", enabled: true }],
+        requireMcpServersOff: ["demo"],
+      },
+      (textGeneration) =>
+        Effect.gen(function* () {
+          const result = yield* textGeneration.generateThreadTitle({
+            cwd: process.cwd(),
+            message: "Remove default shapes from characters",
+            modelSelection: DEFAULT_TEST_MODEL_SELECTION,
+          });
+          expect(result.title).toBe("Remove default shapes");
+        }),
+    ),
+  );
+
+  it.effect.each([
+    { cliVersion: "0.166.0", expected: true },
+    { cliVersion: "0.149.0", expected: false },
+    { cliVersion: null, expected: false },
+  ])(
+    "marks text generation threads as not user threads ($cliVersion)",
+    ({ cliVersion, expected }) =>
+      withFakeCodexEnv(
+        {
+          output: JSON.stringify({ title: "Remove default shapes" }),
+          cliVersion,
+          ...(expected
+            ? { requireArg: "--thread-source thread_title" }
+            : { forbidArg: "--thread-source" }),
+        },
+        (textGeneration) =>
+          Effect.gen(function* () {
+            const result = yield* textGeneration.generateThreadTitle({
+              cwd: process.cwd(),
+              message: "Remove default shapes from characters",
+              modelSelection: DEFAULT_TEST_MODEL_SELECTION,
+            });
+            expect(result.title).toBe("Remove default shapes");
+          }),
+      ),
+  );
+
+  it.effect("tags each text generation operation with its own thread source", () =>
+    withFakeCodexEnv(
+      {
+        output: JSON.stringify({ branch: "remove-default-shapes" }),
+        cliVersion: "0.166.0",
+        requireArg: "--thread-source branch_name",
+      },
+      (textGeneration) =>
+        Effect.gen(function* () {
+          const result = yield* textGeneration.generateBranchName({
+            cwd: process.cwd(),
+            message: "Remove default shapes from characters",
+            modelSelection: DEFAULT_TEST_MODEL_SELECTION,
+          });
+          expect(result.branch).toBe("remove-default-shapes");
         }),
     ),
   );
@@ -541,6 +622,44 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
             modelSelection: DEFAULT_TEST_MODEL_SELECTION,
           });
           expect(result.title).toBe("Sandboxed title");
+        }),
+    ),
+  );
+
+  it.effect("keeps approval policy never over launch args that allow escalation", () =>
+    withFakeCodexEnv(
+      {
+        output: JSON.stringify({ title: "Remove default shapes" }),
+        // The environment override wins over launchArgs, so an ambient value cannot bypass this.
+        environment: { TEMPO_CODEX_LAUNCH_ARGS: "--config 'approval_policy=\"on-request\"'" },
+        requireApprovalPolicy: "never",
+      },
+      (textGeneration) =>
+        Effect.gen(function* () {
+          const result = yield* textGeneration.generateThreadTitle({
+            cwd: process.cwd(),
+            message: "Remove default shapes from characters",
+            modelSelection: DEFAULT_TEST_MODEL_SELECTION,
+          });
+          expect(result.title).toBe("Remove default shapes");
+        }),
+    ),
+  );
+
+  it.effect("keeps the user's notify command off", () =>
+    withFakeCodexEnv(
+      {
+        output: JSON.stringify({ title: "Quiet title" }),
+        requireArg: "--config notify=[]",
+      },
+      (textGeneration) =>
+        Effect.gen(function* () {
+          const result = yield* textGeneration.generateThreadTitle({
+            cwd: process.cwd(),
+            message: "Describe this change",
+            modelSelection: DEFAULT_TEST_MODEL_SELECTION,
+          });
+          expect(result.title).toBe("Quiet title");
         }),
     ),
   );

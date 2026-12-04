@@ -694,6 +694,33 @@ process.exit(0);
     }),
   );
 
+  it.effect("starts the installed runtime when the service state file is missing", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped({
+        prefix: "tempo-service-launcher-no-state-",
+      });
+      const versionDir = path.join(root, "runtime", "versions", "1.0.0");
+      yield* writeFakeRuntime(
+        fs,
+        path,
+        versionDir,
+        `
+import { writeFileSync } from "node:fs";
+writeFileSync(new URL("./started", import.meta.url), "");
+process.exit(0);
+`,
+      );
+
+      yield* Effect.promise(() =>
+        expect(runLauncher(root)).rejects.toThrow("Active child exited unexpectedly (0)."),
+      );
+
+      assert.isTrue(yield* fs.exists(path.join(versionDir, "started")));
+    }),
+  );
+
   it.effect("refuses non-install legacy documents without rewriting or spawning", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -972,11 +999,13 @@ process.exit(0);
       using otherOwner = new NodeSqlite.DatabaseSync(ownerPath);
       otherOwner.exec("BEGIN EXCLUSIVE;");
       const refused = Promise.withResolvers<void>();
+      const freed = Promise.withResolvers<void>();
       const owned = Promise.withResolvers<void>();
       yield* Effect.acquireRelease(
         Effect.sync(() =>
           vi.spyOn(process.stderr, "write").mockImplementation((chunk) => {
             if (String(chunk).includes("owns this Tempo home")) refused.resolve();
+            if (String(chunk).includes("once it stays free")) freed.resolve();
             return true;
           }),
         ),
@@ -1006,8 +1035,10 @@ process.exit(0);
       // An idle launcher must not make an SSH launch wait for a server it is not starting.
       assert.isFalse(yield* Effect.promise(() => serviceLauncherIsServing(root)));
       otherOwner.close();
-      yield* Effect.promise(() => owned.promise);
+      yield* Effect.promise(() => freed.promise);
+      // A reconnecting SSH launch must wait for this server, not start one in the free gap.
       assert.isTrue(yield* Effect.promise(() => serviceLauncherIsServing(root)));
+      yield* Effect.promise(() => owned.promise);
       yield* Effect.promise(() => launcher.stop("SIGTERM"));
       yield* Effect.promise(() => running);
       assert.strictEqual(spawnedChildren.length - spawnsBefore, 2);

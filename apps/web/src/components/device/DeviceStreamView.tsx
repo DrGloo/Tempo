@@ -1,12 +1,18 @@
 import type { DevicePlatform, EnvironmentId } from "@drgloo/contracts";
-import { useAtomValue } from "@effect/atom-react";
+import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { T, useGT } from "gt-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import { cn } from "~/lib/utils";
+import { surfaceShortcutKey } from "~/lib/surfaceShortcutKey";
 import { Button } from "~/components/ui/button";
-import { renewDeviceHubAccess, useDeviceHubAccess } from "~/state/device";
+import {
+  deviceDetailAtom,
+  deviceDetailReadAtom,
+  renewDeviceHubAccess,
+  useDeviceHubAccess,
+} from "~/state/device";
 import { resolveDeviceShape } from "@drgloo/client-runtime/device/shape-profile";
 import { deviceKeyboard, deviceModel } from "./deviceModels";
 import { fitDeviceFrame } from "./deviceFrameLayout";
@@ -16,7 +22,7 @@ import { DeviceAndroidFoldControls } from "./DeviceAndroidFoldControls";
 import { DevicePhoneViewport } from "./DevicePhoneViewport";
 import { DeviceLoadingView } from "./DeviceLoadingView";
 import type { DeviceAxElement } from "./deviceHubApi";
-import { androidFoldViewAtom, deviceAxElementsAtom } from "./deviceHubAtoms";
+import { androidFoldViewAtom, deviceAxElementsAtom, NOOP_ATOM } from "./deviceHubAtoms";
 import {
   deviceScreenKey,
   deviceStreamSessionAtom,
@@ -34,6 +40,8 @@ const NO_AX_ATOM = Atom.make(AsyncResult.initial<ReadonlyArray<DeviceAxElement>,
   Atom.withLabel("device-ax-elements:none"),
 );
 const CONTROLS_RAIL_WIDTH = 56;
+// Cmd chords that edit text in the simulator. Other Cmd chords stay with the browser.
+const IOS_COMMAND_KEYS = new Set(["a", "c", "r", "x", "z"]);
 
 function screenAspect(platform: DevicePlatform, screen: DeviceScreenSize | null): number {
   if (!screen) return platform === "ios" ? 9 / 19.5 : 9 / 20;
@@ -100,7 +108,8 @@ export function DeviceStreamView(props: {
   const model = deviceModel(props.platform, props.deviceName ?? "");
   const isDuo = model?.id === "iphone-duo";
   const gt = useGT();
-  const [presentation, setPresentation] = useState<"phone" | "flat">("phone");
+  // The Duo's fold and stand controls exist only in 3D view, so it still opens there.
+  const [presentation, setPresentation] = useState<"phone" | "flat">(isDuo ? "phone" : "flat");
   const [keyboardAttached, setKeyboardAttached] = useState(false);
   const cancelPhoneInputRef = useRef<(() => void) | null>(null);
   const cancelPhoneInput = () => cancelPhoneInputRef.current?.();
@@ -128,6 +137,21 @@ export function DeviceStreamView(props: {
       : NO_SESSION_ATOM,
   );
   const client = session?.stream ?? null;
+  const detailKey = {
+    environmentId: props.environmentId,
+    hostId: props.hostId,
+    deviceId: props.deviceId,
+  };
+  useAtomMount(
+    props.platform === "ios" && props.visible ? deviceDetailReadAtom(detailKey) : NOOP_ATOM,
+  );
+  const deviceDetail = useAtomValue(deviceDetailAtom(detailKey));
+  // Keys go by key place unless the host says the layout is US: a host that does not report
+  // it may hold a simulator with another layout, which key places already type correctly.
+  const usKeyboardLayout =
+    props.platform === "ios" && deviceDetail.detail?.settings.usKeyboardLayout === true;
+  const sendKey = (event: KeyboardEvent, phase: "down" | "up") =>
+    client?.sendKey(event, phase, usKeyboardLayout);
   const canvas = session?.canvas ?? null;
   const { status, detail, hasFrame, screen, mjpegUrl, mjpegGeneration, duoControl } =
     session?.state ?? IDLE_DEVICE_STREAM_STATE;
@@ -151,6 +175,8 @@ export function DeviceStreamView(props: {
 
   const retainingFrame =
     status === "connecting" && hasFrame && inputState.connected && screen !== null;
+  // MJPEG draws into an <img> that goes blank while it reconnects, so only a canvas is kept.
+  const retainingCanvasFrame = retainingFrame && !mjpegUrl;
   const showPhone =
     props.allowPhoneView &&
     (status === "streaming" || retainingFrame) &&
@@ -329,7 +355,11 @@ export function DeviceStreamView(props: {
         }
         onKeyDown={(event) => {
           if (event.target !== event.currentTarget) return;
-          if (event.metaKey && !["r", "R"].includes(event.key)) return;
+          const sendsCommand =
+            props.platform === "ios"
+              ? IOS_COMMAND_KEYS.has(surfaceShortcutKey(event) ?? "")
+              : ["r", "R"].includes(event.key);
+          if (event.metaKey && !sendsCommand) return;
           // Let browser paste chords fire the paste event.
           if (
             (event.ctrlKey && (event.key === "v" || event.key === "V")) ||
@@ -337,8 +367,9 @@ export function DeviceStreamView(props: {
           ) {
             return;
           }
-          event.preventDefault();
-          client?.sendKey(event.nativeEvent, "down");
+          // A canceled dead key composes nothing, so the next key would arrive as its bare letter.
+          if (event.key !== "Dead") event.preventDefault();
+          sendKey(event.nativeEvent, "down");
         }}
         onPaste={(event) => {
           if (event.target !== event.currentTarget) return;
@@ -347,7 +378,7 @@ export function DeviceStreamView(props: {
         }}
         onKeyUp={(event) => {
           if (event.target !== event.currentTarget) return;
-          client?.sendKey(event.nativeEvent, "up");
+          sendKey(event.nativeEvent, "up");
         }}
       >
         <div
@@ -471,7 +502,7 @@ export function DeviceStreamView(props: {
             </span>
           </div>
         ) : null}
-        {retainingFrame && showPhone ? (
+        {retainingCanvasFrame ? (
           // Shown only once the device has been silent for two seconds.
           <div className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center p-2 transition-opacity delay-2000 duration-0 starting:opacity-0">
             <span className="rounded-md bg-background/85 px-2 py-1 text-xs text-muted-foreground">
@@ -479,7 +510,7 @@ export function DeviceStreamView(props: {
             </span>
           </div>
         ) : null}
-        {status !== "streaming" && !(retainingFrame && showPhone) ? (
+        {status !== "streaming" && !retainingCanvasFrame ? (
           <div className="absolute inset-0">
             <DeviceLoadingView
               name={props.deviceName ?? gt("Device")}

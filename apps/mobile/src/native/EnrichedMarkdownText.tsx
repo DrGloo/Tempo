@@ -6,7 +6,9 @@ import {
 } from "@drgloo/shared/composerContextReferences";
 import {
   exceedsNativeMarkdownBudget,
+  extractMarkdownLinkUrls,
   markdownForNativeRendering,
+  markdownWithBlockImages,
   markdownWithFileEmbeds,
   markdownForNativeParsing,
   markdownWithInlineFileLinks,
@@ -285,7 +287,7 @@ function RichMarkdownText(props: SelectableMarkdownTextProps) {
       };
     }
     const content = markdownWithInlineFileLinks(
-      markdownForNativeParsing(props.markdown),
+      markdownWithBlockImages(markdownForNativeParsing(props.markdown)),
       ENRICHED_INLINE_FILE_LINK_REGEX,
     );
     const files = markdownWithFileEmbeds(content, fileEmbedLabel);
@@ -294,14 +296,31 @@ function RichMarkdownText(props: SelectableMarkdownTextProps) {
       markdown: literalTildes(markdownWithTextDirection(markdownWithTableBreaks(files.markdown))),
     };
   }, [props.markdown, props.userMessage, fileEmbedLabel]);
-  const [parsedLinkUrls, setParsedLinkUrls] = useState<ReadonlyArray<string>>([]);
+  // Pre-extract link URLs synchronously so link pills render at their final size on render #1
+  // instead of waiting for native onLinksChange to trigger a second layout pass.
+  const preExtractedLinkUrls = useMemo(() => extractMarkdownLinkUrls(markdown), [markdown]);
+  const [nativeLinkUrls, setNativeLinkUrls] = useState<{
+    readonly markdown: string;
+    readonly urls: ReadonlyArray<string>;
+  } | null>(null);
+  const parsedLinkUrls =
+    nativeLinkUrls !== null && nativeLinkUrls.markdown === markdown
+      ? nativeLinkUrls.urls
+      : preExtractedLinkUrls;
   const onLinksChange = (links: MarkdownLinkOccurrence[]) => {
     const urls = [...new Set(links.map((link) => link.url))];
-    setParsedLinkUrls((previous) =>
-      previous.length === urls.length && previous.every((url, index) => url === urls[index])
-        ? previous
-        : urls,
-    );
+    const baseline =
+      nativeLinkUrls !== null && nativeLinkUrls.markdown === markdown
+        ? nativeLinkUrls.urls
+        : preExtractedLinkUrls;
+    if (baseline.length === urls.length && baseline.every((url, index) => url === urls[index])) {
+      return;
+    }
+    const baselineSet = new Set(baseline);
+    if (urls.every((url) => baselineSet.has(url))) {
+      return;
+    }
+    setNativeLinkUrls({ markdown, urls });
   };
   const textLinkRegex = useMemo(
     () => enrichedTextLinkRegex(props.skills, props.models),
@@ -493,6 +512,7 @@ function RichMarkdownText(props: SelectableMarkdownTextProps) {
                 ]
               : undefined
           }
+          // @ts-expect-error selectionClipboard is supported by the native markdown view
           selectionClipboard={selectionClipboard}
           selectionMenuConfig={selectionMenuConfig}
           selectionColor={props.textStyle.selectionColor}

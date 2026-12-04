@@ -1,13 +1,28 @@
+import * as NodeModule from "node:module";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { NavigationState } from "@react-navigation/native";
 import {
+  FILE_PATH_LINK_PARAM,
   findLinkedRoute,
   findStackRoute,
   restoreDraftLinkState,
+  rootLinkResetAction,
   shouldHandleAppLink,
   updateLinkedRoute,
 } from "./appLinking";
+
+const requireFromNative = NodeModule.createRequire(
+  NodeModule.createRequire(import.meta.url).resolve("@react-navigation/native/package.json"),
+);
+const { getStateFromPath } = requireFromNative("@react-navigation/core") as {
+  readonly getStateFromPath: typeof import("@react-navigation/native").getStateFromPath;
+};
+const { StackRouter } = NodeModule.createRequire(
+  requireFromNative.resolve("@react-navigation/core/package.json"),
+)("@react-navigation/routers") as {
+  readonly StackRouter: typeof import("@react-navigation/native").StackRouter;
+};
 
 describe("shouldHandleAppLink", () => {
   it.each(["tempo://", "tempo:///", "tempo-dev://", "tempo-preview://"])(
@@ -19,6 +34,7 @@ describe("shouldHandleAppLink", () => {
 
   it.each([
     "tempo://threads/env-1/thread-1",
+    "tempo-dev://threads/env-1/thread-1/files/packages/expo-development-client.ts",
     "tempo://pair?pairingUrl=x",
     "tempo-dev://settings/usage?tab=limits",
     "tempo://threads/env/thread?prompt=Fix%20expo-development-client%20and%20tempo://expo-sharing",
@@ -30,6 +46,37 @@ describe("shouldHandleAppLink", () => {
     "ignores lifecycle URL %s",
     (url) => {
       expect(shouldHandleAppLink(url)).toBe(false);
+    },
+  );
+});
+
+describe("file deep links", () => {
+  const { getStateFromPath } = NodeModule.createRequire(
+    NodeModule.createRequire(import.meta.url).resolve("@react-navigation/native/package.json"),
+  )("@react-navigation/core") as {
+    readonly getStateFromPath: typeof import("@react-navigation/native").getStateFromPath;
+  };
+  const screens = {
+    ThreadFiles: "threads/:environmentId/:threadId/files",
+    ThreadFile: `threads/:environmentId/:threadId/files/${FILE_PATH_LINK_PARAM}`,
+    NotFound: "*",
+  };
+
+  it.each(["package.json", "packages/expo-development-client.ts", "a%20b/c.ts"])(
+    "opens the file %s",
+    (path) => {
+      expect(getStateFromPath(`threads/env-1/thread-1/files/${path}`, { screens })?.routes).toEqual(
+        [
+          expect.objectContaining({
+            name: "ThreadFile",
+            params: {
+              environmentId: "env-1",
+              threadId: "thread-1",
+              path: decodeURIComponent(path),
+            },
+          }),
+        ],
+      );
     },
   );
 });
@@ -165,5 +212,33 @@ describe("findStackRoute", () => {
     ]);
     expect(findStackRoute(root, "NewTaskProject")?.routeKey).toBe("second");
     expect(findStackRoute(root, "Thread")).toBeUndefined();
+  });
+});
+
+describe("rootLinkResetAction", () => {
+  it("opens a draft page link sent to the running app without rebuilding the root stack", () => {
+    const screens = {
+      Home: "",
+      Settings: "settings",
+      Thread: "new/draft",
+      NewTaskFiles: "new/draft/files",
+    };
+    const router = StackRouter({});
+    const options = { routeNames: Object.keys(screens), routeParamList: {}, routeGetIdList: {} };
+    const open = router.getRehydratedState(
+      { index: 1, routes: [{ name: "Home" }, { name: "Settings" }] },
+      options,
+    );
+    const path = "/new/draft/files?projectId=project-1";
+    const link = restoreDraftLinkState(
+      getStateFromPath(path, { initialRouteName: "Home", screens }),
+      path,
+    )!;
+    const next = router.getStateForAction(open, rootLinkResetAction(link, open)!, options)!;
+
+    expect(next.routes.map((route) => route.name)).toEqual(["Home", "Thread", "NewTaskFiles"]);
+    expect(next.index).toBe(2);
+    expect(next.key).toBe(open.key);
+    expect(next.routes[0]!.key).toBe(open.routes[0]!.key);
   });
 });

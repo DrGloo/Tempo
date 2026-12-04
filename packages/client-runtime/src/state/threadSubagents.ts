@@ -1,11 +1,11 @@
 import * as DateTime from "effect/DateTime";
 import type { OrchestrationV2Subagent, OrchestrationV2ThreadProjection } from "@drgloo/contracts";
 import { copySorted } from "@drgloo/shared/Array";
+import type { MessageResolver } from "../errors/translatable.ts";
 
 import { isActiveSubagentStatus, isTerminalSubagentStatus } from "./subagentRuntime.ts";
 import { resolveActiveThreadRun } from "./threadWorkflows.ts";
-import { mFallback, msg } from "gt-i18n";
-import type { MFunctionType } from "gt-i18n/types";
+import { mFallback, msg, plural, part } from "gt-i18n";
 
 type Projection = OrchestrationV2ThreadProjection;
 type Subagent = OrchestrationV2Subagent;
@@ -94,7 +94,7 @@ export function deriveThreadTurnSubagents(
 
 export function resolveSubagentPillSegment(
   turn: ThreadTurnSubagents | null,
-  resolve: MFunctionType = mFallback,
+  resolve: MessageResolver = mFallback,
 ): SubagentPillSegment | null {
   if (turn === null) return null;
   // Finished agents stay reachable until a later turn replaces them; workflows always stay reachable.
@@ -111,16 +111,26 @@ export function resolveSubagentPillSegment(
     return {
       label: `${turn.liveCount}/${total}`,
       accessibilityLabel: resolve(
-        msg("{live} of {total} agents working", { live: turn.liveCount, total }),
+        msg`${plural(
+          { total },
+          {
+            one: part`${{ live: turn.liveCount }} of ${{ total }} agent working`,
+            other: part`${{ live: turn.liveCount }} of ${{ total }} agents working`,
+          },
+        )}`,
       ),
     };
   }
   return {
-    label: resolve(msg("{count} done", { count: turn.settledCount })),
+    label: resolve(msg`${{ count: turn.settledCount }} done`),
     accessibilityLabel: resolve(
-      msg("{count, plural, one {{count} agent done} other {{count} agents done}}", {
-        count: turn.settledCount,
-      }),
+      msg`${plural(
+        { count: turn.settledCount },
+        {
+          one: part`${{ count: turn.settledCount }} agent done`,
+          other: part`${{ count: turn.settledCount }} agents done`,
+        },
+      )}`,
     ),
   };
 }

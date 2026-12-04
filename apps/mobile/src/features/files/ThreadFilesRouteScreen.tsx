@@ -15,6 +15,7 @@ import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import { EnvironmentId, type ProjectReadFileResult, ThreadId } from "@drgloo/contracts";
 import { videoMimeType } from "@drgloo/shared/video";
 import {
+  filePreviewKind,
   isWorkspaceBrowserPreviewPath,
   isWorkspaceImagePreviewPath,
   mediaMimeTypeFromExtension,
@@ -29,7 +30,6 @@ import { EmptyState } from "../../components/ui/EmptyState";
 import { FilePreviewModal, type FilePreviewSource } from "../../components/ui/FilePreviewModal";
 import { LoadingScreen } from "../../components/LoadingScreen";
 import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
-import { isPdfFile } from "../../lib/filePreview";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import { useUniwindTheme } from "../../lib/useUniwindTheme";
 import type { MediaVideoPreviewSource } from "../../lib/videoPreviewSource";
@@ -341,7 +341,11 @@ function FileContent(props: {
         </FilePreviewNotice>
       ) : null}
       {props.activeMode === "preview" && delimiter ? (
-        <DelimitedFilePreview table={parseDelimitedPreview(props.fileContents, delimiter)} />
+        <DelimitedFilePreview
+          table={parseDelimitedPreview(props.fileContents, delimiter, {
+            inputComplete: !props.truncated,
+          })}
+        />
       ) : props.activeMode === "preview" && isMarkdown ? (
         <FileMarkdownPreview
           cwd={props.cwd}
@@ -479,8 +483,9 @@ export function ThreadFilesTreeScreen(props: ThreadFilesRouteScreenProps) {
   const { fileInspector } = useWorkspacePaneState();
   const [searchQuery, setSearchQuery] = useState("");
   const { themeAppearance: highlightTheme } = useAppearancePreferences();
+  // A bare `new/draft/files` link opens this screen with no params.
   const { cwd, environmentId, projectName, selectedThread, threadId } = useThreadFilesWorkspace(
-    props.route.params,
+    props.route.params ?? {},
   );
   const hasFileInspector = fileInspector.supported && threadId !== null;
   const messages = useMessages();
@@ -934,7 +939,8 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
             onPress: () => copyTextWithHaptic(fileContents),
           } as const)
         : null,
-      isPdfFile({ name: relativePath }) && previewUri !== null
+      // A workspace path is literal: # and ? belong to the file name, not to a URL.
+      filePreviewKind({ name: relativePath }) === "pdf" && previewUri !== null
         ? ({
             id: "open-pdf",
             title: gt("Open PDF"),

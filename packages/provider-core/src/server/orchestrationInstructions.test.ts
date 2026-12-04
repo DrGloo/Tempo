@@ -16,9 +16,18 @@ import {
 
 describe("Tempo device instructions", () => {
   it("route device work through device_open and give Claude the line that loads the tools", () => {
-    for (const intent of ["`device_list`", "`device_open`", "`agent-device`", "ssh", "`hostId`"]) {
+    for (const intent of [
+      "`device_list`",
+      "`device_open`",
+      "`agent-device`",
+      "ssh",
+      "`hostId`",
+      "`deviceId`",
+    ]) {
       assert.include(TEMPO_DEVICE_TOOL_INSTRUCTIONS, intent);
     }
+    // device_open rejects `id`, which is only device_list's field for the device.
+    assert.notInclude(TEMPO_DEVICE_TOOL_INSTRUCTIONS, "`id`");
     assert.notInclude(TEMPO_DEVICE_TOOL_INSTRUCTIONS, "ToolSearch");
     const loadLine =
       " Load them with ToolSearch `select:mcp__tempo__device_list,mcp__tempo__device_open,mcp__tempo__device_screenshot,mcp__tempo__device_close`.";
@@ -40,7 +49,7 @@ describe("Tempo device instructions", () => {
     // agent-device's DEVICE_IN_USE advice is to rerun with the owner's --session or close it first.
     assert.include(
       TEMPO_DEVICE_TOOL_INSTRUCTIONS,
-      "follow its advice once, but never reuse or close another session; if it still fails,",
+      "follow its advice once, but never reuse or close another session unless the user explicitly asked; if it still fails,",
     );
   });
 
@@ -101,6 +110,13 @@ describe("Tempo device instructions", () => {
       "Again.",
     );
     assert.notInclude(tempoAcpPromptWithInstructions({ prompt: "Hi.", state }), "## Tempo devices");
+    const withProxy = tempoAcpPromptWithInstructions({
+      prompt: "Render a chart.",
+      state: { ...state, toolExposure: "deferred-proxy" },
+    });
+    assert.include(withProxy, "including `delegate_task`");
+    assert.include(withProxy, "tool_call({ name, arguments })");
+    assert.notInclude(tempoAcpPromptWithInstructions({ prompt: "Hi.", state }), "tool_call(");
   });
 });
 

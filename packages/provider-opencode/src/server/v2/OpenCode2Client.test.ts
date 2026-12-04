@@ -1,5 +1,5 @@
 import { assert, it } from "@effect/vitest";
-import { Session } from "@opencode/client/effect";
+import { Session, SessionMessage } from "@opencode/client/effect";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -9,6 +9,7 @@ import * as Scope from "effect/Scope";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as UrlParams from "effect/http/UrlParams";
 import * as HttpClient from "effect/http/HttpClient";
@@ -55,6 +56,37 @@ describe("OpenCode2Client authorization", () => {
   );
 });
 
+// Frames captured from OpenCode 2.1.4, which no longer sends `data.recent`.
+const COMPACTION_FRAMES = [
+  {
+    id: "evt_17fbf08bf0027kXxWvCuGCkaol",
+    created: 1793144588479,
+    type: "session.compaction.started",
+    location: { directory: "/tmp/proj" },
+    data: {
+      sessionID: "ses_e80415922ffetjml4RUW7tRPQL",
+      reason: "manual",
+      inputID: "msg_17fbf08b10019CxokkaEaAaZ8f",
+    },
+    durable: { aggregateID: "ses_e80415922ffetjml4RUW7tRPQL", seq: 16, version: 1 },
+  },
+  {
+    id: "evt_17fbf1179001YzrfiloDXDkGMV",
+    created: 1793144590713,
+    type: "session.compaction.ended",
+    location: { directory: "/tmp/proj" },
+    data: {
+      sessionID: "ses_e80415922ffetjml4RUW7tRPQL",
+      reason: "manual",
+      model: { id: "claude-haiku-5-5", providerID: "anthropic", variant: "default" },
+      text: "## Objective\n- (none)",
+      tokens: { input: 4, output: 140, reasoning: 0, cache: { read: 5113, write: 10821 } },
+      cost: 0.001474155,
+    },
+    durable: { aggregateID: "ses_e80415922ffetjml4RUW7tRPQL", seq: 18, version: 1 },
+  },
+];
+
 describe("OpenCode2Client event subscription", () => {
   it.effect("times out and cancels a subscription with no response headers", () =>
     Effect.gen(function* () {
@@ -81,6 +113,37 @@ describe("OpenCode2Client event subscription", () => {
       assert.strictEqual(error._tag, "HttpClientError");
       assert.strictEqual(error.reason._tag, "TransportError");
       assert.isTrue(Cause.isTimeoutError(error.cause));
+    }),
+  );
+
+  it.effect("delivers compaction events from OpenCode 2.1", () =>
+    Effect.gen(function* () {
+      const transport = Layer.succeed(
+        HttpClient.HttpClient,
+        HttpClient.make((request) =>
+          Effect.succeed(
+            HttpClientResponse.fromWeb(
+              request,
+              new Response(
+                COMPACTION_FRAMES.map((frame) => `data: ${JSON.stringify(frame)}\n\n`).join(""),
+                { headers: { "content-type": "text/event-stream" } },
+              ),
+            ),
+          ),
+        ),
+      );
+      const opencode = yield* OpenCode2Client.OpenCode2Client.pipe(
+        Effect.provide(OpenCode2Client.layer.pipe(Layer.provide(transport))),
+      );
+      const { events } = yield* opencode.connect({
+        baseUrl: "http://127.0.0.1:4096",
+        password: "test-password",
+      });
+      const received = yield* Stream.runCollect(yield* events);
+      assert.deepStrictEqual(
+        received.map((event) => event.type),
+        ["session.compaction.started", "session.compaction.ended"],
+      );
     }),
   );
 });
@@ -154,6 +217,37 @@ describe("OpenCode2Client message history", () => {
         recent:
           "metadata" in fields && "recent" in fields.metadata ? previous.id : (fields.recent ?? ""),
       });
+    }),
+  );
+
+  it.effect("decodes a native compaction read by id", () =>
+    Effect.gen(function* () {
+      const transport = Layer.succeed(
+        HttpClient.HttpClient,
+        HttpClient.make((request) =>
+          Effect.sync(() => {
+            assert.include(request.url, "/api/session/ses_repro/message/msg_repro089");
+            return HttpClientResponse.fromWeb(
+              request,
+              new Response(JSON.stringify({ data: compaction({ status: "completed" }) }), {
+                headers: { "content-type": "application/json" },
+              }),
+            );
+          }),
+        ),
+      );
+      const opencode = yield* OpenCode2Client.OpenCode2Client.pipe(
+        Effect.provide(OpenCode2Client.layer.pipe(Layer.provide(transport))),
+      );
+      const { client } = yield* opencode.connect({
+        baseUrl: "http://127.0.0.1:4096",
+        password: "test-password",
+      });
+      const message = yield* client.session.message.get({
+        sessionID: Session.ID.make("ses_repro"),
+        messageID: SessionMessage.ID.make("msg_repro089"),
+      });
+      assert.deepInclude(message, { type: "compaction", status: "completed", recent: "" });
     }),
   );
 
@@ -409,9 +503,21 @@ describe("OpenCode2Client usage limits", () => {
       assert.deepStrictEqual(first?.windows[3]?.providerIds, ["opencode", "console-custom"]);
       assert.deepStrictEqual(first?.windows[7]?.modelIds, []);
       assert.include(first?.windows[7]?.label ?? "", "Most used model");
-      assert.strictEqual(first?.credentialFingerprint, undefined);
+      // OpenCode reports no account email, so the workspace is what lets environments share a row.
+      assert.isString(first?.credentialFingerprint);
       workspace = "wrk_switched";
       const next = yield* api.usageLimits("/remote/project");
+      assert.notStrictEqual(next?.credentialFingerprint, first?.credentialFingerprint);
+      workspace = "wrk_remote";
+      const otherEnvironment = yield* opencode.connect({
+        baseUrl: "https://remote.example/prefix",
+        password: "remote-password",
+      });
+      assert.strictEqual(
+        (yield* otherEnvironment.usageLimits("/remote/project"))?.credentialFingerprint,
+        first?.credentialFingerprint,
+      );
+      workspace = "wrk_switched";
       assert.strictEqual(next?.externalUsage?.label, "wrk_switched");
       assert.strictEqual(next?.externalUsage?.url, "https://opencode.ai/console/wrk_switched");
       for (const url of [

@@ -6,7 +6,7 @@ import {
   AuthOrchestrationReadScope,
 } from "@drgloo/contracts";
 import { useEnvironmentScope, readEnvironmentScope } from "../../state/session";
-import { useAtomValue } from "@effect/atom-react";
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { connectionErrorText, connectionStatusTitle } from "@drgloo/client-runtime/connection";
 import {
   errorDisplayMessage,
@@ -39,9 +39,10 @@ import {
 } from "@drgloo/shared/backgroundActivitySettings";
 import * as Arr from "effect/Array";
 import * as Duration from "effect/Duration";
+import * as Equal from "effect/Equal";
 import * as Result from "effect/Result";
 import { PlusIcon } from "lucide-react";
-import { useRef, useState, type ReactNode } from "react";
+import { useContext, useRef, useState, type ReactNode } from "react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { m as resolveNow, type MessageResolver } from "../../i18n/messages";
 
@@ -65,6 +66,9 @@ import {
 } from "../../state/environments";
 import {
   EMPTY_SERVER_PROVIDERS,
+  latestProviderCheckedAt,
+  providerLastCheckedAtAtom,
+  providerManualRefreshStampAtom,
   providersIgnoringCheckedAtAtom,
   serverEnvironment,
 } from "../../state/server";
@@ -129,6 +133,7 @@ import {
   buildProviderEnvironmentOptions,
   buildProviderInstanceOverridePatch,
   classifyProviderEnvironmentAccess,
+  defaultInstanceResetBaseline,
   isProviderSettingsEnvironmentAvailable,
   type ProviderEnvironmentAccess,
   type ProviderOperateAccess,
@@ -179,17 +184,9 @@ function configuredBinaryPath(config: unknown): string {
   return typeof config.binaryPath === "string" ? config.binaryPath.trim() : "";
 }
 
-// Subscribe only in the label because every status push restamps all providers' checkedAt.
+// Subscribe only in the label so checkedAt updates and manual refreshes do not rerender the panel.
 function ProviderLastChecked({ environmentId }: { environmentId: EnvironmentId }) {
-  const serverProviders =
-    useAtomValue(serverEnvironment.providersValueAtom(environmentId)) ?? EMPTY_SERVER_PROVIDERS;
-  const lastCheckedAt =
-    serverProviders.length > 0
-      ? serverProviders.reduce(
-          (latest, provider) => (provider.checkedAt > latest ? provider.checkedAt : latest),
-          serverProviders[0]!.checkedAt,
-        )
-      : null;
+  const lastCheckedAt = useAtomValue(providerLastCheckedAtAtom(environmentId));
   const lastCheckedRelative = useRelativeTimeState(lastCheckedAt);
   const gt = useGT();
 
@@ -222,7 +219,7 @@ function ProviderLastChecked({ environmentId }: { environmentId: EnvironmentId }
   );
 }
 
-const TEMPO_CONNECT_NAME = "Tempo Connect";
+const LINKED_REMOTE_NAME = "Linked remote";
 
 function providerEnvironmentDetail(
   environment: EnvironmentPresentation,
@@ -230,7 +227,7 @@ function providerEnvironmentDetail(
 ): string {
   if (environment.entry.target._tag === "PrimaryConnectionTarget")
     return resolve(msg("Primary device"));
-  if (environment.relayManaged) return TEMPO_CONNECT_NAME;
+  if (environment.relayManaged) return LINKED_REMOTE_NAME;
   if (environment.entry.target._tag === "SshConnectionTarget") return "SSH";
   if (isDesktopLocalConnectionTarget(environment.entry.target)) return resolve(msg("Local device"));
   return environment.displayUrl ?? resolve(msg("Remote device"));
@@ -577,6 +574,7 @@ export function EnvironmentProviderSettings({
 }) {
   const searchableSetting = useSearchableSetting();
   const gt = useGT();
+  const registry = useContext(RegistryContext);
   const settings = useEnvironmentSettings(environmentId);
   const managedPolicy = useManagedPolicy(environmentId);
   // A policy that allows no provider leaves nothing to add.
@@ -669,17 +667,27 @@ export function EnvironmentProviderSettings({
       return;
     refreshingRef.current = true;
     setIsRefreshingProviders(true);
+    const refreshedEnvironmentId = environmentId;
+    const serverCheckedAt = latestProviderCheckedAt(
+      registry.get(serverEnvironment.providersValueAtom(refreshedEnvironmentId)) ??
+        EMPTY_SERVER_PROVIDERS,
+    );
     void (async () => {
       const result = await refreshServerProviders({
-        environmentId,
+        environmentId: refreshedEnvironmentId,
         input: { refreshModels: true, reloadSecrets: true },
       });
       refreshingRef.current = false;
       setIsRefreshingProviders(false);
-      if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+      if (result._tag === "Success") {
+        registry.set(providerManualRefreshStampAtom(refreshedEnvironmentId), {
+          refreshedAt: new Date().toISOString(),
+          serverCheckedAt,
+        });
+      } else if (!isAtomCommandInterrupted(result)) {
         console.warn("Failed to refresh providers", {
           operation: "refresh-providers",
-          environmentId,
+          environmentId: refreshedEnvironmentId,
           ...safeErrorLogAttributes(squashAtomCommandFailure(result)),
         });
       }
@@ -769,7 +777,9 @@ export function EnvironmentProviderSettings({
     const driver = providerSettings.provider;
     const defaultInstanceId = defaultInstanceIdForDriver(driver);
     const explicitInstance = settings.providerInstances?.[defaultInstanceId];
-    const isDirty = explicitInstance !== undefined;
+    const isDirty =
+      explicitInstance !== undefined &&
+      !Equal.equals(explicitInstance, defaultInstanceResetBaseline(explicitInstance));
     const hasDefaultSlot = providerSettings.hasDefaultInstance || explicitInstance !== undefined;
     if (
       hasDefaultSlot &&
@@ -924,9 +934,10 @@ export function EnvironmentProviderSettings({
   const resetDefaultInstance = useStableCallback(async (driverKind: ProviderDriverKind) => {
     const instanceId = defaultInstanceIdForDriver(driverKind);
     const instance = settings.providerInstances?.[instanceId] ?? { driver: driverKind };
+    const baseline = defaultInstanceResetBaseline(instance);
     const turnsOff =
       resolveProviderInstanceEnabled(instance) &&
-      !resolveProviderInstanceEnabled({ driver: driverKind });
+      !resolveProviderInstanceEnabled(baseline ?? { driver: driverKind });
     const confirmed = await confirmProviderInstanceRemoval(
       gt("Reset the {provider} provider to its defaults?", {
         provider: providerInstanceName(instance),
@@ -934,7 +945,11 @@ export function EnvironmentProviderSettings({
       turnsOff ? ` ${gt("It will also be turned off.")}` : "",
     );
     if (!confirmed) return;
-    const result = await persistProviderInstance({ operation: "remove", instanceId });
+    const result = await persistProviderInstance(
+      baseline === undefined
+        ? { operation: "remove", instanceId }
+        : { operation: "upsert", instanceId, instance: baseline },
+    );
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
       const error = squashAtomCommandFailure(result);
       toastManager.add({

@@ -11,7 +11,8 @@ import { isWindowsAbsolutePath } from "@drgloo/shared/path";
 
 import { codexDirectiveSources, type CodexDirectiveSource } from "./wordsHast";
 
-const CODEX_DIRECTIVE = /:codex-file-citation|:codex-followup|::artifact-template/;
+const CODEX_DIRECTIVE =
+  /:codex-file-citation|:codex-followup|::artifact-template|::browser-complete/;
 
 /** Replaces each directive with what `replacement` returns for it; undefined keeps it. */
 function replaceDirectives(
@@ -20,14 +21,26 @@ function replaceDirectives(
 ): string {
   if (!CODEX_DIRECTIVE.test(markdown)) return markdown;
   let rendered = markdown;
+  const changes: Array<{ start: number; delta: number }> = [];
   const directives = codexDirectiveSources(markdown).sort(
     (left, right) => right.start - left.start,
   );
   for (const directive of directives) {
-    const value = replacement(directive);
-    if (value !== undefined) {
-      rendered = rendered.slice(0, directive.start) + value + rendered.slice(directive.end);
+    // Consume child edits so this directive's original end and label still locate the rendered text.
+    let delta = 0;
+    while (changes.length && changes.at(-1)!.start < directive.end) {
+      delta += changes.pop()!.delta;
     }
+    const labelStart = markdown.indexOf("[", directive.start) + 1;
+    const label = rendered.slice(labelStart, labelStart + directive.label.length + delta);
+    const value =
+      replacement({ ...directive, label }) ??
+      rendered.slice(directive.start, directive.end + delta);
+    rendered = rendered.slice(0, directive.start) + value + rendered.slice(directive.end + delta);
+    changes.push({
+      start: directive.start,
+      delta: value.length - (directive.end - directive.start),
+    });
   }
   return rendered;
 }
@@ -50,9 +63,13 @@ export function renderCodexInlineDirectivesAsMarkdown(markdown: string): string 
   return replaceDirectives(markdown, inlineDirectiveMarkdown);
 }
 
-/** What copying a message writes: inline directives as Markdown, a template as its name. */
+/**
+ * What copying a message writes: inline directives as Markdown, a template as its name, and
+ * nothing for a browser-complete marker.
+ */
 export function renderCodexDirectivesForCopy(markdown: string): string {
   return replaceDirectives(markdown, (directive) => {
+    if (directive.name === "browser-complete") return directive.leaf ? "" : undefined;
     if (directive.name !== "artifact-template") return inlineDirectiveMarkdown(directive);
     const template = resolveCodexArtifactTemplate(directive.attributes);
     return template
@@ -64,5 +81,10 @@ export function renderCodexDirectivesForCopy(markdown: string): string {
 /** A link destination as written, with its character references and escapes resolved. */
 export function decodeMarkdownLinkEscapes(href: string): string {
   const decoded = href.includes("&") ? decodeHTMLStrict(href) : href;
-  return isWindowsAbsolutePath(decoded) ? decoded : decoded.replace(/\\([!-/:-@[-`{-~])/g, "$1");
+  return isWindowsAbsolutePath(decoded)
+    ? decoded
+    : href.replace(
+        /\\([!-/:-@[-`{-~])|&(?:#(?:[xX][\da-fA-F]+|\d+)|[a-zA-Z][a-zA-Z\d]*);/g,
+        (match, escaped: string | undefined) => escaped ?? decodeHTMLStrict(match),
+      );
 }

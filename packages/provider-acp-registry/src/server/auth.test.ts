@@ -326,6 +326,32 @@ it.effect(
     }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 
+it.effect(
+  "opens a terminal for legacy _meta terminal-auth methods instead of calling authenticate",
+  () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness({
+        id: "login",
+        name: "Login with Kimi account",
+        description: "Run `kimi login` command in the terminal",
+        _meta: {
+          "terminal-auth": {
+            type: "terminal",
+            label: "Kimi Code Login",
+            command: "/managed/agent",
+            args: ["login"],
+            env: {},
+          },
+        },
+      });
+      yield* h.controller.start("owner", Effect.void, "login");
+      const waiting = yield* h.phase("waiting");
+      assert.deepEqual(h.authenticated, []);
+      assert.strictEqual(waiting.interaction?.type, "terminal");
+      assert.deepEqual(h.terminalSpawn()?.args, ["login"]);
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
 it.effect("cancels the login PTY and rejects further terminal input", () =>
   Effect.gen(function* () {
     const h = yield* makeHarness(terminalMethod);
@@ -378,6 +404,22 @@ it.effect("surfaces what the login command printed when it exits non-zero", () =
       "The provider login command did not finish successfully. Connect to the VPN, then sign in again.",
     );
     assert.deepEqual(h.changed, []);
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
+it.effect("keeps the end of long terminal login output without splitting a surrogate pair", () =>
+  Effect.gen(function* () {
+    const h = yield* makeHarness(terminalMethod);
+    yield* h.controller.start("owner", Effect.void, "terminal");
+    yield* h.phase("waiting");
+    // 20 + 2 (surrogate pair) + 498 = 520 UTF-16 units; slicing -499 lands on the low surrogate.
+    h.data(`${"x".repeat(20)}🔑${"y".repeat(498)}\r\n`);
+    h.exit(1);
+    const failed = yield* h.phase("failed");
+    assert.strictEqual(
+      failed.message,
+      `The provider login command did not finish successfully. …${"y".repeat(498)}`,
+    );
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 
@@ -504,4 +546,33 @@ it("formatFailureDetail handles all cause types and formatting edge cases cleanl
   });
   const expectedLong = `The ACP agent could not complete sign-in. ${"A".repeat(500)}…`;
   assert.strictEqual(formatFailureDetail(baseWithPeriod, longError), expectedLong);
+
+  // 8. A surrogate pair straddling the limit is dropped whole, not split
+  const straddlingError = new AcpRequestError({
+    method: "authenticate",
+    code: -32000,
+    errorMessage: `${"A".repeat(499)}🔑 Try again.`,
+  });
+  assert.strictEqual(
+    formatFailureDetail(baseWithPeriod, straddlingError),
+    `The ACP agent could not complete sign-in. ${"A".repeat(499)}…`,
+  );
+  const endingError = new AcpRequestError({
+    method: "authenticate",
+    code: -32000,
+    errorMessage: `${"A".repeat(498)}🔑 Try again.`,
+  });
+  assert.strictEqual(
+    formatFailureDetail(baseWithPeriod, endingError),
+    `The ACP agent could not complete sign-in. ${"A".repeat(498)}🔑…`,
+  );
+  const flagError = new AcpRequestError({
+    method: "authenticate",
+    code: -32000,
+    errorMessage: `${"A".repeat(498)}🇧🇪 Try again.`,
+  });
+  assert.strictEqual(
+    formatFailureDetail(baseWithPeriod, flagError),
+    `The ACP agent could not complete sign-in. ${"A".repeat(498)}…`,
+  );
 });

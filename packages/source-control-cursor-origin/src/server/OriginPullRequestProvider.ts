@@ -136,11 +136,12 @@ function toThreads(
   for (const comment of comments) {
     const thread = comment.thread;
     if (!thread?.path) continue;
-    const line = thread.endLine ?? thread.startLine ?? null;
+    // Origin sends endLine 0 for a single-line thread.
+    const line = [thread.endLine, thread.startLine].find((value) => value != null && value > 0);
     const existing = threads.get(thread.id) ?? {
       id: thread.id,
       path: thread.path,
-      line: line !== null && line > 0 ? line : null,
+      line: line ?? null,
       side: thread.side === "left" ? ("left" as const) : ("right" as const),
       isResolved: Boolean(thread.resolvedAt),
       // Origin anchors a thread to the version it was left on and does not move it forward.
@@ -398,7 +399,7 @@ export const make = Effect.gen(function* () {
   // against the rate limit, so a definite answer is kept for that pair of commits.
   const mergeabilities = yield* Cache.makeWith(
     (key: string) => {
-      const [cwd = "", repository = "", number = "", head = ""] = key.split("\n");
+      const [cwd = "", repository = "", number = "", head = "", base = ""] = key.split("\n");
       return cli
         .api(
           {
@@ -414,8 +415,9 @@ export const make = Effect.gen(function* () {
         )
         .pipe(
           Effect.map((answer): PullRequestMergeability =>
-            // A head pushed since the key was made answers for other commits.
-            answer.headSha && answer.headSha !== head
+            // A head or base pushed since the key was made answers for other commits.
+            (answer.headSha && answer.headSha !== head) ||
+            (answer.baseSha && answer.baseSha !== base)
               ? "unknown"
               : (answer.blockers ?? []).some((blocker) => blocker.kind === "merge_conflict")
                 ? "conflicting"

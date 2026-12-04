@@ -299,6 +299,42 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("Antigravity inst
           operation: "resolve",
           detail: expect.stringContaining("Antigravity 1.4.5 predates the Antigravity CLI"),
         });
+        // A restart keeps a valid legacy version, so the shared update flow can offer its replacement.
+        const outdated = yield* makeHarness({ baseDir, native: true, archive, platform });
+        expect(yield* outdated.installation.state).toMatchObject({
+          phase: "failed",
+          installedVersion: "1.4.5",
+        });
+        // Blank legacy metadata must not violate ProviderInstallState's non-empty version contract.
+        const blankRecord = yield* makeHarness({ native: true, archive, platform });
+        const blankDirectory = path.join(
+          blankRecord.installation.managedDirectory,
+          "versions",
+          legacyId,
+        );
+        yield* fs.makeDirectory(blankDirectory, { recursive: true });
+        yield* fs.writeFileString(
+          path.join(blankDirectory, ".install-complete.json"),
+          encodeJsonString({
+            releaseId: legacyId,
+            version: "   ",
+            executable: { name: "agy_acp_server.par", bytes: Buffer.byteLength(serverContents) },
+          }),
+        );
+        yield* fs.writeFileString(
+          path.join(blankRecord.installation.managedDirectory, "active.json"),
+          encodeJsonString({ releaseId: legacyId }),
+        );
+        const blankRestarted = yield* makeHarness({
+          baseDir: blankRecord.baseDir,
+          native: true,
+          archive,
+          platform,
+        });
+        expect(yield* blankRestarted.installation.state).toMatchObject({
+          phase: "failed",
+          installedVersion: null,
+        });
         yield* installation.start;
         expect(yield* terminalState(installation)).toMatchObject({
           phase: "succeeded",
@@ -377,6 +413,11 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("Antigravity inst
           );
           yield* installation.state;
           expect(requests).toHaveLength(1);
+          yield* installation.checkForUpdate;
+          expect(requests).toHaveLength(1);
+          yield* installation.invalidateUpdateCheck;
+          yield* installation.checkForUpdate;
+          expect(requests).toHaveLength(2);
         } else {
           yield* installation.changes.pipe(Stream.runHead);
           expect(requests).toEqual([]);
@@ -593,6 +634,63 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("Antigravity inst
       );
       expect(requests).toEqual([(yield* releaseAsset()).url]);
     }),
+  );
+
+  it.effect.each([
+    {
+      name: "an IPv6 startup failure",
+      stderr:
+        "enforce_kernel_ipv6_support.cc:70] Check failed: AddressFamilySupported(AF_INET6, &loopback6_ok)",
+      exit: "process.exit(1)",
+      message:
+        "Antigravity requires IPv6 socket support. Enable IPv6 in this environment. On WSL, remove ipv6.disable=1 from .wslconfig and run wsl --shutdown.",
+    },
+    {
+      name: "a SIGKILL exit",
+      stderr: "",
+      exit: "process.kill(process.pid, 'SIGKILL')",
+      message:
+        "The downloaded Antigravity runtime could not start in this environment: it exited after signal SIGKILL.",
+    },
+    {
+      name: "a non-zero exit code",
+      stderr: "Private startup diagnostics: internal runtime failure",
+      exit: "process.exit(3)",
+      message:
+        "The downloaded Antigravity runtime could not start in this environment: it exited with code 3.",
+    },
+  ])(
+    "reports $name without private stderr and keeps the previous release",
+    (testCase) =>
+      Effect.gen(function* () {
+        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+        const { installation, stagingReleased } = yield* makeHarness({
+          previous: true,
+          useDefaultValidation: true,
+        }).pipe(
+          Effect.provideService(
+            ChildProcessSpawner.ChildProcessSpawner,
+            ChildProcessSpawner.make((command) =>
+              spawner.spawn(
+                command._tag === "StandardCommand" && command.command.endsWith(executableName)
+                  ? ChildProcess.make(process.execPath, [
+                      "-e",
+                      `process.stderr.write(${encodeJsonString(testCase.stderr)}, () => ${testCase.exit});`,
+                    ])
+                  : command,
+              ),
+            ),
+          ),
+        );
+        yield* installation.start;
+        expect(yield* terminalState(installation)).toMatchObject({
+          phase: "failed",
+          message: testCase.message,
+        });
+        yield* Deferred.await(stagingReleased);
+        yield* expectPreviousRelease(installation);
+      }),
+    { skip: hostPlatform === "win32" },
   );
 
   it.effect.each([
@@ -1242,6 +1340,60 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("Antigravity inst
           path.join(installation.managedDirectory, "active.json"),
         ]);
       }),
+  );
+
+  it.effect("installs on Windows when the validation process exits before it is killed", () =>
+    Effect.gen(function* () {
+      const nodeSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const initializeResult = {
+        protocolVersion: 1,
+        agentInfo: { name: "antigravity-acp", version: "fixture-new" },
+        agentCapabilities: {
+          loadSession: true,
+          sessionCapabilities: { resume: {} },
+          auth: { logout: {} },
+        },
+        authMethods: [{ id: "oauth-personal", name: "Google" }],
+      };
+      const agent = `
+        const result = ${JSON.stringify(initializeResult)};
+        require("node:readline")
+          .createInterface({ input: process.stdin })
+          .once("line", (line) => {
+            const { id } = JSON.parse(line);
+            const response = JSON.stringify({ jsonrpc: "2.0", id, result }) + "\\n";
+            process.stdout.write(response, () => process.exit(0));
+          });
+      `;
+      const archive = Buffer.from(serverContents);
+      const { installation } = yield* makeHarness({
+        platform: "win32",
+        archive,
+        useDefaultValidation: true,
+        spawner: ChildProcessSpawner.make((command) => {
+          if (
+            !ChildProcess.isStandardCommand(command) ||
+            !command.command.endsWith("agy_acp_server.exe")
+          ) {
+            return nodeSpawner.spawn(command);
+          }
+          return nodeSpawner.spawn(ChildProcess.make(process.execPath, ["-e", agent])).pipe(
+            Effect.map((child) =>
+              ChildProcessSpawner.makeHandle({
+                ...child,
+                // The runtime exits on its own before cleanup; Node then refuses the kill.
+                kill: (options) => child.exitCode.pipe(Effect.andThen(child.kill(options))),
+              }),
+            ),
+          );
+        }),
+      });
+      yield* installation.start;
+      expect(yield* terminalState(installation)).toMatchObject({
+        phase: "succeeded",
+        installedVersion: "fixture-new",
+      });
+    }),
   );
 
   it.effect("publishes a Windows release once a transient EPERM on the release rename clears", () =>

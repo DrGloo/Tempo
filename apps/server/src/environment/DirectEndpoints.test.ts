@@ -2,6 +2,9 @@ import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { EnvironmentId } from "@drgloo/contracts";
 import { it as effectIt } from "@effect/vitest";
+import * as HostProcess from "@drgloo/shared/HostProcess";
+import * as NodeModule from "node:module";
+import type * as NodeDns from "node:dns";
 import type * as NodeOS from "node:os";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -15,7 +18,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import type * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import * as ServerConfig from "../config.ts";
 import * as DirectEndpoints from "./DirectEndpoints.ts";
@@ -221,6 +224,24 @@ describe("resolveBoundEndpoints", () => {
     }
   });
 
+  it("omits Windows hotspot adapters and 198.18.0.0/15 VPN tunnels from a wildcard bind", () => {
+    const interfaces = {
+      ...INTERFACES,
+      "Local Area Connection* 2": virtualInterface("192.168.137.1"),
+      "LAN-Verbindung* 10": virtualInterface("192.168.137.2"),
+      utun40: virtualInterface("198.19.2.2"),
+    };
+    expect(
+      resolveBoundEndpoints({ platform: "win32", host: "0.0.0.0", port: 3773, interfaces }),
+    ).toEqual([
+      { kind: "lan", httpBaseUrl: "http://192.168.1.10:3773/" },
+      { kind: "tailnet", httpBaseUrl: "http://100.101.102.103:3773/" },
+    ]);
+    expect(
+      resolveBoundEndpoints({ platform: "darwin", host: "198.19.2.2", port: 3773, interfaces }),
+    ).toEqual([{ kind: "lan", httpBaseUrl: "http://198.19.2.2:3773/" }]);
+  });
+
   it("tags only addresses on Tailscale's interface as tailnet, not other VPNs in its range", () => {
     const interfaces = {
       en0: INTERFACES.en0,
@@ -331,6 +352,7 @@ const layerTailscaleUp = Layer.succeed(
       ChildProcessSpawner.makeHandle({
         pid: ChildProcessSpawner.ProcessId(1),
         exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+        exitStatus: Effect.succeed({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(0) }),
         isRunning: Effect.succeed(false),
         kill: () => Effect.void,
         unref: Effect.succeed(Effect.void),
@@ -343,7 +365,7 @@ const layerTailscaleUp = Layer.succeed(
       }),
     ),
   ),
-);
+).pipe(Layer.merge(FileSystem.layerNoop({})));
 
 const TEMPO_DESCRIPTOR_BODY = JSON.stringify({
   environmentId: "serve-test",
@@ -386,7 +408,7 @@ const layerServeConfig = (host = "127.0.0.1") =>
     ),
   );
 
-const resolveWithServe = (probeStatus: number) =>
+const resolveWithServe = (probeStatus: number, platform: NodeJS.Platform = "linux") =>
   Effect.flatMap(DirectEndpoints.DirectEndpoints, (service) => service.resolve()).pipe(
     Effect.provide(
       DirectEndpoints.layer.pipe(
@@ -400,6 +422,7 @@ const resolveWithServe = (probeStatus: number) =>
         ),
       ),
     ),
+    Effect.provideService(HostProcess.Platform, platform),
   );
 
 describe("DirectEndpoints Tailscale Serve", () => {
@@ -421,6 +444,7 @@ describe("DirectEndpoints Tailscale Serve", () => {
         const revalidationStarted = yield* Deferred.make<void>();
         const finishRevalidation = yield* Deferred.make<void>();
         const service = yield* DirectEndpoints.make.pipe(
+          Effect.provideService(HostProcess.Platform, "linux"),
           Effect.provide(
             Layer.mergeAll(
               layerServeConfig("192.168.1.10"),
@@ -472,4 +496,49 @@ describe("DirectEndpoints Tailscale Serve", () => {
       expect(yield* resolveWithServe(502)).toEqual([]);
     }),
   );
+
+  effectIt.effect("on macOS, finds the Serve name without running the Tailscale CLI", () => {
+    const requireBuiltin = NodeModule.createRequire(import.meta.url);
+    const nodeOs: typeof NodeOS = requireBuiltin("node:os");
+    const nodeDns: typeof NodeDns = requireBuiltin("node:dns");
+    const interfaces = vi.spyOn(nodeOs, "networkInterfaces").mockReturnValue({
+      utun4: [
+        {
+          address: "100.64.1.2",
+          netmask: "255.255.255.255",
+          family: "IPv4",
+          mac: "00:00:00:00:00:00",
+          internal: false,
+          cidr: "100.64.1.2/32",
+        },
+        {
+          address: "fd7a:115c:a1e0::1",
+          netmask: "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
+          family: "IPv6",
+          mac: "00:00:00:00:00:00",
+          internal: false,
+          cidr: "fd7a:115c:a1e0::1/128",
+          scopeid: 0,
+        },
+      ],
+    });
+    NodeModule.syncBuiltinESMExports();
+    // The CLI would answer bb-1; the renamed reverse name proves it was not run.
+    const reverseLookup = vi
+      .spyOn(nodeDns.promises.Resolver.prototype, "reverse")
+      .mockResolvedValue(["renamed.tail1234.ts.net"]);
+    return Effect.gen(function* () {
+      expect(yield* resolveWithServe(200, "darwin")).toEqual([
+        { kind: "tailnet", httpBaseUrl: "https://renamed.tail1234.ts.net/" },
+      ]);
+    }).pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          interfaces.mockRestore();
+          reverseLookup.mockRestore();
+          NodeModule.syncBuiltinESMExports();
+        }),
+      ),
+    );
+  });
 });

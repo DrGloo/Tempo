@@ -251,11 +251,16 @@ async function releaseOwnedFiles(
   }
 }
 
+function nonBlankName(name: string | null | undefined): string | undefined {
+  return name?.trim() ? name : undefined;
+}
+
 function fallbackName(uri: string, index: number, mimeType: string): string {
   try {
     const pathName = new URL(uri).pathname.split("/").findLast((segment) => segment.length > 0);
-    if (pathName) {
-      return decodeURIComponent(pathName);
+    const name = pathName && nonBlankName(decodeURIComponent(pathName));
+    if (name) {
+      return name;
     }
   } catch {}
   const family = mimeType.split("/")[0]?.toLowerCase();
@@ -320,12 +325,11 @@ export async function buildIncomingShareDraft(input: {
       payload.mimeType ??
       (payload.shareType === "image" ? "image/png" : "application/octet-stream")
     ).toLowerCase();
+    const name =
+      nonBlankName(resolved?.originalName) ??
+      nonBlankName(payload.originalName) ??
+      fallbackName(uri, index, mimeType);
     if (payload.shareType !== "image") {
-      const sharedFileName =
-        typeof payload.originalName === "string" && payload.originalName.trim().length > 0
-          ? payload.originalName
-          : undefined;
-      const name = resolved?.originalName ?? sharedFileName ?? fallbackName(uri, index, mimeType);
       if (!uri) {
         warnings.push(m(msg("One shared file could not be read.")));
         continue;
@@ -414,13 +418,7 @@ export async function buildIncomingShareDraft(input: {
       continue;
     }
     if (!isProviderSendTurnSupportedImageMimeType(mimeType)) {
-      warnings.push(
-        m(
-          msg("''{name}'' is not a supported image type.", {
-            name: resolved?.originalName ?? fallbackName(uri, index, mimeType),
-          }),
-        ),
-      );
+      warnings.push(m(msg("''{name}'' is not a supported image type.", { name })));
       await releaseOwnedFiles(input.fileReader, [uri, payload.value]);
       continue;
     }
@@ -429,18 +427,11 @@ export async function buildIncomingShareDraft(input: {
       resolved?.contentSize !== undefined &&
       resolved.contentSize > PROVIDER_SEND_TURN_MAX_IMAGE_BYTES
     ) {
-      warnings.push(
-        m(
-          msg("''{name}'' exceeds the 10 MB attachment limit.", {
-            name: resolved.originalName ?? fallbackName(uri, index, mimeType),
-          }),
-        ),
-      );
+      warnings.push(m(msg("''{name}'' exceeds the 10 MB attachment limit.", { name })));
       await releaseOwnedFiles(input.fileReader, [uri, payload.value]);
       continue;
     }
 
-    const name = resolved?.originalName ?? fallbackName(uri, index, mimeType);
     let persistedImageUri: string | undefined;
     let retainedImageUri: string | undefined;
     try {

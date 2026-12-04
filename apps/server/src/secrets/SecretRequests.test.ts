@@ -354,7 +354,7 @@ it.effect("a ref only works in the project it was entered for", () =>
       const elsewhere = yield* service
         .consume({ ref, projectId: ProjectId.make("project-other") })
         .pipe(Effect.flip);
-      assert.include(elsewhere.message, "does not exist");
+      assert.equal(elsewhere.reason, "ref_wrong_project");
       assert.equal(yield* service.consume({ ref, projectId }), "ghp_secret");
     }),
   ),
@@ -563,6 +563,24 @@ it.effect("a fields request keeps each value apart and delivers one file per fie
           { name: "password", label: "Password" },
         ],
       },
+    );
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("an older client's single value answers a one-field card", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const directory = yield* fs.makeTempDirectoryScoped({ prefix: "secret-files-test-" });
+    yield* withService(
+      ({ service, dispatched }) =>
+        Effect.gen(function* () {
+          yield* service.answer({ threadId, turnItemId, answer: { type: "save", secret: "tv" } });
+          assert.include(dispatched[0] as object, { secretStatus: "saved" });
+          const saved = yield* service.saveToFile({ threadId, turnItemId });
+          const files = "files" in saved ? saved.files : {};
+          assert.equal(yield* fs.readFileString(files.test_field ?? ""), "tv");
+        }),
+      { delivery: "file", directory, fields: [{ name: "test_field", label: "Test value" }] },
     );
   }).pipe(Effect.provide(NodeServices.layer)),
 );

@@ -6,7 +6,8 @@ import {
   type AuthEnvironmentScope,
   type AuthWebSocketTicketResult,
   type AuthWebSocketTicketUse,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/auth";
+import type { ClientConnectionMethod } from "@drgloo/contracts/baseSchemas";
 import { encodeOAuthScope } from "@drgloo/shared/oauthScope";
 import * as Effect from "effect/Effect";
 import * as Redacted from "effect/Redacted";
@@ -36,6 +37,65 @@ const clientMetadataTokenExchangeFields = (
       ? { client_os: displayOs }
       : {}),
   };
+};
+
+/** Optional hashed owner ids for connection analytics. Tempo keeps this empty. */
+export interface ClientOwnerParams {
+  readonly connect?: string;
+  readonly device?: string;
+}
+
+const readClientOwnerParams = Effect.succeed({} satisfies ClientOwnerParams);
+
+const appendClientConnectionParams = (
+  url: URL,
+  clientMetadata: AuthClientPresentationMetadata | undefined,
+  connectionMethod?: ClientConnectionMethod,
+  owners?: ClientOwnerParams,
+): void => {
+  if (clientMetadata?.surface) {
+    url.searchParams.set("clientSurface", clientMetadata.surface);
+  }
+  if (clientMetadata?.appVersion) {
+    url.searchParams.set("clientAppVersion", clientMetadata.appVersion);
+  }
+  if (clientMetadata?.deviceType) {
+    const deviceType =
+      clientMetadata.deviceType === "mobile"
+        ? "phone"
+        : clientMetadata.deviceType === "desktop" || clientMetadata.deviceType === "tablet"
+          ? clientMetadata.deviceType
+          : "unknown";
+    url.searchParams.set("clientDeviceType", deviceType);
+  }
+  if (clientMetadata?.os) {
+    url.searchParams.set("clientOs", clientMetadata.os);
+  }
+  if (clientMetadata?.surface === "web") {
+    if (clientMetadata.webDeployment) {
+      url.searchParams.set("clientWebDeployment", clientMetadata.webDeployment);
+    }
+    if (clientMetadata.browser) {
+      url.searchParams.set("clientBrowser", clientMetadata.browser);
+    }
+  }
+  if (clientMetadata?.surface === "mobile") {
+    if (clientMetadata.osMajorVersion !== undefined) {
+      url.searchParams.set("clientOsMajorVersion", String(clientMetadata.osMajorVersion));
+    }
+    if (clientMetadata.deviceModel) {
+      url.searchParams.set("clientDeviceModel", clientMetadata.deviceModel);
+    }
+  }
+  if (connectionMethod) {
+    url.searchParams.set("connectionMethod", connectionMethod);
+  }
+  if (owners?.connect) {
+    url.searchParams.set("clientOwner", owners.connect);
+  }
+  if (owners?.device) {
+    url.searchParams.set("clientDevice", owners.device);
+  }
 };
 
 export const exchangeRemoteDpopAccessToken = Effect.fn(
@@ -123,7 +183,7 @@ const webSocketTicketPath = (use: AuthWebSocketTicketUse | undefined) =>
  * Its tickets are the unbound kind it always issued, so the bare path is the
  * right request there, not an error.
  */
-const issueWebSocketTicketWithFallback = <E, R>(
+export const issueWebSocketTicketWithFallback = <E, R>(
   use: AuthWebSocketTicketUse | undefined,
   issue: (
     use: AuthWebSocketTicketUse | undefined,
@@ -201,12 +261,64 @@ function rpcSocketUrl(wsBaseUrl: string): URL {
   return url;
 }
 
+/** The HTTP request the server sees for an upgrade, which a DPoP proof for it names. */
+const upgradeRequestUrl = (url: URL) =>
+  `${url.protocol === "wss:" ? "https:" : "http:"}//${url.host}${url.pathname}`;
+
+type CreateDpopProof<E> = (input: {
+  readonly method: "GET" | "POST";
+  readonly url: string;
+  readonly accessToken: string;
+}) => Effect.Effect<string, E>;
+
+/**
+ * The RPC socket with its credential in the upgrade headers, for platforms whose
+ * WebSocket can set them. It needs no ticket request first.
+ */
+export const resolveRemoteWebSocketHeaderConnection = Effect.fn(
+  "clientRuntime.authorization.resolveRemoteWebSocketHeaderConnection",
+)(function* <E = never>(input: {
+  readonly wsBaseUrl: string;
+  readonly credential:
+    | { readonly _tag: "Bearer"; readonly token: string }
+    | {
+        readonly _tag: "Dpop";
+        readonly accessToken: string;
+        readonly createProof: CreateDpopProof<E>;
+      };
+  readonly clientMetadata?: AuthClientPresentationMetadata;
+  readonly connectionMethod?: ClientConnectionMethod;
+}) {
+  const url = rpcSocketUrl(input.wsBaseUrl);
+  const credential = input.credential;
+  const socketHeaders: Readonly<Record<string, string>> =
+    credential._tag === "Bearer"
+      ? { authorization: `Bearer ${credential.token}` }
+      : {
+          authorization: `DPoP ${credential.accessToken}`,
+          dpop: yield* credential.createProof({
+            method: "GET",
+            url: upgradeRequestUrl(url),
+            accessToken: credential.accessToken,
+          }),
+        };
+  appendClientConnectionParams(
+    url,
+    input.clientMetadata,
+    input.connectionMethod,
+    yield* readClientOwnerParams,
+  );
+  return { socketUrl: url.toString(), socketHeaders };
+});
+
 export const resolveRemoteWebSocketConnectionUrl = Effect.fn(
   "clientRuntime.authorization.resolveRemoteWebSocketConnectionUrl",
 )(function* (input: {
   readonly wsBaseUrl: string;
   readonly httpBaseUrl: string;
   readonly bearerToken: string;
+  readonly clientMetadata?: AuthClientPresentationMetadata;
+  readonly connectionMethod?: ClientConnectionMethod;
   readonly timeoutMs?: number;
 }) {
   const issued = yield* issueRemoteWebSocketTicket({
@@ -218,6 +330,12 @@ export const resolveRemoteWebSocketConnectionUrl = Effect.fn(
 
   const url = rpcSocketUrl(input.wsBaseUrl);
   url.searchParams.set("wsTicket", Redacted.value(issued.ticket));
+  appendClientConnectionParams(
+    url,
+    input.clientMetadata,
+    input.connectionMethod,
+    yield* readClientOwnerParams,
+  );
   return url.toString();
 });
 
@@ -232,11 +350,9 @@ export const resolveRemoteDpopWebSocketConnectionUrl = Effect.fn(
   readonly wsBaseUrl: string;
   readonly httpBaseUrl: string;
   readonly accessToken: string;
-  readonly createProof: (input: {
-    readonly method: "GET" | "POST";
-    readonly url: string;
-    readonly accessToken: string;
-  }) => Effect.Effect<string, E>;
+  readonly createProof: CreateDpopProof<E>;
+  readonly clientMetadata?: AuthClientPresentationMetadata;
+  readonly connectionMethod?: ClientConnectionMethod;
   readonly timeoutMs?: number;
 }) {
   const ticketProof = yield* input.createProof({
@@ -261,10 +377,16 @@ export const resolveRemoteDpopWebSocketConnectionUrl = Effect.fn(
   const url = rpcSocketUrl(input.wsBaseUrl);
   const upgradeProof = yield* input.createProof({
     method: "GET",
-    url: `${url.protocol === "wss:" ? "https:" : "http:"}//${url.host}${url.pathname}`,
+    url: upgradeRequestUrl(url),
     accessToken: Redacted.value(issued.ticket),
   });
   url.searchParams.set("wsTicket", Redacted.value(issued.ticket));
   url.searchParams.set("dpop", upgradeProof);
+  appendClientConnectionParams(
+    url,
+    input.clientMetadata,
+    input.connectionMethod,
+    yield* readClientOwnerParams,
+  );
   return url.toString();
 });

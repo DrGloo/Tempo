@@ -13,6 +13,7 @@ import {
   ProviderInstanceId,
 } from "@drgloo/contracts";
 import * as HostProcess from "@drgloo/shared/HostProcess";
+import { symlinksSupported } from "@drgloo/shared/testing/symlinks";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -265,6 +266,13 @@ it.layer(layerTest)("ProjectService", (it) => {
         ],
       });
       assert.equal(created.workspaceRoot, "/work/project");
+      assert.deepEqual(created.defaultModelSelection, modelSelection);
+      assert.deepEqual(
+        (yield* (yield* ServerSettings.ServerSettingsService).getSettings).projectSettingsOverrides[
+          projectId
+        ]?.defaultModelSelection,
+        modelSelection,
+      );
       assert.isNull(created.repositoryIdentity);
       assert.isNull(created.faviconPath);
 
@@ -438,6 +446,56 @@ it.layer(layerTest)("ProjectService", (it) => {
         { path: path.join(moved, "web"), name: "web", discovered: true },
       ]);
     }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect.skipIf(!symlinksSupported)(
+    "checks tracked folder containment and duplicates across symlinks",
+    () =>
+      Effect.gen(function* () {
+        const service = yield* ProjectService.ProjectService;
+        const projectId = ProjectId.make("project:tracked-folders-symlink");
+        const fileSystem = yield* FileSystem.FileSystem;
+        const work = yield* fileSystem.realPath(
+          yield* fileSystem.makeTempDirectoryScoped({ prefix: "project-tracked-symlink-" }),
+        );
+        yield* fileSystem.makeDirectory(`${work}/parent/child`, { recursive: true });
+        yield* fileSystem.makeDirectory(`${work}/api`);
+        yield* fileSystem.symlink(`${work}/parent/child`, `${work}/project-link`);
+        yield* fileSystem.symlink(`${work}/api`, `${work}/api-link`);
+        const folder = (folderPath: string) => ({ path: folderPath, name: "Folder" });
+        const expectInvalid = (error: ProjectService.ProjectServiceError, detail: string) => {
+          assert.equal(error._tag, "ProjectInvalidError");
+          assert.include(error.message, detail);
+        };
+        const create = (key: string, trackedFolders: ReadonlyArray<ProjectTrackedFolder>) =>
+          service.create({
+            commandId: CommandId.make(`command:tracked-symlink:create:${key}`),
+            projectId,
+            title: "Symlinked",
+            workspaceRoot: `${work}/project-link`,
+            trackedFolders,
+          });
+
+        for (const [key, trackedFolders, detail] of [
+          ["own-folder", [folder(`${work}/parent/child`)], "always part of it"],
+          ["parent", [folder(`${work}/parent`)], "contains the project's own folder"],
+          ["duplicate", [folder(`${work}/api`), folder(`${work}/api-link`)], "listed twice"],
+        ] as const) {
+          expectInvalid(yield* create(key, trackedFolders).pipe(Effect.flip), detail);
+        }
+
+        yield* create("valid", [folder(`${work}/api-link`)]);
+        expectInvalid(
+          yield* service
+            .update({
+              commandId: CommandId.make("command:tracked-symlink:update"),
+              projectId,
+              trackFolders: [folder(`${work}/api`)],
+            })
+            .pipe(Effect.flip),
+          "listed twice",
+        );
+      }).pipe(Effect.provide(NodeServices.layer)),
   );
 
   it.effect("records the outcome and duration of a committed project command", () =>
@@ -1074,6 +1132,41 @@ it.effect("refuses a worktree container as a new project and as a new workspace 
         Option.getOrThrow(yield* service.getById(projectId)).workspaceRoot,
         worktree.workspaceRoot,
       );
+    }).pipe(Effect.provide(layerTest));
+  }).pipe(Effect.provide(ProcessRunner.layer.pipe(Layer.provideMerge(NodeServices.layer)))),
+);
+
+it.effect("finds the project that holds a linked worktree's repository", () =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const processRunner = yield* ProcessRunner.ProcessRunner;
+    const fixture = yield* fileSystem.realPath(
+      yield* fileSystem.makeTempDirectoryScoped({ prefix: "project-linked-worktree-" }),
+    );
+    const git = (cwd: string, ...args: ReadonlyArray<string>) =>
+      processRunner.run({
+        command: "git",
+        args: ["-C", cwd, "-c", "user.email=t@t", "-c", "user.name=t", ...args],
+      });
+    const repo = `${fixture}/app`;
+    const worktree = `${fixture}/app-feature`;
+    yield* fileSystem.makeDirectory(`${repo}/packages`, { recursive: true });
+    yield* git(repo, "init", "-b", "main");
+    yield* git(repo, "commit", "--allow-empty", "-m", "init");
+    yield* git(repo, "worktree", "add", "-b", "feature", worktree);
+
+    yield* Effect.gen(function* () {
+      const service = yield* ProjectService.ProjectService;
+      assert.isTrue(Option.isNone(yield* service.linkedWorktreeOwner(worktree)));
+      const project = yield* service.create({
+        commandId: CommandId.make("command:linked-worktree:repo"),
+        projectId: ProjectId.make("project:linked-worktree:repo"),
+        title: "App",
+        workspaceRoot: repo,
+      });
+      assert.equal(Option.getOrThrow(yield* service.linkedWorktreeOwner(worktree)).id, project.id);
+      assert.isTrue(Option.isNone(yield* service.linkedWorktreeOwner(repo)));
+      assert.isTrue(Option.isNone(yield* service.linkedWorktreeOwner(`${repo}/packages`)));
     }).pipe(Effect.provide(layerTest));
   }).pipe(Effect.provide(ProcessRunner.layer.pipe(Layer.provideMerge(NodeServices.layer)))),
 );

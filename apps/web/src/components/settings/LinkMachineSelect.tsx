@@ -11,7 +11,7 @@ import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
 import { Badge } from "../ui/badge";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 
-const TEMPO_CONNECT_NAME = "Tempo Connect";
+const LINKED_REMOTE_NAME = "Linked remote";
 
 /**
  * Shown wherever a link goes to an address this app does not already have for a
@@ -47,7 +47,7 @@ export function LinkMachineBadge({ machine }: { readonly machine: LinkableMachin
   if (machine.connected) return null;
   return (
     <Badge variant="outline" size="sm">
-      {machine.connectOnly ? TEMPO_CONNECT_NAME : gt("Not connected")}
+      {machine.connectOnly ? LINKED_REMOTE_NAME : gt("Not connected")}
     </Badge>
   );
 }
@@ -61,7 +61,7 @@ function MachineName({ machine }: { readonly machine: LinkableMachine }) {
   );
 }
 
-/** The user's other machines, including those on their Tempo Connect account, then an address. */
+/** The user's other machines, including linked remotes, then an address. */
 export function LinkMachineSelect({
   machines,
   value,

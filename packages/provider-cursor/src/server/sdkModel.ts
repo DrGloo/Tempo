@@ -54,8 +54,8 @@ function cursorSdkModelId(modelSelection: ModelSelection): string {
 
 function findBySlugOrAlias<
   T extends {
-    readonly slug?: string;
-    readonly id?: string;
+    readonly slug?: string | undefined;
+    readonly id?: string | undefined;
     readonly aliases?: ReadonlyArray<string> | undefined;
   },
 >(entries: ReadonlyArray<T>, key: string, getId: (entry: T) => string | undefined): T | undefined {

@@ -201,6 +201,22 @@ it.effect("derives discovery metadata from the origin the client reached", () =>
         revocation_endpoint: `${ORIGIN}/oauth/mcp/revoke`,
         code_challenge_methods_supported: ["S256"],
       });
+
+      const proxied = {
+        host: "127.0.0.1:3773",
+        "x-forwarded-proto": "https",
+        "x-forwarded-host": "box.example.ts.net",
+      };
+      expect(
+        yield* json<unknown>(
+          yield* handler(at("/.well-known/oauth-protected-resource/mcp", { headers: proxied })),
+        ),
+      ).toMatchObject({ resource: `${ORIGIN}/mcp`, authorization_servers: [ORIGIN] });
+      expect(
+        yield* json<unknown>(
+          yield* handler(at("/.well-known/oauth-authorization-server", { headers: proxied })),
+        ),
+      ).toMatchObject({ issuer: ORIGIN, authorization_endpoint: `${ORIGIN}/oauth/mcp/authorize` });
     }),
   ),
 );
@@ -283,6 +299,16 @@ it.effect("registers loopback and https clients and never redirects for an unver
       const registered = yield* register(handler);
       expect(registered.status).toBe(201);
       const { client_id: clientId } = (yield* json<unknown>(registered)) as { client_id: string };
+
+      const peer = yield* handler(
+        at("/oauth/mcp/register", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: encodeJson({ software_id: MCP_PEER_LINK_SOFTWARE_ID, redirect_uris: [REDIRECT] }),
+        }),
+      );
+      expect(peer.status).toBe(201);
+      expect(yield* json<unknown>(peer)).toMatchObject({ software_id: MCP_PEER_LINK_SOFTWARE_ID });
 
       const forged = yield* handler(
         at(

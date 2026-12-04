@@ -13,7 +13,7 @@ import {
   ThreadId,
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
-import { SourceControlProviderKind } from "./sourceControl.ts";
+import { SourceControlFailureReason, SourceControlProviderKind } from "./sourceControl.ts";
 
 export const PullRequestInvolvement = Schema.Literals(["all", "reviewing", "authored"]);
 export type PullRequestInvolvement = typeof PullRequestInvolvement.Type;
@@ -158,6 +158,7 @@ export const PullRequestComment = Schema.Struct({
   kind: PullRequestCommentKind,
   author: Schema.NullOr(PullRequestActor),
   body: Schema.String,
+  displayBody: Schema.optional(Schema.String),
   createdAt: IsoDateTime,
   editedAt: Schema.optional(Schema.NullOr(IsoDateTime)),
   url: Schema.NullOr(Schema.String),
@@ -178,6 +179,8 @@ export const PullRequestThreadComment = Schema.Struct({
   id: TrimmedNonEmptyString,
   author: Schema.NullOr(PullRequestActor),
   body: Schema.String,
+  displayBody: Schema.optional(Schema.String),
+  displayText: Schema.optional(Schema.String),
   createdAt: IsoDateTime,
   editedAt: Schema.optional(Schema.NullOr(IsoDateTime)),
   url: Schema.NullOr(Schema.String),
@@ -190,7 +193,7 @@ export type PullRequestThreadComment = typeof PullRequestThreadComment.Type;
 
 export const PullRequestReviewThread = Schema.Struct({
   id: TrimmedNonEmptyString,
-  path: TrimmedNonEmptyString,
+  path: Schema.NonEmptyString,
   line: Schema.NullOr(PositiveInt),
   side: PullRequestDiffSide,
   isResolved: Schema.Boolean,
@@ -249,6 +252,7 @@ export const PullRequestCommit = Schema.Struct({
   committedDate: IsoDateTime,
   additions: Schema.optional(NonNegativeInt),
   deletions: Schema.optional(NonNegativeInt),
+  changedFiles: Schema.optional(NonNegativeInt),
   authors: Schema.optional(Schema.Array(PullRequestActor)),
 });
 export type PullRequestCommit = typeof PullRequestCommit.Type;
@@ -435,6 +439,7 @@ export const PullRequestListProjectError = Schema.Struct({
   projectId: ProjectId,
   projectTitle: TrimmedNonEmptyString,
   message: TrimmedNonEmptyString,
+  reason: Schema.optional(SourceControlFailureReason),
 });
 export type PullRequestListProjectError = typeof PullRequestListProjectError.Type;
 
@@ -570,6 +575,8 @@ export type PullRequestStack = typeof PullRequestStack.Type;
 
 export const PullRequestDiffStat = Schema.Struct({
   projectId: ProjectId,
+  /** Tells apart same-named repositories one project tracks on several hosts. Absent from older servers. */
+  host: Schema.optional(TrimmedNonEmptyString),
   repository: TrimmedNonEmptyString,
   number: PositiveInt,
   additions: NonNegativeInt,
@@ -659,6 +666,7 @@ export const PullRequestDetail = Schema.Struct({
   number: PositiveInt,
   title: TrimmedNonEmptyString,
   body: Schema.String,
+  displayBody: Schema.optional(Schema.String),
   url: TrimmedNonEmptyString,
   author: Schema.NullOr(PullRequestActor),
   state: PullRequestState,
@@ -742,12 +750,12 @@ export const PullRequestDiffInput = Schema.Struct({
   cursor: Schema.optional(TrimmedNonEmptyString),
   commit: Schema.optional(TrimmedNonEmptyString),
   /** Reads one file the paged diff withheld as too large; ignores `cursor`. */
-  path: Schema.optional(TrimmedNonEmptyString),
+  path: Schema.optional(Schema.NonEmptyString),
 });
 export type PullRequestDiffInput = typeof PullRequestDiffInput.Type;
 
 export const PullRequestOmittedFileStat = Schema.Struct({
-  path: TrimmedNonEmptyString,
+  path: Schema.NonEmptyString,
   additions: Schema.Number,
   deletions: Schema.Number,
 });
@@ -986,6 +994,37 @@ export const PullRequestLabelChangeInput = Schema.Struct({
 });
 export type PullRequestLabelChangeInput = typeof PullRequestLabelChangeInput.Type;
 
+export const PullRequestRefreshReason = Schema.Literals([
+  "turn",
+  "turn-pushed",
+  "mutation",
+  "checks-rerun",
+  "invalidate",
+]);
+export type PullRequestRefreshReason = typeof PullRequestRefreshReason.Type;
+
+export const PullRequestRefreshScope = Schema.Struct({
+  projectId: Schema.optional(ProjectId),
+  reference: Schema.optional(PullRequestRef),
+});
+export type PullRequestRefreshScope = typeof PullRequestRefreshScope.Type;
+
+export const PullRequestRefreshEvent = Schema.Struct({
+  revision: NonNegativeInt,
+  scope: Schema.optional(PullRequestRefreshScope),
+  reason: Schema.optional(PullRequestRefreshReason),
+});
+export type PullRequestRefreshEvent = typeof PullRequestRefreshEvent.Type;
+
+/** Legacy subscribers decode bare revision integers; scoped subscribers decode full refresh events. */
+export const PullRequestRefreshSignal = Schema.Union([NonNegativeInt, PullRequestRefreshEvent]);
+export type PullRequestRefreshSignal = typeof PullRequestRefreshSignal.Type;
+
+export const PullRequestSubscribeRefreshesInput = Schema.Struct({
+  scoped: Schema.optional(Schema.Boolean),
+});
+export type PullRequestSubscribeRefreshesInput = typeof PullRequestSubscribeRefreshesInput.Type;
+
 /**
  * The names keep their `cli-` prefix for wire compatibility; for a host read with a credential
  * rather than a tool they mean "no credential" and "a refused credential".
@@ -1065,10 +1104,11 @@ export class PullRequestOperationError extends Schema.TaggedError<PullRequestOpe
     listResult: Schema.optional(PullRequestListResult),
     cause: Schema.optional(Schema.Defect()),
   },
-  { httpApiStatus: 502 },
+  // Not 502: Cloudflare, in front of Tempo Connect, swaps an origin 502 for its own page.
+  { httpApiStatus: 503 },
 ) {
   [HttpServerRespondable.symbol]() {
-    return HttpServerResponse.schemaJson(PullRequestOperationError)(this, { status: 502 });
+    return HttpServerResponse.schemaJson(PullRequestOperationError)(this, { status: 503 });
   }
 
   override get message(): string {

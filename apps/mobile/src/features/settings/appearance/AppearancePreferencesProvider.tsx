@@ -1,4 +1,12 @@
-import { createContext, startTransition, use, useMemo, type ReactNode } from "react";
+import {
+  createContext,
+  startTransition,
+  use,
+  useCallback,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
 import { AppState, Appearance, Platform, useColorScheme } from "react-native";
 
 import { manufacturer } from "expo-device";
@@ -7,10 +15,11 @@ import {
   type AndroidNavigationStyle,
 } from "../../../lib/androidNavigationStyle";
 
-import { useAtomValue } from "@effect/atom-react";
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
+import { runAtomCommand } from "@drgloo/client-runtime/state/runtime";
 import { Atom, AsyncResult } from "effect/reactivity";
 
-import { ScopedTheme, ScopedVariables, Uniwind } from "uniwind";
+import { Uniwind } from "uniwind";
 
 import {
   resolveAppearance,
@@ -18,17 +27,26 @@ import {
   type ResolvedAppearance,
 } from "../../../lib/appearancePreferences";
 import {
-  resolveEffectiveWallpaper,
+  MOBILE_FONT_FAMILIES,
+  MOBILE_MONO_FONT_FAMILIES,
+  resolveMobileFontId,
+  resolveMobileMonoFontId,
+  type MobileFontFamilies,
+  type MobileFontId,
+  type MobileMonoFontId,
+} from "../../../lib/fontFamilies";
+import {
   resolveWallpaperPreferences,
-  type EffectiveWallpaperSource,
+  type WallpaperPreferences,
   type WallpaperSource,
 } from "../../../lib/wallpaperPreferences";
 import { deleteWallpaperSourceFile, persistWallpaperFile } from "../../../lib/wallpaperStorage";
 import { appAtomRegistry } from "../../../state/atom-registry";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../../state/preferences";
-import { syncedEnvironmentWallpaperAtom } from "../../../state/server";
-import { useAtomCommand } from "../../../state/use-atom-command";
-import type { Preferences } from "../../../persistence/mobile-preferences";
+import {
+  readInitialPreferencesSync,
+  type Preferences,
+} from "../../../persistence/mobile-preferences";
 import {
   isSystemColorsAvailable,
   readSystemColorPalettes,
@@ -49,11 +67,13 @@ import {
 } from "../../../lib/mobileTheme";
 import {
   createMobileThemeRuntimeOperations,
-  getMobileUniwindThemeName,
+  getMobileUniwindThemeSelection,
+  resolveActiveThemeVariableOverrides,
   type MobileThemeRuntimeState,
+  type MobileUniwindThemeName,
 } from "../../../lib/mobileThemeRuntime";
 
-interface AppearancePreferencesContextValue {
+interface AppearancePreferencesState {
   readonly appearance: ResolvedAppearance;
   readonly themeId: MobileThemeId;
   readonly themeIds: MobileThemeIds;
@@ -68,7 +88,6 @@ interface AppearancePreferencesContextValue {
     Record<MobileThemeAppearance, MobileThemeVariables>
   >;
   readonly systemColorPalettes: ReturnType<typeof readSystemColorPalettes>;
-  readonly isReady: boolean;
   readonly setThemeIdForAppearance: (
     appearance: MobileThemeAppearance,
     value: MobileThemeId,
@@ -76,14 +95,18 @@ interface AppearancePreferencesContextValue {
   readonly setThemeIdForBothAppearances: (value: MobileThemeId) => void;
   readonly setThemeMode: (value: MobileThemeMode) => void;
   readonly setBaseFontSize: (value: number) => void;
+  readonly fontId: MobileFontId;
+  readonly fontFamilies: MobileFontFamilies;
+  readonly setFontId: (value: MobileFontId) => void;
+  readonly monoFontId: MobileMonoFontId;
+  readonly monoFontFamily: string;
+  readonly setMonoFontId: (value: MobileMonoFontId) => void;
   readonly setTerminalFontSize: (value: number | null) => void;
   readonly setCodeFontSize: (value: number | null) => void;
   readonly setCodeWordBreak: (value: boolean) => void;
   readonly mathRenderingEnabled: boolean;
   readonly setMathRenderingEnabled: (value: boolean) => void;
-  readonly wallpaper: EffectiveWallpaperSource | null;
-  readonly hasSyncedWallpaper: boolean;
-  readonly isUsingSyncedWallpaper: boolean;
+  readonly wallpaper: WallpaperPreferences["wallpaper"];
   readonly wallpaperAnimate: boolean;
   readonly wallpaperDim: number;
   readonly setWallpaperFromPicker: (input: {
@@ -93,17 +116,40 @@ interface AppearancePreferencesContextValue {
     readonly sizeBytes?: number | null;
   }) => Promise<void>;
   readonly setWallpaperFromGallery: (id: string) => Promise<void>;
-  readonly restoreSyncedWallpaper: () => Promise<void>;
   readonly removeWallpaper: () => Promise<void>;
   readonly setWallpaperAnimate: (value: boolean) => void;
   readonly setWallpaperDim: (value: number) => void;
 }
 
-const AppearancePreferencesContext = createContext<AppearancePreferencesContextValue | null>(null);
-
-function storedPreferencesOf<E>(result: AsyncResult.AsyncResult<Preferences, E>) {
-  return AsyncResult.isSuccess(result) ? result.value : null;
+interface AppearancePreferencesContextValue extends AppearancePreferencesState {
+  readonly isReady: boolean;
 }
+
+const AppearancePreferencesContext = createContext<AppearancePreferencesState | null>(null);
+const AppearancePreferencesReadyContext = createContext<boolean | null>(null);
+const AppearancePreferencesWithReadyContext =
+  createContext<AppearancePreferencesContextValue | null>(null);
+
+function storedPreferencesOf<E>(
+  result: AsyncResult.AsyncResult<Preferences, E>,
+  fallback: Preferences | null = readInitialPreferencesSync(),
+) {
+  return AsyncResult.isSuccess(result) ? result.value : fallback;
+}
+
+const systemColorSchemeAtom = Atom.make((get): MobileThemeAppearance => {
+  let current: MobileThemeAppearance = Appearance.getColorScheme() === "dark" ? "dark" : "light";
+  const subscription = Appearance.addChangeListener(({ colorScheme }) => {
+    const next: MobileThemeAppearance = colorScheme === "dark" ? "dark" : "light";
+    if (next === current) return;
+    current = next;
+    get.setSelf(next);
+  });
+  get.addFinalizer(() => {
+    subscription.remove();
+  });
+  return current;
+}).pipe(Atom.withLabel("mobile:system-color-scheme"));
 
 /**
  * Material You palettes follow the system wallpaper, which can change while the
@@ -130,16 +176,39 @@ const systemColorPalettesAtom = Atom.make((get): MaterialYouPalettes | null => {
   return initial;
 }).pipe(Atom.withLabel("mobile:system-color-palettes"));
 
+const materialYouVariablesCache = new WeakMap<
+  MaterialYouPalettes,
+  Partial<Record<MobileThemeAppearance, MobileThemeVariables>>
+>();
+
+function resolveDynamicThemeVariables(
+  themeId: MobileThemeId,
+  appearance: MobileThemeAppearance,
+  palettes: MaterialYouPalettes | null,
+): MobileThemeVariables | null {
+  if (themeId !== "material-you" || !isSystemColorsAvailable || !palettes) {
+    return null;
+  }
+  let cached = materialYouVariablesCache.get(palettes);
+  if (!cached) {
+    cached = {};
+    materialYouVariablesCache.set(palettes, cached);
+  }
+  const existing = cached[appearance];
+  if (existing) return existing;
+  const base = getMobileThemeRuntimeVariables(themeId, appearance, Platform.OS);
+  const resolved = materialYouPaletteToMobileThemeVariables(palettes[appearance], appearance, base);
+  cached[appearance] = resolved;
+  return resolved;
+}
+
 function resolveThemeVariablesByAppearance(
   themeIds: MobileThemeIds,
   palettes: MaterialYouPalettes | null,
 ): Readonly<Record<MobileThemeAppearance, MobileThemeVariables>> {
-  const resolve = (appearance: MobileThemeAppearance) => {
-    const base = getMobileThemeRuntimeVariables(themeIds[appearance], appearance, Platform.OS);
-    return themeIds[appearance] === "material-you" && palettes
-      ? materialYouPaletteToMobileThemeVariables(palettes[appearance], appearance, base)
-      : base;
-  };
+  const resolve = (appearance: MobileThemeAppearance) =>
+    resolveDynamicThemeVariables(themeIds[appearance], appearance, palettes) ??
+    getMobileThemeRuntimeVariables(themeIds[appearance], appearance, Platform.OS);
   return { light: resolve("light"), dark: resolve("dark") };
 }
 
@@ -150,35 +219,75 @@ export function resolveThemeAppearance(stored: Preferences | null): MobileThemeA
   return Appearance.getColorScheme() === "dark" ? "dark" : "light";
 }
 
-function runtimeStateFor(stored: Preferences | null): MobileThemeRuntimeState {
+function runtimeStateFor(
+  stored: Preferences | null,
+  systemScheme: MobileThemeAppearance,
+  palettes: MaterialYouPalettes | null,
+): MobileThemeRuntimeState {
+  const themeMode = normalizeMobileThemeMode(stored?.themeMode);
+  const themeAppearance = themeMode === "system" ? systemScheme : themeMode;
+  const themeIds = resolveMobileThemeIds(stored ?? {});
+  const themeId = themeIds[themeAppearance];
   return {
     baseFontSize: resolveAppearancePreferences(stored).baseFontSize,
-    themeMode: normalizeMobileThemeMode(stored?.themeMode),
-    themeAppearance: resolveThemeAppearance(stored),
+    fontId: resolveMobileFontId(stored?.fontId),
+    monoFontId: resolveMobileMonoFontId(stored?.monoFontId),
+    themeId,
+    themeMode,
+    themeAppearance,
+    dynamicThemeVariables: resolveDynamicThemeVariables(themeId, themeAppearance, palettes),
   };
 }
 
 const themeRuntimeStateAtom = Atom.make((get) =>
-  runtimeStateFor(storedPreferencesOf(get(mobilePreferencesAtom))),
+  runtimeStateFor(
+    storedPreferencesOf(get(mobilePreferencesAtom)),
+    get(systemColorSchemeAtom),
+    get(systemColorPalettesAtom),
+  ),
 ).pipe(
   Atom.withEquality(
     (left: MobileThemeRuntimeState, right: MobileThemeRuntimeState) =>
       left.baseFontSize === right.baseFontSize &&
+      left.fontId === right.fontId &&
+      left.monoFontId === right.monoFontId &&
+      left.themeId === right.themeId &&
       left.themeMode === right.themeMode &&
-      left.themeAppearance === right.themeAppearance,
+      left.themeAppearance === right.themeAppearance &&
+      left.dynamicThemeVariables === right.dynamicThemeVariables,
   ),
 );
 
-// Native appearance and Uniwind text variables are process-global, so the
+// Native appearance and Uniwind theme variables are process-global, so the
 // last applied state is too. Setters apply ahead of the preference write so the
 // first frame after a change already uses it; the atom subscription then sees
 // no difference.
 let appliedRuntimeState: MobileThemeRuntimeState | null = null;
+const appliedVariablesByTheme = new Map<
+  MobileUniwindThemeName,
+  Readonly<Record<string, string | number>>
+>();
 
 function applyThemeRuntime(next: MobileThemeRuntimeState) {
-  for (const operation of createMobileThemeRuntimeOperations(appliedRuntimeState, next)) {
-    if (operation.kind === "update-text-variables") {
+  const isInitial = appliedRuntimeState === null;
+  for (const operation of createMobileThemeRuntimeOperations(
+    appliedRuntimeState,
+    next,
+    appliedVariablesByTheme,
+  )) {
+    if (operation.kind === "set-theme") {
+      if (operation.theme === "system") {
+        if (!Uniwind.hasAdaptiveThemes || Uniwind.currentTheme !== next.themeAppearance) {
+          Uniwind.setTheme("system");
+        }
+      } else if (Uniwind.currentTheme !== operation.theme || Uniwind.hasAdaptiveThemes) {
+        Uniwind.setTheme(operation.theme);
+      }
+      continue;
+    }
+    if (operation.kind === "update-variables") {
       Uniwind.updateCSSVariables(operation.themeName, operation.variables);
+      appliedVariablesByTheme.set(operation.themeName, resolveActiveThemeVariableOverrides(next));
       continue;
     }
     if (operation.kind === "set-appearance-mode") {
@@ -186,6 +295,14 @@ function applyThemeRuntime(next: MobileThemeRuntimeState) {
         operation.themeMode === "system" ? "unspecified" : operation.appearance,
       );
     }
+  }
+  // Recover adaptive mode after Fast Refresh if a previous module forced a named theme.
+  if (
+    isInitial &&
+    getMobileUniwindThemeSelection(next) === "system" &&
+    (!Uniwind.hasAdaptiveThemes || Uniwind.currentTheme !== next.themeAppearance)
+  ) {
+    Uniwind.setTheme("system");
   }
   appliedRuntimeState = next;
 }
@@ -196,27 +313,38 @@ function currentRuntimeState() {
 
 /**
  * App-lifetime: applies theme preferences to the native runtime and holds the
- * system palette listeners. Holding them here instead of `keepAlive` lets the
- * fast-refresh disposer release the replaced module's AppState listeners.
+ * system scheme and palette listeners. Holding them here instead of `keepAlive`
+ * lets the fast-refresh disposer release the replaced module's listeners.
  */
 export function installAppearanceRuntime(): () => void {
+  const releaseScheme = appAtomRegistry.mount(systemColorSchemeAtom);
+  const releasePalettes = appAtomRegistry.mount(systemColorPalettesAtom);
   const unsubscribeRuntime = appAtomRegistry.subscribe(themeRuntimeStateAtom, applyThemeRuntime, {
     immediate: true,
   });
-  const releasePalettes = appAtomRegistry.mount(systemColorPalettesAtom);
   return () => {
     unsubscribeRuntime();
     releasePalettes();
+    releaseScheme();
   };
 }
 
 export function AppearancePreferencesProvider(props: { readonly children: ReactNode }) {
   const preferencesResult = useAtomValue(mobilePreferencesAtom);
-  const savePreferences = useAtomCommand(saveMobilePreferences);
+  const [bootPreferences] = useState(() => readInitialPreferencesSync());
+  const registry = use(RegistryContext);
+  const savePreferences = useCallback(
+    (patch: Partial<Preferences>) =>
+      runAtomCommand(registry, saveMobilePreferences, patch, {
+        label: saveMobilePreferences.label,
+        reportFailure: true,
+        reportDefect: true,
+      }),
+    [registry],
+  );
   const systemColorScheme = useColorScheme() === "dark" ? "dark" : "light";
-  const storedPreferences = AsyncResult.isSuccess(preferencesResult)
-    ? preferencesResult.value
-    : null;
+  const hasLoadedPreferences = AsyncResult.isSuccess(preferencesResult);
+  const storedPreferences = hasLoadedPreferences ? preferencesResult.value : bootPreferences;
   const preferences = useMemo(
     () => resolveAppearancePreferences(storedPreferences),
     [storedPreferences],
@@ -236,101 +364,165 @@ export function AppearancePreferencesProvider(props: { readonly children: ReactN
   const themeId = themeIds[themeAppearance];
   const systemColorsActive = themeId === "material-you" && isSystemColorsAvailable;
   const systemColorPalettes = useAtomValue(systemColorPalettesAtom);
-  const themeVariablesByAppearance = resolveThemeVariablesByAppearance(
-    themeIds,
-    systemColorPalettes,
+  const themeVariablesByAppearance = useMemo(
+    () => resolveThemeVariablesByAppearance(themeIds, systemColorPalettes),
+    [themeIds, systemColorPalettes],
   );
   const themeVariables = themeVariablesByAppearance[themeAppearance];
-  const activeThemeName = getMobileUniwindThemeName(themeId, themeAppearance);
   const { baseFontSize, codeFontSize, codeWordBreak, terminalFontSize } = preferences;
   const appearance = useMemo(
     () => resolveAppearance({ baseFontSize, codeFontSize, codeWordBreak, terminalFontSize }),
     [baseFontSize, codeFontSize, codeWordBreak, terminalFontSize],
   );
-  const isReady = AsyncResult.isSuccess(preferencesResult);
-  const updatePreferences = (patch: Partial<Preferences>) => {
-    startTransition(() => {
+  // When the boot snapshot hydrated appearance preferences synchronously on Frame 1, treat
+  // appearance as ready immediately so resolving stored preferences does not flip context identity.
+  const isReady = hasLoadedPreferences || bootPreferences !== null;
+  const updatePreferences = useCallback(
+    (patch: Partial<Preferences>) => {
+      startTransition(() => {
+        void savePreferences(patch);
+      });
+    },
+    [savePreferences],
+  );
+
+  const updateThemePreferences = useCallback(
+    (patch: Partial<Preferences>) => {
       void savePreferences(patch);
-    });
-  };
+    },
+    [savePreferences],
+  );
 
-  const updateThemePreferences = (patch: Partial<Preferences>) => {
-    void savePreferences(patch);
-  };
+  const setThemeIdForAppearance = useCallback(
+    (targetAppearance: MobileThemeAppearance, value: MobileThemeId) => {
+      // Read at call time: a second pick before the next render must build on
+      // the first one's optimistic write.
+      const selected = resolveMobileThemeIds(
+        storedPreferencesOf(appAtomRegistry.get(mobilePreferencesAtom)) ?? {},
+      );
+      if (targetAppearance === themeAppearance) {
+        const palettes = appAtomRegistry.get(systemColorPalettesAtom);
+        applyThemeRuntime({
+          ...currentRuntimeState(),
+          themeId: value,
+          themeAppearance,
+          dynamicThemeVariables: resolveDynamicThemeVariables(value, themeAppearance, palettes),
+        });
+      }
+      updateThemePreferences(
+        createMobileThemeSelectionPatch(selected, themeAppearance, targetAppearance, value),
+      );
+    },
+    [themeAppearance, updateThemePreferences],
+  );
 
-  const setThemeIdForAppearance = (appearance: MobileThemeAppearance, value: MobileThemeId) => {
-    // Read at call time: a second pick before the next render must build on
-    // the first one's optimistic write.
-    const selected = resolveMobileThemeIds(
-      storedPreferencesOf(appAtomRegistry.get(mobilePreferencesAtom)) ?? {},
-    );
-    updateThemePreferences(
-      createMobileThemeSelectionPatch(selected, themeAppearance, appearance, value),
-    );
-  };
+  const setThemeIdForBothAppearances = useCallback(
+    (value: MobileThemeId) => {
+      const current = currentRuntimeState();
+      const palettes = appAtomRegistry.get(systemColorPalettesAtom);
+      applyThemeRuntime({
+        ...current,
+        themeId: value,
+        dynamicThemeVariables: resolveDynamicThemeVariables(
+          value,
+          current.themeAppearance,
+          palettes,
+        ),
+      });
+      updateThemePreferences(createMobileThemePairPatch(value));
+    },
+    [updateThemePreferences],
+  );
 
-  const setThemeIdForBothAppearances = (value: MobileThemeId) => {
-    updateThemePreferences(createMobileThemePairPatch(value));
-  };
+  const setThemeMode = useCallback(
+    (value: MobileThemeMode) => {
+      const current = currentRuntimeState();
 
-  const setThemeMode = (value: MobileThemeMode) => {
-    const current = currentRuntimeState();
+      // Clear forced appearance before publishing System so useColorScheme batches the system palette into the preference commit.
+      if (value === "system") {
+        Appearance.setColorScheme("unspecified");
+      }
+      const nextAppearance: MobileThemeAppearance =
+        value === "system" ? (Appearance.getColorScheme() === "dark" ? "dark" : "light") : value;
+      const selected = resolveMobileThemeIds(
+        storedPreferencesOf(appAtomRegistry.get(mobilePreferencesAtom)) ?? {},
+      );
+      const nextThemeId = selected[nextAppearance];
+      const palettes = appAtomRegistry.get(systemColorPalettesAtom);
+      applyThemeRuntime({
+        ...current,
+        themeId: nextThemeId,
+        themeAppearance: nextAppearance,
+        themeMode: value,
+        dynamicThemeVariables: resolveDynamicThemeVariables(nextThemeId, nextAppearance, palettes),
+      });
+      updateThemePreferences({ themeMode: value });
+    },
+    [updateThemePreferences],
+  );
 
-    // Clear forced appearance before publishing System so useColorScheme batches the system palette into the preference commit.
-    if (value === "system") {
-      Appearance.setColorScheme("unspecified");
-    }
-    const nextAppearance =
-      value === "system" ? (Appearance.getColorScheme() === "dark" ? "dark" : "light") : value;
-    const next = {
-      ...current,
-      themeAppearance: nextAppearance,
-      themeMode: value,
-    };
+  const setAndroidNavigationStyle = useCallback(
+    (value: AndroidNavigationStyle) => updatePreferences({ androidNavigationStyle: value }),
+    [updatePreferences],
+  );
 
-    if (value === "system") {
-      appliedRuntimeState = next;
-    } else {
-      applyThemeRuntime(next);
-    }
-    updateThemePreferences({ themeMode: value });
-  };
+  const setBaseFontSize = useCallback(
+    (value: number) => {
+      applyThemeRuntime({ ...currentRuntimeState(), baseFontSize: value });
+      updatePreferences({ baseFontSize: value });
+    },
+    [updatePreferences],
+  );
 
-  const setAndroidNavigationStyle = (value: AndroidNavigationStyle) =>
-    updatePreferences({ androidNavigationStyle: value });
+  const fontId = resolveMobileFontId(storedPreferences?.fontId);
+  const setFontId = useCallback(
+    (value: MobileFontId) => {
+      applyThemeRuntime({ ...currentRuntimeState(), fontId: value });
+      updatePreferences({ fontId: value });
+    },
+    [updatePreferences],
+  );
 
-  const setBaseFontSize = (value: number) => {
-    applyThemeRuntime({ ...currentRuntimeState(), baseFontSize: value });
-    updatePreferences({ baseFontSize: value });
-  };
+  const monoFontId = resolveMobileMonoFontId(storedPreferences?.monoFontId);
+  const setMonoFontId = useCallback(
+    (value: MobileMonoFontId) => {
+      applyThemeRuntime({ ...currentRuntimeState(), monoFontId: value });
+      updatePreferences({ monoFontId: value });
+    },
+    [updatePreferences],
+  );
 
-  const setTerminalFontSize = (value: number | null) => {
-    updatePreferences({ terminalFontSize: value });
-  };
+  const setTerminalFontSize = useCallback(
+    (value: number | null) => {
+      updatePreferences({ terminalFontSize: value });
+    },
+    [updatePreferences],
+  );
 
-  const setCodeFontSize = (value: number | null) => {
-    updatePreferences({ codeFontSize: value });
-  };
+  const setCodeFontSize = useCallback(
+    (value: number | null) => {
+      updatePreferences({ codeFontSize: value });
+    },
+    [updatePreferences],
+  );
 
-  const setCodeWordBreak = (value: boolean) => {
-    updatePreferences({ codeWordBreak: value });
-  };
+  const setCodeWordBreak = useCallback(
+    (value: boolean) => {
+      updatePreferences({ codeWordBreak: value });
+    },
+    [updatePreferences],
+  );
 
   const mathRenderingEnabled = storedPreferences?.mathRenderingEnabled === true;
-  const setMathRenderingEnabled = (value: boolean) =>
-    updatePreferences({ mathRenderingEnabled: value });
+  const setMathRenderingEnabled = useCallback(
+    (value: boolean) => updatePreferences({ mathRenderingEnabled: value }),
+    [updatePreferences],
+  );
 
   const wallpaperPreferences = useMemo(
     () => resolveWallpaperPreferences(storedPreferences),
     [storedPreferences],
   );
-  const syncedWallpaper = useAtomValue(syncedEnvironmentWallpaperAtom);
-  const effectiveWallpaper = useMemo(
-    () => resolveEffectiveWallpaper(wallpaperPreferences.wallpaper, syncedWallpaper),
-    [wallpaperPreferences.wallpaper, syncedWallpaper],
-  );
-  const hasSyncedWallpaper = syncedWallpaper !== null;
-  const isUsingSyncedWallpaper = effectiveWallpaper?.kind === "environment";
 
   const currentWallpaper = (): WallpaperSource | null =>
     resolveWallpaperPreferences(storedPreferencesOf(appAtomRegistry.get(mobilePreferencesAtom)))
@@ -353,24 +545,17 @@ export function AppearancePreferencesProvider(props: { readonly children: ReactN
     await savePreferences({ wallpaper: { kind: "gallery", id } });
   };
 
-  const restoreSyncedWallpaper = async () => {
+  const removeWallpaper = async () => {
     const previous = currentWallpaper();
     await deleteWallpaperSourceFile(previous);
     await savePreferences({ wallpaper: null });
   };
 
-  const removeWallpaper = async () => {
-    const previous = currentWallpaper();
-    await deleteWallpaperSourceFile(previous);
-    const hasSynced = appAtomRegistry.get(syncedEnvironmentWallpaperAtom) !== null;
-    await savePreferences({ wallpaper: hasSynced ? { kind: "none" } : null });
-  };
-
   const setWallpaperAnimate = (value: boolean) => updatePreferences({ wallpaperAnimate: value });
   const setWallpaperDim = (value: number) => updatePreferences({ wallpaperDim: value });
 
-  const value = useMemo(
-    (): AppearancePreferencesContextValue => ({
+  const preferencesValue = useMemo(
+    (): AppearancePreferencesState => ({
       appearance,
       themeId,
       themeIds,
@@ -383,24 +568,26 @@ export function AppearancePreferencesProvider(props: { readonly children: ReactN
       themeVariables,
       themeVariablesByAppearance,
       systemColorPalettes,
-      isReady,
       setThemeIdForAppearance,
       setThemeIdForBothAppearances,
       setThemeMode,
       setBaseFontSize,
+      fontId,
+      fontFamilies: MOBILE_FONT_FAMILIES[fontId],
+      setFontId,
+      monoFontId,
+      monoFontFamily: MOBILE_MONO_FONT_FAMILIES[monoFontId],
+      setMonoFontId,
       setTerminalFontSize,
       setCodeFontSize,
       setCodeWordBreak,
       mathRenderingEnabled,
       setMathRenderingEnabled,
-      wallpaper: effectiveWallpaper,
-      hasSyncedWallpaper,
-      isUsingSyncedWallpaper,
+      wallpaper: wallpaperPreferences.wallpaper,
       wallpaperAnimate: wallpaperPreferences.wallpaperAnimate,
       wallpaperDim: wallpaperPreferences.wallpaperDim,
       setWallpaperFromPicker,
       setWallpaperFromGallery,
-      restoreSyncedWallpaper,
       removeWallpaper,
       setWallpaperAnimate,
       setWallpaperDim,
@@ -417,40 +604,59 @@ export function AppearancePreferencesProvider(props: { readonly children: ReactN
       themeVariables,
       themeVariablesByAppearance,
       systemColorPalettes,
-      isReady,
       setThemeIdForAppearance,
       setThemeIdForBothAppearances,
       setThemeMode,
       setBaseFontSize,
+      fontId,
+      setFontId,
+      monoFontId,
+      setMonoFontId,
       setTerminalFontSize,
       setCodeFontSize,
       setCodeWordBreak,
       mathRenderingEnabled,
       setMathRenderingEnabled,
-      effectiveWallpaper,
-      hasSyncedWallpaper,
-      isUsingSyncedWallpaper,
       wallpaperPreferences,
       setWallpaperFromPicker,
       setWallpaperFromGallery,
-      restoreSyncedWallpaper,
       removeWallpaper,
       setWallpaperAnimate,
       setWallpaperDim,
     ],
   );
 
+  const valueWithReady = useMemo(
+    (): AppearancePreferencesContextValue => ({
+      ...preferencesValue,
+      isReady,
+    }),
+    [preferencesValue, isReady],
+  );
+
   return (
-    <AppearancePreferencesContext.Provider value={value}>
-      <ScopedTheme theme={activeThemeName}>
-        <ScopedVariables variables={themeVariables}>{props.children}</ScopedVariables>
-      </ScopedTheme>
-    </AppearancePreferencesContext.Provider>
+    <AppearancePreferencesReadyContext.Provider value={isReady}>
+      <AppearancePreferencesContext.Provider value={preferencesValue}>
+        <AppearancePreferencesWithReadyContext.Provider value={valueWithReady}>
+          {props.children}
+        </AppearancePreferencesWithReadyContext.Provider>
+      </AppearancePreferencesContext.Provider>
+    </AppearancePreferencesReadyContext.Provider>
   );
 }
 
+export function useAppearancePreferencesReady(): boolean {
+  const ready = use(AppearancePreferencesReadyContext);
+  if (ready === null) {
+    throw new Error(
+      "useAppearancePreferencesReady must be used within AppearancePreferencesProvider",
+    );
+  }
+  return ready;
+}
+
 export function useAppearancePreferences(): AppearancePreferencesContextValue {
-  const context = use(AppearancePreferencesContext);
+  const context = use(AppearancePreferencesWithReadyContext);
   if (!context) {
     throw new Error("useAppearancePreferences must be used within AppearancePreferencesProvider");
   }
@@ -458,6 +664,9 @@ export function useAppearancePreferences(): AppearancePreferencesContextValue {
 }
 
 export function useAndroidFloatingTabs() {
-  const { androidNavigationStyle } = useAppearancePreferences();
-  return Platform.OS === "android" && androidNavigationStyle === "one-ui";
+  const context = use(AppearancePreferencesContext);
+  if (!context) {
+    throw new Error("useAndroidFloatingTabs must be used within AppearancePreferencesProvider");
+  }
+  return Platform.OS === "android" && context.androidNavigationStyle === "one-ui";
 }

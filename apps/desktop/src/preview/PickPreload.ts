@@ -494,10 +494,14 @@ async function captureElement(element: Element): Promise<PickedElementPayload> {
       };
     }
   } catch {}
+  const html = element.outerHTML;
+  const before = html.charCodeAt(HTML_PREVIEW_MAX_CHARS - 1);
+  const after = html.charCodeAt(HTML_PREVIEW_MAX_CHARS);
+  const splitPair = before >= 0xd800 && before <= 0xdbff && after >= 0xdc00 && after <= 0xdfff;
   return {
     ...base,
     selector: null,
-    htmlPreview: element.outerHTML.slice(0, HTML_PREVIEW_MAX_CHARS),
+    htmlPreview: html.slice(0, splitPair ? HTML_PREVIEW_MAX_CHARS - 1 : HTML_PREVIEW_MAX_CHARS),
     componentName: null,
     source: null,
     stack: [],
@@ -739,12 +743,11 @@ function startAnnotation(
     voice.shortcuts.some((shortcut) =>
       matchesKeybindingShortcut(event, shortcut, navigator.platform),
     );
-  for (const button of [voiceButton, voiceFinish, voiceCancel, voiceSkip]) {
-    button.addEventListener("pointerdown", (event) => event.preventDefault());
-  }
-  // Page scripts cannot reach the closed shadow root, and a synthetic click never counts.
+  const voiceControls = [voiceButton, voiceFinish, voiceCancel, voiceSkip];
+  // Clicks the window listener redelivers from real input; page script cannot forge these.
+  const overlayClicks = new WeakSet<Event>();
   voiceButton.addEventListener("click", (event) => {
-    if (!event.isTrusted) return;
+    if (!overlayClicks.has(event)) return;
     if (voiceSettings) {
       sendVoice("settings");
       return;
@@ -753,15 +756,15 @@ function startAnnotation(
     sendVoice(voicePhase === "recording" ? "stop" : "start");
   });
   voiceFinish.addEventListener("click", (event) => {
-    if (event.isTrusted) sendVoice("stop");
+    if (overlayClicks.has(event)) sendVoice("stop");
   });
   voiceCancel.addEventListener("click", (event) => {
-    if (!event.isTrusted) return;
+    if (!overlayClicks.has(event)) return;
     pendingVoiceSubmission = null;
     sendVoice("cancel");
   });
   voiceSkip.addEventListener("click", (event) => {
-    if (event.isTrusted) sendVoice("skip");
+    if (overlayClicks.has(event)) sendVoice("skip");
   });
   const onVoiceState = (
     _event: Electron.IpcRendererEvent,
@@ -1401,7 +1404,6 @@ function startAnnotation(
     event.preventDefault();
     event.stopPropagation();
   };
-  dragHandle.addEventListener("pointerdown", onEditorPointerDown);
   dragHandle.addEventListener("pointermove", onEditorPointerMove);
   dragHandle.addEventListener("pointerup", onEditorPointerUp);
   dragHandle.addEventListener("pointercancel", onEditorPointerUp);
@@ -1532,8 +1534,24 @@ function startAnnotation(
     }
   };
 
+  let pressTarget: Element | null = null;
+  let releaseTarget: Element | null = null;
+
+  // Page document listeners see overlay presses on the host; only window capture runs before them.
   const onPointerDown = (event: PointerEvent): void => {
-    if (event.button !== 0 || isAnnotationNode(event.target as Element)) return;
+    if (isAnnotationNode(event.target as Element)) {
+      event.stopPropagation();
+      // Page script can dispatch on the host; only real input may reach the closed overlay.
+      if (!event.isTrusted) return;
+      pressTarget = shadowRoot.elementFromPoint(event.clientX, event.clientY);
+      if (!pressTarget) return;
+      if (dragHandle.contains(pressTarget)) onEditorPointerDown(event);
+      // Voice controls keep focus in the comment field they dictate into.
+      else if (voiceControls.some((control) => control.contains(pressTarget)))
+        event.preventDefault();
+      return;
+    }
+    if (event.button !== 0) return;
     event.preventDefault();
     event.stopPropagation();
     if (tool === "select") {
@@ -1572,6 +1590,13 @@ function startAnnotation(
   };
 
   const onPointerUp = (event: PointerEvent): void => {
+    if (event.isTrusted) {
+      if (!isAnnotationNode(event.target as Element)) releaseTarget = null;
+      // A captured pointer (touch captures implicitly) releases on the pressed element.
+      else if (pressTarget?.hasPointerCapture(event.pointerId)) releaseTarget = pressTarget;
+      // Click coordinates are whole pixels; pointer coordinates keep the fraction a hit test needs.
+      else releaseTarget = shadowRoot.elementFromPoint(event.clientX, event.clientY);
+    }
     if (!dragStart) return;
     event.preventDefault();
     event.stopPropagation();
@@ -1601,8 +1626,28 @@ function startAnnotation(
     updateStatus();
   };
 
+  const onMouseDown = (event: MouseEvent): void => {
+    if (isAnnotationNode(event.target as Element)) event.stopPropagation();
+  };
+
+  // A click targets the common ancestor of press and release; keyboard clicks target focus.
+  const overlayClickTarget = (event: MouseEvent): Element | null => {
+    if (event.detail === 0) return shadowRoot.activeElement;
+    let target = pressTarget;
+    while (target && !target.contains(releaseTarget)) target = target.parentElement;
+    return target;
+  };
+
   const onClick = (event: MouseEvent): void => {
-    if (isAnnotationNode(event.target as Element)) return;
+    if (isAnnotationNode(event.target as Element)) {
+      event.stopPropagation();
+      if (!event.isTrusted) return;
+      // The trusted click already ran native activation; a plain Event only reaches listeners.
+      const click = new Event("click", { bubbles: true });
+      overlayClicks.add(click);
+      overlayClickTarget(event)?.dispatchEvent(click);
+      return;
+    }
     event.preventDefault();
     event.stopPropagation();
   };
@@ -1676,6 +1721,7 @@ function startAnnotation(
     restoreStyles();
     window.removeEventListener("pointermove", onPointerMove, true);
     window.removeEventListener("pointerdown", onPointerDown, true);
+    window.removeEventListener("mousedown", onMouseDown, true);
     window.removeEventListener("pointerup", onPointerUp, true);
     window.removeEventListener("pointerout", onPointerOut, true);
     window.removeEventListener("click", onClick, true);
@@ -1685,7 +1731,6 @@ function startAnnotation(
     window.removeEventListener("keyup", onVoiceKeyUp, true);
     window.removeEventListener("scroll", onScroll, true);
     window.removeEventListener("resize", repaint);
-    dragHandle.removeEventListener("pointerdown", onEditorPointerDown);
     dragHandle.removeEventListener("pointermove", onEditorPointerMove);
     dragHandle.removeEventListener("pointerup", onEditorPointerUp);
     dragHandle.removeEventListener("pointercancel", onEditorPointerUp);
@@ -1843,6 +1888,7 @@ function startAnnotation(
 
   window.addEventListener("pointermove", onPointerMove, { capture: true, passive: false });
   window.addEventListener("pointerdown", onPointerDown, { capture: true, passive: false });
+  window.addEventListener("mousedown", onMouseDown, { capture: true, passive: true });
   window.addEventListener("pointerup", onPointerUp, { capture: true, passive: false });
   window.addEventListener("pointerout", onPointerOut, { capture: true, passive: true });
   window.addEventListener("click", onClick, { capture: true, passive: false });
