@@ -1,7 +1,6 @@
 use crate::{
-    emit,
+    Result, emit,
     ipc::{self, Rect},
-    Result,
 };
 use serde::Deserialize;
 use smithay_client_toolkit::{
@@ -10,15 +9,15 @@ use smithay_client_toolkit::{
     output::{OutputHandler, OutputState},
     registry::{ProvidesRegistryState, RegistryState},
     shell::{
+        WaylandSurface,
         wlr_layer::{
             Anchor, KeyboardInteractivity, Layer, LayerShell, LayerShellHandler, LayerSurface,
             LayerSurfaceConfigure,
         },
-        WaylandSurface,
     },
     shm::{
-        slot::{Buffer, SlotPool},
         Shm, ShmHandler,
+        slot::{Buffer, SlotPool},
     },
 };
 use std::{
@@ -29,7 +28,7 @@ use std::{
     time::{Duration, Instant},
 };
 use wayland_client::{
-    delegate_noop,
+    Connection, Dispatch, QueueHandle, delegate_noop,
     globals::registry_queue_init,
     protocol::{
         wl_output::{self, WlOutput},
@@ -38,7 +37,6 @@ use wayland_client::{
         wl_subsurface::WlSubsurface,
         wl_surface::WlSurface,
     },
-    Connection, Dispatch, QueueHandle,
 };
 use wayland_protocols::wp::presentation_time::client::{
     wp_presentation::WpPresentation,
@@ -713,17 +711,19 @@ mod tests {
                 height: 200.
             }
         );
-        assert!(clip(
-            rect,
-            Rect {
-                x: 200.,
-                y: 0.,
-                width: 100.,
-                height: 100.
-            },
-            (400, 200)
-        )
-        .is_none());
+        assert!(
+            clip(
+                rect,
+                Rect {
+                    x: 200.,
+                    y: 0.,
+                    width: 100.,
+                    height: 100.
+                },
+                (400, 200)
+            )
+            .is_none()
+        );
     }
     #[test]
     fn flight_ends_at_exact_composer_bounds() {
@@ -759,15 +759,17 @@ mod tests {
                 height: 50.
             }
         );
-        assert!(target(
-            a,
-            Rect {
-                x: 590.,
-                y: 0.,
-                width: 30.,
-                height: 30.
-            }
-        )
-        .is_err());
+        assert!(
+            target(
+                a,
+                Rect {
+                    x: 590.,
+                    y: 0.,
+                    width: 30.,
+                    height: 30.
+                }
+            )
+            .is_err()
+        );
     }
 }

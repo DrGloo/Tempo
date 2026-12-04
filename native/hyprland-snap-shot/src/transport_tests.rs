@@ -31,13 +31,13 @@ use wayland_protocols_wlr::foreign_toplevel::v1::server::{
     zwlr_foreign_toplevel_manager_v1::{self as manager, ZwlrForeignToplevelManagerV1 as Manager},
 };
 use wayland_server::{
+    Client, DataInit, Dispatch, Display, DisplayHandle, GlobalDispatch, New, Resource,
     backend::{ClientData, ClientId, DisconnectReason},
     protocol::{
         wl_buffer::{self, WlBuffer},
         wl_shm::{self, WlShm},
         wl_shm_pool::{self, WlShmPool},
     },
-    Client, DataInit, Dispatch, Display, DisplayHandle, GlobalDispatch, New, Resource,
 };
 
 const TARGET: u64 = 0x12345678abcdef01;
@@ -83,16 +83,18 @@ impl Fixture {
             mode,
             captures: captures.clone(),
         };
-        let thread = thread::spawn(move || loop {
-            display.dispatch_clients(&mut state).unwrap();
-            display.flush_clients().unwrap();
-            let mut fds = [
-                rustix::event::PollFd::new(&display, rustix::event::PollFlags::IN),
-                rustix::event::PollFd::new(&wake, rustix::event::PollFlags::IN),
-            ];
-            rustix::event::poll(&mut fds, None).unwrap();
-            if !fds[1].revents().is_empty() {
-                break;
+        let thread = thread::spawn(move || {
+            loop {
+                display.dispatch_clients(&mut state).unwrap();
+                display.flush_clients().unwrap();
+                let mut fds = [
+                    rustix::event::PollFd::new(&display, rustix::event::PollFlags::IN),
+                    rustix::event::PollFd::new(&wake, rustix::event::PollFlags::IN),
+                ];
+                rustix::event::poll(&mut fds, None).unwrap();
+                if !fds[1].revents().is_empty() {
+                    break;
+                }
             }
         });
         (
@@ -370,10 +372,12 @@ fn exports_exact_window_over_real_fd_transport() {
 fn failed_export_produces_no_image_and_no_second_capture() {
     let (fixture, connection) = Fixture::start(Mode::Denied);
     let directory = tempfile::tempdir().unwrap();
-    assert!(capture_on(connection, TARGET, directory.path())
-        .unwrap_err()
-        .to_string()
-        .contains("permission"));
+    assert!(
+        capture_on(connection, TARGET, directory.path())
+            .unwrap_err()
+            .to_string()
+            .contains("permission")
+    );
     assert_eq!(*fixture.captures.lock().unwrap(), [TARGET]);
     assert!(!directory.path().join("capture.png").exists());
 }
@@ -381,9 +385,11 @@ fn failed_export_produces_no_image_and_no_second_capture() {
 fn rejects_oversized_buffers_before_allocating_shared_memory() {
     let (_fixture, connection) = Fixture::start(Mode::BadBuffer);
     let directory = tempfile::tempdir().unwrap();
-    assert!(capture_on(connection, TARGET, directory.path())
-        .unwrap_err()
-        .to_string()
-        .contains("too large"));
+    assert!(
+        capture_on(connection, TARGET, directory.path())
+            .unwrap_err()
+            .to_string()
+            .contains("too large")
+    );
     assert!(!directory.path().join("capture.png").exists());
 }
