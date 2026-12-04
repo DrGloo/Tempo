@@ -1,7 +1,6 @@
 import { AttachmentToolkit } from "./toolkits/attachment/tools.ts";
 import { DeviceToolkit } from "./toolkits/device/tools.ts";
 import { EnvironmentToolkit } from "./toolkits/environment/tools.ts";
-import { FeedbackToolkit } from "./toolkits/feedback/tools.ts";
 import { HtmlToolkit } from "./toolkits/html/tools.ts";
 import { IssuesToolkit } from "./toolkits/issues/tools.ts";
 import { MessageToolkit } from "./toolkits/message/tools.ts";
@@ -21,7 +20,6 @@ export const TEMPO_MCP_SERVER_TOOL_NAMES: ReadonlySet<string> = new Set(
     AttachmentToolkit,
     DeviceToolkit,
     EnvironmentToolkit,
-    FeedbackToolkit,
     HtmlToolkit,
     IssuesToolkit,
     MessageToolkit,

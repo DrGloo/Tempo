@@ -425,7 +425,15 @@ describe("ConnectionCatalogDocument", () => {
     };
     const tokens = (document: ConnectionCatalogDocument) =>
       Object.fromEntries(
-        document.credentials.map((value) => [value.connectionId, value.credential.token]),
+        document.credentials.map((value) => {
+          expect(value.credential._tag).toBe("BearerConnectionCredential");
+          return [
+            value.connectionId,
+            value.credential._tag === "BearerConnectionCredential"
+              ? value.credential.token
+              : value.credential.accessToken,
+          ];
+        }),
       );
     const pair = (paired: ReturnType<typeof route>, credential = BEARER_CREDENTIAL) =>
       registerConnectionInCatalog(

@@ -616,6 +616,7 @@ it.effect("a turn that touches no repository records none, however many start di
                   yield* Effect.sleep("2 seconds");
                 }
                 yield* Ref.update(refs, (current) => new Set([...current, checkpointRef]));
+                return null;
               }),
             // The turn edited nothing: each snapshot matches the one before it.
             diffCheckpoints: () => Effect.succeed(""),

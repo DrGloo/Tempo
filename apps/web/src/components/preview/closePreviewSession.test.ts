@@ -133,7 +133,7 @@ describe("closePreviewSession", () => {
         .map((surface) => surface.id);
     expect(browserTabs()).toEqual(["browser:tab-1", "browser:tab-2"]);
 
-    useRightPanelStore.getState().closeSurfaces(threadRef, ["browser:tab-1"]);
+    useRightPanelStore.getState().closeSurface(threadRef, "browser:tab-1");
     let finishClose: (() => void) | undefined;
     const closing = closePreviewSession({
       closePreview: () =>
@@ -179,7 +179,9 @@ describe("closePreviewSession", () => {
 
     // Close all: the panel drops every surface, then releases each session in turn.
     const [first, second, third] = tabs;
-    useRightPanelStore.getState().closeSurfaces(threadRef, ["browser:tab-1", "browser:tab-2"]);
+    for (const surfaceId of ["browser:tab-1", "browser:tab-2"] as const) {
+      useRightPanelStore.getState().closeSurface(threadRef, surfaceId);
+    }
     const finishers: Array<() => void> = [];
     const closes = [first!, second!].map((tab) =>
       closePreviewSession({

@@ -182,6 +182,7 @@ const text = (bytes: Uint8Array | undefined, field: number) => {
 };
 
 interface InvokeRecord {
+  readonly toolCallId?: string | undefined;
   readonly launches: ReadonlyArray<AntigravityChildLaunch>;
   readonly children: ReadonlyArray<{
     readonly conversationId: string;

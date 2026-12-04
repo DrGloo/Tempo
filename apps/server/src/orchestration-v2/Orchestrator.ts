@@ -15282,7 +15282,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             nodeId: rootNode.id,
             providerInstanceId: stoppedRun.providerInstanceId,
             occurredAt: now,
-            payload: RunExecutionService.makeInterruptResultTurnItem({
+            payload: makeInterruptResultTurnItem({
               idAllocator,
               run: stoppedRun,
               rootNode,

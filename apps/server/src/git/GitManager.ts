@@ -3882,12 +3882,13 @@ export const make = Effect.gen(function* () {
       readonly freshGitState: boolean;
       readonly confirmTerminal: boolean;
       readonly includeHeadRepository: boolean;
+      readonly retryFailure?: boolean;
     },
   ) {
     const { refresh, freshGitState } = options;
     const pullRequest = yield* lookupBranchPullRequest(cacheCwd, branch, {
       refresh,
-      retryFailure: options?.retryFailure,
+      retryFailure: options.retryFailure,
       freshGitState,
       includeHeadRepository: options.includeHeadRepository,
     });

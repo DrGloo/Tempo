@@ -416,7 +416,7 @@ describe("CLIProxyAPI built-in management API", () => {
             : { seven_day: { utilization: request.auth_index === "t" ? 45 : 4, resets_at: null } },
         }),
       });
-      const result = yield* (yield* test.api).readAccounts(config);
+      const { accounts: result } = yield* (yield* test.api).readAccounts(config);
       const identities = result.map((account) => `${account.email}:${account.workspaceId}`);
       expect(new Set(identities).size).toBe(2);
     }),

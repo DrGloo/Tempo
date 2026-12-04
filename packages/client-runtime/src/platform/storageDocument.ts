@@ -43,6 +43,9 @@ export const EMPTY_CONNECTION_CATALOG_DOCUMENT: ConnectionCatalogDocument = Obje
   disabledEnvironmentIds: [],
 });
 
+const credentialSecret = (credential: ConnectionCredential): string =>
+  credential._tag === "BearerConnectionCredential" ? credential.token : credential.accessToken;
+
 export function replaceCatalogValue<A>(
   values: ReadonlyArray<A>,
   key: (value: A) => string,
@@ -144,9 +147,12 @@ export function registerConnectionInCatalog(
         registration.profile,
       );
       // An edit registers the login it already has, which must not overwrite the other addresses'.
+      const existing = document.credentials.find(
+        (value) => value.connectionId === connectionId,
+      )?.credential;
       const isNewLogin =
-        document.credentials.find((value) => value.connectionId === connectionId)?.credential
-          .token !== registration.credential.token;
+        existing === undefined ||
+        credentialSecret(existing) !== credentialSecret(registration.credential);
       const owners = new Set([
         connectionId,
         ...(isNewLogin

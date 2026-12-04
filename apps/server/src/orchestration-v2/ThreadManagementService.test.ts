@@ -441,7 +441,11 @@ it.effect("an agent's send to an idle plan-mode thread moves it to build mode", 
   const layerTest = ThreadManagementService.layerWithLegacyImporter.pipe(
     Layer.provide(
       Layer.succeed(ThreadWorktreeRestore, {
-        takeRecreated: () => Effect.undefined,
+        markSetupPending: () => Effect.void,
+        pendingSetup: () => Effect.undefined,
+        setupDone: () => Effect.void,
+        runSetupOnce: (_worktreePath, setup) => setup,
+        restoreLeased: () => Effect.void,
         restore: () => Effect.void,
       }),
     ),

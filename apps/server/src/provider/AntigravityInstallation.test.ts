@@ -1365,7 +1365,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("Antigravity inst
             process.stdout.write(response, () => process.exit(0));
           });
       `;
-      const archive = Buffer.from(zipFixtures.windows, "base64");
+      const archive = Buffer.from(serverContents);
       const { installation } = yield* makeHarness({
         platform: "win32",
         archive,

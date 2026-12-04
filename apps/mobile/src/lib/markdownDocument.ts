@@ -650,8 +650,6 @@ export function parseMarkdownDocument(markdown: string): Root {
   return parser.parse(normalizedMarkdown(markdown));
 }
 
-const isImage = (node: MarkdownNode) => node.type === "image" || node.type === "imageReference";
-
 /**
  * The native view gives the media slot only to an image alone in a top-level paragraph and draws
  * any other image at line height, so each image moves to its own paragraph.
