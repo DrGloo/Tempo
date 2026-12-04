@@ -1,4 +1,5 @@
 use crate::{
+    Result,
     protocols::{
         export::{
             hyprland_toplevel_export_frame_v1::{
@@ -13,14 +14,13 @@ use crate::{
             },
         },
     },
-    Result,
 };
 use smithay_client_toolkit::{
     delegate_registry, delegate_shm,
     registry::{ProvidesRegistryState, RegistryState},
     shm::{
-        slot::{Buffer, SlotPool},
         Shm, ShmHandler,
+        slot::{Buffer, SlotPool},
     },
 };
 use std::{
@@ -31,10 +31,9 @@ use std::{
     time::{Duration, Instant},
 };
 use wayland_client::{
-    delegate_noop,
-    globals::{registry_queue_init, GlobalList},
+    Connection, Dispatch, EventQueue, QueueHandle, WEnum, delegate_noop,
+    globals::{GlobalList, registry_queue_init},
     protocol::wl_shm,
-    Connection, Dispatch, EventQueue, QueueHandle, WEnum,
 };
 use wayland_protocols_wlr::foreign_toplevel::v1::client::{
     zwlr_foreign_toplevel_handle_v1::{self as toplevel, ZwlrForeignToplevelHandleV1 as Toplevel},
