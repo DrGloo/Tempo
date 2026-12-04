@@ -1,10 +1,9 @@
+import { EnvironmentId, ThreadId } from "@drgloo/contracts/baseSchemas";
 import {
-  EnvironmentId,
   OrchestrationV2ShellSnapshotJson,
   OrchestrationV2ThreadDetailSnapshot,
   OrchestrationV2ThreadProjectionJson,
-  ThreadId,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/orchestrationV2";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -24,6 +23,8 @@ export const ShellCacheOrigin = Schema.Struct({
   omitOlderSettled: Schema.Boolean,
   /** Epoch milliseconds of that snapshot; replay does not renew it. */
   snapshotAt: Schema.Number,
+  /** Digest of the project repository identities held by this snapshot; echoed on reconnect. */
+  knownProjectIdentities: Schema.optionalKey(Schema.String),
 });
 export type ShellCacheOrigin = typeof ShellCacheOrigin.Type;
 

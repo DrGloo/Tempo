@@ -721,21 +721,32 @@ export const EnvironmentOrchestrationShellSnapshotQuery = Schema.Struct({
    * `resumable` instead of a snapshot when the socket can replay from it.
    */
   resumeFrom: Schema.optionalKey(Schema.String),
+  compactShell: Schema.optionalKey(Schema.String),
+  compactIds: Schema.optionalKey(Schema.String),
 });
 
 export const EnvironmentOrchestrationThreadBoundedSnapshotQuery = Schema.Struct({
+  /** "1" defers completed work items; "2" also defers folded turn replies, settled subagents, and checkpoints. */
   deferWork: Schema.optionalKey(Schema.String),
   compactTurnItems: Schema.optionalKey(Schema.String),
   dedupeBodies: Schema.optionalKey(Schema.String),
   compactIds: Schema.optionalKey(Schema.String),
+  compactItemBodies: Schema.optionalKey(Schema.String),
 });
 
 export const EnvironmentOrchestrationThreadHistoryQuery = Schema.Struct({
   cursor: TrimmedNonEmptyString,
   throughEntryId: Schema.optional(TrimmedNonEmptyString),
   view: Schema.optional(Schema.Literals(["conversation", "activity", "work"])),
+  /** "1" defers completed work items; "2" also defers folded turn replies, settled subagents, and checkpoints. */
   deferWork: Schema.optionalKey(Schema.String),
+  /**
+   * With `throughEntryId`: the client can hold a page that does not reach `cursor`, so a
+   * target far back comes as the page around it, marked `detached`.
+   */
+  detach: Schema.optionalKey(Schema.String),
   compactIds: Schema.optionalKey(Schema.String),
+  compactItemBodies: Schema.optionalKey(Schema.String),
 });
 
 const EnvironmentOrchestrationThreadHistoryErrors = [

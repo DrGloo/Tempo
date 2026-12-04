@@ -3,7 +3,7 @@ import { createInboxReturnTracker } from "@drgloo/client-runtime/state/thread-in
 import { presentThreadShell } from "@drgloo/client-runtime/state/models";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
-import { planPinnedReorder } from "@drgloo/client-runtime/state/thread-sort";
+import { planPinnedReorder, sortSettledThreads } from "@drgloo/client-runtime/state/thread-sort";
 import {
   createPendingThreadOrder,
   createThreadMovePlanner,
@@ -29,6 +29,7 @@ import {
 import type { MenuAction } from "@react-native-menu/menu";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { m } from "../../i18n/messages";
 import type { PendingNewTask } from "../../state/use-pending-new-tasks";
 import { makeRawThreadShell, makeThreadShellFixture } from "../../test-fixtures";
 import { threadJumpTarget } from "../keyboard/threadKeyboardShortcuts";
@@ -40,11 +41,14 @@ import {
   resolveThreadListV2SnoozeMenuSelection,
   resolveThreadListV2SwipeActions,
   resolveThreadListV2SnoozePresets,
+  resolveThreadListV2SnoozePresetsByEnvironment,
   resolveThreadListV2RowStatus,
   resolveThreadListV2Status,
   resolveThreadListV2WokeAt,
+  selectTopSettledThreads,
   threadListV2ListItemsAreEqual,
   threadListV2RowAccessibilityLabel,
+  threadListV2ShowMoreAccessibilityLabel,
   threadHasUnseenCompletion,
   type ThreadListV2ListItem,
 } from "./threadListV2";
@@ -104,6 +108,23 @@ describe("resolveThreadListV2SnoozePresets", () => {
   });
 });
 
+describe("resolveThreadListV2SnoozePresetsByEnvironment", () => {
+  it("shares default presets and keeps custom settings and wake times per environment", () => {
+    const otherDefault = EnvironmentId.make("environment-2");
+    const custom = EnvironmentId.make("environment-3");
+    const settings = new Map([
+      [environmentId, undefined],
+      [otherDefault, undefined],
+      [custom, [{ kind: "after", minutes: 360 }] as const],
+    ]);
+
+    const presets = resolveThreadListV2SnoozePresetsByEnvironment(settings, NOW, m, "en");
+    expect(presets.get(environmentId)).toBe(presets.get(otherDefault));
+    expect(presets.get(custom)?.map(({ id }) => id)).toEqual(["after:360", "indefinite"]);
+    expect(presets.get(custom)?.[0]?.snoozedUntil).toBe("2026-06-02T06:00:00.000Z");
+  });
+});
+
 describe("layoutThreadListV2RowMenuActions", () => {
   const actions = (...ids: string[]): MenuAction[] => ids.map((id) => ({ id, title: id }));
   const leafIds = (items: readonly MenuAction[]): string[] =>
@@ -152,6 +173,74 @@ describe("layoutThreadListV2RowMenuActions", () => {
 });
 
 describe("resolveThreadListV2Status", () => {
+  it.each(["preparing", "queued", "starting", "running", "waiting"] as const)(
+    "qualifies a cached %s runtime while reconnecting",
+    (status) => {
+      const thread = presentThreadShell(
+        environmentId,
+        makeRawThreadShell({
+          status,
+          activeRunId: RunId.make("run-disconnected"),
+          latestRunId: RunId.make("run-disconnected"),
+        }),
+      );
+      expect(resolveThreadListV2Status({ ...thread, connectionPhase: "reconnecting" })).toBe(
+        "reconnecting",
+      );
+    },
+  );
+
+  it.each(["failed", "completed", "cancelled", "interrupted"] as const)(
+    "preserves a cached %s outcome while disconnected",
+    (status) => {
+      const thread = presentThreadShell(
+        environmentId,
+        makeRawThreadShell({
+          status,
+          latestRunId: RunId.make("run-ended"),
+          latestRunCompletedAt: DateTime.makeUnsafe(NOW),
+          lastVisitedAt: DateTime.makeUnsafe("2026-06-01T23:59:00.000Z"),
+        }),
+      );
+      const disconnected = { ...thread, connectionPhase: "reconnecting" as const };
+      expect(resolveThreadListV2Status(disconnected)).toBe(
+        status === "failed" ? "failed" : "ready",
+      );
+      expect(threadHasUnseenCompletion(disconnected)).toBe(threadHasUnseenCompletion(thread));
+    },
+  );
+
+  it.each([
+    ["connecting", "connecting"],
+    ["reconnecting", "reconnecting"],
+    ["offline", "offline"],
+    ["error", "offline"],
+    ["unsupported", "offline"],
+    ["available", "offline"],
+    ["connected", "working"],
+    [undefined, "working"],
+  ] as const)(
+    "presents cached running work with connection phase %s",
+    (connectionPhase, expected) => {
+      const thread = makeThread({
+        id: ThreadId.make("disconnected"),
+        title: "Disconnected",
+        runtime: {
+          status: "running",
+          activeRunId: RunId.make("run-disconnected"),
+          providerInstanceId: ProviderInstanceId.make("codex"),
+          providerName: "Codex",
+          lastError: null,
+          updatedAt: NOW,
+        },
+        connectionPhase,
+      });
+      expect(resolveThreadListV2Status(thread)).toBe(expected);
+      expect(resolveThreadListV2Status({ ...thread, hasPendingApprovals: true })).toBe("approval");
+      expect(resolveThreadListV2Status({ ...thread, hasPendingUserInput: true })).toBe("input");
+    },
+  );
+
   it("presents decoded thread waits as Waiting while preserving requests and older servers", () => {
     const raw = makeRawThreadShell({
       status: "running",
@@ -243,6 +332,16 @@ describe("resolveThreadListV2Status", () => {
       expect(threadHasUnseenCompletion(thread)).toBe(false);
     },
   );
+});
+
+describe("threadListV2ShowMoreAccessibilityLabel", () => {
+  it.each([
+    [1, "Show 1 more settled thread"],
+    [2, "Show 2 more settled threads"],
+    [26, "Show 25 more settled threads"],
+  ])("announces the next page for %i hidden settled threads", (hiddenCount, expected) => {
+    expect(threadListV2ShowMoreAccessibilityLabel(hiddenCount)).toBe(expected);
+  });
 });
 
 describe("threadListV2RowAccessibilityLabel", () => {
@@ -1770,6 +1869,20 @@ describe("Working section beta", () => {
     expect(off.workingCount).toBe(0);
   });
 
+  it("preserves pins and Working membership across connection loss and recovery", () => {
+    const before = build({ workingShelfExpanded: true });
+    for (const connectionPhase of ["reconnecting", "offline", "connected"] as const) {
+      const layout = build({
+        workingShelfExpanded: true,
+        threads: threads.map((thread) => ({ ...thread, connectionPhase })),
+      });
+      expect(ids(layout)).toEqual(ids(before));
+      expect(layout.workingCount).toBe(before.workingCount);
+      expect(layout.items[0]?.thread.id).toBe("pinned-working");
+      expect(layout.items[0]?.thread.runtime?.status).toBe("running");
+    }
+  });
+
   it("keeps an inactive row in Working during the shared grace and returns it on expiry", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date(NOW));
@@ -1891,5 +2004,149 @@ describe("queued messages keep a settled thread active", () => {
       ["settled", "slim"],
     ]);
     expect(layout.settledCount).toBe(1);
+  });
+});
+
+describe("selectTopSettledThreads", () => {
+  it("matches full sortSettledThreads().slice(0, limit) including mixed-case id ties", () => {
+    const settled = [
+      makeThread({
+        id: ThreadId.make("b-old"),
+        title: "Old",
+        settledOverride: "settled",
+        settledAt: "2026-01-01T00:00:00.000Z",
+      }),
+      makeThread({
+        id: ThreadId.make("a-tie"),
+        title: "Lowercase tie",
+        settledOverride: "settled",
+        settledAt: "2026-05-01T00:00:00.000Z",
+      }),
+      makeThread({
+        id: ThreadId.make("Z-tie"),
+        title: "Uppercase tie",
+        settledOverride: "settled",
+        settledAt: "2026-05-01T00:00:00.000Z",
+      }),
+      makeThread({
+        id: ThreadId.make("A-tie"),
+        title: "Uppercase A tie",
+        settledOverride: "settled",
+        settledAt: "2026-05-01T00:00:00.000Z",
+      }),
+      makeThread({
+        id: ThreadId.make("newest"),
+        title: "Newest",
+        settledOverride: "settled",
+        settledAt: "2026-06-01T00:00:00.000Z",
+      }),
+      makeThread({
+        id: ThreadId.make("mid"),
+        title: "Mid",
+        settledOverride: "settled",
+        settledAt: "2026-03-01T00:00:00.000Z",
+      }),
+    ];
+
+    const full = sortSettledThreads(settled).map((thread) => thread.id);
+    for (const limit of [0, 1, 2, 3, 4, 6, 20, Number.POSITIVE_INFINITY]) {
+      expect(selectTopSettledThreads(settled, limit).map((thread) => thread.id)).toEqual(
+        full.slice(0, limit),
+      );
+    }
+  });
+
+  it("matches full sort across a large settled backlog and surfaces selected rows when collapsed", () => {
+    const baseMs = Date.parse("2026-01-01T00:00:00.000Z");
+    const threads = Array.from({ length: 500 }, (_, index) => {
+      // Deterministic non-monotonic timestamps with intentional ties.
+      const offsetHours = (index * 37) % 120;
+      const iso = new Date(baseMs + offsetHours * 3_600_000).toISOString();
+      return makeThread({
+        id: ThreadId.make(
+          `thread-${index % 2 === 0 ? "A" : "a"}-${String(index).padStart(4, "0")}`,
+        ),
+        title: `Settled ${index}`,
+        settledOverride: "settled",
+        settledAt: iso,
+      });
+    });
+
+    const expectedTop10 = sortSettledThreads(threads)
+      .slice(0, 10)
+      .map((thread) => thread.id);
+    expect(selectTopSettledThreads(threads, 10).map((thread) => thread.id)).toEqual(expectedTop10);
+
+    const collapsed = buildThreadListV2Items({
+      threads,
+      environmentId: null,
+      searchQuery: "",
+      settledLimit: 10,
+      settledShelfExpanded: false,
+      selectedThreadKey: `${environmentId}:${threads[42]!.id}`,
+      now: NOW,
+    });
+    expect(collapsed.settledCount).toBe(500);
+    expect(collapsed.items.map((item) => item.thread.id)).toEqual([threads[42]!.id]);
+
+    const expanded = buildThreadListV2Items({
+      threads,
+      environmentId: null,
+      searchQuery: "",
+      settledLimit: 10,
+      settledShelfExpanded: true,
+      now: NOW,
+    });
+    expect(expanded.items.map((item) => item.thread.id)).toEqual(expectedTop10);
+    expect(expanded.hiddenSettledCount).toBe(490);
+  });
+
+  it("caps emitted items with maxItems while matching the prefix of the full list", () => {
+    const threads = [
+      ...Array.from({ length: 12 }, (_, index) =>
+        makeThread({
+          id: ThreadId.make(`active-${index}`),
+          title: `Active ${index}`,
+          updatedAt: new Date(Date.parse(NOW) - index * 60_000).toISOString(),
+        }),
+      ),
+      ...Array.from({ length: 15 }, (_, index) =>
+        makeThread({
+          id: ThreadId.make(`settled-${index}`),
+          title: `Settled ${index}`,
+          settledOverride: "settled",
+          settledAt: new Date(Date.parse(NOW) - index * 60_000).toISOString(),
+        }),
+      ),
+    ];
+    const layout = buildThreadListV2Items({
+      threads,
+      environmentId: null,
+      searchQuery: "",
+      settledLimit: 15,
+      settledShelfExpanded: true,
+      now: NOW,
+    });
+    const full = buildThreadListV2ListItems({
+      items: layout.items,
+      pendingTasks: [],
+      settledCount: layout.settledCount,
+      settledShelfExpanded: true,
+      settledShelfHeaderIndex: layout.settledShelfHeaderIndex,
+      snoozeLabelNow: NOW,
+    });
+    const capped = buildThreadListV2ListItems({
+      items: layout.items,
+      pendingTasks: [],
+      settledCount: layout.settledCount,
+      settledShelfExpanded: true,
+      settledShelfHeaderIndex: layout.settledShelfHeaderIndex,
+      snoozeLabelNow: NOW,
+      maxItems: 20,
+    });
+    expect(capped).toHaveLength(20);
+    // Keys and item contents match the prefix; only the last item's trailing divider can differ at the cut.
+    expect(capped.map((entry) => entry.key)).toEqual(full.slice(0, 20).map((entry) => entry.key));
+    expect(capped.slice(0, 19)).toEqual(full.slice(0, 19));
   });
 });

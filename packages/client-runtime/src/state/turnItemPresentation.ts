@@ -13,12 +13,11 @@ const WORKSPACE_PREPARATION_INPUT = "Preparing workspace";
 export function turnItemIsWorkspacePreparation(item: OrchestrationV2TurnItem): boolean {
   return (
     (item.type === "command_execution" && item.input === WORKSPACE_PREPARATION_INPUT) ||
-    (item.type === "error" &&
-      item.status === "cancelled" &&
-      item.failure.code === ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE) ||
-    // Only a setup retry cancels a Stop; the retried run is no longer interrupted.
-    ((item.type === "run_interrupt_request" || item.type === "run_interrupt_result") &&
-      item.status === "cancelled")
+    (item.status === "cancelled" &&
+      (item.type === "run_interrupt_request" ||
+        item.type === "run_interrupt_result" ||
+        (item.type === "error" &&
+          item.failure.code === ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE)))
   );
 }
 
@@ -31,24 +30,28 @@ export function workspacePreparationRetryRunIds(
   >,
   items: ReadonlyArray<ThreadStructureTurnItem>,
 ): ReadonlySet<OrchestrationV2Run["id"]> {
-  // A stopped setup is retryable only while it is the latest run that executed, as the server
-  // requires: an older one would run out of order.
   const latestRunId = latestExecutedRun(runs)?.id;
-  const endedRuns = new Map(
-    runs.flatMap((run) =>
-      (run.status === "failed" || (run.status === "interrupted" && run.id === latestRunId)) &&
-      run.workspacePreparation !== undefined
-        ? [[run.id, run.status] as const]
-        : [],
-    ),
-  );
+  const stoppedRuns = new Map<OrchestrationV2Run["id"], "failed" | "interrupted">();
+  for (const run of runs) {
+    if (run.workspacePreparation === undefined) continue;
+    if (run.status === "failed") {
+      stoppedRuns.set(run.id, "failed");
+    } else if (
+      run.status === "interrupted" &&
+      run.startedAt === null &&
+      run.workspacePreparation.type === "worktree" &&
+      run.id === latestRunId
+    ) {
+      stoppedRuns.set(run.id, "interrupted");
+    }
+  }
   const retryable = new Set<OrchestrationV2Run["id"]>();
-  if (endedRuns.size === 0) return retryable;
+  if (stoppedRuns.size === 0) return retryable;
   for (const item of items) {
     if (item.runId === null) continue;
-    const ending = endedRuns.get(item.runId);
-    if (ending === "failed" && isFailedPreparation(item)) retryable.add(item.runId);
-    if (ending === "interrupted" && isStoppedPreparation(item)) retryable.add(item.runId);
+    const runStatus = stoppedRuns.get(item.runId);
+    if (runStatus === "failed" && isFailedPreparation(item)) retryable.add(item.runId);
+    if (runStatus === "interrupted" && isStoppedPreparation(item)) retryable.add(item.runId);
   }
   return retryable;
 }

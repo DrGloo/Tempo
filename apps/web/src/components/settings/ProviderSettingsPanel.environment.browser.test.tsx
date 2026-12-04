@@ -466,6 +466,56 @@ describe("EnvironmentProviderSettings routing", () => {
       {},
     );
   });
+
+  it("resets an edited managed Codex instance to managed setup instead of removing it", async () => {
+    await setup();
+    const codex = ProviderDriverKind.make("codex");
+    state.settings = {
+      ...DEFAULT_UNIFIED_SETTINGS,
+      providerInstances: {
+        [codexId]: {
+          driver: codex,
+          enabled: true,
+          displayName: "Personal",
+          config: { enabled: true, setupMode: "managed", launchArgs: "--verbose" },
+        },
+      },
+    };
+    state.confirm.mockResolvedValue(true);
+    await setProviders([provider()]);
+    await using _screen = await render(panel({ targetInstanceId: codexId }));
+    await userEvent.click(
+      page.getByRole("button", { name: "Reset Codex provider settings to default" }),
+    );
+
+    await vi.waitFor(() =>
+      expect(state.mutateProviderInstance).toHaveBeenCalledWith({
+        operation: "upsert",
+        instanceId: codexId,
+        instance: { driver: codex, enabled: true, config: { setupMode: "managed" } },
+      }),
+    );
+  });
+
+  it("does not offer reset for a managed Codex instance still at its onboarding config", async () => {
+    await setup();
+    state.settings = {
+      ...DEFAULT_UNIFIED_SETTINGS,
+      providerInstances: {
+        [codexId]: {
+          driver: ProviderDriverKind.make("codex"),
+          enabled: true,
+          config: { setupMode: "managed" },
+        },
+      },
+    };
+    await setProviders([provider()]);
+    await using _screen = await render(panel({ targetInstanceId: codexId }));
+    await expect.element(page.getByRole("heading", { name: "ChatGPT account" })).toBeVisible();
+    expect(
+      page.getByRole("button", { name: "Reset Codex provider settings to default" }).query(),
+    ).toBeNull();
+  });
 });
 
 describe("EnvironmentProviderSettings provider list", () => {
@@ -665,5 +715,17 @@ describe("EnvironmentProviderSettings health check interval", () => {
 
     await expect.element(input).toHaveValue("300");
     expect(state.updateSettings).not.toHaveBeenCalled();
+  });
+
+  it("shows an inline Update now button in the provider status section when a CLI update is available", async () => {
+    await setup();
+    await setProviders([provider()]);
+    await using _screen = await render(panel({ targetInstanceId: codexId }));
+
+    const updateButton = page.getByRole("button", { name: "Update now" });
+    await expect.element(updateButton).toBeVisible();
+    await userEvent.click(updateButton);
+
+    expect(state.updateProvider).toHaveBeenCalledTimes(1);
   });
 });

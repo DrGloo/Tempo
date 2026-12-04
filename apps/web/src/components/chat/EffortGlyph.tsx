@@ -23,8 +23,10 @@ const MAX_BARS = 7;
  */
 export function resolveEffortGlyph(descriptor: SelectDescriptor, current: string | null) {
   const special = new Set([...(descriptor.promptInjectedValues ?? []), ...NAMED_LEVELS]);
-  const levels = descriptor.options.filter((option) => !special.has(option.id));
-  if (levels.length < 2 || levels.length > MAX_BARS || current === null) return null;
+  const listed = descriptor.options.filter((option) => !special.has(option.id));
+  if (listed.length < 2 || listed.length > MAX_BARS || current === null) return null;
+  // ACP agents may list levels high to low; an off level last marks that order.
+  const levels = OFF_LEVELS.has(listed.at(-1)!.id) ? listed.toReversed() : listed;
   const startsAtOff = OFF_LEVELS.has(levels[0]!.id);
   const count = startsAtOff ? levels.length - 1 : levels.length;
   if (special.has(current)) {
@@ -88,7 +90,10 @@ export function EffortGlyph(props: { count: number; filled: number; size?: Compo
   );
 }
 
-/** One bolt for Fast. Ultrafast adds an outlined echo behind it, cut away by the surface color. */
+/**
+ * One bolt for Fast. Ultrafast adds an outlined echo behind it, cut away by the surface color:
+ * the composer's inside it, the popover's in portaled menus that sit outside it.
+ */
 export function FastBolt(props: { ultra: boolean }) {
   if (!props.ultra) {
     return (
@@ -100,7 +105,7 @@ export function FastBolt(props: { ultra: boolean }) {
       <ZapIcon className="absolute top-0 left-0.75 size-3" />
       <ZapIcon
         strokeWidth={4}
-        className="absolute top-0 left-0 size-3 fill-current stroke-(--chat-composer-glass-surface) [paint-order:stroke]"
+        className="absolute top-0 left-0 size-3 fill-current stroke-(--chat-composer-glass-surface,var(--popover)) [paint-order:stroke]"
       />
     </span>
   );

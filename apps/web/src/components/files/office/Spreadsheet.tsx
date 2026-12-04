@@ -55,8 +55,16 @@ export default function Spreadsheet(props: {
 }) {
   const { onError, bytes: source, onDetails, view } = props;
   const gt = useGT();
-  const [preview, setPreview] = useState<{ opened: Opened; error?: string }>();
+  const [preview, setPreview] = useState<{ opened: Opened; error?: string | undefined }>();
   const picking = useRef<AbortController | null>(null);
+  // A sheet switch that stopped the worker reopens the workbook in a new one, on the sheet to show.
+  const [restart, setRestart] = useState<{
+    source: ArrayBuffer;
+    sheet: number;
+    target?: CellAddr | undefined;
+    error?: string | undefined;
+  }>();
+  const resume = restart?.source === source ? restart : undefined;
   // oxlint-disable-next-line tempo/no-unreasoned-state-sync -- Open the workbook worker and cancel workbook and sheet requests when the source changes or unmounts.
   useEffect(() => {
     const controller = new AbortController();
@@ -72,9 +80,29 @@ export default function Spreadsheet(props: {
     const bytes = source.slice(0);
     void engine
       .call("open", { bytes, view }, { transfer: [bytes], signal: controller.signal })
-      .then((value) => {
+      .then(async (value) => {
         if (!value) throw new Error(m(msg("This workbook has no visible sheets.")));
-        setPreview({ opened: { ...value, engine } });
+        let opened: Opened = { ...value, engine };
+        let error = resume?.error;
+        if (resume?.sheet === value.layout.info.activeSheet)
+          opened = { ...opened, target: resume.target };
+        else if (resume) {
+          const layout = await engine
+            .call("show", { sheet: resume.sheet }, { signal: controller.signal })
+            .catch(() => undefined);
+          if (controller.signal.aborted) return;
+          if (layout) opened = { ...opened, layout, target: resume.target };
+          else {
+            error = m(msg("This sheet could not be opened."));
+            // The new worker stopped too: reopen once more on its default sheet, which needs no switch.
+            if (engine.failed()) {
+              setRestart({ source, sheet: value.layout.info.activeSheet, error });
+              return;
+            }
+          }
+        }
+        if (controller.signal.aborted) return;
+        setPreview({ opened, error });
         onDetails(
           m(
             msg("{count, plural, one {{count} sheet} other {{count} sheets}}", {
@@ -89,13 +117,18 @@ export default function Spreadsheet(props: {
       picking.current?.abort();
       engine.close();
     };
-  }, [source, view, onDetails, onError]);
+  }, [source, view, onDetails, onError, resume]);
   const show = (sheet: number, target?: CellAddr) => {
     if (!preview) return;
     const { opened } = preview;
     picking.current?.abort();
     // The previous reply may have queued a state update that React has yet to commit.
     setPreview(preview);
+    // A stopped worker is being replaced: the latest selection, the shown sheet too, is where it reopens.
+    if (opened.engine.failed()) {
+      setRestart({ source, sheet, target });
+      return;
+    }
     if (sheet === opened.layout.info.activeSheet) return;
     const controller = new AbortController();
     picking.current = controller;
@@ -105,8 +138,11 @@ export default function Spreadsheet(props: {
         if (!controller.signal.aborted) setPreview({ opened: { ...opened, layout, target } });
       })
       .catch(() => {
-        if (!controller.signal.aborted)
-          setPreview({ opened, error: m(msg("This sheet could not be opened.")) });
+        if (controller.signal.aborted) return;
+        const error = m(msg("This sheet could not be opened."));
+        setPreview({ opened, error });
+        if (opened.engine.failed())
+          setRestart({ source, sheet: opened.layout.info.activeSheet, error });
       });
   };
   if (!preview) return <FileSurfaceLoading />;
@@ -232,6 +268,7 @@ function SpreadsheetGrid(props: {
     let reachX = 0;
     let reachY = 0;
     let readController: AbortController | undefined;
+    let revealController: AbortController | undefined;
     const range = () => coverMerges(normalizeRange(selection), layout.merges);
     const at = (cell: { row: number; col: number }) => {
       const merge = layout.merges.find((item) => contains(item, cell));
@@ -411,16 +448,20 @@ function SpreadsheetGrid(props: {
         .catch(() => undefined);
     };
     const select = (next: Selection) => {
+      // A newer selection replaces any jump still waiting for its cell position.
+      revealController?.abort();
       selection = next;
       read();
       schedule();
     };
     const reveal = () => {
       const cell = selection.focus;
+      const revealing = new AbortController();
+      revealController = revealing;
       void engine
-        .call("position", { sheet, cell }, { key: "position", signal: controller.signal })
+        .call("position", { sheet, cell }, { key: "position", signal: revealing.signal })
         .then((position) => {
-          if (!position || controller.signal.aborted) return;
+          if (!position || revealing.signal.aborted) return;
           const panes = painted?.frame.frozen ?? { width: 0, height: 0 };
           const place = (start: number, next: number, current: number, visible: number) =>
             start < current ? start : next > current + visible ? next - visible : current;
@@ -513,7 +554,7 @@ function SpreadsheetGrid(props: {
       root.setPointerCapture(event.pointerId);
       drag = true;
       header = found.x < 0 ? (found.y < 0 ? "all" : "row") : found.y < 0 ? "column" : undefined;
-      pressed = header ? undefined : found.cell;
+      pressed = header || event.shiftKey ? undefined : found.cell;
       if (found.x < 0 && found.y < 0)
         select({ anchor: { row: lastCell.row, col: lastCell.col }, focus: { row: 0, col: 0 } });
       else if (found.x < 0)
@@ -670,6 +711,7 @@ function SpreadsheetGrid(props: {
           selection.focus,
           settleMerges(selection, action.selection, layout.merges),
           layout.hidden,
+          layout.merges,
         ),
       );
       reveal();
@@ -706,6 +748,7 @@ function SpreadsheetGrid(props: {
     return () => {
       controller.abort();
       readController?.abort();
+      revealController?.abort();
       cancelAnimationFrame(raf);
       unobserve();
       window.removeEventListener("resize", schedule);

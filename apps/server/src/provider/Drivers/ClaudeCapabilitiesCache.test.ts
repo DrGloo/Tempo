@@ -14,7 +14,11 @@ const probeFor = (email: string): ClaudeCapabilitiesProbe => ({
   apiKeySource: undefined,
   apiProvider: "firstParty",
   slashCommands: [],
-  usage: { rate_limits_available: true, rate_limits: {} },
+  usage: {
+    rate_limits_available: false,
+    rate_limits: null,
+    subscription_type: null,
+  },
 });
 
 const signIn = (accountConfigPath: string, organizationUuid: string, accountUuid: string) =>

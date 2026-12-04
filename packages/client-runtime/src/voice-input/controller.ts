@@ -1,4 +1,4 @@
-import { errorDisplayMessage } from "../errors/translatable.ts";
+import { errorDisplayMessage, type MessageResolver } from "../errors/translatable.ts";
 import * as Schema from "effect/Schema";
 import { replaceTextRange } from "@drgloo/shared/composerTrigger";
 
@@ -8,7 +8,6 @@ import {
   type VoiceTranscriber,
 } from "./transcription.ts";
 import { mFallback, msg } from "gt-i18n";
-import type { MFunctionType } from "gt-i18n/types";
 
 const isVoiceTranscriptionError = Schema.is(VoiceTranscriptionError);
 
@@ -120,7 +119,7 @@ export type VoiceInputControllerDependencies = {
   ) => void;
   readonly onStateChange: (state: VoiceInputState) => void;
   /** Resolves error copy in the UI language; English when omitted. */
-  readonly resolve?: MFunctionType;
+  readonly resolve?: MessageResolver;
 };
 
 type TranscriptCommitResult =
@@ -132,7 +131,7 @@ type TranscriptCommitResult =
   | { readonly kind: "stale" }
   | { readonly kind: "empty" };
 
-const WORD_SPACELESS_LANGUAGES = new Set(["ja", "zh", "yue", "th", "lo", "km", "my"]);
+const WORD_SPACELESS_LANGUAGES = new Set(["ja", "zh", "cmn", "yue", "th", "lo", "km", "my"]);
 
 const isHighSurrogate = (code: number) => code >= 0xd800 && code <= 0xdbff;
 const isLowSurrogate = (code: number) => code >= 0xdc00 && code <= 0xdfff;
@@ -189,16 +188,20 @@ export function resolveTranscriptCommit(
   let insertion = replacement;
   if (isEmptySelection && !WORD_SPACELESS_LANGUAGES.has(language)) {
     const auto = language === "auto";
-    const left = text.slice(Math.max(0, start - 2), start);
+    let leftBase = start;
+    while (leftBase > 0 && /\p{M}/u.test(text[leftBase - 1]!)) leftBase -= 1;
+    const left = text.slice(Math.max(0, leftBase - 2), start);
     const right = text.slice(start, start + 2);
-    const leftEdge = auto ? /[A-Za-z0-9.!?,:;)\]}'"]$/ : /(?:\p{L}|\p{M}|\p{N}|[.!?,:;)\]}'"])$/u;
-    const rightEdge = auto ? /^[A-Za-z0-9([{'"]/ : /^[\p{L}\p{M}\p{N}([{'"]/u;
+    const leftEdge = auto
+      ? /(?:[\p{Script=Latin}0-9]\p{M}*|[.!?,:;)\]}'"])$/u
+      : /(?:\p{L}|\p{M}|\p{N}|[.!?,:;)\]}'"])$/u;
+    const rightEdge = auto ? /^[\p{Script=Latin}0-9([{'"]/u : /^[\p{L}\p{M}\p{N}([{'"]/u;
     const leftNeedsBoundary =
       (!auto || /^[\p{Script=Latin}\p{N}]/u.test(replacement)) &&
       leftEdge.test(left) &&
       (!right || /^\s/.test(right));
     const rightNeedsBoundary =
-      (!auto || /(?:\p{Script=Latin}|\p{N})$/u.test(replacement)) &&
+      (!auto || /[\p{Script=Latin}\p{N}]\p{M}*$/u.test(replacement)) &&
       rightEdge.test(right) &&
       (!left || /\s$/.test(left));
     insertion = `${leftNeedsBoundary ? " " : ""}${replacement}${rightNeedsBoundary ? " " : ""}`;
@@ -258,7 +261,7 @@ function errorCode(error: unknown): string | null {
   return typeof error.code === "string" ? error.code : null;
 }
 
-function preparationFailure(error: unknown, resolve: MFunctionType): VoiceInputFailure {
+function preparationFailure(error: unknown, resolve: MessageResolver): VoiceInputFailure {
   if (error instanceof Error && error.message === "voice-operation-busy") {
     return {
       message: resolve(msg("Voice transcription is still finishing. Try again shortly.")),
@@ -276,7 +279,7 @@ function preparationFailure(error: unknown, resolve: MFunctionType): VoiceInputF
     : { message: resolve(msg("Could not prepare voice transcription.")), code: "start-failed" };
 }
 
-function transcriptionFailure(error: unknown, resolve: MFunctionType): VoiceInputFailure {
+function transcriptionFailure(error: unknown, resolve: MessageResolver): VoiceInputFailure {
   if (error instanceof Error && error.message === "voice-operation-busy") {
     return {
       message: resolve(msg("Voice transcription is still finishing. Try again shortly.")),
@@ -318,7 +321,7 @@ export class VoiceInputController {
     this.dependencies = dependencies;
   }
 
-  private get resolve(): MFunctionType {
+  private get resolve(): MessageResolver {
     return this.dependencies.resolve ?? mFallback;
   }
 
@@ -521,10 +524,10 @@ export class VoiceInputController {
   }
 
   appMovedToBackground(): Promise<void> | void {
+    // A timer alert or app switch must not cost the user what they already said.
+    if (this.state.phase === "recording") return this.stop();
     return this.interruptRecording(
-      this.state.phase === "preparing"
-        ? this.text(msg("Voice input stopped when the app moved to the background."))
-        : undefined,
+      this.text(msg("Voice input stopped when the app moved to the background.")),
     );
   }
 

@@ -1,18 +1,48 @@
 import type {
+  OrchestrationV2ConversationMessage,
   OrchestrationV2ProjectedTurnItem,
   OrchestrationV2Subagent,
   OrchestrationV2ThreadProjection,
 } from "@drgloo/contracts";
 import { isOrchestrationV2TurnItemVisible } from "@drgloo/shared/orchestrationV2Timeline";
+import * as DateTime from "effect/DateTime";
+
+export type ThreadHistoryGapSeam = {
+  readonly seamItemId: string;
+  readonly ordinal: number;
+};
+
+/** The skipped rows strictly between `afterOrdinal` and the seam, loaded from the newest back. */
+export type ThreadHistoryGap = ThreadHistoryGapSeam & {
+  readonly afterOrdinal: number;
+  readonly cursor: string;
+};
 
 export type ThreadHistoryMeta = {
   readonly historyCursor: string | null;
+  readonly topSeam?: ThreadHistoryGapSeam;
   readonly hasMoreHistory: boolean;
   readonly loading: boolean;
   readonly error: string | null;
   readonly expanded: boolean;
   readonly latestLocalTurnOrdinal: number | null;
+  /** In timeline order. Only a thread of its own rows has any: their ordinals place a page. */
+  readonly gaps?: ReadonlyArray<ThreadHistoryGap>;
 };
+
+export function oldestHistorySeam(
+  items: ReadonlyArray<OrchestrationV2ProjectedTurnItem>,
+): ThreadHistoryGapSeam | undefined {
+  const first = items.find((row) => row.item.type !== "run_interrupt_request");
+  return first && { seamItemId: first.sourceItemId, ordinal: first.item.ordinal };
+}
+
+/** Whether `cursor` still loads rows the timeline lacks: its top, or one of its gaps. */
+export function holdsHistoryCursor(history: ThreadHistoryMeta, cursor: string): boolean {
+  return (
+    history.historyCursor === cursor || (history.gaps ?? []).some((gap) => gap.cursor === cursor)
+  );
+}
 
 export const EMPTY_THREAD_HISTORY_META: ThreadHistoryMeta = {
   historyCursor: null,
@@ -23,18 +53,11 @@ export const EMPTY_THREAD_HISTORY_META: ThreadHistoryMeta = {
   latestLocalTurnOrdinal: null,
 };
 
-export function isActiveHistoryRequestCursor(
-  requestCursor: string,
-  history: { readonly historyCursor: string | null },
-): boolean {
-  return history.historyCursor === requestCursor;
-}
-
 export function clearActiveHistoryLoading(
   requestCursor: string,
   history: ThreadHistoryMeta,
 ): ThreadHistoryMeta {
-  if (!isActiveHistoryRequestCursor(requestCursor, history) || !history.loading) {
+  if (!holdsHistoryCursor(history, requestCursor) || !history.loading) {
     return history;
   }
   return { ...history, loading: false };
@@ -48,6 +71,24 @@ function renumberVisible(
   rows: ReadonlyArray<OrchestrationV2ProjectedTurnItem>,
 ): OrchestrationV2ProjectedTurnItem[] {
   return rows.map((row, position) => (row.position === position ? row : { ...row, position }));
+}
+
+// A page that can land between rows the timeline holds goes where its ordinals say.
+function placeByOrdinal(
+  current: ReadonlyArray<OrchestrationV2ProjectedTurnItem>,
+  page: ReadonlyArray<OrchestrationV2ProjectedTurnItem>,
+): OrchestrationV2ProjectedTurnItem[] {
+  const held = new Set(current.map(projectedItemKey));
+  const fresh = page.filter((row) => !held.has(projectedItemKey(row)));
+  const merged: OrchestrationV2ProjectedTurnItem[] = [];
+  let next = 0;
+  for (const row of current) {
+    while (next < fresh.length && fresh[next]!.item.ordinal < row.item.ordinal)
+      merged.push(fresh[next++]!);
+    merged.push(row);
+  }
+  merged.push(...fresh.slice(next));
+  return merged;
 }
 
 // A page is a contiguous history range, so current rows before its first
@@ -87,6 +128,8 @@ export function mergeOlderHistoryIntoProjection(
   projection: OrchestrationV2ThreadProjection,
   olderItems: ReadonlyArray<OrchestrationV2ProjectedTurnItem>,
   work?: { readonly anchorId: string; readonly nextCursor: string | null },
+  /** The page may sit between rows already held, as one beside a gap does. */
+  detached = false,
 ): OrchestrationV2ThreadProjection {
   if (olderItems.length === 0 && work === undefined) {
     return projection;
@@ -188,7 +231,9 @@ export function mergeOlderHistoryIntoProjection(
     ];
     if (anchor.visibility === "local") turnItemById.set(String(updated.item.id), updated.item);
   } else {
-    visible = interleavePage(projection.visibleTurnItems, page, pageKeys);
+    visible = detached
+      ? placeByOrdinal(projection.visibleTurnItems, page)
+      : interleavePage(projection.visibleTurnItems, page, pageKeys);
   }
   if (
     visible.length === projection.visibleTurnItems.length &&
@@ -213,21 +258,202 @@ export function mergeOlderSubagentsIntoProjection(
   return { ...projection, subagents: [...added, ...projection.subagents] };
 }
 
+/** Adds deferred/older messages in turn-item ordinal order; a record already held stays. */
+export function mergeOlderMessagesIntoProjection(
+  projection: OrchestrationV2ThreadProjection,
+  olderMessages: ReadonlyArray<OrchestrationV2ConversationMessage> | undefined,
+): OrchestrationV2ThreadProjection {
+  if (olderMessages === undefined || olderMessages.length === 0) return projection;
+  const rolledBackRuns = new Set(
+    projection.runs.filter((run) => run.status === "rolled_back").map((run) => run.id),
+  );
+  const held = new Set(projection.messages.map((message) => message.id));
+  const added: OrchestrationV2ConversationMessage[] = [];
+  for (const message of olderMessages) {
+    if (held.has(message.id)) continue;
+    if (message.runId !== null && rolledBackRuns.has(message.runId)) continue;
+    held.add(message.id);
+    added.push(message);
+  }
+  if (added.length === 0) return projection;
+  const ordinalByMessageId = new Map<string, number>();
+  for (const row of projection.visibleTurnItems) {
+    if (
+      (row.item.type === "user_message" || row.item.type === "assistant_message") &&
+      !ordinalByMessageId.has(row.item.messageId)
+    ) {
+      ordinalByMessageId.set(row.item.messageId, row.item.ordinal);
+    }
+  }
+  const withoutOrdinal: OrchestrationV2ConversationMessage[] = [];
+  const withOrdinal: Array<{
+    readonly message: OrchestrationV2ConversationMessage;
+    readonly ordinal: number;
+  }> = [];
+  for (const message of added) {
+    const ordinal = ordinalByMessageId.get(message.id);
+    if (ordinal === undefined) withoutOrdinal.push(message);
+    else withOrdinal.push({ message, ordinal });
+  }
+  withOrdinal.sort((left, right) => {
+    if (left.ordinal !== right.ordinal) return left.ordinal - right.ordinal;
+    const createdDelta =
+      DateTime.toEpochMillis(left.message.createdAt) -
+      DateTime.toEpochMillis(right.message.createdAt);
+    if (createdDelta !== 0) return createdDelta;
+    return left.message.id < right.message.id ? -1 : left.message.id > right.message.id ? 1 : 0;
+  });
+  const merged: OrchestrationV2ConversationMessage[] = [...withoutOrdinal];
+  let next = 0;
+  for (const existing of projection.messages) {
+    const existingOrdinal = ordinalByMessageId.get(existing.id);
+    if (existingOrdinal !== undefined) {
+      while (next < withOrdinal.length && withOrdinal[next]!.ordinal < existingOrdinal) {
+        merged.push(withOrdinal[next++]!.message);
+      }
+    }
+    merged.push(existing);
+  }
+  while (next < withOrdinal.length) {
+    merged.push(withOrdinal[next++]!.message);
+  }
+  return { ...projection, messages: merged };
+}
+
 export function applyHistoryPageMeta(
   current: ThreadHistoryMeta,
   page: {
+    readonly items: ReadonlyArray<OrchestrationV2ProjectedTurnItem>;
     readonly nextCursor: string | null;
     readonly hasMoreHistory: boolean;
   },
 ): ThreadHistoryMeta {
+  const topSeam =
+    page.nextCursor === null ? undefined : (oldestHistorySeam(page.items) ?? current.topSeam);
   return {
     historyCursor: page.nextCursor,
+    ...(topSeam === undefined ? {} : { topSeam }),
     hasMoreHistory: page.hasMoreHistory,
     loading: false,
     error: null,
     expanded: true,
     latestLocalTurnOrdinal: current.latestLocalTurnOrdinal,
+    ...(current.gaps === undefined ? {} : { gaps: current.gaps }),
   };
+}
+
+/**
+ * History meta after a page placed by ordinal; `visible` is the timeline before it. The
+ * top of the history and each gap are unloaded stretches. One the page lands in keeps what
+ * the page left of it: rows above behind the page's cursor, rows below behind its own.
+ */
+export function applyHistoryRangeMeta(
+  current: ThreadHistoryMeta,
+  visible: ReadonlyArray<OrchestrationV2ProjectedTurnItem>,
+  page: {
+    readonly items: ReadonlyArray<OrchestrationV2ProjectedTurnItem>;
+    readonly nextCursor: string | null;
+    readonly hasMoreHistory: boolean;
+    readonly detached?: true | undefined;
+  },
+  requestCursor: string,
+): ThreadHistoryMeta {
+  // A page carries the stop requests its results need from outside its range. They are
+  // rows to show, and say nothing of where the page starts.
+  const range = page.items.filter((row) => row.item.type !== "run_interrupt_request");
+  const reachesStart = !page.hasMoreHistory || page.nextCursor === null;
+  let historyCursor = current.historyCursor;
+  let topSeam = current.topSeam;
+  let hasMoreHistory = current.hasMoreHistory;
+  const gaps: ThreadHistoryGap[] = [];
+  const first = topSeam ?? oldestHistorySeam(visible);
+  const stretches = [
+    ...(current.hasMoreHistory && current.historyCursor !== null && first !== undefined
+      ? [
+          {
+            top: true,
+            cursor: current.historyCursor,
+            ...first,
+            afterOrdinal: -1,
+          },
+        ]
+      : []),
+    ...(current.gaps ?? []).map((gap) => ({ ...gap, top: false })),
+  ];
+  for (const { top, cursor, seamItemId, ordinal, afterOrdinal } of stretches) {
+    const inside = (row: OrchestrationV2ProjectedTurnItem) =>
+      row.item.ordinal > afterOrdinal && row.item.ordinal < ordinal;
+    const firstCovered = range.find(inside);
+    const lastCovered = range.findLast(inside);
+    const requested = cursor === requestCursor && page.detached !== true;
+    const coversStart = reachesStart || range.some((row) => row.item.ordinal <= afterOrdinal);
+    const coversEnd = requested || range.some((row) => row.item.ordinal >= ordinal);
+
+    if (top) {
+      if (reachesStart || requested || firstCovered !== undefined) {
+        historyCursor = reachesStart ? null : page.nextCursor;
+        hasMoreHistory = !reachesStart;
+        if (reachesStart) topSeam = undefined;
+        else if (firstCovered !== undefined) {
+          topSeam = { seamItemId: firstCovered.sourceItemId, ordinal: firstCovered.item.ordinal };
+        }
+      }
+    } else if (firstCovered !== undefined) {
+      if (!coversStart && page.nextCursor !== null) {
+        gaps.push({
+          cursor: page.nextCursor,
+          seamItemId: firstCovered.sourceItemId,
+          ordinal: firstCovered.item.ordinal,
+          afterOrdinal,
+        });
+      }
+    } else if (!coversStart || !coversEnd) {
+      // An older positional cursor can land above its seam after new activity.
+      gaps.push({
+        cursor: requested ? (page.nextCursor ?? cursor) : cursor,
+        seamItemId,
+        ordinal,
+        afterOrdinal,
+      });
+    }
+    if (!coversEnd && lastCovered !== undefined) {
+      gaps.push({
+        cursor,
+        seamItemId,
+        ordinal,
+        afterOrdinal: lastCovered.item.ordinal,
+      });
+    }
+  }
+  return {
+    historyCursor,
+    ...(topSeam === undefined ? {} : { topSeam }),
+    hasMoreHistory,
+    loading: false,
+    error: null,
+    expanded: true,
+    latestLocalTurnOrdinal: current.latestLocalTurnOrdinal,
+    ...(gaps.length === 0 ? {} : { gaps }),
+  };
+}
+
+/** A folded row can cover multiple seams. A seam past the last rendered item goes in the footer. */
+export function historyGapSeamsByRow<Row extends { readonly id: string }>(
+  seams: ReadonlyArray<ThreadHistoryGapSeam> | undefined,
+  rows: ReadonlyArray<Row>,
+  endOrdinal: (row: Row) => number | undefined,
+): ReadonlyMap<string | null, ReadonlyArray<string>> {
+  const byRow = new Map<string | null, string[]>();
+  if (!seams?.length) return byRow;
+  const ordinals = rows.map(endOrdinal);
+  for (const seam of seams) {
+    const index = ordinals.findIndex((ordinal) => ordinal !== undefined && ordinal >= seam.ordinal);
+    const key = rows[index]?.id ?? null;
+    const existing = byRow.get(key);
+    if (existing) existing.push(seam.seamItemId);
+    else byRow.set(key, [seam.seamItemId]);
+  }
+  return byRow;
 }
 
 export function shouldShowLoadEarlierControl(history: ThreadHistoryMeta): boolean {

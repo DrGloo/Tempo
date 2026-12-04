@@ -76,6 +76,13 @@ export function isMacPlatform(platform: string): boolean {
   return /mac|iphone|ipad|ipod/i.test(platform);
 }
 
+// AltGr types text unless the result is a plain letter or digit, which a shortcut may use.
+export function isAltGraphText(
+  event: Pick<ShortcutEventLike, "key" | "getModifierState">,
+): boolean {
+  return event.getModifierState?.("AltGraph") === true && !/^[a-z0-9]$/i.test(event.key);
+}
+
 export function normalizeEventKey(key: string): string {
   const normalized = key.toLowerCase();
   if (normalized === "esc") return "escape";
@@ -105,9 +112,11 @@ export function shortcutKeyFromEvent(
 export function resolveEventKeys(
   event: ShortcutEventLike,
   keyboardLayoutMap?: ShortcutKeyboardLayoutMap,
+  allowDottedIFallback = false,
 ): Set<string> {
   const layoutKey = normalizeEventKey(event.key);
   const keys = new Set([layoutKey]);
+  if (allowDottedIFallback && layoutKey === "i\u0307") keys.add("i");
   const letterCode = event.code?.match(/^Key([A-Z])$/)?.[1];
   const shortcutKey = shortcutKeyFromEvent(event, keyboardLayoutMap);
   if (letterCode && !/^[a-z]$/.test(shortcutKey)) {
@@ -140,16 +149,13 @@ export function matchesKeybindingShortcut(
   shortcut: KeybindingShortcut,
   platform: string,
   keyboardLayoutMap?: ShortcutKeyboardLayoutMap,
+  allowDottedIFallback = true,
 ): boolean {
-  if (
-    !isMacPlatform(platform) &&
-    event.getModifierState?.("AltGraph") &&
-    !/^[a-z0-9]$/i.test(event.key)
-  )
-    return false;
+  if (!isMacPlatform(platform) && isAltGraphText(event)) return false;
   if (!matchesKeybindingShortcutModifiers(event, shortcut, platform)) return false;
   return resolveEventKeys(
     event,
     isMacPlatform(platform) && event.altKey ? keyboardLayoutMap : undefined,
+    allowDottedIFallback,
   ).has(shortcut.key);
 }

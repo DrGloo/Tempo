@@ -44,7 +44,7 @@ import { deletedProjectOverridePatch } from "../provider/ProjectSettingsOverride
 import { makeIsManagedWorktreePath } from "../worktreesDirectory.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ProjectEnrichmentService from "./ProjectEnrichmentService.ts";
-import { makeIsWorktreeContainer } from "./worktreeContainer.ts";
+import { makeIsWorktreeContainer, makeLinkedWorktreeMain } from "./worktreeContainer.ts";
 import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
 import {
   discoverFolders,
@@ -60,6 +60,7 @@ export interface ProjectCreateInput extends ProjectCreatePayload {
 }
 
 export interface ProjectUpdateInput extends ProjectUpdatePayload {
+  readonly expectedMissingWorkspaceRoot?: string;
   readonly commandId: CommandId;
   readonly projectId: ProjectId;
   /** Added to, and removed by path from, the list the project has when the update commits. */
@@ -164,6 +165,10 @@ export class ProjectService extends Context.Service<
       workspaceRoot: string,
       options?: { readonly includeDeleted?: boolean },
     ) => Effect.Effect<Option.Option<Project>, ProjectOperationError>;
+    /** The active project holding the main worktree when `workspaceRoot` is a linked worktree. */
+    readonly linkedWorktreeOwner: (
+      workspaceRoot: string,
+    ) => Effect.Effect<Option.Option<Project>, ProjectOperationError>;
     /**
      * Where to scan `cwd`'s workspace inventory. A thread's removed managed worktree scans its
      * project, which turn start recreates the worktree from; anything else, or a failure, is `cwd`.
@@ -206,6 +211,9 @@ export const make = Effect.gen(function* () {
   const path = yield* Path.Path;
   const isManagedWorktreePath = yield* makeIsManagedWorktreePath;
   const isWorktreeContainer = yield* makeIsWorktreeContainer.pipe(
+    Effect.provide(ProcessRunner.layer),
+  );
+  const linkedWorktreeMain = yield* makeLinkedWorktreeMain.pipe(
     Effect.provide(ProcessRunner.layer),
   );
   const scope = yield* Effect.scope;
@@ -325,39 +333,46 @@ export const make = Effect.gen(function* () {
       Effect.provideService(Path.Path, path),
     );
 
-  const normalizeTrackedFolders = (
+  const normalizeTrackedFolders = Effect.fn("ProjectService.normalizeTrackedFolders")(function* (
     projectId: ProjectId,
     workspaceRoot: string,
     folders: ReadonlyArray<ProjectTrackedFolder>,
     known: ReadonlyArray<ProjectTrackedFolder> = [],
-  ) => {
+  ) {
     const invalid = (detail: string) => Effect.fail(new ProjectInvalidError({ projectId, detail }));
+    const realPath = (target: string) =>
+      fileSystem.realPath(target).pipe(Effect.orElseSucceed(() => target));
+    // Compared by what a symlink points at, so an alias cannot pass for another folder.
+    const realRoot = yield* realPath(workspaceRoot);
     const normalized: Array<ProjectTrackedFolder> = [];
+    const seen = new Set<string>();
     // The server finds the repositories inside the project folder itself; callers add the rest.
     for (const folder of folders.filter((entry) => entry.discovered !== true)) {
       if (!path.isAbsolute(folder.path)) {
-        return invalid(`Tracked folder '${folder.path}' must be an absolute path.`);
+        return yield* invalid(`Tracked folder '${folder.path}' must be an absolute path.`);
       }
       const folderPath = path.resolve(folder.path);
-      if (isWithinRoot(path, workspaceRoot, folderPath)) {
-        return invalid(
-          folderPath === workspaceRoot
+      const real = yield* realPath(folderPath);
+      if (isWithinRoot(path, workspaceRoot, folderPath) || isWithinRoot(path, realRoot, real)) {
+        return yield* invalid(
+          folderPath === workspaceRoot || real === realRoot
             ? "The project's own folder is always part of it; track other folders."
             : `Tracked folder '${folderPath}' contains the project's own folder.`,
         );
       }
-      if (normalized.some((existing) => existing.path === folderPath)) {
-        return invalid(`Tracked folder '${folderPath}' is listed twice.`);
+      if (seen.has(real)) {
+        return yield* invalid(`Tracked folder '${folderPath}' is listed twice.`);
       }
+      seen.add(real);
       normalized.push({ path: folderPath, name: folder.name });
     }
     if (normalized.length > PROJECT_TRACKED_FOLDERS_MAX) {
-      return invalid(
+      return yield* invalid(
         `A project tracks at most ${PROJECT_TRACKED_FOLDERS_MAX} added folders; ${normalized.length} were given.`,
       );
     }
     // Only a folder being added has to be there: one already tracked may have gone missing since.
-    return Effect.forEach(
+    return yield* Effect.forEach(
       normalized.filter((folder) => !known.some((existing) => existing.path === folder.path)),
       (folder) =>
         fileSystem.stat(folder.path).pipe(
@@ -369,7 +384,7 @@ export const make = Effect.gen(function* () {
         ),
       { discard: true },
     ).pipe(Effect.andThen(withDiscovered(workspaceRoot, normalized)));
-  };
+  });
 
   // Git for Windows can't trust an index written inside the distro and rereads every file across the
   // share, so git status can hit its timeout. Checked before normalizing, which already stats the share.
@@ -538,6 +553,13 @@ export const make = Effect.gen(function* () {
     return Option.isNone(row) ? Option.none() : Option.some(yield* hydrate(row.value));
   });
 
+  const linkedWorktreeOwner: ProjectService["Service"]["linkedWorktreeOwner"] = Effect.fn(
+    "ProjectService.linkedWorktreeOwner",
+  )(function* (workspaceRoot) {
+    const main = yield* linkedWorktreeMain(workspaceRoot);
+    return main === undefined ? Option.none() : yield* getByWorkspaceRoot(main);
+  });
+
   // Once project settings are folded, project defaults resolve from Settings only, where the app's editor saves them.
   const saveProjectSettings = (
     projectId: ProjectId,
@@ -604,11 +626,17 @@ export const make = Effect.gen(function* () {
           projectId: input.projectId,
           title: input.title,
           workspaceRoot,
+          ...(input.defaultModelSelection === undefined
+            ? {}
+            : { defaultModelSelection: input.defaultModelSelection }),
           ...(input.scripts === undefined ? {} : { scripts: input.scripts }),
           trackedFolders,
         },
         undefined,
-        saveProjectSettings(input.projectId, { scripts: input.scripts }),
+        saveProjectSettings(input.projectId, {
+          scripts: input.scripts,
+          defaultModelSelection: input.defaultModelSelection,
+        }),
       );
       yield* projectEnrichment.invalidate([workspaceRoot]);
       return yield* readCommitted(input.projectId);
@@ -660,6 +688,29 @@ export const make = Effect.gen(function* () {
         command,
         Effect.fnUntraced(function* (current) {
           if (current === undefined || current.deletedAt !== null) return command;
+          if (input.expectedMissingWorkspaceRoot !== undefined) {
+            const root = yield* fileSystem.stat(current.workspaceRoot).pipe(
+              Effect.map((stat) => (stat.type === "Directory" ? "present" : "missing")),
+              Effect.catch((error) =>
+                Effect.succeed(error.reason._tag === "NotFound" ? "missing" : "unreadable"),
+              ),
+            );
+            if (root === "unreadable") {
+              return yield* new ProjectInvalidError({
+                projectId: input.projectId,
+                detail: `Could not check the project directory: ${current.workspaceRoot}`,
+              });
+            }
+            if (
+              current.workspaceRoot !== input.expectedMissingWorkspaceRoot ||
+              root === "present"
+            ) {
+              return yield* new ProjectInvalidError({
+                projectId: input.projectId,
+                detail: "The project directory is available. Reopen the thread and try again.",
+              });
+            }
+          }
           const root = command.workspaceRoot ?? current.workspaceRoot;
           // Moving the project's folder re-checks the folders it keeps tracking.
           const untracked = new Set(
@@ -911,6 +962,7 @@ export const make = Effect.gen(function* () {
     delete: deleteProject,
     getById,
     getByWorkspaceRoot,
+    linkedWorktreeOwner,
     workspaceScanDirectory,
     snapshot,
     listPage,

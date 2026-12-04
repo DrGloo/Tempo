@@ -3,6 +3,8 @@ import type {
   ServerProviderUsageLimits,
   ServerProviderUsageWindow,
 } from "@drgloo/contracts";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
 
 const WINDOW_KIND_ORDER: Record<ServerProviderUsageWindow["kind"], number> = {
   session: 0,
@@ -53,12 +55,17 @@ export function applyUsageLimitsUpdate(input: {
   readonly checkedAt: string;
 }): ServerProviderUsageLimits | undefined {
   const { previous, update } = input;
-  if (update.windows.length === 0 || previous?.unavailable?.reason === "unsupported") {
+  // Every block re-stamps checkedAt so a probe in flight cannot grant over it; providers send each block once.
+  const revokesCredits = update.continuesOnCredits === false && previous !== undefined;
+  if (
+    (update.windows.length === 0 && !revokesCredits) ||
+    previous?.unavailable?.reason === "unsupported"
+  ) {
     return previous;
   }
   const merged = new Map(previous?.windows.map((window) => [window.id, window] as const));
   // Codex repeats unchanged limits on token ticks; avoid allocating snapshots for no-ops.
-  let changed = false;
+  let changed = revokesCredits;
   for (const window of update.windows) {
     const existing = merged.get(window.id);
     const next: ServerProviderUsageWindow = {
@@ -88,6 +95,11 @@ export function applyUsageLimitsUpdate(input: {
       ? { credentialFingerprint: previous.credentialFingerprint }
       : {}),
     ...(previous?.zeroSpendCap ? { zeroSpendCap: true } : {}),
+    ...(revokesCredits
+      ? { continuesOnCredits: false }
+      : previous?.continuesOnCredits !== undefined
+        ? { continuesOnCredits: previous.continuesOnCredits }
+        : {}),
     ...(unavailable !== undefined ? { unavailable } : {}),
   };
 }
@@ -124,11 +136,31 @@ export function resolveUsageLimitsAfterProbe(input: {
   if (
     published &&
     probed &&
-    !published.unavailable &&
     !probed.unavailable &&
     Date.parse(published.checkedAt) > Date.parse(probed.checkedAt)
   ) {
-    return { ...probed, checkedAt: published.checkedAt, windows: published.windows };
+    // A block reported after this probe read the account outranks the probe's grant.
+    const revoked = published.continuesOnCredits === false && probed.continuesOnCredits === true;
+    if (published.unavailable) return revoked ? { ...probed, continuesOnCredits: false } : probed;
+    return {
+      ...probed,
+      checkedAt: published.checkedAt,
+      windows: published.windows,
+      ...(revoked ? { continuesOnCredits: false } : {}),
+    };
   }
   return probed;
 }
+
+/** What a provider reports when its limits need the user's usage access first. */
+const needsUsageAccessLimits: Effect.Effect<ServerProviderUsageLimits> = Effect.map(
+  DateTime.now,
+  (now) => ({ checkedAt: DateTime.formatIso(now), windows: [], needsUsageAccess: true }),
+);
+
+/** Runs a limits read that opens the provider's own sign-in files only once the user allows usage access. */
+export const withUsageAccess = <E, R>(
+  usageAccess: Effect.Effect<boolean>,
+  read: Effect.Effect<ServerProviderUsageLimits, E, R>,
+): Effect.Effect<ServerProviderUsageLimits, E, R> =>
+  Effect.flatMap(usageAccess, (allowed) => (allowed ? read : needsUsageAccessLimits));

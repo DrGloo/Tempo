@@ -1,9 +1,4 @@
-import {
-  MAX_BACKGROUND_DIM,
-  MIN_BACKGROUND_DIM,
-  type EnvironmentId,
-  type ServerConfig,
-} from "@drgloo/contracts";
+import { MAX_BACKGROUND_DIM, MIN_BACKGROUND_DIM } from "@drgloo/contracts";
 import { themeBackgroundLoopMetaById } from "@drgloo/theme-background-loops";
 
 export const DEFAULT_WALLPAPER_ANIMATE = false;
@@ -22,24 +17,7 @@ export type WallpaperGallerySource = {
   readonly id: string;
 };
 
-/** Explicitly hides any synced environment background on this device. */
-export type WallpaperNoneSource = {
-  readonly kind: "none";
-};
-
-export type WallpaperEnvironmentSource = {
-  readonly kind: "environment";
-  readonly environmentId: EnvironmentId;
-  readonly themeId: string;
-  readonly revision: string;
-};
-
-export type WallpaperSource = WallpaperFileSource | WallpaperGallerySource | WallpaperNoneSource;
-
-export type EffectiveWallpaperSource =
-  | WallpaperFileSource
-  | WallpaperGallerySource
-  | WallpaperEnvironmentSource;
+export type WallpaperSource = WallpaperFileSource | WallpaperGallerySource;
 
 export type WallpaperMediaKind = "image" | "video";
 
@@ -66,9 +44,6 @@ export function normalizeWallpaperSource(value: unknown): WallpaperSource | null
   if (value === null || value === undefined) return null;
   if (typeof value !== "object" || Array.isArray(value)) return null;
   const record = value as Record<string, unknown>;
-  if (record.kind === "none") {
-    return { kind: "none" };
-  }
   if (
     record.kind === "gallery" &&
     typeof record.id === "string" &&
@@ -102,36 +77,7 @@ export function resolveWallpaperPreferences(
   };
 }
 
-export function resolveSyncedEnvironmentWallpaper(
-  configs: ReadonlyMap<EnvironmentId, Pick<ServerConfig, "settings" | "environmentThemes">>,
-): WallpaperEnvironmentSource | null {
-  for (const [environmentId, config] of configs) {
-    const defaultTheme = config.settings?.defaultTheme ?? "";
-    if (defaultTheme.length === 0) continue;
-    const theme = config.environmentThemes?.find((entry) => entry.id === defaultTheme);
-    if (theme?.background === undefined) continue;
-    return {
-      kind: "environment",
-      environmentId,
-      themeId: theme.id,
-      revision: theme.background,
-    };
-  }
-  return null;
-}
-
-export function resolveEffectiveWallpaper(
-  stored: WallpaperSource | null,
-  synced: WallpaperEnvironmentSource | null,
-): EffectiveWallpaperSource | null {
-  if (stored === null) return synced;
-  if (stored.kind === "none") return null;
-  return stored;
-}
-
-export function wallpaperMediaKind(
-  source: WallpaperFileSource | WallpaperGallerySource,
-): WallpaperMediaKind {
+export function wallpaperMediaKind(source: WallpaperSource): WallpaperMediaKind {
   if (source.kind === "gallery") return "video";
   return source.mimeType.startsWith("video/") ? "video" : "image";
 }

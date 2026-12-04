@@ -15,6 +15,7 @@ import { ThreadCommandOutput, useCommandOutputStreaming } from "./thread-command
 import {
   getQuestionAnswerPreview,
   hasQuestionAnswer,
+  userInputRequestQuestions,
 } from "@drgloo/client-runtime/work-log/user-input";
 import * as Haptics from "expo-haptics";
 import { T, useGT, useMessages } from "gt-react-native";
@@ -76,6 +77,7 @@ import { cn } from "../../lib/cn";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import { THREAD_WORK_ROW_MIN_HEIGHT, type deriveThreadWorkLogSizing } from "../../lib/layout";
 import {
+  formatItemCopyText,
   formatItemFullDetail,
   type ThreadFeedActivity,
   workEntryRowLabel,
@@ -536,6 +538,7 @@ export function ThreadWorkLog(props: ThreadWorkLogProps) {
       <WorkLogBlock continues={props.continuesWorkLog}>
         <ThreadReasoningGroup
           activities={props.activities}
+          environmentId={props.environmentId}
           edgeFadeColor={props.edgeFadeColor}
           renderReasoning={props.renderReasoning}
         />
@@ -562,8 +565,44 @@ export function ThreadWorkLog(props: ThreadWorkLogProps) {
   );
 }
 
+function ThreadReasoningGroupEntry(props: {
+  readonly row: ThreadFeedActivity;
+  readonly environmentId: EnvironmentId;
+  readonly renderReasoning: (text: string) => ReactNode;
+}) {
+  const gt = useGT();
+  const fetchedDetail = useTurnItemDetail(
+    props.row.fetchesDetail
+      ? { environmentId: props.environmentId, row: props.row.projectedItem }
+      : null,
+  );
+  const fetchedItem = fetchedDetail.data?.item;
+  const fetchedReasoning = fetchedItem?.type === "reasoning" ? fetchedItem : null;
+  const text =
+    fetchedReasoning !== null ? fetchedReasoning.text : (props.row.workEntry.detail ?? "");
+  const status =
+    !props.row.fetchesDetail || fetchedReasoning !== null
+      ? null
+      : fetchedDetail.error
+        ? gt("Couldn't load output: {error}", { error: fetchedDetail.error })
+        : fetchedDetail.data
+          ? gt("Output is no longer available.")
+          : gt("Loading output…");
+  return (
+    <View>
+      {text ? props.renderReasoning(text) : null}
+      {status ? (
+        <Text className="mt-1 font-mono text-2xs leading-normal text-foreground-muted">
+          {status}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
 function ThreadReasoningGroup(props: {
   readonly activities: ReadonlyArray<ThreadFeedActivity>;
+  readonly environmentId: EnvironmentId;
   readonly edgeFadeColor: string;
   readonly renderReasoning: (text: string) => ReactNode;
 }) {
@@ -597,7 +636,12 @@ function ThreadReasoningGroup(props: {
         }}
       >
         {props.activities.map((row) => (
-          <View key={row.id}>{props.renderReasoning(row.workEntry.detail ?? "")}</View>
+          <ThreadReasoningGroupEntry
+            key={row.id}
+            row={row}
+            environmentId={props.environmentId}
+            renderReasoning={props.renderReasoning}
+          />
         ))}
       </Animated.ScrollView>
       <Animated.View
@@ -1044,6 +1088,20 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
   const canExpand = row.canExpand && notifiedSubagentThreadId === undefined && !opensMcpSignIn;
   const reasoning = row.projectedItem.item.type === "reasoning" ? row.projectedItem.item : null;
   const fetchedItem = fetchedDetail.data?.item ?? null;
+  const fetchedReasoning = fetchedItem?.type === "reasoning" ? fetchedItem : null;
+  const reasoningText = reasoning
+    ? fetchedReasoning !== null
+      ? fetchedReasoning.text
+      : reasoning.text
+    : null;
+  const reasoningStatus =
+    !expanded || reasoning === null || !row.fetchesDetail || fetchedReasoning !== null
+      ? null
+      : fetchedDetail.error
+        ? gt("Couldn't load output: {error}", { error: fetchedDetail.error })
+        : fetchedDetail.data
+          ? gt("Output is no longer available.")
+          : gt("Loading output…");
   const isRead = toolGroupAction(row.workEntry) === "read";
   const shownItem = fetchedItem ?? row.projectedItem.item;
   const call =
@@ -1069,13 +1127,17 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
   const outputImages = expanded && fetchedItem ? turnItemOutputImages(fetchedItem) : [];
   const viewedImagePath = workEntryViewedImagePath(row.workEntry);
   const fetchedOutput =
-    !expanded || streamsOutput
+    !expanded || streamsOutput || reasoning !== null
       ? null
       : shownItem.type === "file_search" || shownItem.type === "web_search"
         ? turnItemOutputText(shownItem)
         : fetchedItem
           ? (turnItemOutputText(fetchedItem) ??
-            (outputImages.length > 0 || viewedImagePath ? null : gt("No output.")))
+            (fetchedItem.type === "notification"
+              ? fetchedItem.summary
+              : fullDetail || outputImages.length > 0 || viewedImagePath
+                ? null
+                : gt("No output.")))
           : fetchedDetail.error
             ? gt("Couldn't load output: {error}", { error: fetchedDetail.error })
             : row.fetchesDetail
@@ -1092,7 +1154,10 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
   const toolPresentation = resolveWorkEntryToolPresentation(row.workEntry, undefined, messages);
   const previewText = row.groupStandIn?.label ?? workEntryRowLabel(row.workEntry, false, messages);
   const answerPreview = row.workEntry.questionAnswer
-    ? getQuestionAnswerPreview(row.workEntry.questionAnswer)
+    ? getQuestionAnswerPreview(
+        row.workEntry.questionAnswer,
+        userInputRequestQuestions(row.projectedItem.item),
+      )
     : null;
   const accessiblePreview = [previewText, answerPreview].filter(Boolean).join(": ");
   const displayText =
@@ -1159,7 +1224,14 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
             props.onToggleRow(row.id, props.anchorKey, row.groupStandIn?.groupId);
           }
         }}
-        onLongPress={() => props.onCopyRow(row.id, row.getCopyText())}
+        onLongPress={() =>
+          props.onCopyRow(
+            row.id,
+            fetchedItem
+              ? formatItemCopyText(row.projectedItem, fetchedItem, messages, { isRead })
+              : row.getCopyText(),
+          )
+        }
       >
         {row.live && !expanded ? (
           <ShimmeringWorkContent
@@ -1291,6 +1363,7 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
             <QuestionAnswerHistory
               environmentId={props.environmentId}
               answer={row.workEntry.questionAnswer}
+              questions={userInputRequestQuestions(row.projectedItem.item)}
             />
           ) : null}
           {viewedImagePath ? (
@@ -1323,8 +1396,15 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
             className="max-h-60"
             contentContainerStyle={{ paddingRight: 8 }}
           >
-            {reasoning ? (
-              props.renderReasoning(reasoning.text)
+            {reasoningText !== null ? (
+              <>
+                {reasoningText ? props.renderReasoning(reasoningText) : null}
+                {reasoningStatus ? (
+                  <Text className="mt-1 font-mono text-2xs leading-normal text-foreground-muted">
+                    {reasoningStatus}
+                  </Text>
+                ) : null}
+              </>
             ) : call ? (
               [
                 call.command ? (
@@ -1334,7 +1414,8 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
                     theme={props.themeAppearance}
                   />
                 ) : null,
-                ...(call.args ?? []).map(([key, value]) => {
+                ...(call.args ?? []).map((entry) => {
+                  const { key, text: value } = entry;
                   const language =
                     key === "html"
                       ? "html"
@@ -1720,4 +1801,5 @@ function toolGroupSummarySymbolName(kind: ToolGroupSummaryKind): AppSymbolName {
     case "mixed":
       return { ios: "hammer", android: "construction" };
   }
+  return { ios: "hammer", android: "construction" };
 }

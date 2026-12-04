@@ -3,16 +3,67 @@ import type {
   OrchestrationV2FileSearchResult,
   OrchestrationV2TurnItem,
 } from "@drgloo/contracts";
+import { EnvironmentId, ThreadId } from "@drgloo/contracts";
 import { commandItemOutput } from "@drgloo/shared/commandOutput";
 import { MCP_APP_OUTPUT_KEY } from "@drgloo/shared/mcpApp";
 import {
+  isJavaScriptReplTool,
+  truncatedCommandNotificationPrefix,
+} from "@drgloo/shared/toolActivity";
+import {
+  compactDynamicToolOutput,
   mcpToolResultOutput,
   toolOutputImageBlocks,
   toolOutputImages,
 } from "@drgloo/shared/toolOutput";
+import { resolveTempoMcpToolId } from "@drgloo/shared/tempoMcpToolPresentation";
+import { replaceThreadLinks, threadLinkCandidates } from "@drgloo/shared/threadLinks";
 import * as DateTime from "effect/DateTime";
 
 const MAX_TEXT_BLOCK_DEPTH = 4;
+
+export function threadReadTarget(
+  item: OrchestrationV2TurnItem | undefined,
+  sourceEnvironmentId: EnvironmentId,
+) {
+  if (
+    item?.type !== "dynamic_tool" ||
+    resolveTempoMcpToolId(item.toolName) !== "tempo_thread_read"
+  ) {
+    return null;
+  }
+  const input = isRecord(item.input) ? item.input : undefined;
+  const args = isRecord(input?.args) ? input.args : input;
+  const output = compactDynamicToolOutput(item.output, item.toolName);
+  const returned = output?.isError ? undefined : output?.thread;
+  const id = typeof args?.threadId === "string" ? args.threadId.trim() : "";
+  const threadId = id ? ThreadId.make(id) : returned ? ThreadId.make(returned.threadId) : null;
+  if (threadId === null) return null;
+  const thread = returned?.threadId === threadId ? returned : undefined;
+  let linkedEnvironmentId: EnvironmentId | null = null;
+  if (thread?.link) {
+    replaceThreadLinks(thread.link, (link) => {
+      if (
+        link.environmentId !== null &&
+        threadLinkCandidates(link, sourceEnvironmentId).some((ref) => ref.threadId === threadId)
+      ) {
+        linkedEnvironmentId ??= link.environmentId;
+      }
+      return undefined;
+    });
+  }
+  const inputEnvironment = typeof args?.environmentId === "string" ? args.environmentId.trim() : "";
+  const environmentId = inputEnvironment
+    ? EnvironmentId.make(inputEnvironment)
+    : (linkedEnvironmentId ?? sourceEnvironmentId);
+  return {
+    ref: { environmentId, threadId },
+    title:
+      linkedEnvironmentId === null || linkedEnvironmentId === environmentId
+        ? (thread?.title ?? null)
+        : null,
+  };
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -37,6 +88,10 @@ function textFromBlocks(
   }
   if (!isRecord(value)) return null;
   if (value.type === "text" && typeof value.text === "string") return value.text;
+  // ACP tool calls wrap each content block in a `content` entry.
+  if (value.type === "content" && isRecord(value.content)) {
+    return textFromBlocks(value.content, depth + 1, imageBlocks);
+  }
   if (value.type === "image") return imageBlocks.includes(value) ? "" : "[image]";
   if (value.type === "resource_link" && typeof value.uri === "string") return value.uri;
   if (value.type === "resource" && isRecord(value.resource)) {
@@ -44,7 +99,9 @@ function textFromBlocks(
     if (typeof resource.text === "string") return resource.text;
     if (typeof resource.uri === "string") return resource.uri;
   }
-  const keys = Object.keys(value).filter((key) => key !== "isError" && key !== "is_error");
+  const keys = Object.keys(value).filter(
+    (key) => key !== "isError" && key !== "is_error" && key !== "_meta",
+  );
   if (keys.length === 1 && keys[0] === "content")
     return textFromBlocks(value.content, depth + 1, imageBlocks);
   if (keys.length === 2 && keys.includes("content") && keys.includes("structuredContent")) {
@@ -57,7 +114,7 @@ function textFromBlocks(
       const markers = textFromBlocks(images, depth + 1, imageBlocks);
       return [structured, markers].filter(Boolean).join("\n");
     }
-    return text?.trim() ? text : null;
+    return text;
   }
   return null;
 }
@@ -72,19 +129,89 @@ function parseJson(text: string): unknown {
 
 export function isJsonToolText(text: string): boolean {
   if (parseJson(text) !== undefined) return true;
-  const documents = text.trim().split(/\n\s*\n/);
-  return documents.length > 1 && documents.every((document) => parseJson(document) !== undefined);
+  const trimmed = text.trim();
+  const documents = trimmed.split(/\n\s*\n/);
+  if (documents.length > 1 && documents.every((document) => parseJson(document) !== undefined)) {
+    return true;
+  }
+  return trimmed
+    .split(/\n\s*/)
+    .every((line) => /^[[{]/.test(line) && parseJson(line) !== undefined);
+}
+
+interface ToolArgument {
+  readonly key: string;
+  readonly text: string;
+  readonly inlineJson: boolean;
+}
+
+export function toolArgumentLanguage(
+  argument: ToolArgument,
+  tool?: Pick<
+    Extract<OrchestrationV2TurnItem, { type: "dynamic_tool" }>,
+    "toolName" | "nativeItemRef"
+  >,
+): "html" | "typescript" | "json" | null {
+  const { key, inlineJson } = argument;
+  if (inlineJson) return "json";
+  if (key === "html") return "html";
+  if (
+    key === "code" &&
+    (isJavaScriptReplTool(tool?.toolName) ||
+      (tool?.toolName === "execute" && tool.nativeItemRef?.driver === "opencode"))
+  ) {
+    return "typescript";
+  }
+  const text = argument.text.trim();
+  return (/^[[{]/.test(text) || text.includes("\n")) && isJsonToolText(text) ? "json" : null;
 }
 
 // Strings match whole so numbers inside them are skipped. Scan only parsed JSON: every string closes.
-const JSON_STRING_OR_NUMBER = /"(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g;
+const JSON_TOKEN = /("(?:[^"\\]|\\.)*")(\s*:)?|[{}[\]]|(-?\d+(?:\.\d+)?)(?:[eE][+-]?\d+)?/g;
 
-/** JSON.parse rounds integers beyond 2^53 and overflows to Infinity, so reformatting would change the value. */
-function hasLossyJsonNumber(json: string): boolean {
-  for (const [token] of json.matchAll(JSON_STRING_OR_NUMBER)) {
-    if (token.startsWith('"')) continue;
+/** Normalizes a decimal to `<sign><digits>e<exponent>` so `1.50` and `15e-1` compare equal. */
+function decimalKey(number: string): string {
+  const [, sign = "", whole = "", fraction = "", exponent = "0"] =
+    /^(-?)(\d+)(?:\.(\d+))?(?:[eE]([+-]?\d+))?$/.exec(number) ?? [];
+  const digits = (whole + fraction).replace(/^0+/, "");
+  let end = digits.length;
+  while (end > 0 && digits[end - 1] === "0") end--;
+  if (end === 0) return "0";
+  return `${sign}${digits.slice(0, end)}e${Number(exponent) - fraction.length + digits.length - end}`;
+}
+
+/**
+ * Keep raw JSON when parsing would drop a repeated key or change a number's value, or when
+ * stringifying would move a key: array-index keys always come first, in ascending order.
+ */
+function hasLossyJson(json: string): boolean {
+  const objectKeys: Array<{ keys: Set<unknown>; lastIndex: number } | null> = [];
+  for (const [token, string, colon, mantissa] of json.matchAll(JSON_TOKEN)) {
+    if (token === "{" || token === "[") {
+      objectKeys.push(token === "{" ? { keys: new Set(), lastIndex: -1 } : null);
+    } else if (token === "}" || token === "]") objectKeys.pop();
+    else if (string !== undefined && colon !== undefined) {
+      const object = objectKeys.at(-1);
+      if (object) {
+        const key = parseJson(string);
+        if (object.keys.has(key)) return true;
+        object.keys.add(key);
+        const index =
+          typeof key === "string" && /^(?:0|[1-9]\d*)$/.test(key) && Number(key) < 2 ** 32 - 1
+            ? Number(key)
+            : Infinity;
+        if (index < object.lastIndex) return true;
+        object.lastIndex = index;
+      }
+    }
+    if (mantissa === undefined) continue;
     const value = Number(token);
-    if (!Number.isFinite(value) || (Number.isInteger(value) && !Number.isSafeInteger(value))) {
+    if (
+      !Number.isFinite(value) ||
+      Object.is(value, -0) ||
+      (Number.isInteger(value) && !Number.isSafeInteger(value)) ||
+      decimalKey(token) !== decimalKey(String(value))
+    ) {
       return true;
     }
   }
@@ -96,11 +223,11 @@ function prettyJsonText(text: string): string {
   if (!/^[[{]/.test(trimmed)) return text;
   const whole = parseJson(trimmed);
   if (whole !== undefined) {
-    return hasLossyJsonNumber(trimmed) ? text : JSON.stringify(whole, null, 2);
+    return hasLossyJson(trimmed) ? text : JSON.stringify(whole, null, 2);
   }
   const lines = trimmed.split("\n").filter((line) => line.trim());
   const documents = lines.map((line) => parseJson(line.trim()));
-  if (documents.some((document) => document === undefined) || hasLossyJsonNumber(trimmed)) {
+  if (documents.some((document) => document === undefined) || hasLossyJson(trimmed)) {
     return text;
   }
   return documents.map((document) => JSON.stringify(document, null, 2)).join("\n\n");
@@ -136,7 +263,7 @@ export function toolCallLines(input: {
   readonly args?: unknown;
 }): {
   readonly command: string | null;
-  readonly args: ReadonlyArray<readonly [string, string]> | null;
+  readonly args: ReadonlyArray<ToolArgument> | null;
   readonly argsText: string | null;
 } {
   if (input.command !== undefined) {
@@ -145,20 +272,20 @@ export function toolCallLines(input: {
   }
   const args = input.args;
   if (isRecord(args) && !isSummarizedValue(args)) {
-    const entries = Object.entries(args).flatMap(
-      ([key, value]): Array<readonly [string, string]> => {
-        if (value === undefined) return [];
-        // An empty string or null can be the point of a call (a clear or reset), so show it.
-        return [
-          [
-            key,
+    const entries = Object.entries(args).flatMap(([key, value]): ToolArgument[] => {
+      if (value === undefined) return [];
+      // An empty string or null can be the point of a call (a clear or reset), so show it.
+      return [
+        {
+          key,
+          text:
             typeof value === "string" && value !== ""
               ? value
               : (JSON.stringify(value) ?? String(value)),
-          ],
-        ];
-      },
-    );
+          inlineJson: value === null || typeof value === "boolean" || typeof value === "number",
+        },
+      ];
+    });
     return { command: null, args: entries.length > 0 ? entries : null, argsText: null };
   }
   return { command: null, args: null, argsText: formatToolValue(args) };
@@ -185,10 +312,23 @@ export function turnItemDetailRevision(item: OrchestrationV2TurnItem): string {
 
 export function turnItemNeedsDetailFetch(item: OrchestrationV2TurnItem): boolean {
   switch (item.type) {
+    case "reasoning":
+      return item.textOmitted === true;
+    case "subagent":
+      return item.promptOmitted === true || item.resultOmitted === true;
+    case "checkpoint":
+      return item.filesOmitted === true;
     case "command_execution":
       return item.outputOmitted === true;
     case "dynamic_tool":
       return item.outputOmitted === true || isSummarizedValue(item.input);
+    case "notification":
+      return (
+        item.detailTruncated === true ||
+        (!item.detail?.trim() &&
+          item.runId !== null &&
+          truncatedCommandNotificationPrefix(item) !== undefined)
+      );
     default:
       return false;
   }
@@ -240,8 +380,28 @@ function fileSearchResultsText(results: ReadonlyArray<OrchestrationV2FileSearchR
     : groups.map((lines) => lines.join("\n")).join("\n\n");
 }
 
+function fileSearchFailureText(
+  item: Extract<OrchestrationV2TurnItem, { type: "file_search" }>,
+): string | null {
+  if (item.status !== "failed" || item.results?.length !== 1) return null;
+  const result = item.results[0];
+  if (!result || result.line !== undefined || result.column !== undefined) return null;
+  // Adapters record unstructured failures as a single preview under the search root.
+  const preview = result.preview?.trim();
+  if (!preview) return null;
+  const error = preview.startsWith("{") ? parseJson(preview) : undefined;
+  return isRecord(error) &&
+    Object.keys(error).length === 1 &&
+    typeof error.message === "string" &&
+    error.message.trim()
+    ? error.message.trim()
+    : preview;
+}
+
 export function turnItemOutputText(item: OrchestrationV2TurnItem): string | null {
   switch (item.type) {
+    case "notification":
+      return item.detail?.trim() || null;
     case "command_execution": {
       const output = commandItemOutput(item);
       return output?.trim() ? output : null;
@@ -249,7 +409,10 @@ export function turnItemOutputText(item: OrchestrationV2TurnItem): string | null
     case "dynamic_tool":
       return item.outputOmitted === true ? null : dynamicToolOutputText(item);
     case "file_search":
-      return item.results?.length ? fileSearchResultsText(item.results) : null;
+      return (
+        fileSearchFailureText(item) ??
+        (item.results?.length ? fileSearchResultsText(item.results) : null)
+      );
     case "web_search":
       return item.results?.length
         ? item.results
@@ -284,7 +447,7 @@ export function turnItemOutputImages(
 export function turnItemHasDetail(item: OrchestrationV2TurnItem): boolean {
   switch (item.type) {
     case "reasoning":
-      return item.text.trim().length > 0;
+      return item.text.trim().length > 0 || item.textOmitted === true;
     case "command_execution":
       return (
         toolCallLines({ command: item.input }).command !== null ||
@@ -308,7 +471,7 @@ export function turnItemHasDetail(item: OrchestrationV2TurnItem): boolean {
     case "user_input_request":
       return item.questions.length > 0;
     case "notification":
-      return Boolean(item.detail?.trim());
+      return Boolean(item.detail?.trim()) || turnItemNeedsDetailFetch(item);
     case "system_notice":
       return item.message.trim().length > 0;
     case "error":

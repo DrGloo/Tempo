@@ -2,7 +2,7 @@ import { EnvironmentQueryStore } from "@drgloo/client-runtime/state/query-persis
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
-import { MobileDatabase } from "../persistence/mobile-database";
+import { MobileDatabase } from "../persistence/mobile-database-service";
 
 export const layer = Layer.effect(
   EnvironmentQueryStore,

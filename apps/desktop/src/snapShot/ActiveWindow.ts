@@ -44,6 +44,7 @@ const MacActiveWindowLookup = Schema.Struct({
   windows: Schema.Array(
     Schema.Struct({
       id: Schema.Number,
+      processId: Schema.Number,
       title: Schema.String,
       bounds: Schema.Struct({
         x: Schema.Number,
@@ -67,7 +68,9 @@ ObjC.import("AppKit");
 function run() {
   const app = $.NSWorkspace.sharedWorkspace.frontmostApplication;
   if (app.isNil()) return "";
-  const ownerName = String(app.localizedName.js || "");
+  const pid = app.processIdentifier;
+  const appName = String(app.localizedName.js || "");
+  let ownerName = appName;
   const list = $.CGWindowListCopyWindowInfo(
     $.kCGWindowListOptionOnScreenOnly | $.kCGWindowListExcludeDesktopElements,
     $.kCGNullWindowID,
@@ -78,9 +81,15 @@ function run() {
   for (let i = 0; i < count; i++) {
     const w = ObjC.castRefToObject($.CFArrayGetValueAtIndex(list, i));
     if (w.objectForKey("kCGWindowLayer").js !== 0) continue;
+    const windowPid = w.objectForKey("kCGWindowOwnerPID").js;
+    const windowOwnerName = String(ObjC.unwrap(w.objectForKey("kCGWindowOwnerName")) || "");
+    // Nested apps such as Device Hub can be frontmost while NSWorkspace reports PID -1.
+    if (pid > 0 ? windowPid !== pid : !appName || windowOwnerName !== appName) continue;
+    if (!ownerName) ownerName = windowOwnerName;
     const b = ObjC.deepUnwrap(w.objectForKey("kCGWindowBounds"));
     windows.push({
       id: w.objectForKey("kCGWindowNumber").js,
+      processId: windowPid,
       title: String(ObjC.unwrap(w.objectForKey("kCGWindowName")) || ""),
       bounds: { x: b.X, y: b.Y, width: b.Width, height: b.Height },
       alpha: w.objectForKey("kCGWindowAlpha").js,
@@ -166,7 +175,7 @@ async function macActiveWindow(): Promise<ActiveWindow | undefined> {
     bounds: window.bounds,
     owner: {
       name: lookup.owner.name || window.ownerName,
-      processId: window.ownerPid,
+      processId: window.processId,
       path: lookup.owner.path,
       ...(lookup.owner.bundleId ? { bundleId: lookup.owner.bundleId } : {}),
     },

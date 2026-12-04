@@ -21,7 +21,6 @@ const state = vi.hoisted(() => ({
   failedAction: null as string | null,
   titleOutcome: null as ThreadTitleRegenerationOutcome | null,
   archivedRefreshes: [] as string[],
-  onArchivedRefresh: undefined as (() => void) | undefined,
   scopes: new Map<string, Set<string>>(),
   shells: [] as EnvironmentThreadShell[],
   requests: [] as {
@@ -35,12 +34,16 @@ const state = vi.hoisted(() => ({
     buttons?: { text: string; onPress?: () => void }[];
   }[],
   afterRequest: undefined as (() => void) | undefined,
+  unsettleValue: undefined as unknown,
   heldActions: new Map<string, Promise<void>>(),
 }));
 
 vi.mock("react", () => ({
   useCallback: (callback: unknown) => callback,
   useRef: (current: unknown) => ({ current }),
+}));
+vi.mock("../../lib/useStableCallback", () => ({
+  useStableCallback: (callback: unknown) => callback,
 }));
 vi.mock("react-native", () => ({
   Alert: {
@@ -60,7 +63,6 @@ vi.mock("../../components/ui/Dialog", () => ({
 vi.mock("../archive/useArchivedThreadSnapshots", () => ({
   refreshArchivedThreadsForEnvironment: (environmentId: string) => {
     state.archivedRefreshes.push(environmentId);
-    state.onArchivedRefresh?.();
   },
 }));
 vi.mock("../../state/session", () => ({
@@ -120,6 +122,7 @@ vi.mock("../../state/atom-registry", async () => {
         typeof atom === "string"
           ? stub.set(atom, value as boolean)
           : registry.set(atom as Parameters<typeof registry.set>[0], value),
+      subscribe: registry.subscribe.bind(registry),
     },
   };
 });
@@ -178,7 +181,13 @@ vi.mock("../../state/threads", () => ({
           if (action === state.failedAction)
             return AsyncResult.failure(Cause.fail(new Error("Server rejected action")));
           state.afterRequest?.();
-          return AsyncResult.success(action === "regenerateTitle" ? state.titleOutcome : undefined);
+          return AsyncResult.success(
+            action === "regenerateTitle"
+              ? state.titleOutcome
+              : action === "unsettle"
+                ? state.unsettleValue
+                : undefined,
+          );
         },
       ]),
     ),
@@ -220,7 +229,6 @@ beforeEach(() => {
   state.failedAction = null;
   state.titleOutcome = null;
   state.archivedRefreshes = [];
-  state.onArchivedRefresh = undefined;
   state.pendingOrder = null;
   state.dropBusy = false;
   state.holdingRows = false;
@@ -233,6 +241,7 @@ beforeEach(() => {
   state.dialogs = [];
   state.alerts = [];
   state.afterRequest = undefined;
+  state.unsettleValue = undefined;
   state.heldActions = new Map();
 });
 
@@ -288,7 +297,13 @@ describe("thread list operation permissions", () => {
     expect(Object.keys(appAtomRegistry.get(composerDraftsAtom))).toContain("primary:thread");
 
     state.scopes.get(primaryEnvironmentId)!.add(AuthOrchestrationOperateScope);
-    const deleted = new Promise<void>((resolve) => (state.onArchivedRefresh = resolve));
+    const deleted = new Promise<void>((resolve) => {
+      const stop = appAtomRegistry.subscribe(composerDraftsAtom, (drafts) => {
+        if ("primary:thread" in drafts) return;
+        stop();
+        resolve();
+      });
+    });
     confirm!();
     await deleted;
 
@@ -454,6 +469,19 @@ describe("thread action undo", () => {
     },
   );
 
+  it("re-snoozes a thread whose queued snooze an offline settle replaced", async () => {
+    const snoozedUntil = "2099-01-01T09:00:00.000Z";
+    const thread = makeThread({ pinnedAt: "2026-01-01T00:00:00.000Z", snoozedUntil });
+    state.shells = [thread];
+    await useThreadListActions().settleThread(thread);
+    // Cancelling the queued settle also drops the snooze it replaced on the device.
+    state.shells = [{ ...thread, snoozedUntil: null }];
+    state.unsettleValue = { sequence: 0, cancelledOnDevice: true };
+    await readThreadUndoNotice()!.undo();
+    expect(state.requests.map(({ action }) => action)).toEqual(["settle", "unsettle", "snooze"]);
+    expect(state.requests[2]?.input.snoozedUntil).toBe(snoozedUntil);
+  });
+
   it("keeps the latest unpin undo after concurrent unpin requests", async () => {
     const actions = useThreadListActions();
     const thread = makeThread();
@@ -473,7 +501,8 @@ describe("thread action undo", () => {
     expect(await actions.archiveThread(thread)).toBe(false);
     expect(await first).toBe(true);
     expect(state.requests.map(({ action }) => action)).toEqual(["archive"]);
-    expect(state.archivedRefreshes).toEqual([primaryEnvironmentId]);
+    // The shell's removal refreshes an open archive.
+    expect(state.archivedRefreshes).toEqual([]);
   });
 
   it("sends a different action while one is pending for the same thread", async () => {
@@ -560,6 +589,22 @@ describe("thread action undo", () => {
       }
     },
   );
+
+  it("restores a pin saved without an order key instead of moving it to the top", async () => {
+    const thread = makeThread({ pinnedAt: "2026-09-02T00:00:00.000Z", pinOrderKey: null });
+    state.shells = [
+      thread,
+      makeThread({
+        id: ThreadId.make("arranged"),
+        pinnedAt: "2026-09-03T00:00:00.000Z",
+        pinOrderKey: "m",
+      }),
+    ];
+    await useThreadListActions().unpinThread(thread);
+    await readThreadUndoNotice()!.undo();
+    expect(state.requests[1]).toMatchObject({ action: "pin" });
+    expect(state.requests[1]?.input).toEqual({ threadId: thread.id });
+  });
 
   it.each(["settleThread", "unpinThread"] as const)(
     "%s plans its undo from the live row when the list holds an older one",

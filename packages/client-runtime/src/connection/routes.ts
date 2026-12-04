@@ -4,17 +4,23 @@ import {
   isSharedAddressSpaceHost,
   isTailnetHost,
 } from "@drgloo/shared/hostClassification";
-import type { DesktopSshEnvironmentTarget } from "@drgloo/contracts";
+import type { DesktopSshEnvironmentTarget } from "@drgloo/contracts/ipc";
 import * as Option from "effect/Option";
+import type { MessageResolver } from "../errors/translatable.ts";
 
 import {
   BearerConnectionProfile,
   type ConnectionCatalogEntry,
   type ConnectionRoute,
 } from "./catalog.ts";
-import { BearerConnectionTarget, type ConnectionTarget } from "./model.ts";
+import {
+  BearerConnectionTarget,
+  type ConnectionTarget,
+  PrimaryConnectionTarget,
+  RelayConnectionTarget,
+  SshConnectionTarget,
+} from "./model.ts";
 import { mFallback, msg } from "gt-i18n";
-import type { MFunctionType } from "gt-i18n/types";
 
 export type ConnectionRouteKind =
   | "relay"
@@ -67,6 +73,19 @@ export function routeEntry(
   return entryWithRoutes(entry, [route]);
 }
 
+export function targetWithLabel(target: ConnectionTarget, label: string): ConnectionTarget {
+  switch (target._tag) {
+    case "PrimaryConnectionTarget":
+      return new PrimaryConnectionTarget({ ...target, label });
+    case "BearerConnectionTarget":
+      return new BearerConnectionTarget({ ...target, label });
+    case "RelayConnectionTarget":
+      return new RelayConnectionTarget({ ...target, label });
+    case "SshConnectionTarget":
+      return new SshConnectionTarget({ ...target, label });
+  }
+}
+
 export function routeHttpBaseUrl(route: ConnectionRoute): string | null {
   if (route.target._tag === "PrimaryConnectionTarget") return route.target.httpBaseUrl;
   const profile = Option.getOrNull(route.profile);
@@ -116,8 +135,23 @@ export function connectionRouteKind(route: ConnectionRoute): ConnectionRouteKind
  * a network change, so an answer from it is not kept.
  */
 export function routeKeepsItsHost(route: ConnectionRoute): boolean {
-  if (routeHttpBaseUrl(route)?.startsWith("https:") === true) return true;
-  return connectionRouteKind(route) === "loopback";
+  const httpBaseUrl = routeHttpBaseUrl(route);
+  return httpBaseUrl !== null && addressKeepsItsHost(httpBaseUrl);
+}
+
+/**
+ * True only for TLS (`https:`) or loopback (`localhost` / `127.x` / `::1`) addresses.
+ * Plain non-loopback `http:` always returns false so credentials never reach a stranger.
+ */
+export function addressKeepsItsHost(httpBaseUrl: string): boolean {
+  try {
+    const url = new URL(httpBaseUrl);
+    return (
+      url.protocol === "https:" || (url.protocol === "http:" && isLocalLoopbackHost(url.hostname))
+    );
+  } catch {
+    return false;
+  }
 }
 
 /** A loopback or LAN host answers within a few seconds or is not there. */
@@ -271,7 +305,7 @@ export function connectionRouteLabel(route: ConnectionRoute): string {
 /** @public */
 export function connectionRouteLabelText(
   route: ConnectionRoute,
-  resolve: MFunctionType = mFallback,
+  resolve: MessageResolver = mFallback,
 ): string {
   switch (connectionRouteKind(route)) {
     case "loopback":
@@ -414,17 +448,43 @@ export function mergeLearnedRoutes(input: {
 // A paired token goes to a plain HTTP address outside the tailnet only when
 // it was paired that way, so a token paired over HTTPS, loopback, or the
 // tailnet keeps to the transports it was issued for.
+function pairedOverPlainHttp(route: ConnectionRoute): boolean {
+  const kind = connectionRouteKind(route);
+  return (
+    routeHttpBaseUrl(route)?.startsWith("http:") === true && (kind === "lan" || kind === "public")
+  );
+}
+
 function tokenAllowsPlainHttp(
   routes: ReadonlyArray<ConnectionRoute>,
   credentialId: string,
 ): boolean {
   const credentialRoute = routes.find((route) => connectionRouteId(route.target) === credentialId);
-  return (
-    credentialRoute !== undefined &&
-    routeHttpBaseUrl(credentialRoute)?.startsWith("http:") === true &&
-    (connectionRouteKind(credentialRoute) === "lan" ||
-      connectionRouteKind(credentialRoute) === "public")
-  );
+  return credentialRoute !== undefined && pairedOverPlainHttp(credentialRoute);
+}
+
+/**
+ * The paired addresses of `paired`'s environment that take the login just issued over it. The
+ * server accepts a login at every address, and learned routes borrow one of these. A plain HTTP
+ * address gets it only under the rule learned routes follow.
+ */
+export function routesSharingLogin(
+  routes: ReadonlyArray<ConnectionRoute>,
+  paired: ConnectionRoute,
+): ReadonlyArray<ConnectionRoute> {
+  const inClear = pairedOverPlainHttp(paired);
+  return routes.filter((route) => {
+    if (route.target._tag !== "BearerConnectionTarget" || isLearned(route)) return false;
+    if (connectionRouteId(route.target) === connectionRouteId(paired.target)) return true;
+    const profile = Option.getOrNull(route.profile);
+    if (profile?._tag !== "BearerConnectionProfile") return false;
+    return (
+      inClear ||
+      !profile.httpBaseUrl.startsWith("http:") ||
+      profile.network === "tailscale" ||
+      connectionRouteKind(route) === "loopback"
+    );
+  });
 }
 
 /**
@@ -454,6 +514,28 @@ export function sendsTokenInClear(
 export function usableRoutes(entry: ConnectionCatalogEntry): ReadonlyArray<ConnectionRoute> {
   const routes = connectionRoutes(entry);
   return routes.filter((route) => !sendsTokenInClear(routes, route));
+}
+
+/**
+ * Route to dial beside route checks when reconnecting with a remembered route: index 0 is tried
+ * first anyway, while later routes must prove their host (relay, TLS, or loopback).
+ */
+export function earlyDialRoute(
+  entry: ConnectionCatalogEntry,
+  lastRouteId: string | undefined,
+): ConnectionRoute | undefined {
+  if (lastRouteId === undefined) return undefined;
+  const routes = usableRoutes(entry);
+  if (routes.length === 0) return undefined;
+  const index = routes.findIndex((route) => connectionRouteId(route.target) === lastRouteId);
+  const route = index >= 0 ? routes[index] : undefined;
+  if (
+    route !== undefined &&
+    (index === 0 || route.target._tag === "RelayConnectionTarget" || routeKeepsItsHost(route))
+  ) {
+    return route;
+  }
+  return routes[0];
 }
 
 export interface ReportedEndpoint {
@@ -504,6 +586,15 @@ export function isLearned(route: ConnectionRoute): boolean {
   return profile?._tag === "BearerConnectionProfile" && profile.learned === true;
 }
 
+export function isRelayLearnedRoute(route: ConnectionRoute): boolean {
+  const profile = Option.getOrNull(route.profile);
+  return (
+    profile?._tag === "BearerConnectionProfile" &&
+    profile.learned === true &&
+    profile.authorization === "tempo-connect"
+  );
+}
+
 /**
  * A learned route borrows the credential of the route it was learned over, so
  * it cannot outlive that route: removing Tempo Connect also removes routes learned
@@ -519,8 +610,7 @@ export function routesAfterRemoving(
   return routes.filter((route) => {
     if (route === removed) return false;
     if (!isLearned(route)) return true;
-    const profile = Option.getOrNull(route.profile);
-    if (profile?._tag === "BearerConnectionProfile" && profile.authorization === "tempo-connect") {
+    if (isRelayLearnedRoute(route)) {
       return removed.target._tag !== "RelayConnectionTarget";
     }
     return credentialConnectionId(connectionRouteId(route.target)) !== removedId;

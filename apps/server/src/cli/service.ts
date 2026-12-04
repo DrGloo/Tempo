@@ -311,7 +311,9 @@ const serviceRestartCommand = Command.make("restart", projectLocationFlags).pipe
               ? `Queued a restart of the Tempo service${onVersion}. This session runs inside the service and disconnects when it goes down.\nLogs: ${status.logPath}`
               : status.otherBaseDir !== undefined
                 ? `The Tempo service serves ${status.otherBaseDir}, so it was not restarted. Pass \`${BootService.formatBootServiceBaseDirOption(status.otherBaseDir)}\` to restart it.`
-                : "Tempo service is not installed.",
+                : status.installed
+                  ? `A Tempo service definition was found, but its Tempo home could not be determined, so it was not restarted. Check ${status.unitPath}.`
+                  : "Tempo service is not installed.",
         );
       }),
     ),

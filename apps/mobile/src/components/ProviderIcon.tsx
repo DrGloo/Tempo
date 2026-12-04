@@ -6,12 +6,16 @@ import {
   providerAccentForegroundColor,
   providerInstanceInitials,
 } from "@drgloo/client-runtime/state/provider-instance-display";
-import { useId, useState } from "react";
+import { memo, useId, useState } from "react";
 import { resolveOfficialAcpRegistryIconUrl } from "@drgloo/contracts";
 import { useAppearancePreferences } from "../features/settings/appearance/AppearancePreferencesProvider";
 import { AppText as Text } from "./ui/AppText";
 import { cn } from "../lib/cn";
-import { getProviderClient, openRouterIcon } from "@drgloo/client-runtime/provider-clients";
+import {
+  getProviderClient,
+  openRouterIcon,
+  xaiIcon,
+} from "@drgloo/client-runtime/provider-clients";
 
 type ProviderIconProps = {
   readonly provider: string | null | undefined;
@@ -68,10 +72,53 @@ function AcpRegistryProviderIcon(props: {
   );
 }
 
-export function ProviderIcon(props: ProviderIconProps) {
+function GradientPackageIcon(props: {
+  readonly icon: typeof openRouterIcon;
+  readonly isDarkMode: boolean;
+  readonly size: number;
+}) {
+  const gradientId = useId();
+  const themeFill = (fill: { readonly light: string; readonly dark: string }) =>
+    props.isDarkMode ? fill.dark : fill.light;
+
+  return (
+    <Svg width={props.size} height={props.size} viewBox={props.icon.viewBox} fill="none">
+      <Defs>
+        {props.icon.paths.map((path, index) =>
+          path.gradient ? (
+            <LinearGradient
+              key={path.d}
+              id={`${gradientId}-${index}`}
+              x1={path.gradient.x1}
+              y1={path.gradient.y1}
+              x2={path.gradient.x2}
+              y2={path.gradient.y2}
+              gradientUnits="userSpaceOnUse"
+            >
+              {path.gradient.stops.map((stop) => (
+                <Stop key={stop.offset} offset={stop.offset} stopColor={stop.color} />
+              ))}
+            </LinearGradient>
+          ) : null,
+        )}
+      </Defs>
+      {props.icon.paths.map((path, index) => (
+        <Path
+          key={path.d}
+          d={path.d}
+          fillRule={path.fillRule}
+          fill={
+            path.gradient ? `url(#${gradientId}-${index})` : themeFill(path.fill ?? props.icon.fill)
+          }
+        />
+      ))}
+    </Svg>
+  );
+}
+
+export const ProviderIcon = memo(function ProviderIcon(props: ProviderIconProps) {
   const { themeAppearance } = useAppearancePreferences();
   const isDarkMode = themeAppearance === "dark";
-  const gradientId = useId();
   const size = props.size ?? 16;
   const mono = isDarkMode ? "#e5e5e5" : "#171717";
 
@@ -100,41 +147,25 @@ export function ProviderIcon(props: ProviderIconProps) {
   }
 
   const packageIcon =
-    props.provider === "openrouter" ? openRouterIcon : getProviderClient(props.provider)?.icon;
+    props.provider === "openrouter"
+      ? openRouterIcon
+      : props.provider === "xai"
+        ? xaiIcon
+        : getProviderClient(props.provider)?.icon;
   if (packageIcon) {
+    if (packageIcon.paths.some((path) => path.gradient)) {
+      return <GradientPackageIcon icon={packageIcon} isDarkMode={isDarkMode} size={size} />;
+    }
     const themeFill = (fill: { readonly light: string; readonly dark: string }) =>
       isDarkMode ? fill.dark : fill.light;
     return (
       <Svg width={size} height={size} viewBox={packageIcon.viewBox} fill="none">
-        <Defs>
-          {packageIcon.paths.map((path, index) =>
-            path.gradient ? (
-              <LinearGradient
-                key={path.d}
-                id={`${gradientId}-${index}`}
-                x1={path.gradient.x1}
-                y1={path.gradient.y1}
-                x2={path.gradient.x2}
-                y2={path.gradient.y2}
-                gradientUnits="userSpaceOnUse"
-              >
-                {path.gradient.stops.map((stop) => (
-                  <Stop key={stop.offset} offset={stop.offset} stopColor={stop.color} />
-                ))}
-              </LinearGradient>
-            ) : null,
-          )}
-        </Defs>
-        {packageIcon.paths.map((path, index) => (
+        {packageIcon.paths.map((path) => (
           <Path
             key={path.d}
             d={path.d}
             fillRule={path.fillRule}
-            fill={
-              path.gradient
-                ? `url(#${gradientId}-${index})`
-                : themeFill(path.fill ?? packageIcon.fill)
-            }
+            fill={themeFill(path.fill ?? packageIcon.fill)}
           />
         ))}
       </Svg>
@@ -151,7 +182,7 @@ export function ProviderIcon(props: ProviderIconProps) {
       />
     </Svg>
   );
-}
+});
 
 /** Local ACP agents share one fallback glyph, so a badge alone cannot tell instances apart. */
 export function providerInstanceNameLabel(props: {
@@ -175,6 +206,7 @@ export function ProviderInstanceIcon(props: {
   readonly accentColor?: string;
   readonly showBadge?: boolean;
   readonly surfaceColor?: string;
+  readonly surfaceClassName?: string;
 }) {
   const accentColor = normalizeProviderAccentColor(props.accentColor);
   return (
@@ -189,7 +221,10 @@ export function ProviderInstanceIcon(props: {
           style={{ position: "absolute", right: -3, bottom: -3, width: 32, alignItems: "flex-end" }}
         >
           <View
-            className={cn(!accentColor && "bg-card", !props.surfaceColor && "border-screen")}
+            className={cn(
+              !accentColor && "bg-card",
+              !props.surfaceColor && (props.surfaceClassName ?? "border-screen"),
+            )}
             style={{
               height: 12,
               minWidth: 12,

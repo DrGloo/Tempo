@@ -6,6 +6,7 @@ export const en = {
     defaultDescription: "Tempo. The local-first control plane for coding agents.",
     socialImageAlt: "The Tempo logo and name on a black background.",
     homeLabel: "Tempo home",
+    docs: "Docs",
     download: "Download",
     language: "Language",
     mitLicensed: "MIT licensed",
@@ -17,14 +18,14 @@ export const en = {
     description: "Tempo. The local-first control plane for coding agents.",
     heroTitle: ["The local-first", "control plane", "for coding agents."],
     heroSub:
-      "Orchestrate Claude Code, Codex, Antigravity, OpenCode, Cursor, and Grok from one surface. Bring your own subscription. Fork the whole thing.",
+      "Orchestrate Claude Code, Codex, Antigravity, OpenCode, Grok Build from one surface. Bring your own subscription. Fork the whole thing.",
     downloadForMac: "Download for macOS",
     downloadForWindows: "Download for Windows",
     downloadForLinux: "Download for Linux",
     sourceLink: "Steal our code (legally)",
     harnessTitle: "Bring your own sub",
     harnessBody:
-      "Tempo doesn't resell tokens. Plug in Claude Code, Codex, Antigravity, OpenCode, Cursor, or Grok with the credentials you already have. We orchestrate them, you keep your plan.",
+      "Tempo doesn't resell tokens. Plug in Claude Code, Codex, Antigravity, OpenCode, or Grok Build with the credentials you already have. We orchestrate them, you keep your plan.",
     googleSignIn: "Google sign-in",
     harnessPoints: [
       "No keys resold. No quota caps.",

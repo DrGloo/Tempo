@@ -1,8 +1,7 @@
 import { Image } from "react-native";
 
-import { resolveEnvironmentWallpaperMedia } from "./environmentWallpaperCache";
 import { galleryWallpaperFileUri, galleryWallpaperPosterUri } from "./wallpaperGalleryAssets";
-import { wallpaperMediaKind, type EffectiveWallpaperSource } from "./wallpaperPreferences";
+import { wallpaperMediaKind, type WallpaperSource } from "./wallpaperPreferences";
 import { resolveWallpaperFileUri } from "./wallpaperStorage";
 
 export type ResolvedWallpaperMedia = {
@@ -23,13 +22,8 @@ function resolveBundledAssetUri(asset: string | number): string | null {
 }
 
 export async function resolveWallpaperMedia(
-  source: EffectiveWallpaperSource,
-  signal?: AbortSignal,
+  source: WallpaperSource,
 ): Promise<ResolvedWallpaperMedia | null> {
-  if (source.kind === "environment") {
-    return resolveEnvironmentWallpaperMedia(source, signal);
-  }
-
   if (source.kind === "gallery") {
     const file = galleryWallpaperFileUri(source.id);
     const poster = galleryWallpaperPosterUri(source.id);

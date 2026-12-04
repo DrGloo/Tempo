@@ -14,6 +14,7 @@ import {
   displayLimitWindows,
   cursorUsageWindowDetails,
   collectProviderUsageLimits,
+  hasProviderUsageLimits,
   sameUsageLimitCommandCoverage,
   withUsageLimitsCommands,
   collectLimitAccounts,
@@ -132,6 +133,9 @@ describe("new thread model fallback", () => {
     ["cursor", ["autoPercentUsed"], "composer-2.5", false, undefined, undefined],
     ["cursor", ["autoPercentUsed", "apiPercentUsed"], "composer-2.5", true, undefined, undefined],
     ["codex", ["individual"], "gpt-5.5", true, undefined, undefined],
+    ["antigravity", ["3p-5h"], "gemini-4-carbon", false, undefined, undefined],
+    ["antigravity", ["3p-5h"], "claude-opus-5-5", true, undefined, undefined],
+    ["antigravity", ["gemini-weekly"], "gpt-6-luna", false, undefined, undefined],
     ["opencode", ["go_weekly"], "opencode/big-pickle", false, undefined, undefined],
     ["opencode", ["go_weekly"], "opencode-go/big-pickle", true, undefined, undefined],
     ["opencode", ["budget_model"], "opencode/other", false, ["opencode/limited"], undefined],
@@ -420,6 +424,111 @@ describe("pools", () => {
       },
     });
     expect(collectLimitAccounts(input)).toHaveLength(1);
+  });
+
+  it("merges OpenCode Go limits read through different API keys of one subscription", () => {
+    const go = (
+      credentialFingerprint: string,
+      checkedAt: string,
+      [rolling, weekly, monthly]: readonly [number, number, number],
+      monthlyResetsAt = "2026-11-15T15:39:18.000Z",
+    ) =>
+      provider({
+        driver: ProviderDriverKind.make("opencode"),
+        instanceId: ProviderInstanceId.make("opencode"),
+        auth: { status: "authenticated" },
+        usageLimits: {
+          checkedAt,
+          credentialFingerprint,
+          windows: [
+            {
+              id: "go_rolling",
+              kind: "session",
+              label: "Go · Session",
+              windowDurationMins: 5 * 60,
+              usedPercent: rolling,
+              resetsAt: "2026-11-04T22:00:00.000Z",
+            },
+            {
+              id: "go_weekly",
+              kind: "weekly",
+              label: "Go · Weekly",
+              windowDurationMins: 7 * 24 * 60,
+              usedPercent: weekly,
+              resetsAt: "2026-11-09T00:00:00.000Z",
+            },
+            {
+              id: "go_monthly",
+              kind: "monthly",
+              label: "Go · Monthly",
+              usedPercent: monthly,
+              resetsAt: monthlyResetsAt,
+            },
+          ],
+        },
+      });
+    const input = new Map([
+      [
+        EnvironmentId.make("env-a"),
+        {
+          ...laptop,
+          serverConfig: { providers: [go("key-B", "2026-11-01T12:00:00.000Z", [3, 3, 13])] },
+        },
+      ],
+      [
+        EnvironmentId.make("env-b"),
+        {
+          entry: { target: { label: "Desktop" } },
+          serverConfig: {
+            providers: [
+              go("key-A", "2026-11-04T17:55:00.000Z", [0, 18, 21], "2026-11-15T15:39:19.000Z"),
+            ],
+          },
+        },
+      ],
+    ]);
+    const accounts = collectLimitAccounts(input);
+    expect(accounts).toHaveLength(1);
+    expect(accounts[0]?.limits.windows.map((entry) => entry.usedPercent)).toEqual([0, 18, 21]);
+    expect(
+      collectLimitPools(accounts, Date.parse("2026-11-04T18:00:00.000Z"))[0]?.windows.map(
+        (entry) => entry.members.length,
+      ),
+    ).toEqual([1, 1, 1]);
+
+    input.set(EnvironmentId.make("env-b"), {
+      entry: { target: { label: "Desktop" } },
+      serverConfig: {
+        providers: [
+          go("key-A", "2026-11-04T17:55:00.000Z", [0, 18, 21], "2026-11-15T15:39:48.000Z"),
+        ],
+      },
+    });
+    expect(collectLimitAccounts(input)).toHaveLength(2);
+
+    for (const order of [
+      ["2026-11-15T15:30:00.000Z", "2026-11-15T15:55:00.000Z"],
+      ["2026-11-15T15:55:00.000Z", "2026-11-15T15:30:00.000Z"],
+    ]) {
+      const rollover = new Map(
+        order.map((readAt, index) => [
+          EnvironmentId.make(`env-${index}`),
+          {
+            ...laptop,
+            serverConfig: {
+              providers: [
+                readAt === "2026-11-15T15:30:00.000Z"
+                  ? go("key-A", readAt, [5, 40, 90])
+                  : go("key-A", readAt, [0, 40, 0], "2026-12-15T15:39:18.000Z"),
+              ],
+            },
+          },
+        ]),
+      );
+      const [only, ...rest] = collectLimitAccounts(rollover);
+      expect(rest).toHaveLength(0);
+      expect(only?.limits.windows.map((entry) => entry.usedPercent)).toEqual([0, 40, 0]);
+    }
   });
 
   it("merges a local Antigravity login with its hub account by Google account fingerprint", () => {
@@ -1117,6 +1226,7 @@ describe("pools", () => {
       remainingPercent: 40,
       usedPercent: 60,
       pace: "under",
+      paceRemainingPercent: 30,
     });
     expect(
       session?.resets.map((reset) => [reset.member.account.key, reset.restoresPercent]),
@@ -1322,30 +1432,55 @@ describe("pooled account columns", () => {
     expect(accounts).toEqual(snapshot);
   });
 
-  // regression: upstream #31066
-  it("counts an OpenCode Go account with its monthly allowance spent as empty in session and weekly", () => {
-    const go = (key: string, monthlyUsed: number) => ({
+  it("treats OpenCode Go session and weekly quota as spent while the monthly quota is", () => {
+    const go = (key: string, rolling: number, weeklyUsed: number, monthly: number) => ({
       ...account(key, [
-        { ...window, id: "go_rolling", usedPercent: 0 },
-        { ...weekly, id: "go_weekly", usedPercent: 0, resetsAt: "2026-09-05T12:00:00.000Z" },
+        { ...window, id: "go_rolling", usedPercent: rolling },
+        { ...weekly, id: "go_weekly", usedPercent: weeklyUsed },
         {
+          ...window,
           id: "go_monthly",
-          kind: "monthly" as const,
-          label: "Go · Monthly",
-          usedPercent: monthlyUsed,
+          kind: "monthly",
+          usedPercent: monthly,
+          windowDurationMins: undefined,
           resetsAt: "2026-09-20T12:00:00.000Z",
         },
       ]),
       driver: ProviderDriverKind.make("opencode"),
     });
-    const [pool] = collectLimitPools([go("spent", 100), go("open", 0)], now);
-    expect(pool!.windows.map((row) => row.remainingPercent)).toEqual([50, 50, 50]);
-    expect(
-      pool!.windows[0]!.resets.find((reset) => reset.member.account.key === "spent"),
-    ).toMatchObject({
-      at: Date.parse("2026-09-20T12:00:00.000Z"),
-      restoresPercent: 50,
+    const [pool] = collectLimitPools([go("a", 1, 24, 20), go("b", 0, 0, 100)], now);
+    expect
+      .soft(pool!.windows.map((row) => row.columns[1]?.window?.usedPercent))
+      .toEqual([100, 100, 100]);
+    expect(pool!.windows.map((row) => row.remainingPercent)).toEqual([50, 38, 40]);
+  });
+
+  it("holds an OpenCode Go session spent until the last spent longer quota resets", () => {
+    const monthlyReset = "2026-09-20T12:00:00.000Z";
+    const weeklyLater = "2026-09-25T12:00:00.000Z";
+    const go = (key: string, monthlyUsed: number, weeklyReset = "2026-09-05T12:00:00.000Z") => ({
+      ...account(key, [
+        { ...window, id: "go_rolling", usedPercent: 0 },
+        { ...weekly, id: "go_weekly", usedPercent: 100, resetsAt: weeklyReset },
+        {
+          ...window,
+          id: "go_monthly",
+          kind: "monthly",
+          usedPercent: monthlyUsed,
+          windowDurationMins: undefined,
+          resetsAt: monthlyReset,
+        },
+      ]),
+      driver: ProviderDriverKind.make("opencode"),
     });
+    const sessions = [go("weekly", 40), go("both", 100), go("weekly-later", 100, weeklyLater)].map(
+      (account) => collectLimitPools([account], now)[0]!.windows[0]!,
+    );
+    expect.soft(sessions.map((session) => session.remainingPercent)).toEqual([0, 0, 0]);
+    expect(sessions.slice(1).map((session) => session.resets[0]?.at)).toEqual([
+      Date.parse(monthlyReset),
+      Date.parse(weeklyLater),
+    ]);
   });
 
   // regression: upstream #36178
@@ -1886,6 +2021,22 @@ describe("/usage-limits", () => {
     expect(mixed[2]).toBe(unrelated);
     expect(mixed[3]).toBe(disabled);
   });
+
+  it("does not offer the command to every provider while an HTTP quota source is down", () => {
+    const unrelated = provider({ driver: ProviderDriverKind.make("claudeAgent") });
+    const httpSource = {
+      id: UsageLimitSourceId.make("http-quota"),
+      kind: "http" as const,
+      label: "My quota server",
+      checkedAt: limits.checkedAt,
+      accounts: [],
+    };
+    const down = { ...httpSource, error: "Could not read the HTTP quota source." };
+    expect(withUsageLimitsCommands([unrelated], [httpSource])[0]).toBe(unrelated);
+    expect(withUsageLimitsCommands([unrelated], [down])[0]).toBe(unrelated);
+    expect(hasProviderUsageLimits(unrelated.driver, [unrelated], [down])).toBe(false);
+    expect(sameUsageLimitCommandCoverage([httpSource], [down])).toBe(true);
+  });
 });
 
 describe("sameUsageLimitCommandCoverage", () => {
@@ -1978,6 +2129,35 @@ describe("external usage settings", () => {
       [EnvironmentId.make("c"), host],
     ]);
     expect(collectLimitNotices(presentations)).toEqual(["Host · codex: Could not read limits."]);
+  });
+
+  it("names the providers a hub lists when it has no account Tempo reads", () => {
+    const hub = (unreadProviders?: readonly string[]) =>
+      new Map([
+        [
+          EnvironmentId.make("a"),
+          {
+            entry: { target: { label: "Desktop" } },
+            serverConfig: {
+              providers: [],
+              usageLimitSources: [
+                {
+                  id: UsageLimitSourceId.make("hub"),
+                  kind: "cliproxy" as const,
+                  label: "Kimi hub",
+                  checkedAt: "2026-09-03T11:00:00.000Z",
+                  accounts: [],
+                  ...(unreadProviders ? { unreadProviders } : {}),
+                },
+              ],
+            },
+          },
+        ],
+      ]);
+    expect(collectLimitNotices(hub(["antigravity", "kimi-ai"]))).toEqual([
+      "Kimi hub: No Codex, Claude, or Grok accounts. Skipped antigravity, kimi-ai.",
+    ]);
+    expect(collectLimitNotices(hub())).toEqual(["Kimi hub: No accounts reported."]);
   });
 
   it("shows the reason an account's limits are unsupported, but not a bare unsupported", () => {

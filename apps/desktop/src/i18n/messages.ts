@@ -10,12 +10,13 @@ type Catalog = Readonly<Record<string, string>>;
 const DEFAULT_LOCALE = "en";
 
 // English is the source text and loads nothing. Keep the keys in step with gt.config.json.
-const CATALOGS: Readonly<Record<string, () => Promise<{ readonly default: Catalog }>>> = {
+const CATALOGS: Readonly<Record<string, () => Promise<{ readonly default: unknown }>>> = {
   de: () => import("./translations/de.json", { with: { type: "json" } }),
   es: () => import("./translations/es.json", { with: { type: "json" } }),
   fr: () => import("./translations/fr.json", { with: { type: "json" } }),
   ja: () => import("./translations/ja.json", { with: { type: "json" } }),
   ko: () => import("./translations/ko.json", { with: { type: "json" } }),
+  pl: () => import("./translations/pl.json", { with: { type: "json" } }),
   "pt-BR": () => import("./translations/pt-BR.json", { with: { type: "json" } }),
   ru: () => import("./translations/ru.json", { with: { type: "json" } }),
   sv: () => import("./translations/sv.json", { with: { type: "json" } }),
@@ -58,7 +59,7 @@ export function onLocaleChange(listener: () => void): () => void {
 const loadCatalog = async (locale: string): Promise<Catalog> => {
   const loaded = loadedCatalogs.get(locale);
   if (loaded) return loaded;
-  const catalog = (await CATALOGS[locale]!()).default;
+  const catalog = (await CATALOGS[locale]!()).default as Catalog;
   loadedCatalogs.set(locale, catalog);
   return catalog;
 };

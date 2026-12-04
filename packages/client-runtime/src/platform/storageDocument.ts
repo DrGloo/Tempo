@@ -1,5 +1,6 @@
-import { EnvironmentId } from "@drgloo/contracts";
+import { EnvironmentId } from "@drgloo/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import {
@@ -8,6 +9,7 @@ import {
   ConnectionProfile,
 } from "../connection/catalog.ts";
 import { type ConnectionTarget, PersistedConnectionTarget } from "../connection/model.ts";
+import { routesSharingLogin } from "../connection/routes.ts";
 import * as TokenStore from "../authorization/tokenStore.ts";
 import { StoredPullRequestRoutingPermission } from "../connection/pullRequestRoutingPermissions.ts";
 
@@ -29,6 +31,9 @@ export const ConnectionCatalogDocument = Schema.Struct({
   disabledEnvironmentIds: Schema.Array(EnvironmentId).pipe(
     Schema.withDecodingDefaultKey(Effect.succeed([])),
   ),
+  // The route id that last reached a validated session, which a cold start may dial early.
+  // An id that no longer names a usable route is ignored, so route changes leave it alone.
+  lastConnectedRouteIds: Schema.optionalKey(Schema.Record(EnvironmentId, Schema.String)),
 });
 export type ConnectionCatalogDocument = typeof ConnectionCatalogDocument.Type;
 
@@ -40,6 +45,9 @@ export const EMPTY_CONNECTION_CATALOG_DOCUMENT: ConnectionCatalogDocument = Obje
   remoteDpopTokens: [],
   disabledEnvironmentIds: [],
 });
+
+const credentialSecret = (credential: ConnectionCredential): string =>
+  credential._tag === "BearerConnectionCredential" ? credential.token : credential.accessToken;
 
 export function replaceCatalogValue<A>(
   values: ReadonlyArray<A>,
@@ -134,7 +142,46 @@ export function registerConnectionInCatalog(
   switch (registration._tag) {
     case "RelayConnectionRegistration":
       return next;
-    case "BearerConnectionRegistration":
+    case "BearerConnectionRegistration": {
+      const { connectionId } = registration.target;
+      const profiles = replaceCatalogValue(
+        next.profiles,
+        (value) => value.connectionId,
+        registration.profile,
+      );
+      // An edit registers the login it already has, which must not overwrite the other addresses'.
+      const existing = document.credentials.find(
+        (value) => value.connectionId === connectionId,
+      )?.credential;
+      const isNewLogin =
+        existing === undefined ||
+        credentialSecret(existing) !== credentialSecret(registration.credential);
+      const owners = new Set([
+        connectionId,
+        ...(isNewLogin
+          ? routesSharingLogin(
+              routes.map((target) => ({
+                target,
+                profile: Option.fromUndefinedOr(
+                  profiles.find((profile) => profile.connectionId === connectionIdOf(target)),
+                ),
+              })),
+              { target: registration.target, profile: Option.some(registration.profile) },
+            ).flatMap((route) => connectionIdOf(route.target) ?? [])
+          : []),
+      ]);
+      return {
+        ...next,
+        profiles,
+        credentials: [
+          ...next.credentials.filter((value) => !owners.has(value.connectionId)),
+          ...Array.from(owners, (owner) => ({
+            connectionId: owner,
+            credential: registration.credential,
+          })),
+        ],
+      };
+    }
     case "SshConnectionRegistration":
       return {
         ...next,
@@ -168,6 +215,13 @@ export function removeConnectionFromCatalog(
       (value) => value,
       environmentId,
     ),
+    ...(next.lastConnectedRouteIds === undefined
+      ? {}
+      : {
+          lastConnectedRouteIds: Object.fromEntries(
+            Object.entries(next.lastConnectedRouteIds).filter(([id]) => id !== environmentId),
+          ),
+        }),
     ...(next.githubRoutingPermissions === undefined
       ? {}
       : {
@@ -175,6 +229,20 @@ export function removeConnectionFromCatalog(
             (permission) => permission.environmentId !== environmentId,
           ),
         }),
+  };
+}
+
+/** @public Returns the same document when nothing changes, so a caller can skip the write. */
+export function setLastConnectedRouteInCatalog(
+  document: ConnectionCatalogDocument,
+  environmentId: EnvironmentId,
+  routeId: string,
+): ConnectionCatalogDocument {
+  const registered = document.targets.some((target) => target.environmentId === environmentId);
+  if (!registered || document.lastConnectedRouteIds?.[environmentId] === routeId) return document;
+  return {
+    ...document,
+    lastConnectedRouteIds: { ...document.lastConnectedRouteIds, [environmentId]: routeId },
   };
 }
 

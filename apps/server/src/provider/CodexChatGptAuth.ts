@@ -27,6 +27,7 @@ import type { ProviderAuthFlowContext } from "@drgloo/provider-core/server/provi
 import { HttpClient, HttpClientRequest } from "effect/http";
 import * as ProviderCredentialStore from "./ProviderCredentialStore.ts";
 import { withChatGptSessionLock } from "./CodexChatGptSessionLock.ts";
+import { TOKEN_RENEWAL_MARGIN_MS } from "./CodexManagedTokenProtocol.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 
@@ -382,7 +383,7 @@ export const makeCodexChatGptAuth = Effect.fn("makeCodexChatGptAuth")(function* 
           "OpenAI rejected this app's client registration. Check the ChatGPT connection configuration.",
         );
       if (body.get("grant_type") === "authorization_code" && error === "invalid_grant")
-        return yield* failure("code-expired", "This sign-in code expired. Start again.");
+        return yield* failure("code-rejected", "OpenAI rejected this sign-in code. Start again.");
       return yield* failure(
         "exchange",
         error === "access_denied"
@@ -577,12 +578,12 @@ export const makeCodexChatGptAuth = Effect.fn("makeCodexChatGptAuth")(function* 
       ).pipe(
         Effect.catch((error) =>
           Effect.gen(function* () {
-            if (error.operation === "code-expired") {
+            if (error.operation === "code-rejected") {
               if (!registeredClientId)
                 yield* withSessionLock(saveRegistration({ clientId, redirectUri }));
               return yield* failure(
                 "exchange",
-                "This sign-in code expired. Reconnect the saved ChatGPT profile to start a fresh sign-in.",
+                "OpenAI rejected this sign-in code. Reconnect the saved ChatGPT profile to start a fresh sign-in.",
               );
             }
             return yield* error;
@@ -724,7 +725,7 @@ export const makeCodexChatGptAuth = Effect.fn("makeCodexChatGptAuth")(function* 
         "Token sharing is disabled. Sign in with ChatGPT and enable token sharing.",
       );
     const now = yield* Clock.currentTimeMillis;
-    if (record.expiresAt - now > 60_000) return record;
+    if (record.expiresAt - now > TOKEN_RENEWAL_MARGIN_MS) return record;
     if (record.earliestRefreshAt !== null && record.earliestRefreshAt > now) {
       if (record.expiresAt > now) return record;
       return yield* failure(

@@ -11,6 +11,7 @@ export const GET: APIRoute = () => {
 
 ## Official links
 
+- [Documentation](${absoluteUrl("/docs")}): the user guide; its own index for agents is ${absoluteUrl("/docs/llms.txt")}
 - [Download Tempo](${absoluteUrl("/download")}): macOS, Windows, and Linux installers
 - [Source code](${GITHUB_REPOSITORY_URL})
 - [Releases](${GITHUB_REPOSITORY_URL}/releases)

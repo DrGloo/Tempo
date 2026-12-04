@@ -10,6 +10,7 @@ import {
   squashAtomCommandFailure,
 } from "@drgloo/client-runtime/state/runtime";
 import {
+  EMPTY_TERMINAL_SESSION_STATE,
   INITIAL_TERMINAL_OUTPUT_CURSOR,
   readTerminalOutputUpdate,
   type TerminalOutputCursor,
@@ -29,6 +30,8 @@ import {
   AuthFilesystemReadScope,
   AuthOrchestrationOperateScope,
   AuthTerminalOperateScope,
+  TerminalProcessChangedError,
+  type TerminalWriteInput,
   type ContextMenuItem,
   type ProviderInstanceId,
   type ResolvedKeybindingsConfig,
@@ -37,7 +40,7 @@ import {
 } from "@drgloo/contracts";
 import { getTerminalLabel } from "@drgloo/shared/terminalLabelsCopy";
 import * as Schema from "effect/Schema";
-import { AsyncResult } from "effect/reactivity";
+import { AsyncResult, Atom } from "effect/reactivity";
 import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
@@ -93,6 +96,7 @@ import { readEnvironmentScope } from "../state/session";
 import { terminalEnvironment } from "../state/terminal";
 import { useEnvironmentScope } from "../state/session";
 import { openTerminalLinkInPreview } from "./preview/openTerminalLinkInPreview";
+import { useOpenInSystemBrowser } from "../browser/useOpenInSystemBrowser";
 import { terminalInputWriter } from "./terminal/terminalInputWriter";
 import { useAtomCommand } from "../state/use-atom-command";
 import { preventTerminalCloseShortcut } from "../lib/terminalCloseShortcut";
@@ -403,14 +407,20 @@ export function terminalThemeFromApp(mountElement?: HTMLElement | null): Ghostty
   };
 }
 
-function terminalSelectionLineRange(position: { start: { y: number }; end: { y: number } }): {
+/** Rows of a selection that hold text, from `rowsText` (one line per row): blank rows dragged over add only newlines. */
+export function terminalSelectionLineRange(
+  startRow: number,
+  rowsText: string,
+): {
   lineStart: number;
   lineEnd: number;
 } {
-  const lineStart = position.start.y + 1;
+  const lines = rowsText.replace(/\r\n/g, "\n").split("\n");
+  const first = lines.findIndex((line) => line.length > 0);
+  const last = lines.findLastIndex((line) => line.length > 0);
   return {
-    lineStart,
-    lineEnd: Math.max(lineStart, position.end.y + 1),
+    lineStart: startRow + 1 + Math.max(0, first),
+    lineEnd: startRow + 1 + Math.max(0, last),
   };
 }
 
@@ -451,16 +461,19 @@ function terminalContextMenuItems(options: {
   ];
 }
 
+const isTerminalProcessChanged = Schema.is(TerminalProcessChangedError);
+const IDLE_TERMINAL_SESSION_ATOM = Atom.make(EMPTY_TERMINAL_SESSION_STATE);
+
 /**
- * A writable session's output generation. A new one is a fresh PTY (or a
- * reconnect) that has not seen the surface's grid yet.
+ * A writable session's attachment identity. A new one is a fresh PTY or
+ * reconnect/re-attach that has not seen the surface's grid yet.
  */
 function writableSessionGeneration(
   session: TerminalSessionState,
   canOperate: boolean,
-): number | null {
+): string | null {
   return canOperate && session.version > 0 && session.status === "running"
-    ? session.output.generation
+    ? `${session.output.generation}:${session.attachGeneration}`
     : null;
 }
 
@@ -541,26 +554,37 @@ function TerminalSessionViewport({
   );
   const canOpenHostEditor = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const canReadFilesystem = useEnvironmentScope(environmentId, AuthFilesystemReadScope);
-  const [linkPath, setLinkPath] = useState<string | null>(null);
+  const [hoveredLink, setHoveredLink] = useState<{ text: string; fallback?: string } | null>(null);
   const metadataThreadRef = useContext(FileMetadataThreadContext);
   const serverConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
   const hostname = serverConfig?.hostname;
   const readHostname = useEffectEvent(() => hostname);
-  const linkMetadataQuery =
-    linkPath !== null && canOpenHostEditor && canReadFilesystem
+  const hoveredMetadataQuery = (text: string | undefined) =>
+    text !== undefined && canOpenHostEditor && canReadFilesystem
       ? getFileMetadataQueryAtom(
           environmentId,
-          resolveTerminalLinkTarget(linkPath, cwd, hostname),
+          resolveTerminalLinkTarget(text, cwd, hostname),
           cwd,
           metadataThreadRef,
         )
       : null;
+  const linkMetadataQuery = hoveredMetadataQuery(hoveredLink?.text);
+  const fallbackMetadataQuery = hoveredMetadataQuery(hoveredLink?.fallback);
   const canActivateTerminalLink = useEffectEvent((text: string) => {
     if (isTerminalUrl(text)) return true;
     if (!readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) return false;
-    if (text !== linkPath || !linkMetadataQuery) return false;
-    const metadata = AsyncResult.getOrElse(appAtomRegistry.get(linkMetadataQuery), () => null);
-    return metadata?.kind === "file" || metadata?.kind === "directory";
+    const exists = (query: typeof linkMetadataQuery) => {
+      const metadata = query ? AsyncResult.getOrElse(appAtomRegistry.get(query), () => null) : null;
+      return metadata?.kind === "file" || metadata?.kind === "directory";
+    };
+    if (text === hoveredLink?.text) return exists(linkMetadataQuery);
+    // The shorter reading stands in only once the whole candidate is known to be no file.
+    return (
+      text === hoveredLink?.fallback &&
+      (!linkMetadataQuery || AsyncResult.isSuccess(appAtomRegistry.get(linkMetadataQuery))) &&
+      !exists(linkMetadataQuery) &&
+      exists(fallbackMetadataQuery)
+    );
   });
   const validateTerminalLink = useEffectEvent(async (text: string) => {
     if (isTerminalUrl(text)) return true;
@@ -635,16 +659,23 @@ function TerminalSessionViewport({
     ...(runtimeEnv ? { env: runtimeEnv } : {}),
     ...(providerInstanceId ? { providerInstanceId } : {}),
   });
-  // Attaching starts with the viewport, while the WASM surface is still loading;
-  // the surface reads the session itself, so output chunks never re-render here.
-  useAtomMount(terminalSessionAtom);
-  const readTerminalSession = useEffectEvent(() => appAtomRegistry.get(terminalSessionAtom));
+  // Keep the Ghostty surface warm while hidden, but detach the live stream so hidden
+  // drawers consume zero PTY bandwidth and re-attach incrementally when shown again.
+  const mountedTerminalSessionAtom = visible ? terminalSessionAtom : IDLE_TERMINAL_SESSION_ATOM;
+  useAtomMount(mountedTerminalSessionAtom);
+  const readTerminalSession = useEffectEvent(() =>
+    visibleRef.current ? appAtomRegistry.get(terminalSessionAtom) : EMPTY_TERMINAL_SESSION_STATE,
+  );
   const subscribeTerminalSession = useEffectEvent(
     (listener: (session: TerminalSessionState) => void) =>
       appAtomRegistry.subscribe(terminalSessionAtom, listener),
   );
   // The surface reports a resent grid like any other, so the next report is the retry.
-  const resizeRetryGenerationRef = useRef<number | null>(null);
+  const resizeRetryGenerationRef = useRef<string | null>(null);
+  const sessionSubscriptionRef = useRef<(() => void) | null>(null);
+  const previousSessionRef = useRef<TerminalSessionState>(EMPTY_TERMINAL_SESSION_STATE);
+  const resizeGenerationRef = useRef<string | null>(null);
+  const hasSyncedSessionRef = useRef(false);
   const resizeTerminal = useEffectEvent(async (cols: number, rows: number) => {
     const generation = writableSessionGeneration(readTerminalSession(), hasTerminalWriteAccess());
     const retry = generation !== null && generation === resizeRetryGenerationRef.current;
@@ -684,6 +715,8 @@ function TerminalSessionViewport({
       if (version > 0) synchronizedStatusRef.current = status;
     },
   );
+  const openInSystemBrowser = useOpenInSystemBrowser(environmentId);
+  const openLinkInSystemBrowser = useEffectEvent((url: string) => openInSystemBrowser(url));
   const openLinkInPreview = useEffectEvent(
     (url: string, forceBrowser: boolean, fallbackToBrowser: () => void) =>
       openTerminalLinkInPreview({ url, threadRef, openPreview, fallbackToBrowser, forceBrowser }),
@@ -698,16 +731,15 @@ function TerminalSessionViewport({
 
   // oxlint-disable-next-line tempo/no-unreasoned-state-sync -- refreshes the imperative terminal's hovered link after filesystem metadata or editor permissions change
   useEffect(() => {
-    if (!linkMetadataQuery) {
-      terminalRef.current?.refreshLinkActivation();
-      return;
-    }
-    return appAtomRegistry.subscribe(
-      linkMetadataQuery,
-      () => terminalRef.current?.refreshLinkActivation(),
-      { immediate: true },
+    const refresh = () => terminalRef.current?.refreshLinkActivation();
+    const unsubscribes = [linkMetadataQuery, fallbackMetadataQuery].flatMap((query) =>
+      query ? [appAtomRegistry.subscribe(query, refresh, { immediate: true })] : [],
     );
-  }, [linkMetadataQuery]);
+    if (unsubscribes.length === 0) refresh();
+    return () => {
+      for (const unsubscribe of unsubscribes) unsubscribe();
+    };
+  }, [linkMetadataQuery, fallbackMetadataQuery]);
 
   // oxlint-disable-next-line tempo/no-unreasoned-state-sync -- pushes visibility into the terminal surface before paint and consumes focus requests made while hidden
   useLayoutEffect(() => {
@@ -716,6 +748,85 @@ function TerminalSessionViewport({
     // A request made while this viewport was hidden could not focus it.
     if (visible) consumePendingTerminalFocus(threadRef, terminalId);
   }, [terminalId, threadRef, visible]);
+
+  const syncSessionSubscription = useEffectEvent(
+    (terminal: GhosttyTerminalSurface | null, isVisible: boolean) => {
+      sessionSubscriptionRef.current?.();
+      sessionSubscriptionRef.current = null;
+      if (!terminal || !isVisible) {
+        resizeGenerationRef.current = null;
+        return;
+      }
+      const isPendingPlaceholder = (session: TerminalSessionState) =>
+        session.version === 0 && session.error === null && session.status !== "error";
+      const latestSession = readTerminalSession();
+      const previous = previousSessionRef.current;
+      if (!(previous.version > 0 && isPendingPlaceholder(latestSession))) {
+        terminal.setSharedGrid(latestSession.grid);
+        if (previous.version === 0 && outputCursorRef.current === INITIAL_TERMINAL_OUTPUT_CURSOR) {
+          const initialOutput = readTerminalOutputUpdate(
+            latestSession.output,
+            INITIAL_TERMINAL_OUTPUT_CURSOR,
+          );
+          if (initialOutput.type === "reset" && initialOutput.data.length > 0) {
+            writeTerminalOutputUpdate(terminal, initialOutput);
+          }
+          outputCursorRef.current = initialOutput.cursor;
+          if (latestSession.error !== null) writeSystemMessage(terminal, latestSession.error);
+        } else {
+          outputCursorRef.current = synchronizeTerminalSession(
+            terminal,
+            previous,
+            latestSession,
+            outputCursorRef.current,
+          );
+        }
+        previousSessionRef.current = latestSession;
+        synchronizeTerminalStatus(terminal, latestSession.status, latestSession.version);
+      }
+      const nextResizeGeneration = writableSessionGeneration(
+        latestSession,
+        hasTerminalWriteAccess(),
+      );
+      if (nextResizeGeneration !== resizeGenerationRef.current) {
+        resizeGenerationRef.current = nextResizeGeneration;
+        if (nextResizeGeneration !== null && hasSyncedSessionRef.current) {
+          terminal.resendSize();
+        }
+      }
+      hasSyncedSessionRef.current = true;
+      sessionSubscriptionRef.current = subscribeTerminalSession((session) => {
+        const nextGen = writableSessionGeneration(session, hasTerminalWriteAccess());
+        if (nextGen !== resizeGenerationRef.current) {
+          resizeGenerationRef.current = nextGen;
+          // The first fit can precede authorization/attach; replay the grid for each writable
+          // session, including reconnects and hidden-to-visible incremental re-attaches.
+          if (nextGen !== null) terminal.resendSize();
+        }
+        const prev = previousSessionRef.current;
+        if (prev.version > 0 && isPendingPlaceholder(session)) return;
+        previousSessionRef.current = session;
+        terminal.setSharedGrid(session.grid);
+        synchronizeTerminalStatus(terminal, session.status, session.version);
+        outputCursorRef.current = synchronizeTerminalSession(
+          terminal,
+          prev,
+          session,
+          outputCursorRef.current,
+        );
+      });
+    },
+  );
+
+  // oxlint-disable-next-line tempo/no-unreasoned-state-sync -- detaches the live terminal stream while hidden and re-attaches incrementally when visible
+  useEffect(() => {
+    syncSessionSubscription(terminalRef.current, visible);
+    return () => {
+      sessionSubscriptionRef.current?.();
+      sessionSubscriptionRef.current = null;
+      resizeGenerationRef.current = null;
+    };
+  }, [visible]);
 
   // oxlint-disable-next-line tempo/no-unreasoned-state-sync -- applies font family and size changes to the live Ghostty terminal surface
   useEffect(() => {
@@ -750,7 +861,12 @@ function TerminalSessionViewport({
         onLinkActivate: (text, event) => handleLinkActivate(text, event),
         canActivateLink: (text) => canActivateTerminalLink(text),
         validateLink: (text) => validateTerminalLink(text),
-        onLinkHover: (text) => setLinkPath(text !== null && !isTerminalUrl(text) ? text : null),
+        onLinkHover: (text, fallback) =>
+          setHoveredLink(
+            text !== null && !isTerminalUrl(text)
+              ? { text, ...(fallback === undefined ? {} : { fallback }) }
+              : null,
+          ),
         // Surface listeners start before WASM loading finishes and the terminal handler exists.
         onContextMenu: (event) => {
           if (terminalRef.current) void showTerminalContextMenu(event);
@@ -773,43 +889,17 @@ function TerminalSessionViewport({
       if (currentFont.family !== setupFont.family || currentFont.size !== setupFont.size) {
         void terminal.setFont(terminalFontOptions(currentFont.family, currentFont.size));
       }
-      const latestSession = readTerminalSession();
-      terminal.setSharedGrid(latestSession.grid);
-      const initialOutput = readTerminalOutputUpdate(
-        latestSession.output,
-        INITIAL_TERMINAL_OUTPUT_CURSOR,
-      );
-      if (initialOutput.type === "reset" && initialOutput.data.length > 0) {
-        writeTerminalOutputUpdate(terminal, initialOutput);
-      }
-      outputCursorRef.current = initialOutput.cursor;
-      if (latestSession.error !== null) writeSystemMessage(terminal, latestSession.error);
+      previousSessionRef.current = EMPTY_TERMINAL_SESSION_STATE;
+      resizeGenerationRef.current = null;
+      hasSyncedSessionRef.current = false;
+      outputCursorRef.current = INITIAL_TERMINAL_OUTPUT_CURSOR;
       synchronizedStatusRef.current = "closed";
-      synchronizeTerminalStatus(terminal, latestSession.status, latestSession.version);
-      // Read and subscribe in one synchronous step so no output lands between them.
-      let previousSession = latestSession;
-      let resizeGeneration = writableSessionGeneration(latestSession, hasTerminalWriteAccess());
-      setupCleanups.push(
-        subscribeTerminalSession((session) => {
-          const nextResizeGeneration = writableSessionGeneration(session, hasTerminalWriteAccess());
-          if (nextResizeGeneration !== resizeGeneration) {
-            resizeGeneration = nextResizeGeneration;
-            // The first fit can precede authorization/attach; replay the grid for each writable session, including
-            // reconnects.
-            if (nextResizeGeneration !== null) terminal.resendSize();
-          }
-          const previous = previousSession;
-          previousSession = session;
-          terminal.setSharedGrid(session.grid);
-          synchronizeTerminalStatus(terminal, session.status, session.version);
-          outputCursorRef.current = synchronizeTerminalSession(
-            terminal,
-            previous,
-            session,
-            outputCursorRef.current,
-          );
-        }),
-      );
+      syncSessionSubscription(terminal, visibleRef.current);
+      setupCleanups.push(() => {
+        sessionSubscriptionRef.current?.();
+        sessionSubscriptionRef.current = null;
+        resizeGenerationRef.current = null;
+      });
       if (
         hasTerminalWriteAccess() &&
         visibleRef.current &&
@@ -837,7 +927,10 @@ function TerminalSessionViewport({
         if (!selectionPosition || normalizedText.length === 0) {
           return null;
         }
-        const { lineStart, lineEnd } = terminalSelectionLineRange(selectionPosition);
+        const { lineStart, lineEnd } = terminalSelectionLineRange(
+          selectionPosition.start.y,
+          activeTerminal.getSelectionRows(),
+        );
         return {
           clipboardText: selectionText,
           selection: {
@@ -962,14 +1055,21 @@ function TerminalSessionViewport({
         }
       };
 
-      const readInputSession = () => appAtomRegistry.get(terminalSessionAtom);
       const canWriteInput = () => readEnvironmentScope(environmentId, AuthTerminalOperateScope);
-      const writeInputChunk = (data: string, kind?: "binary" | "reply") =>
+      const writeInputChunk = (
+        data: string,
+        kind?: "binary" | "reply",
+        options?: Pick<TerminalWriteInput, "bracketedPaste" | "plainWrite" | "expectedPid">,
+      ) =>
         retainedTerminalWrite.current({
           environmentId,
-          input: kind
-            ? { threadId, terminalId, data, [kind]: true }
-            : { threadId, terminalId, data },
+          input: {
+            threadId,
+            terminalId,
+            data,
+            ...(kind === undefined ? {} : { [kind]: true }),
+            ...options,
+          },
         });
       const sendTerminalInput = (
         data: string,
@@ -984,7 +1084,6 @@ function TerminalSessionViewport({
         if (generation === null) return;
         const writeInput = terminalInputWriter(
           JSON.stringify([environmentId, threadId, terminalId]),
-          () => appAtomRegistry.mount(terminalSessionAtom),
         );
         let reported = false;
         const report = (message: string) => {
@@ -994,35 +1093,78 @@ function TerminalSessionViewport({
         };
         return writeInput(
           data,
-          async (chunk) => {
-            const currentSession = readInputSession();
+          async (chunk, framing) => {
+            if (terminalRef.current !== terminal || !visibleRef.current) return "not-dispatched";
+            const currentSession = appAtomRegistry.get(terminalSessionAtom);
             if (
-              terminalRef.current !== terminal ||
               currentSession.lifecycleVersion !== lifecycleVersion ||
               writableSessionGeneration(currentSession, canWriteInput()) !== generation
             ) {
               return "not-dispatched";
             }
-            const result = await writeInputChunk(chunk, kind);
+            const expectedPid =
+              framing && session.supportsConditionalWrites ? session.pid : undefined;
+            if (expectedPid === null) return "not-dispatched";
+            const result = await writeInputChunk(chunk, kind, {
+              ...(kind ? {} : framing),
+              ...(expectedPid === undefined ? {} : { expectedPid }),
+            });
             if (result._tag === "Success") return true;
+            const error = squashAtomCommandFailure(result);
+            if (isTerminalProcessChanged(error)) return "not-dispatched";
             if (terminalRef.current === terminal && !isAtomCommandInterrupted(result)) {
-              const error = squashAtomCommandFailure(result);
               report(thrownErrorMessage(error, m) ?? fallbackError);
             }
             return false;
           },
-          // Close the bracket only for the process that saw it open; wait while its pid is unknown.
-          async () => {
-            const pid = session.summary?.pid ?? null;
-            const current = readInputSession();
-            const currentPid = current.summary?.pid ?? null;
-            if (currentPid === null) return false;
-            if (pid !== null && currentPid !== pid) return true;
-            if (writableSessionGeneration(current, canWriteInput()) === null) return false;
-            const result = await writeInputChunk("\x1b[201~");
+          // The attachment's PID stays with the paste even after the viewport detaches.
+          async (bracketed) => {
+            if (kind || session.pid === null) return true;
+            const expectedPid = session.supportsConditionalWrites ? session.pid : undefined;
+            const pidGuard = expectedPid === undefined ? {} : { expectedPid };
+            if (!bracketed) {
+              // Only releases the server's hold, which also ends when that process exits.
+              if (visibleRef.current) {
+                const current = appAtomRegistry.get(terminalSessionAtom);
+                if (current.lifecycleVersion !== lifecycleVersion) return true;
+              }
+              await writeInputChunk("", undefined, { plainWrite: "abort", ...pidGuard });
+              return true;
+            }
+            if (!canWriteInput()) return false;
+            if (!session.supportsConditionalWrites) {
+              const attached =
+                terminalRef.current === terminal && visibleRef.current
+                  ? appAtomRegistry.get(terminalSessionAtom)
+                  : null;
+              if (attached && attached.version > 0) {
+                if (attached.status === "closed" || attached.status === "exited") return true;
+                if (attached.pid !== null && attached.pid !== session.pid) return true;
+              }
+              const metadata = appAtomRegistry.get(
+                terminalEnvironment.metadata({ environmentId, input: null }),
+              );
+              if (!AsyncResult.isSuccess(metadata)) return false;
+              const current = metadata.value.find(
+                (item) => item.threadId === threadId && item.terminalId === terminalId,
+              );
+              if (current?.pid == null) return false;
+              if (attached) {
+                // An unguarded write needs both streams to agree the original PTY is running.
+                if (attached.status !== "running" || attached.pid !== current.pid) return false;
+              } else if (current.pid !== session.pid || current.status === "exited") {
+                return true;
+              }
+              if (current.status !== "running" || current.pid !== session.pid) return false;
+            }
+            const result = await writeInputChunk("\x1b[201~", undefined, {
+              bracketedPaste: "abort",
+              ...pidGuard,
+            });
             if (result._tag === "Success") return true;
+            const error = squashAtomCommandFailure(result);
+            if (isTerminalProcessChanged(error)) return true;
             if (!isAtomCommandInterrupted(result)) {
-              const error = squashAtomCommandFailure(result);
               report(thrownErrorMessage(error, m) ?? m(msg("Failed to close interrupted paste")));
             }
             return false;
@@ -1096,7 +1238,7 @@ function TerminalSessionViewport({
             return;
           }
           const fallbackToBrowser = () => {
-            void localApi.shell.openExternal(text).catch((error: unknown) => {
+            void openLinkInSystemBrowser(text).catch((error: unknown) => {
               writeSystemMessage(
                 latestTerminal,
                 thrownErrorMessage(error, m) ?? m(msg("Unable to open link")),

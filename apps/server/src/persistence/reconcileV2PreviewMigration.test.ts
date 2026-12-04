@@ -102,6 +102,15 @@ describe("V2 preview upgrade", () => {
         [120, "ScheduledTaskModelRouting"],
         [121, "ScheduledTaskRoutingBlocked"],
         [122, "ThreadScanPartialIndexes"],
+        [123, "WorkflowPools"],
+        [124, "WorkflowRunSubject"],
+        [125, "PeerLinkReachabilityErrors"],
+        [126, "WorkflowOpenedRunReceipts"],
+        [127, "WorkflowRunTagIndex"],
+        [128, "PullRequestThreadIndex"],
+        [129, "WorkflowRunReferenceLookup"],
+        [130, "ScheduledTaskPendingOutcome"],
+        [131, "ScheduledRunPromptIndex"],
       ]);
       assert.deepStrictEqual(yield* runMigrations(), []);
       assert.deepStrictEqual(yield* sql`SELECT * FROM orchestration_v2_legacy_imports`, imports);
@@ -247,6 +256,15 @@ describe("V2 preview upgrade", () => {
         [120, "ScheduledTaskModelRouting"],
         [121, "ScheduledTaskRoutingBlocked"],
         [122, "ThreadScanPartialIndexes"],
+        [123, "WorkflowPools"],
+        [124, "WorkflowRunSubject"],
+        [125, "PeerLinkReachabilityErrors"],
+        [126, "WorkflowOpenedRunReceipts"],
+        [127, "WorkflowRunTagIndex"],
+        [128, "PullRequestThreadIndex"],
+        [129, "WorkflowRunReferenceLookup"],
+        [130, "ScheduledTaskPendingOutcome"],
+        [131, "ScheduledRunPromptIndex"],
       ]);
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
