@@ -88,7 +88,8 @@ function groupMembers(description: string | undefined): ReadonlyArray<string> {
 /** The epoch means the window has not started, so there is nothing to reset. */
 function resetsAt(value: string | undefined): string | undefined {
   const time = Date.parse(value ?? "");
-  return Number.isFinite(time) && time > 0 ? new Date(time).toISOString() : undefined;
+  if (!Number.isFinite(time) || time <= 0) return undefined;
+  return DateTime.formatIso(DateTime.makeUnsafe(time));
 }
 
 /** Maps the CLI's `/usage` JSON to limits; anything unexpected reads as a failed probe. */
@@ -156,7 +157,7 @@ export interface AntigravityUsageProbeInput {
   /** Resolves the executable and the environment the instance's ACP sessions run with. */
   readonly prepare: Effect.Effect<
     { readonly command: string; readonly env: NodeJS.ProcessEnv },
-    unknown,
+    never,
     Scope.Scope
   >;
 }
@@ -192,7 +193,8 @@ export const makeAntigravityUsageProbe = Effect.fn("AntigravityUsageProbe.make")
     const cliDirectory = path.join(home, ".gemini", "antigravity-cli");
     yield* fs.makeDirectory(cliDirectory, { recursive: true });
     if (input.authMethod === "oauth-personal") {
-      yield* Effect.tryPromise(() =>
+      // Effect's symlink omits the Windows file-link kind this path needs.
+      yield* Effect.promise(() =>
         NodeFSP.symlink(token, path.join(cliDirectory, TOKEN_FILE), "file"),
       );
     }
