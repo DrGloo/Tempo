@@ -235,12 +235,16 @@ mod tests {
     }
     #[test]
     fn destination_requires_unique_process_and_title() {
-        assert!(destination(vec![window(2, "Tempo")], 1, "Tempo")
-            .unwrap()
-            .is_none());
-        assert!(destination(vec![window(1, "other")], 1, "Tempo")
-            .unwrap()
-            .is_none());
+        assert!(
+            destination(vec![window(2, "Tempo")], 1, "Tempo")
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            destination(vec![window(1, "other")], 1, "Tempo")
+                .unwrap()
+                .is_none()
+        );
         assert!(destination(vec![window(1, "Tempo"), window(1, "Tempo")], 1, "Tempo").is_err());
         assert!(
             destination(vec![window(2, "Tempo"), window(1, "Tempo")], 1, "Tempo")
@@ -272,19 +276,23 @@ mod tests {
     #[test]
     fn rectangles_accept_negative_origins_not_invalid_sizes() {
         assert!(window(1, "t").bounds().valid());
-        assert!(!Rect {
-            x: 0.,
-            y: 0.,
-            width: f64::NAN,
-            height: 10.
-        }
-        .valid());
-        assert!(!Rect {
-            x: 0.,
-            y: 0.,
-            width: 0.,
-            height: 10.
-        }
-        .valid());
+        assert!(
+            !Rect {
+                x: 0.,
+                y: 0.,
+                width: f64::NAN,
+                height: 10.
+            }
+            .valid()
+        );
+        assert!(
+            !Rect {
+                x: 0.,
+                y: 0.,
+                width: 0.,
+                height: 10.
+            }
+            .valid()
+        );
     }
 }

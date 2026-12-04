@@ -5,7 +5,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use sysinfo::{
-    Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind, MINIMUM_CPU_UPDATE_INTERVAL,
+    MINIMUM_CPU_UPDATE_INTERVAL, Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind,
 };
 
 const PROTOCOL_VERSION: u32 = 3;
@@ -702,7 +702,7 @@ impl Collector {
 mod windows_processes {
     use windows::Win32::Foundation::{CloseHandle, FILETIME};
     use windows::Win32::System::Diagnostics::ToolHelp::{
-        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
+        CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
         TH32CS_SNAPPROCESS,
     };
     use windows::Win32::System::Threading::{
@@ -1282,10 +1282,12 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec![Pid::from_u32(own_pid)]
         );
-        assert!(collector
-            .process_table()
-            .iter()
-            .any(|process| process.pid == own_pid && process.ppid != 0));
+        assert!(
+            collector
+                .process_table()
+                .iter()
+                .any(|process| process.pid == own_pid && process.ppid != 0)
+        );
     }
 
     #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
@@ -1461,10 +1463,12 @@ mod tests {
         }
 
         assert_eq!(history.snapshots.len(), MAX_HISTORY_SNAPSHOTS);
-        assert!(history
-            .snapshots
-            .iter()
-            .all(|snapshot| snapshot.request_id.is_none()));
+        assert!(
+            history
+                .snapshots
+                .iter()
+                .all(|snapshot| snapshot.request_id.is_none())
+        );
         assert!(history.snapshots.iter().all(|snapshot| {
             snapshot.external_processes.len() == 1
                 && snapshot.external_processes[0].pid == 7
