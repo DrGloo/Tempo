@@ -1,4 +1,5 @@
-import { msg, T, useGT, useMessages } from "gt-react";
+import { msg, T, useGT } from "gt-react";
+import { useMessages } from "~/i18n/messages";
 import type { MessageResolver } from "~/i18n/messages";
 import { useNativeFileDrag } from "../../useNativeFileDrag";
 import { resolvePathLinkTarget } from "@drgloo/shared/fileLinks";

@@ -1,6 +1,6 @@
-import { msg, T, useGT, useMessages } from "gt-react";
+import { msg, T, useGT } from "gt-react";
 import { memo, useEffect, useRef, useState } from "react";
-import { m, type MessageResolver } from "../../i18n/messages";
+import { m, type MessageResolver, useMessages } from "../../i18n/messages";
 import { isThemeColor, themeColorToHex, type ThemeColorRole } from "../../themePalette";
 import { cn } from "../../lib/utils";
 import { hexToHsv, hsvToHex, type HsvColor } from "../../lib/color";

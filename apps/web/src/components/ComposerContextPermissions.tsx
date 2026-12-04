@@ -1,7 +1,8 @@
 import type { EnvironmentId, RuntimeMode } from "@drgloo/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { use } from "react";
-import { T, useGT, useMessages } from "gt-react";
+import { T, useGT } from "gt-react";
+import { useMessages } from "../i18n/messages";
 
 import { shortcutLabelForCommand } from "../keybindings";
 import { useManagedPolicy } from "../state/managedPolicy";

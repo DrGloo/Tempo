@@ -13,7 +13,8 @@ import {
 } from "@drgloo/client-runtime/state/thread-settled";
 import * as Equal from "effect/Equal";
 import * as Schema from "effect/Schema";
-import { msg, T, useGT, useLocale, useMessages, Var } from "gt-react";
+import { msg, T, useGT, useLocale, Var } from "gt-react";
+import { useMessages } from "../../i18n/messages";
 import { PlusIcon, XIcon } from "lucide-react";
 
 import { useNowMinute } from "../../hooks/useNowMinute";

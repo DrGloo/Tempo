@@ -7,7 +7,8 @@ import {
   type ProviderInstanceId,
 } from "@drgloo/contracts";
 import { AUTO_MODE_POLICY_COPY } from "@drgloo/shared/autoRoutingCopy";
-import { msg, useGT, useMessages } from "gt-react";
+import { msg, useGT } from "gt-react";
+import { useMessages } from "../../i18n/messages";
 
 import type { ProviderInstanceEntry } from "../../providerInstances";
 import { Button } from "../ui/button";

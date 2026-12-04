@@ -1,4 +1,5 @@
-import { T, useMessages } from "gt-react";
+import { T } from "gt-react";
+import { useMessages } from "../../i18n/messages";
 import {
   getClientSettings,
   updateClientSettings,

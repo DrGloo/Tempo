@@ -1,4 +1,5 @@
-import { T, useGT, useMessages } from "gt-react";
+import { T, useGT } from "gt-react";
+import { useMessages } from "~/i18n/messages";
 import { CheckIcon, ChevronDownIcon } from "lucide-react";
 import { useState } from "react";
 

@@ -1,7 +1,8 @@
 import { Spinner } from "~/components/ui/spinner";
 import { AuthFilesystemReadScope, type ProjectContentMatch } from "@drgloo/contracts";
 
-import { T, useGT, useMessages } from "gt-react";
+import { T, useGT } from "gt-react";
+import { useMessages } from "~/i18n/messages";
 import { useState, type ReactNode } from "react";
 
 import { useActiveProjectTarget, type ActiveProjectTarget } from "~/hooks/useActiveProjectTarget";

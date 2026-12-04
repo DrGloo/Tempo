@@ -1,6 +1,7 @@
 import type { UsageSource } from "@drgloo/contracts";
-import { mFallback, msg, plural, part } from "gt-i18n";
+import { msg, plural, part } from "gt-i18n";
 import type { MessageResolver } from "./messageResolver.ts";
+import { bridgeResolver } from "./resolveMarked.ts";
 
 import {
   formatRelativeHourShort as formatRelativeHourShortWith,
@@ -11,8 +12,9 @@ import type { UsageContractMismatch } from "./usageMerge.ts";
 /** @public */
 export function usageSourceMessages(
   sources: readonly UsageSource[],
-  resolve: MessageResolver = mFallback,
+  resolve: MessageResolver = bridgeResolver(),
 ): readonly string[] {
+  resolve = bridgeResolver(resolve);
   return usageSourceMessagesWith(sources, (count) =>
     resolve(
       msg`${plural(
@@ -30,8 +32,9 @@ export function usageSourceMessages(
 export function formatUsageContractMismatch(
   environmentLabel: string,
   mismatch: Pick<UsageContractMismatch, "direction">,
-  resolve: MessageResolver = mFallback,
+  resolve: MessageResolver = bridgeResolver(),
 ): string {
+  resolve = bridgeResolver(resolve);
   return mismatch.direction === "serverBehind"
     ? resolve(
         msg`${{ environment: environmentLabel }} runs an older server version and is excluded from totals.`,
@@ -47,9 +50,10 @@ export function formatRelativeHourShort(
   relativeTo: string,
   timeZone?: string,
   hour12 = true,
-  resolve: MessageResolver = mFallback,
+  resolve: MessageResolver = bridgeResolver(),
   locale?: string,
 ): string {
+  resolve = bridgeResolver(resolve);
   return formatRelativeHourShortWith(
     hourStart,
     relativeTo,

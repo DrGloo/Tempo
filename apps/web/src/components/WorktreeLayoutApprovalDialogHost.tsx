@@ -1,5 +1,6 @@
 import type { WorktreeLayoutCommandKind } from "@drgloo/contracts";
-import { msg, T, useMessages, Var } from "gt-react";
+import { msg, T, Var } from "gt-react";
+import { useMessages } from "../i18n/messages";
 import { useSyncExternalStore } from "react";
 
 import {

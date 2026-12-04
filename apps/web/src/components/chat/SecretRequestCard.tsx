@@ -27,7 +27,8 @@ import {
 } from "@drgloo/contracts";
 import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { hasFeatureFlag } from "@drgloo/client-runtime/state/server";
-import { T, useGT, useMessages, Var } from "gt-react";
+import { T, useGT, Var } from "gt-react";
+import { useMessages } from "../../i18n/messages";
 import {
   CheckIcon,
   ExternalLinkIcon,

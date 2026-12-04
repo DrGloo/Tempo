@@ -1,4 +1,5 @@
-import { T, useGT, useMessages } from "gt-react";
+import { T, useGT } from "gt-react";
+import { useMessages } from "~/i18n/messages";
 import { useAtomValue } from "@effect/atom-react";
 import type { ServerUpdateState } from "@drgloo/client-runtime/state/server";
 import { useState } from "react";

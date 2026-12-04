@@ -27,7 +27,8 @@ import {
   pendingRouteOrder,
 } from "@drgloo/client-runtime/connection";
 import { GripVerticalIcon, PlusIcon, XIcon } from "lucide-react";
-import { T, useGT, useMessages } from "gt-react";
+import { T, useGT } from "gt-react";
+import { useMessages } from "~/i18n/messages";
 import { useState } from "react";
 
 import { requestConfirmDialog } from "~/confirmDialog";

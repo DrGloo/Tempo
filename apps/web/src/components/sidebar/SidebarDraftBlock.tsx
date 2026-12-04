@@ -4,7 +4,8 @@ import { contextMenuSourceOf } from "../../contextMenuSource";
 import { assistantCitationsToPlainText } from "@drgloo/shared/assistantCitations";
 import { replaceComposerContextReferences } from "@drgloo/shared/composerContextReferences";
 import { composerFileLinksToPlainText } from "@drgloo/shared/composerInlineTokens";
-import { T, useGT, useMessages } from "gt-react";
+import { T, useGT } from "gt-react";
+import { useMessages } from "~/i18n/messages";
 import { SquarePenIcon, XIcon } from "lucide-react";
 import {
   memo,

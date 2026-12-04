@@ -7,7 +7,8 @@ import {
 import { PREVIEW_VIEWPORT_PRESETS, resolvePreviewViewport } from "@drgloo/shared/previewViewport";
 import { Link2, Unlink2, X } from "lucide-react";
 import { useState } from "react";
-import { msg, T, useGT, useMessages } from "gt-react";
+import { msg, T, useGT } from "gt-react";
+import { useMessages } from "~/i18n/messages";
 
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";

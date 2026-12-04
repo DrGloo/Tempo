@@ -15,7 +15,7 @@ import {
   type TextGeneratorModel,
 } from "@drgloo/contracts";
 import * as Effect from "effect/Effect";
-import { msg, useMessages } from "gt-react";
+import { msg } from "gt-react";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 
@@ -24,7 +24,7 @@ import {
   type ProviderInstanceEntry,
   providerInstanceEntriesFor,
 } from "./providerInstances";
-import { m, type MessageResolver } from "./i18n/messages";
+import { m, type MessageResolver, useMessages } from "./i18n/messages";
 import { appAtomRegistry } from "./rpc/atomRegistry";
 import { formatEnvironmentQueryError } from "./state/query";
 import { serverEnvironment } from "./state/server";

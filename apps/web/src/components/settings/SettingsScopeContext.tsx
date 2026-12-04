@@ -4,9 +4,10 @@ import {
   type TempoProjectFile,
 } from "@drgloo/contracts";
 import { parseTempoProjectFile } from "@drgloo/shared/tempoProjectFile";
+import { useMessages } from "../../i18n/messages";
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { useMessages } from "gt-react";
+
 import { createContext, type ReactNode, useContext } from "react";
 
 import { resolveScratchSettingsScopeSearch } from "../../sidebarProjectGrouping";

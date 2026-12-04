@@ -13,7 +13,8 @@ import {
   remainingPercent,
   type ResetCreditChoice,
 } from "@drgloo/shared/usageLimits";
-import { T, Var, useGT, useMessages } from "gt-react";
+import { T, Var, useGT } from "gt-react";
+import { useMessages } from "../../i18n/messages";
 import type { Popover as PopoverPrimitive } from "@base-ui/react/popover";
 import { normalizeProviderAccentColor } from "@drgloo/client-runtime/state/provider-instance-display";
 import { AlertTriangleIcon, ExternalLinkIcon, TicketIcon } from "lucide-react";

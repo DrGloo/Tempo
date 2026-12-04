@@ -54,6 +54,10 @@ describe("vendored libghostty-vt WebAssembly", () => {
           ) => {
             reply += new TextDecoder().decode(new Uint8Array(memory.buffer, pointer, length));
           },
+          // Vendored ReleaseSmall builds may mangle the import to this name.
+          t3_write_pty: (_terminal: number, _userdata: number, pointer: number, length: number) => {
+            reply += new TextDecoder().decode(new Uint8Array(memory.buffer, pointer, length));
+          },
         },
       },
     );

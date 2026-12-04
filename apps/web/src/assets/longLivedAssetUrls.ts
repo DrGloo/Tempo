@@ -1,5 +1,5 @@
-import { useMessages } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
+import { useMessages } from "~/i18n/messages";
 import {
   type AssetUrlState,
   assetUrlStateFromResult,

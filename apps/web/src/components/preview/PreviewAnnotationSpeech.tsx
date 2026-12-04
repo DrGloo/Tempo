@@ -1,5 +1,5 @@
 import { thrownErrorMessage } from "@drgloo/client-runtime/errors";
-import { m } from "~/i18n/messages";
+import { m, useMessages } from "~/i18n/messages";
 import { scopeProjectRef } from "@drgloo/client-runtime/environment";
 import type {
   DesktopPreviewAnnotationVoiceConfig,
@@ -7,7 +7,7 @@ import type {
   ScopedThreadRef,
 } from "@drgloo/contracts";
 import { useNavigate } from "@tanstack/react-router";
-import { useGT, useMessages } from "gt-react";
+import { useGT } from "gt-react";
 import { useEffect, useRef } from "react";
 
 import { resolveSpeechPresentation } from "~/components/chat/ComposerSpeechButton";

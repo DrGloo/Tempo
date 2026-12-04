@@ -1,7 +1,8 @@
 import type { EnvironmentId, SecretProviderConfig, SecretProviderId } from "@drgloo/contracts";
 import * as Result from "effect/Result";
 import { useState } from "react";
-import { T, useGT, useMessages, Var } from "gt-react";
+import { T, useGT, Var } from "gt-react";
+import { useMessages } from "../../i18n/messages";
 
 import { useUpdateEnvironmentSettings } from "../../hooks/useSettings";
 import { Button } from "../ui/button";

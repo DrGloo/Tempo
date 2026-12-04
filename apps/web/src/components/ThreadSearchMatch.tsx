@@ -1,4 +1,5 @@
-import { T, useGT, useMessages } from "gt-react";
+import { T, useGT } from "gt-react";
+import { useMessages } from "../i18n/messages";
 import { searchMatchHintLabel } from "@drgloo/shared/paletteSearchCopy";
 import {
   findSearchTokenRanges,

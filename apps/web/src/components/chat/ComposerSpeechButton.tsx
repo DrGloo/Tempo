@@ -1,12 +1,12 @@
 import type { VoiceInputState } from "@drgloo/client-runtime/voice-input";
 import { speechModelDownloadPercent } from "@drgloo/shared/speech";
-import { msg, useGT, useMessages } from "gt-react";
+import { msg, useGT } from "gt-react";
 import { CheckIcon, MicIcon, XIcon } from "lucide-react";
 import { useEffect, useState, type PointerEvent, type ReactElement } from "react";
 
 import { VoiceInputErrorPill } from "./VoiceInputErrorPill";
 import { VoiceInputPill, VoiceWaveform } from "./VoiceInputPill";
-import { m, type MessageResolver } from "~/i18n/messages";
+import { m, type MessageResolver, useMessages } from "~/i18n/messages";
 import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";

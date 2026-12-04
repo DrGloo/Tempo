@@ -2,10 +2,10 @@
 import { decodeFilePreviewText, filePreviewKind } from "@drgloo/shared/filePreview";
 import { formatAttachmentSize } from "@drgloo/client-runtime/state/attachments";
 import { ChevronLeftIcon, ChevronRightIcon, FileIcon, FolderIcon } from "lucide-react";
-import { msg, T, useGT, useMessages } from "gt-react";
+import { msg, T, useGT } from "gt-react";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
-import { m } from "~/i18n/messages";
+import { m, useMessages } from "~/i18n/messages";
 
 import {
   Select,

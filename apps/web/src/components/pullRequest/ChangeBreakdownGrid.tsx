@@ -1,6 +1,7 @@
 import { formatDiffCount } from "@drgloo/client-runtime/diff-count";
 import type { PullRequestChangeBreakdown } from "@drgloo/contracts";
-import { msg, useGT, useMessages } from "gt-react";
+import { msg, useGT } from "gt-react";
+import { useMessages } from "../../i18n/messages";
 
 const KIND_LABELS = {
   code: msg("Code", { $context: "kind of changed file" }),

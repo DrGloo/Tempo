@@ -1,6 +1,7 @@
 import { parseNewThreadLink } from "@drgloo/shared/promptLinksCopy";
 import { createFileRoute, useLocation } from "@tanstack/react-router";
-import { T, useMessages } from "gt-react";
+import { T } from "gt-react";
+import { useMessages } from "../i18n/messages";
 import { NewThreadLinkView } from "../components/promptLinks/NewThreadLinkView";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../components/ui/empty";
 import { SidebarInset } from "../components/ui/sidebar";

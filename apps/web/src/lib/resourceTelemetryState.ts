@@ -6,9 +6,9 @@ import type {
   ResourceTelemetrySnapshot,
 } from "@drgloo/contracts";
 import * as Cause from "effect/Cause";
-import { msg, useMessages } from "gt-react";
+import { msg } from "gt-react";
 
-import { m } from "../i18n/messages";
+import { m, useMessages } from "../i18n/messages";
 import { usePrimaryEnvironment } from "../state/environments";
 import { useEnvironmentQuery } from "../state/query";
 import { serverEnvironment } from "../state/server";

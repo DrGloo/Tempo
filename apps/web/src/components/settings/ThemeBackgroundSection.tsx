@@ -5,7 +5,8 @@ import {
 } from "@drgloo/contracts";
 import { ImageIcon, ImagesIcon, Trash2Icon } from "lucide-react";
 import { useRef, useState, useSyncExternalStore, type ChangeEvent } from "react";
-import { T, useGT, useMessages } from "gt-react";
+import { T, useGT } from "gt-react";
+import { useMessages } from "../../i18n/messages";
 
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { persistClientSettingsPatch, useClientSettings } from "../../hooks/useSettings";

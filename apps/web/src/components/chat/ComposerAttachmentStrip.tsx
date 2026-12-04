@@ -6,7 +6,8 @@ import type {
   SnapShotSource,
 } from "@drgloo/contracts";
 import { formatAttachmentSize } from "@drgloo/client-runtime/state/attachments";
-import { T, useGT, useMessages } from "gt-react";
+import { T, useGT } from "gt-react";
+import { useMessages } from "~/i18n/messages";
 import { CircleAlertIcon, ImageIcon, PaperclipIcon, PlayIcon, XIcon } from "lucide-react";
 import { type ComponentProps, type Ref, useLayoutEffect, useRef } from "react";
 

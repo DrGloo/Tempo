@@ -1,5 +1,6 @@
 import type { PullRequestStack } from "@drgloo/contracts";
-import { useMessages } from "gt-react";
+import { useMessages } from "~/i18n/messages";
+
 import { cn } from "~/lib/utils";
 import { resolvePullRequestState } from "./pullRequestPresentation";
 

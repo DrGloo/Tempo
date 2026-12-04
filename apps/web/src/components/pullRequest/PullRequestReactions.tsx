@@ -5,11 +5,11 @@ import type {
   PullRequestReactionContent,
   PullRequestRef,
 } from "@drgloo/contracts";
-import { msg, useGT, useLocale, useMessages } from "gt-react";
+import { msg, useGT, useLocale } from "gt-react";
 import { SmilePlusIcon } from "lucide-react";
 import { useState } from "react";
 
-import { m } from "~/i18n/messages";
+import { m, useMessages } from "~/i18n/messages";
 import { cn } from "~/lib/utils";
 import { pullRequestEnvironment } from "~/state/pullRequests";
 

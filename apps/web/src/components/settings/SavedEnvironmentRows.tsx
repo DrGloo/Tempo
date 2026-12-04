@@ -15,8 +15,8 @@ import {
   connectionStatusText,
   environmentMcpUrl,
 } from "@drgloo/client-runtime/connection";
-import { msg, T, useGT, useMessages } from "gt-react";
-import { m, type MessageResolver } from "../../i18n/messages";
+import { msg, T, useGT } from "gt-react";
+import { m, type MessageResolver, useMessages } from "../../i18n/messages";
 
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { cn } from "../../lib/utils";

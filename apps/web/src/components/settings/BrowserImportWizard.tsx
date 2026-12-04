@@ -4,7 +4,8 @@ import { browserImportFailureMessage } from "@drgloo/client-runtime/contract-lab
 import type { BROWSER_IMPORT_FAILURE_COPY, BrowserImportSource } from "@drgloo/contracts";
 import { ArrowDownIcon, ArrowRightIcon, CheckIcon, HardDriveIcon } from "lucide-react";
 import { useRef, useState } from "react";
-import { msg, T, useGT, useMessages, Var } from "gt-react";
+import { msg, T, useGT, Var } from "gt-react";
+import { useMessages } from "~/i18n/messages";
 import type { MessageResolver } from "~/i18n/messages";
 
 import { cn, randomUUID } from "~/lib/utils";

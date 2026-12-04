@@ -1,5 +1,6 @@
 import { resolveEnvironmentMachineKind } from "@drgloo/contracts";
-import { msg, T, useGT, useMessages } from "gt-react";
+import { msg, T, useGT } from "gt-react";
+import { useMessages } from "~/i18n/messages";
 
 import {
   useClientSettings,

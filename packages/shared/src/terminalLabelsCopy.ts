@@ -1,11 +1,16 @@
 import type { TerminalSummary } from "@drgloo/contracts";
-import { mFallback, msg } from "gt-i18n";
-import type { MessageResolver } from "./messageResolver.ts";
+import { msg } from "gt-i18n";
 
+import type { MessageResolver } from "./messageResolver.ts";
+import { bridgeResolver } from "./resolveMarked.ts";
 import { getTerminalLabel as getServerTerminalLabel, terminalNumber } from "./terminalLabels.ts";
 
 /** @public */
-export function getTerminalLabel(terminalId: string, resolve: MessageResolver = mFallback): string {
+export function getTerminalLabel(
+  terminalId: string,
+  resolve: MessageResolver = bridgeResolver(),
+): string {
+  resolve = bridgeResolver(resolve);
   const numericSuffix = terminalNumber(terminalId);
   return numericSuffix ? resolve(msg`Terminal ${{ number: numericSuffix }}`) : terminalId;
 }
@@ -17,8 +22,9 @@ export function getTerminalLabel(terminalId: string, resolve: MessageResolver = 
 export function resolveTerminalSessionLabel(
   terminalId: string,
   summary: Pick<TerminalSummary, "label" | "hasRunningSubprocess"> | null | undefined,
-  resolve: MessageResolver = mFallback,
+  resolve: MessageResolver = bridgeResolver(),
 ): string {
+  resolve = bridgeResolver(resolve);
   const trimmed = summary?.label.trim();
   const isIdleDefault =
     !summary?.hasRunningSubprocess && trimmed === getServerTerminalLabel(terminalId);
