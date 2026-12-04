@@ -2072,12 +2072,8 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         const options = (writableObjects: string) => ({
           ...fetchOptions,
           env: {
-<<<<<<< tempo
             ...NON_INTERACTIVE_GIT_AUTH_ENV,
-=======
-            ...STATUS_UPSTREAM_REFRESH_ENV,
             ...(sshCommand !== undefined ? { GIT_SSH_COMMAND: sshCommand } : {}),
->>>>>>> upstream
             ...privateObjectDirectoryEnv(writableObjects, objectsPath, objectDirectories),
           },
         });
@@ -7475,9 +7471,12 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
                   if (result.exitCode !== 0) return Effect.succeed(null);
                   const file = parseTempoProjectFile(result.stdout);
                   return file === null
-                    ? Effect.logWarning("tempo.json is invalid; initializing submodules recursively", {
-                        worktreePath,
-                      }).pipe(Effect.as(null))
+                    ? Effect.logWarning(
+                        "tempo.json is invalid; initializing submodules recursively",
+                        {
+                          worktreePath,
+                        },
+                      ).pipe(Effect.as(null))
                     : Effect.succeed(file);
                 }),
                 Effect.orElseSucceed(() => null),

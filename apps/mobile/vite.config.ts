@@ -69,11 +69,8 @@ const reactTests = [
   "src/features/threads/use-thread-list-now.test.tsx",
   "src/features/threads/use-composer-command-menu.select.test.tsx",
   "src/features/threads/useSidebarRowThreadKey.test.tsx",
-<<<<<<< tempo
-=======
   "src/features/threads/ThreadScreenHost.test.tsx",
   "src/features/threads/thread-list-v2-items.firstPaint.test.tsx",
->>>>>>> upstream
   "src/features/threads/useThreadListV2.test.tsx",
   "src/features/home/home-list-options.test.tsx",
   "src/features/home/home-route-visibility.test.tsx",

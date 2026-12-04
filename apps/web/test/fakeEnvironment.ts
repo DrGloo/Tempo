@@ -477,13 +477,6 @@ const configSubscribers = new Set<Queue.Queue<ReturnType<typeof configSnapshot>>
 const publishServerConfig = () => {
   for (const queue of configSubscribers) Queue.offerUnsafe(queue, configSnapshot());
 };
-function subscribeServerConfig() {
-  return subscribe([configSnapshot()], (queue) => {
-    configSubscribers.add(queue);
-    return () => configSubscribers.delete(queue);
-  });
-}
-
 const handlers: Record<string, (input: never) => unknown> = {
   // Recorded, and accepted only when the scenario asks, since a pending command holds every
   // later command on its thread. Accepted commands' events never arrive.

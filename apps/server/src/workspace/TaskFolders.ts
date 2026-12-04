@@ -1,8 +1,4 @@
-<<<<<<< tempo
-// @effect-diagnostics-next-line nodeBuiltinImport:off - Effect's symlink has no type argument, and Windows needs a junction to link without elevation.
-=======
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- FileSystem.realPath is Node's JS realpath, which keeps the letter case it is given.
->>>>>>> upstream
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- Effect's symlink has no type argument; Windows needs a junction; FileSystem.realPath keeps given letter case.
 import * as NodeFSP from "node:fs/promises";
 
 import {

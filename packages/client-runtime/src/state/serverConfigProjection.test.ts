@@ -178,7 +178,6 @@ describe("applyServerConfigProjection hostPressureUpdated", () => {
   });
 });
 
-<<<<<<< tempo
 describe("applyServerConfigProjection discoveryUpdated", () => {
   it("merges discovery fields without disturbing unrelated config sections and clears stale reveal fields", () => {
     const providers = [{ instanceId: "claude" }] as unknown as ServerConfig["providers"];
@@ -246,7 +245,9 @@ describe("applyServerConfigProjection discoveryUpdated", () => {
     expect(afterClear.shellRevealInFileManager).toBeUndefined();
     expect(afterClear.shellRevealInFileManagerKind).toBeUndefined();
     expect(afterClear.directEndpoints).toBe(afterEndpoints.directEndpoints);
-=======
+  });
+});
+
 describe("applyServerConfigProjection compact wire events", () => {
   it("expands compactSnapshot, settingsPatched, modelCapabilityProfiles, and keybinding overrides", () => {
     const sharedDescriptors = [
@@ -375,6 +376,5 @@ describe("applyServerConfigProjection compact wire events", () => {
       },
     });
     expect(Option.getOrThrow(afterDelta).config.providers).toEqual(updatedProviders);
->>>>>>> upstream
   });
 });

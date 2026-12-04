@@ -4202,13 +4202,11 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         random: yield* SecureRandom.SecureRandom,
         idAllocator,
         ...(options?.onSessionInit ? { onSessionInit: options.onSessionInit } : {}),
-<<<<<<< tempo
         ...(options?.onAuthenticationFailed
           ? { onAuthenticationFailed: options.onAuthenticationFailed }
-=======
+          : {}),
         ...(options?.onModelAuthentication
           ? { onModelAuthentication: options.onModelAuthentication }
->>>>>>> upstream
           : {}),
         ...(options?.routeModelCatalog ? { routeModelCatalog: options.routeModelCatalog } : {}),
         continuationRequests: {
@@ -5763,7 +5761,9 @@ describe("ClaudeAdapterV2 background wake turns", () => {
           const home = yield* fileSystem.makeTempDirectoryScoped({
             prefix: "tempo-claude-auto-home-",
           });
-          const cwd = yield* fileSystem.makeTempDirectoryScoped({ prefix: "tempo-claude-auto-cwd-" });
+          const cwd = yield* fileSystem.makeTempDirectoryScoped({
+            prefix: "tempo-claude-auto-cwd-",
+          });
           yield* fileSystem.makeDirectory(path.join(cwd, ".claude"));
           if (file !== null) {
             yield* fileSystem.writeFileString(
@@ -6814,15 +6814,15 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     );
   });
 
-<<<<<<< tempo
-=======
   it.effect(
     "carries earlier user-only skill instructions on sends and steering with attachments",
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
-        const homePath = yield* fs.makeTempDirectoryScoped({ prefix: "tempo-claude-skill-dispatch-" });
+        const homePath = yield* fs.makeTempDirectoryScoped({
+          prefix: "tempo-claude-skill-dispatch-",
+        });
         for (const [name, userOnly] of [
           ["interrogate", true],
           ["implement", true],
@@ -6967,7 +6967,6 @@ describe("ClaudeAdapterV2 background wake turns", () => {
   });
 
   // regression: #15708 Stop must not silently drop a steer Claude queued behind a foreground task
->>>>>>> upstream
   it.effect.each([
     { reported: "auto", when: "runs in Auto" },
     { reported: "default", when: "cannot run in Auto" },
@@ -7180,7 +7179,9 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
-        const homePath = yield* fs.makeTempDirectoryScoped({ prefix: "tempo-claude-skill-dispatch-" });
+        const homePath = yield* fs.makeTempDirectoryScoped({
+          prefix: "tempo-claude-skill-dispatch-",
+        });
         for (const [name, userOnly] of [
           ["interrogate", true],
           ["implement", true],
@@ -7565,7 +7566,6 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     ),
   );
 
-<<<<<<< tempo
   // A steer Claude starts after holding the result answers in this turn, so dropping another
   // steer then must not end the turn under it.
   it.effect("keeps the turn open for a started steer when Claude drops another", () =>
@@ -7822,7 +7822,9 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     Effect.gen(function* () {
       const realFs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const homePath = yield* realFs.makeTempDirectoryScoped({ prefix: "tempo-claude-skill-gate-" });
+      const homePath = yield* realFs.makeTempDirectoryScoped({
+        prefix: "tempo-claude-skill-gate-",
+      });
       const skillsDir = path.join(homePath, "skills");
       yield* realFs.makeDirectory(path.join(skillsDir, "review"), { recursive: true });
       yield* realFs.writeFileString(
@@ -7956,7 +7958,71 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     ),
   );
 
-<<<<<<< tempo
+  // regression: #37127 a $skill inside attached terminal output selected a native skill
+  it.effect("keeps a skill token in attached terminal output as data, not a native command", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const homePath = yield* fs.makeTempDirectoryScoped({ prefix: "tempo-claude-skill-context-" });
+      const directory = path.join(homePath, "skills", "implement");
+      yield* fs.makeDirectory(directory, { recursive: true });
+      yield* fs.writeFileString(
+        path.join(directory, "SKILL.md"),
+        "---\nname: implement\n---\nImplement it.\n",
+      );
+      const harness = yield* makeWakeHarnessWithOptions({
+        settings: { ...DEFAULT_CLAUDE_SETTINGS, homePath },
+      });
+      const text = projectComposerContextForProvider({
+        text: "Explain this output: [Terminal 1 line 1](tempo-context://v1/terminal/ctx_term)",
+        records: [
+          {
+            version: 1,
+            contextId: ComposerContextId.make("ctx_term"),
+            kind: "terminal",
+            label: "Terminal 1 line 1",
+            terminalId: "term-1",
+            terminalLabel: "Terminal 1",
+            lineStart: 1,
+            lineEnd: 1,
+            text: "$implement",
+          },
+        ],
+      });
+      yield* harness.runtime.startTurn(
+        makeClaudeTestTurnInput({
+          threadId: harness.threadId,
+          providerThread: harness.providerThread,
+          now: yield* DateTime.now,
+          attemptId: RunAttemptId.make("skill-context"),
+          text,
+          attachments: [],
+          runtimePolicy: { ...CLAUDE_TEST_RUNTIME_POLICY, cwd: homePath },
+        }),
+      );
+
+      const content = harness.offeredMessages[0]?.message.content;
+      const blocks =
+        typeof content === "string"
+          ? [content]
+          : (content ?? []).map((block) => (block.type === "text" ? block.text : ""));
+      assert.isFalse(
+        blocks.some((block) => block.startsWith("/implement")),
+        JSON.stringify(blocks),
+      );
+      assert.include(blocks.join("\n"), "1 | $implement");
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+
   it.effect.each([
     { sender: "the user", origin: undefined, dispatches: true },
     { sender: "another thread's agent", origin: "thread", dispatches: false },
@@ -7972,24 +8038,10 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       yield* fs.writeFileString(
         path.join(directory, "SKILL.md"),
         "---\nname: review\n---\nFollow the review instructions.\n",
-=======
-  // regression: #37127 a $skill inside attached terminal output selected a native skill
-  it.effect("keeps a skill token in attached terminal output as data, not a native command", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const homePath = yield* fs.makeTempDirectoryScoped({ prefix: "tempo-claude-skill-context-" });
-      const directory = path.join(homePath, "skills", "implement");
-      yield* fs.makeDirectory(directory, { recursive: true });
-      yield* fs.writeFileString(
-        path.join(directory, "SKILL.md"),
-        "---\nname: implement\n---\nImplement it.\n",
->>>>>>> upstream
       );
       const harness = yield* makeWakeHarnessWithOptions({
         settings: { ...DEFAULT_CLAUDE_SETTINGS, homePath },
       });
-<<<<<<< tempo
       const turnInput = makeClaudeTestTurnInput({
         threadId: harness.threadId,
         providerThread: harness.providerThread,
@@ -8047,46 +8099,6 @@ describe("ClaudeAdapterV2 background wake turns", () => {
           dispatches,
         );
       }
-=======
-      const text = projectComposerContextForProvider({
-        text: "Explain this output: [Terminal 1 line 1](tempo-context://v1/terminal/ctx_term)",
-        records: [
-          {
-            version: 1,
-            contextId: ComposerContextId.make("ctx_term"),
-            kind: "terminal",
-            label: "Terminal 1 line 1",
-            terminalId: "term-1",
-            terminalLabel: "Terminal 1",
-            lineStart: 1,
-            lineEnd: 1,
-            text: "$implement",
-          },
-        ],
-      });
-      yield* harness.runtime.startTurn(
-        makeClaudeTestTurnInput({
-          threadId: harness.threadId,
-          providerThread: harness.providerThread,
-          now: yield* DateTime.now,
-          attemptId: RunAttemptId.make("skill-context"),
-          text,
-          attachments: [],
-          runtimePolicy: { ...CLAUDE_TEST_RUNTIME_POLICY, cwd: homePath },
-        }),
-      );
-
-      const content = harness.offeredMessages[0]?.message.content;
-      const blocks =
-        typeof content === "string"
-          ? [content]
-          : (content ?? []).map((block) => (block.type === "text" ? block.text : ""));
-      assert.isFalse(
-        blocks.some((block) => block.startsWith("/implement")),
-        JSON.stringify(blocks),
-      );
-      assert.include(blocks.join("\n"), "1 | $implement");
->>>>>>> upstream
     }).pipe(
       Effect.provide(
         Layer.mergeAll(
@@ -8232,8 +8244,6 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     ),
   );
 
-=======
->>>>>>> upstream
   const MCP_APP_CAPABILITIES = [
     "mcp_tool_ui_meta_v1",
     "mcp_read_resource_v1",
@@ -8258,19 +8268,12 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     overrides?: Partial<
       Pick<
         ClaudeAdapterV2.ClaudeAgentSdkQuerySession,
-<<<<<<< tempo
-        "mcpServerStatus" | "readMcpResource" | "listPermissionRules"
-=======
         "mcpServerStatus" | "readMcpResource" | "callMcpTool" | "listPermissionRules"
->>>>>>> upstream
       >
     >,
     toolName = "mcp__probe_server__show_weather",
     toolUseResult: unknown = { content: '{"tempC":21}', structuredContent: { tempC: 21 } },
-<<<<<<< tempo
-=======
     runtimePolicy = CLAUDE_TEST_RUNTIME_POLICY,
->>>>>>> upstream
   ) {
     const mcpRequests: Array<unknown> = [];
     const harness = yield* makeWakeHarnessWithOptions({
@@ -11360,21 +11363,17 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       const configDir = "/synthetic/Claude config";
       // The adapter resolves the cwd on the host, which adds a drive letter on Windows.
       const cwd = NodePath.resolve("/synthetic/project");
-<<<<<<< tempo
       const authFailures: Array<string> = [];
+      const reports: Array<[string, string | null]> = [];
       const harness = yield* makeWakeHarnessWithOptions({
         environment: { CLAUDE_CONFIG_DIR: configDir },
         onAuthenticationFailed: (message) =>
           Effect.sync(() => {
             authFailures.push(message);
-=======
-      const reports: Array<[string, string | null]> = [];
-      const harness = yield* makeWakeHarnessWithOptions({
-        environment: { CLAUDE_CONFIG_DIR: configDir },
-        onModelAuthentication: (state, cwd) =>
+          }),
+        onModelAuthentication: (state, reportCwd) =>
           Effect.sync(() => {
-            reports.push([state, cwd]);
->>>>>>> upstream
+            reports.push([state, reportCwd]);
           }),
       });
       const now = yield* DateTime.now;
@@ -11412,11 +11411,8 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       assert.include(terminal.failure.message, configDir);
       assert.include(terminal.failure.message, JSON.stringify(cwd));
       assert.notInclude(terminal.failure.message, "repeated API errors");
-<<<<<<< tempo
       assert.deepEqual(authFailures, [terminal.failure.message]);
-=======
       assert.deepEqual(reports, [["rejected", cwd]]);
->>>>>>> upstream
     }).pipe(
       Effect.provide(
         Layer.mergeAll(
@@ -11431,19 +11427,16 @@ describe("ClaudeAdapterV2 background wake turns", () => {
 
   it.effect("shows a 403 permission error instead of the login hint", () =>
     Effect.gen(function* () {
-<<<<<<< tempo
       const authFailures: Array<string> = [];
+      const reports: string[] = [];
       const harness = yield* makeWakeHarnessWithOptions({
         onAuthenticationFailed: (message) =>
           Effect.sync(() => {
             authFailures.push(message);
-=======
-      const reports: string[] = [];
-      const harness = yield* makeWakeHarnessWithOptions({
+          }),
         onModelAuthentication: (state) =>
           Effect.sync(() => {
             reports.push(state);
->>>>>>> upstream
           }),
       });
       const now = yield* DateTime.now;
@@ -11479,9 +11472,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       if (terminal.status !== "failed") return;
       assert.equal(terminal.failure.message, cliText);
       assert.equal(terminal.failure.code, "api_error_403");
-<<<<<<< tempo
       assert.deepEqual(authFailures, []);
-=======
       assert.deepEqual(reports, []);
     }).pipe(
       Effect.provide(
@@ -11540,7 +11531,6 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         }).pipe(Effect.scoped);
         assert.deepEqual(reports, reported);
       }
->>>>>>> upstream
     }).pipe(
       Effect.provide(
         Layer.mergeAll(
@@ -16978,7 +16968,6 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     ),
   );
 
-<<<<<<< tempo
   // regression: upstream #13978 an artifact's live-update watcher was listed as a working agent
   it.effect("tracks Claude live-update watchers as monitors, not subagents", () =>
     Effect.gen(function* () {
@@ -17059,7 +17048,8 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         ),
       ),
     ),
-=======
+  );
+
   it.effect(
     "matches background waits, pending-work checks, wakes, and restarts after init adopts a new session id",
     () =>
@@ -17212,7 +17202,6 @@ describe("ClaudeAdapterV2 background wake turns", () => {
           ),
         ),
       ),
->>>>>>> upstream
   );
 
   it.effect("keeps a running Claude monitor typed after many newer monitors end", () =>
@@ -27676,11 +27665,6 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     ),
   );
 
-<<<<<<< tempo
-  it.effect(
-    "preserves buffered local_bash notification classification across model/policy query replacement",
-    () =>
-=======
   // Claude reports a background subagent `completed` when it ends its turn to wait on its
   // own background shell (parent_task_id), then resumes it when that shell finishes.
   it.effect("keeps a subagent running while its own background command still runs", () =>
@@ -27819,9 +27803,9 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     ),
   );
 
-  it.effect("resets Waiting roster and wake eligibility when the CLI process is replaced", () =>
-    Effect.scoped(
->>>>>>> upstream
+  it.effect(
+    "preserves buffered local_bash notification classification across model/policy query replacement",
+    () =>
       Effect.gen(function* () {
         const changes = yield* makeChangeSignal;
         const fileSystem = yield* FileSystem.FileSystem;

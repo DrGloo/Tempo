@@ -10,6 +10,7 @@ import { makeProviderClientRegistry, type ProviderIcon } from "@drgloo/provider-
 import { modelShortName } from "@drgloo/provider-core/modelShortName";
 import { cursorClient } from "@drgloo/provider-cursor/client";
 import { fxClient } from "@drgloo/provider-fx/client";
+import { grokClient } from "@drgloo/provider-grok/client";
 import { kiroClient } from "@drgloo/provider-kiro/client";
 import { museClient } from "@drgloo/provider-muse/client";
 import { openCodeClient } from "@drgloo/provider-opencode/client";
@@ -56,6 +57,7 @@ export const providerClients = makeProviderClientRegistry([
     settingsSchema: ClaudeSettings,
   },
   cursorClient,
+  grokClient,
   fxClient,
   openCodeClient,
   {

@@ -1,5 +1,4 @@
 import { mFallback, msg, plural, part } from "gt-i18n";
-import type { M } from "gt-i18n";
 import {
   repositoryRewindCheckpoint,
   TASK_FOLDER_DEFAULT_REPOSITORIES_MAX,

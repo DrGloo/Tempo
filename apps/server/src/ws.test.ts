@@ -1728,7 +1728,6 @@ it.effect(
               method: "browser-session-cookie",
               scopes: [],
             },
-            {},
             yield* ServerBrowser.ServerBrowser,
             () => Effect.void,
             { secretReferences: true },
@@ -2187,15 +2186,6 @@ it.effect("on-demand clients get provider config without workspace snapshots", (
     assert.isBelow(JSON.stringify(light.config.providers).length, 1024);
     yield* server.write(0, { _tag: "Ack", requestId: lightRequest });
 
-<<<<<<< tempo
-    // A probe that only restamps checkedAt sends nothing: the next push is the 00:10 one below.
-    yield* Queue.offer(providerChanges, [{ ...heavy, checkedAt: "2026-10-25T00:01:00.000Z" }]);
-    yield* Queue.take(pulled);
-    yield* TestClock.adjust("1 second");
-
-    // A health check sends the provider without the lists the client already holds.
-    yield* Queue.offer(providerChanges, [{ ...heavy, checkedAt: "2026-10-25T00:10:00.000Z" }]);
-=======
     // A checkedAt-only health check sends nothing; the next real status change sends a compact delta.
     yield* Queue.offer(providerChanges, [
       {
@@ -2241,7 +2231,6 @@ it.effect("on-demand clients get provider config without workspace snapshots", (
         },
       },
     ]);
->>>>>>> upstream
     yield* Queue.take(pulled);
     yield* TestClock.adjust("1 second");
     const delta = (yield* Queue.take(responses)) as ServerConfigStreamEvent;
@@ -4044,16 +4033,6 @@ it.effect("a session that can only read sees a workflow run but cannot steer it"
   }).pipe(Effect.provide(layerWorkflowRpcTest), Effect.scoped),
 );
 
-<<<<<<< tempo
-<<<<<<< tempo
-it.effect(
-  "subscribeServerConfig emits configDigest and snapshot-unchanged when digest matches",
-  () =>
-    Effect.gen(function* () {
-      const settings = yield* ServerSettings.ServerSettingsService;
-      const responses = yield* Queue.unbounded<ServerConfigStreamEvent>();
-      const configRpcServices = Layer.mergeAll(
-=======
 const serverConfigEventJsonCodec = Schema.toCodecJson(ServerConfigStreamEvent);
 const encodeServerConfigEventJson = Schema.encodeSync(serverConfigEventJsonCodec);
 const decodeServerConfigEventJson = Schema.decodeUnknownSync(serverConfigEventJsonCodec);
@@ -4079,7 +4058,6 @@ const compactConfigRpcs = WsRpcGroup.omit(
     > => !(compactConfigTags as ReadonlyArray<string>).includes(tag),
   ),
 );
-
 it.effect(
   "compact ServerConfig cuts bootstrap and settings-edit RX bytes while keeping exact parity with legacy clients",
   () =>
@@ -4201,32 +4179,12 @@ it.effect(
       const compactRequestId = RpcMessage.RequestId("compact-config");
       const scopes = [AuthOrchestrationReadScope, AuthSettingsWriteScope];
       const services = Layer.mergeAll(
->>>>>>> upstream
         layerUnusedConfigRpcServices,
         Layer.mock(ExternalLauncher.ExternalLauncher)({
           resolveAvailableEditors: () => Effect.succeed([]),
           resolveFileManagerRevealKind: () => Effect.undefined,
         }),
         Layer.mock(ProviderRegistry.ProviderRegistry)({
-<<<<<<< tempo
-          getProviders: Effect.succeed([]),
-          streamChanges: Stream.never,
-          refresh: () => Effect.succeed([]),
-          refreshWorkspaceSnapshot: () => Effect.succeed([]),
-        }),
-        Layer.mock(ProjectService.ProjectService)({
-          workspaceScanDirectory: (cwd) => Effect.succeed(cwd),
-        }),
-        Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({
-          listInstances: Effect.succeed([]),
-          getInstance: () => Effect.succeed(undefined as never),
-        }),
-        Layer.mock(UsageLimitSources.UsageLimitSources)({
-          current: Effect.succeed([]),
-          streamChanges: Stream.never,
-          refresh: Effect.void,
-        }),
-=======
           getProviders: Effect.sync(() => currentProviders),
           streamChanges: Stream.unwrap(
             PubSub.subscribe(providerChanges).pipe(
@@ -4240,7 +4198,6 @@ it.effect(
           ),
         }),
         Layer.mock(UsageLimitSources.UsageLimitSources)({ streamChanges: Stream.make([]) }),
->>>>>>> upstream
         Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({
           resolveTargets: () => Effect.succeed([]),
         }),
@@ -4255,17 +4212,10 @@ it.effect(
         Layer.mock(ThreadWorkspaceService.ThreadWorkspaceService)({}),
         Layer.mock(ServerEnvironment.ServerEnvironment)({
           getDescriptor: Effect.succeed({
-<<<<<<< tempo
-            environmentId: EnvironmentId.make("digest-test"),
-            label: "Digest test",
-            platform: { os: "linux", arch: "x64" },
-            serverVersion: "0.0.0",
-=======
             environmentId: EnvironmentId.make("compact-config-test"),
             label: "Compact Config Test",
             platform: { os: "linux", arch: "x64" },
             serverVersion: "1.0.0",
->>>>>>> upstream
             capabilities: { repositoryIdentity: false },
           }),
         }),
@@ -4275,33 +4225,6 @@ it.effect(
               policy: "loopback-browser",
               bootstrapMethods: [],
               sessionMethods: ["browser-session-cookie"],
-<<<<<<< tempo
-              sessionCookieName: "digest-test-session",
-            }),
-        }),
-      );
-      const server = yield* RpcServer.makeNoSerialization(
-        RpcGroup.make(WsSubscribeServerConfigRpc),
-        {
-          ...WS_RPC_SERVER_OPTIONS,
-          onFromServer: (response) =>
-            response._tag === "Chunk"
-              ? Effect.forEach(
-                  response.values,
-                  (value) => Queue.offer(responses, value as ServerConfigStreamEvent),
-                  { discard: true },
-                )
-              : Effect.void,
-        },
-      ).pipe(
-        Effect.provide(
-          layerWsRpc(
-            {
-              sessionId: AuthSessionId.make("digest-test"),
-              subject: "digest-test",
-              method: "browser-session-cookie",
-              scopes: [],
-=======
               sessionCookieName: "compact-config-session",
             }),
         }),
@@ -4330,13 +4253,318 @@ it.effect(
               subject: "compact-test",
               method: "browser-session-cookie",
               scopes,
->>>>>>> upstream
             },
-            {},
             yield* ServerBrowser.ServerBrowser,
             () => Effect.void,
             { secretReferences: true },
-<<<<<<< tempo
+          ).pipe(Layer.provide(services), Layer.merge(RpcAuthorization.layer(scopes))),
+        ),
+      );
+
+      yield* server.write(0, {
+        _tag: "Request",
+        id: legacyRequestId,
+        tag: WS_METHODS.subscribeServerConfig,
+        payload: {},
+        headers: Headers.empty,
+      });
+      yield* server.write(0, {
+        _tag: "Request",
+        id: compactRequestId,
+        tag: WS_METHODS.subscribeServerConfig,
+        payload: {
+          keybindingsOverridesOnly: true,
+          modelCapabilityProfiles: true,
+          sparseSettings: true,
+          providerStatusDeltas: true,
+        },
+        headers: Headers.empty,
+      });
+
+      const legacyBootstrap = yield* Queue.take(legacyEvents);
+      const compactBootstrap = yield* Queue.take(compactEvents);
+      assert.equal(legacyBootstrap.type, "snapshot");
+      assert.equal(compactBootstrap.type, "compactSnapshot");
+      if (legacyBootstrap.type !== "snapshot" || compactBootstrap.type !== "compactSnapshot") {
+        return yield* Effect.die("Missing initial bootstrap snapshots");
+      }
+
+      const legacyBootstrapWire = JSON.stringify(encodeServerConfigEventJson(legacyBootstrap));
+      const compactBootstrapWire = JSON.stringify(encodeServerConfigEventJson(compactBootstrap));
+      const decodedCompactBootstrap = decodeServerConfigEventJson(JSON.parse(compactBootstrapWire));
+      assert.equal(decodedCompactBootstrap.type, "compactSnapshot");
+      if (decodedCompactBootstrap.type !== "compactSnapshot") {
+        return yield* Effect.die("Expected compactSnapshot after wire round-trip");
+      }
+      assert.deepEqual(decodedCompactBootstrap.config.keybindings, []);
+      assert.equal(
+        Object.keys(decodedCompactBootstrap.config.modelCapabilityProfiles ?? {}).length,
+        3,
+      );
+      assert.isDefined(decodedCompactBootstrap.config.sparseSettings);
+      assert.equal(decodedCompactBootstrap.config.sparseSettings?.idleCompaction, "onReturn");
+      assert.isAtMost(Object.keys(decodedCompactBootstrap.config.sparseSettings ?? {}).length, 3);
+
+      const expandedBootstrap = {
+        ...expandCompactServerConfig(decodedCompactBootstrap.config),
+        keybindings: mergeWithDefaultKeybindings(decodedCompactBootstrap.config.keybindings),
+      };
+      const { serverTime: _expandedServerTime, ...expandedWithoutTime } = expandedBootstrap;
+      const { serverTime: _legacyServerTime, ...legacyWithoutTime } = legacyBootstrap.config;
+      assert.deepEqual(expandedWithoutTime, legacyWithoutTime);
+      assert.isAtMost(
+        Buffer.byteLength(compactBootstrapWire),
+        Buffer.byteLength(legacyBootstrapWire) * 0.3,
+      );
+
+      yield* server.write(0, { _tag: "Ack", requestId: legacyRequestId });
+      yield* server.write(0, { _tag: "Ack", requestId: compactRequestId });
+
+      yield* server.write(0, {
+        _tag: "Request",
+        id: RpcMessage.RequestId("update-legacy"),
+        tag: WS_METHODS.serverUpdateSettings,
+        payload: { patch: { defaultAutoPull: true } },
+        headers: Headers.empty,
+      });
+      const [, legacyReplyValue] = yield* Queue.take(unaryReplies);
+      const legacySettingsEvent = yield* Queue.take(legacyEvents);
+      const compactSettingsEvent = yield* Queue.take(compactEvents);
+      yield* server.write(0, { _tag: "Ack", requestId: legacyRequestId });
+      yield* server.write(0, { _tag: "Ack", requestId: compactRequestId });
+
+      yield* server.write(0, {
+        _tag: "Request",
+        id: RpcMessage.RequestId("update-compact"),
+        tag: WS_METHODS.serverUpdateSettings,
+        payload: { patch: { enableProviderUpdateChecks: false }, sparseResult: true },
+        headers: Headers.empty,
+      });
+      const [, compactReplyValue] = yield* Queue.take(unaryReplies);
+      const legacySettingsEvent2 = yield* Queue.take(legacyEvents);
+      const compactSettingsEvent2 = yield* Queue.take(compactEvents);
+      yield* server.write(0, { _tag: "Ack", requestId: legacyRequestId });
+      yield* server.write(0, { _tag: "Ack", requestId: compactRequestId });
+
+      assert.equal(legacySettingsEvent.type, "settingsUpdated");
+      assert.equal(compactSettingsEvent.type, "settingsPatched");
+      assert.equal(legacySettingsEvent2.type, "settingsUpdated");
+      assert.equal(compactSettingsEvent2.type, "settingsPatched");
+      if (
+        legacySettingsEvent.type !== "settingsUpdated" ||
+        compactSettingsEvent.type !== "settingsPatched" ||
+        legacySettingsEvent2.type !== "settingsUpdated" ||
+        compactSettingsEvent2.type !== "settingsPatched"
+      ) {
+        return yield* Effect.die("Expected settings update events");
+      }
+
+      const afterFirstPatch = applyServerSettingsWirePatch(
+        expandedBootstrap.settings,
+        compactSettingsEvent.payload,
+      );
+      assert.deepEqual(afterFirstPatch, legacySettingsEvent.payload.settings);
+      const afterSecondPatch = applyServerSettingsWirePatch(
+        afterFirstPatch,
+        compactSettingsEvent2.payload,
+      );
+      assert.deepEqual(afterSecondPatch, legacySettingsEvent2.payload.settings);
+
+      const legacyReplyWire = JSON.stringify(
+        encodeServerSettingsUpdateResultJson(legacyReplyValue as never),
+      );
+      const compactReplyWire = JSON.stringify(
+        encodeServerSettingsUpdateResultJson(compactReplyValue as never),
+      );
+      assert.deepEqual(
+        decodeServerSettingsUpdateResultJson(JSON.parse(compactReplyWire)),
+        legacySettingsEvent2.payload.settings,
+      );
+
+      const legacyEditRxBytes =
+        Buffer.byteLength(legacyReplyWire) +
+        Buffer.byteLength(JSON.stringify(encodeServerConfigEventJson(legacySettingsEvent2)));
+      const compactEditRxBytes =
+        Buffer.byteLength(compactReplyWire) +
+        Buffer.byteLength(JSON.stringify(encodeServerConfigEventJson(compactSettingsEvent2)));
+      assert.isAtMost(compactEditRxBytes, legacyEditRxBytes * 0.25);
+
+      yield* server.write(0, {
+        _tag: "Request",
+        id: RpcMessage.RequestId("upsert-kb"),
+        tag: WS_METHODS.serverUpsertKeybinding,
+        payload: {
+          key: "mod+d",
+          command: "diff.toggle",
+          when: "false",
+          replace: { key: "mod+d", command: "diff.toggle", when: "!terminalFocus" },
+          overridesOnly: true,
+        },
+        headers: Headers.empty,
+      });
+      const [, upsertReply] = yield* Queue.take(unaryReplies);
+      const legacyKbEvent = yield* Queue.take(legacyEvents);
+      const compactKbEvent = yield* Queue.take(compactEvents);
+      yield* server.write(0, { _tag: "Ack", requestId: legacyRequestId });
+      yield* server.write(0, { _tag: "Ack", requestId: compactRequestId });
+
+      assert.equal(legacyKbEvent.type, "keybindingsUpdated");
+      assert.equal(compactKbEvent.type, "keybindingsUpdated");
+      if (
+        legacyKbEvent.type !== "keybindingsUpdated" ||
+        compactKbEvent.type !== "keybindingsUpdated"
+      ) {
+        return yield* Effect.die("Expected keybindingsUpdated");
+      }
+      assert.equal(compactKbEvent.payload.keybindings.length, 1);
+      assert.deepEqual(
+        (upsertReply as { readonly keybindings: unknown }).keybindings,
+        compactKbEvent.payload.keybindings,
+      );
+      assert.equal(
+        mergeWithDefaultKeybindings(compactKbEvent.payload.keybindings).length,
+        DEFAULT_RESOLVED_KEYBINDINGS.length,
+      );
+      assert.deepEqual(
+        mergeWithDefaultKeybindings(compactKbEvent.payload.keybindings).filter(
+          (rule) => rule.command === "diff.toggle",
+        ),
+        legacyKbEvent.payload.keybindings.filter((rule) => rule.command === "diff.toggle"),
+      );
+
+      yield* Queue.take(providerSubscribed);
+      yield* Queue.take(providerSubscribed);
+      const updatedProviders: ReadonlyArray<ServerProvider> = [
+        makeProvider("claudeAgent", "claudeAgent", 11, claudeOptions, "2026-11-01T00:05:00.000Z"),
+        initialProviders[1]!,
+        initialProviders[2]!,
+      ];
+      currentProviders = updatedProviders;
+      yield* PubSub.publish(providerChanges, updatedProviders);
+      yield* Queue.take(providerPulled);
+      yield* Queue.take(providerPulled);
+      yield* TestClock.adjust("1 second");
+
+      const legacyProviderEvent = yield* Queue.take(legacyEvents);
+      const compactProviderEvent = yield* Queue.take(compactEvents);
+      assert.equal(legacyProviderEvent.type, "providerStatuses");
+      assert.equal(compactProviderEvent.type, "providerStatusDeltas");
+      if (
+        legacyProviderEvent.type !== "providerStatuses" ||
+        compactProviderEvent.type !== "providerStatusDeltas"
+      ) {
+        return yield* Effect.die("Expected provider status events");
+      }
+      assert.isDefined(compactProviderEvent.payload.modelCapabilityProfiles);
+      const expandedDeltaProviders = applyServerProviderDeltas(
+        expandedBootstrap.providers,
+        expandProviderModelCapabilities(
+          compactProviderEvent.payload.providers,
+          compactProviderEvent.payload.modelCapabilityProfiles,
+        ),
+      );
+      assert.deepEqual(expandedDeltaProviders, legacyProviderEvent.payload.providers);
+
+      yield* server.write(0, { _tag: "Interrupt", requestId: legacyRequestId, interruptors: [] });
+      yield* server.write(0, { _tag: "Interrupt", requestId: compactRequestId, interruptors: [] });
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          Layer.fresh(layerConfigSources),
+          Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker)({}),
+          Layer.mock(ServerBrowser.ServerBrowser)({}),
+        ),
+      ),
+      Effect.scoped,
+    ),
+);
+
+it.effect(
+  "subscribeServerConfig emits configDigest and snapshot-unchanged when digest matches",
+  () =>
+    Effect.gen(function* () {
+      const settings = yield* ServerSettings.ServerSettingsService;
+      const responses = yield* Queue.unbounded<ServerConfigStreamEvent>();
+      const configRpcServices = Layer.mergeAll(
+        layerUnusedConfigRpcServices,
+        Layer.mock(ExternalLauncher.ExternalLauncher)({
+          resolveAvailableEditors: () => Effect.succeed([]),
+          resolveFileManagerRevealKind: () => Effect.undefined,
+        }),
+        Layer.mock(ProviderRegistry.ProviderRegistry)({
+          getProviders: Effect.succeed([]),
+          streamChanges: Stream.never,
+          refresh: () => Effect.succeed([]),
+          refreshWorkspaceSnapshot: () => Effect.succeed([]),
+        }),
+        Layer.mock(ProjectService.ProjectService)({
+          workspaceScanDirectory: (cwd) => Effect.succeed(cwd),
+        }),
+        Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({
+          listInstances: Effect.succeed([]),
+          getInstance: () => Effect.succeed(undefined as never),
+        }),
+        Layer.mock(UsageLimitSources.UsageLimitSources)({
+          current: Effect.succeed([]),
+          streamChanges: Stream.never,
+          refresh: Effect.void,
+        }),
+        Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({
+          resolveTargets: () => Effect.succeed([]),
+        }),
+        Layer.mock(DirectEndpoints.DirectEndpoints)({
+          resolve: () => Effect.succeed([]),
+          resolveAvailable: () => Effect.succeed([]),
+        }),
+        Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+          scratchRoot: Effect.succeedNone,
+          namedProjectsRoot: process.cwd(),
+        }),
+        Layer.mock(ThreadWorkspaceService.ThreadWorkspaceService)({}),
+        Layer.mock(ServerEnvironment.ServerEnvironment)({
+          getDescriptor: Effect.succeed({
+            environmentId: EnvironmentId.make("digest-test"),
+            label: "Digest test",
+            platform: { os: "linux", arch: "x64" },
+            serverVersion: "0.0.0",
+            capabilities: { repositoryIdentity: false },
+          }),
+        }),
+        Layer.mock(EnvironmentAuth.EnvironmentAuth)({
+          getDescriptor: () =>
+            Effect.succeed({
+              policy: "loopback-browser",
+              bootstrapMethods: [],
+              sessionMethods: ["browser-session-cookie"],
+              sessionCookieName: "digest-test-session",
+            }),
+        }),
+      );
+      const server = yield* RpcServer.makeNoSerialization(
+        RpcGroup.make(WsSubscribeServerConfigRpc),
+        {
+          ...WS_RPC_SERVER_OPTIONS,
+          onFromServer: (response) =>
+            response._tag === "Chunk"
+              ? Effect.forEach(
+                  response.values,
+                  (value) => Queue.offer(responses, value as ServerConfigStreamEvent),
+                  { discard: true },
+                )
+              : Effect.void,
+        },
+      ).pipe(
+        Effect.provide(
+          layerWsRpc(
+            {
+              sessionId: AuthSessionId.make("digest-test"),
+              subject: "digest-test",
+              method: "browser-session-cookie",
+              scopes: [],
+            },
+            yield* ServerBrowser.ServerBrowser,
+            () => Effect.void,
+            { secretReferences: true },
           ).pipe(Layer.provide(configRpcServices)),
         ),
       );
@@ -4345,20 +4573,10 @@ it.effect(
       yield* server.write(0, {
         _tag: "Request",
         id: firstId,
-=======
-          ).pipe(Layer.provide(services), Layer.merge(RpcAuthorization.layer(scopes))),
-        ),
-      );
-
-      yield* server.write(0, {
-        _tag: "Request",
-        id: legacyRequestId,
->>>>>>> upstream
         tag: WS_METHODS.subscribeServerConfig,
         payload: {},
         headers: Headers.empty,
       });
-<<<<<<< tempo
       const first = yield* Queue.take(responses);
       assert.equal(first.type, "snapshot");
       if (first.type !== "snapshot") return yield* Effect.die("Expected initial snapshot");
@@ -4641,7 +4859,8 @@ it.effect(
         replayedProject!.sequence,
       );
     }).pipe(Effect.scoped, Effect.provide(ReplayTestLayer)),
-=======
+);
+
 const vcsRefreshStatusRpcs = WsRpcGroup.omit(
   ...[...WsRpcGroup.requests.keys()].filter(
     (
@@ -4708,7 +4927,6 @@ it.effect("vcs.refreshStatus omits the full status payload when omitResult is tr
             method: "browser-session-cookie",
             scopes,
           },
-          {},
           yield* ServerBrowser.ServerBrowser,
           () => Effect.void,
           { secretReferences: true },
@@ -4737,216 +4955,4 @@ it.effect("vcs.refreshStatus omits the full status payload when omitResult is tr
       { cwd: "/repo", localOnly: true },
     ]);
   }).pipe(Effect.provide(layerWorkflowRpcTest), Effect.scoped),
->>>>>>> upstream
-=======
-      yield* server.write(0, {
-        _tag: "Request",
-        id: compactRequestId,
-        tag: WS_METHODS.subscribeServerConfig,
-        payload: {
-          keybindingsOverridesOnly: true,
-          modelCapabilityProfiles: true,
-          sparseSettings: true,
-          providerStatusDeltas: true,
-        },
-        headers: Headers.empty,
-      });
-
-      const legacyBootstrap = yield* Queue.take(legacyEvents);
-      const compactBootstrap = yield* Queue.take(compactEvents);
-      assert.equal(legacyBootstrap.type, "snapshot");
-      assert.equal(compactBootstrap.type, "compactSnapshot");
-      if (legacyBootstrap.type !== "snapshot" || compactBootstrap.type !== "compactSnapshot") {
-        return yield* Effect.die("Missing initial bootstrap snapshots");
-      }
-
-      const legacyBootstrapWire = JSON.stringify(encodeServerConfigEventJson(legacyBootstrap));
-      const compactBootstrapWire = JSON.stringify(encodeServerConfigEventJson(compactBootstrap));
-      const decodedCompactBootstrap = decodeServerConfigEventJson(JSON.parse(compactBootstrapWire));
-      assert.equal(decodedCompactBootstrap.type, "compactSnapshot");
-      if (decodedCompactBootstrap.type !== "compactSnapshot") {
-        return yield* Effect.die("Expected compactSnapshot after wire round-trip");
-      }
-      assert.deepEqual(decodedCompactBootstrap.config.keybindings, []);
-      assert.equal(
-        Object.keys(decodedCompactBootstrap.config.modelCapabilityProfiles ?? {}).length,
-        3,
-      );
-      assert.isDefined(decodedCompactBootstrap.config.sparseSettings);
-      assert.equal(decodedCompactBootstrap.config.sparseSettings?.idleCompaction, "onReturn");
-      assert.isAtMost(Object.keys(decodedCompactBootstrap.config.sparseSettings ?? {}).length, 3);
-
-      const expandedBootstrap = {
-        ...expandCompactServerConfig(decodedCompactBootstrap.config),
-        keybindings: mergeWithDefaultKeybindings(decodedCompactBootstrap.config.keybindings),
-      };
-      const { serverTime: _expandedServerTime, ...expandedWithoutTime } = expandedBootstrap;
-      const { serverTime: _legacyServerTime, ...legacyWithoutTime } = legacyBootstrap.config;
-      assert.deepEqual(expandedWithoutTime, legacyWithoutTime);
-      assert.isAtMost(
-        Buffer.byteLength(compactBootstrapWire),
-        Buffer.byteLength(legacyBootstrapWire) * 0.3,
-      );
-
-      yield* server.write(0, { _tag: "Ack", requestId: legacyRequestId });
-      yield* server.write(0, { _tag: "Ack", requestId: compactRequestId });
-
-      yield* server.write(0, {
-        _tag: "Request",
-        id: RpcMessage.RequestId("update-legacy"),
-        tag: WS_METHODS.serverUpdateSettings,
-        payload: { patch: { defaultAutoPull: true } },
-        headers: Headers.empty,
-      });
-      const [, legacyReplyValue] = yield* Queue.take(unaryReplies);
-      const legacySettingsEvent = yield* Queue.take(legacyEvents);
-      const compactSettingsEvent = yield* Queue.take(compactEvents);
-      yield* server.write(0, { _tag: "Ack", requestId: legacyRequestId });
-      yield* server.write(0, { _tag: "Ack", requestId: compactRequestId });
-
-      yield* server.write(0, {
-        _tag: "Request",
-        id: RpcMessage.RequestId("update-compact"),
-        tag: WS_METHODS.serverUpdateSettings,
-        payload: { patch: { enableProviderUpdateChecks: false }, sparseResult: true },
-        headers: Headers.empty,
-      });
-      const [, compactReplyValue] = yield* Queue.take(unaryReplies);
-      const legacySettingsEvent2 = yield* Queue.take(legacyEvents);
-      const compactSettingsEvent2 = yield* Queue.take(compactEvents);
-      yield* server.write(0, { _tag: "Ack", requestId: legacyRequestId });
-      yield* server.write(0, { _tag: "Ack", requestId: compactRequestId });
-
-      assert.equal(legacySettingsEvent.type, "settingsUpdated");
-      assert.equal(compactSettingsEvent.type, "settingsPatched");
-      assert.equal(legacySettingsEvent2.type, "settingsUpdated");
-      assert.equal(compactSettingsEvent2.type, "settingsPatched");
-      if (
-        legacySettingsEvent.type !== "settingsUpdated" ||
-        compactSettingsEvent.type !== "settingsPatched" ||
-        legacySettingsEvent2.type !== "settingsUpdated" ||
-        compactSettingsEvent2.type !== "settingsPatched"
-      ) {
-        return yield* Effect.die("Expected settings update events");
-      }
-
-      const afterFirstPatch = applyServerSettingsWirePatch(
-        expandedBootstrap.settings,
-        compactSettingsEvent.payload,
-      );
-      assert.deepEqual(afterFirstPatch, legacySettingsEvent.payload.settings);
-      const afterSecondPatch = applyServerSettingsWirePatch(
-        afterFirstPatch,
-        compactSettingsEvent2.payload,
-      );
-      assert.deepEqual(afterSecondPatch, legacySettingsEvent2.payload.settings);
-
-      const legacyReplyWire = JSON.stringify(
-        encodeServerSettingsUpdateResultJson(legacyReplyValue as never),
-      );
-      const compactReplyWire = JSON.stringify(
-        encodeServerSettingsUpdateResultJson(compactReplyValue as never),
-      );
-      assert.deepEqual(
-        decodeServerSettingsUpdateResultJson(JSON.parse(compactReplyWire)),
-        legacySettingsEvent2.payload.settings,
-      );
-
-      const legacyEditRxBytes =
-        Buffer.byteLength(legacyReplyWire) +
-        Buffer.byteLength(JSON.stringify(encodeServerConfigEventJson(legacySettingsEvent2)));
-      const compactEditRxBytes =
-        Buffer.byteLength(compactReplyWire) +
-        Buffer.byteLength(JSON.stringify(encodeServerConfigEventJson(compactSettingsEvent2)));
-      assert.isAtMost(compactEditRxBytes, legacyEditRxBytes * 0.25);
-
-      yield* server.write(0, {
-        _tag: "Request",
-        id: RpcMessage.RequestId("upsert-kb"),
-        tag: WS_METHODS.serverUpsertKeybinding,
-        payload: {
-          key: "mod+d",
-          command: "diff.toggle",
-          when: "false",
-          replace: { key: "mod+d", command: "diff.toggle", when: "!terminalFocus" },
-          overridesOnly: true,
-        },
-        headers: Headers.empty,
-      });
-      const [, upsertReply] = yield* Queue.take(unaryReplies);
-      const legacyKbEvent = yield* Queue.take(legacyEvents);
-      const compactKbEvent = yield* Queue.take(compactEvents);
-      yield* server.write(0, { _tag: "Ack", requestId: legacyRequestId });
-      yield* server.write(0, { _tag: "Ack", requestId: compactRequestId });
-
-      assert.equal(legacyKbEvent.type, "keybindingsUpdated");
-      assert.equal(compactKbEvent.type, "keybindingsUpdated");
-      if (
-        legacyKbEvent.type !== "keybindingsUpdated" ||
-        compactKbEvent.type !== "keybindingsUpdated"
-      ) {
-        return yield* Effect.die("Expected keybindingsUpdated");
-      }
-      assert.equal(compactKbEvent.payload.keybindings.length, 1);
-      assert.deepEqual(
-        (upsertReply as { readonly keybindings: unknown }).keybindings,
-        compactKbEvent.payload.keybindings,
-      );
-      assert.equal(
-        mergeWithDefaultKeybindings(compactKbEvent.payload.keybindings).length,
-        DEFAULT_RESOLVED_KEYBINDINGS.length,
-      );
-      assert.deepEqual(
-        mergeWithDefaultKeybindings(compactKbEvent.payload.keybindings).filter(
-          (rule) => rule.command === "diff.toggle",
-        ),
-        legacyKbEvent.payload.keybindings.filter((rule) => rule.command === "diff.toggle"),
-      );
-
-      yield* Queue.take(providerSubscribed);
-      yield* Queue.take(providerSubscribed);
-      const updatedProviders: ReadonlyArray<ServerProvider> = [
-        makeProvider("claudeAgent", "claudeAgent", 11, claudeOptions, "2026-11-01T00:05:00.000Z"),
-        initialProviders[1]!,
-        initialProviders[2]!,
-      ];
-      currentProviders = updatedProviders;
-      yield* PubSub.publish(providerChanges, updatedProviders);
-      yield* Queue.take(providerPulled);
-      yield* Queue.take(providerPulled);
-      yield* TestClock.adjust("1 second");
-
-      const legacyProviderEvent = yield* Queue.take(legacyEvents);
-      const compactProviderEvent = yield* Queue.take(compactEvents);
-      assert.equal(legacyProviderEvent.type, "providerStatuses");
-      assert.equal(compactProviderEvent.type, "providerStatusDeltas");
-      if (
-        legacyProviderEvent.type !== "providerStatuses" ||
-        compactProviderEvent.type !== "providerStatusDeltas"
-      ) {
-        return yield* Effect.die("Expected provider status events");
-      }
-      assert.isDefined(compactProviderEvent.payload.modelCapabilityProfiles);
-      const expandedDeltaProviders = applyServerProviderDeltas(
-        expandedBootstrap.providers,
-        expandProviderModelCapabilities(
-          compactProviderEvent.payload.providers,
-          compactProviderEvent.payload.modelCapabilityProfiles,
-        ),
-      );
-      assert.deepEqual(expandedDeltaProviders, legacyProviderEvent.payload.providers);
-
-      yield* server.write(0, { _tag: "Interrupt", requestId: legacyRequestId, interruptors: [] });
-      yield* server.write(0, { _tag: "Interrupt", requestId: compactRequestId, interruptors: [] });
-    }).pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          Layer.fresh(layerConfigSources),
-          Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker)({}),
-          Layer.mock(ServerBrowser.ServerBrowser)({}),
-        ),
-      ),
-      Effect.scoped,
-    ),
->>>>>>> upstream
 );

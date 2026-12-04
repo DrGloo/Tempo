@@ -304,12 +304,8 @@ export const make = Effect.gen(function* () {
       peerLinkPairingCodes: true,
       shellThreadFamilies: true,
       shellOlderSettled: true,
-<<<<<<< tempo
-=======
       htmlPreviewTheme: true,
-      agentFeedback: true,
       wsAckWindow: MAX_SOCKET_ACK_WINDOW,
->>>>>>> upstream
     },
   };
 

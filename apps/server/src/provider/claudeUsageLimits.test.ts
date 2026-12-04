@@ -301,7 +301,6 @@ describe("claudeRateLimitEventToUpdate", () => {
     });
   });
 
-<<<<<<< tempo
   // regression: upstream #24114
   it("reads a setup token's limits from the windows its session events stream", () => {
     const { limits, names } = claudeUsageResponseToLimits({
@@ -333,7 +332,8 @@ describe("claudeRateLimitEventToUpdate", () => {
         response: { rate_limits_available: false, rate_limits: null },
       }).limits.unavailable?.reason,
     ).toBe("unsupported");
-=======
+  });
+
   it("maps every window in the unifiedWindows the CLI streams below the warning threshold", () => {
     expect(
       claudeRateLimitEventToUpdate(
@@ -407,6 +407,5 @@ describe("claudeRateLimitEventToUpdate", () => {
         },
       ],
     });
->>>>>>> upstream
   });
 });

@@ -1,6 +1,9 @@
 import { mFallback, msg, type Msg } from "gt-i18n";
-import type { M } from "gt-i18n";
-import { type MarkedText, markedTextEnglish, type MessageResolver } from "../errors/translatable.ts";
+import {
+  type MarkedText,
+  markedTextEnglish,
+  type MessageResolver,
+} from "../errors/translatable.ts";
 import {
   EnvironmentId,
   type EnvironmentId as EnvironmentIdType,

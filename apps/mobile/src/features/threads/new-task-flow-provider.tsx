@@ -6,18 +6,7 @@ import { resolveNewThreadDefaults } from "@drgloo/shared/projectSettings";
 import { useNowMinuteMs } from "../../lib/clock";
 import { m, type MessageResolver } from "../../i18n/messages";
 import * as Dialog from "../../components/ui/Dialog";
-<<<<<<< tempo
-import React, { useRef, useState } from "react";
-=======
-import React, {
-  useEffect,
-  useEffectEvent,
-  useLayoutEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
->>>>>>> upstream
+import React, { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import type {
   EnvironmentId,

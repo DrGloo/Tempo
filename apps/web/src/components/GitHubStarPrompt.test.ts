@@ -786,14 +786,10 @@ describe("recordPromptSent", () => {
     await (await startSession()).send();
     click(add.mock.lastCall?.[0].actionProps);
     await vi.advanceTimersByTimeAsync(0);
-<<<<<<< tempo
     expect(openExternal).toHaveBeenCalledWith("https://github.com/DrGloo/Tempo");
-=======
-    expect(openExternal).toHaveBeenCalledWith("https://github.com/drgloo/tempo");
     expect(failStore.get("tempo:github-star-prompt:dismissed")).toBe("true");
     expect(clientSettingsState.value?.githubStarPromptDismissed).toBe(true);
     expect(registryState.envs.get(environmentId)?.settings?.githubStarPromptDismissed).toBe(true);
->>>>>>> upstream
     expect(update.mock.lastCall?.[1]).not.toMatchObject({
       actionProps: { children: "Open GitHub" },
     });

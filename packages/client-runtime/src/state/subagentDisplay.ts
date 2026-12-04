@@ -10,7 +10,6 @@ import { fileDisplayName } from "@drgloo/shared/path";
 import { resolveModelShortName } from "../providerClients.ts";
 import { isTerminalSubagentStatus } from "./subagentRuntime.ts";
 import { mFallback, msg, plural, part } from "gt-i18n";
-import type { M } from "gt-i18n";
 import type { MessageResolver } from "../errors/translatable.ts";
 
 export function subagentGroupSummary(

@@ -1,5 +1,4 @@
 import { mFallback, msg } from "gt-i18n";
-import type { M } from "gt-i18n";
 import type { MessageResolver } from "../errors/translatable.ts";
 
 import type { ZipErrorCode } from "./zipError.ts";

@@ -5,40 +5,26 @@ import {
   type EnvironmentConnectionPhase,
 } from "@drgloo/client-runtime/connection";
 import { EnvironmentId, type KeybindingRule, type ServerConfig } from "@drgloo/contracts";
-<<<<<<< tempo
-import { compileResolvedKeybindingsConfig } from "@drgloo/shared/keybindings";
-import { Atom, AtomRegistry } from "effect/reactivity";
-import { afterEach, describe, expect, it } from "vite-plus/test";
-=======
 import {
   DEFAULT_KEYBINDINGS,
   DEFAULT_RESOLVED_KEYBINDINGS,
   compileResolvedKeybindingsConfig,
   extractKeybindingOverrides,
 } from "@drgloo/shared/keybindings";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import { Atom, AtomRegistry } from "effect/reactivity";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
->>>>>>> upstream
 
 import {
   shouldSubscribeEnvironmentThemes,
   WEB_SERVER_CONFIG_SUBSCRIPTION_OPTIONS,
 } from "../connection/runtime";
 import { resolveShortcutCommand } from "../keybindings";
-<<<<<<< tempo
-import { createShortcutKeybindingsAtom } from "./server";
-=======
-import { primaryEnvironmentIdAtom } from "./primaryEnvironment";
 import {
   createProviderLastCheckedAtAtom,
   createShortcutKeybindingsAtom,
   latestProviderCheckedAt,
-  primaryRelayTracingAllowedAtom,
   providerManualRefreshStampAtom,
-  serverEnvironment,
 } from "./server";
-import { environmentSession } from "./session";
->>>>>>> upstream
 
 const PRIMARY = EnvironmentId.make("primary");
 const A = EnvironmentId.make("a");
@@ -192,41 +178,6 @@ describe("createShortcutKeybindingsAtom", () => {
     ).toBe("chat.new");
   });
 });
-<<<<<<< tempo
-=======
-
-it("clears relay tracing permission when the primary session ends", () => {
-  const allowed = config([], true);
-  const sessionConfig = Atom.make<ServerConfig | null>(allowed);
-  using _session = vi
-    .spyOn(environmentSession, "initialConfigValueAtom")
-    .mockReturnValue(sessionConfig);
-  // The previous session's config stream can retain its last live value across disconnect.
-  const lastProjection = serverEnvironment.configProjection({ environmentId: PRIMARY, input: {} });
-  const registry = AtomRegistry.make({
-    initialValues: [
-      [primaryEnvironmentIdAtom, PRIMARY],
-      [
-        lastProjection,
-        AsyncResult.success({
-          config: allowed,
-          latestEvent: { type: "snapshot", config: allowed },
-          source: "live",
-        }),
-      ],
-    ],
-  });
-  registries.push(registry);
-  const answers: Array<boolean | null> = [];
-  registry.subscribe(primaryRelayTracingAllowedAtom, (answer) => answers.push(answer), {
-    immediate: true,
-  });
-
-  registry.set(sessionConfig, null);
-  registry.set(sessionConfig, config([], false));
-
-  expect(answers).toEqual([true, null, false]);
-});
 
 describe("web server config subscription options", () => {
   it("enables on-demand provider catalogs, digests, and status deltas for web and desktop", () => {
@@ -316,4 +267,3 @@ describe("provider last checked timestamp", () => {
     expect(registry.get(lastCheckedAtAtom)).toBeNull();
   });
 });
->>>>>>> upstream

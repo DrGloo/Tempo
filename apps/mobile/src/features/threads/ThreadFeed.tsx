@@ -289,13 +289,11 @@ import {
   type ThreadFeedRow,
 } from "./pending-thread-feed";
 import type { QueuedThreadMessage } from "../../state/thread-outbox-model";
-import {
-  estimateThreadFeedEntrySize,
-  resolveThreadFeedFixedItemSize,
-} from "./thread-feed-item-size";
+import { resolveThreadFeedFixedItemSize } from "./thread-feed-item-size";
 import { markLaunchNonHomeRoutePainted } from "../home/home-launch-splash";
+import { perfProbe } from "../development/perf-probe-hooks";
 import { markThreadFeedLanded } from "./thread-feed-landing";
-import { getCachedThreadRowHeight, recordThreadRowHeight } from "./thread-row-height-cache";
+import { recordThreadRowHeight } from "./thread-row-height-cache";
 import { htmlRenderFrameHeight } from "@drgloo/shared/htmlRender";
 import { htmlRenderRowHeight, ThreadHtmlRender } from "./HtmlRenderWebView";
 import { ThreadMcpApp } from "./McpAppWebView";
@@ -4422,33 +4420,8 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
         return undefined;
     }
   };
-  const getEstimatedItemSize = (entry: GroupedThreadFeedRow) => {
-    const hasGapControl = gapSeamsByRow.has(entry.id);
-    const cached = getCachedThreadRowHeight(
-      feedThreadKey,
-      contentWidth,
-      effectiveFontSize,
-      entry.id,
-      {
-        hasGapControl,
-      },
-    );
-    if (cached !== undefined) return cached;
-    return estimateThreadFeedEntrySize(
-      entry,
-      {
-        contentWidth: Math.max(240, contentWidth),
-        fontSize: markdownStyles.assistant.nativeTextStyle.fontSize,
-        lineHeight: markdownStyles.assistant.nativeTextStyle.lineHeight,
-        userBubbleHorizontalPadding: USER_BUBBLE_HORIZONTAL_PADDING,
-        assistantRowHorizontalPadding: ASSISTANT_ROW_HORIZONTAL_PADDING,
-        workRowHeight: workRowSizing.estimatedRowHeight,
-      },
-      { hasGapControl },
-    );
-  };
   // Row geometry inputs mostly arrive as props with no handler here. LegendList
-  // reads getFixedItemSize and getEstimatedItemSize only when it renders, so its size cache is
+  // reads getFixedItemSize when it renders, so its size cache is
   // cleared after the commit that hands it rows at the new geometry; clearing earlier re-caches
   // old sizes.
   const { textSizeKey } = workRowSizing;
@@ -4474,7 +4447,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
         info.item.message.projectedItem?.item.type === "user_message" &&
         info.item.message.projectedItem.item.freshContext ? (
           <ThreadContextDivider
-            label={gt`New session`}
+            label={gt("New session")}
             icon="arrow.clockwise"
             iconColor={iconSubtleColor}
           />
@@ -4515,7 +4488,6 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
           onCopyWorkRow,
           onToggleWorkGroup,
           onToggleWorkRow,
-          onToggleToolRow,
           onToggleUserMessage,
           onToggleTurnFold,
           onPressPreview,
@@ -4545,7 +4517,6 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
           <WorktreeSetupCard
             key={props.threadId}
             {...props.worktreeSetup}
-            chipCarried={setupFoldRowId !== null}
             detailsOpen={setupDetailsOpen}
             onOpenDetails={openSetupDetails}
           />
@@ -4557,91 +4528,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     if (rowMayHavePlayableMedia(info.item)) {
       rowBody = (
         <ThreadMediaVisibility rowId={info.item.id} setRetainedRowId={setRetainedMediaRowId}>
-<<<<<<< tempo
-          {gapControls(info.item.id)}
-          {info.item.type === "message" &&
-          info.item.message.projectedItem?.item.type === "user_message" &&
-          info.item.message.projectedItem.item.freshContext ? (
-            <ThreadContextDivider
-              label={gt("New session")}
-              icon="arrow.clockwise"
-              iconColor={iconSubtleColor}
-            />
-          ) : null}
-          {info.item.type === "message" &&
-          !isCompactionCommandFeedEntry(info.item) &&
-          info.item.message.projectedItem?.item.type === "user_message" &&
-          info.item.message.projectedItem.item.modelSwitch ? (
-            <ThreadModelSwitchDivider
-              environmentId={props.environmentId}
-              modelSwitch={info.item.message.projectedItem.item.modelSwitch}
-              iconColor={iconSubtleColor}
-            />
-          ) : null}
-          {renderFeedEntry(info, {
-            m,
-            userMessageGrouping: info.item.userMessageGrouping,
-            formatMessageTime,
-            environmentId: props.environmentId,
-            dispatchingMessageId: props.dispatchingMessageId,
-            pendingFoldMessageId,
-            setupFoldRowId,
-            worktreeSetup: props.worktreeSetup,
-            setupDetailsOpen,
-            onOpenSetupDetails: openSetupDetails,
-            onEditPendingMessage: props.onEditPendingMessage,
-            onUseArtifactTemplate: props.onUseArtifactTemplate,
-            onCiteAssistantText: props.onCiteAssistantText,
-            threadId: props.threadId,
-            copiedRowId,
-            expandedWorkRows,
-            workRowSizing,
-            workGroupScrollPositions,
-            terminalAssistantMessageIds,
-            unsettledTurnId,
-            compactionLabelsByEntryId,
-            failedRunIds,
-            onCopyWorkRow,
-            onToggleWorkGroup,
-            onToggleWorkRow,
-            onToggleUserMessage,
-            onToggleTurnFold,
-            onPressPreview,
-            onPlaybackStart: onInlinePlaybackStart,
-            markdownLinkHandlers,
-            renderMarkdownImage,
-            renderViewedImage,
-            renderReasoning,
-            iconSubtleColor,
-            replyActionSize,
-            screenColor,
-            userBubbleColor,
-            markdownStyles,
-            reviewCommentColors,
-            reviewCommentBubbleWidth,
-            themeAppearance,
-            duoColumns,
-            userBubbleMaxWidth,
-            markdownContentWidth,
-            contentWidth,
-            threadTitle: props.threadTitle,
-            skills: props.skills,
-            workspaceRoot: props.workspaceRoot,
-            workflowOpening,
-          })}
-          {props.worktreeSetup && info.index === setupAnchorIndex ? (
-            <WorktreeSetupCard
-              key={props.threadId}
-              {...props.worktreeSetup}
-              detailsOpen={setupDetailsOpen}
-              onOpenDetails={openSetupDetails}
-            />
-          ) : props.preparingWorktree && info.index === setupAnchorIndex ? (
-            <WorktreePreparingHeader />
-          ) : null}
-=======
           {rowBody}
->>>>>>> upstream
         </ThreadMediaVisibility>
       );
     }
@@ -4736,7 +4623,6 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
                 : `message:${entry.message.role}`;
             }}
             getFixedItemSize={getFixedItemSize}
-            getEstimatedItemSize={getEstimatedItemSize}
             drawDistance={settling ? 120 : 500}
             showImmediately
             {...(retainedMediaRowId ? { alwaysRender: { keys: [retainedMediaRowId] } } : {})}

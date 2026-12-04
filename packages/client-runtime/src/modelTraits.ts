@@ -7,7 +7,6 @@ import {
 } from "@drgloo/shared/model";
 import { REASONING_EFFORT_OPTION_IDS } from "./state/threadExecution.ts";
 import { mFallback, msg } from "gt-i18n";
-import type { M } from "gt-i18n";
 import type { MessageResolver } from "./errors/translatable.ts";
 
 const REASONING_DESCRIPTOR_IDS: ReadonlySet<string> = new Set([

@@ -37,7 +37,6 @@ import {
 } from "@drgloo/client-runtime/tempoToolSummary";
 import { mFallback, msg, plural, part } from "gt-i18n";
 import { tempoToolSentence } from "./tempoToolSentences.ts";
-import type { M } from "gt-i18n";
 
 export type WorkLogToolLifecycleStatus = RuntimeItemStatus | "stopped" | "idle";
 
@@ -78,7 +77,10 @@ export function contextCompactionTokenCounts(
   return { before: formatTokens(item.beforeTokenCount), after: formatTokens(item.afterTokenCount) };
 }
 
-export function contextCompactionLabel(item: CompactionLabelItem, resolve: MessageResolver = mFallback): string {
+export function contextCompactionLabel(
+  item: CompactionLabelItem,
+  resolve: MessageResolver = mFallback,
+): string {
   if (item.status === "failed") return resolve(msg("Context compaction failed"));
   if (item.status === "cancelled" || item.status === "interrupted")
     return resolve(msg("Context compaction stopped"));
@@ -613,7 +615,11 @@ function toolGroupActionCount(
   return files.size + entriesWithoutFiles;
 }
 
-function toolGroupActionLabel(action: ToolGroupAction, count: number, resolve: MessageResolver): string {
+function toolGroupActionLabel(
+  action: ToolGroupAction,
+  count: number,
+  resolve: MessageResolver,
+): string {
   switch (action) {
     case "link-pr":
       return resolve(

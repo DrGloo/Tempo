@@ -1,5 +1,4 @@
 import { mFallback, msg } from "gt-i18n";
-import type { M } from "gt-i18n";
 import type { MessageResolver } from "./messageResolver.ts";
 
 import { describeDynamicToolTitle, searchToolLabelParts } from "./toolActivity.ts";
@@ -41,7 +40,11 @@ export function formatSearchToolLabel(
 }
 
 /** @public */
-export function formatReadToolLabel(path: string, extraCount = 0, resolve: MessageResolver = mFallback): string {
+export function formatReadToolLabel(
+  path: string,
+  extraCount = 0,
+  resolve: MessageResolver = mFallback,
+): string {
   const trimmed = path.trim();
   if (!trimmed) {
     return extraCount > 0

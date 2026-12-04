@@ -1,6 +1,5 @@
 import type { ServerEventLoopStall } from "@drgloo/contracts/server";
 import { mFallback, msg, plural, part } from "gt-i18n";
-import type { M } from "gt-i18n";
 import type { MessageResolver } from "../errors/translatable.ts";
 
 export interface HostFreezeNotice {

@@ -215,15 +215,6 @@ import {
 import { threadPullRequestPanelTarget } from "./pullRequest/pullRequestDetail.logic";
 import { LinkPullRequestDialogHost } from "./pullRequest/LinkPullRequestDialog";
 import { GuestPendingMessages } from "./chat/GuestShareControls";
-<<<<<<< tempo
-import { useDeviceState } from "~/state/device";
-=======
-import {
-  ThreadHandoffFollower,
-  threadHandoffSendBlockReason,
-  useThreadHandoffBannerItem,
-} from "./chat/ThreadHandoffBanner";
->>>>>>> upstream
 import { BranchToolbar, type BranchToolbarHandle } from "./BranchToolbar";
 import { ComposerContextPermissions } from "./ComposerContextPermissions";
 import { makeWorkspaceFileDropHandlers } from "./chat/workspaceFileDrop";

@@ -1,6 +1,5 @@
 import { RUN_STOPPED_BY_PROVIDER_REASON, RUN_STOPPED_BY_USER_REASON } from "@drgloo/contracts";
 import { mFallback } from "gt-i18n";
-import type { M } from "gt-i18n";
 import { describe, expect, it } from "vite-plus/test";
 
 import { runStopReasonLabel } from "./contractLabels.ts";

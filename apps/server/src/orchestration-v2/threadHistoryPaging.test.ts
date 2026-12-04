@@ -1073,7 +1073,6 @@ describe("threadHistoryPaging", () => {
     });
   });
 
-<<<<<<< tempo
   it("skips redundant item JSON.stringify sizing for local rows when compactTurnItems is true", () => {
     const sample = makeRow(0, { outputBytes: 4_096 });
     const rowOnlyBytes = projectedRowEncodedBytes(sample);
@@ -1110,7 +1109,8 @@ describe("threadHistoryPaging", () => {
     expect(compactBounded.projection.visibleTurnItems.length).toBeGreaterThan(
       nonCompactBounded.projection.visibleTurnItems.length,
     );
-=======
+  });
+
   it("defers completed full folded turns under mode=turn while keeping mode=work legacy behavior", () => {
     const workItem = (index: number) => {
       const base = makeRow(index);
@@ -1441,6 +1441,5 @@ describe("threadHistoryPaging", () => {
     const retainedAnchor = retainedOnlyReply.find((row) => row.item.deferredWork !== undefined);
     expect(retainedAnchor?.item.deferredWork).toBeDefined();
     expect(retainedAnchor!.item.deferredWork!.deferredTurn).toBeUndefined();
->>>>>>> upstream
   });
 });

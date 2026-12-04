@@ -6,13 +6,8 @@ import {
   useNavigation,
 } from "@react-navigation/native";
 import { createNativeStackScreen } from "@react-navigation/native-stack";
-<<<<<<< tempo
 import { msg, T, useGT, useMessages } from "gt-react-native";
-import type { ReactNode } from "react";
-=======
-import { msg, T, useGT, useMessages, type Msg } from "gt-react-native";
 import { createElement, useEffect, type ComponentType, type ReactNode } from "react";
->>>>>>> upstream
 import { Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions } from "react-native";
 import { useResolveClassNames } from "uniwind";
 
@@ -22,163 +17,36 @@ import {
   type RenderFailureProps,
 } from "./components/RenderErrorBoundary";
 import { AppText as Text } from "./components/ui/AppText";
-<<<<<<< tempo
 import { androidWorkspaceDestinationAnimation } from "./lib/android-workspace-navigation";
 import { getCompactBrandHeaderOptions } from "./features/layout/workspace/brand-header-options";
-=======
 import { markPerfProbe } from "./connection/app-state-wakeups";
->>>>>>> upstream
 import { WorkspaceConnectionStatusProvider } from "./features/home/WorkspaceConnectionTitle";
 import {
   recordHomeFocus,
   recordHomeTransitionEnd,
   recordHomeTransitionStart,
 } from "./features/home/home-route-visibility";
-<<<<<<< tempo
 import { AndroidWorkspaceTabsProvider } from "./features/layout/workspace/AndroidWorkspaceTabsProvider";
-import {
-  PullRequestRouteScreen,
-  PullRequestFileRouteScreen,
-} from "./features/pull-requests/PullRequestRouteScreen";
-import { PullRequestFilesSheet } from "./features/pull-requests/PullRequestFiles";
-import { PullRequestReviewSheet } from "./features/pull-requests/PullRequestReviewSheet";
-import { PullRequestReviewersScreen } from "./features/pull-requests/PullRequestReviewersScreen";
-import { PullRequestLabelsScreen } from "./features/pull-requests/PullRequestLabelsScreen";
-import { PullRequestEditScreen } from "./features/pull-requests/PullRequestEditScreen";
-import { PullRequestFilterSearchScreen } from "./features/pull-requests/PullRequestFilterSearchScreen";
-import { IssueAssigneesScreen } from "./features/issues/IssueAssigneesScreen";
-import { IssueEditScreen } from "./features/issues/IssueEditScreen";
-import { IssueLabelsScreen } from "./features/issues/IssueLabelsScreen";
-import { IssueFilterSearchScreen } from "./features/issues/IssueFilterSearchScreen";
-import { IssueRouteScreen } from "./features/issues/IssueRouteScreen";
-import {
-  RenderErrorBoundary,
-  RenderFailureView,
-  type RenderFailureProps,
-} from "./components/RenderErrorBoundary";
-import { ArchivedThreadsRouteScreen } from "./features/archive/ArchivedThreadsRouteScreen";
-import { AttachmentFileScreen } from "./features/files/AttachmentFileScreen";
-import { ThreadFilesTreeScreen, ThreadFileScreen } from "./features/files/ThreadFilesRouteScreen";
 import { AdaptiveWorkspaceLayout } from "./features/layout/AdaptiveWorkspaceLayout";
-=======
->>>>>>> upstream
 import {
   HardwareKeyboardCommandOverlay,
   HardwareKeyboardCommandProvider,
 } from "./features/keyboard/HardwareKeyboardCommandProvider";
-<<<<<<< tempo
-import { ReviewCommentComposerSheet } from "./features/review/ReviewCommentComposerSheet";
-import { ReviewSheet } from "./features/review/ReviewSheet";
-import { ThreadTerminalRouteScreen } from "./features/terminal/ThreadTerminalRouteScreen";
-import { DevicePreviewRouteScreen } from "./features/devices/DevicePreviewRouteScreen";
-import { BrowserPreviewRouteScreen } from "./features/browser/BrowserPreviewRouteScreen";
-import { LocalPreviewRouteScreen } from "./features/browser/LocalPreviewRouteScreen";
-import { GitBranchesSheet } from "./features/threads/git/GitBranchesSheet";
-import { GitCommitSheet } from "./features/threads/git/GitCommitSheet";
-import { GitConfirmSheet } from "./features/threads/git/GitConfirmSheet";
-import { GitOverviewSheet } from "./features/threads/git/GitOverviewSheet";
-import { ThreadPullRequestsSheet } from "./features/threads/ThreadPullRequestsSheet";
-import { ThreadAgentsSheet } from "./features/threads/ThreadAgentsSheet";
-import { LinkedThreadSheet } from "./features/threads/LinkedThreadSheet";
-import { ThreadHandoffSheet } from "./features/threads/ThreadHandoffSheet";
-import { ThreadWorkspaceSheet } from "./features/threads/ThreadWorkspaceSheet";
-import { ThreadGuestShareSheet } from "./features/threads/ThreadGuestShareSheet";
-import { ThreadBackgroundWorkSheet } from "./features/threads/ThreadBackgroundWorkSheet";
-import { ThreadQueueSheet } from "./features/threads/ThreadQueueControl";
-import {
-  FullscreenThreadRouteScreen,
-  ThreadRouteScreen,
-} from "./features/threads/ThreadRouteScreen";
-import { McpAppFullscreenScreen } from "./features/threads/McpAppFullscreenScreen";
-import { ConnectionsRouteScreen } from "./features/connection/ConnectionsRouteScreen";
-import { ConnectionsNewRouteScreen } from "./features/connection/ConnectionsNewRouteScreen";
-import { AddProjectDestinationRoute } from "./features/projects/AddProjectDestinationRoute";
-import { AddProjectLocalRoute } from "./features/projects/AddProjectLocalRoute";
-import { AddProjectNewRoute } from "./features/projects/AddProjectNewRoute";
-import { AddProjectRepositoryRoute } from "./features/projects/AddProjectRepositoryRoute";
-import { AddProjectSourceRoute } from "./features/projects/AddProjectSourceRoute";
-import {
-  NewTaskBranchPickerRouteScreen,
-  NewTaskEnvironmentPickerRouteScreen,
-  NewTaskRepositoriesPickerRouteScreen,
-} from "./features/threads/NewTaskContextPickerScreens";
-import {
-  ExistingThreadSettingsRouteScreen,
-  NewTaskThreadSettingsRouteScreen,
-} from "./features/threads/ThreadSettingsSheet";
 import { NewTaskFlowProvider } from "./features/threads/new-task-flow-provider";
 import { newTaskFlowKey } from "./features/threads/new-task-flow-state";
-import { NewTaskRouteScreen } from "./features/threads/NewTaskRouteScreen";
-import { SettingsNavigationRouteScreen } from "./features/settings/SettingsNavigationRouteScreen";
-import { SettingsAppearanceRouteScreen } from "./features/settings/SettingsAppearanceRouteScreen";
-import { SettingsClientStorageRouteScreen } from "./features/settings/SettingsClientStorageRouteScreen";
-import { SettingsDiagnosticsRouteScreen } from "./features/diagnostics/SettingsDiagnosticsRouteScreen";
-import { SettingsProviderAccountsRouteScreen } from "./features/settings/SettingsProviderAccountsRouteScreen";
-import { SettingsEnvironmentDetailRouteScreen } from "./features/settings/SettingsEnvironmentDetailRouteScreen";
-import {
-  SettingsIssueTrackerRouteScreen,
-  SettingsSourceControlProviderRouteScreen,
-} from "./features/settings/SettingsSourceControlDetailRouteScreens";
-import { SettingsEnvironmentsRouteScreen } from "./features/settings/SettingsEnvironmentsRouteScreen";
-import { SettingsFollowUpRouteScreen } from "./features/settings/SettingsFollowUpRouteScreen";
-import { SettingsLanguageRouteScreen } from "./features/settings/SettingsLanguageRouteScreen";
-import {
-  SettingsEnvironmentMaintenanceRouteScreen,
-  SettingsThreadsRouteScreen,
-  SettingsWorktreesRouteScreen,
-  SettingsEnvironmentSourceControlRouteScreen,
-} from "./features/settings/SettingsServerControlsRouteScreen";
-import {
-  SettingsScheduledTasksRouteScreen,
-  SettingsScheduledTaskNewRouteScreen,
-  SettingsScheduledTaskEditRouteScreen,
-} from "./features/settings/SettingsScheduledTasksRouteScreen";
-import {
-  ScheduledTaskModelPickerRouteScreen,
-  ScheduledTaskBranchPickerRouteScreen,
-  ScheduledTaskThreadPickerRouteScreen,
-} from "./features/settings/ScheduledTaskPickerScreens";
-import { SettingsKeyboardRouteScreen } from "./features/settings/SettingsKeyboardRouteScreen";
-import { SettingsLegalRouteScreen } from "./features/settings/SettingsLegalRouteScreen";
-import { SettingsVoiceRouteScreen } from "./features/settings/SettingsVoiceRouteScreen";
-import { SettingsVoiceModelsRouteScreen } from "./features/settings/SettingsVoiceModelsRouteScreen";
-import {
-  SettingsOpenSourceLicenseRouteScreen,
-  SettingsOpenSourceLicensesRouteScreen,
-} from "./features/settings/SettingsOpenSourceLicensesRouteScreen";
-import { SettingsProjectGroupingRouteScreen } from "./features/settings/SettingsProjectGroupingRouteScreen";
-import { SettingsProjectOverviewRouteScreen } from "./features/settings/SettingsProjectOverviewRouteScreen";
-import { UsageLimitAccountScreen } from "./features/usage/UsageLimitsPooled";
-import { UsageRouteScreen } from "./features/usage/UsageRouteScreen";
-import { WorkflowRunRouteScreen } from "./features/workflows/WorkflowRunRouteScreen";
-import { WorkflowStepSheet } from "./features/workflows/WorkflowStepSheet";
-import { SettingsAboutRouteScreen } from "./features/settings/SettingsAboutRouteScreen";
-import { SettingsRouteScreen } from "./features/settings/SettingsRouteScreen";
-import { SettingsLabsRouteScreen } from "./features/settings/ThreadSettingsSections";
 import { SettingsEnvironmentFilterProvider } from "./features/settings/settings-environment-filter";
 import { openSettings, settingsOpenIn } from "./features/settings/settings-navigation";
 import { DEFAULT_SETTINGS_PAGE } from "./features/layout/workspace/workspace-tab-navigation";
-=======
-import { AdaptiveWorkspaceLayout } from "./features/layout/AdaptiveWorkspaceLayout";
 import { createWorkspaceStackNavigator } from "./features/layout/createWorkspaceStackNavigator";
 import { immersiveRoute, modalRoute, pageRoute, sheetRoute } from "./features/layout/route-options";
->>>>>>> upstream
 import {
   isWorkspaceOverlayRoute,
   registerPresentedRoutes,
 } from "./features/layout/workspace-overlay-routes";
-import { AndroidWorkspaceTabsProvider } from "./features/layout/workspace/AndroidWorkspaceTabsProvider";
 import { WorkspaceRootScreen } from "./features/layout/workspace/WorkspaceRootScreen";
-import { getCompactBrandHeaderOptions } from "./features/layout/workspace/brand-header-options";
 import { workspaceDetailRouter } from "./features/layout/workspace/workspace-detail-selection";
-import { DEFAULT_SETTINGS_PAGE } from "./features/layout/workspace/workspace-tab-navigation";
-import { SettingsEnvironmentFilterProvider } from "./features/settings/settings-environment-filter";
-import { openSettings, settingsOpenIn } from "./features/settings/settings-navigation";
 import { ShowcaseReadyMarker } from "./features/showcase/ShowcaseCaptureCoordinator";
-import { NewTaskFlowProvider } from "./features/threads/new-task-flow-provider";
-import { newTaskFlowKey } from "./features/threads/new-task-flow-state";
 import { isDraftThreadRoute } from "./features/threads/thread-route-state";
-import { androidWorkspaceDestinationAnimation } from "./lib/android-workspace-navigation";
 import { FILE_PATH_LINK_PARAM } from "./lib/appLinking";
 import { deriveLayout } from "./lib/layout";
 import { useNativeLayoutMetrics } from "./native/native-layout-metrics";
@@ -361,12 +229,6 @@ const AddProjectLocalRouteLazy = lazyScreen(
     (
       require("./features/projects/AddProjectLocalRoute") as typeof import("./features/projects/AddProjectLocalRoute")
     ).AddProjectLocalRoute,
-);
-const ThreadWorkspaceFolderRouteLazy = lazyScreen(
-  () =>
-    (
-      require("./features/projects/AddProjectLocalRoute") as typeof import("./features/projects/AddProjectLocalRoute")
-    ).ThreadWorkspaceFolderRoute,
 );
 const AddProjectNewRouteLazy = lazyScreen(
   () =>
@@ -595,12 +457,6 @@ const SettingsProviderAccountsRouteScreenLazy = lazyScreen(
       require("./features/settings/SettingsProviderAccountsRouteScreen") as typeof import("./features/settings/SettingsProviderAccountsRouteScreen")
     ).SettingsProviderAccountsRouteScreen,
 );
-const SettingsNotificationsRouteScreenLazy = lazyScreen(
-  () =>
-    (
-      require("./features/settings/SettingsNotificationsRouteScreen") as typeof import("./features/settings/SettingsNotificationsRouteScreen")
-    ).SettingsNotificationsRouteScreen,
-);
 const SettingsAboutRouteScreenLazy = lazyScreen(
   () =>
     (
@@ -624,12 +480,6 @@ const SettingsNavigationRouteScreenLazy = lazyScreen(
     (
       require("./features/settings/SettingsNavigationRouteScreen") as typeof import("./features/settings/SettingsNavigationRouteScreen")
     ).SettingsNavigationRouteScreen,
-);
-const SettingsThreadRowsRouteScreenLazy = lazyScreen(
-  () =>
-    (
-      require("./features/settings/SettingsThreadRowsRouteScreen") as typeof import("./features/settings/SettingsThreadRowsRouteScreen")
-    ).SettingsThreadRowsRouteScreen,
 );
 const SettingsAppearanceRouteScreenLazy = lazyScreen(
   () =>
@@ -751,23 +601,11 @@ const UsageRouteScreenLazy = lazyScreen(
       require("./features/usage/UsageRouteScreen") as typeof import("./features/usage/UsageRouteScreen")
     ).UsageRouteScreen,
 );
-const SettingsAuthRouteScreenLazy = lazyScreen(
-  () =>
-    (
-      require("./features/settings/SettingsAuthRouteScreen") as typeof import("./features/settings/SettingsAuthRouteScreen")
-    ).SettingsAuthRouteScreen,
-);
 const SettingsLegalRouteScreenLazy = lazyScreen(
   () =>
     (
       require("./features/settings/SettingsLegalRouteScreen") as typeof import("./features/settings/SettingsLegalRouteScreen")
     ).SettingsLegalRouteScreen,
-);
-const ConnectOnboardingRouteScreenLazy = lazyScreen(
-  () =>
-    (
-      require("./features/cloud/ConnectOnboardingRouteScreen") as typeof import("./features/cloud/ConnectOnboardingRouteScreen")
-    ).ConnectOnboardingRouteScreen,
 );
 const ConnectionsRouteScreenLazy = lazyScreen(
   () =>
@@ -910,14 +748,6 @@ const SETTINGS_SCREENS = {
     linking: "settings/maintenance",
     options: settingsPage(),
   }),
-<<<<<<< tempo
-=======
-  SettingsNotifications: createNativeStackScreen({
-    screen: SettingsNotificationsRouteScreenLazy,
-    linking: "settings/notifications",
-    options: settingsPage(),
-  }),
->>>>>>> upstream
   SettingsThreads: createNativeStackScreen({
     screen: SettingsThreadsRouteScreenLazy,
     linking: "settings/thread-preferences",
@@ -943,14 +773,6 @@ const SETTINGS_SCREENS = {
     linking: "settings/navigation-tabs",
     options: settingsPage(),
   }),
-<<<<<<< tempo
-=======
-  SettingsThreadRows: createNativeStackScreen({
-    screen: SettingsThreadRowsRouteScreenLazy,
-    linking: "settings/thread-rows",
-    options: settingsPage(),
-  }),
->>>>>>> upstream
   SettingsAppearance: createNativeStackScreen({
     screen: SettingsAppearanceRouteScreenLazy,
     linking: "settings/appearance",
@@ -1055,19 +877,6 @@ const SETTINGS_SCREENS = {
     linking: "settings/usage",
     options: settingsPage(),
   }),
-<<<<<<< tempo
-=======
-  SettingsAuth: createNativeStackScreen({
-    screen: SettingsAuthRouteScreenLazy,
-    linking: "settings/auth",
-    options: { headerShown: false, presentation: "modal" },
-  }),
-  SettingsWaitlist: createNativeStackScreen({
-    screen: SettingsAuthRouteScreenLazy,
-    linking: "settings/waitlist",
-    options: { headerShown: false, presentation: "modal" },
-  }),
->>>>>>> upstream
 };
 
 // iOS 26 header morphing requires one UINavigationBar; nested stacks make the whole screen slide.
@@ -1348,13 +1157,8 @@ const RootStackConfig = createWorkspaceStackNavigator({
       options: pageRoute({ header: "solid" }),
     }),
     NewTaskFile: createNativeStackScreen({
-<<<<<<< tempo
-      linking: "new/draft/files/:path*",
-      screen: ThreadFileScreen,
-=======
       linking: `new/draft/files/${FILE_PATH_LINK_PARAM}`,
       screen: ThreadFileScreenLazy,
->>>>>>> upstream
       options: pageRoute({ header: "solid" }),
     }),
     NewTaskAttachment: createNativeStackScreen({
@@ -1407,13 +1211,8 @@ const RootStackConfig = createWorkspaceStackNavigator({
       options: pageRoute(),
     }),
     ThreadFile: createNativeStackScreen({
-<<<<<<< tempo
-      screen: ThreadFileScreen,
-      linking: `${THREAD_LINKING_PREFIX}/files/:path*`,
-=======
       screen: ThreadFileScreenLazy,
       linking: `${THREAD_LINKING_PREFIX}/files/${FILE_PATH_LINK_PARAM}`,
->>>>>>> upstream
       options: pageRoute(),
     }),
     ThreadMcpApp: createNativeStackScreen({
@@ -1464,19 +1263,6 @@ const RootStackConfig = createWorkspaceStackNavigator({
       screen: ThreadGuestShareSheetLazy,
       options: sheetRoute({ detent: 0.5 }),
     }),
-<<<<<<< tempo
-    ThreadHandoff: createNativeStackScreen({
-      screen: ThreadHandoffSheet,
-      options: sheetRoute({ detent: 0.65, androidMaxDetent: 0.95 }),
-    }),
-    ThreadWorkspace: createNativeStackScreen({
-      screen: ThreadWorkspaceSheet,
-      options: sheetRoute({ detent: 0.65, androidMaxDetent: 0.95 }),
-=======
-    ThreadWorkspaceFolder: createNativeStackScreen({
-      screen: ThreadWorkspaceFolderRouteLazy,
-      options: pageRoute(),
-    }),
     ThreadWorkspace: createNativeStackScreen({
       screen: ThreadWorkspaceSheetLazy,
       options: sheetRoute({ detent: 0.62, androidMaxDetent: 0.9 }),
@@ -1484,7 +1270,6 @@ const RootStackConfig = createWorkspaceStackNavigator({
     ThreadHandoff: createNativeStackScreen({
       screen: ThreadHandoffSheetLazy,
       options: sheetRoute({ detent: 0.5, androidMaxDetent: 0.9 }),
->>>>>>> upstream
     }),
     GitOverview: createNativeStackScreen({
       screen: GitOverviewSheetLazy,
@@ -1517,18 +1302,6 @@ const RootStackConfig = createWorkspaceStackNavigator({
       linking: "settings/legal",
       options: modalRoute({ header: "solid" }),
     }),
-<<<<<<< tempo
-=======
-    ConnectOnboarding: createNativeStackScreen({
-      screen: ConnectOnboardingRouteScreenLazy,
-      linking: "connect-onboarding",
-      options: sheetRoute({
-        header: "solid",
-        detent: 0.6,
-        androidMaxDetent: 0.95,
-      }),
-    }),
->>>>>>> upstream
     Connections: createNativeStackScreen({
       screen: ConnectionsRouteScreenLazy,
       linking: "connections",

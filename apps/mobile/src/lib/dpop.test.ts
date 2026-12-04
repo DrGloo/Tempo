@@ -247,24 +247,6 @@ describe("mobile DPoP", () => {
     }),
   );
 
-<<<<<<< tempo
-  it.effect("signs proofs that the relay's verifier accepts", () =>
-    Effect.gen(function* () {
-      secureStore.clear();
-      const key = yield* loadOrCreateProofKey();
-      const url = "https://relay.tempo.example/v1/environments";
-      const proof = yield* DpopProof.createProof({
-        method: "GET",
-        url,
-        accessToken: "access-token",
-        key,
-      });
-
-      // The proof's `iat` comes from the TestClock, which starts at 0.
-      expect(
-        verifyDpopProof({
-          proof,
-=======
   it.effect.each(nativeBuilds)(
     "signs proofs that the relay's verifier accepts ($build)",
     ({ sync }) =>
@@ -274,9 +256,8 @@ describe("mobile DPoP", () => {
         nativeBuild.signAsyncCalls = 0;
         secureStore.clear();
         const key = yield* loadOrCreateProofKey();
-        const url = "https://relay.tempo.codes/v1/environments";
+        const url = "https://relay.tempo.example/v1/environments";
         const proof = yield* DpopProof.createProof({
->>>>>>> upstream
           method: "GET",
           url,
           accessToken: "access-token",

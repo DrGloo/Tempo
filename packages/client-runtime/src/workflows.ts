@@ -1,5 +1,4 @@
 import { mFallback, msg } from "gt-i18n";
-import type { M } from "gt-i18n";
 import {
   type IssueRef,
   type PullRequestRef,
@@ -251,7 +250,10 @@ export function defaultWorkflowRunId(groups: WorkflowRunGroups): string | null {
 }
 
 /** What starts a workflow, in words. */
-export function workflowTriggerLine(section: WorkflowSection, resolve: MessageResolver = mFallback): string {
+export function workflowTriggerLine(
+  section: WorkflowSection,
+  resolve: MessageResolver = mFallback,
+): string {
   if (section.triggers === null) return resolve(msg("No longer registered on this server"));
   if (section.invokedOnly) return resolve(msg("Runs as part of other workflows"));
   return section.triggers.length === 0
@@ -464,7 +466,10 @@ export function workflowRunState(
 const firstLine = (text: string) => text.trim().split("\n", 1)[0]!.trim();
 
 /** What a run is at right now, as the line under its title. */
-export function workflowRunNow(node: WorkflowRunNode, resolve: MessageResolver = mFallback): string {
+export function workflowRunNow(
+  node: WorkflowRunNode,
+  resolve: MessageResolver = mFallback,
+): string {
   const { run } = node;
   const detail = run.detail?.trim() ?? "";
   const asked = node.questions[0];

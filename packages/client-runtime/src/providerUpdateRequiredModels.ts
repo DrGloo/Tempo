@@ -2,7 +2,6 @@ import { PROVIDER_DISPLAY_NAMES, type ServerProvider } from "@drgloo/contracts";
 import { compareSemverVersions, parseSemver } from "@drgloo/shared/semver";
 import { mFallback, msg, select, part } from "gt-i18n";
 import { formatConjunctionList } from "./listFormat.ts";
-import type { M } from "gt-i18n";
 import type { MessageResolver } from "./errors/translatable.ts";
 
 const CLAUDE_CODE_NAME = "Claude Code";

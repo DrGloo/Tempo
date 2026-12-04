@@ -1,5 +1,4 @@
 import { mFallback, msg } from "gt-i18n";
-import type { M } from "gt-i18n";
 import type {
   EnvironmentId as EnvironmentIdType,
   ThreadId as ThreadIdType,
@@ -1582,30 +1581,6 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
             yield* Ref.set(resuming, canResume);
             const acceptBoundedSnapshot = yield* Ref.get(acceptsBoundedSocketSnapshots);
 
-<<<<<<< tempo
-        const input = {
-          threadId,
-          ...(canResume ? { afterSequence: sequence } : {}),
-          requestCompletionMarker: true as const,
-          ...(acceptBoundedSnapshot
-            ? {
-                acceptBoundedSnapshot: true as const,
-                acceptDeferredWork: true as const,
-                acceptDeferredWorkV2: true as const,
-                acceptCompactTurnItems: true as const,
-                acceptCompactIds: true as const,
-              }
-            : {}),
-          acceptDedupedBodies: true as const,
-<<<<<<< tempo
-          acceptTextDeltas: true as const,
-=======
-          acceptCompactItemBodies: true as const,
->>>>>>> upstream
-        };
-        attempt = input;
-        return input;
-=======
             const input = {
               threadId,
               ...(canResume ? { afterSequence: sequence } : {}),
@@ -1614,11 +1589,14 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
                 ? {
                     acceptBoundedSnapshot: true as const,
                     acceptDeferredWork: true as const,
+                    acceptDeferredWorkV2: true as const,
                     acceptCompactTurnItems: true as const,
                     acceptCompactIds: true as const,
                   }
                 : {}),
               acceptDedupedBodies: true as const,
+              acceptTextDeltas: true as const,
+              acceptCompactItemBodies: true as const,
             };
             attempt = input;
             bootCursorAttempt = stillPendingBoot && canResume ? input : undefined;
@@ -1630,7 +1608,6 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
           return yield* Effect.never;
         }
         return decided;
->>>>>>> upstream
       }),
       {
         // A socket-only open that fails retries over HTTP, which tells a

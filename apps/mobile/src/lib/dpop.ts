@@ -11,16 +11,11 @@ import * as ExpoCrypto from "expo-crypto";
 import * as SecureStore from "expo-secure-store";
 import { msg } from "gt-react-native";
 
-<<<<<<< tempo
-import { m } from "../i18n/messages";
-import * as SecureStore from "expo-secure-store";
-=======
->>>>>>> upstream
 import { DpopProof } from "@drgloo/client-runtime/relay";
 import { DpopPublicJwk } from "@drgloo/shared/dpopCommon";
 
-import { markPerfProbe } from "../../connection/app-state-wakeups";
-import { m } from "../../i18n/messages";
+import { markPerfProbe } from "../connection/app-state-wakeups";
+import { m } from "../i18n/messages";
 
 export class CloudDpopError extends Schema.TaggedError<CloudDpopError>()("CloudDpopError", {
   message: Schema.String,
@@ -213,7 +208,8 @@ interface NativeDpopKeys {
 
 // Platform crypto: in Hermes, @noble/curves blocks JS for about a second on its first P-256 key.
 let dpopKeys: NativeDpopKeys | undefined;
-const nativeDpopKeys = () => (dpopKeys ??= requireNativeModule<NativeDpopKeys>("TempoNativeControls"));
+const nativeDpopKeys = () =>
+  (dpopKeys ??= requireNativeModule<NativeDpopKeys>("TempoNativeControls"));
 
 function readStoredDpopKey(): Effect.Effect<string | null, CloudDpopError> {
   const onError = lazyCloudDpopError(() => m(msg("Could not read the DPoP proof key.")));

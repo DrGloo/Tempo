@@ -20,7 +20,6 @@ import {
 } from "@drgloo/contracts";
 import type { IdleCompactionMode } from "@drgloo/contracts/settings";
 import { mFallback, msg, type Msg } from "gt-i18n";
-import type { M } from "gt-i18n";
 
 // Contracts decides each stage's English label; this table only makes that text translatable.
 const WORKTREE_SETUP_STAGE_LABELS: Readonly<Record<string, string>> = {
@@ -32,7 +31,10 @@ const WORKTREE_SETUP_STAGE_LABELS: Readonly<Record<string, string>> = {
 };
 
 /** @public */
-export function worktreeSetupStageLabel(id: WorktreeSetupStageId, resolve: MessageResolver = mFallback): string {
+export function worktreeSetupStageLabel(
+  id: WorktreeSetupStageId,
+  resolve: MessageResolver = mFallback,
+): string {
   const english = contractsWorktreeSetupStageLabel(id);
   return resolve(WORKTREE_SETUP_STAGE_LABELS[english] ?? english);
 }
@@ -57,7 +59,10 @@ const PROJECT_CLONE_STAGE_LABELS: Record<ProjectCloneStage, string | Msg> = {
 };
 
 /** @public */
-export function projectCloneStageLabel(stage: ProjectCloneStage, resolve: MessageResolver = mFallback): string {
+export function projectCloneStageLabel(
+  stage: ProjectCloneStage,
+  resolve: MessageResolver = mFallback,
+): string {
   return resolve(PROJECT_CLONE_STAGE_LABELS[stage]);
 }
 
@@ -75,12 +80,18 @@ export function projectCloneProgressSummary(
 }
 
 /** @public */
-export function managedUpdatesMessage(organization: string, resolve: MessageResolver = mFallback): string {
+export function managedUpdatesMessage(
+  organization: string,
+  resolve: MessageResolver = mFallback,
+): string {
   return resolve(msg`${{ organization }} manages Tempo updates.`);
 }
 
 /** @public */
-export function managedNightlyDeniedMessage(organization: string, resolve: MessageResolver = mFallback): string {
+export function managedNightlyDeniedMessage(
+  organization: string,
+  resolve: MessageResolver = mFallback,
+): string {
   return resolve(
     msg`${{ organization }} manages Tempo updates. Only stable releases can be installed.`,
   );
@@ -258,7 +269,10 @@ const INSTALL_HINTS = [
 ];
 
 /** @public A source-control `installHint`, translated when it is one of the server's fixed hints. */
-export function sourceControlInstallHintText(hint: string, resolve: MessageResolver = mFallback): string {
+export function sourceControlInstallHintText(
+  hint: string,
+  resolve: MessageResolver = mFallback,
+): string {
   const known = INSTALL_HINTS.find((entry) => mFallback(entry) === hint);
   return known === undefined ? hint : resolve(known);
 }

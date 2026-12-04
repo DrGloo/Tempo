@@ -87,7 +87,6 @@ import {
   withoutEnvironmentThemes,
 } from "./serverConfigProjection.ts";
 import { mFallback, msg, select, type Msg } from "gt-i18n";
-import type { M } from "gt-i18n";
 
 export type { ServerConfigProjection } from "./serverConfigProjection.ts";
 
@@ -594,14 +593,10 @@ const cachedConfigSnapshotEvent = (config: ServerConfig): ServerConfigStreamEven
 
 export interface ServerConfigSubscriptionOptions {
   readonly omitKeybindings?: boolean;
-<<<<<<< tempo
-  readonly environmentThemes?: boolean | ((target: ConnectionTarget) => boolean);
-=======
   readonly keybindingsOverridesOnly?: boolean;
   readonly modelCapabilityProfiles?: boolean;
   readonly sparseSettings?: boolean;
-  readonly environmentThemes?: boolean;
->>>>>>> upstream
+  readonly environmentThemes?: boolean | ((target: ConnectionTarget) => boolean);
   readonly usageLimitSources?: boolean;
   readonly hostPressure?: boolean;
   readonly usageLimitsCommand?: boolean;
@@ -798,24 +793,18 @@ export const makeEnvironmentServerConfigState = Effect.fn("EnvironmentServerConf
     ) => Option.Option<ServerConfigProjection>;
     // Written and read inside the one update loop below.
     let fetchedCatalogs: ReadonlyArray<FetchedMachineCatalog> = [];
-<<<<<<< tempo
+    const keybindingsOverridesOnly =
+      subscription.omitKeybindings !== true && subscription.keybindingsOverridesOnly === true;
     const environmentThemes =
       typeof subscription.environmentThemes === "function"
         ? subscription.environmentThemes(supervisor.target)
         : subscription.environmentThemes === true;
     const configUpdates = subscribe(WS_METHODS.subscribeServerConfig, {
       ...(subscription.omitKeybindings === true ? { omitKeybindings: true } : {}),
-      ...(environmentThemes ? { environmentThemes: true } : {}),
-=======
-    const keybindingsOverridesOnly =
-      subscription.omitKeybindings !== true && subscription.keybindingsOverridesOnly === true;
-    const configUpdates = subscribe(WS_METHODS.subscribeServerConfig, {
-      ...(subscription.omitKeybindings === true ? { omitKeybindings: true } : {}),
       ...(keybindingsOverridesOnly ? { keybindingsOverridesOnly: true } : {}),
       ...(subscription.modelCapabilityProfiles === true ? { modelCapabilityProfiles: true } : {}),
       ...(subscription.sparseSettings === true ? { sparseSettings: true } : {}),
-      ...(subscription.environmentThemes === true ? { environmentThemes: true } : {}),
->>>>>>> upstream
+      ...(environmentThemes ? { environmentThemes: true } : {}),
       ...(subscription.usageLimitSources === true ? { usageLimitSources: true } : {}),
       ...(subscription.hostPressure === true ? { hostPressure: true } : {}),
       ...(subscription.usageLimitsCommand === true ? { usageLimitsCommand: true } : {}),
@@ -1182,14 +1171,10 @@ export function createServerEnvironmentAtoms<R, E>(
       environmentId: EnvironmentId,
     ) => Atom.Atom<ServerConfig | null>;
     readonly omitKeybindings?: boolean;
-<<<<<<< tempo
-    readonly environmentThemes?: ServerConfigSubscriptionOptions["environmentThemes"];
-=======
     readonly keybindingsOverridesOnly?: boolean;
     readonly modelCapabilityProfiles?: boolean;
     readonly sparseSettings?: boolean;
-    readonly environmentThemes?: boolean;
->>>>>>> upstream
+    readonly environmentThemes?: ServerConfigSubscriptionOptions["environmentThemes"];
     readonly usageLimitSources?: boolean;
     readonly hostPressure?: boolean;
     readonly usageLimitsCommand?: boolean;
@@ -1221,16 +1206,14 @@ export function createServerEnvironmentAtoms<R, E>(
           environmentId,
           {
             ...(options.omitKeybindings === true ? { omitKeybindings: true } : {}),
-<<<<<<< tempo
-            ...(options.environmentThemes !== undefined
-              ? { environmentThemes: options.environmentThemes }
-              : {}),
-=======
             ...(requestKeybindingsOverridesOnly ? { keybindingsOverridesOnly: true } : {}),
             ...(options.modelCapabilityProfiles === true ? { modelCapabilityProfiles: true } : {}),
             ...(options.sparseSettings === true ? { sparseSettings: true } : {}),
-            ...(options.environmentThemes === true ? { environmentThemes: true } : {}),
->>>>>>> upstream
+            ...(typeof options.environmentThemes === "function"
+              ? { environmentThemes: options.environmentThemes }
+              : options.environmentThemes === true
+                ? { environmentThemes: true }
+                : {}),
             ...(options.usageLimitSources === true ? { usageLimitSources: true } : {}),
             ...(options.hostPressure === true ? { hostPressure: true } : {}),
             ...(options.usageLimitsCommand === true ? { usageLimitsCommand: true } : {}),

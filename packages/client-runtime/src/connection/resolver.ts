@@ -1,12 +1,6 @@
 import { msg } from "gt-i18n";
 import { translatableDetail } from "../errors/translatable.ts";
-<<<<<<< tempo
-import type { ExecutionEnvironmentDescriptor } from "@drgloo/contracts";
-=======
-import type { AuthClientPresentationMetadata } from "@drgloo/contracts/auth";
 import type { ExecutionEnvironmentDescriptor } from "@drgloo/contracts/environment";
-import { withRelayClientTracing } from "@drgloo/shared/relayTracing";
->>>>>>> upstream
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -204,32 +198,16 @@ const makeBearerBroker = Effect.fn("clientRuntime.connection.broker.makeBearer")
 const makeRelayBroker = Effect.fn("clientRuntime.connection.broker.makeRelay")(function* () {
   const remote = yield* RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization;
 
-<<<<<<< tempo
-  return Effect.fnUntraced(function* (target: RelayConnectionTarget) {
+  return Effect.fnUntraced(function* (target: RelayConnectionTarget, ticket: boolean) {
     const authorized = yield* remote.authorizeDpop({
       expectedEnvironmentId: target.environmentId,
+      ticket,
     });
     return {
       ...authorized,
       target,
-    } satisfies PreparedConnection;
+    };
   }, Effect.withSpan("clientRuntime.connection.broker.relay"));
-=======
-  return Effect.fnUntraced(
-    function* (target: RelayConnectionTarget, ticket: boolean) {
-      const authorized = yield* remote.authorizeDpop({
-        expectedEnvironmentId: target.environmentId,
-        ticket,
-      });
-      return {
-        ...authorized,
-        target,
-      };
-    },
-    Effect.withSpan("clientRuntime.connection.broker.relay"),
-    withRelayClientTracing,
-  );
->>>>>>> upstream
 });
 
 const makeSshBroker = Effect.fn("clientRuntime.connection.broker.makeSsh")(function* () {

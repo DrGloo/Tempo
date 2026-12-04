@@ -2891,13 +2891,9 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     buildConfig.deb = {
       // FPM runs outside the staged app directory, so source paths must be absolute.
       fpm: [
-<<<<<<< tempo
-        `${path.join(repoRoot, "apps/desktop/resources/linux/com.drgloo.tempo.metainfo.xml")}=/usr/share/metainfo/com.drgloo.tempo.metainfo.xml`,
-=======
         "--before-install",
         path.join(repoRoot, "apps/desktop/resources/linux/before-install.sh"),
-        `${path.join(repoRoot, "apps/desktop/resources/linux/com.tempotools.tempo.metainfo.xml")}=/usr/share/metainfo/com.tempotools.tempo.metainfo.xml`,
->>>>>>> upstream
+        `${path.join(repoRoot, "apps/desktop/resources/linux/com.drgloo.tempo.metainfo.xml")}=/usr/share/metainfo/com.drgloo.tempo.metainfo.xml`,
         `${path.join(repoRoot, "LICENSE")}=/usr/share/doc/tempo/copyright`,
       ],
       afterRemove: path.join(repoRoot, "apps/desktop/resources/linux/after-remove.tpl"),

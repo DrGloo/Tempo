@@ -47,28 +47,6 @@ export function fileChangeInspectorPaths(
   };
 }
 
-export function inspectorRepeatsLabel(item: OrchestrationV2TurnItem, label: string): boolean {
-  const text = label.trim();
-  if (!text) return false;
-  switch (item.type) {
-    case "system_notice":
-      return item.message.trim() === text;
-    case "notification":
-      return (
-        item.detail?.trim() === text ||
-        (item.source.kind === "command" && item.summary === text && !turnItemHasDetail(item))
-      );
-    case "approval_request":
-      return item.prompt?.trim() === text;
-    case "file_search":
-      return !item.results?.length && item.pattern?.trim() === text;
-    case "web_search":
-      return !item.results?.length && item.patterns?.join("\n").trim() === text;
-    default:
-      return false;
-  }
-}
-
 /** The row label already shows a search pattern unless the provider titled the search itself. */
 export function fileSearchInspectorShowsPattern(
   item: Extract<OrchestrationV2TurnItem, { readonly type: "file_search" }>,

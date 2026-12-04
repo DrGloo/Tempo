@@ -1,7 +1,5 @@
 import {
   type EnvironmentId,
-  isMovedThreadId,
-  linkOriginIsFenced,
   type OrchestrationV2ThreadShell,
   type PeerLinkSummary,
   type PeerLinkThreadInput,
@@ -222,48 +220,9 @@ export function createThreadHandoffEnvironmentAtoms<R, E>(
 
 type ThreadHandoff = NonNullable<OrchestrationV2ThreadShell["handoff"]>;
 
-/**
- * Whether a thread was moved here over a link below full access and nobody here has taken it
- * over yet: its agent may still change only what that link started.
- */
-export const threadAwaitsAdoption = (thread: {
-  readonly id: string;
-  readonly linkOrigin?: OrchestrationV2ThreadShell["linkOrigin"] | null;
-}): boolean =>
-  isMovedThreadId(thread.id) && thread.linkOrigin != null && linkOriginIsFenced(thread.linkOrigin);
-
 /** A thread can start a move unless one is waiting, under way or done. */
 export const threadCanStartHandoff = (handoff: ThreadHandoff | null | undefined): boolean =>
   handoff == null || handoff.state === "failed";
-
-/**
- * The machine a move starts on before the user picks: `preferred` while it can take the thread,
- * else the only one that can. Several with no preference leave the choice blank.
- */
-export const defaultHandoffTarget = <
-  Option extends {
-    readonly environmentId: EnvironmentId;
-    readonly reason: string | null;
-    readonly projectSelectionRequired?: boolean;
-  },
->(
-  options: ReadonlyArray<Option>,
-  preferred: EnvironmentId | null | undefined,
-): Option | undefined => {
-  const movable = options.filter(
-    (option) => option.reason === null || option.projectSelectionRequired,
-  );
-  return (
-    movable.find((option) => option.environmentId === preferred) ??
-    (movable.length === 1 ? movable[0] : undefined)
-  );
-};
-
-/** The copy left behind takes no messages once the move is under way. */
-export const threadHandoffClosesComposer = (
-  handoff: ThreadHandoff | null | undefined,
-): handoff is Extract<ThreadHandoff, { state: "departing" | "departed" }> =>
-  handoff?.state === "departing" || handoff?.state === "departed";
 
 const EXPIRY_WARNING_DAYS = 5;
 

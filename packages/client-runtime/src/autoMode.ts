@@ -15,7 +15,7 @@ import {
 } from "@drgloo/contracts";
 import { autoLeadDemandForPolicy, routeAuto } from "@drgloo/shared/autoRouting";
 import { AUTO_ROUTING_REASON_COPY, AUTO_ROUTING_ROLE_COPY } from "@drgloo/shared/autoRoutingCopy";
-import { mFallback, msg, type M } from "gt-i18n";
+import { mFallback, msg } from "gt-i18n";
 import type { MessageResolver } from "./errors/translatable.ts";
 
 export const AUTO_MODEL_ROUTING: ModelRouting = { mode: "auto" };

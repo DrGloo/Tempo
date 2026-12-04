@@ -24,11 +24,7 @@ import {
   requireEnvironmentScope,
 } from "../auth/http.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
-<<<<<<< tempo
-=======
-import { traceLocalHandlerWork } from "../cloud/traceRelayRequest.ts";
 import { matchesIfNoneMatch } from "../httpConditional.ts";
->>>>>>> upstream
 import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore.ts";
 import * as ProjectEnrichmentService from "../project/ProjectEnrichmentService.ts";
 import {
@@ -276,7 +272,6 @@ export const layer = HttpApiBuilder.group(
         Effect.fn("environment.orchestration.threadBoundedSnapshot")(function* (args) {
           yield* annotateEnvironmentRequest(args.endpoint.name);
           yield* requireEnvironmentScope(AuthOrchestrationReadScope);
-          const deferWork = args.query.deferWork === "1";
           const compactTurnItems = args.query.compactTurnItems === "1";
           const dedupeBodies = args.query.dedupeBodies === "1";
           const compactIds = args.query.compactIds === "1";
@@ -284,21 +279,8 @@ export const layer = HttpApiBuilder.group(
             args.params.threadId,
             undefined,
             undefined,
-<<<<<<< tempo
-<<<<<<< tempo
-            args.query.deferWork === "1",
-<<<<<<< tempo
-          );
-=======
-=======
-            deferWork,
->>>>>>> upstream
-=======
             args.query.deferWork === "2" ? "turn" : args.query.deferWork === "1",
->>>>>>> upstream
-          ).pipe(traceLocalHandlerWork);
-          const compactTurnItems = args.query.compactTurnItems === "1";
->>>>>>> upstream
+          );
           const bounded = buildBoundedThreadProjection({
             projection: snapshot.projection,
             snapshotSequence: snapshot.snapshotSequence,
@@ -309,17 +291,9 @@ export const layer = HttpApiBuilder.group(
             ...boundedSnapshotResponseFields({
               bounded,
               compactTurnItems,
-<<<<<<< tempo
-              dedupeBodies: args.query.dedupeBodies === "1",
-              compactIds: args.query.compactIds === "1",
-<<<<<<< tempo
-=======
               dedupeBodies,
               compactIds,
->>>>>>> upstream
-=======
               compactItemBodies: args.query.compactItemBodies === "1",
->>>>>>> upstream
             }),
           };
           const json = yield* encodeBoundedThreadSnapshotJson(payload).pipe(
@@ -377,11 +351,6 @@ export const layer = HttpApiBuilder.group(
                       : undefined,
             )
             .pipe(
-<<<<<<< tempo
-              Effect.map((page) =>
-                args.query.compactIds === "1" ? { ...page, idTable: true as const } : page,
-              ),
-=======
               Effect.map((page) => {
                 const compacted =
                   args.query.compactItemBodies === "1" ? compactHistoryPageForWire(page) : page;
@@ -389,8 +358,6 @@ export const layer = HttpApiBuilder.group(
                   ? { ...compacted, idTable: true as const }
                   : compacted;
               }),
-              traceLocalHandlerWork,
->>>>>>> upstream
               Effect.catch(
                 Effect.fnUntraced(function* (cause) {
                   if (isThreadNotFound(cause))

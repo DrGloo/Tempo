@@ -794,7 +794,6 @@ export function shellStreamItemsFromInitialSnapshot(input: {
   if (input.resolvedRepositoryIdentityRoots.length === 0) {
     return [authoritative];
   }
-<<<<<<< tempo
   // Authoritative snapshots already apply non-null repository identities; a marked follow-up
   // is only needed so clients clear a stale cached identity on roots resolved to null.
   const hasResolvedIdentity = (root: string) => {
@@ -813,24 +812,6 @@ export function shellStreamItemsFromInitialSnapshot(input: {
     return [authoritative];
   }
   return [authoritative, enrichmentSnapshotItem(input.snapshot, rootsToConfirmNull)];
-=======
-  return [
-    authoritative,
-    {
-      kind: "snapshot" as const,
-      snapshot: {
-        ...input.snapshot,
-        projects: input.snapshot.projects.filter((project) =>
-          input.resolvedRepositoryIdentityRoots.includes(project.workspaceRoot),
-        ),
-        threads: [],
-        archivedThreads: [],
-      },
-      resolvedRepositoryIdentityRoots: [...new Set(input.resolvedRepositoryIdentityRoots)],
-      ...identities,
-    },
-  ];
->>>>>>> upstream
 }
 
 export function shellStreamItemsFromResumeSnapshot(input: {

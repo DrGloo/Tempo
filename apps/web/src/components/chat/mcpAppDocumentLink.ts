@@ -39,15 +39,11 @@ export function attachMcpAppDocumentLink(
       if (event.source === null || event.source !== frame.contentWindow) return;
       if (current.link === false) return;
       if (current.link === null) {
-<<<<<<< tempo
         const port =
           event.data?.tempo === MCP_APP_DOCUMENT_MESSAGE ? (event.ports[0] ?? null) : null;
-=======
-        const port = event.data?.tempo === MCP_APP_DOCUMENT_MESSAGE ? (event.ports[0] ?? null) : null;
         // A script a local proxy injects ahead of the bootstrap may post first; only the app's
         // own JSON-RPC before the handover shows the bootstrap is missing.
         if (port === null && event.data?.jsonrpc !== "2.0") return;
->>>>>>> upstream
         if (port === null) {
           current.link = false;
           current.onMissing();

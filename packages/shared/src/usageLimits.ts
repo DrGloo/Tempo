@@ -93,21 +93,10 @@ export function applicableUsageWindows(
       const hasPlanWindows = all.some(
         (window) => window.id === "primary" || window.id === "secondary",
       );
-<<<<<<< tempo
       return {
         windows: windows.filter((window) => window.id !== "individual" || !hasPlanWindows),
         exhaustedWhen: "any",
       };
-=======
-      // Spendable credits cover an exhausted plan window until the credit cap runs out too.
-      const coveredByCredits =
-        hasPlanWindows &&
-        provider.usageLimits?.continuesOnCredits === true &&
-        !exhausted.some((window) => window.id === "individual");
-      return coveredByCredits
-        ? undefined
-        : exhausted.find((window) => window.id !== "individual" || !hasPlanWindows);
->>>>>>> upstream
     }
     case "opencode":
       return {
@@ -132,7 +121,20 @@ export function exhaustedUsageWindow(
   }
   const { windows, exhaustedWhen } = applicableUsageWindows(provider, model);
   const exhausted = windows.filter((window) => isExhaustedWindow(window, now));
-  return exhaustedWhen === "all" && exhausted.length < windows.length ? undefined : exhausted[0];
+  if (exhausted.length === 0) return undefined;
+  if (exhaustedWhen === "all" && exhausted.length < windows.length) return undefined;
+  if (provider.driver === "codex") {
+    const hasPlanWindows = (provider.usageLimits?.windows ?? []).some(
+      (window) => window.id === "primary" || window.id === "secondary",
+    );
+    const coveredByCredits =
+      hasPlanWindows &&
+      provider.usageLimits?.continuesOnCredits === true &&
+      !exhausted.some((window) => window.id === "individual");
+    if (coveredByCredits) return undefined;
+    return exhausted.find((window) => window.id !== "individual" || !hasPlanWindows);
+  }
+  return exhausted[0];
 }
 
 export function resolveNewThreadModelSelection(input: {
@@ -280,7 +282,6 @@ function accountKey(
   subscriptions?: ReadonlyMap<string, string>,
 ): string | null {
   const normalizedEmail = email?.trim().toLowerCase();
-<<<<<<< tempo
   const credential = limits?.credentialFingerprint
     ? `${driver}:credential:${limits.credentialFingerprint}`
     : null;
@@ -291,14 +292,9 @@ function accountKey(
       ? `${credential}:${normalizedEmail}`
       : `${driver}:${normalizedEmail}`;
   }
-  return credential;
-=======
-  if (normalizedEmail) return `${driver}:${normalizedEmail}`;
   if (!limits?.credentialFingerprint) return null;
   const subscription = subscriptions?.get(limits.credentialFingerprint);
-  return subscription
-    ? `${driver}:subscription:${subscription}`
-    : `${driver}:credential:${limits.credentialFingerprint}`;
+  return subscription ? `${driver}:subscription:${subscription}` : credential;
 }
 
 // OpenCode derives resets from now plus a remaining duration rounded to seconds, so anchors drift by 1s.
@@ -329,7 +325,6 @@ function goSubscriptions(reports: readonly AccountReport[]): ReadonlyMap<string,
     subscriptions.set(fingerprint, group.owner);
   }
   return subscriptions;
->>>>>>> upstream
 }
 
 interface AccountReport {
@@ -775,45 +770,6 @@ function poolKey(driver: ServerProvider["driver"], window: ServerProviderUsageWi
   return driver === "codex" ? window.kind : `${window.kind}:${window.id}`;
 }
 
-<<<<<<< tempo
-// Whether spending `window` leaves `reported` unusable until `window` resets too.
-function blocksWindow(
-  driver: ServerProvider["driver"],
-  window: ServerProviderUsageWindow,
-  reported: ServerProviderUsageWindow,
-): boolean {
-  switch (driver) {
-    case "claudeAgent":
-      return reported.kind === "session" && window.id === "seven_day";
-    case "codex":
-      return reported.kind === "session" && window.kind === "weekly";
-    case "opencode":
-      return (
-        reported.id.startsWith("go_") &&
-        window.id.startsWith("go_") &&
-        WINDOW_KIND_ORDER[window.kind] > WINDOW_KIND_ORDER[reported.kind] &&
-        window.kind !== "other"
-      );
-    default:
-      return false;
-  }
-}
-
-function poolMember(account: LimitAccount, reported: ServerProviderUsageWindow, now: number) {
-  // The latest-resetting spent blocker decides when the quota becomes usable; an unknown clock wins.
-  const blocker = account.limits.windows
-    .filter((window) => window.usedPercent >= 100 && blocksWindow(account.driver, window, reported))
-    .sort((left, right) =>
-      compareMillis(
-        resetMillis(right) ?? Number.POSITIVE_INFINITY,
-        resetMillis(left) ?? Number.POSITIVE_INFINITY,
-      ),
-    )[0];
-  if (!blocker) return { account, window: reported, refillPercent: reported.usedPercent };
-
-  const weeklyReset = resetMillis(blocker);
-  const sessionReset = resetMillis(reported);
-=======
 // A spent blocker window leaves no usable quota in the windows it blocks.
 const BLOCKS = new Map<
   string,
@@ -850,7 +806,6 @@ function poolMember(account: LimitAccount, reported: ServerProviderUsageWindow, 
 
   const blockerReset = resetMillis(blocker);
   const reportedReset = resetMillis(reported);
->>>>>>> upstream
   const cutoff = Math.max(now, Date.parse(account.limits.checkedAt));
   let resetsAt: string | undefined;
   let refillPercent = 0;
@@ -861,11 +816,7 @@ function poolMember(account: LimitAccount, reported: ServerProviderUsageWindow, 
     blockerReset > cutoff &&
     reportedReset > cutoff
   ) {
-<<<<<<< tempo
-    if (sessionReset <= weeklyReset) {
-=======
     if (reportedReset <= blockerReset) {
->>>>>>> upstream
       resetsAt = blocker.resetsAt;
       refillPercent = 100;
     } else if (reported.usedPercent >= 100) {

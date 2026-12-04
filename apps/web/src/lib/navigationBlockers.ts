@@ -21,9 +21,3 @@ export function observeNavigationBlockers(history: RouterHistory) {
     });
   return history;
 }
-
-export function onNavigationBlocked(history: RouterHistory, listener: BlockedListener) {
-  const listeners = listenersByHistory.get(history);
-  listeners?.add(listener);
-  return () => listeners?.delete(listener);
-}

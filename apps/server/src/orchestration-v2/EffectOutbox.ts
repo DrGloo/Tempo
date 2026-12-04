@@ -242,6 +242,7 @@ export interface EffectClaimFilter {
   readonly excludeRestartContinuations?: boolean;
   readonly effectType?: OrchestrationEffectRequestV2["type"];
   readonly maxRunningTitleGenerations?: number;
+  readonly maxActiveRestartContinuations?: number;
 }
 
 export interface EffectOutboxV2Shape {
@@ -281,25 +282,12 @@ export interface EffectOutboxV2Shape {
     { readonly requeued: number; readonly cancelled: number },
     EffectOutboxError
   >;
-<<<<<<< tempo
-  readonly claimNext: (input: {
-    readonly workerId: string;
-    readonly excludeRestartContinuations?: boolean;
-    readonly maxRunningTitleGenerations?: number;
-    readonly maxActiveRestartContinuations?: number;
-  }) => Effect.Effect<Option.Option<OrchestrationEffectV2>, EffectOutboxError>;
-  readonly nextClaimableAt: (input?: {
-    readonly maxRunningTitleGenerations?: number;
-    readonly maxActiveRestartContinuations?: number;
-  }) => Effect.Effect<Option.Option<DateTime.Utc>, EffectOutboxError>;
-=======
   readonly claimNext: (
     input: EffectClaimFilter & { readonly workerId: string },
   ) => Effect.Effect<Option.Option<OrchestrationEffectV2>, EffectOutboxError>;
   readonly nextClaimableAt: (
     filter?: EffectClaimFilter,
   ) => Effect.Effect<Option.Option<DateTime.Utc>, EffectOutboxError>;
->>>>>>> upstream
   readonly succeed: (input: {
     readonly effectId: string;
     readonly workerId: string;
@@ -381,11 +369,12 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
         { discard: true },
       );
     const notifyAvailable = (count = 1) =>
-<<<<<<< tempo
-      Queue.offerAll(
-        available,
-        Array.from({ length: Math.min(64, Math.max(0, Math.floor(count))) }, () => undefined),
-      ).pipe(Effect.asVoid);
+      count < 1
+        ? Effect.void
+        : Queue.offerAll(
+            available,
+            Array.from({ length: Math.min(64, Math.floor(count)) }, () => undefined),
+          ).pipe(Effect.andThen(Queue.offer(anyAvailable, undefined)), Effect.asVoid);
     // A continuation holds a slot only until the provider accepts its run's turn (the run is
     // 'running' before that; its start effect settles after provider startup), and for a bounded
     // time, so long or stuck resumed runs cannot keep other interrupted threads from resuming.
@@ -420,38 +409,22 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
           )
         )
     ) >= ${maxActive}`;
-=======
-      count < 1
-        ? Effect.void
-        : Queue.offerAll(
-            available,
-            Array.from({ length: Math.min(64, Math.floor(count)) }, () => undefined),
-          ).pipe(Effect.andThen(Queue.offer(anyAvailable, undefined)), Effect.asVoid);
->>>>>>> upstream
     // Retry backoff must block later effects so turns cannot race a pending rollback.
     // A runtime request answer may pass a running turn start, which can be blocked on that answer.
     const claimableCandidatePredicate = (
-<<<<<<< tempo
       now: DateTime.Utc,
-      availableBefore?: string,
-      excludeRestartContinuations = false,
-      maxRunningTitleGenerations?: number,
-      maxActiveRestartContinuations?: number,
-    ) => {
-      const continuationStartedAfter = DateTime.formatIso(
-        DateTime.subtractDuration(now, RESTART_CONTINUATION_START_WINDOW),
-      );
-      return sql`
-=======
       availableBefore: string | undefined,
       {
         excludeRestartContinuations = false,
         effectType,
         maxRunningTitleGenerations,
+        maxActiveRestartContinuations,
       }: EffectClaimFilter = {},
-    ) =>
-      sql`
->>>>>>> upstream
+    ) => {
+      const continuationStartedAfter = DateTime.formatIso(
+        DateTime.subtractDuration(now, RESTART_CONTINUATION_START_WINDOW),
+      );
+      return sql`
         ${
           availableBefore === undefined
             ? sql`1 = 1`
@@ -761,16 +734,7 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
       ),
       // The worker polls for the next effect even when there is no work to claim.
       claimNext: Effect.fnUntraced(
-<<<<<<< tempo
-        function* ({
-          workerId,
-          excludeRestartContinuations = false,
-          maxRunningTitleGenerations,
-          maxActiveRestartContinuations,
-        }) {
-=======
         function* ({ workerId, ...filter }) {
->>>>>>> upstream
           const now = yield* DateTime.now;
           const nowIso = DateTime.formatIso(now);
           // Idle claims return empty; tracing their full SQL on every poll overwhelms useful traces.
@@ -785,15 +749,7 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
             WHERE effect_id = (
               SELECT candidate.effect_id
               FROM orchestration_v2_effect_outbox AS candidate
-<<<<<<< tempo
-              WHERE ${claimableCandidatePredicate(
-                now,
-                nowIso,
-                excludeRestartContinuations,
-                maxRunningTitleGenerations,
-                maxActiveRestartContinuations,
-              )}
-                AND ${excludeRestartContinuations ? sql`candidate.effect_type != 'provider-runtime.continue'` : sql`1 = 1`}
+              WHERE ${claimableCandidatePredicate(now, nowIso, filter)}
               -- Mirrors isDelegatedAppThread. A stopped delegated tree leaves a backlog of captures
               -- on one cwd; the user's own thread must not finalize behind all of them.
               ORDER BY
@@ -813,10 +769,6 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
                 candidate.available_at ASC,
                 candidate.created_at ASC,
                 candidate.effect_id ASC
-=======
-              WHERE ${claimableCandidatePredicate(nowIso, filter)}
-              ORDER BY candidate.available_at ASC, candidate.created_at ASC, candidate.effect_id ASC
->>>>>>> upstream
               LIMIT 1
             )
             RETURNING *
@@ -849,32 +801,12 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
       ),
       // Idle workers read this deadline after every empty claim, like claimNext.
       nextClaimableAt: Effect.fnUntraced(
-<<<<<<< tempo
-        function* ({
-          maxRunningTitleGenerations,
-          maxActiveRestartContinuations,
-        }: {
-          readonly maxRunningTitleGenerations?: number;
-          readonly maxActiveRestartContinuations?: number;
-        } = {}) {
+        function* (filter: EffectClaimFilter = {}) {
           const now = yield* DateTime.now;
           const rows = yield* sql<{ readonly available_at: string | null }>`
             SELECT MIN(candidate.available_at) AS available_at
             FROM orchestration_v2_effect_outbox AS candidate
-            WHERE ${claimableCandidatePredicate(
-              now,
-              undefined,
-              false,
-              maxRunningTitleGenerations,
-              maxActiveRestartContinuations,
-            )}
-=======
-        function* (filter) {
-          const rows = yield* sql<{ readonly available_at: string | null }>`
-            SELECT MIN(candidate.available_at) AS available_at
-            FROM orchestration_v2_effect_outbox AS candidate
-            WHERE ${claimableCandidatePredicate(undefined, filter)}
->>>>>>> upstream
+            WHERE ${claimableCandidatePredicate(now, undefined, filter)}
           `.pipe(NodeSqliteClient.readOnly, Effect.withTracerEnabled(false));
           const availableAt = rows[0]?.available_at;
           if (availableAt === undefined || availableAt === null) return Option.none();

@@ -1,14 +1,5 @@
 import { ClientCapabilities, PlatformConnectionSource } from "@drgloo/client-runtime/platform";
-<<<<<<< tempo
-import { ConnectionBlockedError, Connectivity, Wakeups } from "@drgloo/client-runtime/connection";
-=======
-import {
-  ConnectionBlockedError,
-  ConnectionTransientError,
-  Wakeups,
-} from "@drgloo/client-runtime/connection";
-import { managedRelayAccountChanges, managedRelaySessionAtom } from "@drgloo/client-runtime/relay";
->>>>>>> upstream
+import { ConnectionBlockedError, Wakeups } from "@drgloo/client-runtime/connection";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -23,36 +14,12 @@ import { AppState } from "react-native";
 import { m } from "../i18n/messages";
 import { authClientMetadata } from "../lib/authClientMetadata";
 import * as Runtime from "../lib/runtime";
-<<<<<<< tempo
-import { mobileApplicationActiveWakeup } from "./app-state-wakeups";
-=======
-import { flushBootSnapshotSync } from "../persistence/boot-snapshot";
-import * as MobileStorage from "../persistence/mobile-storage";
-import { appAtomRegistry } from "../state/atom-registry";
 import { createMobileAppStateWakeupTracker } from "./app-state-wakeups";
->>>>>>> upstream
 import * as EnvironmentOwnedDataCleanup from "./environment-owned-data-cleanup";
 import { refreshActiveLaunchHint } from "./launch-hint";
 import * as NetworkStatus from "./network-status";
 import * as ConnectionStorage from "./storage";
-
-// Keep gt-react-native / i18n/messages referenced only inside error-formatting branches so
-// inlineRequires never evaluates them on the happy path at cold start.
-function formatSignInRequired(): string {
-  return m(msg`Sign in to ${{ product: "Tempo Connect" }} to connect this environment.`);
-}
-
-function formatRelaySessionUnavailable(): string {
-  return m(msg`The ${{ product: "Tempo Connect" }} session is unavailable.`);
-}
-
-function formatDeviceIdentityLoadFailed(cause: unknown): string {
-  return m(msg`Could not load the mobile device identity: ${{ cause: String(cause) }}`);
-}
-
-function formatSshUnsupported(): string {
-  return m(msg`${{ feature: "SSH" }} environments are only available in the desktop app.`);
-}
+import { flushBootSnapshotSync } from "../persistence/boot-snapshot";
 
 /** Wake connections on network path changes; online/offline misses Wi-Fi-to-cellular moves. */
 const networkPathChanges = Stream.callback<"network-changed">((queue) =>
@@ -125,7 +92,6 @@ const layerWakeups = Wakeups.layer({
   ),
 });
 
-<<<<<<< tempo
 // Tempo has no hosted account or relay: relay-managed connections are never constructed here.
 const layerCapabilities = Layer.succeedContext(
   Context.make(
@@ -136,48 +102,6 @@ const layerCapabilities = Layer.succeedContext(
         new ConnectionBlockedError({
           reason: "unsupported",
           detail: m(msg("Relay connections are not supported in this app.")),
-=======
-const layerCapabilities = Layer.effectContext(
-  Effect.gen(function* () {
-    const storage = yield* MobileStorage.MobileStorage;
-    return Context.make(
-      ClientCapabilities.CloudSession,
-      ClientCapabilities.CloudSession.of({
-        identity: Effect.sync(() =>
-          Option.fromNullishOr(appAtomRegistry.get(managedRelaySessionAtom)),
-        ),
-        clerkToken: Effect.gen(function* () {
-          const session = appAtomRegistry.get(managedRelaySessionAtom);
-          if (session === null) {
-            return yield* new ConnectionBlockedError({
-              reason: "authentication",
-              detail: formatSignInRequired(),
-            });
-          }
-          const token = yield* session.readClerkToken().pipe(
-            Effect.mapError(
-              (error) =>
-                new ConnectionTransientError({
-                  reason: "network",
-                  detail: error.message,
-                }),
-            ),
-          );
-          if (token === null) {
-            return yield* new ConnectionBlockedError({
-              reason: "authentication",
-              detail: formatRelaySessionUnavailable(),
-            });
-          }
-          return token;
-        }),
-      }),
-    ).pipe(
-      Context.add(
-        ClientCapabilities.PrimaryEnvironmentAuth,
-        ClientCapabilities.PrimaryEnvironmentAuth.of({
-          bearerToken: Effect.succeedNone,
->>>>>>> upstream
         }),
       ),
     }),
@@ -187,7 +111,6 @@ const layerCapabilities = Layer.effectContext(
       ClientCapabilities.PrimaryEnvironmentAuth.of({
         bearerToken: Effect.succeedNone,
       }),
-<<<<<<< tempo
     ),
     Context.add(
       ClientCapabilities.RelayDeviceIdentity,
@@ -212,47 +135,6 @@ const layerCapabilities = Layer.effectContext(
                 }),
               ),
             }),
-=======
-      Context.add(
-        ClientCapabilities.RelayDeviceIdentity,
-        ClientCapabilities.RelayDeviceIdentity.of({
-          deviceId: storage.loadOrCreateAgentAwarenessDeviceId.pipe(
-            Effect.mapError(
-              (cause) =>
-                new ConnectionTransientError({
-                  reason: "remote-unavailable",
-                  detail: formatDeviceIdentityLoadFailed(cause),
-                }),
-            ),
-            Effect.asSome,
-          ),
-        }),
-      ),
-      Context.add(
-        ClientCapabilities.ClientPresentation,
-        ClientCapabilities.ClientPresentation.of({
-          metadata: authClientMetadata(Constants.expoConfig?.version),
-        }),
-      ),
-      Context.add(
-        ClientCapabilities.SshEnvironmentGateway,
-        ClientCapabilities.SshEnvironmentGateway.of({
-          provision: Effect.fn("ClientCapabilities.SshEnvironmentGateway.provision")(() =>
-            Effect.fail(
-              new ConnectionBlockedError({
-                reason: "unsupported",
-                detail: formatSshUnsupported(),
-              }),
-            ),
-          ),
-          prepare: Effect.fn("ClientCapabilities.SshEnvironmentGateway.prepare")(() =>
-            Effect.fail(
-              new ConnectionBlockedError({
-                reason: "unsupported",
-                detail: formatSshUnsupported(),
-              }),
-            ),
->>>>>>> upstream
           ),
         ),
         prepare: Effect.fn("ClientCapabilities.SshEnvironmentGateway.prepare")(() =>

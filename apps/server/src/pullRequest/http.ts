@@ -11,11 +11,7 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import { HttpApiSchemaError } from "effect/http-api/HttpApiError";
 
 import { annotateEnvironmentRequest, requireEnvironmentScope } from "../auth/http.ts";
-<<<<<<< tempo
-=======
-import { traceLocalHandlerWork } from "../cloud/traceRelayRequest.ts";
 import { matchesIfNoneMatch } from "../httpConditional.ts";
->>>>>>> upstream
 import * as PullRequestService from "./PullRequestService.ts";
 
 const encodePullRequestDiffJson = Schema.encodeEffect(
@@ -34,10 +30,7 @@ export const layer = HttpApiBuilder.group(
       Effect.fn("environment.pullRequests.diff")(function* (args) {
         yield* annotateEnvironmentRequest(args.endpoint.name);
         yield* requireEnvironmentScope(AuthOrchestrationReadScope);
-<<<<<<< tempo
-        return yield* pullRequests.diff(args.payload);
-=======
-        const diff = yield* pullRequests.diff(args.payload).pipe(traceLocalHandlerWork);
+        const diff = yield* pullRequests.diff(args.payload);
         const json = yield* encodePullRequestDiffJson(diff).pipe(
           Effect.catch((cause) => Effect.die(new HttpApiSchemaError({ kind: "Body", cause }))),
         );
@@ -53,7 +46,6 @@ export const layer = HttpApiBuilder.group(
           contentType: "application/json",
           headers: { etag },
         });
->>>>>>> upstream
       }),
     );
   }),

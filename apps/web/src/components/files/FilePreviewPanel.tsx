@@ -575,12 +575,8 @@ function WorkspaceDocumentPreview(props: {
       mimeType="application/octet-stream"
       sizeBytes={0}
       asset={{ environmentId: props.environmentId, resource }}
-<<<<<<< tempo
       origin={gt("File", { $context: "label for a file opened from the workspace" })}
-=======
-      origin={gt({ context: "label for a file opened from the workspace" })`File`}
       actionsTarget={props.actionsTarget}
->>>>>>> upstream
     />
   );
 }
@@ -1745,16 +1741,8 @@ export default function FilePreviewPanel({
               <Globe2 className="size-3.5" />
             </FileSurfaceAction>
           ) : null}
-<<<<<<< tempo
-=======
-          {handleSave ? (
-            <FileSurfaceAction label={gt`Save file`} onPress={handleSave}>
-              <DownloadIcon className="size-3.5" />
-            </FileSurfaceAction>
-          ) : null}
           {/* Document previews render their actions here instead of a second header row. */}
           <div ref={setDocumentActionsSlot} className="contents" />
->>>>>>> upstream
           {!isHostFile && previewPath !== null ? (
             <FileSurfaceAction
               label={explorerOpen ? gt("Hide file explorer") : gt("Show file explorer")}

@@ -38,6 +38,7 @@ import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import { assetFileResponse, layerAssetRoute } from "../http.ts";
 import { ASSET_ROUTE_PREFIX, issueAssetUrl, readMcpAppHtml, resolveAsset } from "./AssetAccess.ts";
 import * as NativeAppIconResolver from "./NativeAppIconResolver.ts";
+import * as PreviewManager from "../preview/Manager.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
 import { symlinksSupported } from "@drgloo/shared/testing/symlinks";
 import { fakeSourceControlDriverInstance } from "@drgloo/source-control-testing/fakeSourceControlDriver";
@@ -2516,14 +2517,21 @@ describe("AssetAccess", () => {
           },
         }).pipe(Effect.provide(shared));
 
+        const previewLayer = Layer.mock(PreviewManager.PreviewManager)({
+          showsPathPrefix: () => Effect.succeed(false),
+        });
         const { handler, dispose } = HttpRouter.toWebHandler(
-          layerAssetRoute.pipe(Layer.provideMerge(Layer.succeedContext(shared))),
+          layerAssetRoute.pipe(
+            Layer.provideMerge(Layer.succeedContext(shared)),
+            Layer.provide(previewLayer),
+          ),
           { disableLogger: true },
         );
         yield* Effect.addFinalizer(() => Effect.promise(dispose));
+        const context = yield* Layer.build(previewLayer);
 
         const url = `http://localhost${issued.relativeUrl}`;
-        const initial = yield* Effect.promise(() => handler(new Request(url)));
+        const initial = yield* Effect.promise(() => handler(new Request(url), context));
         expect(initial.status).toBe(200);
         expect(initial.headers.get("content-type")).toBe("image/png");
         const etag = initial.headers.get("etag");
@@ -2532,14 +2540,16 @@ describe("AssetAccess", () => {
           screenshotPng,
         );
 
-        const head = yield* Effect.promise(() => handler(new Request(url, { method: "HEAD" })));
+        const head = yield* Effect.promise(() =>
+          handler(new Request(url, { method: "HEAD" }), context),
+        );
         expect(head.status).toBe(200);
         expect(head.headers.get("etag")).toBe(etag);
         expect(head.headers.get("content-length")).toBe(String(screenshotPng.byteLength));
         expect(yield* Effect.promise(() => head.text())).toBe("");
 
         const unchanged = yield* Effect.promise(() =>
-          handler(new Request(url, { headers: { "if-none-match": etag! } })),
+          handler(new Request(url, { headers: { "if-none-match": etag! } }), context),
         );
         expect(unchanged.status).toBe(304);
         expect(unchanged.headers.get("etag")).toBe(etag);

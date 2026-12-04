@@ -2376,7 +2376,6 @@ it("caps live thought previews while preserving reasoning detail", () => {
   expect(activity.getCopyText()).toContain(text);
 });
 
-<<<<<<< tempo
 it("marks compacted reasoning as expandable detail-fetch and preserves checkpoint changed-file counts", () => {
   const at = "2026-06-20T00:00:02.000Z";
   const reasoning: OrchestrationV2TurnItem = {
@@ -2439,7 +2438,7 @@ it("marks compacted reasoning as expandable detail-fetch and preserves checkpoin
     "src/only.ts",
   );
 });
-=======
+
 it.each(["hideAll", "hideSuccessful"] as const)(
   "keeps a deferredTurn run-fold reachable under %s without leaking the hidden tool row",
   (toolCallVisibility) => {
@@ -2526,4 +2525,3 @@ it.each(["hideAll", "hideSuccessful"] as const)(
     expect(legacyCollapsed.some((row) => row.type === "run-fold")).toBe(false);
   },
 );
->>>>>>> upstream

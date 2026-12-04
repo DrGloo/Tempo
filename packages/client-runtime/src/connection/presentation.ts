@@ -2,9 +2,12 @@ import type { ServerConfig } from "@drgloo/contracts/server";
 import { isLocalLoopbackHost } from "@drgloo/shared/hostClassification";
 import * as Option from "effect/Option";
 import { mFallback, msg } from "gt-i18n";
-import type { M } from "gt-i18n";
 
-import { type MarkedText, resolveMarkedText, type MessageResolver } from "../errors/translatable.ts";
+import {
+  type MarkedText,
+  resolveMarkedText,
+  type MessageResolver,
+} from "../errors/translatable.ts";
 import type { ConnectionCatalogEntry } from "./catalog.ts";
 import type { ConnectionTarget, SupervisorConnectionState } from "./model.ts";
 import { connectionRouteId, connectionRoutes, routeHttpBaseUrl } from "./routes.ts";

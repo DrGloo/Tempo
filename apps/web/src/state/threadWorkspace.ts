@@ -1,24 +1,9 @@
 import { scopedThreadKey } from "@drgloo/client-runtime/environment";
-import type {
-  EnvironmentId,
-  ScopedThreadRef,
-  ThreadWorkspaceDestination,
-} from "@drgloo/contracts";
+import type { ScopedThreadRef, ThreadWorkspaceDestination } from "@drgloo/contracts";
 import { Atom } from "effect/reactivity";
 
 import { registerThreadOverlay } from "../components/chat/threadOverlayRetention";
 import { appAtomRegistry } from "../rpc/atomRegistry";
-import { projectEnvironment } from "./projects";
-import { serverEnvironment } from "./server";
-
-export const canMoveThreadWorkspaceAtom = Atom.family((environmentId: EnvironmentId) =>
-  Atom.make(
-    (get) =>
-      get(serverEnvironment.configValueAtom(environmentId))?.environment.capabilities
-        .threadWorkspaceMoves === true &&
-      get(projectEnvironment.moveThreadWorkspace.permissionAtom(environmentId)),
-  ),
-);
 
 export interface ThreadWorkspaceDialogRequest {
   readonly thread: ScopedThreadRef;
@@ -51,8 +36,4 @@ export function closeThreadWorkspaceDialog(request: ThreadWorkspaceDialogRequest
   if (appAtomRegistry.get(threadWorkspaceDialogAtom) === request) {
     appAtomRegistry.set(threadWorkspaceDialogAtom, null);
   }
-}
-
-export function readCanMoveThreadWorkspace(environmentId: EnvironmentId) {
-  return appAtomRegistry.get(canMoveThreadWorkspaceAtom(environmentId));
 }

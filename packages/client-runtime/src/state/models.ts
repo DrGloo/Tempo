@@ -19,7 +19,6 @@ import type {
 } from "@drgloo/contracts";
 import * as DateTime from "effect/DateTime";
 import { mFallback, msg, type Msg } from "gt-i18n";
-import type { M } from "gt-i18n";
 import type { MessageResolver } from "../errors/translatable.ts";
 
 import { formatSubagentDisplayTitle } from "./subagentDisplay.ts";
@@ -462,7 +461,10 @@ export function resolveThreadWorkingStartedAt(input: {
   return null;
 }
 
-export function formatWorkingDurationLabel(elapsedMs: number, resolve: MessageResolver = mFallback): string {
+export function formatWorkingDurationLabel(
+  elapsedMs: number,
+  resolve: MessageResolver = mFallback,
+): string {
   const seconds = Number.isFinite(elapsedMs) ? Math.max(0, Math.floor(elapsedMs / 1000)) : 0;
   if (seconds < 60) return resolve(msg`${{ count: seconds }}s`);
   const minutes = Math.floor(seconds / 60);

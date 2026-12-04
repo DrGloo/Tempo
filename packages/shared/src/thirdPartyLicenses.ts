@@ -1,5 +1,4 @@
 import { mFallback, msg } from "gt-i18n";
-import type { M } from "gt-i18n";
 import type { MessageResolver } from "./messageResolver.ts";
 
 export interface ThirdPartyLicenseEntry {
@@ -35,7 +34,11 @@ function isHttpUrl(value: unknown): value is string {
   }
 }
 
-function decodeEntry(value: unknown, index: number, resolve: MessageResolver): ThirdPartyLicenseEntry {
+function decodeEntry(
+  value: unknown,
+  index: number,
+  resolve: MessageResolver,
+): ThirdPartyLicenseEntry {
   if (!isRecord(value)) {
     throw new Error(resolve(msg`License entry ${{ number: String(index + 1) }} is not an object.`));
   }

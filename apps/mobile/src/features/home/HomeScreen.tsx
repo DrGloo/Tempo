@@ -73,16 +73,14 @@ import { useSidebarRowThreadKey } from "../threads/useSidebarRowThreadKey";
 import { useThreadListNow } from "../threads/use-thread-list-now";
 import { useSearchScrollRestoration } from "../layout/workspace/useSearchScrollRestoration";
 import { useThreadJumpShortcuts } from "../keyboard/threadKeyboardShortcuts";
+import { showMoreOlderSettled } from "../../state/olderSettledShelf";
 import { usePendingThreadOrder } from "../../state/thread-order";
 import { threadListEnvironmentsAtom } from "../../state/presentation";
-<<<<<<< tempo
-=======
 import { threadRowPermissionsAtom } from "../../state/thread-row-permissions-atom";
 import {
   DEFAULT_THREAD_ROW_PERMISSIONS,
   type ThreadRowPermissions,
 } from "../../state/thread-row-permissions";
->>>>>>> upstream
 import type { PendingNewTask } from "../../state/use-pending-new-tasks";
 import { useQueuedThreadKeys } from "../../state/use-thread-outbox";
 import {
@@ -93,6 +91,7 @@ import {
   ThreadListV2SnoozedShelfHeader,
   ThreadListV2WorkingShelfHeader,
 } from "../threads/thread-list-v2-items";
+import { useThreadRowLayout } from "../threads/thread-row-layout";
 import { useThreadRowProviderInstanceResolver } from "../threads/thread-provider-instance";
 import { useOpenThreadPullRequests } from "../threads/use-open-thread-pull-requests";
 import type { ThreadPrPresentation } from "../../state/thread-pr-presentation";
@@ -112,6 +111,7 @@ import {
   type HomeProjectSortOrder,
   sortHomeProjectScopes,
 } from "./homeThreadList";
+import { useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
 import { perfProbe } from "../development/perf-probe-hooks";
 import {
   flushBootSnapshotSync,
@@ -134,21 +134,12 @@ import {
 import { createSwipeRowActivation } from "./swipe-row-activation";
 import { SwipeableScrollGateProvider, useSwipeableScrollGate } from "./thread-swipe-actions";
 import { useFabScroll } from "./FabScrollContext";
-<<<<<<< tempo
-import { holdLaunchSplashForHomeRows, settleLaunchSplashHomeRows } from "./home-launch-splash";
-import { useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
-=======
 import {
   holdLaunchSplashForHomeRows,
   markLaunchSplashHomeBootSnapshotRowsRendered,
   settleLaunchSplashHomeRows,
   usePostSplashReady,
 } from "./home-launch-splash";
-import {
-  useWorkspaceTabControls,
-  useWorkspaceTabsSelector,
-} from "../layout/workspace/WorkspaceTabsContext";
->>>>>>> upstream
 import { ThreadListFilters } from "./ThreadListFilters";
 import { deriveHomeEmptyState } from "./home-empty-state";
 
@@ -276,6 +267,7 @@ export function HomeScreen(props: HomeScreenProps) {
   const sidebarRowThreadKey = useSidebarRowThreadKey(primaryColumn?.selectedThreadKey ?? null);
   const selectedThreadKey = activeNewTask ? null : sidebarRowThreadKey;
   const fullSwipeWidth = primaryColumn && columnMetrics ? columnMetrics.width - 20 : undefined;
+  const rowLayout = useThreadRowLayout();
   const queuedThreadKeys = useQueuedThreadKeys();
   const openSwipeableRef = useRef<SwipeableMethods | null>(null);
   const homeScrollGesture = useNativeGesture();
@@ -515,12 +507,9 @@ export function HomeScreen(props: HomeScreenProps) {
   const shellCachesRead = useAtomValue(shellCachesReadAtom);
   const postSplashReady = usePostSplashReady();
   const listEnvironments = useAtomValue(threadListEnvironmentsAtom);
-<<<<<<< tempo
-=======
   const rowPermissionsByEnvironmentId = useAtomValue(
     firstPaintReady ? threadRowPermissionsAtom : EMPTY_ROW_PERMISSIONS_ATOM,
   );
->>>>>>> upstream
   const {
     providersByEnvironmentId,
     machineByEnvironmentId,
@@ -683,12 +672,9 @@ export function HomeScreen(props: HomeScreenProps) {
       );
     }
     const thread = item.item.thread;
-<<<<<<< tempo
-=======
     const rowPermissions =
       effectiveRowPermissionsByEnvironmentId.get(thread.environmentId) ??
       DEFAULT_THREAD_ROW_PERMISSIONS;
->>>>>>> upstream
     return (
       <ThreadListV2Row
         pane={sidebarSurface ? "sidebar" : "screen"}
@@ -753,6 +739,11 @@ export function HomeScreen(props: HomeScreenProps) {
         onUnpinThread={handleUnpinThread}
         onSetThreadAutoSettle={handleSetThreadAutoSettle}
         onMoveThread={handleMoveThread}
+        canOperateThread={rowPermissions.canOperateThread}
+        triageOnly={rowPermissions.triageOnly}
+        canShareWithGuest={rowPermissions.canShareWithGuest}
+        canMoveThreads={rowPermissions.canMoveThreads}
+        rowLayout={rowLayout}
         onSwipeableClose={handleSwipeableClose}
         onSwipeableWillOpen={handleSwipeableWillOpen}
         activationKey={item.key}
@@ -762,21 +753,6 @@ export function HomeScreen(props: HomeScreenProps) {
   };
   const v2KeyExtractor = (item: ThreadListV2ListItem) => item.key;
 
-<<<<<<< tempo
-  // extraData changes invalidate every visible row; put the minute clock on items to limit updates.
-  const v2ExtraData = {
-    snoozeMenuLocale,
-    activeNewTask,
-    projectByKey,
-    projectTitleByProjectKey: v2ProjectTitleByProjectKey,
-    listEnvironments,
-    savedConnectionsById: props.savedConnectionsById,
-    searchQuery: props.searchQuery,
-    selectedThreadKey,
-    threadSearchMatchByKey,
-    workingShelfEnabled,
-  };
-=======
   // extraData changes invalidate every visible row; keep all fields referentially stable across ticks.
   const v2ExtraData = useMemo(
     () => ({
@@ -806,7 +782,6 @@ export function HomeScreen(props: HomeScreenProps) {
       rowLayout,
     ],
   );
->>>>>>> upstream
 
   const hasAnyThreads =
     threadListV2Items.length > 0 ||
@@ -1056,80 +1031,6 @@ export function HomeScreen(props: HomeScreenProps) {
       {wallpaperActive && !sharedWallpaper ? <WallpaperBackdrop /> : null}
       <ScreenContent surface="screen">
         <View className={cn("flex-1", Platform.OS !== "android" && contentBackground)}>
-<<<<<<< tempo
-          <SwipeableScrollGateProvider enabled={swipeEnabled} activation={swipeRowActivation}>
-            <GestureDetector gesture={homeScrollGesture}>
-              <AnimatedLegendList
-                itemLayoutAnimation={THREAD_LIST_ROW_LAYOUT}
-                ref={listRef}
-                onLoad={() => {
-                  settleLaunchSplashHomeRows();
-                  activateVisibleRows(threadListV2Items);
-                }}
-                onTouchStart={(event) => trackListTouches(event, true)}
-                onTouchEnd={(event) => trackListTouches(event, false)}
-                onTouchCancel={(event) => trackListTouches(event, false)}
-                renderScrollComponent={Platform.OS === "ios" ? renderHomeScrollView : undefined}
-                data={threadListV2Items}
-                renderItem={renderV2Item}
-                keyExtractor={v2KeyExtractor}
-                getItemType={(item) => item.type}
-                itemsAreEqual={threadListV2ListItemsAreEqual}
-                estimatedItemSize={ESTIMATED_THREAD_LIST_V2_ROW_HEIGHT}
-                drawDistance={THREAD_LIST_V2_DRAW_DISTANCE}
-                recycleItems
-                extraData={v2ExtraData}
-                ListHeaderComponent={v2ListHeader}
-                // Lifted above the rows so an iOS filter menu's dismissal morph is not covered.
-                ListHeaderComponentStyle={{ zIndex: 1 }}
-                ListFooterComponent={
-                  settledShelfExpanded && threadListV2Layout.hiddenSettledCount > 0 ? (
-                    <ThreadListV2ShowMoreRow
-                      hiddenCount={threadListV2Layout.hiddenSettledCount}
-                      {...(olderSettledShelf.loading
-                        ? { state: "loading" as const }
-                        : olderSettledShelf.failed
-                          ? { state: "failed" as const }
-                          : {})}
-                      onPress={() => {
-                        olderSettledShelf.retry();
-                        showMoreSettled();
-                      }}
-                    />
-                  ) : null
-                }
-                // Rows inset their own content, so the card needs the same inset to clear the edges.
-                ListEmptyComponent={
-                  <View className={sidebarSurface ? "px-3" : "px-5"}>{v2ListEmpty}</View>
-                }
-                style={{ flex: 1 }}
-                automaticallyAdjustsScrollIndicatorInsets={Platform.OS === "ios"}
-                contentInsetAdjustmentBehavior="never"
-                contentInset={Platform.OS === "ios" ? { top: contentTopInset } : undefined}
-                initialScrollOffset={
-                  initialScrollOffset > 0 ? initialScrollOffset - contentTopInset : undefined
-                }
-                showsVerticalScrollIndicator={false}
-                keyboardDismissMode="on-drag"
-                keyboardShouldPersistTaps="handled"
-                {...scrollGateHandlers}
-                scrollEventThrottle={16}
-                contentContainerStyle={{
-                  paddingLeft:
-                    (contentSideInsets?.left ?? 0) + (sidebarSurface ? 8 : 0) + androidListGutter,
-                  paddingRight:
-                    (contentSideInsets?.right ?? 0) + (sidebarSurface ? 8 : 0) + androidListGutter,
-                  paddingBottom:
-                    Platform.OS === "ios"
-                      ? iosBottomClearance
-                      : (workspace?.bottomClearance ??
-                        Math.max(insets.bottom, 16) +
-                          (Platform.OS === "android" ? fabClearance : 88)),
-                }}
-              />
-            </GestureDetector>
-          </SwipeableScrollGateProvider>
-=======
           <ThreadPrDemandProvider visible={props.visible && firstPaintReady}>
             <HomeFirstPaintReadyContext value={firstPaintReady}>
               <SwipeableScrollGateProvider enabled={swipeEnabled} activation={swipeRowActivation}>
@@ -1223,7 +1124,6 @@ export function HomeScreen(props: HomeScreenProps) {
               </SwipeableScrollGateProvider>
             </HomeFirstPaintReadyContext>
           </ThreadPrDemandProvider>
->>>>>>> upstream
         </View>
       </ScreenContent>
     </View>

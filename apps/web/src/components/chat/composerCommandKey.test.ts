@@ -1,7 +1,7 @@
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@drgloo/shared/keybindings";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { composerTargetKey, DraftId } from "../../composerDraftStore";
+import { DraftId } from "../../composerDraftStore";
 import { composerCommandKeyHandler } from "./composerCommandKey";
 
 function setup(prompt: string) {

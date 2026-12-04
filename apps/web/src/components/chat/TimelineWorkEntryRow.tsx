@@ -22,15 +22,10 @@ import {
   workEntryViewedImagePath,
 } from "@drgloo/client-runtime/work-log/presentation";
 import { tempoToolResultIndicatesFailure } from "@drgloo/client-runtime/tempoToolSummary";
-<<<<<<< tempo
-import { turnItemNeedsDetailFetch } from "@drgloo/client-runtime/work-log/item-detail";
-=======
 import {
-  threadReadTarget,
   turnItemDetailRevision,
   turnItemNeedsDetailFetch,
 } from "@drgloo/client-runtime/work-log/item-detail";
->>>>>>> upstream
 import { claudeSkillInvocation } from "@drgloo/shared/toolActivity";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { memo, use, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
@@ -56,23 +51,13 @@ import { Button, InlineButton } from "../ui/button";
 import { useAssetUrls } from "../../assets/assetUrls";
 import { observeResize } from "../../lib/observeResize";
 import { useThreadShell } from "../../state/entities";
-<<<<<<< tempo
+import { useTurnItemDetail } from "../../state/queries";
 import {
   threadReadTargetId,
   threadReadTargetTitle,
   workEntryDisplayLabel,
   workEntryReadOutput,
 } from "./MessagesTimeline.logic";
-=======
-import { useAtomValue } from "@effect/atom-react";
-import { AsyncResult, Atom } from "effect/reactivity";
-import { environmentPresentations } from "../../state/presentation";
-import { orchestrationEnvironment } from "../../state/orchestration";
-import { useLinkedEnvironments } from "../../state/peerLinks";
-import { useEnvironmentQuerySelector } from "../../state/query";
-import { useTurnItemDetail } from "../../state/queries";
-import { workEntryDisplayLabel, workEntryReadOutput } from "./MessagesTimeline.logic";
->>>>>>> upstream
 import { cn } from "~/lib/utils";
 import type { MessageResolver } from "~/i18n/messages";
 import { formatUpcomingTimestamp } from "../../timestampFormat";
@@ -584,19 +569,16 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
       : workEntry.projectedItem === undefined
         ? canExpand
         : isReasoning
-<<<<<<< tempo
-          ? Boolean(workEntry.detail?.trim())
+          ? Boolean(
+              workEntry.detail?.trim() ||
+              (workEntry.projectedItem.item.type === "reasoning" &&
+                workEntry.projectedItem.item.textOmitted === true),
+            )
           : Boolean(
               viewedImage ||
               workEntry.questionAnswer ||
               inspectorHasDetail(workEntry.projectedItem.item),
             ));
-=======
-          ? Boolean(
-              workEntry.detail?.trim() || (item.type === "reasoning" && item.textOmitted === true),
-            )
-          : Boolean(viewedImage || workEntry.questionAnswer || inspectorHasDetail(item));
->>>>>>> upstream
   const iconWrapperClass = cn(
     "flex size-4 items-center justify-center",
     showWarningIndicator

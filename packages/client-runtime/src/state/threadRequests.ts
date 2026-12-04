@@ -20,7 +20,6 @@ import * as DateTime from "effect/DateTime";
 import type { AtomCommandResult } from "./runtime.ts";
 import type { ThreadStructure, ThreadStructureVisibleTurnItem } from "./models.ts";
 import { mFallback, msg } from "gt-i18n";
-import type { M } from "gt-i18n";
 import type { MessageResolver } from "../errors/translatable.ts";
 
 export type ApprovalResponder = (
@@ -284,9 +283,6 @@ export function approvalTextParts(
     length,
   };
 }
-
-export const PUSH_HOOKS_APPROVAL_LABEL = msg("Push hooks approval");
-export const PUSH_HOOKS_APPROVAL_QUESTION = msg("Run this repository's push hooks?");
 
 export interface ApprovalDetailRow {
   readonly label: string;

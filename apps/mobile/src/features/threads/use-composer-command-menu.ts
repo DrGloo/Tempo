@@ -9,12 +9,14 @@ import type {
 } from "@drgloo/contracts";
 import {
   type ComposerEnvironmentCandidate,
+  type ComposerProjectCandidate,
   matchComposerEnvironmentItems,
   matchComposerThreadItems,
 } from "@drgloo/client-runtime/composerThreadItems";
 import type { EnvironmentThreadShell } from "@drgloo/client-runtime/state/models";
 
 const EMPTY_THREAD_SHELLS: ReadonlyArray<EnvironmentThreadShell> = [];
+const EMPTY_PROJECTS: ReadonlyArray<ComposerProjectCandidate> = [];
 const EMPTY_ENVIRONMENTS: ReadonlyArray<ComposerEnvironmentCandidate> = [];
 const NO_LINKED_ENVIRONMENTS: ReadonlyMap<EnvironmentId, string> = new Map();
 import { COMPOSER_CONTEXT_MAX_RECORDS } from "@drgloo/contracts";
@@ -254,13 +256,9 @@ export function useComposerCommandMenu({
   draftMessage,
   ownerKey,
   environmentId,
-<<<<<<< tempo
-  threadShells = EMPTY_THREAD_SHELLS,
-=======
   threadShells,
   threadShellsAtom,
-  projects = EMPTY_PROJECTS,
->>>>>>> upstream
+  _projects = EMPTY_PROJECTS,
   environments = EMPTY_ENVIRONMENTS,
   linkedEnvironments = NO_LINKED_ENVIRONMENTS,
   currentThreadId = null,
@@ -285,12 +283,9 @@ export function useComposerCommandMenu({
   readonly ownerKey: string | null;
   readonly environmentId: EnvironmentId | null;
   readonly threadShells?: ReadonlyArray<EnvironmentThreadShell>;
-<<<<<<< tempo
-=======
   /** Subscribed only while an `@` mention picker is active so typing or background shell updates do not re-render the composer. */
   readonly threadShellsAtom?: Atom.Atom<ReadonlyArray<EnvironmentThreadShell>> | undefined;
   readonly projects?: ReadonlyArray<ComposerProjectCandidate>;
->>>>>>> upstream
   readonly environments?: ReadonlyArray<ComposerEnvironmentCandidate>;
   /** The machines `environmentId` links to, by name, whose threads the picker also offers. */
   readonly linkedEnvironments?: ReadonlyMap<EnvironmentId, string>;

@@ -102,7 +102,6 @@ describe("installHttp1FetchDispatcher", () => {
   );
 });
 
-<<<<<<< tempo
 describe("trustSystemCaCertificates", () => {
   const store = (initial: Array<string>, system: Array<string>) => {
     let defaults = initial;
@@ -228,13 +227,10 @@ describe("configureOutboundFetch", () => {
   });
 });
 
-const runNode = Effect.fnUntraced(function* (args: Array<string>) {
-=======
 const runNode = Effect.fnUntraced(function* (
   args: Array<string>,
   env?: Record<string, string | undefined>,
 ) {
->>>>>>> upstream
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const child = yield* spawner.spawn(
     ChildProcess.make(process.execPath, args, { env, extendEnv: true }),

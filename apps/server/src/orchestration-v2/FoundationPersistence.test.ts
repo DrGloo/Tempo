@@ -2923,7 +2923,6 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
     }),
   );
 
-<<<<<<< tempo
   it.effect("claims one capture per cwd, the user's thread ahead of delegated ones", () => {
     const commandId = CommandId.make("command:foundation-capture-cwd");
     const parentThreadId = ThreadId.make("thread:foundation-capture-cwd:parent");
@@ -3061,7 +3060,6 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
       ),
     );
   });
-=======
   it.effect(
     "claims a runtime request answer while the same thread's provider turn start runs",
     () =>
@@ -3167,7 +3165,6 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
         assert.equal(Option.getOrUndefined(laterRespond)?.id, laterRespondEffectId);
       }),
   );
->>>>>>> upstream
 
   it.effect("ignores deadlines blocked by a running effect on the same thread", () =>
     Effect.gen(function* () {

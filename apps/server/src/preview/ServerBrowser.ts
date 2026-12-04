@@ -3770,12 +3770,10 @@ const make = Effect.gen(function* () {
       data.byteLength > 0 && lastFrameData !== null && data.equals(lastFrameData);
     let screencastParams = Promise.resolve();
     let screencastScale = 1;
-<<<<<<< tempo
-    let maxSize = { width: input.maxWidth, height: input.maxHeight };
-=======
-    const maxWidth = Math.max(1, Math.round(input.maxWidth));
-    const maxHeight = Math.max(1, Math.round(input.maxHeight));
->>>>>>> upstream
+    let maxSize = {
+      width: Math.max(1, Math.round(input.maxWidth)),
+      height: Math.max(1, Math.round(input.maxHeight)),
+    };
     const startScreencast = (scale: number) => {
       screencastScale = scale;
       screencastParams = screencastParams.then(async () => {
@@ -3785,13 +3783,8 @@ const make = Effect.gen(function* () {
           .send("Page.startScreencast", {
             format: "jpeg",
             quality: screencastScale < 1 ? Math.min(quality, SCREENCAST_MOTION_QUALITY) : quality,
-<<<<<<< tempo
             maxWidth: Math.max(1, Math.round(maxSize.width * screencastScale)),
             maxHeight: Math.max(1, Math.round(maxSize.height * screencastScale)),
-=======
-            maxWidth: Math.max(1, Math.round(maxWidth * screencastScale)),
-            maxHeight: Math.max(1, Math.round(maxHeight * screencastScale)),
->>>>>>> upstream
           })
           .catch(constVoid);
       });
@@ -3888,22 +3881,23 @@ const make = Effect.gen(function* () {
     const pushStill = async () => {
       const data = await withCaptureLock(tab, async () => {
         let timer: ReturnType<typeof setTimeout> | undefined;
-        const capture = ServerBrowserPage.captureViewport(session, { format: "jpeg", quality });
+        const capture = ServerBrowserPage.captureViewport(session, {
+          format: "jpeg",
+          quality,
+          ...(tab.dialog === null
+            ? {
+                maxWidth: Math.max(1, Math.round(maxSize.width)),
+                maxHeight: Math.max(1, Math.round(maxSize.height)),
+              }
+            : {}),
+        });
         // Outlives the race below: the viewer would otherwise wait on a window that never paints.
         capture.catch((cause: unknown) => {
           if (tab.desktop && ServerBrowserPage.isNotPainting(cause)) void moveToHeadless(tab);
         });
         try {
           return await Promise.race([
-<<<<<<< tempo
             capture,
-=======
-            ServerBrowserPage.captureViewport(session, {
-              format: "jpeg",
-              quality,
-              ...(tab.dialog === null ? { maxWidth, maxHeight } : {}),
-            }),
->>>>>>> upstream
             new Promise<null>((resolve) => {
               timer = setTimeout(() => resolve(null), VIEWER_STILL_TIMEOUT_MS);
             }),

@@ -1,5 +1,4 @@
 import { mFallback, msg, select, part } from "gt-i18n";
-import type { M } from "gt-i18n";
 import type {
   EnvironmentId,
   OrchestrationV2ShellSnapshot,

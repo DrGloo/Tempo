@@ -27,7 +27,7 @@ export const Route = createFileRoute(
   },
   component: function LinkedThreadRoute() {
     const params = Route.useParams();
-    const { connect } = Route.useSearch();
+    Route.useSearch();
     return (
       <LinkedThreadPage
         viaEnvironmentId={EnvironmentId.make(params.viaEnvironmentId)}

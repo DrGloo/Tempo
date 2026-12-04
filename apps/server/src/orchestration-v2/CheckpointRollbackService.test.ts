@@ -869,8 +869,7 @@ const seedRollbackHistory = Effect.gen(function* () {
               restored.push(
                 ...targets.map((target) => checkpointId(target.checkpoint.ordinalWithinScope)),
               );
-<<<<<<< tempo
-            }),
+            }).pipe(Effect.andThen(whileRestored)),
           deleteStaleRefs: ({ scope, checkpoints }) =>
             checkpoints.every((checkpoint) => checkpoint.scopeId === scope.id)
               ? Effect.suspend(() => cleanupLock.wait).pipe(
@@ -881,17 +880,6 @@ const seedRollbackHistory = Effect.gen(function* () {
                   ),
                 )
               : Effect.die("stale refs deleted through another scope's workspace"),
-=======
-            }).pipe(Effect.andThen(whileRestored)),
-          deleteStaleRefs: ({ checkpoints }) =>
-            Effect.suspend(() => cleanupLock.wait).pipe(
-              Effect.andThen(
-                Effect.sync(() => {
-                  deletedRefs.push(...checkpoints.map((checkpoint) => checkpoint.id));
-                }),
-              ),
-            ),
->>>>>>> upstream
           discardRepositorySnapshots: ({ ordinals }) =>
             Effect.suspend(() => cleanupLock.wait).pipe(
               Effect.andThen(
@@ -1140,64 +1128,61 @@ it.layer(
     Layer.provide(NodeCrypto.layerDigest),
     Layer.provideMerge(SqlitePersistence.layerMemory),
   ),
-)(
-  "rollback across workspaces",
-  (it) => {
-    it.effect("discards later checkpoints taken in the thread's other workspace", () =>
-      Effect.gen(function* () {
-        const history = yield* seedRollbackHistory;
-        const otherWorkspaceScopeId = CheckpointScopeId.make("rollback-history-other-workspace");
-        const otherWorkspaceCheckpointId = CheckpointId.make("rollback-history-other-workspace-6");
-        const event = { threadId: history.threadId, occurredAt: history.now };
-        yield* history.store.apply({
-          ...event,
-          id: EventId.make("rollback-history-other-workspace-scope"),
-          type: "checkpoint-scope.created",
-          payload: {
-            id: otherWorkspaceScopeId,
-            threadId: history.threadId,
-            runId: history.runId(6),
-            nodeId: history.nodeId(6),
-            parentScopeId: null,
-            providerThreadId: null,
-            kind: "root_run",
-            ordinalWithinParent: 0,
-            advancesAppRunCount: true,
-            cwd: import.meta.dirname,
-            createdAt: history.now,
-          },
-        });
-        yield* history.store.apply({
-          ...event,
-          id: EventId.make("rollback-history-other-workspace-checkpoint"),
-          type: "checkpoint.captured",
-          payload: {
-            id: otherWorkspaceCheckpointId,
-            threadId: history.threadId,
-            scopeId: otherWorkspaceScopeId,
-            runId: history.runId(6),
-            nodeId: history.nodeId(6),
-            parentCheckpointId: null,
-            ordinalWithinScope: 6,
-            appRunOrdinal: 6,
-            ref: CheckpointRef.make("refs/tempo/rollback-history/other-workspace/6"),
-            status: "ready",
-            files: [],
-            capturedAt: history.now,
-          },
-        });
+)("rollback across workspaces", (it) => {
+  it.effect("discards later checkpoints taken in the thread's other workspace", () =>
+    Effect.gen(function* () {
+      const history = yield* seedRollbackHistory;
+      const otherWorkspaceScopeId = CheckpointScopeId.make("rollback-history-other-workspace");
+      const otherWorkspaceCheckpointId = CheckpointId.make("rollback-history-other-workspace-6");
+      const event = { threadId: history.threadId, occurredAt: history.now };
+      yield* history.store.apply({
+        ...event,
+        id: EventId.make("rollback-history-other-workspace-scope"),
+        type: "checkpoint-scope.created",
+        payload: {
+          id: otherWorkspaceScopeId,
+          threadId: history.threadId,
+          runId: history.runId(6),
+          nodeId: history.nodeId(6),
+          parentScopeId: null,
+          providerThreadId: null,
+          kind: "root_run",
+          ordinalWithinParent: 0,
+          advancesAppRunCount: true,
+          cwd: import.meta.dirname,
+          createdAt: history.now,
+        },
+      });
+      yield* history.store.apply({
+        ...event,
+        id: EventId.make("rollback-history-other-workspace-checkpoint"),
+        type: "checkpoint.captured",
+        payload: {
+          id: otherWorkspaceCheckpointId,
+          threadId: history.threadId,
+          scopeId: otherWorkspaceScopeId,
+          runId: history.runId(6),
+          nodeId: history.nodeId(6),
+          parentCheckpointId: null,
+          ordinalWithinScope: 6,
+          appRunOrdinal: 6,
+          ref: CheckpointRef.make("refs/tempo/rollback-history/other-workspace/6"),
+          status: "ready",
+          files: [],
+          capturedAt: history.now,
+        },
+      });
 
-        yield* history.rollback(2);
+      yield* history.rollback(2);
 
-        assert.include(history.deletedRefs, otherWorkspaceCheckpointId);
-        const { checkpoints } = yield* history.store.getThreadRecords(history.threadId, [
-          "checkpoints",
-        ]);
-        assert.equal(
-          checkpoints.find((checkpoint) => checkpoint.id === otherWorkspaceCheckpointId)?.status,
-          "stale",
-        );
-      }),
-    );
-  },
-);
+      assert.include(history.deletedRefs, otherWorkspaceCheckpointId);
+      const { checkpoints } = yield* history.store.getThreadRecords(history.threadId, [
+        "checkpoints",
+      ]);
+      assert.equal(
+        checkpoints.find((checkpoint) => checkpoint.id === otherWorkspaceCheckpointId)?.status,
+        "stale",
+      );
+    }),
+  );
+});

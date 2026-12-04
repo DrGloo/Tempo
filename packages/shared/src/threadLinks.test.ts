@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { EnvironmentId, ThreadId, type ScopedThreadRef } from "@drgloo/contracts";
 import { mFallback } from "gt-i18n";
-import type { M } from "gt-i18n";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
 
@@ -15,6 +14,7 @@ import {
   threadLinkCandidates,
   threadLinkRefs,
 } from "./threadLinks.ts";
+import type { MFunctionType } from "gt-i18n/internal/string";
 import { relabelThreadLinks } from "./threadLinksCopy.ts";
 
 const ref = (environmentId: string, threadId = "chat-1") => ({
@@ -27,12 +27,12 @@ const titlesIn =
   (titles: Record<string, Record<string, string>>) =>
   ({ environmentId, threadId }: ScopedThreadRef) =>
     titles[environmentId]?.[threadId];
-const japanese: M = (encodedMsg, options) => {
+const japanese = ((encodedMsg, options) => {
   const english = mFallback(encodedMsg, options);
   return (
     english === "Thread no longer available" ? "スレッドは利用できなくなりました" : english
   ) as typeof english;
-};
+}) as MFunctionType;
 
 describe("thread link destinations", () => {
   it("names a v1 link's thread in the message's environment, as written and then decoded", () => {
@@ -190,7 +190,9 @@ describe("thread links", () => {
     "[https://app.tempo.codes/threads/there/t1](tempo-thread://v2/there/t2 (first\nsecond))",
     '[Example](https://app.tempo.codes/threads/there/t1 "first\r\nsecond")',
   ])("keeps titled Markdown intact: %s", (markdown) => {
-    expect(replaceThreadLinks(markdown, () => "[There](tempo-thread://v2/there/t1)")).toBe(markdown);
+    expect(replaceThreadLinks(markdown, () => "[There](tempo-thread://v2/there/t1)")).toBe(
+      markdown,
+    );
   });
 
   it.each([
@@ -356,7 +358,11 @@ describe("thread links", () => {
       ">    >     ```md\n>    >     <tempo-thread://v1/abc>",
       ">    > ",
     ],
-    ["quote + list + 5 spaces", "> -     ```md\n>       <tempo-thread://v1/abc>\n>       ```", "> "],
+    [
+      "quote + list + 5 spaces",
+      "> -     ```md\n>       <tempo-thread://v1/abc>\n>       ```",
+      "> ",
+    ],
     ["quote + space + tab + list", "> \t-     ```md\n>         <tempo-thread://v1/abc>", "> "],
     [
       "quote + list after para",
@@ -370,7 +376,11 @@ describe("thread links", () => {
       "Example\n\n>       ~~~\n>       ~~~\n>       <tempo-thread://v1/abc>",
       "> ",
     ],
-    ["quote after autolink", "<https://example.com>\n>     ~~~\n>     <tempo-thread://v1/abc>", "> "],
+    [
+      "quote after autolink",
+      "<https://example.com>\n>     ~~~\n>     <tempo-thread://v1/abc>",
+      "> ",
+    ],
     ["blank line inside indented code", "    ```md\n\n    <tempo-thread://v1/abc>", ""],
     ["quote after indented code", "    ```md\n>     ```\n>     <tempo-thread://v1/abc>", "> "],
     ["4 spaces after closer", "    ```md\n    a\n    ```\n    <tempo-thread://v1/abc>", ""],
@@ -515,7 +525,11 @@ describe("thread links", () => {
       ">    >     ```md\n>    >     <tempo-thread://v1/abc>",
       ">    > ",
     ],
-    ["quote + list + 5 spaces", "> -     ```md\n>       <tempo-thread://v1/abc>\n>       ```", "> "],
+    [
+      "quote + list + 5 spaces",
+      "> -     ```md\n>       <tempo-thread://v1/abc>\n>       ```",
+      "> ",
+    ],
     ["quote + space + tab + list", "> \t-     ```md\n>         <tempo-thread://v1/abc>", "> "],
     [
       "quote + list after para",
@@ -529,7 +543,11 @@ describe("thread links", () => {
       "Example\n\n>       ~~~\n>       ~~~\n>       <tempo-thread://v1/abc>",
       "> ",
     ],
-    ["quote after autolink", "<https://example.com>\n>     ~~~\n>     <tempo-thread://v1/abc>", "> "],
+    [
+      "quote after autolink",
+      "<https://example.com>\n>     ~~~\n>     <tempo-thread://v1/abc>",
+      "> ",
+    ],
     ["blank line inside indented code", "    ```md\n\n    <tempo-thread://v1/abc>", ""],
     ["quote after indented code", "    ```md\n>     ```\n>     <tempo-thread://v1/abc>", "> "],
     ["4 spaces after closer", "    ```md\n    a\n    ```\n    <tempo-thread://v1/abc>", ""],
@@ -613,7 +631,10 @@ describe("thread links", () => {
       separated,
     );
     expect(labels).toEqual(["Label\u2028> > example"]);
-    for (const escaped of ["\\``<tempo-thread://v2/env-1/t1>`", "\\```<tempo-thread://v2/env-1/t1>``"]) {
+    for (const escaped of [
+      "\\``<tempo-thread://v2/env-1/t1>`",
+      "\\```<tempo-thread://v2/env-1/t1>``",
+    ]) {
       expect(threadLinkRefs(escaped, local)).toEqual([]);
     }
     const indented = "    <tempo-thread://v2/local/demo>\n\nSee <tempo-thread://v2/local/prose>";
@@ -627,9 +648,9 @@ describe("thread links", () => {
     expect(relabelThreadLinks(">     <tempo-thread://v2/local/demo>", local, () => "New")).toBe(
       ">     <tempo-thread://v2/local/demo>",
     );
-    expect(relabelThreadLinks("Intro\n    <tempo-thread://v2/local/prose>", local, () => "New")).toBe(
-      "Intro\n    [New](tempo-thread://v2/local/prose)",
-    );
+    expect(
+      relabelThreadLinks("Intro\n    <tempo-thread://v2/local/prose>", local, () => "New"),
+    ).toBe("Intro\n    [New](tempo-thread://v2/local/prose)");
   });
 
   it("ends code where CommonMark does, so a link after it stays live", () => {
@@ -866,9 +887,9 @@ describe("hosted thread links", () => {
     expect(threadLinkRefs("https://app.tempo.codes/threads/local/task.foo", local)).toEqual([
       ref("local", "task.foo"),
     ]);
-    expect(threadLinkRefs("https://app.tempo.codes/threads/local/task.foo?prompt=go", local)).toEqual(
-      [],
-    );
+    expect(
+      threadLinkRefs("https://app.tempo.codes/threads/local/task.foo?prompt=go", local),
+    ).toEqual([]);
   });
 
   it("leaves a hosted link that is part of another link as written", () => {

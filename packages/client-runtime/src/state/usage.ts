@@ -3,7 +3,6 @@ import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
 import type { AtomRegistry } from "effect/reactivity";
 import { mFallback, msg } from "gt-i18n";
-import type { M } from "gt-i18n";
 
 import { errorDisplayMessage, type MessageResolver } from "../errors/translatable.ts";
 import { EnvironmentRpcUnavailableError } from "../rpc/client.ts";

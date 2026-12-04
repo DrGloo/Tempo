@@ -26,7 +26,6 @@ it.effect.each(["tempo", "Tempo (Alpha)"])(
         stateDir: directory,
         isDevelopment: false,
         platform: "win32",
-        stateDir: path.join(directory, "userdata"),
       });
       assert.equal(yield* fs.readFileString(path.join(destination, "Local State")), state);
       assert.equal(yield* fs.readFileString(path.join(source, "Local State")), state);
@@ -37,7 +36,6 @@ it.effect.each(["tempo", "Tempo (Alpha)"])(
         stateDir: directory,
         isDevelopment: false,
         platform: "win32",
-        stateDir: path.join(directory, "userdata"),
       });
       assert.equal(
         yield* fs.readFileString(path.join(destination, "Local State")),
@@ -60,8 +58,12 @@ it.effect("gives each development Tempo home its own Electron profile", () =>
       };
       return resolveUserDataPath(environment);
     };
-    const worktreeA = yield* resolveForHome(path.join(directory, "worktree-a", ".tempo", "userdata"));
-    const worktreeB = yield* resolveForHome(path.join(directory, "worktree-b", ".tempo", "userdata"));
+    const worktreeA = yield* resolveForHome(
+      path.join(directory, "worktree-a", ".tempo", "userdata"),
+    );
+    const worktreeB = yield* resolveForHome(
+      path.join(directory, "worktree-b", ".tempo", "userdata"),
+    );
     assert.notEqual(worktreeA, worktreeB);
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

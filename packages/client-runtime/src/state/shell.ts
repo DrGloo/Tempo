@@ -1,5 +1,4 @@
 import { mFallback, msg } from "gt-i18n";
-import type { M } from "gt-i18n";
 import type { EnvironmentId, ThreadId } from "@drgloo/contracts/baseSchemas";
 import type { ExecutionEnvironmentDescriptor } from "@drgloo/contracts/environment";
 import {

@@ -291,12 +291,8 @@ export class PullRequestService extends Context.Service<
      */
     readonly addressedProject: (
       projectId: ProjectId,
-<<<<<<< tempo
       target?: { readonly host?: string | undefined; readonly repository?: string | undefined },
-    ) => Effect.Effect<OrchestrationProjectShell | undefined, PullRequestError>;
-=======
     ) => Effect.Effect<AddressedProject | undefined, PullRequestError>;
->>>>>>> upstream
     readonly threadComments: (
       input: PullRequestThreadCommentsInput,
     ) => Effect.Effect<PullRequestThreadCommentsResult, PullRequestError>;
@@ -1373,22 +1369,6 @@ export const make = Effect.gen(function* () {
   const addressedProject: PullRequestService["Service"]["addressedProject"] = (projectId, target) =>
     listWorkspaceProjects({ projectId }).pipe(
       Effect.map(({ projects, supported }) => {
-<<<<<<< tempo
-        const own =
-          supported.find(
-            (candidate) =>
-              target !== undefined &&
-              (target.host !== undefined || target.repository !== undefined) &&
-              (target.host === undefined || candidate.host === target.host.toLowerCase()) &&
-              (target.repository === undefined ||
-                candidate.repository.toLowerCase() === target.repository.toLowerCase()),
-          ) ?? supported[0];
-        if (own === undefined) return projects.find((project) => project.id === projectId);
-        const identity = own.project.repositoryIdentity;
-        return identity == null || identity.provider === own.kind
-          ? own.project
-          : { ...own.project, repositoryIdentity: { ...identity, provider: own.kind } };
-=======
         const root = projects.find((project) => project.id === projectId);
         if (root === undefined) return undefined;
         const refined = supported.flatMap(({ project, kind }) => {
@@ -1397,6 +1377,7 @@ export const make = Effect.gen(function* () {
           return [
             {
               project,
+              kind,
               identity: identity.provider === kind ? identity : { ...identity, provider: kind },
             },
           ];
@@ -1404,6 +1385,27 @@ export const make = Effect.gen(function* () {
         const trackedRepositories = refined
           .filter((candidate) => candidate.project !== root)
           .map((candidate) => candidate.identity);
+        const targeted =
+          target !== undefined && (target.host !== undefined || target.repository !== undefined)
+            ? supported.find(
+                (candidate) =>
+                  (target.host === undefined || candidate.host === target.host.toLowerCase()) &&
+                  (target.repository === undefined ||
+                    candidate.repository.toLowerCase() === target.repository.toLowerCase()),
+              )
+            : undefined;
+        if (targeted !== undefined) {
+          const identity = targeted.project.repositoryIdentity;
+          const resolvedIdentity =
+            identity == null || identity.provider === targeted.kind
+              ? identity
+              : { ...identity, provider: targeted.kind };
+          return {
+            ...targeted.project,
+            ...(resolvedIdentity == null ? {} : { repositoryIdentity: resolvedIdentity }),
+            ...(trackedRepositories.length === 0 ? {} : { trackedRepositories }),
+          };
+        }
         // One of several tracked repositories is no default for a pull request named by number.
         const own = refined.find((candidate) => candidate.project === root);
         return {
@@ -1411,7 +1413,6 @@ export const make = Effect.gen(function* () {
           ...(own === undefined ? {} : { repositoryIdentity: own.identity }),
           ...(trackedRepositories.length === 0 ? {} : { trackedRepositories }),
         };
->>>>>>> upstream
       }),
     );
 
@@ -4287,7 +4288,6 @@ export const make = Effect.gen(function* () {
   const refreshAfterTurn: PullRequestService["Service"]["refreshAfterTurn"] = Effect.fn(
     "PullRequestService.refreshAfterTurn",
   )(function* (projectId, options) {
-<<<<<<< tempo
     // A push can reach any repository's change requests; a plain turn only the project's own.
     // No epoch may move until those reads are gone, or a reader in between keeps the old one
     // under the new epoch.
@@ -4301,11 +4301,6 @@ export const make = Effect.gen(function* () {
           ),
           Effect.catch(() => forgetProviderReads()),
         );
-=======
-    // Everything the provider holds, not just the project's repository: a turn can touch a
-    // change request reached through another repository, and no epoch may move until those
-    // reads are gone, or a reader in between keeps the old one under the new epoch.
-    yield* forgetProviderReads();
     if (quietReads.size > 0) {
       // Resolved as the list resolves it: the list keeps one checkout per repository, so the
       // turn's project need not be the one a kept read was made through.
@@ -4313,7 +4308,6 @@ export const make = Effect.gen(function* () {
       if (Option.isNone(turned)) quietGenerationFloor += 1;
       else for (const { cursorKey } of turned.value.supported) endQuietReuse(cursorKey);
     }
->>>>>>> upstream
     const epoch = ++epochCounter;
     // A push can open or move a PR; a plain turn waits for the listing TTL to spare the API quota.
     if (options?.pushed === true) listingsEpoch = epoch;

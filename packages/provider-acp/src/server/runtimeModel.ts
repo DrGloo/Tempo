@@ -1242,7 +1242,10 @@ export function extractMcpToolCallIdentity(
       metaToolName.endsWith(`_${TEMPO_MCP_TOOL_CALL_PROXY}`) ||
       metaToolName.endsWith(`.${TEMPO_MCP_TOOL_CALL_PROXY}`)
     ) {
-      return unwrapTempoToolCallProxy({ server: "tempo", tool: TEMPO_MCP_TOOL_CALL_PROXY }, rawInput);
+      return unwrapTempoToolCallProxy(
+        { server: "tempo", tool: TEMPO_MCP_TOOL_CALL_PROXY },
+        rawInput,
+      );
     }
     for (const knownTool of TEMPO_MCP_TOOL_NAMES) {
       const boundary = metaToolName.length - knownTool.length - 1;
@@ -1304,7 +1307,10 @@ export function extractMcpToolCallIdentity(
     const qualifiedMatch =
       TEMPO_MCP_TITLE_CALL.exec(name) ?? TEMPO_MCP_TITLE_SUFFIX_CALL.exec(name);
     if (qualifiedMatch?.groups?.tool === TEMPO_MCP_TOOL_CALL_PROXY) {
-      return unwrapTempoToolCallProxy({ server: "tempo", tool: TEMPO_MCP_TOOL_CALL_PROXY }, rawInput);
+      return unwrapTempoToolCallProxy(
+        { server: "tempo", tool: TEMPO_MCP_TOOL_CALL_PROXY },
+        rawInput,
+      );
     }
     // Bare names first: several Tempo tools are themselves named tempo_*.
     for (const pattern of [
@@ -1552,18 +1558,12 @@ export function parsePermissionRequest(
       ? `${mcpIdentity.tool} ${JSON.stringify(mcpIdentity.input ?? {})}`
       : undefined;
   const detail =
-<<<<<<< tempo
     permissionSubjectCommand(params) ??
-    (toolCall
-      ? extractToolCallCommand(params.toolCall.rawInput, sentTitle, toolCall.kind, true)
-      : undefined) ??
-=======
     proxyTarget ??
-    (toolCall?.command === undefined
-      ? undefined
-      : (extractToolCallCommand(params.toolCall.rawInput, sentTitle, toolCall.kind, true) ??
-        toolCall.command)) ??
->>>>>>> upstream
+    (toolCall
+      ? (extractToolCallCommand(params.toolCall.rawInput, sentTitle, toolCall.kind, true) ??
+        toolCall.command)
+      : undefined) ??
     (toolCall?.title !== undefined && toolCall.title === sentTitle?.trim()
       ? sentTitle
       : undefined) ??

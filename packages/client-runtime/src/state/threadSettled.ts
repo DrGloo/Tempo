@@ -212,7 +212,7 @@ const WEEKDAY_INDEX = {
 /** A wake so far out it never comes; the thread stays snoozed until woken by hand. */
 export const INDEFINITE_SNOOZE_UNTIL = "9999-12-31T23:59:59.000Z";
 
-export function isIndefiniteSnooze(snoozedUntil: string): boolean {
+function isIndefiniteSnooze(snoozedUntil: string): boolean {
   return Date.parse(snoozedUntil) >= Date.parse(INDEFINITE_SNOOZE_UNTIL);
 }
 
@@ -307,7 +307,11 @@ function snoozePresetDaysAhead(
 }
 
 /** Labels follow the actual day gap, so a Monday option on a Sunday reads "Tomorrow". */
-function snoozePresetLabel(setting: SnoozePresetSetting, daysAhead: number, resolve: MessageResolver): string {
+function snoozePresetLabel(
+  setting: SnoozePresetSetting,
+  daysAhead: number,
+  resolve: MessageResolver,
+): string {
   if (setting.kind === "after") return snoozeDurationLabel(setting.minutes, resolve);
   if (daysAhead === 0) {
     const hour = Number(setting.time.slice(0, 2));

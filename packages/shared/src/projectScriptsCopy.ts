@@ -1,10 +1,12 @@
 import type { ProjectScript } from "@drgloo/contracts";
 import { mFallback, msg } from "gt-i18n";
-import type { M } from "gt-i18n";
 import type { MessageResolver } from "./messageResolver.ts";
 
 /** @public */
-export function projectScriptMenuLabel(script: ProjectScript, resolve: MessageResolver = mFallback): string {
+export function projectScriptMenuLabel(
+  script: ProjectScript,
+  resolve: MessageResolver = mFallback,
+): string {
   const name = script.name;
   if (script.runOnWorktreeCreate && script.runOnSettle) {
     return resolve(msg`${{ name }} (setup, on settle)`);

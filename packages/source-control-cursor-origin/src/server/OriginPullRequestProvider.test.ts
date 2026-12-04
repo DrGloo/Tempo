@@ -1,16 +1,11 @@
 import { assert, describe, it } from "@effect/vitest";
-<<<<<<< tempo
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-=======
-import { Effect, Schema } from "effect";
 import { TestClock } from "effect/testing";
->>>>>>> upstream
 
 import { OriginCli } from "./OriginCli.ts";
 import { make } from "./OriginPullRequestProvider.ts";
 
-<<<<<<< tempo
 const createdAt = "2026-01-01T00:00:00.000Z";
 
 const responseFor = (path: string, comments: ReadonlyArray<unknown>) => {
@@ -71,7 +66,9 @@ describe("getChangeRequestActivity", () => {
       ),
       Effect.scoped,
     ),
-=======
+  );
+});
+
 const head = "a".repeat(40);
 const baseB = "b".repeat(40);
 const baseC = "c".repeat(40);
@@ -132,6 +129,5 @@ describe("OriginPullRequestProvider.getChangeRequest", () => {
 
       assert.strictEqual(detail.mergeability, "mergeable");
     }),
->>>>>>> upstream
   );
 });

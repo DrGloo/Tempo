@@ -59,7 +59,7 @@ export const tempoAutoModeFromCapabilities = (
 ): boolean => capabilities?.has(TEMPO_AUTO_MCP_CAPABILITY) === true;
 
 /** The orchestration sections for a thread, with the Auto section only when it is in Auto. */
-export const tempoOrchestrationSections = (autoMode = false): ReadonlyArray<string> =>
+const tempoOrchestrationSections = (autoMode = false): ReadonlyArray<string> =>
   autoMode
     ? [...TEMPO_ORCHESTRATION_SECTIONS, TEMPO_AUTO_ORCHESTRATION_SECTION]
     : TEMPO_ORCHESTRATION_SECTIONS;

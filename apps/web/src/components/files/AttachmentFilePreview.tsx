@@ -24,6 +24,7 @@ import {
   Table2Icon,
 } from "lucide-react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
+import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { m, type MessageResolver } from "~/i18n/messages";
@@ -139,6 +140,7 @@ export function AttachmentFilePreview(props: {
     props.asset && "attachmentId" in props.asset ? props.asset.attachmentId : undefined;
   const gt = useGT();
   const messages = useMessages();
+  const locale = useFormattingLocale();
   const { copyToClipboard, isCopied } = useCopyToClipboard({
     target: namedClipboardTarget(props.name),
   });
@@ -425,61 +427,10 @@ export function AttachmentFilePreview(props: {
     </div>
   );
 
-<<<<<<< tempo
-  return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
-      <div className={cn(FILE_SURFACE_SUBHEADER_CLASS)} data-surface-subheader>
-        <div className="flex min-w-0 flex-1 items-center text-xs">
-          <span className="shrink-0 px-0.5 text-muted-foreground">
-            {props.origin ?? gt("Attachment")}
-          </span>
-          <ChevronRightIcon className="mx-1 size-3.5 shrink-0 text-muted-foreground/60" />
-          <span aria-current="page" className="min-w-0 truncate px-0.5 font-medium text-foreground">
-            {props.name}
-          </span>
-          {props.sizeBytes > 0 ? (
-            <span className="ml-2 shrink-0 text-muted-foreground">
-              {formatAttachmentSize(props.sizeBytes, messages, undefined)}
-            </span>
-          ) : null}
-        </div>
-        {renderedMode ? (
-          <FileSurfaceAction
-            label={renderedToggleLabel(renderedMode, rendered, messages)}
-            pressed={rendered}
-            onPress={() => setRendered((value) => !value)}
-          >
-            {rendered ? (
-              <Code2Icon className="size-3.5" />
-            ) : renderedMode === "table" ? (
-              <Table2Icon className="size-3.5" />
-            ) : (
-              <EyeIcon className="size-3.5" />
-            )}
-          </FileSurfaceAction>
-        ) : null}
-        {showsRawText ? (
-          <FileSurfaceAction
-            label={wordWrap ? gt("Disable word wrap") : gt("Enable word wrap")}
-            pressed={wordWrap}
-            onPress={() => setWordWrapOverride(!wordWrap)}
-          >
-            <WrapTextIcon className="size-3.5" />
-          </FileSurfaceAction>
-        ) : null}
-        {failure === null && (content || streamsText) ? (
-          <FileSurfaceAction
-            label={
-              isCopied
-                ? gt("Copied")
-                : content?.truncated
-                  ? gt("Copy preview")
-                  : gt("Copy contents")
-=======
   const breadcrumb = (
     <div className="flex min-w-0 flex-1 items-center text-xs">
       <span className="shrink-0 px-0.5 text-muted-foreground">
-        {props.origin ?? gt`Attachment`}
+        {props.origin ?? gt("Attachment")}
       </span>
       <ChevronRightIcon className="mx-1 size-3.5 shrink-0 text-muted-foreground/60" />
       <span aria-current="page" className="min-w-0 truncate px-0.5 font-medium text-foreground">
@@ -511,7 +462,7 @@ export function AttachmentFilePreview(props: {
       ) : null}
       {showsRawText ? (
         <FileSurfaceAction
-          label={wordWrap ? gt`Disable word wrap` : gt`Enable word wrap`}
+          label={wordWrap ? gt("Disable word wrap") : gt("Enable word wrap")}
           pressed={wordWrap}
           onPress={() => setWordWrapOverride(!wordWrap)}
         >
@@ -520,19 +471,20 @@ export function AttachmentFilePreview(props: {
       ) : null}
       {failure === null && (content || streamsText) ? (
         <FileSurfaceAction
-          label={isCopied ? gt`Copied` : content?.truncated ? gt`Copy preview` : gt`Copy contents`}
+          label={
+            isCopied ? gt("Copied") : content?.truncated ? gt("Copy preview") : gt("Copy contents")
+          }
           onPress={() => {
             if (content) {
               void copyToClipboard(content.text, undefined);
               return;
->>>>>>> upstream
             }
             const copy = copyContents.current;
             if (!copy) {
               toastManager.add({
                 type: "error",
-                title: gt`Could not copy file`,
-                description: gt`Wait for the file to finish loading before copying.`,
+                title: gt("Could not copy file"),
+                description: gt("Wait for the file to finish loading before copying."),
               });
               return;
             }
@@ -541,52 +493,8 @@ export function AttachmentFilePreview(props: {
               .catch((cause: unknown) =>
                 toastManager.add({
                   type: "error",
-<<<<<<< tempo
                   title: gt("Could not copy file"),
-                  description: gt("Wait for the file to finish loading before copying."),
-                });
-                return;
-              }
-              void copy()
-                .then((text) => copyToClipboard(text, undefined))
-                .catch((cause: unknown) =>
-                  toastManager.add({
-                    type: "error",
-                    title: gt("Could not copy file"),
-                    description: thrownErrorMessage(cause, m) ?? gt("Try again."),
-                  }),
-                );
-            }}
-          >
-            {isCopied ? <CheckIcon className="size-3.5" /> : <CopyIcon className="size-3.5" />}
-          </FileSurfaceAction>
-        ) : null}
-        {url ? (
-          <FileSurfaceAction
-            label={saving ? gt("Preparing file…") : gt("Save file")}
-            disabled={saving}
-            onPress={save}
-          >
-            <DownloadIcon className="size-3.5" />
-          </FileSurfaceAction>
-        ) : null}
-        {props.onRemove ? (
-          <FileSurfaceAction label={gt("Remove from draft")} onPress={props.onRemove}>
-            <Trash2Icon className="size-3.5" />
-          </FileSurfaceAction>
-        ) : null}
-        {props.onClose ? (
-          <FileSurfaceAction
-            label={gt("Close", { $context: "button, closes the file preview" })}
-            onPress={props.onClose}
-          >
-            <XIcon className="size-3.5" />
-          </FileSurfaceAction>
-        ) : null}
-      </div>
-=======
-                  title: gt`Could not copy file`,
-                  description: thrownErrorMessage(cause, m) ?? gt`Try again.`,
+                  description: thrownErrorMessage(cause, m) ?? gt("Try again."),
                 }),
               );
           }}
@@ -594,14 +502,9 @@ export function AttachmentFilePreview(props: {
           {isCopied ? <CheckIcon className="size-3.5" /> : <CopyIcon className="size-3.5" />}
         </FileSurfaceAction>
       ) : null}
-      {revealLabel && !embedded ? (
-        <FileSurfaceAction label={revealLabel} onPress={reveal}>
-          <FolderOpenIcon className="size-3.5" />
-        </FileSurfaceAction>
-      ) : null}
       {url ? (
         <FileSurfaceAction
-          label={saving ? gt`Preparing file…` : gt`Save file`}
+          label={saving ? gt("Preparing file…") : gt("Save file")}
           disabled={saving}
           onPress={save}
         >
@@ -609,13 +512,13 @@ export function AttachmentFilePreview(props: {
         </FileSurfaceAction>
       ) : null}
       {props.onRemove ? (
-        <FileSurfaceAction label={gt`Remove from draft`} onPress={props.onRemove}>
+        <FileSurfaceAction label={gt("Remove from draft")} onPress={props.onRemove}>
           <Trash2Icon className="size-3.5" />
         </FileSurfaceAction>
       ) : null}
       {props.onClose ? (
         <FileSurfaceAction
-          label={gt({ context: "button, closes the file preview" })`Close`}
+          label={gt("Close", { $context: "button, closes the file preview" })}
           onPress={props.onClose}
         >
           <XIcon className="size-3.5" />
@@ -636,7 +539,6 @@ export function AttachmentFilePreview(props: {
           {actions}
         </div>
       )}
->>>>>>> upstream
       {content?.truncated ? (
         <FileSurfaceNotice>
           {props.sizeBytes > 0

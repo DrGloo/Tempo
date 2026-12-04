@@ -9,7 +9,6 @@ import {
   ThreadId,
 } from "@drgloo/contracts";
 import * as Clock from "effect/Clock";
-import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";

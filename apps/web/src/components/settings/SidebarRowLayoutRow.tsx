@@ -318,7 +318,12 @@ function SidebarRowLayoutEditor({
       focusKeyRef.current =
         resolveSidebarRowLayout(storedSidebarRowLayout(next))[moved.line][moved.index]?.key ?? key;
       setAnnouncement(
-        gt("{item} moved to {line}, position {position} of {count}.", { item: item, line: lineLabels[target.line], position: (findSidebarRowToken(next, key)?.index ?? 0) + 1, count: next[target.line].length }),
+        gt("{item} moved to {line}, position {position} of {count}.", {
+          item: item,
+          line: lineLabels[target.line],
+          position: (findSidebarRowToken(next, key)?.index ?? 0) + 1,
+          count: next[target.line].length,
+        }),
       );
     }
     saveLayout(next);
@@ -338,7 +343,9 @@ function SidebarRowLayoutEditor({
       autoScroll={false}
       accessibility={{
         screenReaderInstructions: {
-          draggable: gt("Use the arrow keys to move this item: left and right within its line, up and down to another line."),
+          draggable: gt(
+            "Use the arrow keys to move this item: left and right within its line, up and down to another line.",
+          ),
         },
         announcements: {
           onDragStart: ({ active }) =>
@@ -711,7 +718,7 @@ function PreviewSidebar(props: { layout: SidebarRowLayout }) {
   });
   // With several machines, some sample threads run on a second one.
   const showsEnvironments = several ?? spansEnvironments;
-  const { layout } = props;
+  const { layout: _layout } = props;
   const localLabel =
     environments.find((environment) => environment.environmentId === environmentId)?.label ?? null;
   return (

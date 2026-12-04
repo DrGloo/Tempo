@@ -783,21 +783,9 @@ const makeWithOptions = Effect.fn("RemoteEnvironmentAuthorization.make")(functio
         openDpopSocket({
           endpoint: input,
           accessToken: credential.accessToken,
-<<<<<<< tempo
-          createProof: (proof) =>
-            signer
-              .createProof(proof)
-              .pipe(
-                Effect.mapError(
-                  proofError(msg("Could not create the websocket authorization proof.")),
-                ),
-              ),
-        }).pipe(Effect.provideService(HttpClient.HttpClient, httpClient), Effect.result);
-=======
           connectionMethod: "direct",
           ticket: input.ticket,
         }).pipe(Effect.result);
->>>>>>> upstream
       let credential = yield* directDpopToken(connection);
       let socket = yield* openSocket(credential);
       // A token the host refuses before its expiry, such as after a clock jump, renews once.

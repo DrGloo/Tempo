@@ -278,22 +278,13 @@ const make = Effect.gen(function* () {
     project: OrchestrationProjectShell,
     binding: IssueTrackerProjectBinding | undefined,
   ) =>
-<<<<<<< tempo
     // The shell's copy of an identity no forge claimed lags a sign-in made since.
-    (project.repositoryIdentity != null && project.repositoryIdentity.provider !== "unknown"
-      ? Effect.succeed(project.repositoryIdentity)
-      : repositoryIdentities
-          .resolve(project.workspaceRoot)
-          .pipe(Effect.map((resolved) => resolved ?? project.repositoryIdentity))
-    ).pipe(
-      Effect.map((repositoryIdentity) => {
-        const gitHost = resolveGitHostBindings({ ...project, repositoryIdentity });
-        return [...resolveStandaloneBindings(binding), ...gitHost];
-=======
     Effect.all([
-      project.repositoryIdentity != null
+      project.repositoryIdentity != null && project.repositoryIdentity.provider !== "unknown"
         ? Effect.succeed(project.repositoryIdentity)
-        : repositoryIdentities.resolve(project.workspaceRoot),
+        : repositoryIdentities
+            .resolve(project.workspaceRoot)
+            .pipe(Effect.map((resolved) => resolved ?? project.repositoryIdentity)),
       Effect.forEach(
         project.trackedFolders ?? [],
         (folder) =>
@@ -326,7 +317,6 @@ const make = Effect.gen(function* () {
           seen.add(key);
           return true;
         });
->>>>>>> upstream
       }),
     );
 

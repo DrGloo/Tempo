@@ -243,9 +243,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       {
         scopedLimitNames,
         onUsageLimits: (update) => snapshot.applyUsageLimits(update),
-<<<<<<< tempo
         onAuthenticationFailed: (message) => snapshot.markAuthUnverified?.(message) ?? Effect.void,
-=======
         ...(canReportSavedLogin
           ? {
               onModelAuthentication: Effect.fn("ClaudeDriver.onModelAuthentication")(
@@ -273,7 +271,6 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
               ),
             }
           : {}),
->>>>>>> upstream
         onSessionInit: (cwd) => Queue.offer(workspaceRescans, cwd).pipe(Effect.asVoid),
         modelCatalog,
         routeModelCatalog: modelRoutes.route,
@@ -570,7 +567,9 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
         ResetCreditCoordinator.refreshAfterRedemption({
           outcome,
           getSnapshot: snapshot.getSnapshot,
-          refresh: Cache.invalidateAll(capabilitiesProbeCache).pipe(Effect.andThen(snapshot.refresh)),
+          refresh: Cache.invalidateAll(capabilitiesProbeCache).pipe(
+            Effect.andThen(snapshot.refresh),
+          ),
         }).pipe(
           Effect.filterOrFail(
             (confirmed) => confirmed,

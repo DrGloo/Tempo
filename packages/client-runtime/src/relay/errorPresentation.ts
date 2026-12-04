@@ -1,13 +1,12 @@
 import type { DpopFailureReason } from "@drgloo/contracts/baseSchemas";
-import {
-  TEMPOCHAT_PLAN_TUNNEL_LIMITS,
-  type RelayEnvironmentStatusResponse,
-  type RelayProtectedError,
-} from "@drgloo/contracts/relay";
+import { TEMPOCHAT_PLAN_TUNNEL_LIMITS, type RelayProtectedError } from "@drgloo/contracts/relay";
 import { mFallback, msg } from "gt-i18n";
-import type { M } from "gt-i18n";
 
-import { type MarkedText, resolveMarkedText, type MessageResolver } from "../errors/translatable.ts";
+import {
+  type MarkedText,
+  resolveMarkedText,
+  type MessageResolver,
+} from "../errors/translatable.ts";
 
 export const DPOP_CLOCK_HINT = msg(
   "Hint: Check that automatic date and time is enabled on both devices, then try again.",
@@ -136,20 +135,4 @@ export function relayRequestFailureDetail(
 ): string | null {
   const text = relayRequestFailureText(error);
   return text === null ? null : resolveMarkedText(text, resolve);
-}
-
-export function relayOfflineReasonMessage(
-  status: Pick<RelayEnvironmentStatusResponse, "offlineReason">,
-  resolve: MessageResolver = mFallback,
-): string | null {
-  switch (status.offlineReason) {
-    case "tunnel_released":
-      return resolve(
-        msg(
-          "Offline for a while, so its Tempo Connect tunnel was removed. Start Tempo on that computer and update it to the latest version to reconnect.",
-        ),
-      );
-    case undefined:
-      return null;
-  }
 }

@@ -19,7 +19,6 @@ import * as DateTime from "effect/DateTime";
 import { createModelCapabilities, createModelSelection } from "@drgloo/shared/model";
 import { usageLimitBlockedRun } from "@drgloo/shared/orchestrationV2ThreadError";
 import { mFallback, type Msg } from "gt-i18n";
-import type { M } from "gt-i18n";
 import { describe, expect, it } from "vite-plus/test";
 
 import { v2Projection } from "./orchestrationV2TestFixtures.ts";

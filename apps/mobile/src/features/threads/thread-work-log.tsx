@@ -584,10 +584,10 @@ function ThreadReasoningGroupEntry(props: {
     !props.row.fetchesDetail || fetchedReasoning !== null
       ? null
       : fetchedDetail.error
-        ? gt`Couldn't load output: ${{ error: fetchedDetail.error }}`
+        ? gt("Couldn't load output: {error}", { error: fetchedDetail.error })
         : fetchedDetail.data
-          ? gt`Output is no longer available.`
-          : gt`Loading output…`;
+          ? gt("Output is no longer available.")
+          : gt("Loading output…");
   return (
     <View>
       {text ? props.renderReasoning(text) : null}
@@ -1098,10 +1098,10 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
     !expanded || reasoning === null || !row.fetchesDetail || fetchedReasoning !== null
       ? null
       : fetchedDetail.error
-        ? gt`Couldn't load output: ${{ error: fetchedDetail.error }}`
+        ? gt("Couldn't load output: {error}", { error: fetchedDetail.error })
         : fetchedDetail.data
-          ? gt`Output is no longer available.`
-          : gt`Loading output…`;
+          ? gt("Output is no longer available.")
+          : gt("Loading output…");
   const isRead = toolGroupAction(row.workEntry) === "read";
   const shownItem = fetchedItem ?? row.projectedItem.item;
   const call =
@@ -1133,15 +1133,11 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
         ? turnItemOutputText(shownItem)
         : fetchedItem
           ? (turnItemOutputText(fetchedItem) ??
-<<<<<<< tempo
-            (outputImages.length > 0 || viewedImagePath ? null : gt("No output.")))
-=======
             (fetchedItem.type === "notification"
               ? fetchedItem.summary
               : fullDetail || outputImages.length > 0 || viewedImagePath
                 ? null
-                : gt`No output.`))
->>>>>>> upstream
+                : gt("No output.")))
           : fetchedDetail.error
             ? gt("Couldn't load output: {error}", { error: fetchedDetail.error })
             : row.fetchesDetail

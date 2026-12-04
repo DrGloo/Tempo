@@ -10,18 +10,13 @@ export const PI_TEMPO_MCP_EXTENSION_FILENAME = "pi-tempo-mcp-extension.ts";
 export const TEMPO_MCP_URL_ENV = "TEMPO_MCP_URL";
 export const TEMPO_MCP_BEARER_ENV = "TEMPO_MCP_BEARER_TOKEN";
 export const TEMPO_PI_RUNTIME_MODE_ENV = "TEMPO_PI_RUNTIME_MODE";
-<<<<<<< tempo
 /** Set to "1" for a thread in Auto, so its lead also gets the Auto team instructions. */
 export const TEMPO_PI_AUTO_MODE_ENV = "TEMPO_PI_AUTO_MODE";
-export const TEMPO_PI_MCP_EXTENSION_PATH_ENV = "TEMPO_PI_MCP_EXTENSION_PATH";
-export const PI_TEMPO_SERVICE_TIER_COMMAND = "tempo-service-tier";
-=======
 // Set when Tempo spawns Pi on an existing session, whose startup hooks act as a resume.
 export const TEMPO_PI_RESUMED_STARTUP_ENV = "TEMPO_PI_RESUMED_STARTUP";
 export const TEMPO_PI_MCP_EXTENSION_PATH_ENV = "TEMPO_PI_MCP_EXTENSION_PATH";
-export const PI_T3_SERVICE_TIER_COMMAND = "tempo-service-tier";
-export const PI_T3_ADMIT_COMMAND = "tempo-admit";
->>>>>>> upstream
+export const PI_TEMPO_SERVICE_TIER_COMMAND = "tempo-service-tier";
+export const PI_TEMPO_ADMIT_COMMAND = "tempo-admit";
 
 // These tools trigger file-change approvals, bypassed by Auto-accept edits.
 export const PI_FILE_CHANGE_TOOLS = ["edit", "write"] as const;
@@ -42,12 +37,8 @@ const ORCHESTRATION_INSTRUCTIONS = ${JSON.stringify(TEMPO_ORCHESTRATION_INSTRUCT
 const AUTO_MODE_ENV = ${JSON.stringify(TEMPO_PI_AUTO_MODE_ENV)};
 const AUTO_ORCHESTRATION_INSTRUCTIONS = ${JSON.stringify(TEMPO_AUTO_ORCHESTRATION_SECTION)};
 const PULL_REQUEST_LINKING_INSTRUCTIONS = ${JSON.stringify(PULL_REQUEST_LINKING_INSTRUCTIONS)};
-<<<<<<< tempo
 const SERVICE_TIER_COMMAND = ${JSON.stringify(PI_TEMPO_SERVICE_TIER_COMMAND)};
-=======
-const SERVICE_TIER_COMMAND = ${JSON.stringify(PI_T3_SERVICE_TIER_COMMAND)};
-const ADMIT_COMMAND = ${JSON.stringify(PI_T3_ADMIT_COMMAND)};
->>>>>>> upstream
+const ADMIT_COMMAND = ${JSON.stringify(PI_TEMPO_ADMIT_COMMAND)};
 const PROTOCOL = "2025-06-18";
 const READ_ONLY_TOOLS = new Set(["read", "grep", "find", "ls"]);
 const FILE_CHANGE_TOOLS = new Set(${JSON.stringify(PI_FILE_CHANGE_TOOLS)});

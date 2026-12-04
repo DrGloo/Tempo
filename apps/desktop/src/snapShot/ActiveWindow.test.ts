@@ -36,24 +36,17 @@ function macLookup(
 ) {
   return JSON.stringify({
     owner: {
-<<<<<<< tempo
       ...owner,
       path: "/Applications/Editor.app",
       bundleId: "com.example.editor",
     },
     windows: windows.map((window) => ({
-      ownerPid: 123,
-      ownerName: "Editor",
+      ownerPid: owner.processId,
+      ownerName: owner.name,
       ...window,
+      processId: owner.processId,
       alpha: window.alpha ?? 1,
     })),
-=======
-      name: "Editor",
-      path: "/Applications/Editor.app",
-      bundleId: "com.example.editor",
-    },
-    windows: windows.map((window) => ({ ...window, processId: 123, alpha: window.alpha ?? 1 })),
->>>>>>> upstream
   });
 }
 
@@ -231,7 +224,6 @@ it("keeps an untitled content window ahead of a much taller background window", 
   assert.deepEqual(window?.bounds, bounds);
 });
 
-<<<<<<< tempo
 it("finds the window of a frontmost app that macOS reports with PID -1", async () => {
   stubMacLookup(
     macLookup(
@@ -276,7 +268,8 @@ it("ignores other apps' windows when the frontmost app has a real PID", async ()
   );
 
   assert.strictEqual((await activeWindow("darwin"))?.id, 8);
-=======
+});
+
 const ON_SCREEN_ONLY = 1;
 
 type FakeWindow = {
@@ -377,5 +370,4 @@ it("matches a valid PID by process, not by owner name", async () => {
 
   assert.strictEqual(window?.id, 2);
   assert.strictEqual(window?.owner.processId, 123);
->>>>>>> upstream
 });

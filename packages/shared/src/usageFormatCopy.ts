@@ -1,6 +1,5 @@
 import type { UsageSource } from "@drgloo/contracts";
 import { mFallback, msg, plural, part } from "gt-i18n";
-import type { M } from "gt-i18n";
 import type { MessageResolver } from "./messageResolver.ts";
 
 import {

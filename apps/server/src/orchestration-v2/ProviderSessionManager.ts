@@ -2065,26 +2065,7 @@ export const layerWithOptions = (
             });
           }),
         );
-<<<<<<< tempo
       });
-=======
-        yield* Ref.update(sessions, (latest) => {
-          const latestEntry = latest.get(key);
-          if (latestEntry === undefined || latestEntry.busyTurns.size > 0) {
-            return latest;
-          }
-          const updated = new Map(latest);
-          updated.set(key, {
-            ...latestEntry,
-            idleGeneration: generation,
-            idleFiber,
-            ...(options?.providerActivity === true ? { pinnedSinceMs: null } : {}),
-          });
-          return updated;
-        });
-        // Interrupted after the cancel but before this store, the session would keep no idle timer.
-      }, Effect.uninterruptible);
->>>>>>> upstream
 
       const scheduleIdleRelease = (providerSessionId: ProviderSessionId) =>
         withActivityError(providerSessionId, scheduleIdleReleaseInternal(providerSessionId));

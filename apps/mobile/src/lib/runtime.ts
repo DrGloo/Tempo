@@ -1,29 +1,14 @@
-import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
-import * as Option from "effect/Option";
-import * as Scope from "effect/Scope";
-import * as Tracer from "effect/Tracer";
-import { HttpClient } from "effect/http";
 import { Platform } from "react-native";
 
 import { DpopProof, ManagedRelay } from "@drgloo/client-runtime/relay";
 import { layerRemoteHttpClient } from "@drgloo/client-runtime/rpc";
-<<<<<<< tempo
 import { RelayMobileClientId } from "@drgloo/contracts/relay";
 
-import * as Dpop from "./dpop";
-=======
-import { DISABLED_SPAN, RelayClientTracer } from "@drgloo/shared/relayTracing";
-
 import { markPerfProbe } from "../connection/app-state-wakeups";
-import * as Dpop from "../features/cloud/dpop";
-import * as ManagedRelayLayer from "../features/cloud/managedRelayLayer";
-import { resolveCloudPublicConfig } from "../features/cloud/publicConfig";
-import { onPostLaunchIdleReady } from "../features/home/home-launch-splash";
-import * as Tracing from "../features/observability/tracing";
->>>>>>> upstream
+import * as Dpop from "./dpop";
 import * as NativeWebSocket from "../native/nativeWebSocket";
 import * as Persistence from "../persistence/layer";
 import { disposeOnFoundationReplace, type FoundationHotModule } from "./foundation-fast-refresh";
@@ -75,54 +60,6 @@ function createAndroidPlatformFetch(): typeof globalThis.fetch {
 
 const layerHttpClient = layerRemoteHttpClient(createAndroidPlatformFetch());
 
-// Builds Tracing.layer (OTLP batcher + diagnostics preference read) only after post-live idle so
-// runtime initialization and initial WS sync stay free of OTLP setup work.
-const layerDeferredTracing: Layer.Layer<never, never, HttpClient.HttpClient> = Layer.effect(
-  RelayClientTracer,
-  Effect.gen(function* () {
-    const httpClient = yield* Effect.serviceOption(HttpClient.HttpClient);
-    const parentScope = yield* Scope.Scope;
-    const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
-    let activeTracer: Tracer.Tracer | null = null;
-    let disposed = false;
-
-    yield* Effect.acquireRelease(
-      Effect.sync(() =>
-        onPostLaunchIdleReady(() => {
-          if (disposed || Option.isNone(httpClient)) return;
-          void runPromise(
-            Layer.buildWithScope(
-              Tracing.layer.pipe(
-                Layer.provide(Layer.succeed(HttpClient.HttpClient, httpClient.value)),
-              ),
-              parentScope,
-            ),
-          ).then(
-            (ctx) => {
-              if (disposed) return;
-              const resolved = Context.get(ctx, RelayClientTracer);
-              activeTracer = Option.isSome(resolved) ? resolved.value : null;
-            },
-            () => undefined,
-          );
-        }),
-      ),
-      (cancel) =>
-        Effect.sync(() => {
-          disposed = true;
-          activeTracer = null;
-          cancel();
-        }),
-    );
-
-    return Option.some(
-      Tracer.make({
-        span: (options) => (activeTracer ? activeTracer.span(options) : DISABLED_SPAN),
-      }),
-    );
-  }),
-);
-
 // Check protected data synchronously first so foreground launches never yield behind bundle
 // evaluation via `Effect.promise`. Locked background launches fall back to awaiting unlock.
 const waitForProtectedData = Effect.suspend(() =>
@@ -135,21 +72,12 @@ type RuntimeLayerSource =
   | typeof NativeWebSocket.layer
   | typeof Dpop.layer
   | typeof layerHttpClient
-<<<<<<< tempo
   | typeof Persistence.layer;
-=======
-  | typeof Persistence.layer
-  | typeof layerDeferredTracing;
->>>>>>> upstream
 
 const layerRuntime = Layer.merge(layerRelayUnavailable, NativeWebSocket.layer).pipe(
   Layer.provideMerge(layerDpopSigner),
   Layer.provideMerge(Dpop.layer),
   Layer.provideMerge(layerHttpClient),
-<<<<<<< tempo
-=======
-  Layer.provideMerge(layerDeferredTracing.pipe(Layer.provide(layerHttpClient))),
->>>>>>> upstream
   Layer.provideMerge(Persistence.layer),
   // These layers read the keychain and the database while they build, and a
   // failed build is kept for the life of the process.

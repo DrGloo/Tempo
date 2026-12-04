@@ -950,7 +950,6 @@ describe("provider-thread.updated", () => {
   });
 });
 
-<<<<<<< tempo
 describe("applyOrchestrationV2ThreadTextDelta", () => {
   const later = DateTime.makeUnsafe("2026-06-20T00:00:01.000Z");
   const laterStill = DateTime.makeUnsafe("2026-06-20T00:00:02.000Z");
@@ -1219,7 +1218,8 @@ describe("applyOrchestrationV2ThreadTextDelta", () => {
     ).toBeNull();
     expect(baseProjection.messages[0]?.text).toBe("Hel");
   });
-=======
+});
+
 describe("compacted reasoning live settle", () => {
   it("retains already-streamed reasoning text while preserving textOmitted on live completion", () => {
     const streamedText = "Full live reasoning trace streamed to an open row. ".repeat(10);
@@ -1276,5 +1276,4 @@ describe("compacted reasoning live settle", () => {
       streaming: false,
     });
   });
->>>>>>> upstream
 });

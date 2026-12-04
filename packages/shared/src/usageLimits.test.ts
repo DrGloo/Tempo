@@ -1432,19 +1432,6 @@ describe("pooled account columns", () => {
     expect(accounts).toEqual(snapshot);
   });
 
-<<<<<<< tempo
-  // regression: upstream #31066
-  it("counts an OpenCode Go account with its monthly allowance spent as empty in session and weekly", () => {
-    const go = (key: string, monthlyUsed: number) => ({
-      ...account(key, [
-        { ...window, id: "go_rolling", usedPercent: 0 },
-        { ...weekly, id: "go_weekly", usedPercent: 0, resetsAt: "2026-09-05T12:00:00.000Z" },
-        {
-          id: "go_monthly",
-          kind: "monthly" as const,
-          label: "Go · Monthly",
-          usedPercent: monthlyUsed,
-=======
   it("treats OpenCode Go session and weekly quota as spent while the monthly quota is", () => {
     const go = (key: string, rolling: number, weeklyUsed: number, monthly: number) => ({
       ...account(key, [
@@ -1456,41 +1443,11 @@ describe("pooled account columns", () => {
           kind: "monthly",
           usedPercent: monthly,
           windowDurationMins: undefined,
->>>>>>> upstream
           resetsAt: "2026-09-20T12:00:00.000Z",
         },
       ]),
       driver: ProviderDriverKind.make("opencode"),
     });
-<<<<<<< tempo
-    const [pool] = collectLimitPools([go("spent", 100), go("open", 0)], now);
-    expect(pool!.windows.map((row) => row.remainingPercent)).toEqual([50, 50, 50]);
-    expect(
-      pool!.windows[0]!.resets.find((reset) => reset.member.account.key === "spent"),
-    ).toMatchObject({
-      at: Date.parse("2026-09-20T12:00:00.000Z"),
-      restoresPercent: 50,
-    });
-  });
-
-  // regression: upstream #36178
-  it("keeps accounts resetting together in name order and refills them together", () => {
-    const pooled = (first: string, second: string) =>
-      collectLimitPools(
-        [
-          account("b", [{ ...window, usedPercent: 100, resetsAt: first }]),
-          account("a", [{ ...window, usedPercent: 20, resetsAt: second }]),
-        ],
-        now,
-      )[0]!;
-    for (const pool of [
-      pooled("2026-09-03T14:00:00.000Z", "2026-09-03T14:00:04.000Z"),
-      pooled("2026-09-03T14:00:04.000Z", "2026-09-03T14:00:00.000Z"),
-    ]) {
-      expect(pool.accounts.map((account) => account.key)).toEqual(["a", "b"]);
-      expect(nextPoolRefill(pool.windows[0]!, now)?.restoresPercent).toBe(60);
-    }
-=======
     const [pool] = collectLimitPools([go("a", 1, 24, 20), go("b", 0, 0, 100)], now);
     expect
       .soft(pool!.windows.map((row) => row.columns[1]?.window?.usedPercent))
@@ -1524,7 +1481,25 @@ describe("pooled account columns", () => {
       Date.parse(monthlyReset),
       Date.parse(weeklyLater),
     ]);
->>>>>>> upstream
+  });
+
+  // regression: upstream #36178
+  it("keeps accounts resetting together in name order and refills them together", () => {
+    const pooled = (first: string, second: string) =>
+      collectLimitPools(
+        [
+          account("b", [{ ...window, usedPercent: 100, resetsAt: first }]),
+          account("a", [{ ...window, usedPercent: 20, resetsAt: second }]),
+        ],
+        now,
+      )[0]!;
+    for (const pool of [
+      pooled("2026-09-03T14:00:00.000Z", "2026-09-03T14:00:04.000Z"),
+      pooled("2026-09-03T14:00:04.000Z", "2026-09-03T14:00:00.000Z"),
+    ]) {
+      expect(pool.accounts.map((account) => account.key)).toEqual(["a", "b"]);
+      expect(nextPoolRefill(pool.windows[0]!, now)?.restoresPercent).toBe(60);
+    }
   });
 
   it("keeps session columns across rows with opposite reset and usage orders", () => {

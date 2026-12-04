@@ -7,7 +7,6 @@ import {
   type PreviewViewportSetting,
 } from "@drgloo/contracts";
 import { mFallback, msg } from "gt-i18n";
-import type { M } from "gt-i18n";
 
 export const PREVIEW_STREAM_BASE_PATH = "/api/preview-stream";
 

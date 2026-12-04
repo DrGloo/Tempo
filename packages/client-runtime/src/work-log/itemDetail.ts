@@ -26,7 +26,10 @@ export function threadReadTarget(
   item: OrchestrationV2TurnItem | undefined,
   sourceEnvironmentId: EnvironmentId,
 ) {
-  if (item?.type !== "dynamic_tool" || resolveTempoMcpToolId(item.toolName) !== "tempo_thread_read") {
+  if (
+    item?.type !== "dynamic_tool" ||
+    resolveTempoMcpToolId(item.toolName) !== "tempo_thread_read"
+  ) {
     return null;
   }
   const input = isRecord(item.input) ? item.input : undefined;
@@ -377,7 +380,7 @@ function fileSearchResultsText(results: ReadonlyArray<OrchestrationV2FileSearchR
     : groups.map((lines) => lines.join("\n")).join("\n\n");
 }
 
-export function fileSearchFailureText(
+function fileSearchFailureText(
   item: Extract<OrchestrationV2TurnItem, { type: "file_search" }>,
 ): string | null {
   if (item.status !== "failed" || item.results?.length !== 1) return null;

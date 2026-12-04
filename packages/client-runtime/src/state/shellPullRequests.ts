@@ -1,15 +1,9 @@
-<<<<<<< tempo
 import {
   OrchestrationV2ShellHttpSnapshot,
   type OrchestrationV2ShellSnapshot,
   type ThreadId,
   ThreadPullRequestLink,
 } from "@drgloo/contracts";
-=======
-import type { ThreadId } from "@drgloo/contracts/baseSchemas";
-import { OrchestrationV2ShellSnapshot } from "@drgloo/contracts/orchestrationV2";
-import { ThreadPullRequestLink } from "@drgloo/contracts/threadPullRequest";
->>>>>>> upstream
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

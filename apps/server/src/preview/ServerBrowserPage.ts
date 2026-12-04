@@ -608,13 +608,12 @@ const readPageMetrics = async (cdp: CDPSession) => {
   );
 };
 
-<<<<<<< tempo
 const NOT_PAINTING_MESSAGE =
   "The browser is not producing screenshot frames. For a desktop tab, show or restore the Tempo window and try again.";
 
 export const isNotPainting = (cause: unknown) =>
   isServerBrowserOperationError(cause) && cause.message === NOT_PAINTING_MESSAGE;
-=======
+
 /** Runs in the page's own isolated world, as the server has no image library. */
 const SHRINK_IMAGE = `async function (encoded, mimeType, width, height, quality) {
   const bytes = Uint8Array.from(atob(encoded), (char) => char.charCodeAt(0));
@@ -661,7 +660,6 @@ const shrinkImage = async (
   if (exceptionDetails) throw new Error("The snapshot could not shrink its screenshot.");
   return result.value as string;
 };
->>>>>>> upstream
 
 // Never pass a clip scale: Chromium mirrors the top-left of the page into a `backdrop-filter`
 // in any capture it shrinks.

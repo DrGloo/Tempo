@@ -24,12 +24,8 @@ import {
 } from "./keybindings.ts";
 import { EditorId, FileManagerRevealKind, RemoteOpenTarget } from "./editor.ts";
 import { ManagedPolicySummary } from "./managedPolicy.ts";
-<<<<<<< tempo
-import { ModelCapabilities, ProviderOptionDescriptor } from "./model.ts";
-import { ModelTier } from "./autoRouting.ts";
-=======
 import { ModelCapabilities, ModelCapabilityProfiles, ProviderOptionDescriptor } from "./model.ts";
->>>>>>> upstream
+import { ModelTier } from "./autoRouting.ts";
 import { RuntimeMode } from "./providerPolicy.ts";
 import { HostPressure } from "./resourceTelemetry.ts";
 import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
@@ -1109,7 +1105,6 @@ export const ServerConfigStreamSnapshotEvent = Schema.Struct({
 });
 export type ServerConfigStreamSnapshotEvent = typeof ServerConfigStreamSnapshotEvent.Type;
 
-<<<<<<< tempo
 export const ServerConfigStreamSnapshotUnchangedEvent = Schema.Struct({
   version: Schema.Literal(1),
   type: Schema.Literal("snapshot-unchanged"),
@@ -1119,7 +1114,7 @@ export const ServerConfigStreamSnapshotUnchangedEvent = Schema.Struct({
 });
 export type ServerConfigStreamSnapshotUnchangedEvent =
   typeof ServerConfigStreamSnapshotUnchangedEvent.Type;
-=======
+
 export const ServerConfigStreamCompactSnapshotEvent = Schema.Struct({
   version: Schema.Literal(1),
   type: Schema.Literal("compactSnapshot"),
@@ -1127,7 +1122,6 @@ export const ServerConfigStreamCompactSnapshotEvent = Schema.Struct({
 });
 export type ServerConfigStreamCompactSnapshotEvent =
   typeof ServerConfigStreamCompactSnapshotEvent.Type;
->>>>>>> upstream
 
 export const ServerConfigStreamKeybindingsUpdatedEvent = Schema.Struct({
   version: Schema.Literal(1),
@@ -1228,11 +1222,8 @@ export type ServerConfigStreamDiscoveryUpdatedEvent =
 
 export const ServerConfigStreamEvent = Schema.Union([
   ServerConfigStreamSnapshotEvent,
-<<<<<<< tempo
   ServerConfigStreamSnapshotUnchangedEvent,
-=======
   ServerConfigStreamCompactSnapshotEvent,
->>>>>>> upstream
   ServerConfigStreamKeybindingsUpdatedEvent,
   ServerConfigStreamProviderStatusesEvent,
   ServerConfigStreamProviderStatusDeltasEvent,

@@ -1010,7 +1010,6 @@ it.effect("a tab the desktop does not draw is marked headless, so the desktop st
   ).pipe(Effect.provide(layer)),
 );
 
-<<<<<<< tempo
 it.effect("a server tab lets pages reach this host's loopback servers, as a desktop tab does", () =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -1026,7 +1025,10 @@ it.effect("a server tab lets pages reach this host's loopback servers, as a desk
           { permissions: ["loopbackNetwork"], browserContextId: "server-context" },
         ],
       ]);
-=======
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
 it.effect("a desktop tab whose window stops painting moves to headless at the same page", () =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -1063,7 +1065,6 @@ it.effect("a desktop tab whose window stops painting moves to headless at the sa
         "https://example.com/account",
         expect.objectContaining({ waitUntil: "commit" }),
       );
->>>>>>> upstream
     }),
   ).pipe(Effect.provide(layer)),
 );

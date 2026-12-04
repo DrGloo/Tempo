@@ -4,15 +4,10 @@ import {
   applyServerSettingsWirePatch,
   expandCompactServerConfig,
   expandProviderModelCapabilities,
-  worstHostPressureLevel,
   type ServerConfig,
   type ServerConfigStreamEvent,
-<<<<<<< tempo
-} from "@drgloo/contracts/server";
-=======
 } from "@drgloo/contracts";
 import { mergeWithDefaultKeybindings } from "@drgloo/shared/keybindings";
->>>>>>> upstream
 import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
 
@@ -319,7 +314,6 @@ export function applyServerConfigProjection(
         latestEvent: event,
         source: "live",
       }));
-<<<<<<< tempo
     case "discoveryUpdated":
       return Option.map(current, (projection) => {
         const { payload } = event;
@@ -369,10 +363,8 @@ export function applyServerConfigProjection(
           source: "live",
         };
       });
-=======
     case "compactSnapshot":
     case "settingsPatched":
       return current;
->>>>>>> upstream
   }
 }

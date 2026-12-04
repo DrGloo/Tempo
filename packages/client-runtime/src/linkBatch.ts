@@ -8,7 +8,6 @@ import {
 } from "@drgloo/contracts";
 import * as Result from "effect/Result";
 import { mFallback, msg } from "gt-i18n";
-import type { M } from "gt-i18n";
 import type { MessageResolver } from "./errors/translatable.ts";
 
 import type { LinkableMachine } from "./linkRequest.ts";
@@ -66,7 +65,10 @@ export const linkBatchCandidates = (
                 : null,
   }));
 
-export const linkBatchBlockLabel = (blocked: LinkBatchBlock, resolve: MessageResolver = mFallback): string => {
+export const linkBatchBlockLabel = (
+  blocked: LinkBatchBlock,
+  resolve: MessageResolver = mFallback,
+): string => {
   switch (blocked) {
     case "links_unknown":
       return resolve(msg("Not known yet whether it is linked"));

@@ -519,7 +519,6 @@ export function AppearancePreferencesProvider(props: { readonly children: ReactN
     [updatePreferences],
   );
 
-<<<<<<< tempo
   const wallpaperPreferences = useMemo(
     () => resolveWallpaperPreferences(storedPreferences),
     [storedPreferences],
@@ -555,12 +554,8 @@ export function AppearancePreferencesProvider(props: { readonly children: ReactN
   const setWallpaperAnimate = (value: boolean) => updatePreferences({ wallpaperAnimate: value });
   const setWallpaperDim = (value: number) => updatePreferences({ wallpaperDim: value });
 
-  const value = useMemo(
-    (): AppearancePreferencesContextValue => ({
-=======
   const preferencesValue = useMemo(
     (): AppearancePreferencesState => ({
->>>>>>> upstream
       appearance,
       themeId,
       themeIds,

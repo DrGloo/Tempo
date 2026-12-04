@@ -13,7 +13,6 @@ import type {
   SupervisorConnectionState,
 } from "./model.ts";
 import { mFallback, msg } from "gt-i18n";
-import type { M } from "gt-i18n";
 
 export type ConnectionHopResult = "ok" | "failed" | "unchecked";
 

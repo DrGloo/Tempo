@@ -5,7 +5,6 @@ import type {
 } from "@drgloo/contracts";
 import { type ChangeRequestTerminology, sourceControlClients } from "../sourceControlClients.ts";
 import { mFallback, msg, select, part } from "gt-i18n";
-import type { M } from "gt-i18n";
 import type { MessageResolver } from "../errors/translatable.ts";
 
 export type GitActionIconName = "commit" | "push" | "pr";

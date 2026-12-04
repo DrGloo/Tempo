@@ -1989,10 +1989,7 @@ interface ActiveAcpTurn {
   readonly attemptedInputRecoveryKeys: Set<string>;
   /** Tools the agent failed after Stop; later updates keep them interrupted. */
   readonly stoppedToolCallIds: Set<string>;
-<<<<<<< tempo
   /** Client terminals this turn created; Stop kills the ones still running. */
-=======
->>>>>>> upstream
   readonly clientTerminalIds: Set<string>;
   readonly toolUpdatesSkipped: Map<string, number>;
   readonly toolStartedAt: Map<string, DateTime.Utc>;
@@ -7877,17 +7874,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           transportRequestId: string,
         ) {
           yield* closeTextStreams(context);
-<<<<<<< tempo
-          const parsed = parsePermissionRequest(params);
-          // A flavor may keep the command in a native field (Antigravity's `CommandLine`).
-          const normalizedToolCall =
-            parsed.toolCall === undefined ? undefined : flavor.normalizeToolCall?.(parsed.toolCall);
-          const prompt = normalizedToolCall?.command ?? parsed.detail;
-          const approvalOptions = flavor.approvalOptions?.(params);
-          const nativeRequestId = params.toolCall.toolCallId;
-=======
           const { nativeRequestId, requestKind, prompt, options: approvalOptions } = request;
->>>>>>> upstream
           const requestId = yield* idAllocator.allocate.runtimeRequest({
             driver,
             providerTurnId: context.providerTurnId,
@@ -8952,13 +8939,9 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               const admitted = yield* runRuntimeCallbackAtGeneration(
                 handlerGeneration,
                 Effect.gen(function* () {
-<<<<<<< tempo
                   const context = followsAgentWorkState
                     ? yield* Ref.get(activeTurn)
                     : yield* activeContext;
-=======
-                  const context = yield* Ref.get(activeTurn);
->>>>>>> upstream
                   // An ask that raced session/cancel lands after the turn settled; ACP expects `cancelled`.
                   if (context === null && !followsAgentWorkState) {
                     return {
@@ -8994,31 +8977,28 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                           : ({ outcome: { outcome: "selected", optionId } } as const),
                     };
                   }
-<<<<<<< tempo
                   if (context === null) {
                     return {
                       _tag: "Immediate" as const,
                       response: { outcome: { outcome: "cancelled" } } as const,
                     };
                   }
+                  const parsed = parsePermissionRequest(params);
+                  // A flavor may keep the command in a native field (Antigravity's `CommandLine`).
+                  const normalizedToolCall =
+                    parsed.toolCall === undefined
+                      ? undefined
+                      : flavor.normalizeToolCall?.(parsed.toolCall);
                   return {
                     _tag: "Pending" as const,
                     pending: yield* beginApprovalRequest(
                       context,
-                      params,
-=======
-                  const parsed = parsePermissionRequest(params);
-                  return {
-                    _tag: "Pending" as const,
-                    pending: yield* beginApprovalRequest(
-                      yield* activeContext,
                       {
                         nativeRequestId: params.toolCall.toolCallId,
                         requestKind: providerRequestKind(parsed.kind),
-                        prompt: parsed.detail,
+                        prompt: normalizedToolCall?.command ?? parsed.detail,
                         options: flavor.approvalOptions?.(params),
                       },
->>>>>>> upstream
                       handlerGeneration,
                       transportRequestId,
                     ),
@@ -12723,33 +12703,23 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                         }),
                       ),
                     );
-<<<<<<< tempo
-                  }).pipe(
-                    Effect.ensuring(runtimeTransitionPermit.release(1)),
-                    forkTransitionInSessionScope,
-=======
                   }).pipe(Effect.ensuring(runtimeTransitionPermit.release(1)));
-                  const forkOptions = { startImmediately: true, uninterruptible: true } as const;
                   const joinTransition = <A, E>(fiber: Fiber.Fiber<A, E>) =>
                     restore(Fiber.join(fiber)).pipe(
                       Effect.onInterrupt(() =>
                         Fiber.interrupt(fiber).pipe(Effect.forkDetach, Effect.asVoid),
                       ),
                     );
-                  const scopedExit = yield* runTransitionOnce.pipe(
-                    Effect.forkIn(sessionScope, forkOptions),
-                    Effect.flatMap(joinTransition),
-                    Effect.exit,
->>>>>>> upstream
-                  );
+                  const forkTransition = <A, E, R>(transition: Effect.Effect<A, E, R>) =>
+                    forkTransitionInSessionScope(transition).pipe(
+                      Effect.flatMap((fiber) => joinTransition(fiber)),
+                    );
+                  const scopedExit = yield* runTransitionOnce.pipe(forkTransition, Effect.exit);
                   if (transitionStarted) {
                     return yield* scopedExit;
                   }
                   // forkIn on a scope that closed before the fork never starts the fiber, which would leak the permit.
-                  return yield* runTransitionOnce.pipe(
-                    Effect.forkDetach(forkOptions),
-                    Effect.flatMap(joinTransition),
-                  );
+                  return yield* runTransitionOnce.pipe(forkTransition);
                 }),
               );
             },

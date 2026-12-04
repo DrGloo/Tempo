@@ -194,11 +194,7 @@ function makeService(input: {
                 ),
             }),
             Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({
-<<<<<<< tempo
-              resolve: input.resolveIdentity ?? (() => Effect.succeed(null)),
-=======
               resolve: input.resolveRepositoryIdentity ?? (() => Effect.succeed(null)),
->>>>>>> upstream
             }),
           ),
         ),

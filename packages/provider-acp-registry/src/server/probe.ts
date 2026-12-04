@@ -512,14 +512,10 @@ const discoverAcpRegistryModelOptions = Effect.fn("AcpRegistryProbe.discoverMode
     result: AcpRegistryConfigurationProbeResult,
     discovery: AcpRegistryModelDiscovery,
   ) {
-<<<<<<< tempo
     const initialConfigOptions = yield* runtime.getConfigOptions;
-    const modelOption = findModelConfigOption(initialConfigOptions);
-=======
     const originalModelId = original.currentModelId;
     const originalOptionIds = new Set(original.configOptions.map(({ id }) => id));
-    const modelOption = findModelConfigOption(yield* runtime.getConfigOptions);
->>>>>>> upstream
+    const modelOption = findModelConfigOption(initialConfigOptions);
     if (modelOption === undefined || originalModelId === null) return;
     const offered = new Set(flattenSelectChoices(modelOption.options).map(({ value }) => value));
     const attempted = new Set([originalModelId]);

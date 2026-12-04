@@ -5,22 +5,19 @@ import {
 } from "@drgloo/client-runtime/platform";
 import { ConnectionTransientError } from "@drgloo/client-runtime/connection";
 import * as Effect from "effect/Effect";
+import { msg } from "gt-react-native";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
-import { msg } from "gt-react-native";
 
 import { m } from "../i18n/messages";
-import { updateBootSnapshot } from "../persistence/boot-snapshot";
 import * as MobileSecureStorage from "../persistence/mobile-secure-storage";
-import { markPerfProbe } from "./app-state-wakeups";
 import { migrateLegacyConnectionCatalog } from "./migration";
 
 export const CONNECTION_CATALOG_KEY = "tempo.connection-catalog.v1";
 export const LEGACY_CONNECTIONS_KEY = "tempo.connections";
 
-<<<<<<< tempo
 const CATALOG_ERROR_MESSAGES = {
   decode: msg("Could not decode the local connection catalog: {cause}"),
   encode: msg("Could not encode the local connection catalog: {cause}"),
@@ -29,46 +26,12 @@ const CATALOG_ERROR_MESSAGES = {
   delete: msg("Could not delete the local connection catalog: {cause}"),
   migrate: msg("Could not migrate the local connection catalog: {cause}"),
 };
-=======
-type CatalogErrorOperation = "decode" | "encode" | "load" | "save" | "delete" | "migrate";
 
-// Error strings stay inside this helper so inlineRequires skips loading gt-react-native and
-// i18n/messages on the happy path at cold start.
-function formatCatalogError(operation: CatalogErrorOperation, cause: string): string {
-  switch (operation) {
-    case "decode":
-      return m(msg`Could not decode the local connection catalog: ${{ cause }}`);
-    case "encode":
-      return m(msg`Could not encode the local connection catalog: ${{ cause }}`);
-    case "load":
-      return m(msg`Could not load the local connection catalog: ${{ cause }}`);
-    case "save":
-      return m(msg`Could not save the local connection catalog: ${{ cause }}`);
-    case "delete":
-      return m(msg`Could not delete the local connection catalog: ${{ cause }}`);
-    case "migrate":
-      return m(msg`Could not migrate the local connection catalog: ${{ cause }}`);
-  }
-}
->>>>>>> upstream
-
-function catalogError(operation: CatalogErrorOperation, cause: unknown) {
+function catalogError(operation: keyof typeof CATALOG_ERROR_MESSAGES, cause: unknown) {
   return new ConnectionTransientError({
     reason: "remote-unavailable",
-<<<<<<< tempo
     detail: m(CATALOG_ERROR_MESSAGES[operation], { cause: String(cause) }),
-=======
-    detail: formatCatalogError(operation, String(cause)),
->>>>>>> upstream
   });
-}
-
-function recordRelayEnvironmentsInSnapshot(catalog: ConnectionCatalogDocumentType): void {
-  const disabled = new Set(catalog.disabledEnvironmentIds);
-  const hasRelayEnvironments = catalog.targets.some(
-    (target) => !disabled.has(target.environmentId) && target._tag === "RelayConnectionTarget",
-  );
-  updateBootSnapshot({ hasRelayEnvironments });
 }
 
 const ConnectionCatalogDocumentJson = Schema.fromJsonString(ConnectionCatalogDocument);
@@ -134,7 +97,6 @@ export const make = Effect.fn("mobile.connectionStorage.makeCatalogStore")(funct
       return cached.value;
     }
     const raw = yield* getItem(CONNECTION_CATALOG_KEY);
-    markPerfProbe("catalog-read");
     let catalog: ConnectionCatalogDocumentType;
     if (raw !== null && raw.trim() !== "") {
       catalog = yield* decodeCatalog(raw).pipe(
@@ -148,7 +110,6 @@ export const make = Effect.fn("mobile.connectionStorage.makeCatalogStore")(funct
     } else {
       catalog = yield* loadLegacyCatalog();
     }
-    recordRelayEnvironmentsInSnapshot(catalog);
     yield* Ref.set(state, Option.some(catalog));
     return catalog;
   });
@@ -161,7 +122,6 @@ export const make = Effect.fn("mobile.connectionStorage.makeCatalogStore")(funct
           const next = transform(yield* loadUnlocked());
           const encoded = yield* encodeCatalog(next);
           yield* setItem(CONNECTION_CATALOG_KEY, encoded);
-          recordRelayEnvironmentsInSnapshot(next);
           yield* Ref.set(state, Option.some(next));
         }),
       );

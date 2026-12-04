@@ -1790,7 +1790,6 @@ export type ServerSettings = typeof ServerSettings.Type;
 
 export const DEFAULT_SERVER_SETTINGS: ServerSettings = Schema.decodeSync(ServerSettings)({});
 
-<<<<<<< tempo
 export function resolveProjectAutoModePolicy(
   settings: Pick<ServerSettings, "autoMode" | "projectSettingsOverrides">,
   projectId: ProjectId | null | undefined,
@@ -1800,7 +1799,6 @@ export function resolveProjectAutoModePolicy(
   return override ?? settings.autoMode.policy;
 }
 
-=======
 export const SparseServerSettings = Schema.Record(Schema.String, Schema.Unknown);
 export type SparseServerSettings = typeof SparseServerSettings.Type;
 
@@ -1819,9 +1817,7 @@ const ENCODED_DEFAULT_SERVER_SETTINGS = encodeServerSettingsJson(
 
 const SPARSE_NESTED_SETTINGS_KEYS: ReadonlySet<string> = new Set([
   "storageCleanup",
-  "agentFeedback",
   "cloudSpeechCredentials",
-  "observability",
   "sourceControlWritingStyle",
 ]);
 
@@ -2032,7 +2028,6 @@ export const ServerSettingsUpdateResult = ParsedJsonSettings.pipe(
   }),
 );
 
->>>>>>> upstream
 export const providerInstanceConfigEnabledFlag = (config: unknown): boolean | undefined => {
   if (config === null || typeof config !== "object" || Array.isArray(config)) {
     return undefined;

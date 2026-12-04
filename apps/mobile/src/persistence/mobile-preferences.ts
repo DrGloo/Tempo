@@ -29,15 +29,12 @@ import type { ComposerEnterBehavior } from "../lib/composerEnterBehavior";
 import type { FollowUpBehavior } from "../lib/followUpBehavior";
 import { isMicrophoneKind, type MicrophoneEntry } from "../lib/microphonePriority";
 import { MOBILE_THEME_IDS, type MobileThemeId, type MobileThemeMode } from "../lib/mobileTheme";
-<<<<<<< tempo
 import {
   normalizeWallpaperAnimate,
   normalizeWallpaperDim,
   normalizeWallpaperSource,
   type WallpaperSource,
 } from "../lib/wallpaperPreferences";
-import * as MobileDatabase from "./mobile-database";
-=======
 import { resolveComposerDraftEnvironment } from "../state/new-task-draft-key";
 import {
   readBootSnapshotSync,
@@ -45,7 +42,6 @@ import {
   type BootSnapshotPreferences,
 } from "./boot-snapshot";
 import * as MobileDatabase from "./mobile-database-service";
->>>>>>> upstream
 import * as MobileSecureStorage from "./mobile-secure-storage";
 import { MobileStorageDecodeError, MobileStorageEncodeError } from "./mobile-storage";
 

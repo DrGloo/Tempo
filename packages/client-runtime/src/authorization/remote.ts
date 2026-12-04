@@ -45,9 +45,9 @@ export interface ClientOwnerParams {
   readonly device?: string;
 }
 
-export const readClientOwnerParams = Effect.succeed({} satisfies ClientOwnerParams);
+const readClientOwnerParams = Effect.succeed({} satisfies ClientOwnerParams);
 
-export const appendClientConnectionParams = (
+const appendClientConnectionParams = (
   url: URL,
   clientMetadata: AuthClientPresentationMetadata | undefined,
   connectionMethod?: ClientConnectionMethod,

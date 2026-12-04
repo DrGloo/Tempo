@@ -388,12 +388,6 @@ export const parseTailscaleExitNode = (
     }),
   );
 
-<<<<<<< tempo
-=======
-export const readTailscaleExitNode = readTailscaleOutput("status", ["status", "--json"]).pipe(
-  Effect.flatMap(parseTailscaleExitNode),
-);
-
 const TailscaleNodeIps = Schema.Struct({
   TailscaleIPs: Schema.optional(Schema.NullOr(Schema.Array(Schema.Unknown))),
 });
@@ -432,9 +426,8 @@ export const parseTailscaleRoutedAddresses = (
 export const readTailscaleRoutedAddresses = readTailscaleOutput("status", [
   "status",
   "--json",
-]).pipe(Effect.flatMap(parseTailscaleRoutedAddresses));
+]).pipe(Effect.flatMap(tailscaleStdout), Effect.flatMap(parseTailscaleRoutedAddresses));
 
->>>>>>> upstream
 const TailscalePrefsJson = Schema.Struct({
   RunSSH: Schema.optional(Schema.Unknown),
   WantRunning: Schema.optional(Schema.Unknown),

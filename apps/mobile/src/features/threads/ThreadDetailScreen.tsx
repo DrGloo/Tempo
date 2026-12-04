@@ -150,11 +150,6 @@ import {
 import { editPendingThreadMessage } from "../../state/edit-pending-thread-message";
 import { environmentCatalog } from "../../connection/catalog";
 import { deviceEnvironment } from "../../state/device";
-<<<<<<< tempo
-import { useEnvironmentQuery } from "../../state/query";
-import { threadDevicePreviews } from "../devices/threadDevicePreviews";
-=======
->>>>>>> upstream
 import { ThreadBrowserFloat } from "../browser/ThreadBrowserFloat";
 import { useThreadServerBrowserTabs } from "../../state/preview";
 import type { QueuedThreadMessage } from "../../state/thread-outbox-model";
@@ -460,23 +455,17 @@ function ThreadDetailBody(
   const feedLanded = useThreadFeedLanded(selectedThreadKey);
   const deferredSubscriptionsReady = Boolean(props.draftMode) || feedLanded;
   const reportedModelSelection = useThreadReportedModelSelection(props.selectedThreadDetailRef);
-<<<<<<< tempo
   const autoRoutingBlocked = useThreadAutoRoutingBlocked(
     props.selectedThreadDetailRef,
     props.selectedThread.latestRun?.runId,
   );
-  const deviceState = useEnvironmentQuery(
-    deviceEnvironment.state({ environmentId: props.environmentId, input: {} }),
-=======
   const devicePreviewCount = useAtomValue(
     deferredSubscriptionsReady && !props.draftMode
       ? deferredThreadDevicePreviewCountAtom(
           JSON.stringify([props.environmentId, props.selectedThread.id]),
         )
       : ZERO_DEVICE_PREVIEW_COUNT_ATOM,
->>>>>>> upstream
   );
-  const devicePreviews = threadDevicePreviews(deviceState.data, props.selectedThread.id);
   const openDevicePreview = () => {
     Keyboard.dismiss();
     if (
@@ -491,20 +480,16 @@ function ThreadDetailBody(
       threadId: props.selectedThread.id,
     });
   };
-<<<<<<< tempo
-  const browserTabs = useThreadServerBrowserTabs({
-=======
   const serverBrowserEnabled =
     deferredSubscriptionsReady &&
     !props.draftMode &&
     props.serverConfig?.environment.capabilities.serverBrowser === true;
-  const browserTabCount = useThreadServerBrowserTabCount({
->>>>>>> upstream
+  const browserTabs = useThreadServerBrowserTabs({
     environmentId: props.environmentId,
     threadId: props.selectedThread.id,
-    enabled:
-      !props.draftMode && props.serverConfig?.environment.capabilities.serverBrowser === true,
+    enabled: serverBrowserEnabled,
   });
+  const browserTabCount = browserTabs.tabs.length;
   const openBrowserPreview = (tabId?: string) => {
     Keyboard.dismiss();
     navigation.navigate("ThreadBrowserPreview", {
@@ -979,8 +964,8 @@ function ThreadDetailBody(
     showWorkingControl ||
     queuedCount > 0 ||
     agentsSegment !== null ||
-    devicePreviews.length > 0 ||
-    browserTabs.tabs.length > 0;
+    devicePreviewCount > 0 ||
+    browserTabCount > 0;
   const selectedThreadFeed = props.selectedThreadFeed;
   // A palette message result opens the thread at that message: earlier
   // history loads until the message is in the feed, which then scrolls to it.
@@ -1572,13 +1557,7 @@ function ThreadDetailBody(
 
   return (
     <View className="flex-1" onLayout={handleScreenLayout}>
-<<<<<<< tempo
       {wallpaperActive && !sharedWallpaper ? <WallpaperBackdrop /> : null}
-=======
-      <ThreadViewEffects
-        threadRef={deferredSubscriptionsReady ? props.selectedThreadDetailRef : null}
-      />
->>>>>>> upstream
       {!usesNativeWorkspaceColumns ? <NativeLayoutObserver onChange={setScreenMetrics} /> : null}
       {props.draftMode ? (
         props.draftMode.content(
@@ -1762,13 +1741,13 @@ function ThreadDetailBody(
                     }
                     lift={floatingControlLift}
                     devicePreview={
-                      devicePreviews.length > 0
-                        ? { count: devicePreviews.length, onPress: openDevicePreview }
+                      devicePreviewCount > 0
+                        ? { count: devicePreviewCount, onPress: openDevicePreview }
                         : null
                     }
                     browserPreview={
-                      browserTabs.tabs.length > 0
-                        ? { count: browserTabs.tabs.length, onPress: () => openBrowserPreview() }
+                      browserTabCount > 0
+                        ? { count: browserTabCount, onPress: () => openBrowserPreview() }
                         : null
                     }
                     showScrollToEnd={showScrollToEndButton}

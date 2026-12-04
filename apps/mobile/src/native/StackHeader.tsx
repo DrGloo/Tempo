@@ -340,11 +340,6 @@ export function NativeStackScreenOptions(props: {
     if (!setOptions || !normalizedOptions) {
       return;
     }
-<<<<<<< tempo
-    // A new writer may target another header, so it gets the options even when they are unchanged.
-    const signature = `${identitySignature(setOptions)}:${optionsSignature([stableOptions, props.optionsVersion])}`;
-    if (lastAppliedOptionsSignatureRef.current === signature) {
-=======
     const lastApplied = lastAppliedRef.current;
     if (
       lastApplied !== undefined &&
@@ -352,7 +347,6 @@ export function NativeStackScreenOptions(props: {
       optionsEqual(lastApplied.options, normalizedOptions, false) &&
       optionsEqual(lastApplied.optionsVersion, props.optionsVersion, true)
     ) {
->>>>>>> upstream
       return;
     }
     // React Navigation keeps a screen's descriptor while its options are shallowly equal, so

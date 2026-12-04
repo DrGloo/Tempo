@@ -12,21 +12,13 @@ import type {
   EnvironmentThreadShell,
 } from "@drgloo/client-runtime/state/shell";
 import { threadSearchMatchKey } from "@drgloo/client-runtime/state/thread-search";
-<<<<<<< tempo
-=======
-import type { OpenThread } from "../home/HostPressurePill";
 import type { LegendListRef } from "@legendapp/list/react-native";
->>>>>>> upstream
 import { AnimatedLegendList } from "@legendapp/list/reanimated";
 import { THREAD_LIST_ROW_LAYOUT } from "./threadListAnimations";
 import type { EnvironmentId } from "@drgloo/contracts";
 import { useAtomValue } from "@effect/atom-react";
-<<<<<<< tempo
-import { useMemo, useRef, useState } from "react";
-import { Platform, StyleSheet, View } from "react-native";
-=======
 import { Atom } from "effect/reactivity";
-import { use, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   Platform,
   StyleSheet,
@@ -36,7 +28,6 @@ import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from "react-native";
->>>>>>> upstream
 import { GestureDetector, useNativeGesture } from "react-native-gesture-handler";
 import type { SwipeableMethods } from "react-native-gesture-handler/ReanimatedSwipeable";
 import { FLOATING_TABS } from "../layout/workspace/floating-workspace-tabs";
@@ -58,14 +49,11 @@ import { useThreadListV2ShelfPreferences } from "./use-thread-list-v2-shelf-pref
 import { useThreadListNow } from "./use-thread-list-now";
 import { usePendingThreadOrder } from "../../state/thread-order";
 import { threadListEnvironmentsAtom } from "../../state/presentation";
-<<<<<<< tempo
-=======
 import { threadRowPermissionsAtom } from "../../state/thread-row-permissions-atom";
 import {
   DEFAULT_THREAD_ROW_PERMISSIONS,
   type ThreadRowPermissions,
 } from "../../state/thread-row-permissions";
->>>>>>> upstream
 import {
   useLaunchingThreads,
   usePendingNewTasks,
@@ -123,6 +111,7 @@ import {
   ThreadListV2SnoozedShelfHeader,
   ThreadListV2WorkingShelfHeader,
 } from "./thread-list-v2-items";
+import { useThreadRowLayout } from "./thread-row-layout";
 import { useThreadRowProviderInstanceResolver } from "./thread-provider-instance";
 import type { ThreadPrPresentation } from "../../state/thread-pr-presentation";
 import { ThreadPrDemandProvider } from "../../state/thread-pr-demand";
@@ -183,6 +172,7 @@ export function ThreadNavigationSidebar(props: ThreadNavigationSidebarProps) {
 }
 
 function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
+  const rowLayout = useThreadRowLayout();
   const gt = useGT();
   const messages = useMessages();
   const floatingTabsEnabled = useAndroidFloatingTabs();
@@ -335,12 +325,12 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   } = useThreadListV2ShelfPreferences();
   const now = useThreadListNow(effectiveThreads);
   const listEnvironments = useAtomValue(threadListEnvironmentsAtom);
-<<<<<<< tempo
-=======
   const rowPermissionsByEnvironmentId = useAtomValue(
     firstPaintReady ? threadRowPermissionsAtom : EMPTY_ROW_PERMISSIONS_ATOM,
   );
->>>>>>> upstream
+  const effectiveRowPermissionsByEnvironmentId = firstPaintReady
+    ? rowPermissionsByEnvironmentId
+    : new Map<EnvironmentId, ThreadRowPermissions>();
   const {
     providersByEnvironmentId,
     machineByEnvironmentId,
@@ -658,6 +648,9 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
       case "v2-thread": {
         const thread = item.item.thread;
         const scopeKey = scopedProjectKey(thread.environmentId, thread.projectId);
+        const rowPermissions =
+          effectiveRowPermissionsByEnvironmentId.get(thread.environmentId) ??
+          DEFAULT_THREAD_ROW_PERMISSIONS;
         return (
           <ThreadListV2Row
             onNewThreadOnBranch={props.onNewThreadOnBranch}
@@ -731,6 +724,11 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             onUnpinThread={unpinThread}
             onSetThreadAutoSettle={setThreadAutoSettle}
             onMoveThread={moveThread}
+            canOperateThread={rowPermissions.canOperateThread}
+            triageOnly={rowPermissions.triageOnly}
+            canShareWithGuest={rowPermissions.canShareWithGuest}
+            canMoveThreads={rowPermissions.canMoveThreads}
+            rowLayout={rowLayout}
             onSwipeableClose={handleSwipeableClose}
             onSwipeableWillOpen={handleSwipeableWillOpen}
             activationKey={item.key}
@@ -872,43 +870,6 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
       <>
         {header}
         <View className="flex-1">
-<<<<<<< tempo
-          <SwipeableScrollGateProvider enabled={swipeEnabled}>
-            <GestureDetector gesture={sidebarScrollGesture}>
-              <AnimatedLegendList
-                renderScrollComponent={NativeScrollView}
-                itemLayoutAnimation={THREAD_LIST_ROW_LAYOUT}
-                data={listItems}
-                drawDistance={500}
-                estimatedItemSize={64}
-                extraData={listExtraData}
-                getItemType={(item) => item.type}
-                itemsAreEqual={sidebarItemsAreEqual}
-                keyExtractor={(item) => item.key}
-                renderItem={renderListItem}
-                automaticallyAdjustsScrollIndicatorInsets
-                // The column lays the list under its bar, glass or solid; UIKit insets it past both.
-                contentInsetAdjustmentBehavior="automatic"
-                contentContainerStyle={[
-                  styles.threadListContent,
-                  {
-                    paddingBottom: Math.max(insets.bottom, 16) + 16,
-                    paddingTop: 6,
-                  },
-                ]}
-                keyboardDismissMode="on-drag"
-                keyboardShouldPersistTaps="handled"
-                {...scrollGateHandlers}
-                recycleItems
-                scrollEventThrottle={16}
-                showsVerticalScrollIndicator={false}
-                style={styles.threadList}
-                ListEmptyComponent={listEmpty}
-              />
-            </GestureDetector>
-          </SwipeableScrollGateProvider>
-          <ThreadUndoNotice visible={props.visible} />
-=======
           <ThreadPrDemandProvider visible={props.visible && firstPaintReady}>
             <HomeFirstPaintReadyContext value={firstPaintReady}>
               <SwipeableScrollGateProvider enabled={swipeEnabled} activation={swipeRowActivation}>
@@ -965,8 +926,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
               </SwipeableScrollGateProvider>
             </HomeFirstPaintReadyContext>
           </ThreadPrDemandProvider>
-          <ThreadUndoNotice visible={props.visible} onOpenThread={props.onOpenThread} />
->>>>>>> upstream
+          <ThreadUndoNotice visible={props.visible} />
         </View>
       </>
     );

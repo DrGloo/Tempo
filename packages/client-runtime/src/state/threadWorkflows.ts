@@ -7,7 +7,6 @@ import {
 import { copySorted } from "@drgloo/shared/Array";
 import { isSlashCommand } from "@drgloo/shared/composerTrigger";
 import { mFallback, msg } from "gt-i18n";
-import type { M } from "gt-i18n";
 import type { MessageResolver } from "../errors/translatable.ts";
 
 import { compactionBlocksSteering } from "./composerDispatch.ts";

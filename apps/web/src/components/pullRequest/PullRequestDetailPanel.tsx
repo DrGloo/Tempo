@@ -163,7 +163,6 @@ import {
   isPullRequestConflicting,
   resolveBaseFreshness,
   resolvePullRequestMergeMethod,
-  pullRequestTabUsesActivity,
   type PullRequestChatSubject,
   type PullRequestFinding,
   shouldLoadPullRequestActivity,
@@ -480,7 +479,7 @@ export function PullRequestDetailPanel({
     key: tabScopeKey,
     tabs: new Set<PullRequestDetailTab>([effectiveTabBeforeDetail]),
   }));
-  const [activityIntentKey, setActivityIntentKey] = useState<string | null>(null);
+  const [activityIntentKey] = useState<string | null>(null);
   const loadActivity = shouldLoadPullRequestActivity({
     activeTab: effectiveTabBeforeDetail,
     mountedTabs: tabMountState.key === tabScopeKey ? tabMountState.tabs : null,
@@ -2076,95 +2075,9 @@ export function PullRequestDetailPanel({
                     pendingAction={pendingAction}
                     perform={perform}
                   />
-<<<<<<< tempo
                 ) : (
                   <PullRequestChecksStatusLine
                     className="text-muted-foreground"
-=======
-                }
-              />
-            ) : null}
-          </div>
-        </div>
-
-        {unseenHeadSha !== undefined && shownHeadSha !== undefined ? (
-          <div className="col-span-2 px-4 pb-2">
-            <Alert variant="warning">
-              <TriangleAlertIcon />
-              <AlertDescription>
-                {gt`New commits were pushed. A merge or review still applies to ${{ sha: shownHeadSha.slice(0, 7) }}.`}
-              </AlertDescription>
-              <AlertAction>
-                <Button
-                  size="xs"
-                  variant="outline"
-                  disabled={isInvalidating}
-                  onClick={() => {
-                    // The pin moves once the host read that reloads the diff has been asked for.
-                    void refetchFromHost().then(() =>
-                      setSeenHead({ key: seenHeadKey, sha: unseenHeadSha }),
-                    );
-                  }}
-                >
-                  {gt`Load new commits`}
-                </Button>
-              </AlertAction>
-            </Alert>
-          </div>
-        ) : null}
-        {detail ? (
-          <PullRequestDetailTabBar
-            tabs={visibleTabs}
-            value={tab}
-            onValueChange={selectTab}
-            onTabIntent={(item) => {
-              if (pullRequestTabUsesActivity(item)) setActivityIntentKey(pullRequestKey);
-              if (item !== "code") return;
-              void loadCodeTab();
-              setCodeIntentKey(pullRequestKey);
-            }}
-          >
-            {tab === "summary" ? (
-              showsApproveWorkflows ? (
-                <PullRequestApproveWorkflowsButton
-                  pullRequestKey={pullRequestKey}
-                  pendingAction={pendingAction}
-                  perform={perform}
-                />
-              ) : (
-                <PullRequestChecksStatusLine
-                  className="text-muted-foreground"
-                  aria-label={
-                    checksSummary
-                      ? gt`Checks: ${{ summary: checksSummary }}`
-                      : gt({ context: "CI checks section" })`Checks`
-                  }
-                  icon={
-                    checksState !== null ? (
-                      <PullRequestChecksPopover
-                        checks={detail.checks}
-                        stale={checksStale}
-                        checksState={checksState}
-                        threadRef={threadRef}
-                      />
-                    ) : (
-                      <CircleDotIcon aria-hidden className="size-3.5" />
-                    )
-                  }
-                  label={checksSummary}
-                />
-              )
-            ) : tab === "timeline" ? (
-              <div className="ml-auto flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
-                <PullRequestMetaLine
-                  className={cn(
-                    "whitespace-nowrap text-2xs transition-opacity",
-                    (activityPending || activityError) && "opacity-35",
-                  )}
-                >
-                  <span
-                    className="inline-flex items-center gap-1"
->>>>>>> upstream
                     aria-label={
                       checksSummary
                         ? gt("Checks: {summary}", { summary: checksSummary })

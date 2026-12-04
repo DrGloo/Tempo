@@ -554,11 +554,7 @@ describe("decodeNotesJson", () => {
     expect(notes.rawCount).toBe(3);
   });
 
-<<<<<<< tempo
   it("turns approval notes into review verdicts", () => {
-=======
-  it("keeps approval and withdrawal notes as reviews", () => {
->>>>>>> upstream
     const notes = expectSuccess(
       decodeNotesJson(
         JSON.stringify([
@@ -566,19 +562,13 @@ describe("decodeNotesJson", () => {
             id: 4,
             body: "approved this merge request",
             system: true,
-<<<<<<< tempo
             author: { username: "julius" },
             created_at: "2026-07-01T00:00:00Z",
-=======
-            author: { username: "bilal" },
-            created_at: "2026-07-04T00:00:00Z",
->>>>>>> upstream
           },
           {
             id: 5,
             body: "unapproved this merge request",
             system: true,
-<<<<<<< tempo
             author: { username: "julius" },
             created_at: "2026-07-02T00:00:00Z",
           },
@@ -604,19 +594,6 @@ describe("decodeNotesJson", () => {
       }),
     ]);
     expect(notes.comments[0]?.author?.login).toBe("julius");
-=======
-            author: { username: "bilal" },
-            created_at: "2026-07-05T00:00:00Z",
-          },
-        ]),
-      ),
-    );
-
-    expect(notes.comments).toMatchObject([
-      { id: "4", kind: "review", reviewState: "APPROVED" },
-      { id: "5", kind: "review", reviewState: "DISMISSED" },
-    ]);
->>>>>>> upstream
   });
 
   it("reads a line note as a review comment on its file", () => {

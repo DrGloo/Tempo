@@ -18,6 +18,7 @@ import {
 import { acpRegistryClient } from "@drgloo/provider-acp-registry/client";
 import { cursorClient } from "@drgloo/provider-cursor/client";
 import { fxClient } from "@drgloo/provider-fx/client";
+import { grokClient } from "@drgloo/provider-grok/client";
 import { kiroClient } from "@drgloo/provider-kiro/client";
 import { museClient } from "@drgloo/provider-muse/client";
 import { openCodeClient } from "@drgloo/provider-opencode/client";
@@ -43,6 +44,7 @@ const known = (
 
 const PACKAGED_CLIENTS: ReadonlyArray<ProviderClientDefinition> = [
   cursorClient,
+  grokClient,
   fxClient,
   kiroClient,
   museClient,

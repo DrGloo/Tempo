@@ -8,15 +8,10 @@ import { assert, describe, it } from "@effect/vitest";
 import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@drgloo/provider-core/server/runtimeInstructions";
 
 import {
-<<<<<<< tempo
+  PI_TEMPO_ADMIT_COMMAND,
   PI_TEMPO_MCP_EXTENSION_SOURCE,
   PI_TEMPO_SERVICE_TIER_COMMAND,
-=======
-  PI_T3_ADMIT_COMMAND,
-  PI_T3_MCP_EXTENSION_SOURCE,
-  PI_T3_SERVICE_TIER_COMMAND,
   TEMPO_PI_RESUMED_STARTUP_ENV,
->>>>>>> upstream
 } from "./mcpExtensionSource.ts";
 import { loadMcpBridge } from "./mcpBridge.testkit.ts";
 
@@ -113,7 +108,7 @@ describe("Pi resume admission", () => {
     const handlers = new Map<string, Array<(event: unknown) => unknown>>();
     const commands = new Map<string, CommandHandler>();
     const source = NodeModule.stripTypeScriptTypes(
-      PI_T3_MCP_EXTENSION_SOURCE.replace(/^import .*;$/gm, "").replace(
+      PI_TEMPO_MCP_EXTENSION_SOURCE.replace(/^import .*;$/gm, "").replace(
         "export default async function",
         "async function",
       ),
@@ -130,7 +125,7 @@ describe("Pi resume admission", () => {
     return {
       sessionStart: handlers.get("session_start")![0]!,
       gate: handlers.get("before_agent_start")![0]!,
-      admit: commands.get(PI_T3_ADMIT_COMMAND)!,
+      admit: commands.get(PI_TEMPO_ADMIT_COMMAND)!,
     };
   };
   const settled = async (run: unknown) => {

@@ -5669,7 +5669,6 @@ it("updates cached rows whose spacing or setup handoff changed without new conte
   expect(next.result).toEqual([{ ...setup, embedded: true }, settledWorking]);
 });
 
-<<<<<<< tempo
 it("keeps compacted reasoning entries visible in work groups when textOmitted is set", () => {
   const threadId = ThreadId.make("thread-reasoning-visible");
   const now = DateTime.makeUnsafe("2026-06-20T00:00:00.000Z");
@@ -5710,7 +5709,8 @@ it("keeps compacted reasoning entries visible in work groups when textOmitted is
       projectedItem: projected,
     }),
   ).toBe(true);
-=======
+});
+
 describe("deferredTurn anchors under toolCallVisibility", () => {
   const threadId = ThreadId.make("thread-deferred-turn-vis");
   const run1 = RunId.make("run-deferred-turn-vis");
@@ -5867,5 +5867,4 @@ describe("deferredTurn anchors under toolCallVisibility", () => {
       expect(legacyCollapsed.some((row) => row.kind === "turn-fold")).toBe(false);
     },
   );
->>>>>>> upstream
 });

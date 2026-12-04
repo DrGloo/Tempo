@@ -571,24 +571,6 @@ export function composerContextProviderTextForDisplay(text: string): string {
   return result + text.slice(cursor);
 }
 
-const ENVELOPE_OPEN = `\n\n<${CONTEXT_ENVELOPE_TAG} version="1">\n`;
-
-/** Spans of `projectComposerContextForProvider` output that carry attached context (its markers
- * and envelope) rather than the sender's own words. */
-export function composerContextProviderDataSpans(
-  text: string,
-): ReadonlyArray<{ readonly start: number; readonly end: number }> {
-  const spans = [...text.matchAll(PROVIDER_MARKER)].map((match) => ({
-    start: match.index,
-    end: match.index + match[0].length,
-  }));
-  const envelopeStart = text.lastIndexOf(ENVELOPE_OPEN);
-  if (envelopeStart === -1) return spans;
-  const envelopeClose = text.indexOf(ENVELOPE_CLOSE, envelopeStart);
-  if (envelopeClose === -1) return spans;
-  return [...spans, { start: envelopeStart, end: envelopeClose + ENVELOPE_CLOSE.length }];
-}
-
 // An agent reads threads on its own machine and on those it links to, even when a draft
 // moves between machines.
 export function threadContextsOutsideEnvironment(input: {

@@ -1,6 +1,5 @@
 import * as Schema from "effect/Schema";
 import { mFallback, msg } from "gt-i18n";
-import type { M } from "gt-i18n";
 import type { MessageResolver } from "./errors/translatable.ts";
 
 export const SAVED_VIEW_NAME_MAX_LENGTH = 80;

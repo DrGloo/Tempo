@@ -182,15 +182,6 @@ function makeWindow(
   };
 }
 
-<<<<<<< tempo
-// The CLI streams every current window here, but sets the flat `utilization` only past a warning threshold.
-const decodeUnifiedWindows = Schema.decodeUnknownOption(
-  Schema.Record(
-    Schema.String,
-    Schema.Struct({ utilization: Schema.Finite, resetsAt: Schema.optional(Schema.Finite) }),
-  ),
-);
-=======
 function streamedWindow(
   type: string,
   utilization: number,
@@ -205,46 +196,12 @@ function streamedWindow(
   }
   return undefined;
 }
->>>>>>> upstream
 
 /** Stream utilization is 0-1. Drop unnamed overage buckets until probed to avoid unreconcilable rows. */
 export function claudeRateLimitEventToUpdate(
   info: SDKRateLimitInfo,
   names: ClaudeScopedLimitNames,
-<<<<<<< tempo
 ): (ProviderUsageLimitsUpdate & { readonly complete?: boolean }) | undefined {
-  const unified = Option.getOrUndefined(
-    decodeUnifiedWindows((info as { readonly unifiedWindows?: unknown }).unifiedWindows),
-  );
-  const windows = new Map(
-    Object.entries(unified ?? {}).flatMap(([id, window]) =>
-      id in WINDOWS
-        ? [[id, makeWindow(id, window.utilization * 100, isoFromEpochSeconds(window.resetsAt))]]
-        : [],
-    ),
-  );
-  const fullReading = windows.size > 0 && names.streamedOnly === true;
-  const flat = flatRateLimitWindow(info, names);
-  if (flat && !windows.has(flat.id)) windows.set(flat.id, flat);
-  if (windows.size === 0) return undefined;
-  return { windows: [...windows.values()], ...(fullReading ? { complete: true } : {}) };
-}
-
-function flatRateLimitWindow(
-  info: SDKRateLimitInfo,
-  names: ClaudeScopedLimitNames,
-): ServerProviderUsageWindow | undefined {
-  const type: string | undefined = info.rateLimitType;
-  if (!type || typeof info.utilization !== "number") {
-    return undefined;
-  }
-  const usedPercent = info.utilization * 100;
-  const resetsAt = isoFromEpochSeconds(info.resetsAt);
-  if (type in WINDOWS) return makeWindow(type, usedPercent, resetsAt);
-  if (type === OVERAGE_INCLUDED_EVENT_TYPE && names.overageIncluded) {
-    return scopedWindow(names.overageIncluded, usedPercent, resetsAt);
-=======
-): ProviderUsageLimitsUpdate | undefined {
   const unified = Option.getOrUndefined(
     decodeUnifiedWindows((info as { readonly unifiedWindows?: unknown }).unifiedWindows),
   );
@@ -258,9 +215,10 @@ function flatRateLimitWindow(
   if (type && typeof info.utilization === "number") {
     const window = streamedWindow(type, info.utilization, info.resetsAt, names);
     if (window && !windows.some((existing) => existing.id === window.id)) windows.push(window);
->>>>>>> upstream
   }
-  return windows.length > 0 ? { windows } : undefined;
+  if (windows.length === 0) return undefined;
+  const fullReading = names.streamedOnly === true;
+  return { windows, ...(fullReading ? { complete: true } : {}) };
 }
 
 /** get_usage percentages are already 0-100. */
@@ -271,30 +229,22 @@ export function claudeUsageResponseToLimits(input: {
   readonly tokenSource?: string | undefined;
 }): { readonly limits: ServerProviderUsageLimits; readonly names: ClaudeScopedLimitNames } {
   const { response, checkedAt } = input;
-<<<<<<< tempo
   if (
     (!response.rate_limits_available || !response.rate_limits) &&
-    isSetupToken(input.tokenSource)
+    (isSetupToken(input.tokenSource) || response.subscription_type)
   ) {
-    // Not unsupported: the account has plan limits, and its session events report them.
-=======
-  if (!response.rate_limits_available && response.subscription_type) {
-    // The CLI withholds limits from subscription tokens that lack the `user:profile` scope.
->>>>>>> upstream
+    const setupToken = isSetupToken(input.tokenSource);
     return {
       limits: makeUnavailableUsageLimits({
         checkedAt,
         reason: "probeFailed",
-<<<<<<< tempo
-        message: "Limits for a setup token appear after its first turn.",
+        message: setupToken
+          ? "Limits for a setup token appear after its first turn."
+          : "Claude Code's sign-in can't read plan limits. Run `claude auth login` on the machine running Tempo, using the Claude config directory from Tempo's Claude provider settings if one is set, to sign in again.",
       }),
-      names: { overageIncluded: undefined, streamedOnly: true },
-=======
-        message:
-          "Claude Code's sign-in can't read plan limits. Run `claude auth login` on the machine running Tempo, using the Claude config directory from Tempo's Claude provider settings if one is set, to sign in again.",
-      }),
-      names: { overageIncluded: undefined },
->>>>>>> upstream
+      names: setupToken
+        ? { overageIncluded: undefined, streamedOnly: true }
+        : { overageIncluded: undefined },
     };
   }
   if (!response.rate_limits_available || !response.rate_limits) {

@@ -1,5 +1,4 @@
 import { mFallback, msg, plural, part } from "gt-i18n";
-import type { M } from "gt-i18n";
 import type { TempoMcpToolSummaryAction } from "@drgloo/shared/tempoMcpToolPresentation";
 import type { MessageResolver } from "./errors/translatable.ts";
 

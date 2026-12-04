@@ -298,12 +298,8 @@ describe("thread list operation permissions", () => {
 
     state.scopes.get(primaryEnvironmentId)!.add(AuthOrchestrationOperateScope);
     const deleted = new Promise<void>((resolve) => {
-<<<<<<< tempo
-      const stop = appAtomRegistry.subscribe(composerDraftsAtom, () => {
-=======
       const stop = appAtomRegistry.subscribe(composerDraftsAtom, (drafts) => {
         if ("primary:thread" in drafts) return;
->>>>>>> upstream
         stop();
         resolve();
       });
@@ -505,10 +501,7 @@ describe("thread action undo", () => {
     expect(await actions.archiveThread(thread)).toBe(false);
     expect(await first).toBe(true);
     expect(state.requests.map(({ action }) => action)).toEqual(["archive"]);
-<<<<<<< tempo
-=======
     // The shell's removal refreshes an open archive.
->>>>>>> upstream
     expect(state.archivedRefreshes).toEqual([]);
   });
 

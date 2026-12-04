@@ -10,7 +10,6 @@ import type { MessageResolver } from "../errors/translatable.ts";
 
 import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
 import { mFallback, msg } from "gt-i18n";
-import type { M } from "gt-i18n";
 
 export function resolveUsageAccess(
   input: {
@@ -74,7 +73,10 @@ export function unansweredUsageAccessRequests(input: {
 }
 
 /** What usage access lets Tempo read for an agent, as the short note beside its switch. */
-export function usageAccessReadsLabel(driver: string, resolve: MessageResolver = mFallback): string {
+export function usageAccessReadsLabel(
+  driver: string,
+  resolve: MessageResolver = mFallback,
+): string {
   switch (driver) {
     case "claudeAgent":
     case "grok":

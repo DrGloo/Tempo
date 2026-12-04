@@ -67,11 +67,8 @@ import {
   PullRequestUnlinkFailedError,
   PullRequestListFailedError,
   type PullRequestTargetInput,
-<<<<<<< tempo
-  withPullRequestUrl,
-=======
   PullRequestOutsideThreadError,
->>>>>>> upstream
+  withPullRequestUrl,
   PullRequestThreadRequiredError,
   PullRequestGuideFailedError,
   PullRequestProjectNotFoundError,
@@ -638,11 +635,11 @@ const make = Effect.gen(function* () {
     return comments.map((comment) => placed.get(comment)!);
   });
 
-<<<<<<< tempo
   const projectRemoteUnresolved = new PullRequestForgeError({
     detail:
       "This thread's project has no recognised remote, so its pull requests cannot be read here.",
-=======
+  });
+
   /** The project that is a checkout of the repository an outside MCP client names. */
   const projectNamed = Effect.fnUntraced(function* (repository: string) {
     const known = yield* projects
@@ -655,7 +652,6 @@ const make = Effect.gen(function* () {
         : yield* pullRequests.addressedProject(match.id).pipe(Effect.mapError(forgeFailure));
     if (project === undefined) return yield* new PullRequestProjectNotFoundError({ repository });
     return project;
->>>>>>> upstream
   });
 
   /** The thread's checkout, its project, and the PR the input names (default: the branch's). */
@@ -1187,7 +1183,7 @@ const make = Effect.gen(function* () {
           ...identityOf(target),
           ...(yield* readSections(
             ref,
-            thread.worktreePath ?? project.workspaceRoot,
+            thread?.worktreePath ?? project.workspaceRoot,
             sections,
             includeResolved,
             cursor,

@@ -55,22 +55,10 @@ import {
   PI_PROVIDER,
   type PiAdapterV2Options,
 } from "./adapter.ts";
-<<<<<<< tempo
-<<<<<<< tempo
 import { makePiRpcConnection, terminatePiProcess, type PiRpcRecord } from "./rpc.ts";
-=======
-import { makePiRpcConnection, type PiRpcRecord } from "./rpc.ts";
 import * as PiRpc from "./rpc.ts";
->>>>>>> upstream
-=======
-import { makePiRpcConnection, terminatePiProcess, type PiRpcRecord } from "./rpc.ts";
->>>>>>> upstream
 import { loadMcpBridge } from "./mcpBridge.testkit.ts";
-<<<<<<< tempo
-import { PI_TEMPO_SERVICE_TIER_COMMAND } from "./mcpExtensionSource.ts";
-=======
-import { PI_T3_ADMIT_COMMAND, PI_T3_SERVICE_TIER_COMMAND } from "./mcpExtensionSource.ts";
->>>>>>> upstream
+import { PI_TEMPO_SERVICE_TIER_COMMAND, PI_TEMPO_ADMIT_COMMAND } from "./mcpExtensionSource.ts";
 import { turnItemOutputText } from "../../../client-runtime/src/work-log/itemDetail.ts";
 
 const layerTest = Layer.mergeAll(
@@ -275,12 +263,8 @@ const makeFakePi: Effect.Effect<FakePi> = Effect.gen(function* () {
   let serviceTier: string | null = null;
   let promptDisposition = true;
   let currentModel = "default";
-<<<<<<< tempo
   const serviceTierCommand = `/${PI_TEMPO_SERVICE_TIER_COMMAND}`;
-=======
-  const serviceTierCommand = `/${PI_T3_SERVICE_TIER_COMMAND}`;
-  const admitCommand = `/${PI_T3_ADMIT_COMMAND}`;
->>>>>>> upstream
+  const admitCommand = `/${PI_TEMPO_ADMIT_COMMAND}`;
 
   const emit = (record: PiRpcRecord, chunkBytes?: number) =>
     Effect.gen(function* () {
@@ -2166,7 +2150,7 @@ describe("PiAdapterV2", () => {
       fake.queueState({ sessionFile: "/fake/other-session.jsonl" });
       yield* runtime.resumeThread({ providerThread });
       const admitted = () =>
-        fake.allRequests().filter((request) => request["message"] === `/${PI_T3_ADMIT_COMMAND}`)
+        fake.allRequests().filter((request) => request["message"] === `/${PI_TEMPO_ADMIT_COMMAND}`)
           .length;
       assert.equal(admitted(), 0);
       for (const runOrdinal of [1, 2]) {
@@ -2186,8 +2170,8 @@ describe("PiAdapterV2", () => {
             .map((request) =>
               request["type"] === "prompt" ? String(request["message"]) : String(request["type"]),
             );
-          assert.isBelow(types.indexOf("set_model"), types.indexOf(`/${PI_T3_ADMIT_COMMAND}`));
-          assert.isBelow(types.indexOf(`/${PI_T3_ADMIT_COMMAND}`), types.indexOf("Continue"));
+          assert.isBelow(types.indexOf("set_model"), types.indexOf(`/${PI_TEMPO_ADMIT_COMMAND}`));
+          assert.isBelow(types.indexOf(`/${PI_TEMPO_ADMIT_COMMAND}`), types.indexOf("Continue"));
         }
         yield* fake.emit({ type: "agent_start" });
         yield* fake.emit({ type: "agent_end", messages: [], willRetry: false });
@@ -2500,7 +2484,7 @@ describe("PiAdapterV2", () => {
         assert.isFalse(fake.allRequests().some((request) => request.type === "switch_session"));
         yield* startTurn(runtime, providerThread, "anthropic/claude-sonnet");
         // Startup hooks of a session resumed at spawn are held until an owned turn admits them.
-        assert.equal((yield* fake.takeRequest("prompt"))["message"], `/${PI_T3_ADMIT_COMMAND}`);
+        assert.equal((yield* fake.takeRequest("prompt"))["message"], `/${PI_TEMPO_ADMIT_COMMAND}`);
         assert.equal((yield* fake.takeRequest("prompt"))["message"], "Hello pi");
         yield* fake.emit({ type: "agent_start" });
         yield* fake.emit({ type: "agent_settled" });
@@ -8287,7 +8271,6 @@ process.stdout.write('{"type":"ready"}\\n');
   it.effect("sends no SIGKILL once it has seen the process group gone", () =>
     Effect.gen(function* () {
       const signals: Array<NodeJS.Signals> = [];
-<<<<<<< tempo
       let groupProbes = 0;
       const recordSignal = (signal: NodeJS.Signals) => {
         signals.push(signal);
@@ -8301,14 +8284,6 @@ process.stdout.write('{"type":"ready"}\\n');
         recordSignal,
         recycledGroupIsAlive,
         groupGoneOnSecondProbe,
-=======
-      let probes = 0;
-      const teardown = yield* terminatePiProcess(
-        (signal) => (signals.push(signal), true),
-        // A later lookup of the freed id finds a recycled process group.
-        () => false,
-        () => signals.includes("SIGTERM") && ++probes > 1,
->>>>>>> upstream
       ).pipe(Effect.forkChild);
       yield* TestClock.adjust(Duration.millis(40));
       yield* Fiber.join(teardown);

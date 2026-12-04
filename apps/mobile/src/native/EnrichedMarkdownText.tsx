@@ -1,15 +1,12 @@
 import { decodeComposerContextFragment } from "@drgloo/shared/composerContextClipboard";
 import {
-<<<<<<< tempo
   collectComposerContextReferences,
   formatComposerContextHref,
   formatComposerContextReference,
 } from "@drgloo/shared/composerContextReferences";
 import {
   exceedsNativeMarkdownBudget,
-=======
   extractMarkdownLinkUrls,
->>>>>>> upstream
   markdownForNativeRendering,
   markdownWithBlockImages,
   markdownWithFileEmbeds,
@@ -298,11 +295,7 @@ function RichMarkdownText(props: SelectableMarkdownTextProps) {
       ...files,
       markdown: literalTildes(markdownWithTextDirection(markdownWithTableBreaks(files.markdown))),
     };
-<<<<<<< tempo
   }, [props.markdown, props.userMessage, fileEmbedLabel]);
-  const [parsedLinkUrls, setParsedLinkUrls] = useState<ReadonlyArray<string>>([]);
-=======
-  }, [props.markdown, fileEmbedLabel]);
   // Pre-extract link URLs synchronously so link pills render at their final size on render #1
   // instead of waiting for native onLinksChange to trigger a second layout pass.
   const preExtractedLinkUrls = useMemo(() => extractMarkdownLinkUrls(markdown), [markdown]);
@@ -314,7 +307,6 @@ function RichMarkdownText(props: SelectableMarkdownTextProps) {
     nativeLinkUrls !== null && nativeLinkUrls.markdown === markdown
       ? nativeLinkUrls.urls
       : preExtractedLinkUrls;
->>>>>>> upstream
   const onLinksChange = (links: MarkdownLinkOccurrence[]) => {
     const urls = [...new Set(links.map((link) => link.url))];
     const baseline =

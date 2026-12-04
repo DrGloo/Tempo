@@ -57,7 +57,6 @@ export function extractDevinSubagentUpdate(
   };
 }
 
-<<<<<<< tempo
 // Devin marks project, global and bypass grants allow_always too, in no promised order;
 // Tempo answers "this session" only with the option Devin scopes to the session.
 function isDevinSessionScopedOrSingleUse(option: AcpSchema.PermissionOption): boolean {
@@ -83,17 +82,4 @@ export function isDevinRetryablePromptError(error: unknown): boolean {
     data?.["cognition.ai/retryable"] === true ||
     record(data?._meta)?.["cognition.ai/retryable"] === true
   );
-=======
-// Devin's plan exit offers several allow_once options in no promised order, and it marks project,
-// global and bypass grants allow_always too. Tempo answers only with options scoped to this session.
-export function devinAnswerablePermissionOptions(
-  request: AcpSchema.RequestPermissionRequest,
-): ReadonlyArray<AcpSchema.PermissionOption> {
-  return request.options.filter((option) => {
-    const optionId = option.optionId.trim();
-    return (
-      optionId !== "plan_bypass" && (option.kind !== "allow_always" || optionId === "allow_session")
-    );
-  });
->>>>>>> upstream
 }

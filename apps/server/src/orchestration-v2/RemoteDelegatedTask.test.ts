@@ -438,11 +438,7 @@ it.layer(layerTest)("a delegated task in a linked environment", (it) => {
       assert.equal(offered[0]?.threadId, parent.threadId);
     }),
   );
-<<<<<<< tempo
-
   // regression: upstream #29860
-=======
->>>>>>> upstream
   it.effect("keeps a parent run that settled between its result's read and commit", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;

@@ -92,23 +92,13 @@ function parseCgroupCounter(text: string, key: string): number | undefined {
   return match === null ? undefined : Number(match[1]);
 }
 
-// systemd's default 90 s stop timeout would outlast our leftover-agent wait.
-// Delegation lets rootless containers (Podman, kind) manage their own cgroups.
-<<<<<<< tempo
-// --no-ask-password keeps systemd < 250 from spawning pkttyagent, which would
-// otherwise look like a live child and block worktree setup forever.
+// Shorter stop than systemd's 90s default; Delegate for rootless cgroups; --no-ask-password
+// avoids pkttyagent blocking worktree setup; Before= prefers stopping this scope before boot unit.
 const SCOPE_OPTIONS = [
   "--no-ask-password",
   "--property=TimeoutStopSec=10s",
   "--property=Delegate=yes",
-=======
-// Before= makes the user manager stop the server's service first at shutdown, so it
-// can prepare restart continuations while agents still run; harmless without the unit.
-const SCOPE_OPTIONS = [
-  "--property=TimeoutStopSec=10s",
-  "--property=Delegate=yes",
   `--property=Before=${BOOT_SERVICE_UNIT_FILE}`,
->>>>>>> upstream
 ];
 const STOPPING_POLL_INTERVAL = "100 millis";
 const STOPPING_POLL_ATTEMPTS = 20;

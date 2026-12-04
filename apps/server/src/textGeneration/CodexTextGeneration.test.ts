@@ -607,15 +607,25 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
     ),
   );
 
-<<<<<<< tempo
-<<<<<<< tempo
   it.effect("never lets the helper request access outside the read-only sandbox", () =>
     withFakeCodexEnv(
       {
         output: JSON.stringify({ title: "Sandboxed title" }),
         launchArgs: '--config approval_policy="on-request"',
         requireArg: '-s read-only --config approval_policy="never"',
-=======
+      },
+      (textGeneration) =>
+        Effect.gen(function* () {
+          const result = yield* textGeneration.generateThreadTitle({
+            cwd: process.cwd(),
+            message: "Fix the bug, commit and push",
+            modelSelection: DEFAULT_TEST_MODEL_SELECTION,
+          });
+          expect(result.title).toBe("Sandboxed title");
+        }),
+    ),
+  );
+
   it.effect("keeps approval policy never over launch args that allow escalation", () =>
     withFakeCodexEnv(
       {
@@ -623,37 +633,33 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
         // The environment override wins over launchArgs, so an ambient value cannot bypass this.
         environment: { TEMPO_CODEX_LAUNCH_ARGS: "--config 'approval_policy=\"on-request\"'" },
         requireApprovalPolicy: "never",
->>>>>>> upstream
-=======
-  it.effect("keeps the user's notify command off", () =>
-    withFakeCodexEnv(
-      {
-        output: JSON.stringify({ title: "Quiet title" }),
-        requireArg: "--config notify=[]",
->>>>>>> upstream
       },
       (textGeneration) =>
         Effect.gen(function* () {
           const result = yield* textGeneration.generateThreadTitle({
             cwd: process.cwd(),
-<<<<<<< tempo
-<<<<<<< tempo
-            message: "Fix the bug, commit and push",
-            modelSelection: DEFAULT_TEST_MODEL_SELECTION,
-          });
-          expect(result.title).toBe("Sandboxed title");
-=======
             message: "Remove default shapes from characters",
             modelSelection: DEFAULT_TEST_MODEL_SELECTION,
           });
           expect(result.title).toBe("Remove default shapes");
->>>>>>> upstream
-=======
+        }),
+    ),
+  );
+
+  it.effect("keeps the user's notify command off", () =>
+    withFakeCodexEnv(
+      {
+        output: JSON.stringify({ title: "Quiet title" }),
+        requireArg: "--config notify=[]",
+      },
+      (textGeneration) =>
+        Effect.gen(function* () {
+          const result = yield* textGeneration.generateThreadTitle({
+            cwd: process.cwd(),
             message: "Describe this change",
             modelSelection: DEFAULT_TEST_MODEL_SELECTION,
           });
           expect(result.title).toBe("Quiet title");
->>>>>>> upstream
         }),
     ),
   );

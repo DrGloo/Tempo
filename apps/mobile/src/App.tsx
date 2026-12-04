@@ -1,21 +1,5 @@
-<<<<<<< tempo
-import { installPermissionUpdateNotice } from "./features/connection/permissionUpdateNotice";
-import { installComposerAttachmentUploads } from "./state/composer-attachment-uploads";
-import { installComposerDraftsForegroundFlush } from "./state/composer-drafts-foreground-flush";
-import { installThreadOutboxDelivery } from "./state/threadOutboxDelivery";
-import * as Linking from "expo-linking";
-import * as SplashScreen from "expo-splash-screen";
-import { requireNativeModule } from "expo";
-import { useLocale } from "gt-react-native";
-import { useEffect, useRef, useState } from "react";
-import { Platform, StatusBar } from "react-native";
-import { GestureHandlerRootView } from "react-native-gesture-handler";
-import { KeyboardProvider } from "react-native-keyboard-controller";
-import { SafeAreaProvider } from "react-native-safe-area-context";
-=======
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { enabledEnvironmentIds } from "@drgloo/client-runtime/state/connections";
->>>>>>> upstream
 import {
   CommonActions,
   NavigationContainer,
@@ -25,17 +9,6 @@ import {
   type NavigationAction,
   type NavigationState,
 } from "@react-navigation/native";
-<<<<<<< tempo
-import { pipe } from "effect/Function";
-
-import { RegistryContext, useAtomValue } from "@effect/atom-react";
-import { ProjectChipIconRasterizer } from "./native/ProjectChipIconImages";
-import { ThreadArrangementHost } from "./features/threads/ThreadArrangementSheet";
-import * as Dialog from "./components/ui/Dialog";
-import { prepareNativeShowcaseCapture } from "./features/showcase/nativeShowcaseScene";
-import { installShowcaseCapture } from "./features/showcase/ShowcaseCaptureCoordinator";
-=======
-import { DEFAULT_HOSTED_APP_URL } from "@drgloo/shared/connectAuth";
 import { pipe } from "effect/Function";
 import { Atom } from "effect/reactivity";
 import { requireNativeModule } from "expo";
@@ -48,7 +21,6 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import { SafeAreaProvider, initialWindowMetrics } from "react-native-safe-area-context";
 
->>>>>>> upstream
 import {
   RootStack,
   rootNavigationPathConfig,
@@ -60,38 +32,9 @@ import { OverlayPortalHost } from "./components/ui/OverlayPortal";
 import { markPerfProbe } from "./connection/app-state-wakeups";
 import { environmentCatalog } from "./connection/catalog";
 import {
-<<<<<<< tempo
-  installAppShortcuts,
-  republishAppShortcuts,
-  recordAppShortcutNavigationState,
-} from "./features/shortcuts/appShortcutsRuntime";
-import {
-  AppearancePreferencesProvider,
-  installAppearanceRuntime,
-  useAppearancePreferences,
-} from "./features/settings/appearance/AppearancePreferencesProvider";
-import { RootStack, rootPathnameFromState } from "./Stack";
-import { I18nProvider } from "./i18n/I18nProvider";
-import { DEFAULT_LOCALE } from "./i18n/locales";
-import { appAtomRegistry } from "./state/atom-registry";
-import { subscribeComposerDraftModelReconciliation } from "./state/use-composer-drafts";
-import { environmentThreadShells, threadEnvironment } from "./state/threads";
-import { environmentShell, shellCachesReadAtom } from "./state/shell";
-import { OverlayPortalHost } from "./components/ui/OverlayPortal";
-<<<<<<< tempo
-import { shouldHandleAppLink, restoreDraftLinkState } from "./lib/appLinking";
-=======
-import { shouldHandleAppLink, restoreDraftLinkState, rootLinkResetAction } from "./lib/appLinking";
-import { hasCloudPublicConfig } from "./features/cloud/publicConfig";
->>>>>>> upstream
-import { takeScheduledTaskNewLink } from "./features/settings/scheduled-task-editor-state";
-=======
   installAgentNotificationNavigation,
   setAgentNotificationPathname,
 } from "./features/agent-awareness/notificationNavigation";
-import { CloudAuthProvider } from "./features/cloud/CloudAuthProvider";
-import { hasCloudPublicConfig } from "./features/cloud/publicConfig";
->>>>>>> upstream
 import {
   pairingFormLinkAction,
   startDevAutoConnect,
@@ -133,29 +76,12 @@ import {
   takeThreadPromptLink,
 } from "./features/prompt-links/threadPromptLink";
 import {
-<<<<<<< tempo
-  disposeOnFoundationReplace,
-  type FoundationHotModule,
-} from "./lib/foundation-fast-refresh";
-import { useMobileNavigationTheme } from "./lib/useMobileNavigationTheme";
-import { installUiRuntimeMemoryWarningGc } from "./lib/useUiRuntimeMemoryWarningGc";
-import { SubscriptionUsageCoordinator } from "./widgets/SubscriptionUsageCoordinator";
-import { installSubscriptionUsageRefresh } from "./widgets/useSubscriptionUsage";
-import { GlobalVoiceInputControl } from "./features/voice-input/GlobalVoiceInputControl";
-import {
-  launchSplashHomeRowsPending,
-  settleLaunchSplashHomeRows,
-  splashCanHide,
-  useLaunchSplashHomeRowsPending,
-} from "./features/home/home-launch-splash";
-=======
   AppearancePreferencesProvider,
   installAppearanceRuntime,
   useAppearancePreferences,
   useAppearancePreferencesReady,
 } from "./features/settings/appearance/AppearancePreferencesProvider";
 import { takeScheduledTaskNewLink } from "./features/settings/scheduled-task-editor-state";
->>>>>>> upstream
 import {
   restoreSettingsLinkState,
   settingsLinkAction,
@@ -171,7 +97,7 @@ import { ThreadArrangementHost } from "./features/threads/ThreadArrangementSheet
 import { GlobalVoiceInputControl } from "./features/voice-input/GlobalVoiceInputControl";
 import { I18nProvider } from "./i18n/I18nProvider";
 import { DEFAULT_LOCALE } from "./i18n/locales";
-import { restoreDraftLinkState, shouldHandleAppLink } from "./lib/appLinking";
+import { restoreDraftLinkState, rootLinkResetAction, shouldHandleAppLink } from "./lib/appLinking";
 import {
   disposeOnFoundationReplace,
   type FoundationHotModule,
@@ -182,18 +108,12 @@ import {
   linkToRootPath,
   rootNavigationRef,
 } from "./lib/rootNavigation";
-<<<<<<< tempo
-import { pruneNewTaskFlowStates } from "./features/threads/new-task-flow-state";
-import { pruneNewTaskBranchCheckouts } from "./features/threads/NewTaskDraftRouteScreen";
-import { installAppUpdateChecks } from "./features/updates/app-updates";
-=======
 import { useMobileNavigationTheme } from "./lib/useMobileNavigationTheme";
 import { useNativeWorkspaceColumnsReady } from "./native/NativeWorkspaceColumns";
 import { NativeLayoutMetricsProvider } from "./native/native-layout-metrics";
 import { readBootSnapshotSync } from "./persistence/boot-snapshot";
 import { appAtomRegistry } from "./state/atom-registry";
 import { environmentShell, shellCachesReadAtom } from "./state/shell";
->>>>>>> upstream
 
 import "../global.css";
 
@@ -216,7 +136,6 @@ function getAppStateFromPath(path: string, options: Parameters<typeof getStateFr
   );
 }
 
-<<<<<<< tempo
 function defaultLinkAction(
   state: Parameters<typeof getActionFromState>[0],
   options: Parameters<typeof getActionFromState>[1],
@@ -226,12 +145,6 @@ function defaultLinkAction(
   return action?.type === "RESET" ? (rootLinkResetAction(state, current) ?? action) : action;
 }
 
-const appLinking = {
-  prefixes: [Linking.createURL("/"), "tempo://", "tempo-dev://", "tempo-preview://"],
-  config: { initialRouteName: "Home" },
-  filter: shouldHandleAppLink,
-  getInitialURL: async () => (await Linking.getInitialURL()) ?? (await launchWorkspaceURL()),
-=======
 async function readInitialURL() {
   const link = await readLaunchLink().catch(() => null);
   markPerfProbe("nav-link-read");
@@ -243,16 +156,10 @@ async function readInitialURL() {
 }
 
 const appLinking: LinkingOptions<ReactNavigation.RootParamList> = {
-  prefixes: [
-    Linking.createURL("/"),
-    "tempo://",
-    "tempo-dev://",
-    "tempo-preview://",
-    DEFAULT_HOSTED_APP_URL,
-  ],
+  prefixes: [Linking.createURL("/"), "tempo://", "tempo-dev://", "tempo-preview://"],
   enabled: true,
   config: rootNavigationPathConfig as LinkingOptions<ReactNavigation.RootParamList>["config"],
-  filter: (url: string) => shouldHandleAppLink(url, hasCloudPublicConfig()),
+  filter: shouldHandleAppLink,
   // A synchronous string/null lets the container render its screens on the first pass.
   getInitialURL: () => {
     const url = launchURLNow();
@@ -261,7 +168,6 @@ const appLinking: LinkingOptions<ReactNavigation.RootParamList> = {
     markPerfProbe(url ? "nav-initial-url:thread-now" : "nav-initial-url:none-now");
     return url;
   },
->>>>>>> upstream
   getActionFromState: (
     state: Parameters<typeof getActionFromState>[0],
     options: Parameters<typeof getActionFromState>[1],
@@ -299,15 +205,6 @@ function handleNavigationStateChange(state: NavigationState | undefined): void {
   recordWorkspaceSelections(state);
   resolvePendingNewTaskPromptLink(state);
   resolvePendingThreadPromptLink(state);
-<<<<<<< tempo
-  if (!state) return;
-  // A launch that opens another route has no Home rows for the splash to wait for.
-  if (state.routes[state.index]?.name !== "Home") settleLaunchSplashHomeRows();
-  recordAppShortcutNavigationState(state);
-  pruneNewTaskFlowStates(state);
-  pruneNewTaskBranchCheckouts(state);
-  pruneIncomingShareImports(state);
-=======
   if (state) {
     // A launch that opens another route has no Home rows for the splash to wait for.
     // Live Thread routes report readiness once ThreadFeed settles; non-Thread routes settle here.
@@ -320,7 +217,6 @@ function handleNavigationStateChange(state: NavigationState | undefined): void {
     recordAppShortcutNavigationState(state);
   }
   deferredNavStateHandler?.(state);
->>>>>>> upstream
 }
 
 function handleNavigationReady(): void {
@@ -410,16 +306,7 @@ function installPostLaunchIdleTrigger(): () => void {
 const outboxNeededAtBoot = readBootSnapshotSync()?.hasQueuedOutbox === true;
 const appServiceDisposers: Array<() => void> = [
   installAppearanceRuntime(),
-<<<<<<< tempo
-  installSubscriptionUsageRefresh(),
-  installPermissionUpdateNotice(),
-  installThreadOutboxDelivery(),
-  installComposerAttachmentUploads(),
-  installComposerDraftsForegroundFlush(),
-  startIncomingShareInbox(),
-=======
   installAgentNotificationNavigation(linkToAppPath),
->>>>>>> upstream
   installAppShortcuts(linkToAppPath),
   installShowcaseCapture(rootPathnameFromState),
   connectHomeFirstPaintSignal({
@@ -518,14 +405,7 @@ function PostSplashCoordinators() {
   if (!ready) return null;
   const { SubscriptionUsageCoordinator } =
     require("./widgets/SubscriptionUsageCoordinator") as typeof import("./widgets/SubscriptionUsageCoordinator");
-  const { ConnectDeviceApprovalCoordinator } =
-    require("./features/connection/ConnectDeviceApprovalCoordinator") as typeof import("./features/connection/ConnectDeviceApprovalCoordinator");
-  return (
-    <>
-      <SubscriptionUsageCoordinator />
-      <ConnectDeviceApprovalCoordinator />
-    </>
-  );
+  return <SubscriptionUsageCoordinator />;
 }
 
 function PostSplashNativeRasterizer() {
@@ -576,10 +456,6 @@ function AppContent() {
   return (
     <>
       <QuickActionsLanguage />
-<<<<<<< tempo
-      <SubscriptionUsageCoordinator />
-      <GestureHandlerRootView className="flex-1">
-=======
       <PostSplashCoordinators />
       <GestureHandlerRootView
         className="flex-1"
@@ -587,7 +463,6 @@ function AppContent() {
         onTouchEndCapture={perfProbe?.touchEnd}
         onTouchCancelCapture={perfProbe?.touchEnd}
       >
->>>>>>> upstream
         <KeyboardProvider statusBarTranslucent>
           {/* Without initial metrics it renders nothing until native reports the insets. */}
           <SafeAreaProvider initialMetrics={initialWindowMetrics}>

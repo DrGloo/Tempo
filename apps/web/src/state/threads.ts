@@ -1,5 +1,7 @@
 import { createChildThreadApprovalsAtom } from "@drgloo/client-runtime/state/thread-requests";
 import { useAtomValue } from "@effect/atom-react";
+import { enabledEnvironmentIds } from "@drgloo/client-runtime/state/connections";
+import { arrayElementsEqual } from "@drgloo/client-runtime/state/entities";
 import {
   createEnvironmentThreadDetailAtoms,
   createEnvironmentThreadShellAtoms,
@@ -10,7 +12,8 @@ import {
   createThreadEnvironmentAtoms,
   createThreadFamilyAtoms,
 } from "@drgloo/client-runtime/state/threads";
-import type { EnvironmentId, ThreadId } from "@drgloo/contracts";
+import type { EnvironmentId, OrchestrationV2ThreadShell, ThreadId } from "@drgloo/contracts";
+import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 
 import { environmentCatalog } from "../connection/catalog";
@@ -65,7 +68,6 @@ export function useEnvironmentThread(
   const state = AsyncResult.getOrElse(result, () => EMPTY_ENVIRONMENT_THREAD_STATE);
   return state;
 }
-<<<<<<< tempo
 
 const isRunning = (status: string) =>
   status === "preparing" || status === "queued" || status === "starting" || status === "running";
@@ -143,5 +145,3 @@ export const runningThreadKeepAliveAtom = createRunningThreadKeepAliveAtom({
   threadsAtom: environmentThreadShells.environmentThreadsAtom,
   stateAtom: environmentThreads.stateAtom,
 });
-=======
->>>>>>> upstream

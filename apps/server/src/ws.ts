@@ -90,12 +90,8 @@ import {
   ProjectMutationError,
   ProviderSetupError,
   RelayClientInstallFailedError,
-<<<<<<< tempo
   ServerNpmReleaseError,
-=======
-  type RelayClientInstallProgressEvent,
   type CompactServerConfig,
->>>>>>> upstream
   type ServerConfig as ClientServerConfig,
   type ServerConfigStreamEvent,
   type ServerLifecycleStreamEvent,
@@ -318,11 +314,7 @@ import { requestUrl } from "./requestUrl.ts";
 import { makeIsInsideManagedWorktreesDirectory } from "./worktreesDirectory.ts";
 
 const CONFIG_DISCOVERY_TIMEOUT = Duration.seconds(5);
-<<<<<<< tempo
-=======
 const DIRECT_ENDPOINTS_TIMEOUT = Duration.seconds(3);
-const isProviderUploadFeedbackError = Schema.is(ProviderUploadFeedbackError);
->>>>>>> upstream
 
 const resolveDiscoveryForConfig = <A, E, R>(
   discovery: Effect.Effect<A, E, R>,
@@ -464,18 +456,14 @@ export const withLateConfigDiscovery = <E, R>(
             return [
               next,
               [
-<<<<<<< tempo
-                {
-                  version: 1,
-                  type: "snapshot",
-                  config: next,
-                  configDigest: serverConfigDigest(next),
-                },
-=======
                 discoveryDeltas
                   ? { version: 1, type: "discoveryUpdated", payload: event.editorConfig }
-                  : { version: 1, type: "snapshot", config: next },
->>>>>>> upstream
+                  : {
+                      version: 1,
+                      type: "snapshot",
+                      config: next,
+                      configDigest: serverConfigDigest(next),
+                    },
               ],
             ];
           }
@@ -484,22 +472,18 @@ export const withLateConfigDiscovery = <E, R>(
             return [
               next,
               [
-<<<<<<< tempo
-                {
-                  version: 1,
-                  type: "snapshot",
-                  config: next,
-                  configDigest: serverConfigDigest(next),
-                },
-=======
                 discoveryDeltas
                   ? {
                       version: 1,
                       type: "discoveryUpdated",
                       payload: { remoteOpenTargets: event.targets },
                     }
-                  : { version: 1, type: "snapshot", config: next },
->>>>>>> upstream
+                  : {
+                      version: 1,
+                      type: "snapshot",
+                      config: next,
+                      configDigest: serverConfigDigest(next),
+                    },
               ],
             ];
           }
@@ -511,13 +495,18 @@ export const withLateConfigDiscovery = <E, R>(
             return [
               next,
               [
-<<<<<<< tempo
-                {
-                  version: 1,
-                  type: "snapshot",
-                  config: next,
-                  configDigest: serverConfigDigest(next),
-                },
+                discoveryDeltas
+                  ? {
+                      version: 1,
+                      type: "discoveryUpdated",
+                      payload: { directEndpoints: event.endpoints },
+                    }
+                  : {
+                      version: 1,
+                      type: "snapshot",
+                      config: next,
+                      configDigest: serverConfigDigest(next),
+                    },
               ],
             ];
           }
@@ -532,17 +521,6 @@ export const withLateConfigDiscovery = <E, R>(
           case "settingsUpdated": {
             const next = { ...current, settings: event.payload.settings };
             return [next, [{ ...event, configDigest: serverConfigDigest(next) }]];
-=======
-                discoveryDeltas
-                  ? {
-                      version: 1,
-                      type: "discoveryUpdated",
-                      payload: { directEndpoints: event.endpoints },
-                    }
-                  : { version: 1, type: "snapshot", config: next },
-              ],
-            ];
->>>>>>> upstream
           }
           // Themes and usage-limit sources survive snapshots because snapshots never include them.
           default:
@@ -716,7 +694,6 @@ const withProviderStatusDeltas = (sent: ReadonlyArray<ServerProvider>) =>
     },
   );
 
-<<<<<<< tempo
 function sameJsonValue(left: unknown, right: unknown): boolean {
   if (Object.is(left, right)) return true;
   if (typeof left !== "object" || typeof right !== "object" || left === null || right === null) {
@@ -798,7 +775,7 @@ export function sameProvidersIgnoringCheckedAt(
   }
   return true;
 }
-=======
+
 // Runs outermost after discovery and provider deltas so internal comparisons stay uncompacted.
 const withCompactServerConfigStream = (options: {
   readonly modelCapabilityProfiles: boolean;
@@ -891,7 +868,6 @@ const withCompactServerConfigStream = (options: {
       }
     },
   );
->>>>>>> upstream
 
 function unexpectedCompatibilityError(error: never): never {
   throw new Error(`Unhandled compatibility error: ${String(error)}`);
@@ -1217,12 +1193,16 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
     readonly acceptCompactTurnItems?: boolean;
     readonly acceptDedupedBodies?: boolean;
     readonly acceptCompactIds?: boolean;
-<<<<<<< tempo
     readonly acceptTextDeltas?: boolean;
+    readonly acceptCompactItemBodies?: boolean;
   }) {
     const threadManagement = yield* ThreadManagementService.ThreadManagementService;
     const dedupeBodies = input.acceptDedupedBodies === true;
     const textDeltas = input.acceptTextDeltas === true;
+    const compactItemBodies = input.acceptCompactItemBodies === true;
+    const withCompactItemBodies = <E, R>(
+      stream: Stream.Stream<OrchestrationV2ThreadStreamItem, E, R>,
+    ) => (compactItemBodies ? Stream.map(stream, compactThreadStreamItemForWire) : stream);
     // Replay, snapshot, and live tail share one encoder and deduper: each must see every delivered record.
     const withLiveDedupe = <E, R>(stream: Stream.Stream<OrchestrationV2ThreadStreamItem, E, R>) => {
       const withDeltas = textDeltas ? withLiveTextDeltas(stream) : stream;
@@ -1230,19 +1210,6 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
         ? Stream.suspend(() => Stream.map(withDeltas, makeLiveBodyDeduper()))
         : withDeltas;
     };
-=======
-    readonly acceptCompactItemBodies?: boolean;
-  }) {
-    const threadManagement = yield* ThreadManagementService.ThreadManagementService;
-    const dedupeBodies = input.acceptDedupedBodies === true;
-    const compactItemBodies = input.acceptCompactItemBodies === true;
-    const withCompactItemBodies = <E, R>(
-      stream: Stream.Stream<OrchestrationV2ThreadStreamItem, E, R>,
-    ) => (compactItemBodies ? Stream.map(stream, compactThreadStreamItemForWire) : stream);
-    // Replay, snapshot, and live tail share one deduper: it must see every delivered record.
-    const withLiveDedupe = <E, R>(stream: Stream.Stream<OrchestrationV2ThreadStreamItem, E, R>) =>
-      dedupeBodies ? Stream.suspend(() => Stream.map(stream, makeLiveBodyDeduper())) : stream;
->>>>>>> upstream
     const applicationEvents = yield* OrchestrationEventStore.OrchestrationEventStore;
 
     yield* Effect.annotateCurrentSpan({
@@ -4166,7 +4133,6 @@ export const layerWsRpc = (
                 { resolve: () => Fiber.join(directResult) },
                 { discoveryDeltas: input.discoveryDeltas === true },
               );
-<<<<<<< tempo
               const initialDigest = serverConfigDigest(initialConfig);
               const initialEvent: ServerConfigStreamEvent =
                 input.knownConfigDigest !== undefined && input.knownConfigDigest === initialDigest
@@ -4185,14 +4151,8 @@ export const layerWsRpc = (
                       config: initialConfig,
                       configDigest: initialDigest,
                     };
-              return Stream.concat(
-                rpcInitialItems([initialEvent]),
-=======
               const baseStream = Stream.concat(
-                rpcInitialItems([
-                  { version: 1 as const, type: "snapshot" as const, config: initialConfig },
-                ]),
->>>>>>> upstream
+                rpcInitialItems([initialEvent]),
                 input.providerStatusDeltas === true
                   ? updates.pipe(withProviderStatusDeltas(initialConfig.providers))
                   : updates,

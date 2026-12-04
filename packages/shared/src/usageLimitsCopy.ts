@@ -5,7 +5,6 @@ import type {
   ServerProviderUsageWindow,
 } from "@drgloo/contracts";
 import { mFallback, msg, plural, part, type Msg } from "gt-i18n";
-import type { M } from "gt-i18n";
 import type { MessageResolver } from "./messageResolver.ts";
 
 import {
@@ -41,7 +40,11 @@ const CURSOR_USAGE_WINDOW_COPY: Readonly<
 };
 
 /** @public */
-export function cursorUsageWindowDetails(id: string, pool: LimitPool, resolve: MessageResolver = mFallback) {
+export function cursorUsageWindowDetails(
+  id: string,
+  pool: LimitPool,
+  resolve: MessageResolver = mFallback,
+) {
   const details = cursorUsageWindowDetailsBase(id, pool);
   const copy = CURSOR_USAGE_WINDOW_COPY[id];
   if (!details || !copy) return details;

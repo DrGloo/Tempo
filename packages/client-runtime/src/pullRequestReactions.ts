@@ -1,5 +1,4 @@
 import { mFallback, msg, plural, part, type Msg } from "gt-i18n";
-import type { M } from "gt-i18n";
 import { formatConjunctionList } from "./listFormat.ts";
 import type {
   PullRequestComment,
@@ -87,7 +86,11 @@ function countRemainder(count: number, named: boolean, resolve: MessageResolver)
       );
 }
 
-function reactedWith(content: PullRequestReactionContent, names: string, resolve: MessageResolver): string {
+function reactedWith(
+  content: PullRequestReactionContent,
+  names: string,
+  resolve: MessageResolver,
+): string {
   switch (content) {
     case "thumbs-up":
       return resolve(msg`${{ names }} reacted with thumbs up emoji`);

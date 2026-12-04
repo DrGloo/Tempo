@@ -123,7 +123,7 @@ export function ignoreMacosTypeOfServiceEinval(
   };
 }
 
-type CaStore = {
+type SystemCaStore = {
   getCACertificates: typeof NodeTls.getCACertificates;
   setDefaultCACertificates?: typeof NodeTls.setDefaultCACertificates | undefined;
 };
@@ -132,7 +132,7 @@ type CaStore = {
  * Node trusts only its bundled roots, so a TLS-inspecting proxy whose CA is in the OS store
  * (as `gh` and curl honor) fails every in-process fetch. Same as --use-system-ca, but at runtime.
  */
-export function trustSystemCertificates(tls: CaStore = NodeTls): void {
+export function trustSystemCertificates(tls: SystemCaStore = NodeTls): void {
   const current = tls.getCACertificates("default");
   // --use-openssl-ca roots are not enumerable; replacing the list would discard them.
   if (current.length === 0) return;

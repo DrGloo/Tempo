@@ -10619,7 +10619,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         FROM orchestration_v2_projection_threads
         WHERE deleted_at IS NULL
           AND archived_at IS NULL
-<<<<<<< tempo
           AND CASE WHEN json_valid(payload_json)
             THEN json_extract(payload_json, '$.lineage.relationshipToParent') = 'subagent'
             ELSE 0 END
@@ -10642,9 +10641,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           AND (json_extract(child.payload_json, '$.lineage.relationshipToParent') = 'subagent'
             OR json_extract(child.payload_json, '$.lineage.sideChat') = 1)
         ORDER BY child.thread_id
-=======
-          AND (CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.lineage.relationshipToParent') END) = 'subagent'
->>>>>>> upstream
       `;
         return rows.map((row) => ThreadId.make(row.thread_id));
       },

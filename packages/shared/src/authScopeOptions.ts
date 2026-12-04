@@ -19,7 +19,6 @@ import {
   AuthTerminalReadScope,
 } from "@drgloo/contracts";
 import { mFallback, msg } from "gt-i18n";
-import type { M } from "gt-i18n";
 import type { MessageResolver } from "./messageResolver.ts";
 
 export const AUTH_SCOPE_OPTIONS: ReadonlyArray<{

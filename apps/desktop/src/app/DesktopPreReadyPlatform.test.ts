@@ -324,11 +324,11 @@ describe("DesktopPreReadyPlatform", () => {
         preReady: DesktopPreReadyPlatform.DesktopPreReadyElectronOptions,
       }).pipe(Effect.provide(layerRuntime));
 
-<<<<<<< tempo
       assert.deepEqual(result, {
         asyncStartup: { ready: true },
         preReady: {
           linux: null,
+          installedUrlHandler: null,
           linuxPasswordStoreCommandLine: null,
         },
       });
@@ -337,20 +337,5 @@ describe("DesktopPreReadyPlatform", () => {
       assert.equal(appendSwitchMock.mock.calls.length, 0);
       assert.equal(setDesktopNameMock.mock.calls.length, 0);
     }),
-=======
-        assert.deepEqual(result, {
-          clerk: { ready: true },
-          preReady: {
-            linux: null,
-            installedUrlHandler: null,
-            linuxPasswordStoreCommandLine: null,
-          },
-        });
-        assert.deepEqual(events, ["pre-ready", "clerk"]);
-        assert.equal(registerSchemesMock.mock.calls.length, 1);
-        assert.equal(appendSwitchMock.mock.calls.length, 0);
-        assert.equal(setDesktopNameMock.mock.calls.length, 0);
-      }),
->>>>>>> upstream
   );
 });

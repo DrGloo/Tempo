@@ -56,7 +56,6 @@ import { commandDisplayText } from "../work-log/commandLabel.ts";
 import { formatSubagentDisplayTitle } from "./subagentDisplay.ts";
 import { mFallback, msg, plural, part, type Msg } from "gt-i18n";
 import { markedTextEnglish, type MessageResolver } from "../errors/translatable.ts";
-import type { M } from "gt-i18n";
 
 const ACTIVITY_RUN_STATUSES = new Set(["preparing", "starting", "running", "waiting"]);
 const INTERRUPTIBLE_RUN_STATUSES = new Set(["preparing", "starting", "running"]);
@@ -893,7 +892,11 @@ export function presentPendingBackgroundWork(
   };
 }
 
-function backgroundWorkSingleTitle(kind: BackgroundWorkKind, waiting: boolean, resolve: MessageResolver): string {
+function backgroundWorkSingleTitle(
+  kind: BackgroundWorkKind,
+  waiting: boolean,
+  resolve: MessageResolver,
+): string {
   switch (kind) {
     case "subagent":
       return waiting ? resolve(msg("Waiting on a subagent")) : resolve(msg("Running a subagent"));

@@ -1053,23 +1053,19 @@ export function markdownWithBlockImages(markdown: string): string {
 }
 
 export function markdownForNativeRendering(markdown: string, fileLink: RegExp): string {
-<<<<<<< tempo
-  return transformNativeMarkdown(
-    markdownWithBlockImages(markdownForNativeParsing(markdown)),
-    fileLink,
-    true,
-  );
-=======
   const cacheable = markdown.length <= MAX_CACHED_MARKDOWN_LENGTH;
   const cacheKey = cacheable ? `${fileLink.source}/${fileLink.flags}\u0000${markdown}` : "";
   if (cacheable) {
     const cached = nativeRenderingCache.get(cacheKey);
     if (cached !== undefined) return cached;
   }
-  const result = transformNativeMarkdown(markdownForNativeParsing(markdown), fileLink, true);
+  const result = transformNativeMarkdown(
+    markdownWithBlockImages(markdownForNativeParsing(markdown)),
+    fileLink,
+    true,
+  );
   if (cacheable) nativeRenderingCache.set(cacheKey, result);
   return result;
->>>>>>> upstream
 }
 
 /** Native media slots only cover standalone images; nested file embeds must become links. */

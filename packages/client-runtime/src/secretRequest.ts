@@ -14,7 +14,6 @@ import * as Option from "effect/Option";
 import { Atom } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 import { mFallback, msg, type Msg } from "gt-i18n";
-import type { M } from "gt-i18n";
 import type { MessageResolver } from "./errors/translatable.ts";
 
 export type SecretRequestItem = Extract<
@@ -183,7 +182,10 @@ const INVALID_REFERENCE_MESSAGES: ReadonlyMap<string, string | Msg> = new Map([
 ]);
 
 /** A secret provider's `invalidReferenceMessage` in the UI language when it is a known one. */
-export function invalidSecretReferenceText(message: string, resolve: MessageResolver = mFallback): string {
+export function invalidSecretReferenceText(
+  message: string,
+  resolve: MessageResolver = mFallback,
+): string {
   const translated = INVALID_REFERENCE_MESSAGES.get(message);
   return translated === undefined ? message : resolve(translated);
 }
@@ -289,7 +291,10 @@ const USER_FACING_FAILURE_TAGS = new Set(["SecretRequestError", "EnvironmentAuth
  * Only known server errors pass their message through: anything else (transport or encoding
  * failures) gets the generic copy, so the typed value can never surface in the UI.
  */
-export function secretRequestFailureMessage(failure: unknown, resolve: MessageResolver = mFallback): string {
+export function secretRequestFailureMessage(
+  failure: unknown,
+  resolve: MessageResolver = mFallback,
+): string {
   if (
     typeof failure === "object" &&
     failure !== null &&

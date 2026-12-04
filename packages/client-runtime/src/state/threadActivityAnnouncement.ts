@@ -1,7 +1,6 @@
 import type { OrchestrationV2Run, OrchestrationV2RunStatus, RunId } from "@drgloo/contracts";
 import { latestExecutedRun } from "@drgloo/shared/orchestrationV2ThreadError";
 import { mFallback, msg } from "gt-i18n";
-import type { M } from "gt-i18n";
 import type { MessageResolver } from "../errors/translatable.ts";
 
 export type ThreadActivityStatus = "working" | "approval" | "input" | "idle";

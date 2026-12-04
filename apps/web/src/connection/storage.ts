@@ -51,13 +51,9 @@ import { projectFaviconCache } from "../assets/projectFaviconCache";
 import { browserThreadTriageOutboxStore } from "./threadTriageOutboxStore";
 
 const DATABASE_NAME = "tempo:connection-runtime";
-<<<<<<< tempo
-const DATABASE_VERSION = 5;
+const DATABASE_VERSION = 6;
 // An open that a deleteDatabase or an upgrade in another tab holds up gets no event at all.
 const OPEN_TIMEOUT = "5 seconds";
-=======
-const DATABASE_VERSION = 6;
->>>>>>> upstream
 const CATALOG_STORE_NAME = "catalog";
 const SHELL_STORE_NAME = "shell";
 const THREAD_STORE_NAME = "thread";
@@ -174,19 +170,15 @@ const openDatabase = Effect.fn("web.connectionStorage.openDatabase")(function* (
     }
     try {
       const request = indexedDB.open(DATABASE_NAME, DATABASE_VERSION);
-<<<<<<< tempo
       // An open given up on that succeeds later must not keep a connection that blocks other tabs.
       const closeLateOpen = Effect.sync(() =>
         request.addEventListener("success", () => request.result.close()),
       );
-      request.addEventListener("upgradeneeded", () => {
-=======
       request.addEventListener("upgradeneeded", (event) => {
         // Version 6 bounds the thread cache; rows from before carry no save time to evict by.
         if (event.oldVersion < 6 && request.result.objectStoreNames.contains(THREAD_STORE_NAME)) {
           request.result.deleteObjectStore(THREAD_STORE_NAME);
         }
->>>>>>> upstream
         if (!request.result.objectStoreNames.contains(CATALOG_STORE_NAME)) {
           request.result.createObjectStore(CATALOG_STORE_NAME);
         }

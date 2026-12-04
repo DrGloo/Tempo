@@ -9,7 +9,6 @@ import { refreshActiveLaunchHint } from "../../../connection/launch-hint";
 import { shouldHandleAppLink } from "../../../lib/appLinking";
 import { deriveLayout, windowHasColumnsBeforeMetrics } from "../../../lib/layout";
 import { rootStackState, type RootStackNavigation } from "../../../lib/root-stack-reset";
-import { hasCloudPublicConfig } from "../../cloud/publicConfig";
 import {
   NATIVE_METRICS_TIMEOUT_MS,
   nativeWorkspaceColumnsSupportedFor,
@@ -209,7 +208,7 @@ function launchColumnsKnown(): boolean {
 
 function normalizeLaunchLink(url: string | null): string | null {
   if (url === null) return null;
-  return shouldHandleAppLink(url, hasCloudPublicConfig()) ? url : null;
+  return shouldHandleAppLink(url) ? url : null;
 }
 
 function readNativeLaunchURLSync(): { readonly url: string | null } | null {

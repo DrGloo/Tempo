@@ -9,11 +9,8 @@ import {
   PI_TEMPO_MCP_EXTENSION_SOURCE,
   TEMPO_MCP_BEARER_ENV,
   TEMPO_MCP_URL_ENV,
-<<<<<<< tempo
   TEMPO_PI_AUTO_MODE_ENV,
-=======
   TEMPO_PI_RESUMED_STARTUP_ENV,
->>>>>>> upstream
   TEMPO_PI_RUNTIME_MODE_ENV,
   TEMPO_PI_MCP_EXTENSION_PATH_ENV,
 } from "./mcpExtensionSource.ts";
@@ -313,11 +310,8 @@ export function buildPiRpcLaunch(input: {
   delete environment[TEMPO_MCP_URL_ENV];
   delete environment[TEMPO_MCP_BEARER_ENV];
   delete environment[TEMPO_PI_MCP_EXTENSION_PATH_ENV];
-<<<<<<< tempo
   delete environment[TEMPO_PI_AUTO_MODE_ENV];
-=======
   delete environment[TEMPO_PI_RESUMED_STARTUP_ENV];
->>>>>>> upstream
 
   return {
     args,

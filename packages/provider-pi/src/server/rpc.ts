@@ -234,11 +234,7 @@ export const terminatePiProcess = Effect.fn("PiRpc.terminatePiProcess")(function
     Effect.repeat({ until: groupGone }),
     Effect.timeoutOption(TERMINATION_GRACE),
   );
-<<<<<<< tempo
-  // Once the group is gone its pgid may be reused, so never probe it again.
-=======
-  // Once the group is gone its id may be reused, so never look it up again.
->>>>>>> upstream
+  // Once the group is gone its pgid may be reused, so never look it up again.
   if (Option.isSome(sawGroupGone) || hasExited()) return;
   kill("SIGKILL");
 });

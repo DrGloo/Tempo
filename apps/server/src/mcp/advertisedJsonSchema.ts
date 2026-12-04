@@ -117,7 +117,6 @@ const compact = (schema: Json, optional: boolean): Json => {
     // `Schema.optional` adds one null. A second comes from a `NullOr` whose null means something.
     const optionalNull = optional ? flattened.findIndex(isNullSchema) : -1;
     const branches = flattened.filter((_, index) => index !== optionalNull);
-    const values = branches.filter((branch) => !isNullSchema(branch));
     const { anyOf: _anyOf, ...rest } = result;
     const only =
       branches.length === 1
@@ -128,12 +127,6 @@ const compact = (schema: Json, optional: boolean): Json => {
   return result;
 };
 
-/**
- * The input schema Tempo advertises for a tool. Drops JSON noise that every thread pays for:
- * `additionalProperties: true`, safe-integer bounds, nested `anyOf`, JSON-string fallbacks, and
- * the `null` branch of optional properties. A tagged union of objects becomes one object.
- * An array-or-object map union advertises only the object map. Decoding still uses the full schema,
- * so each tag's own required fields still apply.
- */
+/** Compact tool JSON schema for wire: drops OpenAPI noise; decode still uses the full schema. */
 export const advertisedJsonSchema = (tool: Tool.Any) =>
   compact(Tool.getJsonSchema(tool), false) as ReturnType<typeof Tool.getJsonSchema>;

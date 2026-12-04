@@ -511,7 +511,6 @@ it.each([
   },
 );
 
-<<<<<<< tempo
 function autoHost(settings = DEFAULT_SERVER_SETTINGS) {
   const provider = {
     instanceId: ProviderInstanceId.make("codex"),
@@ -575,7 +574,8 @@ it("runs an Auto draft as a manual pick on a host without Auto", async () => {
   await screen.render(true);
   expect(screen.current.modelRouting).toBeNull();
   expect(screen.current.selectedModel).toMatchObject({ model: "gpt-5.6-sol" });
-=======
+});
+
 it("skips flow hooks when disabled and keeps children mounted across enabled transitions", async () => {
   using _screen = setup();
   const registry = mocks.registry();
@@ -652,7 +652,6 @@ it("skips flow hooks when disabled and keeps children mounted across enabled tra
   expect(childUnmounts).toBe(0);
 
   act(() => root.unmount());
->>>>>>> upstream
 });
 
 it("saves the effort chosen in the picker over the previously remembered effort", async () => {

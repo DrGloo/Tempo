@@ -170,16 +170,11 @@ export function GitCommitSheet(props: GitCommitSheetProps) {
     <FitSheet
       header={
         <SheetHeader
-<<<<<<< tempo
           title={gt("Commit changes")}
-          subtitle={[repository?.name, gitStatus.data?.refName ?? gt("(detached HEAD)")]
-=======
-          title={gt`Commit changes`}
           subtitle={[
             repository?.name,
-            commitStatus !== null ? (commitStatus.refName ?? gt`(detached HEAD)`) : null,
+            commitStatus !== null ? (commitStatus.refName ?? gt("(detached HEAD)")) : null,
           ]
->>>>>>> upstream
             .filter(Boolean)
             .join(" · ")}
           onCancel={() => navigation.goBack()}

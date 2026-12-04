@@ -352,11 +352,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
           "--skip-git-repo-check",
           "-s",
           "read-only",
-<<<<<<< tempo
-          // An inherited on-request policy plus auto_review can approve escaping the sandbox.
-=======
           // Otherwise a user's approval policy lets it request escalation out of read-only.
->>>>>>> upstream
           "--config",
           'approval_policy="never"',
           "--model",

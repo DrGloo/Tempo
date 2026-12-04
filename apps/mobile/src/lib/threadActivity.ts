@@ -772,19 +772,9 @@ function itemPreview(item: OrchestrationV2TurnItem, resolve: MessageResolver): s
       return item.files.length === 1 && count === 1
         ? (item.files[0]?.path ?? null)
         : resolve(
-<<<<<<< tempo
             msg("{count, plural, one {{count} changed file} other {{count} changed files}}", {
-              count: item.files.length,
+              count,
             }),
-=======
-            msg`${plural(
-              { count },
-              {
-                one: part`${{ count }} changed file`,
-                other: part`${{ count }} changed files`,
-              },
-            )}`,
->>>>>>> upstream
           );
     }
     case "run_interrupt_request":

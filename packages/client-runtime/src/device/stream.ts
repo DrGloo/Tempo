@@ -15,7 +15,6 @@ import { usKey, usKeyStrokes } from "./iosKeyboard.ts";
 import { isAltGraphText } from "@drgloo/shared/keybindingMatching";
 import type { DevicePlatform } from "@drgloo/contracts";
 import { mFallback, msg } from "gt-i18n";
-import type { M } from "gt-i18n";
 
 export type DeviceStreamStatus = "connecting" | "streaming" | "error";
 
@@ -82,7 +81,8 @@ type WebRtcSettings = typeof webRtcSettingsSchema.Type;
 const decodeLeaseEnd = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Struct({ reason: Schema.String })),
 );
-const leaseEnded = (reason: string, resolve: MessageResolver) => resolve(msg`Device lease ended: ${{ reason }}`);
+const leaseEnded = (reason: string, resolve: MessageResolver) =>
+  resolve(msg`Device lease ended: ${{ reason }}`);
 const decodeTransportLocked = Schema.decodeUnknownOption(
   Schema.Struct({
     error: Schema.Literal("stream_transport_locked"),

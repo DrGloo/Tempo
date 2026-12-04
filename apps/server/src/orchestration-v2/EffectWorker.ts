@@ -911,17 +911,6 @@ type ClaimFilter = Omit<Parameters<EffectOutbox.EffectOutboxV2Shape["claimNext"]
 
 export interface OrchestrationEffectWorkerV2Shape {
   readonly awaitWork: Effect.Effect<void>;
-<<<<<<< tempo
-  readonly runOnce: (input?: {
-    readonly maxRunningTitleGenerations?: number;
-    readonly maxActiveRestartContinuations?: number;
-  }) => Effect.Effect<boolean, OrchestrationEffectWorkerError>;
-  readonly runRecoveryOnce: Effect.Effect<boolean, OrchestrationEffectWorkerError>;
-  readonly nextClaimableAt: (input?: {
-    readonly maxRunningTitleGenerations?: number;
-    readonly maxActiveRestartContinuations?: number;
-  }) => Effect.Effect<Option.Option<DateTime.Utc>, OrchestrationEffectWorkerError>;
-=======
   /** Wakes on any notification without taking one from the shared workers. */
   readonly awaitAnyWork: Effect.Effect<void>;
   readonly runOnce: (input?: ClaimFilter) => Effect.Effect<boolean, OrchestrationEffectWorkerError>;
@@ -929,7 +918,6 @@ export interface OrchestrationEffectWorkerV2Shape {
   readonly nextClaimableAt: (
     input?: ClaimFilter,
   ) => Effect.Effect<Option.Option<DateTime.Utc>, OrchestrationEffectWorkerError>;
->>>>>>> upstream
   readonly drain: (maxEffects?: number) => Effect.Effect<number, OrchestrationEffectWorkerError>;
 }
 

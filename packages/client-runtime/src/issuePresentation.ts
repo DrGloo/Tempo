@@ -1,6 +1,5 @@
 import type { IssueDetail, IssueEvent } from "@drgloo/contracts";
 import { mFallback, msg } from "gt-i18n";
-import type { M } from "gt-i18n";
 import type { MessageResolver } from "./errors/translatable.ts";
 
 /** "completed" → "Completed"; a reason the tracker spells with a dash reads as words. */
@@ -9,7 +8,10 @@ function issueCloseReasonLabel(reason: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-export function issueEventSentence(event: IssueEvent, resolve: MessageResolver = mFallback): string {
+export function issueEventSentence(
+  event: IssueEvent,
+  resolve: MessageResolver = mFallback,
+): string {
   switch (event.kind) {
     case "closed":
       return event.detail
@@ -54,7 +56,11 @@ export function issueEventSentence(event: IssueEvent, resolve: MessageResolver =
  * What the viewer may do to an issue here: the client's write scope, the issue being inside a
  * project's scope, what the tracker can do at all, and what it grants this account.
  */
-export function issueWriteAccess(detail: IssueDetail, canWrite: boolean, resolve: MessageResolver = mFallback) {
+export function issueWriteAccess(
+  detail: IssueDetail,
+  canWrite: boolean,
+  resolve: MessageResolver = mFallback,
+) {
   const blocked = !canWrite
     ? resolve(msg("Writing to this tracker needs the source-control write scope."))
     : !detail.writable

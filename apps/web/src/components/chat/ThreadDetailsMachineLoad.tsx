@@ -5,14 +5,9 @@ import {
   type HostResourcesSnapshot,
   worstHostPressureLevel,
 } from "@drgloo/contracts";
-<<<<<<< tempo
-import { useGT } from "gt-react";
-import { useState } from "react";
-=======
 import { AsyncResult, Atom } from "effect/reactivity";
-import { useGT, plural, part } from "gt-react";
+import { useGT } from "gt-react";
 import { use, useState, useSyncExternalStore } from "react";
->>>>>>> upstream
 
 import { formatBytes } from "../../lib/formatBytes";
 import { useServerConfigs } from "../../state/entities";

@@ -7594,45 +7594,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         providerThreadId: providerThread.id,
         providerInstanceId: targetRun.providerInstanceId,
       });
-<<<<<<< tempo
       // Some providers read a steer only after the running tool returns, and request_secret
       // returns only once its card closes, so a sender's steer closes it.
       if (steerCarriesSelection) {
         yield* cancelPendingSecretRequests(input.events, input.command, targetRun, now);
-=======
-      // Some providers read a steer only after the running tool returns, and
-      // request_secret returns only once its card closes, so the steer closes it.
-      if (steerCarriesSelection) {
-        const { turnItems } = yield* projectionStore
-          .getThreadRecords(input.command.threadId, ["turnItems"], {
-            turnItemTypes: ["secret_request"],
-            turnItemRunIds: [targetRun.id],
-          })
-          .pipe(
-            Effect.mapError(
-              (cause) =>
-                new OrchestratorProjectionError({ threadId: input.command.threadId, cause }),
-            ),
-          );
-        for (const item of turnItems) {
-          if (item.type !== "secret_request" || item.secretStatus !== "pending") continue;
-          yield* emitEvent({
-            type: "turn-item.updated",
-            threadId: input.command.threadId,
-            runId: targetRun.id,
-            ...(item.nodeId === null ? {} : { nodeId: item.nodeId }),
-            providerInstanceId: targetRun.providerInstanceId,
-            occurredAt: now,
-            payload: {
-              ...item,
-              status: "cancelled",
-              secretStatus: "cancelled",
-              completedAt: now,
-              updatedAt: now,
-            },
-          });
-        }
->>>>>>> upstream
       }
       yield* Ref.update(input.effects, (existing) => [
         ...existing,
@@ -12156,10 +12121,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         } as OrchestrationV2TurnItem,
       });
     }
-<<<<<<< tempo
     // The parent run snapshot is stale by commit time; only its delegated completion is written.
-=======
->>>>>>> upstream
     return plan.parentRun?.id;
   });
 
@@ -17257,18 +17219,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const childTransfers = yield* projectionStore.getThreadRecords(childThreadId, [
         "contextTransfers",
       ]);
-<<<<<<< tempo
-      const existingResultTransfer = childTransfers.contextTransfers.find(
-        (transfer) =>
-          transfer.type === "subagent_result" &&
-          transfer.sourceThreadId === childThreadId &&
-          transfer.targetThreadId === parentThreadId &&
-          (transfer.sourcePoint.runId === childRun.id ||
-            (options.task.id === forkedFrom.nodeId && transfer.sourcePoint.runId === undefined)),
-      );
-      if (existingResultTransfer !== undefined) {
-        return;
-      }
+      // Follow-ups whose results share one wake run each get a transfer from it, so a transfer
+      // from this run means this task settled only once the task holds its result.
+      const settled =
+        task.result !== null &&
+        childTransfers.contextTransfers.some(
+          (transfer) =>
+            transfer.type === "subagent_result" &&
+            transfer.sourceThreadId === childThreadId &&
+            transfer.targetThreadId === parentThreadId &&
+            (transfer.sourcePoint.runId === childRun.id ||
+              (options.task.id === forkedFrom.nodeId && transfer.sourcePoint.runId === undefined)),
+        );
+      if (settled) return;
+
       const parentTurnItem = parentTask.turnItems.find(
         (candidate) => candidate.type === "subagent" && candidate.subagentId === task.id,
       );
@@ -17299,21 +17263,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             })
           : undefined;
       if (reroute?.rerouted === true) return;
-=======
-      // Follow-ups whose results share one wake run each get a transfer from it, so a transfer
-      // from this run means this task settled only once the task holds its result.
-      const settled =
-        task.result !== null &&
-        childTransfers.contextTransfers.some(
-          (transfer) =>
-            transfer.type === "subagent_result" &&
-            transfer.sourceThreadId === childThreadId &&
-            transfer.targetThreadId === parentThreadId &&
-            (transfer.sourcePoint.runId === childRun.id ||
-              (options.task.id === forkedFrom.nodeId && transfer.sourcePoint.runId === undefined)),
-        );
-      if (settled) return;
->>>>>>> upstream
 
       const now = yield* DateTime.now;
       const runResult = subagentResultForRun(childProjection, { ...childRun, status: outcome });
@@ -17329,11 +17278,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         task,
       );
       const parentNode = parentTask.nodes.find((candidate) => candidate.id === task.id);
-<<<<<<< tempo
-=======
-      const parentTurnItem = parentTask.turnItems.find(
-        (candidate) => candidate.type === "subagent" && candidate.subagentId === task.id,
-      );
       // Steers join the task's run, so its runs started on their own only if every message is a notification.
       const followup = !cancelled && task.id !== forkedFrom.nodeId && taskRuns.length > 0;
       const taskMessages = followup
@@ -17370,7 +17314,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             candidate.result === result.text &&
             candidate.completionDelivery?.state !== "disposed",
         );
->>>>>>> upstream
       const updatedTask: OrchestrationV2Subagent = {
         ...task,
         providerThreadId: childRun.providerThreadId,
@@ -19019,14 +18962,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         yield* threadDispatch
           .withLock(
             threadId,
-<<<<<<< tempo
-            (run.status === "completed" ? releaseUnattendedHolds(threadId, run) : Effect.void).pipe(
-=======
             detachSessionsBehindRuntimeMode(threadId).pipe(
               Effect.andThen(
-                run.status === "completed" ? releaseUnattendedHolds(threadId, run.id) : Effect.void,
+                run.status === "completed" ? releaseUnattendedHolds(threadId, run) : Effect.void,
               ),
->>>>>>> upstream
               Effect.andThen(
                 requeueUnreadSteers(threadId, [run.id]).pipe(
                   Effect.catchCause((cause) =>

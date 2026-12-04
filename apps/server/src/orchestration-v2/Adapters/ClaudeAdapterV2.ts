@@ -6676,14 +6676,11 @@ export interface ClaudeAdapterV2Options {
   readonly queryRunner: ClaudeAgentSdkQueryRunnerShape;
   readonly scopedLimitNames?: Ref.Ref<ClaudeScopedLimitNames>;
   readonly onUsageLimits?: ManagedServerProvider["applyUsageLimits"];
-<<<<<<< tempo
   readonly onAuthenticationFailed?: (message: string) => Effect.Effect<void>;
-=======
   readonly onModelAuthentication?: (
     state: "rejected" | "accepted",
     cwd: string | null,
   ) => Effect.Effect<void>;
->>>>>>> upstream
   /**
    * Called with the requested cwd on a process's first init message, after its synchronous
    * SessionStart hooks have run, so cwd-keyed workspace scans can be refreshed.
@@ -14356,7 +14353,6 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           yield* handleRoutedSdkMessage(input);
         });
 
-<<<<<<< tempo
         // A background subagent keeps running, and asking, after the root result clears activeTurn.
         // Its request goes to the turn that launched it: only that run is sure to still ingest.
         const settledTurnForBackgroundSubagentRequest = Effect.fnUntraced(function* (
@@ -14375,17 +14371,6 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             return null;
           const launching = settledTurnsLaunchingSubagents.get(subagent.providerTurnId);
           return launching?.nativeThreadId === live.nativeThreadId ? launching : null;
-=======
-        // A background subagent keeps running after its root turn settles; its requests belong to that turn.
-        const settledTurnForSubagentPermission = Effect.fnUntraced(function* (
-          agentId: string | undefined,
-        ) {
-          const liveQuery = yield* Ref.get(queryContext);
-          if (agentId === undefined || liveQuery === null) return null;
-          const subagent = (yield* Ref.get(sessionSubagentsByTaskId)).get(agentId);
-          if (subagent?.task.status !== "running") return null;
-          return settledTurnByNativeThread.get(liveQuery.nativeThreadId) ?? null;
->>>>>>> upstream
         });
 
         const canUseToolEffect = Effect.fn("ClaudeAdapterV2.canUseTool")(function* (
@@ -14394,21 +14379,6 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           callbackOptions: Parameters<CanUseTool>[2],
           options?: { readonly startToolCall?: boolean },
         ) {
-<<<<<<< tempo
-<<<<<<< tempo
-          const settledContext =
-            (yield* Ref.get(activeTurn)) === null
-              ? yield* settledTurnForBackgroundSubagentRequest(callbackOptions)
-              : null;
-          // A turn that started during the lookup wins over the settled one.
-          const activeContext = yield* Ref.get(activeTurn);
-          const context = activeContext ?? settledContext;
-=======
-          const context =
-            (yield* Ref.get(activeTurn)) ??
-            (yield* settledTurnForSubagentPermission(callbackOptions.agentID));
->>>>>>> upstream
-=======
           // A card's call belongs to no turn; Tempo's own prompt, shown before the call, is the user's answer.
           if (callbackOptions.toolUseID.startsWith(CLAUDE_MCP_CALL_TOOL_USE_ID_PREFIX)) {
             if (promptedMcpAppCalls.has(toolName)) {
@@ -14424,8 +14394,13 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               toolUseID: callbackOptions.toolUseID,
             } satisfies PermissionResult;
           }
-          const context = yield* Ref.get(activeTurn);
->>>>>>> upstream
+          const settledContext =
+            (yield* Ref.get(activeTurn)) === null
+              ? yield* settledTurnForBackgroundSubagentRequest(callbackOptions)
+              : null;
+          // A turn that started during the lookup wins over the settled one.
+          const activeContext = yield* Ref.get(activeTurn);
+          const context = activeContext ?? settledContext;
           if (context === null) {
             return {
               behavior: "deny",
@@ -15883,8 +15858,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                 appliedSessionTitles.set(nativeThreadId, recordedTitle);
               }
             }
-<<<<<<< tempo
-            const [skills, queryPolicy] = yield* Effect.all(
+            const [_skills, queryPolicy] = yield* Effect.all(
               [
                 promptUuid === null || isSentByAnotherAgent(turnInput.message)
                   ? Effect.undefined
@@ -15893,9 +15867,6 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               ],
               { concurrency: "unbounded" },
             );
-=======
-            const queryPolicy = yield* queryPolicyForTurn(turnInput);
->>>>>>> upstream
             const pdfReservation = yield* reserveClaudePdfBudget(
               pdfBudgets.get(nativeThreadId)!,
               Effect.suspend(() => persistAttachmentBudget(nativeThreadId)),
@@ -16567,13 +16538,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               attachmentsDir,
               fileSystem,
               pdfReservation,
-<<<<<<< tempo
               ...(isSentByAnotherAgent(turnInput.message)
                 ? {}
-                : { skills: yield* userInvocableSkills(currentTurn.input.runtimePolicy.cwd) }),
-=======
-              skills: userInvocableSkills(currentTurn.input.runtimePolicy.cwd),
->>>>>>> upstream
+                : { skills: userInvocableSkills(currentTurn.input.runtimePolicy.cwd) }),
             }).pipe(
               Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
               Effect.provideService(Path.Path, path),
@@ -17557,11 +17524,8 @@ export const createClaudeAdapterV2 = Effect.fn("ClaudeAdapterV2Driver.create")(
       ClaudeAdapterV2Options,
       | "scopedLimitNames"
       | "onUsageLimits"
-<<<<<<< tempo
       | "onAuthenticationFailed"
-=======
       | "onModelAuthentication"
->>>>>>> upstream
       | "onSessionInit"
       | "modelCatalog"
       | "routeModelCatalog"

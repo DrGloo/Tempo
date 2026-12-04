@@ -81,15 +81,11 @@ import {
   materializePiTempoMcpExtension,
   resolvePiLaunchArgs,
 } from "./mcpInjection.ts";
-<<<<<<< tempo
-import { PI_FILE_CHANGE_TOOLS, PI_TEMPO_SERVICE_TIER_COMMAND } from "./mcpExtensionSource.ts";
-=======
 import {
   PI_FILE_CHANGE_TOOLS,
-  PI_T3_ADMIT_COMMAND,
-  PI_T3_SERVICE_TIER_COMMAND,
+  PI_TEMPO_ADMIT_COMMAND,
+  PI_TEMPO_SERVICE_TIER_COMMAND,
 } from "./mcpExtensionSource.ts";
->>>>>>> upstream
 import { PI_STANDARD_SERVICE_TIER } from "./modelCapabilities.ts";
 
 export const PI_PROVIDER = ProviderDriverKind.make("pi");
@@ -3707,7 +3703,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
                 activeTurn.adoptedWake = wake !== null && !continuation;
                 // Selection is applied and this turn owns the thread, so held resume work may run.
                 if (resumeAdmissionPending && !continuation) {
-                  yield* request({ type: "prompt", message: `/${PI_T3_ADMIT_COMMAND}` });
+                  yield* request({ type: "prompt", message: `/${PI_TEMPO_ADMIT_COMMAND}` });
                   resumeAdmissionPending = false;
                 }
                 if (compactCommand !== null) {

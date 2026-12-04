@@ -1,5 +1,4 @@
 import { mFallback } from "gt-i18n";
-import type { M } from "gt-i18n";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -53,7 +52,7 @@ describe("third-party license manifests", () => {
     const resolve = ((message: string) => {
       const english = mFallback(message);
       return german[english] ?? english;
-    }) as M;
+    }) as import("gt-i18n/internal/string").MFunctionType;
 
     expect(formatLicenseBundles(ENTRIES[1]!.bundles, resolve)).toBe("Ressourcen, Mobil");
     expect(filterThirdPartyLicenseEntries(ENTRIES, "ressourcen", resolve)).toEqual([ENTRIES[1]]);

@@ -16,7 +16,6 @@ import {
   turnItemOutputText,
 } from "@drgloo/client-runtime/work-log/item-detail";
 import { formatDiffCount } from "@drgloo/client-runtime/diff-count";
-import { isJavaScriptReplTool } from "@drgloo/shared/toolActivity";
 import { ExternalLinkIcon } from "lucide-react";
 import { memo, type ReactNode, Suspense, use } from "react";
 
@@ -185,7 +184,7 @@ export function TurnItemDetailStatus(props: {
   if (props.unavailable) {
     return (
       <div className="text-muted-foreground text-xs italic">
-        {gt`Output is no longer available.`}
+        {gt("Output is no longer available.")}
       </div>
     );
   }

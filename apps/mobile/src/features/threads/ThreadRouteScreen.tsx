@@ -654,30 +654,19 @@ function ThreadRouteContent(
   );
   const selectedThreadDetailState = props.selectedThreadDetailState;
   const selectedThreadDetail = Option.getOrNull(selectedThreadDetailState.data);
-<<<<<<< tempo
   const { selectedThreadCwd } = useSelectedThreadWorktree();
-  const startSideChat = useStartSideChat();
-  const composer = useThreadComposerState({ startSideChat });
-  const gitState = useSelectedThreadGitState();
-=======
-  const { selectedThreadCwd, selectedThreadWorktreePath } = useSelectedThreadWorktree();
   const selectedThreadKey =
     selectedThread === null
       ? null
       : scopedThreadKey(selectedThread.environmentId, selectedThread.id);
   const feedLanded = useThreadFeedLanded(selectedThreadKey);
   const startSideChat = useStartSideChat();
-  const missingWorkspace = useMissingWorkspace(selectedThread);
-  const composer = useThreadComposerState({
-    startSideChat,
-    workspaceMissing: missingWorkspace !== null,
-  });
+  const composer = useThreadComposerState({ startSideChat });
   const gitActionState = useVcsActionState({
     environmentId: feedLanded ? (selectedThread?.environmentId ?? null) : null,
     cwd: feedLanded ? selectedThreadCwd : null,
   });
   const gitOperationLabel = vcsActionLabelText(gitActionState, m);
->>>>>>> upstream
   const gitActions = useSelectedThreadGitActions();
   const requests = useSelectedThreadRequests();
   useThreadStatusAnnouncements({
@@ -1347,27 +1336,6 @@ function ThreadRouteContent(
     selectedThread === null ? "" : scopedThreadKey(selectedThread.environmentId, selectedThread.id),
     connectionStatusLabel !== null ? connectionStatusLabel : threadSyncLabel,
   );
-  const requiresWorktreePath =
-    selectedThreadDetail === null ||
-    selectedThreadCreation?.message.creation?.workspaceMode === "worktree" ||
-    selectedThreadDetail.runs.findLast((run) => run.workspacePreparation !== undefined)
-      ?.workspacePreparation?.type === "worktree";
-  const threadTitle = selectedThread?.title ?? "";
-  const resolvedHeaderSubtitle = threadStatusLabel ?? headerSubtitle;
-  const hasReturnToThread = props.onReturnToThread !== undefined;
-  const hasInspectorPresentation = props.inspectorPresentation !== undefined;
-  const threadHeaderElement = hasInspectorPresentation ? null : (
-    <ThreadHeader
-      title={threadTitle}
-      subtitle={resolvedHeaderSubtitle}
-      gitControls={threadGitControlProps}
-      hasThreadCwd={hasThreadCwd}
-      cwd={requiresWorktreePath ? selectedThreadWorktreePath : selectedThreadCwd}
-      inspectorMode={inspectorMode}
-      onOpenFilesInspector={stableHeaderCallbacks.onOpenFilesInspector}
-      onReturnToThread={hasReturnToThread ? stableHeaderCallbacks.onReturnToThread : undefined}
-    />
-  );
   const inspectorHeader = props.inspectorPresentation ? (
     <ThreadInspectorHeader
       title={selectedThread?.title ?? gt("Thread")}
@@ -1529,108 +1497,7 @@ function ThreadRouteContent(
           content={inspectorContent}
         />
       ) : null}
-<<<<<<< tempo
-
       {renderThreadRouteBody()}
-=======
-      <GitActionProgressOverlay
-        progress={gitActionProgress}
-        onDismiss={() => dismissGitActionResult(gitActionThreadRef)}
-        onOpenPullRequest={openPullRequest}
-      />
-      <ThreadScreenBinding
-        header={threadHeaderElement}
-        canOperateThread={canOperateThread}
-        selectedThread={selectedThreadWithDraftSettings ?? selectedThread}
-        selectedThreadDetailRef={selectedThreadDetailRef}
-        contentPresentation={contentPresentation}
-        screenTone={connectionTone(
-          routeConnectionState,
-          routeEnvironmentRuntime?.connectionAwaitingApproval === true,
-          m,
-        )}
-        connectionError={routeConnectionError}
-        environmentLabel={selectedEnvironmentConnection?.environmentLabel ?? null}
-        feedbackSubmissions={composer.feedbackSubmissions}
-        onDismissFeedback={composer.dismissFeedback}
-        selectedThreadFeed={composer.selectedThreadFeed}
-        pendingHandoff={composer.pendingHandoff}
-        activityRun={composer.selectedThreadActivityRun}
-        activeWorkStartedAt={
-          creationState?.kind === "preparing" ||
-          (worktreeSetup !== null && setupTurnStartedAt === null)
-            ? null
-            : composer.activeWorkStartedAt
-        }
-        isCompacting={composer.isCompacting}
-        compactBeforeSend={composer.compactBeforeSend}
-        runlessWorkActive={composer.runlessWorkActive}
-        extensionStatuses={composer.extensionStatuses}
-        providerSubagentStatus={composer.providerSubagentStatus}
-        creationState={creationState}
-        worktreeSetup={
-          worktreeSetup
-            ? {
-                snapshot: worktreeSetup,
-                turnStarted: setupTurnStartedAt !== null,
-                onCancel: () => void handleCancelWorktreeSetup(),
-                onWorkLocally: setupMessage && selectedThreadProject ? handleWorkLocally : null,
-              }
-            : null
-        }
-        activePendingApproval={requests.activePendingApproval}
-        activePendingApprovals={requests.activePendingApprovals}
-        respondingApprovalId={requests.respondingApprovalId}
-        activePendingUserInput={requests.activePendingUserInput}
-        activePendingUserInputDrafts={requests.activePendingUserInputDrafts}
-        activePendingUserInputAnswers={requests.activePendingUserInputAnswers}
-        respondingUserInputId={requests.respondingUserInputId}
-        connectionStateLabel={routeConnectionState}
-        historyControls={historyControls}
-        activeThreadBusy={composer.activeThreadBusy}
-        canStopThread={stopTarget !== null}
-        queuedRunEdit={composer.queuedRunEdit}
-        composerDraftKey={composer.composerDraftKey}
-        followUpBehavior={composer.followUpBehavior}
-        canSteerActiveTurn={composer.canSteerActiveTurn}
-        isSavingQueuedEdit={composer.isSavingQueuedEdit}
-        onCancelQueuedRunEdit={composer.cancelQueuedRunEdit}
-        onRemoveQueuedEditAttachment={composer.onRemoveQueuedEditAttachment}
-        environmentId={selectedThread.environmentId}
-        projectWorkspaceRoot={selectedThreadProject?.workspaceRoot ?? null}
-        threadCwd={selectedThreadCwd}
-        selectedThreadQueueCount={composer.selectedThreadQueueCount}
-        queuedMessages={
-          selectedThreadCreation && selectedThreadCreation.outcome?.kind !== "delivered"
-            ? [selectedThreadCreation.message, ...composer.selectedThreadQueuedMessages]
-            : composer.selectedThreadQueuedMessages
-        }
-        dispatchingMessageId={composer.dispatchingQueuedMessageId}
-        layoutVariant={layout.variant}
-        usesAutomaticContentInsets={usesNativeHeaderGlass}
-        onOpenConnectionEditor={handleOpenConnectionEditor}
-        onChangeDraftMessage={composer.onChangeDraftMessage}
-        onPickDraftMedia={composer.onPickDraftMedia}
-        onPickDraftFiles={composer.onPickDraftFiles}
-        onNativePasteImages={composer.onNativePasteImages}
-        onNativePasteText={composer.onNativePasteText}
-        onRemoveDraftImage={composer.onRemoveDraftImage}
-        serverConfig={serverConfig}
-        onStopThread={handleRequestStopThread}
-        missingWorkspace={missingWorkspace}
-        onResumeQueue={composer.canResume && missingWorkspace === null ? handleResumeQueue : null}
-        onSendMessage={composer.onSendMessage}
-        offersSideChat={composer.sideChatUnavailableReason === null}
-        onSendCommand={composer.onSendCommand}
-        onReconnectEnvironment={handleReconnectEnvironment}
-        canSwitchThreadProvider={composer.canSwitchThreadProvider}
-        onRespondToApproval={requests.onRespondToApproval}
-        onSelectUserInputOption={requests.onSelectUserInputOption}
-        onChangeUserInputCustomAnswer={requests.onChangeUserInputCustomAnswer}
-        onSubmitUserInput={requests.onSubmitUserInput}
-        onDismissUserInput={requests.onDismissUserInput}
-      />
->>>>>>> upstream
     </>
   );
 }

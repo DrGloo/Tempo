@@ -451,11 +451,7 @@ export function useThreadActions() {
     if (result._tag === "Failure") {
       return result;
     }
-<<<<<<< tempo
     // Archive and delete arrive as shell removals, which refetch the archive; unarchive does not.
-=======
-    // Unarchiving is no removal from the shell, so nothing else refreshes an open archive.
->>>>>>> upstream
     refreshArchivedThreadsForEnvironment(target.environmentId);
     if (opts.navigate) {
       return settlePromise(() =>
@@ -502,10 +498,7 @@ export function useThreadActions() {
     if (wokeAt !== null) {
       markThreadVisited(scopedThreadKey(threadRef), wokeAt);
     }
-<<<<<<< tempo
-=======
     // The shell reports the archived thread as a removal, which refreshes an open archive.
->>>>>>> upstream
     opts.onArchived?.();
     showThreadUndoNotice({
       action: "Archived",
@@ -853,6 +846,7 @@ export function useThreadActions() {
       input: { cwd: worktreePath, localOnly: true },
     });
     if (statusResult._tag !== "Success") return { kind: "unreadable" };
+    if ("omitted" in statusResult.value) return { kind: "unreadable" };
     // Clean, or a task folder's root, which is not a repository itself.
     if (!statusResult.value.hasWorkingTreeChanges) return { kind: "unlisted" };
     return {
