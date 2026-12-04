@@ -44,6 +44,30 @@ it.effect.each(["tempo", "Tempo (Alpha)"])(
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
+it.effect("gives each development Tempo home its own Electron profile", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const directory = yield* fs.makeTempDirectoryScoped({ prefix: "tempo-dev-profile-" });
+    const resolveForHome = (stateDir: string) => {
+      const environment = {
+        appDataDirectory: path.join(directory, "appData"),
+        isDevelopment: true,
+        platform: "linux" as const,
+        stateDir,
+      };
+      return resolveUserDataPath(environment);
+    };
+    const worktreeA = yield* resolveForHome(
+      path.join(directory, "worktree-a", ".tempo", "userdata"),
+    );
+    const worktreeB = yield* resolveForHome(
+      path.join(directory, "worktree-b", ".tempo", "userdata"),
+    );
+    assert.notEqual(worktreeA, worktreeB);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
 const gpuCacheDirectories = [
   "GPUCache",
   "GrShaderCache",

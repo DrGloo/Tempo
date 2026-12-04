@@ -13,9 +13,19 @@ import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { Command, Flag } from "effect/cli";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
+
+export class FfmpegExitError extends Schema.TaggedError<FfmpegExitError>()("FfmpegExitError", {
+  exitCode: Schema.Number,
+  detail: Schema.String,
+}) {
+  override get message(): string {
+    return `ffmpeg exited with ${this.exitCode}: ${this.detail}`;
+  }
+}
 
 export type LoopCandidate = {
   readonly id: string;
@@ -98,9 +108,10 @@ const runFfmpeg = Effect.fn("generateThemeBackgroundLoops.ffmpeg")(function* (
         { concurrency: "unbounded" },
       );
       if (code !== 0) {
-        return yield* Effect.fail(
-          new Error(`ffmpeg exited with ${code}: ${stderr.trim() || args.join(" ")}`),
-        );
+        return yield* new FfmpegExitError({
+          exitCode: code,
+          detail: stderr.trim() || args.join(" "),
+        });
       }
     }),
   );

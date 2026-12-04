@@ -1,7 +1,7 @@
 import type { ProviderOptionChoice, ProviderOptionDescriptor } from "@drgloo/contracts";
 import type * as EffectAcpSchema from "effect-acp/compat";
 
-import type { AcpSessionModeState } from "./runtimeModel.ts";
+import { type AcpSessionModeState, findModelConfigOption } from "./runtimeModel.ts";
 
 export const ACP_SESSION_MODE_OPTION_ID = "_tempo/session-mode";
 
@@ -19,8 +19,15 @@ const boundedText = (value: string | null | undefined, maximumLength: number): s
 const boundedOpaqueValue = (value: string, maximumLength: number): string | undefined =>
   value.length > 0 && value === value.trim() && value.length <= maximumLength ? value : undefined;
 
-const choiceId = (value: string): string | undefined =>
-  value === "" ? ACP_EMPTY_OPTION_VALUE : boundedOpaqueValue(value, MAX_TEXT_LENGTH);
+// Longer than MAX_TEXT_LENGTH, so no advertised value is ever offered under this ID.
+export const ACP_LITERAL_EMPTY_OPTION_VALUE = `${ACP_EMPTY_OPTION_VALUE}/`.padEnd(257, "_");
+/** The Tempo choice ID for an ACP select value, or undefined when Tempo cannot offer it. */
+export const acpChoiceId = (value: string): string | undefined =>
+  value === ""
+    ? ACP_EMPTY_OPTION_VALUE
+    : value === ACP_EMPTY_OPTION_VALUE
+      ? ACP_LITERAL_EMPTY_OPTION_VALUE
+      : boundedOpaqueValue(value, MAX_TEXT_LENGTH);
 
 /** Mistral Vibe 3.1 sends its reasoning level under `thinking`, a category ACP reserves but never defined. */
 export const isAcpThoughtLevelOption = (option: EffectAcpSchema.SessionConfigOption): boolean =>
@@ -43,13 +50,13 @@ function selectChoices(
   const seen = new Set<string>();
   const choices: Array<ProviderOptionChoice> = [];
   for (const candidate of candidates) {
-    const id = choiceId(candidate.value);
+    const id = acpChoiceId(candidate.value);
     if (id === undefined || seen.has(id)) continue;
     seen.add(id);
     const description = boundedText(candidate.description, MAX_DESCRIPTION_LENGTH);
     choices.push({
       id,
-      label: boundedText(candidate.name, MAX_TEXT_LENGTH) || id,
+      label: boundedText(candidate.name, MAX_TEXT_LENGTH) || candidate.value || id,
       ...(description ? { description } : {}),
     });
     if (choices.length === MAX_OPTION_CHOICES) break;
@@ -65,10 +72,11 @@ export function acpProviderOptionDescriptors(input: {
   const seen = new Set<string>();
   const mirroredModeChoiceSets: Array<ReadonlySet<string>> = [];
   let hasModeCategory = false;
+  const primaryModelOption = findModelConfigOption(input.configOptions);
 
   for (const option of input.configOptions ?? []) {
-    // Model and collaboration_mode choices use Tempo model and interaction controls.
-    if (option.category === "model" || option.category === "collaboration_mode") {
+    // The primary model and collaboration_mode choices use Tempo model and interaction controls.
+    if (option === primaryModelOption || option.category === "collaboration_mode") {
       continue;
     }
     const id = boundedOpaqueValue(option.id, MAX_TEXT_LENGTH);
@@ -86,6 +94,7 @@ export function acpProviderOptionDescriptors(input: {
         ...base,
         type: "boolean",
         currentValue: option.currentValue,
+        ...(option.category === "mode" ? { role: "mode" as const } : {}),
       });
       if (descriptors.length === MAX_OPTION_DESCRIPTORS) return descriptors;
       continue;
@@ -100,7 +109,7 @@ export function acpProviderOptionDescriptors(input: {
     if (isThoughtLevel) {
       mirroredModeChoiceSets.push(new Set(choices.map((choice) => choice.id)));
     }
-    const currentValue = choiceId(option.currentValue);
+    const currentValue = acpChoiceId(option.currentValue);
     descriptors.push({
       ...base,
       type: "select",
@@ -108,7 +117,11 @@ export function acpProviderOptionDescriptors(input: {
       ...(currentValue && choices.some((choice) => choice.id === currentValue)
         ? { currentValue }
         : {}),
-      ...(isThoughtLevel ? { role: "reasoning" as const } : {}),
+      ...(isThoughtLevel
+        ? { role: "reasoning" as const }
+        : option.category === "mode"
+          ? { role: "mode" as const }
+          : {}),
     });
     if (descriptors.length === MAX_OPTION_DESCRIPTORS) return descriptors;
   }
@@ -122,7 +135,7 @@ export function acpProviderOptionDescriptors(input: {
         description: mode.description,
       })),
     );
-    const currentValue = choiceId(modeState.currentModeId);
+    const currentValue = acpChoiceId(modeState.currentModeId);
     // Some agents duplicate modes in config options; show each control once.
     const duplicatesKnownModeDescriptor = mirroredModeChoiceSets.some(
       (choiceIds) =>
@@ -142,6 +155,7 @@ export function acpProviderOptionDescriptors(input: {
         ...(currentValue && choices.some((choice) => choice.id === currentValue)
           ? { currentValue }
           : {}),
+        role: "mode",
       });
     }
   }

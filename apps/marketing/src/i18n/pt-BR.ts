@@ -6,6 +6,7 @@ export const ptBR: Messages = {
     defaultDescription: "Tempo. O painel de controle local para agentes de programação.",
     socialImageAlt: "O logotipo e o nome do Tempo em fundo preto.",
     homeLabel: "Página inicial do Tempo",
+    docs: "Docs",
     download: "Baixar",
     language: "Idioma",
     mitLicensed: "Licença MIT",
@@ -17,14 +18,14 @@ export const ptBR: Messages = {
     description: "Tempo. O painel de controle local para agentes de programação.",
     heroTitle: ["O painel de controle", "local para", "agentes de código."],
     heroSub:
-      "Orquestre Claude Code, Codex, Antigravity, OpenCode, Cursor e Grok em um só lugar. Use a sua própria assinatura. Faça um fork do projeto inteiro.",
+      "Orquestre Claude Code, Codex, Antigravity, OpenCode, Grok Build em um só lugar. Use a sua própria assinatura. Faça um fork do projeto inteiro.",
     downloadForMac: "Baixar para macOS",
     downloadForWindows: "Baixar para Windows",
     downloadForLinux: "Baixar para Linux",
     sourceLink: "Roube nosso código (legalmente)",
     harnessTitle: "Traga sua própria assinatura",
     harnessBody:
-      "O Tempo não revende tokens. Conecte Claude Code, Codex, Antigravity, OpenCode, Cursor ou Grok com as credenciais que você já tem. Nós orquestramos, você mantém seu plano.",
+      "O Tempo não revende tokens. Conecte Claude Code, Codex, Antigravity, OpenCode ou Grok Build com as credenciais que você já tem. Nós orquestramos, você mantém seu plano.",
     googleSignIn: "Login com Google",
     harnessPoints: [
       "Sem revenda de chaves. Sem limite de cota.",

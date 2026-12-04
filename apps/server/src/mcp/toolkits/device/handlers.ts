@@ -8,11 +8,14 @@ import {
   type DeviceSummary,
   DeviceToolUnavailableError,
   LOCAL_DEVICE_HOST_ID,
+  type ThreadId,
 } from "@drgloo/contracts";
 import { splitsSurrogatePair } from "@drgloo/shared/assistantCitations";
+import { backgroundWorkHoldsCompletion } from "@drgloo/shared/orchestrationV2PendingBackgroundWork";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as DeviceService from "../../../device/DeviceService.ts";
+import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import { threadWorkspaceRoot } from "../../../project/threadWorkspaceRoot.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -42,7 +45,9 @@ export function agentDeviceQuickStart(
   const platformNotes =
     host?.kind === "simlock"
       ? [
-          "This device is leased from a Simlock pool (alpha in Tempo). The lease returns it to the pool, wiped, when it ends, so call device_close with shutdown: true when you are done. It starts with no apps installed.",
+          device.physical
+            ? "This is a real device leased from a Simlock pool (alpha in Tempo). It is not wiped when the lease ends: Simlock removes apps that were not on it when it was enrolled (on an iPhone, not App Store or TestFlight apps) and leaves all other data, including keychain items, so call device_close with shutdown: true when you are done."
+            : "This device is leased from a Simlock pool (alpha in Tempo). The lease returns it to the pool, wiped, when it ends, so call device_close with shutdown: true when you are done. It starts with no apps installed.",
           host.installDirectory
             ? `agent-device accepts install for this lease only when run from ${host.installDirectory}.`
             : "",
@@ -66,8 +71,9 @@ export function agentDeviceQuickStart(
     `  ${run("open <bundle-or-package-id> --relaunch")}  # restarts the app; Expo dev clients connect to their Metro, --metro-port <port> picks it`,
     `  ${run("open <bundle-or-package-id> <deep-link-url>")}`,
     `  ${run("snapshot -i")}  # accessibility tree with @eN refs`,
-    `  ${run("press @e3 --settle")}`,
-    `  ${run('fill @e5 "text" --settle')}`,
+    // Refs are quoted because PowerShell reads a bare @e3 as a splat and passes no argument.
+    `  ${run('press "@e3" --settle')}`,
+    `  ${run('fill "@e5" "text" --settle')}`,
     `  ${run("alert accept")}`,
     `  ${run("settings appearance dark")}  # also text-size, permission grant <name>`,
     `  ${run("screenshot /tmp/shot.png")}  # ${device.platform === "ios" ? "iOS saves 1x points; add --pixel-density <n> (3 on most iPhones) for device resolution, " : ""}or call device_screenshot to look`,
@@ -215,6 +221,52 @@ const pickDevice = Effect.fn("handlers.pickDevice")(function* (
   return candidates.find((device) => device.booted) ?? candidates[0]!;
 });
 
+/**
+ * agent-device refuses a device another session holds, and a thread keeps its session after its
+ * run ends. Releases the claims of threads that are no longer running and returns the rest, which
+ * may still be using it.
+ */
+const settleClaims = Effect.fn("handlers.settleClaims")(function* (opened: {
+  readonly threadId: ThreadId;
+  readonly hostId: DeviceHostId;
+  readonly deviceId: DeviceId;
+}) {
+  const devices = yield* DeviceService.DeviceService;
+  const threads = yield* ThreadManagementService.ThreadManagementService;
+  const holders: Array<string> = [];
+  for (const claim of yield* devices.agentClaims(opened)) {
+    let holder: string | undefined;
+    // Read once the device lifecycle lock is held, so a holder that resumed while the release
+    // queued for the lock keeps its session. An unreadable thread is treated as running.
+    const idle = threads.getThreadShell(claim.threadId).pipe(
+      Effect.option,
+      Effect.map((shell) => {
+        const thread = Option.getOrUndefined(shell);
+        holder = thread ? `'${slicePrefix(thread.title, 64)}' (${thread.id})` : claim.threadId;
+        return (
+          Option.isSome(shell) &&
+          (!thread ||
+            // Work the thread resumes after keeps the device; a dev server left running does not.
+            (thread.activeRunId === null &&
+              !backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? [])))
+        );
+      }),
+    );
+    const released = yield* devices
+      .releaseIdleClaim(claim, idle)
+      .pipe(
+        Effect.catch((cause) =>
+          Effect.logWarning("Could not release an idle thread's device claim", { cause }).pipe(
+            Effect.as(false),
+          ),
+        ),
+      );
+    // No holder means the claim had already retired before the check.
+    if (!released && holder) holders.push(holder);
+  }
+  return holders;
+});
+
 const toolError = (error: DeviceError | DeviceToolUnavailableError) => error;
 
 const handlers = {
@@ -262,6 +314,17 @@ const handlers = {
       }
       const hostId = yield* resolveHostId(state.hosts, input.hostId);
       const target = yield* pickDevice(state, { ...input, hostId });
+      if (
+        yield* devices.agentClaimedByOtherThread({
+          threadId: scope.thread.threadId,
+          hostId: target.hostId,
+          deviceId: target.id,
+        })
+      ) {
+        return yield* new DeviceToolUnavailableError({
+          reason: `Device ${target.id} is in use by an agent in another thread. Pick another device, or ask the user to close it in that thread first.`,
+        });
+      }
       // Resolve consent and agent connectivity before booting or registering a session.
       if (!(yield* devices.agentReadinessIfSupported(target.hostId))) {
         return yield* new DeviceToolUnavailableError({
@@ -290,6 +353,7 @@ const handlers = {
         hostId: session.hostId,
         deviceId: session.deviceId,
       };
+      const holders = yield* settleClaims(opened);
       const agent = yield* devices.agentTarget(opened);
       const hostKind = after.hosts.find((host) => host.id === device.hostId)?.kind;
       const targetArgs = [
@@ -298,7 +362,11 @@ const handlers = {
           : agentDeviceTargetArgs({ ...device, id: agent.agentDeviceId })),
         ...agent.args,
       ];
-      const launcher = yield* devices.agentLauncher({ ...opened, targetArgs });
+      const launcher = yield* devices.agentLauncher({
+        ...opened,
+        targetArgs,
+        openedIn: agent.installDirectory,
+      });
       if (Option.isNone(launcher)) {
         return yield* new DeviceToolUnavailableError({
           reason:
@@ -309,19 +377,28 @@ const handlers = {
       return {
         device,
         agentDevice: { command, targetArgs, session: agent.session },
-        quickStart: agentDeviceQuickStart(
-          device,
-          [],
-          command,
-          hostKind === "simlock"
-            ? {
-                kind: "simlock",
-                ...(agent.installDirectory ? { installDirectory: agent.installDirectory } : {}),
-              }
-            : hostKind === "eas"
-              ? { kind: "eas" }
-              : undefined,
-        ),
+        quickStart: [
+          ...(holders.length > 0
+            ? [
+                holders.length === 1
+                  ? `Thread ${holders[0]} also has this device open and may be driving it. If a command fails with DEVICE_IN_USE, open another device from device_list or wait for that thread.`
+                  : `Threads ${holders.join(", ")} also have this device open and may be driving it. If a command fails with DEVICE_IN_USE, open another device from device_list or wait for those threads.`,
+              ]
+            : []),
+          agentDeviceQuickStart(
+            device,
+            [],
+            command,
+            hostKind === "simlock"
+              ? {
+                  kind: "simlock",
+                  ...(agent.installDirectory ? { installDirectory: agent.installDirectory } : {}),
+                }
+              : hostKind === "eas"
+                ? { kind: "eas" }
+                : undefined,
+          ),
+        ].join("\n"),
       };
     }).pipe(Effect.mapError(toolError)),
   ),
@@ -378,7 +455,15 @@ const handlers = {
           : yield* devices
               .locateSession({ threadId: scope.thread.threadId, deviceId, hostId: inputHostId })
               .pipe(mapLocateErrors);
-      const hostId = Option.isSome(open) ? open.value.hostId : inputHostId;
+      const located =
+        Option.isNone(open) && input.shutdown && deviceId !== undefined
+          ? yield* devices.locateDevice({ deviceId, hostId: inputHostId }).pipe(mapLocateErrors)
+          : Option.none();
+      const hostId = Option.isSome(open)
+        ? open.value.hostId
+        : Option.isSome(located)
+          ? located.value.hostId
+          : inputHostId;
       yield* devices.close({
         threadId: scope.thread.threadId,
         ...(hostId === undefined ? {} : { hostId }),

@@ -107,6 +107,22 @@ describe("claudeUsageResponseToLimits", () => {
     ]);
   });
 
+  it("treats a subscription sign-in without readable limits as a failed probe, not a plan without limits", () => {
+    // Claude Max OAuth whose token lacks `user:profile`, as answered by Claude Code 2.1.316.
+    const subscriber = {
+      subscription_type: "max",
+      rate_limits_available: false,
+      rate_limits: null,
+    };
+    expect(
+      claudeUsageResponseToLimits({ checkedAt, response: subscriber }).limits.unavailable?.reason,
+    ).toBe("probeFailed");
+    const apiKey = { ...subscriber, subscription_type: null };
+    expect(
+      claudeUsageResponseToLimits({ checkedAt, response: apiKey }).limits.unavailable?.reason,
+    ).toBe("unsupported");
+  });
+
   const enterpriseResponse = {
     rate_limits_available: true,
     rate_limits: {
@@ -316,5 +332,80 @@ describe("claudeRateLimitEventToUpdate", () => {
         response: { rate_limits_available: false, rate_limits: null },
       }).limits.unavailable?.reason,
     ).toBe("unsupported");
+  });
+
+  it("maps every window in the unifiedWindows the CLI streams below the warning threshold", () => {
+    expect(
+      claudeRateLimitEventToUpdate(
+        {
+          status: "allowed",
+          resetsAt: 1_793_576_803,
+          rateLimitType: "five_hour",
+          isUsingOverage: false,
+          ...({
+            unifiedWindows: {
+              five_hour: { utilization: 0.15, resetsAt: 1_793_576_803 },
+              seven_day: { utilization: 0.31, resetsAt: 1_793_994_403 },
+            },
+          } as object),
+        },
+        noNames,
+      ),
+    ).toEqual({
+      windows: [
+        {
+          id: "five_hour",
+          kind: "session",
+          label: "Session",
+          usedPercent: 15,
+          windowDurationMins: 300,
+          resetsAt: "2026-11-01T23:46:43.000Z",
+        },
+        {
+          id: "seven_day",
+          kind: "weekly",
+          label: "Weekly",
+          usedPercent: 31,
+          windowDurationMins: 10080,
+          resetsAt: "2026-11-06T19:46:43.000Z",
+        },
+      ],
+    });
+  });
+
+  it("keeps one row per window when a warning frame also carries unifiedWindows", () => {
+    expect(
+      claudeRateLimitEventToUpdate(
+        {
+          status: "allowed_warning",
+          rateLimitType: "seven_day",
+          utilization: 0.8,
+          ...({
+            unifiedWindows: {
+              seven_day: { utilization: 0.81 },
+              seven_day_overage_included: { utilization: 0.4 },
+            },
+          } as object),
+        },
+        { overageIncluded: "Fable" },
+      ),
+    ).toEqual({
+      windows: [
+        {
+          id: "seven_day",
+          kind: "weekly",
+          label: "Weekly",
+          usedPercent: 81,
+          windowDurationMins: 10080,
+        },
+        {
+          id: "seven_day_fable",
+          kind: "weekly",
+          label: "Weekly · Fable",
+          usedPercent: 40,
+          windowDurationMins: 10080,
+        },
+      ],
+    });
   });
 });

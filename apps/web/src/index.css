@@ -1,6 +1,13 @@
 @layer theme, base, components, utilities;
 @import "tailwindcss";
 
+/* Resizing changes this value every frame. Only width consumers opt into inheriting it. */
+@property --resizable-width {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
 @custom-variant dark (&:is(.dark, .dark *));
 @custom-variant light (&:not(.dark, .dark *));
 /* Window Controls Overlay: active when Electron exposes native titlebar control geometry. */
@@ -113,7 +120,8 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(tempo-mo
   --floating-content-inset: 0.75rem;
   /* App layer order: the bottom terminal drawer (45, above the timeline minimap),
      docked sheets, then the floating preview player (47–49, see
-     previewMiniPlayerLayout.ts), then dialogs and popovers (50 and up). */
+     previewMiniPlayerLayout.ts), then dialogs and popovers (50 and up), including the
+     thread details card when it opens as a popover and the composer suggestion menu. */
   --z-sheet: 46;
   --glass-blur: 16px;
   --glass-opacity: 80%;
@@ -125,6 +133,8 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(tempo-mo
   --glass-backdrop: blur(var(--glass-blur)) saturate(var(--glass-saturation))
     contrast(calc(100% - var(--glass-transparency) * 0.4))
     brightness(var(--glass-backdrop-brightness));
+  --glass-backdrop-filter: var(--glass-backdrop);
+  --dialog-backdrop-filter: blur(4px);
   /* How far muted text moves toward the foreground; only wallpapers raise it. */
   --glass-text-lift: 0%;
   --glass-specular-top: rgb(255 255 255 / 65%);
@@ -417,6 +427,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(tempo-mo
     --glass-opacity: 100% !important;
     --glass-blur: 0px !important;
     --glass-backdrop: none !important;
+    --glass-backdrop-filter: none !important;
     --glass-tint-sheen: none !important;
     --glass-specular-top: transparent !important;
     --glass-specular-edge: color-mix(
@@ -431,6 +442,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(tempo-mo
     --glass-opacity: 100% !important;
     --glass-blur: 0px !important;
     --glass-backdrop: none !important;
+    --glass-backdrop-filter: none !important;
     --glass-tint-sheen: none !important;
     --glass-specular-top: transparent !important;
     --glass-specular-edge: color-mix(
@@ -444,6 +456,7 @@ html[data-glass-solid] {
   --glass-opacity: 100% !important;
   --glass-blur: 0px !important;
   --glass-backdrop: none !important;
+  --glass-backdrop-filter: none !important;
   --glass-tint-sheen: none !important;
   --glass-specular-top: transparent !important;
   --glass-specular-edge: color-mix(in srgb, var(--contrast-foreground) 12%, transparent) !important;
@@ -483,6 +496,15 @@ html[data-glass-solid] {
   box-shadow:
     inset 0 1px 0 var(--glass-specular-top),
     var(--shadow-liquid-glass);
+
+  @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+    background: var(--background) !important;
+  }
+}
+
+@utility glass-backdrop {
+  -webkit-backdrop-filter: var(--glass-backdrop-filter);
+  backdrop-filter: var(--glass-backdrop-filter);
 }
 
 @utility alert-glass {
@@ -550,12 +572,16 @@ html[data-glass-solid] {
   box-shadow:
     inset 0 1px 0 var(--glass-specular-top),
     var(--shadow-liquid-glass-elevated);
+
+  @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+    background: var(--popover) !important;
+  }
 }
 
 @utility dialog-backdrop {
   background: color-mix(in srgb, var(--background) 60%, transparent);
-  -webkit-backdrop-filter: blur(4px);
-  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: var(--dialog-backdrop-filter);
+  backdrop-filter: var(--dialog-backdrop-filter);
 
   @variant dark {
     background: color-mix(in srgb, var(--background) 64%, transparent);
@@ -582,6 +608,10 @@ html[data-glass-solid] {
   box-shadow:
     inset 0 1px 0 var(--glass-specular-top),
     var(--shadow-liquid-glass-elevated);
+
+  @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+    background: var(--popover) !important;
+  }
 }
 
 @utility topbar-scroll-fade {
@@ -837,6 +867,10 @@ html[data-glass-solid] {
   ::before,
   ::after {
     outline-offset: -2px;
+  }
+  /* Base UI's modal backdrop takes no className; below popups (z-130) but above sticky headers. */
+  [data-base-ui-inert]:has(+ [data-slot$="-positioner"]) {
+    z-index: 129;
   }
   :where([data-slot="menu-popup"], [data-slot="select-popup"], [data-slot="popover-popup"]):focus,
   :where(
@@ -1261,6 +1295,13 @@ html[data-theme-background] [data-app-workspace] [data-workspace-area="conversat
   html[data-theme-background] [data-slot="sidebar-inset"]::before {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
+  }
+}
+
+/* Focus rings are box-shadows, which forced colors removes. Unlayered so it beats layered outline-none. */
+@media (forced-colors: active) {
+  :focus-visible {
+    outline: 2px solid;
   }
 }
 
@@ -2151,6 +2192,11 @@ html[data-theme-id="tempo-chat"] [data-app-sidebar] {
     color-mix(in srgb, var(--input) var(--appearance-contrast-base), transparent),
     var(--foreground) var(--appearance-contrast-border-boost)
   );
+  --contrast-accent: color-mix(
+    in srgb,
+    color-mix(in srgb, var(--accent) var(--appearance-contrast-base), transparent),
+    var(--foreground) var(--appearance-contrast-border-boost)
+  );
   --contrast-border: color-mix(
     in srgb,
     color-mix(in srgb, var(--border) var(--appearance-contrast-base), transparent),
@@ -2404,6 +2450,17 @@ code {
 .drag-region select,
 .drag-region a {
   -webkit-app-region: no-drag;
+}
+
+/* A no-drag scroll strip already covers its own visible box. Resetting its
+   descendants stops Electron 44 from inheriting or collecting unclipped no-drag
+   rects for scrolled tabs over adjacent drag regions. */
+.drag-region [data-drag-region-clipped-no-drag] {
+  -webkit-app-region: no-drag;
+}
+
+.drag-region [data-drag-region-clipped-no-drag] * {
+  -webkit-app-region: initial;
 }
 
 /* Keep parent scrollbar styles off iframe owners to avoid WebKit resize loops: https://webkit.org/b/324485 */
@@ -2802,6 +2859,20 @@ code {
   }
 }
 
+/* Markdown fences hold sentences, not code: each line takes the direction of its
+   own words. Coding-font ligatures assume left-to-right and would overprint RTL letters.
+   Text and unlabeled fences stay LTR: they often hold trees and tables, whose lines must align. */
+.chat-markdown
+  .chat-markdown-codeblock:is(
+    [data-language="md" i],
+    [data-language="markdown" i],
+    [data-language="mdx" i]
+  )
+  pre {
+  unicode-bidi: plaintext;
+  font-variant-ligatures: none;
+}
+
 /* Sent messages color prose with the message foreground, which is not chosen
    for the code surface, so their plain-text fences keep the global foreground. */
 .chat-markdown.user-message-markdown
@@ -2816,9 +2887,10 @@ code {
 
 /* Paragraphs and code blocks arrive in chunks while a response streams. Fade
    each new block in so the chunk does not pop. @starting-style only applies
-   when an element is first inserted, and the rule is gated on data-streaming,
-   so opening a finished thread never replays the fade. Opacity only, one
-   shot, no layout change. */
+   when an element is first inserted, and ChatMarkdown leaves data-streaming off
+   a reply it already showed until new text arrives, so remounting it (thread
+   switch, virtualized scroll) never replays the fade. Opacity only, one shot,
+   no layout change. */
 @media (prefers-reduced-motion: no-preference) {
   .chat-markdown[data-streaming] > *,
   .chat-markdown[data-streaming] .chat-markdown-shiki,
@@ -3095,9 +3167,12 @@ code {
   margin: 0;
 }
 
-.composer-tiptap:focus,
-.composer-tiptap .ProseMirror:focus {
-  outline: none;
+/* Forced colors keeps the shared :focus-visible outline, the editor's only focus cue there. */
+@media (forced-colors: none) {
+  .composer-tiptap:focus,
+  .composer-tiptap .ProseMirror:focus {
+    outline: none;
+  }
 }
 
 .composer-tiptap :not(pre) > code {

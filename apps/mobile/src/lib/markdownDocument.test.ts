@@ -1,0 +1,153 @@
+import { describe, expect, it } from "vite-plus/test";
+
+import { ENRICHED_INLINE_FILE_LINK_REGEX } from "./enrichedLinkPresentation";
+import {
+  extractMarkdownLinkUrls,
+  markdownForNativeRendering,
+  markdownWithFileEmbeds,
+  markdownWithInlineFileLinks,
+  markdownWithTextDirection,
+  parseMarkdownDocument,
+} from "./markdownDocument";
+
+const BOM = "\uFEFF";
+const render = (markdown: string) =>
+  markdownForNativeRendering(markdown, ENRICHED_INLINE_FILE_LINK_REGEX);
+const embed = (markdown: string) =>
+  markdownWithFileEmbeds(markdown, (href) => (href.endsWith(".pdf") ? "report.pdf" : null))
+    .markdown;
+
+describe("a leading byte-order mark", () => {
+  it.each([
+    ["HTML links", render, 'Hello <a href="https://example.com">world</a>!'],
+    ["HTML link labels", render, '<a href="https://example.com">a[b]</a>'],
+    ["HTML links after a bang", render, '!<a href="https://example.com">world</a>'],
+    ["inline file links", render, "See `src/app.ts` now"],
+    ["prose file paths", render, "See /tmp/notes.md"],
+    ["table breaks", render, "Intro\n| a | b |\n| - | - |\n| 1 | 2 |"],
+    ["Windows path destinations", render, "Open [app](C:\\work\\app.ts) now"],
+    ["angled Windows path destinations", render, "Open [app](<C:\\work\\app.ts>) now"],
+    ["image paragraphs", render, "Caption\n![shot](https://example.com/a.png)"],
+    ["file embeds", embed, "See ![doc](files/report.pdf) now"],
+    ["CJK-bounded autolinks", render, "参考链接：https://example.com/a"],
+    ["text direction", markdownWithTextDirection, "Hello مرحبا بالعالم كيف حالك\n\nOK مرحبا بكم"],
+  ])("leaves %s where they are", (_name, transform, markdown) => {
+    expect(transform(markdown)).not.toBe(markdown);
+    expect(transform(`${BOM}${markdown}`)).toBe(`${BOM}${transform(markdown)}`);
+  });
+
+  it("is kept when the rewrite ends in a second table-break pass", () => {
+    const markdown = "Intro text\n| a | c |\n|---|---|\n| `./a\\|b.ts` | b |";
+    const rendered = render(markdown);
+    expect(rendered).toContain("Intro text\n\n| a | c |");
+    const table = parseMarkdownDocument(rendered).children[1];
+    expect(table?.type === "table" && table.children[1]?.children).toMatchObject([
+      { children: [{ type: "link", url: "./a|b.ts", children: [{ value: "./a|b.ts" }] }] },
+      { children: [{ type: "text", value: "b" }] },
+    ]);
+    expect(render(`${BOM}${markdown}`)).toBe(`${BOM}${rendered}`);
+  });
+});
+
+describe("bare URLs next to CJK text", () => {
+  it.each([
+    ["参考链接：https://github.com/drgloo/tempo", "参考链接：<https://github.com/drgloo/tempo>"],
+    ["（https://github.com/drgloo/tempo）", "（<https://github.com/drgloo/tempo>）"],
+    [
+      "详见 https://github.com/drgloo/tempo，这里有说明",
+      "详见 <https://github.com/drgloo/tempo>，这里有说明",
+    ],
+    ["见https://example.com/a?b=1。", "见<https://example.com/a?b=1>。"],
+    [
+      "**https://example.com**，和 https://a.com，https://b.com",
+      "**https://example.com**，和 <https://a.com>，<https://b.com>",
+    ],
+    [
+      "| 链接 |\n| - |\n| 见：https://example.com |",
+      "| 链接 |\n| - |\n| 见：<https://example.com> |",
+    ],
+  ])("are wrapped for the native renderer: %s", (markdown, expected) => {
+    expect(render(markdown)).toBe(expected);
+  });
+
+  it.each([
+    "Control: see https://github.com/drgloo/tempo here",
+    "中文 https://example.com 中文",
+    "参考：<https://example.com>",
+    "参考：[link](https://example.com)",
+    "参考：`https://example.com`",
+    "参考：www.example.com",
+    "$参考：https://example.com$",
+    "$$\n参考：https://example.com\n$$",
+    "| 价格 |\n| - |\n| $参考：https://example.com$ |",
+    "\\(\\text{参考：https://example.com } + x\\)",
+    "\\[\\text{参考：https://example.com } + x\\]",
+    "\\[\n\\text{参考：https://example.com } + x\n\\]",
+  ])("are left alone when md4c already decides them: %s", (markdown) => {
+    expect(render(markdown)).toBe(markdown);
+  });
+});
+
+describe("extractMarkdownLinkUrls", () => {
+  it("extracts inline, angled, reference, autolink, and bare URLs synchronously", () => {
+    const markdown = [
+      "Visit [Docs](https://example.com/docs) and [File](<file:///tmp/my file.ts>).",
+      "Check [ref][id], <https://autolink.example.com>, and https://bare.example.com/path.",
+      "Also www.example.org/guide?a=1.",
+      "Ignore ![image](https://example.com/img.png) and `https://inline-code.example.com`.",
+      "```ts",
+      "const ignored = 'https://fenced.example.com';",
+      "```",
+      "[id]: https://ref.example.com/target",
+    ].join("\n");
+
+    expect(extractMarkdownLinkUrls(markdown)).toEqual([
+      "https://example.com/docs",
+      "file:///tmp/my file.ts",
+      "https://ref.example.com/target",
+      "https://autolink.example.com",
+      "https://bare.example.com/path",
+      "http://www.example.org/guide?a=1",
+    ]);
+  });
+
+  it("returns an empty array for plain text without links", () => {
+    expect(extractMarkdownLinkUrls("Just plain prose with `src/app.ts` code.")).toEqual([]);
+  });
+});
+
+describe("fast single-pass inline file link rewriting", () => {
+  it("rewrites inline code and prose file paths while keeping fences untouched", () => {
+    const markdown = [
+      "Updated `src/app.ts:42` and /tmp/output.log.",
+      "```ts",
+      "const path = 'src/ignored.ts';",
+      "```",
+    ].join("\n");
+    const rewritten = markdownWithInlineFileLinks(markdown, ENRICHED_INLINE_FILE_LINK_REGEX);
+    expect(rewritten).toContain("[src/app.ts:42](<src/app.ts:42>)");
+    expect(rewritten).toContain("[/tmp/output.log](</tmp/output.log>)");
+    expect(rewritten).toContain("const path = 'src/ignored.ts';");
+    // Repeat call hits bounded LRU cache and returns identical string.
+    expect(markdownWithInlineFileLinks(markdown, ENRICHED_INLINE_FILE_LINK_REGEX)).toBe(rewritten);
+  });
+
+  it("leaves plain prose with no link candidates completely unchanged", () => {
+    const plain = "No file paths or tables here, just regular text.";
+    expect(render(plain)).toBe(plain);
+  });
+
+  it("preserves exact offsets when Markdown starts with a UTF-8 BOM", () => {
+    const markdown = "\uFEFFSee `src/app.ts:42` and /tmp/output.log.";
+    const rewritten = markdownWithInlineFileLinks(markdown, ENRICHED_INLINE_FILE_LINK_REGEX);
+    expect(rewritten).toBe(
+      "\uFEFFSee [src/app.ts:42](<src/app.ts:42>) and [/tmp/output.log](</tmp/output.log>).",
+    );
+    expect(extractMarkdownLinkUrls("\uFEFFhttps://example.com/bom")).toEqual([
+      "https://example.com/bom",
+    ]);
+    expect(extractMarkdownLinkUrls("\uFEFF[ref][id]\n[id]: https://ref.example.com/bom")).toEqual([
+      "https://ref.example.com/bom",
+    ]);
+  });
+});

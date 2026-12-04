@@ -35,6 +35,10 @@ function processHandle(output: CliOutput) {
   return ChildProcessSpawner.makeHandle({
     pid: ChildProcessSpawner.ProcessId(900_000_002),
     exitCode: Effect.as(answered, ChildProcessSpawner.ExitCode(output.code)),
+    exitStatus: Effect.as(answered, {
+      _tag: "Exited",
+      code: ChildProcessSpawner.ExitCode(output.code),
+    }),
     isRunning: Effect.succeed(false),
     kill: () => Effect.void,
     unref: Effect.succeed(Effect.void),
@@ -87,6 +91,7 @@ const acpProcess = (template: unknown) =>
     return ChildProcessSpawner.makeHandle({
       pid: ChildProcessSpawner.ProcessId(900_000_003),
       exitCode: Deferred.await(exited),
+      exitStatus: Effect.map(Deferred.await(exited), (code) => ({ _tag: "Exited", code })),
       isRunning: Deferred.isDone(exited).pipe(Effect.map((done) => !done)),
       kill: () => terminate,
       unref: Effect.succeed(Effect.void),
@@ -295,6 +300,7 @@ describe("KiroProvider", () => {
       "auto",
       "claude-fable-5.1",
       "claude-opus-5.5",
+      "claude-haiku-5.5",
       "claude-opus-4.6",
       "kimi-k3",
       "claude-sonnet-4.5",
@@ -337,6 +343,13 @@ describe("KiroProvider", () => {
         },
         {
           slug: "claude-opus-5.5",
+          label: "Reasoning",
+          levels: ["low", "medium", "high", "xhigh", "max"],
+          defaults: ["medium"],
+          currentValue: "medium",
+        },
+        {
+          slug: "claude-haiku-5.5",
           label: "Reasoning",
           levels: ["low", "medium", "high", "xhigh", "max"],
           defaults: ["medium"],

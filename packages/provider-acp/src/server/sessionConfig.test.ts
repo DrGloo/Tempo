@@ -1,6 +1,10 @@
 import { describe, expect, it } from "@effect/vitest";
 
-import { ACP_SESSION_MODE_OPTION_ID, acpProviderOptionDescriptors } from "./sessionConfig.ts";
+import {
+  ACP_LITERAL_EMPTY_OPTION_VALUE,
+  ACP_SESSION_MODE_OPTION_ID,
+  acpProviderOptionDescriptors,
+} from "./sessionConfig.ts";
 
 describe("acpProviderOptionDescriptors", () => {
   it("maps non-model select options and excludes model and collaboration categories", () => {
@@ -36,6 +40,17 @@ describe("acpProviderOptionDescriptors", () => {
             { value: "medium", name: "Medium", description: "Balanced" },
           ],
         },
+        {
+          id: "permission_mode",
+          name: "Permission mode",
+          category: "mode",
+          type: "select",
+          currentValue: "default",
+          options: [
+            { value: "default", name: "Default" },
+            { value: "bypass", name: "Bypass" },
+          ],
+        },
       ],
       modeState: undefined,
     });
@@ -52,7 +67,61 @@ describe("acpProviderOptionDescriptors", () => {
         currentValue: "medium",
         role: "reasoning",
       },
+      {
+        id: "permission_mode",
+        label: "Permission mode",
+        type: "select",
+        options: [
+          { id: "default", label: "Default" },
+          { id: "bypass", label: "Bypass" },
+        ],
+        currentValue: "default",
+        role: "mode",
+      },
     ]);
+  });
+
+  it("keeps a later model-category selector reachable after the primary one", () => {
+    // Cline 3.0.70-3.0.73 advertise a provider selector, then the model selector, both as "model".
+    const descriptors = acpProviderOptionDescriptors({
+      configOptions: [
+        {
+          id: "provider",
+          name: "Provider",
+          category: "model",
+          type: "select",
+          currentValue: "cline-pass",
+          options: [
+            { value: "cline", name: "Cline Usage-Billing" },
+            { value: "cline-pass", name: "ClinePass" },
+          ],
+        },
+        {
+          id: "model",
+          name: "Model",
+          category: "model",
+          type: "select",
+          currentValue: "cline-pass/kimi-k3.1-pro",
+          options: [
+            { value: "cline-pass/kimi-k3.1-pro", name: "Kimi K3.1 Pro" },
+            { value: "cline-pass/glm-5.3", name: "GLM-5.3" },
+          ],
+        },
+      ],
+      modeState: undefined,
+    });
+
+    expect(descriptors).toContainEqual(
+      expect.objectContaining({
+        id: "model",
+        type: "select",
+        currentValue: "cline-pass/kimi-k3.1-pro",
+        options: [
+          { id: "cline-pass/kimi-k3.1-pro", label: "Kimi K3.1 Pro" },
+          { id: "cline-pass/glm-5.3", label: "GLM-5.3" },
+        ],
+      }),
+    );
   });
 
   it("flattens grouped select choices and drops empty or duplicate values", () => {
@@ -123,6 +192,7 @@ describe("acpProviderOptionDescriptors", () => {
           { id: "yolo", label: "YOLO", description: "No approvals" },
         ],
         currentValue: "safe",
+        role: "mode",
       },
     ]);
   });
@@ -181,6 +251,31 @@ describe("acpProviderOptionDescriptors", () => {
       "unrelated",
       ACP_SESSION_MODE_OPTION_ID,
     ]);
+  });
+
+  it("keeps an empty choice distinct from a literal _t3/empty value", () => {
+    const values = ["", "_t3/empty", "_t3/empty/literal"];
+    const [descriptor] = acpProviderOptionDescriptors({
+      configOptions: [
+        {
+          id: "setting",
+          name: "Setting",
+          type: "select",
+          currentValue: "_t3/empty",
+          options: values.map((value) => ({ value, name: value ? " " : "Auto" })),
+        },
+      ],
+      modeState: undefined,
+    });
+
+    expect(descriptor).toMatchObject({
+      options: [
+        { id: "_t3/empty", label: "Auto" },
+        { id: ACP_LITERAL_EMPTY_OPTION_VALUE, label: "_t3/empty" },
+        { id: "_t3/empty/literal", label: "_t3/empty/literal" },
+      ],
+      currentValue: ACP_LITERAL_EMPTY_OPTION_VALUE,
+    });
   });
 
   it("preserves canonical opaque option values and omits values the wire would mutate", () => {

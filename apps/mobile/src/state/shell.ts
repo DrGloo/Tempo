@@ -3,6 +3,7 @@ import {
   createEnvironmentShellAtoms,
   createEnvironmentShellSummaryAtom,
   createEnvironmentSnapshotAtom,
+  createShellEnvironmentAtoms,
   EMPTY_SHELL_STATE,
   type EnvironmentShellState,
 } from "@drgloo/client-runtime/state/shell";
@@ -14,6 +15,7 @@ import { Atom } from "effect/reactivity";
 import { environmentCatalog } from "../connection/catalog";
 import { connectionAtomRuntime } from "../connection/runtime";
 
+export const shellEnvironment = createShellEnvironmentAtoms(connectionAtomRuntime);
 export const environmentShell = createEnvironmentShellAtoms(connectionAtomRuntime);
 export const environmentSnapshotAtom = createEnvironmentSnapshotAtom(environmentShell.stateAtom);
 export const environmentShellSummaryAtom = createEnvironmentShellSummaryAtom({
@@ -25,8 +27,9 @@ const EMPTY_ENVIRONMENT_SHELL_STATE_ATOM = Atom.make<EnvironmentShellState>(EMPT
 
 const shellStatus = (state: EnvironmentShellState) => state.status;
 const shellHasError = (state: EnvironmentShellState) => Option.isSome(state.error);
-// The empty placeholder stands until the environment has read its cached shell.
-const shellCacheRead = (state: EnvironmentShellState) => state !== EMPTY_SHELL_STATE;
+// The empty placeholder stands until the environment has finished reading its cached shell.
+const shellCacheRead = (state: EnvironmentShellState) =>
+  state !== EMPTY_SHELL_STATE && state.cacheHydrating !== true;
 
 const shellCacheReadAtom = Atom.family((environmentId: EnvironmentId) =>
   Atom.make((get) => shellCacheRead(get(environmentShell.stateValueAtom(environmentId)))),
@@ -46,6 +49,25 @@ export const shellCachesReadAtom = Atom.make((get) => {
   }
   return allRead;
 }).pipe(Atom.withLabel("mobile-shell-caches-read"));
+
+/**
+ * True once launch has either no enabled environments, at least one live synchronized shell,
+ * or an environment shell error, allowing Android cold launch to finish initial sync before
+ * React mounts and blocks the JS thread.
+ */
+export const launchShellSyncSettledAtom = Atom.make((get) => {
+  const catalog = get(environmentCatalog.catalogValueAtom);
+  if (!catalog.isReady) return false;
+  let hasEnabled = false;
+  let allErrored = true;
+  for (const environmentId of enabledEnvironmentIds(catalog)) {
+    hasEnabled = true;
+    const state = get(environmentShell.stateValueAtom(environmentId));
+    if (state.status === "live") return true;
+    if (Option.isNone(state.error)) allErrored = false;
+  }
+  return !hasEnabled || allErrored;
+}).pipe(Atom.withLabel("mobile-launch-shell-sync-settled"));
 
 export function useEnvironmentShellReadiness(environmentId: EnvironmentId | null) {
   const atom =

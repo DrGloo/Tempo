@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
@@ -143,7 +144,10 @@ it.effect.each([
         ),
       );
       const sweeps = new Map<string, Effect.Effect<void>>();
-      const layerStore = ProjectionStore.layer.pipe(Layer.provide(SqlitePersistence.layerMemory));
+      const layerStore = ProjectionStore.layer.pipe(
+        Layer.provide(SqlitePersistence.layerMemory),
+        Layer.provide(NodeCrypto.layerDigest),
+      );
       const layerRecovery = UsageLimitRecoveryWorker.layer.pipe(
         Layer.provide(
           Layer.mergeAll(

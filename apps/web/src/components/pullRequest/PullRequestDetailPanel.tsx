@@ -10,6 +10,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { usePullRequestStack } from "~/state/usePullRequestStack";
 import { scopeProjectRef, scopeThreadRef } from "@drgloo/client-runtime/environment";
 import {
+  executeAtomQuery,
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@drgloo/client-runtime/state/runtime";
@@ -41,6 +42,7 @@ import {
 import {
   lazy,
   Suspense,
+  use,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
@@ -60,6 +62,7 @@ import { isCommandPaletteOpen } from "~/commandPaletteBus";
 import { resolveShortcutCommand, type ShortcutMatchContext } from "~/keybindings";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 import {
+  prepareDraftCheckout,
   usePullRequestDefaultMergeMethodResolver,
   writeHandoffToComposer,
 } from "./usePullRequestActions";
@@ -74,6 +77,7 @@ import { useEnvironmentQuery } from "~/state/query";
 import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
 import { useLiveRefresh } from "~/hooks/useLiveRefresh";
 import { pullRequestEnvironment, usePullRequestTurnRefresh } from "~/state/pullRequests";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { PullRequestStackMenu } from "./PullRequestStackMenu";
 import { pullRequestCompletionScope } from "./PullRequestMarkdownTextarea";
@@ -84,6 +88,7 @@ import { vcsEnvironment } from "~/state/vcs";
 import { RelativeTime } from "~/components/RelativeTime";
 import { useUiStateStore } from "~/uiStateStore";
 
+import { BackgroundThreadContext } from "../chat/backgroundThread";
 import { Alert, AlertAction, AlertDescription } from "../ui/alert";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
@@ -160,6 +165,7 @@ import {
   resolvePullRequestMergeMethod,
   type PullRequestChatSubject,
   type PullRequestFinding,
+  shouldLoadPullRequestActivity,
   shouldRefreshPullRequestActivity,
 } from "./pullRequestDetail.logic";
 import { resolvePickableEnvironments } from "./pullRequestProjectAssignment.logic";
@@ -452,16 +458,7 @@ export function PullRequestDetailPanel({
   useEnvironmentQuery(pullRequestEnvironment.changeBreakdown({ environmentId, input: reference }));
   const [threadPickerOpen, setThreadPickerOpen] = useState(false);
   const [openReviewRequest, setOpenReviewRequest] = useState(0);
-  const {
-    canWriteSourceControl,
-    detailQuery,
-    activityQuery,
-    activity,
-    sharedSummary,
-    coreDetail,
-    detail,
-    observedAt,
-  } = usePullRequestDetail(environmentId, reference, matchingListEntry);
+  const backgroundThread = use(BackgroundThreadContext);
   const revealAnchor = parsePullRequestAnchor(revealUrl);
   const [selectedTab, setTab] = useState<PullRequestDetailTab>(
     () => linkedTab(revealAnchor) ?? initialTab,
@@ -472,9 +469,34 @@ export function PullRequestDetailPanel({
   );
   const guideKey = guideRunKey(environmentId, reference);
   const pageTab = useGuideRunStore((state) =>
-    tabOnPage && state.pageDetailTab?.key === guideKey ? state.pageDetailTab.tab : null,
+    tabOnPage ? (state.pageDetailTabs[guideKey] ?? null) : null,
   );
   const requestedTab = tabOnPage ? (pageTab ?? initialTab) : selectedTab;
+  const tabScopeKey = `${environmentId}:${pullRequestKey}`;
+  const effectiveTabBeforeDetail: PullRequestDetailTab =
+    requestedTab === "guide" && !reviewGuidesEnabled ? "summary" : requestedTab;
+  const [tabMountState, setTabMountState] = useState(() => ({
+    key: tabScopeKey,
+    tabs: new Set<PullRequestDetailTab>([effectiveTabBeforeDetail]),
+  }));
+  const [activityIntentKey] = useState<string | null>(null);
+  const loadActivity = shouldLoadPullRequestActivity({
+    activeTab: effectiveTabBeforeDetail,
+    mountedTabs: tabMountState.key === tabScopeKey ? tabMountState.tabs : null,
+    activityIntent: activityIntentKey === pullRequestKey,
+    backgroundThread,
+    hasTimelineReveal: revealAnchor?.kind === "timeline",
+  });
+  const {
+    canWriteSourceControl,
+    detailQuery,
+    activityQuery,
+    activity,
+    sharedSummary,
+    coreDetail,
+    detail,
+    observedAt,
+  } = usePullRequestDetail(environmentId, reference, matchingListEntry, { loadActivity });
   const isTabAvailable = (value: PullRequestDetailTab) =>
     (value !== "code" || detail === null || detail.capabilities.diff) &&
     (value !== "guide" || reviewGuidesEnabled);
@@ -536,11 +558,6 @@ export function PullRequestDetailPanel({
     followLink();
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- each clicked link is a navigation request
   }, [revealUrl]);
-  const tabScopeKey = `${environmentId}:${pullRequestKey}`;
-  const [tabMountState, setTabMountState] = useState(() => ({
-    key: tabScopeKey,
-    tabs: new Set<PullRequestDetailTab>([tab]),
-  }));
   // Hidden Code tabs must not fetch later pull requests' diffs.
   const mountedTabs =
     tabMountState.key === tabScopeKey ? tabMountState.tabs : new Set<PullRequestDetailTab>([tab]);
@@ -611,7 +628,7 @@ export function PullRequestDetailPanel({
     setMergeMethodSelection({ pullRequestKey, method });
   };
   const [handoff, setHandoff] = useState<string | null>(null);
-  const turnRefresh = usePullRequestTurnRefresh(environmentId);
+  const turnRefresh = usePullRequestTurnRefresh(environmentId, reference);
   const handoffSummary = detail ?? sharedSummary;
   const terminology = sourceControlClients.get(
     handoffSummary?.provider ?? listEntry?.provider ?? repositoryIdentity?.provider,
@@ -637,7 +654,14 @@ export function PullRequestDetailPanel({
       }),
   });
   const copyFromShortcut = useEffectEvent((event: KeyboardEvent) => {
-    if (!shortcutsEnabled || event.defaultPrevented || isCommandPaletteOpen()) return;
+    if (
+      !shortcutsEnabled ||
+      backgroundThread ||
+      event.defaultPrevented ||
+      isCommandPaletteOpen() ||
+      (event.target instanceof Element && event.target.closest("[data-keybinding-capture]"))
+    )
+      return;
     const command = resolveShortcutCommand(event, keybindings, {
       context: getShortcutContext(),
     });
@@ -656,10 +680,11 @@ export function PullRequestDetailPanel({
   });
   // oxlint-disable-next-line tempo/no-unreasoned-state-sync -- window keydown capture listener for the copy-number shortcut
   useEffect(() => {
+    if (!shortcutsEnabled || backgroundThread) return;
     const onKeyDown = (event: KeyboardEvent) => copyFromShortcut(event);
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, []);
+  }, [backgroundThread, shortcutsEnabled]);
   const autoMergeKey = `${pullRequestKey}:${detail?.autoMergeMethod ?? ""}`;
   const [seenAutoMergeKey, setSeenAutoMergeKey] = useState<string | null>(null);
   if (seenAutoMergeKey !== autoMergeKey) {
@@ -680,7 +705,7 @@ export function PullRequestDetailPanel({
   );
   const authorProfileUrl =
     detail?.author && repositoryUrl !== null
-      ? hostClient.authorProfileUrl(detail.author.login, repositoryUrl)
+      ? hostClient.authorProfileUrl(detail.author, repositoryUrl)
       : null;
   const checkoutCommand = handoffSummary
     ? pullRequestCheckoutCommand(
@@ -735,7 +760,7 @@ export function PullRequestDetailPanel({
   const { refresh: refreshNativeStack } = nativeStackQuery;
   const refreshDetail = () => {
     refreshDetailQuery();
-    refreshActivityQuery();
+    if (loadActivity) refreshActivityQuery();
     refreshNativeStack();
   };
   const [refreshToken, setRefreshToken] = useState(0);
@@ -760,6 +785,7 @@ export function PullRequestDetailPanel({
   const [activityRevalidations, setActivityRevalidations] = useState(0);
   const coreUpdatedAt = coreDetail?.updatedAt ?? null;
   if (
+    loadActivity &&
     coreUpdatedAt !== null &&
     (activityRevision?.key !== tabScopeKey || activityRevision.updatedAt !== coreUpdatedAt)
   ) {
@@ -773,7 +799,9 @@ export function PullRequestDetailPanel({
       setRefreshToken((token) => token + 1);
     }
   }
-  const revalidateActivity = useEffectEvent(() => activityQuery.refresh());
+  const revalidateActivity = useEffectEvent(() => {
+    if (loadActivity) activityQuery.refresh();
+  });
   // oxlint-disable-next-line tempo/no-unreasoned-state-sync -- refreshes the activity query after commit when render counts a new detail revision
   useEffect(() => {
     if (activityRevalidations > 0) revalidateActivity();
@@ -1097,9 +1125,18 @@ export function PullRequestDetailPanel({
     kind: string,
     task: { prompt: string; reviewComments?: ReadonlyArray<ReviewCommentContext> } | null,
     mode: "worktree" | "local" = "worktree",
+    options?: { readonly preclaimed?: boolean },
   ) => {
-    if (!handoffSummary || handoff !== null) return;
+    const preclaimed = options?.preclaimed === true;
+    const releaseClaim = () => {
+      if (preclaimed) setHandoff((current) => (current === kind ? null : current));
+    };
+    if (!handoffSummary || (!preclaimed && handoff !== null)) {
+      releaseClaim();
+      return;
+    }
     if (attachTarget !== null && task !== null) {
+      releaseClaim();
       writeHandoffToComposer(attachTarget, task);
       toastManager.add({
         type: "success",
@@ -1108,20 +1145,26 @@ export function PullRequestDetailPanel({
       });
       return;
     }
-    if (checkoutRoot === null) return;
+    if (checkoutRoot === null) {
+      releaseClaim();
+      return;
+    }
     if (
       !prepareThread.isAllowed ||
       !readEnvironmentScope(actingEnvironmentId, AuthSourceControlWriteScope)
     ) {
+      releaseClaim();
       return;
     }
     if (
       mode === "worktree" &&
       !readEnvironmentScope(actingEnvironmentId, AuthOrchestrationOperateScope)
     ) {
+      releaseClaim();
       return;
     }
-    setHandoff(kind);
+    if (!preclaimed) setHandoff(kind);
+    let cancelled = false;
     const toastId = toastManager.add({
       type: "loading",
       title: m(
@@ -1130,6 +1173,9 @@ export function PullRequestDetailPanel({
           { term: changeRequestTermKind(terminology) },
         ),
       ),
+      onClose: () => {
+        cancelled = true;
+      },
     });
     const projectRef = scopeProjectRef(
       actingEnvironmentId,
@@ -1140,6 +1186,10 @@ export function PullRequestDetailPanel({
       (session) => session,
       () => null,
     );
+    if (cancelled) {
+      setHandoff(null);
+      return;
+    }
     if (opened === null) {
       setHandoff(null);
       toastManager.update(toastId, {
@@ -1149,13 +1199,22 @@ export function PullRequestDetailPanel({
       });
       return;
     }
-    const prepared = await prepareThread.run({
-      reference: handoffSummary.url,
-      mode,
-      threadId: opened.threadId,
-    });
+    const prepared = await prepareDraftCheckout(
+      opened.draftId,
+      projectRef,
+      prepareThread.run({
+        reference: handoffSummary.url,
+        mode,
+        threadId: opened.threadId,
+      }),
+      () => cancelled,
+    );
+    setHandoff(null);
+    if (cancelled || prepared._tag === "Cancelled") {
+      if (!cancelled) toastManager.close(toastId);
+      return;
+    }
     if (prepared._tag === "Failure") {
-      setHandoff(null);
       toastManager.update(toastId, {
         type: "error",
         title: m(
@@ -1170,37 +1229,6 @@ export function PullRequestDetailPanel({
       });
       return;
     }
-    const pointed = await newThread(projectRef, {
-      branch: prepared.value.branch,
-      worktreePath: prepared.value.worktreePath,
-      envMode: prepared.value.worktreePath === null ? "local" : "worktree",
-    }).then(
-      (session) => session,
-      () => null,
-    );
-    if (pointed === null) {
-      setHandoff(null);
-      // Sending after failed rebinding would use the previous checkout.
-      toastManager.update(toastId, {
-        type: "error",
-        title: m(msg("Checked out, but the thread stayed where it was")),
-        description: m(
-          msg(
-            "The checkout is ready on `{branch}`. Point a thread at it from the branch picker, then ask again.",
-            { branch: prepared.value.branch },
-          ),
-        ),
-      });
-      return;
-    }
-    // The draft carries the pull request until its first send makes it a thread, which links it.
-    useComposerDraftStore.getState().setDraftThreadContext(pointed.draftId, {
-      checkoutPullRequest: {
-        url: prepared.value.pullRequest.url,
-        branch: prepared.value.branch,
-      },
-    });
-    setHandoff(null);
     if (task === null) {
       toastManager.update(
         toastId,
@@ -1231,9 +1259,7 @@ export function PullRequestDetailPanel({
       );
       return;
     }
-    // The task goes on the checkout draft: if the user typed into `opened` while the
-    // checkout ran, that is no longer the draft the user is looking at.
-    await openThreadWithTask(projectRef, task, pointed);
+    await openThreadWithTask(projectRef, task, opened);
     toastManager.update(
       toastId,
       prepared.value.isOnPullRequestHead
@@ -1383,10 +1409,19 @@ export function PullRequestDetailPanel({
     );
   };
 
+  const findingsFetchAbortRef = useRef<AbortController | null>(null);
+  // oxlint-disable-next-line tempo/no-unreasoned-state-sync -- aborts an in-flight on-demand activity fetch when switching pull requests or unmounting
+  useEffect(() => {
+    return () => {
+      findingsFetchAbortRef.current?.abort();
+      findingsFetchAbortRef.current = null;
+    };
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- switching pull requests cancels any pending activity fetch for the previous PR
+  }, [tabScopeKey]);
+
   const startFixFindings = () => {
-    if (!detail) return;
-    void startHandoff(
-      "findings",
+    if (!detail || handoff !== null || findingsFetchAbortRef.current !== null) return;
+    const buildTask = (loadedActivity: typeof activity) =>
       buildFixFindingsHandoff({
         number: detail.number,
         title: detail.title,
@@ -1395,13 +1430,39 @@ export function PullRequestDetailPanel({
         baseBranch: detail.baseBranch,
         state: detail.state,
         isDraft: detail.isDraft,
-        reviewThreads: detail.reviewThreads,
-        comments: detail.comments,
+        reviewThreads: loadedActivity?.reviewThreads ?? detail.reviewThreads,
+        comments: loadedActivity?.comments ?? detail.comments,
         checks: checksStale ? [] : detail.checks,
-        commentsTruncated: detail.commentsTruncated,
+        commentsTruncated: loadedActivity?.commentsTruncated ?? detail.commentsTruncated,
         inThisThread: attachTarget !== null,
-      }),
-    );
+      });
+    if (activity !== null) {
+      void startHandoff("findings", buildTask(activity));
+      return;
+    }
+    const controller = new AbortController();
+    findingsFetchAbortRef.current = controller;
+    setHandoff("findings");
+    void (async () => {
+      const fetched = await executeAtomQuery(
+        appAtomRegistry,
+        pullRequestEnvironment.activity({ environmentId, input: reference }),
+        { reportFailure: false, signal: controller.signal },
+      );
+      if (findingsFetchAbortRef.current === controller) {
+        findingsFetchAbortRef.current = null;
+      }
+      if (controller.signal.aborted) {
+        setHandoff((current) => (current === "findings" ? null : current));
+        return;
+      }
+      await startHandoff(
+        "findings",
+        buildTask(fetched._tag === "Success" ? fetched.value : null),
+        "worktree",
+        { preclaimed: true },
+      );
+    })();
   };
 
   const startResolveConflicts = () => {
@@ -1787,6 +1848,7 @@ export function PullRequestDetailPanel({
                       <PullRequestActorLabel
                         actor={detail.author}
                         profileUrl={authorProfileUrl}
+                        threadRef={threadRef}
                         variant="avatar"
                         className="shrink-0"
                       />
@@ -1882,7 +1944,11 @@ export function PullRequestDetailPanel({
                     />
                   }
                   author={
-                    <PullRequestActorLabel actor={detail.author} profileUrl={authorProfileUrl} />
+                    <PullRequestActorLabel
+                      actor={detail.author}
+                      profileUrl={authorProfileUrl}
+                      threadRef={threadRef}
+                    />
                   }
                   updated={
                     <span>

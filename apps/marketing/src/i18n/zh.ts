@@ -6,6 +6,7 @@ export const zh: Messages = {
     defaultDescription: "Tempo：面向编程智能体的本地优先控制中心。",
     socialImageAlt: "黑色背景上的 Tempo 标志和名称。",
     homeLabel: "Tempo 首页",
+    docs: "文档",
     download: "下载",
     language: "语言",
     mitLicensed: "MIT 许可证",
@@ -17,14 +18,14 @@ export const zh: Messages = {
     description: "Tempo：面向编程智能体的本地优先控制中心。",
     heroTitle: ["本地优先的", "编程智能体", "控制中心。"],
     heroSub:
-      "在同一个界面里调度 Claude Code、Codex、Antigravity、OpenCode、Cursor 和 Grok。用你自己的订阅。整个项目都可以 fork。",
+      "在同一个界面里调度 Claude Code、Codex、Antigravity、OpenCode、Grok Build。用你自己的订阅。整个项目都可以 fork。",
     downloadForMac: "下载 macOS 版",
     downloadForWindows: "下载 Windows 版",
     downloadForLinux: "下载 Linux 版",
     sourceLink: "来偷我们的代码（合法地）",
     harnessTitle: "自带订阅",
     harnessBody:
-      "Tempo 不转售 token。用你现有的凭据接入 Claude Code、Codex、Antigravity、OpenCode、Cursor 或 Grok。我们负责调度，你的套餐还是你的。",
+      "Tempo 不转售 token。用你现有的凭据接入 Claude Code、Codex、Antigravity、OpenCode、Grok Build。我们负责调度，你的套餐还是你的。",
     googleSignIn: "Google 登录",
     harnessPoints: [
       "不转售密钥，不设额度上限。",

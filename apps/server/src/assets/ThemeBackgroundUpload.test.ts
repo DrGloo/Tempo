@@ -20,6 +20,7 @@ import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as EnvironmentTheme from "../environmentTheme.ts";
 import { layerThemeBackgroundUploadRoute } from "../http.ts";
+import * as BuiltInDrivers from "../sourceControl/builtInDrivers.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
 import * as AssetSigner from "./AssetSigner.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
@@ -49,6 +50,8 @@ const layerAssetIssue = Layer.mergeAll(
   WorkspacePreviewRevisions.layer,
   Layer.mock(Orchestrator.OrchestratorV2)({}),
   Layer.mock(ProjectFaviconResolver.ProjectFaviconResolver)({}),
+  // issueAssetUrl always requires drivers (source-control media branch), even for theme URLs.
+  Layer.succeed(BuiltInDrivers.SourceControlDrivers, []),
 );
 
 const encoder = new TextEncoder();

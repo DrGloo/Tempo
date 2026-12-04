@@ -1,7 +1,11 @@
 import { T, useGT, useMessages, Var } from "gt-react";
 import type { SideThreadOpenIntent } from "@drgloo/client-runtime/side-thread";
 import type { ThreadRunSummary } from "@drgloo/client-runtime/state/models";
-import { threadErrorText } from "@drgloo/client-runtime/state/threads";
+import {
+  historyGapSeamsByRow,
+  threadErrorText,
+  type ThreadHistoryGapSeam,
+} from "@drgloo/client-runtime/state/threads";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import type { ToolCallDiffTarget } from "../../diffPanelStore";
@@ -91,6 +95,7 @@ import {
   resolveTimelineMinimapHitStrip,
   TIMELINE_MINIMAP_TARGET_OFFSET,
   timelineTurnFoldRunIdsByEntryId,
+  timelineRowHistoryEndOrdinal,
   liveAnswerPreview,
   type MessagesTimelineRow,
   type TimelineLatestRun,
@@ -179,10 +184,12 @@ function resolveTimelineEndInset(composerInset: number, canvas: ReturnType<typeo
 function TimelineListFooter({
   composerInset,
   onGrow,
+  status,
   children,
 }: {
   readonly composerInset: number;
   readonly onGrow: (() => void) | undefined;
+  readonly status: ReactNode;
   readonly children?: ReactNode;
 }) {
   const contentRef = useRef<HTMLDivElement>(null);
@@ -200,8 +207,13 @@ function TimelineListFooter({
   return (
     <div>
       <div ref={contentRef}>{children}</div>
-      <div aria-hidden style={{ height: composerInset }} />
-      <div aria-hidden className="h-3 sm:h-4" />
+      <div className="relative min-h-4 overflow-clip">
+        {status === null ? null : (
+          <div className="pointer-events-none absolute inset-x-0 top-0">{status}</div>
+        )}
+        <div aria-hidden style={{ height: composerInset }} />
+        <div aria-hidden className="h-3 sm:h-4" />
+      </div>
     </div>
   );
 }
@@ -229,7 +241,9 @@ export interface MessagesTimelineHistoryControls {
   readonly hasMoreHistory: boolean;
   readonly loading: boolean;
   readonly error: string | null;
-  readonly onLoadEarlier: (throughEntryId?: string) => void;
+  readonly onLoadEarlier: (throughEntryId?: string, runId?: RunId | null) => void;
+  readonly gaps?: ReadonlyArray<ThreadHistoryGapSeam>;
+  readonly onLoadGap?: (seamItemId: string) => Promise<unknown>;
 }
 
 interface MessagesTimelineProps {
@@ -265,6 +279,8 @@ interface MessagesTimelineProps {
   /** Which request is waiting, so a second one of the same kind is announced too. */
   awaitingRequestId?: string | null;
   footer?: ReactNode;
+  /** A transient line in the timeline's existing end padding. */
+  footerStatus?: ReactNode;
 
   listRef: React.RefObject<LegendListRef | null>;
   timelineEntries: ReadonlyArray<TimelineEntry>;
@@ -288,6 +304,7 @@ interface MessagesTimelineProps {
     intent?: SideThreadOpenIntent,
   ) => void;
   renderHtmlRender?: TimelineRowSharedState["renderHtmlRender"];
+  renderMcpApp?: TimelineRowSharedState["renderMcpApp"];
   turnItemSource?: TimelineRowSharedState["turnItemSource"];
   /**
    * The thread this one is a subagent or side chat of; `open` is absent when it cannot be
@@ -379,6 +396,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   providerStarting = null,
   worktreeSetup = null,
   footer = null,
+  footerStatus = null,
   onCancelWorktreeSetup,
   retryableWorkspacePreparationRunIds = EMPTY_RUN_IDS,
   onRetryWorkspacePreparation,
@@ -407,6 +425,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   onOpenToolDiff,
   onOpenThread,
   renderHtmlRender,
+  renderMcpApp,
   turnItemSource,
   parentThreadLink = null,
   workflowOpening = null,
@@ -580,9 +599,56 @@ const ConversationTimeline = memo(function ConversationTimeline({
     list.anchorVisibleContent({ key: anchorKey });
   };
 
+  // An interrupted run opens its fold and a newer run closes it again; a fold the
+  // user, a citation, or find opened stays open.
+  const [observedLatestRun, setObservedLatestRun] = useState({
+    identity: listIdentityKey,
+    runId: latestRun?.runId,
+    status: latestRun?.status,
+    interruptExpandedRunId: null as RunId | null,
+  });
+  if (
+    observedLatestRun.identity !== listIdentityKey ||
+    observedLatestRun.runId !== latestRun?.runId ||
+    observedLatestRun.status !== latestRun?.status
+  ) {
+    const previousRunId = observedLatestRun.runId;
+    const sameList = observedLatestRun.identity === listIdentityKey;
+    let interruptExpandedRunId = sameList ? observedLatestRun.interruptExpandedRunId : null;
+    if (sameList && latestRun && previousRunId !== undefined) {
+      if (latestRun.runId === previousRunId) {
+        if (
+          observedLatestRun.status === "running" &&
+          latestRun.status === "interrupted" &&
+          !expandedRunIds.has(latestRun.runId)
+        ) {
+          interruptExpandedRunId = latestRun.runId;
+          setExpandedRunIds((existing) => new Set(existing).add(latestRun.runId));
+        }
+      } else if (interruptExpandedRunId === previousRunId) {
+        interruptExpandedRunId = null;
+        setExpandedRunIds((existing) => {
+          if (!existing.has(previousRunId)) return existing;
+          const next = new Set(existing);
+          next.delete(previousRunId);
+          return next;
+        });
+      }
+    }
+    setObservedLatestRun({
+      identity: listIdentityKey,
+      runId: latestRun?.runId,
+      status: latestRun?.status,
+      interruptExpandedRunId,
+    });
+  }
+
   // Turn and attempt folds reveal later rows rather than growing their own row.
   const onToggleTurnFold = (runId: RunId) => {
     preserveDisclosurePosition(`turn-fold:${runId}`);
+    if (observedLatestRun.interruptExpandedRunId === runId) {
+      setObservedLatestRun((observed) => ({ ...observed, interruptExpandedRunId: null }));
+    }
     setExpandedRunIds((existing) => {
       const next = new Set(existing);
       if (next.has(runId)) {
@@ -620,43 +686,6 @@ const ConversationTimeline = memo(function ConversationTimeline({
       return next;
     });
   };
-
-  // An interrupted run opens its fold; a newer run closes the previous run's.
-  const [observedLatestRun, setObservedLatestRun] = useState({
-    identity: listIdentityKey,
-    runId: latestRun?.runId,
-    status: latestRun?.status,
-  });
-  if (
-    observedLatestRun.identity !== listIdentityKey ||
-    observedLatestRun.runId !== latestRun?.runId ||
-    observedLatestRun.status !== latestRun?.status
-  ) {
-    setObservedLatestRun({
-      identity: listIdentityKey,
-      runId: latestRun?.runId,
-      status: latestRun?.status,
-    });
-    const previousRunId = observedLatestRun.runId;
-    if (
-      observedLatestRun.identity === listIdentityKey &&
-      latestRun &&
-      previousRunId !== undefined
-    ) {
-      if (latestRun.runId === previousRunId) {
-        if (observedLatestRun.status === "running" && latestRun.status === "interrupted") {
-          setExpandedRunIds((existing) => new Set(existing).add(latestRun.runId));
-        }
-      } else {
-        setExpandedRunIds((existing) => {
-          if (!existing.has(previousRunId)) return existing;
-          const next = new Set(existing);
-          next.delete(previousRunId);
-          return next;
-        });
-      }
-    }
-  }
 
   const preferredToolCallVisibility = useClientSettings((settings) => settings.toolCallVisibility);
   const screenReaderAnnouncements = useClientSettings(
@@ -776,6 +805,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     turnDiffSummaries,
     supportsConversationRollback,
     threadStartCheckpointAvailable,
+    historyGaps: historyControls?.gaps?.length ? historyControls.gaps : undefined,
     availableRevertTurnCounts,
     worktreeSetup,
     toolCallVisibility,
@@ -1067,18 +1097,16 @@ const ConversationTimeline = memo(function ConversationTimeline({
   };
 
   const measureTimelineGutter = (viewportElement: HTMLElement) => {
-    const viewportWidth = viewportElement.getBoundingClientRect().width;
-    const contentWidth =
-      viewportElement.querySelector<HTMLElement>("[data-timeline-root]")?.getBoundingClientRect()
-        .width ?? viewportWidth;
-    const nextHasPersistentGutter = resolveTimelineMinimapHasPersistentGutter(
-      viewportWidth,
-      contentWidth,
-    );
+    const lane = viewportElement.querySelector<HTMLElement>("[data-timeline-root]");
+    // ChatCanvas can shift the lane off center, so measure the gutter the minimap sits in.
+    const sideGutter = lane
+      ? lane.getBoundingClientRect().left - viewportElement.getBoundingClientRect().left
+      : 0;
+    const nextHasPersistentGutter = resolveTimelineMinimapHasPersistentGutter(sideGutter);
     setMinimapHasPersistentGutter((current) =>
       current === nextHasPersistentGutter ? current : nextHasPersistentGutter,
     );
-    const nextHitStrip = resolveTimelineMinimapHitStrip(viewportWidth, contentWidth);
+    const nextHitStrip = resolveTimelineMinimapHitStrip(sideGutter);
     setMinimapHitStrip((current) =>
       current.left === nextHitStrip.left && current.width === nextHitStrip.width
         ? current
@@ -1095,16 +1123,17 @@ const ConversationTimeline = memo(function ConversationTimeline({
     }
     handleScroll();
   });
-  // The content lane only changes width with the viewport or the chat width
-  // setting, never with streamed content; measuring per content frame would
-  // force a layout on every chunk.
-  const measuredLaneWidthRef = useRef<number | null>(null);
+  // The content lane only moves or changes width with the viewport, the chat
+  // width setting or the canvas insets (which resize its row frame), never with
+  // streamed content; measuring per content frame would force a layout on every chunk.
+  const measuredLaneWidthRef = useRef<string | null>(null);
   const observeLaneWidth = (lane: HTMLDivElement | null) => {
-    if (!lane) return;
-    return observeResize(lane, (entries) => {
-      const width = entries.at(-1)?.contentRect.width;
-      if (width === undefined || width === measuredLaneWidthRef.current) return;
-      measuredLaneWidthRef.current = width;
+    const frame = lane?.parentElement;
+    if (!lane || !frame) return;
+    return observeResize([frame, lane], () => {
+      const widths = `${frame.clientWidth}:${lane.clientWidth}`;
+      if (widths === measuredLaneWidthRef.current) return;
+      measuredLaneWidthRef.current = widths;
       const viewportElement = lane.closest<HTMLElement>("[data-assistant-citation-viewport]");
       if (viewportElement) measureTimelineGutter(viewportElement);
     });
@@ -1159,6 +1188,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     onOpenToolDiff,
     onOpenThread,
     renderHtmlRender,
+    renderMcpApp,
     turnItemSource,
     workflowOpening,
     onForkFromRun,
@@ -1367,11 +1397,27 @@ const ConversationTimeline = memo(function ConversationTimeline({
     contentInsetEndAdjustment,
   });
 
+  const activeFindDeferredTurnKey =
+    activeFindMatch === null
+      ? null
+      : timelineEntries
+          .flatMap((entry) => {
+            if (entry.kind !== "work") return [];
+            const deferredWork = entry.entry.projectedItem?.item.deferredWork;
+            if (deferredWork?.deferredTurn !== true) return [];
+            if (activeFindMatch.runId !== null && entry.entry.runId !== activeFindMatch.runId) {
+              return [];
+            }
+            return [deferredWork.cursor];
+          })
+          .join("\n") || null;
+
   useThreadFindNavigation({
     // Find reveals its match only after the opening restore settles; both
     // scroll the list directly, so the restore would otherwise pull it back.
     listReady: findListReady && !restoringThreadPosition,
     historyControls,
+    deferredTurnKey: activeFindDeferredTurnKey,
     entries: timelineEntries,
     container: timelineViewportElement,
     query: normalizedFindQuery,
@@ -1403,8 +1449,22 @@ const ConversationTimeline = memo(function ConversationTimeline({
       return next;
     });
   });
+  const gapSeamsByRow = historyGapSeamsByRow(
+    historyControls?.gaps,
+    rows,
+    timelineRowHistoryEndOrdinal,
+  );
+  const gapRowsKey = gapSeamsByRow.size === 0 ? "" : JSON.stringify([...gapSeamsByRow]);
+  const onLoadGap = historyControls?.onLoadGap;
+  const gapControls = (rowId: string | null) =>
+    onLoadGap
+      ? gapSeamsByRow
+          .get(rowId)
+          ?.map((seam) => <TimelineHistoryGap key={seam} onLoad={() => onLoadGap(seam)} />)
+      : null;
   const renderItem = ({ item }: { item: MessagesTimelineRow }) => (
     <TimelineRowCtx value={sharedState}>
+      {gapControls(item.id)}
       <div
         className="messages-timeline-row-frame"
         onPlayCapture={(event) => onAudioPlaybackChange(item.id, event)}
@@ -1424,12 +1484,19 @@ const ConversationTimeline = memo(function ConversationTimeline({
       </div>
     </TimelineRowCtx>
   );
-  const listExtraData = { identity: listIdentityKey, rowCount: rows.length, sharedState };
+  const listExtraData = {
+    identity: listIdentityKey,
+    rowCount: rows.length,
+    sharedState,
+    gapRowsKey,
+  };
   const timelineListFooter = (
     <TimelineListFooter
       composerInset={anchoredEndSpace ? 0 : contentInsetEndAdjustment}
       onGrow={onFooterGrow}
+      status={footerStatus}
     >
+      {gapControls(null)}
       {footer}
       {unmatchedPendingApprovals.length > 0 ? (
         <TimelineRowCtx value={sharedState}>
@@ -1453,24 +1520,25 @@ const ConversationTimeline = memo(function ConversationTimeline({
   };
 
   if (showsEmptyState) {
-    if (hideEmptyPlaceholder) {
-      return (
-        <>
-          {activityAnnouncer}
-          <div className="h-full min-h-0" data-timeline-loading="true" />
-        </>
-      );
-    }
     return (
       <>
         {activityAnnouncer}
         <div
-          className="flex h-full items-center justify-center ps-(--chat-lane-inset-start) pe-(--chat-lane-inset-end)"
-          style={{ paddingBottom: emptyPlaceholderInset }}
+          className="relative flex h-full min-h-0 items-center justify-center ps-(--chat-lane-inset-start) pe-(--chat-lane-inset-end)"
+          data-timeline-loading={hideEmptyPlaceholder ? "true" : undefined}
+          style={{ paddingBottom: hideEmptyPlaceholder ? undefined : emptyPlaceholderInset }}
         >
-          <p className="text-sm text-muted-foreground">
-            <T>Send a message to start the conversation.</T>
-          </p>
+          {footerStatus === null ? null : (
+            <div className="chat-composer-lane pointer-events-none absolute inset-x-0 top-0">
+              {listHeaderLeadingContent}
+              {footerStatus}
+            </div>
+          )}
+          {hideEmptyPlaceholder ? null : (
+            <p className="text-sm text-muted-foreground">
+              <T>Send a message to start the conversation.</T>
+            </p>
+          )}
         </div>
       </>
     );
@@ -1535,6 +1603,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
               // Keyboard scrolling only moves the focused element; F6 and clicks land here.
               tabIndex={-1}
               data-workspace-focus-default
+              // LegendList defaults this to true and writes inline overflowX: "auto", overriding overflow-x-hidden.
+              showsHorizontalScrollIndicator={false}
               className={cn(
                 "messages-timeline-scroll scrollbar-gutter-both h-full min-h-0 overflow-x-hidden overscroll-y-contain [overflow-anchor:none]",
                 topFadeEnabled && "topbar-scroll-fade",
@@ -1576,27 +1646,70 @@ function TimelineHistoryControl(props: MessagesTimelineHistoryControls) {
     <div className="messages-timeline-row-frame">
       <div className="chat-content-lane flex flex-col gap-1.5 pb-2">
         {props.hasMoreHistory ? (
-          <button
-            type="button"
+          <TimelineHistoryDivider
             disabled={props.loading}
             aria-label={gt("Load earlier turns")}
             onClick={() => props.onLoadEarlier()}
-            className="flex w-full cursor-pointer items-center gap-3 py-1.5 text-muted-foreground text-xs hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-default"
           >
-            <span aria-hidden="true" className="h-px flex-1 bg-border/70" />
-            <span className="shrink-0">
-              {props.loading ? gt("Loading earlier turns…") : gt("Load earlier turns")}
-            </span>
-            <span aria-hidden="true" className="h-px flex-1 bg-border/70" />
-          </button>
+            {props.loading ? gt("Loading earlier turns…") : gt("Load earlier turns")}
+          </TimelineHistoryDivider>
         ) : null}
         {props.error !== null ? (
-          <p role="status" className="text-center text-muted-foreground text-xs">
+          <p role="status" className="wrap-anywhere text-center text-muted-foreground text-xs">
             {threadErrorText(props.error, messages)}
           </p>
         ) : null}
       </div>
     </div>
+  );
+}
+
+function TimelineHistoryGap({ onLoad }: { onLoad: () => Promise<unknown> }) {
+  const gt = useGT();
+  const [loading, setLoading] = useState(false);
+  return (
+    <div className="messages-timeline-row-frame">
+      <div className="chat-content-lane pb-4">
+        <TimelineHistoryDivider
+          dashed
+          disabled={loading}
+          onClick={() => {
+            setLoading(true);
+            void onLoad().finally(() => setLoading(false));
+          }}
+        >
+          {loading ? gt("Loading skipped turns…") : gt("Load skipped turns")}
+        </TimelineHistoryDivider>
+      </div>
+    </div>
+  );
+}
+
+function TimelineHistoryDivider({
+  dashed = false,
+  children,
+  ...props
+}: {
+  readonly dashed?: boolean;
+  readonly children: ReactNode;
+  readonly disabled: boolean;
+  readonly onClick: () => void;
+  readonly "aria-label"?: string;
+}) {
+  const rule = cn(
+    "h-px flex-1",
+    dashed ? "border-border/70 border-t border-dashed" : "bg-border/70",
+  );
+  return (
+    <button
+      type="button"
+      {...props}
+      className="flex w-full cursor-pointer items-center gap-3 py-1.5 text-muted-foreground text-xs hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-default"
+    >
+      <span aria-hidden="true" className={rule} />
+      <span className="shrink-0">{children}</span>
+      <span aria-hidden="true" className={rule} />
+    </button>
   );
 }
 

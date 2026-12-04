@@ -66,9 +66,8 @@ fn connect(
 ) -> Result<(Connection, GlobalList, EventQueue<Capture>, Capture)> {
     let (globals, queue) = registry_queue_init::<Capture>(&connection)?;
     let qh = queue.handle();
-    let mapping = globals.bind::<Mapping, _, _>(&qh, 1..=1, ()).map_err(|_| {
-        "Update Hyprland: its window-mapping protocol is required for exact active-window capture."
-    })?;
+    let mapping = globals.bind::<Mapping,_,_>(&qh, 1..=1, ())
+        .map_err(|_| "Update Hyprland: its window-mapping protocol is required for exact active-window capture.")?;
     let export = globals
         .bind::<Export, _, _>(&qh, 2..=2, ())
         .map_err(|_| "This Hyprland version does not support window export v2.")?;

@@ -58,7 +58,17 @@ const browserHelperSource =
   `process.stderr.on("error",()=>process.exit(0)).write(` +
   `"${ANTIGRAVITY_AUTH_BROWSER_MARKER}"+JSON.stringify(process.argv[1])+"\\n",` +
   `()=>process.exit(0))`;
+// Node process warnings (e.g. NODE_USE_ENV_PROXY's) would break the helper's exact stderr contract.
+const browserHelperArguments = (url: string) => [
+  "--no-warnings",
+  "-e",
+  browserHelperSource,
+  "--",
+  url,
+];
 const browserPreflightUrl = "https://example.invalid/tempo-antigravity-browser-preflight";
+// Helper path -> fingerprint of the runtime file and environment that last passed the preflight.
+const verifiedBrowserHelpers = new Map<string, string>();
 
 const removedEnvironmentKeys = new Set([
   "GEMINI_API_KEY",
@@ -88,7 +98,6 @@ export interface AntigravityProfile {
   readonly geminiHome: string;
   readonly acpDirectory: string;
   readonly tokenPath: string;
-  readonly tempDirectory: string;
   readonly browserCommand: string;
   readonly caBundlePath?: string;
 }
@@ -180,7 +189,7 @@ export function isAntigravitySignInRequiredError(error: unknown): boolean {
 
 export interface AntigravityInstanceDirectories {
   readonly profile: string;
-  /** Keep beside the profile: 120-character archive members under its longer name would exceed Windows' 260-character limit. */
+  /** Per-process temp folders from earlier releases; the driver only sweeps leftovers here. */
   readonly runtimeTemp: string;
 }
 
@@ -205,7 +214,6 @@ function antigravityEnvironment(
   profile: AntigravityProfile,
   baseEnv: NodeJS.ProcessEnv,
   auth: AntigravityAuthConfig,
-  runtimeTempDirectory?: string,
 ) {
   const environment: NodeJS.ProcessEnv = {};
   for (const [key, value] of Object.entries(baseEnv)) {
@@ -219,8 +227,6 @@ function antigravityEnvironment(
       : auth.authMethod === "agent-platform" && auth.apiKey
         ? { GOOGLE_API_KEY: auth.apiKey }
         : {};
-  // Each launch unpacks about 1 GB; use Tempo-owned temp so the driver can reclaim files after force-kill.
-  const tempDirectory = runtimeTempDirectory ?? profile.tempDirectory;
   return {
     ...environment,
     ...credential,
@@ -245,11 +251,35 @@ function antigravityEnvironment(
     BROWSER: profile.browserCommand,
     PYTHONUNBUFFERED: "1",
     ELECTRON_RUN_AS_NODE: "1",
-    ...(profile.platform === "win32"
-      ? { TEMP: tempDirectory, TMP: tempDirectory }
-      : { TMPDIR: tempDirectory }),
   };
 }
+
+/** Bundled Python may look for certificates at paths absent on this Linux distribution. */
+const resolveAntigravityCaBundle = Effect.fn("resolveAntigravityCaBundle")(function* (
+  platform: NodeJS.Platform,
+  baseEnv: NodeJS.ProcessEnv,
+) {
+  if (platform !== "linux") return undefined;
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  // Relative paths would resolve differently when the agent runs in the project directory.
+  for (const candidate of [
+    baseEnv.NIX_SSL_CERT_FILE,
+    "/etc/ssl/certs/ca-bundle.crt",
+    "/etc/ssl/certs/ca-certificates.crt",
+    "/etc/pki/tls/certs/ca-bundle.crt",
+    "/etc/ssl/cert.pem",
+  ]) {
+    if (
+      candidate &&
+      path.isAbsolute(candidate) &&
+      (yield* fs.exists(candidate).pipe(Effect.orElseSucceed(() => false)))
+    ) {
+      return candidate;
+    }
+  }
+  return undefined;
+});
 
 class AntigravitySkillLinkError extends Schema.TaggedError<AntigravitySkillLinkError>()(
   "AntigravitySkillLinkError",
@@ -264,9 +294,10 @@ const antigravityUserConfigFiles = [
   ["AGENTS.md"],
   ["GEMINI.md"],
   ["config", "skills.json"],
+  ["config", "mcp_config.json"],
 ] as const;
 
-/** Private GEMINI_HOME isolates credentials/hooks/MCP; link global skills and rules from the real ~/.gemini. */
+/** Private GEMINI_HOME isolates credentials and hooks; link global skills, rules and MCP servers from the real ~/.gemini. */
 const linkAntigravityUserConfig = Effect.fn("linkAntigravityUserConfig")(function* (input: {
   readonly profileDirectory: string;
   readonly userHome: string;
@@ -306,9 +337,8 @@ const linkAntigravityUserConfig = Effect.fn("linkAntigravityUserConfig")(functio
       const existing = yield* fs.readLink(link).pipe(
         Effect.map((value): string | undefined => path.resolve(path.dirname(link), value)),
         Effect.catchReason("PlatformError", "NotFound", () => Effect.undefined),
-        // An empty folder is the harness's placeholder from a launch without the link.
-        // rmdir refuses a non-empty folder, so content added meanwhile is never deleted.
-        // A regular file on a skill-directory path is a stale fake symlink; remove it.
+        // An empty folder or file is the harness's placeholder from a launch without the link
+        // (the CLI writes a 0-byte mcp_config.json). rmdir refuses a non-empty folder.
         // A regular file on a config-file path is the profile's own rule — leave it.
         Effect.catch((error) =>
           Effect.tryPromise({
@@ -318,9 +348,11 @@ const linkAntigravityUserConfig = Effect.fn("linkAntigravityUserConfig")(functio
             Effect.flatMap((stat) => {
               const clear = stat.isDirectory()
                 ? () => NodeFSP.rmdir(link)
-                : type !== "file"
+                : stat.isFile() && stat.size === 0
                   ? () => NodeFSP.unlink(link)
-                  : null;
+                  : type !== "file"
+                    ? () => NodeFSP.unlink(link)
+                    : null;
               return clear === null
                 ? Effect.fail(new AntigravitySkillLinkError({ link, cause: error }))
                 : Effect.tryPromise({
@@ -379,7 +411,7 @@ const copyAntigravityUserConfigFiles = Effect.fn("copyAntigravityUserConfigFiles
       const target = path.join(input.userHome, ".gemini", ...segments);
       yield* Effect.gen(function* () {
         const current = yield* readOptional(link);
-        if (current !== undefined && current !== copies[key]) {
+        if (current !== undefined && current !== "" && current !== copies[key]) {
           delete copies[key];
           return;
         }
@@ -419,7 +451,6 @@ export const prepareAntigravityProfile = Effect.fn("prepareAntigravityProfile")(
   readonly platform?: NodeJS.Platform;
   readonly auth?: AntigravityAuthConfig;
   readonly userHome?: string;
-  readonly tempDirectory?: string;
 }) {
   const auth = input.auth ?? ANTIGRAVITY_PERSONAL_AUTH;
   const fs = yield* FileSystem.FileSystem;
@@ -446,7 +477,7 @@ export const prepareAntigravityProfile = Effect.fn("prepareAntigravityProfile")(
     ));
   const helperExecutable =
     platform === "win32" ? runtimeExecutablePath.replaceAll("\\", "/") : runtimeExecutablePath;
-  const browserArguments = [helperExecutable, "-e", browserHelperSource, "--", "%s"];
+  const browserArguments = [helperExecutable, ...browserHelperArguments("%s")];
   const browserCommand = browserArguments.map(quoteBrowserArgument).join(" ");
   if (
     browserCommand.includes(platform === "win32" ? ";" : ":") ||
@@ -462,41 +493,33 @@ export const prepareAntigravityProfile = Effect.fn("prepareAntigravityProfile")(
 
   const geminiHome = path.resolve(input.profileDirectory);
   const acpDirectory = path.join(geminiHome, "antigravity-acp");
-  const tempDirectory = input.tempDirectory ?? path.join(acpDirectory, "tmp");
-  let caBundlePath: string | undefined;
-  if (platform === "linux") {
-    // Bundled Python may look for certificates at paths absent on this distribution.
-    // Relative paths would resolve differently when the agent runs in the project directory.
-    for (const candidate of [
-      (input.baseEnv ?? process.env).NIX_SSL_CERT_FILE,
-      "/etc/ssl/certs/ca-bundle.crt",
-      "/etc/ssl/certs/ca-certificates.crt",
-      "/etc/pki/tls/certs/ca-bundle.crt",
-      "/etc/ssl/cert.pem",
-    ]) {
-      if (
-        candidate &&
-        path.isAbsolute(candidate) &&
-        (yield* fs.exists(candidate).pipe(Effect.orElseSucceed(() => false)))
-      ) {
-        caBundlePath = candidate;
-        break;
-      }
-    }
-  }
+  const caBundlePath = yield* resolveAntigravityCaBundle(platform, input.baseEnv ?? process.env);
   const profile: AntigravityProfile = {
     platform,
     geminiHome,
     acpDirectory,
     tokenPath: path.join(acpDirectory, "acp_token.json"),
-    tempDirectory,
     browserCommand,
     ...(caBundlePath === undefined ? {} : { caBundlePath }),
   };
   const environment = antigravityEnvironment(profile, input.baseEnv ?? process.env, auth);
-  yield* Effect.gen(function* () {
+  const runtimeInfo = yield* fs.stat(helperExecutable).pipe(Effect.option);
+  const fingerprint = Option.map(runtimeInfo, (info) =>
+    JSON.stringify([
+      platform,
+      String(info.dev),
+      String(Option.getOrUndefined(info.ino)),
+      String(info.size),
+      Option.getOrUndefined(info.mtime)?.getTime(),
+      Object.entries(environment).toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+    ]),
+  );
+  const alreadyVerified =
+    Option.isSome(fingerprint) &&
+    verifiedBrowserHelpers.get(helperExecutable) === fingerprint.value;
+  const preflight = Effect.gen(function* () {
     const child = yield* spawner.spawn(
-      ChildProcess.make(helperExecutable, ["-e", browserHelperSource, "--", browserPreflightUrl], {
+      ChildProcess.make(helperExecutable, browserHelperArguments(browserPreflightUrl), {
         env: environment,
         extendEnv: false,
         shell: false,
@@ -535,8 +558,12 @@ export const prepareAntigravityProfile = Effect.fn("prepareAntigravityProfile")(
         : authSupportError("Antigravity browser suppression could not be verified."),
     ),
   );
+  if (!alreadyVerified) {
+    yield* preflight;
+    if (Option.isSome(fingerprint)) verifiedBrowserHelpers.set(helperExecutable, fingerprint.value);
+  }
 
-  for (const directory of [geminiHome, acpDirectory, tempDirectory]) {
+  for (const directory of [geminiHome, acpDirectory]) {
     yield* fs
       .makeDirectory(directory, { recursive: true, mode: 0o700 })
       .pipe(
@@ -574,7 +601,6 @@ export function buildAntigravityAcpSpawnInput(input: {
   readonly cwd: string;
   readonly baseEnv?: NodeJS.ProcessEnv;
   readonly auth?: AntigravityAuthConfig;
-  readonly runtimeTempDirectory?: string;
 }): AcpSessionRuntime.AcpSpawnInput {
   return {
     command: input.installation.executablePath,
@@ -592,7 +618,6 @@ export function buildAntigravityAcpSpawnInput(input: {
       input.profile,
       input.baseEnv ?? process.env,
       input.auth ?? ANTIGRAVITY_PERSONAL_AUTH,
-      input.runtimeTempDirectory,
     ),
     extendEnv: false,
   };

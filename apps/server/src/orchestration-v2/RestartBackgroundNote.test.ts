@@ -330,44 +330,42 @@ it("tells the next completed turn about delegated tasks its Stop interrupted, on
   assert.deepEqual(pending([spawning, run(3, codexThread, { requestedAt: at(2) })]), [stopped]);
 });
 
-// regression: #45603 runs × attempts scan blocked the event loop on long threads
-it("reads each attempt once when finding stopped delegated tasks", () => {
-  const at = (minute: number) => DateTime.makeUnsafe(`2026-10-03T10:0${minute}:00.000Z`);
-  const spawning = run(1, claudeThread, {
-    requestedAt: at(0),
-    delegatedCompletion: { disposition: "stopped", nextGeneration: 1, delivery: null },
-  });
-  const later = run(2, claudeThread, { requestedAt: at(2) });
-  let attemptReads = 0;
-  const attempts = [spawning, later].map((source) => ({
-    get id() {
-      attemptReads += 1;
-      return source.activeAttemptId!;
-    },
+// regression: #45603 turn start scanned every attempt for every run after a Stop
+it("reads each attempt once when looking for stopped delegated tasks", () => {
+  const runs = Array.from({ length: 200 }, (_, index) =>
+    run(index + 1, claudeThread, {
+      requestedAt: DateTime.makeUnsafe(1_700_000_000_000 + index),
+      ...(index === 0
+        ? { delegatedCompletion: { disposition: "stopped", nextGeneration: 1, delivery: null } }
+        : {}),
+    }),
+  );
+  let runIdReads = 0;
+  const attempts = runs.map((source) => ({
+    id: source.activeAttemptId!,
     get runId() {
-      attemptReads += 1;
+      runIdReads += 1;
       return source.id;
     },
   }));
   pendingStoppedDelegatedTasks({
     providerThreadId: claudeThread,
-    runs: [spawning, later],
-    providerTurns: [spawning, later].map(turnFor),
+    runs,
+    providerTurns: runs.map(turnFor),
     attempts,
     subagents: [
       {
         id: NodeId.make("stopped"),
-        runId: spawning.id,
+        runId: runs[0]!.id,
         origin: "app_owned",
         prompt: "Run stopped.",
         title: null,
         status: "interrupted",
         completionDelivery: { state: "disposed", observedByRunId: null },
-        completedAt: at(1),
+        completedAt: DateTime.makeUnsafe(1_700_000_000_000),
       } as OrchestrationV2Subagent,
     ],
     compactionMessageIds: new Set(),
   });
-  // One pass over attempts (id + runId each), not runs × attempts.
-  assert.isTrue(attemptReads <= attempts.length * 2);
+  assert.isAtMost(runIdReads, attempts.length);
 });

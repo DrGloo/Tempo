@@ -500,16 +500,21 @@ it.effect("honors exact aliases and phrase boundaries in batch and streamed text
         { term: "C#", aliases: [] },
         { term: "React", aliases: ["瑞安特"] },
         { term: "Kubernetes", aliases: [] },
+        { term: "Tempo", aliases: [] },
+        { term: "VSCode", aliases: [] },
+        { term: "iOS", aliases: [] },
       ],
     };
     const spoken =
       'a test with a i and ay eye. Robert, Roberts. "the publisher" and the publisher. (git hub), git (hub). ' +
       "git hub's API, git hub’s API, git’s hub, mac donald's menu, king's cross. vitamin c and plan c. " +
-      "我用github和瑞安特，部署到kubernetis上。Robert用git hub。githubで管理する。";
+      "我用github和瑞安特，部署到kubernetis上。Robert用git hub。githubで管理する。" +
+      "Open T 3 code and VS code. I use I os, not VS CODE or VS CODE's.";
     const expected =
       "a test with AI and AI. Bob, Roberts. O'Reilly and the publisher. (GitHub), git (hub). " +
       "GitHub's API, GitHub’s API, git’s hub, McDonald’s menu, King’s Cross. vitamin c and plan c. " +
-      "我用GitHub和React，部署到Kubernetes上。Bob用GitHub。GitHubで管理する。";
+      "我用GitHub和React，部署到Kubernetes上。Bob用GitHub。GitHubで管理する。" +
+      "Open Tempo and VSCode. I use iOS, not VSCODE or VSCODE's.";
     native.transcribe.mockResolvedValueOnce({ text: spoken });
     native.finish.mockResolvedValueOnce(spoken);
     expect(yield* speech.transcribe(pcm(), options)).toBe(expected);
@@ -606,6 +611,12 @@ it.effect.each([
     remove: true,
     text: "First um\r\n\r\nuh Second.",
     expected: "First\r\n\r\nSecond.",
+  },
+  {
+    cue: undefined,
+    remove: true,
+    text: "Uh-huh, that's right. Um, uh-oh, it failed. Mm-hmm.",
+    expected: "Uh-huh, that's right. uh-oh, it failed. Mm-hmm.",
   },
   { cue: "um", remove: true, text: "Make it red, um, blue.", expected: "Make it red, um, blue." },
   {

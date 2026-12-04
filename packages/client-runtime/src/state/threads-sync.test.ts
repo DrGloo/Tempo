@@ -5,10 +5,14 @@ import {
   MessageId,
   NodeId,
   ORCHESTRATION_V2_WS_METHODS,
+  OrchestrationV2ProjectedTurnItem,
+  ProviderDriverKind,
+  ProviderInstanceId,
   RuntimeRequestId,
   RunId,
   ThreadId,
   TurnItemId,
+  type OrchestrationV2Subagent,
   type OrchestrationV2ThreadDetailSnapshot,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2ThreadStreamItem,
@@ -21,6 +25,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
+import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Scheduler from "effect/Scheduler";
@@ -49,7 +54,7 @@ import {
   decodeOrDiscardOrchestrationCache,
 } from "../platform/orchestrationCache.ts";
 import * as RpcSession from "../rpc/session.ts";
-import { v2Now, v2Projection, v2ThreadId } from "./orchestrationV2TestFixtures.ts";
+import { v2MessageRow, v2Now, v2Projection, v2ThreadId } from "./orchestrationV2TestFixtures.ts";
 import { onThreadRequestsResolved, type ThreadRequestsResolved } from "./threadRequests.ts";
 import { EMPTY_THREAD_HISTORY_META } from "./threadHistoryMerge.ts";
 import * as ThreadHistoryController from "./threadHistoryController.ts";
@@ -83,6 +88,9 @@ const BASE_PROJECTION: OrchestrationV2ThreadProjection = {
 };
 
 const TEST_DEFECT = { defect: "Malformed snapshot" } as const;
+const decodeProjectedTurnItem = Schema.decodeEffect(
+  Schema.toCodecJson(OrchestrationV2ProjectedTurnItem),
+);
 
 type TestThreadInput = OrchestrationV2ThreadStreamItem | Error | typeof TEST_DEFECT;
 
@@ -97,6 +105,7 @@ function testSession(
     ready: Effect.void,
     probe: Effect.void,
     inboundFrames: Effect.succeed(0),
+    awaitingReply: Effect.succeed(false),
     closed: Effect.never,
   };
 }
@@ -126,6 +135,8 @@ const makeHarness = Effect.fn("TestEnvironmentThreads.makeHarness")(function* (o
   readonly completionMarker?: boolean;
   readonly resumeCache?: NonNullable<Parameters<typeof makeEnvironmentThreadState>[1]>;
   readonly loadCached?: ReturnType<Persistence.EnvironmentCacheStore["Service"]["loadThread"]>;
+  readonly readBootSyncCursorSync?: Persistence.EnvironmentCacheStore["Service"]["readBootSyncCursorSync"];
+  readonly leaseVerified?: PubSub.PubSub<RpcSession.RpcSession>;
   readonly saveThread?: Persistence.EnvironmentCacheStore["Service"]["saveThread"];
   readonly historyPaging?: "enabled" | "no-http" | "no-controller";
   readonly socketSnapshots?: true;
@@ -217,6 +228,9 @@ const makeHarness = Effect.fn("TestEnvironmentThreads.makeHarness")(function* (o
     state: supervisorState,
     session: supervisorSession,
     prepared,
+    ...(options?.leaseVerified === undefined
+      ? {}
+      : { leaseVerified: Stream.fromPubSub(options.leaseVerified) }),
     connect: Effect.void,
     disconnect: Effect.void,
     retryNow: Ref.update(retryCount, (count) => count + 1),
@@ -224,6 +238,9 @@ const makeHarness = Effect.fn("TestEnvironmentThreads.makeHarness")(function* (o
   const cache = Persistence.EnvironmentCacheStore.of({
     loadShell: () => Effect.succeedNone,
     saveShell: () => Effect.void,
+    ...(options?.readBootSyncCursorSync === undefined
+      ? {}
+      : { readBootSyncCursorSync: options.readBootSyncCursorSync }),
     loadThread: (_environmentId, threadId) =>
       options?.loadCached ??
       Effect.succeed(
@@ -297,8 +314,17 @@ const makeHarness = Effect.fn("TestEnvironmentThreads.makeHarness")(function* (o
     threadState,
     loadWork: (anchorId: string) =>
       historyController.loadEarlier(TARGET.environmentId, THREAD_ID, undefined, anchorId),
-    loadEarlier: (throughEntryId?: string) =>
-      historyController.loadEarlier(TARGET.environmentId, THREAD_ID, throughEntryId),
+    loadEarlier: (
+      throughEntryId?: string,
+      range?: { readonly detach?: boolean; readonly gapSeamItemId?: string },
+    ) =>
+      historyController.loadEarlier(
+        TARGET.environmentId,
+        THREAD_ID,
+        throughEntryId,
+        undefined,
+        range,
+      ),
     reconcilePendingWork: historyController.reconcilePendingWork(TARGET.environmentId, THREAD_ID),
     inputs,
     observed,
@@ -423,6 +449,74 @@ const deleted = (sequence = 3): OrchestrationV2ThreadStreamItem => {
 };
 
 describe("EnvironmentThreads", () => {
+  it.effect.each(["disk", "retained"] as const)(
+    "shows a delivered queued message that an older %s cache hid",
+    (cacheKind) =>
+      Effect.gen(function* () {
+        // The former rule hid the queued message of a started run that a restart cancelled.
+        const runId = RunId.make("run-cancelled-after-start");
+        const later = v2MessageRow("Later input", 2);
+        const delivered = {
+          ...v2MessageRow("Delivered before restart", 1).item,
+          runId,
+          inputIntent: "queued_turn",
+        } as OrchestrationV2TurnItem;
+        const projection: OrchestrationV2ThreadProjection = {
+          ...BASE_PROJECTION,
+          runs: [
+            {
+              id: runId,
+              threadId: THREAD_ID,
+              ordinal: 1,
+              providerInstanceId: BASE_PROJECTION.thread.providerInstanceId,
+              modelSelection: BASE_PROJECTION.thread.modelSelection,
+              providerThreadId: null,
+              userMessageId: MessageId.make("Delivered before restart"),
+              rootNodeId: null,
+              activeAttemptId: null,
+              status: "cancelled",
+              requestedAt: v2Now,
+              startedAt: v2Now,
+              completedAt: v2Now,
+              checkpointId: null,
+              contextHandoffId: null,
+            },
+          ],
+          turnItems: [delivered, later.item],
+          visibleTurnItems: [later],
+        };
+        const h = yield* makeHarness({
+          loadCached: Effect.succeedSome({
+            snapshotSequence: CACHED_SNAPSHOT_SEQUENCE,
+            projection,
+          }),
+          ...(cacheKind === "retained"
+            ? {
+                resumeCache: {
+                  owner: undefined,
+                  snapshot: {
+                    state: {
+                      ...EMPTY_ENVIRONMENT_THREAD_STATE,
+                      data: Option.some(projection),
+                      status: "live",
+                    },
+                    sequence: CACHED_SNAPSHOT_SEQUENCE,
+                    persisted: true,
+                  },
+                },
+              }
+            : {}),
+          completionMarker: true,
+        });
+        yield* Queue.offer(h.inputs, synchronized());
+        const state = yield* awaitThreadState(h.observed, (value) => value.status === "live");
+        expect(
+          Option.getOrThrow(state.data).visibleTurnItems.map((row) => row.sourceItemId),
+        ).toEqual([delivered.id, later.sourceItemId]);
+        expect(yield* Ref.get(h.loaderCalls)).toBe(0);
+      }),
+  );
+
   it.effect.each([
     ["disk", false],
     ["retained", false],
@@ -788,8 +882,92 @@ describe("EnvironmentThreads", () => {
         (value) => value.status === "deleted",
       );
       expect(Option.isNone(state.data)).toBe(true);
-      expect(yield* Ref.get(resumed.loaderCalls)).toBe(0);
+      // One HTTP check, then it parks: the old snapshot stays out and no socket opens.
+      yield* TestClock.adjust("1 minute");
+      expect(yield* Ref.get(resumed.loaderCalls)).toBe(1);
+      expect(yield* SubscriptionRef.get(resumed.subscriptionCount)).toBe(0);
     }),
+  );
+
+  it.effect("opens a deleted thread again once the server has it back", () =>
+    Effect.gen(function* () {
+      const resumeCache: NonNullable<Parameters<typeof makeEnvironmentThreadState>[1]> = {
+        snapshot: undefined,
+        owner: undefined,
+      };
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const first = yield* makeHarness({ cached: BASE_PROJECTION, resumeCache });
+          const update = deleted();
+          if (update.kind !== "event") return yield* Effect.die("Expected an event");
+          yield* Queue.offer(first.inputs, { ...update, sequence: 8 });
+          yield* awaitThreadState(first.observed, (value) => value.status === "deleted");
+        }),
+      );
+      const resumed = yield* makeHarness({
+        resumeCache,
+        httpSnapshot: {
+          _tag: "present",
+          snapshot: { snapshotSequence: 12, projection: BASE_PROJECTION },
+        },
+      });
+      yield* Queue.offer(resumed.inputs, synchronized());
+      const state = yield* awaitThreadState(resumed.observed, (value) => value.status === "live");
+      expect(Option.getOrThrow(state.data)).toEqual(BASE_PROJECTION);
+      expect(yield* Ref.get(resumed.loaderCalls)).toBe(1);
+    }),
+  );
+
+  it.effect(
+    "loads a re-imported thread after reconnecting when the first request was unavailable",
+    () => {
+      const dispatcher = new Scheduler.MixedScheduler("sync").makeDispatcher();
+      return Effect.gen(function* () {
+        const resumeCache: NonNullable<Parameters<typeof makeEnvironmentThreadState>[1]> = {
+          snapshot: undefined,
+          owner: undefined,
+        };
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const first = yield* makeHarness({ cached: BASE_PROJECTION, resumeCache });
+            const update = deleted(8);
+            yield* Queue.offer(first.inputs, update);
+            yield* awaitThreadState(first.observed, (value) => value.status === "deleted");
+          }),
+        );
+
+        const restored = {
+          ...BASE_PROJECTION,
+          thread: { ...BASE_PROJECTION.thread, title: "Re-imported thread" },
+        };
+        const reopened = yield* makeHarness({
+          resumeCache,
+          httpSnapshots: [
+            { _tag: "unavailable" },
+            { _tag: "missing" },
+            { _tag: "present", snapshot: { snapshotSequence: 12, projection: restored } },
+          ],
+        });
+        dispatcher.flush();
+        expect(yield* Ref.get(reopened.loaderCalls)).toBe(1);
+
+        yield* reopened.replaceSession;
+        dispatcher.flush();
+        yield* reopened.replaceSession;
+        dispatcher.flush();
+
+        const state = yield* SubscriptionRef.get(reopened.threadState);
+        expect(state.status).toBe("live");
+        expect(Option.getOrNull(state.data)?.thread.title).toBe("Re-imported thread");
+      }).pipe(
+        Effect.scoped,
+        Effect.provideService(Scheduler.Scheduler, {
+          executionMode: "sync",
+          shouldYield: () => false,
+          makeDispatcher: () => dispatcher,
+        }),
+      );
+    },
   );
 
   it.effect("asks the server again after an HTTP miss, since the thread may not exist yet", () =>
@@ -970,6 +1148,53 @@ describe("EnvironmentThreads", () => {
       expect(live.sequence).toBe(CACHED_SNAPSHOT_SEQUENCE + 1);
       expect(yield* Ref.get(harness.lastSubscribeAfterSequence)).toBe(CACHED_SNAPSHOT_SEQUENCE);
       expect(yield* Ref.get(harness.loaderCalls)).toBe(0);
+    }),
+  );
+
+  it.effect("opens a cached live subagent with a snapshot instead of resuming (#44183)", () =>
+    Effect.gen(function* () {
+      const at = DateTime.makeUnsafe("2026-06-20T00:00:00.000Z");
+      const waiting: OrchestrationV2Subagent = {
+        id: NodeId.make("subagent"),
+        threadId: THREAD_ID,
+        runId: null,
+        parentNodeId: NodeId.make("parent-node"),
+        origin: "app_owned",
+        createdBy: "agent",
+        driver: ProviderDriverKind.make("opencode"),
+        providerInstanceId: ProviderInstanceId.make("opencode"),
+        providerThreadId: null,
+        childThreadId: ThreadId.make("thread:child"),
+        nativeTaskRef: null,
+        prompt: "Reply pong",
+        title: "Pong response",
+        model: null,
+        status: "waiting",
+        result: null,
+        startedAt: at,
+        completedAt: null,
+        updatedAt: at,
+      };
+      const completed = { ...waiting, status: "completed" as const, completedAt: at };
+      const harness = yield* makeHarness({
+        cached: { ...BASE_PROJECTION, subagents: [waiting] },
+        completionMarker: true,
+      });
+
+      yield* Queue.offer(
+        harness.inputs,
+        snapshot({ ...BASE_PROJECTION, subagents: [completed] }, CACHED_SNAPSHOT_SEQUENCE),
+      );
+      yield* Queue.offer(harness.inputs, synchronized());
+      const live = yield* awaitThreadState(
+        harness.observed,
+        (value) => value.status === "live" && Option.isSome(value.data),
+      );
+
+      expect(yield* Ref.get(harness.lastSubscribeAfterSequence)).toBeUndefined();
+      expect(Option.getOrThrow(live.data).subagents.map((subagent) => subagent.status)).toEqual([
+        "completed",
+      ]);
     }),
   );
 
@@ -1319,7 +1544,7 @@ describe("EnvironmentThreads", () => {
             (row) => row.sourceItemId === message.id,
           ),
         ).toBe(true);
-        expect(views).toEqual(["conversation", null]);
+        expect(views).toEqual([null]);
       }),
     );
 
@@ -1823,7 +2048,7 @@ describe("EnvironmentThreads", () => {
   );
 
   it.effect.each(["complete", "replacement snapshot", "retry"] as const)(
-    "progressively reveals conversation history before activity, then handles %s",
+    "holds the pages of a jump until its target loads, then handles %s",
     (mode) =>
       Effect.gen(function* () {
         const common = {
@@ -1876,41 +2101,41 @@ describe("EnvironmentThreads", () => {
           sourceItemId: item.id,
           item,
         });
-        const activityStarted = yield* Deferred.make<void>();
-        const releaseActivity = yield* Deferred.make<void>();
-        let activityRequests = 0;
+        const targetStarted = yield* Deferred.make<void>();
+        const releaseTarget = yield* Deferred.make<void>();
+        let targetRequests = 0;
         const harness = yield* makeHarness({
           historyHttpClient: HttpClient.make((request, url) =>
             Effect.gen(function* () {
-              if (url.searchParams.get("cursor") === "next-cursor")
+              expect(url.searchParams.get("throughEntryId")).toBe(prompt.messageId);
+              expect(url.searchParams.get("deferWork")).toBe("1");
+              expect(url.searchParams.get("view")).toBeNull();
+              if (url.searchParams.get("cursor") === "jump-cursor")
                 return HttpClientResponse.fromWeb(
                   request,
                   Response.json({
                     snapshotSequence: 14,
-                    items: [projected(prompt, 0)],
-                    nextCursor: "before-prompt",
+                    items: [projected(message, 0), projected(activity, 1)],
+                    nextCursor: "next-cursor",
                     hasMoreHistory: true,
                   }),
                 );
-              expect(url.searchParams.get("cursor")).toBe("progressive-cursor");
-              const conversationOnly = url.searchParams.get("view") === "conversation";
-              if (!conversationOnly && activityRequests++ === 0) {
-                yield* Deferred.succeed(activityStarted, undefined);
-                yield* Deferred.await(releaseActivity);
+              expect(url.searchParams.get("cursor")).toBe("next-cursor");
+              if (targetRequests++ === 0) {
+                yield* Deferred.succeed(targetStarted, undefined);
+                yield* Deferred.await(releaseTarget);
                 if (mode === "retry")
                   return HttpClientResponse.fromWeb(
                     request,
-                    new Response("Activity unavailable", { status: 503 }),
+                    new Response("History unavailable", { status: 503 }),
                   );
               }
               return HttpClientResponse.fromWeb(
                 request,
                 Response.json({
                   snapshotSequence: 14,
-                  items: conversationOnly
-                    ? [projected(message, 0)]
-                    : [projected(message, 0), projected(activity, 1)],
-                  nextCursor: "next-cursor",
+                  items: [projected(prompt, 0)],
+                  nextCursor: "before-prompt",
                   hasMoreHistory: true,
                 }),
               );
@@ -1919,25 +2144,22 @@ describe("EnvironmentThreads", () => {
         });
         yield* Queue.offer(harness.inputs, {
           ...snapshot(BASE_PROJECTION, 14),
-          historyCursor: "progressive-cursor",
+          historyCursor: "jump-cursor",
           hasMoreHistory: true,
           latestLocalTurnOrdinal: 47,
         });
         yield* awaitThreadState(
           harness.observed,
-          (state) => state.history.historyCursor === "progressive-cursor",
+          (state) => state.history.historyCursor === "jump-cursor",
         );
-        const loading = yield* harness.loadEarlier(message.messageId).pipe(Effect.forkScoped);
-        yield* Deferred.await(activityStarted);
-        const preview = yield* SubscriptionRef.get(harness.threadState);
-        expect(preview.history).toMatchObject({
-          loading: true,
-          historyCursor: "progressive-cursor",
-          expanded: true,
-        });
-        expect(
-          Option.getOrThrow(preview.data).visibleTurnItems.map((row) => row.sourceItemId),
-        ).toEqual([message.id]);
+        const loading = yield* harness.loadEarlier(prompt.messageId).pipe(Effect.forkScoped);
+        yield* Deferred.await(targetStarted);
+        // The first page is in hand, and the timeline has not moved for it.
+        const held = yield* SubscriptionRef.get(harness.threadState);
+        expect(held.history).toMatchObject({ loading: true, historyCursor: "jump-cursor" });
+        expect(Option.getOrThrow(held.data).visibleTurnItems).toEqual(
+          BASE_PROJECTION.visibleTurnItems,
+        );
         if (mode === "replacement snapshot") {
           yield* Queue.offer(harness.inputs, snapshot(BASE_PROJECTION, 15));
           yield* awaitThreadState(
@@ -1945,7 +2167,7 @@ describe("EnvironmentThreads", () => {
             (state) => state.history.historyCursor === null,
           );
         }
-        yield* Deferred.succeed(releaseActivity, undefined);
+        yield* Deferred.succeed(releaseTarget, undefined);
         const result = yield* Fiber.join(loading);
         if (mode === "replacement snapshot") {
           expect(result).toEqual({ _tag: "noop" });
@@ -1958,22 +2180,168 @@ describe("EnvironmentThreads", () => {
         }
         if (mode === "retry") {
           expect(result._tag).toBe("error");
-          expect(yield* harness.loadEarlier()).toEqual({ _tag: "loaded" });
+          const failed = yield* SubscriptionRef.get(harness.threadState);
+          expect(failed.history).toMatchObject({ loading: false, historyCursor: "jump-cursor" });
+          expect(yield* harness.loadEarlier(prompt.messageId)).toEqual({ _tag: "loaded" });
         } else expect(result).toEqual({ _tag: "loaded" });
         const complete = yield* SubscriptionRef.get(harness.threadState);
         expect(complete.history).toMatchObject({
           loading: false,
-          historyCursor: mode === "retry" ? "before-prompt" : "next-cursor",
+          historyCursor: "before-prompt",
           error: null,
           latestLocalTurnOrdinal: 47,
         });
         expect(
           Option.getOrThrow(complete.data).visibleTurnItems.map((row) => row.sourceItemId),
-        ).toEqual(
-          mode === "retry" ? [prompt.id, message.id, activity.id] : [message.id, activity.id],
-        );
-        expect(Option.getOrThrow(complete.data).turnItems).toHaveLength(mode === "retry" ? 3 : 2);
+        ).toEqual([prompt.id, message.id, activity.id]);
+        expect(Option.getOrThrow(complete.data).turnItems).toHaveLength(3);
       }),
+  );
+
+  it.effect.each([false, true])("fills gaps with history start reached: %s", (reachesStart) =>
+    Effect.gen(function* () {
+      const command = (id: string, ordinal: number) => ({
+        id,
+        threadId: THREAD_ID,
+        runId: null,
+        nodeId: null,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal,
+        status: "completed",
+        title: null,
+        startedAt: "2026-06-20T00:00:00.000Z",
+        completedAt: "2026-06-20T00:00:00.000Z",
+        updatedAt: "2026-06-20T00:00:00.000Z",
+        type: "command_execution",
+        input: "pwd",
+        output: "",
+        exitCode: 0,
+      });
+      const projected = (item: ReturnType<typeof command>) => ({
+        position: 0,
+        visibility: "local",
+        sourceThreadId: THREAD_ID,
+        sourceItemId: item.id,
+        item,
+      });
+      const [target, between, late, recent] = [
+        command("item:target", 1),
+        command("item:between", 2),
+        command("item:late", 20),
+        command("item:recent", 50),
+      ];
+      const requests: Array<Record<string, string | null>> = [];
+      const harness = yield* makeHarness({
+        historyHttpClient: HttpClient.make((request, url) => {
+          const cursor = url.searchParams.get("cursor");
+          const through = url.searchParams.get("throughEntryId");
+          requests.push({
+            cursor,
+            through,
+            detach: url.searchParams.get("detach"),
+          });
+          const page =
+            through === between.id
+              ? cursor === "before-late"
+                ? { items: [projected(between)], nextCursor: "before-between" }
+                : { items: [projected(late)], nextCursor: "before-late" }
+              : {
+                  items: [projected(target)],
+                  nextCursor: reachesStart ? null : "before-target",
+                  ...(through === null ? {} : { detached: true }),
+                };
+          return Effect.succeed(
+            HttpClientResponse.fromWeb(
+              request,
+              Response.json({
+                ...page,
+                snapshotSequence: 14,
+                hasMoreHistory: page.nextCursor !== null,
+              }),
+            ),
+          );
+        }),
+      });
+      const decodeRecent = yield* decodeProjectedTurnItem(projected(recent)).pipe(Effect.orDie);
+      yield* Queue.offer(harness.inputs, {
+        ...snapshot(
+          {
+            ...BASE_PROJECTION,
+            turnItems: [decodeRecent.item],
+            visibleTurnItems: [decodeRecent],
+          },
+          14,
+        ),
+        historyCursor: "top-cursor",
+        hasMoreHistory: true,
+        latestLocalTurnOrdinal: 47,
+      });
+      yield* awaitThreadState(
+        harness.observed,
+        (state) => state.history.historyCursor === "top-cursor",
+      );
+      const shown = Effect.map(SubscriptionRef.get(harness.threadState), (state) => ({
+        rows: Option.getOrThrow(state.data).visibleTurnItems.map((row) => row.sourceItemId),
+        history: state.history,
+      }));
+
+      expect(yield* harness.loadEarlier(target.id, { detach: true })).toEqual({ _tag: "loaded" });
+      expect(yield* shown).toMatchObject({
+        rows: [target.id, recent.id],
+        history: {
+          loading: false,
+          historyCursor: reachesStart ? null : "before-target",
+          hasMoreHistory: !reachesStart,
+          gaps: [{ cursor: "top-cursor", seamItemId: recent.id, afterOrdinal: 1 }],
+        },
+      });
+
+      const lateUpdate = yield* decodeProjectedTurnItem(projected(late)).pipe(Effect.orDie);
+      yield* Queue.offer(harness.inputs, {
+        kind: "event",
+        sequence: 15,
+        event: {
+          id: EventId.make("late-gap-update"),
+          type: "turn-item.updated",
+          threadId: THREAD_ID,
+          occurredAt: v2Now,
+          payload: lateUpdate.item,
+        },
+      });
+      yield* Queue.offer(harness.inputs, titleUpdated("After the late update", 16));
+      yield* awaitThreadState(harness.observed, (value) => value.sequence === 16);
+      expect((yield* shown).rows).toEqual([target.id, recent.id]);
+
+      expect(yield* harness.loadEarlier(between.id, { detach: true })).toEqual({
+        _tag: "loaded",
+      });
+      expect(yield* shown).toMatchObject({
+        rows: [target.id, between.id, late.id, recent.id],
+        history: {
+          gaps: [{ cursor: "before-between", seamItemId: between.id, afterOrdinal: 1 }],
+        },
+      });
+
+      expect(yield* harness.loadEarlier(undefined, { gapSeamItemId: between.id })).toEqual({
+        _tag: "loaded",
+      });
+      const filled = yield* shown;
+      expect(filled.rows).toEqual([target.id, between.id, late.id, recent.id]);
+      expect(filled.history.gaps).toBeUndefined();
+      expect(filled.history).toMatchObject({
+        historyCursor: reachesStart ? null : "before-target",
+        hasMoreHistory: !reachesStart,
+      });
+      expect(requests).toEqual([
+        { cursor: "top-cursor", through: target.id, detach: "1" },
+        { cursor: "top-cursor", through: between.id, detach: "1" },
+        { cursor: "before-late", through: between.id, detach: "1" },
+        { cursor: "before-between", through: null, detach: null },
+      ]);
+    }),
   );
 
   it.effect("restores compact socket snapshot turnItems before reducing and caching", () =>
@@ -2775,5 +3143,183 @@ describe("EnvironmentThreads", () => {
       expect(yield* SubscriptionRef.get(harness.subscriptionCount)).toBe(2);
       expect(yield* Ref.get(harness.lastSubscribeAfterSequence)).toBe(CACHED_SNAPSHOT_SEQUENCE + 4);
     }),
+  );
+
+  it.effect(
+    "does not resubscribe onto an unprobed lease on wake when supervisor exposes leaseVerified",
+    () =>
+      Effect.gen(function* () {
+        const leaseVerified = yield* PubSub.unbounded<RpcSession.RpcSession>();
+        const harness = yield* makeHarness({
+          cached: BASE_PROJECTION,
+          leaseVerified,
+        });
+        yield* awaitThreadState(harness.observed, (value) => value.status === "live");
+        expect(yield* SubscriptionRef.get(harness.subscriptionCount)).toBe(1);
+
+        // Raw wakeup must NOT trigger a resubscribe while lease probe is unverified.
+        yield* Queue.offer(harness.wakeups, "application-active-long");
+        yield* TestClock.adjust("50 millis");
+        expect(yield* SubscriptionRef.get(harness.subscriptionCount)).toBe(1);
+
+        // Emitting leaseVerified for the active session resyncs once.
+        const active = Option.getOrThrow(yield* SubscriptionRef.get(harness.supervisorSession));
+        yield* PubSub.publish(leaseVerified, active);
+        yield* awaitSubscriptionCount(harness, 2);
+        expect(yield* SubscriptionRef.get(harness.subscriptionCount)).toBe(2);
+      }),
+  );
+
+  it.effect(
+    "pipelines subscribeThread via readBootSyncCursorSync before loadThread resolves and merges deltas",
+    () =>
+      Effect.gen(function* () {
+        const releaseCache =
+          yield* Deferred.make<Option.Option<OrchestrationV2ThreadDetailSnapshot>>();
+        const harness = yield* makeHarness({
+          completionMarker: true,
+          initialConfig: Effect.never,
+          readBootSyncCursorSync: () => ({
+            activeThreadId: THREAD_ID,
+            threadSequence: CACHED_SNAPSHOT_SEQUENCE,
+          }),
+          loadCached: Deferred.await(releaseCache),
+        });
+
+        // subscribeThread fires immediately from the boot cursor without waiting on loadThread or initialConfig!
+        yield* awaitSubscriptionCount(harness, 1);
+        expect(yield* Ref.get(harness.lastSubscribeAfterSequence)).toBe(CACHED_SNAPSHOT_SEQUENCE);
+        expect(yield* Ref.get(harness.loaderCalls)).toBe(0);
+
+        // Delta + synchronized arrive before loadThread completes; held until cache hydrates.
+        yield* Queue.offerAll(harness.inputs, [
+          titleUpdated("Boot pipelined", CACHED_SNAPSHOT_SEQUENCE + 1),
+          synchronized(),
+        ]);
+        yield* TestClock.adjust("5 millis");
+        expect(Option.isNone((yield* Ref.get(harness.latest)).data)).toBe(true);
+
+        // Completing loadThread hydrates the thread and applies the buffered delta cleanly.
+        yield* Deferred.succeed(
+          releaseCache,
+          Option.some({
+            snapshotSequence: CACHED_SNAPSHOT_SEQUENCE,
+            projection: BASE_PROJECTION,
+          }),
+        );
+        const live = yield* awaitThreadState(
+          harness.observed,
+          (value) =>
+            value.status === "live" &&
+            Option.getOrNull(value.data)?.thread.title === "Boot pipelined",
+        );
+        expect(live.sequence).toBe(CACHED_SNAPSHOT_SEQUENCE + 1);
+      }),
+  );
+
+  it.effect(
+    "self-heals when readBootSyncCursorSync had a cursor but loadThread returns missing cache",
+    () =>
+      Effect.gen(function* () {
+        const releaseCache =
+          yield* Deferred.make<Option.Option<OrchestrationV2ThreadDetailSnapshot>>();
+        const harness = yield* makeHarness({
+          completionMarker: true,
+          socketSnapshots: true,
+          readBootSyncCursorSync: () => ({
+            activeThreadId: THREAD_ID,
+            threadSequence: CACHED_SNAPSHOT_SEQUENCE,
+          }),
+          loadCached: Deferred.await(releaseCache),
+        });
+
+        yield* awaitSubscriptionCount(harness, 1);
+        expect(yield* Ref.get(harness.lastSubscribeAfterSequence)).toBe(CACHED_SNAPSHOT_SEQUENCE);
+
+        // Boot-cursor replay batch arrives, then disk cache turns out to be missing.
+        yield* Queue.offerAll(harness.inputs, [
+          titleUpdated("Should be discarded", CACHED_SNAPSHOT_SEQUENCE + 1),
+          synchronized(),
+        ]);
+        yield* Deferred.succeed(releaseCache, Option.none());
+
+        // Subscription self-heals by resubscribing without afterSequence (full snapshot).
+        yield* awaitSubscriptionCount(harness, 2);
+        expect(yield* Ref.get(harness.lastSubscribeAfterSequence)).toBeUndefined();
+        yield* Queue.offerAll(harness.inputs, [
+          snapshot(
+            { ...BASE_PROJECTION, thread: { ...BASE_PROJECTION.thread, title: "Self-healed" } },
+            CACHED_SNAPSHOT_SEQUENCE + 5,
+          ),
+          synchronized(),
+        ]);
+        const live = yield* awaitThreadState(
+          harness.observed,
+          (value) =>
+            value.status === "live" && Option.getOrNull(value.data)?.thread.title === "Self-healed",
+        );
+        expect(live.sequence).toBe(CACHED_SNAPSHOT_SEQUENCE + 5);
+      }),
+  );
+
+  it.effect(
+    "notifies perf probe when thread synchronized completes on initial sync and warm resume even with unchanged message count",
+    () =>
+      Effect.gen(function* () {
+        const synced: Array<readonly [string, string, number]> = [];
+        const previousProbe = (globalThis as { __tempoPerfProbe?: unknown }).__tempoPerfProbe;
+        (
+          globalThis as {
+            __tempoPerfProbe?: {
+              onThreadSynchronized: (
+                environmentId: string,
+                threadId: string,
+                messageCount: number,
+              ) => void;
+            };
+          }
+        ).__tempoPerfProbe = {
+          onThreadSynchronized: (environmentId, threadId, messageCount) => {
+            synced.push([environmentId, threadId, messageCount]);
+          },
+        };
+        return yield* Effect.gen(function* () {
+          const harness = yield* makeHarness({
+            completionMarker: true,
+            socketSnapshots: true,
+          });
+
+          yield* awaitSubscriptionCount(harness, 1);
+          yield* Queue.offerAll(harness.inputs, [snapshot(BASE_PROJECTION, 10), synchronized()]);
+          yield* awaitThreadState(harness.observed, (value) => value.status === "live");
+          expect(synced).toEqual([
+            [TARGET.environmentId, THREAD_ID, BASE_PROJECTION.messages.length],
+          ]);
+
+          // Seamless speculative replacement swaps Some(s1) -> Some(s2) with 0 new messages.
+          yield* harness.replaceSession;
+          yield* awaitSubscriptionCount(harness, 2);
+          // Nothing emits before the server's synchronized marker arrives.
+          expect(synced).toEqual([
+            [TARGET.environmentId, THREAD_ID, BASE_PROJECTION.messages.length],
+          ]);
+          yield* Queue.offer(harness.inputs, synchronized());
+          yield* awaitThreadState(harness.observed, (value) => value.status === "live");
+          expect(synced).toEqual([
+            [TARGET.environmentId, THREAD_ID, BASE_PROJECTION.messages.length],
+            [TARGET.environmentId, THREAD_ID, BASE_PROJECTION.messages.length],
+          ]);
+        }).pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              if (previousProbe === undefined) {
+                delete (globalThis as { __tempoPerfProbe?: unknown }).__tempoPerfProbe;
+              } else {
+                (globalThis as { __tempoPerfProbe?: unknown }).__tempoPerfProbe = previousProbe;
+              }
+            }),
+          ),
+        );
+      }),
   );
 });

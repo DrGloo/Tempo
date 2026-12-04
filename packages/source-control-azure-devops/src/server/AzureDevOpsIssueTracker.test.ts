@@ -333,10 +333,9 @@ describe("AzureDevOpsIssueTracker", () => {
       expect(bodies[1]).toBe(bodies[0]);
       expect(bodies[0]).toContain("AND [System.State] NOT IN ('shipped')");
       const { query } = JSON.parse(bodies[0]!) as { query: string };
-      // Mentions cannot be asked for over REST, so the filter sends no clause for them.
-      expect(query).not.toContain("@RecentMentions");
       expect(query).toContain(
-        " AND [System.Tags] CONTAINS 'o''hare' AND [System.AssignedTo] = 'theo@acme.test'" +
+        " AND [System.Id] IN (@RecentMentions)" +
+          " AND [System.Tags] CONTAINS 'o''hare' AND [System.AssignedTo] = 'theo@acme.test'" +
           " AND ([System.CreatedDate] < '2026-07-01T00:00:00Z' OR ([System.CreatedDate] = '2026-07-01T00:00:00Z' AND [System.Id] < 7))" +
           " ORDER BY [System.CreatedDate] DESC, [System.Id] DESC",
       );
@@ -361,6 +360,106 @@ describe("AzureDevOpsIssueTracker", () => {
       yield* api.listIssues(firstPage);
       expect(typeReads).toBe(3);
       expect(bodies[3]).toContain("AND [System.State] NOT IN ('released')");
+    }).pipe(Effect.provide(NodeFileSystem.layer)),
+  );
+
+  it.effect("finds a work item by its numeric ID, not only by its title", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const bodies: string[] = [];
+      const api = yield* AzureDevOpsIssueTracker.make.pipe(
+        Effect.provide(
+          Layer.mock(AzureDevOpsCli.AzureDevOpsCli)({
+            execute: ({ args }) => {
+              const resource = args[args.indexOf("--resource") + 1];
+              if (resource === "workitemtypes") {
+                return Effect.succeed(TestSourceControlHost.processOutput(encode(WORK_ITEM_TYPES)));
+              }
+              return fs.readFileString(args[args.indexOf("--in-file") + 1]!).pipe(
+                Effect.orDie,
+                Effect.map((body) => {
+                  bodies.push(body);
+                  return TestSourceControlHost.processOutput(encode({ workItems: [] }));
+                }),
+              );
+            },
+          }),
+        ),
+      );
+      for (const query of ["46", "#46"]) {
+        yield* api.listIssues({
+          cwd: "/w",
+          host: "dev.azure.com",
+          scope: "acme/Web App",
+          state: "open",
+          involvement: "all",
+          query,
+          sort: "updated",
+          limit: 25,
+        });
+      }
+      const queries = bodies.map((body) => (JSON.parse(body) as { query: string }).query);
+      expect(queries).toHaveLength(2);
+      for (const query of queries) {
+        expect(query).toContain("[System.Id] = 46");
+      }
+    }).pipe(Effect.provide(NodeFileSystem.layer)),
+  );
+
+  it.effect("keeps a work item open when only another type finishes in its state", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const queries: string[] = [];
+      const task = {
+        ...WORK_ITEM,
+        id: 12,
+        fields: { ...WORK_ITEM.fields, "System.State": "Verified", "System.WorkItemType": "Task" },
+      };
+      const api = yield* AzureDevOpsIssueTracker.make.pipe(
+        Effect.provide(
+          Layer.mock(AzureDevOpsCli.AzureDevOpsCli)({
+            execute: ({ args }) => {
+              const resource = args[args.indexOf("--resource") + 1];
+              if (resource === "workitemtypes") {
+                // An inherited process may give one state name a category per type.
+                return Effect.succeed(
+                  TestSourceControlHost.processOutput(
+                    encode({
+                      value: [
+                        { name: "Bug", states: [{ name: "Verified", category: "Completed" }] },
+                        { name: "Task", states: [{ name: "Verified", category: "InProgress" }] },
+                      ],
+                    }),
+                  ),
+                );
+              }
+              return fs.readFileString(args[args.indexOf("--in-file") + 1]!).pipe(
+                Effect.orDie,
+                Effect.map((body) => {
+                  if (resource === "wiql") {
+                    queries.push((JSON.parse(body) as { query: string }).query);
+                    return TestSourceControlHost.processOutput(encode({ workItems: [{ id: 12 }] }));
+                  }
+                  return TestSourceControlHost.processOutput(encode({ value: [task] }));
+                }),
+              );
+            },
+          }),
+        ),
+      );
+      const page = yield* api.listIssues({
+        cwd: "/w",
+        host: "dev.azure.com",
+        scope: "acme/Web App",
+        state: "open",
+        involvement: "all",
+        sort: "updated",
+        limit: 10,
+      });
+      expect(queries[0]).not.toContain("[System.State] NOT IN ('verified')");
+      expect(page.items.map((item) => item.state)).toEqual([
+        { category: "open", name: "Verified" },
+      ]);
     }).pipe(Effect.provide(NodeFileSystem.layer)),
   );
 
@@ -557,5 +656,87 @@ describe("AzureDevOpsIssueTracker", () => {
       expect(error.detail).toBe("Could not write the Azure DevOps request body.");
       expect(error.cause).toBe(denied);
     }),
+  );
+  it.effect("lists team members as assignees when az writes isContainer as null", () =>
+    Effect.gen(function* () {
+      const api = yield* tracker((args) => {
+        if (args.includes("list-member")) {
+          // `az devops team list-member` writes the fields it has no value for as null.
+          return encode([
+            {
+              identity: {
+                displayName: "Octo Cat",
+                uniqueName: "octo@acme.test",
+                imageUrl: "https://dev.azure.com/acme/_api/_common/identityImage?id=1",
+                isContainer: null,
+                inactive: null,
+              },
+            },
+          ]);
+        }
+        if (args[1] === "team") return encode([{ id: "team-1" }]);
+        return encode({ value: [] });
+      });
+      const candidates = yield* api.listCandidates!({
+        cwd: "/w",
+        host: "dev.azure.com",
+        scope: "acme/Web App",
+      });
+      expect(candidates.assignees.map((assignee) => assignee.login)).toEqual(["octo@acme.test"]);
+    }),
+  );
+
+  it.effect("does not list a work item that mentions nobody under Mentioning me", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const queries: string[] = [];
+      const api = yield* AzureDevOpsIssueTracker.make.pipe(
+        Effect.provide(
+          Layer.mock(AzureDevOpsCli.AzureDevOpsCli)({
+            execute: ({ args }) => {
+              const resource = args[args.indexOf("--resource") + 1];
+              if (resource !== "wiql" && resource !== "workitemsbatch") {
+                return Effect.succeed(TestSourceControlHost.processOutput(answer(args)));
+              }
+              return fs.readFileString(args[args.indexOf("--in-file") + 1]!).pipe(
+                Effect.orDie,
+                Effect.map((body) => {
+                  if (resource === "workitemsbatch") {
+                    return TestSourceControlHost.processOutput(
+                      encode({ count: 1, value: [WORK_ITEM] }),
+                    );
+                  }
+                  const { query } = JSON.parse(body) as { query: string };
+                  queries.push(query);
+                  // Azure matches #7, which mentions nobody, only when the query asks for no
+                  // more than the unfiltered list does.
+                  const unfiltered = queries[0] === query;
+                  return TestSourceControlHost.processOutput(
+                    encode({ workItems: unfiltered ? [{ id: 7 }] : [] }),
+                  );
+                }),
+              );
+            },
+          }),
+        ),
+      );
+      const input = {
+        cwd: "/w",
+        host: "dev.azure.com",
+        scope: "acme/Web App",
+        state: "all",
+        sort: "updated",
+        limit: 10,
+      } as const;
+      const everyone = yield* api.listIssues({ ...input, involvement: "all" });
+      expect(everyone.items.map((item) => item.key)).toEqual(["7"]);
+
+      const mentioned = yield* api.listIssues({
+        ...input,
+        involvement: "mentioned",
+        viewer: "julius@acme.test",
+      });
+      expect(mentioned.items.map((item) => item.key)).toEqual([]);
+    }).pipe(Effect.provide(NodeFileSystem.layer)),
   );
 });

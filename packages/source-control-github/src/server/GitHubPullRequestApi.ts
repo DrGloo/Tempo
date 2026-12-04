@@ -515,6 +515,7 @@ export class GitHubPullRequestApi extends Context.Service<
     readonly getRoutingIdentity: (input: {
       readonly cwd: string;
       readonly host: string;
+      readonly repository?: string;
     }) => Effect.Effect<
       { readonly accountId: string; readonly viewer: string },
       GitHubPullRequestApiError
@@ -1202,6 +1203,7 @@ export const make = Effect.gen(function* () {
       readonly host: string;
       readonly operation: string;
       readonly allowReserve?: boolean | undefined;
+      readonly keepsReadableRows?: boolean | undefined;
     }) =>
     <A, E, R>(
       effect: Effect.Effect<A, E, R>,
@@ -1218,6 +1220,7 @@ export const make = Effect.gen(function* () {
           host: input.host,
           operation: input.operation,
           ...(input.allowReserve === true ? { allowReserve: true } : {}),
+          ...(input.keepsReadableRows === true ? { keepsReadableRows: true } : {}),
         }),
         Effect.mapError((error) =>
           isGraphQlClientError(error)
@@ -1369,7 +1372,7 @@ export const make = Effect.gen(function* () {
       );
 
   // The last ETag and body of each polled REST read, so an unchanged answer comes back as a
-  // 304, which GitHub does not charge. Keyed by the credential the request is pinned to, so a
+  // 304, which GitHub does not charge. Keyed by the credential chosen for the request, so a
   // validator never revalidates another account's body. A 304 writes the entry back, so one
   // that is still polled outlives its time to live.
   const validators = yield* Cache.make({
@@ -1382,23 +1385,26 @@ export const make = Effect.gen(function* () {
     input: RestReadInput<A>,
   ) {
     const host = normalizeHost(input.host);
-    const { token, fingerprint } = yield* api.credential(host);
+    const { token, fingerprint, source } = yield* api.credential(host);
     const key = `${fingerprint}\0${host}\0${input.path}`;
     const previous = yield* Cache.get(validators, key);
-    const response = yield* api
-      .rest({
-        host,
-        operation: input.operation,
-        path: input.path,
-        ...(Option.isSome(previous) ? { ifNoneMatch: previous.value.etag } : {}),
-      })
-      .pipe(
-        Effect.provideService(GitHubRequestPolicy.PinnedGitHubCredential, {
-          host,
-          token,
-          credentialFingerprint: fingerprint,
-        }),
-      );
+    const read = api.rest({
+      host,
+      operation: input.operation,
+      path: input.path,
+      ...(Option.isSome(previous) ? { ifNoneMatch: previous.value.etag } : {}),
+    });
+    // A pin would stop the policy handing what the app cannot see to the user's own
+    // credential; a 304 that credential answers still means the stored body is current.
+    const response = yield* source === "app"
+      ? read
+      : read.pipe(
+          Effect.provideService(GitHubRequestPolicy.PinnedGitHubCredential, {
+            host,
+            token,
+            credentialFingerprint: fingerprint,
+          }),
+        );
     if (response.status === 304 && Option.isSome(previous)) {
       yield* Cache.set(validators, key, previous);
       return yield* decodeWith(input.cwd, input.operation, input.decode, previous.value.body);
@@ -1742,7 +1748,7 @@ export const make = Effect.gen(function* () {
       const { owner, name } = parseRepositorySelector(input.repository);
       const runs: GitHubWorkflowRunApproval[] = [];
       for (let page = 1; runs.length <= workflowApprovalLimit; page++) {
-        const read: GitHubWorkflowRunPage = yield* restRead({
+        const read: GitHubWorkflowRunPage = yield* revalidatedRestRead({
           cwd: input.cwd,
           host: input.host,
           operation: "listWorkflowRunsRequiringApproval",
@@ -2022,7 +2028,10 @@ export const make = Effect.gen(function* () {
                   stacks: false,
                   stats: true,
                 })
-                .pipe(Effect.map((result) => toPage(toPullRequestRows(result.search))))
+                .pipe(
+                  GitHubGraphQlClient.keepReadableRows(LenientPullRequestSearch.result),
+                  Effect.map((result) => toPage(toPullRequestRows(result.search))),
+                )
             : client
                 .PullRequestList({
                   owner,
@@ -2034,11 +2043,12 @@ export const make = Effect.gen(function* () {
                   stats: true,
                 })
                 .pipe(
+                  GitHubGraphQlClient.keepReadableRows(LenientPullRequestList.result),
                   Effect.map((result) =>
                     toPage(toPullRequestRows(result.repository?.pullRequests)),
                   ),
                 )
-          ).pipe(graphql(target)),
+          ).pipe(graphql({ ...target, keepsReadableRows: true })),
         ).pipe(
           Effect.flatMap(({ items: rawItems, rawCount, truncated: cutShort }) => {
             const items = continues
@@ -2158,7 +2168,8 @@ export const make = Effect.gen(function* () {
           client
             .PullRequestSearch({ q: query, first: pageRows(rows), after, stacks, stats: false })
             .pipe(
-              graphql({ ...input, operation: "searchPullRequests" }),
+              GitHubGraphQlClient.keepReadableRows(LenientPullRequestSearch.result),
+              graphql({ ...input, operation: "searchPullRequests", keepsReadableRows: true }),
               Effect.map(({ search }) => {
                 const page = toPullRequestRows(search);
                 // A short page that says it has more is where this read stops, not a gap to read past.

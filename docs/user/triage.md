@@ -1,13 +1,10 @@
 # Triage an issue
 
-Triage lets your own coding agent investigate a Tempo problem. The agent
-reads the logs and state of the machine, checks the Tempo source for that
-version, finds known issues, and can help you write a good GitHub issue. It asks
-before it applies a fix or posts anything.
+Let your own coding agent investigate a Tempo problem—reading local logs/state, inspecting the source for your installed version, checking known issues, and helping draft a GitHub issue. The agent always asks before applying fixes or posting anything.
 
 ## In the app
 
-Open the command palette and choose **Triage an issue**. A new thread with no
+Open the command palette (`Cmd/Ctrl+K`) and run **Triage an issue**. A new thread with no
 project opens, with the triage playbook linked in the message. Choose any
 provider, describe what went wrong after the link, and send. Tempo gets the
 source for the server's version while you write.
@@ -21,7 +18,7 @@ server, so it gives you any restart steps and does not do them itself.
 
 ## In a terminal
 
-If the app does not start, or triage does not work in the app, run:
+If the app won't start or in-app triage fails, run:
 
 ```sh
 tempo triage
@@ -33,10 +30,7 @@ choose explicitly:
 
 ```sh
 tempo triage --agent antigravity
-tempo triage --agent codex
+tempo triage --agent codex --model <model-id>
 ```
 
-Antigravity needs Google's standalone `agy` CLI on your `PATH` and its own sign-in.
-The ACP runtime installed through Tempo does not include this terminal CLI.
-Install it using [Google's CLI setup guide](https://antigravity.google/docs/cli-getting-started).
-Pass `--model <model-id>` to choose a model, or leave it out to use the CLI's default.
+Supports Claude Code, Codex, and standalone Antigravity (`agy` on `PATH` with its own sign-in; Tempo's managed ACP runtime does not include the standalone terminal CLI).

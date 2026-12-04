@@ -1,4 +1,5 @@
 import type { ScopedThreadRef } from "@drgloo/contracts";
+import { joinPath } from "@drgloo/shared/fileLinks";
 import {
   isAbsolutePath,
   isWindowsAbsolutePath,
@@ -7,7 +8,6 @@ import {
 } from "@drgloo/shared/path";
 
 import { useRightPanelStore } from "./rightPanelStore";
-import { resolvePathLinkTarget } from "@drgloo/shared/fileLinks";
 
 interface OpenDiffFilePrimaryActionInput {
   readonly threadRef: ScopedThreadRef | null;
@@ -96,6 +96,10 @@ export function resolveDiffPathForWorkspace(input: {
   return relativeSegments.length > 0 ? relativeSegments.join("/") : null;
 }
 
+export function joinDiffFilePath(cwd: string, relativePath: string): string {
+  return joinPath(cwd, relativePath, isWindowsAbsolutePath(cwd) ? "\\" : "/");
+}
+
 export function openDiffFilePrimaryAction({
   threadRef,
   filePath,
@@ -115,5 +119,5 @@ export function openDiffFilePrimaryAction({
     return;
   }
 
-  openInEditor(activeCwd ? resolvePathLinkTarget(workspaceFilePath, activeCwd) : workspaceFilePath);
+  openInEditor(activeCwd ? joinDiffFilePath(activeCwd, workspaceFilePath) : workspaceFilePath);
 }

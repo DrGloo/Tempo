@@ -17,6 +17,7 @@ import {
   stepComposerPromptHistory,
   type ComposerPromptHistoryPosition,
 } from "./composerPromptHistory";
+import { collectComposerPromptInlineTokens } from "../../composer-editor-mentions";
 import { environmentContextRecord } from "../../lib/composerContextRecords";
 
 const entries = buildComposerPromptHistoryEntries([
@@ -189,6 +190,16 @@ describe("buildComposerPromptHistoryEntries", () => {
     );
     expect(injected?.prompt).toBe("Plan it");
     expect(typed?.prompt).toBe("Ultrathink:\nPlan this");
+  });
+
+  it("gives a recalled message ending in a file chip the space that keeps it a chip", () => {
+    const [entry] = buildComposerPromptHistoryEntries([
+      { id: "m1", role: "user", text: "Check @README.md" },
+    ]);
+    expect(entry?.prompt).toBe("Check @README.md ");
+    expect(collectComposerPromptInlineTokens(entry!.prompt).map((token) => token.source)).toEqual([
+      "@README.md",
+    ]);
   });
 
   it("skips messages sent by automations, agents, and Tempo", () => {

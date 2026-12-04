@@ -17,6 +17,7 @@ import * as TestClock from "effect/testing/TestClock";
 import {
   GitCommandError,
   SourceControlProviderError,
+  type SourceControlCloneProtocol,
   type SourceControlCloneRepositoryInput,
 } from "@drgloo/contracts";
 
@@ -614,6 +615,123 @@ it.effect.each([
   }),
 );
 
+function rejectingHttps(
+  calls: Array<{ readonly url: string; readonly env: NodeJS.ProcessEnv | undefined }>,
+  sshFails: boolean,
+  reason: GitCommandError["reason"] = "authentication_failed",
+) {
+  return {
+    execute: (input: GitVcsDriver.ExecuteGitInput) =>
+      Effect.gen(function* () {
+        const url = input.args.at(-2)!;
+        calls.push({ url, env: input.env });
+        if (!url.startsWith("http") && !sshFails) return processOutput();
+        yield* (
+          input.progress?.onStderrLine?.(
+            url.startsWith("http")
+              ? "fatal: could not read Username for 'https://github.com': terminal prompts disabled"
+              : "git@github.com: Permission denied (publickey).",
+          ) ?? Effect.void
+        );
+        return yield* new GitCommandError({
+          operation: input.operation,
+          command: "git",
+          cwd: input.cwd,
+          reason,
+          detail: "Git command exited with a non-zero status.",
+        });
+      }),
+  } satisfies Partial<GitVcsDriver.GitVcsDriver["Service"]>;
+}
+
+it.effect("retries a GitHub HTTPS clone over SSH when HTTPS authentication is refused", () =>
+  Effect.gen(function* () {
+    const calls: Array<{ readonly url: string; readonly env: NodeJS.ProcessEnv | undefined }> = [];
+    const result = yield* cloneInTemporaryDirectory(rejectingHttps(calls, false), {
+      remoteUrl: "https://github.com/octocat/tempo.git",
+    });
+
+    assert.deepStrictEqual(
+      calls.map((call) => call.url),
+      ["https://github.com/octocat/tempo.git", "git@github.com:octocat/tempo.git"],
+    );
+    assert.strictEqual(calls[1]?.env?.SSH_ASKPASS, "");
+    assert.strictEqual(calls[1]?.env?.SSH_ASKPASS_REQUIRE, "never");
+    assert.strictEqual(result.remoteUrl, "git@github.com:octocat/tempo.git");
+  }),
+);
+
+it.effect("reports both failures and setup guidance when the GitHub SSH retry fails too", () =>
+  Effect.gen(function* () {
+    const calls: Array<{ readonly url: string; readonly env: NodeJS.ProcessEnv | undefined }> = [];
+    const error = yield* Effect.flip(
+      cloneInTemporaryDirectory(rejectingHttps(calls, true), {
+        remoteUrl: "https://github.com/octocat/tempo.git",
+      }),
+    );
+
+    assert.strictEqual(calls.length, 2);
+    assert.strictEqual(
+      error.detail,
+      "fatal: could not read Username for 'https://github.com': terminal prompts disabled. Cloning over SSH instead also failed: git@github.com: Permission denied (publickey). Run `gh auth setup-git` on the server or add an SSH key to your GitHub account, then retry.",
+    );
+  }),
+);
+
+it.effect.each([
+  [
+    "the caller asked for HTTPS",
+    "https://github.com/octocat/tempo.git",
+    undefined,
+    "https",
+    "authentication_failed",
+  ],
+  [
+    "git failed for another reason",
+    "https://github.com/octocat/tempo.git",
+    undefined,
+    undefined,
+    "remote_unreachable",
+  ],
+  [
+    "the remote is not GitHub",
+    "https://gitlab.com/octocat/tempo.git",
+    SourceControlProviderKind.make("github"),
+    undefined,
+    "authentication_failed",
+  ],
+  [
+    "the URL carries embedded credentials",
+    "https://token@github.com/octocat/tempo.git",
+    undefined,
+    undefined,
+    "authentication_failed",
+  ],
+  [
+    "the URL uses plain HTTP",
+    "http://github.com/octocat/tempo.git",
+    undefined,
+    undefined,
+    "authentication_failed",
+  ],
+] as const)("does not retry over SSH when %s", ([, remoteUrl, provider, protocol, reason]) =>
+  Effect.gen(function* () {
+    const calls: Array<{ readonly url: string; readonly env: NodeJS.ProcessEnv | undefined }> = [];
+    yield* Effect.flip(
+      cloneInTemporaryDirectory(rejectingHttps(calls, false, reason), {
+        remoteUrl,
+        ...(provider === undefined ? {} : { provider }),
+        ...(protocol === undefined ? {} : { protocol }),
+      }),
+    );
+
+    assert.deepStrictEqual(
+      calls.map((call) => call.url),
+      [remoteUrl],
+    );
+  }),
+);
+
 it.effect.each([
   ["a plain token", "s3cret"],
   ["a token with an apostrophe", "s3'cret"],
@@ -991,3 +1109,114 @@ it.effect("publish succeeds with status remote_added when the local repo has no 
     ),
   );
 });
+
+// regression: #37540 retrying Publish after a failed first push failed on "name already exists"
+// The first push fails; the remote keeps the URL it was added with, like ensureRemote.
+function retriedPublishLayer(pushedUrls: Array<string>) {
+  let created = false;
+  let remoteUrl: string | null = null;
+  return layer({
+    provider: makeProvider({
+      createRepository: (input) => {
+        if (!created) {
+          created = true;
+          return Effect.succeed(CLONE_URLS);
+        }
+        return Effect.fail(
+          new SourceControlProviderError({
+            provider: SourceControlProviderKind.make("github"),
+            operation: "createRepository",
+            cwd: input.cwd,
+            repository: input.repository,
+            detail:
+              "GitHub API request failed (422): Repository creation failed.; name already exists on this account",
+          }),
+        );
+      },
+    }),
+    git: {
+      ensureRemote: (input) =>
+        Effect.sync(() => {
+          remoteUrl ??= input.url;
+          return "origin";
+        }),
+      execute: (input) =>
+        Effect.sync(() => {
+          if (input.args[0] !== "remote") return processOutput();
+          if (input.args[1] === "set-url") remoteUrl = input.args.at(-1)!;
+          return { ...processOutput(), stdout: `${remoteUrl}\n` };
+        }),
+      pushCurrentBranch: (cwd) =>
+        Effect.suspend(() => {
+          pushedUrls.push(remoteUrl!);
+          return pushedUrls.length === 1
+            ? Effect.fail(
+                new GitCommandError({
+                  operation: "pushCurrentBranch",
+                  command: "git push",
+                  cwd,
+                  detail: "push failed",
+                }),
+              )
+            : Effect.succeed({
+                status: "pushed" as const,
+                branch: "main",
+                upstreamBranch: "origin/main",
+                setUpstream: true,
+              });
+        }),
+    },
+  });
+}
+
+const publishAs = (
+  visibility: "private" | "public",
+  protocol: SourceControlCloneProtocol = "auto",
+) =>
+  Effect.gen(function* () {
+    const service = yield* SourceControlRepositoryService.SourceControlRepositoryService;
+    return yield* service.publishRepository({
+      cwd: "/workspace",
+      provider: SourceControlProviderKind.make("github"),
+      repository: "octocat/tempo",
+      visibility,
+      remoteName: "origin",
+      protocol,
+    });
+  });
+
+it.effect("finishes a retried publish when the repository already exists as the remote", () => {
+  const pushedUrls: Array<string> = [];
+  return Effect.gen(function* () {
+    yield* Effect.flip(publishAs("private"));
+    const result = yield* publishAs("private");
+
+    assert.strictEqual(result.status, "pushed");
+    assert.strictEqual(result.remoteName, "origin");
+    assert.strictEqual(pushedUrls.length, 2);
+  }).pipe(Effect.provide(retriedPublishLayer(pushedUrls)));
+});
+
+it.effect("a retried publish pushes over the protocol the retry chose", () => {
+  const pushedUrls: Array<string> = [];
+  return Effect.gen(function* () {
+    yield* Effect.flip(publishAs("private", "ssh"));
+    yield* publishAs("private", "https");
+
+    assert.deepStrictEqual(pushedUrls, [CLONE_URLS.sshUrl, CLONE_URLS.url]);
+  }).pipe(Effect.provide(retriedPublishLayer(pushedUrls)));
+});
+
+it.effect(
+  "does not resume a retried publish into a repository created with another visibility",
+  () => {
+    const pushedUrls: Array<string> = [];
+    return Effect.gen(function* () {
+      yield* Effect.flip(publishAs("public"));
+      const error = yield* Effect.flip(publishAs("private"));
+
+      assert.strictEqual(error.operation, "publishRepository");
+      assert.strictEqual(pushedUrls.length, 1);
+    }).pipe(Effect.provide(retriedPublishLayer(pushedUrls)));
+  },
+);

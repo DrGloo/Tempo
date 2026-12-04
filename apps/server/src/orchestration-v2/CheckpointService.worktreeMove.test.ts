@@ -150,6 +150,7 @@ const revertFiles = Effect.fn("revertFiles")(function* (input: {
   yield* checkpoints.restore({
     targets: [{ scope: input.scope, checkpoint: input.checkpoint }],
     scopes: [input.scope],
+    whileRestored: Effect.void,
   });
   return true;
 });

@@ -1,4 +1,6 @@
 import {
+  CheckpointId,
+  CheckpointScopeId,
   MessageId,
   RuntimeRequestId,
   NodeId,
@@ -20,6 +22,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   buildThreadFeed,
+  formatItemCopyText,
   workEntryRowLabel,
   threadFeedCompactionLabels,
   createThreadFeedCache,
@@ -244,6 +247,62 @@ it("keeps the interrupted row for a compaction stopped before its provider start
   ).toContain("run_interrupt_result");
 });
 
+it("folds a stopped run once a newer run has finished after it", () => {
+  const nextRunId = RunId.make("run-2");
+  const next = (item: OrchestrationV2TurnItem) => ({ ...item, runId: nextRunId });
+  const latestRun = {
+    runId: nextRunId,
+    status: "completed" as const,
+    startedAt: "2026-06-20T00:00:10.000Z",
+    completedAt: "2026-06-20T00:00:13.000Z",
+  };
+  const rows = deriveThreadFeedPresentation(
+    buildThreadFeed([
+      projected(userMessage(), 0),
+      projected(command(), 1),
+      projected(
+        {
+          ...base("interrupt-result", "2026-06-20T00:00:04.000Z", 2),
+          type: "run_interrupt_result",
+          status: "interrupted",
+          message: "Stopped by user",
+        },
+        2,
+      ),
+      projected(
+        next({
+          ...userMessage("2026-06-20T00:00:10.000Z"),
+          id: TurnItemId.make("item-user-2"),
+          messageId: MessageId.make("message-user-2"),
+        }),
+        3,
+      ),
+      projected(
+        next({ ...command("2026-06-20T00:00:12.000Z"), id: TurnItemId.make("item-command-2") }),
+        4,
+      ),
+      projected(
+        next({
+          ...assistantMessage("2026-06-20T00:00:13.000Z"),
+          id: TurnItemId.make("item-assistant-2"),
+          messageId: MessageId.make("message-assistant-2"),
+        }),
+        5,
+      ),
+    ]),
+    latestRun,
+    new Set(),
+  );
+
+  expect(rows.find((entry) => entry.id === "run-fold:run-1")).toMatchObject({
+    type: "run-fold",
+    label: "You stopped after 1s",
+  });
+  expect(rows.find((entry) => entry.id === "run-fold:run-2")).toMatchObject({
+    label: "Worked for 3s",
+  });
+});
+
 it.each(["/compact", "Continue"])(
   "keeps a completed compaction divider visible while other settled work folds for %s",
   (promptText) => {
@@ -448,6 +507,20 @@ function assistantMessage(updatedAt = "2026-06-20T00:00:03.000Z") {
 }
 
 describe("buildThreadFeed", () => {
+  it("times a run from its own rows when the prompt above it is another run's", () => {
+    // After a jump leaves a gap, the rows below it can start mid-run, under an older prompt.
+    const later = RunId.make("run-2");
+    const feed = buildThreadFeed([
+      projected(userMessage("2026-05-20T00:00:01.000Z"), 0),
+      projected({ ...command(), runId: later }, 1),
+      projected({ ...assistantMessage(), runId: later }, 2),
+    ]);
+    const fold = deriveThreadFeedPresentation(feed, null, new Set()).find(
+      (entry) => entry.type === "run-fold",
+    );
+    expect(fold).toMatchObject({ label: "Worked for 1s", createdAt: "2026-06-20T00:00:02.000Z" });
+  });
+
   it("keeps async answers in question history instead of user bubbles", () => {
     const requestId = RuntimeRequestId.make("question");
     const question: OrchestrationV2TurnItem = {
@@ -2302,3 +2375,153 @@ it("caps live thought previews while preserving reasoning detail", () => {
   expect(JSON.parse(activity.getFullDetail()!).item).toMatchObject({ text });
   expect(activity.getCopyText()).toContain(text);
 });
+
+it("marks compacted reasoning as expandable detail-fetch and preserves checkpoint changed-file counts", () => {
+  const at = "2026-06-20T00:00:02.000Z";
+  const reasoning: OrchestrationV2TurnItem = {
+    ...base("compacted-reasoning", at, 1),
+    type: "reasoning",
+    text: "Single-line reasoning preview…",
+    textOmitted: true,
+    streaming: false,
+  };
+  const checkpointMany: OrchestrationV2TurnItem = {
+    ...base("compacted-checkpoint-many", at, 2),
+    type: "checkpoint",
+    checkpointId: CheckpointId.make("cp-many"),
+    scopeId: CheckpointScopeId.make("scope-1"),
+    files: [],
+    filesTotal: { count: 40, additions: 210, deletions: 45 },
+    filesOmitted: true,
+  };
+  const checkpointOne: OrchestrationV2TurnItem = {
+    ...base("compacted-checkpoint-one", at, 3),
+    type: "checkpoint",
+    checkpointId: CheckpointId.make("cp-one"),
+    scopeId: CheckpointScopeId.make("scope-1"),
+    files: [],
+    filesTotal: { count: 1, additions: 4, deletions: 1 },
+    filesOmitted: true,
+  };
+  const checkpointSingleFile: OrchestrationV2TurnItem = {
+    ...base("full-checkpoint-one", at, 4),
+    type: "checkpoint",
+    checkpointId: CheckpointId.make("cp-single"),
+    scopeId: CheckpointScopeId.make("scope-1"),
+    files: [{ path: "src/only.ts", kind: "modified", additions: 4, deletions: 1 }],
+  };
+
+  const fullReasoning: OrchestrationV2TurnItem = {
+    ...base("compacted-reasoning", at, 1),
+    type: "reasoning",
+    text: "Full fetched reasoning text across multiple lines.\nSecond line.",
+    streaming: false,
+  };
+
+  const feed = buildThreadFeed([projected(reasoning, 0)]);
+  const reasoningRow = feed.flatMap((row) =>
+    row.type === "activity-group" ? row.activities : [],
+  )[0];
+  expect(reasoningRow).toMatchObject({
+    canExpand: true,
+    fetchesDetail: true,
+    detail: "Single-line reasoning preview…",
+  });
+  expect(formatItemCopyText(projected(reasoning, 0), fullReasoning)).toContain(fullReasoning.text);
+  expect(formatItemCopyText(projected(checkpointMany, 1), checkpointMany)).toContain(
+    "40 changed files",
+  );
+  expect(formatItemCopyText(projected(checkpointOne, 2), checkpointOne)).toContain(
+    "1 changed file",
+  );
+  expect(formatItemCopyText(projected(checkpointSingleFile, 3), checkpointSingleFile)).toContain(
+    "src/only.ts",
+  );
+});
+
+it.each(["hideAll", "hideSuccessful"] as const)(
+  "keeps a deferredTurn run-fold reachable under %s without leaking the hidden tool row",
+  (toolCallVisibility) => {
+    const makeFeed = (deferredTurn: boolean) => {
+      const cmd: OrchestrationV2TurnItem = {
+        ...command(),
+        id: TurnItemId.make("cmd-anchor"),
+        ordinal: 2,
+        deferredWork: {
+          cursor: "cursor-v2",
+          itemCount: 160,
+          lastOrdinal: 161,
+          ...(deferredTurn ? { deferredTurn: true as const } : {}),
+        },
+      };
+      const answer: OrchestrationV2TurnItem = {
+        ...assistantMessage(),
+        ordinal: 162,
+      };
+      return buildThreadFeed([
+        projected(userMessage(), 0),
+        projected(cmd, 1),
+        projected(answer, 2),
+      ]);
+    };
+
+    const latestRun: ThreadFeedLatestRun = {
+      runId,
+      status: "completed",
+      startedAt: "2026-06-20T00:00:00.000Z",
+      completedAt: "2026-06-20T00:00:10.000Z",
+    };
+
+    const collapsed = deriveThreadFeedPresentation(
+      makeFeed(true),
+      latestRun,
+      new Set(),
+      new Set(),
+      null,
+      false,
+      undefined,
+      { toolCallVisibility, revealedMessageId: null },
+    );
+    expect(collapsed.find((row) => row.type === "run-fold")).toMatchObject({
+      type: "run-fold",
+      runId,
+      expanded: false,
+      deferredWorkItemIds: ["cmd-anchor"],
+    });
+    expect(
+      collapsed.some((row) => row.type === "activity-group" || row.type === "work-toggle"),
+    ).toBe(false);
+
+    const expanded = deriveThreadFeedPresentation(
+      makeFeed(true),
+      latestRun,
+      new Set([runId]),
+      new Set(),
+      null,
+      false,
+      undefined,
+      { toolCallVisibility, revealedMessageId: null },
+    );
+    expect(expanded.find((row) => row.type === "run-fold")).toMatchObject({
+      type: "run-fold",
+      runId,
+      expanded: true,
+      deferredWorkItemIds: ["cmd-anchor"],
+    });
+    expect(
+      expanded.some((row) => row.type === "activity-group" || row.type === "work-toggle"),
+    ).toBe(false);
+
+    const legacyCollapsed = deriveThreadFeedPresentation(
+      makeFeed(false),
+      latestRun,
+      new Set(),
+      new Set(),
+      null,
+      false,
+      undefined,
+      { toolCallVisibility, revealedMessageId: null },
+    );
+    expect(legacyCollapsed.some((row) => row.type === "run-fold")).toBe(false);
+  },
+);

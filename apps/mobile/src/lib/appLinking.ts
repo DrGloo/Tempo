@@ -10,12 +10,17 @@ export function shouldHandleAppLink(url: string): boolean {
   // Only the route: a thread link's ?prompt= may mention either lifecycle URL.
   const route = url.split(/[?#]/)[0] ?? "";
   return (
-    !route.includes("expo-development-client") &&
+    !route.includes("://expo-development-client") &&
     !route.includes("://expo-sharing") &&
     !/^tempo(-dev|-preview)?:\/*$/.test(url)
   );
 }
 
+/**
+ * A file path param spanning every remaining segment. React Navigation 7 has no `:param*`
+ * wildcard; it reads that as a one-segment param named `path*`.
+ */
+export const FILE_PATH_LINK_PARAM = ":path(.+)";
 /** Keep the published draft URLs while using the root thread screen. */
 export function restoreDraftLinkState(
   state: PartialState<NavigationState> | undefined,
@@ -41,6 +46,22 @@ export function restoreDraftLinkState(
 
 type LinkState = PartialState<NavigationState>;
 type LinkRoute = LinkState["routes"][number];
+
+/**
+ * A link that opens more than one route above Home, such as a draft's page, resets the root
+ * stack. React Navigation's reset rebuilds it under new keys, which remounts the workspace (keyed
+ * by the stack) and hangs a collapsed iOS split view. Keep the open stack and its Home route.
+ */
+export function rootLinkResetAction(link: LinkState, current: NavigationState | undefined) {
+  const home = current?.routes.find((route) => route.name === "Home");
+  if (!current || !home || link.routes[0]?.name !== "Home") return undefined;
+  const routes = [home, ...link.routes.slice(1)];
+  return {
+    type: "RESET" as const,
+    payload: { ...current, index: link.index ?? routes.length - 1, routes },
+    target: current.key,
+  };
+}
 
 function isLinkState(value: unknown): value is LinkState {
   return typeof value === "object" && value !== null && Array.isArray((value as LinkState).routes);

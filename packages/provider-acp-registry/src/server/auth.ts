@@ -16,12 +16,16 @@ import * as Queue from "effect/Queue";
 import * as Scope from "effect/Scope";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Schema from "effect/Schema";
-import type * as AcpSchema from "effect-acp/compat";
 import * as EffectAcpErrors from "effect-acp/errors";
 
 import * as PtyAdapter from "@drgloo/shared/PtyAdapter";
 import * as ProviderAuthFlow from "@drgloo/provider-core/server/providerAuthFlow";
-import { normalizeAcpRegistryAuthMethods, normalizeAcpRegistryWebUrl } from "./probe.ts";
+import {
+  acpRegistryTerminalAuthLaunch,
+  normalizeAcpRegistryAuthMethods,
+  normalizeAcpRegistryWebUrl,
+  type AcpRegistryTerminalAuthLaunch,
+} from "./probe.ts";
 import * as AcpRegistrySupport from "./AcpRegistrySupport.ts";
 import * as AcpRegistryRuntimeCoordinator from "./AcpRegistryRuntimeCoordinator.ts";
 import * as AcpSessionRuntime from "@drgloo/provider-acp/server/AcpSessionRuntime";
@@ -29,11 +33,17 @@ import * as AcpSessionRuntime from "@drgloo/provider-acp/server/AcpSessionRuntim
 const isAcpRequestError = Schema.is(EffectAcpErrors.AcpRequestError);
 
 const MAX_ERROR_MESSAGE_LENGTH = 500;
+const errorGraphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
 const appendDetail = (detail: string, reason: string): string => {
   let message = reason.trim();
   if (message.length > MAX_ERROR_MESSAGE_LENGTH) {
-    message = `${message.slice(0, MAX_ERROR_MESSAGE_LENGTH).trimEnd()}…`;
+    let end = 0;
+    for (const { index, segment } of errorGraphemes.segment(message)) {
+      if (index + segment.length > MAX_ERROR_MESSAGE_LENGTH) break;
+      end = index + segment.length;
+    }
+    message = `${message.slice(0, end).trimEnd()}…`;
   }
   if (message.length === 0) return detail;
   const trimmed = detail.trimEnd();
@@ -57,9 +67,13 @@ const lastPrintedLines = (output: string): string => {
     .filter((line) => line.length > 0)
     .slice(-MAX_LOGIN_OUTPUT_LINES)
     .join(" ");
-  return lines.length > MAX_ERROR_MESSAGE_LENGTH
-    ? `…${lines.slice(-MAX_ERROR_MESSAGE_LENGTH).trimStart()}`
-    : lines;
+  if (lines.length <= MAX_ERROR_MESSAGE_LENGTH) return lines;
+  let tail = lines.slice(-(MAX_ERROR_MESSAGE_LENGTH - 1));
+  const firstCodeUnit = tail.charCodeAt(0);
+  if (firstCodeUnit >= 0xdc00 && firstCodeUnit <= 0xdfff) {
+    tail = tail.slice(1);
+  }
+  return `…${tail.trimStart()}`;
 };
 
 type Runtime = Pick<
@@ -199,7 +213,7 @@ export const makeAcpRegistryAuth = Effect.fn("makeAcpRegistryAuth")(function* (o
 
   const runTerminal = Effect.fnUntraced(function* (
     resolved: AcpRegistrySupport.ResolvedAcpRegistryAgent,
-    method: Extract<AcpSchema.AuthMethod, { readonly type: "terminal" }>,
+    launch: AcpRegistryTerminalAuthLaunch,
     context: ProviderAuthFlow.ProviderAuthFlowContext,
   ) {
     if (Option.isNone(pty))
@@ -211,12 +225,12 @@ export const makeAcpRegistryAuth = Effect.fn("makeAcpRegistryAuth")(function* (o
     const output = yield* Queue.sliding<string>(64);
     const process = yield* pty.value
       .spawn({
-        shell: resolved.spawn.command,
-        args: [...resolved.spawn.args, ...(method.args ?? [])],
+        shell: launch.command,
+        args: [...launch.args],
         cwd: options.cwd,
         cols: 80,
         rows: 24,
-        env: { ...options.environment, ...resolved.spawn.env, ...method.env },
+        env: { ...options.environment, ...resolved.spawn.env, ...launch.env },
       })
       .pipe(
         Effect.mapError((cause) =>
@@ -330,9 +344,10 @@ export const makeAcpRegistryAuth = Effect.fn("makeAcpRegistryAuth")(function* (o
         const method = initialized.authMethods?.find((method) => method.id === methodId);
         if (!method)
           return yield* failure("start", "The agent no longer advertises this sign-in method.");
-        if (method.type === "terminal") {
+        const launch = acpRegistryTerminalAuthLaunch(method, resolved.spawn);
+        if (launch !== undefined) {
           yield* Scope.close(runtimeScope, Exit.void);
-          yield* runTerminal(resolved, method, context).pipe(Effect.scoped);
+          yield* runTerminal(resolved, launch, context).pipe(Effect.scoped);
           // Terminal login is a separate invocation. Reconnect after it exits so
           // the ACP process reads the credentials its login command persisted.
           const verifiedRuntime = yield* makeRuntime(resolved.spawn);

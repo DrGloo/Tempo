@@ -24,11 +24,13 @@ import {
   Fragment,
   use,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ComponentProps,
   type ReactNode,
 } from "react";
+import { isThreadFeedLanded, useThreadFeedLanded } from "../threads/thread-feed-landing";
 import { withKnownPullRequestSummary } from "../../state/use-thread-pr";
 import {
   currentWorkspaceSelections,
@@ -40,7 +42,7 @@ import { Split, Stack, type SplitHostCommands } from "react-native-screens";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { EnvironmentId, ThreadId } from "@drgloo/contracts";
-import { NATIVE_INSPECTOR_MIN_MAIN_WIDTH, nativeSidebarColumnWidth } from "../../lib/layout";
+import { INSPECTOR_MIN_MAIN_WIDTH, nativeSidebarColumnWidth } from "../../lib/layout";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { WorkspaceTabsProvider, useWorkspaceTabs } from "./workspace/WorkspaceTabsContext";
 import { WorkspaceNativeTabs } from "./workspace/WorkspaceNativeTabs.ios";
@@ -52,6 +54,7 @@ import { selectedIssueKeyOf } from "../issues/issueParams";
 import { isSettingsRoute, settingsOpenIn } from "../settings/settings-navigation";
 import { workspaceRoutesOf } from "./workspace-overlay-routes";
 import { setNativelyPoppingWorkspaceRoute } from "./workspace/workspace-detail-selection";
+import { useCollapsedSplitColumn } from "./useCollapsedSplitColumn";
 import { useDeviceType, useNativeLayoutMetrics } from "../../native/native-layout-metrics";
 
 import { useAdaptiveWorkspaceLayout, useWorkspacePaneState } from "./AdaptiveWorkspaceLayout";
@@ -73,12 +76,10 @@ import { PaneContext } from "../../components/ui/Pane";
 import { useWorkspaceSidebarHeaderItem } from "./useWorkspaceSidebarHeaderItem";
 import type { AppNativeStackNavigationOptions } from "../../native/StackHeader";
 import {
-  collapsedSplitTransition,
   nativeWorkspacePopAction,
   projectWorkspaceStack,
   partitionStackPresentations,
   reconcileStackScreens,
-  type CollapsedSplitColumn,
   isPresentedRoute,
 } from "../../native/workspace-stack-projection";
 import {
@@ -114,6 +115,7 @@ function ColumnScreen(props: {
   readonly descriptor: Descriptor;
   readonly screenKey?: string;
   readonly primary?: boolean;
+  readonly deferContent?: boolean;
   readonly attached?: boolean;
   readonly animatesPush?: boolean;
   readonly selectedThreadKey?: string | null;
@@ -139,14 +141,22 @@ function ColumnScreen(props: {
     descriptor.options,
   );
   const [presented, setPresented] = useState(false);
-  const primaryColumn = props.primary
-    ? {
-        presented,
-        selectedThreadKey: props.selectedThreadKey ?? null,
-        selectedPullRequestKey: props.selectedPullRequestKey ?? null,
-        selectedIssueKey: props.selectedIssueKey ?? null,
-      }
-    : null;
+  const isPrimary = props.primary === true;
+  const selectedThreadKey = props.selectedThreadKey ?? null;
+  const selectedPullRequestKey = props.selectedPullRequestKey ?? null;
+  const selectedIssueKey = props.selectedIssueKey ?? null;
+  const primaryColumn = useMemo(
+    () =>
+      isPrimary
+        ? {
+            presented,
+            selectedThreadKey,
+            selectedPullRequestKey,
+            selectedIssueKey,
+          }
+        : null,
+    [isPrimary, presented, selectedIssueKey, selectedPullRequestKey, selectedThreadKey],
+  );
   const key = descriptor.route.key;
   return (
     <Stack.Screen
@@ -192,7 +202,11 @@ function ColumnScreen(props: {
             >
               <NativePrimaryColumnContext value={primaryColumn}>
                 {/* The Settings slot swaps pages here; its column keeps its measured insets. */}
-                <Fragment key={key}>{descriptor.render()}</Fragment>
+                {props.deferContent ? (
+                  <View className={sidebar ? "flex-1 bg-drawer" : "flex-1 bg-screen"} />
+                ) : (
+                  <Fragment key={key}>{descriptor.render()}</Fragment>
+                )}
               </NativePrimaryColumnContext>
             </ColumnContent>
             {props.footer}
@@ -290,11 +304,16 @@ function WorkspaceColumns(
   const hideInspector = () => {
     if (inspector.visible) toggleAuxiliaryPane();
   };
-  const hostRef = useRef<SplitHostCommands>(null);
   const activeDetailKey = props.detail.at(-1)?.key;
   const compactColumn = activeDetailKey ? "secondary" : "primary";
-  const collapsed = useRef(!layout.usesSplitView);
-  const collapsedColumn = useRef<CollapsedSplitColumn>({ visible: compactColumn, leaving: null });
+  const hostRef = useRef<SplitHostCommands>(null);
+  const { followAppearance, onCollapse, onExpand } = useCollapsedSplitColumn({
+    hostRef,
+    usesSplitView: layout.usesSplitView,
+    compactColumn,
+    primaryKey: props.primary.key,
+    navigation: props.navigation,
+  });
   const threadParams = props.detail.findLast((route) => route.name === "Thread")?.params;
   const pullRequestParams = props.detail.findLast(isPullRequestRoute)?.params;
   const selectedPullRequestKey =
@@ -321,6 +340,32 @@ function WorkspaceColumns(
           ThreadId.make(threadParams.threadId),
         )
       : null;
+  // Cold launch directly into a thread on iPad: let the active thread feed land before mounting
+  // the primary Home list so both columns do not compete for the JS thread on Frame 1.
+  const [initialLaunchThreadKey] = useState<string | null>(() =>
+    !headerOnly &&
+    layout.usesSplitView &&
+    deviceType === "pad" &&
+    props.primary.name === "Home" &&
+    selectedThreadKey !== null &&
+    !isThreadFeedLanded(selectedThreadKey)
+      ? selectedThreadKey
+      : null,
+  );
+  const initialThreadLanded = useThreadFeedLanded(initialLaunchThreadKey);
+  const [primaryDeferTimedOut, setPrimaryDeferTimedOut] = useState(false);
+  const deferPrimaryContent =
+    initialLaunchThreadKey !== null &&
+    !initialThreadLanded &&
+    !primaryDeferTimedOut &&
+    layout.usesSplitView &&
+    selectedThreadKey === initialLaunchThreadKey;
+  // oxlint-disable-next-line tempo/no-unreasoned-state-sync -- ensures the iPad Home sidebar mounts after a safety timeout if the initial thread never lands
+  useEffect(() => {
+    if (!deferPrimaryContent) return;
+    const timer = setTimeout(() => setPrimaryDeferTimedOut(true), 2_000);
+    return () => clearTimeout(timer);
+  }, [deferPrimaryContent]);
   const handleNativeDismiss = (key: string, native: boolean) => {
     setScreens((current) => ({
       ...current,
@@ -333,28 +378,6 @@ function WorkspaceColumns(
       if (action) props.navigation.dispatch(action);
     }
   };
-  const followCollapsedSplit = (
-    type: "willAppear" | "didAppear" | "willDisappear" | "didDisappear",
-    key: string,
-  ) => {
-    if (!collapsed.current || layout.usesSplitView) return;
-    const transition = collapsedSplitTransition(
-      collapsedColumn.current,
-      { type, key },
-      props.navigation.getState(),
-      props.primary.key,
-    );
-    collapsedColumn.current = transition.column;
-    setNativelyPoppingWorkspaceRoute(transition.column.leaving);
-    if (transition.pop) props.navigation.dispatch(transition.pop);
-  };
-
-  // oxlint-disable-next-line tempo/no-unreasoned-state-sync -- tells the native split host which column to show while collapsed
-  useEffect(() => {
-    if (layout.usesSplitView || collapsedColumn.current.visible === compactColumn) return;
-    collapsedColumn.current = { ...collapsedColumn.current, visible: compactColumn };
-    hostRef.current?.show(compactColumn);
-  }, [compactColumn, layout.usesSplitView]);
 
   const primary = props.descriptors[props.primary.key];
   if (!primary) return null;
@@ -372,14 +395,9 @@ function WorkspaceColumns(
       }
       primaryBackgroundStyle={deviceType === "pad" ? "none" : "default"}
       topColumnForCollapsing={compactColumn}
-      onCollapse={() => {
-        collapsed.current = true;
-        collapsedColumn.current = { visible: compactColumn, leaving: null };
-        setNativelyPoppingWorkspaceRoute(null);
-      }}
+      onCollapse={onCollapse}
       onExpand={() => {
-        collapsed.current = false;
-        setNativelyPoppingWorkspaceRoute(null);
+        onExpand();
         // Native callbacks can outlive the render that created them, so decide from the live
         // router state. An expanded split has columns, so its tab gets a page beside the list.
         const live = props.navigation.getState();
@@ -417,7 +435,7 @@ function WorkspaceColumns(
         maximumPrimaryColumnWidth:
           layout.variant === "medium" ? primaryColumnWidth : Math.max(380, primaryColumnWidth),
         preferredPrimaryColumnWidthOrFraction: primaryColumnWidth,
-        minimumSecondaryColumnWidth: NATIVE_INSPECTOR_MIN_MAIN_WIDTH,
+        minimumSecondaryColumnWidth: INSPECTOR_MIN_MAIN_WIDTH,
         // UIKit can retain its automatic width despite a new preference; constrain both edges.
         minimumInspectorColumnWidth: inspectorWidth,
         maximumInspectorColumnWidth: inspectorWidth,
@@ -429,12 +447,13 @@ function WorkspaceColumns(
           <ColumnScreen
             descriptor={primary}
             primary
+            deferContent={deferPrimaryContent}
             footer={deviceType === "pad" ? <WorkspaceTabDock placement="column" /> : undefined}
             selectedThreadKey={selectedThreadKey}
             selectedPullRequestKey={selectedPullRequestKey}
             selectedIssueKey={selectedIssueKey}
             onDismiss={handleNativeDismiss}
-            onAppearance={followCollapsedSplit}
+            onAppearance={followAppearance}
             navigation={props.navigation}
           />
         </Stack.Host>
@@ -470,7 +489,7 @@ function WorkspaceColumns(
                 attached={props.detail.some((current) => current.key === route.key)}
                 animatesPush={!shownPages.keys.has(route.key)}
                 onDismiss={handleNativeDismiss}
-                onAppearance={followCollapsedSplit}
+                onAppearance={followAppearance}
                 onCompose={isPullRequestRoute(route) ? undefined : detailCompose}
                 navigation={props.navigation}
               />
@@ -548,7 +567,8 @@ function WorkspaceStackView(props: ViewProps & { readonly nativeColumns: boolean
     navigation: props.descriptors[visibleRoute.key]!.navigation,
     // Identify the real visible route under the stable envelope key, or useIsFocused closes media viewers.
     route: visibleRoute,
-    options: { headerShown: false },
+    // iOS takes the status bar style from this envelope screen, not from the screens inside the tabs.
+    options: { headerShown: false, statusBarStyle: primaryDescriptor.options.statusBarStyle },
     render: () => (
       <WorkspaceNativeTabs
         tabsInSidebarColumn={props.nativeColumns && !workspacePage && deviceType === "pad"}

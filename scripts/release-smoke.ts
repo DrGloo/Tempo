@@ -21,12 +21,12 @@ const workspaceFiles = [
   "apps/mobile/modules/tempo-source-text/package.json",
   "apps/mobile/modules/tempo-review-diff/package.json",
   "apps/mobile/modules/tempo-terminal/package.json",
+  "apps/docs/package.json",
   "apps/marketing/package.json",
   "oxlint-plugin-tempo/package.json",
   "packages/client-runtime/package.json",
   "packages/contracts/package.json",
   "packages/shared/package.json",
-  "packages/theme-background-loops/package.json",
   "packages/ssh/package.json",
   "packages/tailscale/package.json",
   "packages/provider-core/package.json",
@@ -36,10 +36,10 @@ const workspaceFiles = [
   "packages/provider-acp-registry/package.json",
   "packages/provider-cursor/package.json",
   "packages/provider-fx/package.json",
-  "packages/provider-grok/package.json",
   "packages/provider-kiro/package.json",
   "packages/provider-muse/package.json",
   "packages/provider-opencode/package.json",
+  "packages/issue-tracker-jira/package.json",
   "packages/issue-tracker-linear/package.json",
   "packages/secret-provider-core/package.json",
   "packages/secret-provider-definitions/package.json",
@@ -222,6 +222,12 @@ function assertMissing(path: string, message: string): void {
 const tempRoot = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "tempo-release-smoke-"));
 
 try {
+  NodeChildProcess.execFileSync(
+    process.execPath,
+    ["--test", NodePath.resolve(repoRoot, ".github/scripts/relay-state-output.test.cjs")],
+    { stdio: "inherit" },
+  );
+
   copyWorkspaceManifestFixture(tempRoot);
 
   NodeChildProcess.execFileSync(

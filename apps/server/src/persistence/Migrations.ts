@@ -133,6 +133,15 @@ import Migration0119 from "./Migrations/119_DropWebhookRelayDeliveries.ts";
 import Migration0120 from "./Migrations/120_ScheduledTaskModelRouting.ts";
 import Migration0121 from "./Migrations/121_ScheduledTaskRoutingBlocked.ts";
 import Migration0122 from "./Migrations/122_ThreadScanPartialIndexes.ts";
+import Migration0123 from "./Migrations/123_WorkflowPools.ts";
+import Migration0124 from "./Migrations/124_WorkflowRunSubject.ts";
+import Migration0125 from "./Migrations/125_PeerLinkReachabilityErrors.ts";
+import Migration0126 from "./Migrations/126_WorkflowOpenedRunReceipts.ts";
+import Migration0127 from "./Migrations/127_WorkflowRunTagIndex.ts";
+import Migration0128 from "./Migrations/128_PullRequestThreadIndex.ts";
+import Migration0129 from "./Migrations/129_WorkflowRunReferenceLookup.ts";
+import Migration0130 from "./Migrations/130_ScheduledTaskPendingOutcome.ts";
+import Migration0131 from "./Migrations/131_ScheduledRunPromptIndex.ts";
 
 const migrationEntries = [
   [1, "OrchestrationEvents", Migration0001],
@@ -258,6 +267,15 @@ const migrationEntries = [
   [120, "ScheduledTaskModelRouting", Migration0120],
   [121, "ScheduledTaskRoutingBlocked", Migration0121],
   [122, "ThreadScanPartialIndexes", Migration0122],
+  [123, "WorkflowPools", Migration0123],
+  [124, "WorkflowRunSubject", Migration0124],
+  [125, "PeerLinkReachabilityErrors", Migration0125],
+  [126, "WorkflowOpenedRunReceipts", Migration0126],
+  [127, "WorkflowRunTagIndex", Migration0127],
+  [128, "PullRequestThreadIndex", Migration0128],
+  [129, "WorkflowRunReferenceLookup", Migration0129],
+  [130, "ScheduledTaskPendingOutcome", Migration0130],
+  [131, "ScheduledRunPromptIndex", Migration0131],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);

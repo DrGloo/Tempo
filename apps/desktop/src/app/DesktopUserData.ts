@@ -40,7 +40,7 @@ export const resolveUserDataPath = Effect.fn("desktop.userData.resolveUserDataPa
   }) {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    // Each dev home (a worktree's .tempo or TEMPO_HOME) owns its renderer storage and instance lock.
+    // Dev renderers share the tempo-dev://app origin; each Tempo home needs its own profile.
     if (input.isDevelopment) return path.join(input.stateDir, "electron");
     const destinationPath = path.join(input.appDataDirectory, "tempo-v2");
     const legacyPath = path.join(input.appDataDirectory, "Tempo (Alpha)");

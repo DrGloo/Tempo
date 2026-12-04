@@ -171,10 +171,12 @@ export function getDesktopUpdateButtonTooltip(
     }
     if (state.trackMismatch !== undefined) {
       return resolve(
-        desktopTrackMismatchText({
-          buildChannel: state.trackMismatch.buildChannel,
-          savedChannel: state.channel,
-        }),
+        String(
+          desktopTrackMismatchText({
+            buildChannel: state.trackMismatch.buildChannel,
+            savedChannel: state.channel,
+          }),
+        ),
       );
     }
     return state.message ?? resolve(msg("Update failed"));

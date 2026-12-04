@@ -1,0 +1,85 @@
+import type { Messages } from "./en";
+
+export const pl: Messages = {
+  layout: {
+    defaultTitle: "Tempo",
+    defaultDescription: "Tempo. Lokalna płaszczyzna sterowania dla agentów kodujących.",
+    socialImageAlt: "Logo i nazwa Tempo na czarnym tle.",
+    homeLabel: "Strona główna Tempo",
+    docs: "Dokumentacja",
+    download: "Pobierz",
+    language: "Język",
+    mitLicensed: "Licencja MIT",
+    privacy: "Prywatność",
+    security: "Bezpieczeństwo",
+  },
+  home: {
+    title: "Tempo | Lokalna płaszczyzna sterowania dla agentów kodujących",
+    description: "Tempo. Lokalna płaszczyzna sterowania dla agentów kodujących.",
+    heroTitle: ["Lokalna", "płaszczyzna sterowania", "dla agentów kodujących."],
+    heroSub:
+      "Orkiestruj Claude Code, Codex, Antigravity, OpenCode, Grok Build z jednego miejsca. Używaj własnej subskrypcji. Sforkuj całość.",
+    downloadForMac: "Pobierz na macOS",
+    downloadForWindows: "Pobierz na Windows",
+    downloadForLinux: "Pobierz na Linuksa",
+    sourceLink: "Ukradnij nasz kod (legalnie)",
+    harnessTitle: "Przynieś własną subskrypcję",
+    harnessBody:
+      "Tempo nie odsprzedaje tokenów. Podłącz Claude Code, Codex, Antigravity, OpenCode lub Grok Build z danymi uwierzytelniającymi, które już masz. My nimi orkiestrujemy, a Ty zachowujesz swój plan.",
+    googleSignIn: "Logowanie Google",
+    harnessPoints: [
+      "Bez odsprzedaży kluczy. Bez limitów.",
+      "Zmieniaj modele w trakcie wątku.",
+      "Kolejne harnessy wypuszczamy co tydzień.",
+    ],
+    gitVisualLabel:
+      "Ilustracja przepływu Git w Tempo: przegląd diffa, commit i push zmian oraz otwarcie pull requesta.",
+    prReady: "Gotowy",
+    prCommits: "3 commity",
+    viewDiff: "Zobacz diff",
+    openPullRequest: "Otwórz pull request",
+    commitPush: "Commit i push",
+    gitTitle: "Jeden przycisk: commit, push i PR.",
+    gitBody:
+      "Każdy wątek agenta pisze na własnej gałęzi. Gdy wszystko wygląda dobrze, jeden przycisk otwiera PR na GitHubie z wygenerowanym tytułem, opisem i listą zmian. Bez tańczenia w terminalu.",
+    gitPoints: [
+      "Automatycznie generowane tytuły i opisy PR",
+      "Przegląd diffa przed pushem",
+      "Draft PR, stack PR, amend PR",
+      "Działa z Twoim istniejącym logowaniem do GitHuba",
+    ],
+    openTitle: "Nie podoba Ci się coś? Sforkuj to.",
+    openPoints: [
+      { lead: "Zmień interfejs.", rest: "Przystosuj każdy ekran do własnego gustu." },
+      { lead: "Dodaj agenta.", rest: "Podłącz własne narzędzia, modele i przepływy." },
+      {
+        lead: "Wydaj własną wersję.",
+        rest: "Hostuj samodzielnie albo dystrybuuj jako swój produkt.",
+      },
+    ],
+    forkOnGithub: "Forkuj na GitHubie",
+    browseSource: "Przeglądaj kod źródłowy",
+    ctaTitle: "Twoi agenci zasługują na coś lepszego niż terminal.",
+    ctaSub:
+      "Tempo jest darmowy, lokalny i szybki. Zainstaluj go, podłącz harness, za który już płacisz, i pozwól agentom zabrać się do pracy.",
+    otherPlatforms: "Inne platformy",
+  },
+  download: {
+    title: "Pobierz Tempo na macOS, Windows i Linux | Tempo",
+    description: "Pobierz oficjalną aplikację desktopową Tempo na macOS, Windows lub Linux.",
+    breadcrumb: "Pobierz",
+    heading: "Pobierz Tempo",
+    channelLabel: "Kanał wydań",
+    stable: "Stabilna",
+    nightly: "Nightly",
+    intelNote: "Masz Maca z Intelem? {link}.",
+    intelLink: "Pobierz wersję x64",
+    armNote: "Masz ARM? Pobierz arm64: {deb} lub {appimage}.",
+    terminal: "Terminal",
+    fromSource: "Zbuduj serwer CLI ze źródeł:",
+    allBuilds: "Wszystkie wersje znajdziesz na: {link}",
+    releasesPage: "stronie wydań na GitHubie",
+    builtAgo: "Zbudowano {age}",
+    releasesFallback: "Wydania",
+  },
+};

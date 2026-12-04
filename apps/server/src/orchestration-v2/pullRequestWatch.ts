@@ -51,6 +51,25 @@ function isReviewAcknowledgement(remark: PullRequestComment): boolean {
   );
 }
 
+export type PullRequestWatchRemarkScope = "all" | "top-level";
+
+type RemarkCursor = NonNullable<ThreadPullRequestWatch["topLevelRemarkCursor"]>;
+
+const remarkTime = (remark: PullRequestComment) => remark.editedAt ?? remark.createdAt;
+
+function advanceRemarkCursor(
+  cursor: RemarkCursor,
+  fresh: ReadonlyArray<PullRequestComment>,
+): RemarkCursor {
+  const through = Date.parse(cursor.through);
+  const latest = Math.max(through, ...fresh.map((remark) => Date.parse(remarkTime(remark))));
+  const atLatest = fresh.filter((remark) => Date.parse(remarkTime(remark)) === latest);
+  return {
+    through: latest === through ? cursor.through : remarkTime(atLatest[0]!),
+    ids: [...(latest === through ? cursor.ids : []), ...atLatest.map((remark) => remark.id)],
+  };
+}
+
 export function evaluatePullRequestWatch(
   watch: ThreadPullRequestWatch,
   detail: Pick<
@@ -66,6 +85,8 @@ export function evaluatePullRequestWatch(
   >,
   remarks: ReadonlyArray<PullRequestComment> | null,
   now: number,
+  /** "top-level" when the read could not show inline review comments. */
+  scope: PullRequestWatchRemarkScope = "all",
 ): PullRequestWatchReport {
   const changes: Array<PullRequestWatchChange> = [];
   // A read without a head says nothing about pushes, so it keeps the last known one.
@@ -91,6 +112,7 @@ export function evaluatePullRequestWatch(
   const awaiting = checks.filter((check) => check.status === "action-required");
   const failedBefore = failedChecks;
   const newlyFailed = failed.filter((check) => !failedBefore.includes(check.name));
+  let toldFailed = false;
   if (checks.length > 0) {
     // A run awaiting approval waits on a person, like a review, so only running checks count.
     // An unfinished baseline read keeps the seed below for the next one.
@@ -99,7 +121,8 @@ export function evaluatePullRequestWatch(
       (checksBaseline && unread && watch.checksPending === true);
     // The baseline hides failures from before the watch, but CI running at the start can fail
     // before the first read.
-    if (newlyFailed.length > 0 && (!checksBaseline || watch.checksPending === true)) {
+    toldFailed = newlyFailed.length > 0 && (!checksBaseline || watch.checksPending === true);
+    if (toldFailed) {
       changes.push({ kind: "checks-failed", failed: newlyFailed });
     }
     if (!approvalAnnounced && awaiting.length > 0) {
@@ -147,8 +170,8 @@ export function evaluatePullRequestWatch(
   if (checks.length > 0 && !(unread && passedNow)) {
     const gateNames = gate.map((check) => check.name);
     const told = passed && passedChecks.length === 0 ? gateNames : passedChecks;
-    // Required checks can finish between sweeps; detect new names. With no required checks, ignore advisory gate growth.
-    const gateGrew = required.length > 0 && gateNames.some((name) => !told.includes(name));
+    // Checks can start and finish between sweeps; a new name in the gate is news.
+    const gateGrew = gateNames.some((name) => !told.includes(name));
     // Other checks still pending when required ones passed are owed one wake when all settle.
     // Only those are owed, so later advisory churn never wakes. One turned required is gate news.
     const owed =
@@ -178,9 +201,10 @@ export function evaluatePullRequestWatch(
       changes.push({ kind: "checks-passed", count: checks.length, required: false });
       owedChecks = [];
     } else if (gate.some(isFailedCheck)) {
-      // A failed gate never sends the passed wake. A failure seen while other checks still run, or
-      // a failed check that ran again, owes one wake once every check has finished. Only whether
-      // the list is empty matters here, and the failed checks are never empty.
+      // A failed gate never sends the passed wake. A failure seen while other checks run, or a
+      // rerun, owes one wake once all have finished; one first told after the others finished gets
+      // it now. When every check failed, the failed wake lists all of CI. Only emptiness of the
+      // owed list matters, and the failed checks are never empty.
       const rerun = failedBefore.some((name) => !failedChecks.includes(name));
       const running =
         unread ||
@@ -188,7 +212,7 @@ export function evaluatePullRequestWatch(
         checks.some((check) => check.status === "pending" || check.status === "action-required");
       if (running) {
         if (owedBefore.length > 0 || rerun || newlyFailed.length > 0) owedChecks = failedChecks;
-      } else if (owedBefore.length > 0 || rerun) {
+      } else if (owedBefore.length > 0 || rerun || (toldFailed && failed.length < checks.length)) {
         changes.push({
           kind: "checks-finished",
           passed: checks.filter((check) => check.status === "success").length,
@@ -197,7 +221,12 @@ export function evaluatePullRequestWatch(
       }
     }
     passed = passedNow;
-    passedChecks = passedNow ? gateNames : [];
+    // Without required checks, told names add up, so a varying check list cannot wake twice.
+    passedChecks = !passedNow
+      ? []
+      : required.length > 0
+        ? gateNames
+        : [...new Set([...told, ...gateNames])];
   }
 
   // Only a head never read with checks waits for them; a legacy watch's clock starts at its next
@@ -220,25 +249,34 @@ export function evaluatePullRequestWatch(
   }
 
   const own = (detail.viewer ?? detail.author?.login)?.toLowerCase();
-  const through = Date.parse(watch.remarksThrough);
-  const activeAt = (remark: PullRequestComment) => remark.editedAt ?? remark.createdAt;
-  // Hosts can stamp remarks to the second, so remarks at the boundary time are told apart by ID.
+  const seen: RemarkCursor = { through: watch.remarksThrough, ids: watch.remarkIds };
+  // Never behind `seen`: it starts there and `seen` stands still while it exists.
+  const seenTopLevel = watch.topLevelRemarkCursor ?? seen;
   const fresh = (remarks ?? []).filter((remark) => {
-    const at = Date.parse(activeAt(remark));
+    const inline = remark.kind === "review-comment";
+    if (inline && scope === "top-level") return false;
+    const cursor = inline ? seen : seenTopLevel;
+    const at = Date.parse(remarkTime(remark));
+    const through = Date.parse(cursor.through);
+    // Hosts can stamp remarks to the second, so remarks at the boundary time are told apart by ID.
     return (
-      (at > through || (at === through && !watch.remarkIds.includes(remark.id))) &&
+      (at > through || (at === through && !cursor.ids.includes(remark.id))) &&
       remark.author?.login.toLowerCase() !== own
     );
   });
   const actionable = fresh.filter((remark) => !isReviewAcknowledgement(remark));
   if (actionable.length > 0) changes.push({ kind: "remarks", remarks: actionable });
-  const latest = Math.max(through, ...fresh.map((remark) => Date.parse(activeAt(remark))));
-  const atLatest = fresh.filter((remark) => Date.parse(activeAt(remark)) === latest);
-  const remarksThrough = latest === through ? watch.remarksThrough : activeAt(atLatest[0]!);
-  const remarkIds = [
-    ...(latest === through ? watch.remarkIds : []),
-    ...atLatest.map((remark) => remark.id),
-  ];
+  // Advancing `seen` on a top-level read would skip inline comments it could not show, so that
+  // read moves a cursor of its own, which the next full read folds back in.
+  const fullRead = remarks !== null && scope === "all";
+  const { through: remarksThrough, ids: remarkIds } = fullRead
+    ? advanceRemarkCursor(seenTopLevel, fresh)
+    : seen;
+  const topLevelRemarkCursor = fullRead
+    ? undefined
+    : fresh.length > 0
+      ? advanceRemarkCursor(seenTopLevel, fresh)
+      : watch.topLevelRemarkCursor;
 
   // Like a failed check, a conflict or rebase a push did not resolve is news for the new head.
   const toldConflict = !headMoved && watch.conflicting;
@@ -287,6 +325,7 @@ export function evaluatePullRequestWatch(
       approvalAnnounced,
       remarksThrough,
       remarkIds,
+      ...(topLevelRemarkCursor !== undefined && { topLevelRemarkCursor }),
       conflicting,
       rebaseRequired,
       mergeQueueRemovalId,
@@ -354,8 +393,12 @@ function withoutMarkup(body: string): string {
   };
   for (const line of body.split("\n")) {
     if (fence !== undefined) {
-      const closer = line.trim();
-      if (closer.length >= fence.length && closer.replaceAll(fence.charAt(0), "") === "") {
+      const closer = /^ {0,3}(`{3,}|~{3,})[ \t]*\r?$/.exec(line)?.[1];
+      if (
+        closer !== undefined &&
+        closer.charAt(0) === fence.charAt(0) &&
+        closer.length >= fence.length
+      ) {
         fence = undefined;
       }
       code(line);

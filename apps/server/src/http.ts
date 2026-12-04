@@ -9,8 +9,10 @@ import {
   injectMcpAppCookieBootstrap,
   injectMcpAppDocumentBootstrap,
   injectMcpAppThemeBootstrap,
+  MCP_APP_MAX_HTML_BYTES,
 } from "@drgloo/shared/mcpApp";
 import { FILE_PREVIEW_SCROLL_SCRIPT } from "@drgloo/shared/htmlRender";
+import { hostPreviewMimeTypeFromExtension } from "@drgloo/shared/filePreview";
 import {
   DESKTOP_READINESS_CHALLENGE_MAX_LENGTH,
   DESKTOP_READINESS_CHALLENGE_PARAM,
@@ -20,6 +22,7 @@ import {
 import { decodeOtlpTraceRecords } from "@drgloo/shared/observability";
 import * as ByteSize from "effect/ByteSize";
 import * as Context from "effect/Context";
+import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -55,6 +58,7 @@ import {
   storeThemeBackgroundUpload,
   validateThemeBackgroundUploadToken,
 } from "./assets/ThemeBackgroundUpload.ts";
+import * as PreviewManager from "./preview/Manager.ts";
 import * as BrowserTraceCollector from "./observability/BrowserTraceCollector.ts";
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
 import {
@@ -67,9 +71,11 @@ import * as ServerEnvironment from "./environment/ServerEnvironment.ts";
 import {
   browserApiCorsAllowedHeaders,
   browserApiCorsAllowedMethods,
+  browserApiCorsExposedHeaders,
   DESKTOP_RENDERER_ORIGINS,
   MCP_HTTP_PATH,
 } from "./httpCors.ts";
+import { matchesConditionalHeaders, matchesIfNoneMatch, weakFileEtag } from "./httpConditional.ts";
 import { requestUrl } from "./requestUrl.ts";
 
 const BROWSER_TRACES_PATH = "/api/observability/v1/traces";
@@ -80,22 +86,23 @@ const SVG_CONTENT_SECURITY_POLICY = "default-src 'none'; style-src 'unsafe-inlin
 const HTML_CONTENT_SECURITY_POLICY =
   "sandbox allow-scripts allow-forms allow-popups allow-downloads";
 
+const XML_DOCUMENT_MIME_TYPE_PATTERN = /(?:\/xml(?:$|-)|\+xml$)/i;
 // Proxies may strip disposition; force document-capable downloads to octet-stream.
 const DOWNLOAD_MIME_TYPE_PATTERN = /^[\w!#$&^.+-]+\/[\w!#$&^.+-]+$/;
 const isSafeDownloadMimeType = (mimeType: string): boolean =>
   DOWNLOAD_MIME_TYPE_PATTERN.test(mimeType) &&
-  !/(?:^text\/html$|\/xml(?:$|-)|\+xml$)/i.test(mimeType.trim().toLowerCase());
-const isSafeInlineMediaMimeType = (mimeType: string): boolean =>
-  DOWNLOAD_MIME_TYPE_PATTERN.test(mimeType) && /^(?:audio|video)\//i.test(mimeType);
-const isSafeInlineDocumentMimeType = (mimeType: string): boolean =>
-  mimeType.toLowerCase() === "application/pdf" || mimeType.toLowerCase() === "text/html";
+  !/^text\/html$/i.test(mimeType.trim()) &&
+  !XML_DOCUMENT_MIME_TYPE_PATTERN.test(mimeType.trim());
 
-// XML types render as documents, so they get the same policy as SVG.
-const isScriptableXmlPath = (filePath: string): boolean =>
-  Option.match(Mime.getType(filePath), {
-    onNone: () => false,
-    onSome: (mimeType) => /(?:\/xml(?:$|-)|\+xml$)/.test(mimeType),
-  });
+// The served type and its sandbox policy come from this one answer, so they cannot disagree.
+const inlineAssetMimeType = (filePath: string, claimed: string | undefined): string => {
+  const claimedType = claimed?.split(";", 1)[0]?.trim().toLowerCase();
+  if (claimedType !== undefined && DOWNLOAD_MIME_TYPE_PATTERN.test(claimedType)) return claimedType;
+  return (
+    hostPreviewMimeTypeFromExtension(/\.[^./\\]+$/.exec(filePath)?.[0] ?? "") ??
+    Option.getOrElse(Mime.getType(filePath), () => "application/octet-stream")
+  );
+};
 
 export function downloadContentDisposition(fileName?: string): string {
   if (fileName === undefined) {
@@ -122,39 +129,31 @@ export function assetResponseHeaders(
     readonly mimeType?: string;
   },
 ): Record<string, string> {
-  const lowerPath = filePath.toLowerCase();
-  const inlineMimeType = options?.mimeType?.split(";", 1)[0]?.trim();
+  const base = { "Cache-Control": "private, max-age=3600", "X-Content-Type-Options": "nosniff" };
+  if (options?.download) {
+    return {
+      ...base,
+      "Content-Disposition": downloadContentDisposition(options.fileName),
+      "Content-Security-Policy": "default-src 'none'; sandbox",
+      "Content-Type":
+        options.mimeType !== undefined && isSafeDownloadMimeType(options.mimeType)
+          ? options.mimeType
+          : "application/octet-stream",
+    };
+  }
+  const mimeType = inlineAssetMimeType(filePath, options?.mimeType);
+  if (mimeType === "text/html") {
+    return {
+      ...base,
+      "Content-Type": "text/html; charset=utf-8",
+      "Content-Security-Policy": HTML_CONTENT_SECURITY_POLICY,
+    };
+  }
   return {
-    "Cache-Control": "private, max-age=3600",
-    "X-Content-Type-Options": "nosniff",
-    ...(options?.download
-      ? {
-          "Content-Disposition": downloadContentDisposition(options.fileName),
-          "Content-Security-Policy": "default-src 'none'; sandbox",
-          "Content-Type":
-            options.mimeType !== undefined && isSafeDownloadMimeType(options.mimeType)
-              ? options.mimeType
-              : "application/octet-stream",
-        }
-      : inlineMimeType !== undefined && isSafeInlineMediaMimeType(inlineMimeType)
-        ? { "Content-Type": inlineMimeType }
-        : inlineMimeType !== undefined && isSafeInlineDocumentMimeType(inlineMimeType)
-          ? {
-              "Content-Type":
-                inlineMimeType.toLowerCase() === "text/html"
-                  ? "text/html; charset=utf-8"
-                  : "application/pdf",
-              ...(inlineMimeType.toLowerCase() === "text/html"
-                ? { "Content-Security-Policy": HTML_CONTENT_SECURITY_POLICY }
-                : {}),
-            }
-          : lowerPath.endsWith(".html") || lowerPath.endsWith(".htm")
-            ? {
-                "Content-Type": "text/html; charset=utf-8",
-                "Content-Security-Policy": HTML_CONTENT_SECURITY_POLICY,
-              }
-            : {}),
-    ...(!options?.download && isScriptableXmlPath(lowerPath)
+    ...base,
+    "Content-Type": mimeType,
+    // XML types render as documents, so they get the same policy as SVG.
+    ...(XML_DOCUMENT_MIME_TYPE_PATTERN.test(mimeType)
       ? { "Content-Security-Policy": SVG_CONTENT_SECURITY_POLICY }
       : {}),
   };
@@ -194,8 +193,16 @@ export const assetFileResponse = Effect.fn("assetFileResponse")(function* (
   rangeHeader?: string,
   ifRangeHeader?: string,
   method: "GET" | "HEAD" = "GET",
+  conditionalHeaders?: {
+    readonly ifNoneMatch?: string | undefined;
+    readonly ifModifiedSince?: string | undefined;
+  },
 ) {
   const headers = assetResponseHeaders(asset.path, asset);
+  if (asset.renderIntent === "file-preview") {
+    // The signed URL stays the same while the workspace file changes, so a reload must revalidate.
+    headers["Cache-Control"] = "private, no-cache";
+  }
   if (
     asset.renderIntent === "mcp-app" &&
     !asset.download &&
@@ -223,17 +230,41 @@ export const assetFileResponse = Effect.fn("assetFileResponse")(function* (
     !asset.download &&
     headers["Content-Type"] === "text/html; charset=utf-8"
   ) {
-    const bytes = yield* readMcpAppHtml(asset.path);
-    // A page too large to buffer is served as is, without scroll restoration.
-    if (bytes !== null) {
-      const script = new TextEncoder().encode(FILE_PREVIEW_SCROLL_SCRIPT);
-      const body = new Uint8Array(bytes.byteLength + script.byteLength);
-      body.set(bytes);
-      body.set(script, bytes.byteLength);
-      headers["Content-Length"] = String(body.byteLength);
-      return method === "HEAD"
-        ? HttpServerResponse.empty({ status: 200, headers })
-        : HttpServerResponse.uint8Array(body, { headers });
+    const fs = yield* FileSystem.FileSystem;
+    const info = yield* fs.stat(asset.path);
+    // A page too large to buffer falls through and is served as is, without scroll restoration.
+    if (info.size <= BigInt(MCP_APP_MAX_HTML_BYTES + 128 * 1024)) {
+      const modifiedAt = Option.getOrUndefined(info.mtime);
+      if (modifiedAt !== undefined) {
+        headers["Last-Modified"] = modifiedAt.toUTCString();
+        headers.ETag = weakFileEtag(info.size, modifiedAt.getTime(), "fp-");
+        if (
+          matchesConditionalHeaders({
+            ifNoneMatch: conditionalHeaders?.ifNoneMatch,
+            ifModifiedSince: conditionalHeaders?.ifModifiedSince,
+            etag: headers.ETag,
+            lastModified: headers["Last-Modified"],
+          })
+        ) {
+          return HttpServerResponse.empty({
+            status: 304,
+            headers: { ...headers, Vary: "Accept-Encoding" },
+          });
+        }
+      }
+      const bytes = yield* readMcpAppHtml(asset.path);
+      if (bytes !== null) {
+        const script = new TextEncoder().encode(FILE_PREVIEW_SCROLL_SCRIPT);
+        const body = new Uint8Array(bytes.byteLength + script.byteLength);
+        body.set(bytes);
+        body.set(script, bytes.byteLength);
+        headers["Content-Length"] = String(body.byteLength);
+        return method === "HEAD"
+          ? HttpServerResponse.empty({ status: 200, headers })
+          : HttpServerResponse.uint8Array(body, { headers });
+      }
+      delete headers.ETag;
+      delete headers["Last-Modified"];
     }
   }
   const mediaFile = asset.file;
@@ -243,10 +274,38 @@ export const assetFileResponse = Effect.fn("assetFileResponse")(function* (
     Mime.getType(asset.path),
     () => "application/octet-stream",
   );
-  const isMedia = /^(?:audio|video)\//i.test(headers["Content-Type"] ?? "");
+  const isMedia = /^(?:audio|video)\//i.test(asset.mimeType ?? headers["Content-Type"] ?? "");
   if (isMedia) {
     // Without file identity, validators cannot guarantee byte equality; attachments must also expire with their URL.
     headers["Cache-Control"] = "private, no-store";
+  }
+  let fileInfo: FileSystem.File.Info | undefined;
+  if (!isMedia) {
+    if (mediaInfo) {
+      headers["Last-Modified"] = mediaInfo.mtime.toUTCString();
+      headers.ETag = weakFileEtag(mediaInfo.size, mediaInfo.mtimeMs);
+    } else {
+      const fs = yield* FileSystem.FileSystem;
+      fileInfo = yield* fs.stat(asset.path);
+      const modifiedAt = Option.getOrUndefined(fileInfo.mtime);
+      if (modifiedAt !== undefined) {
+        headers["Last-Modified"] = modifiedAt.toUTCString();
+        headers.ETag = weakFileEtag(fileInfo.size, modifiedAt.getTime());
+      }
+    }
+    if (
+      matchesConditionalHeaders({
+        ifNoneMatch: conditionalHeaders?.ifNoneMatch,
+        ifModifiedSince: conditionalHeaders?.ifModifiedSince,
+        etag: headers.ETag,
+        lastModified: headers["Last-Modified"],
+      })
+    ) {
+      return HttpServerResponse.empty({
+        status: 304,
+        headers: { ...headers, Vary: "Accept-Encoding" },
+      });
+    }
   }
   let status = 200;
   let offset = 0n;
@@ -256,7 +315,7 @@ export const assetFileResponse = Effect.fn("assetFileResponse")(function* (
     // If-Range requires a matching validator. A full response is safe when we cannot validate it.
     if (method === "GET" && rangeHeader && ifRangeHeader === undefined) {
       const fs = yield* FileSystem.FileSystem;
-      const info = mediaInfo ?? (yield* fs.stat(asset.path));
+      const info = mediaInfo ?? fileInfo ?? (yield* fs.stat(asset.path));
       const range = assetByteRange(rangeHeader, info.size);
       if (range?._tag === "Unsatisfiable") {
         return HttpServerResponse.empty({
@@ -275,10 +334,6 @@ export const assetFileResponse = Effect.fn("assetFileResponse")(function* (
   if (mediaFile && mediaInfo) {
     const size = bytesToRead ?? mediaInfo.size;
     headers["Content-Length"] = String(size);
-    if (!isMedia) {
-      headers["Last-Modified"] = mediaInfo.mtime.toUTCString();
-      headers.ETag = `W/"${mediaInfo.size.toString(16)}-${mediaInfo.mtimeMs.toString(16)}"`;
-    }
     if (method === "HEAD" || size === 0n) {
       return HttpServerResponse.empty({ status, headers });
     }
@@ -291,7 +346,19 @@ export const assetFileResponse = Effect.fn("assetFileResponse")(function* (
       headers,
     });
   }
-  return yield* HttpServerResponse.file(asset.path, { status, offset, bytesToRead, headers });
+  const response = yield* HttpServerResponse.file(asset.path, {
+    status,
+    offset,
+    bytesToRead,
+    headers,
+  });
+  if (isMedia || headers.ETag === undefined) {
+    return response.pipe(
+      HttpServerResponse.removeHeader("etag"),
+      HttpServerResponse.removeHeader("last-modified"),
+    );
+  }
+  return HttpServerResponse.setHeader(response, "etag", headers.ETag);
 });
 
 // The default body limit for API routes. Routes that take more set their own limit.
@@ -300,9 +367,14 @@ export const layerApiBodyLimit = HttpRouter.middleware(
   Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(API_MAX_BODY_BYTES)),
 ).layer;
 
-export const layerHttpCompression = HttpRouter.middleware(HttpMiddleware.compression(), {
-  global: true,
-});
+export const layerHttpCompression = HttpRouter.middleware(
+  HttpMiddleware.compression({
+    algorithms: ["zstd", "br", "gzip", "deflate"],
+    levels: { zstd: 5, br: 5, gzip: 6 },
+    minSize: 512,
+  }),
+  { global: true },
+);
 
 function withVaryOrigin(
   response: HttpServerResponse.HttpServerResponse,
@@ -330,6 +402,7 @@ export const layerBrowserApiCors = Layer.unwrap(
     const wildcardCors = HttpMiddleware.cors({
       allowedMethods: browserApiCorsAllowedMethods,
       allowedHeaders: browserApiCorsAllowedHeaders,
+      exposedHeaders: browserApiCorsExposedHeaders,
       maxAge: 600,
     });
     const devCors = devOrigin
@@ -338,6 +411,7 @@ export const layerBrowserApiCors = Layer.unwrap(
           credentials: true,
           allowedMethods: browserApiCorsAllowedMethods,
           allowedHeaders: browserApiCorsAllowedHeaders,
+          exposedHeaders: browserApiCorsExposedHeaders,
           maxAge: 600,
         })
       : undefined;
@@ -517,17 +591,45 @@ export const layerAssetRoute = HttpRouter.add(
       return HttpServerResponse.text("Not Found", { status: 404 });
     }
 
+    const token = suffix.slice(0, separatorIndex);
+    const previews = yield* PreviewManager.PreviewManager;
+    // A Browser tab reloads its URL at any time; the token stays valid while a tab shows it.
     const asset = yield* resolveAsset(
-      suffix.slice(0, separatorIndex),
+      token,
       suffix.slice(separatorIndex + 1),
+      previews.showsPathPrefix(`${ASSET_ROUTE_PREFIX}/${token}/`),
     );
     if (!asset) {
       return HttpServerResponse.text("Not Found", { status: 404 });
     }
     if (asset.kind === "bytes") {
+      const digest = yield* Digest.Digest;
+      const hash = yield* digest.digestHex(Digest.sha256, asset.bytes);
+      const etag = `W/"b-${hash.slice(0, 32)}"`;
+      const headers = {
+        "cache-control": "private, max-age=3600",
+        "x-content-type-options": "nosniff",
+        etag,
+      };
+      if (matchesIfNoneMatch(request.headers["if-none-match"], etag)) {
+        return HttpServerResponse.empty({
+          status: 304,
+          headers: { ...headers, vary: "Accept-Encoding" },
+        });
+      }
+      if (request.method === "HEAD") {
+        return HttpServerResponse.empty({
+          status: 200,
+          headers: {
+            ...headers,
+            "content-type": asset.mimeType,
+            "content-length": String(asset.bytes.byteLength),
+          },
+        });
+      }
       return HttpServerResponse.uint8Array(asset.bytes, {
         contentType: asset.mimeType,
-        headers: { "cache-control": "private, max-age=3600", "x-content-type-options": "nosniff" },
+        headers,
       });
     }
     if (asset.kind === "source-control-media") {
@@ -553,6 +655,10 @@ export const layerAssetRoute = HttpRouter.add(
       request.method === "GET" ? request.headers.range : undefined,
       request.headers["if-range"],
       request.method === "HEAD" ? "HEAD" : "GET",
+      {
+        ifNoneMatch: request.headers["if-none-match"],
+        ifModifiedSince: request.headers["if-modified-since"],
+      },
     ).pipe(
       Effect.orElseSucceed(() => HttpServerResponse.text("Internal Server Error", { status: 500 })),
     );
@@ -710,6 +816,9 @@ const streamStaticFile = (file: FileSystem.File, size: bigint) =>
 const SPA_FRAME_HEADERS = {
   "Content-Security-Policy": "frame-ancestors 'none'",
   "X-Frame-Options": "DENY",
+  // Not "no-referrer": browsers then send `Origin: null` on same-origin POSTs, which fails the
+  // cookie origin check on plain-HTTP LAN hosts (no Sec-Fetch-Site there).
+  "Referrer-Policy": "same-origin",
 };
 
 const handleStaticAndDevRequest = Effect.fn("handleStaticAndDevRequest")(
@@ -805,7 +914,7 @@ const handleStaticAndDevRequest = Effect.fn("handleStaticAndDevRequest")(
       const modifiedAt = isHtml ? undefined : Option.getOrUndefined(info.mtime);
       return modifiedAt
         ? {
-            ETag: `W/"${info.size.toString(16)}-${modifiedAt.getTime().toString(16)}"`,
+            ETag: weakFileEtag(info.size, modifiedAt.getTime()),
             "Last-Modified": modifiedAt.toUTCString(),
           }
         : {};
@@ -819,20 +928,12 @@ const handleStaticAndDevRequest = Effect.fn("handleStaticAndDevRequest")(
     const lastModified = headers["Last-Modified"];
 
     // If-None-Match precedes dates and uses weak GET/HEAD comparison even across compression.
-    const ifNoneMatch = request.headers["if-none-match"];
-    const ifModifiedSince = request.headers["if-modified-since"];
-    const unchanged =
-      ifNoneMatch !== undefined
-        ? ifNoneMatch.split(",").some((value) => {
-            const candidate = value.trim();
-            return (
-              candidate === "*" ||
-              (etag !== undefined && candidate.replace(/^W\//i, "") === etag.slice(2))
-            );
-          })
-        : ifModifiedSince !== undefined &&
-          lastModified !== undefined &&
-          Date.parse(lastModified) <= Date.parse(ifModifiedSince);
+    const unchanged = matchesConditionalHeaders({
+      ifNoneMatch: request.headers["if-none-match"],
+      ifModifiedSince: request.headers["if-modified-since"],
+      etag,
+      lastModified,
+    });
     if (!isHtml && unchanged) {
       return HttpServerResponse.empty({
         status: 304,

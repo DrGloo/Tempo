@@ -8,27 +8,35 @@ import type {
   EnvironmentId,
   PreviewSessionSnapshot,
   ScopedThreadRef,
+  ServerConfig,
   ThreadId,
 } from "@drgloo/contracts";
-import { AsyncResult } from "effect/reactivity";
+import { AsyncResult, type Atom, type AtomRegistry } from "effect/reactivity";
 
 import { getClientSettings } from "../../hooks/useSettings";
 import {
   browserMiniPlayerSource,
   type PreviewMiniPlayerSource,
+  previewMiniPlayerSourceKey,
   usePreviewMiniPlayerStore,
 } from "../../previewMiniPlayerStore";
 import {
+  previewNavStatus,
   previewStateAtom,
   previewThreadRefsAtom,
   type ThreadPreviewState,
 } from "../../previewStateStore";
-import { useRightPanelStore } from "../../rightPanelStore";
+import {
+  type RightPanelSurface,
+  selectActiveRightPanelSurface,
+  useRightPanelStore,
+} from "../../rightPanelStore";
 import { RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY } from "../../rightPanelLayout";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { deviceEnvironment } from "../../state/device";
 import { readEnvironmentSupportsServerBrowser } from "../../state/entities";
 import { environmentSummaries } from "../../state/presentation";
+import { environmentServerConfigsAtom } from "../../state/server";
 
 /**
  * Shows browsers an agent or another client revealed for a thread: floating
@@ -69,7 +77,11 @@ export function followPreviewSessions(threadRef: ScopedThreadRef, state: ThreadP
     sessions.map((session) => session.tabId),
     new Set(
       sessions
-        .filter((session) => session.runtime === "server" && session.reveal === false)
+        .filter(
+          (session) =>
+            state.closingTabIds.has(session.tabId) ||
+            (session.runtime === "server" && session.reveal === false),
+        )
         .map((session) => session.tabId),
     ),
   );
@@ -111,6 +123,8 @@ function followThread(threadKey: string, threadRef: ScopedThreadRef): () => void
         autoShowFloatingPreview: getClientSettings().browserAutoShowFloatingPreview,
       });
     }
+    // A closing mark only keeps a tab from being added, so it needs no reconcile: running one there
+    // would add back the rest of a bulk close before their own marks land.
     if (before.sessions !== next.sessions || before.listLoaded !== next.listLoaded) {
       followPreviewSessions(threadRef, next);
     }
@@ -213,8 +227,72 @@ export function floatDeviceSurface(
   usePreviewMiniPlayerStore.getState().open(threadRef, source);
 }
 
+/** Floats a browser panel tab over chat, unless it never navigated. */
+export function floatBrowserSurface(
+  threadRef: ScopedThreadRef,
+  tabId: string,
+  state: ThreadPreviewState,
+): void {
+  const snapshot = state.sessions[tabId] ?? null;
+  if (previewNavStatus(snapshot, state.desktopByTabId[tabId] ?? null)._tag === "Idle") return;
+  usePreviewMiniPlayerStore.getState().open(threadRef, browserMiniPlayerSource(tabId));
+}
+
+/** The floating source a panel tab would become: its browser or device, if it has one. */
+export function panelSurfaceMiniPlayerSource(
+  surface: RightPanelSurface | null,
+): PreviewMiniPlayerSource | null {
+  if (surface?.kind === "preview" && surface.resourceId) {
+    return browserMiniPlayerSource(surface.resourceId);
+  }
+  if (surface?.kind === "device" && surface.target) return { kind: "device", ...surface.target };
+  return null;
+}
+
+/** Ends the float of a browser or device once the open panel shows it again. */
+export function dockFloatingPreviewInPanel(threadRef: ScopedThreadRef): void {
+  const miniPlayer = usePreviewMiniPlayerStore.getState();
+  const floating = miniPlayer.byThreadKey[scopedThreadKey(threadRef)]?.source;
+  if (!floating) return;
+  const docked = panelSurfaceMiniPlayerSource(
+    selectActiveRightPanelSurface(useRightPanelStore.getState().byThreadKey, threadRef),
+  );
+  if (docked && previewMiniPlayerSourceKey(docked) === previewMiniPlayerSourceKey(floating)) {
+    miniPlayer.close(threadRef);
+  }
+}
+
+/** Floats a panel's browser or device as the panel closes, when Auto-show floating preview is on. */
+export function floatPanelSurfaceOnClose(
+  threadRef: ScopedThreadRef,
+  source: PreviewMiniPlayerSource,
+  options: {
+    readonly autoShowFloatingPreview: boolean;
+    readonly previewState: ThreadPreviewState;
+    readonly deviceState: DeviceServiceState | null;
+  },
+): void {
+  if (!options.autoShowFloatingPreview) return;
+  if (source.kind === "browser") {
+    floatBrowserSurface(threadRef, source.tabId, options.previewState);
+  } else {
+    floatDeviceSurface(threadRef, source, options.deviceState);
+  }
+}
+
 export function resetDeviceSessionBaselinesForTests(): void {
   deviceSessionBaselines.clear();
+}
+
+export function shouldWatchEnvironmentDevices(
+  config: ServerConfig | undefined,
+  hasFloatingDevice: boolean,
+): boolean {
+  return (
+    hasFloatingDevice ||
+    (config?.settings.enableDeviceSupport === true &&
+      config.settings.enableAgentDeviceAccess === true)
+  );
 }
 
 function watchEnvironmentDevices(environmentId: EnvironmentId): () => void {
@@ -232,10 +310,75 @@ function watchEnvironmentDevices(environmentId: EnvironmentId): () => void {
   );
 }
 
+export function startEnvironmentDeviceWatches(deps: {
+  readonly registry: AtomRegistry.AtomRegistry;
+  readonly connectedEnvironmentIdsAtom: Atom.Atom<ReadonlyArray<EnvironmentId>>;
+  readonly serverConfigsAtom: Atom.Atom<ReadonlyMap<EnvironmentId, ServerConfig>>;
+  readonly watchEnvironment: (environmentId: EnvironmentId) => () => void;
+}): () => void {
+  const watchedEnvironments = new Map<EnvironmentId, () => void>();
+  const syncWatchedEnvironments = () => {
+    const connectedIds = deps.registry.get(deps.connectedEnvironmentIdsAtom);
+    const serverConfigs = deps.registry.get(deps.serverConfigsAtom);
+    const floatingEnvironments = new Set<EnvironmentId>();
+    for (const [threadKey, entry] of Object.entries(
+      usePreviewMiniPlayerStore.getState().byThreadKey,
+    )) {
+      if (entry.source.kind !== "device") continue;
+      const ref = parseScopedThreadKey(threadKey);
+      if (ref !== null) floatingEnvironments.add(ref.environmentId);
+    }
+    const desired = new Set<EnvironmentId>();
+    for (const environmentId of connectedIds) {
+      if (
+        shouldWatchEnvironmentDevices(
+          serverConfigs.get(environmentId),
+          floatingEnvironments.has(environmentId),
+        )
+      ) {
+        desired.add(environmentId);
+      }
+    }
+    for (const [environmentId, stop] of watchedEnvironments) {
+      if (desired.has(environmentId)) continue;
+      stop();
+      watchedEnvironments.delete(environmentId);
+      // Keep the baseline across transient disconnects while watching stays enabled,
+      // but clear it when demand ends so a later restart does not diff against stale sessions.
+      if (
+        !shouldWatchEnvironmentDevices(
+          serverConfigs.get(environmentId),
+          floatingEnvironments.has(environmentId),
+        )
+      ) {
+        deviceSessionBaselines.delete(environmentId);
+      }
+    }
+    for (const environmentId of desired) {
+      if (!watchedEnvironments.has(environmentId)) {
+        watchedEnvironments.set(environmentId, deps.watchEnvironment(environmentId));
+      }
+    }
+  };
+  const stopEnvironments = deps.registry.subscribe(
+    deps.connectedEnvironmentIdsAtom,
+    syncWatchedEnvironments,
+  );
+  const stopConfigs = deps.registry.subscribe(deps.serverConfigsAtom, syncWatchedEnvironments);
+  const stopMiniPlayers = usePreviewMiniPlayerStore.subscribe(syncWatchedEnvironments);
+  syncWatchedEnvironments();
+  return () => {
+    stopEnvironments();
+    stopConfigs();
+    stopMiniPlayers();
+    for (const stop of watchedEnvironments.values()) stop();
+  };
+}
+
 /**
- * Follows every thread's browser previews and every connected environment's
- * device sessions for the life of the page, not just the open thread's: an
- * agent in a background thread can open either.
+ * Follows every thread's browser previews and connected environments whose
+ * agent device access is enabled (or that currently float a device): an agent
+ * in a background thread can open either.
  */
 export function startAgentOpenedPreviews(): () => void {
   const followed = new Map<string, () => void>();
@@ -247,28 +390,15 @@ export function startAgentOpenedPreviews(): () => void {
   const stopIndex = appAtomRegistry.subscribe(previewThreadRefsAtom, followNewThreads, {
     immediate: true,
   });
-  const watchedEnvironments = new Map<EnvironmentId, () => void>();
-  const watchConnectedEnvironments = (environmentIds: ReadonlyArray<EnvironmentId>) => {
-    for (const [environmentId, stop] of watchedEnvironments) {
-      if (environmentIds.includes(environmentId)) continue;
-      stop();
-      watchedEnvironments.delete(environmentId);
-    }
-    for (const environmentId of environmentIds) {
-      if (!watchedEnvironments.has(environmentId)) {
-        watchedEnvironments.set(environmentId, watchEnvironmentDevices(environmentId));
-      }
-    }
-  };
-  const stopEnvironments = appAtomRegistry.subscribe(
-    environmentSummaries.connectedEnvironmentIdsAtom,
-    watchConnectedEnvironments,
-    { immediate: true },
-  );
+  const stopDeviceWatches = startEnvironmentDeviceWatches({
+    registry: appAtomRegistry,
+    connectedEnvironmentIdsAtom: environmentSummaries.connectedEnvironmentIdsAtom,
+    serverConfigsAtom: environmentServerConfigsAtom,
+    watchEnvironment: watchEnvironmentDevices,
+  });
   return () => {
     stopIndex();
-    stopEnvironments();
+    stopDeviceWatches();
     for (const stop of followed.values()) stop();
-    for (const stop of watchedEnvironments.values()) stop();
   };
 }

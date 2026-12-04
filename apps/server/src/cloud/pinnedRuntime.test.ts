@@ -604,6 +604,122 @@ it.layer(NodeServices.layer)("ensurePinnedRuntimeInstalled", (it) => {
       assert.equal(yield* fs.readFileString(finalPaths.entryPath), "broken\n");
     }),
   );
+
+  it.effect("downloads draft preview release assets via the GitHub API when authenticated", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "tempo-pinned-preview-" });
+      const previewVersion = "1.2.4-preview.20261112.4603";
+      const previewArchive = `tempo-${previewVersion}-linux-x64.tar.gz`;
+      const checksums = `${yield* archiveHex(archiveBytes)}  ${previewArchive}\n`;
+      const requests: Array<{
+        readonly url: string;
+        readonly accept: string | undefined;
+        readonly authorization: string | undefined;
+      }> = [];
+      const httpClient = HttpClient.make((request) => {
+        requests.push({
+          url: request.url,
+          accept: request.headers.accept,
+          authorization: request.headers.authorization,
+        });
+        if (
+          request.url === "https://api.github.com/repos/drgloo/tempo/releases?per_page=100&page=1"
+        ) {
+          return Effect.succeed(
+            HttpClientResponse.fromWeb(
+              request,
+              Response.json([
+                {
+                  tag_name: `v${previewVersion}`,
+                  draft: true,
+                  assets: [
+                    {
+                      name: "SHA256SUMS",
+                      url: "https://api.github.com/repos/drgloo/tempo/releases/assets/101",
+                    },
+                    {
+                      name: previewArchive,
+                      url: "https://api.github.com/repos/drgloo/tempo/releases/assets/102",
+                    },
+                  ],
+                },
+              ]),
+            ),
+          );
+        }
+        if (request.url === "https://api.github.com/repos/drgloo/tempo/releases/assets/101") {
+          return Effect.succeed(HttpClientResponse.fromWeb(request, new Response(checksums)));
+        }
+        if (request.url === "https://api.github.com/repos/drgloo/tempo/releases/assets/102") {
+          return Effect.succeed(HttpClientResponse.fromWeb(request, new Response(archiveBytes)));
+        }
+        return Effect.die(`unexpected url ${request.url}`);
+      });
+
+      const paths = yield* ensurePinnedRuntimeInstalled({
+        baseDir,
+        version: previewVersion,
+        fs,
+        path,
+        platform: "linux",
+        arch: "x64",
+        httpClient,
+        githubToken: "gh-secret",
+        runner: extractingRunner(fs, path),
+        validate: () => Effect.void,
+      });
+
+      assert.equal(paths.entryPath, path.join(paths.versionDir, "tempo"));
+      assert.deepEqual(requests, [
+        {
+          url: "https://api.github.com/repos/drgloo/tempo/releases?per_page=100&page=1",
+          accept: "application/vnd.github+json",
+          authorization: "Bearer gh-secret",
+        },
+        {
+          url: "https://api.github.com/repos/drgloo/tempo/releases/assets/101",
+          accept: "application/octet-stream",
+          authorization: "Bearer gh-secret",
+        },
+        {
+          url: "https://api.github.com/repos/drgloo/tempo/releases/assets/102",
+          accept: "application/octet-stream",
+          authorization: "Bearer gh-secret",
+        },
+      ]);
+    }),
+  );
+
+  it.effect("treats a missing preview release in the GitHub API as unpublished", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const baseDir = yield* fs.makeTempDirectoryScoped({
+        prefix: "tempo-pinned-preview-missing-",
+      });
+      const previewVersion = "1.2.4-preview.20261112.9999";
+      const httpClient = HttpClient.make((request) =>
+        Effect.succeed(HttpClientResponse.fromWeb(request, Response.json([]))),
+      );
+
+      const error = yield* ensurePinnedRuntimeInstalled({
+        baseDir,
+        version: previewVersion,
+        fs,
+        path,
+        platform: "linux",
+        arch: "x64",
+        httpClient,
+        githubToken: "gh-secret",
+        runner: extractingRunner(fs, path),
+        validate: () => Effect.void,
+      }).pipe(Effect.flip);
+
+      assert.isTrue(isUnpublishedRelease(error));
+    }),
+  );
 });
 
 it("isVersionExecutable accepts only <version>/tempo, never another drive or program", () => {
@@ -942,6 +1058,59 @@ it.layer(NodeServices.layer)("prunePinnedRuntimes", (it) => {
       );
       assert.deepEqual(removed, ["1.1.0"]);
     }),
+  );
+
+  it.effect("does not read other processes' command lines on Windows", () =>
+    Effect.gen(function* () {
+      const { baseDir } = yield* setup(["1.0.0"]);
+      const queries: Array<string> = [];
+      const runner = lsofRunner("C:\\Windows\\explorer.exe\n");
+
+      yield* prunePinnedRuntimes({ baseDir, keep: ["2.0.0"] }).pipe(
+        Effect.provideService(
+          ProcessRunner.ProcessRunner,
+          ProcessRunner.ProcessRunner.of({
+            run: (input) => {
+              queries.push([input.command, ...input.args].join(" "));
+              return runner.run(input);
+            },
+          }),
+        ),
+        Effect.provideService(HostProcess.Platform, "win32"),
+        Effect.provideService(HostProcess.Environment, {}),
+      );
+      assert.isNotEmpty(queries);
+      for (const query of queries) assert.notInclude(query, "CommandLine");
+    }),
+  );
+
+  it.effect.skipIf(HostProcess.Platform.defaultValue() !== "win32")(
+    "never sees an unrelated process's arguments on a real Windows host",
+    () =>
+      Effect.gen(function* () {
+        const { baseDir } = yield* setup(["1.0.0"]);
+        const secret = "--api-key=tempo-repro-not-a-real-secret";
+        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+        yield* spawner.spawn(
+          ChildProcess.make(process.execPath, ["-e", "setTimeout(() => {}, 60_000)", "--", secret]),
+        );
+        const outputs: Array<string> = [];
+        const real = yield* ProcessRunner.ProcessRunner.pipe(Effect.provide(ProcessRunner.layer));
+
+        yield* prunePinnedRuntimes({ baseDir, keep: ["2.0.0"] }).pipe(
+          Effect.provideService(
+            ProcessRunner.ProcessRunner,
+            ProcessRunner.ProcessRunner.of({
+              run: (input) =>
+                real
+                  .run(input)
+                  .pipe(Effect.tap((result) => Effect.sync(() => outputs.push(result.stdout)))),
+            }),
+          ),
+        );
+        assert.isNotEmpty(outputs);
+        for (const output of outputs) assert.notInclude(output, secret);
+      }),
   );
 
   it.effect.each([
