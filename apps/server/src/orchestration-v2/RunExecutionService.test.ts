@@ -1133,6 +1133,9 @@ it.effect(
         { text: " /compact ", attachments: [], expected: "compact" },
         { text: "/compact", attachments: [attachment], expected: "prompt" },
         { text: "Continue the work", attachments: [], expected: "prompt" },
+        { text: "/review", attachments: [], expected: "review" },
+        { text: "/review base main", attachments: [], expected: "review" },
+        { text: "/review", attachments: [attachment], expected: "prompt" },
       ];
       for (const [index, testCase] of cases.entries()) {
         const threadId = ThreadId.make(`thread:compact-routing:${index}`);
@@ -1150,6 +1153,10 @@ it.effect(
             compactThread: () =>
               Effect.sync(() => {
                 calls.push("compact");
+              }),
+            startReview: () =>
+              Effect.sync(() => {
+                calls.push("review");
               }),
           } as unknown as ProviderAdapter.ProviderAdapterV2SessionRuntime,
           run: {

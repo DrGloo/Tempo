@@ -30,7 +30,7 @@ it.effect("a long rejection is cut without splitting an emoji", () =>
 );
 
 it("a command its provider runs itself cannot be asked for a result", () => {
-  for (const text of ["/compact", "/goal Review the changes"]) {
+  for (const text of ["/compact", "/goal Review the changes", "/review base main"]) {
     assert.include(outputRequestProblem(open, { text }) ?? "", "command");
   }
   assert.isNull(outputRequestProblem(open, { text: "Review the changes" }));
