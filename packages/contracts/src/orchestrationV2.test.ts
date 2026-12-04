@@ -30,6 +30,7 @@ import {
   OrchestrationV2ThreadHistoryPage,
   OrchestrationV2TurnItem,
   OrchestrationV2TurnItemJson,
+  parseReviewCommand,
   withMessageSenderNote,
 } from "./orchestrationV2.ts";
 
@@ -815,5 +816,32 @@ describe("thread stream text-delta contract", () => {
       threadId: ThreadId.make("thread-1"),
       acceptTextDeltas: true,
     });
+  });
+
+  it("parses /review control messages into native review targets", () => {
+    expect(parseReviewCommand({ text: "/review" })).toEqual({ type: "uncommittedChanges" });
+    expect(parseReviewCommand({ text: "/review base origin/main" })).toEqual({
+      type: "baseBranch",
+      branch: "origin/main",
+    });
+    expect(parseReviewCommand({ text: "/review commit abc" })).toEqual({
+      type: "commit",
+      sha: "abc",
+    });
+    expect(parseReviewCommand({ text: "/review commit abc Title here" })).toEqual({
+      type: "commit",
+      sha: "abc",
+      title: "Title here",
+    });
+    expect(parseReviewCommand({ text: "/review custom check auth" })).toEqual({
+      type: "custom",
+      instructions: "check auth",
+    });
+    expect(parseReviewCommand({ text: "/review check auth" })).toEqual({
+      type: "custom",
+      instructions: "check auth",
+    });
+    expect(parseReviewCommand({ text: "/review", attachments: [{}] })).toBeNull();
+    expect(parseReviewCommand({ text: "please review" })).toBeNull();
   });
 });

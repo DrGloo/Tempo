@@ -1,4 +1,4 @@
-import { parseGoalCommand } from "@drgloo/contracts";
+import { parseGoalCommand, parseReviewCommand } from "@drgloo/contracts";
 import { splitsSurrogatePair } from "@drgloo/shared/assistantCitations";
 import * as Effect from "effect/Effect";
 import * as JsonSchema from "effect/JsonSchema";
@@ -35,7 +35,8 @@ export const isProviderCommand = (message: {
 }): boolean =>
   (message.attachments?.length ?? 0) === 0 &&
   (["/compact", "/logout"].includes(message.text.trim().toLowerCase()) ||
-    parseGoalCommand(message) !== null);
+    parseGoalCommand(message) !== null ||
+    parseReviewCommand(message) !== null);
 
 /** Why a message cannot be asked for a result under this schema, or null when it can. */
 export const outputRequestProblem = (

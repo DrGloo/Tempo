@@ -3090,6 +3090,16 @@ export const layerWithOptions = (
                     ),
                   ),
               }),
+          ...(runtime.startReview === undefined
+            ? {}
+            : {
+                startReview: (input: ProviderAdapter.ProviderAdapterV2TurnInput) =>
+                  busyTurn(input, () =>
+                    runtime.startReview!(input).pipe(
+                      turnMetrics("review", input.modelSelection.model),
+                    ),
+                  ),
+              }),
           steerTurn: (input) =>
             observeActivity(providerSessionId, touchActivity(providerSessionId)).pipe(
               Effect.andThen(runtime.steerTurn(input).pipe(turnMetrics("steer"))),
