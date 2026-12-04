@@ -6,6 +6,7 @@ import {
   revertCodexThreadAfterTurn,
   revertCodexThreadFromKnownTurns,
 } from "../../provider/CodexThreadRevert.ts";
+import { reviewTargetFromCommand } from "../../provider/CodexReview.ts";
 import { historyResponseItems } from "@drgloo/provider-core/server/handoffBudget";
 import { makeProviderTextDeltaCoalescer } from "./ProviderTextDeltaCoalescer.ts";
 import { repeatsAttachmentPrompt } from "./promptSuggestion.ts";
@@ -407,7 +408,8 @@ export const CodexProviderCapabilitiesV2 = {
     emitsToolCompleted: true,
     emitsToolOutput: true,
     supportsMcpTools: true,
-    supportsDynamicToolCallbacks: true,
+    // Tempo does not host App Server `item/tool/call` callbacks for Codex yet.
+    supportsDynamicToolCallbacks: false,
   },
   approvals: {
     supportsCommandApproval: true,
@@ -9206,6 +9208,54 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                   }),
                 ),
               );
+            },
+            (effect, turnInput) =>
+              effect.pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new ProviderAdapter.ProviderAdapterTurnStartError({
+                      driver: CODEX_PROVIDER,
+                      threadId: turnInput.threadId,
+                      providerThreadId: turnInput.providerThread.id,
+                      runId: turnInput.runId,
+                      cause,
+                    }),
+                ),
+              ),
+          ),
+          startReview: Effect.fn("CodexAdapterV2.startReview")(
+            function* (turnInput) {
+              const target = reviewTargetFromCommand(turnInput.message);
+              if (target === null) {
+                return yield* new ProviderAdapter.ProviderAdapterProtocolError({
+                  driver: CODEX_PROVIDER,
+                  detail: "Invalid /review command",
+                });
+              }
+              const threadId = yield* getNativeThreadId(turnInput.providerThread);
+              if (!appThreadByNativeThread.has(threadId)) {
+                appThreadByNativeThread.set(threadId, turnInput.threadId);
+                yield* reportStartupPhase();
+              }
+              yield* Ref.update(pendingRootTurns, (current) =>
+                new Map(current).set(threadId, { turnInput }),
+              );
+              // Inline delivery keeps the review on this Tempo thread (detached is deprecated upstream).
+              yield* client
+                .request("review/start", {
+                  threadId,
+                  target,
+                  delivery: "inline",
+                })
+                .pipe(
+                  Effect.onError(() =>
+                    Ref.update(pendingRootTurns, (current) => {
+                      const next = new Map(current);
+                      next.delete(threadId);
+                      return next;
+                    }),
+                  ),
+                );
             },
             (effect, turnInput) =>
               effect.pipe(

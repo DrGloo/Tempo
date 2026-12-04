@@ -777,6 +777,54 @@ export function parseGoalCommand(message: {
   }
 }
 
+/** Codex App Server `review/start` target, mirrored for Tempo slash routing. */
+export type OrchestrationV2ReviewTarget =
+  | { readonly type: "uncommittedChanges" }
+  | { readonly type: "baseBranch"; readonly branch: string }
+  | { readonly type: "commit"; readonly sha: string; readonly title?: string }
+  | { readonly type: "custom"; readonly instructions: string };
+
+/**
+ * Reads a `/review` control message for providers that expose native review.
+ * Messages with attachments are ordinary prompts.
+ */
+export function parseReviewCommand(message: {
+  readonly text: string;
+  readonly attachments?: ReadonlyArray<unknown> | undefined;
+}): OrchestrationV2ReviewTarget | null {
+  if ((message.attachments?.length ?? 0) > 0) return null;
+  const match = /^\/review(?:\s+([\s\S]*))?$/iu.exec(message.text.trim());
+  if (match === null) return null;
+  const argument = (match[1] ?? "").trim();
+  if (argument === "") return { type: "uncommittedChanges" };
+
+  const base = /^base(?:\s+(\S[\s\S]*))?$/iu.exec(argument);
+  if (base !== null) {
+    const branch = (base[1] ?? "").trim();
+    return branch === ""
+      ? { type: "custom", instructions: argument }
+      : { type: "baseBranch", branch };
+  }
+
+  const commit = /^commit(?:\s+(\S+)(?:\s+([\s\S]*))?)?$/iu.exec(argument);
+  if (commit !== null) {
+    const sha = (commit[1] ?? "").trim();
+    if (sha === "") return { type: "custom", instructions: argument };
+    const title = (commit[2] ?? "").trim();
+    return title === "" ? { type: "commit", sha } : { type: "commit", sha, title };
+  }
+
+  const custom = /^custom(?:\s+([\s\S]*))?$/iu.exec(argument);
+  if (custom !== null) {
+    const instructions = (custom[1] ?? "").trim();
+    return instructions === ""
+      ? { type: "custom", instructions: argument }
+      : { type: "custom", instructions };
+  }
+
+  return { type: "custom", instructions: argument };
+}
+
 /** Why Tempo sent this `/compact` on its own, or undefined for one someone asked for. */
 export function idleCompactionOf(
   message: CompactionMessageFields,

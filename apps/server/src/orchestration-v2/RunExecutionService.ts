@@ -4,6 +4,7 @@ import {
   isDelegatedAppThread,
   isOrchestrationV2WorkActive,
   CommandId,
+  parseReviewCommand,
   type EventId,
   type ModelSelection,
   type NodeId,
@@ -2294,6 +2295,12 @@ export const layer: Layer.Layer<
         const compact =
           input.message.attachments.length === 0 &&
           input.message.text.trim().toLowerCase() === "/compact";
+        const review =
+          !compact &&
+          parseReviewCommand({
+            text: input.message.text,
+            attachments: input.message.attachments,
+          }) !== null;
         const { message: _message, ...resumeInput } = turnInput;
         const startTurn =
           input.resume === true
@@ -2324,23 +2331,37 @@ export const layer: Layer.Layer<
                     }),
                   }),
                 ))
-              : input.session
-                  .startTurn(turnInput)
-                  .pipe(
-                    Effect.catch((error) =>
-                      input.recoverLostNativeSession === undefined
-                        ? Effect.fail(error)
-                        : input
-                            .recoverLostNativeSession(turnInput, error)
-                            .pipe(
-                              Effect.flatMap((recovered) =>
-                                recovered === undefined
-                                  ? Effect.fail(error)
-                                  : Ref.set(latestProviderThread, recovered),
+              : review
+                ? (input.session.startReview?.(turnInput) ??
+                  Effect.fail(
+                    new ProviderAdapter.ProviderAdapterTurnStartError({
+                      driver: input.session.driver,
+                      threadId: input.run.threadId,
+                      providerThreadId: input.providerThread.id,
+                      runId: input.run.id,
+                      cause: new ProviderAdapter.ProviderReviewUnsupportedError({
+                        driver: input.session.driver,
+                        providerThreadId: input.providerThread.id,
+                      }),
+                    }),
+                  ))
+                : input.session
+                    .startTurn(turnInput)
+                    .pipe(
+                      Effect.catch((error) =>
+                        input.recoverLostNativeSession === undefined
+                          ? Effect.fail(error)
+                          : input
+                              .recoverLostNativeSession(turnInput, error)
+                              .pipe(
+                                Effect.flatMap((recovered) =>
+                                  recovered === undefined
+                                    ? Effect.fail(error)
+                                    : Ref.set(latestProviderThread, recovered),
+                                ),
                               ),
-                            ),
-                    ),
-                  );
+                      ),
+                    );
         yield* Effect.andThen(shouldStart, startTurn).pipe(
           // Wait for acceptance so abandoned startup cannot leave a refresher
           // on the already-detached ingestion fiber.

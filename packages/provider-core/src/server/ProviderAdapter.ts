@@ -347,6 +347,18 @@ export class ProviderCompactionUnsupportedError extends Schema.TaggedError<Provi
   }
 }
 
+export class ProviderReviewUnsupportedError extends Schema.TaggedError<ProviderReviewUnsupportedError>()(
+  "ProviderReviewUnsupportedError",
+  {
+    driver: ProviderDriverKind,
+    providerThreadId: ProviderThreadId,
+  },
+) {
+  override get message(): string {
+    return "This provider does not support /review. Use a Codex thread, or ask for a review in a normal message.";
+  }
+}
+
 export class ProviderAdapterEnsureThreadError extends Schema.TaggedError<ProviderAdapterEnsureThreadError>()(
   "ProviderAdapterEnsureThreadError",
   {
@@ -831,6 +843,10 @@ export interface ProviderAdapterV2SessionRuntime {
     input: ProviderAdapterV2ResumeTurnInput,
   ) => Effect.Effect<void, ProviderAdapterV2Error>;
   readonly compactThread?: (
+    input: ProviderAdapterV2TurnInput,
+  ) => Effect.Effect<void, ProviderAdapterV2Error>;
+  /** Starts a provider-native code review turn (for example Codex `review/start`). */
+  readonly startReview?: (
     input: ProviderAdapterV2TurnInput,
   ) => Effect.Effect<void, ProviderAdapterV2Error>;
   readonly steerTurn: (
