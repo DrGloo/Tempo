@@ -11,7 +11,7 @@ use std::{
     time::Duration,
 };
 use zbus::{
-    blocking::{Connection, Proxy, connection::Builder},
+    blocking::{connection::Builder, Connection, Proxy},
     zvariant::{Fd, OwnedValue, Value},
 };
 

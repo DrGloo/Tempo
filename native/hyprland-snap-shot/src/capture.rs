@@ -1,5 +1,4 @@
 use crate::{
-    Result,
     protocols::{
         export::{
             hyprland_toplevel_export_frame_v1::{
@@ -14,13 +13,14 @@ use crate::{
             },
         },
     },
+    Result,
 };
 use smithay_client_toolkit::{
     delegate_registry, delegate_shm,
     registry::{ProvidesRegistryState, RegistryState},
     shm::{
-        Shm, ShmHandler,
         slot::{Buffer, SlotPool},
+        Shm, ShmHandler,
     },
 };
 use std::{
@@ -31,9 +31,10 @@ use std::{
     time::{Duration, Instant},
 };
 use wayland_client::{
-    Connection, Dispatch, EventQueue, QueueHandle, WEnum, delegate_noop,
-    globals::{GlobalList, registry_queue_init},
+    delegate_noop,
+    globals::{registry_queue_init, GlobalList},
     protocol::wl_shm,
+    Connection, Dispatch, EventQueue, QueueHandle, WEnum,
 };
 use wayland_protocols_wlr::foreign_toplevel::v1::client::{
     zwlr_foreign_toplevel_handle_v1::{self as toplevel, ZwlrForeignToplevelHandleV1 as Toplevel},
@@ -66,8 +67,9 @@ fn connect(
 ) -> Result<(Connection, GlobalList, EventQueue<Capture>, Capture)> {
     let (globals, queue) = registry_queue_init::<Capture>(&connection)?;
     let qh = queue.handle();
-    let mapping = globals.bind::<Mapping,_,_>(&qh, 1..=1, ())
-        .map_err(|_| "Update Hyprland: its window-mapping protocol is required for exact active-window capture.")?;
+    let mapping = globals.bind::<Mapping, _, _>(&qh, 1..=1, ()).map_err(|_| {
+        "Update Hyprland: its window-mapping protocol is required for exact active-window capture."
+    })?;
     let export = globals
         .bind::<Export, _, _>(&qh, 2..=2, ())
         .map_err(|_| "This Hyprland version does not support window export v2.")?;
