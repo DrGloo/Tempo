@@ -4,8 +4,7 @@ export const en = {
   layout: {
     defaultTitle: "Tempo",
     defaultDescription: "Tempo. The local-first control plane for coding agents.",
-    socialImageAlt:
-      "The Tempo logo and name on a black background.",
+    socialImageAlt: "The Tempo logo and name on a black background.",
     homeLabel: "Tempo home",
     download: "Download",
     language: "Language",
@@ -63,8 +62,7 @@ export const en = {
   },
   download: {
     title: "Download Tempo for macOS, Windows, and Linux | Tempo",
-    description:
-      "Download the Tempo desktop app for macOS, Windows, or Linux.",
+    description: "Download the Tempo desktop app for macOS, Windows, or Linux.",
     breadcrumb: "Download",
     heading: "Download Tempo",
     channelLabel: "Release channel",

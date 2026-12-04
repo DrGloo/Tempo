@@ -4,8 +4,7 @@ export const de: Messages = {
   layout: {
     defaultTitle: "Tempo",
     defaultDescription: "Tempo. Die lokale Steuerzentrale für Coding-Agenten.",
-    socialImageAlt:
-      "Logo und Name von Tempo auf schwarzem Hintergrund.",
+    socialImageAlt: "Logo und Name von Tempo auf schwarzem Hintergrund.",
     homeLabel: "Startseite von Tempo",
     download: "Download",
     language: "Sprache",
@@ -66,8 +65,7 @@ export const de: Messages = {
   },
   download: {
     title: "Tempo für macOS, Windows und Linux herunterladen | Tempo",
-    description:
-      "Lade die Desktop-App von Tempo für macOS, Windows oder Linux herunter.",
+    description: "Lade die Desktop-App von Tempo für macOS, Windows oder Linux herunter.",
     breadcrumb: "Download",
     heading: "Tempo herunterladen",
     channelLabel: "Release-Kanal",
