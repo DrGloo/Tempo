@@ -7,7 +7,8 @@ import {
 } from "@drgloo/contracts";
 import { pickModelSelection } from "@drgloo/shared/model";
 import { Link } from "@tanstack/react-router";
-import { T, useGT, useMessages } from "gt-react";
+import { T, useGT } from "gt-react";
+import { useMessages } from "~/i18n/messages";
 
 import { getTextGenerationModelOptionsByInstance } from "../../modelSelection";
 import { useTextGenerationTargets } from "../../textGenerators";

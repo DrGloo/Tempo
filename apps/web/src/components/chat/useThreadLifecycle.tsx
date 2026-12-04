@@ -1,6 +1,6 @@
-import { msg, useGT, useMessages } from "gt-react";
+import { msg, useGT } from "gt-react";
 import { errorDisplayMessage, thrownErrorMessage } from "@drgloo/client-runtime/errors";
-import { m } from "~/i18n/messages";
+import { m, useMessages } from "~/i18n/messages";
 import type { EnvironmentServerConfig } from "@drgloo/client-runtime/connection";
 import type { EnvironmentThreadShell } from "@drgloo/client-runtime/state/shell";
 import type { Dispatch } from "react";

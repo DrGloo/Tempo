@@ -1,4 +1,5 @@
-import { useLocale, useMessages } from "gt-react";
+import { useLocale } from "gt-react";
+import { useMessages } from "../i18n/messages";
 import { useState } from "react";
 import {
   deriveTimelineEntriesFromVisibleTurnItemsWithState,

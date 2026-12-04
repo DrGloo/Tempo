@@ -1,4 +1,5 @@
 import { pipe } from "effect/Function";
+import { useMessages } from "~/i18n/messages";
 import { ThreadDetailsMoreButton } from "./ThreadDetailsControl";
 import type {
   EnvironmentId,
@@ -13,7 +14,7 @@ import {
   threadPullRequestKeyOf,
   visibleThreadPullRequests,
 } from "@drgloo/client-runtime/thread-pull-requests";
-import { useMessages } from "gt-react";
+
 import { useState, type ComponentProps, type MouseEvent as ReactMouseEvent } from "react";
 
 import { sourceControlClients } from "@drgloo/client-runtime/source-control-clients";

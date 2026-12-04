@@ -13,7 +13,8 @@ import { formatAttachmentSize } from "@drgloo/client-runtime/state/attachments";
 import { videoMimeType } from "@drgloo/shared/video";
 import { MessageCircleIcon, MousePointerClickIcon } from "lucide-react";
 import { createContext, type ReactElement, type ReactNode, use } from "react";
-import { msg, T, useGT, useMessages } from "gt-react";
+import { msg, T, useGT } from "gt-react";
+import { useMessages } from "~/i18n/messages";
 import type { MessageResolver } from "../i18n/messages";
 import { ComposerContextActionsContext } from "./composerContextActions";
 

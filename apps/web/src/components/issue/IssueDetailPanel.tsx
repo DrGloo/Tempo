@@ -36,11 +36,11 @@ import {
   UserPlusIcon,
   UsersIcon,
 } from "lucide-react";
-import { msg, T, useGT, useMessages, Var } from "gt-react";
+import { msg, T, useGT, Var } from "gt-react";
 import { useContext, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 import { RefreshIcon } from "~/components/ui/refresh-icon";
-import { m } from "~/i18n/messages";
+import { m, useMessages } from "~/i18n/messages";
 import { issueEnvironment, refreshIssueLists } from "~/state/issues";
 import { useProjects } from "~/state/entities";
 import { useEnvironmentQuery } from "~/state/query";

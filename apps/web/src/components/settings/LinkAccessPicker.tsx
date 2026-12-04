@@ -1,5 +1,6 @@
 import { AuthMcpClientAccess } from "@drgloo/contracts";
-import { T, useMessages } from "gt-react";
+import { T } from "gt-react";
+import { useMessages } from "../../i18n/messages";
 import { useId } from "react";
 
 import { accessConfig } from "../auth/ConnectAgentSurface";

@@ -1,6 +1,6 @@
 import { thrownErrorMessage } from "@drgloo/client-runtime/errors";
-import { msg, T, useGT, useMessages } from "gt-react";
-import { m } from "../i18n/messages";
+import { msg, T, useGT } from "gt-react";
+import { m, useMessages } from "../i18n/messages";
 import { attachSidebarTree } from "../lib/sidebarTree";
 import { type EnvironmentId, type ScopedProjectRef } from "@drgloo/contracts";
 import type { EnvironmentServerConfig } from "@drgloo/client-runtime/connection";

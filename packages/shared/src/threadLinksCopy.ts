@@ -1,6 +1,7 @@
 import type { EnvironmentId, ScopedThreadRef } from "@drgloo/contracts";
-import { mFallback, msg } from "gt-i18n";
+import { msg } from "gt-i18n";
 import type { MessageResolver } from "./messageResolver.ts";
+import { bridgeResolver } from "./resolveMarked.ts";
 
 import {
   formatThreadLink,
@@ -13,8 +14,9 @@ import {
 export function unknownThreadLinkLabel(
   link: ThreadLink,
   messageEnvironmentId: EnvironmentId,
-  resolve: MessageResolver = mFallback,
+  resolve: MessageResolver = bridgeResolver(),
 ): string {
+  resolve = bridgeResolver(resolve);
   return link.environmentId === null || link.environmentId === messageEnvironmentId
     ? resolve(msg("Thread no longer available"))
     : resolve(msg("Thread on another machine"));
@@ -29,8 +31,9 @@ export function relabelThreadLinks(
   markdown: string,
   messageEnvironmentId: EnvironmentId,
   title: (ref: ScopedThreadRef, label: string | undefined) => string | undefined,
-  resolve: MessageResolver = mFallback,
+  resolve: MessageResolver = bridgeResolver(),
 ): string {
+  resolve = bridgeResolver(resolve);
   return replaceThreadLinks(markdown, (written, label) => {
     for (const ref of threadLinkCandidates(written, messageEnvironmentId)) {
       const current = title(ref, label);

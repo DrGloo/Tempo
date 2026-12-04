@@ -7,7 +7,8 @@ import {
   PlusIcon,
   RotateCcwIcon,
 } from "lucide-react";
-import { T, useGT, useMessages } from "gt-react";
+import { T, useGT } from "gt-react";
+import { useMessages } from "~/i18n/messages";
 import { useEffect, useRef, useState } from "react";
 import {
   Select,

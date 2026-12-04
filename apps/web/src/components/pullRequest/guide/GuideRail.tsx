@@ -1,5 +1,6 @@
 import type { PullRequestReviewGuideStop } from "@drgloo/contracts";
-import { T, useGT, useMessages } from "gt-react";
+import { T, useGT } from "gt-react";
+import { useMessages } from "~/i18n/messages";
 import { CheckIcon } from "lucide-react";
 
 import { cn } from "~/lib/utils";

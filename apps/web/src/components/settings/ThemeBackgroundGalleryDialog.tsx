@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { T, useMessages } from "gt-react";
+import { T } from "gt-react";
+import { useMessages } from "../../i18n/messages";
 
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { THEME_BACKGROUND_LOOPS, type ThemeBackgroundLoop } from "../../themeBackgroundGallery";

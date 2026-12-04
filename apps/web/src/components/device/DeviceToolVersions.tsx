@@ -1,4 +1,5 @@
-import { msg, T, useGT, useMessages } from "gt-react";
+import { msg, T, useGT } from "gt-react";
+import { useMessages } from "~/i18n/messages";
 import type { ReactNode } from "react";
 import type { DeviceToolVersions as ToolVersions } from "@drgloo/contracts";
 import { InlineButton } from "~/components/ui/button";

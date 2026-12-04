@@ -16,7 +16,8 @@ import type { PeerLinkHealth } from "@drgloo/client-runtime/state/peerLinks";
 import { AuthAccessWriteScope, type EnvironmentId } from "@drgloo/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
-import { useGT, useMessages } from "gt-react";
+import { useGT } from "gt-react";
+import { useMessages } from "~/i18n/messages";
 import {
   AppWindowIcon,
   ArrowUpDownIcon,

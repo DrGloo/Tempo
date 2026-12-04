@@ -1,5 +1,5 @@
 import { thrownErrorMessage } from "@drgloo/client-runtime/errors";
-import { m } from "~/i18n/messages";
+import { m, useMessages } from "~/i18n/messages";
 import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey } from "@drgloo/client-runtime/environment";
 import { settlePromise } from "@drgloo/client-runtime/state/runtime";
@@ -27,7 +27,7 @@ import {
   previewPdfAssetUrl,
   resolveSearchUrlTemplate,
 } from "@drgloo/shared/preview";
-import { msg, T, useGT, useMessages } from "gt-react";
+import { msg, T, useGT } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import {

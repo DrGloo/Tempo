@@ -2,7 +2,8 @@ import { copySnapshot as copySnapshotToClipboard } from "./copySnapshot";
 import { InlineAudioPreview } from "../files/InlineAudioPreview";
 import { filePreviewKind } from "@drgloo/shared/filePreview";
 import type { MarkdownExtensions } from "~/markdown/wordsHast";
-import { T, useGT, useMessages, Var } from "gt-react";
+import { T, useGT, Var } from "gt-react";
+import { useMessages } from "~/i18n/messages";
 import { findRevealRef } from "./markdownFindContext";
 import {
   type EnvironmentId,

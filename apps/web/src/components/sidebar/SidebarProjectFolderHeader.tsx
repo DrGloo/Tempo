@@ -3,7 +3,8 @@ import { scopedThreadKey, scopeThreadRef } from "@drgloo/client-runtime/environm
 import { groupIconFallbacks } from "@drgloo/client-runtime/state/project-grouping";
 import type { ContextMenuSource } from "@drgloo/contracts";
 import { ChevronDownIcon, SquarePenIcon } from "lucide-react";
-import { msg, T, useGT, useMessages, Var } from "gt-react";
+import { msg, T, useGT, Var } from "gt-react";
+import { useMessages } from "~/i18n/messages";
 import { memo } from "react";
 
 import { cn } from "~/lib/utils";

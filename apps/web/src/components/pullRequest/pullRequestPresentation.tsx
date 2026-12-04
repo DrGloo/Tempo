@@ -22,10 +22,10 @@ import {
   UserRoundIcon,
   UserRoundXIcon,
 } from "lucide-react";
-import { msg, useGT, useMessages } from "gt-react";
+import { msg, useGT } from "gt-react";
 import { Children, type CSSProperties, isValidElement, type ReactNode, useState } from "react";
 
-import { m, type MessageResolver } from "~/i18n/messages";
+import { m, type MessageResolver, useMessages } from "~/i18n/messages";
 import { useOpenLink } from "~/browser/useOpenLink";
 import { cn } from "~/lib/utils";
 

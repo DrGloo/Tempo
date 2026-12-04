@@ -1,6 +1,6 @@
-import { msg, T, useGT, useMessages } from "gt-react";
+import { msg, T, useGT } from "gt-react";
 import { useEffect, useImperativeHandle, useRef, useState, type RefObject } from "react";
-import { m } from "~/i18n/messages";
+import { m, useMessages } from "~/i18n/messages";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { Spinner } from "~/components/ui/spinner";
 import { parseDelimitedPreview } from "@drgloo/shared/delimitedPreview";

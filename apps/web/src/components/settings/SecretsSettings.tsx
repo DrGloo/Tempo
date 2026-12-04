@@ -1,7 +1,8 @@
 import type { EnvironmentId, SecretProviderConfig, SecretProviderId } from "@drgloo/contracts";
 import { PlusIcon } from "lucide-react";
 import { useState } from "react";
-import { T, useGT, useMessages, Var } from "gt-react";
+import { T, useGT, Var } from "gt-react";
+import { useMessages } from "../../i18n/messages";
 
 import { useEnvironmentSettings, useUpdateEnvironmentSettings } from "../../hooks/useSettings";
 import type { EnvironmentPresentation } from "../../state/environments";

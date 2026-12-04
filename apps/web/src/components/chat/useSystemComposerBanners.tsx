@@ -1,6 +1,6 @@
-import { T, msg, useGT, useMessages } from "gt-react";
+import { T, msg, useGT } from "gt-react";
 import { thrownErrorMessage } from "@drgloo/client-runtime/errors";
-import { m } from "~/i18n/messages";
+import { m, useMessages } from "~/i18n/messages";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { type EnvironmentId } from "@drgloo/contracts";
 import { type EnvironmentConnectionPresentation } from "@drgloo/client-runtime/connection";

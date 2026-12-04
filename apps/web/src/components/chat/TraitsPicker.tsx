@@ -22,7 +22,7 @@ import {
   isClaudeUltrathinkPrompt,
   resolveSelectableModel,
 } from "@drgloo/shared/model";
-import { msg, T, useMessages } from "gt-react";
+import { msg, T } from "gt-react";
 import { memo } from "react";
 import { GaugeIcon } from "lucide-react";
 import {
@@ -36,7 +36,7 @@ import {
 } from "../ui/menu";
 import { useComposerDraftStore, DraftId } from "../../composerDraftStore";
 import { getProviderModelCapabilities, keepsUnavailableModelOptions } from "../../providerModels";
-import { m, type MessageResolver } from "~/i18n/messages";
+import { m, type MessageResolver, useMessages } from "~/i18n/messages";
 import { cn } from "~/lib/utils";
 import { Badge } from "../ui/badge";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";

@@ -14,7 +14,8 @@ import {
 } from "@drgloo/shared/usageLimits";
 import { formatDuration, limitsNotice } from "@drgloo/shared/usageLimitsCopy";
 import { Link } from "@tanstack/react-router";
-import { msg, useGT, useLocale, useMessages } from "gt-react";
+import { msg, useGT, useLocale } from "gt-react";
+import { useMessages } from "../../i18n/messages";
 import type { ReactNode } from "react";
 
 import { usePrimarySettings } from "../../hooks/useSettings";

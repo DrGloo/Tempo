@@ -1,5 +1,5 @@
-import { useMessages } from "gt-react";
 import { hasFeatureFlag } from "@drgloo/client-runtime/state/server";
+import { useMessages } from "~/i18n/messages";
 import { AuthEnvironmentMaintainScope } from "@drgloo/contracts";
 
 import { isElectron } from "~/env";

@@ -1,4 +1,4 @@
-import { m } from "../i18n/messages";
+import { m, useMessages } from "../i18n/messages";
 import { thrownErrorMessage } from "@drgloo/client-runtime/errors";
 import { ThreadDetailsControl } from "./chat/ThreadDetailsControl";
 import {
@@ -16,7 +16,7 @@ import {
 import { projectScriptMenuLabel } from "@drgloo/shared/projectScriptsCopy";
 import { ChevronDownIcon, DownloadIcon, PlusIcon, SettingsIcon, WrenchIcon } from "lucide-react";
 import React, { useState } from "react";
-import { T, useGT, useMessages, Var } from "gt-react";
+import { T, useGT, Var } from "gt-react";
 
 import {
   commandForProjectScript,

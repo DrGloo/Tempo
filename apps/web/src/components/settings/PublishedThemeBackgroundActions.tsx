@@ -3,7 +3,8 @@ import { useAtomValue } from "@effect/atom-react";
 import { errorDisplayMessage } from "@drgloo/client-runtime/errors";
 import { ImageIcon, ImageOffIcon, ImagesIcon } from "lucide-react";
 import { useRef, useState, type ChangeEvent } from "react";
-import { T, useGT, useMessages } from "gt-react";
+import { T, useGT } from "gt-react";
+import { useMessages } from "../../i18n/messages";
 
 import { persistClientSettingsPatch, useClientSettings } from "../../hooks/useSettings";
 import { localEnvironmentIdAtom } from "../../state/primaryEnvironment";

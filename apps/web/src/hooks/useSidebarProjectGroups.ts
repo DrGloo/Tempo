@@ -1,6 +1,5 @@
-import { useMessages } from "gt-react";
-
 import { orderItemsByPreferredIds, sortSidebarV2ProjectGroups } from "../components/Sidebar.logic";
+import { useMessages } from "../i18n/messages";
 import {
   getProjectOrderKey,
   selectProjectGroupingSettings,

@@ -1,5 +1,6 @@
-import { mFallback, msg } from "gt-i18n";
+import { msg } from "gt-i18n";
 import type { MessageResolver } from "./messageResolver.ts";
+import { bridgeResolver } from "./resolveMarked.ts";
 
 import { describeDynamicToolTitle, searchToolLabelParts } from "./toolActivity.ts";
 
@@ -8,8 +9,9 @@ export function dynamicToolTitle(
   toolName: string | null | undefined,
   input: unknown,
   retainedTitle?: string | null,
-  resolve: MessageResolver = mFallback,
+  resolve: MessageResolver = bridgeResolver(),
 ): string | undefined {
+  resolve = bridgeResolver(resolve);
   const title = describeDynamicToolTitle(toolName, input, retainedTitle);
   switch (title?.kind) {
     case undefined:
@@ -28,8 +30,9 @@ export function dynamicToolTitle(
 /** @public */
 export function formatSearchToolLabel(
   data: Record<string, unknown> | undefined,
-  resolve: MessageResolver = mFallback,
+  resolve: MessageResolver = bridgeResolver(),
 ): string | undefined {
+  resolve = bridgeResolver(resolve);
   const { query, glob, target } = searchToolLabelParts(data);
   if (query && target) return resolve(msg`Searched ${{ query }} in ${{ target }}`);
   if (glob && target) return resolve(msg`Searched files ${{ glob }} in ${{ target }}`);
@@ -43,8 +46,9 @@ export function formatSearchToolLabel(
 export function formatReadToolLabel(
   path: string,
   extraCount = 0,
-  resolve: MessageResolver = mFallback,
+  resolve: MessageResolver = bridgeResolver(),
 ): string {
+  resolve = bridgeResolver(resolve);
   const trimmed = path.trim();
   if (!trimmed) {
     return extraCount > 0

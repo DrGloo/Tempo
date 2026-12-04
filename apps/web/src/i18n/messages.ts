@@ -1,8 +1,14 @@
-import { decodeOptions, getReactI18nCache, gtFallback, type useMessages } from "gt-react";
+import { resolveMessage } from "@drgloo/client-runtime/i18n/resolveMessage";
+import {
+  decodeOptions,
+  getReactI18nCache,
+  gtFallback,
+  useMessages as useGtMessages,
+} from "gt-react";
 
 import { DEFAULT_LOCALE } from "./locales";
 
-export type MessageResolver = ReturnType<typeof useMessages>;
+export type MessageResolver = ReturnType<typeof useGtMessages>;
 
 let activeLocale = DEFAULT_LOCALE;
 
@@ -32,8 +38,26 @@ function resolve(message: string, variables: Parameters<MessageResolver>[1] = {}
 }
 
 /**
+ * Resolves UI copy in the active language. Accepts gt-react `msg()` strings and
+ * client-runtime/shared gt-i18n@2 Msg objects (gt-react cannot decode the latter).
+ */
+function bridgeMessageResolver(resolve: MessageResolver): MessageResolver {
+  return ((message, variables) => {
+    if (typeof message === "string") return resolve(message, variables);
+    return resolveMessage(message, variables);
+  }) as MessageResolver;
+}
+
+/**
  * Resolves a `msg()` string in the current UI language, at call time. For code outside React
  * (toasts, stores, announcements). Components use `useMessages()` so they re-render on a switch.
  */
 export const m = ((message, variables) =>
-  typeof message === "string" ? resolve(message, variables) : message) as MessageResolver;
+  typeof message === "string"
+    ? resolve(message, variables)
+    : resolveMessage(message, variables)) as MessageResolver;
+
+/** Like gt-react's `useMessages`, but safe for gt-i18n@2 Msg values from client-runtime/shared. */
+export function useMessages(): MessageResolver {
+  return bridgeMessageResolver(useGtMessages());
+}

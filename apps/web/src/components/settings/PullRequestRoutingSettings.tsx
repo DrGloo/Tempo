@@ -5,7 +5,8 @@ import {
   pullRequestRoutingPermissionFor,
   type PullRequestRoutingPermission,
 } from "@drgloo/client-runtime/connection";
-import { msg, T, useGT, useMessages } from "gt-react";
+import { msg, T, useGT } from "gt-react";
+import { useMessages } from "~/i18n/messages";
 import { useState } from "react";
 
 import { environmentCatalog } from "~/connection/catalog";

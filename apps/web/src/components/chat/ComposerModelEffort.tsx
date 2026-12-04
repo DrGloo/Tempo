@@ -7,11 +7,11 @@ import {
 import type { ProviderOptionDescriptor, RuntimeMode } from "@drgloo/contracts";
 import type { EffortDisplay } from "@drgloo/contracts/settings";
 import { getProviderOptionCurrentLabel } from "@drgloo/shared/model";
-import { msg, T, useGT, useMessages } from "gt-react";
+import { msg, T, useGT } from "gt-react";
 import { CheckIcon, ChevronRightIcon, ChevronUpIcon, WorkflowIcon } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, use, useRef, useState } from "react";
 
-import { m, type MessageResolver } from "~/i18n/messages";
+import { m, type MessageResolver, useMessages } from "~/i18n/messages";
 import { cn } from "~/lib/utils";
 import {
   Menu,
@@ -97,16 +97,14 @@ export function describeComposerEffort(
       ? { instanceId: traits.instanceId, model: traits.model, options: traits.modelOptions ?? [] }
       : null;
   const primary = visibility.primarySelectDescriptor;
-  const display = buildTraitsTriggerDisplay(
-    {
-      descriptors: visibility.descriptors,
-      primarySelectDescriptorId: primary?.id ?? null,
-      ultrathinkPromptControlled: visibility.ultrathinkPromptControlled,
-      modelSelection,
-      reportedModelSelection: traits.reportedModelSelection,
-    },
-    resolve,
-  );
+  // buildTraitsTriggerDisplay marks copy with gt-i18n@2 `msg()`; do not pass gt-react's `m`.
+  const display = buildTraitsTriggerDisplay({
+    descriptors: visibility.descriptors,
+    primarySelectDescriptorId: primary?.id ?? null,
+    ultrathinkPromptControlled: visibility.ultrathinkPromptControlled,
+    modelSelection,
+    reportedModelSelection: traits.reportedModelSelection,
+  });
   // The same reasoning control the column lists, wherever the agent put it among its options.
   const reasoning =
     columnControls(visibility.selectDescriptors, visibility.booleanDescriptors).effort

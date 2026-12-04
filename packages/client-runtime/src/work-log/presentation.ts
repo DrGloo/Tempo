@@ -28,6 +28,7 @@ import {
 } from "@drgloo/shared/toolActivity";
 import { toolOutputIndicatesFailure } from "@drgloo/shared/toolOutput";
 import type { MessageResolver } from "../errors/translatable.ts";
+import { safeResolver } from "../i18n/safeResolver.ts";
 
 import {
   summarizeTempoToolCalls,
@@ -35,7 +36,7 @@ import {
   tempoToolResultIndicatesFailure,
   type TempoToolSummaryCall,
 } from "@drgloo/client-runtime/tempoToolSummary";
-import { mFallback, msg, plural, part } from "gt-i18n";
+import { msg, plural, part } from "gt-i18n";
 import { tempoToolSentence } from "./tempoToolSentences.ts";
 
 export type WorkLogToolLifecycleStatus = RuntimeItemStatus | "stopped" | "idle";
@@ -79,8 +80,9 @@ export function contextCompactionTokenCounts(
 
 export function contextCompactionLabel(
   item: CompactionLabelItem,
-  resolve: MessageResolver = mFallback,
+  resolve: MessageResolver = safeResolver(),
 ): string {
+  resolve = safeResolver(resolve);
   if (item.status === "failed") return resolve(msg("Context compaction failed"));
   if (item.status === "cancelled" || item.status === "interrupted")
     return resolve(msg("Context compaction stopped"));
@@ -267,8 +269,9 @@ export function liveActivityToolStatus(status: string | undefined, presentTense:
 
 export function genericCommandStatusLabel(
   status: ReturnType<typeof liveActivityToolStatus>,
-  resolve: MessageResolver = mFallback,
+  resolve: MessageResolver = safeResolver(),
 ) {
+  resolve = safeResolver(resolve);
   return resolve(
     status === "inProgress"
       ? msg("Running command")
@@ -290,8 +293,9 @@ export function commandlessCommandLabel(
     "itemType" | "command" | "toolTitle" | "label" | "structuredPayload"
   >,
   status: ReturnType<typeof liveActivityToolStatus>,
-  resolve: MessageResolver = mFallback,
+  resolve: MessageResolver = safeResolver(),
 ): string | null {
+  resolve = safeResolver(resolve);
   if (entry.itemType !== "command_execution" || entry.command?.trim()) return null;
   // The provider's own title, before a client substitutes its translated fallback.
   const title = (
@@ -308,8 +312,9 @@ export function resolveWorkEntryToolPresentation(
     "label" | "toolTitle" | "toolData" | "toolLifecycleStatus" | "structuredPayload"
   >,
   fallbackStatus?: "inProgress" | "completed",
-  resolve: MessageResolver = mFallback,
+  resolve: MessageResolver = safeResolver(),
 ) {
+  resolve = safeResolver(resolve);
   const definition = resolveTempoMcpToolDefinition(
     workEntryToolName(entry),
     workEntryToolInput(entry),
@@ -854,11 +859,12 @@ function summarizedSteps(
 
 export function summarizeToolGroup(
   entries: ReadonlyArray<WorkLogPresentationEntry>,
-  resolve: MessageResolver = mFallback,
+  resolve: MessageResolver = safeResolver(),
 ): {
   summary: string;
   hasFailure: boolean;
 } {
+  resolve = safeResolver(resolve);
   const toolEntries = entries.filter((entry) => entry.itemType !== "reasoning");
   if (entries.length > 0 && toolEntries.length === 0) {
     return {

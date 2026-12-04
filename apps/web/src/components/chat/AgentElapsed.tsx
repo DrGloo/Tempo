@@ -1,7 +1,8 @@
 import type { RuntimeSubagent } from "@drgloo/client-runtime/state/subagentRuntime";
 import { isOrchestrationV2WorkActive } from "@drgloo/contracts";
 import { deriveSubagentElapsedMs } from "@drgloo/shared/orchestrationTiming";
-import { msg, useMessages } from "gt-react";
+import { msg } from "gt-react";
+import { useMessages } from "~/i18n/messages";
 import type { MessageResolver } from "~/i18n/messages";
 import { tickTextContent } from "~/lib/tickTextContent";
 

@@ -1,4 +1,5 @@
-import { msg, T, useMessages } from "gt-react";
+import { msg, T } from "gt-react";
+import { useMessages } from "../i18n/messages";
 import { useSyncExternalStore } from "react";
 
 import {
