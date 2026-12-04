@@ -3,10 +3,8 @@ import type { Messages } from "./en";
 export const es: Messages = {
   layout: {
     defaultTitle: "Tempo",
-    defaultDescription:
-      "Tempo. El panel de control local para agentes de programación.",
-    socialImageAlt:
-      "El logotipo y el nombre de Tempo sobre fondo negro.",
+    defaultDescription: "Tempo. El panel de control local para agentes de programación.",
+    socialImageAlt: "El logotipo y el nombre de Tempo sobre fondo negro.",
     homeLabel: "Inicio de Tempo",
     download: "Descargar",
     language: "Idioma",
@@ -64,8 +62,7 @@ export const es: Messages = {
   },
   download: {
     title: "Descarga Tempo para macOS, Windows y Linux | Tempo",
-    description:
-      "Descarga la app de escritorio de Tempo para macOS, Windows o Linux.",
+    description: "Descarga la app de escritorio de Tempo para macOS, Windows o Linux.",
     breadcrumb: "Descargar",
     heading: "Descargar Tempo",
     channelLabel: "Canal de versiones",
