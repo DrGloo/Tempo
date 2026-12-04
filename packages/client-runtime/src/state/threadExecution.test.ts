@@ -19,6 +19,7 @@ import * as DateTime from "effect/DateTime";
 import { createModelCapabilities, createModelSelection } from "@drgloo/shared/model";
 import { usageLimitBlockedRun } from "@drgloo/shared/orchestrationV2ThreadError";
 import { mFallback, type Msg } from "gt-i18n";
+import type { MFunctionType } from "gt-i18n/internal/string";
 import { describe, expect, it } from "vite-plus/test";
 
 import { v2Projection } from "./orchestrationV2TestFixtures.ts";
@@ -1002,13 +1003,13 @@ describe("presentProviderGoal", () => {
 
 // A Japanese translation of the minutes-and-seconds duration only.
 const MINUTES_AND_SECONDS = JSON.stringify([["minutes"], "m ", ["seconds"], "s"]);
-const japaneseUnits = ((message: string | Msg, values?: Parameters<M>[1]) => {
+const japaneseUnits = ((message: string | Msg, values?: Parameters<MFunctionType>[1]) => {
   if (typeof message === "string" || JSON.stringify(message.tree) !== MINUTES_AND_SECONDS) {
     return mFallback(message, values);
   }
   const { minutes, seconds } = { ...message.values, ...values };
   return `${String(minutes)}分${String(seconds)}秒`;
-}) as M;
+}) as MFunctionType;
 
 describe("duration units follow the app language", () => {
   it("in the goal usage line", () => {

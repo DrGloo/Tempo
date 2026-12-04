@@ -57,7 +57,7 @@ describe("launchHintFor", () => {
     expect(launchHintFor(bearer("http://127.0.0.1:3773", loopbackUrl), loopbackUrl)).toBeNull();
   });
 
-  it("names a Tempo Connect token by environment and a direct DPoP token by connection, never by token value", () => {
+  it("names a linked-remote token by environment and a direct DPoP token by connection, never by token value", () => {
     const relay: PreparedConnection = {
       ...bearer("https://relay.example.test"),
       socketHeaders: { authorization: "DPoP access", dpop: "proof" },

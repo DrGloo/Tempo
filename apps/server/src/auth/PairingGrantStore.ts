@@ -96,7 +96,7 @@ export class BootstrapCredentialConnectApprovalPendingError extends Schema.Tagge
   },
 ) {
   override get message(): string {
-    return "This Tempo Connect device is waiting for approval.";
+    return "This linked remote device is waiting for approval.";
   }
 }
 
@@ -188,7 +188,7 @@ export class ConnectDevicesError extends Schema.TaggedError<ConnectDevicesError>
   },
 ) {
   override get message(): string {
-    return `Failed to ${this.operation} Tempo Connect devices.`;
+    return `Failed to ${this.operation} linked remote devices.`;
   }
 }
 
