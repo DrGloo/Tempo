@@ -1,14 +1,19 @@
+import { useAtomValue } from "@effect/atom-react";
+import { Atom } from "effect/reactivity";
 import { Image } from "expo-image";
 import { useVideoPlayer, VideoView } from "expo-video";
 import { useEffect, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 
+import { environmentCatalog } from "../../connection/catalog";
 import { useAppForeground } from "../../lib/appState";
 import { themeColorWithAlpha } from "../../lib/mobileTheme";
 import { resolveWallpaperMedia } from "../../lib/wallpaperMedia";
-import type { WallpaperSource } from "../../lib/wallpaperPreferences";
+import type { EffectiveWallpaperSource } from "../../lib/wallpaperPreferences";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { wallpaperScrimOpacity } from "./wallpaperSurface";
+
+const noSessionGeneration = Atom.make(0);
 
 function WallpaperVideo(props: { readonly uri: string; readonly playing: boolean }) {
   const player = useVideoPlayer(props.uri, (instance) => {
@@ -67,24 +72,38 @@ function WallpaperImage(props: {
 }
 
 export function WallpaperLayer(props: {
-  readonly source: WallpaperSource;
+  readonly source: EffectiveWallpaperSource;
   readonly playing: boolean;
   readonly dim: number;
 }) {
   const { themeVariables } = useAppearancePreferences();
   const appForeground = useAppForeground();
+  const sessionGeneration = useAtomValue(
+    props.source.kind === "environment"
+      ? environmentCatalog.sessionGenerationAtom(props.source.environmentId)
+      : noSessionGeneration,
+  );
   const [media, setMedia] = useState<Awaited<ReturnType<typeof resolveWallpaperMedia>>>(null);
 
-  // oxlint-disable-next-line tempo/no-unreasoned-state-sync -- resolves a local or bundled wallpaper URI for the layer
+  // oxlint-disable-next-line tempo/no-unreasoned-state-sync -- resolves a local, bundled, or cached remote wallpaper URI for the layer
   useEffect(() => {
-    let cancelled = false;
-    void resolveWallpaperMedia(props.source).then((resolved) => {
-      if (!cancelled) setMedia(resolved);
+    // Re-attempt fetching a remote background when its environment reconnects.
+    if (props.source.kind === "environment" && sessionGeneration < 0) return;
+    const controller = new AbortController();
+    void resolveWallpaperMedia(props.source, controller.signal).then((resolved) => {
+      if (controller.signal.aborted) return;
+      setMedia((previous) =>
+        previous?.kind === resolved?.kind &&
+        previous?.uri === resolved?.uri &&
+        previous?.posterUri === resolved?.posterUri
+          ? previous
+          : resolved,
+      );
     });
     return () => {
-      cancelled = true;
+      controller.abort();
     };
-  }, [props.source]);
+  }, [props.source, sessionGeneration]);
 
   if (media === null) return null;
 

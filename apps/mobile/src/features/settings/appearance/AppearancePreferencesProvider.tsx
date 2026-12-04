@@ -18,13 +18,15 @@ import {
   type ResolvedAppearance,
 } from "../../../lib/appearancePreferences";
 import {
+  resolveEffectiveWallpaper,
   resolveWallpaperPreferences,
-  type WallpaperPreferences,
+  type EffectiveWallpaperSource,
   type WallpaperSource,
 } from "../../../lib/wallpaperPreferences";
 import { deleteWallpaperSourceFile, persistWallpaperFile } from "../../../lib/wallpaperStorage";
 import { appAtomRegistry } from "../../../state/atom-registry";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../../state/preferences";
+import { syncedEnvironmentWallpaperAtom } from "../../../state/server";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import type { Preferences } from "../../../persistence/mobile-preferences";
 import {
@@ -79,7 +81,9 @@ interface AppearancePreferencesContextValue {
   readonly setCodeWordBreak: (value: boolean) => void;
   readonly mathRenderingEnabled: boolean;
   readonly setMathRenderingEnabled: (value: boolean) => void;
-  readonly wallpaper: WallpaperPreferences["wallpaper"];
+  readonly wallpaper: EffectiveWallpaperSource | null;
+  readonly hasSyncedWallpaper: boolean;
+  readonly isUsingSyncedWallpaper: boolean;
   readonly wallpaperAnimate: boolean;
   readonly wallpaperDim: number;
   readonly setWallpaperFromPicker: (input: {
@@ -89,6 +93,7 @@ interface AppearancePreferencesContextValue {
     readonly sizeBytes?: number | null;
   }) => Promise<void>;
   readonly setWallpaperFromGallery: (id: string) => Promise<void>;
+  readonly restoreSyncedWallpaper: () => Promise<void>;
   readonly removeWallpaper: () => Promise<void>;
   readonly setWallpaperAnimate: (value: boolean) => void;
   readonly setWallpaperDim: (value: number) => void;
@@ -319,6 +324,13 @@ export function AppearancePreferencesProvider(props: { readonly children: ReactN
     () => resolveWallpaperPreferences(storedPreferences),
     [storedPreferences],
   );
+  const syncedWallpaper = useAtomValue(syncedEnvironmentWallpaperAtom);
+  const effectiveWallpaper = useMemo(
+    () => resolveEffectiveWallpaper(wallpaperPreferences.wallpaper, syncedWallpaper),
+    [wallpaperPreferences.wallpaper, syncedWallpaper],
+  );
+  const hasSyncedWallpaper = syncedWallpaper !== null;
+  const isUsingSyncedWallpaper = effectiveWallpaper?.kind === "environment";
 
   const currentWallpaper = (): WallpaperSource | null =>
     resolveWallpaperPreferences(storedPreferencesOf(appAtomRegistry.get(mobilePreferencesAtom)))
@@ -341,10 +353,17 @@ export function AppearancePreferencesProvider(props: { readonly children: ReactN
     await savePreferences({ wallpaper: { kind: "gallery", id } });
   };
 
-  const removeWallpaper = async () => {
+  const restoreSyncedWallpaper = async () => {
     const previous = currentWallpaper();
     await deleteWallpaperSourceFile(previous);
     await savePreferences({ wallpaper: null });
+  };
+
+  const removeWallpaper = async () => {
+    const previous = currentWallpaper();
+    await deleteWallpaperSourceFile(previous);
+    const hasSynced = appAtomRegistry.get(syncedEnvironmentWallpaperAtom) !== null;
+    await savePreferences({ wallpaper: hasSynced ? { kind: "none" } : null });
   };
 
   const setWallpaperAnimate = (value: boolean) => updatePreferences({ wallpaperAnimate: value });
@@ -374,11 +393,14 @@ export function AppearancePreferencesProvider(props: { readonly children: ReactN
       setCodeWordBreak,
       mathRenderingEnabled,
       setMathRenderingEnabled,
-      wallpaper: wallpaperPreferences.wallpaper,
+      wallpaper: effectiveWallpaper,
+      hasSyncedWallpaper,
+      isUsingSyncedWallpaper,
       wallpaperAnimate: wallpaperPreferences.wallpaperAnimate,
       wallpaperDim: wallpaperPreferences.wallpaperDim,
       setWallpaperFromPicker,
       setWallpaperFromGallery,
+      restoreSyncedWallpaper,
       removeWallpaper,
       setWallpaperAnimate,
       setWallpaperDim,
@@ -405,9 +427,13 @@ export function AppearancePreferencesProvider(props: { readonly children: ReactN
       setCodeWordBreak,
       mathRenderingEnabled,
       setMathRenderingEnabled,
+      effectiveWallpaper,
+      hasSyncedWallpaper,
+      isUsingSyncedWallpaper,
       wallpaperPreferences,
       setWallpaperFromPicker,
       setWallpaperFromGallery,
+      restoreSyncedWallpaper,
       removeWallpaper,
       setWallpaperAnimate,
       setWallpaperDim,
