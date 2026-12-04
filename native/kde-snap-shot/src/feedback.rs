@@ -255,11 +255,9 @@ mod tests {
             matches!(&error, zbus::Error::MethodError(name, _, _) if name.as_str() == "org.freedesktop.DBus.Error.AccessDenied"),
             "{error:?}"
         );
-        assert!(
-            unrelated
-                .call::<_, _, ()>("Event", &("{\"event\":\"done\"}",))
-                .is_err()
-        );
+        assert!(unrelated
+            .call::<_, _, ()>("Event", &("{\"event\":\"done\"}",))
+            .is_err());
         assert!(finished.try_recv().is_err());
 
         let kwin = Proxy::new(

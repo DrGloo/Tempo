@@ -3,8 +3,8 @@ use std::{
     io::{BufRead, BufReader},
     process::{Child, Command, Stdio},
     sync::{
-        Arc, Mutex,
         atomic::{AtomicBool, AtomicUsize, Ordering},
+        Arc, Mutex,
     },
 };
 
@@ -208,12 +208,10 @@ fn permission_probe_never_captures_and_rejects_denial() {
     check(&f.client).unwrap();
     assert_eq!(f.state.captures.load(Ordering::SeqCst), 0);
     f.state.denied.store(true, Ordering::SeqCst);
-    assert!(
-        check(&f.client)
-            .unwrap_err()
-            .to_string()
-            .contains("NoAuthorized")
-    );
+    assert!(check(&f.client)
+        .unwrap_err()
+        .to_string()
+        .contains("NoAuthorized"));
     assert!(capture(&f.client, &f.directory).is_err());
     assert_eq!(f.state.captures.load(Ordering::SeqCst), 0);
 }

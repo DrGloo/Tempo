@@ -57,7 +57,7 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::{Value, json};
+    use serde_json::{json, Value};
 
     // Shaped like Hyprland's j/activewindow and j/clients replies, including fields we ignore.
     fn client(address: &str, title: &str, patch: Value) -> Value {
