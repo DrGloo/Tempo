@@ -4,8 +4,7 @@ export const ja: Messages = {
   layout: {
     defaultTitle: "Tempo",
     defaultDescription: "Tempo。ローカルファーストのコーディングエージェント制御プレーン。",
-    socialImageAlt:
-      "黒い背景に Tempo のロゴと名前。",
+    socialImageAlt: "黒い背景に Tempo のロゴと名前。",
     homeLabel: "Tempo ホーム",
     download: "ダウンロード",
     language: "言語",
@@ -66,8 +65,7 @@ export const ja: Messages = {
   },
   download: {
     title: "Tempo をダウンロード（macOS、Windows、Linux）| Tempo",
-    description:
-      "Tempo デスクトップアプリ（macOS、Windows、Linux）をダウンロードできます。",
+    description: "Tempo デスクトップアプリ（macOS、Windows、Linux）をダウンロードできます。",
     breadcrumb: "ダウンロード",
     heading: "Tempo をダウンロード",
     channelLabel: "リリースチャンネル",

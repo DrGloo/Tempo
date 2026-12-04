@@ -62,9 +62,9 @@
     "yaml": "catalog:"
   },
   "devDependencies": {
+    "@drgloo/provider-testing": "workspace:*",
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
-    "@drgloo/provider-testing": "workspace:*",
     "@types/node": "catalog:",
     "vite-plus": "catalog:"
   }
