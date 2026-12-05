@@ -2,7 +2,8 @@ import {
   FULL_ACCESS_OVERRIDE_QUESTION,
   fullAccessOverrideExplanation,
 } from "@drgloo/client-runtime/state/thread-requests";
-import { msg, T, useMessages } from "gt-react";
+import { msg, T } from "gt-react";
+import { useMessages } from "../../i18n/messages";
 import { ShieldIcon } from "lucide-react";
 import { memo, use } from "react";
 import { type PendingApproval } from "../../session-logic";

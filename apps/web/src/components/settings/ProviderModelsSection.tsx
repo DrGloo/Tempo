@@ -1,5 +1,6 @@
 import { ArrowDownIcon, ArrowUpIcon, PencilIcon, PlusIcon, StarIcon, XIcon } from "lucide-react";
-import { msg, T, useGT, useMessages } from "gt-react";
+import { msg, T, useGT } from "gt-react";
+import { useMessages } from "../../i18n/messages";
 import { memo, useEffect, useRef, useState } from "react";
 import {
   ProviderDriverKind,

@@ -1,6 +1,7 @@
 import type { PreviewCard as PreviewCardPrimitive } from "@base-ui/react/preview-card";
 import { isAtomCommandInterrupted } from "@drgloo/client-runtime/state/runtime";
-import { T, useMessages, Var } from "gt-react";
+import { T, Var } from "gt-react";
+import { useMessages } from "~/i18n/messages";
 import { parsePullRequestAnchor, pullRequestLinkCommit } from "@drgloo/shared/pullRequestAnchor";
 import type { EnvironmentId, PullRequestRef } from "@drgloo/contracts";
 import {

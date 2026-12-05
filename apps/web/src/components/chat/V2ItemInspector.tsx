@@ -37,7 +37,7 @@ import { CommandOutputPanel, useCommandOutputStreaming } from "./CommandOutputPa
 import { resolveExternalWebLinkHref } from "./externalLinkContextMenu";
 import type { ExpandedImagePreview } from "./ExpandedImagePreview";
 import { ShellCommandBlock } from "./ShellCommandBlock";
-import { useInitialOutputReady, type TurnItemSource } from "./timelineRowContext";
+import { TimelineRowCtx, useInitialOutputReady, type TurnItemSource } from "./timelineRowContext";
 import { fileSearchInspectorShowsPattern, formatFileChangeLine } from "./V2ItemInspector.logic";
 
 interface V2ItemInspectorProps {
@@ -286,11 +286,14 @@ function ToolCallBody(
     readonly outputSlot?: ReactNode;
   },
 ) {
+  const onRunShellCommand = use(TimelineRowCtx).onRunShellCommand;
   const call = toolCallLines({ command: props.command, args: props.args });
   return (
     <div className={cn("space-y-1.5", monoClassName)}>
       <ToolOutputImages {...props} />
-      {call.command ? <ShellCommandBlock command={call.command} /> : null}
+      {call.command ? (
+        <ShellCommandBlock command={call.command} onRunInTerminal={onRunShellCommand} />
+      ) : null}
       {call.args ? (
         <div className="text-foreground/85">
           {call.args.map((argument) => {

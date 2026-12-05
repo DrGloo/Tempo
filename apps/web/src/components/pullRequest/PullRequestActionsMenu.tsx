@@ -26,11 +26,11 @@ import {
   ScrollTextIcon,
   Trash2Icon,
 } from "lucide-react";
-import { Branch, msg, T, useGT, useMessages } from "gt-react";
+import { Branch, msg, T, useGT } from "gt-react";
 import { useId, useState } from "react";
 
 import { useOpenLink } from "~/browser/useOpenLink";
-import { m } from "~/i18n/messages";
+import { m, useMessages } from "~/i18n/messages";
 
 import { shortcutLabelForCommand } from "~/keybindings";
 import { pullRequestEnvironment } from "~/state/pullRequests";

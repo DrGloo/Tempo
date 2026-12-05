@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
+import { useMessages } from "../i18n/messages";
 import { ThreadPullRequestLink, type EnvironmentId, type PullRequestRef } from "@drgloo/contracts";
-import { useMessages } from "gt-react";
+
 import { Atom } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 import {

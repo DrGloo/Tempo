@@ -1,6 +1,7 @@
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import type { UsageProviderKind } from "@drgloo/contracts";
-import { T, useGT, useLocale, useMessages } from "gt-react";
+import { T, useGT, useLocale } from "gt-react";
+import { useMessages } from "~/i18n/messages";
 import { useLayoutEffect, useRef, useState } from "react";
 
 import type { DailyTotals, HourlyTotals } from "@drgloo/shared/usageMerge";

@@ -1,4 +1,5 @@
-import { T, Var, msg, useGT, useMessages } from "gt-react";
+import { T, Var, msg, useGT } from "gt-react";
+import { useMessages } from "~/i18n/messages";
 import { ThreadHoverCardPopup } from "../ThreadHoverCard";
 import { AgentElapsed } from "./AgentElapsed";
 import { projectedSubagentsToRuntime } from "@drgloo/client-runtime/state/subagentRuntime";

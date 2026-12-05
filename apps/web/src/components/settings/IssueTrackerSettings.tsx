@@ -9,7 +9,8 @@ import {
   issueTrackerSummary,
 } from "@drgloo/client-runtime/state/issue-trackers";
 import { squashAtomCommandFailure } from "@drgloo/client-runtime/state/runtime";
-import { T, useGT, useMessages } from "gt-react";
+import { T, useGT } from "gt-react";
+import { useMessages } from "~/i18n/messages";
 import { ChevronDownIcon, ExternalLinkIcon, PlusIcon, XIcon } from "lucide-react";
 import { useState, type ElementType } from "react";
 import type {

@@ -1,5 +1,6 @@
 import { formatPercent } from "@drgloo/shared/usageFormat";
-import { useMessages } from "gt-react";
+import { useMessages } from "../../i18n/messages";
+
 import type { ReactNode } from "react";
 
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";

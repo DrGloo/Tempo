@@ -47,6 +47,7 @@ import {
 import {
   buildServerProvider,
   COMPACT_SLASH_COMMAND,
+  REVIEW_SLASH_COMMAND,
   DEFAULT_TIMEOUT_MS,
   providerModelsFromSettings,
   providerProbeEnvironment,
@@ -1355,6 +1356,7 @@ export const checkCodexProviderStatus = Effect.fn("checkCodexProviderStatus")(fu
     skills: snapshot.skills,
     slashCommands: [
       COMPACT_SLASH_COMMAND,
+      REVIEW_SLASH_COMMAND,
       {
         name: "goal",
         description: "Set a goal Codex keeps working toward until it is done",

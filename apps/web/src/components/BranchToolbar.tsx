@@ -12,8 +12,8 @@ import { stackedThreadToast, toastManager } from "./ui/toast";
 import { ComposerContextLabel } from "./ComposerContextLabel";
 import { scopeProjectRef, scopeThreadRef } from "@drgloo/client-runtime/environment";
 import type { EnvironmentId, ProjectId, ThreadId } from "@drgloo/contracts";
-import { msg, T, useGT, useMessages } from "gt-react";
-import { m as resolveMessage } from "../i18n/messages";
+import { msg, T, useGT } from "gt-react";
+import { m as resolveMessage, useMessages } from "../i18n/messages";
 import { FolderGit2Icon, FolderGitIcon, FolderIcon, PlusIcon, ScaleIcon } from "lucide-react";
 import {
   type Ref,

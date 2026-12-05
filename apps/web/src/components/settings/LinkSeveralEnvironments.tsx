@@ -14,7 +14,8 @@ import {
   type EnvironmentId,
 } from "@drgloo/contracts";
 import * as Result from "effect/Result";
-import { T, useGT, useMessages } from "gt-react";
+import { T, useGT } from "gt-react";
+import { useMessages } from "~/i18n/messages";
 import { useId, useRef, useState } from "react";
 
 import { useEnvironments } from "~/state/environments";

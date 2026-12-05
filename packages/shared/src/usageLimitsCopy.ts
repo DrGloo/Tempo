@@ -4,8 +4,9 @@ import type {
   ServerProviderUsageLimits,
   ServerProviderUsageWindow,
 } from "@drgloo/contracts";
-import { mFallback, msg, plural, part, type Msg } from "gt-i18n";
+import { msg, plural, part, type Msg } from "gt-i18n";
 import type { MessageResolver } from "./messageResolver.ts";
+import { bridgeResolver } from "./resolveMarked.ts";
 
 import {
   collectExternalUsageLinks as collectExternalUsageLinksWith,
@@ -43,8 +44,9 @@ const CURSOR_USAGE_WINDOW_COPY: Readonly<
 export function cursorUsageWindowDetails(
   id: string,
   pool: LimitPool,
-  resolve: MessageResolver = mFallback,
+  resolve: MessageResolver = bridgeResolver(),
 ) {
+  resolve = bridgeResolver(resolve);
   const details = cursorUsageWindowDetailsBase(id, pool);
   const copy = CURSOR_USAGE_WINDOW_COPY[id];
   if (!details || !copy) return details;
@@ -58,8 +60,9 @@ export function cursorUsageWindowDetails(
 /** @public */
 export function collectExternalUsageLinks(
   presentations: LimitPresentations,
-  resolve: MessageResolver = mFallback,
+  resolve: MessageResolver = bridgeResolver(),
 ) {
+  resolve = bridgeResolver(resolve);
   return collectExternalUsageLinksWith(presentations, (provider, environment) =>
     resolve(msg`${{ provider }} on ${{ environment }}`),
   );
@@ -68,8 +71,9 @@ export function collectExternalUsageLinks(
 /** @public */
 export function limitsNotice(
   limits: ServerProviderUsageLimits,
-  resolve: MessageResolver = mFallback,
+  resolve: MessageResolver = bridgeResolver(),
 ): string | null {
+  resolve = bridgeResolver(resolve);
   if (limits.needsUsageAccess) {
     return resolve(msg("Allow usage access to show this agent's limits."));
   }
@@ -85,8 +89,9 @@ export function limitsNotice(
 /** @public */
 export function collectLimitNotices(
   presentations: LimitPresentations,
-  resolve: MessageResolver = mFallback,
+  resolve: MessageResolver = bridgeResolver(),
 ): readonly string[] {
+  resolve = bridgeResolver(resolve);
   const label = (environmentLabel: string, subject: string) =>
     presentations.size > 1 ? `${environmentLabel} · ${subject}` : subject;
   const notices = new Set<string>();
@@ -136,7 +141,8 @@ export function collectLimitNotices(
 }
 
 /** @public */
-export function formatDuration(ms: number, resolve: MessageResolver = mFallback): string {
+export function formatDuration(ms: number, resolve: MessageResolver = bridgeResolver()): string {
+  resolve = bridgeResolver(resolve);
   const remaining = Math.max(0, ms);
   const days = Math.floor(remaining / DAY);
   const hours = Math.floor((remaining % DAY) / HOUR);
@@ -152,8 +158,9 @@ export function resetCreditChoices(
   input: ProviderConsumeResetCreditInput,
   now: number,
   compact = false,
-  resolve: MessageResolver = mFallback,
+  resolve: MessageResolver = bridgeResolver(),
 ): ReadonlyArray<ResetCreditChoice> {
+  resolve = bridgeResolver(resolve);
   const expiresIn = (at: string | undefined) =>
     at ? formatDuration(Date.parse(at) - now, resolve) : null;
   if (credits.options && "instanceId" in input) {
@@ -226,9 +233,10 @@ export function resetCreditChoices(
 export function formatResetsIn(
   window: ServerProviderUsageWindow,
   now: number,
-  resolve: MessageResolver = mFallback,
+  resolve: MessageResolver = bridgeResolver(),
   style: "full" | "in" | "refill" = "full",
 ): string | null {
+  resolve = bridgeResolver(resolve);
   const countdown = resetCountdown(window, now);
   if (countdown === null) return null;
   if (countdown.kind === "now") return resolve(msg("resets now"));

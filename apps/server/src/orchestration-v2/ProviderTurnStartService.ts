@@ -524,23 +524,28 @@ export const layer: Layer.Layer<
       };
     };
 
+    type DeliveryStartMode = "prompt" | "compact" | "review";
     const makeDeliverySession = (
       session: ProviderAdapter.ProviderAdapterV2SessionRuntime,
       startWithHandoffs: (
         input: Parameters<ProviderAdapter.ProviderAdapterV2SessionRuntime["startTurn"]>[0],
-        compact?: boolean,
+        mode?: DeliveryStartMode,
       ) => ReturnType<ProviderAdapter.ProviderAdapterV2SessionRuntime["startTurn"]>,
     ) => {
       let deliver: typeof startWithHandoffs | undefined = startWithHandoffs;
       const start = (
         input: Parameters<ProviderAdapter.ProviderAdapterV2SessionRuntime["startTurn"]>[0],
-        compact = false,
+        mode: DeliveryStartMode = "prompt",
       ) =>
         Effect.suspend(() => {
-          if (deliver !== undefined) return deliver(input, compact);
-          return compact && session.compactThread !== undefined
-            ? session.compactThread(input)
-            : session.startTurn(input);
+          if (deliver !== undefined) return deliver(input, mode);
+          if (mode === "compact" && session.compactThread !== undefined) {
+            return session.compactThread(input);
+          }
+          if (mode === "review" && session.startReview !== undefined) {
+            return session.startReview(input);
+          }
+          return session.startTurn(input);
         }).pipe(
           Effect.ensuring(
             Effect.sync(() => {
@@ -570,7 +575,14 @@ export const layer: Layer.Layer<
         ...(session.compactThread === undefined
           ? {}
           : {
-              compactThread: (input: Parameters<typeof session.startTurn>[0]) => start(input, true),
+              compactThread: (input: Parameters<typeof session.startTurn>[0]) =>
+                start(input, "compact"),
+            }),
+        ...(session.startReview === undefined
+          ? {}
+          : {
+              startReview: (input: Parameters<typeof session.startTurn>[0]) =>
+                start(input, "review"),
             }),
       };
     };
@@ -2497,12 +2509,17 @@ export const layer: Layer.Layer<
         retryHandoff,
       };
       const startWithHandoffs = Effect.fn("ProviderTurnStartService.startWithHandoffs")(
-        function* (turnInput: Parameters<typeof session.startTurn>[0], compact = false) {
+        function* (
+          turnInput: Parameters<typeof session.startTurn>[0],
+          mode: DeliveryStartMode = "prompt",
+        ) {
+          const compact = mode === "compact";
+          const review = mode === "review";
           const { providerThread: targetThread, retryHandoff } = deliveryTarget;
           const retryHandoffIds = new Set(retryHandoff.handoffs.map((handoff) => handoff.id));
           const delivery = yield* deliverContextHandoffs({
             handoffs: [...effectiveHandoffs, ...retryHandoff.handoffs],
-            deferInline: compact || slashCommand,
+            deferInline: compact || review || slashCommand,
             providerThread: targetThread,
             budget: deliveryTarget.budget,
             alreadyDeliveredItemIds: deliveryTarget.deliveredItemIds,
@@ -2518,10 +2535,15 @@ export const layer: Layer.Layer<
             persist: persistHandoff,
           });
           if (!(yield* isCurrentAttemptInStatus("running"))) return;
-          const start = compact ? session.compactThread! : session.startTurn;
+          const start =
+            mode === "compact"
+              ? session.compactThread!
+              : mode === "review"
+                ? session.startReview!
+                : session.startTurn;
           // Like history, the side chat context waits for a turn that sends a prompt.
           const sideChatContext =
-            sideChatHandoff === undefined || compact || slashCommand
+            sideChatHandoff === undefined || compact || review || slashCommand
               ? ""
               : sideChatHandoff.summaryText;
           // Record inline handoffs before startTurn so an immediate dropped terminal can restore them.
@@ -2541,7 +2563,7 @@ export const layer: Layer.Layer<
           const { resume: _resume, ...contextInput } = startInput;
           const { message: resumeMessage, resume: _resumeIntent, ...resumeInput } = startInput;
           const missedAttachments =
-            compact || slashCommand
+            compact || review || slashCommand
               ? []
               : retryHandoff.attachments.filter(
                   (missed) =>

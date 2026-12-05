@@ -5,8 +5,9 @@ import type {
   AutoRoutingReasonCode,
   AutoRoutingRole,
 } from "@drgloo/contracts";
-import { mFallback, msg } from "gt-i18n";
+import { msg } from "gt-i18n";
 import type { MessageResolver } from "./messageResolver.ts";
+import { bridgeResolver } from "./resolveMarked.ts";
 
 export const AUTO_ROUTING_REASON_COPY: Readonly<Record<AutoRoutingReasonCode, string>> = {
   tier_match: msg("Model tier fits the task"),
@@ -50,8 +51,9 @@ export const AUTO_ROUTING_FILTER_REASON_COPY: Readonly<Record<AutoRoutingFilterR
 /** One line naming why Auto found no model, with each provider's blocker once. */
 export function describeAutoRouteBlocked(
   result: Pick<AutoRouteBlockedResult, "reasons" | "filtered">,
-  resolve: MessageResolver = mFallback,
+  resolve: MessageResolver = bridgeResolver(),
 ): string {
+  resolve = bridgeResolver(resolve);
   const reasons = result.reasons.map((code) => resolve(AUTO_ROUTING_REASON_COPY[code]));
   const blockers = new Map<string, string>();
   for (const entry of result.filtered) {
