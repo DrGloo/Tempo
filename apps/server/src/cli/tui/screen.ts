@@ -1,15 +1,65 @@
+// @effect-diagnostics nodeBuiltinImport:off
+import * as NodeUtil from "node:util";
+
+import { textWidth } from "@drgloo/shared/terminalOutput";
+
 import { bgRgb, RESET, type Rgb } from "./themes.ts";
 
 // Disable bracketed paste + mouse events + show cursor + restore main screen
 const RESTORE_TERMINAL = "\x1b[?2004l\x1b[?1006l\x1b[?1000l\x1b[?25h\x1b[?1049l";
 
-// Strips ANSI CSI SGR sequences for accurate visible column width calculation.
+// C0/C1 controls other than \n, plus bidi overrides that can visually reorder an approval prompt.
+const UNSAFE = /[\x00-\x09\x0b-\x1f\x7f-\x9f‪-‮⁦-⁩]/;
+const UNSAFE_GLOBAL = new RegExp(UNSAFE.source, "g");
+const SGR_SPLIT = /(\x1b\[[0-9;]*m)/;
+const PRINTABLE_ASCII = /^[\x20-\x7e]*$/;
+const EMOJI = new RegExp("^\\p{RGI_Emoji}$", "v");
+const segmenter = new Intl.Segmenter();
+
+/** Makes untrusted text safe to print. Only `\n` survives as a control character. */
+export function sanitizeTerminalText(text: string): string {
+  if (!UNSAFE.test(text)) return text;
+  return NodeUtil.stripVTControlCharacters(text)
+    .replaceAll(/\r\n?/g, "\n")
+    .split("\n")
+    .map(expandTabs)
+    .join("\n")
+    .replaceAll(UNSAFE_GLOBAL, "");
+}
+
+/** Sanitized text collapsed onto one row, for titles, labels and status fields. */
+export function sanitizeSingleLine(text: string): string {
+  return sanitizeTerminalText(text).replaceAll(/\s*\n\s*/g, " ");
+}
+
+function expandTabs(line: string): string {
+  const [first = "", ...rest] = line.split("\t");
+  return rest.reduce(
+    (out, part) => `${out}${" ".repeat(4 - (displayWidth(out) % 4))}${part}`,
+    first,
+  );
+}
+
+function graphemes(text: string): Array<string> {
+  if (PRINTABLE_ASCII.test(text)) return text.split("");
+  return Array.from(segmenter.segment(text), (part) => part.segment);
+}
+
+const graphemeWidth = (grapheme: string): number =>
+  EMOJI.test(grapheme) ? 2 : textWidth(grapheme);
+
+/** Terminal columns occupied by unstyled text. */
+export function displayWidth(text: string): number {
+  if (PRINTABLE_ASCII.test(text)) return text.length;
+  return graphemes(text).reduce((sum, grapheme) => sum + graphemeWidth(grapheme), 0);
+}
+
 export function stripAnsi(text: string): string {
-  return text.replaceAll(/\x1b\[[0-9;]*m/g, "");
+  return NodeUtil.stripVTControlCharacters(text);
 }
 
 export function visibleLength(text: string): number {
-  return stripAnsi(text).length;
+  return displayWidth(stripAnsi(text));
 }
 
 /**
@@ -19,24 +69,50 @@ export function visibleLength(text: string): number {
 export function clipAnsi(text: string, maxWidth: number, ellipsis = "…"): string {
   if (maxWidth <= 0) return "";
   if (visibleLength(text) <= maxWidth) return text;
-  const limit = ellipsis.length > 0 && maxWidth > 1 ? maxWidth - ellipsis.length : maxWidth;
-  let visible = 0;
+  const suffix = maxWidth > 1 ? ellipsis : "";
+  const limit = maxWidth - displayWidth(suffix);
+  let used = 0;
   let out = "";
-  let i = 0;
-  while (i < text.length && visible < limit) {
-    if (text[i] === "\x1b" && text[i + 1] === "[") {
-      const end = text.indexOf("m", i + 2);
-      if (end !== -1) {
-        out += text.slice(i, end + 1);
-        i = end + 1;
-        continue;
-      }
+  // Odd indexes are the captured SGR sequences.
+  for (const [index, chunk] of text.split(SGR_SPLIT).entries()) {
+    if (index % 2 === 1) {
+      out += chunk;
+      continue;
     }
-    out += text[i];
-    visible += 1;
-    i += 1;
+    for (const grapheme of graphemes(chunk)) {
+      used += graphemeWidth(grapheme);
+      if (used > limit) return `${out}${suffix}${RESET}`;
+      out += grapheme;
+    }
   }
-  return maxWidth > 1 && ellipsis.length > 0 ? `${out}${ellipsis}${RESET}` : `${out}${RESET}`;
+  return `${out}${suffix}${RESET}`;
+}
+
+/**
+ * Scrolls a single input row horizontally so the cursor (a UTF-16 index) stays visible.
+ * `column` is the cursor's display column inside the returned text.
+ */
+export function scrollToCursor(
+  text: string,
+  cursor: number,
+  width: number,
+): { readonly text: string; readonly column: number } {
+  const before = graphemes(sanitizeSingleLine(text.slice(0, cursor)));
+  const full = graphemes(sanitizeSingleLine(text));
+  let column = before.reduce((sum, grapheme) => sum + graphemeWidth(grapheme), 0);
+  let start = 0;
+  while (column > Math.max(0, width - 1) && start < before.length) {
+    column -= graphemeWidth(before[start]!);
+    start += 1;
+  }
+  let used = 0;
+  let visible = "";
+  for (const grapheme of full.slice(start)) {
+    used += graphemeWidth(grapheme);
+    if (used > width) break;
+    visible += grapheme;
+  }
+  return { text: visible, column };
 }
 
 /**
@@ -62,24 +138,28 @@ export function fitWidth(text: string, width: number, bg?: Rgb): string {
  */
 export function wrapPlainText(text: string, width: number): Array<string> {
   const safeWidth = Math.max(8, width);
+  return text.split("\n").flatMap((rawLine) => wrapLine(rawLine, safeWidth));
+}
+
+function wrapLine(rawLine: string, width: number): Array<string> {
+  if (displayWidth(rawLine) <= width) return [rawLine];
   const out: Array<string> = [];
-  for (const rawLine of text.split("\n")) {
-    if (rawLine.length <= safeWidth) {
-      out.push(rawLine);
-      continue;
+  let line = "";
+  let used = 0;
+  for (const grapheme of graphemes(rawLine)) {
+    const size = graphemeWidth(grapheme);
+    while (line.length > 0 && used + size > width) {
+      const space = grapheme === " " ? -1 : line.lastIndexOf(" ");
+      out.push(space > 0 ? line.slice(0, space) : line);
+      line = space > 0 ? line.slice(space + 1).trimStart() : "";
+      used = displayWidth(line);
     }
-    let remaining = rawLine;
-    while (remaining.length > safeWidth) {
-      let breakAt = remaining.lastIndexOf(" ", safeWidth);
-      if (breakAt <= 0) breakAt = safeWidth;
-      out.push(remaining.slice(0, breakAt));
-      remaining = remaining.slice(breakAt).replace(/^\s+/, "");
-    }
-    if (remaining.length > 0) {
-      out.push(remaining);
-    }
+    if (line.length === 0 && grapheme === " " && out.length > 0) continue;
+    line += grapheme;
+    used += size;
   }
-  return out.length > 0 ? out : [""];
+  if (line.length > 0) out.push(line);
+  return out;
 }
 
 export interface ScreenFrame {

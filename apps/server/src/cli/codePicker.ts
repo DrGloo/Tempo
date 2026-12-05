@@ -4,7 +4,7 @@ import * as NodeReadline from "node:readline";
 import * as Effect from "effect/Effect";
 
 import type { AnsiPalette } from "./codeFormatting.ts";
-import { clipAnsi, stripAnsi } from "./codeRender.ts";
+import { clipAnsi, sanitizeSingleLine, sanitizeTerminalText } from "./tui/screen.ts";
 
 export interface PickerItem<T> {
   readonly value: T;
@@ -69,10 +69,17 @@ export function filterPickerItems<T>(
   const lower = query.trim().toLowerCase();
   if (lower.length === 0) return items;
   return items.filter((item) => {
-    const haystack = `${item.label} ${item.detail ?? ""} ${item.searchText ?? ""}`.toLowerCase();
-    return haystack.includes(lower);
+    const searchable = `${item.label} ${item.detail ?? ""} ${item.searchText ?? ""}`;
+    return searchable.toLowerCase().includes(lower);
   });
 }
+
+// Badges arrive pre-colored from the caller, so keep their SGR and sanitize everything between.
+const sanitizeBadge = (badge: string): string =>
+  badge
+    .split(/(\x1b\[[0-9;]*m)/)
+    .map((part, index) => (index % 2 === 1 ? part : sanitizeSingleLine(part)))
+    .join("");
 
 /**
  * Interactive raw-mode terminal list picker supporting ↑/↓ scrolling, live typing filter,
@@ -86,7 +93,8 @@ export const interactiveSelect = <T>(
     const input = options.input ?? process.stdin;
     const output = options.output ?? process.stdout;
     const ansi = options.ansi;
-    const pageSize = options.pageSize ?? 10;
+    // Title, filter, both "more" markers and the trailing newline take five rows.
+    const pageSize = () => Math.max(1, Math.min(options.pageSize ?? 10, (output.rows || 24) - 5));
 
     if (!input.isTTY || !output.isTTY || typeof input.setRawMode !== "function") {
       resume(Effect.succeed({ kind: "cancelled" }));
@@ -112,7 +120,7 @@ export const interactiveSelect = <T>(
       const rawLines: Array<string> = [];
       const backHint = options.allowBack ? " · ← back" : "";
       rawLines.push(
-        `${ansi.bold(ansi.cyan(options.title))} ${ansi.dim(`(↑/↓ · filter · Enter${backHint} · Esc)`)}`,
+        `${ansi.bold(ansi.cyan(sanitizeSingleLine(options.title)))} ${ansi.dim(`(↑/↓ · filter · Enter${backHint} · Esc)`)}`,
       );
       rawLines.push(
         `  ${ansi.dim("Filter:")} ${query.length > 0 ? ansi.cyan(query) : ansi.dim("type to search…")}`,
@@ -121,31 +129,29 @@ export const interactiveSelect = <T>(
       if (filtered.length === 0) {
         rawLines.push(`  ${ansi.dim("(no matches)")}`);
       } else {
-        const win = computePickerWindow(filtered.length, cursor, pageSize);
-        if (win.above > 0) {
-          rawLines.push(`  ${ansi.dim(`▲ ${win.above} more above`)}`);
+        const page = computePickerWindow(filtered.length, cursor, pageSize());
+        if (page.above > 0) {
+          rawLines.push(`  ${ansi.dim(`▲ ${page.above} more above`)}`);
         }
-        for (let i = win.start; i < win.end; i++) {
+        for (let i = page.start; i < page.end; i++) {
           const item = filtered[i];
           if (item === undefined) continue;
           const isSelected = i === cursor;
           const pointer = isSelected ? ansi.cyan("▸ ") : "  ";
-          const label = isSelected ? ansi.bold(ansi.cyan(item.label)) : item.label;
-          const badge = item.badge ? ` ${item.badge}` : "";
-          const detail = item.detail ? ` ${ansi.dim(item.detail)}` : "";
+          const text = sanitizeSingleLine(item.label);
+          const label = isSelected ? ansi.bold(ansi.cyan(text)) : text;
+          const badge = item.badge ? ` ${sanitizeBadge(item.badge)}` : "";
+          const detail = item.detail ? ` ${ansi.dim(sanitizeSingleLine(item.detail))}` : "";
           rawLines.push(`  ${pointer}${label}${badge}${detail}`);
         }
-        if (win.below > 0) {
-          rawLines.push(`  ${ansi.dim(`▼ ${win.below} more below`)}`);
+        if (page.below > 0) {
+          rawLines.push(`  ${ansi.dim(`▼ ${page.below} more below`)}`);
         }
       }
 
       const clippedLines = rawLines.map((line) => clipAnsi(line, maxLineWidth));
       output.write(`${clippedLines.join("\n")}\n`);
-      renderedLines = clippedLines.reduce(
-        (sum, line) => sum + Math.max(1, Math.ceil(stripAnsi(line).length / cols)),
-        0,
-      );
+      renderedLines = clippedLines.length;
     };
 
     const wasRaw = input.isRaw;
@@ -153,12 +159,14 @@ export const interactiveSelect = <T>(
     input.setRawMode(true);
     input.resume();
 
-    const finish = (outcome: PickerOutcome<T>) => {
+    const release = () => {
       input.off("keypress", onKeypress);
-      if (typeof input.setRawMode === "function") {
-        input.setRawMode(Boolean(wasRaw));
-      }
+      input.setRawMode(Boolean(wasRaw));
       clearRendered();
+    };
+
+    const finish = (outcome: PickerOutcome<T>) => {
+      release();
       resume(Effect.succeed(outcome));
     };
 
@@ -200,21 +208,21 @@ export const interactiveSelect = <T>(
       }
       if (key?.name === "pageup") {
         if (filtered.length > 0) {
-          cursor = Math.max(0, cursor - pageSize);
+          cursor = Math.max(0, cursor - pageSize());
           render();
         }
         return;
       }
       if (key?.name === "pagedown") {
         if (filtered.length > 0) {
-          cursor = Math.min(filtered.length - 1, cursor + pageSize);
+          cursor = Math.min(filtered.length - 1, cursor + pageSize());
           render();
         }
         return;
       }
       if (key?.name === "backspace") {
         if (query.length > 0) {
-          query = query.slice(0, -1);
+          query = Array.from(query).slice(0, -1).join("");
           filtered = filterPickerItems(options.items, query);
           cursor = Math.min(cursor, Math.max(0, filtered.length - 1));
           render();
@@ -223,7 +231,7 @@ export const interactiveSelect = <T>(
         }
         return;
       }
-      if (str && str.length === 1 && !key?.ctrl && !key?.meta && str >= " ") {
+      if (str && sanitizeTerminalText(str) === str && str >= " " && !key?.ctrl && !key?.meta) {
         query += str;
         filtered = filterPickerItems(options.items, query);
         cursor = 0;
@@ -233,4 +241,6 @@ export const interactiveSelect = <T>(
 
     input.on("keypress", onKeypress);
     render();
+    // Interrupting the picker must not leave the terminal in raw mode.
+    return Effect.sync(release);
   });

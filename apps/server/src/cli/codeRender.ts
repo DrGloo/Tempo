@@ -1,4 +1,11 @@
 import type { AnsiPalette } from "./codeFormatting.ts";
+import {
+  clipAnsi,
+  fitWidth,
+  sanitizeSingleLine,
+  sanitizeTerminalText,
+  visibleLength,
+} from "./tui/screen.ts";
 
 export interface HeaderCardInput {
   readonly projectTitle: string;
@@ -14,60 +21,30 @@ export interface HeaderCardInput {
   readonly columns: number;
 }
 
-// Strips ANSI escape codes when measuring visible display width.
-export const stripAnsi = (text: string): string => text.replaceAll(/\x1b\[[0-9;]*m/g, "");
-
-export const clipAnsi = (text: string, maxWidth: number): string => {
-  if (stripAnsi(text).length <= maxWidth) return text;
-  let visible = 0;
-  let out = "";
-  let i = 0;
-  while (i < text.length && visible < Math.max(1, maxWidth - 1)) {
-    if (text[i] === "\x1b" && text[i + 1] === "[") {
-      const end = text.indexOf("m", i + 2);
-      if (end !== -1) {
-        out += text.slice(i, end + 1);
-        i = end + 1;
-        continue;
-      }
-    }
-    out += text[i];
-    visible += 1;
-    i += 1;
-  }
-  return `${out}…\x1b[0m`;
-};
-
-const padRightVisible = (text: string, width: number): string => {
-  const clipped = clipAnsi(text, width);
-  const len = stripAnsi(clipped).length;
-  return len >= width ? clipped : `${clipped}${" ".repeat(width - len)}`;
-};
-
-const clipVisible = (text: string, maxWidth: number): string => {
-  if (text.length <= maxWidth) return text;
-  if (maxWidth <= 1) return text.slice(0, maxWidth);
-  return `${text.slice(0, maxWidth - 1)}…`;
-};
-
-export function renderHeaderCard(input: HeaderCardInput, ansi: AnsiPalette): string {
+export function renderHeaderCard(card: HeaderCardInput, ansi: AnsiPalette): string {
+  const input = {
+    ...card,
+    projectTitle: sanitizeSingleLine(card.projectTitle),
+    workspaceRoot: sanitizeSingleLine(card.workspaceRoot),
+    provider: sanitizeSingleLine(card.provider),
+    model: sanitizeSingleLine(card.model),
+    serverOrigin: sanitizeSingleLine(card.serverOrigin),
+    branch: card.branch === null ? null : sanitizeSingleLine(card.branch),
+  };
   const cols = input.columns > 0 ? input.columns : 84;
-  const innerWidth = Math.max(54, Math.min(86, cols - 4));
+  const innerWidth = Math.max(8, Math.min(86, cols - 4));
   const topBorder = ansi.dim(`╭${"─".repeat(innerWidth + 2)}╮`);
   const midBorder = ansi.dim(`├${"─".repeat(innerWidth + 2)}┤`);
   const botBorder = ansi.dim(`╰${"─".repeat(innerWidth + 2)}╯`);
 
   const row = (content: string) =>
-    `${ansi.dim("│")} ${padRightVisible(content, innerWidth)} ${ansi.dim("│")}`;
+    `${ansi.dim("│")} ${fitWidth(content, innerWidth)} ${ansi.dim("│")}`;
 
-  const titleLeft = `${ansi.bold(ansi.cyan("◆ Tempo Code"))}  ${ansi.bold(clipVisible(input.projectTitle, 28))}`;
+  const titleLeft = `${ansi.bold(ansi.cyan("◆ Tempo Code"))}  ${ansi.bold(clipAnsi(input.projectTitle, 28))}`;
   const providerPill = ansi.dim(
     `${input.providerCount} ${input.providerCount === 1 ? "provider" : "providers"}`,
   );
-  const gap = Math.max(
-    2,
-    innerWidth - stripAnsi(titleLeft).length - stripAnsi(providerPill).length,
-  );
+  const gap = Math.max(2, innerWidth - visibleLength(titleLeft) - visibleLength(providerPill));
   const titleLine = `${titleLeft}${" ".repeat(gap)}${providerPill}`;
 
   const modelPart = `${ansi.dim("Model")} ${ansi.green(`${input.provider}/${input.model}`)}`;
@@ -75,8 +52,8 @@ export function renderHeaderCard(input: HeaderCardInput, ansi: AnsiPalette): str
   const metaLine = `${modelPart}  ${modePart}`;
 
   const branchSuffix = input.branch ? `  ${ansi.magenta(`[${input.branch}]`)}` : "";
-  const maxDirWidth = Math.max(20, innerWidth - 8 - stripAnsi(branchSuffix).length);
-  const pathClipped = clipVisible(input.workspaceRoot, maxDirWidth);
+  const maxDirWidth = Math.max(20, innerWidth - 8 - visibleLength(branchSuffix));
+  const pathClipped = clipAnsi(input.workspaceRoot, maxDirWidth);
   const pathLine = `${ansi.dim("Dir")}   ${ansi.dim(pathClipped)}${branchSuffix}`;
 
   const serverLabel = input.autoStarted
@@ -114,7 +91,7 @@ export function formatTurnFooter(
 ): string {
   const seconds = (input.durationMs / 1000).toFixed(1);
   const parts: Array<string> = [
-    `${ansi.green("✓")} ${ansi.dim(`${input.provider}/${input.model}`)}`,
+    `${ansi.green("✓")} ${ansi.dim(sanitizeSingleLine(`${input.provider}/${input.model}`))}`,
     ansi.dim(`${seconds}s`),
   ];
   if (input.toolCount > 0) {
@@ -147,12 +124,12 @@ function formatInlineMarkdown(line: string, ansi: AnsiPalette): string {
       return segment
         .replaceAll(
           /\[([^\]]+)\]\(([^)]+)\)/g,
-          (_m, label: string, url: string) => `${ansi.cyan(label)} ${ansi.dim(`(${url})`)}`,
+          (_match, label: string, url: string) => `${ansi.cyan(label)} ${ansi.dim(`(${url})`)}`,
         )
-        .replaceAll(/\*\*([^*]+)\*\*/g, (_m, inner: string) => ansi.bold(inner))
+        .replaceAll(/\*\*([^*]+)\*\*/g, (_match, body: string) => ansi.bold(body))
         .replaceAll(
           /(^|[^*])\*([^*\s][^*]*?)\*(?!\*)/g,
-          (_m, prefix: string, inner: string) => `${prefix}${ansi.dim(inner)}`,
+          (_match, prefix: string, body: string) => `${prefix}${ansi.dim(body)}`,
         );
     })
     .join("");
@@ -203,7 +180,14 @@ export class StreamingMarkdownRenderer {
     }
   }
 
-  private emitLine(rawLine: string): void {
+  private emitLine(untrusted: string): void {
+    // A lone carriage return becomes a line break, so one input line can yield several.
+    for (const line of sanitizeTerminalText(untrusted.replace(/\r$/, "")).split("\n")) {
+      this.emitSafeLine(line);
+    }
+  }
+
+  private emitSafeLine(rawLine: string): void {
     this.hasWrittenOutput = true;
     const trimmed = rawLine.trim();
 
@@ -328,7 +312,10 @@ export class TerminalSpinner {
 
   private render(): void {
     const frame = SPINNER_FRAMES[this.frameIndex] ?? "⠋";
-    this.output.write(`\r\x1b[2K${this.ansi.cyan(frame)} ${this.ansi.dim(this.label)}`);
+    const columns = (this.output as Partial<NodeJS.WriteStream>).columns || 80;
+    // A wrapped label would leave rows behind that `clear` cannot erase.
+    const label = clipAnsi(sanitizeSingleLine(this.label), columns - 3);
+    this.output.write(`\r\x1b[2K${this.ansi.cyan(frame)} ${this.ansi.dim(label)}`);
     this.visible = true;
   }
 }

@@ -6,16 +6,40 @@ See [Install Tempo](./install.md#command-line) for installation (`curl -fsSL htt
 
 ## Running and connecting
 
-| Command                        | Description                                                                                                                                                                                                                                                                                                                                                                    |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `tempo [path]` / `tempo start` | Start a foreground server and open the web app (optionally in a project directory).                                                                                                                                                                                                                                                                                            |
-| `tempo code [path]`            | Open the interactive multi-provider Tempo CLI coding agent in your terminal (connects to the running server or auto-starts one; supports streaming Markdown, Tab completion, `--provider`, `--model`, `--mode`, `--worktree`, `--thread`, `--prompt` / `-p`, `--once`, and `/providers`, `/model`, `/delegate`, `/fanout`, `/wait`, `/agents`, `/switch`, `/diff`, `/resume`). |
-| `tempo serve`                  | Start the server without opening a browser (`--lan`, `--tailscale-serve`, `--host`, `--port`, `--base-dir`).                                                                                                                                                                                                                                                                   |
-| `tempo app [path]`             | Open a directory as a project/thread in the running desktop app.                                                                                                                                                                                                                                                                                                               |
-| `tempo up`                     | Interactive setup for remote access (Tempo Connect and/or LAN) plus background service (`--connect`, `--lan`, `--no-lan`, `--yes`).                                                                                                                                                                                                                                            |
-| `tempo connect`                | Manage Tempo Connect (`tempo connect`, `status`, `login`, `logout`, `link`, `unlink`).                                                                                                                                                                                                                                                                                         |
-| `tempo status`                 | Show how other devices can reach this host (`--json`).                                                                                                                                                                                                                                                                                                                         |
-| `tempo pair`                   | Generate a one-time pairing URL / QR code (`--tailscale`, `--scope <scope>`).                                                                                                                                                                                                                                                                                                  |
+| Command                        | Description                                                                                                                         |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `tempo [path]` / `tempo start` | Start a foreground server and open the web app (optionally in a project directory).                                                 |
+| `tempo code [path]`            | Work with your agents in a full-screen terminal interface. See [Terminal coding](#terminal-coding-tempo-code).                      |
+| `tempo serve`                  | Start the server without opening a browser (`--lan`, `--tailscale-serve`, `--host`, `--port`, `--base-dir`).                        |
+| `tempo app [path]`             | Open a directory as a project/thread in the running desktop app.                                                                    |
+| `tempo up`                     | Interactive setup for remote access (Tempo Connect and/or LAN) plus background service (`--connect`, `--lan`, `--no-lan`, `--yes`). |
+| `tempo connect`                | Manage Tempo Connect (`tempo connect`, `status`, `login`, `logout`, `link`, `unlink`).                                              |
+| `tempo status`                 | Show how other devices can reach this host (`--json`).                                                                              |
+| `tempo pair`                   | Generate a one-time pairing URL / QR code (`--tailscale`, `--scope <scope>`).                                                       |
+
+## Terminal coding (`tempo code`)
+
+Run `tempo code` in a project folder to start a thread in a full-screen terminal interface. Type a message and press Enter. Press Ctrl+P for the command palette, Ctrl+C to stop the agent, and Ctrl+Q to quit.
+
+`tempo code` connects to your running Tempo server. If none is running, it starts a private one that stops when you quit, and **any agents still running on it are stopped too**. Keep Tempo or the [background service](./background-service.md) running if work should continue after you close the terminal.
+
+| Flag                    | What it does                                                                                        |
+| ----------------------- | --------------------------------------------------------------------------------------------------- |
+| `--provider`, `--model` | Choose who does the work.                                                                           |
+| `--mode`                | Set the [permission mode](./permission-modes.md).                                                   |
+| `--title`               | Name the new thread.                                                                                |
+| `--worktree <ref>`      | Work in a new worktree branched from `<ref>`. Add `--branch <name>` to name its branch.             |
+| `--thread <id>`         | Continue an existing thread. Its own settings apply, so the flags above cannot be combined with it. |
+| `--prompt`, `-p`        | Send a first message right away.                                                                    |
+| `--theme`               | `opencode`, `tokyonight`, `catppuccin`, `gruvbox`, `nord`, or `light`.                              |
+| `--plain`               | Use a scrolling prompt instead of the full-screen interface.                                        |
+| `--once`                | Run `--prompt` and exit. The exit status is non-zero if the run fails or needs your input.          |
+| `--no-auto-start`       | Fail instead of starting a server when none is running.                                             |
+| `--base-dir <path>`     | Use another Tempo home folder.                                                                      |
+
+Inside a session, `/help` lists commands. Use `/delegate` or `/fanout` to give tasks to other providers, `/wait` to collect their replies, `/agents` and `/switch` to move between them, and `/threads` and `/resume` to return to earlier work.
+
+An approval or question is never answered by pressing Enter right away: pick a choice or press its letter. In the full-screen interface, Esc sets a request aside and `/pending` brings it back.
 
 ## Background service and updates
 
