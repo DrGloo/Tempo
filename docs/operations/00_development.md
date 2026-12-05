@@ -32,6 +32,7 @@ Open the pairing URL printed by the dev runner (the bare origin does not authent
 - **State and ports:** Linked worktrees default to `<worktree>/.tempo/userdata` (outranking `TEMPO_HOME`) and seed on first start from a read-only snapshot of `~/.tempo/userdata/statev2.sqlite` when it is at most 500 MiB (`--no-seed` or `TEMPO_DEV_SEED=0` skips; `vp run migrate-dev-db` refreshes manually). Plain clones and the main checkout default to `~/.tempo/dev`. Never point a dev server at `~/.tempo/userdata`. Read actual ports from `[dev-runner]` output (`TEMPO_PORT_OFFSET` / `TEMPO_DEV_INSTANCE` override).
 - **Resource monitor:** First start builds `native/resource-monitor` via Cargo when missing; without Rust, dev starts without process telemetry.
 - **Sharing:** `vp run dev --share` exposes the web port over Tailscale and prints a pairing URL. Add `--built` to serve `apps/web/dist` via `vp build --watch` (no HMR, faster over slow links). Never set `VITE_HTTP_URL` or `VITE_WS_URL` in dev—Vite proxies `/api` and `/ws` single-origin.
+- **`tempo code` from a checkout:** The installed `tempo` only gains `code` after a release. `vp run code:install` writes `~/.local/bin/tcode`, which runs this checkout's `tempo code`; it uses your normal Tempo home, so it connects to the running app like any `tempo` command.
 - **Startup profiling:** `vp run profile:startup` captures the first 20 s of Node processes under `.tempo/startup-profiles/<timestamp>`.
 
 ### Replay provider
