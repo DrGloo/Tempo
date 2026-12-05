@@ -1,6 +1,7 @@
 import { useScopedSettingsWriteAllowed } from "./useScopedSettings";
 import { SettingsIcon } from "lucide-react";
-import { msg, T, useGT, useMessages } from "gt-react";
+import { msg, T, useGT } from "gt-react";
+import { useMessages } from "../../i18n/messages";
 import { useState } from "react";
 import { type BackgroundActivityProfile } from "@drgloo/contracts";
 import { DEFAULT_UNIFIED_SETTINGS } from "@drgloo/contracts/settings";

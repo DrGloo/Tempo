@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import { msg, useMessages } from "gt-react";
+import { msg } from "gt-react";
+import { useMessages } from "../../i18n/messages";
 import { Undo2Icon } from "lucide-react";
 import { useState } from "react";
 

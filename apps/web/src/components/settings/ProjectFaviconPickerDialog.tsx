@@ -1,9 +1,9 @@
 import { thrownErrorMessage } from "@drgloo/client-runtime/errors";
-import { m as resolveMessage } from "~/i18n/messages";
+import { m as resolveMessage, useMessages } from "~/i18n/messages";
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId } from "@drgloo/contracts";
 import { isWindowsAbsolutePath } from "@drgloo/shared/path";
-import { msg, useGT, useMessages } from "gt-react";
+import { msg, useGT } from "gt-react";
 import { useState } from "react";
 
 import type { MessageResolver } from "~/i18n/messages";

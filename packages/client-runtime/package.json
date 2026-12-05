@@ -195,6 +195,14 @@
       "types": "./src/errors/index.ts",
       "default": "./src/errors/index.ts"
     },
+    "./i18n/initializeClientRuntimeI18n": {
+      "types": "./src/i18n/initializeClientRuntimeI18n.ts",
+      "default": "./src/i18n/initializeClientRuntimeI18n.ts"
+    },
+    "./i18n/resolveMessage": {
+      "types": "./src/i18n/resolveMessage.ts",
+      "default": "./src/i18n/resolveMessage.ts"
+    },
     "./rpc": {
       "types": "./src/rpc/index.ts",
       "default": "./src/rpc/index.ts"

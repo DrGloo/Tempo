@@ -63,8 +63,8 @@ import {
   showThemeInspectorHover,
   type ThemeElementInspection,
 } from "./themeInspector";
-import { msg, T, useGT, useMessages } from "gt-react";
-import { m, type MessageResolver } from "../../i18n/messages";
+import { msg, T, useGT } from "gt-react";
+import { m, type MessageResolver, useMessages } from "../../i18n/messages";
 
 const THEME_EDITOR_SIMPLE_ROLES: ReadonlyArray<ThemeColorRole> = ["canvas", "accent"];
 

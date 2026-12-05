@@ -6,7 +6,8 @@ import {
   subagentGroupSummary,
   summarizeSubagentStatuses,
 } from "@drgloo/client-runtime/state/subagent-display";
-import { useGT, useMessages } from "gt-react";
+import { useGT } from "gt-react";
+import { useMessages } from "~/i18n/messages";
 import { memo, use, useState } from "react";
 import { ChevronDownIcon } from "lucide-react";
 import { cn } from "~/lib/utils";

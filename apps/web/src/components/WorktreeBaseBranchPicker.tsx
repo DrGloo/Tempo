@@ -1,5 +1,6 @@
 import { trimAsciiWhitespace, type EnvironmentId } from "@drgloo/contracts";
-import { useGT, useMessages } from "gt-react";
+import { useGT } from "gt-react";
+import { useMessages } from "../i18n/messages";
 import { ChevronDownIcon, GitBranchIcon } from "lucide-react";
 import { useState } from "react";
 

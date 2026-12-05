@@ -6,7 +6,8 @@ import {
   type PointerEventHandler,
   type ReactNode,
 } from "react";
-import { msg, useGT, useMessages } from "gt-react";
+import { msg, useGT } from "gt-react";
+import { useMessages } from "~/i18n/messages";
 import {
   CheckIcon,
   ChevronLeftIcon,

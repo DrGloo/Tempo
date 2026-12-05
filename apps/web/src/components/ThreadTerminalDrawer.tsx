@@ -2,8 +2,9 @@ import { thrownErrorMessage } from "@drgloo/client-runtime/errors";
 import { contextMenuSourceOf } from "../contextMenuSource";
 import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
-import { msg, T, useGT, useMessages } from "gt-react";
-import { m } from "../i18n/messages";
+import { msg, T, useGT } from "gt-react";
+
+import { m, useMessages } from "~/i18n/messages";
 import {
   isAtomCommandInterrupted,
   executeAtomQuery,

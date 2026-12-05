@@ -1,10 +1,10 @@
 import { thrownErrorMessage } from "@drgloo/client-runtime/errors";
-import { m as resolveMessage } from "~/i18n/messages";
+import { m as resolveMessage, useMessages } from "~/i18n/messages";
 import { managedCapabilityDenial } from "@drgloo/client-runtime/contract-labels";
 import { AUTH_SCOPE_OPTIONS as PAIRING_SCOPE_OPTIONS } from "@drgloo/shared/authScopeOptions";
 import { PlugIcon, PlusIcon, QrCodeIcon } from "lucide-react";
 import { type ReactNode, memo, useId, useRef, useState } from "react";
-import { T, useGT, useMessages } from "gt-react";
+import { T, useGT } from "gt-react";
 import {
   AuthAccessWriteScope,
   AuthDiagnosticsReadScope,

@@ -23,11 +23,11 @@ import {
   EyeIcon,
   Table2Icon,
 } from "lucide-react";
-import { msg, T, useGT, useMessages, Var } from "gt-react";
+import { msg, T, useGT, Var } from "gt-react";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { m, type MessageResolver } from "~/i18n/messages";
+import { m, type MessageResolver, useMessages } from "~/i18n/messages";
 
 import { useAssetUrlRefresh } from "~/assets/assetUrls";
 import ChatMarkdown from "~/components/ChatMarkdown";

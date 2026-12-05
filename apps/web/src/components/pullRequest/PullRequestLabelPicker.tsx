@@ -1,10 +1,10 @@
 import { useAtomCommand } from "~/state/use-atom-command";
 import type { EnvironmentId, PullRequestLabelCandidate, PullRequestRef } from "@drgloo/contracts";
 import { CheckIcon, TagIcon } from "lucide-react";
-import { msg, useGT, useMessages } from "gt-react";
+import { msg, useGT } from "gt-react";
 import { useState } from "react";
 
-import { m } from "~/i18n/messages";
+import { m, useMessages } from "~/i18n/messages";
 
 import { pullRequestEnvironment } from "~/state/pullRequests";
 import { useEnvironmentQuery } from "~/state/query";

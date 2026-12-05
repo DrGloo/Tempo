@@ -4,12 +4,12 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@drgloo/client-runtime/state/runtime";
-import { msg, useMessages } from "gt-react";
+import { msg } from "gt-react";
 import { ArchiveIcon } from "lucide-react";
 import { useState } from "react";
 
 import { useThreadActions } from "../../hooks/useThreadActions";
-import { m, type MessageResolver } from "../../i18n/messages";
+import { m, type MessageResolver, useMessages } from "../../i18n/messages";
 import { Button } from "../ui/button";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import type { ComposerBannerStackItem } from "./ComposerBannerStack";

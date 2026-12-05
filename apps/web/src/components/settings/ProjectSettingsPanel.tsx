@@ -1,6 +1,6 @@
 import { thrownErrorMessage } from "@drgloo/client-runtime/errors";
 import { useComposerMenuState } from "../chat/useComposerMenuState";
-import { m as resolveMessage } from "../../i18n/messages";
+import { m as resolveMessage, useMessages } from "../../i18n/messages";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { AuthOrchestrationOperateScope } from "@drgloo/contracts";
 import { useEnvironmentsWithScope } from "../../state/session";
@@ -17,7 +17,7 @@ import {
 import { Navigate, useLocation, useNavigate } from "@tanstack/react-router";
 import { InfoIcon, Trash2Icon } from "lucide-react";
 import { lazy, Suspense, useRef, useState, type ReactNode } from "react";
-import { T, useGT, useMessages } from "gt-react";
+import { T, useGT } from "gt-react";
 
 import { useComposerDraftStore } from "../../composerDraftStore";
 import { releaseProjectDraftUploads } from "../../lib/composerDraftUploads";

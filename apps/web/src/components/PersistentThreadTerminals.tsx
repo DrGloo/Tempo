@@ -8,7 +8,7 @@ import {
 import { scopeProjectRef } from "@drgloo/client-runtime/environment";
 import { projectScriptCwd, projectScriptRuntimeEnv } from "@drgloo/shared/projectScripts";
 import { resolveTerminalSessionLabel } from "@drgloo/shared/terminalLabelsCopy";
-import { useMessages } from "gt-react";
+import { useMessages } from "~/i18n/messages";
 import { memo, useEffect } from "react";
 import { useComposerDraftStore } from "../composerDraftStore";
 import { useStableCallback } from "../hooks/useStableCallback";

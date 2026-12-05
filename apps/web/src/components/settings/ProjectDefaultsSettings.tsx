@@ -8,7 +8,8 @@ import {
 import { createModelSelection, pickModelSelection } from "@drgloo/shared/model";
 import { resolveProjectSettings } from "@drgloo/shared/projectSettings";
 import { useNavigate } from "@tanstack/react-router";
-import { T, useGT, useMessages } from "gt-react";
+import { T, useGT } from "gt-react";
+import { useMessages } from "../../i18n/messages";
 
 import { useClientSettings } from "../../hooks/useSettings";
 import {

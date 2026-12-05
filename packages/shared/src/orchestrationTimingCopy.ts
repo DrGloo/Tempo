@@ -1,8 +1,14 @@
-import { mFallback, msg } from "gt-i18n";
+import { msg } from "gt-i18n";
+
 import type { MessageResolver } from "./messageResolver.ts";
+import { bridgeResolver } from "./resolveMarked.ts";
 
 /** @public */
-export function formatDuration(durationMs: number, resolve: MessageResolver = mFallback): string {
+export function formatDuration(
+  durationMs: number,
+  resolve: MessageResolver = bridgeResolver(),
+): string {
+  resolve = bridgeResolver(resolve);
   if (!Number.isFinite(durationMs) || durationMs < 0) return resolve(msg`${{ ms: 0 }}ms`);
   if (durationMs < 1_000) {
     return resolve(msg`${{ ms: Math.max(1, Math.round(durationMs)) }}ms`);

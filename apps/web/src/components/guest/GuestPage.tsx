@@ -26,9 +26,9 @@ import {
   type FormEvent,
   type KeyboardEvent,
 } from "react";
-import { msg, T, useGT, useMessages } from "gt-react";
+import { msg, T, useGT } from "gt-react";
 
-import { m } from "~/i18n/messages";
+import { m, useMessages } from "~/i18n/messages";
 
 import { useDeadlinePassed } from "~/hooks/useDeadline";
 import { useNowMinute } from "~/hooks/useNowMinute";

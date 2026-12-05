@@ -1,5 +1,5 @@
 import { thrownErrorMessage } from "@drgloo/client-runtime/errors";
-import { msg, T, useMessages } from "gt-react";
+import { msg, T } from "gt-react";
 import { useState } from "react";
 
 import {
@@ -9,7 +9,7 @@ import {
 } from "~/state/desktopCliCommand";
 import { useEnvironmentQuery } from "~/state/query";
 import { Button } from "../ui/button";
-import { m } from "../../i18n/messages";
+import { m, useMessages } from "../../i18n/messages";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { SettingsRow } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";

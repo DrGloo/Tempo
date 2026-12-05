@@ -1,11 +1,14 @@
-import { isMsg, mFallback, type Msg } from "gt-i18n";
+import { isMsg, type Msg } from "gt-i18n";
+import * as Schema from "effect/Schema";
+
+import { resolveMessage } from "../i18n/resolveMessage.ts";
+import { safeResolver } from "../i18n/safeResolver.ts";
 
 /** gt-i18n 1.x (gt-react / gt-react-native) and 2.x resolvers. */
 export type MessageResolver = {
   // Method syntax keeps parameter checking bivariant across gt-i18n major versions.
   bivarianceHack(message: any): any;
 }["bivarianceHack"];
-import * as Schema from "effect/Schema";
 
 /** What `msg()` returns: plain text, or an object that carries the text's values or context. */
 export type Marked = string | Msg;
@@ -24,8 +27,22 @@ export function markedTextEnglish(text: MarkedText): string {
   return resolveMarkedText(text);
 }
 
-export function resolveMarkedText(text: MarkedText, resolve: MessageResolver = mFallback): string {
-  return text.map((sentence) => resolve(sentence)).join(" ");
+function resolveMarkedSentence(sentence: Marked, resolve: MessageResolver): string {
+  try {
+    const out = resolve(sentence);
+    if (typeof out === "string") return out;
+  } catch {
+    // gt-react cannot decode gt-i18n@2 Msg objects.
+  }
+  return resolveMessage(sentence);
+}
+
+export function resolveMarkedText(
+  text: MarkedText,
+  resolve: MessageResolver = safeResolver(),
+): string {
+  const bridged = safeResolver(resolve);
+  return text.map((sentence) => resolveMarkedSentence(sentence, bridged)).join(" ");
 }
 
 /** `detail` in English plus the marked text, for errors whose `message` reads `detail`. */
@@ -56,7 +73,7 @@ export function errorI18nMessage(error: unknown): MarkedText | undefined {
  */
 export function errorDisplayMessage(
   error: unknown,
-  resolve: MessageResolver = mFallback,
+  resolve: MessageResolver = safeResolver(),
 ): string | null {
   const text = errorI18nMessage(error);
   if (text !== undefined) return resolveMarkedText(text, resolve);
@@ -72,7 +89,7 @@ export function errorDisplayMessage(
  */
 export function thrownErrorMessage(
   error: unknown,
-  resolve: MessageResolver = mFallback,
+  resolve: MessageResolver = safeResolver(),
 ): string | null {
   if (!(error instanceof Error)) return null;
   const text = errorI18nMessage(error);

@@ -63,6 +63,12 @@ export const COMPACT_SLASH_COMMAND = {
   description: "Summarize the conversation and reduce context usage",
 } satisfies ServerProviderSlashCommand;
 
+export const REVIEW_SLASH_COMMAND = {
+  name: "review",
+  description: "Review uncommitted changes, a base branch, a commit, or custom instructions",
+  input: { hint: "base <branch>, commit <sha>, custom <text>, or leave empty" },
+} satisfies ServerProviderSlashCommand;
+
 export interface CommandResult {
   readonly stdout: string;
   readonly stderr: string;

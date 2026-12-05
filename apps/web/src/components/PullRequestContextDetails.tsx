@@ -1,6 +1,7 @@
 import type { PullRequestContextMetadata } from "@drgloo/contracts";
 import { sourceControlClients } from "@drgloo/client-runtime/source-control-clients";
-import { useGT, useMessages } from "gt-react";
+import { useGT } from "gt-react";
+import { useMessages } from "~/i18n/messages";
 import { ArrowRightIcon } from "lucide-react";
 
 import { cn } from "~/lib/utils";

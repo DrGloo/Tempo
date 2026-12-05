@@ -11,7 +11,8 @@ import {
   type UsageSummaryInput,
 } from "@drgloo/contracts";
 import { CircleAlertIcon, ChevronDownIcon, InfoIcon, SlidersHorizontalIcon } from "lucide-react";
-import { T, useGT, useLocale, useMessages, Var } from "gt-react";
+import { T, useGT, useLocale, Var } from "gt-react";
+import { useMessages } from "~/i18n/messages";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { settlePromise } from "@drgloo/client-runtime/state/runtime";
 import * as AsyncResult from "effect/reactivity/AsyncResult";

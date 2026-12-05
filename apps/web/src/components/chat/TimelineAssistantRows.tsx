@@ -2,7 +2,8 @@ import { shouldPreserveAssistantLineBreaks } from "@drgloo/shared/assistantInsig
 import { MessageId, type TurnItemId } from "@drgloo/contracts";
 import { canForkProjectedAssistantItem } from "@drgloo/client-runtime/state/thread-workflows";
 import { agentWorkingDirectories } from "@drgloo/client-runtime/workspace-basename-lookup";
-import { T, useGT, useMessages } from "gt-react";
+import { T, useGT } from "gt-react";
+import { useMessages } from "~/i18n/messages";
 import { use, useState } from "react";
 import { type ChatMessage } from "../../types";
 import ChatMarkdown from "../ChatMarkdown";

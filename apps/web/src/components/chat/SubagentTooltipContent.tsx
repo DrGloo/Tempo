@@ -15,7 +15,8 @@ import {
 import { readSelectedEffortValue } from "@drgloo/client-runtime/state/thread-execution";
 import { resolveSelectableModel } from "@drgloo/shared/model";
 import { getTraitsSpeedDisplay, TraitsSpeedIcon } from "./TraitsSpeed";
-import { useGT, useMessages } from "gt-react";
+import { useGT } from "gt-react";
+import { useMessages } from "~/i18n/messages";
 import type { ReactNode } from "react";
 import {
   BotIcon,

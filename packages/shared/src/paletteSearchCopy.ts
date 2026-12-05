@@ -1,5 +1,6 @@
-import { mFallback, msg, type Msg } from "gt-i18n";
+import { msg, type Msg } from "gt-i18n";
 import type { MessageResolver } from "./messageResolver.ts";
+import { bridgeResolver } from "./resolveMarked.ts";
 
 import type { SearchMatchHintField } from "./paletteSearch.ts";
 
@@ -14,7 +15,8 @@ const MATCH_HINT_LABELS: Readonly<Record<SearchMatchHintField, string | Msg>> = 
 /** @public */
 export function searchMatchHintLabel(
   field: SearchMatchHintField,
-  resolve: MessageResolver = mFallback,
+  resolve: MessageResolver = bridgeResolver(),
 ): string {
+  resolve = bridgeResolver(resolve);
   return resolve(MATCH_HINT_LABELS[field]);
 }

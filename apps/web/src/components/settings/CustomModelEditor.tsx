@@ -1,5 +1,6 @@
 import { PlusIcon, XIcon } from "lucide-react";
-import { T, useGT, useMessages } from "gt-react";
+import { T, useGT } from "gt-react";
+import { useMessages } from "../../i18n/messages";
 import { useState, type SetStateAction } from "react";
 import type { ProviderDriverKind, ServerProviderModel } from "@drgloo/contracts";
 import type { CustomModelDefinition } from "@drgloo/shared/model";

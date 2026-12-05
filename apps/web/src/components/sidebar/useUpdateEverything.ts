@@ -1,4 +1,5 @@
-import { msg, useMessages } from "gt-react";
+import { msg } from "gt-react";
+import { useMessages } from "~/i18n/messages";
 import { useAtomValue } from "@effect/atom-react";
 import { connectionErrorText } from "@drgloo/client-runtime/connection";
 import { PROVIDER_DISPLAY_NAMES } from "@drgloo/contracts";

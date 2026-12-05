@@ -3,9 +3,9 @@ import { thrownErrorMessage } from "@drgloo/client-runtime/errors";
 import { formatAttachmentSize } from "@drgloo/client-runtime/state/attachments";
 import type { OfficePreviewKind } from "@drgloo/shared/filePreview";
 import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
-import { msg, T, useGT, useMessages } from "gt-react";
+import { msg, T, useGT } from "gt-react";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { m } from "~/i18n/messages";
+import { m, useMessages } from "~/i18n/messages";
 
 import VirtualTablePreview from "./VirtualTablePreview";
 

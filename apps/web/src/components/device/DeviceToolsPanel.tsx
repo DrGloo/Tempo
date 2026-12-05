@@ -2,7 +2,8 @@ import type { DeviceHubAccess } from "@drgloo/client-runtime/state/deviceHubAcce
 import type { DevicePermission, DeviceSummary, DeviceTextSize } from "@drgloo/contracts";
 import { ChevronDown, X } from "lucide-react";
 import { useAtomValue } from "@effect/atom-react";
-import { msg, T, useGT, useMessages } from "gt-react";
+import { msg, T, useGT } from "gt-react";
+import { useMessages } from "~/i18n/messages";
 import { useState } from "react";
 
 import { Button } from "~/components/ui/button";

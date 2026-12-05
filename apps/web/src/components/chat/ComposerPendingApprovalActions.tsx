@@ -3,7 +3,8 @@ import {
   type ProviderApprovalOption,
   type RuntimeRequestId,
 } from "@drgloo/contracts";
-import { msg, useGT, useMessages } from "gt-react";
+import { msg, useGT } from "gt-react";
+import { useMessages } from "../../i18n/messages";
 import { memo } from "react";
 import { EllipsisIcon, TriangleAlertIcon } from "lucide-react";
 import { Button, InlineButton } from "../ui/button";

@@ -1,6 +1,7 @@
 import { mediaFileReference, mediaUrlReference } from "@drgloo/client-runtime/media-reference";
 import type { AssetResource, EnvironmentId, SOURCE_CONTROL_MEDIA_ASSET } from "@drgloo/contracts";
-import { msg, useGT, useMessages } from "gt-react";
+import { msg, useGT } from "gt-react";
+import { useMessages } from "../../i18n/messages";
 import { TriangleAlertIcon } from "lucide-react";
 import {
   createContext,

@@ -1,6 +1,5 @@
-import { useMessages } from "gt-react";
-
 import { WizardSteps } from "../ui/wizard";
+import { useMessages } from "../../i18n/messages";
 import {
   ADD_PROVIDER_WIZARD_STEPS,
   resolveWizardNavigation,
