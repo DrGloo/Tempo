@@ -1,5 +1,5 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://tempo.codes/sitemap.xml
-Sitemap: https://tempo.codes/docs/sitemap.xml
+Sitemap: https://tempo.example/sitemap.xml
+Sitemap: https://tempo.example/docs/sitemap.xml

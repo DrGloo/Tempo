@@ -320,8 +320,8 @@ describe("buildProjectGroups", () => {
       repositoryIdentity: {
         ...repositoryIdentity,
         origin: {
-          canonicalKey: "github.com/julius/tempo-fork",
-          displayName: "julius/tempo-fork",
+          canonicalKey: "github.com/alex/tempo-fork",
+          displayName: "alex/tempo-fork",
         },
       },
     });
@@ -333,10 +333,10 @@ describe("buildProjectGroups", () => {
     const groups = buildProjectGroups({ projects, settings: settings("repository") });
     expect(groups.map((group) => group.key)).toEqual([
       "github.com/drgloo/tempo",
-      "github.com/julius/tempo-fork",
+      "github.com/alex/tempo-fork",
     ]);
     expect(groups[1]?.members.map((member) => member.project.id)).toEqual(["fork", "fork-2"]);
-    expect(groups[1]?.label).toBe("julius/tempo-fork");
+    expect(groups[1]?.label).toBe("alex/tempo-fork");
   });
 
   // regression: #15049 a rename to the repository name snapped back to the display path

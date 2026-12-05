@@ -83,9 +83,30 @@ function MenuPopup({
   );
 }
 
+// A submenu opened from the keyboard highlights its first item after mounting, which would take
+// the focus autoFocus just gave the field.
+const focusSearchInputAfterPopupFocus = (input: HTMLInputElement | null) => {
+  if (input === null) return;
+  let frames = 0;
+  let frame = 0;
+  const refocus = () => {
+    if (document.activeElement !== input) input.focus({ preventScroll: true });
+    if (++frames < 10) frame = requestAnimationFrame(refocus);
+  };
+  // A key press means the user is driving focus now.
+  const stop = () => cancelAnimationFrame(frame);
+  document.addEventListener("keydown", stop, { capture: true, once: true });
+  frame = requestAnimationFrame(refocus);
+  return () => {
+    stop();
+    document.removeEventListener("keydown", stop, { capture: true });
+  };
+};
+
 /** A menu's filter field, drawn like `ComboboxSearchInput` so every searchable popup matches. */
 function MenuSearchInput({
   busy = false,
+  autoFocus = false,
   onKeyDown,
   ...props
 }: Omit<InputProps, "className" | "size" | "unstyled" | "nativeInput"> & { busy?: boolean }) {
@@ -107,6 +128,8 @@ function MenuSearchInput({
         )}
         <Input
           {...props}
+          autoFocus={autoFocus}
+          ref={autoFocus ? focusSearchInputAfterPopupFocus : undefined}
           className="rounded-none bg-transparent text-sm [&_input]:h-6.5 [&_input]:ps-5 [&_input]:font-sans [&_input]:leading-6.5"
           size="sm"
           unstyled

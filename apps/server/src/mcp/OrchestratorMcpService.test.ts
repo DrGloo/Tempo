@@ -5442,7 +5442,7 @@ describe("OrchestratorMcpService provider resolution", () => {
   it.effect("a task may pick the agent's own mode only from a full-access parent", () =>
     Effect.gen(function* () {
       const agentId = ProviderInstanceId.make("acp-agent");
-      const mode = [{ id: "_t3/session-mode", value: "yolo" }] as const;
+      const mode = [{ id: "_tempo/session-mode", value: "yolo" }] as const;
       const delegateFrom = (
         runtimeMode: "approval-required" | "full-access",
         held: ReadonlyArray<{ readonly id: string; readonly value: unknown }> | undefined,
@@ -5501,7 +5501,7 @@ describe("OrchestratorMcpService provider resolution", () => {
                   capabilities: {
                     optionDescriptors: [
                       {
-                        id: "_t3/session-mode",
+                        id: "_tempo/session-mode",
                         label: "Mode",
                         type: "select",
                         role: "mode",
@@ -5629,7 +5629,7 @@ describe("OrchestratorMcpService provider resolution", () => {
                       ],
                     },
                     {
-                      id: "_t3/session-mode",
+                      id: "_tempo/session-mode",
                       label: "Mode",
                       type: "select",
                       role: "mode",
@@ -5715,7 +5715,7 @@ describe("OrchestratorMcpService provider resolution", () => {
         assert.include(JSON.stringify(unswitched), "model_unavailable");
         const escalated = yield* delegate("escalated", [
           { id: "provider", value: "cline-pass" },
-          { id: "_t3/session-mode", value: "yolo" },
+          { id: "_tempo/session-mode", value: "yolo" },
         ]);
         assert.include(JSON.stringify(escalated), "runtime_mode_escalation_denied");
         assert.lengthOf(commands, 0);

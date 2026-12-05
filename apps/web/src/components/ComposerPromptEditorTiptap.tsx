@@ -1646,6 +1646,10 @@ function ComposerPromptEditorTiptapInner(
             view.dispatch(markTr);
             return true;
           }
+          // Without rich text there is no emphasis to apply, so the key replaces the selection.
+          if ((text === "*" || text === "_") && view.state.schema.marks.italic === undefined) {
+            return false;
+          }
           const tr = view.state.tr.insertText(closer, to).insertText(text, from);
           tr.setSelection(TextSelection.create(tr.doc, from + text.length, to + text.length));
           view.dispatch(tr);

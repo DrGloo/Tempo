@@ -1,3 +1,4 @@
+// @effect-diagnostics nodeBuiltinImport:off - Vite config runs in Node and needs fs/path/url/zlib.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeZlib from "node:zlib";

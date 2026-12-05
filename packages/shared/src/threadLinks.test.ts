@@ -177,18 +177,21 @@ describe("thread links", () => {
   });
 
   it.each(["Release", "Release [draft]"])("keeps titled links with label %j", (label) => {
-    for (const href of ["tempo-thread://v2/there/t1", "https://app.tempo.codes/threads/there/t1"]) {
+    for (const href of [
+      "tempo-thread://v2/there/t1",
+      "https://app.tempo.example/threads/there/t1",
+    ]) {
       const markdown = `[${label}](${href} "Title")`;
       expect(replaceThreadLinks(markdown, () => "linked")).toBe(markdown);
     }
   });
 
   it.each([
-    String.raw`[Example](https://app.tempo.codes/threads/there/t1 "say \"hi\"")`,
-    String.raw`[https://app.tempo.codes/threads/there/t1](https://example.com 'a \'b')`,
-    "[https://app.tempo.codes/threads/there/t1](tempo-thread://v2/there/t2 (My Title))",
-    "[https://app.tempo.codes/threads/there/t1](tempo-thread://v2/there/t2 (first\nsecond))",
-    '[Example](https://app.tempo.codes/threads/there/t1 "first\r\nsecond")',
+    String.raw`[Example](https://app.tempo.example/threads/there/t1 "say \"hi\"")`,
+    String.raw`[https://app.tempo.example/threads/there/t1](https://example.com 'a \'b')`,
+    "[https://app.tempo.example/threads/there/t1](tempo-thread://v2/there/t2 (My Title))",
+    "[https://app.tempo.example/threads/there/t1](tempo-thread://v2/there/t2 (first\nsecond))",
+    '[Example](https://app.tempo.example/threads/there/t1 "first\r\nsecond")',
   ])("keeps titled Markdown intact: %s", (markdown) => {
     expect(replaceThreadLinks(markdown, () => "[There](tempo-thread://v2/there/t1)")).toBe(
       markdown,
@@ -201,7 +204,7 @@ describe("thread links", () => {
     ["'", "'"],
   ])("replaces bare thread URLs after a blank line in a %s...%s title", (open, close) => {
     for (const blankLine of ["\r\r", "\n\n", "\n \t\n", "\r\n\r\n"]) {
-      const markdown = `[x](https://example.com ${open}a${blankLine}https://app.tempo.codes/threads/there/t1${close})`;
+      const markdown = `[x](https://example.com ${open}a${blankLine}https://app.tempo.example/threads/there/t1${close})`;
       expect(replaceThreadLinks(markdown, () => "[There](tempo-thread://v2/there/t1)")).toBe(
         `[x](https://example.com ${open}a${blankLine}[There](tempo-thread://v2/there/t1)${close})`,
       );
@@ -209,22 +212,22 @@ describe("thread links", () => {
   });
 
   it.each(["", "!"])("rewrites a plain multiline label (%j)", (prefix) => {
-    const markdown = `${prefix}[Release\nnotes](https://app.tempo.codes/threads/there/t1)`;
+    const markdown = `${prefix}[Release\nnotes](https://app.tempo.example/threads/there/t1)`;
     expect(replaceThreadLinks(markdown, (_link, label) => `{${label}}`)).toBe(
       `${prefix}{Release\nnotes}`,
     );
   });
 
   it.each([
-    ["Release [draft]", String.raw`https://app.tempo.codes/threads/there/task\.foo`, "task.foo"],
-    ["Release [draft]", "https://app.tempo.codes/threads/there/task&#46;foo", "task.foo"],
-    ['Release <i title="][">', "https://app.tempo.codes/threads/there/t1", "t1"],
-    ["Release [draft]\nnotes", "https://app.tempo.codes/threads/there/t1", "t1"],
-    ["Release [draft]", " https://app.tempo.codes/threads/there/t1 ", "t1"],
-    ["Release `[` notes", "https://app.tempo.codes/threads/there/t1", "t1"],
+    ["Release [draft]", String.raw`https://app.tempo.example/threads/there/task\.foo`, "task.foo"],
+    ["Release [draft]", "https://app.tempo.example/threads/there/task&#46;foo", "task.foo"],
+    ['Release <i title="][">', "https://app.tempo.example/threads/there/t1", "t1"],
+    ["Release [draft]\nnotes", "https://app.tempo.example/threads/there/t1", "t1"],
+    ["Release [draft]", " https://app.tempo.example/threads/there/t1 ", "t1"],
+    ["Release `[` notes", "https://app.tempo.example/threads/there/t1", "t1"],
     [String.raw`Release [[draft]] \[notes\]`, "<tempo-thread://v2/there/t1>", "t1"],
     ["Release [draft]", "tempo-thread://v2/there/task(a)", "task(a)"],
-    ["Release [draft]", "<https://app.tempo.codes/threads/there/t1>", "t1"],
+    ["Release [draft]", "<https://app.tempo.example/threads/there/t1>", "t1"],
   ])("rewrites the whole link with nested label %s and destination %s", (label, href, threadId) => {
     expect(
       replaceThreadLinks(`See [${label}](${href}).`, (link, text) => `{${link.threadId}: ${text}}`),
@@ -232,18 +235,18 @@ describe("thread links", () => {
   });
 
   it.each(["", "!"])("keeps a thread URL inside an ordinary destination (%j)", (prefix) => {
-    const markdown = `${prefix}[Read [draft] https://app.tempo.codes/threads/there/t1](https://example.com)`;
+    const markdown = `${prefix}[Read [draft] https://app.tempo.example/threads/there/t1](https://example.com)`;
     expect(replaceThreadLinks(markdown, () => "linked")).toBe(markdown);
   });
 
   it("rewrites a thread destination on a nested-bracket image like a flat image", () => {
-    const markdown = "![Release [draft]](https://app.tempo.codes/threads/there/t1)";
+    const markdown = "![Release [draft]](https://app.tempo.example/threads/there/t1)";
     expect(replaceThreadLinks(markdown, (_link, label) => `{${label}}`)).toBe("!{Release [draft]}");
   });
 
   it("rewrites a nested label when Markdown nesting exceeds GFM's stack", () => {
     const quotes = ">".repeat(6000);
-    const markdown = `${quotes} [Release [draft]](https://app.tempo.codes/threads/there/t1)`;
+    const markdown = `${quotes} [Release [draft]](https://app.tempo.example/threads/there/t1)`;
     expect(replaceThreadLinks(markdown, () => "linked")).toBe(`${quotes} linked`);
   });
 
@@ -385,7 +388,7 @@ describe("thread links", () => {
     ["quote after indented code", "    ```md\n>     ```\n>     <tempo-thread://v1/abc>", "> "],
     ["4 spaces after closer", "    ```md\n    a\n    ```\n    <tempo-thread://v1/abc>", ""],
     ["4 spaces with U+2028", "    ```\u2028<tempo-thread://v1/t1>```", ""],
-    ["hosted link", "    ```\n    https://app.tempo.codes/threads/env/thr\n    ```", ""],
+    ["hosted link", "    ```\n    https://app.tempo.example/threads/env/thr\n    ```", ""],
   ])(
     "keeps links inside fence-looking indented code blocks literal (%s)",
     (_name, block, prose) => {
@@ -552,7 +555,7 @@ describe("thread links", () => {
     ["quote after indented code", "    ```md\n>     ```\n>     <tempo-thread://v1/abc>", "> "],
     ["4 spaces after closer", "    ```md\n    a\n    ```\n    <tempo-thread://v1/abc>", ""],
     ["4 spaces with U+2028", "    ```\u2028<tempo-thread://v1/t1>```", ""],
-    ["hosted link", "    ```\n    https://app.tempo.codes/threads/env/thr\n    ```", ""],
+    ["hosted link", "    ```\n    https://app.tempo.example/threads/env/thr\n    ```", ""],
   ])(
     "keeps links inside fence-looking indented code blocks literal (%s)",
     (_name, block, prose) => {
@@ -663,10 +666,10 @@ describe("thread links", () => {
       ["- ```bash", "  echo hi", "  ```", "", after],
       ["- ```text", `  ${hidden}`, "", after],
       ["- item", "", "  ```text", `  ${hidden}`, "", after],
-      ["[^note]: - ```text", "      https://app.tempo.codes/threads/local/in-code", "", after],
+      ["[^note]: - ```text", "      https://app.tempo.example/threads/local/in-code", "", after],
       [
         "[^outer]: [^inner]: - ```text",
-        "          https://app.tempo.codes/threads/local/in-code",
+        "          https://app.tempo.example/threads/local/in-code",
         "",
         after,
       ],
@@ -884,11 +887,11 @@ describe("hosted thread links", () => {
     expect(threadLinkRefs("Open https://app.tempo.example/threads/there/t%3A1", local)).toEqual([
       ref("there", "t:1"),
     ]);
-    expect(threadLinkRefs("https://app.tempo.codes/threads/local/task.foo", local)).toEqual([
+    expect(threadLinkRefs("https://app.tempo.example/threads/local/task.foo", local)).toEqual([
       ref("local", "task.foo"),
     ]);
     expect(
-      threadLinkRefs("https://app.tempo.codes/threads/local/task.foo?prompt=go", local),
+      threadLinkRefs("https://app.tempo.example/threads/local/task.foo?prompt=go", local),
     ).toEqual([]);
   });
 
@@ -919,7 +922,7 @@ describe("hosted thread links", () => {
   });
 
   it("keeps Markdown reference link definitions intact when relabeling", () => {
-    const hosted = "https://app.tempo.codes/threads/local/demo";
+    const hosted = "https://app.tempo.example/threads/local/demo";
     for (const markdown of [
       `[Review][thread]\n\n[thread]: ${hosted}`,
       `[Review][thread]\n\n[thread]:${hosted}`,

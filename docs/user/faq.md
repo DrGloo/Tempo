@@ -30,7 +30,7 @@ Yes. Add another provider instance in **Settings → Providers** and give it its
 
 ## Can I fork or redistribute Tempo?
 
-Yes, for the source code. The [MIT License](https://github.com/drgloo/tempo/blob/main/LICENSE) covers source code only—not Tempo's trademarks, name, wordmark, logos, or icons. Any public fork or build must use its own branding and clearly state that it is unofficial and not affiliated with Tempo Tools, Inc. See [TRADEMARK.md](https://github.com/drgloo/tempo/blob/main/TRADEMARK.md).
+Yes. The [MIT License](https://github.com/DrGloo/Tempo/blob/main/LICENSE) lets you use, change, and redistribute the source code as long as you keep its copyright and license notices.
 
 ## Can I add several accounts for one provider?
 

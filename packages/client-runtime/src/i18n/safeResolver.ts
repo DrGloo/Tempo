@@ -7,13 +7,11 @@ import { resolveMessage } from "./resolveMessage.ts";
  * `resolveMessage` so timeline/tool copy never crashes the UI.
  */
 export function safeResolver(resolve: MessageResolver = resolveMessage): MessageResolver {
-  return ((message, values) => {
+  const resolveCaller = resolve as (message: unknown, values?: unknown) => unknown;
+  return ((message: unknown, values?: unknown) => {
     if (typeof message === "string") {
       try {
-        const out =
-          values === undefined
-            ? resolve(message as never)
-            : resolve(message as never, values as never);
+        const out = values === undefined ? resolveCaller(message) : resolveCaller(message, values);
         if (typeof out === "string") return out;
       } catch {
         // fall through to English/@2 path

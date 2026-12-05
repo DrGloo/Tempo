@@ -247,7 +247,7 @@ export const serveFakeGitHub = Effect.fn("serverMetrics.serveFakeGitHub")(functi
             committedDate: at(500 - index),
             parents: { totalCount: 1 },
             authors: {
-              nodes: [{ name: "Bench", email: "bench@tempo.codes", user: { login: OWNER } }],
+              nodes: [{ name: "Bench", email: "bench@tempo.example", user: { login: OWNER } }],
             },
           },
         })),

@@ -200,15 +200,16 @@ it.effect("runs background Git in its own lane so user commands never queue behi
     }).pipe(Effect.forkChild);
 
     yield* TestClock.adjust("2 seconds");
-    const started = yield* Queue.takeAll(starts);
-    assert.deepStrictEqual([...started].toSorted(), [
+    const expected = [
       "background",
       "background",
       "foreground",
       "foreground",
       "foreground",
       "foreground",
-    ]);
+    ] as const;
+    const started = yield* Effect.forEach(expected, () => Queue.take(starts));
+    assert.deepStrictEqual([...started].toSorted(), [...expected].toSorted());
     yield* Deferred.succeed(gate, undefined);
     assert.equal((yield* Fiber.join(background)).length, 12);
     assert.equal((yield* Fiber.join(foreground)).length, 4);
@@ -7730,12 +7731,12 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
         const cwd = yield* makeTmpDir();
         const { initialBranch } = yield* initRepoWithCommit(cwd);
         const driver = yield* GitVcsDriver.GitVcsDriver;
-        yield* driver.createRef({ cwd, refName: "Julius/ABC-123" });
+        yield* driver.createRef({ cwd, refName: "Alex/ABC-123" });
         const failed = yield* driver
           .renameBranch({
             cwd,
             oldBranch: initialBranch,
-            newBranch: "Julius/ABC-123",
+            newBranch: "Alex/ABC-123",
             exactName: true,
           })
           .pipe(Effect.exit);
@@ -7744,10 +7745,10 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
         const renamed = yield* driver.renameBranch({
           cwd,
           oldBranch: initialBranch,
-          newBranch: "Julius/ABC-124.v2",
+          newBranch: "Alex/ABC-124.v2",
           exactName: true,
         });
-        assert.equal(renamed.branch, "Julius/ABC-124.v2");
+        assert.equal(renamed.branch, "Alex/ABC-124.v2");
       }),
     );
 

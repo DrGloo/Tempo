@@ -2,7 +2,7 @@
 
 The `tempo` command runs and manages Tempo servers, background services, remote access, threads, workflows, and diagnostics. Run `tempo --help` or `tempo <command> --help` for full flags.
 
-See [Install Tempo](./install.md#command-line) for installation (`curl -fsSL https://tempo.codes/install.sh | sh`, `irm https://tempo.codes/install.ps1 | iex`, or `npx tempo@latest`).
+See [Install Tempo](./install.md#command-line) for installation.
 
 ## Running and connecting
 

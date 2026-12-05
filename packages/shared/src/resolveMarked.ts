@@ -7,9 +7,9 @@ import type { MessageResolver } from "./messageResolver.ts";
  * `useMessages` / `m` (those only accept encoded strings from gt-i18n@1).
  */
 function resolveMarked(resolve: MessageResolver, message: unknown, values?: unknown): string {
+  const resolveMessage = resolve as (message: unknown, values?: unknown) => unknown;
   try {
-    const out =
-      values === undefined ? resolve(message as never) : resolve(message as never, values as never);
+    const out = values === undefined ? resolveMessage(message) : resolveMessage(message, values);
     if (typeof out === "string") return out;
   } catch {
     // gt-react cannot decode @2 Msg objects.
@@ -23,5 +23,6 @@ function resolveMarked(resolve: MessageResolver, message: unknown, values?: unkn
 
 /** Wrap a caller-supplied resolver so shared `@2 msg()` copy never crashes the UI. */
 export function bridgeResolver(resolve: MessageResolver = mFallback): MessageResolver {
-  return ((message, values) => resolveMarked(resolve, message, values)) as MessageResolver;
+  return ((message: unknown, values?: unknown) =>
+    resolveMarked(resolve, message, values)) as MessageResolver;
 }

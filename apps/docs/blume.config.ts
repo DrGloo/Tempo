@@ -33,17 +33,17 @@ export default defineConfig({
   title: "Tempo Docs",
   description:
     "How to install, use, and run Tempo, the open-source control plane for coding agents.",
-  logo: { image: "/logo.svg", text: "Code", href: "https://tempo.codes" },
+  logo: { image: "/logo.svg", text: "Tempo", href: "https://tempo.example" },
   github: { owner: "drgloo", repo: "tempo", dir: "apps/docs" },
   theme: { mode: "dark", toggle: false },
   content: { root: DOCS_ROOT },
   navigation: {
     sidebar: sidebarFromReadme(),
-    actions: [{ href: "https://tempo.codes/download", label: "Download" }],
+    actions: [{ href: "https://tempo.example/download", label: "Download" }],
   },
   feedback: false,
   // apps/marketing serves the site-wide robots.txt.
   seo: { robots: false },
-  // Served from apps/marketing's output at tempo.codes/docs.
-  deployment: { site: "https://tempo.codes", base: "/docs" },
+  // Served from apps/marketing's output at tempo.example/docs.
+  deployment: { site: "https://tempo.example", base: "/docs" },
 });
