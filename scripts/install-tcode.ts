@@ -10,7 +10,21 @@ import * as Config from "effect/Config";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
+
+const MARKER = "# Written by Tempo's `vp run code:install`";
+
+class LauncherExistsError extends Schema.TaggedError<LauncherExistsError>()("LauncherExistsError", {
+  path: Schema.String,
+}) {
+  override get message(): string {
+    return `${this.path} already exists and was not written by this installer. Move it away and retry.`;
+  }
+}
+
+const shellQuote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`;
 
 const program = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
@@ -22,12 +36,21 @@ const program = Effect.gen(function* () {
   const launcherPath = path.join(binDirectory, "tcode");
 
   const launcher = `#!/bin/sh
-# Written by Tempo's \`vp run code:install\`: runs \`tempo code\` from this checkout.
-exec node '${serverEntry}' code "$@"
+${MARKER}: runs \`tempo code\` from this checkout.
+exec node ${shellQuote(serverEntry)} code "$@"
 `;
 
   yield* fs.makeDirectory(binDirectory, { recursive: true });
-  yield* fs.writeFileString(launcherPath, launcher, { mode: 0o755 });
+  // Writing through a symlink would overwrite whatever it points at.
+  const isLink = Option.isSome(yield* fs.readLink(launcherPath).pipe(Effect.option));
+  const isForeign =
+    !isLink &&
+    (yield* fs.exists(launcherPath)) &&
+    !(yield* fs.readFileString(launcherPath)).includes(MARKER);
+  if (isLink || isForeign) return yield* new LauncherExistsError({ path: launcherPath });
+  yield* fs.writeFileString(launcherPath, launcher);
+  // A write mode only applies to new files.
+  yield* fs.chmod(launcherPath, 0o755);
 
   const pathEnv = yield* Config.String("PATH").pipe(Config.withDefault(""));
   const platform = yield* HostProcess.Platform;

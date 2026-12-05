@@ -21,8 +21,6 @@ export interface TuiTheme {
   readonly success: Rgb;
   readonly warning: Rgb;
   readonly error: Rgb;
-  readonly diffAdd: Rgb;
-  readonly diffDel: Rgb;
 }
 
 export type TuiThemeId = "opencode" | "tokyonight" | "catppuccin" | "gruvbox" | "nord" | "light";
@@ -54,8 +52,6 @@ export const TUI_THEMES: Record<TuiThemeId, TuiTheme> = {
     success: hex("#7fd88f"),
     warning: hex("#e5c07b"),
     error: hex("#e06c75"),
-    diffAdd: hex("#7fd88f"),
-    diffDel: hex("#e06c75"),
   },
   tokyonight: {
     id: "tokyonight",
@@ -74,8 +70,6 @@ export const TUI_THEMES: Record<TuiThemeId, TuiTheme> = {
     success: hex("#9ece6a"),
     warning: hex("#e0af68"),
     error: hex("#f7768e"),
-    diffAdd: hex("#9ece6a"),
-    diffDel: hex("#f7768e"),
   },
   catppuccin: {
     id: "catppuccin",
@@ -94,8 +88,6 @@ export const TUI_THEMES: Record<TuiThemeId, TuiTheme> = {
     success: hex("#a6e3a1"),
     warning: hex("#f9e2af"),
     error: hex("#f38ba8"),
-    diffAdd: hex("#a6e3a1"),
-    diffDel: hex("#f38ba8"),
   },
   gruvbox: {
     id: "gruvbox",
@@ -114,8 +106,6 @@ export const TUI_THEMES: Record<TuiThemeId, TuiTheme> = {
     success: hex("#b8bb26"),
     warning: hex("#fabd2f"),
     error: hex("#fb4934"),
-    diffAdd: hex("#b8bb26"),
-    diffDel: hex("#fb4934"),
   },
   nord: {
     id: "nord",
@@ -134,8 +124,6 @@ export const TUI_THEMES: Record<TuiThemeId, TuiTheme> = {
     success: hex("#a3be8c"),
     warning: hex("#ebcb8b"),
     error: hex("#bf616a"),
-    diffAdd: hex("#a3be8c"),
-    diffDel: hex("#bf616a"),
   },
   light: {
     id: "light",
@@ -154,8 +142,6 @@ export const TUI_THEMES: Record<TuiThemeId, TuiTheme> = {
     success: hex("#1a7f37"),
     warning: hex("#9a6700"),
     error: hex("#cf222e"),
-    diffAdd: hex("#1a7f37"),
-    diffDel: hex("#cf222e"),
   },
 };
 
@@ -191,5 +177,7 @@ export const styleText = (
   if (opts.italic) prefix += ITALIC;
   if (opts.fg) prefix += fgRgb(opts.fg);
   if (opts.bg) prefix += bgRgb(opts.bg);
-  return prefix.length > 0 ? `${prefix}${text}${RESET}` : text;
+  if (prefix.length === 0) return text;
+  // Inner resets would otherwise drop this outer style for the rest of the string.
+  return `${prefix}${text.replaceAll(RESET, `${RESET}${prefix}`)}${RESET}`;
 };

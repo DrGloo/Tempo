@@ -1,4 +1,14 @@
-import { clipAnsi, fitWidth, visibleLength, wrapPlainText, type ScreenFrame } from "./screen.ts";
+import { computePickerWindow } from "../codePicker.ts";
+import {
+  clipAnsi,
+  fitWidth,
+  sanitizeSingleLine,
+  sanitizeTerminalText,
+  scrollToCursor,
+  visibleLength,
+  wrapPlainText,
+  type ScreenFrame,
+} from "./screen.ts";
 import { bgRgb, RESET, styleText, type TuiTheme } from "./themes.ts";
 
 export interface TuiTranscriptEntry {
@@ -123,32 +133,31 @@ export function filterModalItems<T>(
   const lower = query.trim().toLowerCase();
   if (lower.length === 0) return items;
   return items.filter((item) => {
-    const hay =
-      `${item.label} ${item.detail ?? ""} ${item.badge ?? ""} ${item.searchText ?? ""}`.toLowerCase();
-    return hay.includes(lower);
+    const searchable = `${item.label} ${item.detail ?? ""} ${item.badge ?? ""} ${item.searchText ?? ""}`;
+    return searchable.toLowerCase().includes(lower);
   });
 }
 
 function renderInlineMarkdown(line: string, theme: TuiTheme): string {
   const segments = line.split(/(`[^`]+`)/g);
   return segments
-    .map((seg) => {
-      if (seg.startsWith("`") && seg.endsWith("`") && seg.length >= 2) {
-        return styleText(` ${seg.slice(1, -1)} `, { fg: theme.primary, bg: theme.bgElement });
+    .map((segment) => {
+      if (segment.startsWith("`") && segment.endsWith("`") && segment.length >= 2) {
+        return styleText(` ${segment.slice(1, -1)} `, { fg: theme.primary, bg: theme.bgElement });
       }
-      return seg
+      return segment
         .replaceAll(
           /\[([^\]]+)\]\(([^)]+)\)/g,
-          (_m, label: string, url: string) =>
+          (_match, label: string, url: string) =>
             `${styleText(label, { fg: theme.secondary })} ${styleText(`(${url})`, { fg: theme.textMuted })}`,
         )
-        .replaceAll(/\*\*([^*]+)\*\*/g, (_m, inner: string) =>
-          styleText(inner, { fg: theme.text, bold: true }),
+        .replaceAll(/\*\*([^*]+)\*\*/g, (_match, body: string) =>
+          styleText(body, { fg: theme.text, bold: true }),
         )
         .replaceAll(
           /(^|[^*])\*([^*\s][^*]*?)\*(?!\*)/g,
-          (_m, prefix: string, inner: string) =>
-            `${prefix}${styleText(inner, { fg: theme.text, italic: true })}`,
+          (_match, prefix: string, body: string) =>
+            `${prefix}${styleText(body, { fg: theme.text, italic: true })}`,
         );
     })
     .join("");
@@ -240,7 +249,7 @@ function buildHomeScreenLines(state: TuiRenderState, width: number, height: numb
   const { theme } = state;
   const content: Array<string> = [];
 
-  if (width >= 50) {
+  if (width >= 50 && height >= 14) {
     for (const row of TEMPO_WORDMARK) {
       content.push(styleText(row, { fg: theme.primary, bold: true }));
     }
@@ -253,7 +262,7 @@ function buildHomeScreenLines(state: TuiRenderState, width: number, height: numb
   content.push("");
 
   const pillLine = [
-    styleText(` ${state.provider}/${state.model} `, {
+    styleText(` ${sanitizeSingleLine(`${state.provider}/${state.model}`)} `, {
       fg: theme.bg,
       bg: theme.primary,
       bold: true,
@@ -261,7 +270,13 @@ function buildHomeScreenLines(state: TuiRenderState, width: number, height: numb
     "  ",
     styleText(` ${state.runtimeMode} `, { fg: theme.text, bg: theme.bgElement }),
     ...(state.branch
-      ? ["  ", styleText(` ${state.branch} `, { fg: theme.secondary, bg: theme.bgElement })]
+      ? [
+          "  ",
+          styleText(` ${sanitizeSingleLine(state.branch)} `, {
+            fg: theme.secondary,
+            bg: theme.bgElement,
+          }),
+        ]
       : []),
   ].join("");
   content.push(pillLine);
@@ -275,14 +290,13 @@ function buildHomeScreenLines(state: TuiRenderState, width: number, height: numb
     content.push(tip);
   }
 
-  const topPad = Math.max(1, Math.floor((height - content.length) / 2));
+  const topPad = Math.max(0, Math.floor((height - content.length) / 2));
   const out: Array<string> = [];
   for (let i = 0; i < topPad; i++) {
     out.push(fitWidth("", width, theme.bg));
   }
   for (const line of content) {
-    const vLen = visibleLength(line);
-    const leftPad = Math.max(0, Math.floor((width - vLen) / 2));
+    const leftPad = Math.max(0, Math.floor((width - visibleLength(line)) / 2));
     out.push(fitWidth(`${" ".repeat(leftPad)}${line}`, width, theme.bg));
   }
   while (out.length < height) {
@@ -290,6 +304,86 @@ function buildHomeScreenLines(state: TuiRenderState, width: number, height: numb
   }
   return out.slice(0, height);
 }
+
+function userEntryLines(entry: TuiTranscriptEntry, width: number, theme: TuiTheme): Array<string> {
+  const bar = styleText("┃", { fg: theme.primary, bold: true });
+  const body = wrapPlainText(sanitizeTerminalText(entry.text), width - 6).map((line) =>
+    fitWidth(` ${bar} ${styleText(line, { fg: theme.text, bold: true })}`, width, theme.bgElement),
+  );
+  const blank = fitWidth("", width, theme.bg);
+  return [blank, ...body, blank];
+}
+
+function assistantEntryLines(
+  entry: TuiTranscriptEntry,
+  width: number,
+  theme: TuiTheme,
+): Array<string> {
+  const lines: Array<string> = [];
+  if (entry.header) {
+    lines.push(
+      ` ${styleText("◆", { fg: theme.secondary })} ${styleText(sanitizeSingleLine(entry.header), { fg: theme.secondary, bold: true })}`,
+    );
+  }
+  for (const line of renderMarkdownLines(sanitizeTerminalText(entry.text), width - 4, theme)) {
+    lines.push(`   ${line}`);
+  }
+  if (entry.footer) {
+    lines.push(`   ${styleText(sanitizeSingleLine(entry.footer), { fg: theme.textMuted })}`);
+  }
+  lines.push("");
+  return lines.map((line) => fitWidth(line, width, theme.bg));
+}
+
+function planEntryLines(entry: TuiTranscriptEntry, width: number, theme: TuiTheme): Array<string> {
+  const bar = styleText("│", { fg: theme.border });
+  const body = renderMarkdownLines(sanitizeTerminalText(entry.text), width - 6, theme);
+  return [
+    `   ${styleText("☰ Proposed Plan", { fg: theme.accent, bold: true })}`,
+    ...body.map((line) => `   ${bar} ${line}`),
+    "",
+  ].map((line) => fitWidth(line, width, theme.bg));
+}
+
+function activityEntryLines(
+  entry: TuiTranscriptEntry,
+  width: number,
+  theme: TuiTheme,
+): Array<string> {
+  const color =
+    entry.status === "failed"
+      ? theme.error
+      : entry.status === "completed"
+        ? theme.success
+        : theme.textMuted;
+  return sanitizeTerminalText(entry.text)
+    .split("\n")
+    .map((line) =>
+      fitWidth(`   ${styleText(clipAnsi(line, width - 4), { fg: color })}`, width, theme.bg),
+    );
+}
+
+function noticeEntryLines(
+  entry: TuiTranscriptEntry,
+  width: number,
+  theme: TuiTheme,
+): Array<string> {
+  const isError = entry.kind === "error";
+  const style = isError ? { fg: theme.error, bold: true } : { fg: theme.warning };
+  const lines = wrapPlainText(sanitizeTerminalText(entry.text), width - 6).map((line) =>
+    fitWidth(`   ${styleText(`${isError ? "✗" : "ℹ"} ${line}`, style)}`, width, theme.bg),
+  );
+  return isError ? [...lines, fitWidth("", width, theme.bg)] : lines;
+}
+
+const ENTRY_RENDERERS = {
+  user: userEntryLines,
+  assistant: assistantEntryLines,
+  plan: planEntryLines,
+  activity: activityEntryLines,
+  error: noticeEntryLines,
+  system: noticeEntryLines,
+} satisfies Record<TuiTranscriptEntry["kind"], unknown>;
 
 function buildTranscriptLines(
   state: TuiRenderState,
@@ -301,99 +395,15 @@ function buildTranscriptLines(
     return { lines: buildHomeScreenLines(state, width, height), maxScroll: 0 };
   }
 
-  const innerWidth = Math.max(20, width - 4);
   const allLines: Array<string> = [];
-
   for (const entry of state.entries) {
-    if (entry.kind === "user") {
-      allLines.push(fitWidth("", width, theme.bg));
-      const wrapped = wrapPlainText(entry.text, innerWidth - 2);
-      for (const line of wrapped) {
-        const bar = styleText("┃", { fg: theme.primary, bold: true });
-        const content = ` ${bar} ${styleText(line, { fg: theme.text, bold: true })}`;
-        allLines.push(fitWidth(content, width, theme.bgElement));
-      }
-      allLines.push(fitWidth("", width, theme.bg));
-      continue;
-    }
-
-    if (entry.kind === "assistant") {
-      if (entry.header) {
-        allLines.push(
-          fitWidth(
-            ` ${styleText("◆", { fg: theme.secondary })} ${styleText(entry.header, { fg: theme.secondary, bold: true })}`,
-            width,
-            theme.bg,
-          ),
-        );
-      }
-      const mdLines = renderMarkdownLines(entry.text, innerWidth, theme);
-      for (const l of mdLines) {
-        allLines.push(fitWidth(`   ${l}`, width, theme.bg));
-      }
-      if (entry.footer) {
-        allLines.push(
-          fitWidth(`   ${styleText(entry.footer, { fg: theme.textMuted })}`, width, theme.bg),
-        );
-      }
-      allLines.push(fitWidth("", width, theme.bg));
-      continue;
-    }
-
-    if (entry.kind === "plan") {
-      allLines.push(
-        fitWidth(
-          `   ${styleText("☰ Proposed Plan", { fg: theme.accent, bold: true })}`,
-          width,
-          theme.bg,
-        ),
-      );
-      for (const l of renderMarkdownLines(entry.text, innerWidth - 2, theme)) {
-        allLines.push(fitWidth(`   ${styleText("│", { fg: theme.border })} ${l}`, width, theme.bg));
-      }
-      allLines.push(fitWidth("", width, theme.bg));
-      continue;
-    }
-
-    if (entry.kind === "activity") {
-      for (const rawLine of entry.text.split("\n")) {
-        const color =
-          entry.status === "failed"
-            ? theme.error
-            : entry.status === "completed"
-              ? theme.success
-              : theme.textMuted;
-        allLines.push(
-          fitWidth(
-            `   ${styleText(clipAnsi(rawLine, innerWidth), { fg: color })}`,
-            width,
-            theme.bg,
-          ),
-        );
-      }
-      continue;
-    }
-
-    if (entry.kind === "error") {
-      for (const w of wrapPlainText(entry.text, innerWidth - 2)) {
-        allLines.push(
-          fitWidth(`   ${styleText(`✗ ${w}`, { fg: theme.error, bold: true })}`, width, theme.bg),
-        );
-      }
-      allLines.push(fitWidth("", width, theme.bg));
-      continue;
-    }
-
-    // system
-    for (const w of wrapPlainText(entry.text, innerWidth - 2)) {
-      allLines.push(fitWidth(`   ${styleText(`ℹ ${w}`, { fg: theme.warning })}`, width, theme.bg));
-    }
+    for (const line of ENTRY_RENDERERS[entry.kind](entry, width, theme)) allLines.push(line);
   }
 
   if (state.running) {
     allLines.push(
       fitWidth(
-        `   ${styleText(state.spinnerFrame, { fg: theme.primary, bold: true })} ${styleText(state.statusLabel, { fg: theme.textMuted })}`,
+        `   ${styleText(state.spinnerFrame, { fg: theme.primary, bold: true })} ${styleText(sanitizeSingleLine(state.statusLabel), { fg: theme.textMuted })}`,
         width,
         theme.bg,
       ),
@@ -437,12 +447,21 @@ function buildSidebarLines(state: TuiRenderState, width: number, height: number)
   };
 
   pushRow(styleText("SESSION", { fg: theme.textMuted, bold: true }));
-  pushRow(styleText(clipAnsi(state.projectTitle, inner), { fg: theme.text, bold: true }));
+  pushRow(
+    styleText(clipAnsi(sanitizeSingleLine(state.projectTitle), inner), {
+      fg: theme.text,
+      bold: true,
+    }),
+  );
   if (state.branch) {
-    pushRow(styleText(`⎇ ${clipAnsi(state.branch, inner - 2)}`, { fg: theme.secondary }));
+    pushRow(
+      styleText(`⎇ ${clipAnsi(sanitizeSingleLine(state.branch), inner - 2)}`, {
+        fg: theme.secondary,
+      }),
+    );
   }
   pushRow(
-    styleText(`● ${clipAnsi(`${state.provider}/${state.model}`, inner - 2)}`, {
+    styleText(`● ${clipAnsi(sanitizeSingleLine(`${state.provider}/${state.model}`), inner - 2)}`, {
       fg: theme.primary,
     }),
   );
@@ -451,7 +470,7 @@ function buildSidebarLines(state: TuiRenderState, width: number, height: number)
 
   section(`AGENTS (${Math.max(1, state.agents.length)})`);
   if (state.agents.length === 0) {
-    pushRow(styleText(`▸ [0] ${state.provider}`, { fg: theme.primary }));
+    pushRow(styleText(`▸ [0] ${sanitizeSingleLine(state.provider)}`, { fg: theme.primary }));
   } else {
     for (const agent of state.agents.slice(0, 6)) {
       const dot =
@@ -460,9 +479,10 @@ function buildSidebarLines(state: TuiRenderState, width: number, height: number)
           : agent.status === "failed"
             ? styleText("✗", { fg: theme.error })
             : styleText("✓", { fg: theme.success });
+      const name = `[${agent.index}] ${sanitizeSingleLine(agent.provider)}`;
       const label = agent.active
-        ? styleText(`[${agent.index}] ${agent.provider}`, { fg: theme.primary, bold: true })
-        : styleText(`[${agent.index}] ${agent.provider}`, { fg: theme.text });
+        ? styleText(name, { fg: theme.primary, bold: true })
+        : styleText(name, { fg: theme.text });
       pushRow(`${dot} ${label}`);
     }
   }
@@ -478,7 +498,7 @@ function buildSidebarLines(state: TuiRenderState, width: number, height: number)
           ? theme.error
           : theme.success;
       pushRow(
-        `${styleText(file.code, { fg: codeColor })} ${styleText(clipAnsi(file.path, inner - 4), { fg: theme.text })}`,
+        `${styleText(sanitizeSingleLine(file.code), { fg: codeColor })} ${styleText(clipAnsi(sanitizeSingleLine(file.path), inner - 4), { fg: theme.text })}`,
       );
     }
     if (state.modifiedFiles.length > 8) {
@@ -518,7 +538,7 @@ function buildComposerLines(
   readonly cursorCol: number;
 } {
   const { theme } = state;
-  const inner = Math.max(16, width - 4);
+  const inner = Math.max(1, width - 4);
   const borderColor = state.running ? theme.warning : theme.borderActive;
   const top = fitWidth(
     styleText(`╭${"─".repeat(inner + 2)}╮`, { fg: borderColor }),
@@ -532,7 +552,7 @@ function buildComposerLines(
   );
 
   const rawLines = state.inputText.split("\n");
-  const maxVisibleInputRows = 4;
+  const maxVisibleInputRows = Math.max(1, Math.min(4, state.rows - 6));
 
   // Compute cursor (row, col) inside rawLines
   let remaining = state.inputCursor;
@@ -551,6 +571,8 @@ function buildComposerLines(
   const startLine = Math.max(0, cursorLineIdx - maxVisibleInputRows + 1);
   const visibleInputLines = rawLines.slice(startLine, startLine + maxVisibleInputRows);
   const lines: Array<string> = [top];
+  const textWidth = Math.max(1, inner - 2);
+  const cursorView = scrollToCursor(rawLines[cursorLineIdx] ?? "", cursorColInLine, textWidth);
 
   visibleInputLines.forEach((line, idx) => {
     const isEmptyPlaceholder = state.inputText.length === 0 && idx === 0;
@@ -562,7 +584,12 @@ function buildComposerLines(
             : "Ask anything… (/ for commands, Ctrl+P palette, Ctrl+O models)",
           { fg: theme.textMuted },
         )
-      : styleText(clipAnsi(line, inner - 2, ""), { fg: theme.text });
+      : styleText(
+          startLine + idx === cursorLineIdx
+            ? cursorView.text
+            : clipAnsi(sanitizeSingleLine(line), textWidth),
+          { fg: theme.text },
+        );
     const leftBorder = styleText("│", { fg: borderColor });
     const rightBorder = styleText("│", { fg: borderColor });
     const rowContent = `${leftBorder} ${fitWidth(`${prefix}${bodyText}`, inner, theme.bgPanel)} ${rightBorder}`;
@@ -572,8 +599,174 @@ function buildComposerLines(
   lines.push(bottom);
 
   const cursorRowOffset = 1 + (cursorLineIdx - startLine);
-  const cursorCol = Math.min(width - 3, 4 + cursorColInLine);
+  const cursorCol = Math.min(width - 3, 4 + cursorView.column);
   return { lines, cursorRowOffset, cursorCol };
+}
+
+type ListModal = Extract<TuiModalState, { kind: "list" }>;
+type ApprovalModal = Extract<TuiModalState, { kind: "approval" }>;
+type QuestionModal = Extract<TuiModalState, { kind: "question" }>;
+
+interface ModalBox {
+  readonly row: (content: string, bg?: TuiTheme["bg"]) => string;
+  readonly divider: string;
+  readonly inner: number;
+  /** Rows available between the top and bottom borders. */
+  readonly height: number;
+  readonly theme: TuiTheme;
+}
+
+/** Fits a list into `budget` rows, keeping the selected row visible. */
+function windowRows(
+  items: ReadonlyArray<string>,
+  selected: number,
+  budget: number,
+  box: ModalBox,
+): Array<string> {
+  if (items.length <= budget) return [...items];
+  const markers = budget >= 3;
+  const page = computePickerWindow(items.length, selected, markers ? budget - 2 : budget);
+  const marker = (text: string) => box.row(styleText(text, { fg: box.theme.textMuted }));
+  return [
+    ...(markers && page.above > 0 ? [marker(`  ▲ ${page.above} more above`)] : []),
+    ...items.slice(page.start, page.end),
+    ...(markers && page.below > 0 ? [marker(`  ▼ ${page.below} more below`)] : []),
+  ];
+}
+
+/** Wrapped text limited to `budget` rows; anything cut is counted rather than silently dropped. */
+function promptRows(
+  text: string,
+  budget: number,
+  box: ModalBox,
+  style: { readonly bold?: boolean },
+): Array<string> {
+  const wrapped = wrapPlainText(sanitizeTerminalText(text), box.inner);
+  const toRow = (line: string) => box.row(styleText(line, { fg: box.theme.text, ...style }));
+  if (wrapped.length <= budget) return wrapped.map(toRow);
+  const shown = Math.max(0, budget - 1);
+  return [
+    ...wrapped.slice(0, shown).map(toRow),
+    box.row(styleText(`… ${wrapped.length - shown} more lines`, { fg: box.theme.warning })),
+  ];
+}
+
+function choiceRow(content: string, selected: boolean, box: ModalBox): string {
+  const pointer = selected ? styleText("▸ ", { fg: box.theme.primary, bold: true }) : "  ";
+  return box.row(`${pointer}${content}`, selected ? box.theme.bgSelected : box.theme.bgPanel);
+}
+
+function listModalRows(modal: ListModal, box: ModalBox): Array<string> {
+  const { theme } = box;
+  const backHint = modal.allowBack ? " · ← back" : "";
+  const title = styleText(sanitizeSingleLine(modal.title), { fg: theme.primary, bold: true });
+  const hint = styleText(`↑/↓ · Enter${backHint} · Esc`, { fg: theme.textMuted });
+  const gap = Math.max(2, box.inner - visibleLength(title) - visibleLength(hint));
+  const filter =
+    modal.query.length > 0
+      ? styleText(scrollToCursor(modal.query, modal.query.length, box.inner - 2).text, {
+          fg: theme.text,
+        })
+      : styleText("Type to filter…", { fg: theme.textMuted });
+  const filterRow = box.row(`${styleText("⌕ ", { fg: theme.primary })}${filter}`, theme.bgElement);
+  const roomy = box.height >= 10;
+  const head = [
+    box.row(`${title}${" ".repeat(gap)}${hint}`),
+    ...(roomy && modal.subtitle
+      ? [box.row(styleText(sanitizeSingleLine(modal.subtitle), { fg: theme.textMuted }))]
+      : []),
+    ...(roomy ? [box.divider, filterRow, box.divider] : [filterRow]),
+  ];
+
+  const filtered = filterModalItems(modal.items, modal.query);
+  if (filtered.length === 0) {
+    return [...head, box.row(styleText("  (no matches)", { fg: theme.textMuted }))];
+  }
+  const cursor = Math.max(0, Math.min(modal.cursor, filtered.length - 1));
+  const items = filtered.map((item, index) => {
+    const selected = index === cursor;
+    const label = styleText(sanitizeSingleLine(item.label), { fg: theme.text, bold: selected });
+    const badge = item.badge
+      ? ` ${styleText(sanitizeSingleLine(item.badge), { fg: theme.primary })}`
+      : "";
+    const detail = item.detail
+      ? ` ${styleText(sanitizeSingleLine(item.detail), { fg: theme.textMuted })}`
+      : "";
+    return choiceRow(`${label}${badge}${detail}`, selected, box);
+  });
+  const budget = Math.max(1, Math.min(14, box.height - head.length));
+  return [...head, ...windowRows(items, cursor, budget, box)];
+}
+
+function approvalModalRows(modal: ApprovalModal, box: ModalBox): Array<string> {
+  const { theme } = box;
+  const choices = [
+    { key: "a", label: "Accept once", color: theme.success },
+    { key: "s", label: "Accept for session", color: theme.secondary },
+    { key: "d", label: "Decline", color: theme.error },
+    { key: "c", label: "Cancel", color: theme.textMuted },
+  ].map((choice, index) =>
+    choiceRow(
+      `${styleText(`[${choice.key}]`, { fg: choice.color, bold: true })} ${styleText(choice.label, { fg: theme.text })}`,
+      index === modal.selectedIndex,
+      box,
+    ),
+  );
+  const dividers = box.height >= 9 ? [box.divider] : [];
+  const title = box.row(
+    styleText(`⚠ Approval Required (${sanitizeSingleLine(modal.requestKind)})`, {
+      fg: theme.warning,
+      bold: true,
+    }),
+  );
+  const choiceBudget = Math.max(1, Math.min(choices.length, box.height - 2));
+  const shownChoices = windowRows(choices, modal.selectedIndex, choiceBudget, box);
+  const promptBudget = Math.max(1, box.height - 1 - dividers.length * 2 - shownChoices.length);
+  return [
+    title,
+    ...dividers,
+    ...promptRows(modal.prompt, promptBudget, box, {}),
+    ...dividers,
+    ...shownChoices,
+  ];
+}
+
+function questionModalRows(modal: QuestionModal, box: ModalBox): Array<string> {
+  const { theme } = box;
+  const dividers = box.height >= 7 ? [box.divider] : [];
+  const title = box.row(styleText("? Agent Question", { fg: theme.secondary, bold: true }));
+  const options = modal.options.map((option, index) => {
+    const description =
+      option.description && option.description !== option.label
+        ? styleText(` - ${sanitizeSingleLine(option.description)}`, { fg: theme.textMuted })
+        : "";
+    return choiceRow(
+      `${styleText(sanitizeSingleLine(option.label), { fg: theme.text })}${description}`,
+      index === modal.selectedIndex,
+      box,
+    );
+  });
+  const chrome = 1 + dividers.length * 2;
+  const questionLength = wrapPlainText(sanitizeTerminalText(modal.question), box.inner).length;
+  const optionBudget = Math.max(1, box.height - chrome - Math.min(4, questionLength));
+  const typed = scrollToCursor(modal.customInput, modal.customInput.length, box.inner - 2).text;
+  const answer =
+    options.length > 0
+      ? windowRows(options, modal.selectedIndex, optionBudget, box)
+      : [
+          box.row(
+            `${styleText("› ", { fg: theme.primary })}${styleText(typed || "Type answer and press Enter…", { fg: typed ? theme.text : theme.textMuted })}`,
+            theme.bgElement,
+          ),
+        ];
+  const questionBudget = Math.max(1, box.height - chrome - answer.length);
+  return [
+    title,
+    ...dividers,
+    ...promptRows(modal.question, questionBudget, box, { bold: true }),
+    ...dividers,
+    ...answer,
+  ];
 }
 
 function overlayModal(
@@ -583,135 +776,39 @@ function overlayModal(
   cols: number,
   theme: TuiTheme,
 ): void {
-  const modalWidth = Math.max(44, Math.min(78, cols - 6));
-  const inner = modalWidth - 4;
-  const boxLines: Array<string> = [];
+  const modalWidth = Math.min(cols, Math.max(44, Math.min(78, cols - 6)));
+  const inner = Math.max(1, modalWidth - 4);
+  const border = (line: string) => styleText(line, { fg: theme.borderActive, bg: theme.bgPanel });
+  const box: ModalBox = {
+    row: (content, bg = theme.bgPanel) =>
+      `${border("│")}${styleText(" ", { bg: theme.bgPanel })}${fitWidth(content, inner, bg)}${styleText(" ", { bg: theme.bgPanel })}${border("│")}`,
+    divider: border(`├${"─".repeat(inner + 2)}┤`),
+    inner,
+    height: Math.max(1, rows - 2),
+    theme,
+  };
+  const content =
+    modal.kind === "list"
+      ? listModalRows(modal, box)
+      : modal.kind === "approval"
+        ? approvalModalRows(modal, box)
+        : questionModalRows(modal, box);
+  // On terminals too short even for the compact layout, the choices at the bottom win.
+  const boxLines = [
+    border(`╭${"─".repeat(inner + 2)}╮`),
+    ...content.slice(-box.height),
+    border(`╰${"─".repeat(inner + 2)}╯`),
+  ];
 
-  const border = (s: string) => styleText(s, { fg: theme.borderActive, bg: theme.bgPanel });
-  const row = (content: string, bg = theme.bgPanel) =>
-    `${border("│")} ${fitWidth(content, inner, bg)} ${border("│")}`;
-
-  boxLines.push(border(`╭${"─".repeat(inner + 2)}╮`));
-
-  if (modal.kind === "list") {
-    const backHint = modal.allowBack ? " · ← back" : "";
-    const titleLeft = styleText(modal.title, { fg: theme.primary, bold: true });
-    const hintRight = styleText(`↑/↓ · Enter${backHint} · Esc`, { fg: theme.textMuted });
-    const gap = Math.max(2, inner - visibleLength(titleLeft) - visibleLength(hintRight));
-    boxLines.push(row(`${titleLeft}${" ".repeat(gap)}${hintRight}`));
-    if (modal.subtitle) {
-      boxLines.push(row(styleText(modal.subtitle, { fg: theme.textMuted })));
-    }
-    boxLines.push(border(`├${"─".repeat(inner + 2)}┤`));
-    const filterText =
-      modal.query.length > 0
-        ? styleText(modal.query, { fg: theme.text })
-        : styleText("Type to filter…", { fg: theme.textMuted });
-    boxLines.push(row(`${styleText("⌕ ", { fg: theme.primary })}${filterText}`, theme.bgElement));
-    boxLines.push(border(`├${"─".repeat(inner + 2)}┤`));
-
-    const filtered = filterModalItems(modal.items, modal.query);
-    const maxItems = Math.max(5, Math.min(12, rows - 12));
-
-    if (filtered.length === 0) {
-      boxLines.push(row(styleText("  (no matches)", { fg: theme.textMuted })));
-    } else {
-      const clampedCursor = Math.max(0, Math.min(modal.cursor, filtered.length - 1));
-      const half = Math.floor(maxItems / 2);
-      let start = Math.max(0, clampedCursor - half);
-      let end = Math.min(filtered.length, start + maxItems);
-      if (end - start < maxItems) {
-        start = Math.max(0, end - maxItems);
-      }
-      if (start > 0) {
-        boxLines.push(row(styleText(`  ▲ ${start} more above`, { fg: theme.textMuted })));
-      }
-      for (let i = start; i < end; i++) {
-        const item = filtered[i];
-        if (!item) continue;
-        const selected = i === clampedCursor;
-        const rowBg = selected ? theme.bgSelected : theme.bgPanel;
-        const pointer = selected ? styleText("▸ ", { fg: theme.primary, bold: true }) : "  ";
-        const label = selected
-          ? styleText(item.label, { fg: theme.text, bold: true })
-          : styleText(item.label, { fg: theme.text });
-        const badge = item.badge ? ` ${styleText(item.badge, { fg: theme.primary })}` : "";
-        const detail = item.detail ? ` ${styleText(item.detail, { fg: theme.textMuted })}` : "";
-        boxLines.push(row(`${pointer}${label}${badge}${detail}`, rowBg));
-      }
-      if (end < filtered.length) {
-        boxLines.push(
-          row(styleText(`  ▼ ${filtered.length - end} more below`, { fg: theme.textMuted })),
-        );
-      }
-    }
-  } else if (modal.kind === "approval") {
-    boxLines.push(
-      row(
-        styleText(`⚠ Approval Required (${modal.requestKind})`, { fg: theme.warning, bold: true }),
-      ),
-    );
-    boxLines.push(border(`├${"─".repeat(inner + 2)}┤`));
-    for (const line of wrapPlainText(modal.prompt, inner).slice(0, 6)) {
-      boxLines.push(row(styleText(line, { fg: theme.text })));
-    }
-    boxLines.push(border(`├${"─".repeat(inner + 2)}┤`));
-    const choices = [
-      { key: "a", label: "Accept once", color: theme.success },
-      { key: "s", label: "Accept for session", color: theme.secondary },
-      { key: "d", label: "Decline", color: theme.error },
-      { key: "c", label: "Cancel", color: theme.textMuted },
-    ];
-    choices.forEach((choice, idx) => {
-      const selected = idx === modal.selectedIndex;
-      const rowBg = selected ? theme.bgSelected : theme.bgPanel;
-      const ptr = selected ? styleText("▸ ", { fg: theme.primary, bold: true }) : "  ";
-      boxLines.push(
-        row(
-          `${ptr}${styleText(`[${choice.key}]`, { fg: choice.color, bold: true })} ${styleText(choice.label, { fg: theme.text })}`,
-          rowBg,
-        ),
-      );
-    });
-  } else {
-    boxLines.push(row(styleText("? Agent Question", { fg: theme.secondary, bold: true })));
-    boxLines.push(border(`├${"─".repeat(inner + 2)}┤`));
-    for (const line of wrapPlainText(modal.question, inner).slice(0, 4)) {
-      boxLines.push(row(styleText(line, { fg: theme.text, bold: true })));
-    }
-    boxLines.push(border(`├${"─".repeat(inner + 2)}┤`));
-    if (modal.options.length > 0) {
-      modal.options.forEach((opt, idx) => {
-        const selected = idx === modal.selectedIndex;
-        const rowBg = selected ? theme.bgSelected : theme.bgPanel;
-        const ptr = selected ? styleText("▸ ", { fg: theme.primary, bold: true }) : "  ";
-        const desc = opt.description
-          ? styleText(` - ${opt.description}`, { fg: theme.textMuted })
-          : "";
-        boxLines.push(row(`${ptr}${styleText(opt.label, { fg: theme.text })}${desc}`, rowBg));
-      });
-    } else {
-      boxLines.push(
-        row(
-          `${styleText("› ", { fg: theme.primary })}${styleText(modal.customInput || "Type answer and press Enter…", { fg: modal.customInput ? theme.text : theme.textMuted })}`,
-          theme.bgElement,
-        ),
-      );
-    }
-  }
-
-  boxLines.push(border(`╰${"─".repeat(inner + 2)}╯`));
-
-  const startRow = Math.max(1, Math.floor((rows - boxLines.length) / 2));
+  const startRow = Math.max(0, Math.floor((rows - boxLines.length) / 2));
   const leftPad = Math.max(0, Math.floor((cols - modalWidth) / 2));
+  const margin = (width: number) => `${bgRgb(theme.bg)}${" ".repeat(width)}${RESET}`;
 
-  for (let i = 0; i < boxLines.length; i++) {
-    const r = startRow + i;
-    if (r < 0 || r >= baseLines.length) continue;
-    const prefix = `${bgRgb(theme.bg)}${" ".repeat(leftPad)}${RESET}`;
-    const suffixWidth = Math.max(0, cols - leftPad - modalWidth);
-    const suffix = `${bgRgb(theme.bg)}${" ".repeat(suffixWidth)}${RESET}`;
-    baseLines[r] = `${prefix}${boxLines[i]}${suffix}`;
+  for (const [index, line] of boxLines.entries()) {
+    const target = startRow + index;
+    if (target >= baseLines.length) break;
+    baseLines[target] =
+      `${margin(leftPad)}${line}${margin(Math.max(0, cols - leftPad - modalWidth))}`;
   }
 }
 
@@ -726,16 +823,21 @@ export function renderTuiFrame(state: TuiRenderState): {
     styleText(" ◆ tempo ", { fg: theme.bg, bg: theme.primary, bold: true }),
     " ",
     styleText(
-      clipAnsi(state.threadTitle || state.projectTitle, Math.max(12, Math.floor(cols * 0.3))),
+      clipAnsi(
+        sanitizeSingleLine(state.threadTitle || state.projectTitle),
+        Math.max(12, Math.floor(cols * 0.3)),
+      ),
       {
         fg: theme.text,
         bold: true,
       },
     ),
-    ...(state.branch ? [" ", styleText(`[${state.branch}]`, { fg: theme.secondary })] : []),
+    ...(state.branch
+      ? [" ", styleText(`[${sanitizeSingleLine(state.branch)}]`, { fg: theme.secondary })]
+      : []),
   ].join("");
   const rightHeader = [
-    styleText(`${state.provider}/${state.model}`, { fg: theme.primary }),
+    styleText(sanitizeSingleLine(`${state.provider}/${state.model}`), { fg: theme.primary }),
     styleText(" · ", { fg: theme.textMuted }),
     styleText(state.runtimeMode, { fg: theme.textMuted }),
     ...(state.agents.length > 1
@@ -760,12 +862,12 @@ export function renderTuiFrame(state: TuiRenderState): {
   const composer = buildComposerLines(state, mainWidth);
   const suggestionsCount =
     state.modal === undefined && state.slashSuggestions.length > 0
-      ? Math.min(6, state.slashSuggestions.length)
+      ? Math.max(0, Math.min(6, state.slashSuggestions.length, rows - 3 - composer.lines.length))
       : 0;
 
   // 3. Bottom Status Bar (1 row)
   const statusLeft = state.toast
-    ? styleText(` ${state.toast.text}`, {
+    ? styleText(` ${sanitizeSingleLine(state.toast.text)}`, {
         fg:
           state.toast.tone === "error"
             ? theme.error
@@ -777,7 +879,7 @@ export function renderTuiFrame(state: TuiRenderState): {
         bold: true,
       })
     : state.running
-      ? ` ${styleText(state.spinnerFrame, { fg: theme.primary })} ${styleText(state.statusLabel, { fg: theme.text })}`
+      ? ` ${styleText(state.spinnerFrame, { fg: theme.primary })} ${styleText(sanitizeSingleLine(state.statusLabel), { fg: theme.text })}`
       : ` ${styleText("●", { fg: theme.success })} ${styleText(`${state.readyProviderCount}/${state.providerCount} providers`, { fg: theme.textMuted })}`;
   const statusRight = styleText("Ctrl+P palette · Ctrl+O models · Ctrl+B sidebar · Ctrl+Q quit ", {
     fg: theme.textMuted,
@@ -790,7 +892,7 @@ export function renderTuiFrame(state: TuiRenderState): {
   );
 
   // 4. Main Body (Transcript + optional Sidebar)
-  const bodyHeight = Math.max(3, rows - 2 - composer.lines.length - suggestionsCount);
+  const bodyHeight = Math.max(0, rows - 2 - composer.lines.length - suggestionsCount);
   const transcript = buildTranscriptLines(state, mainWidth, bodyHeight);
   const sidebarLines = showSidebar ? buildSidebarLines(state, sidebarWidth, rows - 2) : undefined;
 
@@ -805,17 +907,11 @@ export function renderTuiFrame(state: TuiRenderState): {
   }
 
   // Optional floating slash-command suggestions right above the composer
-  if (suggestionsCount > 0) {
-    for (let i = 0; i < suggestionsCount; i++) {
-      const sug = state.slashSuggestions[i];
-      const text = sug
-        ? `  ${styleText(sug.command.padEnd(14), { fg: theme.primary, bold: true })} ${styleText(sug.description, { fg: theme.textMuted })}`
-        : "";
-      const left = fitWidth(text, mainWidth, theme.bgElement);
-      const right = sidebarLines ? (sidebarLines[bodyRow] ?? "") : "";
-      frameLines.push(`${left}${right}`);
-      bodyRow += 1;
-    }
+  for (const suggestion of state.slashSuggestions.slice(0, suggestionsCount)) {
+    const text = `  ${styleText(sanitizeSingleLine(suggestion.command).padEnd(14), { fg: theme.primary, bold: true })} ${styleText(sanitizeSingleLine(suggestion.description), { fg: theme.textMuted })}`;
+    const right = sidebarLines ? (sidebarLines[bodyRow] ?? "") : "";
+    frameLines.push(`${fitWidth(text, mainWidth, theme.bgElement)}${right}`);
+    bodyRow += 1;
   }
 
   const composerStartRow = frameLines.length;
@@ -827,6 +923,9 @@ export function renderTuiFrame(state: TuiRenderState): {
   }
 
   frameLines.push(statusLine);
+
+  // The status bar must survive when the terminal is shorter than the fixed chrome.
+  if (frameLines.length > rows) frameLines.splice(Math.max(0, rows - 1), frameLines.length - rows);
 
   // 5. Optional centered floating modal overlay
   if (state.modal !== undefined) {
