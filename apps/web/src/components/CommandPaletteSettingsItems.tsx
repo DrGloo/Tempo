@@ -1,5 +1,6 @@
 import { useLocation, useNavigate } from "@tanstack/react-router";
-import { decodeMsg, useGT, useMessages } from "gt-react";
+import { decodeMsg, useGT } from "gt-react";
+import { useMessages } from "../i18n/messages";
 import { SettingsIcon } from "lucide-react";
 
 import { ITEM_ICON_CLASS, type CommandPaletteActionItem } from "./CommandPalette.logic";

@@ -1,10 +1,10 @@
 import { thrownErrorMessage } from "@drgloo/client-runtime/errors";
-import { m } from "~/i18n/messages";
+import { m, useMessages } from "~/i18n/messages";
 import { pipe } from "effect/Function";
 import { ChevronsLeftRightEllipsisIcon, PlusIcon, TerminalIcon } from "lucide-react";
 import { useAtomValue } from "@effect/atom-react";
 import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
-import { T, useGT, useMessages, Var } from "gt-react";
+import { T, useGT, Var } from "gt-react";
 import { type DesktopDiscoveredSshHost, type DesktopSshEnvironmentTarget } from "@drgloo/contracts";
 import {
   isAtomCommandInterrupted,

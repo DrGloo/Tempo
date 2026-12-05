@@ -1,5 +1,5 @@
 import { thrownErrorMessage } from "@drgloo/client-runtime/errors";
-import { m } from "~/i18n/messages";
+import { m, useMessages } from "~/i18n/messages";
 import {
   isAtomCommandInterrupted,
   settlePromise,
@@ -13,7 +13,7 @@ import {
   type ProviderInstanceId,
   type ServerProvider,
 } from "@drgloo/contracts";
-import { T, useGT, useMessages } from "gt-react";
+import { T, useGT } from "gt-react";
 import { useRef, useState } from "react";
 import { Trash2Icon } from "lucide-react";
 

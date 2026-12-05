@@ -1,10 +1,10 @@
 import type { EnvironmentId, UsageLimitsReport } from "@drgloo/contracts";
 import type { TimestampFormat } from "@drgloo/contracts/settings";
 import { limitsNotice } from "@drgloo/shared/usageLimitsCopy";
-import { msg, T, useGT, useMessages } from "gt-react";
+import { msg, T, useGT } from "gt-react";
 import { GaugeIcon } from "lucide-react";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import { m, type MessageResolver, useMessages } from "../../i18n/messages";
 import { ensureLocalApi } from "../../localApi";
 import { formatUpcomingTimestamp } from "../../timestampFormat";
 import { Button } from "../ui/button";

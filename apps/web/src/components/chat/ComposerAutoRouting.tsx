@@ -3,10 +3,10 @@ import {
   AUTO_ROUTING_FILTER_REASON_COPY,
   AUTO_ROUTING_REASON_COPY,
 } from "@drgloo/shared/autoRoutingCopy";
-import { msg, useMessages } from "gt-react";
+import { msg } from "gt-react";
 import { RouteIcon } from "lucide-react";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import { m, type MessageResolver, useMessages } from "../../i18n/messages";
 import { providerClients } from "../settings/providerDriverMeta";
 import { Button } from "../ui/button";
 import { ComposerBanner } from "./ComposerBanner";

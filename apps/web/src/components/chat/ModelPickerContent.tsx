@@ -1,4 +1,5 @@
-import { T, useGT, useLocale, useMessages } from "gt-react";
+import { T, useGT, useLocale } from "gt-react";
+import { useMessages } from "~/i18n/messages";
 import { useLegendListRef } from "~/hooks/useLegendListRef";
 import {
   ANTIGRAVITY_DEFAULT_MODEL,

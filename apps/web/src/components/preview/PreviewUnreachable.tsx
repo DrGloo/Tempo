@@ -1,4 +1,5 @@
-import { T, useGT, useMessages, Var } from "gt-react";
+import { T, useGT, Var } from "gt-react";
+import { useMessages } from "~/i18n/messages";
 import { useState } from "react";
 
 import { Button } from "~/components/ui/button";

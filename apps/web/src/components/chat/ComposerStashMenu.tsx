@@ -1,4 +1,4 @@
-import { msg, T, useGT, useMessages, Var } from "gt-react";
+import { msg, T, useGT, Var } from "gt-react";
 import { BookmarkIcon, FileIcon, FileTextIcon } from "lucide-react";
 import { memo, useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
 import { assistantCitationsToPlainText } from "@drgloo/shared/assistantCitations";
@@ -6,7 +6,7 @@ import { replaceComposerContextReferences } from "@drgloo/shared/composerContext
 import { composerFileLinksToPlainText } from "@drgloo/shared/composerInlineTokens";
 
 import { RelativeTime } from "../RelativeTime";
-import { m, type MessageResolver } from "~/i18n/messages";
+import { m, type MessageResolver, useMessages } from "~/i18n/messages";
 import { cn } from "~/lib/utils";
 import { type PromptStashEntry } from "../../promptStashStore";
 import { ComposerBanner } from "./ComposerBanner";

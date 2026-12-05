@@ -1,5 +1,5 @@
-import { useMessages } from "gt-react";
 import { useSyncExternalStore } from "react";
+import { useMessages } from "../i18n/messages";
 
 import {
   formatRelativeElapsed,

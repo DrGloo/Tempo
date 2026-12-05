@@ -1,5 +1,6 @@
 import { settlePromise } from "@drgloo/client-runtime/state/runtime";
-import { useGT, useMessages } from "gt-react";
+import { useGT } from "gt-react";
+import { useMessages } from "../../i18n/messages";
 import { useState } from "react";
 
 import {

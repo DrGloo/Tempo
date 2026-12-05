@@ -1,12 +1,12 @@
 import { errorDisplayMessage, thrownErrorMessage } from "@drgloo/client-runtime/errors";
-import { m as resolveMessage } from "~/i18n/messages";
+import { m as resolveMessage, useMessages } from "~/i18n/messages";
 import { managedCapabilityDenial } from "@drgloo/client-runtime/contract-labels";
 import { SessionPermissions } from "./SessionPermissions";
 import { useSearch } from "@tanstack/react-router";
 import { ChevronRightIcon, EllipsisIcon } from "lucide-react";
 import { useAtom, useAtomValue } from "@effect/atom-react";
 import { type ReactNode, useState } from "react";
-import { T, useGT, useMessages, Var } from "gt-react";
+import { T, useGT, Var } from "gt-react";
 import {
   AuthAccessReadScope,
   AuthAccessWriteScope,

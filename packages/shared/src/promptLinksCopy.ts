@@ -1,5 +1,6 @@
-import { mFallback, msg } from "gt-i18n";
+import { msg } from "gt-i18n";
 import type { MessageResolver } from "./messageResolver.ts";
+import { bridgeResolver } from "./resolveMarked.ts";
 
 import {
   type LinkedPrompt,
@@ -35,15 +36,17 @@ function promptLinkErrorMessage(error: PromptLinkError, resolve: MessageResolver
 /** @public */
 export function parseNewThreadLink(
   search: string,
-  resolve: MessageResolver = mFallback,
+  resolve: MessageResolver = bridgeResolver(),
 ): PromptLinkResult<NewThreadLink> {
+  resolve = bridgeResolver(resolve);
   return parseNewThreadLinkWith(search, (error) => promptLinkErrorMessage(error, resolve));
 }
 
 /** @public */
 export function parseThreadLinkPrompt(
   search: string,
-  resolve: MessageResolver = mFallback,
+  resolve: MessageResolver = bridgeResolver(),
 ): PromptLinkResult<LinkedPrompt | null> {
+  resolve = bridgeResolver(resolve);
   return parseThreadLinkPromptWith(search, (error) => promptLinkErrorMessage(error, resolve));
 }

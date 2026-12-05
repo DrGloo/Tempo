@@ -25,7 +25,8 @@ import {
 } from "@drgloo/contracts";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
-import { T, useGT, useMessages, Var } from "gt-react";
+import { T, useGT, Var } from "gt-react";
+import { useMessages } from "../../i18n/messages";
 import { CheckIcon, LinkIcon, MinusIcon, XIcon } from "lucide-react";
 import { useId, useRef, useState } from "react";
 

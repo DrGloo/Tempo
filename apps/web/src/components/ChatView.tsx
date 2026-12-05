@@ -1,6 +1,7 @@
 import { thrownErrorMessage } from "@drgloo/client-runtime/errors";
-import { useGT, useMessages } from "gt-react";
-import { m } from "~/i18n/messages";
+import { useGT } from "gt-react";
+
+import { m, useMessages } from "~/i18n/messages";
 import { ChildThreadApprovals } from "./chat/ChildThreadApprovals";
 import { draftSupportedRuntimeModes } from "./chat/runtimeModeConfig";
 import { workspaceAreaProps } from "../lib/workspaceFocus";

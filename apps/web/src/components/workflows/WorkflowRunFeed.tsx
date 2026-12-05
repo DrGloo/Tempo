@@ -14,7 +14,7 @@ import {
 } from "@drgloo/contracts";
 import { formatModelSlugName } from "@drgloo/shared/model";
 import { formatDuration } from "@drgloo/shared/orchestrationTiming";
-import { msg, T, useGT, useMessages, Var } from "gt-react";
+import { msg, T, useGT, Var } from "gt-react";
 import {
   ArrowLeftIcon,
   ArrowUpRightIcon,
@@ -42,7 +42,7 @@ import { useNowMinute } from "../../hooks/useNowMinute";
 import { cn } from "../../lib/utils";
 import { useQuietThreadShell } from "../../state/entities";
 import { useEnvironmentProviders } from "../../state/environments";
-import { type MessageResolver } from "../../i18n/messages";
+import { type MessageResolver, useMessages } from "../../i18n/messages";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { useEnvironmentSessionId } from "../../state/session";

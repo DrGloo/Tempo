@@ -9,7 +9,8 @@ import {
 } from "@drgloo/client-runtime/source-control-clients";
 import { DEFAULT_KEYBINDINGS } from "@drgloo/shared/keybindings";
 import * as Schema from "effect/Schema";
-import { decodeMsg, msg, useMessages } from "gt-react";
+import { decodeMsg, msg } from "gt-react";
+import { useMessages } from "~/i18n/messages";
 import { TYPOGRAPHY_ADVANCED_STORAGE_KEY } from "../../appearanceFonts";
 import { writeLocalStorageValue } from "../../hooks/useLocalStorage";
 import type { MessageResolver } from "../../i18n/messages";

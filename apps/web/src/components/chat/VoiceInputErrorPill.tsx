@@ -1,4 +1,5 @@
-import { msg, useGT, useMessages } from "gt-react";
+import { msg, useGT } from "gt-react";
+import { useMessages } from "../../i18n/messages";
 import type { VoiceInputErrorCode } from "@drgloo/client-runtime/voice-input";
 import { useNavigate } from "@tanstack/react-router";
 import { CircleAlertIcon, XIcon } from "lucide-react";

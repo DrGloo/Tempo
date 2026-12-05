@@ -3,7 +3,8 @@ import {
   type ProviderSubagentStatus,
 } from "@drgloo/client-runtime/state/thread-execution";
 import { isOrchestrationV2WorkActive } from "@drgloo/contracts";
-import { T, useGT, useMessages } from "gt-react";
+import { T, useGT } from "gt-react";
+import { useMessages } from "~/i18n/messages";
 import { ArrowUpLeftIcon } from "lucide-react";
 import type { ReactNode } from "react";
 

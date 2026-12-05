@@ -1,5 +1,5 @@
-import { useMessages } from "gt-react";
 import type { EnvironmentId, PullRequestRef } from "@drgloo/contracts";
+import { useMessages } from "~/i18n/messages";
 import { useSyncExternalStore } from "react";
 
 import { pullRequestEnvironment } from "~/state/pullRequests";

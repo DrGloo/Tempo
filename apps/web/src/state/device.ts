@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { useMessages } from "../i18n/messages";
 import { createDeviceEnvironmentAtoms } from "@drgloo/client-runtime/state/device";
 import {
   type DeviceHubAccess,
@@ -12,7 +13,7 @@ import {
   WS_METHODS,
 } from "@drgloo/contracts";
 import * as Effect from "effect/Effect";
-import { useMessages } from "gt-react";
+
 import * as Option from "effect/Option";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 

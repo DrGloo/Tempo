@@ -18,8 +18,8 @@ import { CheckIcon, CopyIcon } from "lucide-react";
 import * as Option from "effect/Option";
 import { Atom } from "effect/reactivity";
 import * as Result from "effect/Result";
-import { msg, T, useGT, useMessages, Var } from "gt-react";
-import { m } from "~/i18n/messages";
+import { msg, T, useGT, Var } from "gt-react";
+import { m, useMessages } from "~/i18n/messages";
 import { type ReactNode, useState } from "react";
 
 import { isElectron } from "~/env";
