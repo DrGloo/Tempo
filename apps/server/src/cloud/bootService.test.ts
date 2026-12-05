@@ -58,8 +58,8 @@ vi.mock("node:fs", async (importOriginal) => {
 const SCHTASKS = "D:\\WinNT\\System32\\schtasks.exe";
 
 const windowsTaskOptions = {
-  userId: "PC\\theo",
-  homeDir: "C:\\Users\\theo",
+  userId: "PC\\sam",
+  homeDir: "C:\\Users\\sam",
   conhostPath: "C:\\Windows\\System32\\conhost.exe",
 };
 
@@ -68,50 +68,50 @@ it("reads the served Tempo home and log back out of a rendered unit, plist, or t
     program: [`${baseDir}/runtime/versions/1.2.3/tempo`, "__service-launcher"],
     baseDir,
     logPath: `${baseDir}/userdata/logs/boot-service.log`,
-    unitPath: "/home/theo/.config/systemd/user/tempo.service",
+    unitPath: "/home/sam/.config/systemd/user/tempo.service",
   });
 
   expect(
-    BootService.bootServiceBaseDirOf(BootService.renderBootServiceUnit(plan("/home/theo/.tempo"))),
-  ).toBe("/home/theo/.tempo");
+    BootService.bootServiceBaseDirOf(BootService.renderBootServiceUnit(plan("/home/sam/.tempo"))),
+  ).toBe("/home/sam/.tempo");
   expect(
     BootService.bootServiceBaseDirOf(
-      BootService.renderBootServiceUnit(plan("/home/theo/Tempo Data/100%")),
+      BootService.renderBootServiceUnit(plan("/home/sam/Tempo Data/100%")),
     ),
-  ).toBe("/home/theo/Tempo Data/100%");
+  ).toBe("/home/sam/Tempo Data/100%");
   expect(
-    serviceUnitLogPathOf(BootService.renderBootServiceUnit(plan("/home/theo/Tempo Data/100%"))),
-  ).toBe("/home/theo/Tempo Data/100%/userdata/logs/boot-service.log");
+    serviceUnitLogPathOf(BootService.renderBootServiceUnit(plan("/home/sam/Tempo Data/100%"))),
+  ).toBe("/home/sam/Tempo Data/100%/userdata/logs/boot-service.log");
   expect(
     serviceUnitLogPathOf(
-      BootService.renderBootServicePlist(plan("/Users/theo/a&b"), {
-        homeDir: "/Users/theo",
+      BootService.renderBootServicePlist(plan("/Users/sam/a&b"), {
+        homeDir: "/Users/sam",
         environmentPath: "/usr/bin",
       }),
     ),
-  ).toBe("/Users/theo/a&b/userdata/logs/boot-service.log");
+  ).toBe("/Users/sam/a&b/userdata/logs/boot-service.log");
   expect(
     BootService.bootServiceBaseDirOf(
-      BootService.renderBootServicePlist(plan("/Users/theo/a&b"), {
-        homeDir: "/Users/theo",
+      BootService.renderBootServicePlist(plan("/Users/sam/a&b"), {
+        homeDir: "/Users/sam",
         environmentPath: "/usr/bin",
       }),
     ),
-  ).toBe("/Users/theo/a&b");
+  ).toBe("/Users/sam/a&b");
   expect(
     BootService.bootServiceBaseDirOf(
-      BootService.renderBootServiceTask(plan("C:\\Users\\theo\\Tempo a&b\\"), windowsTaskOptions),
+      BootService.renderBootServiceTask(plan("C:\\Users\\sam\\Tempo a&b\\"), windowsTaskOptions),
     ),
-  ).toBe("C:\\Users\\theo\\Tempo a&b\\");
+  ).toBe("C:\\Users\\sam\\Tempo a&b\\");
   expect(BootService.bootServiceBaseDirOf("[Service]\nExecStart=/x\n")).toBeUndefined();
 });
 
 it("protects the server unit from agents under CPU and memory pressure", () => {
   const unit = BootService.renderBootServiceUnit({
-    program: ["/home/theo/.tempo/runtime/versions/1.2.3/tempo", "__service-launcher"],
-    baseDir: "/home/theo/.tempo",
-    logPath: "/home/theo/.tempo/userdata/logs/boot-service.log",
-    unitPath: "/home/theo/.config/systemd/user/tempo.service",
+    program: ["/home/sam/.tempo/runtime/versions/1.2.3/tempo", "__service-launcher"],
+    baseDir: "/home/sam/.tempo",
+    logPath: "/home/sam/.tempo/userdata/logs/boot-service.log",
+    unitPath: "/home/sam/.config/systemd/user/tempo.service",
   });
   const service = unit.slice(unit.indexOf("[Service]"), unit.indexOf("[Install]"));
   for (const line of [
@@ -126,16 +126,16 @@ it("protects the server unit from agents under CPU and memory pressure", () => {
 });
 
 it.each([
-  ["a unit", "/home/theo/Tempo Data/100%$x", BootService.renderBootServiceUnit],
+  ["a unit", "/home/sam/Tempo Data/100%$x", BootService.renderBootServiceUnit],
   [
     "a plist",
-    "/Users/theo/a&b <c>",
+    "/Users/sam/a&b <c>",
     (plan: BootService.BootServicePlan) =>
-      BootService.renderBootServicePlist(plan, { homeDir: "/Users/theo", environmentPath: "" }),
+      BootService.renderBootServicePlist(plan, { homeDir: "/Users/sam", environmentPath: "" }),
   ],
   [
     "a task",
-    "C:\\Users\\theo\\Tempo a&b <c>",
+    "C:\\Users\\sam\\Tempo a&b <c>",
     (plan: BootService.BootServicePlan) =>
       BootService.renderBootServiceTask(plan, windowsTaskOptions),
   ],
@@ -150,10 +150,10 @@ it.each([
 
 // systemd rejects a unit whose executable has a control character, quote or backslash, even quoted.
 it.each([
-  ["a double quote", '/home/theo/Tempo "Data"'],
-  ["a single quote", "/home/theo/Theo's Tempo"],
-  ["a backslash", "/home/theo/Tempo\\Data"],
-  ["a newline", "/home/theo/Tempo\nData"],
+  ["a double quote", '/home/sam/Tempo "Data"'],
+  ["a single quote", "/home/sam/Theo's Tempo"],
+  ["a backslash", "/home/sam/Tempo\\Data"],
+  ["a newline", "/home/sam/Tempo\nData"],
 ])("renders a loadable unit, or refuses, for a Tempo home with %s", (_, baseDir) => {
   let unit: string;
   try {
@@ -161,7 +161,7 @@ it.each([
       program: [`${baseDir}/runtime/versions/1.2.3/tempo`, "__service-launcher"],
       baseDir,
       logPath: `${baseDir}/userdata/logs/boot-service.log`,
-      unitPath: "/home/theo/.config/systemd/user/tempo.service",
+      unitPath: "/home/sam/.config/systemd/user/tempo.service",
     });
   } catch {
     return;
@@ -184,7 +184,7 @@ it.each([
 });
 
 const macInstallerPath =
-  "/opt/homebrew/bin:/Users/theo/.npm-global/bin:/Users/theo/.nvm/versions/node/v22.16.0/bin:/usr/bin:/bin";
+  "/opt/homebrew/bin:/Users/sam/.npm-global/bin:/Users/sam/.nvm/versions/node/v22.16.0/bin:/usr/bin:/bin";
 
 const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
   platform: NodeJS.Platform = "linux",
@@ -379,7 +379,10 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
                   input.args[0] === "show-user" &&
                   control.linger === undefined) ||
                 (input.args[1] === "is-active" && !control.active) ||
-                (input.command === "launchctl" && input.args[0] === "print" && !control.active) ||
+                (input.command === "launchctl" &&
+                  input.args[0] === "print" &&
+                  !control.active &&
+                  control.launchdExitProbes === undefined) ||
                 (input.args[1] === "is-enabled" && !control.enabled)
               ? failed
                 ? (control.failCode ?? 1)
@@ -437,7 +440,7 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
                 LOCALAPPDATA: path.join(home, "AppData", "Local"),
                 USERDOMAIN: "PC",
                 windir: "D:\\WinNT",
-                USERNAME: "theo",
+                USERNAME: "sam",
                 ...(environmentPath === undefined || environmentPath === ""
                   ? {}
                   : { PATH: environmentPath }),
@@ -447,7 +450,7 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
                         platform === "win32" ? "tempo-task.xml" : "tempo.service",
                     }
                   : {}),
-                ...(underSudo ? { SUDO_USER: "julius" } : {}),
+                ...(underSudo ? { SUDO_USER: "alex" } : {}),
               },
             }),
           ),
@@ -1620,7 +1623,7 @@ process.disconnect();
       );
       expect(BootService.bootServiceProgramOf(task)).toBe(runtime.entryPath);
       expect(BootService.bootServiceBaseDirOf(task)).toBe(plan.baseDir);
-      expect(task).toContain("<UserId>PC\\theo</UserId>");
+      expect(task).toContain("<UserId>PC\\sam</UserId>");
       expect(task).toContain("<MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>");
       // schtasks decodes undeclared UTF-8 with the ANSI code page; UTF-16LE with a BOM is read as is.
       expect([...(yield* fs.readFile(plan.unitPath)).subarray(0, 2)]).toEqual([0xff, 0xfe]);
@@ -1629,8 +1632,8 @@ process.disconnect();
         activeVersion: "1.2.3",
       });
       expect(commands.filter((command) => command.startsWith(`${SCHTASKS} `))).toEqual([
-        `${SCHTASKS} /Create /XML ${plan.unitPath} /TN tempo-PC-theo /F`,
-        `${SCHTASKS} /Run /TN tempo-PC-theo`,
+        `${SCHTASKS} /Create /XML ${plan.unitPath} /TN tempo-PC-sam /F`,
+        `${SCHTASKS} /Run /TN tempo-PC-sam`,
       ]);
       // No launcher holds the lock here.
       expect(yield* service.status).toMatchObject({
@@ -1640,7 +1643,7 @@ process.disconnect();
       });
 
       // A task that Task Scheduler refuses to delete stays installed, so a retry finds it.
-      control.failCommand = `${SCHTASKS} /Delete /TN tempo-PC-theo /F`;
+      control.failCommand = `${SCHTASKS} /Delete /TN tempo-PC-sam /F`;
       expect((yield* service.uninstall.pipe(Effect.flip))._tag).toBe("BootServiceCommandError");
       expect((yield* service.status).installed).toBe(true);
       control.failCommand = undefined;
@@ -1648,9 +1651,9 @@ process.disconnect();
       commands.length = 0;
       expect(yield* service.uninstall).toBe(true);
       expect(commands).toEqual([
-        `${SCHTASKS} /Change /TN tempo-PC-theo /DISABLE`,
-        `${SCHTASKS} /End /TN tempo-PC-theo`,
-        `${SCHTASKS} /Delete /TN tempo-PC-theo /F`,
+        `${SCHTASKS} /Change /TN tempo-PC-sam /DISABLE`,
+        `${SCHTASKS} /End /TN tempo-PC-sam`,
+        `${SCHTASKS} /Delete /TN tempo-PC-sam /F`,
       ]);
       expect(control.task).toBeUndefined();
       expect((yield* service.status).installed).toBe(false);
@@ -1690,11 +1693,11 @@ process.disconnect();
       commands.length = 0;
       yield* service.withStopped(Effect.sync(() => commands.push("repair")));
       expect(commands.filter((command) => !command.includes("/Query"))).toEqual([
-        `${SCHTASKS} /Change /TN tempo-PC-theo /DISABLE`,
-        `${SCHTASKS} /End /TN tempo-PC-theo`,
+        `${SCHTASKS} /Change /TN tempo-PC-sam /DISABLE`,
+        `${SCHTASKS} /End /TN tempo-PC-sam`,
         "repair",
-        `${SCHTASKS} /Change /TN tempo-PC-theo /ENABLE`,
-        `${SCHTASKS} /Run /TN tempo-PC-theo`,
+        `${SCHTASKS} /Change /TN tempo-PC-sam /ENABLE`,
+        `${SCHTASKS} /Run /TN tempo-PC-sam`,
       ]);
     }),
   );
@@ -1715,9 +1718,9 @@ process.disconnect();
       const inside = yield* makeService(undefined, "1.2.4", undefined, true);
       const relayMarker = `${plan.baseDir}/runtime/${DESKTOP_UPDATE_RESTART_MARKER_FILE}`;
       const handoff = [
-        `${SCHTASKS} /Create /XML ${plan.unitPath} /TN tempo-PC-theo /F`,
-        `${SCHTASKS} /End /TN tempo-PC-theo`,
-        `${SCHTASKS} /Run /TN tempo-PC-theo`,
+        `${SCHTASKS} /Create /XML ${plan.unitPath} /TN tempo-PC-sam /F`,
+        `${SCHTASKS} /End /TN tempo-PC-sam`,
+        `${SCHTASKS} /Run /TN tempo-PC-sam`,
       ];
       commands.length = 0;
 
@@ -1810,7 +1813,7 @@ process.disconnect();
     Effect.gen(function* () {
       const { service, fs } = yield* makeHarness(
         "darwin",
-        "/opt/homebrew/bin:/Users/theo/\u0001invalid:/usr/bin",
+        "/opt/homebrew/bin:/Users/sam/\u0001invalid:/usr/bin",
       );
       const plan = yield* service.install();
       const plist = yield* fs.readFileString(plan.unitPath);

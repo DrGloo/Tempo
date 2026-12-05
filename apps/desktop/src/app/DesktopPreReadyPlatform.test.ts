@@ -246,7 +246,7 @@ describe("DesktopPreReadyPlatform", () => {
       const options = yield* DesktopPreReadyPlatform.make;
       assert.equal(options.installedUrlHandler, testCase.packagedHandler ? "tempo.desktop" : null);
       const identity = writeFileSyncMock.mock.calls.find(
-        ([path]) => path === "/xdg/applications/com.tempotools.Tempo.desktop",
+        ([path]) => path === "/xdg/applications/com.drgloo.Tempo.desktop",
       )?.[1];
       assert.isString(identity);
       assert.equal(identity.includes("MimeType="), !testCase.packagedHandler);
@@ -284,7 +284,7 @@ describe("DesktopPreReadyPlatform", () => {
         const entry = writeFileSyncMock.mock.calls.find(
           ([path]) => path === "/xdg/applications/com.drgloo.Tempo.desktop",
         )?.[1];
-        assert.include(entry, 'Exec="/opt/Tempo/tempo" %U');
+        assert.include(entry, "Exec=/opt/Tempo/tempo %U");
       }),
     ).pipe(Effect.ensuring(Effect.sync(() => vi.unstubAllEnvs())));
   });

@@ -202,7 +202,7 @@ describe("browser API CORS", () => {
       const getResponse = await handler(
         new Request("https://backend.example/api/environment", {
           method: "GET",
-          headers: { origin: "https://app.tempo.codes" },
+          headers: { origin: "https://app.tempo.example" },
         }),
       );
       expect(getResponse.headers.get("access-control-expose-headers")?.toLowerCase()).toContain(

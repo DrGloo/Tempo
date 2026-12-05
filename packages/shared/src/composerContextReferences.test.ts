@@ -695,8 +695,8 @@ describe("threadLinkContextReferences", () => {
 
   it.each([
     [
-      '<span title="https://app.tempo.codes/threads/env/id">Reference</span>',
-      "https://app.tempo.codes/threads/env/id",
+      '<span title="https://app.tempo.example/threads/env/id">Reference</span>',
+      "https://app.tempo.example/threads/env/id",
     ],
     ['<span title="<tempo-thread://v2/env/id>">Reference</span>', "<tempo-thread://v2/env/id>"],
   ])("keeps pasted thread URLs in HTML attributes literal (%s)", (html, url) => {
@@ -712,7 +712,7 @@ describe("threadLinkContextReferences", () => {
   });
 
   it("still converts bare thread URLs immediately adjacent to a masked HTML tag", () => {
-    const url = "https://app.tempo.codes/threads/env/id";
+    const url = "https://app.tempo.example/threads/env/id";
     const tag = `<span title="${url}">`;
     const chip = reference("env", "id", "Target");
     const pasted = threadLinkContextReferences(`${url}${tag}${url}</span>`, [], () => "Target");

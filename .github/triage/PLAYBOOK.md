@@ -94,10 +94,6 @@ comes from this repo's `main` branch.
 
 ## 6. Check upstream
 
-<<<<<<< tempo
-Search existing issues in DrGloo/Tempo (use `gh`, or the public GitHub search
-=======
-
 First decide whether this is a bug or a feature request. A bug is Tempo failing
 at something it is meant to do: a crash, an error, a hang, a regression, wrong
 output. A request for behaviour Tempo does not have yet (a new option, a link, a
@@ -106,16 +102,14 @@ bug or it came up while triaging one. When a session turns up both, handle each 
 its own.
 
 For a feature request, search Ideas discussions
-(https://github.com/drgloo/tempo/discussions/categories/ideas), not issues.
+(https://github.com/DrGloo/Tempo/discussions/categories/ideas), not issues.
 Issues are for bugs: never file a feature request as an issue. Point the user to a
 matching discussion to upvote, or draft a new one for them to post there.
 
-For a bug, search existing issues in drgloo/tempo (use `gh`, or the public GitHub search
-
-> > > > > > > upstream
-> > > > > > > API if `gh` is missing or not logged in). Then check whether the problem is already
-> > > > > > > fixed in a release newer than the version the bug happened on: compare versions,
-> > > > > > > read release notes and recent commits touching the relevant code.
+For a bug, search existing issues in DrGloo/Tempo (use `gh`, or the public GitHub
+search API if `gh` is missing or not logged in). Then check whether the problem is
+already fixed in a release newer than the version the bug happened on: compare
+versions, read release notes and recent commits touching the relevant code.
 
 If the user is behind and the fix likely shipped, say so plainly and give them the
 exact update command for how they run the CLI (the context file records how it was

@@ -7513,9 +7513,12 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           {
             // Cloning scales with remote size; let it finish or be cancelled, like worktree add.
             timeoutMs: null,
+            env: {
+              ...NON_INTERACTIVE_GIT_AUTH_ENV,
+              ...(onSubmoduleLine ? { LANGUAGE: "C" } : {}),
+            },
             ...(onSubmoduleLine
               ? {
-                  env: { LANGUAGE: "C" },
                   progress: { onStdoutLine: onSubmoduleLine, onStderrLine: onSubmoduleLine },
                   // Progress for many submodules can pass the output cap; truncate instead of failing.
                   appendTruncationMarker: true,

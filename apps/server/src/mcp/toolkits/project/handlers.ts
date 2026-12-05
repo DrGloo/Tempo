@@ -273,7 +273,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
         const delegatedCaller =
           input.delegatedFrom !== undefined ||
           caller?.delegatedFrom !== undefined ||
-          caller?.lineage.relationshipToParent === "subagent";
+          caller?.lineage?.relationshipToParent === "subagent";
         if (input.modelRouting !== undefined && delegatedCaller)
           return yield* new OrchestratorMcpFailure({
             code: "invalid_request",

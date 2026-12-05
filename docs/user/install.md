@@ -8,19 +8,19 @@ You need at least one installed, authenticated coding agent (provider) before st
 
 ## Command line
 
-Install the `tempo` command to `~/.local/bin`, or get it from the [desktop app](#the-tempo-command) on first launch:
+Tempo has no installer script or npm package. Get the `tempo` command from the
+[desktop app](#the-tempo-command), or build the server from source with `vp`,
+which provides the Node version it needs
+([Install vp](../operations/00_development.md#first-checkout)):
 
 ```bash
-# macOS / Linux
-curl -fsSL https://tempo.codes/install.sh | sh
+git clone https://github.com/DrGloo/Tempo
+cd Tempo && vp i && vp run build:desktop
+node apps/server/dist/bin.mjs
 ```
 
-```powershell
-# Windows (PowerShell)
-irm https://tempo.codes/install.ps1 | iex
-```
-
-Set `TEMPO_CHANNEL=nightly` for nightly builds or `TEMPO_VERSION=<ver>` to pin a version. To try once without installing, run `npx tempo@latest` (requires Node.js; always runs the latest stable release).
+A server run this way takes the same arguments as `tempo`. `tempo update` and the
+background service do not apply to it; update it with `git pull` and a rebuild.
 
 | Task                          | Command                                                                    |
 | ----------------------------- | -------------------------------------------------------------------------- |
@@ -34,32 +34,12 @@ Set `TEMPO_CHANNEL=nightly` for nightly builds or `TEMPO_VERSION=<ver>` to pin a
 
 If `tempo` reports a server is already running, connect with `tempo pair` or pass a separate `--base-dir`. Run `tempo --help` for all commands.
 
-### Intel Macs and source builds
-
-There is no standalone `tempo` binary for Intel Macs—use the desktop app, or build a server from source with `vp` ([development runbook](../operations/00_development.md#first-checkout)):
-
-```bash
-git clone https://github.com/drgloo/tempo
-cd tempo && vp i && vp run build:desktop
-node apps/server/dist/bin.mjs
-```
-
-A server run this way accepts the same arguments as `tempo`. `tempo update` and the background service do not apply; update with `git pull` and a rebuild.
-
 ## Desktop app
 
-Download from [GitHub Releases](https://github.com/drgloo/tempo/releases) or install via a package manager:
+Download a release from [GitHub Releases](https://github.com/DrGloo/Tempo/releases).
+On Debian or Ubuntu, install the `.deb` with `sudo apt install ./Tempo-*.deb`.
 
-| Platform                | Command                                                           |
-| ----------------------- | ----------------------------------------------------------------- |
-| macOS                   | `brew install --cask tempo`                                       |
-| Windows                 | `winget install TempoTools.Tempo` or `scoop install extras/tempo` |
-| Debian / Ubuntu         | `sudo apt install ./Tempo-*.deb`                                  |
-| Arch Linux              | `yay -S tempo-bin` (or `yay -S tempo-nightly-bin`)                |
-| Nix (flakes, Nix 2.30+) | `nix profile add github:NixOS/nixpkgs/nixos-unstable#tempo`       |
-
-- **Linux AppImage**: `chmod +x ./Tempo-*.AppImage && ./Tempo-*.AppImage` (x86_64 and ARM64). `.deb` self-updates with a password prompt; update AUR packages via your AUR helper (`yay -Syu`).
-- **NixOS / Home Manager**: Add `pkgs.tempo` to `environment.systemPackages` or `home.packages` (`tempo-desktop` launches the app; `tempo` is included). Update via Nix rather than the in-app updater.
+- **Linux AppImage**: `chmod +x ./Tempo-*.AppImage && ./Tempo-*.AppImage` (x86_64 and ARM64). `.deb` self-updates with a password prompt.
 
 ### The `tempo` command
 
@@ -75,7 +55,7 @@ Select a WSL distro in **Settings → Sharing & access** to run agents and proje
 
 Build the mobile app from source with the steps in [apps/mobile/README.md](../../apps/mobile/README.md). The phone connects to a server on another machine; follow [remote access](./remote-access.md) to link it with a pairing URL.
 
-- Store builds work with both Stable and Nightly servers. Optional Android beta APKs are under [Android beta releases](https://github.com/drgloo/tempo/releases?q=android-beta-).
+- Tempo's mobile app is not published in any app store.
 - If the mobile app crashes on launch, open **Settings → Diagnostics** on the next launch to copy recent startup crash reports.
 
 ## Providers

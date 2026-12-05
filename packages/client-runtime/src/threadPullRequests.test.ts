@@ -463,7 +463,7 @@ describe("chain selection and badge state", () => {
 describe("threadSearchPullRequests", () => {
   const branchPullRequest = {
     projectId: ProjectId.make("project"),
-    repository: "PingDotGG/Tempo",
+    repository: "DrGloo/Tempo",
     number: 42,
     url: "https://github.com/drgloo/tempo/pull/42",
   };

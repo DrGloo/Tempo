@@ -251,7 +251,7 @@ describe("preview stream host setup", () => {
     FakeSocket.current.dispatchEvent(
       Object.assign(new Event("close"), {
         code: 4503,
-        reason: JSON.stringify({ need: "libraries", command: "sudo npx tempo browser setup" }),
+        reason: JSON.stringify({ need: "libraries", command: "sudo tempo browser setup" }),
       }),
     );
     expect(onHostSetup).toHaveBeenCalledExactlyOnceWith({ need: "libraries", command });

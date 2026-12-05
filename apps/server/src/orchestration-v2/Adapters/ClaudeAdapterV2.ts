@@ -2912,7 +2912,7 @@ export function makeClaudeQueryOptions(input: {
           harness: "Claude Code",
           runtimePolicy: { cwd: input.cwd, workspace: input.workspace },
         }) +
-          (input.mcpServers?.[CLAUDE_T3_MCP_SERVER] === undefined
+          (input.mcpServers?.[CLAUDE_TEMPO_MCP_SERVER] === undefined
             ? ""
             : tempoOrchestrationInstructions(input.autoMode === true) +
               CLAUDE_BACKGROUND_WAIT_INSTRUCTIONS +
@@ -3063,7 +3063,7 @@ export const CLAUDE_READ_ONLY_TEMPO_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = [
 ];
 
 // The name this adapter registers Tempo's MCP server under, and so the one Claude gives for it.
-const CLAUDE_T3_MCP_SERVER = "tempo";
+const CLAUDE_TEMPO_MCP_SERVER = "tempo";
 
 // request_secret can wait an hour; exceed Claude's default 60 s timeout.
 export const CLAUDE_TEMPO_MCP_TOOL_TIMEOUT_MS = 65 * 60 * 1_000;
@@ -3094,7 +3094,7 @@ export function claudeMcpQueryOverrides(input: {
     allowedTools: Array.from(new Set([...(input.allowedTools ?? []), ...mcpAllowedTools])),
     mcpServers: {
       ...claudeUserMcpServers(tools.servers),
-      [CLAUDE_T3_MCP_SERVER]: {
+      [CLAUDE_TEMPO_MCP_SERVER]: {
         type: "http",
         url: session.endpoint,
         headers: {
@@ -14726,7 +14726,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           // Tempo's own tools leave what they ask with the thread's MCP session while they wait.
           // A request is Tempo's when it is one of those, whatever a server calls itself.
           const ownRequest =
-            request.serverName === CLAUDE_T3_MCP_SERVER
+            request.serverName === CLAUDE_TEMPO_MCP_SERVER
               ? yield* mcpSessions.findApprovalRequest(context.input.threadId, request.message)
               : undefined;
           const grantKey = `${request.serverName}\u0000${request.message}`;
@@ -15858,15 +15858,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                 appliedSessionTitles.set(nativeThreadId, recordedTitle);
               }
             }
-            const [_skills, queryPolicy] = yield* Effect.all(
-              [
-                promptUuid === null || isSentByAnotherAgent(turnInput.message)
-                  ? Effect.undefined
-                  : userInvocableSkills(turnInput.runtimePolicy.cwd),
-                queryPolicyForTurn(turnInput),
-              ],
-              { concurrency: "unbounded" },
-            );
+            const queryPolicy = yield* queryPolicyForTurn(turnInput);
             const pdfReservation = yield* reserveClaudePdfBudget(
               pdfBudgets.get(nativeThreadId)!,
               Effect.suspend(() => persistAttachmentBudget(nativeThreadId)),
@@ -15903,7 +15895,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                       attachmentsDir,
                       fileSystem,
                       pdfReservation,
-                      skills: userInvocableSkills(turnInput.runtimePolicy.cwd),
+                      ...(isSentByAnotherAgent(turnInput.message)
+                        ? {}
+                        : { skills: userInvocableSkills(turnInput.runtimePolicy.cwd) }),
                       uuid: promptUuid,
                       origin: claudePromptOrigin(turnInput.message),
                     }).pipe(

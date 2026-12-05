@@ -895,7 +895,7 @@ describe("findings that cannot be attached", () => {
   const review: PullRequestComment = {
     id: "r1",
     kind: "review",
-    author: { login: "julius", name: null, avatarUrl: null },
+    author: { login: "alex", name: null, avatarUrl: null },
     body: "This breaks SSO auth, revert the middleware change.",
     createdAt: "2026-07-01T00:00:00Z",
     url: null,
@@ -940,7 +940,7 @@ describe("findings that cannot be attached", () => {
           comments: [
             {
               id: attachedId,
-              author: { login: "julius", name: null, avatarUrl: null },
+              author: { login: "alex", name: null, avatarUrl: null },
               body: "rename the helper",
               createdAt: "2026-07-01T00:00:00Z",
               url: null,
@@ -1769,7 +1769,7 @@ describe("pull request panel context beside a thread", () => {
     };
     const mixedCaseLegacy = {
       ...legacy,
-      repository: "PingDotGG/Tempo",
+      repository: "DrGloo/Tempo",
     };
     expect(
       pullRequestPanelContext({ projectId: "proj-a", linkedPullRequest: legacy }, surface(3)),
@@ -1780,7 +1780,7 @@ describe("pull request panel context beside a thread", () => {
     expect(
       pullRequestPanelContext(
         { projectId: "proj-a", linkedPullRequest: legacy },
-        surface(3, { repository: "PingDotGG/Tempo" }),
+        surface(3, { repository: "DrGloo/Tempo" }),
       ),
     ).toBe("thread");
     expect(

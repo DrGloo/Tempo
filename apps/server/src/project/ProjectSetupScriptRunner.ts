@@ -253,7 +253,7 @@ function wrapCommandForCompletion(
       // empty editor, then prints the error last so the setup output tail still shows it.
       return [
         "begin; if string match -qr '^(3\\.([2-9]|[1-9][0-9])|[4-9]|[1-9][0-9])\\.' -- $version",
-        `set -l e (printf '%s' ${quoteFish(body)} | ${quoteFish(shellPath)} --no-execute 2>&1); or begin; set -l s $status; for __t3i in (seq ${body.split("\r").length + 2}); read -l --prompt-str '' __t3l; end; printf '%s\\n' $e; printf '\\n${sentinel}%s\\n' $s; end`,
+        `set -l e (printf '%s' ${quoteFish(body)} | ${quoteFish(shellPath)} --no-execute 2>&1); or begin; set -l s $status; for __tempo_i in (seq ${body.split("\r").length + 2}); read -l --prompt-str '' __tempo_l; end; printf '%s\\n' $e; printf '\\n${sentinel}%s\\n' $s; end`,
         `end; end\rbegin\r${body}\rend; printf '\\n${sentinel}%s\\n' $status`,
       ].join("; ");
     case "nushell": {

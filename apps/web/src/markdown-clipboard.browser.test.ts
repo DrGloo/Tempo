@@ -64,18 +64,18 @@ describe("restoring pasted Markdown links", () => {
     {
       case: "bare web addresses that URL normalization rewrites",
       plain:
-        "See https://tempo.codes, https://de.wikipedia.org/wiki/Straße, https://Tempo.CODES/docs, https://tempo.codes:443/docs, http://tempo.codes:80/docs, https://tempo.codes?q=1, and https://tempo.codes#top.",
-      html: '<p>See <a href="https://tempo.codes/">https://tempo.codes</a>, <a href="https://de.wikipedia.org/wiki/Stra%C3%9Fe">https://de.wikipedia.org/wiki/Straße</a>, <a href="https://tempo.codes/docs">https://Tempo.CODES/docs</a>, <a href="https://tempo.codes/docs">https://tempo.codes:443/docs</a>, <a href="http://tempo.codes/docs">http://tempo.codes:80/docs</a>, <a href="https://tempo.codes/?q=1">https://tempo.codes?q=1</a>, and <a href="https://tempo.codes/#top">https://tempo.codes#top</a>.</p>',
+        "See https://tempo.example, https://de.wikipedia.org/wiki/Straße, https://Tempo.EXAMPLE/docs, https://tempo.example:443/docs, http://tempo.example:80/docs, https://tempo.example?q=1, and https://tempo.example#top.",
+      html: '<p>See <a href="https://tempo.example/">https://tempo.example</a>, <a href="https://de.wikipedia.org/wiki/Stra%C3%9Fe">https://de.wikipedia.org/wiki/Straße</a>, <a href="https://tempo.example/docs">https://Tempo.EXAMPLE/docs</a>, <a href="https://tempo.example/docs">https://tempo.example:443/docs</a>, <a href="http://tempo.example/docs">http://tempo.example:80/docs</a>, <a href="https://tempo.example/?q=1">https://tempo.example?q=1</a>, and <a href="https://tempo.example/#top">https://tempo.example#top</a>.</p>',
       expected:
-        "See https://tempo.codes, https://de.wikipedia.org/wiki/Straße, https://Tempo.CODES/docs, https://tempo.codes:443/docs, http://tempo.codes:80/docs, https://tempo.codes?q=1, and https://tempo.codes#top.",
+        "See https://tempo.example, https://de.wikipedia.org/wiki/Straße, https://Tempo.EXAMPLE/docs, https://tempo.example:443/docs, http://tempo.example:80/docs, https://tempo.example?q=1, and https://tempo.example#top.",
     },
     {
       case: "URL-shaped labels whose destination differs or cannot autolink bare",
       plain:
-        "Check https://tempo.codes, https://tempo.codes/docs, http://tempo.codes, https://Tempo.CODES/docs., and https://tempo.codes/a b.",
-      html: '<p>Check <a href="https://example.org/other">https://tempo.codes</a>, <a href="https://tempo.codes/docs/">https://tempo.codes/docs</a>, <a href="https://tempo.codes/">http://tempo.codes</a>, <a href="https://tempo.codes/docs.">https://Tempo.CODES/docs.</a>, and <a href="https://tempo.codes/a%20b">https://tempo.codes/a b</a>.</p>',
+        "Check https://tempo.example, https://tempo.example/docs, http://tempo.example, https://Tempo.EXAMPLE/docs., and https://tempo.example/a b.",
+      html: '<p>Check <a href="https://example.org/other">https://tempo.example</a>, <a href="https://tempo.example/docs/">https://tempo.example/docs</a>, <a href="https://tempo.example/">http://tempo.example</a>, <a href="https://tempo.example/docs.">https://Tempo.EXAMPLE/docs.</a>, and <a href="https://tempo.example/a%20b">https://tempo.example/a b</a>.</p>',
       expected:
-        "Check [https://tempo.codes](https://example.org/other), [https://tempo.codes/docs](https://tempo.codes/docs/), [http://tempo.codes](https://tempo.codes/), [https://Tempo.CODES/docs.](https://tempo.codes/docs.), and [https://tempo.codes/a b](https://tempo.codes/a%20b).",
+        "Check [https://tempo.example](https://example.org/other), [https://tempo.example/docs](https://tempo.example/docs/), [http://tempo.example](https://tempo.example/), [https://Tempo.EXAMPLE/docs.](https://tempo.example/docs.), and [https://tempo.example/a b](https://tempo.example/a%20b).",
     },
   ])("keeps $case", ({ plain, html, expected }) => {
     expect(restorePastedMarkdownLinks(plain, html)).toBe(expected);

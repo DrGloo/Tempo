@@ -1,10 +1,6 @@
 ---
 name: launch-video
-<<<<<<< tempo
 description: Make a short launch video (1920x1080 MP4 plus an outro PNG) that demos a Tempo feature, built from the real app with added motion, for an announcement or release notes. Use when asked for a launch video, demo video, feature teaser or announcement clip, or to add a video to release notes.
-=======
-description: Make a short launch video (1920x1080 MP4 plus an outro PNG) that demos a Tempo feature, built from the real app with added motion, for an X/Twitter announcement or release thread. Use when asked for a launch video, demo video, feature teaser or announcement clip, a mobile app release video (iOS/Android), or to add a video to a release tweet.
->>>>>>> upstream
 ---
 
 # Launch videos
@@ -144,7 +140,7 @@ Steps:
    it in the background. `--reuse` keeps the home and port so paired devices stay paired and
    only rewrites the agent script; without it the home is rebuilt.
 3. **Devices.** Use the device tools (`device_list`, `device_open`); the local iPhone 18 Pro
-   simulator and the `Pixel_Tablet_T3` emulator fit the 3D model and tablet frame. Install
+   simulator and the `Pixel_Tablet_Tempo` emulator fit the 3D model and tablet frame. Install
    and pair with the `test-tempo-mobile` skill: `vp run mobile:install`, Metro from
    `apps/mobile` (`APP_VARIANT=development npx expo start --dev-client --scheme tempo-dev
    --port <p> --localhost`), then its `pair-client.sh` with `--base-dir <out>/home`. Android
