@@ -25,6 +25,7 @@ describe("buildRuntimeInstructions", () => {
     assert.include(instructions, "link_issue");
     assert.include(instructions, "Skip PRs you only read or review");
     assert.include(instructions, "If linking fails, say so.");
+    assert.include(instructions, "unless the user asks for a CLI");
     assert.notInclude(instructions, "git log -1");
     assert.notInclude(instructions, "work on");
     // Listing linked PRs as an end-of-work check found nothing to add in audited threads.
