@@ -30,7 +30,7 @@ it("reads lowercase closed and merged states", () => {
   const row = (number: number, state: string) => ({
     number,
     title: "PR",
-    url: `https://github.com/drgloo/codething-mvp/pull/${number}`,
+    url: `https://github.com/drgloo/tempo/pull/${number}`,
     baseRefName: "main",
     headRefName: "feature/status-lowercase-state",
     state,

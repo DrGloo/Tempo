@@ -1464,7 +1464,7 @@ it.effect("offers each label once across repositories, despite one that cannot b
         }),
         project({
           id: "p2",
-          title: "uploadthing",
+          title: "uploader",
           workspaceRoot: "/b",
           repository: "drgloo/ut",
         }),
