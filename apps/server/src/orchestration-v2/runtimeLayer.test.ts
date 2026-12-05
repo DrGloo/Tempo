@@ -14915,13 +14915,13 @@ it.layer(Layer.fresh(layerSharedApplicationDataPlaneTest))("thread opens", (it) 
         });
 
         yield* TestClock.adjust("1 minute");
-        yield* visit({ opened: true, searchQuery: "Uploadthing docs" });
+        yield* visit({ opened: true, searchQuery: "Uploader docs" });
         assert.deepEqual(yield* opens, {
           openedAt: start + 60_000,
           scoredAt: start,
           score: 1,
           picks: [
-            { query: "uploadthing docs", at: start + 60_000 },
+            { query: "uploader docs", at: start + 60_000 },
             { query: "upl", at: start },
           ],
         });
@@ -14934,7 +14934,7 @@ it.layer(Layer.fresh(layerSharedApplicationDataPlaneTest))("thread opens", (it) 
         assert.equal(later!.openedAt, DateTime.toEpochMillis(yield* DateTime.now));
         // Opening without a query keeps each pick and its time.
         assert.deepEqual(later!.picks, [
-          { query: "uploadthing docs", at: start + 60_000 },
+          { query: "uploader docs", at: start + 60_000 },
           { query: "upl", at: start },
         ]);
       }),

@@ -601,7 +601,7 @@ const TEMPO_TOOL_SENTENCES: ReadonlyMap<string, TempoToolSentence> = new Map<
     },
   ],
   [
-    "Create\nCreating\nCreated\nT3 threads",
+    "Create\nCreating\nCreated\nTempo threads",
     {
       detail: ({ status }: { status: string }) =>
         msg`${select(
@@ -635,7 +635,7 @@ const TEMPO_TOOL_SENTENCES: ReadonlyMap<string, TempoToolSentence> = new Map<
     },
   ],
   [
-    "List\nListing\nListed\nT3 threads",
+    "List\nListing\nListed\nTempo threads",
     {
       detail: ({ status }: { status: string }) =>
         msg`${select(
@@ -1553,7 +1553,7 @@ const TEMPO_TOOL_SENTENCES: ReadonlyMap<string, TempoToolSentence> = new Map<
     },
   ],
   [
-    "Update\nUpdating\nUpdated\nT3 thread metadata",
+    "Update\nUpdating\nUpdated\nTempo thread metadata",
     {
       detail: ({ status }: { status: string }) =>
         msg`${select(
