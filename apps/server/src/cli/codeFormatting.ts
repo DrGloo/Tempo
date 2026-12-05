@@ -8,6 +8,8 @@ import {
   ProviderInstanceId,
 } from "@drgloo/contracts";
 
+import { sanitizeSingleLine, sanitizeTerminalText } from "./tui/screen.ts";
+
 export interface AnsiPalette {
   readonly bold: (text: string) => string;
   readonly dim: (text: string) => string;
@@ -19,7 +21,7 @@ export interface AnsiPalette {
 }
 
 const wrapAnsi = (code: string, enabled: boolean) => (text: string) =>
-  enabled ? `\x1b[${code}m${text}\x1b[0m` : text;
+  enabled ? `\x1b[${code}m${text.replaceAll("\x1b[0m", `\x1b[0m\x1b[${code}m`)}\x1b[0m` : text;
 
 export function makeAnsiPalette(enabled: boolean): AnsiPalette {
   return {
@@ -92,6 +94,25 @@ const SLASH_COMMAND_NAMES: ReadonlyArray<string> = [
   "/exit",
 ];
 
+const DELEGATE_USAGE = "Usage: /delegate [--worktree <base-branch>] <provider[/model]> <task>";
+const FANOUT_USAGE = "Usage: /fanout [--worktree <base-branch>] <provider1,provider2,...> <task>";
+
+/** Splits `[--worktree <ref>] <target> <task>`; `undefined` when a part is missing. */
+function parseTargetAndTask(rest: string) {
+  let remaining = rest;
+  let worktree: string | undefined;
+  const flag = /^(?:--worktree|-w) +(\S+)\s+/.exec(remaining);
+  if (flag !== null) {
+    worktree = flag[1];
+    remaining = remaining.slice(flag[0].length).trim();
+  } else if (/^(?:--worktree|-w) /.test(remaining)) {
+    return undefined;
+  }
+  const parts = /^(\S+)\s+([\s\S]+)$/.exec(remaining);
+  if (parts === null) return undefined;
+  return { target: parts[1]!, task: parts[2]!.trim(), worktree };
+}
+
 /**
  * Parses a line starting with `/` into a local REPL slash command.
  * Returns `undefined` if the line is a normal prompt (does not start with `/`).
@@ -115,85 +136,21 @@ export function parseCodeSlashCommand(input: string): CodeSlashCommand | undefin
       return { type: "model", query: rest.length > 0 ? rest : undefined };
     case "delegate":
     case "spawn": {
-      if (rest.length === 0) {
-        return {
-          type: "error",
-          message: "Usage: /delegate [--worktree <base-branch>] <provider[/model]> <task>",
-        };
-      }
-      let remaining = rest;
-      let worktree: string | undefined;
-      if (remaining.startsWith("--worktree ") || remaining.startsWith("-w ")) {
-        const afterFlag = remaining.replace(/^(?:--worktree|-w)\s+/, "");
-        const branchEnd = afterFlag.search(/\s/);
-        if (branchEnd === -1) {
-          return {
-            type: "error",
-            message: "Usage: /delegate [--worktree <base-branch>] <provider[/model]> <task>",
-          };
-        }
-        worktree = afterFlag.slice(0, branchEnd).trim();
-        remaining = afterFlag.slice(branchEnd + 1).trim();
-      }
-      const targetEnd = remaining.search(/\s/);
-      if (targetEnd === -1) {
-        return {
-          type: "error",
-          message: "Usage: /delegate [--worktree <base-branch>] <provider[/model]> <task>",
-        };
-      }
-      const target = remaining.slice(0, targetEnd).trim();
-      const task = remaining.slice(targetEnd + 1).trim();
-      if (target.length === 0 || task.length === 0) {
-        return {
-          type: "error",
-          message: "Usage: /delegate [--worktree <base-branch>] <provider[/model]> <task>",
-        };
-      }
-      return { type: "delegate", target, task, worktree };
+      const parsed = parseTargetAndTask(rest);
+      if (parsed === undefined) return { type: "error", message: DELEGATE_USAGE };
+      return { type: "delegate", ...parsed };
     }
     case "fanout":
     case "orchestrate": {
-      if (rest.length === 0) {
-        return {
-          type: "error",
-          message: "Usage: /fanout [--worktree <base-branch>] <provider1,provider2,...> <task>",
-        };
-      }
-      let remaining = rest;
-      let worktree: string | undefined;
-      if (remaining.startsWith("--worktree ") || remaining.startsWith("-w ")) {
-        const afterFlag = remaining.replace(/^(?:--worktree|-w)\s+/, "");
-        const branchEnd = afterFlag.search(/\s/);
-        if (branchEnd === -1) {
-          return {
-            type: "error",
-            message: "Usage: /fanout [--worktree <base-branch>] <provider1,provider2,...> <task>",
-          };
-        }
-        worktree = afterFlag.slice(0, branchEnd).trim();
-        remaining = afterFlag.slice(branchEnd + 1).trim();
-      }
-      const targetEnd = remaining.search(/\s/);
-      if (targetEnd === -1) {
-        return {
-          type: "error",
-          message: "Usage: /fanout [--worktree <base-branch>] <provider1,provider2,...> <task>",
-        };
-      }
-      const targetsRaw = remaining.slice(0, targetEnd).trim();
-      const targets = targetsRaw
+      const parsed = parseTargetAndTask(rest);
+      const targets = parsed?.target
         .split(",")
         .map((part) => part.trim())
         .filter((part) => part.length > 0);
-      const task = remaining.slice(targetEnd + 1).trim();
-      if (targets.length === 0 || task.length === 0) {
-        return {
-          type: "error",
-          message: "Usage: /fanout [--worktree <base-branch>] <provider1,provider2,...> <task>",
-        };
+      if (parsed === undefined || targets === undefined || targets.length === 0) {
+        return { type: "error", message: FANOUT_USAGE };
       }
-      return { type: "fanout", targets, task, worktree };
+      return { type: "fanout", targets, task: parsed.task, worktree: parsed.worktree };
     }
     case "wait":
       return { type: "wait" };
@@ -233,7 +190,7 @@ export function parseCodeSlashCommand(input: string): CodeSlashCommand | undefin
       if (!VALID_RUNTIME_MODE_SET.has(rest as RuntimeMode)) {
         return {
           type: "error",
-          message: `Unknown mode '${rest}'. Choose: approval-required, auto-accept-edits, auto, full-access.`,
+          message: `Unknown mode '${sanitizeSingleLine(rest)}'. Choose: approval-required, auto-accept-edits, auto, full-access.`,
         };
       }
       return { type: "mode", mode: rest as RuntimeMode };
@@ -248,7 +205,7 @@ export function parseCodeSlashCommand(input: string): CodeSlashCommand | undefin
     case "q":
       return { type: "exit" };
     default:
-      return { type: "unknown", name };
+      return { type: "unknown", name: sanitizeSingleLine(name) };
   }
 }
 
@@ -260,22 +217,90 @@ export interface ResolvedProviderModel {
 }
 
 function providerDisplayName(provider: ServerProvider): string {
-  return provider.displayName ?? provider.instanceId;
+  return sanitizeSingleLine(provider.displayName ?? provider.instanceId);
 }
 
 function defaultModelForProvider(provider: ServerProvider) {
   return provider.models[0];
 }
 
-function providerMatchesQuery(provider: ServerProvider, queryLower: string): boolean {
-  const label = providerDisplayName(provider).toLowerCase();
+function providerMatchesExactly(provider: ServerProvider, queryLower: string): boolean {
   return (
     provider.instanceId.toLowerCase() === queryLower ||
     provider.driver.toLowerCase() === queryLower ||
-    label === queryLower ||
-    provider.instanceId.toLowerCase().startsWith(queryLower) ||
-    label.startsWith(queryLower)
+    providerDisplayName(provider).toLowerCase() === queryLower
   );
+}
+
+function providerMatchesPrefix(provider: ServerProvider, queryLower: string): boolean {
+  return (
+    provider.instanceId.toLowerCase().startsWith(queryLower) ||
+    providerDisplayName(provider).toLowerCase().startsWith(queryLower)
+  );
+}
+
+function resolvedFrom(
+  provider: ServerProvider,
+  model: ServerProvider["models"][number],
+): ResolvedProviderModel {
+  return {
+    providerInstanceId: provider.instanceId,
+    providerLabel: providerDisplayName(provider),
+    model: model.slug,
+    modelName: model.name,
+  };
+}
+
+function findExactModel(providers: ReadonlyArray<ServerProvider>, queryLower: string) {
+  for (const provider of providers) {
+    const model =
+      provider.models.find((entry) => entry.slug.toLowerCase() === queryLower) ??
+      provider.models.find((entry) => entry.name.toLowerCase() === queryLower);
+    if (model !== undefined) return resolvedFrom(provider, model);
+  }
+  return undefined;
+}
+
+function findPartialModel(providers: ReadonlyArray<ServerProvider>, queryLower: string) {
+  for (const provider of providers) {
+    const model = provider.models.find(
+      (entry) =>
+        entry.slug.toLowerCase().includes(queryLower) ||
+        entry.name.toLowerCase().includes(queryLower),
+    );
+    if (model !== undefined) return resolvedFrom(provider, model);
+  }
+  return undefined;
+}
+
+/** `provider/model`, falling back to a model slug that itself contains `/`. */
+function resolveSlashQuery(
+  providers: ReadonlyArray<ServerProvider>,
+  query: string,
+): ResolvedProviderModel | { readonly error: string } {
+  const slashIndex = query.indexOf("/");
+  const providerText = query.slice(0, slashIndex).trim();
+  const modelText = query.slice(slashIndex + 1).trim();
+  if (providerText.length === 0 || modelText.length === 0) {
+    return { error: `'${sanitizeSingleLine(query)}' is not a provider/model.` };
+  }
+  const providerQuery = providerText.toLowerCase();
+  const modelQuery = modelText.toLowerCase();
+  const exact = providers.find((p) => providerMatchesExactly(p, providerQuery));
+  const provider = exact ?? providers.find((p) => providerMatchesPrefix(p, providerQuery));
+  const direct =
+    (exact ? findExactModel([exact], modelQuery) : undefined) ??
+    findExactModel(providers, query.toLowerCase()) ??
+    (provider ? findExactModel([provider], modelQuery) : undefined) ??
+    (provider ? findPartialModel([provider], modelQuery) : undefined) ??
+    // An unrecognized prefix may be the vendor half of a slug such as `anthropic/claude`.
+    (provider ? undefined : findPartialModel(providers, query.toLowerCase()));
+  if (direct !== undefined) return direct;
+  return {
+    error: provider
+      ? `No model matching '${sanitizeSingleLine(modelText)}' found on ${providerDisplayName(provider)}.`
+      : `No enabled provider matches '${sanitizeSingleLine(providerText)}'. Run /providers to list available providers.`,
+  };
 }
 
 export function sortProvidersForPicker(
@@ -300,149 +325,45 @@ export function sortProvidersForPicker(
 export function resolveProviderModelSelection(
   providers: ReadonlyArray<ServerProvider>,
   query: string,
-  options?: {
-    readonly preferredProviderId?: string | undefined;
-    readonly includeDisabled?: boolean | undefined;
-  },
+  options?: { readonly preferredProviderId?: string | undefined },
 ): ResolvedProviderModel | { readonly error: string } {
   const trimmed = query.trim();
   if (trimmed.length === 0) {
     return { error: "Model or provider query is empty." };
   }
 
-  const available = options?.includeDisabled
-    ? providers
-    : providers.filter((p) => p.enabled && p.status !== "disabled" && p.models.length > 0);
+  const available = providers.filter(
+    (p) => p.enabled && p.status !== "disabled" && p.models.length > 0,
+  );
   if (available.length === 0) {
     return { error: "No enabled providers with models are available on this Tempo server." };
   }
 
-  // Explicit `provider/model` syntax
-  const slashIndex = trimmed.indexOf("/");
-  if (slashIndex !== -1) {
-    const providerQuery = trimmed.slice(0, slashIndex).trim().toLowerCase();
-    const modelQuery = trimmed
-      .slice(slashIndex + 1)
-      .trim()
-      .toLowerCase();
-    const provider = available.find((p) => providerMatchesQuery(p, providerQuery));
-    if (provider === undefined) {
-      return {
-        error: `No enabled provider matches '${trimmed.slice(0, slashIndex)}'. Run /providers to list available providers.`,
-      };
-    }
-    const label = providerDisplayName(provider);
-    if (modelQuery.length === 0) {
-      const fallback = defaultModelForProvider(provider);
-      if (fallback === undefined) {
-        return { error: `Provider '${label}' has no models.` };
-      }
-      return {
-        providerInstanceId: provider.instanceId,
-        providerLabel: label,
-        model: fallback.slug,
-        modelName: fallback.name,
-      };
-    }
-    const model =
-      provider.models.find((m) => m.slug.toLowerCase() === modelQuery) ??
-      provider.models.find((m) => m.name.toLowerCase() === modelQuery) ??
-      provider.models.find(
-        (m) =>
-          m.slug.toLowerCase().includes(modelQuery) || m.name.toLowerCase().includes(modelQuery),
-      );
-    if (model === undefined) {
-      return {
-        error: `No model matching '${trimmed.slice(slashIndex + 1)}' found on ${label}.`,
-      };
-    }
-    return {
-      providerInstanceId: provider.instanceId,
-      providerLabel: label,
-      model: model.slug,
-      modelName: model.name,
-    };
-  }
+  const preferred = options?.preferredProviderId;
+  const ordered = [
+    ...available.filter((p) => p.instanceId === preferred),
+    ...available.filter((p) => p.instanceId !== preferred),
+  ];
+  if (trimmed.includes("/")) return resolveSlashQuery(ordered, trimmed);
 
   const lower = trimmed.toLowerCase();
+  const exactProvider = available.find((p) => providerMatchesExactly(p, lower));
+  const exactDefault = exactProvider ? defaultModelForProvider(exactProvider) : undefined;
+  if (exactProvider && exactDefault) return resolvedFrom(exactProvider, exactDefault);
 
-  // Exact provider match first (e.g. `codex`, `claudeAgent`, `cursor`, `antigravity`)
-  const exactProvider = available.find(
-    (p) =>
-      p.instanceId.toLowerCase() === lower ||
-      p.driver.toLowerCase() === lower ||
-      providerDisplayName(p).toLowerCase() === lower,
-  );
-  if (exactProvider !== undefined) {
-    const model = defaultModelForProvider(exactProvider);
-    if (model !== undefined) {
-      return {
-        providerInstanceId: exactProvider.instanceId,
-        providerLabel: providerDisplayName(exactProvider),
-        model: model.slug,
-        modelName: model.name,
-      };
-    }
-  }
-
-  // Exact model slug match (preferring current provider if specified)
-  const ordered =
-    options?.preferredProviderId !== undefined
-      ? [
-          ...available.filter((p) => p.instanceId === options.preferredProviderId),
-          ...available.filter((p) => p.instanceId !== options.preferredProviderId),
-        ]
-      : available;
-
-  for (const provider of ordered) {
-    const exact = provider.models.find(
-      (m) => m.slug.toLowerCase() === lower || m.name.toLowerCase() === lower,
-    );
-    if (exact !== undefined) {
-      return {
-        providerInstanceId: provider.instanceId,
-        providerLabel: providerDisplayName(provider),
-        model: exact.slug,
-        modelName: exact.name,
-      };
-    }
-  }
-
-  // Fuzzy substring match on model slug/name (preferring ready providers)
   const readyFirst = [
     ...ordered.filter((p) => p.status === "ready"),
     ...ordered.filter((p) => p.status !== "ready"),
   ];
-  for (const provider of readyFirst) {
-    const fuzzy = provider.models.find(
-      (m) => m.slug.toLowerCase().includes(lower) || m.name.toLowerCase().includes(lower),
-    );
-    if (fuzzy !== undefined) {
-      return {
-        providerInstanceId: provider.instanceId,
-        providerLabel: providerDisplayName(provider),
-        model: fuzzy.slug,
-        modelName: fuzzy.name,
-      };
-    }
-  }
+  const model = findExactModel(ordered, lower) ?? findPartialModel(readyFirst, lower);
+  if (model !== undefined) return model;
 
-  // Prefix match on provider name as last resort
-  const prefixProvider = readyFirst.find((p) => providerMatchesQuery(p, lower));
-  if (prefixProvider !== undefined) {
-    const model = defaultModelForProvider(prefixProvider);
-    if (model !== undefined) {
-      return {
-        providerInstanceId: prefixProvider.instanceId,
-        providerLabel: providerDisplayName(prefixProvider),
-        model: model.slug,
-        modelName: model.name,
-      };
-    }
-  }
+  const prefixProvider = readyFirst.find((p) => providerMatchesPrefix(p, lower));
+  const prefixDefault = prefixProvider ? defaultModelForProvider(prefixProvider) : undefined;
+  if (prefixProvider && prefixDefault) return resolvedFrom(prefixProvider, prefixDefault);
 
   return {
-    error: `No provider or model matches '${trimmed}'. Run /providers to see available options.`,
+    error: `No provider or model matches '${sanitizeSingleLine(trimmed)}'. Run /providers to see available options.`,
   };
 }
 
@@ -498,7 +419,7 @@ export function pickDefaultModelSelection(
 }
 
 const truncateOneLine = (text: string, maxLen = 88): string => {
-  const oneLine = text.replaceAll(/\s+/g, " ").trim();
+  const oneLine = sanitizeTerminalText(text).replaceAll(/\s+/g, " ").trim();
   return oneLine.length > maxLen ? `${oneLine.slice(0, maxLen - 1)}…` : oneLine;
 };
 
@@ -521,7 +442,7 @@ export function formatTurnItemActivity(
           : "";
       const head = `  ${ansi.dim("⚙")} ${ansi.cyan("$")} ${ansi.dim(cmd)}${exitSuffix}`;
       if (item.exitCode !== undefined && item.exitCode !== 0 && item.output) {
-        const tail = item.output
+        const tail = sanitizeTerminalText(item.output)
           .trim()
           .split("\n")
           .slice(-3)
@@ -549,7 +470,7 @@ export function formatTurnItemActivity(
         item.additions !== undefined || item.deletions !== undefined
           ? ` ${ansi.green(`+${item.additions ?? 0}`)} ${ansi.red(`-${item.deletions ?? 0}`)}`
           : "";
-      return `  ${ansi.dim("✎")} ${ansi.dim(item.fileName)}${stats}`;
+      return `  ${ansi.dim("✎")} ${ansi.dim(sanitizeSingleLine(item.fileName))}${stats}`;
     }
     case "file_search": {
       const pattern = item.pattern ? truncateOneLine(item.pattern, 60) : "files";
@@ -560,7 +481,7 @@ export function formatTurnItemActivity(
       return `  ${ansi.dim("⌕")} ${ansi.dim(`web: ${query}`)}`;
     }
     case "dynamic_tool": {
-      const toolName = item.toolName ?? "tool";
+      const toolName = sanitizeSingleLine(item.toolName ?? "tool");
       return `  ${ansi.dim("⚙")} ${ansi.dim(toolName)}`;
     }
     case "subagent": {
@@ -572,12 +493,12 @@ export function formatTurnItemActivity(
             ? ansi.red("failed")
             : ansi.magenta(item.status);
       const childTag = item.childThreadId ? ` (${item.childThreadId.slice(0, 8)})` : "";
-      return `  ${ansi.magenta("⚡")} ${ansi.bold(item.providerInstanceId)}${childTag} [${badge}] ${ansi.dim(prompt)}`;
+      return `  ${ansi.magenta("⚡")} ${ansi.bold(sanitizeSingleLine(item.providerInstanceId))}${childTag} [${badge}] ${ansi.dim(prompt)}`;
     }
     case "thread_created":
-      return `  ${ansi.magenta("↳")} Spawned thread ${ansi.bold(item.targetProviderInstanceId)}/${item.targetModel} (${item.targetThreadId.slice(0, 8)})`;
+      return `  ${ansi.magenta("↳")} Spawned thread ${ansi.bold(sanitizeSingleLine(item.targetProviderInstanceId))}/${sanitizeSingleLine(item.targetModel)} (${item.targetThreadId.slice(0, 8)})`;
     case "error":
-      return `  ${ansi.red("✗")} ${ansi.red(item.failure.message)}`;
+      return `  ${ansi.red("✗")} ${ansi.red(sanitizeSingleLine(item.failure.message))}`;
     case "system_notice":
       return `  ${ansi.yellow("ℹ")} ${ansi.dim(truncateOneLine(item.message, 120))}`;
     default:
@@ -608,14 +529,16 @@ export function formatProvidersList(
     const statusLabel = isEnabled ? provider.status : "disabled (select in /model to enable)";
     const isCurrentProvider = active?.instanceId === provider.instanceId;
     lines.push(
-      `  ${statusDot} ${ansi.bold(providerDisplayName(provider))} ${ansi.dim(`(${provider.instanceId})`)}: ${statusLabel}${isCurrentProvider ? ansi.cyan(" [active]") : ""}`,
+      `  ${statusDot} ${ansi.bold(providerDisplayName(provider))} ${ansi.dim(`(${sanitizeSingleLine(provider.instanceId)})`)}: ${statusLabel}${isCurrentProvider ? ansi.cyan(" [active]") : ""}`,
     );
     if (isEnabled && provider.models.length > 0) {
       const previewModels = provider.models.slice(0, 8);
       for (const model of previewModels) {
         const isCurrentModel = isCurrentProvider && active?.model === model.slug;
         const marker = isCurrentModel ? ansi.cyan("▸ ") : "  ";
-        lines.push(`    ${marker}${model.slug} ${ansi.dim(`(${model.name})`)}`);
+        lines.push(
+          `    ${marker}${sanitizeSingleLine(model.slug)} ${ansi.dim(`(${sanitizeSingleLine(model.name)})`)}`,
+        );
       }
       if (provider.models.length > previewModels.length) {
         lines.push(
@@ -663,9 +586,9 @@ export function formatAgentsList(
           : entry.status === "failed"
             ? ansi.red(entry.status)
             : ansi.dim(entry.status);
-    const branchPart = entry.branch ? ansi.dim(` [${entry.branch}]`) : "";
+    const branchPart = entry.branch ? ansi.dim(` [${sanitizeSingleLine(entry.branch)}]`) : "";
     lines.push(
-      `  ${pointer} [${index}] ${ansi.bold(`${entry.provider}/${entry.model}`)} ${statusColor}${branchPart}: ${truncateOneLine(entry.title, 52)} ${ansi.dim(entry.threadId.slice(0, 8))}`,
+      `  ${pointer} [${index}] ${ansi.bold(sanitizeSingleLine(`${entry.provider}/${entry.model}`))} ${statusColor}${branchPart}: ${truncateOneLine(entry.title, 52)} ${ansi.dim(entry.threadId.slice(0, 8))}`,
     );
   });
   lines.push(
@@ -677,9 +600,11 @@ export function formatAgentsList(
 }
 
 export function formatSubagentUpdate(subagent: OrchestrationV2Subagent, ansi: AnsiPalette): string {
-  const modelLabel = subagent.model
-    ? `${subagent.providerInstanceId}/${subagent.model}`
-    : subagent.providerInstanceId;
+  const modelLabel = sanitizeSingleLine(
+    subagent.model
+      ? `${subagent.providerInstanceId}/${subagent.model}`
+      : subagent.providerInstanceId,
+  );
   const badge =
     subagent.status === "completed"
       ? ansi.green("completed")
@@ -718,9 +643,9 @@ export function completeCodeInput(
   if (cmd === "/model" || cmd === "/delegate" || cmd === "/spawn") {
     const candidates: Array<string> = [];
     for (const p of sortProvidersForPicker(providers)) {
-      candidates.push(p.instanceId);
+      candidates.push(sanitizeSingleLine(p.instanceId));
       for (const m of p.models.slice(0, 12)) {
-        candidates.push(`${p.instanceId}/${m.slug}`);
+        candidates.push(sanitizeSingleLine(`${p.instanceId}/${m.slug}`));
       }
     }
     const lower = arg.toLowerCase();
@@ -732,7 +657,9 @@ export function completeCodeInput(
     const lastComma = arg.lastIndexOf(",");
     const prefix = lastComma === -1 ? "" : arg.slice(0, lastComma + 1);
     const currentToken = (lastComma === -1 ? arg : arg.slice(lastComma + 1)).toLowerCase();
-    const candidates = sortProvidersForPicker(providers).map((p) => `${prefix}${p.instanceId}`);
+    const candidates = sortProvidersForPicker(providers).map(
+      (p) => `${prefix}${sanitizeSingleLine(p.instanceId)}`,
+    );
     const matches = candidates.filter((c) =>
       c.slice(prefix.length).toLowerCase().startsWith(currentToken),
     );

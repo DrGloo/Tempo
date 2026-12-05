@@ -117,6 +117,15 @@ const waitForLiveServer = Effect.fn("cli.code.waitForLiveServer")(function* <A, 
   });
 });
 
+// A closed terminal sends SIGHUP, which would otherwise kill the process with its sessions live.
+const interruptOnHangup = Effect.callback<never>((resume) => {
+  const onHangup = () => resume(Effect.interrupt);
+  process.once("SIGHUP", onHangup);
+  return Effect.sync(() => {
+    process.off("SIGHUP", onHangup);
+  });
+});
+
 /**
  * Connects to an already-running Tempo server for `baseDir`, or auto-starts a
  * quiet local headless server scoped to the lifetime of this CLI session.
@@ -165,7 +174,8 @@ export const withCodeServerConnection = Effect.fn("cli.code.withCodeServerConnec
             bootstrapFd: Option.none(),
             autoBootstrapProjectFromCwd: Option.none(),
             logWebSocketEvents: Option.none(),
-            tailscaleServeEnabled: Option.none(),
+            // A CLI session's private server is never published, whatever the environment says.
+            tailscaleServeEnabled: Option.some(false),
             tailscaleServePort: Option.none(),
             lan: Option.none(),
           },
@@ -258,5 +268,8 @@ export const withCodeServerConnection = Effect.fn("cli.code.withCodeServerConnec
         }),
       ).pipe(Effect.provide(authContext));
     }),
-  ).pipe(Effect.provideService(References.MinimumLogLevel, "Error"));
+  ).pipe(
+    Effect.provideService(References.MinimumLogLevel, "Error"),
+    Effect.raceFirst(interruptOnHangup),
+  );
 });

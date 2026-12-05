@@ -110,6 +110,82 @@ describe("OpenCode TUI layout", () => {
     expect(plain).not.toContain("Switch Theme");
   });
 
+  const plainLines = (overrides: Partial<TuiRenderState>) => {
+    const state = makeState(overrides);
+    const { frame } = renderTuiFrame(state);
+    expect(frame.lines.length).toBe(state.rows);
+    for (const line of frame.lines) {
+      expect(visibleLength(line)).toBeLessThanOrEqual(state.cols);
+    }
+    return frame.lines.map(stripAnsi);
+  };
+
+  it("neutralizes escapes and newlines in untrusted fields", () => {
+    const state = makeState({
+      threadTitle: "one\ntwo 漢字😀",
+      entries: [{ id: "a", kind: "assistant", text: "hi\x1b[2J\x1b]52;c;AAAA\x07 there" }],
+      toast: { text: "bad\nnews", tone: "error" },
+    });
+    const output = renderTuiFrame(state).frame.lines.join("");
+    expect(output).not.toContain("\x1b[2J");
+    expect(output).not.toContain("\x1b]52");
+    expect(output).not.toContain("\n");
+    expect(stripAnsi(output)).toContain("bad news");
+  });
+
+  it("counts hidden approval lines and keeps the selected choice on short terminals", () => {
+    const modal = {
+      kind: "approval",
+      requestId: "r",
+      requestKind: "command",
+      prompt: Array.from({ length: 40 }, (_, index) => `step ${index}`).join("\n"),
+      selectedIndex: 3,
+    } as const;
+    for (const rows of [8, 16]) {
+      const plain = plainLines({ rows, cols: 40, modal }).join("\n");
+      expect(plain).toMatch(/\d+ more lines/);
+      expect(plain).toContain("▸ [c] Cancel");
+    }
+  });
+
+  it("windows question options around the selection", () => {
+    const modal = {
+      kind: "question",
+      requestId: "r",
+      question: "Which?",
+      options: Array.from({ length: 30 }, (_, index) => ({ label: `option-${index}` })),
+      selectedIndex: 25,
+      customInput: "",
+    } as const;
+    expect(plainLines({ rows: 12, modal }).join("\n")).toContain("▸ option-25");
+  });
+
+  it("scrolls long composer and custom answer input to the cursor", () => {
+    const inputText = `${"漢".repeat(100)}END`;
+    const composer = renderTuiFrame(
+      makeState({ cols: 60, inputText, inputCursor: inputText.length }),
+    ).frame;
+    expect(composer.lines.map(stripAnsi).join("\n")).toContain("END");
+    expect(composer.cursorCol).toBeLessThan(60);
+    const modal = {
+      kind: "question",
+      requestId: "r",
+      question: "Why?",
+      options: [],
+      selectedIndex: 0,
+      customInput: inputText,
+    } as const;
+    expect(plainLines({ modal }).join("\n")).toContain("END");
+  });
+
+  it("stays within tiny terminals", () => {
+    plainLines({
+      rows: 6,
+      cols: 24,
+      slashSuggestions: [{ command: "/help", description: "Help" }],
+    });
+  });
+
   it("filters modal items case-insensitively", () => {
     const items = [
       { id: "1", label: "Claude", detail: "(claudeAgent)", value: 1 },

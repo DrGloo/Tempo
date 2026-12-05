@@ -38,6 +38,8 @@ it.layer(layerCliRuntime)("tempo code CLI", (it) => {
         baseDir,
         "--no-auto-start",
         "--once",
+        "--prompt",
+        "hi",
       ]).pipe(Effect.exit);
 
       assert.isTrue(Exit.isFailure(exit));

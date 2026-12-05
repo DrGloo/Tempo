@@ -5,7 +5,12 @@ import {
   TrimmedNonEmptyString,
   type ServerProvider,
 } from "@drgloo/contracts";
-import { describe, expect, it } from "vite-plus/test";
+// @effect-diagnostics-next-line nodeBuiltinImport:off
+import * as NodeStream from "node:stream";
+
+import { describe, expect, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 
 import {
   completeCodeInput,
@@ -18,13 +23,14 @@ import {
   resolveProviderModelSelection,
   sortProvidersForPicker,
 } from "./codeFormatting.ts";
-import { computePickerWindow, filterPickerItems } from "./codePicker.ts";
+import { computePickerWindow, filterPickerItems, interactiveSelect } from "./codePicker.ts";
 import {
   StreamingMarkdownRenderer,
   formatTurnFooter,
   renderHeaderCard,
   renderMarkdownBlock,
 } from "./codeRender.ts";
+import { visibleLength } from "./tui/screen.ts";
 
 function makeModel(slug: string, name: string): ServerProvider["models"][number] {
   return {
@@ -263,6 +269,58 @@ describe("codeRender", () => {
   });
 });
 
+describe("untrusted text and picker lifecycle", () => {
+  it("strips escapes from streamed markdown and the header card", () => {
+    expect(renderMarkdownBlock("a\x1b[2Jb\r\n```\r\n\x1b]0;x\x07c\r\n```\r\n", plain)).not.toMatch(
+      /\x1b|\r/,
+    );
+    const card = renderHeaderCard(
+      {
+        projectTitle: "漢字😀\nproject\x1b[2J",
+        workspaceRoot: "/tmp",
+        provider: "codex",
+        model: "m",
+        runtimeMode: "auto",
+        threadId: "t",
+        serverOrigin: "http://localhost",
+        autoStarted: false,
+        branch: null,
+        providerCount: 1,
+        columns: 30,
+      },
+      plain,
+    );
+    expect(card).not.toContain("\x1b[2J");
+    for (const line of card.split("\n")) expect(visibleLength(line)).toBeLessThanOrEqual(30);
+  });
+
+  it.effect("restores raw mode when the picker is interrupted", () =>
+    Effect.gen(function* () {
+      const rawModes: Array<boolean> = [];
+      const input = Object.assign(new NodeStream.PassThrough(), {
+        isTTY: true,
+        isRaw: false,
+        setRawMode: (mode: boolean) => rawModes.push(mode),
+      });
+      const output = Object.assign(new NodeStream.PassThrough(), {
+        isTTY: true,
+        rows: 8,
+        columns: 40,
+      });
+      const fiber = yield* interactiveSelect({
+        title: "Pick",
+        items: [{ value: 1, label: "one" }],
+        ansi: plain,
+        input: input as unknown as NodeJS.ReadStream,
+        output: output as unknown as NodeJS.WriteStream,
+      }).pipe(Effect.forkChild({ startImmediately: true }));
+      yield* Fiber.interrupt(fiber);
+      expect(rawModes).toEqual([true, false]);
+      expect(input.listenerCount("keypress")).toBe(0);
+    }),
+  );
+});
+
 describe("resolveProviderModelSelection", () => {
   it("resolves explicit provider/model queries", () => {
     const res = resolveProviderModelSelection(sampleProviders, "codex/gpt-5.4-mini");
@@ -292,6 +350,32 @@ describe("resolveProviderModelSelection", () => {
       model: "claude-opus-4-1",
       modelName: "Claude Opus 4.1",
     });
+  });
+
+  it("rejects empty provider or model tokens", () => {
+    for (const query of ["/gpt", "codex/", "/", " / "]) {
+      expect(resolveProviderModelSelection(sampleProviders, query)).toHaveProperty("error");
+    }
+  });
+
+  it("prefers exact providers and accepts model slugs containing a slash", () => {
+    const providers = [
+      makeProvider({
+        instanceId: "open_work",
+        driver: "opencode",
+        models: [makeModel("anthropic/claude-x", "Claude X")],
+      }),
+      makeProvider({ instanceId: "open", driver: "acp", models: [makeModel("m1", "M1")] }),
+    ];
+    expect(resolveProviderModelSelection(providers, "open/m1")).toMatchObject({
+      providerInstanceId: "open",
+    });
+    for (const query of ["anthropic/claude-x", "open_work/anthropic/claude-x"]) {
+      expect(resolveProviderModelSelection(providers, query)).toMatchObject({
+        providerInstanceId: "open_work",
+        model: "anthropic/claude-x",
+      });
+    }
   });
 
   it("ignores disabled providers", () => {

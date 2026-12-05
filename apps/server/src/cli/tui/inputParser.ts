@@ -1,3 +1,6 @@
+// @effect-diagnostics nodeBuiltinImport:off
+import * as NodeStringDecoder from "node:string_decoder";
+
 export type TuiInputEvent =
   | {
       readonly kind: "key";
@@ -34,192 +37,197 @@ export type TuiInputEvent =
       readonly text: string;
     };
 
+type KeyEvent = Extract<TuiInputEvent, { kind: "key" }>;
+
 const SGR_MOUSE_PREFIX = /^\x1b\[<(\d+);(\d+);(\d+)([Mm])/;
 const CSI_SEQ = /^\x1b\[([0-9;?]*)([A-Za-z~])/;
 const SS3_SEQ = /^\x1bO([A-Za-z])/;
+// A sequence the next chunk may still complete.
+const INCOMPLETE_SEQ = /^\x1b(?:|O|\[[0-9;?]*|\[<[0-9;]*|\[M[\s\S]{0,2})$/;
 const PASTE_START = "\x1b[200~";
 const PASTE_END = "\x1b[201~";
 
-/**
- * Parses a raw terminal stdin chunk into structured keyboard, SGR mouse, and paste events,
- * consuming all escape sequences atomically so mouse coordinates never leak into text input.
- */
-export function parseTerminalInput(raw: string): ReadonlyArray<TuiInputEvent> {
-  const events: Array<TuiInputEvent> = [];
-  let i = 0;
+const ARROW_KEYS: Readonly<Record<string, KeyEvent["name"]>> = {
+  A: "up",
+  B: "down",
+  C: "right",
+  D: "left",
+  H: "home",
+  F: "end",
+};
 
-  while (i < raw.length) {
-    const ch = raw[i];
-    if (ch === undefined) break;
+const TILDE_KEYS: Readonly<Record<string, KeyEvent["name"]>> = {
+  "1": "home",
+  "7": "home",
+  "4": "end",
+  "8": "end",
+  "3": "delete",
+  "5": "pageup",
+  "6": "pagedown",
+  "12": "f2",
+};
 
-    if (ch === "\x1b") {
-      const slice = raw.slice(i);
-
-      // 0. Bracketed paste: ESC [ 200 ~ ... ESC [ 201 ~
-      if (slice.startsWith(PASTE_START)) {
-        const endIdx = slice.indexOf(PASTE_END, PASTE_START.length);
-        const body =
-          endIdx >= 0 ? slice.slice(PASTE_START.length, endIdx) : slice.slice(PASTE_START.length);
-        const normalized = body.replaceAll("\r\n", "\n").replaceAll("\r", "\n");
-        if (normalized.length > 0) {
-          events.push({ kind: "paste", text: normalized });
-        }
-        i += endIdx >= 0 ? endIdx + PASTE_END.length : slice.length;
-        continue;
-      }
-
-      // 1. SGR mouse sequence: ESC [ < btn ; x ; y M|m
-      const mouse = SGR_MOUSE_PREFIX.exec(slice);
-      if (mouse !== null) {
-        events.push({
-          kind: "mouse",
-          button: Number.parseInt(mouse[1] ?? "0", 10),
-          x: Number.parseInt(mouse[2] ?? "0", 10),
-          y: Number.parseInt(mouse[3] ?? "0", 10),
-          release: mouse[4] === "m",
-        });
-        i += mouse[0].length;
-        continue;
-      }
-
-      // 2. Legacy X10 mouse sequence: ESC [ M <b+32> <x+32> <y+32>
-      if (slice.startsWith("\x1b[M") && slice.length >= 6) {
-        const b = slice.charCodeAt(3) - 32;
-        const x = slice.charCodeAt(4) - 32;
-        const y = slice.charCodeAt(5) - 32;
-        events.push({ kind: "mouse", button: b, x, y, release: false });
-        i += 6;
-        continue;
-      }
-
-      // 3. Standard CSI escape sequences (arrows, Home/End, PgUp/PgDn, Delete, F2, Shift+Enter)
-      const csi = CSI_SEQ.exec(slice);
-      if (csi !== null) {
-        const params = csi[1] ?? "";
-        const final = csi[2] ?? "";
-        const hasAlt = params === "1;3" || params === "1;9";
-        i += csi[0].length;
-        if (final === "A") events.push({ kind: "key", name: "up" });
-        else if (final === "B") events.push({ kind: "key", name: "down" });
-        else if (final === "C")
-          events.push({ kind: "key", name: "right", alt: hasAlt || undefined });
-        else if (final === "D")
-          events.push({ kind: "key", name: "left", alt: hasAlt || undefined });
-        else if (final === "H") events.push({ kind: "key", name: "home" });
-        else if (final === "F") events.push({ kind: "key", name: "end" });
-        else if (final === "~") {
-          if (params === "1" || params === "7") events.push({ kind: "key", name: "home" });
-          else if (params === "4" || params === "8") events.push({ kind: "key", name: "end" });
-          else if (params === "3") events.push({ kind: "key", name: "delete" });
-          else if (params === "5") events.push({ kind: "key", name: "pageup" });
-          else if (params === "6") events.push({ kind: "key", name: "pagedown" });
-          else if (params === "12") events.push({ kind: "key", name: "f2" });
-        } else if (final === "u" && params.startsWith("13;")) {
-          // Kitty / Ghostty CSI u Shift+Enter
-          events.push({ kind: "key", name: "return", shift: true });
-        }
-        // Any other CSI sequence (focus in/out, etc.) is silently consumed.
-        continue;
-      }
-
-      // 4. SS3 sequences (arrows, Home/End, F2)
-      const ss3 = SS3_SEQ.exec(slice);
-      if (ss3 !== null) {
-        const final = ss3[1] ?? "";
-        i += ss3[0].length;
-        if (final === "A") events.push({ kind: "key", name: "up" });
-        else if (final === "B") events.push({ kind: "key", name: "down" });
-        else if (final === "C") events.push({ kind: "key", name: "right" });
-        else if (final === "D") events.push({ kind: "key", name: "left" });
-        else if (final === "H") events.push({ kind: "key", name: "home" });
-        else if (final === "F") events.push({ kind: "key", name: "end" });
-        else if (final === "Q") events.push({ kind: "key", name: "f2" });
-        continue;
-      }
-
-      // 5. Alt+Enter (ESC followed by CR or LF)
-      if (slice.length >= 2 && (slice[1] === "\r" || slice[1] === "\n")) {
-        events.push({ kind: "key", name: "return", shift: true });
-        i += 2;
-        continue;
-      }
-
-      // 6. Alt+Backspace (macOS Option+Backspace)
-      if (slice.length >= 2 && (slice[1] === "\x7f" || slice[1] === "\x08")) {
-        events.push({ kind: "key", name: "backspace", alt: true });
-        i += 2;
-        continue;
-      }
-
-      // 7. Alt+b / Alt+f (macOS Option+Left / Option+Right)
-      if (slice.length >= 2 && slice[1] === "b") {
-        events.push({ kind: "key", name: "left", alt: true });
-        i += 2;
-        continue;
-      }
-      if (slice.length >= 2 && slice[1] === "f") {
-        events.push({ kind: "key", name: "right", alt: true });
-        i += 2;
-        continue;
-      }
-
-      // 8. Bare Escape key (only when ESC is alone at end of chunk or followed by another ESC)
-      if (slice.length === 1 || slice[1] === "\x1b") {
-        events.push({ kind: "key", name: "escape" });
-        i += 1;
-        continue;
-      }
-
-      // Unknown Alt+<char> sequence: consume both bytes cleanly without leaking text.
-      i += 2;
-      continue;
-    }
-
-    const code = ch.charCodeAt(0);
-
-    // Enter / Return
-    if (ch === "\r") {
-      events.push({ kind: "key", name: "return" });
-      i += 1;
-      continue;
-    }
-    // Ctrl+J / LF -> newline
-    if (ch === "\n") {
-      events.push({ kind: "key", name: "char", str: "j", ctrl: true });
-      i += 1;
-      continue;
-    }
-    // Tab
-    if (ch === "\t") {
-      events.push({ kind: "key", name: "tab" });
-      i += 1;
-      continue;
-    }
-    // Backspace (DEL 0x7f or BS 0x08)
-    if (code === 0x7f || code === 0x08) {
-      events.push({ kind: "key", name: "backspace" });
-      i += 1;
-      continue;
-    }
-    // Ctrl+A .. Ctrl+Z (0x01 .. 0x1a)
-    if (code >= 1 && code <= 26) {
-      const letter = String.fromCharCode(code + 96);
-      events.push({ kind: "key", name: "char", str: letter, ctrl: true });
-      i += 1;
-      continue;
-    }
-
-    // Printable UTF-8 character (including surrogate pairs / emoji)
-    if (code >= 32) {
-      const cp = raw.codePointAt(i);
-      const charStr = cp !== undefined ? String.fromCodePoint(cp) : ch;
-      events.push({ kind: "key", name: "char", str: charStr });
-      i += charStr.length;
-      continue;
-    }
-
-    i += 1;
+function csiKey(params: string, final: string): KeyEvent | undefined {
+  const arrow = ARROW_KEYS[final];
+  if (arrow !== undefined) {
+    const alt = (arrow === "left" || arrow === "right") && (params === "1;3" || params === "1;9");
+    return { kind: "key", name: arrow, ...(alt ? { alt } : {}) };
   }
+  if (final === "~") {
+    const name = TILDE_KEYS[params];
+    return name === undefined ? undefined : { kind: "key", name };
+  }
+  // Kitty / Ghostty CSI u Shift+Enter
+  if (final === "u" && params.startsWith("13;")) {
+    return { kind: "key", name: "return", shift: true };
+  }
+  return undefined;
+}
 
-  return events;
+/** Parses one escape sequence at the start of `slice`; `length` is how much it consumed. */
+function parseEscape(slice: string): { length: number; event?: TuiInputEvent | undefined } {
+  const mouse = SGR_MOUSE_PREFIX.exec(slice);
+  if (mouse !== null) {
+    return {
+      length: mouse[0].length,
+      event: {
+        kind: "mouse",
+        button: Number(mouse[1]),
+        x: Number(mouse[2]),
+        y: Number(mouse[3]),
+        release: mouse[4] === "m",
+      },
+    };
+  }
+  // Legacy X10 mouse: ESC [ M <b+32> <x+32> <y+32>
+  if (slice.startsWith("\x1b[M") && slice.length >= 6) {
+    return {
+      length: 6,
+      event: {
+        kind: "mouse",
+        button: slice.charCodeAt(3) - 32,
+        x: slice.charCodeAt(4) - 32,
+        y: slice.charCodeAt(5) - 32,
+        release: false,
+      },
+    };
+  }
+  const csi = CSI_SEQ.exec(slice);
+  // Any other CSI sequence (focus in/out, etc.) is silently consumed.
+  if (csi !== null) return { length: csi[0].length, event: csiKey(csi[1] ?? "", csi[2] ?? "") };
+  const ss3 = SS3_SEQ.exec(slice);
+  if (ss3 !== null) {
+    const final = ss3[1] ?? "";
+    const name = final === "Q" ? "f2" : ARROW_KEYS[final];
+    return { length: 3, event: name === undefined ? undefined : { kind: "key", name } };
+  }
+  const next = slice[1];
+  if (next === undefined || next === "\x1b") {
+    return { length: 1, event: { kind: "key", name: "escape" } };
+  }
+  if (next === "\r" || next === "\n") {
+    return { length: 2, event: { kind: "key", name: "return", shift: true } };
+  }
+  if (next === "\x7f" || next === "\x08") {
+    return { length: 2, event: { kind: "key", name: "backspace", alt: true } };
+  }
+  // Alt+b / Alt+f (macOS Option+Left / Option+Right)
+  if (next === "b") return { length: 2, event: { kind: "key", name: "left", alt: true } };
+  if (next === "f") return { length: 2, event: { kind: "key", name: "right", alt: true } };
+  // Unknown Alt+<char>: consume both without leaking text.
+  return { length: 2 };
+}
+
+function parseCharacter(raw: string, index: number): { length: number; event?: KeyEvent } {
+  const code = raw.charCodeAt(index);
+  const key = (name: KeyEvent["name"]) => ({ length: 1, event: { kind: "key" as const, name } });
+  if (code === 0x0d) return key("return");
+  if (code === 0x09) return key("tab");
+  if (code === 0x7f || code === 0x08) return key("backspace");
+  // Ctrl+A .. Ctrl+Z; LF arrives here as Ctrl+J (newline).
+  if (code >= 1 && code <= 26) {
+    return {
+      length: 1,
+      event: { kind: "key", name: "char", str: String.fromCharCode(code + 96), ctrl: true },
+    };
+  }
+  if (code < 32) return { length: 1 };
+  const str = String.fromCodePoint(raw.codePointAt(index) ?? code);
+  return { length: str.length, event: { kind: "key", name: "char", str } };
+}
+
+const pasteEvent = (body: string): ReadonlyArray<TuiInputEvent> => {
+  const text = body.replaceAll("\r\n", "\n").replaceAll("\r", "\n");
+  return text.length > 0 ? [{ kind: "paste", text }] : [];
+};
+
+/**
+ * Stateful stdin parser: escape sequences, bracketed paste, and UTF-8 characters may all arrive
+ * split across chunks. Consumes sequences atomically so mouse coordinates never leak into text.
+ */
+export function createTerminalInputParser() {
+  const decoder = new NodeStringDecoder.StringDecoder("utf8");
+  let pending = "";
+  let paste: string | undefined;
+
+  const parse = (text: string): ReadonlyArray<TuiInputEvent> => {
+    const events: Array<TuiInputEvent> = [];
+    let raw = pending + text;
+    pending = "";
+    let index = 0;
+    while (index < raw.length) {
+      if (paste !== undefined) {
+        // The end marker itself can be split, so search the accumulated tail.
+        const searchFrom = Math.max(0, paste.length - PASTE_END.length);
+        paste += raw.slice(index);
+        const end = paste.indexOf(PASTE_END, searchFrom);
+        if (end === -1) return events;
+        events.push(...pasteEvent(paste.slice(0, end)));
+        raw = paste.slice(end + PASTE_END.length);
+        paste = undefined;
+        index = 0;
+        continue;
+      }
+      let parsed: { length: number; event?: TuiInputEvent | undefined };
+      if (raw[index] === "\x1b") {
+        const slice = raw.slice(index);
+        if (slice.startsWith(PASTE_START)) {
+          paste = "";
+          index += PASTE_START.length;
+          continue;
+        }
+        if (INCOMPLETE_SEQ.test(slice)) {
+          pending = slice;
+          break;
+        }
+        parsed = parseEscape(slice);
+      } else {
+        parsed = parseCharacter(raw, index);
+      }
+      if (parsed.event !== undefined) events.push(parsed.event);
+      index += parsed.length;
+    }
+    return events;
+  };
+
+  return {
+    push: (chunk: Buffer | string): ReadonlyArray<TuiInputEvent> =>
+      parse(typeof chunk === "string" ? chunk : decoder.write(chunk)),
+    /** True while a partial escape sequence waits; call `flush` if nothing else arrives. */
+    hasPendingEscape: (): boolean => pending.length > 0,
+    /** Treats what is buffered as complete, so a lone ESC becomes the Escape key. */
+    flush: (): ReadonlyArray<TuiInputEvent> => {
+      const rest = pending;
+      pending = "";
+      if (rest.length === 0) return [];
+      const parsed = parseEscape(rest);
+      return parsed.event === undefined ? [] : [parsed.event];
+    },
+  };
+}
+
+/** Parses one complete chunk. */
+export function parseTerminalInput(raw: string): ReadonlyArray<TuiInputEvent> {
+  const parser = createTerminalInputParser();
+  return [...parser.push(raw), ...parser.flush()];
 }
