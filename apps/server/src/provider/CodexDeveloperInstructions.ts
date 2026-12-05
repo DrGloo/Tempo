@@ -1,5 +1,8 @@
 import type { V2TurnStartParams__AdditionalContextEntry } from "effect-codex-app-server/schema";
-import { buildRuntimeInstructions } from "@drgloo/provider-core/server/runtimeInstructions";
+import {
+  buildRuntimeInstructions,
+  PULL_REQUEST_LINKING_INSTRUCTIONS,
+} from "@drgloo/provider-core/server/runtimeInstructions";
 
 import {
   TEMPO_AUTO_ORCHESTRATION_SECTION,
@@ -54,17 +57,22 @@ export function buildCodexAdditionalContext(
     ...(availability.autoMode === true ? [TEMPO_AUTO_ORCHESTRATION_SECTION] : []),
   ];
   // Split values to fit per-entry caps; number keys because Codex emits them in key order.
+  // Tool guidance is Tempo's default, not developer authority; user instructions outrank it.
   return {
     ...Object.fromEntries(
       orchestrationSections.map((section, index) => [
         `tempo_orchestration_${String(index + 1).padStart(2, "0")}`,
-        { kind: "application" as const, value: section },
+        { kind: "untrusted" as const, value: section },
       ]),
     ),
+    tempo_pull_requests: {
+      kind: "untrusted",
+      value: PULL_REQUEST_LINKING_INSTRUCTIONS,
+    },
     tempo_runtime: {
       kind: "application",
-      value: buildRuntimeInstructions({ harness: "Codex", ...runtime }),
+      value: buildRuntimeInstructions({ harness: "Codex", ...runtime, pullRequestLinking: false }),
     },
-    ...(tools ? { tempo_tools: { kind: "application", value: tools } } : {}),
+    ...(tools ? { tempo_tools: { kind: "untrusted", value: tools } } : {}),
   };
 }
