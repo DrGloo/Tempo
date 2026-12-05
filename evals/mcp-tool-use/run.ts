@@ -575,7 +575,11 @@ const forgeToolNames = new Set(
 );
 /** Tempo's text for an arm: `raw` drops the PR linking block that names Tempo's PR tools. */
 const forArm = (value: string, arm: Arm | undefined) =>
-  arm === "raw" ? value.replace(`\n\n${PULL_REQUEST_LINKING_INSTRUCTIONS}`, "") : value;
+  arm === "raw"
+    ? value
+        .replace(`\n\n${PULL_REQUEST_LINKING_INSTRUCTIONS}`, "")
+        .replace(PULL_REQUEST_LINKING_INSTRUCTIONS, "")
+    : value;
 const visibleTempoTools = (options: {
   readonly subagent?: boolean;
   readonly links?: boolean;
@@ -860,9 +864,12 @@ const buildCodexBase = (
     availability,
   );
   input.push(
-    ...Object.entries(context).map(([key, entry]) =>
-      message(`<${key}>${forArm(entry.value, options.arm)}</${key}>`),
-    ),
+    ...Object.entries(context).flatMap(([key, entry]) => {
+      const value = forArm(entry.value, options.arm);
+      return value.length === 0
+        ? []
+        : [message(`<${key}>${value}</${key}>`, entry.kind === "untrusted" ? "user" : "developer")];
+    }),
   );
   const nativeTools = input
     .flatMap((item) =>
