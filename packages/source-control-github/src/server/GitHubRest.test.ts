@@ -645,14 +645,28 @@ describe("GitHubCredentials", () => {
 
   it.effect("reports a gh timeout as a timeout and does not cache it", () => {
     let calls = 0;
-    return Effect.gen(function* () {
-      const credentials = yield* GitHubCredentials.GitHubCredentials;
-      const first = yield* Effect.flip(credentials.get("github.com"));
-      expect(first._tag).toBe("GitHubCliTimeoutError");
-      expect(first.message).not.toContain("gh auth status");
-      expect((yield* credentials.get("github.com")).source).toBe("gh");
-      expect(calls).toBe(2);
-    }).pipe(
+    const savedGhToken = process.env.GH_TOKEN;
+    const savedGithubToken = process.env.GITHUB_TOKEN;
+    return Effect.acquireUseRelease(
+      Effect.sync(() => {
+        delete process.env.GH_TOKEN;
+        delete process.env.GITHUB_TOKEN;
+      }),
+      () =>
+        Effect.gen(function* () {
+          const credentials = yield* GitHubCredentials.GitHubCredentials;
+          const first = yield* Effect.flip(credentials.get("github.com"));
+          expect(first._tag).toBe("GitHubCliTimeoutError");
+          expect(first.message).not.toContain("gh auth status");
+          expect((yield* credentials.get("github.com")).source).toBe("gh");
+          expect(calls).toBe(2);
+        }),
+      () =>
+        Effect.sync(() => {
+          if (savedGhToken !== undefined) process.env.GH_TOKEN = savedGhToken;
+          if (savedGithubToken !== undefined) process.env.GITHUB_TOKEN = savedGithubToken;
+        }),
+    ).pipe(
       Effect.provide(
         credentialsWith(() =>
           ++calls === 1
