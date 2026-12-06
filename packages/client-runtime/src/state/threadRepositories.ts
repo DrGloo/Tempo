@@ -1,4 +1,4 @@
-import { mFallback, msg, plural, part } from "gt-i18n";
+import { mFallback, msg } from "gt-i18n";
 import {
   repositoryRewindCheckpoint,
   TASK_FOLDER_DEFAULT_REPOSITORIES_MAX,
@@ -711,13 +711,9 @@ export function resolveWorktreeRepositorySelection(
         : selected.length !== 1 && selected.length === choices.length
           ? resolve(msg("All repositories"))
           : resolve(
-              msg`${plural(
-                { count: selected.length },
-                {
-                  one: part`${{ count: selected.length }} repository`,
-                  other: part`${{ count: selected.length }} repositories`,
-                },
-              )}`,
+              msg("{count, plural, one {{count} repository} other {{count} repositories}}", {
+                count: selected.length,
+              }),
             ),
     needsChoice,
     strategyRepositories: chosen === undefined ? undefined : selected.map((path) => ({ path })),

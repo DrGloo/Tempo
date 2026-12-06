@@ -9,7 +9,7 @@ import { formatModelSlugName, resolveSelectableModel } from "@drgloo/shared/mode
 import { fileDisplayName } from "@drgloo/shared/path";
 import { resolveModelShortName } from "../providerClients.ts";
 import { isTerminalSubagentStatus } from "./subagentRuntime.ts";
-import { mFallback, msg, plural, part } from "gt-i18n";
+import { mFallback, msg } from "gt-i18n";
 import type { MessageResolver } from "../errors/translatable.ts";
 
 export function subagentGroupSummary(
@@ -22,22 +22,15 @@ export function subagentGroupSummary(
   return {
     label: active
       ? resolve(
-          msg`${plural(
+          msg(
+            "{count, plural, one {Kicked off {count} subagent} other {Kicked off {count} subagents}}",
             { count: members.length },
-            {
-              one: part`Kicked off ${{ count: members.length }} subagent`,
-              other: part`Kicked off ${{ count: members.length }} subagents`,
-            },
-          )}`,
+          ),
         )
       : resolve(
-          msg`${plural(
-            { count: members.length },
-            {
-              one: part`Ran ${{ count: members.length }} subagent`,
-              other: part`Ran ${{ count: members.length }} subagents`,
-            },
-          )}`,
+          msg("{count, plural, one {Ran {count} subagent} other {Ran {count} subagents}}", {
+            count: members.length,
+          }),
         ),
     active,
     failed: members.some(({ status }) => status === "failed"),
@@ -45,11 +38,11 @@ export function subagentGroupSummary(
 }
 
 const SUBAGENT_STATUS_COUNTS = {
-  working: ({ count }: { count: number }) => msg`${{ count }} working`,
-  done: ({ count }: { count: number }) => msg`${{ count }} done`,
-  failed: ({ count }: { count: number }) => msg`${{ count }} failed`,
-  stopped: ({ count }: { count: number }) => msg`${{ count }} stopped`,
-  idle: ({ count }: { count: number }) => msg`${{ count }} idle`,
+  working: ({ count }: { count: number }) => msg("{count} working", { count }),
+  done: ({ count }: { count: number }) => msg("{count} done", { count }),
+  failed: ({ count }: { count: number }) => msg("{count} failed", { count }),
+  stopped: ({ count }: { count: number }) => msg("{count} stopped", { count }),
+  idle: ({ count }: { count: number }) => msg("{count} idle", { count }),
 };
 
 export function summarizeSubagentStatuses(
@@ -130,7 +123,7 @@ export function resolveSubagentMetadata(
     input.childProject.id !== input.parentThread.projectId
       ? [
           {
-            label: resolve(msg({ context: "field label" })`Project`),
+            label: resolve(msg("Project", { $context: "field label" })),
             value: input.childProject.title,
           },
         ]
@@ -139,10 +132,10 @@ export function resolveSubagentMetadata(
       ? [
           {
             label: input.childThread?.branch
-              ? resolve(msg({ context: "field label" })`Branch`)
+              ? resolve(msg("Branch", { $context: "field label" }))
               : input.childThread?.worktreePath
-                ? resolve(msg({ context: "field label" })`Worktree`)
-                : resolve(msg({ context: "field label" })`Workspace`),
+                ? resolve(msg("Worktree", { $context: "field label" }))
+                : resolve(msg("Workspace", { $context: "field label" })),
             value: input.childThread?.branch ?? fileDisplayName(childWorkspace),
           },
         ]

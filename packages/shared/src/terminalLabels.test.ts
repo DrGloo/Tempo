@@ -4,7 +4,7 @@ import { DEFAULT_TERMINAL_ID, TerminalOpenInput } from "@drgloo/contracts";
 import * as Schema from "effect/Schema";
 import { mFallback } from "gt-i18n";
 import { getTerminalLabel, nextTerminalId } from "./terminalLabels.ts";
-import type { MFunctionType } from "gt-i18n/internal/string";
+import type { MFunctionType } from "gt-i18n/types";
 import { resolveTerminalSessionLabel } from "./terminalLabelsCopy.ts";
 
 const decodeTerminalOpen = Schema.decodeUnknownSync(TerminalOpenInput);

@@ -14,7 +14,7 @@ import {
   threadLinkCandidates,
   threadLinkRefs,
 } from "./threadLinks.ts";
-import type { MFunctionType } from "gt-i18n/internal/string";
+import type { MFunctionType } from "gt-i18n/types";
 import { relabelThreadLinks } from "./threadLinksCopy.ts";
 
 const ref = (environmentId: string, threadId = "chat-1") => ({

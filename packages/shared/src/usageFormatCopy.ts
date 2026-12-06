@@ -1,7 +1,6 @@
 import type { UsageSource } from "@drgloo/contracts";
-import { msg, plural, part } from "gt-i18n";
+import { mFallback, msg } from "gt-i18n";
 import type { MessageResolver } from "./messageResolver.ts";
-import { bridgeResolver } from "./resolveMarked.ts";
 
 import {
   formatRelativeHourShort as formatRelativeHourShortWith,
@@ -12,18 +11,14 @@ import type { UsageContractMismatch } from "./usageMerge.ts";
 /** @public */
 export function usageSourceMessages(
   sources: readonly UsageSource[],
-  resolve: MessageResolver = bridgeResolver(),
+  resolve: MessageResolver = mFallback,
 ): readonly string[] {
-  resolve = bridgeResolver(resolve);
   return usageSourceMessagesWith(sources, (count) =>
     resolve(
-      msg`${plural(
+      msg(
+        "{count, plural, one {{count} malformed or inconsistent usage record was skipped; usage may be incomplete.} other {{count} malformed or inconsistent usage records were skipped; usage may be incomplete.}}",
         { count },
-        {
-          one: part`${{ count }} malformed or inconsistent usage record was skipped; usage may be incomplete.`,
-          other: part`${{ count }} malformed or inconsistent usage records were skipped; usage may be incomplete.`,
-        },
-      )}`,
+      ),
     ),
   );
 }
@@ -32,15 +27,19 @@ export function usageSourceMessages(
 export function formatUsageContractMismatch(
   environmentLabel: string,
   mismatch: Pick<UsageContractMismatch, "direction">,
-  resolve: MessageResolver = bridgeResolver(),
+  resolve: MessageResolver = mFallback,
 ): string {
-  resolve = bridgeResolver(resolve);
   return mismatch.direction === "serverBehind"
     ? resolve(
-        msg`${{ environment: environmentLabel }} runs an older server version and is excluded from totals.`,
+        msg("{environment} runs an older server version and is excluded from totals.", {
+          environment: environmentLabel,
+        }),
       )
     : resolve(
-        msg`This client is older than the server on ${{ environment: environmentLabel }}; its usage is excluded from totals.`,
+        msg(
+          "This client is older than the server on {environment}; its usage is excluded from totals.",
+          { environment: environmentLabel },
+        ),
       );
 }
 
@@ -50,17 +49,18 @@ export function formatRelativeHourShort(
   relativeTo: string,
   timeZone?: string,
   hour12 = true,
-  resolve: MessageResolver = bridgeResolver(),
+  resolve: MessageResolver = mFallback,
   locale?: string,
 ): string {
-  resolve = bridgeResolver(resolve);
   return formatRelativeHourShortWith(
     hourStart,
     relativeTo,
     timeZone,
     hour12,
     (hour, daysAgo) =>
-      daysAgo === 0 ? resolve(msg`${{ hour }} today`) : resolve(msg`${{ hour }} yesterday`),
+      daysAgo === 0
+        ? resolve(msg("{hour} today", { hour }))
+        : resolve(msg("{hour} yesterday", { hour })),
     locale,
   );
 }

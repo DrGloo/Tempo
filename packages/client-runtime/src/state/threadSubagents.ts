@@ -5,7 +5,7 @@ import type { MessageResolver } from "../errors/translatable.ts";
 
 import { isActiveSubagentStatus, isTerminalSubagentStatus } from "./subagentRuntime.ts";
 import { resolveActiveThreadRun } from "./threadWorkflows.ts";
-import { mFallback, msg, plural, part } from "gt-i18n";
+import { mFallback, msg } from "gt-i18n";
 
 type Projection = OrchestrationV2ThreadProjection;
 type Subagent = OrchestrationV2Subagent;
@@ -111,26 +111,19 @@ export function resolveSubagentPillSegment(
     return {
       label: `${turn.liveCount}/${total}`,
       accessibilityLabel: resolve(
-        msg`${plural(
-          { total },
-          {
-            one: part`${{ live: turn.liveCount }} of ${{ total }} agent working`,
-            other: part`${{ live: turn.liveCount }} of ${{ total }} agents working`,
-          },
-        )}`,
+        msg(
+          "{total, plural, one {{live} of {total} agent working} other {{live} of {total} agents working}}",
+          { total, live: turn.liveCount },
+        ),
       ),
     };
   }
   return {
-    label: resolve(msg`${{ count: turn.settledCount }} done`),
+    label: resolve(msg("{count} done", { count: turn.settledCount })),
     accessibilityLabel: resolve(
-      msg`${plural(
-        { count: turn.settledCount },
-        {
-          one: part`${{ count: turn.settledCount }} agent done`,
-          other: part`${{ count: turn.settledCount }} agents done`,
-        },
-      )}`,
+      msg("{count, plural, one {{count} agent done} other {{count} agents done}}", {
+        count: turn.settledCount,
+      }),
     ),
   };
 }

@@ -1,4 +1,4 @@
-import { mFallback, msg, type Msg } from "gt-i18n";
+import { mFallback, msg } from "gt-i18n";
 import {
   type MarkedText,
   markedTextEnglish,
@@ -105,7 +105,9 @@ export class VcsActionUnavailableError extends Schema.TaggedError<VcsActionUnava
 
   get i18nMessage(): MarkedText {
     return [
-      msg`Source control operation '${{ operation: this.operation.replaceAll("_", " ") }}' is unavailable.`,
+      msg("Source control operation ''{operation}'' is unavailable.", {
+        operation: this.operation.replaceAll("_", " "),
+      }),
     ];
   }
 }
@@ -129,8 +131,13 @@ export class VcsActionRemoteFailureError extends Schema.TaggedError<VcsActionRem
   get i18nMessage(): MarkedText {
     return [
       this.phase === null
-        ? msg`Source control action '${{ action: this.action }}' failed during execution.`
-        : msg`Source control action '${{ action: this.action }}' failed during ${{ phase: this.phase }}.`,
+        ? msg("Source control action ''{action}'' failed during execution.", {
+            action: this.action,
+          })
+        : msg("Source control action ''{action}'' failed during {phase}.", {
+            action: this.action,
+            phase: this.phase,
+          }),
     ];
   }
 }
@@ -151,7 +158,9 @@ export class VcsActionMissingTerminalEventError extends Schema.TaggedError<VcsAc
 
   get i18nMessage(): MarkedText {
     return [
-      msg`Source control action '${{ action: this.action }}' ended without a terminal result.`,
+      msg("Source control action ''{action}'' ended without a terminal result.", {
+        action: this.action,
+      }),
     ];
   }
 }
@@ -251,8 +260,8 @@ export function beginVcsActionState(
 const RUN_ACTION_LABEL = msg("Running source control action");
 const ACTION_FAILED_ERROR = msg("Source control action failed.");
 
-function hookRunningText(hookName: string): string | Msg {
-  return msg`Running ${{ hook: hookName }}...`;
+function hookRunningText(hookName: string): string | string {
+  return msg("Running {hook}...", { hook: hookName });
 }
 
 /**

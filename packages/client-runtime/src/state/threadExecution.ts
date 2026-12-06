@@ -54,7 +54,7 @@ import {
 } from "./models.ts";
 import { commandDisplayText } from "../work-log/commandLabel.ts";
 import { formatSubagentDisplayTitle } from "./subagentDisplay.ts";
-import { mFallback, msg, plural, part, type Msg } from "gt-i18n";
+import { mFallback, msg } from "gt-i18n";
 import { markedTextEnglish, type MessageResolver } from "../errors/translatable.ts";
 
 const ACTIVITY_RUN_STATUSES = new Set(["preparing", "starting", "running", "waiting"]);
@@ -135,19 +135,19 @@ function latestMatchingRun(
 function providerStartingPhase(phase: string | undefined, provider: string) {
   switch (phase) {
     case "plugins":
-      return msg`Loading ${{ provider }} plugins`;
+      return msg("Loading {provider} plugins", { provider });
     case "mcp":
-      return msg`Starting ${{ provider }} MCP servers`;
+      return msg("Starting {provider} MCP servers", { provider });
     case "hooks":
-      return msg`Loading ${{ provider }} hooks`;
+      return msg("Loading {provider} hooks", { provider });
     case "skills":
-      return msg`Loading ${{ provider }} rules and skills`;
+      return msg("Loading {provider} rules and skills", { provider });
     case "resume":
-      return msg`Resuming ${{ provider }} session`;
+      return msg("Resuming {provider} session", { provider });
     case "connecting":
-      return msg`Connecting to ${{ provider }}`;
+      return msg("Connecting to {provider}", { provider });
     default:
-      return msg`Starting ${{ provider }}`;
+      return msg("Starting {provider}", { provider });
   }
 }
 
@@ -166,7 +166,7 @@ export function presentProviderStarting(input: {
   const name = input.driver === undefined ? undefined : PROVIDER_DISPLAY_NAMES[input.driver];
   const label =
     name === undefined
-      ? msg({ context: "a provider is launching" })`Starting`
+      ? msg("Starting", { $context: "a provider is launching" })
       : providerStartingPhase(input.phase, name);
   return {
     providerStartingLabel: markedTextEnglish([label]),
@@ -437,8 +437,8 @@ export function formatProviderSubagentStatus(
     resolve,
   );
   return live
-    ? resolve(msg`${{ label }} ${{ elapsed }}`)
-    : resolve(msg`${{ label }} in ${{ elapsed }}`);
+    ? resolve(msg("{label} {elapsed}", { label, elapsed }))
+    : resolve(msg("{label} in {elapsed}", { label, elapsed }));
 }
 
 /** The run a manual continuation resumes; the server holds the queue until it does. */
@@ -696,56 +696,34 @@ const BACKGROUND_WORK_KINDS: Record<
   {
     readonly order: number;
     readonly singular: string;
-    readonly count: (values: { count: number }) => string | Msg;
+    readonly count: (values: { count: number }) => string | string;
   }
 > = {
   subagent: {
     order: 0,
     singular: msg("subagent"),
     count: ({ count }: { count: number }) =>
-      msg`${plural(
-        { count },
-        {
-          one: part`${{ count }} subagent`,
-          other: part`${{ count }} subagents`,
-        },
-      )}`,
+      msg("{count, plural, one {{count} subagent} other {{count} subagents}}", { count }),
   },
   command: {
     order: 1,
     singular: msg("command"),
     count: ({ count }: { count: number }) =>
-      msg`${plural(
-        { count },
-        {
-          one: part`${{ count }} command`,
-          other: part`${{ count }} commands`,
-        },
-      )}`,
+      msg("{count, plural, one {{count} command} other {{count} commands}}", { count }),
   },
   monitor: {
     order: 2,
     singular: msg("monitor"),
     count: ({ count }: { count: number }) =>
-      msg`${plural(
-        { count },
-        {
-          one: part`${{ count }} monitor`,
-          other: part`${{ count }} monitors`,
-        },
-      )}`,
+      msg("{count, plural, one {{count} monitor} other {{count} monitors}}", { count }),
   },
   background_task: {
     order: 3,
     singular: msg("background task"),
     count: ({ count }: { count: number }) =>
-      msg`${plural(
-        { count },
-        {
-          one: part`${{ count }} background task`,
-          other: part`${{ count }} background tasks`,
-        },
-      )}`,
+      msg("{count, plural, one {{count} background task} other {{count} background tasks}}", {
+        count,
+      }),
   },
 };
 
@@ -813,7 +791,9 @@ export interface PendingBackgroundWorkPresentation {
 
 function joinWithAnd(parts: ReadonlyArray<string>, resolve: MessageResolver): string {
   if (parts.length <= 1) return parts.join("");
-  return resolve(msg`${{ items: parts.slice(0, -1).join(", ") }} and ${{ last: parts.at(-1)! }}`);
+  return resolve(
+    msg("{items} and {last}", { items: parts.slice(0, -1).join(", "), last: parts.at(-1)! }),
+  );
 }
 
 // The Claude adapter forces a stuck query closed after 10 seconds.
@@ -874,8 +854,8 @@ export function presentPendingBackgroundWork(
     const named = only.label !== noun;
     const title = named
       ? waiting
-        ? resolve(msg`Waiting · ${{ label: only.label }}`)
-        : resolve(msg`Running · ${{ label: only.label }}`)
+        ? resolve(msg("Waiting · {label}", { label: only.label }))
+        : resolve(msg("Running · {label}", { label: only.label }))
       : backgroundWorkSingleTitle(only.kind, waiting, resolve);
     return { title, items, waiting };
   }
@@ -886,7 +866,9 @@ export function presentPendingBackgroundWork(
     resolve,
   );
   return {
-    title: waiting ? resolve(msg`Waiting on ${{ groups }}`) : resolve(msg`Running ${{ groups }}`),
+    title: waiting
+      ? resolve(msg("Waiting on {groups}", { groups }))
+      : resolve(msg("Running {groups}", { groups })),
     items,
     waiting,
   };
@@ -943,9 +925,12 @@ export function presentProviderGoal(
   if (goal.tokensUsed !== undefined && goal.tokensUsed > 0) {
     usage.push(
       goal.tokenBudget == null
-        ? resolve(msg`${{ used: formatGoalTokens(goal.tokensUsed) }} tokens`)
+        ? resolve(msg("{used} tokens", { used: formatGoalTokens(goal.tokensUsed) }))
         : resolve(
-            msg`${{ used: formatGoalTokens(goal.tokensUsed) }} / ${{ budget: formatGoalTokens(goal.tokenBudget) }} tokens`,
+            msg("{used} / {budget} tokens", {
+              used: formatGoalTokens(goal.tokensUsed),
+              budget: formatGoalTokens(goal.tokenBudget),
+            }),
           ),
     );
   }
@@ -955,13 +940,7 @@ export function presentProviderGoal(
   if (goal.checks !== undefined && goal.checks > 0) {
     usage.push(
       resolve(
-        msg`${plural(
-          { count: goal.checks },
-          {
-            one: part`${{ count: goal.checks }} check`,
-            other: part`${{ count: goal.checks }} checks`,
-          },
-        )}`,
+        msg("{count, plural, one {{count} check} other {{count} checks}}", { count: goal.checks }),
       ),
     );
   }

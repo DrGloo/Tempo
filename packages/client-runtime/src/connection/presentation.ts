@@ -117,9 +117,9 @@ export function connectionStatusText(
   const error = connectionErrorText(connection, resolve);
   switch (connection.phase) {
     case "available":
-      return resolve(msg({ context: "connection status" })`Available`);
+      return resolve(msg("Available", { $context: "connection status" }));
     case "offline":
-      return resolve(msg({ context: "connection status" })`Offline`);
+      return resolve(msg("Offline", { $context: "connection status" }));
     case "connecting":
       return resolve(msg("Connecting..."));
     case "reconnecting":
@@ -127,15 +127,15 @@ export function connectionStatusText(
         return error ?? resolve(msg("Waiting for approval on the host"));
       }
       return error
-        ? resolve(msg`Failed to connect. Reconnecting... Reason: ${{ error }}`)
+        ? resolve(msg("Failed to connect. Reconnecting... Reason: {error}", { error }))
         : resolve(msg("Reconnecting..."));
     case "connected":
-      return resolve(msg({ context: "connection status" })`Connected`);
+      return resolve(msg("Connected", { $context: "connection status" }));
     case "unsupported":
       return resolve(msg("Client not supported"));
     case "error":
       return error
-        ? resolve(msg`Connection failed. Reason: ${{ error }}`)
+        ? resolve(msg("Connection failed. Reason: {error}", { error }))
         : resolve(msg("Connection failed"));
   }
 }

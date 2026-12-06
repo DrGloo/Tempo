@@ -28,7 +28,6 @@ import {
 } from "@drgloo/shared/toolActivity";
 import { toolOutputIndicatesFailure } from "@drgloo/shared/toolOutput";
 import type { MessageResolver } from "../errors/translatable.ts";
-import { safeResolver } from "../i18n/safeResolver.ts";
 
 import {
   summarizeTempoToolCalls,
@@ -36,7 +35,7 @@ import {
   tempoToolResultIndicatesFailure,
   type TempoToolSummaryCall,
 } from "@drgloo/client-runtime/tempoToolSummary";
-import { msg, plural, part } from "gt-i18n";
+import { mFallback, msg } from "gt-i18n";
 import { tempoToolSentence } from "./tempoToolSentences.ts";
 
 export type WorkLogToolLifecycleStatus = RuntimeItemStatus | "stopped" | "idle";
@@ -80,9 +79,8 @@ export function contextCompactionTokenCounts(
 
 export function contextCompactionLabel(
   item: CompactionLabelItem,
-  resolve: MessageResolver = safeResolver(),
+  resolve: MessageResolver = mFallback,
 ): string {
-  resolve = safeResolver(resolve);
   if (item.status === "failed") return resolve(msg("Context compaction failed"));
   if (item.status === "cancelled" || item.status === "interrupted")
     return resolve(msg("Context compaction stopped"));
@@ -90,7 +88,10 @@ export function contextCompactionLabel(
   const tokens = contextCompactionTokenCounts(item);
   return tokens
     ? resolve(
-        msg`Context compacted ${{ before: tokens.before }} → ${{ after: tokens.after }} tokens`,
+        msg("Context compacted {before} → {after} tokens", {
+          before: tokens.before,
+          after: tokens.after,
+        }),
       )
     : resolve(msg("Context compacted"));
 }
@@ -269,9 +270,8 @@ export function liveActivityToolStatus(status: string | undefined, presentTense:
 
 export function genericCommandStatusLabel(
   status: ReturnType<typeof liveActivityToolStatus>,
-  resolve: MessageResolver = safeResolver(),
+  resolve: MessageResolver = mFallback,
 ) {
-  resolve = safeResolver(resolve);
   return resolve(
     status === "inProgress"
       ? msg("Running command")
@@ -293,9 +293,8 @@ export function commandlessCommandLabel(
     "itemType" | "command" | "toolTitle" | "label" | "structuredPayload"
   >,
   status: ReturnType<typeof liveActivityToolStatus>,
-  resolve: MessageResolver = safeResolver(),
+  resolve: MessageResolver = mFallback,
 ): string | null {
-  resolve = safeResolver(resolve);
   if (entry.itemType !== "command_execution" || entry.command?.trim()) return null;
   // The provider's own title, before a client substitutes its translated fallback.
   const title = (
@@ -312,9 +311,8 @@ export function resolveWorkEntryToolPresentation(
     "label" | "toolTitle" | "toolData" | "toolLifecycleStatus" | "structuredPayload"
   >,
   fallbackStatus?: "inProgress" | "completed",
-  resolve: MessageResolver = safeResolver(),
+  resolve: MessageResolver = mFallback,
 ) {
-  resolve = safeResolver(resolve);
   const definition = resolveTempoMcpToolDefinition(
     workEntryToolName(entry),
     workEntryToolInput(entry),
@@ -628,155 +626,95 @@ function toolGroupActionLabel(
   switch (action) {
     case "link-pr":
       return resolve(
-        msg`${plural(
+        msg(
+          "{count, plural, one {Linked {count} pull request} other {Linked {count} pull requests}}",
           { count },
-          {
-            one: part`Linked ${{ count }} pull request`,
-            other: part`Linked ${{ count }} pull requests`,
-          },
-        )}`,
+        ),
       );
     case "unlink-pr":
       return resolve(
-        msg`${plural(
+        msg(
+          "{count, plural, one {Unlinked {count} pull request} other {Unlinked {count} pull requests}}",
           { count },
-          {
-            one: part`Unlinked ${{ count }} pull request`,
-            other: part`Unlinked ${{ count }} pull requests`,
-          },
-        )}`,
+        ),
       );
     case "watch-pr":
       return resolve(
-        msg`${plural(
+        msg(
+          "{count, plural, one {Watching {count} pull request} other {Watching {count} pull requests}}",
           { count },
-          {
-            one: part`Watching ${{ count }} pull request`,
-            other: part`Watching ${{ count }} pull requests`,
-          },
-        )}`,
+        ),
       );
     case "unwatch-pr":
       return resolve(
-        msg`${plural(
+        msg(
+          "{count, plural, one {Stopped watching {count} pull request} other {Stopped watching {count} pull requests}}",
           { count },
-          {
-            one: part`Stopped watching ${{ count }} pull request`,
-            other: part`Stopped watching ${{ count }} pull requests`,
-          },
-        )}`,
+        ),
       );
     case "list-prs":
       return resolve(
-        msg`${plural(
+        msg(
+          "{count, plural, =1 {Checked linked pull requests} other {Checked linked pull requests {count} times}}",
           { count },
-          {
-            "=1": "Checked linked pull requests",
-            other: part`Checked linked pull requests ${{ count }} times`,
-          },
-        )}`,
+        ),
       );
     case "read":
       return resolve(
-        msg`${plural(
-          { count },
-          {
-            one: part`Read ${{ count }} file`,
-            other: part`Read ${{ count }} files`,
-          },
-        )}`,
+        msg("{count, plural, one {Read {count} file} other {Read {count} files}}", { count }),
       );
     case "edit":
       return resolve(
-        msg`${plural(
-          { count },
-          {
-            one: part`Changed ${{ count }} file`,
-            other: part`Changed ${{ count }} files`,
-          },
-        )}`,
+        msg("{count, plural, one {Changed {count} file} other {Changed {count} files}}", { count }),
       );
     case "command":
       return resolve(
-        msg`${plural(
-          { count },
-          {
-            one: part`Ran ${{ count }} command`,
-            other: part`Ran ${{ count }} commands`,
-          },
-        )}`,
+        msg("{count, plural, one {Ran {count} command} other {Ran {count} commands}}", { count }),
       );
     case "thread-create":
       return resolve(
-        msg`${plural(
-          { count },
-          {
-            one: part`Created ${{ count }} thread`,
-            other: part`Created ${{ count }} threads`,
-          },
-        )}`,
+        msg("{count, plural, one {Created {count} thread} other {Created {count} threads}}", {
+          count,
+        }),
       );
     case "device":
       return resolve(
-        msg`${plural(
+        msg(
+          "{count, plural, one {Used device controls {count} time} other {Used device controls {count} times}}",
           { count },
-          {
-            one: part`Used device controls ${{ count }} time`,
-            other: part`Used device controls ${{ count }} times`,
-          },
-        )}`,
+        ),
       );
     case "browser":
       return resolve(
-        msg`${plural(
-          { count },
-          {
-            one: part`Used browser ${{ count }} time`,
-            other: part`Used browser ${{ count }} times`,
-          },
-        )}`,
+        msg("{count, plural, one {Used browser {count} time} other {Used browser {count} times}}", {
+          count,
+        }),
       );
     case "search":
       return resolve(
-        msg`${plural(
+        msg(
+          "{count, plural, one {Searched the web {count} time} other {Searched the web {count} times}}",
           { count },
-          {
-            one: part`Searched the web ${{ count }} time`,
-            other: part`Searched the web ${{ count }} times`,
-          },
-        )}`,
+        ),
       );
     case "file-search":
       return resolve(msg("Searched files"));
     case "code-search":
       return resolve(
-        msg`${plural(
+        msg(
+          "{count, plural, one {Searched code {count} time} other {Searched code {count} times}}",
           { count },
-          {
-            one: part`Searched code ${{ count }} time`,
-            other: part`Searched code ${{ count }} times`,
-          },
-        )}`,
+        ),
       );
     case "other":
       return resolve(
-        msg`${plural(
-          { count },
-          {
-            one: part`Used ${{ count }} tool`,
-            other: part`Used ${{ count }} tools`,
-          },
-        )}`,
+        msg("{count, plural, one {Used {count} tool} other {Used {count} tools}}", { count }),
       );
     case "update":
       return resolve(
-        msg`${plural(
-          { count },
-          {
-            one: part`Received ${{ count }} update`,
-            other: part`Received ${{ count }} updates`,
-          },
-        )}`,
+        msg("{count, plural, one {Received {count} update} other {Received {count} updates}}", {
+          count,
+        }),
       );
   }
 }
@@ -784,9 +722,11 @@ function toolGroupActionLabel(
 function joinClauses(items: ReadonlyArray<string>, resolve: MessageResolver): string {
   if (items.length < 2) return items[0] ?? "";
   if (items.length === 2) {
-    return resolve(msg`${{ first: items[0]! }} and ${{ second: items[1]! }}`);
+    return resolve(msg("{first} and {second}", { first: items[0]!, second: items[1]! }));
   }
-  return resolve(msg`${{ items: items.slice(0, -1).join(", ") }}, and ${{ last: items.at(-1)! }}`);
+  return resolve(
+    msg("{items}, and {last}", { items: items.slice(0, -1).join(", "), last: items.at(-1)! }),
+  );
 }
 
 function tempoToolSummaryCall(entry: WorkLogPresentationEntry): TempoToolSummaryCall {
@@ -859,19 +799,18 @@ function summarizedSteps(
 
 export function summarizeToolGroup(
   entries: ReadonlyArray<WorkLogPresentationEntry>,
-  resolve: MessageResolver = safeResolver(),
+  resolve: MessageResolver = mFallback,
 ): {
   summary: string;
   hasFailure: boolean;
 } {
-  resolve = safeResolver(resolve);
   const toolEntries = entries.filter((entry) => entry.itemType !== "reasoning");
   if (entries.length > 0 && toolEntries.length === 0) {
     return {
       summary:
         entries.length === 1
-          ? resolve(msg({ context: "noun, a reasoning step" })`Thought`)
-          : resolve(msg`Thought (×${{ count: entries.length }})`),
+          ? resolve(msg("Thought", { $context: "noun, a reasoning step" }))
+          : resolve(msg("Thought (×{count})", { count: entries.length })),
       hasFailure: false,
     };
   }
@@ -928,15 +867,12 @@ export function summarizeToolGroup(
     labels.unshift(
       allIntegrations
         ? resolve(
-            msg`${plural(
-              { count: sourceNames.length },
-              {
-                "=1": part`Used ${{ names }} integration`,
-                other: part`Used ${{ names }} integrations`,
-              },
-            )}`,
+            msg(
+              "{count, plural, =1 {Used {names} integration} other {Used {names} integrations}}",
+              { count: sourceNames.length, names },
+            ),
           )
-        : resolve(msg`Used ${{ names }}`),
+        : resolve(msg("Used {names}", { names })),
     );
   }
   const sourcedCount = entries.filter(
@@ -949,13 +885,10 @@ export function summarizeToolGroup(
   if (remainingCount > 0) {
     labels.push(
       resolve(
-        msg`${plural(
+        msg(
+          "{count, plural, one {Performed {count} other action} other {Performed {count} other actions}}",
           { count: remainingCount },
-          {
-            one: part`Performed ${{ count: remainingCount }} other action`,
-            other: part`Performed ${{ count: remainingCount }} other actions`,
-          },
-        )}`,
+        ),
       ),
     );
   }

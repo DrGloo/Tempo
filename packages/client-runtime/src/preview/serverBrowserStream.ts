@@ -43,7 +43,9 @@ export const previewStreamControlLabel = (
           ? resolve(msg("Agent has control"))
           : control.controller === "another-viewer"
             ? resolve(msg("Another viewer has control"))
-            : resolve(msg({ context: "preview stream status, viewing without control" })`Watching`);
+            : resolve(
+                msg("Watching", { $context: "preview stream status, viewing without control" }),
+              );
 
 const isPreviewStreamDialog = (value: unknown): value is PreviewStreamControl["dialog"] =>
   value === null ||

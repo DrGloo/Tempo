@@ -1,6 +1,5 @@
-import { msg } from "gt-i18n";
+import { mFallback, msg } from "gt-i18n";
 import type { MessageResolver } from "./messageResolver.ts";
-import { bridgeResolver } from "./resolveMarked.ts";
 
 import {
   resolveTempoMcpToolDefinition,
@@ -131,9 +130,8 @@ const DISPLAY_NAMES: ReadonlyMap<string, string> = new Map([
 export function resolveTempoMcpToolPresentation(
   toolName: string | null | undefined,
   input?: unknown,
-  resolve: MessageResolver = bridgeResolver(),
+  resolve: MessageResolver = mFallback,
 ): TempoMcpToolPresentation | null {
-  resolve = bridgeResolver(resolve);
   const definition = resolveTempoMcpToolDefinition(toolName, input);
   if (definition === null) return null;
   const displayName = DISPLAY_NAMES.get(definition.displayName);

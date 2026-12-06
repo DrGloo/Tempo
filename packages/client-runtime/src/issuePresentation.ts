@@ -16,38 +16,40 @@ export function issueEventSentence(
     case "closed":
       return event.detail
         ? resolve(
-            msg`closed this as ${{ reason: issueCloseReasonLabel(event.detail).toLowerCase() }}`,
+            msg("closed this as {reason}", {
+              reason: issueCloseReasonLabel(event.detail).toLowerCase(),
+            }),
           )
         : resolve(msg("closed this"));
     case "reopened":
       return resolve(msg("reopened this"));
     case "labeled":
       return event.detail
-        ? resolve(msg`added the ${{ label: event.detail }} label`)
+        ? resolve(msg("added the {label} label", { label: event.detail }))
         : resolve(msg("added a label"));
     case "unlabeled":
       return event.detail
-        ? resolve(msg`removed the ${{ label: event.detail }} label`)
+        ? resolve(msg("removed the {label} label", { label: event.detail }))
         : resolve(msg("removed a label"));
     case "assigned":
       return event.detail
-        ? resolve(msg`assigned ${{ person: event.detail }}`)
+        ? resolve(msg("assigned {person}", { person: event.detail }))
         : resolve(msg("assigned someone"));
     case "unassigned":
       return event.detail
-        ? resolve(msg`unassigned ${{ person: event.detail }}`)
+        ? resolve(msg("unassigned {person}", { person: event.detail }))
         : resolve(msg("unassigned someone"));
     case "renamed":
       return event.detail
-        ? resolve(msg`renamed this to “${{ title: event.detail }}”`)
+        ? resolve(msg("renamed this to “{title}”", { title: event.detail }))
         : resolve(msg("renamed this"));
     case "referenced":
       return event.detail
-        ? resolve(msg`referenced this from ${{ source: event.detail }}`)
+        ? resolve(msg("referenced this from {source}", { source: event.detail }))
         : resolve(msg("referenced this"));
     case "state-changed":
       return event.detail
-        ? resolve(msg`moved this to ${{ state: event.detail }}`)
+        ? resolve(msg("moved this to {state}", { state: event.detail }))
         : resolve(msg("changed the state"));
   }
 }
