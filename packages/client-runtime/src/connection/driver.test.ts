@@ -630,7 +630,7 @@ describe("ConnectionDriver", () => {
             .pipe(Effect.scoped);
 
           expect(lease.prepared.target).toBe(winner);
-          expect(validatedHosts).toEqual(["wss://winner.example.test/ws?frameParts=1"]);
+          expect(validatedHosts).toEqual(["wss://winner.example.test/ws?frameParts=1&ackWindow=4"]);
         }),
     );
 
