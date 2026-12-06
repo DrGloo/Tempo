@@ -197,6 +197,8 @@ export function createThreadView(now: () => number) {
       case "subagent.updated":
         upsertEntry(entries, subagentEntry(event.payload));
         return { signal: "continue", changed: true, agentsChanged: true };
+      case "thread.metadata-updated":
+        return changed;
       case "runtime-request.updated":
         trackRequest(event.payload);
         return changed;

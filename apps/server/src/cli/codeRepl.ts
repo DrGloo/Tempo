@@ -389,7 +389,7 @@ const runNew = Effect.fn("cli.code.repl.new")(function* (
   session: ReplSession,
   requestedTitle: string | undefined,
 ) {
-  const title = requestedTitle ?? `${session.project.title} (CLI)`;
+  const title = requestedTitle ?? "New thread";
   const threadId = yield* createThread(session.connection, {
     projectId: session.project.id,
     title,

@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off
 // UI-free session operations shared by the plain REPL and the full-screen TUI of `tempo code`.
+import { truncate } from "@drgloo/shared/String";
 import * as NodeCrypto from "node:crypto";
 
 import {
@@ -303,6 +304,8 @@ export const sendMessage = Effect.fn("cli.code.sendMessage")(function* (
   },
 ) {
   const mode = options?.mode;
+  // The server names an untitled thread from its first message, as it does for web.
+  const titleSeed = truncate(text);
   yield* connection.rpc[ORCHESTRATION_V2_WS_METHODS.dispatchCommand]({
     type: "message.dispatch",
     createdBy: "user",
@@ -312,6 +315,7 @@ export const sendMessage = Effect.fn("cli.code.sendMessage")(function* (
     messageId: newMessageId(),
     text,
     attachments: [...(options?.attachments ?? [])],
+    ...(titleSeed === "" ? {} : { titleSeed: TrimmedNonEmptyString.make(titleSeed) }),
     // The same wire shape the web composer sends for each follow-up behavior.
     ...(mode === undefined || mode === "queue" ? {} : { deliveryIntent: mode }),
     dispatchMode: { type: mode === "queue" ? "queue_after_active" : "start_immediately" },

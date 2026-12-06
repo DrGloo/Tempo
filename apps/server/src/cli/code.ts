@@ -242,7 +242,7 @@ const openThread = Effect.fn("cli.code.openThread")(function* (
     return yield* new CodeCliError({ detail: modelSelection.error });
   }
   const title = TrimmedNonEmptyString.make(
-    Option.getOrElse(flags.title, () => `${project.title} (CLI)`).trim(),
+    Option.getOrElse(flags.title, () => "New thread").trim(),
   );
 
   if (Option.isNone(flags.worktree)) {

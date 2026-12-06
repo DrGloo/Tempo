@@ -385,7 +385,7 @@ export const runCodeTui = Effect.fn("cli.code.tui.run")(function* (options: RunT
         : (snapshot?.projects.find((entry) => entry.id === projectId)?.defaultModelSelection ??
           thread.modelSelection);
     const branch = yield* branchOf(target.workspaceRoot);
-    const threadTitle = title ?? `${target.title} (CLI)`;
+    const threadTitle = title ?? "New thread";
     const threadId = yield* createThread(connection, {
       projectId,
       title: threadTitle,
