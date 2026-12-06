@@ -34,6 +34,7 @@ import { Progress } from "../../components/ui/Progress";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import * as Dialog from "../../components/ui/Dialog";
 import { FilePreviewModal } from "../../components/ui/FilePreviewModal";
+import { useFormattingLocale } from "../../i18n/formattingLocale";
 import { m } from "../../i18n/messages";
 import {
   nativeViewerErrorMessage,
@@ -75,15 +76,15 @@ interface ZipArchive {
 const ZipFailure = Schema.Struct({
   title: Schema.String,
   detail: Schema.String,
+  maxBytes: Schema.optional(Schema.Number),
   retry: Schema.Boolean,
 });
 type ZipFailure = typeof ZipFailure.Type;
 
 const TOO_LARGE: ZipFailure = {
   title: msg("Too large to browse here"),
-  detail: msg("Browsing works up to {size}. Save the ZIP to open it in another app.", {
-    size: formatAttachmentSize(ARCHIVE_MAX_BYTES),
-  }),
+  detail: "",
+  maxBytes: ARCHIVE_MAX_BYTES,
   retry: false,
 };
 const CANCELLED: ZipFailure = {
@@ -386,12 +387,19 @@ function ZipArchiveFailure(props: {
 }) {
   const gt = useGT();
   const resolveMessage = useMessages();
+  const formattingLocale = useFormattingLocale();
+  const detail =
+    props.failure.maxBytes !== undefined
+      ? gt("Browsing works up to {size}. Save the ZIP to open it in another app.", {
+          size: formatAttachmentSize(props.failure.maxBytes, resolveMessage, formattingLocale),
+        })
+      : resolveMessage(props.failure.detail);
   return (
     <View className="flex-1 items-center justify-center bg-sheet px-6">
       <EmptyState
         variant="plain"
         title={resolveMessage(props.failure.title)}
-        detail={resolveMessage(props.failure.detail)}
+        detail={detail}
         action={
           <View className="flex-row gap-3">
             {props.failure.retry ? (
