@@ -211,7 +211,7 @@ async function readChapter(archive: JSZip, path: string, mime: string): Promise<
   if (source.length > 2 * 1024 * 1024) throw new PreviewError({ code: "xml-invalid" });
   const { parse, defaultTreeAdapter: tree } = await import("parse5");
   type Parse5Node = import("parse5").DefaultTreeAdapterMap["node"];
-  type Parse5Attr = { readonly name: string; readonly prefix: string; readonly value: string };
+  type Parse5Attr = { readonly name: string; readonly prefix?: string; readonly value: string };
   let count = 0;
   function convert(node: Parse5Node, depth: number): XmlNode[] {
     if (depth > 100) throw new PreviewError({ code: "xml-too-deep" });
