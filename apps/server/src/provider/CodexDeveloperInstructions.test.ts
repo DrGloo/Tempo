@@ -33,6 +33,29 @@ describe("buildCodexAdditionalContext", () => {
       }
     });
   });
+
+  it("keeps only factual runtime context at application authority and demotes tool guidance to untrusted", () => {
+    const context = buildCodexAdditionalContext(
+      { model: "gpt-6.1-sol" },
+      { browser: true, device: true, autoMode: true },
+    );
+
+    NodeAssert.equal(context.tempo_runtime?.kind, "application");
+    NodeAssert.ok(context.tempo_runtime?.value.includes("<runtime_info>"));
+    NodeAssert.ok(!context.tempo_runtime?.value.includes("<pull_request_linking>"));
+
+    NodeAssert.equal(context.tempo_pull_requests?.kind, "untrusted");
+    NodeAssert.ok(context.tempo_pull_requests?.value.includes("<pull_request_linking>"));
+
+    NodeAssert.equal(context.tempo_tools?.kind, "untrusted");
+    const orchestrationEntries = Object.entries(context).filter(([key]) =>
+      key.startsWith("tempo_orchestration_"),
+    );
+    NodeAssert.ok(orchestrationEntries.length > 0);
+    for (const [key, entry] of orchestrationEntries) {
+      NodeAssert.equal(entry.kind, "untrusted", `${key} should not carry application authority`);
+    }
+  });
 });
 
 describe("Codex runtime context", () => {
