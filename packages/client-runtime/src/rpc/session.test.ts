@@ -364,9 +364,11 @@ describe("RpcSessionFactory", () => {
         ? splitSocketFrame(frame)
         : [frame];
 
+      // SOCKET_FRAME_PART_BYTES (192 KiB raw UTF-8) assumes ~4x permessage-deflate compression,
+      // so 4000 compressed wire bytes/s is ~16000 raw UTF-8 bytes/s (~12.3s per part, >20s total).
       for (const part of parts) {
         const bytes = new TextEncoder().encode(part);
-        yield* TestClock.adjust((bytes.length / 4000) * 1000);
+        yield* TestClock.adjust((bytes.length / 16000) * 1000);
         socket.serverMessage(new TextDecoder().decode(bytes));
       }
       yield* Fiber.join(readyFiber);
@@ -382,7 +384,7 @@ describe("RpcSessionFactory", () => {
       const readyFiber = yield* Effect.forkChild(session.ready);
       const socket = yield* awaitSocket(sockets);
 
-      expect(socket.url).toBe(`${PREPARED.socketUrl}&frameParts=1`);
+      expect(socket.url).toBe(`${PREPARED.socketUrl}&frameParts=1&ackWindow=4`);
       socket.open();
       yield* completeInitialConfig(socket);
       yield* Fiber.join(readyFiber);

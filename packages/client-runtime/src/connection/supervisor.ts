@@ -1119,11 +1119,14 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
   const awaitSilentSocket = Effect.fn("EnvironmentSupervisor.awaitSilentSocket")(function* (
     lease: ConnectedLease,
     routeKind: ConnectionRouteKind | undefined,
+    options?: { readonly immediate?: boolean },
   ) {
     const startedAt = yield* Clock.monotonicTimeNanos;
-    yield* Effect.sleep(
-      upgradeHeaders ? MOBILE_SILENT_SOCKET_CHECK_AFTER : SILENT_SOCKET_CHECK_AFTER,
-    );
+    if (options?.immediate !== true) {
+      yield* Effect.sleep(
+        upgradeHeaders ? MOBILE_SILENT_SOCKET_CHECK_AFTER : SILENT_SOCKET_CHECK_AFTER,
+      );
+    }
     const configLoaded = yield* lease.session.initialConfig.pipe(
       Effect.as(true),
       Effect.catchCause(() => Effect.succeed(false)),
@@ -1142,11 +1145,12 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       Effect.repeat({ while: (silent) => silent }),
       Effect.as("alive" as const),
     );
-    const minSilence = answersQuickly(routeKind)
-      ? undefined
-      : upgradeHeaders
-        ? MOBILE_REMOTE_SILENT_SOCKET_AFTER
-        : REMOTE_SILENT_SOCKET_AFTER;
+    const minSilence =
+      options?.immediate === true || answersQuickly(routeKind)
+        ? undefined
+        : upgradeHeaders
+          ? MOBILE_REMOTE_SILENT_SOCKET_AFTER
+          : REMOTE_SILENT_SOCKET_AFTER;
     const hostAnswersWhileSilent = Effect.gen(function* () {
       let checkAttempt = 0;
       for (;;) {
@@ -1299,7 +1303,9 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
         );
 
         const startSilentSocketCheck = Effect.gen(function* () {
-          silentSocket = yield* Effect.forkChild(awaitSilentSocket(lease, routeKind));
+          silentSocket = yield* Effect.forkChild(
+            awaitSilentSocket(lease, routeKind, { immediate: longResume }),
+          );
           recheck = false;
         });
 

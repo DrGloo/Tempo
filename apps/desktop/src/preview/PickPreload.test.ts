@@ -75,14 +75,20 @@ const pickAndAttach = async (element: Element) => {
 };
 
 it("switches tools from the keyboard after a toolbar button is clicked", () => {
+  using listeners = vi.spyOn(HTMLButtonElement.prototype, "addEventListener");
   const shadowRoot = startAnnotation();
   const region = Array.from(shadowRoot.querySelectorAll("button")).find(
     (button) => button.textContent === "Region",
   );
   if (!region) throw new Error("Region toolbar button not found");
+  const listenerIndex = listeners.mock.contexts.findIndex(
+    (target, index) => target === region && listeners.mock.calls[index]?.[0] === "click",
+  );
+  const listener = listeners.mock.calls[listenerIndex]?.[1];
+  if (typeof listener !== "function") throw new Error("Region click listener not found");
 
   region.focus();
-  region.click();
+  listener.call(region, { isTrusted: true } as MouseEvent);
   expect(document.documentElement.getAttribute("data-tempo-annotation-tool")).toBe("marquee");
 
   region.dispatchEvent(new KeyboardEvent("keydown", { key: "v", bubbles: true, composed: true }));

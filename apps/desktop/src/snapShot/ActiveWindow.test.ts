@@ -43,8 +43,8 @@ function macLookup(
     windows: windows.map((window) => ({
       ownerPid: owner.processId,
       ownerName: owner.name,
+      processId: window.ownerPid ?? owner.processId,
       ...window,
-      processId: owner.processId,
       alpha: window.alpha ?? 1,
     })),
   });

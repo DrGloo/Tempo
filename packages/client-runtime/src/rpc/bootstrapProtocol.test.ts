@@ -218,7 +218,7 @@ describe("BootstrapProtocolAdapter", () => {
           _tag: "Request",
           id: "boot:config",
           tag: WS_METHODS.subscribeServerConfig,
-          payload: { workspaceSnapshotsOnDemand: true },
+          payload: { workspaceSnapshotsOnDemand: true, discoveryDeltas: true },
           headers: [],
         });
         const shellRequestFrame = encodeJson({
@@ -315,7 +315,7 @@ describe("BootstrapProtocolAdapter", () => {
           _tag: "Request",
           id: "boot:config",
           tag: WS_METHODS.subscribeServerConfig,
-          payload: { workspaceSnapshotsOnDemand: true },
+          payload: { workspaceSnapshotsOnDemand: true, discoveryDeltas: true },
           headers: [],
         });
         const shellRequestFrame = encodeJson({
@@ -390,7 +390,7 @@ describe("BootstrapProtocolAdapter", () => {
         _tag: "Request",
         id: "boot:config",
         tag: WS_METHODS.subscribeServerConfig,
-        payload: { workspaceSnapshotsOnDemand: true },
+        payload: { workspaceSnapshotsOnDemand: true, discoveryDeltas: true },
         headers: [],
       });
       const shellRequestFrame = encodeJson({
@@ -455,7 +455,7 @@ describe("BootstrapProtocolAdapter", () => {
         _tag: "Request",
         id: "boot:config",
         tag: WS_METHODS.subscribeServerConfig,
-        payload: { workspaceSnapshotsOnDemand: true },
+        payload: { workspaceSnapshotsOnDemand: true, discoveryDeltas: true },
         headers: [],
       });
       const shellRequestFrame = encodeJson({
@@ -505,7 +505,7 @@ describe("BootstrapProtocolAdapter", () => {
         _tag: "Request",
         id: "boot:config",
         tag: WS_METHODS.subscribeServerConfig,
-        payload: { workspaceSnapshotsOnDemand: true },
+        payload: { workspaceSnapshotsOnDemand: true, discoveryDeltas: true },
         headers: [],
       });
       const threadRequestFrame = encodeJson({
@@ -559,7 +559,7 @@ describe("BootstrapProtocolAdapter", () => {
           _tag: "Request",
           id: "boot:config",
           tag: WS_METHODS.subscribeServerConfig,
-          payload: { workspaceSnapshotsOnDemand: true },
+          payload: { workspaceSnapshotsOnDemand: true, discoveryDeltas: true },
           headers: [],
         });
         const shellRequestFrame = encodeJson({
