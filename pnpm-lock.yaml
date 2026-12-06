@@ -12080,8 +12080,8 @@ packages:
     resolution: {integrity: sha512-kZFnouyVv7eP/Phmrlo9FK+zcAdriZJvzxXHF1Sl1P377WSGe2G/JxVolhTrB/jeV47lKImhNUsijjHAAbcl/A==}
 
   react-native-enriched-markdown@file:apps/mobile/deps/react-native-enriched-markdown-1.2.0-tempo.20-f770272a.tgz:
-    resolution: {integrity: sha512-BRipWs/+LPD+GTOm0d0d0cRMvngPbvYPLP+Fn54yM4GVZ91f5dxI52djZubqS/m7a02Z6slNzLU3lziZKLbPBQ==, tarball: file:apps/mobile/deps/react-native-enriched-markdown-1.2.0-tempo.20-f770272a.tgz}
-    version: 1.2.0-t3.20
+    resolution: {integrity: sha512-reOb4WJyjsLRvKoLxv5cLmVzWLiycG2ezt5/QJWCJySHjtKZ9VKT6ewb/VwxxYX1fFL27g97V4YuY6XLyC3M9A==, tarball: file:apps/mobile/deps/react-native-enriched-markdown-1.2.0-tempo.20-f770272a.tgz}
+    version: 1.2.0-tempo.20
     peerDependencies:
       katex: '>=0.16.0'
       react: '*'
