@@ -1,4 +1,5 @@
 import * as NodeNet from "node:net";
+import * as NodeOS from "node:os";
 
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -166,12 +167,34 @@ export const make = () => {
     );
   });
 
+  const isPortAvailableForWildcard = Effect.fn("Net.isPortAvailableForWildcard")(function* (
+    port: number,
+  ): Effect.fn.Return<boolean> {
+    if (!(yield* isPortAvailableOnLoopback(port))) return false;
+    // BSD/macOS allows binding 0.0.0.0 on a port already held by a specific LAN IPv4 interface.
+    const lanIpv4s = new Set<string>();
+    for (const entries of Object.values(NodeOS.networkInterfaces())) {
+      for (const entry of entries ?? []) {
+        if (entry.family === "IPv4" && !entry.internal && entry.address) {
+          lanIpv4s.add(entry.address);
+        }
+      }
+    }
+    for (const ip of lanIpv4s) {
+      if (yield* hasListenerOnHost(port, ip)) return false;
+    }
+    return true;
+  });
+
   const isPortAvailableForHost = Effect.fn("Net.isPortAvailableForHost")(function* (
     port: number,
     host: string | undefined,
   ): Effect.fn.Return<boolean> {
-    if (host === undefined || isWildcardHost(host) || host === "") {
+    if (host === undefined) {
       return yield* isPortAvailableOnLoopback(port);
+    }
+    if (isWildcardHost(host) || host === "") {
+      return yield* isPortAvailableForWildcard(port);
     }
     if (listensOnLoopback(host) && !(yield* isPortAvailableOnLoopback(port))) {
       return false;
