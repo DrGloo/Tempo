@@ -463,7 +463,7 @@ export function formatTurnItemActivity(
               : ansi.dim("☐");
         return `    ${box} ${ansi.dim(truncateOneLine(step.text, 80))}`;
       });
-      return `  ${ansi.dim("☰ Plan:")}\n${lines.join("\n")}`;
+      return `  ${ansi.dim("≡ Plan:")}\n${lines.join("\n")}`;
     }
     case "file_change": {
       const stats =

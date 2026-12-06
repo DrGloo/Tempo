@@ -2,7 +2,7 @@
 import type { ModelSelection, RuntimeMode, ServerProvider } from "@drgloo/contracts";
 
 import { sortProvidersForPicker } from "../codeFormatting.ts";
-import type { ListedThread } from "../codeSession.ts";
+import type { ModelOptionChoice } from "../codeConversation.ts";
 import type { TuiModalItem, TuiModalState, TuiSidebarAgent } from "./layout.ts";
 import { TUI_THEME_IDS, TUI_THEMES, type TuiThemeId } from "./themes.ts";
 
@@ -130,22 +130,18 @@ export function agentsModal(agents: ReadonlyArray<TuiSidebarAgent>): ListModal {
   });
 }
 
-export function threadsModal(
-  projectTitle: string,
-  threads: ReadonlyArray<ListedThread>,
-  activeThreadId: string,
-): ListModal {
+export function optionsModal(choices: ReadonlyArray<ModelOptionChoice>, model: string): ListModal {
   return listModal({
-    modalId: "threads",
-    title: `Sessions · ${projectTitle}`,
-    subtitle: "Enter to resume session",
-    items: threads.map((thread) => ({
-      id: thread.threadId,
-      label: thread.title,
-      badge: thread.threadId === activeThreadId ? "[active]" : thread.status,
-      detail: `${thread.providerInstanceId}/${thread.model} · ${thread.threadId.slice(0, 8)}`,
-      value: thread.threadId,
+    modalId: "options",
+    title: `Options · ${model}`,
+    subtitle: "Applies to this thread",
+    items: choices.map((choice) => ({
+      id: `${choice.descriptorId}:${String(choice.value)}`,
+      label: choice.label,
+      badge: active(choice.active),
+      value: choice,
     })),
+    cursor: choices.findIndex((choice) => choice.active),
   });
 }
 
@@ -155,6 +151,9 @@ export type PaletteAction =
   | "agents"
   | "pending"
   | "threads"
+  | "options"
+  | "promote"
+  | "unqueue"
   | "new"
   | "theme"
   | "mode"
@@ -167,6 +166,7 @@ export function paletteModal(state: {
   readonly themeId: TuiThemeId;
   readonly runtimeMode: RuntimeMode;
   readonly hasPendingRequest: boolean;
+  readonly hasQueue: boolean;
 }): ListModal {
   const item = (
     value: PaletteAction,
@@ -189,8 +189,15 @@ export function paletteModal(state: {
         "Ctrl+B",
       ),
       item("agents", "Switch Active Agent", "Inspect or steer delegated agents"),
-      item("threads", "Resume Session", "Switch to a recent thread in this project"),
+      item("threads", "Browse Threads", "Every project: open or start a thread", "Ctrl+T"),
       item("new", "New Session", "Start a fresh thread", "Ctrl+N"),
+      item("options", "Model Options", "Reasoning effort and other model settings"),
+      ...(state.hasQueue
+        ? [
+            item("promote", "Send Queued Message Now", "Steer with the first queued message"),
+            item("unqueue", "Cancel Queued Message", "Remove the last queued message"),
+          ]
+        : []),
       item("theme", "Switch Theme", `Current: ${TUI_THEMES[state.themeId].name}`),
       item("mode", "Permission Mode", `Current: ${state.runtimeMode}`),
       item("diff", "Workspace Diff", "Refresh git status & diff"),

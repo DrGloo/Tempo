@@ -80,6 +80,7 @@
     "zod": "^4.6.5"
   },
   "devDependencies": {
+    "@drgloo/client-runtime": "workspace:*",
     "@drgloo/contracts": "workspace:*",
     "@drgloo/provider-testing": "workspace:*",
     "@drgloo/secret-provider-core": "workspace:*",

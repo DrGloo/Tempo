@@ -9,6 +9,7 @@ import {
 } from "@drgloo/contracts";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -19,6 +20,7 @@ import type * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as ProcessRunner from "../../processRunner.ts";
 import type { CodeServerConnection } from "../codeClient.ts";
+import { planDispatchMode, queueState, type ModelOptionChoice } from "../codeConversation.ts";
 import { parseCodeSlashCommand, type CodeSlashCommand } from "../codeFormatting.ts";
 import {
   createThread,
@@ -34,7 +36,6 @@ import {
   resolveResumeTarget,
   resolveWithAutoEnable,
   respondToRequest,
-  sendMessage,
   setRuntimeMode,
   stopThread,
   switchModel,
@@ -43,8 +44,14 @@ import {
   type FrameSignal,
   type ListedThread,
 } from "../codeSession.ts";
+import { visitThread } from "../codeThreads.ts";
+import { createThreadBrowser } from "./browserController.ts";
+import { slashSuggestions, TUI_HELP } from "./commands.ts";
 import { composerFrom, editComposer, emptyComposer, insertText } from "./composer.ts";
+import { createConversation, parseConversationCommand } from "./conversation.ts";
 import { createDelegation } from "./delegation.ts";
+import { listKey } from "./listKeys.ts";
+import { branchOf, describeDiff, findProject } from "./projectContext.ts";
 import { createTerminalInputParser, type TuiInputEvent } from "./inputParser.ts";
 import {
   filterModalItems,
@@ -62,51 +69,20 @@ import {
   paletteModal,
   providersModal,
   themesModal,
-  threadsModal,
   type ListModal,
   type PaletteAction,
   type PickedModel,
 } from "./modals.ts";
-import {
-  approvalKey,
-  questionDraft,
-  questionKey,
-  questionModal,
-  REQUEST_ARM_DELAY_MS,
-} from "./requests.ts";
+import { createRequestController, type RequestResponse } from "./requestController.ts";
 import { AlternateScreen } from "./screen.ts";
 import { TUI_THEME_IDS, TUI_THEMES, type TuiThemeId } from "./themes.ts";
 import { createThreadView } from "./threadView.ts";
-import { entriesFromProjection } from "./transcript.ts";
 
 type KeyEvent = Extract<TuiInputEvent, { kind: "key" }>;
 type ToastTone = "info" | "success" | "warning" | "error";
 
 const SPINNER_FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"] as const;
 const ESCAPE_FLUSH_MS = 50;
-
-const SLASH_SUGGESTIONS: ReadonlyArray<{ readonly command: string; readonly description: string }> =
-  [
-    { command: "/model", description: "Open provider & model picker (Ctrl+O)" },
-    { command: "/providers", description: "Browse all providers & models" },
-    { command: "/delegate", description: "Launch a parallel agent: /delegate <provider> <task>" },
-    {
-      command: "/fanout",
-      description: "Run multiple providers in parallel: /fanout <p1,p2> <task>",
-    },
-    { command: "/agents", description: "Switch between active & delegated agents" },
-    { command: "/wait", description: "Wait for delegated agents (Esc stops waiting)" },
-    { command: "/pending", description: "Reopen a pending approval or question" },
-    { command: "/threads", description: "Browse & resume recent project sessions" },
-    { command: "/theme", description: "Switch TUI color theme" },
-    { command: "/mode", description: "Switch permission mode" },
-    { command: "/diff", description: "Refresh workspace git diff summary" },
-    { command: "/new", description: "Start a fresh session (Ctrl+N)" },
-    { command: "/clear", description: "Clear transcript view" },
-    { command: "/stop", description: "Stop the running agent (Ctrl+C)" },
-    { command: "/help", description: "Show commands & shortcuts" },
-    { command: "/exit", description: "Quit Tempo Code (Ctrl+Q)" },
-  ];
 
 export interface RunTuiAppOptions {
   readonly connection: CodeServerConnection;
@@ -122,7 +98,9 @@ export interface RunTuiAppOptions {
 }
 
 export const runCodeTui = Effect.fn("cli.code.tui.run")(function* (options: RunTuiAppOptions) {
-  const { connection, project } = options;
+  const { connection } = options;
+  // Follows the open thread, which may belong to any project.
+  let project = options.project;
   const input = process.stdin;
   const output = process.stdout;
   const screen = new AlternateScreen(output);
@@ -163,7 +141,9 @@ export const runCodeTui = Effect.fn("cli.code.tui.run")(function* (options: RunT
   const view = createThreadView(now);
   let subscription: Fiber.Fiber<void, unknown> | undefined;
   let subscriptionLost = false;
-  let shownRequest: { id: string; since: number; selectedIndex: number } | undefined;
+  let focusSequence = 0;
+  // A thread resumed with `--thread` counts as seen once its first snapshot arrives.
+  let visitOnSnapshot = true;
 
   const isRunning = () => sending || view.hasActiveRun();
   const modelLabel = () => `${thread.modelSelection.instanceId}/${thread.modelSelection.model}`;
@@ -171,45 +151,21 @@ export const runCodeTui = Effect.fn("cli.code.tui.run")(function* (options: RunT
 
   /** The visible modal: a list the user opened, else the oldest pending request. */
   const deriveModal = (): TuiModalState | undefined => {
-    if (listModal !== undefined) {
-      shownRequest = undefined;
-      return listModal;
-    }
-    const request = view.request();
-    if (request === undefined) {
-      shownRequest = undefined;
-      return undefined;
-    }
-    if (shownRequest?.id !== request.id) {
-      shownRequest = { id: request.id, since: now(), selectedIndex: -1 };
-    }
-    const item = view.requestItem(request.id);
-    if (item?.type === "user_input_request") {
-      const draft = view.questionDrafts.get(request.id) ?? questionDraft(item.questions);
-      return questionModal(request.id, item.questions, draft);
-    }
-    return {
-      kind: "approval",
-      requestId: request.id,
-      requestKind: request.kind,
-      prompt:
-        (item?.type === "approval_request" ? (item.prompt ?? item.reason) : undefined) ??
-        `Allow ${request.kind}?`,
-      selectedIndex: shownRequest.selectedIndex,
-    };
-  };
-
-  const slashSuggestions = () => {
-    const { text } = composer;
-    if (!text.startsWith("/") || /\s/.test(text)) return [];
-    return SLASH_SUGGESTIONS.filter((entry) => entry.command.startsWith(text.toLowerCase()));
+    if (listModal === undefined && !browser.isOpen()) return requests.modal();
+    requests.hide();
+    return listModal;
   };
 
   const render = () => {
     modal = deriveModal();
+    const size = { rows: output.rows || 24, cols: output.columns || 80 };
+    if (browser.isOpen()) {
+      return screen.render(browser.frame(size, TUI_THEMES[themeId], toast?.text));
+    }
+    const projection = view.projection;
+    const running = isRunning();
     const result = renderTuiFrame({
-      rows: output.rows || 24,
-      cols: output.columns || 80,
+      ...size,
       theme: TUI_THEMES[themeId],
       projectTitle: project.title,
       workspaceRoot: workspaceDirectory(),
@@ -226,14 +182,20 @@ export const runCodeTui = Effect.fn("cli.code.tui.run")(function* (options: RunT
         (provider) => provider.enabled && provider.status === "ready" && provider.models.length > 0,
       ).length,
       sidebarOpen,
-      entries: view.entries,
+      entries: view.visibleEntries(),
       scrollOffset,
-      running: isRunning(),
+      running,
+      runningHint: !running
+        ? undefined
+        : planDispatchMode({ projection, running, alternate: false }) === "queue"
+          ? "Enter queues · Ctrl+C stops"
+          : "Enter steers · Ctrl+S queues · Ctrl+C stops",
+      tray: conversation.tray(),
       spinnerFrame: SPINNER_FRAMES[spinnerIndex] ?? "⠋",
       statusLabel: view.statusLabel,
       inputText: composer.text,
       inputCursor: composer.cursor,
-      slashSuggestions: slashSuggestions(),
+      slashSuggestions: slashSuggestions(composer.text),
       agents,
       modifiedFiles,
       modal,
@@ -257,6 +219,8 @@ export const runCodeTui = Effect.fn("cli.code.tui.run")(function* (options: RunT
 
   const appendEntry = (kind: "system" | "error", text: string) => {
     view.append(kind, text);
+    // The transcript is covered while browsing, so a failure also needs the footer.
+    if (kind === "error" && browser.isOpen()) return showToast(text, "error");
     scrollOffset = 0;
     render();
   };
@@ -276,9 +240,9 @@ export const runCodeTui = Effect.fn("cli.code.tui.run")(function* (options: RunT
   const requestExit = () => runTask(Deferred.succeed(exitDeferred, undefined));
 
   const refreshGitFiles = Effect.fn("cli.code.tui.refreshGitFiles")(function* () {
-    const files = yield* readGitStatus(workspaceDirectory()).pipe(
-      Effect.provide(ProcessRunner.layer),
-    );
+    const directory = workspaceDirectory();
+    const files = yield* readGitStatus(directory).pipe(Effect.provide(ProcessRunner.layer));
+    if (directory !== workspaceDirectory()) return files;
     modifiedFiles = files ?? [];
     render();
     return files;
@@ -306,12 +270,33 @@ export const runCodeTui = Effect.fn("cli.code.tui.run")(function* (options: RunT
 
   const onEnabling = (label: string) => showToast(`Enabling ${label} and loading models…`);
 
+  const markVisited = (opened: boolean) => {
+    const projection = view.projection;
+    if (projection === undefined) return;
+    runTask(
+      visitThread(connection, {
+        threadId: projection.thread.id,
+        visitedAt: DateTime.formatIso(projection.updatedAt),
+        opened,
+      }),
+    );
+  };
+
   const applyFrame = (frame: OrchestrationV2ThreadStreamItem): FrameSignal => {
     if (frame.kind === "snapshot") {
       thread = threadStateFromProjection(frame.projection, thread.branch);
       scrollOffset = 0;
     }
     const outcome = view.apply(frame, modelLabel());
+    if (visitOnSnapshot && frame.kind === "snapshot") {
+      visitOnSnapshot = false;
+      markVisited(true);
+    }
+    // Model and mode changed from another client show up here too.
+    if (frame.kind === "event" && view.projection !== undefined) {
+      thread = threadStateFromProjection(view.projection, thread.branch);
+    }
+    if (outcome.finishedRun) markVisited(false);
     if (outcome.finishedRun) runTask(Effect.andThen(refreshGitFiles(), refreshAgents()));
     if (outcome.agentsChanged) runTask(refreshAgents());
     if (outcome.changed) render();
@@ -347,54 +332,93 @@ export const runCodeTui = Effect.fn("cli.code.tui.run")(function* (options: RunT
     );
   });
 
+  const projectById = (projectId: ProjectId) =>
+    projectId === project.id
+      ? Effect.succeed(project)
+      : findProject(connection, browser.snapshot(), projectId);
+
+  const adoptProject = (next: RunTuiAppOptions["project"]) => {
+    if (next.id === project.id) return;
+    project = { id: next.id, title: next.title, workspaceRoot: next.workspaceRoot };
+    listedThreads = [];
+    modifiedFiles = [];
+  };
+
   /** Loads a thread before leaving the current one, so a bad id changes nothing. */
   const focusThread = Effect.fn("cli.code.tui.focusThread")(function* (
     threadId: ThreadId,
     asRoot: boolean,
   ) {
+    const sequence = ++focusSequence;
+    visitOnSnapshot = false;
     const projection = yield* loadThread(connection, threadId);
-    thread = threadStateFromProjection(projection, thread.branch);
+    const nextProject = yield* projectById(projection.thread.projectId);
+    const branch =
+      projection.thread.branch ??
+      (yield* branchOf(projection.thread.worktreePath ?? nextProject.workspaceRoot));
+    // A later pick wins over a slower earlier one.
+    if (sequence !== focusSequence) return;
+    adoptProject(nextProject);
+    thread = threadStateFromProjection(projection, branch);
     if (asRoot) {
       rootThreadId = thread.threadId;
       delegatedIds = [];
     }
-    view.setEntries(entriesFromProjection(projection));
+    scrollOffset = 0;
     yield* attachThread(thread.threadId);
-    yield* refreshAgents();
-    showToast(`Switched to ${thread.threadId.slice(0, 8)}`, "success");
+    view.load(projection);
+    markVisited(true);
+    showToast(`Opened ${thread.title}`, "success");
+    yield* Effect.all([refreshGitFiles(), refreshAgents()]);
   });
 
-  const startNewThread = Effect.fn("cli.code.tui.startNewThread")(function* (title?: string) {
-    const threadTitle = title ?? `${project.title} (CLI)`;
+  const startNewThread = Effect.fn("cli.code.tui.startNewThread")(function* (
+    title?: string,
+    projectId: ProjectId = project.id,
+  ) {
+    const sequence = ++focusSequence;
+    const snapshot = browser.snapshot();
+    const target = yield* projectById(projectId);
+    const modelSelection =
+      projectId === project.id
+        ? thread.modelSelection
+        : (snapshot?.projects.find((entry) => entry.id === projectId)?.defaultModelSelection ??
+          thread.modelSelection);
+    const branch = yield* branchOf(target.workspaceRoot);
+    const threadTitle = title ?? `${target.title} (CLI)`;
     const threadId = yield* createThread(connection, {
-      projectId: project.id,
+      projectId,
       title: threadTitle,
-      modelSelection: thread.modelSelection,
+      modelSelection,
       runtimeMode: thread.runtimeMode,
     });
-    thread = { ...thread, threadId, title: threadTitle, worktreePath: null };
+    if (sequence !== focusSequence) return;
+    adoptProject(target);
+    thread = {
+      threadId,
+      projectId,
+      title: threadTitle,
+      modelSelection,
+      runtimeMode: thread.runtimeMode,
+      branch,
+      worktreePath: null,
+    };
     rootThreadId = threadId;
     delegatedIds = [];
+    scrollOffset = 0;
     view.setEntries([]);
     yield* attachThread(threadId);
-    yield* refreshAgents();
-    showToast(`Started new session (${threadId.slice(0, 8)})`, "success");
+    showToast(`Started new thread in ${target.title}`, "success");
+    yield* Effect.all([refreshGitFiles(), refreshAgents()]);
   });
 
-  const dispatchPrompt = Effect.fn("cli.code.tui.dispatchPrompt")(function* (text: string) {
+  const dispatchPrompt = Effect.fn("cli.code.tui.dispatchPrompt")(function* (
+    text: string,
+    delivery?: { readonly alternate?: boolean; readonly mode?: "queue" | "steer" },
+  ) {
     if (subscriptionLost) yield* attachThread(thread.threadId);
-    sending = true;
-    view.startRun();
     scrollOffset = 0;
-    render();
-    yield* sendMessage(connection, thread.threadId, text).pipe(
-      Effect.ensuring(
-        Effect.sync(() => {
-          sending = false;
-          render();
-        }),
-      ),
-    );
+    yield* conversation.send(text, delivery);
   });
 
   const stopAgent = Effect.fn("cli.code.tui.stopAgent")(function* () {
@@ -435,10 +459,10 @@ export const runCodeTui = Effect.fn("cli.code.tui.run")(function* (options: RunT
     openList(agentsModal(agents));
   });
 
-  const openThreads = Effect.fn("cli.code.tui.openThreads")(function* () {
-    listedThreads = yield* listProjectThreads(connection, project.id, 25);
-    openList(threadsModal(project.title, listedThreads, thread.threadId));
-  });
+  const openThreads = () => {
+    listModal = undefined;
+    browser.open();
+  };
 
   const reopenRequests = () => {
     view.reopenDismissed();
@@ -448,20 +472,57 @@ export const runCodeTui = Effect.fn("cli.code.tui.run")(function* (options: RunT
   };
 
   const showDiff = Effect.fn("cli.code.tui.showDiff")(function* () {
-    const files = yield* refreshGitFiles();
-    appendEntry(
-      "system",
-      files === undefined
-        ? "Not a git repository."
-        : files.length === 0
-          ? "Working tree is clean."
-          : `Changed files (${files.length}): ${files.map((file) => `${file.code.trim()} ${file.path}`).join(", ")}`,
-    );
+    appendEntry("system", describeDiff(yield* refreshGitFiles()));
+  });
+
+  const conversation = createConversation({
+    connection,
+    providers: () => providers,
+    selection: () => thread.modelSelection,
+    applySelection: Effect.fn("cli.code.tui.applySelection")(function* (next: ModelSelection) {
+      yield* switchModel(connection, thread.threadId, next);
+      thread = { ...thread, modelSelection: next };
+    }),
+    openList: (next) => openList(next),
+    dispatch: (text, mode) => dispatchPrompt(text, { mode }),
+    threadId: () => thread.threadId,
+    cwd: workspaceDirectory,
+    projection: () => view.projection,
+    running: isRunning,
+    sending: (active) => {
+      sending = active;
+      if (active) view.startRun();
+    },
+    restoreInput: (text) => {
+      if (composer.text.length === 0) composer = composerFrom(text);
+    },
+    showToast,
+    render,
+  });
+
+  const browser = createThreadBrowser({
+    connection,
+    render,
+    rows: () => output.rows || 24,
+    run: runTask,
+    activeThreadId: () => thread.threadId,
+    onOpen: (threadId) => runTask(focusThread(threadId, true)),
+    onCreate: (projectId) => runTask(startNewThread(undefined, projectId)),
+    onQuit: requestExit,
+  });
+
+  const requests = createRequestController({
+    view,
+    now,
+    render,
+    requestExit,
+    showToast: (text) => showToast(text, "warning"),
+    respond: (requestId, response) => answerRequest(requestId, response),
   });
 
   const delegation = createDelegation({
     connection,
-    projectId: project.id,
+    projectId: () => project.id,
     view,
     now,
     providers: () => providers,
@@ -507,10 +568,7 @@ export const runCodeTui = Effect.fn("cli.code.tui.run")(function* (options: RunT
   ) {
     switch (command.type) {
       case "help":
-        appendEntry(
-          "system",
-          "Shortcuts: Ctrl+P palette · Ctrl+O provider/model · Ctrl+B sidebar · Ctrl+N new · Ctrl+C stop · Ctrl+Q quit · Commands: /model, /providers, /delegate, /fanout, /agents, /wait, /pending, /threads, /theme, /mode, /diff, /new",
-        );
+        appendEntry("system", TUI_HELP);
         return;
       case "providers":
         return yield* browseProviders();
@@ -550,8 +608,11 @@ export const runCodeTui = Effect.fn("cli.code.tui.run")(function* (options: RunT
         return yield* focusThread(found.match.threadId, false);
       }
       case "threads":
-        return yield* openThreads();
+        return openThreads();
       case "resume": {
+        if (listedThreads.length === 0) {
+          listedThreads = yield* listProjectThreads(connection, project.id, 25);
+        }
         const threadId = yield* resolveResumeTarget(
           connection,
           project.id,
@@ -591,16 +652,26 @@ export const runCodeTui = Effect.fn("cli.code.tui.run")(function* (options: RunT
     }
   });
 
-  const handleSubmit = Effect.fn("cli.code.tui.handleSubmit")(function* (rawInput: string) {
+  const handleSubmit = Effect.fn("cli.code.tui.handleSubmit")(function* (
+    rawInput: string,
+    alternate = false,
+  ) {
     const trimmed = rawInput.trim();
-    if (trimmed.length === 0) return;
+    if (trimmed.length === 0) {
+      if (conversation.attachments().length > 0) yield* dispatchPrompt("", { alternate });
+      return;
+    }
     inputHistory.unshift(trimmed);
     if (inputHistory.length > 50) inputHistory.pop();
     historyIndex = -1;
     if (handleTuiCommand(trimmed)) return;
+    const conversationCommand = parseConversationCommand(trimmed);
+    if (conversationCommand !== undefined) {
+      return yield* conversation.handle(conversationCommand);
+    }
     const command = parseCodeSlashCommand(trimmed);
     if (command !== undefined) return yield* handleSlashCommand(command);
-    yield* dispatchPrompt(trimmed);
+    yield* dispatchPrompt(trimmed, { alternate });
   });
 
   const runPaletteAction = (action: PaletteAction) => {
@@ -615,7 +686,13 @@ export const runCodeTui = Effect.fn("cli.code.tui.run")(function* (options: RunT
       case "pending":
         return reopenRequests();
       case "threads":
-        return runTask(openThreads());
+        return openThreads();
+      case "options":
+        return conversation.openOptions(false);
+      case "promote":
+        return runTask(conversation.queue("promote"));
+      case "unqueue":
+        return runTask(conversation.queue("cancel"));
       case "new":
         return runTask(startNewThread());
       case "theme":
@@ -673,51 +750,28 @@ export const runCodeTui = Effect.fn("cli.code.tui.run")(function* (options: RunT
         return setTheme(item.value as TuiThemeId);
       case "modes":
         return runTask(applyMode(item.value as RuntimeMode));
+      case "options":
+        return runTask(conversation.applyOption(item.value as ModelOptionChoice));
       case "agents":
-      case "threads":
-        return runTask(focusThread(item.value as ThreadId, list.modalId === "threads"));
+        return runTask(focusThread(item.value as ThreadId, false));
     }
   };
 
-  const isCancelKey = (event: KeyEvent) =>
-    event.name === "escape" || (event.ctrl === true && event.str === "c");
-
   const handleListKey = (list: ListModal, event: KeyEvent) => {
-    const filtered = filterModalItems(list.items, list.query);
-    const ctrl = event.ctrl === true;
-    const move = (step: number) => {
-      if (filtered.length === 0) return;
-      openList({ ...list, cursor: (list.cursor + step + filtered.length) % filtered.length });
-    };
-    if (isCancelKey(event)) {
+    const result = listKey(list, event);
+    if (result.kind === "update") return openList(result.modal);
+    if (result.kind === "back") return openProviders();
+    if (result.kind === "select") return selectListItem(list, result.item);
+    if (result.kind === "close") {
       listModal = undefined;
-      return render();
-    }
-    if (event.name === "up" || (ctrl && event.str === "p")) return move(-1);
-    if (event.name === "down" || (ctrl && event.str === "n")) return move(1);
-    if (event.name === "left" && list.allowBack && list.query.length === 0) return openProviders();
-    if (event.name === "return") {
-      const picked = filtered[Math.max(0, Math.min(list.cursor, filtered.length - 1))];
-      if (picked !== undefined) selectListItem(list, picked);
-      return;
-    }
-    if (event.name === "backspace") {
-      if (list.query.length > 0) {
-        openList({ ...list, query: list.query.slice(0, -1), cursor: 0 });
-      } else if (list.allowBack) {
-        openProviders();
-      }
-      return;
-    }
-    if (event.name === "char" && event.str && !ctrl) {
-      openList({ ...list, query: `${list.query}${event.str}`, cursor: 0 });
+      render();
     }
   };
 
   /** A request stays pending, and hidden from other answers, until the server accepts this one. */
   const answerRequest = (
     requestId: OrchestrationV2RuntimeRequest["id"],
-    response: Parameters<typeof respondToRequest>[3],
+    response: RequestResponse,
   ) => {
     view.markResponding(requestId);
     render();
@@ -737,36 +791,6 @@ export const runCodeTui = Effect.fn("cli.code.tui.run")(function* (options: RunT
         ),
       ),
     );
-  };
-
-  const handleRequestKey = (event: KeyEvent) => {
-    const request = view.request();
-    if (request === undefined || shownRequest?.id !== request.id) return render();
-    if (event.ctrl === true && event.str === "q") return requestExit();
-    if (isCancelKey(event)) {
-      view.dismiss(request.id);
-      return showToast("Request still pending. Type /pending to reopen it.", "warning");
-    }
-    const shownFor = now() - shownRequest.since;
-    const item = view.requestItem(request.id);
-    if (item?.type === "user_input_request") {
-      if (event.name === "return" && shownFor < REQUEST_ARM_DELAY_MS) return;
-      const draft = view.questionDrafts.get(request.id) ?? questionDraft(item.questions);
-      const result = questionKey(item.questions, draft, event);
-      if (result.kind === "invalid") return showToast(result.reason, "warning");
-      if (result.kind === "update") view.questionDrafts.set(request.id, result.draft);
-      if (result.kind === "submit") {
-        return answerRequest(request.id, { answers: result.answers });
-      }
-      return render();
-    }
-    const result = approvalKey(event, shownRequest.selectedIndex, shownFor);
-    if (result.kind === "too-soon") shownRequest.since = now();
-    if (result.kind === "select") shownRequest.selectedIndex = result.selectedIndex;
-    if (result.kind === "respond") {
-      return answerRequest(request.id, { decision: result.decision });
-    }
-    render();
   };
 
   const handleShortcut = (event: KeyEvent): boolean => {
@@ -793,12 +817,24 @@ export const runCodeTui = Effect.fn("cli.code.tui.run")(function* (options: RunT
             themeId,
             runtimeMode: thread.runtimeMode,
             hasPendingRequest: view.hasPendingRequest(),
+            hasQueue:
+              view.projection !== undefined && queueState(view.projection).queuedRuns.length > 0,
           }),
         );
         return true;
       case "o":
         runTask(browseProviders());
         return true;
+      case "t":
+        openThreads();
+        return true;
+      case "s": {
+        const { text } = composer;
+        composer = emptyComposer;
+        render();
+        runTask(handleSubmit(text, true));
+        return true;
+      }
       case "b":
         sidebarOpen = !sidebarOpen;
         render();
@@ -832,7 +868,7 @@ export const runCodeTui = Effect.fn("cli.code.tui.run")(function* (options: RunT
 
   const handleComposerKey = (event: KeyEvent) => {
     if (event.name === "tab") {
-      const first = slashSuggestions()[0];
+      const first = slashSuggestions(composer.text)[0];
       if (first === undefined) return;
       composer = composerFrom(`${first.command} `);
       return render();
@@ -853,29 +889,21 @@ export const runCodeTui = Effect.fn("cli.code.tui.run")(function* (options: RunT
   };
 
   const handleKeyEvent = (event: KeyEvent) => {
+    if (browser.isOpen()) return browser.handleKey(event);
     if (modal?.kind === "list") return handleListKey(modal, event);
-    if (modal !== undefined) return handleRequestKey(event);
+    if (modal !== undefined) return requests.handleKey(event);
     if (!handleShortcut(event)) handleComposerKey(event);
-  };
-
-  const pasteAnswer = (text: string) => {
-    const request = view.request();
-    const item = request === undefined ? undefined : view.requestItem(request.id);
-    if (request === undefined || item?.type !== "user_input_request") return;
-    const draft = view.questionDrafts.get(request.id) ?? questionDraft(item.questions);
-    if (draft.typing) {
-      view.questionDrafts.set(request.id, { ...draft, text: `${draft.text}${text}` });
-    }
   };
 
   const handlePaste = (text: string) => {
     const singleLine = text.replaceAll(/\s+/g, " ");
+    if (browser.isOpen()) return browser.paste(singleLine);
     if (modal === undefined) {
       composer = insertText(composer, text);
     } else if (modal.kind === "list") {
       listModal = { ...modal, query: `${modal.query}${singleLine}`, cursor: 0 };
     } else if (modal.kind === "question") {
-      pasteAnswer(singleLine);
+      requests.paste(singleLine);
     }
     render();
   };
@@ -883,6 +911,7 @@ export const runCodeTui = Effect.fn("cli.code.tui.run")(function* (options: RunT
   const handleWheel = (button: number) => {
     const direction = button === 64 ? -1 : button === 65 ? 1 : 0;
     if (direction === 0) return;
+    if (browser.isOpen()) return browser.scroll(direction);
     if (modal?.kind === "list") {
       const count = filterModalItems(modal.items, modal.query).length;
       if (count > 0) openList({ ...modal, cursor: (modal.cursor + direction + count) % count });
@@ -922,7 +951,7 @@ export const runCodeTui = Effect.fn("cli.code.tui.run")(function* (options: RunT
   output.on("resize", onResize);
 
   const spinnerFiber = yield* Effect.sync(() => {
-    if (!isRunning()) return;
+    if (!isRunning() || browser.isOpen()) return;
     spinnerIndex = (spinnerIndex + 1) % SPINNER_FRAMES.length;
     render();
   }).pipe(Effect.repeat(Schedule.spaced(Duration.millis(85))), Effect.forkScoped);
@@ -942,6 +971,12 @@ export const runCodeTui = Effect.fn("cli.code.tui.run")(function* (options: RunT
   });
 
   yield* Effect.gen(function* () {
+    // `--thread` can name a thread of another project than the starting directory.
+    if (thread.projectId !== undefined && thread.projectId !== project.id) {
+      adoptProject(yield* projectById(thread.projectId));
+      const directory = thread.worktreePath ?? project.workspaceRoot;
+      thread = { ...thread, branch: yield* branchOf(directory) };
+    }
     yield* attachThread(thread.threadId);
     yield* Effect.all([refreshGitFiles(), refreshAgents()]).pipe(Effect.ignore);
     render();
@@ -955,6 +990,7 @@ export const runCodeTui = Effect.fn("cli.code.tui.run")(function* (options: RunT
       Effect.gen(function* () {
         yield* Fiber.interrupt(spinnerFiber);
         yield* delegation.cancelWait({ quiet: true });
+        yield* browser.stop;
         if (subscription !== undefined) yield* Fiber.interrupt(subscription);
         yield* restoreTerminal;
       }),

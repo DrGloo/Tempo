@@ -11,6 +11,7 @@ import {
   ThreadId,
   TrimmedNonEmptyString,
   WS_METHODS,
+  type ChatAttachment,
   type ModelSelection,
   type OrchestrationV2ThreadLaunchWorkspaceStrategy,
   type OrchestrationV2ThreadProjection,
@@ -21,6 +22,7 @@ import {
   type RuntimeRequestId,
   type ServerProvider,
 } from "@drgloo/contracts";
+import type { ComposerDispatchMode } from "@drgloo/client-runtime/state/composer-dispatch";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -230,6 +232,8 @@ export const resolveWithAutoEnable = Effect.fn("cli.code.resolveWithAutoEnable")
 
 export interface CodeThreadState {
   readonly threadId: ThreadId;
+  /** Absent for a thread this client just described itself; the caller's project then applies. */
+  readonly projectId?: ProjectId | undefined;
   readonly title: string;
   readonly modelSelection: ModelSelection;
   readonly runtimeMode: RuntimeMode;
@@ -244,6 +248,7 @@ export function threadStateFromProjection(
   const { thread } = projection;
   return {
     threadId: thread.id,
+    projectId: thread.projectId,
     title: thread.title,
     modelSelection: thread.modelSelection,
     runtimeMode: thread.runtimeMode,
@@ -292,7 +297,12 @@ export const sendMessage = Effect.fn("cli.code.sendMessage")(function* (
   connection: CodeServerConnection,
   threadId: ThreadId,
   text: string,
+  options?: {
+    readonly attachments?: ReadonlyArray<ChatAttachment> | undefined;
+    readonly mode?: ComposerDispatchMode | undefined;
+  },
 ) {
+  const mode = options?.mode;
   yield* connection.rpc[ORCHESTRATION_V2_WS_METHODS.dispatchCommand]({
     type: "message.dispatch",
     createdBy: "user",
@@ -301,8 +311,10 @@ export const sendMessage = Effect.fn("cli.code.sendMessage")(function* (
     threadId,
     messageId: newMessageId(),
     text,
-    attachments: [],
-    dispatchMode: { type: "start_immediately" },
+    attachments: [...(options?.attachments ?? [])],
+    // The same wire shape the web composer sends for each follow-up behavior.
+    ...(mode === undefined || mode === "queue" ? {} : { deliveryIntent: mode }),
+    dispatchMode: { type: mode === "queue" ? "queue_after_active" : "start_immediately" },
   }).pipe(Effect.mapError(failWith("Failed to send message")));
 });
 

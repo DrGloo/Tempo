@@ -53,7 +53,7 @@ export type TuiModalState =
         | "models"
         | "themes"
         | "modes"
-        | "threads"
+        | "options"
         | "agents";
       readonly title: string;
       readonly subtitle?: string | undefined;
@@ -101,6 +101,10 @@ export interface TuiRenderState {
   readonly entries: ReadonlyArray<TuiTranscriptEntry>;
   readonly scrollOffset: number;
   readonly running: boolean;
+  /** What the empty composer says while a run is active. */
+  readonly runningHint?: string | undefined;
+  /** Queued messages and pending attachments, shown above the composer. */
+  readonly tray?: ReadonlyArray<string> | undefined;
   readonly spinnerFrame: string;
   readonly statusLabel: string;
   readonly inputText: string;
@@ -339,7 +343,7 @@ function planEntryLines(entry: TuiTranscriptEntry, width: number, theme: TuiThem
   const bar = styleText("│", { fg: theme.border });
   const body = renderMarkdownLines(sanitizeTerminalText(entry.text), width - 6, theme);
   return [
-    `   ${styleText("☰ Proposed Plan", { fg: theme.accent, bold: true })}`,
+    `   ${styleText("≡ Proposed Plan", { fg: theme.accent, bold: true })}`,
     ...body.map((line) => `   ${bar} ${line}`),
     "",
   ].map((line) => fitWidth(line, width, theme.bg));
@@ -376,6 +380,24 @@ function noticeEntryLines(
   return isError ? [...lines, fitWidth("", width, theme.bg)] : lines;
 }
 
+// Entries are replaced, never mutated, so their wrapped lines are reused between frames.
+const entryLineCache = new WeakMap<
+  TuiTranscriptEntry,
+  { readonly width: number; readonly theme: TuiTheme; readonly lines: ReadonlyArray<string> }
+>();
+
+function entryLines(
+  entry: TuiTranscriptEntry,
+  width: number,
+  theme: TuiTheme,
+): ReadonlyArray<string> {
+  const cached = entryLineCache.get(entry);
+  if (cached?.width === width && cached.theme === theme) return cached.lines;
+  const lines = ENTRY_RENDERERS[entry.kind](entry, width, theme);
+  entryLineCache.set(entry, { width, theme, lines });
+  return lines;
+}
+
 const ENTRY_RENDERERS = {
   user: userEntryLines,
   assistant: assistantEntryLines,
@@ -397,7 +419,7 @@ function buildTranscriptLines(
 
   const allLines: Array<string> = [];
   for (const entry of state.entries) {
-    for (const line of ENTRY_RENDERERS[entry.kind](entry, width, theme)) allLines.push(line);
+    for (const line of entryLines(entry, width, theme)) allLines.push(line);
   }
 
   if (state.running) {
@@ -511,6 +533,9 @@ function buildSidebarLines(state: TuiRenderState, width: number, height: number)
     `${styleText("Ctrl+P", { fg: theme.primary })} ${styleText("Palette", { fg: theme.textMuted })}`,
   );
   pushRow(
+    `${styleText("Ctrl+T", { fg: theme.primary })} ${styleText("Threads", { fg: theme.textMuted })}`,
+  );
+  pushRow(
     `${styleText("Ctrl+O", { fg: theme.primary })} ${styleText("Models", { fg: theme.textMuted })}`,
   );
   pushRow(
@@ -580,7 +605,7 @@ function buildComposerLines(
     const bodyText = isEmptyPlaceholder
       ? styleText(
           state.running
-            ? "Agent is working… (Ctrl+C to stop)"
+            ? (state.runningHint ?? "Agent is working… (Ctrl+C to stop)")
             : "Ask anything… (/ for commands, Ctrl+P palette, Ctrl+O models)",
           { fg: theme.textMuted },
         )
@@ -865,6 +890,11 @@ export function renderTuiFrame(state: TuiRenderState): {
       ? Math.max(0, Math.min(6, state.slashSuggestions.length, rows - 3 - composer.lines.length))
       : 0;
 
+  const trayCount = Math.max(
+    0,
+    Math.min(state.tray?.length ?? 0, rows - 3 - composer.lines.length - suggestionsCount),
+  );
+
   // 3. Bottom Status Bar (1 row)
   const statusLeft = state.toast
     ? styleText(` ${sanitizeSingleLine(state.toast.text)}`, {
@@ -881,7 +911,7 @@ export function renderTuiFrame(state: TuiRenderState): {
     : state.running
       ? ` ${styleText(state.spinnerFrame, { fg: theme.primary })} ${styleText(sanitizeSingleLine(state.statusLabel), { fg: theme.text })}`
       : ` ${styleText("●", { fg: theme.success })} ${styleText(`${state.readyProviderCount}/${state.providerCount} providers`, { fg: theme.textMuted })}`;
-  const statusRight = styleText("Ctrl+P palette · Ctrl+O models · Ctrl+B sidebar · Ctrl+Q quit ", {
+  const statusRight = styleText("Ctrl+P palette · Ctrl+T threads · Ctrl+O models · Ctrl+Q quit ", {
     fg: theme.textMuted,
   });
   const statusGap = Math.max(1, cols - visibleLength(statusLeft) - visibleLength(statusRight));
@@ -892,7 +922,7 @@ export function renderTuiFrame(state: TuiRenderState): {
   );
 
   // 4. Main Body (Transcript + optional Sidebar)
-  const bodyHeight = Math.max(0, rows - 2 - composer.lines.length - suggestionsCount);
+  const bodyHeight = Math.max(0, rows - 2 - composer.lines.length - suggestionsCount - trayCount);
   const transcript = buildTranscriptLines(state, mainWidth, bodyHeight);
   const sidebarLines = showSidebar ? buildSidebarLines(state, sidebarWidth, rows - 2) : undefined;
 
@@ -909,6 +939,15 @@ export function renderTuiFrame(state: TuiRenderState): {
   // Optional floating slash-command suggestions right above the composer
   for (const suggestion of state.slashSuggestions.slice(0, suggestionsCount)) {
     const text = `  ${styleText(sanitizeSingleLine(suggestion.command).padEnd(14), { fg: theme.primary, bold: true })} ${styleText(sanitizeSingleLine(suggestion.description), { fg: theme.textMuted })}`;
+    const right = sidebarLines ? (sidebarLines[bodyRow] ?? "") : "";
+    frameLines.push(`${fitWidth(text, mainWidth, theme.bgElement)}${right}`);
+    bodyRow += 1;
+  }
+
+  for (const entry of (state.tray ?? []).slice(0, trayCount)) {
+    const text = styleText(`  ${clipAnsi(sanitizeSingleLine(entry), mainWidth - 4)}`, {
+      fg: theme.textMuted,
+    });
     const right = sidebarLines ? (sidebarLines[bodyRow] ?? "") : "";
     frameLines.push(`${fitWidth(text, mainWidth, theme.bgElement)}${right}`);
     bodyRow += 1;

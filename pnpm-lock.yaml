@@ -984,6 +984,9 @@ importers:
         specifier: ^4.6.5
         version: 4.6.7
     devDependencies:
+      '@drgloo/client-runtime':
+        specifier: workspace:*
+        version: link:../../packages/client-runtime
       '@drgloo/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts

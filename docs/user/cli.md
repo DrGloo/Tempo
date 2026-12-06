@@ -37,7 +37,13 @@ Run `tempo code` in a project folder to start a thread in a full-screen terminal
 | `--no-auto-start`       | Fail instead of starting a server when none is running.                                             |
 | `--base-dir <path>`     | Use another Tempo home folder.                                                                      |
 
-Inside a session, `/help` lists commands. Use `/delegate` or `/fanout` to give tasks to other providers, `/wait` to collect their replies, `/agents` and `/switch` to move between them, and `/threads` and `/resume` to return to earlier work.
+In the full-screen interface, press Ctrl+T (or type `/threads`) to browse threads in every project. Type to search, press Enter to open one, and press Ctrl+N, or Enter on a project name, to start a thread in that project. Esc closes the list.
+
+You can keep typing while an agent works. Enter steers the running turn, or queues the message if the agent cannot be steered. Ctrl+S does the other, and `/queue` and `/steer` say which you want. `/promote` sends a queued message now and `/unqueue` cancels one.
+
+Use `/attach <path>` to add an image or file to your next message and `/detach` to remove it. `/model`, `/effort`, `/options`, and `/mode` change settings for the current thread.
+
+Inside a session, `/help` lists commands. Use `/delegate` or `/fanout` to give tasks to other providers, `/wait` to collect their replies, `/agents` and `/switch` to move between them, and `/resume` to return to earlier work.
 
 An approval or question is never answered by pressing Enter right away: pick a choice or press its letter. In the full-screen interface, Esc sets a request aside and `/pending` brings it back.
 

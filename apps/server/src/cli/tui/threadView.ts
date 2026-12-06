@@ -1,4 +1,5 @@
 // What the TUI shows of the followed thread: transcript, active runs, and pending requests.
+import { applyOrchestrationV2ProjectionEvent } from "@drgloo/client-runtime/state/orchestration-v2-projection";
 import type {
   OrchestrationV2RuntimeRequest,
   OrchestrationV2ThreadProjection,
@@ -35,6 +36,9 @@ export function createThreadView(now: () => number) {
   let editCount = 0;
   let notices = 0;
   const activeRunIds = new Set<string>();
+  // Queued runs wait their turn: not active, and their messages are not in the transcript yet.
+  const queuedRuns = new Map<string, string>();
+  let projection: OrchestrationV2ThreadProjection | undefined;
   const streamTexts = new Map<string, string>();
   const turnItemsByRequestId = new Map<string, OrchestrationV2TurnItem>();
   const pending = new Map<string, OrchestrationV2RuntimeRequest>();
@@ -66,8 +70,9 @@ export function createThreadView(now: () => number) {
     if (item.type === "proposed_plan") streamTexts.set(item.id, item.markdown);
   };
 
-  const load = (projection: OrchestrationV2ThreadProjection) => {
-    entries = entriesFromProjection(projection);
+  const load = (next: OrchestrationV2ThreadProjection) => {
+    projection = next;
+    entries = entriesFromProjection(next);
     streamTexts.clear();
     for (const message of projection.messages) streamTexts.set(message.id, message.text);
     turnItemsByRequestId.clear();
@@ -75,8 +80,10 @@ export function createThreadView(now: () => number) {
     pending.clear();
     for (const request of projection.runtimeRequests) trackRequest(request);
     activeRunIds.clear();
+    queuedRuns.clear();
     for (const run of projection.runs) {
-      if (!isTerminalRunStatus(run.status)) activeRunIds.add(run.id);
+      if (run.status === "queued") queuedRuns.set(run.id, run.userMessageId);
+      else if (!isTerminalRunStatus(run.status)) activeRunIds.add(run.id);
     }
     statusLabel = activeRunIds.size > 0 ? "Working…" : "Ready";
   };
@@ -143,12 +150,31 @@ export function createThreadView(now: () => number) {
     }
     if (frame.kind !== "event") return unchanged;
     const { event } = frame;
+    if (projection !== undefined) {
+      projection = applyOrchestrationV2ProjectionEvent(projection, event) ?? projection;
+    }
     switch (event.type) {
       case "run.created":
       case "run.updated": {
         const run = event.payload;
+        if (run.status === "queued") {
+          queuedRuns.set(run.id, run.userMessageId);
+          return changed;
+        }
+        const queuedMessageId = queuedRuns.get(run.id);
+        if (queuedMessageId !== undefined) {
+          queuedRuns.delete(run.id);
+          // Its turn begins now, so its message belongs after everything said while it waited.
+          const index = entries.findIndex((entry) => entry.id === queuedMessageId);
+          if (index !== -1) {
+            const [entry] = entries.splice(index, 1);
+            if (run.status !== "cancelled") entries.push(entry!);
+          }
+        }
         if (isTerminalRunStatus(run.status)) {
-          if (!activeRunIds.delete(run.id)) return unchanged;
+          if (!activeRunIds.delete(run.id)) {
+            return queuedMessageId === undefined ? unchanged : changed;
+          }
           finishRun(run.status);
           return { signal: "continue", changed: true, finishedRun: true };
         }
@@ -183,8 +209,18 @@ export function createThreadView(now: () => number) {
     apply,
     append,
     startRun,
+    load,
+    get projection(): OrchestrationV2ThreadProjection | undefined {
+      return projection;
+    },
     get entries(): Array<TuiTranscriptEntry> {
       return entries;
+    },
+    /** The transcript without messages still waiting in the queue. */
+    visibleEntries: (): ReadonlyArray<TuiTranscriptEntry> => {
+      if (queuedRuns.size === 0) return entries;
+      const waiting = new Set(queuedRuns.values());
+      return entries.filter((entry) => !waiting.has(entry.id));
     },
     get statusLabel(): string {
       return statusLabel;
@@ -199,6 +235,8 @@ export function createThreadView(now: () => number) {
     },
     /** Drops live state before following another thread, or after losing the stream. */
     resetLive: () => {
+      projection = undefined;
+      queuedRuns.clear();
       activeRunIds.clear();
       pending.clear();
       dismissed.clear();
