@@ -99,6 +99,8 @@ const gtTestModule = "\0gt-react-native";
 const gtReactNativeEntry = require.resolve("gt-react-native");
 const gtTestConfig = JSON.stringify({ defaultLocale: require("./gt.config.json").defaultLocale });
 const gtTestModuleCode = `
+import { useCallback as __gtUseCallback, useRef as __gtUseRef } from "react";
+import { useLocale as __gtUseLocale, useMessages as __gtUseMessages } from "@generaltranslation/react-core/hooks";
 import { I18nStore, ReactI18nCache, initializeI18nConfig, setI18nStore, setReactI18nCache } from "@generaltranslation/react-core/pure";
 import { ReadonlyConditionStore, createConditionStoreSingleton } from "gt-i18n/internal";
 const config = ${gtTestConfig};
@@ -109,6 +111,13 @@ setI18nStore(new I18nStore());
 export * from "@generaltranslation/react-core/components";
 export * from "@generaltranslation/react-core/hooks";
 export * from "@generaltranslation/react-core/pure";
+export function useMessages(...args) {
+  const locale = __gtUseLocale();
+  const resolve = __gtUseMessages(...args);
+  const ref = __gtUseRef(resolve);
+  ref.current = resolve;
+  return __gtUseCallback((...callArgs) => ref.current(...callArgs), [locale]);
+}
 export const initializeGT = () => {};
 export const GTProvider = (props) => props.children;
 `;
