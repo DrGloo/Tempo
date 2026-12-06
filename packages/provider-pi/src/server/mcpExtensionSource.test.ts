@@ -113,7 +113,7 @@ describe("Pi resume admission", () => {
         "async function",
       ),
     );
-    await NodeVM.runInNewContext(`${source}\nt3McpExtension(pi)`, {
+    await NodeVM.runInNewContext(`${source}\ntempoMcpExtension(pi)`, {
       process: { env, argv: [] },
       pi: {
         on: (name: string, handler: (event: unknown) => unknown) =>
