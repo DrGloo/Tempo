@@ -142,10 +142,10 @@ export function linkedThreadFailure(
   if (!hasStringField(error, "_tag") || error._tag !== "PeerLinkThreadReadError") {
     // An environment from before this read answers with an unknown method.
     return {
-      title: resolve(msg`Could not read this thread through ${{ via }}`),
+      title: resolve(msg("Could not read this thread through {via}", { via })),
       detail:
         serverMessage ||
-        resolve(msg`${{ via }} may need an update before it can read linked threads.`),
+        resolve(msg("{via} may need an update before it can read linked threads.", { via })),
       retryable: true,
     };
   }
@@ -155,49 +155,54 @@ export function linkedThreadFailure(
   switch (reason) {
     case "disabled":
       return {
-        title: resolve(msg`Linked environments is off on ${{ via }}`),
+        title: resolve(msg("Linked environments is off on {via}", { via })),
         detail: resolve(
-          msg`Turn it on in ${{ via }}'s Settings → Labs to read threads on the machines it links to.`,
+          msg(
+            "Turn it on in {via}'s Settings → Labs to read threads on the machines it links to.",
+            { via },
+          ),
         ),
         retryable,
       };
     case "unknown_link":
       return {
-        title: resolve(msg`${{ via }} is no longer linked to ${{ label }}`),
+        title: resolve(msg("{via} is no longer linked to {label}", { via, label })),
         detail: resolve(
-          msg`Link it again in ${{ via }}'s Settings → Connections to read its threads from here.`,
+          msg("Link it again in {via}'s Settings → Connections to read its threads from here.", {
+            via,
+          }),
         ),
         retryable,
       };
     case "expired":
       return {
-        title: resolve(msg`The link from ${{ via }} to ${{ label }} expired`),
+        title: resolve(msg("The link from {via} to {label} expired", { via, label })),
         detail: resolve(
-          msg`Link it again in ${{ via }}'s Settings → Connections with a new pairing code.`,
+          msg("Link it again in {via}'s Settings → Connections with a new pairing code.", { via }),
         ),
         retryable,
       };
     case "rejected":
       return {
-        title: resolve(msg`${{ label }} refused the read`),
+        title: resolve(msg("{label} refused the read", { label })),
         detail: serverMessage,
         retryable,
       };
     case "thread_not_found":
       return {
-        title: resolve(msg`This thread is no longer on ${{ label }}`),
+        title: resolve(msg("This thread is no longer on {label}", { label })),
         detail: resolve(msg("It may have been deleted there.")),
         retryable,
       };
     case "incompatible":
       return {
-        title: resolve(msg`${{ label }} needs an update`),
+        title: resolve(msg("{label} needs an update", { label })),
         detail: serverMessage,
         retryable,
       };
     default:
       return {
-        title: resolve(msg`${{ label }} is not answering ${{ via }}`),
+        title: resolve(msg("{label} is not answering {via}", { label, via })),
         detail: serverMessage,
         retryable,
       };

@@ -86,7 +86,7 @@ import {
   type ServerConfigProjection,
   withoutEnvironmentThemes,
 } from "./serverConfigProjection.ts";
-import { mFallback, msg, select, type Msg } from "gt-i18n";
+import { mFallback, msg } from "gt-i18n";
 
 export type { ServerConfigProjection } from "./serverConfigProjection.ts";
 
@@ -223,7 +223,10 @@ export class ServerUpdateResumeTimeoutError extends Schema.TaggedError<ServerUpd
 
   get i18nMessage(): MarkedText {
     return [
-      msg`Could not confirm that the server resumed on tempo@${{ version: this.targetVersion }}. Reconnect to check the update outcome.`,
+      msg(
+        "Could not confirm that the server resumed on tempo@{version}. Reconnect to check the update outcome.",
+        { version: this.targetVersion },
+      ),
     ];
   }
 }
@@ -240,7 +243,9 @@ export class ServerUpdateProgressIncompleteError extends Schema.TaggedError<Serv
 
   get i18nMessage(): MarkedText {
     return [
-      msg`The tempo@${{ version: this.targetVersion }} update ended before the server accepted the restart.`,
+      msg("The tempo@{version} update ended before the server accepted the restart.", {
+        version: this.targetVersion,
+      }),
     ];
   }
 }
@@ -273,11 +278,11 @@ export class ServerUpdateTerminalError extends Schema.TaggedError<ServerUpdateTe
     const version = this.targetVersion;
     switch (this.status) {
       case "committed":
-        return [msg`The tempo@${{ version }} update committed.`];
+        return [msg("The tempo@{version} update committed.", { version })];
       case "rolled-back":
-        return [msg`The tempo@${{ version }} update rolled-back.`];
+        return [msg("The tempo@{version} update rolled-back.", { version })];
       case "failed":
-        return [msg`The tempo@${{ version }} update failed.`];
+        return [msg("The tempo@{version} update failed.", { version })];
     }
   }
 }
@@ -491,32 +496,11 @@ export function serverUpdateFailure(error: unknown): {
 export function desktopTrackMismatchText(mismatch: {
   readonly buildChannel: DesktopUpdateChannel;
   readonly savedChannel: DesktopUpdateChannel;
-}): string | Msg {
-  return msg`This ${select(
-    { build: mismatch.buildChannel },
-    {
-      nightly: "Nightly",
-      other: "Stable",
-    },
-  )} build can't update from the ${select(
-    { saved: mismatch.savedChannel },
-    {
-      nightly: "Nightly",
-      other: "Stable",
-    },
-  )} track on its own. Switch the update track back to ${select(
-    { build: mismatch.buildChannel },
-    {
-      nightly: "Nightly",
-      other: "Stable",
-    },
-  )}, or use Review beside Update track to retry the switch to ${select(
-    { saved: mismatch.savedChannel },
-    {
-      nightly: "Nightly",
-      other: "Stable",
-    },
-  )}.`;
+}): string | string {
+  return msg(
+    "This {build, select, nightly {Nightly} other {Stable}} build can't update from the {saved, select, nightly {Nightly} other {Stable}} track on its own. Switch the update track back to {build, select, nightly {Nightly} other {Stable}}, or use Review beside Update track to retry the switch to {saved, select, nightly {Nightly} other {Stable}}.",
+    { build: mismatch.buildChannel, saved: mismatch.savedChannel },
+  );
 }
 
 const isServerSelfUpdateError = Schema.is(ServerSelfUpdateError);

@@ -13,19 +13,23 @@ export function formatConjunctionList(
   if (items.length <= 1) return items[0] ?? "";
   if (items.length === 2) {
     return resolve(
-      msg({ context: "list of two" })`${{ first: items[0]! }} and ${{ second: items[1]! }}`,
+      msg("{first} and {second}", { $context: "list of two", first: items[0]!, second: items[1]! }),
     );
   }
   let list = resolve(
-    msg({
-      context: "last two items of a list of three or more",
-    })`${{ first: items.at(-2)! }}, and ${{ last: items.at(-1)! }}`,
+    msg("{first}, and {last}", {
+      $context: "last two items of a list of three or more",
+      first: items.at(-2)!,
+      last: items.at(-1)!,
+    }),
   );
   for (let index = items.length - 3; index >= 0; index -= 1) {
     list = resolve(
-      msg({
-        context: "an item followed by the rest of a list",
-      })`${{ first: items[index]! }}, ${{ rest: list }}`,
+      msg("{first}, {rest}", {
+        $context: "an item followed by the rest of a list",
+        first: items[index]!,
+        rest: list,
+      }),
     );
   }
   return list;

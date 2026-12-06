@@ -5,9 +5,8 @@ import type {
   AutoRoutingReasonCode,
   AutoRoutingRole,
 } from "@drgloo/contracts";
-import { msg } from "gt-i18n";
+import { mFallback, msg } from "gt-i18n";
 import type { MessageResolver } from "./messageResolver.ts";
-import { bridgeResolver } from "./resolveMarked.ts";
 
 export const AUTO_ROUTING_REASON_COPY: Readonly<Record<AutoRoutingReasonCode, string>> = {
   tier_match: msg("Model tier fits the task"),
@@ -51,9 +50,8 @@ export const AUTO_ROUTING_FILTER_REASON_COPY: Readonly<Record<AutoRoutingFilterR
 /** One line naming why Auto found no model, with each provider's blocker once. */
 export function describeAutoRouteBlocked(
   result: Pick<AutoRouteBlockedResult, "reasons" | "filtered">,
-  resolve: MessageResolver = bridgeResolver(),
+  resolve: MessageResolver = mFallback,
 ): string {
-  resolve = bridgeResolver(resolve);
   const reasons = result.reasons.map((code) => resolve(AUTO_ROUTING_REASON_COPY[code]));
   const blockers = new Map<string, string>();
   for (const entry of result.filtered) {
@@ -70,32 +68,32 @@ export function describeAutoRouteBlocked(
 }
 
 export const AUTO_ROUTING_ROLE_COPY: Readonly<Record<AutoRoutingRole, string>> = {
-  lead: msg({ context: "role of the agent that leads an Auto thread" })`Lead` as string,
-  implementation: msg({ context: "role of a delegated agent" })`Implementation` as string,
-  research: msg({ context: "role of a delegated agent" })`Research` as string,
-  review: msg({ context: "role of a delegated agent" })`Review` as string,
-  design: msg({ context: "role of a delegated agent" })`Design` as string,
-  test: msg({ context: "role of a delegated agent" })`Testing` as string,
-  general: msg({ context: "role of a delegated agent" })`General` as string,
+  lead: msg("Lead", { $context: "role of the agent that leads an Auto thread" }) as string,
+  implementation: msg("Implementation", { $context: "role of a delegated agent" }) as string,
+  research: msg("Research", { $context: "role of a delegated agent" }) as string,
+  review: msg("Review", { $context: "role of a delegated agent" }) as string,
+  design: msg("Design", { $context: "role of a delegated agent" }) as string,
+  test: msg("Testing", { $context: "role of a delegated agent" }) as string,
+  general: msg("General", { $context: "role of a delegated agent" }) as string,
 };
 
 export const AUTO_MODE_POLICY_COPY: Readonly<
   Record<AutoModePolicy, { readonly label: string; readonly description: string }>
 > = {
   balanced: {
-    label: msg({ context: "Auto mode policy" })`Balanced` as string,
+    label: msg("Balanced", { $context: "Auto mode policy" }) as string,
     description: msg("Strong models for hard work, lighter ones for routine tasks"),
   },
   quality: {
-    label: msg({ context: "Auto mode policy" })`Quality` as string,
+    label: msg("Quality", { $context: "Auto mode policy" }) as string,
     description: msg("Prefers the strongest model available"),
   },
   speed: {
-    label: msg({ context: "Auto mode policy" })`Speed` as string,
+    label: msg("Speed", { $context: "Auto mode policy" }) as string,
     description: msg("Prefers fast models"),
   },
   cost_efficient: {
-    label: msg({ context: "Auto mode policy" })`Cost efficient` as string,
+    label: msg("Cost efficient", { $context: "Auto mode policy" }) as string,
     description: msg("Saves usage by preferring lighter models"),
   },
 };

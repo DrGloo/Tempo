@@ -109,34 +109,34 @@ function headline(
     case "session_pending":
       return resolve(msg("This device is still loading its Tempo Connect sign-in"));
     case "approval_pending":
-      return resolve(msg`${{ host }} is waiting for someone to approve this device`);
+      return resolve(msg("{host} is waiting for someone to approve this device", { host }));
     case "outdated":
-      return resolve(msg`${{ host }} runs an older Tempo`);
+      return resolve(msg("{host} runs an older Tempo", { host }));
     case "clock_skew":
       return resolve(msg("This device's clock is off"));
     case "not_linked":
-      return resolve(msg`${{ host }} is not linked to your Tempo Connect account`);
+      return resolve(msg("{host} is not linked to your Tempo Connect account", { host }));
     case "relay_error":
       return resolve(msg("Tempo Connect returned an error"));
     case "tunnel_pending":
-      return resolve(msg`${{ host }}'s tunnel is still being set up`);
+      return resolve(msg("{host}'s tunnel is still being set up", { host }));
     case "tunnel_not_enabled":
-      return resolve(msg`Tempo Connect is not turned on for ${{ host }}`);
+      return resolve(msg("Tempo Connect is not turned on for {host}", { host }));
     case "released":
     case "tunnel_down":
-      return resolve(msg`${{ host }}'s tunnel is offline`);
+      return resolve(msg("{host}'s tunnel is offline", { host }));
     case "origin_unreachable":
-      return resolve(msg`Tunnel works, but Tempo on ${{ host }} did not answer`);
+      return resolve(msg("Tunnel works, but Tempo on {host} did not answer", { host }));
     case "invalid_response":
-      return resolve(msg`Tempo on ${{ host }} sent an unexpected answer`);
+      return resolve(msg("Tempo on {host} sent an unexpected answer", { host }));
     case "dns":
-      return resolve(msg`${{ host }}'s tunnel address did not resolve`);
+      return resolve(msg("{host}'s tunnel address did not resolve", { host }));
     case "tls":
-      return resolve(msg`Secure connection to ${{ host }}'s tunnel failed`);
+      return resolve(msg("Secure connection to {host}'s tunnel failed", { host }));
     case "refused":
-      return resolve(msg`${{ host }}'s tunnel refused the connection`);
+      return resolve(msg("{host}'s tunnel refused the connection", { host }));
     case "timeout":
-      return resolve(msg`${{ host }} did not answer in time`);
+      return resolve(msg("{host} did not answer in time", { host }));
     case "unknown":
     case null:
       break;
@@ -153,12 +153,12 @@ function headline(
       return failure?.reason === "network" ||
         failure?.reason === "transport" ||
         failure?.reason === "timeout"
-        ? resolve(msg`This device can't reach ${{ host }}'s tunnel`)
-        : resolve(msg`Tempo Connect could not reach ${{ host }}'s tunnel`);
+        ? resolve(msg("This device can't reach {host}'s tunnel", { host }))
+        : resolve(msg("Tempo Connect could not reach {host}'s tunnel", { host }));
     case "server":
       return failure?.reason === "authentication" || failure?.reason === "permission"
-        ? resolve(msg`Tempo on ${{ host }} did not accept this device`)
-        : resolve(msg`Tempo on ${{ host }} did not answer`);
+        ? resolve(msg("Tempo on {host} did not accept this device", { host }))
+        : resolve(msg("Tempo on {host} did not answer", { host }));
   }
 }
 
@@ -169,7 +169,7 @@ function steps(
   resolve: MessageResolver,
 ): string[] {
   const checkHost = resolve(
-    msg`On ${{ host }}, check Settings > Sharing & access or run \`tempo connect status\`.`,
+    msg("On {host}, check Settings > Sharing & access or run `tempo connect status`.", { host }),
   );
   switch (located.cause) {
     case "offline":
@@ -185,22 +185,33 @@ function steps(
       return [
         code
           ? resolve(
-              msg`On a device already connected to ${{ host }}, open Settings > Sharing & access and approve the device showing ${{ code }}.`,
+              msg(
+                "On a device already connected to {host}, open Settings > Sharing & access and approve the device showing {code}.",
+                { host, code },
+              ),
             )
           : resolve(
-              msg`On a device already connected to ${{ host }}, open Settings > Sharing & access and approve this device.`,
+              msg(
+                "On a device already connected to {host}, open Settings > Sharing & access and approve this device.",
+                { host },
+              ),
             ),
         resolve(
-          msg`Or run \`tempo auth connect-device approve ${{ code: code ?? "<code>" }}\` on ${{ host }}.`,
+          msg("Or run `tempo auth connect-device approve {code}` on {host}.", {
+            code: code ?? "<code>",
+            host,
+          }),
         ),
       ];
     }
     case "outdated":
-      return [resolve(msg`Update Tempo on ${{ host }}.`)];
+      return [resolve(msg("Update Tempo on {host}.", { host }))];
     case "clock_skew":
       return [
         resolve(
-          msg`Turn on automatic date and time on this device and on ${{ host }}, then retry.`,
+          msg("Turn on automatic date and time on this device and on {host}, then retry.", {
+            host,
+          }),
         ),
       ];
     case "not_linked":
@@ -208,7 +219,9 @@ function steps(
         resolve(
           msg("Check that this device is signed in to the same Tempo Connect account as the host."),
         ),
-        resolve(msg`On ${{ host }}, open Settings > Sharing & access and turn Tempo Connect on.`),
+        resolve(
+          msg("On {host}, open Settings > Sharing & access and turn Tempo Connect on.", { host }),
+        ),
       ];
     case "tunnel_pending":
       return [resolve(msg("Wait a minute. Tempo retries on its own.")), checkHost];
@@ -219,27 +232,32 @@ function steps(
       ];
     case "tunnel_not_enabled":
       return [
-        resolve(msg`On ${{ host }}, open Settings > Sharing & access and turn Tempo Connect on.`),
+        resolve(
+          msg("On {host}, open Settings > Sharing & access and turn Tempo Connect on.", { host }),
+        ),
       ];
     case "released":
     case "tunnel_down":
       return [
-        resolve(msg`Make sure ${{ host }} is awake and Tempo is running on it.`),
+        resolve(msg("Make sure {host} is awake and Tempo is running on it.", { host })),
         checkHost,
         resolve(
-          msg`A VPN or Tailscale exit node on ${{ host }} can block the tunnel (port 7844). Turn it off or allow the tunnel.`,
+          msg(
+            "A VPN or Tailscale exit node on {host} can block the tunnel (port 7844). Turn it off or allow the tunnel.",
+            { host },
+          ),
         ),
       ];
     case "origin_unreachable":
     case "invalid_response":
-      return [resolve(msg`Open or restart Tempo on ${{ host }}.`), checkHost];
+      return [resolve(msg("Open or restart Tempo on {host}.", { host })), checkHost];
     // The relay saw these on its way to the host, so the fix is on the host.
     case "dns":
     case "tls":
     case "refused":
     case "timeout":
     case "unknown":
-      return [resolve(msg`Make sure ${{ host }} is awake and online.`), checkHost];
+      return [resolve(msg("Make sure {host} is awake and online.", { host })), checkHost];
     case null:
       break;
   }
@@ -247,7 +265,9 @@ function steps(
     case "device":
       return [
         resolve(msg("Restart Tempo on this device.")),
-        resolve(msg`If it keeps failing, remove ${{ host }} from this device and add it again.`),
+        resolve(
+          msg("If it keeps failing, remove {host} from this device and add it again.", { host }),
+        ),
       ];
     case "relay":
       return failure?.reason === "authentication"
@@ -264,16 +284,19 @@ function steps(
             resolve(msg("A VPN, firewall, or DNS filter on this device can block the tunnel.")),
             resolve(msg("Try another network, or add a direct route such as a Tailscale address.")),
           ]
-        : [resolve(msg`Make sure ${{ host }} is awake and online.`), checkHost];
+        : [resolve(msg("Make sure {host} is awake and online.", { host })), checkHost];
     case "server":
       return failure?.reason === "authentication"
         ? [
             resolve(
-              msg`This device's sign-in to ${{ host }} expired or was revoked. Pair it again with a new pairing link from ${{ host }}.`,
+              msg(
+                "This device's sign-in to {host} expired or was revoked. Pair it again with a new pairing link from {host}.",
+                { host },
+              ),
             ),
           ]
         : [
-            resolve(msg`Make sure Tempo is running on ${{ host }}.`),
+            resolve(msg("Make sure Tempo is running on {host}.", { host })),
             resolve(msg("Retry. If it keeps failing, copy the diagnostics.")),
           ];
   }
@@ -347,9 +370,9 @@ function hopLabel(hop: ConnectionHop, host: string, resolve: MessageResolver): s
     case "relay":
       return TEMPO_CONNECT_NAME;
     case "tunnel":
-      return resolve(msg`${{ host }} tunnel`);
+      return resolve(msg("{host} tunnel", { host }));
     case "server":
-      return resolve(msg`Tempo on ${{ host }}`);
+      return resolve(msg("Tempo on {host}", { host }));
   }
 }
 
@@ -390,12 +413,12 @@ export function presentConnectionDiagnosis(
     if (value !== null && value !== undefined && value !== "") facts.push([label, String(value)]);
   };
   add(
-    resolve(msg({ context: "diagnostics field label" })`Cause`),
+    resolve(msg("Cause", { $context: "diagnostics field label" })),
     located.cause ?? failure?.reason,
   );
   add(resolve(msg("HTTP status")), httpStatus);
   add(
-    resolve(msg({ context: "diagnostics field label" })`Attempts`),
+    resolve(msg("Attempts", { $context: "diagnostics field label" })),
     input.state.attempt > 0 ? input.state.attempt : null,
   );
   add(
@@ -405,12 +428,12 @@ export function presentConnectionDiagnosis(
       : DateTime.formatIso(DateTime.makeUnsafe(input.state.retryAt)),
   );
   add(
-    resolve(msg({ context: "diagnostics field label" })`Route`),
-    relayPath ? "Tempo Connect" : resolve(msg({ context: "connection route" })`Direct`),
+    resolve(msg("Route", { $context: "diagnostics field label" })),
+    relayPath ? "Tempo Connect" : resolve(msg("Direct", { $context: "connection route" })),
   );
   add(resolve(msg("App version")), input.clientVersion);
   add(resolve(msg("Host version")), input.serverVersion);
-  add(resolve(msg({ context: "diagnostics field label" })`Error`), failure?.detail);
+  add(resolve(msg("Error", { $context: "diagnostics field label" })), failure?.detail);
   add(resolve(msg("Trace ID")), failure?.traceId);
 
   return {

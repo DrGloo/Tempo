@@ -1,4 +1,4 @@
-import { mFallback, msg, plural, part, type Msg } from "gt-i18n";
+import { mFallback, msg } from "gt-i18n";
 import { formatConjunctionList } from "./listFormat.ts";
 import type {
   PullRequestComment,
@@ -40,15 +40,15 @@ const REACTION_EMOJI: Record<PullRequestReactionContent, string> = {
   eyes: "👀",
 };
 
-const REACTION_NAME: Record<PullRequestReactionContent, string | Msg> = {
-  "thumbs-up": msg({ context: "reaction emoji name" })`thumbs up`,
-  "thumbs-down": msg({ context: "reaction emoji name" })`thumbs down`,
-  laugh: msg({ context: "reaction emoji name" })`laugh`,
-  hooray: msg({ context: "reaction emoji name" })`hooray`,
-  confused: msg({ context: "reaction emoji name" })`confused`,
-  heart: msg({ context: "reaction emoji name" })`heart`,
-  rocket: msg({ context: "reaction emoji name" })`rocket`,
-  eyes: msg({ context: "reaction emoji name" })`eyes`,
+const REACTION_NAME: Record<PullRequestReactionContent, string | string> = {
+  "thumbs-up": msg("thumbs up", { $context: "reaction emoji name" }),
+  "thumbs-down": msg("thumbs down", { $context: "reaction emoji name" }),
+  laugh: msg("laugh", { $context: "reaction emoji name" }),
+  hooray: msg("hooray", { $context: "reaction emoji name" }),
+  confused: msg("confused", { $context: "reaction emoji name" }),
+  heart: msg("heart", { $context: "reaction emoji name" }),
+  rocket: msg("rocket", { $context: "reaction emoji name" }),
+  eyes: msg("eyes", { $context: "reaction emoji name" }),
 };
 
 export function pullRequestReactionEmoji(content: PullRequestReactionContent): string {
@@ -66,24 +66,8 @@ const NAMED_ACTOR_LIMIT = 3;
 
 function countRemainder(count: number, named: boolean, resolve: MessageResolver): string {
   return named
-    ? resolve(
-        msg`${plural(
-          { count },
-          {
-            one: part`${{ count }} other`,
-            other: part`${{ count }} others`,
-          },
-        )}`,
-      )
-    : resolve(
-        msg`${plural(
-          { count },
-          {
-            one: part`${{ count }} person`,
-            other: part`${{ count }} people`,
-          },
-        )}`,
-      );
+    ? resolve(msg("{count, plural, one {{count} other} other {{count} others}}", { count }))
+    : resolve(msg("{count, plural, one {{count} person} other {{count} people}}", { count }));
 }
 
 function reactedWith(
@@ -93,21 +77,21 @@ function reactedWith(
 ): string {
   switch (content) {
     case "thumbs-up":
-      return resolve(msg`${{ names }} reacted with thumbs up emoji`);
+      return resolve(msg("{names} reacted with thumbs up emoji", { names }));
     case "thumbs-down":
-      return resolve(msg`${{ names }} reacted with thumbs down emoji`);
+      return resolve(msg("{names} reacted with thumbs down emoji", { names }));
     case "laugh":
-      return resolve(msg`${{ names }} reacted with laugh emoji`);
+      return resolve(msg("{names} reacted with laugh emoji", { names }));
     case "hooray":
-      return resolve(msg`${{ names }} reacted with hooray emoji`);
+      return resolve(msg("{names} reacted with hooray emoji", { names }));
     case "confused":
-      return resolve(msg`${{ names }} reacted with confused emoji`);
+      return resolve(msg("{names} reacted with confused emoji", { names }));
     case "heart":
-      return resolve(msg`${{ names }} reacted with heart emoji`);
+      return resolve(msg("{names} reacted with heart emoji", { names }));
     case "rocket":
-      return resolve(msg`${{ names }} reacted with rocket emoji`);
+      return resolve(msg("{names} reacted with rocket emoji", { names }));
     case "eyes":
-      return resolve(msg`${{ names }} reacted with eyes emoji`);
+      return resolve(msg("{names} reacted with eyes emoji", { names }));
   }
 }
 
@@ -121,7 +105,7 @@ export function pullRequestReactionTooltip(
   const names =
     reaction.viewerHasReacted && viewerHasRoom
       ? [
-          resolve(msg({ context: "the viewer, in a list of people who reacted" })`You`),
+          resolve(msg("You", { $context: "the viewer, in a list of people who reacted" })),
           ...reaction.actors,
         ]
       : [...reaction.actors];

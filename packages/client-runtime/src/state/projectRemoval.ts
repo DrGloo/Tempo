@@ -2,7 +2,7 @@ import { isListedThreadLineage } from "@drgloo/contracts";
 import type { MessageResolver } from "../errors/translatable.ts";
 
 import type { EnvironmentProject, EnvironmentThreadShell } from "./models.ts";
-import { mFallback, msg, plural, part } from "gt-i18n";
+import { mFallback, msg } from "gt-i18n";
 
 export function planProjectRemoval<
   Thread extends Pick<EnvironmentThreadShell, "environmentId" | "projectId" | "lineage">,
@@ -39,34 +39,32 @@ export function planProjectRemoval<
     threadCount > 0
       ? targetKind === "checkout"
         ? resolve(
-            msg`${plural(
-              { count: threadCount },
-              {
-                one: part`Remove checkout "${{ label: targetLabel }}" and delete its ${{ count: threadCount }} thread?`,
-                other: part`Remove checkout "${{ label: targetLabel }}" and delete its ${{ count: threadCount }} threads?`,
-              },
-            )}`,
+            msg(
+              '{count, plural, one {Remove checkout "{label}" and delete its {count} thread?} other {Remove checkout "{label}" and delete its {count} threads?}}',
+              { count: threadCount, label: targetLabel },
+            ),
           )
         : resolve(
-            msg`${plural(
-              { count: threadCount },
-              {
-                one: part`Remove project "${{ label: targetLabel }}" and delete its ${{ count: threadCount }} thread?`,
-                other: part`Remove project "${{ label: targetLabel }}" and delete its ${{ count: threadCount }} threads?`,
-              },
-            )}`,
+            msg(
+              '{count, plural, one {Remove project "{label}" and delete its {count} thread?} other {Remove project "{label}" and delete its {count} threads?}}',
+              { count: threadCount, label: targetLabel },
+            ),
           )
       : targetKind === "checkout"
-        ? resolve(msg`Remove checkout "${{ label: targetLabel }}"?`)
-        : resolve(msg`Remove project "${{ label: targetLabel }}"?`),
+        ? resolve(msg('Remove checkout "{label}"?', { label: targetLabel }))
+        : resolve(msg('Remove project "{label}"?', { label: targetLabel })),
     ...(singleMember
       ? [
-          resolve(msg`Path: ${{ path: singleMember.workspaceRoot }}`),
+          resolve(msg("Path: {path}", { path: singleMember.workspaceRoot })),
           ...(singleMember.environmentLabel
-            ? [resolve(msg`Environment: ${{ environment: singleMember.environmentLabel }}`)]
+            ? [
+                resolve(
+                  msg("Environment: {environment}", { environment: singleMember.environmentLabel }),
+                ),
+              ]
             : []),
         ]
-      : [resolve(msg`This removes ${{ count: members.length }} grouped project entries.`)]),
+      : [resolve(msg("This removes {count} grouped project entries.", { count: members.length }))]),
     ...(threadCount > 0
       ? [
           resolve(

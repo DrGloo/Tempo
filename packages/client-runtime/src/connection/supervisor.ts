@@ -320,7 +320,7 @@ function unexpectedFailure(target: ConnectionTarget): TracedAttemptFailure {
   return {
     error: new ConnectionTransientError({
       reason: "transport",
-      ...translatableDetail(msg`${{ host: target.label }} connection failed unexpectedly.`),
+      ...translatableDetail(msg("{host} connection failed unexpectedly.", { host: target.label })),
     }),
     attemptSpan: Option.none(),
   };
@@ -363,7 +363,9 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
   const usesRelay = connectionRoutes(entry).some(
     (route) => route.target._tag === "RelayConnectionTarget",
   );
-  const setupTimeout = msg`${{ host: target.label }} did not respond during connection setup.`;
+  const setupTimeout = msg("{host} did not respond during connection setup.", {
+    host: target.label,
+  });
   const setupTimeoutDetail = usesRelay
     ? translatableDetail(setupTimeout, NETWORK_BLOCKING_HINT)
     : translatableDetail(setupTimeout);
@@ -1597,7 +1599,9 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
               return yield* new ConnectionTransientError({
                 reason: "timeout",
                 ...translatableDetail(
-                  msg`${{ host: target.label }} did not respond to a connection health check.`,
+                  msg("{host} did not respond to a connection health check.", {
+                    host: target.label,
+                  }),
                 ),
               });
             }

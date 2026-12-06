@@ -1435,8 +1435,8 @@ importers:
         specifier: 4.2.0
         version: 4.2.0(patch_hash=15c9b2ba13f36064f7632ed935b162b6be2d9ac11b85ad81bcd5cef3b667e8ca)
       gt-i18n:
-        specifier: 2.0.0-samsara.15
-        version: 2.0.0-samsara.15(typescript@6.0.3)
+        specifier: 1.0.40
+        version: 1.0.40(patch_hash=77981f49dad4d034c1f33587574c13f53e0f97a9a56089f0c42f6c1299c0780b)
       jszip:
         specifier: 3.10.1
         version: 3.10.1
@@ -2051,8 +2051,8 @@ importers:
         specifier: ^1.6.0
         version: 1.6.0
       gt-i18n:
-        specifier: 2.0.0-samsara.15
-        version: 2.0.0-samsara.15(typescript@6.0.3)
+        specifier: 1.0.40
+        version: 1.0.40(patch_hash=77981f49dad4d034c1f33587574c13f53e0f97a9a56089f0c42f6c1299c0780b)
       hast-util-sanitize:
         specifier: ^5.0.2
         version: 5.0.2
@@ -10226,9 +10226,6 @@ packages:
 
   gt-i18n@1.0.40:
     resolution: {integrity: sha512-EbDhYhtyUrZI4iBSWpe1AMRoYrmEn52/hnVG6NAqVhVvY85t15JCJWMdVOkDoB1TRVH9nbSzAttaYwcv0LF3KQ==}
-
-  gt-i18n@2.0.0-samsara.15:
-    resolution: {integrity: sha512-9BoGD48bw0lYpgvAZ4M23hbtG14gOU58ElhPQwHV+GKib/Sg0f8v5KP2KQw7iNTghatwWi0Akk8Id9nEkfNUWw==}
 
   gt-react-native@11.4.18:
     resolution: {integrity: sha512-juASbGUn0R4fFZdr8qR7wovAXliH5RD3djZwkGL5x4ALp8/1J6fR1t8q0uF1Iq0GrsIcuE4oKjVgROCyMiXudA==}
@@ -21362,14 +21359,6 @@ snapshots:
     dependencies:
       '@generaltranslation/format': 0.1.9(patch_hash=7ca0b15278ca17ec454b9861a992830eaa79e7afbb966c1159f35111420d43a9)
       generaltranslation: 9.5.9
-
-  gt-i18n@2.0.0-samsara.15(typescript@6.0.3):
-    dependencies:
-      '@generaltranslation/format': 1.0.0-samsara.13
-      '@generaltranslation/icu': 1.0.0-samsara.11
-      generaltranslation: 10.0.0-samsara.14(typescript@6.0.3)
-    transitivePeerDependencies:
-      - typescript
 
   gt-react-native@11.4.18(patch_hash=9e9babb38642464db18e12d1a9f3531acda06056cfee82ee0261ba8bdc1aefaa)(react-native@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(bufferutil@4.1.0)(supports-color@8.1.1)(utf-8-validate@6.0.6))(@types/react@19.3.0)(bufferutil@4.1.0)(react@19.3.0)(supports-color@8.1.1)(utf-8-validate@6.0.6))(react@19.3.0):
     dependencies:

@@ -8,7 +8,7 @@ import type {
   OrchestrationV2TurnItem,
 } from "@drgloo/contracts";
 import { isOrchestrationV2WorkActive, isProviderNativeSubagentThread } from "@drgloo/contracts";
-import { mFallback, msg, plural, part } from "gt-i18n";
+import { mFallback, msg } from "gt-i18n";
 import type { MessageResolver } from "../errors/translatable.ts";
 
 export type RuntimeSubagentStatus =
@@ -104,13 +104,9 @@ export function waitingOnSubagentsLabel(
   resolve: MessageResolver = mFallback,
 ): string {
   return resolve(
-    msg`${plural(
-      { count },
-      {
-        "=1": "Waiting on a subagent",
-        other: part`Waiting on ${{ count }} subagents`,
-      },
-    )}`,
+    msg("{count, plural, =1 {Waiting on a subagent} other {Waiting on {count} subagents}}", {
+      count,
+    }),
   );
 }
 
@@ -301,7 +297,7 @@ export function deriveWorkflowGroups(
         member.phaseIndex,
         member.phaseTitle ??
           phaseTitles.get(member.phaseIndex) ??
-          resolve(msg`Phase ${{ number: member.phaseIndex + 1 }}`),
+          resolve(msg("Phase {number}", { number: member.phaseIndex + 1 })),
       );
     }
     for (const phase of workflow.phases) phaseTitles.set(phase.index, phase.title);
@@ -430,10 +426,10 @@ export function workflowOpeningParentThreadId(input: {
 }
 
 const WORKFLOW_AGENT_COUNTS = {
-  working: ({ count }: { count: number }) => msg`${{ count }} working`,
-  done: ({ count }: { count: number }) => msg`${{ count }} done`,
-  failed: ({ count }: { count: number }) => msg`${{ count }} failed`,
-  stopped: ({ count }: { count: number }) => msg`${{ count }} stopped`,
+  working: ({ count }: { count: number }) => msg("{count} working", { count }),
+  done: ({ count }: { count: number }) => msg("{count} done", { count }),
+  failed: ({ count }: { count: number }) => msg("{count} failed", { count }),
+  stopped: ({ count }: { count: number }) => msg("{count} stopped", { count }),
 };
 
 /** The opening block's heading: the workflow, what it does, and how its agents stand. */
@@ -469,13 +465,9 @@ export function workflowOpeningHeadline(
       ? null
       : [
           resolve(
-            msg`${plural(
-              { count: members.length },
-              {
-                one: part`${{ count: members.length }} agent`,
-                other: part`${{ count: members.length }} agents`,
-              },
-            )}`,
+            msg("{count, plural, one {{count} agent} other {{count} agents}}", {
+              count: members.length,
+            }),
           ),
           ...(["working", "done", "failed", "stopped"] as const)
             .filter((key) => counts.has(key))
