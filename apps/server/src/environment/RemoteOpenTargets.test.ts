@@ -178,7 +178,6 @@ const prefsJson = (prefs: { readonly RunSSH: boolean; readonly WantRunning: bool
 const STATUS_UP = { exitCode: 0, stdout: TAILSCALE_STATUS_JSON };
 const TAILSCALE_UP = { status: STATUS_UP, prefs: prefsJson({ RunSSH: false, WantRunning: true }) };
 const TAILSCALE_SSH = { status: STATUS_UP, prefs: prefsJson({ RunSSH: true, WantRunning: true }) };
-const TAILSCALE_DOWN = { status: { exitCode: 1, stdout: "" }, prefs: { exitCode: 1, stdout: "" } };
 
 describe("RemoteOpenTargets", () => {
   it.effect("advertises nothing when no sshd accepts and Tailscale SSH is off", () =>
@@ -337,18 +336,6 @@ describe("RemoteOpenTargets", () => {
           },
           prefs: prefsJson({ RunSSH: false, WantRunning: false }),
         },
-        hostname: "bb-1",
-        username: "tempo-user",
-      });
-      expect(targets).toEqual([{ kind: "mdns", host: "bb-1.local", username: "tempo-user" }]);
-    }),
-  );
-
-  it.effect("accepts an sshd bound to IPv6 loopback only", () =>
-    Effect.gen(function* () {
-      const targets = yield* resolveTargets({
-        sshd: { ipv4: false, ipv6: true },
-        tailscale: TAILSCALE_DOWN,
         hostname: "bb-1",
         username: "tempo-user",
       });

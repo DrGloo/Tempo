@@ -1,13 +1,10 @@
-import type { ServerConfig } from "@drgloo/contracts/server";
+import type { ServerConfig } from "@drgloo/contracts";
 import { isLocalLoopbackHost } from "@drgloo/shared/hostClassification";
 import * as Option from "effect/Option";
 import { mFallback, msg } from "gt-i18n";
+import type { M } from "gt-i18n";
 
-import {
-  type MarkedText,
-  resolveMarkedText,
-  type MessageResolver,
-} from "../errors/translatable.ts";
+import { type MarkedText, resolveMarkedText } from "../errors/translatable.ts";
 import type { ConnectionCatalogEntry } from "./catalog.ts";
 import type { ConnectionTarget, SupervisorConnectionState } from "./model.ts";
 import { connectionRouteId, connectionRoutes, routeHttpBaseUrl } from "./routes.ts";
@@ -47,8 +44,6 @@ export interface EnvironmentPresentation {
   readonly serverConfig: EnvironmentServerConfig | null;
   /** See `SupervisorConnectionState.refusedRouteIds`. */
   readonly refusedRouteIds: ReadonlyArray<string>;
-  /** See `isDisplacedEnvironment`. */
-  readonly displaced?: true;
 }
 
 function failureError(
@@ -102,7 +97,7 @@ export function presentConnectionState(
 /** The connection's error in the active language, or null when it has none. */
 export function connectionErrorText(
   connection: Pick<EnvironmentConnectionPresentation, "error" | "i18nError">,
-  resolve: MessageResolver = mFallback,
+  resolve: M = mFallback,
 ): string | null {
   if (connection.error === null) return null;
   return connection.i18nError !== undefined
@@ -112,7 +107,7 @@ export function connectionErrorText(
 
 export function connectionStatusText(
   connection: EnvironmentConnectionPresentation,
-  resolve: MessageResolver = mFallback,
+  resolve: M = mFallback,
 ): string {
   const error = connectionErrorText(connection, resolve);
   switch (connection.phase) {
@@ -142,7 +137,7 @@ export function connectionStatusText(
 
 export function connectionStatusTitle(
   connection: EnvironmentConnectionPresentation,
-  resolve: MessageResolver = mFallback,
+  resolve: M = mFallback,
 ): string {
   if (connection.awaitingApproval) {
     return resolve(msg("Waiting for approval"));

@@ -1,5 +1,4 @@
-import { EnvironmentId } from "@drgloo/contracts/baseSchemas";
-import type { ExecutionEnvironmentDescriptor } from "@drgloo/contracts/environment";
+import { EnvironmentId, type ExecutionEnvironmentDescriptor } from "@drgloo/contracts";
 import { RelayEnvironmentEndpointFailure } from "@drgloo/contracts/relay";
 import * as Schema from "effect/Schema";
 
@@ -169,14 +168,11 @@ export interface PreparedConnection {
   readonly label: string;
   readonly httpBaseUrl: string;
   readonly socketUrl: string;
-  /** The credential for the upgrade, set only when the platform socket can send headers. */
   readonly socketHeaders?: Readonly<Record<string, string>>;
   readonly httpAuthorization: PreparedHttpAuthorization | null;
   readonly target: ConnectionTarget;
   /** What the server said about itself while this connection was prepared. */
   readonly descriptor?: ExecutionEnvironmentDescriptor;
-  /** True when a cached relay DPoP token was signed locally without contacting the endpoint yet. */
-  readonly fromCachedRelayToken?: boolean;
 }
 
 export type SupervisorConnectionPhase =
@@ -200,6 +196,11 @@ export interface SupervisorConnectionState {
   readonly retryAt: number | null;
   /** While connected: saved routes whose host refused this device's credential on the way. */
   readonly refusedRouteIds: ReadonlyArray<string>;
+  /**
+   * Counts returns of the app from the background after which the live socket answered its
+   * probe, so it had delivered every earlier update. Missing until the first.
+   */
+  readonly confirmedResumes?: number;
 }
 
 export const NO_REFUSED_ROUTES: ReadonlyArray<string> = Object.freeze([]);

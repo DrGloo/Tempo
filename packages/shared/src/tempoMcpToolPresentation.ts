@@ -35,7 +35,6 @@ export type TempoMcpToolSummaryAction =
   | "queue-read"
   | "queue-edit"
   | "queue-cancel"
-  | "queue-resume"
   | "queue-reorder"
   | "queue-steer"
   | "question-list"
@@ -58,6 +57,9 @@ export type TempoMcpToolSummaryAction =
   | "environment-update"
   | "theme-read"
   | "theme-set"
+  | "mcp-server-list"
+  | "mcp-server-update"
+  | "mcp-server-remove"
   | "attachment-prepare"
   | "attachment-discard"
   | "attachment-send"
@@ -109,7 +111,19 @@ function tool(
 }
 
 // Codex registers "tempo-direct" for Tempo tools kept out of Code Mode.
-const TEMPO_MCP_SERVER_ALIASES = new Set(["tempo", "tempo-direct", "tempo_direct"]);
+const TEMPO_MCP_SERVER_ALIASES = new Set([
+  "tempo",
+  "tempo_code",
+  "tempo",
+  "tempo-direct",
+  "tempo_direct",
+]);
+
+// `server: null` removes the server, so that call reads as a removal.
+const MCP_SERVER_REMOVE = tool(
+  ["Remove", "Removing", "Removed", "an MCP server"],
+  "mcp-server-remove",
+);
 
 const PULL_REQUEST_SEARCH = tool(
   ["Search", "Searching", "Searched", "pull requests"],
@@ -373,7 +387,6 @@ const TEMPO_MCP_TOOLS: Readonly<Record<string, TempoMcpToolDefinition>> = {
     ["Cancel", "Canceling", "Requested cancellation of", "a queued run"],
     "queue-cancel",
   ),
-  tempo_queue_resume: tool(["Resume", "Resuming", "Resumed", "a held queue"], "queue-resume"),
   tempo_queue_reorder: tool(
     ["Reorder", "Reordering", "Reordered", "a queued run"],
     "queue-reorder",
@@ -447,13 +460,18 @@ const TEMPO_MCP_TOOLS: Readonly<Record<string, TempoMcpToolDefinition>> = {
   ),
   tempo_theme_read: tool(["Read", "Reading", "Read", "themes"], "theme-read"),
   tempo_theme_set: tool(["Set", "Setting", "Set", "the theme"], "theme-set"),
+  tempo_mcp_servers_read: tool(["List", "Listing", "Listed", "MCP servers"], "mcp-server-list"),
+  tempo_mcp_server_update: tool(
+    ["Set up", "Setting up", "Set up", "an MCP server"],
+    "mcp-server-update",
+  ),
   tempo_thread_launch: tool(
     ["Launch", "Launching", "Launched", "a project thread"],
     "thread-create",
   ),
   tempo_thread_import: tool(
     ["Import", "Importing", "Imported", "a thread from another environment"],
-    "thread-fork",
+    "thread-create",
   ),
   tempo_project_list: tool(["List", "Listing", "Listed", "projects"], "project-list"),
   tempo_project_read: tool(["Read", "Reading", "Read", "a project"], "project-read"),
@@ -516,18 +534,17 @@ function parseTempoMcpToolName(value: string): string | null {
       : null;
   }
 
-  const namespaceMatch = /^(?<server>tempo[-_]direct|tempo)(?:[.:/]|\s*·\s*)(?<tool>.+)$/i.exec(
-    label,
-  );
+  const namespaceMatch =
+    /^(?<server>tempo[-_]code[-_]direct|tempo|tempo_code|tempo)(?:[.:/]|\s*·\s*)(?<tool>.+)$/i.exec(
+      label,
+    );
   if (namespaceMatch?.groups) {
     return namespaceMatch.groups.tool ?? null;
   }
 
-  // Several tool names start with "tempo_" themselves, so a bare name wins over a stripped prefix.
-  if (Object.hasOwn(TEMPO_MCP_TOOLS, label)) return label;
-  const prefixed = /^(?:mcp[-_]{1,2})?tempo(?:__|[-_.:/ ])(?<tool>.+)$/i.exec(label);
-  const candidate = prefixed?.groups?.tool;
-  if (candidate !== undefined && Object.hasOwn(TEMPO_MCP_TOOLS, candidate)) return candidate;
+  const prefixed = /^(?:mcp[-_]{1,2})?tempo[-_ ]?code(?:__|[-_.:/ ])(?<tool>.+)$/i.exec(label);
+  const candidate = prefixed?.groups?.tool ?? label;
+  if (Object.hasOwn(TEMPO_MCP_TOOLS, candidate)) return candidate;
   // OpenCode 2 thread prefixes can contain underscores; choose the longest known tool-name suffix.
   if (!/^tempo-/i.test(label)) return null;
   let longest: string | null = null;
@@ -572,6 +589,7 @@ export function resolveTempoMcpToolDefinition(
     const query = fields?.query ?? asSummaryInput(fields?.args)?.query;
     if (typeof query === "string" && query.trim() !== "") return PULL_REQUEST_SEARCH;
   }
+  if (name === "tempo_mcp_server_update" && fields?.server === null) return MCP_SERVER_REMOVE;
   const action = fields?.action;
   const actionTool = typeof action === "string" ? ACTION_TOOLS[name]?.(action) : undefined;
   return actionTool !== undefined && Object.hasOwn(TEMPO_MCP_TOOLS, actionTool)

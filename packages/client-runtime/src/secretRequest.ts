@@ -1,6 +1,5 @@
 import { errorDisplayMessage } from "./errors/translatable.ts";
 import {
-  type EnvironmentId,
   SecretReference,
   secretRequestPageUrl,
   type OrchestrationV2TurnItem,
@@ -11,10 +10,9 @@ import {
 } from "@drgloo/contracts";
 import { builtInSecretProviderDefinitions } from "@drgloo/secret-provider-definitions/registry";
 import * as Option from "effect/Option";
-import { Atom } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 import { mFallback, msg, type Msg } from "gt-i18n";
-import type { MessageResolver } from "./errors/translatable.ts";
+import type { M } from "gt-i18n";
 
 export type SecretRequestItem = Extract<
   OrchestrationV2TurnItem,
@@ -24,7 +22,7 @@ export type SecretRequestItem = Extract<
 /** A `file` request lets the agent's commands read the value, so its card must not promise more. */
 export const secretRequestPrivacyNote = (
   item: Pick<SecretRequestItem, "delivery" | "fields">,
-  resolve: MessageResolver = mFallback,
+  resolve: M = mFallback,
 ) =>
   item.delivery !== "file"
     ? resolve(msg("Stored securely, never shown to the agent"))
@@ -48,7 +46,7 @@ export interface SecretRequestInput {
 
 export function secretRequestInputs(
   item: Pick<SecretRequestItem, "label" | "placeholder" | "fields">,
-  resolve: MessageResolver = mFallback,
+  resolve: M = mFallback,
 ): ReadonlyArray<SecretRequestInput> {
   if (item.fields === undefined) {
     return [
@@ -139,7 +137,7 @@ const PENDING_DISPLAY: SecretRequestDisplay = { kind: "pending" };
 export function secretRequestDisplay(
   item: Pick<SecretRequestItem, "secretStatus">,
   visibility: "local" | "inherited" | "synthetic",
-  resolve: MessageResolver = mFallback,
+  resolve: M = mFallback,
 ): SecretRequestDisplay {
   switch (item.secretStatus) {
     case "pending":
@@ -182,10 +180,7 @@ const INVALID_REFERENCE_MESSAGES: ReadonlyMap<string, string | Msg> = new Map([
 ]);
 
 /** A secret provider's `invalidReferenceMessage` in the UI language when it is a known one. */
-export function invalidSecretReferenceText(
-  message: string,
-  resolve: MessageResolver = mFallback,
-): string {
+export function invalidSecretReferenceText(message: string, resolve: M = mFallback): string {
   const translated = INVALID_REFERENCE_MESSAGES.get(message);
   return translated === undefined ? message : resolve(translated);
 }
@@ -200,7 +195,7 @@ const decodeConfigByKind = new Map(
 export function secretRequestSources(
   config: Pick<ServerConfig, "secretRequestReferences"> | null | undefined,
   providers: ServerSettings["secretProviders"],
-  resolve: MessageResolver = mFallback,
+  resolve: M = mFallback,
 ): ReadonlyArray<SecretRequestSource> {
   if (config?.secretRequestReferences !== true) return NO_SOURCES;
   return configuredSecretSources(providers, resolve);
@@ -208,7 +203,7 @@ export function secretRequestSources(
 
 export function configuredSecretSources(
   providers: ServerSettings["secretProviders"],
-  resolve: MessageResolver = mFallback,
+  resolve: M = mFallback,
 ): ReadonlyArray<SecretRequestSource> {
   return (Object.keys(providers) as Array<SecretProviderId>).flatMap((id) => {
     const provider = providers[id];
@@ -291,10 +286,7 @@ const USER_FACING_FAILURE_TAGS = new Set(["SecretRequestError", "EnvironmentAuth
  * Only known server errors pass their message through: anything else (transport or encoding
  * failures) gets the generic copy, so the typed value can never surface in the UI.
  */
-export function secretRequestFailureMessage(
-  failure: unknown,
-  resolve: MessageResolver = mFallback,
-): string {
+export function secretRequestFailureMessage(failure: unknown, resolve: M = mFallback): string {
   if (
     typeof failure === "object" &&
     failure !== null &&
@@ -309,29 +301,3 @@ export function secretRequestFailureMessage(
   }
   return resolve(msg("Could not answer the request. Try again."));
 }
-
-/** What a pending card holds, so it survives the card unmounting (a thread switch). */
-export interface SecretRequestDraft {
-  readonly sourceId: SecretProviderId | null;
-  readonly values: Readonly<Record<string, string>>;
-  readonly reference: string;
-}
-
-export const EMPTY_SECRET_REQUEST_DRAFT: SecretRequestDraft = {
-  sourceId: null,
-  values: {},
-  reference: "",
-};
-
-const secretRequestDraftFamily = Atom.family((key: string) =>
-  Atom.make(EMPTY_SECRET_REQUEST_DRAFT).pipe(
-    Atom.keepAlive,
-    Atom.withLabel(`secret-request-draft:${key}`),
-  ),
-);
-
-/** Memory only, never persisted; reset it to `EMPTY_SECRET_REQUEST_DRAFT` once the request is answered. */
-export const secretRequestDraftAtom = (
-  environmentId: EnvironmentId,
-  item: Pick<SecretRequestItem, "threadId" | "id">,
-) => secretRequestDraftFamily(JSON.stringify([environmentId, item.threadId, item.id]));

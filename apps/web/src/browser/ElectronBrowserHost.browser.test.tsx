@@ -56,16 +56,9 @@ import {
   __resetClientSettingsPersistenceForTests,
   ensureClientSettingsHydrated,
 } from "~/hooks/useSettings";
-import {
-  applyPreviewDesktopState,
-  reconcilePreviewServerSessions,
-  resetPreviewStateForTests,
-  type DesktopPreviewOverlay,
-} from "~/previewStateStore";
+import { reconcilePreviewServerSessions, resetPreviewStateForTests } from "~/previewStateStore";
 import { AppAtomRegistryProvider } from "~/rpc/atomRegistry";
-import { acquireBrowserSurface, useBrowserSurfaceStore } from "./browserSurfaceStore";
 import { ElectronBrowserHost } from "./ElectronBrowserHost";
-import { previewRuntimeTabId } from "./previewRuntimeTabId";
 
 const threadRef = scopeThreadRef(
   EnvironmentId.make("host-webview-order"),
@@ -80,22 +73,6 @@ const snapshot = (tabId: string, updatedAt: string): PreviewSessionSnapshot => (
   canGoForward: false,
   updatedAt,
 });
-
-const overlay: DesktopPreviewOverlay = {
-  hasWebContents: true,
-  navStatus: { _tag: "Idle" },
-  canGoBack: false,
-  canGoForward: false,
-  loading: false,
-  zoomFactor: 1,
-  pictureInPicture: false,
-  colorScheme: "system",
-  audioMuted: false,
-  audible: false,
-  controller: "none",
-  viewerSize: null,
-  favicon: null,
-};
 
 function setup(): Disposable {
   __resetClientSettingsPersistenceForTests();

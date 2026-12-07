@@ -1,7 +1,6 @@
 import { msg } from "gt-i18n";
 import { detailFromError, translatableDetail } from "../errors/translatable.ts";
-import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
-import type { DesktopSshEnvironmentTarget } from "@drgloo/contracts/ipc";
+import type { DesktopSshEnvironmentTarget, EnvironmentId } from "@drgloo/contracts";
 import { resolveRemotePairingTarget } from "@drgloo/shared/remote";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -63,7 +62,6 @@ export interface SshConnectionInput {
 
 export interface BearerConnectionUpdateInput {
   readonly environmentId: EnvironmentId;
-  readonly label: string;
   readonly httpBaseUrl: string;
 }
 
@@ -215,7 +213,7 @@ const registerPairingConnection = Effect.fn(
   const registration = yield* preparePairingRegistration(input);
   const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
   const knownAddressOnly = input.expectedEnvironmentId === undefined;
-  if (!(yield* registry.register(registration, { knownAddressOnly, claimsAddress: true }))) {
+  if (!(yield* registry.register(registration, { knownAddressOnly }))) {
     return registration.target.environmentId;
   }
   yield* registry.setCompatibility(registration.target.environmentId, null);
@@ -270,7 +268,7 @@ const updateBearerConnection = Effect.fn(
     entry: Option.fromUndefinedOr(entry),
     credential,
   });
-  yield* registry.register(registration, { useRegistrationLabel: true });
+  yield* registry.register(registration);
 });
 
 export const prepareBearerConnectionUpdate = Effect.fn(
@@ -302,13 +300,8 @@ export const prepareBearerConnectionUpdate = Effect.fn(
     });
   }
 
-  const label = options.input.label.trim();
-  if (label === "") {
-    return yield* new ConnectionBlockedError({
-      reason: "configuration",
-      ...translatableDetail(msg("Environment label cannot be empty.")),
-    });
-  }
+  // The server names itself, so a new address keeps the saved name.
+  const label = entry.target.label;
   const httpBaseUrl = yield* Effect.try({
     try: () => normalizeHttpBaseUrl(options.input.httpBaseUrl),
     catch: (cause) =>
@@ -365,9 +358,6 @@ const provisionSshRegistration = Effect.fn(
     sshTunnelClaim: provisioned.bootstrap.tunnelClaim,
   };
 });
-
-export const prepareSshRegistration = (input: SshConnectionInput) =>
-  provisionSshRegistration(input).pipe(Effect.map(({ registration }) => registration));
 
 const registerSshConnection = Effect.fn(
   "clientRuntime.connection.onboarding.registerSshConnection",

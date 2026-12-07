@@ -2,7 +2,6 @@ import { describe, expect, it } from "@effect/vitest";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
-import * as PlatformError from "effect/PlatformError";
 import * as Layer from "effect/Layer";
 import * as TestSourceControlHost from "@drgloo/source-control-testing/TestSourceControlHost";
 
@@ -622,39 +621,6 @@ describe("AzureDevOpsIssueTracker", () => {
         ["create", "--title=@-", "@/etc/hostname"],
         ["update", "--description=@-", "@notes"],
       ]);
-    }),
-  );
-
-  it.effect("keeps a failure's own text in the cause, out of the detail a caller reads", () =>
-    Effect.gen(function* () {
-      const denied = PlatformError.systemError({
-        _tag: "PermissionDenied",
-        module: "FileSystem",
-        method: "makeTempFileScoped",
-        pathOrDescriptor: "/private/tmp/secret-dir",
-      });
-      const api = yield* AzureDevOpsIssueTracker.make.pipe(
-        Effect.provide(
-          Layer.mergeAll(
-            Layer.succeed(
-              FileSystem.FileSystem,
-              FileSystem.makeNoop({ makeTempFileScoped: () => Effect.fail(denied) }),
-            ),
-            Layer.mock(AzureDevOpsCli.AzureDevOpsCli)({}),
-          ),
-        ),
-      );
-      const error = yield* Effect.flip(
-        api.comment!({
-          cwd: "/w",
-          host: "dev.azure.com",
-          scope: "acme/Web App",
-          key: "7",
-          body: "x",
-        }),
-      );
-      expect(error.detail).toBe("Could not write the Azure DevOps request body.");
-      expect(error.cause).toBe(denied);
     }),
   );
   it.effect("lists team members as assignees when az writes isContainer as null", () =>

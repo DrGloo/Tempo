@@ -17,7 +17,6 @@ import {
   type OrchestrationV2GetTurnItemResult,
   type OrchestrationV2ThreadHistoryPage,
   type OrchestrationV2TurnItem,
-  type ServerDirectEndpoint,
   ThreadId,
   TurnItemId,
 } from "@drgloo/contracts";
@@ -45,27 +44,23 @@ import {
   threadHtmlRenderAttachmentIds,
 } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
-import * as DirectEndpoints from "../environment/DirectEndpoints.ts";
+import { CloudManagedEndpointRuntime } from "../cloud/ManagedEndpointRuntime.ts";
 import * as CommandOutputHub from "../orchestration-v2/CommandOutputHub.ts";
 import { GUEST_FAILURE } from "../orchestration-v2/GuestShareDecider.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
+import { buildBoundedThreadProjection } from "../orchestration-v2/threadHistoryPaging.ts";
 import { coalesceThreadLiveStream } from "../orchestration-v2/ThreadLiveEventCoalescer.ts";
-import { buildBoundedThreadStreamSnapshot } from "../orchestration-v2/ThreadStream.ts";
+import { boundedSnapshotResponseFields } from "../orchestration-v2/ThreadStream.ts";
 import {
+  projectThreadProjectionForWire,
   projectTurnItemForDetail,
   threadStreamEventItem,
 } from "../orchestration-v2/WireProjection.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import {
-  guestShareView,
-  guestThreadModel,
-  projectDomainEventForGuest,
-  projectHistoryPageForGuest,
-  projectThreadProjectionForGuest,
-  withoutFileText,
-} from "./guestView.ts";
+import * as AnalyticsService from "../telemetry/AnalyticsService.ts";
+import { guestShareView, guestThreadModel } from "./guestView.ts";
 import {
   classifyGuestUploads,
   GUEST_UPLOAD_HEADER_BYTES,
@@ -168,6 +163,11 @@ export class GuestShareService extends Context.Service<
     ) => Effect.Effect<void, GuestShareAccessError>;
     readonly stream: (
       session: string,
+      options?: {
+        readonly compactTurnItems?: boolean;
+        readonly dedupeBodies?: boolean;
+        readonly compactIds?: boolean;
+      },
     ) => Effect.Effect<Stream.Stream<GuestStreamEvent>, GuestShareAccessError>;
     /** The file of an HTML render in the shared thread, and its title. */
     readonly render: (
@@ -203,7 +203,7 @@ export class GuestShareService extends Context.Service<
       path: string,
     ) => Effect.Effect<{ readonly path: string; readonly mimeType: string }, GuestShareAccessError>;
   }
->()("@drgloo/tempo/guest/GuestShareService") {}
+>()("tempo/guest/GuestShareService") {}
 
 /** A reply a guest's stream sent, with its image sources once a media request parsed them. */
 interface SentReply {
@@ -217,7 +217,6 @@ const threadOf = (event: OrchestrationV2DomainEvent): OrchestrationV2AppThread |
     case "thread.guest-share-updated":
     case "thread.metadata-updated":
     case "thread.model-selection-updated":
-    case "thread.model-routing-updated":
     case "thread.provider-switched":
       return event.payload;
     default:
@@ -225,15 +224,26 @@ const threadOf = (event: OrchestrationV2DomainEvent): OrchestrationV2AppThread |
   }
 };
 
+/** A guest sees that a file changed, never the text of the change, whatever its status. */
+const withoutFileText = (item: OrchestrationV2TurnItem): OrchestrationV2TurnItem => {
+  if (item.type !== "file_change") return item;
+  const { diffStr: _diff, oldStr: _old, newStr: _new, ...shown } = item;
+  return shown;
+};
+const rowWithoutFileText = <Row extends { readonly item: OrchestrationV2TurnItem }>(
+  row: Row,
+): Row => ({ ...row, item: withoutFileText(row.item) });
+
 const make = Effect.gen(function* () {
   const orchestrator = yield* Orchestrator.OrchestratorV2;
   const commandOutputs = yield* CommandOutputHub.CommandOutputHub;
   const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
-  const directEndpoints = yield* DirectEndpoints.DirectEndpoints;
+  const managedEndpoint = yield* CloudManagedEndpointRuntime;
   const { attachmentsDir } = yield* ServerConfig.ServerConfig;
   const fileSystem = yield* FileSystem.FileSystem;
   const random = yield* SecureRandom.SecureRandom;
+  const analytics = yield* AnalyticsService.AnalyticsService;
   const documents = yield* DocumentText.DocumentText;
   const signer = yield* PayloadSigner.make(SIGNING_SECRET_NAME);
   /** A truncated HMAC keeps invite links short. 128 bits is still far beyond guessing range. */
@@ -287,22 +297,9 @@ const make = Effect.gen(function* () {
     return decodeSessionClaims(base64UrlDecodeUtf8(parts.payload));
   });
 
-  // Guests reach this server directly: Tailscale Serve's HTTPS address first, then the tailnet, then the LAN.
-  const guestOrigins = (endpoints: ReadonlyArray<ServerDirectEndpoint>) =>
-    endpoints
-      .flatMap((endpoint) => {
-        const url = URL.parse(endpoint.httpBaseUrl);
-        if (url === null) return [];
-        const rank = url.protocol === "https:" ? 0 : endpoint.kind === "tailnet" ? 1 : 2;
-        return [{ url, rank }];
-      })
-      .toSorted((a, b) => a.rank - b.rank)
-      .map(({ url }) => url);
-  /** Whether this server still listens on the address a link was made for. */
-  const servesHost = (host: string) =>
-    directEndpoints
-      .resolveAvailable()
-      .pipe(Effect.map((endpoints) => guestOrigins(endpoints).some((url) => url.host === host)));
+  const connectHostname = managedEndpoint.inspectConnector.pipe(
+    Effect.map((facts) => facts?.hostname ?? null),
+  );
   // A beta: while it is off, no link opens and every guest request is refused.
   const sharingEnabled = serverSettings.getSettings.pipe(
     Effect.map((settings) => settings.guestSharingEnabled),
@@ -327,7 +324,7 @@ const make = Effect.gen(function* () {
       Effect.orDie,
     );
 
-  /** Checks a token against the live share: same id, not expired, and its address still served. */
+  /** Checks a token against the live share: same id, not expired, and Connect still serving it. */
   const authorize = Effect.fn("GuestShareService.authorize")(function* (
     token: string,
     kind: "invite" | "session",
@@ -349,7 +346,7 @@ const make = Effect.gen(function* () {
       thread.deletedAt !== null ||
       DateTime.toEpochMillis(now) >= Date.parse(share.expiresAt) ||
       (kind === "session" && share.guestName === null) ||
-      !(yield* servesHost(share.host))
+      (yield* connectHostname) !== share.host
     ) {
       return yield* inactive;
     }
@@ -360,11 +357,10 @@ const make = Effect.gen(function* () {
     if (!(yield* sharingEnabled)) {
       return yield* new GuestShareCreateError({ reason: "disabled" });
     }
-    const origin = guestOrigins(yield* directEndpoints.resolve()).at(0);
-    if (origin === undefined) {
+    const host = yield* connectHostname;
+    if (host === null) {
       return yield* new GuestShareCreateError({ reason: "connect_unavailable" });
     }
-    const host = origin.host;
     const shareId = GuestShareId.make(base64UrlEncode(yield* random.randomBytes(SHARE_ID_BYTES)));
     const now = yield* DateTime.now;
     const expiresAt = DateTime.formatIso(DateTime.add(now, { milliseconds: GUEST_SHARE_TTL_MS }));
@@ -385,7 +381,7 @@ const make = Effect.gen(function* () {
       return yield* new GuestShareCreateError({ reason: "changed" });
     }
     const credential = yield* signInvite(shareId);
-    return { url: `${origin.origin}/guest#${credential}`, share: thread.guestShare };
+    return { url: `https://${host}/guest#${credential}`, share: thread.guestShare };
   });
 
   const redeem = Effect.fn("GuestShareService.redeem")(function* (request: GuestRedeemRequest) {
@@ -397,6 +393,8 @@ const make = Effect.gen(function* () {
       shareId: share.id,
       guestName: request.name,
     });
+    // Guests have no client connection, so their events carry no surface.
+    yield* analytics.record("feature.used", { feature: "guest_share.join" });
     const token = yield* signSession({ kind: "session", threadId: thread.id, shareId: share.id });
     return { token, shareId: share.id };
   });
@@ -493,6 +491,10 @@ const make = Effect.gen(function* () {
       text: request.text,
       ...(attachments.length === 0 ? {} : { attachments }),
     }).pipe(Effect.onError(() => removeStored(attachments)));
+    yield* analytics.record("feature.used", {
+      feature: "guest_message.submit",
+      variant: attachments.length === 0 ? "text_only" : "with_files",
+    });
   });
 
   const endsShareFor = (shareId: GuestShareId) => (event: OrchestrationV2DomainEvent) => {
@@ -544,10 +546,16 @@ const make = Effect.gen(function* () {
 
   /**
    * The thread as the owner's thread subscription sends it: a bounded snapshot, then the same
-   * wire events, batched the same way, each projected for the guest. Only the share's own state
-   * is added.
+   * wire events, batched the same way. Only the share's own state is added.
    */
-  const stream = Effect.fn("GuestShareService.stream")(function* (session: string) {
+  const stream = Effect.fn("GuestShareService.stream")(function* (
+    session: string,
+    options?: {
+      readonly compactTurnItems?: boolean;
+      readonly dedupeBodies?: boolean;
+      readonly compactIds?: boolean;
+    },
+  ) {
     const { thread, share } = yield* authorize(session, "session");
     const snapshot = yield* orchestrator
       .getThreadSnapshotWindow(thread.id, {
@@ -583,12 +591,18 @@ const make = Effect.gen(function* () {
           if (item.kind !== "event") return [];
           if (endsShare(item.event)) return [ended];
           if (item.event.type === "turn-item.updated") rememberSent(share.id, [item.event.payload]);
+          const shown =
+            item.event.type === "turn-item.updated"
+              ? { ...item, event: { ...item.event, payload: withoutFileText(item.event.payload) } }
+              : item;
           const updated = threadOf(item.event);
           const view = updated === null ? null : viewOf(updated);
-          const event = projectDomainEventForGuest(item.event);
-          const shown: ReadonlyArray<GuestStreamEvent> =
-            event === null ? [] : [{ type: "thread", item: { ...item, event } }];
-          return view === null ? shown : [...shown, { type: "view", view }];
+          return view === null
+            ? [{ type: "thread", item: shown }]
+            : [
+                { type: "thread", item: shown },
+                { type: "view", view },
+              ];
         }),
         Stream.flattenIterable,
         // A failed read closes the response without `ended`: the browser reconnects, and
@@ -598,10 +612,24 @@ const make = Effect.gen(function* () {
     const untilExpiry = Effect.sleep(
       Math.max(0, Date.parse(share.expiresAt) - DateTime.toEpochMillis(yield* DateTime.now)),
     );
-    const openingSnapshot = buildBoundedThreadStreamSnapshot({
+    const bounded = buildBoundedThreadProjection({
       snapshotSequence: snapshot.snapshotSequence,
-      projection: projectThreadProjectionForGuest(snapshot.projection),
+      projection: projectThreadProjectionForWire({
+        ...snapshot.projection,
+        turnItems: snapshot.projection.turnItems.map(withoutFileText),
+        visibleTurnItems: snapshot.projection.visibleTurnItems.map(rowWithoutFileText),
+      }),
     });
+    const openingSnapshot = {
+      kind: "snapshot" as const,
+      snapshotSequence: snapshot.snapshotSequence,
+      ...boundedSnapshotResponseFields({
+        bounded,
+        compactTurnItems: options?.compactTurnItems === true,
+        dedupeBodies: options?.dedupeBodies === true,
+        compactIds: options?.compactIds === true,
+      }),
+    };
     const opening: ReadonlyArray<GuestStreamEvent> = [
       { type: "view", view: initialView },
       { type: "thread", item: openingSnapshot },
@@ -613,14 +641,14 @@ const make = Effect.gen(function* () {
         }),
       ),
       Stream.takeUntil((event) => event.type === "ended"),
-      // Losing the link's address closes it quietly, so an address that comes back keeps the
-      // guest in. Turning the beta off closes it the same way. Closing and expiry end it above,
-      // with `ended`.
+      // Unlinking Tempo Connect closes it quietly, so a tunnel that comes back on the same host
+      // keeps the guest in. Turning the beta off closes it the same way. Closing and expiry end
+      // it above, with `ended`.
       Stream.interruptWhen(
-        Effect.all([servesHost(share.host), sharingEnabled]).pipe(
+        Effect.all([connectHostname, sharingEnabled]).pipe(
           Effect.repeat({
             schedule: Schedule.spaced(ACCESS_RECHECK_INTERVAL),
-            until: ([served, enabled]) => !served || !enabled,
+            until: ([host, enabled]) => host !== share.host || !enabled,
           }),
         ),
       ),
@@ -632,9 +660,10 @@ const make = Effect.gen(function* () {
         Effect.sync(() => {
           const record = sentRecord(share.id);
           record.openStreams += 1;
+          // Register before `dedupeBodies` blanks matching assistant reply text on the wire.
           rememberSent(
             share.id,
-            openingSnapshot.projection.visibleTurnItems.map((row) => row.item),
+            bounded.projection.visibleTurnItems.map((row) => row.item),
           );
           return record;
         }),
@@ -699,7 +728,7 @@ const make = Effect.gen(function* () {
       share.id,
       page.items.map((row) => row.item),
     );
-    return projectHistoryPageForGuest(page);
+    return { ...page, items: page.items.map(rowWithoutFileText) };
   });
 
   const commandOutput = Effect.fn("GuestShareService.commandOutput")(function* (

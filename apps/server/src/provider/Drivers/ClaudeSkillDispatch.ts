@@ -1,5 +1,5 @@
 import type { ServerProviderSkill } from "@drgloo/contracts";
-import { composerContextProviderGeneratedSpans } from "@drgloo/shared/composerContextReferences";
+import { SKILL_MENTION_PATTERN } from "@drgloo/shared/composerInlineTokens";
 
 /**
  * Claude expands one skill per message only when `/name` starts the text block.
@@ -7,9 +7,9 @@ import { composerContextProviderGeneratedSpans } from "@drgloo/shared/composerCo
  * https://github.com/anthropics/claude-code/issues/87113
  */
 
-/** Match packages/shared/src/composerInlineTokens.ts so displayed chips and dispatched skills accept the same tokens. */
-const SKILL_MENTION_PATTERN =
-  /(^|\s)\p{Sc}(?![0-9][0-9_]*(?:[kKmMbBtT]|[eE][0-9]+)?(?:\s|$))(?=[a-zA-Z0-9:_-]*[a-zA-Z])([a-zA-Z0-9][a-zA-Z0-9:_-]*)(?=\s|$)/gu;
+export function hasClaudeSkillMention(text: string): boolean {
+  return !text.matchAll(SKILL_MENTION_PATTERN).next().done;
+}
 
 export type ClaudeSkillTarget = Pick<ServerProviderSkill, "path" | "userInvocationOnly">;
 
@@ -20,28 +20,17 @@ export interface ClaudeSkillDispatch {
   readonly commandText: string;
 }
 
-/** Cheap check so callers can skip skill discovery when no mention could dispatch. */
-export function hasClaudeSkillMention(prompt: string, mentionsFrom = 0): boolean {
-  for (const match of prompt.matchAll(SKILL_MENTION_PATTERN)) {
-    if ((match.index ?? 0) + (match[1]?.length ?? 0) >= mentionsFrom) return true;
-  }
-  return false;
-}
-
 export function planClaudeSkillDispatch(
   prompt: string,
   skills: ReadonlyMap<string, ClaudeSkillTarget>,
   /** Mentions before this offset, such as inline handoff history, stay plain text. */
   mentionsFrom = 0,
 ): ClaudeSkillDispatch | undefined {
-  // Attached context is data the user did not type, so a `$name` in it never runs a skill.
-  const generated = composerContextProviderGeneratedSpans(prompt);
   const mentions = [...prompt.matchAll(SKILL_MENTION_PATTERN)].flatMap((match) => {
     const name = match[2] ?? "";
     const skill = skills.get(name);
     const start = (match.index ?? 0) + (match[1]?.length ?? 0);
     if (!skill || start < mentionsFrom) return [];
-    if (generated.some((span) => start >= span.start && start < span.end)) return [];
     return [{ name, skill, start, end: (match.index ?? 0) + match[0].length }];
   });
   const last = mentions.at(-1);

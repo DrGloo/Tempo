@@ -53,7 +53,6 @@ import {
   dismissThreadUserInput,
   revertThreadCheckpoint,
   setThreadInteractionMode,
-  setThreadModelRouting,
   setThreadRuntimeMode,
   setThreadToolOverrides,
   pinThread,
@@ -79,6 +78,7 @@ import { connectionProjectionPhase } from "../connection/model.ts";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import * as ThreadHistoryController from "./threadHistoryController.ts";
+import { bumpMcpGatewayRevision } from "./mcpGatewayRevision.ts";
 
 export type LoadEarlierThreadHistoryInput = {
   readonly threadId: ThreadId;
@@ -105,6 +105,7 @@ function applySettle(
         settledAt: thread.settledOverride === "settled" ? (thread.settledAt ?? now) : now,
         unsettledAt: null,
         activeOrderKey: null,
+        activeOrderAt: null,
         pinnedAt: null,
         pinOrderKey: null,
         snoozedAt: null,
@@ -428,12 +429,6 @@ export function createThreadEnvironmentAtoms<R, E>(
       scheduler,
       concurrency,
     }),
-    setModelRouting: createEnvironmentCommand(runtime, {
-      label: "environment-data:commands:thread:set-model-routing",
-      execute: setThreadModelRouting,
-      scheduler,
-      concurrency,
-    }),
     setToolOverrides: createEnvironmentCommand(runtime, {
       label: "environment-data:commands:thread:set-tool-overrides",
       execute: setThreadToolOverrides,
@@ -565,7 +560,11 @@ export function createThreadEnvironmentAtoms<R, E>(
       label: "environment-data:commands:thread:mcp-sign-in-complete",
       tag: WS_METHODS.providerMcpSignInComplete,
       onSuccess: ({ environmentId, input }, registry, result) =>
-        Effect.sync(() => markMcpSignedIn(registry, environmentId, input, result.signedInAt)),
+        Effect.sync(() => {
+          markMcpSignedIn(registry, environmentId, input, result.signedInAt);
+          // A gateway sign-in from a thread changes the server's state and icon too.
+          bumpMcpGatewayRevision(registry, environmentId);
+        }),
     }),
   };
   const commands = {
@@ -712,18 +711,15 @@ export function createThreadEnvironmentAtoms<R, E>(
       ...thread,
       pinOrderKey: input.orderKey,
     })),
-    reorderActive: optimistic.wrap(commands.reorderActive, (thread, input) => ({
+    reorderActive: optimistic.wrap(commands.reorderActive, (thread, input, now) => ({
       ...thread,
       activeOrderKey: input.orderKey,
+      activeOrderAt: now,
     })),
-    // Shown at once, so a composer that releases its accepted pick keeps showing it. A new
-    // model leaves Auto on the server in the same event, so it does here too.
-    setModelSelection: optimistic.wrap(commands.setModelSelection, (thread, input) => {
-      const keepsModel =
-        thread.modelSelection.instanceId === input.modelSelection.instanceId &&
-        thread.modelSelection.model === input.modelSelection.model;
-      const { modelRouting: _routing, ...manual } = thread;
-      return { ...(keepsModel ? thread : manual), modelSelection: input.modelSelection };
-    }),
+    // Shown at once, so a composer that releases its accepted pick keeps showing it.
+    setModelSelection: optimistic.wrap(commands.setModelSelection, (thread, input) => ({
+      ...thread,
+      modelSelection: input.modelSelection,
+    })),
   };
 }

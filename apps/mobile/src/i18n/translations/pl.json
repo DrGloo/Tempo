@@ -7025,7 +7025,6 @@
   "29a061fbe49d10e2": "Nie udało się zaktualizować projektu",
   "8b1e1682be6a0734": "Możesz dalej czytać ten przewodnik, podczas gdy agent pisze aktualizację.",
   "c81f48a1488d2e78": "Usunąć wątek?",
-  "c614c08c639817dd": "Przykładowe wątki",
   "a1c2c8fb58478ef7": "Ten link wskazuje repozytorium, którego Tempo nie może odczytać.",
   "53c4c5ac161a2ca9": "Wybierz wątek z paska bocznego albo zacznij nowe zadanie.",
   "861dd46ff249853c": "Scal fast-forward",
@@ -10563,7 +10562,6 @@
       }
     ]
   ],
-  "11d80d67a8861a8c": "Beta",
   "1d6d1bc6b624d711": "Skopiuj jako Markdown",
   "8826d571202a4a94": "Preferowana kolejność",
   "53662b2b0650e791": "Zaznacz więcej otaczającego tekstu, aby dokładnie określić źródło cytatu.",
@@ -11740,7 +11738,6 @@
   ],
   "f45d8b49e274c62e": "Wygenerowany klucz publiczny DPoP nie jest nieskompresowanym punktem P-256.",
   "d2b5993ea9857052": "Nie udało się wypisać środowisk zarządzanych przez relay:",
-  "a7a253c5faa4cd0d": "Skonfiguruj tego dostawcę na webie lub desktopie albo wybierz inny model.",
   "24894c6827082fb9": "Usuń gałąź",
   "6b66574410eb43ef": "Przekroczono limit czasu żądania statusu środowiska relaya.",
   "ab1e5c251a7e98be": [
@@ -12216,7 +12213,6 @@
   ],
   "bde787813659d239": "ZIP nie został pobrany. Spróbuj ponownie, aby wyświetlić listę jego plików.",
   "95954cda3130bded": "Wyślij feedback zatwierdzenia bez załączników ani dodanego kontekstu.",
-  "eb9aaa1c6dc69dd7": [["label"], " (", ["count"], ")"],
   "aafff7419638bdb2": "Ty",
   "87bf9917a9349f91": [["hours"], " godz. ", ["minutes"], " min"],
   "b08d76138a9ffcfe": [
@@ -12710,7 +12706,6 @@
   ],
   "2dc9aa6d357cd5bd": "Usuń wiadomość z kolejki",
   "c3ebf54d06929c29": [["label"], " wył."],
-  "29c315e16c5b92cc": "Środowisk Tempo Connect nie można tutaj zmienić nazwy.",
   "6c987c36a20ce867": "Spróbuj ponownie.",
   "43411429dcf45859": "Przejmij sterowanie",
   "f4b94267b8a4b59d": "Dyktowanie na środowisku jest wyłączone dla tej sesji. Zapisz ponownie przed zamknięciem aplikacji, bo po ponownym uruchomieniu może wrócić Twój poprzedni wybór.",
@@ -13949,7 +13944,6 @@
   ],
   "56388d93abb92245": "Ten wątek nie ma jeszcze głównego katalogu obszaru roboczego, więc nie ma gdzie otworzyć powłoki.",
   "cca73d77b4caa2c8": ["Nie udało się wczytać lokalnego katalogu połączeń: ", ["cause"]],
-  "58ca2fa0558f5710": "Gotowe",
   "2b9c5e85ef930e1e": "Komentarz",
   "bd8c6798c25a4b73": ["Dostawcy kontroli wersji · ", ["environment"]],
   "670a4947fb72afcb": [
@@ -14353,7 +14347,6 @@
   "9857884318f5d36c": ["Uruchamia ", ["run"]],
   "a2921f05005996dc": "Terminal natywny jest niedostępny. Korzystam z tekstowego zamiennika.",
   "bcf3678c7b69f65d": "Jeden udostępniony element nie był obsługiwanym obrazem.",
-  "4da3405f90f44f9a": ["Pamięć spowalnia agentów na ", ["name"]],
   "1ccdf4fc5e883bf8": "kontrole oczekują",
   "95777969dc4e701b": "Pokazuj wątki z każdego projektu",
   "81e765a9d8205e0d": "Serwer tego środowiska nie obsługuje jeszcze zmieniania kolejności tych wątków. Zaktualizuj serwer, aby je ułożyć.",
@@ -14526,7 +14519,6 @@
   "966ec889649149e8": "Przechodzące kontrole",
   "1019f7f4e0084b01": "Odrzucić zmiany?",
   "92e9afbfdc86045e": "Host tego serwera blokuje sandbox, w którym działa jego przeglądarka. Uruchom to raz na hoście, a potem spróbuj ponownie:",
-  "909dbf92f5234c01": "Przytrzymaj element, aby przeciągnąć go do innej linii lub do sekcji Ukryte, aby go ukryć. Stuknij tytuł, Gałąź lub Środowisko, aby zmienić sposób wyświetlania.",
   "1f38fd1449f594cc": "Nie udało się wczytać lub odtworzyć tego wideo. Sprawdź połączenie albo dotknij i przytrzymaj wideo, aby zapisać lub udostępnić oryginał.",
   "cae675e4fe1f0bae": ["resetuje się za ", ["duration"]],
   "578bf9fb4097e99a": ["Typ aktywności, ", ["kind"]],
@@ -14888,7 +14880,6 @@
   "1afc6188772d29dd": "Nie udało się uśpić wątku",
   "173fdc5b4643db9d": "Nie zainstalowano na tej maszynie.",
   "e15dec65e9af7991": "Brak zarchiwizowanych wątków",
-  "9391c14f43d2300f": "Oczekiwanie na synchronizację",
   "522d9cf03359e241": "Oczekiwanie",
   "a3fb8ed4e97fd182": "Usuwa rozpoznane informacje o autorstwie agentów z komunikatów scalenia i squasha na hostach, które to obsługują, zachowując ludzkich współautorów. Obejmuje automatyczne scalanie. Nie obejmuje kolejek scalania, scalania stosów i istniejących commitów.",
   "35cbc86f31fe3919": [
@@ -15108,11 +15099,6 @@
   "497c9e51db9e4bce": "Tylko szkice",
   "6422aaf10e826a7a": "Powstrzymuj komputer przed usypianiem, gdy pracują agenci. Zamknięcie pokrywy laptopa nadal go usypia.",
   "1d27750e85c2b8dc": "Konto",
-  "c1d2d725cc63205d": [
-    "Przeglądanie działa do ",
-    ["size"],
-    ". Zapisz ZIP, aby otworzyć go w innej aplikacji."
-  ],
   "46537f0d9f731ba8": "Nie udało się otworzyć strony logowania.",
   "410063bc7b926619": "Ikona i nazwa",
   "8f1fce0f4909c836": [
@@ -15249,7 +15235,6 @@
   "3ae025ce785427a9": "Istniejące terminale pojawią się tutaj, gdy inny klient je otworzy.",
   "1879b8ed43369156": "Osiągnięto limit użycia.",
   "578d93cf12c118e9": "Podaj dodatni czas trwania.",
-  "4511b9ef8154582f": "Etykieta",
   "6420d1b544e25bc0": "Zezwalaj na polecenia i edycje bez promptów.",
   "a7b5526677a20ae6": "Uruchom w",
   "579abfc32239c8ee": [
@@ -15777,7 +15762,6 @@
   "ad3fe30b154b130f": "Wątki",
   "3731005840e1f431": "Zatrzymaj agenta",
   "fc504215ae399b8d": "Pobierz status przeglądarki podglądu",
-  "6981a79a41fb2188": "Zapisz",
   "7c3356f5c9b20257": "<1 min",
   "94a3b12ed12fc440": "Nie udało się uśpić wątku.",
   "40a7e6fe2f6fce24": "Informacja zwrotna dla zespołu Tempo",
@@ -15959,7 +15943,6 @@
   "393269ea7643556e": "Zmienianie…",
   "49d1fea9aeb4b81f": "Folder lokalny",
   "80d426b3ede86087": "Klucz duplikatu żądania",
-  "da0dc475b7661db3": "Dostosowywanie kart staje się dostępne, gdy jest sześć sekcji, łącznie z Ustawieniami.",
   "3aebd53b885b54da": "Zapisane poświadczenie bearer jest niedostępne.",
   "d5cc844bdcc7fde5": [
     "Zainstaluj narzędzia wiersza poleceń Azure (",
@@ -16181,7 +16164,6 @@
   "d3f64b38320167b5": "Projekt już istnieje",
   "cca98c0d56cffc58": "Nie udało się otworzyć pliku. Sprawdź połączenie i spróbuj ponownie.",
   "b90994319a7ac242": "Żadna aplikacja na tym urządzeniu nie potrafi wyświetlić tego formatu. Zapisz go lub udostępnij, aby otworzyć go gdzie indziej.",
-  "91944040850cf263": "Etykieta środowiska nie może być pusta.",
   "24b2406e0c651daa": "scalony",
   "74676ac4a7cd9524": "Prefiks gałęzi",
   "936d9a0e60f04dcf": [
@@ -16652,7 +16634,6 @@
     ]
   ],
   "94518658fce7d46b": "Przełącz gałąź przed opublikowaniem zmian z tego szkicu.",
-  "847ec2ad5b53f900": "Pamięć spowalnia agentów",
   "3fe7f357b504912f": "Zgoda na głos została cofnięta.",
   "ed0e83be5c4c238b": "Pokaż",
   "3c857a9759c68dc6": "Ponowne generowanie…",
@@ -17368,11 +17349,6 @@
   ],
   "a9030c9eba6d00fd": "połącz maszynę",
   "4004d4b5a854dac4": ["Na ", ["label"], " przez ", ["via"], " · Działa"],
-  "d2332b6459392f0d": [
-    "Zajmuje ",
-    ["usage"],
-    ", gdy pamięć spowalnia agentów. Zatrzymanie go pomoże pozostałym."
-  ],
   "e80fbd234b8cb902": "dziennik pracy",
   "8e44c311b0060c14": "Nie przeszła",
   "c305b8ae86a6c84e": [
@@ -17955,7 +17931,6 @@
   "df7afcdf1b878813": "Wybierz zgłoszenie z paska bocznego, aby je przeczytać.",
   "042e6c3043feea7e": "Nie udało się odarchiwizować wątku",
   "6984eaf8ef935d1e": "Przenieś wątek",
-  "85ef3a0deeaf2ece": "Mój MacBook",
   "0252b24c45880c93": "Nie udało się zarejestrować Live Activity w relayu.",
   "fb3d7fe2ca54e8d6": [
     [
@@ -18206,16 +18181,6 @@
   "513d89bb3dc1272b": ["Uzyskaj pomoc od ", ["organization"]],
   "50a3f1ad686cf15d": "Oglądaj i kontroluj karty przeglądarki otwarte w tym wątku",
   "1dee05196915a0c0": "Mini PC",
-  "3525064e6cf55976": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Pamięć spowalnia agentów na ", ["count"], " maszynie"],
-        "other": ["Pamięć spowalnia agentów na ", ["count"], " maszynach"]
-      }
-    ]
-  ],
   "c2df5bdda884d8bc": "Przekaż wątek do worktree gita",
   "79d270b92d8840c2": "Kopiuje adres URL do schowka",
   "808c9b0a602e6e89": "Ostatnie 24 godziny",
@@ -18394,7 +18359,6 @@
   "509b376752a0aaac": "Wyświetl listę kart podglądu",
   "2a69e5a7c987613a": "Korzystanie z komputera",
   "8d24ceefd60e376d": [["url"], " failed: ", ["detail"]],
-  "0a1c9427cbd01f9d": "Krótkie pytanie o pasek boczny",
   "efa198520bc8e843": "Otwiera wątek. Przesuń w lewo, aby zarchiwizować lub uśpić.",
   "e35363e1e444e3b5": [
     "Brak zapisanego tokenu; serwer używa ",
@@ -18638,9 +18602,7 @@
   "551565c1486bab13": "W ciągu ostatnich 7 dni nic nie spowodowało awarii aplikacji podczas uruchamiania.",
   "09babaefe414c995": [["tokens"], " na aktywną godzinę"],
   "70db8b135e278033": "Nie udało się wczytać kluczy · Ponów",
-  "92482884b20a2264": "Anuluj ustawienia wątku",
   "ce4805a94237702f": "Pasujące repozytoria pojawiają się jako jeden projekt.",
-  "a3bf51268bc1a6eb": "Historia konwersacji",
   "c4664e872a13bbbb": "Filtruj wątki według środowiska",
   "8ba15fd303692673": "Zapisz nazwę projektu",
   "ff4b7df4c8768bb9": [["names"], " zareagował emoji kciuka w górę"],
@@ -19178,7 +19140,6 @@
   "d71f604a01deec35": "Błąd",
   "f5e7433b460e2114": "Projekt nie został dodany",
   "f1abd049f8980f68": "Sprawdzanie zapisanego przewodnika…",
-  "de533f3b7a625f7b": "Model niedostępny",
   "c147bd28217fd690": "Serwer",
   "7f9ba1635ae9dda1": "Uruchomienia workflow",
   "d718fdf33b5ef28a": "Twoja następna wiadomość rozpocznie nową sesję. Agent nie zobaczy wcześniejszych wiadomości w tym wątku.",
@@ -19422,5 +19383,1170 @@
         "stopped": "Zatrzymano wznawianie wstrzymanej kolejki"
       }
     ]
-  ]
+  ],
+  "87ccd096596c6b9f": "Fragmenty są ukryte, dopóki przewodnik nie zostanie przepisany dla bieżącego head.",
+  "25dc9ca4a6b85807": "Couldn't show this file",
+  "b6aae8d6ff8b786e": "This connection can't change this environment's settings.",
+  "f8be452f9c548a18": "Brak zaznaczenia",
+  "83b0225b2d79b155": "Wibruj podczas strumieniowania odpowiedzi.",
+  "0b03bc2c5d351a8e": "Files changed",
+  "c6b699978e3dfc11": "Couldn't load the legal documents",
+  "98e41f32da95fc81": "No matching files",
+  "671bbeb40c37e051": "Dodaj dynamiczne przepływy pracy do aplikacji mobilnej",
+  "df21c22cb39ef294": [
+    "Odtwarzane odpowiedzi są wysyłane do ",
+    ["company"],
+    " przez ",
+    ["environment"],
+    ", które płaci za nie swoim kluczem API. Klucz jest współdzielony z dyktowaniem."
+  ],
+  "632bb9aa6f51568a": "karta",
+  "db457aeeb32629cc": "Brak agentów w tej wymianie.",
+  "97d101d919c70e1e": "Searching messages…",
+  "fafccd7fbcb05edd": ["Download ", ["size"], " and use it for transcription?"],
+  "34967004640915a5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Nie udało się zarchiwizować ", ["count"], " wątku"],
+        "few": ["Nie udało się zarchiwizować ", ["count"], " wątków"],
+        "many": ["Nie udało się zarchiwizować ", ["count"], " wątków"],
+        "other": ["Nie udało się zarchiwizować ", ["count"], " wątków"]
+      }
+    ]
+  ],
+  "041fe556d6c3aed9": "Empty",
+  "32aa10fee0fdcaeb": [
+    ["product"],
+    " dla iOS, zbudowany na NitroUI. Współdzieli ",
+    ["package"],
+    " z innymi klientami."
+  ],
+  "2fe2e8bfed08e676": "Strona niedostępna",
+  "e6cda34a73899236": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Skonfigurowano serwer MCP",
+        "declined": "Odrzucono konfigurowanie serwera MCP",
+        "failed": "Nie udało się skonfigurować serwera MCP",
+        "inProgress": "Konfigurowanie serwera MCP",
+        "other": "Konfigurowanie serwera MCP",
+        "stopped": "Zatrzymano konfigurowanie serwera MCP"
+      }
+    ]
+  ],
+  "e126665a344fb619": ["Widziane z ", ["observed"]],
+  "7a9cc9da672fd662": "This environment is not connected, or this connection can't use its voice models.",
+  "3ddbe29369a0f958": "Wideo jest za duże, aby udostępnić je jako plik",
+  "9c37dfce9fdbb448": [["workflow"], " · started ", ["time"]],
+  "517bce632fda3004": "subagenci",
+  "15dd6ee655517763": "Nie udało się wznowić mowy.",
+  "28bf693bf7f84961": "Albo skorzystaj z zarządzanego Relay",
+  "0b27c2ea7684e0ce": [["project"], ", niepowodzenie"],
+  "a8073ccc0a20aa58": "Wybierz fragment do zacytowania w odpowiedzi.",
+  "f164c9289b344ca4": ["on ", ["label"]],
+  "dae732e30148d98c": "Wyłączone",
+  "30592e2c1fb19357": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Odpięto ", ["count"], " wątek"],
+        "few": ["Odpięto ", ["count"], " wątki"],
+        "many": ["Odpięto ", ["count"], " wątków"],
+        "other": ["Odpięto ", ["count"], " wątków"]
+      }
+    ]
+  ],
+  "da71f3e542e592d1": "Przygotowywanie do czytania",
+  "400a0f9306c4cf67": "Renderer",
+  "a9cfb9dc887fe72e": "Dotknij pierwszego i ostatniego wiersza, aby wybrać zakres.",
+  "1ad69e8ba2851141": ["Clear ", ["environment"]],
+  "494dc2579df043ac": "Spróbuj innej nazwy projektu lub ścieżki obszaru roboczego.",
+  "039627a71a320b43": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Nie udało się cofnąć dokończenia ", ["count"], " wątku"],
+        "few": ["Nie udało się cofnąć dokończenia ", ["count"], " wątków"],
+        "many": ["Nie udało się cofnąć dokończenia ", ["count"], " wątków"],
+        "other": ["Nie udało się cofnąć dokończenia ", ["count"], " wątków"]
+      }
+    ]
+  ],
+  "11fa54fea9d81885": ["Started ", ["time"]],
+  "60bdf5a1798475b3": "Enter securely",
+  "5022f68899d7f68b": "Szukaj modeli mowy",
+  "59d08d0655f9c685": "To połączenie nie może kontrolować tego zadania. Nadal możesz edytować szkic.",
+  "8efd8ed13f2c8ca8": "Couldn't load branches",
+  "36c7621ada1896ee": "Elementy nawigacji",
+  "90b84919bd5cb1a2": "Agent tutaj nie uzyska tam nigdy więcej, niż wynika z jego własnego trybu tutaj. Wątki, które tam uruchomi, nie mogą zmieniać wątków, projektów ani ustawień samego środowiska.",
+  "53d86c6c1d6bd54c": "Dodaj go tylko wtedy, gdy komputer pokazuje ten kod.",
+  "71c234bec79ffadf": "Synchronizacja słów",
+  "6666c38362bcb1f6": "Wczytywanie połączonych środowisk chmurowych.",
+  "ee87bc51004c46d0": "Text preview",
+  "dbee4a379a014b98": "Wypełnij oczekujące odpowiedzi",
+  "fc1c573f44c6329b": "The thread could not be started.",
+  "e16a9dad2a2b646f": "Connect an environment to try its betas.",
+  "6f46d1e4a4a928c3": "Hide",
+  "fcfd9931dae568c4": "Connect an environment to change its settings.",
+  "2e7823c3a1ea0564": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Dokończono ", ["count"], " wątek"],
+        "few": ["Dokończono ", ["count"], " wątki"],
+        "many": ["Dokończono ", ["count"], " wątków"],
+        "other": ["Dokończono ", ["count"], " wątków"]
+      }
+    ]
+  ],
+  "5c71760552564704": "Nie podano opisu.",
+  "29a31520331dd309": "Some images could not be read.",
+  "53e6bb4bce806746": "niedostępne środowisko",
+  "330909a8f9f827e3": [["project"], ", pracuje"],
+  "6d9f3fb9c7f97392": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Połączono ", ["count"], " urządzenia"],
+        "many": ["Połączono ", ["count"], " urządzeń"],
+        "one": ["Połączono ", ["count"], " urządzenie"],
+        "other": ["Połączono ", ["count"], " urządzeń"]
+      }
+    ],
+    " przez ",
+    ["product"],
+    ". Jeśli to nie ty, usuń je w Ustawienia → Dostęp w Tempo na każdym komputerze."
+  ],
+  "d29e9f753448b92b": "Fetches the base branch and starts the worktree from its remote.",
+  "e415d3fa370ee1ca": "Otwórz w przeglądarce",
+  "2155bbe204e58369": "This folder is empty",
+  "3fee85a44fb6e14e": "Nie udało się wczytać żądań komputerów.",
+  "b11b50911cfd025d": "agenci",
+  "165bf49ab838b0a0": "crash log",
+  "b505803356e13d70": "Pobierz model synchronizacji słów",
+  "ee904ce2d9eb12e8": "Nie udało się wczytać tego obrazu.",
+  "97f5396b2104de65": "Szukaj głosów",
+  "d0d51de28c6c1199": "Long-press on send, which uses the other option once, is not available yet.",
+  "f4f273f98f62d092": "Couldn't load files",
+  "fd3cae74f96bbb15": "Move right",
+  "fe32a4f151db99a4": "Ta dyskusja nie jest już dostępna.",
+  "7e2ae05570ad9a39": "Zaznacza ten wątek.",
+  "ef54905141390481": "bundled on Android",
+  "fea1957480779ef6": "Cytuj wiadomość",
+  "c540c8703722af0a": "Brak dodatkowych połączonych środowisk chmurowych.",
+  "79a3055f03746fc2": "Osiągnięto limit użycia ChatGPT",
+  "0973e04154d07e98": "Nic się tu jeszcze nie wydarzyło.",
+  "02157f2744ed96c4": "OpenRouter nie zaakceptował tego logowania. Zaloguj się ponownie.",
+  "241b98c26ee091c8": "Pytania do rozważenia",
+  "b3789d2ef0a9c86b": "The branch changed",
+  "dd1bbc8d91f28cf0": "This environment is disconnected. Reconnect before saving.",
+  "28b2ac113ed08075": "Jesteś na domyślnej gałęzi. Możesz utworzyć nową gałąź przy commitowaniu.",
+  "0bb9ca714b49888b": "Tap again to clear startup crashes",
+  "5d6900d755d9f5f0": "Open a scheduled task form first.",
+  "c8e72948aaef7156": "Zapisano",
+  "d4865d642a47cb99": "Replace saved API key",
+  "b04636a77e7686a9": "Zalecane",
+  "007de9a4cd3083c7": "Nie udało się wczytać połączonych maszyn.",
+  "f4abbd30baa9742f": "OpenRouter nie zaakceptował tego kodu. Zaloguj się ponownie.",
+  "7483448e11e2217a": "Wybierz uruchomienie przepływu pracy",
+  "408d9b5a26f442ea": "row layout",
+  "f3ea92a83471df49": "Wątek przenosi się z rozmową i kodem, łącznie z niewypchniętymi commitami i niezatwierdzonymi zmianami. Ta kopia staje się tylko do odczytu.",
+  "191adbb054026bc0": "Głos do czytania na głos",
+  "d9496b9763a7f3b3": "Przekroczono czas dodawania komputera.",
+  "dbf65348c52b51c2": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " maszyny mają mało pamięci"],
+        "many": [["count"], " maszyn ma mało pamięci"],
+        "one": [["count"], " maszyna ma mało pamięci"],
+        "other": [["count"], " maszyny mają mało pamięci"]
+      }
+    ]
+  ],
+  "60170ec8d73e9796": "Szybkość odtwarzania",
+  "f5367df81d216e89": "The request failed. Try again.",
+  "0dd9c50df357f591": ["Oznacz jako nieprzeczytane (", ["count"], ")"],
+  "3ef8f53ea80006dd": [["accounts"], ". Open ChatGPT with the account you connected."],
+  "b94750dcbef2bb4d": ["Odepnij (", ["count"], ")"],
+  "77072a4b6cb262b4": "terminal size",
+  "49c5e715b09877f2": ["Szybkość odtwarzania: ", ["speed"], "×"],
+  "0d53796ea75b937d": "Jedno środowisko",
+  "6b3182e820b112bf": ["Cofnij dokończenie (", ["count"], ")"],
+  "a1c25237e923958d": "wibracje",
+  "6824eba4ad58e35a": "Anuluj pobieranie modelu synchronizacji słów",
+  "f642a2c310cf519a": "Cleared.",
+  "c6cd87704b0dea55": ["brak znanych stawek · ", ["tokens"], " tokenów"],
+  "19706e06b349f9c3": "Wcześniejsze kroki nie są wyświetlane.",
+  "97196ff1a8153a06": "Załącz widoczne wyjście",
+  "9d4f6d521e23b390": "Nie udało się odrzucić komputera:",
+  "4f9b59764f710907": "This project is no longer on a connected environment.",
+  "90affb45e8855742": ["Otwórz na ", ["host"]],
+  "334e3eabe5154891": "To środowisko nie jest już zapisane na tym urządzeniu.",
+  "83eb023509d8d7e6": "Nie można bezpośrednio udostępniać filmów większych niż 50 MB. Zapisz je w Zdjęciach lub udostępnij tymczasowy link (odbiorcy muszą mieć dostęp do tego serwera).",
+  "cf478ef4da4e52df": "Approvals, questions and finished work, from every environment on your account",
+  "71c95a5976a3f601": ["answered ", ["time"]],
+  "98bc1a76b6820fb6": "On-device transcription is not available on this device. Choose a connected environment above to transcribe with a local server model or a cloud provider.",
+  "ef0b41af90e8f868": "Loading discussion",
+  "48ccf4190b671dc7": ["Reset o ", ["time"]],
+  "61ae015856b50086": "Couldn't load changes",
+  "386f23619f62ca3a": "Wybierz mniej wierszy, aby zmieścić się w limicie kontekstu.",
+  "f162c234def3ab67": "Tried in this order. Add a route by pairing this environment again with a link from another network.",
+  "88e63f144acff25e": "Zatrzymaj czytanie",
+  "3676d2dcea905d5c": "W środowisku",
+  "3b4425712658dc07": "Zezwól aplikacji Tempo na dodawanie zdjęć w Ustawieniach.",
+  "d5c00487eb087c4c": ["Wygeneruj tytuły ponownie (", ["count"], ")"],
+  "1524b16882194d73": [
+    "Notifications require ",
+    ["product"],
+    " so the relay can deliver them to this device."
+  ],
+  "b0178bf62f018fa3": "Tap again to update and restart. Running threads may be interrupted.",
+  "8b8b16ff9df2b054": "To połączenie może odczytywać uruchomienia, ale nie może na nie odpowiadać.",
+  "c6fddc4b4b84daae": "To połączenie nie może przesłać odpowiedzi.",
+  "d94081fe7365f85b": "Nie udało się dodać komputera:",
+  "a2a632e48a4cb54c": "This project is not loaded yet.",
+  "5963543c7c6a2c47": "Haptyka",
+  "a49ef781dc54ea85": "Kopiuj cel",
+  "60886391b6fa0380": "Klucz tego żądania się nie zgadza. Odrzuć je.",
+  "9c628cb3fde9da73": "Nie można bezpośrednio udostępniać filmów większych niż 50 MB. Zapisz je na urządzeniu lub udostępnij tymczasowy link (odbiorcy muszą mieć dostęp do tego serwera).",
+  "b4bd920198f2446f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Usunięto ", ["count"], " serwer MCP"],
+        "few": ["Usunięto ", ["count"], " serwery MCP"],
+        "many": ["Usunięto ", ["count"], " serwerów MCP"],
+        "other": ["Usunięto ", ["count"], " serwera MCP"]
+      }
+    ]
+  ],
+  "ee5ae0984a30bebf": "Przekroczono czas wczytywania żądań komputerów.",
+  "d08ab04f7b784240": "Cached environments",
+  "31534e5a9b2104e4": "Brak transkrypcji.",
+  "693ea2b78c273b2a": "Zainstalowano",
+  "8c5341faff9a2780": "Interwały muszą wynosić co najmniej 1 minutę. Zaktualizuj ten interwał przed zapisaniem.",
+  "d468c34ed4d4c170": ["asked ", ["time"]],
+  "afbadb4e8f9cf280": "Dokończ logowanie w OpenRouter, a potem wróć tutaj.",
+  "542ece2a99201145": "Najpierw zaznacz wiersz lub zakres diffu.",
+  "0470729a34dd357e": [
+    "Zajmuje ",
+    ["usage"],
+    ", gdy tej maszynie brakuje pamięci. Zatrzymanie go pomoże pozostałym."
+  ],
+  "41cad1acff9b5f6e": ["Search, or ", ["example"]],
+  "38a217dd7e45602f": "Niedostępne środowisko",
+  "184c28e16922152d": "To jest Tempo. Odpowiedź Twojego agenta jest gotowa do przeczytania na głos.",
+  "e9500a8df9584e76": "Bieżący folder",
+  "ed5a32eddd489a9d": "Oczekiwanie na połączenie komputera",
+  "8738fbeb3a1cf5db": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Zaznaczono ", ["count"]],
+        "few": ["Zaznaczono ", ["count"]],
+        "many": ["Zaznaczono ", ["count"]],
+        "other": ["Zaznaczono ", ["count"]]
+      }
+    ]
+  ],
+  "945aec5c9eb93728": "Wstrzymaj czytanie",
+  "a91876ba6f77c9da": "Nie udało się odrzucić komputera.",
+  "0e209a6a9b297a7d": "Preview limited to the first 1 MB of this file.",
+  "a5a2854d7f3271de": "Losuj",
+  "27c4ea0622dd8d08": "Nie połączono jeszcze żadnych środowisk.",
+  "c02995cbae1365a0": "Dictation on this device needs iOS 26 or later, a supported device, and a supported language. Choose a connected environment above to transcribe on a server or cloud provider.",
+  "0a118e17be80ac33": "wibrować",
+  "968670dbddfefcad": "Przygotowywanie mowy",
+  "a767e7723bf50c59": "density",
+  "172840d0f1bef435": "Zamknij ustawienia wątku",
+  "06159fe223ae0433": "Pomijaj bloki kodu",
+  "a1aa5adb2216d8b8": ["Zatwierdzenie od ", ["title"]],
+  "ec53e7669c2028c5": ["Pobieranie ", ["percent"], "%"],
+  "2972f2817ea47c52": "Łączenie…",
+  "e395a22746810e5d": "To logowanie przez OpenRouter wygasło. Zaloguj się ponownie.",
+  "d16419640330f989": "Wygeneruj tytuły ponownie",
+  "aade65d543117fe0": [
+    [
+      "term",
+      "select",
+      {
+        "cr": "Link change request (URL or #123)",
+        "mr": "Link merge request (URL or #123)",
+        "other": "Link pull request (URL or #123)"
+      }
+    ]
+  ],
+  "888e374f90f72c5c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Próbowano sprawdzić serwery MCP ", ["count"], " raz"],
+        "few": ["Próbowano sprawdzić serwery MCP ", ["count"], " razy"],
+        "many": ["Próbowano sprawdzić serwery MCP ", ["count"], " razy"],
+        "other": ["Próbowano sprawdzić serwery MCP ", ["count"], " razy"]
+      }
+    ]
+  ],
+  "0664e8245ff87941": ["Sends when ", ["environment"], " reconnects."],
+  "de336a36ed3702e1": "Dotyczy kompozytora, gdy podłączona jest klawiatura sprzętowa.",
+  "c86301c5839b837a": "Continue one thread",
+  "f44720e2f763e775": "Gość widzi wątek tak jak Ty, łącznie z wyjściem poleceń i rozumowaniem agenta. Każda wiadomość, którą wyśle, czeka na Ciebie.",
+  "f1106c0ee1ca54b6": "Gałąź zmieniła się od czasu napisania komentarza. Wybierz jej bieżący wiersz przed wysłaniem.",
+  "70637b2572ccdabd": "Ograniczone uprawnienia",
+  "ac0bb99e78eb6a77": "Save prefix",
+  "d7a188a723ac7d5a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " język"],
+        "few": [["count"], " języki"],
+        "many": [["count"], " języków"],
+        "other": [["count"], " języków"]
+      }
+    ]
+  ],
+  "6fd8b0f580e69288": "Shortcuts",
+  "bd07c6957afd1119": "Nie udało się wczytać pracy podagenta.",
+  "7f5cfe1a85fac4f2": "Połącz to środowisko, aby nim zarządzać.",
+  "8c543c73a3b7c3f5": "Usuń serwer MCP",
+  "fa2ebbaac659e780": "Sprawdzanie podpisu skonfigurowane na desktopie/webie.",
+  "362e364a5e90281f": "spacer",
+  "a4594ce1af1da600": "This folder has more entries than can be listed.",
+  "43f4881f5172b3f8": "Dotknij, aby zeskanować",
+  "e6b4b5bdcd6e1fdd": ["Opened ", ["time"], " ago"],
+  "83a3930d77ed6c30": "The task is being sent.",
+  "1c4e9b198e796a3b": "List",
+  "06b1ecea7b15828d": ["Czytać odpowiedzi na głos za pomocą ", ["name"], "?"],
+  "93cd1976850fed52": ["Relay odrzucił żądanie komputera (", ["reason"], ")."],
+  "54466884913fc9fd": "Przekroczono czas odrzucania komputera.",
+  "5a71c832489d5820": "Przyspiesz pamięć podręczną kompilacji",
+  "886e14ffa9ebceea": "Wyśle po ponownym połączeniu",
+  "f9ae912f12bead13": "JavaScript engine",
+  "08b6c2cfe79acd94": "Przenoszenie…",
+  "16686b85fec51704": "Głosy systemowe",
+  "1da0581ed9634ac7": "To połączenie nie może odpowiadać na zatwierdzenia.",
+  "28c84c847635a0eb": "Wyślij go jednej osobie. Działa raz i wygasa po 24 godzinach.",
+  "740d0e527a516259": [["count"], "w"],
+  "5ac735f4140f3a07": ["Could not send queued message. ", ["reason"]],
+  "635cf59a04929016": ["Updated ", ["time"], " ago"],
+  "5570b96b724cb342": "Work on this in a thread",
+  "c6ddd60e25c3224f": "commented",
+  "f86e7e678621647e": "Nie udało się dodać komputera",
+  "8bdac2b9db9ce1c8": [
+    ["environment"],
+    " nie ma klucza API ",
+    ["company"],
+    ". Poproś administratora tego środowiska o jego dodanie."
+  ],
+  "2e109cbe2e177777": "Krótkie pytanie o pasek boczny",
+  "5b10a3dbb23c1e15": "Use key",
+  "68e78f511158f38e": "Przytrzymaj element, aby przeciągnąć go do innej linii lub do sekcji Ukryte, aby go ukryć. Stuknij tytuł, Gałąź lub Środowisko, aby zmienić sposób wyświetlania. Status wątku, np. Pracuje lub Gotowe, pojawia się w miejscu czasu. Gdy czas jest ukryty, status zostaje na końcu górnej linii.",
+  "5f4e3704eb9ccb53": [
+    "This connection can view ",
+    ["environment"],
+    "'s settings but can't change them."
+  ],
+  "3b4b7b3a42fdd919": ["Odepnij ", ["title"]],
+  "84efc629c189806a": [["project"], ", potrzebuje Ciebie"],
+  "efe351f7ec99eea8": "Nie udało się odczytać tej odpowiedzi.",
+  "aef5df95b3f3c660": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Sprawdzono serwery MCP ", ["count"], " raz"],
+        "few": ["Sprawdzono serwery MCP ", ["count"], " razy"],
+        "many": ["Sprawdzono serwery MCP ", ["count"], " razy"],
+        "other": ["Sprawdzono serwery MCP ", ["count"], " razy"]
+      }
+    ]
+  ],
+  "3dd3065dbcc29dd1": "Open command palette",
+  "79439ef13d052933": "Kolejka wstrzymana",
+  "ee30bebc98b8ed97": "tab bar",
+  "ff0fdf3c51df20b5": "Pokaż uruchomionych agentów i oczekujące zatwierdzenia w stałym powiadomieniu",
+  "f54278ce75bb9ab5": "Jump to file",
+  "cd3f4759866a714c": ["Sign in to ", ["product"], " to receive notifications on this device."],
+  "aee6ee218f9a6d73": "Odznacza ten wątek.",
+  "31339673e5f0d894": "Pokaż więcej",
+  "d10ff70f121a7296": "haptyka",
+  "e9b9f9db57cc859f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Skonfigurowano ", ["count"], " serwer MCP"],
+        "few": ["Skonfigurowano ", ["count"], " serwery MCP"],
+        "many": ["Skonfigurowano ", ["count"], " serwerów MCP"],
+        "other": ["Skonfigurowano ", ["count"], " serwera MCP"]
+      }
+    ]
+  ],
+  "eafabd7f251f7a5b": [
+    "Nowe urządzenie zalogowało się do ",
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " środowisk"],
+        "many": [["count"], " środowisk"],
+        "one": [["count"], " środowiska"],
+        "other": [["count"], " środowiska"]
+      }
+    ]
+  ],
+  "97c5edf5963a188d": "Wyświetl serwery MCP",
+  "aeb972e11dbabcdc": "Pozostałe środowiska",
+  "1b2183fa95a0b204": [["provider"], " przez ", ["environment"]],
+  "92d9cb431bc349b7": "Ładowanie archiwum...",
+  "f505b62311ba6476": "Pozostałe środowiska",
+  "a979130bd6707a45": ["#", ["number"], " changes"],
+  "c68cec0232ee1b47": "Layout",
+  "419f24b0e03a8fc0": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Pokaż wszystkie ", ["count"], " głosy"],
+        "many": ["Pokaż wszystkie ", ["count"], " głosów"],
+        "one": ["Pokaż ", ["count"], " głos"],
+        "other": ["Pokaż wszystkie ", ["count"], " głosu"]
+      }
+    ]
+  ],
+  "15cf1e5f6faf65ee": "Żaden głos nie pasuje.",
+  "67b15904fced4288": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Usunąć ", ["count"], " wątek?"],
+        "few": ["Usunąć ", ["count"], " wątki?"],
+        "many": ["Usunąć ", ["count"], " wątków?"],
+        "other": ["Usunąć ", ["count"], " wątków?"]
+      }
+    ]
+  ],
+  "28877d57def7066d": "Refresh report",
+  "f7d8ba2f9ab16c15": "Copy report",
+  "fc5c2fb72e2a45ce": "Secret reference",
+  "a34a4a636f193311": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Nie udało się oznaczyć ", ["count"], " wątku jako nieprzeczytanego"],
+        "few": ["Nie udało się oznaczyć ", ["count"], " wątków jako nieprzeczytanych"],
+        "many": ["Nie udało się oznaczyć ", ["count"], " wątków jako nieprzeczytanych"],
+        "other": ["Nie udało się oznaczyć ", ["count"], " wątków jako nieprzeczytanych"]
+      }
+    ]
+  ],
+  "1f49d2286f0424fb": ["Tap again to clear ", ["environment"], "'s cache"],
+  "6bcab932555ed08c": "Raporty trafiają do zespołu Tempo. Raport, o który poprosisz, jest najpierw pokazywany Tobie w karcie, wraz ze zarysami ostatnich tur. Włącz tam Dołącz rozmowę, aby dodać wiadomości tur, których dotyczy raport.",
+  "8b883c038d6b98a6": "Nie udało się odrzucić komputera",
+  "eefdd9873a20f627": "Tap a line to move the draft",
+  "2bd26446508bc312": "To żądanie komputera już nie istnieje.",
+  "a41805151a6b0023": "Could not connect",
+  "715bb3406a22f84d": "Każde repozytorium zaczyna od własnej domyślnej gałęzi",
+  "64d07c90396d11ae": "Nie udało się dodać komputera.",
+  "892bb98d33e1ccf2": "Nie udało się oznaczyć wątku jako nieprzeczytanego.",
+  "5fa7273019fa7f27": "Clear crash log",
+  "6daa393b3e71011c": ["Unable to load the ", ["server"], " app"],
+  "822380c2ff0a8309": ["Usunąć klucz ", ["company"], "?"],
+  "aa07e5e83f9b1045": "Albo wpisz go",
+  "7a7ce201c35ad042": "Loading the thread's folder",
+  "6e1ce29c65b7790b": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " linked"]
+      }
+    ]
+  ],
+  "6fc38d4f0413a5d5": "Na ten adres czeka zbyt wiele komputerów.",
+  "fc558c93bfb05661": [["share"], " kosztu · ", ["tokens"], " tokenów"],
+  "a8d5b7e60b3d2e75": "Uwagi o tym punkcie",
+  "96596a9c1cf43dcc": "Nie udało się przeczytać na głos",
+  "77a5a402f217da4b": "Permissions",
+  "87b847f038d7fdd3": "Preview not available here",
+  "2240f79634b4ef97": ["Filter ", ["number"]],
+  "b7a969be583e9bde": "To połączenie nie może zarządzać kontami dostawców.",
+  "12f9d264060c664a": "In messages",
+  "543dbea675886ae9": "ukryj",
+  "589c51f650ba0b4d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Nie udało się przypiąć ", ["count"], " wątku"],
+        "few": ["Nie udało się przypiąć ", ["count"], " wątków"],
+        "many": ["Nie udało się przypiąć ", ["count"], " wątków"],
+        "other": ["Nie udało się przypiąć ", ["count"], " wątków"]
+      }
+    ]
+  ],
+  "a5f0bcfda41e0b8c": "Wznów czytanie",
+  "63a0b11525d6e945": "Tap someone to request a review. Tap a requested reviewer to remove the request. Changes are sent when you close this screen.",
+  "d284f7d1d22fd454": "This app's direct dependencies, bundled native libraries, and fonts. Select any package to read its license notice.",
+  "7c8d8879807f87f4": "Pokaż mniej",
+  "acc03b4574ee55a1": "Oczekujące",
+  "d374555bd90eaa78": "Starting clone…",
+  "f81a46ae2bdf1781": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show.",
+  "715e17fded39a77a": "No branches found",
+  "0d201fedf15c35be": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Nie udało się uśpić ", ["count"], " wątku"],
+        "few": ["Nie udało się uśpić ", ["count"], " wątków"],
+        "many": ["Nie udało się uśpić ", ["count"], " wątków"],
+        "other": ["Nie udało się uśpić ", ["count"], " wątków"]
+      }
+    ]
+  ],
+  "eb9a5eca00ab1289": "Skonfiguruj serwer MCP",
+  "4155b76a259950e4": ["Dokończ (", ["count"], ")"],
+  "48be2e3b88eaa9d1": "Zaznacz",
+  "2c48d0c6ee3cc9ec": "teraz",
+  "7e5ae6b7615b70f6": "Przypięte środowiska są pierwsze w selektorach środowisk.",
+  "20fb17df3ae85930": "Tap + to add one.",
+  "0c3d9c3a59106e4d": [
+    "Base: ",
+    ["base"],
+    ". Open a layer to review it or merge the stack through that layer."
+  ],
+  "2aba4111ef8b63ea": [["choice"], " needs a reason."],
+  "3c5d787d0d7f483a": "Jump to thread",
+  "c15ce71d3ff93003": "Nie udało się zapisać klucza API.",
+  "08908de40cc47c2d": "Loading labels",
+  "2cdf65433e635c76": "W tym wątku nie ma jeszcze niczego.",
+  "ab5d0a2a8d3ae7e1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " more line"],
+        "other": [["count"], " more lines"]
+      }
+    ]
+  ],
+  "85d5e261e96d9d94": "Bieżący wątek",
+  "b3e9819921187846": "Nie udało się otworzyć aparatu.",
+  "864ca44018ff0359": "Wyczyść historię wyszukiwania",
+  "790f22fda326432d": "Link działa raz i wygasa po 24 godzinach.",
+  "0feee62454e0bc13": [["labels"], " could not refresh limits. Showing the last known values."],
+  "421f8e0c86477b36": "Showing the first matches. Refine the search to narrow them.",
+  "4b827ffba959c157": "Skanowanie transkrypcji dostawców…",
+  "9f8348a59b2613e2": "Konfiguracja w tle",
+  "8deda35b623b297e": "Tylko do odczytu. Te subagenty nie mogą odbierać wiadomości.",
+  "a74eb96e6aa6c0f0": "Nad czym mamy pracować?",
+  "d55514f06c3526dd": "Zmień nazwy sekcji ustawień",
+  "fa236885773d64dd": "Some file contents are unavailable. Open the pull request on its provider to see the full changes.",
+  "56ef974c72b05473": "Zrób zdjęcie",
+  "206e7ded56e57bd0": "Zapisano w Zdjęciach",
+  "2a9c310dfe03acff": "Udostępnione użycie ChatGPT",
+  "92d17671e6a4dff8": "Odtwórz podgląd",
+  "3148c58704cd8838": "Tap any item to move it between lines, reorder it, or change its style.",
+  "80573729671bc914": "Anuluj zaznaczenie",
+  "79c64e09a4ca4087": "No licenses match that search.",
+  "26b95e1b582381ed": "Zatwierdź dostęp w przeglądarce. Następnie otworzy się strona, która może się nie wczytać: skopiuj adres tej strony i wklej go tutaj.",
+  "04312581589c000a": "Brak zmienionych plików do commitowania.",
+  "09c44e6aaef78c23": "The pull request could not be checked out.",
+  "0c4dbea074aef39c": "Wątek powiązany",
+  "703685bb1916cc7e": "Weryfikowanie…",
+  "02d00026151dc9b2": "Zaktualizuj tego dostawcę na maszynie środowiska.",
+  "4072a86c49ce7fbd": "Snooze for how many hours?",
+  "3a00471c7a24c9ca": "Domyślny",
+  "0bd010593ad7eac7": "Wybierz model",
+  "59d42c3ba8e138fb": "Diff",
+  "3f48a92617b7e6ce": "Przypięte",
+  "d5fc26bc0e251a53": "Nic nie działa w tle.",
+  "b41f90384de12038": ["Chmura przez ", ["environment"]],
+  "b1da843da12c2933": ["Last run failed: ", ["error"]],
+  "f20742a5962c17a2": "Grouped as Settings → General says.",
+  "13ab80ef96f9c2ad": [["statusLabel"], " · Działa samodzielnie"],
+  "10205cfa484b5416": "Sprawdź, dlaczego pasek boczny skacze przy zmianie rozmiaru okna w widoku podzielonym",
+  "ba2f91d150210d07": "Odtwarzanie w tle",
+  "8b28515eed532490": "Archived",
+  "51963f5d0bd9ccdf": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Wyświetlono serwery MCP",
+        "declined": "Odrzucono wyświetlanie serwerów MCP",
+        "failed": "Nie udało się wyświetlić serwerów MCP",
+        "inProgress": "Wyświetlanie serwerów MCP",
+        "other": "Wyświetlanie serwerów MCP",
+        "stopped": "Zatrzymano wyświetlanie serwerów MCP"
+      }
+    ]
+  ],
+  "b43af2c4f52aa102": "Zapisz zadanie, aby otrzymać jego adres URL webhooka.",
+  "61e1c641d5d79afa": "Fresh session in one thread",
+  "e8390228d598643b": "Czytaj na głos",
+  "0ed2ab439be022b6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Nie udało się odpiąć ", ["count"], " wątku"],
+        "few": ["Nie udało się odpiąć ", ["count"], " wątków"],
+        "many": ["Nie udało się odpiąć ", ["count"], " wątków"],
+        "other": ["Nie udało się odpiąć ", ["count"], " wątków"]
+      }
+    ]
+  ],
+  "a64fc1719e73c34e": "Czytaj od tego miejsca",
+  "5ec2998fb2e355f4": "Loading models…",
+  "ba911d207550f59d": "test files hidden",
+  "784b49560c5d717d": "Brak projektów",
+  "635dac88b4f0e978": ["Anuluj pobieranie ", ["name"]],
+  "d36051f565e7adbe": "Nie udało się pobrać modelu. Sprawdź połączenie środowiska i wolne miejsce na dysku.",
+  "eda11f4487977750": "Connect an environment with projects to manage them.",
+  "bf71c45f4bc0373f": [["title"], " · Settled"],
+  "5052096fe0241a14": "Zostaw puste, aby wygenerować treść automatycznie.",
+  "a5f1381358ff85c4": "Mało pamięci",
+  "837cdfe6ad84966f": "Sprawdź ten adres",
+  "b1b6544a2908aef6": "Zgłoszenia",
+  "62f9788402a6a6eb": "Voice input uses the first connected microphone in this list. Tap a row to reorder it. A wired or Bluetooth microphone is added by name when detected or used; swipe left on a named microphone to forget it.",
+  "60558c23fb38674e": [
+    ["environment"],
+    " nie ma klucza API ",
+    ["company"],
+    ". Dodaj go w sekcji Klucz API mowy."
+  ],
+  "912fdb97fe4427d7": "Anuluj generowanie mowy",
+  "855ef30e6e502c56": "Dodaj udostępnioną zawartość",
+  "261386581f512a13": "Dostawca mowy",
+  "ef49c6f22f633457": "Przypięte",
+  "3b93e2367d454a12": "Kod z OpenRouter",
+  "d7607321ec3bd1a8": "Zapisz",
+  "45ec6d84fb794278": "Paste or share the report into a GitHub issue. It contains the app version, the JavaScript error message, and the component stack. Error messages can quote values from the app, so read it over before sharing.",
+  "370aa14a5261f671": "The PR worktree has local changes and could not update to the PR head. Resolve them before trying again.",
+  "057fab7da6954f84": ["The ", ["server"], " app is open full screen"],
+  "52d8225fa570dd7e": "Same height",
+  "f3df412f1662e110": ["Pobrano ", ["percent"], "%"],
+  "847b42ce4976b73a": "No hidden items",
+  "9a4c4e1a10272353": [
+    "Zgłoszone: ",
+    ["platform"],
+    " ",
+    ["arch"],
+    ", ",
+    ["product"],
+    " ",
+    ["version"]
+  ],
+  "34cdfb23f52ff218": "Choose a project first.",
+  "3c6e3d936701c4ca": [["model"], " (in use)"],
+  "93efe2d31392f93f": "Wstrzymano",
+  "8006e6f0f5eca085": ["Otwórz zgłoszenie ", ["key"]],
+  "01f591cca48d38b4": "Przenieś edytor na nowe API",
+  "e49f3905197ce71b": "Couldn't load output.",
+  "aef142f9fb3c59c7": [["position"], " of ", ["total"], " · saved"],
+  "03d9a1d805e28e75": "No transcription model matches.",
+  "ccc1e5c173b087a2": "Nieciekawy panel boczny (grupowanie po projekcie)",
+  "28fac855eaafbc19": ["Obudź (", ["count"], ")"],
+  "767a48d6d8f93ee5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Nie udało się obudzić ", ["count"], " wątku"],
+        "few": ["Nie udało się obudzić ", ["count"], " wątków"],
+        "many": ["Nie udało się obudzić ", ["count"], " wątków"],
+        "other": ["Nie udało się obudzić ", ["count"], " wątków"]
+      }
+    ]
+  ],
+  "f574e91662aef3a8": "Odrzuć",
+  "023ea5007bca3f66": "Przed zapisaniem poczekaj na zakończenie zmian w wersji roboczej.",
+  "c1dbf43fec2363f8": "Records every frame that misses the display's refresh, with the list rows built during it. Keeps the screen at 120 Hz while on, so turn it off when done.",
+  "a42873ec14e92426": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " question"],
+        "other": [["count"], " questions"]
+      }
+    ]
+  ],
+  "51a4f2af5676c203": ["Sign in with ", ["method"]],
+  "2a2fa55f8a6965af": "Cel",
+  "334d39ccc4da3883": "Enter values securely",
+  "d94129ffe0e9924e": [["title"], " (niezaznaczony)"],
+  "366e81c3514df129": ["by you, ", ["time"]],
+  "b62ac288a6997417": "Klucz tego żądania się nie zgadza. Odrzuć je.",
+  "09c559484f1464e3": ["Uśpij (", ["count"], ")"],
+  "b7b0662e634f2b0f": "Fold working and monitoring threads into a Working section. They return to the top of the list when they need you. While this is on, active threads are ordered by time and cannot be moved.",
+  "3c7e71927fd34fac": "Dokładnie śledzi każde wypowiadane słowo i zaczyna czytać od wybranego słowa. Bez niego podświetlenie jest szacowane. Model jest przeznaczony wyłącznie do użytku niekomercyjnego.",
+  "b069ded57ef01684": "Przejrzyj teksty wprowadzenia",
+  "1f2a1a01291a134d": ["Closed ", ["time"], " ago"],
+  "04c01f2b2fd9f85e": "Wysłać ten raport do zespołu Tempo?",
+  "11cb5459b77fda28": "code size",
+  "f7fb3d2fbe739eec": "Zakończ",
+  "d406c2f949c04a70": "Przegląd",
+  "10264c12d025db14": "Ta aplikacja nie może potwierdzić, że to jedna z Twoich maszyn. Kod parowania, który wkleisz, zostanie tam wysłany.",
+  "f6cbbfc7066dc435": [
+    "The ",
+    ["server"],
+    " app needs a newer ",
+    ["product"],
+    " server on this environment. Update the server to use it."
+  ],
+  "4d4125862abfa642": "started a discussion",
+  "aa39617918698ec0": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " powiązane zgłoszenia"],
+        "many": [["count"], " powiązanych zgłoszeń"],
+        "one": [["count"], " powiązane zgłoszenie"],
+        "other": [["count"], " powiązanych zgłoszeń"]
+      }
+    ]
+  ],
+  "4c0c891c91aca1dd": "Nie udało się oznaczyć wątku jako nieprzeczytanego",
+  "cae1855877242c2a": "Replacing…",
+  "641b628eee739c41": "Wymagane zatwierdzenie",
+  "a50f9d3f970dd4f7": "Tej aplikacji nie można wyświetlić.",
+  "efe494823426a7f9": "Zaloguj się ponownie",
+  "6d49600afc9dede2": "Brak wiadomości czekających w tej kolejce.",
+  "32f50e2de26da758": "Wersja",
+  "ecdbc68ab1aca281": "Przewodniki przeglądu są wyłączone dla tego serwera.",
+  "b4ce3aedbbaf7da7": "Model",
+  "97b1c933652c3404": "The connection dropped before the tasks loaded.",
+  "b647f53a6b1b9128": "Icon",
+  "99f461386ef60b26": "Preparing report…",
+  "a30f97d7f85ecb99": "Selected",
+  "7ea4418c69b344ce": "Opcje",
+  "3edaf4f782a485b3": "Tylko ktoś, kto może uruchamiać agentów na tej maszynie, może go wysłać lub odrzucić.",
+  "31a3f2ccea99683f": "Zażądano",
+  "ce72ce4c1861d847": "Frame hitches",
+  "20651692094c6a10": "Next machine",
+  "c68e969fff89a16e": "To żądanie komputera zostało już obsłużone.",
+  "d386d27d93fd803a": ["Przypnij ", ["environment"]],
+  "e5cf80b4fcaa9739": "To repozytorium ma więcej etykiet, niż jest tu wymienionych. Zastosuj resztę u dostawcy.",
+  "1c0a01f61338cfd9": "Ten komputer nie ma powiązanych komputerów. Powiąż jeden w Ustawieniach w aplikacji na komputer lub w przeglądarce.",
+  "63be85f17b77b3ff": "Copy Image URLs",
+  "7ed2027465e3ed51": "issues tab",
+  "660d4592c4e9501d": "Dostawca nie ma zapisu, które subagenty uruchomiło to wywołanie.",
+  "b81bb062c27f461b": "haptyka podczas strumieniowania",
+  "e1587a62c8024948": "Widok",
+  "1cd4c16e8e43c2d2": "Brak zgłoszonych kontroli.",
+  "f80b4b6d124f8863": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Próbowano skonfigurować ", ["count"], " serwer MCP"],
+        "few": ["Próbowano skonfigurować ", ["count"], " serwery MCP"],
+        "many": ["Próbowano skonfigurować ", ["count"], " serwerów MCP"],
+        "other": ["Próbowano skonfigurować ", ["count"], " serwera MCP"]
+      }
+    ]
+  ],
+  "5ad5aa4104cfe16f": "Wiele środowisk",
+  "3bb51add3e84fb82": "Enter API key",
+  "92ec6fee3f2afee1": "Zaloguj się do Tempo Connect, zanim dodasz lub odrzucisz komputer.",
+  "638aecaf76618853": "Snooze for how many minutes?",
+  "f72966d8126a0630": "Branch changed · Reload to comment",
+  "b9a1b086b2f18ed6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Próbowano usunąć ", ["count"], " serwer MCP"],
+        "few": ["Próbowano usunąć ", ["count"], " serwery MCP"],
+        "many": ["Próbowano usunąć ", ["count"], " serwerów MCP"],
+        "other": ["Próbowano usunąć ", ["count"], " serwera MCP"]
+      }
+    ]
+  ],
+  "4c2148a633c800a8": [
+    "This app has no address for ",
+    ["label"],
+    " that another machine can reach. Enter its https or Tailscale address."
+  ],
+  "4564e9e5b4079c9a": "Brak aktywności w tym oknie.",
+  "686852c3d9caee81": "Czas używa strefy czasowej środowiska, która może różnić się od strefy Twojego telefonu.",
+  "17cd422cc04c96ad": [["name"], " ma mało pamięci"],
+  "544ce45e6b104f54": "No environments are cached.",
+  "f47d10ffa0b3695e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Nie udało się dokończyć ", ["count"], " wątku"],
+        "few": ["Nie udało się dokończyć ", ["count"], " wątków"],
+        "many": ["Nie udało się dokończyć ", ["count"], " wątków"],
+        "other": ["Nie udało się dokończyć ", ["count"], " wątków"]
+      }
+    ]
+  ],
+  "ebaeeffa8f5c215f": "Use this model",
+  "09b131a81b2a523b": "Nie udało się rozpocząć logowania przez OpenRouter. Spróbuj ponownie.",
+  "2e9a0d339c3466d9": "The bottom bar shows the first three enabled sections alongside Settings. Remaining sections appear at the top of Settings. Hidden sections appear only here. Settings always stays last. Saved on this device.",
+  "dfcdf2554f728dcb": "Co spróbować",
+  "c4bad2a58ef44075": "Git",
+  "7edc09b5a4d33940": "Dodaj go tylko wtedy, gdy komputer pokazuje ten kod.",
+  "68a4c492229c25be": "Wrap to two lines",
+  "0a0fade1731c8f3d": "No text changes",
+  "7b45dbcf50a8207a": "tool calls",
+  "dd49d96a064a7fc3": "Cytuj w odpowiedzi",
+  "95392c8b9041ca83": "Domyślny głos",
+  "c4ee23c8024d9ba1": "font",
+  "2de85d59e0eebe92": ["Restores ", ["percent"], "% of the pool"],
+  "2ea232f9a98b7594": "Przełącz inspektor",
+  "21ee7467133d7804": "Entered. Save to keep it",
+  "c44bc64b55144f60": "Zostaw puste, aby nadal używać klucza zapisanego już dla dyktowania.",
+  "389e6062b31e2e28": "grupowanie po projekcie",
+  "a7c7e020c4e22e3b": "Konfigurowanie",
+  "b971c34c2a6001c1": "Szybkość",
+  "16527af12fd41976": "bottom tabs",
+  "af6e57d78920b33c": "Chat messages, headings, and prose scale with this size and typeface.",
+  "758c8f730c4e347f": "Zarchiwizowane wątki nie mogą otrzymywać wiadomości. Przywróć wątek z archiwum, aby to wysłać.",
+  "811c1bfb99017709": "Tap again to clear every environment's cache",
+  "5fb8231d1d42c797": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Nie udało się usunąć ", ["count"], " wątku"],
+        "few": ["Nie udało się usunąć ", ["count"], " wątków"],
+        "many": ["Nie udało się usunąć ", ["count"], " wątków"],
+        "other": ["Nie udało się usunąć ", ["count"], " wątków"]
+      }
+    ]
+  ],
+  "f44329dc97a47c84": "brak",
+  "5b811fe10c8da6b8": "Not available yet",
+  "4e85a11ace639888": "Detect connected microphones",
+  "0f1e41a02b11074e": "Usuń współdzielony klucz API",
+  "ae12614ead202764": ["Żądanie ", ["time"]],
+  "44efb3045fac788d": "Cancel download",
+  "00c7d74fcc606d43": "Proces dostawcy dla tego żądania nie jest już dostępny. Przerwij lub uruchom ponownie, aby kontynuować.",
+  "458017c498c3949b": "Zapisz komentarz",
+  "59e2cb8caa77614c": [
+    "Liczone raz w środowiskach współdzielących katalog transkrypcji: ",
+    ["sources"]
+  ],
+  "0aa9a814847ee5cd": "Inactive days",
+  "91eb878d25ed1496": "Choosing files for a page is not available in this app yet.",
+  "e154e0a9b4ab10a2": "Nie udało się wczytać wszystkich archiwów",
+  "64bc23ced3f6e6dc": ["Change account: ", ["method"]],
+  "5b31351313f09d8a": ["Even pace: ", ["evenPace"], "% left by now"],
+  "647d0f1fcd176e83": "Loading files…",
+  "ef8901e73886377b": ["The ", ["server"], " app was closed"],
+  "ee5965c6551e270b": "Przejdź do bieżącego miejsca",
+  "e881e0167d419c25": [["title"], " (zaznaczony)"],
+  "26f1c8878ff5e122": "Dodawanie…",
+  "b8cf226928423636": "To wszystko, co opuszcza Twoją maszynę. Nic nie zostanie wysłane, dopóki nie dotkniesz Wyślij.",
+  "d7035804eab40896": "Żadna aktywność nie pasuje do tych filtrów.",
+  "ff043b6f11a3c75e": "Ten plik jest za duży, aby wyświetlić podgląd.",
+  "56d3f4a265db57b9": "Odświeżanie…",
+  "14f5d6a341385b4b": [["project"], ", gotowe"],
+  "b5db608b982cf547": "Haptyka podczas strumieniowania",
+  "5da8957fc626070a": ["vendored in ", ["module"]],
+  "8d3d8e56b406b05c": "Looking up…",
+  "7f77eca3a806c5db": "Powiązane wątki",
+  "68b22e747355ffc4": ["Klonowanie ", ["name"]],
+  "46d17a7af9b7dd41": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Ten ", ["count"], " wątek zostanie trwale usunięty wraz z historią terminala."],
+        "few": ["Te ", ["count"], " wątki zostaną trwale usunięte wraz z historią terminala."],
+        "many": [
+          "Tych ",
+          ["count"],
+          " wątków zostanie trwale usuniętych wraz z historią terminala."
+        ],
+        "other": [
+          "Tych ",
+          ["count"],
+          " wątków zostanie trwale usuniętych wraz z historią terminala."
+        ]
+      }
+    ]
+  ],
+  "8a4854e7c82b6069": "Pokazuje cel i zużycie",
+  "92d59673ade785d3": "use last project",
+  "6e3e39ec5d8319cb": "approved",
+  "8ad88d03b55218b9": "No model is available on this environment.",
+  "ff8f9123d05a95f9": "Still reading the project's branches.",
+  "83415d81aad5dbb9": "Tworzenie…",
+  "d026e4c5624bd14c": ["Przypnij ", ["title"]],
+  "f47a9a3eee9807b5": "Gałąź się zmieniła. Wróć do bieżącego diffu i zaznacz wiersz ponownie.",
+  "95be9183d2878d55": "Zatrzymaj podgląd",
+  "d9eefb80ec6ca9b2": "This license notice is unavailable.",
+  "192c9355c404e1c1": "Skonfiguruj dostawcę z logowaniem w aplikacji w Ustawieniach webowych lub desktopowych.",
+  "cbe632ee7db74b5b": "Więcej aktywności jest dostępnych u dostawcy.",
+  "172bd168010e1783": "Żaden model mowy nie pasuje.",
+  "674a06a6b0479a5a": "Przełącz pasek boczny",
+  "9880288bddc83b5a": ["Zarchiwizuj (", ["count"], ")"],
+  "e26f668651d90a25": "Nie udało się wczytać modeli mowy. Sprawdź połączenie ze środowiskiem i konfigurację serwera mowy.",
+  "346bfa9458cdec0d": [["tokens"], " zapisów cache"],
+  "47acf44f8ce2e014": "Brak dostępnych zmian tekstu.",
+  "20bcb51b72f81d18": "Wczytaj mimo to",
+  "531e92cd18322177": "Wyrejestrowywanie…",
+  "b6f2c11f3498c3cd": "Wybierz uruchomienie przepływu pracy z paska bocznego, aby je sprawdzić.",
+  "21a55baa48b25330": "Stacja robocza",
+  "2175b734b4bd7172": "Report",
+  "3b7e9f240a52a34f": "This server does not support image uploads.",
+  "f40361cc4c7c3dbf": "Allow and show the sign-in link",
+  "b2411fafaa51b406": ["The ", ["server"], " app left its page and was stopped"],
+  "394673f8222519ae": "lub wklej klucz API",
+  "4fa0e35cea153c02": "Project source",
+  "f3867dc4375508d8": "Czaty boczne",
+  "23bf53d6d6f69a61": "Dodaj filtr",
+  "19e2a9ff13a49122": "Głos",
+  "01a419e11bbdf6df": "Dodaj komputer",
+  "52ac6b901825e792": [["title"], " · Archived"],
+  "19457e00ddb1a4bb": "requested changes",
+  "a7a73f7a39f6790a": "One line",
+  "70fa821e7d835c51": "Kredyty resetu",
+  "988b9a7158aeaf53": "No threads in this environment",
+  "6694fc0d5c150db5": "Append instructions to the naming prompt.",
+  "a8d25089494f7884": "Clone a repository, open a folder, or start a new one",
+  "cf2eb95127c7b368": ["Przypnij (", ["count"], ")"],
+  "c1ccdaaaf710475b": "Żądania z tym samym kluczem uruchamiają się tylko raz w ciągu 7 dni.",
+  "2ae162803828606a": "Status",
+  "5ae70b7170d030dc": [
+    "Create a link on ",
+    ["targetName"],
+    ": Settings → Sharing & access → Authorized clients → Create link, then paste its code here."
+  ],
+  "2f09590a7f4f03e3": ["by ", ["who"], ", ", ["time"]],
+  "80cd3498537b75c5": "Command palette",
+  "e302302d2510a1fc": "Oczekiwanie na połączenie komputera",
+  "5494c0c76b288c83": ["Move to ", ["line"]],
+  "42ab8bd084473b95": "Połączenia na tym urządzeniu są zarządzane w Ustawieniach.",
+  "4b2bd36b3e5f58d9": "Clear all cached data",
+  "1651b2b4470b3502": "Czytanie na głos",
+  "d3fb0919525e849b": "This file contains binary data and cannot be shown as text.",
+  "eef2e73fa6620cea": "pinned by the markdown fork",
+  "3ac1369d8b4af862": "This environment has no models to list.",
+  "4fd2650e76e97386": "Transkrybowanie",
+  "350edad33c86b52c": "Agenci w tym środowisku mogą wtedy uruchamiać wątki tam, wysyłać do nich wiadomości i czekać na wynik. Ta aplikacja pojawi się w sekcji Autoryzowani klienci w Udostępnianiu i dostępie tej maszyny, gdzie można odwołać ten dostęp.",
+  "3fe4e2693d596ef8": "Utwórz połączenie na maszynie: Ustawienia → Udostępnianie i dostęp → Autoryzowani klienci → Utwórz połączenie, a następnie wklej tutaj jego kod.",
+  "02cf4a61e9322e9f": "Couldn't merge back",
+  "d5861e2af2c86209": "Ten dostawca przyjmuje identyfikator recenzenta, ale nie może wyświetlić listy kandydatów.",
+  "0e7fe1e4a54ed827": "Loading reviewers",
+  "49e19ccac406b144": "komputer",
+  "6914a3bab90407f8": "Usuń model synchronizacji słów",
+  "fa06965dfd9ea0d0": "Zaloguj się przez OpenRouter",
+  "0a75e07822f0a9dc": "Nie udało się zmienić modelu. Spróbuj ponownie.",
+  "49e373cc96067a82": "Loading linked threads…",
+  "ef6e33947cebd566": "Tylko osoba, która może uruchamiać agentów na tym komputerze, może go przenieść lub odmówić.",
+  "cb6c176a5f29dbc6": "Could not load scheduled tasks.",
+  "5ad6230195833b32": ["Odepnij ", ["environment"]],
+  "63fb55da2b0d1aa9": "Edytowanie wiadomości w kolejce",
+  "4ccecb030c5ec9d5": [
+    ["selected"],
+    " of ",
+    ["total"],
+    " selected · +",
+    ["insertions"],
+    " −",
+    ["deletions"]
+  ],
+  "55393098bd856131": ["Następne ponowne połączenie o ", ["time"]],
+  "ec7b0cdfbad3781b": "Ostatnie wyszukiwania",
+  "fc5b2a4b55f5fcc0": ["Usuń (", ["count"], ")"],
+  "2c4482a559531ded": "Nie udało się usunąć klucza API.",
+  "3a974b8cdd5bd597": "Auto-settle defaults differ",
+  "a7d31a790bc73175": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Nie udało się wygenerować ponownie ", ["count"], " tytułu"],
+        "few": ["Nie udało się wygenerować ponownie ", ["count"], " tytułów"],
+        "many": ["Nie udało się wygenerować ponownie ", ["count"], " tytułów"],
+        "other": ["Nie udało się wygenerować ponownie ", ["count"], " tytułów"]
+      }
+    ]
+  ],
+  "5ab61492f25b40ff": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Usunięto serwer MCP",
+        "declined": "Odrzucono usuwanie serwera MCP",
+        "failed": "Nie udało się usunąć serwera MCP",
+        "inProgress": "Usuwanie serwera MCP",
+        "other": "Usuwanie serwera MCP",
+        "stopped": "Zatrzymano usuwanie serwera MCP"
+      }
+    ]
+  ],
+  "6ed5a11175fd54c4": ["Stop ", ["position"]],
+  "2f23198e53411826": [
+    "Wszyscy, którzy używają ",
+    ["company"],
+    " do dyktowania lub czytania na głos w ",
+    ["environment"],
+    ", stracą dostęp."
+  ],
+  "305873990baf4738": "Grupuj wątki panelu bocznego w foldery projektów. Przypięte wątki zostają na górze, a Uśpione i Dokończone pod folderami.",
+  "5b69862947bbd20a": [
+    "This environment is already linked to ",
+    ["targetName"],
+    ". The agent can use that link as it is; change its access in Settings → Environments."
+  ],
+  "2c11d08fee52b9e3": "Could not read the sign-in state.",
+  "cb3de01825167957": "Could not clear the cache.",
+  "728880184d08afe6": [["speed"], "×"],
+  "139f2f9796aca470": [
+    "Some settings are managed by ",
+    ["organizations"],
+    " and cannot be changed here."
+  ],
+  "fb17f286078b53e1": "Brak pasujących projektów",
+  "665b0fefb5dad10b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Uśpiono ", ["count"], " wątek"],
+        "few": ["Uśpiono ", ["count"], " wątki"],
+        "many": ["Uśpiono ", ["count"], " wątków"],
+        "other": ["Uśpiono ", ["count"], " wątków"]
+      }
+    ]
+  ],
+  "e708e26a76b0d6d4": "Przeciągnij, aby zmienić kolejność, przypiąć lub dokończyć. Zmiany zapisują się po upuszczeniu.",
+  "68d280547b03eb64": "Reactions",
+  "5d4b16777d8d0444": "Anulowanie…",
+  "9bc8966d1eed635d": "pull request",
+  "ffc390b5a7237de4": "Tylko sesja zarządzająca dostępem tutaj może na to odpowiedzieć.",
+  "6aadf8f63ee2f29a": "Share crash report",
+  "fc4c03fcf791c13d": [
+    "This device caches each environment's thread list, opened threads and server config under ",
+    ["path"],
+    " so threads paint before they load. Clearing it keeps your environments, sign-ins and settings; the cache refills as you use the app. iOS may also clear it when storage runs low."
+  ],
+  "eb98e651a49c646d": "bundled native library",
+  "abc04b5094bd38d5": "Pokaż uruchomionych agentów i oczekujące zatwierdzenia na ekranie blokady i Dynamic Island",
+  "a468edf0dfec5d4a": "Uruchamia się tylko, gdy każdy filtr pasuje. Inne żądania są zapisywane jako odfiltrowane. Oddzielaj wartości “jest jednym z” przecinkami; wartość nie może zawierać przecinka.",
+  "1c6dd8b2bd4bc368": "keep awake",
+  "3e329da54aafd2e2": "dostosuj",
+  "e4ae57e5f7524e2b": "Wybierz linki widoczne w nawigacji. Ustawienia są zawsze widoczne. Zapisano na tym urządzeniu.",
+  "b98c377bedb0388e": "Scalanie uruchamia najnowszy ładunek, gdy zamyka się okno od pierwszej dostawy. Puste klucze uruchamiają się normalnie.",
+  "af67486ef9577b7b": "To zadanie wcześniej uruchamiało się częściej niż raz na minutę. Zapisanie wymaga interwału co najmniej 1 minuty.",
+  "bb9c3e90a29d5145": "This device caches each environment's thread list, opened threads and server config in the app cache directory so threads paint before they load. Clearing it keeps your environments, sign-ins and settings; the cache refills as you use the app. Android may also clear it when storage runs low.",
+  "7d57a302bcf7ca5d": "Switching…",
+  "ee0820e62d23424b": "Sends when its environment reconnects.",
+  "04455cce34bd64d6": "Zapisane komentarze są prywatne, dopóki nie wyślesz przeglądu.",
+  "4852645639b5285a": "Save instructions",
+  "951f03c1893551ea": "dostawca",
+  "8ed56457c94b3078": "Działa w wybranym środowisku, więc odpowiedzi są czytane bez opuszczania go.",
+  "4fe2e7eaec4b8f59": "Wczytywanie zadań…",
+  "529a904149d3529b": [
+    "When the app connects to a computer through ",
+    ["product"],
+    ", it records how long each step took, any error type, an ID for this app session, and the app version. Traces never include your threads, prompts, or code."
+  ],
+  "e0ab8426cc7201cd": "connection traces",
+  "3f4b0e3156bf9719": "W tej wiadomości nie ma tekstu do zacytowania.",
+  "73e8b461a9d43596": "Rozwiń",
+  "1aa522c85e766100": "Klucz API do czytania na głos",
+  "10f33cd033e597a3": [["environment"], " has no projects yet."],
+  "7437bb452487e077": [["branch"], " · from origin"],
+  "8970e5abf453eb43": "The desktop app on this machine closes and relaunches to update.",
+  "f4371ee0a9c00c07": "To konto nie zgłasza już limitów w wybranych środowiskach.",
+  "b743103d5dc5c071": "Couldn't refresh",
+  "bc1744e3ef64b892": "Ten komentarz sprawia, że wiadomość jest za długa, by ją wysłać. Skróć go, aby zapisać i zamknąć.",
+  "dad6d03305812b15": "This connection cannot switch branches.",
+  "76a5f9b1743dffc2": "Record frame hitches",
+  "c2998382ff71411f": "Historia rozmowy zostanie w wątku. Pliki pozostaną w bieżącym folderze.",
+  "d8869422c5aa73ba": "nieciekawy panel boczny",
+  "14860e8cd952d1ca": "Move left",
+  "a5c5e9a93731c110": "Remove spacer",
+  "9d9449dceadb1b2c": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Pokaż ", ["count"], " więcej"],
+        "many": ["Pokaż ", ["count"], " więcej"],
+        "one": ["Pokaż ", ["count"], " więcej"],
+        "other": ["Pokaż ", ["count"], " więcej"]
+      }
+    ]
+  ],
+  "538d8a4caf440163": "Wybierz połączone środowisko.",
+  "293d38ac52586556": "Nie udało się połączyć z OpenRouter. Spróbuj ponownie.",
+  "264a434905bff2fe": [
+    ["device"],
+    " połączyło się przez ",
+    ["product"],
+    ". Jeśli to nie ty, usuń je w Ustawienia → Dostęp w Tempo na każdym komputerze."
+  ],
+  "10a01cf52ce48738": "Snooze for",
+  "56aab9a5adf8bd92": "Nie udało się wczytać żądań komputerów:",
+  "771498d98b72af60": "Ten wątek będzie kontynuowany w pustym folderze. Historia rozmowy zostanie tutaj.",
+  "f10fcce752292110": "Reading crash log…",
+  "c7b50f76847131da": "hide tab",
+  "428b15e099f9b590": "Choose a project to start a new thread.",
+  "265adff271fa10c4": "Connect an environment in Settings to start a thread.",
+  "d9de4536f5f3e2f0": "foldery projektów",
+  "8766d8fd086c8040": "Szczegóły zgłoszenia",
+  "f4cb675704a7484e": "Reload the changes before adding line comments.",
+  "df46d80683a60ebe": ["Enter code ", ["code"], " on the sign-in page."],
+  "8e6c40ede6a0d64d": [
+    ["product"],
+    " for Android, built on NitroUI. It shares ",
+    ["package"],
+    " with the other clients."
+  ],
+  "428d92940f992eef": "API key entered · Tap to edit",
+  "1ce483a90af73eba": "Loading activity…",
+  "43acfa8e58d393a5": "No uncommitted changes",
+  "8350874538c8d96b": "Used by Settings → Projects.",
+  "598116943e3fc97f": "You can't reply to this discussion.",
+  "fddf6f29e93f6aaa": "This connection can view scheduled tasks but can't change them.",
+  "58781dc210c29b9b": "Przypnij",
+  "f5241e2cbb0a4c18": "Edytuj",
+  "229280e12ae9023f": "Połącz to środowisko, aby zmienić jego ustawienia.",
+  "c7fbdfe4a3bb4ac9": "Wymagane dane od użytkownika",
+  "151c342d587d346a": "To zadanie już nie istnieje.",
+  "eef86042b35e9374": "Zaznacz wątki",
+  "b2a7d77844630500": "Open it in Safari or share it to another app.",
+  "170a65c89426fe11": "Nie udało się uruchomić wątku",
+  "c8b8bfa02ce2575d": "Komputery czekające na dołączenie",
+  "58482cb7c4347e82": "zgłoszenia",
+  "d5042c871aa6729a": "Włączone",
+  "60b223a4ed49fb07": "Klucz tego komputera się zmienił. Odśwież i ponownie porównaj kod.",
+  "77bfb17e3c5d60b2": "Ten przewodnik został przepisany. Wróć, aby rozpocząć nowe oprowadzanie.",
+  "0ffc40a6b1b0d648": ["Manage usage at ", ["host"]],
+  "81613732d5f1ca7a": ["Renamed from ", ["path"]],
+  "086ef2384b10a2f5": "Dostawcy hostowani otrzymują tekst odpowiedzi przez wybrane środowisko, korzystają z rozliczeń API i współdzielą klucze z dyktowaniem. Model lokalny działa w tym środowisku. Odtwarzanie zatrzymuje się po opuszczeniu wątku.",
+  "5b773c314d28d6ea": "Couldn't load the stack.",
+  "490eb6d7fb644963": "Snooze for how many days?",
+  "c35628263e6e2ba7": "Klucz API mowy",
+  "2a81ada236077479": "Przenieść ten wątek na inny komputer?"
 }

@@ -19,6 +19,7 @@ import {
 import { PROJECT_FAVICON_EXTENSIONS } from "@drgloo/shared/projectFavicon";
 import { resolveEditorCommand } from "@drgloo/shared/editor";
 import * as HostProcess from "@drgloo/shared/HostProcess";
+import { isRelayTracingEnabled } from "@drgloo/shared/otelEnvironment";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Effect from "effect/Effect";
@@ -32,8 +33,10 @@ import * as DesktopBackendManager from "../../backend/DesktopBackendManager.ts";
 import * as DesktopBackendPool from "../../backend/DesktopBackendPool.ts";
 import * as DesktopLocalEnvironmentAuth from "../../backend/DesktopLocalEnvironmentAuth.ts";
 import * as DesktopEnvironment from "../../app/DesktopEnvironment.ts";
+import * as DesktopManagedPolicy from "../../app/DesktopManagedPolicy.ts";
 import * as DesktopPrimaryPaste from "../../app/DesktopPrimaryPaste.ts";
 import * as DesktopAppSettings from "../../settings/DesktopAppSettings.ts";
+import * as DesktopShellEnvironment from "../../shell/DesktopShellEnvironment.ts";
 import * as DesktopWslBackend from "../../wsl/DesktopWslBackend.ts";
 import * as DesktopWslEnvironment from "../../wsl/DesktopWslEnvironment.ts";
 import * as ElectronApp from "../../electron/ElectronApp.ts";
@@ -48,7 +51,6 @@ import { msg } from "gt-i18n";
 import * as MacPermissions from "../../permissions/MacPermissions.ts";
 import { safariPermissionCheck } from "../../preview/BrowserImport/SafariPermission.ts";
 import { m } from "../../i18n/messages.ts";
-import { copySourcePng } from "../../window/ContextMenuImage.ts";
 import * as IpcChannels from "../channels.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
 import {
@@ -92,6 +94,35 @@ export const getAppBranding = DesktopIpc.makeSyncIpcMethod({
     return environment.branding;
   }),
 });
+
+/**
+ * Relay traces leave the machine, so a policy with `telemetry: false`, or one that cannot be read,
+ * stops them. Read once here: a sync IPC handler cannot wait on the filesystem. Until the login
+ * shell's environment (which may opt out) is known, answer null so the renderer asks again.
+ */
+export const installRelayTelemetryEnabled = Effect.fn("desktop.ipc.window.installRelayTelemetry")(
+  function* () {
+    const ipc = yield* DesktopIpc.DesktopIpc;
+    const env = yield* HostProcess.Environment;
+    const policyAllows = yield* (yield* DesktopManagedPolicy.DesktopManagedPolicy).read.pipe(
+      Effect.map((found) => found?.document.limits?.telemetry !== false),
+      Effect.orElseSucceed(() => false),
+    );
+    const shellEnvironment = yield* DesktopShellEnvironment.DesktopShellEnvironment;
+    yield* ipc.handleSync(
+      DesktopIpc.makeSyncIpcMethod({
+        channel: IpcChannels.GET_RELAY_TELEMETRY_ENABLED_CHANNEL,
+        result: Schema.NullOr(Schema.Boolean),
+        handler: () =>
+          shellEnvironment.discoveryFinished.pipe(
+            Effect.map((known) =>
+              !policyAllows || !isRelayTracingEnabled(env) ? false : known ? true : null,
+            ),
+          ),
+      }),
+    );
+  },
+);
 
 export const getSystemLocale = DesktopIpc.makeSyncIpcMethod({
   channel: IpcChannels.GET_SYSTEM_LOCALE_CHANNEL,
@@ -216,6 +247,24 @@ const windowsPathToWsl = Effect.fn("desktop.ipc.window.windowsPathToWsl")(functi
   );
 });
 
+// WSL-only mode runs the WSL backend as the primary instance, so a wsl:* target may not be pooled.
+const targetRunningDistro = Effect.fn("desktop.ipc.window.targetRunningDistro")(function* (
+  targetId: string,
+  settings: DesktopAppSettings.DesktopSettings,
+) {
+  const pool = yield* DesktopBackendPool.DesktopBackendPool;
+  const pooled = yield* pool.get(DesktopBackendManager.BackendInstanceId(targetId));
+  const instance = Option.isSome(pooled)
+    ? pooled
+    : settings.wslOnly && settings.wslBackendEnabled
+      ? Option.some(yield* pool.primary)
+      : Option.none();
+  if (Option.isNone(instance)) return undefined;
+  const config = yield* instance.value.currentConfig;
+  if (Option.isNone(config) || Option.isSome(config.value.preflightFailure)) return undefined;
+  return config.value.runningDistro;
+});
+
 export const pickFolder = DesktopIpc.makeIpcMethod({
   channel: IpcChannels.PICK_FOLDER_CHANNEL,
   payload: Schema.UndefinedOr(PickFolderOptionsSchema),
@@ -261,6 +310,13 @@ export const pickFolder = DesktopIpc.makeIpcMethod({
     }
     if (!useWsl) {
       return selectedPath.value;
+    }
+    // Only the target backend's running distro can take a Linux path; any other UNC folder keeps its
+    // distro so the renderer routes it, or asks for that distro's backend.
+    const uncDistro = extractDistroFromUncPath(selectedPath.value);
+    if (uncDistro !== null) {
+      const runningDistro = yield* targetRunningDistro(targetId, settings);
+      if (runningDistro?.toLowerCase() !== uncDistro.toLowerCase()) return selectedPath.value;
     }
     const converted = yield* windowsPathToWsl(wslDistro, selectedPath.value);
     return Option.getOrElse(converted, () => selectedPath.value);
@@ -403,23 +459,17 @@ export const readMedia = DesktopIpc.makeIpcMethod({
   }),
 });
 
-// The renderer's clipboard API re-encodes PNGs, which drops their text chunks.
-export const copyPng = DesktopIpc.makeIpcMethod({
-  channel: IpcChannels.COPY_PNG_CHANNEL,
+export const writeClipboardPng = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.WRITE_CLIPBOARD_PNG_CHANNEL,
   payload: Schema.Uint8Array,
-  result: Schema.Boolean,
-  handler: Effect.fn("desktop.ipc.window.copyPng")(function* (png, event) {
-    const window = yield* (yield* ElectronWindow.ElectronWindow).main;
-    if (
-      event === undefined ||
-      Option.isNone(window) ||
-      window.value.webContents.id !== event.sender.id
-    ) {
-      return false;
-    }
-    const platform = yield* HostProcess.Platform;
-    return yield* Effect.promise(() =>
-      copySourcePng(Buffer.from(png), platform).catch(() => false),
+  result: Schema.Void,
+  handler: Effect.fn("desktop.ipc.window.writeClipboardPng")(function* (png) {
+    yield* Effect.promise(() =>
+      Electron.clipboard.write([
+        new Electron.ClipboardItem({
+          "image/png": new Blob([Uint8Array.from(png)], { type: "image/png" }),
+        }),
+      ]),
     );
   }),
 });

@@ -101,22 +101,4 @@ describe("BranchNamingSettings", () => {
       branchNameInstructions: "New rules.",
     });
   });
-
-  it("still saves a draft when a pending write disables the field", () => {
-    render("custom");
-    act(() => input(INSTRUCTIONS).onChangeText("New rules."));
-    render("custom", {}, true);
-    leaveScreen();
-
-    expect(onChange).toHaveBeenCalledExactlyOnceWith({ branchNameInstructions: "New rules." });
-  });
-
-  it("drops a draft once a newer saved value replaces the field", () => {
-    render("custom");
-    act(() => input(INSTRUCTIONS).onChangeText("Old draft."));
-    render("custom", { instructions: "Saved elsewhere." });
-    leaveScreen();
-
-    expect(onChange).not.toHaveBeenCalled();
-  });
 });

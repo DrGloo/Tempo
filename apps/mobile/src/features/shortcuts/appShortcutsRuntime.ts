@@ -4,8 +4,9 @@ import type { NavigationState } from "@react-navigation/native";
 import type { ScopedThreadRef } from "@drgloo/contracts";
 import { Atom } from "effect/reactivity";
 
+import { whenRootNavigationReady } from "../../lib/rootNavigation";
+import { consumeAndroidLaunchIntent } from "../../native/androidLaunchIntent";
 import { environmentCatalog } from "../../connection/catalog";
-import { onPostLaunchIdleReady } from "../home/home-launch-splash";
 import {
   loadRecentThreadShortcuts,
   saveRecentThreadShortcuts,
@@ -150,48 +151,62 @@ export function recordAppShortcutNavigationState(state: NavigationState): void {
  * initial Home route makes back return home instead of exiting the app.
  */
 export function installAppShortcuts(navigate: (href: string) => void): () => void {
+  let disposed = false;
+  let initialNavigationSuperseded = false;
   const initialHref = QuickActions.initial ? shortcutHref(QuickActions.initial) : null;
-  if (initialHref !== null) navigate(initialHref);
+  if (initialHref !== null) {
+    // Wait for root navigation readiness so Android's ReactContext has an attached currentActivity.
+    whenRootNavigationReady(() => {
+      if (disposed) return;
+      void consumeAndroidLaunchIntent("shortcut")
+        .then((shouldNavigate) => {
+          if (!disposed && !initialNavigationSuperseded && shouldNavigate) {
+            navigate(initialHref);
+          }
+        })
+        .catch((error: unknown) => {
+          console.warn("[app-shortcuts] failed to consume launch shortcut intent", error);
+          if (!disposed && !initialNavigationSuperseded) navigate(initialHref);
+        });
+    });
+  }
   const subscription = QuickActions.addListener((action) => {
     const href = shortcutHref(action);
-    if (href !== null) navigate(href);
+    if (href !== null) {
+      initialNavigationSuperseded = true;
+      navigate(href);
+    }
   });
-  if (Platform.OS !== "android") return () => subscription.remove();
-
-  // Android launcher shortcuts load SecureStore and subscribe to thread shells; wait until after
-  // launch reaches post-live idle so they never compete with first paint or initial sync.
-  let disposed = false;
-  let unsubscribeRecents: (() => void) | null = null;
-  const cancelPostSplash = onPostLaunchIdleReady(() => {
-    if (disposed) return;
-    const recents = createRecentThreadShortcuts({
-      load: loadRecentThreadShortcuts,
-      save: saveRecentThreadShortcuts,
-      publish: (list) => QuickActions.setItems(buildShortcutActions(list)),
-    });
-    installedRecents = recents;
-    const unsubscribe = appAtomRegistry.subscribe(
-      activeThreadShortcutAtom,
-      (active) => recents.recordActiveThread(active),
-      { immediate: true },
-    );
-    const unsubscribeCatalog = appAtomRegistry.subscribe(
-      environmentCatalog.catalogValueAtom,
-      (catalog) => {
-        if (catalog.isReady) recents.retainEnvironments(new Set(catalog.entries.keys()));
-      },
-      { immediate: true },
-    );
-    unsubscribeRecents = () => {
-      if (installedRecents === recents) installedRecents = null;
-      unsubscribe();
-      unsubscribeCatalog();
+  if (Platform.OS !== "android") {
+    return () => {
+      disposed = true;
+      subscription.remove();
     };
+  }
+
+  const recents = createRecentThreadShortcuts({
+    load: loadRecentThreadShortcuts,
+    save: saveRecentThreadShortcuts,
+    publish: (list) => QuickActions.setItems(buildShortcutActions(list)),
   });
+  installedRecents = recents;
+  const unsubscribe = appAtomRegistry.subscribe(
+    activeThreadShortcutAtom,
+    (active) => recents.recordActiveThread(active),
+    { immediate: true },
+  );
+  const unsubscribeCatalog = appAtomRegistry.subscribe(
+    environmentCatalog.catalogValueAtom,
+    (catalog) => {
+      if (catalog.isReady) recents.retainEnvironments(new Set(catalog.entries.keys()));
+    },
+    { immediate: true },
+  );
   return () => {
     disposed = true;
-    cancelPostSplash();
+    if (installedRecents === recents) installedRecents = null;
     subscription.remove();
-    unsubscribeRecents?.();
+    unsubscribe();
+    unsubscribeCatalog();
   };
 }

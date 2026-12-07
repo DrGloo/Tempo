@@ -82,6 +82,27 @@ export function SubscriptionUsageCoordinator() {
   const resolve = useMessages();
   const locale = useLocale();
   const widgetInstalled = useSubscriptionUsageWidgetInstalled();
+  const republishActivity = useEffectEvent(() => {
+    republishAgentActivityWidget(resolve).catch((error: unknown) => {
+      console.warn("Could not update agent activity widget", error);
+    });
+  });
+  // oxlint-disable-next-line tempo/no-unreasoned-state-sync -- republishes the agent activity widget's copy in the new UI language
+  useEffect(
+    () => republishActivity(),
+    [
+      // oxlint-disable-next-line react/exhaustive-effect-dependencies -- the widget's copy follows the UI language.
+      locale,
+    ],
+  );
+  if (!widgetInstalled) return null;
+  return <SubscriptionUsagePublisher locale={locale} resolve={resolve} />;
+}
+
+export function SubscriptionUsageCoordinator() {
+  const resolve = useMessages();
+  const locale = useLocale();
+  const widgetInstalled = useSubscriptionUsageWidgetInstalled();
   if (!widgetInstalled) return null;
   return <SubscriptionUsagePublisher locale={locale} resolve={resolve} />;
 }

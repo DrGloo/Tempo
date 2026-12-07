@@ -1,6 +1,5 @@
 import { type DeviceToolVersions, WS_METHODS } from "@drgloo/contracts";
 import { Atom } from "effect/reactivity";
-import type { MessageResolver } from "../errors/translatable.ts";
 
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import {
@@ -9,6 +8,7 @@ import {
   createEnvironmentRpcSubscriptionAtomFamily,
 } from "./runtime.ts";
 import { mFallback, msg } from "gt-i18n";
+import type { M } from "gt-i18n";
 
 export function createDeviceEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
@@ -98,7 +98,7 @@ export function createDeviceEnvironmentAtoms<R, E>(
 
 export function deviceToolVersionLabels(
   tools: DeviceToolVersions | undefined,
-  resolve: MessageResolver = mFallback,
+  resolve: M = mFallback,
 ) {
   if (!tools) return [resolve(msg("Device tool versions have not been checked."))];
   return (
@@ -122,7 +122,7 @@ export function deviceToolVersionLabels(
 
 export function deviceToolUpdatePolicy(
   tools: DeviceToolVersions | undefined,
-  resolve: MessageResolver = mFallback,
+  resolve: M = mFallback,
 ) {
   if (!tools)
     return resolve(msg("Versions have not been checked. Reconnect the host and check versions."));

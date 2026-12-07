@@ -1,16 +1,18 @@
-import { EnvironmentId, ThreadId } from "@drgloo/contracts/baseSchemas";
 import {
+  EnvironmentId,
   OrchestrationV2ShellSnapshotJson,
   OrchestrationV2ThreadDetailSnapshot,
   OrchestrationV2ThreadProjectionJson,
-} from "@drgloo/contracts/orchestrationV2";
+  ThreadId,
+} from "@drgloo/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 export const ORCHESTRATION_CACHE_SCHEMA_VERSION = 3 as const;
 // Older caches may contain human turns that bypassed server history budgets.
-export const ORCHESTRATION_THREAD_CACHE_SCHEMA_VERSION = 5 as const;
+// 7 can hold deferred-turn folds, which a client that reads only 5 would open as work-only folds.
+export const ORCHESTRATION_THREAD_CACHE_SCHEMA_VERSION = 7 as const;
 
 /**
  * The server snapshot the cached rows descend from. Written only for rows that have one, so a
@@ -23,8 +25,6 @@ export const ShellCacheOrigin = Schema.Struct({
   omitOlderSettled: Schema.Boolean,
   /** Epoch milliseconds of that snapshot; replay does not renew it. */
   snapshotAt: Schema.Number,
-  /** Digest of the project repository identities held by this snapshot; echoed on reconnect. */
-  knownProjectIdentities: Schema.optionalKey(Schema.String),
 });
 export type ShellCacheOrigin = typeof ShellCacheOrigin.Type;
 
@@ -36,7 +36,8 @@ export const StoredOrchestrationShellSnapshot = Schema.Struct({
 });
 
 export const StoredOrchestrationThreadSnapshot = Schema.Struct({
-  schemaVersion: Schema.Literal(ORCHESTRATION_THREAD_CACHE_SCHEMA_VERSION),
+  // 5 predates deferred-turn folds, so it still reads.
+  schemaVersion: Schema.Literals([5, ORCHESTRATION_THREAD_CACHE_SCHEMA_VERSION]),
   environmentId: EnvironmentId,
   threadId: ThreadId,
   snapshot: OrchestrationV2ThreadDetailSnapshot.mapFields((fields) => ({

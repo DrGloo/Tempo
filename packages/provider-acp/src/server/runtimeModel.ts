@@ -26,7 +26,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 // Modes were removed from ACP v2, so the v1 wire schema is the source of truth.
-const isSessionModelState = Schema.is(EffectAcpSchema.SessionModelState);
 const isSessionModeState = Schema.is(EffectAcpSchemaV1.SessionModeState);
 
 export interface AcpSessionMode {
@@ -1139,6 +1138,8 @@ function acpMcpFallbackInput(value: string | undefined): Record<string, unknown>
 const TEMPO_MCP_TITLE_CALL =
   /^(?:@|mcp[-_]{1,2})?tempo[-_.:/ ]{1,3}(?<tool>[A-Za-z0-9][A-Za-z0-9_.-]*)(?::.*)?$/i;
 
+const TEMPO_MCP_COMMAND_CALL = /^\s*(?<program>mcp__[A-Za-z0-9_.-]+)(?<args>(?:\s[\s\S]*)?)$/;
+
 const TEMPO_MCP_TITLE_SUFFIX_CALL =
   /^(?<tool>[A-Za-z0-9][A-Za-z0-9_.-]*?)(?: \(tempo MCP Server\)(?::|$)|[-_.]tempo$)/i;
 
@@ -1281,6 +1282,15 @@ export function extractMcpToolCallIdentity(
     if (deviceTool !== undefined && TEMPO_MCP_TOOL_NAMES.has(deviceTool)) {
       const input = acpMcpFallbackInput(rawInput.content);
       return { server: "tempo", tool: deviceTool, ...(input === undefined ? {} : { input }) };
+    }
+  }
+  // Agents may expose MCP tools as shell commands named after the tool (`mcp__tempo_<tool> args`);
+  // checked before titles so a `__` inside an argument cannot pass for a foreign server name.
+  const commandCall = TEMPO_MCP_COMMAND_CALL.exec(toolCall.command ?? "")?.groups;
+  if (commandCall?.program !== undefined && !/^\s*(?:--help|-h)\s*$/.test(commandCall.args ?? "")) {
+    const commandTool = TEMPO_MCP_TITLE_CALL.exec(commandCall.program)?.groups?.tool;
+    if (commandTool !== undefined && TEMPO_MCP_TOOL_NAMES.has(commandTool)) {
+      return { server: "tempo", tool: commandTool };
     }
   }
   const candidates = [
@@ -1484,7 +1494,7 @@ export function unreadToolCallUpdate(
 }
 
 /** Past this many tool calls with an unread notification, every tool call counts as one. */
-export const MAX_UNREAD_TOOL_CALLS = 4096;
+const MAX_UNREAD_TOOL_CALLS = 4096;
 
 /**
  * The tool calls of one provider session that had a notification dropped before it was read,
@@ -1643,14 +1653,6 @@ export const waitForSessionLoadReplayIdle = Effect.fn(
     yield* Effect.sleep(pollInterval);
   }
 });
-
-export function sessionModelStateFromInitialize(
-  initializeResult: EffectAcpSchema.InitializeResponse,
-): EffectAcpSchema.SessionModelState | undefined {
-  const meta = initializeResult._meta;
-  const modelState = isRecord(meta) ? meta.modelState : undefined;
-  return isSessionModelState(modelState) ? modelState : undefined;
-}
 
 export function syntheticLoadSessionResponseFromInitialize(
   initializeResult: EffectAcpSchema.InitializeResponse,

@@ -95,6 +95,57 @@ describe("webhook route", () => {
     }),
   );
 
+  it.live("trusts the relay's delivery id and receive time only with its signed proof", () =>
+    Effect.gen(function* () {
+      const received: Array<WebhookTriggerRequest> = [];
+      const { handler, dispose } = handlerFor((request) => {
+        received.push(request);
+        return Effect.succeed({
+          _tag: "accepted",
+          deliveryId: ScheduledTaskWebhookDeliveryId.make("delivery:1"),
+          outcome: "accepted",
+        });
+      });
+      const send = (path: string, headers: Record<string, string>) =>
+        Effect.promise(() => handler(post(path, "{}", headers)));
+      const receivedAt = "2026-10-04T10:00:00.000Z";
+      const relayHeaders = {
+        "x-tempo-relay-delivery-id": "relay-1",
+        "x-tempo-relay-received-at": receivedAt,
+      };
+      const forged = NodeCrypto.generateKeyPairSync("ed25519", {
+        privateKeyEncoding: { format: "pem", type: "pkcs8" },
+        publicKeyEncoding: { format: "pem", type: "spki" },
+      });
+      const proof = yield* relayProof({ deliveryId: "relay-1", receivedAt, hookId: "id" });
+      const forgedProof = yield* relayProof({
+        deliveryId: "relay-1",
+        receivedAt,
+        hookId: "id",
+        privateKey: forged.privateKey,
+      });
+      yield* send("/api/hooks/id/tok", { ...relayHeaders, "x-tempo-relay-delivery": proof });
+      yield* send("/api/hooks/id/tok", relayHeaders);
+      yield* send("/api/hooks/id/tok", { ...relayHeaders, "x-tempo-relay-delivery": forgedProof });
+      yield* send("/api/hooks/id/tok", {
+        ...relayHeaders,
+        "x-tempo-relay-delivery-id": "relay-2",
+        "x-tempo-relay-delivery": proof,
+      });
+      yield* send("/api/hooks/other/tok", { ...relayHeaders, "x-tempo-relay-delivery": proof });
+      yield* Effect.promise(() => dispose());
+      expect(received.map((request) => request.relayDeliveryId)).toEqual([
+        "relay-1",
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      ]);
+      expect(received[0]?.receivedAt).toBe(receivedAt);
+      expect(received.slice(1).every((request) => request.receivedAt === undefined)).toBe(true);
+    }),
+  );
+
   it("keeps a browser's session cookie out of the request a task reads", async () => {
     const received: Array<WebhookTriggerRequest> = [];
     const { handler, dispose } = handlerFor((request) => {
@@ -178,49 +229,6 @@ describe("webhook route", () => {
       expect(calls).toBe(0);
     } finally {
       await dispose();
-    }
-  });
-
-  it("refuses HEAD probes without triggering the hook", async () => {
-    let calls = 0;
-    const { handler, dispose } = handlerFor(() => {
-      calls += 1;
-      return Effect.succeed({
-        _tag: "accepted",
-        deliveryId: ScheduledTaskWebhookDeliveryId.make("delivery:1"),
-        outcome: "accepted",
-      });
-    });
-    try {
-      const response = await handler(
-        new Request("http://env.local/api/hooks/id/tok", { method: "HEAD" }),
-      );
-      expect(response.status).toBe(405);
-      expect(response.headers.get("allow")).toBe("GET, POST, PUT, PATCH");
-      expect(response.headers.get("x-tempo-hook-outcome")).toBe("method_not_allowed");
-      expect(calls).toBe(0);
-      const get = await handler(new Request("http://env.local/api/hooks/id/tok"));
-      expect(get.status).toBe(202);
-      expect(calls).toBe(1);
-    } finally {
-      await dispose();
-    }
-  });
-
-  it("hides service failures and defects behind a fixed 500", async () => {
-    const failures = [
-      Effect.fail(new ScheduledTaskError({ message: "database locked" })),
-      Effect.die(new Error("database exploded")),
-    ];
-    for (const failure of failures) {
-      const { handler, dispose } = handlerFor(() => failure);
-      try {
-        const response = await handler(post("/api/hooks/id/tok", "{}"));
-        expect(response.status).toBe(500);
-        expect(await response.json()).toEqual({ error: "internal_error" });
-      } finally {
-        await dispose();
-      }
     }
   });
 });

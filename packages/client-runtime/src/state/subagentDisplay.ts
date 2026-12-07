@@ -10,11 +10,11 @@ import { fileDisplayName } from "@drgloo/shared/path";
 import { resolveModelShortName } from "../providerClients.ts";
 import { isTerminalSubagentStatus } from "./subagentRuntime.ts";
 import { mFallback, msg, plural, part } from "gt-i18n";
-import type { MessageResolver } from "../errors/translatable.ts";
+import type { M } from "gt-i18n";
 
 export function subagentGroupSummary(
   members: ReadonlyArray<{ readonly status: OrchestrationV2TurnItemStatus }>,
-  resolve: MessageResolver = mFallback,
+  resolve: M = mFallback,
 ) {
   const active = members.some(
     ({ status }) => status === "pending" || status === "running" || status === "waiting",
@@ -54,7 +54,7 @@ const SUBAGENT_STATUS_COUNTS = {
 
 export function summarizeSubagentStatuses(
   statuses: ReadonlyArray<OrchestrationV2TurnItemStatus>,
-  resolve: MessageResolver = mFallback,
+  resolve: M = mFallback,
 ): string {
   const counts = { working: 0, done: 0, failed: 0, stopped: 0, idle: 0 };
   for (const status of statuses) {
@@ -98,7 +98,7 @@ export function resolveSubagentMetadata(
       | null
       | undefined;
   },
-  resolve: MessageResolver = mFallback,
+  resolve: M = mFallback,
 ) {
   const model = input.model?.trim() || input.modelSelection?.model.trim();
   const slug = input.provider

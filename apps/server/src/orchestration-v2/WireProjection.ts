@@ -1,3 +1,4 @@
+import { isIntermediateCheckpointBaseline } from "@drgloo/contracts";
 import type {
   CheckpointId,
   MessageId,
@@ -142,7 +143,12 @@ function compactSettledSubagentBodies<T extends CompactableSubagent>(value: T): 
 
   let nextResult = value.result;
   let nextResultOmitted = value.resultOmitted;
-  if (value.result !== null && value.result.length > COMPACT_SUBAGENT_RESULT_PREVIEW_CHARS) {
+  // Failed subagents carry error diagnostics in `result`, and `projection.subagents` has no fetch RPC.
+  if (
+    value.status !== "failed" &&
+    value.result !== null &&
+    value.result.length > COMPACT_SUBAGENT_RESULT_PREVIEW_CHARS
+  ) {
     nextResult = compactSingleLinePreview(value.result, COMPACT_SUBAGENT_RESULT_PREVIEW_CHARS);
     nextResultOmitted = true;
   }
@@ -168,6 +174,27 @@ function compactSubagentRecordForWire(subagent: OrchestrationV2Subagent): Orches
   return compactSettledSubagentBodies(subagent);
 }
 
+function omitCheckpointRecordFiles(
+  checkpoint: OrchestrationV2Checkpoint,
+): OrchestrationV2Checkpoint {
+  if (checkpoint.files.length === 0) return checkpoint;
+  return {
+    ...checkpoint,
+    files: [],
+    filesTotal: checkpoint.filesTotal ?? computeCheckpointFilesTotal(checkpoint.files),
+  };
+}
+
+function omitCheckpointTurnItemFiles(item: OrchestrationV2TurnItem): OrchestrationV2TurnItem {
+  if (item.type !== "checkpoint" || item.files.length === 0) return item;
+  return {
+    ...item,
+    files: [],
+    filesTotal: item.filesTotal ?? computeCheckpointFilesTotal(item.files),
+    filesOmitted: true,
+  };
+}
+
 function compactTurnItemBodyForWire(item: OrchestrationV2TurnItem): OrchestrationV2TurnItem {
   switch (item.type) {
     case "reasoning": {
@@ -190,18 +217,46 @@ function compactTurnItemBodyForWire(item: OrchestrationV2TurnItem): Orchestratio
     }
     case "subagent":
       return compactSettledSubagentBodies(item);
-    case "checkpoint": {
-      if (item.files.length === 0) return item;
-      return {
-        ...item,
-        files: [],
-        filesTotal: item.filesTotal ?? computeCheckpointFilesTotal(item.files),
-        filesOmitted: true,
-      };
-    }
+    case "checkpoint":
+      return omitCheckpointTurnItemFiles(item);
     default:
       return item;
   }
+}
+
+export function omitProjectionCheckpointFilesForWire(
+  projection: OrchestrationV2ThreadProjection,
+): OrchestrationV2ThreadProjection {
+  let checkpointsChanged = false;
+  const checkpoints = projection.checkpoints.map((checkpoint) => {
+    const next = omitCheckpointRecordFiles(checkpoint);
+    if (next !== checkpoint) checkpointsChanged = true;
+    return next;
+  });
+
+  const mapped = new Map<OrchestrationV2TurnItem, OrchestrationV2TurnItem>();
+  let itemsChanged = false;
+  const once = (item: OrchestrationV2TurnItem) => {
+    let next = mapped.get(item);
+    if (next === undefined) {
+      next = omitCheckpointTurnItemFiles(item);
+      mapped.set(item, next);
+      if (next !== item) itemsChanged = true;
+    }
+    return next;
+  };
+  const visibleTurnItems = projection.visibleTurnItems.map((row) => {
+    const item = once(row.item);
+    return item === row.item ? row : { ...row, item };
+  });
+  const turnItems = projection.turnItems.map(once);
+
+  if (!checkpointsChanged && !itemsChanged) return projection;
+  return {
+    ...projection,
+    ...(checkpointsChanged ? { checkpoints } : {}),
+    ...(itemsChanged ? { turnItems, visibleTurnItems } : {}),
+  };
 }
 
 /** Keeps shared `turnItems`/`visibleTurnItems` object identity so snapshot compaction still applies. */
@@ -382,11 +437,20 @@ function capCheckpointFiles<T extends CheckpointFiles>(value: T): T {
   return capped;
 }
 
+// Older servers interpret every runless checkpoint as ordinal zero. Only advertise a
+// positive baseline to clients when this server honors its conversation boundary.
+function projectRewindCheckpoint(checkpoint: OrchestrationV2Checkpoint) {
+  const capped = capCheckpointFiles(checkpoint);
+  return isIntermediateCheckpointBaseline(capped) && !capped.conversationOnly
+    ? { ...capped, conversationOnly: true as const }
+    : capped;
+}
+
 /** Idempotent; bounded snapshots that skip `projectThreadProjectionForWire` still need it. */
 export function capProjectionCheckpointFilesForWire(
   projection: OrchestrationV2ThreadProjection,
 ): OrchestrationV2ThreadProjection {
-  const checkpoints = projection.checkpoints.map(capCheckpointFiles);
+  const checkpoints = projection.checkpoints.map(projectRewindCheckpoint);
   const turnItems = projection.turnItems.map(capCheckpointItemFiles);
   const visibleTurnItems = projection.visibleTurnItems.map((row) => {
     const item = capCheckpointItemFiles(row.item);
@@ -576,8 +640,21 @@ export function projectTurnItemForDetail(item: OrchestrationV2TurnItem): Orchest
 export function projectContextHandoffForWire(
   handoff: OrchestrationV2ContextHandoff,
 ): OrchestrationV2ContextHandoff {
-  const { history: _history, delivery: _delivery, ...projected } = handoff;
-  return { ...projected, summaryText: "" };
+  const { history: _history, delivery, ...projected } = handoff;
+  // Clients read the delivery status to offer a rewind the server accepts; item ids stay server-side.
+  return {
+    ...projected,
+    summaryText: "",
+    ...(delivery === undefined
+      ? {}
+      : {
+          delivery: {
+            nativeThreadId: delivery.nativeThreadId,
+            status: delivery.status,
+            itemIds: [],
+          },
+        }),
+  };
 }
 
 export function projectThreadProjectionForWire(
@@ -595,7 +672,7 @@ export function projectThreadProjectionForWire(
   };
   return {
     ...projection,
-    checkpoints: projection.checkpoints.map(capCheckpointFiles),
+    checkpoints: projection.checkpoints.map(projectRewindCheckpoint),
     contextHandoffs: projection.contextHandoffs.map(projectContextHandoffForWire),
     ...(options?.compactItemBodies === true
       ? { subagents: projection.subagents.map(compactSubagentRecordForWire) }
@@ -610,23 +687,14 @@ export function projectThreadProjectionForWire(
 
 export function projectDomainEventForWire(
   event: OrchestrationV2DomainEvent,
-  options?: WireProjectionOptions,
 ): OrchestrationV2DomainEvent {
-  switch (event.type) {
-    case "turn-item.updated":
-      return { ...event, payload: projectTurnItemForWire(event.payload, options) };
-    case "subagent.updated": {
-      if (options?.compactItemBodies !== true) return event;
-      const payload = compactSubagentRecordForWire(event.payload);
-      return payload === event.payload ? event : { ...event, payload };
-    }
-    case "context-handoff.updated":
-      return { ...event, payload: projectContextHandoffForWire(event.payload) };
-    case "checkpoint.captured":
-      return { ...event, payload: capCheckpointFiles(event.payload) };
-    default:
-      return event;
-  }
+  return event.type === "turn-item.updated"
+    ? { ...event, payload: projectTurnItemForWire(event.payload) }
+    : event.type === "context-handoff.updated"
+      ? { ...event, payload: projectContextHandoffForWire(event.payload) }
+      : event.type === "checkpoint.captured"
+        ? { ...event, payload: projectRewindCheckpoint(event.payload) }
+        : event;
 }
 
 // Keyed on the stored event PubSub hands every subscriber, so all of them share one projection

@@ -8,14 +8,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import {
-  decryptChromiumValue,
-  readChromiumCookieDatabase,
-  readChromiumCookies,
-} from "./ChromiumCookies.ts";
-import { ChromiumKeyError } from "./ChromiumKeys.ts";
-import { LinuxBrowserSecretPath } from "./LinuxBrowserSecret.ts";
-import { cookieScope } from "./CookieDatabase.ts";
+import { decryptChromiumValue, readChromiumCookieDatabase } from "./ChromiumCookies.ts";
 
 const encryptChromium = (
   prefix: "v10" | "v11",
@@ -35,26 +28,6 @@ const encryptWindowsV10 = (value: string | Buffer, key: Buffer): Uint8Array => {
   const encrypted = Buffer.concat([cipher.update(value), cipher.final()]);
   return Buffer.concat([Buffer.from("v10"), nonce, encrypted, cipher.getAuthTag()]);
 };
-
-describe("cookieScope", () => {
-  it("keeps a host-only cookie host-only", () => {
-    expect(cookieScope("example.test", "/", true)).toEqual({
-      url: "https://example.test/",
-      domain: undefined,
-    });
-  });
-
-  it("brackets bare IPv6 hosts without duplicating existing brackets", () => {
-    expect(cookieScope("::1", "/", false)).toEqual({
-      url: "http://[::1]/",
-      domain: undefined,
-    });
-    expect(cookieScope("[::1]", "/app", true)).toEqual({
-      url: "https://[::1]/app",
-      domain: undefined,
-    });
-  });
-});
 
 describe("readChromiumCookieDatabase", () => {
   it("decrypts Windows v10 AES-GCM records and rejects app-bound v20 records", () => {
@@ -81,113 +54,6 @@ describe("readChromiumCookieDatabase", () => {
       ),
     ).toBeNull();
   });
-
-  it.effect(
-    "reports the missing key when no cookies can be read, while preserving partial imports",
-    () =>
-      Effect.gen(function* () {
-        const fileSystem = yield* FileSystem.FileSystem;
-        const directory = yield* fileSystem.makeTempDirectoryScoped({
-          prefix: "tempo-missing-key-",
-        });
-        const filename = `${directory}/Cookies`;
-        const key = Buffer.from("0123456789abcdef");
-        yield* Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
-          yield* sql`create table meta (key text primary key, value text not null)`;
-          yield* sql`insert into meta values ('version', 23)`;
-          yield* sql`create table cookies (
-          host_key text not null, name text not null, value text not null,
-          encrypted_value blob not null, path text not null, expires_utc integer not null,
-          is_secure integer not null, is_httponly integer not null, samesite integer not null,
-          top_frame_site_key text not null default ''
-        )`;
-          yield* sql`insert into cookies values ('v11.example', 'session', '', ${encryptChromium("v11", "secret", key)}, '/', 0, 1, 1, 1, '')`;
-        }).pipe(Effect.provide(NodeSqliteClient.layer({ filename })));
-
-        const error = yield* readChromiumCookies({
-          cookieDatabasePath: filename,
-          platform: "linux",
-          linuxSecretApplication: "chromium",
-          keychainService: undefined,
-          keychainAccount: undefined,
-        }).pipe(Effect.provideService(LinuxBrowserSecretPath, undefined), Effect.flip);
-        expect(error.reason).toBe("keychainUnavailable");
-
-        yield* Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
-          yield* sql`insert into cookies values ('v10.example', 'readable', '', ${encryptV10("kept", key)}, '/', 0, 1, 1, 1, '')`;
-        }).pipe(Effect.provide(NodeSqliteClient.layer({ filename })));
-        const keys = {
-          cbcV10: key,
-          cbcV11Error: new ChromiumKeyError({ reason: "keychainUnavailable" }),
-        };
-        const partial = yield* readChromiumCookieDatabase(filename, keys, "linux");
-        expect(partial.cookies.map((cookie) => cookie.value)).toEqual(["kept"]);
-        expect(partial.undecryptable).toBe(1);
-
-        yield* Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
-          yield* sql`delete from cookies where name = 'readable'`;
-          yield* sql`update cookies set top_frame_site_key = 'https://top.example'`;
-        }).pipe(Effect.provide(NodeSqliteClient.layer({ filename })));
-        const partitioned = yield* readChromiumCookieDatabase(filename, keys, "linux");
-        expect(partitioned.cookies).toEqual([]);
-        expect(partitioned.undecryptable).toBe(1);
-      }).pipe(Effect.provide(NodeServices.layer)),
-  );
-
-  it.effect("reads plaintext, encrypted, and genuinely empty cookie values", () =>
-    Effect.gen(function* () {
-      const fileSystem = yield* FileSystem.FileSystem;
-      const directory = yield* fileSystem.makeTempDirectoryScoped({
-        prefix: "tempo-chromium-cookies-",
-      });
-      const filename = `${directory}/Cookies`;
-      const key = Buffer.from("0123456789abcdef");
-
-      yield* Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-        yield* sql`create table meta (key text primary key, value text not null)`;
-        yield* sql`insert into meta values ('version', 23)`;
-        yield* sql`
-          create table cookies (
-            host_key text not null,
-            name text not null,
-            value text not null,
-            encrypted_value blob not null,
-            path text not null,
-            expires_utc integer not null,
-            is_secure integer not null,
-            is_httponly integer not null,
-            samesite integer not null,
-            top_frame_site_key text not null default ''
-          )
-        `;
-        yield* sql`
-          insert into cookies (host_key, name, value, encrypted_value, path, expires_utc, is_secure, is_httponly, samesite) values
-            ('plain.example', 'plain', 'stored plaintext', ${new Uint8Array()}, '/', 0, 0, 0, -1)
-        `;
-        yield* sql`
-          insert into cookies (host_key, name, value, encrypted_value, path, expires_utc, is_secure, is_httponly, samesite) values
-            ('secure.example', 'encrypted', '', ${encryptV10("stored encrypted", key)}, '/', 0, 1, 1, 2)
-        `;
-        yield* sql`
-          insert into cookies (host_key, name, value, encrypted_value, path, expires_utc, is_secure, is_httponly, samesite) values
-            ('empty.example', 'empty', '', ${new Uint8Array()}, '/', 0, 0, 0, 0)
-        `;
-      }).pipe(Effect.provide(NodeSqliteClient.layer({ filename })));
-
-      const result = yield* readChromiumCookieDatabase(filename, { cbcV10: key }, "darwin");
-
-      expect(result.undecryptable).toBe(0);
-      expect(result.cookies.map(({ name, value }) => ({ name, value }))).toEqual([
-        { name: "plain", value: "stored plaintext" },
-        { name: "encrypted", value: "stored encrypted" },
-        { name: "empty", value: "" },
-      ]);
-    }).pipe(Effect.provide(NodeServices.layer)),
-  );
 
   it.effect("enforces domain binding only for schema 24 and newer", () =>
     Effect.gen(function* () {

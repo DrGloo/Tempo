@@ -7,7 +7,7 @@ import {
 import { copySorted } from "@drgloo/shared/Array";
 import { isSlashCommand } from "@drgloo/shared/composerTrigger";
 import { mFallback, msg } from "gt-i18n";
-import type { MessageResolver } from "../errors/translatable.ts";
+import type { M } from "gt-i18n";
 
 import { compactionBlocksSteering } from "./composerDispatch.ts";
 import type { ThreadStructure } from "./models.ts";
@@ -166,21 +166,6 @@ export function threadSupportsProviderHandoff(projection: Projection | null | un
   );
 }
 
-/**
- * The mode the running turn started in, from its active attempt. Compare it with the thread's
- * mode whatever the provider: Codex keeps its starting policy for the whole turn.
- * Null when no turn runs or the server does not record the starting mode.
- */
-export function runningTurnRuntimeMode(
-  projection: Pick<Projection, "runs" | "attempts"> | null | undefined,
-): Projection["thread"]["runtimeMode"] | null {
-  if (projection == null) return null;
-  const run = resolveActiveThreadRun(projection);
-  if (run === null || run.activeAttemptId === null) return null;
-  const attempt = projection.attempts.find((candidate) => candidate.id === run.activeAttemptId);
-  return attempt?.startedModes?.runtimeMode ?? null;
-}
-
 export function getUserQueuedThreadRuns(
   projection: Pick<Projection, "runs" | "messages">,
 ): ReadonlyArray<Run> {
@@ -201,7 +186,7 @@ export function getUserQueuedThreadRuns(
 
 export function deriveThreadQueueWorkflowState(
   projection: Projection,
-  resolve: MessageResolver = mFallback,
+  resolve: M = mFallback,
 ): ThreadQueueWorkflowState {
   const activeRun = resolveActiveThreadRun(projection);
   const session = resolveThreadProviderSession(projection);

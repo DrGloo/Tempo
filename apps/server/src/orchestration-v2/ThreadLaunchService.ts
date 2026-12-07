@@ -1,4 +1,3 @@
-import { latestExecutedRun } from "@drgloo/shared/orchestrationV2ThreadError";
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
 import * as ProjectCloneTracker from "../project/ProjectCloneTracker.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
@@ -7,7 +6,6 @@ import {
   CommandId,
   type ChatAttachment,
   type MessageId,
-  type ModelRouting,
   type ModelSelection,
   type OrchestrationV2Actor,
   type OrchestrationV2CreationSource,
@@ -114,8 +112,6 @@ export interface ThreadLaunchInput {
   /** The caller chose `title`, so a first message keeps it. */
   readonly titleRenamed?: boolean;
   readonly modelSelection: ModelSelection;
-  /** Auto: the first message runs on the model the router picks, not `modelSelection`. */
-  readonly modelRouting?: ModelRouting;
   readonly runtimeMode: RuntimeMode;
   readonly interactionMode: ProviderInteractionMode;
   readonly toolOverrides?: ThreadToolOverrides;
@@ -243,6 +239,20 @@ export class ThreadLaunchNotRepositoryError extends Schema.TaggedError<ThreadLau
   }
 }
 
+export class ThreadLaunchRepositoryUnusableError extends Schema.TaggedError<ThreadLaunchRepositoryUnusableError>()(
+  "ThreadLaunchRepositoryUnusableError",
+  {
+    projectId: ProjectId,
+    projectTitle: Schema.String,
+    workspaceRoot: Schema.String,
+    cause: Schema.Defect(),
+  },
+) {
+  override get message(): string {
+    return `Git cannot use the repository of project "${this.projectTitle}" (${this.workspaceRoot}), so it cannot get a worktree. Check the repository's Git configuration, such as a core.worktree that points outside the project folder.`;
+  }
+}
+
 export class ThreadLaunchService extends Context.Service<
   ThreadLaunchService,
   {
@@ -264,6 +274,7 @@ export class ThreadLaunchService extends Context.Service<
       | ThreadLaunchBranchExistsError
       | ThreadLaunchBranchConflictError
       | ThreadLaunchNotRepositoryError
+      | ThreadLaunchRepositoryUnusableError
       | TaskFolderError
     >;
     /** True only when the project's folder is known not to be a Git repository. */
@@ -291,12 +302,8 @@ export class ThreadLaunchService extends Context.Service<
       | ThreadManagement.ThreadManagementProviderInstanceDisabledError
     >;
     readonly prepareRun: (input: ThreadLaunchPreparationInput) => Effect.Effect<void>;
-    /** Restarts worktree setup a blocked Auto launch asked for, when none is running. */
-    readonly resumeBlockedWorkspace: (
-      input: Pick<ThreadLaunchPreparationInput, "commandId" | "threadId">,
-    ) => Effect.Effect<void>;
   }
->()("@drgloo/tempo/orchestration-v2/ThreadLaunchService") {}
+>()("tempo/orchestration-v2/ThreadLaunchService") {}
 
 const isThreadLaunchError = Schema.is(ThreadLaunchError);
 
@@ -386,12 +393,9 @@ const make = Effect.gen(function* () {
       ? { askedByAgent: { threadId: message?.senderThreadId } }
       : {};
 
-  const recordRunNotice = Effect.fn("ThreadLaunchService.recordRunNotice")(
-    function* (
-      threadId: ThreadId,
-      runId: RunId,
-      notice: { readonly signal: string; readonly title: string; readonly message: string },
-    ) {
+  const recordBranchRenameFailure = Effect.fn("ThreadLaunchService.recordBranchRenameFailure")(
+    function* (threadId: ThreadId, runId: RunId, branch: string, cause: Cause.Cause<unknown>) {
+      const error = Cause.squash(cause);
       const now = yield* DateTime.now;
       yield* eventSink.write({
         events: [
@@ -402,7 +406,7 @@ const make = Effect.gen(function* () {
             runId,
             occurredAt: now,
             payload: {
-              id: ids.derive.runSignalTurnItem({ runId, signal: notice.signal }),
+              id: ids.derive.runSignalTurnItem({ runId, signal: "branch-rename" }),
               threadId,
               runId,
               nodeId: null,
@@ -413,33 +417,21 @@ const make = Effect.gen(function* () {
               // EventSink allocates the real position, after the run's existing items.
               ordinal: 0,
               status: "completed",
-              title: notice.title,
+              title: "Branch not renamed",
               startedAt: now,
               completedAt: now,
               updatedAt: now,
               type: "system_notice",
-              message: notice.message,
+              message: `Could not rename the worktree branch, so it stays ${branch}. ${error instanceof Error ? error.message : String(error)}`,
             },
           },
         ],
       });
     },
-    Effect.catchCause((cause) => Effect.logWarning("Could not record a run notice", { cause })),
+    Effect.catchCause((cause) =>
+      Effect.logWarning("Could not record the branch rename failure", { cause }),
+    ),
   );
-
-  const recordBranchRenameFailure = (
-    threadId: ThreadId,
-    runId: RunId,
-    branch: string,
-    cause: Cause.Cause<unknown>,
-  ) => {
-    const error = Cause.squash(cause);
-    return recordRunNotice(threadId, runId, {
-      signal: "branch-rename",
-      title: "Branch not renamed",
-      message: `Could not rename the worktree branch, so it stays ${branch}. ${error instanceof Error ? error.message : String(error)}`,
-    });
-  };
 
   const readReceipt = (input: ThreadLaunchInput, commandId: CommandId) =>
     receipts
@@ -518,12 +510,14 @@ const make = Effect.gen(function* () {
       ],
       { concurrency: "unbounded" },
     );
-    if (repositoryRoot === null)
-      return yield* new ThreadLaunchNotRepositoryError({
-        projectId: project.id,
-        projectTitle: project.title,
-        workspaceRoot: cwd,
-      });
+    if (repositoryRoot === null) {
+      // The registry reports a repository Git cannot read as none; ask Git whether it is one.
+      const unusable = yield* checkpointStore.isGitRepository(cwd).pipe(Effect.flip, Effect.option);
+      const attributes = { projectId: project.id, projectTitle: project.title, workspaceRoot: cwd };
+      return yield* Option.isSome(unusable)
+        ? new ThreadLaunchRepositoryUnusableError({ ...attributes, cause: unusable.value })
+        : new ThreadLaunchNotRepositoryError(attributes);
+    }
     const baseResolves =
       hasBaseCommit ||
       (yield* Effect.gen(function* () {
@@ -723,6 +717,16 @@ const make = Effect.gen(function* () {
               projectId: input.projectId,
             })
             .pipe(
+              Effect.timeoutOrElse({
+                duration: BRANCH_NAME_TIMEOUT,
+                orElse: () =>
+                  Effect.fail(
+                    new TextGenerationError({
+                      operation: "generateBranchName",
+                      detail: `Timed out after ${BRANCH_NAME_TIMEOUT}.`,
+                    }),
+                  ),
+              }),
               Effect.map((result) => ({
                 branch: result.branch,
                 exactName: settings.branchNamingMode === "custom",
@@ -1022,27 +1026,10 @@ const make = Effect.gen(function* () {
       ) {
         const oldBranch = branch;
         const worktreeCwd = worktreePath;
-        // The timeout bounds only the wait after checkout, so a slow checkout cannot use it up.
-        const generatedName = (
+        const generatedName =
           branchName === null
             ? generateBranchNameFor(worktreeCwd, initialMessage)
-            : Fiber.join(branchName)
-        ).pipe(
-          Effect.timeoutOrElse({
-            duration: BRANCH_NAME_TIMEOUT,
-            orElse: () =>
-              stopBranchName.pipe(
-                Effect.andThen(
-                  Effect.fail(
-                    new TextGenerationError({
-                      operation: "generateBranchName",
-                      detail: `Timed out after ${BRANCH_NAME_TIMEOUT}.`,
-                    }),
-                  ),
-                ),
-              ),
-          }),
-        );
+            : Fiber.join(branchName);
         branchRename = yield* generatedName.pipe(
           Effect.flatMap(({ branch: newBranch, exactName }) =>
             Effect.suspend(
@@ -1156,33 +1143,33 @@ const make = Effect.gen(function* () {
           .pipe(Effect.mapError(mapError(input, "update-thread", threadId)));
       }
       yield* setupTracker.stageStatus(threadId, "setup-script", "running");
-      // The saved setup script is the project's code too.
       const setup =
-        worktreePath === null
+        worktreePath === null || (yield* projectCommandsNow) !== "permitted"
           ? ({ status: "no-script" } as const)
-          : (yield* projectCommandsNow) === "agent-below-full-access"
-            ? ({ status: "agent-below-full-access" } as const)
-            : yield* setupScripts
-                .runForThread({
-                  threadId,
-                  projectId: input.projectId,
-                  projectCwd: project.workspaceRoot,
-                  worktreePath,
-                  ...(tracked
-                    ? {
-                        observeCompletion: {
-                          onOutputLine: (line: string) =>
-                            setupTracker.appendTail(threadId, "setup-script", line),
-                        },
-                      }
-                    : {}),
-                  project: {
-                    id: project.id,
-                    workspaceRoot: project.workspaceRoot,
-                    scripts: project.scripts,
-                  },
-                })
-                .pipe(Effect.mapError(mapError(input, "run-setup-script", threadId)));
+          : yield* setupScripts
+              .runForThread({
+                threadId,
+                projectId: input.projectId,
+                projectCwd: project.workspaceRoot,
+                worktreePath,
+                canWriteCommand: projectCommandsNow.pipe(
+                  Effect.map((policy) => policy === "permitted"),
+                ),
+                ...(tracked
+                  ? {
+                      observeCompletion: {
+                        onOutputLine: (line: string) =>
+                          setupTracker.appendTail(threadId, "setup-script", line),
+                      },
+                    }
+                  : {}),
+                project: {
+                  id: project.id,
+                  workspaceRoot: project.workspaceRoot,
+                  scripts: project.scripts,
+                },
+              })
+              .pipe(Effect.mapError(mapError(input, "run-setup-script", threadId)));
 
       let awaitAsyncSetup = Effect.void;
       if (setup.status === "started") {
@@ -1198,6 +1185,10 @@ const make = Effect.gen(function* () {
         if (setup.completion) {
           const awaitCompletion = Effect.gen(function* () {
             const completion = yield* setup.completion!;
+            if (completion.skipped) {
+              yield* setupTracker.stageStatus(threadId, "setup-script", "skipped");
+              return;
+            }
             yield* setupTracker.stageStatus(
               threadId,
               "setup-script",
@@ -1231,17 +1222,6 @@ const make = Effect.gen(function* () {
         } else {
           yield* setupTracker.stageStatus(threadId, "setup-script", "done");
         }
-      } else if (setup.status === "agent-below-full-access") {
-        const message =
-          "Project setup scripts do not run for a worktree an agent starts from a thread below Full access.";
-        yield* setupTracker.stageStatus(threadId, "setup-script", "skipped", message);
-        // The setup card is dropped soon after preparation; the run keeps the reason.
-        if (runId !== null)
-          yield* recordRunNotice(threadId, runId, {
-            signal: "setup-script-skipped",
-            title: "Setup script skipped",
-            message,
-          });
       } else {
         yield* setupTracker.stageStatus(threadId, "setup-script", "skipped");
       }
@@ -1259,16 +1239,6 @@ const make = Effect.gen(function* () {
               runId,
             })
             .pipe(Effect.mapError(mapError(input, "release-run", threadId)));
-        } else if (tracked) {
-          // A blocked Auto launch has no run to release; messages sent while its worktree was
-          // being set up queued behind it and start now.
-          yield* threads
-            .dispatch({
-              type: "queue.resume",
-              commandId: CommandId.make(`${input.commandId}:resume-queue`),
-              threadId,
-            })
-            .pipe(Effect.ignore);
         }
         workspaceReleased = true;
         yield* releaseWorkspace;
@@ -1549,14 +1519,11 @@ const make = Effect.gen(function* () {
       }
 
       const launchReceipt = yield* readReceipt(input, input.commandId);
-      // An Auto selection is only a preview: the first message routes among enabled instances.
-      if (input.modelRouting === undefined) {
-        yield* threads.assertProviderInstanceEnabled({
-          projectId: input.projectId,
-          commandId: input.commandId,
-          instanceId: input.modelSelection.instanceId,
-        });
-      }
+      yield* threads.assertProviderInstanceEnabled({
+        projectId: input.projectId,
+        commandId: input.commandId,
+        instanceId: input.modelSelection.instanceId,
+      });
       return yield* Effect.gen(function* () {
         // Recover ids from accepted launch receipts before allocating; retries have no client id and new ids collide with receipts.
         const reusableLaunchReceipt =
@@ -1653,7 +1620,6 @@ const make = Effect.gen(function* () {
                 title: input.title,
                 ...(input.titleRenamed === true ? { titleRenamed: true } : {}),
                 modelSelection: input.modelSelection,
-                ...(input.modelRouting === undefined ? {} : { modelRouting: input.modelRouting }),
                 runtimeMode: input.runtimeMode,
                 interactionMode: input.interactionMode,
                 branch: initialBranch,
@@ -1711,7 +1677,6 @@ const make = Effect.gen(function* () {
                 commandId: messageCommandId,
                 threadId,
                 modelSelection: input.modelSelection,
-                ...(input.modelRouting === undefined ? {} : { modelRouting: input.modelRouting }),
                 dispatchMode: { type: "defer_start", workspaceStrategy },
                 createdBy: input.createdBy,
                 creationSource: input.creationSource,
@@ -1756,16 +1721,9 @@ const make = Effect.gen(function* () {
                 : yield* threads
                     .getThreadRecords(threadId, ["runs"], { runIds: [runId] })
                     .pipe(Effect.mapError(mapError(input, "update-thread", threadId)));
-            // A blocked Auto message started no run, but the thread still gets the workspace it
-            // asked for, so the send that routes later starts there, not in the shared checkout.
-            const routingBlocked =
-              current?.runs.some((run) => run.id === runId && run.routingBlocked !== undefined) ===
-              true;
             if (
               current !== null &&
-              (routingBlocked
-                ? current.thread.worktreePath !== null
-                : !current.runs.some((run) => run.id === runId && run.status === "preparing"))
+              !current.runs.some((run) => run.id === runId && run.status === "preparing")
             ) {
               return yield* releasePreparation(input.commandId);
             }
@@ -1823,7 +1781,7 @@ const make = Effect.gen(function* () {
                   : { linkOrigin: committedThread.linkOrigin }),
               },
               threadId,
-              routingBlocked ? null : runId,
+              runId,
             );
           }).pipe(Effect.onError(() => releasePreparation(input.commandId)));
         }
@@ -1909,7 +1867,6 @@ const make = Effect.gen(function* () {
     thread: OrchestrationV2ThreadProjection["thread"],
     run: OrchestrationV2ThreadProjection["runs"][number],
     workspacePreparation: ThreadLaunchWorkspaceStrategy,
-    releaseRunId: RunId | null = run.id,
   ) {
     const { messages } = yield* threads.getThreadRecords(input.threadId, ["messages"], {
       messageIds: [run.userMessageId],
@@ -1948,43 +1905,9 @@ const make = Effect.gen(function* () {
             }),
       },
       input.threadId,
-      releaseRunId,
+      run.id,
     );
   });
-
-  // A blocked Auto launch sets up its worktree without a run to retry, so a failed setup, or one a
-  // restart cut short, starts again on the next message. Messages stay queued until it finishes.
-  const resumeBlockedWorkspace: ThreadLaunchService["Service"]["resumeBlockedWorkspace"] =
-    Effect.fn("ThreadLaunchService.resumeBlockedWorkspace")(function* (input) {
-      yield* Effect.gen(function* () {
-        const { thread, runs } = yield* threads.getThreadRecords(input.threadId, ["runs"]);
-        const blocked = latestExecutedRun(runs);
-        const workspacePreparation = blocked?.workspacePreparation;
-        if (
-          thread.worktreePath !== null ||
-          blocked?.routingBlocked === undefined ||
-          workspacePreparation?.type !== "worktree" ||
-          (yield* setupTracker.get(input.threadId))?.phase === "running" ||
-          !(yield* reservePreparation(input.commandId))
-        ) {
-          return;
-        }
-        yield* scheduleRunPreparation(
-          { ...input, runId: blocked.id },
-          thread,
-          blocked,
-          workspacePreparation,
-          null,
-        ).pipe(Effect.onError(() => releasePreparation(input.commandId)));
-      }).pipe(
-        Effect.catchCause((cause) =>
-          Effect.logWarning("Blocked Auto workspace setup could not restart", {
-            threadId: input.threadId,
-            cause,
-          }),
-        ),
-      );
-    });
 
   const resolveClientWorkspaceStrategy: ThreadLaunchService["Service"]["resolveClientWorkspaceStrategy"] =
     Effect.fn("ThreadLaunchService.resolveClientWorkspaceStrategy")(function* (input) {
@@ -2020,7 +1943,6 @@ const make = Effect.gen(function* () {
     resolveClientWorkspaceStrategy,
     retryPreparation,
     prepareRun,
-    resumeBlockedWorkspace,
   });
 });
 

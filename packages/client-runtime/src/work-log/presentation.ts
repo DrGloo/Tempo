@@ -19,7 +19,7 @@ import {
 import { classifyMarkdownImageSource } from "@drgloo/client-runtime/markdown-images";
 import { resolveMediaSource } from "@drgloo/client-runtime/media-source";
 import { sourceControlClients } from "@drgloo/client-runtime/source-control-clients";
-import { isWorkspaceImagePreviewPath } from "@drgloo/shared/mediaPreview";
+import { viewedImagePreviewPath } from "@drgloo/shared/mediaPreview";
 import { formatTokens } from "@drgloo/shared/usageFormat";
 import {
   classifyToolActivity,
@@ -27,8 +27,6 @@ import {
   formatSearchToolLabel,
 } from "@drgloo/shared/toolActivity";
 import { toolOutputIndicatesFailure } from "@drgloo/shared/toolOutput";
-import type { MessageResolver } from "../errors/translatable.ts";
-import { safeResolver } from "../i18n/safeResolver.ts";
 
 import {
   summarizeTempoToolCalls,
@@ -36,8 +34,9 @@ import {
   tempoToolResultIndicatesFailure,
   type TempoToolSummaryCall,
 } from "@drgloo/client-runtime/tempoToolSummary";
-import { msg, plural, part } from "gt-i18n";
+import { mFallback, msg, plural, part } from "gt-i18n";
 import { tempoToolSentence } from "./tempoToolSentences.ts";
+import type { M } from "gt-i18n";
 
 export type WorkLogToolLifecycleStatus = RuntimeItemStatus | "stopped" | "idle";
 
@@ -78,11 +77,7 @@ export function contextCompactionTokenCounts(
   return { before: formatTokens(item.beforeTokenCount), after: formatTokens(item.afterTokenCount) };
 }
 
-export function contextCompactionLabel(
-  item: CompactionLabelItem,
-  resolve: MessageResolver = safeResolver(),
-): string {
-  resolve = safeResolver(resolve);
+export function contextCompactionLabel(item: CompactionLabelItem, resolve: M = mFallback): string {
   if (item.status === "failed") return resolve(msg("Context compaction failed"));
   if (item.status === "cancelled" || item.status === "interrupted")
     return resolve(msg("Context compaction stopped"));
@@ -195,7 +190,7 @@ function resolveTempoMcpToolPresentation(
   definition: TempoMcpToolDefinition | null,
   status: string | undefined,
   data: unknown,
-  resolve: MessageResolver,
+  resolve: M,
 ) {
   if (!definition) return null;
   const detail = definition.labels[3];
@@ -269,9 +264,8 @@ export function liveActivityToolStatus(status: string | undefined, presentTense:
 
 export function genericCommandStatusLabel(
   status: ReturnType<typeof liveActivityToolStatus>,
-  resolve: MessageResolver = safeResolver(),
+  resolve: M = mFallback,
 ) {
-  resolve = safeResolver(resolve);
   return resolve(
     status === "inProgress"
       ? msg("Running command")
@@ -293,9 +287,8 @@ export function commandlessCommandLabel(
     "itemType" | "command" | "toolTitle" | "label" | "structuredPayload"
   >,
   status: ReturnType<typeof liveActivityToolStatus>,
-  resolve: MessageResolver = safeResolver(),
+  resolve: M = mFallback,
 ): string | null {
-  resolve = safeResolver(resolve);
   if (entry.itemType !== "command_execution" || entry.command?.trim()) return null;
   // The provider's own title, before a client substitutes its translated fallback.
   const title = (
@@ -312,9 +305,8 @@ export function resolveWorkEntryToolPresentation(
     "label" | "toolTitle" | "toolData" | "toolLifecycleStatus" | "structuredPayload"
   >,
   fallbackStatus?: "inProgress" | "completed",
-  resolve: MessageResolver = safeResolver(),
+  resolve: M = mFallback,
 ) {
-  resolve = safeResolver(resolve);
   const definition = resolveTempoMcpToolDefinition(
     workEntryToolName(entry),
     workEntryToolInput(entry),
@@ -415,6 +407,10 @@ export function workEntryDisplayIndicatesToolFailure(entry: WorkLogPresentationE
   ));
 }
 
+export function workEntryIsFoldableTrailingActivity(entry: WorkLogPresentationEntry): boolean {
+  return entry.toolLifecycleStatus !== "inProgress" && !workEntryDisplayIndicatesToolFailure(entry);
+}
+
 const HIDEABLE_TOOL_CALL_ITEM_TYPES: ReadonlySet<WorkLogPresentationEntry["itemType"]> = new Set([
   "command_execution",
   "file_change",
@@ -508,21 +504,11 @@ export function workEntryViewedImagePath(entry: WorkLogPresentationEntry): strin
 }
 
 function viewedImagePathOf(entry: WorkLogPresentationEntry): string | null {
-  const viewedImagePath = entry.viewedImagePath?.trim();
-  if (
-    viewedImagePath !== undefined &&
-    !/[\r\n]/.test(viewedImagePath) &&
-    isWorkspaceImagePreviewPath(viewedImagePath)
-  ) {
-    return viewedImagePath;
-  }
-  const detail = entry.detail?.trim();
-  return toolGroupAction(entry) === "read" &&
-    detail !== undefined &&
-    !/[\r\n]/.test(detail) &&
-    isWorkspaceImagePreviewPath(detail)
-    ? detail
-    : null;
+  return (
+    viewedImagePreviewPath(entry.viewedImagePath) ??
+    (toolGroupAction(entry) === "read" ? viewedImagePreviewPath(entry.detail) : undefined) ??
+    null
+  );
 }
 
 /** Distinct images the agent opened across a tool group, in viewing order. */
@@ -620,11 +606,7 @@ function toolGroupActionCount(
   return files.size + entriesWithoutFiles;
 }
 
-function toolGroupActionLabel(
-  action: ToolGroupAction,
-  count: number,
-  resolve: MessageResolver,
-): string {
+function toolGroupActionLabel(action: ToolGroupAction, count: number, resolve: M): string {
   switch (action) {
     case "link-pr":
       return resolve(
@@ -781,7 +763,7 @@ function toolGroupActionLabel(
   }
 }
 
-function joinClauses(items: ReadonlyArray<string>, resolve: MessageResolver): string {
+function joinClauses(items: ReadonlyArray<string>, resolve: M): string {
   if (items.length < 2) return items[0] ?? "";
   if (items.length === 2) {
     return resolve(msg`${{ first: items[0]! }} and ${{ second: items[1]! }}`);
@@ -826,7 +808,6 @@ function summaryActionPriority(action: ToolGroupAction | TempoMcpToolSummaryActi
     case "thread-update":
     case "queue-edit":
     case "queue-cancel":
-    case "queue-resume":
     case "queue-reorder":
     case "queue-steer":
     case "question-respond":
@@ -837,6 +818,8 @@ function summaryActionPriority(action: ToolGroupAction | TempoMcpToolSummaryActi
     case "project-clone":
     case "environment-update":
     case "theme-set":
+    case "mcp-server-update":
+    case "mcp-server-remove":
     case "attachment-prepare":
     case "attachment-discard":
     case "attachment-send":
@@ -859,12 +842,11 @@ function summarizedSteps(
 
 export function summarizeToolGroup(
   entries: ReadonlyArray<WorkLogPresentationEntry>,
-  resolve: MessageResolver = safeResolver(),
+  resolve: M = mFallback,
 ): {
   summary: string;
   hasFailure: boolean;
 } {
-  resolve = safeResolver(resolve);
   const toolEntries = entries.filter((entry) => entry.itemType !== "reasoning");
   if (entries.length > 0 && toolEntries.length === 0) {
     return {
@@ -993,13 +975,96 @@ export function toolGroupSummaryKind(
   return fallbackKinds.size === 1 ? fallbackKinds.values().next().value! : "mixed";
 }
 
+const isBlank = (char: string) => char === "" || /\s/.test(char);
+const isPunctuation = (char: string) => /[\p{P}\p{S}]/u.test(char);
+const isPathSeparator = (char: string) => char === "/" || char === "\\";
+
+// Removes the `**` pairs Markdown reads as bold and keeps code spans, exponents (`2**3`) and
+// globstars (`src/**`). A pair whose ends could both be literal is bold around one word, or around
+// a path with no other asterisk in it (`**/my dir/**`), unless its paragraph has another globstar:
+// `**/*.ts, **/foo/** and dist/**` is three globs.
+function stripBoldMarkers(text: string): string {
+  if (!text.includes("**")) return text;
+  const codeSpans = [...text.matchAll(/(?<!`)(`+)(?!`)[^]*?(?<!`)\1(?!`)/g)].map(
+    (match) => [match.index, match.index + match[0].length] as const,
+  );
+  const removed = new Set<number>();
+  let pathPairs: number[] = [];
+  let pathRuns: number[] = [];
+  let openers: Array<{
+    index: number;
+    end: number;
+    certain: boolean;
+    path: boolean;
+    unclosed: boolean;
+  }> = [];
+  let scanned = 0;
+  // A thought is read while it streams, so bold that has not closed yet is still bold.
+  const endParagraph = () => {
+    for (const opener of openers) if (opener.unclosed) removed.add(opener.index);
+    if (pathRuns.every((index) => removed.has(index) || pathPairs.includes(index))) {
+      for (const index of pathPairs) removed.add(index);
+    }
+    openers = [];
+    pathPairs = [];
+    pathRuns = [];
+  };
+  for (const match of text.matchAll(/(?<!\*)\*{2,3}(?!\*)/g)) {
+    const index = match.index;
+    const end = index + match[0].length;
+    if (codeSpans.some(([start, stop]) => index > start && index < stop)) continue;
+    if (/\n[ \t]*\n/.test(text.slice(scanned, index))) endParagraph();
+    scanned = end;
+    const prev = text[index - 1] ?? "";
+    const next = text[end] ?? "";
+    if (isPathSeparator(prev) || isPathSeparator(next)) pathRuns.push(index);
+    // A backslash escapes the asterisk after it.
+    if (prev === "\\" || (prev === "/" && isPathSeparator(next))) continue;
+    const leftFlanking =
+      !isBlank(next) && (!isPunctuation(next) || isBlank(prev) || isPunctuation(prev));
+    const rightFlanking =
+      !isBlank(prev) && (!isPunctuation(prev) || isBlank(next) || isPunctuation(next));
+    const opener = openers.at(-1);
+    if (opener && rightFlanking) {
+      const inner = text.slice(opener.end, index);
+      const certain = opener.certain || (!leftFlanking && prev !== "/");
+      const aroundPath = opener.path && prev === "/" && !inner.includes("*");
+      if (certain || !/\s/.test(inner) || aroundPath) {
+        if (!certain && aroundPath) pathPairs.push(opener.index, index);
+        else removed.add(opener.index).add(index);
+        openers.pop();
+        continue;
+      }
+    }
+    if (!leftFlanking) continue;
+    openers.push({
+      index,
+      end,
+      // After a closing bracket it is an exponent: `(a+b)**2`.
+      certain: !rightFlanking && !isPathSeparator(next) && !/[)\]}]/.test(prev),
+      path: !rightFlanking && isPathSeparator(next),
+      unclosed: isBlank(prev) && /[\p{L}\p{N}`]/u.test(next),
+    });
+  }
+  endParagraph();
+  let stripped = "";
+  let from = 0;
+  for (const index of [...removed].sort((a, b) => a - b)) {
+    stripped += text.slice(from, index);
+    from = index + 2;
+  }
+  return stripped + text.slice(from);
+}
+
 export function liveThoughtLine(markdown: string): string {
   const heading = /^\s*\*\*([^*\r\n]+)\*\*[ \t]*\r?(?:\n|$)/.exec(markdown)?.[1];
-  const text = (heading ?? markdown)
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/^[ \t]*(?:#{1,6}|[-*+]|\d+\.)[ \t]+/gm, "")
-    .replace(/`+|\*\*|~~/g, "")
-    .replace(/(^|[^\w*])[*_]([^*_\n]+)[*_](?![\w*])/g, "$1$2")
+  const text = stripBoldMarkers(
+    (heading ?? markdown)
+      .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+      .replace(/^[ \t]*(?:#{1,6}|[-*+]|\d+\.)[ \t]+/gm, ""),
+  )
+    .replace(/`+|~~/g, "")
+    .replace(/(^|[^\w*])[*_](?!\s)([^*_\n]+)(?<!\s)[*_](?![\w*])/g, "$1$2")
     .replace(/\s+/g, " ")
     .trim();
   if (heading !== undefined) return text;

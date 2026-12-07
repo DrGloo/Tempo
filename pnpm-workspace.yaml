@@ -85,6 +85,8 @@ catalog:
   remark-rehype: 11.1.2
   unified: 11.0.5
 
+  jsonc-parser: 3.3.1
+  "@exodus/bytes": 1.15.1
 overrides:
   # Pin every patched package, including transitive dependencies, so lockfile-free
   # release installs cannot drift past the patch. Update these with patchedDependencies.
@@ -97,7 +99,7 @@ overrides:
   mdast-util-to-hast: 13.2.1
   expo-audio: 58.0.12
   expo-network: 58.0.5
-  "@cursor/sdk": 1.5.4
+  "@cursor/sdk": 1.5.5
   expo-sharing: 58.0.23
   expo-widgets: 58.0.29
   "@ff-labs/fff-node": 0.11.0
@@ -254,7 +256,6 @@ patchedDependencies:
   electron-updater@6.8.9: patches/electron-updater@6.8.9.patch
   # Preserve resume for runs saved before 1.5.4. Report startup phases and keep background
   # shells alive for the host. Refresh model lists on a miss and clone marketplace caches sparsely.
-  "@cursor/sdk@1.5.4": patches/@cursor__sdk@1.5.4.patch
   # Android: a marker orient other than "auto" or a number (auto-start-reverse) no longer throws.
   react-native-svg@15.16.1: patches/react-native-svg@15.16.1.patch
   # Android: double-tap zoom no longer cancels itself, and taps near a link open it.
@@ -286,7 +287,6 @@ patchedDependencies:
   # Intern ScopedVariables cache keys, fast-path unstyled native View/Text and simple store keys,
   # cache culori parsing per CSS variable, and skip redundant initial useResolveClassNames work.
   uniwind@1.13.2: patches/uniwind@1.13.2.patch
-
 # Unmet peers fail resolution, so a pin outside a dependency's peer range is
 # caught when the lockfile changes instead of scrolling past as a warning.
 strictPeerDependencies: true
@@ -333,12 +333,12 @@ minimumReleaseAgeExclude:
   - "@anthropic-ai/claude-agent-sdk@0.3.321"
   - "@pierre/diffs@1.7.0-beta.4"
   - "@pierre/highlights@0.5.0"
-  - "@cursor/sdk-darwin-arm64@1.5.4"
-  - "@cursor/sdk-darwin-x64@1.5.4"
-  - "@cursor/sdk-linux-arm64@1.5.4"
-  - "@cursor/sdk-linux-x64@1.5.4"
-  - "@cursor/sdk-win32-x64@1.5.4"
-  - "@cursor/sdk@1.5.4"
+  - "@cursor/sdk-darwin-arm64@1.5.5"
+  - "@cursor/sdk-darwin-x64@1.5.5"
+  - "@cursor/sdk-linux-arm64@1.5.5"
+  - "@cursor/sdk-linux-x64@1.5.5"
+  - "@cursor/sdk-win32-x64@1.5.5"
+  - "@cursor/sdk@1.5.5"
   - "@effect/atom-react@4.2.0"
   - "@effect/graphql-generator@4.2.0"
   - "@effect/openapi-generator@4.2.0"

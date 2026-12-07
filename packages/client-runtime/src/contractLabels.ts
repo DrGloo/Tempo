@@ -1,4 +1,3 @@
-import type { MessageResolver } from "./errors/translatable.ts";
 /**
  * Translatable copies of the English labels in `@drgloo/contracts` helpers. Same ids, same
  * English; apps call these instead of the contracts helpers so the text follows the UI language.
@@ -20,6 +19,7 @@ import {
 } from "@drgloo/contracts";
 import type { IdleCompactionMode } from "@drgloo/contracts/settings";
 import { mFallback, msg, type Msg } from "gt-i18n";
+import type { M } from "gt-i18n";
 
 // Contracts decides each stage's English label; this table only makes that text translatable.
 const WORKTREE_SETUP_STAGE_LABELS: Readonly<Record<string, string>> = {
@@ -31,10 +31,7 @@ const WORKTREE_SETUP_STAGE_LABELS: Readonly<Record<string, string>> = {
 };
 
 /** @public */
-export function worktreeSetupStageLabel(
-  id: WorktreeSetupStageId,
-  resolve: MessageResolver = mFallback,
-): string {
+export function worktreeSetupStageLabel(id: WorktreeSetupStageId, resolve: M = mFallback): string {
   const english = contractsWorktreeSetupStageLabel(id);
   return resolve(WORKTREE_SETUP_STAGE_LABELS[english] ?? english);
 }
@@ -45,7 +42,7 @@ const RUN_STOP_REASON_LABELS: Readonly<Record<string, string>> = {
   [RUN_STOPPED_BY_PROVIDER_REASON]: msg("Stopped by the provider"),
 };
 
-export function runStopReasonLabel(reason: string, resolve: MessageResolver = mFallback): string {
+export function runStopReasonLabel(reason: string, resolve: M = mFallback): string {
   const label = RUN_STOP_REASON_LABELS[reason];
   return label === undefined ? reason : resolve(label);
 }
@@ -59,17 +56,14 @@ const PROJECT_CLONE_STAGE_LABELS: Record<ProjectCloneStage, string | Msg> = {
 };
 
 /** @public */
-export function projectCloneStageLabel(
-  stage: ProjectCloneStage,
-  resolve: MessageResolver = mFallback,
-): string {
+export function projectCloneStageLabel(stage: ProjectCloneStage, resolve: M = mFallback): string {
   return resolve(PROJECT_CLONE_STAGE_LABELS[stage]);
 }
 
 /** @public */
 export function projectCloneProgressSummary(
   snapshot: Pick<ProjectCloneSnapshot, "stage" | "percent" | "detail" | "stalled">,
-  resolve: MessageResolver = mFallback,
+  resolve: M = mFallback,
 ): string {
   const parts = [projectCloneStageLabel(snapshot.stage, resolve)];
   if (snapshot.percent !== null) parts.push(`${snapshot.percent}%`);
@@ -80,18 +74,12 @@ export function projectCloneProgressSummary(
 }
 
 /** @public */
-export function managedUpdatesMessage(
-  organization: string,
-  resolve: MessageResolver = mFallback,
-): string {
+export function managedUpdatesMessage(organization: string, resolve: M = mFallback): string {
   return resolve(msg`${{ organization }} manages Tempo updates.`);
 }
 
 /** @public */
-export function managedNightlyDeniedMessage(
-  organization: string,
-  resolve: MessageResolver = mFallback,
-): string {
+export function managedNightlyDeniedMessage(organization: string, resolve: M = mFallback): string {
   return resolve(
     msg`${{ organization }} manages Tempo updates. Only stable releases can be installed.`,
   );
@@ -100,7 +88,7 @@ export function managedNightlyDeniedMessage(
 /** @public */
 export function managedUpdatesDenial(
   summary: ManagedPolicySummary | undefined,
-  resolve: MessageResolver = mFallback,
+  resolve: M = mFallback,
 ): string | undefined {
   return summary !== undefined && contractsManagedUpdatesDenial(summary) !== undefined
     ? managedUpdatesMessage(summary.organization, resolve)
@@ -111,7 +99,7 @@ export function managedUpdatesDenial(
 export function managedRuntimeModeCeilingMessage(
   organization: string,
   ceiling: RuntimeMode,
-  resolve: MessageResolver = mFallback,
+  resolve: M = mFallback,
 ): string {
   switch (ceiling) {
     case "approval-required":
@@ -129,7 +117,7 @@ export function managedRuntimeModeCeilingMessage(
 export function managedRuntimeModeDenial(
   summary: ManagedPolicySummary | undefined,
   mode: RuntimeMode,
-  resolve: MessageResolver = mFallback,
+  resolve: M = mFallback,
 ): string | undefined {
   const ceiling = summary?.limits?.maxRuntimeMode;
   return summary !== undefined && ceiling !== undefined && isRuntimeModeAbove(mode, ceiling)
@@ -141,7 +129,7 @@ export function managedRuntimeModeDenial(
 export function providerRuntimeModeLimitMessage(
   limits: ReadonlyArray<ProviderRuntimeModeLimit> | undefined,
   mode: RuntimeMode,
-  resolve: MessageResolver = mFallback,
+  resolve: M = mFallback,
 ): string | undefined {
   const limit = limits?.find((candidate) => candidate.mode === mode);
   if (limit === undefined) return undefined;
@@ -169,7 +157,7 @@ export type ManagedCapability =
 function managedCapabilityDeniedMessage(
   organization: string,
   capability: ManagedCapability,
-  resolve: MessageResolver,
+  resolve: M,
 ): string {
   switch (capability) {
     case "remoteClients":
@@ -197,7 +185,7 @@ function managedCapabilityDeniedMessage(
 export function managedCapabilityDenial(
   summary: ManagedPolicySummary | undefined,
   capability: ManagedCapability,
-  resolve: MessageResolver = mFallback,
+  resolve: M = mFallback,
 ): string | undefined {
   return summary !== undefined &&
     contractsManagedCapabilityDenial(summary, capability) !== undefined
@@ -215,7 +203,7 @@ const IDLE_COMPACTION_MODE_LABELS: Record<IdleCompactionMode | "default", string
 /** @public Labels for `IDLE_COMPACTION_MODES` values, plus the per-instance "default". */
 export function idleCompactionModeLabel(
   mode: IdleCompactionMode | "default",
-  resolve: MessageResolver = mFallback,
+  resolve: M = mFallback,
 ): string {
   return resolve(IDLE_COMPACTION_MODE_LABELS[mode]);
 }
@@ -249,7 +237,7 @@ const BROWSER_IMPORT_FAILURE_MESSAGES: Record<BrowserImportFailureReason, string
 /** @public `BROWSER_IMPORT_FAILURE_COPY[reason]`, translated. */
 export function browserImportFailureMessage(
   reason: BrowserImportFailureReason,
-  resolve: MessageResolver = mFallback,
+  resolve: M = mFallback,
 ): string {
   return resolve(BROWSER_IMPORT_FAILURE_MESSAGES[reason]);
 }
@@ -269,10 +257,7 @@ const INSTALL_HINTS = [
 ];
 
 /** @public A source-control `installHint`, translated when it is one of the server's fixed hints. */
-export function sourceControlInstallHintText(
-  hint: string,
-  resolve: MessageResolver = mFallback,
-): string {
+export function sourceControlInstallHintText(hint: string, resolve: M = mFallback): string {
   const known = INSTALL_HINTS.find((entry) => mFallback(entry) === hint);
   return known === undefined ? hint : resolve(known);
 }

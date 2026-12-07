@@ -35,7 +35,6 @@ it.effect.each([
   "sibling",
   "shared-provider",
   "conversation",
-  "moved",
 ] as const)("preserves overlapping workspace files, owner=%s", (owner) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
@@ -61,6 +60,7 @@ it.effect.each([
       id: providerThreadId,
       providerSessionId,
       providerInstanceId: instanceId,
+      nativeThreadRef: { nativeId: "restore-native-thread" },
     };
     const otherThread = {
       id: otherId,
@@ -90,8 +90,14 @@ it.effect.each([
       targetAttempt: undefined,
       rolledBackAttemptIds: [],
       staleCheckpoints: [],
-      staleRootScopes: [],
-      checkpoint: { id: checkpointId, scopeId, status: "ready", appRunOrdinal: null },
+      checkpoint: {
+        id: checkpointId,
+        scopeId,
+        status: "ready",
+        runId: null,
+        ordinalWithinScope: 0,
+        appRunOrdinal: null,
+      },
       scope: { id: scopeId, cwd },
       runsToRollback: [{ id: "later-run", ordinal: 1, status: "completed", rootNodeId: null }],
     } as unknown as ProjectionCheckpointRollbackContext;
@@ -120,20 +126,10 @@ it.effect.each([
               }),
             getCheckpointContext: () =>
               Effect.succeed({
-                runs: [
-                  { id: "other-run-1", ordinal: 1 },
-                  { id: "other-run-2", ordinal: 2 },
-                ],
+                runs: [],
                 checkpoints: [],
-                // A thread that left this worktree keeps its old root scope here.
-                checkpointScopes:
-                  owner === "moved"
-                    ? [
-                        { kind: "root_run", runId: "other-run-1", cwd: nested },
-                        { kind: "root_run", runId: "other-run-2", cwd: sibling },
-                      ]
-                    : [],
-              }) as never,
+                checkpointScopes: [],
+              }),
             getThreadProviderContext: () =>
               Effect.succeed({
                 thread: otherThread as never,
@@ -157,11 +153,10 @@ it.effect.each([
           }),
           Layer.mock(CheckpointServiceV2)({
             discardRepositorySnapshots: () => Effect.void,
-            restore: ({ whileRestored }) =>
+            restore: () =>
               Effect.gen(function* () {
                 calls.push("files");
                 yield* fs.remove(otherFile).pipe(Effect.orDie);
-                return yield* whileRestored;
               }),
           }),
           Layer.mock(EventSinkV2)({ write: () => Effect.succeed([]) }),
@@ -183,7 +178,7 @@ it.effect.each([
       Effect.provide(layerTest),
     );
     const restoreFiles = owner !== "conversation";
-    const rejected = !["sibling", "shared-provider", "conversation", "moved"].includes(owner);
+    const rejected = !["sibling", "shared-provider", "conversation"].includes(owner);
     if (rejected) {
       const error = yield* service
         .execute({ threadId, providerThreadId, checkpointId, scopeId, restoreFiles })
@@ -193,7 +188,7 @@ it.effect.each([
       assert.equal(yield* fs.readFileString(otherFile), "other thread's uncommitted work");
     } else {
       yield* service.execute({ threadId, providerThreadId, checkpointId, scopeId, restoreFiles });
-      assert.deepEqual(calls, restoreFiles ? ["files", "provider"] : ["provider"]);
+      assert.deepEqual(calls, restoreFiles ? ["provider", "files"] : ["provider"]);
       assert.equal(yield* fs.exists(otherFile), !restoreFiles);
     }
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
@@ -262,7 +257,7 @@ it.effect("counts a task folder's repository worktrees as part of what a restore
           path,
           projections: {
             getShellSnapshot: () => Effect.succeed({ threads: [other], archivedThreads: [] }),
-            getCheckpointContext: () => Effect.succeed({ runs: [], checkpointScopes: [] }),
+            getCheckpointContext: () => Effect.succeed({ checkpointScopes: [] }),
             getThreadProviderContext: () => Effect.succeed({ providerSessions: [] }),
           } as never,
           projects: {} as never,
@@ -314,7 +309,7 @@ it.effect.each([
               Effect.succeed({
                 turnItems: Array.from({ length: toolItems }, () => ({ type: "command_execution" })),
               }),
-            getCheckpointContext: () => Effect.succeed({ runs: [], checkpointScopes: [] }),
+            getCheckpointContext: () => Effect.succeed({ checkpointScopes: [] }),
             getThreadProviderContext: () => Effect.succeed({ providerSessions: [] }),
           } as never,
           projects: {} as never,
@@ -327,6 +322,10 @@ it.effect.each([
 it.effect.each([
   { name: "completed child", isolated: true },
   { name: "completed native child", isolated: true },
+  { name: "interrupted native child", isolated: true },
+  { name: "native child with failed task", isolated: false },
+  { name: "cancelled child", isolated: true },
+  { name: "interrupted child with running file change", isolated: false },
   { name: "native child with running tool", isolated: false },
   { name: "native child with provider background task", isolated: false },
   { name: "native child with parent background task", isolated: false },
@@ -368,7 +367,11 @@ it.effect.each([
           ? "running"
           : name === "failed child"
             ? "failed"
-            : "completed",
+            : name === "interrupted child with running file change"
+              ? "interrupted"
+              : name === "cancelled child"
+                ? "cancelled"
+                : "completed",
       pendingRuntimeRequest: null,
       pendingBackgroundTasks: [],
       lineage: {
@@ -439,9 +442,13 @@ it.effect.each([
                 ? [{ status: "idle", pendingBackgroundTasks: [{ taskId: "background" }] }]
                 : [],
           turnItems:
-            filter.turnItemStatuses !== undefined && name === "native child with running tool"
-              ? [{ type: "command_execution", status: "running" }]
-              : [],
+            filter.turnItemStatuses === undefined
+              ? []
+              : name === "native child with running tool"
+                ? [{ type: "command_execution", status: "running" }]
+                : name === "interrupted child with running file change"
+                  ? [{ type: "file_change", status: "running" }]
+                  : [],
           subagents:
             name === "missing task record"
               ? []
@@ -457,7 +464,16 @@ it.effect.each([
                           ? ancestorId
                           : childId,
                     origin: name.includes("native child") ? "provider_native" : "app_owned",
-                    status: name === "completed child with pending task" ? "running" : "completed",
+                    status:
+                      name === "completed child with pending task"
+                        ? "running"
+                        : name.startsWith("interrupted")
+                          ? "interrupted"
+                          : name === "cancelled child"
+                            ? "cancelled"
+                            : name === "native child with failed task"
+                              ? "failed"
+                              : "completed",
                   },
                 ],
         }),

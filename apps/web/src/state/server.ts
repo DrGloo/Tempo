@@ -36,9 +36,6 @@ export const serverEnvironment = createServerEnvironmentAtoms(connectionAtomRunt
   initialConfigValueAtom: environmentSession.initialConfigValueAtom,
   ...WEB_SERVER_CONFIG_SUBSCRIPTION_OPTIONS,
   omitRefreshedProviders: true,
-  keybindingsOverridesOnly: true,
-  modelCapabilityProfiles: true,
-  sparseSettings: true,
 });
 export const environmentUpdateStatesAtom = environmentAtomList(
   "web-environment-update-states",
@@ -87,6 +84,14 @@ const primaryServerStateAtom = Atom.make((get): PrimaryServerState => {
 export const primaryServerConfigAtom = Atom.make(
   (get): ServerConfig | null => get(primaryServerStateAtom).config,
 ).pipe(Atom.withLabel("web-primary-server-config"));
+
+// The config cache can outlive the session and predate an opt-out.
+export const primaryRelayTracingAllowedAtom = Atom.make((get): boolean | null => {
+  const environmentId = get(primaryEnvironmentIdAtom);
+  const config =
+    environmentId === null ? null : get(environmentSession.initialConfigValueAtom(environmentId));
+  return config === null ? null : config.observability.relayTracingAllowed !== false;
+}).pipe(Atom.withLabel("web-primary-relay-tracing-allowed"));
 
 export const primaryServerConfigEventAtom = Atom.make(
   (get): ServerConfigStreamEvent | null => get(primaryServerStateAtom).latestEvent,
@@ -236,7 +241,9 @@ export function createProviderLastCheckedAtAtom(
     const serverCheckedAt = latestProviderCheckedAt(get(providersAtom) ?? EMPTY_SERVER_PROVIDERS);
     if (serverCheckedAt === null) return null;
     const manualRefresh = get(manualRefreshStampAtom);
-    return manualRefresh !== null && manualRefresh.serverCheckedAt === serverCheckedAt
+    return manualRefresh !== null &&
+      manualRefresh.serverCheckedAt === serverCheckedAt &&
+      manualRefresh.refreshedAt > serverCheckedAt
       ? manualRefresh.refreshedAt
       : serverCheckedAt;
   });

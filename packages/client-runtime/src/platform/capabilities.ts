@@ -1,9 +1,9 @@
-import type { AuthClientPresentationMetadata } from "@drgloo/contracts/auth";
-import { EnvironmentId } from "@drgloo/contracts/baseSchemas";
-import type {
-  DesktopSshEnvironmentBootstrap,
-  DesktopSshEnvironmentTarget,
-} from "@drgloo/contracts/ipc";
+import {
+  type AuthClientPresentationMetadata,
+  type DesktopSshEnvironmentBootstrap,
+  type DesktopSshEnvironmentTarget,
+  EnvironmentId,
+} from "@drgloo/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import type * as Option from "effect/Option";
@@ -41,6 +41,17 @@ export class RelayDeviceIdentity extends Context.Service<
     readonly deviceId: Effect.Effect<Option.Option<string>, ConnectionAttemptError>;
   }
 >()("@drgloo/client-runtime/platform/capabilities/RelayDeviceIdentity") {}
+
+/**
+ * A random id this client keeps across launches. Environments it connects to
+ * record its hash, so two environments opened from one device share an owner
+ * in analytics even when nobody is signed in.
+ */
+export class AnalyticsDevice extends Context.Reference<{
+  readonly id: Effect.Effect<Option.Option<string>>;
+}>("@drgloo/client-runtime/platform/capabilities/AnalyticsDevice", {
+  defaultValue: () => ({ id: Effect.succeedNone }),
+}) {}
 
 export class ClientPresentation extends Context.Service<
   ClientPresentation,

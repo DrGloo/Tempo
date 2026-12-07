@@ -1,9 +1,9 @@
 import type { RepositoryIdentity } from "@drgloo/contracts";
 import { canonicalizeGitCafePullRequestUrl } from "@drgloo/source-control-definitions/registry";
-import type { MessageResolver } from "./errors/translatable.ts";
 
 import { sourceControlClients, type ChangeRequestTerminology } from "./sourceControlClients.ts";
 import { mFallback, msg } from "gt-i18n";
+import type { M } from "gt-i18n";
 
 const PULL_REQUEST_NUMBER_PATTERN = /^#?(\d+)$/;
 
@@ -79,7 +79,7 @@ export function resolveLinkPullRequestInput(
     } | null;
     readonly hasProject: (reference: ResolvedLink) => boolean;
   },
-  resolve: MessageResolver = mFallback,
+  resolve: M = mFallback,
 ): { link: ResolvedLink } | { error: string } | null {
   const parsed =
     sourceControlClients.parseChangeRequestUrl(input.reference.trim()) !== null

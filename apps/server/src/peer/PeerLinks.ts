@@ -5,6 +5,8 @@ import {
   EnvironmentHttpApi,
   EnvironmentId,
   type ExecutionEnvironmentCapabilities,
+  isManagedSettingPath,
+  managedPolicyDeniedMessage,
   MCP_PEER_LINK_SOFTWARE_ID,
   type PeerLink,
   type PeerLinkCreateInput,
@@ -35,13 +37,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiClient from "effect/http-api/HttpApiClient";
-import {
-  isLocalLoopbackHost,
-  isSharedAddressSpaceHost,
-  isTailnetHost,
-} from "@drgloo/shared/hostClassification";
-import { readTailscaleRoutedAddresses } from "@drgloo/tailscale";
-import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import { isLocalLoopbackHost, isTailnetHost } from "@drgloo/shared/hostClassification";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
@@ -64,7 +60,7 @@ export const probeTimeout = (origin: string) =>
 const LIST_PROBE_TIMEOUT = Duration.seconds(3);
 
 /** Node's TLS verification code in a failed request's cause chain, if any. */
-export const certificateErrorCode = (error: unknown) => {
+const certificateErrorCode = (error: unknown) => {
   let current = error;
   for (let depth = 0; depth < 6 && Predicate.isObject(current); depth++) {
     if (
@@ -141,7 +137,7 @@ export class PeerLinks extends Context.Service<
       expiresAt: DateTime.Utc,
     ) => Effect.Effect<void>;
   }
->()("@drgloo/tempo/peer/PeerLinks") {}
+>()("tempo/peer/PeerLinks") {}
 
 interface PeerLinkRow {
   readonly environment_id: string;
@@ -180,31 +176,31 @@ const failStorage = (cause: unknown) =>
  * code and then the link's token travel to it, so plain http is accepted only
  * where the network already encrypts: this machine, or a Tailscale address.
  */
-const peerOrigin = Effect.fnUntraced(function* (
-  url: string,
-  isRoutedTailnetAddress: (host: string) => Effect.Effect<boolean>,
-) {
+const peerOrigin = (url: string) => {
   const parsed = URL.parse(url);
   if (parsed === null || (parsed.protocol !== "https:" && parsed.protocol !== "http:")) {
-    return yield* new PeerLinkError({
-      reason: "unreachable",
-      // Never the address as given: it may hold a username, password or query.
-      message: "That address is not an http or https address.",
-    });
+    return Effect.fail(
+      new PeerLinkError({
+        reason: "unreachable",
+        // Never the address as given: it may hold a username, password or query.
+        message: "That address is not an http or https address.",
+      }),
+    );
   }
   if (
     parsed.protocol === "http:" &&
     !isLocalLoopbackHost(parsed.hostname) &&
-    !isTailnetHost(parsed.hostname) &&
-    !(yield* isRoutedTailnetAddress(parsed.hostname))
+    !isTailnetHost(parsed.hostname)
   ) {
-    return yield* new PeerLinkError({
-      reason: "unreachable",
-      message: `${parsed.origin} is plain http, which would send the link's credentials unencrypted. Use its https address, or its Tailscale address.`,
-    });
+    return Effect.fail(
+      new PeerLinkError({
+        reason: "unreachable",
+        message: `${parsed.origin} is plain http, which would send the link's credentials unencrypted. Use its https address, or its Tailscale address.`,
+      }),
+    );
   }
-  return parsed.origin;
-});
+  return Effect.succeed(parsed.origin);
+};
 
 /** The system error under a failed connection, such as ECONNREFUSED or ENOTFOUND. */
 const connectionCode = (cause: unknown) =>
@@ -257,22 +253,20 @@ const make = Effect.gen(function* () {
   const environment = yield* ServerEnvironment.ServerEnvironment;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const isOwnLoopback = yield* LoopbackHost;
-  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const enabled = serverSettings.getSettings.pipe(
     Effect.map((settings) => settings.linkedEnvironmentsEnabled),
     Effect.orElseSucceed(() => false),
   );
 
-  // WARP and carrier-grade NAT share 100.64.0.0/10, so such an address is a
-  // Tailscale one only while Tailscale routes it to this machine or a peer.
-  const isRoutedTailnetAddress = (host: string) =>
-    isSharedAddressSpaceHost(host)
-      ? readTailscaleRoutedAddresses.pipe(
-          Effect.map((addresses) => addresses.has(host)),
-          Effect.orElseSucceed(() => false),
-          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+  const policy = serverSettings.managedPolicy;
+  const policyDenial =
+    policy !== undefined && isManagedSettingPath(policy, "linkedEnvironmentsEnabled")
+      ? enabled.pipe(
+          Effect.map((on) =>
+            on ? undefined : managedPolicyDeniedMessage(policy.organization, "linked environments"),
+          ),
         )
-      : Effect.succeed(false);
+      : Effect.undefined;
 
   /** A fresh name for one link's token; the row records it. */
   const newSecretName = random.randomBytes(16).pipe(
@@ -478,7 +472,7 @@ const make = Effect.gen(function* () {
       urls,
       (url) =>
         Effect.gen(function* () {
-          const origin = yield* peerOrigin(url, isRoutedTailnetAddress);
+          const origin = yield* peerOrigin(url);
           // Loopback is this machine, where anything may answer as the one picked.
           if (isOwnLoopback(new URL(origin).hostname)) {
             return yield* new PeerLinkError({
@@ -520,7 +514,7 @@ const make = Effect.gen(function* () {
 
   /** The peer at `url`, with every address checked for credentials first. */
   const answeringAt = Effect.fn("PeerLinks.answeringAt")(function* (urls: ReadonlyArray<string>) {
-    const origins = yield* Effect.forEach(urls, (url) => peerOrigin(url, isRoutedTailnetAddress));
+    const origins = yield* Effect.forEach(urls, peerOrigin);
     const primary = origins[0]!;
     return { primary, peer: yield* probe(primary), origins };
   });
@@ -642,14 +636,10 @@ const make = Effect.gen(function* () {
         `.pipe(Effect.ignoreCause({ log: true }), Effect.as({ ...link, label }));
 
   const statusOf = Effect.fn("PeerLinks.statusOf")(function* (
-    row: PeerLinkRow,
+    link: PeerLink,
     now: DateTime.Utc,
-  ): Effect.fn.Return<PeerLinkSummary, PeerLinkError> {
-    const link = yield* toLink(row);
+  ): Effect.fn.Return<PeerLinkSummary> {
     if (DateTime.isLessThanOrEqualTo(link.expiresAt, now)) return { ...link, status: "expired" };
-    // Without its token the link can make no call; like an expired one, only linking again helps.
-    const stored = yield* secrets.get(row.secret_name).pipe(Effect.catch(failStorage));
-    if (Option.isNone(stored)) return { ...link, status: "expired" };
     // A race over no addresses never settles.
     if (link.urls.length === 0) return { ...link, status: "unreachable" };
     const answered = yield* Effect.raceAll(
@@ -662,9 +652,17 @@ const make = Effect.gen(function* () {
   });
 
   const list: PeerLinks["Service"]["list"] = Effect.gen(function* () {
-    const rows = yield* readRows;
+    const links = yield* Effect.forEach(yield* readRows, toLink);
     const now = yield* DateTime.now;
-    return yield* Effect.forEach(rows, (row) => statusOf(row, now), {
+    const denial = yield* policyDenial;
+    if (denial !== undefined) {
+      return links.map((link) => ({
+        ...link,
+        status: DateTime.isLessThanOrEqualTo(link.expiresAt, now) ? "expired" : "unreachable",
+        lastError: denial,
+      }));
+    }
+    return yield* Effect.forEach(links, (link) => statusOf(link, now), {
       concurrency: "unbounded",
     });
   });
@@ -751,6 +749,10 @@ const make = Effect.gen(function* () {
 
   const resolve: PeerLinks["Service"]["resolve"] = Effect.fn("PeerLinks.resolve")(
     function* (environmentId) {
+      const denial = yield* policyDenial;
+      if (denial !== undefined) {
+        return yield* new PeerLinkError({ reason: "disabled", message: denial });
+      }
       const notLinked = new PeerLinkError({
         reason: "unknown_link",
         message: `This environment is not linked to ${environmentId}. tempo_environment_links lists the linked ones.`,

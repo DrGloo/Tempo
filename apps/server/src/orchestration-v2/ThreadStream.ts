@@ -33,7 +33,7 @@ export const THREAD_RESUME_MAX_REPLAY_EVENTS = 128;
 export const THREAD_RESUME_MAX_REPLAY_ENCODED_BYTES = 1_048_576;
 
 /** Decoded objects and temporary strings exceed stored JSON size, even before wire slimming. */
-export const THREAD_RESUME_MAX_RAW_PAYLOAD_BYTES = 1_048_576;
+const THREAD_RESUME_MAX_RAW_PAYLOAD_BYTES = 1_048_576;
 
 export function isThreadReplayRawPayloadSafe(rawPayloadBytes: number): boolean {
   return rawPayloadBytes <= THREAD_RESUME_MAX_RAW_PAYLOAD_BYTES;
@@ -88,19 +88,19 @@ export function buildBoundedThreadStreamSnapshot(input: {
   readonly dedupeBodies?: boolean;
   readonly compactIds?: boolean;
   readonly compactItemBodies?: boolean;
+  readonly pruneOffWindowMessages?: boolean;
 }): ThreadSnapshotStreamItem {
-  const compactTurnItems = input.compactTurnItems === true;
   const bounded = buildBoundedThreadProjection({
     snapshotSequence: input.snapshotSequence,
     projection: projectThreadProjectionForWire(input.projection),
-    compactTurnItems,
+    pruneOffWindowMessages: input.pruneOffWindowMessages === true,
   });
   return {
     kind: "snapshot",
     snapshotSequence: input.snapshotSequence,
     ...boundedSnapshotResponseFields({
       bounded,
-      compactTurnItems,
+      compactTurnItems: input.compactTurnItems === true,
       dedupeBodies: input.dedupeBodies === true,
       compactIds: input.compactIds === true,
       compactItemBodies: input.compactItemBodies === true,

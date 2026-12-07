@@ -27,6 +27,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import { replayAndBufferProjectedLiveEvents } from "../orchestration-v2/LiveStreamBudget.ts";
+import { makeShellChangeLog, type ShellChanges } from "../orchestration-v2/ShellChangeLog.ts";
 
 import {
   toPersistenceDecodeError,
@@ -101,9 +102,6 @@ export class OrchestrationEventStore extends Context.Service<
     /** Replay from a cursor below this misses pruned events; resync from a snapshot instead. */
     readonly prunedThroughSequence: Effect.Effect<number, OrchestrationEventStoreError>;
 
-    /** Clears the memoized pruned-through sequence after a prune pass advances the boundary. */
-    readonly invalidatePrunedThrough: Effect.Effect<void>;
-
     /** Unknown event types fail unless skipUnknownEventTypes logs and drops them; only client replay may opt in. */
     readonly readApplicationEvents: (input: {
       readonly afterSequence: number;
@@ -111,7 +109,13 @@ export class OrchestrationEventStore extends Context.Service<
       readonly skipUnknownEventTypes?: boolean;
     }) => Stream.Stream<ApplicationStoredEvent, OrchestrationEventStoreError>;
 
-    /** Publish only after the surrounding event/projection transaction commits. */
+    /**
+     * The projects and threads changed after a shell cursor, from this process's log of committed
+     * events; undefined when that log cannot vouch for the cursor.
+     */
+    readonly shellChangesAfter: (afterSequence: number) => Effect.Effect<ShellChanges | undefined>;
+
+    /** Publish only after the surrounding event/projection transaction commits, in sequence order. */
     readonly publishCommitted: (
       events: ReadonlyArray<ApplicationStoredEvent>,
     ) => Effect.Effect<void>;
@@ -125,7 +129,7 @@ export class OrchestrationEventStore extends Context.Service<
       readonly filter?: (event: ApplicationStoredEvent) => boolean;
     }) => Stream.Stream<A, OrchestrationEventStoreError>;
   }
->()("@drgloo/tempo/persistence/OrchestrationEventStore") {}
+>()("tempo/persistence/OrchestrationEventStore") {}
 
 const encodeProjectIcon = Schema.encodeSync(StoredProjectIcon);
 const decodeProjectEvent = Schema.decodeUnknownEffect(ApplicationProjectEvent);
@@ -304,30 +308,11 @@ function toPersistenceSqlOrDecodeError(sqlOperation: string, decodeOperation: st
       : toPersistenceSqlError(sqlOperation)(cause);
 }
 
-// A streaming text snapshot replaces its whole entity. Matches the live coalescer's text keys.
-function streamingTextEntityId(event: OrchestrationV2DomainEvent): string | null {
-  if (event.type === "message.updated") {
-    return event.payload.role === "assistant" && event.payload.streaming ? event.payload.id : null;
-  }
-  if (event.type !== "turn-item.updated" || event.payload.status !== "running") return null;
-  return (event.payload.type === "assistant_message" || event.payload.type === "reasoning") &&
-    event.payload.streaming
-    ? event.payload.id
-    : null;
-}
-
-interface StreamingSnapshotRow {
-  readonly entityId: string;
-  readonly eventId: string;
-  readonly sequence: number;
-}
-
 const makeEventStore = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const committedEvents = yield* PubSub.unbounded<ApplicationStoredEvent>();
+  const shellChanges = makeShellChangeLog();
   const promptHints = new Map<string, number>();
-  // Per thread and event type, the newest streaming text row while nothing else has followed it.
-  const streamingSnapshots = new Map<string, Map<string, StreamingSnapshotRow>>();
   const restoredPayloadJson = sql`CASE
     WHEN orchestration_events.event_type IN ('subagent.updated', 'turn-item.updated')
       AND json_type(orchestration_events.payload_json, '$.promptSequence') = 'integer'
@@ -451,13 +436,11 @@ const makeEventStore = Effect.gen(function* () {
         correlation_id
       FROM orchestration_events
       ${
-        // Otherwise the sequence index wins and command/thread lookups scan every V2 event.
+        // Otherwise the sequence index wins and command lookups scan every V2 event.
         input.commandId !== undefined
           ? sql`INDEXED BY idx_orch_events_command_id`
           : input.onlyAgentEvents === true
-            ? input.threadId !== undefined
-              ? sql`INDEXED BY idx_orchestration_events_agent_stream_sequence`
-              : sql``
+            ? sql``
             : sql`INDEXED BY idx_orchestration_events_application_high_water`
       }
       WHERE sequence > ${input.afterSequence}
@@ -564,36 +547,6 @@ const makeEventStore = Effect.gen(function* () {
               if (oldest !== undefined) promptHints.delete(oldest);
             }
           }
-          const entityId = streamingTextEntityId(event);
-          const snapshots = streamingSnapshots.get(event.threadId);
-          // Thread record events, such as an open client's periodic thread.visited, carry no run
-          // content and leave a run of snapshots unbroken.
-          if (!event.type.startsWith("thread.")) streamingSnapshots.delete(event.threadId);
-          if (entityId !== null && row !== undefined) {
-            const previous = snapshots?.get(event.type);
-            // Replay orders entities by first row, so only an unbroken run of one entity
-            // collapses. The event id guards a sequence reused after a rollback.
-            if (previous !== undefined && previous.entityId !== entityId) {
-              snapshots?.clear();
-            } else if (previous !== undefined && previous.eventId !== event.id) {
-              yield* sql`
-                DELETE FROM orchestration_events
-                WHERE sequence = ${previous.sequence} AND event_id = ${previous.eventId}
-              `;
-            }
-            streamingSnapshots.set(
-              event.threadId,
-              (snapshots ?? new Map<string, StreamingSnapshotRow>()).set(event.type, {
-                entityId,
-                eventId: event.id,
-                sequence: row.sequence,
-              }),
-            );
-            if (streamingSnapshots.size > 4096) {
-              const oldest = streamingSnapshots.keys().next().value;
-              if (oldest !== undefined) streamingSnapshots.delete(oldest);
-            }
-          }
           return yield* decodeV2StoredEvent({
             sequence: rows[0]?.sequence,
             commandId: input.commandId ?? null,
@@ -670,10 +623,10 @@ const makeEventStore = Effect.gen(function* () {
     }>`
       SELECT
         COUNT(*) AS "eventCount",
-        COALESCE(SUM(octet_length(payload_json)), 0) AS "rawPayloadBytes",
+        COALESCE(SUM(payload_bytes), 0) AS "rawPayloadBytes",
         COALESCE(MAX(event_type = 'thread.created'), 0) AS "hasCreateEvent"
       FROM (
-        SELECT ${restoredPayloadJson} AS payload_json, event_type
+        SELECT octet_length(${restoredPayloadJson}) AS payload_bytes, event_type
         FROM orchestration_events INDEXED BY idx_orchestration_events_agent_stream_sequence
         WHERE aggregate_kind = 'thread'
           AND stream_id = ${input.threadId}
@@ -749,36 +702,14 @@ const makeEventStore = Effect.gen(function* () {
     ),
   );
 
-  let cachedPrunedThrough: number | undefined;
-  let prunedThroughGeneration = 0;
-  const invalidatePrunedThrough: OrchestrationEventStore["Service"]["invalidatePrunedThrough"] =
-    Effect.sync(() => {
-      prunedThroughGeneration += 1;
-      cachedPrunedThrough = undefined;
-    });
-  const prunedThroughSequence: OrchestrationEventStore["Service"]["prunedThroughSequence"] =
-    Effect.suspend(() => {
-      if (cachedPrunedThrough !== undefined) {
-        return Effect.succeed(cachedPrunedThrough);
-      }
-      const generation = prunedThroughGeneration;
-      return sql<{ readonly last_sequence: number }>`
-        SELECT last_sequence FROM orchestration_v2_projection_metadata
-        WHERE projection_name = ${EVENT_LOG_PRUNED_THROUGH}
-      `.pipe(
-        NodeSqliteClient.readOnly,
-        Effect.map((rows) => {
-          const value = rows[0]?.last_sequence ?? 0;
-          if (prunedThroughGeneration === generation) {
-            cachedPrunedThrough = value;
-          }
-          return value;
-        }),
-        Effect.mapError(
-          toPersistenceSqlError("OrchestrationEventStore.prunedThroughSequence:query"),
-        ),
-      );
-    });
+  const prunedThroughSequence = sql<{ readonly last_sequence: number }>`
+    SELECT last_sequence FROM orchestration_v2_projection_metadata
+    WHERE projection_name = ${EVENT_LOG_PRUNED_THROUGH}
+  `.pipe(
+    NodeSqliteClient.readOnly,
+    Effect.map((rows) => rows[0]?.last_sequence ?? 0),
+    Effect.mapError(toPersistenceSqlError("OrchestrationEventStore.prunedThroughSequence:query")),
+  );
 
   // Advance over raw rows so even a full page of unknown types cannot end replay early.
   const catchUpApplicationEvents = (input: {
@@ -860,9 +791,15 @@ const makeEventStore = Effect.gen(function* () {
     latestAgentSequence,
     latestApplicationSequence,
     prunedThroughSequence,
-    invalidatePrunedThrough,
     readApplicationEvents: catchUpApplicationEvents,
-    publishCommitted: (events) => PubSub.publishAll(committedEvents, events).pipe(Effect.asVoid),
+    shellChangesAfter: (afterSequence) =>
+      Effect.sync(() => shellChanges.changesAfter(afterSequence)),
+    // Record first, so no cursor a live subscriber reaches is past the log's head.
+    publishCommitted: (events) =>
+      Effect.sync(() => shellChanges.record(events)).pipe(
+        Effect.andThen(PubSub.publishAll(committedEvents, events)),
+        Effect.asVoid,
+      ),
     streamApplicationEvents,
     streamProjectedApplicationEvents,
   } satisfies OrchestrationEventStore["Service"];

@@ -1,10 +1,9 @@
 import {
   tempoConnectTroubleshootingUrl,
   type TempoConnectTroubleshootingSection,
-} from "@drgloo/contracts/environmentHttp";
+} from "@drgloo/contracts";
 import type { RelayEnvironmentStatusResponse } from "@drgloo/contracts/relay";
 import * as DateTime from "effect/DateTime";
-import type { MessageResolver } from "../errors/translatable.ts";
 
 import type {
   ConnectionAttemptError,
@@ -13,6 +12,7 @@ import type {
   SupervisorConnectionState,
 } from "./model.ts";
 import { mFallback, msg } from "gt-i18n";
+import type { M } from "gt-i18n";
 
 export type ConnectionHopResult = "ok" | "failed" | "unchecked";
 
@@ -101,7 +101,7 @@ function headline(
   host: string,
   located: Located,
   failure: ConnectionAttemptError | null,
-  resolve: MessageResolver,
+  resolve: M,
 ): string {
   switch (located.cause) {
     case "offline":
@@ -166,7 +166,7 @@ function steps(
   host: string,
   located: Located,
   failure: ConnectionAttemptError | null,
-  resolve: MessageResolver,
+  resolve: M,
 ): string[] {
   const checkHost = resolve(
     msg`On ${{ host }}, check Settings > Sharing & access or run \`tempo connect status\`.`,
@@ -340,7 +340,7 @@ const HOP_ORDER = {
   direct: ["device", "server"],
 } as const;
 
-function hopLabel(hop: ConnectionHop, host: string, resolve: MessageResolver): string {
+function hopLabel(hop: ConnectionHop, host: string, resolve: M): string {
   switch (hop) {
     case "device":
       return resolve(msg("This device"));
@@ -359,7 +359,7 @@ function hopLabel(hop: ConnectionHop, host: string, resolve: MessageResolver): s
  */
 export function presentConnectionDiagnosis(
   input: ConnectionDiagnosisInput,
-  resolve: MessageResolver = mFallback,
+  resolve: M = mFallback,
 ): ConnectionDiagnosis | null {
   const located = locate(input);
   if (located === null) return null;

@@ -1,4 +1,6 @@
 import { thrownErrorMessage } from "@drgloo/client-runtime/errors";
+import { promptLinkSourceControl } from "@drgloo/client-runtime/prompt-links";
+import { sourceControlClients } from "@drgloo/client-runtime/source-control-clients";
 import type { EnvironmentProject } from "@drgloo/client-runtime/state/shell";
 import {
   isAttachmentOnlyBootstrapPrompt,
@@ -9,8 +11,9 @@ import {
   repositoryGroupingKeyOf,
   type ServerProvider,
 } from "@drgloo/contracts";
+import { trimMessageText } from "@drgloo/shared/model";
 import {
-  parsePromptLinkRepository,
+  buildNewThreadLink,
   PROMPT_LINK_MAX_PROMPT_LENGTH,
   type PromptLinkRepository,
   sanitizeLinkedPrompt,
@@ -18,14 +21,14 @@ import {
 
 import { type ComposerThreadTarget, useComposerDraftStore } from "~/composerDraftStore";
 import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
-import { localPromptLink } from "~/localLinks";
+import { configuredHostedAppUrl } from "~/hostedPairing";
 import { draftModelSelectionApplies } from "~/lib/chatThreadActions";
 
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 
-/** A link that opens a prompt in the desktop app, or null when the prompt cannot fit in one. */
+/** A shareable link to a prompt on the hosted app, or null when the prompt cannot fit in one. */
 export function promptLinkFor(
   prompt: string,
   context?: {
@@ -34,10 +37,10 @@ export function promptLinkFor(
     readonly model: string | null;
   },
 ): string | null {
-  const trimmed = isAttachmentOnlyBootstrapPrompt(prompt) ? "" : prompt.trim();
+  const trimmed = isAttachmentOnlyBootstrapPrompt(prompt) ? "" : trimMessageText(prompt);
   if (trimmed.length > PROMPT_LINK_MAX_PROMPT_LENGTH) return null;
   if (sanitizeLinkedPrompt(trimmed).text.length === 0) return null;
-  return localPromptLink({ prompt: trimmed, ...context });
+  return buildNewThreadLink({ prompt: trimmed, ...context, origin: configuredHostedAppUrl() });
 }
 
 export function promptLinkRepositoryOf(
@@ -45,10 +48,8 @@ export function promptLinkRepositoryOf(
 ): PromptLinkRepository | null {
   const identity = project?.repositoryIdentity;
   if (identity == null) return null;
-  const key = repositoryGroupingKeyOf(identity);
-  return key.startsWith("github.com/")
-    ? parsePromptLinkRepository(key.slice("github.com/".length))
-    : null;
+  const key = sourceControlClients.canonicalRepositoryKey(repositoryGroupingKeyOf(identity));
+  return promptLinkSourceControl.repository(`https://${key}`);
 }
 
 export function composerPromptLink(input: {

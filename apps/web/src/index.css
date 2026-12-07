@@ -1,4 +1,5 @@
-@layer theme, base, components, utilities;
+/* Clerk injects its component styles into the clerk layer (clerkAppearance.cssLayerName). */
+@layer theme, base, clerk, components, utilities;
 @import "tailwindcss";
 
 /* Resizing changes this value every frame. Only width consumers opt into inheriting it. */
@@ -123,34 +124,21 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(tempo-mo
      previewMiniPlayerLayout.ts), then dialogs and popovers (50 and up), including the
      thread details card when it opens as a popover and the composer suggestion menu. */
   --z-sheet: 46;
-  --glass-blur: 16px;
+  --glass-blur: 12px;
   --glass-opacity: 80%;
-  --glass-saturation: 1.5;
-  /* Clearer glass needs more help from the backdrop: as Glass opacity drops, the wallpaper behind
-     a surface is flattened and pushed toward the theme so text keeps its contrast on any image. */
-  --glass-transparency: calc(100% - var(--glass-opacity));
-  --glass-backdrop-brightness: calc(100% + var(--glass-transparency) * 0.5);
-  --glass-backdrop: blur(var(--glass-blur)) saturate(var(--glass-saturation))
-    contrast(calc(100% - var(--glass-transparency) * 0.4))
-    brightness(var(--glass-backdrop-brightness));
-  --glass-backdrop-filter: var(--glass-backdrop);
-  --dialog-backdrop-filter: blur(4px);
-  /* How far muted text moves toward the foreground; only wallpapers raise it. */
-  --glass-text-lift: 0%;
-  --glass-specular-top: rgb(255 255 255 / 65%);
-  --glass-specular-edge: color-mix(in srgb, var(--contrast-foreground) 12%, transparent);
-  --glass-specular-edge-hover: color-mix(in srgb, var(--contrast-foreground) 22%, transparent);
-  --glass-tint-sheen: linear-gradient(180deg, rgb(255 255 255 / 18%) 0%, transparent 45%);
-  --shadow-liquid-glass: 0 1px 2px rgb(0 0 0 / 5%), 0 6px 20px -8px rgb(0 0 0 / 10%);
-  --shadow-liquid-glass-elevated: 0 2px 6px rgb(0 0 0 / 6%), 0 18px 44px -14px rgb(0 0 0 / 18%);
+  --glass-saturation: 1.14;
   --desktop-window-right-resize-inset: 0px;
   --workspace-topbar-height: 52px;
   --workspace-controls-top: 0px;
-  --workspace-controls-left: calc(env(safe-area-inset-left) + 0.75rem);
+  --workspace-titlebar-control-size: 2rem;
+  --workspace-titlebar-control-gap: 0.75rem;
+  /* Center the 1rem trigger glyph on the sidebar's 1.5rem icon column (Search and footer). */
+  --workspace-controls-left-inset: calc(
+    var(--sidebar-content-inset) + 0.5rem - (var(--workspace-titlebar-control-size) - 1rem) / 2
+  );
+  --workspace-controls-left: calc(env(safe-area-inset-left) + var(--workspace-controls-left-inset));
   --workspace-controls-right: calc(env(safe-area-inset-right) + 0.75rem);
   --workspace-native-controls-inset: 0px;
-  --workspace-titlebar-control-size: 1.75rem;
-  --workspace-titlebar-control-gap: 0.75rem;
   --workspace-titlebar-scroll-fade-height: 1.5rem;
   --chat-content-max-width: 46rem;
   --html-preview-max-width: var(--chat-content-max-width);
@@ -165,6 +153,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(tempo-mo
 
   @variant sm {
     --workspace-gutter: 1.25rem;
+    --workspace-titlebar-control-size: 1.75rem;
   }
 
   @variant dark {
@@ -172,15 +161,8 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(tempo-mo
     /* Keeps the idle thumb above 3:1 (WCAG 1.4.11) on #000; 35% renders as gray 89, just under. */
     --app-scrollbar-thumb: rgb(255 255 255 / 36%);
     --app-scrollbar-thumb-hover: rgb(255 255 255 / 45%);
-    --glass-blur: 20px;
-    --glass-saturation: 1.4;
-    --glass-backdrop-brightness: calc(100% - var(--glass-transparency) * 0.6);
-    --glass-specular-top: rgb(255 255 255 / 14%);
-    --glass-specular-edge: rgb(255 255 255 / 10%);
-    --glass-specular-edge-hover: rgb(255 255 255 / 22%);
-    --glass-tint-sheen: linear-gradient(180deg, rgb(255 255 255 / 6%) 0%, transparent 40%);
-    --shadow-liquid-glass: 0 1px 2px rgb(0 0 0 / 40%), 0 8px 28px -10px rgb(0 0 0 / 55%);
-    --shadow-liquid-glass-elevated: 0 2px 8px rgb(0 0 0 / 45%), 0 20px 56px -16px rgb(0 0 0 / 72%);
+    --glass-blur: 16px;
+    --glass-saturation: 1.08;
   }
 }
 
@@ -188,7 +170,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(tempo-mo
   --native-titlebar-height: env(titlebar-area-height, 0px);
   --workspace-topbar-height: max(40px, env(titlebar-area-height, 52px));
   --workspace-controls-top: env(titlebar-area-y, 0px);
-  --workspace-controls-left: calc(env(titlebar-area-x, 0px) + 0.75rem);
+  --workspace-controls-left: calc(env(titlebar-area-x, 0px) + var(--workspace-controls-left-inset));
   --workspace-controls-right: calc(
     100vw - env(titlebar-area-width, 100vw) - env(titlebar-area-x, 0px) + 0.75rem
   );
@@ -288,7 +270,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(tempo-mo
   --color-guest-foreground: var(--guest-foreground);
   --color-guest-surface: var(--guest-surface);
   --color-destructive-foreground: var(--destructive-foreground);
-  --color-ring: var(--ring);
+  --color-ring: var(--contrast-ring);
   --color-input: var(--contrast-input);
   --color-border: var(--contrast-border);
   --color-destructive: var(--destructive);
@@ -319,9 +301,9 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(tempo-mo
   --color-sidebar-foreground: var(--contrast-sidebar-foreground);
   --color-sidebar-muted-foreground: var(--contrast-sidebar-muted-foreground);
   --color-sidebar-control-surface: var(--sidebar-control-surface);
-  --color-sidebar-row-hover: var(--sidebar-row-hover);
-  --color-sidebar-row-active: var(--sidebar-row-active);
-  --color-sidebar-row-selected: var(--sidebar-row-selected);
+  --color-sidebar-row-hover: var(--contrast-sidebar-row-hover);
+  --color-sidebar-row-active: var(--contrast-sidebar-row-active);
+  --color-sidebar-row-selected: var(--contrast-sidebar-row-selected);
   --color-sidebar-border: var(--contrast-sidebar-border);
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
@@ -419,113 +401,26 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(tempo-mo
   }
 }
 
-/* Solid glass: no backdrop-filter support, reduced transparency, or Glass opacity 100%. Utilities
-   read these tokens, so flipping them here is the only fallback. !important beats the inline
-   --glass-opacity/--glass-blur appInit writes on <html> and the dark-variant token block. */
-@supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
-  :root {
-    --glass-opacity: 100% !important;
-    --glass-blur: 0px !important;
-    --glass-backdrop: none !important;
-    --glass-backdrop-filter: none !important;
-    --glass-tint-sheen: none !important;
-    --glass-specular-top: transparent !important;
-    --glass-specular-edge: color-mix(
-      in srgb,
-      var(--contrast-foreground) 12%,
-      transparent
-    ) !important;
-  }
-}
-@media (prefers-reduced-transparency: reduce) {
-  :root {
-    --glass-opacity: 100% !important;
-    --glass-blur: 0px !important;
-    --glass-backdrop: none !important;
-    --glass-backdrop-filter: none !important;
-    --glass-tint-sheen: none !important;
-    --glass-specular-top: transparent !important;
-    --glass-specular-edge: color-mix(
-      in srgb,
-      var(--contrast-foreground) 12%,
-      transparent
-    ) !important;
-  }
-}
-html[data-glass-solid] {
-  --glass-opacity: 100% !important;
-  --glass-blur: 0px !important;
-  --glass-backdrop: none !important;
-  --glass-backdrop-filter: none !important;
-  --glass-tint-sheen: none !important;
-  --glass-specular-top: transparent !important;
-  --glass-specular-edge: color-mix(in srgb, var(--contrast-foreground) 12%, transparent) !important;
-}
-
-/* Composer floating glass: sheen + tint + specular rim. Positioning/visibility stay in TSX. */
-@utility composer-glass-before {
-  &::before {
-    background:
-      var(--glass-tint-sheen),
-      color-mix(in srgb, var(--chat-composer-glass-surface) var(--glass-opacity), transparent);
-    -webkit-backdrop-filter: var(--glass-backdrop);
-    backdrop-filter: var(--glass-backdrop);
-    box-shadow:
-      inset 0 1px 0 var(--glass-specular-top),
-      var(--shadow-liquid-glass);
-  }
-}
-
-@utility composer-glass-surface {
-  background:
-    var(--glass-tint-sheen),
-    color-mix(in srgb, var(--chat-composer-glass-surface) var(--glass-opacity), transparent);
-  -webkit-backdrop-filter: var(--glass-backdrop);
-  backdrop-filter: var(--glass-backdrop);
-  box-shadow:
-    inset 0 1px 0 var(--glass-specular-top),
-    var(--shadow-liquid-glass);
-}
-
 @utility surface-glass {
-  background:
-    var(--glass-tint-sheen), color-mix(in srgb, var(--background) var(--glass-opacity), transparent);
-  -webkit-backdrop-filter: var(--glass-backdrop);
-  backdrop-filter: var(--glass-backdrop);
-  border-color: var(--glass-specular-edge);
-  box-shadow:
-    inset 0 1px 0 var(--glass-specular-top),
-    var(--shadow-liquid-glass);
+  background: color-mix(in srgb, var(--background) var(--glass-opacity), transparent);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
 
   @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
     background: var(--background) !important;
   }
 }
 
-@utility glass-backdrop {
-  -webkit-backdrop-filter: var(--glass-backdrop-filter);
-  backdrop-filter: var(--glass-backdrop-filter);
-}
-
 @utility alert-glass {
   --alert-glass-tint: transparent;
   background:
-    var(--glass-tint-sheen),
     linear-gradient(
       color-mix(in srgb, var(--alert-glass-tint) 4%, transparent),
       color-mix(in srgb, var(--alert-glass-tint) 4%, transparent)
     ),
     color-mix(in srgb, var(--background) var(--glass-opacity), transparent) !important;
-  -webkit-backdrop-filter: var(--glass-backdrop);
-  backdrop-filter: var(--glass-backdrop);
-  box-shadow:
-    inset 0 1px 0 var(--glass-specular-top),
-    var(--shadow-liquid-glass);
-
-  &:not([data-variant]),
-  &[data-variant="default"] {
-    border-color: var(--glass-specular-edge);
-  }
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
 
   &[data-variant="error"] {
     --alert-glass-tint: var(--destructive);
@@ -541,6 +436,10 @@ html[data-glass-solid] {
 
   &[data-variant="warning"] {
     --alert-glass-tint: var(--warning);
+  }
+
+  @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+    background: var(--background) !important;
   }
 }
 
@@ -563,15 +462,52 @@ html[data-glass-solid] {
   );
 }
 
+/* Read aloud keeps the text's own colour, so it stays legible under find matches on either theme.
+   The tokens carry the theme because a highlight selector cannot take the dark variant. */
+::highlight(tempo-read-aloud-block) {
+  background-color: var(--read-aloud-block);
+}
+
+::highlight(tempo-read-aloud-word) {
+  background-color: var(--read-aloud-word);
+}
+
+/* Formulas take the read-aloud tint whole; a text highlight through their SVG hides glyphs. */
+[data-read-aloud="block"] {
+  background-color: var(--read-aloud-block);
+}
+[data-read-aloud="word"] {
+  background-color: var(--read-aloud-word);
+}
+
+/* The word a click reads from while a reply is read aloud. */
+::highlight(tempo-read-aloud-hover) {
+  text-decoration-line: underline;
+  text-decoration-thickness: 2px;
+  text-decoration-color: var(--read-aloud-word);
+}
+
 @utility dialog-glass {
-  background:
-    var(--glass-tint-sheen), color-mix(in srgb, var(--background) var(--glass-opacity), transparent);
-  -webkit-backdrop-filter: var(--glass-backdrop);
-  backdrop-filter: var(--glass-backdrop);
-  border-color: var(--glass-specular-edge);
-  box-shadow:
-    inset 0 1px 0 var(--glass-specular-top),
-    var(--shadow-liquid-glass-elevated);
+  background: color-mix(in srgb, var(--background) var(--glass-opacity), transparent);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  border-color: color-mix(
+    in srgb,
+    color-mix(in srgb, var(--contrast-foreground) 10%, transparent),
+    var(--foreground) var(--appearance-contrast-border-boost)
+  );
+  box-shadow: 0 24px 64px -24px rgb(0 0 0 / 65%);
+
+  @variant dark {
+    border-color: color-mix(
+      in srgb,
+      color-mix(in srgb, var(--color-white) 8%, transparent),
+      var(--foreground) var(--appearance-contrast-border-boost)
+    );
+    box-shadow:
+      inset 0 1px rgb(255 255 255 / 4%),
+      0 24px 72px -20px rgb(0 0 0 / 90%);
+  }
 
   @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
     background: var(--popover) !important;
@@ -580,34 +516,28 @@ html[data-glass-solid] {
 
 @utility dialog-backdrop {
   background: color-mix(in srgb, var(--background) 60%, transparent);
-  -webkit-backdrop-filter: var(--dialog-backdrop-filter);
-  backdrop-filter: var(--dialog-backdrop-filter);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
 
   @variant dark {
     background: color-mix(in srgb, var(--background) 64%, transparent);
   }
-
-  @media (prefers-reduced-transparency: reduce) {
-    background: color-mix(in srgb, var(--background) 80%, transparent);
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-  }
 }
 
 @utility dropdown-glass {
-  background:
-    var(--glass-tint-sheen),
+  background: color-mix(
+    in srgb,
+    var(--popover) 18%,
+    color-mix(in srgb, var(--popover) var(--glass-opacity), transparent)
+  );
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  border: 1px solid
     color-mix(
       in srgb,
-      var(--popover) 18%,
-      color-mix(in srgb, var(--popover) var(--glass-opacity), transparent)
+      color-mix(in srgb, var(--contrast-foreground) 10%, transparent),
+      var(--foreground) var(--appearance-contrast-border-boost)
     );
-  -webkit-backdrop-filter: var(--glass-backdrop);
-  backdrop-filter: var(--glass-backdrop);
-  border: 1px solid var(--glass-specular-edge);
-  box-shadow:
-    inset 0 1px 0 var(--glass-specular-top),
-    var(--shadow-liquid-glass-elevated);
 
   @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
     background: var(--popover) !important;
@@ -886,422 +816,6 @@ html[data-glass-solid] {
   }
   body {
     @apply text-foreground relative;
-  }
-}
-
-/* Theme wallpaper: one fixed image behind the app. Canvas blur/dim stay independent of
-   floating-control glass so custom/animated wallpapers stay recognizable.
-   Gated by data-theme-background from themeBackground.ts when the theme CSS does not place it.
-   !important beats html.dark body / preflight chrome fills that share specificity. */
-html[data-theme-background] {
-  /* appInit maps Background blur (0–100%) to 0–20px here; this is the 25% default. Dim is a
-     separate overlay via html::after; floating chrome uses Liquid Glass tokens, not this. */
-  --theme-background-dim: 15%;
-  --theme-background-veil: 55%;
-  --theme-background-backdrop: blur(5px);
-  --glass-text-lift: calc(var(--glass-transparency) * 0.8);
-  background-color: transparent !important;
-}
-html.dark[data-theme-background] {
-  --theme-background-veil: 35%;
-}
-/* The image has its own layer. As the root background, Chromium stops advancing an animated
-   image once backdrop-filter surfaces cover the viewport, then skips frames on unrelated repaints.
-   ::before and ::after crossfade between still and playing URLs; dim sits above both. */
-html[data-theme-background] body::before,
-html[data-theme-background] body::after {
-  content: "";
-  position: fixed;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  background:
-    var(--surface-grain) 0 0 / var(--surface-grain-size) repeat,
-    var(--theme-background-image) center / cover no-repeat;
-  opacity: 1;
-  /* Transform eases the pointer and scroll motions; filter eases the day and night tone. */
-  transition:
-    opacity 200ms ease,
-    transform 700ms cubic-bezier(0.22, 1, 0.36, 1),
-    filter 2s ease;
-}
-html[data-theme-background] body::after {
-  background:
-    var(--surface-grain) 0 0 / var(--surface-grain-size) repeat,
-    var(--theme-background-image-next, none) center / cover no-repeat;
-  opacity: 0;
-}
-html[data-theme-background][data-theme-background-crossfade] body::before {
-  opacity: 0;
-}
-html[data-theme-background][data-theme-background-crossfade] body::after {
-  opacity: 1;
-}
-html[data-theme-background]::after {
-  content: "";
-  position: fixed;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  background-color: color-mix(in srgb, var(--background) var(--theme-background-dim), transparent);
-  transition: background-color 450ms ease;
-}
-@media (prefers-reduced-motion: reduce) {
-  html[data-theme-background] body::before,
-  html[data-theme-background] body::after,
-  html[data-theme-background]::after {
-    transition: none;
-  }
-}
-/* Still image motion. Every keyframe keeps the scaled image past all four viewport edges on wide
-   and tall windows alike, so no motion ever shows the canvas behind it. themeBackgroundMotion.ts
-   writes the attributes; each one names an animation here and the layers below play it. */
-@keyframes theme-background-drift {
-  0%,
-  100% {
-    transform: scale(1.1) translate(-3%, -2%);
-  }
-  33% {
-    transform: scale(1.2) translate(3.5%, -1%);
-  }
-  66% {
-    transform: scale(1.14) translate(1%, 4%);
-  }
-}
-@keyframes theme-background-zoom {
-  from {
-    transform: scale(1.02);
-  }
-  to {
-    transform: scale(1.24);
-  }
-}
-@keyframes theme-background-pan {
-  from {
-    transform: scale(1.16) translateX(-6%);
-  }
-  to {
-    transform: scale(1.16) translateX(6%);
-  }
-}
-@keyframes theme-background-sway {
-  from {
-    transform: scale(1.12) rotate(-1.5deg) translateY(-1%);
-  }
-  to {
-    transform: scale(1.12) rotate(1.5deg) translateY(1%);
-  }
-}
-/* Matching rotate pairs interpolate as a true circle rather than a straight line. */
-@keyframes theme-background-orbit {
-  from {
-    transform: scale(1.14) rotate(0deg) translateX(2%) rotate(0deg);
-  }
-  to {
-    transform: scale(1.14) rotate(360deg) translateX(2%) rotate(-360deg);
-  }
-}
-@keyframes theme-background-breathe {
-  from {
-    transform: scale(1.03);
-  }
-  to {
-    transform: scale(1.07);
-  }
-}
-@keyframes theme-background-rise {
-  from {
-    transform: scale(1.16) translateY(6%);
-  }
-  to {
-    transform: scale(1.16) translateY(-6%);
-  }
-}
-/* Ken Burns: the base layer pushes into one corner, then the second layer fades in over it and
-   pulls back from another. The base resets while it is covered, so no cut is ever visible. */
-@keyframes theme-background-ken-burns {
-  0%,
-  70.01%,
-  100% {
-    transform: scale(1.06) translate(-2%, -1.5%);
-  }
-  55%,
-  70% {
-    transform: scale(1.24) translate(4%, 3%);
-  }
-}
-@keyframes theme-background-ken-burns-next {
-  0%,
-  45% {
-    opacity: 0;
-    transform: scale(1.24) translate(-4%, 3%);
-  }
-  55%,
-  90% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-    transform: scale(1.06) translate(2%, -1%);
-  }
-}
-@keyframes theme-background-hue {
-  to {
-    filter: hue-rotate(360deg);
-  }
-}
-@keyframes theme-background-aurora {
-  from {
-    transform: translate(-6%, -4%) rotate(-6deg);
-  }
-  to {
-    transform: translate(6%, 5%) rotate(8deg) scale(1.15);
-  }
-}
-@keyframes theme-background-shimmer {
-  0% {
-    transform: translateX(-30%);
-  }
-  55%,
-  100% {
-    transform: translateX(30%);
-  }
-}
-/* Registered as non-inherited so a pointer move restyles the two wallpaper layers, not the app. */
-@property --theme-background-shift-x {
-  syntax: "<length>";
-  inherits: false;
-  initial-value: 0px;
-}
-@property --theme-background-shift-y {
-  syntax: "<length>";
-  inherits: false;
-  initial-value: 0px;
-}
-html[data-theme-background-motion="drift"],
-html[data-theme-background-motion="activity"] {
-  --theme-background-motion-animation: theme-background-drift
-    calc(48s / var(--theme-background-motion-speed, 1)) ease-in-out infinite;
-}
-html[data-theme-background-motion="zoom"] {
-  --theme-background-motion-animation: theme-background-zoom
-    calc(30s / var(--theme-background-motion-speed, 1)) ease-in-out infinite alternate;
-}
-html[data-theme-background-motion="pan"] {
-  --theme-background-motion-animation: theme-background-pan
-    calc(40s / var(--theme-background-motion-speed, 1)) ease-in-out infinite alternate;
-}
-html[data-theme-background-motion="sway"] {
-  --theme-background-motion-animation: theme-background-sway
-    calc(24s / var(--theme-background-motion-speed, 1)) ease-in-out infinite alternate;
-}
-html[data-theme-background-motion="orbit"] {
-  --theme-background-motion-animation: theme-background-orbit
-    calc(40s / var(--theme-background-motion-speed, 1)) linear infinite;
-}
-html[data-theme-background-motion="breathe"] {
-  --theme-background-motion-animation: theme-background-breathe
-    calc(9s / var(--theme-background-motion-speed, 1)) ease-in-out infinite alternate;
-}
-html[data-theme-background-motion="rise"] {
-  --theme-background-motion-animation: theme-background-rise
-    calc(44s / var(--theme-background-motion-speed, 1)) ease-in-out infinite alternate;
-}
-html[data-theme-background-motion="kenBurns"] {
-  --theme-background-motion-animation: theme-background-ken-burns
-    calc(44s / var(--theme-background-motion-speed, 1)) linear infinite;
-  --theme-background-motion-animation-next: theme-background-ken-burns-next
-    calc(44s / var(--theme-background-motion-speed, 1)) linear infinite;
-}
-html[data-theme-background-effect="colorShift"] {
-  --theme-background-effect-animation: theme-background-hue
-    calc(180s / var(--theme-background-motion-speed, 1)) linear infinite;
-}
-html[data-theme-background-motion] body::before,
-html[data-theme-background-effect] body::before {
-  animation:
-    var(--theme-background-motion-animation, none), var(--theme-background-effect-animation, none);
-  will-change: transform;
-}
-html[data-theme-background-motion] body::after,
-html[data-theme-background-effect] body::after {
-  animation:
-    var(--theme-background-motion-animation-next, var(--theme-background-motion-animation, none)),
-    var(--theme-background-effect-animation, none);
-  will-change: transform;
-}
-html[data-theme-background-motion="kenBurns"] body::after {
-  background:
-    var(--surface-grain) 0 0 / var(--surface-grain-size) repeat,
-    var(--theme-background-image) center / cover no-repeat;
-}
-html[data-theme-background-motion="parallax"] body::before,
-html[data-theme-background-motion="parallax"] body::after,
-html[data-theme-background-motion="scroll"] body::before,
-html[data-theme-background-motion="scroll"] body::after {
-  --theme-background-shift-x: inherit;
-  --theme-background-shift-y: inherit;
-  transform: scale(1.08)
-    translate3d(var(--theme-background-shift-x), var(--theme-background-shift-y), 0);
-}
-html[data-theme-background-effect="colorShift"] [data-theme-background-video] {
-  animation: var(--theme-background-effect-animation);
-}
-html[data-theme-background-effect="dayNight"] body::before,
-html[data-theme-background-effect="dayNight"] body::after,
-html[data-theme-background-effect="dayNight"] [data-theme-background-video] {
-  filter: var(--theme-background-tone, none);
-}
-html[data-theme-background-effect="dayNight"] [data-theme-background-video] {
-  transition: filter 2s ease;
-}
-/* Aurora and shimmer ride the dim layer: its fill is uniform, so it can be oversized and moved
-   with a transform, which costs no repaint. */
-html[data-theme-background-effect="aurora"]::after {
-  inset: -50%;
-  background-image:
-    radial-gradient(
-      40% 35% at 34% 38%,
-      color-mix(in srgb, var(--primary) 45%, transparent),
-      transparent 70%
-    ),
-    radial-gradient(35% 40% at 66% 60%, rgb(64 224 208 / 32%), transparent 70%),
-    radial-gradient(45% 30% at 56% 32%, rgb(168 85 247 / 30%), transparent 70%);
-  animation: theme-background-aurora calc(40s / var(--theme-background-motion-speed, 1)) ease-in-out
-    infinite alternate;
-  will-change: transform;
-}
-html[data-theme-background-effect="shimmer"]::after {
-  inset: 0 -100%;
-  background-image: linear-gradient(
-    105deg,
-    transparent 46%,
-    rgb(255 255 255 / 14%) 50%,
-    transparent 54%
-  );
-  animation: theme-background-shimmer calc(12s / var(--theme-background-motion-speed, 1))
-    ease-in-out infinite;
-  will-change: transform;
-}
-/* Shuffle fades through the theme color while it swaps one loop for the next. */
-html[data-theme-background-cut]::after {
-  background-color: var(--background);
-}
-html[data-theme-background-motion="activity"]:not([data-theme-background-agent-active]):not(
-    [data-theme-background-motion-paused]
-  )
-  body::before,
-html[data-theme-background-motion="activity"]:not([data-theme-background-agent-active]):not(
-    [data-theme-background-motion-paused]
-  )
-  body::after {
-  animation-play-state: paused, running;
-}
-html[data-theme-background-motion-paused] body::before,
-html[data-theme-background-motion-paused] body::after,
-html[data-theme-background-motion-paused]::after,
-html[data-theme-background-motion-paused] [data-theme-background-video] {
-  animation-play-state: paused;
-}
-html[data-theme-background] body {
-  background-color: transparent !important;
-}
-/* Sidebar rail floats as Liquid Glass over the wallpaper; canvas blur stays on sidebar-inset. */
-html[data-theme-background] [data-slot="sidebar-inner"],
-html[data-theme-background] [data-slot="sidebar"][data-mobile="true"],
-html[data-theme-background] [data-slot="sidebar"]:not([data-state]) {
-  background:
-    var(--glass-tint-sheen), color-mix(in srgb, var(--sidebar) var(--glass-opacity), transparent) !important;
-  -webkit-backdrop-filter: var(--glass-backdrop);
-  backdrop-filter: var(--glass-backdrop);
-  border-color: var(--glass-specular-edge);
-  box-shadow: inset 0 1px 0 var(--glass-specular-top);
-}
-html[data-theme-background]
-  [data-slot="sidebar"][data-variant="floating"]
-  [data-slot="sidebar-inner"] {
-  box-shadow:
-    inset 0 1px 0 var(--glass-specular-top),
-    var(--shadow-liquid-glass);
-}
-/* Main column stays clear so wallpaper visibility is governed by --theme-background-dim and
-   --theme-background-backdrop only. Blur sits on a pseudo-element: backdrop-filter on the shell
-   itself would make it the containing block for the viewport-fixed window controls inside it. */
-html[data-theme-background] [data-slot="sidebar-inset"] {
-  background-color: transparent !important;
-}
-html[data-theme-background] [data-slot="sidebar-inset"]::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  border-radius: inherit;
-  pointer-events: none;
-  -webkit-backdrop-filter: var(--theme-background-backdrop);
-  backdrop-filter: var(--theme-background-backdrop);
-}
-html[data-theme-background] [data-app-workspace],
-html[data-theme-background] [data-app-workspace] [data-chat-header],
-html[data-theme-background] [data-app-workspace] [data-workspace-area="conversation"] {
-  background-color: transparent !important;
-}
-/* The header sits above the veil, so it gets its own fade for the breadcrumb and title. */
-html[data-theme-background] [data-app-workspace] [data-chat-header] {
-  background-image: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--background) var(--theme-background-veil), transparent) 45%,
-    transparent
-  );
-}
-/* Reading veil: a static band of the theme background behind the chat column, fading out at the
-   sides, so text stays legible on any wallpaper while the edges stay vivid. */
-html[data-theme-background] [data-app-workspace] [data-workspace-area="conversation"] {
-  --theme-background-veil-color: color-mix(
-    in srgb,
-    var(--background) var(--theme-background-veil),
-    transparent
-  );
-  /* The lane is the area between the floating side panels; the column centres inside it. */
-  --theme-background-veil-center: calc(
-    50% + (var(--chat-lane-inset-start, 0px) - var(--chat-lane-inset-end, 0px)) / 2
-  );
-  --theme-background-veil-half: calc(
-    min(
-        var(--chat-content-max-width),
-        100% - var(--chat-lane-inset-start, 0px) - var(--chat-lane-inset-end, 0px)
-      ) /
-      2
-  );
-  background-image: linear-gradient(
-    90deg,
-    transparent calc(var(--theme-background-veil-center) - var(--theme-background-veil-half) - 4rem),
-    var(--theme-background-veil-color)
-      calc(var(--theme-background-veil-center) - var(--theme-background-veil-half)),
-    var(--theme-background-veil-color)
-      calc(var(--theme-background-veil-center) + var(--theme-background-veil-half)),
-    transparent calc(var(--theme-background-veil-center) + var(--theme-background-veil-half) + 4rem)
-  );
-}
-/* Sidebar and floating chrome go solid through the root glass tokens; the canvas goes solid here. */
-@supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
-  html[data-theme-background] [data-slot="sidebar-inset"] {
-    background-color: var(--background) !important;
-  }
-}
-@media (prefers-reduced-transparency: reduce) {
-  html[data-theme-background] [data-slot="sidebar-inset"] {
-    background-color: var(--background) !important;
-  }
-  html[data-theme-background] [data-slot="sidebar-inset"]::before {
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-  }
-}
-
-/* Focus rings are box-shadows, which forced colors removes. Unlayered so it beats layered outline-none. */
-@media (forced-colors: active) {
-  :focus-visible {
-    outline: 2px solid;
   }
 }
 
@@ -1622,13 +1136,13 @@ html[data-theme-background] [data-app-workspace] [data-workspace-area="conversat
   .settings-slider:focus-visible::-webkit-slider-thumb {
     box-shadow:
       inset 0 0 0 1px var(--background),
-      inset 0 0 0 3px var(--ring);
+      inset 0 0 0 3px var(--contrast-ring);
   }
 
   .settings-slider:focus-visible::-moz-range-thumb {
     box-shadow:
       inset 0 0 0 1px var(--background),
-      inset 0 0 0 3px var(--ring);
+      inset 0 0 0 3px var(--contrast-ring);
   }
 
   @media (forced-colors: active) {
@@ -1729,6 +1243,9 @@ html[data-theme-background] [data-app-workspace] [data-workspace-area="conversat
   --destructive-foreground: var(--error-foreground);
   --info: var(--color-blue-500);
   --info-foreground: var(--color-blue-700);
+  /* Read aloud: a soft wash on the block being read and a strong one on the spoken word. */
+  --read-aloud-block: color-mix(in srgb, var(--info) 9%, transparent);
+  --read-aloud-word: color-mix(in srgb, var(--info) 32%, transparent);
   /* Messages from a guest link, and the sidebar Request status. */
   --guest: var(--color-fuchsia-500);
   --guest-foreground: var(--color-fuchsia-600);
@@ -1786,6 +1303,8 @@ html[data-theme-background] [data-app-workspace] [data-workspace-area="conversat
     --border: --alpha(var(--color-white) / 8%);
     --input: --alpha(var(--color-white) / 11%);
     --info-foreground: var(--color-blue-400);
+    --read-aloud-block: color-mix(in srgb, var(--info) 22%, transparent);
+    --read-aloud-word: color-mix(in srgb, var(--info) 55%, transparent);
     --guest-foreground: var(--color-fuchsia-300);
     --success-foreground: var(--color-emerald-400);
     --warning-foreground: var(--color-amber-400);
@@ -2197,15 +1716,24 @@ html[data-theme-id="tempo-chat"] [data-app-sidebar] {
     color-mix(in srgb, var(--accent) var(--appearance-contrast-base), transparent),
     var(--foreground) var(--appearance-contrast-border-boost)
   );
+  --contrast-ring: color-mix(
+    in oklab,
+    color-mix(in oklab, var(--ring) var(--appearance-contrast-base), var(--background)),
+    var(--appearance-contrast-target) var(--appearance-contrast-border-boost)
+  );
+  --contrast-command-selected: color-mix(
+    in srgb,
+    color-mix(in srgb, var(--contrast-foreground) 6%, transparent),
+    var(--foreground) var(--appearance-contrast-border-boost)
+  );
+  --contrast-command-highlight: color-mix(
+    in srgb,
+    color-mix(in srgb, var(--contrast-foreground) 9%, transparent),
+    var(--foreground) var(--appearance-contrast-border-boost)
+  );
   --contrast-border: color-mix(
     in srgb,
     color-mix(in srgb, var(--border) var(--appearance-contrast-base), transparent),
-    var(--foreground) var(--appearance-contrast-border-boost)
-  );
-  /* A fill, such as a pressed toggle's, that sets itself off from the surface like a border. */
-  --contrast-accent: color-mix(
-    in srgb,
-    color-mix(in srgb, var(--accent) var(--appearance-contrast-base), transparent),
     var(--foreground) var(--appearance-contrast-border-boost)
   );
   --contrast-foreground: color-mix(
@@ -2215,47 +1743,23 @@ html[data-theme-id="tempo-chat"] [data-app-sidebar] {
   );
   --contrast-muted-foreground: color-mix(
     in oklab,
-    var(--contrast-foreground) var(--glass-text-lift),
-    color-mix(
-      in oklab,
-      color-mix(
-        in oklab,
-        var(--muted-foreground) var(--appearance-contrast-base),
-        var(--background)
-      ),
-      var(--appearance-contrast-target) var(--appearance-contrast-boost)
-    )
+    color-mix(in oklab, var(--muted-foreground) var(--appearance-contrast-base), var(--background)),
+    var(--appearance-contrast-target) var(--appearance-contrast-boost)
   );
   --contrast-placeholder: color-mix(
     in oklab,
-    var(--contrast-foreground) var(--glass-text-lift),
-    color-mix(
-      in oklab,
-      color-mix(in oklab, var(--placeholder) var(--appearance-contrast-base), var(--background)),
-      var(--appearance-contrast-target) var(--appearance-contrast-boost)
-    )
+    color-mix(in oklab, var(--placeholder) var(--appearance-contrast-base), var(--background)),
+    var(--appearance-contrast-target) var(--appearance-contrast-boost)
   );
   --contrast-secondary-label: color-mix(
     in oklab,
-    var(--contrast-foreground) var(--glass-text-lift),
-    color-mix(
-      in oklab,
-      color-mix(
-        in oklab,
-        var(--secondary-label) var(--appearance-contrast-base),
-        var(--background)
-      ),
-      var(--appearance-contrast-target) var(--appearance-contrast-boost)
-    )
+    color-mix(in oklab, var(--secondary-label) var(--appearance-contrast-base), var(--background)),
+    var(--appearance-contrast-target) var(--appearance-contrast-boost)
   );
   --contrast-icon-muted: color-mix(
     in oklab,
-    var(--contrast-foreground) var(--glass-text-lift),
-    color-mix(
-      in oklab,
-      color-mix(in oklab, var(--icon-muted) var(--appearance-contrast-base), var(--background)),
-      var(--appearance-contrast-target) var(--appearance-contrast-boost)
-    )
+    color-mix(in oklab, var(--icon-muted) var(--appearance-contrast-base), var(--background)),
+    var(--appearance-contrast-target) var(--appearance-contrast-boost)
   );
   --contrast-card-foreground: color-mix(
     in oklab,
@@ -2297,20 +1801,31 @@ html[data-theme-id="tempo-chat"] [data-app-sidebar] {
   );
   --contrast-sidebar-muted-foreground: color-mix(
     in oklab,
-    var(--contrast-sidebar-foreground) var(--glass-text-lift),
     color-mix(
       in oklab,
-      color-mix(
-        in oklab,
-        var(--sidebar-muted-foreground) var(--appearance-contrast-base),
-        var(--sidebar)
-      ),
-      var(--appearance-contrast-target) var(--appearance-contrast-boost)
-    )
+      var(--sidebar-muted-foreground) var(--appearance-contrast-base),
+      var(--sidebar)
+    ),
+    var(--appearance-contrast-target) var(--appearance-contrast-boost)
   );
   --contrast-sidebar-border: color-mix(
     in srgb,
     color-mix(in srgb, var(--sidebar-border) var(--appearance-contrast-base), transparent),
+    var(--sidebar-foreground) var(--appearance-contrast-border-boost)
+  );
+  --contrast-sidebar-row-hover: color-mix(
+    in srgb,
+    color-mix(in srgb, var(--sidebar-row-hover) var(--appearance-contrast-base), transparent),
+    var(--sidebar-foreground) var(--appearance-contrast-border-boost)
+  );
+  --contrast-sidebar-row-active: color-mix(
+    in srgb,
+    color-mix(in srgb, var(--sidebar-row-active) var(--appearance-contrast-base), transparent),
+    var(--sidebar-foreground) var(--appearance-contrast-border-boost)
+  );
+  --contrast-sidebar-row-selected: color-mix(
+    in srgb,
+    color-mix(in srgb, var(--sidebar-row-selected) var(--appearance-contrast-base), transparent),
     var(--sidebar-foreground) var(--appearance-contrast-border-boost)
   );
 }
@@ -2629,7 +2144,7 @@ code {
 /* Spaces a user typed at the start of a line, which Markdown would otherwise drop. pre-wrap, not
    pre, so an indent wider than the bubble wraps instead of pushing the line's text out of view.
    Not selectable, so a selection, a drag or a copy carries the text as it did before. */
-.chat-markdown.user-message-markdown [data-leading-whitespace] {
+.chat-markdown [data-leading-whitespace] {
   white-space: pre-wrap;
   user-select: none;
 }
@@ -2668,6 +2183,13 @@ code {
   overflow-x: clip;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Italic ink overhangs the content box; the clip stops at the padding edge, so padding makes
+   room and the negative margin keeps the layout. (Safari lacks overflow-clip-margin.) */
+:is(em, i) .chat-markdown-file-link {
+  padding-inline-end: 0.15em;
+  margin-inline-end: -0.15em;
 }
 
 .chat-markdown-file-link > :is(svg, img) {
@@ -3167,12 +2689,9 @@ code {
   margin: 0;
 }
 
-/* Forced colors keeps the shared :focus-visible outline, the editor's only focus cue there. */
-@media (forced-colors: none) {
-  .composer-tiptap:focus,
-  .composer-tiptap .ProseMirror:focus {
-    outline: none;
-  }
+.composer-tiptap:focus,
+.composer-tiptap .ProseMirror:focus {
+  outline: none;
 }
 
 .composer-tiptap :not(pre) > code {
@@ -3199,7 +2718,7 @@ code {
 
 /* Selected chips (node selection from arrowing into or clicking a chip). */
 .composer-tiptap .ProseMirror-selectednode {
-  outline: 2px solid var(--ring);
+  outline: 2px solid var(--contrast-ring);
   outline-offset: -2px;
   border-radius: 6px;
 }
@@ -3315,7 +2834,7 @@ code {
 [data-workspace-area="conversation"]:has(
   .messages-timeline-scroll[data-workspace-keyboard-focus]:focus
 ) {
-  outline: 2px solid var(--ring);
+  outline: 2px solid var(--contrast-ring);
   outline-offset: -2px;
 }
 

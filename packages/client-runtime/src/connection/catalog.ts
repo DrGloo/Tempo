@@ -1,5 +1,4 @@
-import { EnvironmentId } from "@drgloo/contracts/baseSchemas";
-import { DesktopSshEnvironmentTargetSchema } from "@drgloo/contracts/ipc";
+import { DesktopSshEnvironmentTargetSchema, EnvironmentId } from "@drgloo/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
@@ -54,6 +53,7 @@ export interface ConnectionCatalogEntry {
   readonly profile: Option.Option<ConnectionProfile>;
   readonly alternateRoutes?: ReadonlyArray<ConnectionRoute>;
   readonly enabled: boolean;
+  readonly pinned?: boolean;
   readonly unsupportedReason?: string;
   readonly serverUpdateRequired?: boolean;
 }

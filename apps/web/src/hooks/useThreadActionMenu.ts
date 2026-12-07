@@ -1,6 +1,6 @@
 import { thrownErrorMessage } from "@drgloo/client-runtime/errors";
 import { scopeProjectRef } from "@drgloo/client-runtime/environment";
-import { requestCustomSnooze } from "../components/CustomSnoozeDialog";
+import { requestCustomSnooze } from "../components/customSnoozeDialogStore";
 import { openGuestShareDialog } from "../components/chat/guestShareDialogState";
 import {
   type AtomCommandResult,

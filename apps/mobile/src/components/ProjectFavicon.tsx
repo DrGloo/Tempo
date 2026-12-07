@@ -25,7 +25,7 @@ import {
   resolveProjectIconSymbol,
   type ProjectIconGlyph,
 } from "../lib/projectIcon";
-import { resolveProjectFaviconColorScheme } from "../lib/projectFaviconColorScheme";
+import { resolveProjectFaviconColorScheme } from "@drgloo/shared/projectFaviconColorScheme";
 
 import {
   beginProjectFaviconRequest,

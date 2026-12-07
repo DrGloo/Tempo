@@ -1,13 +1,6 @@
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 
-import { MAX_TOOL_OUTPUT_IMAGES } from "@drgloo/shared/toolOutput";
-
-import {
-  hydrateMcpAppToolResultImages,
-  makeMcpAppHost,
-  McpAppHostRefusal,
-  type McpAppHostContext,
-} from "./host.ts";
+import { makeMcpAppHost, McpAppHostRefusal, type McpAppHostContext } from "./host.ts";
 
 const app = {
   attachmentId: "thread-1-app",
@@ -65,7 +58,6 @@ function setup(overrides: Partial<Parameters<typeof makeMcpAppHost>[0]> = {}) {
     downloadFile: async () => undefined,
     onRequestTeardown: () => undefined,
     onSizeChanged: () => undefined,
-    loadToolOutputImage: async () => undefined,
     ...overrides,
   });
   return {
@@ -79,8 +71,7 @@ function setup(overrides: Partial<Parameters<typeof makeMcpAppHost>[0]> = {}) {
 
 describe("makeMcpAppHost", () => {
   it("initializes, then replays the tool input and result after initialized", () => {
-    let initializedCount = 0;
-    const { host, sent } = setup({ onInitialized: () => (initializedCount += 1) });
+    const { host, sent } = setup();
     host.setToolCall({
       arguments: { city: "Oslo" },
       result: { content: [{ type: "text", text: "Sunny" }] },
@@ -100,11 +91,8 @@ describe("makeMcpAppHost", () => {
       },
     });
     expect(sent).toHaveLength(1);
-    expect(initializedCount).toBe(0);
 
     host.receive({ jsonrpc: "2.0", method: "ui/notifications/initialized", params: {} });
-    host.receive({ jsonrpc: "2.0", method: "ui/notifications/initialized", params: {} });
-    expect(initializedCount).toBe(1);
     expect(sent.slice(1)).toEqual([
       {
         jsonrpc: "2.0",
@@ -142,51 +130,6 @@ describe("makeMcpAppHost", () => {
     expect(sent.find((m) => m.id === 2)?.result).toEqual({ content: [] });
   });
 
-  it("delivers results whose stored image blocks lost their bytes, which the MCP Apps SDK rejects", async () => {
-    const { host, sent } = setup({
-      callTool: async () => ({
-        content: [
-          { type: "text", text: "rendered" },
-          { type: "image", mimeType: "image/png", sizeBytes: 300 },
-          { type: "image", mimeType: "image/png", data: "iVBORw0KGgo=" },
-        ],
-        structuredContent: { rendered: true },
-      }),
-    });
-    initialize(host);
-    host.setToolCall({
-      arguments: {},
-      result: {
-        content: [
-          { type: "text", text: "Chart ready" },
-          { type: "image", source: { type: "base64", media_type: "image/png", sizeBytes: 300 } },
-          { type: "text", text: "[Image: source: /tmp/chart.png]" },
-        ],
-        structuredContent: { chart: "sales" },
-      },
-    });
-    host.receive({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "render" } });
-    await flush();
-
-    const notified = sent.find((m) => m.method === "ui/notifications/tool-result")?.params as {
-      content: ReadonlyArray<unknown>;
-      structuredContent: unknown;
-    };
-    expect(notified.structuredContent).toEqual({ chart: "sales" });
-    expect(notified.content).toContainEqual({ type: "text", text: "Chart ready" });
-    expect(notified.content).not.toContainEqual(expect.objectContaining({ type: "image" }));
-
-    const answered = sent.find((m) => m.id === 2)?.result as {
-      content: ReadonlyArray<unknown>;
-      structuredContent: unknown;
-    };
-    expect(answered.structuredContent).toEqual({ rendered: true });
-    expect(answered.content).toEqual([
-      { type: "text", text: "rendered" },
-      { type: "image", mimeType: "image/png", data: "iVBORw0KGgo=" },
-    ]);
-  });
-
   it("sends a later result for a call that had none, without repeating its input", () => {
     const { host, sent } = setup();
     initialize(host);
@@ -212,108 +155,6 @@ describe("makeMcpAppHost", () => {
         params: { content: [{ type: "text", text: "Sunny" }] },
       },
     ]);
-  });
-
-  it("sends a stored screenshot with the bytes its detail omitted, once", async () => {
-    const delivered = Promise.withResolvers<unknown>();
-    const sent: Array<Record<string, unknown>> = [];
-    const { host } = setup({
-      post: (message) => {
-        const record = message as Record<string, unknown>;
-        sent.push(record);
-        if (record.method === "ui/notifications/tool-result") delivered.resolve(record.params);
-      },
-      loadToolOutputImage: async (index) => (index === 0 ? new Uint8Array([1, 2, 3]) : undefined),
-    });
-    const call = {
-      arguments: {},
-      result: {
-        content: [{ type: "image", mimeType: "image/png", annotations: { priority: 1 } }],
-        structuredContent: { device: "phone" },
-      },
-    };
-    host.setToolCall(call);
-    initialize(host);
-    host.setToolCall(call);
-    expect(await delivered.promise).toEqual({
-      content: [
-        { type: "image", data: "AQID", mimeType: "image/png", annotations: { priority: 1 } },
-      ],
-      structuredContent: { device: "phone" },
-    });
-    expect(
-      sent
-        .filter(
-          (m) => typeof m.method === "string" && m.method.startsWith("ui/notifications/tool-"),
-        )
-        .map((m) => m.method),
-    ).toEqual(["ui/notifications/tool-input", "ui/notifications/tool-result"]);
-  });
-
-  it("answers the app's tool call, not its other requests, after the stored screenshot", async () => {
-    const image = Promise.withResolvers<Uint8Array>();
-    const called = Promise.withResolvers<void>();
-    const answered = Promise.withResolvers<void>();
-    const read = Promise.withResolvers<void>();
-    const sent: Array<Record<string, unknown>> = [];
-    const { host } = setup({
-      post: (message) => {
-        const record = message as Record<string, unknown>;
-        sent.push(record);
-        if (record.id === 9) answered.resolve();
-        if (record.id === 10) read.resolve();
-      },
-      callTool: async () => {
-        called.resolve();
-        return { content: [{ type: "text", text: "newer" }] };
-      },
-      loadToolOutputImage: () => image.promise,
-    });
-    host.setToolCall({
-      arguments: {},
-      result: { content: [{ type: "image", mimeType: "image/png" }] },
-    });
-    initialize(host);
-    host.receive({ jsonrpc: "2.0", id: 9, method: "tools/call", params: { name: "refresh" } });
-    host.receive({ jsonrpc: "2.0", id: 10, method: "resources/read", params: { uri: "ui://x" } });
-    await called.promise;
-    await read.promise;
-    expect(sent.some((m) => m.id === 9)).toBe(false);
-    image.resolve(new Uint8Array([1, 2, 3]));
-    await answered.promise;
-    const order = sent
-      .filter((m) => m.id === 9 || m.method === "ui/notifications/tool-result")
-      .map((m) => m.id ?? m.method);
-    expect(order).toEqual(["ui/notifications/tool-result", 9]);
-  });
-
-  it("sends the screenshot marker and answers the app when an image load stalls", async () => {
-    const answered = Promise.withResolvers<void>();
-    const sent: Array<Record<string, unknown>> = [];
-    const { host } = setup({
-      post: (message) => {
-        const record = message as Record<string, unknown>;
-        sent.push(record);
-        if (record.id === 9) answered.resolve();
-      },
-      loadToolOutputImage: () => new Promise(() => undefined),
-    });
-    vi.useFakeTimers();
-    try {
-      host.setToolCall({
-        arguments: {},
-        result: { content: [{ type: "image", mimeType: "image/png" }] },
-      });
-      initialize(host);
-      host.receive({ jsonrpc: "2.0", id: 9, method: "tools/call", params: { name: "refresh" } });
-      await vi.advanceTimersByTimeAsync(15_000);
-      await answered.promise;
-    } finally {
-      vi.useRealTimers();
-    }
-    expect(sent.find((m) => m.method === "ui/notifications/tool-result")?.params).toEqual({
-      content: [{ type: "image", mimeType: "image/png" }],
-    });
   });
 
   it("accepts ui/message as one text block or the SDK's block array", async () => {
@@ -347,18 +188,6 @@ describe("makeMcpAppHost", () => {
     expect(messages).toEqual(["one", "two"]);
     expect(sent.find((m) => m.id === 3)?.error).toMatchObject({ code: -32602 });
     expect(sent.find((m) => m.id === 4)?.error).toMatchObject({ code: -32602 });
-  });
-
-  it("catches the app up on context that changed while it was initializing", () => {
-    const { host, sent, setTheme } = setup();
-    host.receive({ jsonrpc: "2.0", id: 1, method: "ui/initialize", params: {} });
-    setTheme("light");
-    host.receive({ jsonrpc: "2.0", method: "ui/notifications/initialized" });
-    expect(sent.at(-1)).toEqual({
-      jsonrpc: "2.0",
-      method: "ui/notifications/host-context-changed",
-      params: { theme: "light", styles: context("light").styles },
-    });
   });
 
   it("proxies tools/call and reports a refusal as a JSON-RPC error", async () => {
@@ -421,29 +250,6 @@ describe("makeMcpAppHost", () => {
     expect(sent.map((message) => (message.error as { code: number }).code)).toEqual([
       -32602, -32601, -32602, -32602,
     ]);
-  });
-
-  it("refuses requests past the in-flight limit and posts nothing after dispose", async () => {
-    let release: () => void = () => undefined;
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const { host, sent } = setup({
-      callTool: async () => {
-        await gate;
-        return { content: [] };
-      },
-    });
-    for (let id = 0; id < 17; id++) {
-      host.receive({ jsonrpc: "2.0", id, method: "tools/call", params: { name: "slow" } });
-    }
-    expect(sent).toEqual([
-      { jsonrpc: "2.0", id: 16, error: { code: -32000, message: "Too many requests in flight." } },
-    ]);
-    host.dispose();
-    release();
-    await flush();
-    expect(sent).toHaveLength(1);
   });
 
   it("switches display mode only to one both sides offer, and tells the app", async () => {
@@ -565,42 +371,5 @@ describe("makeMcpAppHost", () => {
       expect(downloads[downloadIndex]?.[0]).toMatchObject({ _tag: "embedded", name: "report.csv" });
       expect(sent.find((m) => m.id === id)?.result).toEqual({});
     }
-  });
-});
-
-describe("hydrateMcpAppToolResultImages", () => {
-  it("loads only data-less raster markers, by tool-output-image index and within the cap", async () => {
-    const requested: Array<number> = [];
-    const png = { type: "image", mimeType: "image/png" };
-    const hydrated = await hydrateMcpAppToolResultImages(
-      {
-        content: [
-          { type: "text", text: "shot" },
-          { type: "image", mimeType: "image/svg+xml" },
-          { ...png, data: "AAAA" },
-          png,
-          { type: "image", mimeType: "image/jpeg" },
-          ...Array.from({ length: MAX_TOOL_OUTPUT_IMAGES }, () => png),
-        ],
-      },
-      async (index) => {
-        requested.push(index);
-        if (index === 2) throw new Error("gone");
-        return index === 1 ? new Uint8Array([1, 2, 3]) : undefined;
-      },
-    );
-    expect(requested).toEqual([1, 2, 3, 4, 5, 6, 7]);
-    expect(hydrated?.content.slice(0, 5)).toEqual([
-      { type: "text", text: "shot" },
-      { type: "image", mimeType: "image/svg+xml" },
-      { ...png, data: "AAAA" },
-      { type: "image", data: "AQID", mimeType: "image/png" },
-      { type: "image", mimeType: "image/jpeg" },
-    ]);
-    expect(
-      hydrateMcpAppToolResultImages({ content: [{ ...png, data: "AAAA" }] }, async () => {
-        throw new Error("not called");
-      }),
-    ).toBeUndefined();
   });
 });

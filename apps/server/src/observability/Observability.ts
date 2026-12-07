@@ -1,10 +1,15 @@
+import * as HostProcess from "@drgloo/shared/HostProcess";
 import * as HttpObservability from "@drgloo/shared/httpObservability";
 import { makeLocalFileTracer, makeTraceSink } from "@drgloo/shared/observability";
+import * as SharedObservability from "@drgloo/shared/observability";
+import * as OtelEnvironment from "@drgloo/shared/otelEnvironment";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as LogLevel from "effect/LogLevel";
 import * as References from "effect/References";
 import * as Tracer from "effect/Tracer";
+import * as OtlpExporter from "effect/observability/OtlpExporter";
+import * as OtlpMetrics from "effect/observability/OtlpMetrics";
+import * as OtlpTracer from "effect/observability/OtlpTracer";
 import * as Statement from "effect/sql/Statement";
 
 import * as ServerConfig from "../config.ts";
@@ -12,10 +17,17 @@ import * as ResourceAttribution from "../resourceTelemetry/ResourceAttribution.t
 import * as ServerLogger from "../serverLogger.ts";
 import * as BrowserTraceCollector from "./BrowserTraceCollector.ts";
 import * as HeapAttribution from "./HeapAttribution.ts";
+import * as OtlpExportFailures from "./OtlpExportFailures.ts";
 
 export const layer = Layer.unwrap(
   Effect.gen(function* () {
     const config = yield* ServerConfig.ServerConfig;
+
+    const traces = config.otlpTracesExport;
+    const metrics = config.otlpMetricsExport;
+    // Keep serialization in context for the browser trace forwarder's exporter.
+    const layerSerialization = SharedObservability.layerOtlpSerialization(traces.protocol);
+    const resource = ServerConfig.otlpResource(config, yield* HostProcess.Hostname);
     const attribution = yield* ResourceAttribution.ResourceAttribution;
 
     const layerTraceReferences = Layer.mergeAll(
@@ -42,16 +54,25 @@ export const layer = Layer.unwrap(
               durationMs: stats.durationMs,
             }),
         });
+        const delegate =
+          config.otlpTracesUrl === undefined
+            ? undefined
+            : yield* OtlpTracer.make({
+                url: config.otlpTracesUrl,
+                exportInterval: `${traces.exportIntervalMs} millis`,
+                headers: traces.headers,
+                resource,
+              }).pipe(Effect.provide(OtlpExportFailures.layer("traces")));
 
+        const sampleRoutineSpans = ServerConfig.sampleRoutineSpans(config);
         const tracer = yield* makeLocalFileTracer({
           filePath: config.serverTracePath,
           maxBytes: config.traceMaxBytes,
           maxFiles: config.traceMaxFiles,
           batchWindowMs: config.traceBatchWindowMs,
           sink,
-          sampleRoutineSpans:
-            config.traceTimingEnabled &&
-            LogLevel.isGreaterThanOrEqualTo(config.traceMinLevel, "Info"),
+          sampleRoutineSpans,
+          ...(delegate ? { delegate } : {}),
         });
 
         const heapAttribution = yield* HeapAttribution.make(tracer);
@@ -59,11 +80,35 @@ export const layer = Layer.unwrap(
 
         return Layer.mergeAll(
           Layer.succeed(Tracer.Tracer, heapAttribution.tracer),
-          BrowserTraceCollector.layer(sink),
+          BrowserTraceCollector.layer(sink, { sampleRoutineSpans }),
         );
       }),
+    ).pipe(Layer.provide(OtlpExporter.layerFlusher), Layer.provideMerge(layerSerialization));
+
+    const metricsLayer =
+      config.otlpMetricsUrl === undefined
+        ? Layer.empty
+        : OtlpMetrics.layer({
+            url: config.otlpMetricsUrl,
+            exportInterval: `${metrics.exportIntervalMs} millis`,
+            headers: metrics.headers,
+            resource,
+          }).pipe(
+            Layer.provide(OtlpExportFailures.layer("metrics")),
+            Layer.provide(SharedObservability.layerOtlpSerialization(metrics.protocol)),
+          );
+
+    const layerOtelWarnings = Layer.effectDiscard(
+      Effect.forEach(config.otelEnvironment.warnings, (warning) => Effect.logWarning(warning)),
     );
 
-    return Layer.mergeAll(ServerLogger.layer, layerTraceReferences, layerTracer);
+    return layerOtelWarnings.pipe(
+      Layer.provideMerge(
+        Layer.mergeAll(ServerLogger.layer, layerTraceReferences, layerTracer, metricsLayer),
+      ),
+      Layer.provide(
+        OtelEnvironment.layerResourceAttributes(config.otelEnvironment.resourceAttributes),
+      ),
+    );
   }),
 );

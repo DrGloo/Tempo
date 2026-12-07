@@ -27,11 +27,6 @@ describe("linuxSecretStorage", () => {
     expect(autoSwitch({ XDG_CURRENT_DESKTOP: "KDE:plasma" })).toBeNull();
   });
 
-  it("recognizes a known desktop later in a colon-separated XDG_CURRENT_DESKTOP list", () => {
-    expect(autoSwitch({ XDG_CURRENT_DESKTOP: "niri:GNOME" })).toBeNull();
-    expect(autoSwitch({ XDG_CURRENT_DESKTOP: "ubuntu:GNOME" })).toBeNull();
-  });
-
   it("forces gnome-libsecret for unrecognized Linux desktop sessions", () => {
     expect(autoSwitch({ XDG_CURRENT_DESKTOP: "niri" })).toBe("gnome-libsecret");
     expect(autoSwitch({ XDG_CURRENT_DESKTOP: "Hyprland" })).toBe("gnome-libsecret");

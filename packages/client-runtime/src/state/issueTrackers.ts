@@ -1,4 +1,5 @@
 import {
+  IssueTrackerConnectionError,
   MAX_ISSUE_TRACKER_ADDITIONAL_SCOPES,
   WS_METHODS,
   issueTrackerBindingScopes,
@@ -9,9 +10,10 @@ import {
   type ProjectId,
 } from "@drgloo/contracts";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import { Atom } from "effect/reactivity";
 import { mFallback, msg, plural, part, type Msg } from "gt-i18n";
-import type { MessageResolver } from "../errors/translatable.ts";
+import type { M } from "gt-i18n";
 
 import {
   createAtomCommandScheduler,
@@ -69,7 +71,7 @@ export function createIssueTrackerEnvironmentAtoms<R, E>(
 function knownTrackerSentence(
   english: string,
   candidates: ReadonlyArray<string | Msg>,
-  resolve: MessageResolver,
+  resolve: M,
 ): string {
   const known = candidates.find((candidate) => mFallback(candidate) === english);
   return known === undefined ? english : resolve(known);
@@ -78,11 +80,16 @@ function knownTrackerSentence(
 const SERVER_TRACKER_DETAILS = [msg("Issues cannot be browsed for this host yet.")];
 
 /** A tracker's `detail` from the issue list, translated when it is a fixed server line. */
-export function issueTrackerDetailText(
-  detail: string,
-  resolve: MessageResolver = mFallback,
-): string {
+export function issueTrackerDetailText(detail: string, resolve: M = mFallback): string {
   return knownTrackerSentence(detail, SERVER_TRACKER_DETAILS, resolve);
+}
+
+const isConnectionError = Schema.is(IssueTrackerConnectionError);
+
+/** Why connecting failed, in the tracker's own words rather than the error's "<kind> connection failed:" prefix. */
+export function issueTrackerConnectFailure(error: unknown): string | null {
+  if (isConnectionError(error)) return error.detail;
+  return error instanceof Error ? error.message : null;
 }
 
 /** Every project's binding, whichever account it was made with. */
@@ -107,7 +114,7 @@ function issueTrackerBindingIsFor(
 export function issueTrackerSummary(
   tracker: IssueTrackerConnection,
   bindings: IssueTrackerConnectionList["bindings"],
-  resolve: MessageResolver = mFallback,
+  resolve: M = mFallback,
 ): string {
   if (!tracker.connected) {
     // Mid-sentence case, keeping an acronym: "personal API key", "API token".
