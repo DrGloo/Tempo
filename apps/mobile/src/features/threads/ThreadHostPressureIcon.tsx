@@ -79,8 +79,12 @@ export function useThreadHostPressureNote(
   const usage = hostPressureAgentUsage(resolveHostPressureText, culprit.agent, culprit.rankedBy);
   return culprit.rankedBy === "memory"
     ? {
-        title: gt`Low on memory`,
-        detail: gt`Using ${{ usage }} while this machine is low on memory. Stopping it helps the rest.`,
+        title: m(msg("Memory is slowing agents down")),
+        detail: m(
+          msg("Using {usage} while memory is slowing agents down. Stopping it helps the rest.", {
+            usage,
+          }),
+        ),
       }
     : {
         title: m(msg("Machine overloaded")),
