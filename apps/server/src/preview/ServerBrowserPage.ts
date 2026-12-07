@@ -21,7 +21,6 @@ import {
   type PreviewAutomationWaitForInput,
 } from "@drgloo/contracts";
 import { constVoid } from "effect/Function";
-import * as UrlParams from "effect/http/UrlParams";
 import * as Schema from "effect/Schema";
 import type { CDPSession, ConsoleMessage, Frame, Locator, Page } from "playwright-core";
 import * as NodeCrypto from "node:crypto";
@@ -229,63 +228,6 @@ export const withoutDataPayload = (url: string) => {
   const type = parsed[1]!.trim();
   const mediaType = /^[\w.+-]{1,64}\/[\w.+-]{1,64}$/.test(type) ? type : "";
   return `data:${mediaType},…`;
-};
-
-const CREDENTIAL_PARAM_NAMES: ReadonlyArray<string | RegExp> = [
-  ...UrlParams.CurrentRedactedNames.defaultValue(),
-  "sid",
-  "otp",
-  "code",
-  "key",
-  "auth",
-  "jwt",
-  "ticket",
-  "SAMLResponse",
-  "pwd",
-  "pass",
-  "authorization",
-  "assertion",
-  // Compound names: access_token, refreshToken, client_secret, api_key, PHPSESSID, sessionId,
-  // access_key, accessKeyId, secret_key.
-  /(?:token|secret|passw(?:or)?d|api[_-]?key|credentials?|signature|session(?:[_-]?id)?|sessid|access[_-]?key(?:[_-]?id)?|secret[_-]?key)$/i,
-];
-
-const redactParams = (params: string) =>
-  UrlParams.redactUrl(`?${params}`, CREDENTIAL_PARAM_NAMES).slice(1);
-
-// Sign-ins put tokens in the fragment as `#access_token=…&…` or, for a hash route, `#/cb?code=…`.
-const redactFragment = (fragment: string) => {
-  const queryStart = fragment.indexOf("?");
-  if (queryStart !== -1 && !fragment.slice(0, queryStart).includes("=")) {
-    return fragment.slice(0, queryStart + 1) + redactParams(fragment.slice(queryStart + 1));
-  }
-  return fragment.includes("=") ? redactParams(fragment) : fragment;
-};
-
-/**
- * A page URL as the agent reads it, without the credentials a sign-in or the page put in its
- * query or fragment. Only the agent's copy: the user's address bar keeps the whole URL.
- */
-export const agentUrl = (url: string) => {
-  const bounded = withoutDataPayload(url).slice(0, 2048);
-  const hashStart = bounded.indexOf("#");
-  if (hashStart === -1) return UrlParams.redactUrl(bounded, CREDENTIAL_PARAM_NAMES);
-  return (
-    UrlParams.redactUrl(bounded.slice(0, hashStart), CREDENTIAL_PARAM_NAMES) +
-    "#" +
-    redactFragment(bounded.slice(hashStart + 1))
-  );
-};
-
-/**
- * Network entries reach the agent unasked, so session ids, sign-in codes and tokens a page put in
- * a request URL stay out. A fragment never reaches the server, so it goes whole. Cut first:
- * redacting costs time per parameter, and a page picks its request URLs.
- */
-export const networkEntryUrl = (url: string) => {
-  const bounded = withoutDataPayload(url).slice(0, 2048);
-  const hashStart = bounded.indexOf("#");
-  return agentUrl(hashStart === -1 ? bounded : bounded.slice(0, hashStart));
 };
 
 /**
@@ -543,7 +485,7 @@ const pngSize = (base64: string) => {
   return { width: header.readUInt32BE(16), height: header.readUInt32BE(20) };
 };
 
-export const jpegSize = (base64: string) => {
+const jpegSize = (base64: string) => {
   const bytes = Buffer.from(base64, "base64");
   if (bytes.length < 4 || bytes.readUInt16BE(0) !== 0xffd8)
     throw new Error("Invalid JPEG screenshot.");
@@ -608,12 +550,6 @@ const readPageMetrics = async (cdp: CDPSession) => {
   );
 };
 
-const NOT_PAINTING_MESSAGE =
-  "The browser is not producing screenshot frames. For a desktop tab, show or restore the Tempo window and try again.";
-
-export const isNotPainting = (cause: unknown) =>
-  isServerBrowserOperationError(cause) && cause.message === NOT_PAINTING_MESSAGE;
-
 /** Runs in the page's own isolated world, as the server has no image library. */
 const SHRINK_IMAGE = `async function (encoded, mimeType, width, height, quality) {
   const bytes = Uint8Array.from(atob(encoded), (char) => char.charCodeAt(0));
@@ -670,8 +606,11 @@ export const captureViewport = async (
     readonly quality?: number;
     readonly maxWidth?: number;
     readonly maxHeight?: number;
+    readonly timeoutMs?: number;
   },
 ) => {
+  const timeoutMs = options.timeoutMs ?? SCREENSHOT_TIMEOUT_MS;
+  const deadline = performance.now() + timeoutMs;
   const capture = cdp.send("Page.captureScreenshot", {
     format: options.format,
     ...(options.quality === undefined ? {} : { quality: options.quality }),
@@ -683,10 +622,11 @@ export const captureViewport = async (
         reject(
           new ServerBrowserOperationError({
             tag: "PreviewAutomationExecutionError",
-            message: NOT_PAINTING_MESSAGE,
+            message:
+              "The browser is not producing screenshot frames. For a desktop tab, show or restore the Tempo window and try again.",
           }),
         ),
-      SCREENSHOT_TIMEOUT_MS,
+      timeoutMs,
     );
   });
   // Hidden native guests can leave CDP captures pending forever. This deadline also
@@ -709,6 +649,10 @@ export const captureViewport = async (
   if (size.width <= maxWidth && size.height <= maxHeight) {
     return data;
   }
+  const shrinkBudgetMs = Math.min(SHRINK_STILL_TIMEOUT_MS, deadline - performance.now());
+  if (shrinkBudgetMs <= 0) {
+    return data;
+  }
   const scale = Math.min(maxWidth / size.width, maxHeight / size.height);
   const width = Math.max(1, Math.round(size.width * scale));
   const height = Math.max(1, Math.round(size.height * scale));
@@ -728,7 +672,7 @@ export const captureViewport = async (
     return await Promise.race([
       shrunk,
       new Promise<string>((resolve) => {
-        shrinkTimer = setTimeout(() => resolve(data), SHRINK_STILL_TIMEOUT_MS);
+        shrinkTimer = setTimeout(() => resolve(data), shrinkBudgetMs);
       }),
     ]);
   } catch {
@@ -893,7 +837,7 @@ const capture = async (
     });
   return {
     ...page,
-    url: agentUrl(page.url),
+    url: withoutDataPayload(page.url),
     // Mask text before truncating so a value crossing the cut cannot leak its prefix.
     visibleText: mask(page.visibleText).slice(0, MAX_VISIBLE_TEXT_LENGTH),
     accessibilityTree,

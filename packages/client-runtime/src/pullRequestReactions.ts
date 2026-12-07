@@ -1,4 +1,5 @@
 import { mFallback, msg, plural, part, type Msg } from "gt-i18n";
+import type { M } from "gt-i18n";
 import { formatConjunctionList } from "./listFormat.ts";
 import type {
   PullRequestComment,
@@ -6,7 +7,6 @@ import type {
   PullRequestReaction,
   PullRequestReactionContent,
 } from "@drgloo/contracts";
-import type { MessageResolver } from "./errors/translatable.ts";
 
 export function canReactPullRequestComment(
   detail: Pick<PullRequestDetail, "provider" | "capabilities">,
@@ -57,14 +57,14 @@ export function pullRequestReactionEmoji(content: PullRequestReactionContent): s
 
 export function pullRequestReactionName(
   content: PullRequestReactionContent,
-  resolve: MessageResolver = mFallback,
+  resolve: M = mFallback,
 ): string {
   return resolve(REACTION_NAME[content]);
 }
 
 const NAMED_ACTOR_LIMIT = 3;
 
-function countRemainder(count: number, named: boolean, resolve: MessageResolver): string {
+function countRemainder(count: number, named: boolean, resolve: M): string {
   return named
     ? resolve(
         msg`${plural(
@@ -86,11 +86,7 @@ function countRemainder(count: number, named: boolean, resolve: MessageResolver)
       );
 }
 
-function reactedWith(
-  content: PullRequestReactionContent,
-  names: string,
-  resolve: MessageResolver,
-): string {
+function reactedWith(content: PullRequestReactionContent, names: string, resolve: M): string {
   switch (content) {
     case "thumbs-up":
       return resolve(msg`${{ names }} reacted with thumbs up emoji`);
@@ -114,7 +110,7 @@ function reactedWith(
 /** Hosts omit the viewer from actors; add You only if count has room, since viewer login is unavailable. */
 export function pullRequestReactionTooltip(
   reaction: PullRequestReaction,
-  resolve: MessageResolver = mFallback,
+  resolve: M = mFallback,
   locale = "en",
 ): string {
   const viewerHasRoom = reaction.actors.length < reaction.count;

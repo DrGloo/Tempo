@@ -4,8 +4,9 @@ import {
   ThreadId,
   type EnvironmentId as EnvironmentIdType,
   type ProjectId as ProjectIdType,
-} from "@drgloo/contracts/baseSchemas";
-import type { ScopedProjectRef, ScopedThreadRef } from "@drgloo/contracts/environment";
+  type ScopedProjectRef,
+  type ScopedThreadRef,
+} from "@drgloo/contracts";
 
 export function scopeProjectRef(
   environmentId: EnvironmentIdType,

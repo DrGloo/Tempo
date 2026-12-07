@@ -8,6 +8,17 @@ import * as Jwt from "effect/jose/Jwt";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 
+export const RELAY_LINK_PROOF_TYP = "tempo-env-link+jwt";
+export const RELAY_MINT_REQUEST_TYP = "tempo-cloud-mint+jwt";
+export const RELAY_HEALTH_REQUEST_TYP = "tempo-cloud-health+jwt";
+export const RELAY_MINT_RESPONSE_TYP = "tempo-env-mint+jwt";
+export const RELAY_HEALTH_RESPONSE_TYP = "tempo-env-health+jwt";
+export const RELAY_ACTIVITY_PUBLISH_TYP = "tempo-env-activity+jwt";
+export const RELAY_MANAGED_TUNNEL_RECOVERY_TYP = "tempo-env-managed-tunnel-recovery+jwt";
+export const RELAY_HOOK_DELIVERY_TYP = "tempo-relay-hook-delivery+jwt";
+export const RELAY_HOST_REQUEST_TYP = "tempo-env-host-request+jwt";
+export const RELAY_HOOK_DELIVERY_HEADER = "x-tempo-relay-delivery";
+
 export class RelayJwtError extends Schema.TaggedError<RelayJwtError>()("RelayJwtError", {
   operation: Schema.Literals(["sign", "verify", "decode"]),
   typ: Schema.optional(Schema.String),

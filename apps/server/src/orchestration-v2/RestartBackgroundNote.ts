@@ -152,11 +152,26 @@ export function restartCancelledBackgroundWorkNote(
 }
 
 /** The run's delegated tasks may include ones a Stop interrupted. */
-export function cohortWasStopped(run: Pick<OrchestrationV2Run, "delegatedCompletion">): boolean {
+function cohortWasStopped(run: Pick<OrchestrationV2Run, "delegatedCompletion">): boolean {
   return (
     run.delegatedCompletion?.disposition === "stopped" ||
     run.delegatedCompletion?.reopenedAfterStop === true
   );
+}
+
+/** Runs on this provider thread whose Stop may have interrupted delegated tasks; a rewind erases them. */
+export function stoppedRunIdsOnProviderThread(
+  runs: ReadonlyArray<OrchestrationV2Run>,
+  providerThreadId: OrchestrationV2Run["providerThreadId"],
+): ReadonlyArray<OrchestrationV2Run["id"]> {
+  return runs
+    .filter(
+      (run) =>
+        run.providerThreadId === providerThreadId &&
+        run.status !== "rolled_back" &&
+        cohortWasStopped(run),
+    )
+    .map((run) => run.id);
 }
 
 /**
@@ -172,31 +187,28 @@ export function pendingStoppedDelegatedTasks(input: {
   readonly subagents: ReadonlyArray<OrchestrationV2Subagent>;
   readonly compactionMessageIds: ReadonlySet<string>;
 }): ReadonlyArray<OrchestrationV2Subagent> {
-  const stoppedRunIds = new Set(
-    input.runs
-      .filter((run) => run.providerThreadId === input.providerThreadId && cohortWasStopped(run))
-      .map((run) => run.id),
-  );
+  const stoppedRunIds = new Set(stoppedRunIdsOnProviderThread(input.runs, input.providerThreadId));
   if (stoppedRunIds.size === 0) return [];
   const completedAttemptIds = new Set(
     input.providerTurns
       .filter((turn) => turn.status === "completed")
       .map((turn) => turn.runAttemptId),
   );
-  // One pass: runs × attempts on a long thread blocked the event loop for seconds.
-  const runsWithCompletedAttempt = new Set(
-    input.attempts
-      .filter((attempt) => completedAttemptIds.has(attempt.id))
-      .map((attempt) => attempt.runId),
-  );
-  const latestToldRequest = input.runs
-    .filter(
-      (run) =>
-        run.providerThreadId === input.providerThreadId &&
-        !input.compactionMessageIds.has(run.userMessageId) &&
-        runsWithCompletedAttempt.has(run.id),
-    )
-    .reduce((latest, run) => Math.max(latest, DateTime.toEpochMillis(run.requestedAt)), -Infinity);
+  const completedRunIds = new Set<OrchestrationV2Run["id"]>();
+  for (const attempt of input.attempts) {
+    if (completedAttemptIds.has(attempt.id)) completedRunIds.add(attempt.runId);
+  }
+  let lastToldRequest = Number.NEGATIVE_INFINITY;
+  for (const run of input.runs) {
+    if (
+      run.providerThreadId === input.providerThreadId &&
+      run.status !== "rolled_back" &&
+      !input.compactionMessageIds.has(run.userMessageId) &&
+      completedRunIds.has(run.id)
+    ) {
+      lastToldRequest = Math.max(lastToldRequest, DateTime.toEpochMillis(run.requestedAt));
+    }
+  }
   return input.subagents.filter(
     (task) =>
       task.origin === "app_owned" &&
@@ -206,7 +218,7 @@ export function pendingStoppedDelegatedTasks(input: {
       task.cancelledRunId === undefined &&
       task.completionDelivery?.state === "disposed" &&
       task.completedAt !== null &&
-      !(latestToldRequest > DateTime.toEpochMillis(task.completedAt)),
+      lastToldRequest <= DateTime.toEpochMillis(task.completedAt),
   );
 }
 

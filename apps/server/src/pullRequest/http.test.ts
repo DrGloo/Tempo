@@ -1,4 +1,3 @@
-import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   AuthSessionId,
@@ -27,11 +26,11 @@ class PullRequestTestApi extends HttpApi.make("environment").add(
 
 const decodeDiff = Schema.decodeUnknownSync(Schema.toCodecJson(PullRequestDiffResult));
 
-it.effect("returns weak ETag and 304 Not Modified for unchanged pull request diffs", () =>
+it.effect("returns 200 JSON without 304 on POST pull request diffs and enforces read scope", () =>
   Effect.scoped(
     Effect.gen(function* () {
       let allowed = true;
-      let currentDiff: PullRequestDiffResult = {
+      const currentDiff: PullRequestDiffResult = {
         patch: "diff --git a/a.ts b/a.ts\n+export const x = 1;\n",
         truncated: false,
         nextCursor: null,
@@ -40,7 +39,7 @@ it.effect("returns weak ETag and 304 Not Modified for unchanged pull request dif
         Layer.provide(PullRequestHttp.layer),
         Layer.provide(
           Layer.mock(PullRequestService.PullRequestService)({
-            diff: () => Effect.sync(() => currentDiff),
+            diff: () => Effect.succeed(currentDiff),
           }),
         ),
         Layer.provide(
@@ -59,7 +58,7 @@ it.effect("returns weak ETag and 304 Not Modified for unchanged pull request dif
         ),
         Layer.provide(HttpPlatform.layer),
         Layer.provide(Etag.layerWeak),
-        Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+        Layer.provide(NodeServices.layer),
       );
       const { handler, dispose } = HttpRouter.toWebHandler(routes, { disableLogger: true });
       yield* Effect.addFinalizer(() => Effect.promise(dispose));
@@ -82,30 +81,17 @@ it.effect("returns weak ETag and 304 Not Modified for unchanged pull request dif
       const initial = yield* postDiff();
       expect(initial.status).toBe(200);
       expect(initial.headers.get("content-type")).toBe("application/json");
-      const etag = initial.headers.get("etag");
-      expect(etag).toMatch(/^W\/"prd-[0-9a-f]{32}"$/);
       expect(decodeDiff(yield* Effect.promise(() => initial.json()))).toEqual(currentDiff);
 
-      for (const ifNoneMatch of [etag!, etag!.replace(/^W\//, ""), `"other", ${etag!}`, "*"]) {
-        const unchanged = yield* postDiff({ "if-none-match": ifNoneMatch });
-        expect(unchanged.status).toBe(304);
-        expect(unchanged.headers.get("etag")).toBe(etag);
-        expect(unchanged.headers.get("vary")).toBe("Accept-Encoding");
-        expect(yield* Effect.promise(() => unchanged.text())).toBe("");
+      // RFC 9110 §13.1.2 forbids 304 Not Modified responses to POST requests.
+      for (const ifNoneMatch of ['"stale"', "*"]) {
+        const response = yield* postDiff({ "if-none-match": ifNoneMatch });
+        expect(response.status).toBe(200);
+        expect(decodeDiff(yield* Effect.promise(() => response.json()))).toEqual(currentDiff);
       }
 
-      currentDiff = {
-        patch: "diff --git a/a.ts b/a.ts\n+export const x = 2;\n",
-        truncated: false,
-        nextCursor: null,
-      };
-      const updated = yield* postDiff({ "if-none-match": etag! });
-      expect(updated.status).toBe(200);
-      expect(updated.headers.get("etag")).not.toBe(etag);
-      expect(decodeDiff(yield* Effect.promise(() => updated.json()))).toEqual(currentDiff);
-
       allowed = false;
-      const forbidden = yield* postDiff({ "if-none-match": updated.headers.get("etag")! });
+      const forbidden = yield* postDiff();
       expect(forbidden.status).toBe(403);
     }),
   ),

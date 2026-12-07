@@ -26,8 +26,10 @@ import { useDiffPanelStore } from "../../diffPanelStore";
 import { type ThreadPanelPresentation } from "../../rightPanelLayout";
 import {
   selectThreadPanelOpen,
+  type FileTabMode,
   type RightPanelSurface,
   useRightPanelStore,
+  withPullRequestUrlHost,
 } from "../../rightPanelStore";
 import { requestWorkspaceContentFocus, requestWorkspaceFocus } from "../../lib/workspaceFocus";
 import { setActivePreviewTab } from "../../previewStateStore";
@@ -73,7 +75,6 @@ interface RightPanelActionsInput {
   readonly gitCwd: string | null;
   readonly activeProjectCwd: string | null;
   readonly onDiffPanelOpen: (() => void) | undefined;
-  readonly closeRightPanelSurface: (surface: RightPanelSurface) => void;
 }
 
 export function needsDeviceSetup(
@@ -91,7 +92,6 @@ export function needsDeviceSetup(
  */
 export function useRightPanelActions(input: RightPanelActionsInput) {
   const {
-    closeRightPanelSurface,
     activeThreadRef,
     activeProject,
     activeRightPanelSurface,
@@ -184,11 +184,16 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
     useRightPanelStore.getState().open(activeThreadRef, "device");
   };
   const addDeviceSurfaceStable = useStableCallback(addDeviceSurface);
-  const openFileSurface = (relativePath: string) => {
+  const openFileSurface = (relativePath: string, tabMode?: FileTabMode) => {
     if (!activeThreadRef || !activeProject) return;
-    useRightPanelStore.getState().openFile(activeThreadRef, relativePath);
+    useRightPanelStore.getState().openFile(activeThreadRef, relativePath, undefined, tabMode);
   };
   const openFileSurfaceStable = useStableCallback(openFileSurface);
+  const keepFileSurface = (relativePath: string) => {
+    if (!activeThreadRef) return;
+    useRightPanelStore.getState().keepFile(activeThreadRef, relativePath);
+  };
+  const keepFileSurfaceStable = useStableCallback(keepFileSurface);
   const closePreviewPanel = () => {
     if (activeThreadRef) {
       const source = panelSurfaceMiniPlayerSource(activeRightPanelSurface);
@@ -278,16 +283,24 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
   };
   const toggleThreadPanelStable = useStableCallback(toggleThreadPanel);
   const toggleRightPanelMaximized = () => {
-    if (!canMaximizeRightPanel || !activeThreadRef) return;
+    if (!activeThreadRef) return;
+    if (!rightPanelOpen) {
+      // A closed panel opens straight into maximized.
+      requestWorkspaceFocus({ area: "panel" });
+      useRightPanelStore.getState().requestMaximize(activeThreadRef);
+      toggleRightPanel();
+      return;
+    }
+    if (!canMaximizeRightPanel) return;
     if (!rightPanelMaximized) requestWorkspaceFocus({ area: "panel" });
     useRightPanelStore.getState().setMaximized(activeThreadRef, !rightPanelMaximized);
   };
   const toggleRightPanelMaximizedStable = useStableCallback(toggleRightPanelMaximized);
-  const moveRightPanelSurface = (surfaceId: string, toIndex: number) => {
+  const moveRightPanelSurfaces = (surfaceIds: readonly string[], targetId: string) => {
     if (activeThreadRef)
-      useRightPanelStore.getState().moveSurface(activeThreadRef, surfaceId, toIndex);
+      useRightPanelStore.getState().moveSurfaces(activeThreadRef, surfaceIds, targetId);
   };
-  const moveRightPanelSurfaceStable = useStableCallback(moveRightPanelSurface);
+  const moveRightPanelSurfacesStable = useStableCallback(moveRightPanelSurfaces);
   const copyRightPanelFilePath = (relativePath: string) => {
     if (typeof window === "undefined" || !navigator.clipboard?.writeText) {
       toastManager.add(
@@ -318,7 +331,9 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
   const addPullRequestSurface = () => {
     if (!supportsPullRequests || activeThreadRef === null || pullRequestPanelTarget === null)
       return;
-    useRightPanelStore.getState().openPullRequest(activeThreadRef, pullRequestPanelTarget);
+    useRightPanelStore
+      .getState()
+      .openPullRequest(activeThreadRef, withPullRequestUrlHost(pullRequestPanelTarget));
   };
   const addPullRequestSurfaceStable = useStableCallback(addPullRequestSurface);
   const onOpenToolDiffStable = useStableCallback((target: ToolCallDiffTarget) => {
@@ -344,10 +359,6 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
       if (!event.repeat) toggleRightPanelMaximized();
     },
     "threadPanel.toggle": () => toggleThreadPanel(),
-    "rightPanel.close": ({ event }) => {
-      if (!activeRightPanelSurface) return false;
-      if (!event.repeat) closeRightPanelSurface(activeRightPanelSurface);
-    },
     "diff.toggle": () => onToggleDiff(),
   } satisfies ChatShortcutCommands;
 
@@ -364,7 +375,8 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
     createBrowserSurface,
     createBrowserSurfaceStable,
     duplicateBrowserSurfaceStable,
-    moveRightPanelSurfaceStable,
+    keepFileSurfaceStable,
+    moveRightPanelSurfacesStable,
     onOpenToolDiffStable,
     onToggleDiffStable,
     openChangesFromThreadPanelStable,

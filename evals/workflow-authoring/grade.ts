@@ -94,6 +94,7 @@ const world = Effect.fn("gradeWorkflow.world")(function* (
       Effect.andThen(WorkflowOpenedRunReceiptsMigration),
       Effect.andThen(WorkflowRunTagIndexMigration),
       Effect.andThen(WorkflowRunReferenceLookupMigration),
+      Effect.andThen(WorkflowRunResultPreviewsMigration),
     ),
     database,
   );

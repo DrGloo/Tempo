@@ -1,7 +1,4 @@
-import {
-  threadContextRecord,
-  toKindScopedComposerContextId,
-} from "@drgloo/shared/composerContextReferences";
+import { toKindScopedComposerContextId } from "@drgloo/shared/composerContextReferences";
 import { scopeThreadRef } from "@drgloo/client-runtime/environment";
 import {
   makeThreadRequestsResolvedAnnouncer,
@@ -13,14 +10,13 @@ import {
   type ComposerContextRecord,
   ComposerContextId,
   EnvironmentId,
-  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   RuntimeRequestId,
   ThreadId,
 } from "@drgloo/contracts";
 import { expect, it, vi } from "vite-plus/test";
 
 import { act, render, stubGlobal } from "../../../test/render";
-import { composerTargetKey, DraftId, useComposerDraftStore } from "../../composerDraftStore";
+import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
 import { formatInlineContextReference } from "../../lib/composerContextReferences";
 import { rememberCopiedComposerAttachments } from "../../lib/copiedComposerAttachments";
 import {
@@ -32,11 +28,6 @@ import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { environmentThreadDetails } from "../../state/threads";
 import { toastManager } from "../ui/toast";
 import { pendingDraftWork } from "./pendingDraftWork";
-import {
-  addPreparingComposerImages,
-  cancelPreparingComposerImages,
-  countPreparingComposerImages,
-} from "./preparingComposerImages";
 import { useComposerContextImport } from "./useComposerContextImport";
 
 vi.mock("~/state/use-atom-query-runner", async (importOriginal) => ({

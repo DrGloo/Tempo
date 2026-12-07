@@ -1,6 +1,5 @@
 import {
   isExplicitRelativePath,
-  isNetworkPath,
   isUncPath,
   isWindowsAbsolutePath,
   isWindowsDrivePath,
@@ -148,24 +147,10 @@ export function findProjectByPath<T extends { workspaceRoot?: string; cwd?: stri
   if (normalizedCandidate.length === 0) {
     return undefined;
   }
-  const candidate = candidatePath.trim();
   return projects.find((project) => {
-    const cwd = (project.workspaceRoot ?? project.cwd)?.trim();
-    if (!cwd) return false;
-    // `//` names a UNC root only on Windows, which a `\\` root on either side proves.
-    if (
-      isNetworkPath(cwd) &&
-      isNetworkPath(candidate) &&
-      (isUncPath(cwd) || isUncPath(candidate))
-    ) {
-      return normalizeUncForComparison(cwd) === normalizeUncForComparison(candidate);
-    }
-    return normalizeProjectPathForComparison(cwd) === normalizedCandidate;
+    const cwd = project.workspaceRoot ?? project.cwd;
+    return cwd ? normalizeProjectPathForComparison(cwd) === normalizedCandidate : false;
   });
-}
-
-function normalizeUncForComparison(value: string): string {
-  return normalizeProjectPathForComparison(value.replaceAll("/", "\\"));
 }
 
 export function isScratchProject(
@@ -183,9 +168,11 @@ export function inferProjectTitleFromPath(value: string): string {
   const normalized = normalizeProjectPathForDispatch(value);
   const absolutePath = splitAbsolutePath(normalized);
   if (absolutePath) {
-    // A `//server/share` root has no segments of its own but is still named after its share.
+    // A `//server/share` or `\\server\share` root has no segments of its own but is still named after its share.
     const rootName =
-      absolutePath.separator === "/" ? normalized.split("/").findLast(Boolean) : undefined;
+      absolutePath.separator === "/" || isUncPath(normalized)
+        ? splitPathSegments(absolutePath.root, absolutePath.separator).findLast(Boolean)
+        : undefined;
     return absolutePath.segments.findLast(Boolean) ?? rootName ?? normalized;
   }
   const segments = normalized.split(/[/\\]/);

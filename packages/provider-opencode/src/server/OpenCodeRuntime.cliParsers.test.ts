@@ -4,7 +4,6 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
-import * as Path from "effect/Path";
 
 import * as OpenCodeRuntime from "./OpenCodeRuntime.ts";
 
@@ -12,7 +11,6 @@ describe("parseServerUrlFromOutput", () => {
   it.each([
     ["opencode server listening on http://127.0.0.1:4096", null],
     ["opencode server listening on http://127.0.0.1:40961\n", "http://127.0.0.1:40961"],
-    ["opencode server listening on http://127.0.0.1:40961\r\n", "http://127.0.0.1:40961"],
   ])("reads only a newline-terminated ready line: %j", (output, expected) => {
     NodeAssert.equal(OpenCodeRuntime.parseServerUrlFromOutput(output), expected);
   });

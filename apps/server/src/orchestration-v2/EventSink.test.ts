@@ -12,11 +12,12 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as Layer from "effect/Layer";
-import * as Stream from "effect/Stream";
+import * as Result from "effect/Result";
 
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as EventSink from "./EventSink.ts";
 import * as EventStore from "./EventStore.ts";
+import { planProjectCommand } from "./ProjectCommands.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 
 const layer = EventSink.layer.pipe(
@@ -115,56 +116,40 @@ it.effect("rejects a planned fork whose source was deleted before it committed",
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("replays stored events in order across catch-up pages", () =>
+it.effect("skips a project command's pre-commit write when a thread command owns its id", () =>
   Effect.gen(function* () {
-    const store = yield* EventStore.EventStoreV2;
     const sink = yield* EventSink.EventSinkV2;
     const now = yield* DateTime.now;
-    const providerInstanceId = ProviderInstanceId.make("codex");
-    const total = 2 * 256 + 1;
-    yield* store.append({
-      events: Array.from({ length: total }, (_, index) => {
-        const id = ThreadId.make(`paged-${index}`);
-        return {
-          id: EventId.make(`paged-created-${index}`),
-          type: "thread.created" as const,
-          threadId: id,
-          occurredAt: now,
-          payload: {
-            id,
-            projectId: ProjectId.make("project"),
-            title: `Paged ${index}`,
-            createdBy: "user" as const,
-            creationSource: "web" as const,
-            providerInstanceId,
-            modelSelection: { instanceId: providerInstanceId, model: "gpt-5" },
-            runtimeMode: "full-access" as const,
-            interactionMode: "default" as const,
-            branch: null,
-            worktreePath: null,
-            activeProviderThreadId: null,
-            lineage: { rootThreadId: id, parentThreadId: null, relationshipToParent: null },
-            forkedFrom: null,
-            createdAt: now,
-            updatedAt: now,
-            archivedAt: null,
-            deletedAt: null,
-            settledOverride: null,
-            settledAt: null,
-            snoozedUntil: null,
-            snoozedAt: null,
-            lastVisitedAt: null,
-          },
-        };
-      }),
+    const commandId = CommandId.make("shared-command");
+    yield* sink.commitRejectedCommand({
+      commandId,
+      threadId: ThreadId.make("thread"),
+      commandType: "thread.archive",
+      rejectedAt: now,
+      error: "rejected",
     });
-    const afterSequence = 10;
-    const replayed = yield* sink
-      .stream({ afterSequence })
-      .pipe(Stream.take(total - afterSequence), Stream.runCollect);
-    assert.deepStrictEqual(
-      Array.from(replayed, (stored) => stored.sequence),
-      Array.from({ length: total - afterSequence }, (_, index) => afterSequence + index + 1),
-    );
+    const projectId = ProjectId.make("project");
+    const planned = planProjectCommand({
+      command: { type: "project.create", commandId, projectId, title: "P", workspaceRoot: "/p" },
+      state: { project: undefined, workspaceOwner: undefined },
+      eventId: EventId.make("project-created"),
+      now,
+    });
+    assert.isTrue(Result.isSuccess(planned));
+    if (!Result.isSuccess(planned)) return;
+    let wrote = false;
+    yield* sink
+      .commitProjectCommand({
+        commandId,
+        projectId,
+        commandType: "project.create",
+        acceptedAt: now,
+        event: planned.success,
+        beforeCommit: Effect.sync(() => {
+          wrote = true;
+        }),
+      })
+      .pipe(Effect.flip);
+    assert.isFalse(wrote);
   }).pipe(Effect.provide(layer)),
 );

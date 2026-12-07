@@ -13,7 +13,9 @@ import {
   sourceControlClients,
   type ChangeRequestTerminology,
 } from "@drgloo/client-runtime/source-control-clients";
+import { projectChangeRequestUrl } from "@drgloo/client-runtime/change-request-links";
 import * as Schema from "effect/Schema";
+import type { AsyncResult } from "effect/reactivity";
 import {
   COMPOSER_CONTEXT_REVIEW_TEXT_MAX_CHARS,
   GitCommandError,
@@ -44,7 +46,6 @@ import {
   type VcsRef,
 } from "@drgloo/contracts";
 import {
-  legacyThreadPullRequestKey,
   resolveThreadCurrentPullRequestLink,
   threadPullRequestKeysEqual,
   visibleThreadPullRequests,
@@ -235,14 +236,6 @@ export function threadPullRequestPanelTarget(thread: {
   readonly branchPullRequest?: ThreadLinkedPullRequest | null | undefined;
 }) {
   const current = resolveThreadCurrentPullRequestLink(thread.pullRequests ?? []);
-  const legacy = thread.linkedPullRequest;
-  if (
-    current !== null &&
-    legacy != null &&
-    threadPullRequestKeysEqual(current, legacyThreadPullRequestKey(legacy))
-  ) {
-    return legacy;
-  }
   if (current !== null) {
     return {
       projectId: thread.projectId,
@@ -252,7 +245,7 @@ export function threadPullRequestPanelTarget(thread: {
       url: current.url,
     };
   }
-  return legacy ?? thread.branchPullRequest ?? null;
+  return thread.linkedPullRequest ?? thread.branchPullRequest ?? null;
 }
 
 export function pullRequestHandoffLabels(inThisThread: boolean, resolve: MessageResolver = m) {
@@ -1542,7 +1535,7 @@ export function isPullRequestNotFound(failure: unknown): boolean {
   return isPullRequestOperationError(failure) && failure.reason === "not-found";
 }
 
-const OPERATION_PREFIX = /^Pull request operation \w+ failed:\s*/iu;
+const OPERATION_PREFIX = /^(?:Pull request|Issue) operation \w+ failed:\s*/iu;
 
 const HOST_LABELS = sourceControlClients.definitions
   .map((definition) => definition.label.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"))
@@ -1671,6 +1664,36 @@ export function resolvePullRequestReferenceHost(
   return host === null ? reference : { ...reference, host };
 }
 
+/**
+ * The provider that serves a reference and its page there. A reference naming another host than
+ * the project's (a TanStack Source PR in a GitHub checkout) belongs to that host, not the project.
+ */
+export function pullRequestReferenceHostTarget(
+  reference: PullRequestRef,
+  identity: RepositoryIdentity | null | undefined,
+): { readonly provider: SourceControlProviderKind | undefined; readonly url: string | null } {
+  // Only another forge's own public host is foreign: a self-hosted project host has no public
+  // definition, and stays the project's.
+  const definition =
+    reference.host === undefined
+      ? undefined
+      : sourceControlClients.findByPublicHost(reference.host);
+  if (reference.host === undefined || !definition || definition.kind === identity?.provider) {
+    return {
+      provider: identity?.provider,
+      url: projectChangeRequestUrl(identity, reference.repository, reference.number),
+    };
+  }
+  return {
+    provider: definition.kind,
+    url: definition.changeRequestUrl({
+      host: reference.host,
+      repository: reference.repository,
+      number: reference.number,
+    }),
+  };
+}
+
 interface PullRequestDetailSnapshotRef {
   readonly host?: string | undefined;
   readonly projectId: string;
@@ -1787,6 +1810,16 @@ export function shouldLoadPullRequestActivity(input: {
     }
   }
   return false;
+}
+
+export function shouldRefreshPullRequestActivityRead(
+  result: AsyncResult.AsyncResult<unknown, unknown>,
+  staleTimeMs: number,
+  now = Date.now(),
+): boolean {
+  if (result.waiting) return false;
+  if (result._tag === "Failure") return true;
+  return result._tag === "Success" && now - result.timestamp >= staleTimeMs;
 }
 
 const OBSERVATION_STAMPS = new Set(["observedAt", "readAt"]);

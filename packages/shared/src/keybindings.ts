@@ -1,4 +1,5 @@
 import {
+  canonicalJsonDigest,
   type KeybindingRule,
   type KeybindingShortcut,
   type KeybindingWhenNode,
@@ -11,6 +12,8 @@ import {
 } from "@drgloo/contracts";
 
 export {
+  createKeybindingShortcutMatcher,
+  duplicateSymbolLetterKey,
   EVENT_CODE_SHORTCUT_KEYS,
   isMacPlatform,
   matchesKeybindingShortcut,
@@ -112,6 +115,16 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
     key: "mod+alt+enter",
     command: "composer.sendAndNewThread",
     when: "composerFocus && !draftThreadRoute",
+  },
+  {
+    key: "mod+enter",
+    command: "composer.sendAndNextThread",
+    when: "composerFocus && !draftThreadRoute && !turnRunning",
+  },
+  {
+    key: "ctrl+enter",
+    command: "thread.steerQueuedMessage",
+    when: "!terminalFocus && (!editableFocus || composerFocus) && (isMac || !composerFocus || composerEmpty)",
   },
   { key: "mod+n", command: "chat.new", when: "!terminalFocus" },
   { key: "mod+shift+o", command: "chat.new", when: "!terminalFocus" },
@@ -397,6 +410,35 @@ export function compileResolvedKeybindingsConfig(
 
 export const DEFAULT_RESOLVED_KEYBINDINGS = compileResolvedKeybindingsConfig(DEFAULT_KEYBINDINGS);
 
+/** Compiled defaults digest gating overrides-only wire keybindings; mismatches fall back to full rules. */
+export const KEYBINDINGS_DEFAULTS_DIGEST = canonicalJsonDigest({
+  maxCount: MAX_KEYBINDINGS_COUNT,
+  defaults: DEFAULT_RESOLVED_KEYBINDINGS,
+});
+
+export function resolveShortcutForComposerModifier(
+  binding: ResolvedKeybindingRule,
+  composerRequiresModifier: boolean,
+): KeybindingShortcut {
+  const { shortcut } = binding;
+  // Resolve persisted Mod+Enter against send preference without rewriting saved shortcuts.
+  if (
+    composerRequiresModifier &&
+    (binding.command === "composer.sendAlternate" ||
+      binding.command === "composer.sendBackground" ||
+      binding.command === "composer.sendAndNextThread") &&
+    shortcut.key === "enter" &&
+    shortcut.modKey &&
+    !shortcut.metaKey &&
+    !shortcut.ctrlKey &&
+    !shortcut.altKey &&
+    !shortcut.shiftKey
+  ) {
+    return { ...shortcut, shiftKey: true };
+  }
+  return shortcut;
+}
+
 function sameWhenAst(
   left: KeybindingWhenNode | undefined,
   right: KeybindingWhenNode | undefined,
@@ -465,24 +507,29 @@ function groupByCommand(
   return grouped;
 }
 
-function shortcutChordKey(shortcut: KeybindingShortcut, isMac: boolean): string {
+// Group by modifiers only: resolveEventKeys can match one event to distinct key strings (e.g. "ü"/"[", "!"/"1").
+function shortcutModifierKey(shortcut: KeybindingShortcut, isMac: boolean): string {
   const meta = shortcut.metaKey || (isMac && shortcut.modKey);
   const ctrl = shortcut.ctrlKey || (!isMac && shortcut.modKey);
-  return `${shortcut.key}|${meta ? 1 : 0}|${ctrl ? 1 : 0}|${shortcut.shiftKey ? 1 : 0}|${shortcut.altKey ? 1 : 0}`;
+  return `${meta ? 1 : 0}|${ctrl ? 1 : 0}|${shortcut.shiftKey ? 1 : 0}|${shortcut.altKey ? 1 : 0}`;
 }
 
-function groupByShortcutChord(
+function groupByShortcutModifiers(
   bindings: ReadonlyArray<ResolvedKeybindingRule>,
   isMac: boolean,
+  composerRequiresModifier: boolean,
 ): Map<string, Array<ResolvedKeybindingRule>> {
   const grouped = new Map<string, Array<ResolvedKeybindingRule>>();
   for (const binding of bindings) {
-    const chord = shortcutChordKey(binding.shortcut, isMac);
-    const entries = grouped.get(chord);
+    const modifiers = shortcutModifierKey(
+      resolveShortcutForComposerModifier(binding, composerRequiresModifier),
+      isMac,
+    );
+    const entries = grouped.get(modifiers);
     if (entries) {
       entries.push(binding);
     } else {
-      grouped.set(chord, [binding]);
+      grouped.set(modifiers, [binding]);
     }
   }
   return grouped;
@@ -548,12 +595,29 @@ export function extractKeybindingOverrides(
     }
   }
   const overrides = resolved.filter((binding) => overriddenCommands.has(binding.command));
+  if (overrides.length >= resolved.length) {
+    return resolved;
+  }
   const merged = mergeWithDefaultKeybindings(overrides);
   if (
     merged.length === resolved.length &&
     sameGroupedRules(groupByCommand(merged), resolvedByCommand) &&
-    sameGroupedRules(groupByShortcutChord(merged, true), groupByShortcutChord(resolved, true)) &&
-    sameGroupedRules(groupByShortcutChord(merged, false), groupByShortcutChord(resolved, false))
+    sameGroupedRules(
+      groupByShortcutModifiers(merged, true, false),
+      groupByShortcutModifiers(resolved, true, false),
+    ) &&
+    sameGroupedRules(
+      groupByShortcutModifiers(merged, true, true),
+      groupByShortcutModifiers(resolved, true, true),
+    ) &&
+    sameGroupedRules(
+      groupByShortcutModifiers(merged, false, false),
+      groupByShortcutModifiers(resolved, false, false),
+    ) &&
+    sameGroupedRules(
+      groupByShortcutModifiers(merged, false, true),
+      groupByShortcutModifiers(resolved, false, true),
+    )
   ) {
     return overrides;
   }

@@ -1,13 +1,16 @@
 import { msg } from "gt-i18n";
 import { MarkedText, messageFromError, translatableMessage } from "../errors/translatable.ts";
-import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import type { EnvironmentId } from "@drgloo/contracts";
+import type { RelayHostRequest } from "@drgloo/contracts/relay";
+import { hostKeyThumbprint, hostRequestCode } from "@drgloo/shared/hostRequest";
 import { decodeRelayJwt } from "@drgloo/shared/relayJwt";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { Atom, AtomRegistry } from "effect/reactivity";
+import * as Stream from "effect/Stream";
+import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 
 import { findErrorTraceId } from "../errors/errorTrace.ts";
 import * as ManagedRelay from "./managedRelay.ts";
@@ -15,6 +18,9 @@ import { relayProtectedErrorText } from "./errorPresentation.ts";
 
 const DEFAULT_STALE_TIME_MS = 15_000;
 const DEFAULT_IDLE_TTL_MS = 5 * 60_000;
+const HOST_REQUESTS_POLL_MS = 10_000;
+// Allow for the host's two-minute provisioning timeout without starting a second timer.
+const HOST_LINK_FOLLOW_UP_POLLS = 120_000 / HOST_REQUESTS_POLL_MS;
 const CLERK_TOKEN_EXPIRY_SKEW_MS = 5_000;
 // Clerk retries a failed token request itself, but waits 3 s before the first
 // retry and longer before each next one. A fresh request usually answers at
@@ -49,7 +55,7 @@ export interface ManagedRelaySnapshotState<A> {
 }
 
 export interface ManagedRelayQueryEvent {
-  readonly operation: "environments" | "devices" | "tempochat-link";
+  readonly operation: "environments" | "devices" | "tempochat-link" | "host-requests";
   readonly stage: "clerk-token" | "relay-request";
   readonly phase: "start" | "success" | "failure";
   readonly accountId: string;
@@ -178,6 +184,16 @@ export function setManagedRelaySession(
   registry.set(managedRelaySessionAtom, createManagedRelaySession(input));
 }
 
+export function managedRelayAccountChanges(
+  registry: AtomRegistry.AtomRegistry,
+): Stream.Stream<string | null> {
+  return AtomRegistry.toStream(registry, managedRelaySessionAtom).pipe(
+    Stream.map((session) => session?.accountId ?? null),
+    Stream.changes,
+    Stream.drop(1),
+  );
+}
+
 function readSessionClerkToken(
   session: ManagedRelaySession,
 ): Effect.Effect<string, ManagedRelaySessionError> {
@@ -196,12 +212,13 @@ const SIGN_IN_BEFORE = {
   deregister: msg("Sign in to Tempo Connect before deregistering an environment."),
   "link-tempochat": msg("Sign in to Tempo Connect before linking Tempo Chat."),
   "unlink-tempochat": msg("Sign in to Tempo Connect before unlinking Tempo Chat."),
+  "decide-host-request": msg("Sign in to Tempo Connect before adding or rejecting a machine."),
 };
 
 function requireSessionClerkToken(
   registry: AtomRegistry.AtomRegistry,
   accountId: string,
-  action: "deregister" | "link-tempochat" | "unlink-tempochat",
+  action: keyof typeof SIGN_IN_BEFORE,
 ): Effect.Effect<string, ManagedRelaySessionError> {
   const session = registry.get(managedRelaySessionAtom);
   if (!session || session.accountId !== accountId) {
@@ -220,6 +237,42 @@ export const deregisterManagedRelayEnvironment = Effect.fn(
   const relay = yield* ManagedRelay.ManagedRelayClient;
   yield* relay.unlinkEnvironment({ clerkToken, environmentId: input.environmentId });
 });
+
+/** Returns the Tempo Chat page URL where the signed-in user confirms the link. */
+export const createManagedRelayTempoChatLinkRequest = Effect.fn(
+  "clientRuntime.managedRelaySession.createTempoChatLinkRequest",
+)(function* (registry: AtomRegistry.AtomRegistry, input: { readonly accountId: string }) {
+  const clerkToken = yield* requireSessionClerkToken(registry, input.accountId, "link-tempochat");
+  const relay = yield* ManagedRelay.ManagedRelayClient;
+  return (yield* relay.createTempoChatLinkRequest({ clerkToken })).url;
+});
+
+export const unlinkManagedRelayTempoChat = Effect.fn(
+  "clientRuntime.managedRelaySession.unlinkTempoChat",
+)(function* (registry: AtomRegistry.AtomRegistry, input: { readonly accountId: string }) {
+  const clerkToken = yield* requireSessionClerkToken(registry, input.accountId, "unlink-tempochat");
+  const relay = yield* ManagedRelay.ManagedRelayClient;
+  yield* relay.unlinkTempoChat({ clerkToken });
+});
+
+export type HostRequestDecision = "approve" | "reject";
+
+/**
+ * The code to compare with the one the machine prints, computed here so the relay cannot pick
+ * it. `null` when the key does not hash to the thumbprint an approval would send.
+ */
+export function verifiedHostRequestCode(request: RelayHostRequest): string | null {
+  if (hostKeyThumbprint(request.environmentPublicKey) !== request.hostKeyThumbprint) return null;
+  return hostRequestCode(request);
+}
+
+/** Where the relay saw the request come from, e.g. `Berlin, DE · Hetzner`. */
+export function hostRequestObservedLabel(request: RelayHostRequest): string | null {
+  const observed = request.observed;
+  if (!observed) return null;
+  const place = [observed.city, observed.country].filter(Boolean).join(", ");
+  return [place, observed.asOrganization].filter(Boolean).join(" · ") || null;
+}
 
 function requireClerkToken(
   get: Atom.AtomContext,
@@ -251,6 +304,19 @@ function describeManagedRelayFailure(cause: Cause.Cause<unknown>): {
     : { ...translatableMessage(msg("Could not load Tempo Connect data.")), traceId };
 }
 
+export function readManagedRelaySnapshotState<A>(
+  result: AsyncResult.AsyncResult<A, unknown>,
+): ManagedRelaySnapshotState<A> {
+  const failure = result._tag === "Failure" ? describeManagedRelayFailure(result.cause) : null;
+  return {
+    data: AsyncResult.getOrElse(result, () => null),
+    error: failure?.message ?? null,
+    ...(failure?.i18nMessage !== undefined ? { i18nError: failure.i18nMessage } : {}),
+    errorTraceId: failure?.traceId ?? null,
+    isPending: result.waiting,
+  };
+}
+
 // Logged where the listing runs so each failed fetch reports once, however many
 // components read the atom.
 const logListingFailure =
@@ -272,6 +338,8 @@ export function createManagedRelayQueryManager(
     readonly staleTimeMs?: number;
     readonly idleTtlMs?: number;
     readonly onQueryEvent?: (event: ManagedRelayQueryEvent) => void;
+    /** Refresh discovery when a machine may have joined. */
+    readonly onHostLinked?: (registry: AtomRegistry.AtomRegistry) => void;
   },
 ) {
   const staleTime = options?.staleTimeMs ?? DEFAULT_STALE_TIME_MS;
@@ -369,10 +437,97 @@ export function createManagedRelayQueryManager(
       ),
   );
 
+  const rejectedRequests = new WeakSet<RelayHostRequest>();
+  const hostRequestsAtom = Atom.family((accountId: string) => {
+    let lastListed: ReadonlyArray<RelayHostRequest> = [];
+    const pollsLeft = new Map<EnvironmentId, number>();
+
+    return runtime
+      .atom((get) =>
+        Effect.gen(function* () {
+          const base = { operation: "host-requests" as const, accountId };
+          const clerkToken = yield* observe(
+            { ...base, stage: "clerk-token" },
+            requireClerkToken(get, accountId),
+          );
+          const relay = yield* ManagedRelay.ManagedRelayClient;
+          const requests = yield* observe(
+            { ...base, stage: "relay-request" },
+            relay.listHostRequests({ clerkToken }),
+          );
+          const ids = new Set(requests.map((request) => request.requestId));
+          // A claim removes the request before provisioning finishes, sometimes between polls.
+          // A cancellation on another device looks the same, so bound the extra reads.
+          for (const request of lastListed) {
+            if (!ids.has(request.requestId) && !rejectedRequests.has(request)) {
+              pollsLeft.set(request.environmentId, HOST_LINK_FOLLOW_UP_POLLS + 1);
+            }
+          }
+          lastListed = requests;
+          if (pollsLeft.size > 0) {
+            const environments = environmentsAtom(accountId);
+            const listed = AsyncResult.getOrElse(get.registry.get(environments), () => []);
+            for (const [id, remaining] of pollsLeft) {
+              if (remaining <= 1 || listed.some((env) => env.environmentId === id)) {
+                pollsLeft.delete(id);
+              } else {
+                pollsLeft.set(id, remaining - 1);
+              }
+            }
+            get.registry.refresh(environments);
+            options?.onHostLinked?.(get.registry);
+          }
+          return requests;
+        }).pipe(logListingFailure("host request")),
+      )
+      .pipe(
+        Atom.swr({ staleTime, revalidateOnMount: true }),
+        Atom.setIdleTTL(idleTtl),
+        Atom.withRefresh(HOST_REQUESTS_POLL_MS),
+        Atom.withLabel(`managed-relay:host-requests:${accountId}`),
+      );
+  });
+
+  /** Approves for the exact key the user was shown, or rejects, then reloads the list. */
+  const decideHostRequest = Effect.fn("clientRuntime.managedRelaySession.decideHostRequest")(
+    function* (
+      registry: AtomRegistry.AtomRegistry,
+      input: {
+        readonly accountId: string;
+        readonly request: RelayHostRequest;
+        readonly decision: HostRequestDecision;
+      },
+    ) {
+      const clerkToken = yield* requireSessionClerkToken(
+        registry,
+        input.accountId,
+        "decide-host-request",
+      );
+      const relay = yield* ManagedRelay.ManagedRelayClient;
+      const { requestId, hostKeyThumbprint } = input.request;
+      if (input.decision === "approve") {
+        yield* relay.approveHostRequest({ clerkToken, requestId, hostKeyThumbprint });
+        return;
+      }
+      yield* relay.rejectHostRequest({ clerkToken, requestId });
+      rejectedRequests.add(input.request);
+    },
+    (effect, registry, input) =>
+      Effect.ensuring(
+        effect,
+        Effect.sync(() => registry.refresh(hostRequestsAtom(input.accountId))),
+      ),
+  );
+
   return {
     environmentsAtom,
     devicesAtom,
     tempoChatLinkAtom,
+    hostRequestsAtom,
+    decideHostRequest,
+    refreshHostRequests(registry: AtomRegistry.AtomRegistry, accountId: string): void {
+      registry.refresh(hostRequestsAtom(accountId));
+    },
     refreshEnvironments(registry: AtomRegistry.AtomRegistry, accountId: string): void {
       registry.refresh(environmentsAtom(accountId));
     },

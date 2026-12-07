@@ -5,10 +5,10 @@ import type {
 } from "@drgloo/contracts";
 import { threadContextRecord } from "@drgloo/shared/composerContextReferences";
 import { hostedThreadLink } from "@drgloo/shared/threadLinks";
-import type { MessageResolver } from "./errors/translatable.ts";
 
 import { resolveThreadCurrentPullRequestLink } from "./threadPullRequests.ts";
 import { mFallback, msg } from "gt-i18n";
+import type { M } from "gt-i18n";
 
 export interface ThreadReferenceCopyTarget {
   readonly kind: "pull-request" | "thread";
@@ -31,7 +31,7 @@ export function threadChipCopyTarget(
   threadRef: ScopedThreadRef,
   title: string,
   hostedAppUrl?: string,
-  resolve: MessageResolver = mFallback,
+  resolve: M = mFallback,
 ): ThreadReferenceCopyTarget {
   const record = threadContextRecord(threadRef, title);
   return {
@@ -55,7 +55,7 @@ export function resolveThreadReferenceCopyTarget(
     readonly linkedPullRequestUrl?: string | null;
     readonly hostedAppUrl?: string;
   },
-  resolve: MessageResolver = mFallback,
+  resolve: M = mFallback,
 ): ThreadReferenceCopyTarget | null {
   if (input.openPanelPullRequestUrl === null) return null;
   const pullRequestUrl =

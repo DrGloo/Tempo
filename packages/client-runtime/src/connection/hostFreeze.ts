@@ -1,6 +1,6 @@
-import type { ServerEventLoopStall } from "@drgloo/contracts/server";
+import type { ServerEventLoopStall } from "@drgloo/contracts";
 import { mFallback, msg, plural, part } from "gt-i18n";
-import type { MessageResolver } from "../errors/translatable.ts";
+import type { M } from "gt-i18n";
 
 export interface HostFreezeNotice {
   readonly title: string;
@@ -14,7 +14,7 @@ export interface HostFreezeNotice {
 export function hostFreezeNotice(
   hostLabel: string,
   stall: ServerEventLoopStall | undefined,
-  resolve: MessageResolver = mFallback,
+  resolve: M = mFallback,
 ): HostFreezeNotice | null {
   if (stall === undefined) return null;
   const { loadAverage, cpuCount } = stall;

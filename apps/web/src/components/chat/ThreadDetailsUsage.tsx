@@ -21,6 +21,7 @@ import type { ReactNode } from "react";
 import { usePrimarySettings } from "../../hooks/useSettings";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import type { ContextWindowSnapshot } from "@drgloo/client-runtime/state/context-window";
+import { useFormattingLocale } from "../../i18n/I18nProvider";
 import { formatContextWindowTokens } from "../../lib/contextWindow";
 import { cn } from "../../lib/utils";
 import { formatUpcomingTimestamp } from "../../timestampFormat";
@@ -75,6 +76,7 @@ export function ThreadDetailsUsage({
       headingId="thread-details-usage-heading"
       title={gt("Usage limits")}
       showHeading={false}
+      data-thread-details-compact-rows
     >
       <div className="grid grid-cols-[auto_minmax(3rem,1fr)_auto] gap-x-3 text-xs">
         {resolved?.kind === "pool"
@@ -131,12 +133,14 @@ export function ThreadDetailsContext({ usage }: { readonly usage: ContextWindowS
   const gt = useGT();
   const m = useMessages();
   const locale = useLocale();
-  const usedTokens = formatContextWindowTokens(usage.usedTokens);
+  const formattingLocale = useFormattingLocale();
+  const usedTokens = formatContextWindowTokens(usage.usedTokens, formattingLocale);
   return (
     <ThreadDetailsSection
       headingId="thread-details-context-heading"
       title={gt("Context window")}
       showHeading={false}
+      data-thread-details-compact-rows
     >
       <div className="grid grid-cols-[auto_minmax(3rem,1fr)_auto] gap-x-3 text-xs">
         <UsageRow
@@ -147,7 +151,7 @@ export function ThreadDetailsContext({ usage }: { readonly usage: ContextWindowS
           muted
           value={
             maxTokens !== null
-              ? `${usedTokens} / ${formatContextWindowTokens(maxTokens)}`
+              ? `${usedTokens} / ${formatContextWindowTokens(maxTokens, formattingLocale)}`
               : usedTokens
           }
           ariaValue={

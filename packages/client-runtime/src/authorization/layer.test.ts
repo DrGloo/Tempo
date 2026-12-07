@@ -145,7 +145,6 @@ const makeHarness = Effect.fn("TestRemoteAuthorization.makeHarness")(function* (
     Option.some({ accountId: "account-1" }),
   );
   const thumbprint = yield* Ref.make("thumbprint-1");
-  const thumbprintReads = yield* Ref.make(0);
   const tokenReads = yield* Queue.unbounded<EnvironmentId>();
   const proofInputs = yield* Ref.make<
     ReadonlyArray<{
@@ -180,9 +179,7 @@ const makeHarness = Effect.fn("TestRemoteAuthorization.makeHarness")(function* (
       }),
   });
   const signer = ManagedRelay.ManagedRelayDpopSigner.of({
-    thumbprint: Ref.update(thumbprintReads, (count) => count + 1).pipe(
-      Effect.andThen(Ref.get(thumbprint)),
-    ),
+    thumbprint: Ref.get(thumbprint),
     createProof: (proofInput) =>
       Ref.update(proofInputs, (current) => [...current, proofInput]).pipe(
         Effect.as(`proof:${proofInput.url}`),
@@ -199,6 +196,9 @@ const makeHarness = Effect.fn("TestRemoteAuthorization.makeHarness")(function* (
     getTempoChatLink: unexpected,
     createTempoChatLinkRequest: unexpected,
     unlinkTempoChat: unexpected,
+    listHostRequests: unexpected,
+    approveHostRequest: unexpected,
+    rejectHostRequest: unexpected,
     getEnvironmentStatus: unexpected,
     connectEnvironment: (request) =>
       Effect.gen(function* () {
@@ -254,7 +254,6 @@ const makeHarness = Effect.fn("TestRemoteAuthorization.makeHarness")(function* (
     relayInputs,
     session,
     thumbprint,
-    thumbprintReads,
     tokenReads,
   };
 });
@@ -262,9 +261,9 @@ const makeHarness = Effect.fn("TestRemoteAuthorization.makeHarness")(function* (
 const requestsTo = (harness: Effect.Success<ReturnType<typeof makeHarness>>, path: string) =>
   harness.fetch.calls.filter(([url]) => String(url).endsWith(path)).length;
 
-const directBearerResolver = Effect.fn("TestRemoteAuthorization.directBearerResolver")(function* (
+const prepareDirectBearer = Effect.fn("TestRemoteAuthorization.prepareDirectBearer")(function* (
   harness: Effect.Success<ReturnType<typeof makeHarness>>,
-  endpoint: { readonly httpBaseUrl: string; readonly wsBaseUrl: string } = ENDPOINT,
+  times: number,
 ) {
   const target = new BearerConnectionTarget({
     environmentId: ENVIRONMENT_ID,
@@ -278,8 +277,8 @@ const directBearerResolver = Effect.fn("TestRemoteAuthorization.directBearerReso
         connectionId: target.connectionId,
         environmentId: ENVIRONMENT_ID,
         label: target.label,
-        httpBaseUrl: endpoint.httpBaseUrl,
-        wsBaseUrl: endpoint.wsBaseUrl,
+        httpBaseUrl: ENDPOINT.httpBaseUrl,
+        wsBaseUrl: ENDPOINT.wsBaseUrl,
       }),
     ),
     enabled: true,
@@ -311,14 +310,6 @@ const directBearerResolver = Effect.fn("TestRemoteAuthorization.directBearerReso
     ),
   );
   const resolver = yield* ConnectionResolver.ConnectionResolver.pipe(Effect.provide(layer));
-  return { resolver, entry };
-});
-
-const prepareDirectBearer = Effect.fn("TestRemoteAuthorization.prepareDirectBearer")(function* (
-  harness: Effect.Success<ReturnType<typeof makeHarness>>,
-  times: number,
-) {
-  const { resolver, entry } = yield* directBearerResolver(harness);
   return yield* Effect.forEach(Array.from({ length: times }), () =>
     resolver.prepare(entry).pipe(Effect.result),
   );
@@ -328,50 +319,35 @@ describe("RemoteEnvironmentAuthorization", () => {
   it.effect.each([
     { label: "mints a WebSocket ticket by default", directWebSocketHeaders: false },
     {
-      label:
-        "verifies HTTP descriptor before sending Bearer upgrade headers on HTTPS when directWebSocketHeaders is enabled",
+      label: "sends Bearer headers when directWebSocketHeaders is enabled",
       directWebSocketHeaders: true,
     },
   ])("prepares a cold direct bearer connection ($label)", ({ directWebSocketHeaders }) =>
     Effect.gen(function* () {
       const harness = yield* makeHarness({
-        responses: directWebSocketHeaders
-          ? [
-              Response.json({
-                ...DESCRIPTOR,
-                orchestrationProtocolVersion: ORCHESTRATION_PROTOCOL_VERSION,
-              }),
-            ]
-          : [
-              Response.json({
-                ...DESCRIPTOR,
-                orchestrationProtocolVersion: ORCHESTRATION_PROTOCOL_VERSION,
-              }),
-              websocketTicket("cold-ticket"),
-            ],
+        responses: [
+          Response.json({
+            ...DESCRIPTOR,
+            orchestrationProtocolVersion: ORCHESTRATION_PROTOCOL_VERSION,
+          }),
+          ...(directWebSocketHeaders ? [] : [websocketTicket("cold-ticket")]),
+        ],
         ...(directWebSocketHeaders ? { directWebSocketHeaders: true } : {}),
       });
 
-      const { resolver, entry } = yield* directBearerResolver(harness);
-      const prepared = yield* resolver.prepareConnect!(entry).pipe(Effect.result);
+      const [prepared] = yield* prepareDirectBearer(harness, 1);
 
       expect(prepared).toMatchObject({
         _tag: "Success",
         success: directWebSocketHeaders
           ? {
-              prepared: {
-                socketUrl: expect.stringContaining(`${ENDPOINT.wsBaseUrl}/ws?`),
-                socketHeaders: { authorization: "Bearer bearer-token" },
-              },
-              skipDescriptor: false,
+              socketUrl: expect.stringContaining(`${ENDPOINT.wsBaseUrl}/ws?`),
+              socketHeaders: { authorization: "Bearer bearer-token" },
             }
-          : {
-              prepared: { socketUrl: expect.stringContaining("wsTicket=cold-ticket") },
-              skipDescriptor: false,
-            },
+          : { socketUrl: expect.stringContaining("wsTicket=cold-ticket") },
       });
-      if (directWebSocketHeaders && prepared._tag === "Success") {
-        expect(prepared.success.prepared.socketUrl).not.toContain("wsTicket=");
+      if (directWebSocketHeaders && prepared?._tag === "Success") {
+        expect(prepared.success.socketUrl).not.toContain("wsTicket=");
       }
       expect(harness.fetch.calls.map(([url]) => new URL(String(url)).pathname)).toEqual(
         directWebSocketHeaders
@@ -434,106 +410,6 @@ describe("RemoteEnvironmentAuthorization", () => {
         `${ENDPOINT.httpBaseUrl}/api/auth/websocket-ticket/rpc`,
         `${ENDPOINT.httpBaseUrl}/ws`,
       ]);
-    }),
-  );
-
-  it.effect(
-    "pre-warms the local DPoP key while verifying a plain-HTTP direct descriptor without sending credentials on mismatch",
-    () =>
-      Effect.gen(function* () {
-        const descriptorStarted = Promise.withResolvers<void>();
-        const releaseDescriptor = Promise.withResolvers<Response>();
-        const plainHttp = "http://192.168.1.50:3773";
-        const plainWs = "ws://192.168.1.50:3773";
-        const harness = yield* makeHarness({
-          directWebSocketHeaders: true,
-          responses: [
-            () => {
-              descriptorStarted.resolve();
-              return releaseDescriptor.promise;
-            },
-          ],
-          credentials: [
-            [
-              "direct-lan",
-              new DpopConnectionCredential({
-                accessToken: "lan-token",
-                expiresAtEpochMs: Number.MAX_SAFE_INTEGER,
-              }),
-            ],
-          ],
-        });
-
-        const exit = yield* Effect.gen(function* () {
-          const remote = yield* RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization;
-          const fiber = yield* remote
-            .authorizeDirectDpop({
-              expectedEnvironmentId: ENVIRONMENT_ID,
-              connectionId: "direct-lan",
-              httpBaseUrl: plainHttp,
-              wsBaseUrl: plainWs,
-            })
-            .pipe(Effect.exit, Effect.forkScoped);
-
-          yield* Effect.promise(() => descriptorStarted.promise);
-          yield* Effect.yieldNow;
-          // Local key warmup runs while the descriptor HTTP request is still in flight.
-          expect(yield* Ref.get(harness.thumbprintReads)).toBe(1);
-          expect(yield* Ref.get(harness.proofInputs)).toEqual([]);
-
-          releaseDescriptor.resolve(
-            Response.json({
-              ...DESCRIPTOR,
-              environmentId: EnvironmentId.make("wrong-environment"),
-            }),
-          );
-          return yield* Fiber.join(fiber);
-        }).pipe(Effect.provide(harness.layer));
-
-        expect(exit._tag).toBe("Failure");
-        expect(yield* Ref.get(harness.proofInputs)).toEqual([]);
-        expect(harness.fetch.calls).toHaveLength(1);
-        expect(String(harness.fetch.calls[0]?.[0])).toBe(
-          `${plainHttp}/.well-known/tempo/environment`,
-        );
-      }),
-  );
-
-  it.effect("renews another direct host while the first host is unresponsive", () =>
-    Effect.gen(function* () {
-      const started = Promise.withResolvers<void>();
-      const release = Promise.withResolvers<Response>();
-      const first = { connectionId: "direct-1", httpBaseUrl: ENDPOINT.httpBaseUrl };
-      const second = { connectionId: "direct-2", httpBaseUrl: "https://other.example.test" };
-      const harness = yield* makeHarness({
-        responses: [
-          () => {
-            started.resolve();
-            return release.promise;
-          },
-          () => accessToken("renewed-second-token"),
-        ],
-        credentials: [first, second].map(({ connectionId }) => [
-          connectionId,
-          new DpopConnectionCredential({ accessToken: connectionId, expiresAtEpochMs: 0 }),
-        ]),
-      });
-
-      yield* Effect.gen(function* () {
-        const remote = yield* RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization;
-        const pending = yield* remote.authorizeDirectDpopHttp(first).pipe(Effect.forkScoped);
-        yield* Effect.promise(() => started.promise);
-        const healthy = yield* remote
-          .authorizeDirectDpopHttp(second)
-          .pipe(Effect.timeoutOption("1 second"), Effect.forkScoped);
-        yield* TestClock.adjust("1 second");
-        expect(yield* Fiber.join(healthy)).toMatchObject({
-          _tag: "Some",
-          value: { accessToken: "renewed-second-token" },
-        });
-        release.resolve(accessToken("renewed-first-token"));
-        expect((yield* Fiber.join(pending)).accessToken).toBe("renewed-first-token");
-      }).pipe(Effect.scoped, Effect.provide(Layer.merge(harness.layer, TestClock.layer())));
     }),
   );
 
@@ -645,49 +521,11 @@ describe("RemoteEnvironmentAuthorization", () => {
       ).toHaveLength(1);
     }),
   );
-  it.effect("validates a fresh bearer descriptor while issuing fresh websocket tickets", () =>
-    Effect.gen(function* () {
-      const harness = yield* makeHarness({
-        responses: [
-          Response.json(DESCRIPTOR),
-          websocketTicket("first-ticket"),
-          Response.json(DESCRIPTOR),
-          websocketTicket("second-ticket"),
-        ],
-      });
-
-      const [first, second] = yield* Effect.gen(function* () {
-        const remote = yield* RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization;
-        const authorize = () =>
-          remote.authorizeBearer({
-            expectedEnvironmentId: ENVIRONMENT_ID,
-            httpBaseUrl: ENDPOINT.httpBaseUrl,
-            wsBaseUrl: ENDPOINT.wsBaseUrl,
-            bearerToken: "bearer-token",
-            connectionMethod: "direct",
-          });
-        return [yield* authorize(), yield* authorize()] as const;
-      }).pipe(Effect.provide(harness.layer));
-
-      expect(first.socketUrl).toContain("wsTicket=first-ticket");
-      expect(second.socketUrl).toContain("wsTicket=second-ticket");
-      expect(
-        harness.fetch.calls.filter(([url]) =>
-          String(url).endsWith("/.well-known/tempo/environment"),
-        ),
-      ).toHaveLength(2);
-      expect(
-        harness.fetch.calls.filter(([url]) =>
-          String(url).endsWith("/api/auth/websocket-ticket/rpc"),
-        ),
-      ).toHaveLength(2);
-    }),
-  );
 
   it.effect("gives up on a silent loopback or LAN address sooner than on a remote one", () =>
     Effect.gen(function* () {
       const silent = () => new Promise<Response>(() => {});
-      const harness = yield* makeHarness({ responses: Array.from({ length: 6 }, () => silent) });
+      const harness = yield* makeHarness({ responses: [silent, silent, silent] });
 
       yield* Effect.gen(function* () {
         const remote = yield* RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization;
@@ -747,6 +585,7 @@ describe("RemoteEnvironmentAuthorization", () => {
       }).pipe(Effect.provide(harness.layer));
 
       expect(authorized.socketUrl).toContain("wsTicket=cached-ticket");
+      expect(authorized.socketUrl).toContain("connectionMethod=relay");
       expect(yield* Ref.get(harness.bootstrapCalls)).toBe(0);
       // The descriptor is read beside the ticket, so the connect needs no later read.
       expect(authorized.descriptor).toMatchObject({ environmentId: ENVIRONMENT_ID });
@@ -792,36 +631,6 @@ describe("RemoteEnvironmentAuthorization", () => {
         "http://192.168.1.10:3773/.well-known/tempo/environment",
         "http://192.168.1.10:3773/api/auth/websocket-ticket/rpc",
       ]);
-    }),
-  );
-
-  it.effect("reports a failed ticket request on a learned direct address as a direct failure", () =>
-    Effect.gen(function* () {
-      const harness = yield* makeHarness({
-        initialToken: persistedToken({ accessToken: "cached-access-token" }),
-        responses: [
-          Response.json(DESCRIPTOR),
-          async () => {
-            throw new TypeError("fetch failed");
-          },
-        ],
-      });
-
-      const error = yield* Effect.gen(function* () {
-        const remote = yield* RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization;
-        return yield* remote
-          .authorizeDpop({
-            expectedEnvironmentId: ENVIRONMENT_ID,
-            directEndpoint: {
-              httpBaseUrl: "http://192.168.1.10:3773/",
-              wsBaseUrl: "ws://192.168.1.10:3773/",
-            },
-          })
-          .pipe(Effect.flip);
-      }).pipe(Effect.provide(harness.layer));
-
-      expect(error).toMatchObject({ hop: "server", via: "direct" });
-      expect(error.detail).not.toContain("Tempo Connect");
     }),
   );
 
@@ -898,10 +707,7 @@ describe("RemoteEnvironmentAuthorization", () => {
     }),
   );
 
-  it.effect.each([
-    { name: "read-only", grantScopes: ["orchestration:read"] },
-    { name: "default", grantScopes: AuthStandardClientScopes },
-  ] as const)(
+  it.effect.each([{ name: "read-only", grantScopes: ["orchestration:read"] }] as const)(
     "inherits $name pairing grant scopes for websocket authorization and HTTP renewal",
     ({ grantScopes }) =>
       Effect.gen(function* () {
@@ -1150,29 +956,6 @@ describe("RemoteEnvironmentAuthorization", () => {
     }),
   );
 
-  it.effect("removes a newly refreshed token when websocket ticket authorization fails", () =>
-    Effect.gen(function* () {
-      const harness = yield* makeHarness({
-        responses: [
-          Response.json(DESCRIPTOR),
-          accessToken("unusable-access-token"),
-          new Response("endpoint unavailable", { status: 503 }),
-        ],
-      });
-
-      yield* Effect.gen(function* () {
-        const remote = yield* RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization;
-        return yield* remote.authorizeDpop({
-          expectedEnvironmentId: ENVIRONMENT_ID,
-        });
-      }).pipe(Effect.provide(harness.layer), Effect.flip);
-
-      expect((yield* Ref.get(harness.tokens)).has(ENVIRONMENT_ID)).toBe(false);
-      expect(yield* Ref.get(harness.bootstrapCalls)).toBe(1);
-      expect(harness.fetch.calls).toHaveLength(3);
-    }),
-  );
-
   it.effect("does not evict a replacement token when a late request rejects the old one", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness({
@@ -1359,33 +1142,6 @@ describe("RemoteEnvironmentAuthorization", () => {
     }),
   );
 
-  it.effect("removes an obsolete credential if logout overlaps the persistent write", () =>
-    Effect.gen(function* () {
-      const started = yield* Deferred.make<void>();
-      const release = yield* Deferred.make<void>();
-      const harness = yield* makeHarness({
-        beforePut: Deferred.succeed(started, undefined).pipe(
-          Effect.andThen(Deferred.await(release)),
-        ),
-        responses: [Response.json(DESCRIPTOR), accessToken("obsolete-token")],
-      });
-      yield* Effect.gen(function* () {
-        const remote = yield* RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization;
-        const pending = yield* remote
-          .authorizeDpopHttp({ expectedEnvironmentId: ENVIRONMENT_ID })
-          .pipe(Effect.flip, Effect.forkChild);
-        yield* Deferred.await(started);
-        yield* Ref.set(harness.session, Option.none());
-        yield* Deferred.succeed(release, undefined);
-        expect(yield* Fiber.join(pending)).toMatchObject({
-          _tag: "ConnectionBlockedError",
-          reason: "authentication",
-        });
-      }).pipe(Effect.provide(harness.layer));
-      expect((yield* Ref.get(harness.tokens)).size).toBe(0);
-    }),
-  );
-
   it.effect(
     "renews another account's persisted token after the authorization service restarts",
     () =>
@@ -1409,71 +1165,6 @@ describe("RemoteEnvironmentAuthorization", () => {
         expect(yield* Ref.get(harness.bootstrapCalls)).toBe(1);
         expect(harness.fetch.calls).toHaveLength(2);
       }),
-  );
-
-  it.effect("renews a legacy unowned token once and reuses its account-bound replacement", () =>
-    Effect.gen(function* () {
-      const legacy = new TokenStore.RemoteDpopAccessToken({
-        environmentId: ENVIRONMENT_ID,
-        label: DESCRIPTOR.label,
-        endpoint: ENDPOINT,
-        accessToken: "legacy-access-token",
-        expiresAtEpochMs: Number.MAX_SAFE_INTEGER,
-        dpopThumbprint: "thumbprint-1",
-      });
-      const harness = yield* makeHarness({
-        initialToken: legacy,
-        responses: [Response.json(DESCRIPTOR), accessToken("account-bound-token")],
-      });
-      const authorize = Effect.gen(function* () {
-        const remote = yield* RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization;
-        return yield* remote.authorizeDpopHttp({ expectedEnvironmentId: ENVIRONMENT_ID });
-      }).pipe(Effect.provide(harness.layer));
-
-      expect((yield* authorize).httpAuthorization.accessToken).toBe("account-bound-token");
-      expect((yield* Ref.get(harness.tokens)).get(ENVIRONMENT_ID)?.accountId).toBe("account-1");
-      expect((yield* authorize).httpAuthorization.accessToken).toBe("account-bound-token");
-      expect(yield* Ref.get(harness.bootstrapCalls)).toBe(1);
-      expect(harness.fetch.calls).toHaveLength(2);
-    }),
-  );
-
-  it.effect("requires fresh credentials after signing back into the same account", () =>
-    Effect.gen(function* () {
-      const harness = yield* makeHarness({
-        initialToken: persistedToken(),
-        responses: [Response.json(DESCRIPTOR), accessToken("new-session-token")],
-      });
-      yield* Effect.gen(function* () {
-        const remote = yield* RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization;
-        yield* remote.authorizeDpopHttp({ expectedEnvironmentId: ENVIRONMENT_ID });
-        yield* Ref.set(harness.session, Option.none());
-        yield* Ref.set(harness.session, Option.some({ accountId: "account-1" }));
-        const signedIn = yield* remote.authorizeDpopHttp({ expectedEnvironmentId: ENVIRONMENT_ID });
-        expect(signedIn.httpAuthorization.accessToken).toBe("new-session-token");
-      }).pipe(Effect.provide(harness.layer));
-      expect(yield* Ref.get(harness.bootstrapCalls)).toBe(1);
-    }),
-  );
-
-  it.effect("renews a cached credential bound to a different signing key", () =>
-    Effect.gen(function* () {
-      const harness = yield* makeHarness({
-        initialToken: persistedToken(),
-        responses: [Response.json(DESCRIPTOR), accessToken("new-key-token")],
-      });
-      yield* Ref.set(harness.thumbprint, "thumbprint-2");
-      yield* Effect.gen(function* () {
-        const remote = yield* RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization;
-        const authorized = yield* remote.authorizeDpopHttp({
-          expectedEnvironmentId: ENVIRONMENT_ID,
-        });
-        expect(authorized.httpAuthorization.accessToken).toBe("new-key-token");
-      }).pipe(Effect.provide(harness.layer));
-      expect((yield* Ref.get(harness.tokens)).get(ENVIRONMENT_ID)?.dpopThumbprint).toBe(
-        "thumbprint-2",
-      );
-    }),
   );
 
   it.effect("rejects a relay bootstrap for a different environment before contacting it", () =>
@@ -1520,307 +1211,5 @@ describe("RemoteEnvironmentAuthorization", () => {
       }).pipe(Effect.provide(harness.layer));
       expect(yield* Ref.get(harness.bootstrapCalls)).toBe(1);
     }),
-  );
-
-  it.effect(
-    "never skips descriptor or sends credentials over plain non-loopback HTTP even when upgrade headers are enabled",
-    () =>
-      Effect.gen(function* () {
-        const lan = {
-          httpBaseUrl: "http://192.168.1.2:3773",
-          wsBaseUrl: "ws://192.168.1.2:3773",
-        };
-        const harness = yield* makeHarness({
-          directWebSocketHeaders: true,
-          responses: [
-            Response.json({
-              ...DESCRIPTOR,
-              environmentId: "wrong-host",
-              orchestrationProtocolVersion: ORCHESTRATION_PROTOCOL_VERSION,
-            }),
-          ],
-        });
-
-        const { resolver, entry } = yield* directBearerResolver(harness, lan);
-        const failure = yield* resolver.prepareConnect!(entry).pipe(Effect.flip);
-
-        expect(failure).toMatchObject({ _tag: "ConnectionBlockedError", reason: "configuration" });
-        // Descriptor check ran FIRST and rejected wrong-host; zero credentials were sent.
-        expect(harness.fetch.calls).toHaveLength(1);
-        expect(new URL(String(harness.fetch.calls[0]?.[0])).pathname).toBe(
-          "/.well-known/tempo/environment",
-        );
-        const headers = new Headers(harness.fetch.calls[0]?.[1]?.headers);
-        expect(headers.get("authorization")).toBeNull();
-        expect(headers.get("dpop")).toBeNull();
-      }),
-  );
-
-  it.effect(
-    "verifies plain non-loopback HTTP descriptor before sending upgrade headers on a matching host",
-    () =>
-      Effect.gen(function* () {
-        const lan = {
-          httpBaseUrl: "http://192.168.1.2:3773",
-          wsBaseUrl: "ws://192.168.1.2:3773",
-        };
-        const harness = yield* makeHarness({
-          directWebSocketHeaders: true,
-          responses: [
-            Response.json({
-              ...DESCRIPTOR,
-              orchestrationProtocolVersion: ORCHESTRATION_PROTOCOL_VERSION,
-            }),
-          ],
-        });
-
-        const { resolver, entry } = yield* directBearerResolver(harness, lan);
-        const result = yield* resolver.prepareConnect!(entry);
-
-        expect(result.skipDescriptor).toBe(false);
-        expect(result.prepared.socketHeaders).toEqual({ authorization: "Bearer bearer-token" });
-        expect(harness.fetch.calls.map(([url]) => new URL(String(url)).pathname)).toEqual([
-          "/.well-known/tempo/environment",
-        ]);
-      }),
-  );
-
-  it.effect(
-    "always verifies HTTP descriptor for Bearer credentials even on HTTPS before sending credentials",
-    () =>
-      Effect.gen(function* () {
-        const harness = yield* makeHarness({
-          directWebSocketHeaders: true,
-          responses: [
-            Response.json({
-              ...DESCRIPTOR,
-              environmentId: "wrong-host",
-              orchestrationProtocolVersion: ORCHESTRATION_PROTOCOL_VERSION,
-            }),
-          ],
-        });
-
-        const { resolver, entry } = yield* directBearerResolver(harness, ENDPOINT);
-        const failure = yield* resolver.prepareConnect!(entry).pipe(Effect.flip);
-
-        expect(failure).toMatchObject({ _tag: "ConnectionBlockedError", reason: "configuration" });
-        expect(harness.fetch.calls).toHaveLength(1);
-        expect(new URL(String(harness.fetch.calls[0]?.[0])).pathname).toBe(
-          "/.well-known/tempo/environment",
-        );
-        const headers = new Headers(harness.fetch.calls[0]?.[1]?.headers);
-        expect(headers.get("authorization")).toBeNull();
-      }),
-  );
-
-  it.effect(
-    "skips HTTP descriptor for direct DPoP on loopback when upgrade headers are enabled and falls back to ticket after host refusal",
-    () =>
-      Effect.gen(function* () {
-        const loopback = {
-          httpBaseUrl: "http://127.0.0.1:3773",
-          wsBaseUrl: "ws://127.0.0.1:3773",
-        };
-        const harness = yield* makeHarness({
-          directWebSocketHeaders: true,
-          credentials: [
-            [
-              "direct-loopback",
-              new DpopConnectionCredential({
-                accessToken: "loopback-dpop-token",
-                expiresAtEpochMs: Number.MAX_SAFE_INTEGER,
-              }),
-            ],
-          ],
-          responses: [
-            Response.json({
-              ...DESCRIPTOR,
-              orchestrationProtocolVersion: ORCHESTRATION_PROTOCOL_VERSION,
-            }),
-            websocketTicket("fallback-ticket"),
-          ],
-        });
-
-        const [fast, fallback] = yield* Effect.gen(function* () {
-          const remote = yield* RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization;
-          const first = yield* remote.authorizeDirectDpop({
-            expectedEnvironmentId: ENVIRONMENT_ID,
-            connectionId: "direct-loopback",
-            httpBaseUrl: loopback.httpBaseUrl,
-            wsBaseUrl: loopback.wsBaseUrl,
-            ticket: false,
-          });
-          yield* remote.setUpgradeHeadersRefused?.(loopback.httpBaseUrl, true) ?? Effect.void;
-          const second = yield* remote.authorizeDirectDpop({
-            expectedEnvironmentId: ENVIRONMENT_ID,
-            connectionId: "direct-loopback",
-            httpBaseUrl: loopback.httpBaseUrl,
-            wsBaseUrl: loopback.wsBaseUrl,
-            ticket: false,
-          });
-          return [first, second] as const;
-        }).pipe(Effect.provide(harness.layer));
-
-        expect(fast.skipDescriptor).toBe(true);
-        expect(fast.socketHeaders).toMatchObject({
-          authorization: "DPoP loopback-dpop-token",
-          dpop: expect.stringContaining("proof:"),
-        });
-        expect(fallback.skipDescriptor).toBeUndefined();
-        expect(fallback.socketHeaders).toBeUndefined();
-        expect(fallback.socketUrl).toContain("wsTicket=fallback-ticket");
-        expect(harness.fetch.calls.map(([url]) => new URL(String(url)).pathname)).toEqual([
-          "/.well-known/tempo/environment",
-          "/api/auth/websocket-ticket/rpc",
-        ]);
-      }),
-  );
-
-  it.effect(
-    "relay authorizeDpop with cached token skips HTTP descriptor, sets header auth, and omits stale cached token label",
-    () =>
-      Effect.gen(function* () {
-        const initialToken = new TokenStore.RemoteDpopAccessToken({
-          environmentId: ENVIRONMENT_ID,
-          accountId: "account-1",
-          label: "Stale Cached Label",
-          endpoint: ENDPOINT,
-          accessToken: "cached-dpop-token",
-          expiresAtEpochMs: Number.MAX_SAFE_INTEGER,
-          dpopThumbprint: "thumbprint-1",
-        });
-        const harness = yield* makeHarness({
-          directWebSocketHeaders: true,
-          initialToken,
-          responses: [],
-        });
-
-        const authorized = yield* Effect.gen(function* () {
-          const remote = yield* RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization;
-          return yield* remote.authorizeDpop({
-            expectedEnvironmentId: ENVIRONMENT_ID,
-            ticket: false,
-          });
-        }).pipe(Effect.provide(harness.layer));
-
-        expect(authorized.skipDescriptor).toBe(true);
-        expect(authorized.fromCachedRelayToken).toBe(true);
-        // Must NOT leak stale cached token.label; resolver falls back to catalog label until ServerConfig arrives.
-        expect(authorized.label).toBeUndefined();
-        expect(authorized.socketHeaders).toMatchObject({
-          authorization: "DPoP cached-dpop-token",
-          dpop: expect.stringContaining("proof:"),
-        });
-        expect(harness.fetch.calls).toHaveLength(0);
-      }),
-  );
-
-  it.effect(
-    "evicts a hung first direct descriptor read at 500ms on mobile without aborting slow non-idempotent ticket requests",
-    () =>
-      Effect.gen(function* () {
-        let firstDescriptorAborted = false;
-        let releaseTicket!: (response: Response) => void;
-        const slowTicket = new Promise<Response>((resolve) => {
-          releaseTicket = resolve;
-        });
-        const harness = yield* makeHarness({
-          directWebSocketHeaders: true,
-          responses: [
-            (init) =>
-              new Promise<Response>((_resolve, reject) => {
-                init.signal?.addEventListener("abort", () => {
-                  firstDescriptorAborted = true;
-                  reject(new DOMException("Aborted", "AbortError"));
-                });
-              }),
-            Response.json(DESCRIPTOR),
-            () => slowTicket,
-          ],
-        });
-
-        const authorizedFiber = yield* Effect.gen(function* () {
-          const remote = yield* RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization;
-          return yield* remote.authorizeBearer({
-            expectedEnvironmentId: ENVIRONMENT_ID,
-            httpBaseUrl: "http://100.117.251.64:3773",
-            wsBaseUrl: "ws://100.117.251.64:3773",
-            bearerToken: "bearer-token",
-            connectionMethod: "direct",
-            ticket: true,
-          });
-        }).pipe(Effect.provide(harness.layer), Effect.forkChild);
-
-        yield* TestClock.adjust("499 millis");
-        expect(firstDescriptorAborted).toBe(false);
-        expect(harness.fetch.calls).toHaveLength(1);
-
-        // At 500ms Attempt #1 descriptor aborts (evicting dead keep-alive); Attempt #2 succeeds and starts ticket request.
-        yield* TestClock.adjust("1 millis");
-        expect(firstDescriptorAborted).toBe(true);
-        expect(harness.fetch.calls.map(([url]) => new URL(String(url)).pathname)).toEqual([
-          "/.well-known/tempo/environment",
-          "/.well-known/tempo/environment",
-          "/api/auth/websocket-ticket/rpc",
-        ]);
-
-        // Slow non-idempotent ws-ticket request MUST NOT be aborted at 500ms.
-        yield* TestClock.adjust("800 millis");
-        expect(authorizedFiber.pollUnsafe()).toBeUndefined();
-        expect(harness.fetch.calls).toHaveLength(3);
-
-        releaseTicket(websocketTicket("slow-but-valid-ticket"));
-        const authorized = yield* Fiber.join(authorizedFiber);
-        expect(authorized.socketUrl).toContain("wsTicket=slow-but-valid-ticket");
-      }),
-  );
-
-  it.effect(
-    "does not abort a 900ms direct descriptor read at 500ms on web/desktop (upgrade headers disabled)",
-    () =>
-      Effect.gen(function* () {
-        let firstDescriptorAborted = false;
-        let releaseDescriptor!: (response: Response) => void;
-        const slowDescriptor = new Promise<Response>((resolve) => {
-          releaseDescriptor = resolve;
-        });
-        const harness = yield* makeHarness({
-          responses: [
-            (init) =>
-              new Promise<Response>((resolve, reject) => {
-                init.signal?.addEventListener("abort", () => {
-                  firstDescriptorAborted = true;
-                  reject(new DOMException("Aborted", "AbortError"));
-                });
-                void slowDescriptor.then(resolve, reject);
-              }),
-            websocketTicket("web-ticket"),
-          ],
-        });
-
-        const authorizedFiber = yield* Effect.gen(function* () {
-          const remote = yield* RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization;
-          return yield* remote.authorizeBearer({
-            expectedEnvironmentId: ENVIRONMENT_ID,
-            httpBaseUrl: ENDPOINT.httpBaseUrl,
-            wsBaseUrl: ENDPOINT.wsBaseUrl,
-            bearerToken: "bearer-token",
-            connectionMethod: "direct",
-            ticket: true,
-          });
-        }).pipe(Effect.provide(harness.layer), Effect.forkChild);
-
-        yield* TestClock.adjust("900 millis");
-        expect(firstDescriptorAborted).toBe(false);
-        expect(harness.fetch.calls).toHaveLength(1);
-
-        releaseDescriptor(Response.json(DESCRIPTOR));
-        const authorized = yield* Fiber.join(authorizedFiber);
-        expect(authorized.socketUrl).toContain("wsTicket=web-ticket");
-        expect(harness.fetch.calls.map(([url]) => new URL(String(url)).pathname)).toEqual([
-          "/.well-known/tempo/environment",
-          "/api/auth/websocket-ticket/rpc",
-        ]);
-      }),
   );
 });

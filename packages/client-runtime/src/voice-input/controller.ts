@@ -1,4 +1,4 @@
-import { errorDisplayMessage, type MessageResolver } from "../errors/translatable.ts";
+import { errorDisplayMessage } from "../errors/translatable.ts";
 import * as Schema from "effect/Schema";
 import { replaceTextRange } from "@drgloo/shared/composerTrigger";
 
@@ -8,6 +8,7 @@ import {
   type VoiceTranscriber,
 } from "./transcription.ts";
 import { mFallback, msg } from "gt-i18n";
+import type { M } from "gt-i18n";
 
 const isVoiceTranscriptionError = Schema.is(VoiceTranscriptionError);
 
@@ -119,7 +120,7 @@ export type VoiceInputControllerDependencies = {
   ) => void;
   readonly onStateChange: (state: VoiceInputState) => void;
   /** Resolves error copy in the UI language; English when omitted. */
-  readonly resolve?: MessageResolver;
+  readonly resolve?: M;
 };
 
 type TranscriptCommitResult =
@@ -261,7 +262,7 @@ function errorCode(error: unknown): string | null {
   return typeof error.code === "string" ? error.code : null;
 }
 
-function preparationFailure(error: unknown, resolve: MessageResolver): VoiceInputFailure {
+function preparationFailure(error: unknown, resolve: M): VoiceInputFailure {
   if (error instanceof Error && error.message === "voice-operation-busy") {
     return {
       message: resolve(msg("Voice transcription is still finishing. Try again shortly.")),
@@ -279,19 +280,23 @@ function preparationFailure(error: unknown, resolve: MessageResolver): VoiceInpu
     : { message: resolve(msg("Could not prepare voice transcription.")), code: "start-failed" };
 }
 
-function transcriptionFailure(error: unknown, resolve: MessageResolver): VoiceInputFailure {
+function transcriptionFailure(error: unknown, resolve: M): VoiceInputFailure {
   if (error instanceof Error && error.message === "voice-operation-busy") {
     return {
       message: resolve(msg("Voice transcription is still finishing. Try again shortly.")),
       code: "still-transcribing",
     };
   }
-  return isVoiceTranscriptionError(error)
-    ? { message: errorDisplayMessage(error, resolve) ?? error.message }
-    : {
-        message: resolve(msg("Could not transcribe this recording.")),
-        code: "transcription-failed",
-      };
+  if (isVoiceTranscriptionError(error)) {
+    const message = errorDisplayMessage(error, resolve) ?? error.message;
+    return error.code === "transcription-failed"
+      ? { message, code: "transcription-failed" }
+      : { message };
+  }
+  return {
+    message: resolve(msg("Could not transcribe this recording.")),
+    code: "transcription-failed",
+  };
 }
 
 const IDLE_STATE: VoiceInputState = { phase: "idle", error: null, errorAction: null };
@@ -321,7 +326,7 @@ export class VoiceInputController {
     this.dependencies = dependencies;
   }
 
-  private get resolve(): MessageResolver {
+  private get resolve(): M {
     return this.dependencies.resolve ?? mFallback;
   }
 
@@ -524,10 +529,10 @@ export class VoiceInputController {
   }
 
   appMovedToBackground(): Promise<void> | void {
-    // A timer alert or app switch must not cost the user what they already said.
-    if (this.state.phase === "recording") return this.stop();
     return this.interruptRecording(
-      this.text(msg("Voice input stopped when the app moved to the background.")),
+      this.state.phase === "preparing"
+        ? this.text(msg("Voice input stopped when the app moved to the background."))
+        : undefined,
     );
   }
 

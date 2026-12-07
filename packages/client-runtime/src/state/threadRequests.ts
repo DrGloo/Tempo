@@ -20,7 +20,7 @@ import * as DateTime from "effect/DateTime";
 import type { AtomCommandResult } from "./runtime.ts";
 import type { ThreadStructure, ThreadStructureVisibleTurnItem } from "./models.ts";
 import { mFallback, msg } from "gt-i18n";
-import type { MessageResolver } from "../errors/translatable.ts";
+import type { M } from "gt-i18n";
 
 export type ApprovalResponder = (
   requestId: RuntimeRequestId,
@@ -152,7 +152,7 @@ export interface ApprovalTextLimit {
 // both are bounded: measured in Chromium, the web card at these limits renders in about 100 ms,
 // and past them the time grows in step with the text. The end comes out of the same 100,000
 // units (some 1,250 full lines, 50 of them the end) and adds at most a tenth to the elements.
-export const APPROVAL_TEXT_LIMIT: ApprovalTextLimit = {
+const APPROVAL_TEXT_LIMIT: ApprovalTextLimit = {
   length: 100_000,
   namedRuns: 2_000,
   tailLength: 4_000,
@@ -284,6 +284,9 @@ export function approvalTextParts(
   };
 }
 
+export const PUSH_HOOKS_APPROVAL_LABEL = msg("Push hooks approval");
+export const PUSH_HOOKS_APPROVAL_QUESTION = msg("Run this repository's push hooks?");
+
 export interface ApprovalDetailRow {
   readonly label: string;
   /** Plain text ahead of the code: a configured hook's name. */
@@ -295,7 +298,7 @@ export interface ApprovalDetailRow {
 /** What a push hooks approval names: the branch, then each hook the push would run. */
 export function pushHooksApprovalRows(
   pushHooks: ProviderApprovalPushHooks,
-  resolve: MessageResolver = mFallback,
+  resolve: M = mFallback,
 ): ReadonlyArray<ApprovalDetailRow> {
   return [
     { label: resolve(msg({ context: "field label" })`Branch`), code: pushHooks.branch },
@@ -312,7 +315,7 @@ export const FULL_ACCESS_OVERRIDE_QUESTION = msg("Why am I being asked this?");
 
 export function fullAccessOverrideExplanation(
   override: ProviderApprovalFullAccessOverride,
-  resolve: MessageResolver = mFallback,
+  resolve: M = mFallback,
 ): string {
   return override === "ask_rule"
     ? resolve(

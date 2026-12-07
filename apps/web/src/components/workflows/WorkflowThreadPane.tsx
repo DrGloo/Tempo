@@ -14,7 +14,7 @@ import { LinkedThread } from "../chat/LinkedThreadPane";
 import { useWorkflowThreadOpen } from "./useWorkflowThreadOpen";
 
 /** Opens the thread as a full thread view; `linked` reads it through `viaEnvironmentId`. */
-export function useOpenThreadPage(): (
+function useOpenThreadPage(): (
   threadRef: ScopedThreadRef,
   viaEnvironmentId?: EnvironmentId,
 ) => void {

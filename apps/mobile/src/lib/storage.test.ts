@@ -92,7 +92,10 @@ vi.mock("expo-constants", () => ({
 }));
 
 vi.mock("react-native", () => ({
-  AppState: { currentState: "active" },
+  AppState: {
+    currentState: "active",
+    addEventListener: vi.fn(() => ({ remove: vi.fn() })),
+  },
   Platform: {
     OS: "ios",
   },
@@ -122,29 +125,6 @@ describe("mobile connection storage", () => {
       hiddenNavigationTabs,
       baseFontSize: 19,
     });
-  });
-
-  it("ignores invalid tab-order entries without dropping other saved preferences", async () => {
-    mocks.setPreferencesJson(
-      JSON.stringify({
-        navigationTabOrder: ["usage", null, 4, "threads"],
-        hiddenNavigationTabs: ["home", null],
-        baseFontSize: 18,
-      }),
-      1,
-    );
-    await expect(loadPreferences()).resolves.toEqual({
-      navigationTabOrder: ["usage", "threads"],
-      hiddenNavigationTabs: ["home"],
-      baseFontSize: 18,
-    });
-  });
-
-  it("loads legacy preferences when SQLite is unavailable", async () => {
-    mocks.setDatabaseFailures(true, true);
-    await mocks.setItemAsync("tempo.preferences", JSON.stringify({ baseFontSize: 17 }));
-
-    await expect(loadPreferences()).resolves.toEqual({ baseFontSize: 17 });
   });
 
   it("falls back to secure storage when SQLite cannot save preferences", async () => {

@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { afterEach, vi } from "vite-plus/test";
 
-import { PASSKEY_CREATE_CHANNEL, PASSKEY_GET_CHANNEL } from "./GuestProtocol.ts";
+import { PASSKEY_GET_CHANNEL } from "./GuestProtocol.ts";
 import { installPasskeyBridge } from "./PasskeyBridge.ts";
 
 const base64Url = (bytes: ReadonlyArray<number>) => Buffer.from(bytes).toString("base64url");
@@ -14,13 +14,6 @@ const assertionData = {
   signature: base64Url([6, 7]),
   userHandle: base64Url([8]),
   extensions: { prf: { results: { first: base64Url([9]) } } },
-};
-
-const creationOptions: PublicKeyCredentialCreationOptions = {
-  challenge: new Uint8Array([1]),
-  rp: { name: "Example" },
-  user: { id: new Uint8Array([2]), name: "alice", displayName: "Alice" },
-  pubKeyCredParams: [{ type: "public-key", alg: -7 }],
 };
 
 const illegalInvocation = (): never => {

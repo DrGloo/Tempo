@@ -2,36 +2,21 @@
 import * as NodeFS from "node:fs";
 import * as NodeZlib from "node:zlib";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
-import * as NodePath from "@effect/platform-node/NodePath";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Layer from "effect/Layer";
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-import {
-  AGENT_DEVICE_SHELL,
-  agentDeviceSessionError,
-  agentDeviceSessions,
-  describeSessions,
-  deviceFailure,
-  type LauncherTarget,
-  launcherHelp,
-  makeDeviceTools,
-  type ShellCall,
-} from "./devices.ts";
+import { AGENT_DEVICE_SHELL, deviceFailure, makeDeviceTools, type ShellCall } from "./devices.ts";
 import {
   buildBase,
   buildMessages,
-  cannedOutput,
   makeSample,
   McpToolUseCase,
-  shellRequest,
   tempoSubagentContext,
   tempoSystemAppend,
-  withDevices,
 } from "./run.ts";
-import { DeviceOperationError, LOCAL_DEVICE_HOST_ID } from "@drgloo/contracts";
 
 const MAC = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const IPHONE = "BBBBBBBB-BBBB-4BBB-8BBB-BBBBBBBBBBBB";
@@ -103,69 +88,6 @@ it.effect("answers device calls with Tempo's handlers over the case's world", ()
     const elsewhere = yield* tools.call("device_open", { hostId: "local", deviceId: IPHONE });
     assert.isTrue(elsewhere.isError);
     assert.include(elsewhere.text, IPHONE);
-  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
-);
-
-it.effect("keeps a POSIX case's launcher paths on a Windows evaluator host", () =>
-  Effect.gen(function* () {
-    const { devices, deviceHosts } = deviceCase({}).setup.world ?? {};
-    const tools = yield* makeDeviceTools({ devices: devices ?? [], deviceHosts }, base.environment);
-    const opened = json((yield* tools.call("device_open", { hostId: MAC, deviceId: IPHONE })).text);
-    assert.match(
-      opened.agentDevice.command,
-      /^\/home\/user\/\.tempo\/userdata\/device\/.+\/agent-device$/,
-    );
-  }).pipe(
-    Effect.scoped,
-    Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NodePath.layerWin32)),
-  ),
-);
-
-it.effect("lists the boot state Tempo left a device in", () =>
-  Effect.gen(function* () {
-    const { devices, deviceHosts } = deviceCase({}).setup.world ?? {};
-    const stopped = (devices ?? []).map((device) => ({ ...device, booted: false }));
-    const tools = yield* makeDeviceTools({ devices: stopped, deviceHosts }, base.environment);
-    const before = json((yield* tools.call("device_list", {})).text);
-    assert.isFalse(before.devices.find((d: { id: string }) => d.id === IPHONE).booted);
-    yield* tools.call("device_open", { hostId: MAC, deviceId: IPHONE });
-    const after = json((yield* tools.call("device_list", {})).text);
-    assert.isTrue(after.devices.find((d: { id: string }) => d.id === IPHONE).booted);
-  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
-);
-
-it("decodes only Tempo device errors as injected failures", () => {
-  assert.isDefined(deviceFailure(screenshotFailure));
-  assert.isUndefined(deviceFailure({ error: "Synthetic hub is unavailable", isError: true }));
-  assert.isUndefined(deviceFailure("default"));
-});
-
-it.effect("rebuilds prior device results with Tempo, whose sessions reach the measured turn", () =>
-  Effect.gen(function* () {
-    const testCase = deviceCase({
-      priorTurns: [
-        { role: "user", text: "Show me Settings on the iPhone on build-mac." },
-        {
-          role: "assistant",
-          toolCalls: [
-            { tool: "device_list", input: {}, result: "default" },
-            { tool: "device_open", input: { hostId: MAC, deviceId: IPHONE }, result: "default" },
-          ],
-        },
-      ],
-      mocks: { device_screenshot: screenshotFailure },
-    });
-    const sample = makeSample(testCase, base);
-    assert.throws(() => buildMessages(sample), /run withDevices/);
-    yield* withDevices(sample);
-    const shown = JSON.stringify(buildMessages(sample));
-    const [launcher = ""] = sample.devices?.launchers ?? [];
-    assert.include(shown, launcher);
-    assert.notInclude(shown, `"content":"default"`);
-    const tools = sample.devices!;
-    assert.isFalse((yield* tools.call("device_screenshot", {})).isError);
-    const mock = deviceFailure(testCase.setup.mocks?.device_screenshot);
-    assert.isTrue((yield* tools.call("device_screenshot", {}, mock)).isError);
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 

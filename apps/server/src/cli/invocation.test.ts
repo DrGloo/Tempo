@@ -7,12 +7,7 @@ import * as Path from "effect/Path";
 
 import packageJson from "../../package.json" with { type: "json" };
 import { posixLauncherScript } from "../cloud/pinnedRuntime.ts";
-import {
-  hostShellWord,
-  resolveHostCliCommand,
-  resolveRootCliCommand,
-  resolveServerInstallation,
-} from "./invocation.ts";
+import { resolveRootCliCommand, resolveServerInstallation } from "./invocation.ts";
 
 it.layer(NodeServices.layer)("root CLI commands", (it) => {
   const rootCommand = (input: {
@@ -31,7 +26,7 @@ it.layer(NodeServices.layer)("root CLI commands", (it) => {
       Effect.provideService(HostProcess.Environment, { PATH: input.path ?? "", ...input.env }),
     );
 
-  const pathWithTempo = Effect.gen(function* () {
+  const pathWithT3 = Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const bin = yield* fs.makeTempDirectoryScoped();
@@ -41,64 +36,20 @@ it.layer(NodeServices.layer)("root CLI commands", (it) => {
 
   it.effect("keeps a user-installed Node reachable when the command runs under sudo", () =>
     Effect.gen(function* () {
-      // A runner cache gets the local `tempo` command, never a registry package spec.
       const npx = "/home/theo/.npm/_npx/abc/node_modules/tempo/dist/bin.mjs";
       expect(yield* rootCommand({ node: "/usr/bin/node", entry: npx })).toBe(
-        "sudo tempo browser setup",
+        "sudo npx tempo browser setup",
       );
       expect(
         yield* rootCommand({ node: "/home/theo/.nvm/versions/node/v24/bin/node", entry: npx }),
-      ).toBe('sudo env "PATH=$PATH" tempo browser setup');
+      ).toBe('sudo env "PATH=$PATH" npx tempo browser setup');
       expect(
         yield* rootCommand({
           node: "/home/theo/.local/node/bin/node",
           entry: "/home/theo/.local/lib/node_modules/tempo/dist/bin.mjs",
-          path: yield* pathWithTempo,
+          path: yield* pathWithT3,
         }),
       ).toBe('sudo env "PATH=$PATH" tempo browser setup');
-    }),
-  );
-
-  it.effect("keeps the arguments, so root runs setup on the same Tempo home", () =>
-    Effect.gen(function* () {
-      const args = ["--base-dir", "/srv/tempo home"];
-      expect(
-        yield* rootCommand({
-          node: "/home/theo/.local/node/bin/node",
-          entry: "/home/theo/.local/lib/node_modules/tempo/dist/bin.mjs",
-          path: yield* pathWithTempo,
-          args,
-        }),
-      ).toBe(`sudo env "PATH=$PATH" tempo browser setup --base-dir '/srv/tempo home'`);
-      expect(
-        yield* rootCommand({
-          node: "/opt/tempo/tempo",
-          entry: "/opt/tempo/tempo",
-          executable: true,
-          args,
-        }),
-      ).toBe("sudo /opt/tempo/tempo browser setup --base-dir '/srv/tempo home'");
-    }),
-  );
-
-  it.effect("keeps a user-local tempo reachable under sudo with system Node", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const prefix = yield* fs.makeTempDirectoryScoped();
-      const bin = path.join(prefix, "npm bin");
-      const launcher = path.join(bin, "tempo");
-      yield* fs.makeDirectory(bin);
-      yield* fs.writeFileString(launcher, "#!/bin/sh\n", { mode: 0o755 });
-
-      expect(
-        yield* rootCommand({
-          node: "/usr/bin/node",
-          entry: path.join(prefix, "lib/node_modules/tempo/dist/bin.mjs"),
-          path: bin,
-          args: ["--base-dir", "/tmp/my home"],
-        }),
-      ).toBe(`sudo '${launcher}' browser setup --base-dir '/tmp/my home'`);
     }),
   );
 
@@ -111,15 +62,15 @@ it.layer(NodeServices.layer)("root CLI commands", (it) => {
       yield* fs.makeDirectory(path.dirname(shim), { recursive: true });
       yield* fs.writeFileString(shim, "#!/bin/sh\n", { mode: 0o755 });
       const desktop = {
-        node: "/tmp/.mount_Tempoabc/tempo",
-        entry: "/tmp/.mount_Tempoabc/resources/app.asar/apps/server/dist/bin.mjs",
+        node: "/tmp/.mount_T3abc/tempo",
+        entry: "/tmp/.mount_T3abc/resources/app.asar/apps/server/dist/bin.mjs",
         env: { TEMPO_CLI_PATH: shim },
       };
 
       expect(yield* rootCommand(desktop)).toBe(`sudo '${shim}' browser setup`);
 
       // An unrelated `tempo` on PATH, such as an older npm global, is another install's CLI.
-      expect(yield* rootCommand({ ...desktop, path: yield* pathWithTempo })).toBe(
+      expect(yield* rootCommand({ ...desktop, path: yield* pathWithT3 })).toBe(
         `sudo '${shim}' browser setup`,
       );
 
@@ -144,7 +95,7 @@ it.layer(NodeServices.layer)("root CLI commands", (it) => {
           node: "/opt/tempo/tempo",
           entry: "/opt/tempo/tempo",
           executable: true,
-          path: yield* pathWithTempo,
+          path: yield* pathWithT3,
         }),
       ).toBe("sudo /opt/tempo/tempo browser setup");
 
@@ -156,7 +107,7 @@ it.layer(NodeServices.layer)("root CLI commands", (it) => {
       yield* fs.writeFileString(npmLauncher, "", { mode: 0o755 });
       yield* fs.writeFileString(
         path.join(prefix, "lib/node_modules/tempo/package.json"),
-        JSON.stringify({ name: packageJson.name, version: packageJson.version }),
+        `{"name":"tempo","version":"${packageJson.version}"}`,
       );
       yield* fs.symlink(npmLauncher, path.join(prefix, "bin/tempo"));
       expect(
@@ -176,86 +127,8 @@ it.layer(NodeServices.layer)("root CLI commands", (it) => {
   );
 });
 
-it.layer(NodeServices.layer)("host CLI commands", (it) => {
-  it.effect("renders a PowerShell command line on Windows", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const home = yield* fs.makeTempDirectoryScoped();
-      const shim = path.join(home, "tempo.cmd");
-      yield* fs.writeFileString(shim, "@echo off\r\n");
-      const hostCommand = (platform: NodeJS.Platform, env: Record<string, string>) =>
-        resolveHostCliCommand("doctor", ["--base-dir", "C:\\Users\\Jane Doe\\.tempo"]).pipe(
-          Effect.provideService(HostProcess.ExecutablePath, "C:\\Program Files\\Tempo\\tempo.exe"),
-          Effect.provideService(HostProcess.Arguments, [
-            "C:\\Program Files\\Tempo\\tempo.exe",
-            "C:\\Program Files\\Tempo\\resources\\app.asar\\apps\\server\\dist\\bin.mjs",
-          ]),
-          Effect.provideService(HostProcess.IsExecutable, false),
-          Effect.provideService(HostProcess.Platform, platform),
-          Effect.provideService(HostProcess.Environment, { PATH: "", ...env }),
-        );
-      expect((yield* hostCommand("win32", { TEMPO_CLI_PATH: shim })).command).toBe(
-        `& "${shim}" doctor "--base-dir" "C:\\Users\\Jane Doe\\.tempo"`,
-      );
-      expect((yield* hostCommand("win32", {})).command).toBe(
-        'tempo doctor "--base-dir" "C:\\Users\\Jane Doe\\.tempo"',
-      );
-      expect(
-        (yield* resolveHostCliCommand("doctor", [
-          "--base-dir",
-          "C:\\Tempo\\\u201CArchive\u201D",
-        ]).pipe(
-          Effect.provideService(HostProcess.Platform, "win32"),
-          Effect.provideService(HostProcess.Environment, { PATH: "" }),
-          Effect.provideService(HostProcess.ExecutablePath, "C:\\tempo.exe"),
-          Effect.provideService(HostProcess.Arguments, ["C:\\tempo.exe", "C:\\bin.mjs"]),
-          Effect.provideService(HostProcess.IsExecutable, false),
-        )).command,
-      ).toBe('tempo doctor "--base-dir" "C:\\Tempo\\\u201C\u201CArchive\u201D\u201D"');
-      expect((yield* hostCommand("linux", { TEMPO_CLI_PATH: shim })).command).toMatch(
-        / doctor --base-dir 'C:\\Users\\Jane Doe\\\.tempo'$/,
-      );
-    }),
-  );
-
-  it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
-    "names the absolute path of a tempo found through a relative PATH entry",
-    () =>
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        const bin = yield* fs.makeTempDirectoryScoped();
-        yield* fs.writeFileString(path.join(bin, "tempo"), "#!/bin/sh\n", { mode: 0o755 });
-        const hostCommand = (searchPath: string) =>
-          resolveHostCliCommand("doctor").pipe(
-            Effect.provideService(HostProcess.ExecutablePath, "/usr/bin/node"),
-            Effect.provideService(HostProcess.Arguments, [
-              "/usr/bin/node",
-              "/opt/tempo/lib/node_modules/tempo/dist/bin.mjs",
-            ]),
-            Effect.provideService(HostProcess.IsExecutable, false),
-            Effect.provideService(HostProcess.Platform, "linux"),
-            Effect.provideService(HostProcess.Environment, { PATH: searchPath }),
-          );
-
-        // A relative entry was searched from this process's directory, unlike the user's shell.
-        expect(yield* hostCommand(path.relative(process.cwd(), bin))).toEqual({
-          command: `${hostShellWord("linux", path.join(bin, "tempo"))} doctor`,
-          launcher: false,
-        });
-        // An empty entry makes the shell search its own directory first, wherever that is.
-        expect(yield* hostCommand(`:${bin}`)).toEqual({
-          command: `${hostShellWord("linux", path.join(bin, "tempo"))} doctor`,
-          launcher: false,
-        });
-        expect(yield* hostCommand(bin)).toEqual({ command: "tempo doctor", launcher: false });
-      }),
-  );
-});
-
 it.layer(NodeServices.layer)("manual server installation ownership", (it) => {
-  it.effect("leaves runner caches, npm launchers, and npm globals unknown", () =>
+  it.effect("recognizes runner caches for script packages and the npm launcher", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
@@ -263,22 +136,18 @@ it.layer(NodeServices.layer)("manual server installation ownership", (it) => {
       const executable = path.join(root, ".tempo/runtime/versions/1.0.0/tempo");
       yield* fs.makeDirectory(path.dirname(executable), { recursive: true });
       yield* fs.writeFileString(executable, "");
-      for (const relative of [
-        "npm/_npx/hash/node_modules/tempo/dist/bin.mjs",
-        "npm/_npx/hash/node_modules/tempo/bin/tempo.mjs",
-        "pnpm/dlx/hash/node_modules/tempo/dist/bin.mjs",
-        ".bun/install/cache/tempo/dist/bin.mjs",
-      ]) {
+      for (const [relative, kind] of [
+        ["npm/_npx/hash/node_modules/tempo/dist/bin.mjs", "npx"],
+        ["npm/_npx/hash/node_modules/tempo/bin/tempo.mjs", "npx"],
+        ["pnpm/dlx/hash/node_modules/tempo/dist/bin.mjs", "pnpm-dlx"],
+        [".bun/install/cache/tempo/dist/bin.mjs", "bunx"],
+      ] as const) {
         const entry = path.join(root, relative);
         yield* fs.makeDirectory(path.dirname(entry), { recursive: true });
         yield* fs.writeFileString(entry, "");
         yield* fs.writeFileString(
           path.join(path.dirname(entry), "../package.json"),
-          JSON.stringify({
-            name: packageJson.name,
-            version: packageJson.version,
-            bin: { tempo: "./bin/tempo.mjs" },
-          }),
+          `{"name":"tempo","version":"${packageJson.version}","bin":{"tempo":"./bin/tempo.mjs"}}`,
         );
         const launchedBy = entry.endsWith("tempo.mjs");
         const installation = yield* resolveServerInstallation.pipe(
@@ -290,27 +159,39 @@ it.layer(NodeServices.layer)("manual server installation ownership", (it) => {
             launchedBy ? { TEMPO_NPM_LAUNCHER_PATH: entry } : {},
           ),
         );
-        expect(installation).toBeNull();
+        expect(installation).toEqual({ kind });
       }
+    }),
+  );
 
-      const prefix = path.join(root, "npm-global");
+  it.effect("requires the npm prefix's bin to point to the running package", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped();
+      const prefix = path.join(root, "bunx-tools");
       const packageRoot = path.join(prefix, "lib/node_modules/tempo");
       const entry = path.join(packageRoot, "dist/bin.mjs");
+      const globalBin = path.join(prefix, "bin/tempo");
       yield* fs.makeDirectory(path.dirname(entry), { recursive: true });
-      yield* fs.makeDirectory(path.join(prefix, "bin"), { recursive: true });
+      yield* fs.makeDirectory(path.dirname(globalBin), { recursive: true });
       yield* fs.writeFileString(entry, "");
       yield* fs.writeFileString(
         path.join(packageRoot, "package.json"),
         '{"name":"tempo","version":"0.0.45","bin":{"tempo":"./dist/bin.mjs"}}',
       );
-      yield* fs.symlink(entry, path.join(prefix, "bin/tempo"));
-      expect(
-        yield* resolveServerInstallation.pipe(
-          Effect.provideService(HostProcess.Arguments, ["node", entry]),
-          Effect.provideService(HostProcess.IsExecutable, false),
-          Effect.provideService(HostProcess.Platform, "linux"),
-        ),
-      ).toBeNull();
+      const resolve = resolveServerInstallation.pipe(
+        Effect.provideService(HostProcess.Arguments, ["node", entry]),
+        Effect.provideService(HostProcess.IsExecutable, false),
+        Effect.provideService(HostProcess.Platform, "linux"),
+      );
+      expect(yield* resolve).toBeNull();
+      yield* fs.symlink(entry, globalBin);
+      expect(yield* resolve).toEqual({ kind: "npm-global", prefix });
+      yield* fs.remove(globalBin);
+      yield* fs.writeFileString(globalBin, "an unrelated tempo command");
+      expect(yield* resolve).toBeNull();
+      expect(yield* resolve.pipe(Effect.provideService(HostProcess.Platform, "win32"))).toBeNull();
     }),
   );
 
@@ -362,32 +243,6 @@ it.layer(NodeServices.layer)("manual server installation ownership", (it) => {
         launcher,
         baseDir,
       });
-    }),
-  );
-
-  it.effect("leaves local, standalone, missing and unreadable installs unknown", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const root = yield* fs.makeTempDirectoryScoped();
-      for (const relative of [
-        "project/node_modules/tempo/dist/bin.mjs",
-        "project/apps/server/dist/bin.mjs",
-        ".tempo/runtime/0.0.45/tempo",
-        "missing/dist/bin.mjs",
-      ]) {
-        const entry = path.join(root, relative);
-        if (!relative.startsWith("missing")) {
-          yield* fs.makeDirectory(path.dirname(entry), { recursive: true });
-          yield* fs.writeFileString(entry, "");
-        }
-        expect(
-          yield* resolveServerInstallation.pipe(
-            Effect.provideService(HostProcess.Arguments, ["node", entry]),
-            Effect.provideService(HostProcess.IsExecutable, false),
-          ),
-        ).toBeNull();
-      }
     }),
   );
 });

@@ -31,7 +31,7 @@ const glyphs = (word: string) => word.match(/\P{M}\p{M}*/gu) ?? [];
 
 export function providerInstanceInitials(label: string): string {
   // Punctuation separates words so "Codex (hub)" reads CH, not C(. An apostrophe
-  // inside a word stays ("Sam's Codex" is SC); a quoting one does not
+  // inside a word stays ("Theo's Codex" is TC); a quoting one does not
   // ("Codex 'hub'" is CH). A single camel-case word splits at its humps, so
   // "ClaudeProx" is CP, but "ClaudeProx Work" keeps its own words and is CW.
   const toWords = (text: string) =>

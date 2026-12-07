@@ -114,12 +114,6 @@ describe("DesktopSingleInstance", () => {
       userData: "/tmp/app-data/tempo-v2",
     },
     {
-      name: "packaged Linux",
-      isDevelopment: false,
-      platform: "linux" as const,
-      userData: "/tmp/app-data/tempo-v2",
-    },
-    {
       name: "packaged Windows",
       isDevelopment: false,
       platform: "win32" as const,

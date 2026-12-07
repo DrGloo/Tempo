@@ -150,11 +150,11 @@
       "recommendedRange": ">=1.5.22 <2",
       "ranges": [
         {
-          "range": ">=1.5.0 <2",
+          "range": ">=1.5.1 <2",
           "status": "supported"
         },
         {
-          "range": "<1.5.0",
+          "range": "<1.5.1",
           "status": "broken"
         }
       ]

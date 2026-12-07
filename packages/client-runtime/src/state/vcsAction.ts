@@ -1,9 +1,6 @@
 import { mFallback, msg, type Msg } from "gt-i18n";
-import {
-  type MarkedText,
-  markedTextEnglish,
-  type MessageResolver,
-} from "../errors/translatable.ts";
+import type { M } from "gt-i18n";
+import { type MarkedText, markedTextEnglish } from "../errors/translatable.ts";
 import {
   EnvironmentId,
   type EnvironmentId as EnvironmentIdType,
@@ -213,7 +210,7 @@ function getVcsActionTargetKey(target: VcsActionTarget): string | null {
   return JSON.stringify([target.environmentId, target.cwd]);
 }
 
-export function parseVcsActionTargetKey(key: string): ResolvedVcsActionTarget {
+function parseVcsActionTargetKey(key: string): ResolvedVcsActionTarget {
   try {
     const [environmentId, cwd] = decodeVcsActionTargetKey(JSON.parse(key));
     return { environmentId, cwd };
@@ -262,7 +259,7 @@ function hookRunningText(hookName: string): string | Msg {
  */
 export function vcsActionLabelText(
   state: Pick<VcsActionState, "currentLabel" | "hookName">,
-  resolve: MessageResolver = mFallback,
+  resolve: M = mFallback,
 ): string | null {
   const label = state.currentLabel;
   if (label === RUN_ACTION_LABEL) return resolve(RUN_ACTION_LABEL);
@@ -275,7 +272,7 @@ export function vcsActionLabelText(
 /** @public The action's error in the active language; messages from the server stay as they are. */
 export function vcsActionErrorText(
   state: Pick<VcsActionState, "error">,
-  resolve: MessageResolver = mFallback,
+  resolve: M = mFallback,
 ): string | null {
   return state.error === ACTION_FAILED_ERROR ? resolve(ACTION_FAILED_ERROR) : state.error;
 }
@@ -301,7 +298,7 @@ export function createVcsActionTransportId(
   return `${targetKey.length}:${targetKey}${actionId}`;
 }
 
-export function normalizeVcsActionProgressEvent(
+function normalizeVcsActionProgressEvent(
   target: ResolvedVcsActionTarget,
   transportActionId: string,
   actionId: string,

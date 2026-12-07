@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { localPreviewUrlForDevice, loopbackUrlForDevice } from "./browserTabs";
+import { loopbackUrlForDevice } from "./browserTabs";
 
 describe("loopbackUrlForDevice", () => {
   it("opens only the environment's loopback pages on this device", () => {

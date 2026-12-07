@@ -35,7 +35,7 @@
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "^0.3.321",
-    "@cursor/sdk": "1.5.0",
+    "@cursor/sdk": "1.5.5",
     "@drgloo/issue-tracker-jira": "workspace:*",
     "@drgloo/issue-tracker-linear": "workspace:*",
     "@drgloo/provider-acp": "workspace:*",
@@ -80,6 +80,7 @@
     "zod": "^4.6.5"
   },
   "devDependencies": {
+    "@drgloo/audio-cpp": "workspace:*",
     "@drgloo/contracts": "workspace:*",
     "@drgloo/provider-testing": "workspace:*",
     "@drgloo/secret-provider-core": "workspace:*",

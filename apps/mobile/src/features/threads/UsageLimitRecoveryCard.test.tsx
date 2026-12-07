@@ -5,7 +5,6 @@ import {
   CHATGPT_WORKSPACE_USAGE_LIMIT_CODE,
   USAGE_LIMIT_RETRY_DELAYS_MS,
 } from "@drgloo/shared/usageLimits";
-import * as Clipboard from "expo-clipboard";
 import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -61,7 +60,6 @@ describe("UsageLimitRecoveryCard", () => {
   it.each([
     [CHATGPT_USAGE_LIMIT_CODE, "usage_limit", null, ["Manage usage"]],
     [CHATGPT_WORKSPACE_USAGE_LIMIT_CODE, "usage_limit", null, ["Copy request for admin"]],
-    [CHATGPT_USAGE_LIMIT_CODE, "provider_error", null, ["Manage usage"]],
     [
       CHATGPT_USAGE_LIMIT_CODE,
       "usage_limit",

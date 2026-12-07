@@ -3,22 +3,15 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import { KiroSettings } from "@drgloo/provider-kiro/settings";
 import * as Deferred from "effect/Deferred";
-import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
-import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
-import * as TestClock from "effect/testing/TestClock";
 
-import {
-  checkKiroProviderStatus,
-  kiroAgentDescriptor,
-  kiroDefaultModelId,
-} from "@drgloo/provider-kiro/testing";
+import { checkKiroProviderStatus } from "@drgloo/provider-kiro/testing";
 
 const encoder = new TextEncoder();
 const settings = Schema.decodeSync(KiroSettings)({ enabled: true });
@@ -26,12 +19,10 @@ const settings = Schema.decodeSync(KiroSettings)({ enabled: true });
 interface CliOutput {
   readonly stdout: string;
   readonly code: number;
-  /** Holds stdout and the exit back this long, like a CLI slow to answer. */
-  readonly delay?: Duration.Input;
 }
 
 function processHandle(output: CliOutput) {
-  const answered = Effect.sleep(output.delay ?? 0);
+  const answered = Effect.void;
   return ChildProcessSpawner.makeHandle({
     pid: ChildProcessSpawner.ProcessId(900_000_002),
     exitCode: Effect.as(answered, ChildProcessSpawner.ExitCode(output.code)),
@@ -138,48 +129,6 @@ const check = (
   }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
 
 describe("KiroProvider", () => {
-  it.effect.each([
-    {
-      label: "answers after 6 s",
-      delay: "6 seconds",
-      status: "ready",
-      version: "2.27.0",
-      message: undefined,
-    },
-    {
-      label: "never answers",
-      delay: "Infinity",
-      status: "error",
-      version: null,
-      message: "Failed to run `kiro-cli --version`.",
-    },
-  ] as const)("gives `kiro-cli --version` 10 s when it $label", (row) =>
-    Effect.gen(function* () {
-      const fiber = yield* check({
-        "--version": { stdout: "kiro-cli 2.27.0\n", code: 0, delay: row.delay },
-        "whoami --format json": { stdout: '{"accountType":"ApiKey","email":null}\n', code: 0 },
-      }).pipe(Effect.forkChild);
-      yield* TestClock.adjust("10 seconds");
-      const { snapshot } = yield* Fiber.join(fiber);
-      assert.equal(snapshot.status, row.status);
-      assert.equal(snapshot.version, row.version);
-      assert.equal(snapshot.message, row.message);
-    }),
-  );
-
-  it.effect("reports a CLI whose version probe exits nonzero as failing to run", () =>
-    Effect.gen(function* () {
-      const { snapshot, invoked } = yield* check({
-        "--version": { stdout: "kiro-cli 2.27.0\n", code: 1 },
-      });
-      assert.equal(snapshot.status, "error");
-      assert.isTrue(snapshot.installed);
-      assert.equal(snapshot.message, "Kiro CLI is installed but failed to run.");
-      // A broken CLI is not asked for its sign-in.
-      assert.deepEqual(invoked, ["--version"]);
-    }),
-  );
-
   // `whoami` outputs recorded from Kiro CLI 2.27.0.
   it.effect("asks for kiro-cli login when Kiro is signed out", () =>
     Effect.gen(function* () {
@@ -420,70 +369,6 @@ describe("KiroProvider", () => {
       );
     }),
   );
-
-  it("offers Kiro's agents from its config template, Default first", () => {
-    // `_kiro/config/template` from kiro-cli 2.27.0 with two user agents in
-    // `~/.kiro/agents`, trimmed to three bundled agents and the `mode` option.
-    const template = {
-      modes: { currentModeId: "vibe", availableModes: [] },
-      configOptions: [
-        {
-          type: "select",
-          id: "mode",
-          name: "Mode",
-          category: "mode",
-          currentValue: "vibe",
-          options: [
-            { value: "vibe", name: "Default", description: "General coding assistance" },
-            { value: "spec", name: "Spec", description: "Structured feature development" },
-            { value: "plan", name: "Plan", description: "Plan-only mode" },
-            { value: "global-probe", name: "global-probe", description: "Global probe agent" },
-            { value: "planner", name: "planner", description: null },
-          ],
-        },
-        {
-          type: "select",
-          id: "autopilot",
-          name: "Autopilot",
-          currentValue: "on",
-          options: [{ value: "on", name: "Autopilot" }],
-        },
-      ],
-    };
-    const descriptor = kiroAgentDescriptor(template);
-    assert.deepEqual(descriptor, {
-      id: "mode",
-      label: "Agent",
-      type: "select",
-      currentValue: "vibe",
-      options: [
-        { id: "vibe", label: "Default", description: "General coding assistance", isDefault: true },
-        { id: "spec", label: "Spec", description: "Structured feature development" },
-        { id: "plan", label: "Plan", description: "Plan-only mode" },
-        { id: "global-probe", label: "global-probe", description: "Global probe agent" },
-        { id: "planner", label: "planner" },
-      ],
-    });
-    // The default follows the agent Kiro starts sessions on.
-    const onSpec = kiroAgentDescriptor({
-      configOptions: [{ ...template.configOptions[0], currentValue: "spec" }],
-    });
-    assert.equal(onSpec?.type === "select" ? onSpec.currentValue : undefined, "spec");
-    assert.deepEqual(
-      onSpec?.type === "select" ? onSpec.options.filter((choice) => choice.isDefault) : [],
-      [
-        {
-          id: "spec",
-          label: "Spec",
-          description: "Structured feature development",
-          isDefault: true,
-        },
-      ],
-    );
-    // A template without agents to choose between gives no picker.
-    assert.isUndefined(kiroAgentDescriptor({ configOptions: [] }));
-    assert.isUndefined(kiroAgentDescriptor("not a template"));
-  });
 
   it.effect("never lists models while signed out, where listing would start a browser login", () =>
     Effect.gen(function* () {

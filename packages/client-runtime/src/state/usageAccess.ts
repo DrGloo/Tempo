@@ -6,10 +6,10 @@ import {
   type UsageAccessRequest,
   type UsageSummary,
 } from "@drgloo/contracts";
-import type { MessageResolver } from "../errors/translatable.ts";
 
 import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
 import { mFallback, msg } from "gt-i18n";
+import type { M } from "gt-i18n";
 
 export function resolveUsageAccess(
   input: {
@@ -17,7 +17,7 @@ export function resolveUsageAccess(
     readonly session: SessionGrantInput | null;
     readonly hasSessionError: boolean;
   },
-  resolve: MessageResolver = mFallback,
+  resolve: M = mFallback,
 ) {
   if (input.hasSessionError) {
     return {
@@ -73,18 +73,14 @@ export function unansweredUsageAccessRequests(input: {
 }
 
 /** What usage access lets Tempo read for an agent, as the short note beside its switch. */
-export function usageAccessReadsLabel(
-  driver: string,
-  resolve: MessageResolver = mFallback,
-): string {
+export function usageAccessReadsLabel(driver: string, resolve: M = mFallback): string {
   switch (driver) {
     case "claudeAgent":
     case "grok":
+    case "antigravity":
       return resolve(msg("Session history and sign-in"));
     case "opencode":
       return resolve(msg("Usage database and Go key"));
-    case "antigravity":
-      return resolve(msg("Conversation history"));
     case "cursor":
       return resolve(msg("Account usage from Cursor"));
     default:

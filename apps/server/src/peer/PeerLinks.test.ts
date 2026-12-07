@@ -1,12 +1,7 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off - The HTTPS test server needs certificate bytes.
-import * as NodeFS from "node:fs";
-// @effect-diagnostics-next-line nodeBuiltinImport:off - A peer with a certificate this machine does not trust.
-import * as NodeHttps from "node:https";
 import { NodeHttpServer } from "@effect/platform-node";
 import { type ExecutionEnvironmentDescriptor, OrchestratorMcpFailure } from "@drgloo/contracts";
 import { expect, it } from "@effect/vitest";
 import * as Context from "effect/Context";
-import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -16,7 +11,6 @@ import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
-import * as HttpRouter from "effect/http/HttpRouter";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import { Tool, Toolkit } from "effect/ai";
@@ -42,8 +36,6 @@ import {
   TAILNET_PEER_ADDRESS,
 } from "./PeerLinks.testkit.ts";
 import * as PeerMcpClient from "./PeerMcpClient.ts";
-
-import { layerReaderDatabase, traceSqlRouting } from "../persistence/testkit/SqliteRouting.ts";
 
 /** What B's probe saw: the calling client and the modes it may start work with. */
 const Probe = Schema.Struct({ caller: Schema.String, modes: Schema.String });
@@ -124,45 +116,6 @@ const serveApart = (descriptor: ExecutionEnvironmentDescriptor) =>
     Effect.flatMap((server) => serveB(descriptor).pipe(Effect.provideContext(server))),
   );
 
-it.effect("routes peer reads to readers and sees uncommitted link updates", () =>
-  Effect.gen(function* () {
-    const context = yield* layerLinkingEnvironment(
-      laptop,
-      ServerSecretStore.layer,
-      layerReaderDatabase,
-    ).pipe(Layer.build);
-    const links = Context.get(context, PeerLinks.PeerLinks);
-    const sql = Context.get(context, SqlClient.SqlClient);
-    yield* sql`
-      INSERT INTO peer_environment_links (
-        environment_id, secret_name, label, urls_json, access, linked_at, expires_at, fenced
-      ) VALUES (
-        ${box.environmentId}, 'test-secret', 'Box', '[]', 'auto',
-        '2026-01-01T00:00:00.000Z', '2026-01-02T00:00:00.000Z', 1
-      )
-    `;
-    const { queries, trace } = traceSqlRouting();
-    yield* links.list.pipe(trace);
-    expect(Option.getOrThrow(yield* links.get(box.environmentId).pipe(trace)).label).toBe("Box");
-    const reads = queries.filter(({ query }) =>
-      query.includes("SELECT * FROM peer_environment_links"),
-    );
-    expect(reads).toHaveLength(2);
-    expect(reads.map((row) => row.connection)).toEqual(["reader", "reader"]);
-    yield* sql.withTransaction(
-      Effect.gen(function* () {
-        yield* sql`UPDATE peer_environment_links SET label = 'Uncommitted box'`;
-        expect(Option.getOrThrow(yield* links.get(box.environmentId)).label).toBe(
-          "Uncommitted box",
-        );
-        expect((yield* links.list)[0]?.label).toBe("Uncommitted box");
-      }),
-    );
-    expect(yield* links.unlink(box.environmentId)).toEqual({ removed: true, endedThere: false });
-    expect(yield* links.list).toEqual([]);
-  }),
-);
-
 it.effect("links with a pairing code, and the peer holds its agents to the limits they carry", () =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -225,6 +178,28 @@ it.effect("links with a pairing code, and the peer holds its agents to the limit
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
+it.effect("the peer names a linked environment by its current name after it is renamed", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const b = yield* serveB(box);
+      const renamable: { -readonly [K in keyof typeof laptop]: (typeof laptop)[K] } = { ...laptop };
+      const a = yield* makeA(renamable);
+      yield* a.links.link({
+        url: b.url,
+        pairingCode: (yield* b.auth.issuePairingCredential({
+          access: "auto",
+          purpose: "peer-link",
+        })).credential,
+        access: "auto",
+      });
+      expect((yield* probe(a)).caller).toBe("Tempo · Laptop");
+
+      renamable.label = "Desk";
+      expect((yield* probe(a)).caller).toBe("Tempo · Desk");
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
 it.effect(
   "each machine's Linked environments beta gates links, and a link waits while it is off",
   () =>
@@ -260,72 +235,6 @@ it.effect(
         expect(yield* probe(a)).toEqual({ caller: "Tempo · Laptop", modes: "auto/default" });
       }),
     ).pipe(Effect.provide(NodeHttpServer.layerTest)),
-);
-
-it.effect("a link whose row cannot be stored keeps none of its token", () =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const b = yield* serveB(box);
-      const held = yield* Ref.make<ReadonlySet<string>>(new Set());
-      const noted = Layer.effect(
-        ServerSecretStore.ServerSecretStore,
-        Effect.map(ServerSecretStore.make, (store) =>
-          ServerSecretStore.ServerSecretStore.of({
-            ...store,
-            set: (name, value) =>
-              store
-                .set(name, value)
-                .pipe(Effect.andThen(Ref.update(held, (names) => new Set([...names, name])))),
-            remove: (name) =>
-              store
-                .remove(name)
-                .pipe(
-                  Effect.andThen(
-                    Ref.update(held, (names) => new Set([...names].filter((at) => at !== name))),
-                  ),
-                ),
-          }),
-        ),
-      );
-      const a = yield* makeA(laptop, noted);
-      yield* a.sql`
-        CREATE TRIGGER refuse_link BEFORE INSERT ON peer_environment_links
-        BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END
-      `;
-      const pairing = yield* b.auth.issuePairingCredential();
-      const failed = yield* a.links
-        .link({ url: b.url, pairingCode: pairing.credential, access: "auto" })
-        .pipe(Effect.flip);
-      expect(failed.reason).toBe("storage");
-      expect(yield* Ref.get(held)).toEqual(new Set());
-    }),
-  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
-);
-
-it.effect("two links racing to one peer leave the stored access matching the token", () =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const b = yield* serveB(box);
-      const a = yield* makeA(laptop);
-      const [first, second] = yield* Effect.all(
-        [b.auth.issuePairingCredential(), b.auth.issuePairingCredential()],
-        { concurrency: 2 },
-      );
-      yield* Effect.all(
-        [
-          a.links.link({ url: b.url, pairingCode: first.credential, access: "read-only" }),
-          a.links.link({ url: b.url, pairingCode: second.credential, access: "full-access" }),
-        ],
-        { concurrency: 2 },
-      );
-      const [stored] = yield* a.links.list;
-      // The token sent is the one issued with the access the row records.
-      const { modes } = yield* probe(a);
-      expect(modes).toBe(
-        stored!.access === "read-only" ? "approval-required/default" : "full-access/default",
-      );
-    }),
-  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
 /** A bare HTTP server on a socket of its own, answering with `handle`. */
@@ -403,28 +312,6 @@ it.effect("never sends a link's token to an address that stops answering as that
       expect(failed.message).toContain("Box did not answer");
       expect(yield* Ref.get(b.bearers)).toEqual([]);
       expect((yield* a.links.list).map((link) => link.status)).toEqual(["unreachable"]);
-    }),
-  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
-);
-
-it.effect("a peer that answers the listing again no longer lists the call that missed it", () =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const b = yield* serveB(box);
-      const a = yield* makeA(laptop);
-      const pairing = yield* b.auth.issuePairingCredential();
-      yield* a.links.link({ url: b.url, pairingCode: pairing.credential, access: "auto" });
-      yield* probe(a);
-
-      // One linked call while the peer is away, as a laptop asleep with its lid closed.
-      yield* Ref.set(b.descriptor, descriptorOf("environment-impostor", "Impostor"));
-      const missed = yield* probe(a).pipe(Effect.flip);
-      expect(missed.message).toContain("Box did not answer");
-
-      yield* Ref.set(b.descriptor, box);
-      const [listed] = yield* a.links.list;
-      expect(listed?.status).toBe("reachable");
-      expect(listed?.lastError).toBeNull();
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

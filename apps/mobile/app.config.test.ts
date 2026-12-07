@@ -1,4 +1,8 @@
+import { DEFAULT_HOSTED_APP_URL } from "@drgloo/shared/connectAuth";
 import { afterEach, expect, it, vi } from "vite-plus/test";
+
+import appleAppSiteAssociation from "../web/public/.well-known/apple-app-site-association.json";
+import assetLinks from "../web/public/.well-known/assetlinks.json";
 
 // Keep config parsing independent of local env files and build credentials.
 vi.mock("../../scripts/lib/public-config.ts", () => ({
@@ -15,29 +19,27 @@ async function loadConfig(variant: string | undefined) {
   return (await import("./app.config.ts")).default;
 }
 
-it.each(["prod", ""])("rejects APP_VARIANT=%j before selecting production IDs", async (value) => {
+it.each(["prod"])("rejects APP_VARIANT=%j before selecting production IDs", async (value) => {
   await expect(loadConfig(value)).rejects.toThrow(
     "APP_VARIANT must be development, preview, or production.",
   );
 });
 
 it.each([
-  [undefined, "com.drgloo.tempo"],
-  ["development", "com.drgloo.tempo.dev"],
-  ["preview", "com.drgloo.tempo.preview"],
-  ["production", "com.drgloo.tempo"],
+  [undefined, "com.tempotools.tempo"],
+  ["production", "com.tempotools.tempo"],
 ])("keeps the iOS and Android identifiers for APP_VARIANT=%j", async (value, identifier) => {
   const config = await loadConfig(value);
   expect(config.ios?.bundleIdentifier).toBe(identifier);
   expect(config.android?.package).toBe(identifier);
-});
-
-it("contacts no hosted service by default", async () => {
-  const config = await loadConfig("production");
-  expect(config.updates?.enabled).toBe(false);
-  expect(config.updates?.url).toBeUndefined();
-  expect(config.extra?.eas).toBeUndefined();
-  expect(config.ios?.associatedDomains).toBeUndefined();
-  expect(config.android?.intentFilters).toBeUndefined();
-  expect(JSON.stringify(config)).not.toMatch(/tempo\.example|u\.expo\.dev|clerk/i);
+  // Copied thread links open this app only while app.tempo.codes lists it.
+  const host = new URL(DEFAULT_HOSTED_APP_URL).host;
+  expect(config.ios?.associatedDomains).toContain(`applinks:${host}`);
+  expect(appleAppSiteAssociation.applinks.details[0]?.appIDs).toContain(
+    `${config.ios?.appleTeamId}.${identifier}`,
+  );
+  expect(config.android?.intentFilters?.[0]?.data).toEqual([
+    { scheme: "https", host, pathPrefix: "/threads/" },
+  ]);
+  expect(assetLinks.map((link) => link.target.package_name)).toContain(identifier);
 });

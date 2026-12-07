@@ -10,8 +10,8 @@ import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import { mFallback, msg, plural, part } from "gt-i18n";
+import type { M } from "gt-i18n";
 import type { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
-import type { MessageResolver } from "../errors/translatable.ts";
 
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import { createCheckHttpOriginCommand } from "./connections.ts";
@@ -211,8 +211,8 @@ const megabyteFormats = new Map<string | undefined, Intl.NumberFormat>();
 /** `locale` is the app's formatting locale; `undefined` follows the host's, like `Intl`. */
 export function formatAttachmentSize(
   sizeBytes: number,
-  resolve: MessageResolver = mFallback,
-  locale: string | undefined = undefined,
+  resolve: M = mFallback,
+  locale: string | undefined,
 ): string {
   if (sizeBytes === 0) return resolve(msg("0 bytes"));
   const kilobytes = Math.max(1, Math.ceil(sizeBytes / 1024));
@@ -233,7 +233,7 @@ export function formatAttachmentSize(
 export function fileAttachmentTooLargeMessage(
   name: string,
   maxUploadBytes: number,
-  resolve: MessageResolver = mFallback,
+  resolve: M = mFallback,
 ): string {
   const size =
     maxUploadBytes >= 1024 * 1024 && maxUploadBytes % (1024 * 1024) === 0

@@ -1,6 +1,8 @@
 import { isClearComposerCommand, parseSideChatCommand } from "@drgloo/shared/composerTrigger";
 import { isUsageLimitsCommand } from "@drgloo/shared/usageLimits";
 
+import { parseCodexFeedbackCommand } from "./threadFeedback.ts";
+
 export type ComposerDispatchMode = "auto" | "queue" | "steer" | "restart";
 export type ActiveTurnComposerAction = Exclude<ComposerDispatchMode, "auto">;
 
@@ -61,6 +63,7 @@ export function composerRunsDraftLocally(input: {
   readonly holdsOnlyText: boolean;
   readonly sideChat: boolean;
   readonly usageLimits: boolean;
+  readonly codexFeedback: boolean;
   readonly freshSession: boolean;
 }): boolean {
   if (input.sideChat && parseSideChatCommand(input.text) !== null) return true;
@@ -68,6 +71,7 @@ export function composerRunsDraftLocally(input: {
   const commandText = input.commandText ?? input.text;
   return (
     (input.usageLimits && isUsageLimitsCommand(input.text)) ||
+    (input.codexFeedback && parseCodexFeedbackCommand(commandText) !== null) ||
     (input.freshSession && isClearComposerCommand(commandText))
   );
 }

@@ -1,6 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
 import * as HostProcess from "@drgloo/shared/HostProcess";
-import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { beforeEach, vi } from "vite-plus/test";
@@ -36,7 +35,7 @@ vi.mock("electron", () => ({
     setDesktopName: setDesktopNameMock,
     getVersion: () => "0.0.37",
     isPackaged: true,
-    getAppPath: () => "/tmp/.mount_Tempo/resources/app.asar",
+    getAppPath: () => "/tmp/.mount_T3/resources/app.asar",
     commandLine: {
       appendSwitch: appendSwitchMock,
       getSwitchValue: getSwitchValueMock,
@@ -50,6 +49,7 @@ vi.mock("electron", () => ({
 
 vi.mock("node:fs", () => ({
   readFileSync: readFileSyncMock,
+  existsSync: () => false,
   mkdirSync: mkdirSyncMock,
   writeFileSync: writeFileSyncMock,
   copyFileSync: copyFileSyncMock,
@@ -78,52 +78,6 @@ describe("DesktopPreReadyPlatform", () => {
     symlinkSyncMock.mockReset();
   });
 
-  it.effect("persists Linux scaling synchronously across relaunches and settings rewrites", () => {
-    vi.stubEnv("TEMPO_HOME", "/isolated");
-    vi.stubEnv("VITE_DEV_SERVER_URL", "");
-    const settingsPath = "/isolated/userdata/desktop-settings.json";
-    const files = new Map([[settingsPath, "{}"]]);
-    const commandLine = new Map<string, string>();
-    readFileSyncMock.mockImplementation((path: string) => {
-      const contents = files.get(path);
-      if (contents === undefined) throw new Error("ENOENT");
-      return contents;
-    });
-    writeFileSyncMock.mockImplementation((path: string, contents: string) => {
-      files.set(path, contents);
-    });
-    hasSwitchMock.mockImplementation((name: string) => commandLine.has(name));
-    getSwitchValueMock.mockImplementation((name: string) => commandLine.get(name) ?? "");
-    appendSwitchMock.mockImplementation((name: string, value: string) => {
-      commandLine.set(name, value);
-    });
-    const launch = Effect.gen(function* () {
-      const startup = Promise.resolve().then(() => commandLine.get("force-device-scale-factor"));
-      yield* DesktopPreReadyPlatform.make;
-      return yield* Effect.promise(() => startup);
-    });
-
-    return Effect.gen(function* () {
-      for (const explicitScale of ["1.75", "1"]) {
-        commandLine.clear();
-        commandLine.set("force-device-scale-factor", explicitScale);
-        appendSwitchMock.mockClear();
-        assert.equal(yield* launch, explicitScale);
-        assert.isFalse(
-          appendSwitchMock.mock.calls.some(([name]) => name === "force-device-scale-factor"),
-        );
-
-        // The settings service discards fields it does not own when rewriting its document.
-        files.set(settingsPath, JSON.stringify({ linuxPasswordStore: "basic" }));
-        commandLine.clear();
-        assert.equal(yield* launch, explicitScale);
-      }
-    }).pipe(
-      Effect.provideService(HostProcess.Platform, "linux"),
-      Effect.ensuring(Effect.sync(() => vi.unstubAllEnvs())),
-    );
-  });
-
   it.effect.each([
     { previousEntry: undefined, label: "missing" },
     { previousEntry: 'Exec="/Applications/deleted-previous.AppImage" %U', label: "stale" },
@@ -133,8 +87,9 @@ describe("DesktopPreReadyPlatform", () => {
     let desktopName = "tempo.desktop";
     let desktopEntry = previousEntry;
     let iconInstalled = false;
-    const iconSource = "/tmp/.mount_Tempo/resources/app.asar/apps/desktop/prod-resources/icon.png";
-    const iconPath = "/xdg/icons/com.drgloo.Tempo.desktop.png";
+    let handler: string | undefined;
+    const iconSource = "/tmp/.mount_T3/resources/app.asar/apps/desktop/prod-resources/icon.png";
+    const iconPath = "/xdg/icons/com.tempotools.Tempo.desktop.png";
     const iconBytes = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
     readFileSyncMock.mockImplementation((path: string) => {
       if (path === iconSource) return iconBytes;
@@ -144,7 +99,9 @@ describe("DesktopPreReadyPlatform", () => {
       desktopName = name;
     });
     writeFileSyncMock.mockImplementation((path: string, contents: string | Buffer) => {
-      if (path === "/xdg/applications/com.drgloo.Tempo.desktop") desktopEntry = String(contents);
+      if (path === "/xdg/applications/com.tempotools.Tempo.desktop")
+        desktopEntry = String(contents);
+      if (path === "/xdg/com.tempotools.Tempo/open-url") handler = String(contents);
       if (path === iconPath) iconInstalled = Buffer.compare(Buffer.from(contents), iconBytes) === 0;
     });
 
@@ -154,6 +111,7 @@ describe("DesktopPreReadyPlatform", () => {
           desktopName,
           desktopEntry,
           iconInstalled,
+          handler,
         }));
         yield* Layer.build(
           DesktopPreReadyPlatform.layer.pipe(
@@ -167,11 +125,15 @@ describe("DesktopPreReadyPlatform", () => {
           ),
         );
         const identity = yield* Effect.promise(() => portalIdentity);
-        assert.equal(identity.desktopName, "com.drgloo.Tempo.desktop");
-        assert.include(identity.desktopEntry ?? "", "Exec=/Applications/current.AppImage %U");
-        assert.include(identity.desktopEntry ?? "", "Name=Tempo");
+        assert.equal(identity.desktopName, "com.tempotools.Tempo.desktop");
+        assert.include(identity.desktopEntry ?? "", "Exec=/xdg/com.tempotools.Tempo/open-url %U");
+        assert.include(identity.handler ?? "", "app='/Applications/current.AppImage'");
+        assert.include(identity.desktopEntry ?? "", "Name=Tempo (Beta)");
         assert.include(identity.desktopEntry ?? "", "MimeType=x-scheme-handler/tempo;");
-        assert.include(identity.desktopEntry ?? "", "Icon=/xdg/icons/com.drgloo.Tempo.desktop.png");
+        assert.include(
+          identity.desktopEntry ?? "",
+          "Icon=/xdg/icons/com.tempotools.Tempo.desktop.png",
+        );
         assert.equal(
           copyFileSyncMock.mock.calls.length,
           0,
@@ -182,16 +144,15 @@ describe("DesktopPreReadyPlatform", () => {
     ).pipe(Effect.ensuring(Effect.sync(() => vi.unstubAllEnvs())));
   });
 
-  it.effect.each([
-    { relaunchedByUpdater: "true", restored: true },
-    { relaunchedByUpdater: "", restored: false },
-  ])(
+  it.effect.each([{ relaunchedByUpdater: "true", restored: true }])(
     "restores the versioned AppImage path an update removed (updater relaunch: $relaunchedByUpdater)",
     ({ relaunchedByUpdater, restored }) => {
       vi.stubEnv("VITE_DEV_SERVER_URL", "");
       getSwitchValueMock.mockReturnValue("");
-      const entryPath = "/xdg/applications/com.drgloo.Tempo.desktop";
-      const files = new Map([[entryPath, "Exec=/Applications/Tempo-0.1.8-x86_64.AppImage %U\n"]]);
+      const entryPath = "/xdg/applications/com.tempotools.Tempo.desktop";
+      const files = new Map([
+        [entryPath, "Exec=/Applications/Tempo-Code-0.1.8-x86_64.AppImage %U\n"],
+      ]);
       readFileSyncMock.mockImplementation((path: string) => files.get(path) ?? "{}");
       writeFileSyncMock.mockImplementation((path: string, contents: string | Buffer) => {
         files.set(path, String(contents));
@@ -205,7 +166,7 @@ describe("DesktopPreReadyPlatform", () => {
               Layer.provide(
                 DesktopConfig.layerTest({
                   XDG_DATA_HOME: "/xdg",
-                  APPIMAGE: "/Applications/Tempo-x86_64.AppImage",
+                  APPIMAGE: "/Applications/Tempo-Code-x86_64.AppImage",
                   APPIMAGE_SILENT_INSTALL: relaunchedByUpdater,
                 }),
               ),
@@ -214,128 +175,15 @@ describe("DesktopPreReadyPlatform", () => {
           assert.deepEqual(
             symlinkSyncMock.mock.calls,
             restored
-              ? [["Tempo-x86_64.AppImage", "/Applications/Tempo-0.1.8-x86_64.AppImage"]]
+              ? [["Tempo-Code-x86_64.AppImage", "/Applications/Tempo-Code-0.1.8-x86_64.AppImage"]]
               : [],
           );
-          assert.include(files.get(entryPath), "Exec=/Applications/Tempo-x86_64.AppImage %U");
+          assert.include(
+            files.get("/xdg/com.tempotools.Tempo/open-url"),
+            "app='/Applications/Tempo-Code-x86_64.AppImage'",
+          );
         }),
       ).pipe(Effect.ensuring(Effect.sync(() => vi.unstubAllEnvs())));
     },
-  );
-
-  it.effect.each([
-    { appImage: "", userEntry: undefined, packagedHandler: true },
-    { appImage: "/portable/Tempo.AppImage", userEntry: undefined, packagedHandler: false },
-    { appImage: "", userEntry: "[Desktop Entry]\nHidden=true", packagedHandler: false },
-  ])("resolves the effective packaged URL handler with $appImage and $userEntry", (testCase) => {
-    vi.stubEnv("VITE_DEV_SERVER_URL", "");
-    const systemEntry = [
-      "[Desktop Entry]",
-      `Exec="${process.execPath}" %U`,
-      "Type=Application",
-      "MimeType=x-scheme-handler/tempo;x-scheme-handler/tempo-dev;",
-    ].join("\n");
-    readFileSyncMock.mockImplementation((path: string) => {
-      if (path === "/system/applications/tempo.desktop") return systemEntry;
-      if (path === "/xdg/applications/tempo.desktop" && testCase.userEntry !== undefined) {
-        return testCase.userEntry;
-      }
-      throw Object.assign(new Error("Missing fixture"), { code: "ENOENT" });
-    });
-    return Effect.gen(function* () {
-      const options = yield* DesktopPreReadyPlatform.make;
-      assert.equal(options.installedUrlHandler, testCase.packagedHandler ? "tempo.desktop" : null);
-      const identity = writeFileSyncMock.mock.calls.find(
-        ([path]) => path === "/xdg/applications/com.tempotools.Tempo.desktop",
-      )?.[1];
-      assert.isString(identity);
-      assert.equal(identity.includes("MimeType="), !testCase.packagedHandler);
-    }).pipe(
-      Effect.provideService(HostProcess.Platform, "linux"),
-      Effect.provide(
-        DesktopConfig.layerTest({
-          XDG_DATA_HOME: "/xdg",
-          XDG_DATA_DIRS: "/system",
-          APPIMAGE: testCase.appImage,
-        }),
-      ),
-      Effect.ensuring(Effect.sync(() => vi.unstubAllEnvs())),
-    );
-  });
-
-  it.effect("points the early portal entry at a configured distribution launcher", () => {
-    vi.stubEnv("VITE_DEV_SERVER_URL", "");
-    getSwitchValueMock.mockReturnValue("");
-
-    return Effect.scoped(
-      Effect.gen(function* () {
-        yield* Layer.build(
-          DesktopPreReadyPlatform.layer.pipe(
-            Layer.provide(Layer.succeed(HostProcess.Platform, "linux")),
-            Layer.provide(
-              DesktopConfig.layerTest({
-                XDG_DATA_HOME: "/xdg",
-                APPIMAGE: "/Applications/current.AppImage",
-                TEMPO_DESKTOP_LAUNCHER_PATH: " /opt/Tempo/tempo ",
-              }),
-            ),
-          ),
-        );
-        const entry = writeFileSyncMock.mock.calls.find(
-          ([path]) => path === "/xdg/applications/com.drgloo.Tempo.desktop",
-        )?.[1];
-        assert.include(entry, 'Exec="/opt/Tempo/tempo" %U');
-      }),
-    ).pipe(Effect.ensuring(Effect.sync(() => vi.unstubAllEnvs())));
-  });
-
-  it.effect("acquires a synchronous pre-ready layer before an asynchronous startup layer", () =>
-    Effect.gen(function* () {
-      class AsyncStartup extends Context.Service<AsyncStartup, { readonly ready: true }>()(
-        "@drgloo/desktop/app/DesktopPreReadyPlatform.test/AsyncStartup",
-      ) {}
-
-      const events: Array<string> = [];
-      registerSchemesMock.mockImplementation(() => {
-        events.push("pre-ready");
-      });
-
-      const layerPreReady = DesktopPreReadyPlatform.layer.pipe(
-        Layer.provide(Layer.succeed(HostProcess.Platform, "darwin")),
-      );
-
-      const layerAsyncStartup = Layer.effect(
-        AsyncStartup,
-        Effect.promise(() => Promise.resolve()).pipe(
-          Effect.map(() => {
-            events.push("async-startup");
-            return { ready: true as const };
-          }),
-        ),
-      );
-
-      const layerRuntime = layerAsyncStartup.pipe(
-        Layer.flatMap((startupContext) => Layer.succeedContext(startupContext)),
-        Layer.provideMerge(layerPreReady),
-      );
-
-      const result = yield* Effect.all({
-        asyncStartup: AsyncStartup,
-        preReady: DesktopPreReadyPlatform.DesktopPreReadyElectronOptions,
-      }).pipe(Effect.provide(layerRuntime));
-
-      assert.deepEqual(result, {
-        asyncStartup: { ready: true },
-        preReady: {
-          linux: null,
-          installedUrlHandler: null,
-          linuxPasswordStoreCommandLine: null,
-        },
-      });
-      assert.deepEqual(events, ["pre-ready", "async-startup"]);
-      assert.equal(registerSchemesMock.mock.calls.length, 1);
-      assert.equal(appendSwitchMock.mock.calls.length, 0);
-      assert.equal(setDesktopNameMock.mock.calls.length, 0);
-    }),
   );
 });

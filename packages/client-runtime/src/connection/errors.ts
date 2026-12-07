@@ -1,4 +1,4 @@
-import type { ClientConnectionMethod, EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import type { ClientConnectionMethod, EnvironmentId } from "@drgloo/contracts";
 import type { RelayProtectedError } from "@drgloo/contracts/relay";
 import type { ManagedRelayClientError } from "../relay/managedRelay.ts";
 import { msg } from "gt-i18n";
@@ -113,6 +113,10 @@ function relayProtectedError(error: RelayProtectedError): ConnectionAttemptError
       });
     case "RelayEnvironmentLinkProofInvalidError":
     case "RelayEnvironmentLinkLimitExceededError":
+    case "RelayHostRequestInvalidError":
+    case "RelayHostRequestNotFoundError":
+    case "RelayHostRequestConflictError":
+    case "RelayHostRequestRateLimitedError":
       return new ConnectionBlockedError({
         reason: "permission",
         detail,

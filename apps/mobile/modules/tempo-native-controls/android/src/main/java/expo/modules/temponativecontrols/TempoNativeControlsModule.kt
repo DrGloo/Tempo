@@ -41,6 +41,8 @@ class TempoNativeControlsModule : Module() {
       DateFormat.is24HourFormat(context)
     }
 
+    AsyncFunction("consumeLaunchIntent", ::consumeLaunchIntent).runOnQueue(Queues.MAIN)
+
     AsyncFunction("generateDpopKey") { TempoDpopKeys.generate() }
 
     AsyncFunction("dpopKeyMatches") { privateKey: ByteArray, publicKey: ByteArray ->
@@ -105,40 +107,49 @@ class TempoNativeControlsModule : Module() {
     }
   }
 
-  @Suppress("TooGenericExceptionCaught") // Clear the pending promise before rethrowing.
-  private fun openFilePreview(uri: String, mimeType: String, promise: Promise) {
-    check(filePreviewPromise == null) { "A document viewer is already open." }
-    val activity = appContext.currentActivity ?: error("The app is not active.")
-    val file = File(URI(uri)).canonicalFile
-    require(file.isFile) { "The file is no longer available." }
-    val contentUri = FileProvider.getUriForFile(
-      activity,
-      "${activity.packageName}.FileSystemFileProvider",
-      file
+  // Clears a consumed cold-start navigation intent so an in-process JS reload
+  // (such as an expo-updates background restart) or activity recreation cannot reopen the same thread.
+  private fun consumeLaunchIntent(kind: String): Boolean {
+    val activity = appContext.currentActivity
+    val currentIntent = activity?.intent ?: return false
+    val consumable = isConsumableLaunchIntent(
+      currentIntent.action,
+      currentIntent.dataString,
+      kind,
+      currentIntent.extras?.containsKey("google.message_id") == true
     )
-    val intent = Intent(Intent.ACTION_VIEW).apply {
-      setDataAndType(contentUri, mimeType)
-      addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    if (consumable) {
+      activity.intent = Intent(Intent.ACTION_MAIN)
+        .addCategory(Intent.CATEGORY_LAUNCHER)
+        .putExtra(EXTRA_LAUNCH_INTENT_CONSUMED, true)
     }
-    filePreviewPromise = promise
-    try {
-      activity.startActivityForResult(intent, 7343)
-    } catch (error: Exception) {
-      filePreviewPromise = null
-      throw error
-    }
+    return consumable
   }
+}
 
-  private fun readShowcaseScene(): String? {
-    val storedScene = appContext.reactContext
-      ?.filesDir
-      ?.resolve("tempo-showcase-scene")
-      ?.takeIf { it.isFile }
-      ?.readText()
-      ?.trim()
-      ?.takeIf { it.isNotEmpty() }
-    return storedScene ?: appContext.currentActivity?.intent?.getStringExtra("showcaseScene")
+private const val EXTRA_LAUNCH_INTENT_CONSUMED = "com.tempotools.tempo.LAUNCH_INTENT_CONSUMED"
+
+internal fun isConsumableLaunchIntent(
+  action: String?,
+  dataString: String?,
+  kind: String,
+  hasNotification: Boolean
+): Boolean = when (kind) {
+  "url" -> {
+    val host = dataString?.let { Uri.parse(it).host }
+    dataString != null &&
+      host != "expo-development-client" &&
+      host != "expo-sharing" &&
+      (action == Intent.ACTION_VIEW || action == "android.nfc.action.NDEF_DISCOVERED")
   }
+  "shortcut" -> action == "expo.modules.quickactions.SHORTCUT"
+  "notification" -> {
+    val host = dataString?.let { Uri.parse(it).host }
+    hasNotification &&
+      host !in setOf("expo-development-client", "expo-sharing") &&
+      action !in setOf(Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE)
+  }
+  else -> false
 }
 
 // Android 10+ lets apps add their own media without a storage permission.

@@ -8,9 +8,9 @@ import {
 import { request } from "../rpc/client.ts";
 import { scoreQueryMatch } from "@drgloo/shared/searchRanking";
 import { Atom } from "effect/reactivity";
-import type { MessageResolver } from "../errors/translatable.ts";
 
 import { mFallback, msg } from "gt-i18n";
+import type { M } from "gt-i18n";
 
 import {
   connectionErrorText,
@@ -45,7 +45,7 @@ export function resolveFilesystemReadAccess(
     readonly session: SessionGrantInput | null;
     readonly sessionError: string | null;
   },
-  resolve: MessageResolver = mFallback,
+  resolve: M = mFallback,
 ) {
   if (input.sessionError !== null) {
     return { canReadFiles: false, isPending: false, error: input.sessionError };

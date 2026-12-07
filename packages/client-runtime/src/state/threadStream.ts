@@ -13,6 +13,7 @@ import {
   mergeOlderHistoryIntoProjection,
   mergeOlderMessagesIntoProjection,
   mergeOlderSubagentsIntoProjection,
+  mergeRestoredHistoryMessagesIntoProjection,
 } from "./threadHistoryMerge.ts";
 
 /**
@@ -112,12 +113,15 @@ export function prependThreadHistory(
   if (state.projection === null) return state;
   return {
     ...state,
-    projection: mergeOlderMessagesIntoProjection(
-      mergeOlderSubagentsIntoProjection(
-        mergeOlderHistoryIntoProjection(state.projection, history.items),
-        history.subagents,
+    projection: mergeRestoredHistoryMessagesIntoProjection(
+      mergeOlderMessagesIntoProjection(
+        mergeOlderSubagentsIntoProjection(
+          mergeOlderHistoryIntoProjection(state.projection, history.items),
+          history.subagents,
+        ),
+        history.messages,
       ),
-      history.messages,
+      history.items,
     ),
     historyCursor: nextCursor,
   };

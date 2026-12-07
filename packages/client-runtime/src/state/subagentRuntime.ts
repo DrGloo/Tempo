@@ -9,7 +9,7 @@ import type {
 } from "@drgloo/contracts";
 import { isOrchestrationV2WorkActive, isProviderNativeSubagentThread } from "@drgloo/contracts";
 import { mFallback, msg, plural, part } from "gt-i18n";
-import type { MessageResolver } from "../errors/translatable.ts";
+import type { M } from "gt-i18n";
 
 export type RuntimeSubagentStatus =
   | "pending"
@@ -99,10 +99,7 @@ export function isLiveSubagentTurnItem(item: OrchestrationV2TurnItem): boolean {
   return item.type === "subagent" && isOrchestrationV2WorkActive(item.status);
 }
 
-export function waitingOnSubagentsLabel(
-  count: number,
-  resolve: MessageResolver = mFallback,
-): string {
+export function waitingOnSubagentsLabel(count: number, resolve: M = mFallback): string {
   return resolve(
     msg`${plural(
       { count },
@@ -279,7 +276,7 @@ export function projectedSubagentsToRuntime(
 
 export function deriveWorkflowGroups(
   agents: ReadonlyArray<RuntimeSubagent>,
-  resolve: MessageResolver = mFallback,
+  resolve: M = mFallback,
 ): ReadonlyArray<SubagentWorkflowGroup> {
   const workflows = agents
     .filter((agent) => agent.kind === "workflow")
@@ -389,7 +386,7 @@ export function resolveWorkflowOpening(
     }>;
     readonly parentSubagents: ReadonlyArray<ProjectedSubagent> | null;
   },
-  resolve: MessageResolver = mFallback,
+  resolve: M = mFallback,
 ): WorkflowOpening | null {
   if (!isProviderNativeSubagentThread(input.thread)) return null;
   const first = input.messages.find((message) => message.role === "user");
@@ -439,7 +436,7 @@ const WORKFLOW_AGENT_COUNTS = {
 /** The opening block's heading: the workflow, what it does, and how its agents stand. */
 export function workflowOpeningHeadline(
   opening: WorkflowOpening,
-  resolve: MessageResolver = mFallback,
+  resolve: M = mFallback,
 ): {
   readonly title: string;
   readonly description: string | null;

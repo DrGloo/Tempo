@@ -1,6 +1,5 @@
-import { msg } from "gt-i18n";
-import type { MessageResolver } from "./messageResolver.ts";
-import { bridgeResolver } from "./resolveMarked.ts";
+import { mFallback, msg } from "gt-i18n";
+import type { M } from "gt-i18n";
 
 import {
   type LinkedPrompt,
@@ -10,14 +9,27 @@ import {
   PROMPT_LINK_MAX_PROMPT_LENGTH,
   type PromptLinkError,
   type PromptLinkResult,
+  type PromptLinkSourceControl,
 } from "./promptLinks.ts";
 
-function promptLinkErrorMessage(error: PromptLinkError, resolve: MessageResolver): string {
+export interface PromptLinkFormatOptions {
+  readonly locale?: string | undefined;
+}
+
+function promptLinkErrorMessage(
+  error: PromptLinkError,
+  resolve: M,
+  options?: PromptLinkFormatOptions,
+): string {
   switch (error) {
-    case "prompt-too-long":
+    case "prompt-too-long": {
+      const maxLength = options
+        ? PROMPT_LINK_MAX_PROMPT_LENGTH.toLocaleString(options.locale)
+        : PROMPT_LINK_MAX_PROMPT_LENGTH.toLocaleString("en-US");
       return resolve(
-        msg`This prompt is longer than ${{ maxLength: PROMPT_LINK_MAX_PROMPT_LENGTH.toLocaleString("en-US") }} characters, so Tempo did not open it.`,
+        msg`This prompt is longer than ${{ maxLength }} characters, so Tempo did not open it.`,
       );
+    }
     case "prompt-only-hidden":
       return resolve(
         msg(
@@ -36,17 +48,22 @@ function promptLinkErrorMessage(error: PromptLinkError, resolve: MessageResolver
 /** @public */
 export function parseNewThreadLink(
   search: string,
-  resolve: MessageResolver = bridgeResolver(),
+  sourceControl: PromptLinkSourceControl,
+  resolve: M = mFallback,
+  options?: PromptLinkFormatOptions,
 ): PromptLinkResult<NewThreadLink> {
-  resolve = bridgeResolver(resolve);
-  return parseNewThreadLinkWith(search, (error) => promptLinkErrorMessage(error, resolve));
+  return parseNewThreadLinkWith(search, sourceControl, (error) =>
+    promptLinkErrorMessage(error, resolve, options),
+  );
 }
 
 /** @public */
 export function parseThreadLinkPrompt(
   search: string,
-  resolve: MessageResolver = bridgeResolver(),
+  resolve: M = mFallback,
+  options?: PromptLinkFormatOptions,
 ): PromptLinkResult<LinkedPrompt | null> {
-  resolve = bridgeResolver(resolve);
-  return parseThreadLinkPromptWith(search, (error) => promptLinkErrorMessage(error, resolve));
+  return parseThreadLinkPromptWith(search, (error) =>
+    promptLinkErrorMessage(error, resolve, options),
+  );
 }
