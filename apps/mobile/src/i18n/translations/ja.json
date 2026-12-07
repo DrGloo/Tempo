@@ -338,14 +338,6 @@
   "377aa4ea24aa0c3b": "Webhook URL を取得するにはタスクを保存してください。",
   "b10990191d5d5b76": "署名の確認はデスクトップ/Web で設定されています。",
   "adae883fd7189da7": "タスクを読み込んでいます…",
-  "6ad38baa7c6fc96e": [
-    "Last run failed: ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    }
-  ],
   "d8661ec5c4d1c63d": "Use the repository's tempo.json, or initialize recursively.",
   "cbc8ede41e2ab254": "Use the repository's tempo.json, or the current checkout.",
   "3c65f5fcf5915911": "混在",
@@ -486,7 +478,6 @@
   "562eeedc0de805fe": "他のリポジトリはありません",
   "e290137d462c8040": "いろはにほへと ちりぬるを わかよたれそ つねならむ",
   "db6e935f737ae3c0": "メッセージ、ラベル、見出しはこのサイズに合わせて拡大縮小されます。",
-  "1e4a72dbba811f3d": "残り火",
   "8d545d54c0a9e950": "エージェントが実行するコマンド、編集、検索を非表示にします。「成功したものを非表示」では失敗は表示されます。Zen では最終的な回答だけを表示します。承認、質問、エラーは常に表示されます。",
   "641b450022608cfa": "壁紙を更新できませんでした。",
   "26f0d48daf67e163": "壁紙",

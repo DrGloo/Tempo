@@ -149,7 +149,6 @@
   "aa243bfcdb28f665": "Wait for a Tempo thread",
   "0dc952e38ae9b0b4": "Interrupt a Tempo thread",
   "c5686eb80ed14fc5": "Update Tempo thread metadata",
-  "f6445a8627bd1674": "Application de bureau",
   "69150fe436b3a0c2": "{count, plural, one {{count} enregistrement d’utilisation mal formé ou incohérent a été ignoré ; l’utilisation peut être incomplète.} other {{count} enregistrements d’utilisation mal formés ou incohérents ont été ignorés ; l’utilisation peut être incomplète.}}",
   "161135f0aea4d1ca": "{source} : aucun compte Codex, Claude ou Grok. Ignorés : {providers}.",
   "ca91bde751481f6e": "Route introuvable",
@@ -250,7 +249,6 @@
   },
   "93eb8ae0bf209025": "Lecture du journal des plantages…",
   "4429ccae147b2b2f": "Collez le rapport dans une issue GitHub. Il contient la version de l’app, le message d’erreur JavaScript et la pile des composants. Les messages d’erreur peuvent citer des valeurs de l’app, relisez-le donc avant de le partager.",
-  "2172bc45e188ef06": "Lire",
   "393214c42bc1b7a0": "Cet audio n’a pas pu être lu. Réessayez ou enregistrez-le pour l’ouvrir dans une autre app.",
   "b8006d44bea13e81": "D’autres résultats sont disponibles. Affinez votre recherche pour les voir.",
   "d7cc941298fa5884": "Fichiers indisponibles",
@@ -341,14 +339,6 @@
   "377aa4ea24aa0c3b": "Enregistrez la tâche pour obtenir son URL de webhook.",
   "b10990191d5d5b76": "Vérification de signature configurée sur bureau/web.",
   "adae883fd7189da7": "Chargement des tâches…",
-  "6ad38baa7c6fc96e": [
-    "Last run failed: ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    }
-  ],
   "d8661ec5c4d1c63d": "Use the repository's tempo.json, or initialize recursively.",
   "cbc8ede41e2ab254": "Use the repository's tempo.json, or the current checkout.",
   "3c65f5fcf5915911": "Mixte",
