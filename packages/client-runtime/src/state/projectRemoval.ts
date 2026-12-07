@@ -1,8 +1,8 @@
 import { isListedThreadLineage } from "@drgloo/contracts";
 
 import type { EnvironmentProject, EnvironmentThreadShell } from "./models.ts";
-import { mFallback, msg, plural, part } from "gt-i18n";
-import type { M } from "gt-i18n";
+import { mFallback, msg } from "gt-i18n";
+import type { MFunctionType } from "gt-i18n/types";
 
 export function planProjectRemoval<
   Thread extends Pick<EnvironmentThreadShell, "environmentId" | "projectId" | "lineage">,
@@ -20,7 +20,7 @@ export function planProjectRemoval<
     /** The members' threads this client does not hold: older settled threads its shell left out. */
     readonly unloadedThreadCount?: number;
   },
-  resolve: M = mFallback,
+  resolve: MFunctionType = mFallback,
 ) {
   const { members, groupMemberCount, hasOtherMembers, displayName, threads } = options;
   const memberKeys = new Set(members.map((member) => `${member.environmentId}:${member.id}`));
@@ -39,34 +39,34 @@ export function planProjectRemoval<
     threadCount > 0
       ? targetKind === "checkout"
         ? resolve(
-            msg`${plural(
-              { count: threadCount },
-              {
-                one: part`Remove checkout "${{ label: targetLabel }}" and delete its ${{ count: threadCount }} thread?`,
-                other: part`Remove checkout "${{ label: targetLabel }}" and delete its ${{ count: threadCount }} threads?`,
-              },
-            )}`,
+            msg(
+              '{count, plural, one {Remove checkout "{label}" and delete its {count} thread?} other {Remove checkout "{label}" and delete its {count} threads?}}',
+              { count: threadCount, label: targetLabel },
+            ),
           )
         : resolve(
-            msg`${plural(
-              { count: threadCount },
-              {
-                one: part`Remove project "${{ label: targetLabel }}" and delete its ${{ count: threadCount }} thread?`,
-                other: part`Remove project "${{ label: targetLabel }}" and delete its ${{ count: threadCount }} threads?`,
-              },
-            )}`,
+            msg(
+              '{count, plural, one {Remove project "{label}" and delete its {count} thread?} other {Remove project "{label}" and delete its {count} threads?}}',
+              { count: threadCount, label: targetLabel },
+            ),
           )
       : targetKind === "checkout"
-        ? resolve(msg`Remove checkout "${{ label: targetLabel }}"?`)
-        : resolve(msg`Remove project "${{ label: targetLabel }}"?`),
+        ? resolve(msg('Remove checkout "{label}"?', { label: targetLabel }))
+        : resolve(msg('Remove project "{label}"?', { label: targetLabel })),
     ...(singleMember
       ? [
-          resolve(msg`Path: ${{ path: singleMember.workspaceRoot }}`),
+          resolve(msg("Path: {path}", { path: singleMember.workspaceRoot })),
           ...(singleMember.environmentLabel
-            ? [resolve(msg`Environment: ${{ environment: singleMember.environmentLabel }}`)]
+            ? [
+                resolve(
+                  msg("Environment: {environment}", {
+                    environment: singleMember.environmentLabel,
+                  }),
+                ),
+              ]
             : []),
         ]
-      : [resolve(msg`This removes ${{ count: members.length }} grouped project entries.`)]),
+      : [resolve(msg("This removes {count} grouped project entries.", { count: members.length }))]),
     ...(threadCount > 0
       ? [
           resolve(

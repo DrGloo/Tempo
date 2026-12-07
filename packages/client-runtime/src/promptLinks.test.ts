@@ -1,150 +1,22 @@
 import {
+  EnvironmentId,
+  ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
+  ThreadId,
+  type PullRequestLinkedThreadsResult,
   type RepositoryIdentity,
   type ThreadPullRequestLink,
 } from "@drgloo/contracts";
+import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   findPromptLinkProjects,
   findPromptLinkPullRequestThread,
-  parseNewThreadLink,
+  pickPromptLinkPullRequestThread,
   resolvePromptLinkModelSelection,
 } from "./promptLinks.ts";
-
-const github = (path: string) => ({
-  host: "github.com",
-  path,
-  url: `https://github.com/${path}`,
-});
-
-describe("parseNewThreadLink", () => {
-  const parse = (params: Record<string, string>) =>
-    parseNewThreadLink(new URLSearchParams(params).toString());
-
-  it("reads a repository by GitHub short form or by any known host's URL", () => {
-    expect(
-      parseNewThreadLink(
-        "?prompt=Rate+me&repo=https://github.com/drgloo/tempo.git&provider=Codex&model=gpt-5",
-      ),
-    ).toEqual({
-      ok: true,
-      value: {
-        kind: "new",
-        prompt: { text: "Rate me", hiddenCharacters: 0 },
-        repository: github("drgloo/tempo"),
-        provider: "codex",
-        model: "gpt-5",
-      },
-    });
-    for (const [repo, repository] of [
-      ["octocat/Hello-World", github("octocat/Hello-World")],
-      ["http://github.com/octocat/Hello-World", github("octocat/Hello-World")],
-      ["https://www.github.com/octocat/Hello-World", github("octocat/Hello-World")],
-      ["https://github.com/octocat/Hello-World?tab=readme-ov-file", github("octocat/Hello-World")],
-      ["https://github.com/octocat/Hello-World/#readme", github("octocat/Hello-World")],
-      ["https://github.com/octocat/Hello-World/tree/main", github("octocat/Hello-World")],
-      ["https://github.com/octocat/Hello-World/pull/3/files", github("octocat/Hello-World")],
-      [
-        "https://github.com/octocat/Hello-World/commit/0123456789abcdef0123456789abcdef01234567",
-        github("octocat/Hello-World"),
-      ],
-      [
-        "https://bitbucket.org/atlassian/radar/pull-requests/92",
-        {
-          host: "bitbucket.org",
-          path: "atlassian/radar",
-          url: "https://bitbucket.org/atlassian/radar",
-        },
-      ],
-      [
-        "https://gitlab.com/group/sub/project/-/merge_requests/4",
-        {
-          host: "gitlab.com",
-          path: "group/sub/project",
-          url: "https://gitlab.com/group/sub/project",
-        },
-      ],
-      [
-        "https://bitbucket.org/atlassian/python-bitbucket/src/main/README.md",
-        {
-          host: "bitbucket.org",
-          path: "atlassian/python-bitbucket",
-          url: "https://bitbucket.org/atlassian/python-bitbucket",
-        },
-      ],
-      [
-        "https://dev.azure.com/org/project/_git/web.git",
-        {
-          host: "dev.azure.com",
-          path: "org/project/_git/web.git",
-          url: "https://dev.azure.com/org/project/_git/web.git",
-        },
-      ],
-      [
-        "https://gitlab.com/group/sub/project",
-        {
-          host: "gitlab.com",
-          path: "group/sub/project",
-          url: "https://gitlab.com/group/sub/project",
-        },
-      ],
-    ] as const) {
-      const link = parse({ prompt: "x", repo });
-      expect(link.ok && link.value.kind === "new" && link.value.repository).toEqual(repository);
-    }
-  });
-
-  it("reads a pull request by GitHub short form or by any known host's URL", () => {
-    const tempo = { repository: github("drgloo/tempo"), number: 42 };
-    for (const [pr, pullRequest] of [
-      ["drgloo/tempo/42", tempo],
-      ["drgloo/tempo#42", tempo],
-      ["https://github.com/drgloo/tempo/pull/42/files", tempo],
-      [
-        "https://bitbucket.org/atlassian/python-bitbucket/pull-requests/7/overview",
-        {
-          repository: {
-            host: "bitbucket.org",
-            path: "atlassian/python-bitbucket",
-            url: "https://bitbucket.org/atlassian/python-bitbucket",
-          },
-          number: 7,
-        },
-      ],
-    ] as const) {
-      const expected = {
-        ...pullRequest,
-        url: `${pullRequest.repository.url}/${pullRequest.repository.host === "github.com" ? "pull" : "pull-requests"}/${pullRequest.number}`,
-      };
-      expect(parse({ pr })).toEqual({
-        ok: true,
-        value: { kind: "pull-request", pullRequest: expected, prompt: null },
-      });
-    }
-  });
-
-  it("refuses repositories and pull requests it cannot read", () => {
-    for (const repo of ["../etc", "https://example.test/a/b", "file:///etc/passwd", "a"]) {
-      expect(parse({ prompt: "x", repo }).ok).toBe(false);
-    }
-    // Pages that are not a repository, and Bitbucket Data Center routes no definition reads.
-    for (const repo of [
-      "https://github.com/a/b/issues/9",
-      "https://gitlab.com/group/project/-/issues/9",
-      "https://github.com/a/b/c",
-      "https://bitbucket.org/ws/web/downloads",
-      "https://bitbucket.example.test/projects/PROJ/repos/web/browse",
-      "https://bitbucket.example.test/scm/proj/web.git",
-    ]) {
-      expect(parse({ prompt: "x", repo }).ok, repo).toBe(false);
-    }
-    for (const pr of ["a/b", "https://example.test/a/b/pull/1", "https://github.com/a/b/pull/0"]) {
-      expect(parse({ pr }).ok).toBe(false);
-    }
-  });
-});
 
 const identity = (canonicalKey: string, origin?: string): RepositoryIdentity => ({
   canonicalKey,
@@ -160,29 +32,33 @@ describe("findPromptLinkProjects", () => {
         repositoryIdentity: identity("github.com/drgloo/tempo", "github.com/me/tempo"),
       },
       { id: "none", repositoryIdentity: null },
-      { id: "recent", repositoryIdentity: identity("github.com/drgloo/tempo") },
+      { id: "recent", repositoryIdentity: identity("github.com/DrGloo/Tempo") },
       { id: "older", repositoryIdentity: identity("github.com/drgloo/tempo") },
     ];
-    const ids = (path: string) =>
-      findPromptLinkProjects(projects, github(path)).map((project) => project.id);
-    expect(ids("drgloo/tempo")).toEqual(["recent", "older"]);
-    expect(ids("me/tempo")).toEqual(["fork"]);
-    expect(ids("gitlab/x")).toEqual([]);
+    const ids = (owner: string, name: string) =>
+      findPromptLinkProjects(projects, {
+        host: "github.com",
+        path: `${owner}/${name}`,
+        url: `https://github.com/${owner}/${name}`,
+      }).map((project) => project.id);
+    expect(ids("drgloo", "tempo")).toEqual(["recent", "older"]);
+    expect(ids("me", "tempo")).toEqual(["fork"]);
+    expect(ids("gitlab", "x")).toEqual([]);
   });
 
-  it("matches a Bitbucket checkout cloned over its SSH host", () => {
+  it("matches a checkout of the repository's GitCafe mirror", () => {
     const projects = [
-      { id: "ssh", repositoryIdentity: identity("altssh.bitbucket.org/acme/web") },
-      { id: "github", repositoryIdentity: identity("github.com/acme/web") },
+      { id: "gitcafe", repositoryIdentity: identity("git.cafe/drgloo/tempo") },
+      { id: "staging", repositoryIdentity: identity("staging.git.cafe/drgloo/tempo") },
+      { id: "gitlab", repositoryIdentity: identity("gitlab.com/drgloo/tempo") },
     ];
-    const repository = {
-      host: "bitbucket.org",
-      path: "Acme/Web",
-      url: "https://bitbucket.org/Acme/Web",
-    };
-    expect(findPromptLinkProjects(projects, repository).map((project) => project.id)).toEqual([
-      "ssh",
-    ]);
+    expect(
+      findPromptLinkProjects(projects, {
+        host: "github.com",
+        path: "drgloo/tempo",
+        url: "https://github.com/drgloo/tempo",
+      }).map((project) => project.id),
+    ).toEqual(["gitcafe", "staging"]);
   });
 });
 
@@ -210,9 +86,56 @@ describe("findPromptLinkPullRequestThread", () => {
         thread("parent", "2026-01-02T00:00:00.000Z", false),
         thread("side-chat", "2026-01-03T00:00:00.000Z", true),
       ],
-      { repository: github("acme/web"), number: 7, url: "https://github.com/acme/web/pull/7" },
+      {
+        repository: {
+          host: "github.com",
+          path: "acme/web",
+          url: "https://github.com/acme/web",
+        },
+        number: 7,
+        url: "https://github.com/acme/web/pull/7",
+      },
     );
     expect(found?.id).toBe("parent");
+  });
+});
+
+describe("pickPromptLinkPullRequestThread", () => {
+  it("takes the first open thread in order once every earlier lookup has answered", () => {
+    const laptop = EnvironmentId.make("laptop");
+    const server = EnvironmentId.make("server");
+    const linked = (
+      id: string,
+      archivedAt: string | null = null,
+    ): PullRequestLinkedThreadsResult => ({
+      threads: [{ id: ThreadId.make(id), projectId: ProjectId.make("p"), title: id, archivedAt }],
+    });
+    const none: PullRequestLinkedThreadsResult = { threads: [] };
+    const pick = (
+      ...results: ReadonlyArray<AsyncResult.AsyncResult<PullRequestLinkedThreadsResult, unknown>>
+    ) =>
+      pickPromptLinkPullRequestThread(
+        results.map((result, index) => ({ environmentId: index === 0 ? laptop : server, result })),
+      );
+    // A value shown while it refetches is not an answer yet.
+    expect(pick(AsyncResult.success(none, { waiting: true }))).toBeUndefined();
+    expect(pick(AsyncResult.success(none), AsyncResult.initial(true))).toBeUndefined();
+    expect(pick(AsyncResult.initial(true), AsyncResult.success(linked("b")))).toBeUndefined();
+    const laptopThread = { environmentId: laptop, id: ThreadId.make("a") };
+    expect(pick(AsyncResult.success(linked("a")), AsyncResult.initial(true))).toEqual(laptopThread);
+    expect(pick(AsyncResult.success(linked("a")), AsyncResult.success(linked("b")))).toEqual(
+      laptopThread,
+    );
+    expect(pick(AsyncResult.success(none), AsyncResult.success(linked("old")))).toEqual({
+      environmentId: server,
+      id: ThreadId.make("old"),
+    });
+    expect(
+      pick(
+        AsyncResult.success(linked("archived", "2026-01-01T00:00:00.000Z")),
+        AsyncResult.fail(1),
+      ),
+    ).toBeNull();
   });
 });
 
@@ -221,21 +144,15 @@ describe("resolvePromptLinkModelSelection", () => {
     instanceId: string,
     driver: string,
     status: "ready" | "warning" | "error" | "disabled" = "ready",
-    models: ReadonlyArray<{
-      readonly slug: string;
-      readonly name: string;
-      readonly aliases?: ReadonlyArray<string>;
-      readonly isDefault?: boolean;
-    }> = [
-      { slug: "small", name: "Small" },
-      { slug: "big", name: "Big", aliases: ["opus"], isDefault: true },
-    ],
   ) => ({
     instanceId: ProviderInstanceId.make(instanceId),
     driver: ProviderDriverKind.make(driver),
     enabled: true,
     status,
-    models,
+    models: [
+      { slug: "small", name: "Small" },
+      { slug: "big", name: "Big", aliases: ["opus"], isDefault: true },
+    ],
   });
 
   it("maps the requested provider and model onto a usable instance", () => {

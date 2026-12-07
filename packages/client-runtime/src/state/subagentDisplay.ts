@@ -9,12 +9,12 @@ import { formatModelSlugName, resolveSelectableModel } from "@drgloo/shared/mode
 import { fileDisplayName } from "@drgloo/shared/path";
 import { resolveModelShortName } from "../providerClients.ts";
 import { isTerminalSubagentStatus } from "./subagentRuntime.ts";
-import { mFallback, msg, plural, part } from "gt-i18n";
-import type { M } from "gt-i18n";
+import { mFallback, msg } from "gt-i18n";
+import type { MFunctionType } from "gt-i18n/types";
 
 export function subagentGroupSummary(
   members: ReadonlyArray<{ readonly status: OrchestrationV2TurnItemStatus }>,
-  resolve: M = mFallback,
+  resolve: MFunctionType = mFallback,
 ) {
   const active = members.some(
     ({ status }) => status === "pending" || status === "running" || status === "waiting",
@@ -22,22 +22,17 @@ export function subagentGroupSummary(
   return {
     label: active
       ? resolve(
-          msg`${plural(
-            { count: members.length },
+          msg(
+            "{count, plural, one {Kicked off {count} subagent} other {Kicked off {count} subagents}}",
             {
-              one: part`Kicked off ${{ count: members.length }} subagent`,
-              other: part`Kicked off ${{ count: members.length }} subagents`,
+              count: members.length,
             },
-          )}`,
+          ),
         )
       : resolve(
-          msg`${plural(
-            { count: members.length },
-            {
-              one: part`Ran ${{ count: members.length }} subagent`,
-              other: part`Ran ${{ count: members.length }} subagents`,
-            },
-          )}`,
+          msg("{count, plural, one {Ran {count} subagent} other {Ran {count} subagents}}", {
+            count: members.length,
+          }),
         ),
     active,
     failed: members.some(({ status }) => status === "failed"),
@@ -45,16 +40,16 @@ export function subagentGroupSummary(
 }
 
 const SUBAGENT_STATUS_COUNTS = {
-  working: ({ count }: { count: number }) => msg`${{ count }} working`,
-  done: ({ count }: { count: number }) => msg`${{ count }} done`,
-  failed: ({ count }: { count: number }) => msg`${{ count }} failed`,
-  stopped: ({ count }: { count: number }) => msg`${{ count }} stopped`,
-  idle: ({ count }: { count: number }) => msg`${{ count }} idle`,
+  working: msg("{count} working"),
+  done: msg("{count} done"),
+  failed: msg("{count} failed"),
+  stopped: msg("{count} stopped"),
+  idle: msg("{count} idle"),
 };
 
 export function summarizeSubagentStatuses(
   statuses: ReadonlyArray<OrchestrationV2TurnItemStatus>,
-  resolve: M = mFallback,
+  resolve: MFunctionType = mFallback,
 ): string {
   const counts = { working: 0, done: 0, failed: 0, stopped: 0, idle: 0 };
   for (const status of statuses) {
@@ -66,7 +61,7 @@ export function summarizeSubagentStatuses(
   }
   return (Object.keys(counts) as Array<keyof typeof counts>)
     .filter((key) => counts[key] > 0)
-    .map((key) => resolve(SUBAGENT_STATUS_COUNTS[key]({ count: counts[key] })))
+    .map((key) => resolve(SUBAGENT_STATUS_COUNTS[key], { count: counts[key] }))
     .join(" · ");
 }
 
@@ -98,7 +93,7 @@ export function resolveSubagentMetadata(
       | null
       | undefined;
   },
-  resolve: M = mFallback,
+  resolve: MFunctionType = mFallback,
 ) {
   const model = input.model?.trim() || input.modelSelection?.model.trim();
   const slug = input.provider
@@ -130,7 +125,7 @@ export function resolveSubagentMetadata(
     input.childProject.id !== input.parentThread.projectId
       ? [
           {
-            label: resolve(msg({ context: "field label" })`Project`),
+            label: resolve(msg("Project", { $context: "field label" })),
             value: input.childProject.title,
           },
         ]
@@ -139,10 +134,10 @@ export function resolveSubagentMetadata(
       ? [
           {
             label: input.childThread?.branch
-              ? resolve(msg({ context: "field label" })`Branch`)
+              ? resolve(msg("Branch", { $context: "field label" }))
               : input.childThread?.worktreePath
-                ? resolve(msg({ context: "field label" })`Worktree`)
-                : resolve(msg({ context: "field label" })`Workspace`),
+                ? resolve(msg("Worktree", { $context: "field label" }))
+                : resolve(msg("Workspace", { $context: "field label" })),
             value: input.childThread?.branch ?? fileDisplayName(childWorkspace),
           },
         ]

@@ -1,3 +1,7 @@
+function assertNever(value: never): never {
+  throw new Error(`Unexpected value: ${String(value)}`);
+}
+
 import type { ClientConnectionMethod, EnvironmentId } from "@drgloo/contracts";
 import type { RelayProtectedError } from "@drgloo/contracts/relay";
 import type { ManagedRelayClientError } from "../relay/managedRelay.ts";
@@ -20,7 +24,9 @@ import {
 export function profileMissingError(connectionId: string): ConnectionBlockedError {
   return new ConnectionBlockedError({
     reason: "configuration",
-    ...translatableDetail(msg`Connection profile ${{ connectionId }} is unavailable.`),
+    ...translatableDetail(
+      msg("Connection profile {connectionId} is unavailable.", { connectionId }),
+    ),
     hop: "device",
   });
 }
@@ -28,7 +34,9 @@ export function profileMissingError(connectionId: string): ConnectionBlockedErro
 export function credentialMissingError(connectionId: string): ConnectionBlockedError {
   return new ConnectionBlockedError({
     reason: "authentication",
-    ...translatableDetail(msg`Connection credential ${{ connectionId }} is unavailable.`),
+    ...translatableDetail(
+      msg("Connection credential {connectionId} is unavailable.", { connectionId }),
+    ),
     hop: "device",
   });
 }
@@ -50,7 +58,10 @@ export function environmentMismatchError(input: {
   return new ConnectionBlockedError({
     reason: "configuration",
     ...translatableDetail(
-      msg`This address now runs a different Tempo install (${{ actual: input.actual }}, not ${{ expected: input.expected }}). Remove this connection and add it again.`,
+      msg(
+        "This address now runs a different Tempo install ({actual}, not {expected}). Remove this connection and add it again.",
+        { actual: input.actual, expected: input.expected },
+      ),
     ),
   });
 }
@@ -113,10 +124,6 @@ function relayProtectedError(error: RelayProtectedError): ConnectionAttemptError
       });
     case "RelayEnvironmentLinkProofInvalidError":
     case "RelayEnvironmentLinkLimitExceededError":
-    case "RelayHostRequestInvalidError":
-    case "RelayHostRequestNotFoundError":
-    case "RelayHostRequestConflictError":
-    case "RelayHostRequestRateLimitedError":
       return new ConnectionBlockedError({
         reason: "permission",
         detail,
@@ -170,6 +177,9 @@ function relayProtectedError(error: RelayProtectedError): ConnectionAttemptError
         hop: "relay",
         failureCause: "relay_error",
       });
+
+    default:
+      return assertNever(error._tag as never);
   }
 }
 
