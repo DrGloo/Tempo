@@ -11,5 +11,6 @@
     "gt": {
       "output": "src/i18n/translations/[locale].json"
     }
-  }
+  },
+  "skipVersionCheck": true
 }

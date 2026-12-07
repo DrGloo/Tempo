@@ -738,6 +738,10 @@
     "./sensitiveFiles": {
       "types": "./src/sensitiveFiles.ts",
       "import": "./src/sensitiveFiles.ts"
+    },
+    "./vendorCliInstall": {
+      "types": "./src/vendorCliInstall.ts",
+      "default": "./src/vendorCliInstall.ts"
     }
   },
   "scripts": {
