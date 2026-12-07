@@ -13,9 +13,6 @@ export const isWindowsPlatform = (platform: string): boolean => {
   return /^win(dows)?/i.test(platform);
 };
 
-export const collapsePosixRoot = (value: string, platform: string): string =>
-  isWindowsPlatform(platform) ? value : value.replace(/^\/{2,}/, "/");
-
 function getAbsolutePathKind(value: string): "unix" | "windows" | null {
   if (isWindowsDrivePath(value) || isUncPath(value)) {
     return "windows";
@@ -26,7 +23,7 @@ function getAbsolutePathKind(value: string): "unix" | "windows" | null {
   return null;
 }
 
-export function preferredPathSeparator(value: string): "/" | "\\" {
+function preferredPathSeparator(value: string): "/" | "\\" {
   const absolutePathKind = getAbsolutePathKind(value);
   if (absolutePathKind === "windows") return "\\";
   if (absolutePathKind === "unix") return "/";
@@ -60,14 +57,14 @@ function splitAbsolutePath(value: string): {
     const segments = splitPathSegments(value.slice(root.length), "\\");
     return { root, separator: "\\", segments };
   }
-  if (isUncPath(value) || /^\/\/(?!\/)/.test(value)) {
-    const separator = isUncPath(value) ? "\\" : "/";
-    const [server, share, ...segments] = splitPathSegments(value, separator);
+  if (isUncPath(value)) {
+    const segments = splitPathSegments(value, "\\");
+    const [server, share, ...rest] = segments;
     if (!server || !share) return null;
     return {
-      root: `${separator}${separator}${server}${separator}${share}${separator}`,
-      separator,
-      segments,
+      root: `\\\\${server}\\${share}\\`,
+      separator: "\\",
+      segments: rest,
     };
   }
   if (value.startsWith("/")) {
@@ -97,46 +94,31 @@ export function isUnsupportedWindowsProjectPath(value: string, platform: string)
   return isWindowsAbsolutePath(value) && !isWindowsPlatform(platform);
 }
 
-export function resolveProjectPathForDispatch(
-  value: string,
-  cwd: string | null | undefined,
-  platform: string,
-): string {
-  const trimmedValue = collapsePosixRoot(value.trim(), platform);
-  const relativeTo = isExplicitRelativePath(trimmedValue) ? cwd : null;
-  // The destination server expands `~/`, so it is a root of its own, and `..` cannot leave it here.
-  const base =
-    !relativeTo && trimmedValue.startsWith("~/")
-      ? {
-          root: "~/",
-          separator: "/" as const,
-          segments: splitPathSegments(trimmedValue.slice(2), "/"),
-        }
-      : splitAbsolutePath(normalizeProjectPathForDispatch(relativeTo || trimmedValue));
-  if (!base) {
-    return normalizeProjectPathForDispatch(trimmedValue);
-  }
-  const segments = relativeTo
-    ? [...base.segments, ...splitPathSegments(trimmedValue, base.separator)]
-    : base.segments;
-  if (!relativeTo && !segments.some((segment) => segment === "." || segment === "..")) {
+export function resolveProjectPathForDispatch(value: string, cwd?: string | null): string {
+  const trimmedValue = value.trim();
+  if (!isExplicitRelativePath(trimmedValue) || !cwd) {
     return normalizeProjectPathForDispatch(trimmedValue);
   }
 
-  const nextSegments: string[] = [];
-  for (const segment of segments) {
-    if (segment === ".") continue;
+  const absoluteBase = splitAbsolutePath(normalizeProjectPathForDispatch(cwd));
+  if (!absoluteBase) {
+    return normalizeProjectPathForDispatch(trimmedValue);
+  }
+
+  const nextSegments = [...absoluteBase.segments];
+  for (const segment of trimmedValue.split(/[\\/]+/)) {
+    if (segment.length === 0 || segment === ".") continue;
     if (segment === "..") {
-      // `~/..` is the home folder's parent, which the server resolves; keep it.
-      const last = nextSegments.at(-1);
-      if (base.root === "~/" && (last === undefined || last === "..")) nextSegments.push(segment);
-      else nextSegments.pop();
+      nextSegments.pop();
       continue;
     }
     nextSegments.push(segment);
   }
 
-  return normalizeProjectPathForDispatch(`${base.root}${nextSegments.join(base.separator)}`);
+  const joinedPath = nextSegments.join(absoluteBase.separator);
+  return normalizeProjectPathForDispatch(
+    joinedPath.length === 0 ? absoluteBase.root : `${absoluteBase.root}${joinedPath}`,
+  );
 }
 
 export function findProjectByPath<T extends { workspaceRoot?: string; cwd?: string }>(
@@ -168,12 +150,7 @@ export function inferProjectTitleFromPath(value: string): string {
   const normalized = normalizeProjectPathForDispatch(value);
   const absolutePath = splitAbsolutePath(normalized);
   if (absolutePath) {
-    // A `//server/share` or `\\server\share` root has no segments of its own but is still named after its share.
-    const rootName =
-      absolutePath.separator === "/" || isUncPath(normalized)
-        ? splitPathSegments(absolutePath.root, absolutePath.separator).findLast(Boolean)
-        : undefined;
-    return absolutePath.segments.findLast(Boolean) ?? rootName ?? normalized;
+    return absolutePath.segments.findLast(Boolean) ?? normalized;
   }
   const segments = normalized.split(/[/\\]/);
   return segments.findLast(Boolean) ?? normalized;

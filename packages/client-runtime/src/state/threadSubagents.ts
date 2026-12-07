@@ -1,17 +1,11 @@
 import * as DateTime from "effect/DateTime";
-import type {
-  EnvironmentId,
-  OrchestrationV2Subagent,
-  OrchestrationV2ThreadProjection,
-  ThreadId,
-} from "@drgloo/contracts";
+import type { OrchestrationV2Subagent, OrchestrationV2ThreadProjection } from "@drgloo/contracts";
 import { copySorted } from "@drgloo/shared/Array";
 
-import { resolveLinkedThreadOpen } from "../linkedThread.ts";
 import { isActiveSubagentStatus, isTerminalSubagentStatus } from "./subagentRuntime.ts";
 import { resolveActiveThreadRun } from "./threadWorkflows.ts";
-import { mFallback, msg, plural, part } from "gt-i18n";
-import type { M } from "gt-i18n";
+import { mFallback, msg } from "gt-i18n";
+import type { MFunctionType } from "gt-i18n/types";
 
 type Projection = OrchestrationV2ThreadProjection;
 type Subagent = OrchestrationV2Subagent;
@@ -100,7 +94,7 @@ export function deriveThreadTurnSubagents(
 
 export function resolveSubagentPillSegment(
   turn: ThreadTurnSubagents | null,
-  resolve: M = mFallback,
+  resolve: MFunctionType = mFallback,
 ): SubagentPillSegment | null {
   if (turn === null) return null;
   // Finished agents stay reachable until a later turn replaces them; workflows always stay reachable.
@@ -117,111 +111,16 @@ export function resolveSubagentPillSegment(
     return {
       label: `${turn.liveCount}/${total}`,
       accessibilityLabel: resolve(
-        msg`${plural(
-          { total },
-          {
-            one: part`${{ live: turn.liveCount }} of ${{ total }} agent working`,
-            other: part`${{ live: turn.liveCount }} of ${{ total }} agents working`,
-          },
-        )}`,
+        msg("{live} of {total} agents working", { live: turn.liveCount, total }),
       ),
     };
   }
   return {
-    label: resolve(msg`${{ count: turn.settledCount }} done`),
+    label: resolve(msg("{count} done", { count: turn.settledCount })),
     accessibilityLabel: resolve(
-      msg`${plural(
-        { count: turn.settledCount },
-        {
-          one: part`${{ count: turn.settledCount }} agent done`,
-          other: part`${{ count: turn.settledCount }} agents done`,
-        },
-      )}`,
+      msg("{count, plural, one {{count} agent done} other {{count} agents done}}", {
+        count: turn.settledCount,
+      }),
     ),
   };
-}
-
-export interface SubagentThreadTarget {
-  readonly environmentId: EnvironmentId;
-  readonly threadId: ThreadId;
-  /** Set when the thread is read through the environment that links to it, not opened there. */
-  readonly linked?: { readonly viaEnvironmentId: EnvironmentId; readonly label: string };
-}
-
-/**
- * Where an agent's thread opens: here, in the linked environment that runs it when this app is
- * connected there, or read-only through this environment's link. Once the link is gone a saved
- * environment opens in place, where the app can reconnect to it; with neither, the read-only view
- * says what to link again. Null when there is no thread.
- */
-export function subagentThreadTarget(
-  subagent: Pick<Subagent, "childThreadId" | "remoteChild">,
-  environmentId: EnvironmentId,
-  ownConnection: (environmentId: EnvironmentId) => { readonly connected: boolean } | undefined,
-  /** Whether `environmentId` still holds a link to the given environment. */
-  isLinked: (environmentId: EnvironmentId) => boolean,
-): SubagentThreadTarget | null {
-  if (subagent.childThreadId !== null) {
-    return { environmentId, threadId: subagent.childThreadId };
-  }
-  const remote = subagent.remoteChild;
-  if (remote === undefined) return null;
-  const target = { environmentId: remote.environmentId, threadId: remote.threadId };
-  const open = resolveLinkedThreadOpen({
-    environmentId: remote.environmentId,
-    viaEnvironmentId: environmentId,
-    own: ownConnection(remote.environmentId),
-    linked: isLinked(remote.environmentId),
-  });
-  return open === "direct"
-    ? target
-    : { ...target, linked: { viaEnvironmentId: environmentId, label: remote.label } };
-}
-
-/** How an agent row's Stop reaches the agent, or null when it offers none. */
-export function resolveSubagentStopTarget(
-  subagent: Pick<
-    Subagent,
-    | "id"
-    | "threadId"
-    | "childThreadId"
-    | "status"
-    | "origin"
-    | "driver"
-    | "runId"
-    | "nativeTaskRef"
-    | "workflow"
-  >,
-) {
-  if (!isActiveSubagentStatus(subagent.status)) return null;
-  if (subagent.workflow !== undefined) {
-    return subagent.status === "running" &&
-      subagent.origin === "provider_native" &&
-      subagent.driver === "claudeAgent" &&
-      Boolean(subagent.nativeTaskRef?.nativeId)
-      ? {
-          kind: "workflow" as const,
-          input: { threadId: subagent.threadId, subagentId: subagent.id },
-        }
-      : null;
-  }
-  if (subagent.origin === "app_owned" && subagent.childThreadId !== null) {
-    return {
-      kind: "subagent" as const,
-      input: { threadId: subagent.threadId, subagentId: subagent.id },
-    };
-  }
-  if (
-    subagent.origin === "provider_native" &&
-    subagent.driver === "claudeAgent" &&
-    subagent.runId !== null &&
-    subagent.nativeTaskRef?.strength === "strong" &&
-    subagent.nativeTaskRef.nativeId !== null
-  ) {
-    return {
-      kind: "subagent" as const,
-      input: { threadId: subagent.threadId, subagentId: subagent.id },
-    };
-  }
-  return null;
 }

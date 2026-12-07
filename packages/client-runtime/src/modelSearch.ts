@@ -1,8 +1,5 @@
 import { normalizeSearchQuery, scoreQueryMatch } from "@drgloo/shared/searchRanking";
 
-// Model names and typed queries can mix precomposed and decomposed accents.
-const normalizeModelSearchText = (value: string) => normalizeSearchQuery(value).normalize("NFC");
-
 export type ModelPickerSearchableModel = {
   driverKind: string;
   providerDisplayName: string;
@@ -18,13 +15,13 @@ const MODEL_PICKER_EXACT_NAME_SCORE = -1000;
 
 function getModelPickerSearchFields(model: ModelPickerSearchableModel): string[] {
   return [
-    normalizeModelSearchText(model.name),
-    ...(model.shortName ? [normalizeModelSearchText(model.shortName)] : []),
-    ...(model.subProvider ? [normalizeModelSearchText(model.subProvider)] : []),
-    normalizeModelSearchText(model.driverKind),
-    normalizeModelSearchText(model.providerDisplayName),
+    normalizeSearchQuery(model.name),
+    ...(model.shortName ? [normalizeSearchQuery(model.shortName)] : []),
+    ...(model.subProvider ? [normalizeSearchQuery(model.subProvider)] : []),
+    normalizeSearchQuery(model.driverKind),
+    normalizeSearchQuery(model.providerDisplayName),
     buildModelPickerSearchText(model),
-    ...(model.slug ? [normalizeModelSearchText(model.slug)] : []),
+    ...(model.slug ? [normalizeSearchQuery(model.slug)] : []),
   ];
 }
 
@@ -46,11 +43,11 @@ function scoreModelPickerSearchToken(
 }
 
 function normalizeModelName(name: string): string {
-  return normalizeModelSearchText(name).replace(/\s+/gu, " ");
+  return normalizeSearchQuery(name).replace(/\s+/gu, " ");
 }
 
 function buildModelPickerSearchText(model: ModelPickerSearchableModel): string {
-  return normalizeModelSearchText(
+  return normalizeSearchQuery(
     [model.name, model.shortName, model.subProvider, model.driverKind, model.providerDisplayName]
       .filter((value): value is string => typeof value === "string" && value.length > 0)
       .join(" "),
@@ -61,7 +58,7 @@ export function scoreModelPickerSearch(
   model: ModelPickerSearchableModel,
   query: string,
 ): number | null {
-  const tokens = normalizeModelSearchText(query)
+  const tokens = normalizeSearchQuery(query)
     .split(/\s+/u)
     .filter((token) => token.length > 0);
 

@@ -7,11 +7,54 @@ import {
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  findProjectForChangeRequest,
   findProjectOnChangeRequestHost,
   projectChangeRequestUrl,
   resolveChangeRequestLinkTarget,
   resolvePullRequestPreviewTarget,
 } from "./changeRequestLinks.ts";
+
+describe("findProjectForChangeRequest", () => {
+  const project = (identity: Record<string, unknown>) =>
+    ({ id: "p1", repositoryIdentity: identity }) as never;
+
+  it("matches a nested GitLab group by the whole path below the host", () => {
+    const projects = [
+      project({
+        canonicalKey: "gitlab.com/tempotools/platform/tempo",
+        provider: SourceControlProviderKind.make("gitlab"),
+        displayName: "tempotools/platform/tempo",
+        owner: "tempotools",
+        name: "tempo",
+      }),
+    ];
+    expect(
+      findProjectForChangeRequest(projects, {
+        host: "gitlab.com",
+        repository: "tempotools/platform/tempo",
+        number: 42,
+      }),
+    ).toBe(projects[0]);
+  });
+
+  it("claims nothing for a lookalike host, which is what keeps a link a link", () => {
+    const projects = [
+      project({
+        canonicalKey: "github.com/drgloo/tempo",
+        provider: SourceControlProviderKind.make("github"),
+        owner: "drgloo",
+        name: "tempo",
+      }),
+    ];
+    expect(
+      findProjectForChangeRequest(projects, {
+        host: "github.com-evil.test",
+        repository: "drgloo/tempo",
+        number: 1,
+      }),
+    ).toBeUndefined();
+  });
+});
 
 describe("findProjectOnChangeRequestHost", () => {
   const project = (id: string, identity: Record<string, unknown>) =>
@@ -37,6 +80,16 @@ describe("findProjectOnChangeRequestHost", () => {
         number: 7,
       }),
     ).toBe(backend);
+  });
+
+  it("lends any project on the host to a repository nobody has checked out", () => {
+    expect(
+      findProjectOnChangeRequestHost([frontend], {
+        host: "github.com",
+        repository: "acme/backend",
+        number: 7,
+      }),
+    ).toBe(frontend);
   });
 });
 
@@ -73,6 +126,18 @@ describe("resolveChangeRequestLinkTarget", () => {
         lendHostProject: true,
       }),
     ).toEqual({ project: sibling, host: "github.com", repository: "acme/app", number: 7 });
+  });
+
+  it("only borrows a host project for views that can show any repository on the host", () => {
+    expect(
+      resolveChangeRequestLinkTarget({
+        url,
+        projects,
+        configLoaded: loaded,
+        environmentId: local,
+        lendHostProject: false,
+      }),
+    ).toBeNull();
   });
 
   it("finds the checked-out repository in any environment that reads change requests", () => {
@@ -157,5 +222,12 @@ describe("projectChangeRequestUrl", () => {
     expect(projectChangeRequestUrl(azure, "web", 42)).toBe(
       "https://dev.azure.com/org/project/_git/web/pullrequest/42",
     );
+  });
+
+  it("builds nothing without a project host that knows its URL shape", () => {
+    expect(projectChangeRequestUrl(null, "acme/repository", 1)).toBeNull();
+    expect(projectChangeRequestUrl(identity("unknown"), "acme/repository", 1)).toBeNull();
+    const { provider: _provider, ...withoutProvider } = identity("github");
+    expect(projectChangeRequestUrl(withoutProvider, "acme/repository", 1)).toBeNull();
   });
 });

@@ -12,17 +12,12 @@ import * as Queue from "effect/Queue";
 import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
 import { mFallback, msg } from "gt-i18n";
-import type { M } from "gt-i18n";
+import type { MFunctionType } from "gt-i18n/types";
 
 import {
   deriveRunlessWorkStartedAt,
   deriveThreadStructureRuntime,
 } from "./state/threadExecution.ts";
-import {
-  EMPTY_EARLIER_HISTORY_CONTINUATION_BUDGET,
-  nextEarlierHistoryContinuationBudget,
-  type EarlierHistoryContinuationBudget,
-} from "./state/threadHistoryMerge.ts";
 import {
   applyThreadHistoryPage,
   applyThreadStreamItem,
@@ -140,17 +135,17 @@ export interface LinkedThreadFailure {
 export function linkedThreadFailure(
   error: unknown,
   names: { readonly via: string; readonly label: string },
-  resolve: M = mFallback,
+  resolve: MFunctionType = mFallback,
 ): LinkedThreadFailure {
   const via = names.via;
   const serverMessage = hasStringField(error, "message") ? error.message : "";
   if (!hasStringField(error, "_tag") || error._tag !== "PeerLinkThreadReadError") {
     // An environment from before this read answers with an unknown method.
     return {
-      title: resolve(msg`Could not read this thread through ${{ via }}`),
+      title: resolve(msg("Could not read this thread through {via}", { via })),
       detail:
         serverMessage ||
-        resolve(msg`${{ via }} may need an update before it can read linked threads.`),
+        resolve(msg("{via} may need an update before it can read linked threads.", { via })),
       retryable: true,
     };
   }
@@ -160,49 +155,56 @@ export function linkedThreadFailure(
   switch (reason) {
     case "disabled":
       return {
-        title: resolve(msg`Linked environments is off on ${{ via }}`),
+        title: resolve(msg("Linked environments is off on {via}", { via })),
         detail: resolve(
-          msg`Turn it on in ${{ via }}'s Settings → Labs to read threads on the machines it links to.`,
+          msg(
+            "Turn it on in {via}'s Settings → Labs to read threads on the machines it links to.",
+            {
+              via,
+            },
+          ),
         ),
         retryable,
       };
     case "unknown_link":
       return {
-        title: resolve(msg`${{ via }} is no longer linked to ${{ label }}`),
+        title: resolve(msg("{via} is no longer linked to {label}", { via, label })),
         detail: resolve(
-          msg`Link it again in ${{ via }}'s Settings → Connections to read its threads from here.`,
+          msg("Link it again in {via}'s Settings → Connections to read its threads from here.", {
+            via,
+          }),
         ),
         retryable,
       };
     case "expired":
       return {
-        title: resolve(msg`The link from ${{ via }} to ${{ label }} expired`),
+        title: resolve(msg("The link from {via} to {label} expired", { via, label })),
         detail: resolve(
-          msg`Link it again in ${{ via }}'s Settings → Connections with a new pairing code.`,
+          msg("Link it again in {via}'s Settings → Connections with a new pairing code.", { via }),
         ),
         retryable,
       };
     case "rejected":
       return {
-        title: resolve(msg`${{ label }} refused the read`),
+        title: resolve(msg("{label} refused the read", { label })),
         detail: serverMessage,
         retryable,
       };
     case "thread_not_found":
       return {
-        title: resolve(msg`This thread is no longer on ${{ label }}`),
+        title: resolve(msg("This thread is no longer on {label}", { label })),
         detail: resolve(msg("It may have been deleted there.")),
         retryable,
       };
     case "incompatible":
       return {
-        title: resolve(msg`${{ label }} needs an update`),
+        title: resolve(msg("{label} needs an update", { label })),
         detail: serverMessage,
         retryable,
       };
     default:
       return {
-        title: resolve(msg`${{ label }} is not answering ${{ via }}`),
+        title: resolve(msg("{label} is not answering {via}", { label, via })),
         detail: serverMessage,
         retryable,
       };
@@ -232,8 +234,6 @@ interface LinkedHistoryWindow {
 interface LinkedHistoryRequest {
   readonly window: LinkedHistoryWindow;
   readonly cursor: string;
-  readonly kind: "earlier" | "restore";
-  readonly budget: EarlierHistoryContinuationBudget;
 }
 
 function includesHistoryAnchor(rows: ReadonlyArray<HistoryAnchor>, anchor: HistoryAnchor): boolean {
@@ -294,14 +294,9 @@ export const followLinkedThread = <E, R, E2, R2>(source: {
       let requested = false;
       let previous = source.previous ?? null;
       let snapshotWindow: LinkedHistoryWindow | null = null;
-      const requestPage = (
-        window: LinkedHistoryWindow,
-        cursor: string,
-        kind: LinkedHistoryRequest["kind"],
-        budget: EarlierHistoryContinuationBudget = EMPTY_EARLIER_HISTORY_CONTINUATION_BUDGET,
-      ) => {
+      const requestPage = (window: LinkedHistoryWindow, cursor: string) => {
         requested = true;
-        Queue.offerUnsafe(requests, { window, cursor, kind, budget });
+        Queue.offerUnsafe(requests, { window, cursor });
       };
       let view: LinkedThreadView = {
         thread: initialThreadStreamState,
@@ -311,7 +306,7 @@ export const followLinkedThread = <E, R, E2, R2>(source: {
         loadEarlier: () => {
           const cursor = view.thread.historyCursor;
           if (requested || snapshotWindow === null || cursor === null) return;
-          requestPage(snapshotWindow, cursor, "earlier");
+          requestPage(snapshotWindow, cursor);
         },
       };
       const show = (patch: Partial<LinkedThreadView>) => {
@@ -342,7 +337,6 @@ export const followLinkedThread = <E, R, E2, R2>(source: {
               {
                 items: kept.thread.projection.visibleTurnItems,
                 subagents: kept.thread.projection.subagents,
-                messages: kept.thread.projection.messages,
               },
               loaded.nextCursor,
             );
@@ -363,7 +357,7 @@ export const followLinkedThread = <E, R, E2, R2>(source: {
         snapshotWindow = window;
         requested = false;
         if (window && thread.historyCursor !== null && loadedHistory?.restoreThrough) {
-          requestPage(window, thread.historyCursor, "restore");
+          requestPage(window, thread.historyCursor);
         } else {
           Queue.offerUnsafe(requests, null);
         }
@@ -445,21 +439,7 @@ export const followLinkedThread = <E, R, E2, R2>(source: {
           ) {
             restoreThrough = null;
           }
-          if (restoreThrough !== null && nextCursor !== null) {
-            requestPage(window, nextCursor, "restore");
-          } else if (
-            update.request.kind === "earlier" &&
-            nextCursor !== null &&
-            nextCursor !== cursor
-          ) {
-            const nextBudget = nextEarlierHistoryContinuationBudget(
-              page.success,
-              update.request.budget,
-            );
-            if (nextBudget !== null) {
-              requestPage(window, nextCursor, "earlier", nextBudget);
-            }
-          }
+          if (restoreThrough !== null && nextCursor !== null) requestPage(window, nextCursor);
           return Result.succeed(
             show({
               thread,

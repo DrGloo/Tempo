@@ -1,8 +1,4 @@
-import {
-  type OrchestrationV2TurnItem,
-  type OrchestrationV2UserInputQuestion,
-  type UserInputAttachmentAnswerPayload,
-} from "@drgloo/contracts";
+import { type UserInputAttachmentAnswerPayload } from "@drgloo/contracts";
 import { composerContextProviderTextForDisplay } from "@drgloo/shared/composerContextReferences";
 
 function record(value: unknown): Record<string, unknown> | undefined {
@@ -11,32 +7,12 @@ function record(value: unknown): Record<string, unknown> | undefined {
     : undefined;
 }
 
-type AnsweredQuestion = Pick<OrchestrationV2UserInputQuestion, "id" | "options">;
-
-export function userInputRequestQuestions(
-  item: OrchestrationV2TurnItem | undefined,
-): ReadonlyArray<AnsweredQuestion> | undefined {
-  return item?.type === "user_input_request" ? item.questions : undefined;
-}
-
-export function getQuestionAnswerText(
-  value: unknown,
-  question?: Pick<AnsweredQuestion, "options">,
-): string {
-  if (typeof value === "string") {
-    // Options with an explicit value were submitted as that value, not their label.
-    const option = question?.options.find((candidate) => candidate.value === value);
-    // Answers holding context chips are stored in provider form.
-    return option ? option.label : composerContextProviderTextForDisplay(value);
-  }
-  if (Array.isArray(value)) {
-    return value
-      .map((entry) => getQuestionAnswerText(entry, question))
-      .filter(Boolean)
-      .join(", ");
-  }
+export function getQuestionAnswerText(value: unknown): string {
+  // Answers holding context chips are stored in provider form.
+  if (typeof value === "string") return composerContextProviderTextForDisplay(value);
+  if (Array.isArray(value)) return value.map(getQuestionAnswerText).filter(Boolean).join(", ");
   const nested = record(value);
-  return nested ? getQuestionAnswerText(nested.answers, question) : "";
+  return nested ? getQuestionAnswerText(nested.answers) : "";
 }
 
 export function getQuestionTextPreview(answer: UserInputAttachmentAnswerPayload): string {
@@ -46,18 +22,8 @@ export function getQuestionTextPreview(answer: UserInputAttachmentAnswerPayload)
     .join(" · ");
 }
 
-export function getQuestionAnswerPreview(
-  answer: UserInputAttachmentAnswerPayload,
-  questions?: ReadonlyArray<AnsweredQuestion>,
-): string {
-  const answers = Object.entries(answer.answers)
-    .map(([questionId, value]) =>
-      getQuestionAnswerText(
-        value,
-        questions?.find((question) => question.id === questionId),
-      ),
-    )
-    .filter(Boolean);
+export function getQuestionAnswerPreview(answer: UserInputAttachmentAnswerPayload): string {
+  const answers = Object.values(answer.answers).map(getQuestionAnswerText).filter(Boolean);
   const attachments = Object.values(answer.attachmentsByQuestionId)
     .flat()
     .map((attachment) => attachment.name);
@@ -74,7 +40,7 @@ export function getQuestionAnswerPreview(
 
 export function hasQuestionAnswer(answer: UserInputAttachmentAnswerPayload): boolean {
   return (
-    Object.values(answer.answers).some((value) => getQuestionAnswerText(value)) ||
+    Object.values(answer.answers).some(getQuestionAnswerText) ||
     Object.values(answer.attachmentsByQuestionId).some((attachments) => attachments.length > 0)
   );
 }

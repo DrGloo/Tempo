@@ -52,14 +52,11 @@ export function getProviderSkillsForSlashMenu(
     : [];
 }
 
-/** Claude Code lists each user-invocable skill as a native command too; those stay hidden even when skills are. */
 export function getProviderSlashCommandsForSlashMenu(
   slashCommands: ReadonlyArray<ServerProviderSlashCommand>,
-  skills: ReadonlyArray<ServerProviderSkill>,
+  visibleSkills: ReadonlyArray<ServerProviderSkill>,
 ): ServerProviderSlashCommand[] {
-  const skillNames = new Set(
-    skills.filter(isProviderSkillUserInvocable).map((skill) => skill.name.trim().toLowerCase()),
-  );
+  const skillNames = new Set(visibleSkills.map((skill) => skill.name.trim().toLowerCase()));
   return slashCommands.filter((command) => !skillNames.has(command.name.trim().toLowerCase()));
 }
 
@@ -101,7 +98,7 @@ function resolveProviderWorkspaceSnapshot(
   return provider.workspaceSnapshots?.find((snapshot) => snapshot.cwd === cwd);
 }
 
-function hasCompleteProviderWorkspaceSnapshot(
+export function hasCompleteProviderWorkspaceSnapshot(
   provider: ServerProvider | null | undefined,
   cwd: string | null | undefined,
 ): boolean {
@@ -120,13 +117,6 @@ function hasCurrentProviderWorkspaceSnapshot(
     !isProviderWorkspaceSnapshotPending(snapshot) &&
     isProviderWorkspaceSnapshotCurrent(snapshot, nowMs),
   );
-}
-
-// The agent reloads skills on these, but the composer's per-cwd skill list is cached separately.
-const SKILL_RELOAD_COMMANDS = new Set(["/reload-skills", "/reload-plugins"]);
-
-export function isSkillReloadCommand(prompt: string): boolean {
-  return SKILL_RELOAD_COMMANDS.has(prompt.trim().toLowerCase());
 }
 
 export function resolveProviderSkillsForCwd(

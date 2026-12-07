@@ -5,12 +5,11 @@ import {
   sessionGrantsScope,
   type SessionGrantInput,
 } from "@drgloo/contracts";
-import { request } from "../rpc/client.ts";
 import { scoreQueryMatch } from "@drgloo/shared/searchRanking";
 import { Atom } from "effect/reactivity";
 
 import { mFallback, msg } from "gt-i18n";
-import type { M } from "gt-i18n";
+import type { MFunctionType } from "gt-i18n/types";
 
 import {
   connectionErrorText,
@@ -20,18 +19,13 @@ import {
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import {
   canNavigateUp,
-  collapsePosixRoot,
   getBrowseDirectoryPath,
   getBrowseLeafPathSegment,
   getBrowseParentPath,
   hasTrailingPathSeparator,
   isFilesystemBrowseQuery,
 } from "./projects.ts";
-import {
-  createEnvironmentQueryAtomFamily,
-  createEnvironmentRpcCommand,
-  createEnvironmentRpcQueryAtomFamily,
-} from "./runtime.ts";
+import { createEnvironmentRpcCommand, createEnvironmentRpcQueryAtomFamily } from "./runtime.ts";
 
 const BROWSE_IDLE_TTL_MS = 5_000;
 
@@ -45,7 +39,7 @@ export function resolveFilesystemReadAccess(
     readonly session: SessionGrantInput | null;
     readonly sessionError: string | null;
   },
-  resolve: M = mFallback,
+  resolve: MFunctionType = mFallback,
 ) {
   if (input.sessionError !== null) {
     return { canReadFiles: false, isPending: false, error: input.sessionError };
@@ -77,7 +71,7 @@ export function resolveFilesystemReadAccess(
 export function getFilesystemBrowsePath(query: string, platform = "", enabled = true) {
   const isBrowsing = enabled && isFilesystemBrowseQuery(query, platform);
   // A bare drive has no separator, so it would otherwise filter its own listing by "D:".
-  const browseQuery = /^[a-zA-Z]:$/.test(query) ? `${query}\\` : collapsePosixRoot(query, platform);
+  const browseQuery = /^[a-zA-Z]:$/.test(query) ? `${query}\\` : query;
   const directoryPath = isBrowsing ? getBrowseDirectoryPath(browseQuery) : "";
   const filterQuery =
     isBrowsing && !hasTrailingPathSeparator(browseQuery)
@@ -168,28 +162,9 @@ export function getFilesystemBrowseTabCompletion(
   const [first, ...rest] = prefixEntries;
   if (first === undefined) return null;
   if (rest.length === 0) return { name: first.name, isComplete: true };
-  const rawName = sharedNamePrefix(prefixEntries, lowerQuery, (entryName) => entryName);
-  if (rawName !== null) return { name: rawName, isComplete: false };
-  // A shared accented prefix spelled decomposed (macOS) and composed has no raw match;
-  // compare composed forms, which must still extend the composed query.
-  const composedName = sharedNamePrefix(prefixEntries, lowerNormalizedQuery, (entryName) =>
-    entryName.normalize("NFC"),
-  );
-  return composedName?.toLowerCase().startsWith(lowerNormalizedQuery)
-    ? { name: composedName, isComplete: false }
-    : null;
-}
-
-function sharedNamePrefix(
-  entries: ReadonlyArray<FilesystemBrowseEntry>,
-  lowerQuery: string,
-  spell: (name: string) => string,
-): string | null {
-  const [first, ...rest] = entries;
-  if (first === undefined) return null;
-  let prefix = Array.from(spell(first.name));
+  let prefix = Array.from(first.name);
   for (const entry of rest) {
-    const characters = Array.from(spell(entry.name));
+    const characters = Array.from(entry.name);
     let length = 0;
     while (
       length < prefix.length &&
@@ -197,13 +172,12 @@ function sharedNamePrefix(
     )
       length += 1;
     prefix = prefix.slice(0, length);
-    if (prefix.length === 0) return null;
   }
   const name = prefix.join("");
   const lowerName = name.toLowerCase();
   return lowerName.length > lowerQuery.length &&
-    entries.every((entry) => spell(entry.name).toLowerCase().startsWith(lowerName))
-    ? name
+    prefixEntries.every((entry) => entry.name.toLowerCase().startsWith(lowerName))
+    ? { name, isComplete: false }
     : null;
 }
 
@@ -239,11 +213,6 @@ export function createFilesystemEnvironmentAtoms<R, E>(
     getMetadata: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:filesystem:get-metadata",
       tag: WS_METHODS.filesystemGetMetadata,
-    }),
-    workspaceRecovery: createEnvironmentQueryAtomFamily(runtime, {
-      label: "environment-data:filesystem:workspace-recovery",
-      execute: ({ path }: { readonly path: string; readonly failureKey: string }) =>
-        request(WS_METHODS.filesystemGetMetadata, { paths: [path] }),
     }),
     browse: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:filesystem:browse",

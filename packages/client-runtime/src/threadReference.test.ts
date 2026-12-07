@@ -25,6 +25,17 @@ const crossRepositoryPullRequest: ThreadPullRequestLink = {
 };
 
 describe("resolveThreadReferenceCopyTarget", () => {
+  it("does not copy another reference while the open panel URL is unavailable", () => {
+    expect(
+      resolveThreadReferenceCopyTarget({
+        ...thread,
+        openPanelPullRequestUrl: null,
+        pullRequests: [crossRepositoryPullRequest],
+        linkedPullRequestUrl: "https://github.com/tempo/pr/12",
+      }),
+    ).toBeNull();
+  });
+
   it("prefers the open panel pull request over the thread pull request", () => {
     expect(
       resolveThreadReferenceCopyTarget({
@@ -38,6 +49,32 @@ describe("resolveThreadReferenceCopyTarget", () => {
       value: "https://github.com/tempo/pr/14",
       successTitle: "PR link copied",
     });
+  });
+
+  it.each([null, "https://github.com/tempo/pr/12"])(
+    "copies a native cross-repository link before the fallback URL %s",
+    (linkedPullRequestUrl) => {
+      expect(
+        resolveThreadReferenceCopyTarget({
+          ...thread,
+          pullRequests: [crossRepositoryPullRequest],
+          linkedPullRequestUrl,
+        }),
+      ).toMatchObject({
+        kind: "pull-request",
+        value: crossRepositoryPullRequest.url,
+      });
+    },
+  );
+
+  it("uses the fallback URL when native links are dismissed", () => {
+    expect(
+      resolveThreadReferenceCopyTarget({
+        ...thread,
+        pullRequests: [{ ...crossRepositoryPullRequest, source: "stack-dismissed" }],
+        linkedPullRequestUrl: "https://github.com/tempo/pr/12",
+      }),
+    ).toMatchObject({ kind: "pull-request", value: "https://github.com/tempo/pr/12" });
   });
 
   it("copies a thread chip that pastes back as the same thread on its machine", () => {
@@ -67,5 +104,12 @@ describe("resolveThreadReferenceCopyTarget", () => {
       text: `[Fix the login flow](tempo-context://v1/thread/${pasted!.records[0]!.contextId})`,
       records: pasted!.records,
     });
+  });
+
+  it("links through the build's hosted app", () => {
+    expect(
+      resolveThreadReferenceCopyTarget({ ...thread, hostedAppUrl: "https://preview.tempo.codes" })
+        ?.value,
+    ).toBe("https://preview.tempo.codes/threads/env-1/thread-1");
   });
 });

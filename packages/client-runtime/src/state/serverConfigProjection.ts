@@ -1,15 +1,12 @@
+function assertNever(value: never): never {
+  throw new Error(`Unexpected value: ${String(value)}`);
+}
+
 import {
-  applyServerProviderCheckStamps,
   applyServerProviderDeltas,
-  applyServerSettingsWirePatch,
-  applyUsageLimitSourceCheckStamps,
-  expandCompactServerConfig,
-  expandProviderModelCapabilities,
-  worstHostPressureLevel,
   type ServerConfig,
   type ServerConfigStreamEvent,
 } from "@drgloo/contracts";
-import { mergeWithDefaultKeybindings } from "@drgloo/shared/keybindings";
 import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
 
@@ -20,23 +17,14 @@ export interface ServerConfigProjection {
 }
 
 /**
- * Published themes, usage-limit sources and host pressure are current machine
- * state, so a cache could restore a set the machine no longer reports.
+ * Published themes and usage-limit sources are current machine state, so a
+ * cache could restore a set the machine no longer reports.
  */
 export function withoutEnvironmentThemes(config: ServerConfig): ServerConfig {
-  if (
-    config.environmentThemes === undefined &&
-    config.usageLimitSources === undefined &&
-    config.hostPressure === undefined
-  ) {
+  if (config.environmentThemes === undefined && config.usageLimitSources === undefined) {
     return config;
   }
-  const {
-    environmentThemes: _themes,
-    usageLimitSources: _sources,
-    hostPressure: _pressure,
-    ...rest
-  } = config;
+  const { environmentThemes: _themes, usageLimitSources: _sources, ...rest } = config;
   return rest;
 }
 
@@ -109,72 +97,10 @@ function withHeldProviderCatalogs(
   });
 }
 
-/** Expands compact snapshots, keybinding overrides, capability profiles, and settings patches. */
-export function expandServerConfigStreamEvent(
-  event: ServerConfigStreamEvent,
-  currentConfig?: Pick<ServerConfig, "settings">,
-): ServerConfigStreamEvent {
-  switch (event.type) {
-    case "compactSnapshot": {
-      const expanded = expandCompactServerConfig(event.config);
-      return {
-        version: 1,
-        type: "snapshot",
-        config:
-          event.config.keybindingsOverridesOnly === true
-            ? { ...expanded, keybindings: mergeWithDefaultKeybindings(expanded.keybindings) }
-            : expanded,
-      };
-    }
-    case "keybindingsUpdated":
-      return event.payload.overridesOnly === true
-        ? {
-            version: 1,
-            type: "keybindingsUpdated",
-            payload: {
-              keybindings: mergeWithDefaultKeybindings(event.payload.keybindings),
-              issues: event.payload.issues,
-            },
-          }
-        : event;
-    case "providerStatuses": {
-      const { providers, modelCapabilityProfiles: profiles } = event.payload;
-      return profiles === undefined
-        ? event
-        : {
-            ...event,
-            payload: { providers: expandProviderModelCapabilities(providers, profiles) },
-          };
-    }
-    case "providerStatusDeltas": {
-      const { providers, modelCapabilityProfiles: profiles } = event.payload;
-      return profiles === undefined
-        ? event
-        : {
-            ...event,
-            payload: { providers: expandProviderModelCapabilities(providers, profiles) },
-          };
-    }
-    case "settingsPatched":
-      return currentConfig === undefined
-        ? event
-        : {
-            version: 1,
-            type: "settingsUpdated",
-            payload: {
-              settings: applyServerSettingsWirePatch(currentConfig.settings, event.payload),
-            },
-          };
-    default:
-      return event;
-  }
-}
-
 export function applyServerConfigProjection(
   current: Option.Option<ServerConfigProjection>,
-  rawEvent: ServerConfigStreamEvent,
+  event: ServerConfigStreamEvent,
 ): Option.Option<ServerConfigProjection> {
-  const event = expandServerConfigStreamEvent(rawEvent, Option.getOrUndefined(current)?.config);
   switch (event.type) {
     case "snapshot": {
       // Wire snapshots never contain published themes. Keep the previous set
@@ -185,12 +111,6 @@ export function applyServerConfigProjection(
       const carriedSources = Option.isSome(current)
         ? current.value.config.usageLimitSources
         : undefined;
-      // A server without the event would never clear carried pressure.
-      const heldPressure = Option.isSome(current) ? current.value.config.hostPressure : undefined;
-      const carriedPressure =
-        heldPressure !== undefined && event.config.environment.capabilities.hostPressure === true
-          ? heldPressure
-          : undefined;
       const config: ServerConfig = {
         ...event.config,
         providers: withHeldProviderCatalogs(
@@ -199,7 +119,6 @@ export function applyServerConfigProjection(
         ),
         ...(carriedThemes === undefined ? {} : { environmentThemes: carriedThemes }),
         ...(carriedSources === undefined ? {} : { usageLimitSources: carriedSources }),
-        ...(carriedPressure === undefined ? {} : { hostPressure: carriedPressure }),
       };
       return Option.some({
         // Every reconnect re-sends the whole config, usually unchanged apart from timestamps.
@@ -212,7 +131,7 @@ export function applyServerConfigProjection(
       return Option.map(current, (projection) => ({
         config: {
           ...projection.config,
-          keybindings: reuseUnchanged(projection.config.keybindings, event.payload.keybindings),
+          keybindings: event.payload.keybindings,
           issues: event.payload.issues,
         },
         latestEvent: event,
@@ -257,24 +176,6 @@ export function applyServerConfigProjection(
         latestEvent: event,
         source: "live",
       }));
-    case "hostPressureUpdated":
-      return Option.flatMap(current, (projection) => {
-        // The same projection, so screens do not re-render, but still Some so the
-        // session records this `none` and replays it to subscribers holding a warning.
-        const calm = worstHostPressureLevel(event.payload) === "none";
-        if (calm && projection.config.hostPressure === undefined) return current;
-        const { hostPressure: _previous, ...config } = projection.config;
-        return Option.some({
-          config: calm
-            ? config
-            : {
-                ...config,
-                hostPressure: reuseUnchanged(projection.config.hostPressure, event.payload),
-              },
-          latestEvent: event,
-          source: "live",
-        });
-      });
     case "usageLimitSourcesUpdated":
       return Option.map(current, (projection) => ({
         config: {
@@ -284,90 +185,8 @@ export function applyServerConfigProjection(
         latestEvent: event,
         source: "live",
       }));
-    // Callers expand compact wire events first.
-    case "compactSnapshot":
-    case "settingsPatched":
-      return current;
-    case "discoveryUpdated":
-      return Option.map(current, (projection) => {
-        const { payload } = event;
-        let next = projection.config;
-        if (payload.availableEditors !== undefined) {
-          const {
-            availableEditors: _editors,
-            shellRevealInFileManager: _reveal,
-            shellRevealInFileManagerKind: _revealKind,
-            ...rest
-          } = next;
-          next = {
-            ...rest,
-            availableEditors: reuseUnchanged(
-              projection.config.availableEditors,
-              payload.availableEditors,
-            ),
-            ...(payload.shellRevealInFileManager === undefined
-              ? {}
-              : { shellRevealInFileManager: payload.shellRevealInFileManager }),
-            ...(payload.shellRevealInFileManagerKind === undefined
-              ? {}
-              : { shellRevealInFileManagerKind: payload.shellRevealInFileManagerKind }),
-          };
-        }
-        if (payload.remoteOpenTargets !== undefined) {
-          next = {
-            ...next,
-            remoteOpenTargets: reuseUnchanged(
-              projection.config.remoteOpenTargets,
-              payload.remoteOpenTargets,
-            ),
-          };
-        }
-        if (payload.directEndpoints !== undefined) {
-          next = {
-            ...next,
-            directEndpoints: reuseUnchanged(
-              projection.config.directEndpoints,
-              payload.directEndpoints,
-            ),
-          };
-        }
-        return {
-          config: reuseUnchanged(projection.config, next),
-          latestEvent: event,
-          source: "live",
-        };
-      });
-    case "checkStampsUpdated":
-      return Option.map(current, (projection) => {
-        const { payload } = event;
-        let next = projection.config;
-        if (payload.providers !== undefined && payload.providers.length > 0) {
-          const providers = applyServerProviderCheckStamps(next.providers, payload.providers);
-          if (providers !== next.providers) {
-            next = { ...next, providers };
-          }
-        }
-        if (
-          payload.usageLimitSources !== undefined &&
-          payload.usageLimitSources.length > 0 &&
-          next.usageLimitSources !== undefined
-        ) {
-          const usageLimitSources = applyUsageLimitSourceCheckStamps(
-            next.usageLimitSources,
-            payload.usageLimitSources,
-          );
-          if (usageLimitSources !== next.usageLimitSources) {
-            next = { ...next, usageLimitSources };
-          }
-        }
-        return {
-          config: next,
-          latestEvent: event,
-          source: "live",
-        };
-      });
 
     default:
-      return current;
+      return assertNever(event.type as never);
   }
 }

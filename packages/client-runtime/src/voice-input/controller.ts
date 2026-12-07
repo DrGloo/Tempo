@@ -8,7 +8,7 @@ import {
   type VoiceTranscriber,
 } from "./transcription.ts";
 import { mFallback, msg } from "gt-i18n";
-import type { M } from "gt-i18n";
+import type { MFunctionType } from "gt-i18n/types";
 
 const isVoiceTranscriptionError = Schema.is(VoiceTranscriptionError);
 
@@ -120,7 +120,7 @@ export type VoiceInputControllerDependencies = {
   ) => void;
   readonly onStateChange: (state: VoiceInputState) => void;
   /** Resolves error copy in the UI language; English when omitted. */
-  readonly resolve?: M;
+  readonly resolve?: MFunctionType;
 };
 
 type TranscriptCommitResult =
@@ -132,7 +132,7 @@ type TranscriptCommitResult =
   | { readonly kind: "stale" }
   | { readonly kind: "empty" };
 
-const WORD_SPACELESS_LANGUAGES = new Set(["ja", "zh", "cmn", "yue", "th", "lo", "km", "my"]);
+const WORD_SPACELESS_LANGUAGES = new Set(["ja", "zh", "yue", "th", "lo", "km", "my"]);
 
 const isHighSurrogate = (code: number) => code >= 0xd800 && code <= 0xdbff;
 const isLowSurrogate = (code: number) => code >= 0xdc00 && code <= 0xdfff;
@@ -189,20 +189,16 @@ export function resolveTranscriptCommit(
   let insertion = replacement;
   if (isEmptySelection && !WORD_SPACELESS_LANGUAGES.has(language)) {
     const auto = language === "auto";
-    let leftBase = start;
-    while (leftBase > 0 && /\p{M}/u.test(text[leftBase - 1]!)) leftBase -= 1;
-    const left = text.slice(Math.max(0, leftBase - 2), start);
+    const left = text.slice(Math.max(0, start - 2), start);
     const right = text.slice(start, start + 2);
-    const leftEdge = auto
-      ? /(?:[\p{Script=Latin}0-9]\p{M}*|[.!?,:;)\]}'"])$/u
-      : /(?:\p{L}|\p{M}|\p{N}|[.!?,:;)\]}'"])$/u;
-    const rightEdge = auto ? /^[\p{Script=Latin}0-9([{'"]/u : /^[\p{L}\p{M}\p{N}([{'"]/u;
+    const leftEdge = auto ? /[A-Za-z0-9.!?,:;)\]}'"]$/ : /(?:\p{L}|\p{M}|\p{N}|[.!?,:;)\]}'"])$/u;
+    const rightEdge = auto ? /^[A-Za-z0-9([{'"]/ : /^[\p{L}\p{M}\p{N}([{'"]/u;
     const leftNeedsBoundary =
       (!auto || /^[\p{Script=Latin}\p{N}]/u.test(replacement)) &&
       leftEdge.test(left) &&
       (!right || /^\s/.test(right));
     const rightNeedsBoundary =
-      (!auto || /[\p{Script=Latin}\p{N}]\p{M}*$/u.test(replacement)) &&
+      (!auto || /(?:\p{Script=Latin}|\p{N})$/u.test(replacement)) &&
       rightEdge.test(right) &&
       (!left || /\s$/.test(left));
     insertion = `${leftNeedsBoundary ? " " : ""}${replacement}${rightNeedsBoundary ? " " : ""}`;
@@ -262,7 +258,7 @@ function errorCode(error: unknown): string | null {
   return typeof error.code === "string" ? error.code : null;
 }
 
-function preparationFailure(error: unknown, resolve: M): VoiceInputFailure {
+function preparationFailure(error: unknown, resolve: MFunctionType): VoiceInputFailure {
   if (error instanceof Error && error.message === "voice-operation-busy") {
     return {
       message: resolve(msg("Voice transcription is still finishing. Try again shortly.")),
@@ -280,23 +276,19 @@ function preparationFailure(error: unknown, resolve: M): VoiceInputFailure {
     : { message: resolve(msg("Could not prepare voice transcription.")), code: "start-failed" };
 }
 
-function transcriptionFailure(error: unknown, resolve: M): VoiceInputFailure {
+function transcriptionFailure(error: unknown, resolve: MFunctionType): VoiceInputFailure {
   if (error instanceof Error && error.message === "voice-operation-busy") {
     return {
       message: resolve(msg("Voice transcription is still finishing. Try again shortly.")),
       code: "still-transcribing",
     };
   }
-  if (isVoiceTranscriptionError(error)) {
-    const message = errorDisplayMessage(error, resolve) ?? error.message;
-    return error.code === "transcription-failed"
-      ? { message, code: "transcription-failed" }
-      : { message };
-  }
-  return {
-    message: resolve(msg("Could not transcribe this recording.")),
-    code: "transcription-failed",
-  };
+  return isVoiceTranscriptionError(error)
+    ? { message: errorDisplayMessage(error, resolve) ?? error.message }
+    : {
+        message: resolve(msg("Could not transcribe this recording.")),
+        code: "transcription-failed",
+      };
 }
 
 const IDLE_STATE: VoiceInputState = { phase: "idle", error: null, errorAction: null };
@@ -326,7 +318,7 @@ export class VoiceInputController {
     this.dependencies = dependencies;
   }
 
-  private get resolve(): M {
+  private get resolve(): MFunctionType {
     return this.dependencies.resolve ?? mFallback;
   }
 

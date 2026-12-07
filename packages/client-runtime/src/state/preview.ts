@@ -1,6 +1,4 @@
-import { HtmlPreviewColor, WS_METHODS, type ScopedThreadRef } from "@drgloo/contracts";
-import type { HtmlRenderTheme } from "@drgloo/shared/htmlRender";
-import * as Schema from "effect/Schema";
+import { WS_METHODS } from "@drgloo/contracts";
 import * as Stream from "effect/Stream";
 import { Atom } from "effect/reactivity";
 
@@ -12,47 +10,21 @@ import {
   createEnvironmentRpcSubscriptionAtomFamily,
 } from "./runtime.ts";
 
-const idleHtmlPreviewTheme = Atom.make(null);
-const isHtmlPreviewColor = Schema.is(HtmlPreviewColor);
-
 export function createPreviewEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
 ) {
   const lifecycleScheduler = createAtomCommandScheduler();
   const statusScheduler = createAtomCommandScheduler();
-  const htmlPreviewTheme = createEnvironmentRpcSubscriptionAtomFamily(runtime, {
-    label: "environment-data:preview:html-theme",
-    tag: WS_METHODS.subscribeHtmlPreviewTheme,
-    idleTtlMs: 0,
-  });
   const lifecycleConcurrency = {
     mode: "serial" as const,
     key: ({ environmentId, input }: { environmentId: string; input: { threadId: string } }) =>
       JSON.stringify([environmentId, input.threadId]),
   };
   return {
-    htmlPreviewTheme: (ref: ScopedThreadRef | null, theme: HtmlRenderTheme) =>
-      ref === null
-        ? idleHtmlPreviewTheme
-        : htmlPreviewTheme({
-            environmentId: ref.environmentId,
-            input: {
-              threadId: ref.threadId,
-              theme: {
-                appearance: theme.appearance,
-                colors: Object.fromEntries(
-                  Object.entries(theme.variables).filter(([, value]) => isHtmlPreviewColor(value)),
-                ),
-              },
-            },
-          }),
     list: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:preview:list",
       tag: WS_METHODS.previewList,
-      // Web's `previewSessionSyncAtom` and mobile/Nitro's `threadPreviewTabsAtom` keep this mounted
-      // while live preview events keep state current.
-      idleTtlMs: 0,
-      staleTimeMs: 5 * 60_000,
+      staleTimeMs: 5_000,
     }),
     events: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:preview:events",

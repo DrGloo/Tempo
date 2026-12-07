@@ -23,5 +23,6 @@ function resolveMarked(resolve: MessageResolver, message: unknown, values?: unkn
 
 /** Wrap a caller-supplied resolver so shared `@2 msg()` copy never crashes the UI. */
 export function bridgeResolver(resolve: MessageResolver = mFallback): MessageResolver {
-  return ((message, values) => resolveMarked(resolve, message, values)) as MessageResolver;
+  return ((message: unknown, values?: unknown) =>
+    resolveMarked(resolve, message, values)) as MessageResolver;
 }

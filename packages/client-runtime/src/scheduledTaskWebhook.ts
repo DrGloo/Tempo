@@ -7,7 +7,7 @@ import {
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { mFallback, msg } from "gt-i18n";
-import type { M } from "gt-i18n";
+import type { MFunctionType } from "gt-i18n/types";
 
 export const DEFAULT_WEBHOOK_PROMPT = "Handle this webhook:\n{{body}}";
 
@@ -78,10 +78,10 @@ const decodeFilter = Schema.decodeUnknownOption(ScheduledTaskWebhookFilter);
  */
 export function parseWebhookFilterDrafts(
   drafts: ReadonlyArray<WebhookFilterDraft>,
-  resolve: M = mFallback,
+  resolve: MFunctionType = mFallback,
 ): { readonly filters: ReadonlyArray<ScheduledTaskWebhookFilter> } | { readonly error: string } {
   if (drafts.length > MAX_WEBHOOK_FILTERS) {
-    return { error: resolve(msg`Use at most ${{ max: MAX_WEBHOOK_FILTERS }} filters.`) };
+    return { error: resolve(msg("Use at most {max} filters.", { max: MAX_WEBHOOK_FILTERS })) };
   }
   const filters: ScheduledTaskWebhookFilter[] = [];
   for (const [index, draft] of drafts.entries()) {
@@ -105,14 +105,21 @@ export function parseWebhookFilterDrafts(
         error:
           draft.op === "exists"
             ? resolve(
-                msg`Filter ${{ number: index + 1 }} needs a path under body, headers or query.`,
+                msg("Filter {number} needs a path under body, headers or query.", {
+                  number: index + 1,
+                }),
               )
             : draft.op === "in"
               ? resolve(
-                  msg`Filter ${{ number: index + 1 }} needs a path under body, headers or query, and at least one value.`,
+                  msg(
+                    "Filter {number} needs a path under body, headers or query, and at least one value.",
+                    { number: index + 1 },
+                  ),
                 )
               : resolve(
-                  msg`Filter ${{ number: index + 1 }} needs a path under body, headers or query, and a value.`,
+                  msg("Filter {number} needs a path under body, headers or query, and a value.", {
+                    number: index + 1,
+                  }),
                 ),
       };
     }

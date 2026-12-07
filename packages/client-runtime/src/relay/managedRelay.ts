@@ -30,8 +30,6 @@ import {
   RelayProtectedError,
   type RelayProtectedError as RelayProtectedErrorType,
   RelayUnregisterDeviceEndpoint,
-  type RelayHostRequest,
-  type RelayHostRequestId,
 } from "@drgloo/contracts/relay";
 import { encodeOAuthScope, oauthScopeSetEquals } from "@drgloo/shared/oauthScope";
 import { decodeRelayJwt } from "@drgloo/shared/relayJwt";
@@ -110,9 +108,6 @@ export const ManagedRelayRequestAction = Schema.Literals([
   "read linked Tempo Chat account",
   "start Tempo Chat linking",
   "unlink Tempo Chat account",
-  "list relay host requests",
-  "approve relay host request",
-  "reject relay host request",
 ]);
 export type ManagedRelayRequestAction = typeof ManagedRelayRequestAction.Type;
 
@@ -132,9 +127,6 @@ export const ManagedRelayRequestActivity = Schema.Literals([
   "Relay Tempo Chat link lookup",
   "Relay Tempo Chat link request",
   "Relay Tempo Chat unlinking",
-  "Relay host request listing",
-  "Relay host request approval",
-  "Relay host request rejection",
 ]);
 export type ManagedRelayRequestActivity = typeof ManagedRelayRequestActivity.Type;
 
@@ -154,9 +146,6 @@ const REQUEST_TIMED_OUT_TEXT: Record<ManagedRelayRequestActivity, string> = {
   "Relay Tempo Chat link lookup": msg("Relay Tempo Chat link lookup timed out."),
   "Relay Tempo Chat link request": msg("Relay Tempo Chat link request timed out."),
   "Relay Tempo Chat unlinking": msg("Relay Tempo Chat unlinking timed out."),
-  "Relay host request listing": msg("Loading machine requests timed out."),
-  "Relay host request approval": msg("Adding the machine timed out."),
-  "Relay host request rejection": msg("Rejecting the machine timed out."),
 };
 
 export class ManagedRelayRequestTimeoutError extends Schema.TaggedError<ManagedRelayRequestTimeoutError>()(
@@ -254,18 +243,6 @@ const REQUEST_FAILED_TEXT: Record<
   "unlink Tempo Chat account": {
     failed: msg("Could not unlink Tempo Chat account."),
     failedWithDetail: msg("Could not unlink Tempo Chat account:"),
-  },
-  "list relay host requests": {
-    failed: msg("Could not load machine requests."),
-    failedWithDetail: msg("Could not load machine requests:"),
-  },
-  "approve relay host request": {
-    failed: msg("Could not add the machine."),
-    failedWithDetail: msg("Could not add the machine:"),
-  },
-  "reject relay host request": {
-    failed: msg("Could not reject the machine."),
-    failedWithDetail: msg("Could not reject the machine:"),
   },
 };
 
@@ -423,20 +400,6 @@ export class ManagedRelayClient extends Context.Service<
     readonly getTempoChatLink: (input: {
       readonly clerkToken: string;
     }) => Effect.Effect<RelayTempoChatLinkResponse, ManagedRelayClientError>;
-    /** Pending and approved requests addressed to the signed-in account. */
-    readonly listHostRequests: (input: {
-      readonly clerkToken: string;
-    }) => Effect.Effect<ReadonlyArray<RelayHostRequest>, ManagedRelayClientError>;
-    /** Approves only while pending and only for the key the approver was shown. */
-    readonly approveHostRequest: (input: {
-      readonly clerkToken: string;
-      readonly requestId: RelayHostRequestId;
-      readonly hostKeyThumbprint: string;
-    }) => Effect.Effect<RelayHostRequest, ManagedRelayClientError>;
-    readonly rejectHostRequest: (input: {
-      readonly clerkToken: string;
-      readonly requestId: RelayHostRequestId;
-    }) => Effect.Effect<RelayHostRequest, ManagedRelayClientError>;
     readonly createTempoChatLinkRequest: (input: {
       readonly clerkToken: string;
     }) => Effect.Effect<RelayTempoChatLinkRequestResponse, ManagedRelayClientError>;
@@ -596,9 +559,6 @@ function disabledManagedRelayClient(relayUrl: string): ManagedRelayClient["Servi
     linkEnvironment: unavailable("clientRuntime.managedRelay.linkEnvironment"),
     unlinkEnvironment: unavailable("clientRuntime.managedRelay.unlinkEnvironment"),
     getTempoChatLink: unavailable("clientRuntime.managedRelay.getTempoChatLink"),
-    listHostRequests: unavailable("clientRuntime.managedRelay.listHostRequests"),
-    approveHostRequest: unavailable("clientRuntime.managedRelay.approveHostRequest"),
-    rejectHostRequest: unavailable("clientRuntime.managedRelay.rejectHostRequest"),
     createTempoChatLinkRequest: unavailable(
       "clientRuntime.managedRelay.createTempoChatLinkRequest",
     ),
@@ -966,50 +926,6 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
           );
       },
       Effect.withSpan("clientRuntime.managedRelay.unlinkEnvironment"),
-      withRelayClientTracing,
-    ),
-    listHostRequests: Effect.fnUntraced(
-      function* (input) {
-        return yield* client.client
-          .listHostRequests({ headers: bearerHeaders(input.clerkToken) })
-          .pipe(
-            Effect.map((response) => response.requests),
-            Effect.mapError(relayRequestError("list relay host requests")),
-            timeoutRelayRequest("Relay host request listing"),
-          );
-      },
-      Effect.withSpan("clientRuntime.managedRelay.listHostRequests"),
-      withRelayClientTracing,
-    ),
-    approveHostRequest: Effect.fnUntraced(
-      function* (input) {
-        return yield* client.client
-          .approveHostRequest({
-            headers: bearerHeaders(input.clerkToken),
-            params: { requestId: input.requestId },
-            payload: { hostKeyThumbprint: input.hostKeyThumbprint },
-          })
-          .pipe(
-            Effect.mapError(relayRequestError("approve relay host request")),
-            timeoutRelayRequest("Relay host request approval"),
-          );
-      },
-      Effect.withSpan("clientRuntime.managedRelay.approveHostRequest"),
-      withRelayClientTracing,
-    ),
-    rejectHostRequest: Effect.fnUntraced(
-      function* (input) {
-        return yield* client.client
-          .rejectHostRequest({
-            headers: bearerHeaders(input.clerkToken),
-            params: { requestId: input.requestId },
-          })
-          .pipe(
-            Effect.mapError(relayRequestError("reject relay host request")),
-            timeoutRelayRequest("Relay host request rejection"),
-          );
-      },
-      Effect.withSpan("clientRuntime.managedRelay.rejectHostRequest"),
       withRelayClientTracing,
     ),
     getTempoChatLink: Effect.fnUntraced(
