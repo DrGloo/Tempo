@@ -249,7 +249,6 @@
   },
   "93eb8ae0bf209025": "Lendo log de falhas…",
   "4429ccae147b2b2f": "Cole o relatório em uma issue do GitHub. Ele contém a versão do app, a mensagem de erro do JavaScript e a pilha de componentes. As mensagens de erro podem citar valores do app, então revise antes de compartilhar.",
-  "2172bc45e188ef06": "Reproduzir",
   "393214c42bc1b7a0": "Não foi possível reproduzir este áudio. Tente novamente ou salve-o para abrir em outro app.",
   "b8006d44bea13e81": "Há mais resultados de pesquisa. Refine sua pesquisa para vê-los.",
   "d7cc941298fa5884": "Arquivos indisponíveis",
@@ -340,14 +339,6 @@
   "377aa4ea24aa0c3b": "Salve a tarefa para obter a URL do webhook.",
   "b10990191d5d5b76": "Verificação de assinatura configurada no desktop/web.",
   "adae883fd7189da7": "Carregando tarefas…",
-  "6ad38baa7c6fc96e": [
-    "Last run failed: ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    }
-  ],
   "d8661ec5c4d1c63d": "Use the repository's tempo.json, or initialize recursively.",
   "cbc8ede41e2ab254": "Use the repository's tempo.json, or the current checkout.",
   "3c65f5fcf5915911": "Misto",

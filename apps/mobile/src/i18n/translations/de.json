@@ -339,14 +339,6 @@
   "377aa4ea24aa0c3b": "Speichere die Aufgabe, um ihre Webhook-URL zu erhalten.",
   "b10990191d5d5b76": "Signaturprüfung auf Desktop/Web konfiguriert.",
   "adae883fd7189da7": "Aufgaben werden geladen…",
-  "6ad38baa7c6fc96e": [
-    "Last run failed: ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    }
-  ],
   "d8661ec5c4d1c63d": "Use the repository's tempo.json, or initialize recursively.",
   "cbc8ede41e2ab254": "Use the repository's tempo.json, or the current checkout.",
   "3c65f5fcf5915911": "Gemischt",

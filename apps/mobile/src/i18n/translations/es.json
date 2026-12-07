@@ -339,14 +339,6 @@
   "377aa4ea24aa0c3b": "Guarda la tarea para obtener su URL de webhook.",
   "b10990191d5d5b76": "Comprobación de firma configurada en el escritorio o la web.",
   "adae883fd7189da7": "Cargando tareas…",
-  "6ad38baa7c6fc96e": [
-    "Last run failed: ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    }
-  ],
   "d8661ec5c4d1c63d": "Use the repository's tempo.json, or initialize recursively.",
   "cbc8ede41e2ab254": "Use the repository's tempo.json, or the current checkout.",
   "3c65f5fcf5915911": "Mixto",
@@ -487,7 +479,6 @@
   "562eeedc0de805fe": "No hay otros repositorios",
   "e290137d462c8040": "El veloz murciélago hindú comía feliz cardillo y kiwi.",
   "db6e935f737ae3c0": "Los mensajes, etiquetas y encabezados se ajustan a este tamaño.",
-  "1e4a72dbba811f3d": "Ascua",
   "8d545d54c0a9e950": "Oculta los comandos, ediciones y búsquedas que ejecutan los agentes. Ocultar las correctas mantiene los fallos. Zen solo muestra las respuestas finales. Las aprobaciones, preguntas y errores siempre se muestran.",
   "641b450022608cfa": "No se pudo actualizar el fondo de pantalla.",
   "26f0d48daf67e163": "Fondo de pantalla",

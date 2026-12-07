@@ -160,7 +160,6 @@
   "ec9cf2df4d5f01da": "上下文不可用。该引用被复制时没有附带内容。请从原始消息重新复制或将其移除。",
   "e5033e74847fcc0b": "此版本的应用不支持此上下文类型。发送时会保留其内容。",
   "b9cf50b7e7b1bc54": "正在复制上下文…",
-  "3689737c892f50dd": "台式机",
   "0b013f8eee27ce52": "视频不可用",
   "9bbecec926c3b695": "重试",
   "aed763efb0a6d555": "新建会话",
@@ -252,7 +251,6 @@
   },
   "93eb8ae0bf209025": "正在读取崩溃日志…",
   "4429ccae147b2b2f": "将报告粘贴到 GitHub issue 中。报告包含应用版本、JavaScript 错误消息和组件堆栈。错误消息可能会引用应用中的值，分享前请先通读。",
-  "2172bc45e188ef06": "播放",
   "393214c42bc1b7a0": "无法播放此音频。请重试，或保存后在其他应用中打开。",
   "b8006d44bea13e81": "还有更多搜索结果。请细化搜索以查看。",
   "d7cc941298fa5884": "文件不可用",
@@ -343,14 +341,6 @@
   "377aa4ea24aa0c3b": "保存任务以获取其 webhook URL。",
   "b10990191d5d5b76": "签名检查已在桌面端/网页端配置。",
   "adae883fd7189da7": "正在加载任务…",
-  "6ad38baa7c6fc96e": [
-    "Last run failed: ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    }
-  ],
   "d8661ec5c4d1c63d": "Use the repository's tempo.json, or initialize recursively.",
   "cbc8ede41e2ab254": "Use the repository's tempo.json, or the current checkout.",
   "3c65f5fcf5915911": "各不相同",

@@ -340,14 +340,6 @@
   "377aa4ea24aa0c3b": "웹후크 URL을 받으려면 작업을 저장하세요.",
   "b10990191d5d5b76": "서명 확인은 데스크톱/웹에서 구성했습니다.",
   "adae883fd7189da7": "작업 불러오는 중…",
-  "6ad38baa7c6fc96e": [
-    "Last run failed: ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    }
-  ],
   "d8661ec5c4d1c63d": "Use the repository's tempo.json, or initialize recursively.",
   "cbc8ede41e2ab254": "Use the repository's tempo.json, or the current checkout.",
   "3c65f5fcf5915911": "혼합",
