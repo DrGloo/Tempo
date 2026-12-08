@@ -60,6 +60,14 @@ export interface EnvironmentShellState {
    * so they are read again.
    */
   readonly generation: number;
+  readonly commandHistory?: {
+    readonly rewind?: {
+      readonly generation: number;
+      readonly session: unknown;
+      readonly bootstrap: boolean;
+    };
+    readonly synchronizedSession?: unknown;
+  };
   /** Sequences of the thread removals applied since the latest authoritative snapshot. */
   readonly removedAt: ReadonlyMap<ThreadId, number>;
 }
@@ -905,11 +913,18 @@ export function createEnvironmentShellAtoms<R, E>(
 
   const { statusAtom, hasSnapshotAtom } = createEnvironmentShellProgressAtoms(stateValueAtom);
 
+  const commandHistoryAtom = Atom.family((id: EnvironmentId) =>
+    Atom.make((get) => get(stateValueAtom(id)).commandHistory).pipe(
+      Atom.withLabel(`environment-shell-command-history:${id}`),
+    ),
+  );
+
   return {
     stateAtom,
     stateValueAtom,
     statusAtom,
     hasSnapshotAtom,
+    commandHistoryAtom,
   };
 }
 

@@ -18,7 +18,10 @@ export function OfficeFilePreview(props: {
     <Suspense fallback={<FileSurfaceLoading />}>
       <OfficeViewer
         key={JSON.stringify([props.src, props.kind, props.sizeBytes, allowLargeFile])}
-        {...props}
+        src={props.src}
+        name={props.name}
+        kind={props.kind}
+        {...(props.sizeBytes === undefined ? {} : { sizeBytes: props.sizeBytes })}
         allowLargeFile={allowLargeFile}
         onLoadAnyway={() => setLoadAnyway(true)}
       />

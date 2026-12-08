@@ -1,5 +1,7 @@
-import { describe, expect, it } from "vite-plus/test";
+import { type DesktopWslState } from "@drgloo/contracts";
+import { describe, expect, it, vi } from "vite-plus/test";
 import {
+  applyWslEnableSelection,
   isServerNetworkAccessible,
   resolveCurrentOriginPairingUrl,
   resolveTailscaleEndpointActions,

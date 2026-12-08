@@ -40,7 +40,7 @@ const MAX_HOUSEKEEPING_TOOLS = 4;
 const MIN_ANSWER_LENGTH = 180;
 // Trimmed replies longer than this fail isThinReply (<=260) and isShortInterimNarration (<320)
 // and exceed the max 1.5x thin-reply ratio (260 * 1.5 = 390).
-export const TURN_FOLD_CLASSIFICATION_TEXT_MAX_CHARS = 400;
+const _TURN_FOLD_CLASSIFICATION_TEXT_MAX_CHARS = 400;
 
 function isShortInterimNarration(text: string): boolean {
   return (
@@ -93,9 +93,7 @@ function isAsyncAssistantReply(
 }
 
 /** Index of the turn's terminal assistant reply, excluding mid-turn async notifications. */
-export function findTerminalTurnFoldAssistantIndex(
-  entries: ReadonlyArray<TurnFoldReplyEntry>,
-): number {
+function findTerminalTurnFoldAssistantIndex(entries: ReadonlyArray<TurnFoldReplyEntry>): number {
   return entries.findLastIndex((entry) => entry.kind === "assistant" && entry.delivery !== "async");
 }
 
@@ -103,7 +101,7 @@ export function findTerminalTurnFoldAssistantIndex(
  * Replies that immediately answered a mid-turn steer and were followed by another reply,
  * matching zen-mode steer-answer retention across server and clients.
  */
-export function selectTurnFoldSteerAnswerIds(
+function _selectTurnFoldSteerAnswerIds(
   entries: ReadonlyArray<TurnFoldReplyEntry>,
   options?: { readonly includeConfirmingReply?: boolean },
 ): ReadonlySet<string> {

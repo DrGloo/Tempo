@@ -3,7 +3,7 @@ import { turnItemHasDetail } from "@drgloo/client-runtime/work-log/item-detail";
 import { isHostPath, resolveWorkspaceFilePath } from "@drgloo/shared/path";
 import { collectToolFilePaths } from "@drgloo/shared/toolActivity";
 
-export function fileReadNotFoundText(
+function _fileReadNotFoundText(
   item: OrchestrationV2TurnItem,
   output: string | null,
   cwd: string | undefined,
@@ -46,7 +46,7 @@ export function formatFileChangeLine(
   return `${operation} ${path}${fileType}`;
 }
 
-export function fileChangeInspectorPaths(
+function _fileChangeInspectorPaths(
   item: Pick<Extract<OrchestrationV2TurnItem, { type: "file_change" }>, "fileName" | "changes">,
   workspaceRoot: string | undefined,
 ) {

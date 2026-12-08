@@ -88,7 +88,7 @@ export function hostPressureRanking(pressure: HostPressure): "memory" | "cpu" {
 }
 
 /** The thread's agent when it is among the heaviest while memory or CPU is severe. */
-export function hostPressureCulprit(
+function _hostPressureCulprit(
   pressure: HostPressure | undefined,
   threadId: ThreadId,
 ): HostPressureAgent | null {

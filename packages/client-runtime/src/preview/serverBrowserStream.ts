@@ -22,9 +22,11 @@ export interface PreviewStreamControl {
   readonly controller: "agent" | "you" | "another-viewer" | "unclaimed";
   readonly generation: number;
   readonly dialog: null | {
+    readonly dialogId?: string;
     readonly type: string;
     readonly message: string;
     readonly defaultValue: string;
+    readonly authChallengeId?: string;
   };
 }
 

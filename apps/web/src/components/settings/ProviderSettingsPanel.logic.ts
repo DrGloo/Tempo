@@ -26,7 +26,7 @@ export function isProviderSettingsEnvironmentAvailable(input: {
   return input.connectionPhase === "connected" && input.hasServerConfig;
 }
 
-export function compareProviderEnvironmentBaseOrder(
+function compareProviderEnvironmentBaseOrder(
   left: ProviderEnvironmentOptionLike,
   right: ProviderEnvironmentOptionLike,
   primaryEnvironmentId: EnvironmentId | null,
@@ -106,7 +106,7 @@ export function resolveRemoteOperateAccess(input: {
 /** Send providerInstances even when empty; omission preserves the stored map for older clients. */
 
 /** Older servers save an instance without the fields their schema lacks (e.g. `usageAccess`). */
-export function providerInstanceFieldsDropped(
+function _providerInstanceFieldsDropped(
   sent: ProviderInstanceConfig,
   saved: ProviderInstanceConfig | undefined,
 ): boolean {

@@ -329,7 +329,7 @@ function claudeMessageInputTokens(usage: {
   );
 }
 
-export function claudeProviderTurnTokenUsage(
+function claudeProviderTurnTokenUsage(
   usage: {
     readonly iterations?: SDKAssistantMessage["message"]["usage"]["iterations"] | undefined;
     readonly input_tokens?: number | null | undefined;
@@ -1584,9 +1584,7 @@ interface ClaudeHistoryMessage {
 }
 
 // The placeholder reply the CLI records for a failed request.
-export function claudeHistoryEndsOnFailedRequest(
-  messages: ReadonlyArray<ClaudeHistoryMessage>,
-): boolean {
+function claudeHistoryEndsOnFailedRequest(messages: ReadonlyArray<ClaudeHistoryMessage>): boolean {
   const last = messages.at(-1);
   return last?.type === "assistant" && last.message.model === "<synthetic>";
 }
@@ -1752,7 +1750,7 @@ const CLAUDE_CAN_USE_TOOL_SHADOWED_WARNING = "CLAUDE_SDK_CAN_USE_TOOL_SHADOWED";
 
 // query() warns when canUseTool meets bypassPermissions or bare allowedTools. Tempo installs
 // canUseTool in every mode on purpose (AskUserQuestion, ask rules), so it is per-session noise.
-export function withoutClaudeCanUseToolShadowedWarning<A>(run: () => A): A {
+function withoutClaudeCanUseToolShadowedWarning<A>(run: () => A): A {
   const emitWarning = process.emitWarning;
   process.emitWarning = function (this: NodeJS.Process, ...args: Parameters<typeof emitWarning>) {
     const [, options] = args;
@@ -2593,7 +2591,7 @@ export function claudeQueryEnvironment(
 
 // Claude Code's auto tool search sends every MCP schema in full while they fit under a share of the
 // context window, which Tempo's tools do on 1M models. auto:0 already means on and auto:100 off.
-export function claudeToolSearchOverride(value: string | undefined): "true" | undefined {
+function claudeToolSearchOverride(value: string | undefined): "true" | undefined {
   if (value === undefined) return undefined;
   if (value === "auto") return "true";
   if (!value.startsWith("auto:")) return undefined;
@@ -3037,10 +3035,10 @@ export const readClaudeLaunchArgSettings = Effect.fn("ClaudeAdapterV2.readLaunch
   },
 );
 
-export const CLAUDE_TEMPO_MCP_TOOL_WILDCARD = "mcp__tempo__*";
+const CLAUDE_TEMPO_MCP_TOOL_WILDCARD = "mcp__tempo__*";
 
 // Keep in sync with OrchestratorToolkit Tool.Readonly annotations; ClaudeAdapterV2.test.ts checks this.
-export const CLAUDE_READ_ONLY_TEMPO_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = [
+const CLAUDE_READ_ONLY_TEMPO_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = [
   "mcp__tempo__orchestrator_capabilities",
   "mcp__tempo__list_scheduled_tasks",
   "mcp__tempo__tempo_background_wait",
@@ -3066,7 +3064,7 @@ export const CLAUDE_READ_ONLY_TEMPO_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = [
 const CLAUDE_T3_MCP_SERVER = "tempo";
 
 // request_secret can wait an hour; exceed Claude's default 60 s timeout.
-export const CLAUDE_TEMPO_MCP_TOOL_TIMEOUT_MS = 65 * 60 * 1_000;
+const CLAUDE_TEMPO_MCP_TOOL_TIMEOUT_MS = 65 * 60 * 1_000;
 
 // allowedTools pre-approves calls; tools controls availability. Pre-approve Tempo tools for headless modes,
 // limited to annotated read-only tools in read-only sandboxes.
@@ -5477,7 +5475,7 @@ function toSessionPermissionUpdates(
   ];
 }
 
-export const awaitClaudeApprovalDecision = Effect.fn("awaitClaudeApprovalDecision")(function* (
+const awaitClaudeApprovalDecision = Effect.fn("awaitClaudeApprovalDecision")(function* (
   decision: Deferred.Deferred<ClaudeApprovalResponse>,
   signal: AbortSignal,
 ) {
@@ -6407,9 +6405,7 @@ type PendingClaudeRuntimeRequest =
       readonly answers: Deferred.Deferred<ProviderUserInputAnswers, never>;
     };
 
-export function claudeUserInputQuestions(
-  input: unknown,
-): ReadonlyArray<OrchestrationV2UserInputQuestion> {
+function claudeUserInputQuestions(input: unknown): ReadonlyArray<OrchestrationV2UserInputQuestion> {
   const value =
     typeof input === "object" && input !== null && Reflect.get(input, "type") === "record"
       ? Reflect.get(input, "value")
@@ -6457,7 +6453,7 @@ export function claudeUserInputQuestions(
   });
 }
 
-export function claudeSdkUserInputAnswers(
+function claudeSdkUserInputAnswers(
   answers: ProviderUserInputAnswers,
 ): NonNullable<AskUserQuestionInput["answers"]> {
   return Object.fromEntries(

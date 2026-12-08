@@ -62,7 +62,7 @@ import { OpenRouterSignIn } from "./OpenRouterSignIn";
 import { SecretInput } from "./SecretInput";
 import { SecretSourceSelect } from "./SecretSourceInput";
 // Per dialog instance, not an Atom.family: key presence must be read fresh each time it opens.
-export function useCloudRead<A, E>(
+function useCloudRead<A, E>(
   prepared: PreparedConnection | null,
   read: (prepared: PreparedConnection) => Effect.Effect<A, E, HttpClient.HttpClient>,
 ) {
@@ -122,7 +122,7 @@ function ModelPicker({
   );
 }
 /** The OpenRouter model dictation uses, chosen once OpenRouter is set up on the environment. */
-export function OpenRouterDictationModel({
+function _OpenRouterDictationModel({
   environmentId,
   model,
 }: {

@@ -800,6 +800,13 @@ export const ServerObservability = Schema.Struct({
   otlpTracesEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   otlpMetricsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   otlpLogsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /** Optional upload policy for browser-collected spans; absent when the server never accepts them. */
+  browserTraceUpload: Schema.optionalKey(
+    Schema.Struct({
+      gzip: Schema.Boolean,
+      sampleRoutineSpans: Schema.Boolean,
+    }),
+  ),
 });
 export type ServerObservability = typeof ServerObservability.Type;
 

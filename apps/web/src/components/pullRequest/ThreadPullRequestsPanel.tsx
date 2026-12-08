@@ -27,7 +27,7 @@ import {
   PlusIcon,
 } from "lucide-react";
 import { LegendList } from "@legendapp/list/react";
-import { msg, T, useGT, Var, select, type Msg } from "gt-react";
+import { msg, T, useGT, Var } from "gt-react";
 import { useMessages } from "~/i18n/messages";
 import { memo, useState } from "react";
 import {
@@ -76,7 +76,7 @@ import { linkedPullRequestRowDetails, pullRequestQuickActions } from "./pullRequ
 import { PullRequestSpeedActions, PullRequestSpeedModeContext } from "./PullRequestSpeedActions";
 import { changeRequestTermKind } from "./changeRequestTerm";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-const SOURCE_LABELS: Record<ThreadPullRequestLink["source"], string | Msg> = {
+const SOURCE_LABELS: Record<ThreadPullRequestLink["source"], string> = {
   manual: msg("Linked by you"),
   created: msg("Created from this thread"),
   agent: msg("Linked by the agent"),
@@ -284,18 +284,16 @@ function LinkRowImpl({
                   }
                   label={
                     stack.kind === "native"
-                      ? gt(
-                          `${{ host: sourceControlClients.hostLabelForChangeRequestUrl(link.url) }} stack of ${{ size: stack.size }}: merging a layer lands the ones below it.`,
-                        )
+                      ? gt("{host} stack of {size}: merging a layer lands the ones below it.", {
+                          host: sourceControlClients.hostLabelForChangeRequestUrl(link.url),
+                          size: stack.size,
+                        })
                       : gt(
-                          `${{ size: stack.size }} ${select(
-                            { terms: changeRequestTermKind(linkHost.changeRequest) },
-                            {
-                              mr: "merge requests",
-                              cr: "change requests",
-                              other: "pull requests",
-                            },
-                          )} chained by base branch.`,
+                          "{size} {terms, select, mr {merge requests} cr {change requests} other {pull requests}} chained by base branch.",
+                          {
+                            size: stack.size,
+                            terms: changeRequestTermKind(linkHost.changeRequest),
+                          },
                         )
                   }
                 >

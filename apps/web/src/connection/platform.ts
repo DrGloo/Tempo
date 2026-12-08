@@ -630,7 +630,7 @@ export function secondaryRegistrationsToRetainAfterTopologyRead(
   );
 }
 
-export const layerPlatformConnectionSource = Layer.effect(
+const layerPlatformConnectionSource = Layer.effect(
   PlatformConnectionSource.PlatformConnectionSource,
   Effect.gen(function* () {
     if (isLocalEnvironmentDisabled()) {

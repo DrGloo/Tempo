@@ -1,10 +1,10 @@
 import { formatPercent } from "@drgloo/shared/usageFormat";
-import { useLocale, type Msg } from "gt-react";
+import { useLocale } from "gt-react";
 import { useMessages } from "../../i18n/messages";
 import type { ReactNode } from "react";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 export interface ShareSegment {
-  readonly label: string | Msg;
+  readonly label: string;
   readonly value: number;
   readonly color: string;
 }

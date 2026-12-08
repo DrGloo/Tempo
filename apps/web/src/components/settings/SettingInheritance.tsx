@@ -114,10 +114,6 @@ function formatValue(
           ? resolve(msg("Off", { $context: "setting value" }))
           : resolve(msg("Custom", { $context: "setting value" }));
       }
-      if (key === "agentFeedback") {
-        const label = AGENT_FEEDBACK_MODE_LABELS[value.mode];
-        return label ? resolve(label) : value.mode;
-      }
       return key === "sourceControlWritingStyle"
         ? (() => {
             const label = WRITING_STYLE_LABELS[value.mode];

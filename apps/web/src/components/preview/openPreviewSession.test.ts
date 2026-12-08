@@ -24,6 +24,7 @@ import {
   applyPreviewServerSnapshot,
   readThreadPreviewState,
   resetPreviewStateForTests,
+  setActivePreviewTab,
 } from "~/previewStateStore";
 
 import { addBrowserSurface } from "./addBrowserSurface";

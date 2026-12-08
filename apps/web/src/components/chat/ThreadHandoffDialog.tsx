@@ -9,7 +9,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { useState } from "react";
 import { T, useGT, useMessages } from "gt-react";
 
-import { openThreadHandoffDialog, threadHandoffDialogThreadAtom } from "../../state/threadHandoff";
+import { threadHandoffDialogThreadAtom } from "../../state/threadHandoff";
 import { threadHandoffEnvironment } from "../../state/threadHandoffRpc";
 import { useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -24,8 +24,6 @@ import {
   DialogTitle,
 } from "../ui/dialog";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
-
-export { openThreadHandoffDialog };
 
 export function ThreadHandoffDialogHost() {
   const threadRef = useAtomValue(threadHandoffDialogThreadAtom);

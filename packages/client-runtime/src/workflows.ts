@@ -8,8 +8,10 @@ import {
   WorkflowReferenceKind,
   type WorkflowQuestion,
   type WorkflowRun,
+  type WorkflowRunDetail,
   type WorkflowRunReference,
   type WorkflowRunsSnapshot,
+  type WorkflowRunSubject,
   type WorkflowStep,
   type WorkflowSummary,
 } from "@drgloo/contracts";
@@ -96,6 +98,24 @@ export function workflowRunRefreshKey(
 ): unknown {
   const run = snapshot?.runs.find((candidate) => candidate.runId === runId);
   return run === undefined || run.endedAt === null ? snapshot : run.updatedAt;
+}
+
+/**
+ * The list with a run it leaves out, as read on its own, so a link to an old run still opens on
+ * it and its questions can be answered.
+ */
+export function withWorkflowRun(
+  snapshot: WorkflowRunsSnapshot,
+  detail: WorkflowRunDetail | null,
+): WorkflowRunsSnapshot {
+  if (detail === null || snapshot.runs.some((run) => run.runId === detail.run.runId)) {
+    return snapshot;
+  }
+  return {
+    ...snapshot,
+    runs: [...snapshot.runs, detail.run],
+    questions: [...snapshot.questions, ...(detail.questions ?? [])],
+  };
 }
 
 export interface WorkflowRunNode {
@@ -317,7 +337,7 @@ function workflowListedKind(
 }
 
 /** The first run among these, or the runs they invoked, that itself asks a question listed under this kind. */
-export function workflowRunAskingKind(
+function workflowRunAskingKind(
   workflows: ReadonlyArray<WorkflowSummary>,
   nodes: ReadonlyArray<WorkflowRunNode>,
   kind: string,
@@ -883,18 +903,24 @@ const decodeIssueAddress = Schema.decodeUnknownOption(WorkflowIssueAddress);
 const decodePullRequestAddress = Schema.decodeUnknownOption(WorkflowPullRequestAddress);
 
 /** A reference's issue, when it is one and its address reads as one. */
-export function workflowReferenceIssue(reference: WorkflowRunReference): IssueRef | null {
+export function workflowReferenceIssue(reference: WorkflowRunSubject): IssueRef | null {
   return reference.kind === WorkflowReferenceKind.issue
     ? Option.getOrNull(decodeIssueAddress(reference.address))
     : null;
 }
 
 /** A reference's pull request, when it is one and its address reads as one. */
-export function workflowReferencePullRequest(
-  reference: WorkflowRunReference,
-): PullRequestRef | null {
+export function workflowReferencePullRequest(reference: WorkflowRunSubject): PullRequestRef | null {
   return reference.kind === WorkflowReferenceKind.pullRequest
     ? Option.getOrNull(decodePullRequestAddress(reference.address))
+    : null;
+}
+
+/** A reference's thread, when it is one, in the run's own environment. */
+export function workflowReferenceThreadId(reference: WorkflowRunSubject): string | null {
+  const threadId = field(reference.address, "threadId");
+  return reference.kind === WorkflowReferenceKind.thread && typeof threadId === "string"
+    ? threadId
     : null;
 }
 
@@ -902,7 +928,7 @@ export function workflowReferencePullRequest(
  * What a reference is called in a chip: `#412` for an issue or pull request on a git host, a
  * tracker's own key such as `ENG-12`, and the title for a kind this client does not know.
  */
-export function workflowReferenceLabel(reference: WorkflowRunReference): string {
+export function workflowReferenceLabel(reference: WorkflowRunSubject): string {
   const pullRequest = workflowReferencePullRequest(reference);
   if (pullRequest !== null) return `#${pullRequest.number}`;
   const issue = workflowReferenceIssue(reference);

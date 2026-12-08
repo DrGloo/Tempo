@@ -438,27 +438,27 @@ function AgentsSection({
   if (listedCodex !== undefined && codexSetupProvider === null) setCodexSetupId(null);
 
   const openTerminal = (provider: ServerProvider) => {
+    const driver = provider.driver;
     if (
-      !isInstallableDriver(provider.driver) ||
+      !isInstallableDriver(driver) ||
       serverConfig === null ||
       !readEnvironmentScope(environmentId, AuthTerminalOperateScope)
     )
       return;
+    const command = provider.installed
+      ? resolveOnboardingProviderLoginCommand(
+          provider,
+          serverConfig.settings,
+          serverConfig.environment.platform.os,
+        )
+      : resolveOnboardingProviderInstallCommand(driver, serverConfig.environment.platform.os);
+    if (command === null) return;
     setTerminalSession({
       environmentId,
-      driver: provider.driver,
+      driver,
       providerInstanceId: provider.instanceId,
       cwd: serverConfig.cwd,
-      command: provider.installed
-        ? resolveOnboardingProviderLoginCommand(
-            provider,
-            serverConfig.settings,
-            serverConfig.environment.platform.os,
-          )
-        : resolveOnboardingProviderInstallCommand(
-            provider.driver,
-            serverConfig.environment.platform.os,
-          ),
+      command,
       keybindings: serverConfig.keybindings,
     });
   };

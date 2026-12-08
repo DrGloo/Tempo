@@ -169,6 +169,13 @@ export class EnvironmentRegistry extends Context.Service<
       | Persistence.ConnectionPersistenceError
       | ConnectionBlockedError
     >;
+    readonly setPinned: (
+      environmentId: EnvironmentId,
+      pinned: boolean,
+    ) => Effect.Effect<
+      void,
+      EnvironmentNotRegisteredError | Persistence.ConnectionPersistenceError
+    >;
     readonly setCompatibility: (
       environmentId: EnvironmentId,
       error: ConnectionBlockedError | null,
@@ -1122,6 +1129,39 @@ export const make = Effect.gen(function* () {
     );
   });
 
+  const setPinned = Effect.fn("EnvironmentRegistry.setPinned")(function* (
+    environmentId: EnvironmentId,
+    pinned: boolean,
+  ) {
+    yield* withLeaseLock(
+      environmentId,
+      Effect.gen(function* () {
+        const entry = yield* getEntry(environmentId);
+        if ((entry.pinned === true) === pinned) {
+          return;
+        }
+        if (registrations.setPinned !== undefined) {
+          yield* registrations.setPinned(environmentId, pinned);
+        }
+        const { pinned: _previousPinned, ...rest } = entry;
+        const next: ConnectionCatalogEntry = pinned ? { ...rest, pinned: true } : rest;
+        const lease = (yield* SubscriptionRef.get(serviceScopes)).get(environmentId);
+        if (lease !== undefined) {
+          yield* SubscriptionRef.update(serviceScopes, (current) => {
+            const nextScopes = new Map(current);
+            nextScopes.set(environmentId, { ...lease, entry: next });
+            return nextScopes;
+          });
+        }
+        yield* SubscriptionRef.update(entries, (current) => {
+          const nextEntries = new Map(current);
+          nextEntries.set(environmentId, next);
+          return nextEntries;
+        });
+      }),
+    );
+  });
+
   const state = Effect.fn("EnvironmentRegistry.state")(function* (environmentId: EnvironmentId) {
     const supervisor = yield* acquireSupervisor(environmentId);
     return yield* SubscriptionRef.get(supervisor.state);
@@ -1207,6 +1247,7 @@ export const make = Effect.gen(function* () {
     removeRelayEnvironments,
     retryNow,
     setEnabled,
+    setPinned,
     setCompatibility,
     state,
     stateChanges,

@@ -73,7 +73,7 @@ import {
   getDiffLineStat,
   getRenderablePatch,
   getRenderablePatchSections,
-  useDiffThemeName,
+  diffThemeName,
   resolveFileDiffPath,
 } from "../lib/diffRendering";
 import { PREFERRED_HIGHLIGHTER } from "../lib/syntaxHighlighting";
@@ -275,7 +275,7 @@ export default function DiffPanel({
   const gt = useGT();
   const messages = useMessages();
   const resolvedTheme = useRenderedAppearance();
-  const diffThemeName = useDiffThemeName(resolvedTheme);
+  const themeName = diffThemeName(resolvedTheme);
   const settings = useClientSettings((settings) => ({
     diffFilesCollapsed: settings.diffFilesCollapsed,
     diffIgnoreWhitespace: settings.diffIgnoreWhitespace,
@@ -332,7 +332,7 @@ export default function DiffPanel({
     serverConfig?.availableEditors ?? [],
   );
   const getDiffFileContents = useAtomCommand(reviewEnvironment.diffFileContents);
-  const atomRegistry = useContext(RegistryContext);
+  const _atomRegistry = useContext(RegistryContext);
   const gitStatusScopeKey =
     activeThread !== null && activeThread !== undefined && activeCwd != null
       ? JSON.stringify([activeThread.environmentId, activeCwd])
@@ -688,12 +688,6 @@ export default function DiffPanel({
   };
   const refreshPreviewQuery = branchDiffPreview.refresh;
   const refreshDiffFromUserAction = () => {
-    if (activeThread && branchDiffPreviewInput) {
-      reviewEnvironment.markDiffPreviewUserRefresh(atomRegistry, {
-        environmentId: activeThread.environmentId,
-        input: branchDiffPreviewInput,
-      });
-    }
     refreshPreviewQuery();
   };
   const threadFolderName = activeProject?.title ?? gt("Project folder");
@@ -2017,7 +2011,7 @@ export default function DiffPanel({
                       diffStyle: diffLayout === "split" ? "split" : "unified",
                       lineDiffType: "none",
                       overflow: wordWrap ? "wrap" : "scroll",
-                      theme: diffThemeName,
+                      theme: themeName,
                       preferredHighlighter: PREFERRED_HIGHLIGHTER,
                       themeType: resolvedTheme as DiffThemeType,
                       stickyHeaders: true,

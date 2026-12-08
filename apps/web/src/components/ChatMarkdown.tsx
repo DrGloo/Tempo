@@ -131,7 +131,7 @@ import {
   usePreferredEditor,
 } from "../editorPreferences";
 import { openInEditorMenuLabel } from "../editorLabels";
-import { useDiffThemeName } from "../lib/diffRendering";
+import { diffThemeName } from "../lib/diffRendering";
 import { RenderErrorBoundary } from "./RenderErrorBoundary";
 import { useRenderedAppearance } from "../hooks/useTheme";
 import { useClientSettings } from "../hooks/useSettings";
@@ -626,7 +626,7 @@ function useChatMarkdownState(
   const gt = useGT();
   const messages = useMessages();
   const resolvedTheme = useRenderedAppearance();
-  const diffThemeName = useDiffThemeName(resolvedTheme);
+  const themeName = diffThemeName(resolvedTheme);
   const markdownRef = useRef<HTMLElement>(null);
   const mediaRequestId = useRef(0);
   const mediaScopeKey = [
@@ -1148,7 +1148,7 @@ function useChatMarkdownState(
     canOperateHost,
     canOperatePreview,
     cwd,
-    diffThemeName,
+    diffThemeName: themeName,
     environmentId,
     expandMedia,
     fileLinkChip,

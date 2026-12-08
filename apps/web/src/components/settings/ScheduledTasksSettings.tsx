@@ -50,7 +50,7 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@drgloo/client-runtime/state/runtime";
-import { msg, T, useGT, useLocale, useMessages, Var, type Msg } from "gt-react";
+import { msg, T, useGT, useLocale, useMessages, Var } from "gt-react";
 import { m } from "../../i18n/messages";
 
 import { useClientSettings, useEnvironmentSettings } from "../../hooks/useSettings";
@@ -176,17 +176,16 @@ const WORKSPACE_MODE_LABELS: Record<WorkspaceMode, string> = {
   existing_worktree: msg("Use a specific checkout"),
 };
 
-const SCOPE_SUMMARY_TEMPLATES: Record<string, (values: { environments: string }) => string | Msg> =
-  {
-    "Not connected:": ({ environments }: { environments: string }) =>
-      msg("Not connected: {environments}", { environments }),
-    "Loading scheduled tasks on": ({ environments }: { environments: string }) =>
-      msg("Loading scheduled tasks on {environments}", { environments }),
-    "Could not load scheduled tasks:": ({ environments }: { environments: string }) =>
-      msg("Could not load scheduled tasks: {environments}", { environments }),
-    "No tasks on": ({ environments }: { environments: string }) =>
-      msg("No tasks on {environments}", { environments }),
-  };
+const SCOPE_SUMMARY_TEMPLATES: Record<string, (values: { environments: string }) => string> = {
+  "Not connected:": ({ environments }: { environments: string }) =>
+    msg("Not connected: {environments}", { environments }),
+  "Loading scheduled tasks on": ({ environments }: { environments: string }) =>
+    msg("Loading scheduled tasks on {environments}", { environments }),
+  "Could not load scheduled tasks:": ({ environments }: { environments: string }) =>
+    msg("Could not load scheduled tasks: {environments}", { environments }),
+  "No tasks on": ({ environments }: { environments: string }) =>
+    msg("No tasks on {environments}", { environments }),
+};
 
 const EMPTY_DRAFT: DraftState = {
   editingId: null,
@@ -208,6 +207,7 @@ const EMPTY_DRAFT: DraftState = {
   startFromOrigin: true,
   existingWorktreePath: "",
   modelSelection: null,
+  modelRouting: null,
   runtimeMode: "full-access",
   interactionMode: "default",
   signatureEnabled: false,
@@ -360,7 +360,7 @@ function deliveryOutcomeVariant(outcome: string) {
   return "outline";
 }
 
-const RUN_STATUS_LABELS: Record<ScheduledTask["lastRunStatus"], string | Msg> = {
+const RUN_STATUS_LABELS: Record<ScheduledTask["lastRunStatus"], string> = {
   never: msg("Never run"),
   running: msg("Running", { $context: "scheduled task run status" }),
   succeeded: msg("Succeeded"),

@@ -48,6 +48,7 @@ import {
   dismissThreadUserInput,
   revertThreadCheckpoint,
   setThreadInteractionMode,
+  setThreadModelRouting,
   setThreadRuntimeMode,
   pinThread,
   reorderPinnedThread,
@@ -128,6 +129,8 @@ export function createThreadEnvironmentAtoms<R, E>(
   snapshotAtom: (environmentId: EnvironmentId) => Atom.Atom<OrchestrationV2ShellSnapshot | null>,
   /** Offline settle and snooze are sent once this reports a synchronized shell. */
   shellStatusAtom: (environmentId: EnvironmentId) => Atom.Atom<EnvironmentShellStatus>,
+  /** Optional; accepted for Tempo main compatibility. Upstream shell atoms may omit history. */
+  _commandHistoryAtom?: (environmentId: EnvironmentId) => Atom.Atom<unknown>,
 ) {
   const scheduler = createAtomCommandScheduler();
   const concurrency = {
@@ -404,6 +407,12 @@ export function createThreadEnvironmentAtoms<R, E>(
     setInteractionMode: createEnvironmentCommand(runtime, {
       label: "environment-data:commands:thread:set-interaction-mode",
       execute: setThreadInteractionMode,
+      scheduler,
+      concurrency,
+    }),
+    setModelRouting: createEnvironmentCommand(runtime, {
+      label: "environment-data:commands:thread:set-model-routing",
+      execute: setThreadModelRouting,
       scheduler,
       concurrency,
     }),

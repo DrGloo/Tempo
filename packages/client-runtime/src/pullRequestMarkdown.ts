@@ -1,3 +1,5 @@
+import * as Effect from "effect/Effect";
+import { Atom } from "effect/reactivity";
 import { GITHUB_EMOJI_ALIASES } from "./githubEmojiAliases.ts";
 import { sourceControlClients } from "./sourceControlClients.ts";
 
@@ -18,6 +20,7 @@ export type PullRequestBodySegment =
       readonly kind: "attachment";
       readonly url: string;
       readonly media: "video" | "image" | "unknown";
+      readonly label?: string;
     }
   | {
       readonly id: string;
@@ -88,6 +91,32 @@ function attachmentFromLine(
   }
   if (IMAGE_EXTENSION_PATTERN.test(url)) return { url, media: "image" };
   return null;
+}
+
+export function makePullRequestMediaKindAtom(
+  fetchMedia: (
+    url: string,
+    options: { headers: Record<string, string>; signal: AbortSignal },
+  ) => Promise<Pick<Response, "ok" | "headers" | "body">>,
+) {
+  return Atom.family((url: string | null) =>
+    Atom.make(
+      Effect.promise(async (signal) => {
+        if (url === null) return null;
+        try {
+          const response = await fetchMedia(url, { headers: { Range: "bytes=0-0" }, signal });
+          void response.body?.cancel().catch(() => undefined);
+          if (!response.ok) return null;
+          const type = response.headers.get("content-type")?.trim().toLowerCase();
+          if (type?.startsWith("image/")) return "image" as const;
+          if (type?.startsWith("video/")) return "video" as const;
+          return null;
+        } catch {
+          return null;
+        }
+      }),
+    ),
+  );
 }
 
 type TableRows = ReadonlyArray<ReadonlyArray<PullRequestBodyTableCell>>;

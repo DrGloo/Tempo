@@ -174,3 +174,7 @@ export function cachedTestTasks(
     "test-cache": { command: 'node -e ""', dependsOn: Object.keys(tasks), cache: false },
   };
 }
+
+export function relativeTestPath(from: string, to: string): string {
+  return NodePath.relative(from, to).split(NodePath.sep).join("/");
+}

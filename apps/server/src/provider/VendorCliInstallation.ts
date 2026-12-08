@@ -491,4 +491,4 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
   });
 });
 
-export const layer = Layer.effect(VendorCliInstallation, make());
+const _layer = Layer.effect(VendorCliInstallation, make());

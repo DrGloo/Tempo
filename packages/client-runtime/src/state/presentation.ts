@@ -192,8 +192,13 @@ export function createEnvironmentPresentationAtoms<E>(input: {
     return previous !== null && mapsEqual(previous, next) ? previous : next;
   }).pipe(Atom.withLabel("environment-presentations-with-providers"));
 
+  const connectionPhaseAtom = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get) => get(presentationAtom(environmentId))?.connection.phase),
+  );
+
   return {
     presentationAtom,
+    connectionPhaseAtom,
     presentationsAtom,
     serverConfigsAtom,
     providersByEnvironmentAtom,

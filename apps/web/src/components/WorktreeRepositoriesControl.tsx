@@ -67,12 +67,6 @@ export const WorktreeRepositoriesControl = memo(function WorktreeRepositoriesCon
   const [filter, setFilter] = useState("");
   const gt = useGT();
   const messages = useMessages();
-  const noChoice = choices?.length === 0;
-  const refreshFolders = useEffectEvent(refresh);
-  // oxlint-disable-next-line tempo/no-unreasoned-state-sync -- a hidden picker has no menu to open; re-read the folders when it is offered, as a repository may have had its first commit since. The chat view re-reads them when the user returns.
-  useEffect(() => {
-    if (noChoice) refreshFolders();
-  }, [noChoice, props.project.environmentId, props.project.id]);
 
   if (choices === null || choices.length === 0) return null;
 

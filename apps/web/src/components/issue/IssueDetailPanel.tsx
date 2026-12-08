@@ -81,7 +81,6 @@ import {
 import { IssueCommentComposer } from "./IssueCommentComposer";
 import { IssueDetailGhost } from "./IssueDetailGhost";
 import { IssueThreadLinks } from "./IssueThreadLinks";
-import { WorkflowRunsAbout } from "../workflows/WorkflowRunsAbout";
 import { ReactionBar } from "../pullRequest/PullRequestReactions";
 import { PullRequestsUnavailableState } from "../pullRequest/PullRequestsUnavailableState";
 import { issueTrackerPresentation, issueStatePresentation } from "./issuePresentation";
@@ -821,14 +820,6 @@ export function IssueDetailPanel({
             )}
           </PullRequestMetaLine>
 
-          <WorkflowRunsAbout
-            environmentId={environmentId}
-            item={{
-              subject: detail.url,
-              issue: { ...reference, host: reference.host ?? detail.host },
-            }}
-          />
-
           <div className="mt-4 space-y-2">
             <PullRequestMetaRow icon={<TagIcon className="size-3.5" />} label={gt("Labels")}>
               <span className="flex min-w-0 flex-wrap items-center gap-1">
@@ -888,7 +879,6 @@ export function IssueDetailPanel({
 
         <PullRequestSection
           key={`description:${detail.url}`}
-          openKey={`${scrollKey}:description`}
           title={gt("Description")}
           keepMounted
           actions={
@@ -937,11 +927,7 @@ export function IssueDetailPanel({
         </PullRequestSection>
 
         {detail.linkedPullRequests.length > 0 ? (
-          <PullRequestSection
-            key={`linked:${detail.url}`}
-            openKey={`${scrollKey}:linked`}
-            title={gt("Linked pull requests")}
-          >
+          <PullRequestSection key={`linked:${detail.url}`} title={gt("Linked pull requests")}>
             <div className="flex flex-col gap-1">
               {detail.linkedPullRequests.map((link) => (
                 <LinkedPullRequestRow
@@ -967,7 +953,6 @@ export function IssueDetailPanel({
 
         <PullRequestSection
           key={`activity:${detail.url}`}
-          openKey={`${scrollKey}:activity`}
           title={
             detail.commentCount > 0
               ? gt(`Activity (${{ count: detail.commentCount }})`)
@@ -1033,7 +1018,6 @@ export function IssueDetailPanel({
                     </PullRequestMetaLine>
                   </h3>
                   <PullRequestCommentBody
-                    expandedKey={`${scrollKey}:${item.comment.id}`}
                     text={item.comment.body}
                     cwd={cwd}
                     environmentId={environmentId}

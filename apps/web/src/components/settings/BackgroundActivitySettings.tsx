@@ -1,6 +1,6 @@
 import { useScopedSettingsWriteAllowed } from "./useScopedSettings";
 import { SettingsIcon } from "lucide-react";
-import { msg, T, useGT, useMessages, type Msg } from "gt-react";
+import { msg, T, useGT, useMessages } from "gt-react";
 import { useRef, useState } from "react";
 import { type BackgroundActivityProfile } from "@drgloo/contracts";
 import { DEFAULT_UNIFIED_SETTINGS } from "@drgloo/contracts/settings";
@@ -45,10 +45,7 @@ const BACKGROUND_ACTIVITY_PROFILE_LABELS: Record<BackgroundActivityProfile, stri
 
 type BackgroundActivityProfileOption = BackgroundActivityProfile | "advanced";
 
-const BACKGROUND_ACTIVITY_PROFILE_OPTION_LABELS: Record<
-  BackgroundActivityProfileOption,
-  string | Msg
-> = {
+const BACKGROUND_ACTIVITY_PROFILE_OPTION_LABELS: Record<BackgroundActivityProfileOption, string> = {
   ...BACKGROUND_ACTIVITY_PROFILE_LABELS,
   advanced: msg("Advanced", { $context: "background activity power profile" }),
 };

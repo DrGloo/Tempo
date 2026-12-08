@@ -34,7 +34,7 @@ export type ThreadHistoryMeta = {
   readonly gaps?: ReadonlyArray<ThreadHistoryGap>;
 };
 
-export function oldestHistorySeam(
+function oldestHistorySeam(
   items: ReadonlyArray<OrchestrationV2ProjectedTurnItem>,
 ): ThreadHistoryGapSeam | undefined {
   const first = items.find((row) => row.item.type !== "run_interrupt_request");
@@ -128,7 +128,7 @@ function interleavePage(
   return merged;
 }
 
-export function deferredWorkRequiresDeferredTurnPage(
+function deferredWorkRequiresDeferredTurnPage(
   deferred: NonNullable<OrchestrationV2TurnItem["deferredWork"]>,
 ): boolean {
   if (deferred.deferredTurn === true) return true;
@@ -341,7 +341,7 @@ function messageFromHistoryTurnItem(
 }
 
 /** Restores pruned local messages from paged turn items; held records stay. */
-export function mergeRestoredHistoryMessagesIntoProjection(
+function _mergeRestoredHistoryMessagesIntoProjection(
   projection: OrchestrationV2ThreadProjection,
   olderItems: ReadonlyArray<OrchestrationV2ProjectedTurnItem>,
 ): OrchestrationV2ThreadProjection {
@@ -464,7 +464,7 @@ export function mergeRestoredHistoryMessagesIntoProjection(
 }
 
 /** Adds deferred/older messages in turn-item ordinal order; a record already held stays. */
-export function mergeOlderMessagesIntoProjection(
+function _mergeOlderMessagesIntoProjection(
   projection: OrchestrationV2ThreadProjection,
   olderMessages: ReadonlyArray<OrchestrationV2ConversationMessage> | undefined,
 ): OrchestrationV2ThreadProjection {
@@ -613,7 +613,7 @@ export function applyHistoryPageMeta(
  * top of the history and each gap are unloaded stretches. One the page lands in keeps what
  * the page left of it: rows above behind the page's cursor, rows below behind its own.
  */
-export function applyHistoryRangeMeta(
+function _applyHistoryRangeMeta(
   current: ThreadHistoryMeta,
   visible: ReadonlyArray<OrchestrationV2ProjectedTurnItem>,
   page: {
@@ -738,9 +738,9 @@ function startsTurn(item: OrchestrationV2TurnItem): boolean {
 }
 
 /** Per-click bounds on automatic "Load earlier" continuation to protect memory and host load. */
-export const MAX_AUTO_CONTINUE_HISTORY_PAGES = 16;
-export const MAX_AUTO_CONTINUE_HISTORY_ITEMS = 4_000;
-export const MAX_AUTO_CONTINUE_HISTORY_BYTES = 8 * 1_048_576;
+const MAX_AUTO_CONTINUE_HISTORY_PAGES = 16;
+const MAX_AUTO_CONTINUE_HISTORY_ITEMS = 4_000;
+const MAX_AUTO_CONTINUE_HISTORY_BYTES = 8 * 1_048_576;
 
 export interface EarlierHistoryContinuationBudget {
   readonly pages: number;
@@ -748,7 +748,7 @@ export interface EarlierHistoryContinuationBudget {
   readonly bytes: number;
 }
 
-export const EMPTY_EARLIER_HISTORY_CONTINUATION_BUDGET: EarlierHistoryContinuationBudget = {
+const _EMPTY_EARLIER_HISTORY_CONTINUATION_BUDGET: EarlierHistoryContinuationBudget = {
   pages: 0,
   items: 0,
   bytes: 0,
@@ -759,7 +759,7 @@ export const EMPTY_EARLIER_HISTORY_CONTINUATION_BUDGET: EarlierHistoryContinuati
  * "Load earlier" should fetch another page to reach the preceding user message (or, when none
  * exists earlier, a human steer, agent turn or notification boundary), or `null` when it should stop.
  */
-export function nextEarlierHistoryContinuationBudget(
+function _nextEarlierHistoryContinuationBudget(
   page: Pick<
     OrchestrationV2ThreadHistoryPage,
     "items" | "hasMoreHistory" | "detached" | "hasEarlierUserMessage"

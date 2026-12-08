@@ -888,6 +888,29 @@ export interface ProviderGoalPresentation {
   readonly canResume: boolean;
 }
 
+/**
+ * The goal controls to offer. The server rejects every Antigravity goal control and Claude
+ * resume. Resume would stop unrelated work, so it waits for the thread to go idle.
+ */
+export function providerGoalControls(input: {
+  readonly goal: OrchestrationV2ProviderGoal;
+  /** The thread's provider driver; unset until its provider is known. */
+  readonly driver: ProviderDriverKind | null | undefined;
+  readonly busy: boolean;
+}) {
+  const { driver, goal } = input;
+  const canClear = driver !== "antigravity";
+  return {
+    canClear,
+    canResume:
+      canClear &&
+      driver !== "claudeAgent" &&
+      !input.busy &&
+      goal.status !== "active" &&
+      goal.status !== "complete",
+  };
+}
+
 const PROVIDER_GOAL_TITLES: Record<OrchestrationV2ProviderGoal["status"], string> = {
   active: msg("Pursuing goal"),
   paused: msg("Goal paused"),

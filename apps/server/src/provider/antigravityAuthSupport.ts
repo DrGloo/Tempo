@@ -27,7 +27,7 @@ import {
 export const ANTIGRAVITY_AUTH_STDOUT_PREFIX =
   "Open the following link to authenticate the ACP server: ";
 export const ANTIGRAVITY_AUTH_BROWSER_MARKER = "__TEMPO_ANTIGRAVITY_AUTH_URL__";
-export const ANTIGRAVITY_APP_DATA_DIR = "antigravity-acp";
+const ANTIGRAVITY_APP_DATA_DIR = "antigravity-acp";
 export const ANTIGRAVITY_SIGN_IN_REQUIRED_MESSAGE =
   "Sign in to Antigravity in Settings before you continue.";
 

@@ -517,7 +517,7 @@ export const EnvironmentConnectReachability = Schema.Union([
 export type EnvironmentConnectReachability = typeof EnvironmentConnectReachability.Type;
 
 /** "Tunnel connected · 4 connections · QUIC" for a healthy check. */
-export function formatConnectReachable(
+function _formatConnectReachable(
   result: Extract<EnvironmentConnectReachability, { status: "reachable" }>,
 ): string {
   const count = result.readyConnections;
@@ -562,7 +562,7 @@ const REACHABILITY_SECTION = {
   timeout: "the-tempo-connect-address-does-not-resolve-or-answer",
 } satisfies Record<EnvironmentConnectReachabilityCause, TempoConnectTroubleshootingSection>;
 
-export function connectReachabilityHelpUrl(cause: EnvironmentConnectReachabilityCause): string {
+function _connectReachabilityHelpUrl(cause: EnvironmentConnectReachabilityCause): string {
   return tempoConnectTroubleshootingUrl(REACHABILITY_SECTION[cause]);
 }
 

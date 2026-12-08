@@ -35,9 +35,31 @@ export function readAloudButtonAction(
 
 type Resolve = (key: string) => string;
 
+export type SpeechClock = () => {
+  readonly seconds: number;
+  readonly rate: number;
+  readonly playing: boolean;
+};
+
+export type TimedWords = {
+  readonly subscribe: (listener: (word: SpokenWord | null) => void) => () => void;
+  readonly followLevels: (listener: (level: number) => void) => () => void;
+  readonly refresh: () => void;
+  readonly stop: () => void;
+  readonly secondsAt: (at: number) => number | undefined;
+};
+
+export type EnvironmentSpeech = {
+  readonly url: string;
+  readonly rate: (speed: number) => number;
+  readonly timedWords: (clock: SpeechClock, measured?: boolean) => TimedWords;
+  readonly urlAt: (seconds: number) => string;
+};
+
 export function createEnvironmentReadAloud(_options: {
   readonly connection: unknown;
-  readonly run: unknown;
+  // Stubbed for this sync tree; callers supply their environment Effect runner.
+  readonly run: (effect: any, signal?: AbortSignal) => Promise<unknown>;
 }) {
   return {
     warm: (_settings: ReadAloudSettings) => {},
@@ -46,15 +68,15 @@ export function createEnvironmentReadAloud(_options: {
       _settings: ReadAloudSettings,
       _signal?: AbortSignal,
       _from?: number,
-    ) => ({
+    ): Promise<EnvironmentSpeech> => ({
       url: "",
       rate: (_speed: number) => 1,
-      timedWords: () => ({
+      timedWords: (_clock: SpeechClock, _measured?: boolean): TimedWords => ({
         subscribe: (_listener: (word: SpokenWord | null) => void) => () => {},
         followLevels: (_listener: (level: number) => void) => () => {},
         refresh: () => {},
         stop: () => {},
-        secondsAt: (_at: number) => undefined as number | undefined,
+        secondsAt: (_at: number) => undefined,
       }),
       urlAt: (_seconds: number) => "",
     }),

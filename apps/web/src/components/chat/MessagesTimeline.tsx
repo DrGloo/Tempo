@@ -306,6 +306,7 @@ interface MessagesTimelineProps {
     intent?: SideThreadOpenIntent,
   ) => void;
   renderHtmlRender?: TimelineRowSharedState["renderHtmlRender"];
+  renderMcpApp?: TimelineRowSharedState["renderMcpApp"];
   turnItemSource?: TimelineRowSharedState["turnItemSource"];
   /**
    * The thread this one is a subagent or side chat of; `open` is absent when it cannot be
@@ -435,6 +436,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   onOpenToolDiff,
   onOpenThread,
   renderHtmlRender,
+  renderMcpApp,
   turnItemSource,
   parentThreadLink = null,
   workflowOpening = null,
@@ -1351,13 +1353,15 @@ const ConversationTimeline = memo(function ConversationTimeline({
     onOpenToolDiff,
     onOpenThread,
     renderHtmlRender,
+    renderMcpApp,
     turnItemSource,
     workflowOpening,
     onForkFromRun,
     onToggleTurnFold,
     onToggleAttemptFold,
     onToggleWorkGroup,
-    onToggleWorkEntry: (anchorKey) => preserveDisclosurePosition(anchorKey, true),
+    onToggleWorkEntry: (anchorKey, _collapsed, _entryId) =>
+      preserveDisclosurePosition(anchorKey, true),
     onCancelWorktreeSetup: onCancelWorktreeSetup ?? null,
     retryableWorkspacePreparationRunIds,
     onRetryWorkspacePreparation: onRetryWorkspacePreparation ?? null,
@@ -1422,19 +1426,20 @@ const ConversationTimeline = memo(function ConversationTimeline({
             label={
               parentThreadLink.relation?.label ??
               (parentThreadLink.sideChat
-                ? gt({
-                    context: "divider label; the parent thread title follows as a link",
-                  })`Context from`
-                : gt({
-                    context: "divider label; the parent thread title follows as a link",
-                  })`Subagent of`)
+                ? gt("Context from", {
+                    $context: "divider label; the parent thread title follows as a link",
+                  })
+                : gt("Subagent of", {
+                    $context: "divider label; the parent thread title follows as a link",
+                  }))
             }
             detail={
               parentThreadLink.environmentLabel === undefined
                 ? parentThreadLink.title
-                : gt(
-                    `${{ title: parentThreadLink.title }} on ${{ environment: parentThreadLink.environmentLabel }}`,
-                  )
+                : gt("{title} on {environment}", {
+                    title: parentThreadLink.title,
+                    environment: parentThreadLink.environmentLabel,
+                  })
             }
             icon={parentThreadLink.sideChat ? MessagesSquareIcon : BotIcon}
             {...(parentThreadLink.open === undefined

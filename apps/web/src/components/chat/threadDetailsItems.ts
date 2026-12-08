@@ -81,3 +81,50 @@ export const RESET_THREAD_DETAILS_ITEMS = {
   threadDetailsItems: {},
   threadDetailsUsageEnabled: false,
 } satisfies Partial<ClientSettings>;
+
+const DEFAULT_THREAD_DETAILS_ORDER = THREAD_DETAILS_ITEMS.map((item) => item.id);
+
+type ThreadDetailsOrderSettings = Pick<ClientSettings, "threadDetailsOrder">;
+
+/** Saved order first (known ids only), then any missing ids in their default place. */
+export function resolveThreadDetailsOrder(
+  settings: ThreadDetailsOrderSettings,
+): ReadonlyArray<ThreadDetailsItemId> {
+  const known = new Set<string>(DEFAULT_THREAD_DETAILS_ORDER);
+  const ordered: ThreadDetailsItemId[] = [];
+  const seen = new Set<string>();
+  for (const id of settings.threadDetailsOrder) {
+    if (!known.has(id) || seen.has(id)) continue;
+    seen.add(id);
+    ordered.push(id as ThreadDetailsItemId);
+  }
+  for (const id of DEFAULT_THREAD_DETAILS_ORDER) {
+    if (!seen.has(id)) ordered.push(id);
+  }
+  return ordered;
+}
+
+/**
+ * Moves `block` to sit before `before`. An order equal to the default saves as `[]` so later
+ * default changes still reach it.
+ */
+export function moveThreadDetailsBlock(
+  order: ReadonlyArray<ThreadDetailsItemId>,
+  block: ThreadDetailsItemId,
+  before: ThreadDetailsItemId,
+): ClientSettings["threadDetailsOrder"] {
+  if (block === before) return persistThreadDetailsOrder(order);
+  const without = order.filter((id) => id !== block);
+  const index = without.indexOf(before);
+  const next =
+    index === -1
+      ? [...without, block]
+      : [...without.slice(0, index), block, ...without.slice(index)];
+  return persistThreadDetailsOrder(next);
+}
+
+function persistThreadDetailsOrder(
+  order: ReadonlyArray<ThreadDetailsItemId>,
+): ClientSettings["threadDetailsOrder"] {
+  return order.every((id, index) => id === DEFAULT_THREAD_DETAILS_ORDER[index]) ? [] : [...order];
+}

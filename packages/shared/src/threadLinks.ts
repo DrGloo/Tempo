@@ -327,11 +327,7 @@ export function formatThreadLink(ref: ThreadLink, label?: string): string {
 }
 
 /** What a person copies out of Tempo: a Markdown link that opens the thread anywhere. */
-export function formatHostedThreadLink(
-  ref: ScopedThreadRef,
-  label: string,
-  origin?: string,
-): string {
+function _formatHostedThreadLink(ref: ScopedThreadRef, label: string, origin?: string): string {
   const href = hostedThreadLink(ref, origin);
   const cleaned = linkLabel(label);
   return cleaned ? `[${cleaned}](${href})` : href;

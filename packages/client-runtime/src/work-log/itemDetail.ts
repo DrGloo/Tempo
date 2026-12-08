@@ -5,6 +5,7 @@ import type {
 } from "@drgloo/contracts";
 import { commandItemOutput } from "@drgloo/shared/commandOutput";
 import { MCP_APP_OUTPUT_KEY } from "@drgloo/shared/mcpApp";
+import { isJavaScriptReplTool } from "@drgloo/shared/toolActivity";
 import {
   mcpToolResultOutput,
   toolOutputImageBlocks,
@@ -72,8 +73,41 @@ function parseJson(text: string): unknown {
 
 export function isJsonToolText(text: string): boolean {
   if (parseJson(text) !== undefined) return true;
-  const documents = text.trim().split(/\n\s*\n/);
-  return documents.length > 1 && documents.every((document) => parseJson(document) !== undefined);
+  const trimmed = text.trim();
+  const documents = trimmed.split(/\n\s*\n/);
+  if (documents.length > 1 && documents.every((document) => parseJson(document) !== undefined)) {
+    return true;
+  }
+  return trimmed
+    .split(/\n\s*/)
+    .every((line) => /^[[{]/.test(line) && parseJson(line) !== undefined);
+}
+
+interface ToolArgument {
+  readonly key: string;
+  readonly text: string;
+  readonly inlineJson: boolean;
+}
+
+export function toolArgumentLanguage(
+  argument: ToolArgument,
+  tool?: Pick<
+    Extract<OrchestrationV2TurnItem, { type: "dynamic_tool" }>,
+    "toolName" | "nativeItemRef"
+  >,
+): "html" | "typescript" | "json" | null {
+  const { key, inlineJson } = argument;
+  if (inlineJson) return "json";
+  if (key === "html") return "html";
+  if (
+    key === "code" &&
+    (isJavaScriptReplTool(tool?.toolName) ||
+      (tool?.toolName === "execute" && tool.nativeItemRef?.driver === "opencode"))
+  ) {
+    return "typescript";
+  }
+  const text = argument.text.trim();
+  return (/^[[{]/.test(text) || text.includes("\n")) && isJsonToolText(text) ? "json" : null;
 }
 
 // Strings match whole so numbers inside them are skipped. Scan only parsed JSON: every string closes.
@@ -136,7 +170,7 @@ export function toolCallLines(input: {
   readonly args?: unknown;
 }): {
   readonly command: string | null;
-  readonly args: ReadonlyArray<readonly [string, string]> | null;
+  readonly args: ReadonlyArray<ToolArgument> | null;
   readonly argsText: string | null;
 } {
   if (input.command !== undefined) {
@@ -145,20 +179,20 @@ export function toolCallLines(input: {
   }
   const args = input.args;
   if (isRecord(args) && !isSummarizedValue(args)) {
-    const entries = Object.entries(args).flatMap(
-      ([key, value]): Array<readonly [string, string]> => {
-        if (value === undefined) return [];
-        // An empty string or null can be the point of a call (a clear or reset), so show it.
-        return [
-          [
-            key,
+    const entries = Object.entries(args).flatMap(([key, value]): ToolArgument[] => {
+      if (value === undefined) return [];
+      // An empty string or null can be the point of a call (a clear or reset), so show it.
+      return [
+        {
+          key,
+          text:
             typeof value === "string" && value !== ""
               ? value
               : (JSON.stringify(value) ?? String(value)),
-          ],
-        ];
-      },
-    );
+          inlineJson: value === null || typeof value === "boolean" || typeof value === "number",
+        },
+      ];
+    });
     return { command: null, args: entries.length > 0 ? entries : null, argsText: null };
   }
   return { command: null, args: null, argsText: formatToolValue(args) };

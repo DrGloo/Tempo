@@ -970,12 +970,22 @@ const usePullRequestTurnRefreshQuery = createMergedEnvironmentQuery(
     pullRequestEnvironment.refreshes({ environmentId, input: {} }),
 );
 
+function pullRequestRefreshRevision(
+  signal: number | { readonly revision: number } | null,
+): number | null {
+  if (signal === null) return null;
+  return typeof signal === "number" ? signal : signal.revision;
+}
+
 export function usePullRequestTurnRefreshes(
   environmentIds: ReadonlyArray<EnvironmentId>,
 ): ReadonlyArray<readonly [EnvironmentId, number]> {
   return usePullRequestTurnRefreshQuery(
     environmentIds.map((environmentId) => ({ environmentId, input: {} })),
-  ).values;
+  ).values.flatMap(([environmentId, signal]) => {
+    const revision = pullRequestRefreshRevision(signal);
+    return revision === null ? [] : [[environmentId, revision] as const];
+  });
 }
 
 export function usePullRequestTurnRefresh(
@@ -987,7 +997,7 @@ export function usePullRequestTurnRefresh(
       ? pullRequestEnvironment.refreshes({ environmentId, input: {} })
       : pullRequestEnvironment.refreshesForRef({ environmentId, input: reference }),
   );
-  return AsyncResult.getOrElse(result, () => null);
+  return pullRequestRefreshRevision(AsyncResult.getOrElse(result, () => null));
 }
 
 export interface MergedPullRequestListView {

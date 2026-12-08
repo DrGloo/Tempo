@@ -4,7 +4,7 @@ import { FileDiff } from "@pierre/diffs/react";
 import { isUserAuthoredReviewComment } from "@drgloo/shared/reviewCommentFormat";
 import { useRenderedAppearance } from "../../hooks/useTheme";
 import { DiffWorkerPoolProvider } from "../DiffWorkerPoolProvider";
-import { getRenderablePatch, useDiffThemeName, resolveFileDiffPath } from "../../lib/diffRendering";
+import { getRenderablePatch, diffThemeName, resolveFileDiffPath } from "../../lib/diffRendering";
 import { PREFERRED_HIGHLIGHTER } from "../../lib/syntaxHighlighting";
 import ChatMarkdown from "../ChatMarkdown";
 import type { MarkdownExtensions } from "../../markdown/wordsHast";
@@ -26,7 +26,7 @@ export default function UserMessageReviewCommentCard({
 }) {
   const m = useMessages();
   const renderedAppearance = useRenderedAppearance();
-  const diffThemeName = useDiffThemeName(renderedAppearance);
+  const themeName = diffThemeName(renderedAppearance);
   const ctx = use(TimelineRowCtx);
   const patch = buildReviewCommentRenderablePatch(comment);
   const renderablePatch = getRenderablePatch(patch, `review-comment:${comment.id}`, undefined, m);
@@ -73,7 +73,7 @@ export default function UserMessageReviewCommentCard({
               options={{
                 collapsed: false,
                 diffStyle: "unified",
-                theme: diffThemeName,
+                theme: themeName,
                 preferredHighlighter: PREFERRED_HIGHLIGHTER,
               }}
             />

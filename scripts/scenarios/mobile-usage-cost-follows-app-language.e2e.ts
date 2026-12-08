@@ -5,7 +5,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
-import { MOBILE, MOBILE_T3_HOME } from "../e2e.config.ts";
+import { MOBILE, MOBILE_TEMPO_HOME } from "../e2e.config.ts";
 import { IOS, test } from "./tempo-mobile.ts";
 import { rpcClient, runPromise } from "./tempo.ts";
 
@@ -15,7 +15,7 @@ test("Mobile Usage formats costs in German", IOS, async ({ tempo, app, screen, d
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const sessionDir = path.join(MOBILE_T3_HOME, "pi-history");
+      const sessionDir = path.join(MOBILE_TEMPO_HOME, "pi-history");
       const timestamp = DateTime.formatIso(yield* DateTime.now);
       yield* fs.makeDirectory(sessionDir, { recursive: true });
       yield* fs.writeFileString(
@@ -38,7 +38,7 @@ test("Mobile Usage formats costs in German", IOS, async ({ tempo, app, screen, d
           .map((entry) => JSON.stringify(entry))
           .join("\n") + "\n",
       );
-      const client = yield* rpcClient(MOBILE_T3_HOME, `http://127.0.0.1:${MOBILE.serverPort}`);
+      const client = yield* rpcClient(MOBILE_TEMPO_HOME, `http://127.0.0.1:${MOBILE.serverPort}`);
       yield* client["server.updateSettings"]({
         patch: {},
         providerInstanceMutation: {
@@ -48,7 +48,7 @@ test("Mobile Usage formats costs in German", IOS, async ({ tempo, app, screen, d
             driver: ProviderDriverKind.make("pi"),
             enabled: true,
             usageAccess: "allowed",
-            config: { binaryPath: path.join(MOBILE_T3_HOME, "bin", "no-model") },
+            config: { binaryPath: path.join(MOBILE_TEMPO_HOME, "bin", "no-model") },
             environment: [
               { name: "PI_CODING_AGENT_SESSION_DIR", value: sessionDir, sensitive: false },
             ],

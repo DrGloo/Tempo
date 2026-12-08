@@ -117,7 +117,7 @@ const REQUEST_ADDRESS_ATTRIBUTES = new Set([
   "server.port",
 ]);
 
-export function nonInterferingTracer(delegate: Tracer.Tracer): Tracer.Tracer {
+function nonInterferingTracer(delegate: Tracer.Tracer): Tracer.Tracer {
   return Tracer.make({
     span(options) {
       const span = delegate.span(options);
@@ -163,7 +163,7 @@ function gatedTracer(delegate: Tracer.Tracer, isEnabled: () => boolean): Tracer.
   });
 }
 
-export function layer(
+function _layer(
   config: RelayClientTracingConfig | null,
   resource: RelayClientTracingResource,
   options?: { readonly isEnabled?: () => boolean },

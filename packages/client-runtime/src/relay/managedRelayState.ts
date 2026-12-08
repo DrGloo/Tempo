@@ -233,7 +233,7 @@ export const deregisterManagedRelayEnvironment = Effect.fn(
 });
 
 /** Returns the Tempo Chat page URL where the signed-in user confirms the link. */
-export const createManagedRelayTempoChatLinkRequest = Effect.fn(
+const _createManagedRelayTempoChatLinkRequest = Effect.fn(
   "clientRuntime.managedRelaySession.createTempoChatLinkRequest",
 )(function* (registry: AtomRegistry.AtomRegistry, input: { readonly accountId: string }) {
   const clerkToken = yield* requireSessionClerkToken(registry, input.accountId, "link-tempochat");
@@ -241,13 +241,17 @@ export const createManagedRelayTempoChatLinkRequest = Effect.fn(
   return (yield* relay.createTempoChatLinkRequest({ clerkToken })).url;
 });
 
-export const unlinkManagedRelayTempoChat = Effect.fn(
-  "clientRuntime.managedRelaySession.unlinkTempoChat",
-)(function* (registry: AtomRegistry.AtomRegistry, input: { readonly accountId: string }) {
-  const clerkToken = yield* requireSessionClerkToken(registry, input.accountId, "unlink-tempochat");
-  const relay = yield* ManagedRelay.ManagedRelayClient;
-  yield* relay.unlinkTempoChat({ clerkToken });
-});
+const _unlinkManagedRelayTempoChat = Effect.fn("clientRuntime.managedRelaySession.unlinkTempoChat")(
+  function* (registry: AtomRegistry.AtomRegistry, input: { readonly accountId: string }) {
+    const clerkToken = yield* requireSessionClerkToken(
+      registry,
+      input.accountId,
+      "unlink-tempochat",
+    );
+    const relay = yield* ManagedRelay.ManagedRelayClient;
+    yield* relay.unlinkTempoChat({ clerkToken });
+  },
+);
 
 function requireClerkToken(
   get: Atom.AtomContext,
@@ -279,7 +283,7 @@ function describeManagedRelayFailure(cause: Cause.Cause<unknown>): {
     : { ...translatableMessage(msg("Could not load Tempo Connect data.")), traceId };
 }
 
-export function readManagedRelaySnapshotState<A>(
+function _readManagedRelaySnapshotState<A>(
   result: AsyncResult.AsyncResult<A, unknown>,
 ): ManagedRelaySnapshotState<A> {
   const failure = result._tag === "Failure" ? describeManagedRelayFailure(result.cause) : null;

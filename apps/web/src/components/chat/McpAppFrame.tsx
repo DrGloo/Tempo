@@ -9,7 +9,6 @@ import {
   type McpAppHost,
   type McpAppHostContext,
 } from "@drgloo/client-runtime/mcp-apps";
-import { assetUrlStateFromResult } from "@drgloo/client-runtime/state/assets";
 import { squashAtomCommandFailure } from "@drgloo/client-runtime/state/runtime";
 import {
   clampMcpAppHeight,
@@ -34,13 +33,10 @@ import { Button } from "~/components/ui/button";
 import { isElectron } from "~/env";
 import { m } from "~/i18n/messages";
 import { cn } from "~/lib/utils";
-import { assetEnvironment } from "~/state/assets";
 import { useEnvironmentQuery } from "~/state/query";
 import { useTurnItemDetail } from "~/state/queries";
 import { mcpAppEnvironment } from "~/state/mcpApps";
 import { useAtomCommand } from "~/state/use-atom-command";
-import { useAtomQueryRunner } from "~/state/use-atom-query-runner";
-import { usePreparedConnection } from "~/state/session";
 import { observeResize } from "~/lib/observeResize";
 import { attachMcpAppDocumentLink } from "./mcpAppDocumentLink";
 import { useNativeTitlebarHeight } from "~/lib/windowControlsOverlay";
@@ -140,12 +136,14 @@ export function McpAppFrame(props: {
   };
   // The frame keeps its first URL: a re-minted one would reload the app.
   const [src, setSrc] = useState<string | null>(null);
+  const [documentProof, setDocumentProof] = useState<string | null>(null);
   const asset = useLongLivedAssetUrl(src === null ? props.environmentId : null, resource);
   if (src === null && asset._tag === "Success") {
     // The app paints before `ui/initialize`, so it reads the initial scheme from its URL.
     const url = new URL(asset.url);
     url.searchParams.set(MCP_APP_COLOR_SCHEME_PARAM, theme.appearance);
     setSrc(url.toString());
+    setDocumentProof(null);
   }
 
   const detail = useTurnItemDetail({
@@ -178,12 +176,6 @@ export function McpAppFrame(props: {
   const updateModelContext = useAtomCommand(mcpAppEnvironment.updateModelContext, {
     reportFailure: false,
   });
-  const createAssetUrl = useAtomQueryRunner(assetEnvironment.createUrl, {
-    reportFailure: false,
-    refresh: true,
-  });
-  const connection = usePreparedConnection(props.environmentId);
-  const httpBaseUrl = connection._tag === "Some" ? connection.value.httpBaseUrl : null;
 
   // Read live values without rebuilding the host and losing the app session.
   const readLive = useStableCallback(() => ({
@@ -194,8 +186,6 @@ export function McpAppFrame(props: {
     toolInfo,
     readResource,
     updateModelContext,
-    createAssetUrl,
-    httpBaseUrl,
     displayMode,
     toolDefinition,
   }));
@@ -292,10 +282,20 @@ export function McpAppFrame(props: {
       const { environmentId, threadId, itemId } = readLive().props;
       return { environmentId, input: { threadId, itemId } };
     };
+    if (documentProof === null) {
+      setBridgeMissing(true);
+      return () => {
+        frameRef.current = null;
+      };
+    }
     const documentLink = attachMcpAppDocumentLink(
       frame,
+      documentProof,
       (data) => host.receive(data),
-      () => setBridgeMissing(true),
+      (reason) => {
+        if (reason === "missing") setBridgeMissing(true);
+        else setNavigatedAway(true);
+      },
     );
     const host = makeMcpAppHost({
       app,
@@ -416,29 +416,15 @@ export function McpAppFrame(props: {
           if (hostRef.current === host) setClosed(true);
         });
       },
-      loadToolOutputImage: async (index) => {
-        const current = readLive();
-        const { environmentId, threadId, itemId } = current.props;
-        const resource = { _tag: "tool-output-image" as const, threadId, itemId, index };
-        const asset = assetUrlStateFromResult(
-          await current.createAssetUrl({ environmentId, input: { resource } }),
-          readLive().httpBaseUrl,
-        );
-        if (asset._tag !== "Success") return undefined;
-        const response = await fetch(asset.url);
-        return response.ok ? new Uint8Array(await response.arrayBuffer()) : undefined;
-      },
       onSizeChanged: (size) => {
         // Ignore fullscreen height when restoring inline sizing.
         if (readLive().displayMode === "fullscreen") return;
         if (size.height !== undefined) setHeight(clampMcpAppHeight(size.height));
       },
-      onInitialized: () => setRevealed(true),
     });
     hostRef.current = host;
-    window.addEventListener("message", documentLink.receive);
     return () => {
-      window.removeEventListener("message", documentLink.receive);
+      documentLink.dispose();
       void host.teardown();
       hostRef.current = null;
       frameRef.current = null;

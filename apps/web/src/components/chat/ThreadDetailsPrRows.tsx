@@ -29,7 +29,7 @@ import { setThreadDetailsExpanded, useThreadDetailsExpanded } from "~/threadDeta
 
 import { useOpenPrLink } from "../../lib/openPullRequestLink";
 import {
-  useLinkedPullRequestStatus,
+  linkedPullRequestSnapshotStatus,
   prStatusIndicator,
   useThreadDisplayedPullRequest,
 } from "../ThreadStatusIndicators";
@@ -38,7 +38,7 @@ import { ThreadDetailsPrRow } from "./ThreadDetailsPrRow";
 
 function ThreadDetailsPrLinkRow({
   environmentId,
-  projectId,
+  projectId: _projectId,
   link,
   onOpen,
   onActed,
@@ -63,7 +63,7 @@ function ThreadDetailsPrLinkRow({
           projects.filter((candidate) => candidate.environmentId === environmentId),
           parsed,
         ) ?? null);
-  const linked = useLinkedPullRequestStatus(environmentId, projectId, link);
+  const linked = linkedPullRequestSnapshotStatus(link);
   const pr = linked?.pr ?? null;
   return (
     <ThreadDetailsPrRow

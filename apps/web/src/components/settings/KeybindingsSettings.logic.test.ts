@@ -1,7 +1,8 @@
 import { assert, describe, expect, it } from "vite-plus/test";
-import { type ResolvedKeybindingsConfig } from "@drgloo/contracts";
+import { STATIC_KEYBINDING_COMMANDS, type ResolvedKeybindingsConfig } from "@drgloo/contracts";
 import {
   compileResolvedKeybindingsConfig,
+  mergeWithDefaultKeybindings,
   parseKeybindingShortcut,
 } from "@drgloo/shared/keybindings";
 
@@ -13,7 +14,10 @@ import { resolveShortcutCommand } from "../../keybindings";
 import {
   buildKeybindingRows,
   buildWhenVariableOptions,
+  commandLabel,
+  commandMatchesQuery,
   filterKeybindingRows,
+  groupKeybindingRows,
   keybindingConflictLabels,
   keybindingFromKeyboardEvent,
   parseWhenExpressionDraft,

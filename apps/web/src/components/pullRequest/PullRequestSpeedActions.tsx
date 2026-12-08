@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { PullRequestAction, PullRequestSummary } from "@drgloo/contracts";
-import { msg, useGT, useMessages, select } from "gt-react";
+import { msg, useGT, useMessages } from "gt-react";
 import { createContext, use, type ReactNode } from "react";
 import type { ChangeRequestTerminology } from "@drgloo/client-runtime/source-control-clients";
 
@@ -91,14 +91,8 @@ export function PullRequestSpeedActions<Entry extends PullRequestSpeedActionEntr
       busy={busy}
       pending={actionPending || closing}
       label={gt(
-        `Quick actions for ${select(
-          { term: changeRequestTermKind(terminology) },
-          {
-            mr: "merge request",
-            cr: "change request",
-            other: "pull request",
-          },
-        )} #${{ number: entry.number }}`,
+        "Quick actions for {term, select, mr {merge request} cr {change request} other {pull request}} #{number}",
+        { term: changeRequestTermKind(terminology), number: entry.number },
       )}
     >
       {actions.map((action) => {
@@ -107,14 +101,8 @@ export function PullRequestSpeedActions<Entry extends PullRequestSpeedActionEntr
         const stackTooltip =
           action === "merge" && entry.stack !== undefined
             ? gt(
-                `Open this ${select(
-                  { term: changeRequestTermKind(terminology) },
-                  {
-                    mr: "merge request",
-                    cr: "change request",
-                    other: "pull request",
-                  },
-                )} to merge its stack`,
+                "Open this {term, select, mr {merge request} cr {change request} other {pull request}} to merge its stack",
+                { term: changeRequestTermKind(terminology) },
               )
             : undefined;
         return (

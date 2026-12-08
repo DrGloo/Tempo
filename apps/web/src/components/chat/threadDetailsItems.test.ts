@@ -4,6 +4,7 @@ import {
   moveThreadDetailsBlock,
   resolveThreadDetailsOrder,
   resolveThreadDetailsVisibility,
+  THREAD_DETAILS_ITEMS,
 } from "./threadDetailsItems";
 
 describe("thread details items", () => {
@@ -23,34 +24,36 @@ describe("thread details items", () => {
   it("orders blocks from the saved list, keeping unknown ids out and missing ones near their default neighbor", () => {
     expect(
       resolveThreadDetailsOrder({
-        threadDetailsOrder: ["relationships", "retired", "environment", "branch", "relationships"],
+        threadDetailsOrder: ["lineage", "retired", "environment", "branch", "lineage"],
       }),
     ).toEqual([
-      "relationships",
-      "tasks",
-      "usage",
-      "context",
-      "machineLoad",
+      "lineage",
       "environment",
       "openIn",
       "scripts",
       "branch",
-      "git",
-      "repositories",
+      "gitActions",
+      "changes",
       "servers",
       "automations",
+      "sideChats",
+      "tasks",
+      "usage",
+      "context",
+      "machineLoad",
     ]);
   });
 
   it("saves an order equal to the default as empty", () => {
     const order = resolveThreadDetailsOrder({ threadDetailsOrder: [] });
+    expect(order).toEqual(THREAD_DETAILS_ITEMS.map((item) => item.id));
     const moved = moveThreadDetailsBlock(order, "usage", "environment");
     expect(moved[0]).toBe("usage");
     expect(
       moveThreadDetailsBlock(
         resolveThreadDetailsOrder({ threadDetailsOrder: moved }),
         "usage",
-        "tasks",
+        "context",
       ),
     ).toEqual([]);
     expect(moveThreadDetailsBlock(order, "environment", "openIn").slice(0, 2)).toEqual([

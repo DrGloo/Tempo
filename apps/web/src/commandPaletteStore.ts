@@ -63,7 +63,7 @@ export function isCommandPalettePopupMounted(): boolean {
 }
 
 /** Called from inside the popup, so it counts exactly while the popup element is in the DOM. */
-export function useCommandPalettePopupMount(): void {
+function _useCommandPalettePopupMount(): void {
   // oxlint-disable-next-line tempo/no-unreasoned-state-sync -- Every keydown listener asks whether the popup is on screen; a counter kept at commit time spares them a document query per keystroke.
   useLayoutEffect(() => {
     mountedPopups += 1;

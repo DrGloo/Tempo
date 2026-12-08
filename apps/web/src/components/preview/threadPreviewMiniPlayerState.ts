@@ -30,14 +30,14 @@ import {
 // chat canvas lays out the frame from the same source size the player uses. One
 // slot is enough, since only the shown thread renders a player, and it keeps the
 // store from collecting an entry for every tab a session ever streamed.
-export const useStreamedSourceSize = create<{
+const useStreamedSourceSize = create<{
   readonly key: string;
   readonly viewport: PreviewStreamViewport;
 } | null>(() => null);
 
 // The source size a resize in progress lays the frame out from, so a source that changes shape
 // under a held handle cannot resize the player by itself. Same single slot as above.
-export const useHeldSourceSize = create<{
+const useHeldSourceSize = create<{
   readonly key: string;
   readonly source: PreviewMiniPlayerSize;
 } | null>(() => null);
@@ -46,22 +46,19 @@ const NO_DEVICE_SCREEN_ATOM = Atom.make<DeviceScreenSize | null>(null).pipe(
   Atom.withLabel("device-stream-screen:none"),
 );
 
-export const streamedSourceKey = (threadRef: ScopedThreadRef, sourceKey: string) =>
+const streamedSourceKey = (threadRef: ScopedThreadRef, sourceKey: string) =>
   `${scopedThreadKey(threadRef)}\u0000${sourceKey}`;
 
 // The mini player's device stream view, named so the canvas can read the
 // screen size that view reports. Not per thread: only the active thread's player
 // mounts, so switching threads that float the same device keeps its stream.
-export const miniPlayerDeviceViewId = (
+const miniPlayerDeviceViewId = (
   threadRef: ScopedThreadRef,
   source: Extract<PreviewMiniPlayerSource, { kind: "device" }>,
 ) =>
   `preview-mini-player\u0000${deviceScreenKey(threadRef.environmentId, source.hostId, source.deviceId)}`;
 
-export function useBrowserMiniPlayerSource(
-  threadRef: ScopedThreadRef | null,
-  tabId: string | null,
-) {
+function useBrowserMiniPlayerSource(threadRef: ScopedThreadRef | null, tabId: string | null) {
   const previewState = useThreadPreviewState(threadRef);
   const snapshot = tabId === null ? null : (previewState.sessions[tabId] ?? null);
   const runtimeTabId =

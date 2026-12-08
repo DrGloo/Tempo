@@ -367,7 +367,7 @@ export interface TailscaleExitNode {
  * `tailscale down`, so it is in use only while the backend is running. It has
  * no name; the name comes from the peer marked `ExitNode: true`.
  */
-export const parseTailscaleExitNode = (
+const _parseTailscaleExitNode = (
   rawStatusJson: string,
 ): Effect.Effect<TailscaleExitNode | null, TailscaleStatusParseError> =>
   decodeTailscaleExitNodeJson(rawStatusJson).pipe(
@@ -407,7 +407,7 @@ const decodeTailscaleTailnetJson = Schema.decodeEffect(Schema.fromJsonString(Tai
  * for them through Tailscale's tunnel. Stopped or in userspace networking (no
  * TUN), Tailscale still lists them, but traffic to them leaves without it.
  */
-export const parseTailscaleRoutedAddresses = (
+const parseTailscaleRoutedAddresses = (
   rawStatusJson: string,
 ): Effect.Effect<ReadonlySet<string>, TailscaleStatusParseError> =>
   decodeTailscaleTailnetJson(rawStatusJson).pipe(
@@ -423,10 +423,10 @@ export const parseTailscaleRoutedAddresses = (
     ),
   );
 
-export const readTailscaleRoutedAddresses = readTailscaleOutput("status", [
-  "status",
-  "--json",
-]).pipe(Effect.flatMap(tailscaleStdout), Effect.flatMap(parseTailscaleRoutedAddresses));
+const _readTailscaleRoutedAddresses = readTailscaleOutput("status", ["status", "--json"]).pipe(
+  Effect.flatMap(tailscaleStdout),
+  Effect.flatMap(parseTailscaleRoutedAddresses),
+);
 
 const TailscalePrefsJson = Schema.Struct({
   RunSSH: Schema.optional(Schema.Unknown),
@@ -439,7 +439,7 @@ const decodeTailscalePrefsJson = Schema.decodeEffect(Schema.fromJsonString(Tails
  * `tailscale status --json` does not report this for the local node. `tailscale
  * down` clears WantRunning but keeps RunSSH, so check both.
  */
-export const parseTailscaleSshEnabled = (
+const parseTailscaleSshEnabled = (
   rawPrefsJson: string,
 ): Effect.Effect<boolean, TailscaleStatusParseError> =>
   decodeTailscalePrefsJson(rawPrefsJson).pipe(

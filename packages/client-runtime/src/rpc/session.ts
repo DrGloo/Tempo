@@ -36,6 +36,7 @@ import { makeWsRpcProtocolClient, PING_TIMEOUT, type WsRpcProtocolClient } from 
 import { NETWORK_BLOCKING_HINT, UNRESPONSIVE_HOST_HINT } from "../errors/network.ts";
 import type {
   ConnectionAttemptError,
+  ConnectionTarget,
   ConnectionTransientError,
   PreparedConnection,
 } from "../connection/model.ts";
@@ -67,12 +68,18 @@ export interface RpcSession {
 }
 
 export interface RpcSessionOptions {
-  readonly environmentThemes?: boolean;
+  readonly omitKeybindings?: boolean;
+  readonly keybindingsOverridesOnly?: boolean;
+  readonly modelCapabilityProfiles?: boolean;
+  readonly sparseSettings?: boolean;
+  readonly environmentThemes?: boolean | ((target: ConnectionTarget) => boolean);
   readonly usageLimitSources?: boolean;
+  readonly hostPressure?: boolean;
   readonly usageLimitsCommand?: boolean;
   readonly providerCatalogsOnDemand?: boolean;
   readonly providerCatalogDigests?: boolean;
   readonly providerStatusDeltas?: boolean;
+  readonly pingInterval?: Duration.Input;
 }
 
 export class RpcSessionFactory extends Context.Service<

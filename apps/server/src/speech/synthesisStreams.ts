@@ -411,7 +411,7 @@ const make = Effect.gen(function* () {
 
 export const layer = Layer.effect(SpeechSynthesisStreams, make);
 
-export const speechSynthesisAudioRouteLayer = Layer.unwrap(
+const _speechSynthesisAudioRouteLayer = Layer.unwrap(
   Effect.gen(function* () {
     const streams = yield* SpeechSynthesisStreams;
     return HttpRouter.add(

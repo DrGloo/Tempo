@@ -1277,6 +1277,7 @@ export function PullRequestsPage() {
         <RightPanelMaximizeControl
           maximized={rightPanelMaximized}
           onToggle={toggleRightPanelMaximized}
+          shortcutLabel={null}
         />
       ) : null}
       {panelToggleControls}

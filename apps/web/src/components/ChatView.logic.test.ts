@@ -475,6 +475,7 @@ describe("waitForRevertedMessage", () => {
         text: sentPrompt,
         context: { version: 1, records: [mentioned, machine] },
       },
+      runs: projection.runs,
       environmentId: threadRef.environmentId,
       routeThreadRef: threadRef,
       threadId: threadRef.threadId,

@@ -17,7 +17,10 @@ export function BinaryFilePreview(props: {
     <Suspense fallback={<FileSurfaceLoading />}>
       <BinaryViewer
         key={JSON.stringify([props.src, allowLargeFile])}
-        {...props}
+        src={props.src}
+        name={props.name}
+        kind={props.kind}
+        {...(props.onRetry === undefined ? {} : { onRetry: props.onRetry })}
         allowLargeFile={allowLargeFile}
         onLoadAnyway={() => setLoadAnyway(true)}
       />

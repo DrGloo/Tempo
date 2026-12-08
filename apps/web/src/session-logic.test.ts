@@ -31,6 +31,7 @@ import {
   deriveRevertTurnCountByUserMessageId,
   derivePhase,
   isLatestRunSettled,
+  providerErrorPresentation,
   selectMessageImageResources,
   type TimelineEntry,
   workEntryDisplayIndicatesToolFailure,

@@ -2,7 +2,7 @@ import {
   commandHighlightLanguage,
   withVisibleControlCharacters,
 } from "@drgloo/client-runtime/work-log/command-label";
-import { msg, useGT } from "gt-react";
+import { useGT } from "gt-react";
 import { CheckIcon, CopyIcon, PlayIcon } from "lucide-react";
 import { Suspense, use } from "react";
 
@@ -63,9 +63,7 @@ export function ShellCommandBlock({
   const gt = useGT();
   const resolvedTheme = useRenderedAppearance();
   const code = withVisibleControlCharacters(command.trim());
-  const { copyToClipboard, isCopied: copied } = useCopyToClipboard({
-    errorMessage: msg("Could not copy the command."),
-  });
+  const { copyToClipboard, isCopied: copied } = useCopyToClipboard();
   if (!code) return null;
   const plain = <PlainWords code={code} />;
   return (

@@ -15,14 +15,25 @@ export async function boundedZip(
     xmlLimit?: number;
     ratioFloor?: number;
     markupLimit?: number;
+    password?: string | undefined;
+    maxEntries?: number;
+    maxFileBytes?: number;
+    signal?: AbortSignal | undefined;
   } = {},
 ) {
   if (bytes.byteLength > ARCHIVE_MAX_BYTES) throw new ZipError({ code: "file-too-large" });
-  checkZipDirectory(bytes, ARCHIVE_MAX_ENTRIES);
+  const maxEntries = limits.maxEntries ?? ARCHIVE_MAX_ENTRIES;
+  const { encrypted } = checkZipDirectory(bytes, maxEntries);
+  if (encrypted) {
+    if (limits.password === undefined) throw new ZipError({ code: "password-required" });
+    // Encrypted ZIP decoding needs @zip.js/zip.js; until that lands, surface a clear code.
+    throw new ZipError({ code: "encryption-unsupported" });
+  }
+  limits.signal?.throwIfAborted();
   const zip = await JSZip.loadAsync(bytes);
+  limits.signal?.throwIfAborted();
   const entries = Object.values(zip.files);
-  if (entries.length > ARCHIVE_MAX_ENTRIES)
-    throw new ZipError({ code: "archive-too-many-entries" });
+  if (entries.length > maxEntries) throw new ZipError({ code: "archive-too-many-entries" });
   const files = new Map<
     string,
     { bytes: Uint8Array<ArrayBuffer>; date: Date; directory: boolean }
@@ -52,6 +63,7 @@ export async function boundedZip(
             total >
               Math.max(limits.ratioFloor ?? 0, Math.max(1, bytes.byteLength) * ARCHIVE_MAX_RATIO) ||
             length > entryLimit ||
+            (limits.maxFileBytes !== undefined && length > limits.maxFileBytes) ||
             (entry.name.endsWith(".xml") && length > (limits.xmlLimit ?? 8 * 1024 * 1024))
           ) {
             stream.pause();

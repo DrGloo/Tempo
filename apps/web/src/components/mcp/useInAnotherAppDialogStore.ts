@@ -3,7 +3,7 @@ import { Atom } from "effect/reactivity";
 
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 
-export const mcpAppDialogRequestAtom = Atom.make<{
+const mcpAppDialogRequestAtom = Atom.make<{
   readonly environmentId: EnvironmentId | null;
 } | null>(null).pipe(Atom.keepAlive, Atom.withLabel("mcp:use-in-another-app"));
 
@@ -12,6 +12,6 @@ export function openUseInAnotherApp(environmentId: EnvironmentId | null): void {
   appAtomRegistry.set(mcpAppDialogRequestAtom, { environmentId });
 }
 
-export function closeUseInAnotherApp(): void {
+function _closeUseInAnotherApp(): void {
   appAtomRegistry.set(mcpAppDialogRequestAtom, null);
 }
