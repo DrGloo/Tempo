@@ -3,6 +3,7 @@ import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
+import * as PlatformError from "effect/PlatformError";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -18,6 +19,7 @@ import {
   VcsProcessTimeoutError,
 } from "@drgloo/contracts";
 import { firstNonEmptyLine } from "@drgloo/source-control-core/server/discovery";
+import { userFacingSourceControlDetail } from "@drgloo/source-control-core/server/SourceControlProvider";
 import * as HostProcess from "@drgloo/shared/HostProcess";
 import { SpawnExecutableResolution } from "@drgloo/shared/shell";
 import * as TestSourceControlHost from "@drgloo/source-control-testing/TestSourceControlHost";
