@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import * as HostProcess from "@drgloo/shared/HostProcess";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Sink from "effect/Sink";
@@ -8,7 +9,12 @@ import * as PlatformError from "effect/PlatformError";
 import { ChildProcessSpawner } from "effect/process";
 import { beforeEach, vi } from "vite-plus/test";
 
-import { resolveChromiumKeys, unwrapWindowsDpapiKey } from "./ChromiumKeys.ts";
+import {
+  ChromiumKeyError,
+  readLinuxSecret,
+  resolveChromiumKeys,
+  unwrapWindowsDpapiKey,
+} from "./ChromiumKeys.ts";
 import { LinuxBrowserSecretPath } from "./LinuxBrowserSecret.ts";
 import { BROWSER_IMPORT_SOURCES } from "./Sources.ts";
 

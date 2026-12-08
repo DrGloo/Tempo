@@ -19896,8 +19896,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }),
     getThreadHistoryPage: Effect.fn("OrchestratorV2.getThreadHistoryPage")(
       function (threadId, cursor, throughEntryId, conversationOnly, workMode) {
+        const storeWorkMode =
+          workMode === "deferred-turns"
+            ? "deferred-v2"
+            : workMode === "detached-turns"
+              ? "detached-v2"
+              : workMode;
         return projectionStore
-          .getThreadHistoryPage(threadId, cursor, throughEntryId, conversationOnly, workMode)
+          .getThreadHistoryPage(threadId, cursor, throughEntryId, conversationOnly, storeWorkMode)
           .pipe(Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause })));
       },
     ),

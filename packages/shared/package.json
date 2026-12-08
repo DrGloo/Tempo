@@ -227,6 +227,10 @@
       "types": "./src/readAloud.ts",
       "import": "./src/readAloud.ts"
     },
+    "./reviewCommentFormat": {
+      "types": "./src/reviewCommentFormat.ts",
+      "import": "./src/reviewCommentFormat.ts"
+    },
     "./hostRequest": {
       "types": "./src/hostRequest.ts",
       "import": "./src/hostRequest.ts"

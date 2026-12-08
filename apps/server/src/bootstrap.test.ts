@@ -12,7 +12,7 @@ import { vi } from "vite-plus/test";
 import * as HostProcess from "@drgloo/shared/HostProcess";
 
 import { readBootstrapEnvelope } from "./bootstrap.ts";
-import { assertSome } from "@effect/vitest/utils";
+import { assertNone, assertSome } from "@effect/vitest/utils";
 
 const openSyncInterceptor = vi.hoisted(() => ({
   failPath: null as string | null,
@@ -49,6 +49,7 @@ vi.mock("node:fs", async (importOriginal) => {
 });
 
 const windowsHost = HostProcess.Platform.defaultValue() === "win32";
+const nullDevice = windowsHost ? "\\\\.\\NUL" : "/dev/null";
 const closeIfOpen = (fd: number) => {
   try {
     NodeFS.closeSync(fd);

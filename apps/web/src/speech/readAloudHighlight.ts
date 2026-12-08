@@ -1,4 +1,4 @@
-import type { ReadAloudHighlight } from "@drgloo/client-runtime/read-aloud";
+import type { ReadAloudHighlight } from "./readAloudClientRuntime";
 import { fileLinkLabelParts } from "@drgloo/shared/fileLinks";
 import {
   readAloudFileParts,

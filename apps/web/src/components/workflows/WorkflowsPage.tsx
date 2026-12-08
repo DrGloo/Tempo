@@ -200,7 +200,7 @@ export function WorkflowsPage() {
       <div className="flex min-h-0 min-w-0 flex-1">
         <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
           <WorkspacePageHeader electron={isElectron} className="border-b">
-            <WorkspaceBreadcrumb ariaLabel={gt`Workflows breadcrumb`} className="flex-1">
+            <WorkspaceBreadcrumb ariaLabel={gt("Workflows breadcrumb")} className="flex-1">
               <WorkspaceBreadcrumbItem current={!editing}>
                 {editing ? (
                   <button
@@ -294,7 +294,7 @@ export function WorkflowsPage() {
             )}
             {environmentId === null || editing ? null : (
               <ToggleGroup
-                aria-label={gt`How to show workflows`}
+                aria-label={gt("How to show workflows")}
                 size="sm"
                 value={[queue ? "queue" : "all"]}
                 onValueChange={(next) => {
@@ -315,7 +315,7 @@ export function WorkflowsPage() {
               <Button
                 size="sm"
                 variant="outline"
-                aria-label={gt({ context: "workflow definition files" })`Definitions`}
+                aria-label={gt("Definitions", { $context: "workflow definition files" })}
                 onClick={() => openDefinitions(null)}
               >
                 <FileCode2Icon />

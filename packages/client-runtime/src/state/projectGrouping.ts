@@ -84,6 +84,23 @@ export function selectGroupDefaultProject<
   return projects.find(isRepositoryRootProject) ?? projects[0];
 }
 
+export function groupIconFallbacks<
+  TProject extends Pick<EnvironmentProject, "environmentId" | "id">,
+>(members: ReadonlyArray<TProject>, representative: Pick<TProject, "environmentId" | "id">) {
+  return members.filter(
+    (member) =>
+      member.environmentId !== representative.environmentId || member.id !== representative.id,
+  );
+}
+
+export function resolveProjectDisplayTitle(
+  project: EnvironmentProject,
+  _projects: ReadonlyArray<EnvironmentProject>,
+  _settings: ProjectGroupingSettings,
+): string {
+  return project.title;
+}
+
 export function derivePhysicalProjectKeyFromPath(environmentId: string, cwd: string): string {
   return `${environmentId}:${normalizeProjectPathForComparison(cwd)}`;
 }

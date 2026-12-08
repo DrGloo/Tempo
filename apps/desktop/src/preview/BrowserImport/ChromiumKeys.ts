@@ -78,7 +78,9 @@ const readKeychainSecret = Effect.fn("ChromiumKeys.readKeychainSecret")(function
 });
 
 /** Exit codes distinguish missing keys, denied access, and unavailable keyrings without localized message parsing. */
-const readLinuxSecret = Effect.fn("ChromiumKeys.readLinuxSecret")(function* (application: string) {
+export const readLinuxSecret = Effect.fn("ChromiumKeys.readLinuxSecret")(function* (
+  application: string,
+) {
   return yield* Effect.scoped(
     Effect.gen(function* () {
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -145,7 +147,7 @@ const WINDOWS_DPAPI_SCRIPT =
   "$plain=[Security.Cryptography.ProtectedData]::Unprotect($encrypted,$null,[Security.Cryptography.DataProtectionScope]::CurrentUser);" +
   "[Console]::Out.Write([Convert]::ToBase64String($plain))";
 
-const decodeWindowsWrappedKey = Effect.fn("ChromiumKeys.decodeWindowsWrappedKey")(function* (
+export const decodeWindowsWrappedKey = Effect.fn("ChromiumKeys.decodeWindowsWrappedKey")(function* (
   contents: string,
 ) {
   const state = yield* decodeWindowsLocalState(contents).pipe(

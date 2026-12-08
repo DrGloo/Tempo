@@ -1095,7 +1095,7 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
                     title:
                       title.trim() ||
                       surface.target?.name ||
-                      m(msg({ context: "a simulator or emulator" })`Device`),
+                      m(msg("Device", { $context: "a simulator or emulator" })),
                   }
                 : surface,
             ),

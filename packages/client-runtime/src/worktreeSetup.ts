@@ -21,3 +21,20 @@ export function resolveVisibleWorktreeSetup(input: {
 export function worktreeSetupAgentStarted(snapshot: WorktreeSetupSnapshot): boolean {
   return snapshot.stages.some((stage) => stage.id === "agent" && stage.status === "done");
 }
+
+export function worktreeSetupSettledTurn(
+  snapshot: WorktreeSetupSnapshot,
+  userMessagesSentAt: ReadonlyArray<string>,
+): number {
+  return userMessagesSentAt.findLastIndex(
+    (sentAt, turn) => turn > 0 && worktreeSetupSettledAfter(snapshot, sentAt),
+  );
+}
+
+function worktreeSetupSettledAfter(
+  snapshot: WorktreeSetupSnapshot,
+  sentAt: string | number,
+): boolean {
+  const sent = typeof sentAt === "number" ? sentAt : Date.parse(sentAt);
+  return snapshot.endedAt !== null && Date.parse(snapshot.endedAt) > sent;
+}

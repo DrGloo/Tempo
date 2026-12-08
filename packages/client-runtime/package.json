@@ -31,6 +31,14 @@
       "types": "./src/savedViews.ts",
       "default": "./src/savedViews.ts"
     },
+    "./navigation-entries": {
+      "types": "./src/navigationEntries.ts",
+      "default": "./src/navigationEntries.ts"
+    },
+    "./turn-fold-replies": {
+      "types": "./src/turnFoldReplies.ts",
+      "default": "./src/turnFoldReplies.ts"
+    },
     "./composerThreadItems": {
       "types": "./src/composerThreadItems.ts",
       "default": "./src/composerThreadItems.ts"
@@ -438,6 +446,14 @@
     "./state/subagentRuntime": {
       "types": "./src/state/subagentRuntime.ts",
       "default": "./src/state/subagentRuntime.ts"
+    },
+    "./state/thread-list": {
+      "types": "./src/state/threadList.ts",
+      "default": "./src/state/threadList.ts"
+    },
+    "./state/thread-status": {
+      "types": "./src/state/threadStatus.ts",
+      "default": "./src/state/threadStatus.ts"
     },
     "./state/thread-sort": {
       "types": "./src/state/threadSort.ts",

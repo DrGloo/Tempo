@@ -62,7 +62,7 @@ export function McpSignInAction({
         </span>
       ) : (
         <InlineButton
-          aria-label={gt`Sign in to ${{ server }}`}
+          aria-label={gt(`Sign in to ${{ server }}`)}
           onClick={(event) => {
             event.stopPropagation();
             void begin();

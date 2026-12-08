@@ -1,3 +1,4 @@
+// @effect-diagnostics anyUnknownInErrorContext:off - Effect CLI typing erases R/E through Command.run.
 import {
   AuthGrantScope,
   ORCHESTRATION_PROTOCOL_QUERY_PARAM,

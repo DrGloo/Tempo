@@ -6,7 +6,7 @@ import {
   worstHostPressureLevel,
 } from "@drgloo/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { useGT, plural, part } from "gt-react";
+import { useGT } from "gt-react";
 import { use, useState, useSyncExternalStore } from "react";
 
 import { formatBytes } from "../../lib/formatBytes";
@@ -74,20 +74,24 @@ function DiskTooltip({
   let summaryHeadline: string;
   let summaryDetail: string;
   if (diskCount > 1) {
-    summaryHeadline = gt`${{ free: totalFree }} free across ${plural(
-      { count: diskCount },
-      {
-        one: part`${{ count: diskCount }} disk`,
-        other: part`${{ count: diskCount }} disks`,
-      },
-    )}`;
-    summaryDetail = gt`${{ used: totalUsed }} / ${{ total: totalCapacity }} used (${{ percent: storage.allUsedPercent }}%)`;
+    summaryHeadline = gt(
+      "{free} free across {count, plural, one {{count} disk} other {{count} disks}}",
+      { free: totalFree, count: diskCount },
+    );
+    summaryDetail = gt("{used} / {total} used ({percent}%)", {
+      used: totalUsed,
+      total: totalCapacity,
+      percent: storage.allUsedPercent,
+    });
   } else if (singleDiskMatchesGauge) {
-    summaryHeadline = gt`${{ free: totalFree }} free of ${{ total: totalCapacity }}`;
-    summaryDetail = gt`${{ percent: storage.allUsedPercent }}% used · 1 disk · ${{ name: storage.disks[0]!.displayName }}`;
+    summaryHeadline = gt("{free} free of {total}", { free: totalFree, total: totalCapacity });
+    summaryDetail = gt("{percent}% used · 1 disk · {name}", {
+      percent: storage.allUsedPercent,
+      name: storage.disks[0]!.displayName,
+    });
   } else {
-    summaryHeadline = gt`${{ free: primaryFree }} free of ${{ total: primaryTotal }}`;
-    summaryDetail = gt`${{ percent: storage.primary.usedPercent }}% used`;
+    summaryHeadline = gt("{free} free of {total}", { free: primaryFree, total: primaryTotal });
+    summaryDetail = gt("{percent}% used", { percent: storage.primary.usedPercent });
   }
 
   return (
@@ -96,18 +100,18 @@ function DiskTooltip({
         <>
           <span className="text-error-foreground">
             {warningFree !== null
-              ? gt`Almost out of disk space · ${{ free: warningFree }} free`
-              : gt`Almost out of disk space`}
+              ? gt(`Almost out of disk space · ${{ free: warningFree }} free`)
+              : gt("Almost out of disk space")}
           </span>
           <span className="text-muted-foreground">
-            {gt`Agents fail once the disk is full. Free space or remove unused worktrees.`}
+            {gt("Agents fail once the disk is full. Free space or remove unused worktrees.")}
           </span>
         </>
       ) : diskPressure === "elevated" ? (
         <span className="text-warning-foreground">
           {warningFree !== null
-            ? gt`Running low on disk space · ${{ free: warningFree }} free`
-            : gt`Running low on disk space`}
+            ? gt(`Running low on disk space · ${{ free: warningFree }} free`)
+            : gt("Running low on disk space")}
         </span>
       ) : null}
       <div
@@ -193,13 +197,13 @@ export function ThreadDetailsMachineLoad({
     >
       <div className="grid grid-cols-[auto_minmax(3rem,1fr)_auto] gap-x-3 text-xs">
         <UsageRow
-          label={gt({ context: "machine load row label" })`CPU`}
+          label={gt("CPU", { $context: "machine load row label" })}
           fill={snapshot.cpuUtilization === null ? null : percentOf(snapshot.cpuUtilization)}
           tone={cpuTone}
           muted
           value={
             snapshot.cpuUtilization === null
-              ? gt`Unavailable`
+              ? gt("Unavailable")
               : `${percentOf(snapshot.cpuUtilization)}%`
           }
           tooltip={
@@ -232,12 +236,14 @@ export function ThreadDetailsMachineLoad({
         />
         {storage !== null ? (
           <UsageRow
-            label={gt({ context: "machine load row label" })`Disk`}
+            label={gt("Disk", { $context: "machine load row label" })}
             fill={storage.primary.usedPercent}
             tone={toneOf(pressure?.disk)}
             muted
             value={`${formatBytes(storage.primary.usedBytes)} / ${formatBytes(storage.primary.totalBytes)}`}
-            ariaValue={gt`${{ used: formatBytes(storage.primary.usedBytes) }} of ${{ total: formatBytes(storage.primary.totalBytes) }} used, ${{ free: formatBytes(storage.primary.freeBytes) }} free`}
+            ariaValue={gt(
+              `${{ used: formatBytes(storage.primary.usedBytes) }} of ${{ total: formatBytes(storage.primary.totalBytes) }} used, ${{ free: formatBytes(storage.primary.freeBytes) }} free`,
+            )}
             tooltip={
               <DiskTooltip
                 storage={storage}

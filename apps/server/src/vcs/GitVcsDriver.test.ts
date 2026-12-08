@@ -23,6 +23,11 @@ import * as ServerConfig from "../config.ts";
 import { gitCommandDuration, gitCommandsTotal } from "../observability/Metrics.ts";
 import * as ProcessLauncher from "../process/ProcessLauncher.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import * as Clock from "effect/Clock";
+import * as Duration from "effect/Duration";
+import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
+import * as VcsDriver from "./VcsDriver.ts";
+import * as VcsDriverRegistry from "./VcsDriverRegistry.ts";
 import * as GitVcsDriver from "./GitVcsDriver.ts";
 import * as VcsProcess from "./VcsProcess.ts";
 import { runVcsDriverContractSuite } from "./testing/VcsDriverContractHarness.ts";
@@ -58,7 +63,6 @@ const makeCaptureStore = Effect.fn("test.makeCaptureStore")(function* (
     Effect.provideService(VcsDriverRegistry.VcsDriverRegistry, {
       get: () => Effect.succeed(driver),
       detect: () => Effect.succeed(handle),
-      detectOrFail: () => Effect.succeed(handle),
       resolve: () => Effect.succeed(handle),
     }),
   );

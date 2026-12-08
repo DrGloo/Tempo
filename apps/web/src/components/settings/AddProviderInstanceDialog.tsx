@@ -804,7 +804,7 @@ export function AddProviderInstanceDialog({
                     disabled={isSaving || !canManageProviders || instanceIdError !== null}
                     onClick={() => void handleSave({ signIn: true })}
                   >
-                    {isSaving ? gt`Adding...` : gt`Sign in to Codex`}
+                    {isSaving ? gt("Adding...") : gt("Sign in to Codex")}
                   </Button>
                 </>
               ) : wizardStep < (isAcpRegistry ? 1 : 2) ? (

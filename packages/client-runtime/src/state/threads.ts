@@ -53,7 +53,7 @@ import {
   applyHistoryPageMeta,
   clearActiveHistoryLoading,
   EMPTY_THREAD_HISTORY_META,
-  isActiveHistoryRequestCursor,
+  holdsHistoryCursor,
   mergeOlderHistoryIntoProjection,
   mergeOlderSubagentsIntoProjection,
   type ThreadHistoryMeta,
@@ -803,7 +803,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     let requestCursor = initialCursor;
     const isCurrent = (latest: EnvironmentThreadState) =>
       workAnchorId === undefined
-        ? isActiveHistoryRequestCursor(requestCursor, latest.history)
+        ? holdsHistoryCursor(latest.history, requestCursor)
         : workCursor(latest) === requestCursor;
     const staleResult = (
       latest: EnvironmentThreadState,
@@ -813,7 +813,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
         : { _tag: "noop" };
     if (workAnchorId === undefined)
       yield* patchHistoryMeta((history) =>
-        isActiveHistoryRequestCursor(requestCursor, history)
+        holdsHistoryCursor(history, requestCursor)
           ? { ...history, loading: true, error: null }
           : history,
       );
@@ -1311,6 +1311,7 @@ export * from "./checkpointDiff.ts";
 export * as BoundedThreadSnapshotLoader from "./boundedThreadSnapshotHttp.ts";
 export * as ThreadHistoryController from "./threadHistoryController.ts";
 export type { ThreadHistoryLoadEarlierResult } from "./threadHistoryController.ts";
+export * from "./threadHistoryAutoLoad.ts";
 export * from "./threadHistoryMerge.ts";
 export * from "./threadSnapshotHttp.ts";
 export * from "./composerPathSearch.ts";

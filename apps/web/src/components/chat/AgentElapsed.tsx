@@ -1,50 +1,50 @@
 import type { RuntimeSubagent } from "@drgloo/client-runtime/state/subagentRuntime";
 import { isOrchestrationV2WorkActive } from "@drgloo/contracts";
 import { deriveSubagentElapsedMs } from "@drgloo/shared/orchestrationTiming";
-import { msg, useMessages } from "gt-react";
+import { msg } from "gt-react";
+import { useMessages } from "~/i18n/messages";
 import type { MessageResolver } from "~/i18n/messages";
-import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { tickTextContent } from "~/lib/tickTextContent";
 
 function formatElapsedSeconds(totalSeconds: number, resolve: MessageResolver): string {
   const seconds = Math.max(0, Math.floor(totalSeconds));
   const minutes = Math.floor(seconds / 60);
   if (minutes === 0) {
-    return resolve(msg({ context: "elapsed time, seconds" })`${{ seconds }}s`);
+    return resolve(msg("{seconds}s", { seconds, $context: "elapsed time, seconds" }));
   }
   const hours = Math.floor(minutes / 60);
   if (hours === 0) {
     return resolve(
-      msg({
-        context: "elapsed time, minutes and seconds",
-      })`${{ minutes }}m ${{ seconds: String(seconds % 60).padStart(2, "0") }}s`,
+      msg("{minutes}m {seconds}s", {
+        minutes,
+        seconds: String(seconds % 60).padStart(2, "0"),
+        $context: "elapsed time, minutes and seconds",
+      }),
     );
   }
   return resolve(
-    msg({
-      context: "elapsed time, hours and minutes",
-    })`${{ hours }}h ${{ minutes: String(minutes % 60).padStart(2, "0") }}m`,
+    msg("{hours}h {minutes}m", {
+      hours,
+      minutes: String(minutes % 60).padStart(2, "0"),
+      $context: "elapsed time, hours and minutes",
+    }),
   );
 }
 
-function formatCompactElapsedSeconds(
-  totalSeconds: number,
-  resolve: MessageResolver,
-  decimal: Intl.NumberFormat,
-): string {
+function formatCompactElapsedSeconds(totalSeconds: number, resolve: MessageResolver): string {
   const seconds = Math.max(0, Math.floor(totalSeconds));
-  if (seconds < 60) return resolve(msg({ context: "elapsed time, seconds" })`${{ seconds }}s`);
+  if (seconds < 60)
+    return resolve(msg("{seconds}s", { seconds, $context: "elapsed time, seconds" }));
   const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return resolve(msg({ context: "elapsed time, minutes" })`${{ minutes }}m`);
+  if (minutes < 60)
+    return resolve(msg("{minutes}m", { minutes, $context: "elapsed time, minutes" }));
   if (minutes >= 600) {
     return resolve(
-      msg({ context: "elapsed time, hours" })`${{ hours: Math.floor(minutes / 60) }}h`,
+      msg("{hours}h", { hours: Math.floor(minutes / 60), $context: "elapsed time, hours" }),
     );
   }
   return resolve(
-    msg({
-      context: "elapsed time, hours",
-    })`${{ hours: decimal.format(Math.floor(minutes / 6) / 10) }}h`,
+    msg("{hours}h", { hours: Math.floor(minutes / 6) / 10, $context: "elapsed time, hours" }),
   );
 }
 
@@ -56,7 +56,6 @@ export function AgentElapsed({
   compact?: boolean;
 }) {
   const m = useMessages();
-  const decimal = new Intl.NumberFormat(useFormattingLocale(), { maximumFractionDigits: 1 });
   const format = compact ? formatCompactElapsedSeconds : formatElapsedSeconds;
   const live = isOrchestrationV2WorkActive(agent.status);
   const { status, startedAt, completedAt } = agent;
@@ -67,7 +66,7 @@ export function AgentElapsed({
     <span
       ref={tickTextContent((nowMs) => {
         const elapsedMs = deriveSubagentElapsedMs({ status, startedAt, completedAt }, nowMs);
-        return elapsedMs === null ? "" : format(elapsedMs / 1000, m, decimal);
+        return elapsedMs === null ? "" : format(elapsedMs / 1000, m);
       }, live)}
       className="tabular-nums"
     />

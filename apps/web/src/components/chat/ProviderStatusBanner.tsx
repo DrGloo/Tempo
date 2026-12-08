@@ -134,7 +134,9 @@ export function getProviderStatusMessage(
   const providerName = status.displayName?.trim() || formatProviderDriverKindLabel(status.driver);
   if (!status.installed && hasProviderSetup(status)) {
     return resolve(
-      msg`Open provider setup to install ${{ provider: formatProviderDriverKindLabel(status.driver) }} on this environment.`,
+      msg("Open provider setup to install {provider} on this environment.", {
+        provider: formatProviderDriverKindLabel(status.driver),
+      }),
     );
   }
   if (status.auth.status === "unauthenticated") {
@@ -148,8 +150,8 @@ export function getProviderStatusMessage(
   return status.status === "ready"
     ? resolve(msg("No models are available for this provider."))
     : status.status === "error"
-      ? resolve(msg`${{ provider: providerName }} provider is unavailable.`)
-      : resolve(msg`${{ provider: providerName }} provider has limited availability.`);
+      ? resolve(msg("{provider} provider is unavailable.", { provider: providerName }))
+      : resolve(msg("{provider} provider has limited availability.", { provider: providerName }));
 }
 
 export const ProviderStatusBanner = memo(function ProviderStatusBanner({
@@ -216,31 +218,31 @@ export const ProviderStatusBanner = memo(function ProviderStatusBanner({
   if (setup !== null) {
     const computer =
       environments.find((environment) => environment.environmentId === environmentId)?.label ??
-      gt`this computer`;
+      gt("this computer");
     return (
       <div className="pointer-events-auto mx-auto w-fit max-w-[calc(100%-2rem)] pt-3">
         <Alert role="status" surface="glass" controlAlignment="first-line">
           <InfoIcon />
           <AlertTitle>
             {setup === "install"
-              ? gt`${{ provider: providerName }} is not set up on ${{ computer }}`
-              : gt`${{ provider: providerName }} is not signed in on ${{ computer }}`}
+              ? gt(`${{ provider: providerName }} is not set up on ${{ computer }}`)
+              : gt(`${{ provider: providerName }} is not signed in on ${{ computer }}`)}
           </AlertTitle>
           <AlertDescription>
             <div className="flex flex-wrap items-center justify-between gap-3">
               <span>
                 {setup === "install"
-                  ? gt`Install it and sign in. It takes about a minute.`
-                  : gt`Sign in to use it here.`}
+                  ? gt("Install it and sign in. It takes about a minute.")
+                  : gt("Sign in to use it here.")}
               </span>
               <Button size="xs" onClick={openSetup}>
-                {gt`Set up ${{ provider: providerName }}`}
+                {gt(`Set up ${{ provider: providerName }}`)}
               </Button>
             </div>
           </AlertDescription>
           <AlertAction>
             <Button
-              aria-label={gt`Dismiss ${{ provider: providerName }} setup`}
+              aria-label={gt(`Dismiss ${{ provider: providerName }} setup`)}
               onClick={onDismiss}
               size="icon-xs"
               variant="ghost-muted"
@@ -255,12 +257,14 @@ export const ProviderStatusBanner = memo(function ProviderStatusBanner({
   const isUnauthenticated = status.status === "error" && status.auth.status === "unauthenticated";
   const incompatible = getIncompatibleVersion(status);
   const title = isUnauthenticated
-    ? gt`${{ provider: providerName }} is unauthenticated`
+    ? gt(`${{ provider: providerName }} is unauthenticated`)
     : incompatible
       ? incompatible.status === "broken"
-        ? gt`${{ provider: providerName }} ${{ version: status.version ?? "" }} is known to be broken`
-        : gt`${{ provider: providerName }} ${{ version: status.version ?? "" }} is unsupported`
-      : gt`${{ provider: providerName }} provider status`;
+        ? gt(
+            `${{ provider: providerName }} ${{ version: status.version ?? "" }} is known to be broken`,
+          )
+        : gt(`${{ provider: providerName }} ${{ version: status.version ?? "" }} is unsupported`)
+      : gt(`${{ provider: providerName }} provider status`);
   const message = incompatible?.message ?? getProviderStatusMessage(status, messages);
   const isWarning =
     incompatible?.status !== "broken" && (status.status === "warning" || incompatible !== null);
@@ -291,14 +295,14 @@ export const ProviderStatusBanner = memo(function ProviderStatusBanner({
                 </InlineButton>
               ) : null}
               <Button
-                aria-label={gt`Refresh ${{ provider: providerName }} provider status`}
+                aria-label={gt(`Refresh ${{ provider: providerName }} provider status`)}
                 disabled={!canRefresh || isRefreshing}
                 onClick={() => void refresh()}
                 size="xs"
                 variant="outline"
               >
                 <RefreshIcon />
-                {isRefreshing ? gt`Refreshing...` : gt`Refresh`}
+                {isRefreshing ? gt("Refreshing...") : gt("Refresh")}
               </Button>
             </div>
           </div>
@@ -307,12 +311,12 @@ export const ProviderStatusBanner = memo(function ProviderStatusBanner({
           <Button
             aria-label={
               status.status === "error"
-                ? gt`Dismiss ${{ provider: providerName }} provider error`
+                ? gt(`Dismiss ${{ provider: providerName }} provider error`)
                 : status.status === "warning"
-                  ? gt`Dismiss ${{ provider: providerName }} provider warning`
+                  ? gt(`Dismiss ${{ provider: providerName }} provider warning`)
                   : status.status === "ready"
-                    ? gt`Dismiss ${{ provider: providerName }} provider ready`
-                    : gt`Dismiss ${{ provider: providerName }} provider disabled`
+                    ? gt(`Dismiss ${{ provider: providerName }} provider ready`)
+                    : gt(`Dismiss ${{ provider: providerName }} provider disabled`)
             }
             onClick={onDismiss}
             size="icon-xs"

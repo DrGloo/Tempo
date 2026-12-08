@@ -813,3 +813,28 @@ export function createEnvironmentThreadShellAtoms(input: {
     sideChatsAtom: (ref: ScopedThreadRef) => sideChatsAtomFamily(threadKey(ref)),
   };
 }
+
+export function movedThreadCopyKeys(
+  threads: Iterable<
+    Pick<EnvironmentThreadShell, "environmentId" | "id"> & {
+      readonly handoff?: EnvironmentThreadShell["handoff"];
+    }
+  >,
+): ReadonlySet<string> {
+  const departed: Array<{ readonly key: string; readonly continuesAs: string }> = [];
+  const listed = new Set<string>();
+  for (const thread of threads) {
+    const key = threadKey({ environmentId: thread.environmentId, threadId: thread.id });
+    listed.add(key);
+    if (thread.handoff?.state === "departed") {
+      departed.push({
+        key,
+        continuesAs: threadKey({
+          environmentId: thread.handoff.environmentId,
+          threadId: thread.handoff.threadId,
+        }),
+      });
+    }
+  }
+  return new Set(departed.flatMap((copy) => (listed.has(copy.continuesAs) ? [copy.key] : [])));
+}

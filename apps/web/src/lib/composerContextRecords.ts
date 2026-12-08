@@ -32,7 +32,7 @@ import type {
   ThreadContextRecord,
   ThreadId,
 } from "@drgloo/contracts";
-import { mFallback, msg, plural as gtPlural, part, select } from "gt-react";
+import { mFallback, msg } from "gt-react";
 import { upgradeLegacyContextMessage } from "@drgloo/shared/composerContextLegacy";
 import { encodeComposerContextFragment } from "@drgloo/shared/composerContextClipboard";
 import {
@@ -95,16 +95,17 @@ function diffRangeLabel(
   }
   if (end === undefined) {
     return before
-      ? resolve(msg({ context: "line in the old version of a diff" })`L${{ start }} (before)`)
+      ? resolve(msg("L{start} (before)", { $context: "line in the old version of a diff" }), {
+          start,
+        })
       : `L${start}`;
   }
   return before
     ? resolve(
-        msg({
-          context: "line range in the old version of a diff",
-        })`L${{ start }} to L${{ end }} (before)`,
+        msg("L{start} to L{end} (before)", { $context: "line range in the old version of a diff" }),
+        { start, end },
       )
-    : resolve(msg({ context: "line range in a diff" })`L${{ start }} to L${{ end }}`);
+    : resolve(msg("L{start} to L{end}", { $context: "line range in a diff" }), { start, end });
 }
 
 /** Without `resolve` the label stays English, for records sent to the agent. */
@@ -135,7 +136,7 @@ export function reviewCommentSectionText(sectionTitle: string, resolve: MessageR
   const known = REVIEW_SECTION_TITLES.get(sectionTitle);
   if (known !== undefined) return resolve(known);
   const number = /^PR #(\d+) review$/u.exec(sectionTitle)?.[1];
-  return number === undefined ? sectionTitle : resolve(msg`PR #${{ number }} review`);
+  return number === undefined ? sectionTitle : resolve(msg("PR #{number} review", { number }));
 }
 
 /** A stored `rangeLabel` such as "+12 to +15" or "L3 to L9" for display. */
@@ -143,11 +144,10 @@ export function reviewCommentRangeText(rangeLabel: string, resolve: MessageResol
   const range = /^([+-]?L?\d+) to ([+-]?L?\d+)$/u.exec(rangeLabel);
   return range === null
     ? rangeLabel
-    : resolve(
-        msg({
-          context: "a range of lines in a file or diff",
-        })`${{ start: range[1]! }} to ${{ end: range[2]! }}`,
-      );
+    : resolve(msg("{start} to {end}", { $context: "a range of lines in a file or diff" }), {
+        start: range[1]!,
+        end: range[2]!,
+      });
 }
 
 /** A preview annotation record's `targetSummary` rebuilt in the UI language when it has counts. */
@@ -170,39 +170,27 @@ export function previewAnnotationTargetText(
   if (elements > 0) {
     parts.push(
       resolve(
-        msg`${gtPlural(
-          { count: elements },
-          {
-            one: part`${{ count: elements }} selected element`,
-            other: part`${{ count: elements }} selected elements`,
-          },
-        )}`,
+        msg("{count, plural, one {{count} selected element} other {{count} selected elements}}", {
+          count: elements,
+        }),
       ),
     );
   }
   if (regions > 0) {
     parts.push(
       resolve(
-        msg`${gtPlural(
-          { count: regions },
-          {
-            one: part`${{ count: regions }} marked region`,
-            other: part`${{ count: regions }} marked regions`,
-          },
-        )}`,
+        msg("{count, plural, one {{count} marked region} other {{count} marked regions}}", {
+          count: regions,
+        }),
       ),
     );
   }
   if (strokes > 0) {
     parts.push(
       resolve(
-        msg`${gtPlural(
-          { count: strokes },
-          {
-            one: part`${{ count: strokes }} drawing`,
-            other: part`${{ count: strokes }} drawings`,
-          },
-        )}`,
+        msg("{count, plural, one {{count} drawing} other {{count} drawings}}", {
+          count: strokes,
+        }),
       ),
     );
   }
@@ -248,58 +236,36 @@ export function pullRequestContextKindLabel(
     switch (state) {
       case null:
         return resolve(
-          msg`${select(
-            { term: variables.term },
-            {
-              mr: "Merge request",
-              cr: "Change request",
-              other: "Pull request",
-            },
-          )}`,
+          msg("{term, select, mr {Merge request} cr {Change request} other {Pull request}}"),
+          variables,
         );
       case "open":
         return resolve(
-          msg`${select(
-            { term: variables.term },
-            {
-              mr: "Open merge request",
-              cr: "Open change request",
-              other: "Open pull request",
-            },
-          )}`,
+          msg(
+            "{term, select, mr {Open merge request} cr {Open change request} other {Open pull request}}",
+          ),
+          variables,
         );
       case "draft":
         return resolve(
-          msg`${select(
-            { term: variables.term },
-            {
-              mr: "Draft merge request",
-              cr: "Draft change request",
-              other: "Draft pull request",
-            },
-          )}`,
+          msg(
+            "{term, select, mr {Draft merge request} cr {Draft change request} other {Draft pull request}}",
+          ),
+          variables,
         );
       case "merged":
         return resolve(
-          msg`${select(
-            { term: variables.term },
-            {
-              mr: "Merged merge request",
-              cr: "Merged change request",
-              other: "Merged pull request",
-            },
-          )}`,
+          msg(
+            "{term, select, mr {Merged merge request} cr {Merged change request} other {Merged pull request}}",
+          ),
+          variables,
         );
       case "closed":
         return resolve(
-          msg`${select(
-            { term: variables.term },
-            {
-              mr: "Closed merge request",
-              cr: "Closed change request",
-              other: "Closed pull request",
-            },
-          )}`,
+          msg(
+            "{term, select, mr {Closed merge request} cr {Closed change request} other {Closed pull request}}",
+          ),
+          variables,
         );
     }
   }

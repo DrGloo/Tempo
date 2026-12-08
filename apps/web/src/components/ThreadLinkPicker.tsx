@@ -31,7 +31,7 @@ export function ThreadLinkPicker({
   const threads = useVisibleThreadShells();
   const projects = useProjects();
   const otherEnvironmentIds = useConnectedEnvironmentIds().filter((id) => id !== environmentId);
-  const environmentLabel = useEnvironment(environmentId)?.label ?? gt`this environment`;
+  const environmentLabel = useEnvironment(environmentId)?.label ?? gt("this environment");
   const [query, setQuery] = useState("");
   // Mounts older settled threads matching the query, which shells may leave out.
   const localSearch = useThreadSearch([environmentId], query, { titlesOnly: true });
@@ -52,15 +52,15 @@ export function ThreadLinkPicker({
   );
   // An older match elsewhere only reaches the shells once its environment's search answers.
   const searchStatus = localSearch.isPending
-    ? gt`Searching…`
+    ? gt("Searching…")
     : localSearch.failed
-      ? gt`Search failed`
+      ? gt("Search failed")
       : otherSearch.isPending && !matchesElsewhere
-        ? gt`Searching…`
+        ? gt("Searching…")
         : null;
   return (
-    <Command mode="none" value={query} onValueChange={setQuery} aria-label={gt`Choose a thread`}>
-      <CommandInput placeholder={gt`Search threads or projects...`} disabled={pending} />
+    <Command mode="none" value={query} onValueChange={setQuery} aria-label={gt("Choose a thread")}>
+      <CommandInput placeholder={gt("Search threads or projects...")} disabled={pending} />
       <CommandList className="max-h-80 overflow-y-auto">
         {candidates.length === 0 ? (
           <div role="status" className="px-3 py-6 text-center text-sm text-muted-foreground">
@@ -94,7 +94,7 @@ export function ThreadLinkPicker({
               >
                 <PickerRowContent
                   icon={<MessageSquareIcon aria-hidden className="size-4 shrink-0" />}
-                  title={<span className="truncate">{thread.title || gt`Untitled thread`}</span>}
+                  title={<span className="truncate">{thread.title || gt("Untitled thread")}</span>}
                   description={
                     projectName ? (
                       <span className="truncate text-xs text-muted-foreground">{projectName}</span>

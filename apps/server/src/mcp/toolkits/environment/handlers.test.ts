@@ -9,9 +9,13 @@ import {
   SecretRef,
   type ServerSettingsPatch,
   ThreadId,
+  type OrchestrationV2ThreadShell,
 } from "@drgloo/contracts";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 
 import * as Environment from "../../../environment/ServerEnvironment.ts";

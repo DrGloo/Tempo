@@ -1,4 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off -- This adapter test binds a real local socket or Windows named pipe and verifies its cleanup.
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as NodeEvents from "node:events";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeNet from "node:net";
 import * as NodeOS from "node:os";
@@ -14,8 +16,15 @@ import { resolveDesktopAppControlAddress } from "@drgloo/shared/desktopAppContro
 import * as HostProcess from "@drgloo/shared/HostProcess";
 import { it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import { afterEach, describe, expect } from "vite-plus/test";
+
+import * as ElectronWindow from "../electron/ElectronWindow.ts";
+import { DESKTOP_APP_ACTIVATION_REQUEST_CHANNEL } from "../ipc/channels.ts";
+import * as DesktopWindow from "../window/DesktopWindow.ts";
+import * as DesktopAppActivation from "./DesktopAppActivation.ts";
 import { startDesktopAppControlServer } from "./DesktopAppActivation.ts";
+import * as DesktopEnvironment from "./DesktopEnvironment.ts";
 
 const openServers: Array<{ close: () => Promise<void> }> = [];
 

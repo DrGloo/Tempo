@@ -19,7 +19,6 @@ import {
 import { PROJECT_FAVICON_EXTENSIONS } from "@drgloo/shared/projectFavicon";
 import { resolveEditorCommand } from "@drgloo/shared/editor";
 import * as HostProcess from "@drgloo/shared/HostProcess";
-import { isRelayTracingEnabled } from "@drgloo/shared/otelEnvironment";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Effect from "effect/Effect";
@@ -103,7 +102,6 @@ export const getAppBranding = DesktopIpc.makeSyncIpcMethod({
 export const installRelayTelemetryEnabled = Effect.fn("desktop.ipc.window.installRelayTelemetry")(
   function* () {
     const ipc = yield* DesktopIpc.DesktopIpc;
-    const env = yield* HostProcess.Environment;
     const policyAllows = yield* (yield* DesktopManagedPolicy.DesktopManagedPolicy).read.pipe(
       Effect.map((found) => found?.document.limits?.telemetry !== false),
       Effect.orElseSucceed(() => false),
@@ -115,9 +113,7 @@ export const installRelayTelemetryEnabled = Effect.fn("desktop.ipc.window.instal
         result: Schema.NullOr(Schema.Boolean),
         handler: () =>
           shellEnvironment.discoveryFinished.pipe(
-            Effect.map((known) =>
-              !policyAllows || !isRelayTracingEnabled(env) ? false : known ? true : null,
-            ),
+            Effect.map((known) => (!policyAllows ? false : known ? true : null)),
           ),
       }),
     );

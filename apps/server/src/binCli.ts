@@ -1,3 +1,4 @@
+// @effect-diagnostics anyUnknownInErrorContext:off - Effect CLI / Layer.build typing erases R/E through Command.run and test routers.
 import { doctorCommand } from "./cli/doctor.ts";
 import { policyCommand } from "./cli/policy.ts";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
@@ -105,7 +106,7 @@ export function runCli() {
   extendConnectionAttemptTimeout();
   trustSystemCaCertificates();
   configureOutboundFetch();
-  offerCliInstall({
+  const program: Effect.Effect<void> = offerCliInstall({
     args: process.argv.slice(2),
     // A child started over IPC (a service launcher) has no one to answer.
     interactive: Boolean(process.stdin.isTTY && process.stdout.isTTY) && process.send === undefined,
@@ -116,13 +117,13 @@ export function runCli() {
     Effect.catchDefect(() => Effect.succeed(true)),
     Effect.flatMap((proceed) =>
       proceed
-        ? Command.run(cli, { version: packageJson.version })
+        ? (Command.run(cli, { version: packageJson.version }) as Effect.Effect<void>)
         : Effect.sync(() => {
             process.exitCode = 130;
           }),
     ),
     Effect.scoped,
     Effect.provide(layerCliRuntime),
-    NodeRuntime.runMain,
-  );
+  ) as Effect.Effect<void>;
+  NodeRuntime.runMain(program);
 }

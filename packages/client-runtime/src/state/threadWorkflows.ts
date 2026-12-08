@@ -49,6 +49,21 @@ export function resolveActiveThreadRun(projection: Pick<Projection, "runs">): Ru
 }
 
 /**
+ * The mode the running turn started in, from its active attempt. Compare it with the thread's
+ * mode whatever the provider: Codex keeps its starting policy for the whole turn.
+ * Null when no turn runs or the server does not record the starting mode.
+ */
+export function runningTurnRuntimeMode(
+  projection: Pick<Projection, "runs" | "attempts"> | null | undefined,
+): Projection["thread"]["runtimeMode"] | null {
+  if (projection == null) return null;
+  const run = resolveActiveThreadRun(projection);
+  if (run === null || run.activeAttemptId === null) return null;
+  const attempt = projection.attempts.find((candidate) => candidate.id === run.activeAttemptId);
+  return attempt?.startedModes?.runtimeMode ?? null;
+}
+
+/**
  * A successfully finished provider turn remains in `waiting` while its
  * checkpoint is captured. Keep that newest turn available for merge-back
  * instead of falling through to an older fully checkpointed run.

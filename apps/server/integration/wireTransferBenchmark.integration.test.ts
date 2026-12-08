@@ -1,3 +1,4 @@
+// @effect-diagnostics anyUnknownInErrorContext:off missingEffectContext:off - Effect CLI / Layer.build typing erases R/E through Command.run and test routers.
 // @effect-diagnostics nodeBuiltinImport:off - Measures real local HTTP, SSE, and WebSocket sockets.
 import * as NodeHttp from "node:http";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -38,7 +39,6 @@ import {
   ProviderTurnId,
   PullRequestDiffResult,
   RunId,
-  SERVER_SETTINGS_DEFAULTS_DIGEST,
   SourceControlProviderKind,
   ThreadId,
   TurnItemId,
@@ -68,9 +68,7 @@ import {
   type WsSubscribeServerConfigRpc,
 } from "@drgloo/contracts";
 import * as FeatureFlags from "@drgloo/shared/FeatureFlags";
-import { KEYBINDINGS_DEFAULTS_DIGEST } from "@drgloo/shared/keybindings";
 import * as PtyAdapter from "@drgloo/shared/PtyAdapter";
-import * as RelayClient from "@drgloo/shared/relayClient";
 import { SpawnExecutableResolution } from "@drgloo/shared/shell";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
@@ -101,7 +99,6 @@ import * as SessionStore from "../src/auth/SessionStore.ts";
 import * as BackgroundPolicy from "../src/background/BackgroundPolicy.ts";
 import * as HostPowerMonitor from "../src/background/HostPowerMonitor.ts";
 import * as CheckpointDiffQuery from "../src/checkpointing/CheckpointDiffQuery.ts";
-import * as NpmRelease from "../src/cloud/npmRelease.ts";
 import * as ServerSelfUpdate from "../src/cloud/selfUpdate.ts";
 import * as ServerConfigModule from "../src/config.ts";
 import * as DeviceService from "../src/device/DeviceService.ts";
@@ -113,7 +110,6 @@ import * as RemoteOpenTargets from "../src/environment/RemoteOpenTargets.ts";
 import * as ServerEnvironment from "../src/environment/ServerEnvironment.ts";
 import * as EnvironmentTheme from "../src/environmentTheme.ts";
 import { eventStreamResponse } from "../src/eventStreamResponse.ts";
-import * as FeedbackStore from "../src/feedback/FeedbackStore.ts";
 import * as GitWorkflowService from "../src/git/GitWorkflowService.ts";
 import * as GuestShareService from "../src/guest/GuestShareService.ts";
 import * as ServerHttp from "../src/http.ts";
@@ -123,7 +119,6 @@ import * as Keybindings from "../src/keybindings.ts";
 import * as AgentMcpServers from "../src/mcp/AgentMcpServers.ts";
 import * as McpAppRequests from "../src/mcpApps/McpAppRequests.ts";
 import * as McpSignIn from "../src/mcpApps/McpSignIn.ts";
-import * as OtlpEndpointCheck from "../src/observability/OtlpEndpointCheck.ts";
 import * as CommandOutputHub from "../src/orchestration-v2/CommandOutputHub.ts";
 import * as EventSink from "../src/orchestration-v2/EventSink.ts";
 import * as EventStore from "../src/orchestration-v2/EventStore.ts";
@@ -195,7 +190,6 @@ import * as SourceControlDiscovery from "../src/sourceControl/SourceControlDisco
 import * as SourceControlRepositoryService from "../src/sourceControl/SourceControlRepositoryService.ts";
 import * as SourceControlSignIn from "../src/sourceControl/SourceControlSignIn.ts";
 import * as StorageCleanup from "../src/storageCleanup.ts";
-import * as AnalyticsService from "../src/telemetry/AnalyticsService.ts";
 import * as TerminalManager from "../src/terminal/Manager.ts";
 import * as TextGenerators from "../src/textGeneration/TextGenerators.ts";
 import * as TriageService from "../src/triage/TriageService.ts";
@@ -301,9 +295,7 @@ const CLIENT_SHELL_SUBSCRIPTION = {
 const CLIENT_SERVER_CONFIG_OPT_INS = {
   omitKeybindings: false,
   keybindingsOverridesOnly: true,
-  keybindingsDefaultsDigest: KEYBINDINGS_DEFAULTS_DIGEST,
   sparseSettings: true,
-  settingsDefaultsDigest: SERVER_SETTINGS_DEFAULTS_DIGEST,
   environmentThemes: true,
   usageLimitSources: true,
   hostPressure: true,
@@ -313,8 +305,9 @@ const CLIENT_SERVER_CONFIG_OPT_INS = {
   providerCatalogDigests: true,
   providerStatusDeltas: true,
   modelCapabilityProfiles: true,
+  modelCapabilityTables: true,
+  knownConfigDigest: "digest",
   discoveryDeltas: true,
-  checkStampDeltas: true,
 } satisfies Required<typeof WsSubscribeServerConfigRpc.payloadSchema.Type>;
 
 const query = (optIns: Readonly<Record<string, string>>) => new URLSearchParams(optIns).toString();
@@ -1192,7 +1185,17 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
               projections.getThreadSnapshotWindow(id, options).pipe(Effect.orDie),
             getThreadHistoryPage: (id, cursor, throughEntryId, conversationOnly, workMode) =>
               projections
-                .getThreadHistoryPage(id, cursor, throughEntryId, conversationOnly, workMode)
+                .getThreadHistoryPage(
+                  id,
+                  cursor,
+                  throughEntryId,
+                  conversationOnly,
+                  workMode === "deferred-turns"
+                    ? "deferred-v2"
+                    : workMode === "detached-turns"
+                      ? "detached-v2"
+                      : workMode,
+                )
                 .pipe(Effect.orDie),
             getThreadShell: (id) => projections.getThreadShell(id).pipe(Effect.orDie),
             getShellSnapshot: (options) => projections.getShellSnapshot(options).pipe(Effect.orDie),
@@ -1307,7 +1310,7 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
       );
 
       const layerUnusedServices = Layer.mergeAll(
-        Layer.mock(BuiltInDrivers.SourceControlDrivers)({ kinds: [], loaded: () => [] }),
+        Layer.mock(BuiltInDrivers.SourceControlDrivers)(BuiltInDrivers.fromInstances([])),
         Layer.mock(DocumentText.DocumentText)({}),
         Layer.mock(ServerSecretStore.ServerSecretStore)({}),
         Layer.mock(SecretCheck.SecretCheck)({}),
@@ -1321,10 +1324,6 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         Layer.mock(AcpRegistrySessions.AcpRegistrySessions)({}),
         Layer.mock(AgentSessionImporter.AgentSessionImporter)({}),
         Layer.mock(AgentSessionScanner.AgentSessionScanner)({}),
-        Layer.mock(AnalyticsService.AnalyticsService)({
-          record: () => Effect.succeed(false),
-          recordOwners: () => Effect.void,
-        }),
         Layer.mock(AntigravityInstallation.AntigravityInstallation)({
           managedDirectory: "/unused",
           supported: true,
@@ -1338,7 +1337,6 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         Layer.mock(McpAppRequests.McpAppRequests)({}),
         Layer.mock(McpSignIn.McpSignIn)({}),
         Layer.mock(ModelManifest.ModelManifest)({}),
-        Layer.mock(OtlpEndpointCheck.OtlpEndpointCheck)({}),
         Layer.mock(PairingGrantStore.PairingGrantStore)({}),
         Layer.mock(PeerLinks.PeerLinks)({}),
         Layer.mock(PeerLinkRequests.PeerLinkRequests)({}),
@@ -1371,7 +1369,6 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         Layer.mock(ThreadIssueService.ThreadIssueService)({}),
         Layer.mock(IssueTrackerConnections.IssueTrackerConnections)({}),
         Layer.mock(PullRequestSyncReactor.PullRequestSyncReactor)({}),
-        Layer.mock(RelayClient.RelayClient)({}),
         Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({}),
         Layer.mock(ReviewService.ReviewService)({
           getDiffPreview: () => Effect.succeed(reviewDiffFixture),
@@ -1380,14 +1377,12 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         Workflows.layerDisabled,
         Layer.mock(WorkflowRuntime.WorkflowDefinitions)({}),
         Layer.mock(SecretRequests.SecretRequests)({}),
-        Layer.mock(FeedbackStore.FeedbackStore)({}),
         Layer.mock(SecretResolver.SecretResolver)({}),
         Layer.mock(GuestShareService.GuestShareService)({}),
         Layer.mock(ServerRuntimeStartup.ServerRuntimeStartup)({
           enqueueCommand: (effect) => effect,
         }),
         Layer.mock(ServerSelfUpdate.ServerSelfUpdate)({}),
-        Layer.mock(NpmRelease.NpmRelease)({}),
         Layer.mock(SourceControlDiscovery.SourceControlDiscovery)({}),
         Layer.mock(SourceControlRepositoryService.SourceControlRepositoryService)({}),
         Layer.mock(SourceControlSignIn.SourceControlSignIn)({}),
@@ -1813,7 +1808,6 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
       const updatedSettings = yield* wsConfig.client[WS_METHODS.serverUpdateSettings]({
         patch: { sidebarAutoSettleOnMerge: false },
         sparseResult: true,
-        settingsDefaultsDigest: SERVER_SETTINGS_DEFAULTS_DIGEST,
       }).pipe(Effect.orDie);
       assert.isFalse(updatedSettings.sidebarAutoSettleOnMerge);
       const settingsEvent = yield* collectUntil(

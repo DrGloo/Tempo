@@ -1,3 +1,4 @@
+// @effect-diagnostics anyUnknownInErrorContext:off - Effect CLI typing erases R/E through Command.run.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const io = vi.hoisted(() => ({

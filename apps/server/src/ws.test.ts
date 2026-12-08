@@ -1,3 +1,5 @@
+// @effect-diagnostics anyUnknownInErrorContext:off missingEffectContext:off
+// @effect-diagnostics anyUnknownInErrorContext:off - Effect CLI / Layer.build typing erases R/E through Command.run and test routers.
 import * as SecretResolver from "@drgloo/secret-provider-core/server/SecretResolver";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import { WebSocket } from "@effect/platform-node/NodeWS";

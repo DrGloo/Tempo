@@ -1,11 +1,18 @@
 import { assert, describe, it } from "@effect/vitest";
 import { afterEach, vi } from "vite-plus/test";
 
-import { PASSKEY_GET_CHANNEL } from "./GuestProtocol.ts";
+import { PASSKEY_CREATE_CHANNEL, PASSKEY_GET_CHANNEL } from "./GuestProtocol.ts";
 import { installPasskeyBridge } from "./PasskeyBridge.ts";
 
 const base64Url = (bytes: ReadonlyArray<number>) => Buffer.from(bytes).toString("base64url");
 const bytesOf = (buffer: ArrayBuffer | null) => (buffer ? [...new Uint8Array(buffer)] : null);
+
+const creationOptions: PublicKeyCredentialCreationOptions = {
+  challenge: new Uint8Array([1]),
+  rp: { name: "Example" },
+  user: { id: new Uint8Array([2]), name: "alice", displayName: "Alice" },
+  pubKeyCredParams: [{ type: "public-key", alg: -7 }],
+};
 
 const assertionData = {
   credentialId: base64Url([1, 2, 3]),

@@ -222,9 +222,21 @@ vi.mock("@drgloo/client-runtime/state/runtime", () => ({
       serverUpdateCalls.push({ environmentId: request.environmentId, patch });
       const env = registryState.envs.get(request.environmentId);
       if (!env || env.settings === null) return { _tag: "Failure" };
-      // An older server accepts the patch and drops the field it does not know.
-      if (env.legacyServer) return { _tag: "Success", value: env.settings };
-      const next: ServerSettings = { ...env.settings, ...patch } as ServerSettings;
+      const legacy = env.legacyServer;
+      if (env.deferUpdate) await env.deferUpdate;
+      if ((env.failUpdateRemaining ?? 0) > 0) {
+        env.failUpdateRemaining = (env.failUpdateRemaining ?? 0) - 1;
+        return { _tag: "Failure" };
+      }
+      if (legacy) {
+        return { _tag: "Success", value: env.settings };
+      }
+      const next: ServerSettings = {
+        ...env.settings,
+        ...(patch.githubStarPromptDismissed !== undefined
+          ? { githubStarPromptDismissed: patch.githubStarPromptDismissed }
+          : {}),
+      };
       env.settings = next;
       registryState.registry!.set(getSettingsAtom(request.environmentId), next);
       return { _tag: "Success", value: next };
@@ -236,16 +248,25 @@ vi.mock("@drgloo/client-runtime/state/runtime", () => ({
 const environmentId = EnvironmentId.make("environment-1");
 const environment2Id = EnvironmentId.make("environment-2");
 const IDLE_MS = 30_000;
-const DISMISSED_KEY = "tempo:github-star-prompt:dismissed";
 
 function setEnvironment(id: EnvironmentId, state: Partial<MockEnvState> = {}) {
+  const previous = registryState.envs.get(id);
   const next: MockEnvState = {
-    phase: "connected",
-    generation: 1,
-    settings: DEFAULT_SERVER_SETTINGS,
-    scopes: [AuthOrchestrationReadScope, AuthSettingsWriteScope],
-    ...registryState.envs.get(id),
-    ...state,
+    phase: state.phase ?? previous?.phase ?? "connected",
+    generation: state.generation ?? previous?.generation ?? 1,
+    settings:
+      state.settings !== undefined
+        ? state.settings
+        : (previous?.settings ?? { ...DEFAULT_SERVER_SETTINGS }),
+    scopes: state.scopes ??
+      previous?.scopes ?? [AuthOrchestrationReadScope, AuthSettingsWriteScope],
+    legacyServer: state.legacyServer ?? previous?.legacyServer ?? false,
+    failUpdateRemaining: state.failUpdateRemaining ?? previous?.failUpdateRemaining ?? 0,
+    ...(state.deferUpdate !== undefined
+      ? { deferUpdate: state.deferUpdate }
+      : previous?.deferUpdate !== undefined
+        ? { deferUpdate: previous.deferUpdate }
+        : {}),
   };
   registryState.envs.set(id, next);
   const registry = registryState.registry!;
@@ -275,16 +296,35 @@ function setEnvironment(id: EnvironmentId, state: Partial<MockEnvState> = {}) {
   });
 }
 
-const serverDismissed = (id: EnvironmentId) =>
-  registryState.envs.get(id)?.settings?.githubStarPromptDismissed;
+function removeEnvironment(id: EnvironmentId) {
+  registryState.envs.delete(id);
+  const registry = registryState.registry!;
+  registry.set(getConnectionAtom(id), AsyncResult.initial());
+  registry.set(getSettingsAtom(id), null);
+  registry.set(getSessionAtom(id), AsyncResult.initial());
+  registry.set(registryState.catalogAtom!, {
+    entries: new Map(
+      [...registryState.envs.keys()].map((envId) => [envId, { environmentId: envId }]),
+    ),
+  });
+}
 
 function setup({
   sent = 0,
   writable = true,
+  writableKeys = undefined as ((key: string) => boolean) | undefined,
   alreadyStarred = false,
+  clientDismissed = false,
   clientHydrated = true,
   clientHydrateError = null as Error | null,
-  serverSettings = DEFAULT_SERVER_SETTINGS as ServerSettings | null,
+  clientPersistError = null as Error | null,
+  serverDismissed = false,
+  serverSettingsLoaded = true,
+  serverScopes = [
+    AuthOrchestrationReadScope,
+    AuthSettingsWriteScope,
+  ] as ReadonlyArray<AuthEnvironmentScope>,
+  legacyServer = false,
   localDismissed = false,
 } = {}) {
   vi.clearAllTimers();
@@ -316,21 +356,33 @@ function setup({
   registryState.registry = AtomRegistry.make();
   registryState.catalogAtom = Atom.make<{
     readonly entries: ReadonlyMap<EnvironmentId, { readonly environmentId: EnvironmentId }>;
-  }>({ entries: new Map() }).pipe(Atom.keepAlive);
+  }>({
+    entries: new Map(),
+  }).pipe(Atom.keepAlive);
   registryState.connectionAtoms.clear();
   registryState.settingsAtoms.clear();
   registryState.sessionAtoms.clear();
   registryState.envs.clear();
-  setEnvironment(environmentId, { settings: serverSettings });
+  setEnvironment(environmentId, {
+    settings: serverSettingsLoaded
+      ? { ...DEFAULT_SERVER_SETTINGS, githubStarPromptDismissed: serverDismissed }
+      : null,
+    scopes: serverScopes,
+    legacyServer,
+  });
 
-  clientSettingsState.value = DEFAULT_CLIENT_SETTINGS;
+  clientSettingsState.value = {
+    ...DEFAULT_CLIENT_SETTINGS,
+    githubStarPromptDismissed: clientDismissed,
+  };
   clientSettingsState.hydrated = clientHydrated;
   clientSettingsState.hydrateError = clientHydrateError;
+  clientSettingsState.persistError = clientPersistError;
   clientSettingsState.listeners.clear();
   clientSettingsState.hydrationListeners.clear();
 
   const store = new Map<string, string>([["tempo:github-star-prompt:sent", String(sent)]]);
-  if (localDismissed) store.set(DISMISSED_KEY, "true");
+  if (localDismissed) store.set("tempo:github-star-prompt:dismissed", "true");
   vi.stubGlobal("document", {
     hasFocus: () => page.focused,
     get activeElement() {
@@ -358,7 +410,7 @@ async function startSession() {
   vi.resetModules();
   const session = await import("./GitHubStarPrompt");
   return {
-    startSync: session.startGitHubStarPromptSync,
+    session,
     // Sends a prompt, then leaves the page idle long enough to ask.
     send: async (targetId: EnvironmentId = environmentId) => {
       const sent = session.recordPromptSent(targetId);
@@ -371,10 +423,38 @@ async function startSession() {
   };
 }
 
+// The toast's handlers ignore their click event.
+const click = (props: unknown) => (props as { onClick: () => unknown }).onClick();
+
 describe("recordPromptSent", () => {
   vi.useFakeTimers();
 
-  it("asks after five prompts, once per session, and never again once closed", async () => {
+  it("asks only after the focused page is idle", async () => {
+    setup({ sent: 5 });
+    (await startSession()).sendWithoutWaiting();
+    await vi.advanceTimersByTimeAsync(IDLE_MS - 1);
+    page.events.dispatchEvent(new Event("keydown"));
+    await vi.advanceTimersByTimeAsync(IDLE_MS - 1);
+    expect(add).not.toHaveBeenCalled();
+
+    page.focused = false;
+    await vi.advanceTimersByTimeAsync(IDLE_MS);
+    expect(add).not.toHaveBeenCalled();
+
+    page.focused = true;
+    page.activeElement = { matches: (selector) => selector.includes("iframe") };
+    page.events.dispatchEvent(new Event("focus"));
+    await vi.advanceTimersByTimeAsync(IDLE_MS);
+    expect(add).not.toHaveBeenCalled();
+
+    page.activeElement = null;
+    page.events.dispatchEvent(new Event("pointerdown"));
+    await vi.advanceTimersByTimeAsync(IDLE_MS);
+    expect(add).toHaveBeenCalledOnce();
+    vi.unstubAllGlobals();
+  });
+
+  it("asks after five prompts, once per session until manually dismissed, then persists across all layers and survives clearing local storage", async () => {
     const store = setup();
     let session = await startSession();
     for (let sent = 0; sent < 5; sent++) await session.send();
@@ -387,8 +467,7 @@ describe("recordPromptSent", () => {
     expect(clientSettingsState.value?.githubStarPromptDismissed).toBe(false);
     expect(registryState.envs.get(environmentId)?.settings?.githubStarPromptDismissed).toBe(false);
 
-    // A reload without a close saves nothing, so the next session asks again.
-    expect(serverDismissed(environmentId)).toBe(false);
+    // Reloading without dismissing asks once again in the next session.
     session = await startSession();
     await session.send();
     expect(add).toHaveBeenCalledTimes(2);
@@ -397,13 +476,14 @@ describe("recordPromptSent", () => {
     // Manually dismissing via the toast stamps localStorage, client settings, and server settings.
     add.mock.lastCall?.[0].onClose?.();
     await vi.advanceTimersByTimeAsync(0);
-    expect(store.get(DISMISSED_KEY)).toBe("true");
+    expect(store.get("tempo:github-star-prompt:dismissed")).toBe("true");
     expect(clientSettingsState.value?.githubStarPromptDismissed).toBe(true);
-    expect(serverDismissed(environmentId)).toBe(true);
+    expect(registryState.envs.get(environmentId)?.settings?.githubStarPromptDismissed).toBe(true);
 
-    // A reinstall or a new browser has empty client stores; the server still holds the dismissal.
-    store.delete(DISMISSED_KEY);
-    clientSettingsState.value = DEFAULT_CLIENT_SETTINGS;
+    // Wiping localStorage and client settings (fresh browser / reinstall) still respects the server stamp.
+    store.clear();
+    store.set("tempo:github-star-prompt:sent", "5");
+    clientSettingsState.value = { ...DEFAULT_CLIENT_SETTINGS, githubStarPromptDismissed: false };
     session = await startSession();
     for (let sent = 0; sent < 10; sent++) await session.send();
     expect(add).toHaveBeenCalledTimes(2);

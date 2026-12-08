@@ -3,21 +3,28 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
   ChatAttachmentId,
+  CheckpointId,
+  CheckpointRef,
+  CheckpointScopeId,
   CommandId,
   EventId,
   GUEST_SHARE_TTL_MS,
+  GuestShareId,
   type GuestStreamEvent,
   MessageId,
+  NodeId,
+  type OrchestrationV2DomainEvent,
   type OrchestrationV2ThreadHistoryPage,
   type OrchestrationV2TurnItem,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
+  ProviderSessionId,
+  ProviderThreadId,
   RunId,
   ThreadId,
   TurnItemId,
 } from "@drgloo/contracts";
-import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import type * as ProviderAdapter from "@drgloo/provider-core/server/ProviderAdapter";
@@ -37,8 +44,9 @@ import {
   resolveAttachmentPathById,
   sweepStalePendingAttachments,
 } from "../attachmentStore.ts";
+import { resolveAttachmentRelativePath } from "../attachmentPaths.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
-import { CloudManagedEndpointRuntime } from "../cloud/ManagedEndpointRuntime.ts";
+import * as DirectEndpoints from "../environment/DirectEndpoints.ts";
 import * as ServerConfig from "../config.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { CodexProviderCapabilitiesV2 } from "../orchestration-v2/Adapters/CodexAdapterV2.ts";
@@ -54,7 +62,6 @@ import * as ProviderReplayHarness from "../orchestration-v2/testkit/ProviderRepl
 import * as DocumentText from "../provider/DocumentText.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import * as AnalyticsService from "../telemetry/AnalyticsService.ts";
 import * as GuestShareService from "./GuestShareService.ts";
 
 const instanceId = ProviderInstanceId.make("codex");
@@ -77,16 +84,14 @@ const layerOrchestration = Layer.mergeAll(
   ),
 );
 
-// The Connect hostname the fake tunnel reports. Tests set it to null to simulate an unlink.
+// The address the server reports guests can reach. Tests set it to null to simulate losing it.
 const hostname = Ref.makeUnsafe<string | null>("env.tempo.test");
-const layerConnect = Layer.mock(CloudManagedEndpointRuntime)({
-  inspectConnector: Effect.map(Ref.get(hostname), (value) => ({
-    pid: 1,
-    readyConnections: 1,
-    hostname: value,
-    origin: null,
-    protocol: "http2",
-  })),
+const endpoints = Effect.map(Ref.get(hostname), (value) =>
+  value === null ? [] : [{ kind: "tailnet" as const, httpBaseUrl: `https://${value}/` }],
+);
+const layerEndpoints = Layer.mock(DirectEndpoints.DirectEndpoints)({
+  resolve: () => endpoints,
+  resolveAvailable: () => endpoints,
 });
 const layerProviders = Layer.mock(ProviderRegistry.ProviderRegistry)({
   getProviders: Effect.succeed([]),
@@ -118,28 +123,6 @@ const layerCleanup = Layer.effect(
   Layer.provide(layerConfig),
   Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
 );
-class RecordedAnalytics extends Context.Service<
-  RecordedAnalytics,
-  Ref.Ref<ReadonlyArray<Readonly<Record<string, unknown>>>>
->()("tempo/guest/GuestShareService.test/RecordedAnalytics") {}
-const layerAnalytics = Layer.effectContext(
-  Effect.gen(function* () {
-    const recorded = yield* Ref.make<ReadonlyArray<Readonly<Record<string, unknown>>>>([]);
-    return Context.make(RecordedAnalytics, recorded).pipe(
-      Context.add(
-        AnalyticsService.AnalyticsService,
-        AnalyticsService.AnalyticsService.of({
-          record: (event, properties) =>
-            Ref.update(recorded, (events) => [...events, { event, ...properties }]).pipe(
-              Effect.as(true),
-            ),
-          flush: Effect.void,
-          recordOwners: () => Effect.void,
-        }),
-      ),
-    );
-  }),
-);
 const layerTest = GuestShareService.layer.pipe(
   Layer.provideMerge(
     CommandOutputHub.layer.pipe(
@@ -148,8 +131,7 @@ const layerTest = GuestShareService.layer.pipe(
   ),
   Layer.provide(layerProviders),
   Layer.provideMerge(ServerSettings.layerTest({ guestSharingEnabled: true })),
-  Layer.provide(layerConnect),
-  Layer.provideMerge(layerAnalytics),
+  Layer.provide(layerEndpoints),
   Layer.provide(ServerSecretStore.layer),
   Layer.provide(DocumentText.layer),
   Layer.provideMerge(layerConfig),
@@ -296,7 +278,22 @@ it.effect("redeems only a short invite whose signature and share id are both cur
   }).pipe(Effect.provide(layerTest)),
 );
 
-it.effect("closes an open guest stream when Tempo Connect stops serving the link's host", () =>
+it.effect("refuses guest requests once the server no longer serves the link's address", () =>
+  Effect.gen(function* () {
+    const { guestShares, credential } = yield* shareThread;
+    const { token: session } = yield* guestShares.redeem({ credential, name: "Sam" });
+    const { id: shareId } = (yield* Orchestrator.OrchestratorV2.use((orchestrator) =>
+      orchestrator.getThreadRecords(threadId, []),
+    )).thread.guestShare!;
+    yield* Ref.set(hostname, null);
+    const submitted = yield* Effect.exit(
+      guestShares.submit(session, { shareId, text: "Hello" }, []),
+    );
+    assert.isTrue(Exit.isFailure(submitted));
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("closes an open guest stream when the server stops serving the link's address", () =>
   Effect.gen(function* () {
     const { guestShares, credential } = yield* shareThread;
     const { token: session } = yield* guestShares.redeem({ credential, name: "Sam" });
@@ -305,7 +302,7 @@ it.effect("closes an open guest stream when Tempo Connect stops serving the link
     );
     yield* Ref.set(hostname, null);
     yield* TestClock.adjust("30 seconds");
-    // No `ended`: the browser reconnects, and the host check refuses it while Connect is gone.
+    // No `ended`: the browser reconnects, and the host check refuses it while the address is gone.
     const received = Array.from(yield* Fiber.join(collecting));
     assert.deepEqual(
       received.map((event) => (event.type === "thread" ? event.item.kind : event.type)),
@@ -347,6 +344,52 @@ it.effect("ends an open guest stream when the link expires", () =>
     yield* TestClock.adjust("25 hours");
     const received = Array.from(yield* Fiber.join(collecting));
     assert.equal(received.at(-1)?.type, "ended");
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("shows the guest the thread's new model", () =>
+  Effect.gen(function* () {
+    const { orchestrator, guestShares, credential } = yield* shareThread;
+    const { token: session } = yield* guestShares.redeem({ credential, name: "Sam" });
+    const events = yield* guestShares.stream(session);
+    yield* orchestrator.dispatch({
+      type: "thread.model-selection.set",
+      commandId: CommandId.make("switch-model"),
+      threadId,
+      modelSelection: { instanceId, model: "gpt-5.2-codex" },
+    });
+    yield* orchestrator.dispatch({
+      type: "thread.guest-share.close",
+      commandId: CommandId.make("close-after-switch"),
+      threadId,
+    });
+    const views = Array.from(yield* Stream.runCollect(events)).flatMap((event) =>
+      event.type === "view" ? [event.view.model.name] : [],
+    );
+    assert.include(views, "gpt-5.2-codex");
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("refuses a message a page sends for a share the cookie no longer opens", () =>
+  Effect.gen(function* () {
+    const { guestShares, credential } = yield* shareThread;
+    const { token: session } = yield* guestShares.redeem({ credential, name: "Sam" });
+    const submitted = yield* Effect.exit(
+      guestShares.submit(session, { shareId: GuestShareId.make("share:older"), text: "Hello" }, []),
+    );
+    assert.isTrue(Exit.isFailure(submitted));
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("serves no render for an item outside the shared thread", () =>
+  Effect.gen(function* () {
+    const { guestShares, credential } = yield* shareThread;
+    const { token: session } = yield* guestShares.redeem({ credential, name: "Sam" });
+    assert.isTrue(Exit.isFailure(yield* Effect.exit(guestShares.render(session, "item:missing"))));
+    // The invite itself is not a session.
+    assert.isTrue(
+      Exit.isFailure(yield* Effect.exit(guestShares.render(credential, "item:missing"))),
+    );
   }).pipe(Effect.provide(layerTest)),
 );
 
@@ -418,6 +461,214 @@ const writeItem = (
     });
     return TurnItemId.make(id);
   });
+
+it.effect("sends the guest no owner paths, branches, checkpoint files or subagent records", () =>
+  Effect.gen(function* () {
+    const worktreePath = "/Users/owner/code/secret-worktree";
+    const branch = "owner/secret-branch";
+    const changedFile = "src/secret-changed-file.ts";
+    const subagentPrompt = "Owner-only subagent prompt";
+    const subagentResult = "Owner-only subagent result";
+    const backgroundCommand = "deploy --token owner-only-token";
+    const driver = ProviderDriverKind.make("codex");
+    const { orchestrator, guestShares, credential } = yield* shareThread;
+    const { token: session } = yield* guestShares.redeem({ credential, name: "Sam" });
+    const eventSink = yield* EventSink.EventSinkV2;
+    const now = yield* DateTime.now;
+    const ownerEvent = (
+      id: string,
+      event: Pick<OrchestrationV2DomainEvent, "type" | "payload">,
+    ): OrchestrationV2DomainEvent =>
+      ({
+        id: EventId.make(id),
+        threadId,
+        driver,
+        providerInstanceId: instanceId,
+        occurredAt: now,
+        ...event,
+      }) as OrchestrationV2DomainEvent;
+    const providerSession = (type: "provider-session.attached" | "provider-session.updated") =>
+      ownerEvent(`event:${type}`, {
+        type,
+        payload: {
+          id: ProviderSessionId.make("session:owner"),
+          driver,
+          providerInstanceId: instanceId,
+          // Live, so the windowed snapshot includes it.
+          status: "running",
+          cwd: worktreePath,
+          model: null,
+          capabilities: CodexProviderCapabilitiesV2,
+          extensionStatuses: [],
+          createdAt: now,
+          updatedAt: now,
+          lastError: null,
+        },
+      });
+    const cursorThread = (id: string) =>
+      ownerEvent(`event:${id}`, {
+        type: "provider-thread.updated",
+        payload: {
+          id: ProviderThreadId.make("provider-thread:owner"),
+          driver: ProviderDriverKind.make("cursor"),
+          providerInstanceId: ProviderInstanceId.make("cursor"),
+          providerSessionId: null,
+          appThreadId: threadId,
+          ownerNodeId: null,
+          nativeThreadRef: null,
+          nativeConversationHeadRef: null,
+          // Active, so the windowed snapshot includes it.
+          status: "active",
+          firstRunOrdinal: null,
+          lastRunOrdinal: null,
+          handoffIds: [],
+          forkedFrom: null,
+          pendingBackgroundTasks: [
+            { kind: "command", taskId: "task:owner", command: backgroundCommand },
+          ],
+          contextUsage: null,
+          nativeMetadata: { cursorStoreCwd: worktreePath, title: "Cursor chat" },
+          goal: null,
+          createdAt: now,
+          updatedAt: now,
+        },
+      });
+    const runId = yield* ownerRun;
+    const [ownerRunRecord] = (yield* orchestrator.getThreadSnapshotWindow(threadId, {
+      rowLimit: 10,
+    })).projection.runs;
+    if (ownerRunRecord === undefined) return assert.fail("Expected the owner's run.");
+    const preparedRun = (id: string) =>
+      ownerEvent(`event:${id}`, {
+        type: "run.updated",
+        payload: {
+          ...ownerRunRecord,
+          workspacePreparation: { type: "existing_worktree", worktreePath, branch },
+        },
+      });
+    const subagent = (id: string) =>
+      ownerEvent(`event:${id}`, {
+        type: "subagent.updated",
+        payload: {
+          id: NodeId.make(id),
+          threadId,
+          runId,
+          parentNodeId: NodeId.make("node:owner"),
+          origin: "provider_native",
+          createdBy: "agent",
+          driver,
+          providerInstanceId: instanceId,
+          providerThreadId: null,
+          childThreadId: null,
+          nativeTaskRef: null,
+          prompt: subagentPrompt,
+          title: "review",
+          model: null,
+          status: "running",
+          result: subagentResult,
+          startedAt: now,
+          completedAt: null,
+          updatedAt: now,
+        },
+      });
+    const checkpointCaptured = (id: string, ordinalWithinScope: number) =>
+      ownerEvent(`event:${id}`, {
+        type: "checkpoint.captured",
+        payload: {
+          id: CheckpointId.make(id),
+          threadId,
+          scopeId: CheckpointScopeId.make("scope:owner"),
+          runId,
+          nodeId: NodeId.make("node:owner"),
+          parentCheckpointId: null,
+          ordinalWithinScope,
+          appRunOrdinal: null,
+          ref: CheckpointRef.make(`refs/tempo/${id}`),
+          status: "ready",
+          files: [{ path: changedFile, kind: "modified", additions: 1, deletions: 0 }],
+          capturedAt: now,
+        },
+      });
+
+    // Before the guest connects, so the opening snapshot carries them.
+    yield* orchestrator.dispatch({
+      type: "thread.metadata.update",
+      commandId: CommandId.make("owner-worktree"),
+      threadId,
+      branch,
+      worktreePath,
+    });
+    yield* eventSink.write({
+      events: [
+        providerSession("provider-session.attached"),
+        cursorThread("provider-thread:before"),
+        preparedRun("run:before"),
+        subagent("subagent:before"),
+        checkpointCaptured("checkpoint:before", 0),
+      ],
+    });
+    const events = yield* guestShares.stream(session);
+    // While the guest watches, so the live events carry them.
+    yield* orchestrator.dispatch({
+      type: "thread.metadata.update",
+      commandId: CommandId.make("owner-rename"),
+      threadId,
+      title: "Renamed",
+    });
+    yield* eventSink.write({
+      events: [
+        providerSession("provider-session.updated"),
+        cursorThread("provider-thread:live"),
+        preparedRun("run:live"),
+        subagent("subagent:live"),
+        checkpointCaptured("checkpoint:live", 1),
+      ],
+    });
+    yield* orchestrator.dispatch({
+      type: "thread.guest-share.close",
+      commandId: CommandId.make("close-after-owner-paths"),
+      threadId,
+    });
+
+    const received = Array.from(yield* Stream.runCollect(events));
+    const snapshot = received.find(
+      (event) => event.type === "thread" && event.item.kind === "snapshot",
+    );
+    if (snapshot?.type !== "thread" || snapshot.item.kind !== "snapshot") {
+      return assert.fail("Expected a thread snapshot.");
+    }
+    // The guest page still gets the records it reads, without the owner's paths.
+    assert.lengthOf(snapshot.item.projection.providerSessions, 1);
+    assert.equal(snapshot.item.projection.providerThreads[0]?.nativeMetadata?.title, "Cursor chat");
+    assert.equal(snapshot.item.projection.runs[0]?.workspacePreparation?.type, "existing_worktree");
+    assert.lengthOf(snapshot.item.projection.subagents, 0);
+    assert.lengthOf(snapshot.item.projection.checkpoints, 0);
+    assert.lengthOf(snapshot.item.projection.providerThreads[0]?.pendingBackgroundTasks ?? [], 1);
+    assert.isNull(snapshot.item.projection.thread.lastVisitedAt);
+    const liveTypes = received.flatMap((event) =>
+      event.type === "thread" && event.item.kind === "event" ? [event.item.event.type] : [],
+    );
+    assert.includeMembers(liveTypes, [
+      "thread.metadata-updated",
+      "provider-session.updated",
+      "provider-thread.updated",
+      "run.updated",
+    ]);
+    assert.notInclude(liveTypes, "subagent.updated");
+    assert.notInclude(liveTypes, "checkpoint.captured");
+    const wire = JSON.stringify(received);
+    for (const secret of [
+      worktreePath,
+      branch,
+      changedFile,
+      subagentPrompt,
+      subagentResult,
+      backgroundCommand,
+    ]) {
+      assert.notInclude(wire, secret);
+    }
+  }).pipe(Effect.provide(layerTest)),
+);
 
 it.effect("gives the guest a command's detail and output, but no file diffs", () =>
   Effect.gen(function* () {
@@ -518,6 +769,80 @@ it.effect("gives the guest a failed edit without the text it tried to write", ()
   }).pipe(Effect.provide(layerTest)),
 );
 
+it.effect("gives a fork's guest the commands the fork shows from its source thread", () =>
+  Effect.gen(function* () {
+    const { orchestrator, guestShares } = yield* shareThread;
+    const command = yield* writeItem("item:command", {
+      type: "command_execution",
+      status: "completed",
+      input: "ls /work/src",
+      output: "/work/src/auth.ts\n",
+    });
+    const { attachmentsDir } = yield* ServerConfig.ServerConfig;
+    const page = createAttachmentId(threadId, "html")!;
+    yield* (yield* FileSystem.FileSystem).writeFileString(
+      resolveAttachmentRelativePath({ attachmentsDir, relativePath: `${page}.html` })!,
+      "<p>Plan</p>",
+    );
+    const render = yield* writeItem("item:render", {
+      type: "dynamic_tool",
+      status: "completed",
+      toolName: "mcp__tempo__html_render",
+      input: {},
+      output: [
+        {
+          type: "text",
+          text: JSON.stringify({ htmlRender: { attachmentId: page, title: "Plan", height: 300 } }),
+        },
+      ],
+    });
+    const eventSink = yield* EventSink.EventSinkV2;
+    const now = yield* DateTime.now;
+    const run = (yield* orchestrator.getThreadRecords(threadId, ["runs"])).runs[0]!;
+    yield* eventSink.write({
+      events: [
+        {
+          id: EventId.make("event:run-done"),
+          type: "run.updated",
+          threadId,
+          runId: run.id,
+          providerInstanceId: instanceId,
+          occurredAt: now,
+          payload: { ...run, status: "completed", completedAt: now },
+        },
+      ],
+    });
+    const forkId = ThreadId.make("thread:guest-share-fork");
+    yield* orchestrator.dispatch({
+      type: "thread.fork",
+      commandId: CommandId.make("fork"),
+      sourceThreadId: threadId,
+      targetThreadId: forkId,
+      sourcePoint: { type: "run", runId: run.id },
+      createdBy: "user",
+      creationSource: "web",
+    });
+    const { url } = yield* guestShares.create({ threadId: forkId });
+    const { token: session } = yield* guestShares.redeem({
+      credential: url.slice(url.indexOf("#") + 1),
+      name: "Sam",
+    });
+
+    const detail = (yield* guestShares.item(session, command)).item;
+    assert.deepInclude(detail, { input: "ls /work/src", output: "/work/src/auth.ts\n" });
+    const frames = Array.from(
+      yield* Stream.runCollect(yield* guestShares.commandOutput(session, command)),
+    );
+    assert.deepEqual(frames, [
+      { kind: "replace", text: "/work/src/auth.ts\n", truncated: false, running: false },
+    ]);
+    assert.deepEqual(yield* guestShares.render(session, render), {
+      path: resolveAttachmentPathById({ attachmentsDir, attachmentId: page })!,
+      title: "Plan",
+    });
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect("pages the guest back through turns older than the stream's snapshot", () =>
   Effect.gen(function* () {
     const { guestShares, credential } = yield* shareThread;
@@ -609,7 +934,125 @@ it.effect("pages the guest back through turns older than the stream's snapshot",
   }).pipe(Effect.scoped, Effect.provide(layerTest)),
 );
 
-it.effect.each(["thread.guest-share.close", "thread.archive"] as const)(
+it.effect("pages the guest back without the owner's subagent records", () =>
+  Effect.gen(function* () {
+    const { guestShares, credential } = yield* shareThread;
+    const { token: session } = yield* guestShares.redeem({ credential, name: "Sam" });
+    const runId = yield* ownerRun;
+    const eventSink = yield* EventSink.EventSinkV2;
+    const now = yield* DateTime.now;
+    const transcriptDir = "/Users/owner/code/secret-worktree/.claude/workflows/run-1";
+    const subagentId = NodeId.make("node:old-subagent");
+    const driver = ProviderDriverKind.make("codex");
+    const event = (id: string, rest: Pick<OrchestrationV2DomainEvent, "type" | "payload">) =>
+      ({
+        id: EventId.make(`event:${id}`),
+        threadId,
+        driver,
+        providerInstanceId: instanceId,
+        occurredAt: now,
+        ...rest,
+      }) as OrchestrationV2DomainEvent;
+    const base = { threadId, runId, nodeId: null, providerThreadId: null, providerTurnId: null };
+    const turnItem = (id: string, ordinal: number, payload: object) =>
+      event(id, {
+        type: "turn-item.updated",
+        payload: {
+          ...base,
+          id: TurnItemId.make(id),
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal,
+          title: null,
+          status: "completed",
+          startedAt: now,
+          completedAt: now,
+          updatedAt: now,
+          ...payload,
+        } as OrchestrationV2TurnItem,
+      });
+    yield* eventSink.write({
+      events: [
+        event("subagent:old", {
+          type: "subagent.updated",
+          payload: {
+            id: subagentId,
+            threadId,
+            runId,
+            parentNodeId: NodeId.make("node:owner"),
+            origin: "provider_native",
+            createdBy: "agent",
+            driver,
+            providerInstanceId: instanceId,
+            providerThreadId: null,
+            childThreadId: null,
+            nativeTaskRef: null,
+            prompt: "review",
+            title: "review",
+            model: null,
+            status: "completed",
+            workflow: {
+              runHandles: {
+                runId: "workflow-run",
+                transcriptDir,
+                scriptPath: `${transcriptDir}.js`,
+              },
+              phases: [],
+              agents: [],
+            },
+            result: "done",
+            startedAt: now,
+            completedAt: now,
+            updatedAt: now,
+          },
+        }),
+        turnItem("item:old-subagent", 1, {
+          type: "subagent",
+          subagentId,
+          origin: "provider_native",
+          driver,
+          providerInstanceId: instanceId,
+          childThreadId: null,
+          prompt: "review",
+          result: "done",
+        }),
+        ...Array.from({ length: 30 }, (_, index) =>
+          turnItem(`item:ask-${index}`, index + 2, {
+            type: "user_message",
+            messageId: MessageId.make(`item:ask-${index}`),
+            text: `Ask ${index}`,
+            createdBy: "user",
+            creationSource: "web",
+            inputIntent: "turn_start",
+            attachments: [],
+          }),
+        ),
+      ],
+    });
+
+    const [, opening] = Array.from(
+      yield* Stream.runCollect(Stream.take(yield* guestShares.stream(session), 2)),
+    );
+    if (opening?.type !== "thread" || opening.item.kind !== "snapshot") {
+      return assert.fail("Expected the thread snapshot second.");
+    }
+    let cursor = opening.item.historyCursor ?? null;
+    const pages: Array<OrchestrationV2ThreadHistoryPage> = [];
+    while (cursor !== null) {
+      const page: OrchestrationV2ThreadHistoryPage = yield* guestShares.history(session, cursor);
+      pages.push(page);
+      cursor = page.hasMoreHistory ? page.nextCursor : null;
+    }
+    assert.include(
+      pages.flatMap((page) => page.items.map((row): string => row.sourceItemId)),
+      "item:old-subagent",
+    );
+    for (const page of pages) assert.notProperty(page, "subagents");
+    assert.notInclude(JSON.stringify([opening, pages]), transcriptDir);
+  }).pipe(Effect.scoped, Effect.provide(layerTest)),
+);
+
+it.effect.each(["thread.guest-share.close", "thread.archive", "thread.delete"] as const)(
   "ends a running command's output on %s",
   (type) =>
     Effect.gen(function* () {
@@ -796,6 +1239,36 @@ it.effect("refuses too many files, too many bytes, and images that are not what 
   }).pipe(Effect.scoped, Effect.provide(layerTest)),
 );
 
+it.effect("caps the bytes of files waiting in one share", () =>
+  Effect.gen(function* () {
+    const { guestShares, session, shareId } = yield* joinedGuest;
+    const submit = (sizeBytes: number, ...more: Parameters<typeof uploadsOf>[0]) =>
+      Effect.gen(function* () {
+        return guestShares.submit(
+          session,
+          { shareId, text: "Look" },
+          yield* uploadsOf([png("big.png", sizeBytes), ...more]),
+        );
+      }).pipe(Effect.flatten);
+    yield* submit(9 * MIB);
+    yield* submit(9 * MIB);
+    const before = yield* storedFiles;
+    const error = yield* Effect.flip(
+      submit(9 * MIB, {
+        name: "notes.rtf",
+        contentType: "application/rtf",
+        bytes: new TextEncoder().encode(String.raw`{\rtf1 Available}`),
+      }),
+    );
+    assert.equal(error.reason, "files_busy");
+    // The refused message keeps neither its files nor their extracted text.
+    assert.deepEqual(yield* storedFiles, before);
+    // Text alone still goes through.
+    yield* guestShares.submit(session, { shareId, text: "One more thing" }, []);
+    assert.equal((yield* waitingMessages).length, 3);
+  }).pipe(Effect.scoped, Effect.provide(layerTest)),
+);
+
 it.effect("deletes a waiting message's files when the owner dismisses it or stops sharing", () =>
   Effect.gen(function* () {
     const { orchestrator, guestShares, session, shareId } = yield* joinedGuest;
@@ -838,6 +1311,29 @@ it.effect("deletes a waiting message's files when the owner dismisses it or stop
     yield* worker.drain();
     assert.isFalse((yield* storedFiles).some((entry) => entry.startsWith(fileOf(second))));
   }).pipe(Effect.scoped, Effect.provide(layerTest)),
+);
+
+it.effect.each(["thread.archive", "thread.delete"] as const)(
+  "deletes a waiting message's files on %s",
+  (type) =>
+    Effect.gen(function* () {
+      const { orchestrator, guestShares, session, shareId } = yield* joinedGuest;
+      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+      const before = yield* storedFiles;
+      yield* guestShares.submit(
+        session,
+        { shareId, text: "Look" },
+        yield* uploadsOf([png("a.png")]),
+      );
+      assert.equal((yield* storedFiles).length, before.length + 1);
+      yield* orchestrator.dispatch({
+        type,
+        commandId: CommandId.make(`${type}-with-files`),
+        threadId,
+      });
+      yield* worker.drain();
+      assert.deepEqual(yield* storedFiles, before);
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
 );
 
 it.effect("sends a guest's files as the guest's message and keeps them the guest's to load", () =>
@@ -1222,156 +1718,94 @@ it.effect("serves an image on the host only when an agent reply the guest sees s
   }).pipe(Effect.scoped, Effect.provide(layerTest)),
 );
 
-it.effect(
-  "still serves host images from completed assistant replies when opening a compact deduped stream",
-  () =>
-    Effect.gen(function* () {
-      const { guestShares, session } = yield* joinedGuest;
-      const runId = yield* ownerRun;
-      const fileSystem = yield* FileSystem.FileSystem;
-      const directory = yield* fileSystem.makeTempDirectoryScoped();
-      const olderShot = `${directory}/older.png`;
-      const shot = `${directory}/deduped.png`;
-      yield* fileSystem.writeFile(olderShot, PNG);
-      yield* fileSystem.writeFile(shot, PNG);
-
-      const eventSink = yield* EventSink.EventSinkV2;
-      const now = yield* DateTime.now;
-      const replyId = MessageId.make("message:deduped-image");
-      const replyText = `Here it is: ![Deduped](${shot})`;
-      const base = {
-        threadId,
-        runId,
-        nodeId: null,
-        providerThreadId: null,
-        providerTurnId: null,
-        nativeItemRef: null,
-        parentItemId: null,
-        title: null,
-        status: "completed" as const,
-        startedAt: now,
-        completedAt: now,
-        updatedAt: now,
-      };
+it.effect("keeps a connected guest's images while other shares come and go", () =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const directory = yield* fileSystem.makeTempDirectoryScoped();
+    const shot = `${directory}/shot.png`;
+    yield* fileSystem.writeFile(shot, PNG);
+    const eventSink = yield* EventSink.EventSinkV2;
+    const now = yield* DateTime.now;
+    /** A shared thread whose agent reply shows the screenshot, and its guest's session. */
+    const sharedWithImage = Effect.fn(function* (id: ThreadId) {
+      const { orchestrator, guestShares, credential } = yield* shareThreadFor(id);
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make(`message:${id}`),
+        threadId: id,
+        messageId: MessageId.make(`message:${id}`),
+        text: "Show me",
+        attachments: [],
+        dispatchMode: { type: "defer_start" },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      const runId = (yield* orchestrator.getThreadRecords(id, ["runs"])).runs[0]!.id;
       yield* eventSink.write({
         events: [
           {
-            id: EventId.make("event:older-image"),
-            type: "turn-item.updated" as const,
-            threadId,
+            id: EventId.make(`event:reply:${id}`),
+            type: "turn-item.updated",
+            threadId: id,
             driver: ProviderDriverKind.make("codex"),
             providerInstanceId: instanceId,
             occurredAt: now,
             payload: {
-              ...base,
-              id: TurnItemId.make("item:older-image"),
-              ordinal: 1,
-              type: "assistant_message" as const,
-              messageId: MessageId.make("message:older-image"),
-              text: `![Older](${olderShot})`,
-              streaming: false,
-            },
-          },
-          ...Array.from({ length: 12 }, (_, index) => ({
-            id: EventId.make(`event:dedupe-turn-${index}`),
-            type: "turn-item.updated" as const,
-            threadId,
-            driver: ProviderDriverKind.make("codex"),
-            providerInstanceId: instanceId,
-            occurredAt: now,
-            payload: {
-              ...base,
-              id: TurnItemId.make(`item:dedupe-turn-${index}`),
-              ordinal: index + 2,
-              type: "user_message" as const,
-              messageId: MessageId.make(`message:dedupe-turn-${index}`),
-              text: `Turn ${index}`,
-              createdBy: "user" as const,
-              creationSource: "web" as const,
-              inputIntent: "turn_start" as const,
-              attachments: [],
-            },
-          })),
-          {
-            id: EventId.make("event:deduped-image-message"),
-            type: "message.updated" as const,
-            threadId,
-            runId,
-            providerInstanceId: instanceId,
-            occurredAt: now,
-            payload: {
-              id: replyId,
-              threadId,
+              id: TurnItemId.make(`item:reply:${id}`),
+              threadId: id,
               runId,
               nodeId: null,
-              role: "assistant" as const,
-              text: replyText,
-              attachments: [],
-              streaming: false,
-              createdAt: now,
+              providerThreadId: null,
+              providerTurnId: null,
+              nativeItemRef: null,
+              parentItemId: null,
+              ordinal: 1,
+              title: null,
+              status: "completed",
+              startedAt: now,
+              completedAt: now,
               updatedAt: now,
-              createdBy: "agent" as const,
-              creationSource: "provider" as const,
-            },
-          },
-          {
-            id: EventId.make("event:deduped-image-item"),
-            type: "turn-item.updated" as const,
-            threadId,
-            driver: ProviderDriverKind.make("codex"),
-            providerInstanceId: instanceId,
-            occurredAt: now,
-            payload: {
-              ...base,
-              id: TurnItemId.make("item:deduped-image"),
-              ordinal: 14,
-              type: "assistant_message" as const,
-              messageId: replyId,
-              text: replyText,
+              type: "assistant_message",
+              messageId: MessageId.make(`item:reply:${id}`),
+              text: `![Shot](${shot})`,
               streaming: false,
             },
           },
         ],
       });
+      const { token } = yield* guestShares.redeem({ credential, name: "Sam" });
+      return { guestShares, token };
+    });
 
-      const [, opening] = Array.from(
-        yield* Stream.runCollect(
-          Stream.take(
-            yield* guestShares.stream(session, {
-              compactTurnItems: true,
-              dedupeBodies: true,
-              compactIds: true,
-            }),
-            2,
-          ),
-        ),
-      );
-      if (opening?.type !== "thread" || opening.item.kind !== "snapshot") {
-        return assert.fail("Expected the thread snapshot second.");
-      }
-      assert.strictEqual(opening.item.turnItemsOmitLocalVisible, true);
-      assert.strictEqual(opening.item.idTable, true);
-      assert.strictEqual(opening.item.projection.turnItems.length, 0);
-      assert.notInclude(
-        opening.item.projection.visibleTurnItems.map((row) => row.sourceItemId),
-        TurnItemId.make("item:older-image"),
-      );
-      const replyRow = opening.item.projection.visibleTurnItems.find(
-        (row) => row.sourceItemId === "item:deduped-image",
-      );
-      if (replyRow?.item.type !== "assistant_message") {
-        return assert.fail("Expected the completed assistant reply in the opening snapshot.");
-      }
-      assert.strictEqual(replyRow.item.text, "");
-      assert.strictEqual(replyRow.item.textOmitted, true);
+    // This guest's page stays open while more guests than the record keeps open and close theirs.
+    const { guestShares, token } = yield* sharedWithImage(threadId);
+    const opened = yield* Deferred.make<void>();
+    yield* Stream.runForEach(yield* guestShares.stream(token), () =>
+      Deferred.succeed(opened, undefined),
+    ).pipe(Effect.forkScoped);
+    yield* Deferred.await(opened);
+    const closedTokens: Array<string> = [];
+    for (let index = 0; index < 65; index++) {
+      const other = yield* sharedWithImage(ThreadId.make(`thread:other-${index}`));
+      const events = yield* guestShares.stream(other.token);
+      // The first is built but never read, as for a HEAD request; the rest open and close.
+      if (index > 0) yield* Stream.runDrain(Stream.take(events, 2));
+      closedTokens.push(other.token);
+    }
+    assert.equal((yield* guestShares.media(token, shot)).mimeType, "image/png");
+    // Records of guests with no open page were dropped to make room.
+    for (const closed of closedTokens.slice(0, 2)) {
+      assert.equal((yield* Effect.flip(guestShares.media(closed, shot))).reason, "unavailable");
+    }
 
-      assert.deepStrictEqual(yield* guestShares.media(session, shot), {
-        path: shot,
-        mimeType: "image/png",
-      });
-      assert.equal(
-        (yield* Effect.flip(guestShares.media(session, olderShot))).reason,
-        "unavailable",
-      );
-    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+    // A new link on the thread starts empty: its guest gets nothing the last guest was sent.
+    const { url } = yield* guestShares.create({ threadId });
+    const next = yield* guestShares.redeem({
+      credential: url.slice(url.indexOf("#") + 1),
+      name: "Kim",
+    });
+    assert.equal((yield* Effect.flip(guestShares.media(next.token, shot))).reason, "unavailable");
+    yield* Stream.runDrain(Stream.take(yield* guestShares.stream(next.token), 2));
+    assert.equal((yield* guestShares.media(next.token, shot)).mimeType, "image/png");
+  }).pipe(Effect.scoped, Effect.provide(layerTest)),
 );
