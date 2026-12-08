@@ -1,3 +1,4 @@
+// @effect-diagnostics anyUnknownInErrorContext:off - Effect CLI typing erases R/E through Command.run.
 // @effect-diagnostics nodeBuiltinImport:off - CLI integration uses temporary Node paths.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";

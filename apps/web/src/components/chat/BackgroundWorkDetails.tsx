@@ -68,13 +68,13 @@ export function BackgroundWorkDetails(props: {
   const kindLabel = (kind: string) => {
     switch (kind) {
       case "subagent":
-        return gt({ context: "kind of background work" })`subagent`;
+        return gt("subagent", { $context: "kind of background work" });
       case "command":
-        return gt({ context: "kind of background work" })`command`;
+        return gt("command", { $context: "kind of background work" });
       case "monitor":
-        return gt({ context: "kind of background work" })`monitor`;
+        return gt("monitor", { $context: "kind of background work" });
       case "background_task":
-        return gt({ context: "kind of background work" })`background task`;
+        return gt("background task", { $context: "kind of background work" });
       default:
         return kind.replaceAll("_", " ");
     }
@@ -94,7 +94,7 @@ export function BackgroundWorkDetails(props: {
     const title = describedApart
       ? description
       : command
-        ? gt({ context: "title of a background shell command" })`Command`
+        ? gt("Command", { $context: "title of a background shell command" })
         : kindLabel(task.kind);
     const itemId = task.itemId ?? (item?.type === "command_execution" ? item.id : undefined);
     const outputItemId = itemId && streamsOutput && item?.status === "running" ? itemId : undefined;
@@ -166,8 +166,8 @@ export function BackgroundWorkDetails(props: {
                     <h3 className="font-medium">{title}</h3>
                     <span className="shrink-0 text-xs text-muted-foreground">
                       {backgroundWorkHoldsCompletion([task])
-                        ? gt({ context: "status of background work" })`Waiting`
-                        : gt({ context: "status of background work" })`Running`}
+                        ? gt("Waiting", { $context: "status of background work" })
+                        : gt("Running", { $context: "status of background work" })}
                     </span>
                   </div>
                   {command ? (

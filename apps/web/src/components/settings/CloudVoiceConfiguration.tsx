@@ -104,8 +104,8 @@ function ModelPicker({
         onChange={onChange}
         disabled={disabled}
         id="voice-cloud-model"
-        label={gt`OpenRouter model`}
-        placeholder={gt`Search transcription models`}
+        label={gt("OpenRouter model")}
+        placeholder={gt("Search transcription models")}
         empty={<T>No transcription model matches.</T>}
       />
       {delisted ? (
@@ -248,7 +248,7 @@ export function CloudVoiceConfiguration({
       commit?.();
       close();
     } catch {
-      setError(gt`Couldn’t save this change. Check your connection and try again.`);
+      setError(gt("Couldn’t save this change. Check your connection and try again."));
     }
     setBusy(false);
   };
@@ -273,13 +273,13 @@ export function CloudVoiceConfiguration({
         />
       )}
       {/* OpenRouter's sign-in divider names the key field instead. */}
-      {!routed && <Label htmlFor="voice-cloud-key">{gt`API key`}</Label>}
+      {!routed && <Label htmlFor="voice-cloud-key">{gt("API key")}</Label>}
       <div className="flex min-w-0 items-start gap-2">
         {sources.length > 0 && (
           <SecretSourceSelect
             value={sourceId}
             sources={sources}
-            label={gt`${{ company }} API key`}
+            label={gt(`${{ company }} API key`)}
             disabled={busy}
             onValueChange={(next) => {
               setSourceId(next);
@@ -294,7 +294,7 @@ export function CloudVoiceConfiguration({
               key={sourceId}
               id="voice-cloud-key"
               name="reference"
-              aria-label={gt`${{ company }} API key reference`}
+              aria-label={gt(`${{ company }} API key reference`)}
               autoFocus={!routed}
               placeholder={source?.referencePlaceholder}
               value={draft}
@@ -307,9 +307,9 @@ export function CloudVoiceConfiguration({
             <SecretInput
               id="voice-cloud-key"
               name="key"
-              aria-label={gt`${{ company }} API key`}
+              aria-label={gt(`${{ company }} API key`)}
               autoFocus={!routed}
-              placeholder={gt`Enter API key`}
+              placeholder={gt("Enter API key")}
               value={draft}
               configured={saved === true}
               disabled={busy}
@@ -321,14 +321,15 @@ export function CloudVoiceConfiguration({
       </div>
       {draft.trim() && !credential ? (
         <p className="text-sm text-muted-foreground">
-          {source?.invalidReferenceMessage ?? gt`Enter an API key, not a URL or secret reference.`}
+          {source?.invalidReferenceMessage ??
+            gt("Enter an API key, not a URL or secret reference.")}
         </p>
       ) : active && !routed ? (
         <p className="text-sm text-muted-foreground">
-          {gt`Updating the key keeps dictation enabled.`}
+          {gt("Updating the key keeps dictation enabled.")}
         </p>
       ) : routed && saved ? (
-        <p className="text-sm text-muted-foreground">{gt`Leave blank to keep the saved key.`}</p>
+        <p className="text-sm text-muted-foreground">{gt("Leave blank to keep the saved key.")}</p>
       ) : null}
     </>
   );
@@ -343,16 +344,20 @@ export function CloudVoiceConfiguration({
         <DialogHeader>
           <DialogTitle>
             {remove
-              ? gt`Remove the ${{ company }} key?`
+              ? gt(`Remove the ${{ company }} key?`)
               : active
-                ? gt`Manage ${{ company }} key`
-                : gt`Use ${{ name }} for dictation?`}
+                ? gt(`Manage ${{ company }} key`)
+                : gt(`Use ${{ name }} for dictation?`)}
           </DialogTitle>
           <DialogDescription>
             {remove
-              ? gt`Everyone using ${{ name }} for dictation on ${{ environment: environment.label }} will lose access.`
+              ? gt(
+                  `Everyone using ${{ name }} for dictation on ${{ environment: environment.label }} will lose access.`,
+                )
               : active && !routed
-                ? gt`Anyone with dictation access to ${{ environment: environment.label }} can use this API key.`
+                ? gt(
+                    `Anyone with dictation access to ${{ environment: environment.label }} can use this API key.`,
+                  )
                 : cloudSpeechDisclosure(provider, environment.label, messages)}
           </DialogDescription>
         </DialogHeader>
@@ -467,12 +472,12 @@ export function CloudVoiceConfiguration({
             ) : routed ? (
               saved !== undefined && (saved || canManage) ? (
                 <Button type="submit" form={formId} size="sm" disabled={busy || !canSubmit}>
-                  {active ? gt({ context: "verb" })`Save` : gt`Save and enable`}
+                  {active ? gt("Save", { $context: "verb" }) : gt("Save and enable")}
                 </Button>
               ) : null
             ) : editingKey ? (
               <Button type="submit" form={formId} size="sm" disabled={busy || !credential}>
-                {active ? gt`Save key` : gt`Save and enable`}
+                {active ? gt("Save key") : gt("Save and enable")}
               </Button>
             ) : saved && !active ? (
               <Button

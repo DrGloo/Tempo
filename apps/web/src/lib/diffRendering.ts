@@ -18,6 +18,10 @@ export function resolveDiffThemeName(theme: "light" | "dark"): DiffThemeName {
   return DIFF_THEME_NAMES[theme];
 }
 
+export function diffThemeName(theme: "light" | "dark"): DiffThemeName {
+  return resolveDiffThemeName(theme);
+}
+
 const FNV_OFFSET_BASIS_32 = 0x811c9dc5;
 const FNV_PRIME_32 = 0x01000193;
 const SECONDARY_HASH_SEED = 0x9e3779b9;

@@ -1,5 +1,5 @@
 import * as DateTime from "effect/DateTime";
-import { msg, plural, part } from "gt-react";
+import { msg } from "gt-react";
 import {
   selectRetainedTurnFoldAssistantIds,
   turnItemFoldReplyEntry,
@@ -204,13 +204,10 @@ export function workEntryDisplayLabel(
     return entry.changedFiles!.length === 1
       ? path
       : resolve(
-          msg`${plural(
-            { count: entry.changedFiles!.length - 1 },
-            {
-              one: part`${{ path }} +${{ count: entry.changedFiles!.length - 1 }} more`,
-              other: part`${{ path }} +${{ count: entry.changedFiles!.length - 1 }} more`,
-            },
-          )}`,
+          msg("{count, plural, one {{path} +{count} more} other {{path} +{count} more}}", {
+            path,
+            count: entry.changedFiles!.length - 1,
+          }),
         );
   }
   if (action === "read" && !entry.viewedImagePath) {
@@ -277,14 +274,14 @@ export function liveWorkEntryLabel(
     }
     return resolve(
       status === "inProgress"
-        ? msg`Running ${{ program }}`
+        ? msg("Running {program}", { program })
         : status === "failed"
-          ? msg`Failed ${{ program }}`
+          ? msg("Failed {program}", { program })
           : status === "declined"
-            ? msg`Declined ${{ program }}`
+            ? msg("Declined {program}", { program })
             : status === "stopped"
-              ? msg`Stopped ${{ program }}`
-              : msg`Ran ${{ program }}`,
+              ? msg("Stopped {program}", { program })
+              : msg("Ran {program}", { program }),
     );
   }
   return (
@@ -1420,10 +1417,10 @@ function deriveTurnFolds(input: {
     const duration = elapsedMs !== null ? formatDuration(elapsedMs, resolve) : null;
     const label = isStoppedTurn
       ? duration
-        ? resolve(msg`You stopped after ${{ duration }}`)
+        ? resolve(msg("You stopped after {duration}", { duration }))
         : resolve(msg("You stopped this response"))
       : duration
-        ? resolve(msg`Worked for ${{ duration }}`)
+        ? resolve(msg("Worked for {duration}", { duration }))
         : resolve(msg("Worked"));
 
     // The top row keeps the whole turn's time, steers included. Work after a
@@ -1459,7 +1456,9 @@ function deriveTurnFolds(input: {
         entryIds: new Set(entries.map((entry) => entry.id)),
         label:
           segmentMs !== null
-            ? resolve(msg`Continued for ${{ duration: formatDuration(segmentMs, resolve) }}`)
+            ? resolve(
+                msg("Continued for {duration}", { duration: formatDuration(segmentMs, resolve) }),
+              )
             : resolve(msg("Continued")),
       });
     }
@@ -2032,7 +2031,7 @@ export function deriveMessagesTimelineRows(
     const reason = compactionRuns.get(runId);
     if (reason !== undefined) return resolve(IDLE_COMPACTION_TITLES[reason]);
     const age = resumeCompactionAgeByEntryId.get(entryId);
-    return age ? resolve(msg`Context compacted after ${{ age }} idle`) : undefined;
+    return age ? resolve(msg("Context compacted after {age} idle", { age })) : undefined;
   };
   const activeCompactionEntry = timelineEntries.find(
     (entry): entry is Extract<TimelineEntry, { kind: "work" }> =>

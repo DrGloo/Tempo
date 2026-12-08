@@ -2,7 +2,7 @@
 import { EXTENSION_TO_FILE_FORMAT } from "@pierre/diffs";
 import { formatAttachmentSize } from "@drgloo/client-runtime/state/attachments";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
-import { T, useGT, useMessages, plural, part } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import ChatMarkdown from "~/components/ChatMarkdown";
 import type { MarkdownExtensions } from "~/markdown/wordsHast";
@@ -138,16 +138,13 @@ export default function NotebookPreview(props: {
         className="border-b border-border/60 px-3 py-2 text-xs text-muted-foreground tabular-nums"
         role="status"
       >
-        {gt`${plural(
+        {gt(
+          "{count, plural, one {${{ formatted: props.notebook.cells.length.toLocaleString() }} cell} other {${{ formatted: props.notebook.cells.length.toLocaleString() }} cells}}",
           { count: props.notebook.cells.length },
-          {
-            one: part`${{ formatted: props.notebook.cells.length.toLocaleString() }} cell`,
-            other: part`${{ formatted: props.notebook.cells.length.toLocaleString() }} cells`,
-          },
-        )}`}{" "}
+        )}{" "}
         · {props.notebook.language}
         {props.sizeBytes !== undefined
-          ? ` · ${props.sizeBytes === 0 ? gt`0 bytes` : formatAttachmentSize(props.sizeBytes, messages, locale)}`
+          ? ` · ${props.sizeBytes === 0 ? gt("0 bytes") : formatAttachmentSize(props.sizeBytes, messages, locale)}`
           : ""}
       </div>
       <FileSurfaceNotice>
@@ -168,7 +165,7 @@ export default function NotebookPreview(props: {
             {props.notebook.cells.slice(0, visible).map((cell, index) => (
               <section
                 key={index}
-                aria-label={gt`Cell ${{ number: String(index + 1) }}`}
+                aria-label={gt(`Cell ${{ number: String(index + 1) }}`)}
                 className="min-w-0 overflow-hidden rounded-md border border-border/60"
               >
                 <div className="border-b border-border/60 bg-muted/30 px-3 py-1.5 text-xs text-muted-foreground">
@@ -205,7 +202,7 @@ export default function NotebookPreview(props: {
                         mounted ? (
                           <DocumentPages
                             html={output.text}
-                            name={gt`Cell ${{ number: String(index + 1) }} HTML output`}
+                            name={gt(`Cell ${{ number: String(index + 1) }} HTML output`)}
                             output
                             estimatedOutputHeight={estimatedHeight}
                           />
@@ -213,7 +210,7 @@ export default function NotebookPreview(props: {
                       ) : output.kind === "image" ? (
                         <img
                           src={output.text}
-                          alt={gt`Cell ${{ number: String(index + 1) }} output`}
+                          alt={gt(`Cell ${{ number: String(index + 1) }} output`)}
                           loading="lazy"
                           className="max-h-96 max-w-full p-4 object-contain"
                         />
@@ -242,13 +239,10 @@ export default function NotebookPreview(props: {
                     setVisible(visible + 20);
                   }}
                 >
-                  {gt`${plural(
+                  {gt(
+                    "{count, plural, one {Show more cells ({{count}} remaining)} other {Show more cells ({{count}} remaining)}}",
                     { count: props.notebook.cells.length - visible },
-                    {
-                      one: part`Show more cells (${{ count: props.notebook.cells.length - visible }} remaining)`,
-                      other: part`Show more cells (${{ count: props.notebook.cells.length - visible }} remaining)`,
-                    },
-                  )}`}
+                  )}
                 </Button>
               </div>
             ) : null}

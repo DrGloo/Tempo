@@ -27,16 +27,16 @@ interface ComposerPendingApprovalActionsProps {
 const DEFAULT_APPROVAL_OPTIONS = [
   {
     decision: "cancel",
-    label: msg({ context: "verb, response to an approval request" })`Cancel`,
+    label: msg("Cancel", { $context: "verb, response to an approval request" }),
   },
   {
     decision: "decline",
-    label: msg({ context: "verb, response to an approval request" })`Decline`,
+    label: msg("Decline", { $context: "verb, response to an approval request" }),
   },
   { decision: "acceptForSession", label: msg("Always allow this session") },
   {
     decision: "accept",
-    label: msg({ context: "verb, response to an approval request" })`Approve`,
+    label: msg("Approve", { $context: "verb, response to an approval request" }),
   },
 ] satisfies ReadonlyArray<Unresolved<ProviderApprovalOption>>;
 
@@ -100,7 +100,7 @@ export const ComposerPendingApprovalActions = memo(function ComposerPendingAppro
           <MenuTrigger
             disabled={disabled || isResponding || !canRespond}
             render={
-              <Button size="icon-sm" variant="outline" aria-label={gt`More approval options`} />
+              <Button size="icon-sm" variant="outline" aria-label={gt("More approval options")} />
             }
           >
             <EllipsisIcon />

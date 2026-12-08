@@ -33,7 +33,7 @@ import {
 } from "@drgloo/shared/databaseMigrationLog";
 import * as NetService from "@drgloo/shared/Net";
 import { waitForHttpReady as waitForHttpReadyShared } from "@drgloo/shared/httpReadiness";
-import { manageTailscaleServe } from "@drgloo/tailscale";
+import { ensureTailscaleServe } from "@drgloo/tailscale";
 
 import * as DesktopObservability from "../app/DesktopObservability.ts";
 import * as DesktopTelemetryPublisher from "../telemetry/DesktopTelemetryPublisher.ts";
@@ -701,10 +701,10 @@ export const runBackendProcess = Effect.fn("runBackendProcess")(function* (
                 ).pipe(Effect.andThen(loopbackReady.pipe(Effect.retry({ while: () => true })))),
             }),
           );
-          yield* manageTailscaleServe({
+          yield* ensureTailscaleServe({
             localPort: options.bootstrap.port,
             servePort: hostServe.tailscaleServePort,
-          }).pipe(Scope.provide(hostServeScope));
+          });
         });
 
   const readinessFiber = yield* probeReadiness().pipe(

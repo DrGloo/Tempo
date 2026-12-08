@@ -742,7 +742,7 @@ export const make = Effect.gen(function* () {
             click: () => {
               void runPromise(
                 Effect.tryPromise({
-                  try: () => copyContextMenuImage(contents, params, environment.platform),
+                  try: () => copyContextMenuImage(contents, params),
                   catch: (cause) => new ContextMenuImageCopyError({ cause }),
                 }).pipe(Effect.catch(() => logWindowWarning("failed to copy context-menu image"))),
               );

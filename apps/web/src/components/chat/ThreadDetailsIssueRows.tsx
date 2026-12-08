@@ -1,5 +1,5 @@
 import { threadIssueKeyOf, type ScopedThreadRef, type ThreadIssueLink } from "@drgloo/contracts";
-import { useGT, useLocale, plural, part } from "gt-react";
+import { useGT, useLocale } from "gt-react";
 import { MessageSquareIcon } from "lucide-react";
 import type { MouseEvent } from "react";
 
@@ -52,7 +52,7 @@ function LinkedIssueRow({
     href: link.url,
     target: "_blank",
     rel: "noopener noreferrer",
-    "aria-label": gt`Issue ${{ key: link.displayKey }}: ${{ title }}`,
+    "aria-label": gt(`Issue ${{ key: link.displayKey }}: ${{ title }}`),
     onPointerEnter: preloadIssueDetailPanel,
     onFocus: preloadIssueDetailPanel,
     onClick: (event: MouseEvent<HTMLElement>) => {
@@ -76,13 +76,9 @@ function LinkedIssueRow({
     detail !== null && detail.commentCount > 0 ? (
       <span
         role="img"
-        aria-label={gt`${plural(
-          { count: detail.commentCount },
-          {
-            one: part`${{ count: detail.commentCount }} comment`,
-            other: part`${{ count: detail.commentCount }} comments`,
-          },
-        )}`}
+        aria-label={gt("{count, plural, one {{{count}} comment} other {{{count}} comments}}", {
+          count: detail.commentCount,
+        })}
         className="inline-flex shrink-0 items-center gap-0.5 tabular-nums"
       >
         <MessageSquareIcon aria-hidden className="size-3" />
@@ -92,11 +88,13 @@ function LinkedIssueRow({
   const assignedActors = detail?.assignees ?? [];
   const [firstAssignee] = assignedActors;
   const assigneeLabel = firstAssignee
-    ? gt`Assignees: ${{
-        names: new Intl.ListFormat(locale).format(
-          assignedActors.map((assignee) => assignee.name || assignee.login),
-        ),
-      }}`
+    ? gt(
+        `Assignees: ${{
+          names: new Intl.ListFormat(locale).format(
+            assignedActors.map((assignee) => assignee.name || assignee.login),
+          ),
+        }}`,
+      )
     : undefined;
   const assignees = firstAssignee ? (
     <SharedTooltipTrigger

@@ -160,7 +160,7 @@ const readAloudMath = vi.hoisted(() => ({
   words: undefined as ((tex: string) => string | undefined) | undefined,
 }));
 vi.mock(import("../speech/readAloud"), async () => {
-  const { createReadAloudController } = await import("@drgloo/client-runtime/read-aloud");
+  const { createReadAloudController } = await import("../speech/readAloudClientRuntime");
   return {
     warmReadAloud: () => {},
     readAloudController: createReadAloudController(

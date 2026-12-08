@@ -101,23 +101,26 @@ const encodeStoredVcsRefs = Schema.encodeEffect(StoredVcsRefsJson);
 
 const CATALOG_FAILURE = {
   open: ({ cause }: { cause: string }) =>
-    msg`Could not open the local connection catalog: ${{ cause }}`,
+    msg("Could not open the local connection catalog: {cause}", { cause }),
   read: ({ cause }: { cause: string }) =>
-    msg`Could not read the local connection catalog: ${{ cause }}`,
+    msg("Could not read the local connection catalog: {cause}", { cause }),
   write: ({ cause }: { cause: string }) =>
-    msg`Could not write the local connection catalog: ${{ cause }}`,
+    msg("Could not write the local connection catalog: {cause}", { cause }),
   remove: ({ cause }: { cause: string }) =>
-    msg`Could not remove the local connection catalog: ${{ cause }}`,
+    msg("Could not remove the local connection catalog: {cause}", { cause }),
   decode: ({ cause }: { cause: string }) =>
-    msg`Could not decode the local connection catalog: ${{ cause }}`,
+    msg("Could not decode the local connection catalog: {cause}", { cause }),
   encode: ({ cause }: { cause: string }) =>
-    msg`Could not encode the local connection catalog: ${{ cause }}`,
+    msg("Could not encode the local connection catalog: {cause}", { cause }),
   load: ({ cause }: { cause: string }) =>
-    msg`Could not load the local connection catalog: ${{ cause }}`,
+    msg("Could not load the local connection catalog: {cause}", { cause }),
   save: ({ cause }: { cause: string }) =>
-    msg`Could not save the local connection catalog: ${{ cause }}`,
+    msg("Could not save the local connection catalog: {cause}", { cause }),
   "save pull request routing permissions in": ({ cause }: { cause: string }) =>
-    msg`Could not save pull request routing permissions in the local connection catalog: ${{ cause }}`,
+    msg(
+      "Could not save pull request routing permissions in the local connection catalog: {cause}",
+      { cause },
+    ),
 };
 
 function catalogError(operation: keyof typeof CATALOG_FAILURE, cause: unknown) {
@@ -128,36 +131,42 @@ function catalogError(operation: keyof typeof CATALOG_FAILURE, cause: unknown) {
 }
 
 const PERSISTENCE_FAILURE = {
-  "list-targets": ({ cause }: { cause: string }) => msg`Could not list targets: ${{ cause }}`,
+  "list-targets": ({ cause }: { cause: string }) =>
+    msg("Could not list targets: {cause}", { cause }),
   "list-disabled-targets": ({ cause }: { cause: string }) =>
-    msg`Could not list disabled targets: ${{ cause }}`,
+    msg("Could not list disabled targets: {cause}", { cause }),
   "list-pinned-targets": ({ cause }: { cause: string }) =>
-    msg`Could not list pinned targets: ${{ cause }}`,
+    msg("Could not list pinned targets: {cause}", { cause }),
   "register-connection": ({ cause }: { cause: string }) =>
-    msg`Could not register connection: ${{ cause }}`,
+    msg("Could not register connection: {cause}", { cause }),
   "set-connection-routes": ({ cause }: { cause: string }) =>
-    msg`Could not set connection routes: ${{ cause }}`,
+    msg("Could not set connection routes: {cause}", { cause }),
   "remove-connection": ({ cause }: { cause: string }) =>
-    msg`Could not remove connection: ${{ cause }}`,
+    msg("Could not remove connection: {cause}", { cause }),
   "set-connection-enabled": ({ cause }: { cause: string }) =>
-    msg`Could not set connection enabled: ${{ cause }}`,
+    msg("Could not set connection enabled: {cause}", { cause }),
   "set-connection-pinned": ({ cause }: { cause: string }) =>
-    msg`Could not set connection pinned: ${{ cause }}`,
-  "load-shell": ({ cause }: { cause: string }) => msg`Could not load shell: ${{ cause }}`,
-  "save-shell": ({ cause }: { cause: string }) => msg`Could not save shell: ${{ cause }}`,
-  "load-thread": ({ cause }: { cause: string }) => msg`Could not load thread: ${{ cause }}`,
-  "save-thread": ({ cause }: { cause: string }) => msg`Could not save thread: ${{ cause }}`,
-  "remove-thread": ({ cause }: { cause: string }) => msg`Could not remove thread: ${{ cause }}`,
+    msg("Could not set connection pinned: {cause}", { cause }),
+  "load-shell": ({ cause }: { cause: string }) => msg("Could not load shell: {cause}", { cause }),
+  "save-shell": ({ cause }: { cause: string }) => msg("Could not save shell: {cause}", { cause }),
+  "load-thread": ({ cause }: { cause: string }) => msg("Could not load thread: {cause}", { cause }),
+  "save-thread": ({ cause }: { cause: string }) => msg("Could not save thread: {cause}", { cause }),
+  "remove-thread": ({ cause }: { cause: string }) =>
+    msg("Could not remove thread: {cause}", { cause }),
   "load-server-config": ({ cause }: { cause: string }) =>
-    msg`Could not load server config: ${{ cause }}`,
+    msg("Could not load server config: {cause}", { cause }),
   "save-server-config": ({ cause }: { cause: string }) =>
-    msg`Could not save server config: ${{ cause }}`,
-  "load-vcs-refs": ({ cause }: { cause: string }) => msg`Could not load vcs refs: ${{ cause }}`,
-  "save-vcs-refs": ({ cause }: { cause: string }) => msg`Could not save vcs refs: ${{ cause }}`,
-  "remove-vcs-refs": ({ cause }: { cause: string }) => msg`Could not remove vcs refs: ${{ cause }}`,
-  "clear-vcs-refs": ({ cause }: { cause: string }) => msg`Could not clear vcs refs: ${{ cause }}`,
+    msg("Could not save server config: {cause}", { cause }),
+  "load-vcs-refs": ({ cause }: { cause: string }) =>
+    msg("Could not load vcs refs: {cause}", { cause }),
+  "save-vcs-refs": ({ cause }: { cause: string }) =>
+    msg("Could not save vcs refs: {cause}", { cause }),
+  "remove-vcs-refs": ({ cause }: { cause: string }) =>
+    msg("Could not remove vcs refs: {cause}", { cause }),
+  "clear-vcs-refs": ({ cause }: { cause: string }) =>
+    msg("Could not clear vcs refs: {cause}", { cause }),
   "clear-environment": ({ cause }: { cause: string }) =>
-    msg`Could not clear environment: ${{ cause }}`,
+    msg("Could not clear environment: {cause}", { cause }),
 };
 
 function persistenceError(operation: keyof typeof PERSISTENCE_FAILURE, cause: unknown) {

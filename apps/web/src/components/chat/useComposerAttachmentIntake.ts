@@ -204,7 +204,7 @@ export function useComposerAttachmentIntake(input: {
         attachmentKind === "file" ? composerFileAttachmentMimeType(file) : file.type;
       // Rejected before it reserves a slot that a readable image later in the batch needs.
       if (attachmentKind === "image" && file.size === 0) {
-        error = m(msg`'${{ name: file.name }}' could not be read as an image.`);
+        error = m(msg("'{name}' could not be read as an image.", { name: file.name }));
         continue;
       }
       const normalizedImage =
@@ -216,10 +216,17 @@ export function useComposerAttachmentIntake(input: {
             ? fileAttachmentTooLargeMessage(file.name, fileStagingLimit, m)
             : attachmentKind === "unsupported-image"
               ? m(
-                  msg`'${{ name: file.name }}' is not a supported image type. Attach GIF, HEIC, HEIF, JPEG, PNG, or WebP images.`,
+                  msg(
+                    "'{name}' is not a supported image type. Attach GIF, HEIC, HEIF, JPEG, PNG, or WebP images.",
+                    { name: file.name },
+                  ),
                 )
               : normalizedImage !== null && file.size > MAX_COMPRESSIBLE_SOURCE_BYTES
-                ? m(msg`'${{ name: file.name }}' is too large to attach, even after compression.`)
+                ? m(
+                    msg("'{name}' is too large to attach, even after compression.", {
+                      name: file.name,
+                    }),
+                  )
                 : null;
       let localFallbackPath: string | null = null;
       if (unstageableError !== null && insertLocalFileFallbackPaths && file.size > 0) {
@@ -249,7 +256,9 @@ export function useComposerAttachmentIntake(input: {
       }
       if (!matchingReattachMarker && reservedCount >= PROVIDER_SEND_TURN_MAX_ATTACHMENTS) {
         error = m(
-          msg`You can attach up to ${{ max: PROVIDER_SEND_TURN_MAX_ATTACHMENTS }} files per message.`,
+          msg("You can attach up to {max} files per message.", {
+            max: PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
+          }),
         );
         continue;
       }
@@ -265,7 +274,7 @@ export function useComposerAttachmentIntake(input: {
           continue;
         }
         if (file.size <= 0) {
-          error = m(msg`'${{ name: file.name }}' is empty or could not be read.`);
+          error = m(msg("'{name}' is empty or could not be read.", { name: file.name }));
           continue;
         }
         if (file.size > fileStagingLimit) {
@@ -310,9 +319,12 @@ export function useComposerAttachmentIntake(input: {
         const attached = storedFiles[0]!;
         toastManager.add({
           type: "info",
-          title: m(msg`Large paste attached as ${{ name: attached.name }}`),
+          title: m(msg("Large paste attached as {name}", { name: attached.name })),
           description: m(
-            msg`${{ size: formatAttachmentSize(attached.sizeBytes, m, getFormattingLocale()) }} · Use ${{ shortcut: isMacPlatform(navigator.platform) ? "⌘⇧V" : "Ctrl+Shift+V" }} to keep a large paste inline.`,
+            msg("{size} · Use {shortcut} to keep a large paste inline.", {
+              size: formatAttachmentSize(attached.sizeBytes, m, getFormattingLocale()),
+              shortcut: isMacPlatform(navigator.platform) ? "⌘⇧V" : "Ctrl+Shift+V",
+            }),
           ),
           data: { hideCopyButton: true },
         });
@@ -396,8 +408,12 @@ export function useComposerAttachmentIntake(input: {
         compressionErrors.set(
           id,
           result.reason === "unreadable"
-            ? m(msg`'${{ name: file.name }}' could not be read as an image.`)
-            : m(msg`'${{ name: file.name }}' is too large to attach, even after compression.`),
+            ? m(msg("'{name}' could not be read as an image.", { name: file.name }))
+            : m(
+                msg("'{name}' is too large to attach, even after compression.", {
+                  name: file.name,
+                }),
+              ),
         );
         continue;
       }
@@ -473,7 +489,10 @@ export function useComposerAttachmentIntake(input: {
     if (unrestoredImageNames.length > 0) {
       completionErrors.push(
         m(
-          msg`${{ names: unrestoredImageNames.join(", ") }} could not be restored: the composer is at its ${{ limit: PROVIDER_SEND_TURN_MAX_ATTACHMENTS }}-attachment limit.`,
+          msg("{names} could not be restored: the composer is at its {limit}-attachment limit.", {
+            names: unrestoredImageNames.join(", "),
+            limit: PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
+          }),
         ),
       );
     }
@@ -514,8 +533,10 @@ export function useComposerAttachmentIntake(input: {
     const confirmation = requestConfirmDialog(
       image?.name != null
         ? m(
-            msg`Remove ${{ name: image.name }} from the message?
-It is referenced in your text; removing it also removes every reference.`,
+            msg(
+              "Remove {name} from the message?\nIt is referenced in your text; removing it also removes every reference.",
+              { name: image.name },
+            ),
           )
         : m(
             msg(

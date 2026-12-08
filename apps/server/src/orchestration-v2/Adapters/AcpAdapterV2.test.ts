@@ -1671,7 +1671,8 @@ describe("AcpAdapterV2", () => {
           driver: ACP_TEST_DRIVER,
           capabilities: AcpProviderCapabilitiesV2,
           promptFailure: (cause) => acpRegistryPromptFailure("devin", cause),
-          resumePromptAfterError: (error) => (isAcpRequestError(error) ? "continue" : undefined),
+          resumePromptAfterError: (error: unknown) =>
+            isAcpRequestError(error) ? "continue" : undefined,
           makeRuntime: makeMockRuntime({
             childProcessSpawner: yield* ChildProcessSpawner.ChildProcessSpawner,
             mockAgentPath: yield* bundledMockAgentPath,

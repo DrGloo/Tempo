@@ -9,8 +9,8 @@ import type { PullRequestProviderApi } from "@drgloo/source-control-core/server/
 export class PullRequestProviderRegistry extends Context.Service<
   PullRequestProviderRegistry,
   {
-    readonly get: (kind: SourceControlProviderKind) => Effect.Effect<PullRequestProviderApi | null>;
-    readonly loaded: () => ReadonlyArray<PullRequestProviderApi>;
+    readonly get: (kind: SourceControlProviderKind) => PullRequestProviderApi | null;
+    readonly kinds: ReadonlyArray<SourceControlProviderKind>;
   }
 >()("@drgloo/tempo/pullRequest/PullRequestProviderRegistry") {}
 
@@ -19,20 +19,16 @@ export function fromProviders(
 ): PullRequestProviderRegistry["Service"] {
   const byKind = new Map(providers.map((provider) => [provider.kind, provider]));
   return {
-    get: (kind) => Effect.succeed(byKind.get(kind) ?? null),
-    loaded: () => providers,
+    get: (kind) => byKind.get(kind) ?? null,
+    kinds: providers.map((provider) => provider.kind),
   };
 }
 
 /** @public */
 export const make = Effect.gen(function* () {
   const drivers = yield* BuiltInDrivers.SourceControlDrivers;
-  return PullRequestProviderRegistry.of({
-    get: Effect.fn("PullRequestProviderRegistry.get")((kind) =>
-      drivers.get(kind).pipe(Effect.map((instance) => instance?.pullRequests ?? null)),
-    ),
-    loaded: () => drivers.loaded().flatMap((instance) => instance.pullRequests ?? []),
-  });
+  yield* Effect.forEach(drivers.kinds, (kind) => drivers.get(kind), { discard: true });
+  return fromProviders(drivers.loaded().flatMap((instance) => instance.pullRequests ?? []));
 });
 
 export const layer = Layer.effect(PullRequestProviderRegistry, make).pipe(

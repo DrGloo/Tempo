@@ -1,4 +1,4 @@
-import { msg, T, useGT, useMessages, plural, part } from "gt-react";
+import { msg, T, useGT, useMessages } from "gt-react";
 import { useEffect, useImperativeHandle, useRef, useState, type RefObject } from "react";
 import { thrownErrorMessage } from "@drgloo/client-runtime/errors";
 import { toastManager } from "~/components/ui/toast";
@@ -89,7 +89,7 @@ export default function LargeTextViewer(props: {
 }) {
   const gt = useGT();
   const locale = useFormattingLocale();
-  const countFormat = new Intl.NumberFormat(locale);
+  const _countFormat = new Intl.NumberFormat(locale);
   const messages = useMessages();
   const [initial] = useState(() => {
     const cached = props.src === undefined ? undefined : recentFirstScreens.get(props.src);
@@ -321,14 +321,14 @@ export default function LargeTextViewer(props: {
       const staged = await text;
       if (clipboardSession.current === session) {
         session.staged = staged;
-        toastManager.add({ type: "info", title: gt`File ready to copy. Press Copy again.` });
+        toastManager.add({ type: "info", title: gt("File ready to copy. Press Copy again.") });
       }
     } catch (cause) {
       if (clipboardSession.current === session) {
         toastManager.add({
           type: "error",
-          title: gt`Could not copy file`,
-          description: thrownErrorMessage(cause, m) ?? gt`Try again.`,
+          title: gt("Could not copy file"),
+          description: thrownErrorMessage(cause, m) ?? gt("Try again."),
         });
       }
     }
@@ -361,28 +361,13 @@ export default function LargeTextViewer(props: {
         {!meta.complete
           ? null
           : props.delimiter
-            ? `${gt`${plural(
-                { count: rowCount },
-                {
-                  one: part`${{ formatted: countFormat.format(rowCount) }} row`,
-                  other: part`${{ formatted: countFormat.format(rowCount) }} rows`,
-                },
-              )}`} · ${gt`${plural(
-                { count: columnCount },
-                {
-                  one: part`${{ formatted: countFormat.format(columnCount) }} column`,
-                  other: part`${{ formatted: countFormat.format(columnCount) }} columns`,
-                },
-              )}`}`
-            : gt`${plural(
+            ? `${gt("{count, plural, one {${{ formatted: countFormat.format(rowCount) }} row} other {${{ formatted: countFormat.format(rowCount) }} rows}}", { count: rowCount })} · ${gt("{count, plural, one {${{ formatted: countFormat.format(columnCount) }} column} other {${{ formatted: countFormat.format(columnCount) }} columns}}", { count: columnCount })}`
+            : gt(
+                "{count, plural, one {${{ formatted: countFormat.format(meta.count) }} line} other {${{ formatted: countFormat.format(meta.count) }} lines}}",
                 { count: meta.count },
-                {
-                  one: part`${{ formatted: countFormat.format(meta.count) }} line`,
-                  other: part`${{ formatted: countFormat.format(meta.count) }} lines`,
-                },
-              )}`}
+              )}
         {meta.complete && meta.sizeBytes !== undefined
-          ? ` · ${meta.sizeBytes === 0 ? gt`0 bytes` : formatAttachmentSize(meta.sizeBytes, messages, locale)}`
+          ? ` · ${meta.sizeBytes === 0 ? gt("0 bytes") : formatAttachmentSize(meta.sizeBytes, messages, locale)}`
           : null}
       </div>
       {!meta.complete ? (

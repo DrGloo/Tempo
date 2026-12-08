@@ -4,6 +4,7 @@ import {
   type PeerLinkThreadInput,
   WS_METHODS,
 } from "@drgloo/contracts";
+import type { EnvironmentThreadShell } from "./models.ts";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -235,3 +236,7 @@ export function linkThroughRoutes(input: {
   }
   return routes;
 }
+
+export const threadCanStartHandoff = (
+  handoff: EnvironmentThreadShell["handoff"] | null | undefined,
+): boolean => handoff == null || handoff.state === "failed";

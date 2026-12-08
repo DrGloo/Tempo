@@ -51,7 +51,7 @@ const layerAssetIssue = Layer.mergeAll(
   Layer.mock(Orchestrator.OrchestratorV2)({}),
   Layer.mock(ProjectFaviconResolver.ProjectFaviconResolver)({}),
   // issueAssetUrl always requires drivers (source-control media branch), even for theme URLs.
-  Layer.succeed(BuiltInDrivers.SourceControlDrivers, []),
+  Layer.succeed(BuiltInDrivers.SourceControlDrivers, BuiltInDrivers.fromInstances([])),
 );
 
 const encoder = new TextEncoder();

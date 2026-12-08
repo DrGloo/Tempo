@@ -97,7 +97,7 @@ export function describeComposerEffort(
       ? { instanceId: traits.instanceId, model: traits.model, options: traits.modelOptions ?? [] }
       : null;
   const primary = visibility.primarySelectDescriptor;
-  // buildTraitsTriggerDisplay marks copy with gt-i18n@2 `msg()`; do not pass gt-react's `m`.
+  // buildTraitsTriggerDisplay marks copy with gt-i18n@2 `msg("; do not pass gt-react's ")m`.
   const display = buildTraitsTriggerDisplay({
     descriptors: visibility.descriptors,
     primarySelectDescriptorId: primary?.id ?? null,

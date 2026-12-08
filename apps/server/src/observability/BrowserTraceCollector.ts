@@ -1,8 +1,4 @@
-import {
-  isDroppableRoutineOtlpRecord,
-  type TraceRecord,
-  type TraceSink,
-} from "@drgloo/shared/observability";
+import type { TraceRecord, TraceSink } from "@drgloo/shared/observability";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -15,26 +11,15 @@ export class BrowserTraceCollector extends Context.Service<
 >()("@drgloo/tempo/observability/BrowserTraceCollector") {}
 
 /** @public */
-export const make = (
-  sink: TraceSink,
-  options: { readonly sampleRoutineSpans: boolean },
-): BrowserTraceCollector["Service"] =>
+export const make = (sink: TraceSink): BrowserTraceCollector["Service"] =>
   BrowserTraceCollector.of({
     record: Effect.fn("BrowserTraceCollector.record")(function (records) {
       return Effect.sync(() => {
         for (const record of records) {
-          if (
-            options.sampleRoutineSpans &&
-            record.type === "otlp-span" &&
-            isDroppableRoutineOtlpRecord(record)
-          ) {
-            continue;
-          }
           sink.push(record);
         }
       });
     }),
   });
 
-export const layer = (sink: TraceSink, options: { readonly sampleRoutineSpans: boolean }) =>
-  Layer.succeed(BrowserTraceCollector, make(sink, options));
+export const layer = (sink: TraceSink) => Layer.succeed(BrowserTraceCollector, make(sink));

@@ -16,7 +16,7 @@ import {
   CircleCheckIcon,
   CircleIcon,
 } from "lucide-react";
-import { T, useGT, plural, part } from "gt-react";
+import { T, useGT } from "gt-react";
 import { type ReactNode, useRef, useState, useSyncExternalStore } from "react";
 import { settlePromise, squashAtomCommandFailure } from "@drgloo/client-runtime/state/runtime";
 
@@ -138,7 +138,7 @@ export function PendingReviewCommentCard({
           size="icon-xs"
           variant="ghost"
           className="ml-auto"
-          aria-label={gt`Discard this comment`}
+          aria-label={gt("Discard this comment")}
           onClick={onRemove}
         >
           <Trash2Icon className="size-3.5" />
@@ -171,13 +171,9 @@ export function InlineReviewThreads({
     authors.set(comment.author?.login ?? "ghost", comment.author);
   }
   if (authors.size === 0) authors.set("ghost", null);
-  const label = gt`${plural(
-    { count: resolved.length },
-    {
-      "=1": "Resolved conversation",
-      other: part`${{ count: resolved.length }} resolved conversations`,
-    },
-  )}`;
+  const label = gt("{count, plural, other {{{count}} resolved conversations}}", {
+    count: resolved.length,
+  });
   return (
     <>
       {resolved.length > 0 ? (
@@ -370,16 +366,12 @@ export function ReviewThreadCard({
           onClick={() => setExpanded((current) => !current)}
         >
           {thread.isResolved
-            ? gt({ context: "review thread state" })`Resolved`
-            : gt({ context: "review thread state" })`Open`}{" "}
+            ? gt("Resolved", { $context: "review thread state" })
+            : gt("Open", { $context: "review thread state" })}{" "}
           ·{" "}
-          {gt`${plural(
-            { count: commentCount },
-            {
-              one: part`${{ count: commentCount }} comment`,
-              other: part`${{ count: commentCount }} comments`,
-            },
-          )}`}
+          {gt("{count, plural, one {{{count}} comment} other {{{count}} comments}}", {
+            count: commentCount,
+          })}
         </button>
         {thread.isOutdated ? (
           <span>
@@ -395,7 +387,7 @@ export function ReviewThreadCard({
             onClick={onFix}
           >
             <HammerIcon className="size-3" />
-            {fixPending ? gt`Preparing...` : (fixLabel ?? gt`Fix in a thread`)}
+            {fixPending ? gt("Preparing...") : (fixLabel ?? gt("Fix in a thread"))}
           </Button>
         ) : null}
         {onAddToChat && comments.some((comment) => visibleBody(comment.body) !== null) ? (
@@ -417,7 +409,7 @@ export function ReviewThreadCard({
             disabled={pending}
             onClick={onToggleResolved}
           >
-            {thread.isResolved ? gt`Unresolve` : gt`Resolve`}
+            {thread.isResolved ? gt("Unresolve") : gt("Resolve")}
           </Button>
         ) : null}
       </div>
@@ -450,7 +442,7 @@ export function ReviewThreadCard({
                     cwd={workspaceRoot}
                     environmentId={environmentId}
                     completionScope={completionScope}
-                    label={gt`Edit comment`}
+                    label={gt("Edit comment")}
                     saving={savingEdit}
                     onSave={(body) => void saveEdit(comment.id, body)}
                     onCancel={() => setEdit(null)}
@@ -465,7 +457,7 @@ export function ReviewThreadCard({
                     />
                     {canEditComment(comment) ? (
                       <PullRequestEditButton
-                        aria-label={gt`Edit comment`}
+                        aria-label={gt("Edit comment")}
                         onClick={() => setEdit({ id: comment.id, text: comment.body })}
                       />
                     ) : null}
@@ -482,7 +474,7 @@ export function ReviewThreadCard({
                 disabled={loadingMore}
                 onClick={() => void loadMore()}
               >
-                {loadingMore ? gt`Loading...` : gt`Load more comments`}
+                {loadingMore ? gt("Loading...") : gt("Load more comments")}
               </Button>
             </div>
           ) : null}
@@ -507,8 +499,8 @@ export function ReviewThreadCard({
                       size="sm"
                       completionScope={completionScope}
                       value={reply}
-                      placeholder={gt({ context: "noun, placeholder" })`Reply`}
-                      aria-label={gt`Reply to this conversation`}
+                      placeholder={gt("Reply", { $context: "noun, placeholder" })}
+                      aria-label={gt("Reply to this conversation")}
                       onValueChange={setReply}
                       onKeyDown={submitKeys({
                         value: reply,

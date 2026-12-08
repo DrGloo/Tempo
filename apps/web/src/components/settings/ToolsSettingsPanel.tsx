@@ -77,7 +77,7 @@ export function ToolsSettingsPanel() {
   if (environment === null) {
     return (
       <SettingsPageContainer>
-        <SettingsSection id="mcp-servers" title={gt`MCP servers`}>
+        <SettingsSection id="mcp-servers" title={gt("MCP servers")}>
           {null}
         </SettingsSection>
       </SettingsPageContainer>
@@ -114,13 +114,13 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
   const editDisabledReason = !canManage
     ? undefined
     : !canWriteSettings
-      ? gt`This connection lacks permission to change settings on the selected environment.`
+      ? gt("This connection lacks permission to change settings on the selected environment.")
       : projectScoped
-        ? gt`MCP servers apply to the whole environment. Select All projects to change them.`
+        ? gt("MCP servers apply to the whole environment. Select All projects to change them.")
         : undefined;
   const policy = useManagedPolicy(environmentId);
   // A locked server keeps its sign-in too: removing it would sign out, then fail to save.
-  const managed = policy && gt`Managed by ${{ organization: policy.organization }}.`;
+  const managed = policy && gt(`Managed by ${{ organization: policy.organization }}.`);
   const lockedReason = (name: string) =>
     isManagedSettingPath(policy, `mcpServers.${name}`) ? managed : undefined;
   const addLockedReason = policy?.lockedSettings.includes("mcpServers") ? managed : undefined;
@@ -129,7 +129,7 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
     <SettingsPageContainer>
       <SettingsSection
         id="mcp-servers"
-        title={gt`MCP servers`}
+        title={gt("MCP servers")}
         headerAction={
           canManage ? (
             <EditControl lockedReason={addLockedReason} disabledReason={editDisabledReason}>
@@ -430,10 +430,10 @@ function McpGatewayServerRow({
       result._tag === "Failure"
         ? {
             type: "error",
-            title: gt`Couldn't sign out of ${{ server: server.name }}`,
+            title: gt(`Couldn't sign out of ${{ server: server.name }}`),
             description: formatEnvironmentQueryError(result.cause, m),
           }
-        : { type: "success", title: gt`Signed out of ${{ server: server.name }}` },
+        : { type: "success", title: gt(`Signed out of ${{ server: server.name }}`) },
     );
   };
   const remove = async () => {
@@ -454,10 +454,10 @@ function McpGatewayServerRow({
       result._tag === "Failure"
         ? {
             type: "error",
-            title: gt`Couldn't remove ${{ server: server.name }}`,
+            title: gt(`Couldn't remove ${{ server: server.name }}`),
             description: formatEnvironmentQueryError(result.cause, m),
           }
-        : { type: "success", title: gt`Removed ${{ server: server.name }}` },
+        : { type: "success", title: gt(`Removed ${{ server: server.name }}`) },
     );
   };
 
@@ -480,7 +480,7 @@ function McpGatewayServerRow({
         size="sm"
         disabled={signingOut}
         aria-busy={signingOut}
-        aria-label={gt`Sign out of ${{ server: server.name }}`}
+        aria-label={gt(`Sign out of ${{ server: server.name }}`)}
         onClick={() => void leave()}
       >
         {signingOut ? <T>Signing out…</T> : <T>Sign out</T>}
@@ -490,7 +490,7 @@ function McpGatewayServerRow({
         variant={offersSignIn ? "default" : "outline"}
         size="sm"
         disabled={!offersSignIn}
-        aria-label={gt`Sign in to ${{ server: server.name }}`}
+        aria-label={gt(`Sign in to ${{ server: server.name }}`)}
         onClick={() => void begin()}
       >
         <T>Sign in</T>
@@ -501,7 +501,7 @@ function McpGatewayServerRow({
         size="sm"
         disabled={isRefreshing}
         aria-busy={isRefreshing}
-        aria-label={gt`Check ${{ server: server.name }} again`}
+        aria-label={gt(`Check ${{ server: server.name }} again`)}
         onClick={onRecheck}
       >
         {isRefreshing ? <T>Checking…</T> : <T>Check again</T>}
@@ -522,7 +522,7 @@ function McpGatewayServerRow({
                   size="icon-sm"
                   variant="ghost"
                   disabled={!canEdit}
-                  aria-label={gt`More for ${{ server: server.name }}`}
+                  aria-label={gt(`More for ${{ server: server.name }}`)}
                 />
               }
             >
@@ -612,7 +612,7 @@ function McpGatewayServerRow({
       >
         <AlertDialogPopup>
           <AlertDialogHeader>
-            <AlertDialogTitle>{gt`Remove ${{ server: server.name }}?`}</AlertDialogTitle>
+            <AlertDialogTitle>{gt(`Remove ${{ server: server.name }}?`)}</AlertDialogTitle>
             <AlertDialogDescription>
               {server.signIn === "signed-in" ? (
                 <T>Agents stop getting it from Tempo, and Tempo signs out of it.</T>
@@ -682,48 +682,50 @@ function mcpServerNoteCopy(
   switch (note.kind) {
     case "signed-in-turned-off":
       return {
-        label: gt({ context: "MCP server status" })`Turned off`,
-        detail: gt`Turned off in settings. Tempo still holds its sign-in.`,
+        label: gt("Turned off", { $context: "MCP server status" }),
+        detail: gt("Turned off in settings. Tempo still holds its sign-in."),
       };
     case "signed-in-local":
       return {
-        label: gt({ context: "MCP server runs locally as a command" })`Local`,
-        detail: gt`Runs on this machine. Tempo still holds its sign-in.`,
+        label: gt("Local", { $context: "MCP server runs locally as a command" }),
+        detail: gt("Runs on this machine. Tempo still holds its sign-in."),
       };
     case "signed-in-insecure":
       return {
-        label: gt({ context: "MCP server uses unencrypted HTTP" })`Plain HTTP`,
-        detail: gt`Plain HTTP to another machine; Tempo won't send it a sign-in. Tempo still holds its sign-in.`,
+        label: gt("Plain HTTP", { $context: "MCP server uses unencrypted HTTP" }),
+        detail: gt(
+          "Plain HTTP to another machine; Tempo won't send it a sign-in. Tempo still holds its sign-in.",
+        ),
       };
     case "unreachable":
       return {
-        label: gt({ context: "MCP server did not answer" })`Unreachable`,
-        detail: gt`Couldn't reach it to check for a sign-in.`,
+        label: gt("Unreachable", { $context: "MCP server did not answer" }),
+        detail: gt("Couldn't reach it to check for a sign-in."),
       };
     case "headers":
       return {
-        label: gt({ context: "MCP server authenticates via custom HTTP headers" })`Uses headers`,
-        detail: gt`Uses the headers set here. Every agent gets it.`,
+        label: gt("Uses headers", { $context: "MCP server authenticates via custom HTTP headers" }),
+        detail: gt("Uses the headers set here. Every agent gets it."),
       };
     case "no-sign-in":
       return {
-        label: gt({ context: "MCP server needs no OAuth sign-in" })`No sign-in`,
-        detail: gt`Needs no sign-in. Every agent gets it.`,
+        label: gt("No sign-in", { $context: "MCP server needs no OAuth sign-in" }),
+        detail: gt("Needs no sign-in. Every agent gets it."),
       };
     case "local":
       return {
-        label: gt({ context: "MCP server runs locally as a command" })`Local`,
-        detail: gt`Runs on this machine; agents start it themselves.`,
+        label: gt("Local", { $context: "MCP server runs locally as a command" }),
+        detail: gt("Runs on this machine; agents start it themselves."),
       };
     case "insecure":
       return {
-        label: gt({ context: "MCP server uses unencrypted HTTP" })`Plain HTTP`,
-        detail: gt`Plain HTTP to another machine; Tempo won't send it a sign-in.`,
+        label: gt("Plain HTTP", { $context: "MCP server uses unencrypted HTTP" }),
+        detail: gt("Plain HTTP to another machine; Tempo won't send it a sign-in."),
       };
     case "turned-off":
       return {
-        label: gt({ context: "MCP server status" })`Turned off`,
-        detail: gt`Turned off in settings.`,
+        label: gt("Turned off", { $context: "MCP server status" }),
+        detail: gt("Turned off in settings."),
       };
   }
 }
@@ -799,7 +801,7 @@ function AgentMcpServerRows({
   const section = (children: ReactNode, filter?: ReactNode) => (
     <SettingsSection
       id="agent-mcp-servers"
-      title={gt`Found in your agents`}
+      title={gt("Found in your agents")}
       description={
         <T>
           Servers from your agents' own configs. Adding one copies it to Tempo without changing
@@ -872,7 +874,7 @@ function AgentMcpServerRows({
           if (value !== null) setAgentFilter(value);
         }}
       >
-        <SelectTrigger aria-label={gt`Show servers from`} className="min-w-40" size="sm">
+        <SelectTrigger aria-label={gt("Show servers from")} className="min-w-40" size="sm">
           <SelectValue>
             {shown === "all" ? (
               <T>All agents</T>
@@ -975,7 +977,7 @@ function AgentMcpServerRows({
                     render={
                       <span className="inline-flex cursor-default items-center gap-1 text-xs leading-5 text-muted-foreground" />
                     }
-                    label={gt`Already in Tempo.`}
+                    label={gt("Already in Tempo.")}
                   >
                     <CheckIcon aria-hidden className="size-3.5 shrink-0" />
                     <T context="agent MCP server already added to Tempo">Added</T>
@@ -988,7 +990,7 @@ function AgentMcpServerRows({
                         className="inline-flex cursor-default items-center gap-1.5 rounded-xs text-xs leading-5 text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                       />
                     }
-                    label={gt`Uses SSE, which Tempo doesn't support.`}
+                    label={gt("Uses SSE, which Tempo doesn't support.")}
                   >
                     <span aria-hidden className="size-2 shrink-0 rounded-full bg-warning" />
                     <T context="agent MCP server uses unsupported transport">Unsupported</T>
@@ -998,7 +1000,7 @@ function AgentMcpServerRows({
                     <Button
                       size="sm"
                       variant="outline"
-                      aria-label={gt`Add ${{ server: server.name }} to Tempo`}
+                      aria-label={gt(`Add ${{ server: server.name }} to Tempo`)}
                       disabled={!canAdd}
                       onClick={() => onImport(server, suggestMcpServerName(server.name, names))}
                     >

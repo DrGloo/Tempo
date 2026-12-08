@@ -1050,7 +1050,7 @@ export function ThemeEditorPanel({
           setName(event.currentTarget.value);
           setError(null);
         }}
-        placeholder={isEditing ? gt`Theme name` : gt`e.g. Rosewood`}
+        placeholder={isEditing ? gt("Theme name") : gt("e.g. Rosewood")}
         value={name}
       />
     </label>

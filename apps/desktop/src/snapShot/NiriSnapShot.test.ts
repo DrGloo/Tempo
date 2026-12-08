@@ -13,7 +13,7 @@ vi.mock("electron", () => ({
     }),
   },
 }));
-import { captureNiriWindow } from "./NiriSnapShot.ts";
+import { captureNiriWindow, checkNiriCaptureSupport, niriSocketPath } from "./NiriSnapShot.ts";
 import { captureLinuxWindow, getLinuxCaptureSupport } from "./LinuxSnapShot.ts";
 
 const png = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0]);

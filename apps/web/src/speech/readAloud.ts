@@ -5,7 +5,7 @@ import {
   createReadAloudController,
   type SpeechPlayback,
   type SpokenWord,
-} from "@drgloo/client-runtime/read-aloud";
+} from "./readAloudClientRuntime";
 import { spokenWordAt } from "@drgloo/shared/read-aloud";
 import { readPreparedConnection } from "../state/session";
 import { canCapturePlayback, playbackLevels } from "./playbackLevels";

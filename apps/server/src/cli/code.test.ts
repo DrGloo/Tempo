@@ -1,3 +1,4 @@
+// @effect-diagnostics anyUnknownInErrorContext:off - Effect CLI / Layer.build typing erases R/E through Command.run and test routers.
 // @effect-diagnostics nodeBuiltinImport:off
 import * as NodePath from "node:path";
 
