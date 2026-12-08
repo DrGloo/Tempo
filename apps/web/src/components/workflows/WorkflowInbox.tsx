@@ -664,10 +664,10 @@ export function WorkflowInbox({
     onOpenReference(selected.runId, target, null);
     focusViewer();
   };
-  const openLink = (reference: WorkflowRunSubject, opener: HTMLButtonElement) => {
+  const openLink = (reference: WorkflowRunSubject, opener: HTMLButtonElement | null) => {
     if (selected === null) return;
     if (showsReference(shownTab, reference)) return closeLinked();
-    if (shownTab === null) openedFrom.current = opener;
+    if (shownTab === null && opener !== null) openedFrom.current = opener;
     onOpenReference(selected.runId, reference, opener);
     focusViewer();
   };
@@ -1085,23 +1085,23 @@ export function WorkflowInbox({
     <LinkActions hasInApp={(links?.inApp.length ?? 0) > 0} external={links?.external ?? []} />
   );
   // With `decides`, the question is decided below the run, so the feed's way to it closes the run.
-  const runFeed = (node: WorkflowRunNode, context: ReactNode, decides = false) => (
-    <WorkflowRunFeed
-      key={node.run.runId}
-      environmentId={environmentId}
-      node={node}
-      parent={nodeById.get(node.run.parentRunId ?? "")?.run ?? null}
-      shownTab={shownTab}
-      embedded
-      onSelect={(runId) => {
-        if (runId !== null) onOpenRun(runId);
-      }}
-      onOpenThread={(thread) => onOpenThread(node.run.runId, thread)}
-      onOpenReference={(reference, opener) => openLink(reference, opener)}
-      {...(decides ? { onDecide: closeRun } : {})}
-      context={context}
-      referencesAfter={linkActions}
-    />
+  const runFeed = (node: WorkflowRunNode, context: ReactNode, _decides = false) => (
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      {context}
+      <WorkflowRunFeed
+        key={node.run.runId}
+        environmentId={environmentId}
+        node={node}
+        parent={nodeById.get(node.run.parentRunId ?? "")?.run ?? null}
+        shownTab={shownTab}
+        onSelect={(runId) => {
+          if (runId !== null) onOpenRun(runId);
+        }}
+        onOpenThread={(thread) => onOpenThread(node.run.runId, thread)}
+        onOpenReference={(reference) => openLink(reference, null)}
+      />
+      {linkActions}
+    </div>
   );
   const loadingRun = (
     <p className="p-4 text-xs text-muted-foreground" role="status">

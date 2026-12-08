@@ -70,7 +70,6 @@ import { useUsageLimitsPanel } from "./chat/useUsageLimitsPanel";
 import { useWorktreeSetup } from "./chat/useWorktreeSetup";
 import { useChatShortcuts } from "./chat/useChatShortcuts";
 import { canMoveThreadWorkspaceAtom } from "../state/threadWorkspace";
-import { MissingWorkspaceWarning } from "./chat/ThreadWorkspaceDialog";
 import { ChatBannerLane } from "./chat/ChatBannerLane";
 import * as Schema from "effect/Schema";
 import {
@@ -1811,7 +1810,7 @@ export default function ChatView(props: ChatViewProps) {
       }) as const,
   );
   const timelineEntries = isServerThread ? serverTimelineEntries : draftTimelineEntries;
-  const _readPromptHistory = createPromptHistoryReader({
+  const readPromptHistory = createPromptHistoryReader({
     threadRef: isServerThread ? routeThreadDetailRef : null,
     entries: timelineEntries,
     renderedRows: serverVisibleTurnItems,
@@ -2162,7 +2161,7 @@ export default function ChatView(props: ChatViewProps) {
   const queuedRunsControlRef = useRef<QueuedRunsControlHandle>(null);
   const steerNextQueuedMessage = (repeat = false) =>
     routeKind !== "draft" && queuedRunsControlRef.current?.steerNext(repeat) === true;
-  const steerNextQueuedMessageStable = useStableCallback(steerNextQueuedMessage);
+  const _steerNextQueuedMessageStable = useStableCallback(steerNextQueuedMessage);
 
   const {
     activatePanelTerminalStable,
@@ -2662,7 +2661,7 @@ export default function ChatView(props: ChatViewProps) {
     createBrowserSurfaceStable,
     duplicateBrowserSurfaceStable,
     keepFileSurfaceStable: _keepFileSurfaceStable,
-    moveRightPanelSurfacesStable,
+    moveRightPanelSurfacesStable: _moveRightPanelSurfacesStable,
     onOpenToolDiffStable,
     openChangesFromThreadPanelStable,
     openFileSurfaceStable,
@@ -3569,14 +3568,6 @@ export default function ChatView(props: ChatViewProps) {
           />
         ) : null}
         {hasQueuedTurns ? queuedRunsControl : null}
-        {missingWorkspace !== null && activeThreadRef !== null ? (
-          <MissingWorkspaceWarning
-            thread={activeThreadRef}
-            {...missingWorkspace}
-            checking={false}
-            onCheck={() => {}}
-          />
-        ) : null}
       </>
     );
 
@@ -4089,6 +4080,7 @@ export default function ChatView(props: ChatViewProps) {
                                 activeThreadId={activeThreadId}
                                 activeThread={activeThread}
                                 activeThreadRuns={serverProjection?.runs ?? EMPTY_RUNS}
+                                readPromptHistory={readPromptHistory}
                                 forceExpandedOnMobile={
                                   forceExpandedMobileComposer && isDraftHeroState
                                 }
@@ -4196,7 +4188,6 @@ export default function ChatView(props: ChatViewProps) {
                                 onPageScrollRelease={onComposerPageScrollReleaseStable}
                                 onCompactContext={onComposerCompactContextStable}
                                 onSend={onComposerSendStable}
-                                onSteerNextQueuedMessage={steerNextQueuedMessageStable}
                                 captureDetachedSend={captureDetachedSend}
                                 onResume={onComposerResumeStable}
                                 onInterrupt={onInterruptStable}
@@ -4475,7 +4466,6 @@ export default function ChatView(props: ChatViewProps) {
             ) : null
           }
           surfaces={renderedRightPanelSurfaces}
-          selectionScope={activeThreadKey}
           environmentId={activeThreadRef.environmentId}
           activeSurfaceId={renderedRightPanelSurface?.id ?? null}
           pendingSurfaceIds={pendingFileSurfaceIds}
@@ -4493,7 +4483,6 @@ export default function ChatView(props: ChatViewProps) {
           onCloseOtherSurfaces={closeOtherRightPanelSurfacesStable}
           onCloseSurfacesToRight={closeRightPanelSurfacesToRightStable}
           onCloseAllSurfaces={closeAllRightPanelSurfacesStable}
-          onMoveSurfaces={moveRightPanelSurfacesStable}
           onCopyFilePath={copyRightPanelFilePathStable}
           onAddBrowser={() => createBrowserSurface()}
           onAddBrowserInProfile={createBrowserSurfaceStable}

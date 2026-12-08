@@ -307,7 +307,7 @@ export function activeThreadSortKey(thread: {
   return activeOrderKeyAt(activeThreadAnchorTimestampMs(thread));
 }
 
-export function activeOrderKeyAt(timestamp: number): string {
+function activeOrderKeyAt(timestamp: number): string {
   let value = IMPLIED_KEY_MAX_MS - Math.min(Math.max(timestamp, 0), IMPLIED_KEY_MAX_MS);
   let digits = "";
   for (let index = 0; index < IMPLIED_KEY_WIDTH; index += 1) {

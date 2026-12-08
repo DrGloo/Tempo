@@ -1,4 +1,3 @@
-import { resolveMessage } from "@drgloo/client-runtime/i18n/resolveMessage";
 import {
   decodeOptions,
   getReactI18nCache,
@@ -9,6 +8,28 @@ import {
 import { DEFAULT_LOCALE } from "./locales";
 
 export type MessageResolver = ReturnType<typeof useGtMessages>;
+
+/** gt-i18n@2 Msg values from shared/client-runtime; gt-react cannot decode them. */
+function resolveMessage(message: unknown, values?: unknown): string {
+  if (typeof message === "string") return message;
+  if (message == null) return "";
+  const tree = (message as { tree?: unknown }).tree;
+  if (!Array.isArray(tree)) return String(message);
+  const merged =
+    values && typeof values === "object"
+      ? { ...(message as { values?: Record<string, unknown> }).values, ...(values as object) }
+      : ((message as { values?: Record<string, unknown> }).values ?? {});
+  return tree
+    .map((part) => {
+      if (typeof part === "string") return part;
+      if (Array.isArray(part) && typeof part[0] === "string") {
+        const value = (merged as Record<string, unknown>)[part[0]!];
+        return value == null ? "" : String(value);
+      }
+      return "";
+    })
+    .join("");
+}
 
 let activeLocale = DEFAULT_LOCALE;
 

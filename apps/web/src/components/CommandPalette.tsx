@@ -333,6 +333,8 @@ function openIntentView(
     case "search":
     case undefined:
       return null;
+    default:
+      return null;
   }
 }
 

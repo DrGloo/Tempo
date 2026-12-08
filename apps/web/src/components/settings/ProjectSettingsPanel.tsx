@@ -185,7 +185,7 @@ export function ProjectSettingsPanel({
   unavailable?: ReactNode;
 }) {
   const gt = useGT();
-  const groups = useSettingsProjectGroups();
+  const { groups } = useSettingsProjectGroups();
   const pathname = useLocation({ select: (location) => location.pathname });
 
   const selected = groups.find((group) => group.projectKey === projectKey) ?? null;

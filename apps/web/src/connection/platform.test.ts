@@ -133,7 +133,6 @@ describe("desktop SSH pairing", () => {
           makeBridge(calls),
           TARGET,
           EnvironmentId.make("some-other-machine"),
-          true,
         ).pipe(Effect.flip);
 
         expect(error).toMatchObject({ reason: "configuration" });
@@ -153,7 +152,7 @@ describe("desktop SSH pairing", () => {
           return new Promise<never>(() => {});
         });
         const pending = yield* Effect.forkChild(
-          provisionDesktopSshEnvironment(bridge, TARGET, undefined, true),
+          provisionDesktopSshEnvironment(bridge, TARGET, undefined),
         );
         yield* Effect.promise(() => reached.promise);
         yield* Fiber.interrupt(pending);

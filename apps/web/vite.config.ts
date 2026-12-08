@@ -1,3 +1,4 @@
+// @effect-diagnostics nodeBuiltinImport:off - Vite config runs in Node outside an Effect runtime.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeZlib from "node:zlib";

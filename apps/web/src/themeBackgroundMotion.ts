@@ -17,7 +17,7 @@ const SHIFT_X_VARIABLE = "--theme-background-shift-x";
 const SHIFT_Y_VARIABLE = "--theme-background-shift-y";
 
 /** The loops Shuffle rotates through; the reactive motions need the user and are left out. */
-export const SHUFFLE_MOTIONS = [
+const SHUFFLE_MOTIONS = [
   "drift",
   "zoom",
   "pan",
@@ -27,9 +27,9 @@ export const SHUFFLE_MOTIONS = [
   "breathe",
   "rise",
 ] as const satisfies ReadonlyArray<BackgroundStillMotion>;
-export const SHUFFLE_INTERVAL_MS = 3 * 60_000;
+const SHUFFLE_INTERVAL_MS = 3 * 60_000;
 /** Half of the fade through the theme color that hides the jump between two loops. */
-export const SHUFFLE_CUT_MS = 450;
+const SHUFFLE_CUT_MS = 450;
 const TONE_INTERVAL_MS = 10 * 60_000;
 /** How far the image travels each way, as a share of the viewport. index.css scales to cover it. */
 const SHIFT_REACH = 0.025;

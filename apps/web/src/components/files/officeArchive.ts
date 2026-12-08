@@ -1309,11 +1309,7 @@ async function readEncryptedOfficeArchive(
   password?: string,
 ) {
   const archive = new JSZip();
-  const files = await boundedZip(bytes, OFFICE_PREVIEW_MAX_BYTES, {
-    password,
-    maxEntries,
-    maxFileBytes: Infinity,
-  });
+  const files = await boundedZip(bytes, OFFICE_PREVIEW_MAX_BYTES, { password, maxEntries });
   for (const [path, file] of files) {
     if (!file.directory) archive.file(path, file.bytes, { createFolders: false });
   }

@@ -125,6 +125,51 @@ export const setCloudSpeechKey = (
       }),
   });
 
+/**
+ * Starts signing in with OpenRouter on the environment, which creates and saves its key. OpenRouter
+ * returns to the environment when it can reach it (https, or this machine); otherwise it shows a
+ * code to finish with `finishOpenRouterSignIn`, and `pasteCode` is set.
+ */
+export const startOpenRouterSignIn = (prepared: PreparedConnection) => {
+  let callbackUrl: string | null = null;
+  return request({
+    group: "voice",
+    prepared,
+    method: "POST",
+    path: (urls) => {
+      const callback = new URL(urls.openRouterCallback());
+      callbackUrl =
+        callback.protocol === "https:" || callback.hostname === "localhost"
+          ? callback.toString()
+          : null;
+      return urls.startOpenRouterSignIn();
+    },
+    run: ({ client, headers }) =>
+      client.startOpenRouterSignIn({ headers, payload: { callbackUrl } }),
+  }).pipe(Effect.map((signIn) => ({ ...signIn, pasteCode: callbackUrl === null })));
+};
+
+/** Finishes an OpenRouter sign-in with the code OpenRouter showed. */
+export const finishOpenRouterSignIn = (prepared: PreparedConnection, state: string, code: string) =>
+  request({
+    group: "voice",
+    prepared,
+    method: "POST",
+    path: (urls) => urls.finishOpenRouterSignIn(),
+    run: ({ client, headers }) =>
+      client.finishOpenRouterSignIn({ headers, payload: { state, code } }),
+  });
+
+/** Where a started OpenRouter sign-in stands, such as signed in or expired. */
+export const getOpenRouterSignInStatus = (prepared: PreparedConnection, state: string) =>
+  request({
+    group: "voice",
+    prepared,
+    method: "POST",
+    path: (urls) => urls.openRouterSignInStatus(),
+    run: ({ client, headers }) => client.openRouterSignInStatus({ headers, payload: { state } }),
+  });
+
 export const transcribeCloudPcm = (
   prepared: PreparedConnection,
   provider: CloudSpeechProvider,

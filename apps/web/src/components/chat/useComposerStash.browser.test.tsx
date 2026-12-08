@@ -15,7 +15,7 @@ import {
   writePromptStashStorageForTest,
 } from "../../promptStashStore";
 import { ToastProvider } from "../ui/toast";
-import { type QueuedMessageStashMove, useComposerStash } from "./useComposerStash";
+import { useComposerStash } from "./useComposerStash";
 
 vi.mock(import("../../lib/attachmentUploadQueue"), async (importOriginal) => ({
   ...(await importOriginal()),
@@ -86,10 +86,7 @@ it("moves an edited queued message to the stash and ends the edit", async () => 
     },
   };
   const promptRef = { current: "Queued follow-up, edited" };
-  const onMovedToStash = vi.fn(async (move: QueuedMessageStashMove) => {
-    move.clearComposer();
-    return true;
-  });
+  const onMovedToStash = vi.fn(() => {});
   await using _screen = await render(
     <Harness
       input={queuedEditInput(target, promptRef, { canMoveToStash: true, onMovedToStash })}

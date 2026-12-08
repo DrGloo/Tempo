@@ -3,6 +3,10 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./search-query-history": {
+      "types": "./src/searchQueryHistory.ts",
+      "default": "./src/searchQueryHistory.ts"
+    },
     "./pull-request-diff-fold": {
       "types": "./src/pullRequestDiffFold.ts",
       "default": "./src/pullRequestDiffFold.ts"
@@ -86,6 +90,10 @@
     "./highlighting-extensions": {
       "types": "./src/highlightingExtensions.ts",
       "default": "./src/highlightingExtensions.ts"
+    },
+    "./thread-row-layout": {
+      "types": "./src/threadRowLayout.ts",
+      "default": "./src/threadRowLayout.ts"
     },
     "./host-pressure-dismissals": {
       "types": "./src/hostPressureDismissals.ts",
@@ -222,6 +230,10 @@
     "./providerSubProviders": {
       "types": "./src/providerSubProviders.ts",
       "default": "./src/providerSubProviders.ts"
+    },
+    "./i18n/initializeClientRuntimeI18n": {
+      "types": "./src/i18n/initializeClientRuntimeI18n.ts",
+      "default": "./src/i18n/initializeClientRuntimeI18n.ts"
     },
     "./voice-input": {
       "types": "./src/voice-input/index.ts",
@@ -666,6 +678,11 @@
     "./issue-list": {
       "types": "./src/issueList.ts",
       "default": "./src/issueList.ts"
+    },
+    "./pull-request-agent-tasks": {
+      "types": "./src/pullRequestAgentTasks.ts",
+      "import": "./src/pullRequestAgentTasks.ts",
+      "default": "./src/pullRequestAgentTasks.ts"
     },
     "./pull-request-query": {
       "types": "./src/pullRequestQuery.ts",

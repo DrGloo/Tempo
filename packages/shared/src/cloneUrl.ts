@@ -112,7 +112,7 @@ export function cloneUrlForProtocol(url: string, protocol: CloneProtocol): strin
  * first `.git` leaf, or as the first repository-page key (`ref`, `branch`, or `view`) starts
  * a pasted query, whose value may itself end in `.git`.
  */
-export function withoutScpQuery(path: string): string {
+function withoutScpQuery(path: string): string {
   const withoutSeparatedQuery = path.replace(/(?<=\/)\?[^/?=]+=.*$/, "");
   if (withoutSeparatedQuery !== path) return withoutSeparatedQuery;
 

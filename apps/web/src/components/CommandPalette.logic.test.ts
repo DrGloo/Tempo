@@ -1,4 +1,3 @@
-import { threadKey } from "@drgloo/client-runtime/state/entities";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { EnvironmentId, ProjectId, ProviderInstanceId, ThreadId } from "@drgloo/contracts";
 import type { Thread } from "../types";
@@ -706,9 +705,6 @@ describe("buildThreadActionItems", () => {
           },
         }),
       ],
-      delegatedUnderParent: new Set([
-        threadKey({ environmentId: LOCAL_ENVIRONMENT_ID, threadId: delegatedId }),
-      ]),
       projectByKey: new Map(),
       icon: null,
       runThread: async () => undefined,

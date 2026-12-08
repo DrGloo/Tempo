@@ -18,6 +18,8 @@ import {
   resolveThreadListStatus,
   type ThreadListStatusInput,
 } from "@drgloo/client-runtime/state/thread-status";
+
+export { hasUnseenCompletion };
 import { backgroundWorkHoldsCompletion } from "@drgloo/shared/orchestrationV2PendingBackgroundWork";
 import { threadPullRequestSearchTerms } from "@drgloo/shared/threadPullRequests";
 import * as Equal from "effect/Equal";
@@ -50,7 +52,6 @@ import {
   type ThreadSnoozeShell,
 } from "@drgloo/client-runtime/state/thread-settled";
 import {
-  activeOrderKeyAt,
   getThreadSortTimestamp,
   planPinnedReorder,
   sortThreads,
@@ -317,7 +318,7 @@ type SidebarThreadDropPlan =
     }
   | {
       readonly kind: "move-active";
-      readonly order: readonly string[];
+      readonly order: readonly string[] | null;
       readonly assignments: ReadonlyArray<{ readonly id: string; readonly orderKey: string }>;
       readonly unpin: boolean;
       readonly unsettle: boolean;
@@ -397,9 +398,11 @@ export function planSidebarThreadDrop(input: {
   readonly target: SidebarDropTarget;
   readonly pinnedOrder: readonly string[];
   readonly pinnedKeysById: ReadonlyMap<string, string | null | undefined>;
-  readonly reorderableKeys: ReadonlySet<string>;
+  readonly reorderableKeys?: ReadonlySet<string>;
   readonly activeOrder: readonly string[];
   readonly activeKeysById: ReadonlyMap<string, string | null | undefined>;
+  readonly activeReorderableKeys?: ReadonlySet<string>;
+  readonly activeTimeOrdered?: boolean;
 }): SidebarThreadDropPlan {
   const {
     activeKey,
@@ -409,9 +412,10 @@ export function planSidebarThreadDrop(input: {
     target,
     pinnedOrder,
     pinnedKeysById,
-    reorderableKeys: writable,
+    reorderableKeys,
     activeOrder,
     activeKeysById,
+    activeReorderableKeys,
   } = input;
   if (activeSection === "working") return { kind: "none" };
   if (input.supportsSettlement === false && (target.section === "settled" || activeSettled)) {
@@ -420,15 +424,14 @@ export function planSidebarThreadDrop(input: {
   const arrange = (
     order: readonly string[],
     keysById: ReadonlyMap<string, string | null | undefined>,
+    writable: ReadonlySet<string> | undefined,
   ) => {
+    if (!writable) return planPinnedReorder({ orderedIds: order, keysById, movedId: activeKey });
     if (!writable.has(activeKey)) return null;
     const assignments = planPinnedReorder({
       orderedIds: order.filter((key) => writable.has(key) || keysById.get(key) != null),
       keysById,
       movedId: activeKey,
-      writableIds: writable,
-      // Leave space above the first Active row for future returns.
-      topKey: target.section === "active" ? activeOrderKeyAt(Date.now()) : null,
     });
     if (assignments.some(({ id }) => !writable.has(id))) return null;
 
@@ -455,6 +458,18 @@ export function planSidebarThreadDrop(input: {
   };
   switch (target.section) {
     case "active": {
+      if (input.activeTimeOrdered) {
+        return activeSection === "active"
+          ? { kind: "none" }
+          : {
+              kind: "move-active",
+              order: null,
+              assignments: [],
+              unpin: activePinned,
+              unsettle: activeSettled,
+              unsnooze: activeSection === "snoozed",
+            };
+      }
       const order = target.activeOrder;
       if (
         activeSection === "active" &&
@@ -463,7 +478,7 @@ export function planSidebarThreadDrop(input: {
       ) {
         return { kind: "none" };
       }
-      const assignments = arrange(order, activeKeysById);
+      const assignments = arrange(order, activeKeysById, activeReorderableKeys);
       if (assignments === null) return { kind: "none" };
       return {
         kind: "move-active",
@@ -485,7 +500,7 @@ export function planSidebarThreadDrop(input: {
       ) {
         return { kind: "none" };
       }
-      const assignments = arrange(order, pinnedKeysById);
+      const assignments = arrange(order, pinnedKeysById, reorderableKeys);
       if (assignments === null) return { kind: "none" };
       if (activeSection === "pinned") {
         return assignments.length === 0
@@ -960,7 +975,7 @@ type SidebarThreadStatusInput = Pick<
   readonly pendingBackgroundTasks?: SidebarThreadSummary["pendingBackgroundTasks"];
 };
 
-export function resolveSidebarThreadStatus(thread: SidebarThreadStatusInput): SidebarThreadStatus {
+function resolveSidebarThreadStatus(thread: SidebarThreadStatusInput): SidebarThreadStatus {
   if (thread.hasPendingApprovals || thread.pendingSubagentRequest === "approval") {
     return "approval";
   }

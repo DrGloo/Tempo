@@ -14,8 +14,6 @@ export function holdBrowserTraceUploads() {
   return () => appAtomRegistry.set(syncingViews, appAtomRegistry.get(syncingViews) - 1);
 }
 
-const legacyPolicy = { gzip: false, sampleRoutineSpans: false };
-
 export const browserTraceUploadAtom = Atom.make((get) => {
   const id = get(primaryEnvironmentIdAtom);
   if (id === null || get(syncingViews) > 0) return null;
@@ -28,5 +26,6 @@ export const browserTraceUploadAtom = Atom.make((get) => {
     Option.isNone(get(environmentShell.stateValueAtom(id)).error)
   )
     return null;
-  return config.observability.browserTraceUpload ?? legacyPolicy;
+  // Soft-merge: observability.browserTraceUpload is Tempo-main-only; keep uploads off.
+  return null;
 }).pipe(Atom.withLabel("web-browser-trace-upload"));

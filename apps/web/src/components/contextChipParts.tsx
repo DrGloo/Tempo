@@ -70,11 +70,16 @@ export function ContextChipPopover(props: {
   accessibleLabel: string;
   /** Overrides the kind's accent color. */
   accent?: string | undefined;
+  onPreload?: (() => void) | undefined;
   children: ReactNode;
 }) {
   const gt = useGT();
   return (
-    <Popover>
+    <Popover
+      onOpenChange={(open) => {
+        if (open) props.onPreload?.();
+      }}
+    >
       <PopoverTrigger
         render={
           <ContextChip

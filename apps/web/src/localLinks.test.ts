@@ -43,7 +43,11 @@ describe("local links", () => {
   it("builds a prompt link the desktop app opens as a new draft", () => {
     const link = localPromptLink({
       prompt: "hello world",
-      repository: { owner: "o", name: "r" },
+      repository: {
+        host: "github.com",
+        path: "o/r",
+        url: "https://github.com/o/r",
+      },
       provider: "codex",
       model: "gpt",
     });

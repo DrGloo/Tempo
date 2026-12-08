@@ -21,7 +21,7 @@ export function archiveImageUrl(
 }
 
 /** A URL for a local file, such as a draft attachment: SVG as a data: URL, like archive images. */
-export async function localFileUrl(
+async function _localFileUrl(
   file: Blob,
   name: string,
 ): Promise<{ readonly url: string; readonly revoke: () => void }> {

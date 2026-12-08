@@ -48,7 +48,7 @@ import { EnvironmentIconMenu } from "./EnvironmentIconPicker";
 import { FoldedSettingsSection } from "./FoldedSettingsSection";
 import { EnvironmentsMap } from "./EnvironmentsMap";
 import { LinkedEnvironmentsSettings } from "./LinkedEnvironmentsSettings";
-import { addEnvironmentPrefillAtom } from "~/state/linkedThreadView";
+import { addEnvironmentPrefillAtom, type AddEnvironmentPrefill } from "~/state/linkedThreadView";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { usePeerLinkHosts } from "~/state/peerLinks";
@@ -364,9 +364,10 @@ function ConnectionsSettingsContent({
     setSavedBackendError(null);
     setAddBackendDialogOpen(true);
   };
-  const openAddEnvironment = (host = "") => {
+  const openAddEnvironment = (target: AddEnvironmentPrefill) => {
     setRouteTarget(null);
-    setAddBackendHost(host);
+    setAddBackendHost(target.host ?? "");
+    setAddPrefill(target);
     setSavedBackendError(null);
     setAddBackendDialogOpen(true);
   };
@@ -1773,6 +1774,8 @@ function ConnectionsSettingsContent({
         {environmentsView === "map" ? (
           <EnvironmentsMap
             footerId={searchableSetting("linked-environments").id}
+            connectProblem={null}
+            renderConnectMachine={() => null}
             onAddEnvironment={openAddEnvironment}
             renderSavedEnvironment={(environment) =>
               listedEnvironments.some(

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { mFallback, type Msg } from "gt-react";
+import { mFallback } from "gt-react";
 
 import {
   filterAvailableSettingsSearchItems,
@@ -50,7 +50,7 @@ describe("searchSettings", () => {
     expect(searchSettings("sharing", ITEMS).map((item) => item.id)).toEqual(["network-access"]);
     expect(searchSettings("claude", ITEMS).map((item) => item.id)).toEqual(["providers"]);
     expect(searchSettings("long lines", ITEMS).map((item) => item.id)).toEqual(["word-wrap"]);
-    const spanish = (message: string | Msg) =>
+    const spanish = (message: string) =>
       message === "Word wrap" ? "Ajuste de línea" : mFallback(message);
     expect(searchSettings("ajuste", ITEMS, spanish).map((item) => item.id)).toEqual(["word-wrap"]);
     const sourceControlItems: ReadonlyArray<SettingsSearchItem> = [
@@ -60,7 +60,7 @@ describe("searchSettings", () => {
       ["Versionshantering och ärenden", "Versioner och ärenden"],
       ["Page title", "Navigation: localized suffix"],
     ] as const) {
-      const translate = (message: string | Msg) =>
+      const translate = (message: string) =>
         message === SETTINGS_NAV_LABELS["/settings/source-control"]
           ? nav
           : message === SETTINGS_SECTION_LABELS["/settings/source-control"]
@@ -88,7 +88,6 @@ describe("searchSettings", () => {
       const searchPaths = searchSettings(
         "mcp",
         filterAvailableSettingsSearchItems({
-          hasCloudPublicConfig: false,
           hasEnvironment: true,
           hasProviderSettingsEnvironment: true,
           canManageLocalBackend: false,
@@ -115,7 +114,6 @@ describe("searchSettings", () => {
 
   it("hides settings whose controls are unavailable", () => {
     const available = filterAvailableSettingsSearchItems({
-      hasCloudPublicConfig: false,
       hasEnvironment: false,
       hasProviderSettingsEnvironment: false,
       canManageLocalBackend: false,
@@ -127,21 +125,17 @@ describe("searchSettings", () => {
       "follow-change-request-templates",
       "git-fetch-interval",
       "network-access",
-      "publish-agent-activity",
       "provider-health-check-interval",
       "source-control-writer-model",
       "review-guide-model",
       "review-guide-instructions",
       "source-control-writing-style",
-      "tempo-connect",
-      "hold-webhooks-while-offline",
       "tailscale-https",
       "wsl-backend",
       "auto-settle-inactive-threads",
       "auto-settle-merged-threads",
       "days-before-auto-settle",
       "linked-environments",
-      "agent-feedback",
     ]);
     expect(available.map((item) => item.id).filter((id) => gatedIds.has(id))).toEqual([]);
   });
@@ -158,17 +152,14 @@ describe("searchSettings", () => {
 
   it("opens Labs search results under All environments", () => {
     const labsItems = filterAvailableSettingsSearchItems({
-      hasCloudPublicConfig: true,
       hasEnvironment: true,
       hasProviderSettingsEnvironment: true,
       canManageLocalBackend: true,
       isWslSettingsRowVisible: true,
       hasThreadAutoSettlement: true,
       hasPrimaryEnvironment: true,
-      managedTunnelActive: true,
       hasPeerLinkHost: true,
       hasFastWorktreeCheckoutEnvironment: true,
-      hasAgentFeedbackEnvironment: true,
       hasTextGeneratorsEnvironment: true,
       hasSecretProvidersEnvironment: true,
       hasMcpGatewayEnvironment: true,

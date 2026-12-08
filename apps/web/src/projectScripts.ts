@@ -85,7 +85,7 @@ export function projectScriptIdFromCommand(command: string): string | null {
 }
 
 /** Shortcuts are keyed by script id per environment, so new ids must avoid every project's. */
-export function projectScriptIdsInEnvironment(
+function _projectScriptIdsInEnvironment(
   settings: ServerSettings,
   environmentProjects: ReadonlyArray<{ id: ProjectId; scripts: readonly ProjectScript[] }>,
 ): string[] {

@@ -106,7 +106,6 @@ export const WorkGroupSection = memo(function WorkGroupSection({
           workEntry={workEntry}
           workspaceRoot={workspaceRoot}
           displayLabel={displayLabel}
-          groupAnchorKey={anchorKey}
         />
       ))}
     </section>
@@ -203,7 +202,8 @@ function ExpandedWorkGroupEntries({
   const groupView = {
     state: viewState,
     viewedImages,
-    onToggleEntry: () => onToggleWorkEntry(anchorKey),
+    onToggleEntry: (collapsed: boolean, entryId?: string) =>
+      onToggleWorkEntry(anchorKey, collapsed, entryId),
   };
   const updateScrollFades = useStableCallback(() => {
     const element = listRef.current?.getScrollableNode();
@@ -590,11 +590,7 @@ export function LiveWorkEntryTimelineRow({
   const serverIcon = useMcpServerIcon(row.entry.toolSource?.key);
   const gt = useGT();
   const m = useMessages();
-  const threadTarget = useThreadReadTarget(
-    row.entry,
-    ctx.activeThreadEnvironmentId,
-    ctx.threadRef !== null,
-  );
+  const threadTarget = useThreadReadTarget(row.entry, ctx.activeThreadEnvironmentId);
   const label = liveWorkEntryLabel(row.entry, ctx.workspaceRoot, row.active, m, ctx.windowsHost);
   const threadLabel = threadReadLabel(label, row.entry, threadTarget, m);
   const item = row.entry.projectedItem?.item;
@@ -671,7 +667,11 @@ export function LiveWorkEntryTimelineRow({
               }
             />
           ) : threadLabel ? (
-            <ThreadReadLabel label={threadLabel} linked={false} />
+            <ThreadReadLabel
+              label={threadLabel}
+              environmentId={ctx.activeThreadEnvironmentId}
+              linked={false}
+            />
           ) : (
             label
           )

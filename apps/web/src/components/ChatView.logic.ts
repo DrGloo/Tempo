@@ -473,7 +473,7 @@ export function resolveThreadMetadataUpdateForNextTurn(input: {
  * The permission mode the composer shows. A started thread shows its own mode, never a draft's:
  * turns started over MCP, from another client or on a schedule run under the thread's mode.
  */
-export function resolveComposerRuntimeMode(input: {
+function _resolveComposerRuntimeMode(input: {
   readonly serverThreadRuntimeMode: RuntimeMode | null;
   readonly draftRuntimeMode: RuntimeMode | null;
   readonly defaultRuntimeMode: RuntimeMode;

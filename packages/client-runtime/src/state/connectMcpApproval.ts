@@ -124,7 +124,7 @@ const callConnectMcpApproval = Effect.fn("clientRuntime.state.connectMcpApproval
   Effect.mapError((cause) => new ConnectMcpApprovalUnavailableError({ cause })),
 );
 
-export function createConnectMcpApprovalCommand<R, E>(
+function _createConnectMcpApprovalCommand<R, E>(
   runtime: Atom.AtomRuntime<
     RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization | HttpClient.HttpClient | R,
     E

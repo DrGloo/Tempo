@@ -1,5 +1,7 @@
 import {
   type EnvironmentId,
+  isMovedThreadId,
+  linkOriginIsFenced,
   type PeerLinkSummary,
   type PeerLinkThreadInput,
   WS_METHODS,
@@ -170,6 +172,54 @@ export function createPeerLinkEnvironmentAtoms<R, E>(
   };
 }
 
+/** Moving threads to linked environments, as one environment's server does it. */
+export function createThreadHandoffEnvironmentAtoms<R, E>(
+  runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
+) {
+  const sameThread = {
+    mode: "singleFlight" as const,
+    key: (target: {
+      readonly environmentId: EnvironmentId;
+      readonly input: { threadId: string };
+    }) => JSON.stringify([target.environmentId, target.input.threadId]),
+  };
+  const adopt = createEnvironmentRpcCommand(runtime, {
+    label: "environment-data:thread-handoff:adopt",
+    tag: WS_METHODS.threadHandoffAdopt,
+    concurrency: sameThread,
+  });
+  return {
+    adopt,
+    options: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:thread-handoff:options",
+      tag: WS_METHODS.threadHandoffOptions,
+      // Each read asks every linked environment for a matching project.
+      staleTimeMs: 15_000,
+    }),
+    start: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:thread-handoff:start",
+      tag: WS_METHODS.threadHandoffStart,
+      concurrency: sameThread,
+      // The user who moved the thread makes it theirs where it landed, when this client has
+      // its own connection there. Otherwise the thread offers that itself once they open it.
+      onSuccess: (_target, registry, moved) =>
+        moved.state === "departed"
+          ? adopt
+              .run(registry, {
+                environmentId: moved.environmentId,
+                input: { threadId: moved.threadId },
+              })
+              .pipe(Effect.ignore)
+          : Effect.void,
+    }),
+    cancel: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:thread-handoff:cancel",
+      tag: WS_METHODS.threadHandoffCancel,
+      concurrency: sameThread,
+    }),
+  };
+}
+
 const EXPIRY_WARNING_DAYS = 5;
 
 export type PeerLinkHealth =
@@ -237,6 +287,47 @@ export function linkThroughRoutes(input: {
   return routes;
 }
 
-export const threadCanStartHandoff = (
-  handoff: EnvironmentThreadShell["handoff"] | null | undefined,
-): boolean => handoff == null || handoff.state === "failed";
+type ThreadHandoff = NonNullable<EnvironmentThreadShell["handoff"]>;
+
+/**
+ * Whether a thread was moved here over a link below full access and nobody here has taken it
+ * over yet: its agent may still change only what that link started.
+ */
+export const threadAwaitsAdoption = (thread: {
+  readonly id: string;
+  readonly linkOrigin?: EnvironmentThreadShell["linkOrigin"] | null;
+}): boolean =>
+  isMovedThreadId(thread.id) && thread.linkOrigin != null && linkOriginIsFenced(thread.linkOrigin);
+
+/** A thread can start a move unless one is waiting, under way or done. */
+export const threadCanStartHandoff = (handoff: ThreadHandoff | null | undefined): boolean =>
+  handoff == null || handoff.state === "failed";
+
+/**
+ * The machine a move starts on before the user picks: `preferred` while it can take the thread,
+ * else the only one that can. Several with no preference leave the choice blank.
+ */
+export const defaultHandoffTarget = <
+  Option extends {
+    readonly environmentId: EnvironmentId;
+    readonly reason: string | null;
+    readonly projectSelectionRequired?: boolean;
+  },
+>(
+  options: ReadonlyArray<Option>,
+  preferred: EnvironmentId | null | undefined,
+): Option | undefined => {
+  const movable = options.filter(
+    (option) => option.reason === null || option.projectSelectionRequired,
+  );
+  return (
+    movable.find((option) => option.environmentId === preferred) ??
+    (movable.length === 1 ? movable[0] : undefined)
+  );
+};
+
+/** The copy left behind takes no messages once the move is under way. */
+export const threadHandoffClosesComposer = (
+  handoff: ThreadHandoff | null | undefined,
+): handoff is Extract<ThreadHandoff, { state: "departing" | "departed" }> =>
+  handoff?.state === "departing" || handoff?.state === "departed";

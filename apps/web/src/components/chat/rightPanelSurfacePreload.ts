@@ -24,11 +24,11 @@ export function preloadIssueDetailPanel(): void {
   preloadChunk(loadIssueDetailPanel);
 }
 
-export function preloadThreadPullRequestsPanel(): void {
+function preloadThreadPullRequestsPanel(): void {
   preloadChunk(loadThreadPullRequestsPanel);
 }
 
-export function preloadRightPanelSurface(kind: RightPanelSurface["kind"]): void {
+function _preloadRightPanelSurface(kind: RightPanelSurface["kind"]): void {
   switch (kind) {
     case "pull-request":
       preloadPullRequestDetailPanel();

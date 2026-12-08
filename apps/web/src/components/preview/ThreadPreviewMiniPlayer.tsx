@@ -57,7 +57,7 @@ import { useDeviceState } from "~/state/device";
 import { DeviceStreamView } from "../device/DeviceStreamView";
 import type { DeviceScreenSize } from "@drgloo/client-runtime/device/stream";
 import { Atom } from "effect/reactivity";
-import { deviceScreenKey, deviceStreamScreenAtom } from "../device/deviceStreamSession";
+import { deviceScreenKey, deviceStreamScreenAtom } from "../device/deviceStreamScreen";
 import type { PreviewStreamViewport } from "@drgloo/client-runtime/preview/server-browser-stream";
 import { previewBridge } from "./previewBridge";
 import { PreviewUnreachable } from "./PreviewUnreachable";

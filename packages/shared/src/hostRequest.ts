@@ -32,7 +32,7 @@ export function maskHostRequestAddress(address: string): string {
 }
 
 /** Normalized recipient email digest; neither the relay nor host disk records store plaintext emails. */
-export function hostRequestAddressDigest(address: string): string {
+function _hostRequestAddressDigest(address: string): string {
   return Base64Url.encode(hash(`tempo-host-request-address-v1:${address.trim().toLowerCase()}`));
 }
 

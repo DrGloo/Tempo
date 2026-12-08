@@ -71,8 +71,8 @@ function measureAway() {
 }
 
 /** Which way the word being read is scrolled out of view, if it is; virtualized away counts. */
-export const readAloudAway = () => away;
-export function subscribeReadAloudAway(listener: () => void) {
+const _readAloudAway = () => away;
+function _subscribeReadAloudAway(listener: () => void) {
   awayListeners.add(listener);
   return () => {
     awayListeners.delete(listener);
@@ -88,7 +88,7 @@ export function setReadAloudRevealer(next: (id: string) => boolean) {
 }
 
 /** Brings the word being read back into view and lets the thread follow it again. */
-export function returnToReadAloud() {
+function _returnToReadAloud() {
   if (!readingId) return;
   userScrolledAt = null;
   if (readingRange?.startContainer.isConnected) return follow(readingRange, true);

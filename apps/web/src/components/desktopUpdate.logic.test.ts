@@ -2,8 +2,11 @@ import { describe, expect, it } from "vite-plus/test";
 import type { DesktopUpdateState } from "@drgloo/contracts";
 
 import {
+  canCheckForUpdate,
   getDesktopUpdateButtonTooltip,
   getDesktopUpdateActionError,
+  getDesktopUpdateReleaseHistoryUrl,
+  getDesktopUpdateReleaseUrl,
   installDesktopUpdate,
   resolveDesktopUpdateButtonAction,
 } from "./desktopUpdate.logic";

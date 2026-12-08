@@ -2,6 +2,7 @@ import { gtFallback } from "gt-react";
 import { describe, expect, it } from "vite-plus/test";
 
 import { resolveWebLocaleSelection } from "./locales";
+import ru from "./translations/ru.json";
 
 describe("resolveWebLocaleSelection", () => {
   it.each([

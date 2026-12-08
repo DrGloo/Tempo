@@ -21,6 +21,6 @@ registerThreadOverlay((threadKey) => {
   }
 });
 
-export function openThreadHandoffDialog(threadRef: ScopedThreadRef): void {
+function _openThreadHandoffDialog(threadRef: ScopedThreadRef): void {
   appAtomRegistry.set(threadHandoffDialogThreadAtom, threadRef);
 }

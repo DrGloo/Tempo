@@ -526,7 +526,7 @@ const ENVELOPE_CLOSE_LINE = `\n${ENVELOPE_CLOSE}`;
  * Spans of `projectComposerContextForProvider` output that Tempo wrote rather than the user:
  * reference markers and the context envelope.
  */
-export function composerContextProviderGeneratedSpans(
+function _composerContextProviderGeneratedSpans(
   text: string,
 ): Array<{ readonly start: number; readonly end: number }> {
   const spans = [...text.matchAll(PROVIDER_MARKER)].map((match) => ({

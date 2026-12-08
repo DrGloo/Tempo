@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
+import { ProviderDriverKind, type ModelCapabilities } from "@drgloo/contracts";
 
 import {
   DESCRIPTOR_PRESETS_BY_KIND,
   descriptorFromPreset,
   definitionFromDraft,
+  descriptorsFromCapabilities,
   draftFromDefinition,
+  validateDraft,
   type CustomModelDraft,
 } from "./customModelEditor.logic";
 

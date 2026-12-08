@@ -31,7 +31,13 @@ export function ThreadLinkPrompt({ threadRef }: { readonly threadRef: ScopedThre
     if (!new URLSearchParams(location.search).has("prompt")) return;
     if (!handledLinkKeys.has(location.key)) {
       handledLinkKeys.add(location.key);
-      const parsed = parseThreadLinkPrompt(location.search, m, { locale: getFormattingLocale() });
+      const parsed = parseThreadLinkPrompt(
+        location.search,
+        m as Parameters<typeof parseThreadLinkPrompt>[1],
+        {
+          locale: getFormattingLocale(),
+        },
+      );
       if (!parsed.ok) {
         toastManager.add(
           stackedThreadToast({

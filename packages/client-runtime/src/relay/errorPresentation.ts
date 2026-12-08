@@ -174,7 +174,7 @@ export function relayRequestFailureDetail(
   return text === null ? null : resolveMarkedText(text, resolve);
 }
 
-export function relayOfflineReasonMessage(
+function _relayOfflineReasonMessage(
   status: Pick<RelayEnvironmentStatusResponse, "offlineReason">,
   resolve: MFunctionType = mFallback,
 ): string | null {

@@ -153,6 +153,27 @@ function workEntryReadPaths(entry: WorkLogEntry, workspaceRoot: string | undefin
 }
 
 /** Components pass `useMessages()` so the label follows a language switch. */
+export function threadReadTargetId(entry: Pick<WorkLogEntry, "structuredPayload">) {
+  const item = entry.structuredPayload;
+  if (item?.type !== "dynamic_tool") return null;
+  if (resolveTempoMcpToolDefinition(item.toolName)?.summaryAction !== "thread-read") return null;
+  const input = item.input;
+  const threadId =
+    input !== null && typeof input === "object" && "threadId" in input ? input.threadId : null;
+  return typeof threadId === "string" && threadId.trim().length > 0 ? threadId.trim() : null;
+}
+
+export function threadReadTargetTitle(
+  shell: {
+    readonly title: string;
+    readonly archivedAt: string | null;
+    readonly deletedAt: string | null;
+  } | null,
+) {
+  if (!shell || shell.archivedAt !== null || shell.deletedAt !== null) return null;
+  return shell.title.trim() || null;
+}
+
 export function workEntryDisplayLabel(
   entry: WorkLogEntry,
   workspaceRoot: string | undefined,
@@ -173,7 +194,7 @@ export function workEntryDisplayLabel(
   );
   if (commandless) return commandless;
   const action = toolGroupAction(entry);
-  const isSearch = action === "file-search" || action === "code-search" || action === "search";
+  const isSearch = action === "code-search" || action === "search";
   if (isSearch) {
     const searchLabel =
       entry.itemType === "file_search"
@@ -251,7 +272,7 @@ export function liveWorkEntryLabel(
   workspaceRoot: string | undefined,
   active: boolean,
   resolve: MessageResolver = m,
-  windowsHost = false,
+  __windowsHost = false,
 ) {
   const status = liveActivityToolStatus(entry.toolLifecycleStatus, active);
   if (entry.itemType === "reasoning") {
@@ -268,7 +289,7 @@ export function liveWorkEntryLabel(
   if (toolPresentation) return toolPresentation.displayName;
   const command = entry.command?.trim();
   if (command) {
-    const program = commandProgramName(command, windowsHost);
+    const program = commandProgramName(command);
     if (program == null) {
       return genericCommandStatusLabel(status, resolve);
     }
@@ -384,14 +405,14 @@ export function resolveTimelineMinimapTopPercent(index: number, itemCount: numbe
 const TIMELINE_MINIMAP_MIN_MARK_SPACING = 5;
 
 /** Strips that fit the measured rail; past that, neighbouring items share one. */
-export function resolveTimelineMinimapMarkCount(itemCount: number, railHeight: number): number {
+function _resolveTimelineMinimapMarkCount(itemCount: number, railHeight: number): number {
   if (railHeight <= 0) return itemCount;
   const capacity = Math.floor(railHeight / TIMELINE_MINIMAP_MIN_MARK_SPACING) + 1;
   return Math.min(itemCount, Math.max(2, capacity));
 }
 
 /** The strip nearest the item's own position on the rail. */
-export function resolveTimelineMinimapMarkIndex(
+function _resolveTimelineMinimapMarkIndex(
   itemIndex: number,
   itemCount: number,
   markCount: number,

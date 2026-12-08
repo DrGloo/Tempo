@@ -101,6 +101,8 @@ export default function BinaryViewer(props: {
   readonly name: string;
   readonly kind: "archive" | "sqlite";
   readonly onRetry?: () => void;
+  readonly allowLargeFile?: boolean;
+  readonly onLoadAnyway?: () => void;
 }) {
   const gt = useGT();
   const messages = useMessages();

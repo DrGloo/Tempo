@@ -259,7 +259,7 @@ function isPastedImageFile(file: File): boolean {
  * macOS Universal Clipboard fetches a photo from the phone on demand, so a first paste can offer
  * only an image Chromium cannot read yet: an item with no file, or an empty file.
  */
-export function clipboardImageNotReady(input: {
+function _clipboardImageNotReady(input: {
   readonly types: ReadonlyArray<string>;
   readonly files: ReadonlyArray<File>;
   readonly folders: ReadonlyArray<File>;

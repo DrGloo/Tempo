@@ -180,6 +180,8 @@ interface EditableReader {
 }
 
 // Module-wide like the reply patches, so separately built readers see the same writes.
+export const PULL_REQUEST_ACTIVITY_STALE_TIME_MS = 60_000;
+
 export const pullRequestPendingEditsAtom = Atom.family((_environmentId: EnvironmentId | null) =>
   Atom.make<ReadonlyArray<PullRequestPendingEdit>>([]).pipe(Atom.keepAlive),
 );
@@ -412,6 +414,30 @@ function samePullRequest(reader: PullRequestRef, acted: PullRequestRef) {
     reader.number === acted.number &&
     reader.expectedAccountId === acted.expectedAccountId
   );
+}
+
+type PullRequestStatusOrder = Pick<PullRequestSummary, "state" | "updatedAt" | "observedAt">;
+
+/** Positive when `incoming` is the newer answer: merged is final, then the host's date, then arrival. */
+export function comparePullRequestSummaries(
+  current: PullRequestStatusOrder,
+  incoming: PullRequestStatusOrder,
+): number {
+  const merged = Number(incoming.state === "merged") - Number(current.state === "merged");
+  if (merged !== 0) return merged;
+  const updated = Date.parse(incoming.updatedAt) - Date.parse(current.updatedAt);
+  if (updated !== 0) return updated;
+  if (current.observedAt === undefined && incoming.observedAt === undefined) return 0;
+  return (incoming.observedAt ?? -Infinity) - (current.observedAt ?? -Infinity);
+}
+
+export function newestPullRequestSummary(
+  current: PullRequestSummary | null,
+  observed: PullRequestSummary | null,
+): PullRequestSummary | null {
+  if (current === null) return observed;
+  if (observed === null) return current;
+  return comparePullRequestSummaries(current, observed) >= 0 ? observed : current;
 }
 
 export function applyPullRequestSummaryEdits(
@@ -1219,8 +1245,18 @@ export function createPullRequestEnvironmentAtoms<R, E>(
   const listLabel = "environment-data:pull-requests:list";
   const listPersistence = persistQuery(PullRequestListResult);
 
+  const refreshesForRef = normalizePullRequestQuery((target) =>
+    Atom.make((get) => {
+      const current = get(refreshes({ environmentId: target.environmentId, input: {} }));
+      return AsyncResult.map(current, (signal) =>
+        typeof signal === "number" ? signal : signal.revision,
+      );
+    }).pipe(Atom.setIdleTTL(5 * 60_000)),
+  );
+
   return {
     refreshes,
+    refreshesForRef,
     linkedThreads: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:pull-requests:linked-threads",
       persistence: persistQuery(PullRequestLinkedThreadsResult),

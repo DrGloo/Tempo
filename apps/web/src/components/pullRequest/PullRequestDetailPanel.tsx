@@ -1165,6 +1165,7 @@ export function PullRequestDetailPanel({
     }
     if (!preclaimed) setHandoff(kind);
     let cancelled = false;
+    const cancel = new AbortController();
     const toastId = toastManager.add({
       type: "loading",
       title: m(
@@ -1175,6 +1176,7 @@ export function PullRequestDetailPanel({
       ),
       onClose: () => {
         cancelled = true;
+        cancel.abort();
       },
     });
     const projectRef = scopeProjectRef(
@@ -1199,15 +1201,17 @@ export function PullRequestDetailPanel({
       });
       return;
     }
+    const checkout = prepareThread.run({
+      reference: handoffSummary.url,
+      mode,
+      threadId: opened.threadId,
+    });
     const prepared = await prepareDraftCheckout(
       opened.draftId,
       projectRef,
-      prepareThread.run({
-        reference: handoffSummary.url,
-        mode,
-        threadId: opened.threadId,
-      }),
-      () => cancelled,
+      mode,
+      checkout,
+      cancel.signal,
     );
     setHandoff(null);
     if (cancelled || prepared._tag === "Cancelled") {

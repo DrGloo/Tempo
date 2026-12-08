@@ -1422,6 +1422,7 @@ function ProviderInstanceRow({
             enabled={resolveProviderInstanceEnabled(instance)}
             readOnly={readOnly}
             onEnable={() => actions.enableInstance(instanceId, { ...instance, enabled: true })}
+            displayName={liveProvider?.displayName ?? instance.driver}
           />
         ) : mode === "editor" && codexSetupMode === "managed" ? (
           <CodexSetupSection

@@ -29,8 +29,8 @@ import {
   type ThreadListRowStatusInput,
 } from "./threadStatus.ts";
 
-export const THREAD_LIST_SETTLED_INITIAL_COUNT = 10;
-export const THREAD_LIST_SETTLED_PAGE_COUNT = 25;
+const _THREAD_LIST_SETTLED_INITIAL_COUNT = 10;
+const _THREAD_LIST_SETTLED_PAGE_COUNT = 25;
 
 export type ThreadListSection = "pinned" | "active" | "working" | "snoozed" | "settled";
 
@@ -76,7 +76,7 @@ function sortSnoozedThreads<T extends { readonly snoozedUntil?: string | null | 
 }
 
 /** Reuses the last sorted settled array when input elements are reference-identical. */
-export function createMemoizedSettledThreadSorter<
+function _createMemoizedSettledThreadSorter<
   T extends SettledThreadTimestampInput & { readonly id: string },
 >(): (settled: readonly T[]) => readonly T[] {
   let lastInput: readonly T[] = [];
@@ -134,7 +134,7 @@ export function filterVisibleThreadListThreads<T extends VisibleThreadListThread
   );
 }
 
-export function resolveThreadListSection(input: {
+function _resolveThreadListSection(input: {
   readonly snoozed: boolean;
   readonly settled: boolean;
   readonly pinned: boolean;
@@ -216,7 +216,7 @@ export interface ThreadListPartition<T> {
   readonly nextSnoozeWakeAt: string | null;
 }
 
-export function partitionThreadList<T extends PartitionableThread>(
+function _partitionThreadList<T extends PartitionableThread>(
   input: PartitionThreadListInput<T>,
 ): ThreadListPartition<T> {
   const visibleThreads = filterVisibleThreadListThreads(input.threads, {
@@ -256,7 +256,7 @@ export function partitionThreadList<T extends PartitionableThread>(
       thread.settledOverride === "settled" &&
       queuedThreadKeys?.has(key) !== true;
     const isPinned = thread.pinnedAt != null;
-    const section = resolveThreadListSection({
+    const section = _resolveThreadListSection({
       snoozed: isSnoozed,
       settled: isSettled,
       pinned: isPinned,
@@ -362,9 +362,9 @@ export interface DerivedThreadListShelves<T> {
   readonly hiddenSettledCount: number;
 }
 
-export function deriveThreadListShelves<
-  T extends Pick<EnvironmentThreadShell, "environmentId" | "id">,
->(input: DeriveThreadListShelvesInput<T>): DerivedThreadListShelves<T> {
+function _deriveThreadListShelves<T extends Pick<EnvironmentThreadShell, "environmentId" | "id">>(
+  input: DeriveThreadListShelvesInput<T>,
+): DerivedThreadListShelves<T> {
   const listedSettledThreads =
     input.isListedSettled === undefined
       ? input.settledThreads
@@ -424,7 +424,7 @@ export interface ThreadListSearchOptions<T> {
  * request matches ranked as the command palette ranks them, then threads listed
  * only because their messages match, in `contentMatchKeys` order.
  */
-export function searchThreadList<
+function _searchThreadList<
   T extends ThreadSearchShell & {
     readonly environmentId: EnvironmentId;
     readonly id: ThreadId;
@@ -475,7 +475,7 @@ export function searchThreadList<
 }
 
 /** The thread list's older-settled scope per environment: its scoped projects, or every project. */
-export function resolveOlderSettledScopes(input: {
+function _resolveOlderSettledScopes(input: {
   readonly environmentIds: ReadonlyArray<EnvironmentId>;
   readonly scopedProjectKeys?: ReadonlySet<string> | null | undefined;
   readonly projectRefs?:

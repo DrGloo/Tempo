@@ -30,7 +30,6 @@ import {
   DialogPopup,
   DialogTitle,
 } from "../ui/dialog";
-export { openThreadWorkspaceDialog };
 
 export function ThreadWorkspaceDialogHost() {
   const request = useAtomValue(threadWorkspaceDialogAtom);
@@ -164,7 +163,7 @@ function ThreadWorkspaceDialog({
   );
 }
 
-export function MissingWorkspaceWarning({
+function _MissingWorkspaceWarning({
   thread,
   path,
   changeProject,

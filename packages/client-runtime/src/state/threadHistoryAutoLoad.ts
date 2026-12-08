@@ -113,9 +113,9 @@ const THREAD_HISTORY_MAX_PREFETCH_VIEWPORTS = 3;
 const THREAD_HISTORY_MAX_PREFETCH_DISTANCE_PX = 2_400;
 const THREAD_HISTORY_MAX_SCROLL_PREFETCH_RATIO = 0.65;
 const THREAD_HISTORY_VELOCITY_LOOKAHEAD_SECONDS = 0.6;
-export const THREAD_HISTORY_MAX_CONSECUTIVE_AUTO_LOADS = 4;
-export const THREAD_HISTORY_LOAD_START_TIMEOUT_MS = 1_500;
-export const THREAD_HISTORY_SETTLE_TIMEOUT_MS = 500;
+const THREAD_HISTORY_MAX_CONSECUTIVE_AUTO_LOADS = 4;
+const THREAD_HISTORY_LOAD_START_TIMEOUT_MS = 1_500;
+const THREAD_HISTORY_SETTLE_TIMEOUT_MS = 500;
 
 const MAX_TRACKED_VELOCITY_PX_PER_SEC = 8_000;
 const VELOCITY_RESET_GAP_MS = 400;
@@ -136,7 +136,7 @@ function threadHistoryAutoLoadSignature(boundary: ThreadHistoryAutoLoadBoundary)
   return `${boundary.hasMoreHistory ? 1 : 0}:${boundary.leadingItemId ?? ""}:${gapsKey}`;
 }
 
-export function resolveThreadHistoryPrefetchDistance(
+function resolveThreadHistoryPrefetchDistance(
   viewportSize: number,
   speedPxPerSec = 0,
   maxScrollOffset?: number,

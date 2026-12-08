@@ -673,6 +673,21 @@ const WINDOW_KIND_ORDER: Record<ServerProviderUsageWindow["kind"], number> = {
   other: 3,
 };
 
+/** Stable display order for an instance's own windows: by kind, then Cursor id rank. */
+export function sortUsageWindows(
+  driver: ServerProvider["driver"],
+  windows: ReadonlyArray<ServerProviderUsageWindow>,
+): ServerProviderUsageWindow[] {
+  return [...windows].sort((left, right) => {
+    const byKind = WINDOW_KIND_ORDER[left.kind] - WINDOW_KIND_ORDER[right.kind];
+    if (byKind !== 0) return byKind;
+    if (driver === "cursor") {
+      return cursorUsageWindowRank(left.id) - cursorUsageWindowRank(right.id);
+    }
+    return left.id.localeCompare(right.id);
+  });
+}
+
 export function collectLimitPools(
   accounts: readonly LimitAccount[],
   now: number,

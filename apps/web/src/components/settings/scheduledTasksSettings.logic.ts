@@ -327,7 +327,7 @@ export function scheduleFromDraft(draft: DraftState): ScheduledTaskUpsertSchedul
 }
 
 /** Sends routing only when the task uses or used Auto, so manual saves keep today's payload. */
-export function scheduledTaskModelRoutingInput(
+function _scheduledTaskModelRoutingInput(
   draft: Pick<DraftState, "modelRouting">,
   saved: Pick<ScheduledTask, "modelRouting"> | null,
 ): { readonly modelRouting?: ModelRouting | null } {

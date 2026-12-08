@@ -1215,7 +1215,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     threadSearchQuery,
     scopedProjectGroups.length === 0
       ? {}
-      : { projectIds: scopedProjectRefs.map((projectRef) => projectRef.projectId) },
+      : {
+          projectIdsByEnvironment: (() => {
+            const byEnvironment: Record<
+              string,
+              Array<(typeof scopedProjectRefs)[number]["projectId"]>
+            > = {};
+            for (const projectRef of scopedProjectRefs) {
+              (byEnvironment[projectRef.environmentId] ??= []).push(projectRef.projectId);
+            }
+            return byEnvironment;
+          })(),
+        },
   );
   const routeDraftIdForRows = routeTarget?.kind === "draft" ? routeTarget.draftId : null;
   const draftTerminalLabels = useDraftTerminalLabels();
@@ -1795,7 +1806,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     dragScrollRef.current = null;
     endThreadContextDrag();
     if (started) {
-      listMotionRef.current?.release();
+      listMotionRef.current?.release(SIDEBAR_DRAG_LABEL_HEIGHT);
       setDragState(null);
     }
   };
@@ -2109,7 +2120,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const sidebarSortingStrategy = createSidebarSortingStrategy({
     items: sidebarListItems,
     enabled: !isContextDrag,
-    boundaryLabelHeight: SIDEBAR_DRAG_LABEL_HEIGHT,
     settledOrder: draggedSettledOrder,
     ...(draggedActiveOrder === undefined ? {} : { activeOrder: draggedActiveOrder }),
     settledExpanded: settledShelfExpanded,
