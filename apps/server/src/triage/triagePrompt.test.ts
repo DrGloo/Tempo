@@ -5,6 +5,9 @@ import * as NodePath from "node:path";
 import { assert, it } from "@effect/vitest";
 
 import { TRIAGE_PLAYBOOK } from "./triagePrompt.ts";
+import { type TriageContextInput } from "./triagePrompt.ts";
+import { buildTriageContext } from "./triagePrompt.ts";
+import { buildTriageLaunchPrompt } from "./triagePrompt.ts";
 
 it("stays byte-identical to .github/triage/PLAYBOOK.md", () => {
   // Older releases fetch the repository playbook.

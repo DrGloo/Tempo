@@ -50,6 +50,13 @@ import * as McpToolAccess from "../../McpToolAccess.ts";
 import { runsWithoutModes } from "../../McpToolAccess.testkit.ts";
 import * as ProjectHandlers from "./handlers.ts";
 import { ProjectToolkit } from "./tools.ts";
+import { ChildProcessSpawner } from "effect/process";
+import * as Deferred from "effect/Deferred";
+import * as Fiber from "effect/Fiber";
+import { GitCommandError } from "@drgloo/contracts";
+import * as Repositories from "../../../sourceControl/SourceControlRepositoryService.ts";
+import * as SourceControlProviderRegistry from "../../../sourceControl/SourceControlProviderRegistry.ts";
+import * as TestClock from "effect/testing/TestClock";
 
 const clientLaunchHarness = (input: {
   readonly runtimeModeCeiling: RuntimeMode;

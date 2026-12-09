@@ -47,7 +47,7 @@ export const invokeStep = (input: {
       ),
     ),
   );
-const plannerStep = (callIds: ReadonlyArray<string>) =>
+export const plannerStep = (callIds: ReadonlyArray<string>) =>
   proto(field(20, proto(...callIds.map((id) => field(7, toolCall(id))))));
 /** A planner message with response text (field 1) or thinking (field 3) besides its calls. */
 export const plannerResponse = (input: {

@@ -7,6 +7,14 @@ import * as Fiber from "effect/Fiber";
 import { vi } from "vite-plus/test";
 
 import { mcpToolSession, runAcpMcpCliFastPath, runAcpMcpStdioBridge } from "./AcpMcpStdioBridge.ts";
+import * as Deferred from "effect/Deferred";
+
+function pendingFetch(started: Deferred.Deferred<AbortSignal | undefined>) {
+  return (_url: string, init?: RequestInit): Promise<Response> => {
+    Deferred.doneUnsafe(started, Effect.succeed(init?.signal ?? undefined));
+    return new Promise(() => {});
+  };
+}
 
 function makeHarness(
   responder: (request: Request) => Promise<Response> | Response,

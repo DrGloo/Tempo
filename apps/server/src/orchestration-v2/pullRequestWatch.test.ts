@@ -13,8 +13,11 @@ import {
 
 // These cases read the head once or at one moment, so the no-checks notice never comes due.
 const evaluatePullRequestWatch = (
-  ...args: Parameters<typeof evaluate> extends [...infer Head, number] ? Head : never
-) => evaluate(...args, 0);
+  watch: Parameters<typeof evaluate>[0],
+  detail: Parameters<typeof evaluate>[1],
+  remarks: Parameters<typeof evaluate>[2],
+  scope?: Parameters<typeof evaluate>[4],
+) => evaluate(watch, detail, remarks, 0, scope);
 
 const STARTED = "2026-10-02T12:00:00.000Z";
 
