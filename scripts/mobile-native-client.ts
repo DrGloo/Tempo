@@ -1032,6 +1032,11 @@ const buildOnBlacksmith = Effect.fn("nativeClient.buildOnBlacksmith")(
     }
     const repository = environment.TEMPO_NATIVE_CLIENT_REPOSITORY ?? "drgloo/tempo";
     const { repo } = yield* roots;
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    if (!(yield* fs.exists(path.join(repo, ".github/workflows", buildWorkflow)))) {
+      return false;
+    }
     const sha = yield* command("git", ["rev-parse", "HEAD"], false, repo);
     const pushed = yield* command(
       "gh",
@@ -1161,6 +1166,11 @@ export const resolveArtifact = Effect.fn("nativeClient.resolveArtifact")(functio
     return { ...artifact, source: "local" as const, buildMs: yield* readBuildMs(directory) };
   }
   yield* fs.makeDirectory(path.dirname(directory), { recursive: true });
+  const { repo } = yield* roots;
+  const taskCacheConfigured = yield* fs.exists(path.join(repo, ".task-cache.json"));
+  const blacksmithWorkflowConfigured = yield* fs.exists(
+    path.join(repo, ".github/workflows", buildWorkflow),
+  );
   const remote = yield* remoteCache(home);
   if (remote) {
     const downloaded = yield* download(remote, platform, key, directory).pipe(
@@ -1192,11 +1202,19 @@ export const resolveArtifact = Effect.fn("nativeClient.resolveArtifact")(functio
           : "There is no shared-cache login, so it cannot fetch or request one. Next:",
         ...(remote
           ? []
-          : [
-              "  - Log in with bash infra/task-cache/install.sh, and do not set TEMPO_NATIVE_CLIENT_CACHE=off",
-            ]),
-        "  - Push HEAD, including its native changes, to GitHub and run this again",
-        `  - Check that gh is logged in and may run ${buildWorkflow} on GitHub`,
+          : taskCacheConfigured
+            ? [
+                "  - Log in with bash infra/task-cache/install.sh, and do not set TEMPO_NATIVE_CLIENT_CACHE=off",
+              ]
+            : [
+                "  - This checkout has no .task-cache.json, so native client sharing is not configured",
+              ]),
+        ...(blacksmithWorkflowConfigured
+          ? [
+              "  - Push HEAD, including its native changes, to GitHub and run this again",
+              `  - Check that gh is logged in and may run ${buildWorkflow} on GitHub`,
+            ]
+          : []),
         `  - Or build it on a machine that may: ${app.install} ${platform} --prepare${abi ? ` --abi ${abi}` : ""}`,
       ].join("\n"),
     });
