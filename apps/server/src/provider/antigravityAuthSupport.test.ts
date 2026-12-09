@@ -24,6 +24,11 @@ import {
   parseAntigravityAuthorizationUrl,
   prepareAntigravityProfile,
 } from "./antigravityAuthSupport.ts";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import * as Deferred from "effect/Deferred";
+import * as Fiber from "effect/Fiber";
+import * as Sink from "effect/Sink";
+import * as TestClock from "effect/testing/TestClock";
 
 const authorizationUrl =
   "https://accounts.google.com/o/oauth2/v2/auth?response_type=code" +

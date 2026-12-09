@@ -28,6 +28,8 @@ import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
 import * as CheckpointService from "./CheckpointService.ts";
 import * as IdAllocator from "@drgloo/provider-core/server/IdAllocator";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
+import { CheckpointRef } from "@drgloo/contracts";
+import * as Queue from "effect/Queue";
 
 const layerNoTrackedFolders = Layer.merge(
   NodeServices.layer,
