@@ -21,6 +21,17 @@ import {
 
 const encodeCommand = Schema.encodeEffect(Schema.fromJsonString(Schema.String));
 
+// Layer.launch infers this process's requirements as any. The layer is closed; only config remains.
+type RunServerEffect = Effect.Effect<
+  never,
+  Effect.Error<(typeof import("../server.ts"))["runServer"]>,
+  ServerConfig.ServerConfig
+>;
+
+export const loadRunServer = Effect.promise(
+  (): Promise<{ readonly runServer: RunServerEffect }> => import("../server.ts"),
+);
+
 // Untraced: a span that lasts the whole process would parent everything the server does.
 const runServerCommand = Effect.fnUntraced(function* (
   flags: CliServerFlags,
@@ -31,7 +42,7 @@ const runServerCommand = Effect.fnUntraced(function* (
   },
 ) {
   // Before config resolution, which claims a port and creates directories.
-  const { runServer } = yield* Effect.promise(() => import("../server.ts"));
+  const { runServer } = yield* loadRunServer;
   const logLevel = yield* GlobalFlag.LogLevel;
   const selectAutomaticPort = yield* AutomaticPort.make.pipe(Effect.provide(ProcessRunner.layer));
   const config = yield* resolveServerConfig(flags, logLevel, { ...options, selectAutomaticPort });

@@ -35,6 +35,19 @@ import * as ProviderSessionRuntime from "../persistence/ProviderSessionRuntime.t
 import * as ServerSettings from "../serverSettings.ts";
 import * as AgentSessionScanner from "./AgentSessionScanner.ts";
 
+const reftableSupported = (() => {
+  const probe = NodeFS.mkdtempSync(NodeOS.tmpdir() + "/tempo-reftable-probe-");
+  try {
+    NodeChildProcess.execFileSync("git", ["init", "--ref-format=reftable", probe], {
+      stdio: "ignore",
+    });
+    return true;
+  } catch {
+    return false;
+  } finally {
+    NodeFS.rmSync(probe, { recursive: true, force: true });
+  }
+})();
 const makeProjectShell = (workspaceRoot: string): OrchestrationProjectShell => ({
   id: ProjectId.make("project-1"),
   title: "Imported",

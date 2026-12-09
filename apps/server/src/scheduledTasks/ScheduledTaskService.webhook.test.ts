@@ -27,6 +27,7 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as ScheduledTaskService from "./ScheduledTaskService.ts";
 import { renderWebhookPrompt } from "./webhookTemplate.ts";
+import * as Fiber from "effect/Fiber";
 
 const decodeUpsertInput = Schema.decodeUnknownEffect(ScheduledTaskUpsertInput);
 
@@ -100,6 +101,9 @@ const waitForSpan = <A, E, R>(work: Effect.Effect<A, E, R>, name: string) =>
   });
 
 type LaunchInput = ThreadLaunchService.ThreadLaunchInput;
+
+const drainPendingDispatch = (workers: Map<string, Effect.Effect<void>>) =>
+  waitForSpan(workers.get("webhook-coalescing")!, "ScheduledTaskService.dispatchPendingWebhook");
 
 const webhookTaskInput = (overrides: Record<string, unknown> = {}) =>
   decodeUpsertInput({

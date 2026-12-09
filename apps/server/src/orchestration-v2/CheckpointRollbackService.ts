@@ -111,7 +111,7 @@ export interface CheckpointRollbackServiceV2Shape {
 export class CheckpointRollbackServiceV2 extends Context.Service<
   CheckpointRollbackServiceV2,
   CheckpointRollbackServiceV2Shape
->()("tempo/orchestration-v2/CheckpointRollbackService/CheckpointRollbackServiceV2") {}
+>()("@drgloo/tempo/orchestration-v2/CheckpointRollbackService/CheckpointRollbackServiceV2") {}
 
 export const layer: Layer.Layer<
   CheckpointRollbackServiceV2,
@@ -460,11 +460,9 @@ export const layer: Layer.Layer<
               target: rollbackTarget,
               providerThreadTurns,
             });
-      if (restoreFiles) {
-        yield* checkpoints.restore({ targets: restoreTargets, scopes: [scope, ...repositories] });
-      }
       // Lock against full-row thread writes that could restore the old native session after rollback.
-      yield* threadCommands.withLock(
+      // File restores run this while the folders are restored, so a failed commit puts them back.
+      const commitRollback = threadCommands.withLock(
         input.threadId,
         Effect.gen(function* () {
           const now = yield* DateTime.now;
@@ -597,20 +595,35 @@ export const layer: Layer.Layer<
           yield* eventSink.write({ events });
         }),
       );
+      if (restoreFiles) {
+        yield* checkpoints.restore({
+          targets: restoreTargets,
+          scopes: [scope, ...repositories],
+          whileRestored: commitRollback,
+        });
+      } else {
+        yield* commitRollback;
+      }
 
       // After the rewind commits: these wait on the folder's lock, which a turn-end capture can
       // hold until its Git timeout. Still before this effect ends, so the next turn's baseline
       // is taken after them.
       const staleScopeCheckpoints = staleCheckpoints.filter((stale) => stale.scopeId === scope.id);
       if (staleScopeCheckpoints.length > 0) {
-        yield* checkpoints.deleteStaleRefs({ scope, checkpoints: staleScopeCheckpoints }).pipe(
-          Effect.catch((cause) =>
-            Effect.logWarning("Edit from here kept stale checkpoint refs", {
-              threadId: input.threadId,
-              cause,
-            }),
-          ),
-        );
+        yield* checkpoints
+          .deleteStaleRefs({
+            scope,
+            checkpoints: staleScopeCheckpoints,
+            fallbackCwd: worktreePath ?? scope.cwd,
+          })
+          .pipe(
+            Effect.catch((cause) =>
+              Effect.logWarning("Edit from here kept stale checkpoint refs", {
+                threadId: input.threadId,
+                cause,
+              }),
+            ),
+          );
       }
       yield* checkpoints.discardRepositorySnapshots({
         rootScope: scope,
