@@ -129,15 +129,3 @@ export const McpGatewaySignInCompleteInput = Schema.Struct({
   callbackUrl: TrimmedNonEmptyString.check(Schema.isMaxLength(16_384)),
 });
 export type McpGatewaySignInCompleteInput = typeof McpGatewaySignInCompleteInput.Type;
-
-export class ProviderUploadFeedbackError extends Schema.TaggedError<ProviderUploadFeedbackError>()(
-  "ProviderUploadFeedbackError",
-  {
-    threadId: ThreadId,
-    cause: Schema.optional(Schema.Defect()),
-  },
-) {
-  override get message(): string {
-    return `Failed to upload feedback for thread ${this.threadId}.`;
-  }
-}
