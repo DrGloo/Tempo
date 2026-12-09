@@ -41,9 +41,8 @@ export class RelayDeviceIdentity extends Context.Service<
 >()("@drgloo/client-runtime/platform/capabilities/RelayDeviceIdentity") {}
 
 /**
- * A random id this client keeps across launches. Environments it connects to
- * record its hash, so two environments opened from one device share an owner
- * in analytics even when nobody is signed in.
+ * A random id some clients keep across launches. Tempo does not put it on
+ * connection URLs.
  */
 export class AnalyticsDevice extends Context.Reference<{
   readonly id: Effect.Effect<Option.Option<string>>;
