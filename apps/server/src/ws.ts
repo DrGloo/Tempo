@@ -251,6 +251,11 @@ import {
 } from "./attachmentStore.ts";
 import { parseBase64DataUrl } from "./imageMime.ts";
 import { deletePendingAttachment, issueAttachmentUploadUrl } from "./assets/AttachmentUpload.ts";
+import {
+  deleteThemeBackground,
+  issueThemeBackgroundUploadUrl,
+} from "./assets/ThemeBackgroundUpload.ts";
+import * as EditPrediction from "./editPrediction/EditPrediction.ts";
 import * as PortScanner from "./preview/PortScanner.ts";
 import * as WorkspaceEntries from "./workspace/WorkspaceEntries.ts";
 import * as WorkspaceFolders from "./workspace/WorkspaceFolders.ts";
@@ -1162,30 +1167,44 @@ const PROVIDER_STATUS_DEBOUNCE_MS = 200;
 // Middleware added later wraps middleware added earlier, so instrumentation wraps authorization.
 const ServerWsRpcGroup = WsRpcGroup.middleware(RpcInstrumentation);
 
-// RpcGroup.toLayer derives each handler's requirements by scanning every RPC in
-// the group, so its type cost grows with handlers × RPCs. Near 200 methods that
-// crosses TypeScript's instantiation limit and the layer's requirements degrade to
-// `any`, so the handlers are registered as two disjoint, smaller groups.
+// toHandlers types every handler against every RPC in its group. Past about a
+// hundred methods that instantiation collapses the requirements to `any`, so
+// the handlers are registered as several smaller groups.
 type ServerWsRpc = RpcGroup.Rpcs<typeof ServerWsRpcGroup>;
-const SPLIT_WS_RPC_PREFIXES = [
-  "server",
-  "pullRequests",
-  "issues",
-  "issueTrackers",
-  "provider",
-  "orchestration",
+const WS_RPC_BUCKETS = [
+  ["server", "themes", "attachments", "assets", "cloud"],
+  ["pullRequests", "issues", "issueTrackers"],
+  ["provider", "projects", "device", "workflows"],
+  ["peerLinks", "vcs", "preview", "sourceControl", "scheduledTasks"],
 ] as const;
-type SplitWsRpc = Extract<
+type WsRpcForPrefixes<Prefixes extends readonly string[]> = Extract<
   ServerWsRpc,
-  { readonly _tag: `${(typeof SPLIT_WS_RPC_PREFIXES)[number]}.${string}` }
+  { readonly _tag: `${Prefixes[number]}.${string}` }
 >;
-const isSplitWsRpc = (rpc: ServerWsRpc): rpc is SplitWsRpc =>
-  SPLIT_WS_RPC_PREFIXES.some((prefix) => rpc._tag.startsWith(`${prefix}.`));
-const isOtherWsRpc = (rpc: ServerWsRpc): rpc is Exclude<ServerWsRpc, SplitWsRpc> =>
-  !isSplitWsRpc(rpc);
+type WsRpcBucket0 = WsRpcForPrefixes<(typeof WS_RPC_BUCKETS)[0]>;
+type WsRpcBucket1 = WsRpcForPrefixes<(typeof WS_RPC_BUCKETS)[1]>;
+type WsRpcBucket2 = WsRpcForPrefixes<(typeof WS_RPC_BUCKETS)[2]>;
+type WsRpcBucket3 = WsRpcForPrefixes<(typeof WS_RPC_BUCKETS)[3]>;
+type BucketedWsRpc = WsRpcBucket0 | WsRpcBucket1 | WsRpcBucket2 | WsRpcBucket3;
+type RemainderWsRpc = Exclude<ServerWsRpc, BucketedWsRpc>;
+const rpcHasPrefix = (tag: string, prefixes: readonly string[]) =>
+  prefixes.some((prefix) => tag.startsWith(`${prefix}.`));
+const isWsRpcBucket0 = (rpc: ServerWsRpc): rpc is WsRpcBucket0 =>
+  rpcHasPrefix(rpc._tag, WS_RPC_BUCKETS[0]);
+const isWsRpcBucket1 = (rpc: ServerWsRpc): rpc is WsRpcBucket1 =>
+  rpcHasPrefix(rpc._tag, WS_RPC_BUCKETS[1]);
+const isWsRpcBucket2 = (rpc: ServerWsRpc): rpc is WsRpcBucket2 =>
+  rpcHasPrefix(rpc._tag, WS_RPC_BUCKETS[2]);
+const isWsRpcBucket3 = (rpc: ServerWsRpc): rpc is WsRpcBucket3 =>
+  rpcHasPrefix(rpc._tag, WS_RPC_BUCKETS[3]);
+const isRemainderWsRpc = (rpc: ServerWsRpc): rpc is RemainderWsRpc =>
+  !isWsRpcBucket0(rpc) && !isWsRpcBucket1(rpc) && !isWsRpcBucket2(rpc) && !isWsRpcBucket3(rpc);
 const serverWsRpcs = Array.from(ServerWsRpcGroup.requests.values());
-const SplitWsRpcGroup = RpcGroup.make(...serverWsRpcs.filter(isSplitWsRpc));
-const OtherWsRpcGroup = RpcGroup.make(...serverWsRpcs.filter(isOtherWsRpc));
+const WsRpcBucket0Group = RpcGroup.make(...serverWsRpcs.filter(isWsRpcBucket0));
+const WsRpcBucket1Group = RpcGroup.make(...serverWsRpcs.filter(isWsRpcBucket1));
+const WsRpcBucket2Group = RpcGroup.make(...serverWsRpcs.filter(isWsRpcBucket2));
+const WsRpcBucket3Group = RpcGroup.make(...serverWsRpcs.filter(isWsRpcBucket3));
+const RemainderWsRpcGroup = RpcGroup.make(...serverWsRpcs.filter(isRemainderWsRpc));
 function toAuthAccessStreamEvent(
   change: Exclude<
     PairingGrantStore.BootstrapCredentialChange | SessionStore.SessionCredentialChange,
@@ -2033,6 +2052,7 @@ export const layerWsRpc = (
       const keybindings = yield* Keybindings.Keybindings;
       const featureFlags = yield* FeatureFlags.FeatureFlags;
       const environmentTheme = yield* EnvironmentTheme.EnvironmentThemeService;
+      const editPrediction = yield* EditPrediction.EditPrediction;
       const externalLauncher = yield* ExternalLauncher.ExternalLauncher;
       const remoteOpenTargets = yield* RemoteOpenTargets.RemoteOpenTargets;
       const directEndpoints = yield* DirectEndpoints.DirectEndpoints;
@@ -3825,6 +3845,7 @@ export const layerWsRpc = (
                 }),
             ),
           ),
+        [WS_METHODS.projectsPredictEdit]: (input) => editPrediction.predict(input),
         [WS_METHODS.projectsMutate]: (mutation) =>
           startup.enqueueCommand(mutateProject(mutation)).pipe(
             Effect.mapError(
@@ -3869,6 +3890,9 @@ export const layerWsRpc = (
           ).pipe(Effect.andThen(taskFolders.layoutCommands(input.projectId))),
         [WS_METHODS.attachmentsCreateUploadUrl]: (input) => issueAttachmentUploadUrl(input),
         [WS_METHODS.attachmentsDelete]: (input) => deletePendingAttachment(input.attachmentId),
+        [WS_METHODS.themesCreateBackgroundUploadUrl]: (input) =>
+          issueThemeBackgroundUploadUrl(input),
+        [WS_METHODS.themesDeleteBackground]: (input) => deleteThemeBackground(input.themeId),
         [WS_METHODS.agentSessionsScan]: () => agentSessionScanner.scan,
         [WS_METHODS.agentSessionsImport]: (input) =>
           agentSessionImporter.importRecentAgentThreads(input),
@@ -4503,13 +4527,17 @@ export const layerWsRpc = (
             ),
           ),
       });
-      const splitHandlers: Pick<typeof handlers, SplitWsRpc["_tag"]> = handlers;
-      const otherHandlers: Pick<typeof handlers, Exclude<ServerWsRpc, SplitWsRpc>["_tag"]> =
-        handlers;
-      return Context.merge(
-        yield* SplitWsRpcGroup.toHandlers(splitHandlers),
-        yield* OtherWsRpcGroup.toHandlers(otherHandlers),
-      );
+      const bucket0Handlers: Pick<typeof handlers, WsRpcBucket0["_tag"]> = handlers;
+      const bucket1Handlers: Pick<typeof handlers, WsRpcBucket1["_tag"]> = handlers;
+      const bucket2Handlers: Pick<typeof handlers, WsRpcBucket2["_tag"]> = handlers;
+      const bucket3Handlers: Pick<typeof handlers, WsRpcBucket3["_tag"]> = handlers;
+      const remainderHandlers: Pick<typeof handlers, RemainderWsRpc["_tag"]> = handlers;
+      const bucket0 = yield* WsRpcBucket0Group.toHandlers(bucket0Handlers);
+      const bucket1 = yield* WsRpcBucket1Group.toHandlers(bucket1Handlers);
+      const bucket2 = yield* WsRpcBucket2Group.toHandlers(bucket2Handlers);
+      const bucket3 = yield* WsRpcBucket3Group.toHandlers(bucket3Handlers);
+      const remainder = yield* RemainderWsRpcGroup.toHandlers(remainderHandlers);
+      return Context.mergeAll(bucket0, bucket1, bucket2, bucket3, remainder);
     }),
   );
 
@@ -4579,10 +4607,7 @@ export const layer = Layer.unwrap(
           yield* RpcServer.make(ServerWsRpcGroup, WS_RPC_SERVER_OPTIONS).pipe(
             Effect.provideService(RpcServer.Protocol, withOutputWindow(protocol, { ackWindow })),
             Effect.provide(
-              Layer.merge(
-                RpcAuthorization.layer(session.scopes, () => Effect.void),
-                rpcInstrumentationLayer,
-              ),
+              Layer.merge(RpcAuthorization.layer(session.scopes), rpcInstrumentationLayer),
             ),
             Effect.forkScoped,
           );

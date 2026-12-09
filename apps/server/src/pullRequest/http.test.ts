@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   AuthSessionId,
@@ -58,6 +59,7 @@ it.effect("returns 200 JSON without 304 on POST pull request diffs and enforces 
         ),
         Layer.provide(HttpPlatform.layer),
         Layer.provide(Etag.layerWeak),
+        Layer.provide(NodeCrypto.layerDigest),
         Layer.provide(NodeServices.layer),
       );
       const { handler, dispose } = HttpRouter.toWebHandler(routes, { disableLogger: true });

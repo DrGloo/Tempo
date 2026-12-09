@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import { describe } from "vite-plus/test";
+import { describe, vi } from "vite-plus/test";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeHttpPlatform from "@effect/platform-node/NodeHttpPlatform";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";

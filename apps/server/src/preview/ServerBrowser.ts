@@ -327,6 +327,7 @@ export type ServerBrowserViewerOutput =
       readonly controller: "agent" | "you" | "another-viewer" | "unclaimed";
       readonly generation: number;
       readonly dialog: {
+        readonly dialogId: string;
         readonly type: string;
         readonly message: string;
         readonly defaultValue: string;
@@ -470,6 +471,7 @@ interface DialogResponse {
 }
 
 interface PendingDialog {
+  readonly dialogId: string;
   readonly authChallengeId?: string;
   readonly type: string;
   readonly message: string;
@@ -894,6 +896,7 @@ const make = Effect.gen(function* () {
   const dialogStatus = (tab: ServerTab) =>
     tab.dialog
       ? {
+          dialogId: tab.dialog.dialogId,
           type: tab.dialog.type,
           message: cutText(tab.dialog.message, 4_000),
           defaultValue: cutText(tab.dialog.defaultValue, 4_000),
@@ -967,6 +970,7 @@ const make = Effect.gen(function* () {
       return;
     }
     tab.dialog = {
+      dialogId: NodeCrypto.randomUUID(),
       type: "auth",
       authChallengeId: NodeCrypto.randomUUID(),
       message: `${challenge.source === "Proxy" ? "The proxy " : ""}${challenge.origin} asks you to sign in.${challenge.realm ? ` It says: ${challenge.realm}` : ""}`,
@@ -1676,6 +1680,7 @@ const make = Effect.gen(function* () {
       }
       if (tab.dialog?.type === "auth") void tab.dialog.dismiss().catch(constVoid);
       tab.dialog = {
+        dialogId: NodeCrypto.randomUUID(),
         type: dialog.type(),
         message: dialog.message(),
         defaultValue: dialog.defaultValue(),

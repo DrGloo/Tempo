@@ -677,7 +677,6 @@ it.effect.each([false])("groups shutdown commits with rollback=%s", (fail) => {
         EffectWorker.OrchestrationEffectWorkerV2.of({
           awaitWork: Effect.void,
           awaitAnyWork: Effect.void,
-          awaitAnyWork: Effect.void,
           runRecoveryOnce: Effect.succeed(false),
           runOnce: () => Effect.succeed(false),
           nextClaimableAt: () => Effect.succeedNone,

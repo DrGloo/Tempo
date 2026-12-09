@@ -355,8 +355,6 @@ export const makeAcpRegistryAdapterV2 = Effect.fn("makeAcpRegistryAdapterV2")(fu
           normalizeToolCall: normalizeDevinToolCall,
           extractSubagentUpdate: extractDevinSubagentUpdate,
           answerablePermissionOptions: devinAnswerablePermissionOptions,
-          resumePromptAfterError: (error: unknown) =>
-            isDevinRetryablePromptError(error) ? "continue" : undefined,
         }
       : {}),
     ...(copilotRouting === undefined

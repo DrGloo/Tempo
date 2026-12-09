@@ -51,8 +51,15 @@ import * as NodePtyAdapter from "./terminal/NodePtyAdapter.ts";
 import * as PullRequestHttp from "./pullRequest/http.ts";
 import * as SpeechModelStore from "./speech/SpeechModelStore.ts";
 import * as SpeechService from "./speech/SpeechService.ts";
+import * as SpeechAligner from "./speech/SpeechAligner.ts";
+import * as SpeechSynthesisStreams from "./speech/synthesisStreams.ts";
+import * as LocalSpeechSynthesis from "./speech/LocalSpeechSynthesis.ts";
+import * as MathSpeech from "./speech/MathSpeech.ts";
+import * as OpenRouterSignIn from "./speech/OpenRouterSignIn.ts";
 import * as CloudSpeech from "./speech/CloudSpeech.ts";
 import { speechHttpApiLayer } from "./speech/http.ts";
+import * as AgentMcpServers from "./mcp/AgentMcpServers.ts";
+import * as VendorCliInstallation from "./provider/VendorCliInstallation.ts";
 import { speechStreamRouteLayer } from "./speech/stream.ts";
 import * as PullRequestProviderRegistry from "./pullRequest/PullRequestProviderRegistry.ts";
 import * as PullRequestService from "./pullRequest/PullRequestService.ts";
@@ -805,6 +812,20 @@ const layerRuntimeDependencies = layerRuntimeCoreDependencies.pipe(
   Layer.provide(NetService.layer),
 );
 
+const layerSpeechModelStore = SpeechModelStore.layer;
+const layerCloudSpeech = CloudSpeech.layer.pipe(Layer.provide(SecretResolver.layer));
+const layerLocalSpeech = LocalSpeechSynthesis.layer.pipe(Layer.provide(layerSpeechModelStore));
+const layerSpeechClients = Layer.mergeAll(
+  MathSpeech.layer,
+  layerLocalSpeech,
+  OpenRouterSignIn.layer.pipe(Layer.provide(layerCloudSpeech)),
+  SpeechSynthesisStreams.layer.pipe(
+    Layer.provide(layerCloudSpeech),
+    Layer.provide(layerLocalSpeech),
+    Layer.provide(SpeechAligner.layer.pipe(Layer.provide(layerLocalSpeech))),
+  ),
+);
+
 const layerCommandReadiness = HttpRouter.middleware(
   (httpEffect) =>
     Effect.flatMap(ServerRuntimeStartup.ServerRuntimeStartup, (startup) =>
@@ -893,10 +914,11 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.provide(
     SpeechService.layer.pipe(
       Layer.provide(layerServerSettings),
-      Layer.provide(SpeechModelStore.layer),
+      Layer.provide(layerSpeechModelStore),
     ),
   ),
-  Layer.provide(CloudSpeech.layer.pipe(Layer.provide(SecretResolver.layer))),
+  Layer.provide(layerCloudSpeech),
+  Layer.provide(layerSpeechClients),
   Layer.provide(layerServerSettings),
   Layer.provide(PreviewAutomationBroker.layer),
   Layer.provide(ServerSelfUpdate.layer.pipe(Layer.provide(layerDesktopAppUpdate))),
@@ -1155,6 +1177,11 @@ const layerMakeServer = Layer.unwrap(
       Layer.provideMerge(FetchHttpClient.layer),
       Layer.provide(VcsProcess.layer),
       Layer.provideMerge(AgentScopeLive.layer),
+      Layer.provide(AgentMcpServers.layer),
+      Layer.provide(
+        Layer.effect(VendorCliInstallation.VendorCliInstallation, VendorCliInstallation.make()),
+      ),
+      Layer.provide(NetService.layer),
       Layer.provideMerge(layerPlatformServices),
       Layer.provideMerge(FeatureFlags.layer),
       Layer.provide(Layer.succeed(HostProcess.InvokedAs, invokedAs)),
@@ -1166,5 +1193,9 @@ export const runServer = Layer.launch(
   // For the layers above whose spawner requirement is not met by one of them.
   layerMakeServer.pipe(
     Layer.provide(ProcessLauncher.layerServer.pipe(Layer.provide(layerSpawner))),
+    // Speech and vendor install still name the platform services after the RPC handlers
+    // stopped collapsing this layer's requirements to `any`.
+    Layer.provide(NodeServices.layer),
+    Layer.provide(NodeCrypto.layer),
   ),
 );

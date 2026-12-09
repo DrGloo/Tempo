@@ -346,7 +346,6 @@ const synchronized = (queue: Queue.Queue<StreamItem>) =>
     ),
   );
 
-// @effect-diagnostics-next-line missingEffectContext:off anyUnknownInErrorContext:off unsafeEffectTypeAssertion:off
 it.live(
   "reports V2 thread HTTP and WebSocket transfer budgets",
   () =>

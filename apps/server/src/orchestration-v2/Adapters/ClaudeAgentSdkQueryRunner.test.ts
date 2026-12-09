@@ -487,7 +487,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude CLI pro
         yield* tracker.refresh;
         yield* tracker.refresh;
         assert.deepStrictEqual(
-          (yield* tracker.leftovers).tracked.map((row) => row.pid),
+          (yield* tracker.leftovers).map((row) => row.pid),
           [1300],
         );
       });

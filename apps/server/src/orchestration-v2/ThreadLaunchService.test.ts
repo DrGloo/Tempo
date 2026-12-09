@@ -230,7 +230,6 @@ function makeHarness(options: HarnessOptions = {}) {
       listShells: () => Effect.die("unused"),
       linkedWorktreeOwner: () => Effect.succeedNone,
       topologyRevision: Effect.succeed(0),
-      linkedWorktreeOwner: () => Effect.succeedNone,
     }),
     Layer.mock(GitWorkflow.GitWorkflowService)({
       repositoryRoot: () => Effect.succeed(project.workspaceRoot),
