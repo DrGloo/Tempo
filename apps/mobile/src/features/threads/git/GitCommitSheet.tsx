@@ -194,10 +194,10 @@ export function GitCommitSheet(props: GitCommitSheetProps) {
     <FitSheet
       header={
         <SheetHeader
-          title={gt`Commit changes`}
+          title={gt("Commit changes")}
           subtitle={[
             repository?.name,
-            commitStatus !== null ? (commitStatus.refName ?? gt`(detached HEAD)`) : null,
+            commitStatus !== null ? (commitStatus.refName ?? gt("(detached HEAD)")) : null,
           ]
             .filter(Boolean)
             .join(" · ")}
@@ -276,7 +276,7 @@ export function GitCommitSheet(props: GitCommitSheetProps) {
               {filesError}
             </Text>
             <Button
-              label={gt`Try again`}
+              label={gt("Try again")}
               tone="secondary"
               size="compact"
               onPress={() => {

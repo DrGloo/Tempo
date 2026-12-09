@@ -3,10 +3,7 @@ import {
   type ThreadGuestMessage,
   type ThreadGuestShare,
 } from "@drgloo/contracts";
-import {
-  LIVE_ACTIVITY_ROW_ID,
-  type ThreadFeedEntry,
-} from "@drgloo/client-runtime/work-log/thread-feed";
+import { LIVE_ACTIVITY_ROW_ID, type ThreadFeedEntry } from "../../lib/threadActivity";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { threadHasCaughtUpTo } from "@drgloo/client-runtime/state/threads";
 import { resolveUserMessageGrouping } from "@drgloo/client-runtime/user-message";

@@ -1,21 +1,13 @@
 import * as ThreadUndo from "@drgloo/client-runtime/state/thread-undo";
 import { useSyncExternalStore } from "react";
 
-export interface ThreadUndoClaim {
-  readonly isCurrent: () => boolean;
-  readonly finish: () => void;
-}
-
 type UndoNotice = {
   readonly action: "Settled" | "Snoozed" | "Unpinned";
-  readonly count?: number;
-  readonly sequence?: number;
-  readonly claim: ThreadUndoClaim;
+  readonly claim: ReturnType<typeof ThreadUndo.begin>;
   readonly undo: () => Promise<void>;
 };
 
 let notice: UndoNotice | null = null;
-let latestPublishedSequence = 0;
 let expiry: ReturnType<typeof setTimeout> | undefined;
 const listeners = new Set<() => void>();
 
@@ -40,16 +32,10 @@ ThreadUndo.subscribe(() => {
 });
 
 export function showThreadUndoNotice(options: UndoNotice) {
-  const sequence = options.sequence ?? ThreadUndo.nextSequence();
-  if (!options.claim.isCurrent() || sequence < latestPublishedSequence) {
-    options.claim.finish();
-    return;
-  }
-  latestPublishedSequence = sequence;
+  if (!options.claim.isCurrent()) return;
   dismissThreadUndoNotice();
   notice = {
     ...options,
-    sequence,
     undo: async () => {
       if (notice?.claim !== options.claim || !options.claim.isCurrent()) return;
       dismissThreadUndoNotice();

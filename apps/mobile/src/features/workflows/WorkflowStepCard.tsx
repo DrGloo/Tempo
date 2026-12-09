@@ -1,7 +1,6 @@
 import {
   buildWorkflowFeed,
   buildWorkflowTimeline,
-  workflowRunChildren,
   workflowAgentSummary,
   isOwnWorkflowAnswer,
   workflowAnswer,
@@ -15,7 +14,7 @@ import {
   EnvironmentId,
   ThreadId,
   type ScopedThreadRef,
-  type WorkflowRunDetail,
+  type WorkflowStep,
 } from "@drgloo/contracts";
 import {
   isAtomCommandInterrupted,
@@ -227,15 +226,12 @@ export function BeatCard(props: {
  * A run's steps in the order they are read. The clock is the run's own: a finished step's times
  * are fixed, and one under way ends at the run's last change, which is exact enough for an order.
  */
-export const workflowRunFeedOf = (
-  node: WorkflowRunNode,
-  detail: Pick<WorkflowRunDetail, "steps" | "children">,
-) =>
+export const workflowRunFeedOf = (node: WorkflowRunNode, steps: ReadonlyArray<WorkflowStep>) =>
   buildWorkflowFeed(
     buildWorkflowTimeline({
       run: node.run,
-      steps: detail.steps,
-      children: workflowRunChildren(node, detail),
+      steps,
+      children: node.children.map((child) => child.run),
       nowMs: Date.parse(node.run.updatedAt),
     }),
   );

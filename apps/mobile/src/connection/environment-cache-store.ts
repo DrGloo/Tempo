@@ -1,15 +1,13 @@
 import {
   ORCHESTRATION_CACHE_SCHEMA_VERSION,
   COMPACT_THREAD_CACHE_SCHEMA_VERSION,
+  StoredOrchestrationShellSnapshot,
   decodeStoredThreadSnapshot,
   Persistence,
   makeStoredShellSnapshotEncoder,
   makeStoredThreadSnapshotEncoder,
   makeThreadCacheWriteOrder,
-  yieldToHostTimer,
 } from "@drgloo/client-runtime/platform";
-import { ServerConfigDigestCache, type CachedServerConfigEntry } from "@drgloo/client-runtime/rpc";
-import { decodeStoredShellSnapshot } from "@drgloo/client-runtime/state/shell";
 import {
   type EnvironmentId,
   ServerConfig,
@@ -17,7 +15,6 @@ import {
   ThreadId,
   VcsListRefsResult,
 } from "@drgloo/contracts";
-import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -37,22 +34,24 @@ import {
 } from "../lib/projectFaviconDatabaseCache";
 import { forgetEnvironmentLaunchHint, refreshLaunchHintForEnvironment } from "./launch-hint";
 
+// React Native's setImmediate is a microtask, so a zero-delay timer is what yields to the host.
+const yieldToHostTimer = Effect.callback<void>((resume) => {
+  // @effect-diagnostics-next-line globalTimersInEffect:off - A host timer, not Effect.sleep, is the point.
+  const timer = setTimeout(() => resume(Effect.void), 0);
+  return Effect.sync(() => clearTimeout(timer));
+});
 const yieldToScrollIdle = yieldToHostTimer.pipe(Effect.andThen(waitUntilScrollIdle));
+const decodeStoredShellSnapshot = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(StoredOrchestrationShellSnapshot),
+);
 
 const SERVER_CONFIG_CACHE_SCHEMA_VERSION = 1;
-const SERVER_CONFIG_DIGEST_CACHE_SCHEMA_VERSION = 1;
 const VCS_REFS_CACHE_SCHEMA_VERSION = 1;
 const MAX_BOOT_THREAD_SEQUENCES = 20;
 
 const StoredServerConfig = Schema.Struct({
   schemaVersion: Schema.Literal(SERVER_CONFIG_CACHE_SCHEMA_VERSION),
   environmentId: Schema.String,
-  config: ServerConfig,
-});
-const StoredServerConfigDigest = Schema.Struct({
-  schemaVersion: Schema.Literal(SERVER_CONFIG_DIGEST_CACHE_SCHEMA_VERSION),
-  environmentId: Schema.String,
-  digest: Schema.String,
   config: ServerConfig,
 });
 const StoredVcsRefs = Schema.Struct({
@@ -65,83 +64,11 @@ const StoredVcsRefs = Schema.Struct({
 const decodeStoredServerConfig = Schema.decodeUnknownEffect(
   Schema.fromJsonString(StoredServerConfig),
 );
-const decodeJsonUnknown = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
-const decodeStoredServerConfigDigestSchema = Schema.decodeUnknownEffect(StoredServerConfigDigest);
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function isValidTrustedServerConfig(value: unknown): value is ServerConfig {
-  if (!isRecord(value)) return false;
-  if (
-    !isRecord(value.environment) ||
-    typeof value.environment.environmentId !== "string" ||
-    value.environment.environmentId.trim().length === 0 ||
-    typeof value.environment.label !== "string" ||
-    !isRecord(value.environment.platform) ||
-    !isRecord(value.auth) ||
-    typeof value.cwd !== "string" ||
-    value.cwd.trim().length === 0 ||
-    typeof value.keybindingsConfigPath !== "string" ||
-    value.keybindingsConfigPath.trim().length === 0 ||
-    !Array.isArray(value.keybindings) ||
-    !isRecord(value.issues) ||
-    !Array.isArray(value.providers) ||
-    !Array.isArray(value.availableEditors) ||
-    !isRecord(value.observability) ||
-    typeof value.observability.otlpLogsEnabled !== "boolean" ||
-    !isRecord(value.settings)
-  ) {
-    return false;
-  }
-  for (const provider of value.providers) {
-    if (
-      !isRecord(provider) ||
-      typeof provider.provider !== "string" ||
-      typeof provider.status !== "string" ||
-      !Array.isArray(provider.models) ||
-      !Array.isArray(provider.skills) ||
-      !Array.isArray(provider.slashCommands)
-    ) {
-      return false;
-    }
-  }
-  return true;
-}
-
-// Fast-path hydration for app-owned versioned ServerConfig digest records; falls back to full
-// Schema decoding on any structural mismatch so cold boot skips validating every provider model.
-const decodeStoredServerConfigDigest = Effect.fnUntraced(function* (raw: string) {
-  const parsed = yield* decodeJsonUnknown(raw);
-  if (
-    isRecord(parsed) &&
-    parsed.schemaVersion === SERVER_CONFIG_DIGEST_CACHE_SCHEMA_VERSION &&
-    typeof parsed.environmentId === "string" &&
-    typeof parsed.digest === "string" &&
-    parsed.digest.length > 0 &&
-    isValidTrustedServerConfig(parsed.config)
-  ) {
-    return parsed as unknown as typeof StoredServerConfigDigest.Type;
-  }
-  return yield* decodeStoredServerConfigDigestSchema(parsed);
-});
 const encodeProvider = Schema.encodeEffect(ServerProviders);
 type EncodedProviders = typeof ServerProviders.Encoded;
 const encodeServerConfigEnvelope = Schema.encodeEffect(
   Schema.fromJsonString(
     StoredServerConfig.mapFields((fields) => ({
-      ...fields,
-      config: fields.config.mapFields((config) => ({
-        ...config,
-        providers: Schema.Array(Schema.Unknown),
-      })),
-    })),
-  ),
-);
-const encodeServerConfigDigestEnvelope = Schema.encodeEffect(
-  Schema.fromJsonString(
-    StoredServerConfigDigest.mapFields((fields) => ({
       ...fields,
       config: fields.config.mapFields((config) => ({
         ...config,
@@ -172,21 +99,16 @@ function parseShellCacheOrigin(value: unknown): Persistence.ShellCacheOrigin | u
   ) {
     return undefined;
   }
-  const knownProjectIdentities =
-    typeof record.knownProjectIdentities === "string" ? record.knownProjectIdentities : undefined;
   return {
     serverVersion: record.serverVersion,
     databaseMigration,
     omitIdleSubagents: record.omitIdleSubagents,
     omitOlderSettled: record.omitOlderSettled,
     snapshotAt: record.snapshotAt,
-    ...(knownProjectIdentities !== undefined ? { knownProjectIdentities } : {}),
   };
 }
 
-function readBootSyncCursorForEnvironment(
-  environmentId: EnvironmentId,
-): Persistence.BootSyncCursor | undefined {
+export function readBootSyncCursorForEnvironment(environmentId: EnvironmentId) {
   const raw = readBootSnapshotSync()?.syncCursors?.[environmentId];
   if (raw === undefined) return undefined;
   const shellSequence =
@@ -195,9 +117,7 @@ function readBootSyncCursorForEnvironment(
       : undefined;
   const origin = parseShellCacheOrigin(raw.origin);
   const knownProjectIdentities =
-    typeof raw.knownProjectIdentities === "string"
-      ? raw.knownProjectIdentities
-      : origin?.knownProjectIdentities;
+    typeof raw.knownProjectIdentities === "string" ? raw.knownProjectIdentities : undefined;
   const knownConfigDigest =
     typeof raw.knownConfigDigest === "string" && raw.knownConfigDigest.length > 0
       ? raw.knownConfigDigest
@@ -322,13 +242,6 @@ function makeStoredServerConfigEncoder() {
         config: { ...stored.config, providers },
       });
     }),
-    encodeDigest: Effect.fnUntraced(function* (stored: typeof StoredServerConfigDigest.Type) {
-      const providers = yield* encodeProviders(stored.config.providers);
-      return yield* encodeServerConfigDigestEnvelope({
-        ...stored,
-        config: { ...stored.config, providers },
-      });
-    }),
   };
 }
 
@@ -395,101 +308,10 @@ const makeInternal = Effect.fn("MobileEnvironmentCacheStore.make")(function* () 
     yieldToHost: yieldToScrollIdle,
   });
   const threadWriteOrder = makeThreadCacheWriteOrder();
-  const memoryServerConfigDigests = new Map<EnvironmentId, CachedServerConfigEntry>();
-
-  const serverConfigDigestCache: Context.Service.Shape<typeof ServerConfigDigestCache> = {
-    getSync: (environmentId) => memoryServerConfigDigests.get(environmentId),
-    get: Effect.fn("MobileServerConfigDigestCache.get")(function* (environmentId: EnvironmentId) {
-      const cached = memoryServerConfigDigests.get(environmentId);
-      if (cached !== undefined) return Option.some(cached);
-      const loaded = yield* loadDecodedCache({
-        database,
-        environmentId,
-        kind: "server-config",
-        cacheKey: "config-digest",
-        operation: "load-server-config",
-        decode: decodeStoredServerConfigDigest,
-        select: (stored) =>
-          stored.environmentId === environmentId && stored.digest.length > 0
-            ? Option.some<CachedServerConfigEntry>({
-                config: stored.config,
-                digest: stored.digest,
-              })
-            : Option.none(),
-      }).pipe(Effect.orElseSucceed(() => Option.none<CachedServerConfigEntry>()));
-      if (Option.isSome(loaded)) {
-        memoryServerConfigDigests.set(environmentId, loaded.value);
-      }
-      return loaded;
-    }),
-    set: Effect.fn("MobileServerConfigDigestCache.set")(function* (
-      environmentId: EnvironmentId,
-      entry: CachedServerConfigEntry,
-    ) {
-      memoryServerConfigDigests.set(environmentId, entry);
-      yield* waitUntilScrollIdle;
-      const payload = yield* serverConfigEncoder
-        .encodeDigest({
-          schemaVersion: SERVER_CONFIG_DIGEST_CACHE_SCHEMA_VERSION,
-          environmentId,
-          digest: entry.digest,
-          config: entry.config,
-        })
-        .pipe(Effect.orElseSucceed(() => undefined));
-      if (payload === undefined) return;
-      yield* waitUntilScrollIdle;
-      const saved = yield* database
-        .saveCache(
-          environmentId,
-          "server-config",
-          "config-digest",
-          SERVER_CONFIG_DIGEST_CACHE_SCHEMA_VERSION,
-          payload,
-        )
-        .pipe(
-          Effect.as(true),
-          Effect.orElseSucceed(() => false),
-        );
-      if (!saved || memoryServerConfigDigests.get(environmentId)?.digest !== entry.digest) {
-        return;
-      }
-      // Publish knownConfigDigest only after SQLite durably stores the matching payload so a
-      // crash before save never leaves a boot cursor that misses SQLite on the next cold start.
-      const existingCursor = readBootSnapshotSync()?.syncCursors?.[environmentId];
-      updateBootSnapshot({
-        syncCursors: {
-          [environmentId]: {
-            ...existingCursor,
-            knownConfigDigest: entry.digest,
-          },
-        },
-      });
-      refreshLaunchHintForEnvironment(environmentId);
-    }),
-    delete: Effect.fn("MobileServerConfigDigestCache.delete")(function* (
-      environmentId: EnvironmentId,
-    ) {
-      memoryServerConfigDigests.delete(environmentId);
-      const existingCursor = readBootSnapshotSync()?.syncCursors?.[environmentId];
-      if (existingCursor?.knownConfigDigest !== undefined) {
-        const { knownConfigDigest: _removed, ...rest } = existingCursor;
-        updateBootSnapshot({
-          syncCursors: {
-            [environmentId]: rest,
-          },
-        });
-        refreshLaunchHintForEnvironment(environmentId);
-      }
-      yield* database
-        .removeCache(environmentId, "server-config", "config-digest")
-        .pipe(Effect.ignore);
-    }),
-  };
 
   let faviconHydrateScheduled = false;
 
   const cacheStore = Persistence.EnvironmentCacheStore.of({
-    readBootSyncCursorSync: readBootSyncCursorForEnvironment,
     loadShell: Effect.fn("MobileEnvironmentCache.loadShell")((environmentId) => {
       // ProjectFavicon reads cached icons via peekProjectFaviconDataUrlSync; defer full async
       // SQLite hydration until post-live idle so it never contends with initial sync.
@@ -537,8 +359,7 @@ const makeInternal = Effect.fn("MobileEnvironmentCacheStore.make")(function* () 
           .pipe(Effect.mapError(mapDatabaseError("save-shell")));
         const existingCursor = readBootSnapshotSync()?.syncCursors?.[environmentId];
         if (origin !== undefined) {
-          const nextIdentities =
-            origin.knownProjectIdentities ?? existingCursor?.knownProjectIdentities;
+          const nextIdentities = existingCursor?.knownProjectIdentities;
           updateBootSnapshot({
             syncCursors: {
               [environmentId]: {
@@ -710,7 +531,6 @@ const makeInternal = Effect.fn("MobileEnvironmentCacheStore.make")(function* () 
     ),
     clear: Effect.fn("MobileEnvironmentCache.clear")((environmentId) => {
       threadWriteOrder.clearEnvironment(environmentId);
-      memoryServerConfigDigests.delete(environmentId);
       clearBootSnapshotEnvironment(environmentId);
       forgetEnvironmentLaunchHint(environmentId);
       return Effect.promise(() => projectFaviconDatabaseCache.clearEnvironment(environmentId)).pipe(
@@ -720,19 +540,9 @@ const makeInternal = Effect.fn("MobileEnvironmentCacheStore.make")(function* () 
     }),
   });
 
-  return { cacheStore, serverConfigDigestCache };
-});
-
-export const make = Effect.fn("MobileEnvironmentCacheStore.make")(function* () {
-  const { cacheStore } = yield* makeInternal();
   return cacheStore;
 });
 
-export const layer = Layer.effectContext(
-  Effect.gen(function* () {
-    const { cacheStore, serverConfigDigestCache } = yield* makeInternal();
-    return Context.make(Persistence.EnvironmentCacheStore, cacheStore).pipe(
-      Context.add(ServerConfigDigestCache, serverConfigDigestCache),
-    );
-  }),
-);
+export const make = makeInternal;
+
+export const layer = Layer.effect(Persistence.EnvironmentCacheStore, makeInternal());

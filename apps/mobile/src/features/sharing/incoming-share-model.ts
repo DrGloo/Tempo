@@ -11,7 +11,7 @@ import {
 } from "@drgloo/contracts";
 import * as Schema from "effect/Schema";
 import type { ResolvedSharePayload, SharePayload } from "expo-sharing";
-import { msg, plural, part } from "gt-react-native";
+import { msg } from "gt-react-native";
 
 import { m } from "../../i18n/messages";
 
@@ -146,7 +146,9 @@ export function selectIncomingShareAttachments(input: {
     if (input.maxFileAttachmentBytes === null) {
       warnings.push(
         m(
-          msg`'${{ name: attachment.name }}' was skipped because this server does not support files.`,
+          msg("'{name}' was skipped because this server does not support files.", {
+            name: attachment.name,
+          }),
         ),
       );
       continue;
@@ -301,20 +303,15 @@ export async function buildIncomingShareDraft(input: {
         warnings.push(
           payload.shareType === "image"
             ? m(
-                msg`${plural(
+                msg(
+                  "{count, plural, other {Only the first {count} shared images were attached.}}",
                   { count: PROVIDER_SEND_TURN_MAX_ATTACHMENTS },
-                  {
-                    other: part`Only the first ${{ count: PROVIDER_SEND_TURN_MAX_ATTACHMENTS }} shared images were attached.`,
-                  },
-                )}`,
+                ),
               )
             : m(
-                msg`${plural(
-                  { count: PROVIDER_SEND_TURN_MAX_ATTACHMENTS },
-                  {
-                    other: part`Only the first ${{ count: PROVIDER_SEND_TURN_MAX_ATTACHMENTS }} shared files were attached.`,
-                  },
-                )}`,
+                msg("{count, plural, other {Only the first {count} shared files were attached.}}", {
+                  count: PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
+                }),
               ),
         );
         warnedAttachmentLimit = true;
@@ -349,14 +346,14 @@ export async function buildIncomingShareDraft(input: {
           sizeBytes = (await input.fileReader.readSize?.(persistedFileUri)) ?? null;
         }
         if (sizeBytes === null) {
-          warnings.push(m(msg`The size of '${{ name }}' could not be determined.`));
+          warnings.push(m(msg("The size of '{name}' could not be determined.", { name })));
           if (persistedFileUri) {
             await releaseOwnedFiles(input.fileReader, [persistedFileUri]);
           }
           continue;
         }
         if (sizeBytes <= 0) {
-          warnings.push(m(msg`'${{ name }}' is empty or could not be read.`));
+          warnings.push(m(msg("'{name}' is empty or could not be read.", { name })));
           if (persistedFileUri) {
             await releaseOwnedFiles(input.fileReader, [persistedFileUri]);
           }
@@ -377,7 +374,7 @@ export async function buildIncomingShareDraft(input: {
             sizeBytes = storedSize;
           }
           if (sizeBytes <= 0) {
-            warnings.push(m(msg`'${{ name }}' is empty or could not be read.`));
+            warnings.push(m(msg("'{name}' is empty or could not be read.", { name })));
             await releaseOwnedFiles(input.fileReader, [persistedFileUri]);
             continue;
           }
@@ -402,7 +399,7 @@ export async function buildIncomingShareDraft(input: {
         warnings.push(
           error instanceof Error
             ? (errorDisplayMessage(error, m) ?? error.message)
-            : m(msg`Could not read '${{ name }}'.`),
+            : m(msg("Could not read '{name}'.", { name })),
         );
         if (persistedFileUri !== undefined) {
           await releaseOwnedFiles(input.fileReader, [persistedFileUri]);
@@ -421,7 +418,7 @@ export async function buildIncomingShareDraft(input: {
       continue;
     }
     if (!isProviderSendTurnSupportedImageMimeType(mimeType)) {
-      warnings.push(m(msg`'${{ name }}' is not a supported image type.`));
+      warnings.push(m(msg("'{name}' is not a supported image type.", { name })));
       await releaseOwnedFiles(input.fileReader, [uri, payload.value]);
       continue;
     }
@@ -430,7 +427,7 @@ export async function buildIncomingShareDraft(input: {
       resolved?.contentSize !== undefined &&
       resolved.contentSize > PROVIDER_SEND_TURN_MAX_IMAGE_BYTES
     ) {
-      warnings.push(m(msg`'${{ name }}' exceeds the 10 MB attachment limit.`));
+      warnings.push(m(msg("'{name}' exceeds the 10 MB attachment limit.", { name })));
       await releaseOwnedFiles(input.fileReader, [uri, payload.value]);
       continue;
     }
@@ -448,18 +445,18 @@ export async function buildIncomingShareDraft(input: {
       const base64 = fitted?.base64 ?? sharedBase64;
       const decodedSize = estimateBase64ByteSize(base64);
       if (decodedSize <= 0) {
-        warnings.push(m(msg`'${{ name }}' is empty or could not be read.`));
+        warnings.push(m(msg("'{name}' is empty or could not be read.", { name })));
         continue;
       }
       if (decodedSize > PROVIDER_SEND_TURN_MAX_IMAGE_BYTES) {
-        warnings.push(m(msg`'${{ name }}' exceeds the 10 MB attachment limit.`));
+        warnings.push(m(msg("'{name}' exceeds the 10 MB attachment limit.", { name })));
         continue;
       }
       if (input.fileReader.persistFile) {
         persistedImageUri = await input.fileReader.persistFile(fitted?.uri ?? uri, name);
         const sizeBytes = (await input.fileReader.readSize?.(persistedImageUri)) ?? null;
         if (sizeBytes === null || sizeBytes <= 0) {
-          warnings.push(m(msg`'${{ name }}' is empty or could not be read.`));
+          warnings.push(m(msg("'{name}' is empty or could not be read.", { name })));
           continue;
         }
         if (sizeBytes > PROVIDER_SEND_TURN_MAX_IMAGE_BYTES) {
@@ -490,7 +487,7 @@ export async function buildIncomingShareDraft(input: {
         previewUri: dataUrl,
       });
     } catch {
-      warnings.push(m(msg`Could not read '${{ name }}'.`));
+      warnings.push(m(msg("Could not read '{name}'.", { name })));
     } finally {
       await releaseOwnedFiles(
         input.fileReader,

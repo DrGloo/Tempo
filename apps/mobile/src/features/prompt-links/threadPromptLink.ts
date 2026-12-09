@@ -58,7 +58,7 @@ export function takeThreadPromptLink(
   const environmentId = firstString(params.environmentId);
   const threadId = firstString(params.threadId);
   if (environmentId === null || threadId === null) return nextState;
-  const parsed = parseThreadLinkPrompt(search, m);
+  const parsed = parseThreadLinkPrompt(search, m as Parameters<typeof parseThreadLinkPrompt>[1]);
   if (!parsed.ok) {
     Dialog.alert(m(msg("Could not open link")), parsed.error);
     return nextState;

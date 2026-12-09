@@ -4,26 +4,26 @@ import { msg, T, useMessages } from "gt-react-native";
 import { View } from "react-native";
 
 import { AppText as Text } from "./ui/AppText";
-import { TEMPO_CODE_BRAND_MARK_SOURCE } from "./brandAssets";
+import { TEMPO_BRAND_MARK_SOURCE } from "./brandAssets";
 
 const appVariant = Constants.expoConfig?.extra?.appVariant;
 const DEFAULT_STAGE_LABEL =
   appVariant === "development"
-    ? msg({ context: "app release stage badge" })`Dev`
+    ? msg("Dev", { $context: "app release stage badge" })
     : appVariant === "preview"
-      ? msg({ context: "app release stage badge" })`Preview`
-      : null;
+      ? msg("Preview", { $context: "app release stage badge" })
+      : msg("Beta", { $context: "app release stage badge" });
 
 export function BrandMark(props: { readonly compact?: boolean; readonly stageLabel?: string }) {
   const m = useMessages();
   const compact = props.compact ?? false;
   const iconSize = compact ? 32 : 44;
-  const stageLabel = props.stageLabel ?? (DEFAULT_STAGE_LABEL ? m(DEFAULT_STAGE_LABEL) : null);
+  const stageLabel = props.stageLabel ?? m(DEFAULT_STAGE_LABEL);
 
   return (
     <View className="flex-row items-center gap-3">
       <Image
-        source={TEMPO_CODE_BRAND_MARK_SOURCE}
+        source={TEMPO_BRAND_MARK_SOURCE}
         accessibilityIgnoresInvertColors
         style={{
           width: iconSize,
@@ -34,13 +34,11 @@ export function BrandMark(props: { readonly compact?: boolean; readonly stageLab
       <View className="gap-1">
         <View className="flex-row items-center gap-2">
           <Text className="text-lg font-tempo-bold tracking-[-0.4px] text-foreground">Tempo</Text>
-          {stageLabel ? (
-            <View className="rounded-full bg-subtle px-2 py-1">
-              <Text className="text-3xs font-tempo-bold tracking-[1.1px] uppercase text-foreground-muted">
-                {stageLabel}
-              </Text>
-            </View>
-          ) : null}
+          <View className="rounded-full bg-subtle px-2 py-1">
+            <Text className="text-3xs font-tempo-bold tracking-[1.1px] uppercase text-foreground-muted">
+              {stageLabel}
+            </Text>
+          </View>
         </View>
         {!compact ? (
           <Text className="text-xs font-medium text-foreground-muted">
