@@ -346,7 +346,7 @@ export interface ProviderSessionManagerV2Shape {
 export class ProviderSessionManagerV2 extends Context.Service<
   ProviderSessionManagerV2,
   ProviderSessionManagerV2Shape
->()("tempo/orchestration-v2/ProviderSessionManager/ProviderSessionManagerV2") {}
+>()("@drgloo/tempo/orchestration-v2/ProviderSessionManager/ProviderSessionManagerV2") {}
 
 interface LiveSessionEntry {
   readonly attachedThreadIds: ReadonlySet<ThreadId>;
@@ -919,7 +919,7 @@ export const layerWithOptions = (
         const error = new ProviderAdapter.ProviderAdapterEventStreamError({
           driver: entry.runtime.driver,
           providerSessionId: entry.runtime.providerSessionId,
-          raisedByT3: true,
+          raisedByTempo: true,
           ...(detachedThreadId === undefined ? {} : { detachedThreadId }),
           cause: detail,
         });
@@ -3402,7 +3402,7 @@ export const layerWithOptions = (
                     new ProviderAdapter.ProviderAdapterEventStreamError({
                       driver: entry.runtime.driver,
                       providerSessionId: entry.runtime.providerSessionId,
-                      raisedByT3: true,
+                      raisedByTempo: true,
                       cause,
                     }),
                 ),
@@ -3510,7 +3510,7 @@ export const layerWithOptions = (
                               new ProviderAdapter.ProviderAdapterEventStreamError({
                                 driver: entry.runtime.driver,
                                 providerSessionId: entry.runtime.providerSessionId,
-                                raisedByT3: true,
+                                raisedByTempo: true,
                                 cause,
                               }),
                           ),
@@ -3551,7 +3551,7 @@ export const layerWithOptions = (
                       new ProviderAdapter.ProviderAdapterEventStreamError({
                         driver: entry.runtime.driver,
                         providerSessionId: entry.runtime.providerSessionId,
-                        raisedByT3: true,
+                        raisedByTempo: true,
                         cause: "Provider event stream ended unexpectedly.",
                       }),
                     );

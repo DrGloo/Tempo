@@ -36,6 +36,10 @@ import {
   TAILNET_PEER_ADDRESS,
 } from "./PeerLinks.testkit.ts";
 import * as PeerMcpClient from "./PeerMcpClient.ts";
+import * as DateTime from "effect/DateTime";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as NodeFS from "node:fs";
+import * as NodeHttps from "node:https";
 
 /** What B's probe saw: the calling client and the modes it may start work with. */
 const Probe = Schema.Struct({ caller: Schema.String, modes: Schema.String });

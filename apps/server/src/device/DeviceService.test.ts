@@ -40,9 +40,12 @@ import { NodeRuntimeUnavailableError } from "@drgloo/shared/nodeRuntime";
 
 import * as DeviceService from "./DeviceService.ts";
 import { agentDeviceSession, releaseAgentDeviceSession } from "./AgentDeviceTarget.ts";
+import { DeviceBootError } from "@drgloo/contracts";
 
 const decodeJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown));
 
+const decodeBootError = Schema.decodeUnknownSync(Schema.fromJsonString(DeviceBootError));
+const encodeBootError = Schema.encodeSync(Schema.fromJsonString(DeviceBootError));
 const pngChunk = (type: string, length: number) => {
   const chunk = new Uint8Array(12 + length);
   new DataView(chunk.buffer).setUint32(0, length);
