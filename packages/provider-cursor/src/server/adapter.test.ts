@@ -1124,7 +1124,7 @@ describe("CursorAdapterV2", () => {
       let nextSummaryCompleted: { readonly failed?: boolean } | undefined;
       let createdAgents = 0;
       const sentServers: Array<Record<string, unknown> | undefined> = [];
-      let teamBlocksT3 = false;
+      let teamBlocksTempo = false;
       let outage = false;
       const instanceId = ProviderInstanceId.make("cursor");
       const threadId = ThreadId.make("cursor-device-thread");
@@ -1176,7 +1176,7 @@ describe("CursorAdapterV2", () => {
                   // Like the SDK, team policy covers the agent's own servers as well as the turn's,
                   // and wraps its InlineMcpServersBlockedError in an UnknownAgentError.
                   const servers = [openInput.options.mcpServers, input.options?.mcpServers];
-                  if (teamBlocksT3 && servers.some((set) => set?.["tempo"])) {
+                  if (teamBlocksTempo && servers.some((set) => set?.["tempo"])) {
                     const blocked = Object.assign(new Error("Blocked by team policy"), {
                       name: "InlineMcpServersBlockedError",
                       servers: [{ name: "tempo", reason: "teamPolicy" }],
@@ -1458,7 +1458,7 @@ describe("CursorAdapterV2", () => {
 
       // A team MCP policy blocks Tempo's server. A retry that fails for another reason leaves the
       // block to be found, and told, on the next turn.
-      teamBlocksT3 = true;
+      teamBlocksTempo = true;
       outage = true;
       yield* Effect.flip(send(false, false));
       assert.deepEqual(

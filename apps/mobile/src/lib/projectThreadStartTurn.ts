@@ -97,10 +97,28 @@ export function buildProjectThreadStartTurnInput(spec: ProjectThreadStartTurnSpe
   };
 }
 
+const UNICODE_PREPEND_END = /[\u0600-\u0605\u06DD\u070F\u0890\u0891\u08E2\u{110BD}\u{110CD}]$/u;
+
 export function deriveThreadTitleFromPrompt(value: string, resolve: MessageResolver = m): string {
   const title = threadTitleTextFromPrompt(value, resolve) || resolve(msg("New thread"));
   if (title.length <= 72) return title;
-  const end = splitsSurrogatePair(title, 69) ? 68 : 69;
+  let end = splitsSurrogatePair(title, 69) ? 68 : 69;
+  while (end > 0) {
+    if (splitsSurrogatePair(title, end)) {
+      end -= 1;
+      continue;
+    }
+    if (/^[\p{Grapheme_Extend}\u200d]/u.test(title.slice(end))) {
+      end -= 1;
+      continue;
+    }
+    const prepend = UNICODE_PREPEND_END.exec(title.slice(0, end));
+    if (prepend !== null) {
+      end -= prepend[0].length;
+      continue;
+    }
+    break;
+  }
   return `${title.slice(0, end).trimEnd()}...`;
 }
 

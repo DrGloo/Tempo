@@ -6,7 +6,8 @@ import { resolveNewThreadDefaults } from "@drgloo/shared/projectSettings";
 import { useNowMinuteMs } from "../../lib/clock";
 import { m, type MessageResolver } from "../../i18n/messages";
 import * as Dialog from "../../components/ui/Dialog";
-import React, { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { subscribeAppActive } from "../../lib/appState";
 
 import type {
   EnvironmentId,
@@ -387,6 +388,15 @@ export function NewTaskFlowProvider(props: NewTaskFlowProviderProps) {
   );
 }
 
+function useRefreshEmptyWorktreeRepositories(enabled: boolean, refresh: () => void) {
+  // oxlint-disable-next-line tempo/no-unreasoned-state-sync -- re-reads tracked folders on open and app resume when a worktree has no repository choices yet
+  useEffect(() => {
+    if (!enabled) return;
+    refresh();
+    return subscribeAppActive(refresh);
+  }, [enabled, refresh]);
+}
+
 function NewTaskFlowProviderInner(props: {
   readonly store: NewTaskFlowStore;
   readonly active?: boolean;
@@ -547,8 +557,11 @@ function NewTaskFlowProviderInner(props: {
   });
   const knownIsGitRepo = projectGitStatus.data?.isRepo ?? projectBranches.data?.isRepo ?? null;
   const isGitRepo = knownIsGitRepo ?? true;
-  const { choices: worktreeRepositoryChoices, tracksGitRepositories } =
-    useWorktreeRepositoryChoices(props.active === false ? null : selectedProject);
+  const {
+    choices: worktreeRepositoryChoices,
+    tracksGitRepositories,
+    refresh: refreshWorktreeRepositoryChoices,
+  } = useWorktreeRepositoryChoices(props.active === false ? null : selectedProject);
   const projectSettings = projectDefaults.projectSettings;
   const canChooseWorkspace = !isScratchDraft;
   const defaultWorkspaceMode: WorkspaceMode = projectDefaults.defaultWorkspaceMode;
@@ -717,9 +730,12 @@ function NewTaskFlowProviderInner(props: {
     if (!option) {
       return;
     }
-    const selection = withRememberedModelOptions(
-      options ? { ...option.selection, options } : option.selection,
-    );
+    const selection = options
+      ? { ...option.selection, options }
+      : withRememberedModelOptions(option.selection);
+    if (options) {
+      rememberModelOptions(option.selection.instanceId, option.selection.model, options);
+    }
     updateComposerDraftSettings(selectedProjectDraftKey, {
       modelSelection: selection,
       modelRouting: null,
@@ -754,6 +770,14 @@ function NewTaskFlowProviderInner(props: {
   };
 
   const providerGroups = groupByProvider(modelOptions);
+  useRefreshEmptyWorktreeRepositories(
+    props.active !== false &&
+      selectedProject !== null &&
+      workspaceMode === "worktree" &&
+      worktreeRepositoryChoices !== null &&
+      worktreeRepositoryChoices.length === 0,
+    refreshWorktreeRepositoryChoices,
+  );
   const setPrompt = (value: string) => {
     if (!selectedProjectDraftKey) {
       return;

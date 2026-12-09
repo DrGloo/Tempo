@@ -14,9 +14,9 @@ const ModelSelectionWire = Schema.Struct({
 
 // Typed by their encoded shapes: Vertex AI rejects MCP tools whose parameters lack a JSON Schema type.
 const ModelSelectionSource = Schema.Struct({
-  provider: Schema.optional(Schema.Unknown),
-  instanceId: Schema.optional(Schema.Unknown),
-  model: Schema.Unknown,
+  provider: Schema.optional(Schema.NullOr(Schema.String)),
+  instanceId: Schema.optional(Schema.NullOr(Schema.String)),
+  model: Schema.String,
   // Keep decoding array or object forms; advertised MCP JSON Schema uses the object map.
   options: Schema.optional(Schema.NullOr(ProviderOptionSelections)),
 });

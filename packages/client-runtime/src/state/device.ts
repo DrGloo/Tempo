@@ -109,13 +109,22 @@ export function deviceToolVersionLabels(
   ).map(([name, tool]) => {
     const installed = tool.installedVersions.length
       ? tool.installedVersions.join(", ")
-      : resolve(msg({ context: "no installed versions" })`none`);
+      : resolve(msg("none", { $context: "no installed versions" }));
     return tool.runningVersion
       ? resolve(
-          msg`${{ name }}: installed ${{ installed }}; required ${{ required: tool.requiredVersion }}; running ${{ running: tool.runningVersion }}.`,
+          msg("{name}: installed {installed}; required {required}; running {running}.", {
+            name,
+            installed,
+            required: tool.requiredVersion,
+            running: tool.runningVersion,
+          }),
         )
       : resolve(
-          msg`${{ name }}: installed ${{ installed }}; required ${{ required: tool.requiredVersion }}.`,
+          msg("{name}: installed {installed}; required {required}.", {
+            name,
+            installed,
+            required: tool.requiredVersion,
+          }),
         );
   });
 }

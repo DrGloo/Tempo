@@ -4,7 +4,7 @@ import * as DateTime from "effect/DateTime";
 import { DEFAULT_SNOOZE_PRESETS, type SnoozePresetSetting } from "@drgloo/contracts/settings";
 
 import type { EnvironmentThreadShell, PendingSubagentRequest } from "./models.ts";
-import { mFallback, msg, plural, part } from "gt-i18n";
+import { mFallback, msg } from "gt-i18n";
 
 interface SettlementRunLike {
   readonly turnId?: unknown;
@@ -246,34 +246,20 @@ function addSnoozeDays(base: Date, days: number): Date {
 function snoozeDurationLabel(minutes: number, resolve: MessageResolver): string {
   if (minutes % (24 * 60) === 0) {
     return resolve(
-      msg`${plural(
-        { count: minutes / (24 * 60) },
-        {
-          one: part`In ${{ count: minutes / (24 * 60) }} day`,
-          other: part`In ${{ count: minutes / (24 * 60) }} days`,
-        },
-      )}`,
+      msg("{count, plural, one {In {count} day} other {In {count} days}}", {
+        count: minutes / (24 * 60),
+      }),
     );
   }
   if (minutes % 60 === 0) {
     return resolve(
-      msg`${plural(
-        { count: minutes / 60 },
-        {
-          one: part`In ${{ count: minutes / 60 }} hour`,
-          other: part`In ${{ count: minutes / 60 }} hours`,
-        },
-      )}`,
+      msg("{count, plural, one {In {count} hour} other {In {count} hours}}", {
+        count: minutes / 60,
+      }),
     );
   }
   return resolve(
-    msg`${plural(
-      { count: minutes },
-      {
-        one: part`In ${{ count: minutes }} minute`,
-        other: part`In ${{ count: minutes }} minutes`,
-      },
-    )}`,
+    msg("{count, plural, one {In {count} minute} other {In {count} minutes}}", { count: minutes }),
   );
 }
 
@@ -391,7 +377,7 @@ export function resolveSnoozePresets(
       })
       .concat({
         id: "indefinite",
-        label: resolve(msg({ context: "snooze until woken by hand" })`Indefinitely`),
+        label: resolve(msg("Indefinitely", { $context: "snooze until woken by hand" })),
         whenLabel: "",
         snoozedUntil: INDEFINITE_SNOOZE_UNTIL,
       })
@@ -432,16 +418,16 @@ export function snoozeWakeLabel(
   if (isIndefiniteSnooze(snoozedUntil)) return "∞";
   const wakeMs = Date.parse(snoozedUntil);
   const nowMs = Date.parse(options.now);
-  const now = () => resolve(msg({ context: "a snoozed thread wakes now" })`now`);
+  const now = () => resolve(msg("now", { $context: "a snoozed thread wakes now" }));
   if (Number.isNaN(wakeMs) || Number.isNaN(nowMs)) return now();
   if (wakeMs <= nowMs) return now();
   // Count clock minutes: callers pass a minute-floored or live `now`, and durations keep seconds.
   const minutes = Math.max(1, Math.floor(wakeMs / 60_000) - Math.floor(nowMs / 60_000));
-  if (minutes < 60) return resolve(msg`${{ minutes: String(minutes) }}m`);
+  if (minutes < 60) return resolve(msg("{minutes}m", { minutes: String(minutes) }));
   if (minutes < 24 * 60) {
-    return resolve(msg`${{ hours: String(Math.ceil(minutes / 60)) }}h`);
+    return resolve(msg("{hours}h", { hours: String(Math.ceil(minutes / 60)) }));
   }
-  return resolve(msg`${{ days: String(Math.ceil(minutes / (24 * 60))) }}d`);
+  return resolve(msg("{days}d", { days: String(Math.ceil(minutes / (24 * 60))) }));
 }
 
 export type CustomSnoozeInput =

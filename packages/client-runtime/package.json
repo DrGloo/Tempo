@@ -195,14 +195,6 @@
       "types": "./src/errors/index.ts",
       "default": "./src/errors/index.ts"
     },
-    "./i18n/initializeClientRuntimeI18n": {
-      "types": "./src/i18n/initializeClientRuntimeI18n.ts",
-      "default": "./src/i18n/initializeClientRuntimeI18n.ts"
-    },
-    "./i18n/resolveMessage": {
-      "types": "./src/i18n/resolveMessage.ts",
-      "default": "./src/i18n/resolveMessage.ts"
-    },
     "./rpc": {
       "types": "./src/rpc/index.ts",
       "default": "./src/rpc/index.ts"
@@ -731,7 +723,7 @@
     "@pierre/diffs": "catalog:",
     "@zip.js/zip.js": "2.25.0",
     "effect": "catalog:",
-    "gt-i18n": "2.0.0-samsara.15",
+    "gt-i18n": "1.0.40",
     "jszip": "3.10.1",
     "three": "0.180.0",
     "unbash": "^5.0.0"

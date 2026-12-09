@@ -149,19 +149,29 @@ export const linkBackBlockLabel = (
   switch (blocked) {
     case "target_links_off":
       return resolve(
-        msg`${{ target: names.target }} cannot link back: Linked environments is off there.`,
+        msg("{target} cannot link back: Linked environments is off there.", {
+          target: names.target,
+        }),
       );
     case "target_no_access":
       return resolve(
-        msg`${{ target: names.target }} cannot link back: your session there cannot create links.`,
+        msg("{target} cannot link back: your session there cannot create links.", {
+          target: names.target,
+        }),
       );
     case "source_no_access":
       return resolve(
-        msg`${{ target: names.target }} cannot link back: your session on ${{ source: names.source }} cannot create pairing codes.`,
+        msg("{target} cannot link back: your session on {source} cannot create pairing codes.", {
+          target: names.target,
+          source: names.source,
+        }),
       );
     case "source_no_address":
       return resolve(
-        msg`${{ target: names.target }} cannot link back: this app has no address for ${{ source: names.source }} it can reach.`,
+        msg("{target} cannot link back: this app has no address for {source} it can reach.", {
+          target: names.target,
+          source: names.source,
+        }),
       );
   }
 };

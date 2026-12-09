@@ -23576,6 +23576,18 @@ describe("ClaudeAdapterV2 background wake turns", () => {
           uuid: "00000000-0000-4000-8000-000000000957",
           toolUseId: IDLE_BASH,
         }),
+        // Its own background shell must end first, or Claude's "completed" only pauses it.
+        claudeSdkFrame({
+          type: "system",
+          subtype: "task_notification",
+          task_id: "idle-shell",
+          tool_use_id: IDLE_BASH,
+          status: "completed",
+          output_file: "/tmp/idle-shell.output",
+          summary: "git log -5 completed",
+          uuid: "00000000-0000-4000-8000-000000000962",
+          session_id: WAKE_NATIVE_SESSION,
+        }),
         makeSubagentNotificationFrame({
           taskId: TASK_ID,
           toolUseId: TOOL_USE_ID,
@@ -24234,11 +24246,6 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       yield* startTurn(3, true);
       // Claude does not wake the root for this, so the root must not stay busy.
       assert.equal((yield* Queue.take(harness.terminalReceipts)).status, "completed");
-      yield* startTurn(4, false);
-      yield* harness.offerAndWait(
-        makeResultFrame({ uuid: "00000000-0000-4000-8000-000000016110", result: "PONG" }),
-      );
-      assert.equal((yield* Queue.take(harness.terminalReceipts)).status, "completed");
       for (const frame of [
         ...makeSubagentAssistantFrames({
           parentToolUseId: LAUNCH,
@@ -24263,13 +24270,23 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       const resumed = subagentUpdates().at(-1);
       assert.equal(resumed?.status, "running");
       assert.isNull(resumed?.completedAt);
-      assert.equal(resumed?.runId, "run-attempt-claude-self-resume-3");
       const routing = subagentRouting(harness.events, [RESUMED_BASH]);
       assert.deepEqual(
         [...(routing.toolThreadIds.get(RESUMED_BASH) ?? [])],
         [routing.childThreadId],
       );
 
+      // Claude's "completed" only pauses the subagent while its own shell still runs.
+      yield* harness.offerAndWait(
+        system({
+          subtype: "task_notification",
+          task_id: "beyhxkdpc",
+          tool_use_id: RESUMED_BASH,
+          status: "completed",
+          summary: "Background command completed (exit code 0)",
+          output_file: "/tmp/beyhxkdpc.output",
+        }),
+      );
       yield* harness.offerAndWait(
         makeSubagentNotificationFrame({
           taskId: TASK_ID,

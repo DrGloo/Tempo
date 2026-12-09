@@ -206,6 +206,15 @@ async function composerImageAttachmentDataUrl(
   }
 }
 
+const UPLOAD_STALL_ORIGIN_CHECK_MS = 10_000;
+
+function checkUploadHttpOrigin(environmentId: EnvironmentId): void {
+  void runAtomCommand(appAtomRegistry, attachmentEnvironment.checkHttpOrigin, environmentId, {
+    reportFailure: false,
+    reportDefect: false,
+  });
+}
+
 async function uploadFileBytes(
   environmentId: EnvironmentId,
   attachment: DraftComposerAttachment,
@@ -227,6 +236,20 @@ async function uploadFileBytes(
     fileUri === undefined
       ? new File(Paths.cache, `tempo-upload-${uuidv4()}`)
       : new File(resolveOwnedComposerAttachmentFileUri(fileUri, Paths.document.uri) ?? fileUri);
+  let stallTimer: ReturnType<typeof setTimeout> | null = null;
+  const clearStallTimer = () => {
+    if (stallTimer !== null) {
+      clearTimeout(stallTimer);
+      stallTimer = null;
+    }
+  };
+  const armStallTimer = () => {
+    clearStallTimer();
+    stallTimer = setTimeout(() => {
+      stallTimer = null;
+      if (!signal.aborted) checkUploadHttpOrigin(environmentId);
+    }, UPLOAD_STALL_ORIGIN_CHECK_MS);
+  };
   try {
     if (fileUri === undefined && inlineDataUrl !== undefined) {
       file.create();
@@ -234,21 +257,26 @@ async function uploadFileBytes(
         encoding: "base64",
       });
     }
-    const result = await file.upload(url, {
-      httpMethod: "POST",
-      uploadType: UploadType.BINARY_CONTENT,
-      headers: { "Content-Type": composerAttachmentWireMimeType(attachment) },
-      signal,
-      ...(onProgress
-        ? {
-            // Native events carry Int64 counts, which expo-modules-jsi delivers as BigInt despite the `number` type.
-            onProgress: ({ bytesSent, totalBytes }) => {
-              const total = Number(totalBytes);
-              if (total > 0) onProgress(Number(bytesSent) / total);
-            },
-          }
-        : {}),
-    });
+    armStallTimer();
+    let result: { readonly status: number };
+    try {
+      result = await file.upload(url, {
+        httpMethod: "POST",
+        uploadType: UploadType.BINARY_CONTENT,
+        headers: { "Content-Type": composerAttachmentWireMimeType(attachment) },
+        signal,
+        // Native events carry Int64 counts, which expo-modules-jsi delivers as BigInt despite the `number` type.
+        onProgress: ({ bytesSent, totalBytes }) => {
+          armStallTimer();
+          if (!onProgress) return;
+          const total = Number(totalBytes);
+          if (total > 0) onProgress(Number(bytesSent) / total);
+        },
+      });
+    } catch (error) {
+      if (!signal.aborted) checkUploadHttpOrigin(environmentId);
+      throw error;
+    }
     if (result.status < 200 || result.status >= 300) {
       throw new Error(
         m(
@@ -260,6 +288,7 @@ async function uploadFileBytes(
       );
     }
   } finally {
+    clearStallTimer();
     if (fileUri === undefined && file.exists) file.delete();
   }
 }

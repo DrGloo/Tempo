@@ -100,7 +100,7 @@ export function addProjectRemoteSourcePathHint(
   resolve: MessageResolver = mFallback,
 ): string {
   return source === "url"
-    ? resolve(msg({ context: "placeholder for a git URL field" })`URL`)
+    ? resolve(msg("URL", { $context: "placeholder for a git URL field" }))
     : sourceControlClients.get(source).repositoryPathHint;
 }
 
@@ -219,7 +219,10 @@ export function buildAddProjectRemoteSourceReadiness(
         hint:
           Option.getOrNull(provider.auth.detail) ??
           resolve(
-            msg`${{ provider: provider.label }} is not authenticated. Open Source Control settings for setup guidance.`,
+            msg(
+              "{provider} is not authenticated. Open Source Control settings for setup guidance.",
+              { provider: provider.label },
+            ),
           ),
       };
     }

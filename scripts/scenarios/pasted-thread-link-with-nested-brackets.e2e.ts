@@ -15,7 +15,7 @@ test(
     });
     const target = await tempo.thread({ project, title: "Release notes", messages: ["Notes"] });
     const environment = await runPromise(environmentId(app.baseUrl ?? ""));
-    const href = `https://app.tempo.codes/threads/${environment}/${encodeURIComponent(source.threadId)}`;
+    const href = `https://app.tempo.example/threads/${environment}/${encodeURIComponent(source.threadId)}`;
     await tempo.open(target);
     await screen.getByRole("textbox").tap();
 

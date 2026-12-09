@@ -12,10 +12,6 @@ const LEGACY_PERSISTED_STATE_KEYS = [
   "tempo:renderer-state:v5",
   "tempo:renderer-state:v4",
   "tempo:renderer-state:v3",
-  "codething:renderer-state:v4",
-  "codething:renderer-state:v3",
-  "codething:renderer-state:v2",
-  "codething:renderer-state:v1",
 ] as const;
 
 export interface PersistedUiState {

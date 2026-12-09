@@ -1464,7 +1464,7 @@ it.effect("offers each label once across repositories, despite one that cannot b
         }),
         project({
           id: "p2",
-          title: "uploadthing",
+          title: "uploader",
           workspaceRoot: "/b",
           repository: "drgloo/ut",
         }),
@@ -1526,7 +1526,7 @@ it.effect("puts the author a query names exactly ahead of those it only begins",
               items: [
                 { login: "theo-browne", name: null, avatarUrl: null },
                 { login: "octocat", name: "Theo", avatarUrl: null },
-                { login: "julius", name: "Julius", avatarUrl: null },
+                { login: "alex", name: "Alex", avatarUrl: null },
                 { login: "tempo-dev", name: "theo", avatarUrl: null },
               ],
               truncated: true,
@@ -3537,7 +3537,12 @@ it.effect("reads a non-Git project's pull requests through the repositories it t
     const projectId = "p1" as ProjectId;
 
     assert.isTrue(yield* service.servesProject(projectId));
-    assert.strictEqual((yield* service.addressedProject(projectId))?.workspaceRoot, "/root/api");
+    const addressed = yield* service.addressedProject(projectId);
+    assert.strictEqual(addressed?.workspaceRoot, "/root");
+    assert.deepStrictEqual(
+      addressed?.trackedRepositories?.map((identity) => identity.displayName),
+      ["acme/api", "team/tools"],
+    );
     const tools = yield* service.addressedProject(projectId, { repository: "team/tools" });
     assert.strictEqual(tools?.workspaceRoot, "/root/tools");
     assert.strictEqual(tools?.repositoryIdentity?.provider, "gitlab");

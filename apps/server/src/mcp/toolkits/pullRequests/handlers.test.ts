@@ -1124,11 +1124,11 @@ describe("source control tools", () => {
         },
       });
       const read = yield* harness.call("pull_request_read", {
-        repository: "TempoTools/Tempo",
+        repository: "DrGloo/Tempo",
         number: 42,
       });
       expect(read).toMatchObject({ repository: "drgloo/tempo", number: 42 });
-      const logs = yield* harness.call("ci_logs", { repository: "TempoTools/Tempo", number: 42 });
+      const logs = yield* harness.call("ci_logs", { repository: "DrGloo/Tempo", number: 42 });
       expect(logs).toMatchObject({ number: 42, checks: [] });
       expect(asked).toMatchObject([
         { projectId: PROJECT_ID, repository: "drgloo/tempo", number: 42 },

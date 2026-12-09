@@ -1,6 +1,5 @@
-import { msg } from "gt-i18n";
+import { mFallback, msg } from "gt-i18n";
 import type { MessageResolver } from "./messageResolver.ts";
-import { bridgeResolver } from "./resolveMarked.ts";
 
 import {
   type LinkedPrompt,
@@ -16,7 +15,9 @@ function promptLinkErrorMessage(error: PromptLinkError, resolve: MessageResolver
   switch (error) {
     case "prompt-too-long":
       return resolve(
-        msg`This prompt is longer than ${{ maxLength: PROMPT_LINK_MAX_PROMPT_LENGTH.toLocaleString("en-US") }} characters, so Tempo did not open it.`,
+        msg("This prompt is longer than {maxLength} characters, so Tempo did not open it.", {
+          maxLength: PROMPT_LINK_MAX_PROMPT_LENGTH.toLocaleString("en-US"),
+        }),
       );
     case "prompt-only-hidden":
       return resolve(
@@ -36,17 +37,15 @@ function promptLinkErrorMessage(error: PromptLinkError, resolve: MessageResolver
 /** @public */
 export function parseNewThreadLink(
   search: string,
-  resolve: MessageResolver = bridgeResolver(),
+  resolve: MessageResolver = mFallback,
 ): PromptLinkResult<NewThreadLink> {
-  resolve = bridgeResolver(resolve);
   return parseNewThreadLinkWith(search, (error) => promptLinkErrorMessage(error, resolve));
 }
 
 /** @public */
 export function parseThreadLinkPrompt(
   search: string,
-  resolve: MessageResolver = bridgeResolver(),
+  resolve: MessageResolver = mFallback,
 ): PromptLinkResult<LinkedPrompt | null> {
-  resolve = bridgeResolver(resolve);
   return parseThreadLinkPromptWith(search, (error) => promptLinkErrorMessage(error, resolve));
 }

@@ -19,7 +19,7 @@ import {
   worktreeSetupStageLabel as contractsWorktreeSetupStageLabel,
 } from "@drgloo/contracts";
 import type { IdleCompactionMode } from "@drgloo/contracts/settings";
-import { mFallback, msg, type Msg } from "gt-i18n";
+import { mFallback, msg } from "gt-i18n";
 
 // Contracts decides each stage's English label; this table only makes that text translatable.
 const WORKTREE_SETUP_STAGE_LABELS: Readonly<Record<string, string>> = {
@@ -50,8 +50,8 @@ export function runStopReasonLabel(reason: string, resolve: MessageResolver = mF
   return label === undefined ? reason : resolve(label);
 }
 
-const PROJECT_CLONE_STAGE_LABELS: Record<ProjectCloneStage, string | Msg> = {
-  connecting: msg({ context: "git clone stage" })`Connecting`,
+const PROJECT_CLONE_STAGE_LABELS: Record<ProjectCloneStage, string | string> = {
+  connecting: msg("Connecting", { $context: "git clone stage" }),
   counting: msg("Counting objects"),
   receiving: msg("Receiving objects"),
   resolving: msg("Resolving deltas"),
@@ -74,7 +74,7 @@ export function projectCloneProgressSummary(
   const parts = [projectCloneStageLabel(snapshot.stage, resolve)];
   if (snapshot.percent !== null) parts.push(`${snapshot.percent}%`);
   // The detail carries git's last transfer speed, which a stall makes a lie.
-  if (snapshot.stalled) parts.push(resolve(msg({ context: "git clone progress" })`Stalled`));
+  if (snapshot.stalled) parts.push(resolve(msg("Stalled", { $context: "git clone progress" })));
   else if (snapshot.detail) parts.push(snapshot.detail);
   return parts.join(" · ");
 }
@@ -84,7 +84,7 @@ export function managedUpdatesMessage(
   organization: string,
   resolve: MessageResolver = mFallback,
 ): string {
-  return resolve(msg`${{ organization }} manages Tempo updates.`);
+  return resolve(msg("{organization} manages Tempo updates.", { organization }));
 }
 
 /** @public */
@@ -93,7 +93,9 @@ export function managedNightlyDeniedMessage(
   resolve: MessageResolver = mFallback,
 ): string {
   return resolve(
-    msg`${{ organization }} manages Tempo updates. Only stable releases can be installed.`,
+    msg("{organization} manages Tempo updates. Only stable releases can be installed.", {
+      organization,
+    }),
   );
 }
 
@@ -115,13 +117,13 @@ export function managedRuntimeModeCeilingMessage(
 ): string {
   switch (ceiling) {
     case "approval-required":
-      return resolve(msg`${{ organization }} limits threads to Supervised.`);
+      return resolve(msg("{organization} limits threads to Supervised.", { organization }));
     case "auto-accept-edits":
-      return resolve(msg`${{ organization }} limits threads to Auto-accept edits.`);
+      return resolve(msg("{organization} limits threads to Auto-accept edits.", { organization }));
     case "auto":
-      return resolve(msg`${{ organization }} limits threads to Auto.`);
+      return resolve(msg("{organization} limits threads to Auto.", { organization }));
     case "full-access":
-      return resolve(msg`${{ organization }} limits threads to Full access.`);
+      return resolve(msg("{organization} limits threads to Full access.", { organization }));
   }
 }
 
@@ -174,21 +176,34 @@ function managedCapabilityDeniedMessage(
   switch (capability) {
     case "remoteClients":
       return resolve(
-        msg`${{ organization }}'s policy does not allow connecting from other devices.`,
+        msg("{organization}'s policy does not allow connecting from other devices.", {
+          organization,
+        }),
       );
     case "connect":
-      return resolve(msg`${{ organization }}'s policy does not allow Tempo Connect.`);
+      return resolve(
+        msg("{organization}'s policy does not allow Tempo Connect.", { organization }),
+      );
     case "webhookTasks":
-      return resolve(msg`${{ organization }}'s policy does not allow webhook tasks.`);
+      return resolve(
+        msg("{organization}'s policy does not allow webhook tasks.", { organization }),
+      );
     case "browserCookieImport":
-      return resolve(msg`${{ organization }}'s policy does not allow importing browser cookies.`);
+      return resolve(
+        msg("{organization}'s policy does not allow importing browser cookies.", { organization }),
+      );
     case "previewTunnel":
       return resolve(
-        msg`${{ organization }}'s policy does not allow opening this machine's local servers on other devices.`,
+        msg(
+          "{organization}'s policy does not allow opening this machine's local servers on other devices.",
+          { organization },
+        ),
       );
     case "worktreeLayoutCommands":
       return resolve(
-        msg`${{ organization }}'s policy does not allow project worktree layout commands.`,
+        msg("{organization}'s policy does not allow project worktree layout commands.", {
+          organization,
+        }),
       );
   }
 }
@@ -205,11 +220,11 @@ export function managedCapabilityDenial(
     : undefined;
 }
 
-const IDLE_COMPACTION_MODE_LABELS: Record<IdleCompactionMode | "default", string | Msg> = {
+const IDLE_COMPACTION_MODE_LABELS: Record<IdleCompactionMode | "default", string | string> = {
   default: msg("Use default"),
   onReturn: msg("When you return"),
   beforeCacheExpires: msg("Before the cache expires (beta)"),
-  off: msg({ context: "idle compaction mode" })`Never`,
+  off: msg("Never", { $context: "idle compaction mode" }),
 };
 
 /** @public Labels for `IDLE_COMPACTION_MODES` values, plus the per-instance "default". */
@@ -256,16 +271,57 @@ export function browserImportFailureMessage(
 
 // The server's source-control discovery hints, in the same English; commands and URLs stay as is.
 const INSTALL_HINTS = [
-  msg`Install Git from ${{ url: "https://git-scm.com/downloads" }} or with your package manager.`,
-  msg`Install Jujutsu with ${{ command: "`brew install jj`" }} or from ${{ url: "https://github.com/jj-vcs/jj" }}.`,
-  msg`Install the GitHub command-line tool (${{ cli: "`gh`" }}) via ${{ url: "https://cli.github.com/" }} or your package manager (for example ${{ command: "`brew install gh`" }}).`,
-  msg`Install the GitLab command-line tool (${{ cli: "`glab`" }}) from ${{ url: "https://gitlab.com/gitlab-org/cli" }} or your package manager (for example ${{ command: "`brew install glab`" }}).`,
-  msg`Install the Azure command-line tools (${{ cli: "`az`" }}), then enable Azure DevOps support with ${{ command: "`az extension add --name azure-devops`" }}.`,
+  msg("Install Git from {url} or with your package manager.", {
+    url: "https://git-scm.com/downloads",
+  }),
+  msg("Install Jujutsu with {command} or from {url}.", {
+    command: "`brew install jj`",
+    url: "https://github.com/jj-vcs/jj",
+  }),
+  msg(
+    "Install the GitHub command-line tool ({cli}) via {url} or your package manager (for example {command}).",
+    { cli: "`gh`", url: "https://cli.github.com/", command: "`brew install gh`" },
+  ),
+  msg(
+    "Install the GitLab command-line tool ({cli}) from {url} or your package manager (for example {command}).",
+    { cli: "`glab`", url: "https://gitlab.com/gitlab-org/cli", command: "`brew install glab`" },
+  ),
+  msg(
+    "Install the Azure command-line tools ({cli}), then enable Azure DevOps support with {command}.",
+    { cli: "`az`", command: "`az extension add --name azure-devops`" },
+  ),
   msg("Add a Bitbucket token in Settings → Source control & issues."),
-  msg`Install the Origin CLI with ${{ install: "`curl -fsSL https://downloads.cursor.com/origin/install.sh | sh`" }}, then run ${{ login: "`origin auth login`" }}.`,
-  msg`Install ${{ fj: "`fj`" }} 0.6 or later from ${{ fjUrl: "https://codeberg.org/forgejo-contrib/forgejo-cli" }} and run ${{ fjLogin: "`fj --host <server-url> auth add-token`" }}, or install ${{ gt: "`gt`" }} 2.0 or later from ${{ gtUrl: "https://gitea.com/gitea/cli" }} and run ${{ gtLogin: "`gt auth login --host <server-url>`" }} for each Forgejo or Gitea server.`,
-  msg`Install the GitCafe CLI with ${{ install: "`bun install -g @gitcafe/cli`" }}, then run ${{ login: "`cafe auth login --host https://git.cafe/api`" }}, save a token in Settings, or set ${{ variable: "CAFE_TOKEN" }} on the server.`,
-  msg`Install the TanStack Source CLI with ${{ install: "`curl -fsSL https://source.tanstack.com/install | sh`" }}, then run ${{ login: "`src auth login --web --hostname source.tanstack.com`" }}, save a token in Settings, or set ${{ variable: "SRC_TOKEN" }} on the server.`,
+  msg("Install the Origin CLI with {install}, then run {login}.", {
+    install: "`curl -fsSL https://downloads.cursor.com/origin/install.sh | sh`",
+    login: "`origin auth login`",
+  }),
+  msg(
+    "Install {fj} 0.6 or later from {fjUrl} and run {fjLogin}, or install {gt} 2.0 or later from {gtUrl} and run {gtLogin} for each Forgejo or Gitea server.",
+    {
+      fj: "`fj`",
+      fjUrl: "https://codeberg.org/forgejo-contrib/forgejo-cli",
+      fjLogin: "`fj --host <server-url> auth add-token`",
+      gt: "`gt`",
+      gtUrl: "https://gitea.com/gitea/cli",
+      gtLogin: "`gt auth login --host <server-url>`",
+    },
+  ),
+  msg(
+    "Install the GitCafe CLI with {install}, then run {login}, save a token in Settings, or set {variable} on the server.",
+    {
+      install: "`bun install -g @gitcafe/cli`",
+      login: "`cafe auth login --host https://git.cafe/api`",
+      variable: "CAFE_TOKEN",
+    },
+  ),
+  msg(
+    "Install the TanStack Source CLI with {install}, then run {login}, save a token in Settings, or set {variable} on the server.",
+    {
+      install: "`curl -fsSL https://source.tanstack.com/install | sh`",
+      login: "`src auth login --web --hostname source.tanstack.com`",
+      variable: "SRC_TOKEN",
+    },
+  ),
 ];
 
 /** @public A source-control `installHint`, translated when it is one of the server's fixed hints. */

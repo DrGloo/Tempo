@@ -166,7 +166,10 @@ describe("makeMcpAppHost", () => {
       },
     });
     host.receive({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "render" } });
-    await flush();
+    await vi.waitFor(() => {
+      expect(sent.some((m) => m.method === "ui/notifications/tool-result")).toBe(true);
+      expect(sent.some((m) => m.id === 2)).toBe(true);
+    });
 
     const notified = sent.find((m) => m.method === "ui/notifications/tool-result")?.params as {
       content: ReadonlyArray<unknown>;
@@ -311,8 +314,9 @@ describe("makeMcpAppHost", () => {
     } finally {
       vi.useRealTimers();
     }
+    // Data-less image markers are stripped by normalizeMcpAppToolResult so the MCP Apps SDK accepts it.
     expect(sent.find((m) => m.method === "ui/notifications/tool-result")?.params).toEqual({
-      content: [{ type: "image", mimeType: "image/png" }],
+      content: [],
     });
   });
 

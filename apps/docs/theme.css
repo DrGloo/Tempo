@@ -1,4 +1,4 @@
-/* Matches the tempo.codes palette in apps/marketing/src/layouts/Layout.astro. */
+/* Matches the tempo.example palette in apps/marketing/src/layouts/Layout.astro. */
 :root,
 :root[data-theme="dark"] {
   --blume-background: #000;

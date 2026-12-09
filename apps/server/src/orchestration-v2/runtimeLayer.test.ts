@@ -5508,7 +5508,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
                   state: "merged" as const,
                   mergedAt: "2026-10-02T12:00:00.000Z",
                   mergeCommitSha: "3b2f958603a51d8c42c4ede02eee7b8cb310b2d9",
-                  mergedBy: { login: "juliusmarminge", name: null, avatarUrl: null },
+                  mergedBy: { login: "octocat", name: null, avatarUrl: null },
                 }),
               activity: () =>
                 Effect.succeed({
@@ -5534,7 +5534,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         wakes.map((message) => message.notification?.summary),
         ["#15: merged, stopped watching"],
       );
-      assert.include(wakes[0]!.text, "merged into main by juliusmarminge as 3b2f958");
+      assert.include(wakes[0]!.text, "merged into main by octocat as 3b2f958");
     }),
   );
 
@@ -5610,7 +5610,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
                   state: "merged" as const,
                   mergedAt: "2026-10-02T12:00:00.000Z",
                   mergeCommitSha: "3b2f958603a51d8c42c4ede02eee7b8cb310b2d9",
-                  mergedBy: { login: "juliusmarminge", name: null, avatarUrl: null },
+                  mergedBy: { login: "octocat", name: null, avatarUrl: null },
                 }).pipe(
                   Effect.tap(() => {
                     if (reference.projectId !== projectId) return Effect.void;
@@ -14915,13 +14915,13 @@ it.layer(Layer.fresh(layerSharedApplicationDataPlaneTest))("thread opens", (it) 
         });
 
         yield* TestClock.adjust("1 minute");
-        yield* visit({ opened: true, searchQuery: "Uploadthing docs" });
+        yield* visit({ opened: true, searchQuery: "Uploader docs" });
         assert.deepEqual(yield* opens, {
           openedAt: start + 60_000,
           scoredAt: start,
           score: 1,
           picks: [
-            { query: "uploadthing docs", at: start + 60_000 },
+            { query: "uploader docs", at: start + 60_000 },
             { query: "upl", at: start },
           ],
         });
@@ -14934,7 +14934,7 @@ it.layer(Layer.fresh(layerSharedApplicationDataPlaneTest))("thread opens", (it) 
         assert.equal(later!.openedAt, DateTime.toEpochMillis(yield* DateTime.now));
         // Opening without a query keeps each pick and its time.
         assert.deepEqual(later!.picks, [
-          { query: "uploadthing docs", at: start + 60_000 },
+          { query: "uploader docs", at: start + 60_000 },
           { query: "upl", at: start },
         ]);
       }),

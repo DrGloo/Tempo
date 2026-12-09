@@ -35,7 +35,7 @@ vi.mock(import("~/state/pullRequests"), async (original) => ({
       targets.length === 0
         ? []
         : [
-            { login: "julius", name: "Julius", avatarUrl: null },
+            { login: "alex", name: "Alex", avatarUrl: null },
             { login: "theo", name: "Theo", avatarUrl: null },
           ],
     references:
@@ -143,11 +143,11 @@ it("completes @mentions and !references on Enter, and Escape closes the list unt
   permissions.allowed.add(secondary);
   await using screen = await openEditor({ value: "" });
   const textarea = screen.container.querySelector("textarea")!;
-  await userEvent.type(textarea, "Thanks @ju");
-  await expect.element(page.getByRole("option", { name: /julius/ })).toBeVisible();
+  await userEvent.type(textarea, "Thanks @al");
+  await expect.element(page.getByRole("option", { name: /alex/ })).toBeVisible();
 
   await userEvent.keyboard("{Enter}");
-  expect(textarea.value).toBe("Thanks @julius ");
+  expect(textarea.value).toBe("Thanks @alex ");
   await expect.element(page.getByRole("listbox")).not.toBeInTheDocument();
 
   await userEvent.type(textarea, "and @");
@@ -160,7 +160,7 @@ it("completes @mentions and !references on Enter, and Escape closes the list unt
   await userEvent.type(textarea, " fixes !1");
   await expect.element(page.getByRole("option", { name: /Fix/ })).toBeVisible();
   await userEvent.keyboard("{Enter}");
-  expect(textarea.value).toBe("Thanks @julius and @t fixes !12 ");
+  expect(textarea.value).toBe("Thanks @alex and @t fixes !12 ");
   expect(onCancel).not.toHaveBeenCalled();
   expect(onSave).not.toHaveBeenCalled();
 });
@@ -176,7 +176,7 @@ it.each(["ArrowUp", "ArrowDown"])(
     const middle = "previous line\n".length;
     textarea.setSelectionRange(middle, middle);
     await userEvent.keyboard("@");
-    const first = page.getByRole("option", { name: /julius/ });
+    const first = page.getByRole("option", { name: /alex/ });
     const second = page.getByRole("option", { name: /theo/ });
     await expect.element(first).toHaveAttribute("aria-selected", "true");
     await userEvent.keyboard("{ArrowDown}");

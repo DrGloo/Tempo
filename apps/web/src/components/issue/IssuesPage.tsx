@@ -42,6 +42,7 @@ import { Fragment, useEffect, useEffectEvent, useState, type ReactNode } from "r
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { IssueDetailPanel } from "~/components/issue/IssueDetailPanel";
 import { IssueRow, type IssueRowTarget } from "~/components/issue/IssueRow";
+import { useIssueIntentPrefetch } from "~/components/issue/useIssueIntentPrefetch";
 import {
   issueListPreferences,
   writeIssueListPreferences,
@@ -85,6 +86,7 @@ import { isCommandPaletteOpen } from "~/commandPaletteBus";
 import { isElectron } from "~/env";
 import { useLiveRefresh } from "~/hooks/useLiveRefresh";
 import { resolveShortcutCommand, shortcutLabelForCommand } from "~/keybindings";
+import { isRightPanelShortcutBlockedByOpenLayer } from "~/shortcuts/rightPanelShortcuts";
 import { isTerminalFocused } from "~/lib/terminalFocus";
 import { workspaceAreaProps } from "~/lib/workspaceFocus";
 import { usePanelAnimationSettings, usePanelPresence } from "~/panelAnimations";
@@ -276,6 +278,9 @@ export function IssuesPage() {
     setLoadingMore(`${environmentId} ${host}`);
     const result = await readPage(environmentId, cursors);
     setLoadingMore(null);
+    // A refresh published while this read was out has its pages read again; this one is stale.
+    const latestAnswer = list.readAnswers().find(([id]) => id === environmentId)?.[1];
+    if (latestAnswer !== page.answer) return;
     setPages((current) =>
       new Map(current).set(environmentId, continueIssuePage(page, result, cursors)),
     );
@@ -424,6 +429,14 @@ export function IssuesPage() {
         : clearedSelection,
     );
 
+  const prefetchEntry = useIssueIntentPrefetch((entry) =>
+    groups.some((group) =>
+      group.rows.some(
+        (row) =>
+          row.environmentId === entry.environmentId && issueEntryKey(row) === issueEntryKey(entry),
+      ),
+    ),
+  );
   const selectEntry = (entry: Omit<IssueRowTarget, "host"> & { readonly host?: string }) => {
     if (rightPanelRef === null) return;
     useRightPanelStore.getState().openIssue(rightPanelRef, entry);
@@ -494,6 +507,7 @@ export function IssuesPage() {
     });
     if (command === "rightPanel.close" && !rightPanelState.isOpen) return;
     if (command !== "rightPanel.toggle" && command !== "rightPanel.close") return;
+    if (isRightPanelShortcutBlockedByOpenLayer(command)) return;
     event.preventDefault();
     event.stopPropagation();
     if (event.repeat) return;
@@ -618,7 +632,7 @@ export function IssuesPage() {
                 renderedSurface.environmentId === row.environmentId &&
                 issueEntryKey({
                   ...renderedSurface,
-                  host: renderedSurface.host ?? "",
+                  host: renderedSurface.host ?? row.host,
                   projectId: renderedSurface.projectId as ProjectId,
                 }) === key;
               return (
@@ -632,6 +646,7 @@ export function IssuesPage() {
                     ? { environmentLabel: environmentLabels.get(row.environmentId) }
                     : {})}
                   onSelect={selectEntry}
+                  onIntent={prefetchEntry}
                 />
               );
             })}

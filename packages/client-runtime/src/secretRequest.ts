@@ -13,7 +13,7 @@ import { builtInSecretProviderDefinitions } from "@drgloo/secret-provider-defini
 import * as Option from "effect/Option";
 import { Atom } from "effect/reactivity";
 import * as Schema from "effect/Schema";
-import { mFallback, msg, type Msg } from "gt-i18n";
+import { mFallback, msg } from "gt-i18n";
 import type { MessageResolver } from "./errors/translatable.ts";
 
 export type SecretRequestItem = Extract<
@@ -174,10 +174,10 @@ export interface SecretRequestSource {
 const NO_SOURCES: ReadonlyArray<SecretRequestSource> = [];
 
 // Secret provider packages author this text in English; the same English, translatable here.
-const INVALID_REFERENCE_MESSAGES: ReadonlyMap<string, string | Msg> = new Map([
+const INVALID_REFERENCE_MESSAGES: ReadonlyMap<string, string | string> = new Map([
   [
     "Use a 1Password reference like op://vault/item/field.",
-    msg`Use a 1Password reference like ${{ example: "op://vault/item/field" }}.`,
+    msg("Use a 1Password reference like {example}.", { example: "op://vault/item/field" }),
   ],
 ]);
 

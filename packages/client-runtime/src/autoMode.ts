@@ -157,11 +157,11 @@ function reroutedCopy(
   const model = from.model;
   switch (from.reason) {
     case "usage_limit":
-      return msg`Moved from ${{ provider }} ${{ model }} after a usage limit`;
+      return msg("Moved from {provider} {model} after a usage limit", { provider, model });
     case "provider_unavailable":
-      return msg`Moved from ${{ provider }} ${{ model }} while it was unavailable`;
+      return msg("Moved from {provider} {model} while it was unavailable", { provider, model });
     default:
-      return msg`Moved from ${{ provider }} ${{ model }}`;
+      return msg("Moved from {provider} {model}", { provider, model });
   }
 }
 

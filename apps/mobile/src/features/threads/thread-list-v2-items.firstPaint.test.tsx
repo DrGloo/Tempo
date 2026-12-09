@@ -80,6 +80,9 @@ vi.mock("../../components/ProviderIcon", () => ({
 vi.mock("../../lib/useUniwindTheme", () => ({
   useUniwindTheme: () => ({}),
 }));
+vi.mock("../wallpaper/WallpaperBackdrop", () => ({
+  useWallpaperSurfaceActive: () => false,
+}));
 vi.mock("./thread-list-v2-row-appearance", () => ({
   THREAD_LIST_V2_ROW_CONTENT_CLASS_NAME: "",
   THREAD_LIST_V2_ROW_DIVIDERS: false,

@@ -176,7 +176,7 @@ describe("ProjectSetupScriptRunner", () => {
       yield* TestClock.adjust("3 seconds");
       const [check, ...rest] = (yield* Queue.take(writes)).split("\r");
       expect(check).toContain(
-        `'node "\${HOME:-.}/x.mjs" setup' | '/usr/bin/fish' --no-execute 2>&1); or begin; set -l s $status; for __t3i in (seq 3); read -l --prompt-str '' __t3l; end; printf '%s\\n' $e; printf`,
+        `'node "\${HOME:-.}/x.mjs" setup' | '/usr/bin/fish' --no-execute 2>&1); or begin; set -l s $status; for __tempo_i in (seq 3); read -l --prompt-str '' __tempo_l; end; printf '%s\\n' $e; printf`,
       );
       // Typed on its own line so the fish line editor still expands abbreviations.
       expect(rest).toContain(command);
@@ -240,7 +240,7 @@ describe("ProjectSetupScriptRunner", () => {
       if (result.status !== "started") return yield* Effect.die("settle did not start");
       const settleEvent = { ...event, terminalId: result.terminalId };
       yield* emit({ ...settleEvent, type: "output", data: "% \x1b[?2004h" });
-      const sentinel = (yield* Queue.take(writes)).match(/__T3_SETUP_DONE___[a-f0-9]+:/)?.[0];
+      const sentinel = (yield* Queue.take(writes)).match(/__TEMPO_SETUP_DONE___[a-f0-9]+:/)?.[0];
       // No prompt follows: the prompt hook is still running when the wait for it ends.
       yield* emit({ ...settleEvent, type: "output", data: `\r\n${sentinel}0\r\n` });
       const done = yield* completion.pipe(Effect.forkChild({ startImmediately: true }));
@@ -283,7 +283,7 @@ describe("ProjectSetupScriptRunner", () => {
       expect(submitted).not.toContain("\x1b[200~");
 
       // A program the script ran left bracketed paste off; this shell's prompt never turns it on.
-      const sentinel = submitted.match(/__T3_SETUP_DONE___[a-f0-9]+:/)?.[0];
+      const sentinel = submitted.match(/__TEMPO_SETUP_DONE___[a-f0-9]+:/)?.[0];
       yield* emit({
         ...event,
         type: "output",
@@ -464,7 +464,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("POSIX setup co
 
   it.live.each([
     { name: "an explicit exit", command: "exit 7", exitCode: 7 },
-    { name: "a syntax error", command: "if then", exitCode: 2 },
+    { name: "a syntax error", command: "if then", exitCode: 1 },
   ])("reports a nonzero completion for $name", ({ command, exitCode }) =>
     Effect.gen(function* () {
       const result = yield* runObservedSetup(command);

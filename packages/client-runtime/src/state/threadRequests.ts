@@ -298,10 +298,10 @@ export function pushHooksApprovalRows(
   resolve: MessageResolver = mFallback,
 ): ReadonlyArray<ApprovalDetailRow> {
   return [
-    { label: resolve(msg({ context: "field label" })`Branch`), code: pushHooks.branch },
+    { label: resolve(msg("Branch", { $context: "field label" })), code: pushHooks.branch },
     ...pushHooks.files.map((file) => ({ label: resolve(msg("Hook file")), code: file })),
     ...pushHooks.commands.map(({ name, command }) => ({
-      label: resolve(msg({ context: "a hook Git's configuration defines" })`Configured hook`),
+      label: resolve(msg("Configured hook", { $context: "a hook Git's configuration defines" })),
       name,
       code: command,
     })),

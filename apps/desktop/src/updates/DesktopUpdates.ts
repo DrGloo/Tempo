@@ -673,9 +673,9 @@ export const make = Effect.gen(function* () {
           ElectronUpdaterCheckForUpdatesError: Effect.fn(
             "desktop.updates.handleCheckForUpdatesFailure",
           )(function* (error) {
-            yield* Ref.set(lastCheckFailedRef, true);
             const failedAt = yield* currentIsoTimestamp;
             const feedUnavailable = isUpdateFeedUnavailable(error.cause);
+            yield* Ref.set(lastCheckFailedRef, !feedUnavailable || isOffered(state));
             yield* updateState((current) =>
               feedUnavailable
                 ? reduceDesktopUpdateStateOnFeedUnavailable(current, failedAt)

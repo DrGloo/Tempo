@@ -44,7 +44,7 @@ it.each([
   ["https://github.com/DrGloo/tempo.git?view=compact", "DrGloo/tempo"],
   ["https://github.com/DrGloo/tempo.git#section", "DrGloo/tempo"],
   ["C:/repos/tempo", null],
-  ["file:///tmp/TempoTools/tempo.git", null],
+  ["file:///tmp/DrGloo/tempo.git", null],
 ])("reads the repository path of %s", (remoteUrl, expected) => {
   assert.strictEqual(repositoryPathFromRemoteUrl(remoteUrl), expected);
 });

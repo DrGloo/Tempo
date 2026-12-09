@@ -166,7 +166,7 @@ describe("resolveWorkEntryToolPresentation", () => {
   it("names the reported outcome when it contradicts the row's verb", () => {
     const row = (tool: string, output: unknown) =>
       resolveWorkEntryToolPresentation({
-        label: `Tempo-code.${tool}`,
+        label: `Tempo.${tool}`,
         toolLifecycleStatus: "completed",
         toolData: { output: compactTempoMcpToolOutput(`tempo.${tool}`, output) },
       })?.displayName;
@@ -189,7 +189,7 @@ describe("resolveWorkEntryToolPresentation", () => {
     const list: WorkLogPresentationEntry = {
       id: "pull-request-list",
       createdAt: "2026-01-01T00:00:00.000Z",
-      label: "Tempo-code.pull_request_list",
+      label: "Tempo.pull_request_list",
       tone: "tool",
       itemType: "dynamic_tool",
       toolLifecycleStatus: "completed",

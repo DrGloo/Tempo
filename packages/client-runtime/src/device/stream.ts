@@ -82,7 +82,7 @@ const decodeLeaseEnd = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Struct({ reason: Schema.String })),
 );
 const leaseEnded = (reason: string, resolve: MessageResolver) =>
-  resolve(msg`Device lease ended: ${{ reason }}`);
+  resolve(msg("Device lease ended: {reason}", { reason }));
 const decodeTransportLocked = Schema.decodeUnknownOption(
   Schema.Struct({
     error: Schema.Literal("stream_transport_locked"),
@@ -814,7 +814,7 @@ export function createDeviceStreamClient(
     if (!isCurrent() || epoch !== decoderEpoch) return false;
     if (!support.supported) {
       if (platform === "android")
-        fail(resolve(msg`This browser cannot decode ${{ codec: config.codec }}.`));
+        fail(resolve(msg("This browser cannot decode {codec}.", { codec: config.codec })));
       return false;
     }
     try {
@@ -823,7 +823,7 @@ export function createDeviceStreamClient(
       return true;
     } catch (cause) {
       if (platform === "android")
-        fail(resolve(msg`Video decoder: ${{ message: (cause as Error).message }}`));
+        fail(resolve(msg("Video decoder: {message}", { message: (cause as Error).message })));
       return false;
     }
   };
@@ -977,14 +977,18 @@ export function createDeviceStreamClient(
                   setStatus(
                     "error",
                     resolve(
-                      msg`This browser cannot decode this device's ${{ codec: avcCodecString(chunk.payload) }} stream.`,
+                      msg("This browser cannot decode this device's {codec} stream.", {
+                        codec: avcCodecString(chunk.payload),
+                      }),
                     ),
                   );
                 else if (target.videoOnly)
                   setStatus(
                     "error",
                     resolve(
-                      msg`This browser cannot decode the Duo panel's ${{ codec: avcCodecString(chunk.payload) }} stream.`,
+                      msg("This browser cannot decode the Duo panel's {codec} stream.", {
+                        codec: avcCodecString(chunk.payload),
+                      }),
                     ),
                   );
                 else fallBackToMjpeg();
@@ -1229,7 +1233,9 @@ export function createDeviceStreamClient(
         // Any other refusal means this serve-sim will not stream WebRTC.
         if (mjpegIfWebRtcStalls && response.status !== 409) return webRtcToMjpeg();
         return retry(
-          resolve(msg`Device stream offer failed (${{ status: response.status }}). Retrying…`),
+          resolve(
+            msg("Device stream offer failed ({status}). Retrying…", { status: response.status }),
+          ),
         );
       }
       const answer = decodeWebRtcAnswer(await response.json());
@@ -1412,7 +1418,7 @@ export function createDeviceStreamClient(
       if (event.code === 4001)
         return fail(
           leaseEnded(
-            event.reason || resolve(msg({ context: "device lease end reason" })`ended`),
+            event.reason || resolve(msg("ended", { $context: "device lease end reason" })),
             resolve,
           ),
         );

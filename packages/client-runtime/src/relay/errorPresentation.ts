@@ -49,7 +49,9 @@ export function relayProtectedErrorText(error: RelayProtectedError): MarkedText 
     case "RelayEnvironmentLinkProofExpiredError":
       return [msg("Relay rejected an expired environment link proof.")];
     case "RelayEnvironmentLinkProofInvalidError":
-      return [msg`Relay rejected the environment link proof (${{ reason: error.reason }}).`];
+      return [
+        msg("Relay rejected the environment link proof ({reason}).", { reason: error.reason }),
+      ];
     case "RelayEnvironmentConnectNotAuthorizedError":
       // "Not authorized" covers non-auth causes too; surface the reason so a
       // missing link does not read as a credential problem.
@@ -71,34 +73,61 @@ export function relayProtectedErrorText(error: RelayProtectedError): MarkedText 
         ];
       }
       return error.reason
-        ? [msg`Relay rejected the environment connection request (${{ reason: error.reason }}).`]
+        ? [
+            msg("Relay rejected the environment connection request ({reason}).", {
+              reason: error.reason,
+            }),
+          ]
         : [msg("Relay rejected the environment connection request.")];
     case "RelayEnvironmentEndpointUnavailableError":
-      return [msg`Relay could not reach the environment endpoint (${{ reason: error.reason }}).`];
+      return [
+        msg("Relay could not reach the environment endpoint ({reason}).", { reason: error.reason }),
+      ];
     case "RelayEnvironmentEndpointTimedOutError":
       return [msg("Relay timed out while contacting the environment endpoint.")];
     case "RelayEnvironmentLinkFailedError":
-      return [msg`Relay could not link the environment (${{ reason: error.reason }}).`];
+      return [msg("Relay could not link the environment ({reason}).", { reason: error.reason })];
     case "RelayEnvironmentLinkUnavailableError":
       return error.provisioningStage
         ? [
-            msg`Relay cannot provision the managed endpoint (${{ reason: error.reason }}). Failed stage: ${{ stage: error.provisioningStage }}.`,
+            msg("Relay cannot provision the managed endpoint ({reason}). Failed stage: {stage}.", {
+              reason: error.reason,
+              stage: error.provisioningStage,
+            }),
           ]
-        : [msg`Relay cannot provision the managed endpoint (${{ reason: error.reason }}).`];
+        : [
+            msg("Relay cannot provision the managed endpoint ({reason}).", {
+              reason: error.reason,
+            }),
+          ];
     case "RelayEnvironmentLinkLimitExceededError":
       return error.maxTunnels < TEMPOCHAT_PLAN_TUNNEL_LIMITS.premier
         ? [
-            msg`Relay refused the link: this account already has its maximum of ${{ maxTunnels: error.maxTunnels }} managed tunnels. Unlink an environment, or link a paid Tempo Chat account in your Tempo Connect account settings on web or desktop. Pro raises the default limit to ${{ pro: TEMPOCHAT_PLAN_TUNNEL_LIMITS.pro }} and Premier to ${{ premier: TEMPOCHAT_PLAN_TUNNEL_LIMITS.premier }}.`,
+            msg(
+              "Relay refused the link: this account already has its maximum of {maxTunnels} managed tunnels. Unlink an environment, or link a paid Tempo Chat account in your Tempo Connect account settings on web or desktop. Pro raises the default limit to {pro} and Premier to {premier}.",
+              {
+                maxTunnels: error.maxTunnels,
+                pro: TEMPOCHAT_PLAN_TUNNEL_LIMITS.pro,
+                premier: TEMPOCHAT_PLAN_TUNNEL_LIMITS.premier,
+              },
+            ),
           ]
         : [
-            msg`Relay refused the link: this account already has its maximum of ${{ maxTunnels: error.maxTunnels }} managed tunnels. Unlink an environment to free one up.`,
+            msg(
+              "Relay refused the link: this account already has its maximum of {maxTunnels} managed tunnels. Unlink an environment to free one up.",
+              { maxTunnels: error.maxTunnels },
+            ),
           ];
     case "RelayAgentActivityPublishProofExpiredError":
       return [msg("Relay rejected an expired agent activity publish proof.")];
     case "RelayAgentActivityPublishProofInvalidError":
-      return [msg`Relay rejected the agent activity publish proof (${{ reason: error.reason }}).`];
+      return [
+        msg("Relay rejected the agent activity publish proof ({reason}).", {
+          reason: error.reason,
+        }),
+      ];
     case "RelayInternalError":
-      return [msg`Relay encountered an internal error (${{ reason: error.reason }}).`];
+      return [msg("Relay encountered an internal error ({reason}).", { reason: error.reason })];
   }
 }
 
@@ -122,7 +151,7 @@ export function relayRequestFailureText(error: {
   if (error.relayError) return relayProtectedErrorText(error.relayError);
   if (error.status === 504) return [RELAY_GATEWAY_TIMEOUT_MESSAGE];
   if (error.status !== undefined)
-    return [msg`Relay returned an unexpected HTTP ${{ status: error.status }}.`];
+    return [msg("Relay returned an unexpected HTTP {status}.", { status: error.status })];
   return null;
 }
 

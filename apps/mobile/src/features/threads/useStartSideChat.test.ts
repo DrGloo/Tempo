@@ -19,7 +19,7 @@ vi.mock("expo-secure-store", () => ({
 }));
 vi.mock("gt-react-native", () => ({
   msg: (text: string) => text,
-  useGT: () => (strings: TemplateStringsArray) => strings.join(""),
+  useGT: () => (text: string) => text,
 }));
 vi.mock("../../lib/uuid", () => ({ uuidv4: () => `id-${++device.ids}` }));
 vi.mock("../../i18n/messages", () => ({ m: (text: string) => text }));

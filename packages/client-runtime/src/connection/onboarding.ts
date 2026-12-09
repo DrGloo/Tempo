@@ -116,7 +116,10 @@ function differentMachineError(label: string) {
   return new ConnectionBlockedError({
     reason: "configuration",
     ...translatableDetail(
-      msg`That address reaches ${{ host: label }}, a different machine. Add it as its own environment instead.`,
+      msg(
+        "That address reaches {host}, a different machine. Add it as its own environment instead.",
+        { host: label },
+      ),
     ),
   });
 }

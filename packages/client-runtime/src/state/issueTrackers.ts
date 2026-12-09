@@ -10,7 +10,7 @@ import {
 } from "@drgloo/contracts";
 import * as Effect from "effect/Effect";
 import { Atom } from "effect/reactivity";
-import { mFallback, msg, plural, part, type Msg } from "gt-i18n";
+import { mFallback, msg } from "gt-i18n";
 import type { MessageResolver } from "../errors/translatable.ts";
 
 import {
@@ -68,7 +68,7 @@ export function createIssueTrackerEnvironmentAtoms<R, E>(
 // when it matches a known tracker's whole sentence; any other tracker keeps the English one.
 function knownTrackerSentence(
   english: string,
-  candidates: ReadonlyArray<string | Msg>,
+  candidates: ReadonlyArray<string | string>,
   resolve: MessageResolver,
 ): string {
   const known = candidates.find((candidate) => mFallback(candidate) === english);
@@ -133,19 +133,22 @@ export function issueTrackerSummary(
     ? knownTrackerSentence(
         `Connected as ${tracker.account} · no projects linked yet. Link one to a ${tracker.displayName} ${tracker.scopeNoun} to list its issues.`,
         [
-          msg`Connected as ${{ account: tracker.account }} · no projects linked yet. Link one to a Linear team to list its issues.`,
-          msg`Connected as ${{ account: tracker.account }} · no projects linked yet. Link one to a Jira project to list its issues.`,
+          msg(
+            "Connected as {account} · no projects linked yet. Link one to a Linear team to list its issues.",
+            { account: tracker.account },
+          ),
+          msg(
+            "Connected as {account} · no projects linked yet. Link one to a Jira project to list its issues.",
+            { account: tracker.account },
+          ),
         ],
         resolve,
       )
     : resolve(
-        msg`${plural(
-          { count: linked },
-          {
-            one: part`Connected as ${{ account: tracker.account }} · ${{ count: linked }} project linked`,
-            other: part`Connected as ${{ account: tracker.account }} · ${{ count: linked }} projects linked`,
-          },
-        )}`,
+        msg(
+          "{count, plural, one {Connected as {account} · {count} project linked} other {Connected as {account} · {count} projects linked}}",
+          { count: linked, account: tracker.account },
+        ),
       );
 }
 

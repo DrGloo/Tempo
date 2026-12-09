@@ -116,6 +116,7 @@ export function MarkdownThreadLink(props: {
                 />
               }
               aria-label={gt("Thread, {title}", { title })}
+              data-markdown-copy={formatLocalThreadLink(writtenRef, title)}
             >
               <MessagesSquareIcon />
               <ContextChipLabel>{title}</ContextChipLabel>

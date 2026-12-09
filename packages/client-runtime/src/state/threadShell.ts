@@ -1,4 +1,4 @@
-import { mFallback, msg, select, part } from "gt-i18n";
+import { mFallback, msg } from "gt-i18n";
 import type {
   EnvironmentId,
   OrchestrationV2ShellSnapshot,
@@ -249,59 +249,17 @@ export function childThreadInputsTitle(
   const count = children.length;
   if (count === 1) {
     return resolve(
-      msg`${select(
-        { kind },
-        {
-          sideChat: part`${select(
-            { need },
-            {
-              input: "Side chat needs input",
-              approval: "Side chat needs approval",
-              other: "Side chat needs you",
-            },
-          )}`,
-          other: part`${select(
-            { need },
-            {
-              input: "Subagent needs input",
-              approval: "Subagent needs approval",
-              other: "Subagent needs you",
-            },
-          )}`,
-        },
-      )}`,
+      msg(
+        "{kind, select, sideChat {{need, select, input {Side chat needs input} approval {Side chat needs approval} other {Side chat needs you}}} other {{need, select, input {Subagent needs input} approval {Subagent needs approval} other {Subagent needs you}}}}",
+        { kind, need },
+      ),
     );
   }
   return resolve(
-    msg`${select(
-      { kind },
-      {
-        sideChat: part`${select(
-          { need },
-          {
-            input: part`${{ count: String(count) }} side chats need input`,
-            approval: part`${{ count: String(count) }} side chats need approval`,
-            other: part`${{ count: String(count) }} side chats need you`,
-          },
-        )}`,
-        subagent: part`${select(
-          { need },
-          {
-            input: part`${{ count: String(count) }} subagents need input`,
-            approval: part`${{ count: String(count) }} subagents need approval`,
-            other: part`${{ count: String(count) }} subagents need you`,
-          },
-        )}`,
-        other: part`${select(
-          { need },
-          {
-            input: part`${{ count: String(count) }} threads need input`,
-            approval: part`${{ count: String(count) }} threads need approval`,
-            other: part`${{ count: String(count) }} threads need you`,
-          },
-        )}`,
-      },
-    )}`,
+    msg(
+      "{kind, select, sideChat {{need, select, input {{count} side chats need input} approval {{count} side chats need approval} other {{count} side chats need you}}} subagent {{need, select, input {{count} subagents need input} approval {{count} subagents need approval} other {{count} subagents need you}}} other {{need, select, input {{count} threads need input} approval {{count} threads need approval} other {{count} threads need you}}}}",
+      { kind, need, count: String(count) },
+    ),
   );
 }
 
