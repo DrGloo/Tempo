@@ -91,7 +91,10 @@ export function resolveLinkPullRequestInput(
     if (!input.hasProject({ ...url, url: parsed })) {
       return {
         error: resolve(
-          msg`No project in this environment can read ${{ host: url.host }}/${{ repository: url.repository }}.`,
+          msg("No project in this environment can read {host}/{repository}.", {
+            host: url.host,
+            repository: url.repository,
+          }),
         ),
       };
     }
@@ -121,7 +124,9 @@ export function resolveLinkPullRequestInput(
   if (webUrl === null || webReference === undefined) {
     return {
       error: resolve(
-        msg`Paste a full URL; this project's host has no known ${{ changeRequest: input.project.terminology.singular }} URL.`,
+        msg("Paste a full URL; this project's host has no known {changeRequest} URL.", {
+          changeRequest: input.project.terminology.singular,
+        }),
       ),
     };
   }

@@ -9,7 +9,10 @@ import {
 } from "../../lib/terminalCloseShortcut";
 import { getTerminalFocusOwner, type TerminalFocusOwner } from "../../lib/terminalFocus";
 import type { ComposerHandleRef } from "../../composerHandleContext";
-import { isRightPanelShortcutBlockedByContextMenu } from "../../shortcuts/rightPanelShortcuts";
+import {
+  isRightPanelShortcutBlockedByContextMenu,
+  OPEN_LAYER_SELECTOR,
+} from "../../shortcuts/rightPanelShortcuts";
 import type { BranchToolbarHandle } from "../BranchToolbar";
 import { isInsideComposerFloatingLayer } from "./composerEventScope";
 import {
@@ -38,8 +41,7 @@ const SIDE_CHAT_OWN_COMMANDS: ReadonlySet<KeybindingCommand> = new Set([
   "thread.steerQueuedMessage",
   "thread.editQueuedMessage",
 ]);
-// The narrow right panel renders as a sheet-popup, so it must not block closing itself.
-const OPEN_LAYER = `:is(${TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR}):not([data-slot="sheet-popup"])`;
+const OPEN_LAYER = OPEN_LAYER_SELECTOR;
 
 // The mobile sidebar is a layer of the app, not a popup a chat opened.
 const PORTALLED_POPUP = `${OPEN_LAYER}:not([data-slot="sidebar"])`;

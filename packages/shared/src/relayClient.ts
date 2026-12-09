@@ -196,6 +196,7 @@ function resolveReleaseAsset(
 }
 
 const VERSION_PATTERN = /\b(\d{4})\.(\d{1,2})\.(\d+)\b/u;
+const EXACT_VERSION_PATTERN = /^(\d{4})\.(\d{1,2})\.(\d+)$/u;
 
 function parseVersion(value: string): readonly [number, number, number] | null {
   const match = VERSION_PATTERN.exec(value);
@@ -362,13 +363,19 @@ export const makeCloudflaredRelayClient = Effect.fn("cloudflared.make")(function
     const entries = yield* fileSystem
       .readDirectory(managedRoot)
       .pipe(Effect.orElseSucceed(() => []));
-    return entries
-      .filter(
-        (entry) =>
-          parseVersion(entry) !== null &&
-          compareCloudflaredVersions(entry, CLOUDFLARED_VERSION) < 0,
-      )
-      .sort((left, right) => compareCloudflaredVersions(right, left));
+    const matching = entries.filter(
+      (entry) =>
+        EXACT_VERSION_PATTERN.test(entry) &&
+        compareCloudflaredVersions(entry, CLOUDFLARED_VERSION) < 0,
+    );
+    const directories: Array<string> = [];
+    for (const entry of matching) {
+      const info = yield* fileSystem.stat(path.join(managedRoot, entry)).pipe(Effect.option);
+      if (Option.isSome(info) && info.value.type === "Directory") {
+        directories.push(entry);
+      }
+    }
+    return directories.sort((left, right) => compareCloudflaredVersions(right, left));
   });
 
   const resolvePathExecutable = Effect.gen(function* () {
@@ -383,11 +390,11 @@ export const makeCloudflaredRelayClient = Effect.fn("cloudflared.make")(function
       // POSIX shells search the working directory for an empty entry. Resolve it now: the
       // connector may be launched from elsewhere.
       const workingDirectoryEntry = directory === "" && platform !== "win32";
-      const trimmed = directory.trim().replace(/^"|"$/gu, "");
-      if (trimmed.length === 0 && !workingDirectoryEntry) continue;
+      const entry = platform === "win32" ? directory.trim().replace(/^"|"$/gu, "") : directory;
+      if (entry.length === 0 && !workingDirectoryEntry) continue;
       const candidate = workingDirectoryEntry
         ? path.resolve(cwd, executableFileName(platform))
-        : path.join(trimmed, executableFileName(platform));
+        : path.join(entry, executableFileName(platform));
       if (!(yield* isExecutableFile(candidate))) continue;
       const available = yield* compatibleCandidate(candidate, "path");
       if (available) return available;
@@ -634,6 +641,12 @@ export const makeCloudflaredRelayClient = Effect.fn("cloudflared.make")(function
       const afterLock = yield* compatibleCandidate(managedPath, "managed", CLOUDFLARED_VERSION);
       if (afterLock) return afterLock;
 
+      let pendingStagedPath: string | null = null;
+      yield* Effect.addFinalizer(() =>
+        pendingStagedPath === null
+          ? Effect.void
+          : fileSystem.remove(pendingStagedPath, { force: true }).pipe(Effect.ignore),
+      );
       const tempDirectory = yield* fileSystem.makeTempDirectoryScoped({
         directory: managedDirectory,
         prefix: ".install-",
@@ -673,14 +686,19 @@ export const makeCloudflaredRelayClient = Effect.fn("cloudflared.make")(function
       }
 
       const stagedPath = `${managedPath}.${yield* random.uuidV4()}.tmp`;
+      pendingStagedPath = stagedPath;
       yield* report("activating");
       yield* renameWhenUnlocked(executablePath, stagedPath).pipe(
         wrapInstallFailure("write_failed", "Could not stage the relay client."),
+        Effect.onInterrupt(() =>
+          fileSystem.remove(stagedPath, { force: true }).pipe(Effect.ignore),
+        ),
       );
       yield* renameWhenUnlocked(stagedPath, managedPath).pipe(
         wrapInstallFailure("write_failed", "Could not activate the relay client."),
         Effect.ensuring(fileSystem.remove(stagedPath, { force: true }).pipe(Effect.ignore)),
       );
+      pendingStagedPath = null;
       return {
         status: "available",
         executablePath: managedPath,

@@ -4144,6 +4144,16 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
                       : firstBoundary.turn.nativeThreadRef?.nativeId;
                   let boundary = firstBoundary;
                   let sourceFile = targetFile ?? boundaryFile;
+                  const hasLaterOtherFile =
+                    target !== null &&
+                    targetFile !== undefined &&
+                    rollbackInput.providerThreadTurns.some(
+                      (turn) =>
+                        turn.ordinal > target.ordinal &&
+                        turn.nativeThreadRef?.nativeId != null &&
+                        !isTargetFile(turn.nativeThreadRef.nativeId),
+                    );
+                  let returnedToTargetFile = false;
                   const targetId = piTurnEntryId(target);
                   if (
                     targetFile !== undefined &&
@@ -4172,8 +4182,11 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
                     ) {
                       sourceFile = boundaryFile;
                     } else {
+                      returnedToTargetFile = true;
                       boundary = piForkBoundary({ ...rollbackInput, sessionFile: targetFile });
                     }
+                  } else if (hasLaterOtherFile && isTargetFile(sourceFile)) {
+                    returnedToTargetFile = true;
                   }
                   if (
                     sourceFile == null &&
@@ -4222,7 +4235,38 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
                     }
                   }
                   let forkEntryId: string | undefined;
-                  if (boundary.type !== "nothing") {
+                  if (returnedToTargetFile) {
+                    const entriesRaw = yield* request({ type: "get_entries" });
+                    const listing = piSessionListing(entriesRaw);
+                    const walk =
+                      listing !== null && (targetId === undefined || listing.entries.has(targetId))
+                        ? walkPiBranch(listing.entries, listing.leafId, targetId ?? null)
+                        : null;
+                    if (listing === null || walk?.reachedStop !== true)
+                      return yield* protocolError(
+                        "Pi rollback could not verify the retained session head",
+                      );
+                    // A session round trip can leave prompts in the target file before any later
+                    // tracked turn on it. Fork at the earliest prompt after the retained turn ended.
+                    for (const id of [...walk.userEntryIds].reverse()) {
+                      const timestamp = listing.entries.get(id)?.timestamp;
+                      if (timestamp == null || target?.completedAt == null)
+                        return yield* protocolError(
+                          "Pi rollback could not verify the retained session head",
+                        );
+                      if (timestamp >= DateTime.toEpochMillis(target.completedAt)) {
+                        forkEntryId = id;
+                        break;
+                      }
+                    }
+                    if (forkEntryId === undefined && boundary.type !== "nothing") {
+                      forkEntryId = yield* piForkEntry(
+                        boundary,
+                        rollbackInput.providerThread.createdAt,
+                        Effect.succeed(entriesRaw),
+                      );
+                    }
+                  } else if (boundary.type !== "nothing") {
                     forkEntryId = yield* piForkEntry(
                       boundary,
                       rollbackInput.providerThread.createdAt,

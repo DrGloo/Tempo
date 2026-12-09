@@ -350,11 +350,25 @@ export const discoverFxSkills = Effect.fn("discoverFxSkills")(function* (input: 
   const configuredHome = input.environment.HOME?.trim();
   if (!configuredHome) return [];
   const fileSystem = yield* FileSystem.FileSystem;
-  const realPath = (target: string) =>
-    fileSystem.realPath(target).pipe(Effect.orElseSucceed(() => target));
+  const path = yield* Path.Path;
+  const realPath = Effect.fn("discoverFxSkills.realPath")(function* (target: string) {
+    const suffix: Array<string> = [];
+    let current = path.resolve(target);
+    for (;;) {
+      const resolved = yield* fileSystem.realPath(current).pipe(Effect.option);
+      if (Option.isSome(resolved)) {
+        return suffix.length === 0
+          ? resolved.value
+          : path.join(resolved.value, ...suffix.reverse());
+      }
+      const parent = path.dirname(current);
+      if (parent === current) return target;
+      suffix.push(path.basename(current));
+      current = parent;
+    }
+  });
   const home = yield* realPath(configuredHome);
   const cwd = yield* realPath(input.cwd);
-  const path = yield* Path.Path;
   const seenFolders = new Set<string>();
   // `$review` and `$Review` each load the skill whose name matches the typed
   // case, so only an exact repeat of a name is dropped.

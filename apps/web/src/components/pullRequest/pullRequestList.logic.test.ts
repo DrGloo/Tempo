@@ -149,9 +149,7 @@ describe("visible pull request line-count targets", () => {
     expect(
       withDiffStat(
         own,
-        mergePullRequestDiffStats(stats, [
-          { ...stat, repository: "PingDotGG/Tempo", additions: 7 },
-        ]),
+        mergePullRequestDiffStats(stats, [{ ...stat, repository: "DrGloo/Tempo", additions: 7 }]),
       ),
     ).toMatchObject({ additions: 7, deletions: 2 });
   });
@@ -1052,31 +1050,31 @@ describe("filter picker choices", () => {
 
   it("offers authors the host found that no loaded row carries, after the loaded ones", () => {
     const loaded = [
-      { actor: actor("julius", "Julius"), count: 4, mergedCount: 3 },
-      { actor: actor("theo"), count: 1, mergedCount: 0 },
+      { actor: actor("alex", "Alex"), count: 4, mergedCount: 3 },
+      { actor: actor("sam"), count: 1, mergedCount: 0 },
     ];
 
     const choices = pullRequestAuthorChoices(
       loaded,
-      [actor("Julius"), actor("juliana", "Juliana")],
+      [actor("Alex"), actor("juliana", "Juliana")],
       "jul",
     );
 
     expect(choices.map((choice) => [choice.actor.login, choice.count])).toEqual([
-      ["julius", 4],
+      ["alex", 4],
       ["juliana", 0],
     ]);
   });
 
   it("keeps showing an author picked from the host's search once the search clears", () => {
-    const loaded = [{ actor: actor("julius"), count: 4, mergedCount: 3 }];
+    const loaded = [{ actor: actor("alex"), count: 4, mergedCount: 3 }];
     const hosted = [actor("Juliana", "Juliana")];
 
     expect(selectedPullRequestAuthor(loaded, hosted, "juliana")?.actor).toEqual(
       actor("Juliana", "Juliana"),
     );
     expect(selectedPullRequestAuthor(loaded, [], "juliana")?.actor.login).toBe("juliana");
-    expect(selectedPullRequestAuthor(loaded, hosted, "JULIUS")?.count).toBe(4);
+    expect(selectedPullRequestAuthor(loaded, hosted, "ALEX")?.count).toBe(4);
     expect(selectedPullRequestAuthor(loaded, hosted, undefined)).toBeUndefined();
   });
 
@@ -1134,10 +1132,10 @@ describe("filter picker choices", () => {
   it("keeps a host-only author's avatar after the host answers a new search without them", () => {
     const juliana = { login: "Juliana", name: "Juliana", avatarUrl: "https://host/juliana.png" };
     const first = rememberPullRequestAuthors([], [juliana]);
-    const next = rememberPullRequestAuthors(first, [actor("theo")]);
+    const next = rememberPullRequestAuthors(first, [actor("sam")]);
 
     expect(selectedPullRequestAuthor([], next, "juliana")?.actor).toEqual(juliana);
-    expect(rememberPullRequestAuthors(next, [actor("theo")])).toBe(next);
+    expect(rememberPullRequestAuthors(next, [actor("sam")])).toBe(next);
     expect(rememberPullRequestAuthors(next, [])).toBe(next);
 
     const moved = { ...juliana, avatarUrl: "https://host/juliana-new.png" };

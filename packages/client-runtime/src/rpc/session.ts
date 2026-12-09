@@ -482,15 +482,18 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
         // often overloaded or asleep than blocked.
         ...(!Deferred.isDoneUnsafe(connected)
           ? translatableDetail(
-              msg`${{ host: connection.label }} could not establish a WebSocket connection.`,
+              msg("{host} could not establish a WebSocket connection.", { host: connection.label }),
               ...(via === "relay" ? [NETWORK_BLOCKING_HINT] : []),
             )
           : pingTimedOut
             ? translatableDetail(
-                msg`${{ host: connection.label }} stopped responding for ${{ seconds: String(PING_TIMEOUT_SECONDS) }}s.`,
+                msg("{host} stopped responding for {seconds}s.", {
+                  host: connection.label,
+                  seconds: String(PING_TIMEOUT_SECONDS),
+                }),
                 UNRESPONSIVE_HOST_HINT,
               )
-            : translatableDetail(msg`${{ host: connection.label }} disconnected.`)),
+            : translatableDetail(msg("{host} disconnected.", { host: connection.label }))),
         ...socketFailureLocation(via),
         ...refusedUpgrade(),
       });
@@ -1012,7 +1015,10 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
                     ? new ConnectionTransientErrorClass({
                         reason: "remote-unavailable",
                         ...translatableDetail(
-                          msg`${{ host: connection.label }} sent a server configuration update this client could not read.`,
+                          msg(
+                            "{host} sent a server configuration update this client could not read.",
+                            { host: connection.label },
+                          ),
                         ),
                         hop: "server",
                         via,
@@ -1020,7 +1026,9 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
                     : new ConnectionBlockedError({
                         reason: "unsupported",
                         ...translatableDetail(
-                          msg`${{ host: connection.label }} sent an incompatible server configuration.`,
+                          msg("{host} sent an incompatible server configuration.", {
+                            host: connection.label,
+                          }),
                           msg("Update the client and server to compatible versions."),
                         ),
                         hop: "server",

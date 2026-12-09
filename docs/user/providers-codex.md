@@ -31,8 +31,6 @@ CODEX_HOME=~/.codex_personal codex login
 | Codex Work     | `~/.codex`      | _(leave empty)_     |
 | Codex Personal | `~/.codex`      | `~/.codex_personal` |
 
-![Settings → Providers with a Codex instance selected; its CODEX_HOME path and Shadow home path fields are highlighted](./images/provider-instance-card.webp)
-
 Both instances must use the same **CODEX_HOME path**. Tempo prepares the shared
 state in the shadow directory; do not populate it by copying your whole Codex
 home.

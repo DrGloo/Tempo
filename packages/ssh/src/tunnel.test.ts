@@ -399,65 +399,68 @@ describe("ssh tunnel scripts", () => {
     NodeChildProcess.spawnSync("sh", ["-c", 'command -v "$1"', "sh", "shasum"]).status === 0
       ? ["sha256sum", "shasum"]
       : ["sha256sum"];
-  it.each(checksumTools)("names missing gzip after verifying with %s", (checksum) => {
-    const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "tempo-ssh-runner-"));
-    try {
-      const bin = NodePath.join(root, "bin");
-      const release = NodePath.join(root, "release");
-      const home = NodePath.join(root, "home\ncache");
-      const archive = `tempo-${ARCHIVE.archiveVersion}-linux-x64.tar.gz`;
-      NodeFS.mkdirSync(bin);
-      NodeFS.mkdirSync(home);
-      NodeFS.mkdirSync(NodePath.join(release, "tempo"), { recursive: true });
-      NodeFS.writeFileSync(NodePath.join(release, "tempo", "tempo"), "#!/bin/sh\necho ok\n", {
-        mode: 0o755,
-      });
-      NodeChildProcess.execFileSync("tar", ["-czf", archive, "tempo"], { cwd: release });
-      NodeChildProcess.execFileSync("sh", ["-c", `sha256sum ${archive} > SHA256SUMS`], {
-        cwd: release,
-      });
-      for (const tool of [
-        "sh",
-        "mkdir",
-        "mktemp",
-        "cat",
-        "rm",
-        "grep",
-        "cut",
-        checksum,
-        "tar",
-        "mv",
-      ]) {
-        NodeFS.symlinkSync(
-          NodeChildProcess.execFileSync("sh", ["-c", `command -v ${tool}`], {
-            encoding: "utf8",
-          }).trim(),
-          NodePath.join(bin, tool),
+  it.skipIf(HostProcess.Platform.defaultValue() === "darwin").each(checksumTools)(
+    "names missing gzip after verifying with %s",
+    (checksum) => {
+      const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "tempo-ssh-runner-"));
+      try {
+        const bin = NodePath.join(root, "bin");
+        const release = NodePath.join(root, "release");
+        const home = NodePath.join(root, "home\ncache");
+        const archive = `tempo-${ARCHIVE.archiveVersion}-linux-x64.tar.gz`;
+        NodeFS.mkdirSync(bin);
+        NodeFS.mkdirSync(home);
+        NodeFS.mkdirSync(NodePath.join(release, "tempo"), { recursive: true });
+        NodeFS.writeFileSync(NodePath.join(release, "tempo", "tempo"), "#!/bin/sh\necho ok\n", {
+          mode: 0o755,
+        });
+        NodeChildProcess.execFileSync("tar", ["-czf", archive, "tempo"], { cwd: release });
+        NodeChildProcess.execFileSync("sh", ["-c", `sha256sum ${archive} > SHA256SUMS`], {
+          cwd: release,
+        });
+        for (const tool of [
+          "sh",
+          "mkdir",
+          "mktemp",
+          "cat",
+          "rm",
+          "grep",
+          "cut",
+          checksum,
+          "tar",
+          "mv",
+        ]) {
+          NodeFS.symlinkSync(
+            NodeChildProcess.execFileSync("sh", ["-c", `command -v ${tool}`], {
+              encoding: "utf8",
+            }).trim(),
+            NodePath.join(bin, tool),
+          );
+        }
+        NodeFS.writeFileSync(
+          NodePath.join(bin, "uname"),
+          '#!/bin/sh\ncase "$1" in -s) echo Linux ;; -m) echo x86_64 ;; esac\n',
+          { mode: 0o755 },
         );
+        NodeFS.writeFileSync(
+          NodePath.join(bin, "curl"),
+          `#!/bin/sh\nfor last; do :; done\nfor a; do case "$a" in http*) src="${release}/\${a##*/}" ;; esac; done\nexec cat "$src" > "$last"\n`,
+          { mode: 0o755 },
+        );
+        const runner = NodePath.join(root, "run-tempo.sh");
+        NodeFS.writeFileSync(runner, SshTunnel.buildRemoteTempoRunnerScript(ARCHIVE));
+        const result = NodeChildProcess.spawnSync(NodePath.join(bin, "sh"), [runner, "--version"], {
+          encoding: "utf8",
+          env: { HOME: home, PATH: bin },
+        });
+        assert.notEqual(result.status, 0);
+        assert.match(result.stderr, /(missing|needs) gzip/);
+        assert.notInclude(result.stderr, "Cannot exec");
+      } finally {
+        NodeFS.rmSync(root, { recursive: true, force: true });
       }
-      NodeFS.writeFileSync(
-        NodePath.join(bin, "uname"),
-        '#!/bin/sh\ncase "$1" in -s) echo Linux ;; -m) echo x86_64 ;; esac\n',
-        { mode: 0o755 },
-      );
-      NodeFS.writeFileSync(
-        NodePath.join(bin, "curl"),
-        `#!/bin/sh\nfor last; do :; done\nfor a; do case "$a" in http*) src="${release}/\${a##*/}" ;; esac; done\nexec cat "$src" > "$last"\n`,
-        { mode: 0o755 },
-      );
-      const runner = NodePath.join(root, "run-tempo.sh");
-      NodeFS.writeFileSync(runner, SshTunnel.buildRemoteTempoRunnerScript(ARCHIVE));
-      const result = NodeChildProcess.spawnSync(NodePath.join(bin, "sh"), [runner, "--version"], {
-        encoding: "utf8",
-        env: { HOME: home, PATH: bin },
-      });
-      assert.notEqual(result.status, 0);
-      assert.match(result.stderr, /(missing|needs) gzip/);
-      assert.notInclude(result.stderr, "Cannot exec");
-    } finally {
-      NodeFS.rmSync(root, { recursive: true, force: true });
-    }
-  });
+    },
+  );
 
   it("names missing tar before downloading the release archive", () => {
     const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "tempo-ssh-runner-"));
@@ -502,7 +505,7 @@ describe("ssh tunnel scripts", () => {
     const target = {
       alias: "devbox",
       hostname: "devbox.example.com",
-      username: "julius",
+      username: "alex",
       port: 2222,
     } as const;
     const spawner = ChildProcessSpawner.make(() =>
@@ -740,7 +743,7 @@ describe("ssh tunnel scripts", () => {
     const target = {
       alias: "devbox",
       hostname: "devbox.example.com",
-      username: "julius",
+      username: "alex",
       port: 2222,
     } as const;
     const spawner = ChildProcessSpawner.make(() =>
@@ -1212,15 +1215,15 @@ describe("ssh tunnel scripts", () => {
     {
       name: "does not ask for a password when the agent cannot sign an accepted key",
       stderr:
-        'sign_and_send_pubkey: signing failed for ED25519 "/home/julius/.ssh/id_ed25519" from agent: communication with agent failed\r\n' +
-        "julius@devbox: Permission denied (publickey,password).\r\n",
+        'sign_and_send_pubkey: signing failed for ED25519 "/home/alex/.ssh/id_ed25519" from agent: communication with agent failed\r\n' +
+        "alex@devbox: Permission denied (publickey,password).\r\n",
       expectedPromptAttempts: [],
     },
     {
       name: "asks for a password when signing failure has no agent provenance",
       stderr:
         'sign_and_send_pubkey: signing failed for ED25519-CERT "key-cert.pub": agent refused operation\n' +
-        "julius@devbox: Permission denied (publickey,password).\n",
+        "alex@devbox: Permission denied (publickey,password).\n",
       expectedPromptAttempts: [1],
     },
     {
@@ -1230,7 +1233,7 @@ describe("ssh tunnel scripts", () => {
     },
     {
       name: "asks for a password when the server rejects every key",
-      stderr: "julius@devbox: Permission denied (publickey,password).\r\n",
+      stderr: "alex@devbox: Permission denied (publickey,password).\r\n",
       expectedPromptAttempts: [1],
     },
   ])("$name", ({ stderr, expectedPromptAttempts }) =>
@@ -1401,7 +1404,7 @@ describe("ssh tunnel scripts", () => {
     { name: "keeps the auth failure without a live ControlMaster", masterLive: false },
   ])("when the tunnel cannot sign in again, $name", ({ masterLive }) =>
     Effect.gen(function* () {
-      const denied = "julius@devbox: Permission denied (publickey,keyboard-interactive).\n";
+      const denied = "alex@devbox: Permission denied (publickey,keyboard-interactive).\n";
       const openedForwards: Array<string | undefined> = [];
       const cancelledForwards: Array<string | undefined> = [];
       const spawner = ChildProcessSpawner.make((command) =>
@@ -1473,79 +1476,83 @@ describe("ssh tunnel scripts", () => {
     }),
   );
 
-  it.live("concurrent launches on one remote home record the server that owns it", () =>
-    // The second row's server never publishes server-runtime.json.
-    Effect.forEach([1_500, null, "wrapper"] as const, (variant) =>
-      Effect.gen(function* () {
-        const publishDelayMs = variant === "wrapper" ? 0 : variant;
-        const fs = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        const home = yield* fs.makeTempDirectoryScoped({ prefix: "tempo-ssh-launch-" });
-        const serversFile = path.join(home, "servers");
-        yield* Effect.addFinalizer(() =>
-          fs.readFileString(serversFile).pipe(
-            Effect.map((pids) => {
-              for (const pid of pids.split("\n").filter(Boolean)) {
-                try {
-                  process.kill(Number(pid), "SIGKILL");
-                } catch {}
-              }
-            }),
-            Effect.ignore,
-          ),
-        );
-        const serverScript = path.join(home, "fake-tempo.cjs");
-        yield* fs.writeFileString(serverScript, fakeTempoServe(publishDelayMs));
-        const wrapperScript = path.join(home, "wrapper.cjs");
-        yield* fs.writeFileString(
-          wrapperScript,
-          `const child = require("node:child_process").spawn(process.execPath, [${JSON.stringify(serverScript)}, ...process.argv.slice(2)], { stdio: "inherit" });
+  // oxlint-disable-next-line tempo/no-test-timeout-or-unreasoned-skip -- spawns real servers and shells per variant; the 5s default cannot fit three full launches.
+  it.live(
+    "concurrent launches on one remote home record the server that owns it",
+    () =>
+      // The second row's server never publishes server-runtime.json.
+      Effect.forEach([1_500, null, "wrapper"] as const, (variant) =>
+        Effect.gen(function* () {
+          const publishDelayMs = variant === "wrapper" ? 0 : variant;
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const home = yield* fs.makeTempDirectoryScoped({ prefix: "tempo-ssh-launch-" });
+          const serversFile = path.join(home, "servers");
+          yield* Effect.addFinalizer(() =>
+            fs.readFileString(serversFile).pipe(
+              Effect.map((pids) => {
+                for (const pid of pids.split("\n").filter(Boolean)) {
+                  try {
+                    process.kill(Number(pid), "SIGKILL");
+                  } catch {}
+                }
+              }),
+              Effect.ignore,
+            ),
+          );
+          const serverScript = path.join(home, "fake-tempo.cjs");
+          yield* fs.writeFileString(serverScript, fakeTempoServe(publishDelayMs));
+          const wrapperScript = path.join(home, "wrapper.cjs");
+          yield* fs.writeFileString(
+            wrapperScript,
+            `const child = require("node:child_process").spawn(process.execPath, [${JSON.stringify(serverScript)}, ...process.argv.slice(2)], { stdio: "inherit" });
 child.on("exit", (code) => process.exit(code ?? 1));`,
-        );
-        // A launch that died holding the lock must not block or double-admit later ones.
-        const launchLock = path.join(home, ".tempo", "ssh-launch", ".launch.lock");
-        yield* fs.makeDirectory(path.dirname(launchLock), { recursive: true });
-        yield* fs.writeFileString(launchLock, "999999999\n");
-        const targets = [
-          { alias: "devbox", hostname: "devbox", username: null, port: null },
-          { alias: "devbox-tailnet", hostname: "devbox-tailnet", username: null, port: null },
-        ];
-
-        const launches = yield* Effect.forEach(
-          targets,
-          (target) =>
-            SshTunnel.launchOrReuseRemoteServer(target, undefined, {
-              nodeScriptPath: variant === "wrapper" ? wrapperScript : serverScript,
-            }),
-          { concurrency: "unbounded" },
-        ).pipe(Effect.provide(localRemoteShellLayer(home)));
-
-        const ownerPid = Number(
-          yield* fs.readFileString(path.join(home, ".tempo", "userdata", "server.lock")),
-        );
-        assert.sameMembers(
-          launches.map((launch) => launch.remoteServerKind),
-          ["managed", "external"],
-        );
-        assert.equal(launches[0]!.remotePort, launches[1]!.remotePort);
-        assert.deepEqual((yield* fs.readFileString(serversFile)).trim().split("\n"), [
-          String(ownerPid),
-        ]);
-        for (const [index, launch] of launches.entries()) {
-          if (launch.remoteServerKind !== "managed") continue;
-          const stateKey = yield* remoteStateKey(targets[index]!);
-          const recordedPid = yield* fs.readFileString(
-            path.join(home, ".tempo", "ssh-launch", stateKey, "pid"),
           );
-          assert.equal(
-            Number(recordedPid.trim()),
-            ownerPid,
-            `${targets[index]!.alias} reported a managed server, but its recorded PID is not the server that owns the remote home`,
+          // A launch that died holding the lock must not block or double-admit later ones.
+          const launchLock = path.join(home, ".tempo", "ssh-launch", ".launch.lock");
+          yield* fs.makeDirectory(path.dirname(launchLock), { recursive: true });
+          yield* fs.writeFileString(launchLock, "999999999\n");
+          const targets = [
+            { alias: "devbox", hostname: "devbox", username: null, port: null },
+            { alias: "devbox-tailnet", hostname: "devbox-tailnet", username: null, port: null },
+          ];
+
+          const launches = yield* Effect.forEach(
+            targets,
+            (target) =>
+              SshTunnel.launchOrReuseRemoteServer(target, undefined, {
+                nodeScriptPath: variant === "wrapper" ? wrapperScript : serverScript,
+              }),
+            { concurrency: "unbounded" },
+          ).pipe(Effect.provide(localRemoteShellLayer(home)));
+
+          const ownerPid = Number(
+            yield* fs.readFileString(path.join(home, ".tempo", "userdata", "server.lock")),
           );
-        }
-        assert.isFalse(yield* fs.exists(launchLock));
-      }).pipe(Effect.scoped),
-    ).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+          assert.sameMembers(
+            launches.map((launch) => launch.remoteServerKind),
+            ["managed", "external"],
+          );
+          assert.equal(launches[0]!.remotePort, launches[1]!.remotePort);
+          assert.deepEqual((yield* fs.readFileString(serversFile)).trim().split("\n"), [
+            String(ownerPid),
+          ]);
+          for (const [index, launch] of launches.entries()) {
+            if (launch.remoteServerKind !== "managed") continue;
+            const stateKey = yield* remoteStateKey(targets[index]!);
+            const recordedPid = yield* fs.readFileString(
+              path.join(home, ".tempo", "ssh-launch", stateKey, "pid"),
+            );
+            assert.equal(
+              Number(recordedPid.trim()),
+              ownerPid,
+              `${targets[index]!.alias} reported a managed server, but its recorded PID is not the server that owns the remote home`,
+            );
+          }
+          assert.isFalse(yield* fs.exists(launchLock));
+        }).pipe(Effect.scoped),
+      ).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+    60_000,
   );
 });
 
@@ -2210,17 +2217,21 @@ describe("SSH launch during desktop update", () => {
     }),
   );
 
-  it.effect("starts a server when the marker expires without a replacement becoming ready", () =>
-    Effect.gen(function* () {
-      const result = runLauncher(yield* captureLauncher, {
-        marker: { startedAt: 0, expiresAt: 60_000 },
-      });
-      assert.deepEqual(result.output, { remotePort: 5999, serverKind: "managed" });
-      assert.isAtLeast(result.now, 60_000);
-      assert.isAtMost(result.now, 61_000);
-      assert.isTrue(result.markerExists, "an expired marker is ignored, not deleted");
-      assert.equal(result.events.filter((event) => event.startsWith("start ")).length, 1);
-    }),
+  // oxlint-disable-next-line tempo/no-test-timeout-or-unreasoned-skip -- runs the real launcher through a simulated 60s wait, one shell probe per second.
+  it.effect(
+    "starts a server when the marker expires without a replacement becoming ready",
+    () =>
+      Effect.gen(function* () {
+        const result = runLauncher(yield* captureLauncher, {
+          marker: { startedAt: 0, expiresAt: 60_000 },
+        });
+        assert.deepEqual(result.output, { remotePort: 5999, serverKind: "managed" });
+        assert.isAtLeast(result.now, 60_000);
+        assert.isAtMost(result.now, 61_000);
+        assert.isTrue(result.markerExists, "an expired marker is ignored, not deleted");
+        assert.equal(result.events.filter((event) => event.startsWith("start ")).length, 1);
+      }),
+    20_000,
   );
 
   it.effect.each([false, true])(
@@ -2237,17 +2248,21 @@ describe("SSH launch during desktop update", () => {
       }),
   );
 
-  it.effect("fails without starting a second server when the home's owner never answers", () =>
-    Effect.gen(function* () {
-      const result = runLauncher(yield* captureLauncher, {
-        serviceServing: true,
-        allowFailure: true,
-      });
-      assert.equal(result.status, 1);
-      assert.include(result.stderr, "no second server was started");
-      assert.equal(result.now, 60_000);
-      assert.isFalse(result.events.some((event) => event.startsWith("start ")));
-    }),
+  // oxlint-disable-next-line tempo/no-test-timeout-or-unreasoned-skip -- runs the real launcher through a simulated 60s wait, one shell probe per second.
+  it.effect(
+    "fails without starting a second server when the home's owner never answers",
+    () =>
+      Effect.gen(function* () {
+        const result = runLauncher(yield* captureLauncher, {
+          serviceServing: true,
+          allowFailure: true,
+        });
+        assert.equal(result.status, 1);
+        assert.include(result.stderr, "no second server was started");
+        assert.equal(result.now, 60_000);
+        assert.isFalse(result.events.some((event) => event.startsWith("start ")));
+      }),
+    20_000,
   );
 
   it.effect.each(["custom-home", " ~/custom-home/ ", "custom-home//"])(

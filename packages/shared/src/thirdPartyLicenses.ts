@@ -1,6 +1,5 @@
-import { msg } from "gt-i18n";
+import { mFallback, msg } from "gt-i18n";
 import type { MessageResolver } from "./messageResolver.ts";
-import { bridgeResolver } from "./resolveMarked.ts";
 
 export interface ThirdPartyLicenseEntry {
   readonly bundles: ReadonlyArray<string>;
@@ -41,7 +40,9 @@ function decodeEntry(
   resolve: MessageResolver,
 ): ThirdPartyLicenseEntry {
   if (!isRecord(value)) {
-    throw new Error(resolve(msg`License entry ${{ number: String(index + 1) }} is not an object.`));
+    throw new Error(
+      resolve(msg("License entry {number} is not an object.", { number: String(index + 1) })),
+    );
   }
   if (
     !isStringArray(value.bundles) ||
@@ -54,7 +55,7 @@ function decodeEntry(
     (value.version !== null && typeof value.version !== "string")
   ) {
     throw new Error(
-      resolve(msg`License entry ${{ number: String(index + 1) }} has an invalid shape.`),
+      resolve(msg("License entry {number} has an invalid shape.", { number: String(index + 1) })),
     );
   }
   return {
@@ -70,9 +71,8 @@ function decodeEntry(
 
 export function decodeThirdPartyLicenseManifest(
   value: unknown,
-  resolve: MessageResolver = bridgeResolver(),
+  resolve: MessageResolver = mFallback,
 ): ThirdPartyLicenseManifest {
-  resolve = bridgeResolver(resolve);
   if (!isRecord(value) || value.schemaVersion !== 1 || !Array.isArray(value.entries)) {
     throw new Error(resolve(msg("The open-source license manifest has an unsupported format.")));
   }
@@ -82,7 +82,7 @@ export function decodeThirdPartyLicenseManifest(
     const key = thirdPartyLicenseEntryKey(entry);
     if (entryKeys.has(key)) {
       throw new Error(
-        resolve(msg`The open-source license manifest contains a duplicate entry: ${{ key }}`),
+        resolve(msg("The open-source license manifest contains a duplicate entry: {key}", { key })),
       );
     }
     entryKeys.add(key);
@@ -96,9 +96,8 @@ export function decodeThirdPartyLicenseManifest(
 export function filterThirdPartyLicenseEntries(
   entries: ReadonlyArray<ThirdPartyLicenseEntry>,
   query: string,
-  resolve: MessageResolver = bridgeResolver(),
+  resolve: MessageResolver = mFallback,
 ): ReadonlyArray<ThirdPartyLicenseEntry> {
-  resolve = bridgeResolver(resolve);
   const terms = query
     .trim()
     .toLowerCase()
@@ -133,9 +132,8 @@ const BUNDLE_LABELS: Readonly<Record<string, string>> = {
 
 export function formatLicenseBundles(
   bundles: ReadonlyArray<string>,
-  resolve: MessageResolver = bridgeResolver(),
+  resolve: MessageResolver = mFallback,
 ): string {
-  resolve = bridgeResolver(resolve);
   return bundles
     .map((bundle) =>
       Object.prototype.hasOwnProperty.call(BUNDLE_LABELS, bundle)

@@ -2,12 +2,13 @@ import {
   commandHighlightLanguage,
   withVisibleControlCharacters,
 } from "@drgloo/client-runtime/work-log/command-label";
-import { msg, useGT } from "gt-react";
+import { useGT } from "gt-react";
 import { CheckIcon, CopyIcon, PlayIcon } from "lucide-react";
-import { Suspense, use } from "react";
+import { Suspense, use, useRef } from "react";
 
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { useRenderedAppearance } from "../../hooks/useTheme";
+import { showAnchoredCopyErrorToast } from "../ui/anchoredCopyToast";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { RenderErrorBoundary } from "../RenderErrorBoundary";
@@ -63,8 +64,9 @@ export function ShellCommandBlock({
   const gt = useGT();
   const resolvedTheme = useRenderedAppearance();
   const code = withVisibleControlCharacters(command.trim());
+  const copyRef = useRef<HTMLButtonElement>(null);
   const { copyToClipboard, isCopied: copied } = useCopyToClipboard({
-    errorMessage: msg("Could not copy the command."),
+    onError: (error: Error) => showAnchoredCopyErrorToast(copyRef, error),
   });
   if (!code) return null;
   const plain = <PlainWords code={code} />;
@@ -91,6 +93,7 @@ export function ShellCommandBlock({
           label={copied ? gt("Copied") : gt("Copy command")}
           render={
             <Button
+              ref={copyRef}
               type="button"
               variant="ghost-muted"
               size="icon-xs"

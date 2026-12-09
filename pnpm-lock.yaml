@@ -364,7 +364,7 @@ packageExtensionsChecksum: sha256-/aTpW48kFr3+BpwP90JCGT6W9cSLEJW36slUpshdY/Y=
 pnpmfileChecksum: sha256-PU1PBkgZdDXeD1zDYojc1MO0M2gnWS6WyiEtlDsY11o=
 
 patchedDependencies:
-  '@cursor/sdk@1.5.4': 2f38a1db81226ba2173155dfd3bc94d22a9f147b9f834305287edd16622a191e
+  '@cursor/sdk@1.5.4': 4c15f82d30611c60da676cfa446050b3acaf938b1ce735ebca1a14aae266ad53
   '@effect/platform-node-shared@4.2.0': 393050df0c8016bd28dd54bd330bd658ad48bc1a7b0fc25c007d772fc430f987
   '@effect/vitest@4.2.0': ad2db0b4df808cf52800fb8320afbf7b7a008b16c9c5e3d19c97c489581b20c0
   '@exodus/bytes@1.15.1': ceab67463db8cb74dcb2ced48eff4cc8ae9de925ae4cd2173a59a0dfba667bd8
@@ -856,7 +856,7 @@ importers:
         version: 0.3.321(@anthropic-ai/sdk@0.93.0(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.2(supports-color@8.1.1)(zod@4.6.7))(zod@4.6.7)
       '@cursor/sdk':
         specifier: 1.5.4
-        version: 1.5.4(patch_hash=2f38a1db81226ba2173155dfd3bc94d22a9f147b9f834305287edd16622a191e)(zod@4.6.7)
+        version: 1.5.4(patch_hash=4c15f82d30611c60da676cfa446050b3acaf938b1ce735ebca1a14aae266ad53)(zod@4.6.7)
       '@drgloo/issue-tracker-jira':
         specifier: workspace:*
         version: link:../../packages/issue-tracker-jira
@@ -1113,6 +1113,9 @@ importers:
       '@legendapp/list':
         specifier: 3.9.0
         version: 3.9.0(patch_hash=1c5ab5643cdf09cf0946f592f1d152e52d35785d10d113239bd41aa42c30b2f4)(react-dom@19.3.0(react@19.3.0))(react-native@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(bufferutil@4.1.0)(supports-color@8.1.1)(utf-8-validate@6.0.6))(@types/react@19.3.0)(bufferutil@4.1.0)(react@19.3.0)(supports-color@8.1.1)(utf-8-validate@6.0.6))(react@19.3.0)
+      '@noble/ciphers':
+        specifier: 1.3.0
+        version: 1.3.0
       '@noble/hashes':
         specifier: 'catalog:'
         version: 1.8.0
@@ -1227,6 +1230,9 @@ importers:
       lucide-react:
         specifier: ^0.564.0
         version: 0.564.0(react@19.3.0)
+      parse5:
+        specifier: 8.0.1
+        version: 8.0.1
       pdfjs-dist:
         specifier: 6.4.299
         version: 6.4.299
@@ -1429,8 +1435,8 @@ importers:
         specifier: 4.2.0
         version: 4.2.0(patch_hash=15c9b2ba13f36064f7632ed935b162b6be2d9ac11b85ad81bcd5cef3b667e8ca)
       gt-i18n:
-        specifier: 2.0.0-samsara.15
-        version: 2.0.0-samsara.15(typescript@6.0.3)
+        specifier: 1.0.40
+        version: 1.0.40(patch_hash=77981f49dad4d034c1f33587574c13f53e0f97a9a56089f0c42f6c1299c0780b)
       jszip:
         specifier: 3.10.1
         version: 3.10.1
@@ -1679,7 +1685,7 @@ importers:
     dependencies:
       '@cursor/sdk':
         specifier: 1.5.4
-        version: 1.5.4(patch_hash=2f38a1db81226ba2173155dfd3bc94d22a9f147b9f834305287edd16622a191e)(zod@4.6.7)
+        version: 1.5.4(patch_hash=4c15f82d30611c60da676cfa446050b3acaf938b1ce735ebca1a14aae266ad53)(zod@4.6.7)
       '@drgloo/contracts':
         specifier: workspace:*
         version: link:../contracts
@@ -2045,8 +2051,8 @@ importers:
         specifier: ^1.6.0
         version: 1.6.0
       gt-i18n:
-        specifier: 2.0.0-samsara.15
-        version: 2.0.0-samsara.15(typescript@6.0.3)
+        specifier: 1.0.40
+        version: 1.0.40(patch_hash=77981f49dad4d034c1f33587574c13f53e0f97a9a56089f0c42f6c1299c0780b)
       hast-util-sanitize:
         specifier: ^5.0.2
         version: 5.0.2
@@ -4965,6 +4971,10 @@ packages:
     peerDependencies:
       '@emnapi/core': ^1.7.1 || 2.0.0-beta.2
       '@emnapi/runtime': ^1.7.1 || 2.0.0-beta.2
+
+  '@noble/ciphers@1.3.0':
+    resolution: {integrity: sha512-2I0gnIVPtfnMw9ee9h1dJG7tp81+8Ob3OJb3Mv37rx5L40/b0i7djjCVvGOVqc9AEIQyvyu1i6ypKdFw8R8gQw==}
+    engines: {node: ^14.21.3 || >=16}
 
   '@noble/curves@1.9.1':
     resolution: {integrity: sha512-k11yZxZg+t+gWvBbIswW0yoJlu8cHOC7dhunwOzoWH/mXGBiYyR4YY6hAEK/3EUs4UpB8la1RfdRpeGsFHkWsA==}
@@ -10217,9 +10227,6 @@ packages:
   gt-i18n@1.0.40:
     resolution: {integrity: sha512-EbDhYhtyUrZI4iBSWpe1AMRoYrmEn52/hnVG6NAqVhVvY85t15JCJWMdVOkDoB1TRVH9nbSzAttaYwcv0LF3KQ==}
 
-  gt-i18n@2.0.0-samsara.15:
-    resolution: {integrity: sha512-9BoGD48bw0lYpgvAZ4M23hbtG14gOU58ElhPQwHV+GKib/Sg0f8v5KP2KQw7iNTghatwWi0Akk8Id9nEkfNUWw==}
-
   gt-react-native@11.4.18:
     resolution: {integrity: sha512-juASbGUn0R4fFZdr8qR7wovAXliH5RD3djZwkGL5x4ALp8/1J6fR1t8q0uF1Iq0GrsIcuE4oKjVgROCyMiXudA==}
     peerDependencies:
@@ -12073,8 +12080,8 @@ packages:
     resolution: {integrity: sha512-kZFnouyVv7eP/Phmrlo9FK+zcAdriZJvzxXHF1Sl1P377WSGe2G/JxVolhTrB/jeV47lKImhNUsijjHAAbcl/A==}
 
   react-native-enriched-markdown@file:apps/mobile/deps/react-native-enriched-markdown-1.2.0-tempo.20-f770272a.tgz:
-    resolution: {integrity: sha512-BRipWs/+LPD+GTOm0d0d0cRMvngPbvYPLP+Fn54yM4GVZ91f5dxI52djZubqS/m7a02Z6slNzLU3lziZKLbPBQ==, tarball: file:apps/mobile/deps/react-native-enriched-markdown-1.2.0-tempo.20-f770272a.tgz}
-    version: 1.2.0-t3.20
+    resolution: {integrity: sha512-reOb4WJyjsLRvKoLxv5cLmVzWLiycG2ezt5/QJWCJySHjtKZ9VKT6ewb/VwxxYX1fFL27g97V4YuY6XLyC3M9A==, tarball: file:apps/mobile/deps/react-native-enriched-markdown-1.2.0-tempo.20-f770272a.tgz}
+    version: 1.2.0-tempo.20
     peerDependencies:
       katex: '>=0.16.0'
       react: '*'
@@ -14666,7 +14673,7 @@ snapshots:
   '@cursor/sdk-win32-x64@1.5.4':
     optional: true
 
-  '@cursor/sdk@1.5.4(patch_hash=2f38a1db81226ba2173155dfd3bc94d22a9f147b9f834305287edd16622a191e)(zod@4.6.7)':
+  '@cursor/sdk@1.5.4(patch_hash=4c15f82d30611c60da676cfa446050b3acaf938b1ce735ebca1a14aae266ad53)(zod@4.6.7)':
     dependencies:
       '@statsig/js-client': 3.31.0
       zod: 4.6.7
@@ -16320,6 +16327,8 @@ snapshots:
       '@emnapi/runtime': 2.0.0-beta.2
       '@tybys/wasm-util': 0.10.4
     optional: true
+
+  '@noble/ciphers@1.3.0': {}
 
   '@noble/curves@1.9.1':
     dependencies:
@@ -21350,14 +21359,6 @@ snapshots:
     dependencies:
       '@generaltranslation/format': 0.1.9(patch_hash=7ca0b15278ca17ec454b9861a992830eaa79e7afbb966c1159f35111420d43a9)
       generaltranslation: 9.5.9
-
-  gt-i18n@2.0.0-samsara.15(typescript@6.0.3):
-    dependencies:
-      '@generaltranslation/format': 1.0.0-samsara.13
-      '@generaltranslation/icu': 1.0.0-samsara.11
-      generaltranslation: 10.0.0-samsara.14(typescript@6.0.3)
-    transitivePeerDependencies:
-      - typescript
 
   gt-react-native@11.4.18(patch_hash=9e9babb38642464db18e12d1a9f3531acda06056cfee82ee0261ba8bdc1aefaa)(react-native@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(bufferutil@4.1.0)(supports-color@8.1.1)(utf-8-validate@6.0.6))(@types/react@19.3.0)(bufferutil@4.1.0)(react@19.3.0)(supports-color@8.1.1)(utf-8-validate@6.0.6))(react@19.3.0):
     dependencies:

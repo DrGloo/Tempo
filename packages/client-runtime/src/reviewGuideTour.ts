@@ -1,7 +1,7 @@
 import type { FileDiffMetadata } from "@pierre/diffs";
 import type { PullRequestReviewGuideExcerpt, PullRequestReviewGuideStop } from "@drgloo/contracts";
 import { quoteGitPatchPath } from "@drgloo/shared/gitPatchPath";
-import { mFallback, msg, plural, part } from "gt-i18n";
+import { mFallback, msg } from "gt-i18n";
 import type { MessageResolver } from "./errors/translatable.ts";
 
 export function stepTourPosition(current: number, delta: 1 | -1, stopCount: number): number {
@@ -23,15 +23,7 @@ export function stopSubline(
 ): string {
   const count = stopFilePaths(stop).length;
   if (count === 0) return resolve(msg("Context, no code"));
-  return resolve(
-    msg`${plural(
-      { count },
-      {
-        one: part`${{ count }} file`,
-        other: part`${{ count }} files`,
-      },
-    )}`,
-  );
+  return resolve(msg("{count, plural, one {{count} file} other {{count} files}}", { count }));
 }
 
 function noteMarker(index: number): string {

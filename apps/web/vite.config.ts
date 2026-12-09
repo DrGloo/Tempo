@@ -1,7 +1,5 @@
-import * as NodeFS from "node:fs";
-import * as NodePath from "node:path";
+// @effect-diagnostics nodeBuiltinImport:off - Vite config runs in Node and needs zlib.
 import * as NodeZlib from "node:zlib";
-import * as NodeURL from "node:url";
 
 import react from "@vitejs/plugin-react";
 import { tanstackRouter } from "@tanstack/router-plugin/vite";
@@ -13,63 +11,6 @@ import { defineConfig, type Connect, type Plugin } from "vite-plus";
 import * as Hash from "effect/Hash";
 import pkg from "./package.json" with { type: "json" };
 import pdfjsPkg from "pdfjs-dist/package.json" with { type: "json" };
-
-const clientRuntimeGtI18nRoot = NodeFS.realpathSync(
-  NodeURL.fileURLToPath(
-    new URL("../../packages/client-runtime/node_modules/gt-i18n", import.meta.url),
-  ),
-);
-
-const clientRuntimeGtI18nFiles: Record<string, string> = {
-  "gt-i18n": "dist/index.mjs",
-  "gt-i18n/internal": "dist/internal.mjs",
-  "gt-i18n/internal/compat": "dist/internal-compat.mjs",
-  "gt-i18n/internal/cookies": "dist/internal-cookies.mjs",
-  "gt-i18n/internal/string": "dist/internal-string.mjs",
-};
-
-/**
- * Keep client-runtime on gt-i18n@2 while gt-react keeps nested gt-i18n@1.
- * Both majors write `globalThis.__generaltranslation.i18n`; remap @2 to
- * `i18n-v2` so SPA init and `mFallback` do not share one broken config.
- */
-function clientRuntimeGtI18nPlugin(): Plugin {
-  return {
-    name: "tempo-client-runtime-gt-i18n",
-    enforce: "pre",
-    resolveId(source, importer) {
-      if (!importer) return null;
-      const file = clientRuntimeGtI18nFiles[source];
-      if (!file) return null;
-      if (!importer.includes(`${NodePath.sep}client-runtime${NodePath.sep}`)) return null;
-      return NodePath.join(clientRuntimeGtI18nRoot, file);
-    },
-    transform(code, id) {
-      if (
-        !id.includes(`${NodePath.sep}gt-i18n@2.`) ||
-        !id.includes(`${NodePath.sep}gt-i18n${NodePath.sep}`)
-      ) {
-        return null;
-      }
-      let next = code;
-      // Isolate @2 singletons from gt-react's shared `i18n` bag.
-      if (next.includes('namespace: "i18n"') || next.includes("namespace: 'i18n'")) {
-        next = next
-          .replaceAll('namespace: "i18n"', 'namespace: "i18n-v2"')
-          .replaceAll("namespace: 'i18n'", "namespace: 'i18n-v2'");
-      }
-      // gt-react installs an I18nConfig without formatMessageTree into the shared
-      // bag; @2's mFallback then crashes. Always format source text directly.
-      if (next.includes("config.formatMessageTree")) {
-        next = next.replaceAll(
-          "const config = isI18nConfigInitialized() ? getI18nConfig() : void 0;",
-          "const config = void 0;",
-        );
-      }
-      return next === code ? null : next;
-    },
-  };
-}
 
 import { DEV_PROXIED_PATH_PREFIXES } from "@drgloo/shared/devProxy";
 
@@ -452,14 +393,11 @@ export default defineConfig(({ command, mode }) => {
           }),
       tanstackRouter({ autoCodeSplitting: true }),
       react({ compiler: true }),
-      clientRuntimeGtI18nPlugin(),
       tailwindPlugins(bundledDev),
       warmBundledDevPlugin(),
       bundledDev ? bundledDevStableNamesPlugin() : undefined,
     ],
     optimizeDeps: {
-      // Prebundling collapses gt-i18n@1 (gt-react) and @2 (client-runtime).
-      exclude: ["gt-i18n", "gt-i18n/internal"],
       include: [
         "@pierre/diffs",
         "@pierre/diffs/edit",

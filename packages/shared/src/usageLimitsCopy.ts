@@ -4,9 +4,8 @@ import type {
   ServerProviderUsageLimits,
   ServerProviderUsageWindow,
 } from "@drgloo/contracts";
-import { msg, plural, part, type Msg } from "gt-i18n";
+import { mFallback, msg } from "gt-i18n";
 import type { MessageResolver } from "./messageResolver.ts";
-import { bridgeResolver } from "./resolveMarked.ts";
 
 import {
   collectExternalUsageLinks as collectExternalUsageLinksWith,
@@ -24,10 +23,10 @@ const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
 const CURSOR_USAGE_WINDOW_COPY: Readonly<
-  Record<string, { readonly label: string | Msg; readonly description: string }>
+  Record<string, { readonly label: string | string; readonly description: string }>
 > = {
   totalPercentUsed: {
-    label: msg({ context: "usage limit covering the whole plan" })`Overall`,
+    label: msg("Overall", { $context: "usage limit covering the whole plan" }),
     description: msg("All usage on your plan this billing cycle."),
   },
   autoPercentUsed: {
@@ -44,9 +43,8 @@ const CURSOR_USAGE_WINDOW_COPY: Readonly<
 export function cursorUsageWindowDetails(
   id: string,
   pool: LimitPool,
-  resolve: MessageResolver = bridgeResolver(),
+  resolve: MessageResolver = mFallback,
 ) {
-  resolve = bridgeResolver(resolve);
   const details = cursorUsageWindowDetailsBase(id, pool);
   const copy = CURSOR_USAGE_WINDOW_COPY[id];
   if (!details || !copy) return details;
@@ -60,20 +58,18 @@ export function cursorUsageWindowDetails(
 /** @public */
 export function collectExternalUsageLinks(
   presentations: LimitPresentations,
-  resolve: MessageResolver = bridgeResolver(),
+  resolve: MessageResolver = mFallback,
 ) {
-  resolve = bridgeResolver(resolve);
   return collectExternalUsageLinksWith(presentations, (provider, environment) =>
-    resolve(msg`${{ provider }} on ${{ environment }}`),
+    resolve(msg("{provider} on {environment}", { provider, environment })),
   );
 }
 
 /** @public */
 export function limitsNotice(
   limits: ServerProviderUsageLimits,
-  resolve: MessageResolver = bridgeResolver(),
+  resolve: MessageResolver = mFallback,
 ): string | null {
-  resolve = bridgeResolver(resolve);
   if (limits.needsUsageAccess) {
     return resolve(msg("Allow usage access to show this agent's limits."));
   }
@@ -89,9 +85,8 @@ export function limitsNotice(
 /** @public */
 export function collectLimitNotices(
   presentations: LimitPresentations,
-  resolve: MessageResolver = bridgeResolver(),
+  resolve: MessageResolver = mFallback,
 ): readonly string[] {
-  resolve = bridgeResolver(resolve);
   const label = (environmentLabel: string, subject: string) =>
     presentations.size > 1 ? `${environmentLabel} · ${subject}` : subject;
   const notices = new Set<string>();
@@ -118,7 +113,10 @@ export function collectLimitNotices(
       } else if (source.accounts.length === 0 && source.unreadProviders?.length) {
         notices.add(
           resolve(
-            msg`${{ source: label(environmentLabel, source.label) }}: No Codex, Claude, or Grok accounts. Skipped ${{ providers: source.unreadProviders.join(", ") }}.`,
+            msg("{source}: No Codex, Claude, or Grok accounts. Skipped {providers}.", {
+              source: label(environmentLabel, source.label),
+              providers: source.unreadProviders.join(", "),
+            }),
           ),
         );
       } else if (
@@ -126,7 +124,11 @@ export function collectLimitNotices(
         0
       ) {
         notices.add(
-          resolve(msg`${{ source: label(environmentLabel, source.label) }}: No accounts reported.`),
+          resolve(
+            msg("{source}: No accounts reported.", {
+              source: label(environmentLabel, source.label),
+            }),
+          ),
         );
       }
       for (const account of source.accounts) {
@@ -141,15 +143,14 @@ export function collectLimitNotices(
 }
 
 /** @public */
-export function formatDuration(ms: number, resolve: MessageResolver = bridgeResolver()): string {
-  resolve = bridgeResolver(resolve);
+export function formatDuration(ms: number, resolve: MessageResolver = mFallback): string {
   const remaining = Math.max(0, ms);
   const days = Math.floor(remaining / DAY);
   const hours = Math.floor((remaining % DAY) / HOUR);
   const minutes = Math.floor((remaining % HOUR) / MINUTE);
-  if (days > 0) return resolve(msg`${{ days }}d ${{ hours }}h`);
-  if (hours > 0) return resolve(msg`${{ hours }}h ${{ minutes }}m`);
-  return resolve(msg`${{ minutes }}m`);
+  if (days > 0) return resolve(msg("{days}d {hours}h", { days, hours }));
+  if (hours > 0) return resolve(msg("{hours}h {minutes}m", { hours, minutes }));
+  return resolve(msg("{minutes}m", { minutes }));
 }
 
 /** @public */
@@ -158,9 +159,8 @@ export function resetCreditChoices(
   input: ProviderConsumeResetCreditInput,
   now: number,
   compact = false,
-  resolve: MessageResolver = bridgeResolver(),
+  resolve: MessageResolver = mFallback,
 ): ReadonlyArray<ResetCreditChoice> {
-  resolve = bridgeResolver(resolve);
   const expiresIn = (at: string | undefined) =>
     at ? formatDuration(Date.parse(at) - now, resolve) : null;
   if (credits.options && "instanceId" in input) {
@@ -171,12 +171,19 @@ export function resetCreditChoices(
         key: option.creditId,
         summary: expires
           ? resolve(
-              msg`${{ label: values.label }} · ${{ count: values.count }} left · expires in ${{ expires }}`,
+              msg("{label} · {count} left · expires in {expires}", {
+                label: values.label,
+                count: values.count,
+                expires,
+              }),
             )
-          : resolve(msg`${{ label: values.label }} · ${{ count: values.count }} left`),
-        actionLabel: resolve(msg({ context: "button that redeems a reset credit" })`Use`),
+          : resolve(msg("{label} · {count} left", { label: values.label, count: values.count })),
+        actionLabel: resolve(msg("Use", { $context: "button that redeems a reset credit" })),
         confirmDescription: resolve(
-          msg`${{ label: option.label }}: ${{ description: option.description }} This cannot be undone.`,
+          msg("{label}: {description} This cannot be undone.", {
+            label: option.label,
+            description: option.description,
+          }),
         ),
         availableCount: option.availableCount,
         input: { ...input, creditId: option.creditId },
@@ -193,26 +200,20 @@ export function resetCreditChoices(
           ? resolve(msg("No reset credits banked"))
           : compact
             ? expires
-              ? resolve(msg`${{ count }} banked · expires in ${{ expires }}`)
-              : resolve(msg`${{ count }} banked`)
+              ? resolve(msg("{count} banked · expires in {expires}", { count, expires }))
+              : resolve(msg("{count} banked", { count }))
             : expires
               ? resolve(
-                  msg`${plural(
-                    { count },
-                    {
-                      one: part`${{ count }} reset credit banked · next expires in ${{ expires }}`,
-                      other: part`${{ count }} reset credits banked · next expires in ${{ expires }}`,
-                    },
-                  )}`,
+                  msg(
+                    "{count, plural, one {{count} reset credit banked · next expires in {expires}} other {{count} reset credits banked · next expires in {expires}}}",
+                    { count, expires },
+                  ),
                 )
               : resolve(
-                  msg`${plural(
+                  msg(
+                    "{count, plural, one {{count} reset credit banked} other {{count} reset credits banked}}",
                     { count },
-                    {
-                      one: part`${{ count }} reset credit banked`,
-                      other: part`${{ count }} reset credits banked`,
-                    },
-                  )}`,
+                  ),
                 ),
       actionLabel: resolve(msg("Use reset")),
       confirmDescription: resolve(
@@ -233,18 +234,19 @@ export function resetCreditChoices(
 export function formatResetsIn(
   window: ServerProviderUsageWindow,
   now: number,
-  resolve: MessageResolver = bridgeResolver(),
+  resolve: MessageResolver = mFallback,
   style: "full" | "in" | "refill" = "full",
 ): string | null {
-  resolve = bridgeResolver(resolve);
   const countdown = resetCountdown(window, now);
   if (countdown === null) return null;
   if (countdown.kind === "now") return resolve(msg("resets now"));
   if (countdown.kind === "momentarily") return resolve(msg("Resets momentarily"));
   const duration = formatDuration(countdown.ms, resolve);
   if (style === "in") {
-    return resolve(msg({ context: "time until a usage window resets" })`in ${{ duration }}`);
+    return resolve(
+      msg("in {duration}", { $context: "time until a usage window resets", duration }),
+    );
   }
-  if (style === "refill") return resolve(msg`↻ ${{ duration }}`);
-  return resolve(msg`resets in ${{ duration }}`);
+  if (style === "refill") return resolve(msg("↻ {duration}", { duration }));
+  return resolve(msg("resets in {duration}", { duration }));
 }

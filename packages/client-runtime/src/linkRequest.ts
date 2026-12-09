@@ -318,10 +318,10 @@ export function linkRequestDisplay(
           access === undefined
             ? target === undefined
               ? resolve(msg("Linked a machine"))
-              : resolve(msg`Linked ${{ target }}`)
+              : resolve(msg("Linked {target}", { target }))
             : target === undefined
-              ? resolve(msg`Linked a machine · ${{ access }}`)
-              : resolve(msg`Linked ${{ target }} · ${{ access }}`),
+              ? resolve(msg("Linked a machine · {access}", { access }))
+              : resolve(msg("Linked {target} · {access}", { target, access })),
       };
     }
     case "declined":
@@ -333,7 +333,7 @@ export function linkRequestDisplay(
         label:
           item.failure === undefined
             ? resolve(msg("Could not link: the other environment refused"))
-            : resolve(msg`Could not link: ${{ failure: item.failure }}`),
+            : resolve(msg("Could not link: {failure}", { failure: item.failure })),
       };
     case "cancelled":
       return { kind: "answered", outcome: "ended", label: resolve(msg("Request ended")) };

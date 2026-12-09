@@ -2108,7 +2108,7 @@ describe("EnvironmentThreads", () => {
           historyHttpClient: HttpClient.make((request, url) =>
             Effect.gen(function* () {
               expect(url.searchParams.get("throughEntryId")).toBe(prompt.messageId);
-              expect(url.searchParams.get("deferWork")).toBe("1");
+              expect(url.searchParams.get("deferWork")).toBe("2");
               expect(url.searchParams.get("view")).toBeNull();
               if (url.searchParams.get("cursor") === "jump-cursor")
                 return HttpClientResponse.fromWeb(
