@@ -1063,10 +1063,12 @@ export const AntigravityDriver: ProviderDriver<
     });
 
     const usage = yield* makeAntigravityUsageProbe({
-      profileDirectory,
       authMethod: auth.authMethod,
-      environment: processEnvironment,
-      executable: installation.acquire(settings.binaryPath, processEnvironment),
+      profileDirectory,
+      prepare: prepareSpawn(profileDirectory, processEnvironment).pipe(
+        Effect.map(({ spawn }) => ({ command: spawn.command, env: spawn.env ?? {} })),
+        Effect.orDie,
+      ),
     }).pipe(
       Effect.provideService(FileSystem.FileSystem, fileSystem),
       Effect.provideService(Path.Path, path),
@@ -1107,9 +1109,8 @@ export const AntigravityDriver: ProviderDriver<
         ),
       ),
       probe,
-      probeUsage: usage.probe,
+      probeUsage: usage.pipe(Effect.map((reading) => reading.limits)),
       usageAccess,
-      clearUsage: usage.clear,
       auth: { type: auth.authMethod, label: antigravityAuthLabel(auth.authMethod) },
       ...(rememberedRuntimeModes ? { rememberedRuntimeModes } : {}),
       rememberRuntimeModes: (modes) =>

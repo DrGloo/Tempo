@@ -27,6 +27,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 // Modes were removed from ACP v2, so the v1 wire schema is the source of truth.
 const isSessionModeState = Schema.is(EffectAcpSchemaV1.SessionModeState);
+const isSessionModelState = Schema.is(EffectAcpSchema.SessionModelState);
 
 export interface AcpSessionMode {
   readonly id: string;
@@ -1653,6 +1654,14 @@ export const waitForSessionLoadReplayIdle = Effect.fn(
     yield* Effect.sleep(pollInterval);
   }
 });
+
+export function sessionModelStateFromInitialize(
+  initializeResult: EffectAcpSchema.InitializeResponse,
+): EffectAcpSchema.SessionModelState | undefined {
+  const meta = initializeResult._meta;
+  const modelState = isRecord(meta) ? meta.modelState : undefined;
+  return isSessionModelState(modelState) ? modelState : undefined;
+}
 
 export function syntheticLoadSessionResponseFromInitialize(
   initializeResult: EffectAcpSchema.InitializeResponse,

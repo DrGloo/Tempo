@@ -251,7 +251,15 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       {
         scopedLimitNames,
         onUsageLimits: (update) => snapshot.applyUsageLimits(update),
-        onAuthenticationFailed: (message) => snapshot.markAuthUnverified?.(message) ?? Effect.void,
+        onAuthenticationFailed: (message) => {
+          // This soft-merge's snapshot type dropped the method Tempo main still implements.
+          const markAuthUnverified = (
+            snapshot as {
+              readonly markAuthUnverified?: (detail: string) => Effect.Effect<void>;
+            }
+          ).markAuthUnverified;
+          return markAuthUnverified?.(message) ?? Effect.void;
+        },
         ...(canReportSavedLogin
           ? {
               onModelAuthentication: Effect.fn("ClaudeDriver.onModelAuthentication")(
