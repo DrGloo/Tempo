@@ -358,10 +358,7 @@ type CodeOnlyDrop = Extract<FleetLinkAction, { kind: "code-only" }>;
  * Selecting a machine shows the controls the list has for it.
  */
 export function EnvironmentsMap(
-  props: Pick<
-    FleetDetailsProps,
-    "renderSavedEnvironment" | "onAddEnvironment" | "connectProblem" | "renderConnectMachine"
-  > & {
+  props: Pick<FleetDetailsProps, "renderSavedEnvironment" | "onAddEnvironment"> & {
     readonly footerId?: string;
   },
 ) {

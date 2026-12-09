@@ -1,4 +1,4 @@
-import { cbc } from "@noble/ciphers/aes.js";
+import { cbc } from "./aesCipher";
 import { sha1 } from "@noble/hashes/legacy.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { pbkdf2 } from "@noble/hashes/pbkdf2.js";

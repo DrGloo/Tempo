@@ -14,6 +14,7 @@ import { officeXmlDecoder } from "./officeArchive";
 import { externalUrl } from "./office/links";
 import { mediaFragment, mediaTime, ttmlCaptions } from "./epubMedia";
 import type { EpubLocation, EpubNarrationCue, EpubPage } from "./officePreviewProtocol";
+import { parseHtmlSoup } from "./htmlSoup";
 import { isPreviewError, PreviewError } from "./previewFailure";
 
 const htmlTags = new Set(
@@ -215,40 +216,7 @@ async function readChapter(archive: JSZip, path: string, mime: string): Promise<
   }
   // Some legacy books ship tag soup in XHTML spine items. Recover with the browser's
   // parsing rules, then pass the tree through the same allowlist as a well-formed chapter.
-  if (source.length > 2 * 1024 * 1024) throw new PreviewError({ code: "xml-invalid" });
-  const { parse, defaultTreeAdapter: tree } = await import("parse5");
-  type Parse5Node = import("parse5").DefaultTreeAdapterMap["node"];
-  type Parse5Attr = { readonly name: string; readonly prefix: string; readonly value: string };
-  let count = 0;
-  function convert(node: Parse5Node, depth: number): XmlNode[] {
-    if (depth > 100) throw new PreviewError({ code: "xml-too-deep" });
-    if (++count > 100_000) throw new PreviewError({ code: "xml-too-much-content" });
-    if (tree.isTextNode(node))
-      return [{ name: "#text", attrs: {}, children: [], text: node.value }];
-    if (!tree.isElementNode(node)) return [];
-    return [
-      {
-        // parse5 8.0.1 omits feDropShadow from its SVG tag-name adjustment table.
-        name: node.tagName === "fedropshadow" ? "feDropShadow" : node.tagName,
-        attrs: Object.fromEntries(
-          node.attrs.map((attr: Parse5Attr) => [
-            attr.prefix ? `${attr.prefix}:${attr.name}` : attr.name,
-            attr.value,
-          ]),
-        ),
-        children: node.childNodes.flatMap((child: Parse5Node) => convert(child, depth + 1)),
-        text: "",
-      },
-    ];
-  }
-  return {
-    name: "root",
-    attrs: {},
-    children: parse(source, { scriptingEnabled: false }).childNodes.flatMap((node: Parse5Node) =>
-      convert(node, 0),
-    ),
-    text: "",
-  };
+  return parseHtmlSoup(source);
 }
 
 function cssUnescape(value: string) {
