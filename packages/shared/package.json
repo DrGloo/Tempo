@@ -239,10 +239,6 @@
       "types": "./src/messageResolver.ts",
       "import": "./src/messageResolver.ts"
     },
-    "./telemetryId": {
-      "types": "./src/telemetryId.ts",
-      "import": "./src/telemetryId.ts"
-    },
     "./routineSpan": {
       "types": "./src/routineSpan.ts",
       "import": "./src/routineSpan.ts"
