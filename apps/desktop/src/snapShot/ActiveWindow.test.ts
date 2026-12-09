@@ -40,13 +40,17 @@ function macLookup(
       path: "/Applications/Editor.app",
       bundleId: "com.example.editor",
     },
-    windows: windows.map((window) => ({
-      ownerPid: owner.processId,
-      ownerName: owner.name,
-      ...window,
-      processId: owner.processId,
-      alpha: window.alpha ?? 1,
-    })),
+    windows: windows.map((window) => {
+      const ownerPid = window.ownerPid ?? owner.processId;
+      const ownerName = window.ownerName ?? owner.name;
+      return {
+        ...window,
+        ownerPid,
+        ownerName,
+        processId: ownerPid,
+        alpha: window.alpha ?? 1,
+      };
+    }),
   });
 }
 
@@ -162,6 +166,39 @@ it.each([
 it.each([
   { name: "untitled dialog", title: "", bounds: { x: 300, y: 200, width: 400, height: 240 } },
   { name: "titled palette", title: "Palette", bounds: { x: 0, y: 0, width: 800, height: 50 } },
+  { name: "window titled Window", title: "Window", bounds: { x: 0, y: 0, width: 400, height: 24 } },
+  { name: "offset untitled strip", title: "", bounds: { x: 100, y: 100, width: 800, height: 50 } },
+  { name: "tall untitled window", title: "", bounds: { x: 0, y: 0, width: 800, height: 900 } },
+  {
+    name: "horizontal strip below the document",
+    title: "",
+    bounds: { x: 0, y: 1_200, width: 800, height: 50 },
+  },
+  {
+    name: "horizontal strip inside the document",
+    title: "",
+    bounds: { x: 0, y: 600, width: 800, height: 50 },
+  },
+  {
+    name: "horizontal strip far above the document",
+    title: "",
+    bounds: { x: 0, y: -300, width: 800, height: 50 },
+  },
+  {
+    name: "vertical strip right of the document",
+    title: "",
+    bounds: { x: 900, y: 0, width: 50, height: 1_000 },
+  },
+  {
+    name: "vertical strip inside the document",
+    title: "",
+    bounds: { x: 400, y: 0, width: 50, height: 1_000 },
+  },
+  {
+    name: "vertical strip far left of the document",
+    title: "",
+    bounds: { x: -250, y: 0, width: 50, height: 1_000 },
+  },
 ])("keeps a frontmost $name ahead of a larger document", async ({ title, bounds }) => {
   stubMacLookup(
     macLookup([
