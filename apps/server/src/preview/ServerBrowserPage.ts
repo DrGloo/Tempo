@@ -21,6 +21,7 @@ import {
   type PreviewAutomationWaitForInput,
 } from "@drgloo/contracts";
 import { constVoid } from "effect/Function";
+import * as UrlParams from "effect/http/UrlParams";
 import * as Schema from "effect/Schema";
 import type { CDPSession, ConsoleMessage, Frame, Locator, Page } from "playwright-core";
 import * as NodeCrypto from "node:crypto";
@@ -228,6 +229,55 @@ export const withoutDataPayload = (url: string) => {
   const type = parsed[1]!.trim();
   const mediaType = /^[\w.+-]{1,64}\/[\w.+-]{1,64}$/.test(type) ? type : "";
   return `data:${mediaType},…`;
+};
+
+const CREDENTIAL_PARAM_NAMES: ReadonlyArray<string | RegExp> = [
+  ...UrlParams.CurrentRedactedNames.defaultValue(),
+  "sid",
+  "otp",
+  "code",
+  "key",
+  "auth",
+  "jwt",
+  "ticket",
+  "SAMLResponse",
+  "pwd",
+  "pass",
+  "authorization",
+  "assertion",
+  // Compound names: access_token, refreshToken, client_secret, api_key, PHPSESSID, sessionId.
+  /(?:token|secret|passw(?:or)?d|api[_-]?key|credentials?|signature|session(?:[_-]?id)?|sessid|access[_-]?key(?:[_-]?id)?|secret[_-]?key)$/i,
+];
+
+const redactParams = (params: string) =>
+  UrlParams.redactUrl(`?${params}`, CREDENTIAL_PARAM_NAMES).slice(1);
+
+// Sign-ins put tokens in the fragment as `#access_token=…&…` or, for a hash route, `#/cb?code=…`.
+const redactFragment = (fragment: string) => {
+  const queryStart = fragment.indexOf("?");
+  if (queryStart !== -1 && !fragment.slice(0, queryStart).includes("=")) {
+    return fragment.slice(0, queryStart + 1) + redactParams(fragment.slice(queryStart + 1));
+  }
+  return fragment.includes("=") ? redactParams(fragment) : fragment;
+};
+
+/** A page URL as the agent reads it, without credentials in the query or fragment. */
+export const agentUrl = (url: string) => {
+  const bounded = withoutDataPayload(url).slice(0, 2048);
+  const hashStart = bounded.indexOf("#");
+  if (hashStart === -1) return UrlParams.redactUrl(bounded, CREDENTIAL_PARAM_NAMES);
+  return (
+    UrlParams.redactUrl(bounded.slice(0, hashStart), CREDENTIAL_PARAM_NAMES) +
+    "#" +
+    redactFragment(bounded.slice(hashStart + 1))
+  );
+};
+
+/** Network entries reach the agent unasked, so request URLs drop session ids and tokens. */
+export const networkEntryUrl = (url: string) => {
+  const bounded = withoutDataPayload(url).slice(0, 2048);
+  const hashStart = bounded.indexOf("#");
+  return agentUrl(hashStart === -1 ? bounded : bounded.slice(0, hashStart));
 };
 
 /**
@@ -485,7 +535,7 @@ const pngSize = (base64: string) => {
   return { width: header.readUInt32BE(16), height: header.readUInt32BE(20) };
 };
 
-const jpegSize = (base64: string) => {
+export const jpegSize = (base64: string) => {
   const bytes = Buffer.from(base64, "base64");
   if (bytes.length < 4 || bytes.readUInt16BE(0) !== 0xffd8)
     throw new Error("Invalid JPEG screenshot.");
@@ -597,6 +647,12 @@ const shrinkImage = async (
   return result.value as string;
 };
 
+const NOT_PAINTING_MESSAGE =
+  "The browser is not producing screenshot frames. For a desktop tab, show or restore the Tempo window and try again.";
+
+export const isNotPainting = (cause: unknown) =>
+  isServerBrowserOperationError(cause) && cause.message === NOT_PAINTING_MESSAGE;
+
 // Never pass a clip scale: Chromium mirrors the top-left of the page into a `backdrop-filter`
 // in any capture it shrinks.
 export const captureViewport = async (
@@ -622,8 +678,7 @@ export const captureViewport = async (
         reject(
           new ServerBrowserOperationError({
             tag: "PreviewAutomationExecutionError",
-            message:
-              "The browser is not producing screenshot frames. For a desktop tab, show or restore the Tempo window and try again.",
+            message: NOT_PAINTING_MESSAGE,
           }),
         ),
       timeoutMs,

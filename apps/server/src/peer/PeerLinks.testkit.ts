@@ -177,6 +177,9 @@ export const servePeer = <E, R, E2 = never, R2 = never>(
 
 export type ServedPeer = Effect.Success<ReturnType<typeof servePeer>>;
 
+/** The Tailscale address another machine on this machine's tailnet has in tests. */
+export const TAILNET_PEER_ADDRESS = "100.105.1.20";
+
 /**
  * The environment that links: its own database and secret store, reaching
  * peers over plain HTTP. Provide it to anything built on its links.

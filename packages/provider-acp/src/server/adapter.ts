@@ -1620,7 +1620,7 @@ const ACP_V1_DIFF_MAX_EDITS = 1_000;
  * A `snippet` patch has no known location. Keep its recorded text, so no view numbers it
  * from line 1.
  */
-function acpToolCallSnippetEdit(content: unknown) {
+export function acpToolCallSnippetEdit(content: unknown) {
   if (!Array.isArray(content)) return undefined;
   const diffs = content.flatMap((entry) => {
     const diff = unknownRecord(entry);
@@ -2214,7 +2214,7 @@ export function acpPostSettleWakeEvidence(
 }
 
 /** Still-running tool updates can outlast the quiet window; they must not offer completion wakes. */
-function acpPostSettleContinuationOfferEvidence(
+export function acpPostSettleContinuationOfferEvidence(
   notification: EffectAcpSchema.SessionNotification,
   flavor: Pick<AcpAdapterV2Flavor, "extractBackgroundToolMutation" | "normalizeToolCall"> = {},
 ): boolean {
@@ -2293,7 +2293,7 @@ function acpPostSettleMonitorPromptShouldSuppress(
   return mutation?.status === "running";
 }
 
-function acpCompletedTurnShouldTerminalizeTool(
+export function acpCompletedTurnShouldTerminalizeTool(
   tool: AcpToolCallState & { readonly backgroundCommandTaskId?: string },
   flavor: Pick<AcpAdapterV2Flavor, "extractBackgroundTaskId" | "extractSubagentUpdate">,
 ): boolean {

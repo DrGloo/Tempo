@@ -1,3 +1,4 @@
+// @effect-diagnostics nodeBuiltinImport:off -- The TLS fixture serves a local certificate with Node's https module.
 import { NodeHttpServer } from "@effect/platform-node";
 import { type ExecutionEnvironmentDescriptor, OrchestratorMcpFailure } from "@drgloo/contracts";
 import { expect, it } from "@effect/vitest";

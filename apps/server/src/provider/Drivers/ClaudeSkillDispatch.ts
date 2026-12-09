@@ -7,8 +7,11 @@ import { SKILL_MENTION_PATTERN } from "@drgloo/shared/composerInlineTokens";
  * https://github.com/anthropics/claude-code/issues/87113
  */
 
-export function hasClaudeSkillMention(text: string): boolean {
-  return !text.matchAll(SKILL_MENTION_PATTERN).next().done;
+export function hasClaudeSkillMention(text: string, mentionsFrom = 0): boolean {
+  for (const match of text.matchAll(SKILL_MENTION_PATTERN)) {
+    if ((match.index ?? 0) + (match[1]?.length ?? 0) >= mentionsFrom) return true;
+  }
+  return false;
 }
 
 export type ClaudeSkillTarget = Pick<ServerProviderSkill, "path" | "userInvocationOnly">;

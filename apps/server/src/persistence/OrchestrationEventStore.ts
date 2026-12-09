@@ -102,6 +102,9 @@ export class OrchestrationEventStore extends Context.Service<
     /** Replay from a cursor below this misses pruned events; resync from a snapshot instead. */
     readonly prunedThroughSequence: Effect.Effect<number, OrchestrationEventStoreError>;
 
+    /** Clears the memoized pruned-through sequence after a prune pass advances the boundary. */
+    readonly invalidatePrunedThrough: Effect.Effect<void>;
+
     /** Unknown event types fail unless skipUnknownEventTypes logs and drops them; only client replay may opt in. */
     readonly readApplicationEvents: (input: {
       readonly afterSequence: number;
@@ -702,14 +705,36 @@ const makeEventStore = Effect.gen(function* () {
     ),
   );
 
-  const prunedThroughSequence = sql<{ readonly last_sequence: number }>`
-    SELECT last_sequence FROM orchestration_v2_projection_metadata
-    WHERE projection_name = ${EVENT_LOG_PRUNED_THROUGH}
-  `.pipe(
-    NodeSqliteClient.readOnly,
-    Effect.map((rows) => rows[0]?.last_sequence ?? 0),
-    Effect.mapError(toPersistenceSqlError("OrchestrationEventStore.prunedThroughSequence:query")),
-  );
+  let cachedPrunedThrough: number | undefined;
+  let prunedThroughGeneration = 0;
+  const invalidatePrunedThrough: OrchestrationEventStore["Service"]["invalidatePrunedThrough"] =
+    Effect.sync(() => {
+      prunedThroughGeneration += 1;
+      cachedPrunedThrough = undefined;
+    });
+  const prunedThroughSequence: OrchestrationEventStore["Service"]["prunedThroughSequence"] =
+    Effect.suspend(() => {
+      if (cachedPrunedThrough !== undefined) {
+        return Effect.succeed(cachedPrunedThrough);
+      }
+      const generation = prunedThroughGeneration;
+      return sql<{ readonly last_sequence: number }>`
+        SELECT last_sequence FROM orchestration_v2_projection_metadata
+        WHERE projection_name = ${EVENT_LOG_PRUNED_THROUGH}
+      `.pipe(
+        NodeSqliteClient.readOnly,
+        Effect.map((rows) => {
+          const value = rows[0]?.last_sequence ?? 0;
+          if (prunedThroughGeneration === generation) {
+            cachedPrunedThrough = value;
+          }
+          return value;
+        }),
+        Effect.mapError(
+          toPersistenceSqlError("OrchestrationEventStore.prunedThroughSequence:query"),
+        ),
+      );
+    });
 
   // Advance over raw rows so even a full page of unknown types cannot end replay early.
   const catchUpApplicationEvents = (input: {
@@ -791,6 +816,7 @@ const makeEventStore = Effect.gen(function* () {
     latestAgentSequence,
     latestApplicationSequence,
     prunedThroughSequence,
+    invalidatePrunedThrough,
     readApplicationEvents: catchUpApplicationEvents,
     shellChangesAfter: (afterSequence) =>
       Effect.sync(() => shellChanges.changesAfter(afterSequence)),
