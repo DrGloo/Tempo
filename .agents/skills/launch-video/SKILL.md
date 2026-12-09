@@ -1,10 +1,6 @@
 ---
 name: launch-video
-<<<<<<< tempo
-description: Make a short launch video (1920x1080 MP4 plus an outro PNG) that demos a Tempo feature, built from the real app with added motion, for an announcement or release notes. Use when asked for a launch video, demo video, feature teaser or announcement clip, or to add a video to release notes.
-=======
-description: Make a short launch video (1920x1080 MP4 plus an outro PNG) that demos a Tempo feature, built from the real app with added motion, for an X/Twitter announcement or release thread. Use when asked for a launch video, demo video, feature teaser or announcement clip, a mobile app release video (iOS/Android), or to add a video to a release tweet.
->>>>>>> upstream
+description: Make a short launch video (1920x1080 MP4 plus an outro PNG) that demos a Tempo feature, built from the real app with added motion, for an announcement or release notes. Use when asked for a launch video, demo video, feature teaser or announcement clip, a mobile app release video (iOS/Android), or to add a video to release notes.
 ---
 
 # Launch videos
