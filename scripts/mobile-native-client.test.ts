@@ -64,7 +64,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, FetchHttpClient.la
         );
         assert.instanceOf(error, NativeClientError);
         assert.include(error.message, "never builds one (~/.config/tempo-task-cache/remote-only");
-        assert.include(error.message, "bash infra/task-cache/install.sh");
+        assert.include(error.message, ".task-cache.json");
         assert.include(error.message, "vp run mobile:install android --prepare --abi arm64-v8a");
       }),
     );
