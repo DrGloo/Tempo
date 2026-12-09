@@ -93,7 +93,7 @@ function resetsAt(value: string | undefined): string | undefined {
 }
 
 /** Maps the CLI's `/usage` JSON to limits; anything unexpected reads as a failed probe. */
-function parseAntigravityUsage(stdout: string, checkedAt: string): AntigravityUsageReading {
+export function parseAntigravityUsage(stdout: string, checkedAt: string): AntigravityUsageReading {
   const failed = (message: string) => unavailable(checkedAt, "probeFailed", message);
   const output = Option.getOrUndefined(decodeUsageOutput(stdout));
   if (output === undefined || output.status !== "SUCCESS") {
@@ -130,7 +130,7 @@ function parseAntigravityUsage(stdout: string, checkedAt: string): AntigravityUs
  * is never held back by a limit that does not meter it. Before any models are known the windows
  * stay unscoped.
  */
-function _scopeAntigravityUsageLimits(
+export function scopeAntigravityUsageLimits(
   limits: ServerProviderUsageLimits,
   members: ReadonlyMap<string, ReadonlyArray<string>>,
   models: ReadonlyArray<Pick<ServerProviderModel, "slug" | "name">>,

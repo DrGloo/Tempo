@@ -377,6 +377,7 @@ export type ServerBrowserViewerOutput =
 export interface ServerBrowserViewer {
   readonly output: Queue.Dequeue<ServerBrowserViewerOutput>;
   readonly input: (message: unknown) => Effect.Effect<void>;
+  readonly setPaused: (paused: boolean) => Effect.Effect<void>;
 }
 
 export type ProfileReporter = (input: PreviewReportProfilesInput) => Effect.Effect<void>;
@@ -391,6 +392,7 @@ export class ServerBrowser extends Context.Service<
       readonly maxHeight: number;
       readonly quality: number;
       readonly canOperate: boolean;
+      readonly paused?: boolean;
     }) => Effect.Effect<
       ServerBrowserViewer,
       ServerBrowserTabNotFoundError | ServerBrowserLaunchError,
@@ -435,6 +437,7 @@ interface ViewerState {
   readonly push: (output: ServerBrowserViewerOutput) => void;
   readonly pause: () => Promise<void>;
   readonly resume: () => Promise<void>;
+  paused: boolean;
   scrolledAt: number;
 
   requestedSize: { width: number; height: number; order: number } | null;
@@ -2825,8 +2828,10 @@ const make = Effect.gen(function* () {
       if (tab.viewers.size === 0 && !encoder && !tab.desktop) return;
       const show = (next: "move" | "click") => {
         const sequence = ++pointerSequence;
-        for (const viewer of tab.viewers)
+        for (const viewer of tab.viewers) {
+          if (viewer.paused) continue;
           viewer.push({ _tag: "pointer", phase: next, x, y, sequence });
+        }
         if (tab.desktop)
           runFork(
             desktopChannel.pointer(
@@ -3770,6 +3775,8 @@ const make = Effect.gen(function* () {
       data.byteLength > 0 && lastFrameData !== null && data.equals(lastFrameData);
     let screencastParams = Promise.resolve();
     let screencastScale = 1;
+    let streamPaused = input.paused === true;
+    let viewerClosed = false;
     let maxSize = {
       width: Math.max(1, Math.round(input.maxWidth)),
       height: Math.max(1, Math.round(input.maxHeight)),
@@ -3777,8 +3784,9 @@ const make = Effect.gen(function* () {
     const startScreencast = (scale: number) => {
       screencastScale = scale;
       screencastParams = screencastParams.then(async () => {
-        if (tab.capturing > 0) return;
+        if (tab.capturing > 0 || streamPaused || viewerClosed) return;
         await session.send("Page.stopScreencast").catch(constVoid);
+        if (tab.capturing > 0 || streamPaused || viewerClosed) return;
         await session
           .send("Page.startScreencast", {
             format: "jpeg",
@@ -3854,6 +3862,7 @@ const make = Effect.gen(function* () {
         return screencastParams;
       },
       resume: () => startScreencast(screencastScale),
+      paused: streamPaused,
       scrolledAt: 0,
       requestedSize: null,
     };
@@ -3866,6 +3875,7 @@ const make = Effect.gen(function* () {
       }),
       () =>
         Effect.promise(async () => {
+          viewerClosed = true;
           await tab.control.disconnect(viewer.id, () => releaseViewerInput(viewer, session));
           tab.viewers.delete(viewer);
           if (tab.desktop && !tab.closing) await applySetting(tab, tab.setting);
@@ -3906,7 +3916,8 @@ const make = Effect.gen(function* () {
           clearTimeout(timer);
         }
       }).catch(() => null);
-      if (data) pushFrame(Buffer.from(data, "base64"), Effect.void);
+      if (viewerClosed || streamPaused || !data) return;
+      pushFrame(Buffer.from(data, "base64"), Effect.void);
     };
     let settleTimer: ReturnType<typeof setTimeout> | null = null;
     yield* Effect.addFinalizer(() =>
@@ -3916,6 +3927,12 @@ const make = Effect.gen(function* () {
     );
     let screencastStarted = false;
     session.on("Page.screencastFrame", (frame) => {
+      if (viewerClosed || streamPaused) {
+        void session
+          .send("Page.screencastFrameAck", { sessionId: frame.sessionId })
+          .catch(constVoid);
+        return;
+      }
       screencastStarted = true;
       const hadInFlight = framesInFlight > 0;
       framesInFlight += 1;
@@ -3953,7 +3970,7 @@ const make = Effect.gen(function* () {
       if (settleTimer !== null) clearTimeout(settleTimer);
       settleTimer = setTimeout(() => {
         settleTimer = null;
-        if (!motion && !mayHaveDropped) return;
+        if (viewerClosed || streamPaused || (!motion && !mayHaveDropped)) return;
         mayHaveDropped = false;
         if (motion) {
           motion = false;
@@ -3965,12 +3982,49 @@ const make = Effect.gen(function* () {
       pushFrame(data, ack);
     });
     void broadcastViewport(tab).catch(constVoid);
-    yield* Effect.promise(() => startScreencast(1));
-    // An idle page does not repaint for a new screencast, so the viewer
-    // starts from a still unless a live frame beat it.
-    if (!screencastStarted) yield* Effect.forkScoped(Effect.promise(pushStill));
+    if (!streamPaused) {
+      yield* Effect.promise(() => startScreencast(1));
+      // An idle page does not repaint for a new screencast, so the viewer
+      // starts from a still unless a live frame beat it.
+      if (!viewerClosed && !streamPaused && !screencastStarted) {
+        yield* Effect.forkScoped(Effect.promise(pushStill));
+      }
+    }
+    const setPaused: ServerBrowserViewer["setPaused"] = Effect.fn("ServerBrowser.setPaused")(
+      function* (paused: boolean) {
+        if (viewerClosed || streamPaused === paused) return;
+        streamPaused = paused;
+        viewer.paused = paused;
+        if (paused) {
+          if (settleTimer !== null) {
+            clearTimeout(settleTimer);
+            settleTimer = null;
+          }
+          motion = false;
+          mayHaveDropped = false;
+          recentFrames.length = 0;
+          screencastScale = 1;
+          lastFrameData = null;
+          yield* Effect.promise(() =>
+            Promise.all([
+              viewer.pause(),
+              tab.control.controller === viewer.id
+                ? tab.control
+                    .human(viewer.id, () => releaseViewerInput(viewer, session))
+                    .catch(constVoid)
+                : Promise.resolve(),
+            ]),
+          );
+          return;
+        }
+        lastFrameData = null;
+        yield* Effect.promise(() => startScreencast(1));
+        if (!viewerClosed && !streamPaused) yield* Effect.promise(pushStill);
+      },
+    );
     return {
       output,
+      setPaused,
       input: (raw: unknown) =>
         Effect.promise(async () => {
           const message = asRecord(raw);

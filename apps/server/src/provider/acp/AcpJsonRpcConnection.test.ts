@@ -21,6 +21,7 @@ import { describe, expect } from "vite-plus/test";
 import * as AcpSessionRuntime from "@drgloo/provider-acp/server/AcpSessionRuntime";
 import { AgentScope } from "@drgloo/shared/AgentScope";
 import * as EffectAcpErrors from "effect-acp/errors";
+import type * as EffectAcpSchema from "effect-acp/compat";
 
 const __dirname = NodePath.dirname(NodeURL.fileURLToPath(import.meta.url));
 const mockAgentPath = NodePath.join(__dirname, "../../../scripts/acp-mock-agent.ts");
