@@ -89,7 +89,7 @@ const ModelManifestSchema = ModelManifestEnvelopeSchema.pipe(
 export type ModelManifestData = typeof ModelManifestSchema.Type;
 
 /** Whether `value` is a manifest this build accepts, references and adapters included. */
-const _isValidModelManifest = Schema.is(ModelManifestSchema);
+export const isValidModelManifest = Schema.is(ModelManifestSchema);
 
 export const BUNDLED_MODEL_MANIFEST: ModelManifestData =
   Schema.decodeUnknownSync(ModelManifestSchema)(bundledManifestJson);

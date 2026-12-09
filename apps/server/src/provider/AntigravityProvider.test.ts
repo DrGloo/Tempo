@@ -142,7 +142,6 @@ const makeHarness = Effect.fn("makeAntigravityProviderHarness")(function* (
     readonly probeUsage?: Effect.Effect<ServerProviderUsageLimits>;
     readonly usageAccess?: Effect.Effect<boolean>;
     readonly rememberedRuntimeModes?: ReadonlyArray<RuntimeMode>;
-    readonly probeUsage?: Effect.Effect<ServerProviderUsageLimits>;
   } = {},
 ) {
   const savedRuntimeModes = yield* Ref.make<ReadonlyArray<ReadonlyArray<RuntimeMode>>>([]);
@@ -172,16 +171,6 @@ const makeHarness = Effect.fn("makeAntigravityProviderHarness")(function* (
         Effect.andThen(Ref.get(safety)),
         Effect.flatten,
       ),
-      ...(options.probeUsage
-        ? {
-            probeUsage: options.probeUsage.pipe(
-              Effect.map((limits) => ({
-                limits,
-                members: new Map<string, ReadonlyArray<string>>(),
-              })),
-            ),
-          }
-        : {}),
     },
   );
   const initialUpdate = yield* Stream.toPull(
