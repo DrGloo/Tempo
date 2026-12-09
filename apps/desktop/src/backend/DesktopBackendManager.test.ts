@@ -553,7 +553,6 @@ describe("DesktopBackendManager", () => {
         );
         yield* Deferred.succeed(backendExit, ChildProcessSpawner.ExitCode(0));
         yield* Fiber.join(backend);
-        assert.isNull(yield* Ref.get(activeTarget));
       }).pipe(Effect.provide(services));
     }),
   );

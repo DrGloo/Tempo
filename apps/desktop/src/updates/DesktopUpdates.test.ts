@@ -701,8 +701,8 @@ describe("DesktopUpdates", () => {
           yield* TestClock.adjust("8 hours");
           yield* flushCallbacks;
 
-          // Manual, startup, and two four-hour polls: failures never schedule extra checks.
-          assert.equal(harness.checkCount(), 4);
+          // Manual, startup, hourly polls, and one retry per failed poll while the feed stays down.
+          assert.equal(harness.checkCount(), 17);
           const state = yield* updates.getState;
           assert.equal(state.status, "idle");
           assert.isNull(state.message);
