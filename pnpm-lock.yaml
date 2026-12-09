@@ -855,6 +855,9 @@ importers:
       '@anthropic-ai/claude-agent-sdk':
         specifier: ^0.3.321
         version: 0.3.321(@anthropic-ai/sdk@0.93.0(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.2(supports-color@8.1.1)(zod@4.6.7))(zod@4.6.7)
+      '@breezystack/lamejs':
+        specifier: 1.2.7
+        version: 1.2.7
       '@cursor/sdk':
         specifier: 1.5.5
         version: 1.5.5(zod@4.6.7)
@@ -951,6 +954,12 @@ importers:
       ffi-rs:
         specifier: 1.3.2
         version: 1.3.2
+      jsonc-parser:
+        specifier: 'catalog:'
+        version: 3.3.1
+      katex:
+        specifier: ^0.18.2
+        version: 0.18.10
       node-pty:
         specifier: 1.2.0-beta.15
         version: 1.2.0-beta.15(patch_hash=ff8117509663fe1d5a07ef2648c324e80a9349b7d90401a00a591702615b8b30)
@@ -963,12 +972,18 @@ importers:
       saxes:
         specifier: 6.0.0
         version: 6.0.0
+      smol-toml:
+        specifier: 1.9.1
+        version: 1.9.1
       stream-chain:
         specifier: ^4.2.5
         version: 4.2.5
       stream-json:
         specifier: 3.7.0
         version: 3.7.0
+      tldts:
+        specifier: 'catalog:'
+        version: 7.4.2
       transcribe-cpp:
         specifier: 0.4.1
         version: 0.4.1
@@ -3252,6 +3267,9 @@ packages:
   '@bramus/specificity@2.4.2':
     resolution: {integrity: sha512-ctxtJ/eA+t+6q2++vj5j7FYX3nRu311q1wfYH3xjlLOsczhlhxAg2FWNUXhpGvAw3BWo1xBcvOV6/YLc2r5FJw==}
     hasBin: true
+
+  '@breezystack/lamejs@1.2.7':
+    resolution: {integrity: sha512-6wc7ck65ctA75Hq7FYHTtTvGnYs6msgdxiSUICQ+A01nVOWg6rqouZB8IdyteRlfpYYiFovkf67dIeOgWIUzTA==}
 
   '@bruits/satteri-darwin-arm64@0.10.5':
     resolution: {integrity: sha512-27KTVl4TJkVahMy/ohyA7qd4938G5UNneFUz/PsScYfpIhj0IVAS23mpcJXdPF44sa6nva198lmV/cKIb2YPyA==}
@@ -14518,6 +14536,8 @@ snapshots:
   '@bramus/specificity@2.4.2':
     dependencies:
       css-tree: 3.2.1
+
+  '@breezystack/lamejs@1.2.7': {}
 
   '@bruits/satteri-darwin-arm64@0.10.5':
     optional: true

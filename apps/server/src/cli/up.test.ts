@@ -1,4 +1,3 @@
-// @effect-diagnostics anyUnknownInErrorContext:off - Effect CLI typing erases R/E through Command.run.
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
@@ -19,40 +18,34 @@ import { afterEach, vi } from "vite-plus/test";
 import packageJson from "../../package.json" with { type: "json" };
 import * as BootService from "../cloud/bootService.ts";
 import { upsertServiceEnv } from "./service.ts";
-import { connectEnabled, planRoutes, statusCommand, upCommand } from "./up.ts";
+import { planRoutes, statusCommand, upCommand } from "./up.ts";
 
 const none = Option.none<boolean>();
 
 it.each([
   {
-    label: "a new machine starts from Tempo Connect and asks",
-    setup: { installed: false, connect: false, lan: false },
-    flags: { connect: none, lan: none },
-    expected: { routes: { connect: true, lan: false }, ask: ["connect", "lan"] },
-  },
-  {
-    label: "a build without Tempo Connect never offers it",
-    setup: { installed: false, connect: null, lan: false },
-    flags: { connect: none, lan: none },
-    expected: { routes: { connect: false, lan: false }, ask: ["lan"] },
+    label: "a new machine starts with LAN access off and asks",
+    setup: { lan: false },
+    flags: { lan: none },
+    expected: { routes: { lan: false }, ask: true },
   },
   {
     label: "a rerun starts from the current setup",
-    setup: { installed: true, connect: false, lan: true },
-    flags: { connect: none, lan: none },
-    expected: { routes: { connect: false, lan: true }, ask: ["connect", "lan"] },
+    setup: { lan: true },
+    flags: { lan: none },
+    expected: { routes: { lan: true }, ask: true },
   },
   {
-    label: "a route flag on a new machine turns on only that route",
-    setup: { installed: false, connect: false, lan: false },
-    flags: { connect: none, lan: Option.some(true) },
-    expected: { routes: { connect: false, lan: true }, ask: [] },
+    label: "an access flag asks nothing",
+    setup: { lan: false },
+    flags: { lan: Option.some(true) },
+    expected: { routes: { lan: true }, ask: false },
   },
   {
-    label: "a route flag asks nothing and keeps the other route",
-    setup: { installed: true, connect: true, lan: true },
-    flags: { connect: none, lan: Option.some(false) },
-    expected: { routes: { connect: true, lan: false }, ask: [] },
+    label: "an access flag turns access off",
+    setup: { lan: true },
+    flags: { lan: Option.some(false) },
+    expected: { routes: { lan: false }, ask: false },
   },
 ])("$label", ({ setup, flags, expected }) => {
   expect(planRoutes(setup, flags)).toEqual(expected);
@@ -65,43 +58,6 @@ const SERVICE = {
   unitPath: "/home/me/.config/systemd/user/tempo.service",
   logPath: "/home/me/.tempo/userdata/logs/boot-service.log",
 } as const;
-
-it.each([
-  {
-    label: "a CLI managed link",
-    cliDesired: true,
-    cliMode: "managed",
-    managedTunnel: false,
-    revoked: false,
-    on: true,
-  },
-  {
-    label: "a link the app made",
-    cliDesired: false,
-    cliMode: "managed",
-    managedTunnel: true,
-    revoked: false,
-    on: true,
-  },
-  {
-    label: "a publish-only link with an old tunnel config",
-    cliDesired: true,
-    cliMode: "publish_only",
-    managedTunnel: true,
-    revoked: false,
-    on: false,
-  },
-  {
-    label: "a revoked link",
-    cliDesired: true,
-    cliMode: "managed",
-    managedTunnel: true,
-    revoked: true,
-    on: false,
-  },
-] as const)("Tempo Connect is on for $label: $on", ({ label: _, on, ...link }) => {
-  expect(connectEnabled(link)).toBe(on);
-});
 
 // Prompts run only when both streams are terminals.
 const asTerminal = Effect.acquireRelease(
@@ -192,6 +148,26 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer))
         envAfter: "TEMPO_LAN=true\n",
       },
       {
+        label: "a route turns off with no service to run",
+        prints: ["Run `tempo --base-dir <baseDir>` to use Tempo here."],
+        installed: false,
+        env: "TEMPO_LAN=true\n",
+        args: ["--no-lan"],
+        installs: 0,
+        restarts: 0,
+        envAfter: "TEMPO_LAN=false\n",
+      },
+      {
+        label: "a stopped newer service starts as it is",
+        installed: true,
+        status: { current: false, installedVersion: "999.0.0", problems: ["service-stopped"] },
+        env: "TEMPO_LAN=false\n",
+        args: ["--yes"],
+        installs: 0,
+        restarts: 1,
+        envAfter: "TEMPO_LAN=false\n",
+      },
+      {
         label: "a failed update keeps service.env matching the old service",
         // The old service still runs, so no foreground server is offered.
         prints: ["Fix that, then run `tempo up --base-dir <baseDir>` again."],
@@ -224,6 +200,59 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer))
         installs: 0,
         restarts: 0,
         envAfter: "TEMPO_LAN=false\n",
+      },
+      {
+        label: "a service for another home is refused without a restart",
+        installed: true,
+        status: { current: false, otherBaseDir: "/srv/tempo home" },
+        fails: true,
+        answer: "y",
+        env: "TEMPO_LAN=false\n",
+        args: ["--lan"],
+        installs: 0,
+        restarts: 0,
+        envAfter: "TEMPO_LAN=false\n",
+      },
+      {
+        label: "another home's service supplies no local network default",
+        installed: true,
+        status: { current: false, otherBaseDir: "/srv/tempo home" },
+        reportStatus: true,
+        json: {
+          service: { otherBaseDir: "/srv/tempo home" },
+          lan: { enabled: false, inheritedDefault: false },
+        },
+        env: "",
+        args: ["--json"],
+        installs: 0,
+        restarts: 0,
+        envAfter: "",
+      },
+      {
+        label: "status hints keep the caller's --base-dir",
+        installed: true,
+        reportStatus: true,
+        prints: [
+          "Turn it off: `tempo up --base-dir <baseDir> --no-lan`.",
+          "Change access: `tempo up --base-dir <baseDir>`.",
+        ],
+        env: "",
+        args: [],
+        installs: 0,
+        restarts: 0,
+        envAfter: "",
+      },
+      {
+        label: "a host override gets no --no-lan hint it would ignore",
+        installed: true,
+        reportStatus: true,
+        prints: ["overridden · TEMPO_HOST=0.0.0.0"],
+        omits: "--no-lan",
+        env: "TEMPO_HOST=0.0.0.0\n",
+        args: [],
+        installs: 0,
+        restarts: 0,
+        envAfter: "TEMPO_HOST=0.0.0.0\n",
       },
       {
         label: "no service manager still records the choice",

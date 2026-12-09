@@ -28,6 +28,7 @@ import {
   ROOT,
   transcriptLines,
 } from "./AntigravityChildWork.testkit.ts";
+import { ANTIGRAVITY_SUBAGENT_BATCH_TITLE } from "./AntigravityChildWork.ts";
 
 const read = (
   profileDirectory: string,
