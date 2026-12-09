@@ -106,7 +106,7 @@ export function runCli() {
   extendConnectionAttemptTimeout();
   trustSystemCaCertificates();
   configureOutboundFetch();
-  const program: Effect.Effect<void> = offerCliInstall({
+  offerCliInstall({
     args: process.argv.slice(2),
     // A child started over IPC (a service launcher) has no one to answer.
     interactive: Boolean(process.stdin.isTTY && process.stdout.isTTY) && process.send === undefined,
@@ -117,13 +117,13 @@ export function runCli() {
     Effect.catchDefect(() => Effect.succeed(true)),
     Effect.flatMap((proceed) =>
       proceed
-        ? (Command.run(cli, { version: packageJson.version }) as Effect.Effect<void>)
+        ? Command.run(cli, { version: packageJson.version })
         : Effect.sync(() => {
             process.exitCode = 130;
           }),
     ),
     Effect.scoped,
     Effect.provide(layerCliRuntime),
-  ) as Effect.Effect<void>;
-  NodeRuntime.runMain(program);
+    NodeRuntime.runMain,
+  );
 }
