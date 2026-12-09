@@ -1,7 +1,6 @@
 import {
   allWorkflowRunNodes,
   groupWorkflowRuns,
-  withWorkflowRun,
   workflowResultLines,
 } from "@drgloo/client-runtime/workflows";
 import { EnvironmentId } from "@drgloo/contracts";
@@ -41,15 +40,14 @@ export function WorkflowStepSheet({ route }: StaticScreenProps<WorkflowStepParam
   const detail = useEnvironmentQuery(
     serverEnvironment.workflowRun({ environmentId, input: { runId: route.params.runId } }),
   );
-  const snapshot = live.data === null ? null : withWorkflowRun(live.data, detail.data);
   const node =
-    snapshot === null
+    live.data === null
       ? undefined
       : allWorkflowRunNodes(
-          groupWorkflowRuns(snapshot.workflows, snapshot.runs, snapshot.questions),
+          groupWorkflowRuns(live.data.workflows, live.data.runs, live.data.questions),
         ).find((candidate) => candidate.run.runId === route.params.runId);
-  const feed =
-    node === undefined || detail.data === null ? [] : workflowRunFeedOf(node, detail.data);
+  const steps = detail.data?.steps;
+  const feed = node === undefined || steps === undefined ? [] : workflowRunFeedOf(node, steps);
   const beat = feed
     .flatMap((row) => (row.kind === "quick" ? [] : row.kind === "together" ? row.beats : [row]))
     .find((candidate) => candidate.name === route.params.step);

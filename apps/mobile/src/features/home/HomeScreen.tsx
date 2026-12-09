@@ -15,7 +15,10 @@ import {
   type EnvironmentThreadShell,
 } from "@drgloo/client-runtime/state/shell";
 import { pickableProjectGroups } from "@drgloo/client-runtime/state/project-grouping";
-import { threadSearchMatchKey } from "@drgloo/client-runtime/state/thread-search";
+import {
+  groupProjectIdsByEnvironment,
+  threadSearchMatchKey,
+} from "@drgloo/client-runtime/state/thread-search";
 import { type EnvironmentId, type SidebarProjectGroupingMode } from "@drgloo/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { Atom } from "effect/reactivity";
@@ -468,7 +471,9 @@ export function HomeScreen(props: HomeScreenProps) {
     props.searchQuery,
     v2ScopedProjectGroup === null
       ? {}
-      : { projectIds: v2ScopedProjectGroup.projectRefs.map((ref) => ref.projectId) },
+      : {
+          projectIdsByEnvironment: groupProjectIdsByEnvironment(v2ScopedProjectGroup.projectRefs),
+        },
   );
   const threadSearchMatchByKey = useThreadListSearchMatches(props.threads, threadSearch);
   const handleSettleThread = props.onSettleThread;

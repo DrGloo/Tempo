@@ -6,14 +6,10 @@ import {
   type PartialState,
   type StackActionType,
 } from "@react-navigation/native";
-import {
-  availableScratchWorkspaceRoot,
-  getCloneDirectoryName,
-} from "@drgloo/client-runtime/operations/projects";
+import { availableScratchWorkspaceRoot } from "@drgloo/client-runtime/operations/projects";
 import {
   findPromptLinkProjects,
   findPromptLinkPullRequestThread,
-  parseNewThreadLink,
   resolvePromptLinkModelSelection,
 } from "@drgloo/client-runtime/prompt-links";
 import {
@@ -24,12 +20,12 @@ import {
 } from "@drgloo/client-runtime/state/runtime";
 import type { EnvironmentProject } from "@drgloo/client-runtime/state/shell";
 import type { EnvironmentId, ThreadId } from "@drgloo/contracts";
-import {
-  type LinkedPrompt,
-  type PromptLinkPullRequest,
-  type PromptLinkRepository,
-  promptLinkRepositoryName,
+import type {
+  LinkedPrompt,
+  PromptLinkPullRequest,
+  PromptLinkRepository,
 } from "@drgloo/shared/promptLinks";
+import { parseNewThreadLink } from "@drgloo/client-runtime/prompt-links";
 import { Atom, type AsyncResult } from "effect/reactivity";
 import { msg } from "gt-react-native";
 
@@ -53,6 +49,7 @@ import { applyLinkedPromptToThreadDraft, showPromptLinkNotice } from "./prompt-l
 import {
   latestThreadEnvironmentIds,
   promptLinkNotice,
+  promptLinkRepositoryName,
   promptLinkScratchEnvironmentId,
   promptLinkSearchFromParams,
   stepPendingPromptLink,
@@ -208,7 +205,7 @@ async function findServerPullRequestThread(
           environmentId: project.environmentId,
           input: {
             projectId: project.id,
-            repository: pullRequest.repository.path,
+            repository: promptLinkRepositoryName(pullRequest.repository),
             number: pullRequest.number,
           },
         }),
@@ -248,12 +245,7 @@ async function openProjectDraft(project: EnvironmentProject, request: LinkedDraf
         environmentId: project.environmentId,
         input: {
           projectId: project.id,
-          // A GitHub link can match a checkout of its git.cafe mirror, on another host, so only
-          // other hosts name theirs; Azure needs it to match a repository by its full path.
-          ...(request.pullRequest.repository.host === "github.com"
-            ? {}
-            : { host: request.pullRequest.repository.host }),
-          repository: request.pullRequest.repository.path,
+          repository: promptLinkRepositoryName(request.pullRequest.repository),
           number: request.pullRequest.number,
         },
       }),
@@ -352,12 +344,13 @@ function cloneRepository(repository: PromptLinkRepository, request: LinkedDraftR
     appAtomRegistry.get(environmentServerConfigsAtom).has(environmentId)
       ? request.prompt
       : null;
+  const name = promptLinkRepositoryName(repository);
   dispatchFromNewTask(
     StackActions.push("AddProjectDestination", {
       environmentId,
       remoteUrl: repository.url,
-      repositoryTitle: promptLinkRepositoryName(repository),
-      repositoryName: getCloneDirectoryName(repository.url),
+      repositoryTitle: name,
+      repositoryName: name.split("/").at(-1) ?? name,
       ...(prompt ? { prompt: prompt.text } : {}),
     }),
   );

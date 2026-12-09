@@ -6,19 +6,12 @@ import {
   providerAccentForegroundColor,
   providerInstanceInitials,
 } from "@drgloo/client-runtime/state/provider-instance-display";
-import { useId, useState } from "react";
-
-export { providerInstanceNameLabel } from "@drgloo/client-runtime/state/thread-provider-instance";
+import { memo, useId, useState } from "react";
 import { resolveOfficialAcpRegistryIconUrl } from "@drgloo/contracts";
 import { useAppearancePreferences } from "../features/settings/appearance/AppearancePreferencesProvider";
 import { AppText as Text } from "./ui/AppText";
 import { cn } from "../lib/cn";
-import {
-  elevenLabsIcon,
-  getProviderClient,
-  openRouterIcon,
-  xaiIcon,
-} from "@drgloo/client-runtime/provider-clients";
+import { getProviderClient, openRouterIcon } from "@drgloo/client-runtime/provider-clients";
 
 type ProviderIconProps = {
   readonly provider: string | null | undefined;
@@ -150,13 +143,7 @@ export const ProviderIcon = memo(function ProviderIcon(props: ProviderIconProps)
   }
 
   const packageIcon =
-    props.provider === "openrouter"
-      ? openRouterIcon
-      : props.provider === "xai"
-        ? xaiIcon
-        : props.provider === "elevenlabs"
-          ? elevenLabsIcon
-          : getProviderClient(props.provider)?.icon;
+    props.provider === "openrouter" ? openRouterIcon : getProviderClient(props.provider)?.icon;
   if (packageIcon) {
     if (packageIcon.paths.some((path) => path.gradient)) {
       return <GradientPackageIcon icon={packageIcon} isDarkMode={isDarkMode} size={size} />;
@@ -188,6 +175,20 @@ export const ProviderIcon = memo(function ProviderIcon(props: ProviderIconProps)
     </Svg>
   );
 });
+
+/** Local ACP agents share one fallback glyph, so a badge alone cannot tell instances apart. */
+export function providerInstanceNameLabel(props: {
+  readonly provider: string | null | undefined;
+  readonly iconUrl?: string | null | undefined;
+  readonly displayName: string;
+  readonly showBadge: boolean;
+}): string | null {
+  return props.showBadge &&
+    props.provider === "acpRegistry" &&
+    resolveOfficialAcpRegistryIconUrl(props.iconUrl) === null
+    ? props.displayName
+    : null;
+}
 
 export function ProviderInstanceIcon(props: {
   readonly iconUrl?: string | null;

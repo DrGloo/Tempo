@@ -1,5 +1,4 @@
 import { ActiveNewTaskContext } from "../../state/active-new-task";
-import { orderPinnedEnvironmentsFirst } from "@drgloo/client-runtime/state/presentation";
 import { errorDisplayMessage } from "@drgloo/client-runtime/errors";
 import { msg, useMessages } from "gt-react-native";
 import { AUTO_MODEL_ROUTING, isAutoModelRouting } from "@drgloo/client-runtime/auto-mode";
@@ -191,7 +190,6 @@ type NewTaskFlowContextValue = {
   readonly environments: ReadonlyArray<{
     readonly environmentId: EnvironmentId;
     readonly environmentLabel: string;
-    readonly isPinned: boolean;
   }>;
   readonly selectedProject: EnvironmentProject | null;
   /** The machines the selected project's environment links to, whose threads it can read. */
@@ -419,9 +417,10 @@ function NewTaskFlowProviderInner(props: {
   const storedFlowState = useAtomValue(newTaskFlowStateAtom(flowKey));
   const draftsLoaded = useAtomValue(composerDraftsLoadedAtom);
   // A draft route opened from a list row, a deep link, or restored state binds
-  // its draft here until the flow's first write stores the binding; after that
-  // its stamp still tells whether the draft's project is gone.
-  const routeDraft = useComposerDraft(props.routeDraftId ?? null);
+  // its draft here until the flow's first write stores the binding.
+  const routeDraft = useComposerDraft(
+    storedFlowState.draftKey === null ? (props.routeDraftId ?? null) : null,
+  );
   // Readiness of the environment the route's draft is stamped to; another
   // environment's projects loading first says nothing about it.
   const stampedEnvironmentId = routeDraft.project?.environmentId ?? null;
@@ -499,18 +498,17 @@ function NewTaskFlowProviderInner(props: {
     Arr.filter((project) => project.environmentId === selectedEnvironmentId),
   );
 
-  // A route draft still waiting for its environment, or for a project to replace
-  // its removed one, has no project: the fallback could send it somewhere else.
-  const routeDraftAwaitsProject =
-    routeDraftResolution.kind === "pending" || routeDraftResolution.kind === "pickProject";
-  const selectedProject = routeDraftAwaitsProject
-    ? null
-    : (stampedProject ??
-      projectsForEnvironment.find(
-        (project) => scopedProjectKey(project.environmentId, project.id) === selectedProjectKey,
-      ) ??
-      projectsForEnvironment[0] ??
-      null);
+  // A route draft still waiting for its environment has no project yet: the
+  // fallback would show, and could send to, another environment's project.
+  const selectedProject =
+    routeDraftResolution.kind === "pending"
+      ? null
+      : (stampedProject ??
+        projectsForEnvironment.find(
+          (project) => scopedProjectKey(project.environmentId, project.id) === selectedProjectKey,
+        ) ??
+        projectsForEnvironment[0] ??
+        null);
 
   const linkedEnvironments = useLinkedEnvironments(selectedProject?.environmentId ?? null);
   const storedStickyModelSelection = useStickyComposerModelSelection();
@@ -520,9 +518,7 @@ function NewTaskFlowProviderInner(props: {
   const isScratchDraft = projectDefaults.isScratch;
   const serverConfigs = useServerConfigs();
   const { connectedEnvironments } = useRemoteConnectionStatus();
-  // A bound draft keeps its content while it waits for its project to be picked again.
-  const selectedProjectDraftKey =
-    selectedProject || routeDraftAwaitsProject ? activeDraftKey : null;
+  const selectedProjectDraftKey = selectedProject ? activeDraftKey : null;
   const activePendingKey =
     props.active === false
       ? null
@@ -1003,7 +999,7 @@ function NewTaskFlowProviderInner(props: {
       return null;
     }
     const draft = getComposerDraftSnapshot(selectedProjectDraftKey);
-    const text = trimMessageText(draft.text);
+    const text = draft.text.trim();
     const draftModelSelection =
       resolveSelectableModelSelection(
         selectedEnvironmentServerConfig,
@@ -1085,17 +1081,12 @@ function NewTaskFlowProviderInner(props: {
       return scratchEnvironments.map((environment) => ({
         environmentId: environment.environmentId,
         environmentLabel: environment.environmentLabel,
-        isPinned: environment.isPinned,
       }));
     }
-    const pinnedById = new Map(
-      connectedEnvironments.map((environment) => [environment.environmentId, environment.isPinned]),
-    );
     const seen = new Set<EnvironmentId>();
     const result: Array<{
       readonly environmentId: EnvironmentId;
       readonly environmentLabel: string;
-      readonly isPinned: boolean;
     }> = [];
     const hostsSelectedRepository = (project: EnvironmentProject) => {
       if (selectedRepositoryKey === null && selectedWorkspaceBasename === null) {
@@ -1128,29 +1119,10 @@ function NewTaskFlowProviderInner(props: {
       result.push({
         environmentId: project.environmentId,
         environmentLabel: environment.environmentLabel,
-        isPinned: pinnedById.get(project.environmentId) === true,
       });
     }
-    return orderPinnedEnvironmentsFirst(result, (environment) => environment.isPinned);
+    return result;
   })();
-
-  // Also while the first read is in flight: its answer may predate the repository.
-  const awaitsRepositoryChoice =
-    canChooseWorkspace &&
-    (selectedProject?.trackedFolders?.length ?? 0) > 0 &&
-    (worktreeRepositoryChoices === null || worktreeRepositoryChoices.length === 0);
-  const offersNoRepositoryChoice =
-    workspaceMode === "worktree" && worktreeRepositoryChoices?.length === 0;
-  const refreshRepositoryChoices = useEffectEvent(refreshWorktreeRepositoryChoices);
-  // oxlint-disable-next-line tempo/no-unreasoned-state-sync -- a hidden repository picker has nothing to press; re-read the folders when it is offered, as a repository may have had its first commit since
-  useEffect(() => {
-    if (offersNoRepositoryChoice) refreshRepositoryChoices();
-  }, [offersNoRepositoryChoice]);
-  // oxlint-disable-next-line tempo/no-unreasoned-state-sync -- subscribes to the app's return to re-read folders changed outside the app, whatever workspace mode the draft holds
-  useEffect(() => {
-    if (!awaitsRepositoryChoice) return;
-    return subscribeAppActive(() => refreshRepositoryChoices());
-  }, [awaitsRepositoryChoice]);
 
   const value = {
     activeNewTask,

@@ -9,7 +9,7 @@ import {
 } from "@drgloo/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
 
-import { canShareWithGuest } from "@drgloo/client-runtime/state/guest-share";
+import { canShareWithGuest } from "../features/threads/guestShareAvailability";
 
 export interface ThreadRowPermissions {
   readonly canOperateThread: boolean;
