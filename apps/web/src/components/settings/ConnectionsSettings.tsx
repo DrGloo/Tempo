@@ -1774,8 +1774,6 @@ function ConnectionsSettingsContent({
         {environmentsView === "map" ? (
           <EnvironmentsMap
             footerId={searchableSetting("linked-environments").id}
-            connectProblem={null}
-            renderConnectMachine={() => null}
             onAddEnvironment={openAddEnvironment}
             renderSavedEnvironment={(environment) =>
               listedEnvironments.some(
