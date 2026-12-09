@@ -8415,7 +8415,6 @@
   "1c161c630d28d225": "Addresses",
   "7ee376c7db73ab57": "Linked",
   "e9f7a62ecd609a46": "Last reached",
-  "d013dcc8dcae880e": "Could not load Tempo Connect environments",
   "70bae47e93a2f207": "Show full error",
   "e4099af6d85770ff": "\"{font}\" isn't monospace",
   "a8448493d83279e2": "Code and terminal need a fixed-width font, so the current font was kept.",
@@ -12854,5 +12853,9 @@
   "27d76249d09eb69f": "Review guide ready",
   "faa3bb26abb39c93": "Review guide failed",
   "b7df38b7d8792d78": "Open guide",
-  "9e91e9a77b664e4e": "Could not start a review guide"
+  "9e91e9a77b664e4e": "Could not start a review guide",
+  "12a80745450a40bf": "Could not pin environment",
+  "6ffe2e750562b7e4": "Could not unpin environment",
+  "8ed1ef2cf1fb23ad": "Failed to pin the environment.",
+  "0a3ad323d04ec7ae": "Failed to unpin the environment."
 }
