@@ -3035,10 +3035,10 @@ export const readClaudeLaunchArgSettings = Effect.fn("ClaudeAdapterV2.readLaunch
   },
 );
 
-const CLAUDE_TEMPO_MCP_TOOL_WILDCARD = "mcp__tempo__*";
+export const CLAUDE_TEMPO_MCP_TOOL_WILDCARD = "mcp__tempo__*";
 
 // Keep in sync with OrchestratorToolkit Tool.Readonly annotations; ClaudeAdapterV2.test.ts checks this.
-const CLAUDE_READ_ONLY_TEMPO_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = [
+export const CLAUDE_READ_ONLY_TEMPO_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = [
   "mcp__tempo__orchestrator_capabilities",
   "mcp__tempo__list_scheduled_tasks",
   "mcp__tempo__tempo_background_wait",
@@ -3064,7 +3064,7 @@ const CLAUDE_READ_ONLY_TEMPO_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = [
 const CLAUDE_T3_MCP_SERVER = "tempo";
 
 // request_secret can wait an hour; exceed Claude's default 60 s timeout.
-const CLAUDE_TEMPO_MCP_TOOL_TIMEOUT_MS = 65 * 60 * 1_000;
+export const CLAUDE_TEMPO_MCP_TOOL_TIMEOUT_MS = 65 * 60 * 1_000;
 
 // allowedTools pre-approves calls; tools controls availability. Pre-approve Tempo tools for headless modes,
 // limited to annotated read-only tools in read-only sandboxes.

@@ -114,7 +114,7 @@ export const resolveTarget = Effect.fn("PullRequestsToolkit.resolveTarget")(func
       if (
         url === null ||
         (url.protocol !== "https:" && url.protocol !== "http:") ||
-        hasKnownForge(url.host.toLowerCase(), project) ||
+        hasKnownForge(url.host.toLowerCase(), addressed) ||
         input.repository === undefined ||
         input.number === undefined
       ) {
