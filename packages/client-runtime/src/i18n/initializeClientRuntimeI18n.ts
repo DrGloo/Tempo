@@ -1,10 +1,8 @@
 import { initializeI18nConfig } from "gt-i18n/internal";
 
 /**
- * gt-react initializes gt-i18n@1. client-runtime imports gt-i18n@2, whose
- * `mFallback` reads a separate config singleton. Without this, Vite can leave
- * that singleton marked initialized without `formatMessageTree`, and every
- * `mFallback` call throws.
+ * client-runtime is pinned to gt-i18n@1.0.40, the same major gt-react initializes.
+ * shared stays on gt-i18n@2. This sets the @1 config's default locale before `mFallback`.
  */
 export function initializeClientRuntimeI18n(defaultLocale: string): void {
   initializeI18nConfig({ defaultLocale });
