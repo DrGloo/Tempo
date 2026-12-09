@@ -36,7 +36,7 @@ import {
   isPendingUserInputOptionSelected,
   type PendingUserInputDraftAnswer,
 } from "@drgloo/client-runtime/state/pending-user-input";
-import type { PendingUserInput } from "@drgloo/client-runtime/work-log/thread-feed";
+import type { PendingUserInput } from "../../lib/threadActivity";
 
 export interface PendingUserInputCardProps {
   readonly environmentId: EnvironmentId;

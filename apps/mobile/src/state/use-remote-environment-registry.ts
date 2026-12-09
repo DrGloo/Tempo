@@ -14,13 +14,10 @@ import { environmentPresentations } from "./presentation";
 import { useWorkspaceConnectionState, useWorkspaceEnvironments } from "./workspace";
 import type { SavedRemoteConnection } from "../lib/connection";
 import { appAtomRegistry } from "./atom-registry";
-import type { ConnectedEnvironmentSummary, EnvironmentRuntimeState } from "./remote-runtime-types";
+import type { EnvironmentRuntimeState } from "./remote-runtime-types";
 import { environmentSession } from "./session";
 import { environmentCatalog } from "../connection/catalog";
-import {
-  createRemoteEnvironmentProjectionAtoms,
-  createSavedEnvironmentLabelsAtom,
-} from "./remote-environment-projections";
+import { createRemoteEnvironmentProjectionAtoms } from "./remote-environment-projections";
 import { serverEnvironment } from "./server";
 import { connectPairingUrl as connectPairingUrlCommand } from "../connection/onboarding";
 
@@ -95,14 +92,6 @@ const EMPTY_RUNTIME_STATE_ATOM = Atom.make<EnvironmentRuntimeState | null>(null)
   Atom.withLabel("mobile:environment-runtime-state:empty"),
 );
 
-export const savedEnvironmentLabelsAtom = createSavedEnvironmentLabelsAtom(
-  environmentCatalog.catalogValueAtom,
-);
-
-export function useSavedEnvironmentLabels(): ReadonlyMap<EnvironmentId, string> {
-  return useAtomValue(savedEnvironmentLabelsAtom);
-}
-
 export const savedConnectionsByIdAtom = Atom.make((get) => {
   const catalog = get(environmentCatalog.catalogValueAtom);
   return Object.fromEntries(
@@ -145,8 +134,7 @@ export function useRemoteEnvironmentRuntime(
 
 export function useRemoteConnectionStatus() {
   const state = useWorkspaceConnectionState();
-  const connectedEnvironments: ReadonlyArray<ConnectedEnvironmentSummary> =
-    useWorkspaceEnvironments();
+  const connectedEnvironments = useWorkspaceEnvironments();
   const pendingConnectionError = useAtomValue(pendingConnectionErrorAtom);
 
   return {
@@ -171,11 +159,9 @@ export function useRemoteConnections() {
   const onReconnectEnvironment = useRetryEnvironment();
   const onSetEnvironmentEnabled = (environmentId: EnvironmentId, enabled: boolean) =>
     controller.setEnvironmentEnabled(environmentId, enabled);
-  const onSetEnvironmentPinned = (environmentId: EnvironmentId, pinned: boolean) =>
-    controller.setEnvironmentPinned(environmentId, pinned);
   const onUpdateEnvironment = (
     environmentId: EnvironmentId,
-    updates: { readonly displayUrl: string },
+    updates: { readonly label: string; readonly displayUrl: string },
   ) => controller.updateEnvironment(environmentId, updates);
 
   const onRemoveEnvironmentPress = (environmentId: EnvironmentId) => {
@@ -214,7 +200,6 @@ export function useRemoteConnections() {
     onConnectPress,
     onReconnectEnvironment,
     onSetEnvironmentEnabled,
-    onSetEnvironmentPinned,
     onUpdateEnvironment,
     onRemoveEnvironmentPress,
   };

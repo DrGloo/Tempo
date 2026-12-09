@@ -22,7 +22,6 @@ const bearer = (httpBaseUrl: string, socketUrl = SOCKET_URL): PreparedConnection
   label: "Host",
   httpBaseUrl,
   socketUrl,
-  socketHeaders: { authorization: "Bearer secret" },
   httpAuthorization: { _tag: "Bearer", token: "secret" },
   target: new BearerConnectionTarget({
     environmentId,
@@ -36,7 +35,6 @@ const directDpop = (httpBaseUrl: string, socketUrl = SOCKET_URL): PreparedConnec
   label: "Host",
   httpBaseUrl,
   socketUrl,
-  socketHeaders: { authorization: "DPoP access", dpop: "proof" },
   httpAuthorization: {
     _tag: "Dpop",
     accessToken: "access",
@@ -60,7 +58,6 @@ describe("launchHintFor", () => {
   it("names a linked-remote token by environment and a direct DPoP token by connection, never by token value", () => {
     const relay: PreparedConnection = {
       ...bearer("https://relay.example.test"),
-      socketHeaders: { authorization: "DPoP access", dpop: "proof" },
       httpAuthorization: { _tag: "Dpop", accessToken: "access", expiresAtEpochMs: 1 },
       target: new RelayConnectionTarget({ environmentId, label: "Host" }),
     };
@@ -107,14 +104,6 @@ describe("launchHintFor", () => {
     expect(
       launchHintFor(directDpop("http://[::1]:3773", loopbackIpv6), loopbackIpv6),
     ).not.toBeNull();
-  });
-
-  it("gives no hint when the socket headers do not carry the prepared credential", () => {
-    const prepared = {
-      ...directDpop("https://host.example.test"),
-      socketHeaders: { authorization: "DPoP other", dpop: "proof" },
-    };
-    expect(launchHintFor(prepared, SOCKET_URL)).toBeNull();
   });
 
   it("includes validated bootstrapFrames for wss:// and loopback DPoP hints, never for plain non-loopback ws://", () => {

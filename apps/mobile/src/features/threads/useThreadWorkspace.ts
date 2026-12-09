@@ -1,12 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
-import { scopeProjectRef } from "@drgloo/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@drgloo/client-runtime/state/shell";
-import { missingWorkspacePath, type EnvironmentId } from "@drgloo/contracts";
+import type { EnvironmentId } from "@drgloo/contracts";
 
-import { useProject } from "../../state/entities";
-import { filesystemEnvironment } from "../../state/filesystem";
 import { projectEnvironment } from "../../state/projects";
-import { useEnvironmentQuery } from "../../state/query";
 import { environmentServerConfigsAtom } from "../../state/server";
 
 export function useCanMoveThreadWorkspace(environmentId: EnvironmentId | null) {
@@ -22,35 +18,11 @@ export function useCanMoveThreadWorkspace(environmentId: EnvironmentId | null) {
   );
 }
 
-export function useMissingWorkspace(thread: EnvironmentThreadShell | null | undefined) {
-  const project = useProject(
-    thread ? scopeProjectRef(thread.environmentId, thread.projectId) : null,
-  );
-  const cwd = thread?.worktreePath ?? project?.workspaceRoot;
-  const recovery = useEnvironmentQuery(
-    thread && cwd && missingWorkspacePath(thread.runtime?.lastError) === cwd
-      ? filesystemEnvironment.workspaceRecovery({
-          environmentId: thread.environmentId,
-          input: {
-            path: cwd,
-            failureKey: thread.runtime?.lastErrorSource ?? thread.latestRun?.runId ?? thread.id,
-          },
-        })
-      : null,
-  );
-  if (
-    !thread ||
-    !cwd ||
-    missingWorkspacePath(thread.runtime?.lastError) !== cwd ||
-    // A failed check, such as on a connection without filesystem read, must not block sending.
-    recovery.error !== null ||
-    recovery.data?.entries[0]?.kind === "directory"
-  )
-    return null;
-  return {
-    path: cwd,
-    changeProject: thread.worktreePath === null && project?.isScratch !== true,
-    checking: recovery.isPending,
-    check: recovery.refresh,
-  };
+export function missingWorkspace(_thread: EnvironmentThreadShell | null | undefined): {
+  readonly path: string;
+  readonly changeProject: boolean;
+  readonly checking: boolean;
+  readonly check: () => void;
+} | null {
+  return null;
 }

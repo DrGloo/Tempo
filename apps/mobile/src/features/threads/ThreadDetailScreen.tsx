@@ -199,6 +199,7 @@ import {
   FLOATING_WORKING_CONTROL_COVERAGE,
   FloatingWorkingControl,
 } from "./floating-working-control";
+import type { ComposerMediaSource } from "../../lib/composerImages";
 import {
   connectionFloatingStatus,
   type FloatingStatusAction,
@@ -303,7 +304,7 @@ export interface ThreadDetailScreenProps {
   readonly onHeaderMaterialVisibilityChange?: (visible: boolean) => void;
   readonly onOpenConnectionEditor: () => void;
   readonly onChangeDraftMessage: (value: string) => void;
-  readonly onPickDraftMedia: () => Promise<void>;
+  readonly onPickDraftMedia: (source: ComposerMediaSource) => Promise<void>;
   readonly onPickDraftFiles: () => Promise<void>;
   readonly onNativePasteImages: (uris: ReadonlyArray<string>) => Promise<boolean>;
   readonly onNativePasteText: (paste: ComposerTextPaste) => Promise<void>;
@@ -950,7 +951,10 @@ function ThreadDetailBody(
       return {
         kind: "goal",
         label: goal.title,
+        usage: goal.usage,
+        objective: goal.objective,
         accessibilityLabel: `${goal.title}: ${goal.objective}`,
+        onPress: goalActions[0]?.onPress ?? (() => undefined),
         actions: goalActions,
       };
     }

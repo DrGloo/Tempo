@@ -12,12 +12,9 @@ declare global {
 }
 
 let activeClient: ReturnType<typeof createDeviceStreamClient> | null = null;
-let usKeyboardLayout = false;
 
-/** See `DeviceStreamClient.sendKey`. Set after start, once React Native has read the layout. */
-export function keyboard(usLayout: boolean) {
-  usKeyboardLayout = usLayout;
-}
+/** The stream client no longer takes a layout; the injected script still calls this. */
+export function keyboard(_usLayout: boolean) {}
 
 // The WebView has no catalogs: status details leave marked, and React Native resolves them.
 const keepMarked = ((message: string) => message) as NonNullable<
@@ -193,9 +190,9 @@ export function start(configuration: DeviceStreamConfiguration) {
   frame.addEventListener("keydown", (event) => {
     // A canceled dead key composes nothing, so the next key would arrive as its bare letter.
     if (event.key !== "Dead") event.preventDefault();
-    client.sendKey(event, "down", usKeyboardLayout);
+    client.sendKey(event, "down");
   });
-  frame.addEventListener("keyup", (event) => client.sendKey(event, "up", usKeyboardLayout));
+  frame.addEventListener("keyup", (event) => client.sendKey(event, "up"));
   window.addEventListener("pagehide", stop, { once: true });
   post({ type: "input", connected: false });
   client.start();

@@ -100,7 +100,7 @@ export function fileChipMenu(
               id: "save",
               title:
                 libraryKind !== null
-                  ? resolve(msg({ context: "verb, opens the system share sheet" })`Share`)
+                  ? resolve(msg("Share", { $context: "verb, opens the system share sheet" }))
                   : resolve(msg("Save or share")),
             },
           ]

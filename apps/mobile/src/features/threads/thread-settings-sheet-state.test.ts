@@ -12,9 +12,11 @@ import {
   withRememberedModelOptions,
 } from "../../state/use-model-option-memory";
 import {
-  canSelectModelOption,
-  modelMatchesCatalogQuery,
-  modelSelectionForPress,
+  autoPickerState,
+  canCommitPendingModel,
+  favoriteCatalogModels,
+  pendingModelAfterPress,
+  visibleCatalogModels,
 } from "./thread-settings-sheet-state";
 
 function modelOption(
@@ -74,82 +76,188 @@ afterEach(() => {
 });
 
 describe("thread settings sheet state", () => {
-  it("finds a model whose name and query encode the same accent differently", () => {
-    const model = { ...modelOption("cafe-pro"), label: "Caf\u00e9 Pro" };
-    expect(modelMatchesCatalogQuery({ model, providerLabel: "Pi", query: "Cafe\u0301 Pro" })).toBe(
-      true,
-    );
+  it("preserves in-progress edits when the staged model is pressed again", () => {
+    rememberModelOptions("codex", "gpt-next", [{ id: "effort", value: "medium" }]);
+    const pending = modelOption("gpt-next", [{ id: "effort", value: "high" }]);
+
+    expect(
+      pendingModelAfterPress({
+        current: pending,
+        pressed: modelOption("gpt-next"),
+        pressedIsApplied: false,
+        restoreSelection: withRememberedModelOptions,
+      })?.selection.options,
+    ).toEqual([{ id: "effort", value: "high" }]);
   });
 
-  it("restores remembered options immediately when pressing another model", () => {
+  it("previews remembered options before Save when switching models", () => {
     const remembered = [
       { id: "effort", value: "high" },
       { id: "serviceTier", value: "priority" },
     ];
     rememberModelOptions("codex", "gpt-other", remembered);
     const pressed = modelOption("gpt-other");
-    const group = { providerKey: "codex", providerLabel: "Codex", models: [pressed] };
 
-    const next = modelSelectionForPress({
+    const pending = pendingModelAfterPress({
+      current: modelOption("gpt-next"),
       pressed,
       pressedIsApplied: false,
-      providerGroups: [group],
       restoreSelection: withRememberedModelOptions,
     });
 
-    expect(next?.selection).toEqual({ ...pressed.selection, options: remembered });
+    expect(pending?.selection).toEqual({ ...pressed.selection, options: remembered });
     const preview = getProviderOptionDescriptors({
       caps: pressed.capabilities!,
-      selections: next?.selection.options,
+      selections: pending?.selection.options,
     });
     expect(preview.map(({ id, currentValue }) => ({ id, value: currentValue }))).toEqual(
       remembered,
     );
-    expect(next?.selection).toEqual(withRememberedModelOptions(pressed.selection));
+    expect(pending?.selection).toEqual(withRememberedModelOptions(pressed.selection));
   });
 
-  it("ignores presses on the already applied model", () => {
-    const pressed = modelOption("gpt-current");
-    const group = { providerKey: "codex", providerLabel: "Codex", models: [pressed] };
+  it("keeps catalog defaults for scheduled-task picks even when options are remembered", () => {
+    rememberModelOptions("codex", "gpt-other", [
+      { id: "effort", value: "high" },
+      { id: "serviceTier", value: "priority" },
+    ]);
+    const pressed = modelOption("gpt-other");
 
-    expect(
-      modelSelectionForPress({
-        pressed,
-        pressedIsApplied: true,
-        providerGroups: [group],
-        restoreSelection: withRememberedModelOptions,
-      }),
-    ).toBeNull();
+    const pending = pendingModelAfterPress({
+      current: modelOption("gpt-next"),
+      pressed,
+      pressedIsApplied: false,
+    });
+
+    expect(pending?.selection).toEqual(pressed.selection);
+    const preview = getProviderOptionDescriptors({
+      caps: pressed.capabilities!,
+      selections: pending?.selection.options,
+    });
+    expect(preview.map(({ id, currentValue }) => ({ id, value: currentValue }))).toEqual([
+      { id: "effort", value: "medium" },
+      { id: "serviceTier", value: "default" },
+    ]);
   });
 
-  it("cannot select a model that is unavailable, hidden, or removed from the catalog", () => {
-    const option = modelOption("gemini-native");
-    const group = { providerKey: "codex", providerLabel: "Codex", models: [option] };
-
-    expect(canSelectModelOption(option, [group])).toBe(true);
-    expect(canSelectModelOption(option, [])).toBe(false);
+  // regression: #16816 sync model favorites and visibility across clients
+  it("cannot select a hidden model exposed only for visibility management", () => {
+    const pending = modelOption("gpt-next");
     expect(
-      canSelectModelOption(option, [
+      canCommitPendingModel(pending, [
+        { providerKey: "codex", providerLabel: "Codex", models: [{ ...pending, isHidden: true }] },
+      ]),
+    ).toBe(false);
+  });
+
+  it("cannot save a staged model after sign-out removes it from the catalog", () => {
+    const pending = modelOption("gemini-native");
+    const group = { providerKey: "codex", providerLabel: "Codex", models: [pending] };
+
+    expect(canCommitPendingModel(pending, [group])).toBe(true);
+    expect(canCommitPendingModel(pending, [])).toBe(false);
+    expect(
+      canCommitPendingModel(pending, [
         {
           ...group,
-          models: [{ ...option, isUnavailable: true }],
+          models: [{ ...pending, isUnavailable: true }],
         },
       ]),
     ).toBe(false);
-    expect(
-      canSelectModelOption(option, [
-        {
-          ...group,
-          models: [{ ...option, isHidden: true }],
-        },
-      ]),
-    ).toBe(false);
-    expect(
-      modelSelectionForPress({
-        pressed: option,
-        pressedIsApplied: false,
-        providerGroups: [],
-      }),
-    ).toBeNull();
+  });
+
+  it("finds legacy models by search without enabling Show legacy models", () => {
+    const current = modelOption("gpt-next");
+    const legacy = { ...modelOption("claude-opus-4-8"), label: "Claude Opus 4.8", isLegacy: true };
+    const visible = (query: string) =>
+      visibleCatalogModels({
+        models: [current, legacy],
+        providerLabel: "Codex",
+        query,
+        favoriteKeys: new Set(),
+        favoritesOnly: false,
+        showLegacy: false,
+        isDisplayed: () => false,
+      }).map((model) => model.label);
+
+    expect(visible("")).toEqual(["gpt-next"]);
+    expect(visible("   ")).toEqual(["gpt-next"]);
+    expect(visible("Claude Opus 4.8")).toEqual(["Claude Opus 4.8"]);
+  });
+
+  it("collects favorites across providers in catalog order", () => {
+    const codexFav = modelOption("gpt-6.2-sol");
+    const codexOther = modelOption("gpt-6-luna");
+    const unavailableFav: ModelOption = {
+      ...modelOption("grok-build"),
+      key: "fx:grok-build",
+      subtitle: "Grok subscription",
+      providerKey: "fx",
+      providerLabel: "fx",
+      providerDriver: "fx",
+      selection: { instanceId: ProviderInstanceId.make("fx"), model: "grok-build" },
+    };
+    const claudeFav: ModelOption = {
+      ...modelOption("claude-opus-5-5"),
+      key: "claude:claude-opus-5-5",
+      label: "Claude Opus 5.5",
+      providerKey: "claude",
+      providerLabel: "Claude",
+      providerDriver: "claudeAgent",
+      isLegacy: true,
+      selection: {
+        instanceId: ProviderInstanceId.make("claude"),
+        model: "claude-opus-5-5",
+        options: [],
+      },
+    };
+    const providerGroups = [
+      { providerKey: "codex", providerLabel: "Codex", models: [codexOther, codexFav] },
+      { providerKey: "claude", providerLabel: "Claude", models: [claudeFav] },
+      {
+        providerKey: "fx",
+        providerLabel: "fx",
+        models: [unavailableFav],
+        subProviders: [{ name: "Grok subscription", unavailableReason: "Signed out." }],
+      },
+    ];
+    const favoriteKeys = new Set([codexFav.key, claudeFav.key, unavailableFav.key]);
+
+    expect(favoriteCatalogModels(providerGroups, favoriteKeys).map((model) => model.key)).toEqual([
+      codexFav.key,
+      claudeFav.key,
+    ]);
+    expect(favoriteCatalogModels(providerGroups, new Set())).toEqual([]);
+  });
+});
+
+describe("autoPickerState", () => {
+  const base = {
+    autoSelected: false,
+    autoResolved: false,
+    pendingAuto: false,
+    hasPendingModel: false,
+  };
+
+  it("hides effort on an unrouted Auto pick and shows it once Auto has routed the thread", () => {
+    expect(autoPickerState({ ...base, autoSelected: true })).toEqual({
+      autoDisplayed: true,
+      hidesOptions: true,
+    });
+    expect(autoPickerState({ ...base, autoSelected: true, autoResolved: true })).toEqual({
+      autoDisplayed: true,
+      hidesOptions: false,
+    });
+    expect(autoPickerState({ ...base, pendingAuto: true })).toEqual({
+      autoDisplayed: true,
+      hidesOptions: true,
+    });
+  });
+
+  it("shows a model picked over Auto as the choice", () => {
+    expect(autoPickerState({ ...base, autoSelected: true, hasPendingModel: true })).toEqual({
+      autoDisplayed: false,
+      hidesOptions: false,
+    });
   });
 });

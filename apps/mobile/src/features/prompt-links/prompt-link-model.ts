@@ -100,8 +100,7 @@ export function latestThreadEnvironmentIds<Id extends string>(
   );
 }
 
-export const promptLinkRepositoryName = (repository: PromptLinkRepository) =>
-  `${repository.owner}/${repository.name}`;
+export const promptLinkRepositoryName = (repository: PromptLinkRepository) => repository.path;
 
 /**
  * Advances a parsed link at each navigation state; `resolve` is the link to apply. The first
