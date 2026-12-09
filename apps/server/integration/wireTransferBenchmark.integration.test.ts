@@ -185,6 +185,7 @@ import * as SecretRequests from "../src/secrets/SecretRequests.ts";
 import * as ServerLifecycleEvents from "../src/serverLifecycleEvents.ts";
 import * as ServerRuntimeStartup from "../src/serverRuntimeStartup.ts";
 import * as ServerSettings from "../src/serverSettings.ts";
+import * as EditPrediction from "../src/editPrediction/EditPrediction.ts";
 import * as BuiltInDrivers from "../src/sourceControl/builtInDrivers.ts";
 import * as SourceControlDiscovery from "../src/sourceControl/SourceControlDiscovery.ts";
 import * as SourceControlRepositoryService from "../src/sourceControl/SourceControlRepositoryService.ts";
@@ -1310,6 +1311,9 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
       );
 
       const layerUnusedServices = Layer.mergeAll(
+        Layer.mock(EditPrediction.EditPrediction)({
+          predict: () => Effect.die("Edit prediction is unused in the wire benchmark"),
+        }),
         Layer.mock(BuiltInDrivers.SourceControlDrivers)(BuiltInDrivers.fromInstances([])),
         Layer.mock(DocumentText.DocumentText)({}),
         Layer.mock(ServerSecretStore.ServerSecretStore)({}),

@@ -134,6 +134,7 @@ import * as ProjectCloneTracker from "./project/ProjectCloneTracker.ts";
 import * as ProjectSetupScriptRunner from "./project/ProjectSetupScriptRunner.ts";
 import * as ProviderAuthService from "./provider/ProviderAuthService.ts";
 import * as AcpRegistrySessions from "./provider/AcpRegistrySessions.ts";
+import * as AgentMcpServers from "./mcp/AgentMcpServers.ts";
 import * as ProviderInstanceRegistry from "./provider/ProviderInstanceRegistry.ts";
 import * as ProviderLatestVersions from "@drgloo/provider-core/server/ProviderLatestVersions";
 import * as ProviderMaintenanceRunner from "./provider/providerMaintenanceRunner.ts";
@@ -239,6 +240,7 @@ it.effect("resends late editors without rolling back updates already sent", () =
       },
       { resolveTargets: () => Effect.succeed([]) },
       { resolve: () => Effect.succeed([]) },
+      Effect.succeed("Test"),
     ).pipe(
       Stream.tap((event) =>
         event.type === "settingsUpdated" ? Deferred.succeed(settingsSent, undefined) : Effect.void,
@@ -271,6 +273,7 @@ it.effect("resends a reveal kind and remote targets that outlast the snapshot ti
       },
       { resolveTargets: () => Deferred.await(finishDiscovery) },
       { resolve: () => Effect.succeed([]) },
+      Effect.succeed("Test"),
     ).pipe(Stream.runCollect, Effect.forkScoped({ startImmediately: true }));
     yield* TestClock.adjust("6 seconds");
     yield* Deferred.succeed(finishDiscovery, targets);
@@ -344,6 +347,7 @@ it.effect(
           launcher,
           { resolveTargets: () => Effect.succeed(targets) },
           { resolve: () => Effect.succeed(endpoints) },
+          Effect.succeed("Test"),
         ).pipe(Stream.runCollect),
       );
       const deltaEvents = Array.from(
@@ -353,6 +357,7 @@ it.effect(
           launcher,
           { resolveTargets: () => Effect.succeed(targets) },
           { resolve: () => Effect.succeed(endpoints) },
+          Effect.succeed("Test"),
           { discoveryDeltas: true },
         ).pipe(Stream.runCollect),
       );
@@ -392,6 +397,7 @@ it.effect(
           launcher,
           { resolveTargets: () => Effect.succeed(targets) },
           { resolve: () => Effect.succeed(endpoints) },
+          Effect.succeed("Test"),
           { discoveryDeltas: true },
         ).pipe(Stream.runCollect),
       );
@@ -1180,7 +1186,7 @@ it.effect("shell snapshots omit idle children and older settled threads only on 
 
 // Build the production RPC layer; unrelated capabilities fail if this test calls them.
 const layerUnusedConfigRpcServices = Layer.mergeAll(
-  Layer.succeed(BuiltInDrivers.SourceControlDrivers, []),
+  Layer.succeed(BuiltInDrivers.SourceControlDrivers, BuiltInDrivers.fromInstances([])),
   Layer.mock(DocumentText.DocumentText)({}),
   Layer.mock(ServerSecretStore.ServerSecretStore)({}),
   Layer.mock(SecretCheck.SecretCheck)({}),
@@ -1189,6 +1195,9 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(TriageService.TriageService)({}),
   Layer.mock(TextGenerators.TextGenerators)({}),
   Layer.mock(EditPrediction.EditPrediction)({}),
+  Layer.mock(AgentMcpServers.AgentMcpServers)({
+    list: Effect.succeed({ servers: [] }),
+  }),
   Layer.mock(ProjectFaviconResolver.ProjectFaviconResolver)({}),
   Layer.mock(ProjectEnrichment.ProjectEnrichmentService)({}),
   Layer.mock(AcpRegistryRuntimeCoordinator.AcpRegistryRuntimeCoordinator)({}),
@@ -1196,7 +1205,10 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(AcpRegistrySessions.AcpRegistrySessions)({}),
   Layer.mock(AgentSessionImporter.AgentSessionImporter)({}),
   Layer.mock(AgentSessionScanner.AgentSessionScanner)({}),
-  Layer.mock(AntigravityInstallation.AntigravityInstallation)({ managedDirectory: "/unused" }),
+  Layer.mock(AntigravityInstallation.AntigravityInstallation)({
+    managedDirectory: "/unused",
+    supported: true,
+  }),
   Layer.mock(BackgroundPolicy.BackgroundPolicy)({}),
   Layer.mock(CheckpointDiffQuery.CheckpointDiffQuery)({}),
   Layer.mock(NativeChildWorkQuery.NativeChildWorkQuery)({}),
@@ -3815,9 +3827,12 @@ const makeWorkflowClient = Effect.fn("test.makeWorkflowClient")(function* (
     }),
     Layer.mock(Workflows.Workflows)({
       get: (runId) =>
-        runId === workflowRun.runId
-          ? Effect.succeed({ run: workflowRun, steps: [workflowStep], references: [] })
-          : Effect.fail(new Workflows.WorkflowRunNotFoundError({ runId })),
+        Effect.gen(function* () {
+          if (runId !== workflowRun.runId) {
+            return yield* new Workflows.WorkflowRunNotFoundError({ runId });
+          }
+          return { run: workflowRun, steps: [workflowStep], references: [], questions: [] };
+        }),
       answer: (runId, name, value, answeredBy) =>
         Effect.sync(() => calls.push({ answer: [runId, name], value, answeredBy })),
       resume: (runId) => Effect.sync(() => calls.push({ resume: runId })),

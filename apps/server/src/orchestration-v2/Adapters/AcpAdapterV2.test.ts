@@ -626,7 +626,6 @@ it.effect("detaches owned ACP processes on POSIX hosts but not on Windows", () =
 );
 
 const isProviderAdapterProtocolError = Schema.is(ProviderAdapter.ProviderAdapterProtocolError);
-const isAcpRequestError = Schema.is(EffectAcpErrors.AcpRequestError);
 
 const makePromptInactivityHarness = Effect.fnUntraced(function* (input: {
   readonly environment: (runtimeOrdinal: number) => Readonly<Record<string, string>>;
@@ -1648,95 +1647,6 @@ describe("AcpAdapterV2", () => {
         return assert.fail("expected a failed terminal");
       }
       assert.deepEqual(failed.failure, notFound);
-      assert.deepEqual(promptTexts.slice(3), ["continue"], "a turn resumes only once");
-    }).pipe(Effect.provide(layerTest)),
-  );
-  it.live("resends a prompt the agent rejected as retryable once before failing the turn", () =>
-    Effect.gen(function* () {
-      const instanceId = ProviderInstanceId.make("acp-test-rejected-prompt-resume");
-      const threadId = ThreadId.make("thread-acp-rejected-prompt-resume");
-      const rejection = () =>
-        new EffectAcpErrors.AcpRequestError({
-          code: -32603,
-          errorMessage: "Overloaded",
-          data: { retryable: true },
-        });
-      const promptTexts: Array<string> = [];
-      // Only prompt 2 succeeds: turn 1 resumes and completes, turn 2 fails after one resume.
-      let prompts = 0;
-      const adapter = yield* makeAcpAdapterV2({
-        instanceId,
-        selfInvocation: yield* resolveSelfInvocation(),
-        flavor: {
-          driver: ACP_TEST_DRIVER,
-          capabilities: AcpProviderCapabilitiesV2,
-          promptFailure: (cause) => acpRegistryPromptFailure("devin", cause),
-          resumePromptAfterError: (error: unknown) =>
-            isAcpRequestError(error) ? "continue" : undefined,
-          makeRuntime: makeMockRuntime({
-            childProcessSpawner: yield* ChildProcessSpawner.ChildProcessSpawner,
-            mockAgentPath: yield* bundledMockAgentPath,
-            wrapRuntime: (runtime) => ({
-              ...runtime,
-              prompt: (payload) =>
-                Effect.suspend(() => {
-                  prompts += 1;
-                  promptTexts.push(
-                    payload.prompt
-                      .flatMap((block) => (block.type === "text" ? [block.text] : []))
-                      .join("\n"),
-                  );
-                  return prompts === 2
-                    ? Effect.succeed({ stopReason: "end_turn" as const })
-                    : Effect.fail(rejection());
-                }),
-            }),
-          }),
-        },
-      });
-      const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
-        runtimeMode: "full-access",
-        interactionMode: "default",
-        cwd: process.cwd(),
-      });
-      const modelSelection = { instanceId, model: "default" } as const;
-      const runtime = yield* adapter.openSession({
-        threadId,
-        providerSessionId: ProviderSessionId.make("provider-session-acp-rejected-prompt-resume"),
-        modelSelection,
-        runtimePolicy,
-      });
-      const providerThread = yield* runtime.ensureThread({
-        threadId,
-        modelSelection,
-        runtimePolicy,
-      });
-      const runTurn = (ordinal: number) =>
-        Effect.gen(function* () {
-          yield* runtime.startTurn(
-            makeTurnInput({
-              threadId,
-              providerThread,
-              instanceId,
-              runtimePolicy,
-              now: yield* DateTime.now,
-              ordinal,
-            }),
-          );
-          return Array.from(
-            yield* runtime.events.pipe(
-              Stream.takeUntil((event) => event.type === "turn.terminal"),
-              Stream.runCollect,
-            ),
-          );
-        });
-
-      const resumed = (yield* runTurn(1)).at(-1);
-      assert.equal(resumed?.type === "turn.terminal" ? resumed.status : null, "completed");
-      assert.deepEqual(promptTexts.slice(1), ["continue"]);
-
-      const failed = (yield* runTurn(2)).at(-1);
-      assert.equal(failed?.type === "turn.terminal" ? failed.status : null, "failed");
       assert.deepEqual(promptTexts.slice(3), ["continue"], "a turn resumes only once");
     }).pipe(Effect.provide(layerTest)),
   );

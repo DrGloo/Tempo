@@ -736,11 +736,7 @@ describe("ClaudeAdapterV2 native protocol logging", () => {
 });
 
 describe("ClaudeAdapterV2 Tempo tool instructions", () => {
-  const options = (input: {
-    readonly mcp: boolean;
-    readonly deviceToolsAvailable: boolean;
-    readonly agentFeedback?: "off" | "on-request" | "auto";
-  }) =>
+  const options = (input: { readonly mcp: boolean; readonly deviceToolsAvailable: boolean }) =>
     ClaudeAdapterV2.makeClaudeQueryOptions({
       modelSelection: {
         instanceId: ProviderInstanceId.make("claudeAgent"),
@@ -753,7 +749,6 @@ describe("ClaudeAdapterV2 Tempo tool instructions", () => {
         ? { mcpServers: { tempo: { type: "http" as const, url: "http://127.0.0.1/mcp" } } }
         : {}),
       deviceToolsAvailable: input.deviceToolsAvailable,
-      agentFeedback: input.agentFeedback ?? "off",
       environment: {},
     });
   const append = (input: Parameters<typeof options>[0]) =>
@@ -802,7 +797,6 @@ describe("ClaudeAdapterV2 Tempo tool instructions", () => {
         await subagentContext({
           mcp: true,
           deviceToolsAvailable: true,
-          agentFeedback: "auto",
         }),
       ),
       "tempo_feedback",
