@@ -93,7 +93,9 @@ function isAsyncAssistantReply(
 }
 
 /** Index of the turn's terminal assistant reply, excluding mid-turn async notifications. */
-function findTerminalTurnFoldAssistantIndex(entries: ReadonlyArray<TurnFoldReplyEntry>): number {
+export function findTerminalTurnFoldAssistantIndex(
+  entries: ReadonlyArray<TurnFoldReplyEntry>,
+): number {
   return entries.findLastIndex((entry) => entry.kind === "assistant" && entry.delivery !== "async");
 }
 
@@ -101,7 +103,7 @@ function findTerminalTurnFoldAssistantIndex(entries: ReadonlyArray<TurnFoldReply
  * Replies that immediately answered a mid-turn steer and were followed by another reply,
  * matching zen-mode steer-answer retention across server and clients.
  */
-function _selectTurnFoldSteerAnswerIds(
+export function selectTurnFoldSteerAnswerIds(
   entries: ReadonlyArray<TurnFoldReplyEntry>,
   options?: { readonly includeConfirmingReply?: boolean },
 ): ReadonlySet<string> {

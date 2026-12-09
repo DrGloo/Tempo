@@ -602,6 +602,7 @@ export interface OrchestratorV2Shape {
   >;
   readonly getAgentAwarenessSnapshot: (
     threadId?: ThreadId,
+    options?: Parameters<ProjectionStoreV2["Service"]["getAgentAwarenessSnapshot"]>[1],
   ) => Effect.Effect<
     Effect.Success<ReturnType<ProjectionStoreV2["Service"]["getAgentAwarenessSnapshot"]>>,
     OrchestratorV2Error
@@ -15660,14 +15661,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         });
       } else if (!["preparing", "starting", "running"].includes(stoppedRun.status)) {
         // There is no run left to end; a Stop flagged unresponsive still needs its result.
-        const { turnItems } = yield* projectionStore
-          .getThreadRecords(command.threadId, ["turnItems"], {
+        const { turnItems, nodes } = yield* projectionStore
+          .getThreadRecords(command.threadId, ["turnItems", "nodes"], {
             turnItemTypes: ["run_interrupt_request", "run_interrupt_result"],
             turnItemRunIds: [stoppedRun.id],
+            nodeIds: stoppedRun.rootNodeId === null ? [] : [stoppedRun.rootNodeId],
           })
           .pipe(mapDispatchError(command));
         const request = turnItems.find((item) => item.type === "run_interrupt_request");
-        const rootNode = projection.nodes.find((node) => node.id === stoppedRun.rootNodeId);
+        const rootNode = nodes.find((node) => node.id === stoppedRun.rootNodeId);
         const providerThread = projection.providerThreads.find(
           (candidate) => candidate.id === command.providerThreadId,
         );
