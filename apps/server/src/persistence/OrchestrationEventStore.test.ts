@@ -21,8 +21,15 @@ import { PersistenceDecodeError } from "./Errors.ts";
 import { toShellApplicationEvent } from "../orchestration-v2/ShellStream.ts";
 import * as OrchestrationEventStore from "./OrchestrationEventStore.ts";
 import * as SqlitePersistence from "./Sqlite.ts";
+import { CommandId } from "@drgloo/contracts";
+import {
+  LIVE_STREAM_MAX_ITEMS,
+  LiveStreamBufferError,
+} from "../orchestration-v2/LiveStreamBudget.ts";
+import * as Statement from "effect/sql/Statement";
 const isPersistenceDecodeError = Schema.is(PersistenceDecodeError);
 
+const isLiveStreamBufferError = Schema.is(LiveStreamBufferError);
 const layerTest = OrchestrationEventStore.layer.pipe(
   Layer.provideMerge(SqlitePersistence.layerMemory),
 );

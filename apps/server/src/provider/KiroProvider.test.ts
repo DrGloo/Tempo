@@ -12,6 +12,7 @@ import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import { checkKiroProviderStatus } from "@drgloo/provider-kiro/testing";
+import { kiroDefaultModelId } from "@drgloo/provider-kiro/testing";
 
 const encoder = new TextEncoder();
 const settings = Schema.decodeSync(KiroSettings)({ enabled: true });

@@ -56,6 +56,10 @@ import {
   routeProviderEvent,
   selectInheritedBackgroundTurnItems,
 } from "./RunExecutionService.ts";
+import type { ProviderInstance } from "@drgloo/provider-core/server/driver";
+import * as Schema from "effect/Schema";
+import type { ServerProvider } from "@drgloo/contracts";
+import { UsageLimitResetFallback } from "../usage/UsageLimitSources.ts";
 
 const layerTestDatabase = SqlitePersistence.layerMemory;
 const layerTestStores = Layer.merge(
@@ -163,6 +167,7 @@ const modelSelection = {
 } satisfies ModelSelection;
 const CODEX_DRIVER = ProviderDriverKind.make("codex");
 
+const isProviderEvent = Schema.is(ProviderAdapter.ProviderAdapterV2Event);
 function threadCreatedEvent(
   now: DateTime.Utc,
 ): Effect.Effect<

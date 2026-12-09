@@ -824,6 +824,10 @@ export interface ProjectionStoreV2Shape {
     threadId: ThreadId,
     runIds?: ReadonlyArray<RunId>,
   ) => Effect.Effect<ReadonlyArray<OrchestrationV2TurnItem>, ProjectionStoreV2Error>;
+  readonly getProviderSwitchHistory: (
+    threadId: ThreadId,
+    runIds?: ReadonlyArray<RunId>,
+  ) => Effect.Effect<ReadonlyArray<ProviderSwitchHistoryItem>, ProjectionStoreV2Error>;
   readonly getThreadProjection: (
     threadId: ThreadId,
   ) => Effect.Effect<OrchestrationV2ThreadProjection, ProjectionStoreV2Error>;
@@ -1582,6 +1586,19 @@ const decodePlanJson = Schema.decodeUnknownEffect(
 const decodeTurnItemPayload = Schema.decodeUnknownEffect(
   Schema.fromJsonString(OrchestrationV2TurnItemJsonSchema),
 );
+export type ProviderSwitchHistoryItem =
+  | OrchestrationV2TurnItem
+  | { readonly id: TurnItemId; readonly skipped: true };
+const HANDOFF_HISTORY_ITEM_TYPES = [
+  "user_message",
+  "assistant_message",
+  "command_execution",
+  "error",
+  "run_interrupt_result",
+  "file_change",
+  "proposed_plan",
+] as const satisfies ReadonlyArray<OrchestrationV2TurnItem["type"]>;
+const HANDOFF_HISTORY_ITEM_TYPES_LIST = `(${HANDOFF_HISTORY_ITEM_TYPES.map((type) => `'${type}'`).join(",")})`;
 const decodeTurnItemPayloadSync = Schema.decodeUnknownSync(
   Schema.fromJsonString(OrchestrationV2TurnItemJsonSchema),
 );
@@ -6203,6 +6220,67 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       },
       (effect, threadId, _runIds) =>
         effect.pipe(Effect.mapError((cause) => new ProjectionStoreReadError({ threadId, cause }))),
+    );
+
+    const getProviderSwitchHistory: ProjectionStoreV2Shape["getProviderSwitchHistory"] = Effect.fn(
+      "ProjectionStore.getProviderSwitchHistory",
+    )(
+      function* (threadId, runIds) {
+        return yield* sql.withTransaction(
+          Effect.gen(function* () {
+            const threads = yield* sql<{ readonly thread_id: string }>`
+              SELECT thread_id FROM orchestration_v2_projection_threads
+              WHERE thread_id = ${threadId} LIMIT 1
+            `;
+            if (threads.length === 0) {
+              return yield* new ProjectionStoreThreadNotFoundError({ threadId });
+            }
+            if (runIds !== undefined && runIds.length === 0) {
+              return [];
+            }
+            const rows =
+              runIds === undefined
+                ? yield* sql<{
+                    readonly turn_item_id: string;
+                    readonly payload_json: string | null;
+                  }>`
+                    SELECT turn_item_id,
+                      CASE WHEN type IN ${sql.literal(HANDOFF_HISTORY_ITEM_TYPES_LIST)} THEN payload_json END AS payload_json
+                    FROM orchestration_v2_projection_turn_items
+                    WHERE thread_id = ${threadId}
+                    ORDER BY ordinal ASC, turn_item_id ASC
+                  `
+                : yield* sql<{
+                    readonly turn_item_id: string;
+                    readonly payload_json: string | null;
+                  }>`
+                    SELECT turn_item_id,
+                      CASE WHEN type IN ${sql.literal(HANDOFF_HISTORY_ITEM_TYPES_LIST)} THEN payload_json END AS payload_json
+                    FROM orchestration_v2_projection_turn_items
+                    WHERE thread_id = ${threadId}
+                      AND run_id IN (SELECT value FROM json_each(${encodeIdList(runIds)}))
+                    ORDER BY +ordinal ASC, turn_item_id ASC
+                  `;
+            const items: Array<ProviderSwitchHistoryItem> = [];
+            for (const row of rows) {
+              if (row.payload_json === null) {
+                items.push({ id: TurnItemId.make(row.turn_item_id), skipped: true });
+              } else {
+                items.push(yield* decodeTurnItemPayload(row.payload_json));
+              }
+            }
+            return items;
+          }),
+        );
+      },
+      (effect, threadId, _runIds) =>
+        effect.pipe(
+          Effect.mapError((cause) =>
+            isProjectionStoreThreadNotFoundError(cause)
+              ? cause
+              : new ProjectionStoreReadError({ threadId, cause }),
+          ),
+        ),
     );
 
     const getThreadProjection: ProjectionStoreV2Shape["getThreadProjection"] = (threadId) =>
@@ -11079,6 +11157,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       getThreadProjection: readOnReader(getThreadProjection),
       getTurnStartContext: readOnReader(getTurnStartContext),
       getTurnStartHistory: readOnReader(getTurnStartHistory),
+      getProviderSwitchHistory: readOnReader(getProviderSwitchHistory),
       getRuntimeRecoveryProjection: readOnReader(getRuntimeRecoveryProjection),
       getRunningTurnContext: readOnReader(getRunningTurnContext),
       getThreadProviderContext: readOnReader(getThreadProviderContext),

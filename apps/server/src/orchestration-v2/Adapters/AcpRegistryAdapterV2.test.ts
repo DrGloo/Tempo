@@ -61,6 +61,7 @@ import {
   ACP_REGISTRY_PROVIDER,
   makeAcpRegistryAdapterV2,
 } from "@drgloo/provider-acp-registry/testing";
+import { acpRegistryPromptFailure } from "@drgloo/provider-acp-registry/testing";
 
 const decodeAcpRegistryAdapterSettings = Schema.decodeUnknownEffect(
   AcpRegistryAdapterV2Driver.configSchema,

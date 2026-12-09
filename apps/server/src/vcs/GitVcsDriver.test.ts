@@ -41,6 +41,10 @@ const layerGitContract = Layer.mergeAll(GitVcsDriver.layerVcs, GitVcsDriver.laye
   Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
 );
 
+const layerGitCaptureContract = Layer.merge(
+  layerGitContract,
+  ProcessRunner.layer.pipe(Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
 const runGit = (cwd: string, args: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     const driver = yield* GitVcsDriver.GitVcsDriver;
