@@ -58,7 +58,6 @@ function makePrepared(httpBaseUrl: string, socketUrl: string): PreparedConnectio
       expiresAtEpochMs: Number.MAX_SAFE_INTEGER,
       directConnection: { connectionId: "conn-1", httpBaseUrl },
     },
-    socketHeaders: { authorization: "DPoP dpop-access-token", dpop: "proof" },
     target,
   };
 }
@@ -261,7 +260,6 @@ describe("launch-hint", () => {
         accessToken: "relay-token",
         expiresAtEpochMs: Number.MAX_SAFE_INTEGER,
       },
-      socketHeaders: { authorization: "DPoP relay-token", dpop: "proof" },
       target: new RelayConnectionTarget({ environmentId: relayEnvId, label: "Relay Host" }),
     };
 

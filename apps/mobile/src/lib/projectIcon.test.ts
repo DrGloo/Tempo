@@ -1,7 +1,7 @@
 import type { ProjectIconOverride } from "@drgloo/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { resolveProjectChipIcon } from "./projectIcon";
+import { projectAutoMonogram, resolveProjectChipIcon } from "./projectIcon";
 
 const project = (title: string, projectIcon?: ProjectIconOverride) => ({
   title,
@@ -11,6 +11,12 @@ const project = (title: string, projectIcon?: ProjectIconOverride) => ({
 
 describe("resolveProjectChipIcon", () => {
   const favicon = () => "https://env.example/favicon.png";
+  const noFavicon = () => null;
+
+  it("shows the chat bubble for unknown threads and the no-project folder", () => {
+    expect(resolveProjectChipIcon(null, "/scratch", favicon)).toBeNull();
+    expect(resolveProjectChipIcon(project("scratch"), "/work/scratch", favicon)).toBeNull();
+  });
 
   it("prefers a custom icon over the favicon", () => {
     expect(

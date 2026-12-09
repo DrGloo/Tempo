@@ -31,11 +31,7 @@ import { useAdaptiveWorkspaceLayout } from "../adaptive-workspace-context";
 import { useAndroidWorkspaceRoot } from "./AndroidWorkspaceTabsProvider";
 import { useNavigationTabOrder, useHiddenNavigationTabs } from "./navigation-tabs";
 import { useWorkspaceTabs } from "./WorkspaceTabsContext";
-import {
-  FLOATING_TABS,
-  floatingTabsBarWidth,
-  floatingTabsMetrics,
-} from "./floating-workspace-tabs";
+import { FLOATING_TABS, floatingTabsMetrics } from "./floating-workspace-tabs";
 
 // Matches RAIL_WIDTH in the native rail.
 export const ANDROID_WORKSPACE_RAIL_WIDTH = 72;
@@ -118,7 +114,9 @@ export function AndroidWorkspaceNavigation(props: {
     rail ? 5 : 4,
   );
   // FloatingWorkspaceTabs starts the bar at the left inset, so a cutout narrows the room.
-  const barWidth = floatingTabsBarWidth(props.paneWidth ?? window.width, insets.left);
+  const barWidth =
+    (props.paneWidth ?? window.width) -
+    (Math.max(insets.left, FLOATING_TABS.edge) - FLOATING_TABS.edge);
   const metrics = floatingTabsMetrics(tabs.length, scale, fabSize, barWidth, props.fillWidth);
   if (!rail && keyboardVisible) return null;
 

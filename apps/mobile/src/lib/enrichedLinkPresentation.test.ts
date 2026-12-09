@@ -1,6 +1,16 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { ComposerContextId, EnvironmentId, ThreadId } from "@drgloo/contracts";
-import { ENRICHED_INLINE_FILE_LINK_REGEX, threadChipTargets } from "./enrichedLinkPresentation";
+import {
+  enrichedLinkVariantPattern,
+  buildEnrichedModelReferences,
+  enrichedModelLinkRegex,
+  enrichedModelReference,
+  enrichedTextLinkRegex,
+  enrichedSkillLinkRegex,
+  enrichedThreadLinkPresentation,
+  ENRICHED_INLINE_FILE_LINK_REGEX,
+  threadChipTargets,
+} from "./enrichedLinkPresentation";
 
 describe("Enriched link presentation", () => {
   it("recognizes file-shaped code without turning commands or URLs into links", () => {
@@ -162,5 +172,17 @@ describe("Enriched link presentation", () => {
       },
     ]);
     expect(threadChipTargets(here, "No links here.")).toEqual([]);
+  });
+
+  it("finds thread links with angle-bracketed destinations", () => {
+    const here = "env-here" as EnvironmentId;
+    expect(threadChipTargets(here, "See [A](<tempo-thread://v2/env-here/thread_a>).")).toEqual([
+      {
+        href: "tempo-thread://v2/env-here/thread_a",
+        environmentId: here,
+        threadId: "thread_a",
+        link: true,
+      },
+    ]);
   });
 });

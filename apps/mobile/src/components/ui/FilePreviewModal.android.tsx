@@ -31,15 +31,11 @@ import { AppText as Text } from "./AppText";
 function PdfDocumentPreview(props: {
   readonly source: ResolvedFilePreviewDocument;
   readonly onRequestClose: () => void;
-  readonly onAttachFile?: FilePreviewViewerProps["onAttachFile"];
 }) {
   const gt = useGT();
   const insets = useSafeAreaInsets();
-  const media = useMediaActions(props.source.actionsSource, props.onRequestClose, {
-    onAttachFile: props.onAttachFile,
-  });
+  const media = useMediaActions(props.source.actionsSource);
   const save = media.actions.find((action) => action.id === "save");
-  const addToChat = media.actions.find((action) => action.id === "add-to-chat");
   return (
     <Modal
       animationType="slide"
@@ -53,31 +49,21 @@ function PdfDocumentPreview(props: {
       >
         <SheetHeader
           presentation="inline"
-          title={props.source.name ?? gt`PDF`}
+          title={props.source.name ?? gt("PDF")}
           onClose={props.onRequestClose}
-          actions={[
-            ...(addToChat
+          actions={
+            save
               ? [
                   {
-                    accessibilityLabel: addToChat.title,
-                    icon: "plus.bubble" as const,
-                    disabled: addToChat.disabled,
-                    onPress: addToChat.run,
-                  },
-                ]
-              : []),
-            ...(save
-              ? [
-                  {
-                    accessibilityLabel: gt`Save or share`,
-                    icon: "square.and.arrow.up" as const,
+                    accessibilityLabel: gt("Save or share"),
+                    icon: "square.and.arrow.up",
                     disabled: save.disabled,
                     loading: media.sharing,
                     onPress: () => void save.run(),
                   },
                 ]
-              : []),
-          ]}
+              : []
+          }
         />
         <PdfPreview uri={props.source.uri} />
       </View>
@@ -97,8 +83,8 @@ function DocumentPreview(props: {
     if (props.onOpenError) props.onOpenError(error);
     else
       Dialog.alert(
-        gt`Could not open document`,
-        gt`A compatible viewer must be installed. Check your connection and try again.`,
+        gt("Could not open document"),
+        gt("A compatible viewer must be installed. Check your connection and try again."),
       );
   });
   // oxlint-disable-next-line tempo/no-unreasoned-state-sync -- opens the attachment in an external viewer and aborts the open on cleanup
@@ -132,10 +118,10 @@ function DocumentPreview(props: {
             <T>Opening document…</T>
           </Text>
           <Text className="text-foreground-muted" numberOfLines={2}>
-            {name ?? gt`Document`}
+            {name ?? gt("Document")}
           </Text>
           <View className="items-end">
-            <Button label={gt`Cancel`} tone="text" onPress={props.onRequestClose} />
+            <Button label={gt("Cancel")} tone="text" onPress={props.onRequestClose} />
           </View>
         </View>
       </View>
@@ -143,7 +129,7 @@ function DocumentPreview(props: {
   );
 }
 
-type ImagePreviewProps = Pick<FilePreviewViewerProps, "onAttachFile"> & {
+type ImagePreviewProps = {
   readonly source: FilePreviewImages;
   readonly onRequestClose: () => void;
 };
@@ -164,14 +150,13 @@ function ImagePreviewPageHeader(header: { readonly imageIndex: number }) {
   const insets = useSafeAreaInsets();
   const mediaActions = useMediaActions(source?.actionsSource, props.onRequestClose, {
     getSaveImageSignal: props.getSaveImageSignal,
-    onAttachFile: props.onAttachFile,
   });
   return (
     <View className="bg-black/70" style={{ paddingTop: insets.top }}>
       <MediaPreviewHeader
-        title={source?.name ?? gt`Image`}
+        title={source?.name ?? gt("Image")}
         media={mediaActions}
-        closeAccessibilityLabel={gt`Close image`}
+        closeAccessibilityLabel={gt("Close image")}
         onClose={props.onRequestClose}
       />
     </View>
@@ -227,13 +212,7 @@ function AndroidFilePreview(props: FilePreviewViewerProps) {
   const images = source.images.filter((image) => !image.failed);
   const gallery = { ...source, images, selectedIndex: images.indexOf(selected) };
   if (selected.actionsSource)
-    return (
-      <ImagePreview
-        source={gallery}
-        onRequestClose={props.onRequestClose}
-        onAttachFile={props.onAttachFile}
-      />
-    );
+    return <ImagePreview source={gallery} onRequestClose={props.onRequestClose} />;
   return (
     <ImageViewing
       {...imageViewingProps(gallery)}

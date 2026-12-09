@@ -55,17 +55,6 @@ function isSafeEarlySocketUrl(socketUrl: string): boolean {
   }
 }
 
-function authorizationHeader(
-  headers: Readonly<Record<string, string>> | undefined,
-): string | undefined {
-  if (headers === undefined) return undefined;
-  if (headers.authorization !== undefined) return headers.authorization;
-  for (const [key, value] of Object.entries(headers)) {
-    if (key.toLowerCase() === "authorization") return value;
-  }
-  return undefined;
-}
-
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -126,8 +115,6 @@ export function launchHintFor(
     return null;
   }
   const scheme = "DPoP" as const;
-  const token = authorization.accessToken;
-  if (authorizationHeader(prepared.socketHeaders) !== `${scheme} ${token}`) return null;
   const credential =
     authorization.directConnection !== undefined
       ? { store: "credentials" as const, key: authorization.directConnection.connectionId }

@@ -2,7 +2,8 @@ import type { EnvironmentThreadShell } from "@drgloo/client-runtime/state/shell"
 import { sourceControlClients } from "@drgloo/client-runtime/source-control-clients";
 import { changeRequestTermKind } from "../../lib/changeRequestTerm";
 import {
-  openFirstPullRequestListLines,
+  pullRequestListLines,
+  resolveThreadPullRequestChains,
   threadPullRequestKeyOf,
   type PullRequestListLine,
 } from "@drgloo/client-runtime/thread-pull-requests";
@@ -37,14 +38,17 @@ export function useLinkedPullRequestLines(
   runtime: EnvironmentRuntimeState | null,
 ) {
   const supported = (runtime?.serverConfig ?? null) !== null;
-  const pullRequests = useReconciledThreadPullRequests(
-    thread?.environmentId ?? null,
-    thread?.pullRequests ?? NO_LINKS,
-  );
-  return useMemo(
-    () => openFirstPullRequestListLines(supported ? pullRequests : []),
-    [pullRequests, supported],
-  );
+  const pullRequests = thread?.pullRequests;
+  return useMemo(() => {
+    const chains = resolveThreadPullRequestChains(supported ? (pullRequests ?? []) : []);
+    const open = chains.filter((chain) => chain.layers.some(isOpenLink));
+    const done = chains.filter((chain) => !chain.layers.some(isOpenLink));
+    return [...pullRequestListLines(open), ...pullRequestListLines(done)];
+  }, [pullRequests, supported]);
+}
+
+function isOpenLink(link: PullRequestListLine["link"]) {
+  return link.snapshot === null || link.snapshot.state === "open";
 }
 
 export function linkedPullRequestKey(line: PullRequestListLine) {

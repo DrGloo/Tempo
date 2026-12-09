@@ -16,7 +16,6 @@ import { speechModelDownloadPercent } from "@drgloo/shared/speech";
 import { AsyncResult } from "effect/reactivity";
 import { type ReactNode, useEffect, useState } from "react";
 import { Platform, Text as NativeText, View } from "react-native";
-import { useFormattingLocale } from "../../i18n/formattingLocale";
 import { m } from "../../i18n/messages";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
@@ -26,7 +25,7 @@ import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListChoiceRow } from "../../components/ui/ListChoiceRow";
 import { ListRow } from "../../components/ui/ListRow";
 import { Progress } from "../../components/ui/Progress";
-import { formatBytes } from "@drgloo/shared/formatBytes";
+import { formatBytes } from "../../lib/formatBytes";
 import { useEnvironmentScope } from "../../state/session";
 import {
   runSpeech,
@@ -134,7 +133,6 @@ function languageLabel(code: string, locale: string) {
 function ModelStats(props: { readonly model: EnvironmentSpeechModel; readonly language: string }) {
   const { model, language } = props;
   const locale = useLocale();
-  const decimal = new Intl.NumberFormat(useFormattingLocale(), { maximumFractionDigits: 2 });
   const data = model.benchmark;
   const code = !data
     ? undefined
@@ -152,7 +150,7 @@ function ModelStats(props: { readonly model: EnvironmentSpeechModel; readonly la
               <Text className="font-tempo-medium text-foreground">
                 <Var>{score.grade}</Var>
               </Text>{" "}
-              (<Var>{decimal.format(score.errorPercent)}</Var>% error)
+              (<Var>{score.errorPercent}</Var>% error)
             </T>,
           ],
         ] as const)
@@ -163,7 +161,7 @@ function ModelStats(props: { readonly model: EnvironmentSpeechModel; readonly la
             "speed",
             <>
               <Text className="font-tempo-medium text-foreground">
-                {decimal.format(data.secondsPer30s.accelerated)} s
+                {Number(data.secondsPer30s.accelerated.toFixed(2))} s
               </Text>{" "}
               / 30 s
             </>,

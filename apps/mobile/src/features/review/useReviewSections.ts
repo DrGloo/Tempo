@@ -1,11 +1,11 @@
-import { RegistryContext, useAtomValue } from "@effect/atom-react";
+import { useAtomValue } from "@effect/atom-react";
 import { resolveFilesystemReadAccess } from "@drgloo/client-runtime/state/filesystem";
 import {
   revisionedQuery,
   workingTreeStatusRevision,
 } from "@drgloo/client-runtime/state/revisionedQuery";
 import { Atom } from "effect/reactivity";
-import { useContext, useMemo } from "react";
+import { useMemo } from "react";
 import { msg, useMessages } from "gt-react-native";
 
 import { deriveThreadCheckpointSummaries } from "@drgloo/client-runtime/state/thread-checkpoints";
@@ -15,8 +15,7 @@ import { useCheckpointDiff } from "../../state/queries";
 import { useEnvironmentQuery } from "../../state/query";
 import { useEnvironmentPresentation } from "../../state/presentation";
 import { lastReviewGitSectionsAtom, reviewEnvironment } from "../../state/review";
-import { reviewTurnDiffText } from "@drgloo/client-runtime/state/thread-repositories";
-import { lastReviewTurnDiffsAtom } from "../../state/reviewTurnDiffs";
+import { lastReviewTurnDiffsAtom, reviewTurnDiffText } from "../../state/reviewTurnDiffs";
 import { environmentSession } from "../../state/session";
 import { useSelectedThreadProjection } from "../../state/use-thread-detail";
 import { useSelectedThreadWorktree } from "../../state/use-selected-thread-worktree";
@@ -68,7 +67,6 @@ export function useReviewSections(input: {
   const selectedThread = useSelectedThreadProjection();
   const { selectedThreadCwd } = useSelectedThreadWorktree();
   const { selectedThreadProject } = useThreadSelection();
-  const atomRegistry = useContext(RegistryContext);
   const diffPreviewQuery = (sourceKind: ReviewGitSectionKind) =>
     canReadFiles && enabled && environmentId !== undefined && selectedThreadCwd !== null
       ? reviewEnvironment.diffPreview({
@@ -190,18 +188,6 @@ export function useReviewSections(input: {
     if (selectedSection?.kind === "turn") {
       activeTurnDiff.refresh();
       return;
-    }
-    if (environmentId !== undefined && selectedThreadCwd !== null) {
-      const refreshedKinds =
-        selectedSection?.kind === "working-tree" || selectedSection?.kind === "branch-range"
-          ? [selectedSection.kind]
-          : (["working-tree", "branch-range"] as const);
-      for (const sourceKind of refreshedKinds) {
-        reviewEnvironment.markDiffPreviewUserRefresh(atomRegistry, {
-          environmentId,
-          input: { cwd: selectedThreadCwd, sourceKind },
-        });
-      }
     }
     if (selectedGitPreview) {
       selectedGitPreview.refresh();

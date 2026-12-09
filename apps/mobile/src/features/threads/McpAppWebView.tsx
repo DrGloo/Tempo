@@ -37,7 +37,7 @@ import { mobileHtmlRenderTheme } from "../../lib/htmlRenderTheme";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import { uuidv4 } from "../../lib/uuid";
 import { webViewDecelerationRate } from "../../lib/webViewDecelerationRate";
-import { refreshAssetUrl, useAssetUrlState } from "../../state/assets";
+import { useAssetUrlState } from "../../state/assets";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useThreadShell } from "../../state/entities";
 import { mcpAppEnvironment } from "../../state/mcpApps";
@@ -163,6 +163,7 @@ export function ThreadMcpApp(props: {
     setGeneration(1);
   };
   const [secret] = useState(uuidv4);
+  const [documentProof] = useState(uuidv4);
   const reopenDocument = () => {
     setLoaded(false);
     setHeight(MCP_APP_INLINE_MAX_HEIGHT);
@@ -482,18 +483,6 @@ export function ThreadMcpApp(props: {
           else setClosed(true);
         });
       },
-      loadToolOutputImage: async (index) => {
-        const { environmentId, threadId, itemId } = latest.current.props;
-        const url = await refreshAssetUrl(environmentId, {
-          _tag: "tool-output-image",
-          threadId,
-          itemId,
-          index,
-        });
-        if (url === null) return undefined;
-        const response = await fetch(url);
-        return response.ok ? new Uint8Array(await response.arrayBuffer()) : undefined;
-      },
       onSizeChanged: (size) => {
         if (latest.current.props.displayMode === "fullscreen") return;
         const nextHeight = mcpAppInlineHeight(size.height);
@@ -513,7 +502,14 @@ export function ThreadMcpApp(props: {
   const source =
     uri === null
       ? null
-      : { html: mcpAppRelayDocument(uri, mcpAppAllowAttribute(app.permissions), secret) };
+      : {
+          html: mcpAppRelayDocument(
+            uri,
+            mcpAppAllowAttribute(app.permissions),
+            secret,
+            documentProof,
+          ),
+        };
 
   if (presentedFullscreen) {
     return (
