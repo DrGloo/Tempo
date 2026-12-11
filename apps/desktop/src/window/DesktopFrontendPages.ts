@@ -115,6 +115,14 @@ ${escapeHtml(m(msg("Custom frontend guide")))}
 <form hidden id="cancel" action="${PICKER_ORIGIN}/cancel"></form></body></html>`;
 }
 
+function currentLocale(): string {
+  try {
+    return getLocale();
+  } catch {
+    return "en";
+  }
+}
+
 /** Shown instead of a blank window, so a stopped dev server or missing build always has a way out. */
 export function unavailableHtml(source: CustomFrontendSource) {
   const location = "targetOrigin" in source ? source.targetOrigin.origin : source.assetDirectory;
@@ -124,7 +132,7 @@ export function unavailableHtml(source: CustomFrontendSource) {
       ? m(msg("Check the dev server, then try again."))
       : m(msg("Build the web app into this folder. The window reloads when index.html appears."));
   return `<!doctype html>
-<html lang="${escapeHtml(getLocale())}"><head><meta charset="utf-8"><title>${title}</title>
+<html lang="${escapeHtml(currentLocale())}"><head><meta charset="utf-8"><title>${title}</title>
 <style>
 ${styles}
 body { min-height: 100vh; display: grid; place-items: center; }
