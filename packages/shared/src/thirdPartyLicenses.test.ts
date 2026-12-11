@@ -52,7 +52,7 @@ describe("third-party license manifests", () => {
     const resolve = ((message: string) => {
       const english = mFallback(message);
       return german[english] ?? english;
-    }) as import("gt-i18n/internal/string").MFunctionType;
+    }) as import("gt-i18n/types").MFunctionType;
 
     expect(formatLicenseBundles(ENTRIES[1]!.bundles, resolve)).toBe("Ressourcen, Mobil");
     expect(filterThirdPartyLicenseEntries(ENTRIES, "ressourcen", resolve)).toEqual([ENTRIES[1]]);

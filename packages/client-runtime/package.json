@@ -231,10 +231,6 @@
       "types": "./src/providerSubProviders.ts",
       "default": "./src/providerSubProviders.ts"
     },
-    "./i18n/initializeClientRuntimeI18n": {
-      "types": "./src/i18n/initializeClientRuntimeI18n.ts",
-      "default": "./src/i18n/initializeClientRuntimeI18n.ts"
-    },
     "./voice-input": {
       "types": "./src/voice-input/index.ts",
       "default": "./src/voice-input/index.ts"

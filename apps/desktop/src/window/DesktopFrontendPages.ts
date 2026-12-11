@@ -44,7 +44,7 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outlin
 `;
 
 export function pickerHtml(source: string, error?: string) {
-  return `<!doctype html><html lang="${escapeHtml(getLocale())}"><head><meta charset="utf-8">
+  return `<!doctype html><html lang="${escapeHtml(currentLocale())}"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; form-action ${PICKER_ORIGIN}">
 <title>${escapeHtml(m(msg("Custom frontend")))}</title>
 <style>
