@@ -12,7 +12,7 @@ export const SpeechSynthesisProvider = Schema.Union([
   Schema.Literal("local"),
 ]);
 export type SpeechSynthesisProvider = typeof SpeechSynthesisProvider.Type;
-const _READ_ALOUD_LABELS = {
+const READ_ALOUD_LABELS = {
   off: "Off",
   system: "System voices",
   local: "Local model",

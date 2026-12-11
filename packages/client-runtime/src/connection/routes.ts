@@ -476,7 +476,7 @@ export function isLearned(route: ConnectionRoute): boolean {
   return profile?._tag === "BearerConnectionProfile" && profile.learned === true;
 }
 
-function _isRelayLearnedRoute(route: ConnectionRoute): boolean {
+function isRelayLearnedRoute(route: ConnectionRoute): boolean {
   const profile = Option.getOrNull(route.profile);
   return (
     profile?._tag === "BearerConnectionProfile" &&
@@ -493,7 +493,7 @@ function _signsInThroughConnect(route: ConnectionRoute | undefined): boolean {
   );
 }
 
-function _isPairedOverConnect(route: ConnectionRoute): boolean {
+function isPairedOverConnect(route: ConnectionRoute): boolean {
   const profile = Option.getOrNull(route.profile);
   return profile?._tag === "BearerConnectionProfile" && profile.pairedOver === "tempo-connect";
 }

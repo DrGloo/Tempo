@@ -1,7 +1,6 @@
 import type { EnvironmentId, ScopedThreadRef } from "@drgloo/contracts";
-import { msg } from "gt-i18n";
+import { mFallback, msg } from "gt-i18n";
 import type { MessageResolver } from "./messageResolver.ts";
-import { bridgeResolver } from "./resolveMarked.ts";
 
 import {
   formatThreadLink,
@@ -15,9 +14,8 @@ import {
 export function unknownThreadLinkLabel(
   link: ThreadLink,
   messageEnvironmentId: EnvironmentId,
-  resolve: MessageResolver = bridgeResolver(),
+  resolve: MessageResolver = mFallback,
 ): string {
-  resolve = bridgeResolver(resolve);
   return link.environmentId === null || link.environmentId === messageEnvironmentId
     ? resolve(msg("Thread no longer available"))
     : resolve(msg("Thread on another machine"));
@@ -32,9 +30,8 @@ export function relabelThreadLinks(
   markdown: string,
   messageEnvironmentId: EnvironmentId,
   title: (ref: ScopedThreadRef, label: string | undefined) => string | undefined,
-  resolve: MessageResolver = bridgeResolver(),
+  resolve: MessageResolver = mFallback,
 ): string {
-  resolve = bridgeResolver(resolve);
   return replaceThreadLinks(markdown, (written, label) => {
     // A title is plain text; the written label is Markdown, read as text so it is escaped once.
     const text = label === undefined ? undefined : threadLinkLabelText(label);
