@@ -28,7 +28,7 @@ export const layer = HttpApiBuilder.group(
     return handlers.handle(
       "diff",
       Effect.fn("environment.pullRequests.diff")(function* (args) {
-        yield* annotateEnvironmentRequest(args.endpoint.name);
+        yield* annotateEnvironmentRequest(args.endpoint.identifier);
         yield* requireEnvironmentScope(AuthOrchestrationReadScope);
         const diff = yield* pullRequests.diff(args.payload);
         const json = yield* encodePullRequestDiffJson(diff).pipe(

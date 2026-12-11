@@ -5,7 +5,7 @@ import type {
 } from "@drgloo/contracts";
 import { type ChangeRequestTerminology, sourceControlClients } from "../sourceControlClients.ts";
 import { mFallback, msg } from "gt-i18n";
-import type { MessageResolver } from "../errors/translatable.ts";
+import type { MFunctionType } from "gt-i18n/types";
 
 export type GitActionIconName = "commit" | "push" | "pr";
 
@@ -42,7 +42,7 @@ export type DefaultBranchConfirmableAction =
 
 export type GitActionRequestInput = Pick<
   GitRunStackedActionInput,
-  "action" | "commitMessage" | "featureBranch" | "expectedBranch" | "filePaths"
+  "action" | "commitMessage" | "featureBranch" | "filePaths"
 >;
 
 export function changeRequestTerminologyFor(
@@ -55,7 +55,7 @@ export function buildMenuItems(
   gitStatus: VcsStatusResult | null,
   isBusy: boolean,
   hasOriginRemote = true,
-  resolve: MessageResolver = mFallback,
+  resolve: MFunctionType = mFallback,
 ): GitActionMenuItem[] {
   if (!gitStatus) return [];
   const terminology = changeRequestTerminologyFor(gitStatus);
@@ -123,7 +123,7 @@ export function resolveQuickAction(
   isBusy: boolean,
   isDefaultBranch = false,
   hasOriginRemote = true,
-  resolve: MessageResolver = mFallback,
+  resolve: MFunctionType = mFallback,
 ): GitQuickAction {
   if (isBusy) {
     return {
@@ -315,7 +315,7 @@ export function getGitActionDisabledReason(
     isBusy: boolean;
     hasOriginRemote: boolean;
   },
-  resolve: MessageResolver = mFallback,
+  resolve: MFunctionType = mFallback,
 ): string | null {
   const { item, gitStatus, isBusy, hasOriginRemote } = input;
   if (!item.disabled) return null;
@@ -433,7 +433,7 @@ export function resolveDefaultBranchActionDialogCopy(
     includesCommit: boolean;
     terminology: ChangeRequestTerminology;
   },
-  resolve: MessageResolver = mFallback,
+  resolve: MFunctionType = mFallback,
 ): DefaultBranchActionDialogCopy {
   const branchLabel = input.branchName;
   const { shortLabel, shortLabelWithArticle } = input.terminology;
@@ -473,8 +473,8 @@ export function resolveDefaultBranchActionDialogCopy(
           '{kind, select, pr {This action will commit, push, and create a PR on "{branch}". You can continue on this branch or create a feature branch and run the same action there.} mr {This action will commit, push, and create an MR on "{branch}". You can continue on this branch or create a feature branch and run the same action there.} generic {This action will commit, push, and create a change request on "{branch}". You can continue on this branch or create a feature branch and run the same action there.} other {This action will commit, push, and create {changeRequest} on "{branch}". You can continue on this branch or create a feature branch and run the same action there.}}',
           {
             kind: changeRequestKind(input.terminology),
-            branch: branchLabel,
             changeRequest: shortLabelWithArticle,
+            branch: branchLabel,
           },
         ),
       ),
@@ -488,8 +488,8 @@ export function resolveDefaultBranchActionDialogCopy(
         '{kind, select, pr {This action will push local commits and create a PR on "{branch}". You can continue on this branch or create a feature branch and run the same action there.} mr {This action will push local commits and create an MR on "{branch}". You can continue on this branch or create a feature branch and run the same action there.} generic {This action will push local commits and create a change request on "{branch}". You can continue on this branch or create a feature branch and run the same action there.} other {This action will push local commits and create {changeRequest} on "{branch}". You can continue on this branch or create a feature branch and run the same action there.}}',
         {
           kind: changeRequestKind(input.terminology),
-          branch: branchLabel,
           changeRequest: shortLabelWithArticle,
+          branch: branchLabel,
         },
       ),
     ),

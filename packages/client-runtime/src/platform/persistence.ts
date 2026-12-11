@@ -1,12 +1,12 @@
-import type { EnvironmentId, ThreadId } from "@drgloo/contracts/baseSchemas";
-import type {
-  OrchestrationV2ShellSnapshot,
-  OrchestrationV2ThreadDetailSnapshot,
-} from "@drgloo/contracts/orchestrationV2";
-import type { ServerConfig } from "@drgloo/contracts/server";
-import type { VcsListRefsResult } from "@drgloo/contracts/git";
+import {
+  type EnvironmentId,
+  type OrchestrationV2ShellSnapshot,
+  type OrchestrationV2ThreadDetailSnapshot,
+  type ServerConfig,
+  type ThreadId,
+  type VcsListRefsResult,
+} from "@drgloo/contracts";
 import * as Context from "effect/Context";
-import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -22,32 +22,18 @@ export interface CachedShellSnapshot extends DeferredShellSnapshot {
   readonly origin?: ShellCacheOrigin;
 }
 
-/**
- * Lightweight sync cursors a platform can read synchronously on boot (without decoding
- * monolithic SQLite shell/thread JSON blobs) so shell, thread, and config subscriptions
- * can pipeline `afterSequence` / `knownConfigDigest` on the very first WebSocket RTT.
- */
-export interface BootSyncCursor {
-  readonly shellSequence?: number | undefined;
-  readonly origin?: ShellCacheOrigin | undefined;
-  readonly knownProjectIdentities?: string | undefined;
-  readonly knownConfigDigest?: string | undefined;
-  readonly activeThreadId?: ThreadId | undefined;
-  readonly threadSequence?: number | undefined;
-  /** Optional per-thread cursor map when a platform tracks cursors beyond `activeThreadId`. */
-  readonly threadSequences?: ReadonlyMap<ThreadId, number> | undefined;
-}
-
 export class ConnectionPersistenceError extends Schema.TaggedError<ConnectionPersistenceError>()(
   "ConnectionPersistenceError",
   {
     operation: Schema.Literals([
       "list-targets",
       "list-disabled-targets",
+      "list-pinned-targets",
       "register-connection",
       "set-connection-routes",
       "remove-connection",
       "set-connection-enabled",
+      "set-connection-pinned",
       "load-shell",
       "save-shell",
       "load-thread",
@@ -70,6 +56,8 @@ export class ConnectionTargetStore extends Context.Service<
   {
     readonly list: Effect.Effect<ReadonlyArray<ConnectionTarget>, ConnectionPersistenceError>;
     readonly listDisabled: Effect.Effect<ReadonlyArray<EnvironmentId>, ConnectionPersistenceError>;
+    readonly listRemoved?: Effect.Effect<ReadonlyArray<EnvironmentId>, ConnectionPersistenceError>;
+    readonly listPinned?: Effect.Effect<ReadonlyArray<EnvironmentId>, ConnectionPersistenceError>;
   }
 >()("@drgloo/client-runtime/platform/persistence/ConnectionTargetStore") {}
 
@@ -93,10 +81,16 @@ export class ConnectionRegistrationStore extends Context.Service<
     ) => Effect.Effect<void, ConnectionPersistenceError>;
     readonly remove: (
       environmentId: EnvironmentId,
+      options?: { readonly preservePin?: boolean },
     ) => Effect.Effect<void, ConnectionPersistenceError>;
     readonly setEnabled: (
       environmentId: EnvironmentId,
       enabled: boolean,
+    ) => Effect.Effect<void, ConnectionPersistenceError>;
+    readonly forgetRemoved?: Effect.Effect<void, ConnectionPersistenceError>;
+    readonly setPinned?: (
+      environmentId: EnvironmentId,
+      pinned: boolean,
     ) => Effect.Effect<void, ConnectionPersistenceError>;
   }
 >()("@drgloo/client-runtime/platform/persistence/ConnectionRegistrationStore") {}
@@ -162,12 +156,6 @@ export class EnvironmentCacheStore extends Context.Service<
     readonly clear: (
       environmentId: EnvironmentId,
     ) => Effect.Effect<void, ConnectionPersistenceError>;
-    /**
-     * Optional synchronous read of lightweight boot sync cursors so `EnvironmentShellState`,
-     * `EnvironmentThreadState`, and `RpcSession` can pipeline resume cursors immediately while
-     * full cached blobs hydrate in the background.
-     */
-    readonly readBootSyncCursorSync?: (environmentId: EnvironmentId) => BootSyncCursor | undefined;
   }
 >()("@drgloo/client-runtime/platform/persistence/EnvironmentCacheStore") {}
 
@@ -178,12 +166,3 @@ export class EnvironmentOwnedDataCleanup extends Context.Reference<{
     clear: () => Effect.void,
   }),
 }) {}
-
-/**
- * How long the first cache save of a scope waits after its first value. A platform whose launch
- * work competes with that save for one thread can move it later; closing the scope still saves.
- */
-export class FirstCacheSaveDelay extends Context.Reference<Duration.Input>(
-  "@drgloo/client-runtime/platform/persistence/FirstCacheSaveDelay",
-  { defaultValue: () => "500 millis" },
-) {}

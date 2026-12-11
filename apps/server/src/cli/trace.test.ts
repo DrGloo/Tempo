@@ -1,3 +1,4 @@
+// @effect-diagnostics anyUnknownInErrorContext:off - Effect CLI typing erases R/E through Command.run.
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import * as ConfigProvider from "effect/ConfigProvider";
@@ -133,7 +134,7 @@ it("prints durations that round up to a second in seconds", () => {
 
   const row = formatTraceSummary(summarizer.finish(), 25)
     .split("\n")
-    .find((line) => line.startsWith("rpc"));
+    .find((line: string) => line.startsWith("rpc"));
   assert.deepStrictEqual(row?.trim().split(/\s+/).slice(3, 6), ["999ms", "1s", "1s"]);
 });
 
@@ -147,7 +148,7 @@ it("keeps sub-millisecond windows and rates without rounding printed dates", () 
     .forEach(summarizer.addLine);
   const summary = summarizer.finish();
   const formatted = formatTraceSummary(summary, 25);
-  const row = formatted.split("\n").find((line) => line.startsWith("rpc"));
+  const row = formatted.split("\n").find((line: string) => line.startsWith("rpc"));
 
   assert.strictEqual(summary.spanCount, 2);
   assert.strictEqual(row?.trim().split(/\s+/)[2], "119994.1");
@@ -180,7 +181,7 @@ it("keeps sub-millisecond rates and dates of end times in scientific notation", 
     .map((endTimeUnixNano) => JSON.stringify({ name: "rpc", durationMs: 1, endTimeUnixNano }))
     .forEach(summarizer.addLine);
   const formatted = formatTraceSummary(summarizer.finish(), 25);
-  const row = formatted.split("\n").find((line) => line.startsWith("rpc"));
+  const row = formatted.split("\n").find((line: string) => line.startsWith("rpc"));
 
   assert.strictEqual(row?.trim().split(/\s+/)[2], "120007.7");
   assert.include(formatted, "from 2026-11-24T00:00:00.000Z to 2026-11-24T00:00:00.001Z");

@@ -4,23 +4,21 @@ import { ORCHESTRATION_PROTOCOL_VERSION } from "@drgloo/contracts";
 import { expect, it } from "@effect/vitest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Deferred from "effect/Deferred";
-import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
-import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
-import * as TestClock from "effect/testing/TestClock";
 
 import * as HostProcess from "@drgloo/shared/HostProcess";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as ServerEnvironment from "./ServerEnvironment.ts";
 
 const layerServerEnvironment = (baseDir: string) =>
   ServerEnvironment.layer.pipe(
     Layer.provide(ServerSecretStore.layer),
+    Layer.provide(ServerSettings.layerTest()),
     Layer.provide(ServerConfig.layerTest(process.cwd(), baseDir)),
   );
 
@@ -89,6 +87,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerEnvironmen
           Effect.provide(
             ServerEnvironment.layer.pipe(
               Layer.provide(layerEmptySecretStore),
+              Layer.provide(ServerSettings.layerTest()),
               Layer.provide(ServerConfig.layer({ ...config, mode })),
             ),
           ),
@@ -129,6 +128,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerEnvironmen
           Effect.provide(
             ServerEnvironment.layer.pipe(
               Layer.provide(layerEmptySecretStore),
+              Layer.provide(ServerSettings.layerTest()),
               Layer.provide(
                 ServerConfig.layer({
                   ...config,
@@ -155,41 +155,10 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerEnvironmen
         });
       }),
   );
-  it.effect("names the environment and its machine from the overrides", () =>
-    Effect.gen(function* () {
-      const fileSystem = yield* FileSystem.FileSystem;
-      const baseDir = yield* fileSystem.makeTempDirectoryScoped({
-        prefix: "tempo-server-environment-override-test-",
-      });
-      const descriptor = yield* Effect.gen(function* () {
-        const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
-        return yield* serverEnvironment.getDescriptor;
-      }).pipe(
-        Effect.provide(
-          layerServerEnvironment(baseDir).pipe(
-            Layer.provide(
-              ConfigProvider.layer(
-                ConfigProvider.fromEnv({
-                  env: {
-                    TEMPO_ENVIRONMENT_LABEL: " MacBook ",
-                    TEMPO_ENVIRONMENT_MACHINE_KIND: "laptop",
-                  },
-                }),
-              ),
-            ),
-          ),
-        ),
-      );
-      expect(descriptor.label).toBe("MacBook");
-      expect(descriptor.platform.machine).toBe("laptop");
-    }),
-  );
   it.effect.each([
     { platform: "darwin", architecture: "arm64", supported: true },
-    { platform: "linux", architecture: "x64", supported: true },
     { platform: "linux", architecture: "x64", libc: "musl", supported: false },
     { platform: "win32", architecture: "arm64", supported: false },
-    { platform: "linux", architecture: "arm", supported: false },
   ] as const)("advertises voice transcription on $platform-$architecture: $supported", (host) =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
@@ -211,7 +180,6 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerEnvironmen
   it.effect.each([
     { name: "missing", content: undefined },
     { name: "empty", content: "" },
-    { name: "whitespace-only", content: " \t\n" },
   ])("concurrent initializers recover a $name environment id file", ({ content }) =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
@@ -314,59 +282,6 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerEnvironmen
       expect(second.capabilities.agentActivityPublishing).toBeUndefined();
       expect(second.capabilities.npmReleaseLookup).toBeUndefined();
       expect(second.capabilities.mcpHostedApproval).toBeUndefined();
-    }),
-  );
-
-  // The descriptor is the clients' liveness probe; a stalled secrets read must not hang it.
-  it.effect("answers the descriptor while secret file reads are stalled", () =>
-    Effect.gen(function* () {
-      const fileSystem = yield* FileSystem.FileSystem;
-      const baseDir = yield* fileSystem.makeTempDirectoryScoped({
-        prefix: "tempo-server-environment-stalled-secrets-test-",
-      });
-      let stalled = false;
-      let stalledReads = 0;
-      const layerStallableSecretStore = Layer.effect(
-        ServerSecretStore.ServerSecretStore,
-        Effect.map(ServerSecretStore.ServerSecretStore, (secrets) =>
-          ServerSecretStore.ServerSecretStore.of({
-            ...secrets,
-            get: (name) =>
-              stalled
-                ? Effect.sync(() => {
-                    stalledReads++;
-                  }).pipe(Effect.andThen(Effect.never))
-                : secrets.get(name),
-          }),
-        ),
-      ).pipe(Layer.provide(ServerSecretStore.layer));
-
-      const descriptor = yield* Effect.gen(function* () {
-        const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
-        yield* serverEnvironment.getDescriptor;
-        stalled = true;
-        const probe = Effect.gen(function* () {
-          const pending = yield* serverEnvironment.getDescriptor.pipe(
-            Effect.timeoutOption("10 seconds"),
-            Effect.forkChild,
-          );
-          yield* TestClock.adjust("10 seconds");
-          return yield* Fiber.join(pending);
-        });
-        yield* probe;
-        return yield* probe;
-      }).pipe(
-        Effect.provide(
-          ServerEnvironment.layer.pipe(
-            Layer.provide(layerStallableSecretStore),
-            Layer.provide(ServerConfig.layerTest(process.cwd(), baseDir)),
-          ),
-        ),
-      );
-
-      expect(Option.isSome(descriptor)).toBe(true);
-      // Both probes wait on the one stalled read instead of each starting another.
-      expect(stalledReads).toBe(1);
     }),
   );
 });

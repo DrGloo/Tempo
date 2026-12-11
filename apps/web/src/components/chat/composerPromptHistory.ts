@@ -12,6 +12,7 @@ import {
   replaceComposerContextReferences,
 } from "@drgloo/shared/composerContextReferences";
 import { restoreTrailingTokenSpace } from "@drgloo/shared/composerInlineTokens";
+import { trimMessageText } from "@drgloo/shared/model";
 import { Schema } from "effect";
 import { collectComposerPromptInlineTokens } from "../../composer-editor-mentions";
 import { PLAN_IMPLEMENTATION_PROMPT_PREFIX } from "../../proposedPlan";
@@ -137,7 +138,7 @@ export function recallableComposerPrompt(
     readonly injectedUltrathink?: boolean;
   } = {},
 ): string {
-  let prompt = messageText.trim();
+  let prompt = trimMessageText(messageText);
   if (injectedUltrathink) prompt = prompt.replace(ULTRATHINK_PREFIX, "");
 
   while (legacyContext && prompt.length > 0) {
@@ -172,7 +173,7 @@ export function recallableComposerPrompt(
     prompt = prompt.slice(0, start) + prompt.slice(end);
   }
 
-  const trimmed = prompt.trim();
+  const trimmed = trimMessageText(prompt);
   if (
     trimmed === ATTACHMENT_ONLY_BOOTSTRAP_PROMPT ||
     trimmed.startsWith(PLAN_IMPLEMENTATION_PROMPT_PREFIX)

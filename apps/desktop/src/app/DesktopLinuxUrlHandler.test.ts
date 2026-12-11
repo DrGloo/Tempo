@@ -631,6 +631,7 @@ const iconCacheRuns = (run: ThemeIconRun) =>
   run.commands.filter(({ command }) => command === "gtk-update-icon-cache").length;
 
 it.layer(NodeServices.layer)("DesktopLinuxUrlHandler theme icons", (it) => {
+  // Case-distinguishing icon filenames require a case-sensitive filesystem (Linux CI).
   it.effect.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
     "installs both app id spellings without creating an icon cache",
     () =>

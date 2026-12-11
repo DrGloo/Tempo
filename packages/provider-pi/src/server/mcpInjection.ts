@@ -1,3 +1,4 @@
+import { trimUnescapedCliArgEdges } from "@drgloo/contracts";
 import { tokenizeCliArgs } from "@drgloo/shared/cliArgs";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -8,6 +9,7 @@ import {
   PI_TEMPO_MCP_EXTENSION_FILENAME,
   PI_TEMPO_MCP_EXTENSION_SOURCE,
   TEMPO_MCP_BEARER_ENV,
+  TEMPO_MCP_BROWSER_TOOLS_ENV,
   TEMPO_MCP_URL_ENV,
   TEMPO_PI_AUTO_MODE_ENV,
   TEMPO_PI_RESUMED_STARTUP_ENV,
@@ -70,6 +72,7 @@ const PI_ARGUMENTS_WITHOUT_VALUES = new Set([
   "-nc",
   "--no-extensions",
   "-ne",
+  "--no-mcp",
   "--no-prompt-templates",
   "-np",
   "--no-skills",
@@ -103,19 +106,11 @@ function normalizePiBuiltInEqualsArguments(args: ReadonlyArray<string>): Readonl
   });
 }
 
-// The tokenizer splits on ASCII whitespace only, so pasted padding such as U+00A0 would
-// become a token. A trailing backslash-escaped space stays part of the last argument.
-function trimUnescapedEdges(launchArgs: string): string {
-  const start = launchArgs.trimStart();
-  const trimmed = start.trimEnd();
-  return trimmed.length < start.length && trimmed.endsWith("\\")
-    ? start.slice(0, trimmed.length + 1)
-    : trimmed;
-}
-
 export function resolvePiLaunchArgs(launchArgs: string): PiLaunchArgsResolution {
   // Pi treats equals-form tokens as extension flags; split only known built-ins.
-  const args = normalizePiBuiltInEqualsArguments(tokenizeCliArgs(trimUnescapedEdges(launchArgs)));
+  const args = normalizePiBuiltInEqualsArguments(
+    tokenizeCliArgs(trimUnescapedCliArgEdges(launchArgs)),
+  );
   let hasProvider = false;
   let hasModel = false;
   for (let index = 0; index < args.length; index += 1) {
@@ -309,6 +304,7 @@ export function buildPiRpcLaunch(input: {
   // MCP credentials belong to this Tempo session; discard inherited server/parent credentials.
   delete environment[TEMPO_MCP_URL_ENV];
   delete environment[TEMPO_MCP_BEARER_ENV];
+  delete environment[TEMPO_MCP_BROWSER_TOOLS_ENV];
   delete environment[TEMPO_PI_MCP_EXTENSION_PATH_ENV];
   delete environment[TEMPO_PI_AUTO_MODE_ENV];
   delete environment[TEMPO_PI_RESUMED_STARTUP_ENV];
@@ -335,6 +331,8 @@ export function buildPiRpcLaunch(input: {
       ...(hasTempoMcp && input.mcpSession !== undefined
         ? {
             [TEMPO_MCP_URL_ENV]: input.mcpSession.endpoint,
+            [TEMPO_MCP_BROWSER_TOOLS_ENV]:
+              input.mcpSession.capabilities?.has("preview") === true ? "1" : "0",
             [TEMPO_MCP_BEARER_ENV]: bearerTokenFromAuthorizationHeader(
               input.mcpSession.authorizationHeader,
             ),

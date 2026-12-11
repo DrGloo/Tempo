@@ -245,8 +245,7 @@ const CREDENTIAL_PARAM_NAMES: ReadonlyArray<string | RegExp> = [
   "pass",
   "authorization",
   "assertion",
-  // Compound names: access_token, refreshToken, client_secret, api_key, PHPSESSID, sessionId,
-  // access_key, accessKeyId, secret_key.
+  // Compound names: access_token, refreshToken, client_secret, api_key, PHPSESSID, sessionId.
   /(?:token|secret|passw(?:or)?d|api[_-]?key|credentials?|signature|session(?:[_-]?id)?|sessid|access[_-]?key(?:[_-]?id)?|secret[_-]?key)$/i,
 ];
 
@@ -262,10 +261,7 @@ const redactFragment = (fragment: string) => {
   return fragment.includes("=") ? redactParams(fragment) : fragment;
 };
 
-/**
- * A page URL as the agent reads it, without the credentials a sign-in or the page put in its
- * query or fragment. Only the agent's copy: the user's address bar keeps the whole URL.
- */
+/** A page URL as the agent reads it, without credentials in the query or fragment. */
 export const agentUrl = (url: string) => {
   const bounded = withoutDataPayload(url).slice(0, 2048);
   const hashStart = bounded.indexOf("#");
@@ -277,11 +273,7 @@ export const agentUrl = (url: string) => {
   );
 };
 
-/**
- * Network entries reach the agent unasked, so session ids, sign-in codes and tokens a page put in
- * a request URL stay out. A fragment never reaches the server, so it goes whole. Cut first:
- * redacting costs time per parameter, and a page picks its request URLs.
- */
+/** Network entries reach the agent unasked, so request URLs drop session ids and tokens. */
 export const networkEntryUrl = (url: string) => {
   const bounded = withoutDataPayload(url).slice(0, 2048);
   const hashStart = bounded.indexOf("#");
@@ -608,12 +600,6 @@ const readPageMetrics = async (cdp: CDPSession) => {
   );
 };
 
-const NOT_PAINTING_MESSAGE =
-  "The browser is not producing screenshot frames. For a desktop tab, show or restore the Tempo window and try again.";
-
-export const isNotPainting = (cause: unknown) =>
-  isServerBrowserOperationError(cause) && cause.message === NOT_PAINTING_MESSAGE;
-
 /** Runs in the page's own isolated world, as the server has no image library. */
 const SHRINK_IMAGE = `async function (encoded, mimeType, width, height, quality) {
   const bytes = Uint8Array.from(atob(encoded), (char) => char.charCodeAt(0));
@@ -661,6 +647,12 @@ const shrinkImage = async (
   return result.value as string;
 };
 
+const NOT_PAINTING_MESSAGE =
+  "The browser is not producing screenshot frames. For a desktop tab, show or restore the Tempo window and try again.";
+
+export const isNotPainting = (cause: unknown) =>
+  isServerBrowserOperationError(cause) && cause.message === NOT_PAINTING_MESSAGE;
+
 // Never pass a clip scale: Chromium mirrors the top-left of the page into a `backdrop-filter`
 // in any capture it shrinks.
 export const captureViewport = async (
@@ -670,8 +662,11 @@ export const captureViewport = async (
     readonly quality?: number;
     readonly maxWidth?: number;
     readonly maxHeight?: number;
+    readonly timeoutMs?: number;
   },
 ) => {
+  const timeoutMs = options.timeoutMs ?? SCREENSHOT_TIMEOUT_MS;
+  const deadline = performance.now() + timeoutMs;
   const capture = cdp.send("Page.captureScreenshot", {
     format: options.format,
     ...(options.quality === undefined ? {} : { quality: options.quality }),
@@ -686,7 +681,7 @@ export const captureViewport = async (
             message: NOT_PAINTING_MESSAGE,
           }),
         ),
-      SCREENSHOT_TIMEOUT_MS,
+      timeoutMs,
     );
   });
   // Hidden native guests can leave CDP captures pending forever. This deadline also
@@ -709,6 +704,10 @@ export const captureViewport = async (
   if (size.width <= maxWidth && size.height <= maxHeight) {
     return data;
   }
+  const shrinkBudgetMs = Math.min(SHRINK_STILL_TIMEOUT_MS, deadline - performance.now());
+  if (shrinkBudgetMs <= 0) {
+    return data;
+  }
   const scale = Math.min(maxWidth / size.width, maxHeight / size.height);
   const width = Math.max(1, Math.round(size.width * scale));
   const height = Math.max(1, Math.round(size.height * scale));
@@ -728,7 +727,7 @@ export const captureViewport = async (
     return await Promise.race([
       shrunk,
       new Promise<string>((resolve) => {
-        shrinkTimer = setTimeout(() => resolve(data), SHRINK_STILL_TIMEOUT_MS);
+        shrinkTimer = setTimeout(() => resolve(data), shrinkBudgetMs);
       }),
     ]);
   } catch {
@@ -893,7 +892,7 @@ const capture = async (
     });
   return {
     ...page,
-    url: agentUrl(page.url),
+    url: withoutDataPayload(page.url),
     // Mask text before truncating so a value crossing the cut cannot leak its prefix.
     visibleText: mask(page.visibleText).slice(0, MAX_VISIBLE_TEXT_LENGTH),
     accessibilityTree,
@@ -1198,27 +1197,36 @@ export const select = async (
         ? Array.from(
             (element as unknown as { options: ArrayLike<{ value: string; label: string }> })
               .options,
-            ({ value, label }) => ({ value, label: label.trim() }),
+            ({ value, label }) => ({ value, label }),
           )
         : null,
     undefined,
     { timeout },
   );
-  const values =
-    options &&
-    input.values.map(
-      (entry) =>
-        (
-          options.find((option) => option.value === entry) ??
-          options.find((option) => option.label === entry.trim())
-        )?.value ?? entry,
-    );
-  if (values === null)
+  if (options === null)
     throw new ServerBrowserOperationError({
       tag: "PreviewAutomationTargetNotEditableError",
       message: "This element is not a <select>. Click a custom dropdown, then click its option.",
     });
-  return { selected: await locator.selectOption(values, { timeout }) };
+  // A label match passes value and label: options can share a value, and Playwright matches labels
+  // whitespace-normalized, so either alone can pick an earlier option.
+  const choices = input.values.map((entry) => {
+    if (options.some((option) => option.value === entry)) return { value: entry };
+    const option =
+      options.find((option) => option.label === entry) ??
+      options.find((option) => option.label.trim() === entry.trim());
+    return option && { value: option.value, label: option.label };
+  });
+  const resolved = choices.filter((choice) => choice !== undefined);
+  // Playwright takes all strings or all objects, so an option not loaded yet sends resolved ones as values.
+  return {
+    selected: await locator.selectOption(
+      resolved.length === choices.length
+        ? resolved
+        : choices.map((choice, index) => choice?.value ?? input.values[index]!),
+      { timeout },
+    ),
+  };
 };
 
 export const drag = async (
@@ -1405,6 +1413,9 @@ export const parseNetError = (errorText: string) => {
   return { description, code: NET_ERROR_CODES[description] ?? -2 };
 };
 
+/** How long a recorded agent cursor eases toward its target; actions wait for it before dispatching. */
+export const RECORDING_CURSOR_GLIDE_MS = 300;
+
 export const recordingEncoderScript = (frameRate: BrowserRecordingFrameRate) => `(() => {
   const canvas = document.createElement("canvas");
   const context = canvas.getContext("2d");
@@ -1423,8 +1434,14 @@ export const recordingEncoderScript = (frameRate: BrowserRecordingFrameRate) => 
   let scale = 1;
   let offsetX = 0;
   let offsetY = 0;
+  const cursorAt = (now) => {
+    const t = Math.min(1, Math.max(0, (now - cursor.at) / ${RECORDING_CURSOR_GLIDE_MS}));
+    const eased = 1 - (1 - t) ** 3;
+    return { x: cursor.fromX + (cursor.x - cursor.fromX) * eased, y: cursor.fromY + (cursor.y - cursor.fromY) * eased };
+  };
   const paint = () => {
     if (!frame) return;
+    const now = performance.now();
     const fit = Math.min(canvas.width / frame.width, canvas.height / frame.height);
     const width = frame.width * fit;
     const height = frame.height * fit;
@@ -1437,8 +1454,8 @@ export const recordingEncoderScript = (frameRate: BrowserRecordingFrameRate) => 
     context.drawImage(frame, offsetX, offsetY, width, height);
     scale = (width / frame.width) * frame.cssScale;
     if (ring) {
-      const age = (performance.now() - ring.at) / 400;
-      if (age < 1) {
+      const age = (now - ring.at) / 400;
+      if (age >= 0 && age < 1) {
         context.beginPath();
         context.arc(offsetX + ring.x * scale, offsetY + ring.y * scale, (8 + 18 * age) * scale, 0, Math.PI * 2);
         context.strokeStyle = "rgba(59,130,246," + (0.9 * (1 - age)) + ")";
@@ -1449,8 +1466,9 @@ export const recordingEncoderScript = (frameRate: BrowserRecordingFrameRate) => 
     if (cursor) {
       // The agent cursor (lucide MousePointer2, as in the live panel), never the human arrow.
       const s = 20 / 24 * scale;
+      const point = cursorAt(now);
       context.save();
-      context.translate(offsetX + cursor.x * scale - 2 * scale, offsetY + cursor.y * scale - 2 * scale);
+      context.translate(offsetX + point.x * scale - 2 * scale, offsetY + point.y * scale - 2 * scale);
       context.scale(s, s);
       context.lineWidth = 2;
       context.lineJoin = "round";
@@ -1513,9 +1531,12 @@ export const recordingEncoderScript = (frameRate: BrowserRecordingFrameRate) => 
     },
     cursor(x, y, click) {
       if (tooLarge) return;
-      cursor = { x, y };
+      const now = performance.now();
+      // The idle repaint animates the glide; a retarget eases on from wherever the cursor is.
+      const from = cursor ? cursorAt(now) : { x, y };
+      if (!cursor || cursor.x !== x || cursor.y !== y) cursor = { fromX: from.x, fromY: from.y, x, y, at: now };
       if (click) {
-        ring = { x, y, at: performance.now() };
+        ring = { x, y, at: Math.max(now, cursor.at + ${RECORDING_CURSOR_GLIDE_MS}) };
         clearInterval(ringTimer);
         ringTimer = setInterval(() => {
           paint();

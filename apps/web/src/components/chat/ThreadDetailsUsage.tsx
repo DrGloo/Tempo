@@ -11,6 +11,7 @@ import {
   paceOf,
   paceRemainingPercent,
   remainingPercent,
+  usageLimitDisplayPercent,
 } from "@drgloo/shared/usageLimits";
 import { formatDuration, limitsNotice } from "@drgloo/shared/usageLimitsCopy";
 import { Link } from "@tanstack/react-router";
@@ -18,9 +19,10 @@ import { msg, useGT, useLocale } from "gt-react";
 import { useMessages } from "../../i18n/messages";
 import type { ReactNode } from "react";
 
-import { usePrimarySettings } from "../../hooks/useSettings";
+import { useClientSettings, usePrimarySettings } from "../../hooks/useSettings";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import type { ContextWindowSnapshot } from "@drgloo/client-runtime/state/context-window";
+import { useFormattingLocale } from "../../i18n/I18nProvider";
 import { formatContextWindowTokens } from "../../lib/contextWindow";
 import { cn } from "../../lib/utils";
 import { formatUpcomingTimestamp } from "../../timestampFormat";
@@ -75,6 +77,7 @@ export function ThreadDetailsUsage({
       headingId="thread-details-usage-heading"
       title={gt("Usage limits")}
       showHeading={false}
+      data-thread-details-compact-rows
     >
       <div className="grid grid-cols-[auto_minmax(3rem,1fr)_auto] gap-x-3 text-xs">
         {resolved?.kind === "pool"
@@ -131,12 +134,14 @@ export function ThreadDetailsContext({ usage }: { readonly usage: ContextWindowS
   const gt = useGT();
   const m = useMessages();
   const locale = useLocale();
-  const usedTokens = formatContextWindowTokens(usage.usedTokens);
+  const formattingLocale = useFormattingLocale();
+  const usedTokens = formatContextWindowTokens(usage.usedTokens, formattingLocale);
   return (
     <ThreadDetailsSection
       headingId="thread-details-context-heading"
       title={gt("Context window")}
       showHeading={false}
+      data-thread-details-compact-rows
     >
       <div className="grid grid-cols-[auto_minmax(3rem,1fr)_auto] gap-x-3 text-xs">
         <UsageRow
@@ -147,7 +152,7 @@ export function ThreadDetailsContext({ usage }: { readonly usage: ContextWindowS
           muted
           value={
             maxTokens !== null
-              ? `${usedTokens} / ${formatContextWindowTokens(maxTokens)}`
+              ? `${usedTokens} / ${formatContextWindowTokens(maxTokens, formattingLocale)}`
               : usedTokens
           }
           ariaValue={
@@ -192,26 +197,30 @@ function LimitRow({
   readonly now: number;
   readonly accountLabel?: string;
 }) {
+  const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
   const gt = useGT();
   const m = useMessages();
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const left = remainingPercent(window);
+  const displayed = usageLimitDisplayPercent(left, showUsed);
   const pace = paceOf(window, now);
   const timeLeft = paceRemainingPercent(window, now);
   const resetsAt = window.resetsAt ? Date.parse(window.resetsAt) : Number.NaN;
   return (
     <UsageRow
       label={window.label}
-      fill={left}
+      fill={displayed}
       tone={limitTone(left)}
-      tick={timeLeft}
-      value={`${left}%`}
-      ariaValue={gt("{left}% left", { left })}
+      tick={timeLeft === null ? null : usageLimitDisplayPercent(timeLeft, showUsed)}
+      value={`${displayed}%`}
+      ariaValue={showUsed ? gt("{used}% used", { used: displayed }) : gt("{left}% left", { left })}
       opensUsage
       tooltip={
         <>
           <span className="text-foreground">
-            {gt("{label}: {left}% left", { label: window.label, left })}
+            {showUsed
+              ? gt("{label}: {used}% used", { label: window.label, used: displayed })
+              : gt("{label}: {left}% left", { label: window.label, left })}
           </span>
           {accountLabel ? <span className="text-muted-foreground">{accountLabel}</span> : null}
           {pace && timeLeft !== null ? (
@@ -234,10 +243,12 @@ function LimitRow({
 }
 
 function PoolRow({ window, now }: { readonly window: LimitPoolWindow; readonly now: number }) {
+  const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
   const gt = useGT();
   const m = useMessages();
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const left = window.remainingPercent;
+  const displayed = usageLimitDisplayPercent(left, showUsed);
   const accounts = window.members.length;
   const from = poolSources(window);
   const sourceLabels = [...from.hubs, ...(from.signedIn ? [gt("Signed-in accounts")] : [])];
@@ -253,22 +264,34 @@ function PoolRow({ window, now }: { readonly window: LimitPoolWindow; readonly n
   return (
     <UsageRow
       label={window.label}
-      fill={left}
+      fill={displayed}
       tone={limitTone(left)}
-      tick={window.paceRemainingPercent}
-      value={`${left}%`}
-      ariaValue={gt("{left}% left", { left })}
+      tick={
+        window.paceRemainingPercent === null
+          ? null
+          : usageLimitDisplayPercent(window.paceRemainingPercent, showUsed)
+      }
+      value={`${displayed}%`}
+      ariaValue={showUsed ? gt("{used}% used", { used: displayed }) : gt("{left}% left", { left })}
       opensUsage
       tooltip={
         <>
           <span className="text-foreground">
-            {accounts > 1
-              ? gt("{label}: {left}% left across {accounts} accounts", {
-                  label: window.label,
-                  left,
-                  accounts,
-                })
-              : gt("{label}: {left}% left", { label: window.label, left })}
+            {showUsed
+              ? accounts > 1
+                ? gt("{label}: {used}% used across {accounts} accounts", {
+                    label: window.label,
+                    used: displayed,
+                    accounts,
+                  })
+                : gt("{label}: {used}% used", { label: window.label, used: displayed })
+              : accounts > 1
+                ? gt("{label}: {left}% left across {accounts} accounts", {
+                    label: window.label,
+                    left,
+                    accounts,
+                  })
+                : gt("{label}: {left}% left", { label: window.label, left })}
           </span>
           {window.pace ? (
             <span className="text-muted-foreground">{m(PACE_LABEL[window.pace])}</span>
@@ -367,7 +390,7 @@ export function UsageRow({
         <span
           className={cn(
             // Text-only rows span the bar column so they never widen the shared value column.
-            "text-end font-medium tabular-nums",
+            "text-end font-medium whitespace-nowrap tabular-nums",
             fill === null && "col-span-2",
             tone === "error"
               ? "text-error-foreground"

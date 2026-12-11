@@ -1,4 +1,3 @@
-import { thrownErrorMessage } from "@drgloo/client-runtime/errors";
 import { heldPullRequestListEntriesAtom } from "@drgloo/client-runtime/state/pull-requests";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { sourceControlClients } from "@drgloo/client-runtime/source-control-clients";
@@ -27,9 +26,9 @@ import type {
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { ArrowDownUpIcon, LayersIcon, Plug2Icon } from "lucide-react";
-import { msg, T, useGT } from "gt-react";
+import { T, useGT } from "gt-react";
 
-import { m, useMessages } from "~/i18n/messages";
+import { useMessages } from "~/i18n/messages";
 import { useEffect, useEffectEvent, useRef, useState, type ComponentProps } from "react";
 
 import {
@@ -100,7 +99,6 @@ import { RightPanelTabs } from "../RightPanelTabs";
 import { isCommandPaletteOpen } from "~/commandPaletteBus";
 import { isElectron } from "~/env";
 import { resolveShortcutCommand, shortcutLabelForCommand } from "~/keybindings";
-import { isRightPanelShortcutBlockedByOpenLayer } from "~/shortcuts/rightPanelShortcuts";
 import { registerCommands } from "~/shortcuts/dispatcher";
 import { isTerminalFocused } from "~/lib/terminalFocus";
 import { PanelLayoutControls, RightPanelMaximizeControl } from "../chat/PanelLayoutControls";
@@ -108,9 +106,8 @@ import { Button } from "../ui/button";
 import { SidebarInset, useMobileSidebarSheetMounted } from "../ui/sidebar";
 import { useLiveRefresh } from "~/hooks/useLiveRefresh";
 import { useStableCallback } from "~/hooks/useStableCallback";
-import { useOpenPanelPullRequestUrl } from "~/hooks/useOpenPanelPullRequestUrl";
-import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
-import { toastManager } from "../ui/toast";
+import { useActiveCopyReferenceReader } from "~/hooks/useActiveCopyReferenceTarget";
+import { copyActiveReference } from "~/lib/copyThreadReference";
 import { usePanelAnimationSettings, usePanelPresence } from "~/panelAnimations";
 import {
   PULL_REQUESTS_PANEL_REF,
@@ -140,7 +137,7 @@ import {
   type PullRequestHostRead,
 } from "./pullRequestProjectAssignment.logic";
 
-import { changeRequestTermKind } from "./changeRequestTerm";
+import { TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR } from "../chat/composerFocusRedirect";
 
 function getShortcutContext() {
   return {
@@ -230,7 +227,10 @@ export function PullRequestsPage() {
     projectsKnown,
   } = usePullRequestScope(search, hostReads);
   const rightPanelRef = capableEnvironments.length === 0 ? null : PULL_REQUESTS_PANEL_REF;
-  const openPanelPullRequestUrl = useOpenPanelPullRequestUrl(rightPanelRef);
+  const readActiveCopyTarget = useActiveCopyReferenceReader({
+    panelRef: rightPanelRef,
+    thread: null,
+  });
   const rightPanelState = useRightPanelStore((state) =>
     selectThreadRightPanelState(state.byThreadKey, rightPanelRef),
   );
@@ -625,10 +625,12 @@ export function PullRequestsPage() {
   // A grown page is read by the list and nothing else: the baseline always asks for one page, so
   // a host with no cursor to continue from — where "more" means asking for a longer page — would
   // have its extra rows thrown away for the ninety-nine the baseline keeps answering with.
+  const activeQuery =
+    sentQuery.length === 0 && sentCursors === null && pageSize === PAGE_SIZE
+      ? baselineQuery
+      : listQuery;
   const answered =
-    (sentQuery.length === 0 && sentCursors === null && pageSize === PAGE_SIZE
-      ? baselineQuery.data
-      : listQuery.data) ??
+    activeQuery.data ??
     (loaded?.scope === scopeKey && loaded.query === sentQuery ? loaded.data : null);
   const carried =
     (sentQuery.length === 0 ? baselineQuery.data : undefined) ??
@@ -1024,7 +1026,7 @@ export function PullRequestsPage() {
     setDetailRefreshToken((token) => token + 1);
   };
   const {
-    hosts,
+    hostEntries,
     displayGroups,
     shownCount,
     hostActionsOf,
@@ -1032,7 +1034,11 @@ export function PullRequestsPage() {
     listedPullRequestsBySurface,
   } = usePullRequestDisplayGroups({
     answered,
+    allHostsAnswered:
+      !sentCursors && !activeQuery.isPending && !activeQuery.error && activeQuery.data !== null,
     host: search.host,
+    hostScopeKey: `${environmentKey}:${scopedProject ? pullRequestProjectKey(scopedProject) : (scopedProjectId ?? "")}`,
+    expectedHosts,
     groups,
     statsByRow,
     overrides,
@@ -1044,7 +1050,7 @@ export function PullRequestsPage() {
     text: typedParsed.text,
     involvement: search.involvement,
   });
-  const showProvider = hosts.length > 1;
+  const showProvider = hostEntries.length > 1;
   const [closeSweepKeys, setCloseSweepKeys] = useState<ReadonlySet<string>>(() => new Set());
   const closeSensorRef = useRef<SidebarPointerSensor | null>(null);
   // A sweep spans many renders; each step reads the rows on screen at that moment.
@@ -1272,6 +1278,7 @@ export function PullRequestsPage() {
         <RightPanelMaximizeControl
           maximized={rightPanelMaximized}
           onToggle={toggleRightPanelMaximized}
+          shortcutLabel={null}
         />
       ) : null}
       {panelToggleControls}
@@ -1373,11 +1380,10 @@ export function PullRequestsPage() {
       ) : null}
     </>
   );
-  const hostEntries = hosts.length > 0 ? hosts : expectedHosts;
   const hostMenuOptions: ReadonlyArray<PullRequestFilterOption<string>> = [
     { value: "", label: gt("All", { $context: "all hosts" }), Icon: Plug2Icon },
     ...hostEntries.map((entry) => {
-      const summary = hosts.find((host) => host.host === entry.host);
+      const summary = "configured" in entry ? entry : undefined;
       return {
         value: entry.host,
         label: pullRequestHostLabel(hostEntries, entry),
@@ -1541,35 +1547,11 @@ export function PullRequestsPage() {
   };
 
   const copyPullRequestFromShortcut = useEffectEvent((event: KeyboardEvent) => {
-    if (!openPanelPullRequestUrl) return;
+    const target = readActiveCopyTarget();
+    if (target === null) return;
     event.preventDefault();
     event.stopPropagation();
-    if (event.repeat) return;
-    const url = openPanelPullRequestUrl;
-    const terminology = (
-      sourceControlClients.findByChangeRequestUrl(url) ?? sourceControlClients.get(undefined)
-    ).changeRequest;
-    void writeTextToClipboard(url, {
-      target: `${terminology.singular} link`,
-      unavailableMessage: msg(
-        "Clipboard API is unavailable while copying {term, select, mr {merge request} cr {change request} other {pull request}} link.",
-        { term: changeRequestTermKind(terminology) },
-      ),
-      failureMessage: msg(
-        "Failed to copy {term, select, mr {merge request} cr {change request} other {pull request}} link to the clipboard.",
-        { term: changeRequestTermKind(terminology) },
-      ),
-    }).then(undefined, (error) => {
-      toastManager.add({
-        type: "error",
-        title: m(
-          msg("Failed to copy {term, select, mr {MR} cr {change request} other {PR}} link", {
-            term: changeRequestTermKind(terminology),
-          }),
-        ),
-        description: thrownErrorMessage(error, m) ?? m(msg("An error occurred.")),
-      });
-    });
+    if (!event.repeat) void copyActiveReference(target, { notifySuccess: true });
   });
   const closeActiveSurfaceFromShortcut = useEffectEvent((event: KeyboardEvent) => {
     if (activePullRequestSurface === null) return;
@@ -1596,7 +1578,9 @@ export function PullRequestsPage() {
       const command = resolveShortcutCommand(event, keybindings, {
         context: getShortcutContext(),
       });
-      if (isRightPanelShortcutBlockedByOpenLayer(command)) return;
+      const isCloseOrToggle = command === "rightPanel.close" || command === "rightPanel.toggle";
+      if (isCloseOrToggle && document.querySelector(TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR) !== null)
+        return;
       if (command === "rightPanel.close") closeActiveSurfaceFromShortcut(event);
       if (command === "rightPanel.toggle") toggleRightPanelFromShortcut(event);
       if (command === "rightPanel.toggleMaximized") toggleRightPanelMaximizedFromShortcut(event);

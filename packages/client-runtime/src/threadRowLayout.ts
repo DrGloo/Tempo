@@ -16,7 +16,9 @@ export const SIDEBAR_ROW_ITEMS = [
   // Stored as "agents" from before it was named; it is the provider running the thread.
   {
     id: "agents",
-    label: msg("Provider", { $context: "the AI provider running a thread, shown as its logo" }),
+    label: msg("Provider", {
+      $context: "the AI provider running a thread, shown as its logo",
+    }),
   },
   { id: "subagents", label: msg("Running subagents") },
   // A thread's status, such as Working or Done, shows in the time's place.
@@ -26,7 +28,10 @@ export const SIDEBAR_ROW_ITEMS = [
       $context: "how long ago a thread was active, or its status such as Working",
     }),
   },
-  { id: "spacer", label: msg("Spacer", { $context: "flexible empty space in a layout" }) },
+  {
+    id: "spacer",
+    label: msg("Spacer", { $context: "flexible empty space in a layout" }),
+  },
 ] as const;
 
 export type SidebarRowItemId = (typeof SIDEBAR_ROW_ITEMS)[number]["id"];
@@ -45,7 +50,7 @@ const SIDEBAR_ROW_ITEM_FORMS: Partial<Record<SidebarRowItemId, ReadonlyArray<Sid
   };
 
 /** The forms an item can take, in their default-first order; empty for items with one look. */
-export function sidebarRowItemForms(id: SidebarRowItemId): ReadonlyArray<SidebarRowItemForm> {
+function sidebarRowItemForms(id: SidebarRowItemId): ReadonlyArray<SidebarRowItemForm> {
   return SIDEBAR_ROW_ITEM_FORMS[id] ?? [];
 }
 
@@ -196,7 +201,7 @@ export function storedSidebarRowLayout(
   return isDefaultSidebarRowLayout(layout, defaults) ? {} : storedLines(layout);
 }
 
-export function findSidebarRowToken(layout: SidebarRowLayout, key: string) {
+function findSidebarRowToken(layout: SidebarRowLayout, key: string) {
   for (const line of SIDEBAR_ROW_LINES) {
     const index = layout[line].findIndex((token) => token.key === key);
     const token = layout[line][index];

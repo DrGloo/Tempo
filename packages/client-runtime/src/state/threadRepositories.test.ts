@@ -7,7 +7,6 @@ import {
   ThreadId,
   type OrchestrationV2Checkpoint,
   type OrchestrationV2CheckpointScope,
-  type VcsStatusResult,
 } from "@drgloo/contracts";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
@@ -21,7 +20,6 @@ import {
   repositoryCheckpointScopeIds,
   repositoryFilePath,
   repositorySectionForPath,
-  repositorySectionSummary,
   resolveWorktreeRepositorySelection,
   rewindFileRestore,
   THREAD_REPOSITORY_SECTIONS_VISIBLE,
@@ -134,7 +132,7 @@ describe("threadRepositoryScopes", () => {
     ]);
   });
 
-  it("names an unlabelled repository after its folder on Windows and POSIX", () => {
+  it("names an unlabelled repository after its folder and handles Windows paths", () => {
     const [repository] = threadRepositoryScopes({
       checkpointScopes: [
         scope("scope-root", "C:\\Work\\Wrapper"),
@@ -147,55 +145,11 @@ describe("threadRepositoryScopes", () => {
         checkpointScopes: [scope("scope-root", "C:\\work"), scope("scope-api", "D:\\api", {})],
       })[0],
     ).not.toHaveProperty("relativePath");
-    expect(
-      threadRepositoryScopes({
-        checkpointScopes: [
-          scope("scope-root", "/work/task"),
-          scope("scope-api", String.raw`/work/task\outside`, {}),
-        ],
-      })[0],
-    ).toMatchObject({ name: String.raw`task\outside` });
   });
 });
 
 describe("threadRepositorySections", () => {
   const changed = threadChangedRepositories({ checkpoints, checkpointScopes: scopes });
-
-  it("does not mistake a POSIX backslash for a task-folder separator", () => {
-    const sibling = String.raw`/work/task\outside`;
-    const child = "/work/task/outside";
-    const literalChild = String.raw`/work/task/\\repo`;
-    const sections = threadRepositorySections({
-      changed: [
-        {
-          scopeId: CheckpointScopeId.make("scope-sibling"),
-          name: "api",
-          cwd: sibling,
-          repositoryPath: sibling,
-        },
-        {
-          scopeId: CheckpointScopeId.make("scope-child"),
-          name: "api",
-          cwd: child,
-          repositoryPath: child,
-        },
-        {
-          scopeId: CheckpointScopeId.make("scope-literal-child"),
-          name: "repo",
-          cwd: literalChild,
-          repositoryPath: literalChild,
-        },
-      ],
-      pinned: [],
-      threadCwd: "/work/task",
-      showAll: false,
-      taskFolder: { root: "/work/task", repositories: [] },
-    });
-    expect(sections.visible).toEqual([
-      { key: child, name: "api", cwd: child, origin: "changed" },
-      { key: literalChild, name: "repo", cwd: literalChild, origin: "changed" },
-    ]);
-  });
 
   it("orders changed repositories by their latest turn, newest first", () => {
     expect(changed.map((entry) => entry.cwd)).toEqual([
@@ -457,15 +411,13 @@ describe("rewindFileRestore", () => {
 
 describe("isRelativePathInsideFolder", () => {
   it.each([
-    ["api", undefined, true],
-    ["..api", undefined, true],
-    ["../api", undefined, false],
-    ["..", undefined, false],
-    ["D:/api", undefined, false],
-    [String.raw`\\repo`, "/work/task", true],
-    [String.raw`\\repo`, String.raw`C:\work\task`, false],
-  ])("%j relative to %j is inside: %j", (relativePath, folder, inside) => {
-    expect(isRelativePathInsideFolder(relativePath, folder)).toBe(inside);
+    ["api", true],
+    ["..api", true],
+    ["../api", false],
+    ["..", false],
+    ["D:/api", false],
+  ])("%j is inside: %j", (relativePath, inside) => {
+    expect(isRelativePathInsideFolder(relativePath)).toBe(inside);
   });
 });
 
@@ -474,7 +426,6 @@ describe("worktree repository selection", () => {
     { path: "/work/wrapper/web", name: "web", state: "git" },
     { path: "/work/wrapper/services/api", name: "api", state: "git" },
     { path: "/work/wrapper/notes", name: "notes", state: "plain" },
-    { path: "/work/wrapper/scratch", name: "scratch", state: "git", hasCommits: false },
     { path: "/work/shared", name: "shared", state: "git" },
   ] as const;
   const choices = worktreeRepositoryChoices({ folders, projectRoot: "/work/wrapper" });
@@ -484,26 +435,6 @@ describe("worktree repository selection", () => {
       { repositoryPath: "/work/wrapper/web", name: "web", relativePath: "web" },
       { repositoryPath: "/work/wrapper/services/api", name: "api", relativePath: "services/api" },
       { repositoryPath: "/work/shared", name: "shared" },
-    ]);
-  });
-
-  it("does not mistake a POSIX backslash for a project-folder separator", () => {
-    const sibling = String.raw`/work/task\outside`;
-    const child = "/work/task/outside";
-    const literalChild = String.raw`/work/task/\\repo`;
-    expect(
-      worktreeRepositoryChoices({
-        projectRoot: "/work/task",
-        folders: [
-          { path: sibling, name: "api", state: "git" },
-          { path: child, name: "api", state: "git" },
-          { path: literalChild, name: "repo", state: "git" },
-        ],
-      }),
-    ).toEqual([
-      { repositoryPath: sibling, name: "api" },
-      { repositoryPath: child, name: "api", relativePath: "outside" },
-      { repositoryPath: literalChild, name: "repo", relativePath: String.raw`\\repo` },
     ]);
   });
 
@@ -691,54 +622,5 @@ describe("turnDiffSections", () => {
     expect(repositorySectionForPath(sections, "../shared/x.ts")?.path).toBe("x.ts");
     expect(repositorySectionForPath(sections, "README.md")).toBeNull();
     expect(repositorySectionForPath(sections, "apiary/x.ts")).toBeNull();
-  });
-});
-
-describe("repositorySectionSummary", () => {
-  const baseStatus: VcsStatusResult = {
-    isRepo: true,
-    hasPrimaryRemote: true,
-    isDefaultRef: false,
-    refName: "feature/summary",
-    hasWorkingTreeChanges: true,
-    workingTree: {
-      files: [{ path: "a.ts", insertions: 3, deletions: 1 }],
-      insertions: 3,
-      deletions: 1,
-    },
-    hasUpstream: true,
-    aheadCount: 0,
-    behindCount: 0,
-    pr: null,
-  };
-
-  it("uses workingTree.fileCount when files are omitted and falls back to files.length", () => {
-    expect(repositorySectionSummary(baseStatus)).toEqual({
-      branch: "feature/summary",
-      isRepository: true,
-      changedFiles: 1,
-      insertions: 3,
-      deletions: 1,
-      pullRequest: null,
-    });
-    expect(
-      repositorySectionSummary({
-        ...baseStatus,
-        workingTree: {
-          files: [],
-          filesOmitted: true,
-          fileCount: 7,
-          insertions: 12,
-          deletions: 4,
-        },
-      }),
-    ).toEqual({
-      branch: "feature/summary",
-      isRepository: true,
-      changedFiles: 7,
-      insertions: 12,
-      deletions: 4,
-      pullRequest: null,
-    });
   });
 });

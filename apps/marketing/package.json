@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "cross-env ASTRO_TELEMETRY_DISABLED=1 sh -c 'astro dev'",
+    "stage:install-scripts": "node scripts/stage-install-scripts.mjs",
+    "dev": "cross-env ASTRO_TELEMETRY_DISABLED=1 sh -c 'node scripts/stage-install-scripts.mjs && astro dev'",
     "preview": "cross-env ASTRO_TELEMETRY_DISABLED=1 astro preview",
     "test": "vp test run"
   },

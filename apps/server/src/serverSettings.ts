@@ -49,6 +49,7 @@ import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import { writeFileStringAtomically } from "@drgloo/shared/atomicWrite";
 import { resolveSymlinkTarget } from "@drgloo/shared/symlink";
+import { isAgentMcpServerOff } from "@drgloo/shared/agentTools";
 import * as ServerConfig from "./config.ts";
 import { type DeepPartial, deepMerge } from "@drgloo/shared/Struct";
 import { fromJsonStringPretty, fromLenientJson } from "@drgloo/shared/schemaJson";
@@ -99,14 +100,7 @@ const textDecoder = new TextDecoder();
 const normalizeProviderInstances = (settings: ServerSettings): ServerSettings => {
   let changed = false;
   const providerInstances: Record<string, ProviderInstanceConfig> = {};
-  for (const [instanceId, stored] of Object.entries(settings.providerInstances)) {
-    const hasOldDefaultName =
-      (stored.driver === "cursor" && stored.displayName === "Cursor") ||
-      (stored.driver === "grok" && stored.displayName === "Grok");
-    const instance = hasOldDefaultName
-      ? { ...stored, displayName: PROVIDER_DISPLAY_NAMES[stored.driver] ?? stored.displayName }
-      : stored;
-    changed ||= instance !== stored;
+  for (const [instanceId, instance] of Object.entries(settings.providerInstances)) {
     const config = instance.config;
     // Leave malformed flags for driver schema validation rather than silently repairing them.
     if (
@@ -140,6 +134,25 @@ const normalizeProviderInstances = (settings: ServerSettings): ServerSettings =>
     providerInstances: providerInstances as ServerSettings["providerInstances"],
   };
 };
+
+// Older builds named these providers "Cursor" and "Grok". The flag is saved with the next write,
+// so the rename happens once and users can pick those names again.
+function migrateProviderDisplayNames(settings: ServerSettings): ServerSettings {
+  if (settings.providerDisplayNamesMigrated) return settings;
+  const providerInstances = Object.fromEntries(
+    Object.entries(settings.providerInstances).map(([instanceId, instance]) => [
+      instanceId,
+      (instance.driver === "cursor" && instance.displayName === "Cursor") ||
+      (instance.driver === "grok" && instance.displayName === "Grok")
+        ? {
+            ...instance,
+            displayName: PROVIDER_DISPLAY_NAMES[instance.driver] ?? instance.displayName,
+          }
+        : instance,
+    ]),
+  );
+  return { ...settings, providerInstances, providerDisplayNamesMigrated: true };
+}
 
 const normalizeServerSettings = (
   settings: ServerSettings,
@@ -460,6 +473,36 @@ const PersistedServerSettings = Schema.Struct({
 // Parse first and decode second, so a managed policy can fill its defaults in between.
 const decodeSettingsFileJsonExit = Schema.decodeUnknownExit(fromLenientJson(Schema.Unknown));
 const decodePersistedServerSettingsExit = Schema.decodeUnknownExit(PersistedServerSettings);
+
+/**
+ * The settings on disk with the managed policy laid over them, read without the service: no
+ * database, no write, no legacy migration. A missing or unreadable file reads as the defaults.
+ */
+const _readServerSettingsFromDisk = Effect.gen(function* () {
+  const { settingsPath } = yield* ServerConfig.ServerConfig;
+  const fs = yield* FileSystem.FileSystem;
+  const { settings: managed } = yield* ManagedPolicy.ManagedPolicy;
+  const raw = yield* fs.readFileString(settingsPath).pipe(Effect.option);
+  return managed.applyLocks(
+    Option.isNone(raw) ? managed.defaults : decodeSettingsFile(raw.value, managed).settings,
+  );
+}).pipe(Effect.withSpan("ServerSettings.readServerSettingsFromDisk"));
+
+/** Why the server rejects the settings file on disk and runs on defaults, if it does. */
+export const readServerSettingsFileFailure = Effect.gen(function* () {
+  const { settingsPath } = yield* ServerConfig.ServerConfig;
+  const fs = yield* FileSystem.FileSystem;
+  const { settings: managed } = yield* ManagedPolicy.ManagedPolicy;
+  const raw = yield* fs.readFileString(settingsPath).pipe(Effect.option);
+  if (Option.isNone(raw)) return Option.none<{ settingsPath: string; reason: string }>();
+  const { failure } = decodeSettingsFile(raw.value, managed);
+  if (failure === undefined) return Option.none();
+  const squashed = Cause.squash(failure);
+  return Option.some({
+    settingsPath,
+    reason: squashed instanceof Error ? squashed.message : String(squashed),
+  });
+}).pipe(Effect.withSpan("ServerSettings.readServerSettingsFileFailure"));
 const LegacyProviderSettingsJson = fromLenientJson(
   Schema.Struct({
     providers: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
@@ -471,15 +514,19 @@ const decodeLegacyProviderSettingsJsonExit = Schema.decodeUnknownExit(LegacyProv
 
 /**
  * An MCP server written the way other agents' configs and server docs write one, as
- * `{command, args, env}` or `{url, headers, oauth}`, read as Tempo's shape. Its env, headers and
- * OAuth client secret count as secrets, so the load moves them to the secret store and rewrites
- * the entry.
+ * `{command, args, env}` or `{url, headers, oauth}`, read as Tempo's shape. Headers (often a login)
+ * and the OAuth client secret read as sensitive: clients see them redacted, and saving the
+ * redacted entry moves the value to the secret store.
  */
 function readMcpServerSnippet(entry: unknown): unknown {
   if (!Predicate.isObject(entry) || "transport" in entry) return entry;
-  const variables = (values: unknown) =>
+  const variables = (values: unknown, sensitive?: true) =>
     Predicate.isObject(values)
-      ? Object.entries(values).map(([name, value]) => ({ name, value }))
+      ? Object.entries(values).map(([name, value]) => ({
+          name,
+          value,
+          ...(sensitive && { sensitive }),
+        }))
       : values;
   const enabled = "enabled" in entry ? { enabled: entry.enabled } : {};
   if (typeof entry.command === "string") {
@@ -494,10 +541,10 @@ function readMcpServerSnippet(entry: unknown): unknown {
     const transport = {
       type: "http",
       url,
-      headers: variables(entry.headers),
+      headers: variables(entry.headers, true),
       oauth:
         Predicate.isObject(oauth) && typeof oauth.clientSecret === "string"
-          ? { ...oauth, clientSecret: { value: oauth.clientSecret } }
+          ? { ...oauth, clientSecret: { value: oauth.clientSecret, sensitive: true } }
           : oauth,
     };
     return { ...enabled, transport: withoutUndefined(transport) };
@@ -586,6 +633,7 @@ function decodeSettingsFile(
           defaultRuntimeMode: "approval-required",
           sidebarAutoSettleAfterDays: null,
           sidebarAutoSettleOnMerge: false,
+          promptSuggestionsEnabled: false,
         };
   return { settings, legacy: Exit.isSuccess(legacy) ? legacy.value : undefined, failure };
 }
@@ -1031,7 +1079,7 @@ const make = Effect.gen(function* () {
 
     // A file that failed to decode must stay on disk for the user to repair.
     const settingsFileTrusted = Option.isNone(parseFailure);
-    const providerHistory = yield* sql<{
+    const readProviderHistory = sql<{
       readonly providerName: string;
       readonly providerInstanceId: string | null;
     }>`
@@ -1082,10 +1130,12 @@ const make = Effect.gen(function* () {
             ),
           );
 
-    const loaded = normalizeProviderInstances(
-      legacyProviders === undefined
-        ? settings
-        : migrateLegacyProviderSettings(settings, legacyProviders, providerHistory),
+    const loaded = migrateProviderDisplayNames(
+      normalizeProviderInstances(
+        legacyProviders === undefined
+          ? settings
+          : migrateLegacyProviderSettings(settings, legacyProviders, yield* readProviderHistory),
+      ),
     );
     const folded = settingsFileTrusted
       ? foldLegacyProjectSettings(loaded, legacyProjectRows)
@@ -1701,3 +1751,21 @@ const make = Effect.gen(function* () {
 });
 
 export const layer = Layer.effect(ServerSettingsService, make);
+
+/**
+ * Whether the user turned off `server`'s MCP sign-in notice on this environment, or turned the
+ * agent's own server of that name off.
+ */
+export const mcpSignInNoticeDismissed = (
+  settings: Option.Option<ServerSettingsService["Service"]>,
+  server: string,
+) =>
+  Option.isNone(settings)
+    ? Effect.succeed(false)
+    : settings.value.getSettings.pipe(
+        Effect.map(
+          (current) =>
+            current.dismissedMcpSignIns.includes(server) || isAgentMcpServerOff(current, server),
+        ),
+        Effect.orElseSucceed(() => false),
+      );

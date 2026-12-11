@@ -19,6 +19,7 @@ vi.mock(import("../../state/entities"), async (original) => ({
 }));
 
 import { render } from "../../../test/render";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { serverEnvironment } from "../../state/server";
 import type { NewProjectScriptInput } from "../ProjectScriptsControl";
 import { useProjectScriptEditing } from "./useProjectScriptEditing";
@@ -50,6 +51,9 @@ function fakeHost() {
     projectSettingsOverrides: {},
     projectSettingsFolded: false,
   } as unknown as ServerSettings;
+  const settingsAtom = serverEnvironment.settingsValueAtom(environmentId);
+  // Derived from config in production; tests seed the family atom directly.
+  appAtomRegistry.set(settingsAtom as never, settings);
   const firstWrite = Promise.withResolvers<void>();
   let writes = 0;
   mocks.run = async (command, value) => {
@@ -64,9 +68,9 @@ function fakeHost() {
           ...patch.projectScriptOverrides,
         },
       };
+      appAtomRegistry.set(settingsAtom as never, settings);
       return AsyncResult.success(settings);
     }
-    if (command === serverEnvironment.readSettings) return AsyncResult.success(settings);
     return AsyncResult.success(undefined);
   };
   return {

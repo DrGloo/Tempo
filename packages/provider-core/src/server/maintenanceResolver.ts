@@ -13,6 +13,7 @@ import {
   type ServerProvider,
   type ServerProviderVersionAdvisory,
 } from "@drgloo/contracts";
+import { stripAppImageRuntimeEnv } from "@drgloo/shared/appImageRuntimeEnv";
 import { compareSemverVersions, satisfiesSemverRange } from "@drgloo/shared/semver";
 import * as HostProcess from "@drgloo/shared/HostProcess";
 import { causeErrorTag } from "@drgloo/shared/observability";
@@ -330,7 +331,7 @@ function isChocolateyClaudeCommandPath(commandPath: string, env: NodeJS.ProcessE
 }
 
 /** `choco search --exact --limit-output` prints `<id>|<version>` for a match and nothing otherwise. */
-export function parseChocolateyLatestVersion(output: string, packageId: string): string | null {
+function parseChocolateyLatestVersion(output: string, packageId: string): string | null {
   for (const line of output.split(/\r?\n/)) {
     const [id, version] = line.trim().split("|", 2);
     if (id?.toLowerCase() === packageId.toLowerCase()) return nonEmptyString(version);
@@ -427,12 +428,14 @@ const runProbe = Effect.fn("runProbe")(function* (
   timeoutMs: number | null = PROBE_TIMEOUT_MS,
 ) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  // Callers may pass only PATH, so the server's AppImage runtime is removed here.
+  const probeEnv = { ...stripAppImageRuntimeEnv(yield* HostProcess.Environment), ...env };
   const collect = Effect.gen(function* () {
     // Windows package managers are `.cmd` shims that need the shell.
-    const resolved = yield* resolveSpawnCommand(command, args, { env, extendEnv: true });
+    const resolved = yield* resolveSpawnCommand(command, args, { env: probeEnv, extendEnv: true });
     const child = yield* spawner.spawn(
       ChildProcess.make(resolved.command, resolved.args, {
-        env,
+        env: probeEnv,
         extendEnv: true,
         shell: resolved.shell,
       }),
@@ -1333,7 +1336,10 @@ const withConfiguredNpmVersionLookup = Effect.fn("withConfiguredNpmVersionLookup
   if (!packageName || capabilities.latestVersion !== undefined) {
     return capabilities;
   }
-  const env = { ...(yield* HostProcess.Environment), ...capabilities.update?.env };
+  const env = {
+    ...stripAppImageRuntimeEnv(yield* HostProcess.Environment),
+    ...capabilities.update?.env,
+  };
   const npmPath = yield* resolveCommandPath("npm", { env });
   if (!npmPath) return capabilities;
   const services = yield* Effect.context<ProviderMaintenanceResolverServices>();

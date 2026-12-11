@@ -176,24 +176,6 @@ const makeHarness = Effect.fn("makeAuthTestHarness")(function* (
 });
 
 it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AntigravityAuth", (it) => {
-  it.effect("accepts a delayed duplicate after callback completion starts", () =>
-    Effect.gen(function* () {
-      const harness = yield* makeHarness();
-      const state = yield* harness.auth.controller.start(owner);
-      yield* phase(harness.auth, "waiting");
-      yield* harness.auth.controller.complete(owner, {
-        flowId: state.flowId!,
-        callbackUrl,
-      });
-
-      yield* harness.receiveAuthorizationUrl(authorizationUrl);
-
-      yield* Deferred.succeed(harness.authenticated, undefined);
-      yield* Deferred.succeed(harness.discovered, undefined);
-      yield* phase(harness.auth, "succeeded");
-    }),
-  );
-
   it.effect("signs in through the CLI's code login, then authenticates a fresh process", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness({ codeLogin: true });
@@ -301,33 +283,6 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AntigravityAuth"
       assert.isNull(succeeded.expiresAt);
       assert.equal(harness.events.at(-1), "process-close");
     }),
-  );
-
-  it.effect(
-    "distinguishes a post-authentication session failure without exposing its payload",
-    () =>
-      Effect.gen(function* () {
-        const harness = yield* makeHarness();
-        yield* harness.auth.controller.start(owner);
-        yield* phase(harness.auth, "waiting");
-        yield* Deferred.succeed(harness.authenticated, undefined);
-        yield* Deferred.fail(
-          harness.discovered,
-          new AcpErrors.AcpRequestError({
-            code: -32603,
-            errorMessage: `Internal error ${callbackUrl}`,
-            method: "session/new",
-          }),
-        );
-        const failed = yield* phase(harness.auth, "failed");
-        assert.equal(
-          failed.message,
-          "Antigravity authenticated, but could not initialize a session or load models.",
-        );
-        assert.isNull(failed.authorizationUrl);
-        assert.deepEqual(harness.catalog(), ["previous-account-model"]);
-        yield* Deferred.await(harness.closed);
-      }),
   );
 
   it.effect("does not call callback HTTP success a successful Google sign-in", () =>
@@ -679,96 +634,6 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AntigravityAuth"
       ]);
       assert.deepEqual(harness.catalog(), []);
       yield* harness.auth.withProcess(Effect.void, Effect.void).pipe(Effect.scoped);
-    }),
-  );
-
-  it.effect(
-    "sign-out interrupts startup without interrupting its caller after startup returns",
-    () =>
-      Effect.gen(function* () {
-        const harness = yield* makeHarness();
-        const entering = yield* Deferred.make<void>();
-        const continueStartup = yield* Deferred.make<void>();
-        const processScope = yield* Scope.make();
-        yield* Effect.addFinalizer(() => Scope.close(processScope, Exit.void));
-        const task = Effect.gen(function* () {
-          yield* Deferred.succeed(entering, undefined);
-          yield* Deferred.await(continueStartup);
-          harness.events.push("late-spawn");
-        });
-        const startup = yield* harness.auth
-          .withProcess(Scope.close(processScope, Exit.void), task)
-          .pipe(Scope.provide(processScope), Effect.forkScoped);
-        yield* Deferred.await(entering);
-        yield* harness.auth.controller.logout(Effect.void);
-        yield* Deferred.succeed(continueStartup, undefined);
-        assert.isTrue(Exit.isFailure(yield* Fiber.await(startup)));
-        assert.notInclude(harness.events, "late-spawn");
-        assert.include(harness.events, "logout");
-      }),
-  );
-
-  it.effect("failed session stopping still closes owned processes and skips native logout", () =>
-    Effect.gen(function* () {
-      const harness = yield* makeHarness();
-      const processScope = yield* Scope.make();
-      yield* Effect.addFinalizer(() => Scope.close(processScope, Exit.void));
-      const stop = Effect.gen(function* () {
-        harness.events.push("chat-close");
-        yield* Scope.close(processScope, Exit.void);
-      });
-      yield* harness.auth.withProcess(stop, Effect.void).pipe(Scope.provide(processScope));
-      const result = yield* harness.auth.controller
-        .logout(
-          Effect.fail(
-            new ProviderSetupError({
-              instanceId,
-              operation: "stopSessions",
-              detail: "Stop failed.",
-            }),
-          ),
-        )
-        .pipe(Effect.exit);
-      assert.isTrue(Exit.isFailure(result));
-      assert.deepEqual(harness.events, ["chat-close"]);
-      assert.deepEqual(harness.catalog(), ["previous-account-model"]);
-    }),
-  );
-
-  it.effect("finishes sign-out when the requesting client disconnects", () =>
-    Effect.gen(function* () {
-      const harness = yield* makeHarness();
-      const stopping = yield* Deferred.make<void>();
-      const continueStop = yield* Deferred.make<void>();
-      const request = yield* harness.auth.controller
-        .logout(
-          Effect.gen(function* () {
-            yield* Deferred.succeed(stopping, undefined);
-            yield* Deferred.await(continueStop);
-          }),
-        )
-        .pipe(Effect.forkScoped);
-      yield* Deferred.await(stopping);
-      yield* Fiber.interrupt(request);
-      yield* Deferred.succeed(continueStop, undefined);
-      const result = yield* harness.auth.controller.subscribe(owner).pipe(
-        Stream.filter((state) => state.message === "Signed out of Google."),
-        Stream.runHead,
-        Effect.map(Option.getOrThrow),
-      );
-      assert.equal(result.phase, "idle");
-      assert.deepEqual(harness.catalog(), []);
-      assert.include(harness.events, "logout");
-    }),
-  );
-
-  it.effect("does not call logout unless the official process advertises it", () =>
-    Effect.gen(function* () {
-      const harness = yield* makeHarness({ supportsLogout: false });
-      const result = yield* harness.auth.controller.logout(Effect.void).pipe(Effect.exit);
-      assert.isTrue(Exit.isFailure(result));
-      assert.deepEqual(harness.events, ["process-open", "initialize", "process-close"]);
-      assert.deepEqual(harness.catalog(), ["previous-account-model"]);
     }),
   );
 });

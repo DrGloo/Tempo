@@ -3,12 +3,14 @@ import * as Effect from "effect/Effect";
 import * as Socket from "effect/socket/Socket";
 
 // Old clients omit these; old servers ignore them.
+export const SOCKET_BYTE_WINDOWED_STREAMS: ReadonlySet<string> = new Set();
+
 export const SOCKET_FRAME_PARTS_QUERY_PARAM = "frameParts";
 export const SOCKET_ACK_WINDOW_QUERY_PARAM = "ackWindow";
-export const DEFAULT_SOCKET_ACK_WINDOW = 4;
+const _DEFAULT_SOCKET_ACK_WINDOW = 4;
 export const MAX_SOCKET_ACK_WINDOW = 4;
 // Half of the server's 64 KiB byte-windowed stream cap so large terminal chunks flush immediately.
-export const SOCKET_ACK_BYTE_FLUSH_THRESHOLD = 32 * 1024;
+const _SOCKET_ACK_BYTE_FLUSH_THRESHOLD = 32 * 1024;
 
 // JSON snapshots compress ~4-6x under permessage-deflate, so 192 KiB raw UTF-8 stays around
 // 32-48 KiB on the wire (under the 15s liveness timeout even on slow links) and well below

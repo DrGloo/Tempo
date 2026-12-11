@@ -1,12 +1,17 @@
-import type { DpopFailureReason } from "@drgloo/contracts/baseSchemas";
-import { TEMPOCHAT_PLAN_TUNNEL_LIMITS, type RelayProtectedError } from "@drgloo/contracts/relay";
-import { mFallback, msg } from "gt-i18n";
+function assertNever(value: never): never {
+  throw new Error(`Unexpected value: ${String(value)}`);
+}
 
+import type { DpopFailureReason } from "@drgloo/contracts";
 import {
-  type MarkedText,
-  resolveMarkedText,
-  type MessageResolver,
-} from "../errors/translatable.ts";
+  TEMPOCHAT_PLAN_TUNNEL_LIMITS,
+  type RelayEnvironmentStatusResponse,
+  type RelayProtectedError,
+} from "@drgloo/contracts/relay";
+import { mFallback, msg } from "gt-i18n";
+import type { MFunctionType } from "gt-i18n/types";
+
+import { type MarkedText, resolveMarkedText } from "../errors/translatable.ts";
 
 export const DPOP_CLOCK_HINT = msg(
   "Hint: Check that automatic date and time is enabled on both devices, then try again.",
@@ -126,14 +131,29 @@ export function relayProtectedErrorText(error: RelayProtectedError): MarkedText 
           reason: error.reason,
         }),
       ];
+    case "RelayAgentActivityPublishRateLimitedError":
+      return [msg("Relay is limiting agent activity updates from this environment.")];
+    case "RelayHostRequestInvalidError":
+      return error.reason === "key_mismatch"
+        ? [msg("This machine's key changed. Refresh and compare the code again.")]
+        : [msg("Relay rejected the machine request ({reason}).", { reason: error.reason })];
+    case "RelayHostRequestNotFoundError":
+      return [msg("This machine request no longer exists.")];
+    case "RelayHostRequestConflictError":
+      return [msg("This machine request was already handled.")];
+    case "RelayHostRequestRateLimitedError":
+      return [msg("Too many machines are waiting for this address.")];
     case "RelayInternalError":
       return [msg("Relay encountered an internal error ({reason}).", { reason: error.reason })];
+
+    default:
+      return assertNever(error);
   }
 }
 
 export function relayProtectedErrorMessage(
   error: RelayProtectedError,
-  resolve: MessageResolver = mFallback,
+  resolve: MFunctionType = mFallback,
 ): string {
   return resolveMarkedText(relayProtectedErrorText(error), resolve);
 }
@@ -160,8 +180,24 @@ export function relayRequestFailureDetail(
     readonly relayError?: RelayProtectedError | undefined;
     readonly status?: number | undefined;
   },
-  resolve: MessageResolver = mFallback,
+  resolve: MFunctionType = mFallback,
 ): string | null {
   const text = relayRequestFailureText(error);
   return text === null ? null : resolveMarkedText(text, resolve);
+}
+
+function _relayOfflineReasonMessage(
+  status: Pick<RelayEnvironmentStatusResponse, "offlineReason">,
+  resolve: MFunctionType = mFallback,
+): string | null {
+  switch (status.offlineReason) {
+    case "tunnel_released":
+      return resolve(
+        msg(
+          "Offline for a while, so its Tempo Connect tunnel was removed. Start Tempo on that computer and update it to the latest version to reconnect.",
+        ),
+      );
+    case undefined:
+      return null;
+  }
 }

@@ -1,13 +1,14 @@
 import { msg } from "gt-i18n";
 import { MarkedText, messageFromError, translatableMessage } from "../errors/translatable.ts";
-import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import type { EnvironmentId } from "@drgloo/contracts";
 import { decodeRelayJwt } from "@drgloo/shared/relayJwt";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { Atom, AtomRegistry } from "effect/reactivity";
+import * as Stream from "effect/Stream";
+import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 
 import { findErrorTraceId } from "../errors/errorTrace.ts";
 import * as ManagedRelay from "./managedRelay.ts";
@@ -178,6 +179,16 @@ export function setManagedRelaySession(
   registry.set(managedRelaySessionAtom, createManagedRelaySession(input));
 }
 
+function _managedRelayAccountChanges(
+  registry: AtomRegistry.AtomRegistry,
+): Stream.Stream<string | null> {
+  return AtomRegistry.toStream(registry, managedRelaySessionAtom).pipe(
+    Stream.map((session) => session?.accountId ?? null),
+    Stream.changes,
+    Stream.drop(1),
+  );
+}
+
 function readSessionClerkToken(
   session: ManagedRelaySession,
 ): Effect.Effect<string, ManagedRelaySessionError> {
@@ -221,6 +232,27 @@ export const deregisterManagedRelayEnvironment = Effect.fn(
   yield* relay.unlinkEnvironment({ clerkToken, environmentId: input.environmentId });
 });
 
+/** Returns the Tempo Chat page URL where the signed-in user confirms the link. */
+const _createManagedRelayTempoChatLinkRequest = Effect.fn(
+  "clientRuntime.managedRelaySession.createTempoChatLinkRequest",
+)(function* (registry: AtomRegistry.AtomRegistry, input: { readonly accountId: string }) {
+  const clerkToken = yield* requireSessionClerkToken(registry, input.accountId, "link-tempochat");
+  const relay = yield* ManagedRelay.ManagedRelayClient;
+  return (yield* relay.createTempoChatLinkRequest({ clerkToken })).url;
+});
+
+const _unlinkManagedRelayTempoChat = Effect.fn("clientRuntime.managedRelaySession.unlinkTempoChat")(
+  function* (registry: AtomRegistry.AtomRegistry, input: { readonly accountId: string }) {
+    const clerkToken = yield* requireSessionClerkToken(
+      registry,
+      input.accountId,
+      "unlink-tempochat",
+    );
+    const relay = yield* ManagedRelay.ManagedRelayClient;
+    yield* relay.unlinkTempoChat({ clerkToken });
+  },
+);
+
 function requireClerkToken(
   get: Atom.AtomContext,
   accountId: string,
@@ -249,6 +281,19 @@ function describeManagedRelayFailure(cause: Cause.Cause<unknown>): {
   return error instanceof Error
     ? { ...messageFromError(error), traceId }
     : { ...translatableMessage(msg("Could not load Tempo Connect data.")), traceId };
+}
+
+function _readManagedRelaySnapshotState<A>(
+  result: AsyncResult.AsyncResult<A, unknown>,
+): ManagedRelaySnapshotState<A> {
+  const failure = result._tag === "Failure" ? describeManagedRelayFailure(result.cause) : null;
+  return {
+    data: AsyncResult.getOrElse(result, () => null),
+    error: failure?.message ?? null,
+    ...(failure?.i18nMessage !== undefined ? { i18nError: failure.i18nMessage } : {}),
+    errorTraceId: failure?.traceId ?? null,
+    isPending: result.waiting,
+  };
 }
 
 // Logged where the listing runs so each failed fetch reports once, however many

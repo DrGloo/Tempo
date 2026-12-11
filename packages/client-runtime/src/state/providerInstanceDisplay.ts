@@ -4,6 +4,7 @@ import {
   type ProviderDriverKind,
   type ServerProvider,
 } from "@drgloo/contracts";
+import { graphemeCutIndex } from "@drgloo/shared/String";
 
 function humanizeSlug(slug: string): string {
   return slug
@@ -26,12 +27,21 @@ export function resolveProviderInstanceDisplayName(
   return trimmedSnapshotName || kindLabel;
 }
 
-// A letter with the combining marks after it, which NFC cannot always fold into one character.
-const glyphs = (word: string) => word.match(/\P{M}\p{M}*/gu) ?? [];
+/** Whole user-perceived characters: a flag, a joined or skin-toned emoji, or a letter with its marks. */
+export function providerInstanceGlyphs(text: string): string[] {
+  const characters = Array.from(text);
+  const ends = [...characters.keys(), characters.length].filter(
+    (end) => end > 0 && (end === characters.length || graphemeCutIndex(characters, end) === end),
+  );
+  // Marks left behind by stripped punctuation, as in "#️⃣ Work", have no letter to show.
+  return ends
+    .map((end, index) => characters.slice(ends[index - 1] ?? 0, end).join(""))
+    .filter((glyph) => !/^[\p{M}\u200d]+$/u.test(glyph));
+}
 
 export function providerInstanceInitials(label: string): string {
   // Punctuation separates words so "Codex (hub)" reads CH, not C(. An apostrophe
-  // inside a word stays ("Sam's Codex" is SC); a quoting one does not
+  // inside a word stays ("Alex's Codex" is AC); a quoting one does not
   // ("Codex 'hub'" is CH). A single camel-case word splits at its humps, so
   // "ClaudeProx" is CP, but "ClaudeProx Work" keeps its own words and is CW.
   const toWords = (text: string) =>
@@ -39,13 +49,14 @@ export function providerInstanceInitials(label: string): string {
       .split(/\s+/u)
       .map((word) => word.replace(/^['’]+|['’]+$/gu, ""))
       .filter(Boolean);
-  let words = toWords(label.normalize("NFC").replace(/[^\P{P}'’]+/gu, " "));
+  let words = toWords(label.replace(/[^\P{P}'’]+/gu, " "));
   if (words.length === 1) words = toWords(words[0]!.replace(/(\p{Ll})(\p{Lu})/gu, "$1 $2"));
   if (words.length === 0) return "";
-  if (words.length === 1) return glyphs(words[0]!).slice(0, 2).join("").toUpperCase();
+  if (words.length === 1)
+    return providerInstanceGlyphs(words[0]!).slice(0, 2).join("").toUpperCase();
   return words
     .slice(0, 2)
-    .map((word) => glyphs(word)[0]?.toUpperCase() ?? "")
+    .map((word) => providerInstanceGlyphs(word)[0]?.toUpperCase() ?? "")
     .join("");
 }
 

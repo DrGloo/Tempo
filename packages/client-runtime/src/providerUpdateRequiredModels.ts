@@ -2,7 +2,7 @@ import { PROVIDER_DISPLAY_NAMES, type ServerProvider } from "@drgloo/contracts";
 import { compareSemverVersions, parseSemver } from "@drgloo/shared/semver";
 import { mFallback, msg } from "gt-i18n";
 import { formatConjunctionList } from "./listFormat.ts";
-import type { MessageResolver } from "./errors/translatable.ts";
+import type { MFunctionType } from "gt-i18n/types";
 
 const CLAUDE_CODE_NAME = "Claude Code";
 
@@ -65,7 +65,7 @@ export function providerUpdateChannelLags(
 export function formatProviderUpdateRequiredNotice(
   provider: UpdateRequiredProvider,
   searchQuery = "",
-  resolve: MessageResolver = mFallback,
+  resolve: MFunctionType = mFallback,
   locale = "en",
 ): string | null {
   const models = matchingUpdateRequiredModels(provider, searchQuery);
@@ -92,9 +92,9 @@ export function formatProviderUpdateRequiredNotice(
       msg(
         "Using {names} requires {providerName} {version} or newer, but the claude-code Homebrew cask only has {latestVersion}. Switch to the claude-code@latest cask: {command}",
         {
-          names,
           providerName,
           version,
+          names,
           latestVersion: withV(latestVersion),
           command: HOMEBREW_LATEST_CASK_SWITCH_COMMAND,
         },
@@ -105,14 +105,19 @@ export function formatProviderUpdateRequiredNotice(
     return resolve(
       msg(
         "{runtime, select, codex {Using {names} requires the Codex CLI {version} or newer, but the newest this install can update to is {latestVersion}. Install the Codex CLI another way or wait for a newer release.} other {Using {names} requires {providerName} {version} or newer, but the newest this install can update to is {latestVersion}. Install {providerName} another way or wait for a newer release.}}",
-        { runtime, names, version, latestVersion: withV(latestVersion), providerName },
+        { runtime, providerName, version, names, latestVersion: withV(latestVersion) },
       ),
     );
   }
   return resolve(
     msg(
       "{runtime, select, codex {Update the Codex CLI to {version} or newer to use {names}.} other {Update {providerName} to {version} or newer to use {names}.}}",
-      { runtime, version, names, providerName },
+      {
+        runtime,
+        providerName,
+        version,
+        names,
+      },
     ),
   );
 }

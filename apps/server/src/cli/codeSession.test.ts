@@ -1,3 +1,4 @@
+// @effect-diagnostics anyUnknownInErrorContext:off - Effect CLI typing erases R/E through Command.run.
 import type { OrchestrationV2UserInputQuestion } from "@drgloo/contracts";
 import * as Option from "effect/Option";
 import { describe, expect, it } from "vite-plus/test";

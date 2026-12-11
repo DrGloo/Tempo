@@ -12,10 +12,7 @@ import { resolveSelfInvocation, selfInvocationArgs } from "@drgloo/shared/nodeRu
 import * as CodexInstallation from "./CodexInstallation.ts";
 import { makeCodexChatGptAuth } from "./CodexChatGptAuth.ts";
 import { COMMAND_TIMEOUT_MS, TOKEN_REFRESH_INTERVAL_MS } from "./CodexManagedTokenProtocol.ts";
-import {
-  materializeCodexShadowHome,
-  withSharedCodexSqliteHome,
-} from "./Drivers/CodexHomeLayout.ts";
+import { materializeCodexShadowHome } from "./Drivers/CodexHomeLayout.ts";
 
 export interface CodexEffectiveRuntime {
   readonly config: CodexSettings;
@@ -97,7 +94,7 @@ export const makeCodexManagedRuntime = Effect.fn("makeCodexManagedRuntime")(func
       environmentId,
       profileKey,
     ]);
-    yield* materializeCodexShadowHome(homeLayout, options.environment).pipe(
+    yield* materializeCodexShadowHome(homeLayout).pipe(
       Effect.provideService(FileSystem.FileSystem, fs),
       Effect.provideService(Path.Path, path),
       Effect.mapError(
@@ -120,10 +117,10 @@ export const makeCodexManagedRuntime = Effect.fn("makeCodexManagedRuntime")(func
       ),
     );
     // Ambient CLI overrides cannot redirect a Tempo-owned token to a different provider.
-    const environment = withSharedCodexSqliteHome(homeLayout, {
+    const environment: NodeJS.ProcessEnv = {
       ...options.environment,
       CODEX_HOME: homePath,
-    });
+    };
     delete environment.ACCESS_TOKEN;
     delete environment.TEMPO_CODEX_LAUNCH_ARGS;
     delete environment.OPENAI_API_KEY;

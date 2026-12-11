@@ -1,10 +1,9 @@
 /* oxlint-disable react/no-array-index-key -- Text spans retain their order within an immutable page. */
 /* oxlint-disable react/no-unstable-nested-components -- These callbacks return overlays, and are invoked as render functions. */
-import { Tooltip, TooltipTrigger, TooltipPopup } from "~/components/ui/tooltip";
 import { msg } from "gt-react";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { m } from "~/i18n/messages";
-import { FileSurfaceLoading } from "../fileSurfaceChrome";
+import { FileSurfaceLoading, selectRenderedContentOnSelectAll } from "../fileSurfaceChrome";
 import { OfficePages, type PaintPage } from "./OfficePages";
 import { rasterize } from "./vector-pictures";
 import { createWorkerClient } from "./worker-rpc";
@@ -16,6 +15,7 @@ import {
   type WordSpan,
   type WordLink,
 } from "./word-protocol";
+import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 
 type Opened = {
   pages: readonly WordPageSize[];
@@ -31,11 +31,15 @@ export default function WordDocument(props: {
   const { onError, bytes, onDetails } = props;
   const [opened, setOpened] = useState<Opened>();
   const scroll = useRef<((index: number, y?: number) => void) | null>(null);
-  // The latest followed bookmark; one followed before layout reaches its page is retried once layout finishes.
-  const following = useRef<{ request: number; laidOut: boolean; pending?: string | undefined }>({
-    request: 0,
-    laidOut: false,
-  });
+  const view = useRef<HTMLDivElement>(null);
+  // The latest followed bookmark; one followed before layout reaches its page is retried once layout finishes,
+  // unless the reader moves from where they followed it (`top`), even if they later return there.
+  const following = useRef<{
+    request: number;
+    laidOut: boolean;
+    pending?: string | undefined;
+    top?: number | undefined;
+  }>({ request: 0, laidOut: false });
   // oxlint-disable-next-line tempo/no-unreasoned-state-sync -- Own the document worker and cancel its layout and painting requests when the document changes or unmounts.
   useEffect(() => {
     const controller = new AbortController();
@@ -121,7 +125,8 @@ export default function WordDocument(props: {
           bookmarks.pending = undefined;
           if (pending === undefined) break;
           const target = await engine.call("bookmark", { name: pending });
-          if (target && request === bookmarks.request) scroll.current?.(target.index, target.y);
+          if (target && request === bookmarks.request && bookmarks.top === scrollTop(view.current))
+            scroll.current?.(target.index, target.y);
           break;
         }
       })
@@ -140,6 +145,7 @@ export default function WordDocument(props: {
     const bookmarks = following.current;
     const request = ++bookmarks.request;
     bookmarks.pending = undefined;
+    bookmarks.top = scrollTop(view.current);
     const find = () => opened.engine.call("bookmark", { name: link.bookmark });
     const laidOut = bookmarks.laidOut;
     void find()
@@ -151,28 +157,47 @@ export default function WordDocument(props: {
         }
         // Layout finished while this lookup waited, so the destination may be laid out now.
         const target = found ?? (laidOut ? undefined : await find());
-        if (target && request === bookmarks.request) scroll.current?.(target.index, target.y);
+        if (target && request === bookmarks.request && bookmarks.top === scrollTop(view.current))
+          scroll.current?.(target.index, target.y);
       })
       .catch(onError);
   };
+  // Scroll events reach this capture listener from the pages scroller, including native scrollbar drags.
+  const cancelFollowingOnMove = () => {
+    const bookmarks = following.current;
+    if (scrollTop(view.current) === bookmarks.top) return;
+    bookmarks.request++;
+    bookmarks.pending = undefined;
+  };
   return (
-    <OfficePages
-      pages={opened.pages}
-      paint={opened.paint}
-      kind="page"
-      scrollRef={scroll}
-      onError={onError}
-      overlay={(index) => (
-        <WordTextLayer
-          engine={opened.engine}
-          index={index}
-          page={opened.pages[index]}
-          follow={follow}
-        />
-      )}
-    />
+    <div
+      ref={view}
+      tabIndex={-1}
+      className="flex min-h-0 flex-1 flex-col outline-none"
+      onKeyDown={selectRenderedContentOnSelectAll}
+      onScrollCapture={cancelFollowingOnMove}
+    >
+      <OfficePages
+        pages={opened.pages}
+        paint={opened.paint}
+        kind="page"
+        scrollRef={scroll}
+        onError={onError}
+        overlay={(index) => (
+          <WordTextLayer
+            engine={opened.engine}
+            index={index}
+            page={opened.pages[index]}
+            follow={follow}
+          />
+        )}
+      />
+    </div>
   );
 }
+
+const scrollTop = (view: HTMLElement | null) =>
+  view?.querySelector("[data-office-pages]")?.scrollTop;
 
 function WordTextLayer(props: {
   engine: Opened["engine"];
@@ -228,14 +253,7 @@ function WordTextLayer(props: {
         );
         return (
           <Fragment key={index}>
-            {span.title ? (
-              <Tooltip>
-                <TooltipTrigger render={text} />
-                <TooltipPopup>{span.title}</TooltipPopup>
-              </Tooltip>
-            ) : (
-              text
-            )}
+            {span.title ? <SharedTooltipTrigger render={text} label={span.title} /> : text}
             {span.after === "br" ? <br /> : span.after === "tab" ? "\t" : null}
           </Fragment>
         );

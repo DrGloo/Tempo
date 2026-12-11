@@ -37,12 +37,11 @@ import {
   UsersIcon,
 } from "lucide-react";
 import { msg, T, useGT, Var } from "gt-react";
-import { Fragment, useEffect, useEffectEvent, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { IssueDetailPanel } from "~/components/issue/IssueDetailPanel";
 import { IssueRow, type IssueRowTarget } from "~/components/issue/IssueRow";
-import { useIssueIntentPrefetch } from "~/components/issue/useIssueIntentPrefetch";
 import {
   issueListPreferences,
   writeIssueListPreferences,
@@ -84,9 +83,10 @@ import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "~/c
 import { SidebarInset } from "~/components/ui/sidebar";
 import { isCommandPaletteOpen } from "~/commandPaletteBus";
 import { isElectron } from "~/env";
+import { useActiveCopyReferenceReader } from "~/hooks/useActiveCopyReferenceTarget";
 import { useLiveRefresh } from "~/hooks/useLiveRefresh";
+import { copyActiveReference } from "~/lib/copyThreadReference";
 import { resolveShortcutCommand, shortcutLabelForCommand } from "~/keybindings";
-import { isRightPanelShortcutBlockedByOpenLayer } from "~/shortcuts/rightPanelShortcuts";
 import { isTerminalFocused } from "~/lib/terminalFocus";
 import { workspaceAreaProps } from "~/lib/workspaceFocus";
 import { usePanelAnimationSettings, usePanelPresence } from "~/panelAnimations";
@@ -278,9 +278,6 @@ export function IssuesPage() {
     setLoadingMore(`${environmentId} ${host}`);
     const result = await readPage(environmentId, cursors);
     setLoadingMore(null);
-    // A refresh published while this read was out has its pages read again; this one is stale.
-    const latestAnswer = list.readAnswers().find(([id]) => id === environmentId)?.[1];
-    if (latestAnswer !== page.answer) return;
     setPages((current) =>
       new Map(current).set(environmentId, continueIssuePage(page, result, cursors)),
     );
@@ -429,14 +426,6 @@ export function IssuesPage() {
         : clearedSelection,
     );
 
-  const prefetchEntry = useIssueIntentPrefetch((entry) =>
-    groups.some((group) =>
-      group.rows.some(
-        (row) =>
-          row.environmentId === entry.environmentId && issueEntryKey(row) === issueEntryKey(entry),
-      ),
-    ),
-  );
   const selectEntry = (entry: Omit<IssueRowTarget, "host"> & { readonly host?: string }) => {
     if (rightPanelRef === null) return;
     useRightPanelStore.getState().openIssue(rightPanelRef, entry);
@@ -451,16 +440,20 @@ export function IssuesPage() {
   };
 
   // A link into the page names an issue before any row was pressed.
-  // oxlint-disable-next-line tempo/no-unreasoned-state-sync -- opens the URL-linked issue in the right panel store
+  const urlNamedIssueRef = useRef(false);
+  // oxlint-disable-next-line tempo/no-unreasoned-state-sync -- mirrors the URL-linked issue into the right panel store, hiding it when history clears the selection
   useEffect(() => {
-    if (
-      rightPanelRef === null ||
-      !search.tracker ||
-      !search.scope ||
-      !search.key ||
-      !search.selectedProjectId
-    )
+    const wasNamed = urlNamedIssueRef.current;
+    urlNamedIssueRef.current = false;
+    if (rightPanelRef === null) return;
+    if (!search.tracker || !search.scope || !search.key || !search.selectedProjectId) {
+      // Back past the first selection: hide the issue, keeping its tab and any open pull request.
+      const store = useRightPanelStore.getState();
+      const active = selectActiveRightPanelSurface(store.byThreadKey, rightPanelRef);
+      if (wasNamed && active?.kind === "issue") store.close(rightPanelRef);
       return;
+    }
+    urlNamedIssueRef.current = true;
     useRightPanelStore.getState().openIssue(rightPanelRef, {
       ...(search.selectedEnvironmentId === undefined
         ? {}
@@ -500,14 +493,28 @@ export function IssuesPage() {
     selectSurfaceInUrl(panelSurface);
   };
 
+  const readActiveCopyTarget = useActiveCopyReferenceReader({
+    panelRef: rightPanelRef,
+    fallbackEnvironmentId: panelEnvironmentId,
+    fallbackIssueUrl: panelListEntry?.url ?? null,
+    thread: null,
+  });
+
   const onRightPanelKeyDown = useEffectEvent((event: KeyboardEvent) => {
     if (event.defaultPrevented || isCommandPaletteOpen() || panelSurface === null) return;
     const command = resolveShortcutCommand(event, keybindings, {
       context: { ...getShortcutContext(), rightPanelOpen: rightPanelState.isOpen },
     });
+    if (command === "thread.copyReference") {
+      const target = readActiveCopyTarget();
+      if (target === null) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) void copyActiveReference(target, { notifySuccess: true });
+      return;
+    }
     if (command === "rightPanel.close" && !rightPanelState.isOpen) return;
     if (command !== "rightPanel.toggle" && command !== "rightPanel.close") return;
-    if (isRightPanelShortcutBlockedByOpenLayer(command)) return;
     event.preventDefault();
     event.stopPropagation();
     if (event.repeat) return;
@@ -632,7 +639,7 @@ export function IssuesPage() {
                 renderedSurface.environmentId === row.environmentId &&
                 issueEntryKey({
                   ...renderedSurface,
-                  host: renderedSurface.host ?? row.host,
+                  host: renderedSurface.host ?? "",
                   projectId: renderedSurface.projectId as ProjectId,
                 }) === key;
               return (
@@ -646,7 +653,6 @@ export function IssuesPage() {
                     ? { environmentLabel: environmentLabels.get(row.environmentId) }
                     : {})}
                   onSelect={selectEntry}
-                  onIntent={prefetchEntry}
                 />
               );
             })}

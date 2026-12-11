@@ -21,6 +21,8 @@ import {
   expandModelCapabilities,
   shareModelCapabilities,
 } from "./server.ts";
+import { SERVER_SETTINGS_DEFAULTS_DIGEST } from "./settings.ts";
+import { canonicalJsonDigest } from "./canonicalDigest.ts";
 import {
   DEFAULT_SERVER_SETTINGS,
   ServerSettings,
@@ -608,6 +610,19 @@ describe("sparse ServerSettings wire encoding", () => {
     expect(sparseBytes).toBeLessThan(legacyBytes * 0.1);
   });
 
+  it("keeps prompt suggestions off for full settings from servers that predate them", () => {
+    const { promptSuggestionsEnabled: _, ...oldServerWire } = encodeServerSettingsJson(
+      DEFAULT_SERVER_SETTINGS,
+    ) as Record<string, unknown>;
+    expect(decodeServerSettingsUpdateResult(oldServerWire).promptSuggestionsEnabled).toBe(false);
+    expect(
+      decodeServerSettingsUpdateResult({ _tag: "SparseServerSettings", settings: {} })
+        .promptSuggestionsEnabled,
+    ).toBe(true);
+    expect(decodeSparseServerSettings({}).promptSuggestionsEnabled).toBe(true);
+    expect(DEFAULT_SERVER_SETTINGS.promptSuggestionsEnabled).toBe(true);
+  });
+
   it("expands CompactServerConfig with sparseSettings and modelCapabilityProfiles", () => {
     const compact = expandCompactServerConfig({
       environment: {
@@ -641,5 +656,42 @@ describe("sparse ServerSettings wire encoding", () => {
     expect(compact.settings.defaultAutoPull).toBe(true);
     expect(compact.settings.enableProviderUpdateChecks).toBe(true);
     expect(compact).not.toHaveProperty("sparseSettings");
+  });
+});
+
+describe("SERVER_SETTINGS_DEFAULTS_DIGEST", () => {
+  it("computes a key-order-independent hex digest that changes when defaults change", () => {
+    expect(SERVER_SETTINGS_DEFAULTS_DIGEST).toMatch(/^[0-9a-f]{16}$/);
+    expect(canonicalJsonDigest({ a: 1, b: { y: true, x: "hi" } })).toBe(
+      canonicalJsonDigest({ b: { x: "hi", y: true }, a: 1 }),
+    );
+    const encodedDefaults = encodeServerSettingsJson(DEFAULT_SERVER_SETTINGS) as Record<
+      string,
+      unknown
+    >;
+    const digestInput = {
+      defaults: encodedDefaults,
+      nested: [
+        "cloudSpeechCredentials",
+        "observability",
+        "sourceControlWritingStyle",
+        "storageCleanup",
+      ],
+      legacy: [
+        "projectAgentBrowserAccessOverrides",
+        "projectAutoPullOverrides",
+        "projectScriptOverrides",
+      ],
+    };
+    expect(SERVER_SETTINGS_DEFAULTS_DIGEST).toBe(canonicalJsonDigest(digestInput));
+    expect(
+      canonicalJsonDigest({
+        ...digestInput,
+        defaults: {
+          ...encodedDefaults,
+          defaultAutoPull: true,
+        },
+      }),
+    ).not.toBe(SERVER_SETTINGS_DEFAULTS_DIGEST);
   });
 });

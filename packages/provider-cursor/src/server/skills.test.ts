@@ -10,6 +10,7 @@ import type * as Scope from "effect/Scope";
 import { symlinksSupported } from "@drgloo/shared/testing/symlinks";
 
 import {
+  cursorSlashSkillNames,
   discoverCursorSkills,
   hasCursorSkillMention,
   probeCursorSkills,
@@ -364,65 +365,17 @@ describe("Cursor skills", () => {
       ),
   );
 
-  it.skipIf(!symlinksSupported)(
-    "skips a symlink loop in a skills folder like a dangling link",
-    async () =>
-      await runNode(
-        Effect.gen(function* () {
-          const fileSystem = yield* FileSystem.FileSystem;
-          const path = yield* Path.Path;
-          const userHome = yield* fileSystem.makeTempDirectoryScoped({
-            directory: NodeOS.tmpdir(),
-            prefix: "cursor-skills-home-",
-          });
-          const workspace = yield* fileSystem
-            .makeTempDirectoryScoped({
-              directory: NodeOS.tmpdir(),
-              prefix: "cursor-skills-workspace-",
-            })
-            .pipe(Effect.flatMap((directory) => fileSystem.realPath(directory)));
-          const root = path.join(workspace, ".claude", "skills");
-          yield* fileSystem.makeDirectory(path.join(root, "review"), { recursive: true });
-          yield* fileSystem.writeFileString(path.join(root, "review", "SKILL.md"), "---\n---\n");
-          yield* fileSystem.symlink(path.join(root, "loop-b"), path.join(root, "loop-a"));
-          yield* fileSystem.symlink(path.join(root, "loop-a"), path.join(root, "loop-b"));
-
-          expect(yield* probeCursorSkills(workspace, { HOME: userHome })).toEqual([
-            {
-              name: "review",
-              path: path.join(root, "review", "SKILL.md"),
-              scope: "project",
-              enabled: true,
-            },
-          ]);
-        }),
-      ),
-  );
-
   it("rewrites only discovered skill mentions into Cursor slash invocations", () => {
     expect(hasCursorSkillMention("use $Review_Pr:V2 here")).toBe(true);
     expect(hasCursorSkillMention("please $review this")).toBe(true);
     expect(
       rewriteCursorSkillMentions("use $review, keep $HOME and 5$review", new Set(["review"])),
-    ).toBe("use $review, keep $HOME and 5$review");
+    ).toBe("use /review, keep $HOME and 5$review");
     expect(rewriteCursorSkillMentions("please $review this", new Set(["review"]))).toBe(
       "please /review this",
     );
-  });
-  it("detects and invokes digit-leading Cursor skills without rewriting money", () => {
-    const names = new Set(["2spec", "20k", "100M", "1e6"]);
-    expect(hasCursorSkillMention("use $2spec here")).toBe(true);
-    expect(hasCursorSkillMention("use $2spec here")).toBe(true);
-    expect(rewriteCursorSkillMentions("use $2spec here", names)).toBe("use /2spec here");
-    expect(rewriteCursorSkillMentions("use $2spec here", new Set())).toBe("use $2spec here");
-    for (const text of [
-      "pay $20 tomorrow",
-      "budget $20k here",
-      "cost $100M total",
-      "limit $1e6 here",
-    ]) {
-      expect(hasCursorSkillMention(text)).toBe(false);
-      expect(rewriteCursorSkillMentions(text, names)).toBe(text);
-    }
+    const rewritten = rewriteCursorSkillMentions("请用，$review。", new Set(["review"]));
+    expect(rewritten).toBe("请用，/review。");
+    expect(cursorSlashSkillNames(rewritten)).toEqual(new Set(["review"]));
   });
 });

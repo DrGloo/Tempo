@@ -1,7 +1,7 @@
 import type { ScheduledTaskWebhookEndpoint } from "@drgloo/contracts";
 import { isLocalLoopbackHost } from "@drgloo/shared/hostClassification";
 import { mFallback, msg } from "gt-i18n";
-import type { MessageResolver } from "./errors/translatable.ts";
+import type { MFunctionType } from "gt-i18n/types";
 
 export interface WebhookAddress {
   readonly address: string;
@@ -12,7 +12,7 @@ export interface WebhookAddress {
 export function webhookAddress(
   endpoint: ScheduledTaskWebhookEndpoint,
   httpBaseUrl: string | null,
-  resolve: MessageResolver = mFallback,
+  resolve: MFunctionType = mFallback,
 ): WebhookAddress {
   if (endpoint.url !== null) {
     return { address: endpoint.url, copyable: true, note: null };

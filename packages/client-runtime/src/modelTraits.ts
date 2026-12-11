@@ -7,7 +7,7 @@ import {
 } from "@drgloo/shared/model";
 import { REASONING_EFFORT_OPTION_IDS } from "./state/threadExecution.ts";
 import { mFallback, msg } from "gt-i18n";
-import type { MessageResolver } from "./errors/translatable.ts";
+import type { MFunctionType } from "gt-i18n/types";
 
 const REASONING_DESCRIPTOR_IDS: ReadonlySet<string> = new Set([
   ...REASONING_EFFORT_OPTION_IDS,
@@ -115,7 +115,7 @@ export function buildTraitsTriggerDisplay(
     modelSelection?: ModelSelection | null;
     reportedModelSelection?: ModelSelection | null | undefined;
   },
-  resolve: MessageResolver = mFallback,
+  resolve: MFunctionType = mFallback,
 ): {
   label: string;
   /** "Fast" or "Ultrafast" when a speed option is on. */

@@ -1,25 +1,21 @@
 # Codex
 
-Use your ChatGPT plan or an existing Codex CLI login to run Codex in Tempo.
+Tempo runs OpenAI's Codex CLI on your environment and uses the CLI's own sign-in.
 
-## Connect with ChatGPT
+## Set up Codex
 
-Connect during onboarding or in **Settings → Providers** (select your target environment first for remote machines). Tempo manages the Codex runtime and signs you in via OpenAI.
+Click **Set up** next to Codex on the Welcome page, or **Add provider → Codex → Sign in to Codex** in **Settings → Providers**. Tempo installs the Codex CLI if it is missing, then signs you in.
 
-- Manage shared usage and credits through **Manage usage** in Tempo.
-- **Remote sign-in**: If sign-in doesn't return automatically, paste the full `localhost` redirect URL into the sign-in panel.
-- **Speed options**: Fast and Ultrafast speeds are not available through ChatGPT sharing—[use an existing Codex login](#use-an-existing-codex-login) instead.
-- Disconnecting stops running threads while preserving history.
-
-## Use an existing Codex login
-
-Run `codex login` on the environment's machine, then add a Codex instance in **Settings → Providers** via **Configure manually**. See [provider setup](./install.md#providers) for installation details.
+- **Same computer**: OpenAI's sign-in page opens in your browser. Sign in with your ChatGPT account and Tempo updates.
+- **Another device**: Tempo shows a code. Open the link, enter the code, and sign in. The first time, turn on device code sign-in in your ChatGPT security settings.
+- **API key**: Pick **API key** as the sign-in method and paste your key.
+- **Your own login**: You can also run `codex login` on the environment's machine. To use a custom binary or `CODEX_HOME`, add a Codex instance with **Configure manually**. See [provider setup](./install.md#providers).
 
 If provider status checks time out on a slower machine, set `TEMPO_CODEX_PROBE_TIMEOUT_MS=60000` in the server environment and restart. See [Provider check timeouts](./install.md#provider-check-timeouts).
 
 ## Use multiple accounts
 
-Add another ChatGPT account in **Settings → Providers**, or configure multiple CLI logins with a **shadow home** so work and personal accounts can continue the same threads:
+Configure multiple CLI logins with a **shadow home** so work and personal accounts can continue the same threads:
 
 ```bash
 mkdir -p ~/.codex_personal
@@ -30,6 +26,8 @@ CODEX_HOME=~/.codex_personal codex login
 | -------------- | --------------- | ------------------- |
 | Codex Work     | `~/.codex`      | _(leave empty)_     |
 | Codex Personal | `~/.codex`      | `~/.codex_personal` |
+
+![Settings → Providers with a Codex instance selected; its CODEX_HOME path and Shadow home path fields are highlighted](./images/provider-instance-card.webp)
 
 Both instances must use the same **CODEX_HOME path**. Tempo prepares the shared
 state in the shadow directory; do not populate it by copying your whole Codex
@@ -54,6 +52,16 @@ its own shadow path and login. When the shadow directory has its own copy of a
 shared file that differs from it, Tempo moves that copy into the directory's
 `.tempo-shadow-conflicts` folder and links the shared one in its place. Each
 account keeps its own login, installation ID and cloud configuration cache.
+
+## Connect a ChatGPT account
+
+Tempo can also run its own Codex runtime on a ChatGPT account connection. Open **Settings → Providers → Add provider → Codex** and choose **Connect a ChatGPT account instead**. Connections you made earlier keep working as before.
+
+- **Usage limits**: Tempo cannot show 5-hour and weekly limits for this connection. **Manage usage** opens shared usage and credits in ChatGPT. Use a Codex CLI subscription sign-in to see limits in Tempo.
+- **Remote sign-in**: If sign-in doesn't return automatically, paste the full `localhost` redirect URL into the sign-in panel.
+- **Speed options**: Fast and Ultrafast speeds are not available on this connection. Use the Codex CLI sign-in for them.
+- **Use existing CLI** on the connection's settings switches it to the Codex CLI.
+- Disconnecting stops running threads while preserving history.
 
 ## Features and options
 

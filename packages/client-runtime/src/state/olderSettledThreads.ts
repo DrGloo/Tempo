@@ -55,7 +55,7 @@ const NO_PAGES: OlderSettledPages = { reads: [], frontier: null, status: "ready"
 
 type OlderSettledRow = Pick<
   OrchestrationV2ThreadShell,
-  "id" | "projectId" | "lineage" | "delegatedFrom" | "settledOverride" | "settledAt"
+  "id" | "projectId" | "lineage" | "settledOverride" | "settledAt"
 >;
 
 export interface OlderSettledShelfEnvironment {
@@ -264,8 +264,6 @@ export function createOlderSettledThreadAtoms<R, ER, E>(
         before: input.before,
         ...(input.projectIds === null ? {} : { projectIds: input.projectIds }),
         limit: OLDER_SETTLED_PAGE_SIZE,
-        compactShell: true,
-        compactIds: true,
       });
     }),
   });

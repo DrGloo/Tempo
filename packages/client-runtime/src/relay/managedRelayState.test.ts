@@ -37,7 +37,7 @@ const environment = {
 
 const device = {
   deviceId: "device-1",
-  label: "Alex iPhone",
+  label: "Julius iPhone",
   platform: "ios",
   iosMajorVersion: 18,
   appVersion: null,

@@ -12,7 +12,6 @@ import {
   type AuthSessionState,
   type PullRequestListInput,
   type PullRequestListEntry,
-  type PullRequestRefreshSignal,
 } from "@drgloo/contracts";
 import { expect, it } from "@effect/vitest";
 import * as Schema from "effect/Schema";
@@ -25,7 +24,6 @@ import * as Latch from "effect/Latch";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
-import { RpcClientError } from "effect/rpc";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
@@ -45,22 +43,15 @@ import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import type { WsRpcProtocolClient } from "../rpc/protocol.ts";
 import type { RpcSession } from "../rpc/session.ts";
 import {
-  advanceScopedPullRequestRefreshState,
-  appendPullRequestRefreshLog,
   applyPullRequestSummaryEdits,
   createLinkedPullRequestSummaryAtomFamily,
   createPullRequestEnvironmentAtoms,
   createPullRequestStackAtomFamily,
   editHeldPullRequestListEntries,
-  EMPTY_PULL_REQUEST_REFRESH_LOG,
   heldPullRequestListEntriesAtom,
   pullRequestHostAnswer,
   pullRequestPendingEditsAtom,
   pullRequestPendingEditsFor,
-  pullRequestRefreshMatchesList,
-  pullRequestRefreshMatchesListStats,
-  pullRequestRefreshMatchesRef,
-  pullRequestRefreshMatchesStack,
 } from "./pullRequests.ts";
 import * as PullRequestDiffLoader from "./pullRequestDiffHttp.ts";
 import { executeAtomQuery, queryPersistenceKey } from "./runtime.ts";
@@ -521,7 +512,6 @@ function session(client: WsRpcProtocolClient): RpcSession {
     ready: Effect.void,
     probe: Effect.void,
     inboundFrames: Effect.succeed(0),
-    awaitingReply: Effect.succeed(false),
     closed: Effect.never,
   };
 }
@@ -1021,43 +1011,6 @@ it.effect("keeps concurrent diff file reads on different hosts separate", () =>
   }),
 );
 
-it.effect("resends a diff file read after its connection was lost", () =>
-  Effect.gen(function* () {
-    let calls = 0;
-    const client = {
-      [WS_METHODS.pullRequestsDiffFileContents]: () =>
-        Effect.gen(function* () {
-          calls += 1;
-          if (calls > 1) return { oldContents: "", newContents: "file" };
-          // The replacement session can arrive before the read fails, while still connected.
-          yield* SubscriptionRef.set(supervisor.session, Option.some(session(client)));
-          return yield* new RpcClientError.RpcClientError({
-            reason: new RpcClientError.RpcClientDefect({
-              message: "socket closed",
-              cause: new Error("socket closed"),
-            }),
-          });
-        }),
-    } as unknown as WsRpcProtocolClient;
-    const { atoms, registry, supervisor } = yield* makeTestRuntime(client);
-
-    const result = yield* atoms.diffFileContents.run(registry, {
-      environmentId: TARGET.environmentId,
-      input: {
-        projectId: ProjectId.make("project-1"),
-        repository: "acme/web",
-        number: 1,
-        changeType: "change",
-        oldPath: "src/app.ts",
-        newPath: "src/app.ts",
-      },
-    });
-
-    expect(result).toEqual({ oldContents: "", newContents: "file" });
-    expect(calls).toBe(2);
-  }),
-);
-
 it.effect.each(["closed", "draft", "permission", "stack", "method"] as const)(
   "rejects an unsafe quick merge with %s and keeps later actions running",
   (reason) =>
@@ -1339,7 +1292,9 @@ it.effect("shows an action's reply in loaded readers and moves list rows without
     const all = list({ state: "all" });
     const openDrafts = list({ state: "open", filters: { draft: "only" } });
     const merged = list({ state: "merged" });
-    for (const atom of [...readers, all, openDrafts, merged]) {
+    // A quoted "is:draft" reaches the list as text; its filters travel in `filters`.
+    const literal = list({ state: "all", query: "is:draft" });
+    for (const atom of [...readers, all, openDrafts, merged, literal]) {
       registry.mount(atom);
       yield* Effect.promise(() => executeAtomQuery(registry, atom));
     }
@@ -1362,6 +1317,9 @@ it.effect("shows an action's reply in loaded readers and moves list rows without
       { state: "merged", isDraft: false, observedAt: 100 },
     ]);
     expect(Option.getOrThrow(AsyncResult.value(registry.get(openDrafts))).entries).toEqual([]);
+    expect(Option.getOrThrow(AsyncResult.value(registry.get(literal))).entries).toMatchObject([
+      { state: "merged", isDraft: false },
+    ]);
     expect(replies).toEqual([{ target, reply: actionReply }]);
     // A cold start paints the saved copy, so the patch must replace the saved answer.
     const summaryKey = queryPersistenceKey(
@@ -2223,7 +2181,6 @@ it.effect("updates cached labels after successful edits without rereading the ho
     let candidateReads = 0;
     let refuse = false;
     let failDetail = false;
-    const applied = new Set(["existing"]);
     const existing = { name: "existing", color: "111111" };
     const addedLabel = { name: "new", color: "abcdef" };
     const detailRefreshStarted = yield* Latch.make();
@@ -2245,24 +2202,14 @@ it.effect("updates cached labels after successful edits without rereading the ho
           candidateReads++;
           return {
             candidates: [
-              { ...existing, description: null, isApplied: applied.has("existing") },
-              { ...addedLabel, description: "description", isApplied: applied.has("new") },
+              { ...existing, description: null, isApplied: true },
+              { ...addedLabel, description: "description", isApplied: false },
             ],
             truncated: false,
           };
         }),
-      [WS_METHODS.pullRequestsSetLabels]: (input: {
-        readonly labels: ReadonlyArray<string>;
-        readonly applied: boolean;
-      }) =>
-        Effect.suspend(() => {
-          if (refuse) return Effect.fail(new MutationRefused());
-          for (const name of input.labels) {
-            if (input.applied) applied.add(name);
-            else applied.delete(name);
-          }
-          return Effect.void;
-        }),
+      [WS_METHODS.pullRequestsSetLabels]: () =>
+        refuse ? Effect.fail(new MutationRefused()) : Effect.void,
     } as unknown as WsRpcProtocolClient;
     const { atoms, registry } = yield* makeTestRuntime(client);
     const target = {
@@ -2323,8 +2270,7 @@ it.effect("updates cached labels after successful edits without rereading the ho
       ]);
     }
     expect(detailReads).toBe(1);
-    // A refused change may have been applied partway, so only it rereads the candidates.
-    expect(candidateReads).toBe(2);
+    expect(candidateReads).toBe(1);
 
     failDetail = true;
     registry.refresh(detail);
@@ -3202,327 +3148,4 @@ it.effect("loads the diff again for a new guide head without sending the head", 
     }
     expect(inputs).toEqual([reference, reference]);
   }),
-);
-
-it("filters scoped pull request refresh events, handles reconnect gaps, and survives ring wraparound", () => {
-  const p1 = ProjectId.make("project-1");
-  const p2 = ProjectId.make("project-2");
-  const pr1 = { projectId: p1, host: "github.com", repository: "acme/web", number: 1 };
-  const pr1WithoutHost = { projectId: p1, repository: "acme/web", number: 1 };
-  const pr2 = { projectId: p1, host: "github.com", repository: "acme/web", number: 2 };
-  const otherProjectPr = { projectId: p2, host: "github.com", repository: "acme/api", number: 1 };
-
-  const p2Turn = { revision: 1, scope: { projectId: p2 }, reason: "turn" as const };
-  const p2TurnPushed = { revision: 1, scope: { projectId: p2 }, reason: "turn-pushed" as const };
-  expect(pullRequestRefreshMatchesRef(p2Turn, pr1)).toBe(false);
-  expect(pullRequestRefreshMatchesRef(p2Turn, otherProjectPr)).toBe(true);
-  // Plain non-push turns skip PR lists; pushed turns refresh only matching lists.
-  expect(pullRequestRefreshMatchesList(p2Turn, { projectId: p1 })).toBe(false);
-  expect(pullRequestRefreshMatchesList(p2Turn, { projectId: p2 })).toBe(false);
-  expect(pullRequestRefreshMatchesList(p2Turn, {})).toBe(false);
-  expect(pullRequestRefreshMatchesList(p2TurnPushed, { projectId: p1 })).toBe(false);
-  expect(pullRequestRefreshMatchesList(p2TurnPushed, { projectId: p2 })).toBe(true);
-  expect(pullRequestRefreshMatchesList(p2TurnPushed, {})).toBe(true);
-  expect(pullRequestRefreshMatchesListStats(p2Turn, { refs: [pr1] })).toBe(false);
-  expect(pullRequestRefreshMatchesListStats(p2Turn, { refs: [pr1, otherProjectPr] })).toBe(true);
-
-  const pr1Mutation = {
-    revision: 2,
-    scope: { projectId: p1, reference: pr1 },
-    reason: "mutation" as const,
-  };
-  expect(pullRequestRefreshMatchesRef(pr1Mutation, pr1WithoutHost)).toBe(true);
-  expect(pullRequestRefreshMatchesRef(pr1Mutation, pr2)).toBe(false);
-  expect(pullRequestRefreshMatchesStack(pr1Mutation, pr2)).toBe(true);
-  expect(pullRequestRefreshMatchesStack(pr1Mutation, otherProjectPr)).toBe(false);
-
-  // Mounted query ignores >64 unrelated events; quiet reconnect replays do not bump revision.
-  let log = EMPTY_PULL_REQUEST_REFRESH_LOG;
-  let mountedState = advanceScopedPullRequestRefreshState(undefined, log, (event) =>
-    pullRequestRefreshMatchesRef(event, pr1),
-  );
-  for (let revision = 1; revision <= 70; revision += 1) {
-    log = appendPullRequestRefreshLog(log, {
-      revision,
-      scope: { projectId: p2 },
-      reason: "turn",
-    });
-    mountedState = advanceScopedPullRequestRefreshState(mountedState, log, (event) =>
-      pullRequestRefreshMatchesRef(event, pr1),
-    );
-  }
-  expect(mountedState.matchingRevision).toBe(0);
-  expect(log.evictedRevision).toBeGreaterThan(0);
-
-  const replayed = appendPullRequestRefreshLog(log, {
-    revision: 70,
-    scope: { projectId: p2 },
-    reason: "turn",
-  });
-  expect(replayed).toBe(log);
-
-  // Idle query whose scannedRevision fell behind evictedRevision safely catches up.
-  const idleState = advanceScopedPullRequestRefreshState(
-    { scannedRevision: 1, matchingRevision: 0 },
-    log,
-    (event) => pullRequestRefreshMatchesRef(event, pr1),
-  );
-  expect(idleState.matchingRevision).toBe(70);
-
-  // Revision gap across a disconnect strips scope to unscoped so missed updates refresh all queries.
-  const gapped = appendPullRequestRefreshLog(log, {
-    revision: 75,
-    scope: { projectId: p2 },
-    reason: "turn",
-  });
-  const afterGap = advanceScopedPullRequestRefreshState(mountedState, gapped, (event) =>
-    pullRequestRefreshMatchesRef(event, pr1),
-  );
-  expect(afterGap.matchingRevision).toBe(75);
-
-  // Server restart resets sequence to 1 (unscoped once), dedupes quiet reconnect replays of 1,
-  // and resumes scoped filtering on consecutive revision 2 without refetching unrelated PRs.
-  const restarted = appendPullRequestRefreshLog(gapped, {
-    revision: 1,
-    scope: { projectId: p2 },
-    reason: "turn",
-  });
-  expect(restarted.latestRevision).toBe(76);
-  const afterRestart = advanceScopedPullRequestRefreshState(afterGap, restarted, (event) =>
-    pullRequestRefreshMatchesRef(event, pr1),
-  );
-  expect(afterRestart.matchingRevision).toBe(76);
-
-  const replayedAfterRestart = appendPullRequestRefreshLog(restarted, {
-    revision: 1,
-    scope: { projectId: p2 },
-    reason: "turn",
-  });
-  expect(replayedAfterRestart).toBe(restarted);
-
-  const nextAfterRestart = appendPullRequestRefreshLog(restarted, {
-    revision: 2,
-    scope: { projectId: p2 },
-    reason: "turn",
-  });
-  expect(nextAfterRestart.latestRevision).toBe(77);
-  const afterNext = advanceScopedPullRequestRefreshState(afterRestart, nextAfterRestart, (event) =>
-    pullRequestRefreshMatchesRef(event, pr1),
-  );
-  expect(afterNext.matchingRevision).toBe(76);
-});
-
-it.effect(
-  "refetches only matching scoped PR queries while preserving legacy unscoped signals",
-  () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const signals = yield* PubSub.unbounded<PullRequestRefreshSignal>();
-        const subscribedInputs: unknown[] = [];
-        const counts = {
-          detail1: 0,
-          detail2: 0,
-          activity1: 0,
-          listP1: 0,
-          listP2: 0,
-          listStats: 0,
-        };
-        const waiters: Array<{
-          readonly check: () => boolean;
-          readonly done: Deferred.Deferred<void>;
-        }> = [];
-        const notify = () => {
-          for (let index = waiters.length - 1; index >= 0; index -= 1) {
-            const waiter = waiters[index]!;
-            if (waiter.check()) {
-              waiters.splice(index, 1);
-              Deferred.doneUnsafe(waiter.done, Exit.void);
-            }
-          }
-        };
-        const waitUntil = (check: () => boolean) =>
-          Effect.suspend(() => {
-            if (check()) return Effect.void;
-            const done = Deferred.makeUnsafe<void>();
-            waiters.push({ check, done });
-            return Deferred.await(done);
-          });
-        const p1 = ProjectId.make("project-1");
-        const p2 = ProjectId.make("project-2");
-        const ref1 = {
-          projectId: p1,
-          host: "github.example.com",
-          repository: "acme/web",
-          number: 1,
-        };
-        const ref2 = {
-          projectId: p1,
-          host: "github.example.com",
-          repository: "acme/web",
-          number: 2,
-        };
-        const client = actionReplyClient({
-          [WS_METHODS.pullRequestsSubscribeRefreshes]: (input: unknown) => {
-            subscribedInputs.push(input);
-            return Stream.fromPubSub(signals);
-          },
-          [WS_METHODS.pullRequestsDetail]: (input: { number: number }) =>
-            Effect.sync(() => {
-              if (input.number === 1) counts.detail1 += 1;
-              else counts.detail2 += 1;
-              notify();
-              return { ...actionReference, number: input.number, state: "open", observedAt: 100 };
-            }),
-          [WS_METHODS.pullRequestsActivity]: () =>
-            Effect.sync(() => {
-              counts.activity1 += 1;
-              notify();
-              return {
-                comments: [],
-                commentCount: 0,
-                commentsTruncated: false,
-                reviewThreads: [],
-                commits: [],
-                reactions: [],
-              };
-            }),
-          [WS_METHODS.pullRequestsList]: (input: { projectId?: ProjectId }) =>
-            Effect.sync(() => {
-              if (input.projectId === p1) counts.listP1 += 1;
-              else counts.listP2 += 1;
-              notify();
-              return {
-                entries: [],
-                viewers: {},
-                providers: [],
-                errors: [],
-                truncated: false,
-                nextCursors: {},
-              };
-            }),
-          [WS_METHODS.pullRequestsListStats]: () =>
-            Effect.sync(() => {
-              counts.listStats += 1;
-              notify();
-              return { stats: [] };
-            }),
-        });
-        const { atoms, registry } = yield* makeTestRuntime(client);
-        const detail1 = atoms.detail({ environmentId: TARGET.environmentId, input: ref1 });
-        const detail2 = atoms.detail({ environmentId: TARGET.environmentId, input: ref2 });
-        const activity1 = atoms.activity({ environmentId: TARGET.environmentId, input: ref1 });
-        const listP1 = atoms.list({
-          environmentId: TARGET.environmentId,
-          input: { state: "open", projectId: p1 },
-        });
-        const listP2 = atoms.list({
-          environmentId: TARGET.environmentId,
-          input: { state: "open", projectId: p2 },
-        });
-        const listStats = atoms.listStats({
-          environmentId: TARGET.environmentId,
-          input: { refs: [ref1] },
-        });
-        const mounted: ReadonlyArray<Atom.Atom<AsyncResult.AsyncResult<object, unknown>>> = [
-          detail1,
-          detail2,
-          activity1,
-          listP1,
-          listP2,
-          listStats,
-        ];
-        for (const atom of mounted) {
-          registry.mount(atom);
-          yield* Effect.promise(() => executeAtomQuery(registry, atom));
-        }
-        expect(subscribedInputs).toEqual([{ scoped: true }]);
-        expect(counts).toEqual({
-          detail1: 1,
-          detail2: 1,
-          activity1: 1,
-          listP1: 1,
-          listP2: 1,
-          listStats: 1,
-        });
-
-        // Plain non-push turn on project-1 refreshes project-1 detail/activity/listStats, skipping both PR lists.
-        yield* PubSub.publish(signals, { revision: 1, scope: { projectId: p1 }, reason: "turn" });
-        yield* waitUntil(
-          () =>
-            counts.detail1 === 2 &&
-            counts.detail2 === 2 &&
-            counts.activity1 === 2 &&
-            counts.listStats === 2,
-        );
-        yield* Effect.yieldNow;
-        expect(counts).toEqual({
-          detail1: 2,
-          detail2: 2,
-          activity1: 2,
-          listP1: 1,
-          listP2: 1,
-          listStats: 2,
-        });
-
-        // Pushed turn on project-2 refreshes only project-2's list.
-        yield* PubSub.publish(signals, {
-          revision: 2,
-          scope: { projectId: p2 },
-          reason: "turn-pushed",
-        });
-        yield* waitUntil(() => counts.listP2 === 2);
-        yield* Effect.yieldNow;
-        expect(counts).toEqual({
-          detail1: 2,
-          detail2: 2,
-          activity1: 2,
-          listP1: 1,
-          listP2: 2,
-          listStats: 2,
-        });
-
-        // Single-PR mutation refreshes PR #1's detail, activity, stats, and project-1's list, not PR #2 or project-2.
-        yield* PubSub.publish(signals, {
-          revision: 3,
-          scope: { projectId: p1, reference: ref1 },
-          reason: "mutation",
-        });
-        yield* waitUntil(
-          () =>
-            counts.detail1 === 3 &&
-            counts.activity1 === 3 &&
-            counts.listP1 === 2 &&
-            counts.listStats === 3,
-        );
-        yield* Effect.yieldNow;
-        expect(counts).toEqual({
-          detail1: 3,
-          detail2: 2,
-          activity1: 3,
-          listP1: 2,
-          listP2: 2,
-          listStats: 3,
-        });
-
-        // Legacy bare number revision refreshes every mounted PR query.
-        yield* PubSub.publish(signals, 4);
-        yield* waitUntil(
-          () =>
-            counts.detail1 === 4 &&
-            counts.detail2 === 3 &&
-            counts.activity1 === 4 &&
-            counts.listP1 === 3 &&
-            counts.listP2 === 3 &&
-            counts.listStats === 4,
-        );
-        expect(counts).toEqual({
-          detail1: 4,
-          detail2: 3,
-          activity1: 4,
-          listP1: 3,
-          listP2: 3,
-          listStats: 4,
-        });
-      }),
-    ),
 );

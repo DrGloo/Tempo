@@ -1,6 +1,6 @@
 import type { IssueDetail, IssueEvent } from "@drgloo/contracts";
 import { mFallback, msg } from "gt-i18n";
-import type { MessageResolver } from "./errors/translatable.ts";
+import type { MFunctionType } from "gt-i18n/types";
 
 /** "completed" → "Completed"; a reason the tracker spells with a dash reads as words. */
 function issueCloseReasonLabel(reason: string): string {
@@ -8,10 +8,7 @@ function issueCloseReasonLabel(reason: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-export function issueEventSentence(
-  event: IssueEvent,
-  resolve: MessageResolver = mFallback,
-): string {
+export function issueEventSentence(event: IssueEvent, resolve: MFunctionType = mFallback): string {
   switch (event.kind) {
     case "closed":
       return event.detail
@@ -61,7 +58,7 @@ export function issueEventSentence(
 export function issueWriteAccess(
   detail: IssueDetail,
   canWrite: boolean,
-  resolve: MessageResolver = mFallback,
+  resolve: MFunctionType = mFallback,
 ) {
   const blocked = !canWrite
     ? resolve(msg("Writing to this tracker needs the source-control write scope."))

@@ -1,6 +1,6 @@
 import { thrownErrorMessage } from "@drgloo/client-runtime/errors";
 import { useComposerMenuState } from "../chat/useComposerMenuState";
-import { m as resolveMessage, useMessages } from "../../i18n/messages";
+import { m as resolveMessage } from "../../i18n/messages";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { AuthOrchestrationOperateScope } from "@drgloo/contracts";
 import { useEnvironmentsWithScope } from "../../state/session";
@@ -17,16 +17,18 @@ import {
 import { Navigate, useLocation, useNavigate } from "@tanstack/react-router";
 import { InfoIcon, Trash2Icon } from "lucide-react";
 import { lazy, Suspense, useRef, useState, type ReactNode } from "react";
-import { T, useGT } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 
-import { useComposerDraftStore } from "../../composerDraftStore";
+import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
 import { releaseProjectDraftUploads } from "../../lib/composerDraftUploads";
 import { persistClientSettingsUpdate, useClientSettings } from "../../hooks/useSettings";
 import { readLocalApi } from "../../localApi";
-import { derivePhysicalProjectKey } from "@drgloo/client-runtime/state/project-grouping";
+import {
+  derivePhysicalProjectKey,
+  SCRATCH_PROJECT_TITLE,
+} from "@drgloo/client-runtime/state/project-grouping";
 import {
   PROJECT_GROUPING_MODE_LABELS,
-  resolveScratchSettingsScopeSearch,
   withProjectGroupingOverride,
   type SidebarProjectGroupMember,
   type SidebarProjectSnapshot,
@@ -42,7 +44,6 @@ import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
 import { stackedThreadToast, toastManager } from "../ui/toast";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import {
   SettingResetButton,
   SettingsPageContainer,
@@ -61,12 +62,13 @@ import {
   defaultProjectIcon,
   hasDefaultProjectIcon,
   projectGroupTitleNeedsUpdate,
-  SCRATCH_PROJECT_TITLE,
   scopeProjectSettingsGroup,
 } from "./ProjectSettingsPanel.logic";
 import { useSettingsProjectGroups } from "./useSettingsProjectGroups";
 import { readUnloadedThreadCount } from "../../state/olderSettledShelf";
 import { settingsScopeEnvironmentLabels } from "./settingsScopeAxis";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { TooltipPath } from "../ui/tooltip";
 
 const ProjectIconPickerDialog = lazy(() =>
   import("./ProjectIconPickerDialog").then((module) => ({
@@ -121,16 +123,17 @@ function CheckoutGroupingSelect({ member }: { member: SidebarProjectGroupMember 
     >
       <SelectTrigger
         size="sm"
-        aria-label={gt("Grouping rule for {path} on {environment}", {
-          path: member.workspaceRoot,
-          environment: member.environmentLabel
-            ? `${member.environmentLabel} (${member.environmentId})`
-            : member.environmentId,
-        })}
+        aria-label={gt(
+          `Grouping rule for ${{ path: member.workspaceRoot }} on ${{
+            environment: member.environmentLabel
+              ? `${member.environmentLabel} (${member.environmentId})`
+              : member.environmentId,
+          }}`,
+        )}
       >
         <SelectValue>
           {selection === "inherit"
-            ? gt("Default ({mode})", { mode: m(PROJECT_GROUPING_MODE_LABELS[globalMode]) })
+            ? gt(`Default (${{ mode: m(PROJECT_GROUPING_MODE_LABELS[globalMode]) }})`)
             : m(PROJECT_GROUPING_MODE_LABELS[selection])}
         </SelectValue>
       </SelectTrigger>
@@ -173,8 +176,8 @@ function sameProjectSelection(a: ProjectSelection | null, b: ProjectSelection): 
 }
 
 export function ProjectSettingsPanel({
-  projectKey: requestedProjectKey,
-  environmentId: requestedEnvironmentId = null,
+  projectKey,
+  environmentId = null,
   checkoutKey = null,
   unavailable,
 }: {
@@ -184,16 +187,8 @@ export function ProjectSettingsPanel({
   unavailable?: ReactNode;
 }) {
   const gt = useGT();
-  const { groups, groupingSettings } = useSettingsProjectGroups();
+  const { groups } = useSettingsProjectGroups();
   const pathname = useLocation({ select: (location) => location.pathname });
-  // A caller may still pass one machine's own key for its scratch project.
-  const scope = resolveScratchSettingsScopeSearch(
-    { project: requestedProjectKey, machine: requestedEnvironmentId ?? undefined },
-    groups,
-    groupingSettings,
-  );
-  const projectKey = scope.project;
-  const environmentId = scope.machine ?? null;
 
   const selected = groups.find((group) => group.projectKey === projectKey) ?? null;
   const members =
@@ -411,7 +406,7 @@ function ProjectDetail({
         () => undefined,
       );
       if (result._tag === "Failure") {
-        reportProjectFailure(gt('Failed to remove "{title}"', { title: member.title }), result);
+        reportProjectFailure(gt(`Failed to remove "${{ title: member.title }}"`), result);
         return;
       }
       const projectRef = scopeProjectRef(member.environmentId, member.id);
@@ -420,15 +415,20 @@ function ProjectDetail({
         projectRef,
         memberThreads.map((thread) => scopeThreadRef(thread.environmentId, thread.id)),
       );
-      const projectDraftThread = draftStore.getDraftThreadByProjectRef(projectRef);
-      if (projectDraftThread && remainingMember) {
-        draftStore.setDraftThreadContext(projectDraftThread.draftId, {
-          projectRef: scopeProjectRef(remainingMember.environmentId, remainingMember.id),
-          environmentSelection: "manual",
-          loadBalancedEnvironmentId: null,
-        });
-      } else if (projectDraftThread) {
-        draftStore.clearDraftThread(projectDraftThread.draftId);
+      // A checkout holds its ordinary draft plus one draft per thread group; move them all.
+      if (remainingMember) {
+        const drafts = Object.entries(useComposerDraftStore.getState().draftThreadsByThreadKey);
+        for (const [draftId, draft] of drafts) {
+          if (draft.environmentId !== member.environmentId || draft.projectId !== member.id) {
+            continue;
+          }
+          if (draft.promotedTo) continue;
+          draftStore.setDraftThreadContext(DraftId.make(draftId), {
+            projectRef: scopeProjectRef(remainingMember.environmentId, remainingMember.id),
+            environmentSelection: "manual",
+            loadBalancedEnvironmentId: null,
+          });
+        }
       }
       draftStore.clearProjectDraftThreadId(projectRef);
     }
@@ -461,7 +461,7 @@ function ProjectDetail({
           variant="outline"
           disabled={!editableIds.has(member.environmentId)}
           onClick={() => void removeMembers([member])}
-          aria-label={gt("Remove checkout {path}", { path: member.workspaceRoot })}
+          aria-label={gt(`Remove checkout ${{ path: member.workspaceRoot }}`)}
         >
           {gt("Remove", { $context: "verb, removes a checkout" })}
         </Button>
@@ -506,12 +506,12 @@ function ProjectDetail({
                   <span className="block truncate">{labels.secondary}</span>
                 ) : null}
                 {!hasMultiple ? (
-                  <Tooltip>
-                    <TooltipTrigger render={<span className="block truncate" />}>
-                      {firstMember.workspaceRoot}
-                    </TooltipTrigger>
-                    <TooltipPopup>{firstMember.workspaceRoot}</TooltipPopup>
-                  </Tooltip>
+                  <SharedTooltipTrigger
+                    render={<span className="block truncate" />}
+                    label={<TooltipPath>{firstMember.workspaceRoot}</TooltipPath>}
+                  >
+                    {firstMember.workspaceRoot}
+                  </SharedTooltipTrigger>
                 ) : null}
               </>
             }
@@ -524,16 +524,14 @@ function ProjectDetail({
                     key={member.physicalProjectKey}
                     className="flex min-w-0 flex-col gap-1.5 @min-[36rem]/settings-row:flex-row @min-[36rem]/settings-row:items-center @min-[36rem]/settings-row:justify-between @min-[36rem]/settings-row:gap-3"
                   >
-                    <Tooltip>
-                      <TooltipTrigger
-                        render={
-                          <span className="min-w-0 max-w-full truncate text-xs text-muted-foreground/80" />
-                        }
-                      >
-                        {member.workspaceRoot}
-                      </TooltipTrigger>
-                      <TooltipPopup>{member.workspaceRoot}</TooltipPopup>
-                    </Tooltip>
+                    <SharedTooltipTrigger
+                      render={
+                        <span className="min-w-0 max-w-full truncate text-xs text-muted-foreground/80" />
+                      }
+                      label={<TooltipPath>{member.workspaceRoot}</TooltipPath>}
+                    >
+                      {member.workspaceRoot}
+                    </SharedTooltipTrigger>
                     <div className="shrink-0">{checkoutControls(member)}</div>
                   </div>
                 ))}
@@ -723,7 +721,7 @@ function ProjectDetail({
                   )
                 : group.memberProjects.length > 1
                   ? gt(
-                      "{count, plural, other {Deletes all {count} checkout entries and their threads on every machine. Files on disk are not touched.}}",
+                      "{count, plural, other {Deletes all {{count}} checkout entries and their threads on every machine. Files on disk are not touched.}}",
                       { count: group.memberProjects.length },
                     )
                   : gt("Deletes the project entry and its threads. Files on disk are not touched.")

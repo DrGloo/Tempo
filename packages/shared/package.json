@@ -215,6 +215,34 @@
       "types": "./src/orchestrationTiming.ts",
       "import": "./src/orchestrationTiming.ts"
     },
+    "./relayTracing": {
+      "types": "./src/relayTracing.ts",
+      "import": "./src/relayTracing.ts"
+    },
+    "./readAloud": {
+      "types": "./src/readAloud.ts",
+      "import": "./src/readAloud.ts"
+    },
+    "./read-aloud": {
+      "types": "./src/readAloud.ts",
+      "import": "./src/readAloud.ts"
+    },
+    "./reviewCommentFormat": {
+      "types": "./src/reviewCommentFormat.ts",
+      "import": "./src/reviewCommentFormat.ts"
+    },
+    "./hostRequest": {
+      "types": "./src/hostRequest.ts",
+      "import": "./src/hostRequest.ts"
+    },
+    "./messageResolver": {
+      "types": "./src/messageResolver.ts",
+      "import": "./src/messageResolver.ts"
+    },
+    "./routineSpan": {
+      "types": "./src/routineSpan.ts",
+      "import": "./src/routineSpan.ts"
+    },
     "./remote": {
       "types": "./src/remote.ts",
       "import": "./src/remote.ts"
@@ -710,6 +738,10 @@
     "./sensitiveFiles": {
       "types": "./src/sensitiveFiles.ts",
       "import": "./src/sensitiveFiles.ts"
+    },
+    "./vendorCliInstall": {
+      "types": "./src/vendorCliInstall.ts",
+      "default": "./src/vendorCliInstall.ts"
     }
   },
   "scripts": {

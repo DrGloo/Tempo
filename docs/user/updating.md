@@ -31,7 +31,8 @@ In the desktop app, change **Settings → About → Update track** to switch con
 | ----------------------------------- | ----------------------------------------------------------------------------------------------------------- |
 | Background service / desktop server | Click **Update server** in **Settings → Environments** (desktop hosts relaunch automatically).              |
 | Installed `tempo` CLI               | Run `tempo update <version>` on the host (then `tempo service restart` if you declined the restart prompt). |
-| Source build                        | Stop the server, run `git pull`, rebuild, and start it again.                                               |
+| `npx` server                        | Stop the server and relaunch with `npx tempo@<version>` and your usual flags.                               |
+| Package manager (Nix, AUR)          | Update via your package manager.                                                                            |
 
 Each server checks Tempo releases on
 [GitHub Releases](https://github.com/DrGloo/Tempo/releases). If `GH_TOKEN` or

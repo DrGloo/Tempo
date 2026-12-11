@@ -50,7 +50,7 @@ import {
   MenuSubTrigger,
   MenuTrigger,
 } from "../ui/menu";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import {
   pullRequestAuthorChoices,
   selectedPullRequestAuthor,
@@ -243,10 +243,12 @@ function PullRequestFilterRadioGroup<Value extends string>({
         );
         if (!option.unavailable) return item;
         return (
-          <Tooltip key={option.value}>
-            <TooltipTrigger render={item} />
-            <TooltipPopup side="top">{option.unavailable}</TooltipPopup>
-          </Tooltip>
+          <SharedTooltipTrigger
+            key={option.value}
+            render={item}
+            label={option.unavailable}
+            disabled={false}
+          />
         );
       })}
     </MenuRadioGroup>

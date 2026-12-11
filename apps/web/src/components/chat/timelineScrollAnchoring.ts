@@ -91,7 +91,7 @@ export function timelineContentOverflowsViewport(
   return lastBottom > visibleScrollLength;
 }
 
-export function resolveDisclosureRevealScrollDelta({
+function _resolveDisclosureRevealScrollDelta({
   rowTop,
   rowBottom,
   viewportTop,

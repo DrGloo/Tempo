@@ -5,13 +5,9 @@ import type {
 } from "@drgloo/contracts";
 import { boundedSnapshotProjection } from "@drgloo/shared/orchestrationV2BoundedSnapshot";
 
-import {
-  applyOrchestrationV2ProjectionEvent,
-  applyOrchestrationV2ThreadTextDelta,
-} from "./orchestrationV2Projection.ts";
+import { applyOrchestrationV2ProjectionEvent } from "./orchestrationV2Projection.ts";
 import {
   mergeOlderHistoryIntoProjection,
-  mergeOlderMessagesIntoProjection,
   mergeOlderSubagentsIntoProjection,
 } from "./threadHistoryMerge.ts";
 
@@ -58,19 +54,7 @@ export function applyThreadStreamItem(
   }
   if (item.kind === "synchronized" || item.sequence <= state.sequence) return state;
   if (item.kind === "unknown-event") return { ...state, sequence: item.sequence };
-  if (item.kind === "text-delta") {
-    const projection = applyOrchestrationV2ThreadTextDelta(
-      state.projection,
-      item,
-      state.partial === null ? undefined : { partialTimeline: true, ...state.partial },
-    );
-    if (projection === null) return state;
-    return {
-      ...state,
-      projection,
-      sequence: item.sequence,
-    };
-  }
+  if (item.kind !== "event") return state;
   const projection =
     applyOrchestrationV2ProjectionEvent(
       state.projection,
@@ -103,21 +87,18 @@ export function applyThreadHistoryPage(
   return prependThreadHistory(state, page, page.hasMoreHistory ? page.nextCursor : null);
 }
 
-/** Adds older timeline rows, subagents, and messages, with the cursor that follows them. */
+/** Adds older timeline rows and their subagent records, with the cursor that follows them. */
 export function prependThreadHistory(
   state: ThreadStreamState,
-  history: Pick<OrchestrationV2ThreadHistoryPage, "items" | "subagents" | "messages">,
+  history: Pick<OrchestrationV2ThreadHistoryPage, "items" | "subagents">,
   nextCursor: string | null,
 ): ThreadStreamState {
   if (state.projection === null) return state;
   return {
     ...state,
-    projection: mergeOlderMessagesIntoProjection(
-      mergeOlderSubagentsIntoProjection(
-        mergeOlderHistoryIntoProjection(state.projection, history.items),
-        history.subagents,
-      ),
-      history.messages,
+    projection: mergeOlderSubagentsIntoProjection(
+      mergeOlderHistoryIntoProjection(state.projection, history.items),
+      history.subagents,
     ),
     historyCursor: nextCursor,
   };

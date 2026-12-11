@@ -1,11 +1,13 @@
 import { describe, expect, it } from "@effect/vitest";
 
 import {
+  issueAssigneeSearchView,
   issueAssigneesAfterPicks,
   issueLabelsAfterPicks,
   issuePicksAfterFailedWrite,
   issuePicksFor,
   issueWriteAfterPicks,
+  matchingIssueLabels,
   noIssuePicks,
   type IssuePicks,
 } from "./issueSelection.ts";
@@ -27,11 +29,11 @@ describe("issue picker picks", () => {
   });
 
   it("keeps assignees by login and adds new ones by the tracker's id", () => {
-    const detail = { assignees: [person("Alex", "u1"), person("sam", "u2")] };
+    const detail = { assignees: [person("Julius", "u1"), person("theo", "u2")] };
     let draft = emptySelection<ReturnType<typeof person>>();
-    draft = toggleSelection(draft, "u1", person("alex", "u1"), true);
+    draft = toggleSelection(draft, "u1", person("julius", "u1"), true);
     draft = toggleSelection(draft, "u3", person("mark", "u3"), false);
-    expect(issueAssigneesAfterPicks(detail, draft)).toEqual(["sam", "u3"]);
+    expect(issueAssigneesAfterPicks(detail, draft)).toEqual(["theo", "u3"]);
   });
 
   it("builds a second write on the first while the detail has not caught up", () => {
@@ -91,5 +93,29 @@ describe("issue picker picks", () => {
 
     const rewritten = { ...later, written: ["bug", "docs", "ui"] };
     expect(issuePicksAfterFailedWrite(rewritten, sent)).toBe(rewritten);
+  });
+
+  it("finds loaded assignees by names typed without their accents", () => {
+    const view = issueAssigneeSearchView({
+      loaded: [{ ...person("jmo", "u1"), name: "José Müller" }, person("theo", "u2")],
+      searchable: false,
+      query: "jose mul",
+      debouncedQuery: "jose mul",
+      search: { data: null, isPending: false, error: null },
+    });
+    expect(view.candidates.map((candidate) => candidate.id)).toEqual(["u1"]);
+  });
+
+  it("finds labels by names and descriptions typed without their accents", () => {
+    const labels = [
+      label("Priorité"),
+      { ...label("ux"), description: "Expérience utilisateur" },
+      label("bug"),
+    ];
+    const names = (query: string) => matchingIssueLabels(labels, query).map((entry) => entry.name);
+    expect(names("priorite")).toEqual(["Priorité"]);
+    expect(names("experience")).toEqual(["ux"]);
+    expect(names("ux exp")).toEqual(["ux"]);
+    expect(names("  ")).toEqual(["Priorité", "ux", "bug"]);
   });
 });

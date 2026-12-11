@@ -12,6 +12,7 @@ import {
   type ChatAttachment,
   MessageId,
   type ModelRouting,
+  type ThreadToolOverrides,
   type ModelSelection,
   type NodeId,
   type OrchestrationV2Command,
@@ -27,8 +28,8 @@ import {
   type RunId,
   type RuntimeMode,
   type RuntimeRequestId,
+  type ThreadGroup,
   type ThreadId,
-  type ThreadToolOverrides,
   type ThreadEnvMode,
   type UploadChatAttachment,
   type GuestMessageId,
@@ -36,8 +37,8 @@ import {
 import { derivePendingBackgroundWork } from "@drgloo/shared/orchestrationV2PendingBackgroundWork";
 import { visibleThreadPullRequests } from "@drgloo/shared/threadPullRequests";
 import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
-import * as Context from "effect/Context";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
@@ -45,14 +46,11 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import {
-  currentSession,
   EnvironmentRpcUnavailableError,
   getInitialServerConfig,
-  isLostTransportCause,
+  isRpcClientError,
   request,
-  requestInSession,
 } from "../rpc/client.ts";
-import type { RpcSession } from "../rpc/session.ts";
 import { repositoryCheckpointScopeIds } from "../state/threadRepositories.ts";
 
 interface CommandMetadata {
@@ -100,7 +98,6 @@ export interface CreateThreadInput extends CommandMetadata {
   readonly projectId: ProjectId;
   readonly title: string;
   readonly modelSelection: ModelSelection;
-  readonly modelRouting?: ModelRouting;
   readonly runtimeMode: RuntimeMode;
   readonly interactionMode: ProviderInteractionMode;
   readonly branch: string | null;
@@ -173,13 +170,19 @@ export interface SetThreadInteractionModeInput extends ThreadCommandInput {
   readonly interactionMode: ProviderInteractionMode;
 }
 
+export interface SetThreadToolOverridesInput extends ThreadCommandInput {
+  readonly toolOverrides: ThreadToolOverrides;
+}
+
 export interface SetThreadModelRoutingInput extends ThreadCommandInput {
   /** Null leaves Auto; the thread keeps the model it was last resolved to. */
   readonly modelRouting: ModelRouting | null;
 }
 
-export interface SetThreadToolOverridesInput extends ThreadCommandInput {
-  readonly toolOverrides: ThreadToolOverrides;
+export interface SetThreadGroupInput extends ThreadCommandInput {
+  readonly group: ThreadGroup | null;
+  /** The group the caller saw. A thread that changed group since then rejects the edit. */
+  readonly expectedGroup?: ThreadGroup | null;
 }
 
 interface StartThreadBootstrap {
@@ -187,12 +190,13 @@ interface StartThreadBootstrap {
     readonly projectId: ProjectId;
     readonly title: string;
     readonly modelSelection: ModelSelection;
-    readonly modelRouting?: ModelRouting;
     readonly runtimeMode: RuntimeMode;
     readonly interactionMode: ProviderInteractionMode;
     readonly branch: string | null;
     readonly worktreePath: string | null;
     readonly createdAt: string;
+    /** The group the new thread starts in. */
+    readonly group?: ThreadGroup;
   };
   readonly prepareWorktree?: {
     readonly requireWorktree?: boolean;
@@ -319,34 +323,8 @@ const allocateCommandId = Effect.fn("EnvironmentCommands.allocateCommandId")(fun
   return CommandId.make(yield* random.uuidV4());
 });
 
-const CommandDispatchObserver = Context.Reference<((session: RpcSession) => void) | undefined>(
-  "EnvironmentCommands/DispatchObserver",
-  { defaultValue: () => undefined },
-);
-
-export function withCommandDispatch<A, E, R, D>(
-  effect: Effect.Effect<A, E, R>,
-  onDispatch: (session: RpcSession) => D,
-) {
-  return Effect.suspend(() => {
-    let dispatched: D | undefined;
-    return effect.pipe(
-      Effect.provideService(CommandDispatchObserver, (session) => {
-        dispatched = onDispatch(session);
-      }),
-      Effect.map((value) => ({ value, dispatched })),
-    );
-  });
-}
-
-const dispatch = Effect.fnUntraced(function* (command: OrchestrationV2Command) {
-  const observe = yield* CommandDispatchObserver;
-  if (observe === undefined)
-    return yield* request(ORCHESTRATION_V2_WS_METHODS.dispatchCommand, command);
-  const session = yield* currentSession();
-  observe(session);
-  return yield* requestInSession(session, ORCHESTRATION_V2_WS_METHODS.dispatchCommand, command);
-});
+const dispatch = (command: OrchestrationV2Command) =>
+  request(ORCHESTRATION_V2_WS_METHODS.dispatchCommand, command);
 
 // The socket can close after the server accepted the frame but before it answered.
 // The server replays an accepted commandId from its receipt, so the same command
@@ -368,8 +346,11 @@ const resendAfterSocketLoss = Effect.fn("EnvironmentCommands.resendAfterSocketLo
     const attemptSession = yield* SubscriptionRef.get(supervisor.session);
     const exit = yield* Effect.exit(attempt);
     if (Exit.isSuccess(exit)) return exit.value;
-    if (!isLostTransportCause(exit.cause) || resends >= MAX_LOST_TRANSPORT_RESENDS)
-      return yield* exit;
+    // Closing the session interrupts the request, which can beat the protocol error.
+    const lostTransport =
+      Cause.hasInterruptsOnly(exit.cause) ||
+      exit.cause.reasons.some((reason) => reason._tag === "Fail" && isRpcClientError(reason.error));
+    if (!lostTransport || resends >= MAX_LOST_TRANSPORT_RESENDS) return yield* exit;
     const replacement = yield* Effect.raceFirst(
       SubscriptionRef.changes(supervisor.session).pipe(
         Stream.filter(
@@ -388,7 +369,6 @@ const resendAfterSocketLoss = Effect.fn("EnvironmentCommands.resendAfterSocketLo
     if (Option.isNone(replacement)) return yield* exit;
   }
 });
-export { resendAfterSocketLoss };
 
 const dispatchMessage = Effect.fn("EnvironmentCommands.dispatchMessage")(function* (
   command: Extract<OrchestrationV2Command, { type: "message.dispatch" }>,
@@ -550,7 +530,6 @@ export const createThread = Effect.fn("EnvironmentCommands.createThread")(functi
     projectId: input.projectId,
     title: input.title,
     modelSelection: input.modelSelection,
-    ...(input.modelRouting === undefined ? {} : { modelRouting: input.modelRouting }),
     runtimeMode: input.runtimeMode,
     interactionMode: input.interactionMode,
     branch: input.branch,
@@ -837,13 +816,22 @@ export const setThreadToolOverrides = Effect.fn("EnvironmentCommands.setThreadTo
     });
   },
 );
+
+export const setThreadGroup = Effect.fn("EnvironmentCommands.setThreadGroup")(function* (
+  input: SetThreadGroupInput,
+) {
+  return yield* dispatch({
+    type: "thread.group.set",
+    commandId: yield* allocateCommandId(input),
+    threadId: input.threadId,
+    group: input.group,
+    ...(input.expectedGroup === undefined ? {} : { expectedGroup: input.expectedGroup }),
+  });
+});
+
 // Servers without native resume dispatch command.text verbatim; newer ones clear
 // it when manualContinuationOfRunId is set.
 const MANUAL_CONTINUATION_FALLBACK_TEXT = "Continue where you left off.";
-
-// Recorded even when empty: clients read a message without context as one sent before
-// context records existed, whose text may end in send-time context blocks.
-const NO_MESSAGE_CONTEXT = { version: 1, records: [] } as const;
 
 export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(function* (
   input: StartThreadTurnInput,
@@ -854,12 +842,11 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
     input.message.messageId,
     input.message.attachments,
   );
-  const context =
-    remapComposerContextAttachments(
-      input.message.context,
-      input.message.attachments,
-      attachments,
-    ) ?? NO_MESSAGE_CONTEXT;
+  const context = remapComposerContextAttachments(
+    input.message.context,
+    input.message.attachments,
+    attachments,
+  );
   const resend = input.resendAfterSocketLoss ?? true;
   const bootstrap = input.bootstrap?.createThread;
   const prepareWorktree = input.bootstrap?.prepareWorktree;
@@ -901,14 +888,14 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
       title: input.titleSeed ?? thread.title,
       generateTitle: input.titleSeed !== undefined,
       modelSelection: input.modelSelection ?? thread.modelSelection,
-      ...(thread.modelRouting ? { modelRouting: thread.modelRouting } : {}),
       runtimeMode: input.runtimeMode,
       interactionMode: input.interactionMode,
       workspaceStrategy,
+      ...(bootstrap?.group === undefined ? {} : { group: bootstrap.group }),
       initialMessage: {
         messageId: input.message.messageId,
         text: input.message.text,
-        context,
+        ...(context ? { context } : {}),
         attachments,
       },
     });
@@ -934,12 +921,11 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
           attachments.length === 0
             ? MANUAL_CONTINUATION_FALLBACK_TEXT
             : input.message.text,
-        context,
+        ...(context ? { context } : {}),
         ...(input.message.idleCompaction === undefined
           ? {}
           : { idleCompaction: input.message.idleCompaction }),
         attachments,
-        ...(input.titleSeed === undefined ? {} : { titleSeed: input.titleSeed }),
         ...(input.modelSelection === undefined ? {} : { modelSelection: input.modelSelection }),
         ...(input.sourceProposedPlan === undefined
           ? {}
@@ -964,7 +950,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
       threadId: input.threadId,
       messageId: input.message.messageId,
       text: input.message.text,
-      context,
+      ...(context ? { context } : {}),
       ...(input.message.idleCompaction === undefined
         ? {}
         : { idleCompaction: input.message.idleCompaction }),
@@ -1201,26 +1187,21 @@ export const forkThreadFromRun = Effect.fn("EnvironmentCommands.forkThreadFromRu
   });
 });
 
-/**
- * Forks the thread's latest stable point into a hidden side chat; works while it runs. A fork
- * lost to the socket is resent, so a retry cannot leave the first, empty side chat behind.
- */
+/** Forks the thread's latest stable point into a hidden side chat; works while it runs. */
 export const forkSideChat = Effect.fn("EnvironmentCommands.forkSideChat")(function* (
   input: ForkSideChatInput,
 ) {
-  return yield* resendAfterSocketLoss(
-    dispatch({
-      type: "thread.fork",
-      commandId: yield* allocateCommandId(input),
-      createdBy: "user",
-      creationSource: input.creationSource ?? "web",
-      sourceThreadId: input.sourceThreadId,
-      targetThreadId: input.targetThreadId,
-      sourcePoint: { type: "latest_stable" },
-      sideChat: true,
-      ...(input.title === undefined ? {} : { title: input.title }),
-    }),
-  );
+  return yield* dispatch({
+    type: "thread.fork",
+    commandId: yield* allocateCommandId(input),
+    createdBy: "user",
+    creationSource: input.creationSource ?? "web",
+    sourceThreadId: input.sourceThreadId,
+    targetThreadId: input.targetThreadId,
+    sourcePoint: { type: "latest_stable" },
+    sideChat: true,
+    ...(input.title === undefined ? {} : { title: input.title }),
+  });
 });
 
 export const mergeThreadBack = Effect.fn("EnvironmentCommands.mergeThreadBack")(function* (

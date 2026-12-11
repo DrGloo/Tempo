@@ -2,9 +2,8 @@ import {
   CheckpointId,
   CheckpointScopeId,
   type CommandId,
+  isIntermediateCheckpointBaseline,
   latestProviderTurnForAttempt,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2CheckpointScope,
   type OrchestrationV2DomainEvent,
   ProviderThreadId,
   repositoryRewindCheckpoint,
@@ -148,19 +147,6 @@ export const layer: Layer.Layer<
     const threadCommands = yield* ThreadCommandExecutor.ThreadCommandExecutor;
     const isManagedWorktreePath = yield* makeIsManagedWorktreePath;
 
-    // Where the thread works now: its worktree, else the project checkout.
-    const threadWorkspace = Effect.fnUntraced(function* (
-      thread: Pick<OrchestrationV2AppThread, "projectId" | "worktreePath">,
-      targetScope: Pick<OrchestrationV2CheckpointScope, "cwd">,
-    ) {
-      if (thread.worktreePath !== null) return thread.worktreePath;
-      const project = yield* projects.get(thread.projectId);
-      return Option.match(project, {
-        onNone: () => targetScope.cwd,
-        onSome: (found) => found.workspaceRoot,
-      });
-    });
-
     const execute = Effect.fn("orchestrationV2.checkpointRollback.execute")(function* (input: {
       readonly threadId: ThreadId;
       readonly providerThreadId: ProviderThreadId;
@@ -189,6 +175,14 @@ export const layer: Layer.Layer<
       });
       const context = yield* projections.getCheckpointRollbackContext(input.threadId, input);
       if (context.thread.deletedAt !== null) return;
+      if (context.hasActiveRun === true) {
+        return yield* new CheckpointRollbackExecutionError({
+          reason: "rollback-target-invalid",
+          threadId: input.threadId,
+          providerThreadId: input.providerThreadId,
+          checkpointId: input.checkpointId,
+        });
+      }
       const { providerThread, checkpoint, scope, targetAttempt, runsToRollback, staleCheckpoints } =
         context;
       const restoreFiles = input.restoreFiles !== false;
@@ -231,9 +225,14 @@ export const layer: Layer.Layer<
         });
       }
 
-      const targetOrdinal = checkpoint.appRunOrdinal ?? 0;
+      const intermediateBaseline = isIntermediateCheckpointBaseline(checkpoint);
+      const rewindHandoff = context.rewindHandoff;
+      if (intermediateBaseline && (restoreFiles || rewindHandoff?.delivery?.status !== "inline")) {
+        return yield* invalidTarget();
+      }
+      const targetOrdinal = checkpoint.appRunOrdinal ?? checkpoint.ordinalWithinScope;
       const rollbackTarget: ProviderAdapter.ProviderAdapterV2RollbackTarget =
-        targetOrdinal === 0
+        targetOrdinal === 0 || intermediateBaseline
           ? {
               type: "thread_start",
               checkpointId: checkpoint.id,
@@ -458,25 +457,20 @@ export const layer: Layer.Layer<
           (turn.runAttemptId === null || !rolledBackAttemptIds.has(turn.runAttemptId)),
       );
 
-      const rollbackProvider =
-        runsToRollback.length === 0
-          ? Effect.succeed({ providerThread })
-          : session.rollbackThread({
+      // A first prompt stopped before the provider started left no native conversation to rewind.
+      const providerNeverStarted =
+        providerThread.nativeThreadRef?.nativeId == null && providerThreadTurns.length === 0;
+      const snapshot =
+        runsToRollback.length === 0 || providerNeverStarted
+          ? { providerThread }
+          : yield* session.rollbackThread({
               providerThread,
               target: rollbackTarget,
               providerThreadTurns,
             });
-      // Inside the restore, so a restore that fails leaves the conversation as it was and a
-      // provider that fails puts the files back.
-      const snapshot = restoreFiles
-        ? yield* checkpoints.restore({
-            targets: restoreTargets,
-            scopes: [scope, ...repositories],
-            whileRestored: rollbackProvider,
-          })
-        : yield* rollbackProvider;
       // Lock against full-row thread writes that could restore the old native session after rollback.
-      yield* threadCommands.withLock(
+      // File restores run this while the folders are restored, so a failed commit puts them back.
+      const commitRollback = threadCommands.withLock(
         input.threadId,
         Effect.gen(function* () {
           const now = yield* DateTime.now;
@@ -521,11 +515,39 @@ export const layer: Layer.Layer<
               occurredAt: now,
               payload: {
                 ...snapshot.providerThread,
+                // Usage measured before the rewind counts discarded turns; the kept turns' reports remain.
+                contextUsage: null,
+                ...(intermediateBaseline
+                  ? { firstRunOrdinal: providerThread.firstRunOrdinal }
+                  : {}),
                 lastRunOrdinal: targetOrdinal === 0 ? null : targetOrdinal,
                 updatedAt: now,
               },
             }),
           );
+          const handoffsToClear = [
+            ...(rewindHandoff === undefined ? [] : [rewindHandoff]),
+            ...(context.discardedInlineHandoffs ?? []).filter(
+              (candidate) => candidate.id !== rewindHandoff?.id,
+            ),
+          ];
+          for (const discarded of handoffsToClear) {
+            // Inline history was part of the discarded prompt, even if the native session kept its id.
+            const { delivery: _discarded, ...handoff } = discarded;
+            events.push(
+              yield* makeEvent({
+                type: "context-handoff.updated",
+                threadId: input.threadId,
+                providerInstanceId: providerThread.providerInstanceId,
+                occurredAt: now,
+                payload: {
+                  ...handoff,
+                  toProviderThreadId: snapshot.providerThread.id,
+                  updatedAt: now,
+                },
+              }),
+            );
+          }
           for (const staleCheckpoint of staleCheckpoints) {
             events.push(
               yield* makeEvent({
@@ -536,6 +558,20 @@ export const layer: Layer.Layer<
                 providerInstanceId: providerThread.providerInstanceId,
                 occurredAt: now,
                 payload: { ...staleCheckpoint, status: "stale" },
+              }),
+            );
+          }
+          // Every reader skips superseded plans, so the discarded turn's tasks and plan stop showing.
+          for (const plan of context.discardedPlans ?? []) {
+            events.push(
+              yield* makeEvent({
+                type: "plan.updated",
+                threadId: input.threadId,
+                ...(plan.runId === null ? {} : { runId: plan.runId }),
+                nodeId: plan.nodeId,
+                providerInstanceId: providerThread.providerInstanceId,
+                occurredAt: now,
+                payload: { ...plan, status: "superseded" },
               }),
             );
           }
@@ -569,18 +605,26 @@ export const layer: Layer.Layer<
           yield* eventSink.write({ events });
         }),
       );
+      if (restoreFiles) {
+        yield* checkpoints.restore({
+          targets: restoreTargets,
+          scopes: [scope, ...repositories],
+          whileRestored: commitRollback,
+        });
+      } else {
+        yield* commitRollback;
+      }
 
       // After the rewind commits: these wait on the folder's lock, which a turn-end capture can
       // hold until its Git timeout. Still before this effect ends, so the next turn's baseline
       // is taken after them.
-      // Later turns may have run in another workspace the thread used, each in its own root scope.
-      const currentWorkspace = yield* threadWorkspace(context.thread, scope);
-      for (const staleRootScope of context.staleRootScopes) {
+      const staleScopeCheckpoints = staleCheckpoints.filter((stale) => stale.scopeId === scope.id);
+      if (staleScopeCheckpoints.length > 0) {
         yield* checkpoints
           .deleteStaleRefs({
-            scope: staleRootScope,
-            checkpoints: staleCheckpoints.filter((stale) => stale.scopeId === staleRootScope.id),
-            fallbackCwd: currentWorkspace,
+            scope,
+            checkpoints: staleScopeCheckpoints,
+            fallbackCwd: worktreePath ?? scope.cwd,
           })
           .pipe(
             Effect.catch((cause) =>

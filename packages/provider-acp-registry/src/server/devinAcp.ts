@@ -3,6 +3,7 @@ import type * as AcpSchema from "effect-acp/compat";
 import * as AcpErrors from "effect-acp/errors";
 import type { AcpToolCallState } from "@drgloo/provider-acp/server/runtimeModel";
 import type { AcpAdapterV2SubagentUpdate } from "@drgloo/provider-acp/server/adapter";
+import { SKILL_MENTION_PATTERN } from "@drgloo/shared/composerInlineTokens";
 
 function record(value: unknown): Record<string, unknown> | undefined {
   return typeof value === "object" && value !== null && !Array.isArray(value)
@@ -61,6 +62,13 @@ export function extractDevinSubagentUpdate(
 // Tempo answers "this session" only with the option Devin scopes to the session.
 function isDevinSessionScopedOrSingleUse(option: AcpSchema.PermissionOption): boolean {
   return option.kind !== "allow_always" || option.optionId.trim() === "allow_session";
+}
+
+// Devin invokes skills as `/name`; Tempo composers insert `$name`.
+export function rewriteDevinSkillMentions(text: string, skillNames: ReadonlySet<string>): string {
+  return text.replace(SKILL_MENTION_PATTERN, (match, prefix: string, name: string) =>
+    skillNames.has(name) ? `${prefix}/${name}` : match,
+  );
 }
 
 // Devin's plan exit offers several allow_once options in no promised order; Tempo never answers with bypass.

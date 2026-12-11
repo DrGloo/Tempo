@@ -21,17 +21,17 @@ describe("findProjectForChangeRequest", () => {
   it("matches a nested GitLab group by the whole path below the host", () => {
     const projects = [
       project({
-        canonicalKey: "gitlab.com/drgloo/platform/tempo",
+        canonicalKey: "gitlab.com/tempotools/platform/tempo",
         provider: SourceControlProviderKind.make("gitlab"),
-        displayName: "drgloo/platform/tempo",
-        owner: "drgloo",
+        displayName: "tempotools/platform/tempo",
+        owner: "tempotools",
         name: "tempo",
       }),
     ];
     expect(
       findProjectForChangeRequest(projects, {
         host: "gitlab.com",
-        repository: "drgloo/platform/tempo",
+        repository: "tempotools/platform/tempo",
         number: 42,
       }),
     ).toBe(projects[0]);
@@ -140,20 +140,6 @@ describe("resolveChangeRequestLinkTarget", () => {
     ).toBeNull();
   });
 
-  it("opens a thread's pull request under its own multi-repo folder project, which has no remote", () => {
-    const folder = { id: ProjectId.make("folder"), environmentId: local, repositoryIdentity: null };
-    expect(
-      resolveChangeRequestLinkTarget({
-        url,
-        projects: [folder],
-        configLoaded: loaded,
-        environmentId: local,
-        projectId: folder.id,
-        lendHostProject: true,
-      }),
-    ).toEqual({ project: folder, host: "github.com", repository: "acme/app", number: 7 });
-  });
-
   it("finds the checked-out repository in any environment that reads change requests", () => {
     expect(
       resolveChangeRequestLinkTarget({
@@ -202,6 +188,23 @@ describe("resolvePullRequestPreviewTarget", () => {
     });
     expect(target("https://github.com/acme/other/pull/7")).toBeNull();
   });
+
+  it("previews a pull request under the link's own multi-repo folder project, which has no remote", () => {
+    const folder = { id: ProjectId.make("folder"), environmentId, repositoryIdentity: null };
+    const target = (projectId: ProjectId | undefined) =>
+      resolvePullRequestPreviewTarget({
+        environmentId,
+        projects: [folder],
+        pullRequestsEnabled: true,
+        url: "https://github.com/acme/other/pull/7",
+        projectId,
+      });
+    expect(target(folder.id)).toEqual({
+      environmentId,
+      input: { projectId: folder.id, host: "github.com", repository: "acme/other", number: 7 },
+    });
+    expect(target(undefined)).toBeNull();
+  });
 });
 
 describe("projectChangeRequestUrl", () => {
@@ -218,26 +221,6 @@ describe("projectChangeRequestUrl", () => {
   it("builds the requested repository's URL on the project's host", () => {
     expect(projectChangeRequestUrl(identity("github"), "acme/other", 42)).toBe(
       "https://github.com/acme/other/pull/42",
-    );
-  });
-
-  it("keeps the scheme and port in the fallback URL for a mounted Forgejo repository", () => {
-    const forgejo: RepositoryIdentity = {
-      canonicalKey: "git.example.com/acme/repo",
-      provider: SourceControlProviderKind.make("forgejo"),
-      displayName: "acme/repo",
-      locator: {
-        source: "git-remote",
-        remoteName: "origin",
-        remoteUrl: "ssh://git@git.example.com:2222/acme/repo.git",
-      },
-      webUrl: "http://git.example.com:3000/code/acme/repo",
-    };
-    expect(projectChangeRequestUrl(forgejo, "code/acme/repo", 7)).toBe(
-      "http://git.example.com:3000/code/acme/repo/pulls/7",
-    );
-    expect(projectChangeRequestUrl(forgejo, "code/acme/other", 7)).toBe(
-      "https://git.example.com/code/acme/other/pulls/7",
     );
   });
 

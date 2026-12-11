@@ -1,7 +1,23 @@
-import {
-  managedRuntimeModeDenial,
-  providerRuntimeModeLimitMessage,
-} from "@drgloo/client-runtime/contract-labels";
+import { managedRuntimeModeDenial } from "@drgloo/client-runtime/contract-labels";
+
+function providerRuntimeModeLimitMessage(
+  limits: ReadonlyArray<ProviderRuntimeModeLimit> | undefined,
+  mode: RuntimeMode,
+  resolve: MessageResolver,
+): string | undefined {
+  const limit = limits?.find((candidate) => candidate.mode === mode);
+  if (limit === undefined) return undefined;
+  switch (limit.reason) {
+    case "managed-settings":
+      return resolve(msg("Your organization's Claude settings turn auto mode off."));
+    case "user-settings":
+      return resolve(msg("Your Claude settings turn auto mode off."));
+    case "project-settings":
+      return resolve(msg("This project's Claude settings turn auto mode off."));
+    case "settings":
+      return resolve(msg("Claude's settings turn auto mode off."));
+  }
+}
 import { runningTurnRuntimeMode } from "@drgloo/client-runtime/state/thread-workflows";
 import type {
   ManagedPolicySummary,
@@ -83,6 +99,23 @@ export function withProviderRuntimeModeLimits(
     if (choice.disabledReason !== undefined) return choice;
     const reason = providerRuntimeModeLimitMessage(limits, choice.mode, resolve);
     return reason === undefined ? choice : { ...choice, disabledReason: reason };
+  });
+}
+
+/**
+ * The modes a staged model offers that the applied model also takes. Runtime applies at once, to
+ * the applied model, so a choice made before the pick is cancelled must still suit it.
+ */
+export function runtimeModeChoicesForBoth(
+  staged: ReadonlyArray<RuntimeModeChoice>,
+  applied: ReadonlyArray<RuntimeModeChoice>,
+): ReadonlyArray<RuntimeModeChoice> {
+  return staged.flatMap((choice) => {
+    const appliedChoice = applied.find((entry) => entry.mode === choice.mode);
+    if (!appliedChoice) return [];
+    return choice.disabledReason === undefined && appliedChoice.disabledReason !== undefined
+      ? [{ ...choice, disabledReason: appliedChoice.disabledReason }]
+      : [choice];
   });
 }
 

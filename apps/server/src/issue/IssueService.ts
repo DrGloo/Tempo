@@ -252,11 +252,11 @@ const make = Effect.gen(function* () {
   const invalidateDetail = (project: ProjectTrackerBinding, key: string) =>
     Cache.invalidate(details, new DetailRead(detailCacheKey(project, key), Effect.never));
 
-  const resolveStandaloneBindings = (
+  const resolveStandaloneBindings = Effect.fn("IssueService.resolveStandaloneBindings")(function* (
     binding: IssueTrackerProjectBinding | undefined,
-  ): ReadonlyArray<ProjectTrackerBinding> => {
+  ) {
     if (binding === undefined) return [];
-    const api = registry.get(binding.tracker);
+    const api = yield* registry.get(binding.tracker);
     if (api === null || !isStandaloneIssueTracker(api)) return [];
     const host = api.standalone.host;
     const accountId = binding.accountId ?? null;
@@ -266,58 +266,28 @@ const make = Effect.gen(function* () {
       scope,
       accountId,
     }));
-  };
+  });
 
   /**
    * Where a project's issues live: its bound standalone tracker, its git host's, or both. The
-   * tracker bound in Settings leads, as the one the user chose for the project. A
-   * multi-repository project's root is usually no repository: each tracked repository stands in
-   * as the project, checked out at its own folder.
+   * tracker bound in Settings leads, as the one the user chose for the project.
    */
   const resolveProjectTracker = (
     project: OrchestrationProjectShell,
     binding: IssueTrackerProjectBinding | undefined,
   ) =>
-    // The shell's copy of an identity no forge claimed lags a sign-in made since.
-    Effect.all([
-      project.repositoryIdentity != null && project.repositoryIdentity.provider !== "unknown"
-        ? Effect.succeed(project.repositoryIdentity)
-        : repositoryIdentities
-            .resolve(project.workspaceRoot)
-            .pipe(Effect.map((resolved) => resolved ?? project.repositoryIdentity)),
-      Effect.forEach(
-        project.trackedFolders ?? [],
-        (folder) =>
-          repositoryIdentities
-            .resolve(folder.path)
-            .pipe(
-              Effect.map((repositoryIdentity) =>
-                repositoryIdentity === null
-                  ? []
-                  : [{ ...project, workspaceRoot: folder.path, repositoryIdentity }],
-              ),
-            ),
-        { concurrency: SCOPE_CONCURRENCY },
+    (project.repositoryIdentity != null
+      ? Effect.succeed(project.repositoryIdentity)
+      : repositoryIdentities.resolve(project.workspaceRoot)
+    ).pipe(
+      Effect.flatMap((repositoryIdentity) =>
+        resolveStandaloneBindings(binding).pipe(
+          Effect.map((standalone) => [
+            ...standalone,
+            ...resolveGitHostBindings({ ...project, repositoryIdentity }),
+          ]),
+        ),
       ),
-    ]).pipe(
-      Effect.map(([repositoryIdentity, folders]) => {
-        const root = { ...project, repositoryIdentity };
-        const seen = new Set<string>();
-        return [
-          ...resolveStandaloneBindings(binding).map((candidate) => ({ project, ...candidate })),
-          ...[root, ...folders.flat()].flatMap((checkout) =>
-            resolveGitHostBindings(checkout).map((candidate) => ({
-              project: checkout,
-              ...candidate,
-            })),
-          ),
-        ].filter((candidate) => {
-          const key = `${candidate.tracker} ${listCursorKey(candidate)}`;
-          if (seen.has(key)) return false;
-          seen.add(key);
-          return true;
-        });
-      }),
     );
 
   const listProjects = (filter: {
@@ -359,36 +329,47 @@ const make = Effect.gen(function* () {
           );
           return yield* Effect.forEach(
             shells,
-            (project) => resolveProjectTracker(project, bound.get(project.id)),
+            (project) =>
+              resolveProjectTracker(project, bound.get(project.id)).pipe(
+                Effect.map((candidates) =>
+                  candidates.map((candidate) => ({ project, ...candidate })),
+                ),
+              ),
             { concurrency: SCOPE_CONCURRENCY },
           );
         }),
       ),
-      Effect.map((bound) => {
-        const host = filter.host?.trim().toLowerCase();
-        const supported: SupportedProject[] = [];
-        const unimplemented = new Map<
-          string,
-          { tracker: IssueTrackerKind; projectIds: Set<ProjectId> }
-        >();
-        for (const candidate of bound.flat()) {
-          if (host !== undefined && candidate.host !== host && candidate.host !== filter.authority)
-            continue;
-          const api = registry.get(candidate.tracker);
-          if (api === null) {
-            const counted = unimplemented.get(candidate.host);
-            if (counted === undefined)
-              unimplemented.set(candidate.host, {
-                tracker: candidate.tracker,
-                projectIds: new Set([candidate.project.id]),
-              });
-            else counted.projectIds.add(candidate.project.id);
-            continue;
+      Effect.flatMap(
+        Effect.fnUntraced(function* (bound) {
+          const host = filter.host?.trim().toLowerCase();
+          const supported: SupportedProject[] = [];
+          const unimplemented = new Map<
+            string,
+            { tracker: IssueTrackerKind; projectIds: Set<ProjectId> }
+          >();
+          for (const candidate of bound.flat()) {
+            if (
+              host !== undefined &&
+              candidate.host !== host &&
+              candidate.host !== filter.authority
+            )
+              continue;
+            const api = yield* registry.get(candidate.tracker);
+            if (api === null) {
+              const counted = unimplemented.get(candidate.host);
+              if (counted === undefined)
+                unimplemented.set(candidate.host, {
+                  tracker: candidate.tracker,
+                  projectIds: new Set([candidate.project.id]),
+                });
+              else counted.projectIds.add(candidate.project.id);
+              continue;
+            }
+            supported.push({ ...candidate, api: asIssueTrackerAccount(api, candidate.accountId) });
           }
-          supported.push({ ...candidate, api: asIssueTrackerAccount(api, candidate.accountId) });
-        }
-        return { supported, unimplemented };
-      }),
+          return { supported, unimplemented };
+        }),
+      ),
     );
 
   /**
@@ -441,26 +422,28 @@ const make = Effect.gen(function* () {
     ref: IssueScopeRef,
   ): Effect.Effect<SupportedProject & { readonly writable: boolean }, IssueError> =>
     listProjects({ projectId: ref.projectId }).pipe(
-      Effect.flatMap(({ supported }) => {
-        const host = ref.host?.trim().toLowerCase();
-        const onTracker = supported.filter((candidate) => candidate.tracker === ref.tracker);
-        const api = registry.get(ref.tracker);
-        if (onTracker.length === 0 && api !== null && isStandaloneIssueTracker(api)) {
-          return requireStandaloneProject(ref, api);
-        }
-        const onHost = onTracker.filter(
-          (candidate) => host === undefined || candidate.host === host,
-        );
-        const scope = ref.scope.trim();
-        const own = onHost.find(
-          (candidate) => candidate.scope.toLowerCase() === scope.toLowerCase(),
-        );
-        const served = own ?? onHost[0];
-        if (served === undefined) {
-          return Effect.fail(new IssueUnavailableError({ reason: "tracker-unsupported" }));
-        }
-        return Effect.succeed({ ...served, scope, writable: own !== undefined });
-      }),
+      Effect.flatMap(
+        Effect.fnUntraced(function* ({ supported }) {
+          const host = ref.host?.trim().toLowerCase();
+          const onTracker = supported.filter((candidate) => candidate.tracker === ref.tracker);
+          const api = yield* registry.get(ref.tracker);
+          if (onTracker.length === 0 && api !== null && isStandaloneIssueTracker(api)) {
+            return yield* requireStandaloneProject(ref, api);
+          }
+          const onHost = onTracker.filter(
+            (candidate) => host === undefined || candidate.host === host,
+          );
+          const scope = ref.scope.trim();
+          const own = onHost.find(
+            (candidate) => candidate.scope.toLowerCase() === scope.toLowerCase(),
+          );
+          const served = own ?? onHost[0];
+          if (served === undefined) {
+            return yield* new IssueUnavailableError({ reason: "tracker-unsupported" });
+          }
+          return { ...served, scope, writable: own !== undefined };
+        }),
+      ),
     );
 
   const requireWritable = (ref: IssueScopeRef, operation: string) =>
@@ -923,7 +906,7 @@ const make = Effect.gen(function* () {
     function* (url, preferredProjectId) {
       const recognized = sourceControlDefinitions.parseIssueUrl(url);
       const standalone =
-        recognized === null ? findStandaloneIssueUrl(registry.standalone, url) : null;
+        recognized === null ? findStandaloneIssueUrl(yield* registry.standalone, url) : null;
       const gitHost = recognized ?? (standalone === null ? yield* parseOnProjectHost(url) : null);
       const parsed =
         gitHost === null

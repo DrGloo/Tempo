@@ -1,6 +1,6 @@
 import { mFallback, msg } from "gt-i18n";
+import type { MFunctionType } from "gt-i18n/types";
 import type { TempoMcpToolSummaryAction } from "@drgloo/shared/tempoMcpToolPresentation";
-import type { MessageResolver } from "./errors/translatable.ts";
 
 export interface TempoToolSummaryCall {
   readonly input: unknown;
@@ -70,37 +70,6 @@ export function tempoToolResultIndicatesFailure(output: unknown): boolean {
   return readResult(output).failed;
 }
 
-// A row's static past-tense verb ("Opened a pull request") is wrong when the call reports another outcome.
-export function tempoToolOutcomeLabel(
-  action: TempoMcpToolSummaryAction,
-  call: TempoToolSummaryCall,
-  resolve: MessageResolver = mFallback,
-): string | undefined {
-  if (
-    action !== "create-pr" &&
-    action !== "merge-pr" &&
-    action !== "write-pr-guides" &&
-    action !== "ci-rerun"
-  ) {
-    return undefined;
-  }
-  const output = readResult(call.output).data;
-  const contradicted =
-    action === "create-pr"
-      ? output?.created === false
-      : action === "merge-pr"
-        ? output?.state === undefined
-          ? readInput(call.input)?.auto === true
-          : output.state !== "merged"
-        : action === "write-pr-guides"
-          ? Array.isArray(output?.guides) &&
-            output.guides.some((guide) => asRecord(guide)?.outcome === "failed")
-          : Array.isArray(output?.checks) &&
-            (output.checks.length === 0 ||
-              output.checks.some((check) => asRecord(check)?.rerun !== true));
-  return contradicted ? summarizeTempoToolCalls(action, [call], resolve).label : undefined;
-}
-
 function countEntities(ids: ReadonlyArray<string | undefined>): number {
   return (
     new Set(ids.filter((value) => value !== undefined)).size +
@@ -130,7 +99,7 @@ function pullRequestCount(
 export function summarizeTempoToolCalls(
   action: TempoMcpToolSummaryAction,
   calls: ReadonlyArray<TempoToolSummaryCall>,
-  resolve: MessageResolver = mFallback,
+  resolve: MFunctionType = mFallback,
 ): { label: string; failedCount: number } {
   const results = calls.map((call) => {
     const result = readResult(call.output);
@@ -155,7 +124,7 @@ export function summarizeTempoToolCalls(
       id(asRecord(call.output?.thread)?.threadId) ??
       id(call.input?.threadId),
   );
-  let label: string;
+  let label = "";
   switch (action) {
     case "delegate": {
       const count = countEntities(entityIds("taskId"));
@@ -387,23 +356,6 @@ export function summarizeTempoToolCalls(
         : resolve(
             msg(
               "{count, plural, one {Tried to cancel {count} queued run} other {Tried to cancel {count} queued runs}}",
-              { count },
-            ),
-          );
-      break;
-    }
-    case "queue-resume": {
-      const count = countEntities(threadIds);
-      label = done
-        ? resolve(
-            msg(
-              "{count, plural, one {Resumed {count} held queue} other {Resumed {count} held queues}}",
-              { count },
-            ),
-          )
-        : resolve(
-            msg(
-              "{count, plural, one {Tried to resume {count} held queue} other {Tried to resume {count} held queues}}",
               { count },
             ),
           );
@@ -1454,13 +1406,13 @@ export function summarizeTempoToolCalls(
             ? resolve(
                 msg(
                   "{count, plural, one {Sent attachments to {threads, plural, one {{threads} thread} other {{threads} threads}} {count} time} other {Sent attachments to {threads, plural, one {{threads} thread} other {{threads} threads}} {count} times}}",
-                  { count, threads },
+                  { threads, count },
                 ),
               )
             : resolve(
                 msg(
                   "{count, plural, one {Tried to send attachments to {threads, plural, one {{threads} thread} other {{threads} threads}} {count} time} other {Tried to send attachments to {threads, plural, one {{threads} thread} other {{threads} threads}} {count} times}}",
-                  { count, threads },
+                  { threads, count },
                 ),
               );
       } else {
@@ -1660,23 +1612,6 @@ export function summarizeTempoToolCalls(
         : resolve(
             msg(
               "{count, plural, one {Tried to list pull requests {count} time} other {Tried to list pull requests {count} times}}",
-              { count },
-            ),
-          );
-      break;
-    }
-    case "search-repo-prs": {
-      const count = selected.length;
-      label = done
-        ? resolve(
-            msg(
-              "{count, plural, =1 {Searched pull requests} other {Searched pull requests {count} times}}",
-              { count },
-            ),
-          )
-        : resolve(
-            msg(
-              "{count, plural, =1 {Tried to search pull requests} other {Tried to search pull requests {count} times}}",
               { count },
             ),
           );

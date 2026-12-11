@@ -18,6 +18,10 @@ export function resolveDiffThemeName(theme: "light" | "dark"): DiffThemeName {
   return DIFF_THEME_NAMES[theme];
 }
 
+export function diffThemeName(theme: "light" | "dark"): DiffThemeName {
+  return resolveDiffThemeName(theme);
+}
+
 const FNV_OFFSET_BASIS_32 = 0x811c9dc5;
 const FNV_PRIME_32 = 0x01000193;
 const SECONDARY_HASH_SEED = 0x9e3779b9;
@@ -79,19 +83,28 @@ interface RenderablePatchOptions {
   compactPartialHunkOffsets?: boolean;
 }
 
-const WHITESPACE_EXCEPT_BOM = /[^\S\uFEFF]/g;
+// Only what `git diff -w` ignores: Unicode spaces and the byte-order mark are real changes.
+const GIT_IGNORED_WHITESPACE = /[ \t\r\n]/g;
 
 function hideWhitespaceChanges(file: FileDiffMetadata): FileDiffMetadata {
   let splitDelta = 0;
   let unifiedDelta = 0;
   const hunks = file.hunks.map((hunk) => {
+    // Re-diffing a one-sided hunk hides nothing but can move changed lines onto repeated context.
+    if (hunk.additionLines === 0 || hunk.deletionLines === 0) {
+      return {
+        ...hunk,
+        splitLineStart: hunk.splitLineStart + splitDelta,
+        unifiedLineStart: hunk.unifiedLineStart + unifiedDelta,
+      };
+    }
     const oldContents = file.deletionLines
       .slice(hunk.deletionLineIndex, hunk.deletionLineIndex + hunk.deletionCount)
-      .map((line) => `${line.replace(WHITESPACE_EXCEPT_BOM, "")}\n`)
+      .map((line) => `${line.replace(GIT_IGNORED_WHITESPACE, "")}\n`)
       .join("");
     const newContents = file.additionLines
       .slice(hunk.additionLineIndex, hunk.additionLineIndex + hunk.additionCount)
-      .map((line) => `${line.replace(WHITESPACE_EXCEPT_BOM, "")}\n`)
+      .map((line) => `${line.replace(GIT_IGNORED_WHITESPACE, "")}\n`)
       .join("");
     const filtered = parseDiffFromFile(
       { name: file.name, contents: oldContents },

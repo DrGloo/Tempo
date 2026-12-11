@@ -8,16 +8,14 @@ import {
 } from "../errors/translatable.ts";
 import {
   EnvironmentAuthorizationError,
+  clientRpcRequiredScopes,
   authScopeRequiredResponse,
   type AuthEnvironmentScope,
-} from "@drgloo/contracts/auth";
-import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
-import {
-  clientRpcRequiredScopes,
+  type EnvironmentId,
   type ClientGuardedRpcTag,
-} from "@drgloo/contracts/clientRpcPermissions";
-import { ORCHESTRATION_V2_WS_METHODS } from "@drgloo/contracts/orchestrationV2";
-import { WS_METHODS } from "@drgloo/contracts/rpc";
+  ORCHESTRATION_V2_WS_METHODS,
+  WS_METHODS,
+} from "@drgloo/contracts";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
@@ -79,7 +77,6 @@ export type EnvironmentSubscriptionRpcTag =
   | typeof WS_METHODS.serverGetDatabaseStorage
   | typeof WS_METHODS.subscribeTerminalMetadata
   | typeof WS_METHODS.subscribePreviewEvents
-  | typeof WS_METHODS.subscribeHtmlPreviewTheme
   | typeof WS_METHODS.subscribeDiscoveredLocalServers
   | typeof WS_METHODS.subscribeDeviceState
   | typeof WS_METHODS.subscribeResourceTelemetry
@@ -303,42 +300,6 @@ interface SubscriptionOptions<TTag extends EnvironmentSubscriptionRpcTag> {
   ) => Effect.Effect<void, never, never>;
   readonly retryExpectedFailureAfter?: Duration.Input;
   readonly resubscribe?: Stream.Stream<unknown, never, never>;
-  /** Start subscribing while the socket is synchronizing initial config, before `session` publishes. */
-  readonly includeOpeningSession?: boolean;
-  /**
-   * With `includeOpeningSession`, holds what an opening session sends until `session`
-   * publishes it. For a caller that does not check the session's config itself.
-   */
-  readonly holdUntilPublished?: boolean;
-}
-
-/**
- * Lets nothing from an opening session through before the supervisor publishes
- * it, so a session that fails validation never reaches cached state.
- */
-function holdUntilPublished<A, E>(
-  published: SubscriptionRef.SubscriptionRef<Option.Option<RpcSession>>,
-  session: RpcSession,
-  stream: Stream.Stream<A, E>,
-): Stream.Stream<A, E> {
-  let held = true;
-  const isPublished = SubscriptionRef.changes(published).pipe(
-    Stream.filter((current) => Option.isSome(current) && current.value === session),
-    Stream.runHead,
-    Effect.andThen(
-      Effect.sync(() => {
-        held = false;
-      }),
-    ),
-  );
-  const release = <B>(value: B) =>
-    held ? isPublished.pipe(Effect.as(value)) : Effect.succeed(value);
-  return stream.pipe(
-    Stream.mapArrayEffect(release),
-    Stream.catchCause((cause) =>
-      Stream.fromEffect(release(cause)).pipe(Stream.flatMap(Stream.failCause)),
-    ),
-  );
 }
 
 function subscribeDynamicMapped<TTag extends EnvironmentSubscriptionRpcTag, A>(
@@ -359,30 +320,16 @@ function subscribeDynamicMapped<TTag extends EnvironmentSubscriptionRpcTag, A>(
     Effect.gen(function* () {
       const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
       const observer = yield* EnvironmentRpcSubscriptionObserver;
-      const openingSession =
-        options?.includeOpeningSession === true ? supervisor.openingSession : undefined;
-      const readSession = () =>
-        openingSession === undefined
-          ? SubscriptionRef.get(supervisor.session)
-          : SubscriptionRef.get(supervisor.session).pipe(
-              Effect.filterOrElse(Option.isSome, () => SubscriptionRef.get(openingSession)),
-            );
-      const sessionChanges =
-        openingSession === undefined
-          ? SubscriptionRef.changes(supervisor.session)
-          : Stream.merge(
-              SubscriptionRef.changes(supervisor.session),
-              SubscriptionRef.changes(openingSession),
-            ).pipe(
-              Stream.mapEffect(readSession),
-              Stream.changesWith(
-                (previous, next) => Option.getOrNull(previous) === Option.getOrNull(next),
-              ),
-            );
+      const sessionChanges = SubscriptionRef.changes(supervisor.session);
       const sessions =
         options?.resubscribe === undefined
           ? sessionChanges
-          : Stream.merge(sessionChanges, options.resubscribe.pipe(Stream.mapEffect(readSession)));
+          : Stream.merge(
+              sessionChanges,
+              options.resubscribe.pipe(
+                Stream.mapEffect(() => SubscriptionRef.get(supervisor.session)),
+              ),
+            );
       return sessions.pipe(
         Stream.switchMap(
           Option.match({
@@ -411,17 +358,10 @@ function subscribeDynamicMapped<TTag extends EnvironmentSubscriptionRpcTag, A>(
                         method: tag,
                         input,
                       });
-                      const sent = Stream.suspend(() => method(input));
-                      const alreadyPublished =
-                        options?.holdUntilPublished === true &&
-                        Option.getOrNull(yield* SubscriptionRef.get(supervisor.session)) ===
-                          session;
                       const stream = mapStream(
                         session,
                         input,
-                        options?.holdUntilPublished === true && !alreadyPublished
-                          ? holdUntilPublished(supervisor.session, session, sent)
-                          : sent,
+                        Stream.suspend(() => method(input)),
                       ).pipe(
                         Stream.onFirst(() =>
                           Effect.sync(() => {
@@ -527,11 +467,6 @@ function subscribeDynamicMapped<TTag extends EnvironmentSubscriptionRpcTag, A>(
                       // A reported defect parks until the next session or resubscribe. Failing would
                       // end the whole subscription, so a mounted screen never syncs again.
                       if (options?.onDefect !== undefined && Cause.hasDies(cause)) {
-                        return Stream.empty;
-                      }
-                      // Closing an RpcClient (e.g. a failed opening route) fails its open streams
-                      // with an interrupt. Park until the next session rather than end for good.
-                      if (Cause.hasInterruptsOnly(cause)) {
                         return Stream.empty;
                       }
                       return Stream.failCause(cause);

@@ -2,7 +2,9 @@ import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 
-import { checkOutput, outputRequestProblem, rejectionText } from "./runOutput.ts";
+import { checkOutput } from "./runOutput.ts";
+import { outputRequestProblem } from "./runOutput.ts";
+import { rejectionText } from "./runOutput.ts";
 
 const open = { type: "object", properties: { verdict: { type: "string" } }, required: ["verdict"] };
 const closed = { ...open, additionalProperties: false };

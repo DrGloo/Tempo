@@ -3,6 +3,7 @@ import {
   type WorktreeRepositoryChoice,
 } from "@drgloo/client-runtime/state/thread-repositories";
 import type { EnvironmentProject } from "@drgloo/client-runtime/state/shell";
+import { foldSearchText } from "@drgloo/shared/path";
 import { FolderGitIcon } from "lucide-react";
 import { T, useGT } from "gt-react";
 import { useMessages } from "../i18n/messages";
@@ -39,8 +40,8 @@ const FILTER_ABOVE_CHOICES = 8;
 
 function matchesFilter(choice: WorktreeRepositoryChoice, filter: string): boolean {
   return (
-    choice.name.toLowerCase().includes(filter) ||
-    (choice.relativePath ?? choice.repositoryPath).toLowerCase().includes(filter)
+    foldSearchText(choice.name).includes(filter) ||
+    foldSearchText(choice.relativePath ?? choice.repositoryPath).includes(filter)
   );
 }
 
@@ -76,7 +77,7 @@ export const WorktreeRepositoriesControl = memo(function WorktreeRepositoriesCon
     setDraftThreadContext(props.draftTarget, { worktreeRepositories: paths });
     rememberWorktreeRepositories(props.project, paths);
   };
-  const normalizedFilter = filter.trim().toLowerCase();
+  const normalizedFilter = foldSearchText(filter.trim());
   const visible =
     normalizedFilter === ""
       ? choices

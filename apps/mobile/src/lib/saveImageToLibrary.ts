@@ -1,6 +1,5 @@
+import { requireNativeModule } from "expo";
 import { Platform } from "react-native";
-
-import { saveToMediaLibrary } from "./saveToMediaLibrary";
 
 const SAVABLE_IMAGE_MIME_TYPE = /^image\/(png|jpe?g|gif|webp|heic|heif)$/i;
 
@@ -18,5 +17,7 @@ export function canSaveImageToLibrary(mimeType: string): boolean {
 
 /** Adds a local image file to Photos on iOS or Pictures/Tempo on Android. */
 export function saveImageToLibrary(uri: string, mimeType: string, name: string): Promise<void> {
-  return saveToMediaLibrary(uri, mimeType, name);
+  return requireNativeModule<{
+    saveImageToLibrary(uri: string, mimeType: string, name: string): Promise<void>;
+  }>("TempoNativeControls").saveImageToLibrary(uri, baseMimeType(mimeType), name);
 }

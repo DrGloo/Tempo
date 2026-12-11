@@ -11,11 +11,7 @@ import { resolveOfficialAcpRegistryIconUrl } from "@drgloo/contracts";
 import { useAppearancePreferences } from "../features/settings/appearance/AppearancePreferencesProvider";
 import { AppText as Text } from "./ui/AppText";
 import { cn } from "../lib/cn";
-import {
-  getProviderClient,
-  openRouterIcon,
-  xaiIcon,
-} from "@drgloo/client-runtime/provider-clients";
+import { getProviderClient, openRouterIcon } from "@drgloo/client-runtime/provider-clients";
 
 type ProviderIconProps = {
   readonly provider: string | null | undefined;
@@ -147,11 +143,7 @@ export const ProviderIcon = memo(function ProviderIcon(props: ProviderIconProps)
   }
 
   const packageIcon =
-    props.provider === "openrouter"
-      ? openRouterIcon
-      : props.provider === "xai"
-        ? xaiIcon
-        : getProviderClient(props.provider)?.icon;
+    props.provider === "openrouter" ? openRouterIcon : getProviderClient(props.provider)?.icon;
   if (packageIcon) {
     if (packageIcon.paths.some((path) => path.gradient)) {
       return <GradientPackageIcon icon={packageIcon} isDarkMode={isDarkMode} size={size} />;

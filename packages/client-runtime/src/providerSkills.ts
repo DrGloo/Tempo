@@ -19,6 +19,11 @@ function normalizePathSeparators(pathValue: string): string {
   return pathValue.replaceAll("\\", "/");
 }
 
+/** Lowercase before NFC: lowercasing can leave decomposed text, so composing comes last. */
+export function providerSkillSearchText(value: string | undefined): string {
+  return value?.toLowerCase().normalize("NFC") ?? "";
+}
+
 export function dedupeProviderSkillsByName(
   skills: ReadonlyArray<ServerProviderSkill>,
 ): ServerProviderSkill[] {
@@ -117,13 +122,6 @@ function hasCurrentProviderWorkspaceSnapshot(
     !isProviderWorkspaceSnapshotPending(snapshot) &&
     isProviderWorkspaceSnapshotCurrent(snapshot, nowMs),
   );
-}
-
-// The agent reloads skills on these, but the composer's per-cwd skill list is cached separately.
-const SKILL_RELOAD_COMMANDS = new Set(["/reload-skills", "/reload-plugins"]);
-
-export function isSkillReloadCommand(prompt: string): boolean {
-  return SKILL_RELOAD_COMMANDS.has(prompt.trim().toLowerCase());
 }
 
 export function resolveProviderSkillsForCwd(

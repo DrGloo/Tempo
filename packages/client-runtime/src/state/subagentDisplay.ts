@@ -7,14 +7,15 @@ import type {
 } from "@drgloo/contracts";
 import { formatModelSlugName, resolveSelectableModel } from "@drgloo/shared/model";
 import { fileDisplayName } from "@drgloo/shared/path";
+import { graphemeCutIndex, trimCutPrefix } from "@drgloo/shared/String";
 import { resolveModelShortName } from "../providerClients.ts";
 import { isTerminalSubagentStatus } from "./subagentRuntime.ts";
 import { mFallback, msg } from "gt-i18n";
-import type { MessageResolver } from "../errors/translatable.ts";
+import type { MFunctionType } from "gt-i18n/types";
 
 export function subagentGroupSummary(
   members: ReadonlyArray<{ readonly status: OrchestrationV2TurnItemStatus }>,
-  resolve: MessageResolver = mFallback,
+  resolve: MFunctionType = mFallback,
 ) {
   const active = members.some(
     ({ status }) => status === "pending" || status === "running" || status === "waiting",
@@ -24,7 +25,9 @@ export function subagentGroupSummary(
       ? resolve(
           msg(
             "{count, plural, one {Kicked off {count} subagent} other {Kicked off {count} subagents}}",
-            { count: members.length },
+            {
+              count: members.length,
+            },
           ),
         )
       : resolve(
@@ -38,16 +41,16 @@ export function subagentGroupSummary(
 }
 
 const SUBAGENT_STATUS_COUNTS = {
-  working: ({ count }: { count: number }) => msg("{count} working", { count }),
-  done: ({ count }: { count: number }) => msg("{count} done", { count }),
-  failed: ({ count }: { count: number }) => msg("{count} failed", { count }),
-  stopped: ({ count }: { count: number }) => msg("{count} stopped", { count }),
-  idle: ({ count }: { count: number }) => msg("{count} idle", { count }),
+  working: msg("{count} working"),
+  done: msg("{count} done"),
+  failed: msg("{count} failed"),
+  stopped: msg("{count} stopped"),
+  idle: msg("{count} idle"),
 };
 
 export function summarizeSubagentStatuses(
   statuses: ReadonlyArray<OrchestrationV2TurnItemStatus>,
-  resolve: MessageResolver = mFallback,
+  resolve: MFunctionType = mFallback,
 ): string {
   const counts = { working: 0, done: 0, failed: 0, stopped: 0, idle: 0 };
   for (const status of statuses) {
@@ -59,7 +62,7 @@ export function summarizeSubagentStatuses(
   }
   return (Object.keys(counts) as Array<keyof typeof counts>)
     .filter((key) => counts[key] > 0)
-    .map((key) => resolve(SUBAGENT_STATUS_COUNTS[key]({ count: counts[key] })))
+    .map((key) => resolve(SUBAGENT_STATUS_COUNTS[key], { count: counts[key] }))
     .join(" · ");
 }
 
@@ -91,7 +94,7 @@ export function resolveSubagentMetadata(
       | null
       | undefined;
   },
-  resolve: MessageResolver = mFallback,
+  resolve: MFunctionType = mFallback,
 ) {
   const model = input.model?.trim() || input.modelSelection?.model.trim();
   const slug = input.provider
@@ -155,37 +158,81 @@ export function subagentDetailPreview(input: {
   const detail = preferred?.trimStart() || fallback?.trimStart() || "";
   if (detail.length <= 280) return detail.trimEnd().replace(/\s+/gu, " ") || null;
   const whitespace = /\s+/uy;
-  let compact = "";
-  for (let index = 0; index < detail.length; index += 1) {
+  const characters: string[] = [];
+  let units = 0;
+  for (let index = 0; index < detail.length;) {
     whitespace.lastIndex = index;
     const gap = whitespace.exec(detail);
     if (gap) {
       index += gap[0].length;
       if (index === detail.length) break;
-      if (compact.length > 0) compact += " ";
-    }
-    compact += detail[index];
-    if (compact.length > 280) {
-      let end = 280;
-      const previous = compact.charCodeAt(end - 1);
-      const next = compact.charCodeAt(end);
-      if (previous >= 0xd800 && previous <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) {
-        end -= 1;
+      if (characters.length > 0) {
+        if (units + 1 > 280) {
+          return `${trimCutPrefix(characters.join(""), " ")}…`;
+        }
+        characters.push(" ");
+        units += 1;
       }
-      return `${compact.slice(0, end).trimEnd()}…`;
     }
+    const character = String.fromCodePoint(detail.codePointAt(index) ?? 0);
+    index += character.length;
+    if (units + character.length > 280) {
+      const end = characters.length;
+      characters.push(character);
+      const cut = graphemeCutIndex(characters, end);
+      return `${trimCutPrefix(characters.slice(0, cut).join(""), characters[cut] ?? "")}…`;
+    }
+    characters.push(character);
+    units += character.length;
   }
-  return compact || null;
+  return characters.join("") || null;
+}
+
+const CHILD_TASK_ENDED = /^Child task ended with status\b/i;
+
+/**
+ * Markdown as the text it stands for, lines kept. Headings and bullets are read per line, so this
+ * runs before anything joins the lines: after that a `#` in a sentence looks like a heading.
+ */
+function markdownText(markdown: string): string {
+  return (
+    markdown
+      .replace(/!?\[([^\]]+)\]\((?:\\.|[^\\()]|\((?:\\.|[^\\()])*\))*\)/g, "$1")
+      .replace(/^[ \t]*[-*][ \t]+/gm, "")
+      .replace(/^[ \t]{0,3}#{1,6}[ \t]+(?=\S)/gm, "")
+      // Odd parts are code spans, where `*` and `_` are literal.
+      .split(/(`[^`\n]+`)/)
+      .map((part, index) =>
+        index % 2 === 1
+          ? part.slice(1, -1)
+          : part
+              .replace(/`/g, "")
+              // Delimiters must hug words, which leaves globs, products and snake_case alone.
+              .replace(/(?<![\w*\\/])(\*{2,3})(?=[^\s*/])([^\n]+?)(?<=[^\s*/])\1(?![\w*/])/g, "$2")
+              .replace(
+                /(?<![\w*\\/])([*_])(?=[\p{L}\p{N}"'(])([^*_\n]+?)(?<=[^\s*_/])\1(?![\w*/])/gu,
+                "$2",
+              ),
+      )
+      .join("")
+  );
 }
 
 export function subagentCardDetail(detail: string | null | undefined): string | null {
-  if (!detail || /^Child task ended with status\b/i.test(detail)) return null;
-  return (
-    detail
-      .replace(/!?\[([^\]]+)\]\((?:\\.|[^\\()]|\((?:\\.|[^\\()])*\))*\)/g, "$1")
-      .replace(/`/g, "")
-      .replace(/^[ \t]*[-*][ \t]+/gm, "")
-      .replace(/\s+/g, " ")
-      .trim() || null
-  );
+  if (!detail || CHILD_TASK_ENDED.test(detail)) return null;
+  return markdownText(detail).replace(/\s+/g, " ").trim() || null;
+}
+
+/** The one-line preview of a subagent's progress or result, as plain text. */
+export function subagentCardPreview(input: {
+  readonly status: OrchestrationV2TurnItemStatus;
+  readonly result?: string | null | undefined;
+  readonly progress?: string | null | undefined;
+}): string | null {
+  const preview = subagentDetailPreview({
+    status: input.status,
+    result: input.result && markdownText(input.result),
+    progress: input.progress && markdownText(input.progress),
+  });
+  return preview === null || CHILD_TASK_ENDED.test(preview) ? null : preview;
 }

@@ -40,13 +40,17 @@ function macLookup(
       path: "/Applications/Editor.app",
       bundleId: "com.example.editor",
     },
-    windows: windows.map((window) => ({
-      ownerPid: owner.processId,
-      ownerName: owner.name,
-      processId: window.ownerPid ?? owner.processId,
-      ...window,
-      alpha: window.alpha ?? 1,
-    })),
+    windows: windows.map((window) => {
+      const ownerPid = window.ownerPid ?? owner.processId;
+      const ownerName = window.ownerName ?? owner.name;
+      return {
+        ...window,
+        ownerPid,
+        ownerName,
+        processId: ownerPid,
+        alpha: window.alpha ?? 1,
+      };
+    }),
   });
 }
 

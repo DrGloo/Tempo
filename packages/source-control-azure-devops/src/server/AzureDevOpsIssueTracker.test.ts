@@ -1,8 +1,9 @@
 import { describe, expect, it } from "@effect/vitest";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
-import * as PlatformError from "effect/PlatformError";
 import * as Layer from "effect/Layer";
 import * as TestSourceControlHost from "@drgloo/source-control-testing/TestSourceControlHost";
 
@@ -21,7 +22,7 @@ const WORK_ITEM = {
     "System.ChangedDate": "2026-07-03T00:00:00Z",
     "Microsoft.VSTS.Common.ClosedDate": "2026-07-03T00:00:00Z",
     "System.CreatedBy": { uniqueName: "octo@acme.test", displayName: "Octo Cat" },
-    "System.AssignedTo": "Theo <sam@acme.test>",
+    "System.AssignedTo": "Theo <theo@acme.test>",
     "System.Tags": "bug; ui; bug",
     "System.TeamProject": "Web App",
     "System.WorkItemType": "Bug",
@@ -71,7 +72,7 @@ function answer(args: ReadonlyArray<string>): string {
         webUrl: "https://dev.azure.com/acme/Web%20App/_git/web",
         project: { id: "p-guid", name: "Web App" },
       },
-      createdBy: { uniqueName: "sam@acme.test", displayName: "Theo" },
+      createdBy: { uniqueName: "theo@acme.test", displayName: "Theo" },
       description: "",
       reviewers: [],
       _links: { web: { href: "https://dev.azure.com/acme/Web%20App/_git/web/pullrequest/50" } },
@@ -92,7 +93,7 @@ function answer(args: ReadonlyArray<string>): string {
           id: 1,
           text: "Repro attached.",
           createdDate: "2026-07-02T00:00:00Z",
-          createdBy: { uniqueName: "alex@acme.test", displayName: "Alex" },
+          createdBy: { uniqueName: "julius@acme.test", displayName: "Julius" },
           reactions: [
             { type: "like", count: 2, isCurrentUserEngaged: true },
             { type: "dislike", count: 0 },
@@ -114,7 +115,7 @@ function answer(args: ReadonlyArray<string>): string {
           id: 2,
           // The newest revision has not been superseded, which Azure writes as year 9999.
           revisedDate: "9999-01-01T00:00:00Z",
-          revisedBy: { uniqueName: "sam@acme.test" },
+          revisedBy: { uniqueName: "theo@acme.test" },
           fields: {
             "System.ChangedDate": { newValue: "2026-07-03T00:00:00Z" },
             "System.State": { oldValue: "Active", newValue: "Shipped" },
@@ -127,12 +128,21 @@ function answer(args: ReadonlyArray<string>): string {
   throw new Error(`unexpected az invocation ${args.join(" ")}`);
 }
 
+/** A CLI that runs a batch one command at a time, as a host that only knows the `az` launcher does. */
+function cli(service: Pick<AzureDevOpsCli.AzureDevOpsCli["Service"], "execute">) {
+  return Layer.mock(AzureDevOpsCli.AzureDevOpsCli)({
+    ...service,
+    executeAll: ({ cwd, commands }) =>
+      Effect.forEach(commands, (args) => Effect.result(service.execute({ cwd, args }))) as never,
+  });
+}
+
 function tracker(onExecute: (args: ReadonlyArray<string>, stdin: string | undefined) => string) {
   return AzureDevOpsIssueTracker.make.pipe(
     Effect.provide(
       Layer.mergeAll(
         NodeFileSystem.layer,
-        Layer.mock(AzureDevOpsCli.AzureDevOpsCli)({
+        cli({
           execute: ({ args, stdin }) =>
             Effect.succeed(TestSourceControlHost.processOutput(onExecute(args, stdin))),
         }),
@@ -172,7 +182,7 @@ describe("AzureDevOpsIssueTracker", () => {
           { category: "closed", name: "Shipped" },
         ],
         author: { login: "octo@acme.test", name: "Octo Cat" },
-        assignees: [{ login: "Theo <sam@acme.test>" }],
+        assignees: [{ login: "Theo <theo@acme.test>" }],
         labels: [
           { name: "bug", color: null },
           { name: "ui", color: null },
@@ -188,7 +198,7 @@ describe("AzureDevOpsIssueTracker", () => {
       expect(issue.comments.slice(0, 1)).toEqual([
         {
           id: "1",
-          author: { login: "alex@acme.test", name: "Alex", avatarUrl: null },
+          author: { login: "julius@acme.test", name: "Julius", avatarUrl: null },
           body: "Repro attached.",
           createdAt: "2026-07-02T00:00:00Z",
           url: null,
@@ -211,6 +221,95 @@ describe("AzureDevOpsIssueTracker", () => {
           closesIssue: false,
         },
       ]);
+    }),
+  );
+
+  it.effect("reads a project's workflow once for details that load together", () =>
+    Effect.gen(function* () {
+      const typesArrive = yield* Deferred.make<void>();
+      const bothWaiting = yield* Deferred.make<void>();
+      const reads = { types: 0, updates: 0 };
+      const api = yield* AzureDevOpsIssueTracker.make.pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            NodeFileSystem.layer,
+            cli({
+              execute: ({ args }) => {
+                const resource = args[args.indexOf("--resource") + 1];
+                if (resource === "workitemtypes") {
+                  reads.types += 1;
+                  return Deferred.await(typesArrive).pipe(
+                    Effect.as(TestSourceControlHost.processOutput(answer(args))),
+                  );
+                }
+                // Each detail asks for its history after it has asked for the workflow.
+                const waiting =
+                  resource === "updates" && (reads.updates += 1) === 2
+                    ? Deferred.succeed(bothWaiting, undefined)
+                    : Effect.void;
+                return waiting.pipe(Effect.as(TestSourceControlHost.processOutput(answer(args))));
+              },
+            }),
+          ),
+        ),
+      );
+      const detail = api.getIssue({
+        cwd: "/w",
+        host: "dev.azure.com",
+        scope: "acme/Web App",
+        key: "7",
+      });
+      const first = yield* Effect.forkChild(detail);
+      const second = yield* Effect.forkChild(detail);
+      yield* Deferred.await(bothWaiting);
+      yield* Deferred.succeed(typesArrive, undefined);
+      const issues = yield* Fiber.joinAll([first, second]);
+      expect(issues.map((issue) => issue.states.map((state) => state.name))).toEqual([
+        ["Active", "Shipped"],
+        ["Active", "Shipped"],
+      ]);
+      expect(reads.types).toBe(1);
+      // Nothing is kept: the next detail reads the workflow as it is then.
+      yield* detail;
+      expect(reads.types).toBe(2);
+    }),
+  );
+
+  it.effect("fails a detail on its workflow, then its item, before its comments or history", () =>
+    Effect.gen(function* () {
+      const broken = new Set<string>();
+      const api = yield* AzureDevOpsIssueTracker.make.pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            NodeFileSystem.layer,
+            cli({
+              execute: ({ args }) => {
+                const resource = args[args.indexOf("--resource") + 1] ?? "";
+                return broken.has(resource)
+                  ? Effect.fail(
+                      new AzureDevOpsCli.AzureDevOpsCommandFailedError({
+                        operation: "execute",
+                        command: "az",
+                        cwd: "/w",
+                        argumentCount: args.length,
+                        cause: `${resource} unavailable`,
+                      }),
+                    )
+                  : Effect.succeed(TestSourceControlHost.processOutput(answer(args)));
+              },
+            }),
+          ),
+        ),
+      );
+      const target = { cwd: "/w", host: "dev.azure.com", key: "7" };
+      broken.add("comments").add("updates");
+      // Work item 7 is in "Web App", so another project's scope is told it does not exist.
+      const elsewhere = yield* Effect.flip(api.getIssue({ ...target, scope: "acme/Other" }));
+      expect(elsewhere).toMatchObject({ operation: "getIssue", reason: "not-found" });
+      broken.add("workitemtypes");
+      const workflow = yield* Effect.flip(api.getIssue({ ...target, scope: "acme/Other" }));
+      expect(workflow).toMatchObject({ operation: "getIssue", reason: "failed" });
+      expect(workflow.cause).toMatchObject({ cause: "workitemtypes unavailable" });
     }),
   );
 
@@ -248,7 +347,7 @@ describe("AzureDevOpsIssueTracker", () => {
       let workflowUnavailable = false;
       const api = yield* AzureDevOpsIssueTracker.make.pipe(
         Effect.provide(
-          Layer.mock(AzureDevOpsCli.AzureDevOpsCli)({
+          cli({
             execute: ({ args }) => {
               const resource = args[args.indexOf("--resource") + 1];
               if (resource === "workitems") {
@@ -316,7 +415,7 @@ describe("AzureDevOpsIssueTracker", () => {
         involvement: "mentioned",
         viewer: "octo@acme.test",
         labels: ["o'hare"],
-        assignee: "sam@acme.test",
+        assignee: "theo@acme.test",
         sort: "created",
         limit: 2,
         cursor: "2026-07-01T00:00:00Z|7",
@@ -335,7 +434,7 @@ describe("AzureDevOpsIssueTracker", () => {
       const { query } = JSON.parse(bodies[0]!) as { query: string };
       expect(query).toContain(
         " AND [System.Id] IN (@RecentMentions)" +
-          " AND [System.Tags] CONTAINS 'o''hare' AND [System.AssignedTo] = 'sam@acme.test'" +
+          " AND [System.Tags] CONTAINS 'o''hare' AND [System.AssignedTo] = 'theo@acme.test'" +
           " AND ([System.CreatedDate] < '2026-07-01T00:00:00Z' OR ([System.CreatedDate] = '2026-07-01T00:00:00Z' AND [System.Id] < 7))" +
           " ORDER BY [System.CreatedDate] DESC, [System.Id] DESC",
       );
@@ -624,39 +723,6 @@ describe("AzureDevOpsIssueTracker", () => {
       ]);
     }),
   );
-
-  it.effect("keeps a failure's own text in the cause, out of the detail a caller reads", () =>
-    Effect.gen(function* () {
-      const denied = PlatformError.systemError({
-        _tag: "PermissionDenied",
-        module: "FileSystem",
-        method: "makeTempFileScoped",
-        pathOrDescriptor: "/private/tmp/secret-dir",
-      });
-      const api = yield* AzureDevOpsIssueTracker.make.pipe(
-        Effect.provide(
-          Layer.mergeAll(
-            Layer.succeed(
-              FileSystem.FileSystem,
-              FileSystem.makeNoop({ makeTempFileScoped: () => Effect.fail(denied) }),
-            ),
-            Layer.mock(AzureDevOpsCli.AzureDevOpsCli)({}),
-          ),
-        ),
-      );
-      const error = yield* Effect.flip(
-        api.comment!({
-          cwd: "/w",
-          host: "dev.azure.com",
-          scope: "acme/Web App",
-          key: "7",
-          body: "x",
-        }),
-      );
-      expect(error.detail).toBe("Could not write the Azure DevOps request body.");
-      expect(error.cause).toBe(denied);
-    }),
-  );
   it.effect("lists team members as assignees when az writes isContainer as null", () =>
     Effect.gen(function* () {
       const api = yield* tracker((args) => {
@@ -734,7 +800,7 @@ describe("AzureDevOpsIssueTracker", () => {
       const mentioned = yield* api.listIssues({
         ...input,
         involvement: "mentioned",
-        viewer: "alex@acme.test",
+        viewer: "julius@acme.test",
       });
       expect(mentioned.items.map((item) => item.key)).toEqual([]);
     }).pipe(Effect.provide(NodeFileSystem.layer)),

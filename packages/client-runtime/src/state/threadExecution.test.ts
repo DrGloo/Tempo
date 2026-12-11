@@ -18,8 +18,6 @@ import {
 import * as DateTime from "effect/DateTime";
 import { createModelCapabilities, createModelSelection } from "@drgloo/shared/model";
 import { usageLimitBlockedRun } from "@drgloo/shared/orchestrationV2ThreadError";
-import { decodeOptions, mFallback } from "gt-i18n";
-import type { MFunctionType } from "gt-i18n/types";
 import { describe, expect, it } from "vite-plus/test";
 
 import { v2Projection } from "./orchestrationV2TestFixtures.ts";
@@ -32,10 +30,8 @@ import {
   deriveResumableRunId,
   deriveRunlessWorkStartedAt,
   deriveThreadActivityRun,
-  pendingProviderStartup,
   deriveThreadRuntime,
   formatModelSelectionEffort,
-  formatProviderSubagentStatus,
   formatSubagentEffort,
   isBackgroundWorkStopPending,
   presentPendingBackgroundWork,
@@ -455,54 +451,6 @@ describe("thread execution presentation", () => {
       instanceId: openRun.providerInstanceId,
       driver: session.driver,
     });
-    // A live session reaches its turn at once, so only a reported step shows before it.
-    const live = { ...starting, providerSessions: [{ ...session, status: "ready" as const }] };
-    expect(deriveThreadActivityRun(live)?.providerStartingLabel).toBeUndefined();
-    expect(
-      deriveThreadActivityRun({
-        ...live,
-        providerSessions: [{ ...session, status: "ready" as const, startupPhase: "launch" }],
-      })?.providerStartingLabel,
-    ).toBe("Starting Claude");
-    expect(
-      deriveThreadActivityRun({
-        ...starting,
-        providerSessions: [{ ...session, status: "stopped" as const }],
-      })?.providerStartingLabel,
-    ).toBe("Starting Claude");
-    expect(pendingProviderStartup(live, openRun.providerInstanceId)).toBeNull();
-    // Another provider's live session does not launch the one a send switches to.
-    expect(pendingProviderStartup(live, ProviderInstanceId.make("other-provider"))).toEqual({
-      phase: undefined,
-    });
-    expect(pendingProviderStartup(starting, openRun.providerInstanceId)).toEqual({
-      phase: undefined,
-    });
-    expect(pendingProviderStartup(null, openRun.providerInstanceId)).toEqual({ phase: undefined });
-    // A live session whose process is gone says so before the send reaches the server.
-    expect(
-      pendingProviderStartup(
-        { ...live, providerSessions: [{ ...session, status: "ready", startupPhase: "launch" }] },
-        openRun.providerInstanceId,
-      ),
-    ).toEqual({ phase: "launch" });
-    // A step another thread's start reported does not hold this thread's send.
-    expect(
-      pendingProviderStartup(
-        {
-          ...live,
-          providerSessions: [
-            {
-              ...session,
-              status: "ready",
-              startupPhase: "mcp",
-              startupPhaseThreadId: ThreadId.make("another-thread"),
-            },
-          ],
-        },
-        openRun.providerInstanceId,
-      ),
-    ).toBeNull();
 
     const providerTurnId = ProviderTurnId.make("provider-turn-starting");
     const turnStarted = {
@@ -998,43 +946,6 @@ describe("presentProviderGoal", () => {
         false,
       ).usage,
     ).toBe("1m / 1m tokens");
-  });
-});
-
-// A Japanese translation of the minutes-and-seconds duration only.
-const japaneseUnits = ((message: string, values?: Parameters<MFunctionType>[1]) => {
-  const decoded = decodeOptions(message);
-  const source = typeof decoded?.$_source === "string" ? decoded.$_source : message;
-  if (source !== "{minutes}m {seconds}s") {
-    return mFallback(message, values);
-  }
-  const { minutes, seconds } = { ...decoded, ...values };
-  return `${String(minutes)}分${String(seconds)}秒`;
-}) as MFunctionType;
-
-describe("duration units follow the app language", () => {
-  it("in the goal usage line", () => {
-    expect(
-      presentProviderGoal(
-        { objective: "Ship the feature", status: "paused", timeUsedSeconds: 125 },
-        false,
-        japaneseUnits,
-      ).usage,
-    ).toBe("2分5秒");
-  });
-
-  it("in the provider subagent status", () => {
-    expect(
-      formatProviderSubagentStatus(
-        {
-          status: "completed",
-          startedAt: "2026-07-28T10:00:00.000Z",
-          completedAt: "2026-07-28T10:02:05.000Z",
-        },
-        0,
-        japaneseUnits,
-      ),
-    ).toBe("Completed in 2分5秒");
   });
 });
 

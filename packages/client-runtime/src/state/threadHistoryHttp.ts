@@ -19,8 +19,7 @@ export const fetchEnvironmentThreadHistoryPage = Effect.fn(
   readonly threadId: ThreadId;
   readonly cursor: string;
   readonly throughEntryId?: string | undefined;
-  readonly view?: "work" | undefined;
-  readonly detach?: boolean | undefined;
+  readonly view?: "conversation" | "activity" | "work" | undefined;
   readonly signer: Option.Option<ManagedRelay.ManagedRelayDpopSigner["Service"]>;
   readonly remoteAuthorization?: Option.Option<RemoteEnvironmentAuthorization["Service"]>;
   readonly timeoutMs?: number;
@@ -30,9 +29,7 @@ export const fetchEnvironmentThreadHistoryPage = Effect.fn(
     query: {
       cursor: input.cursor,
       compactIds: "1",
-      compactItemBodies: "1",
-      ...(input.view === undefined ? { deferWork: "2" } : {}),
-      ...(input.detach === true ? { detach: "1" } : {}),
+      ...(input.throughEntryId === undefined ? { deferWork: "1" } : {}),
       ...(input.view === undefined ? {} : { view: input.view }),
       ...(input.throughEntryId === undefined ? {} : { throughEntryId: input.throughEntryId }),
     },

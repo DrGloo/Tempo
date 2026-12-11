@@ -27,7 +27,8 @@ export function fromProviders(
 /** @public */
 export const make = Effect.gen(function* () {
   const drivers = yield* BuiltInDrivers.SourceControlDrivers;
-  return fromProviders(drivers.flatMap(({ instance }) => instance.pullRequests ?? []));
+  yield* Effect.forEach(drivers.kinds, (kind) => drivers.get(kind), { discard: true });
+  return fromProviders(drivers.loaded().flatMap((instance) => instance.pullRequests ?? []));
 });
 
 export const layer = Layer.effect(PullRequestProviderRegistry, make).pipe(

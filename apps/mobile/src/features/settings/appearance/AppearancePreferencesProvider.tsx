@@ -519,68 +519,40 @@ export function AppearancePreferencesProvider(props: { readonly children: ReactN
     [updatePreferences],
   );
 
-  const resolvedWallpaper = resolveWallpaperPreferences(storedPreferences);
-  const wallpaperSource = resolvedWallpaper.wallpaper;
-  const wallpaperKind = wallpaperSource?.kind ?? null;
-  const wallpaperId = wallpaperSource?.kind === "gallery" ? wallpaperSource.id : null;
-  const wallpaperFileName = wallpaperSource?.kind === "file" ? wallpaperSource.fileName : null;
-  const wallpaperMimeType = wallpaperSource?.kind === "file" ? wallpaperSource.mimeType : null;
-  const wallpaper = useMemo<WallpaperSource | null>(() => {
-    if (wallpaperKind === "gallery" && wallpaperId !== null) {
-      return { kind: "gallery", id: wallpaperId };
-    }
-    if (wallpaperKind === "file" && wallpaperFileName !== null && wallpaperMimeType !== null) {
-      return { kind: "file", fileName: wallpaperFileName, mimeType: wallpaperMimeType };
-    }
-    return null;
-  }, [wallpaperKind, wallpaperId, wallpaperFileName, wallpaperMimeType]);
-  const wallpaperAnimate = resolvedWallpaper.wallpaperAnimate;
-  const wallpaperDim = resolvedWallpaper.wallpaperDim;
-
-  const currentWallpaper = useCallback(
-    (): WallpaperSource | null =>
-      resolveWallpaperPreferences(storedPreferencesOf(appAtomRegistry.get(mobilePreferencesAtom)))
-        .wallpaper,
-    [],
+  const wallpaperPreferences = useMemo(
+    () => resolveWallpaperPreferences(storedPreferences),
+    [storedPreferences],
   );
 
-  const setWallpaperFromPicker = useCallback(
-    async (input: {
-      readonly uri: string;
-      readonly mimeType: string;
-      readonly name?: string | null;
-      readonly sizeBytes?: number | null;
-    }) => {
-      const previous = currentWallpaper();
-      const next = await persistWallpaperFile({ ...input, previous });
-      await savePreferences({ wallpaper: next });
-    },
-    [currentWallpaper, savePreferences],
-  );
+  const currentWallpaper = (): WallpaperSource | null =>
+    resolveWallpaperPreferences(storedPreferencesOf(appAtomRegistry.get(mobilePreferencesAtom)))
+      .wallpaper;
 
-  const setWallpaperFromGallery = useCallback(
-    async (id: string) => {
-      const previous = currentWallpaper();
-      await deleteWallpaperSourceFile(previous);
-      await savePreferences({ wallpaper: { kind: "gallery", id } });
-    },
-    [currentWallpaper, savePreferences],
-  );
+  const setWallpaperFromPicker = async (input: {
+    readonly uri: string;
+    readonly mimeType: string;
+    readonly name?: string | null;
+    readonly sizeBytes?: number | null;
+  }) => {
+    const previous = currentWallpaper();
+    const next = await persistWallpaperFile({ ...input, previous });
+    await savePreferences({ wallpaper: next });
+  };
 
-  const removeWallpaper = useCallback(async () => {
+  const setWallpaperFromGallery = async (id: string) => {
+    const previous = currentWallpaper();
+    await deleteWallpaperSourceFile(previous);
+    await savePreferences({ wallpaper: { kind: "gallery", id } });
+  };
+
+  const removeWallpaper = async () => {
     const previous = currentWallpaper();
     await deleteWallpaperSourceFile(previous);
     await savePreferences({ wallpaper: null });
-  }, [currentWallpaper, savePreferences]);
+  };
 
-  const setWallpaperAnimate = useCallback(
-    (value: boolean) => updatePreferences({ wallpaperAnimate: value }),
-    [updatePreferences],
-  );
-  const setWallpaperDim = useCallback(
-    (value: number) => updatePreferences({ wallpaperDim: value }),
-    [updatePreferences],
-  );
+  const setWallpaperAnimate = (value: boolean) => updatePreferences({ wallpaperAnimate: value });
+  const setWallpaperDim = (value: number) => updatePreferences({ wallpaperDim: value });
 
   const preferencesValue = useMemo(
     (): AppearancePreferencesState => ({
@@ -611,9 +583,9 @@ export function AppearancePreferencesProvider(props: { readonly children: ReactN
       setCodeWordBreak,
       mathRenderingEnabled,
       setMathRenderingEnabled,
-      wallpaper,
-      wallpaperAnimate,
-      wallpaperDim,
+      wallpaper: wallpaperPreferences.wallpaper,
+      wallpaperAnimate: wallpaperPreferences.wallpaperAnimate,
+      wallpaperDim: wallpaperPreferences.wallpaperDim,
       setWallpaperFromPicker,
       setWallpaperFromGallery,
       removeWallpaper,
@@ -645,9 +617,7 @@ export function AppearancePreferencesProvider(props: { readonly children: ReactN
       setCodeWordBreak,
       mathRenderingEnabled,
       setMathRenderingEnabled,
-      wallpaper,
-      wallpaperAnimate,
-      wallpaperDim,
+      wallpaperPreferences,
       setWallpaperFromPicker,
       setWallpaperFromGallery,
       removeWallpaper,

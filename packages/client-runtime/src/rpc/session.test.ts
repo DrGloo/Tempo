@@ -8,7 +8,6 @@ import {
   ServerProvider,
   WS_METHODS,
   UsageLimitSourceId,
-  CALM_HOST_PRESSURE,
 } from "@drgloo/contracts";
 import { splitSocketFrame } from "@drgloo/shared/socketFrameParts";
 import { describe, expect, it } from "@effect/vitest";
@@ -364,11 +363,9 @@ describe("RpcSessionFactory", () => {
         ? splitSocketFrame(frame)
         : [frame];
 
-      // SOCKET_FRAME_PART_BYTES (192 KiB raw UTF-8) assumes ~4x permessage-deflate compression,
-      // so 4000 compressed wire bytes/s is ~16000 raw UTF-8 bytes/s (~12.3s per part, >20s total).
       for (const part of parts) {
         const bytes = new TextEncoder().encode(part);
-        yield* TestClock.adjust((bytes.length / 16000) * 1000);
+        yield* TestClock.adjust((bytes.length / 4000) * 1000);
         socket.serverMessage(new TextDecoder().decode(bytes));
       }
       yield* Fiber.join(readyFiber);
@@ -384,7 +381,7 @@ describe("RpcSessionFactory", () => {
       const readyFiber = yield* Effect.forkChild(session.ready);
       const socket = yield* awaitSocket(sockets);
 
-      expect(socket.url).toBe(`${PREPARED.socketUrl}&frameParts=1&ackWindow=4`);
+      expect(socket.url).toBe(`${PREPARED.socketUrl}&frameParts=1`);
       socket.open();
       yield* completeInitialConfig(socket);
       yield* Fiber.join(readyFiber);
@@ -452,26 +449,6 @@ describe("RpcSessionFactory", () => {
       socket.serverMessage(encodeJson({ _tag: "Pong" }));
 
       expect(yield* session.inboundFrames).toBe(before + 1);
-    }),
-  );
-
-  it.effect("awaits a reply from a request until the next inbound frame", () =>
-    Effect.gen(function* () {
-      const { factory, sockets } = yield* makeFactory();
-      const session = yield* factory.connect(PREPARED);
-      const readyFiber = yield* Effect.forkChild(session.ready);
-      const socket = yield* awaitSocket(sockets);
-      socket.open();
-      yield* completeInitialConfig(socket);
-      yield* Fiber.join(readyFiber);
-      expect(yield* session.awaitingReply).toBe(false);
-
-      yield* Effect.forkChild(session.probe);
-      yield* awaitRequest(socket, 1);
-      expect(yield* session.awaitingReply).toBe(true);
-
-      socket.serverMessage(encodeJson({ _tag: "Pong" }));
-      expect(yield* session.awaitingReply).toBe(false);
     }),
   );
 
@@ -652,7 +629,7 @@ describe("RpcSessionFactory", () => {
     }),
   );
 
-  it.effect("replays theme updates, deletion and memory pressure as authoritative events", () =>
+  it.effect("replays theme updates and deletion as authoritative events", () =>
     Effect.gen(function* () {
       const { factory, sockets } = yield* makeFactory({ environmentThemes: true });
       const session = yield* factory.connect(PREPARED);
@@ -687,17 +664,12 @@ describe("RpcSessionFactory", () => {
         Stream.mapEffect((event) =>
           Deferred.succeed(subscriberStarted, undefined).pipe(Effect.as(event)),
         ),
-        Stream.take(5),
+        Stream.take(4),
         Stream.runCollect,
         Effect.forkChild,
       );
       yield* Deferred.await(subscriberStarted);
       yield* publishConfigEvents(socket, [
-        {
-          version: 1,
-          type: "hostPressureUpdated",
-          payload: { ...CALM_HOST_PRESSURE, memory: "severe" },
-        },
         {
           version: 1,
           type: "environmentThemesUpdated",
@@ -718,24 +690,18 @@ describe("RpcSessionFactory", () => {
       const liveEvents = Array.from(yield* Fiber.join(subscriber));
       expect(liveEvents.map((event) => event.type)).toEqual([
         "snapshot",
-        "hostPressureUpdated",
         "environmentThemesUpdated",
         "environmentThemesUpdated",
         "environmentThemesUpdated",
       ]);
-      expect(liveEvents[3]).toMatchObject({ payload: { themes: replacementThemes } });
+      expect(liveEvents[2]).toMatchObject({ payload: { themes: replacementThemes } });
 
-      // A late subscriber also needs the live pressure, which snapshots never carry.
       const replay = Array.from(
         yield* session
           .subscribeServerConfig({ environmentThemes: true })
-          .pipe(Stream.take(3), Stream.runCollect),
+          .pipe(Stream.take(2), Stream.runCollect),
       );
-      expect(replay.map((event) => event.type)).toEqual([
-        "snapshot",
-        "environmentThemesUpdated",
-        "hostPressureUpdated",
-      ]);
+      expect(replay.map((event) => event.type)).toEqual(["snapshot", "environmentThemesUpdated"]);
       expect(replay[1]).toMatchObject({ payload: { themes: [] } });
 
       let projection = applyServerConfigProjection(Option.none(), {

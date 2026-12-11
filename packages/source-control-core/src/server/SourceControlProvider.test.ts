@@ -1,7 +1,6 @@
 import { assert, it } from "@effect/vitest";
 
 import {
-  repositoryNotFoundDetail,
   repositoryPathFromRemoteUrl,
   transportSafeSourceControlErrorValue,
 } from "./SourceControlProvider.ts";
@@ -15,24 +14,6 @@ it("removes URL credentials, query parameters, and fragments from error transpor
   );
 });
 
-it("keeps clipped repository error details valid Unicode across surrogate boundaries", () => {
-  const straddling = `team/${"a".repeat(250)}🚀`;
-  const clipped = transportSafeSourceControlErrorValue(straddling);
-  assert.strictEqual(clipped, `team/${"a".repeat(250)}`);
-  assert.isTrue(clipped.isWellFormed());
-
-  const detail = repositoryNotFoundDetail(straddling);
-  assert.isTrue(detail.isWellFormed());
-  assert.strictEqual(
-    new TextDecoder().decode(new TextEncoder().encode(detail)),
-    `Repository team/${"a".repeat(250)} was not found. Check the owner and name and try again.`,
-  );
-
-  const exactFit = `team/${"a".repeat(249)}🚀`;
-  assert.strictEqual(transportSafeSourceControlErrorValue(exactFit), exactFit);
-  assert.strictEqual(transportSafeSourceControlErrorValue(`${exactFit}x`), exactFit);
-});
-
 it.each([
   ["git@github.com:DrGloo/tempo.git", "DrGloo/tempo"],
   ["git@github.com:/DrGloo/tempo.git", "DrGloo/tempo"],
@@ -44,7 +25,7 @@ it.each([
   ["https://github.com/DrGloo/tempo.git?view=compact", "DrGloo/tempo"],
   ["https://github.com/DrGloo/tempo.git#section", "DrGloo/tempo"],
   ["C:/repos/tempo", null],
-  ["file:///tmp/DrGloo/tempo.git", null],
+  ["file:///tmp/TempoTools/tempo.git", null],
 ])("reads the repository path of %s", (remoteUrl, expected) => {
   assert.strictEqual(repositoryPathFromRemoteUrl(remoteUrl), expected);
 });

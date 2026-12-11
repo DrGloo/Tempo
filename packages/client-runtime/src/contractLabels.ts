@@ -1,4 +1,3 @@
-import type { MessageResolver } from "./errors/translatable.ts";
 /**
  * Translatable copies of the English labels in `@drgloo/contracts` helpers. Same ids, same
  * English; apps call these instead of the contracts helpers so the text follows the UI language.
@@ -11,15 +10,13 @@ import {
   type ManagedPolicySummary,
   type ProjectCloneSnapshot,
   type ProjectCloneStage,
-  type ProviderRuntimeModeLimit,
-  RUN_STOPPED_BY_PROVIDER_REASON,
-  RUN_STOPPED_BY_USER_REASON,
   type RuntimeMode,
   type WorktreeSetupStageId,
   worktreeSetupStageLabel as contractsWorktreeSetupStageLabel,
 } from "@drgloo/contracts";
 import type { IdleCompactionMode } from "@drgloo/contracts/settings";
 import { mFallback, msg } from "gt-i18n";
+import type { MFunctionType } from "gt-i18n/types";
 
 // Contracts decides each stage's English label; this table only makes that text translatable.
 const WORKTREE_SETUP_STAGE_LABELS: Readonly<Record<string, string>> = {
@@ -33,24 +30,13 @@ const WORKTREE_SETUP_STAGE_LABELS: Readonly<Record<string, string>> = {
 /** @public */
 export function worktreeSetupStageLabel(
   id: WorktreeSetupStageId,
-  resolve: MessageResolver = mFallback,
+  resolve: MFunctionType = mFallback,
 ): string {
   const english = contractsWorktreeSetupStageLabel(id);
   return resolve(WORKTREE_SETUP_STAGE_LABELS[english] ?? english);
 }
 
-// Other stop reasons are an agent's own words and show as written.
-const RUN_STOP_REASON_LABELS: Readonly<Record<string, string>> = {
-  [RUN_STOPPED_BY_USER_REASON]: msg("Stopped by user"),
-  [RUN_STOPPED_BY_PROVIDER_REASON]: msg("Stopped by the provider"),
-};
-
-export function runStopReasonLabel(reason: string, resolve: MessageResolver = mFallback): string {
-  const label = RUN_STOP_REASON_LABELS[reason];
-  return label === undefined ? reason : resolve(label);
-}
-
-const PROJECT_CLONE_STAGE_LABELS: Record<ProjectCloneStage, string | string> = {
+const PROJECT_CLONE_STAGE_LABELS: Record<ProjectCloneStage, string> = {
   connecting: msg("Connecting", { $context: "git clone stage" }),
   counting: msg("Counting objects"),
   receiving: msg("Receiving objects"),
@@ -61,7 +47,7 @@ const PROJECT_CLONE_STAGE_LABELS: Record<ProjectCloneStage, string | string> = {
 /** @public */
 export function projectCloneStageLabel(
   stage: ProjectCloneStage,
-  resolve: MessageResolver = mFallback,
+  resolve: MFunctionType = mFallback,
 ): string {
   return resolve(PROJECT_CLONE_STAGE_LABELS[stage]);
 }
@@ -69,7 +55,7 @@ export function projectCloneStageLabel(
 /** @public */
 export function projectCloneProgressSummary(
   snapshot: Pick<ProjectCloneSnapshot, "stage" | "percent" | "detail" | "stalled">,
-  resolve: MessageResolver = mFallback,
+  resolve: MFunctionType = mFallback,
 ): string {
   const parts = [projectCloneStageLabel(snapshot.stage, resolve)];
   if (snapshot.percent !== null) parts.push(`${snapshot.percent}%`);
@@ -82,7 +68,7 @@ export function projectCloneProgressSummary(
 /** @public */
 export function managedUpdatesMessage(
   organization: string,
-  resolve: MessageResolver = mFallback,
+  resolve: MFunctionType = mFallback,
 ): string {
   return resolve(msg("{organization} manages Tempo updates.", { organization }));
 }
@@ -90,7 +76,7 @@ export function managedUpdatesMessage(
 /** @public */
 export function managedNightlyDeniedMessage(
   organization: string,
-  resolve: MessageResolver = mFallback,
+  resolve: MFunctionType = mFallback,
 ): string {
   return resolve(
     msg("{organization} manages Tempo updates. Only stable releases can be installed.", {
@@ -102,7 +88,7 @@ export function managedNightlyDeniedMessage(
 /** @public */
 export function managedUpdatesDenial(
   summary: ManagedPolicySummary | undefined,
-  resolve: MessageResolver = mFallback,
+  resolve: MFunctionType = mFallback,
 ): string | undefined {
   return summary !== undefined && contractsManagedUpdatesDenial(summary) !== undefined
     ? managedUpdatesMessage(summary.organization, resolve)
@@ -113,7 +99,7 @@ export function managedUpdatesDenial(
 export function managedRuntimeModeCeilingMessage(
   organization: string,
   ceiling: RuntimeMode,
-  resolve: MessageResolver = mFallback,
+  resolve: MFunctionType = mFallback,
 ): string {
   switch (ceiling) {
     case "approval-required":
@@ -131,33 +117,12 @@ export function managedRuntimeModeCeilingMessage(
 export function managedRuntimeModeDenial(
   summary: ManagedPolicySummary | undefined,
   mode: RuntimeMode,
-  resolve: MessageResolver = mFallback,
+  resolve: MFunctionType = mFallback,
 ): string | undefined {
   const ceiling = summary?.limits?.maxRuntimeMode;
   return summary !== undefined && ceiling !== undefined && isRuntimeModeAbove(mode, ceiling)
     ? managedRuntimeModeCeilingMessage(summary.organization, ceiling, resolve)
     : undefined;
-}
-
-/** Why a provider cannot run `mode` in the current folder, or undefined when it can. */
-export function providerRuntimeModeLimitMessage(
-  limits: ReadonlyArray<ProviderRuntimeModeLimit> | undefined,
-  mode: RuntimeMode,
-  resolve: MessageResolver = mFallback,
-): string | undefined {
-  const limit = limits?.find((candidate) => candidate.mode === mode);
-  if (limit === undefined) return undefined;
-  // Only Claude's auto mode reports limits today.
-  switch (limit.reason) {
-    case "managed-settings":
-      return resolve(msg("Your organization's Claude settings turn auto mode off."));
-    case "user-settings":
-      return resolve(msg("Your Claude settings turn auto mode off."));
-    case "project-settings":
-      return resolve(msg("This project's Claude settings turn auto mode off."));
-    case "settings":
-      return resolve(msg("Claude's settings turn auto mode off."));
-  }
 }
 
 export type ManagedCapability =
@@ -171,7 +136,7 @@ export type ManagedCapability =
 function managedCapabilityDeniedMessage(
   organization: string,
   capability: ManagedCapability,
-  resolve: MessageResolver,
+  resolve: MFunctionType,
 ): string {
   switch (capability) {
     case "remoteClients":
@@ -190,7 +155,9 @@ function managedCapabilityDeniedMessage(
       );
     case "browserCookieImport":
       return resolve(
-        msg("{organization}'s policy does not allow importing browser cookies.", { organization }),
+        msg("{organization}'s policy does not allow importing browser cookies.", {
+          organization,
+        }),
       );
     case "previewTunnel":
       return resolve(
@@ -212,7 +179,7 @@ function managedCapabilityDeniedMessage(
 export function managedCapabilityDenial(
   summary: ManagedPolicySummary | undefined,
   capability: ManagedCapability,
-  resolve: MessageResolver = mFallback,
+  resolve: MFunctionType = mFallback,
 ): string | undefined {
   return summary !== undefined &&
     contractsManagedCapabilityDenial(summary, capability) !== undefined
@@ -220,7 +187,7 @@ export function managedCapabilityDenial(
     : undefined;
 }
 
-const IDLE_COMPACTION_MODE_LABELS: Record<IdleCompactionMode | "default", string | string> = {
+const IDLE_COMPACTION_MODE_LABELS: Record<IdleCompactionMode | "default", string> = {
   default: msg("Use default"),
   onReturn: msg("When you return"),
   beforeCacheExpires: msg("Before the cache expires (beta)"),
@@ -230,7 +197,7 @@ const IDLE_COMPACTION_MODE_LABELS: Record<IdleCompactionMode | "default", string
 /** @public Labels for `IDLE_COMPACTION_MODES` values, plus the per-instance "default". */
 export function idleCompactionModeLabel(
   mode: IdleCompactionMode | "default",
-  resolve: MessageResolver = mFallback,
+  resolve: MFunctionType = mFallback,
 ): string {
   return resolve(IDLE_COMPACTION_MODE_LABELS[mode]);
 }
@@ -264,7 +231,7 @@ const BROWSER_IMPORT_FAILURE_MESSAGES: Record<BrowserImportFailureReason, string
 /** @public `BROWSER_IMPORT_FAILURE_COPY[reason]`, translated. */
 export function browserImportFailureMessage(
   reason: BrowserImportFailureReason,
-  resolve: MessageResolver = mFallback,
+  resolve: MFunctionType = mFallback,
 ): string {
   return resolve(BROWSER_IMPORT_FAILURE_MESSAGES[reason]);
 }
@@ -280,15 +247,26 @@ const INSTALL_HINTS = [
   }),
   msg(
     "Install the GitHub command-line tool ({cli}) via {url} or your package manager (for example {command}).",
-    { cli: "`gh`", url: "https://cli.github.com/", command: "`brew install gh`" },
+    {
+      cli: "`gh`",
+      url: "https://cli.github.com/",
+      command: "`brew install gh`",
+    },
   ),
   msg(
     "Install the GitLab command-line tool ({cli}) from {url} or your package manager (for example {command}).",
-    { cli: "`glab`", url: "https://gitlab.com/gitlab-org/cli", command: "`brew install glab`" },
+    {
+      cli: "`glab`",
+      url: "https://gitlab.com/gitlab-org/cli",
+      command: "`brew install glab`",
+    },
   ),
   msg(
     "Install the Azure command-line tools ({cli}), then enable Azure DevOps support with {command}.",
-    { cli: "`az`", command: "`az extension add --name azure-devops`" },
+    {
+      cli: "`az`",
+      command: "`az extension add --name azure-devops`",
+    },
   ),
   msg("Add a Bitbucket token in Settings → Source control & issues."),
   msg("Install the Origin CLI with {install}, then run {login}.", {
@@ -296,14 +274,14 @@ const INSTALL_HINTS = [
     login: "`origin auth login`",
   }),
   msg(
-    "Install {fj} 0.6 or later from {fjUrl} and run {fjLogin}, or install {gt} 2.0 or later from {gtUrl} and run {gtLogin} for each Forgejo or Gitea server.",
+    "Install {fj} 0.6 or later from {fjUrl} and run {fjLogin}, or install {tea} 0.16 or later from {teaUrl} and run {teaLogin} for each Forgejo or Gitea server.",
     {
       fj: "`fj`",
       fjUrl: "https://codeberg.org/forgejo-contrib/forgejo-cli",
       fjLogin: "`fj --host <server-url> auth add-token`",
-      gt: "`gt`",
-      gtUrl: "https://gitea.com/gitea/cli",
-      gtLogin: "`gt auth login --host <server-url>`",
+      tea: "`tea`",
+      teaUrl: "https://gitea.com/gitea/tea",
+      teaLogin: "`tea login add`",
     },
   ),
   msg(
@@ -327,7 +305,7 @@ const INSTALL_HINTS = [
 /** @public A source-control `installHint`, translated when it is one of the server's fixed hints. */
 export function sourceControlInstallHintText(
   hint: string,
-  resolve: MessageResolver = mFallback,
+  resolve: MFunctionType = mFallback,
 ): string {
   const known = INSTALL_HINTS.find((entry) => mFallback(entry) === hint);
   return known === undefined ? hint : resolve(known);

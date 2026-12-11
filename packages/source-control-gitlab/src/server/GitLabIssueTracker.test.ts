@@ -18,14 +18,14 @@ const ISSUE = {
   created_at: "2026-07-01T00:00:00Z",
   updated_at: "2026-07-03T00:00:00Z",
   closed_at: "2026-07-03T00:00:00Z",
-  assignees: [{ id: 2, username: "sam", name: null }],
+  assignees: [{ id: 2, username: "theo", name: null }],
   labels: ["bug", " "],
   user_notes_count: 3,
 };
 
 /** Every endpoint the detail read touches, answered by the path `glab api` is given. */
 function answer(path: string): string {
-  if (path === "user") return encode({ username: "alex" });
+  if (path === "user") return encode({ username: "julius" });
   if (path === "projects/acme%2Fweb/issues?iids[]=42&with_labels_details=true&per_page=1") {
     return encode([
       {
@@ -42,27 +42,27 @@ function answer(path: string): string {
       {
         id: 7,
         body: "Repro attached.",
-        author: { username: "alex" },
+        author: { username: "julius" },
         created_at: "2026-07-02T00:00:00Z",
       },
       {
         id: 8,
         body: "closed",
-        author: { username: "sam" },
+        author: { username: "theo" },
         created_at: "2026-07-03T00:00:00Z",
         system: true,
       },
       {
         id: 9,
         body: "added ~7 label",
-        author: { username: "sam" },
+        author: { username: "theo" },
         created_at: "2026-07-03T00:00:00Z",
         system: true,
       },
       {
         id: 10,
         body: "mentioned in merge request api!51",
-        author: { username: "sam" },
+        author: { username: "theo" },
         created_at: "2026-07-04T00:00:00Z",
         system: true,
       },
@@ -74,7 +74,7 @@ function answer(path: string): string {
         id: 3,
         action: "add",
         created_at: "2026-07-01T01:00:00Z",
-        user: { username: "sam" },
+        user: { username: "theo" },
         label: { name: "bug" },
       },
     ]);
@@ -110,12 +110,12 @@ function answer(path: string): string {
     ]);
   }
   if (path.startsWith("projects/acme%2Fweb/issues/42/award_emoji")) {
-    return encode([{ id: 11, name: "eyes", user: { username: "sam" } }]);
+    return encode([{ id: 11, name: "eyes", user: { username: "theo" } }]);
   }
   if (path === "graphql") {
     return encode({
       data: {
-        currentUser: { username: "alex" },
+        currentUser: { username: "julius" },
         project: {
           mergeRequest: {
             notes: {
@@ -125,8 +125,8 @@ function answer(path: string): string {
                   id: "gid://gitlab/Note/7",
                   awardEmoji: {
                     nodes: [
-                      { name: "thumbsup", user: { username: "alex" } },
-                      { name: "thumbsup", user: { username: "sam" } },
+                      { name: "thumbsup", user: { username: "julius" } },
+                      { name: "thumbsup", user: { username: "theo" } },
                     ],
                   },
                 },
@@ -191,22 +191,22 @@ describe("GitLabIssueTracker", () => {
           { category: "closed", name: "Closed" },
         ],
         author: { login: "octocat", name: "Octo Cat" },
-        assignees: [{ login: "sam" }],
+        assignees: [{ login: "theo" }],
         labels: [{ name: "bug", color: "#E24329", description: "Something is broken" }],
         commentCount: 3,
-        viewer: "alex",
+        viewer: "julius",
         viewerPermissions: { setState: true, edit: true, labels: true, assignees: true },
         commentsCursor: null,
-        reactions: [{ content: "eyes", count: 1, actors: ["sam"], viewerHasReacted: false }],
+        reactions: [{ content: "eyes", count: 1, actors: ["theo"], viewerHasReacted: false }],
       });
       expect(issue.comments).toEqual([
         {
           id: "7",
-          author: { login: "alex", name: null, avatarUrl: null },
+          author: { login: "julius", name: null, avatarUrl: null },
           body: "Repro attached.",
           createdAt: "2026-07-02T00:00:00Z",
           url: null,
-          reactions: [{ content: "thumbs-up", count: 2, actors: ["sam"], viewerHasReacted: true }],
+          reactions: [{ content: "thumbs-up", count: 2, actors: ["theo"], viewerHasReacted: true }],
         },
       ]);
       // System notes become events; label notes are dropped in favour of the label events.
@@ -231,120 +231,6 @@ describe("GitLabIssueTracker", () => {
     }),
   );
 
-  it.effect("loads the detail without comment reactions where GitLab has no Note.awardEmoji", () =>
-    Effect.gen(function* () {
-      // GitLab before 16.1 has no `Note.awardEmoji`; glab exits 1 on any query naming it.
-      const api = yield* GitLabIssueTracker.make.pipe(
-        Effect.provide(
-          Layer.mock(GitLabCli.GitLabCli)({
-            execute: (input) =>
-              input.args[1] === "graphql"
-                ? Effect.fail(
-                    new GitLabCli.GitLabCliCommandError({
-                      operation: "execute",
-                      command: "glab",
-                      cwd: input.cwd,
-                      cause: new Error("glab: Field 'awardEmoji' doesn't exist on type 'Note'"),
-                    }),
-                  )
-                : Effect.succeed(TestSourceControlHost.processOutput(answer(input.args[1]!))),
-          }),
-        ),
-      );
-      const target = { cwd: "/w", host: "gitlab.example.com", scope: "acme/web", key: "42" };
-      const issue = yield* api.getIssue(target);
-      expect(issue.comments.map((comment) => [comment.id, comment.reactions])).toEqual([["7", []]]);
-      expect(issue.reactions).toEqual([
-        { content: "eyes", count: 1, actors: ["sam"], viewerHasReacted: false },
-      ]);
-      const later = yield* api.getComments({ ...target, cursor: "2:after-100" });
-      expect(later.comments.map((comment) => comment.reactions)).toEqual([[]]);
-    }),
-  );
-
-  it.effect("keeps system events after the first hundred notes in the issue timeline", () =>
-    Effect.gen(function* () {
-      const firstPage = Array.from({ length: 100 }, (_, index) => ({
-        id: index + 1000,
-        body: "Discussion",
-        author: { username: "alex" },
-        created_at: "2026-07-02T00:00:00Z",
-      }));
-      const api = yield* tracker((args) => {
-        const path = args[1]!;
-        if (path.includes("/notes?")) {
-          const page = new URLSearchParams(path.split("?")[1]).get("page");
-          if (page === "1") return encode(firstPage);
-          if (page === "2") {
-            return encode([
-              {
-                id: 1100,
-                body: "closed",
-                system: true,
-                author: { username: "sam" },
-                created_at: "2026-07-03T00:00:00Z",
-              },
-            ]);
-          }
-          return encode([]);
-        }
-        return answer(path);
-      });
-      const target = { cwd: "/w", host: "gitlab.com", scope: "acme/web", key: "42" };
-      const issue = yield* api.getIssue(target);
-      let cursor = issue.commentsCursor;
-      while (cursor !== null) {
-        cursor = (yield* api.getComments({ ...target, cursor })).nextCursor;
-      }
-      expect(issue.events).toContainEqual(
-        expect.objectContaining({ id: "note-1100", kind: "closed" }),
-      );
-    }),
-  );
-
-  it.effect("follows GitLab's next page past a short page of notes", () =>
-    Effect.gen(function* () {
-      const notes = (next: string, rows: ReadonlyArray<unknown>) =>
-        `HTTP/2.0 200 OK\r\nContent-Type: application/json\r\nX-Next-Page: ${next}\r\nX-Page: 1\r\n\r\n${encode(rows)}`;
-      const api = yield* tracker((args) => {
-        const path = args[1]!;
-        if (path.includes("/notes?")) {
-          const params = new URLSearchParams(path.split("?")[1]);
-          if (params.get("activity_filter") === "only_activity") {
-            return params.get("page") === "1"
-              ? notes("2", [])
-              : notes("", [
-                  {
-                    id: 300,
-                    body: "closed",
-                    system: true,
-                    author: { username: "sam" },
-                    created_at: "2026-07-03T00:00:00Z",
-                  },
-                ]);
-          }
-          return notes("2", [
-            {
-              id: 1,
-              body: "Hi",
-              author: { username: "alex" },
-              created_at: "2026-07-02T00:00:00Z",
-            },
-          ]);
-        }
-        return answer(path);
-      });
-      const issue = yield* api.getIssue({
-        cwd: "/w",
-        host: "gitlab.com",
-        scope: "acme/web",
-        key: "42",
-      });
-      expect(issue.commentsCursor).toBe("2");
-      expect(issue.events.map((event) => event.id)).toEqual(["label-3", "note-300"]);
-    }),
-  );
-
   it.effect("pages a listing by GitLab's page number and stops on a short page", () =>
     Effect.gen(function* () {
       const paths: string[] = [];
@@ -358,13 +244,13 @@ describe("GitLabIssueTracker", () => {
         scope: "acme/web",
         state: "open",
         involvement: "assigned",
-        viewer: "alex",
+        viewer: "julius",
         sort: "updated",
         limit: 1,
         cursor: "3",
       });
       expect(paths[0]).toBe(
-        "projects/acme%2Fweb/issues?state=opened&assignee_username=alex&order_by=updated_at&sort=desc&with_labels_details=true&per_page=1&page=3",
+        "projects/acme%2Fweb/issues?state=opened&assignee_username=julius&order_by=updated_at&sort=desc&with_labels_details=true&per_page=1&page=3",
       );
       // A named assignee takes the one parameter GitLab reads, so "assigned to me" drops rows here.
       const both = yield* api.listIssues({
@@ -373,49 +259,20 @@ describe("GitLabIssueTracker", () => {
         scope: "acme/web",
         state: "open",
         involvement: "assigned",
-        viewer: "alex",
+        viewer: "julius",
         labels: ["bug", "needs triage"],
-        assignee: "sam",
+        assignee: "theo",
         sort: "created",
         limit: 1,
       });
       expect(paths[1]).toBe(
-        "projects/acme%2Fweb/issues?state=opened&labels=bug%2Cneeds%20triage&assignee_username=sam&order_by=created_at&sort=desc&with_labels_details=true&per_page=1&page=1",
+        "projects/acme%2Fweb/issues?state=opened&labels=bug%2Cneeds%20triage&assignee_username=theo&order_by=created_at&sort=desc&with_labels_details=true&per_page=1&page=1",
       );
       expect(both.items).toEqual([]);
       expect(page.items[0]?.key).toBe("42");
       // A host that ignores with_labels_details still sends names, which keep their chips.
       expect(page.items[0]?.labels).toEqual([{ name: "bug", color: null }]);
       expect(page.nextCursor).toBe("4");
-    }),
-  );
-
-  it.effect("removes the viewer's own award by id, paging until it is found", () =>
-    Effect.gen(function* () {
-      const calls: string[] = [];
-      const api = yield* tracker((args) => {
-        const path = args[1]!;
-        calls.push(args.includes("DELETE") ? `DELETE ${path}` : path);
-        if (path === "user") return encode({ username: "alex" });
-        if (path.endsWith("page=1")) {
-          return encode([{ id: 1, name: "thumbsup", user: { username: "sam" } }]);
-        }
-        if (path.endsWith("page=2") && path.includes("/notes/7/")) {
-          return encode([{ id: 9, name: "thumbsup", user: { username: "alex" } }]);
-        }
-        return "[]";
-      });
-      const target = { cwd: "/w", host: "gitlab.com", scope: "acme/web", key: "42" };
-      yield* api.setReaction!({ ...target, subjectId: "7", content: "thumbs-up", reacted: false });
-      expect(calls.at(-1)).toBe("DELETE projects/acme%2Fweb/issues/42/notes/7/award_emoji/9");
-      // Nothing to delete is success, with no DELETE sent.
-      calls.length = 0;
-      yield* api.setReaction!({ ...target, content: "thumbs-up", reacted: false });
-      expect(calls).toEqual([
-        "user",
-        "projects/acme%2Fweb/issues/42/award_emoji?per_page=100&page=1",
-        "projects/acme%2Fweb/issues/42/award_emoji?per_page=100&page=2",
-      ]);
     }),
   );
 
@@ -427,14 +284,14 @@ describe("GitLabIssueTracker", () => {
         const path = args[1]!;
         calls.push(path);
         if (input.stdin !== undefined) bodies.push(input.stdin);
-        if (path === "users?username=sam") return encode([{ id: 2, username: "sam" }]);
+        if (path === "users?username=theo") return encode([{ id: 2, username: "theo" }]);
         if (path.startsWith("users?username=")) return "[]";
         return "{}";
       });
       const target = { cwd: "/w", host: "gitlab.com", scope: "acme/web", key: "42" };
       // The issue's own assignee comes back by login; a newly picked one by id.
-      yield* api.update!({ ...target, assignees: ["sam", "7"] });
-      expect(calls).toEqual(["users?username=sam", "projects/acme%2Fweb/issues/42"]);
+      yield* api.update!({ ...target, assignees: ["theo", "7"] });
+      expect(calls).toEqual(["users?username=theo", "projects/acme%2Fweb/issues/42"]);
       expect(JSON.parse(bodies.at(-1)!)).toEqual({ assignee_ids: [2, 7] });
       const error = yield* Effect.flip(api.update!({ ...target, assignees: ["nobody"] }));
       expect(error.reason).toBe("failed");
@@ -458,21 +315,6 @@ describe("GitLabIssueTracker", () => {
         ["projects/acme%2Fweb/issues/42", { state_event: "close" }],
         ["projects/acme%2Fweb/issues/42", { state_event: "reopen" }],
       ]);
-    }),
-  );
-
-  it.effect("refuses a key that names no GitLab issue without a request", () =>
-    Effect.gen(function* () {
-      let requests = 0;
-      const api = yield* tracker(() => {
-        requests += 1;
-        return "{}";
-      });
-      const error = yield* Effect.flip(
-        api.getIssue({ cwd: "/w", host: "gitlab.com", scope: "acme/web", key: "ENG-42" }),
-      );
-      expect(error.reason).toBe("not-found");
-      expect(requests).toBe(0);
     }),
   );
 });

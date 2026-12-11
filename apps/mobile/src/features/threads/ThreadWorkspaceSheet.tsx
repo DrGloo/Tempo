@@ -18,7 +18,7 @@ import { SheetHeader } from "../../components/ui/SheetHeader";
 import { useProject, useProjects, useThreadShell } from "../../state/entities";
 import { projectEnvironment } from "../../state/projects";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { useCanMoveThreadWorkspace, type useMissingWorkspace } from "./useThreadWorkspace";
+import { missingWorkspace, useCanMoveThreadWorkspace } from "./useThreadWorkspace";
 
 type WorkspaceTarget = {
   readonly environmentId: EnvironmentId;
@@ -31,7 +31,7 @@ export function MissingWorkspaceCard({
   workspace,
 }: {
   readonly thread: EnvironmentThreadShell;
-  readonly workspace: NonNullable<ReturnType<typeof useMissingWorkspace>>;
+  readonly workspace: NonNullable<ReturnType<typeof missingWorkspace>>;
 }) {
   const gt = useGT();
   const navigation = useNavigation();

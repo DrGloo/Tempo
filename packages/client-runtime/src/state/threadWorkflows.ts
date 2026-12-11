@@ -1,3 +1,4 @@
+import { isSlashCommand } from "@drgloo/shared/composerTrigger";
 import {
   type ChatAttachment,
   isCompactionCommandMessage,
@@ -5,9 +6,8 @@ import {
   type OrchestrationV2ProviderCapabilities,
 } from "@drgloo/contracts";
 import { copySorted } from "@drgloo/shared/Array";
-import { isSlashCommand } from "@drgloo/shared/composerTrigger";
 import { mFallback, msg } from "gt-i18n";
-import type { MessageResolver } from "../errors/translatable.ts";
+import type { MFunctionType } from "gt-i18n/types";
 
 import { compactionBlocksSteering } from "./composerDispatch.ts";
 import type { ThreadStructure } from "./models.ts";
@@ -33,6 +33,8 @@ export interface QueuedThreadRun {
   readonly context?: Message["context"];
   /** After Stop the server still moves a queued command first, but rejects a steer. */
   readonly stopBlocksPromotion: boolean;
+  /** A fresh session or a requested result needs its own turn: it may skip compaction, not steer. */
+  readonly startsOwnTurn: boolean;
   /** Carries the attribution a sent message shows: automation, agent sender, or guest. */
   readonly message?: Message;
 }
@@ -49,6 +51,21 @@ export interface ThreadQueueWorkflowState {
 
 export function resolveActiveThreadRun(projection: Pick<Projection, "runs">): Run | null {
   return projection.runs.findLast((run) => ACTIVE_RUN_STATUSES.has(run.status)) ?? null;
+}
+
+/**
+ * The mode the running turn started in, from its active attempt. Compare it with the thread's
+ * mode whatever the provider: Codex keeps its starting policy for the whole turn.
+ * Null when no turn runs or the server does not record the starting mode.
+ */
+export function runningTurnRuntimeMode(
+  projection: Pick<Projection, "runs" | "attempts"> | null | undefined,
+): Projection["thread"]["runtimeMode"] | null {
+  if (projection == null) return null;
+  const run = resolveActiveThreadRun(projection);
+  if (run === null || run.activeAttemptId === null) return null;
+  const attempt = projection.attempts.find((candidate) => candidate.id === run.activeAttemptId);
+  return attempt?.startedModes?.runtimeMode ?? null;
 }
 
 /**
@@ -166,21 +183,6 @@ export function threadSupportsProviderHandoff(projection: Projection | null | un
   );
 }
 
-/**
- * The mode the running turn started in, from its active attempt. Compare it with the thread's
- * mode whatever the provider: Codex keeps its starting policy for the whole turn.
- * Null when no turn runs or the server does not record the starting mode.
- */
-export function runningTurnRuntimeMode(
-  projection: Pick<Projection, "runs" | "attempts"> | null | undefined,
-): Projection["thread"]["runtimeMode"] | null {
-  if (projection == null) return null;
-  const run = resolveActiveThreadRun(projection);
-  if (run === null || run.activeAttemptId === null) return null;
-  const attempt = projection.attempts.find((candidate) => candidate.id === run.activeAttemptId);
-  return attempt?.startedModes?.runtimeMode ?? null;
-}
-
 export function getUserQueuedThreadRuns(
   projection: Pick<Projection, "runs" | "messages">,
 ): ReadonlyArray<Run> {
@@ -201,7 +203,7 @@ export function getUserQueuedThreadRuns(
 
 export function deriveThreadQueueWorkflowState(
   projection: Projection,
-  resolve: MessageResolver = mFallback,
+  resolve: MFunctionType = mFallback,
 ): ThreadQueueWorkflowState {
   const activeRun = resolveActiveThreadRun(projection);
   const session = resolveThreadProviderSession(projection);
@@ -233,6 +235,7 @@ export function deriveThreadQueueWorkflowState(
       attachments: message?.attachments ?? [],
       messageId: run.userMessageId,
       stopBlocksPromotion: stopRequested && !(message !== undefined && isSlashCommand(message)),
+      startsOwnTurn: run.freshContext === true || run.outputSchema !== undefined,
       ...(message?.context ? { context: message.context } : {}),
       ...(message ? { message } : {}),
     };

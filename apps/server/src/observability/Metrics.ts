@@ -15,11 +15,11 @@ export const rpcRequestDuration = Metric.timer("tempo_rpc_request_duration", {
   description: "RPC request handling duration.",
 });
 
-export const orchestrationCommandsTotal = Metric.counter("tempo_orchestration_commands_total", {
+const orchestrationCommandsTotal = Metric.counter("tempo_orchestration_commands_total", {
   description: "Total orchestration commands dispatched, by outcome.",
 });
 
-export const orchestrationCommandDuration = Metric.timer("tempo_orchestration_command_duration", {
+const orchestrationCommandDuration = Metric.timer("tempo_orchestration_command_duration", {
   description: "Orchestration command handling duration, excluding thread dispatch lock wait.",
 });
 
@@ -100,6 +100,10 @@ export const webhookDeliveriesTotal = Metric.counter("tempo_webhook_deliveries_t
 
 export const webhookDeliveryDuration = Metric.timer("tempo_webhook_delivery_duration", {
   description: "Time to verify, log, and enqueue one webhook request.",
+});
+
+export const webhookHeldDelay = Metric.timer("tempo_webhook_held_delay", {
+  description: "Time a webhook request waited before this environment handled it.",
 });
 
 export const webhookRunsTotal = Metric.counter("tempo_webhook_runs_total", {

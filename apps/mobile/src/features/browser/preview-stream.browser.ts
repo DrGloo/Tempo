@@ -229,6 +229,7 @@ export function start(configuration: PreviewStreamConfiguration) {
         onUnauthorized: () => post({ type: "unauthorized" }),
         onGone: () => post({ type: "gone" }),
         onHostSetup: (setup) => post({ type: "hostSetup", ...setup }),
+        onUnavailable: (reason) => post({ type: "status", status: "error", detail: reason }),
       },
     );
     client = next;
@@ -248,12 +249,10 @@ export function start(configuration: PreviewStreamConfiguration) {
     const height = Math.round((interactive ? next.height : side) * ratio);
     if (cap && cap.width >= width && cap.height >= height) return;
     cap = { width: Math.max(width, cap?.width ?? 0), height: Math.max(height, cap?.height ?? 0) };
+    // Reconnecting makes this a new viewer and drops the control it holds; older servers need it.
+    if (client?.setFrameCap(cap.width, cap.height)) return;
     // A new socket would release control, and agent-owned tabs do not hand it back.
-    if (
-      control?.controller === "you" &&
-      send({ type: "maxSize", maxWidth: cap.width, maxHeight: cap.height })
-    )
-      return;
+    if (control?.controller === "you") return;
     connect();
   };
   const observer = new ResizeObserver(() => {

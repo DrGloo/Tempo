@@ -1,7 +1,7 @@
 # Tempo Mobile
 
 > [!NOTE]
-> Tempo's mobile app is not published in any app store. This guide covers building it from source.
+> To install the released app from the App Store or Google Play, see [Mobile app](../../docs/user/install.md#mobile-app). This guide covers building it from source.
 
 ## Quickstart
 
@@ -12,12 +12,13 @@ This app has three variants:
 
 - `development`: Expo dev client, installable side-by-side as `Tempo Dev`
 - `preview`: persistent internal preview build, installable side-by-side as `Tempo Preview`
-- `production`: release build as `Tempo`
+- `production`: store/release build as `Tempo`
 
 Run commands from `apps/mobile`.
 
-Optional build configuration belongs in the repository-root `.env` or `.env.local`, not an
-`apps/mobile/.env` file. See [`../../.env.example`](../../.env.example).
+Tempo Connect is optional and disabled in a fresh clone. Public configuration belongs in the
+repository-root `.env` or `.env.local`, not an `apps/mobile/.env` file. See
+[`../../.env.example`](../../.env.example).
 
 ## Development
 
@@ -33,16 +34,33 @@ vp run dev:client
 The device argument can be omitted when exactly one device is booted or connected. The helper
 compares this checkout's Expo fingerprint and the installed binary with its last install record,
 and reuses a matching client. Otherwise it installs the build for that fingerprint from
-`~/.cache/tempo/native-clients/artifacts`, and builds it on this machine when that cache does not
-have it. One iOS simulator build serves every iPhone and iPad simulator, and one APK per ABI
-(x86_64 or arm64-v8a) serves every emulator and phone of that ABI. Build output goes to the log
-file it prints (`TEMPO_NATIVE_CLIENT_VERBOSE=1` streams it instead). Physical iPhones still use
-`vp run ios:dev`.
+`~/.cache/tempo/native-clients/artifacts`, then the shared task cache, and builds only when
+neither has it. A build runs in the `Mobile Dev Client` workflow (Blacksmith runners with warm
+Gradle and ccache state, and a macOS runner for iOS) when `gh` may dispatch workflows on
+`drgloo/tempo` and HEAD is pushed; the helper waits for the client in the shared cache.
+Otherwise, or when HEAD lacks your native edits or `TEMPO_NATIVE_CLIENT_BUILD=local` is set, it builds
+on this machine. Main's client is built there on every native change, so most checkouts hit. One
+iOS simulator build serves every iPhone and iPad simulator, and one APK per ABI (x86_64 or
+arm64-v8a) serves every emulator and phone of that ABI. Build output goes to the log file it prints
+(`TEMPO_NATIVE_CLIENT_VERBOSE=1` streams it instead). Builds are shared back when your task-cache login
+(`bash infra/task-cache/install.sh`) can write. `TEMPO_NATIVE_CLIENT_CACHE=read` skips the upload and
+`off` skips the shared cache. Physical iPhones still use `vp run ios:dev`.
+
+A machine that must never build native clients (one short on memory, or shared with other work)
+can make this helper remote-only: create an empty `~/.config/tempo-task-cache/remote-only` file, or set
+`TEMPO_NATIVE_CLIENT_BUILD=remote`. The file wins over `TEMPO_NATIVE_CLIENT_BUILD=local`, and a file the
+helper cannot check counts as present. It still uses installed clients, local and shared cache hits,
+and Blacksmith builds (which need the task-cache login and a `gh` that may dispatch the workflow).
+When those miss, it fails with the next steps instead of building here or on EAS. Running
+`vp run android:dev`, `expo run`, or `./gradlew` directly is not affected.
 
 `--session <name>` installs into an agent-device session opened elsewhere, such as a device pool
 or a cloud simulator, instead of a local device: `vp run mobile:install android --session pool-1
---metro http://<this-machine>:8081`. It uses the locally cached build (x86_64 by default; `--abi`
-for ARM) and builds it here on a cache miss.
+--metro http://<this-machine>:8081`. Android defaults to x86_64. Use `--abi arm64-v8a` for ARM.
+With a `ci-reader` login, the session host can download the client directly from the shared cache.
+If that login is missing or the download fails, the helper resolves the client as for a local
+install and sends it to the device. The writer token stays on the caller's machine.
+Use `--prepare` to resolve the client before starting a device lease.
 
 For a read-only decision, run `node ../../scripts/mobile-native-client.ts check <ios|android>
 [device]`: exit 0 means compatible, 2 means an install is needed, and 1 means an operational error.
@@ -122,15 +140,38 @@ node ../../scripts/mobile-native-static-check.ts
 
 The native lint task runs SwiftLint for Swift plus ktlint and detekt for Kotlin. Missing native tools are reported as warnings and skipped locally. CI installs the default toolset from `apps/mobile/Brewfile` before running the native checks.
 
-## EAS builds and OTA updates
+## EAS Builds
 
-EAS builds and OTA updates are off by default and there is no shared Expo project. To use them,
-point the build at your own Expo project with `TEMPO_EAS_PROJECT_ID`; OTA updates also need
-`TEMPO_MOBILE_UPDATES_URL` and `TEMPO_MOBILE_UPDATES_ENABLED=1`.
-
-Preview and production variants use Expo fingerprinting so OTA updates only reach binaries with matching native dependencies, config plugins, and patches.
+Preview and production variants use Expo fingerprinting so OTA updates only reach binaries with matching native dependencies, config plugins, and patches. CI uses the `preview:dev` profile to reuse a compatible native build when possible.
 
 The development variant uses `appVersion` to avoid recalculating the native fingerprint for each Metro launch manifest. `MOBILE_VERSION_POLICY` can override either default. If you distribute a custom Release build with the development identity and publish OTA updates to it, set `MOBILE_VERSION_POLICY=fingerprint` for both its build and updates. Changing the runtime policy requires a native rebuild for OTA matching; an existing dev client can still load local Metro bundles.
 
-With your own project configured, the `eas:*` scripts in `package.json` create cloud builds, for
-example `vp run eas:ios:dev`, `vp run eas:ios:preview`, or `vp run eas:android:preview`.
+For preview or production EAS environments, set `TEMPO_CLERK_PUBLISHABLE_KEY`,
+`TEMPO_CLERK_JWT_TEMPLATE`, and `TEMPO_RELAY_URL`
+as EAS environment variables. Expo config maps the canonical values into the mobile build.
+
+Create a PR preview dev-client build manually:
+
+```bash
+vp run eas:ios:preview:dev
+```
+
+Create a cloud dev-client build:
+
+```bash
+vp run eas:ios:dev
+```
+
+Create a persistent preview build:
+
+```bash
+vp run eas:ios:preview
+```
+
+Android equivalents:
+
+```bash
+vp run eas:android:dev
+vp run eas:android:preview:dev
+vp run eas:android:preview
+```

@@ -1,5 +1,4 @@
 import { describe, expect, it } from "@effect/vitest";
-import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -18,8 +17,8 @@ const user = (id: string, displayName: string) => ({
   email: `${displayName}@acme.test`,
   avatarUrl: null,
 });
-const ALEX = user("usr_alex", "alex");
-const SAM = user("usr_sam", "sam");
+const JULIUS = user("usr_julius", "julius");
+const THEO = user("usr_theo", "theo");
 
 const state = (name: string, type: string, position = 0) => ({
   id: `st_${name.toLowerCase().replaceAll(" ", "-")}`,
@@ -55,10 +54,12 @@ const issue = (
       ],
     },
   },
-  creator: ALEX,
+  creator: JULIUS,
   botActor: null,
-  assignee: SAM,
+  assignee: THEO,
   labels: { nodes: [{ id: "lbl_bug", name: "Bug", color: "#f00" }] },
+  // The detail query's own read of every label; a listing ignores it.
+  allLabels: { nodes: [{ id: "lbl_bug", name: "Bug", color: "#f00" }] },
   ...overrides,
 });
 
@@ -140,67 +141,6 @@ function fakeLinear(
 const target = { cwd: "/w/web", host: "linear.app", scope: "ENG" };
 
 describe("LinearIssueTracker", () => {
-  it.effect("matches an issue number only in the team it names", () =>
-    Effect.gen(function* () {
-      const numbers: Array<number | undefined> = [];
-      const { tracker } = fakeLinear({
-        TempoIssues: (variables) => {
-          const filter = variables.filter as {
-            or: ReadonlyArray<{ number?: { eq: number } }>;
-          };
-          numbers.push(filter.or.find((clause) => clause.number)?.number?.eq);
-          return { issues: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } } };
-        },
-      });
-      const api = yield* tracker;
-      for (const [scope, query] of [
-        [" eng ", "eng-42"],
-        ["OTHER", "ENG-42"],
-        ["OTHER", "42"],
-        ["OTHER", "#42"],
-      ] as const) {
-        yield* api.listIssues({
-          ...target,
-          scope,
-          query,
-          state: "all",
-          involvement: "all",
-          sort: "updated",
-          limit: 50,
-        });
-      }
-      expect(numbers).toEqual([42, undefined, 42, 42]);
-    }),
-  );
-
-  it.effect("cancels the in-flight viewer read when the issue is missing", () =>
-    Effect.gen(function* () {
-      const viewerStarted = yield* Deferred.make<void>();
-      const viewerCanceled = yield* Deferred.make<void>();
-      const { tracker } = fakeLinear(
-        {
-          TempoIssue: () =>
-            new Response(JSON.stringify({ errors: [{ message: "Issue not found" }] }), {
-              headers: { "content-type": "application/json" },
-            }),
-        },
-        "lin_api_stored",
-        (operation) =>
-          operation === "TempoViewer"
-            ? Deferred.succeed(viewerStarted, undefined).pipe(
-                Effect.andThen(Effect.never),
-                Effect.onInterrupt(() => Deferred.succeed(viewerCanceled, undefined)),
-              )
-            : Deferred.await(viewerStarted),
-      );
-
-      const api = yield* tracker;
-      const error = yield* Effect.flip(api.getIssue({ ...target, key: "ENG-1" }));
-      expect(error.reason).toBe("not-found");
-      expect(yield* Deferred.isDone(viewerCanceled)).toBe(true);
-    }),
-  );
-
   it.effect("parses Linear issue links with their workspace and team", () =>
     Effect.gen(function* () {
       const api = yield* fakeLinear({}).tracker;
@@ -239,7 +179,7 @@ describe("LinearIssueTracker", () => {
     Effect.gen(function* () {
       const { tracker, requests } = fakeLinear({
         TempoViewer: () => ({
-          viewer: ALEX,
+          viewer: JULIUS,
           organization: { urlKey: "acme" },
           teams: { nodes: [] },
         }),
@@ -248,9 +188,9 @@ describe("LinearIssueTracker", () => {
             team: { key: { eq: "ENG" } },
             state: { type: { nin: ["completed", "canceled", "duplicate"] } },
             // "Assigned to me" survives an assignee filter: both must hold.
-            assignee: { displayName: { eq: "alex" } },
+            assignee: { displayName: { eq: "julius" } },
             and: [
-              { assignee: { displayName: { eq: "sam" } } },
+              { assignee: { displayName: { eq: "theo" } } },
               { labels: { some: { name: { eq: "Bug" } } } },
             ],
           });
@@ -277,9 +217,9 @@ describe("LinearIssueTracker", () => {
         ...target,
         state: "open",
         involvement: "assigned",
-        viewer: "alex",
+        viewer: "julius",
         labels: ["Bug"],
-        assignee: "sam",
+        assignee: "theo",
         sort: "created",
         limit: 50,
       });
@@ -292,8 +232,8 @@ describe("LinearIssueTracker", () => {
       expect(page.items.map((item) => item.commentCount)).toEqual([0, 0]);
       expect(page.items[0]).toMatchObject({
         closedAt: "2026-07-03T00:00:00.000Z",
-        author: { login: "alex", name: "alex" },
-        assignees: [{ login: "sam", name: "sam" }],
+        author: { login: "julius", name: "julius" },
+        assignees: [{ login: "theo", name: "theo" }],
         labels: [{ name: "Bug", color: "#f00" }],
       });
       // The stored key goes in as-is, not as a bearer token.
@@ -326,99 +266,11 @@ describe("LinearIssueTracker", () => {
     }),
   );
 
-  it.effect("reacts to a comment only when it belongs to the issue named", () =>
-    Effect.gen(function* () {
-      const created: Array<unknown> = [];
-      const deleted: Array<unknown> = [];
-      const { tracker } = fakeLinear({
-        TempoViewer: () => ({
-          viewer: ALEX,
-          organization: { urlKey: "acme" },
-          teams: { nodes: [] },
-        }),
-        TempoIssue: (variables) => {
-          // Linear refuses a page of zero comments, which fails the write that looked the issue up.
-          expect(variables.comments).toBeGreaterThan(0);
-          return { issue: bareDetail(String(variables.id)) };
-        },
-        TempoCommentReactions: (variables) => ({
-          comment: {
-            issue: { id: variables.id === "cmt_own" ? "iss_ENG-1" : "iss_OPS-9" },
-            reactions: [{ id: "r1", emoji: "+1", user: ALEX }],
-          },
-        }),
-        TempoReactionCreate: (variables) => {
-          created.push(variables.input);
-          return { reactionCreate: { success: true } };
-        },
-        TempoReactionDelete: (variables) => {
-          deleted.push(variables.id);
-          return { reactionDelete: { success: true } };
-        },
-      });
-      const api = yield* tracker;
-      const reaction = { ...target, key: "ENG-1", content: "thumbs-up" as const };
-      for (const reacted of [true, false]) {
-        const foreign = yield* Effect.flip(
-          api.setReaction({ ...reaction, subjectId: "cmt_other", reacted }),
-        );
-        expect(foreign.detail).toBe("The comment does not belong to the selected issue.");
-      }
-      expect([created, deleted]).toEqual([[], []]);
-
-      yield* api.setReaction({ ...reaction, subjectId: "cmt_own", reacted: true });
-      yield* api.setReaction({ ...reaction, subjectId: "cmt_own", reacted: false });
-      expect(created).toEqual([{ commentId: "cmt_own", emoji: "👍" }]);
-      expect(deleted).toEqual(["r1"]);
-    }),
-  );
-
-  it.effect("reads the viewer only for comment pages with reactions", () =>
-    Effect.gen(function* () {
-      const { tracker, requests } = fakeLinear({
-        TempoComments: ({ after }) => ({
-          issue: {
-            comments: {
-              nodes: [
-                {
-                  id: "cmt_1",
-                  body: "hi",
-                  createdAt: "2026-07-02T01:00:00.000Z",
-                  url: "https://linear.app/acme/issue/ENG-7#comment-cmt_1",
-                  user: SAM,
-                  botActor: null,
-                  reactions: after === "reacted" ? [{ id: "r1", emoji: "+1", user: ALEX }] : [],
-                },
-              ],
-              pageInfo: { hasNextPage: false, endCursor: null },
-            },
-          },
-        }),
-        TempoViewer: () => ({
-          viewer: ALEX,
-          organization: { urlKey: "acme" },
-          teams: { nodes: [] },
-        }),
-      });
-      const api = yield* tracker;
-      const viewerReads = () => requests.filter((r) => r.operation === "TempoViewer").length;
-      const ref = { ...target, key: "ENG-7" };
-      const plain = yield* api.getComments({ ...ref, cursor: "plain" });
-      expect(plain.comments[0]?.reactions).toEqual([]);
-      expect(viewerReads()).toBe(0);
-      const reacted = yield* api.getComments({ ...ref, cursor: "reacted" });
-      expect(reacted.comments[0]?.reactions).toEqual([
-        { content: "thumbs-up", count: 1, actors: [], viewerHasReacted: true },
-      ]);
-      expect(viewerReads()).toBe(1);
-    }),
-  );
-
   it.effect("reads an issue with its comments, reactions, history and linked pull requests", () =>
     Effect.gen(function* () {
       const { tracker } = fakeLinear({
         TempoViewer: () => ({
-          viewer: ALEX,
+          viewer: JULIUS,
           organization: { urlKey: "acme" },
           teams: { nodes: [] },
         }),
@@ -431,17 +283,17 @@ describe("LinearIssueTracker", () => {
                   body: "hi",
                   createdAt: "2026-07-02T01:00:00.000Z",
                   url: "https://linear.app/acme/issue/ENG-7#comment-cmt_1",
-                  user: SAM,
+                  user: THEO,
                   botActor: null,
-                  reactions: [{ id: "r1", emoji: "+1", user: ALEX }],
+                  reactions: [{ id: "r1", emoji: "+1", user: JULIUS }],
                 },
               ],
               pageInfo: { hasNextPage: true, endCursor: "cmt_cur" },
             },
             reactions: [
-              { id: "r2", emoji: "🚀", user: SAM },
-              { id: "r3", emoji: "rocket", user: ALEX },
-              { id: "r4", emoji: "🤷", user: SAM },
+              { id: "r2", emoji: "🚀", user: THEO },
+              { id: "r3", emoji: "rocket", user: JULIUS },
+              { id: "r4", emoji: "🤷", user: THEO },
             ],
             attachments: {
               nodes: [
@@ -465,7 +317,7 @@ describe("LinearIssueTracker", () => {
                   fromState: state("Todo", "unstarted"),
                   toState: state("Done", "completed"),
                   fromAssignee: null,
-                  toAssignee: ALEX,
+                  toAssignee: JULIUS,
                   addedLabels: [{ id: "lbl_bug", name: "Bug", color: "#f00" }],
                   removedLabels: null,
                   fromTitle: null,
@@ -478,7 +330,7 @@ describe("LinearIssueTracker", () => {
       });
       const api = yield* tracker;
       const detail = yield* api.getIssue({ ...target, key: "eng-7" });
-      expect(detail.viewer).toBe("alex");
+      expect(detail.viewer).toBe("julius");
       expect(detail.body).toBe("body");
       expect((yield* api.probeCredential({ token: "token", fields: {} })).workspace).toBe("acme");
       // The team's own workflow, in Linear's order, with the category each state falls in.
@@ -494,12 +346,12 @@ describe("LinearIssueTracker", () => {
       ]);
       // Grouped per emoji, the viewer left out of the names; an emoji outside the vocabulary is dropped.
       expect(detail.reactions).toEqual([
-        { content: "rocket", count: 2, actors: ["sam"], viewerHasReacted: true },
+        { content: "rocket", count: 2, actors: ["theo"], viewerHasReacted: true },
       ]);
       expect(detail.events.map((event) => [event.kind, event.detail])).toEqual([
         ["closed", "Done"],
         ["labeled", "Bug"],
-        ["assigned", "alex"],
+        ["assigned", "julius"],
       ]);
       expect(detail.events[0]?.actor).toEqual({
         isBot: true,
@@ -513,6 +365,66 @@ describe("LinearIssueTracker", () => {
 
       const missing = yield* Effect.flip(api.getIssue({ ...target, key: "123" }));
       expect(missing.reason).toBe("not-found");
+    }),
+  );
+
+  it.effect("reads every label before the label picker replaces the issue's labels", () =>
+    Effect.gen(function* () {
+      const labels = Array.from({ length: 51 }, (_, index) => ({
+        id: `label_${index}`,
+        name: `Label ${index}`,
+        color: "#f00",
+      }));
+      const pageInfo = { hasNextPage: false, endCursor: null };
+      const updates: Array<unknown> = [];
+      const { tracker } = fakeLinear({
+        TempoViewer: () => ({
+          viewer: JULIUS,
+          organization: { urlKey: "acme" },
+          teams: { nodes: [] },
+        }),
+        TempoIssue: () => ({
+          issue: {
+            ...bareDetail("ENG-7"),
+            labels: { nodes: labels.slice(0, 50) },
+            allLabels: { nodes: labels },
+          },
+        }),
+        TempoTeam: () => ({
+          teams: {
+            nodes: [
+              {
+                id: "team_eng",
+                key: "ENG",
+                name: "Engineering",
+                states: { nodes: [], pageInfo },
+                labels: {
+                  nodes: labels.map((label) => ({ ...label, description: null })),
+                  pageInfo,
+                },
+                members: { nodes: [], pageInfo },
+                templates: { nodes: [] },
+              },
+            ],
+          },
+          issueLabels: { nodes: [], pageInfo },
+        }),
+        TempoIssueUpdate: (variables) => {
+          updates.push(variables.input);
+          return { issueUpdate: { success: true } };
+        },
+      });
+      const api = yield* tracker;
+      const detail = yield* api.getIssue({ ...target, key: "ENG-7" });
+      // Both clients remove a picked label from the names in the issue detail, then replace all labels.
+      yield* api.update({
+        ...target,
+        key: "ENG-7",
+        labels: detail.labels
+          .filter((label) => label.name !== "Label 0")
+          .map((label) => label.name),
+      });
+      expect(updates).toEqual([{ labelIds: labels.slice(1).map((label) => label.id) }]);
     }),
   );
 
@@ -604,48 +516,4 @@ describe("LinearIssueTracker", () => {
       ]);
     }),
   );
-
-  it("offers plain templates as drafts and form or rich ones as links into Linear", () => {
-    const labels = new Map([["lbl_bug", "Bug"]]);
-    const plain = LinearIssueTracker.toTemplate(
-      {
-        id: "tpl_1",
-        name: "Bug report",
-        description: "For bugs",
-        content: "## Steps",
-        type: "issue",
-        hasFormFields: false,
-        templateData: { title: "Bug: ", labelIds: ["lbl_bug", "lbl_unknown"], assigneeId: null },
-      },
-      "ENG",
-      labels,
-    );
-    expect(plain).toEqual({
-      template: {
-        key: "tpl_1",
-        name: "Bug report",
-        about: "For bugs",
-        title: "Bug: ",
-        body: "## Steps",
-        labels: ["Bug"],
-        assignees: [],
-      },
-    });
-    const form = LinearIssueTracker.toTemplate(
-      {
-        id: "tpl_2",
-        name: "Intake",
-        description: null,
-        content: null,
-        type: "issue",
-        hasFormFields: true,
-        templateData: {},
-      },
-      "ENG",
-      labels,
-    );
-    expect(form).toEqual({
-      link: { name: "Intake", about: "", url: "https://linear.app/team/ENG/new?template=tpl_2" },
-    });
-  });
 });

@@ -21,7 +21,14 @@ const sessionListNextCursor = process.env.TEMPO_ACP_SESSION_LIST_NEXT_CURSOR;
 const listedAdditionalDirectory = process.env.TEMPO_ACP_LIST_ADDITIONAL_DIRECTORY;
 const antigravityProfile = process.env.TEMPO_ACP_ANTIGRAVITY === "1";
 const antigravityThoughtLevel = process.env.TEMPO_ACP_ANTIGRAVITY_THOUGHT_LEVEL === "1";
+const antigravityDefaultWithoutThoughtLevel =
+  process.env.TEMPO_ACP_ANTIGRAVITY_DEFAULT_WITHOUT_THOUGHT_LEVEL === "1";
 const antigravityResumeThoughtLevel = process.env.TEMPO_ACP_RESUME_THOUGHT_LEVEL;
+// Google-account agy can answer a reopened session without its model list.
+const loadOmitsConfigOptions = process.env.TEMPO_ACP_LOAD_OMITS_CONFIG_OPTIONS === "1";
+let resumesOmittingConfigOptions = Number(
+  process.env.TEMPO_ACP_RESUMES_OMITTING_CONFIG_OPTIONS ?? 0,
+);
 // GitHub Copilot CLI advertises URL-shaped session mode ids.
 const copilotModesProfile = process.env.TEMPO_ACP_COPILOT_MODES === "1";
 const copilotModeId = (name: string) =>
@@ -67,6 +74,7 @@ const geminiApiKey = process.env.GEMINI_API_KEY;
 const idleError = process.env.TEMPO_ACP_IDLE_ERROR;
 const emitTrackedToolCallKindThenHang = process.env.TEMPO_ACP_EMIT_TRACKED_TOOL_CALL_KIND_THEN_HANG;
 const trackedCommandField = process.env.TEMPO_ACP_TRACKED_COMMAND_FIELD ?? "command";
+const trackedCommand = process.env.TEMPO_ACP_TRACKED_COMMAND ?? "git status";
 // A JSON array of `update` objects written as they are, valid or not, for the tool call
 // "edit-tracked"; an edit permission request naming only that id follows them.
 const editUpdatesThenRequest =
@@ -114,6 +122,7 @@ const failSetModeConfigOption = process.env.TEMPO_ACP_FAIL_SET_MODE_CONFIG_OPTIO
 const emitEmptyDefaultAgentOption = process.env.TEMPO_ACP_EMIT_EMPTY_DEFAULT_AGENT_OPTION === "1";
 const promptResponseText = process.env.TEMPO_ACP_PROMPT_RESPONSE_TEXT;
 const promptDelayMs = Number(process.env.TEMPO_ACP_PROMPT_DELAY_MS ?? "0");
+const initializeDelayMs = Number(process.env.TEMPO_ACP_INITIALIZE_DELAY_MS ?? "0");
 const terminalOutputBytes = Number(process.env.TEMPO_ACP_EMIT_TERMINAL_OUTPUT_BYTES ?? "0");
 const supportsSessionLifecycle = process.env.TEMPO_ACP_SESSION_LIFECYCLE === "1";
 const supportsAcpMcp = process.env.TEMPO_ACP_MCP_ACP === "1";
@@ -166,6 +175,9 @@ function configOptions(): ReadonlyArray<AcpSchema.SessionConfigOption> {
     return [];
   }
   if (antigravityProfile) {
+    const hasThoughtLevel =
+      antigravityThoughtLevel &&
+      (!antigravityDefaultWithoutThoughtLevel || currentModelId !== "gemini-test-low");
     return [
       {
         configId: "model",
@@ -183,7 +195,7 @@ function configOptions(): ReadonlyArray<AcpSchema.SessionConfigOption> {
         currentValue: currentModeId,
         options: availableModes.map((mode) => ({ value: mode.id, name: mode.name })),
       },
-      ...(antigravityThoughtLevel
+      ...(hasThoughtLevel
         ? [
             {
               configId: "thought_level",
@@ -335,7 +347,7 @@ function configOptions(): ReadonlyArray<AcpSchema.SessionConfigOption> {
             options: [
               { value: "", name: "Copilot" },
               { value: "example", name: "example" },
-              { value: "_tempo/empty", name: "Literal" },
+              { value: "_t3/empty", name: "Literal" },
             ],
           },
         ]
@@ -508,6 +520,9 @@ const program = Effect.gen(function* () {
 
   yield* agent.handleInitialize((request) =>
     Effect.gen(function* () {
+      if (Number.isFinite(initializeDelayMs) && initializeDelayMs > 0) {
+        yield* Effect.sleep(`${initializeDelayMs} millis`);
+      }
       if (floodStderr) {
         yield* Effect.promise(
           () =>
@@ -641,10 +656,12 @@ const program = Effect.gen(function* () {
         }
         yield* publishAntigravityCommands(request.sessionId);
       }
+      const omitConfigOptions = resumesOmittingConfigOptions > 0;
+      if (omitConfigOptions) resumesOmittingConfigOptions -= 1;
       return {
         modes: modeState(),
         models: modelState(),
-        configOptions: configOptions(),
+        ...(omitConfigOptions ? {} : { configOptions: configOptions() }),
         _meta: { nativeResume: true },
       };
     }),
@@ -761,9 +778,7 @@ const program = Effect.gen(function* () {
         yield* Effect.sleep(`${loadReplyDelayMs} millis`);
       }
       sessionsLoading.delete(requestedSessionId);
-      return {
-        configOptions: configOptions(),
-      };
+      return loadOmitsConfigOptions ? {} : { configOptions: configOptions() };
     }),
   );
 
@@ -1322,6 +1337,16 @@ const program = Effect.gen(function* () {
             rawInput: { pattern: "needle", path: "src" },
             rawOutput: "src/a.ts:3:const needle = 1;\nsrc/b.ts:9:needle();",
           },
+          // ripgrep prints no filename when its target is one file.
+          {
+            sessionUpdate: "tool_call_update",
+            toolCallId: "structured-search-single-file",
+            title: "Grep",
+            kind: "search",
+            status: "completed",
+            rawInput: { pattern: "name", path: "package.json" },
+            rawOutput: '2:  "name": "tempo",\n3:  "version": "0.0.0",\n',
+          },
           {
             sessionUpdate: "tool_call_update",
             toolCallId: "structured-search-query-no-output",
@@ -1561,7 +1586,9 @@ const program = Effect.gen(function* () {
             title: "git status",
             kind: emitTrackedToolCallKindThenHang as AcpSchema.ToolKind,
             status: "pending",
-            rawInput: { [trackedCommandField]: "git status" },
+            rawInput: {
+              [trackedCommandField]: trackedCommand,
+            },
           },
         });
         if (!failPrompt && promptCount !== failPromptOrdinal) return yield* Effect.never;

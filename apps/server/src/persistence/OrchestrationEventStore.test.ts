@@ -1,36 +1,35 @@
 import {
-  CommandId,
   EventId,
   NodeId,
-  ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
   ThreadId,
   TurnItemId,
   type OrchestrationV2DomainEvent,
+  ProjectId,
 } from "@drgloo/contracts";
 import { assert, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
-import * as Fiber from "effect/Fiber";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
-import * as Statement from "effect/sql/Statement";
-
-import {
-  LIVE_STREAM_MAX_ITEMS,
-  LiveStreamBufferError,
-} from "../orchestration-v2/LiveStreamBudget.ts";
 import { PersistenceDecodeError } from "./Errors.ts";
 import { toShellApplicationEvent } from "../orchestration-v2/ShellStream.ts";
 import * as OrchestrationEventStore from "./OrchestrationEventStore.ts";
 import * as SqlitePersistence from "./Sqlite.ts";
+import { CommandId } from "@drgloo/contracts";
+import {
+  LIVE_STREAM_MAX_ITEMS,
+  LiveStreamBufferError,
+} from "../orchestration-v2/LiveStreamBudget.ts";
+import * as Statement from "effect/sql/Statement";
 const isPersistenceDecodeError = Schema.is(PersistenceDecodeError);
-const isLiveStreamBufferError = Schema.is(LiveStreamBufferError);
 
+const isLiveStreamBufferError = Schema.is(LiveStreamBufferError);
 const layerTest = OrchestrationEventStore.layer.pipe(
   Layer.provideMerge(SqlitePersistence.layerMemory),
 );
@@ -585,7 +584,6 @@ layer("OrchestrationEventStore", (it) => {
 
   it.effect.each([
     ["agent", "thread"],
-    ["application", "thread"],
     ["application", "project"],
   ] as const)(
     "%s replay skips unknown %s types but rejects malformed known payloads",

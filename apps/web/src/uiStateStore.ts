@@ -12,6 +12,10 @@ const LEGACY_PERSISTED_STATE_KEYS = [
   "tempo:renderer-state:v5",
   "tempo:renderer-state:v4",
   "tempo:renderer-state:v3",
+  "codething:renderer-state:v4",
+  "codething:renderer-state:v3",
+  "codething:renderer-state:v2",
+  "codething:renderer-state:v1",
 ] as const;
 
 export interface PersistedUiState {
@@ -292,7 +296,7 @@ export function resolveProjectExpanded(
   return projectExpandedById[LEGACY_PROJECT_EXPANSION_DEFAULT_KEY] ?? true;
 }
 
-export function setProjectExpanded(
+function setProjectExpanded(
   state: UiState,
   projectIds: string | readonly string[],
   expanded: boolean,

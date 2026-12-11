@@ -1,9 +1,9 @@
-import type { AuthClientPresentationMetadata } from "@drgloo/contracts/auth";
-import { EnvironmentId } from "@drgloo/contracts/baseSchemas";
-import type {
-  DesktopSshEnvironmentBootstrap,
-  DesktopSshEnvironmentTarget,
-} from "@drgloo/contracts/ipc";
+import {
+  type AuthClientPresentationMetadata,
+  type DesktopSshEnvironmentBootstrap,
+  type DesktopSshEnvironmentTarget,
+  EnvironmentId,
+} from "@drgloo/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import type * as Option from "effect/Option";
@@ -16,8 +16,6 @@ export interface PreparedSshEnvironment {
 }
 
 export interface ProvisionedSshEnvironment extends PreparedSshEnvironment {
-  /** Settles the tunnel opened for this add after the save succeeds or fails. */
-  readonly finishTunnelClaim?: (retain: boolean) => Effect.Effect<void>;
   readonly environmentId: EnvironmentId;
   readonly label: string;
 }
@@ -41,6 +39,16 @@ export class RelayDeviceIdentity extends Context.Service<
     readonly deviceId: Effect.Effect<Option.Option<string>, ConnectionAttemptError>;
   }
 >()("@drgloo/client-runtime/platform/capabilities/RelayDeviceIdentity") {}
+
+/**
+ * A random id some clients keep across launches. Tempo does not put it on
+ * connection URLs.
+ */
+export class AnalyticsDevice extends Context.Reference<{
+  readonly id: Effect.Effect<Option.Option<string>>;
+}>("@drgloo/client-runtime/platform/capabilities/AnalyticsDevice", {
+  defaultValue: () => ({ id: Effect.succeedNone }),
+}) {}
 
 export class ClientPresentation extends Context.Service<
   ClientPresentation,

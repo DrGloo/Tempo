@@ -6,7 +6,7 @@
 
 using namespace facebook::react;
 
-@interface TempoSourceTextRun () <RCTTempoSourceTextRunViewProtocol>
+@interface TempoSourceTextRun () <RCTT3SourceTextRunViewProtocol>
 
 @end
 
