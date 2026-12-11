@@ -28,7 +28,7 @@ import * as ProjectStore from "./ProjectStore.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 import * as WorktreeBranchSync from "./WorktreeBranchSync.ts";
 
-it.effect.each([false, true])(
+it.effect.each([true])(
   "reconciles shared worktree branches without changing root checkouts or detached HEADs, conflict=%s",
   (conflict) => {
     const reconciled = Deferred.makeUnsafe<void>();

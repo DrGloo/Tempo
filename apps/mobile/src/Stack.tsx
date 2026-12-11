@@ -517,6 +517,12 @@ const SettingsVoiceRouteScreenLazy = lazyScreen(
       require("./features/settings/SettingsVoiceRouteScreen") as typeof import("./features/settings/SettingsVoiceRouteScreen")
     ).SettingsVoiceRouteScreen,
 );
+const SettingsVoiceAdvancedRouteScreenLazy = lazyScreen(
+  () =>
+    (
+      require("./features/settings/SettingsVoiceRouteScreen") as typeof import("./features/settings/SettingsVoiceRouteScreen")
+    ).SettingsVoiceAdvancedRouteScreen,
+);
 const SettingsVoiceModelsRouteScreenLazy = lazyScreen(
   () =>
     (
@@ -647,6 +653,7 @@ const ROUTE_TITLES: Readonly<Record<string, string>> = {
   SettingsProjectOverview: msg("Projects"),
   SettingsKeyboard: msg("Keyboard"),
   SettingsVoice: msg("Voice"),
+  SettingsVoiceAdvanced: msg("Advanced"),
   SettingsFollowUp: msg("Chat", { $context: "noun, settings page title" }),
   SettingsScheduledTasks: msg("Scheduled tasks"),
   SettingsScheduledTaskNew: msg("New scheduled task"),
@@ -806,6 +813,11 @@ const SETTINGS_SCREENS = {
   SettingsVoice: createNativeStackScreen({
     screen: SettingsVoiceRouteScreenLazy,
     linking: { path: "settings/voice", alias: ["settings/microphone"] },
+    options: settingsPage(),
+  }),
+  SettingsVoiceAdvanced: createNativeStackScreen({
+    screen: SettingsVoiceAdvancedRouteScreenLazy,
+    linking: "settings/voice/advanced",
     options: settingsPage(),
   }),
   SettingsVoiceModels: createNativeStackScreen({

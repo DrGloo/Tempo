@@ -908,11 +908,6 @@ const isSpace = (node: MarkdownNode) =>
  * paragraph after its text, like a screenshot after its caption. A row of those can't sit side
  * by side natively, so each gets its own paragraph.
  */
-function isStandaloneParagraph(text: string): boolean {
-  const children = parser.parse(text).children;
-  return children.length === 1 && children[0]!.type === "paragraph";
-}
-
 function markdownWithImageParagraphs(markdown: string): string {
   if (!markdown.includes("![")) return markdown;
   const [, source] = splitLeadingBom(markdown);
@@ -925,8 +920,6 @@ function markdownWithImageParagraphs(markdown: string): string {
     const blockStart = block.position?.start.offset;
     const blockEnd = block.position?.end.offset;
     if (block.type !== "paragraph" || blockStart === undefined || blockEnd === undefined) continue;
-    // Spoilers and LaTeX math are native-only syntax remark misreads, so a split would break them.
-    if (/\|\||\$/.test(source.slice(blockStart, blockEnd))) continue;
     let trailingStart: number | undefined;
     for (let index = block.children.length - 1; index >= 0; index--) {
       const child = block.children[index]!;
@@ -940,18 +933,11 @@ function markdownWithImageParagraphs(markdown: string): string {
       const before = source.slice(blockStart, start);
       const after = source.slice(end, blockEnd);
       const ownsLine = /(?:^|\r|\n)[ \t]*$/.test(before) && /^[ \t]*\\?(?:\r\n?|\n|$)/.test(after);
-      const trimmedBefore = before.trim();
-      if (
-        trimmedBefore &&
-        (ownsLine || (trailingStart !== undefined && index >= trailingStart)) &&
-        isStandaloneParagraph(trimmedBefore)
-      ) {
+      if (before.trim() && (ownsLine || (trailingStart !== undefined && index >= trailingStart))) {
         const gap = /[ \t]*(?:\\?(?:\r\n?|\n)[ \t]*)?$/.exec(before)![0];
         split(start - gap.length, gap);
       }
-      if (ownsLine && after.trim() && isStandaloneParagraph(after.trim())) {
-        split(end, /^[ \t]*\\?(?:\r\n?|\n)[ \t]*/.exec(after)![0]);
-      }
+      if (ownsLine && after.trim()) split(end, /^[ \t]*\\?(?:\r\n?|\n)[ \t]*/.exec(after)![0]);
     });
   }
   return applyMarkdownEdits(

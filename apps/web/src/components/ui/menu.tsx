@@ -8,6 +8,7 @@ import { renderClosingPositioner } from "./closing-positioner";
 import { Input, type InputProps } from "./input";
 import { Spinner } from "./spinner";
 import { OpenPopupRegistration, PopupActionsProvider, usePopupActionsRef } from "./open-popups";
+import { usePortalContainer } from "./portal-container";
 
 function Menu<Payload>(props: MenuPrimitive.Root.Props<Payload>) {
   const actionsRef = usePopupActionsRef(props.actionsRef);
@@ -49,7 +50,7 @@ function MenuPopup({
   width?: "default" | "content";
 }) {
   return (
-    <MenuPrimitive.Portal keepMounted={keepMounted}>
+    <MenuPrimitive.Portal container={usePortalContainer()} keepMounted={keepMounted}>
       {/* A kept-mounted portal stays mounted while closed, so it cannot tell when it is open. */}
       {keepMounted ? null : <OpenPopupRegistration />}
       <MenuPrimitive.Positioner
@@ -57,7 +58,7 @@ function MenuPopup({
         alignOffset={alignOffset}
         anchor={anchor}
         collisionAvoidance={collisionAvoidance}
-        className="z-[130]"
+        className="z-[130] data-anchor-hidden:pointer-events-none data-anchor-hidden:opacity-0"
         data-slot="menu-positioner"
         render={renderClosingPositioner}
         side={side}
@@ -83,30 +84,9 @@ function MenuPopup({
   );
 }
 
-// A submenu opened from the keyboard highlights its first item after mounting, which would take
-// the focus autoFocus just gave the field.
-const focusSearchInputAfterPopupFocus = (input: HTMLInputElement | null) => {
-  if (input === null) return;
-  let frames = 0;
-  let frame = 0;
-  const refocus = () => {
-    if (document.activeElement !== input) input.focus({ preventScroll: true });
-    if (++frames < 10) frame = requestAnimationFrame(refocus);
-  };
-  // A key press means the user is driving focus now.
-  const stop = () => cancelAnimationFrame(frame);
-  document.addEventListener("keydown", stop, { capture: true, once: true });
-  frame = requestAnimationFrame(refocus);
-  return () => {
-    stop();
-    document.removeEventListener("keydown", stop, { capture: true });
-  };
-};
-
 /** A menu's filter field, drawn like `ComboboxSearchInput` so every searchable popup matches. */
 function MenuSearchInput({
   busy = false,
-  autoFocus = false,
   onKeyDown,
   ...props
 }: Omit<InputProps, "className" | "size" | "unstyled" | "nativeInput"> & { busy?: boolean }) {
@@ -128,8 +108,6 @@ function MenuSearchInput({
         )}
         <Input
           {...props}
-          autoFocus={autoFocus}
-          ref={autoFocus ? focusSearchInputAfterPopupFocus : undefined}
           className="rounded-none bg-transparent text-sm [&_input]:h-6.5 [&_input]:ps-5 [&_input]:font-sans [&_input]:leading-6.5"
           size="sm"
           unstyled
@@ -206,10 +184,13 @@ function MenuCheckboxItem({
   children,
   checked,
   variant = "default",
+  indicatorPlacement = "start",
   ...props
 }: MenuPrimitive.CheckboxItem.Props & {
   variant?: "default" | "icon" | "switch";
+  indicatorPlacement?: "start" | "end";
 }) {
+  const trailingIndicator = variant !== "switch" && indicatorPlacement === "end";
   return (
     <MenuPrimitive.CheckboxItem
       checked={checked}
@@ -217,8 +198,10 @@ function MenuCheckboxItem({
         "grid min-h-8 in-data-[side=none]:min-w-[calc(var(--anchor-width)+1.25rem)] cursor-pointer items-center gap-2 rounded-sm py-1 ps-2 text-base text-foreground outline-none data-disabled:pointer-events-none data-disabled:cursor-not-allowed data-highlighted:bg-accent data-highlighted:text-accent-foreground data-disabled:opacity-64 sm:min-h-7 sm:text-sm [&_svg:not([class*='size-'])]:size-4.5 sm:[&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:shrink-0",
         variant === "switch"
           ? "grid-cols-[1fr_auto] gap-4 pe-1.5"
-          : "grid-cols-[1rem_minmax(0,1fr)] pe-4",
-        variant === "icon" && "grid-cols-[0.625rem_minmax(0,1fr)]",
+          : trailingIndicator
+            ? "grid-cols-[minmax(0,1fr)_1rem] gap-3 pe-2"
+            : "grid-cols-[1rem_minmax(0,1fr)] pe-4",
+        variant === "icon" && !trailingIndicator && "grid-cols-[0.625rem_minmax(0,1fr)]",
         className,
       )}
       data-slot="menu-checkbox-item"
@@ -237,7 +220,10 @@ function MenuCheckboxItem({
       ) : (
         <>
           <MenuPrimitive.CheckboxItemIndicator
-            className={cn("col-start-1", variant === "icon" && "-mx-0.5")}
+            className={cn(
+              trailingIndicator ? "col-start-2 flex items-center justify-center" : "col-start-1",
+              variant === "icon" && !trailingIndicator && "-mx-0.5",
+            )}
           >
             <svg
               className={variant === "icon" ? "size-3.5" : undefined}
@@ -254,7 +240,9 @@ function MenuCheckboxItem({
               <path d="M5.252 12.7 10.2 18.63 18.748 5.37" />
             </svg>
           </MenuPrimitive.CheckboxItemIndicator>
-          <span className="col-start-2">{children}</span>
+          <span className={trailingIndicator ? "col-start-1 row-start-1" : "col-start-2"}>
+            {children}
+          </span>
         </>
       )}
     </MenuPrimitive.CheckboxItem>

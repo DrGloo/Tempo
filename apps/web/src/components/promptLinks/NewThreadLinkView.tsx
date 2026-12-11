@@ -2,8 +2,10 @@ import { thrownErrorMessage } from "@drgloo/client-runtime/errors";
 import { m } from "~/i18n/messages";
 import { scopeProjectRef, scopeThreadRef } from "@drgloo/client-runtime/environment";
 import {
+  canCreateProjectInEnvironment,
   getAddProjectInitialQuery,
   getCloneDestinationPath,
+  getCloneDirectoryName,
   getCloneDirectoryPath,
 } from "@drgloo/client-runtime/operations/projects";
 import {
@@ -21,7 +23,7 @@ import type { EnvironmentId, ProjectId } from "@drgloo/contracts";
 import {
   type NewThreadLink,
   type PromptLinkRepository,
-  promptLinkPullRequestUrl,
+  promptLinkRepositoryName,
 } from "@drgloo/shared/promptLinks";
 import { useAtomValue } from "@effect/atom-react";
 import { useLocation, useNavigate } from "@tanstack/react-router";
@@ -69,8 +71,7 @@ type LinkLaunch =
       readonly thread: Pick<ReturnType<typeof useThreadShells>[number], "environmentId" | "id">;
     }
   | { readonly kind: "draft"; readonly project: EnvironmentProject }
-  | { readonly kind: "scratch" }
-  | { readonly kind: "settled" };
+  | { readonly kind: "scratch" };
 
 const openedLinkKeys = new Set<string>();
 
@@ -145,6 +146,7 @@ export function NewThreadLinkView({ link }: { readonly link: NewThreadLink }) {
       replace: true,
     }).catch(() => null);
     if (opened === null) {
+      openedLinkKeys.delete(locationKey);
       setState({ status: "failed", message: gt("Tempo could not open a new thread.") });
       return;
     }
@@ -169,12 +171,10 @@ export function NewThreadLinkView({ link }: { readonly link: NewThreadLink }) {
         notes.push(
           resolved === null
             ? gt(
-                "The link asked for {provider}, which is not set up here, so your default model is used.",
-                { provider: link.provider },
+                `The link asked for ${{ provider: link.provider }}, which is not set up here, so your default model is used.`,
               )
             : gt(
-                "The link asked for {model}, which {provider} does not offer here, so its default model is used.",
-                { model: link.model, provider: link.provider },
+                `The link asked for ${{ model: link.model }}, which ${{ provider: link.provider }} does not offer here, so its default model is used.`,
               ),
         );
       }
@@ -192,16 +192,14 @@ export function NewThreadLinkView({ link }: { readonly link: NewThreadLink }) {
     const environmentId = scratchEnvironmentId(lastActiveEnvironmentId());
     const project = environmentId === null ? null : await openScratchProject(environmentId);
     if (project === null) {
+      openedLinkKeys.delete(locationKey);
       setState({
         status: "failed",
         message: gt("None of your machines can start a thread without a project right now."),
       });
       return;
     }
-    await openDraft(
-      project,
-      link.kind === "pull-request" ? promptLinkPullRequestUrl(link.pullRequest) : undefined,
-    );
+    await openDraft(project, link.kind === "pull-request" ? link.pullRequest.url : undefined);
   };
 
   const openWithoutProject = () => {
@@ -210,8 +208,20 @@ export function NewThreadLinkView({ link }: { readonly link: NewThreadLink }) {
   };
 
   const cloneRepository = async (repository: PromptLinkRepository) => {
-    const environmentId = lastActiveEnvironmentId();
-    const environment = environments.find((entry) => entry.environmentId === environmentId);
+    const canClone = (entry: (typeof environments)[number]) =>
+      canCreateProjectInEnvironment(entry.connection.phase) &&
+      entry.serverConfig?.newProjectsRoot != null;
+    const lastActiveId = lastActiveEnvironmentId();
+    const lastActive = environments.find((entry) => entry.environmentId === lastActiveId);
+    // Without thread history or a local server, the only machine that can clone is the clear choice.
+    const cloneable = environments.filter(canClone);
+    const environment =
+      lastActive !== undefined && canClone(lastActive)
+        ? lastActive
+        : cloneable.length === 1
+          ? cloneable[0]
+          : undefined;
+    const environmentId = environment?.environmentId ?? null;
     const serverConfig = environment?.serverConfig ?? null;
     const newProjectsRoot = serverConfig?.newProjectsRoot ?? null;
     if (environmentId === null || serverConfig === null || newProjectsRoot === null) {
@@ -224,13 +234,13 @@ export function NewThreadLinkView({ link }: { readonly link: NewThreadLink }) {
       return;
     }
     setState({ status: "opening" });
-    const remoteUrl = `https://github.com/${repository.owner}/${repository.name}.git`;
+    const remoteUrl = repository.url;
     const settings = serverConfig.settings;
     const result = await startProjectClone({
       environmentId,
       input: {
         projectId: newProjectId(),
-        title: repository.name,
+        title: getCloneDirectoryName(remoteUrl),
         createdAt: new Date().toISOString(),
         remoteUrl,
         destinationPath: getCloneDestinationPath(
@@ -255,10 +265,7 @@ export function NewThreadLinkView({ link }: { readonly link: NewThreadLink }) {
       setState({ status: "missing-repository", repository });
       return;
     }
-    void suggestAppAccessForRemote(
-      environmentId,
-      `https://github.com/${repository.owner}/${repository.name}.git`,
-    );
+    void suggestAppAccessForRemote(environmentId, remoteUrl);
     const project = await waitForProject(
       scopeProjectRef(environmentId, result.value.projectId),
       5_000,
@@ -273,9 +280,7 @@ export function NewThreadLinkView({ link }: { readonly link: NewThreadLink }) {
     if (link.kind === "pull-request") {
       setState({
         status: "failed",
-        title: gt("Cloning {repository}", {
-          repository: `${repository.owner}/${repository.name}`,
-        }),
+        title: gt(`Cloning ${{ repository: promptLinkRepositoryName(repository) }}`),
         message: gt("Open this link again when the clone finishes."),
       });
       return;
@@ -294,14 +299,14 @@ export function NewThreadLinkView({ link }: { readonly link: NewThreadLink }) {
     !started &&
     link.kind === "pull-request" &&
     localPullRequestThread === undefined
-      ? findPromptLinkProjects(recentProjects(), link.pullRequest)
+      ? findPromptLinkProjects(recentProjects(), link.pullRequest.repository)
       : [];
   const serverPullRequestThread = useAtomValue(
     link.kind === "pull-request" && lookupProjects.length > 0
       ? pullRequestThreadLookupAtom(
           JSON.stringify({
             targets: lookupProjects.map((project) => [project.environmentId, project.id]),
-            repository: `${link.pullRequest.owner}/${link.pullRequest.name}`,
+            repository: link.pullRequest.repository.path,
             number: link.pullRequest.number,
           } satisfies PullRequestThreadLookup),
         )
@@ -311,7 +316,7 @@ export function NewThreadLinkView({ link }: { readonly link: NewThreadLink }) {
   if (ready && serverPullRequestThread !== undefined && state.status === "opening" && !started) {
     setStarted(true);
     const pullRequestThread = localPullRequestThread ?? serverPullRequestThread ?? undefined;
-    const repository = link.kind === "new" ? link.repository : link.pullRequest;
+    const repository = link.kind === "new" ? link.repository : link.pullRequest.repository;
     const project =
       repository === null ? undefined : findPromptLinkProjects(recentProjects(), repository)[0];
     if (pullRequestThread !== undefined) {
@@ -321,10 +326,8 @@ export function NewThreadLinkView({ link }: { readonly link: NewThreadLink }) {
       setLaunch({ kind: "scratch" });
     } else if (project === undefined) {
       setState({ status: "missing-repository", repository });
-      setLaunch({ kind: "settled" });
     } else if (link.kind === "pull-request") {
       setState({ status: "pull-request-checkout", project });
-      setLaunch({ kind: "settled" });
     } else {
       setLaunch({ kind: "draft", project });
     }
@@ -349,7 +352,6 @@ export function NewThreadLinkView({ link }: { readonly link: NewThreadLink }) {
       case "draft":
         void openDraft(next.project);
         return;
-      case "settled":
     }
   });
 
@@ -387,14 +389,14 @@ export function NewThreadLinkView({ link }: { readonly link: NewThreadLink }) {
         />
       );
     case "missing-repository": {
-      const name = `${state.repository.owner}/${state.repository.name}`;
+      const name = promptLinkRepositoryName(state.repository);
       return (
         <LinkPage
-          title={gt("You don't have {repository}", { repository: name })}
+          title={gt(`You don't have ${{ repository: name }}`)}
           description={gt("Clone it to work on it here, or start without a project.")}
         >
           <Button size="sm" onClick={() => void cloneRepository(state.repository)}>
-            {gt("Clone {repository}", { repository: name })}
+            {gt(`Clone ${{ repository: name }}`)}
           </Button>
           <Button size="sm" variant="outline" onClick={openWithoutProject}>
             <T>Use without project</T>
@@ -417,12 +419,13 @@ function PullRequestLinkCheckout({
   readonly link: Extract<NewThreadLink, { kind: "pull-request" }>;
   readonly project: EnvironmentProject;
 }) {
+  const locationKey = useLocation({ select: (location) => location.state.__TSR_key ?? "" });
   const { handoff, startHandoff } = usePullRequestHandoffs({
     environmentId: project.environmentId,
     detail: {
       projectId: project.id,
       workspaceRoot: project.workspaceRoot,
-      url: promptLinkPullRequestUrl(link.pullRequest),
+      url: link.pullRequest.url,
     },
   });
   const gt = useGT();
@@ -433,10 +436,12 @@ function PullRequestLinkCheckout({
     warnedRef.current = true;
     warnAboutHiddenCharacters(link.prompt);
   }, [link.prompt]);
-  const { owner, name, number } = link.pullRequest;
+  const { repository, number } = link.pullRequest;
   return (
     <LinkPage
-      title={gt("Check out {pullRequest}?", { pullRequest: `${owner}/${name}#${number}` })}
+      title={gt(
+        `Check out ${{ pullRequest: `${promptLinkRepositoryName(repository)}#${number}` }}?`,
+      )}
       description={gt(
         "This puts the pull request's code in a new worktree and runs your project's setup script on it.",
       )}
@@ -444,12 +449,14 @@ function PullRequestLinkCheckout({
       <Button
         size="sm"
         disabled={handoff !== null}
-        onClick={() =>
-          void startHandoff(
+        onClick={async () => {
+          openedLinkKeys.add(locationKey);
+          const result = await startHandoff(
             "prompt-link",
             link.prompt === null ? null : { prompt: link.prompt.text },
-          )
-        }
+          );
+          if (result === "failed") openedLinkKeys.delete(locationKey);
+        }}
       >
         {handoff !== null ? gt("Checking out...") : gt("Check out")}
       </Button>

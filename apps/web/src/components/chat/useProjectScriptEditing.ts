@@ -59,7 +59,6 @@ export function useProjectScriptEditing(input: {
 }) {
   const { environmentId, project } = input;
   const allProjects = useProjects();
-  const readSettings = useAtomCommand(serverEnvironment.readSettings, { reportFailure: false });
   const updateProjectScriptSettings = useAtomCommand(serverEnvironment.updateSettings, {
     reportFailure: false,
   });
@@ -212,11 +211,13 @@ export function useProjectScriptEditing(input: {
     }
     const projectRef = scopeProjectRef(environmentId, project.id);
     const runEdit = async (): Promise<AtomCommandResult<void, unknown>> => {
-      const settingsResult = await readSettings({ environmentId, input: {} });
-      if (settingsResult._tag === "Failure") {
-        return mapAtomCommandResult(settingsResult, () => undefined);
+      // Settings live on the config stream; Tempo has no separate readSettings RPC here.
+      const settings = appAtomRegistry.get(serverEnvironment.settingsValueAtom(environmentId));
+      if (settings === null) {
+        return AsyncResult.failure(
+          Cause.fail(new Error(m(msg("Could not read project settings.")))),
+        );
       }
-      const { value: settings } = settingsResult;
       return edit(project.id, settings, resolveProjectScripts(settings, project));
     };
     return Effect.runPromise(

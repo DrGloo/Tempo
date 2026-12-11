@@ -1,4 +1,5 @@
 import { errorDisplayMessage } from "@drgloo/client-runtime/errors";
+import { foldSearchText } from "@drgloo/shared/path";
 import {
   MousePointer2Icon,
   PaintbrushIcon,
@@ -294,6 +295,10 @@ function isThemeEditorColor(value: string): boolean {
   return isThemeColor(value.trim());
 }
 
+function hasValidSimpleEditorColors(colors: ThemeEditorColors): boolean {
+  return isThemeEditorColor(colors.canvas) && isThemeEditorColor(colors.accent);
+}
+
 function getManagedEditorColors(
   appearance: ThemeAppearance,
   colors: ThemeEditorColors,
@@ -478,14 +483,15 @@ export function ThemeEditorPanel({
         : storedBackgroundUrl !== null || publishedBackground.url !== null;
 
   const nameTargetId = themeIdFromName(name);
-  const normalizedName = name.trim().toLowerCase();
+  const normalizedName = name.trim().normalize("NFC").toLowerCase();
   const mergeTarget =
     normalizedName === ""
       ? null
       : (getCustomThemes().find(
           (theme) =>
             theme.id !== editingTheme?.id &&
-            (theme.id === nameTargetId || theme.label.trim().toLowerCase() === normalizedName),
+            (theme.id === nameTargetId ||
+              theme.label.trim().normalize("NFC").toLowerCase() === normalizedName),
         ) ?? null);
   const takenAppearances = mergeTarget ? getThemeModes(mergeTarget) : [];
   // A merge keeps the target's CSS when this draft has none.
@@ -551,7 +557,9 @@ export function ThemeEditorPanel({
     setColorsByAppearance((current) => {
       const nextColors = { ...current[activeAppearance], [role]: value };
       const shouldManageColors =
-        !isAdvanced && THEME_EDITOR_SIMPLE_ROLES.includes(role) && isThemeEditorColor(value);
+        !isAdvanced &&
+        THEME_EDITOR_SIMPLE_ROLES.includes(role) &&
+        hasValidSimpleEditorColors(nextColors);
 
       return {
         ...current,
@@ -856,12 +864,16 @@ export function ThemeEditorPanel({
     try {
       const colorsForSave = !isAdvanced
         ? {
-            light: simpleColorsDirtyByAppearance.light
-              ? getManagedEditorColors("light", colorsByAppearance.light)
-              : colorsByAppearance.light,
-            dark: simpleColorsDirtyByAppearance.dark
-              ? getManagedEditorColors("dark", colorsByAppearance.dark)
-              : colorsByAppearance.dark,
+            light:
+              simpleColorsDirtyByAppearance.light &&
+              hasValidSimpleEditorColors(colorsByAppearance.light)
+                ? getManagedEditorColors("light", colorsByAppearance.light)
+                : colorsByAppearance.light,
+            dark:
+              simpleColorsDirtyByAppearance.dark &&
+              hasValidSimpleEditorColors(colorsByAppearance.dark)
+                ? getManagedEditorColors("dark", colorsByAppearance.dark)
+                : colorsByAppearance.dark,
           }
         : colorsByAppearance;
 
@@ -1039,7 +1051,7 @@ export function ThemeEditorPanel({
           setName(event.currentTarget.value);
           setError(null);
         }}
-        placeholder={isEditing ? gt("Theme name") : gt("e.g. Aurora")}
+        placeholder={isEditing ? gt("Theme name") : gt("e.g. Rosewood")}
         value={name}
       />
     </label>
@@ -1155,17 +1167,18 @@ export function ThemeEditorPanel({
   );
 
   const renderColorFields = () => {
-    const query = roleQuery.trim().normalize("NFC").toLowerCase();
+    const query = foldSearchText(roleQuery.trim());
     const groups = THEME_EDITOR_ROLE_GROUPS.map((group) => ({
       ...group,
       families: group.families.filter(
         (family) =>
           !query ||
-          [messages(family.label), ...family.roles.map((role) => getThemeRoleLabel(role, messages))]
-            .join(" ")
-            .normalize("NFC")
-            .toLowerCase()
-            .includes(query),
+          foldSearchText(
+            [
+              messages(family.label),
+              ...family.roles.map((role) => getThemeRoleLabel(role, messages)),
+            ].join(" "),
+          ).includes(query),
       ),
     })).filter((group) => group.families.length > 0);
     return isAdvanced ? (

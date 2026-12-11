@@ -1,8 +1,7 @@
 import type { FileDiffMetadata } from "@pierre/diffs";
 import type { PullRequestReviewGuideExcerpt, PullRequestReviewGuideStop } from "@drgloo/contracts";
-import { quoteGitPatchPath } from "@drgloo/shared/gitPatchPath";
 import { mFallback, msg } from "gt-i18n";
-import type { MessageResolver } from "./errors/translatable.ts";
+import type { MFunctionType } from "gt-i18n/types";
 
 export function stepTourPosition(current: number, delta: 1 | -1, stopCount: number): number {
   return Math.max(Math.min(current + delta, stopCount - 1), 0);
@@ -19,7 +18,7 @@ export function stopFilePaths(stop: PullRequestReviewGuideStop): ReadonlyArray<s
 
 export function stopSubline(
   stop: PullRequestReviewGuideStop,
-  resolve: MessageResolver = mFallback,
+  resolve: MFunctionType = mFallback,
 ): string {
   const count = stopFilePaths(stop).length;
   if (count === 0) return resolve(msg("Context, no code"));
@@ -129,9 +128,11 @@ export function rowsToPatch(
   rows: ReadonlyArray<DiffRow>,
 ): string {
   if (rows.length === 0) return "";
-  const oldName = quoteGitPatchPath(`a/${previousPath}`);
-  const newName = quoteGitPatchPath(`b/${path}`);
-  const lines = [`diff --git ${oldName} ${newName}`, `--- ${oldName}`, `+++ ${newName}`];
+  const lines = [
+    `diff --git a/${previousPath} b/${path}`,
+    `--- a/${previousPath}`,
+    `+++ b/${path}`,
+  ];
   let start = 0;
   while (start < rows.length) {
     let end = start;

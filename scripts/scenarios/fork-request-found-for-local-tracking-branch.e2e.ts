@@ -84,8 +84,9 @@ test(
     );
     await screen.getByText("Start", { exact: true }).first().waitFor();
     await app.screenshot("thread-with-fork-merge-request");
-    if (!("pr" in status)) {
-      throw new Error("expected a full VCS status with pull-request fields");
+    expect("omitted" in status).toBe(false);
+    if ("omitted" in status) {
+      throw new Error("Expected full VCS status payload from vcs.refreshStatus");
     }
     expect(status.pr?.url).toBe(mergeRequest.web_url);
     await screen.getByText("#42: Fork feature", { exact: true }).waitFor();

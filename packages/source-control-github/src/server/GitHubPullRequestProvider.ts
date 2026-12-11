@@ -25,7 +25,6 @@ import {
   type PullRequestProviderApi,
   type ProviderRepositoryRef,
 } from "@drgloo/source-control-core/server/PullRequestProvider";
-import type { GitHubCredentialSource } from "./GitHubCredentials.ts";
 import type {
   GitHubRepositoryAccess,
   GitHubViewerAccess,
@@ -128,7 +127,7 @@ export function gitHubViewerPermissions(
 
 function gitHubProviderFailure(
   error: GitHubPullRequestApi.GitHubPullRequestApiError,
-  viewer?: string,
+  _viewer?: string,
 ): PullRequestProviderFailure {
   switch (error._tag) {
     case "GitHubCliMissingError":
@@ -155,26 +154,9 @@ function gitHubProviderFailure(
             : "failed",
       };
     case "GitHubApiNotFoundError":
-      return error.credential === undefined || error.credential === "app"
-        ? { reason: "not-found" }
-        : { reason: "not-found", accessHint: repositoryAccessHint(error.credential, viewer) };
+      return { reason: "not-found", accessHint: error.accessHint };
     default:
       return { reason: "failed" };
-  }
-}
-
-function repositoryAccessHint(
-  source: Exclude<GitHubCredentialSource, "app">,
-  viewer: string | undefined,
-): string {
-  const account = viewer === undefined ? "" : ` (GitHub account ${viewer})`;
-  switch (source) {
-    case "settings":
-      return `Your saved GitHub token${account} can't see it. Give it access, or change it in Settings → Source control & issues.`;
-    case "env":
-      return `The server's environment token${account} can't see it. Give it access, or unset it.`;
-    case "gh":
-      return `Your gh login${account} can't see it. Give it access, or save a token in Settings → Source control & issues.`;
   }
 }
 
@@ -255,7 +237,7 @@ function withUnfinishedWorkflowRuns(
 }
 
 /** App logins have no profile page; guessed avatar URLs 404. */
-export function loginAvatarUrl(login: string, host: string): string | null {
+function loginAvatarUrl(login: string, host: string): string | null {
   return /^[a-z0-9][a-z0-9-]{0,38}$/iu.test(login) ? `https://${host}/${login}.png?size=80` : null;
 }
 

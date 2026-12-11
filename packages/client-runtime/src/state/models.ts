@@ -1,4 +1,7 @@
-import { backgroundWorkHoldsCompletion } from "@drgloo/shared/orchestrationV2PendingBackgroundWork";
+import {
+  backgroundWorkHoldsCompletion,
+  backgroundWorkNeedsUserAction,
+} from "@drgloo/shared/orchestrationV2PendingBackgroundWork";
 import { isThreadPullRequestDismissed, threadPullRequestsOf } from "../threadPullRequests.ts";
 import type {
   ThreadLinkedPullRequest,
@@ -19,7 +22,7 @@ import type {
 } from "@drgloo/contracts";
 import * as DateTime from "effect/DateTime";
 import { mFallback, msg } from "gt-i18n";
-import type { MessageResolver } from "../errors/translatable.ts";
+import type { MFunctionType } from "gt-i18n/types";
 
 import { formatSubagentDisplayTitle } from "./subagentDisplay.ts";
 import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
@@ -100,7 +103,7 @@ export interface ThreadRunSummary {
    */
   readonly providerStartingLabel?: string;
   /** `providerStartingLabel` as a `msg()` string; display sites resolve this one. */
-  readonly providerStartingLabelMsg?: string | string;
+  readonly providerStartingLabelMsg?: string;
   /** The starting provider, so clients can show its logo beside the label. */
   readonly providerStarting?: {
     readonly instanceId: ProviderInstanceId;
@@ -134,8 +137,8 @@ export function threadRuntimeIsActive(runtime: ThreadStructureRuntime | null | u
   return runtime !== null && runtime !== undefined && threadRunStatusIsActive(runtime.status);
 }
 
-/** Whether the thread's status shows its environment's connection; only then does its shell carry the phase. */
-export function threadStatusFollowsConnection(
+/** Whether the thread is at work, so its row shows its environment's connection. */
+export function threadFollowsConnection(
   thread: Pick<EnvironmentThreadShell, "runtime"> & {
     readonly pendingBackgroundTasks?: EnvironmentThreadShell["pendingBackgroundTasks"] | undefined;
   },
@@ -152,7 +155,7 @@ export function resolveThreadConnectionStatus(
     readonly pendingBackgroundTasks?: EnvironmentThreadShell["pendingBackgroundTasks"] | undefined;
   },
 ): "connecting" | "reconnecting" | "offline" | null {
-  if (!threadStatusFollowsConnection(thread)) return null;
+  if (!threadFollowsConnection(thread)) return null;
   switch (thread.connectionPhase) {
     case "connecting":
       return "connecting";
@@ -189,7 +192,7 @@ function threadRunStatusIsActive(status: ThreadRuntimeSummary["status"]): boolea
 
 export interface EnvironmentThreadShell {
   readonly environmentId: EnvironmentId;
-  /** Set only while threadStatusFollowsConnection, so idle shells keep their identity across reconnects. */
+  /** Set only while `threadFollowsConnection`, so a phase change leaves idle rows as they are. */
   readonly connectionPhase?: EnvironmentConnectionPhase | undefined;
   /** A task it delegated to a linked environment is at work while it has no state of its own. */
   readonly remoteWorking?: boolean | undefined;
@@ -198,7 +201,6 @@ export interface EnvironmentThreadShell {
   readonly title: string;
   readonly providerInstanceId: ProviderInstanceId;
   readonly modelSelection: OrchestrationV2ThreadShell["modelSelection"];
-  /** Absent on rows built before Auto mode; null when the thread is manual. */
   readonly modelRouting?: NonNullable<OrchestrationV2ThreadShell["modelRouting"]> | null;
   readonly runtimeMode: OrchestrationV2ThreadShell["runtimeMode"];
   readonly interactionMode: OrchestrationV2ThreadShell["interactionMode"];
@@ -209,8 +211,6 @@ export interface EnvironmentThreadShell {
   readonly linkOrigin: OrchestrationV2ThreadShell["linkOrigin"] | null;
   /** The thread in a linked environment that delegated this one, if one did. */
   readonly delegatedFrom: OrchestrationV2ThreadShell["delegatedFrom"] | null;
-  /** A move to a linked environment: waiting, under way, done, or failed. */
-  readonly handoff: NonNullable<OrchestrationV2ThreadShell["handoff"]> | null;
   /** The workflow run this thread is an agent step of, if it is one. */
   readonly workflowRun: OrchestrationV2ThreadShell["workflowRun"] | null;
   readonly activeProviderThreadId: OrchestrationV2ThreadShell["activeProviderThreadId"];
@@ -246,6 +246,8 @@ export interface EnvironmentThreadShell {
   readonly autoSettleDisabledAt?: string | null;
   readonly pinOrderKey: string | null;
   readonly activeOrderKey: string | null;
+  readonly activeOrderAt?: string | null;
+  readonly group?: OrchestrationV2ThreadShell["group"];
   readonly pullRequests: ReadonlyArray<import("@drgloo/contracts").ThreadPullRequestLink>;
   readonly linkedPullRequest?: ThreadLinkedPullRequest | null;
   readonly branchPullRequest?: ThreadLinkedPullRequest | null;
@@ -262,6 +264,7 @@ export interface EnvironmentThreadShell {
   readonly titleRegeneration?: { readonly requestId: string; readonly startedAt: string } | null;
   readonly deletedAt: string | null;
   readonly source: OrchestrationV2ThreadShell;
+  readonly handoff?: NonNullable<OrchestrationV2ThreadShell["handoff"]> | null;
 }
 
 function iso(value: DateTime.Utc): string {
@@ -282,16 +285,11 @@ function terminalRunStatus(status: OrchestrationV2RunStatus): boolean {
   );
 }
 
-/** Whether a delegated child's thread is at work now, read the way its own row reads. */
-export function delegatedChildIsWorking(thread: OrchestrationV2ThreadShell): boolean {
-  return threadRuntimeIsActive(shellRuntime(thread)) && thread.blockedOnThreadWait !== true;
-}
-
 // Only work the agent waits on holds it: commands and monitors it left running
 // unmarked, such as a dev server, present the run's own status. The
 // server suppresses the roster while an interruptible activity run exists, so a
 // remaining roster is stronger than checkpoint-oriented waiting.
-function shellRuntime(thread: OrchestrationV2ThreadShell): ThreadRuntimeSummary | null {
+export function shellRuntime(thread: OrchestrationV2ThreadShell): ThreadRuntimeSummary | null {
   const parkAtIdle =
     backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? []) &&
     thread.status !== "failed";
@@ -348,6 +346,20 @@ export function presentThreadShell(
           assistantMessageId: null,
         } satisfies ThreadRunSummary);
   const runtime = shellRuntime(thread);
+  const waitsOnUserAction = backgroundWorkNeedsUserAction(thread.pendingBackgroundTasks ?? []);
+  // The newest of an open question and every marked wait, so a snooze outlasts unrelated runs
+  // and any fresh ask wakes it. ISO stamps from the projection, so the newest sorts last.
+  const pendingUserInputAt = (thread.pendingBackgroundTasks ?? []).reduce<string | null>(
+    (newest, task) =>
+      task.needsUserAction === true &&
+      task.needsUserActionAt !== undefined &&
+      (newest === null || task.needsUserActionAt > newest)
+        ? task.needsUserActionAt
+        : newest,
+    thread.pendingRuntimeRequest?.kind === "user_input"
+      ? iso(thread.pendingRuntimeRequest.createdAt)
+      : null,
+  );
   const pullRequests = threadPullRequestsOf(thread);
   const branchPullRequest = thread.branchPullRequest ?? null;
   return {
@@ -376,7 +388,6 @@ export function presentThreadShell(
     forkedFrom: thread.forkedFrom,
     linkOrigin: thread.linkOrigin ?? null,
     delegatedFrom: thread.delegatedFrom ?? null,
-    handoff: thread.handoff ?? null,
     workflowRun: thread.workflowRun ?? null,
     activeProviderThreadId: thread.activeProviderThreadId,
     latestRun,
@@ -390,12 +401,10 @@ export function presentThreadShell(
       thread.pendingRuntimeRequest !== null &&
       thread.pendingRuntimeRequest.kind !== "user_input" &&
       thread.pendingRuntimeRequest.kind !== "auth_refresh",
-    // Async questions count too, so a thread with any open question leaves Working.
-    hasPendingUserInput: thread.pendingRuntimeRequest?.kind === "user_input",
-    pendingUserInputAt:
-      thread.pendingRuntimeRequest?.kind === "user_input"
-        ? iso(thread.pendingRuntimeRequest.createdAt)
-        : null,
+    // Async questions count too, so a thread with any open question leaves Working. So does a
+    // wait on work only the user can finish; that has no card, and its own end wakes the agent.
+    hasPendingUserInput: thread.pendingRuntimeRequest?.kind === "user_input" || waitsOnUserAction,
+    pendingUserInputAt,
     pendingSubagentRequest,
     pendingGuestMessageCount: thread.pendingGuestMessageCount ?? 0,
     hasActionableProposedPlan: thread.hasActionableProposedPlan,
@@ -417,6 +426,10 @@ export function presentThreadShell(
     autoSettleDisabledAt: nullableIso(thread.autoSettleDisabledAt ?? null),
     pinOrderKey: thread.pinOrderKey ?? null,
     activeOrderKey: thread.activeOrderKey ?? null,
+    ...(thread.activeOrderAt === undefined
+      ? {}
+      : { activeOrderAt: nullableIso(thread.activeOrderAt) }),
+    ...(thread.group ? { group: thread.group } : {}),
     ...(thread.lastVisitedAt === undefined
       ? {}
       : { lastVisitedAt: nullableIso(thread.lastVisitedAt) }),
@@ -438,6 +451,16 @@ export function scopeThreadShell(
   thread: OrchestrationV2ThreadShell,
 ): EnvironmentThreadShell {
   return presentThreadShell(environmentId, thread);
+}
+
+const THREAD_PROVIDER_STACK_LIMIT = 3;
+
+function _resolveThreadProviderStack(
+  thread: Pick<EnvironmentThreadShell, "providerInstanceHistory" | "modelSelection" | "runtime">,
+): ReadonlyArray<ProviderInstanceId> {
+  const current = thread.runtime?.providerInstanceId ?? thread.modelSelection.instanceId;
+  const previous = thread.providerInstanceHistory.filter((instanceId) => instanceId !== current);
+  return [...previous.slice(-(THREAD_PROVIDER_STACK_LIMIT - 1)), current];
 }
 
 /**
@@ -463,7 +486,7 @@ export function resolveThreadWorkingStartedAt(input: {
 
 export function formatWorkingDurationLabel(
   elapsedMs: number,
-  resolve: MessageResolver = mFallback,
+  resolve: MFunctionType = mFallback,
 ): string {
   const seconds = Number.isFinite(elapsedMs) ? Math.max(0, Math.floor(elapsedMs / 1000)) : 0;
   if (seconds < 60) return resolve(msg("{count}s", { count: seconds }));
@@ -472,4 +495,7 @@ export function formatWorkingDurationLabel(
   return resolve(
     msg("{hours}h {minutes}m", { hours: Math.floor(minutes / 60), minutes: minutes % 60 }),
   );
+}
+export function delegatedChildIsWorking(thread: OrchestrationV2ThreadShell): boolean {
+  return threadRuntimeIsActive(shellRuntime(thread)) && thread.blockedOnThreadWait !== true;
 }

@@ -1,13 +1,9 @@
-import type { ServerConfig } from "@drgloo/contracts/server";
-import { isLocalLoopbackHost } from "@drgloo/shared/hostClassification";
+import type { ServerConfig } from "@drgloo/contracts";
 import * as Option from "effect/Option";
 import { mFallback, msg } from "gt-i18n";
+import type { MFunctionType } from "gt-i18n/types";
 
-import {
-  type MarkedText,
-  resolveMarkedText,
-  type MessageResolver,
-} from "../errors/translatable.ts";
+import { type MarkedText, resolveMarkedText } from "../errors/translatable.ts";
 import type { ConnectionCatalogEntry } from "./catalog.ts";
 import type { ConnectionTarget, SupervisorConnectionState } from "./model.ts";
 import { connectionRouteId, connectionRoutes, routeHttpBaseUrl } from "./routes.ts";
@@ -102,7 +98,7 @@ export function presentConnectionState(
 /** The connection's error in the active language, or null when it has none. */
 export function connectionErrorText(
   connection: Pick<EnvironmentConnectionPresentation, "error" | "i18nError">,
-  resolve: MessageResolver = mFallback,
+  resolve: MFunctionType = mFallback,
 ): string | null {
   if (connection.error === null) return null;
   return connection.i18nError !== undefined
@@ -112,7 +108,7 @@ export function connectionErrorText(
 
 export function connectionStatusText(
   connection: EnvironmentConnectionPresentation,
-  resolve: MessageResolver = mFallback,
+  resolve: MFunctionType = mFallback,
 ): string {
   const error = connectionErrorText(connection, resolve);
   switch (connection.phase) {
@@ -142,7 +138,7 @@ export function connectionStatusText(
 
 export function connectionStatusTitle(
   connection: EnvironmentConnectionPresentation,
-  resolve: MessageResolver = mFallback,
+  resolve: MFunctionType = mFallback,
 ): string {
   if (connection.awaitingApproval) {
     return resolve(msg("Waiting for approval"));
@@ -176,22 +172,6 @@ export function environmentMcpUrl(input: {
     if (mcpUrl !== null) return mcpUrl;
   }
   return null;
-}
-
-/**
- * The MCP address for the environment this app runs. Agents only sign in over https or
- * loopback, so a plain-http LAN address is not offered.
- */
-export function localEnvironmentMcpUrl(input: {
-  readonly entry: ConnectionCatalogEntry;
-}): string | null {
-  const mcpUrl = environmentMcpUrl({ entry: input.entry });
-  return mcpUrl !== null && isAgentSignInMcpUrl(mcpUrl) ? mcpUrl : null;
-}
-
-function isAgentSignInMcpUrl(mcpUrl: string): boolean {
-  const url = new URL(mcpUrl);
-  return url.protocol === "https:" || isLocalLoopbackHost(url.hostname);
 }
 
 function mcpUrlFromBase(httpBaseUrl: string): string | null {

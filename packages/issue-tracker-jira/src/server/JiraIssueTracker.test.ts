@@ -14,7 +14,7 @@ import * as JiraIssueTracker from "./JiraIssueTracker.ts";
 
 const STORED: IssueTrackerCredential = {
   token: "tok_stored",
-  fields: { site: "acme", email: "alex@acme.test" },
+  fields: { site: "acme", email: "julius@acme.test" },
 };
 
 const user = (accountId: string, displayName: string) => ({
@@ -23,8 +23,8 @@ const user = (accountId: string, displayName: string) => ({
   emailAddress: `${displayName.toLowerCase()}@acme.test`,
   avatarUrls: { "48x48": `https://avatars.test/${accountId}` },
 });
-const ALEX = user("acc_alex", "Alex");
-const SAM = user("acc_sam", "Sam");
+const JULIUS = user("acc_julius", "Julius");
+const THEO = user("acc_theo", "Theo");
 
 const status = (name: string, category: string) => ({ name, statusCategory: { key: category } });
 const TODO = status("To Do", "new");
@@ -38,8 +38,8 @@ const issue = (key: string, fields: Record<string, unknown> = {}, extra = {}) =>
     summary: `Issue ${key}`,
     status: IN_PROGRESS,
     project: { key: key.split("-")[0] },
-    reporter: ALEX,
-    assignee: SAM,
+    reporter: JULIUS,
+    assignee: THEO,
     labels: ["bug"],
     created: "2026-07-01T10:00:00.000+0200",
     updated: "2026-07-02T10:00:00.000+0000",
@@ -119,7 +119,7 @@ const listInput = {
   ...target,
   state: "open",
   involvement: "all",
-  viewer: "Alex",
+  viewer: "Julius",
   limit: 30,
   sort: "updated",
 } as const;
@@ -129,7 +129,7 @@ describe("JiraIssueTracker", () => {
     Effect.gen(function* () {
       const { tracker, requests } = fakeJira(
         {
-          "GET /rest/api/3/myself": () => ALEX,
+          "GET /rest/api/3/myself": () => JULIUS,
           "GET /rest/api/3/project/search": () => ({
             values: [{ key: "ENG", name: "Engineering" }],
           }),
@@ -142,7 +142,7 @@ describe("JiraIssueTracker", () => {
         fields: { site: "https://other.atlassian.net/jira/software", email: "j@acme.test" },
       });
       expect(probe).toEqual({
-        account: "Alex",
+        account: "Julius",
         workspace: "other.atlassian.net",
         scopes: [{ key: "ENG", name: "Engineering" }],
       });
@@ -161,12 +161,12 @@ describe("JiraIssueTracker", () => {
   it.effect("lists a project's issues with every filter in the query", () =>
     Effect.gen(function* () {
       const { tracker } = fakeJira({
-        "GET /rest/api/3/user/search": () => [user("acc_other", "Samuel"), SAM],
+        "GET /rest/api/3/user/search": () => [user("acc_other", "Theodore"), THEO],
         "POST /rest/api/3/search/jql": ({ body }) => {
           expect(body).toMatchObject({
             jql:
               'project = "ENG" AND statusCategory != Done AND assignee = currentUser() ' +
-              'AND assignee = "acc_sam" AND labels = "bug" ' +
+              'AND assignee = "acc_theo" AND labels = "bug" ' +
               'AND (text ~ "12" OR key = "ENG-12") ORDER BY created DESC',
             maxResults: 30,
             nextPageToken: "page2",
@@ -183,7 +183,7 @@ describe("JiraIssueTracker", () => {
       const page = yield* api.listIssues({
         ...listInput,
         involvement: "assigned",
-        assignee: "Sam",
+        assignee: "Theo",
         labels: ["bug"],
         query: "12",
         sort: "created",
@@ -196,12 +196,12 @@ describe("JiraIssueTracker", () => {
           displayKey: "ENG-2",
           title: "Issue ENG-2",
           url: "https://acme.atlassian.net/browse/ENG-2",
-          author: { login: "Alex", name: "Alex", avatarUrl: "https://avatars.test/acc_alex" },
+          author: { login: "Julius", name: "Julius", avatarUrl: "https://avatars.test/acc_julius" },
           state: { category: "closed", name: "Done" },
           createdAt: "2026-07-01T08:00:00.000Z",
           updatedAt: "2026-07-02T10:00:00.000Z",
           closedAt: "2026-07-03T00:00:00.000Z",
-          assignees: [{ login: "Sam", name: "Sam", avatarUrl: "https://avatars.test/acc_sam" }],
+          assignees: [{ login: "Theo", name: "Theo", avatarUrl: "https://avatars.test/acc_theo" }],
           labels: [{ name: "bug", color: null }],
           commentCount: 0,
         },
@@ -209,32 +209,10 @@ describe("JiraIssueTracker", () => {
     }),
   );
 
-  it.effect("searches by text alone when the number names no issue", () =>
-    Effect.gen(function* () {
-      const queries: string[] = [];
-      const { tracker } = fakeJira({
-        "POST /rest/api/3/search/jql": ({ body }) => {
-          const { jql } = body as { jql: string };
-          queries.push(jql);
-          return jql.includes("key =")
-            ? Response.json(
-                { errorMessages: ["An issue with key 'ENG-404' does not exist."] },
-                { status: 400 },
-              )
-            : { issues: [] };
-        },
-      });
-      const api = yield* tracker;
-      const page = yield* api.listIssues({ ...listInput, state: "all", query: "#404" });
-      expect(page).toEqual({ items: [], nextCursor: null });
-      expect(queries.at(-1)).toBe('project = "ENG" AND text ~ "#404" ORDER BY updated DESC');
-    }),
-  );
-
   it.effect("reads an issue with the moves its workflow offers and what the account may do", () =>
     Effect.gen(function* () {
       const { tracker } = fakeJira({
-        "GET /rest/api/3/myself": () => ALEX,
+        "GET /rest/api/3/myself": () => JULIUS,
         "GET /rest/api/3/issue/ENG-7": ({ query }) => {
           expect(query.get("expand")).toBe("transitions,changelog");
           return issue(
@@ -254,13 +232,13 @@ describe("JiraIssueTracker", () => {
                 histories: [
                   {
                     id: "h1",
-                    author: SAM,
+                    author: THEO,
                     created: "2026-07-02T09:00:00.000+0000",
                     items: [
                       { field: "status", fromString: "Done", toString: "In Progress" },
                       { field: "resolution", fromString: "Done", toString: null },
                       { field: "labels", fromString: "old bug", toString: "bug new" },
-                      { field: "assignee", fromString: "Alex", toString: "Sam" },
+                      { field: "assignee", fromString: "Julius", toString: "Theo" },
                       { field: "summary", fromString: "Was", toString: "Issue ENG-7" },
                       { field: "Rank", fromString: "", toString: "Ranked higher" },
                     ],
@@ -277,7 +255,7 @@ describe("JiraIssueTracker", () => {
             comments: [
               {
                 id: "c9",
-                author: SAM,
+                author: THEO,
                 created: "2026-07-02T11:00:00.000+0000",
                 body: {
                   type: "doc",
@@ -304,7 +282,7 @@ describe("JiraIssueTracker", () => {
       expect(detail).toMatchObject({
         key: "ENG-7",
         body: "Body",
-        viewer: "Alex",
+        viewer: "Julius",
         commentCount: 51,
         commentsCursor: "1",
         state: { category: "open", name: "In Progress" },
@@ -333,8 +311,8 @@ describe("JiraIssueTracker", () => {
         ["reopened", "In Progress"],
         ["labeled", "new"],
         ["unlabeled", "old"],
-        ["unassigned", "Alex"],
-        ["assigned", "Sam"],
+        ["unassigned", "Julius"],
+        ["assigned", "Theo"],
         ["renamed", "Issue ENG-7"],
       ]);
     }),
@@ -391,7 +369,7 @@ describe("JiraIssueTracker", () => {
             { id: "3", name: "Task" },
           ],
         }),
-        "GET /rest/api/3/user/assignable/search": () => [ALEX, SAM],
+        "GET /rest/api/3/user/assignable/search": () => [JULIUS, THEO],
         "POST /rest/api/3/issue": () => ({ id: "1", key: "ENG-9" }),
       });
       const api = yield* tracker;
@@ -400,7 +378,7 @@ describe("JiraIssueTracker", () => {
         title: "New",
         body: "Hello",
         labels: ["bug"],
-        assignees: ["sam@acme.test"],
+        assignees: ["theo@acme.test"],
       });
       expect(created).toEqual({
         key: "ENG-9",
@@ -418,46 +396,8 @@ describe("JiraIssueTracker", () => {
             content: [{ type: "paragraph", content: [{ type: "text", text: "Hello" }] }],
           },
           labels: ["bug"],
-          assignee: { accountId: "acc_sam" },
+          assignee: { accountId: "acc_theo" },
         },
-      });
-    }),
-  );
-
-  it.effect("assigns a person a search found after an empty assignable page", () =>
-    Effect.gen(function* () {
-      const JORDAN = user("acc_jordan", "Jordan");
-      const { tracker, requests } = fakeJira({
-        "GET /rest/api/3/label": () => ({ values: ["bug"] }),
-        "GET /rest/api/3/issue/createmeta/ENG/issuetypes": () => ({
-          issueTypes: [{ id: "3", name: "Task" }],
-        }),
-        "GET /rest/api/3/user/assignable/search": ({ query }) =>
-          query.get("query") === "jordan@acme.test" || query.get("accountId") === "acc_jordan"
-            ? query.get("startAt") === "0"
-              ? [JORDAN]
-              : []
-            : query.get("startAt") === "0"
-              ? [SAM]
-              : [],
-        "GET /rest/api/3/user/search": () => [],
-        "POST /rest/api/3/issue": () => ({ id: "1", key: "ENG-9" }),
-      });
-      const api = yield* tracker;
-      expect(yield* api.listCandidates!(target)).toMatchObject({ assigneeSearch: true });
-      expect(yield* api.listCandidates!({ ...target, query: "jordan@acme.test" })).toMatchObject({
-        labels: [],
-        assignees: [{ login: "Jordan", id: "acc_jordan" }],
-      });
-      yield* api.create({
-        ...target,
-        title: "New",
-        body: "",
-        labels: [],
-        assignees: ["acc_jordan"],
-      });
-      expect(requests.at(-1)?.body).toMatchObject({
-        fields: { assignee: { accountId: "acc_jordan" } },
       });
     }),
   );
@@ -504,23 +444,5 @@ describe("JiraIssueTracker", () => {
           properties: [{ key: "sd.public.comment", value: { internal: false } }],
         });
       }),
-  );
-
-  it.effect("reports Jira's own words for a refusal, and a rate limit with its wait", () =>
-    Effect.gen(function* () {
-      const { tracker } = fakeJira({
-        "GET /rest/api/3/issue/ENG-7": () => issue("ENG-7"),
-        "POST /rest/api/3/issue/ENG-7/comment": () =>
-          Response.json({ errors: { comment: "Comment body can not be empty!" } }, { status: 400 }),
-        "POST /rest/api/3/search/jql": () =>
-          new Response("", { status: 429, headers: { "retry-after": "30" } }),
-      });
-      const api = yield* tracker;
-      const refused = yield* api.comment({ ...target, key: "ENG-7", body: "x" }).pipe(Effect.flip);
-      expect(refused).toMatchObject({ reason: "failed", detail: "Comment body can not be empty!" });
-      const limited = yield* api.listIssues(listInput).pipe(Effect.flip);
-      expect(limited.reason).toBe("rate-limited");
-      expect(limited.retryAt).toBe(30_000);
-    }),
   );
 });

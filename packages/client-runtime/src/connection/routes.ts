@@ -4,23 +4,17 @@ import {
   isSharedAddressSpaceHost,
   isTailnetHost,
 } from "@drgloo/shared/hostClassification";
-import type { DesktopSshEnvironmentTarget } from "@drgloo/contracts/ipc";
+import type { DesktopSshEnvironmentTarget } from "@drgloo/contracts";
 import * as Option from "effect/Option";
-import type { MessageResolver } from "../errors/translatable.ts";
 
 import {
   BearerConnectionProfile,
   type ConnectionCatalogEntry,
   type ConnectionRoute,
 } from "./catalog.ts";
-import {
-  BearerConnectionTarget,
-  type ConnectionTarget,
-  PrimaryConnectionTarget,
-  RelayConnectionTarget,
-  SshConnectionTarget,
-} from "./model.ts";
+import { BearerConnectionTarget, type ConnectionTarget, type PreparedConnection } from "./model.ts";
 import { mFallback, msg } from "gt-i18n";
+import type { MFunctionType } from "gt-i18n/types";
 
 export type ConnectionRouteKind =
   | "relay"
@@ -31,7 +25,7 @@ export type ConnectionRouteKind =
   | "public"
   | "ssh";
 
-export const RELAY_ROUTE_ID = "relay";
+const RELAY_ROUTE_ID = "relay";
 
 export function connectionRouteId(target: ConnectionTarget): string {
   switch (target._tag) {
@@ -71,19 +65,6 @@ export function routeEntry(
   route: ConnectionRoute,
 ): ConnectionCatalogEntry {
   return entryWithRoutes(entry, [route]);
-}
-
-export function targetWithLabel(target: ConnectionTarget, label: string): ConnectionTarget {
-  switch (target._tag) {
-    case "PrimaryConnectionTarget":
-      return new PrimaryConnectionTarget({ ...target, label });
-    case "BearerConnectionTarget":
-      return new BearerConnectionTarget({ ...target, label });
-    case "RelayConnectionTarget":
-      return new RelayConnectionTarget({ ...target, label });
-    case "SshConnectionTarget":
-      return new SshConnectionTarget({ ...target, label });
-  }
 }
 
 export function routeHttpBaseUrl(route: ConnectionRoute): string | null {
@@ -135,20 +116,26 @@ export function connectionRouteKind(route: ConnectionRoute): ConnectionRouteKind
  * a network change, so an answer from it is not kept.
  */
 export function routeKeepsItsHost(route: ConnectionRoute): boolean {
-  const httpBaseUrl = routeHttpBaseUrl(route);
-  return httpBaseUrl !== null && addressKeepsItsHost(httpBaseUrl);
+  if (routeHttpBaseUrl(route)?.startsWith("https:") === true) return true;
+  return connectionRouteKind(route) === "loopback";
 }
 
 /**
- * True only for TLS (`https:`) or loopback (`localhost` / `127.x` / `::1`) addresses.
- * Plain non-loopback `http:` always returns false so credentials never reach a stranger.
+ * Whether uploads reach the server with no relay, tunnel, or forward between. Only then may a
+ * file pass the usual size cap, and the server checks the same from its side.
+ *
+ * `tailscalePeer` is the server's word that this socket's peer has a Tailscale address. A name
+ * alone cannot show that: a short MagicDNS name such as `desk` can also resolve on the LAN.
  */
-export function addressKeepsItsHost(httpBaseUrl: string): boolean {
+export function isDirectUploadConnection(
+  connection: Pick<PreparedConnection, "target" | "httpBaseUrl"> | null,
+  tailscalePeer = false,
+): boolean {
+  const tag = connection?.target._tag;
+  if (tag !== "PrimaryConnectionTarget" && tag !== "BearerConnectionTarget") return false;
   try {
-    const url = new URL(httpBaseUrl);
-    return (
-      url.protocol === "https:" || (url.protocol === "http:" && isLocalLoopbackHost(url.hostname))
-    );
+    const kind = directAddressKind(new URL(connection!.httpBaseUrl).hostname, tailscalePeer);
+    return kind === "loopback" || kind === "tailnet" || kind === "vpn";
   } catch {
     return false;
   }
@@ -210,56 +197,6 @@ export function findRouteToSameAddress(
   return key === null ? undefined : routes.find((existing) => routeAddressKey(existing) === key);
 }
 
-export function isAtSameAddress(left: ConnectionRoute, right: ConnectionRoute): boolean {
-  const key = routeAddressKey(left);
-  return key !== null && key === routeAddressKey(right);
-}
-
-/** A username or port left to ssh config (null) can still name the same host, so it matches any. */
-export function isRouteToSshHost(
-  route: ConnectionRoute,
-  target: DesktopSshEnvironmentTarget,
-): boolean {
-  const profile = Option.getOrNull(route.profile);
-  if (profile?._tag !== "SshConnectionProfile") return false;
-  const saved = profile.target;
-  const loose = <A>(left: A | null, right: A | null) =>
-    left === null || right === null || left === right;
-  return (
-    (saved.alias === target.alias || saved.hostname === target.hostname) &&
-    loose(saved.username, target.username) &&
-    loose(saved.port, target.port)
-  );
-}
-
-/**
- * A switched-off environment whose every paired route is an address another saved environment
- * now answers at: pairing that one there displaced it. Its learned routes do not count, since
- * they borrow a paired route's credential.
- */
-export function isDisplacedEnvironment(
-  entry: ConnectionCatalogEntry,
-  entries: Iterable<ConnectionCatalogEntry>,
-): boolean {
-  if (entry.enabled) return false;
-  const taken = new Set<string>();
-  for (const other of entries) {
-    if (other.target.environmentId === entry.target.environmentId) continue;
-    for (const route of connectionRoutes(other)) {
-      const key = routeAddressKey(route);
-      if (key !== null) taken.add(key);
-    }
-  }
-  const paired = connectionRoutes(entry).filter((route) => !isLearned(route));
-  return (
-    paired.length > 0 &&
-    paired.every((route) => {
-      const key = routeAddressKey(route);
-      return key !== null && taken.has(key);
-    })
-  );
-}
-
 function routeAddressKey(route: ConnectionRoute): string | null {
   const profile = Option.getOrNull(route.profile);
   switch (profile?._tag) {
@@ -305,7 +242,7 @@ export function connectionRouteLabel(route: ConnectionRoute): string {
 /** @public */
 export function connectionRouteLabelText(
   route: ConnectionRoute,
-  resolve: MessageResolver = mFallback,
+  resolve: MFunctionType = mFallback,
 ): string {
   switch (connectionRouteKind(route)) {
     case "loopback":
@@ -448,43 +385,17 @@ export function mergeLearnedRoutes(input: {
 // A paired token goes to a plain HTTP address outside the tailnet only when
 // it was paired that way, so a token paired over HTTPS, loopback, or the
 // tailnet keeps to the transports it was issued for.
-function pairedOverPlainHttp(route: ConnectionRoute): boolean {
-  const kind = connectionRouteKind(route);
-  return (
-    routeHttpBaseUrl(route)?.startsWith("http:") === true && (kind === "lan" || kind === "public")
-  );
-}
-
 function tokenAllowsPlainHttp(
   routes: ReadonlyArray<ConnectionRoute>,
   credentialId: string,
 ): boolean {
   const credentialRoute = routes.find((route) => connectionRouteId(route.target) === credentialId);
-  return credentialRoute !== undefined && pairedOverPlainHttp(credentialRoute);
-}
-
-/**
- * The paired addresses of `paired`'s environment that take the login just issued over it. The
- * server accepts a login at every address, and learned routes borrow one of these. A plain HTTP
- * address gets it only under the rule learned routes follow.
- */
-export function routesSharingLogin(
-  routes: ReadonlyArray<ConnectionRoute>,
-  paired: ConnectionRoute,
-): ReadonlyArray<ConnectionRoute> {
-  const inClear = pairedOverPlainHttp(paired);
-  return routes.filter((route) => {
-    if (route.target._tag !== "BearerConnectionTarget" || isLearned(route)) return false;
-    if (connectionRouteId(route.target) === connectionRouteId(paired.target)) return true;
-    const profile = Option.getOrNull(route.profile);
-    if (profile?._tag !== "BearerConnectionProfile") return false;
-    return (
-      inClear ||
-      !profile.httpBaseUrl.startsWith("http:") ||
-      profile.network === "tailscale" ||
-      connectionRouteKind(route) === "loopback"
-    );
-  });
+  return (
+    credentialRoute !== undefined &&
+    routeHttpBaseUrl(credentialRoute)?.startsWith("http:") === true &&
+    (connectionRouteKind(credentialRoute) === "lan" ||
+      connectionRouteKind(credentialRoute) === "public")
+  );
 }
 
 /**
@@ -516,28 +427,6 @@ export function usableRoutes(entry: ConnectionCatalogEntry): ReadonlyArray<Conne
   return routes.filter((route) => !sendsTokenInClear(routes, route));
 }
 
-/**
- * Route to dial beside route checks when reconnecting with a remembered route: index 0 is tried
- * first anyway, while later routes must prove their host (relay, TLS, or loopback).
- */
-export function earlyDialRoute(
-  entry: ConnectionCatalogEntry,
-  lastRouteId: string | undefined,
-): ConnectionRoute | undefined {
-  if (lastRouteId === undefined) return undefined;
-  const routes = usableRoutes(entry);
-  if (routes.length === 0) return undefined;
-  const index = routes.findIndex((route) => connectionRouteId(route.target) === lastRouteId);
-  const route = index >= 0 ? routes[index] : undefined;
-  if (
-    route !== undefined &&
-    (index === 0 || route.target._tag === "RelayConnectionTarget" || routeKeepsItsHost(route))
-  ) {
-    return route;
-  }
-  return routes[0];
-}
-
 export interface ReportedEndpoint {
   readonly httpBaseUrl: string;
   readonly kind?: string;
@@ -559,6 +448,7 @@ function withNetwork(route: ConnectionRoute, tailscale: boolean): ConnectionRout
         ...(profile.learned === undefined ? {} : { learned: profile.learned }),
         ...(profile.authorization === undefined ? {} : { authorization: profile.authorization }),
         ...(tailscale ? { network: "tailscale" as const } : {}),
+        ...(profile.pairedOver === undefined ? {} : { pairedOver: profile.pairedOver }),
       }),
     ),
   };
@@ -586,13 +476,41 @@ export function isLearned(route: ConnectionRoute): boolean {
   return profile?._tag === "BearerConnectionProfile" && profile.learned === true;
 }
 
-export function isRelayLearnedRoute(route: ConnectionRoute): boolean {
+function isRelayLearnedRoute(route: ConnectionRoute): boolean {
   const profile = Option.getOrNull(route.profile);
   return (
     profile?._tag === "BearerConnectionProfile" &&
     profile.learned === true &&
     profile.authorization === "tempo-connect"
   );
+}
+
+/** A route that signs in through Tempo Connect, so a code minted over it belongs to that account. */
+function _signsInThroughConnect(route: ConnectionRoute | undefined): boolean {
+  return (
+    route !== undefined &&
+    (route.target._tag === "RelayConnectionTarget" || isRelayLearnedRoute(route))
+  );
+}
+
+function isPairedOverConnect(route: ConnectionRoute): boolean {
+  const profile = Option.getOrNull(route.profile);
+  return profile?._tag === "BearerConnectionProfile" && profile.pairedOver === "tempo-connect";
+}
+
+/**
+ * What a Tempo Connect sign-out leaves: no Connect route, nothing learned through it, and no
+ * address paired with a code minted over it, so the next account inherits none of them.
+ */
+export function routesAfterSignOut(
+  routes: ReadonlyArray<ConnectionRoute>,
+): ReadonlyArray<ConnectionRoute> {
+  return routes
+    .filter((route) => route.target._tag === "RelayConnectionTarget" || isPairedOverConnect(route))
+    .reduce(
+      (remaining, route) => routesAfterRemoving(remaining, connectionRouteId(route.target)),
+      routes,
+    );
 }
 
 /**
@@ -610,7 +528,8 @@ export function routesAfterRemoving(
   return routes.filter((route) => {
     if (route === removed) return false;
     if (!isLearned(route)) return true;
-    if (isRelayLearnedRoute(route)) {
+    const profile = Option.getOrNull(route.profile);
+    if (profile?._tag === "BearerConnectionProfile" && profile.authorization === "tempo-connect") {
       return removed.target._tag !== "RelayConnectionTarget";
     }
     return credentialConnectionId(connectionRouteId(route.target)) !== removedId;
@@ -647,8 +566,9 @@ export function pendingRouteOrder(
   return pending.some((id, index) => id !== savedIds[index]) ? pending : null;
 }
 
+/** Whether a Tempo Connect sign-out removes the whole environment. */
 export function removedWithRelay(entry: ConnectionCatalogEntry): boolean {
-  return routesAfterRemoving(connectionRoutes(entry), RELAY_ROUTE_ID).length === 0;
+  return routesAfterSignOut(connectionRoutes(entry)).length === 0;
 }
 
 export function sshTargetKey(target: DesktopSshEnvironmentTarget): string {

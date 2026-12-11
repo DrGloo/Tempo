@@ -166,11 +166,6 @@ describe("parsePullRequestReference", () => {
     ).toBe("https://acme.visualstudio.com/DefaultCollection/project/_git/tempo/pullrequest/42");
   });
 
-  it("accepts an Azure DevOps pull request URL pasted with spaces in the project and repository", () => {
-    const url = "https://dev.azure.com/Example/Sample (Beta)/_git/Sample (Beta)/pullrequest/7";
-    expect(parsePullRequestReference(url)).toBe(url);
-  });
-
   it.each([
     "https://code.example.com/group/project/-/merge_requests/42",
     "http://git.internal/group/sub/project/-/merge_requests/7",
@@ -202,6 +197,14 @@ describe("parsePullRequestReference", () => {
     expect(parsePullRequestReference("az repos pr checkout --id 42 --remote-name origin")).toBe(
       "42",
     );
+  });
+
+  it("accepts Azure DevOps Server pull request URLs on any host", () => {
+    const url = "http://scm.example.test:8080/tfs/Collection/Project/_git/Repo/pullrequest/124";
+    expect(parsePullRequestReference(url)).toBe(url);
+    expect(
+      parsePullRequestReference("https://dev.azure.com/acme/project/_git/repo/pullrequest/0"),
+    ).toBeNull();
   });
 
   it("rejects non-pull-request input", () => {

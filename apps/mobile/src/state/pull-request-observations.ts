@@ -1,10 +1,48 @@
 import { useAtomValue } from "@effect/atom-react";
 import { sourceControlClients } from "@drgloo/client-runtime/source-control-clients";
-import {
-  comparePullRequestSummaries,
-  reconcileThreadPullRequestSnapshots,
-  type ObservedPullRequestStatus,
-} from "@drgloo/client-runtime/state/pull-requests";
+import { comparePullRequestSummaries } from "@drgloo/client-runtime/state/pull-requests";
+
+type ObservedPullRequestStatus = Pick<
+  PullRequestSummary,
+  "state" | "isDraft" | "title" | "updatedAt"
+>;
+
+export function reconcileThreadPullRequestSnapshots(
+  links: ReadonlyArray<ThreadPullRequestLink>,
+  observed: (link: ThreadPullRequestLink) => ObservedPullRequestStatus | undefined,
+): ReadonlyArray<ThreadPullRequestLink> {
+  let changed = false;
+  const next = links.map((link) => {
+    const snapshot = link.snapshot;
+    const answer = observed(link);
+    if (snapshot === null || answer === undefined) return link;
+    const saved = {
+      state: snapshot.state,
+      updatedAt: snapshot.updatedAt ?? "1970-01-01T00:00:00.000Z",
+    };
+    if (comparePullRequestSummaries(saved, answer) < 0) return link;
+    const isDraft = answer.isDraft ?? snapshot.isDraft;
+    if (
+      answer.state === snapshot.state &&
+      isDraft === snapshot.isDraft &&
+      answer.title === snapshot.title
+    ) {
+      return link;
+    }
+    changed = true;
+    return {
+      ...link,
+      snapshot: {
+        ...snapshot,
+        state: answer.state,
+        isDraft,
+        title: answer.title,
+        updatedAt: answer.updatedAt,
+      },
+    };
+  });
+  return changed ? next : links;
+}
 import { threadPullRequestKeyOf } from "@drgloo/client-runtime/thread-pull-requests";
 import type { EnvironmentId, PullRequestSummary, ThreadPullRequestLink } from "@drgloo/contracts";
 import { Atom, type AtomRegistry } from "effect/reactivity";

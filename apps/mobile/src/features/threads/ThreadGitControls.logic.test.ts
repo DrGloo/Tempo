@@ -33,12 +33,12 @@ it("keeps flag emoji whole at both cuts of a long branch name", () => {
 
 it("keeps combining marks with their letter at both cuts of a long branch name", () => {
   expect(compactMenuBranchLabel("tempo/परीक्षणशाखाबदलावनयापेजसंपादकमनक")).toBe(
-    "tempo/परीक्ष…जसंपादकमनक",
+    "tempo/परीक्षणशा…जसंपादकमनक",
   );
-  expect(compactMenuBranchLabel("tempo/abcdee\u0301-fghijklmnopqrstuvwxyz")).toBe(
-    "tempo/abcde…pqrstuvwxyz",
+  expect(compactMenuBranchLabel("tempo/abcdefghe\u0301-ijklmnopqrstuvwxyz")).toBe(
+    "tempo/abcdefgh…pqrstuvwxyz",
   );
-  expect(compactMenuBranchLabel("tempo/abcdea\u0302\u0309\u0301fghijklmnopqrstuvwxy")).toBe(
-    "tempo/abcde…opqrstuvwxy",
+  expect(compactMenuBranchLabel("tempo/abcdefgha\u0302\u0309\u0301pqrstuvwxy")).toBe(
+    "tempo/abcdefgh…pqrstuvwxy",
   );
 });

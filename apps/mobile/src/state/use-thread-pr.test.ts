@@ -4,9 +4,9 @@ import {
   SourceControlProviderKind,
   type ThreadPullRequestLink,
 } from "@drgloo/contracts";
-import { reconcileThreadPullRequestSnapshots } from "@drgloo/client-runtime/state/pull-requests";
 import { describe, expect, it } from "vite-plus/test";
 
+import { reconcileThreadPullRequestSnapshots } from "./pull-request-observations";
 import {
   knownPullRequestSummary,
   presentThreadLinkedPullRequests,

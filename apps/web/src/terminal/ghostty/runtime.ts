@@ -236,9 +236,12 @@ export class GhosttyRuntime {
       if (!writer || length === 0) return;
       writer(textDecoder.decode(new Uint8Array(this.memory.buffer, pointer, length)));
     };
+    // ReleaseSmall Zig can mangle `tempo_write_pty` → `t3_write_pty` in the
+    // vendored trampoline; accept either import name across rebuilds.
     const result = await WebAssembly.instantiate(await response.arrayBuffer(), {
       env: {
         tempo_write_pty: writePty,
+        t3_write_pty: writePty,
       },
     });
     const trampoline = result.instance.exports.ghostty_write_pty;

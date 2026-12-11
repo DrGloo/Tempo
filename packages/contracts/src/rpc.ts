@@ -6,7 +6,12 @@ import {
   OrchestrationV2SearchThreadsResult,
 } from "./orchestrationV2.ts";
 import { OrchestrationDispatchCommandError } from "./orchestrationDispatch.ts";
-import { AgentToolsList, AgentToolsListError, AgentToolsListInput } from "./agentTools.ts";
+import {
+  AgentMcpServers,
+  AgentToolsList,
+  AgentToolsListError,
+  AgentToolsListInput,
+} from "./agentTools.ts";
 import {
   McpAppCallToolInput,
   McpAppCallToolResult,
@@ -211,6 +216,11 @@ import {
   ProviderMcpSignInError,
   ProviderMcpSignInStartInput,
   ProviderMcpSignInStartResult,
+  McpGatewayServerInput,
+  McpGatewayServers,
+  McpGatewaySignInCompleteInput,
+  McpGatewaySignInStartResult,
+  McpServerIcons,
 } from "./provider.ts";
 import { ProviderInstanceId, ProviderInstanceMutation } from "./providerInstance.ts";
 import {
@@ -549,6 +559,11 @@ export const WS_METHODS = {
 
   providerMcpSignInStart: "provider.mcpSignIn.start",
   providerMcpSignInComplete: "provider.mcpSignIn.complete",
+  mcpGatewayServers: "mcpGateway.servers",
+  mcpServerIcons: "mcpGateway.serverIcons",
+  mcpGatewaySignInStart: "mcpGateway.signIn.start",
+  mcpGatewaySignInComplete: "mcpGateway.signIn.complete",
+  mcpGatewaySignOut: "mcpGateway.signOut",
   providerAuthStart: "provider.auth.start",
   providerConsumeResetCredit: "provider.consumeResetCredit",
   providerAuthComplete: "provider.auth.complete",
@@ -616,6 +631,7 @@ export const WS_METHODS = {
   serverGetNpmRelease: "server.getNpmRelease",
   serverRefreshProviders: "server.refreshProviders",
   toolsList: "tools.list",
+  toolsAgentMcpServers: "tools.agentMcpServers",
   serverGetProviderRuntimeModeLimits: "server.getProviderRuntimeModeLimits",
   serverUpdateProvider: "server.updateProvider",
   serverUpdateServer: "server.updateServer",
@@ -1041,8 +1057,16 @@ const WsThreadHandoffStartRpc = Rpc.make(WS_METHODS.threadHandoffStart, {
 });
 
 const WsThreadHandoffCancelRpc = Rpc.make(WS_METHODS.threadHandoffCancel, {
-  /** With `turnItemId` it declines that request; without, it cancels a move waiting on its turn. */
-  payload: Schema.Struct({ threadId: ThreadId, turnItemId: Schema.optional(TurnItemId) }),
+  /**
+   * With `turnItemId` it declines that request; without, it cancels a move waiting on its turn
+   * or clears a failed one. `handoffId` limits it to that move, so a stale dismiss can't end a
+   * newer one.
+   */
+  payload: Schema.Struct({
+    threadId: ThreadId,
+    turnItemId: Schema.optional(TurnItemId),
+    handoffId: Schema.optional(TrimmedNonEmptyString),
+  }),
   success: Schema.Struct({}),
   error: Schema.Union([ThreadHandoffError, EnvironmentAuthorizationError]),
 });
@@ -1955,6 +1979,42 @@ const WsProviderMcpSignInCompleteRpc = Rpc.make(WS_METHODS.providerMcpSignInComp
   error: Schema.Union([ProviderMcpSignInError, EnvironmentAuthorizationError]),
 });
 
+const WsMcpGatewayServersRpc = Rpc.make(WS_METHODS.mcpGatewayServers, {
+  payload: Schema.Struct({}),
+  success: McpGatewayServers,
+  error: Schema.Union([ServerSettingsError, EnvironmentAuthorizationError]),
+});
+
+const WsMcpServerIconsRpc = Rpc.make(WS_METHODS.mcpServerIcons, {
+  payload: Schema.Struct({}),
+  success: McpServerIcons,
+  error: Schema.Union([ServerSettingsError, EnvironmentAuthorizationError]),
+});
+
+const WsMcpGatewaySignInStartRpc = Rpc.make(WS_METHODS.mcpGatewaySignInStart, {
+  payload: McpGatewayServerInput,
+  success: McpGatewaySignInStartResult,
+  error: Schema.Union([ProviderMcpSignInError, EnvironmentAuthorizationError]),
+});
+
+const WsMcpGatewaySignInCompleteRpc = Rpc.make(WS_METHODS.mcpGatewaySignInComplete, {
+  payload: McpGatewaySignInCompleteInput,
+  success: ProviderMcpSignInCompleteResult,
+  error: Schema.Union([ProviderMcpSignInError, EnvironmentAuthorizationError]),
+});
+
+const WsMcpGatewaySignOutRpc = Rpc.make(WS_METHODS.mcpGatewaySignOut, {
+  payload: McpGatewayServerInput,
+  success: Schema.Void,
+  error: Schema.Union([ProviderMcpSignInError, EnvironmentAuthorizationError]),
+});
+
+const WsToolsAgentMcpServersRpc = Rpc.make(WS_METHODS.toolsAgentMcpServers, {
+  payload: Schema.Struct({}),
+  success: AgentMcpServers,
+  error: EnvironmentAuthorizationError,
+});
+
 const WsSubscribeVcsBranchRpc = Rpc.make(WS_METHODS.subscribeVcsBranch, {
   payload: VcsStatusInput,
   success: VcsBranchStatus,
@@ -2825,6 +2885,12 @@ export const WsRpcGroup = RpcGroup.make(
   WsMcpAppsUpdateModelContextRpc,
   WsProviderMcpSignInStartRpc,
   WsProviderMcpSignInCompleteRpc,
+  WsMcpGatewayServersRpc,
+  WsMcpServerIconsRpc,
+  WsMcpGatewaySignInStartRpc,
+  WsMcpGatewaySignInCompleteRpc,
+  WsMcpGatewaySignOutRpc,
+  WsToolsAgentMcpServersRpc,
   WsSubscribeVcsStatusRpc,
   WsSubscribeVcsBranchRpc,
   WsVcsRefreshBranchRpc,

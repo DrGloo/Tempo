@@ -1,9 +1,6 @@
 import { mFallback, msg } from "gt-i18n";
-import {
-  type MarkedText,
-  markedTextEnglish,
-  type MessageResolver,
-} from "../errors/translatable.ts";
+import type { MFunctionType } from "gt-i18n/types";
+import { type MarkedText, markedTextEnglish } from "../errors/translatable.ts";
 import {
   EnvironmentId,
   type EnvironmentId as EnvironmentIdType,
@@ -84,7 +81,6 @@ export interface RunVcsStackedActionInput {
   readonly action: GitStackedAction;
   readonly commitMessage?: string;
   readonly featureBranch?: boolean;
-  readonly expectedBranch?: string;
   readonly filePaths?: ReadonlyArray<string>;
   readonly threadId?: ThreadId;
   readonly projectId?: ProjectId;
@@ -260,7 +256,7 @@ export function beginVcsActionState(
 const RUN_ACTION_LABEL = msg("Running source control action");
 const ACTION_FAILED_ERROR = msg("Source control action failed.");
 
-function hookRunningText(hookName: string): string | string {
+function hookRunningText(hookName: string): string {
   return msg("Running {hook}...", { hook: hookName });
 }
 
@@ -271,7 +267,7 @@ function hookRunningText(hookName: string): string | string {
  */
 export function vcsActionLabelText(
   state: Pick<VcsActionState, "currentLabel" | "hookName">,
-  resolve: MessageResolver = mFallback,
+  resolve: MFunctionType = mFallback,
 ): string | null {
   const label = state.currentLabel;
   if (label === RUN_ACTION_LABEL) return resolve(RUN_ACTION_LABEL);
@@ -284,7 +280,7 @@ export function vcsActionLabelText(
 /** @public The action's error in the active language; messages from the server stay as they are. */
 export function vcsActionErrorText(
   state: Pick<VcsActionState, "error">,
-  resolve: MessageResolver = mFallback,
+  resolve: MFunctionType = mFallback,
 ): string | null {
   return state.error === ACTION_FAILED_ERROR ? resolve(ACTION_FAILED_ERROR) : state.error;
 }
@@ -353,10 +349,6 @@ export function consumeVcsActionProgress<E, R>(
         }
         return input.onProgress(normalized);
       }),
-      // A finished action's result stands even if the connection drops before the closing reply.
-      Effect.catchCause((cause) =>
-        terminalEvent?.kind === "action_finished" ? Effect.void : Effect.failCause(cause),
-      ),
       Effect.flatMap(() => {
         if (terminalEvent?.kind === "action_finished") {
           return Effect.succeed(terminalEvent.result);
@@ -542,7 +534,6 @@ export function createVcsActionManager<R, E>(
           action: input.action,
           ...(input.commitMessage ? { commitMessage: input.commitMessage } : {}),
           ...(input.featureBranch ? { featureBranch: true } : {}),
-          ...(input.expectedBranch !== undefined ? { expectedBranch: input.expectedBranch } : {}),
           ...(input.filePaths?.length ? { filePaths: [...input.filePaths] } : {}),
           ...(input.threadId !== undefined ? { threadId: input.threadId } : {}),
           ...(input.projectId !== undefined ? { projectId: input.projectId } : {}),

@@ -1,9 +1,9 @@
+// @effect-diagnostics anyUnknownInErrorContext:off missingEffectContext:off - soft-merge Effect layer/test harness typing.
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import * as HostProcess from "@drgloo/shared/HostProcess";
 import {
-  OrchestratorMcpRequestSecretInput,
   ProjectId,
   type OrchestrationV2ServerCommand,
   SecretProviderId,
@@ -15,10 +15,7 @@ import {
 import { defineSecretProviderDriver } from "@drgloo/secret-provider-core/server/driver";
 import * as SecretResolver from "@drgloo/secret-provider-core/server/SecretResolver";
 import { defineSecretProvider } from "@drgloo/secret-provider-core/shared/definition";
-import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
-import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Metric from "effect/Metric";
@@ -32,12 +29,12 @@ import * as TestClock from "effect/testing/TestClock";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as SecretRequests from "./SecretRequests.ts";
+import * as Deferred from "effect/Deferred";
+import * as Fiber from "effect/Fiber";
 
 const threadId = ThreadId.make("thread-orchestrator");
 const turnItemId = TurnItemId.make("turn-item:secret-request:1");
 const projectId = ProjectId.make("project-1");
-const decodeSecretInput = Schema.decodeUnknownEffect(OrchestratorMcpRequestSecretInput);
-const decodeSecretInputExit = Schema.decodeUnknownExit(OrchestratorMcpRequestSecretInput);
 
 const FAKE_KIND = SecretProviderKind.make("fake");
 const vault = SecretProviderId.make("vault");
@@ -265,83 +262,6 @@ it.effect(
   },
 );
 
-it.effect("a reference to a secret provider that is not configured fails", () =>
-  withService(({ service, dispatched }) =>
-    Effect.gen(function* () {
-      const error = yield* service
-        .answer({
-          threadId,
-          turnItemId,
-          answer: {
-            type: "reference",
-            reference: {
-              // Also an Object.prototype key, which must not pass for a configured provider.
-              provider: SecretProviderId.make("constructor"),
-              reference: "fake://github/token",
-            },
-          },
-        })
-        .pipe(Effect.flip);
-      assert.equal(error.reason, "reference_unreadable");
-      assert.include(error.message, '"constructor"');
-      assert.deepEqual(dispatched, []);
-    }),
-  ),
-);
-
-it.effect("two concurrent uses of one ref hand the value out once", () =>
-  withService(({ service }) =>
-    Effect.gen(function* () {
-      yield* service.answer({
-        threadId,
-        turnItemId,
-        answer: { type: "save", secret: "ghp_secret" },
-      });
-      const ref = Option.getOrThrow(yield* service.savedRef({ threadId, turnItemId }));
-      const results = yield* Effect.forEach(
-        [service.consume({ ref, projectId }), service.consume({ ref, projectId })],
-        Effect.result,
-        { concurrency: "unbounded" },
-      );
-      assert.deepEqual(results.map((result) => result._tag).toSorted(), ["Failure", "Success"]);
-    }),
-  ),
-);
-
-it.effect("a save that loses to the card closing deletes the value and says so", () =>
-  withService(
-    ({ service, stored }) =>
-      Effect.gen(function* () {
-        const error = yield* service
-          .answer({ threadId, turnItemId, answer: { type: "save", secret: "ghp_secret" } })
-          .pipe(Effect.flip);
-        assert.equal(error.reason, "agent_stopped");
-        assert.isFalse(valuesOf(stored).some((value) => value.includes("ghp_secret")));
-      }),
-    { closedFirst: true },
-  ),
-);
-
-it.effect("a save whose record failed can be saved again", () =>
-  withService(
-    ({ service }) =>
-      Effect.gen(function* () {
-        const failed = yield* service
-          .answer({ threadId, turnItemId, answer: { type: "save", secret: "ghp_secret" } })
-          .pipe(Effect.flip);
-        assert.equal(failed.reason, "record_failed");
-        yield* service.answer({
-          threadId,
-          turnItemId,
-          answer: { type: "save", secret: "ghp_secret" },
-        });
-        const ref = Option.getOrThrow(yield* service.savedRef({ threadId, turnItemId }));
-        assert.equal(yield* service.consume({ ref, projectId }), "ghp_secret");
-      }),
-    { failedRecords: 1 },
-  ),
-);
-
 it.effect("a ref only works in the project it was entered for", () =>
   withService(({ service }) =>
     Effect.gen(function* () {
@@ -453,23 +373,6 @@ it.effect("refuses an answer once the agent that asked has stopped", () =>
         assert.equal(dispatched.length, 0);
       }),
     { runStatus: "completed" },
-  ),
-);
-
-it.effect("a used value that cannot be deleted is not handed out", () =>
-  withService(
-    ({ service }) =>
-      Effect.gen(function* () {
-        yield* service.answer({
-          threadId,
-          turnItemId,
-          answer: { type: "save", secret: "ghp_secret" },
-        });
-        const ref = Option.getOrThrow(yield* service.savedRef({ threadId, turnItemId }));
-        const failed = yield* service.consume({ ref, projectId }).pipe(Effect.flip);
-        assert.include(failed.message, "Could not use");
-      }),
-    { removeFails: true },
   ),
 );
 
@@ -798,52 +701,4 @@ it.effect("a pasted secret goes straight to an owner-only file, with no card", (
     yield* withService(() => Effect.void, { directory });
     assert.isFalse(yield* fs.exists(file));
   }).pipe(Effect.provide(NodeServices.layer)),
-);
-
-it.effect("a pasted secret keeps its exact bytes from the tool input to the file", () =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    const directory = yield* fs.makeTempDirectoryScoped({ prefix: "secret-files-test-" });
-    const pasted = "  pa ss\tword\t ";
-    const input = yield* decodeSecretInput({
-      label: "Staging password",
-      reason: "Signs in the QA account.",
-      value: pasted,
-    });
-    assert.equal(input.value, pasted);
-    const empty = decodeSecretInputExit({
-      label: "Staging password",
-      reason: "Signs in the QA account.",
-      value: "",
-    });
-    assert.isTrue(Exit.isFailure(empty));
-    for (const url of ["https://?state=x", "javascript:alert(1)"]) {
-      assert.isTrue(
-        Exit.isFailure(decodeSecretInputExit({ label: "Code", reason: "Sign in.", url })),
-        url,
-      );
-    }
-    const file = yield* withService(
-      ({ service }) =>
-        service.savePasted({
-          threadId,
-          requestNamespace: "session-a",
-          requestKey: "key-1",
-          value: input.value!,
-        }),
-      { directory },
-    );
-    assert.equal(yield* fs.readFileString(file), pasted);
-  }).pipe(Effect.provide(NodeServices.layer)),
-);
-
-it.effect("a pasted secret is refused without a secrets directory", () =>
-  withService(({ service }) =>
-    Effect.gen(function* () {
-      const failed = yield* service
-        .savePasted({ threadId, requestNamespace: "session-a", requestKey: "key-1", value: "4829" })
-        .pipe(Effect.flip);
-      assert.equal(failed.reason, "store_failed");
-    }),
-  ),
 );

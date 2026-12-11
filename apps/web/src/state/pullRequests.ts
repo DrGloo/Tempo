@@ -49,6 +49,7 @@ import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import {
+  UNDATED_PULL_REQUEST_UPDATED_AT,
   mergePullRequestLists,
   type EnvironmentPullRequestStat,
   type MergedPullRequestList,
@@ -584,7 +585,7 @@ export function threadPullRequestLinkToSummary(
     number: link.number,
     url: link.url,
     // Undated links supply fallback fields and can still establish a final merged state.
-    updatedAt: link.snapshot.updatedAt ?? "1970-01-01T00:00:00.000Z",
+    updatedAt: link.snapshot.updatedAt ?? UNDATED_PULL_REQUEST_UPDATED_AT,
   };
 }
 
@@ -969,12 +970,22 @@ const usePullRequestTurnRefreshQuery = createMergedEnvironmentQuery(
     pullRequestEnvironment.refreshes({ environmentId, input: {} }),
 );
 
+function pullRequestRefreshRevision(
+  signal: number | { readonly revision: number } | null,
+): number | null {
+  if (signal === null) return null;
+  return typeof signal === "number" ? signal : signal.revision;
+}
+
 export function usePullRequestTurnRefreshes(
   environmentIds: ReadonlyArray<EnvironmentId>,
 ): ReadonlyArray<readonly [EnvironmentId, number]> {
   return usePullRequestTurnRefreshQuery(
     environmentIds.map((environmentId) => ({ environmentId, input: {} })),
-  ).values;
+  ).values.flatMap(([environmentId, signal]) => {
+    const revision = pullRequestRefreshRevision(signal);
+    return revision === null ? [] : [[environmentId, revision] as const];
+  });
 }
 
 export function usePullRequestTurnRefresh(
@@ -986,7 +997,7 @@ export function usePullRequestTurnRefresh(
       ? pullRequestEnvironment.refreshes({ environmentId, input: {} })
       : pullRequestEnvironment.refreshesForRef({ environmentId, input: reference }),
   );
-  return AsyncResult.getOrElse(result, () => null);
+  return pullRequestRefreshRevision(AsyncResult.getOrElse(result, () => null));
 }
 
 export interface MergedPullRequestListView {

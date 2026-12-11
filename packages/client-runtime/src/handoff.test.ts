@@ -76,8 +76,6 @@ describe("handoff endpoints shared by web and mobile", () => {
 });
 
 const projection = {
-  thread: { id: "source-thread" },
-  contextTransfers: [],
   runs: [
     {
       ...run("source", 1, from, "source"),
@@ -165,30 +163,6 @@ describe("pending context handoff", () => {
       resolvePendingHandoff(toolRowsOnly, { instanceId: to, model: "first" }, [])?.to.model,
     ).toBe("first");
   });
-  it("previews a merged-back fork before the next turn consumes it", () => {
-    const merged = {
-      ...projection,
-      contextTransfers: [
-        {
-          type: "merge_back",
-          status: "pending",
-          sourceThreadId: "fork",
-          targetThreadId: "source-thread",
-          sourceProviderInstanceId: from,
-        },
-      ],
-    } as unknown as OrchestrationV2ThreadProjection;
-    const selection = { instanceId: from, model: "source" };
-    expect(resolvePendingHandoff(merged, selection, [])?.to).toEqual(selection);
-    const consumed = {
-      ...merged,
-      contextTransfers: merged.contextTransfers.map((transfer) => ({
-        ...transfer,
-        status: "consumed",
-      })),
-    } as unknown as OrchestrationV2ThreadProjection;
-    expect(resolvePendingHandoff(consumed, selection, [])).toBeNull();
-  });
   it("resumes compatible account overlays without showing a handoff", () => {
     const providers = [from, to].map((instanceId) => ({
       instanceId,
@@ -198,6 +172,51 @@ describe("pending context handoff", () => {
     expect(
       resolvePendingHandoff(projection, { instanceId: to, model: "target" }, providers),
     ).toBeNull();
+  });
+
+  it("is none for a fresh session until its run starts", () => {
+    const selection = { instanceId: to, model: "first" };
+    // Armed by /clear, before the send.
+    expect(resolvePendingHandoff(projection, selection, [], true)).toBeNull();
+    const fresh = {
+      ...run("fresh", 2, to, "first"),
+      status: "starting",
+      contextHandoffId: null,
+      startedAt: null,
+      freshContext: true,
+    };
+    const sent = {
+      ...projection,
+      runs: [...projection.runs, fresh],
+    } as unknown as typeof projection;
+    expect(resolvePendingHandoff(sent, selection, [])).toBeNull();
+    // Cancelled before it started, it sent nothing, so the old conversation is still handed off.
+    const cancelled = {
+      ...projection,
+      runs: [...projection.runs, { ...fresh, status: "cancelled" }],
+    } as unknown as typeof projection;
+    expect(resolvePendingHandoff(cancelled, selection, [])?.from).toEqual([
+      { instanceId: from, model: "source" },
+    ]);
+    // A scheduled task's fresh run leaves the thread's conversation to hand off.
+    const scheduled = {
+      runs: sent.runs,
+      visibleTurnItems: [
+        ...projection.visibleTurnItems,
+        { item: { type: "user_message", runId: fresh.id, scheduledTaskId: "task" } },
+      ],
+    } as unknown as typeof projection;
+    expect(resolvePendingHandoff(scheduled, selection, [])?.from).toEqual([
+      { instanceId: from, model: "source" },
+    ]);
+    // Once it starts, a switch away from it hands its conversation off as usual.
+    const started = {
+      ...projection,
+      runs: [...projection.runs, { ...fresh, startedAt: "2026-10-11T00:01:00Z" }],
+    } as unknown as typeof projection;
+    expect(resolvePendingHandoff(started, { instanceId: from, model: "source" }, [])?.from).toEqual(
+      [{ instanceId: to, model: "first" }],
+    );
   });
 });
 
@@ -294,5 +313,17 @@ describe("model switch change", () => {
         [],
       ),
     ).toBeNull();
+  });
+
+  it("labels the default variant sentinel when the catalog lacks the model", () => {
+    expect(
+      resolveModelSwitchChange(
+        {
+          from: selection("retired", { variant: "tempo:default" }),
+          to: selection("retired", { variant: "high" }),
+        },
+        providers,
+      ),
+    ).toEqual({ modelChanged: false, effort: { from: "Default", to: "high" } });
   });
 });

@@ -239,9 +239,7 @@ describe("desktop-local media fallback", () => {
   const threadId = ThreadId.make("remote-thread");
 
   // The remote is missing every file; the desktop has one at every absolute path.
-  const makeFallback = Effect.fn("TestAssetUrl.makeFallback")(function* (
-    workspacePages: ReadonlyArray<string> = [],
-  ) {
+  const makeFallback = Effect.fn("TestAssetUrl.makeFallback")(function* () {
     const calls: Array<EnvironmentId> = [];
     const supervisor = (environmentId: EnvironmentId) =>
       Effect.gen(function* () {
@@ -249,11 +247,6 @@ describe("desktop-local media fallback", () => {
           client: {
             [WS_METHODS.assetsCreateUrl]: ({ resource }: { resource: AssetResource }) =>
               Effect.suspend(() => {
-                if (resource._tag === "workspace-file") {
-                  return workspacePages.includes(resource.path)
-                    ? Effect.succeed({ relativeUrl: "/api/assets/w/index.html", expiresAt: 4e12 })
-                    : Effect.fail(new AssetWorkspaceAssetNotFoundError({ resource }));
-                }
                 calls.push(environmentId);
                 return environmentId === remote
                   ? Effect.fail(new AssetWorkspaceAssetNotFoundError({ resource }))
@@ -322,36 +315,8 @@ describe("desktop-local media fallback", () => {
         Effect.map((result) => ({ loaded: result._tag === "Success", calls: [...calls] })),
       );
     };
-    const openPage = (path: string) => {
-      calls.length = 0;
-      return AtomRegistry.getResult(
-        registry,
-        atoms.createUrl({
-          environmentId: remote,
-          input: { resource: { _tag: "media-file", threadId, path } },
-        }),
-      ).pipe(
-        Effect.result,
-        Effect.map((result) => ({
-          url: result._tag === "Success" ? result.success.relativeUrl : null,
-          hostFileCalls: [...calls],
-        })),
-      );
-    };
-    return { load, openPage };
+    return { load };
   });
-
-  // The client cannot tell that a real path is inside a project registered through a symlink.
-  it.effect("opens a page through the thread's workspace before treating it as a host file", () =>
-    Effect.gen(function* () {
-      const { openPage } = yield* makeFallback(["/real/repo/site/index.html"]);
-      expect(yield* openPage("/real/repo/site/index.html")).toEqual({
-        url: "/api/assets/w/index.html",
-        hostFileCalls: [],
-      });
-      expect(yield* openPage("/tmp/report.html")).toEqual({ url: null, hostFileCalls: [remote] });
-    }),
-  );
 
   it.effect("keeps a relative Markdown image on the thread's environment", () =>
     Effect.gen(function* () {
@@ -511,5 +476,20 @@ describe("makeRevisionedAssetUrlFamily", () => {
     settle("file-b");
     expect(url("mutation-4")).toBe("/a/5");
     edited();
+  });
+
+  it("hands a path the contract would reject to the server instead of throwing", () => {
+    const resource: AssetResource = { ...revisionedResource, path: `/${"d/".repeat(2100)}x.png` };
+    const requested: Array<AssetResource> = [];
+    const revisioned = makeRevisionedAssetUrlFamily(({ input }) => {
+      requested.push(input.resource);
+      return Atom.make(AsyncResult.failure<AssetCreateUrlResult, string>(Cause.fail("too long")));
+    });
+    const result = AtomRegistry.make().get(
+      revisioned({ environmentId: revisionedEnvironmentId, input: { resource }, revision: null }),
+    );
+
+    expect(requested).toEqual([resource]);
+    expect(result._tag).toBe("Failure");
   });
 });

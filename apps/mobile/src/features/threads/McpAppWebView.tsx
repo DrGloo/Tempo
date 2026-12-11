@@ -20,6 +20,7 @@ import {
   mcpAppReferencesEqual,
   type McpAppReference,
 } from "@drgloo/shared/mcpApp";
+import { parseThreadLinkHref } from "@drgloo/shared/threadLinks";
 import * as Predicate from "effect/Predicate";
 import { AsyncResult } from "effect/reactivity";
 import Constants from "expo-constants";
@@ -37,9 +38,9 @@ import { mobileHtmlRenderTheme } from "../../lib/htmlRenderTheme";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import { uuidv4 } from "../../lib/uuid";
 import { webViewDecelerationRate } from "../../lib/webViewDecelerationRate";
-import { refreshAssetUrl, useAssetUrlState } from "../../state/assets";
+import { useAssetUrlState } from "../../state/assets";
 import { appAtomRegistry } from "../../state/atom-registry";
-import { useThreadShell } from "../../state/entities";
+import { resolveThreadLink, useThreadShell } from "../../state/entities";
 import { mcpAppEnvironment } from "../../state/mcpApps";
 import { orchestrationEnvironment } from "../../state/orchestration";
 import { useEnvironmentQuery } from "../../state/query";
@@ -47,6 +48,7 @@ import { enqueueThreadOutboxMessage } from "../../state/thread-outbox";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { mcpAppRelayDocument } from "./mcpAppRelayDocument";
+import { useOpenLinkedThread } from "./useOpenLinkedThread";
 import { MCP_APP_INLINE_MAX_HEIGHT, mcpAppInlineHeight } from "./mcpAppSizing";
 
 const ROW_BOTTOM_MARGIN = 8;
@@ -126,6 +128,7 @@ export function ThreadMcpApp(props: {
   }
   const fullscreen = props.displayMode === "fullscreen";
   const navigation = useNavigation();
+  const openThread = useOpenLinkedThread();
   const insets = useSafeAreaInsets();
   const [closed, setClosed] = useState(false);
   const [presentedFullscreen, setPresentedFullscreen] = useState(false);
@@ -163,6 +166,7 @@ export function ThreadMcpApp(props: {
     setGeneration(1);
   };
   const [secret] = useState(uuidv4);
+  const [documentProof] = useState(uuidv4);
   const reopenDocument = () => {
     setLoaded(false);
     setHeight(MCP_APP_INLINE_MAX_HEIGHT);
@@ -216,6 +220,7 @@ export function ThreadMcpApp(props: {
     insets,
     toolDefinition,
     navigation,
+    openThread,
   };
   const latest = useRef(live);
   // The attached WebView owns its host; state lets the tool-call effect pair
@@ -357,6 +362,18 @@ export function ThreadMcpApp(props: {
         ) {
           throw new McpAppHostRefusal({ message: "Declined by the user." });
         }
+        const { environmentId } = latest.current.props;
+        const link = parseThreadLinkHref(url);
+        if (link !== null && (link.environmentId ?? environmentId) === environmentId) {
+          const ref =
+            resolveThreadLink((atom) => appAtomRegistry.get(atom), link, environmentId) ??
+            scopeThreadRef(environmentId, link.threadId);
+          latest.current.openThread({
+            environmentId: String(ref.environmentId),
+            threadId: String(ref.threadId),
+          });
+          return;
+        }
         if (!(await tryOpenExternalUrl(url, "mcp-app"))) {
           throw new McpAppHostRefusal({ message: "The link could not be opened." });
         }
@@ -482,18 +499,6 @@ export function ThreadMcpApp(props: {
           else setClosed(true);
         });
       },
-      loadToolOutputImage: async (index) => {
-        const { environmentId, threadId, itemId } = latest.current.props;
-        const url = await refreshAssetUrl(environmentId, {
-          _tag: "tool-output-image",
-          threadId,
-          itemId,
-          index,
-        });
-        if (url === null) return undefined;
-        const response = await fetch(url);
-        return response.ok ? new Uint8Array(await response.arrayBuffer()) : undefined;
-      },
       onSizeChanged: (size) => {
         if (latest.current.props.displayMode === "fullscreen") return;
         const nextHeight = mcpAppInlineHeight(size.height);
@@ -513,7 +518,14 @@ export function ThreadMcpApp(props: {
   const source =
     uri === null
       ? null
-      : { html: mcpAppRelayDocument(uri, mcpAppAllowAttribute(app.permissions), secret) };
+      : {
+          html: mcpAppRelayDocument(
+            uri,
+            mcpAppAllowAttribute(app.permissions),
+            secret,
+            documentProof,
+          ),
+        };
 
   if (presentedFullscreen) {
     return (

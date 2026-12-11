@@ -3,13 +3,14 @@ import { assert, describe, it } from "@effect/vitest";
 import {
   TEMPO_AUTO_MCP_CAPABILITY,
   TEMPO_AUTO_ORCHESTRATION_SECTION,
-  TEMPO_ORCHESTRATION_SECTIONS,
-  tempoAutoModeFromCapabilities,
-  tempoOrchestrationInstructions,
+  TEMPO_BROWSER_TOOL_INSTRUCTIONS,
   TEMPO_DEVICE_TOOL_INSTRUCTIONS,
   TEMPO_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH,
   TEMPO_ORCHESTRATION_INSTRUCTIONS,
+  TEMPO_ORCHESTRATION_SECTIONS,
   tempoAcpPromptWithInstructions,
+  tempoAutoModeFromCapabilities,
+  tempoOrchestrationInstructions,
   tempoOrchestrationPrompt,
   tempoOrchestrationSystemPrompt,
 } from "./orchestrationInstructions.ts";
@@ -53,42 +54,64 @@ describe("Tempo device instructions", () => {
     );
   });
 
-  it("reach OpenCode and Cursor only when the session holds device access", () => {
-    assert.include(tempoOrchestrationSystemPrompt(true, true), TEMPO_DEVICE_TOOL_INSTRUCTIONS);
-    assert.notInclude(tempoOrchestrationSystemPrompt(true, false), "## Tempo devices");
-    assert.isUndefined(tempoOrchestrationSystemPrompt(false, true));
+  it.each([
+    ["device", "## Tempo devices"],
+    ["browser", "## Tempo browser"],
+  ] as const)(
+    "reach OpenCode and Cursor only when the session holds %s access",
+    (tool, heading) => {
+      const prompt = (input: {
+        readonly granted: boolean;
+        readonly orchestrationDelivered: boolean;
+        readonly delivered: boolean;
+      }) =>
+        tempoOrchestrationPrompt({
+          prompt: "Check the login screen.",
+          hasTempoMcp: true,
+          hasDeviceTools: tool === "device" && input.granted,
+          hasBrowserTools: tool === "browser" && input.granted,
+          orchestrationDelivered: input.orchestrationDelivered,
+          deviceInstructionsDelivered: tool === "device" && input.delivered,
+          browserInstructionsDelivered: tool === "browser" && input.delivered,
+        });
+      const block =
+        tool === "device" ? TEMPO_DEVICE_TOOL_INSTRUCTIONS : TEMPO_BROWSER_TOOL_INSTRUCTIONS.trim();
+      assert.include(
+        tempoOrchestrationSystemPrompt(true, tool === "device", tool === "browser"),
+        block,
+      );
+      assert.notInclude(tempoOrchestrationSystemPrompt(true, false, false), heading);
+      assert.isUndefined(tempoOrchestrationSystemPrompt(false, true, true));
 
-    const firstRun = (hasDeviceTools: boolean) =>
-      tempoOrchestrationPrompt({
-        prompt: "Check the login screen.",
-        hasTempoMcp: true,
-        hasDeviceTools,
-        orchestrationDelivered: false,
-        deviceInstructionsDelivered: false,
-      });
-    assert.include(firstRun(true), TEMPO_DEVICE_TOOL_INSTRUCTIONS);
-    assert.notInclude(firstRun(false), "## Tempo devices");
+      assert.include(
+        prompt({ granted: true, orchestrationDelivered: false, delivered: false }),
+        block,
+      );
+      assert.notInclude(
+        prompt({ granted: false, orchestrationDelivered: false, delivered: false }),
+        heading,
+      );
 
-    const laterRun = (deviceInstructionsDelivered: boolean) =>
-      tempoOrchestrationPrompt({
-        prompt: "Check the login screen.",
-        hasTempoMcp: true,
-        hasDeviceTools: true,
-        orchestrationDelivered: true,
-        deviceInstructionsDelivered,
-      });
-    assert.include(laterRun(false), TEMPO_DEVICE_TOOL_INSTRUCTIONS);
-    assert.notInclude(laterRun(false), TEMPO_ORCHESTRATION_INSTRUCTIONS.trim());
-    assert.equal(laterRun(true), "Check the login screen.");
+      const late = prompt({ granted: true, orchestrationDelivered: true, delivered: false });
+      assert.include(late, block);
+      assert.notInclude(late, TEMPO_ORCHESTRATION_INSTRUCTIONS.trim());
+      assert.equal(
+        prompt({ granted: true, orchestrationDelivered: true, delivered: true }),
+        "Check the login screen.",
+      );
+    },
+  );
 
-    // A provider's own guidance reaches a conversation that already had the rest.
+  it("send a provider's own guidance to a conversation that already had the rest", () => {
     const providerRun = (providerInstructionsDelivered: boolean) =>
       tempoOrchestrationPrompt({
         prompt: "Check the login screen.",
         hasTempoMcp: true,
         hasDeviceTools: false,
+        hasBrowserTools: false,
         orchestrationDelivered: true,
         deviceInstructionsDelivered: false,
+        browserInstructionsDelivered: false,
         providerInstructions: "Mark awaited shells.",
         providerInstructionsDelivered,
       });
@@ -98,12 +121,38 @@ describe("Tempo device instructions", () => {
   });
 
   it("reach ACP agents again when device access changes mid-thread", () => {
-    const state = { interactionMode: "default", hasTempoMcp: true, hasDeviceTools: false } as const;
+    const state = {
+      interactionMode: "default",
+      hasTempoMcp: true,
+      hasDeviceTools: false,
+      hasBrowserTools: false,
+    } as const;
     const withDevices = tempoAcpPromptWithInstructions({
       prompt: "Check the login screen.",
       state: { ...state, hasDeviceTools: true },
       previousState: state,
     });
+    for (const hasBrowserTools of [false, true]) {
+      const next = { ...state, hasBrowserTools };
+      const text = tempoAcpPromptWithInstructions({
+        prompt: "Hi.",
+        state: next,
+        previousState: state,
+      });
+      assert.equal(text.includes("## Tempo browser"), hasBrowserTools);
+      assert.equal(
+        tempoAcpPromptWithInstructions({ prompt: "Again.", state: next, previousState: next }),
+        "Again.",
+      );
+      assert.notInclude(
+        tempoAcpPromptWithInstructions({
+          prompt: "No browser.",
+          state,
+          previousState: { ...state, hasBrowserTools: true },
+        }),
+        "## Tempo browser",
+      );
+    }
     assert.include(withDevices, TEMPO_DEVICE_TOOL_INSTRUCTIONS);
     assert.equal(
       tempoAcpPromptWithInstructions({ prompt: "Again.", state, previousState: state }),
@@ -150,23 +199,33 @@ describe("Tempo Auto instructions", () => {
     );
 
     assert.include(
-      tempoOrchestrationSystemPrompt(true, false, true),
+      tempoOrchestrationSystemPrompt(true, false, false, true),
       TEMPO_AUTO_ORCHESTRATION_SECTION,
     );
-    assert.equal(tempoOrchestrationSystemPrompt(true, false), TEMPO_ORCHESTRATION_INSTRUCTIONS);
+    assert.equal(
+      tempoOrchestrationSystemPrompt(true, false, false),
+      TEMPO_ORCHESTRATION_INSTRUCTIONS,
+    );
     const prompt = (autoMode: boolean) =>
       tempoOrchestrationPrompt({
         prompt: "Build it.",
         hasTempoMcp: true,
         hasDeviceTools: false,
+        hasBrowserTools: false,
         autoMode,
         orchestrationDelivered: false,
         deviceInstructionsDelivered: false,
+        browserInstructionsDelivered: false,
       });
     assert.include(prompt(true), "## Tempo Auto mode");
     assert.notInclude(prompt(false), "## Tempo Auto mode");
 
-    const state = { interactionMode: "default", hasTempoMcp: true, hasDeviceTools: false } as const;
+    const state = {
+      interactionMode: "default",
+      hasTempoMcp: true,
+      hasDeviceTools: false,
+      hasBrowserTools: false,
+    } as const;
     assert.include(
       tempoAcpPromptWithInstructions({ prompt: "Build it.", state: { ...state, autoMode: true } }),
       "## Tempo Auto mode",

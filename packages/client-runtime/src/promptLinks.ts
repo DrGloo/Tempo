@@ -9,14 +9,130 @@ import {
   type ThreadId,
   type ThreadPullRequestLink,
 } from "@drgloo/contracts";
+import { canonicalRepositoryPath } from "@drgloo/shared/git";
 import { resolveSelectableModel, type SelectableModelOption } from "@drgloo/shared/model";
 import type { AsyncResult } from "effect/reactivity";
-import type { PromptLinkPullRequest, PromptLinkRepository } from "@drgloo/shared/promptLinks";
+import type {
+  NewThreadLink,
+  PromptLinkPullRequest,
+  PromptLinkRepository,
+  PromptLinkResult,
+  PromptLinkSourceControl,
+} from "@drgloo/shared/promptLinks";
+import {
+  type PromptLinkFormatOptions,
+  parseNewThreadLink as parseNewThreadLinkWith,
+} from "@drgloo/shared/promptLinksCopy";
+import { mFallback } from "gt-i18n";
+import { sourceControlClients } from "./sourceControlClients.ts";
+
+type MessageResolve = typeof mFallback;
 import {
   threadPullRequestKeyOf,
   threadPullRequestsOf,
   visibleThreadPullRequests,
 } from "./threadPullRequests.ts";
+
+// Only a move to another host applies, as from Cursor Origin's web pages to its git host. A
+// same-host page route could cut a repository path that contains `src/branch/`.
+function gitHostUrlOf(repositoryUrl: string): string {
+  const gitHostUrl = sourceControlClients.repositoryUrlFromPage(repositoryUrl);
+  return gitHostUrl !== null && new URL(gitHostUrl).host !== new URL(repositoryUrl).host
+    ? gitHostUrl
+    : repositoryUrl;
+}
+
+/** The repository URL a change request, commit or page URL is in; else the value itself. */
+function repositoryUrlOf(value: string): string {
+  const changeRequest = sourceControlClients.parseChangeRequestUrl(value);
+  if (changeRequest !== null) return gitHostUrlOf(changeRequest.link.repositoryUrl);
+  const commit = sourceControlClients.parseCommitUrl(value);
+  if (commit !== null) {
+    const url = new URL(value);
+    const depth = commit.link.repository.split("/").length;
+    return gitHostUrlOf(
+      `${url.origin}/${url.pathname.split("/").filter(Boolean).slice(0, depth).join("/")}`,
+    );
+  }
+  return sourceControlClients.repositoryUrlFromPage(value) ?? value;
+}
+
+// Only the host knows how deep its repository paths go, so a path is a repository when the host
+// reads a change request built below it as that repository's, by path or by the repository URL it
+// gives back (TanStack Source reads `@owner/name` as `owner/name`). A deeper page never passes.
+function isRepositoryRoot(kind: string, host: string, path: string, webUrl: string): boolean {
+  const changeRequestUrl = sourceControlClients
+    .find(kind)
+    ?.changeRequestUrl({ host, repository: path, number: 1, webUrl });
+  const parsed = changeRequestUrl
+    ? sourceControlClients.parseChangeRequestUrl(changeRequestUrl)
+    : null;
+  return (
+    parsed?.definition.kind === kind &&
+    (parsed.link.repository === canonicalRepositoryPath(path) ||
+      parsed.link.repositoryUrl === webUrl)
+  );
+}
+
+function readRepository(value: string): PromptLinkRepository | null {
+  // An issue's page reduces to its repository on some hosts; a link naming one is a mistake.
+  if (sourceControlClients.parseIssueUrl(value) !== null) return null;
+  let url: URL;
+  try {
+    url = new URL(repositoryUrlOf(value));
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+  if (url.hostname.toLowerCase() === "www.github.com") url.hostname = "github.com";
+  // A link may only clone from a host Tempo knows.
+  const kind = sourceControlClients.recognizeRemote(url.href)?.kind ?? "unknown";
+  if (kind === "unknown") return null;
+  const written = url.pathname.replace(/\/+$/u, "").replace(/^\/+/u, "");
+  // Most hosts drop a trailing `.git`; one whose repository keys keep it (Azure) names it literally.
+  const keepsGitSuffix = /\.git$/iu.test(
+    sourceControlClients.repositoryKeyFromRemote(`${url.origin}/${written}`),
+  );
+  const path = keepsGitSuffix ? written : written.replace(/\.git$/iu, "");
+  const segments = path.split("/");
+  if (segments.length < 2 || segments.some((segment) => /^(?:\.+)?$/u.test(segment))) return null;
+  const host = url.hostname.toLowerCase();
+  // A link may say http, but the clone it offers always goes over https.
+  const webUrl = `https://${url.host}/${path}`;
+  return isRepositoryRoot(kind, host, path, webUrl) ? { host, path, url: webUrl } : null;
+}
+
+/** Reads a link's repository and pull request URLs with every built-in source control host. */
+export const promptLinkSourceControl: PromptLinkSourceControl = {
+  repository: readRepository,
+  pullRequest: (value) => {
+    const parsed = sourceControlClients.parseChangeRequestUrl(value);
+    if (parsed === null) return null;
+    const { definition, link } = parsed;
+    const repository = readRepository(value);
+    if (repository === null) return null;
+    const url = definition.changeRequestUrl({
+      host: link.host,
+      repository: repository.path,
+      number: link.number,
+      webUrl: repository.url,
+    });
+    return { repository, number: link.number, url: url ?? value };
+  },
+};
+
+export function parseNewThreadLink(
+  search: string,
+  resolve: MessageResolve = mFallback,
+  options?: PromptLinkFormatOptions,
+): PromptLinkResult<NewThreadLink> {
+  return parseNewThreadLinkWith(
+    search,
+    promptLinkSourceControl,
+    resolve as Parameters<typeof parseNewThreadLinkWith>[2],
+    options,
+  );
+}
 
 // A link's `owner/name` is GitHub's. GitCafe syncs a repository two-way with GitHub under the
 // same path, so a checkout cloned from git.cafe counts as the linked repository.
@@ -29,7 +145,7 @@ const PROMPT_LINK_REPOSITORY_HOSTS = ["github.com", "git.cafe", "staging.git.caf
 export function findPromptLinkProjects<
   P extends { readonly repositoryIdentity?: RepositoryIdentity | null | undefined },
 >(projects: ReadonlyArray<P>, repository: PromptLinkRepository): P[] {
-  const path = `${repository.owner}/${repository.name}`.toLowerCase();
+  const path = repository.path.toLowerCase();
   const keys = new Set(PROMPT_LINK_REPOSITORY_HOSTS.map((host) => `${host}/${path}`));
   return projects.filter(
     (project) =>
@@ -48,8 +164,9 @@ export function findPromptLinkPullRequestThread<
 >(threads: ReadonlyArray<T>, pullRequest: PromptLinkPullRequest): T | undefined {
   const key = threadPullRequestKeyOf({
     host: "github.com",
-    repository: `${pullRequest.owner}/${pullRequest.name}`,
+    repository: pullRequest.repository.path,
     number: pullRequest.number,
+    url: pullRequest.url,
   });
   let latest: T | undefined;
   for (const thread of threads) {
@@ -88,9 +205,9 @@ export function pickPromptLinkPullRequestThread(
 const PROVIDER_ALIASES: Record<string, string> = { claude: "claudeagent" };
 
 /**
- * Ready instances are searched before warning ones for the requested model. `exact` is
- * false when none offers it, so the first instance's default model stands in. Null when no
- * usable instance of that provider exists; the user's default applies then.
+ * `exact` is false when the instance exists but the model does not, so its default model
+ * stands in. Null when no usable instance of that provider exists; the user's default
+ * applies then.
  */
 export function resolvePromptLinkModelSelection(
   providers: ReadonlyArray<
@@ -109,28 +226,20 @@ export function resolvePromptLinkModelSelection(
       provider.enabled &&
       provider.availability !== "unavailable",
   );
-  const candidates = [
-    ...usable.filter((provider) => provider.status === "ready"),
-    ...usable.filter((provider) => provider.status === "warning"),
-  ];
-  const fallback = candidates[0];
-  if (fallback === undefined) return null;
-  if (request.model !== null) {
-    for (const candidate of candidates) {
-      const requested = resolveSelectableModel(candidate.driver, request.model, candidate.models);
-      if (requested !== null) {
-        return {
-          selection: { instanceId: candidate.instanceId, model: requested },
-          exact: true,
-        };
-      }
-    }
-  }
-  const model = (fallback.models.find((candidate) => candidate.isDefault) ?? fallback.models[0])
-    ?.slug;
+  const instance =
+    usable.find((provider) => provider.status === "ready") ??
+    usable.find((provider) => provider.status === "warning");
+  if (instance === undefined) return null;
+  const requested =
+    request.model === null
+      ? null
+      : resolveSelectableModel(instance.driver, request.model, instance.models);
+  const model =
+    requested ??
+    (instance.models.find((candidate) => candidate.isDefault) ?? instance.models[0])?.slug;
   if (model === undefined) return null;
   return {
-    selection: { instanceId: fallback.instanceId, model },
-    exact: request.model === null,
+    selection: { instanceId: instance.instanceId, model },
+    exact: request.model === null || requested !== null,
   };
 }

@@ -5,7 +5,8 @@ export default defineConfig({
   run: {
     tasks: {
       build: {
-        command: "astro build && node scripts/copy-docs.mjs",
+        command:
+          "node scripts/stage-install-scripts.mjs && astro build && node scripts/copy-docs.mjs",
         dependsOn: ["@drgloo/docs#build"],
       },
       // `astro check` regenerates .astro/*.d.ts and then reads them, which

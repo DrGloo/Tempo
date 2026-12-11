@@ -3,11 +3,11 @@ import {
   type AuthClientPresentationMetadata,
   AuthEnvironmentBootstrapTokenType,
   AuthTokenExchangeGrantType,
+  type ClientConnectionMethod,
   type AuthEnvironmentScope,
   type AuthWebSocketTicketResult,
   type AuthWebSocketTicketUse,
-} from "@drgloo/contracts/auth";
-import type { ClientConnectionMethod } from "@drgloo/contracts/baseSchemas";
+} from "@drgloo/contracts";
 import { encodeOAuthScope } from "@drgloo/shared/oauthScope";
 import * as Effect from "effect/Effect";
 import * as Redacted from "effect/Redacted";
@@ -39,15 +39,16 @@ const clientMetadataTokenExchangeFields = (
   };
 };
 
-/** Optional hashed owner ids for connection analytics. Tempo keeps this empty. */
+/** Optional connection owner ids. Tempo's reader leaves both unset. */
 export interface ClientOwnerParams {
   readonly connect?: string;
   readonly device?: string;
 }
 
-const readClientOwnerParams = Effect.succeed({} satisfies ClientOwnerParams);
+/** Tempo does not send Connect account or device ids on connection URLs. */
+export const readClientOwnerParams = Effect.succeed({} satisfies ClientOwnerParams);
 
-const appendClientConnectionParams = (
+export const appendClientConnectionParams = (
   url: URL,
   clientMetadata: AuthClientPresentationMetadata | undefined,
   connectionMethod?: ClientConnectionMethod,
@@ -183,7 +184,7 @@ const webSocketTicketPath = (use: AuthWebSocketTicketUse | undefined) =>
  * Its tickets are the unbound kind it always issued, so the bare path is the
  * right request there, not an error.
  */
-export const issueWebSocketTicketWithFallback = <E, R>(
+const issueWebSocketTicketWithFallback = <E, R>(
   use: AuthWebSocketTicketUse | undefined,
   issue: (
     use: AuthWebSocketTicketUse | undefined,
@@ -261,56 +262,6 @@ function rpcSocketUrl(wsBaseUrl: string): URL {
   return url;
 }
 
-/** The HTTP request the server sees for an upgrade, which a DPoP proof for it names. */
-const upgradeRequestUrl = (url: URL) =>
-  `${url.protocol === "wss:" ? "https:" : "http:"}//${url.host}${url.pathname}`;
-
-type CreateDpopProof<E> = (input: {
-  readonly method: "GET" | "POST";
-  readonly url: string;
-  readonly accessToken: string;
-}) => Effect.Effect<string, E>;
-
-/**
- * The RPC socket with its credential in the upgrade headers, for platforms whose
- * WebSocket can set them. It needs no ticket request first.
- */
-export const resolveRemoteWebSocketHeaderConnection = Effect.fn(
-  "clientRuntime.authorization.resolveRemoteWebSocketHeaderConnection",
-)(function* <E = never>(input: {
-  readonly wsBaseUrl: string;
-  readonly credential:
-    | { readonly _tag: "Bearer"; readonly token: string }
-    | {
-        readonly _tag: "Dpop";
-        readonly accessToken: string;
-        readonly createProof: CreateDpopProof<E>;
-      };
-  readonly clientMetadata?: AuthClientPresentationMetadata;
-  readonly connectionMethod?: ClientConnectionMethod;
-}) {
-  const url = rpcSocketUrl(input.wsBaseUrl);
-  const credential = input.credential;
-  const socketHeaders: Readonly<Record<string, string>> =
-    credential._tag === "Bearer"
-      ? { authorization: `Bearer ${credential.token}` }
-      : {
-          authorization: `DPoP ${credential.accessToken}`,
-          dpop: yield* credential.createProof({
-            method: "GET",
-            url: upgradeRequestUrl(url),
-            accessToken: credential.accessToken,
-          }),
-        };
-  appendClientConnectionParams(
-    url,
-    input.clientMetadata,
-    input.connectionMethod,
-    yield* readClientOwnerParams,
-  );
-  return { socketUrl: url.toString(), socketHeaders };
-});
-
 export const resolveRemoteWebSocketConnectionUrl = Effect.fn(
   "clientRuntime.authorization.resolveRemoteWebSocketConnectionUrl",
 )(function* (input: {
@@ -350,7 +301,11 @@ export const resolveRemoteDpopWebSocketConnectionUrl = Effect.fn(
   readonly wsBaseUrl: string;
   readonly httpBaseUrl: string;
   readonly accessToken: string;
-  readonly createProof: CreateDpopProof<E>;
+  readonly createProof: (input: {
+    readonly method: "GET" | "POST";
+    readonly url: string;
+    readonly accessToken: string;
+  }) => Effect.Effect<string, E>;
   readonly clientMetadata?: AuthClientPresentationMetadata;
   readonly connectionMethod?: ClientConnectionMethod;
   readonly timeoutMs?: number;
@@ -377,7 +332,7 @@ export const resolveRemoteDpopWebSocketConnectionUrl = Effect.fn(
   const url = rpcSocketUrl(input.wsBaseUrl);
   const upgradeProof = yield* input.createProof({
     method: "GET",
-    url: upgradeRequestUrl(url),
+    url: `${url.protocol === "wss:" ? "https:" : "http:"}//${url.host}${url.pathname}`,
     accessToken: Redacted.value(issued.ticket),
   });
   url.searchParams.set("wsTicket", Redacted.value(issued.ticket));

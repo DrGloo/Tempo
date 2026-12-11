@@ -1,3 +1,4 @@
+// @effect-diagnostics anyUnknownInErrorContext:off - Effect CLI / Layer.build typing erases R/E through Command.run and test routers.
 // @effect-diagnostics nodeBuiltinImport:off -- The integration fixture binds the same platform socket or named pipe as the CLI.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeEvents from "node:events";

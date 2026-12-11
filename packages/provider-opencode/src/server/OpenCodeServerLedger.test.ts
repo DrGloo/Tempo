@@ -171,7 +171,7 @@ describe.each(observedPlatforms)("OpenCodeServerLedger observing as %s", (platfo
       const marker = SecureRandom.uuidV4Unsafe();
       const server = yield* spawnGroup(
         SERVE_ARGS,
-        `perl -MPOSIX -e 'POSIX::setsid(); open(F, ">", shift); print F "$$\\n"; close(F); exec @ARGV' '${shellPidFile}' '${process.execPath}' -e 'setInterval(() => {}, 60000)' & read _ < '${gate}'; exit 0`,
+        `perl -MPOSIX -e 'POSIX::setsid(); open(F, ">", shift); print F "$$\\n"; close(F); exec @ARGV' '${shellPidFile}' sleep 600 & read _ < '${gate}'; exit 0`,
         { [OpenCodeServerLedger.SERVER_MARKER_ENV]: marker },
       );
       const shell = yield* Effect.acquireRelease(

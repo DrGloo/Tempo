@@ -690,7 +690,7 @@ export function describeUpdateCapsule(
   };
 }
 
-/** `msg()` strings: resolve them with `m` or `useMessages()` where they show. */
+/** `msg(" strings: resolve them with ")m` or `useMessages()` where they show. */
 export const RUN_STATUS_LABELS: Record<UpdateRunMachineStatus, string> = {
   providers: msg("updating providers"),
   waiting: msg("waiting"),

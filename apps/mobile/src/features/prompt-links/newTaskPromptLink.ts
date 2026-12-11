@@ -25,7 +25,7 @@ import type {
   PromptLinkPullRequest,
   PromptLinkRepository,
 } from "@drgloo/shared/promptLinks";
-import { parseNewThreadLink } from "@drgloo/shared/promptLinksCopy";
+import { parseNewThreadLink } from "@drgloo/client-runtime/prompt-links";
 import { Atom, type AsyncResult } from "effect/reactivity";
 import { msg } from "gt-react-native";
 
@@ -205,7 +205,7 @@ async function findServerPullRequestThread(
           environmentId: project.environmentId,
           input: {
             projectId: project.id,
-            repository: promptLinkRepositoryName(pullRequest),
+            repository: promptLinkRepositoryName(pullRequest.repository),
             number: pullRequest.number,
           },
         }),
@@ -245,7 +245,7 @@ async function openProjectDraft(project: EnvironmentProject, request: LinkedDraf
         environmentId: project.environmentId,
         input: {
           projectId: project.id,
-          repository: promptLinkRepositoryName(request.pullRequest),
+          repository: promptLinkRepositoryName(request.pullRequest.repository),
           number: request.pullRequest.number,
         },
       }),
@@ -348,9 +348,9 @@ function cloneRepository(repository: PromptLinkRepository, request: LinkedDraftR
   dispatchFromNewTask(
     StackActions.push("AddProjectDestination", {
       environmentId,
-      remoteUrl: `https://github.com/${name}.git`,
+      remoteUrl: repository.url,
       repositoryTitle: name,
-      repositoryName: repository.name,
+      repositoryName: name.split("/").at(-1) ?? name,
       ...(prompt ? { prompt: prompt.text } : {}),
     }),
   );
@@ -389,7 +389,7 @@ function resolveLink(linkSearch: string) {
     }
   }
 
-  const repository = link.kind === "new" ? link.repository : link.pullRequest;
+  const repository = link.kind === "new" ? link.repository : link.pullRequest.repository;
   if (repository === null) {
     void openScratchDraft(request);
     return;

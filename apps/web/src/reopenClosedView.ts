@@ -163,6 +163,13 @@ export async function reopenClosedView(
     case "linked-thread":
       panels.openLinkedThread(ref, surface);
       break;
+    case "workflow-run":
+      panels.openWorkflowRun(ref, {
+        environmentId: surface.environmentId,
+        runId: surface.runId,
+        title: surface.title,
+      });
+      break;
     default:
       panels.open(ref, surface.kind);
   }

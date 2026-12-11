@@ -14,7 +14,7 @@ export const isWindowsPlatform = (platform: string): boolean => {
   return /^win(dows)?/i.test(platform);
 };
 
-export const collapsePosixRoot = (value: string, platform: string): string =>
+const collapsePosixRoot = (value: string, platform: string): string =>
   isWindowsPlatform(platform) ? value : value.replace(/^\/{2,}/, "/");
 
 function getAbsolutePathKind(value: string): "unix" | "windows" | null {
@@ -27,7 +27,7 @@ function getAbsolutePathKind(value: string): "unix" | "windows" | null {
   return null;
 }
 
-export function preferredPathSeparator(value: string): "/" | "\\" {
+function preferredPathSeparator(value: string): "/" | "\\" {
   const absolutePathKind = getAbsolutePathKind(value);
   if (absolutePathKind === "windows") return "\\";
   if (absolutePathKind === "unix") return "/";

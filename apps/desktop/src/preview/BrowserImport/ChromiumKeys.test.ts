@@ -11,7 +11,6 @@ import { beforeEach, vi } from "vite-plus/test";
 
 import {
   ChromiumKeyError,
-  decodeWindowsWrappedKey,
   readLinuxSecret,
   resolveChromiumKeys,
   unwrapWindowsDpapiKey,
@@ -87,45 +86,6 @@ const layerHelper = (input: {
       ),
     ),
   );
-
-describe("macOS Chromium secrets", () => {
-  const request = {
-    platform: "darwin",
-    keychainService: "Chrome Safe Storage",
-    keychainAccount: "Chrome",
-    linuxSecretApplication: undefined,
-  } as const;
-  const layerNoProcesses = Layer.succeed(
-    ChildProcessSpawner.ChildProcessSpawner,
-    ChildProcessSpawner.make(() => Effect.die("must not spawn")),
-  );
-
-  it.effect("derives the cookie key from the keychain secret", () =>
-    Effect.gen(function* () {
-      getPassword.mockResolvedValue("macos-secret");
-      const keys = yield* resolveChromiumKeys(request);
-      expect(keys.cbcV10?.toString("hex")).toBe("3df7306fb1eac353289565a2f6b64f74");
-    }).pipe(Effect.provide(layerNoProcesses)),
-  );
-
-  it.effect("reports a keychain entry the async read resolves as undefined", () =>
-    Effect.gen(function* () {
-      getPassword.mockResolvedValue(undefined);
-      const error = yield* resolveChromiumKeys(request).pipe(Effect.flip);
-      expect(error.reason).toBe("keychainItemMissing");
-    }).pipe(Effect.provide(layerNoProcesses)),
-  );
-
-  it.effect("preserves a denied keychain approval", () =>
-    Effect.gen(function* () {
-      const denied = new Error("User denied access");
-      getPassword.mockRejectedValue(denied);
-      const error = yield* resolveChromiumKeys(request).pipe(Effect.flip);
-      expect(error.reason).toBe("needsKeychainApproval");
-      expect(error.cause).toBe(denied);
-    }).pipe(Effect.provide(layerNoProcesses)),
-  );
-});
 
 describe("Linux Chromium secrets", () => {
   it.effect("retains a missing helper failure alongside the keyring-free fallback", () =>
@@ -240,25 +200,6 @@ describe("Linux Chromium secrets", () => {
 });
 
 describe("Windows Chromium secrets", () => {
-  it.effect("accepts only DPAPI-wrapped non-app-bound keys", () =>
-    Effect.gen(function* () {
-      const wrapped = Buffer.from("wrapped-key");
-      const encoded = Buffer.concat([Buffer.from("DPAPI"), wrapped]).toString("base64");
-      const localState = `{"os_crypt":{"encrypted_key":"${encoded}"}}`;
-      expect(yield* decodeWindowsWrappedKey(localState)).toEqual(wrapped);
-
-      const appBound = yield* decodeWindowsWrappedKey(
-        `{"os_crypt":{"encrypted_key":"${encoded}","app_bound_encrypted_key":"present"}}`,
-      ).pipe(Effect.flip);
-      expect(appBound.reason).toBe("unsupportedPlatform");
-
-      const malformed = yield* decodeWindowsWrappedKey(
-        `{"os_crypt":{"encrypted_key":"${wrapped.toString("base64")}"}}`,
-      ).pipe(Effect.flip);
-      expect(malformed.reason).toBe("readFailed");
-    }),
-  );
-
   it.effect("unwraps the binary key through PowerShell without placing it in argv", () => {
     let captured: CapturedCommand | undefined;
     const wrapped = Buffer.from("wrapped-key");

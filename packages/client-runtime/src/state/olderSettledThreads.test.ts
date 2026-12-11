@@ -470,12 +470,10 @@ describe("createOlderSettledThreadAtoms", () => {
       expect(done.status).toBe("ready");
       // The second page continues from the first page's last row.
       expect(requests).toEqual([
-        { before: { settledAt: before }, limit: 25, compactShell: true, compactIds: true },
+        { before: { settledAt: before }, limit: 25 },
         {
           before: { settledAt: DateTime.formatIso(full[24]!.settledAt!), threadId: full[24]!.id },
           limit: 25,
-          compactShell: true,
-          compactIds: true,
         },
       ]);
 
@@ -547,8 +545,6 @@ describe("createOlderSettledThreadAtoms", () => {
       expect((yield* Queue.take(requestLog)).input).toEqual({
         before: { settledAt: before },
         limit: 25,
-        compactShell: true,
-        compactIds: true,
       });
       yield* Queue.offer(
         replies,
@@ -564,8 +560,6 @@ describe("createOlderSettledThreadAtoms", () => {
       expect(second.input).toEqual({
         before: { settledAt: DateTime.formatIso(full[24]!.settledAt!), threadId: full[24]!.id },
         limit: 25,
-        compactShell: true,
-        compactIds: true,
       });
 
       // Collapsing stops the pending read: nothing is left to run again on a reconnect.

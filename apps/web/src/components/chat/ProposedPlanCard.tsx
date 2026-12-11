@@ -1,7 +1,7 @@
 import { proposedPlanTitle, stripDisplayedPlanMarkdown } from "@drgloo/shared/proposedPlanText";
-import { msg, T, useGT, Var } from "gt-react";
-import { useMessages } from "~/i18n/messages";
-import { memo, useState, useId } from "react";
+import { msg, T, useGT, useMessages, Var } from "gt-react";
+import { memo, useState, useId, type ComponentProps } from "react";
+import { AssistantCitationSource } from "./AssistantCitationSource";
 import { findRevealRef } from "./markdownFindContext";
 import {
   isAtomCommandInterrupted,
@@ -47,6 +47,7 @@ export const ProposedPlanCard = memo(function ProposedPlanCard({
   cwd,
   workspaceRoot,
   findActive = false,
+  citationSource,
 }: {
   planMarkdown: string;
   environmentId: EnvironmentId;
@@ -54,10 +55,23 @@ export const ProposedPlanCard = memo(function ProposedPlanCard({
   cwd: string | undefined;
   workspaceRoot: string | undefined;
   findActive?: boolean;
+  citationSource?: Omit<ComponentProps<typeof AssistantCitationSource>, "children">;
 }) {
   const gt = useGT();
   const messages = useMessages();
   const [expanded, setExpanded] = useState(false);
+  const expandKey =
+    citationSource?.request?.citation.messageId === citationSource?.messageId
+      ? (citationSource?.request?.key ?? null)
+      : null;
+  // A row remounted after its jump landed must not reopen a plan the user collapsed.
+  const [lastExpandKey, setLastExpandKey] = useState<string | null>(() =>
+    citationSource?.request?.activationRef.current.scrolled ? expandKey : null,
+  );
+  if (expandKey !== lastExpandKey) {
+    setLastExpandKey(expandKey);
+    if (expandKey !== null) setExpanded(true);
+  }
   const canWriteFiles = useEnvironmentScope(environmentId, AuthFilesystemWriteScope);
   const [isSaveDialogOpen, setIsSaveDialogOpen] = useState(false);
   const [lastSavePath, setLastSavePath] = useState("");
@@ -83,7 +97,7 @@ export const ProposedPlanCard = memo(function ProposedPlanCard({
     },
   });
   const title = proposedPlanTitle(planMarkdown) ?? gt("Proposed plan");
-  const lineCount = planMarkdown.split("\n").length;
+  const lineCount = planMarkdown.split(/\r\n?|\n/).length;
   const canCollapse = planMarkdown.length > 900 || lineCount > 20;
   const displayedPlanMarkdown = stripDisplayedPlanMarkdown(planMarkdown);
   const collapsedPreview = canCollapse
@@ -215,6 +229,17 @@ export const ProposedPlanCard = memo(function ProposedPlanCard({
               isStreaming={false}
               headingLevelOffset={3}
             />
+          ) : citationSource ? (
+            <AssistantCitationSource {...citationSource}>
+              <ChatMarkdown
+                text={displayedPlanMarkdown}
+                cwd={cwd}
+                environmentId={environmentId}
+                threadRef={threadRef}
+                isStreaming={false}
+                headingLevelOffset={3}
+              />
+            </AssistantCitationSource>
           ) : (
             <ChatMarkdown
               text={displayedPlanMarkdown}

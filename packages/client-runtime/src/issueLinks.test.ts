@@ -7,7 +7,7 @@ import {
 } from "@drgloo/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { mayContainStandaloneIssueLink, resolveIssueLinkTarget } from "./issueLinks.ts";
+import { resolveIssueLinkTarget } from "./issueLinks.ts";
 
 const project = (id: string, repository: string, origin?: string) =>
   ({
@@ -101,7 +101,7 @@ describe("resolveIssueLinkTarget", () => {
           scopeNoun: "team",
           credential: { label: "Personal API key", helpUrl: null },
           connected: true,
-          account: "alex",
+          account: "julius",
           detail: null,
           workspace: "acme",
           scopes: [],
@@ -165,16 +165,5 @@ describe("resolveIssueLinkTarget", () => {
     "https://github.com/acme/web/pull/7",
   ])("leaves %s an ordinary link", (url) => {
     expect(resolveIssueLinkTarget({ url, projects })).toBeNull();
-  });
-});
-
-describe("mayContainStandaloneIssueLink", () => {
-  it.each([
-    ["[issue](https://linear.app/acme/issue/WEB-17)", true],
-    ["[issue](https://LINEAR.APP/acme/issue/WEB-17)", true],
-    ["[issue](https://linear.app:443/acme/issue/WEB-17)", true],
-    ["[issue](https://github.com/acme/web/issues/7)", false],
-  ])("classifies %s as %s", (text, expected) => {
-    expect(mayContainStandaloneIssueLink(text)).toBe(expected);
   });
 });

@@ -23,6 +23,8 @@ export function shouldSubscribeEnvironmentThemes(target: ConnectionTarget): bool
 }
 
 export const WEB_SERVER_CONFIG_SUBSCRIPTION_OPTIONS = {
+  keybindingsOverridesOnly: true,
+  sparseSettings: true,
   environmentThemes: shouldSubscribeEnvironmentThemes,
   usageLimitSources: true,
   hostPressure: true,
@@ -30,6 +32,7 @@ export const WEB_SERVER_CONFIG_SUBSCRIPTION_OPTIONS = {
   providerCatalogsOnDemand: true,
   providerCatalogDigests: true,
   providerStatusDeltas: true,
+  modelCapabilityProfiles: true,
 } satisfies ServerConfigSubscriptionOptions;
 
 const layerProvidedConnectionPlatform = ConnectionPlatform.layer.pipe(Layer.provide(Runtime.layer));

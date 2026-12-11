@@ -80,6 +80,7 @@ export class ElectronShell extends Context.Service<
     readonly openExternal: (rawUrl: unknown) => Effect.Effect<boolean>;
     readonly openSystemSettings: (pane: SystemSettingsPane) => Effect.Effect<boolean>;
     readonly copyText: (text: string) => Effect.Effect<void>;
+    readonly showItemInFolder: (path: string) => Effect.Effect<void>;
   }
 >()("@drgloo/desktop/electron/ElectronShell") {}
 
@@ -107,6 +108,9 @@ export const make = ElectronShell.of({
   }),
   copyText: Effect.fn("ElectronShell.copyText")(function (text) {
     return Effect.promise(() => Electron.clipboard.writeText(text).catch(() => undefined));
+  }),
+  showItemInFolder: Effect.fn("ElectronShell.showItemInFolder")(function (path) {
+    return Effect.sync(() => Electron.shell.showItemInFolder(path));
   }),
 });
 

@@ -124,3 +124,13 @@ export function resolveRuntimeModeOptions(
     return disabledReason === undefined ? option : { ...option, disabledReason };
   });
 }
+
+/** Provider whose usage limits gate the draft's runtime mode, when every model shares one. */
+export function draftRuntimeModeLimitsInstance(
+  activeInstanceId: string,
+  selections: ReadonlyArray<{ readonly instanceId: string }> | null,
+): string | undefined {
+  if (selections === null) return activeInstanceId;
+  const instanceIds = new Set(selections.map((selection) => selection.instanceId));
+  return instanceIds.size === 1 ? selections[0]!.instanceId : undefined;
+}

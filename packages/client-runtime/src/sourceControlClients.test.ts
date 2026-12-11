@@ -14,7 +14,7 @@ const kindOf = (url: string) => sourceControlClients.parseChangeRequestUrl(url)?
 
 describe("sourceControlClients.parseChangeRequestUrl", () => {
   it("reads a GitHub pull request, lower-casing the repository", () => {
-    expect(parse("https://github.com/DrGloo/Tempo/pull/123")).toEqual({
+    expect(parse("https://github.com/TempoTools/Tempo/pull/123")).toEqual({
       host: "github.com",
       repository: "drgloo/tempo",
       number: 123,
@@ -96,9 +96,9 @@ describe("sourceControlClients.parseChangeRequestUrl", () => {
   });
 
   it("reads a GitLab merge request on any host, nested groups and all", () => {
-    expect(parse("https://gitlab.com/drgloo/platform/tempo/-/merge_requests/42")).toEqual({
+    expect(parse("https://gitlab.com/tempotools/platform/tempo/-/merge_requests/42")).toEqual({
       host: "gitlab.com",
-      repository: "drgloo/platform/tempo",
+      repository: "tempotools/platform/tempo",
       number: 42,
     });
     expect(parse("https://code.acme.test/team/project/-/merge_requests/9")).toEqual({
@@ -106,13 +106,6 @@ describe("sourceControlClients.parseChangeRequestUrl", () => {
       repository: "team/project",
       number: 9,
     });
-    const nested = "https://forge.example/acme/team/pull/123/-/merge_requests/7";
-    expect(parse(nested)).toEqual({
-      host: "forge.example",
-      repository: "acme/team/pull/123",
-      number: 7,
-    });
-    expect(kindOf(nested)).toBe("gitlab");
     expect(
       sourceControlClients.changeRequestUrlFromReferenceAutolink(
         "https://gitlab.com/team/apps/web/-/merge_requests/42",
@@ -323,16 +316,19 @@ describe("sourceControlClients.recognizeRemote", () => {
 describe("sourceControlClients repository keys", () => {
   // Persisted as `repositoryIdentity.canonicalKey` and in thread pull request keys.
   it.each([
-    ["git@github.com:DrGloo/Tempo.git", "github.com/drgloo/tempo"],
+    ["git@github.com:TempoTools/Tempo.git", "github.com/drgloo/tempo"],
     ["ssh://git@gitlab.company.com:2222/team/project.git", "gitlab.company.com/team/project"],
-    ["git@ssh.dev.azure.com:v3/DrGloo/Platform/Tempo", "dev.azure.com/drgloo/platform/_git/tempo"],
     [
-      "DrGloo@vs-ssh.visualstudio.com:v3/DrGloo/Platform/Tempo",
-      "drgloo.visualstudio.com/platform/_git/tempo",
+      "git@ssh.dev.azure.com:v3/TempoTools/Platform/Tempo",
+      "dev.azure.com/tempotools/platform/_git/tempo",
     ],
     [
-      "https://DrGloo.visualstudio.com/DefaultCollection/Platform/_git/Tempo",
-      "drgloo.visualstudio.com/defaultcollection/platform/_git/tempo",
+      "TempoTools@vs-ssh.visualstudio.com:v3/TempoTools/Platform/Tempo",
+      "tempotools.visualstudio.com/platform/_git/tempo",
+    ],
+    [
+      "https://TempoTools.visualstudio.com/DefaultCollection/Platform/_git/Tempo",
+      "tempotools.visualstudio.com/defaultcollection/platform/_git/tempo",
     ],
     ["git@ssh.dev.azure.com:v3/o/p", "ssh.dev.azure.com/v3/o/p"],
     ["ssh.dev.azure.com/v3/o/p/r", "ssh.dev.azure.com/v3/o/p/r"],
@@ -440,14 +436,21 @@ describe("sourceControlClients.findByPublicDomain", () => {
 });
 
 describe("appSignInTargetForRemote", () => {
-  it("offers no app sign-in, since no forge definition registers an app", () => {
+  it("names the repository a GitHub remote points at, in the remote's casing", () => {
     for (const remote of [
       "https://github.com/octocat/Hello-World.git",
       "git@github.com:octocat/Hello-World.git",
-      "https://ghe.acme.test/acme/web.git",
-      "https://gitlab.com/acme/web.git",
     ]) {
-      expect(appSignInTargetForRemote(remote)).toBeNull();
+      expect(appSignInTargetForRemote(remote)?.input).toEqual({
+        provider: "github",
+        host: "github.com",
+        repository: "octocat/Hello-World",
+      });
     }
+  });
+
+  it("skips hosts the app is not registered on", () => {
+    expect(appSignInTargetForRemote("https://ghe.acme.test/acme/web.git")).toBeNull();
+    expect(appSignInTargetForRemote("https://gitlab.com/acme/web.git")).toBeNull();
   });
 });

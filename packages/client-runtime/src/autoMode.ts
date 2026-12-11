@@ -16,7 +16,7 @@ import {
 import { autoLeadDemandForPolicy, routeAuto } from "@drgloo/shared/autoRouting";
 import { AUTO_ROUTING_REASON_COPY, AUTO_ROUTING_ROLE_COPY } from "@drgloo/shared/autoRoutingCopy";
 import { mFallback, msg } from "gt-i18n";
-import type { MessageResolver } from "./errors/translatable.ts";
+import type { MFunctionType as MessageResolver } from "gt-i18n/types";
 
 export const AUTO_MODEL_ROUTING: ModelRouting = { mode: "auto" };
 
@@ -177,10 +177,16 @@ export function describeRoutingDecision(
   providerName: (instanceId: ProviderInstanceId) => string,
   resolve: MessageResolver = mFallback,
 ): RoutingDecisionSummary {
-  const role = resolve(AUTO_ROUTING_ROLE_COPY[decision.role]);
+  const role = String(resolve(AUTO_ROUTING_ROLE_COPY[decision.role] as never));
   if (decision.reroutedFrom) {
-    return { role, reason: resolve(reroutedCopy(decision.reroutedFrom, providerName)) };
+    return {
+      role,
+      reason: String(resolve(reroutedCopy(decision.reroutedFrom, providerName) as never)),
+    };
   }
   const reason = primaryRoutingReason(decision);
-  return { role, reason: reason === null ? null : resolve(AUTO_ROUTING_REASON_COPY[reason]) };
+  return {
+    role,
+    reason: reason === null ? null : String(resolve(AUTO_ROUTING_REASON_COPY[reason] as never)),
+  };
 }

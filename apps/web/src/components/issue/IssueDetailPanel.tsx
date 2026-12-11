@@ -9,6 +9,7 @@ import {
   issuePicksAfterFailedWrite,
   issuePicksFor,
   issueWriteAfterPicks,
+  matchingIssueLabels,
   noIssuePicks,
 } from "@drgloo/client-runtime/issue-selection";
 import { isSelected, toggleSelection } from "@drgloo/client-runtime/pull-request-selection";
@@ -36,11 +37,13 @@ import {
   UserPlusIcon,
   UsersIcon,
 } from "lucide-react";
-import { msg, T, useGT, Var } from "gt-react";
+import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { useContext, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 
 import { RefreshIcon } from "~/components/ui/refresh-icon";
-import { m, useMessages } from "~/i18n/messages";
+import { preloadPullRequestDetailPanel } from "~/components/chat/rightPanelSurfacePreload";
+import { m } from "~/i18n/messages";
 import { issueEnvironment, refreshIssueLists } from "~/state/issues";
 import { useProjects } from "~/state/entities";
 import { useEnvironmentQuery } from "~/state/query";
@@ -50,6 +53,7 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { formatRelativeTimeLabel } from "~/timestampFormat";
 
 import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
+import { Badge } from "../ui/badge";
 import { Button, InlineButton } from "../ui/button";
 import { Input } from "../ui/input";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
@@ -140,13 +144,7 @@ function IssueLabelPicker({
   );
   const update = useAtomCommand(issueEnvironment.update, { reportFailure: false });
   const applied = new Set(detail.labels.map((label) => label.name));
-  const needle = query.trim().toLowerCase();
-  const candidates = (candidatesQuery.data?.labels ?? []).filter(
-    (label) =>
-      needle.length === 0 ||
-      label.name.toLowerCase().includes(needle) ||
-      (label.description ?? "").toLowerCase().includes(needle),
-  );
+  const candidates = matchingIssueLabels(candidatesQuery.data?.labels ?? [], query);
   const onOpenChange = (nextOpen: boolean) => {
     setOpen(nextOpen);
     if (nextOpen) {
@@ -384,7 +382,13 @@ function LinkedPullRequestRow({
   const className =
     "flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-accent";
   return onSelect ? (
-    <button type="button" className={className} onClick={onSelect}>
+    <button
+      type="button"
+      className={className}
+      onPointerEnter={preloadPullRequestDetailPanel}
+      onFocus={preloadPullRequestDetailPanel}
+      onClick={onSelect}
+    >
       {body}
     </button>
   ) : (
@@ -414,6 +418,8 @@ function IssueEventText({
       <InlineButton
         tone="muted"
         render={<a href={source.url} target="_blank" rel="noopener noreferrer" />}
+        onPointerEnter={source.kind === "pull-request" ? preloadPullRequestDetailPanel : undefined}
+        onFocus={source.kind === "pull-request" ? preloadPullRequestDetailPanel : undefined}
         onClick={(click) => {
           if (!click.metaKey && !click.ctrlKey && onOpen(source)) click.preventDefault();
         }}
@@ -481,6 +487,9 @@ export function IssueDetailPanel({
         ]);
   const scrollRef = useRef<HTMLDivElement>(null);
   const restoringScroll = useRef(false);
+  const editTitleButtonRef = useRef<HTMLButtonElement>(null);
+  const titleFormRef = useRef<HTMLFormElement>(null);
+  const editDescriptionButtonRef = useRef<HTMLButtonElement>(null);
   // oxlint-disable-next-line tempo/no-unreasoned-state-sync -- restores the issue scroller before paint, including when detail loads after a remount
   useLayoutEffect(() => {
     const scroller = scrollRef.current;
@@ -555,6 +564,15 @@ export function IssueDetailPanel({
     }
   };
 
+  const cancelEditing = (target: "title" | "body") => {
+    flushSync(() => setEditing(null));
+    if (target === "title") {
+      editTitleButtonRef.current?.focus({ preventScroll: true });
+      return;
+    }
+    editDescriptionButtonRef.current?.focus({ preventScroll: true });
+  };
+
   const save = async (patch: { title?: string; body?: string }) => {
     setSaving(true);
     const result = await update({ environmentId, input: { ...reference, ...patch } });
@@ -571,7 +589,11 @@ export function IssueDetailPanel({
       return;
     }
     refreshIssueLists(environmentId);
-    setEditing(null);
+    // The disabled input drops focus to body while saving; don't steal it if the user moved on.
+    const active = document.activeElement;
+    const focusHeld = active === document.body || titleFormRef.current?.contains(active) === true;
+    if (patch.title !== undefined && focusHeld) cancelEditing("title");
+    else setEditing(null);
   };
 
   const moveTo = async (state: string) => {
@@ -610,7 +632,7 @@ export function IssueDetailPanel({
             <Button
               size="xs"
               variant="outline"
-              aria-label={gt("Issue state, {state}", { state: currentState.label })}
+              aria-label={gt(`Issue state, ${{ state: currentState.label }}`)}
               disabled={changingState}
             />
           }
@@ -668,10 +690,9 @@ export function IssueDetailPanel({
             </span>
             <InlineButton
               className={cn("shrink-0 font-medium", currentState.toneClassName)}
-              aria-label={gt("Open {issue} on {provider}", {
-                issue: detail.displayKey,
-                provider: tracker.providerName,
-              })}
+              aria-label={gt(
+                `Open ${{ issue: detail.displayKey }} on ${{ provider: tracker.providerName }}`,
+              )}
               render={<a href={detail.url} target="_blank" rel="noopener noreferrer" />}
               onClick={(event) => {
                 event.preventDefault();
@@ -720,12 +741,13 @@ export function IssueDetailPanel({
 
           {editing === "title" ? (
             <form
+              ref={titleFormRef}
               className="mt-1 flex items-center gap-2"
               onSubmit={(event) => {
                 event.preventDefault();
                 const next = titleDraft.trim();
                 if (next.length > 0 && next !== detail.title) void save({ title: next });
-                else setEditing(null);
+                else cancelEditing("title");
               }}
             >
               <Input
@@ -738,7 +760,7 @@ export function IssueDetailPanel({
                   if (event.key !== "Escape") return;
                   event.preventDefault();
                   event.stopPropagation();
-                  setEditing(null);
+                  cancelEditing("title");
                 }}
               />
               <Button type="submit" size="sm" disabled={saving}>
@@ -749,7 +771,7 @@ export function IssueDetailPanel({
                 size="sm"
                 variant="outline"
                 disabled={saving}
-                onClick={() => setEditing(null)}
+                onClick={() => cancelEditing("title")}
               >
                 <T>Cancel</T>
               </Button>
@@ -761,6 +783,7 @@ export function IssueDetailPanel({
               </h2>
               {canEdit ? (
                 <PullRequestEditButton
+                  ref={editTitleButtonRef}
                   aria-label={gt("Edit title")}
                   onClick={() => {
                     setTitleDraft(detail.title);
@@ -856,6 +879,7 @@ export function IssueDetailPanel({
           actions={
             canEdit && editing !== "body" ? (
               <PullRequestEditButton
+                ref={editDescriptionButtonRef}
                 aria-label={gt("Edit description")}
                 onClick={() => setEditing("body")}
               />
@@ -874,7 +898,7 @@ export function IssueDetailPanel({
                 saving={saving}
                 allowEmpty
                 onSave={(next) => void save({ body: next })}
-                onCancel={() => setEditing(null)}
+                onCancel={() => cancelEditing("body")}
               />
             ) : (
               <PullRequestMarkdown
@@ -926,7 +950,7 @@ export function IssueDetailPanel({
           key={`activity:${detail.url}`}
           title={
             detail.commentCount > 0
-              ? gt("Activity ({count})", { count: detail.commentCount })
+              ? gt(`Activity (${{ count: detail.commentCount }})`)
               : gt("Activity")
           }
         >
@@ -955,11 +979,19 @@ export function IssueDetailPanel({
               item.kind === "comment" ? (
                 <article
                   key={`c:${item.comment.id}`}
-                  className="flex flex-col gap-2 rounded-lg border border-border/60 p-3"
+                  className={cn(
+                    "flex flex-col gap-2 rounded-lg border border-border/60 p-3",
+                    item.comment.internal && "border-warning/32 bg-warning-surface",
+                  )}
                 >
                   <h3>
                     <PullRequestMetaLine className="text-xs text-muted-foreground">
                       <PullRequestActorLabel actor={item.comment.author} />
+                      {item.comment.internal ? (
+                        <Badge size="sm" variant="warning">
+                          {gt("Internal note")}
+                        </Badge>
+                      ) : null}
                       {item.comment.url ? (
                         <InlineButton
                           tone="muted"
@@ -1019,7 +1051,9 @@ export function IssueDetailPanel({
         <IssueCommentComposer
           environmentId={environmentId}
           reference={reference}
+          issueUrl={detail.url}
           blocked={canComment ? null : (blocked ?? gt("You cannot comment here."))}
+          audiences={detail.commentAudiences === true}
         />
       ) : null}
     </div>

@@ -701,8 +701,8 @@ describe("DesktopUpdates", () => {
           yield* TestClock.adjust("8 hours");
           yield* flushCallbacks;
 
-          // Manual, startup, and eight hourly polls: unavailable feeds never schedule retries.
-          assert.equal(harness.checkCount(), 10);
+          // Manual, startup, hourly polls, and one retry per failed poll while the feed stays down.
+          assert.equal(harness.checkCount(), 17);
           const state = yield* updates.getState;
           assert.equal(state.status, "idle");
           assert.isNull(state.message);
@@ -1039,6 +1039,30 @@ describe("DesktopUpdates", () => {
         const state = yield* updates.getState;
         assert.equal(state.status, "available");
         assert.equal(state.notAppliedVersion, "1.2.4");
+      }),
+    ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+  });
+
+  // regression: #52086 a launch while the Windows installer was still running flagged a failure
+  it.effect("waits for a recent install to finish before flagging it as not applied", () => {
+    const harness = makeHarness({
+      installRecord: JSON.stringify({
+        fromVersion: "1.2.3",
+        targetVersion: "1.2.4",
+        startedAt: 1_000,
+      }),
+    });
+
+    return Effect.scoped(
+      Effect.gen(function* () {
+        yield* TestClock.setTime(31_000);
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+        assert.isUndefined((yield* updates.getState).notAppliedVersion);
+        assert.isDefined(harness.previousInstallRecord());
+
+        yield* TestClock.adjust("5 minutes");
+        assert.equal((yield* updates.getState).notAppliedVersion, "1.2.4");
       }),
     ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
   });

@@ -85,7 +85,9 @@ internal object TempoDpopKeys {
   /** Converts JCA's DER `SEQUENCE { INTEGER r, INTEGER s }` to fixed-width `r‖s`. */
   internal fun rawSignature(der: ByteArray): ByteArray {
     var offset = 0
+
     fun expect(tag: Int) = require(der[offset++].toInt() == tag) { "Malformed ECDSA signature." }
+
     fun length(): Int {
       val first = der[offset++].toInt() and 0xff
       if (first < 0x80) return first
@@ -93,6 +95,7 @@ internal object TempoDpopKeys {
       repeat(first and 0x7f) { length = (length shl 8) or (der[offset++].toInt() and 0xff) }
       return length
     }
+
     fun integer(): BigInteger {
       expect(0x02)
       val length = length()

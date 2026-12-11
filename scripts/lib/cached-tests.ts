@@ -3,9 +3,6 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
-// oxlint-disable-next-line tempo/no-global-process-runtime -- Vite loads this before workspace dependencies are installed.
-const isWindows = process.platform === "win32";
-
 interface CachedTestTask {
   command: string;
   cwd?: string;
@@ -15,6 +12,7 @@ interface CachedTestTask {
     | {
         input: Array<string | { auto: true }>;
         output: Array<string>;
+        untrackedEnv: Array<string>;
       };
 }
 
@@ -24,6 +22,28 @@ interface TaskRunSummary {
     command: string;
     result: { CacheHit?: { source: string; saved_duration_ms: number } };
   }>;
+}
+
+// Vite Task records every directory Vitest's `include` globs list as an input, so a new file anywhere
+// would miss every cached task; generated commands set this marker to include only the named files.
+// Inspect with `vp run -vv` (each cached run's inputs) or `vp run --dry-run --json` (would it hit).
+const includeMarker = "TEMPO_CACHED_TEST_INCLUDE";
+
+/** The literal `test.include` for a generated cached test command, or undefined for any other run. */
+export async function cachedTestInclude(
+  env = process.env,
+  argv = process.argv,
+  cwd = process.cwd(),
+) {
+  if (env[includeMarker] !== "1") return undefined;
+  const { cliTestFiles } = await import("./cli-test-files.ts");
+  const files = await cliTestFiles(argv, cwd);
+  const root = NodePath.resolve(import.meta.dirname, "../..");
+  return files?.map((file) =>
+    NodePath.relative(cwd, NodePath.join(root, file))
+      .replaceAll("\\", "/")
+      .replace(/[\\*?[\]{}()!+@|]/g, "\\$&"),
+  );
 }
 
 // vp keeps one last-summary.json per cache, rewritten by every `vp run`, so a run is
@@ -48,18 +68,10 @@ export function readRunSummary(cacheRoot: string, run: string): TaskRunSummary |
   }
 }
 
-export function relativeTestPath(from: string, to: string): string {
-  return NodePath.relative(from, to).split(NodePath.sep).join("/");
-}
-
-export function matchesTestPath(file: string, filters: Array<string>, ignoreCase = isWindows) {
-  const candidate = ignoreCase ? file.toLowerCase() : file;
+export function matchesTestPath(file: string, filters: Array<string>) {
   return (
     filters.length === 0 ||
-    filters.some((filter) => {
-      const prefix = ignoreCase ? filter.toLowerCase() : filter;
-      return prefix === "" || candidate === prefix || candidate.startsWith(`${prefix}/`);
-    })
+    filters.some((filter) => filter === "" || file === filter || file.startsWith(`${filter}/`))
   );
 }
 
@@ -138,15 +150,13 @@ export function cachedTestTasks(
     groups.push(...entries.filter((file) => uncached.includes(file)).map((file) => [file]));
     for (const group of groups) {
       const key = NodeCrypto.createHash("sha256").update(group.join("\0")).digest("hex");
-      // Vite+'s Windows tracing can miss files read by Vitest workers.
-      const skipCache = isWindows || uncached.includes(group[0]!);
+      const cached = !uncached.includes(group[0]!);
       tasks[`test-cache:${key}`] = {
         dependsOn: [runTask],
-        command: `${command} ${group.map((file) => `'${relativeTestPath(directory, NodePath.join(root, file)).replaceAll("'", "'\"'\"'")}'`).join(" ")}`,
-        ...(directory === root ? {} : { cwd: relativeTestPath(root, directory) }),
-        cache: skipCache
-          ? false
-          : {
+        command: `${cached ? `${includeMarker}=1 ` : ""}${command} ${group.map((file) => `'${NodePath.relative(directory, NodePath.join(root, file)).replaceAll("'", "'\"'\"'")}'`).join(" ")}`,
+        ...(directory === root ? {} : { cwd: NodePath.relative(root, directory) }),
+        cache: cached
+          ? {
               // Vitest reads and rewrites these caches while running otherwise unchanged tests.
               input: [
                 { auto: true },
@@ -154,7 +164,11 @@ export function cachedTestTasks(
                 "!**/node_modules/.vitest-cache/**",
               ],
               output: [],
-            },
+              // Vite+ withholds GITHUB_* from cached tasks; Vitest needs these for CI annotations
+              // and the job summary.
+              untrackedEnv: ["GITHUB_ACTIONS", "GITHUB_STEP_SUMMARY"],
+            }
+          : false,
       };
     }
   }
@@ -163,4 +177,8 @@ export function cachedTestTasks(
     [runTask]: { command: runCommand(request.run), cache: false },
     "test-cache": { command: 'node -e ""', dependsOn: Object.keys(tasks), cache: false },
   };
+}
+
+export function relativeTestPath(from: string, to: string): string {
+  return NodePath.relative(from, to).split(NodePath.sep).join("/");
 }

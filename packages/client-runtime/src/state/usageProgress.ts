@@ -1,6 +1,6 @@
 import type { UsageProviderKind, UsageSummary } from "@drgloo/contracts";
 import { mFallback, msg } from "gt-i18n";
-import type { MessageResolver } from "../errors/translatable.ts";
+import type { MFunctionType } from "gt-i18n/types";
 
 interface UsageProgressEnvironment {
   readonly label: string;
@@ -32,7 +32,7 @@ export function usageEnvironmentProgress(
 export function updatingProvidersLabel(
   providers: readonly UsageProviderKind[],
   providerLabel: (provider: UsageProviderKind) => string,
-  resolve: MessageResolver = mFallback,
+  resolve: MFunctionType = mFallback,
 ) {
   return providers.length === 1
     ? resolve(msg("Updating {provider}…", { provider: providerLabel(providers[0]!) }))
@@ -48,7 +48,7 @@ export function usageProgress(
     readonly refreshing?: boolean;
     readonly providerLabel: (provider: UsageProviderKind) => string;
   },
-  resolve: MessageResolver = mFallback,
+  resolve: MFunctionType = mFallback,
 ) {
   const progress = environments.map((environment) => ({
     label: environment.label,

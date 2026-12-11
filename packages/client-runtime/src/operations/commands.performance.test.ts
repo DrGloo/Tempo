@@ -175,7 +175,6 @@ const makeSupervisor = Effect.fn("CommandPerformance.makeSupervisor")(function* 
     ready: Effect.void,
     probe: Effect.void,
     inboundFrames: Effect.succeed(0),
-    awaitingReply: Effect.succeed(false),
     closed: Effect.never,
   };
   return EnvironmentSupervisor.EnvironmentSupervisor.of({
@@ -224,7 +223,7 @@ describe("routine command transport budget", () => {
       if ("projection" in receipt) {
         throw new Error("Expected a dispatch receipt");
       }
-      const { deliveryIntent: _deliveryIntent, context: _context, ...formerCommand } = command;
+      const { deliveryIntent: _deliveryIntent, ...formerCommand } = command;
 
       const historicalApplicationBytes =
         encodedBytes(projection) + encodedBytes(formerCommand) + encodedBytes(receipt);

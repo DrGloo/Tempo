@@ -57,7 +57,7 @@ import { useDeviceState } from "~/state/device";
 import { DeviceStreamView } from "../device/DeviceStreamView";
 import type { DeviceScreenSize } from "@drgloo/client-runtime/device/stream";
 import { Atom } from "effect/reactivity";
-import { deviceScreenKey, deviceStreamScreenAtom } from "../device/deviceStreamSession";
+import { deviceScreenKey, deviceStreamScreenAtom } from "../device/deviceStreamScreen";
 import type { PreviewStreamViewport } from "@drgloo/client-runtime/preview/server-browser-stream";
 import { previewBridge } from "./previewBridge";
 import { PreviewUnreachable } from "./PreviewUnreachable";
@@ -166,7 +166,7 @@ function useBrowserMiniPlayerSource(threadRef: ScopedThreadRef | null, tabId: st
 }
 
 /** The mini player as the chat canvas lays it out; null when no player renders. */
-export function useThreadPreviewCanvasSource(
+function _useThreadPreviewCanvasSource(
   threadRef: ScopedThreadRef | null,
   miniPlayer: PreviewMiniPlayerState | null,
 ): ChatCanvasPreview | null {

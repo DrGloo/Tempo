@@ -1,10 +1,10 @@
 import { mFallback, msg } from "gt-i18n";
+import type { MFunctionType } from "gt-i18n/types";
 import type { ChatAttachment } from "@drgloo/contracts";
 import { assistantCitationsToPlainText } from "@drgloo/shared/assistantCitations";
 import { replaceComposerContextReferences } from "@drgloo/shared/composerContextReferences";
 import { composerFileLinksToPlainText } from "@drgloo/shared/composerInlineTokens";
 import { truncate } from "@drgloo/shared/String";
-import type { MessageResolver } from "../errors/translatable.ts";
 
 import { collectComposerModelMentions } from "../composerModelMentions.ts";
 
@@ -29,13 +29,13 @@ function modelMentionsAsSlugs(value: string): string {
   return result + value.slice(cursor);
 }
 
-function attachedImagesTitle(count: number, resolve: MessageResolver): string {
+function attachedImagesTitle(count: number, resolve: MFunctionType): string {
   return count === 1 ? resolve(msg("Attached image")) : resolve(msg("Attached images"));
 }
 
 export function threadTitleTextFromPrompt(
   value: string,
-  resolve: MessageResolver = mFallback,
+  resolve: MFunctionType = mFallback,
 ): string {
   const imageIds = new Set<string>();
   const prose = replaceComposerContextReferences(value, (reference) => {
@@ -53,7 +53,7 @@ export function threadTitleTextFromPrompt(
 
 export function deriveThreadTitleSeed(
   input: ThreadTitleSeedInput,
-  resolve: MessageResolver = mFallback,
+  resolve: MFunctionType = mFallback,
 ): string {
   const text = threadTitleTextFromPrompt(input.text, resolve);
   if (text.length > 0) {

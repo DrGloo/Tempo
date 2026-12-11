@@ -22,33 +22,6 @@ import { canSnooze, effectiveSnoozed } from "./threadSettled.ts";
 const environmentId = EnvironmentId.make("environment-v2");
 
 describe("V2 client presentation", () => {
-  it("stops showing the branch pull request once it is unlinked", () => {
-    const branchPullRequest = {
-      projectId: v2ThreadShell.projectId,
-      repository: "drgloo/tempo",
-      number: 7,
-      url: "https://github.com/drgloo/tempo/pull/7",
-    };
-    const link = {
-      host: "github.com",
-      repository: "drgloo/tempo",
-      number: 7,
-      url: branchPullRequest.url,
-      source: "manual" as const,
-      linkedAt: "2026-06-20T00:00:00.000Z",
-      snapshot: null,
-      stack: null,
-    };
-    const shell = (source: "manual" | "stack-dismissed") =>
-      presentThreadShell(environmentId, {
-        ...v2ThreadShell,
-        branchPullRequest,
-        pullRequests: [{ ...link, source }],
-      });
-    expect(shell("manual").branchPullRequest).toEqual(branchPullRequest);
-    expect(shell("stack-dismissed").branchPullRequest).toBeNull();
-  });
-
   it("an async question allows snooze and wakes an older snooze", () => {
     const runId = RunId.make("run-async-question");
     const running = {
@@ -123,16 +96,6 @@ describe("V2 client presentation", () => {
         pendingBackgroundTasks: [],
       }).runtime,
     ).toBeNull();
-  });
-
-  it("presents the Auto routing flag, and null for a manual thread", () => {
-    const auto = presentThreadShell(environmentId, {
-      ...v2ThreadShell,
-      modelRouting: { mode: "auto", policy: "speed" },
-    });
-    expect(auto.modelRouting).toEqual({ mode: "auto", policy: "speed" });
-    expect(auto.modelSelection).toEqual(v2ThreadShell.modelSelection);
-    expect(presentThreadShell(environmentId, v2ThreadShell).modelRouting).toBeNull();
   });
 
   it("keeps an imported thread that never ran out of Working", () => {

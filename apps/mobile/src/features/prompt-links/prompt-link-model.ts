@@ -70,7 +70,12 @@ export function promptLinkNotice(
     .join("\n\n");
 }
 
-export function linkedThreadDraftAction(currentText: string, prompt: string) {
+export function linkedThreadDraftAction(
+  currentText: string,
+  prompt: string,
+  hasAttachments: boolean,
+) {
+  if (hasAttachments) return "ask" as const;
   if (currentText.trim().length === 0) return "fill" as const;
   return currentText === prompt ? ("keep" as const) : ("ask" as const);
 }
@@ -100,8 +105,7 @@ export function latestThreadEnvironmentIds<Id extends string>(
   );
 }
 
-export const promptLinkRepositoryName = (repository: PromptLinkRepository) =>
-  `${repository.owner}/${repository.name}`;
+export const promptLinkRepositoryName = (repository: PromptLinkRepository) => repository.path;
 
 /**
  * Advances a parsed link at each navigation state; `resolve` is the link to apply. The first

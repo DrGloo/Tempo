@@ -1,10 +1,10 @@
-import type { MessageResolver } from "../errors/translatable.ts";
 // @effect-diagnostics globalDate:off -- UI snooze presets use local calendar boundaries and Intl labels.
 import * as DateTime from "effect/DateTime";
 import { DEFAULT_SNOOZE_PRESETS, type SnoozePresetSetting } from "@drgloo/contracts/settings";
 
 import type { EnvironmentThreadShell, PendingSubagentRequest } from "./models.ts";
 import { mFallback, msg } from "gt-i18n";
+import type { MFunctionType } from "gt-i18n/types";
 
 interface SettlementRunLike {
   readonly turnId?: unknown;
@@ -209,13 +209,6 @@ const WEEKDAY_INDEX = {
   saturday: 6,
 } as const;
 
-/** A wake so far out it never comes; the thread stays snoozed until woken by hand. */
-export const INDEFINITE_SNOOZE_UNTIL = "9999-12-31T23:59:59.000Z";
-
-function isIndefiniteSnooze(snoozedUntil: string): boolean {
-  return Date.parse(snoozedUntil) >= Date.parse(INDEFINITE_SNOOZE_UNTIL);
-}
-
 export interface SnoozePreset {
   readonly id: string;
   readonly label: string;
@@ -243,7 +236,7 @@ function addSnoozeDays(base: Date, days: number): Date {
 }
 
 /** "In 3 hours", "In 90 minutes", "In 2 days": the largest unit that divides evenly. */
-function snoozeDurationLabel(minutes: number, resolve: MessageResolver): string {
+function snoozeDurationLabel(minutes: number, resolve: MFunctionType): string {
   if (minutes % (24 * 60) === 0) {
     return resolve(
       msg("{count, plural, one {In {count} day} other {In {count} days}}", {
@@ -296,7 +289,7 @@ function snoozePresetDaysAhead(
 function snoozePresetLabel(
   setting: SnoozePresetSetting,
   daysAhead: number,
-  resolve: MessageResolver,
+  resolve: MFunctionType,
 ): string {
   if (setting.kind === "after") return snoozeDurationLabel(setting.minutes, resolve);
   if (daysAhead === 0) {
@@ -323,7 +316,7 @@ export function resolveSnoozePreset(
   setting: SnoozePresetSetting,
   now: Date,
   formatTime: (date: Date) => string = snoozeTimeOfDayLabel,
-  resolve: MessageResolver = mFallback,
+  resolve: MFunctionType = mFallback,
   locale?: string,
 ): SnoozePreset | null {
   let wake: Date;
@@ -356,7 +349,7 @@ export function resolveSnoozePreset(
 export function resolveSnoozePresets(
   now: Date,
   options: SnoozePresetOptions = {},
-  resolve: MessageResolver = mFallback,
+  resolve: MFunctionType = mFallback,
 ): ReadonlyArray<SnoozePreset> {
   // By minute, so a duration (which keeps the clock's seconds) and a set time in the same
   // minute tie, and the stable sort keeps whichever comes first in settings.
@@ -375,12 +368,6 @@ export function resolveSnoozePresets(
         seen.add(wakeMinute(preset));
         return true;
       })
-      .concat({
-        id: "indefinite",
-        label: resolve(msg("Indefinitely", { $context: "snooze until woken by hand" })),
-        whenLabel: "",
-        snoozedUntil: INDEFINITE_SNOOZE_UNTIL,
-      })
   );
 }
 
@@ -395,7 +382,7 @@ export function pickSnoozePreset(input: {
   readonly presets?: ReadonlyArray<SnoozePresetSetting>;
   readonly formatTime?: (date: Date) => string;
   readonly locale?: string | undefined;
-  readonly resolve?: MessageResolver;
+  readonly resolve?: MFunctionType;
 }): SnoozePreset | undefined {
   const original = input.shown.find((preset) => preset.id === input.id);
   const ahead =
@@ -413,9 +400,8 @@ export function pickSnoozePreset(input: {
 export function snoozeWakeLabel(
   snoozedUntil: string,
   options: { readonly now: string },
-  resolve: MessageResolver = mFallback,
+  resolve: MFunctionType = mFallback,
 ): string {
-  if (isIndefiniteSnooze(snoozedUntil)) return "∞";
   const wakeMs = Date.parse(snoozedUntil);
   const nowMs = Date.parse(options.now);
   const now = () => resolve(msg("now", { $context: "a snoozed thread wakes now" }));

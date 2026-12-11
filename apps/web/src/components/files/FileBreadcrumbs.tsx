@@ -5,7 +5,6 @@ import { ArrowLeftIcon, ChevronRightIcon } from "lucide-react";
 import { T, useGT, Var } from "gt-react";
 import { useMessages } from "~/i18n/messages";
 import { useState } from "react";
-
 import { PierreEntryIcon } from "~/components/chat/PierreEntryIcon";
 import {
   Menu,
@@ -17,11 +16,9 @@ import {
   MenuSeparator,
   MenuTrigger,
 } from "~/components/ui/menu";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { useTheme } from "~/hooks/useTheme";
 import { cn } from "~/lib/utils";
 import { isHostPath } from "@drgloo/shared/path";
-
 import {
   breadcrumbPathOf,
   type FileBreadcrumb,
@@ -31,7 +28,8 @@ import {
   isListableHostFolder,
 } from "./filePath";
 import { useProjectEntriesQuery } from "./projectFilesQueryState";
-
+import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
+import { TooltipPath } from "~/components/ui/tooltip";
 interface FileBreadcrumbsProps {
   readonly cwd: string;
   readonly environmentId: EnvironmentId;
@@ -45,35 +43,30 @@ interface FileBreadcrumbsProps {
   readonly trail: string;
   readonly workspaceMutationId: string | null;
 }
-
 function pathLabel(path: string, projectName: string): string {
   return path.slice(path.lastIndexOf("/") + 1) || projectName;
 }
-
 function BreadcrumbLabel(props: {
   readonly current?: boolean;
   readonly label: string;
   readonly pathLabel: string;
 }) {
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <span
-            className={cn(
-              "block max-w-40 truncate rounded-sm px-0.5",
-              props.current ? "font-medium text-foreground" : "text-muted-foreground",
-            )}
-          />
-        }
-      >
-        {props.label}
-      </TooltipTrigger>
-      <TooltipPopup side="top">{props.pathLabel}</TooltipPopup>
-    </Tooltip>
+    <SharedTooltipTrigger
+      render={
+        <span
+          className={cn(
+            "block max-w-40 truncate rounded-sm px-0.5",
+            props.current ? "font-medium text-foreground" : "text-muted-foreground",
+          )}
+        />
+      }
+      label={<TooltipPath>{props.pathLabel}</TooltipPath>}
+    >
+      {props.label}
+    </SharedTooltipTrigger>
   );
 }
-
 function BreadcrumbMenuContent(props: {
   readonly cwd: string;
   readonly currentFilePath: string;
@@ -107,7 +100,6 @@ function BreadcrumbMenuContent(props: {
     (props.rootPath === "" ||
       parentPath === props.rootPath ||
       parentPath.startsWith(`${props.rootPath}/`));
-
   return (
     <MenuPopup
       align="start"
@@ -168,21 +160,20 @@ function BreadcrumbMenuContent(props: {
               const row = (
                 <>
                   <PierreEntryIcon pathValue={entry.path} kind={entry.kind} theme={resolvedTheme} />
-                  <Tooltip>
-                    <TooltipTrigger
-                      render={
-                        <span
-                          className={cn(
-                            "min-w-0 flex-1 truncate",
-                            entry.ignored && "text-muted-foreground",
-                          )}
-                        />
-                      }
-                    >
-                      {entry.label}
-                    </TooltipTrigger>
-                    <TooltipPopup side="right">{entry.path}</TooltipPopup>
-                  </Tooltip>
+                  <SharedTooltipTrigger
+                    render={
+                      <span
+                        className={cn(
+                          "min-w-0 flex-1 truncate",
+                          entry.ignored && "text-muted-foreground",
+                        )}
+                      />
+                    }
+                    label={<TooltipPath>{entry.path}</TooltipPath>}
+                    side="right"
+                  >
+                    {entry.label}
+                  </SharedTooltipTrigger>
                 </>
               );
               return entry.kind === "directory" ? (
@@ -228,7 +219,6 @@ function BreadcrumbMenuContent(props: {
     </MenuPopup>
   );
 }
-
 function FolderContentsMenu(props: FileBreadcrumbsProps & { readonly crumb: FileBreadcrumb }) {
   const gt = useGT();
   const [open, setOpen] = useState(false);
@@ -242,19 +232,17 @@ function FolderContentsMenu(props: FileBreadcrumbsProps & { readonly crumb: File
     setOpen(false);
     setDirectoryPath(props.crumb.path);
   }
-
   const handleOpenChange = (nextOpen: boolean) => {
     setOpen(nextOpen);
     if (nextOpen) setDirectoryPath(props.crumb.path);
   };
-
   return (
     <Menu open={open} onOpenChange={handleOpenChange}>
       <MenuTrigger
         render={
           <button
             type="button"
-            aria-label={gt("Browse {folder}", { folder: props.crumb.label })}
+            aria-label={gt(`Browse ${{ folder: props.crumb.label }}`)}
             className="relative mx-0.5 flex h-5 w-4 shrink-0 cursor-pointer items-center justify-center rounded-sm text-muted-foreground/60 outline-none pointer-coarse:after:absolute pointer-coarse:after:-inset-3 hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-popup-open:bg-accent data-popup-open:text-foreground"
           />
         }
@@ -278,7 +266,6 @@ function FolderContentsMenu(props: FileBreadcrumbsProps & { readonly crumb: File
     </Menu>
   );
 }
-
 function FolderBreadcrumb(props: {
   readonly crumb: FileBreadcrumb;
   /** Whether this crumb is below the current folder. */
@@ -287,26 +274,23 @@ function FolderBreadcrumb(props: {
   readonly projectName: string;
 }) {
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <button
-            type="button"
-            onClick={() => props.onNavigate(props.crumb.path)}
-            className={cn(
-              "relative block max-w-40 cursor-pointer rounded-sm px-0.5 text-left outline-none pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-3 hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-              props.descendant ? "text-muted-foreground/70" : "text-muted-foreground",
-            )}
-          />
-        }
-      >
-        <span className="block truncate">{props.crumb.label}</span>
-      </TooltipTrigger>
-      <TooltipPopup side="top">{props.crumb.path || props.projectName}</TooltipPopup>
-    </Tooltip>
+    <SharedTooltipTrigger
+      render={
+        <button
+          type="button"
+          onClick={() => props.onNavigate(props.crumb.path)}
+          className={cn(
+            "relative block max-w-40 cursor-pointer rounded-sm px-0.5 text-left outline-none pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-3 hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+            props.descendant ? "text-muted-foreground/70" : "text-muted-foreground",
+          )}
+        />
+      }
+      label={props.crumb.path ? <TooltipPath>{props.crumb.path}</TooltipPath> : props.projectName}
+    >
+      <span className="block truncate">{props.crumb.label}</span>
+    </SharedTooltipTrigger>
   );
 }
-
 /** Host paths outside the workspace omit contents menus; the browser already lists their destination. */
 export function FileBreadcrumbs(props: FileBreadcrumbsProps) {
   const hostPath = isHostPath(props.relativePath);
@@ -314,7 +298,6 @@ export function FileBreadcrumbs(props: FileBreadcrumbsProps) {
   const currentPath = breadcrumbPathOf(props.relativePath);
   const currentIndex = breadcrumbs.findIndex((crumb) => crumb.path === currentPath);
   const gt = useGT();
-
   return (
     <nav aria-label={gt("File path")} className="flex h-full">
       <ol className="flex items-center">

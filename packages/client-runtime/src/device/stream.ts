@@ -1,4 +1,3 @@
-import type { MessageResolver } from "../errors/translatable.ts";
 // @effect-diagnostics globalFetch:off globalTimers:off globalDate:off - This browser and WebView transport runs without an Effect runtime.
 
 import {
@@ -11,10 +10,9 @@ import * as Schema from "effect/Schema";
 import * as Option from "effect/Option";
 import { createCanvasFrameSink, type DeviceFrameSink } from "./frame.ts";
 import { type DeviceHubAccess, withDeviceHubQuery } from "./hubAccess.ts";
-import { usKey, usKeyStrokes } from "./iosKeyboard.ts";
-import { isAltGraphText } from "@drgloo/shared/keybindingMatching";
 import type { DevicePlatform } from "@drgloo/contracts";
 import { mFallback, msg } from "gt-i18n";
+import type { MFunctionType } from "gt-i18n/types";
 
 export type DeviceStreamStatus = "connecting" | "streaming" | "error";
 
@@ -66,7 +64,7 @@ const iceServerSchema = Schema.Struct({
   credential: Schema.optionalKey(Schema.String),
 });
 const webRtcSettingsSchema = Schema.Struct({
-  transport: Schema.optionalKey(Schema.Unknown),
+  transport: Schema.Literal("webrtc"),
   iceServers: Schema.optionalKey(Schema.Array(iceServerSchema)),
   iceTransportPolicy: Schema.optionalKey(Schema.Literals(["all", "relay"])),
 });
@@ -81,7 +79,7 @@ type WebRtcSettings = typeof webRtcSettingsSchema.Type;
 const decodeLeaseEnd = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Struct({ reason: Schema.String })),
 );
-const leaseEnded = (reason: string, resolve: MessageResolver) =>
+const leaseEnded = (reason: string, resolve: MFunctionType) =>
   resolve(msg("Device lease ended: {reason}", { reason }));
 const decodeTransportLocked = Schema.decodeUnknownOption(
   Schema.Struct({
@@ -141,9 +139,6 @@ const FIRST_FRAME_TIMEOUT_MS = 15_000;
 // recovers is left alone.
 const WEBRTC_STALL_TIMEOUT_MS = FIRST_FRAME_TIMEOUT_MS;
 const WEBRTC_STALL_CHECK_MS = 5_000;
-// An iOS viewer without WebCodecs tries WebRTC first and has MJPEG to fall
-// back on, so it waits less for a first frame than a viewer with no fallback.
-const IOS_WEBRTC_TRIAL_TIMEOUT_MS = 8_000;
 const TRANSPORT_PROBE_TIMEOUT_MS = 5_000;
 // Offers carry every candidate: serve-sim does not accept trickled ICE.
 const ICE_GATHERING_TIMEOUT_MS = 2_000;
@@ -325,11 +320,7 @@ export interface DeviceStreamClient {
   readonly setMjpegImage: (image: HTMLImageElement | null) => void;
   /** Normalized 0..1 coordinates in the displayed frame. */
   readonly sendTouch: (phase: "begin" | "move" | "end", x: number, y: number) => void;
-  /**
-   * iOS only: `usLayout` says the simulator's hardware keyboard is US, so the character the
-   * user's own layout produced is typed through the US key for it. Otherwise the key place is sent.
-   */
-  readonly sendKey: (event: KeyboardEvent, phase: "down" | "up", usLayout?: boolean) => void;
+  readonly sendKey: (event: KeyboardEvent, phase: "down" | "up") => void;
   /** Android only: iOS input is HID key codes, which cannot carry arbitrary text. */
   readonly sendText: (text: string) => void;
   readonly pressButton: (button: DeviceHardwareButton) => void;
@@ -389,24 +380,6 @@ const HID_USAGE_BY_CODE: Readonly<Record<string, number>> = {
   MetaRight: 0xe7,
 };
 
-const HID_CONTROL_LEFT = 0xe0;
-const HID_SHIFT_LEFT = 0xe1;
-const HID_OPTION_LEFT = 0xe2;
-const HID_COMMAND_LEFT = 0xe3;
-const HID_FIRST_MODIFIER = HID_CONTROL_LEFT;
-const HID_RIGHT_MODIFIER_OFFSET = 4;
-const IOS_MODIFIER_FLAGS = [
-  ["shiftKey", HID_SHIFT_LEFT],
-  ["ctrlKey", HID_CONTROL_LEFT],
-  ["altKey", HID_OPTION_LEFT],
-  ["metaKey", HID_COMMAND_LEFT],
-] as const;
-
-function typedCharacter(event: KeyboardEvent): string | null {
-  if (event.metaKey || (event.ctrlKey && !isAltGraphText(event))) return null;
-  return [...event.key].length === 1 ? event.key : null;
-}
-
 function hidUsageForCode(code: string): number | null {
   if (/^Key[A-Z]$/.test(code)) return 0x04 + (code.charCodeAt(3) - 65);
   if (/^Digit[1-9]$/.test(code)) return 0x1e + (code.charCodeAt(5) - 49);
@@ -440,7 +413,7 @@ export function createDeviceStreamClient(
   target: DeviceStreamTarget,
   output: HTMLCanvasElement | DeviceFrameSink,
   events: DeviceStreamEvents,
-  resolve: MessageResolver = mFallback,
+  resolve: MFunctionType = mFallback,
 ): DeviceStreamClient {
   const { access, platform, deviceId } = target;
   const sink = "present" in output ? output : createCanvasFrameSink(output);
@@ -465,146 +438,12 @@ export function createDeviceStreamClient(
   let decodedVideoGeneration: number | null = null;
   let iosInputAdmitted = false;
   let iosInputUnavailable = false;
-  const inputOpen = () =>
-    !stopped &&
-    (!avcc || (iosInputAdmitted && !iosInputUnavailable)) &&
-    socket?.readyState === WebSocket.OPEN;
-  // The modifier keys the user holds, and the ones the simulator was last told are down. They
-  // differ while a typed character needs other modifiers on the US layout than on the user's.
-  const iosHeldModifiers = new Set<number>();
-  const iosSentModifiers = new Set<number>();
-  const iosPressedKeys = new Map<string, number>();
-  // Keys whose keyup came while input was closed: the simulator still holds them.
-  const iosUnreleasedKeys = new Set<number>();
-  const sendIosKey = (type: "down" | "up", usage: number) =>
-    send(taggedJson(IOS_MSG_KEY, { type, usage }));
-  const setIosModifiers = (wanted: Iterable<number>) => {
-    if (!inputOpen()) return;
-    const next = new Set(wanted);
-    for (const usage of iosSentModifiers) {
-      if (next.has(usage)) continue;
-      iosSentModifiers.delete(usage);
-      sendIosKey("up", usage);
-    }
-    for (const usage of next) {
-      if (iosSentModifiers.has(usage)) continue;
-      iosSentModifiers.add(usage);
-      sendIosKey("down", usage);
-    }
-  };
-  const iosInputReopened = () => {
-    for (const usage of iosUnreleasedKeys) sendIosKey("up", usage);
-    iosUnreleasedKeys.clear();
-    setIosModifiers(iosHeldModifiers);
-  };
-  // A modifier's own key events can be missing (a Mac browser keeps Cmd, focus moves while a key
-  // is down), so each key press also brings the held set in line with the event's flags.
-  const syncIosHeldModifiers = (event: KeyboardEvent) => {
-    const altGraph = event.getModifierState?.("AltGraph") === true;
-    // Windows reports AltGr as Ctrl+Alt. Option alone is the AltGr of Apple layouts.
-    const altGraphText = isAltGraphText(event);
-    for (const [flag, left] of IOS_MODIFIER_FLAGS) {
-      const right = left + HID_RIGHT_MODIFIER_OFFSET;
-      const held =
-        flag === "altKey"
-          ? event.altKey || altGraph
-          : event[flag] && !(altGraphText && flag === "ctrlKey");
-      if (!held) {
-        iosHeldModifiers.delete(left);
-        iosHeldModifiers.delete(right);
-      } else if (!iosHeldModifiers.has(left) && !iosHeldModifiers.has(right)) {
-        iosHeldModifiers.add(left);
-      }
-    }
-  };
-  // Keeps the side the user holds, so a held Shift is not swapped for the other one.
-  const heldOrLeft = (left: number) => {
-    const held = [left, left + HID_RIGHT_MODIFIER_OFFSET].filter((usage) =>
-      iosHeldModifiers.has(usage),
-    );
-    return held.length > 0 ? held : [left];
-  };
-  const sendIosKeyEvent = (event: KeyboardEvent, phase: "down" | "up", usLayout: boolean) => {
-    const usage = hidUsageForCode(event.code);
-    if (usage !== null && usage >= HID_FIRST_MODIFIER) {
-      if (phase === "down") iosHeldModifiers.add(usage);
-      else {
-        // Both sides: a modifier taken from a key press's flags is held as the left one.
-        const left =
-          usage >= HID_FIRST_MODIFIER + HID_RIGHT_MODIFIER_OFFSET
-            ? usage - HID_RIGHT_MODIFIER_OFFSET
-            : usage;
-        iosHeldModifiers.delete(left);
-        iosHeldModifiers.delete(left + HID_RIGHT_MODIFIER_OFFSET);
-      }
-      setIosModifiers(iosHeldModifiers);
-      return;
-    }
-    if (phase === "up") {
-      const pressed = iosPressedKeys.get(event.code);
-      if (pressed === undefined) return;
-      iosPressedKeys.delete(event.code);
-      if (!inputOpen()) {
-        iosUnreleasedKeys.add(pressed);
-        return;
-      }
-      sendIosKey("up", pressed);
-      setIosModifiers(iosHeldModifiers);
-      return;
-    }
-    if (!inputOpen()) return;
-    syncIosHeldModifiers(event);
-    const press = (modifiers: Iterable<number>, pressed: number, hold: boolean) => {
-      setIosModifiers(modifiers);
-      sendIosKey("down", pressed);
-      if (hold) iosPressedKeys.set(event.code, pressed);
-      else sendIosKey("up", pressed);
-    };
-    // Keypad keys and Space type the same character on every layout.
-    const byCharacter = usLayout && !event.code.startsWith("Numpad") && event.key !== " ";
-    if (byCharacter) {
-      // The next keydown carries the composed character.
-      if (event.key === "Dead") return;
-      const character = typedCharacter(event);
-      // Alt with a plain letter or digit is a shortcut; Option and AltGr text is another character.
-      const strokes =
-        character !== null && !(event.altKey && /^[a-z0-9]$/i.test(character))
-          ? usKeyStrokes(character)
-          : null;
-      if (strokes) {
-        for (const stroke of strokes) {
-          const strokeUsage = hidUsageForCode(stroke.code);
-          if (strokeUsage === null) continue;
-          press(
-            [
-              ...(stroke.shift ? heldOrLeft(HID_SHIFT_LEFT) : []),
-              ...(stroke.option ? heldOrLeft(HID_OPTION_LEFT) : []),
-            ],
-            strokeUsage,
-            // One key stays down until its keyup, as a key sent by place does. A dead-key
-            // sequence is tapped, so a browser auto-repeat types the whole character again.
-            strokes.length === 1,
-          );
-        }
-        if (strokes.length > 1) setIosModifiers(iosHeldModifiers);
-        return;
-      }
-    }
-    // A shortcut names its letter on the user's layout, which can sit on another US key.
-    const placed = hidUsageForCode((byCharacter && usKey(event.key)?.code) || event.code);
-    if (placed === null) return;
-    // macOS browsers fire no keyup for a key pressed while Cmd is held.
-    press(iosHeldModifiers, placed, !event.metaKey);
-  };
   let timestamp = 0;
   let awaitingKeyframe = true;
   let screen: DeviceScreenSize | null = null;
   let firstFrame = false;
   let configuring = false;
   let mjpeg = false;
-  // Without WebCodecs an iOS feed tries WebRTC before MJPEG and drops to MJPEG once if a
-  // first-frame window passes without video. Cleared then, so MJPEG errors cannot bounce it.
-  let mjpegIfWebRtcStalls = false;
   let generation = 0;
   let decoderEpoch = 0;
   let frameTimer: ReturnType<typeof setTimeout> | null = null;
@@ -674,11 +513,8 @@ export function createDeviceStreamClient(
     firstFrame = false;
     if (frameTimer === null) {
       frameTimer = setTimeout(
-        () =>
-          mjpegIfWebRtcStalls
-            ? webRtcToMjpeg()
-            : fail(resolve(msg("No video received from the device. Reconnect to try again."))),
-        mjpegIfWebRtcStalls ? IOS_WEBRTC_TRIAL_TIMEOUT_MS : FIRST_FRAME_TIMEOUT_MS,
+        () => fail(resolve(msg("No video received from the device. Reconnect to try again."))),
+        FIRST_FRAME_TIMEOUT_MS,
       );
     }
     setStatus("connecting", detail);
@@ -917,6 +753,11 @@ export function createDeviceStreamClient(
           return;
         }
       }
+      // Simlock routes this path for as long as the lease lives, so a 404 means it ended.
+      if (serveSimOnly && response.status === 404) {
+        await response.body?.cancel();
+        return fail(resolve(msg("This device is no longer available. Open it again to continue.")));
+      }
       if (target.panelId && [400, 404, 405, 410].includes(response.status)) {
         await response.body?.cancel();
         setStatus(
@@ -1049,7 +890,12 @@ export function createDeviceStreamClient(
     }
   };
 
-  const probeStreamSettings = async (): Promise<WebRtcSettings | null> => {
+  /**
+   * serve-sim can be locked to WebRTC (an Expo Simulator always is), and then
+   * refuses AVCC and MJPEG; serve-emu advertises WebRTC the same way. An
+   * unreadable answer keeps the default path.
+   */
+  const probeWebRtc = async (): Promise<WebRtcSettings | null> => {
     const probe = new AbortController();
     const timeout = setTimeout(() => probe.abort(), TRANSPORT_PROBE_TIMEOUT_MS);
     try {
@@ -1067,16 +913,6 @@ export function createDeviceStreamClient(
     } finally {
       clearTimeout(timeout);
     }
-  };
-
-  /**
-   * serve-sim can be locked to WebRTC (an Expo Simulator always is), and then
-   * refuses AVCC and MJPEG; serve-emu advertises WebRTC the same way. An
-   * unreadable answer keeps the default path.
-   */
-  const probeWebRtc = async () => {
-    const settings = await probeStreamSettings();
-    return settings?.transport === "webrtc" ? settings : null;
   };
 
   const webRtcUrl = (action: "offer" | "close") =>
@@ -1229,15 +1065,12 @@ export function createDeviceStreamClient(
       }
       if (response.status === 401 || response.status === 403) return handleUnauthorized();
       // 409: another viewer is still negotiating with this simulator.
-      if (!response.ok) {
-        // Any other refusal means this serve-sim will not stream WebRTC.
-        if (mjpegIfWebRtcStalls && response.status !== 409) return webRtcToMjpeg();
+      if (!response.ok)
         return retry(
           resolve(
             msg("Device stream offer failed ({status}). Retrying…", { status: response.status }),
           ),
         );
-      }
       const answer = decodeWebRtcAnswer(await response.json());
       if (!isCurrent()) return;
       if (Option.isNone(answer))
@@ -1246,41 +1079,6 @@ export function createDeviceStreamClient(
     } catch (cause) {
       retry((cause as Error).message);
     }
-  };
-
-  const webRtcToMjpeg = () => {
-    mjpegIfWebRtcStalls = false;
-    videoGeneration++;
-    closePeer();
-    clearTimeout(retryTimers.get("video"));
-    retryTimers.delete("video");
-    clearFrameTimer();
-    fallBackToMjpeg();
-  };
-
-  const startIosWithoutWebCodecs = async () => {
-    const session = generation;
-    const feedGeneration = videoGeneration;
-    if (typeof RTCPeerConnection === "undefined" || target.preferMjpeg || target.panelId)
-      return fallBackToMjpeg();
-    // serve-sim answers WebRTC offers whatever transport /api reports; a
-    // hub started without `--transport` reports "http" and may still carry
-    // ICE servers.
-    const settings = (await probeStreamSettings()) ?? {};
-    if (stopped || generation !== session || videoGeneration !== feedGeneration) return;
-    // A host that reports "webrtc" refuses MJPEG, so only the others get the fallback.
-    mjpegIfWebRtcStalls = settings.transport !== "webrtc";
-    // The probe used part of the first-frame window; the WebRTC attempt gets its own.
-    clearFrameTimer();
-    connecting();
-    // A restart can follow an MJPEG fallback that left the canvas hidden.
-    if (mjpeg) {
-      mjpeg = false;
-      releaseImage?.();
-      releaseImage = null;
-    }
-    events.onCanvasVideo?.();
-    void readWebRtc(settings);
   };
 
   /**
@@ -1330,7 +1128,6 @@ export function createDeviceStreamClient(
         {
           onStatus: (status, detail) => {
             if (status === "error") events.onDuoUnavailable?.(detail);
-            else if (status === "streaming") frameReceived();
           },
           onScreen: () => {},
           onInputConnected: () => {},
@@ -1348,10 +1145,14 @@ export function createDeviceStreamClient(
     if (!serveSimOnly) await primeIosHelper(session);
     if (stopped || generation !== session) return;
     const ws = new WebSocket(wsUrl(`/helper/ws?device=${device}`));
+    let opened = false;
     ws.binaryType = "arraybuffer";
     socket = ws;
     iosInputAdmitted = false;
     iosInputUnavailable = false;
+    ws.onopen = () => {
+      opened = true;
+    };
     ws.onmessage = (event) => {
       if (stopped || socket !== ws) return;
       if (!(event.data instanceof ArrayBuffer)) return;
@@ -1359,7 +1160,6 @@ export function createDeviceStreamClient(
       if (socket !== ws || stopped || bytes.length < 1) return;
       if (bytes[0] === IOS_TAG_INPUT_ADMITTED) {
         iosInputAdmitted = true;
-        if (inputOpen()) iosInputReopened();
         events.onInputConnected(!iosInputUnavailable);
         return;
       }
@@ -1371,9 +1171,7 @@ export function createDeviceStreamClient(
         } else if (bytes[0] === IOS_TAG_SCREEN_CONFIG) {
           const config = decodeScreenConfig(payload);
           if (Option.isSome(config)) {
-            const wasOpen = inputOpen();
             iosInputUnavailable = config.value.inputUnavailable === true;
-            if (!wasOpen && inputOpen()) iosInputReopened();
             events.onInputConnected(
               iosInputAdmitted && !iosInputUnavailable,
               iosInputUnavailable ? resolve(msg("Simulator input is unavailable")) : undefined,
@@ -1430,7 +1228,7 @@ export function createDeviceStreamClient(
       if (
         event.code === 1008 ||
         event.code === 4401 ||
-        (event.code === 1006 && access.query.wsTicket)
+        (event.code === 1006 && !opened && access.query.wsTicket)
       )
         return handleUnauthorized();
       scheduleRetry("input", () => void connectIosInput());
@@ -1444,10 +1242,12 @@ export function createDeviceStreamClient(
     const ws = new WebSocket(
       wsUrl(`/ws?device=${device}&${inputOnly ? "video=0" : "frame-meta=1"}`),
     );
+    let opened = false;
     ws.binaryType = "arraybuffer";
     socket = ws;
     ws.onopen = () => {
       if (stopped || socket !== ws) return;
+      opened = true;
       if (!inputOnly) connecting();
       events.onInputConnected(true);
     };
@@ -1501,7 +1301,7 @@ export function createDeviceStreamClient(
       if (
         event.code === 1008 ||
         event.code === 4401 ||
-        (event.code === 1006 && access.query.wsTicket)
+        (event.code === 1006 && !opened && access.query.wsTicket)
       )
         return handleUnauthorized();
       if (!inputOnly) {
@@ -1546,17 +1346,13 @@ export function createDeviceStreamClient(
     } else if (platform === "ios") {
       if (!target.videoOnly) void connectIosInput();
       if (useWebCodecs) void readIosVideo();
-      else void startIosWithoutWebCodecs();
+      else fallBackToMjpeg();
     } else void startAndroid();
   };
 
   const stop = () => {
     if (stopped) return;
     stopped = true;
-    iosHeldModifiers.clear();
-    iosSentModifiers.clear();
-    iosPressedKeys.clear();
-    iosUnreleasedKeys.clear();
     generation++;
     videoGeneration++;
     duoControl.clear();
@@ -1565,7 +1361,6 @@ export function createDeviceStreamClient(
     panelClients = [];
     panelSinks = null;
     mjpeg = false;
-    mjpegIfWebRtcStalls = false;
     clearFrameTimer();
     if (videoReadTimer !== null) clearTimeout(videoReadTimer);
     videoReadTimer = null;
@@ -1586,7 +1381,12 @@ export function createDeviceStreamClient(
   };
 
   const send = (payload: Uint8Array<ArrayBuffer> | string) => {
-    if (inputOpen()) socket?.send(payload);
+    if (
+      !stopped &&
+      (!avcc || (iosInputAdmitted && !iosInputUnavailable)) &&
+      socket?.readyState === WebSocket.OPEN
+    )
+      socket.send(payload);
   };
 
   const rawPoint = (x: number, y: number) => {
@@ -1621,9 +1421,6 @@ export function createDeviceStreamClient(
       controller?.abort();
       controller = null;
       closePeer();
-      // The main feed it replaces must not time out, or fall back, under the new owner.
-      mjpegIfWebRtcStalls = false;
-      clearFrameTimer();
       closeDecoder();
       const retry = retryTimers.get("video");
       if (retry) clearTimeout(retry);
@@ -1631,9 +1428,7 @@ export function createDeviceStreamClient(
       for (const panel of panelClients) panel.stop();
       panelClients = [];
       if (!panels) {
-        connecting();
         if (useWebCodecs) void readIosVideo();
-        else void startIosWithoutWebCodecs();
         return;
       }
       startDuoVideo(panels);
@@ -1646,8 +1441,7 @@ export function createDeviceStreamClient(
       const action = phase === "begin" ? "down" : phase === "move" ? "move" : "up";
       send(JSON.stringify({ type: "touch", action, x, y }));
     },
-    sendKey: (event, phase, usLayout = false) => {
-      if (platform === "ios") return sendIosKeyEvent(event, phase, usLayout);
+    sendKey: (event, phase) => {
       if (avcc) {
         const usage = hidUsageForCode(event.code);
         if (usage !== null) send(taggedJson(IOS_MSG_KEY, { type: phase, usage }));
@@ -1657,8 +1451,9 @@ export function createDeviceStreamClient(
       if (event.key === "Escape") return send(JSON.stringify({ type: "back" }));
       const keycode = ANDROID_KEYCODE_BY_KEY[event.key];
       if (keycode !== undefined) return send(JSON.stringify({ type: "key", keycode }));
-      const text = typedCharacter(event);
-      if (text !== null) send(JSON.stringify({ type: "text", text }));
+      if (event.key.length === 1 && !event.metaKey && !event.ctrlKey) {
+        send(JSON.stringify({ type: "text", text: event.key }));
+      }
     },
     sendText: (text) => {
       if (avcc) return;

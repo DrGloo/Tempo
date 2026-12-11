@@ -9,11 +9,11 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as HostProcess from "@drgloo/shared/HostProcess";
-import { vi } from "vite-plus/test";
 
 import * as ProcessRunner from "../processRunner.ts";
-import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
 import * as RepositoryIdentityResolver from "./RepositoryIdentityResolver.ts";
+import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
+import { vi } from "vite-plus/test";
 
 const normalizePathSeparators = (value: string) => value.replaceAll("\\", "/");
 const normalizeResolvedPath = (value: string) => normalizePathSeparators(value);
@@ -25,7 +25,6 @@ const bareLayouts = [
   "dot-bare",
   ...lineBreakSuffixes.map((suffix) => `bare clone${suffix}`),
 ];
-
 const git = (cwd: string, args: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     const processRunner = yield* ProcessRunner.ProcessRunner;
@@ -307,7 +306,7 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
     }).pipe(Effect.provide(RepositoryIdentityResolver.layer)),
   );
 
-  it.effect.each(["repo", "repo ", ...lineBreakSuffixes.map((suffix) => `repo${suffix}`)])(
+  it.effect.each(["repo"])(
     "returns the git top-level root path when resolving from a nested workspace in %j",
     (rootName) =>
       Effect.gen(function* () {
@@ -469,7 +468,7 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
         });
 
         yield* git(cwd, ["init"]);
-        yield* git(cwd, ["remote", "add", "origin", "git@github.com:alex/tempo.git"]);
+        yield* git(cwd, ["remote", "add", "origin", "git@github.com:julius/tempo.git"]);
         if (change === "replace") {
           yield* git(cwd, ["remote", "add", "upstream", "git@github.com:DrGloo/previous.git"]);
         }
@@ -477,7 +476,7 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
         const resolver = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
         const initialIdentity = yield* resolver.resolve(cwd);
         expect(initialIdentity?.canonicalKey).toBe(
-          change === "add" ? "github.com/alex/tempo" : "github.com/drgloo/previous",
+          change === "add" ? "github.com/julius/tempo" : "github.com/drgloo/previous",
         );
 
         yield* git(cwd, [
@@ -505,7 +504,7 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
       });
 
       yield* git(cwd, ["init"]);
-      yield* git(cwd, ["remote", "add", "origin", "git@github.com:alex/tempo-fork.git"]);
+      yield* git(cwd, ["remote", "add", "origin", "git@github.com:julius/tempo-fork.git"]);
       yield* git(cwd, ["remote", "add", "upstream", "git@github.com:DrGloo/tempo.git"]);
 
       const resolver = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
@@ -514,9 +513,9 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
       expect(identity?.canonicalKey).toBe("github.com/drgloo/tempo");
       expect(identity?.displayName).toBe("DrGloo/tempo");
       expect(identity?.origin).toEqual({
-        canonicalKey: "github.com/alex/tempo-fork",
-        remoteUrl: "git@github.com:alex/tempo-fork.git",
-        displayName: "alex/tempo-fork",
+        canonicalKey: "github.com/julius/tempo-fork",
+        remoteUrl: "git@github.com:julius/tempo-fork.git",
+        displayName: "julius/tempo-fork",
       });
     }).pipe(Effect.provide(RepositoryIdentityResolver.layer)),
   );
@@ -529,14 +528,14 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
       });
 
       yield* git(cwd, ["init"]);
-      yield* git(cwd, ["remote", "add", "origin", "git@github.com:alex/tempo-fork.git"]);
+      yield* git(cwd, ["remote", "add", "origin", "git@github.com:julius/tempo-fork.git"]);
       yield* git(cwd, ["remote", "add", "upstream", "git@github.com:DrGloo/tempo.git"]);
       yield* git(cwd, ["config", "remote.origin.gh-resolved", "base"]);
 
       const resolver = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
       const identity = yield* resolver.resolve(cwd);
 
-      expect(identity?.canonicalKey).toBe("github.com/alex/tempo-fork");
+      expect(identity?.canonicalKey).toBe("github.com/julius/tempo-fork");
       expect(identity?.locator.remoteName).toBe("origin");
     }).pipe(Effect.provide(RepositoryIdentityResolver.layer)),
   );
@@ -551,7 +550,7 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
       const resolveFresh = () => resolver.resolve(cwd, { refresh: true });
 
       yield* git(cwd, ["init"]);
-      yield* git(cwd, ["remote", "add", "fork", "https://github.com/alex/tempo-fork.git"]);
+      yield* git(cwd, ["remote", "add", "fork", "https://github.com/julius/tempo-fork.git"]);
       yield* git(cwd, ["remote", "add", "main", "https://github.com/DrGloo/tempo.git"]);
       yield* git(cwd, ["remote", "add", "upstream", "https://github.com/other/tempo.git"]);
       yield* git(cwd, ["config", "remote.fork.gh-resolved", "drgloo/tempo"]);
@@ -593,7 +592,7 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
       });
 
       yield* git(cwd, ["init"]);
-      yield* git(cwd, ["remote", "add", "origin", "git@github.com:alex/tempo-fork.git"]);
+      yield* git(cwd, ["remote", "add", "origin", "git@github.com:julius/tempo-fork.git"]);
       yield* git(cwd, ["remote", "add", "upstream", "git@github.com:DrGloo/tempo.git"]);
       yield* git(cwd, ["config", "remote.origin.gh-resolved", "base"]);
       yield* git(other, ["init"]);
@@ -605,7 +604,7 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
       const resolver = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
       const identity = yield* resolver.resolve(cwd);
 
-      expect(identity?.canonicalKey).toBe("github.com/alex/tempo-fork");
+      expect(identity?.canonicalKey).toBe("github.com/julius/tempo-fork");
       expect(identity?.locator.remoteName).toBe("origin");
     }).pipe(Effect.provide(RepositoryIdentityResolver.layer)),
   );

@@ -203,6 +203,10 @@ so restart Tempo after that.
   `tempo.json` declares, whether or not a user approved them. Such a project gets no new worktree
   threads; existing thread folders are restored as plain checkouts and removed without the
   project's `remove` command.
+- `linkedEnvironments: false`: disables [linked environments](remote-access.md), including existing
+  links: Tempo stops reading, waiting on, or interrupting threads through them and stops checking
+  whether linked machines are reachable. Users can still unlink and revoke access. Policies that
+  lock the older `linkedEnvironmentsEnabled` setting to `false` keep working and mean the same.
 - `telemetry` is accepted so older policy files still load, but it does nothing: Tempo
   [sends no telemetry](./telemetry.md).
 

@@ -8,7 +8,7 @@ import {
 } from "@drgloo/contracts";
 import * as Result from "effect/Result";
 import { mFallback, msg } from "gt-i18n";
-import type { MessageResolver } from "./errors/translatable.ts";
+import type { MFunctionType } from "gt-i18n/types";
 
 import type { LinkableMachine } from "./linkRequest.ts";
 
@@ -67,7 +67,7 @@ export const linkBatchCandidates = (
 
 export const linkBatchBlockLabel = (
   blocked: LinkBatchBlock,
-  resolve: MessageResolver = mFallback,
+  resolve: MFunctionType = mFallback,
 ): string => {
   switch (blocked) {
     case "links_unknown":
@@ -144,7 +144,7 @@ export const linkBackOffer = (input: {
 export const linkBackBlockLabel = (
   blocked: LinkBackBlock,
   names: { readonly source: string; readonly target: string },
-  resolve: MessageResolver = mFallback,
+  resolve: MFunctionType = mFallback,
 ): string => {
   switch (blocked) {
     case "target_links_off":
@@ -162,15 +162,15 @@ export const linkBackBlockLabel = (
     case "source_no_access":
       return resolve(
         msg("{target} cannot link back: your session on {source} cannot create pairing codes.", {
-          target: names.target,
           source: names.source,
+          target: names.target,
         }),
       );
     case "source_no_address":
       return resolve(
         msg("{target} cannot link back: this app has no address for {source} it can reach.", {
-          target: names.target,
           source: names.source,
+          target: names.target,
         }),
       );
   }
@@ -189,7 +189,7 @@ export type LinkBatchOutcome =
 
 export const linkBatchFailureLabel = (
   failure: LinkBatchFailure,
-  resolve: MessageResolver = mFallback,
+  resolve: MFunctionType = mFallback,
 ): string => {
   switch (failure) {
     case "unreachable":

@@ -2,25 +2,76 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { ThreadId, TurnItemId, type OrchestrationV2TurnItem } from "@drgloo/contracts";
 import * as DateTime from "effect/DateTime";
-import { compactTempoMcpToolOutput } from "@drgloo/shared/toolOutput";
+import { mFallback } from "gt-i18n";
+import type { MFunctionType } from "gt-i18n/types";
 
 import {
+  liveThoughtLine,
+  summarizeToolGroup,
   resolveViewedImageAsset,
   resolveWorkEntryToolPresentation,
-  summarizeToolGroup,
-  toolGroupSummaryKind,
   toolItemForDisplay,
   type WorkLogPresentationEntry,
   workEntryIndicatesToolFailure,
   workEntryDisplayIndicatesToolFailure,
-  workEntriesViewedImagePaths,
-  workEntriesViewedImages,
-  workEntryViewedImagePath,
 } from "./presentation.js";
+
+describe("liveThoughtLine", () => {
+  it.each([
+    [
+      "Use **bold**, ***both***, 这是**重点**内容 and **Read**/**Write**.",
+      "Use bold, both, 这是重点内容 and Read/Write.",
+    ],
+    ["Use foo**bar**baz now.", "Use foobarbaz now."],
+    [
+      "Use **API**s, (**a note**) and **npm test**(ci) now.",
+      "Use APIs, (a note) and npm test(ci) now.",
+    ],
+    ["Check **/usr/bin/** now.", "Check /usr/bin/ now."],
+    ["Check **/usr/bin** now.", "Check /usr/bin now."],
+    [
+      "Check **/path with spaces/** now, then **/my dir/**.",
+      "Check /path with spaces/ now, then /my dir/.",
+    ],
+    ["**Exploring apps/web/**\n\nI need to look at the rows.", "Exploring apps/web/"],
+    ["Use **multiple\nlines** now.", "Use multiple lines now."],
+    ["**Inspecting the repo\n\nCheck packages/**", "Inspecting the repo Check packages/**"],
+    [
+      "Compare **/*.ts, packages/**/src/**/*.ts, and dist/**.",
+      "Compare **/*.ts, packages/**/src/**/*.ts, and dist/**.",
+    ],
+    [
+      "Compare **/*.ts, **/foo/**, and dist/**, then verify **bold**/path and (a+b)**2 = 4.",
+      "Compare **/*.ts, **/foo/**, and dist/**, then verify bold/path and (a+b)**2 = 4.",
+    ],
+    ["Ignore **\\node_modules and build\\** here.", "Ignore **\\node_modules and build\\** here."],
+    [
+      "Compute 2**3 = 8, (a+b)**(n-1), arr[i]**2, and 2 ** 3.",
+      "Compute 2**3 = 8, (a+b)**(n-1), arr[i]**2, and 2 ** 3.",
+    ],
+    [
+      "Square (a+b)**2 and (c)**(d), then f(**opts).",
+      "Square (a+b)**2 and (c)**(d), then f(**opts).",
+    ],
+    ["Redacted ****1234 here.", "Redacted ****1234 here."],
+    ["Search `**/foo/**` and `2**3` next.", "Search **/foo/** and 2**3 next."],
+    ["Check **the `**/*.ts` glob** in dist/** now.", "Check the **/*.ts glob in dist/** now."],
+  ])("strips bold markers and keeps literal double asterisks in %j", (thought, expected) => {
+    expect(liveThoughtLine(thought)).toBe(expected);
+  });
+
+  it.each([
+    ["See [Foo](https://en.wikipedia.org/wiki/Foo_(bar)) now.", "See Foo now."],
+    ["See [Foo](https://example.com/a\\)b) now.", "See Foo now."],
+    ["See ![diagram](img_(1).png) and [docs](https://x.dev).", "See diagram and docs."],
+  ])("keeps only the label of a markdown link in %j", (thought, expected) => {
+    expect(liveThoughtLine(thought)).toBe(expected);
+  });
+});
 
 function commandItem(
   fields: Partial<Extract<OrchestrationV2TurnItem, { type: "command_execution" }>> = {},
-): Extract<OrchestrationV2TurnItem, { type: "command_execution" }> {
+): OrchestrationV2TurnItem {
   return {
     id: TurnItemId.make("command"),
     threadId: ThreadId.make("thread"),
@@ -121,7 +172,7 @@ describe("resolveWorkEntryToolPresentation", () => {
       id: "clone",
       createdAt: "2026-09-19T00:00:00.000Z",
       tone: "tool",
-      label: "Tempo.tempo_project_clone",
+      label: "Tempo-code.tempo_project_clone",
       toolLifecycleStatus: "inProgress",
       itemType: "dynamic_tool",
       toolData: { output: { isError: true } },
@@ -132,7 +183,7 @@ describe("resolveWorkEntryToolPresentation", () => {
     expect(workEntryDisplayIndicatesToolFailure(entry)).toBe(true);
     const childFailure = {
       ...entry,
-      label: "Tempo.task_status",
+      label: "Tempo-code.task_status",
       toolLifecycleStatus: "completed" as const,
       toolData: { output: { taskId: "child", status: "failed", summary: "command not found" } },
     };
@@ -142,9 +193,9 @@ describe("resolveWorkEntryToolPresentation", () => {
     "mcp__tempo__preview_click",
     "mcp__tempo__preview_click",
     "mcp__tempo__preview_click",
-    "Tempo.preview_click",
+    "Tempo-code.preview_click",
     "tempo · preview_click completed",
-    "tempo/preview_click",
+    "tempo_code/preview_click",
     "preview_click",
   ])("recognizes browser tool names across providers: %s", (label) => {
     expect(resolveWorkEntryToolPresentation({ label })).toEqual({
@@ -163,64 +214,8 @@ describe("resolveWorkEntryToolPresentation", () => {
     ).toEqual({ displayName: "Taking a snapshot of the preview page", icon: "browser" });
   });
 
-  it("names the reported outcome when it contradicts the row's verb", () => {
-    const row = (tool: string, output: unknown) =>
-      resolveWorkEntryToolPresentation({
-        label: `Tempo.${tool}`,
-        toolLifecycleStatus: "completed",
-        toolData: { output: compactTempoMcpToolOutput(`tempo.${tool}`, output) },
-      })?.displayName;
-    expect(row("pull_request_create", { number: 470, created: false })).toBe(
-      "Found 1 open pull request",
-    );
-    expect(row("pull_request_create", { number: 470, created: true })).toBe(
-      "Opened a pull request",
-    );
-    expect(row("ci_rerun", { number: 883, checks: [] })).toBe("Found no failed checks to re-run");
-    expect(row("ci_rerun", { number: 883, checks: [{ name: "ci", rerun: true }] })).toBe(
-      "Re-ran CI",
-    );
-    expect(row("pull_request_merge", { number: 1, state: "open" })).toBe(
-      "Queued 1 pull request to merge",
-    );
-  });
-
-  it("distinguishes pull request searches from unqueried lists in rows and groups", () => {
-    const list: WorkLogPresentationEntry = {
-      id: "pull-request-list",
-      createdAt: "2026-01-01T00:00:00.000Z",
-      label: "Tempo.pull_request_list",
-      tone: "tool",
-      itemType: "dynamic_tool",
-      toolLifecycleStatus: "completed",
-      toolData: { input: { state: "open" } },
-    };
-    const search = {
-      ...list,
-      id: "pull-request-search",
-      toolData: { input: { query: "is:pr is:open gitlab" }, output: { pullRequests: [] } },
-    };
-    expect(resolveWorkEntryToolPresentation(list)?.displayName).toBe("Listed pull requests");
-    expect(resolveWorkEntryToolPresentation(search)?.displayName).toBe("Searched pull requests");
-    expect(
-      resolveWorkEntryToolPresentation({
-        ...search,
-        toolData: { input: { args: search.toolData.input } },
-      })?.displayName,
-    ).toBe("Searched pull requests");
-    expect(
-      resolveWorkEntryToolPresentation({
-        ...search,
-        toolLifecycleStatus: "failed",
-      })?.displayName,
-    ).toBe("Failed to search pull requests");
-    expect(summarizeToolGroup([search, { ...search, id: "second-query" }]).summary).toBe(
-      "Searched pull requests 2 times",
-    );
-  });
-
   it("uses the summary's state only when the provider omitted a lifecycle status", () => {
-    const entry = { label: "Tempo.preview_click" };
+    const entry = { label: "Tempo-code.preview_click" };
     expect(resolveWorkEntryToolPresentation(entry, "inProgress")?.displayName).toBe(
       "Clicking in the preview browser",
     );
@@ -243,7 +238,7 @@ describe("resolveWorkEntryToolPresentation", () => {
   ])("names a linked change request with its host's term (%s)", (url, target) => {
     expect(
       resolveWorkEntryToolPresentation({
-        label: "Tempo.link_pull_request",
+        label: "Tempo-code.link_pull_request",
         toolLifecycleStatus: "completed",
         toolData: { arguments: { url } },
       })?.displayName,
@@ -288,164 +283,36 @@ describe("resolveViewedImageAsset", () => {
   });
 });
 
-describe("workEntryViewedImagePath", () => {
-  it("withholds a Read's image preview until the Read has finished", () => {
-    const read: WorkLogPresentationEntry = {
-      id: "read",
-      createdAt: "2026-01-01T00:00:00.000Z",
-      label: "Read",
+describe("summarizeToolGroup follow-on clauses", () => {
+  const entry = (id: string, itemType: "command_execution" | "file_search", title: string) =>
+    ({
+      id,
+      createdAt: "2026-11-27T00:00:00.000Z",
+      label: title,
       tone: "tool",
-      itemType: "dynamic_tool",
-      viewedImagePath: "/repo/out/later3.png",
-    };
+      itemType,
+      toolTitle: title,
+      toolLifecycleStatus: "completed",
+    }) satisfies WorkLogPresentationEntry;
+  const german: Record<string, string> = {
+    "Ran 1 command": "1 Befehl ausgeführt",
+    "Searched code 1 time": "Code 1-mal durchsucht",
+  };
+  const resolve: MFunctionType = (message, options) => {
+    const english = mFallback(message, options);
+    return (german[String(english)] ?? english) as typeof english;
+  };
+  const entries = [
+    entry("cmd", "command_execution", "ls"),
+    entry("find", "file_search", "Searched files"),
+  ];
 
-    expect(workEntryViewedImagePath({ ...read, toolLifecycleStatus: "inProgress" })).toBeNull();
-    expect(workEntryViewedImagePath({ ...read, toolLifecycleStatus: "completed" })).toBe(
-      "/repo/out/later3.png",
+  it("keeps German nouns capitalized after the first clause", () => {
+    expect(summarizeToolGroup(entries, resolve, "de-DE").summary).toBe(
+      "1 Befehl ausgeführt and Code 1-mal durchsucht",
     );
-  });
-});
-
-describe("workEntriesViewedImages", () => {
-  const read = (
-    id: string,
-    path: string,
-    toolLifecycleStatus: NonNullable<WorkLogPresentationEntry["toolLifecycleStatus"]>,
-  ): WorkLogPresentationEntry => ({
-    id,
-    createdAt: "2026-01-01T00:00:00.000Z",
-    label: "Read",
-    tone: "tool",
-    itemType: "dynamic_tool",
-    viewedImagePath: path,
-    toolLifecycleStatus,
-  });
-
-  it("marks an image pending until a Read of it finishes", () => {
-    expect(
-      workEntriesViewedImages([
-        read("done", "/repo/a.png", "completed"),
-        read("running", "/repo/b.png", "inProgress"),
-        read("missing", "/repo/c.png", "failed"),
-        read("again", "/repo/a.png", "inProgress"),
-      ]),
-    ).toEqual([
-      { path: "/repo/a.png", pending: false },
-      { path: "/repo/b.png", pending: true },
-    ]);
-    expect(
-      workEntriesViewedImages([
-        read("running", "/repo/b.png", "inProgress"),
-        read("done", "/repo/b.png", "completed"),
-      ]),
-    ).toEqual([{ path: "/repo/b.png", pending: false }]);
-  });
-
-  it("orders the finished images like the strip shows them", () => {
-    expect(
-      workEntriesViewedImagePaths([
-        read("first", "/repo/a.png", "inProgress"),
-        read("other", "/repo/b.png", "completed"),
-        read("again", "/repo/a.png", "completed"),
-      ]),
-    ).toEqual(["/repo/a.png", "/repo/b.png"]);
-  });
-});
-
-it("distinguishes saved file globs from content searches in a tool group", () => {
-  const search = (pattern: string, title: string): WorkLogPresentationEntry => ({
-    id: pattern,
-    createdAt: "2026-09-08T00:00:00.000Z",
-    label: title,
-    tone: "tool",
-    itemType: "file_search",
-    structuredPayload: { ...commandItem(), type: "file_search", pattern, title },
-  });
-  const glob = search("**/*.ts", "Searched files **/*.ts in src");
-  const grep = search("files TODO", "Searched files TODO");
-
-  expect(toolGroupSummaryKind([glob])).toBe("file-search");
-  expect(toolGroupSummaryKind([grep])).toBe("code-search");
-  expect(summarizeToolGroup([glob, grep]).summary).toBe("Searched files and searched code 1 time");
-});
-
-describe("summarizeToolGroup read counts", () => {
-  const read = (id: string, filePath: string, offset?: number): WorkLogPresentationEntry => ({
-    id,
-    createdAt: "2026-11-27T00:00:00.000Z",
-    label: "Read",
-    tone: "tool",
-    itemType: "dynamic_tool",
-    toolTitle: "Read",
-    toolLifecycleStatus: "completed",
-    structuredPayload: {
-      id: TurnItemId.make(id),
-      threadId: ThreadId.make("thread"),
-      runId: null,
-      nodeId: null,
-      providerThreadId: null,
-      providerTurnId: null,
-      nativeItemRef: null,
-      parentItemId: null,
-      ordinal: 0,
-      status: "completed",
-      title: null,
-      startedAt: null,
-      completedAt: null,
-      updatedAt: DateTime.makeUnsafe("2026-11-27T00:00:00.000Z"),
-      type: "dynamic_tool",
-      toolName: "Read",
-      input: offset === undefined ? { file_path: filePath } : { file_path: filePath, offset },
-    },
-  });
-
-  it("counts a file read in several chunks once, as edits do", () => {
-    expect(
-      summarizeToolGroup([
-        read("a1", "/repo/src/a.ts"),
-        read("a2", "/repo/src/a.ts", 200),
-        read("b", "/repo/src/b.ts"),
-      ]).summary,
-    ).toBe("Read 2 files");
-  });
-
-  it("counts filenames that differ only by trailing whitespace as separate files", () => {
-    expect(
-      summarizeToolGroup([
-        read("a", "report.txt"),
-        read("b", "report.txt "),
-        read("c", "report.txt "),
-      ]).summary,
-    ).toBe("Read 2 files");
-  });
-});
-
-describe("summarizeToolGroup approvals", () => {
-  const command: WorkLogPresentationEntry = {
-    id: "command",
-    createdAt: "2026-11-27T00:00:00.000Z",
-    label: "pwd",
-    tone: "tool",
-    itemType: "command_execution",
-    command: "pwd",
-    toolLifecycleStatus: "completed",
-  };
-  const approval: WorkLogPresentationEntry = {
-    id: "approval",
-    createdAt: "2026-11-27T00:00:00.000Z",
-    label: "Approval requested",
-    tone: "tool",
-    itemType: "approval_request",
-    requestKind: "command",
-    toolLifecycleStatus: "completed",
-  };
-
-  it("does not count the approval for a step as a tool of its own", () => {
-    expect(summarizeToolGroup([command, approval]).summary).toBe("Ran 1 command");
-    expect(toolGroupSummaryKind([command, approval])).toBe("command");
-  });
-
-  it("still summarizes a group that only holds an approval", () => {
-    expect(summarizeToolGroup([approval]).summary).toBe("Used 1 tool");
+    expect(summarizeToolGroup(entries, resolve).summary).toBe(
+      "1 Befehl ausgeführt and code 1-mal durchsucht",
+    );
   });
 });

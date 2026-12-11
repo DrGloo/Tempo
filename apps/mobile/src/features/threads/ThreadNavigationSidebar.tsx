@@ -11,7 +11,10 @@ import type {
   EnvironmentProject,
   EnvironmentThreadShell,
 } from "@drgloo/client-runtime/state/shell";
-import { threadSearchMatchKey } from "@drgloo/client-runtime/state/thread-search";
+import {
+  groupProjectIdsByEnvironment,
+  threadSearchMatchKey,
+} from "@drgloo/client-runtime/state/thread-search";
 import type { LegendListRef } from "@legendapp/list/react-native";
 import { AnimatedLegendList } from "@legendapp/list/reanimated";
 import { THREAD_LIST_ROW_LAYOUT } from "./threadListAnimations";
@@ -291,7 +294,9 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     props.searchQuery,
     selectedProjectScope === null
       ? {}
-      : { projectIds: selectedProjectScope.projectRefs.map((ref) => ref.projectId) },
+      : {
+          projectIdsByEnvironment: groupProjectIdsByEnvironment(selectedProjectScope.projectRefs),
+        },
   );
   // This map reaches LegendList's extraData, which re-renders every row whenever it changes
   // identity; the hook keeps it stable.
@@ -656,6 +661,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             onNewThreadOnBranch={props.onNewThreadOnBranch}
             thread={thread}
             variant={item.item.variant}
+            outline={item.item.outline}
             hasQueuedMessages={item.hasQueuedMessages}
             snoozed={item.item.snoozed}
             pinned={item.item.pinned}

@@ -176,6 +176,98 @@ describe("createShortcutKeybindingsAtom", () => {
         { platform: "MacIntel" },
       ),
     ).toBe("chat.new");
+
+    // Re-declaring default `thread.steerQueuedMessage` rules after `composer.sendAlternate` preserves
+    // both `Mod+Shift+Enter` and `Ctrl+Enter` steer precedence under `composerRequiresModifier`.
+    const reorderedSteerFull = compileResolvedKeybindingsConfig([
+      ...DEFAULT_KEYBINDINGS.filter((rule) => rule.command !== "thread.steerQueuedMessage"),
+      ...DEFAULT_KEYBINDINGS.filter((rule) => rule.command === "thread.steerQueuedMessage"),
+    ]);
+    const extractedSteer = extractKeybindingOverrides(reorderedSteerFull);
+    expect(extractedSteer).toBe(reorderedSteerFull);
+    const withReorderedSteer = makeHarness({
+      primaryEnvironmentId: PRIMARY,
+      primaryConfig: {
+        ...config([]),
+        keybindings: extractedSteer,
+      },
+    });
+    for (const composerRequiresModifier of [false, true]) {
+      for (const platform of ["MacIntel", "Win32"] as const) {
+        const modifier = {
+          metaKey: platform === "MacIntel",
+          ctrlKey: platform !== "MacIntel",
+        };
+        expect(
+          resolveShortcutCommand(
+            { key: "Enter", ...modifier, shiftKey: true, altKey: false },
+            withReorderedSteer.keybindings(),
+            {
+              platform,
+              context: { composerFocus: true, turnRunning: true, composerRequiresModifier },
+            },
+          ),
+        ).toBe("thread.steerQueuedMessage");
+        expect(
+          resolveShortcutCommand(
+            { key: "Enter", ...modifier, shiftKey: true, altKey: false },
+            withReorderedSteer.keybindings(),
+            {
+              platform,
+              context: { composerFocus: true, turnRunning: false, composerRequiresModifier },
+            },
+          ),
+        ).toBe("thread.steerQueuedMessage");
+        expect(
+          resolveShortcutCommand(
+            { key: "Enter", metaKey: false, ctrlKey: true, shiftKey: false, altKey: false },
+            withReorderedSteer.keybindings(),
+            {
+              platform,
+              context: {
+                composerFocus: true,
+                editableFocus: true,
+                composerEmpty: true,
+                turnRunning: true,
+                composerRequiresModifier,
+              },
+            },
+          ),
+        ).toBe("thread.steerQueuedMessage");
+        expect(
+          resolveShortcutCommand(
+            { key: "Enter", metaKey: false, ctrlKey: true, shiftKey: false, altKey: false },
+            withReorderedSteer.keybindings(),
+            {
+              platform,
+              context: {
+                composerFocus: true,
+                editableFocus: true,
+                composerEmpty: false,
+                turnRunning: true,
+                composerRequiresModifier,
+              },
+            },
+          ),
+        ).toBe(
+          platform === "MacIntel"
+            ? "thread.steerQueuedMessage"
+            : composerRequiresModifier
+              ? null
+              : "composer.sendAlternate",
+        );
+        expect(
+          resolveShortcutCommand(
+            { key: "Enter", ...modifier, shiftKey: composerRequiresModifier, altKey: false },
+            emptyOverrides.keybindings(),
+            {
+              platform,
+              context: { composerFocus: true, turnRunning: false, composerRequiresModifier },
+            },
+          ),
+        ).toBe("composer.sendAndNextThread");
+      }
+    }
   });
 });
 
@@ -262,6 +354,21 @@ describe("provider last checked timestamp", () => {
       { checkedAt: "2026-10-25T04:25:00.000Z" },
     ]);
     expect(registry.get(lastCheckedAtAtom)).toBe("2026-10-25T04:25:00.000Z");
+
+    // A manual stamp recorded on completion after a concurrent push uses the latest serverCheckedAt
+    // without stepping backwards if the server clock is ahead of the client clock.
+    const latestOnSuccess = latestProviderCheckedAt(registry.get(providersAtom) ?? []);
+    registry.set(manualStampAtom, {
+      refreshedAt: "2026-10-25T04:24:00.000Z",
+      serverCheckedAt: latestOnSuccess,
+    });
+    expect(registry.get(lastCheckedAtAtom)).toBe("2026-10-25T04:25:00.000Z");
+
+    registry.set(manualStampAtom, {
+      refreshedAt: "2026-10-25T04:30:00.000Z",
+      serverCheckedAt: latestOnSuccess,
+    });
+    expect(registry.get(lastCheckedAtAtom)).toBe("2026-10-25T04:30:00.000Z");
 
     registry.set(providersAtom, []);
     expect(registry.get(lastCheckedAtAtom)).toBeNull();

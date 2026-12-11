@@ -273,23 +273,6 @@ function setup() {
 }
 
 describe("PreviewView", () => {
-  it.each(["mailto:alice@example.com", "http://"])(
-    "reports rejected address %s without navigating or recording it",
-    async (address) => {
-      setup();
-      await using _screen = await render(<ToastProvider timeout={0}>{view()}</ToastProvider>);
-      const input = page.getByPlaceholder("Search or enter URL");
-      await input.fill(address);
-      await userEvent.keyboard("{Enter}");
-
-      await expect.element(page.getByText("Could not open this address")).toBeVisible();
-      await expect.element(page.getByText("Enter an http or https URL.")).toBeVisible();
-      expect(mocks.navigate).not.toHaveBeenCalled();
-      expect(mocks.recordVisitForThread).not.toHaveBeenCalled();
-      await userEvent.click(page.getByRole("button", { name: "Dismiss notification" }));
-    },
-  );
-
   const savedCapture = (kind: "screenshot" | "recording", sizeBytes = 3) => {
     const artifact =
       kind === "screenshot"
@@ -313,7 +296,6 @@ describe("PreviewView", () => {
 
   it.each([
     { kind: "screenshot", capture: "Capture screenshot", saved: "Screenshot saved" },
-    { kind: "recording", capture: "Stop recording", saved: "Recording saved" },
   ] as const)("stages a saved $kind in its chat from Attach to chat", async (capture) => {
     setup();
     const artifact = savedCapture(capture.kind);

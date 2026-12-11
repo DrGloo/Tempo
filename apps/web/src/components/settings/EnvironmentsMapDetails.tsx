@@ -3,8 +3,7 @@ import { connectionStatusTitle } from "@drgloo/client-runtime/connection";
 import type { PeerLinkHealth } from "@drgloo/client-runtime/state/peerLinks";
 import { AuthMcpClientAccess, resolveEnvironmentMachineKind } from "@drgloo/contracts";
 import * as DateTime from "effect/DateTime";
-import { useGT } from "gt-react";
-import { useMessages } from "~/i18n/messages";
+import { useGT, useMessages } from "gt-react";
 import { ArrowRightIcon, ClockAlertIcon, PlusIcon, TriangleAlertIcon, XIcon } from "lucide-react";
 import { LegendList } from "@legendapp/list/react";
 import { type ReactNode, useRef, useState } from "react";
@@ -12,6 +11,7 @@ import { type ReactNode, useRef, useState } from "react";
 import { environmentCatalog } from "~/connection/catalog";
 import { cn } from "~/lib/utils";
 import type { EnvironmentPresentation } from "~/state/environments";
+import type { AddEnvironmentPrefill } from "~/state/linkedThreadView";
 import { peerLinkEnvironment } from "~/state/peerLinks";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { useClientSettings } from "../../hooks/useSettings";
@@ -28,6 +28,7 @@ import {
   type FleetNode,
   type FleetStack,
   fleetLinkBackOffered,
+  fleetNameMatches,
   fleetSummary,
   fleetTwoWayLinks,
   isLinkEdge,
@@ -124,7 +125,8 @@ export interface FleetDetailsProps {
   readonly onToggleStack: (stackId: string) => void;
   /** The list's own row for a saved environment, or null where the list has none. */
   readonly renderSavedEnvironment: (environment: EnvironmentPresentation) => ReactNode;
-  readonly onAddEnvironment: (host?: string) => void;
+  /** Pairs with a machine seen only through a link, as that machine and at its address. */
+  readonly onAddEnvironment: (target: AddEnvironmentPrefill) => void;
 }
 
 const SECTION = "px-3 py-3 sm:px-4";
@@ -375,7 +377,9 @@ function StackDetails({
           detail:
             into.length === 1 && worst !== undefined
               ? m(accessConfig[worst.link.access].label)
-              : gt("{count, plural, one {# link in} other {# links in}}", { count: into.length }),
+              : gt("{count, plural, one {${n} link in} other {${n} links in}}", {
+                  count: into.length,
+                }),
           address: node.address,
           worst: worst ?? null,
         },
@@ -393,11 +397,10 @@ function StackDetails({
       },
     ];
   });
-  const needle = query.trim().toLocaleLowerCase();
-  const shown =
-    needle === ""
-      ? members
-      : members.filter((member) => member.label.toLocaleLowerCase().includes(needle));
+  const filtering = query.trim() !== "";
+  const shown = filtering
+    ? members.filter((member) => fleetNameMatches(member.label, query))
+    : members;
   const range =
     stack.firstLabel === stack.lastLabel
       ? stack.firstLabel
@@ -463,11 +466,11 @@ function StackDetails({
               }}
             />
           </div>
-          {needle === "" ? null : (
+          {filtering ? (
             <span role="status" className="text-muted-foreground">
-              {gt("{shown} of {count}", { shown: shown.length, count: members.length })}
+              {gt(`${{ shown: shown.length }} of ${{ count: members.length }}`)}
             </span>
-          )}
+          ) : null}
         </div>
       ) : null}
       <div
@@ -573,16 +576,15 @@ function linksNote(node: FleetEnvironmentNode, gt: GT): string | null {
   }
   switch (node.outgoing) {
     case "off":
-      return gt("To link from {label}, turn on Linked environments in its Labs settings.", {
-        label: node.label,
-      });
+      return gt(
+        `To link from ${{ label: node.label }}, turn on Linked environments in its Labs settings.`,
+      );
     case "unknown":
-      return gt("This app may not read the links {label} holds.", { label: node.label });
+      return gt(`This app may not read the links ${{ label: node.label }} holds.`);
     case "error":
-      return gt("Could not load the links {label} holds: {error}", {
-        label: node.label,
-        error: node.outgoingError ?? "",
-      });
+      return gt(
+        `Could not load the links ${{ label: node.label }} holds: ${{ error: node.outgoingError ?? "" }}`,
+      );
     case "loading":
       return gt("Loading linked environments…");
     case "loaded":
@@ -642,10 +644,9 @@ function NodeDetails({
     return (
       <div className={SECTION}>
         <Heading
-          detail={gt("{connected} of {total} connected", {
-            connected: hosts.filter((entry) => entry.phase === "connected").length,
-            total: hosts.length,
-          })}
+          detail={gt(
+            `${{ connected: hosts.filter((entry) => entry.phase === "connected").length }} of ${{ total: hosts.length }} connected`,
+          )}
         >
           {node.label}
         </Heading>
@@ -660,7 +661,7 @@ function NodeDetails({
   const linkedFrom = (
     <LinkList
       title={gt(
-        "{count, plural, =0 {No known machine links here} one {Linked from # machine} other {Linked from # machines}}",
+        "{count, plural, one {Linked from ${n} machine} other {Linked from ${n} machines}}",
         { count: incoming.length },
       )}
       edges={incoming}
@@ -670,14 +671,12 @@ function NodeDetails({
   );
   if (node.kind === "connect") {
     return (
-      <>
-        <div className={SECTION}>
-          <p className="max-w-2xl text-muted-foreground">
-            {gt("Add {label} to this app to connect to it.", { label: node.label })}
-          </p>
-          {incoming.length > 0 ? linkedFrom : null}
-        </div>
-      </>
+      <div className={SECTION}>
+        <p className="max-w-2xl text-muted-foreground">
+          {gt(`Add ${{ label: node.label }} to this app to connect to it.`)}
+        </p>
+        {incoming.length > 0 ? linkedFrom : null}
+      </div>
     );
   }
   if (node.kind === "target") {
@@ -688,7 +687,13 @@ function NodeDetails({
           <Button
             size="xs"
             variant="outline"
-            onClick={() => onAddEnvironment(node.address ?? undefined)}
+            onClick={() =>
+              onAddEnvironment({
+                environmentId: node.environmentId,
+                label: node.label,
+                host: node.address,
+              })
+            }
           >
             <PlusIcon className="size-3" />
             {gt("Add environment")}
@@ -741,10 +746,9 @@ function NodeDetails({
         <LinkList
           title={
             loaded
-              ? gt(
-                  "{count, plural, =0 {Links to no one} one {Links to # machine} other {Links to # machines}}",
-                  { count: out.length },
-                )
+              ? gt("{count, plural, one {Links to ${n} machine} other {Links to ${n} machines}}", {
+                  count: out.length,
+                })
               : null
           }
           action={<LinkAnother node={node} onLinkFrom={onLinkFrom} />}

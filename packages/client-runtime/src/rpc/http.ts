@@ -10,7 +10,7 @@ import {
   type EnvironmentRequestInvalidError,
   type EnvironmentResourceNotFoundError,
   type EnvironmentScopeRequiredError,
-} from "@drgloo/contracts/environmentHttp";
+} from "@drgloo/contracts";
 import * as HttpObservability from "@drgloo/shared/httpObservability";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";

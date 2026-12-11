@@ -13,11 +13,11 @@ Settings that `tempo.json` can declare resolve in this order (first non-inherite
 
 ## Schema reference
 
-Add `"$schema": "https://tempo.example/schema/tempo.json"` for editor autocomplete and validation:
+Add `"$schema": "https://tempo.codes/schema/tempo.json"` for editor autocomplete and validation:
 
 ```json
 {
-  "$schema": "https://tempo.example/schema/tempo.json",
+  "$schema": "https://tempo.codes/schema/tempo.json",
   "iconPath": "assets/logo.svg",
   "defaultThreadEnvMode": "worktree",
   "worktreeSubmodules": "top-level",

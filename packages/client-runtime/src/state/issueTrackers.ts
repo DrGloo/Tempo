@@ -11,7 +11,7 @@ import {
 import * as Effect from "effect/Effect";
 import { Atom } from "effect/reactivity";
 import { mFallback, msg } from "gt-i18n";
-import type { MessageResolver } from "../errors/translatable.ts";
+import type { MFunctionType } from "gt-i18n/types";
 
 import {
   createAtomCommandScheduler,
@@ -68,8 +68,8 @@ export function createIssueTrackerEnvironmentAtoms<R, E>(
 // when it matches a known tracker's whole sentence; any other tracker keeps the English one.
 function knownTrackerSentence(
   english: string,
-  candidates: ReadonlyArray<string | string>,
-  resolve: MessageResolver,
+  candidates: ReadonlyArray<string>,
+  resolve: MFunctionType,
 ): string {
   const known = candidates.find((candidate) => mFallback(candidate) === english);
   return known === undefined ? english : resolve(known);
@@ -78,10 +78,7 @@ function knownTrackerSentence(
 const SERVER_TRACKER_DETAILS = [msg("Issues cannot be browsed for this host yet.")];
 
 /** A tracker's `detail` from the issue list, translated when it is a fixed server line. */
-export function issueTrackerDetailText(
-  detail: string,
-  resolve: MessageResolver = mFallback,
-): string {
+export function issueTrackerDetailText(detail: string, resolve: MFunctionType = mFallback): string {
   return knownTrackerSentence(detail, SERVER_TRACKER_DETAILS, resolve);
 }
 
@@ -107,23 +104,14 @@ function issueTrackerBindingIsFor(
 export function issueTrackerSummary(
   tracker: IssueTrackerConnection,
   bindings: IssueTrackerConnectionList["bindings"],
-  resolve: MessageResolver = mFallback,
+  resolve: MFunctionType = mFallback,
 ): string {
-  if (!tracker.connected) {
-    // Mid-sentence case, keeping an acronym: "personal API key", "API token".
-    const credential = tracker.credential.label
-      .split(" ")
-      .map((word) => (word === word.toUpperCase() ? word : word.toLowerCase()))
-      .join(" ");
+  if (!tracker.connected)
     return knownTrackerSentence(
-      `Not connected. Add your ${credential} to list its issues.`,
-      [
-        msg("Not connected. Add your personal API key to list its issues."),
-        msg("Not connected. Add your API token to list its issues."),
-      ],
+      `Not connected. Add a ${tracker.credential.label.toLowerCase()} to list its issues.`,
+      [msg("Not connected. Add a personal api key to list its issues.")],
       resolve,
     );
-  }
   if (tracker.account === null)
     return tracker.detail ?? resolve(msg("The saved credential was rejected."));
   const linked = Object.values(bindings).filter((binding) =>
@@ -131,14 +119,10 @@ export function issueTrackerSummary(
   ).length;
   return linked === 0
     ? knownTrackerSentence(
-        `Connected as ${tracker.account} · no projects linked yet. Link one to a ${tracker.displayName} ${tracker.scopeNoun} to list its issues.`,
+        `Connected as ${tracker.account} · no projects linked yet. Pick a ${tracker.scopeNoun} for a project to list its issues.`,
         [
           msg(
-            "Connected as {account} · no projects linked yet. Link one to a Linear team to list its issues.",
-            { account: tracker.account },
-          ),
-          msg(
-            "Connected as {account} · no projects linked yet. Link one to a Jira project to list its issues.",
+            "Connected as {account} · no projects linked yet. Pick a team for a project to list its issues.",
             { account: tracker.account },
           ),
         ],
@@ -147,7 +131,7 @@ export function issueTrackerSummary(
     : resolve(
         msg(
           "{count, plural, one {Connected as {account} · {count} project linked} other {Connected as {account} · {count} projects linked}}",
-          { count: linked, account: tracker.account },
+          { account: tracker.account, count: linked },
         ),
       );
 }

@@ -1,4 +1,5 @@
 import { mFallback, msg } from "gt-i18n";
+import type { MFunctionType } from "gt-i18n/types";
 import { formatConjunctionList } from "./listFormat.ts";
 import type {
   PullRequestComment,
@@ -6,7 +7,6 @@ import type {
   PullRequestReaction,
   PullRequestReactionContent,
 } from "@drgloo/contracts";
-import type { MessageResolver } from "./errors/translatable.ts";
 
 export function canReactPullRequestComment(
   detail: Pick<PullRequestDetail, "provider" | "capabilities">,
@@ -40,7 +40,7 @@ const REACTION_EMOJI: Record<PullRequestReactionContent, string> = {
   eyes: "👀",
 };
 
-const REACTION_NAME: Record<PullRequestReactionContent, string | string> = {
+const REACTION_NAME: Record<PullRequestReactionContent, string> = {
   "thumbs-up": msg("thumbs up", { $context: "reaction emoji name" }),
   "thumbs-down": msg("thumbs down", { $context: "reaction emoji name" }),
   laugh: msg("laugh", { $context: "reaction emoji name" }),
@@ -57,14 +57,14 @@ export function pullRequestReactionEmoji(content: PullRequestReactionContent): s
 
 export function pullRequestReactionName(
   content: PullRequestReactionContent,
-  resolve: MessageResolver = mFallback,
+  resolve: MFunctionType = mFallback,
 ): string {
   return resolve(REACTION_NAME[content]);
 }
 
 const NAMED_ACTOR_LIMIT = 3;
 
-function countRemainder(count: number, named: boolean, resolve: MessageResolver): string {
+function countRemainder(count: number, named: boolean, resolve: MFunctionType): string {
   return named
     ? resolve(msg("{count, plural, one {{count} other} other {{count} others}}", { count }))
     : resolve(msg("{count, plural, one {{count} person} other {{count} people}}", { count }));
@@ -73,7 +73,7 @@ function countRemainder(count: number, named: boolean, resolve: MessageResolver)
 function reactedWith(
   content: PullRequestReactionContent,
   names: string,
-  resolve: MessageResolver,
+  resolve: MFunctionType,
 ): string {
   switch (content) {
     case "thumbs-up":
@@ -98,7 +98,7 @@ function reactedWith(
 /** Hosts omit the viewer from actors; add You only if count has room, since viewer login is unavailable. */
 export function pullRequestReactionTooltip(
   reaction: PullRequestReaction,
-  resolve: MessageResolver = mFallback,
+  resolve: MFunctionType = mFallback,
   locale = "en",
 ): string {
   const viewerHasRoom = reaction.actors.length < reaction.count;
@@ -130,23 +130,6 @@ export function pullRequestReactionsSignature(
 /** One toggle awaiting the host. Its identity tells it apart from a later toggle of the same reaction. */
 export interface PendingPullRequestReaction {
   readonly reacted: boolean;
-  /** The host saved it, so the next reactions it reports already account for it. */
-  readonly saved?: boolean;
-}
-
-/** The toggles still worth showing once the host reports new reactions. */
-export function retainPendingPullRequestReactions(
-  reactions: ReadonlyArray<PullRequestReaction>,
-  pending: ReadonlyMap<PullRequestReactionContent, PendingPullRequestReaction>,
-): ReadonlyMap<PullRequestReactionContent, PendingPullRequestReaction> {
-  const reacted = new Set(
-    reactions.filter((reaction) => reaction.viewerHasReacted).map((reaction) => reaction.content),
-  );
-  return new Map(
-    [...pending].filter(
-      ([content, entry]) => !entry.saved && reacted.has(content) !== entry.reacted,
-    ),
-  );
 }
 
 export function applyPendingPullRequestReactions(

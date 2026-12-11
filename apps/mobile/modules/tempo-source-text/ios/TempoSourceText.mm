@@ -117,7 +117,7 @@ TempoSourceTextOutsideTapCoordinatorForWindow(UIWindow *window) {
   return coordinator;
 }
 
-@interface TempoSourceText () <RCTTempoSourceTextViewProtocol, UITextViewDelegate,
+@interface TempoSourceText () <RCTT3SourceTextViewProtocol, UITextViewDelegate,
                             TempoSourceTextOutsideTapTarget>
 @end
 

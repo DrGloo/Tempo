@@ -21,22 +21,17 @@ import { resolveMediaSource } from "@drgloo/client-runtime/media-source";
 import { sourceControlClients } from "@drgloo/client-runtime/source-control-clients";
 import { isWorkspaceImagePreviewPath } from "@drgloo/shared/mediaPreview";
 import { formatTokens } from "@drgloo/shared/usageFormat";
-import {
-  classifyToolActivity,
-  collectToolFilePaths,
-  formatSearchToolLabel,
-} from "@drgloo/shared/toolActivity";
+import { classifyToolActivity } from "@drgloo/shared/toolActivity";
 import { toolOutputIndicatesFailure } from "@drgloo/shared/toolOutput";
-import type { MessageResolver } from "../errors/translatable.ts";
 
 import {
   summarizeTempoToolCalls,
-  tempoToolOutcomeLabel,
   tempoToolResultIndicatesFailure,
   type TempoToolSummaryCall,
 } from "@drgloo/client-runtime/tempoToolSummary";
 import { mFallback, msg } from "gt-i18n";
 import { tempoToolSentence } from "./tempoToolSentences.ts";
+import type { MFunctionType } from "gt-i18n/types";
 
 export type WorkLogToolLifecycleStatus = RuntimeItemStatus | "stopped" | "idle";
 
@@ -79,7 +74,7 @@ export function contextCompactionTokenCounts(
 
 export function contextCompactionLabel(
   item: CompactionLabelItem,
-  resolve: MessageResolver = mFallback,
+  resolve: MFunctionType = mFallback,
 ): string {
   if (item.status === "failed") return resolve(msg("Context compaction failed"));
   if (item.status === "cancelled" || item.status === "interrupted")
@@ -87,12 +82,7 @@ export function contextCompactionLabel(
   if (isOrchestrationV2WorkActive(item.status)) return resolve(msg("Compacting context"));
   const tokens = contextCompactionTokenCounts(item);
   return tokens
-    ? resolve(
-        msg("Context compacted {before} → {after} tokens", {
-          before: tokens.before,
-          after: tokens.after,
-        }),
-      )
+    ? resolve(msg("Context compacted {before} → {after} tokens", tokens))
     : resolve(msg("Context compacted"));
 }
 
@@ -130,7 +120,6 @@ export type ToolGroupAction =
   | "thread-create"
   | "browser"
   | "device"
-  | "file-search"
   | "code-search"
   | "search"
   | "other"
@@ -196,7 +185,7 @@ function resolveTempoMcpToolPresentation(
   definition: TempoMcpToolDefinition | null,
   status: string | undefined,
   data: unknown,
-  resolve: MessageResolver,
+  resolve: MFunctionType,
 ) {
   if (!definition) return null;
   const detail = definition.labels[3];
@@ -245,14 +234,12 @@ function resolveTempoMcpToolPresentation(
     sentence === undefined
       ? `${fallbackVerb} ${pullRequestNumber === null ? detail : `${shortLabel} #${pullRequestNumber}`}`
       : pullRequestNumber !== null && sentence.changeRequest !== undefined
-        ? resolve(
-            sentence.changeRequest({
-              status: statusKey,
-              changeRequest: shortLabel,
-              number: String(pullRequestNumber),
-            }),
-          )
-        : resolve(sentence.detail({ status: statusKey }));
+        ? resolve(sentence.changeRequest, {
+            status: statusKey,
+            changeRequest: shortLabel,
+            number: String(pullRequestNumber),
+          })
+        : resolve(sentence.detail, { status: statusKey });
   return {
     displayName,
     icon: definition.icon,
@@ -270,7 +257,7 @@ export function liveActivityToolStatus(status: string | undefined, presentTense:
 
 export function genericCommandStatusLabel(
   status: ReturnType<typeof liveActivityToolStatus>,
-  resolve: MessageResolver = mFallback,
+  resolve: MFunctionType = mFallback,
 ) {
   return resolve(
     status === "inProgress"
@@ -293,7 +280,7 @@ export function commandlessCommandLabel(
     "itemType" | "command" | "toolTitle" | "label" | "structuredPayload"
   >,
   status: ReturnType<typeof liveActivityToolStatus>,
-  resolve: MessageResolver = mFallback,
+  resolve: MFunctionType = mFallback,
 ): string | null {
   if (entry.itemType !== "command_execution" || entry.command?.trim()) return null;
   // The provider's own title, before a client substitutes its translated fallback.
@@ -311,30 +298,19 @@ export function resolveWorkEntryToolPresentation(
     "label" | "toolTitle" | "toolData" | "toolLifecycleStatus" | "structuredPayload"
   >,
   fallbackStatus?: "inProgress" | "completed",
-  resolve: MessageResolver = mFallback,
+  resolve: MFunctionType = mFallback,
 ) {
   const definition = resolveTempoMcpToolDefinition(
     workEntryToolName(entry),
     workEntryToolInput(entry),
   );
-  const output = workEntryToolOutput(entry);
-  const failed = definition !== null && tempoToolResultIndicatesFailure(output);
   const status = entry.toolLifecycleStatus ?? fallbackStatus;
-  const presentation = resolveTempoMcpToolPresentation(
+  return resolveTempoMcpToolPresentation(
     definition,
-    failed ? "failed" : status,
+    definition && tempoToolResultIndicatesFailure(workEntryToolOutput(entry)) ? "failed" : status,
     entry.toolData,
     resolve,
   );
-  if (definition === null || presentation === null || failed || status !== "completed") {
-    return presentation;
-  }
-  const outcomeLabel = tempoToolOutcomeLabel(
-    definition.summaryAction,
-    { input: workEntryToolInput(entry), output, outcome: "completed" },
-    resolve,
-  );
-  return outcomeLabel === undefined ? presentation : { ...presentation, displayName: outcomeLabel };
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -413,6 +389,10 @@ export function workEntryDisplayIndicatesToolFailure(entry: WorkLogPresentationE
   ));
 }
 
+export function workEntryIsFoldableTrailingActivity(entry: WorkLogPresentationEntry): boolean {
+  return entry.toolLifecycleStatus !== "inProgress" && !workEntryDisplayIndicatesToolFailure(entry);
+}
+
 const HIDEABLE_TOOL_CALL_ITEM_TYPES: ReadonlySet<WorkLogPresentationEntry["itemType"]> = new Set([
   "command_execution",
   "file_change",
@@ -452,18 +432,10 @@ function computeToolGroupAction(entry: WorkLogPresentationEntry): ToolGroupActio
   if (entry.itemType === "approval_request" || entry.itemType === "user_input_request") {
     return workLogEntryIsToolLike(entry) ? "other" : "update";
   }
-  const item = entry.structuredPayload;
-  if (item?.type === "file_search" && item.title && item.pattern) {
-    // File globs and content searches historically share the same wire item type.
-    const globLabel = formatSearchToolLabel({ globPattern: item.pattern });
-    if (globLabel && (item.title === globLabel || item.title.startsWith(`${globLabel} in `))) {
-      return "file-search";
-    }
-  }
   const data = asRecord(entry.toolData) ?? {};
   const toolName =
-    item?.type === "dynamic_tool"
-      ? item.toolName
+    entry.structuredPayload?.type === "dynamic_tool"
+      ? entry.structuredPayload.toolName
       : typeof data.toolName === "string"
         ? data.toolName
         : entry.toolTitle;
@@ -499,13 +471,9 @@ function computeToolGroupAction(entry: WorkLogPresentationEntry): ToolGroupActio
 }
 
 export function workEntryViewedImagePath(entry: WorkLogPresentationEntry): string | null {
-  // The file may not exist until the call runs, and an open row never retries a failed asset URL.
-  return entry.toolLifecycleStatus === "failed" || entry.toolLifecycleStatus === "inProgress"
-    ? null
-    : viewedImagePathOf(entry);
-}
-
-function viewedImagePathOf(entry: WorkLogPresentationEntry): string | null {
+  if (entry.toolLifecycleStatus === "failed") {
+    return null;
+  }
   const viewedImagePath = entry.viewedImagePath?.trim();
   if (
     viewedImagePath !== undefined &&
@@ -523,13 +491,6 @@ function viewedImagePathOf(entry: WorkLogPresentationEntry): string | null {
     : null;
 }
 
-/** Distinct images the agent opened across a tool group, in viewing order. */
-export function workEntriesViewedImagePaths(
-  entries: ReadonlyArray<WorkLogPresentationEntry>,
-): string[] {
-  return workEntriesViewedImages(entries).flatMap(({ path, pending }) => (pending ? [] : path));
-}
-
 export interface ViewedImage {
   readonly path: string;
   /** Only running Reads opened it, so its file may not exist yet; show a placeholder, not a request. */
@@ -543,12 +504,19 @@ export function workEntriesViewedImages(
   const pendingByPath = new Map<string, boolean>();
   for (const entry of entries) {
     if (entry.toolLifecycleStatus === "failed") continue;
-    const path = viewedImagePathOf(entry);
+    const path = workEntryViewedImagePath(entry);
     if (path === null) continue;
     const pending = entry.toolLifecycleStatus === "inProgress";
     pendingByPath.set(path, (pendingByPath.get(path) ?? true) && pending);
   }
   return [...pendingByPath].map(([path, pending]) => ({ path, pending }));
+}
+
+/** Distinct images the agent opened across a tool group, in viewing order. */
+export function workEntriesViewedImagePaths(
+  entries: ReadonlyArray<WorkLogPresentationEntry>,
+): string[] {
+  return workEntriesViewedImages(entries).flatMap(({ path, pending }) => (pending ? [] : path));
 }
 
 export interface ViewedImageAsset {
@@ -589,46 +557,36 @@ export function resolveViewedImageAsset(
   return { resource: media.resource, alt: media.name, srcFragment: media.srcFragment };
 }
 
-function toolGroupEntryFiles(
-  action: "edit" | "read",
-  entry: WorkLogPresentationEntry,
-): ReadonlyArray<string> {
-  if (action === "edit") return entry.changedFiles ?? [];
-  const item = entry.structuredPayload;
-  return collectToolFilePaths(
-    item?.type === "dynamic_tool" ? { input: item.input } : entry.toolData,
-  );
-}
-
 function toolGroupActionCount(
   action: ToolGroupAction,
   entries: ReadonlyArray<WorkLogPresentationEntry>,
 ): number {
-  if (action !== "edit" && action !== "read") return entries.length;
-  const files = new Set<string>();
-  let entriesWithoutFiles = 0;
+  if (action !== "edit") return entries.length;
+  const changedFiles = new Set<string>();
+  let editsWithoutFileDetails = 0;
   for (const entry of entries) {
-    const entryFiles = toolGroupEntryFiles(action, entry);
-    if (entryFiles.length === 0) {
-      entriesWithoutFiles += 1;
+    if (!entry.changedFiles || entry.changedFiles.length === 0) {
+      editsWithoutFileDetails += 1;
     } else {
-      for (const file of entryFiles) files.add(file);
+      for (const file of entry.changedFiles) changedFiles.add(file);
     }
   }
-  return files.size + entriesWithoutFiles;
+  return changedFiles.size + editsWithoutFileDetails;
 }
 
 function toolGroupActionLabel(
   action: ToolGroupAction,
   count: number,
-  resolve: MessageResolver,
+  resolve: MFunctionType,
 ): string {
   switch (action) {
     case "link-pr":
       return resolve(
         msg(
           "{count, plural, one {Linked {count} pull request} other {Linked {count} pull requests}}",
-          { count },
+          {
+            count,
+          },
         ),
       );
     case "unlink-pr":
@@ -697,8 +655,6 @@ function toolGroupActionLabel(
           { count },
         ),
       );
-    case "file-search":
-      return resolve(msg("Searched files"));
     case "code-search":
       return resolve(
         msg(
@@ -719,7 +675,7 @@ function toolGroupActionLabel(
   }
 }
 
-function joinClauses(items: ReadonlyArray<string>, resolve: MessageResolver): string {
+function joinClauses(items: ReadonlyArray<string>, resolve: MFunctionType): string {
   if (items.length < 2) return items[0] ?? "";
   if (items.length === 2) {
     return resolve(msg("{first} and {second}", { first: items[0]!, second: items[1]! }));
@@ -766,7 +722,6 @@ function summaryActionPriority(action: ToolGroupAction | TempoMcpToolSummaryActi
     case "thread-update":
     case "queue-edit":
     case "queue-cancel":
-    case "queue-resume":
     case "queue-reorder":
     case "queue-steer":
     case "question-respond":
@@ -789,17 +744,10 @@ function summaryActionPriority(action: ToolGroupAction | TempoMcpToolSummaryActi
   }
 }
 
-// An approval answers another step in the group; counting it would add a phantom "used 1 tool".
-function summarizedSteps(
-  entries: ReadonlyArray<WorkLogPresentationEntry>,
-): ReadonlyArray<WorkLogPresentationEntry> {
-  const steps = entries.filter((entry) => entry.itemType !== "approval_request");
-  return steps.length > 0 ? steps : entries;
-}
-
 export function summarizeToolGroup(
   entries: ReadonlyArray<WorkLogPresentationEntry>,
-  resolve: MessageResolver = mFallback,
+  resolve: MFunctionType = mFallback,
+  locale?: string,
 ): {
   summary: string;
   hasFailure: boolean;
@@ -814,7 +762,7 @@ export function summarizeToolGroup(
       hasFailure: false,
     };
   }
-  entries = summarizedSteps(toolEntries);
+  entries = toolEntries;
   const groups = new Map<
     ToolGroupAction | TempoMcpToolSummaryAction,
     {
@@ -892,8 +840,15 @@ export function summarizeToolGroup(
       ),
     );
   }
+  // German capitalizes nouns mid-sentence, so only the non-noun starts in the German
+  // catalog's summary labels are lowercased; keep this list in step with that catalog.
+  const isGerman = /^de(?:-|$)/i.test(locale ?? "");
+  const lowercaseGermanLead =
+    /^(?:An|Auf|Nach|Beobachtet|Eingereihte|Geplante|Offene|Verknüpft(?:e)?|Versucht|Set up)\b/u;
   const sentenceLabels = labels.map((label, index) =>
-    index === 0 ? label : label.charAt(0).toLowerCase() + label.slice(1),
+    index === 0 || (isGerman && !lowercaseGermanLead.test(label))
+      ? label
+      : label.charAt(0).toLowerCase() + label.slice(1),
   );
   const summary = joinClauses(sentenceLabels, resolve);
   return { summary, hasFailure: summaries.some((group) => group.failedCount > 0) };
@@ -904,7 +859,7 @@ export function toolGroupSummaryKind(
 ): ToolGroupSummaryKind {
   const toolEntries = entries.filter((entry) => entry.itemType !== "reasoning");
   if (entries.length > 0 && toolEntries.length === 0) return "reasoning";
-  entries = summarizedSteps(toolEntries);
+  entries = toolEntries;
   if (
     entries.length > 0 &&
     entries.every((entry) => resolveWorkEntryToolPresentation(entry)?.icon === "pull-request")
@@ -926,13 +881,97 @@ export function toolGroupSummaryKind(
   return fallbackKinds.size === 1 ? fallbackKinds.values().next().value! : "mixed";
 }
 
+const isBlank = (char: string) => char === "" || /\s/.test(char);
+const isPunctuation = (char: string) => /[\p{P}\p{S}]/u.test(char);
+const isPathSeparator = (char: string) => char === "/" || char === "\\";
+
+// Removes the `**` pairs Markdown reads as bold and keeps code spans, exponents (`2**3`) and
+// globstars (`src/**`). A pair whose ends could both be literal is bold around one word, or around
+// a path with no other asterisk in it (`**/my dir/**`), unless its paragraph has another globstar:
+// `**/*.ts, **/foo/** and dist/**` is three globs.
+function stripBoldMarkers(text: string): string {
+  if (!text.includes("**")) return text;
+  const codeSpans = [...text.matchAll(/(?<!`)(`+)(?!`)[^]*?(?<!`)\1(?!`)/g)].map(
+    (match) => [match.index, match.index + match[0].length] as const,
+  );
+  const removed = new Set<number>();
+  let pathPairs: number[] = [];
+  let pathRuns: number[] = [];
+  let openers: Array<{
+    index: number;
+    end: number;
+    certain: boolean;
+    path: boolean;
+    unclosed: boolean;
+  }> = [];
+  let scanned = 0;
+  // A thought is read while it streams, so bold that has not closed yet is still bold.
+  const endParagraph = () => {
+    for (const opener of openers) if (opener.unclosed) removed.add(opener.index);
+    if (pathRuns.every((index) => removed.has(index) || pathPairs.includes(index))) {
+      for (const index of pathPairs) removed.add(index);
+    }
+    openers = [];
+    pathPairs = [];
+    pathRuns = [];
+  };
+  for (const match of text.matchAll(/(?<!\*)\*{2,3}(?!\*)/g)) {
+    const index = match.index;
+    const end = index + match[0].length;
+    if (codeSpans.some(([start, stop]) => index > start && index < stop)) continue;
+    if (/\n[ \t]*\n/.test(text.slice(scanned, index))) endParagraph();
+    scanned = end;
+    const prev = text[index - 1] ?? "";
+    const next = text[end] ?? "";
+    if (isPathSeparator(prev) || isPathSeparator(next)) pathRuns.push(index);
+    // A backslash escapes the asterisk after it.
+    if (prev === "\\" || (prev === "/" && isPathSeparator(next))) continue;
+    const leftFlanking =
+      !isBlank(next) && (!isPunctuation(next) || isBlank(prev) || isPunctuation(prev));
+    const rightFlanking =
+      !isBlank(prev) && (!isPunctuation(prev) || isBlank(next) || isPunctuation(next));
+    const opener = openers.at(-1);
+    if (opener && rightFlanking) {
+      const inner = text.slice(opener.end, index);
+      const certain = opener.certain || (!leftFlanking && prev !== "/");
+      const aroundPath = opener.path && prev === "/" && !inner.includes("*");
+      if (certain || !/\s/.test(inner) || aroundPath) {
+        if (!certain && aroundPath) pathPairs.push(opener.index, index);
+        else removed.add(opener.index).add(index);
+        openers.pop();
+        continue;
+      }
+    }
+    if (!leftFlanking) continue;
+    openers.push({
+      index,
+      end,
+      // After a closing bracket it is an exponent: `(a+b)**2`.
+      certain: !rightFlanking && !isPathSeparator(next) && !/[)\]}]/.test(prev),
+      path: !rightFlanking && isPathSeparator(next),
+      unclosed: isBlank(prev) && /[\p{L}\p{N}`]/u.test(next),
+    });
+  }
+  endParagraph();
+  let stripped = "";
+  let from = 0;
+  for (const index of [...removed].sort((a, b) => a - b)) {
+    stripped += text.slice(from, index);
+    from = index + 2;
+  }
+  return stripped + text.slice(from);
+}
+
 export function liveThoughtLine(markdown: string): string {
   const heading = /^\s*\*\*([^*\r\n]+)\*\*[ \t]*\r?(?:\n|$)/.exec(markdown)?.[1];
-  const text = (heading ?? markdown)
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/^[ \t]*(?:#{1,6}|[-*+]|\d+\.)[ \t]+/gm, "")
-    .replace(/`+|\*\*|~~/g, "")
-    .replace(/(^|[^\w*])[*_]([^*_\n]+)[*_](?![\w*])/g, "$1$2")
+  const text = stripBoldMarkers(
+    (heading ?? markdown)
+      .replace(/!?\[([^\]]*)\]\((?:\\.|[^\\()]|\((?:\\.|[^\\()])*\))*\)/g, "$1")
+      .replace(/^[ \t]*(?:#{1,6}|[-*+]|\d+\.)[ \t]+/gm, ""),
+  )
+    .replace(/`+|~~/g, "")
+    .replace(/(^|[^\w*])\*(?!\s)([^*\n]+)(?<!\s)\*(?![\w*])/g, "$1$2")
+    .replace(/(^|\W)_(?![\s_])((?:[^_\n]|(?<=\w)_(?=\w))+)(?<![\s_])_(?!\w)/g, "$1$2")
     .replace(/\s+/g, " ")
     .trim();
   if (heading !== undefined) return text;

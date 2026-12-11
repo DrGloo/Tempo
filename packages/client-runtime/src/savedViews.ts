@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema";
 import { mFallback, msg } from "gt-i18n";
-import type { MessageResolver } from "./errors/translatable.ts";
+import type { MFunctionType } from "gt-i18n/types";
 
 export const SAVED_VIEW_NAME_MAX_LENGTH = 80;
 
@@ -13,7 +13,7 @@ export function savedViewNameError(
   name: string,
   views: ReadonlyArray<typeof SavedViewIdentity.Type>,
   editingId?: string,
-  resolve: MessageResolver = mFallback,
+  resolve: MFunctionType = mFallback,
 ): string | null {
   const trimmed = name.trim();
   if (!trimmed) return resolve(msg("Enter a name for this view."));

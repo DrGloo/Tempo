@@ -155,3 +155,8 @@ export const reconcileMobilePreferencesFallback = () =>
   Effect.runPromise(
     mobilePreferencesState.reconcileFallback.run(appAtomRegistry, undefined).pipe(Effect.ignore),
   );
+export const usageLimitsShowUsedAtom = Atom.make((get): boolean | null => {
+  const preferences = get(mobilePreferencesAtom);
+  if (!AsyncResult.isSuccess(preferences) || preferences.waiting) return null;
+  return preferences.value.usageLimitsShowUsed === true;
+});

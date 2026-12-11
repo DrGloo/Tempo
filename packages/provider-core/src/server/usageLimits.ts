@@ -137,6 +137,7 @@ export function resolveUsageLimitsAfterProbe(input: {
     published &&
     probed &&
     !probed.unavailable &&
+    !probed.needsUsageAccess &&
     Date.parse(published.checkedAt) > Date.parse(probed.checkedAt)
   ) {
     // A block reported after this probe read the account outranks the probe's grant.

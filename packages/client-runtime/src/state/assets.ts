@@ -2,7 +2,7 @@ import {
   type AssetCreateUrlInput,
   type AssetCreateUrlResult,
   type AssetImageDimensions,
-  AssetResource,
+  type AssetResource,
   EnvironmentId,
   type ProjectCloneSnapshot,
   WS_METHODS,
@@ -31,30 +31,10 @@ const ASSET_URL_REFRESH_INTERVAL_MS = 30 * 60_000;
 const ASSET_URL_IDLE_TTL_MS = 60 * 60_000;
 export const ASSET_URL_MAX_IN_FLIGHT = 6;
 
-export class InvalidAssetCollectionKeyError extends Schema.TaggedError<InvalidAssetCollectionKeyError>()(
-  "InvalidAssetCollectionKeyError",
-  {
-    key: Schema.String,
-    cause: Schema.Defect(),
-  },
-) {
-  override get message(): string {
-    return `Invalid asset collection atom key: ${JSON.stringify(this.key)}.`;
-  }
-}
-
-const decodeAssetCollectionKey = Schema.decodeUnknownSync(
-  Schema.Tuple([EnvironmentId, Schema.Array(AssetResource)]),
-);
-
-function parseAssetCollectionKey(
-  key: string,
-): readonly [EnvironmentId, ReadonlyArray<AssetResource>] {
-  try {
-    return decodeAssetCollectionKey(JSON.parse(key));
-  } catch (cause) {
-    throw new InvalidAssetCollectionKeyError({ key, cause });
-  }
+// Family keys are built here from typed values. Re-decoding them against the wire schema would
+// throw in render on a resource the server is the one to reject, such as an over-long path.
+function parseAssetCollectionKey(key: string) {
+  return JSON.parse(key) as readonly [EnvironmentId, ReadonlyArray<AssetResource>];
 }
 
 export function resolveAssetUrl(httpBaseUrl: string, relativeUrl: string): string | null {
@@ -84,7 +64,7 @@ export type AssetUrlState =
       readonly fileRevision?: string;
     };
 
-export const MISSING_FILE_ACCESS_MESSAGE =
+const _MISSING_FILE_ACCESS_MESSAGE =
   "This connection cannot read host files. Pair again with a new link to view it.";
 
 export function blockedAssetUrlState(
@@ -136,9 +116,8 @@ type AssetUrlTarget = {
   readonly input: { readonly resource: AssetResource };
 };
 
-const decodeRevisionedAssetUrlKey = Schema.decodeUnknownSync(
-  Schema.Tuple([EnvironmentId, AssetResource, Schema.NullOr(Schema.String)]),
-);
+const parseRevisionedAssetUrlKey = (key: string) =>
+  JSON.parse(key) as readonly [EnvironmentId, AssetResource, string | null];
 
 const isSettled = (result: AsyncResult.AsyncResult<unknown, unknown>) =>
   !AsyncResult.isInitial(result) && !result.waiting;
@@ -190,7 +169,7 @@ export function makeRevisionedAssetUrlFamily(
     Map<string, AsyncResult.AsyncResult<AssetCreateUrlResult, unknown>>
   >();
   const family = Atom.family((key: string) => {
-    const [environmentId, resource, revision] = decodeRevisionedAssetUrlKey(JSON.parse(key));
+    const [environmentId, resource, revision] = parseRevisionedAssetUrlKey(key);
     const resourceKey = JSON.stringify([environmentId, resource]);
     const query = createUrl({ environmentId, input: { resource } });
     return Atom.transform(
@@ -238,20 +217,6 @@ export function makeRevisionedAssetUrlFamily(
     family(JSON.stringify([target.environmentId, target.input.resource, target.revision]));
 }
 
-/**
- * A host file URL serves that one file, so a page opened through it loads none of the files
- * next to it. Clients compare paths as written and take a page for a host file when its
- * project is registered through a symlink; only the server can tell, so it is asked first.
- */
-function workspacePageResource(resource: AssetResource): AssetResource | null {
-  return resource._tag === "media-file" &&
-    resource.disposition === undefined &&
-    (resource.path.startsWith("/") || isWindowsAbsolutePath(resource.path)) &&
-    /\.html?$/i.test(resource.path)
-    ? { _tag: "workspace-file", threadId: resource.threadId, path: resource.path }
-    : null;
-}
-
 export function createAssetEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, E>,
   localMediaEnvironment?: Atom.Atom<{
@@ -273,13 +238,6 @@ export function createAssetEnvironmentAtoms<R, E>(
   };
   const execute = Effect.fn("assets.createUrl")(function* (input: AssetCreateUrlInput) {
     const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
-    const workspacePage = workspacePageResource(input.resource);
-    if (workspacePage !== null) {
-      const page = yield* mint(supervisor.target.environmentId, { resource: workspacePage }).pipe(
-        Effect.result,
-      );
-      if (Result.isSuccess(page)) return page.success;
-    }
     const result = yield* mint(supervisor.target.environmentId, input).pipe(Effect.result);
     if (Result.isSuccess(result)) return result.success;
     const error = result.failure;

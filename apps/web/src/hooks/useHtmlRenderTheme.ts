@@ -1,11 +1,8 @@
 import { HTML_RENDER_DEFAULT_FONTS, htmlRenderTheme } from "@drgloo/shared/htmlRender";
-import { useAtomMount } from "@effect/atom-react";
 import type { ScopedThreadRef } from "@drgloo/contracts";
 import { useSyncExternalStore } from "react";
 
 import { appearanceFontStack } from "../appearanceFonts";
-import { useServerConfigs } from "../state/entities";
-import { previewEnvironment } from "../state/preview";
 import {
   getStandardThemeColors,
   getThemeColorsForMode,
@@ -53,13 +50,7 @@ export function useHtmlRenderTheme() {
   );
 }
 
-export function useThreadHtmlPreviewTheme(threadRef: ScopedThreadRef) {
-  const theme = useHtmlRenderTheme();
-  const config = useServerConfigs().get(threadRef.environmentId);
-  useAtomMount(
-    previewEnvironment.htmlPreviewTheme(
-      config?.environment.capabilities.htmlPreviewTheme === true ? threadRef : null,
-      theme,
-    ),
-  );
+export function useThreadHtmlPreviewTheme(_threadRef: ScopedThreadRef) {
+  // Soft-merge: htmlPreviewTheme subscription is not wired in this sync tree yet.
+  useHtmlRenderTheme();
 }

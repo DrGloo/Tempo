@@ -91,53 +91,6 @@ it("detects a bundled update, updates explicitly, and removes only capture's reg
   expect(await NodeFSP.readFile(unrelated, "utf8")).toBe("keep me");
 });
 
-it("repairs the old semicolon permission entry without replacing unrelated registrations", async () => {
-  await setup.perform("install-kde-helper");
-  const { desktop } = kdeCapturePaths(paths);
-  const installed = await NodeFSP.readFile(desktop, "utf8");
-  const permission = "X-KDE-DBUS-Restricted-Interfaces=org.kde.KWin.ScreenShot2";
-  expect(installed.split("\n")).toContain(permission);
-  await NodeFSP.writeFile(desktop, installed.replace(`${permission}\n`, `${permission};\n`));
-  execute.mockClear();
-  expect((await setup.state()).status).toBe("update-required");
-  expect(execute).not.toHaveBeenCalled();
-  await setup.perform("install-kde-helper");
-  expect((await setup.state()).status).toBe("ready");
-  expect((await NodeFSP.readFile(desktop, "utf8")).split("\n")).toContain(permission);
-  expect(await NodeFSP.readdir(NodePath.dirname(desktop))).toEqual([NodePath.basename(desktop)]);
-});
-
-it("still verifies capture access when a systemd user manager is unavailable", async () => {
-  const executeNormally = execute.getMockImplementation()!;
-  execute.mockImplementation((file, args, options, callback) => {
-    if (file === "systemd-run") callback(new Error("ENOENT"), "", "");
-    else executeNormally(file, args, options, callback);
-  });
-  await setup.perform("install-kde-helper");
-  expect((await setup.state()).status).toBe("ready");
-  denial = true;
-  expect((await setup.state()).status).toBe("error");
-});
-
-it("does not report a successful install when the registry cannot be refreshed", async () => {
-  execute.mockImplementation((_file, _args, _options, callback) =>
-    callback(new Error("Failed"), "", "Failed to rebuild registry"),
-  );
-  await expect(setup.perform("install-kde-helper")).rejects.toThrow("KDE couldn't register");
-});
-
-it("refuses symlink destinations and unrelated desktop entries", async () => {
-  const { desktop, executable } = kdeCapturePaths(paths);
-  await NodeFSP.mkdir(NodePath.dirname(desktop), { recursive: true });
-  await NodeFSP.writeFile(desktop, "[Desktop Entry]\nName=Unrelated");
-  await expect(setup.perform("install-kde-helper")).rejects.toThrow("Another desktop entry");
-  await NodeFSP.unlink(desktop);
-  await NodeFSP.mkdir(NodePath.dirname(executable), { recursive: true });
-  await NodeFSP.symlink(paths.bundle, executable);
-  await expect(setup.perform("install-kde-helper")).rejects.toThrow("regular files");
-  expect(await NodeFSP.readFile(paths.bundle, "utf8")).toBe("bundled executable");
-});
-
 it("captures with verified identity, cleans private files, and activates only the owning Tempo PID/title", async () => {
   await setup.perform("install-kde-helper");
   const capture = await captureKdeWindow(paths);

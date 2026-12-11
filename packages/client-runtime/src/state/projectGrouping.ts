@@ -7,11 +7,14 @@ import {
   type SidebarProjectGroupingMode,
 } from "@drgloo/contracts";
 import type { ClientSettings } from "@drgloo/contracts/settings";
-import type { MessageResolver } from "../errors/translatable.ts";
 
 import type { EnvironmentProject } from "./models.ts";
-import { normalizeProjectPathForComparison, preferredPathSeparator } from "./projects.ts";
+import { normalizeProjectPathForComparison } from "./projects.ts";
 import { mFallback, msg } from "gt-i18n";
+import type { MFunctionType } from "gt-i18n/types";
+
+/** The English title the server gives a new scratch project; shown translated. */
+export const SCRATCH_PROJECT_TITLE = "No project";
 
 const SCRATCH_PROJECT_SCOPE_KEY = "\0no-project";
 
@@ -61,17 +64,13 @@ function deriveRepositoryRelativeProjectPath(
     return "";
   }
 
-  const separator = preferredPathSeparator(normalizedRootPath);
-  // A volume root such as `/` or `d:\` already ends with its separator.
-  const rootPrefix = normalizedRootPath.endsWith(separator)
-    ? normalizedRootPath
-    : `${normalizedRootPath}${separator}`;
+  const separator = normalizedRootPath.includes("\\") ? "\\" : "/";
+  const rootPrefix = `${normalizedRootPath}${separator}`;
   if (!normalizedProjectPath.startsWith(rootPrefix)) {
     return null;
   }
 
-  const relativePath = normalizedProjectPath.slice(rootPrefix.length);
-  return separator === "\\" ? relativePath.replaceAll("\\", "/") : relativePath;
+  return normalizedProjectPath.slice(rootPrefix.length).replaceAll("\\", "/");
 }
 
 /** The project's workspace root is its repository's git top-level, not a sub-folder. */
@@ -88,10 +87,6 @@ export function selectGroupDefaultProject<
   return projects.find(isRepositoryRootProject) ?? projects[0];
 }
 
-/**
- * The members a group's icon falls back to, in order, when its representative has no icon.
- * A repository root often has none while a project nested in it does.
- */
 export function groupIconFallbacks<
   TProject extends Pick<EnvironmentProject, "environmentId" | "id">,
 >(members: ReadonlyArray<TProject>, representative: Pick<TProject, "environmentId" | "id">) {
@@ -99,6 +94,14 @@ export function groupIconFallbacks<
     (member) =>
       member.environmentId !== representative.environmentId || member.id !== representative.id,
   );
+}
+
+export function resolveProjectDisplayTitle(
+  project: EnvironmentProject,
+  _projects: ReadonlyArray<EnvironmentProject>,
+  _settings: ProjectGroupingSettings,
+): string {
+  return project.title;
 }
 
 export function derivePhysicalProjectKeyFromPath(environmentId: string, cwd: string): string {
@@ -252,23 +255,9 @@ export function deriveProjectGroupLabel(input: {
   readonly groupKey: string;
   readonly representative: Pick<EnvironmentProject, "title" | "repositoryIdentity">;
   readonly members: ReadonlyArray<
-    Pick<EnvironmentProject, "title" | "hasCustomTitle" | "repositoryIdentity" | "workspaceRoot">
+    Pick<EnvironmentProject, "title" | "hasCustomTitle" | "repositoryIdentity">
   >;
 }): string {
-  // A rename reaches only the checkouts that exist at that moment; one added later, on any
-  // environment, still has its folder title. A renamed subfolder doesn't name the repository.
-  const isSubfolderOfRepositoryGroup = (member: (typeof input.members)[number]) =>
-    member.repositoryIdentity != null &&
-    input.groupKey === repositoryGroupingKeyOf(member.repositoryIdentity) &&
-    Boolean(deriveRepositoryRelativeProjectPath(member));
-  const renamedTitles = uniqueNonEmptyValues(
-    input.members
-      .filter((member) => member.hasCustomTitle === true && !isSubfolderOfRepositoryGroup(member))
-      .map((member) => member.title),
-  );
-  if (renamedTitles.length === 1) {
-    return renamedTitles[0]!;
-  }
   const sharedTitles = uniqueNonEmptyValues(input.members.map((member) => member.title));
   const sharedDisplayNames = uniqueNonEmptyValues(
     input.members.map((member) =>
@@ -386,7 +375,7 @@ export function buildProjectGroups<TProject extends EnvironmentProject>(
     readonly preferredEnvironmentId?: EnvironmentId | null;
     readonly groupScratchProjects?: boolean;
   },
-  resolve: MessageResolver = mFallback,
+  resolve: MFunctionType = mFallback,
 ): ReadonlyArray<ProjectGroup<TProject>> {
   const projectsByPhysicalKey = new Map<string, TProject[]>();
   for (const project of input.projects) {
@@ -453,7 +442,10 @@ export function buildProjectGroups<TProject extends EnvironmentProject>(
     return {
       key,
       label:
-        input.groupScratchProjects && representative.isScratch
+        representative.isScratch &&
+        (input.groupScratchProjects ||
+          representative.hasCustomTitle !== true ||
+          representative.title === SCRATCH_PROJECT_TITLE)
           ? resolve(msg("No project"))
           : members.length > 1
             ? deriveProjectGroupLabel({

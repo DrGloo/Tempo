@@ -10,7 +10,7 @@ import * as ConnectionResolver from "./resolver.ts";
 import * as ConnectionDriver from "./driver.ts";
 import * as EnvironmentRegistry from "./registry.ts";
 import * as ConnectionOnboarding from "./onboarding.ts";
-import { connectionRoutes, hasRelayRoute, isRelayLearnedRoute } from "./routes.ts";
+import { connectionRoutes, hasRelayRoute } from "./routes.ts";
 import * as PlatformConnectionSource from "../platform/source.ts";
 import * as RelayEnvironmentDiscovery from "../relay/discovery.ts";
 import * as RemoteEnvironmentAuthorization from "../authorization/service.ts";
@@ -39,15 +39,17 @@ export const watchDiscoveredCompatibility = Effect.fn("connection.watchDiscovere
             const descriptor = status?.descriptor;
             if (status === null || descriptor === undefined) continue;
             const environmentId = entry.environment.environmentId;
-            // A route learned through Tempo Connect is another address for the relay host.
-            // An independently saved route can reach a different server with the same
-            // environment id, such as a preview app that shares the home directory.
+            // Discovery describes the server behind the relay route. A direct
+            // connection (the desktop's own server, a saved URL, SSH) can reach
+            // a different server with the same environment id, such as a
+            // preview app that shares the home directory.
             const saved = registered.get(environmentId);
-            if (saved === undefined || !hasRelayRoute(saved)) continue;
-            const independentRoutes = connectionRoutes(saved).filter(
-              (route) => !isRelayLearnedRoute(route),
-            );
-            if (independentRoutes.length !== 1) continue;
+            if (
+              saved === undefined ||
+              connectionRoutes(saved).length !== 1 ||
+              !hasRelayRoute(saved)
+            )
+              continue;
             const previous = seenChecks.get(environmentId);
             const fresh =
               previous?.checkedAt !== status.checkedAt ||
@@ -69,31 +71,11 @@ export const watchDiscoveredCompatibility = Effect.fn("connection.watchDiscovere
   },
 );
 
-export type ConnectionLayerOptions = RpcSession.RpcSessionOptions &
-  RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorizationOptions & {
-    readonly routeOrder?: ConnectionDriver.RouteOrder;
-    /** Whether the platform WebSocket supports sending custom upgrade headers (e.g. mobile). */
-    readonly upgradeHeaders?: boolean;
-  };
-
-export function layerWithOptions(options: ConnectionLayerOptions) {
-  const upgradeHeadersLayer =
-    options.upgradeHeaders === undefined
-      ? Layer.empty
-      : Layer.succeed(RpcSession.WebSocketUpgradeHeaders, options.upgradeHeaders);
+export function layerWithOptions(options: RpcSession.RpcSessionOptions) {
   const layerDriver = ConnectionDriver.layer.pipe(
-    Layer.provide(
-      Layer.mergeAll(
-        ConnectionResolver.layer,
-        RpcSession.layer(options),
-        Layer.succeed(ConnectionDriver.ConnectionRouteOrder, options.routeOrder ?? "responsive"),
-        upgradeHeadersLayer,
-      ),
-    ),
+    Layer.provide(Layer.mergeAll(ConnectionResolver.layer, RpcSession.layer(options))),
   );
-  const layerRegistry = EnvironmentRegistry.layer.pipe(
-    Layer.provide(Layer.mergeAll(layerDriver, upgradeHeadersLayer)),
-  );
+  const layerRegistry = EnvironmentRegistry.layer.pipe(Layer.provide(layerDriver));
   const layerOnboarding = ConnectionOnboarding.layer.pipe(Layer.provide(layerRegistry));
   const layerConnectionServices = Layer.mergeAll(
     layerRegistry,
@@ -113,13 +95,9 @@ export function layerWithOptions(options: ConnectionLayerOptions) {
       );
     }).pipe(Effect.withSpan("clientRuntime.connection.application.start")),
   );
-  const authLayer = RemoteEnvironmentAuthorization.layerWithOptions(
-    options.directWebSocketHeaders === true ? { directWebSocketHeaders: true } : {},
-  );
-  const providedAuthLayer = authLayer.pipe(Layer.provide(upgradeHeadersLayer));
   return layerConnectionStartup.pipe(
     Layer.provideMerge(layerConnectionServices),
-    Layer.provideMerge(providedAuthLayer),
+    Layer.provideMerge(RemoteEnvironmentAuthorization.layer),
   );
 }
 

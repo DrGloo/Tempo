@@ -62,7 +62,7 @@ export const SORT_OPTIONS = [
   { value: "smallest", label: msg("Smallest shown"), Icon: Minimize2Icon },
 ] as const satisfies ReadonlyArray<PullRequestFilterOption<PullRequestListSort>>;
 
-/** Static option tables hold `msg()` labels; components resolve them with `useMessages()`. */
+/** Static option tables hold `msg(" labels; components resolve them with ")useMessages()`. */
 export function resolveFilterOptions<Option extends { readonly label: string }>(
   options: ReadonlyArray<Option>,
   resolve: MessageResolver,

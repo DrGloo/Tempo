@@ -1,4 +1,5 @@
 import { mFallback, msg } from "gt-i18n";
+import type { MFunctionType } from "gt-i18n/types";
 import {
   repositoryRewindCheckpoint,
   TASK_FOLDER_DEFAULT_REPOSITORIES_MAX,
@@ -15,8 +16,7 @@ import type {
   VcsStatusResult,
   WorkspaceFolder,
 } from "@drgloo/contracts";
-import { fileBasename, isAbsolutePath } from "@drgloo/shared/path";
-import type { MessageResolver } from "../errors/translatable.ts";
+import { isAbsolutePath } from "@drgloo/shared/path";
 
 type ChangedFiles = OrchestrationV2Checkpoint["files"];
 
@@ -122,10 +122,9 @@ export function rewindFileRestore(input: {
 }
 
 function pathSegments(path: string): { root: string; segments: string[] } | undefined {
-  // A backslash is a separator on Windows but an ordinary filename character on POSIX.
-  if (path.startsWith("/")) return { root: "/", segments: path.split("/").filter(Boolean) };
-  const segments = path.replaceAll("\\", "/").split("/").filter(Boolean);
-  if (path.startsWith("\\")) return { root: "\\", segments };
+  const normalized = path.replaceAll("\\", "/");
+  const segments = normalized.split("/").filter((segment) => segment.length > 0);
+  if (normalized.startsWith("/")) return { root: "/", segments };
   const drive = segments[0];
   if (drive === undefined || !/^[a-zA-Z]:$/.test(drive)) return undefined;
   return { root: drive.toLowerCase(), segments: segments.slice(1) };
@@ -152,13 +151,9 @@ function relativeFolderPath(from: string, to: string): string | undefined {
   );
 }
 
-/** Whether a `/`-separated path from `folder` stays inside it; `folder` decides POSIX or Windows. */
-export function isRelativePathInsideFolder(relativePath: string, folder?: string): boolean {
-  return (
-    relativePath !== ".." &&
-    !relativePath.startsWith("../") &&
-    !(folder?.startsWith("/") ? relativePath.startsWith("/") : isAbsolutePath(relativePath))
-  );
+/** Whether a `/`-separated path from a folder stays inside that folder. */
+export function isRelativePathInsideFolder(relativePath: string): boolean {
+  return relativePath !== ".." && !relativePath.startsWith("../") && !isAbsolutePath(relativePath);
 }
 
 function repositoryScope(
@@ -170,7 +165,7 @@ function repositoryScope(
     threadCwd === undefined ? undefined : relativeFolderPath(threadCwd, scope.cwd);
   return {
     scopeId: scope.id,
-    name: scope.label ?? fileBasename(scope.cwd),
+    name: scope.label ?? scope.cwd.replaceAll("\\", "/").split("/").findLast(Boolean) ?? scope.cwd,
     repositoryPath,
     cwd: scope.cwd,
     ...(relativePath === undefined ? {} : { relativePath }),
@@ -512,7 +507,7 @@ function taskFolderSections(
     const relative = relativeFolderPath(taskFolder.root, scope.cwd);
     return byPath.has(scope.repositoryPath) ||
       relative === undefined ||
-      !isRelativePathInsideFolder(relative, taskFolder.root)
+      !isRelativePathInsideFolder(relative)
       ? []
       : [
           {
@@ -632,16 +627,13 @@ export interface WorktreeRepositoryChoice {
   readonly relativePath?: string;
 }
 
-/**
- * A project's tracked Git folders, in the project's order. One with no commit yet has nothing to
- * check out, and the server leaves it out of a new worktree.
- */
+/** A project's tracked Git folders, in the project's order. */
 export function worktreeRepositoryChoices(input: {
-  readonly folders: ReadonlyArray<Pick<WorkspaceFolder, "path" | "name" | "state" | "hasCommits">>;
+  readonly folders: ReadonlyArray<Pick<WorkspaceFolder, "path" | "name" | "state">>;
   readonly projectRoot: string;
 }): ReadonlyArray<WorktreeRepositoryChoice> {
   return input.folders.flatMap((folder) => {
-    if (folder.state !== "git" || folder.hasCommits === false) return [];
+    if (folder.state !== "git") return [];
     const relativePath = relativeFolderPath(input.projectRoot, folder.path);
     return [
       {
@@ -649,7 +641,7 @@ export function worktreeRepositoryChoices(input: {
         name: folder.name,
         ...(relativePath === undefined ||
         relativePath === "" ||
-        !isRelativePathInsideFolder(relativePath, input.projectRoot)
+        !isRelativePathInsideFolder(relativePath)
           ? {}
           : { relativePath }),
       },
@@ -682,7 +674,7 @@ export function resolveWorktreeRepositorySelection(
     readonly choices: ReadonlyArray<WorktreeRepositoryChoice> | null;
     readonly chosen: ReadonlyArray<string> | undefined;
   },
-  resolve: MessageResolver = mFallback,
+  resolve: MFunctionType = mFallback,
 ): WorktreeRepositorySelection {
   const { choices, chosen } = input;
   if (choices === null) {
@@ -739,7 +731,7 @@ export function repositorySectionSummary(
   return {
     branch: status.refName,
     isRepository: status.isRepo,
-    changedFiles: status.workingTree.fileCount ?? status.workingTree.files.length,
+    changedFiles: status.workingTree.files.length,
     insertions: status.workingTree.insertions,
     deletions: status.workingTree.deletions,
     pullRequest: status.pr,

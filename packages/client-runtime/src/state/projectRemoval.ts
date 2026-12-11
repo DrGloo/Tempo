@@ -1,8 +1,8 @@
 import { isListedThreadLineage } from "@drgloo/contracts";
-import type { MessageResolver } from "../errors/translatable.ts";
 
 import type { EnvironmentProject, EnvironmentThreadShell } from "./models.ts";
 import { mFallback, msg } from "gt-i18n";
+import type { MFunctionType } from "gt-i18n/types";
 
 export function planProjectRemoval<
   Thread extends Pick<EnvironmentThreadShell, "environmentId" | "projectId" | "lineage">,
@@ -20,7 +20,7 @@ export function planProjectRemoval<
     /** The members' threads this client does not hold: older settled threads its shell left out. */
     readonly unloadedThreadCount?: number;
   },
-  resolve: MessageResolver = mFallback,
+  resolve: MFunctionType = mFallback,
 ) {
   const { members, groupMemberCount, hasOtherMembers, displayName, threads } = options;
   const memberKeys = new Set(members.map((member) => `${member.environmentId}:${member.id}`));
@@ -59,7 +59,9 @@ export function planProjectRemoval<
           ...(singleMember.environmentLabel
             ? [
                 resolve(
-                  msg("Environment: {environment}", { environment: singleMember.environmentLabel }),
+                  msg("Environment: {environment}", {
+                    environment: singleMember.environmentLabel,
+                  }),
                 ),
               ]
             : []),
