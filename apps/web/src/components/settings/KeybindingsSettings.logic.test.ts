@@ -8,8 +8,8 @@ import {
 
 import { mFallback } from "gt-react";
 
-import type { MessageResolver } from "../../i18n/messages";
 import { resolveShortcutCommand } from "../../keybindings";
+import { type MessageResolver } from "../../i18n/messages";
 
 import {
   buildKeybindingRows,
@@ -235,6 +235,19 @@ describe("KeybindingsSettings.logic", () => {
       buildKeybindingRows(bindings, "Win32").find((row) => row.command === "sidebar.toggle")
         ?.previewLabels.length === 0,
     ).toBe(false);
+  });
+
+  it("finds an accented label from an unaccented or decomposed query", () => {
+    const rows = buildKeybindingRows(
+      compileResolvedKeybindingsConfig([{ command: "chat.new", key: "mod+shift+o" }]),
+      "Linux x86_64",
+    );
+    const french = (() => "Créer une discussion") as MessageResolver;
+    for (const query of ["creer", "Cre\u0301er"]) {
+      expect(
+        filterKeybindingRows(rows, query, french, "Linux x86_64").map((row) => row.command),
+      ).toEqual(["chat.new"]);
+    }
   });
 
   it("captures platform-specific mod shortcuts", () => {

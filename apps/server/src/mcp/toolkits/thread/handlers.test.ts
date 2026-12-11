@@ -1,5 +1,5 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
-import { assert, it } from "@effect/vitest";
+import { assert, expect, it } from "@effect/vitest";
 import {
   CommandId,
   EnvironmentId,
@@ -8,8 +8,10 @@ import {
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
+  RunId,
   ThreadId,
   type OrchestrationV2Run,
+  type OrchestrationV2ThreadProjection,
 } from "@drgloo/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -31,6 +33,7 @@ import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import * as ScheduledTaskService from "../../../scheduledTasks/ScheduledTaskService.ts";
 import * as McpHttpServer from "../../McpHttpServer.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
+import { queueEntry } from "./handlers.ts";
 
 const instanceId = ProviderInstanceId.make("codex");
 const modelSelection = { instanceId, model: "gpt-5" };
@@ -203,4 +206,21 @@ it.layer(layerTest)("MCP queue hold", (it) => {
       );
     }),
   );
+});
+
+it("queueEntry cuts queued text at a whole grapheme", () => {
+  const runId = RunId.make("run-1");
+  const entry = (text: string) =>
+    queueEntry(
+      {
+        runs: [{ id: runId, status: "queued", userMessageId: MessageId.make("message-1") }],
+        messages: [{ id: MessageId.make("message-1"), text }],
+      } as unknown as Pick<OrchestrationV2ThreadProjection, "runs" | "messages">,
+      runId,
+      1000,
+    );
+
+  expect(entry(`${"a".repeat(999)}🇺🇸`)).toMatchObject({ text: "a".repeat(999), truncated: true });
+  expect(entry(`${"a".repeat(999)}ကါ`)).toMatchObject({ text: "a".repeat(999), truncated: true });
+  expect(entry("a".repeat(1000))).toMatchObject({ text: "a".repeat(1000), truncated: false });
 });

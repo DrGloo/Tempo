@@ -431,6 +431,57 @@ export function pullRequestLabelColors(
   return colors;
 }
 
+/**
+ * Repositories a connected environment listed, with the viewers it listed them as. An offline
+ * environment's cached rows for them are stale: merged or closed pull requests linger.
+ */
+export function pullRequestListCoveredRepositories(
+  answers: readonly {
+    readonly environmentId: string;
+    readonly projectId?: string | undefined;
+    readonly projectIds?: readonly string[] | undefined;
+    readonly head: Pick<PullRequestListResult, "viewers" | "providers" | "errors">;
+  }[],
+  projects: readonly {
+    readonly id: string;
+    readonly environmentId: string;
+    readonly repositoryIdentity?: { readonly canonicalKey: string } | null | undefined;
+  }[],
+  connectedEnvironmentIds: ReadonlySet<string>,
+): ReadonlyMap<string, ReadonlySet<string>> {
+  const covered = new Map<string, Set<string>>();
+  for (const { environmentId, projectId, projectIds, head } of answers) {
+    if (!connectedEnvironmentIds.has(environmentId)) continue;
+    const failed = new Set<string>(head.errors.map((error) => error.projectId));
+    for (const project of projects) {
+      if (project.environmentId !== environmentId || failed.has(project.id)) continue;
+      if (projectId !== undefined && project.id !== projectId) continue;
+      if (projectIds !== undefined && !projectIds.includes(project.id)) continue;
+      const key = project.repositoryIdentity?.canonicalKey.toLowerCase();
+      if (key === undefined) continue;
+      const host = key.slice(0, key.indexOf("/"));
+      if (!head.providers.some((provider) => provider.configured && provider.host === host)) {
+        continue;
+      }
+      const viewers = covered.get(key) ?? new Set<string>();
+      const viewer = head.viewers[host];
+      if (viewer !== undefined) viewers.add(viewer.toLowerCase());
+      covered.set(key, viewers);
+    }
+  }
+  return covered;
+}
+
+/** The entry's repository as a project's canonical key spells it. */
+function entryRepositoryKey(entry: PullRequestListEntry) {
+  // Azure DevOps repository names are short, so only the URL names the organization.
+  const path =
+    entry.provider === "azure-devops"
+      ? entry.url.replace(/^https?:\/\//, "").replace(/\/pullrequest\/.*$/, "")
+      : `${entry.host}/${entry.repository}`;
+  return path.toLowerCase();
+}
+
 export function filterPullRequestList<
   Entry extends PullRequestListEntry & { environmentId?: string },
 >(
@@ -440,6 +491,7 @@ export function filterPullRequestList<
   query: string,
   localSearchHosts: ReadonlySet<string>,
   connectedEnvironmentIds?: ReadonlySet<string>,
+  coveredRepositories?: ReadonlyMap<string, ReadonlySet<string>>,
 ) {
   const normalize = (value: string) => value.toLowerCase();
   const parsed = parsePullRequestQuery(query);
@@ -452,6 +504,19 @@ export function filterPullRequestList<
       return false;
     const viewerKey = entry.environmentId ? `${entry.environmentId} ${entry.host}` : entry.host;
     const viewer = viewers[viewerKey];
+    if (
+      connectedEnvironmentIds &&
+      entry.environmentId !== undefined &&
+      !connectedEnvironmentIds.has(entry.environmentId)
+    ) {
+      const coveredViewers = coveredRepositories?.get(entryRepositoryKey(entry));
+      // "Mine" depends on who is signed in, so only the same viewer's answer replaces these rows.
+      if (
+        coveredViewers &&
+        (controls.involvement === "all" || (viewer && coveredViewers.has(normalize(viewer))))
+      )
+        return false;
+    }
     if (controls.involvement === "reviewing" && !entry.viewerReviewRequested) return false;
     if (
       controls.involvement === "authored" &&

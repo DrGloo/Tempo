@@ -36,4 +36,6 @@ export interface ManagedServerProvider {
    * untouched unless it sets `needsUsageAccess`.
    */
   readonly applyUsageLimits: (update: ProviderUsageLimitsReport) => Effect.Effect<void>;
+  /** Report an authenticated provider as unverified after a turn is rejected; the next completed check replaces it. */
+  readonly markAuthUnverified?: (message: string) => Effect.Effect<void>;
 }

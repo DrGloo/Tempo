@@ -4465,7 +4465,6 @@
   "318f262e7c81966a": "Provider-managed agent. Its work appears in the transcript.",
   "8f4c65f679c5c2ae": "Opens this agent's thread",
   "bf1748c788d31e19": "Opens a read-only view of this agent's thread on {label}",
-  "4c0433f2ec281a32": "No agents in this turn.",
   "37043f9b36d8f4d8": "Reorder {0}",
   "b41a0050a71cc60d": "Move up and Move down reorder within this section. Other actions move between sections.",
   "035b0115bf807d00": "Move up",
@@ -5637,5 +5636,250 @@
   "7ec3759226a1888b": "Off by default. Keeps animated wallpapers still until you turn this on.",
   "a844b8ee11ea1d06": "Dim",
   "9d8a07827c079e83": "Wallpaper gallery",
-  "6ddbc7543b01c765": "Built-in loops. Thumbnails stay still; turn on Animate wallpaper to play."
+  "6ddbc7543b01c765": "Built-in loops. Thumbnails stay still; turn on Animate wallpaper to play.",
+  "a00650204a67f954": "Only an address Tempo Connect found can be paired directly.",
+  "245c4473a9c5c88f": "Models",
+  "1eeeba74738311e6": "show usage consumed",
+  "fb333d76045b519b": "This device is no longer available. Open it again to continue.",
+  "ed38905fcb789a13": ["Your session on ", ["targetName"], " cannot create pairing codes."],
+  "44393bcb4395f090": ["Recommended for ", ["language"], " · ", ["size"]],
+  "a225a064cdcfc41a": [["target"], " has not approved this device yet."],
+  "20102b1884591f73": "No agents yet",
+  "a424fe10a4cfed9d": [
+    "Tempo on ",
+    ["host"],
+    " did not accept this device's sign-in. Retry, or sign out of Tempo Connect and sign in again."
+  ],
+  "a7a253c5faa4cd0d": "Set up this provider on web or desktop, or select another model.",
+  "45ec8af7ad5160ba": "Couldn’t load transcription models",
+  "5850f79d2878dffd": "remaining",
+  "19ec7f443ee94399": "Update Tempo on this environment to pair directly.",
+  "c7f781342da64658": ["Even pace: ", ["elapsed"], "% used by now"],
+  "24c14f913d529100": "used",
+  "38d7dab5d4d934bd": "Pair directly",
+  "7277ba8fdbec9bf4": "paired directly",
+  "e888395725d21116": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "% used"
+  ],
+  "e88db7d860006478": "Models, cloud providers, and microphones",
+  "9cbfb8fc9be6b579": ["Watching pull requests ", ["references"]],
+  "dfed99393c514126": "This environment session has expired. Refresh the page or pair this device again.",
+  "99cddd640ca89e9f": "Turn it on to link without a pairing code.",
+  "57b997ea239b01eb": "The environment did not receive credentials for this request.",
+  "4caa6ffee1092bb4": "read aloud",
+  "99764ff16fb386f2": ["This device does not have permission to access ", ["host"]],
+  "58ca2fa0558f5710": "Done",
+  "5d91deb6e6c5cb88": "Ready",
+  "1ea17acfdb86b419": "Use a pairing code instead",
+  "af6b4f3907152a1f": "Keep a machine's related threads together in the thread list, with threads from other projects and machines. Its agents can read and change groups. Turn it on for each machine. Create and edit groups on web or desktop.",
+  "a10f79215faceff5": [["preview"], ", turned off"],
+  "7a394a97cf7b831e": "used",
+  "92482884b20a2264": "Cancel thread settings",
+  "bc80ec6e30170e5f": "On-device transcription",
+  "6981a79a41fb2188": "Save",
+  "97ae0f5d60afd341": [
+    "Segment ",
+    ["index"],
+    ", ",
+    ["account"],
+    ", ",
+    ["used"],
+    "% used, ",
+    ["timeLeft"],
+    "% of the window left"
+  ],
+  "be9c037310085460": [
+    "This device's sign-in to ",
+    ["host"],
+    " does not grant the required access. Pair it again with a pairing link from ",
+    ["host"],
+    " that grants the needed permissions."
+  ],
+  "546215171deda60b": "text to speech",
+  "8b02d3cdb4d6ac64": "Start Tempo there, then reconnect to link without a pairing code.",
+  "71c594e13438765f": "bar direction",
+  "7a101aceb8045610": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " running"],
+        "other": [["count"], " running"]
+      }
+    ]
+  ],
+  "5b846858b8f65524": [
+    {
+      "t": "Text",
+      "i": 1,
+      "c": [
+        {
+          "i": 2,
+          "v": "v"
+        },
+        "%"
+      ]
+    },
+    " ",
+    "used"
+  ],
+  "2e7dc4607c528a79": "Retry. If it keeps failing, sign out of Tempo Connect and sign in again.",
+  "0f383e3376d7de0b": ["Checking access on ", ["target"], "…"],
+  "702686f194689cec": "Don't ask again",
+  "ef47854ab3206640": "Pairing…",
+  "fdf05ae83a79abfe": "This environment is no longer saved.",
+  "392aee0f679754d8": "You signed out of Tempo Connect while pairing.",
+  "375a5129f8602c27": [["target"], " is turned off in this app."],
+  "0f31682a17c49180": [["used"], "% used"],
+  "308d0f4d21435be5": [["target"], " is not online in Tempo."],
+  "58e50732a57c3e94": "Removed when you sign out of Tempo Connect or switch accounts.",
+  "f6b8265f592c9ff9": [
+    "Retry. If it keeps failing, check any proxy between this device and ",
+    ["host"],
+    ", or pair this device again."
+  ],
+  "6a8ce5846e51d3bd": ["Turn off ", ["server"], " for agents in Tempo"],
+  "875130258f1dc96e": ["Could not upload '", ["name"], "'. Check the connection and retry."],
+  "de533f3b7a625f7b": "Model unavailable",
+  "5e35e364facce359": "Microphones",
+  "b4239818d2052662": "Not available on this device",
+  "9915f362476c5c3d": ["Ready on ", ["environment"]],
+  "2f27f3ecb9bf8c15": ["The environment could not issue a pairing code: ", ["cause"]],
+  "88ce790ab2ad728f": "Runs before each scheduled run. The agent starts only if it exits 0.",
+  "9bf9b364249a5911": [
+    "Segment ",
+    ["index"],
+    ", ",
+    ["account"],
+    ", ",
+    ["used"],
+    "% used, ",
+    ["resetsIn"],
+    ", ",
+    [
+      "credits",
+      "plural",
+      {
+        "one": [["credits"], " reset credit banked"],
+        "other": [["credits"], " reset credits banked"]
+      }
+    ]
+  ],
+  "e86e515f1ecc08b7": "This environment session was revoked. Pair this device again to restore access.",
+  "d3763974939986f2": "percent",
+  "688280f8a1e75025": "Turn off",
+  "3db2fe8775c0c11c": "The environment session was revoked.",
+  "771962ef67527f6f": "Space to use",
+  "e38451cf750023a4": [
+    "Even pace: ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "% used by now"
+  ],
+  "d26940b4c84bc412": "Could not pair directly",
+  "9a0dec0467a9d35e": ["Could not connect to ", ["target"], "."],
+  "c58b93a7d1fc5b54": "Issue",
+  "772245fdd12318ab": "usage bars",
+  "488fc9e2bd5323f0": ["Download ", ["model"]],
+  "3706b4712aa54731": "Connect to this environment before pairing directly.",
+  "8aa9ad39cfb09049": "Relay is limiting agent activity updates from this environment.",
+  "9fb5b0ab2b41bf4d": "Fill usage limit bars from 0% to 100% used instead of draining the remaining allowance.",
+  "e0714695efb14842": "found automatically",
+  "4f999b756625e3c9": ["This device's access to ", ["host"], " was revoked"],
+  "4e35f20768655e8d": "The environment session has expired.",
+  "296de0abdaad2844": [
+    "This device's session on ",
+    ["host"],
+    " expired. Pair it again with a new pairing link from ",
+    ["host"],
+    "."
+  ],
+  "caba0d2991f8a230": "Advanced",
+  "d54834c9ff78cc32": "Could not turn off agent activity updates.",
+  "514df1d43762b1f4": "Choose an environment under Transcribe on to manage its models and cloud provider.",
+  "60c30249e2f08911": "quota",
+  "de9f2cc636afcbcc": [
+    "Segment ",
+    ["index"],
+    ", ",
+    ["account"],
+    ", ",
+    ["used"],
+    "% used, ",
+    ["resetsIn"]
+  ],
+  "96b19540d3b0d48b": "Tempo Connect rejected this device's sign-in proof",
+  "133b5b6c6db541b9": ["Tempo on ", ["host"], " rejected this device's sign-in proof"],
+  "2f50aa20dc2b1bf0": "Thread groups",
+  "4b3c32488aeb6888": ["This device's session on ", ["host"], " expired"],
+  "2c0262f6931c8c4d": ["Tempo on ", ["host"], " did not receive this device's sign-in"],
+  "4d46008614db6682": "Connect to this environment through Tempo Connect before pairing directly.",
+  "7ee572efc5170f66": [["environment"], " didn’t return its model list."],
+  "b751a2090c6d9411": "Runs before each scheduled run. The agent starts only if it exits 0.",
+  "af3f008d527296eb": "Stop voice input",
+  "e5335fa1b7001d1d": [
+    "Segment ",
+    ["index"],
+    ", ",
+    ["account"],
+    ", ",
+    ["used"],
+    "% used, ",
+    [
+      "credits",
+      "plural",
+      {
+        "one": [["credits"], " reset credit banked"],
+        "other": [["credits"], " reset credits banked"]
+      }
+    ]
+  ],
+  "19263db00cd9f2e1": "Models, cloud providers, microphones, and read aloud",
+  "38d68ba0b865e92e": ["Segment ", ["index"], ", ", ["account"], ", ", ["used"], "% used"],
+  "5a6ecd53c23f1ef1": [["address"], " · paired directly"],
+  "e5b172ccc7d67441": "Paired directly",
+  "f121312ffb55e385": [
+    "This device's session on ",
+    ["host"],
+    " expired. Retry, or sign out of Tempo Connect and sign in again."
+  ],
+  "c3a48b9bbe9004ae": "Show usage consumed",
+  "515cd49a93147b17": "This device could not sign the pairing request.",
+  "2146c98fa97a90de": "speech provider",
+  "36f90da0385c22bf": ["Connecting to ", ["target"], "…"],
+  "2f534072153fe558": "Turned off",
+  "cf60d69dc03bf548": "This route changed or was removed while pairing.",
+  "c582e63ceef6b938": "Gate script (optional)",
+  "f74bda2f439dc17e": [
+    "This device's access to ",
+    ["host"],
+    " was revoked. Pair it again with a new pairing link from ",
+    ["host"],
+    "."
+  ],
+  "055014fc8f5555d6": [
+    "This device's access to ",
+    ["host"],
+    " was revoked. Retry, or approve this device again on ",
+    ["host"],
+    "."
+  ],
+  "cfce15ec99663778": [
+    "This device's sign-in to ",
+    ["host"],
+    " does not grant the required access. Retry, or sign out of Tempo Connect and sign in again."
+  ],
+  "16c7db717f07a9cc": [
+    "Check whether a reverse proxy in front of ",
+    ["host"],
+    " is stripping the Authorization header, or pair this device again with a new pairing link from ",
+    ["host"],
+    "."
+  ]
 }

@@ -179,7 +179,7 @@ export function setManagedRelaySession(
   registry.set(managedRelaySessionAtom, createManagedRelaySession(input));
 }
 
-export function managedRelayAccountChanges(
+function _managedRelayAccountChanges(
   registry: AtomRegistry.AtomRegistry,
 ): Stream.Stream<string | null> {
   return AtomRegistry.toStream(registry, managedRelaySessionAtom).pipe(

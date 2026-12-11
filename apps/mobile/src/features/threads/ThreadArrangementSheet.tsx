@@ -221,7 +221,7 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
     return {
       pinned,
       active: workingShelfEnabled
-        ? sortInboxThreadsByReturn(active, threadListInboxReturns.returnedAt)
+        ? sortInboxThreadsByReturn(active, threadListInboxReturns.returnedAt, threads)
         : active,
       snoozed: parked.filter((thread) => effectiveSnoozed(thread, { now })),
       settled: sortSettledThreads(parked.filter((thread) => !effectiveSnoozed(thread, { now }))),

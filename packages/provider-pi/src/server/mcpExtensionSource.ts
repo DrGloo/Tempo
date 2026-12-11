@@ -1,11 +1,16 @@
 // No Tempo imports inside the string; resolve Pi and typebox from the user's Pi install.
 import {
   TEMPO_AUTO_ORCHESTRATION_SECTION,
+  TEMPO_BROWSER_TOOL_INSTRUCTIONS,
   TEMPO_ORCHESTRATION_INSTRUCTIONS,
 } from "@drgloo/provider-core/server/orchestrationInstructions";
 import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@drgloo/provider-core/server/runtimeInstructions";
+import { SKILL_TRAILING_PUNCTUATION } from "@drgloo/shared/composerInlineTokens";
+import { SCRIPT_PUNCTUATION } from "@drgloo/shared/markdownLinks";
 
 export const PI_TEMPO_MCP_EXTENSION_FILENAME = "pi-tempo-mcp-extension.ts";
+
+export const TEMPO_MCP_BROWSER_TOOLS_ENV = "TEMPO_MCP_BROWSER_TOOLS";
 
 export const TEMPO_MCP_URL_ENV = "TEMPO_MCP_URL";
 export const TEMPO_MCP_BEARER_ENV = "TEMPO_MCP_BEARER_TOKEN";
@@ -17,6 +22,12 @@ export const TEMPO_PI_RESUMED_STARTUP_ENV = "TEMPO_PI_RESUMED_STARTUP";
 export const TEMPO_PI_MCP_EXTENSION_PATH_ENV = "TEMPO_PI_MCP_EXTENSION_PATH";
 export const PI_TEMPO_SERVICE_TIER_COMMAND = "tempo-service-tier";
 export const PI_TEMPO_ADMIT_COMMAND = "tempo-admit";
+// Anthropic models with fast mode (the \`speed\` field, no beta header); Pi's catalog lists no tiers for them.
+export const PI_ANTHROPIC_FAST_MODE_MODELS = [
+  "claude-fable-5-2",
+  "claude-mythos-5-2",
+  "claude-opus-5-5",
+] as const;
 
 // These tools trigger file-change approvals, bypassed by Auto-accept edits.
 export const PI_FILE_CHANGE_TOOLS = ["edit", "write"] as const;
@@ -35,12 +46,18 @@ const TOKEN_ENV = ${JSON.stringify(TEMPO_MCP_BEARER_ENV)};
 const RUNTIME_MODE_ENV = ${JSON.stringify(TEMPO_PI_RUNTIME_MODE_ENV)};
 const RESUMED_STARTUP_ENV = ${JSON.stringify(TEMPO_PI_RESUMED_STARTUP_ENV)};
 const EXTENSION_PATH_ENV = ${JSON.stringify(TEMPO_PI_MCP_EXTENSION_PATH_ENV)};
+const BROWSER_TOOLS_ENV = ${JSON.stringify(TEMPO_MCP_BROWSER_TOOLS_ENV)};
+const BROWSER_INSTRUCTIONS = ${JSON.stringify(TEMPO_BROWSER_TOOL_INSTRUCTIONS.trim())};
 const ORCHESTRATION_INSTRUCTIONS = ${JSON.stringify(TEMPO_ORCHESTRATION_INSTRUCTIONS.trim())};
 const AUTO_MODE_ENV = ${JSON.stringify(TEMPO_PI_AUTO_MODE_ENV)};
 const AUTO_ORCHESTRATION_INSTRUCTIONS = ${JSON.stringify(TEMPO_AUTO_ORCHESTRATION_SECTION)};
 const PULL_REQUEST_LINKING_INSTRUCTIONS = ${JSON.stringify(PULL_REQUEST_LINKING_INSTRUCTIONS)};
 const SERVICE_TIER_COMMAND = ${JSON.stringify(PI_TEMPO_SERVICE_TIER_COMMAND)};
 const ADMIT_COMMAND = ${JSON.stringify(PI_TEMPO_ADMIT_COMMAND)};
+const ANTHROPIC_FAST_MODE_MODELS = new Set(${JSON.stringify(PI_ANTHROPIC_FAST_MODE_MODELS)});
+const PI_SKILL_MENTION_PATTERN = new RegExp(${JSON.stringify(String.raw`(?<=(?:^|\s|${SCRIPT_PUNCTUATION.source})[*~]*)\p{Sc}((?:(?!${SCRIPT_PUNCTUATION.source})\S)+)`)}, "gu");
+const PI_SKILL_TRAILING_PUNCTUATION = new Set(${JSON.stringify([...SKILL_TRAILING_PUNCTUATION])});
+const PI_CURRENCY_NAME_PATTERN = /^[0-9][0-9_]*(?:[kKmMbBtT]|[eE][0-9]+)?$/;
 const PROTOCOL = "2025-06-18";
 const READ_ONLY_TOOLS = new Set(["read", "grep", "find", "ls"]);
 const FILE_CHANGE_TOOLS = new Set(${JSON.stringify(PI_FILE_CHANGE_TOOLS)});
@@ -371,14 +388,18 @@ export default async function tempoMcpExtension(pi: ExtensionAPI) {
   // Keep skill chips in the request. Pi expands only one leading /skill:
   // command, so use its own frontmatter loader for every selected chip here.
   pi.on("input", async (event, ctx) => {
-    if (!event.text.includes("$")) return;
+    if (!/\\p{Sc}/u.test(event.text)) return;
     const commands = pi.getCommands().filter((command) => command.source === "skill");
     const nativeSkill = /^\\/skill:([^ ]+)(?: |$)/.exec(event.text)?.[1];
     const seen = new Set<string>(nativeSkill === undefined ? [] : [nativeSkill]);
     const blocks: string[] = [];
-    for (const match of event.text.matchAll(/(^|\\s)\\$([^\\s]+)(?=\\s|$)/g)) {
-      const name = match[2];
-      if (name === undefined || seen.has(name)) continue;
+    for (const match of event.text.matchAll(PI_SKILL_MENTION_PATTERN)) {
+      // Trim prose punctuation in one pass; a regex boundary here rescans long punctuation runs.
+      const token = match[1] ?? "";
+      let end = token.length;
+      while (end > 0 && PI_SKILL_TRAILING_PUNCTUATION.has(token.charAt(end - 1))) end--;
+      const name = token.slice(0, end);
+      if (name === "" || seen.has(name) || PI_CURRENCY_NAME_PATTERN.test(name)) continue;
       const command = commands.find((candidate) => candidate.name === "skill:" + name);
       if (command === undefined) continue;
       seen.add(name);
@@ -401,7 +422,7 @@ export default async function tempoMcpExtension(pi: ExtensionAPI) {
   });
 
   // Pi has no service tier setting, so Tempo sets one through this command before each turn.
-  // Only a tier the active model advertises is sent; Standard sends none.
+  // Only a tier the active model offers is sent; Standard sends none.
   let serviceTier: string | undefined;
   pi.registerCommand(SERVICE_TIER_COMMAND, {
     description: "Set the service tier Tempo sends with provider requests",
@@ -463,11 +484,17 @@ export default async function tempoMcpExtension(pi: ExtensionAPI) {
       }
     }
     const tiers = (ctx.model as { serviceTiers?: unknown } | undefined)?.serviceTiers;
-    if (
+    const advertised =
       serviceTier !== undefined &&
       Array.isArray(tiers) &&
-      tiers.some((tier) => tier?.id === serviceTier)
-    ) {
+      tiers.some((tier) => tier?.id === serviceTier);
+    // Anthropic's fast mode is the \`speed\` field; its \`service_tier\` means Priority Tier.
+    if (serviceTier === "fast" && ctx.model?.api === "anthropic-messages") {
+      if (advertised || (tiers == null && ANTHROPIC_FAST_MODE_MODELS.has(ctx.model.id))) {
+        replacement.speed = "fast";
+        changed = true;
+      }
+    } else if (advertised) {
       replacement.service_tier = serviceTier;
       changed = true;
     }
@@ -659,7 +686,8 @@ export default async function tempoMcpExtension(pi: ExtensionAPI) {
       ORCHESTRATION_INSTRUCTIONS +
       (env(AUTO_MODE_ENV) === "1" ? "\\n\\n" + AUTO_ORCHESTRATION_INSTRUCTIONS : "") +
       "\\n\\n" +
-      PULL_REQUEST_LINKING_INSTRUCTIONS;
+      PULL_REQUEST_LINKING_INSTRUCTIONS +
+      (env(BROWSER_TOOLS_ENV) === "1" ? "\\n\\n" + BROWSER_INSTRUCTIONS : "");
     const sections = event.systemPromptOptions?.sections;
     if (sections && typeof sections === "object" && event.systemPromptOptions?.forceSystemPrompt === undefined) {
       // A full prompt override bypasses Pi's later section rendering.

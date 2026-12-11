@@ -622,7 +622,7 @@ export function remapComposerContextAttachments(
 }
 
 /** Imports with fresh identities so a pasted record cannot overwrite an existing snapshot. */
-export function reidentifyComposerContext(
+function _reidentifyComposerContext(
   text: string,
   records: readonly ComposerContextRecord[],
   createId: () => string,

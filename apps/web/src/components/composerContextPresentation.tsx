@@ -1,6 +1,5 @@
 import ChatMarkdown from "./ChatMarkdown";
 import type { MarkdownExtensions } from "~/markdown/wordsHast";
-import { isSvgAttachment } from "@drgloo/shared/image";
 import { isUserAuthoredReviewComment } from "@drgloo/shared/reviewCommentFormat";
 import { ReadOnlySourcePreview } from "./files/AttachmentFilePreview";
 import type {
@@ -22,7 +21,6 @@ import { ComposerContextActionsContext } from "./composerContextActions";
 
 import type { ComposerFileAttachment, ComposerImageAttachment } from "~/composerDraftStore";
 import { composerFileNeedsReattach } from "~/composerDraftStore";
-import { useTheme } from "~/hooks/useTheme";
 import {
   attachmentUploadFailureText,
   type AttachmentUploadState,
@@ -56,7 +54,7 @@ import {
   type ContextPresentationCapability,
 } from "./contextPresentationRegistry";
 import type { ContextChipKind } from "./ContextChip";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
+import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 import {
   ContextChipPopover,
   ContextChipShell,
@@ -257,22 +255,18 @@ function ImageContextChip(props: {
   const messages = useMessages();
   const suffix = useUploadStatusSuffix(props.record.id, props.upload);
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <ImageChipButton
-            name={props.record.name}
-            previewUrl={props.record.previewUrl}
-            size={formatAttachmentSize(props.record.sizeBytes, messages, undefined)}
-            suffix={suffix}
-            onClick={() => actions.expandImage(props.record.id)}
-          />
-        }
-      />
-      <TooltipPopup side="top" className="whitespace-pre-wrap">
-        {attachmentTooltip(props.record, props.upload, messages)}
-      </TooltipPopup>
-    </Tooltip>
+    <SharedTooltipTrigger
+      render={
+        <ImageChipButton
+          name={props.record.name}
+          size={formatAttachmentSize(props.record.sizeBytes, messages, undefined)}
+          suffix={suffix}
+          onClick={() => actions.expandImage(props.record.id)}
+        />
+      }
+      label={attachmentTooltip(props.record, props.upload, messages)}
+      className="whitespace-pre-wrap"
+    />
   );
 }
 
@@ -283,40 +277,35 @@ function FileContextChip(props: {
   const gt = useGT();
   const messages = useMessages();
   const actions = use(ComposerContextActionsContext);
-  const { resolvedTheme } = useTheme();
   const needsReattach = composerFileNeedsReattach(props.record);
   const uploadSuffix = useUploadStatusSuffix(props.record.id, props.upload);
   const suffix = needsReattach ? gt("attach again") : uploadSuffix;
   const size = formatAttachmentSize(props.record.sizeBytes, messages, undefined);
   const isVideo = videoMimeType(props.record) !== null;
+  // A failed file has no row in the composer, so its name carries the retry.
+  const retry =
+    !needsReattach && props.upload?.status === "failed" ? actions.retryFileUpload : undefined;
   return (
     <FileChip
       name={props.record.name}
-      svgPreview={
-        isSvgAttachment(props.record)
-          ? {
-              file: props.record.file,
-              environmentId: props.record.uploadEnvironmentId,
-              attachmentId: props.record.uploadedAttachmentId,
-            }
-          : undefined
-      }
-      size={size}
       isVideo={isVideo}
-      theme={resolvedTheme}
       error={props.upload?.status === "failed"}
       unresolved={needsReattach}
       suffix={suffix}
       accessibleLabel={
-        isVideo && !needsReattach
-          ? gt("Preview video attachment, {name}, {size}", { name: props.record.name, size })
-          : gt("File attachment, {name}, {size}", { name: props.record.name, size })
+        retry
+          ? gt("Retry upload for {name}", { name: props.record.name })
+          : isVideo && !needsReattach
+            ? gt("Preview video attachment, {name}, {size}", { name: props.record.name, size })
+            : gt("File attachment, {name}, {size}", { name: props.record.name, size })
       }
       onOpen={
-        !needsReattach
-          ? () =>
-              isVideo ? actions.expandVideo(props.record.id) : actions.openFile(props.record.id)
-          : undefined
+        retry
+          ? () => retry(props.record.id)
+          : !needsReattach
+            ? () =>
+                isVideo ? actions.expandVideo(props.record.id) : actions.openFile(props.record.id)
+            : undefined
       }
       tooltip={
         needsReattach
@@ -338,6 +327,7 @@ function PullRequestContextChip(props: { record: ReviewCommentContext; kind: Con
     <PullRequestChip
       metadata={metadata}
       environmentId={actions.environmentId}
+      projectId={actions.projectId}
       label={reviewCommentContextLabel(props.record, messages)}
       kindLabel={pullRequestContextKindLabel(props.record, messages)}
       kind={props.kind}

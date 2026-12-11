@@ -111,6 +111,7 @@ export function createReadAloudController(
       return () => highlightListeners.delete(listener);
     },
     getHighlight: (): ReadAloudHighlight | null => null,
+    getReadingMarkdown: (_id: string): string | undefined => undefined,
     isReading: (id: string) =>
       state.id === id && (state.status === "playing" || state.status === "loading"),
     stop() {

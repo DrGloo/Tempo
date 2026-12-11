@@ -52,6 +52,7 @@ describe("thread workflows", () => {
           : [{ id: "session", status: "running", capabilities: capabilities(turns) }]),
         { id: "other", status: "ready", capabilities: capabilities({ steer: true }) },
       ],
+      turnItems: [],
       messages: [],
     } as unknown as OrchestrationV2ThreadProjection;
     expect(
@@ -74,6 +75,7 @@ describe("thread workflows", () => {
     };
     const projection = {
       runs: [{ id: "active", status: "running", userMessageId: "message", ordinal: 1 }],
+      turnItems: [],
       messages: [message],
     } as never;
 
@@ -137,6 +139,7 @@ describe("thread workflows", () => {
           queuePosition: 1,
         },
       ],
+      turnItems: [],
       messages: [
         {
           id: "message-first",
@@ -189,6 +192,68 @@ describe("thread workflows", () => {
     expect(state.canSendNow).toBe(false);
   });
 
+  it.each([
+    ["a message before Stop", "Follow up", false, false],
+    ["a message once Stop reaches the run", "Follow up", true, true],
+  ] as const)("gates promoting %s", (_, text, stopped, blocked) => {
+    const state = deriveThreadQueueWorkflowState({
+      thread: { id: "thread", activeProviderThreadId: "provider-thread" },
+      runs: [
+        {
+          id: "active",
+          ordinal: 1,
+          status: "running",
+          userMessageId: "first",
+          activeAttemptId: "attempt",
+        },
+        { id: "queued", ordinal: 2, status: "queued", userMessageId: "second" },
+      ],
+      messages: [
+        { id: "first", text: "First" },
+        { id: "second", text, attachments: [] },
+      ],
+      providerThreads: [
+        { id: "provider-thread", appThreadId: "thread", providerSessionId: "session" },
+      ],
+      providerSessions: [
+        { id: "session", status: "running", capabilities: capabilities({ steer: true }) },
+      ],
+      providerTurns: [{ runAttemptId: "attempt", status: "running" }],
+      turnItems: stopped ? [{ runId: "active", type: "run_interrupt_request" }] : [],
+    } as never);
+
+    expect(state.canPromoteToSteer).toBe(true);
+    expect(
+      state.queuedRuns.map(({ run, stopBlocksPromotion }) => [run.id, stopBlocksPromotion]),
+    ).toEqual([["queued", blocked]]);
+  });
+
+  it("marks queued runs that must start their own turn", () => {
+    const state = deriveThreadQueueWorkflowState({
+      thread: { id: "thread", activeProviderThreadId: null },
+      turnItems: [],
+      runs: [
+        { id: "plain", status: "queued", userMessageId: "a", ordinal: 1 },
+        { id: "fresh", status: "queued", userMessageId: "b", ordinal: 2, freshContext: true },
+        { id: "result", status: "queued", userMessageId: "c", ordinal: 3, outputSchema: {} },
+      ],
+      messages: [
+        { id: "a", text: "A" },
+        { id: "b", text: "B" },
+        { id: "c", text: "C" },
+      ],
+      providerThreads: [],
+      providerTurns: [],
+      providerSessions: [],
+    } as never);
+
+    expect(state.queuedRuns.map(({ run, startsOwnTurn }) => [run.id, startsOwnTurn])).toEqual([
+      ["plain", false],
+      ["fresh", true],
+      ["result", true],
+    ]);
+  });
+
   it.each(["completed", "interrupted", "cancelled", "failed"])(
     "allows sending a held message after a %s turn without a live session",
     (status) => {
@@ -198,6 +263,7 @@ describe("thread workflows", () => {
           { id: "previous", status, ordinal: 1 },
           { id: "queued", status: "queued", userMessageId: "message", ordinal: 2, queueHeld: true },
         ],
+        turnItems: [],
         messages: [{ id: "message", text: "Send this" }],
         providerThreads: [],
         providerTurns: [],
@@ -216,6 +282,7 @@ describe("thread workflows", () => {
       const state = deriveThreadQueueWorkflowState({
         thread: { id: "thread", activeProviderThreadId: null },
         runs: [{ id: "active", status, ordinal: 1 }],
+        turnItems: [],
         messages: [],
         providerThreads: [],
         providerTurns: [],
@@ -233,6 +300,7 @@ describe("thread workflows", () => {
         { id: "compact", status: "running", userMessageId: "message-compact", ordinal: 1 },
         { id: "queued", status: "queued", userMessageId: "message-queued", ordinal: 2 },
       ],
+      turnItems: [],
       messages: [
         { id: "message-compact", role: "user", text: "/compact", attachments: [] },
         { id: "message-queued", role: "user", text: "Next", attachments: [] },
@@ -251,6 +319,7 @@ describe("thread workflows", () => {
       const state = deriveThreadQueueWorkflowState({
         thread: { id: "thread", activeProviderThreadId: null },
         runs: [{ id: "held", status, userMessageId: "message", ordinal: 1, queueHeld: true }],
+        turnItems: [],
         messages: [{ id: "message", text: "Saved message" }],
         providerThreads: [],
         providerTurns: [],
@@ -289,6 +358,7 @@ describe("thread workflows", () => {
           queuePosition: 2,
         },
       ],
+      turnItems: [],
       messages: [
         {
           id: "provider-wake",
@@ -341,6 +411,7 @@ describe("thread workflows", () => {
           queuePosition: 2,
         },
       ],
+      turnItems: [],
       messages: [
         { id: "message-promoted", text: "Run now" },
         { id: "message-still-queued", text: "Wait longer" },
@@ -371,6 +442,7 @@ describe("thread workflows", () => {
           },
           { id: "queued", status: "queued", userMessageId: "message", ordinal: 2 },
         ],
+        turnItems: [],
         messages: [{ id: "message", text: "Queued" }],
         providerTurns: [
           {

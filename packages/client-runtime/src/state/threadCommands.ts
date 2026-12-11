@@ -50,6 +50,8 @@ import {
   setThreadInteractionMode,
   setThreadModelRouting,
   setThreadRuntimeMode,
+  setThreadGroup,
+  setThreadToolOverrides,
   pinThread,
   reorderPinnedThread,
   reorderActiveThread,
@@ -413,6 +415,18 @@ export function createThreadEnvironmentAtoms<R, E>(
     setModelRouting: createEnvironmentCommand(runtime, {
       label: "environment-data:commands:thread:set-model-routing",
       execute: setThreadModelRouting,
+      scheduler,
+      concurrency,
+    }),
+    setGroup: createEnvironmentCommand(runtime, {
+      label: "environment-data:commands:thread:set-group",
+      execute: setThreadGroup,
+      scheduler,
+      concurrency,
+    }),
+    setToolOverrides: createEnvironmentCommand(runtime, {
+      label: "environment-data:commands:thread:set-tool-overrides",
+      execute: setThreadToolOverrides,
       scheduler,
       concurrency,
     }),

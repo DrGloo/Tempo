@@ -542,7 +542,14 @@ function ThreadSettingsSessionProvider(
   );
   const [pendingModel, setPendingModel] = useState<ModelOption | null>(null);
   const [pendingAuto, setPendingAuto] = useState(false);
-  const [pendingPrompt, setPendingPrompt] = useState<string | null>(null);
+  // A staged prompt rewrites the draft text it was made from; if that text changes while the
+  // sheet is open (outbox recovery appends a message), the rewrite is dropped, not saved over it.
+  const [stagedPrompt, setStagedPrompt] = useState<{
+    readonly source: string;
+    readonly prompt: string;
+  } | null>(null);
+  const pendingPrompt =
+    stagedPrompt !== null && stagedPrompt.source === props.prompt ? stagedPrompt.prompt : null;
   const displayedPrompt = pendingModel ? (pendingPrompt ?? props.prompt) : props.prompt;
   const autoSelected = props.auto?.selected === true;
   const { autoDisplayed, hidesOptions } = autoPickerState({
@@ -604,6 +611,10 @@ function ThreadSettingsSessionProvider(
       if (pendingPrompt !== null && pendingPrompt !== props.prompt) {
         props.onPromptChange(pendingPrompt);
       }
+      // The sheet previews the staged model's runtime; Save keeps what it showed.
+      if (compatibleRuntimeMode !== props.runtimeMode) {
+        props.onUpdateRuntimeMode(compatibleRuntimeMode);
+      }
     }
     return true;
   };
@@ -623,7 +634,7 @@ function ThreadSettingsSessionProvider(
       if (!change) return;
       if (change.prompt !== displayedPrompt) {
         if (pendingModel) {
-          setPendingPrompt(change.prompt);
+          setStagedPrompt({ source: props.prompt, prompt: change.prompt });
         } else {
           props.onPromptChange(change.prompt);
         }
@@ -659,7 +670,7 @@ function ThreadSettingsSessionProvider(
   const pressAuto = () => {
     void Haptics.selectionAsync();
     setPendingModel(null);
-    setPendingPrompt(null);
+    setStagedPrompt(null);
     setPendingAuto(!autoSelected);
   };
 
@@ -667,7 +678,7 @@ function ThreadSettingsSessionProvider(
     void Haptics.selectionAsync();
     setPendingAuto(false);
     if (isApplied(option) || option.key !== pendingModel?.key) {
-      setPendingPrompt(null);
+      setStagedPrompt(null);
     }
     setPendingModel((current) =>
       pendingModelAfterPress({
@@ -1643,6 +1654,8 @@ export function ExistingThreadSettingsRouteScreen({
 
   return (
     <ThreadSettingsPickerScreen
+      // A pick staged for a queued edit that has since ended must not land on the thread's draft.
+      key={draftKey}
       environmentId={selectedThread.environmentId}
       projectId={selectedThread.projectId}
       cwd={selectedThreadCwd}

@@ -6,10 +6,13 @@ import {
   squashAtomCommandFailure,
 } from "@drgloo/client-runtime/state/runtime";
 import type { ProjectId, ScopedThreadRef } from "@drgloo/contracts";
+import { foldSearchText } from "@drgloo/shared/path";
 import { useAtomValue } from "@effect/atom-react";
-import { useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { T, useGT, useMessages } from "gt-react";
+import { T, useGT } from "gt-react";
+import { SearchIcon } from "lucide-react";
+import { useRef, useState } from "react";
+import { useMessages } from "../../i18n/messages";
 
 import {
   closeThreadWorkspaceDialog,
@@ -21,6 +24,7 @@ import { projectEnvironment } from "../../state/projects";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { canMoveThreadWorkspaceAtom } from "../../state/threadWorkspace";
 import { Button } from "../ui/button";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
 import {
   Dialog,
   DialogDescription,
@@ -50,15 +54,20 @@ function ThreadWorkspaceDialog({
   const m = useMessages();
   const { thread, mode } = request;
   const shell = useThreadShell(thread);
-  const current = useProject(
-    shell === null ? null : scopeProjectRef(thread.environmentId, shell.projectId),
-  );
+  const current = useProject(shell ? scopeProjectRef(thread.environmentId, shell.projectId) : null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const [search, setSearch] = useState("");
+  const query = foldSearchText(search.trim());
+  const searchLabel = gt("Search projects...");
   const projects = useProjects().filter(
     (project) =>
       project.environmentId === thread.environmentId &&
       project.archivedAt == null &&
       !project.isScratch &&
-      (project.id !== shell?.projectId || shell.worktreePath !== null),
+      (project.id !== shell?.projectId || shell.worktreePath !== null) &&
+      (query === "" ||
+        foldSearchText(project.title).includes(query) ||
+        foldSearchText(project.workspaceRoot).includes(query)),
   );
   const move = useAtomCommand(projectEnvironment.moveThreadWorkspace, { reportFailure: false });
   const [selection, setSelection] = useState<ProjectId | "scratch" | null>(null);
@@ -110,6 +119,35 @@ function ThreadWorkspaceDialog({
               <T>The conversation stays with the thread. Files stay in their current folder.</T>
             )}
           </DialogDescription>
+          {mode === "project" ? (
+            <InputGroup>
+              <InputGroupAddon>
+                <SearchIcon aria-hidden="true" />
+              </InputGroupAddon>
+              {/* Native search inputs clear on Escape even during IME composition. */}
+              <InputGroupInput
+                ref={searchInputRef}
+                type="text"
+                role="searchbox"
+                enterKeyHint="search"
+                aria-label={searchLabel}
+                placeholder={searchLabel}
+                value={search}
+                onValueChange={setSearch}
+                onKeyDown={(event) => {
+                  if (event.key !== "Escape" || event.defaultPrevented) return;
+                  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+                  const composing = event.nativeEvent.isComposing || event.keyCode === 229;
+                  if (!composing && !search && !event.repeat) return;
+                  event.stopPropagation();
+                  if (composing) return;
+                  event.preventDefault();
+                  setSearch("");
+                }}
+                disabled={pending}
+              />
+            </InputGroup>
+          ) : null}
         </DialogHeader>
         <DialogPanel>
           {mode === "project" && source ? (

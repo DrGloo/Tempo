@@ -79,7 +79,7 @@ describe("createInboxReturnTracker", () => {
     unsubscribe();
   });
 
-  it("moves a thread whose run ended long ago at once, as after a reconnect", () => {
+  it("moves a thread whose run ended long ago at once, at its completion time", () => {
     const tracker = createInboxReturnTracker();
     const finished = {
       ...thread("a", false),
@@ -96,7 +96,7 @@ describe("createInboxReturnTracker", () => {
     vi.setSystemTime(200_000);
     tracker.observe([finished]);
     expect(tracker.isWorking(finished)).toBe(false);
-    expect(tracker.returnedAt(finished)).toBe(200_000);
+    expect(tracker.returnedAt(finished)).toBe(9_000);
   });
 
   it("cancels a transient return on resume and grants a fresh grace after the next finish", () => {
@@ -219,7 +219,6 @@ describe("createInboxReturnTracker", () => {
       "a",
     ]);
   });
-
   it("cancels pending timers for removed threads and disabled shelves", () => {
     const tracker = createInboxReturnTracker();
     const notify = vi.fn();
@@ -234,6 +233,46 @@ describe("createInboxReturnTracker", () => {
     vi.advanceTimersByTime(2_000);
     expect(notify).not.toHaveBeenCalled();
     expect(tracker.returnedAt(thread("a", false))).toBeUndefined();
+  });
+});
+
+describe("sortInboxThreadsByReturn", () => {
+  const at = (hour: number) => `2026-06-01T${String(hour).padStart(2, "0")}:00:00.000Z`;
+  const ran = (hour: number) => ({
+    runId: RunId.make(`run-${hour}`),
+    status: "completed" as const,
+    assistantMessageId: null,
+    requestedAt: at(hour),
+    startedAt: at(hour),
+    completedAt: at(hour),
+  });
+  const group = { id: "group", name: "Group" };
+
+  it("holds a group at the place its origin had when the group formed", () => {
+    // A move saved before the origin's last return no longer holds.
+    const origin = {
+      ...thread("origin", false),
+      createdAt: at(9),
+      latestRun: ran(11),
+      activeOrderKey: "m",
+      activeOrderAt: at(10),
+      group,
+    };
+    const other = { ...thread("other", false), createdAt: at(10) };
+    const child = { ...thread("child", false), createdAt: at(12), group };
+    const order = (threads: (typeof origin | typeof other)[]) =>
+      sortInboxThreadsByReturn(threads).map((entry) => entry.id);
+    expect(order([origin, other, child])).toEqual(["origin", "child", "other"]);
+    // The origin's next run neither lifts it above a newer row nor drops it to its creation.
+    const newer = { ...thread("newer", false), createdAt: at(13) };
+    expect(order([{ ...origin, latestRun: ran(14) }, other, child, newer])).toEqual([
+      "newer",
+      "origin",
+      "child",
+      "other",
+    ]);
+    const idle = { ...origin, id: ThreadId.make("idle"), latestRun: null, activeOrderKey: null };
+    expect(order([idle, other, child])).toEqual(["other", "idle", "child"]);
   });
 });
 

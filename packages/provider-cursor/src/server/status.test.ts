@@ -9,7 +9,11 @@ import { CursorSettings as CursorSettingsSchema } from "../settings.ts";
 import { createModelCapabilities } from "@drgloo/shared/model";
 import { COMPACT_SLASH_COMMAND } from "@drgloo/provider-core/server/snapshotProbe";
 
-import { buildCursorCapabilitiesFromSdkModel, checkCursorProviderStatus } from "./status.ts";
+import {
+  buildCursorCapabilitiesFromSdkModel,
+  buildCursorDiscoveredModelsFromSdk,
+  checkCursorProviderStatus,
+} from "./status.ts";
 import * as CursorSdkCatalog from "./CursorSdkCatalog.ts";
 import { loadCursorSdk } from "./sdk.ts";
 

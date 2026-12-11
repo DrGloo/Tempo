@@ -34,7 +34,7 @@ export interface ThreadPreviewState {
   sessions: Record<string, PreviewSessionSnapshot>;
   /** Tabs intentionally closed by this client. Stale list snapshots must not resurrect them. */
   suppressedTabIds: ReadonlySet<string>;
-  /** Tabs this client is closing that stay mounted until the server unloads their page. */
+  /** Tabs this client is closing whose page stays mounted until the server confirms. */
   closingTabIds: ReadonlySet<string>;
   activeTabId: string | null;
   desktopOverlay: DesktopPreviewOverlay | null;
@@ -225,6 +225,8 @@ export function applyPreviewServerEvent(ref: ScopedThreadRef, event: PreviewEven
               description: event.description,
               ...(event.download === undefined ? {} : { download: event.download }),
             },
+            canGoBack: event.canGoBack ?? existing.canGoBack,
+            canGoForward: event.canGoForward ?? existing.canGoForward,
             updatedAt: event.createdAt,
           };
           const sessions = { ...current.sessions, [event.tabId]: failedSnapshot };
@@ -454,20 +456,6 @@ export function applyPreviewDesktopState(
   });
 }
 
-const withoutClosingTab = (current: ThreadPreviewState, tabId: string): ReadonlySet<string> => {
-  if (!current.closingTabIds.has(tabId)) return current.closingTabIds;
-  const closingTabIds = new Set(current.closingTabIds);
-  closingTabIds.delete(tabId);
-  return closingTabIds;
-};
-
-export function markPreviewSessionClosing(ref: ScopedThreadRef, tabId: string): void {
-  updateThreadPreviewState(ref, (current) => {
-    if (current.closingTabIds.has(tabId)) return current;
-    return { ...current, closingTabIds: new Set(current.closingTabIds).add(tabId) };
-  });
-}
-
 export function beginPreviewSessionClose(ref: ScopedThreadRef, tabId: string): void {
   updateThreadPreviewState(ref, (current) => {
     const suppressedTabIds = new Set(current.suppressedTabIds);
@@ -475,9 +463,24 @@ export function beginPreviewSessionClose(ref: ScopedThreadRef, tabId: string): v
     return {
       ...removeSession(current, tabId),
       suppressedTabIds,
-      closingTabIds: withoutClosingTab(current, tabId),
+      closingTabIds: withoutTabId(current.closingTabIds, tabId),
     };
   });
+}
+
+/** Marks a tab as closing while its session, and so its page, stays until the server confirms. */
+export function markPreviewSessionClosing(ref: ScopedThreadRef, tabId: string): void {
+  updateThreadPreviewState(ref, (current) => {
+    if (current.closingTabIds.has(tabId)) return current;
+    return { ...current, closingTabIds: new Set(current.closingTabIds).add(tabId) };
+  });
+}
+
+function withoutTabId(tabIds: ReadonlySet<string>, tabId: string): ReadonlySet<string> {
+  if (!tabIds.has(tabId)) return tabIds;
+  const next = new Set(tabIds);
+  next.delete(tabId);
+  return next;
 }
 
 export function cancelPreviewSessionClose(
@@ -486,10 +489,10 @@ export function cancelPreviewSessionClose(
   tabId: string,
 ): void {
   updateThreadPreviewState(ref, (current) => {
-    const closingTabIds = withoutClosingTab(current, tabId);
-    if (!current.suppressedTabIds.has(tabId)) {
-      return closingTabIds === current.closingTabIds ? current : { ...current, closingTabIds };
+    if (current.closingTabIds.has(tabId)) {
+      return { ...current, closingTabIds: withoutTabId(current.closingTabIds, tabId) };
     }
+    if (!current.suppressedTabIds.has(tabId)) return current;
     const suppressedTabIds = new Set(current.suppressedTabIds);
     suppressedTabIds.delete(tabId);
     if (!snapshot) {

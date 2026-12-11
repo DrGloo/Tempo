@@ -483,6 +483,26 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
     }
   });
 
+  const markAuthUnverified = Effect.fn("ManagedServerProvider.markAuthUnverified")(function* (
+    message: string,
+  ) {
+    const snapshotToPublish = yield* Ref.modify(snapshotStateRef, (state) => {
+      if (!state.snapshot.enabled || state.snapshot.auth.status !== "authenticated") {
+        return [null, state] as const;
+      }
+      const snapshot: ServerProvider = {
+        ...state.snapshot,
+        status: "warning",
+        auth: { ...state.snapshot.auth, status: "unknown" },
+        message,
+      };
+      return [snapshot, { ...state, snapshot }] as const;
+    });
+    if (snapshotToPublish !== null) {
+      yield* PubSub.publish(changesPubSub, snapshotToPublish);
+    }
+  });
+
   const refreshSnapshot = Effect.fn("refreshSnapshot")(function* () {
     const nextSettings = yield* input.getSettings;
     const probed = yield* applySnapshot(nextSettings, {
@@ -755,6 +775,7 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
       .resolveMaintenance({ fresh: true })
       .pipe(Effect.andThen(refreshSnapshot), Effect.tapError(Effect.logError), Effect.orDie),
     applyUsageLimits,
+    markAuthUnverified,
     refreshUsage: () => refreshUsage(),
     get streamChanges() {
       return Stream.fromPubSub(changesPubSub);
