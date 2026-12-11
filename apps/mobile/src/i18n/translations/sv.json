@@ -4465,7 +4465,6 @@
   "318f262e7c81966a": "Provider-managed agent. Its work appears in the transcript.",
   "8f4c65f679c5c2ae": "Opens this agent's thread",
   "bf1748c788d31e19": "Opens a read-only view of this agent's thread on {label}",
-  "4c0433f2ec281a32": "Inga agenter i den här omgången.",
   "37043f9b36d8f4d8": "Reorder {0}",
   "b41a0050a71cc60d": "Move up and Move down reorder within this section. Other actions move between sections.",
   "035b0115bf807d00": "Move up",
@@ -5637,5 +5636,254 @@
   "7ec3759226a1888b": "Av som standard. Håller animerade bakgrunder stilla tills du slår på detta.",
   "a844b8ee11ea1d06": "Dämpa",
   "9d8a07827c079e83": "Bakgrundsgalleri",
-  "6ddbc7543b01c765": "Inbyggda loopar. Miniatyrerna står stilla; slå på Animera bakgrundsbild för att spela upp."
+  "6ddbc7543b01c765": "Inbyggda loopar. Miniatyrerna står stilla; slå på Animera bakgrundsbild för att spela upp.",
+  "a00650204a67f954": "Bara en adress som Tempo Connect hittat kan parkopplas direkt.",
+  "245c4473a9c5c88f": "Modeller",
+  "1eeeba74738311e6": "visa förbrukad användning",
+  "fb333d76045b519b": "Den här enheten är inte längre tillgänglig. Öppna den igen för att fortsätta.",
+  "ed38905fcb789a13": ["Din session på ", ["targetName"], " kan inte skapa parkopplingskoder."],
+  "44393bcb4395f090": ["Rekommenderas för ", ["language"], " · ", ["size"]],
+  "a225a064cdcfc41a": [["target"], " har inte godkänt den här enheten än."],
+  "20102b1884591f73": "Inga agenter än",
+  "a424fe10a4cfed9d": [
+    "Tempo på ",
+    ["host"],
+    " godtog inte den här enhetens inloggning. Försök igen, eller logga ut från Tempo Connect och logga in igen."
+  ],
+  "a7a253c5faa4cd0d": "Konfigurera leverantören på webben eller skrivbordet, eller välj en annan modell.",
+  "45ec8af7ad5160ba": "Det gick inte att läsa in transkriberingsmodeller",
+  "5850f79d2878dffd": "kvar",
+  "19ec7f443ee94399": "Uppdatera Tempo i den här miljön för att parkoppla direkt.",
+  "c7f781342da64658": ["Jämn takt: ", ["elapsed"], " % använt vid det här laget"],
+  "24c14f913d529100": "använt",
+  "38d7dab5d4d934bd": "Parkoppla direkt",
+  "7277ba8fdbec9bf4": "parkopplad direkt",
+  "e888395725d21116": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "% använt"
+  ],
+  "e88db7d860006478": "Modeller, molnleverantörer och mikrofoner",
+  "9cbfb8fc9be6b579": ["Bevakar pull requests ", ["references"]],
+  "dfed99393c514126": "Den här miljösessionen har gått ut. Uppdatera sidan eller parkoppla den här enheten igen.",
+  "99cddd640ca89e9f": "Slå på den för att länka utan parkopplingskod.",
+  "57b997ea239b01eb": "Miljön tog inte emot några autentiseringsuppgifter för den här begäran.",
+  "4caa6ffee1092bb4": "läs upp",
+  "99764ff16fb386f2": ["Den här enheten har inte behörighet att komma åt ", ["host"]],
+  "58ca2fa0558f5710": "Klar",
+  "5d91deb6e6c5cb88": "Redo",
+  "1ea17acfdb86b419": "Använd en parkopplingskod i stället",
+  "af6b4f3907152a1f": "Håll en dators relaterade trådar samlade i trådlistan, med trådar från andra projekt och datorer. Dess agenter kan läsa och ändra grupper. Slå på det för varje dator. Skapa och redigera grupper på webben eller datorn.",
+  "a10f79215faceff5": [["preview"], ", avstängd"],
+  "7a394a97cf7b831e": "använt",
+  "92482884b20a2264": "Avbryt trådinställningar",
+  "bc80ec6e30170e5f": "Transkribering på enheten",
+  "6981a79a41fb2188": "Spara",
+  "97ae0f5d60afd341": [
+    "Segment ",
+    ["index"],
+    ", ",
+    ["account"],
+    ", ",
+    ["used"],
+    " % använt, ",
+    ["timeLeft"],
+    " % av fönstret kvar"
+  ],
+  "be9c037310085460": [
+    "Den här enhetens inloggning till ",
+    ["host"],
+    " ger inte den åtkomst som krävs. Parkoppla den igen med en parkopplingslänk från ",
+    ["host"],
+    " som ger de behörigheter som behövs."
+  ],
+  "546215171deda60b": "text till tal",
+  "8b02d3cdb4d6ac64": "Starta Tempo där och återanslut sedan för att länka utan parkopplingskod.",
+  "71c594e13438765f": "stapelriktning",
+  "7a101aceb8045610": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " körs"],
+        "other": [["count"], " körs"]
+      }
+    ]
+  ],
+  "5b846858b8f65524": [
+    {
+      "t": "Text",
+      "i": 1,
+      "c": [
+        {
+          "i": 2,
+          "v": "v"
+        },
+        "%"
+      ]
+    },
+    " ",
+    "använt"
+  ],
+  "2e7dc4607c528a79": "Försök igen. Om det fortsätter att misslyckas, logga ut från Tempo Connect och logga in igen.",
+  "0f383e3376d7de0b": ["Kontrollerar åtkomst på ", ["target"], "…"],
+  "702686f194689cec": "Fråga inte igen",
+  "ef47854ab3206640": "Parkopplar…",
+  "fdf05ae83a79abfe": "Den här miljön är inte längre sparad.",
+  "392aee0f679754d8": "Du loggade ut från Tempo Connect under parkopplingen.",
+  "375a5129f8602c27": [["target"], " är avstängd i den här appen."],
+  "0f31682a17c49180": [["used"], " % använt"],
+  "308d0f4d21435be5": [["target"], " är inte online i Tempo."],
+  "58e50732a57c3e94": "Tas bort när du loggar ut från Tempo Connect eller byter konto.",
+  "f6b8265f592c9ff9": [
+    "Försök igen. Om det fortsätter att misslyckas, kontrollera eventuella proxys mellan den här enheten och ",
+    ["host"],
+    ", eller parkoppla den här enheten igen."
+  ],
+  "6a8ce5846e51d3bd": ["Stäng av ", ["server"], " för agenter i Tempo"],
+  "875130258f1dc96e": [
+    "Det gick inte att ladda upp ”",
+    ["name"],
+    "”. Kontrollera anslutningen och försök igen."
+  ],
+  "de533f3b7a625f7b": "Modellen är inte tillgänglig",
+  "5e35e364facce359": "Mikrofoner",
+  "b4239818d2052662": "Inte tillgängligt på den här enheten",
+  "9915f362476c5c3d": ["Redo på ", ["environment"]],
+  "2f27f3ecb9bf8c15": ["Miljön kunde inte utfärda en parkopplingskod: ", ["cause"]],
+  "88ce790ab2ad728f": "Körs före varje schemalagd körning. Agenten startar bara om skriptet avslutas med 0.",
+  "9bf9b364249a5911": [
+    "Segment ",
+    ["index"],
+    ", ",
+    ["account"],
+    ", ",
+    ["used"],
+    " % använt, ",
+    ["resetsIn"],
+    ", ",
+    [
+      "credits",
+      "plural",
+      {
+        "one": [["credits"], " återställningskredit sparad"],
+        "other": [["credits"], " återställningskrediter sparade"]
+      }
+    ]
+  ],
+  "e86e515f1ecc08b7": "Den här miljösessionen har återkallats. Parkoppla den här enheten igen för att återställa åtkomsten.",
+  "d3763974939986f2": "procent",
+  "688280f8a1e75025": "Stäng av",
+  "3db2fe8775c0c11c": "Miljösessionen har återkallats.",
+  "771962ef67527f6f": "Mellanslag för att använda",
+  "e38451cf750023a4": [
+    "Jämn takt: ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " % använt vid det här laget"
+  ],
+  "d26940b4c84bc412": "Det gick inte att parkoppla direkt",
+  "9a0dec0467a9d35e": ["Kunde inte ansluta till ", ["target"], "."],
+  "c58b93a7d1fc5b54": "Ärende",
+  "772245fdd12318ab": "användningsstaplar",
+  "488fc9e2bd5323f0": ["Ladda ned ", ["model"]],
+  "3706b4712aa54731": "Anslut till den här miljön innan du parkopplar direkt.",
+  "8aa9ad39cfb09049": "Reläet begränsar uppdateringar av agentaktivitet från den här miljön.",
+  "9fb5b0ab2b41bf4d": "Fyll gränsstaplarna från 0 % till 100 % använt i stället för att tömma den återstående kvoten.",
+  "e0714695efb14842": "hittades automatiskt",
+  "4f999b756625e3c9": ["Den här enhetens åtkomst till ", ["host"], " har återkallats"],
+  "4e35f20768655e8d": "Miljösessionen har gått ut.",
+  "296de0abdaad2844": [
+    "Den här enhetens session på ",
+    ["host"],
+    " har gått ut. Parkoppla den igen med en ny parkopplingslänk från ",
+    ["host"],
+    "."
+  ],
+  "caba0d2991f8a230": "Avancerat",
+  "d54834c9ff78cc32": "Kunde inte stänga av uppdateringar av agentaktivitet.",
+  "514df1d43762b1f4": "Välj en miljö under Transkribera på för att hantera dess modeller och molnleverantör.",
+  "60c30249e2f08911": "kvot",
+  "de9f2cc636afcbcc": [
+    "Segment ",
+    ["index"],
+    ", ",
+    ["account"],
+    ", ",
+    ["used"],
+    " % använt, ",
+    ["resetsIn"]
+  ],
+  "96b19540d3b0d48b": "Tempo Connect avvisade den här enhetens inloggningsbevis",
+  "133b5b6c6db541b9": ["Tempo på ", ["host"], " avvisade den här enhetens inloggningsbevis"],
+  "2f50aa20dc2b1bf0": "Trådgrupper",
+  "4b3c32488aeb6888": ["Den här enhetens session på ", ["host"], " har gått ut"],
+  "2c0262f6931c8c4d": ["Tempo på ", ["host"], " tog inte emot den här enhetens inloggning"],
+  "4d46008614db6682": "Anslut till den här miljön via Tempo Connect innan du parkopplar direkt.",
+  "7ee572efc5170f66": [["environment"], " returnerade inte sin modellista."],
+  "b751a2090c6d9411": "Körs före varje schemalagd körning. Agenten startar bara om skriptet avslutas med 0.",
+  "af3f008d527296eb": "Stoppa röstinmatning",
+  "e5335fa1b7001d1d": [
+    "Segment ",
+    ["index"],
+    ", ",
+    ["account"],
+    ", ",
+    ["used"],
+    " % använt, ",
+    [
+      "credits",
+      "plural",
+      {
+        "one": [["credits"], " återställningskredit sparad"],
+        "other": [["credits"], " återställningskrediter sparade"]
+      }
+    ]
+  ],
+  "19263db00cd9f2e1": "Modeller, molnleverantörer, mikrofoner och uppläsning",
+  "38d68ba0b865e92e": ["Segment ", ["index"], ", ", ["account"], ", ", ["used"], " % använt"],
+  "5a6ecd53c23f1ef1": [["address"], " · parkopplad direkt"],
+  "e5b172ccc7d67441": "Parkopplad direkt",
+  "f121312ffb55e385": [
+    "Den här enhetens session på ",
+    ["host"],
+    " har gått ut. Försök igen, eller logga ut från Tempo Connect och logga in igen."
+  ],
+  "c3a48b9bbe9004ae": "Visa förbrukad användning",
+  "515cd49a93147b17": "Den här enheten kunde inte signera parkopplingsbegäran.",
+  "2146c98fa97a90de": "talleverantör",
+  "36f90da0385c22bf": ["Ansluter till ", ["target"], "…"],
+  "2f534072153fe558": "Avstängd",
+  "cf60d69dc03bf548": "Den här rutten ändrades eller togs bort under parkopplingen.",
+  "c582e63ceef6b938": "Kontrollskript (valfritt)",
+  "f74bda2f439dc17e": [
+    "Den här enhetens åtkomst till ",
+    ["host"],
+    " har återkallats. Parkoppla den igen med en ny parkopplingslänk från ",
+    ["host"],
+    "."
+  ],
+  "055014fc8f5555d6": [
+    "Den här enhetens åtkomst till ",
+    ["host"],
+    " har återkallats. Försök igen, eller godkänn den här enheten igen på ",
+    ["host"],
+    "."
+  ],
+  "cfce15ec99663778": [
+    "Den här enhetens inloggning till ",
+    ["host"],
+    " ger inte den åtkomst som krävs. Försök igen, eller logga ut från Tempo Connect och logga in igen."
+  ],
+  "16c7db717f07a9cc": [
+    "Kontrollera om en omvänd proxy framför ",
+    ["host"],
+    " tar bort Authorization-huvudet, eller parkoppla den här enheten igen med en ny parkopplingslänk från ",
+    ["host"],
+    "."
+  ]
 }

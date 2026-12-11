@@ -9,6 +9,7 @@ import {
   PI_TEMPO_MCP_EXTENSION_FILENAME,
   PI_TEMPO_MCP_EXTENSION_SOURCE,
   TEMPO_MCP_BEARER_ENV,
+  TEMPO_MCP_BROWSER_TOOLS_ENV,
   TEMPO_MCP_URL_ENV,
   TEMPO_PI_AUTO_MODE_ENV,
   TEMPO_PI_RESUMED_STARTUP_ENV,
@@ -303,6 +304,7 @@ export function buildPiRpcLaunch(input: {
   // MCP credentials belong to this Tempo session; discard inherited server/parent credentials.
   delete environment[TEMPO_MCP_URL_ENV];
   delete environment[TEMPO_MCP_BEARER_ENV];
+  delete environment[TEMPO_MCP_BROWSER_TOOLS_ENV];
   delete environment[TEMPO_PI_MCP_EXTENSION_PATH_ENV];
   delete environment[TEMPO_PI_AUTO_MODE_ENV];
   delete environment[TEMPO_PI_RESUMED_STARTUP_ENV];
@@ -329,6 +331,8 @@ export function buildPiRpcLaunch(input: {
       ...(hasTempoMcp && input.mcpSession !== undefined
         ? {
             [TEMPO_MCP_URL_ENV]: input.mcpSession.endpoint,
+            [TEMPO_MCP_BROWSER_TOOLS_ENV]:
+              input.mcpSession.capabilities?.has("preview") === true ? "1" : "0",
             [TEMPO_MCP_BEARER_ENV]: bearerTokenFromAuthorizationHeader(
               input.mcpSession.authorizationHeader,
             ),

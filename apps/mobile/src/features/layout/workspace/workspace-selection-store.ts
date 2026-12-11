@@ -27,6 +27,7 @@ import {
   registerWorkspaceSelectionEnvironmentClearedListener,
   savePreferencesPatch,
 } from "../../../persistence/imperative";
+import type { ThreadWorkGroupScrollPosition } from "../../threads/thread-feed-scroll-position";
 import type { WorkspaceSelections } from "../../../persistence/mobile-preferences";
 import { appAtomRegistry } from "../../../state/atom-registry";
 import { resolveComposerDraftEnvironment } from "../../../state/new-task-draft-key";
@@ -44,6 +45,7 @@ import {
 import { workspaceRoutesOf } from "../workspace-overlay-routes";
 import {
   rememberedSettingsPage,
+  threadHasPageOpened,
   workspaceSelectionsIn,
   type WorkspaceSelectionCheck,
 } from "./workspace-tab-navigation";
@@ -65,6 +67,9 @@ let startedOpeningLaunchThreadKey: string | null = null;
 let launchLink: Promise<string | null> | null = null;
 let launchLinkRead: { readonly url: string | null } | null = null;
 const removedEnvironmentIds = new Set<string>();
+// The chat a tab switch or a cold start reopened by itself, until the user opens something.
+let reopened: WorkspaceSelections["threads"];
+let reopenings = 0;
 const MAX_REMEMBERED_DRAFT_FLOWS = 32;
 const rememberedDraftFlows = new Map<
   string,
@@ -360,6 +365,10 @@ export function recordWorkspaceSelections(state: NavigationState | undefined) {
         });
   const nextSession = workspaceSelectionsIn(routes, sessionSelections);
   const next = workspaceSelectionsIn(routes, selections);
+  // Opening another chat, or anything from the reopened one, makes what is on screen the user's.
+  if (reopened && (!sameThread(reopened, next.threads) || threadHasPageOpened(routes, reopened))) {
+    reopened = undefined;
+  }
   if (nextSession === sessionSelections && next === selections) return;
   sessionSelections = nextSession;
   selections = next;
@@ -367,6 +376,26 @@ export function recordWorkspaceSelections(state: NavigationState | undefined) {
     preferences: { workspaceSelections: withoutRouteKeys(next) },
   });
   refreshActiveLaunchHint();
+}
+
+function sameThread(
+  left: { readonly environmentId: string; readonly threadId: string },
+  right: { readonly environmentId: string; readonly threadId: string } | undefined,
+) {
+  return left.environmentId === right?.environmentId && left.threadId === right.threadId;
+}
+
+/** Marks the chat a tab switch reopened by itself; see `threadReopenedByTab`. */
+export function markWorkspaceThreadReopened(thread: WorkspaceSelections["threads"]) {
+  reopened = thread;
+  if (thread) reopenings += 1;
+}
+
+/** The number of the reopening that put this chat on screen, or null when somebody opened it. */
+export function workspaceThreadReopening(environmentId: EnvironmentId, threadId: ThreadId) {
+  return reopened !== undefined && sameThread(reopened, { environmentId, threadId })
+    ? reopenings
+    : null;
 }
 
 function environmentRemoved(environmentId: string) {
@@ -395,6 +424,40 @@ export const workspaceSelectionCheck: WorkspaceSelectionCheck = {
   pullRequest: (selection) => !environmentRemoved(selection.environmentId),
   issue: (selection) => !environmentRemoved(selection.environmentId),
 };
+
+// Where the remembered chat was read when its screen closed. Without columns the way to another
+// tab pops the chat, so its screen cannot keep the place itself.
+let leftPosition:
+  | (ThreadWorkGroupScrollPosition & { readonly environmentId: string; readonly threadId: string })
+  | undefined;
+
+/** Whether a closing chat screen is the remembered chat of a window without columns. */
+export function workspaceThreadKeepsPosition(environmentId: EnvironmentId, threadId: ThreadId) {
+  return (
+    REMEMBERS &&
+    selections.threads !== undefined &&
+    sameThread(selections.threads, { environmentId, threadId }) &&
+    !workspaceHasColumns()
+  );
+}
+
+/** Called by the remembered chat's closing screen; no position means it followed the end. */
+export function leaveWorkspaceThreadPosition(
+  environmentId: EnvironmentId,
+  threadId: ThreadId,
+  position: ThreadWorkGroupScrollPosition | undefined,
+) {
+  leftPosition = position && { ...position, environmentId, threadId };
+}
+
+/** Where a chat the workspace reopened by itself was read; a chat somebody opened has none. */
+export function workspaceThreadReturnPosition(environmentId: EnvironmentId, threadId: ThreadId) {
+  return workspaceThreadReopening(environmentId, threadId) !== null &&
+    leftPosition !== undefined &&
+    sameThread(leftPosition, { environmentId, threadId })
+    ? leftPosition
+    : undefined;
+}
 
 /** Whether the window lays the workspace out in columns, by the rule the layout itself uses. */
 export function workspaceHasColumns() {
@@ -440,6 +503,7 @@ export function readLaunchLink(): Promise<string | null> {
 function reopenedThreadURL(): string | null {
   const thread = selections.threads;
   if (!thread || !workspaceHasColumns() || !workspaceSelectionCheck.thread(thread)) return null;
+  markWorkspaceThreadReopened(thread);
   // createURL runs encodeURI over its path, which would encode each segment a second time.
   return `${Linking.createURL("/")}threads/${encodeURIComponent(thread.environmentId)}/${encodeURIComponent(thread.threadId)}`;
 }
@@ -506,4 +570,7 @@ export function resetWorkspaceSelectionStoreForTests(): void {
   launchLinkRead = null;
   removedEnvironmentIds.clear();
   rememberedDraftFlows.clear();
+  reopened = undefined;
+  reopenings = 0;
+  leftPosition = undefined;
 }

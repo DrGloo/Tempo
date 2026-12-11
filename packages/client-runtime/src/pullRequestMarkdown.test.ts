@@ -110,6 +110,21 @@ describe("pull request body segmentation", () => {
     expect(split(body)).toEqual([
       { id: "markdown:0", kind: "markdown", text: body, sourceOffset: 0 },
     ]);
+    // A tab-indented ``` is code under a top-level fence, but closes one in a list item.
+    for (const code of [
+      "  ```md\n\t```\nhttps://example.com/sample.mp4\n  ```",
+      "- List\n\n  ```md\n  https://example.com/sample.mp4\n\t```",
+    ]) {
+      expect(split(`${code}\n\nhttps://example.com/demo.mp4`)).toEqual([
+        { id: "markdown:0", kind: "markdown", text: code, sourceOffset: 0 },
+        {
+          id: "attachment:1",
+          kind: "attachment",
+          url: "https://example.com/demo.mp4",
+          media: "video",
+        },
+      ]);
+    }
   });
 
   // GitHub keeps CRLF in a body written in its web editor.
@@ -200,6 +215,49 @@ describe("pull request body segmentation", () => {
     expect(split(multilineSpan)).toEqual([
       { id: "markdown:0", kind: "markdown", text: multilineSpan, sourceOffset: 0 },
     ]);
+  });
+
+  it("does not open a backtick fence whose info string holds a backtick", () => {
+    const upload =
+      "https://github.com/user-attachments/assets/2f8c1a90-1b2c-4d5e-8f90-abcdef123456";
+    const prose = "``` and ` are handled differently now.";
+    const code = "```\nhttps://example.com/demo.mp4\n```";
+    expect(split(`${prose}\n\n${upload}\n\n${code}`)).toEqual([
+      { id: "markdown:0", kind: "markdown", text: prose, sourceOffset: 0 },
+      { id: "attachment:1", kind: "attachment", url: upload, media: "unknown" },
+      { id: "markdown:2", kind: "markdown", text: code, sourceOffset: 121 },
+    ]);
+    for (const literal of [
+      "```foo`\nhttps://example.com/demo.mp4\nbar```",
+      "~~~ `ts`\nhttps://example.com/demo.mp4\n~~~",
+    ]) {
+      expect(split(literal)).toEqual([
+        { id: "markdown:0", kind: "markdown", text: literal, sourceOffset: 0 },
+      ]);
+    }
+  });
+
+  it("never lifts media out of an HTML comment, while lifting media after it", () => {
+    const visible = {
+      id: "attachment:1",
+      kind: "attachment",
+      url: "https://example.org/visible.mp4",
+      media: "video",
+    };
+    // A fence inside a comment is hidden too, so it must not open a code block.
+    const comment = [
+      "<!--",
+      "https://example.org/hidden.mp4",
+      '<video src="https://example.org/hidden-tag.mp4"></video>',
+      "```",
+      "-->",
+    ].join("\n");
+    for (const hidden of [comment, "<!-- template hint -->"]) {
+      expect(split(`${hidden}\n\nhttps://example.org/visible.mp4`)).toEqual([
+        { id: "markdown:0", kind: "markdown", text: hidden, sourceOffset: 0 },
+        visible,
+      ]);
+    }
   });
 
   it("leaves an indented code line alone even when it is only a video link", () => {

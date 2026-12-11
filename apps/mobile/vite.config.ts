@@ -7,6 +7,7 @@ const reactTests = [
   "src/features/browser/LocalPreviewRouteScreen.test.tsx",
   "src/features/threads/ThreadGuestShareSheet.test.tsx",
   "src/features/threads/useSubmitAfterNativeImages.test.tsx",
+  "src/features/threads/useHandoffProject.test.tsx",
   "src/features/threads/git/GitBranchesSheet.test.tsx",
   "src/features/threads/git/GitConfirmSheet.test.tsx",
   "src/features/threads/git/GitCommitSheet.test.tsx",
@@ -28,8 +29,10 @@ const reactTests = [
   "src/features/pull-requests/usePullRequestList.test.tsx",
   "src/features/pull-requests/PullRequestInlineCommentScreen.test.tsx",
   "src/components/ui/AppBar.android.test.tsx",
+  "src/components/ui/AppBar.test.tsx",
   "src/components/ui/SearchField.test.tsx",
   "src/features/files/ZipArchiveView.test.tsx",
+  "src/features/files/WorkspaceFileWebPreview.test.tsx",
   "src/features/pull-requests/guide/useReviewGuide.test.tsx",
   "src/features/settings/SettingsServerControlsRouteScreen.test.tsx",
   "src/features/settings/SettingsScheduledTasksRouteScreen.test.tsx",
@@ -67,11 +70,50 @@ const babel: {
 const babelConfig = require("./babel.config.js")({ cache: () => {} });
 const testPlatform = process.env.TEMPO_MOBILE_TEST_PLATFORM === "android" ? "android" : "ios";
 
+// gt-react-native loads react-native and its hooks need <GTProvider>; tests get GT's core set up the way gt-react's initializeGTSPA does, which renders English without a provider.
+const gtTestModule = "\0gt-react-native";
+const gtReactNativeEntry = require.resolve("gt-react-native");
+const gtTestConfig = JSON.stringify({ defaultLocale: require("./gt.config.json").defaultLocale });
+const gtTestModuleCode = `
+import { useCallback as __gtUseCallback, useRef as __gtUseRef } from "react";
+import { useLocale as __gtUseLocale, useMessages as __gtUseMessages } from "@generaltranslation/react-core/hooks";
+import { I18nStore, ReactI18nCache, initializeI18nConfig, setI18nStore, setReactI18nCache } from "@generaltranslation/react-core/pure";
+import { ReadonlyConditionStore, createConditionStoreSingleton } from "gt-i18n/internal";
+const config = ${gtTestConfig};
+initializeI18nConfig(config, "SPA");
+setReactI18nCache(new ReactI18nCache(config));
+createConditionStoreSingleton().setConditionStore(new ReadonlyConditionStore({ locale: config.defaultLocale }));
+setI18nStore(new I18nStore());
+export * from "@generaltranslation/react-core/components";
+export * from "@generaltranslation/react-core/hooks";
+export * from "@generaltranslation/react-core/pure";
+export function useMessages(...args) {
+  const locale = __gtUseLocale();
+  const resolve = __gtUseMessages(...args);
+  const ref = __gtUseRef(resolve);
+  ref.current = resolve;
+  return __gtUseCallback((...callArgs) => ref.current(...callArgs), [locale]);
+}
+export const initializeGT = () => {};
+export const GTProvider = (props) => props.children;
+`;
+
 export default defineConfig({
-  resolve: {
-    // gt-react-native loads react-native; its testing entry does not, and renders English with no provider.
-    alias: [{ find: /^gt-react-native$/, replacement: "gt-react-native/testing" }],
-  },
+  plugins: [
+    {
+      name: "gt-react-native-test",
+      enforce: "pre",
+      resolveId(source, importer) {
+        if (source === "gt-react-native") return gtTestModule;
+        if (importer === gtTestModule) {
+          return this.resolve(source, gtReactNativeEntry, { skipSelf: true });
+        }
+      },
+      load(id) {
+        if (id === gtTestModule) return gtTestModuleCode;
+      },
+    },
+  ],
   test: {
     hookTimeout: 60_000,
     testTimeout: 60_000,

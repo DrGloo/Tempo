@@ -167,44 +167,47 @@ describe("closePreviewSession", () => {
       tabId,
       runtime: "server" as const,
     }));
-    for (const tab of tabs) applyPreviewServerSnapshot(threadRef, tab);
-    const browserTabs = () =>
-      useRightPanelStore
-        .getState()
-        .byThreadKey[scopedThreadKey(threadRef)]?.surfaces.filter(
-          (surface) => surface.kind === "preview",
-        )
-        .map((surface) => surface.id);
-    expect(browserTabs()).toEqual(["browser:tab-1", "browser:tab-2", "browser:tab-3"]);
+    try {
+      for (const tab of tabs) applyPreviewServerSnapshot(threadRef, tab);
+      const browserTabs = () =>
+        useRightPanelStore
+          .getState()
+          .byThreadKey[scopedThreadKey(threadRef)]?.surfaces.filter(
+            (surface) => surface.kind === "preview",
+          )
+          .map((surface) => surface.id);
+      expect(browserTabs()).toEqual(["browser:tab-1", "browser:tab-2", "browser:tab-3"]);
 
-    // Close all: the panel drops every surface, then releases each session in turn.
-    const [first, second, third] = tabs;
-    for (const surfaceId of ["browser:tab-1", "browser:tab-2"] as const) {
-      useRightPanelStore.getState().closeSurface(threadRef, surfaceId);
+      // Close all: the panel drops every surface, then releases each session in turn.
+      const [first, second, third] = tabs;
+      for (const surfaceId of ["browser:tab-1", "browser:tab-2"] as const) {
+        useRightPanelStore.getState().closeSurface(threadRef, surfaceId);
+      }
+      const finishers: Array<() => void> = [];
+      const closes = [first!, second!].map((tab) =>
+        closePreviewSession({
+          closePreview: () =>
+            new Promise<ReturnType<typeof AsyncResult.success<void>>>((resolve) => {
+              finishers.push(() => resolve(AsyncResult.success(undefined)));
+            }),
+          snapshot: tab,
+          tabId: tab.tabId,
+          threadRef,
+        }),
+      );
+      expect(browserTabs()).toEqual(["browser:tab-3"]);
+
+      applyPreviewServerSnapshot(threadRef, { ...third!, updatedAt: "2026-06-18T19:00:01.000Z" });
+      expect(browserTabs()).toEqual(["browser:tab-3"]);
+
+      finishers[0]?.();
+      await closes[0];
+      expect(browserTabs()).toEqual(["browser:tab-3"]);
+      finishers[1]?.();
+      await closes[1];
+      expect(browserTabs()).toEqual(["browser:tab-3"]);
+    } finally {
+      stopFollowing();
     }
-    const finishers: Array<() => void> = [];
-    const closes = [first!, second!].map((tab) =>
-      closePreviewSession({
-        closePreview: () =>
-          new Promise<ReturnType<typeof AsyncResult.success<void>>>((resolve) => {
-            finishers.push(() => resolve(AsyncResult.success(undefined)));
-          }),
-        snapshot: tab,
-        tabId: tab.tabId,
-        threadRef,
-      }),
-    );
-    expect(browserTabs()).toEqual(["browser:tab-3"]);
-
-    applyPreviewServerSnapshot(threadRef, { ...third!, updatedAt: "2026-06-18T19:00:01.000Z" });
-    expect(browserTabs()).toEqual(["browser:tab-3"]);
-
-    finishers[0]?.();
-    await closes[0];
-    expect(browserTabs()).toEqual(["browser:tab-3"]);
-    finishers[1]?.();
-    await closes[1];
-    expect(browserTabs()).toEqual(["browser:tab-3"]);
-    stopFollowing();
   });
 });

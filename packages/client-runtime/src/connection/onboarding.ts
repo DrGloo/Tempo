@@ -326,6 +326,9 @@ export const prepareBearerConnectionUpdate = Effect.fn(
       label,
       httpBaseUrl,
       wsBaseUrl: deriveWsBaseUrl(httpBaseUrl),
+      ...(entry.profile.value.pairedOver === undefined
+        ? {}
+        : { pairedOver: entry.profile.value.pairedOver }),
     }),
     credential: credential.value,
   });

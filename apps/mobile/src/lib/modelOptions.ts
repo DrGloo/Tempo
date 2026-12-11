@@ -12,6 +12,7 @@ import type {
   ProjectId,
   RuntimeMode,
   ServerConfig as TempoServerConfig,
+  ServerProvider,
 } from "@drgloo/contracts";
 import {
   isManagedDriverAllowed,
@@ -24,6 +25,25 @@ import {
 } from "@drgloo/shared/model";
 import { resolveModelShortName } from "@drgloo/client-runtime/provider-clients";
 import { resolveProvidersForCwd } from "@drgloo/client-runtime/providerSkills";
+import type { EnvironmentThreadShell } from "@drgloo/client-runtime/state/models";
+
+function resolveUnstartedThreadModelSelection(
+  thread: Pick<EnvironmentThreadShell, "modelSelection" | "latestRun" | "itemCount" | "runtime">,
+  providers: ReadonlyArray<ServerProvider>,
+  resolveDefault: () => ModelSelection | null,
+): ModelSelection {
+  const selection = thread.modelSelection;
+  if (thread.latestRun !== null || thread.itemCount > 0 || thread.runtime) return selection;
+  const provider = providers.find((entry) => entry.instanceId === selection.instanceId);
+  const unusable =
+    provider !== undefined &&
+    (!provider.enabled ||
+      provider.status === "disabled" ||
+      (!provider.installed &&
+        // A provider's first status, before its check finishes, also reads as not installed.
+        !(provider.status === "warning" && provider.auth.status === "unknown")));
+  return (unusable ? resolveDefault() : null) ?? selection;
+}
 
 /** The contracts `disallowedProviderMessage` English, as translatable sentences. */
 function disallowedProviderText(organization: string | undefined, label: string): string {
@@ -340,6 +360,23 @@ export function resolveNewTaskModelSelection(input: {
     input.modelOptions.find((option) => option.isDefault && !option.isUnavailable)?.selection ??
     input.modelOptions.find((option) => !option.isUnavailable)?.selection ??
     null
+  );
+}
+
+/** The thread's model, or the first usable one when its unstarted seed's agent can't run. */
+export function resolveThreadModelSelection(
+  config: TempoServerConfig | null | undefined,
+  thread: Parameters<typeof resolveUnstartedThreadModelSelection>[0] & {
+    readonly projectId: ProjectId;
+  },
+): ModelSelection {
+  return resolveUnstartedThreadModelSelection(thread, config?.providers ?? [], () =>
+    resolveNewTaskModelSelection({
+      draftSelection: null,
+      projectDefaultSelection: null,
+      stickySelection: null,
+      modelOptions: buildModelOptions(config, null, undefined, thread.projectId),
+    }),
   );
 }
 

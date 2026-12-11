@@ -167,6 +167,9 @@ class TempoComposerEditorModule : Module() {
       Prop("placeholder") { view: TempoComposerEditorView, placeholder: String ->
         view.setPlaceholder(placeholder)
       }
+      Prop("placeholderHint") { view: TempoComposerEditorView, placeholderHint: String ->
+        view.setPlaceholderHint(placeholderHint)
+      }
       Prop("fontFamily") { view: TempoComposerEditorView, fontFamily: String ->
         view.setFontFamily(fontFamily)
       }

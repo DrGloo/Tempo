@@ -12,7 +12,7 @@ import {
   type ConnectionCatalogEntry,
   type ConnectionRoute,
 } from "./catalog.ts";
-import { BearerConnectionTarget, type ConnectionTarget } from "./model.ts";
+import { BearerConnectionTarget, type ConnectionTarget, type PreparedConnection } from "./model.ts";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 
@@ -25,7 +25,7 @@ export type ConnectionRouteKind =
   | "public"
   | "ssh";
 
-export const RELAY_ROUTE_ID = "relay";
+const RELAY_ROUTE_ID = "relay";
 
 export function connectionRouteId(target: ConnectionTarget): string {
   switch (target._tag) {
@@ -118,6 +118,27 @@ export function connectionRouteKind(route: ConnectionRoute): ConnectionRouteKind
 export function routeKeepsItsHost(route: ConnectionRoute): boolean {
   if (routeHttpBaseUrl(route)?.startsWith("https:") === true) return true;
   return connectionRouteKind(route) === "loopback";
+}
+
+/**
+ * Whether uploads reach the server with no relay, tunnel, or forward between. Only then may a
+ * file pass the usual size cap, and the server checks the same from its side.
+ *
+ * `tailscalePeer` is the server's word that this socket's peer has a Tailscale address. A name
+ * alone cannot show that: a short MagicDNS name such as `desk` can also resolve on the LAN.
+ */
+export function isDirectUploadConnection(
+  connection: Pick<PreparedConnection, "target" | "httpBaseUrl"> | null,
+  tailscalePeer = false,
+): boolean {
+  const tag = connection?.target._tag;
+  if (tag !== "PrimaryConnectionTarget" && tag !== "BearerConnectionTarget") return false;
+  try {
+    const kind = directAddressKind(new URL(connection!.httpBaseUrl).hostname, tailscalePeer);
+    return kind === "loopback" || kind === "tailnet" || kind === "vpn";
+  } catch {
+    return false;
+  }
 }
 
 /** A loopback or LAN host answers within a few seconds or is not there. */
@@ -427,6 +448,7 @@ function withNetwork(route: ConnectionRoute, tailscale: boolean): ConnectionRout
         ...(profile.learned === undefined ? {} : { learned: profile.learned }),
         ...(profile.authorization === undefined ? {} : { authorization: profile.authorization }),
         ...(tailscale ? { network: "tailscale" as const } : {}),
+        ...(profile.pairedOver === undefined ? {} : { pairedOver: profile.pairedOver }),
       }),
     ),
   };
@@ -452,6 +474,43 @@ export function credentialConnectionId(connectionId: string): string {
 export function isLearned(route: ConnectionRoute): boolean {
   const profile = Option.getOrNull(route.profile);
   return profile?._tag === "BearerConnectionProfile" && profile.learned === true;
+}
+
+function _isRelayLearnedRoute(route: ConnectionRoute): boolean {
+  const profile = Option.getOrNull(route.profile);
+  return (
+    profile?._tag === "BearerConnectionProfile" &&
+    profile.learned === true &&
+    profile.authorization === "tempo-connect"
+  );
+}
+
+/** A route that signs in through Tempo Connect, so a code minted over it belongs to that account. */
+function _signsInThroughConnect(route: ConnectionRoute | undefined): boolean {
+  return (
+    route !== undefined &&
+    (route.target._tag === "RelayConnectionTarget" || isRelayLearnedRoute(route))
+  );
+}
+
+function _isPairedOverConnect(route: ConnectionRoute): boolean {
+  const profile = Option.getOrNull(route.profile);
+  return profile?._tag === "BearerConnectionProfile" && profile.pairedOver === "tempo-connect";
+}
+
+/**
+ * What a Tempo Connect sign-out leaves: no Connect route, nothing learned through it, and no
+ * address paired with a code minted over it, so the next account inherits none of them.
+ */
+export function routesAfterSignOut(
+  routes: ReadonlyArray<ConnectionRoute>,
+): ReadonlyArray<ConnectionRoute> {
+  return routes
+    .filter((route) => route.target._tag === "RelayConnectionTarget" || isPairedOverConnect(route))
+    .reduce(
+      (remaining, route) => routesAfterRemoving(remaining, connectionRouteId(route.target)),
+      routes,
+    );
 }
 
 /**
@@ -507,8 +566,9 @@ export function pendingRouteOrder(
   return pending.some((id, index) => id !== savedIds[index]) ? pending : null;
 }
 
+/** Whether a Tempo Connect sign-out removes the whole environment. */
 export function removedWithRelay(entry: ConnectionCatalogEntry): boolean {
-  return routesAfterRemoving(connectionRoutes(entry), RELAY_ROUTE_ID).length === 0;
+  return routesAfterSignOut(connectionRoutes(entry)).length === 0;
 }
 
 export function sshTargetKey(target: DesktopSshEnvironmentTarget): string {

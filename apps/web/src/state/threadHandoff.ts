@@ -24,3 +24,9 @@ registerThreadOverlay((threadKey) => {
 function _openThreadHandoffDialog(threadRef: ScopedThreadRef): void {
   appAtomRegistry.set(threadHandoffDialogThreadAtom, threadRef);
 }
+
+/** Failed moves this client closed, hidden until the environment clears them. */
+export const dismissedThreadHandoffsAtom = Atom.make<ReadonlySet<string>>(new Set<string>()).pipe(
+  Atom.keepAlive,
+  Atom.withLabel("thread-handoff:dismissed"),
+);

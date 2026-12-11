@@ -1,4 +1,4 @@
-import { foldRefSearchText, sanitizeNewRefName } from "@drgloo/shared/git";
+import { refSearchMatches, sanitizeNewRefName } from "@drgloo/shared/git";
 import { sourceControlClients } from "@drgloo/client-runtime/source-control-clients";
 import { changeRequestTermKind } from "../../lib/changeRequestTerm";
 import { resolveSendEnvMode } from "@drgloo/shared/projectSettings";
@@ -139,10 +139,10 @@ export function filterNewTaskBranches<T extends { readonly name: string }>(
   branches: ReadonlyArray<T>,
   rawQuery: string,
 ): ReadonlyArray<T> {
-  const query = foldRefSearchText(sanitizeNewRefName(rawQuery));
+  const query = sanitizeNewRefName(rawQuery);
   return query.length === 0
     ? branches
-    : branches.filter((branch) => foldRefSearchText(branch.name).includes(query));
+    : branches.filter((branch) => refSearchMatches(branch.name, query));
 }
 
 /**

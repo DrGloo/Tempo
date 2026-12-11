@@ -40,7 +40,30 @@ export default defineConfig({
   navigation: {
     sidebar: sidebarFromReadme(),
     actions: [{ href: "https://tempo.codes/download", label: "Download" }],
+    // The footer lists GitHub as a text link, like tempo.codes.
+    repo: false,
   },
+  // Mirrors the tempo.codes footer in apps/marketing/src/layouts/Layout.astro.
+  footer: {
+    copyright: `© ${new Date().getFullYear()} Tempo Tools Inc · MIT licensed`,
+    links: [
+      { label: "GitHub", href: "https://github.com/drgloo/tempo" },
+      { label: "Discord", href: "https://discord.gg/jn4EGJjrvv" },
+      { label: "Download", href: "https://tempo.codes/download" },
+      {
+        label: "iOS app",
+        href: "https://apps.apple.com/us/app/tempo-remote-claude-more/id6787819824",
+      },
+      {
+        label: "Android app",
+        href: "https://play.google.com/store/apps/details?id=com.tempotools.tempo",
+      },
+      { label: "Terms", href: "https://tempo.codes/terms-of-service" },
+      { label: "Privacy", href: "https://tempo.codes/privacy-policy" },
+      { label: "Security", href: "https://tempo.codes/security-policy" },
+    ],
+  },
+  ai: { openInChat: false },
   feedback: false,
   // apps/marketing serves the site-wide robots.txt.
   seo: { robots: false },

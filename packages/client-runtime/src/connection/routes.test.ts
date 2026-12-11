@@ -1,6 +1,8 @@
 import { EnvironmentId } from "@drgloo/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import * as Option from "effect/Option";
+import { mFallback } from "gt-i18n";
+import type { MFunctionType } from "gt-i18n/types";
 
 import {
   BearerConnectionProfile,
@@ -13,9 +15,11 @@ import {
   connectionRouteId,
   connectionRouteKind,
   connectionRouteLabel,
+  connectionRouteLabelText,
   credentialConnectionId,
   insertRoute,
   entryWithRoutes,
+  isDirectUploadConnection,
   isNearbyAddress,
   mergeLearnedRoutes,
   pendingRouteOrder,
@@ -111,6 +115,36 @@ describe("connection routes", () => {
     expect(isNearbyAddress("https://desk.tail1234.ts.net/")).toBe(false);
     expect(isNearbyAddress("https://desk.example.com/")).toBe(false);
     expect(isNearbyAddress("not a url")).toBe(false);
+  });
+
+  it("takes large uploads only on loopback and Tailscale routes it reaches itself", () => {
+    const connection = (route: ConnectionRoute, httpBaseUrl: string) => ({
+      target: route.target,
+      httpBaseUrl,
+    });
+    const direct = (httpBaseUrl: string) => isDirectUploadConnection(connection(LAN, httpBaseUrl));
+    expect(direct("http://127.0.0.1:3773/")).toBe(true);
+    expect(direct("https://desk.tail1234.ts.net/")).toBe(true);
+    expect(direct("http://100.101.102.103:3773/")).toBe(true);
+    expect(direct("http://192.168.1.10:3773/")).toBe(false);
+    expect(direct("https://desk.example.com/")).toBe(false);
+    // A short MagicDNS name also resolves on a LAN, so only the server's view of the peer counts.
+    expect(direct("http://desk:3773/")).toBe(false);
+    expect(isDirectUploadConnection(connection(LAN, "http://desk:3773/"), true)).toBe(true);
+    // A relay's address says nothing about the path the bytes take.
+    expect(isDirectUploadConnection(connection(RELAY, "http://127.0.0.1:3773/"), true)).toBe(false);
+    expect(isDirectUploadConnection(null)).toBe(false);
+  });
+
+  it("translates the Tailscale HTTPS label", () => {
+    const resolve: MFunctionType = (encodedMsg, options) => {
+      const english = mFallback(encodedMsg, options);
+      return `[${english}]` as typeof english;
+    };
+    expect(connectionRouteLabelText(TAILNET, resolve)).toBe("[Tailscale HTTPS]");
+    expect(
+      connectionRouteLabelText(direct("ts", "http://desk.tail1234.ts.net:3773/"), resolve),
+    ).toBe("Tailscale");
   });
 
   it("places a new route after faster kinds and ahead of Tempo Connect", () => {

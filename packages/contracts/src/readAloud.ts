@@ -12,7 +12,7 @@ export const SpeechSynthesisProvider = Schema.Union([
   Schema.Literal("local"),
 ]);
 export type SpeechSynthesisProvider = typeof SpeechSynthesisProvider.Type;
-export const READ_ALOUD_LABELS = {
+const _READ_ALOUD_LABELS = {
   off: "Off",
   system: "System voices",
   local: "Local model",
@@ -50,7 +50,7 @@ export const ReadAloudSettings = Schema.Struct({
 });
 export type ReadAloudSettings = typeof ReadAloudSettings.Type;
 /** The speeds clients offer, within the settings' range. */
-export const READ_ALOUD_SPEEDS = [0.75, 1, 1.25, 1.5] as const;
+const _READ_ALOUD_SPEEDS = [0.75, 1, 1.25, 1.5] as const;
 export const DEFAULT_READ_ALOUD_SETTINGS: ReadAloudSettings = {
   provider: "off",
   environmentId: null,

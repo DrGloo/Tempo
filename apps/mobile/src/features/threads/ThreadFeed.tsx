@@ -269,7 +269,10 @@ import {
   type ThreadHistoryGapSeam,
 } from "@drgloo/client-runtime/state/threads";
 import type { ThreadContentPresentation } from "./threadContentPresentation";
-import { type ThreadWorkGroupScrollPosition } from "./thread-feed-scroll-position";
+import {
+  resolveThreadWorkGroupInitialScroll,
+  type ThreadWorkGroupScrollPosition,
+} from "./thread-feed-scroll-position";
 import {
   collapsedWorkLogHeight,
   ThreadDisclosureChevron,
@@ -400,6 +403,8 @@ export interface ThreadFeedHistoryControls {
 }
 
 export interface ThreadFeedProps {
+  /** The cached messages can be out of date while the thread checks in; they dim until it is current. */
+  readonly syncing?: boolean;
   readonly toolCallVisibility?: ToolCallVisibility;
   readonly worktreeSetup?: WorktreeSetupCardProps | null;
   readonly preparingWorktree?: boolean;
@@ -426,6 +431,8 @@ export interface ThreadFeedProps {
   /** A message to scroll to once it is in the feed; see `onJumpedToMessage`. */
   readonly jumpToMessageId?: MessageId | null;
   readonly onJumpedToMessage?: () => void;
+  /** Opens the feed at this row instead of its end, when the first render holds the row. */
+  readonly resumePosition?: ThreadWorkGroupScrollPosition;
   readonly contentInsetEndAdjustment: SharedValue<number>;
   readonly keyboardOffset: number;
   readonly sendingWithKeyboard?: boolean;
@@ -3179,17 +3186,29 @@ function feedContentEnd(state: ReturnType<LegendListRef["getState"]>): number | 
   return position === undefined ? undefined : position + state.sizeAtIndex(last);
 }
 
+const SYNC_DIMMED_STYLE = { opacity: 0.76 } as const;
+
 function DisclosureRow(props: {
   itemKey: string;
   index: number;
   layout: DisclosureLayout | null;
+  dimmed: boolean;
   children: ReactNode;
 }) {
   if (props.layout === null) {
-    return <View collapsable={false}>{props.children}</View>;
+    return (
+      <View collapsable={false} style={props.dimmed ? SYNC_DIMMED_STYLE : undefined}>
+        {props.children}
+      </View>
+    );
   }
   return (
-    <AnimatedDisclosureRow itemKey={props.itemKey} index={props.index} layout={props.layout}>
+    <AnimatedDisclosureRow
+      itemKey={props.itemKey}
+      index={props.index}
+      layout={props.layout}
+      dimmed={props.dimmed}
+    >
       {props.children}
     </AnimatedDisclosureRow>
   );
@@ -3199,6 +3218,7 @@ function AnimatedDisclosureRow(props: {
   itemKey: string;
   index: number;
   layout: DisclosureLayout;
+  dimmed: boolean;
   children: ReactNode;
 }) {
   const { itemKey, layout } = props;
@@ -3240,14 +3260,22 @@ function AnimatedDisclosureRow(props: {
   return (
     <Animated.View
       collapsable={false}
-      style={{
-        opacity: entering && !layout.playing ? 0 : 1,
-        transform: [{ translateY: offset }],
-        transitionProperty: layout.playing ? (entering ? "opacity" : "transform") : "none",
-        transitionDuration: entering ? DISCLOSURE_DETAIL_FADE_MS : THREAD_DISCLOSURE_TRANSITION_MS,
-        transitionDelay: entering ? DISCLOSURE_DETAIL_DELAY_MS : 0,
-        transitionTimingFunction: "ease-out",
-      }}
+      style={
+        layout
+          ? {
+              opacity: entering && !layout.playing ? 0 : props.dimmed ? 0.76 : 1,
+              transform: [{ translateY: offset }],
+              transitionProperty: layout?.playing ? (entering ? "opacity" : "transform") : "none",
+              transitionDuration: entering
+                ? DISCLOSURE_DETAIL_FADE_MS
+                : THREAD_DISCLOSURE_TRANSITION_MS,
+              transitionDelay: entering ? DISCLOSURE_DETAIL_DELAY_MS : 0,
+              transitionTimingFunction: "ease-out",
+            }
+          : props.dimmed
+            ? SYNC_DIMMED_STYLE
+            : undefined
+      }
     >
       {props.children}
     </Animated.View>
@@ -3394,6 +3422,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   // Without the native contentInset, a list-header spacer clears the bar the column lays content under.
   const topContentInset = usesNativeAutomaticInsets ? 0 : columnTopInset;
   const anchorTopInset = usesNativeAutomaticInsets ? barInset : topContentInset;
+  const contentTopInsetOffset = usesNativeAutomaticInsets ? anchorTopInset : 0;
 
   const theme = useUniwindTheme();
   const iconSubtleColor = theme["--color-icon-subtle"];
@@ -3911,6 +3940,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   const openSetupDetails = () => setSetupDetailsThreadId(props.threadId);
   const listAppearanceData = {
     gt,
+    syncing: props.syncing,
     setupDetailsOpen,
     disclosureLayout,
     reduceMotion,
@@ -4065,6 +4095,10 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     workflowOpeningMessageId: workflowOpening?.messageId,
     setupAnchorIndex: props.worktreeSetup || props.preparingWorktree ? setupAnchorIndex : undefined,
   });
+  // The list reads its initial scroll once, so later rows cannot move a feed that opened at its end.
+  const [resumeScroll] = useState(() =>
+    resolveThreadWorkGroupInitialScroll(groupedFeed, props.resumePosition),
+  );
   const gapSeamsByRow = historyGapSeamsByRow(props.historyControls?.gaps, groupedFeed, (row) =>
     row.type === "guest-pending" || row.type === "pending-fold"
       ? undefined
@@ -4550,6 +4584,13 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
         itemKey={info.item.id}
         index={info.index}
         layout={disclosureLayout}
+        // Messages waiting to send are this device's own, so they stay clear.
+        dimmed={
+          props.syncing === true &&
+          info.item.type !== "guest-pending" &&
+          info.item.type !== "pending-fold" &&
+          info.item.pendingMessage === undefined
+        }
       >
         {rowBody}
       </DisclosureRow>
@@ -4639,16 +4680,26 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             scrollToOverflowEnabled
             estimatedItemSize={180}
             alignItemsAtEnd
-            initialScrollAtEnd
+            {...(resumeScroll
+              ? {
+                  // The position was read from the viewport's top, which the content inset covers.
+                  initialScrollIndex: {
+                    index: resumeScroll.index,
+                    viewOffset: resumeScroll.viewOffset - contentTopInsetOffset,
+                  },
+                }
+              : { initialScrollAtEnd: true })}
             onReady={() => {
               perfProbe?.mark("feed-ready");
               setLoadedListKey(feedThreadKey);
+              // A feed that opens at a row has no way to travel to its end, so it has landed.
+              if (resumeScroll) setLandedListKey(feedThreadKey);
               if (landingFallback.current !== null) {
                 clearTimeout(landingFallback.current);
                 landingFallback.current = null;
               }
               const landed = reportMetrics(true);
-              if (!landed) {
+              if (!landed && !resumeScroll) {
                 // Never leave the feed hidden if end following stalls short of the end.
                 landingFallback.current = setTimeout(() => {
                   landingFallback.current = null;

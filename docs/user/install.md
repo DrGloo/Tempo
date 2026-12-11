@@ -58,6 +58,8 @@ Download from [GitHub Releases](https://github.com/drgloo/tempo/releases) or ins
 | Arch Linux              | `yay -S tempo-bin` (or `yay -S tempo-nightly-bin`)                |
 | Nix (flakes, Nix 2.30+) | `nix profile add github:NixOS/nixpkgs/nixos-unstable#tempo`       |
 
+If you haven't added the Extras bucket, run `scoop bucket add extras` before installing with Scoop.
+
 - **Linux AppImage**: `chmod +x ./Tempo-*.AppImage && ./Tempo-*.AppImage` (x86_64 and ARM64). `.deb` self-updates with a password prompt; update AUR packages via your AUR helper (`yay -Syu`).
 - **NixOS / Home Manager**: Add `pkgs.tempo` to `environment.systemPackages` or `home.packages` (`tempo-desktop` launches the app; `tempo` is included). Update via Nix rather than the in-app updater.
 

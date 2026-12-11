@@ -4465,7 +4465,6 @@
   "318f262e7c81966a": "Provider-managed agent. Its work appears in the transcript.",
   "8f4c65f679c5c2ae": "Opens this agent's thread",
   "bf1748c788d31e19": "Opens a read-only view of this agent's thread on {label}",
-  "4c0433f2ec281a32": "Brak agentów w tej wymianie.",
   "37043f9b36d8f4d8": "Reorder {0}",
   "b41a0050a71cc60d": "Move up and Move down reorder within this section. Other actions move between sections.",
   "035b0115bf807d00": "Move up",
@@ -5637,5 +5636,260 @@
   "7ec3759226a1888b": "Off by default. Keeps animated wallpapers still until you turn this on.",
   "a844b8ee11ea1d06": "Dim",
   "9d8a07827c079e83": "Wallpaper gallery",
-  "6ddbc7543b01c765": "Built-in loops. Thumbnails stay still; turn on Animate wallpaper to play."
+  "6ddbc7543b01c765": "Built-in loops. Thumbnails stay still; turn on Animate wallpaper to play.",
+  "a00650204a67f954": "Bezpośrednio można sparować tylko adres znaleziony przez Tempo Connect.",
+  "245c4473a9c5c88f": "Modele",
+  "1eeeba74738311e6": "pokaż wykorzystane limity",
+  "fb333d76045b519b": "To urządzenie nie jest już dostępne. Otwórz je ponownie, aby kontynuować.",
+  "ed38905fcb789a13": ["Twoja sesja na ", ["targetName"], " nie może tworzyć kodów parowania."],
+  "44393bcb4395f090": ["Zalecany dla języka ", ["language"], " · ", ["size"]],
+  "a225a064cdcfc41a": ["Urządzenie nie zostało jeszcze zatwierdzone na ", ["target"], "."],
+  "20102b1884591f73": "Brak agentów",
+  "a424fe10a4cfed9d": [
+    "Tempo na ",
+    ["host"],
+    " nie zaakceptował logowania tego urządzenia. Spróbuj ponownie albo wyloguj się z Tempo Connect i zaloguj się ponownie."
+  ],
+  "a7a253c5faa4cd0d": "Skonfiguruj tego dostawcę na webie lub desktopie albo wybierz inny model.",
+  "45ec8af7ad5160ba": "Nie udało się wczytać modeli transkrypcji",
+  "5850f79d2878dffd": "pozostało",
+  "19ec7f443ee94399": "Zaktualizuj Tempo w tym środowisku, aby sparować bezpośrednio.",
+  "c7f781342da64658": ["Równe tempo: do tej pory wykorzystano ", ["elapsed"], "%"],
+  "24c14f913d529100": "wykorzystano",
+  "38d7dab5d4d934bd": "Sparuj bezpośrednio",
+  "7277ba8fdbec9bf4": "sparowano bezpośrednio",
+  "e888395725d21116": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "% wykorzystano"
+  ],
+  "e88db7d860006478": "Modele, dostawcy chmury i mikrofony",
+  "9cbfb8fc9be6b579": ["Obserwowanie pull requestów ", ["references"]],
+  "dfed99393c514126": "Ta sesja środowiska wygasła. Odśwież stronę lub sparuj to urządzenie ponownie.",
+  "99cddd640ca89e9f": "Włącz je, aby połączyć bez kodu parowania.",
+  "57b997ea239b01eb": "Środowisko nie otrzymało poświadczeń dla tego żądania.",
+  "4caa6ffee1092bb4": "czytanie na głos",
+  "99764ff16fb386f2": ["To urządzenie nie ma uprawnień do dostępu do ", ["host"]],
+  "58ca2fa0558f5710": "Gotowe",
+  "5d91deb6e6c5cb88": "Gotowe",
+  "1ea17acfdb86b419": "Użyj zamiast tego kodu parowania",
+  "af6b4f3907152a1f": "Trzymaj powiązane wątki komputera razem na liście wątków, z wątkami z innych projektów i komputerów. Jego agenci mogą odczytywać i zmieniać grupy. Włącz to dla każdego komputera. Grupy twórz i edytuj w wersji internetowej lub na komputerze.",
+  "a10f79215faceff5": [["preview"], ", wyłączony"],
+  "7a394a97cf7b831e": "wykorzystano",
+  "92482884b20a2264": "Anuluj ustawienia wątku",
+  "bc80ec6e30170e5f": "Transkrypcja na urządzeniu",
+  "6981a79a41fb2188": "Zapisz",
+  "97ae0f5d60afd341": [
+    "Segment ",
+    ["index"],
+    ", ",
+    ["account"],
+    ", wykorzystano ",
+    ["used"],
+    "%, pozostało ",
+    ["timeLeft"],
+    "% okna"
+  ],
+  "be9c037310085460": [
+    "Logowanie tego urządzenia do ",
+    ["host"],
+    " nie przyznaje wymaganego dostępu. Sparuj je ponownie za pomocą linku parowania z ",
+    ["host"],
+    ", który przyznaje potrzebne uprawnienia."
+  ],
+  "546215171deda60b": "zamiana tekstu na mowę",
+  "8b02d3cdb4d6ac64": "Uruchom tam Tempo, a następnie połącz się ponownie, aby połączyć bez kodu parowania.",
+  "71c594e13438765f": "kierunek paska",
+  "7a101aceb8045610": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " działają"],
+        "many": [["count"], " działa"],
+        "one": [["count"], " działa"],
+        "other": [["count"], " działa"]
+      }
+    ]
+  ],
+  "5b846858b8f65524": [
+    {
+      "t": "Text",
+      "i": 1,
+      "c": [
+        {
+          "i": 2,
+          "v": "v"
+        },
+        "%"
+      ]
+    },
+    " ",
+    "wykorzystano"
+  ],
+  "2e7dc4607c528a79": "Spróbuj ponownie. Jeśli błąd nadal występuje, wyloguj się z Tempo Connect i zaloguj się ponownie.",
+  "0f383e3376d7de0b": ["Sprawdzanie dostępu na ", ["target"], "…"],
+  "702686f194689cec": "Nie pytaj ponownie",
+  "ef47854ab3206640": "Parowanie…",
+  "fdf05ae83a79abfe": "To środowisko nie jest już zapisane.",
+  "392aee0f679754d8": "Wylogowano z Tempo Connect podczas parowania.",
+  "375a5129f8602c27": [["target"], " jest wyłączone w tej aplikacji."],
+  "0f31682a17c49180": ["wykorzystano ", ["used"], "%"],
+  "308d0f4d21435be5": [["target"], " nie jest online w Tempo."],
+  "58e50732a57c3e94": "Usuwane po wylogowaniu z Tempo Connect lub zmianie konta.",
+  "f6b8265f592c9ff9": [
+    "Spróbuj ponownie. Jeśli błąd nadal występuje, sprawdź ewentualne proxy między tym urządzeniem a ",
+    ["host"],
+    " albo sparuj to urządzenie ponownie."
+  ],
+  "6a8ce5846e51d3bd": ["Wyłącz ", ["server"], " dla agentów w Tempo"],
+  "875130258f1dc96e": [
+    "Nie udało się przesłać „",
+    ["name"],
+    "”. Sprawdź połączenie i spróbuj ponownie."
+  ],
+  "de533f3b7a625f7b": "Model niedostępny",
+  "5e35e364facce359": "Mikrofony",
+  "b4239818d2052662": "Niedostępne na tym urządzeniu",
+  "9915f362476c5c3d": ["Gotowy w ", ["environment"]],
+  "2f27f3ecb9bf8c15": ["Środowisko nie mogło wydać kodu parowania: ", ["cause"]],
+  "88ce790ab2ad728f": "Uruchamia się przed każdym zaplanowanym uruchomieniem. Agent startuje tylko, gdy skrypt zakończy się kodem 0.",
+  "9bf9b364249a5911": [
+    "Segment ",
+    ["index"],
+    ", ",
+    ["account"],
+    ", wykorzystano ",
+    ["used"],
+    "%, ",
+    ["resetsIn"],
+    ", ",
+    [
+      "credits",
+      "plural",
+      {
+        "few": ["zgromadzono ", ["credits"], " kredyty resetu"],
+        "many": ["zgromadzono ", ["credits"], " kredytów resetu"],
+        "one": ["zgromadzono ", ["credits"], " kredyt resetu"],
+        "other": ["zgromadzono ", ["credits"], " kredytów resetu"]
+      }
+    ]
+  ],
+  "e86e515f1ecc08b7": "Ta sesja środowiska została odwołana. Sparuj to urządzenie ponownie, aby przywrócić dostęp.",
+  "d3763974939986f2": "procent",
+  "688280f8a1e75025": "Wyłącz",
+  "3db2fe8775c0c11c": "Sesja środowiska została odwołana.",
+  "771962ef67527f6f": "Spacja, by użyć",
+  "e38451cf750023a4": [
+    "Równe tempo: ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "% wykorzystano do tej pory"
+  ],
+  "d26940b4c84bc412": "Nie udało się sparować bezpośrednio",
+  "9a0dec0467a9d35e": ["Nie udało się połączyć z ", ["target"], "."],
+  "c58b93a7d1fc5b54": "Zgłoszenie",
+  "772245fdd12318ab": "paski użycia",
+  "488fc9e2bd5323f0": ["Pobierz ", ["model"]],
+  "3706b4712aa54731": "Połącz się z tym środowiskiem przed bezpośrednim parowaniem.",
+  "8aa9ad39cfb09049": "Relay ogranicza aktualizacje aktywności agenta z tego środowiska.",
+  "9fb5b0ab2b41bf4d": "Wypełniaj paski limitów od 0% do 100% wykorzystania zamiast zmniejszać pozostały limit.",
+  "e0714695efb14842": "znaleziono automatycznie",
+  "4f999b756625e3c9": ["Dostęp tego urządzenia do ", ["host"], " został odwołany"],
+  "4e35f20768655e8d": "Sesja środowiska wygasła.",
+  "296de0abdaad2844": [
+    "Sesja tego urządzenia na ",
+    ["host"],
+    " wygasła. Sparuj je ponownie z nowym linkiem parowania z ",
+    ["host"],
+    "."
+  ],
+  "caba0d2991f8a230": "Zaawansowane",
+  "d54834c9ff78cc32": "Nie udało się wyłączyć aktualizacji aktywności agenta.",
+  "514df1d43762b1f4": "Wybierz środowisko w sekcji Transkrybuj na, aby zarządzać jego modelami i dostawcą chmury.",
+  "60c30249e2f08911": "limit",
+  "de9f2cc636afcbcc": [
+    "Segment ",
+    ["index"],
+    ", ",
+    ["account"],
+    ", wykorzystano ",
+    ["used"],
+    "%, ",
+    ["resetsIn"]
+  ],
+  "96b19540d3b0d48b": "Tempo Connect odrzuciło dowód logowania tego urządzenia",
+  "133b5b6c6db541b9": ["Tempo na ", ["host"], " odrzucił dowód logowania tego urządzenia"],
+  "2f50aa20dc2b1bf0": "Grupy wątków",
+  "4b3c32488aeb6888": ["Sesja tego urządzenia na ", ["host"], " wygasła"],
+  "2c0262f6931c8c4d": ["Tempo na ", ["host"], " nie otrzymał logowania tego urządzenia"],
+  "4d46008614db6682": "Połącz się z tym środowiskiem przez Tempo Connect przed bezpośrednim parowaniem.",
+  "7ee572efc5170f66": [["environment"], " nie zwróciło listy modeli."],
+  "b751a2090c6d9411": "Uruchamia się przed każdym zaplanowanym uruchomieniem. Agent startuje tylko, gdy skrypt zakończy się kodem 0.",
+  "af3f008d527296eb": "Zatrzymaj wejście głosowe",
+  "e5335fa1b7001d1d": [
+    "Segment ",
+    ["index"],
+    ", ",
+    ["account"],
+    ", wykorzystano ",
+    ["used"],
+    "%, ",
+    [
+      "credits",
+      "plural",
+      {
+        "few": ["zgromadzono ", ["credits"], " kredyty resetu"],
+        "many": ["zgromadzono ", ["credits"], " kredytów resetu"],
+        "one": ["zgromadzono ", ["credits"], " kredyt resetu"],
+        "other": ["zgromadzono ", ["credits"], " kredytów resetu"]
+      }
+    ]
+  ],
+  "19263db00cd9f2e1": "Modele, dostawcy chmury, mikrofony i czytanie na głos",
+  "38d68ba0b865e92e": ["Segment ", ["index"], ", ", ["account"], ", wykorzystano ", ["used"], "%"],
+  "5a6ecd53c23f1ef1": [["address"], " · sparowano bezpośrednio"],
+  "e5b172ccc7d67441": "Sparowano bezpośrednio",
+  "f121312ffb55e385": [
+    "Sesja tego urządzenia na ",
+    ["host"],
+    " wygasła. Spróbuj ponownie albo wyloguj się z Tempo Connect i zaloguj się ponownie."
+  ],
+  "c3a48b9bbe9004ae": "Pokaż wykorzystane limity",
+  "515cd49a93147b17": "To urządzenie nie mogło podpisać żądania parowania.",
+  "2146c98fa97a90de": "dostawca mowy",
+  "36f90da0385c22bf": ["Łączenie z ", ["target"], "…"],
+  "2f534072153fe558": "Wyłączony",
+  "cf60d69dc03bf548": "Podczas parowania ta trasa została zmieniona lub usunięta.",
+  "c582e63ceef6b938": "Skrypt warunku (opcjonalnie)",
+  "f74bda2f439dc17e": [
+    "Dostęp tego urządzenia do ",
+    ["host"],
+    " został odwołany. Sparuj je ponownie z nowym linkiem parowania z ",
+    ["host"],
+    "."
+  ],
+  "055014fc8f5555d6": [
+    "Dostęp tego urządzenia do ",
+    ["host"],
+    " został odwołany. Spróbuj ponownie albo zatwierdź to urządzenie ponownie na ",
+    ["host"],
+    "."
+  ],
+  "cfce15ec99663778": [
+    "Logowanie tego urządzenia do ",
+    ["host"],
+    " nie przyznaje wymaganego dostępu. Spróbuj ponownie albo wyloguj się z Tempo Connect i zaloguj się ponownie."
+  ],
+  "16c7db717f07a9cc": [
+    "Sprawdź, czy reverse proxy przed ",
+    ["host"],
+    " nie usuwa nagłówka Authorization, albo sparuj to urządzenie ponownie z nowym linkiem parowania z ",
+    ["host"],
+    "."
+  ]
 }

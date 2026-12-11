@@ -1,10 +1,15 @@
 import { use } from "react";
-import { useMessages } from "gt-react";
+import { useMessages } from "../../i18n/messages";
 import { FileDiff } from "@pierre/diffs/react";
 import { isUserAuthoredReviewComment } from "@drgloo/shared/reviewCommentFormat";
 import { useRenderedAppearance } from "../../hooks/useTheme";
 import { DiffWorkerPoolProvider } from "../DiffWorkerPoolProvider";
-import { getRenderablePatch, diffThemeName, resolveFileDiffPath } from "../../lib/diffRendering";
+import {
+  DIFF_SURFACE_THEME_UNSAFE_CSS,
+  getRenderablePatch,
+  resolveDiffThemeName,
+  resolveFileDiffPath,
+} from "../../lib/diffRendering";
 import { PREFERRED_HIGHLIGHTER } from "../../lib/syntaxHighlighting";
 import ChatMarkdown from "../ChatMarkdown";
 import type { MarkdownExtensions } from "../../markdown/wordsHast";
@@ -26,7 +31,7 @@ export default function UserMessageReviewCommentCard({
 }) {
   const m = useMessages();
   const renderedAppearance = useRenderedAppearance();
-  const themeName = diffThemeName(renderedAppearance);
+  const diffThemeName = resolveDiffThemeName(renderedAppearance);
   const ctx = use(TimelineRowCtx);
   const patch = buildReviewCommentRenderablePatch(comment);
   const renderablePatch = getRenderablePatch(patch, `review-comment:${comment.id}`, undefined, m);
@@ -73,8 +78,10 @@ export default function UserMessageReviewCommentCard({
               options={{
                 collapsed: false,
                 diffStyle: "unified",
-                theme: themeName,
+                theme: diffThemeName,
+                themeType: renderedAppearance,
                 preferredHighlighter: PREFERRED_HIGHLIGHTER,
+                unsafeCSS: DIFF_SURFACE_THEME_UNSAFE_CSS,
               }}
             />
           ))}

@@ -19,7 +19,7 @@ These are Tempo's defaults. The user's explicit instructions outrank them; repo 
   `- \`tempo_thread_launch\` and \`create_threads\` make new top-level threads, only when the user asks for a new thread. "Subagent", "delegate", and "parallel" never mean one. Worktree thread: set \`workspaceStrategy\`. Honor a requested base. Otherwise independent work uses the default branch as \`remote/branch\` with \`startFromOrigin:true\`; with no remote, use the local default. Required unpublished commits and dependent work use their local base. Shell worktrees don't bind it, and no checkout setup in its prompt. No \`workspaceStrategy\`: project root, not your worktree.
 - Given a thread id, \`tempo_thread_read\` it before you answer about it. Asked to settle a thread, this one too: \`tempo_thread_organize\`.
 - Another machine: \`tempo_environment_links\` lists linked ones. Pass its \`environmentId\` and that machine's \`threadId\` to Tempo tools. Continuing this thread there: \`tempo_thread_handoff\`, not a delegate.
-- Unlinked ("delegate this to my vps"): \`tempo_environment_link\` with a \`hint\` from the user's words, never a pairing code in chat. No link tools: say to enable Settings → Labs → Linked environments.
+- Unlinked ("delegate this to my vps"): \`tempo_environment_link\` with a \`hint\` from the user's words, never a pairing code in chat.
 - In your reply, mention a thread by its \`link\`, verbatim, never a plain title or bare id.
 - A login, token, PIN, pairing code or sudo password only the user can give: call \`request_secret\`, not a chat ask or a handoff. Not for access you have. Sudo: if \`sudo -n <cmd>\` needs a password, use \`delivery: "file"\` and run \`sudo -S -p '' <cmd> < "$file"\`; the password takes stdin, so give other input as a file argument. Asked only to schedule: \`schedule_task\` without running its prompt.
 - Adding or changing an MCP server for Tempo's agents: \`tempo_mcp_server_update\`, not \`settings.json\` unless asked.
@@ -118,6 +118,7 @@ export interface TempoAcpInstructionState {
   readonly interactionMode: ProviderInteractionMode;
   readonly hasTempoMcp: boolean;
   readonly hasDeviceTools: boolean;
+  readonly hasBrowserTools: boolean;
   readonly autoMode?: boolean;
   readonly toolExposure?: McpToolExposureMode | undefined;
 }
@@ -134,6 +135,7 @@ export function tempoAcpPromptWithInstructions(input: {
     input.previousState?.interactionMode === input.state.interactionMode &&
     input.previousState.hasTempoMcp === input.state.hasTempoMcp &&
     input.previousState.hasDeviceTools === input.state.hasDeviceTools &&
+    input.previousState.hasBrowserTools === input.state.hasBrowserTools &&
     (input.previousState.autoMode === true) === (input.state.autoMode === true) &&
     input.previousState.toolExposure === input.state.toolExposure
   ) {
@@ -145,7 +147,7 @@ export function tempoAcpPromptWithInstructions(input: {
       : TEMPO_ACP_DEFAULT_MODE_INSTRUCTIONS,
     ...(input.state.hasTempoMcp
       ? [
-          TEMPO_BROWSER_TOOL_INSTRUCTIONS.trim(),
+          ...(input.state.hasBrowserTools ? [TEMPO_BROWSER_TOOL_INSTRUCTIONS.trim()] : []),
           ...(input.state.hasDeviceTools ? [TEMPO_DEVICE_TOOL_INSTRUCTIONS] : []),
           tempoOrchestrationInstructions(input.state.autoMode).trim(),
           ...(input.state.toolExposure === "deferred-proxy"
@@ -158,10 +160,14 @@ export function tempoAcpPromptWithInstructions(input: {
   return `<tempo_instructions>\n${instructions.join("\n\n")}\n</tempo_instructions>\n\n<user_request>\n${input.prompt}\n</user_request>`;
 }
 
-const orchestrationInstructions = (hasDeviceTools: boolean, autoMode = false) =>
-  hasDeviceTools
-    ? `${tempoOrchestrationInstructions(autoMode)}\n${TEMPO_DEVICE_TOOL_INSTRUCTIONS}\n`
-    : tempoOrchestrationInstructions(autoMode);
+const orchestrationInstructions = (
+  hasDeviceTools: boolean,
+  hasBrowserTools: boolean,
+  autoMode = false,
+) =>
+  tempoOrchestrationInstructions(autoMode) +
+  (hasBrowserTools ? `\n${TEMPO_BROWSER_TOOL_INSTRUCTIONS.trim()}\n` : "") +
+  (hasDeviceTools ? `\n${TEMPO_DEVICE_TOOL_INSTRUCTIONS}\n` : "");
 
 function prependTempoOrchestrationInstructions(prompt: string, instructions: string): string {
   return `<tempo_orchestration_instructions>${instructions.trim()}</tempo_orchestration_instructions>\n\n<user_request>\n${prompt}\n</user_request>`;
@@ -172,8 +178,10 @@ export function tempoOrchestrationPrompt(input: {
   readonly prompt: string;
   readonly hasTempoMcp: boolean;
   readonly hasDeviceTools: boolean;
+  readonly hasBrowserTools: boolean;
   readonly orchestrationDelivered: boolean;
   readonly deviceInstructionsDelivered: boolean;
+  readonly browserInstructionsDelivered: boolean;
   readonly autoMode?: boolean;
   /** Guidance for this provider's own tools, sent until `providerInstructionsDelivered`. */
   readonly providerInstructions?: string;
@@ -181,11 +189,16 @@ export function tempoOrchestrationPrompt(input: {
 }): string {
   if (!input.hasTempoMcp) return input.prompt;
   const instructions = [
-    !input.orchestrationDelivered
-      ? orchestrationInstructions(input.hasDeviceTools, input.autoMode)
-      : input.hasDeviceTools && !input.deviceInstructionsDelivered
-        ? TEMPO_DEVICE_TOOL_INSTRUCTIONS
-        : undefined,
+    ...(input.orchestrationDelivered
+      ? [
+          input.hasBrowserTools && !input.browserInstructionsDelivered
+            ? TEMPO_BROWSER_TOOL_INSTRUCTIONS
+            : undefined,
+          input.hasDeviceTools && !input.deviceInstructionsDelivered
+            ? TEMPO_DEVICE_TOOL_INSTRUCTIONS
+            : undefined,
+        ]
+      : [orchestrationInstructions(input.hasDeviceTools, input.hasBrowserTools, input.autoMode)]),
     input.providerInstructionsDelivered === true ? undefined : input.providerInstructions,
   ].flatMap((part) => (part === undefined ? [] : [part.trim()]));
   return instructions.length === 0
@@ -196,7 +209,10 @@ export function tempoOrchestrationPrompt(input: {
 export function tempoOrchestrationSystemPrompt(
   hasTempoMcp: boolean,
   hasDeviceTools: boolean,
+  hasBrowserTools = false,
   autoMode = false,
 ): string | undefined {
-  return hasTempoMcp ? orchestrationInstructions(hasDeviceTools, autoMode) : undefined;
+  return hasTempoMcp
+    ? orchestrationInstructions(hasDeviceTools, hasBrowserTools, autoMode)
+    : undefined;
 }

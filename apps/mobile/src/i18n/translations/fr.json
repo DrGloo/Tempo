@@ -4465,7 +4465,6 @@
   "318f262e7c81966a": "Provider-managed agent. Its work appears in the transcript.",
   "8f4c65f679c5c2ae": "Opens this agent's thread",
   "bf1748c788d31e19": "Opens a read-only view of this agent's thread on {label}",
-  "4c0433f2ec281a32": "Aucun agent dans ce tour.",
   "37043f9b36d8f4d8": "Reorder {0}",
   "b41a0050a71cc60d": "Move up and Move down reorder within this section. Other actions move between sections.",
   "035b0115bf807d00": "Move up",
@@ -5637,5 +5636,258 @@
   "7ec3759226a1888b": "Désactivé par défaut. Garde les fonds d’écran animés immobiles jusqu’à ce que vous l’activiez.",
   "a844b8ee11ea1d06": "Assombrir",
   "9d8a07827c079e83": "Galerie de fonds d’écran",
-  "6ddbc7543b01c765": "Boucles intégrées. Les miniatures restent immobiles ; activez Animer le fond d’écran pour lire."
+  "6ddbc7543b01c765": "Boucles intégrées. Les miniatures restent immobiles ; activez Animer le fond d’écran pour lire.",
+  "a00650204a67f954": "Seule une adresse trouvée par Tempo Connect peut être associée directement.",
+  "245c4473a9c5c88f": "Modèles",
+  "1eeeba74738311e6": "afficher la consommation",
+  "fb333d76045b519b": "Cet appareil n’est plus disponible. Rouvrez-le pour continuer.",
+  "ed38905fcb789a13": [
+    "Votre session sur ",
+    ["targetName"],
+    " ne peut pas créer de codes d’appairage."
+  ],
+  "44393bcb4395f090": ["Recommandé pour ", ["language"], " · ", ["size"]],
+  "a225a064cdcfc41a": [["target"], " n’a pas encore approuvé cet appareil."],
+  "20102b1884591f73": "Pas encore d’agent",
+  "a424fe10a4cfed9d": [
+    "Tempo sur ",
+    ["host"],
+    " n’a pas accepté la connexion de cet appareil. Réessayez, ou déconnectez-vous de Tempo Connect puis reconnectez-vous."
+  ],
+  "a7a253c5faa4cd0d": "Configurez ce fournisseur sur le web ou le bureau, ou sélectionnez un autre modèle.",
+  "45ec8af7ad5160ba": "Impossible de charger les modèles de transcription",
+  "5850f79d2878dffd": "restant",
+  "19ec7f443ee94399": "Mettez à jour Tempo sur cet environnement pour l’associer directement.",
+  "c7f781342da64658": ["Rythme régulier : ", ["elapsed"], " % utilisés à ce stade"],
+  "24c14f913d529100": "utilisé",
+  "38d7dab5d4d934bd": "Associer directement",
+  "7277ba8fdbec9bf4": "associé directement",
+  "e888395725d21116": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "% utilisés"
+  ],
+  "e88db7d860006478": "Modèles, fournisseurs cloud et micros",
+  "9cbfb8fc9be6b579": ["Suivi des demandes de fusion ", ["references"]],
+  "dfed99393c514126": "Cette session d’environnement a expiré. Actualisez la page ou appairez cet appareil à nouveau.",
+  "99cddd640ca89e9f": "Activez-le pour associer sans code d’appairage.",
+  "57b997ea239b01eb": "L’environnement n’a reçu aucun identifiant pour cette requête.",
+  "4caa6ffee1092bb4": "lecture à voix haute",
+  "99764ff16fb386f2": ["Cet appareil n’a pas la permission d’accéder à ", ["host"]],
+  "58ca2fa0558f5710": "Terminé",
+  "5d91deb6e6c5cb88": "Prêt",
+  "1ea17acfdb86b419": "Utiliser plutôt un code d’appairage",
+  "af6b4f3907152a1f": "Garde ensemble dans la liste des fils les fils liés d'une machine, avec des fils d'autres projets et machines. Ses agents peuvent lire et modifier les groupes. Activez-le pour chaque machine. Créez et modifiez les groupes sur le Web ou sur ordinateur.",
+  "a10f79215faceff5": [["preview"], ", désactivé"],
+  "7a394a97cf7b831e": "utilisé",
+  "92482884b20a2264": "Annuler les paramètres du fil",
+  "bc80ec6e30170e5f": "Transcription sur l’appareil",
+  "6981a79a41fb2188": "Enregistrer",
+  "97ae0f5d60afd341": [
+    "Segment ",
+    ["index"],
+    ", ",
+    ["account"],
+    ", ",
+    ["used"],
+    " % utilisé, ",
+    ["timeLeft"],
+    " % de la fenêtre restant"
+  ],
+  "be9c037310085460": [
+    "La connexion de cet appareil à ",
+    ["host"],
+    " n’accorde pas l’accès requis. Appairez-le à nouveau avec un lien d’appairage depuis ",
+    ["host"],
+    " qui accorde les permissions nécessaires."
+  ],
+  "546215171deda60b": "synthèse vocale",
+  "8b02d3cdb4d6ac64": "Lancez Tempo dessus, puis reconnectez-vous pour associer sans code d’appairage.",
+  "71c594e13438765f": "sens des barres",
+  "7a101aceb8045610": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " en cours"],
+        "other": [["count"], " en cours"]
+      }
+    ]
+  ],
+  "5b846858b8f65524": [
+    {
+      "t": "Text",
+      "i": 1,
+      "c": [
+        {
+          "i": 2,
+          "v": "v"
+        },
+        "%"
+      ]
+    },
+    " ",
+    "utilisés"
+  ],
+  "2e7dc4607c528a79": "Réessayez. Si l’échec persiste, déconnectez-vous de Tempo Connect puis reconnectez-vous.",
+  "0f383e3376d7de0b": ["Vérification de l’accès sur ", ["target"], "…"],
+  "702686f194689cec": "Ne plus demander",
+  "ef47854ab3206640": "Association…",
+  "fdf05ae83a79abfe": "Cet environnement n’est plus enregistré.",
+  "392aee0f679754d8": "Vous vous êtes déconnecté de Tempo Connect pendant l’association.",
+  "375a5129f8602c27": [["target"], " est désactivé dans cette app."],
+  "0f31682a17c49180": [["used"], " % utilisé"],
+  "308d0f4d21435be5": [["target"], " n’est pas en ligne dans Tempo."],
+  "58e50732a57c3e94": "Supprimé lorsque vous vous déconnectez de Tempo Connect ou changez de compte.",
+  "f6b8265f592c9ff9": [
+    "Réessayez. Si l’échec persiste, vérifiez tout proxy entre cet appareil et ",
+    ["host"],
+    ", ou appairez cet appareil à nouveau."
+  ],
+  "6a8ce5846e51d3bd": ["Désactiver ", ["server"], " pour les agents dans Tempo"],
+  "875130258f1dc96e": [
+    "Impossible d’envoyer « ",
+    ["name"],
+    " ». Vérifiez la connexion et réessayez."
+  ],
+  "de533f3b7a625f7b": "Modèle indisponible",
+  "5e35e364facce359": "Micros",
+  "b4239818d2052662": "Non disponible sur cet appareil",
+  "9915f362476c5c3d": ["Prêt sur ", ["environment"]],
+  "2f27f3ecb9bf8c15": ["L’environnement n’a pas pu émettre de code d’association : ", ["cause"]],
+  "88ce790ab2ad728f": "S'exécute avant chaque exécution planifiée. L'agent ne démarre que si le script se termine avec 0.",
+  "9bf9b364249a5911": [
+    "Segment ",
+    ["index"],
+    ", ",
+    ["account"],
+    ", ",
+    ["used"],
+    " % utilisé, ",
+    ["resetsIn"],
+    ", ",
+    [
+      "credits",
+      "plural",
+      {
+        "one": [["credits"], " crédit de réinitialisation en réserve"],
+        "other": [["credits"], " crédits de réinitialisation en réserve"]
+      }
+    ]
+  ],
+  "e86e515f1ecc08b7": "Cette session d’environnement a été révoquée. Appairez cet appareil à nouveau pour rétablir l’accès.",
+  "d3763974939986f2": "pourcentage",
+  "688280f8a1e75025": "Désactiver",
+  "3db2fe8775c0c11c": "La session de l’environnement a été révoquée.",
+  "771962ef67527f6f": "Espace pour utiliser",
+  "e38451cf750023a4": [
+    "Rythme régulier : ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " % utilisé à ce stade"
+  ],
+  "d26940b4c84bc412": "Impossible d’associer directement",
+  "9a0dec0467a9d35e": ["Impossible de se connecter à ", ["target"], "."],
+  "c58b93a7d1fc5b54": "Ticket",
+  "772245fdd12318ab": "barres d’utilisation",
+  "488fc9e2bd5323f0": ["Télécharger ", ["model"]],
+  "3706b4712aa54731": "Connectez-vous à cet environnement avant de l’associer directement.",
+  "8aa9ad39cfb09049": "Le relais limite les mises à jour d'activité de l'agent provenant de cet environnement.",
+  "9fb5b0ab2b41bf4d": "Remplir les barres de limites de 0 % à 100 % utilisés au lieu de vider le quota restant.",
+  "e0714695efb14842": "trouvée automatiquement",
+  "4f999b756625e3c9": ["L’accès de cet appareil à ", ["host"], " a été révoqué"],
+  "4e35f20768655e8d": "La session de l’environnement a expiré.",
+  "296de0abdaad2844": [
+    "La session de cet appareil sur ",
+    ["host"],
+    " a expiré. Appairez-le à nouveau avec un nouveau lien d’appairage depuis ",
+    ["host"],
+    "."
+  ],
+  "caba0d2991f8a230": "Avancé",
+  "d54834c9ff78cc32": "Impossible de désactiver les mises à jour de l’activité des agents.",
+  "514df1d43762b1f4": "Choisissez un environnement sous Transcrire sur pour gérer ses modèles et son fournisseur cloud.",
+  "60c30249e2f08911": "quota",
+  "de9f2cc636afcbcc": [
+    "Segment ",
+    ["index"],
+    ", ",
+    ["account"],
+    ", ",
+    ["used"],
+    " % utilisé, ",
+    ["resetsIn"]
+  ],
+  "96b19540d3b0d48b": "Tempo Connect a rejeté la preuve de connexion de cet appareil",
+  "133b5b6c6db541b9": ["Tempo sur ", ["host"], " a rejeté la preuve de connexion de cet appareil"],
+  "2f50aa20dc2b1bf0": "Groupes de fils",
+  "4b3c32488aeb6888": ["La session de cet appareil sur ", ["host"], " a expiré"],
+  "2c0262f6931c8c4d": ["Tempo sur ", ["host"], " n’a pas reçu la connexion de cet appareil"],
+  "4d46008614db6682": "Connectez-vous à cet environnement via Tempo Connect avant de l’associer directement.",
+  "7ee572efc5170f66": [["environment"], " n’a pas renvoyé sa liste de modèles."],
+  "b751a2090c6d9411": "S'exécute avant chaque exécution planifiée. L'agent ne démarre que si le script se termine avec 0.",
+  "af3f008d527296eb": "Arrêter la saisie vocale",
+  "e5335fa1b7001d1d": [
+    "Segment ",
+    ["index"],
+    ", ",
+    ["account"],
+    ", ",
+    ["used"],
+    " % utilisé, ",
+    [
+      "credits",
+      "plural",
+      {
+        "one": [["credits"], " crédit de réinitialisation en réserve"],
+        "other": [["credits"], " crédits de réinitialisation en réserve"]
+      }
+    ]
+  ],
+  "19263db00cd9f2e1": "Modèles, fournisseurs cloud, micros et lecture à voix haute",
+  "38d68ba0b865e92e": ["Segment ", ["index"], ", ", ["account"], ", ", ["used"], " % utilisé"],
+  "5a6ecd53c23f1ef1": [["address"], " · associé directement"],
+  "e5b172ccc7d67441": "Associé directement",
+  "f121312ffb55e385": [
+    "La session de cet appareil sur ",
+    ["host"],
+    " a expiré. Réessayez, ou déconnectez-vous de Tempo Connect puis reconnectez-vous."
+  ],
+  "c3a48b9bbe9004ae": "Afficher la consommation",
+  "515cd49a93147b17": "Cet appareil n’a pas pu signer la demande d’association.",
+  "2146c98fa97a90de": "fournisseur vocal",
+  "36f90da0385c22bf": ["Connexion à ", ["target"], "…"],
+  "2f534072153fe558": "Désactivé",
+  "cf60d69dc03bf548": "Cette route a été modifiée ou supprimée pendant l’association.",
+  "c582e63ceef6b938": "Script de contrôle (facultatif)",
+  "f74bda2f439dc17e": [
+    "L’accès de cet appareil à ",
+    ["host"],
+    " a été révoqué. Appairez-le à nouveau avec un nouveau lien d’appairage depuis ",
+    ["host"],
+    "."
+  ],
+  "055014fc8f5555d6": [
+    "L’accès de cet appareil à ",
+    ["host"],
+    " a été révoqué. Réessayez, ou approuvez à nouveau cet appareil sur ",
+    ["host"],
+    "."
+  ],
+  "cfce15ec99663778": [
+    "La connexion de cet appareil à ",
+    ["host"],
+    " n’accorde pas l’accès requis. Réessayez, ou déconnectez-vous de Tempo Connect puis reconnectez-vous."
+  ],
+  "16c7db717f07a9cc": [
+    "Vérifiez si un proxy inverse devant ",
+    ["host"],
+    " supprime l’en-tête Authorization, ou appairez à nouveau cet appareil avec un nouveau lien d’appairage depuis ",
+    ["host"],
+    "."
+  ]
 }

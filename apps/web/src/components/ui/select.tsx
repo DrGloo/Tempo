@@ -9,6 +9,7 @@ import type * as React from "react";
 import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 import { OpenPopupRegistration, PopupActionsProvider, usePopupActionsRef } from "./open-popups";
+import { usePortalContainer } from "./portal-container";
 
 function Select<Value, Multiple extends boolean | undefined = false>(
   props: SelectPrimitive.Root.Props<Value, Multiple>,
@@ -144,7 +145,7 @@ function SelectPopup({
   const [listElement, setListElement] = useState<HTMLDivElement | null>(null);
   const listScrolls = useScrollsPastRounding(listElement);
   return (
-    <SelectPrimitive.Portal>
+    <SelectPrimitive.Portal container={usePortalContainer()}>
       <OpenPopupRegistration />
       <SelectPrimitive.Positioner
         align={align}

@@ -4465,7 +4465,6 @@
   "318f262e7c81966a": "Provider-managed agent. Its work appears in the transcript.",
   "8f4c65f679c5c2ae": "Opens this agent's thread",
   "bf1748c788d31e19": "Opens a read-only view of this agent's thread on {label}",
-  "4c0433f2ec281a32": "Keine Agenten in dieser Runde.",
   "37043f9b36d8f4d8": "Reorder {0}",
   "b41a0050a71cc60d": "Move up and Move down reorder within this section. Other actions move between sections.",
   "035b0115bf807d00": "Move up",
@@ -5637,5 +5636,258 @@
   "7ec3759226a1888b": "Standardmäßig aus. Hält animierte Hintergründe still, bis du dies einschaltest.",
   "a844b8ee11ea1d06": "Abdunkeln",
   "9d8a07827c079e83": "Hintergrundbild-Galerie",
-  "6ddbc7543b01c765": "Eingebaute Loops. Vorschaubilder bleiben still; aktiviere „Hintergrundbild animieren“ zum Abspielen."
+  "6ddbc7543b01c765": "Eingebaute Loops. Vorschaubilder bleiben still; aktiviere „Hintergrundbild animieren“ zum Abspielen.",
+  "a00650204a67f954": "Nur eine Adresse, die Tempo Connect gefunden hat, kann direkt gekoppelt werden.",
+  "245c4473a9c5c88f": "Modelle",
+  "1eeeba74738311e6": "verbrauchte nutzung anzeigen",
+  "fb333d76045b519b": "Dieses Gerät ist nicht mehr verfügbar. Öffne es erneut, um fortzufahren.",
+  "ed38905fcb789a13": [
+    "Deine Sitzung auf ",
+    ["targetName"],
+    " kann keine Kopplungscodes erstellen."
+  ],
+  "44393bcb4395f090": ["Empfohlen für ", ["language"], " · ", ["size"]],
+  "a225a064cdcfc41a": [["target"], " hat dieses Gerät noch nicht genehmigt."],
+  "20102b1884591f73": "Noch keine Agenten",
+  "a424fe10a4cfed9d": [
+    "Tempo auf ",
+    ["host"],
+    " hat die Anmeldung dieses Geräts nicht akzeptiert. Versuche es erneut oder melde dich bei Tempo Connect ab und wieder an."
+  ],
+  "a7a253c5faa4cd0d": "Richte diesen Anbieter im Web oder auf dem Desktop ein oder wähle ein anderes Modell.",
+  "45ec8af7ad5160ba": "Transkriptionsmodelle konnten nicht geladen werden",
+  "5850f79d2878dffd": "übrig",
+  "19ec7f443ee94399": "Aktualisiere Tempo in dieser Umgebung, um direkt zu koppeln.",
+  "c7f781342da64658": ["Gleichmäßiges Tempo: jetzt ", ["elapsed"], " % verbraucht"],
+  "24c14f913d529100": "verbraucht",
+  "38d7dab5d4d934bd": "Direkt koppeln",
+  "7277ba8fdbec9bf4": "direkt gekoppelt",
+  "e888395725d21116": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "% verbraucht"
+  ],
+  "e88db7d860006478": "Modelle, Cloud-Anbieter und Mikrofone",
+  "9cbfb8fc9be6b579": ["Pull Requests ", ["references"], " werden beobachtet"],
+  "dfed99393c514126": "Diese Umgebungssitzung ist abgelaufen. Lade die Seite neu oder kopple dieses Gerät erneut.",
+  "99cddd640ca89e9f": "Einschalten, um ohne Kopplungscode zu verknüpfen.",
+  "57b997ea239b01eb": "Die Umgebung hat keine Zugangsdaten für diese Anfrage erhalten.",
+  "4caa6ffee1092bb4": "vorlesen",
+  "99764ff16fb386f2": ["Dieses Gerät hat keine Berechtigung für den Zugriff auf ", ["host"]],
+  "58ca2fa0558f5710": "Fertig",
+  "5d91deb6e6c5cb88": "Bereit",
+  "1ea17acfdb86b419": "Stattdessen einen Kopplungscode verwenden",
+  "af6b4f3907152a1f": "Hält zusammengehörige Threads eines Rechners in der Thread-Liste zusammen, auch mit Threads aus anderen Projekten und von anderen Rechnern. Seine Agenten können Gruppen lesen und ändern. Schalte es für jeden Rechner ein. Gruppen erstellst und bearbeitest du im Web oder auf dem Desktop.",
+  "a10f79215faceff5": [["preview"], ", deaktiviert"],
+  "7a394a97cf7b831e": "verbraucht",
+  "92482884b20a2264": "Thread-Einstellungen abbrechen",
+  "bc80ec6e30170e5f": "Transkription auf dem Gerät",
+  "6981a79a41fb2188": "Speichern",
+  "97ae0f5d60afd341": [
+    "Segment ",
+    ["index"],
+    ", ",
+    ["account"],
+    ", ",
+    ["used"],
+    " % verbraucht, ",
+    ["timeLeft"],
+    " % des Zeitfensters übrig"
+  ],
+  "be9c037310085460": [
+    "Die Anmeldung dieses Geräts bei ",
+    ["host"],
+    " gewährt nicht den erforderlichen Zugriff. Kopple es erneut mit einem Kopplungslink von ",
+    ["host"],
+    ", der die benötigten Berechtigungen enthält."
+  ],
+  "546215171deda60b": "sprachausgabe",
+  "8b02d3cdb4d6ac64": "Starte Tempo dort und verbinde dich neu, um ohne Kopplungscode zu verknüpfen.",
+  "71c594e13438765f": "balkenrichtung",
+  "7a101aceb8045610": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " läuft"],
+        "other": [["count"], " laufen"]
+      }
+    ]
+  ],
+  "5b846858b8f65524": [
+    {
+      "t": "Text",
+      "i": 1,
+      "c": [
+        {
+          "i": 2,
+          "v": "v"
+        },
+        "%"
+      ]
+    },
+    " ",
+    "verbraucht"
+  ],
+  "2e7dc4607c528a79": "Versuche es erneut. Wenn es weiterhin fehlschlägt, melde dich bei Tempo Connect ab und wieder an.",
+  "0f383e3376d7de0b": ["Zugriff auf ", ["target"], " wird geprüft…"],
+  "702686f194689cec": "Nicht mehr fragen",
+  "ef47854ab3206640": "Wird gekoppelt…",
+  "fdf05ae83a79abfe": "Diese Umgebung ist nicht mehr gespeichert.",
+  "392aee0f679754d8": "Du hast dich während der Kopplung von Tempo Connect abgemeldet.",
+  "375a5129f8602c27": [["target"], " ist in dieser App ausgeschaltet."],
+  "0f31682a17c49180": [["used"], " % verbraucht"],
+  "308d0f4d21435be5": [["target"], " ist in Tempo nicht online."],
+  "58e50732a57c3e94": "Wird entfernt, wenn du dich von Tempo Connect abmeldest oder das Konto wechselst.",
+  "f6b8265f592c9ff9": [
+    "Versuche es erneut. Wenn es weiterhin fehlschlägt, prüfe eventuelle Proxys zwischen diesem Gerät und ",
+    ["host"],
+    " oder kopple dieses Gerät erneut."
+  ],
+  "6a8ce5846e51d3bd": [["server"], " für Agenten in Tempo deaktivieren"],
+  "875130258f1dc96e": [
+    "„",
+    ["name"],
+    "“ konnte nicht hochgeladen werden. Prüfe die Verbindung und versuche es erneut."
+  ],
+  "de533f3b7a625f7b": "Modell nicht verfügbar",
+  "5e35e364facce359": "Mikrofone",
+  "b4239818d2052662": "Auf diesem Gerät nicht verfügbar",
+  "9915f362476c5c3d": ["Bereit auf ", ["environment"]],
+  "2f27f3ecb9bf8c15": ["Die Umgebung konnte keinen Kopplungscode ausstellen: ", ["cause"]],
+  "88ce790ab2ad728f": "Läuft vor jedem geplanten Lauf. Der Agent startet nur, wenn es mit 0 endet.",
+  "9bf9b364249a5911": [
+    "Segment ",
+    ["index"],
+    ", ",
+    ["account"],
+    ", ",
+    ["used"],
+    " % verbraucht, ",
+    ["resetsIn"],
+    ", ",
+    [
+      "credits",
+      "plural",
+      {
+        "one": [["credits"], " Reset-Guthaben angespart"],
+        "other": [["credits"], " Reset-Guthaben angespart"]
+      }
+    ]
+  ],
+  "e86e515f1ecc08b7": "Diese Umgebungssitzung wurde widerrufen. Kopple dieses Gerät erneut, um den Zugriff wiederherzustellen.",
+  "d3763974939986f2": "prozent",
+  "688280f8a1e75025": "Deaktivieren",
+  "3db2fe8775c0c11c": "Die Umgebungssitzung wurde widerrufen.",
+  "771962ef67527f6f": "Leertaste zum Übernehmen",
+  "e38451cf750023a4": [
+    "Gleichmäßiges Tempo: ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " % sollten jetzt verbraucht sein"
+  ],
+  "d26940b4c84bc412": "Direkte Kopplung fehlgeschlagen",
+  "9a0dec0467a9d35e": ["Verbindung zu ", ["target"], " konnte nicht hergestellt werden."],
+  "c58b93a7d1fc5b54": "Issue",
+  "772245fdd12318ab": "nutzungsbalken",
+  "488fc9e2bd5323f0": [["model"], " herunterladen"],
+  "3706b4712aa54731": "Verbinde dich mit dieser Umgebung, bevor du direkt koppelst.",
+  "8aa9ad39cfb09049": "Das Relay begrenzt Agentenaktivitäts-Updates von dieser Umgebung.",
+  "9fb5b0ab2b41bf4d": "Nutzungsbalken von 0 % bis 100 % Verbrauch füllen, statt die verbleibende Menge zu leeren.",
+  "e0714695efb14842": "automatisch gefunden",
+  "4f999b756625e3c9": ["Der Zugriff dieses Geräts auf ", ["host"], " wurde widerrufen"],
+  "4e35f20768655e8d": "Die Umgebungssitzung ist abgelaufen.",
+  "296de0abdaad2844": [
+    "Die Sitzung dieses Geräts auf ",
+    ["host"],
+    " ist abgelaufen. Kopple es erneut mit einem neuen Kopplungslink von ",
+    ["host"],
+    "."
+  ],
+  "caba0d2991f8a230": "Erweitert",
+  "d54834c9ff78cc32": "Updates zur Agentenaktivität konnten nicht deaktiviert werden.",
+  "514df1d43762b1f4": "Wähle unter „Transkribieren auf“ eine Umgebung, um ihre Modelle und ihren Cloud-Anbieter zu verwalten.",
+  "60c30249e2f08911": "kontingent",
+  "de9f2cc636afcbcc": [
+    "Segment ",
+    ["index"],
+    ", ",
+    ["account"],
+    ", ",
+    ["used"],
+    " % verbraucht, ",
+    ["resetsIn"]
+  ],
+  "96b19540d3b0d48b": "Tempo Connect hat den Anmeldenachweis dieses Geräts abgelehnt",
+  "133b5b6c6db541b9": ["Tempo auf ", ["host"], " hat den Anmeldenachweis dieses Geräts abgelehnt"],
+  "2f50aa20dc2b1bf0": "Thread-Gruppen",
+  "4b3c32488aeb6888": ["Die Sitzung dieses Geräts auf ", ["host"], " ist abgelaufen"],
+  "2c0262f6931c8c4d": ["Tempo auf ", ["host"], " hat die Anmeldung dieses Geräts nicht erhalten"],
+  "4d46008614db6682": "Verbinde dich über Tempo Connect mit dieser Umgebung, bevor du direkt koppelst.",
+  "7ee572efc5170f66": [["environment"], " hat seine Modellliste nicht zurückgegeben."],
+  "b751a2090c6d9411": "Läuft vor jedem geplanten Lauf. Der Agent startet nur, wenn es mit 0 endet.",
+  "af3f008d527296eb": "Spracheingabe stoppen",
+  "e5335fa1b7001d1d": [
+    "Segment ",
+    ["index"],
+    ", ",
+    ["account"],
+    ", ",
+    ["used"],
+    " % verbraucht, ",
+    [
+      "credits",
+      "plural",
+      {
+        "one": [["credits"], " Reset-Guthaben angespart"],
+        "other": [["credits"], " Reset-Guthaben angespart"]
+      }
+    ]
+  ],
+  "19263db00cd9f2e1": "Modelle, Cloud-Anbieter, Mikrofone und Vorlesen",
+  "38d68ba0b865e92e": ["Segment ", ["index"], ", ", ["account"], ", ", ["used"], " % verbraucht"],
+  "5a6ecd53c23f1ef1": [["address"], " · direkt gekoppelt"],
+  "e5b172ccc7d67441": "Direkt gekoppelt",
+  "f121312ffb55e385": [
+    "Die Sitzung dieses Geräts auf ",
+    ["host"],
+    " ist abgelaufen. Versuche es erneut oder melde dich bei Tempo Connect ab und wieder an."
+  ],
+  "c3a48b9bbe9004ae": "Verbrauchte Nutzung anzeigen",
+  "515cd49a93147b17": "Dieses Gerät konnte die Kopplungsanfrage nicht signieren.",
+  "2146c98fa97a90de": "sprachanbieter",
+  "36f90da0385c22bf": ["Verbindung zu ", ["target"], " wird hergestellt…"],
+  "2f534072153fe558": "Deaktiviert",
+  "cf60d69dc03bf548": "Diese Route wurde während der Kopplung geändert oder entfernt.",
+  "c582e63ceef6b938": "Gate-Skript (optional)",
+  "f74bda2f439dc17e": [
+    "Der Zugriff dieses Geräts auf ",
+    ["host"],
+    " wurde widerrufen. Kopple es erneut mit einem neuen Kopplungslink von ",
+    ["host"],
+    "."
+  ],
+  "055014fc8f5555d6": [
+    "Der Zugriff dieses Geräts auf ",
+    ["host"],
+    " wurde widerrufen. Versuche es erneut oder genehmige dieses Gerät auf ",
+    ["host"],
+    " erneut."
+  ],
+  "cfce15ec99663778": [
+    "Die Anmeldung dieses Geräts bei ",
+    ["host"],
+    " gewährt nicht den erforderlichen Zugriff. Versuche es erneut oder melde dich bei Tempo Connect ab und wieder an."
+  ],
+  "16c7db717f07a9cc": [
+    "Prüfe, ob ein Reverse-Proxy vor ",
+    ["host"],
+    " den Authorization-Header entfernt, oder kopple dieses Gerät erneut mit einem neuen Kopplungslink von ",
+    ["host"],
+    "."
+  ]
 }

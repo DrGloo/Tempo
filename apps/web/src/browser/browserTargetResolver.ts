@@ -4,7 +4,11 @@ import type {
   PreviewUrlResolution,
 } from "@drgloo/contracts";
 import { isLoopbackHost, normalizePreviewUrl } from "@drgloo/shared/preview";
-import { isLocalLoopbackHost, isPrivateNetworkHost } from "@drgloo/shared/hostClassification";
+import {
+  isLocalLoopbackHost,
+  isPrivateNetworkHost,
+  isWildcardHost,
+} from "@drgloo/shared/hostClassification";
 
 import type { ConnectionTarget } from "@drgloo/client-runtime/connection";
 
@@ -76,7 +80,8 @@ const resolveLoopbackUrlOrThrow = (
 ): string => {
   const normalizedUrl = normalizePreviewUrl(rawUrl);
   const parsed = new URL(normalizedUrl);
-  if (tunnelled || !isLoopbackHost(parsed.hostname)) return normalizedUrl;
+  const host = parsed.hostname;
+  if (tunnelled || (!isLoopbackHost(host) && !isWildcardHost(host))) return normalizedUrl;
   const target = readPreparedConnection(environmentId)?.target;
   if (target && reachesEnvironmentLoopback(target)) return normalizedUrl;
   return resolveEnvironmentPortTarget(

@@ -9,6 +9,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { openAttachmentInViewer } from "../../lib/attachmentDownload";
 import { nativeSvgPreviewUri } from "../../lib/svgDataUrl";
+import { useRefreshAssetUrl } from "../../state/assets";
 import { useMediaActions } from "../../state/mediaActions";
 import type {
   FilePreviewImages,
@@ -34,7 +35,15 @@ function PdfDocumentPreview(props: {
 }) {
   const gt = useGT();
   const insets = useSafeAreaInsets();
-  const media = useMediaActions(props.source.actionsSource);
+  const media = useMediaActions(props.source.actionsSource, props.onRequestClose);
+  const remote =
+    props.source.actionsSource && "resource" in props.source.actionsSource
+      ? props.source.actionsSource
+      : null;
+  const refreshAssetUrl = useRefreshAssetUrl(
+    remote?.environmentId ?? null,
+    remote?.resource ?? null,
+  );
   const save = media.actions.find((action) => action.id === "save");
   return (
     <Modal
@@ -65,7 +74,17 @@ function PdfDocumentPreview(props: {
               : []
           }
         />
-        <PdfPreview uri={props.source.uri} />
+        <PdfPreview
+          uri={props.source.uri}
+          {...(remote
+            ? {
+                refreshUri: async () => {
+                  const url = await refreshAssetUrl();
+                  return url ? url + (props.source.srcFragment ?? "") : null;
+                },
+              }
+            : {})}
+        />
       </View>
     </Modal>
   );

@@ -731,6 +731,14 @@
     "./state/thread-stream": {
       "types": "./src/state/threadStream.ts",
       "default": "./src/state/threadStream.ts"
+    },
+    "./state/thread-groups": {
+      "types": "./src/state/threadGroups.ts",
+      "default": "./src/state/threadGroups.ts"
+    },
+    "./state/unstarted-thread-model": {
+      "types": "./src/state/unstartedThreadModel.ts",
+      "default": "./src/state/unstartedThreadModel.ts"
     }
   },
   "scripts": {

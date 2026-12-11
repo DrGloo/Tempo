@@ -304,18 +304,16 @@ function splitBodyAt(body: string, baseOffset: number): ReadonlyArray<PullReques
     const line = lines[index]!;
     if (markdown.length === 0) markdownStart = lineStart;
     const fenceMatch = FENCE_PATTERN.exec(line);
-    // ```` ```npm test``` ```` is a code span, not an opener that would flip every later fence.
-    // A span that runs past this line is left an opener, so its lines stay out of media.
-    const isInlineCode =
-      openFence === null &&
-      fenceMatch?.[1]![0] === "`" &&
-      (fenceMatch[2]!.match(/`+/gu) ?? []).some((run) => run.length === fenceMatch[1]!.length);
-    if (fenceMatch !== null && !isInlineCode) {
+    // A backtick fence's info string cannot hold a backtick, so ```` ```npm test``` ```` is text,
+    // not an opener that would flip every later fence. Media in a span it opens is kept below.
+    const isText =
+      openFence === null && fenceMatch?.[1]![0] === "`" && fenceMatch[2]!.includes("`");
+    if (fenceMatch !== null && !isText) {
       const fence = fenceMatch[1]!;
       // A fence closes only on the same marker, at least as long as the one that opened it,
       // and with nothing after it: `~~~` cannot end a ``` block, and ```` ```ts ```` is an
-      // info string opening a nested fence, not a close. Under a fence opened at the margin, an
-      // indented-code line is content too: a tab-indented ``` there is part of the example.
+      // info string opening a nested fence, not a close. Under a top-level fence, an indented-code
+      // line is content too: a tab-indented ``` there is part of the example.
       const closes =
         openFence !== null &&
         fence[0] === openFence.marker[0] &&

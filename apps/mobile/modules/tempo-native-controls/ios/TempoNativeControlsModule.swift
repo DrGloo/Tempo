@@ -47,6 +47,7 @@ public final class TempoNativeControlsModule: Module {
       Prop("selectedTab") { (view: TempoSidebarTabBarView, value: String) in view.selectedTab = value }
       Prop("selectedColor") { (view: TempoSidebarTabBarView, value: UIColor) in view.selectedColor = value }
       Prop("showsCompose") { (view: TempoSidebarTabBarView, value: Bool) in view.showsCompose = value }
+      Prop("composeLabel") { (view: TempoSidebarTabBarView, value: String) in view.composeLabel = value }
       Prop("compact") { (view: TempoSidebarTabBarView, value: Bool) in view.compact = value }
       Prop("appearance") { (view: TempoSidebarTabBarView, value: String) in view.appearance = value }
     }

@@ -10,6 +10,7 @@ import * as HostProcess from "@drgloo/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { vi } from "vite-plus/test";
 
@@ -460,6 +461,21 @@ describe("AgentScope service", () => {
         yield* launch;
         expect(memoryHigh()).toBe("MemoryHigh=infinity");
       }),
+    );
+  });
+
+  it.effect("says why agent scopes are off when XDG_RUNTIME_DIR is unset", () => {
+    const messages: string[] = [];
+    const logger = Logger.make(({ message }) => {
+      messages.push(String(message));
+    });
+    return withFakeSystemd(() => Effect.void, { noScopes: true }).pipe(
+      Effect.provide(Logger.layer([logger], { mergeWithExisting: false })),
+      Effect.map(() =>
+        expect(messages.filter((message) => message.startsWith("Agent scopes are"))).toEqual([
+          "Agent scopes are off: XDG_RUNTIME_DIR is not set",
+        ]),
+      ),
     );
   });
 

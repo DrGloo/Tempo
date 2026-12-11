@@ -14,6 +14,8 @@ import { scopeThreadRef, scopeProjectRef } from "@drgloo/client-runtime/environm
 import { environmentThreadDetails } from "../../state/threads";
 import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../../state/server";
 import { MiddleTruncate } from "../ui/middle-truncate";
+import ChatMarkdown from "../ChatMarkdown";
+import { sliceThoughtPreviewSource } from "./TimelineWorkEntryRow.logic";
 import * as DateTime from "effect/DateTime";
 import { WorkLogRow } from "./WorkLog";
 import {
@@ -90,28 +92,35 @@ export function V2LifecycleRow(props: {
   const { item } = props;
   const gt = useGT();
   if (item.type === "run_interrupt_result") {
-    const divider = (
-      <TimelineSystemDivider
-        label={gt("Run interrupted")}
-        detail={item.message}
-        icon={CircleStopIcon}
-        wrapDetail
-      />
-    );
-    if (!props.onRetryWorkspacePreparation) return divider;
+    const reason = item.message;
     return (
-      <div className="flex flex-col items-center pb-1">
-        <div className="w-full">{divider}</div>
-        <Button
-          type="button"
-          size="xs"
-          variant="outline"
-          onClick={props.onRetryWorkspacePreparation}
-        >
-          <RotateCcwIcon aria-hidden />
-          <T>Retry</T>
-        </Button>
-      </div>
+      <WorkLogRow
+        wrapLabel
+        icon={
+          <span className="flex size-4 items-center justify-center text-icon-muted">
+            <CircleStopIcon aria-hidden className="block size-4 shrink-0 stroke-2" />
+          </span>
+        }
+        label={
+          <span className="wrap-anywhere">
+            {gt("Run interrupted")}
+            {reason ? <span className="whitespace-pre-wrap opacity-70"> {reason}</span> : null}
+          </span>
+        }
+        trailing={
+          props.onRetryWorkspacePreparation ? (
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              onClick={props.onRetryWorkspacePreparation}
+            >
+              <RotateCcwIcon aria-hidden />
+              <T>Retry</T>
+            </Button>
+          ) : null
+        }
+      />
     );
   }
   if (item.type === "handoff") {
@@ -453,6 +462,8 @@ export function SubagentNotificationLink(props: {
   );
 }
 
+const SUBAGENT_DETAIL_PREVIEW_MAX_LENGTH = 2_048;
+
 function SubagentTimelineLink(props: {
   readonly parentRef: ScopedThreadRef;
   readonly subagentId: NodeId;
@@ -543,7 +554,21 @@ function SubagentTimelineLink(props: {
           ) : detail.includes("/") && !detail.includes(" ") ? (
             <MiddleTruncate value={detail} showTitle={false} className="flex" />
           ) : (
-            <span className="block truncate">{detail}</span>
+            <span className="block truncate">
+              <ChatMarkdown
+                inline
+                text={sliceThoughtPreviewSource(rawDetail ?? detail)}
+                cwd={undefined}
+                parseRawHtml={false}
+                extensions={{
+                  preview: {
+                    fallback: detail,
+                    maxLength: SUBAGENT_DETAIL_PREVIEW_MAX_LENGTH,
+                    html: "text",
+                  },
+                }}
+              />
+            </span>
           )}
         </span>
       </span>

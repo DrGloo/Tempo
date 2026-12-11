@@ -91,14 +91,15 @@ export function useWorktreeSetup(input: {
   if (heldFor.routeThreadRef !== routeThreadRef || heldFor.latestSnapshot !== latestSnapshot) {
     const routeChanged = heldFor.routeThreadRef !== routeThreadRef;
     setHeldFor({ routeThreadRef, latestSnapshot });
-    if (routeChanged) {
-      setHeldSnapshot(null);
-    } else if (latestSnapshot) {
-      setHeldSnapshot((current) =>
-        current?.threadId === latestSnapshot.threadId && current.sequence > latestSnapshot.sequence
-          ? current
-          : latestSnapshot,
-      );
+    // A cached subscription can answer for the new thread on the switch render itself.
+    if (routeChanged || latestSnapshot !== undefined) {
+      setHeldSnapshot((current) => {
+        const base = routeChanged ? null : current;
+        if (!latestSnapshot) return base;
+        return base?.threadId === latestSnapshot.threadId && base.sequence > latestSnapshot.sequence
+          ? base
+          : latestSnapshot;
+      });
     }
   }
   const { snapshot: liveSnapshot, isPreparingWorktree } = resolveWorktreeSetupProgress({

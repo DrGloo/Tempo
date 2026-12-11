@@ -1196,6 +1196,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
         const orchestrationSystemPrompt = tempoOrchestrationSystemPrompt(
           hasTempoMcp,
           mcpSession?.capabilities?.has("device") === true,
+          mcpSession?.capabilities?.has("preview") === true,
           tempoAutoModeFromCapabilities(mcpSession?.capabilities),
         );
         if (hasTempoMcp) {

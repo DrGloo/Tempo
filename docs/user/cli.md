@@ -45,7 +45,7 @@ See [Install Tempo](./install.md#command-line) for installation (`curl -fsSL htt
 
 | Command               | Description                                                                                                |
 | --------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `tempo doctor`        | Inspect database size and reclaim disk space (`--dry-run`, `--fix`).                                       |
+| `tempo doctor`        | Inspect database size and reclaim disk space (`--dry-run`, `--fix`); names a settings file it cannot read. |
 | `tempo browser setup` | One-time Linux host setup (AppArmor sandbox profile, libraries, fonts) for the headless preview browser.   |
 | `tempo trace summary` | Summarize local server trace latency and errors (`--since 30m`, `--limit 50`).                             |
 | `tempo triage`        | Launch Claude Code, Codex, or Antigravity in your terminal with the Tempo triage playbook.                 |

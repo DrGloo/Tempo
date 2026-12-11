@@ -1,4 +1,5 @@
 import { type RemoteOpenTarget } from "@drgloo/contracts";
+import { isLocalLoopbackHost, isTailnetHost } from "@drgloo/shared/hostClassification";
 import * as HostProcess from "@drgloo/shared/HostProcess";
 import * as NetService from "@drgloo/shared/Net";
 import { readTailscaleSshEnabled } from "@drgloo/tailscale";
@@ -28,28 +29,29 @@ export const make = Effect.gen(function* () {
   const net = yield* NetService.NetService;
   const readTailnet = yield* TailnetDiscovery.makeReadTailnet;
 
+  const sshdListensOnAny = (addresses: Iterable<string>) =>
+    Effect.forEach(addresses, (address) => net.hasListenerOnHost(SSH_PORT, address), {
+      concurrency: "unbounded",
+    }).pipe(Effect.map((listening) => listening.includes(true)));
+
   const discoverTargets = Effect.gen(function* () {
-    // Check both loopback families: sshd can be bound IPv6-only.
-    const sshdListening = yield* Effect.zipWith(
-      net.hasListenerOnHost(SSH_PORT, "127.0.0.1"),
-      net.hasListenerOnHost(SSH_PORT, "::1"),
-      (ipv4, ipv6) => ipv4 || ipv6,
-    );
     const username = yield* HostProcess.Username;
 
     const tailnet = yield* readTailnet;
+    const hostAddresses = [...(yield* yield* HostProcess.Addresses)];
+    // Status lists only IPv4; take the tailnet IPv6 address from the interfaces.
+    const tailnetAddresses = new Set([
+      ...(tailnet?.ipv4Addresses ?? []),
+      ...hostAddresses.filter(isTailnetHost),
+    ]);
 
     const targets: Array<RemoteOpenTarget> = [];
 
-    if (!sshdListening) {
-      // sshd may listen only on the tailnet address (ListenAddress), and Tailscale SSH
-      // needs no local sshd; tailscaled alone does not prove an SSH route.
-      if (tailnet === null) return targets;
-      const tailnetSshdListening = yield* Effect.forEach(tailnet.ipv4Addresses, (address) =>
-        net.hasListenerOnHost(SSH_PORT, address),
-      ).pipe(Effect.map((listening) => listening.includes(true)));
+    // Probe the addresses each peer dials: sshd may be bound (ListenAddress) to
+    // loopback, the LAN or the tailnet alone, and Tailscale SSH needs no sshd.
+    if (tailnet !== null) {
       const sshRoute =
-        tailnetSshdListening ||
+        (yield* sshdListensOnAny(tailnetAddresses)) ||
         (tailnet.fromCli &&
           (yield* readTailscaleSshEnabled.pipe(
             Effect.orElseSucceed(() => false),
@@ -62,16 +64,12 @@ export const make = Effect.gen(function* () {
           ...(username === null ? {} : { username }),
         });
       }
-      return targets;
     }
 
-    if (tailnet !== null) {
-      targets.push({
-        kind: "tailscale",
-        host: tailnet.magicDnsName,
-        ...(username === null ? {} : { username }),
-      });
-    }
+    const lanAddresses = hostAddresses.filter(
+      (address) => !isLocalLoopbackHost(address) && !tailnetAddresses.has(address),
+    );
+    if (!(yield* sshdListensOnAny(lanAddresses))) return targets;
 
     // hostname() may be an FQDN; mDNS always uses <first-label>.local.
     const hostname = yield* HostProcess.Hostname;

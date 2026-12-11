@@ -5,7 +5,7 @@ import type { Thread } from "../../types";
 import { useServerConfigs } from "../../state/entities";
 import { orchestrationEnvironment } from "../../state/orchestration";
 import { useEnvironmentQuery } from "../../state/query";
-import { announcedRun } from "@drgloo/client-runtime/state/thread-activity-announcement";
+import { offeredPromptSuggestion as offeredRunSuggestion } from "@drgloo/client-runtime/state/thread-activity-announcement";
 import { backgroundWorkHoldsCompletion } from "@drgloo/shared/orchestrationV2PendingBackgroundWork";
 
 // Dismissed suggestions, keyed by environment and run, shared by every mounted composer and kept
@@ -19,12 +19,7 @@ const subscribeDismissed = (listener: () => void) => {
 const readDismissed = () => dismissedKeys;
 const dismissKey = (environmentId: EnvironmentId, runId: RunId) => `${environmentId}\u0000${runId}`;
 
-/**
- * The suggestion while the run that produced it is the thread's latest completed run. A message
- * promoted to Steer leaves its queued run cancelled before it started, still the latest run, so
- * the comparison skips to the last run that ran. Detail can lag the shell, so it skips only once
- * the runs include that cancelled run. Background work that will resume the thread withholds it.
- */
+/** The run's suggestion, withheld while background work will resume the thread. */
 export function offeredPromptSuggestion<Suggestion extends { readonly runId: RunId }>(
   suggestion: Suggestion | null | undefined,
   latestRun: Thread["latestRun"] | undefined,
@@ -32,22 +27,7 @@ export function offeredPromptSuggestion<Suggestion extends { readonly runId: Run
   pendingBackgroundTasks: Thread["pendingBackgroundTasks"] = [],
 ): Suggestion | null {
   if (backgroundWorkHoldsCompletion(pendingBackgroundTasks ?? [])) return null;
-  const run = announcedRun(latestRun ?? null, runs);
-  const skippedUnseenRun =
-    latestRun != null &&
-    run?.runId !== latestRun.runId &&
-    !runs.some(
-      (candidate) =>
-        candidate.id === latestRun.runId &&
-        candidate.status === "cancelled" &&
-        candidate.startedAt === null,
-    );
-  return suggestion &&
-    !skippedUnseenRun &&
-    run?.runId === suggestion.runId &&
-    run.status === "completed"
-    ? suggestion
-    : null;
+  return offeredRunSuggestion(suggestion, latestRun, runs);
 }
 
 /**

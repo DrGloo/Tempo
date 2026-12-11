@@ -7,6 +7,8 @@ import {
   type ServerProviderUpdatedPayload,
   type ServerProviderUpdateState,
 } from "@drgloo/contracts";
+import { stripAppImageRuntimeEnv } from "@drgloo/shared/appImageRuntimeEnv";
+import * as HostProcess from "@drgloo/shared/HostProcess";
 import { resolveSpawnCommand } from "@drgloo/shared/shell";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -117,7 +119,12 @@ const runProviderMaintenanceCommandWithSpawner = Effect.fn("ProviderMaintenanceR
   }) {
     const collectCommandResult = Effect.fn("ProviderMaintenanceRunner.collectCommandResult")(
       function* () {
-        const env = input.env ? { env: input.env, extendEnv: true } : {};
+        // Native updaters pass no env or a single variable, so the server's AppImage runtime is
+        // removed here rather than trusted to the caller.
+        const env = {
+          env: { ...stripAppImageRuntimeEnv(yield* HostProcess.Environment), ...input.env },
+          extendEnv: true,
+        };
         // Windows batch shims require shell dispatch through resolveSpawnCommand.
         const resolved = yield* resolveSpawnCommand(input.command, input.args, env);
         const child = yield* input.spawner
@@ -692,6 +699,7 @@ export const make = Effect.fn("ProviderMaintenanceRunner.make")(function* () {
                             return MANAGED_UPDATE_SUCCEEDED;
                           }
                         }
+                        yield* providerRegistry.prepareUpdate(sharingInstances);
                         yield* setRunningMessage(`Running ${describeCommand(command)}`);
                         return yield* runMaintenanceCommand(command, setRunningMessage);
                       }),
