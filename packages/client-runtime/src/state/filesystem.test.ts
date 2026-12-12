@@ -227,9 +227,9 @@ describe("browse entry filtering", () => {
   });
 
   it("matches substrings and subsequences, best match first", () => {
-    expect(names("code")).toEqual(["tempo", "Tempo-old", "my-tempo"]);
-    expect(names("tempoc")).toEqual(["tempo", "Tempo-old", "my-tempo"]);
-    expect(names("tcd")).toEqual(["tempo", "Tempo-old", "my-tempo"]);
+    expect(names("emp")).toEqual(["tempo", "Tempo-old", "my-tempo"]);
+    expect(names("tempo")).toEqual(["tempo", "Tempo-old", "my-tempo"]);
+    expect(names("tmo")).toEqual(["tempo", "Tempo-old", "my-tempo"]);
     expect(names("xyz")).toEqual([]);
   });
 

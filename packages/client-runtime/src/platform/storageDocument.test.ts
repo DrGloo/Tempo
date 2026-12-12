@@ -235,9 +235,10 @@ describe("ConnectionCatalogDocument", () => {
       }),
     );
 
-    expect(removeConnectionFromCatalog(registered, ENVIRONMENT_ID)).toEqual(
-      EMPTY_CONNECTION_CATALOG_DOCUMENT,
-    );
+    expect(removeConnectionFromCatalog(registered, ENVIRONMENT_ID)).toEqual({
+      ...EMPTY_CONNECTION_CATALOG_DOCUMENT,
+      removedEnvironmentIds: [ENVIRONMENT_ID],
+    });
   });
 
   it("stores a DPoP token for a registered relay environment", () => {
@@ -259,9 +260,10 @@ describe("ConnectionCatalogDocument", () => {
     );
     const removed = removeConnectionFromCatalog(registered, ENVIRONMENT_ID);
 
-    expect(putRemoteDpopTokenInCatalog(removed, REMOTE_TOKEN)).toEqual(
-      EMPTY_CONNECTION_CATALOG_DOCUMENT,
-    );
+    expect(putRemoteDpopTokenInCatalog(removed, REMOTE_TOKEN)).toEqual({
+      ...EMPTY_CONNECTION_CATALOG_DOCUMENT,
+      removedEnvironmentIds: [ENVIRONMENT_ID],
+    });
   });
 
   it("does not store DPoP tokens for a different environment or connection kind", () => {

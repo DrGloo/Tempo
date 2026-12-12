@@ -136,6 +136,8 @@ describe("v2 thread shell lists", () => {
       id: ThreadId.make("active"),
       status: "running" as const,
       activityRunStatus: "running" as const,
+      activeRunId: RunId.make("run-disconnected"),
+      latestRunId: RunId.make("run-disconnected"),
       pinnedAt: v2Now,
     };
     const idle = { ...v2ThreadShell, id: ThreadId.make("idle") };
