@@ -2193,6 +2193,11 @@ it("shows Tempo's push hooks approval as its own question and another server's a
       requestKind: "mcp-elicitation",
       createdAt: fixture.time(6),
       detail: sentence,
+      pushHooks: {
+        branch: "feature/greeting",
+        files: [".husky/pre-push"],
+        commands: [{ name: "checks", command: "pnpm run checks" }],
+      },
       options,
       responseCapability: "live",
     },

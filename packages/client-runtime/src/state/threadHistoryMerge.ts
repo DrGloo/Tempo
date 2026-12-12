@@ -748,7 +748,7 @@ export interface EarlierHistoryContinuationBudget {
   readonly bytes: number;
 }
 
-const _EMPTY_EARLIER_HISTORY_CONTINUATION_BUDGET: EarlierHistoryContinuationBudget = {
+export const EMPTY_EARLIER_HISTORY_CONTINUATION_BUDGET: EarlierHistoryContinuationBudget = {
   pages: 0,
   items: 0,
   bytes: 0,
@@ -759,7 +759,7 @@ const _EMPTY_EARLIER_HISTORY_CONTINUATION_BUDGET: EarlierHistoryContinuationBudg
  * "Load earlier" should fetch another page to reach the preceding user message (or, when none
  * exists earlier, a human steer, agent turn or notification boundary), or `null` when it should stop.
  */
-function _nextEarlierHistoryContinuationBudget(
+export function nextEarlierHistoryContinuationBudget(
   page: Pick<
     OrchestrationV2ThreadHistoryPage,
     "items" | "hasMoreHistory" | "detached" | "hasEarlierUserMessage"
