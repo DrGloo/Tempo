@@ -1174,7 +1174,10 @@ function unwrapTempoToolCallProxy(
   identity: AcpMcpToolCallIdentity,
   rawInput: Record<string, unknown> | undefined,
 ): AcpMcpToolCallIdentity {
-  if (!/^tempo[-_ ]?code$/i.test(identity.server) || identity.tool !== TEMPO_MCP_TOOL_CALL_PROXY) {
+  if (
+    !/^tempo(?:[-_ ]?code)?$/i.test(identity.server) ||
+    identity.tool !== TEMPO_MCP_TOOL_CALL_PROXY
+  ) {
     return identity;
   }
   // Native MCP wrappers pass `{ name, arguments }` directly; `is_mcp_tool_call` nests them under `arguments`.

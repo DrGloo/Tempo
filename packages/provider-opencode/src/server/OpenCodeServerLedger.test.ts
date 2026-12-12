@@ -169,9 +169,10 @@ describe.each(observedPlatforms)("OpenCodeServerLedger observing as %s", (platfo
       const shellPidFile = path.join(stateDir, "shell-pid");
       NodeChildProcess.execFileSync("mkfifo", [gate, shellPidFile]);
       const marker = SecureRandom.uuidV4Unsafe();
+      // macOS hides the environment of system binaries such as sleep from ps, so the shell runs node.
       const server = yield* spawnGroup(
         SERVE_ARGS,
-        `perl -MPOSIX -e 'POSIX::setsid(); open(F, ">", shift); print F "$$\\n"; close(F); exec @ARGV' '${shellPidFile}' sleep 600 & read _ < '${gate}'; exit 0`,
+        `perl -MPOSIX -e 'POSIX::setsid(); open(F, ">", shift); print F "$$\\n"; close(F); exec @ARGV' '${shellPidFile}' '${process.execPath}' -e 'setTimeout(() => {}, 600_000)' & read _ < '${gate}'; exit 0`,
         { [OpenCodeServerLedger.SERVER_MARKER_ENV]: marker },
       );
       const shell = yield* Effect.acquireRelease(
