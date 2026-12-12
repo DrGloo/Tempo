@@ -710,7 +710,8 @@ effectIt.layer(NodeServices.layer)("resolveCommandPath", (it) => {
       );
 
       expect(result).toBeNull();
-      expect(probed).toEqual(["sub\\tool.EXE", "sub\\tool.exe"]);
+      // The last probe reads the command's own directory, never `C:\\bin`, for other spellings.
+      expect(probed).toEqual(["sub\\tool.EXE", "sub\\tool.exe", "sub"]);
     }),
   );
 

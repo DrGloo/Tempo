@@ -513,9 +513,9 @@ describe("threadLinkContextReferences", () => {
   it("makes a chip of a copied link, a v2 link, and a labeled link, titled here", () => {
     const pasted = threadLinkContextReferences(
       [
-        "https://app.tempo.codes/threads/env-1/t1",
+        "https://app.tempo.example/threads/env-1/t1",
         "<tempo-thread://v2/env-1/t2>",
-        "[Written](https://app.tempo.codes/threads/env-2/tempo)",
+        "[Written](https://app.tempo.example/threads/env-2/tempo)",
       ].join(" "),
       [],
       ({ threadId }) => (threadId === "tempo" ? undefined : `Title ${threadId}`),
