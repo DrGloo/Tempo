@@ -37,7 +37,13 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiClient from "effect/http-api/HttpApiClient";
-import { isLocalLoopbackHost, isTailnetHost } from "@drgloo/shared/hostClassification";
+import {
+  isLocalLoopbackHost,
+  isSharedAddressSpaceHost,
+  isTailnetHost,
+} from "@drgloo/shared/hostClassification";
+import { readTailscaleRoutedAddresses } from "@drgloo/tailscale";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as HostProcess from "@drgloo/shared/HostProcess";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
@@ -175,31 +181,31 @@ const failStorage = (cause: unknown) =>
  * code and then the link's token travel to it, so plain http is accepted only
  * where the network already encrypts: this machine, or a Tailscale address.
  */
-const peerOrigin = (url: string) => {
+const peerOrigin = Effect.fnUntraced(function* (
+  url: string,
+  isRoutedTailnetAddress: (host: string) => Effect.Effect<boolean>,
+) {
   const parsed = URL.parse(url);
   if (parsed === null || (parsed.protocol !== "https:" && parsed.protocol !== "http:")) {
-    return Effect.fail(
-      new PeerLinkError({
-        reason: "unreachable",
-        // Never the address as given: it may hold a username, password or query.
-        message: "That address is not an http or https address.",
-      }),
-    );
+    return yield* new PeerLinkError({
+      reason: "unreachable",
+      // Never the address as given: it may hold a username, password or query.
+      message: "That address is not an http or https address.",
+    });
   }
   if (
     parsed.protocol === "http:" &&
     !isLocalLoopbackHost(parsed.hostname) &&
-    !isTailnetHost(parsed.hostname)
+    !isTailnetHost(parsed.hostname) &&
+    !(yield* isRoutedTailnetAddress(parsed.hostname))
   ) {
-    return Effect.fail(
-      new PeerLinkError({
-        reason: "unreachable",
-        message: `${parsed.origin} is plain http, which would send the link's credentials unencrypted. Use its https address, or its Tailscale address.`,
-      }),
-    );
+    return yield* new PeerLinkError({
+      reason: "unreachable",
+      message: `${parsed.origin} is plain http, which would send the link's credentials unencrypted. Use its https address, or its Tailscale address.`,
+    });
   }
-  return Effect.succeed(parsed.origin);
-};
+  return parsed.origin;
+});
 
 /** The system error under a failed connection, such as ECONNREFUSED or ENOTFOUND. */
 const connectionCode = (cause: unknown) =>
@@ -252,7 +258,19 @@ const make = Effect.gen(function* () {
   const environment = yield* ServerEnvironment.ServerEnvironment;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const isOwnLoopback = yield* LoopbackHost;
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const disabled = managedCapabilityDenial(serverSettings.managedPolicy, "linkedEnvironments");
+
+  // WARP and carrier-grade NAT share 100.64.0.0/10, so such an address is a
+  // Tailscale one only while Tailscale routes it to this machine or a peer.
+  const isRoutedTailnetAddress = (host: string) =>
+    isSharedAddressSpaceHost(host)
+      ? readTailscaleRoutedAddresses.pipe(
+          Effect.map((addresses) => addresses.has(host)),
+          Effect.orElseSucceed(() => false),
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        )
+      : Effect.succeed(false);
 
   /** A fresh name for one link's token; the row records it. */
   const newSecretName = random.randomBytes(16).pipe(
@@ -278,7 +296,7 @@ const make = Effect.gen(function* () {
     ));
   const peerNames = PeerNameLookup.make(peerNameResolver, () => clock.currentTimeMillisUnsafe());
   const peerFetch = yield* Effect.acquireRelease(
-    Effect.sync(() => PeerNameLookup.makeFetch(peerNames.lookup)),
+    Effect.map(PeerNameLookup.MakeFetch, (makeFetch) => makeFetch(peerNames.lookup)),
     (made) => Effect.promise(() => made.close()),
   );
   const peerHttpClient = HttpClient.transform(httpClient, (response) =>
@@ -480,7 +498,7 @@ const make = Effect.gen(function* () {
       urls,
       (url) =>
         Effect.gen(function* () {
-          const origin = yield* peerOrigin(url);
+          const origin = yield* peerOrigin(url, isRoutedTailnetAddress);
           // Loopback is this machine, where anything may answer as the one picked.
           if (isOwnLoopback(new URL(origin).hostname)) {
             return yield* new PeerLinkError({
@@ -522,7 +540,7 @@ const make = Effect.gen(function* () {
 
   /** The peer at `url`, with every address checked for credentials first. */
   const answeringAt = Effect.fn("PeerLinks.answeringAt")(function* (urls: ReadonlyArray<string>) {
-    const origins = yield* Effect.forEach(urls, peerOrigin);
+    const origins = yield* Effect.forEach(urls, (url) => peerOrigin(url, isRoutedTailnetAddress));
     const primary = origins[0]!;
     return { primary, peer: yield* probe(primary), origins };
   });
@@ -644,10 +662,14 @@ const make = Effect.gen(function* () {
         `.pipe(Effect.ignoreCause({ log: true }), Effect.as({ ...link, label }));
 
   const statusOf = Effect.fn("PeerLinks.statusOf")(function* (
-    link: PeerLink,
+    row: PeerLinkRow,
     now: DateTime.Utc,
-  ): Effect.fn.Return<PeerLinkSummary> {
+  ): Effect.fn.Return<PeerLinkSummary, PeerLinkError> {
+    const link = yield* toLink(row);
     if (DateTime.isLessThanOrEqualTo(link.expiresAt, now)) return { ...link, status: "expired" };
+    // Without its token the link can make no call; like an expired one, only linking again helps.
+    const stored = yield* secrets.get(row.secret_name).pipe(Effect.catch(failStorage));
+    if (Option.isNone(stored)) return { ...link, status: "expired" };
     // A race over no addresses never settles.
     if (link.urls.length === 0) return { ...link, status: "unreachable" };
     const answered = yield* Effect.raceAll(
@@ -660,16 +682,17 @@ const make = Effect.gen(function* () {
   });
 
   const list: PeerLinks["Service"]["list"] = Effect.gen(function* () {
-    const links = yield* Effect.forEach(yield* readRows, toLink);
+    const rows = yield* readRows;
     const now = yield* DateTime.now;
     if (disabled !== undefined) {
+      const links = yield* Effect.forEach(rows, toLink);
       return links.map((link) => ({
         ...link,
         status: DateTime.isLessThanOrEqualTo(link.expiresAt, now) ? "expired" : "unreachable",
         lastError: disabled,
       }));
     }
-    return yield* Effect.forEach(links, (link) => statusOf(link, now), {
+    return yield* Effect.forEach(rows, (row) => statusOf(row, now), {
       concurrency: "unbounded",
     });
   });

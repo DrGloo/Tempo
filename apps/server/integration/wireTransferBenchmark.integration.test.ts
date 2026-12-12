@@ -2687,7 +2687,7 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
       );
       yield* wsVcs.close;
 
-      // Multi-file review diff preview (exercises splitLargeSocketFrames + joinSocketFrameParts) and workspace entries.
+      // Multi-file review diff preview, which must fit one socket frame part, and workspace entries.
       const wsWorkspace = yield* openWs();
       const beforeReviewDiff = wsWorkspace.recorder.totals();
       const diffPreview = yield* wsWorkspace.client[WS_METHODS.reviewGetDiffPreview]({
@@ -2701,12 +2701,12 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         wsWorkspace.recorder.totals(),
         beforeReviewDiff,
       );
-      assert.isAtLeast(reviewDiffTotals.rxMessages, 2);
+      assert.equal(reviewDiffTotals.rxMessages, 1);
       scenarios.push(
         wsScenarioInput({
           bucket: "terminal-vcs-diff-sse",
           id: "review-diff-preview",
-          label: "WS review diff preview 12 files split-frame",
+          label: "WS review diff preview 12 files",
           totals: reviewDiffTotals,
         }),
       );

@@ -646,6 +646,11 @@ it.layer(
             description: "Set a goal Codex keeps working toward until it is done",
             input: { hint: "Objective, or pause, resume, clear" },
           },
+          {
+            name: "feedback",
+            description: "Send this thread and Codex logs to OpenAI",
+            input: { hint: "Describe the issue (optional)" },
+          },
         ]);
       }),
     );
@@ -703,11 +708,12 @@ it.layer(
         assert.strictEqual(status.auth.status, "unauthenticated");
         assert.strictEqual(
           status.message,
-          "Codex CLI is not authenticated. Run `codex login` and try again.",
+          "Codex CLI is not signed in. Sign in from Codex's provider settings, or run `codex login`.",
         );
         assert.deepStrictEqual(status.usageLimits?.unavailable, {
           reason: "probeFailed",
-          message: "Codex CLI is not authenticated. Run `codex login` and try again.",
+          message:
+            "Codex CLI is not signed in. Sign in from Codex's provider settings, or run `codex login`.",
         });
       }),
     );
@@ -5264,7 +5270,7 @@ it.layer(
           if (configDir === undefined) {
             assert.strictEqual(
               status.message,
-              "Claude Code is not authenticated. Run `claude auth login` and try again.",
+              "Claude Code is not signed in. Sign in to Claude Code in this provider's settings, or run `claude auth login`, then try again.",
             );
           } else {
             // A home path is resolved to a native path; an inherited value is kept literal.

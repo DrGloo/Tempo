@@ -53,6 +53,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
+import * as Duration from "effect/Duration";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -12413,7 +12414,11 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
           const armed = (yield* orchestrator.getShellSnapshot()).threads.find(
             (thread) => thread.id === threadId,
           )!;
-          scheduledResume = limitRecoveryCommand(armed, true, Date.parse(resetAt));
+          scheduledResume = limitRecoveryCommand(
+            armed,
+            true,
+            Date.parse(resetAt) + ProjectionStore.USAGE_LIMIT_RESUME_MARGIN_MS,
+          );
           assert.isNotNull(scheduledResume);
         }
         const resume = (suffix: string) => ({
@@ -12449,7 +12454,9 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
           "Failure",
         );
         if (scheduledResume !== null) {
-          yield* TestClock.adjust("1 minute");
+          yield* TestClock.adjust(
+            Duration.millis(60_000 + ProjectionStore.USAGE_LIMIT_RESUME_MARGIN_MS),
+          );
           yield* orchestrator.dispatch(scheduledResume);
         }
         assert.lengthOf((yield* orchestrator.getThreadProjection(threadId)).runs, 3);
@@ -12844,7 +12851,9 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
         (yield* orchestrator.getThreadProjection(threadId)).runs,
         scenario === "queued-resume" ? 2 : 1,
       );
-      yield* TestClock.adjust("1 minute");
+      yield* TestClock.adjust(
+        Duration.millis(60_000 + ProjectionStore.USAGE_LIMIT_RESUME_MARGIN_MS),
+      );
       const resume = limitRecoveryCommand(
         armedShell,
         true,

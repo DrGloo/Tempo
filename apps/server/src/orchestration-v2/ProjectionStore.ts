@@ -681,7 +681,7 @@ export interface ProjectionStoreV2Shape {
   readonly listAppOwnedChildThreadIds: (
     threadId: ThreadId,
   ) => Effect.Effect<ReadonlyArray<ThreadId>, ProjectionStoreV2Error>;
-  /** App-owned task's child thread, if one was started for the node id. */
+  /** The thread that delegated an app-owned task, if any thread did. */
   readonly findAppOwnedTaskThreadId: (
     taskId: NodeId,
   ) => Effect.Effect<ThreadId | null, ProjectionStoreV2Error>;
@@ -8221,16 +8221,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         Effect.mapError(controlReadError(threadId)),
       );
     const findAppOwnedTaskThreadId: ProjectionStoreV2Shape["findAppOwnedTaskThreadId"] = (taskId) =>
-      sql<{ readonly child_thread_id: string | null }>`SELECT child_thread_id
+      sql<{ readonly thread_id: string }>`SELECT thread_id
         FROM orchestration_v2_projection_subagents
-        WHERE subagent_id = ${taskId} AND origin = 'app_owned' AND child_thread_id IS NOT NULL
-        LIMIT 1`.pipe(
-        Effect.map((rows) => {
-          const childThreadId = rows[0]?.child_thread_id;
-          return childThreadId === undefined || childThreadId === null
-            ? null
-            : ThreadId.make(childThreadId);
-        }),
+        WHERE subagent_id = ${taskId} AND origin = 'app_owned'`.pipe(
+        Effect.map((rows) => (rows[0] === undefined ? null : ThreadId.make(rows[0].thread_id))),
         Effect.mapError(shellSnapshotReadError),
       );
     // Subagents and side chats share their parent's root, so the root index bounds the read.

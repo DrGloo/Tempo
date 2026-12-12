@@ -1607,7 +1607,12 @@ const make = Effect.gen(function* () {
         if (!exists) return;
         if (deleted && !settings.worktreeOnDelete) return keep("no rules apply");
         const elsewhere = yield* threadsElsewhereInFolder(liveKeys);
-        if (elsewhere > 0 || (members.length > 1 && worktreeOwner(members) === undefined))
+        // Sharers from other projects may have cleanup policies this candidate's settings do not see.
+        if (
+          elsewhere > 0 ||
+          (owner === undefined &&
+            (deleted || members.some((member) => member.projectId !== thread.projectId)))
+        )
           return keep(`shared by ${members.length + elsewhere} threads`);
         if (project === undefined) return keep("project is unavailable");
         if (!group.every((member) => storageCleanupThreadIdle(member, now, serverSettings)))

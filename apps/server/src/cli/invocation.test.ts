@@ -39,11 +39,11 @@ it.layer(NodeServices.layer)("root CLI commands", (it) => {
     Effect.gen(function* () {
       const npx = "/home/theo/.npm/_npx/abc/node_modules/tempo/dist/bin.mjs";
       expect(yield* rootCommand({ node: "/usr/bin/node", entry: npx })).toBe(
-        "sudo npx tempo browser setup",
+        "sudo tempo browser setup",
       );
       expect(
         yield* rootCommand({ node: "/home/theo/.nvm/versions/node/v24/bin/node", entry: npx }),
-      ).toBe('sudo env "PATH=$PATH" npx tempo browser setup');
+      ).toBe('sudo env "PATH=$PATH" tempo browser setup');
       expect(
         yield* rootCommand({
           node: "/home/theo/.local/node/bin/node",
@@ -108,7 +108,7 @@ it.layer(NodeServices.layer)("root CLI commands", (it) => {
       yield* fs.writeFileString(npmLauncher, "", { mode: 0o755 });
       yield* fs.writeFileString(
         path.join(prefix, "lib/node_modules/tempo/package.json"),
-        `{"name":"tempo","version":"${packageJson.version}"}`,
+        JSON.stringify({ name: packageJson.name, version: packageJson.version }),
       );
       yield* fs.symlink(npmLauncher, path.join(prefix, "bin/tempo"));
       expect(
@@ -129,71 +129,38 @@ it.layer(NodeServices.layer)("root CLI commands", (it) => {
 });
 
 it.layer(NodeServices.layer)("manual server installation ownership", (it) => {
-  it.effect("recognizes runner caches for script packages and the npm launcher", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const root = yield* fs.makeTempDirectoryScoped();
-      const executable = path.join(root, ".tempo/runtime/versions/1.0.0/tempo");
-      yield* fs.makeDirectory(path.dirname(executable), { recursive: true });
-      yield* fs.writeFileString(executable, "");
-      for (const [relative, kind] of [
-        ["npm/_npx/hash/node_modules/tempo/dist/bin.mjs", "npx"],
-        ["npm/_npx/hash/node_modules/tempo/bin/tempo.mjs", "npx"],
-        ["pnpm/dlx/hash/node_modules/tempo/dist/bin.mjs", "pnpm-dlx"],
-        [".bun/install/cache/tempo/dist/bin.mjs", "bunx"],
-      ] as const) {
-        const entry = path.join(root, relative);
-        yield* fs.makeDirectory(path.dirname(entry), { recursive: true });
-        yield* fs.writeFileString(entry, "");
-        yield* fs.writeFileString(
-          path.join(path.dirname(entry), "../package.json"),
-          `{"name":"tempo","version":"${packageJson.version}","bin":{"tempo":"./bin/tempo.mjs"}}`,
-        );
-        const launchedBy = entry.endsWith("tempo.mjs");
-        const installation = yield* resolveServerInstallation.pipe(
-          Effect.provideService(HostProcess.Arguments, [launchedBy ? executable : "node", entry]),
-          Effect.provideService(HostProcess.ExecutablePath, executable),
-          Effect.provideService(HostProcess.IsExecutable, launchedBy),
-          Effect.provideService(
-            HostProcess.Environment,
-            launchedBy ? { TEMPO_NPM_LAUNCHER_PATH: entry } : {},
-          ),
-        );
-        expect(installation).toEqual({ kind });
-      }
-    }),
-  );
-
-  it.effect("requires the npm prefix's bin to point to the running package", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const root = yield* fs.makeTempDirectoryScoped();
-      const prefix = path.join(root, "bunx-tools");
-      const packageRoot = path.join(prefix, "lib/node_modules/tempo");
-      const entry = path.join(packageRoot, "dist/bin.mjs");
-      const globalBin = path.join(prefix, "bin/tempo");
-      yield* fs.makeDirectory(path.dirname(entry), { recursive: true });
-      yield* fs.makeDirectory(path.dirname(globalBin), { recursive: true });
-      yield* fs.writeFileString(entry, "");
-      yield* fs.writeFileString(
-        path.join(packageRoot, "package.json"),
-        '{"name":"tempo","version":"0.0.45","bin":{"tempo":"./dist/bin.mjs"}}',
-      );
-      const resolve = resolveServerInstallation.pipe(
-        Effect.provideService(HostProcess.Arguments, ["node", entry]),
-        Effect.provideService(HostProcess.IsExecutable, false),
-        Effect.provideService(HostProcess.Platform, "linux"),
-      );
-      expect(yield* resolve).toBeNull();
-      yield* fs.symlink(entry, globalBin);
-      expect(yield* resolve).toEqual({ kind: "npm-global", prefix });
-      yield* fs.remove(globalBin);
-      yield* fs.writeFileString(globalBin, "an unrelated tempo command");
-      expect(yield* resolve).toBeNull();
-      expect(yield* resolve.pipe(Effect.provideService(HostProcess.Platform, "win32"))).toBeNull();
-    }),
+  it.effect(
+    "offers no updates for package-manager installs, which this build never publishes",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped();
+        for (const relative of [
+          "npm/_npx/hash/node_modules/tempo/dist/bin.mjs",
+          "pnpm/dlx/hash/node_modules/tempo/dist/bin.mjs",
+          ".bun/install/cache/tempo/dist/bin.mjs",
+          "prefix/lib/node_modules/tempo/dist/bin.mjs",
+        ]) {
+          const entry = path.join(root, relative);
+          yield* fs.makeDirectory(path.dirname(entry), { recursive: true });
+          yield* fs.writeFileString(entry, "");
+          yield* fs.writeFileString(
+            path.join(path.dirname(entry), "../package.json"),
+            JSON.stringify({
+              name: packageJson.name,
+              version: packageJson.version,
+              bin: { tempo: "./dist/bin.mjs" },
+            }),
+          );
+          const installation = yield* resolveServerInstallation.pipe(
+            Effect.provideService(HostProcess.Arguments, ["node", entry]),
+            Effect.provideService(HostProcess.IsExecutable, false),
+            Effect.provideService(HostProcess.Platform, "linux"),
+          );
+          expect(installation, relative).toBeNull();
+        }
+      }),
   );
 
   it.effect("names the launcher that started a downloaded runtime", () =>

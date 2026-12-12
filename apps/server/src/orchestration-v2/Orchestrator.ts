@@ -7544,41 +7544,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     },
   );
 
-  const cancelPendingSecretRequests = Effect.fn("Orchestrator.cancelPendingSecretRequests")(
-    function* (
-      events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-      command: OrchestrationV2ServerCommand,
-      run: OrchestrationV2Run,
-      now: DateTime.Utc,
-    ) {
-      const threadId = run.threadId;
-      const emitEvent = emit(events, command);
-      const { turnItems } = yield* projectionStore
-        .getThreadRecords(threadId, ["turnItems"], {
-          turnItemTypes: ["secret_request"],
-          turnItemRunIds: [run.id],
-        })
-        .pipe(Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause })));
-      for (const item of turnItems) {
-        if (item.type !== "secret_request" || item.secretStatus !== "pending") continue;
-        yield* emitEvent({
-          type: "turn-item.updated",
-          threadId,
-          runId: run.id,
-          ...(item.nodeId === null ? {} : { nodeId: item.nodeId }),
-          providerInstanceId: run.providerInstanceId,
-          occurredAt: now,
-          payload: {
-            ...item,
-            status: "cancelled",
-            secretStatus: "cancelled",
-            completedAt: now,
-            updatedAt: now,
-          },
-        });
-      }
-    },
-  );
   const dispatchSteerIntoRun = Effect.fn("Orchestrator.dispatchSteerIntoRun")(function* (input: {
     readonly command: Extract<
       OrchestrationV2Command,
@@ -7921,11 +7886,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         providerThreadId: providerThread.id,
         providerInstanceId: targetRun.providerInstanceId,
       });
-      // Some providers read a steer only after the running tool returns, and request_secret
-      // returns only once its card closes, so a sender's steer closes it.
-      if (steerCarriesSelection) {
-        yield* cancelPendingSecretRequests(input.events, input.command, targetRun, now);
-      }
       yield* Ref.update(input.effects, (existing) => [
         ...existing,
         {
@@ -15544,7 +15504,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     function* (input: {
       readonly command: Extract<
         OrchestrationV2ServerCommand,
-        { readonly type: "run.interrupt" | "thread.stop" }
+        { readonly type: "run.interrupt" | "thread.stop" | "thread.background-work.settle" }
       >;
       readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
       readonly projection: Pick<OrchestrationV2ThreadProjection, "thread" | "runs" | "subagents">;
@@ -15608,6 +15568,29 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
     },
   );
+
+  const stopDelegatedCompletionCohorts = Effect.fnUntraced(function* (input: {
+    readonly command: Extract<
+      OrchestrationV2ServerCommand,
+      { readonly type: "run.interrupt" | "thread.background-work.settle" }
+    >;
+    readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
+    readonly projection: Pick<OrchestrationV2ThreadProjection, "thread" | "runs" | "subagents">;
+    readonly run: OrchestrationV2Run;
+    readonly completion: OrchestrationV2ConversationMessage["delegatedCompletion"];
+    readonly now: DateTime.Utc;
+  }) {
+    const { run, completion, ...rest } = input;
+    for (const parentRunId of new Set([completion?.parentRunId ?? run.id, run.id])) {
+      yield* disposeStoppedCompletionCohort({
+        ...rest,
+        parentRunId,
+        ...(parentRunId !== run.id && completion !== undefined
+          ? { interruptedWakeTaskIds: completion.taskIds }
+          : {}),
+      });
+    }
+  });
 
   const holdStoppedThread = Effect.fn("Orchestrator.holdStoppedThread")(function* (input: {
     readonly command: Extract<
@@ -15914,6 +15897,21 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         return;
       const now = yield* DateTime.now;
       if (stoppedRun.status === "running") {
+        // Only Force stop settles a running run no Stop reached; it records that Stop itself.
+        if (!(yield* stopReachedRun(command, command.threadId, stoppedRun.id))) {
+          const { thread, messages } = yield* loadProjectionForCommand(command, ["messages"], {
+            messageIds: [stoppedRun.userMessageId],
+          });
+          yield* markStoppedRun({ command, events, thread, run: stoppedRun, now });
+          yield* stopDelegatedCompletionCohorts({
+            command,
+            events,
+            projection: { ...projection, runs },
+            run: stoppedRun,
+            completion: messages[0]?.delegatedCompletion,
+            now,
+          });
+        }
         const settlement = yield* loadProjectionForCommand(
           command,
           ["messages", "nodes", "runtimeRequests"],
@@ -16206,19 +16204,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             cohortRunIds: [completionCohortRunId],
             now,
           })
-        : Effect.gen(function* () {
-            for (const parentRunId of new Set([completionCohortRunId, run.id])) {
-              yield* disposeStoppedCompletionCohort({
-                command,
-                events,
-                projection,
-                parentRunId,
-                now,
-                ...(parentRunId !== run.id && completionMessage?.delegatedCompletion !== undefined
-                  ? { interruptedWakeTaskIds: completionMessage.delegatedCompletion.taskIds }
-                  : {}),
-              });
-            }
+        : stopDelegatedCompletionCohorts({
+            command,
+            events,
+            projection,
+            run,
+            completion: completionMessage?.delegatedCompletion,
+            now,
           })
       ).pipe(
         Effect.andThen(

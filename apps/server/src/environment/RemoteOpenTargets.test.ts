@@ -68,6 +68,7 @@ const useMacTailnet = (input: { readonly ipv4?: boolean } = {}) => {
 };
 
 const LAN_ADDRESS = "192.168.10.20";
+const TAILNET_IPV6_ADDRESS = "fd7a:115c:a1e0::1";
 
 const TAILSCALE_STATUS_JSON = JSON.stringify({
   Self: { DNSName: "bb-1.tail1234.ts.net.", TailscaleIPs: ["100.64.1.2"] },
@@ -125,7 +126,10 @@ const layerNet = (input: {
         (host === "127.0.0.1" && input.ipv4) ||
           (host === "::1" && input.ipv6) ||
           ((host === LAN_ADDRESS || host === "bb-1.local") && input.lan === true) ||
-          ((host === "100.64.1.2" || host === "bb-1.tail1234.ts.net") && input.tailnet === true),
+          ((host === "100.64.1.2" ||
+            host === TAILNET_IPV6_ADDRESS ||
+            host === "bb-1.tail1234.ts.net") &&
+            input.tailnet === true),
       ),
     reserveLoopbackPort: () => Effect.succeed(40_000),
     findAvailablePort: (preferred) => Effect.succeed(preferred),
@@ -139,15 +143,15 @@ const resolveTargets = (input: {
   readonly platform?: NodeJS.Platform;
   readonly spawned?: Array<unknown>;
   readonly openSourceTailscaled?: boolean;
+  readonly addresses?: ReadonlyArray<string>;
 }) => {
   const resolve = Effect.flatMap(RemoteOpenTargets.RemoteOpenTargets, (service) =>
     service.resolveTargets(),
   ).pipe(
-    Effect.provideService(HostProcess.Platform, "linux"),
     Effect.provideService(HostProcess.Hostname, input.hostname),
     Effect.provideService(
       HostProcess.Addresses,
-      Effect.succeed(new Set(["127.0.0.1", "::1", LAN_ADDRESS])),
+      Effect.succeed(new Set(["127.0.0.1", "::1", LAN_ADDRESS, ...(input.addresses ?? [])])),
     ),
     Effect.provide(
       RemoteOpenTargets.layer.pipe(
@@ -273,6 +277,7 @@ describe("RemoteOpenTargets", () => {
         readonly ipv4: boolean;
         readonly ipv6: boolean;
         readonly tailnet?: boolean;
+        readonly lan?: boolean;
       }) =>
         resolveTargets({
           sshd,
@@ -283,13 +288,13 @@ describe("RemoteOpenTargets", () => {
           spawned,
         });
 
-      expect(yield* resolve({ ipv4: true, ipv6: false })).toEqual([
+      expect(yield* resolve({ ipv4: true, ipv6: false, tailnet: true, lan: true })).toEqual([
         { kind: "tailscale", host: "renamed.tail1234.ts.net", username: "tempo-user" },
         { kind: "mdns", host: "bb-1.local", username: "tempo-user" },
       ]);
       // No MagicDNS answer for this host's own address: no tailnet target.
       reverseNames(null);
-      expect(yield* resolve({ ipv4: true, ipv6: false })).toEqual([
+      expect(yield* resolve({ ipv4: true, ipv6: false, tailnet: true, lan: true })).toEqual([
         { kind: "mdns", host: "bb-1.local", username: "tempo-user" },
       ]);
       // sshd bound only to the tailnet address (ListenAddress).
@@ -308,11 +313,12 @@ describe("RemoteOpenTargets", () => {
         "bb-1.tail1234.ts.net.",
       ]);
       const targets = yield* resolveTargets({
-        sshd: { ipv4: true, ipv6: false },
+        sshd: { ipv4: true, ipv6: false, tailnet: true, lan: true },
         tailscale: TAILSCALE_SSH,
         hostname: "bb-1",
         username: "tempo-user",
         platform: "darwin",
+        addresses: [TAILNET_IPV6_ADDRESS],
       });
       expect(targets).toEqual([
         { kind: "tailscale", host: "bb-1.tail1234.ts.net", username: "tempo-user" },

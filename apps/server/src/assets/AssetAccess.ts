@@ -211,14 +211,6 @@ const AssetClaimsSchema = Schema.Union([
   }),
 ]);
 type AssetClaims = typeof AssetClaimsSchema.Type;
-const BUCKETED_IMMUTABLE_ASSET_KINDS: ReadonlySet<AssetClaims["kind"]> = new Set([
-  "project-favicon",
-  "project-favicon-external",
-  "attachment",
-  "tool-output-image",
-  "native-app-icon",
-  "environment-theme-background",
-]);
 
 const AssetClaimsJson = Schema.fromJsonString(AssetClaimsSchema);
 const decodeAssetClaims = Schema.decodeUnknownOption(AssetClaimsJson);
@@ -1037,7 +1029,12 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
     }
   }
 
-  if (BUCKETED_IMMUTABLE_ASSET_KINDS.has(claims.kind)) {
+  // Stable URLs let favicons and immutable HTML hit the cache; image retries need fresh URLs.
+  if (
+    claims.kind === "project-favicon" ||
+    claims.kind === "project-favicon-external" ||
+    (claims.kind === "attachment" && claims.mimeType === "text/html")
+  ) {
     const issuedAt = yield* Clock.currentTimeMillis;
     expiresAt =
       (Math.floor(issuedAt / IMMUTABLE_ASSET_TOKEN_BUCKET_MS) + 2) *

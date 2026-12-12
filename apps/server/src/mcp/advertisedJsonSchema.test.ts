@@ -8,13 +8,15 @@ import { ProjectToolkit } from "./toolkits/project/tools.ts";
 import { ThreadToolkit } from "./toolkits/thread/tools.ts";
 import { ThemeToolkit } from "./toolkits/theme/tools.ts";
 
-it("drops JSON noise, merges tagged unions, and keeps null where the schema declares it", () => {
+it("drops JSON noise, merges tagged unions, and keeps null where it is required or means something", () => {
   const Every = Schema.Struct({ ms: Schema.Int });
   const tool = Tool.make("example", {
     parameters: Schema.Struct({
-      threadId: Schema.optional(Schema.String),
+      threadId: Schema.optional(Schema.NullOr(Schema.String)),
       // An optional field whose null means something, such as "move to the end".
-      afterRunId: Schema.optional(Schema.NullOr(Schema.String)),
+      afterRunId: Schema.optional(Schema.NullOr(Schema.String)).annotateKey({
+        advertiseNull: true,
+      }),
       beforeRunId: Schema.NullOr(Schema.String),
       limit: Schema.optional(Schema.Int),
       every: Schema.Union([Every, Schema.fromJsonString(Every)]),
@@ -38,18 +40,13 @@ it("drops JSON noise, merges tagged unions, and keeps null where the schema decl
       limit: { type: "integer" },
       every: { type: "object", properties: { ms: { type: "integer" } }, required: ["ms"] },
       target: {
-        anyOf: [
-          {
-            type: "object",
-            properties: {
-              kind: { type: "string", enum: ["url", "number"] },
-              url: { type: "string" },
-              number: { type: "integer" },
-            },
-            required: ["kind"],
-          },
-          { type: "null" },
-        ],
+        type: "object",
+        properties: {
+          kind: { type: "string", enum: ["url", "number"] },
+          url: { type: "string" },
+          number: { type: "integer" },
+        },
+        required: ["kind"],
       },
     },
     required: ["beforeRunId", "every"],

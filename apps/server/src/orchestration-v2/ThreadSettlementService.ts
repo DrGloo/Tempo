@@ -39,6 +39,7 @@ import { forkParked } from "../serverActivation.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as ProjectStore from "./ProjectStore.ts";
+import { cursorOriginLookupUnavailable } from "../sourceControl/cursorOriginLookup.ts";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
 import {
   legacyThreadPullRequestKey,
@@ -49,6 +50,9 @@ import * as Orchestrator from "./Orchestrator.ts";
 import * as PendingSettleScripts from "./PendingSettleScripts.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import { QUIET_AFTER_MS, QUIET_SYNC_INTERVAL_MS } from "./PullRequestSyncReactor.ts";
+import { logSweepFailure } from "./sourceControlRateLimitPause.ts";
+import { releaseThreadDevices } from "./ResourceCleanupService.ts";
+import * as DeviceService from "../device/DeviceService.ts";
 
 export interface SettlementPullRequest {
   readonly state: "open" | "closed" | "merged";
@@ -81,6 +85,20 @@ function threadActivityAtMs(thread: ProjectionStore.ProjectionSettlementCandidat
       toMillis(thread.latestRunCompletedAt),
     ]) ?? DateTime.toEpochMillis(thread.createdAt)
   );
+}
+
+/** The reset an armed auto-resume waits for, which parks the thread like a snooze wake. */
+function armedResumeAtMs(
+  thread: Pick<
+    ProjectionStore.ProjectionSettlementCandidate,
+    "limitRecovery" | "latestRunId" | "status"
+  >,
+): number | null {
+  const recovery = thread.limitRecovery;
+  if (recovery == null || !recovery.autoResume || thread.status !== "failed") return null;
+  if (recovery.runId !== thread.latestRunId) return null;
+  const resetMs = Date.parse(recovery.retry?.at ?? recovery.resetAt);
+  return Number.isFinite(resetMs) ? resetMs : null;
 }
 
 function pullRequestMatchesProject(
@@ -192,11 +210,14 @@ export function isAutoSettlementCandidate(
   // A guest is waiting on the owner; settling would hide the Request.
   if ((thread.pendingGuestMessageCount ?? 0) > 0) return false;
   if (thread.activityRunStatus != null) return false;
+  if (thread.hasQueuedUserMessage === true) return false;
   const pendingTasks = thread.pendingBackgroundTasks ?? [];
   if (backgroundWorkHoldsCompletion(pendingTasks)) return false;
   // Settling ends a watch, which would silently drop a reviewer's later comments.
   if (pendingTasks.some(isPullRequestWatchTask)) return false;
-  return !threadHasQueuedTurnStart(thread, nowMs);
+  if (threadHasQueuedTurnStart(thread, nowMs)) return false;
+  const resumeAtMs = armedResumeAtMs(thread);
+  return resumeAtMs === null || resumeAtMs <= nowMs;
 }
 
 /** Match client effectiveSnoozed so agents and sidebar agree. */
@@ -280,7 +301,12 @@ export function resolveAutoSettlementAt(input: {
   const timerWakeAtMs =
     snoozedUntilMs !== null && snoozedUntilMs <= input.nowMs ? snoozedUntilMs : null;
   const inactivityAtMs =
-    latestMillis([activityAtMs, toMillis(thread.lastSnoozeWakeAt), timerWakeAtMs]) ?? activityAtMs;
+    latestMillis([
+      activityAtMs,
+      toMillis(thread.lastSnoozeWakeAt),
+      timerWakeAtMs,
+      armedResumeAtMs(thread),
+    ]) ?? activityAtMs;
   return inactivityAtMs < input.nowMs - input.autoSettleAfterDays * DAY_MS
     ? DateTime.makeUnsafe(inactivityAtMs)
     : null;
@@ -360,6 +386,7 @@ export const make = Effect.gen(function* () {
     quietOpenReadAt.clear();
   });
   const terminals = yield* TerminalManager.TerminalManager;
+  const devices = yield* DeviceService.DeviceService;
   const projectScripts = yield* ProjectSetupScriptRunner.ProjectSetupScriptRunner;
   // Repeated thread.settled retains settledAt; run the action only once per settlement.
   const settleActionRunAt = new Map<ThreadId, number>();
@@ -438,10 +465,11 @@ export const make = Effect.gen(function* () {
           Effect.catchCauseIf(
             (cause) => !Cause.hasInterruptsOnly(cause),
             (cause) =>
-              Effect.logWarning("automatic thread settlement skipped", {
-                threadId: thread.id,
-                cause: Cause.pretty(cause),
-              }).pipe(Effect.as(null)),
+              logSweepFailure(
+                "automatic thread settlement skipped",
+                { threadId: thread.id },
+                cause,
+              ).pipe(Effect.as(null)),
           ),
         ),
     );
@@ -582,6 +610,18 @@ export const make = Effect.gen(function* () {
       ) {
         return undefined;
       }
+      // `undefined` settles deferred threads with null. An open stub leaves them waiting when a
+      // Cursor Origin lookup cannot run without the CLI.
+      const deferWithoutConfirming = () =>
+        group.some((member) => deferred.has(member.id))
+          ? ({ state: "open", closedAt: null, mergedAt: null } satisfies SettlementPullRequest)
+          : undefined;
+      const originLookupUnavailable = yield* cursorOriginLookupUnavailable(
+        projects.get(thread.projectId)?.repositoryIdentity?.provider ??
+          (reference != null
+            ? projects.get(reference.projectId)?.repositoryIdentity?.provider
+            : undefined),
+      );
       if (reference != null) {
         // Only matching PR links settle from this merge event; unrelated links require fresh lookup.
         const matchesMerge =
@@ -592,6 +632,8 @@ export const make = Effect.gen(function* () {
         if (!matchesMerge && !projects.has(reference.projectId)) {
           return yield* Effect.die(new Error("linked pull request project not found"));
         }
+        // A forge summary for Origin needs the CLI; leave shell-close refresh for a later sweep.
+        if (originLookupUnavailable && !matchesMerge) return deferWithoutConfirming();
         const readKey = quietReadKey(reference);
         const shellClosed =
           group.filter((member) => shellClosedThreads.delete(member.id)).length > 0;
@@ -629,6 +671,9 @@ export const make = Effect.gen(function* () {
         const cwd = lookupCwdByThreadId.get(thread.id);
         if (summary.state !== "open" && thread.branch !== null && cwd !== undefined) {
           if (!(yield* wouldSettle(group, terminal))) return undefined;
+          // A closed summary can hide a new open pull request on a reused branch.
+          // Without the Origin CLI that check cannot run, so leave the thread unsettled.
+          if (originLookupUnavailable) return deferWithoutConfirming();
           const current = yield* git.branchPullRequest(
             { cwd, branch: thread.branch },
             { refresh: true },
@@ -651,6 +696,7 @@ export const make = Effect.gen(function* () {
       if (cwd === undefined) {
         return yield* Effect.die(new Error("thread project not found"));
       }
+      if (originLookupUnavailable) return deferWithoutConfirming();
       const refresh = group.filter((member) => shellClosedThreads.delete(member.id)).length > 0;
       const key = lookupKey(thread);
       const hasDeferred = group.some((member) => deferred.has(member.id));
@@ -730,10 +776,11 @@ export const make = Effect.gen(function* () {
           Effect.catchCauseIf(
             (cause) => !Cause.hasInterruptsOnly(cause),
             (cause) =>
-              Effect.logWarning("automatic thread settlement skipped", {
-                threadIds: group.map((thread) => thread.id),
-                cause: Cause.pretty(cause),
-              }).pipe(Effect.andThen(settleDeferred(group))),
+              logSweepFailure(
+                "automatic thread settlement skipped",
+                { threadIds: group.map((thread) => thread.id) },
+                cause,
+              ).pipe(Effect.andThen(settleDeferred(group))),
           ),
         ),
       { concurrency: 8, discard: true },
@@ -918,6 +965,12 @@ export const make = Effect.gen(function* () {
       // off the worktree while its terminals close.
       if (settledAt !== null) yield* pendingSettleScripts.enqueue(threadId, settledAt);
       yield* terminals.closeOnSettle({ threadId });
+      // A settled thread is done; its device claims would block other threads until unsettled.
+      yield* releaseThreadDevices(devices, threadId).pipe(
+        Effect.catch((cause) =>
+          Effect.logWarning("releasing a settled thread's devices failed", { threadId, cause }),
+        ),
+      );
       if (settledAt === null) return;
       yield* runSettleScript(threadId, settledAt).pipe(FiberSet.run(settleScriptRuns));
     },

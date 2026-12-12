@@ -425,10 +425,10 @@ const parseTailscaleRoutedAddresses = (
     ),
   );
 
-const _readTailscaleRoutedAddresses = readTailscaleOutput("status", ["status", "--json"]).pipe(
-  Effect.flatMap(tailscaleStdout),
-  Effect.flatMap(parseTailscaleRoutedAddresses),
-);
+export const readTailscaleRoutedAddresses = readTailscaleOutput("status", [
+  "status",
+  "--json",
+]).pipe(Effect.flatMap(tailscaleStdout), Effect.flatMap(parseTailscaleRoutedAddresses));
 
 const TailscalePrefsJson = Schema.Struct({
   RunSSH: Schema.optional(Schema.Unknown),

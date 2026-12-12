@@ -1,4 +1,5 @@
 import type { ServerProviderSkill } from "@drgloo/contracts";
+import { composerContextProviderGeneratedSpans } from "@drgloo/shared/composerContextReferences";
 import { SKILL_MENTION_PATTERN } from "@drgloo/shared/composerInlineTokens";
 
 /**
@@ -29,11 +30,14 @@ export function planClaudeSkillDispatch(
   /** Mentions before this offset, such as inline handoff history, stay plain text. */
   mentionsFrom = 0,
 ): ClaudeSkillDispatch | undefined {
+  // Attached context is data the user did not type, so a `$name` in it never runs a skill.
+  const generated = composerContextProviderGeneratedSpans(prompt);
   const mentions = [...prompt.matchAll(SKILL_MENTION_PATTERN)].flatMap((match) => {
     const name = match[2] ?? "";
     const skill = skills.get(name);
     const start = (match.index ?? 0) + (match[1]?.length ?? 0);
     if (!skill || start < mentionsFrom) return [];
+    if (generated.some((span) => start >= span.start && start < span.end)) return [];
     return [{ name, skill, start, end: (match.index ?? 0) + match[0].length }];
   });
   const last = mentions.at(-1);

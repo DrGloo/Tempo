@@ -4050,6 +4050,7 @@ export const make = Effect.gen(function* () {
         freshGitState: flags[1] === "1",
         confirmTerminal: flags[2] === "1",
         includeHeadRepository: flags[3] === "1",
+        retryFailure: flags[4] === "1",
       });
     },
     { capacity: PR_LOOKUP_CACHE_CAPACITY, timeToLive: () => Duration.zero },
@@ -4065,6 +4066,7 @@ export const make = Effect.gen(function* () {
       refresh || options?.freshGitState === true,
       options?.confirmTerminal !== false,
       options?.includeHeadRepository === true,
+      options?.retryFailure === true,
     ]
       .map((flag) => (flag ? "1" : "0"))
       .join("");

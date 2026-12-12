@@ -1246,10 +1246,7 @@ export function extractMcpToolCallIdentity(
     : undefined;
   const metaServerId = typeof meta?.serverId === "string" ? meta.serverId.trim() : "";
   const metaToolName = typeof meta?.toolName === "string" ? meta.toolName.trim() : "";
-  if (
-    (TEMPO_MCP_SERVER_NAME.test(metaServerId) || /^tempo[-_ ]?code$/i.test(metaServerId)) &&
-    metaToolName.length > 0
-  ) {
+  if (TEMPO_MCP_SERVER_NAME.test(metaServerId) && metaToolName.length > 0) {
     if (
       metaToolName === TEMPO_MCP_TOOL_CALL_PROXY ||
       metaToolName.endsWith(`_${TEMPO_MCP_TOOL_CALL_PROXY}`) ||
