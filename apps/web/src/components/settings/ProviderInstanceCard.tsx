@@ -23,6 +23,7 @@ import {
   isProviderDriverKind,
   resolveProviderInstanceEnabled,
   type ProviderInstanceConfig,
+  withProviderUsageAccess,
   type ProviderInstanceEnvironmentVariable,
   type ProviderInstanceId,
   type AcpRegistryUrlAuthAction,
@@ -49,6 +50,7 @@ import { DraftInput } from "../ui/draft-input";
 import { SecretSourceInput, type SecretSource } from "./SecretSourceInput";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { Switch } from "../ui/switch";
+import { usageAccessReadsLabel } from "@drgloo/client-runtime/state/usage-access";
 import { ManagedControl, ManagedNotice } from "../ManagedPolicy";
 import { managedInstanceLocks, useManagedPolicy } from "../../state/managedPolicy";
 import { disallowedProviderMessage, isManagedDriverAllowed } from "@drgloo/contracts";
@@ -87,6 +89,17 @@ import {
   getProviderVersionLabel,
   providerAuthLabel,
 } from "./providerStatus";
+
+const USAGE_ACCESS_DRIVERS: ReadonlySet<string> = new Set([
+  "claudeAgent",
+  "codex",
+  "cursor",
+  "grok",
+  "muse",
+  "opencode",
+  "pi",
+  "antigravity",
+]);
 
 const ENVIRONMENT_VARIABLE_NAME_PATTERN = /^[a-zA-Z_][a-zA-Z0-9_]*$/;
 
@@ -999,6 +1012,9 @@ export function ProviderInstanceCard({
     onUpdate({ ...instance, enabled: value });
   };
 
+  const updateUsageAccess = (allowed: boolean) =>
+    onUpdate(withProviderUsageAccess(instance, instance.driver, allowed ? "allowed" : "denied"));
+
   const updateAccentColor = (value: string) => {
     const normalized = normalizeProviderAccentColor(value);
     const { accentColor: _omit, ...rest } = instance;
@@ -1452,6 +1468,20 @@ export function ProviderInstanceCard({
             </div>
           }
         />
+        {USAGE_ACCESS_DRIVERS.has(String(instance.driver)) ? (
+          <SettingsRow
+            title={gt("Usage access")}
+            description={usageAccessReadsLabel(String(instance.driver), m)}
+            control={
+              <Switch
+                checked={instance.usageAccess === "allowed"}
+                disabled={readOnly}
+                onCheckedChange={(checked) => void updateUsageAccess(Boolean(checked))}
+                aria-label={gt("Allow usage access for {provider}", { provider: displayName })}
+              />
+            }
+          />
+        ) : null}
       </SettingsSection>
 
       {setup || environmentFields.length > 0 ? (
