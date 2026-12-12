@@ -830,7 +830,7 @@ export function isThreadHistoryUserTurn(item: HistoryRow["item"]): boolean {
   );
 }
 
-function isThreadHistoryHumanUserMessage(item: HistoryRow["item"]): boolean {
+export function isThreadHistoryHumanUserMessage(item: HistoryRow["item"]): boolean {
   return item.type === "user_message" && item.createdBy === "user";
 }
 

@@ -10,7 +10,7 @@ import {
 } from "@drgloo/client-runtime/state/thread-requests";
 import { T, useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
-import { Pressable, View } from "react-native";
+import { Pressable, ScrollView, View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import type { PendingApproval } from "../../lib/threadActivity";
@@ -49,9 +49,12 @@ export function PendingApprovalCard(props: PendingApprovalCardProps) {
         {props.approval.appName ?? props.approval.requestKind}
       </Text>
       {props.approval.detail ? (
-        <Text className="font-sans text-sm leading-normal text-foreground-secondary">
-          {props.approval.detail}
-        </Text>
+        // Height-capped so a long command or path scrolls on its own instead of pushing the buttons off-screen.
+        <ScrollView className="max-h-40 grow-0" nestedScrollEnabled alwaysBounceVertical={false}>
+          <Text selectable className="font-sans text-sm leading-normal text-foreground-secondary">
+            {props.approval.detail}
+          </Text>
+        </ScrollView>
       ) : null}
       {props.approval.reason ? (
         <Text className="font-sans text-xs leading-normal text-warning-foreground">
