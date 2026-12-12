@@ -1171,6 +1171,7 @@ describe("sidebar thread card layout", () => {
         assistantMessageId: null,
       },
       pendingBackgroundTasks: [],
+      runningSubagentCount: 4,
     });
     const workingWithoutSubagents = makeThreadFixture({
       environmentId: proj.environmentId,

@@ -818,7 +818,7 @@ it("preserves unsaved annotation drafts across hide and reopen without reading w
 
 it("skips diff, patch, status, checkpoint, and ref queries while hidden and loads them on show", async () => {
   using context = setup("origin/orphan");
-  const path = "changed.ts";
+  const path = "shown-later.ts";
   const metadata = preview();
   const source = {
     ...metadata.sources[0]!,

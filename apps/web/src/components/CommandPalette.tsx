@@ -150,7 +150,6 @@ import {
 } from "../state/environments";
 import {
   useAnyEnvironmentHiding,
-  useDelegatedUnderParent,
   useDescendantSubagentShells,
   useHiddenThreadKeys,
   useEnvironmentThreadRefs,
@@ -160,8 +159,9 @@ import {
   useVisibleThreadShells,
   waitForProject,
 } from "../state/entities";
-import { isShownUnderParent, visibleLinkedThreads } from "@drgloo/client-runtime/state/threads";
+import { visibleLinkedThreads } from "@drgloo/client-runtime/state/threads";
 import { hasAnyThreadSubagents } from "@drgloo/client-runtime/state/thread-subagents";
+import { filterSearchableThreads } from "@drgloo/client-runtime/state/thread-search";
 import {
   resolveThreadActionProjectRef,
   startNewThreadFromContext,
@@ -311,7 +311,7 @@ import { threadRecentUse } from "@drgloo/shared/paletteSearch";
 const EMPTY_BROWSE_ENTRIES: FilesystemBrowseResult["entries"] = [];
 const ADD_PROJECT_ENTRY_GROUP = "add-project";
 const NEW_THREAD_IN_GROUP = "projects";
-const latestDraftProjectOpen = new Map<DraftId, symbol>();
+const latestProjectOpen = new Map<DraftId | null, symbol>();
 
 /** The submenu an open intent starts in; its groups resolve while rendering. */
 function openIntentView(
@@ -606,16 +606,8 @@ function OpenCommandPaletteDialog(props: {
     if (activeThreadReferenceCopyTarget === null) return;
     await copyActiveReference(activeThreadReferenceCopyTarget, { notifySuccess: true });
   };
-  // Threads the sidebar shows under their parent open there, so opening a project never lands on one.
-  const delegatedUnderParent = useDelegatedUnderParent();
-  const threads = useVisibleThreadShells().filter(
-    (thread) =>
-      !isShownUnderParent(
-        { environmentId: thread.environmentId, threadId: thread.id },
-        thread.lineage,
-        delegatedUnderParent,
-      ),
-  );
+  // Exclude subagents, delegated tasks, side chats, workflow steps, and departed copies so opening a project lands on a top-level thread.
+  const threads = filterSearchableThreads(useVisibleThreadShells());
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const providersByEnvironment = useEnvironmentProviders();
   const activeThreadRefForSubagents = activeThread
@@ -655,7 +647,7 @@ function OpenCommandPaletteDialog(props: {
   const captureProjectOpen = () => {
     const draftId = addProjectDraftId;
     const request = Symbol();
-    if (draftId !== null) latestDraftProjectOpen.set(draftId, request);
+    latestProjectOpen.set(draftId, request);
     let draftProjectChanged = false;
     const assignment =
       draftId === null ? null : useComposerDraftStore.getState().getDraftSession(draftId);
@@ -671,13 +663,14 @@ function OpenCommandPaletteDialog(props: {
           });
     return {
       pathname: router.latestLocation.pathname,
-      isCurrent: () =>
-        !draftProjectChanged &&
-        (draftId === null || latestDraftProjectOpen.get(draftId) === request),
+      claim: () => {
+        latestProjectOpen.set(draftId, request);
+      },
+      isCurrent: () => !draftProjectChanged && latestProjectOpen.get(draftId) === request,
       [Symbol.dispose]: () => {
         unsubscribe?.();
-        if (draftId !== null && latestDraftProjectOpen.get(draftId) === request) {
-          latestDraftProjectOpen.delete(draftId);
+        if (latestProjectOpen.get(draftId) === request) {
+          latestProjectOpen.delete(draftId);
         }
       },
     };
@@ -2188,20 +2181,17 @@ function OpenCommandPaletteDialog(props: {
     return { ...group, items: group.items.map((item) => jumpItems.get(item.value) ?? item) };
   });
 
-  function captureProjectViewClose(): () => void {
-    const palette = useCommandPaletteStore.getState();
-    const view = viewGeneration.current;
-    return () => {
-      if (useCommandPaletteStore.getState() === palette && viewGeneration.current === view) {
-        setOpen(false);
-      }
-    };
-  }
-
   function captureProjectViewCurrent(): () => boolean {
     const palette = useCommandPaletteStore.getState();
     const view = viewGeneration.current;
     return () => useCommandPaletteStore.getState() === palette && viewGeneration.current === view;
+  }
+
+  function captureProjectViewClose(): () => void {
+    const isCurrent = captureProjectViewCurrent();
+    return () => {
+      if (isCurrent()) setOpen(false);
+    };
   }
 
   type AddProjectInput = {
@@ -2210,12 +2200,14 @@ function OpenCommandPaletteDialog(props: {
     readonly platform: string;
     readonly currentProjectCwd: string | null;
   };
-  // A held Enter submits the same folder again before the first add replies; a second
-  // create would take over the draft's project pick from the add that succeeds.
-  const addProjectSubmission = useRef<{
-    readonly key: string;
+  type AddProjectSubmission = {
     readonly isCurrentView: () => boolean;
-  } | null>(null);
+    claimOpen: () => void;
+  };
+  // Submitting a folder whose add is still pending reuses that add; a second create
+  // would fail on the claimed folder and supersede the add that succeeds.
+  const addProjectSubmission = useRef<AddProjectSubmission | null>(null);
+  const pendingAddProjects = useRef(new Map<string, AddProjectSubmission>());
   const handleAddProjectForEnvironment = async (
     input: AddProjectInput,
     closeProjectView = captureProjectViewClose(),
@@ -2225,20 +2217,41 @@ function OpenCommandPaletteDialog(props: {
       input.currentProjectCwd,
       input.platform,
     )}`;
-    const pending = addProjectSubmission.current;
-    if (pending?.key === key && pending.isCurrentView()) return;
-    const submission = { key, isCurrentView: captureProjectViewCurrent() };
+    const pending = pendingAddProjects.current.get(key);
+    if (pending?.isCurrentView()) {
+      addProjectSubmission.current = pending;
+      pending.claimOpen();
+      return;
+    }
+    const submission: AddProjectSubmission = {
+      isCurrentView: captureProjectViewCurrent(),
+      claimOpen: () => {},
+    };
+    pendingAddProjects.current.set(key, submission);
     addProjectSubmission.current = submission;
     const isLatest = () => addProjectSubmission.current === submission;
     try {
-      await addProjectForEnvironment(input, () => {
-        if (isLatest()) closeProjectView();
-      });
+      await addProjectForEnvironment(
+        input,
+        () => {
+          if (isLatest()) closeProjectView();
+        },
+        (claimOpen) => {
+          submission.claimOpen = claimOpen;
+        },
+      );
     } finally {
+      if (pendingAddProjects.current.get(key) === submission) {
+        pendingAddProjects.current.delete(key);
+      }
       if (isLatest()) addProjectSubmission.current = null;
     }
   };
-  const addProjectForEnvironment = async (input: AddProjectInput, closeProjectView: () => void) => {
+  const addProjectForEnvironment = async (
+    input: AddProjectInput,
+    closeProjectView: () => void,
+    onProjectOpen: (claim: () => void) => void,
+  ) => {
     const environment = environments.find(
       (candidate) => candidate.environmentId === input.environmentId,
     );
@@ -2340,6 +2353,7 @@ function OpenCommandPaletteDialog(props: {
       return;
     }
     using projectOpen = captureProjectOpen();
+    onProjectOpen(projectOpen.claim);
     const projectId = newProjectId();
     const createResult = await createProject({
       environmentId: input.environmentId,

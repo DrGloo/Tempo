@@ -6,7 +6,7 @@ import {
   type SyntaxToken,
 } from "@drgloo/client-runtime/work-log/embedded-scripts";
 
-import { resolveDiffThemeName } from "../../lib/diffRendering";
+import { useDiffThemeName } from "../../lib/diffRendering";
 import { getSyntaxHighlighterPromise } from "../../lib/syntaxHighlighting";
 
 const NO_EMBEDDED_SCRIPTS: ReadonlyArray<EmbeddedScript> = [];
@@ -35,7 +35,7 @@ export function HighlightedTokens({
   theme: "light" | "dark";
   wordClassName?: string;
 }) {
-  const themeName = resolveDiffThemeName(theme);
+  const themeName = useDiffThemeName(theme);
   const highlighter = use(getSyntaxHighlighterPromise(language));
   for (const script of embedded) use(getSyntaxHighlighterPromise(script.language));
   const tokenize = (text: string, lang: string) =>

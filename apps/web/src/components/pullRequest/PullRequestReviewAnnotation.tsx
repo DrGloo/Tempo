@@ -180,7 +180,7 @@ export function InlineReviewThreads({
     authors.set(comment.author?.login ?? "ghost", comment.author);
   }
   if (authors.size === 0) authors.set("ghost", null);
-  const label = gt("{count, plural, other {{{count}} resolved conversations}}", {
+  const label = gt("{count, plural, other {{count} resolved conversations}}", {
     count: resolved.length,
   });
   return (
@@ -378,7 +378,7 @@ export function ReviewThreadCard({
             ? gt("Resolved", { $context: "review thread state" })
             : gt("Open", { $context: "review thread state" })}{" "}
           ·{" "}
-          {gt("{count, plural, one {{{count}} comment} other {{{count}} comments}}", {
+          {gt("{count, plural, one {{count} comment} other {{count} comments}}", {
             count: commentCount,
           })}
         </button>

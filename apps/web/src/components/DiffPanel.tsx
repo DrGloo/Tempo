@@ -74,7 +74,7 @@ import {
   getDiffLineStat,
   getRenderablePatch,
   getRenderablePatchSections,
-  diffThemeName,
+  useDiffThemeName,
   resolveFileDiffPath,
 } from "../lib/diffRendering";
 import { PREFERRED_HIGHLIGHTER } from "../lib/syntaxHighlighting";
@@ -278,7 +278,7 @@ export default function DiffPanel({
   const gt = useGT();
   const messages = useMessages();
   const resolvedTheme = useRenderedAppearance();
-  const themeName = diffThemeName(resolvedTheme);
+  const themeName = useDiffThemeName(resolvedTheme);
   const settings = useClientSettings((settings) => ({
     diffFilesCollapsed: settings.diffFilesCollapsed,
     diffIgnoreWhitespace: settings.diffIgnoreWhitespace,

@@ -160,7 +160,9 @@ function McpServerForm({
     toastManager.add({
       type: "success",
       title:
-        mode.kind === "edit" ? gt(`Saved ${{ server: name }}`) : gt(`Added ${{ server: name }}`),
+        mode.kind === "edit"
+          ? gt("Saved {server}", { server: name })
+          : gt("Added {server}", { server: name }),
     });
   };
 
@@ -172,8 +174,8 @@ function McpServerForm({
           {mode.kind === "add"
             ? gt("Add an MCP server")
             : mode.kind === "edit"
-              ? gt(`Edit ${{ server: mode.name }}`)
-              : gt(`Add ${{ server: mode.name }} to Tempo`)}
+              ? gt("Edit {server}", { server: mode.name })
+              : gt("Add {server} to Tempo", { server: mode.name })}
         </DialogTitle>
         <DialogDescription>
           {mode.kind === "import" ? (
@@ -400,9 +402,9 @@ function McpServerForm({
           ) : null}
           {mode.kind === "import" && mode.server.dropped.length > 0 ? (
             <p className="text-xs text-muted-foreground">
-              {gt(
-                `Tempo doesn't keep these settings: ${{ settings: mode.server.dropped.join(", ") }}.`,
-              )}
+              {gt("Tempo doesn't keep these settings: {settings}.", {
+                settings: mode.server.dropped.join(", "),
+              })}
             </p>
           ) : null}
           {removed ? (
@@ -526,8 +528,8 @@ function VariableRow({
           placeholder={saved ? gt("Saved. Type to replace it.") : gt("Value")}
           aria-label={
             http
-              ? gt(`Value of header ${{ name: variable.name }}`)
-              : gt(`Value of ${{ name: variable.name }}`)
+              ? gt("Value of header {name}", { name: variable.name })
+              : gt("Value of {name}", { name: variable.name })
           }
           aria-invalid={problem?.reason === "value"}
           onChange={(event) => onChange({ value: event.target.value })}

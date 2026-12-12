@@ -16,7 +16,11 @@ import {
 } from "@drgloo/shared/markdownLinks";
 import { maskMarkdownFrontmatter } from "@drgloo/shared/markdownFrontmatter";
 import { taskListMarkerOffset } from "@drgloo/shared/markdownTaskEdits";
-import { isHostPath, resolveWorkspaceFilePath } from "@drgloo/shared/path";
+import {
+  isHostPath,
+  resolveWorkspaceFilePath,
+  workspaceRelativeFilePath,
+} from "@drgloo/shared/path";
 import { usePullRequestLinking } from "~/hooks/usePullRequestLinking";
 import {
   AuthFilesystemReadScope,
@@ -130,7 +134,7 @@ import {
   usePreferredEditor,
 } from "../editorPreferences";
 import { openInEditorMenuLabel } from "../editorLabels";
-import { diffThemeName } from "../lib/diffRendering";
+import { useDiffThemeName } from "../lib/diffRendering";
 import { RenderErrorBoundary } from "./RenderErrorBoundary";
 import { useRenderedAppearance } from "../hooks/useTheme";
 import { useClientSettings } from "../hooks/useSettings";
@@ -286,6 +290,9 @@ interface ChatMarkdownProps {
   sourceControlMedia?: boolean | undefined;
   /** The change request's repository, when it can differ from the checkout at `cwd`. */
   sourceControlMediaRepository?: string | undefined;
+  /** Text written on another machine (a pull request) names paths there: only files inside `cwd`
+      become file links or load as media, and other paths render as their label or code. */
+  workspaceFileLinksOnly?: boolean | undefined;
   headingLevelOffset?: number | undefined;
 }
 
@@ -330,7 +337,7 @@ function CodexArtifactTemplateCard(props: {
   return (
     <div
       role="group"
-      aria-label={gt(`${{ name: props.template.displayName }} template`)}
+      aria-label={gt("{name} template", { name: props.template.displayName })}
       dir={textDirection(props.template.displayName)}
       data-chat-markdown-artifact-template
       className="my-[0.65rem] flex w-full min-w-0 items-center gap-3 rounded-xl border border-border/70 bg-card/60 px-3 py-2.5 text-foreground shadow-xs"
@@ -566,20 +573,31 @@ function fileLinkSourcesKey(
   return JSON.stringify([[...hrefs], [...spans]]);
 }
 
+function scopeFileLinkMeta(meta: MarkdownFileLinkMeta | null, workspaceFileLinksOnly: boolean) {
+  return meta && (!workspaceFileLinksOnly || meta.workspaceRelativePath !== null) ? meta : null;
+}
+
 function resolveFileLinkSources(
   key: string,
   cwd: string | undefined,
   imageBaseDir: string | undefined,
+  workspaceFileLinksOnly: boolean,
 ) {
   const [hrefs, spans] = JSON.parse(key) as [string[], string[]];
   const markdownFileLinkMetaByHref = new Map<string, MarkdownFileLinkMeta>();
   for (const href of hrefs) {
-    const meta = resolveMarkdownFileLinkMeta(href, cwd, imageBaseDir ?? cwd);
+    const meta = scopeFileLinkMeta(
+      resolveMarkdownFileLinkMeta(href, cwd, imageBaseDir ?? cwd),
+      workspaceFileLinksOnly,
+    );
     if (meta) markdownFileLinkMetaByHref.set(href, meta);
   }
   const inlineCodeFileLinkMetaByText = new Map<string, MarkdownFileLinkMeta>();
   for (const span of spans) {
-    const meta = resolveInlineCodeFileLinkMeta(span, cwd, imageBaseDir ?? cwd);
+    const meta = scopeFileLinkMeta(
+      resolveInlineCodeFileLinkMeta(span, cwd, imageBaseDir ?? cwd),
+      workspaceFileLinksOnly,
+    );
     if (meta) inlineCodeFileLinkMetaByText.set(span, meta);
   }
   const fileLinkParentSuffixByPath = buildFileLinkParentSuffixByPath([
@@ -611,13 +629,14 @@ function useChatMarkdownState(
     headingLevelOffset = 0,
     sourceControlMedia = false,
     sourceControlMediaRepository,
+    workspaceFileLinksOnly = false,
   }: ChatMarkdownProps,
   streamingBlocks: ReadonlyArray<string> | null,
 ) {
   const gt = useGT();
   const messages = useMessages();
   const resolvedTheme = useRenderedAppearance();
-  const themeName = diffThemeName(resolvedTheme);
+  const themeName = useDiffThemeName(resolvedTheme);
   const markdownRef = useRef<HTMLElement>(null);
   const mediaRequestId = useRef(0);
   const mediaScopeKey = [
@@ -727,9 +746,10 @@ function useChatMarkdownState(
               hostEnvironmentId: appAtomRegistry.get(hostEnvironmentIdAtom),
             }).mode !== "local-exec"
           ) {
-            description = gt(
-              `The file was not found on ${{ machine: target.label }} at ${{ path: error.checkedPath ?? error.resource.path }}.`,
-            );
+            description = gt("The file was not found on {machine} at {path}.", {
+              machine: target.label,
+              path: error.checkedPath ?? error.resource.path,
+            });
           }
         }
         toastManager.add(
@@ -837,7 +857,7 @@ function useChatMarkdownState(
   // A template literal marks the key as a string, so the compiler memoizes the maps on its value.
   const fileLinksKey = `${fileLinkSourcesKey(text, cwd, imageBaseDir, isStreaming ? (streamingBlocks ?? splitMarkdownBlocks(text) ?? [text]) : null)}`;
   const { markdownFileLinkMetaByHref, inlineCodeFileLinkMetaByText, fileLinkParentSuffixByPath } =
-    resolveFileLinkSources(fileLinksKey, cwd, imageBaseDir);
+    resolveFileLinkSources(fileLinksKey, cwd, imageBaseDir, workspaceFileLinksOnly);
   const resolveThreadPullRequest = (
     href: string,
   ): (ThreadPullRequestKey & { readonly url: string }) | null => {
@@ -1144,6 +1164,7 @@ function useChatMarkdownState(
     expandMedia,
     fileLinkChip,
     sourceControlMedia,
+    workspaceFileLinksOnly,
     sourceControlMediaRepository,
     renderContextReference,
     headingLevelOffset,
@@ -1225,14 +1246,16 @@ function MarkdownCode({
   className,
   ...props
 }: ComponentProps<"code"> & { node?: HastElement | undefined }) {
-  const { cwd, imageBaseDir, inlineCodeFileLinkMetaByText, fileLinkChip } = use(
-    ChatMarkdownRendererContext,
-  );
+  const { cwd, imageBaseDir, inlineCodeFileLinkMetaByText, fileLinkChip, workspaceFileLinksOnly } =
+    use(ChatMarkdownRendererContext);
   if (node?.properties?.dataInlineCode != null) {
     const codeText = nodeToPlainText(children);
     const fileLinkMeta =
       inlineCodeFileLinkMetaByText.get(codeText.trim()) ??
-      resolveInlineCodeFileLinkMeta(codeText, cwd, imageBaseDir ?? cwd);
+      scopeFileLinkMeta(
+        resolveInlineCodeFileLinkMeta(codeText, cwd, imageBaseDir ?? cwd),
+        workspaceFileLinksOnly,
+      );
     if (fileLinkMeta) {
       return fileLinkChip(
         fileLinkMeta,
@@ -1396,6 +1419,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
       updateThreadPullRequestLink,
       fileLinkChip,
       renderContextReference,
+      workspaceFileLinksOnly,
     } = use(ChatMarkdownRendererContext);
     const text = use(ChatMarkdownTextContext);
     const citation = href ? parseAssistantCitationHref(href) : null;
@@ -1436,6 +1460,10 @@ const CHAT_MARKDOWN_COMPONENTS = {
       ? (markdownFileLinkMetaByHref.get(normalizedHref) ??
         resolveMarkdownFileLinkMeta(normalizedHref, cwd, imageBaseDir ?? cwd))
       : null;
+    // As a web link the path would still open on this machine, so it keeps only its label.
+    if (fileLinkMeta && !scopeFileLinkMeta(fileLinkMeta, workspaceFileLinksOnly)) {
+      return <span>{children}</span>;
+    }
     if (!fileLinkMeta) {
       const faviconHost = resolveExternalWebLinkHost(href);
       const hasText = hastHasText(node);
@@ -1767,6 +1795,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
       renderContextReference,
       fileLinkChip,
       resolvedTheme,
+      workspaceFileLinksOnly,
     } = use(ChatMarkdownRendererContext);
     const imageExpand = use(MarkdownLinkContext) ? undefined : expandMedia;
     const contextReference = typeof src === "string" ? parseComposerContextHref(src) : null;
@@ -1787,7 +1816,13 @@ const CHAT_MARKDOWN_COMPONENTS = {
     const copyMarkdown = markdownImageCopy(altText, srcString, authoredTitle);
     const { className, style: _style, width, height, ...imageProps } = props;
     const authoredSizeStyle = authoredImageSizeStyle(width, height);
-    const imageSource = classifyMarkdownImageSource(classifiedSrc, imageBaseDir ?? cwd);
+    const classifiedSource = classifyMarkdownImageSource(classifiedSrc, imageBaseDir ?? cwd);
+    const imageSource =
+      workspaceFileLinksOnly &&
+      classifiedSource._tag === "WorkspaceFile" &&
+      workspaceRelativeFilePath(classifiedSource.path, cwd) === null
+        ? ({ _tag: "Blocked" } as const)
+        : classifiedSource;
     const mediaKind = mediaKindFromPath(classifiedSrc);
     if (mediaKind === "audio") {
       const filePath = imageSource._tag === "WorkspaceFile" ? imageSource.path : null;
@@ -2179,6 +2214,7 @@ function markdownIslandOptions(state: ChatMarkdownComponentState): MarkdownIslan
     inlineCodeFileLinkMetaByText,
     onTaskListChange,
     skills,
+    workspaceFileLinksOnly,
   } = state;
   const options: MarkdownIslandOptions = {
     components: CHAT_MARKDOWN_COMPONENTS,
@@ -2202,7 +2238,10 @@ function markdownIslandOptions(state: ChatMarkdownComponentState): MarkdownIslan
           const codeText = hastPlainTextDeep(node);
           return (
             (inlineCodeFileLinkMetaByText.get(codeText.trim()) ??
-              resolveInlineCodeFileLinkMeta(codeText, cwd, imageBaseDir ?? cwd)) != null
+              scopeFileLinkMeta(
+                resolveInlineCodeFileLinkMeta(codeText, cwd, imageBaseDir ?? cwd),
+                workspaceFileLinksOnly,
+              )) != null
           );
         }
         case "p":

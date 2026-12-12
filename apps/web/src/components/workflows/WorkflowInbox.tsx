@@ -1805,7 +1805,7 @@ function InboxPreview({
               className="mt-2"
               value={reason}
               disabled={locked}
-              aria-label={gt(`Reason for ${{ title: view.title }}`)}
+              aria-label={gt("Reason for {title}", { title: view.title })}
               placeholder={gt("Reason (r). Goes with whichever answer you pick.")}
               onFocus={() => setReasonFocused(true)}
               onBlur={() => setReasonFocused(false)}
@@ -2124,10 +2124,10 @@ function QueueClear({
         {answered === 0 ? gt("Nothing here waits on you.") : gt("Queue clear.")}
       </p>
       <p className="text-xs text-muted-foreground">
-        {answered === 0 ? null : gt(`${{ count: answered }} answered in this session. `)}
+        {answered === 0 ? null : gt("{count} answered in this session. ", { count: answered })}
         {hiddenWaiting > 0
           ? gt(
-              "{count, plural, one {{{count}} more waits outside this filter.} other {{{count}} more wait outside this filter.}}",
+              "{count, plural, one {{count} more waits outside this filter.} other {{count} more wait outside this filter.}}",
               { count: hiddenWaiting },
             )
           : null}

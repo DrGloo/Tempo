@@ -35,7 +35,7 @@ export type ComposerPromptHistoryRuns = ReadonlyArray<
   Pick<OrchestrationV2Run, "id" | "modelSelection">
 >;
 
-const ULTRATHINK_PREFIX = /^Ultrathink:\s*/i;
+const ULTRATHINK_PREFIX = /^Ultrathink:\n/;
 
 /** Send prefixes the text when the selected effort is Ultrathink; a typed prefix has another effort. */
 function sentWithInjectedUltrathink(

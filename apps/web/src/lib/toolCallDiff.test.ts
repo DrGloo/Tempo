@@ -9,6 +9,7 @@ describe("toolCallDiff", () => {
         fileName: "/workspace/src/file with spaces.ts",
         oldStr: "  validateRetries();\n  return options;",
         newStr: "  validateRetries();\n  validateAllowance();\n  return options;",
+        status: "completed",
       },
       "/workspace",
     );

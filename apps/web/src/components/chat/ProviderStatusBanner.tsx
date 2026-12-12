@@ -225,8 +225,11 @@ export const ProviderStatusBanner = memo(function ProviderStatusBanner({
           <InfoIcon />
           <AlertTitle>
             {setup === "install"
-              ? gt(`${{ provider: providerName }} is not set up on ${{ computer }}`)
-              : gt(`${{ provider: providerName }} is not signed in on ${{ computer }}`)}
+              ? gt("{provider} is not set up on {computer}", { provider: providerName, computer })
+              : gt("{provider} is not signed in on {computer}", {
+                  provider: providerName,
+                  computer,
+                })}
           </AlertTitle>
           <AlertDescription>
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -236,13 +239,13 @@ export const ProviderStatusBanner = memo(function ProviderStatusBanner({
                   : gt("Sign in to use it here.")}
               </span>
               <Button size="xs" onClick={openSetup}>
-                {gt(`Set up ${{ provider: providerName }}`)}
+                {gt("Set up {provider}", { provider: providerName })}
               </Button>
             </div>
           </AlertDescription>
           <AlertAction>
             <Button
-              aria-label={gt(`Dismiss ${{ provider: providerName }} setup`)}
+              aria-label={gt("Dismiss {provider} setup", { provider: providerName })}
               onClick={onDismiss}
               size="icon-xs"
               variant="ghost-muted"
@@ -257,14 +260,18 @@ export const ProviderStatusBanner = memo(function ProviderStatusBanner({
   const isUnauthenticated = status.status === "error" && status.auth.status === "unauthenticated";
   const incompatible = getIncompatibleVersion(status);
   const title = isUnauthenticated
-    ? gt(`${{ provider: providerName }} is unauthenticated`)
+    ? gt("{provider} is unauthenticated", { provider: providerName })
     : incompatible
       ? incompatible.status === "broken"
-        ? gt(
-            `${{ provider: providerName }} ${{ version: status.version ?? "" }} is known to be broken`,
-          )
-        : gt(`${{ provider: providerName }} ${{ version: status.version ?? "" }} is unsupported`)
-      : gt(`${{ provider: providerName }} provider status`);
+        ? gt("{provider} {version} is known to be broken", {
+            provider: providerName,
+            version: status.version ?? "",
+          })
+        : gt("{provider} {version} is unsupported", {
+            provider: providerName,
+            version: status.version ?? "",
+          })
+      : gt("{provider} provider status", { provider: providerName });
   const message = incompatible?.message ?? getProviderStatusMessage(status, messages);
   const isWarning =
     incompatible?.status !== "broken" && (status.status === "warning" || incompatible !== null);
@@ -295,7 +302,7 @@ export const ProviderStatusBanner = memo(function ProviderStatusBanner({
                 </InlineButton>
               ) : null}
               <Button
-                aria-label={gt(`Refresh ${{ provider: providerName }} provider status`)}
+                aria-label={gt("Refresh {provider} provider status", { provider: providerName })}
                 disabled={!canRefresh || isRefreshing}
                 onClick={() => void refresh()}
                 size="xs"
@@ -311,12 +318,12 @@ export const ProviderStatusBanner = memo(function ProviderStatusBanner({
           <Button
             aria-label={
               status.status === "error"
-                ? gt(`Dismiss ${{ provider: providerName }} provider error`)
+                ? gt("Dismiss {provider} provider error", { provider: providerName })
                 : status.status === "warning"
-                  ? gt(`Dismiss ${{ provider: providerName }} provider warning`)
+                  ? gt("Dismiss {provider} provider warning", { provider: providerName })
                   : status.status === "ready"
-                    ? gt(`Dismiss ${{ provider: providerName }} provider ready`)
-                    : gt(`Dismiss ${{ provider: providerName }} provider disabled`)
+                    ? gt("Dismiss {provider} provider ready", { provider: providerName })
+                    : gt("Dismiss {provider} provider disabled", { provider: providerName })
             }
             onClick={onDismiss}
             size="icon-xs"

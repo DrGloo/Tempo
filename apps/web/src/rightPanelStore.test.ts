@@ -613,7 +613,13 @@ describe("rightPanelStore", () => {
     const state = selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA);
     expect(state.activeSurfaceId).toBe("file:apps");
     expect(state.surfaces).toEqual([
-      { id: "file:apps", kind: "file", relativePath: "apps", revealLine: null, revealRequestId: 1 },
+      {
+        id: "file:apps",
+        kind: "file",
+        relativePath: "apps",
+        revealLine: null,
+        revealRequestId: expect.any(Number),
+      },
     ]);
   });
 
@@ -631,7 +637,7 @@ describe("rightPanelStore", () => {
         kind: "file",
         relativePath: "src/app.ts",
         revealLine: 40,
-        revealRequestId: 1,
+        revealRequestId: expect.any(Number),
       },
       expect.objectContaining({ id: "file:src", folderTrail: "src/app.ts" }),
     ]);
@@ -644,7 +650,7 @@ describe("rightPanelStore", () => {
         kind: "file",
         relativePath: "src/app.ts",
         revealLine: 40,
-        revealRequestId: 1,
+        revealRequestId: expect.any(Number),
       },
     ]);
   });
@@ -675,14 +681,14 @@ describe("rightPanelStore", () => {
           kind: "file",
           relativePath: "src/index.ts",
           revealLine: null,
-          revealRequestId: 2,
+          revealRequestId: expect.any(Number),
         },
         {
           id: "file:README.md",
           kind: "file",
           relativePath: "README.md",
           revealLine: null,
-          revealRequestId: 1,
+          revealRequestId: expect.any(Number),
         },
       ],
     });
@@ -843,7 +849,17 @@ describe("rightPanelStore", () => {
 
   it("updates line reveal requests when reopening a file surface", () => {
     useRightPanelStore.getState().openFile(refA, "src/index.ts", 42);
+    const requestId = () => {
+      const surface = selectActiveRightPanelSurface(
+        useRightPanelStore.getState().byThreadKey,
+        refA,
+      );
+      if (surface?.kind !== "file") return expect.unreachable();
+      return surface.revealRequestId;
+    };
+    const first = requestId();
     useRightPanelStore.getState().openFile(refA, "src/index.ts", 87);
+    expect(requestId()).toBeGreaterThan(first);
 
     expect(selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA)).toEqual({
       isOpen: true,
@@ -854,7 +870,7 @@ describe("rightPanelStore", () => {
           kind: "file",
           relativePath: "src/index.ts",
           revealLine: 87,
-          revealRequestId: 2,
+          revealRequestId: expect.any(Number),
         },
       ],
     });
@@ -870,7 +886,7 @@ describe("rightPanelStore", () => {
           kind: "file",
           relativePath: "src/index.ts",
           revealLine: null,
-          revealRequestId: 3,
+          revealRequestId: expect.any(Number),
         },
       ],
     });

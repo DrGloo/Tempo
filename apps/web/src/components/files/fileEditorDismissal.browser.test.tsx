@@ -257,11 +257,11 @@ describe("installFileEditorDismissal", () => {
       .mockResolvedValueOnce({
         edits: [
           {
-            range: { start: { line: 0, character: 12 }, end: { line: 0, character: 12 } },
+            range: { start: { line: 0, character: 13 }, end: { line: 0, character: 13 } },
             newText: "oo()",
           },
         ],
-        newCursor: { line: 0, character: 16 },
+        newCursor: { line: 0, character: 17 },
       })
       .mockResolvedValue({ edits: [], newCursor: { line: 0, character: 0 } });
     const editPrediction = { mode: "eager" as const, provider: { predict } };
@@ -282,7 +282,7 @@ describe("installFileEditorDismissal", () => {
     expect(content).toBeTruthy();
     content!.focus();
     editor!.setSelections([
-      { start: { line: 0, character: 12 }, end: { line: 0, character: 12 }, direction: "none" },
+      { start: { line: 0, character: 13 }, end: { line: 0, character: 13 }, direction: "none" },
     ]);
 
     await vi.waitFor(() => {
@@ -303,7 +303,7 @@ describe("installFileEditorDismissal", () => {
 
     pressTab();
     expect(editor!.getText()).toBe("const val = foo()");
-    expect(editor!.getViewState().selections?.[0]?.start).toEqual({ line: 0, character: 16 });
+    expect(editor!.getViewState().selections?.[0]?.start).toEqual({ line: 0, character: 17 });
 
     editor!.undo();
     expect(editor!.getText()).toBe("const val = f");

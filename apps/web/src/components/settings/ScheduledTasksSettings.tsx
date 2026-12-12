@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
 import type {
+  AutoRouteBlockedResult,
   EnvironmentId,
   OrchestrationV2ThreadLaunchWorkspaceStrategy,
   ProjectId,
@@ -53,6 +54,7 @@ import {
 } from "@drgloo/client-runtime/state/runtime";
 import { msg, T, useGT, useLocale, useMessages, Var } from "gt-react";
 import { m } from "../../i18n/messages";
+import { AutoRoutingBlockedSummary } from "../chat/ComposerAutoRouting";
 
 import { useClientSettings, useEnvironmentSettings } from "../../hooks/useSettings";
 import { getCustomModelOptionsByInstance, selectsPlanAgent } from "../../modelSelection";
@@ -108,6 +110,7 @@ import {
   scheduleLabel,
   scheduledTaskDefaultModel,
   weekdayShortLabel,
+  scheduledTaskModelRoutingInput,
   taskToDraft,
   unbindDraftFromThread,
   type DraftState,
@@ -122,6 +125,7 @@ import { Skeleton } from "../ui/skeleton";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
 import { TraitsPicker } from "../chat/TraitsPicker";
 import { createModelSelection } from "@drgloo/shared/model";
+import { AUTO_MODEL_ROUTING, previewAutoLeadRoute } from "@drgloo/client-runtime/auto-mode";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import {
@@ -267,7 +271,7 @@ function WebhookFiltersField({
           <div className="flex items-center gap-2">
             <div className="grid min-w-0 flex-1 grid-cols-1">
               <Input
-                aria-label={gt(`Filter ${{ number: index + 1 }} path`)}
+                aria-label={gt("Filter {number} path", { number: index + 1 })}
                 placeholder="body.action"
                 value={filter.path}
                 onChange={(event) => update(index, { path: event.target.value })}
@@ -276,7 +280,7 @@ function WebhookFiltersField({
             <Button
               variant="ghost"
               size="icon-sm"
-              aria-label={gt(`Remove filter ${{ number: index + 1 }}`)}
+              aria-label={gt("Remove filter {number}", { number: index + 1 })}
               onClick={() => onChange(removeWebhookFilterDraft(filters, filter.id))}
             >
               <Trash2Icon />
@@ -291,7 +295,10 @@ function WebhookFiltersField({
               }}
             >
               <div className="grid w-44 shrink-0 grid-cols-1">
-                <SelectTrigger size="sm" aria-label={gt(`Filter ${{ number: index + 1 }} test`)}>
+                <SelectTrigger
+                  size="sm"
+                  aria-label={gt("Filter {number} test", { number: index + 1 })}
+                >
                   <SelectValue>
                     {messages(WEBHOOK_FILTER_OPS.find((option) => option.op === filter.op)?.label)}
                   </SelectValue>
@@ -308,7 +315,7 @@ function WebhookFiltersField({
             {filter.op === "exists" ? null : (
               <div className="grid min-w-0 flex-1 grid-cols-1">
                 <Input
-                  aria-label={gt(`Filter ${{ number: index + 1 }} value`)}
+                  aria-label={gt("Filter {number} value", { number: index + 1 })}
                   // oxlint-disable-next-line tempo/no-untranslated-copy -- webhook action values, matched literally
                   placeholder={filter.op === "in" ? "opened, reopened" : "opened"}
                   value={filter.value}
@@ -712,7 +719,9 @@ function ScheduledTaskEnvironmentSection({
       {!connected ? (
         <SettingsRow
           title={gt("Environment disconnected")}
-          description={gt(`Reconnect ${{ label: environment.label }} to view its scheduled tasks.`)}
+          description={gt("Reconnect {label} to view its scheduled tasks.", {
+            label: environment.label,
+          })}
         />
       ) : tasksQuery.error ? (
         <SettingsRow title={gt("Could not load scheduled tasks")} description={tasksQuery.error} />
@@ -815,7 +824,7 @@ function ScheduledTaskRow({
   const act = async (action: "toggle" | "run" | "delete") => {
     if (busy || !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) return;
     if (action === "delete") {
-      const message = `${gt(`Delete "${{ title: task.title }}"?`)}\n${gt("This cannot be undone.")}`;
+      const message = `${gt('Delete "{title}"?', { title: task.title })}\n${gt("This cannot be undone.")}`;
       const confirmed =
         (await requestConfirmDialog(message, { variant: "destructive" })) ??
         window.confirm(message);
@@ -874,10 +883,27 @@ function ScheduledTaskRow({
               {messages(RUN_STATUS_LABELS[task.lastRunStatus])}
             </Badge>
           ) : null}
+          {task.modelRouting?.mode === "auto" ? (
+            <ScheduledTaskAutoLabel
+              environmentId={environmentId}
+              threadId={
+                task.threadId !== null && scheduledTaskThreadMode(task) !== "new_thread"
+                  ? task.threadId
+                  : null
+              }
+            />
+          ) : null}
           {task.threadId !== null && scheduledTaskThreadMode(task) !== "new_thread" ? (
             <ScheduledTaskThreadLink environmentId={environmentId} threadId={task.threadId} />
           ) : null}
-          {task.lastRunError ? <span className="text-destructive">{task.lastRunError}</span> : null}
+          {task.lastRunRoutingBlocked !== undefined ? (
+            <ScheduledTaskAutoBlocked
+              environmentId={environmentId}
+              blocked={task.lastRunRoutingBlocked}
+            />
+          ) : task.lastRunError ? (
+            <span className="text-destructive">{task.lastRunError}</span>
+          ) : null}
         </div>
       }
       control={
@@ -885,7 +911,7 @@ function ScheduledTaskRow({
           <Switch
             checked={task.enabled}
             disabled={busy || !canOperate}
-            aria-label={gt(`Enable ${{ title: task.title }}`)}
+            aria-label={gt("Enable {title}", { title: task.title })}
             onCheckedChange={() => void act("toggle")}
           />
           <Menu>
@@ -895,7 +921,7 @@ function ScheduledTaskRow({
                   size="icon-sm"
                   variant="ghost"
                   disabled={busy || !canOperate}
-                  aria-label={gt(`Actions for ${{ title: task.title }}`)}
+                  aria-label={gt("Actions for {title}", { title: task.title })}
                 />
               }
             >
@@ -935,6 +961,47 @@ function ScheduledTaskRow({
       }
     />
   );
+}
+
+/** An Auto task's row names the model its bound thread runs on; a new-thread task keeps none. */
+function ScheduledTaskAutoLabel({
+  environmentId,
+  threadId,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId | null;
+}) {
+  const gt = useGT();
+  const selection = useScheduledTaskThread(environmentId, threadId)?.modelSelection ?? null;
+  const providers =
+    useAtomValue(serverEnvironment.providersValueAtom(environmentId)) ?? EMPTY_SERVER_PROVIDERS;
+  const modelName = selection
+    ? (providers
+        .find((provider) => provider.instanceId === selection.instanceId)
+        ?.models.find((candidate) => candidate.slug === selection.model)?.name ?? selection.model)
+    : null;
+  return (
+    <span data-scheduled-task-auto>
+      {modelName
+        ? gt("Auto · {model}", {
+            model: modelName,
+            $context: "Tempo's Auto model choice and the model it runs on",
+          })
+        : gt("Auto", { $context: "model picker choice that lets Tempo pick the model" })}
+    </span>
+  );
+}
+
+function ScheduledTaskAutoBlocked({
+  environmentId,
+  blocked,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly blocked: AutoRouteBlockedResult;
+}) {
+  const providers =
+    useAtomValue(serverEnvironment.providersValueAtom(environmentId)) ?? EMPTY_SERVER_PROVIDERS;
+  return <AutoRoutingBlockedSummary blocked={blocked} providers={providers} />;
 }
 
 function ScheduledTaskThreadLink({
@@ -1058,7 +1125,9 @@ function WebhookDeliveriesDialog({
               </DeliveryBlock>
               {selected.missingFields.length > 0 ? (
                 <p className="text-sm text-muted-foreground">
-                  {gt(`Empty placeholders: ${{ fields: selected.missingFields.join(", ") }}`)}
+                  {gt("Empty placeholders: {fields}", {
+                    fields: selected.missingFields.join(", "),
+                  })}
                 </p>
               ) : null}
               <DeliveryBlock title={gt("Headers")}>
@@ -1107,7 +1176,7 @@ function WebhookDeliveriesDialog({
                     {delivery.missingFields.length > 0 ? (
                       <span className="text-muted-foreground">
                         {gt(
-                          "{count, plural, one {{{count}} empty placeholder} other {{{count}} empty placeholders}}",
+                          "{count, plural, one {{count} empty placeholder} other {{count} empty placeholders}}",
                           { count: delivery.missingFields.length },
                         )}
                       </span>
@@ -1322,7 +1391,7 @@ function ScheduledTaskDestination({
   const thread = useScheduledTaskThread(environmentId, threadId);
   const currentLabel =
     ref !== null
-      ? thread?.title.trim() || gt(`Thread ${{ id: ref.threadId }}`)
+      ? thread?.title.trim() || gt("Thread {id}", { id: ref.threadId })
       : threadMode === "new_thread"
         ? gt("New thread each run")
         : gt("Started by the first run");
@@ -1577,6 +1646,35 @@ function ScheduledTaskEditorForm({
   const shownInstanceId = shownSelection?.instanceId ?? activeInstanceId;
   const shownModel = shownSelection?.model ?? "";
   const activeEntry = instanceEntries.find((entry) => entry.instanceId === activeInstanceId);
+  // An older host drops `modelRouting`, so a task there runs on its saved model.
+  const autoSupported = environment?.serverConfig?.autoMode === true;
+  const inAuto = autoSupported && draft.modelRouting?.mode === "auto";
+  const autoPreview = previewAutoLeadRoute({
+    providers,
+    settings,
+    projectId: selectedProject?.id ?? null,
+    routing: draft.modelRouting,
+  });
+  const modelPickerAuto = (() => {
+    if (!autoSupported) return undefined;
+    // Bound runs follow the thread's own routing, shown here but set on the thread.
+    if (draft.threadId !== "") {
+      return {
+        selected: boundThread?.modelRouting?.mode === "auto",
+        resolved: true,
+        model: boundThread?.modelSelection ?? null,
+        onSelect: () => {},
+      };
+    }
+    return {
+      selected: inAuto,
+      model:
+        autoPreview.status === "selected"
+          ? { instanceId: autoPreview.selection.instanceId, model: autoPreview.selection.model }
+          : null,
+      onSelect: () => setDraft((current) => ({ ...current, modelRouting: AUTO_MODEL_ROUTING })),
+    };
+  })();
   const modelOptionsByInstance = getCustomModelOptionsByInstance(
     settings,
     providers,
@@ -1684,6 +1782,7 @@ function ScheduledTaskEditorForm({
       ...(offersThreadModes ? { threadMode: draft.threadMode } : {}),
       workspaceStrategy,
       modelSelection: selection,
+      ...scheduledTaskModelRoutingInput(draft, liveTask),
       // Tasks have no mode picker; a mode above the administrator's ceiling would fail every run.
       runtimeMode:
         clampManagedRuntimeMode(environment?.serverConfig?.managedPolicy, draft.runtimeMode) ??
@@ -1953,16 +2052,21 @@ function ScheduledTaskEditorForm({
                 modelOptionsByInstance={modelOptionsByInstance}
                 isComposerOwned={false}
                 triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
+                {...(modelPickerAuto ? { auto: modelPickerAuto } : {})}
                 onInstanceModelChange={(instanceId, model) => {
-                  if (instanceId === activeSelection?.instanceId && model === activeSelection.model)
-                    return;
+                  const unchanged =
+                    instanceId === activeSelection?.instanceId && model === activeSelection.model;
+                  if (unchanged && !inAuto) return;
                   setDraft((current) => ({
                     ...current,
-                    modelSelection: createModelSelection(instanceId, model),
+                    modelSelection: unchanged
+                      ? current.modelSelection
+                      : createModelSelection(instanceId, model),
+                    modelRouting: null,
                   }));
                 }}
               />
-              {!draft.threadId && activeSelection && activeEntry ? (
+              {!draft.threadId && !inAuto && activeSelection && activeEntry ? (
                 <TraitsPicker
                   provider={activeEntry.driverKind}
                   models={activeEntry.models}
@@ -2056,7 +2160,8 @@ function ScheduledTaskEditorForm({
               <ManagedNotice>
                 {draft.scheduleMode === "webhook"
                   ? gt(
-                      `${{ webhookDenial }} Switch this task to a time or an interval, or turn it off, to save it.`,
+                      "{webhookDenial} Switch this task to a time or an interval, or turn it off, to save it.",
+                      { webhookDenial },
                     )
                   : webhookDenial}
               </ManagedNotice>
@@ -2069,7 +2174,14 @@ function ScheduledTaskEditorForm({
                 <WebhookEndpointField environmentId={environmentId} task={liveTask} />
                 <p className="text-xs text-muted-foreground">
                   {gt(
-                    `Each request runs the prompt. Use ${{ bodyPath: "{{body.path}}" }}, ${{ headerName: "{{headers.name}}" }}, ${{ queryName: "{{query.name}}" }}, ${{ body: "{{body}}" }} or ${{ request: "{{request}}" }} in the prompt; only what it names reaches the agent.`,
+                    "Each request runs the prompt. Use {bodyPath}, {headerName}, {queryName}, {body} or {request} in the prompt; only what it names reaches the agent.",
+                    {
+                      bodyPath: "{{body.path}}",
+                      headerName: "{{headers.name}}",
+                      queryName: "{{query.name}}",
+                      body: "{{body}}",
+                      request: "{{request}}",
+                    },
                   )}
                 </p>
                 <Field
@@ -2329,7 +2441,7 @@ function ScheduledTaskEditorForm({
                   }
                 />
                 <span className="text-xs text-muted-foreground">
-                  {gt("{count, plural, one {{{count}}minute} other {{{count}}minutes}}", {
+                  {gt("{count, plural, one {minute} other {minutes}}", {
                     count: Number(draft.intervalMinutes),
                   })}
                 </span>

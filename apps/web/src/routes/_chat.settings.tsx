@@ -72,11 +72,12 @@ function SettingsScopeBoundary({ pathname, children }: { pathname: string; child
         eligibleEnvironmentIds={targetAvailability.eligibleEnvironmentIds}
       >
         {targetAvailability.eligibleEnvironmentIds.length > 0
-          ? gt(
-              `${{ title: m(searchTarget.title) }} requires a supporting environment. Choose one to continue.`,
-            )
+          ? gt("{title} requires a supporting environment. Choose one to continue.", {
+              title: m(searchTarget.title),
+            })
           : gt(
-              `${{ title: m(searchTarget.title) }} requires a supporting environment. Connect or update an environment to continue.`,
+              "{title} requires a supporting environment. Connect or update an environment to continue.",
+              { title: m(searchTarget.title) },
             )}
       </SettingsScopeNotice>
     );
@@ -95,7 +96,8 @@ function SettingsScopeBoundary({ pathname, children }: { pathname: string; child
     return (
       <SettingsScopeNotice target={target} targetId={hash}>
         {gt(
-          `${{ title: m(searchTarget.title) }} is not available for the selected target. Choose its owning scope to continue.`,
+          "{title} is not available for the selected target. Choose its owning scope to continue.",
+          { title: m(searchTarget.title) },
         )}
       </SettingsScopeNotice>
     );

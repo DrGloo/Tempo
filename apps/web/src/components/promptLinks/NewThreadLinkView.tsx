@@ -171,10 +171,12 @@ export function NewThreadLinkView({ link }: { readonly link: NewThreadLink }) {
         notes.push(
           resolved === null
             ? gt(
-                `The link asked for ${{ provider: link.provider }}, which is not set up here, so your default model is used.`,
+                "The link asked for {provider}, which is not set up here, so your default model is used.",
+                { provider: link.provider },
               )
             : gt(
-                `The link asked for ${{ model: link.model }}, which ${{ provider: link.provider }} does not offer here, so its default model is used.`,
+                "The link asked for {model}, which {provider} does not offer here, so its default model is used.",
+                { model: link.model, provider: link.provider },
               ),
         );
       }
@@ -280,7 +282,7 @@ export function NewThreadLinkView({ link }: { readonly link: NewThreadLink }) {
     if (link.kind === "pull-request") {
       setState({
         status: "failed",
-        title: gt(`Cloning ${{ repository: promptLinkRepositoryName(repository) }}`),
+        title: gt("Cloning {repository}", { repository: promptLinkRepositoryName(repository) }),
         message: gt("Open this link again when the clone finishes."),
       });
       return;
@@ -392,11 +394,11 @@ export function NewThreadLinkView({ link }: { readonly link: NewThreadLink }) {
       const name = promptLinkRepositoryName(state.repository);
       return (
         <LinkPage
-          title={gt(`You don't have ${{ repository: name }}`)}
+          title={gt("You don't have {repository}", { repository: name })}
           description={gt("Clone it to work on it here, or start without a project.")}
         >
           <Button size="sm" onClick={() => void cloneRepository(state.repository)}>
-            {gt(`Clone ${{ repository: name }}`)}
+            {gt("Clone {repository}", { repository: name })}
           </Button>
           <Button size="sm" variant="outline" onClick={openWithoutProject}>
             <T>Use without project</T>
@@ -439,9 +441,9 @@ function PullRequestLinkCheckout({
   const { repository, number } = link.pullRequest;
   return (
     <LinkPage
-      title={gt(
-        `Check out ${{ pullRequest: `${promptLinkRepositoryName(repository)}#${number}` }}?`,
-      )}
+      title={gt("Check out {pullRequest}?", {
+        pullRequest: `${promptLinkRepositoryName(repository)}#${number}`,
+      })}
       description={gt(
         "This puts the pull request's code in a new worktree and runs your project's setup script on it.",
       )}

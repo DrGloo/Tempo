@@ -606,7 +606,7 @@ describe("ThemeEditorPanel background image", () => {
 
   it("stores a chosen image with the new theme and previews it while editing", async () => {
     await using view = await renderEditor();
-    await userEvent.fill(page.getByPlaceholder("e.g. Aurora"), "Wallpaper one");
+    await userEvent.fill(page.getByPlaceholder("e.g. Rosewood"), "Wallpaper one");
     await view.upload(image("one.png"));
     await expect.poll(thumbnailUrl).toMatch(/^blob:/);
     expect(wallpaper()).toBe(`url("${thumbnailUrl()}")`);
@@ -690,7 +690,7 @@ describe("ThemeEditorPanel background image", () => {
       { type: "image/gif" },
     );
     await using view = await renderEditor();
-    await userEvent.fill(page.getByPlaceholder("e.g. Aurora"), "Animated wallpaper");
+    await userEvent.fill(page.getByPlaceholder("e.g. Rosewood"), "Animated wallpaper");
     await view.upload(gif);
     await expect.poll(thumbnailUrl).toMatch(/^blob:/);
     const shown = thumbnailUrl();
@@ -741,7 +741,7 @@ describe("ThemeEditorPanel background image", () => {
 
   it("keeps the dialog open with the error when the image cannot be stored", async () => {
     await using view = await renderEditor();
-    await userEvent.fill(page.getByPlaceholder("e.g. Aurora"), "Wallpaper quota");
+    await userEvent.fill(page.getByPlaceholder("e.g. Rosewood"), "Wallpaper quota");
     await view.upload(image("one.png"));
     await expect.poll(thumbnailUrl).toMatch(/^blob:/);
     using _fail = vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(() => {
