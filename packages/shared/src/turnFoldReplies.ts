@@ -40,7 +40,7 @@ const MAX_HOUSEKEEPING_TOOLS = 4;
 const MIN_ANSWER_LENGTH = 180;
 // Trimmed replies longer than this fail isThinReply (<=260) and isShortInterimNarration (<320)
 // and exceed the max 1.5x thin-reply ratio (260 * 1.5 = 390).
-const _TURN_FOLD_CLASSIFICATION_TEXT_MAX_CHARS = 400;
+export const TURN_FOLD_CLASSIFICATION_TEXT_MAX_CHARS = 400;
 
 function isShortInterimNarration(text: string): boolean {
   return (
