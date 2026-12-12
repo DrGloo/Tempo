@@ -1,5 +1,9 @@
 import { managedRuntimeModeDenial } from "@drgloo/client-runtime/contract-labels";
-import type { ManagedPolicySummary, RuntimeMode } from "@drgloo/contracts";
+import type {
+  ManagedPolicySummary,
+  ProviderRuntimeModeLimit,
+  RuntimeMode,
+} from "@drgloo/contracts";
 import { msg } from "gt-react";
 import { m, type MessageResolver } from "~/i18n/messages";
 import {
@@ -113,24 +117,56 @@ export function runtimeModeDenial(
   );
 }
 
+function providerRuntimeModeLimitMessage(
+  limits: ReadonlyArray<ProviderRuntimeModeLimit> | undefined,
+  mode: RuntimeMode,
+  resolve: MessageResolver = m,
+): string | undefined {
+  const limit = limits?.find((candidate) => candidate.mode === mode);
+  if (limit === undefined) return undefined;
+  // Only Claude's auto mode reports limits today.
+  switch (limit.reason) {
+    case "managed-settings":
+      return resolve(msg("Your organization's Claude settings turn auto mode off."));
+    case "user-settings":
+      return resolve(msg("Your Claude settings turn auto mode off."));
+    case "project-settings":
+      return resolve(msg("This project's Claude settings turn auto mode off."));
+    case "settings":
+      return resolve(msg("Claude's settings turn auto mode off."));
+  }
+}
+
+/**
+ * `limits` are modes the provider cannot run in the current folder. They stay listed, disabled
+ * with the reason; a thread already in one keeps it and shows that reason as its description.
+ */
 export function resolveRuntimeModeOptions(
   modes: ReadonlyArray<RuntimeMode>,
   managedPolicy: ManagedPolicySummary | undefined,
   resolve: MessageResolver = m,
+  limits?: ReadonlyArray<ProviderRuntimeModeLimit>,
 ) {
   return modes.map((mode) => {
     const option = resolveRuntimeModeOption(mode, resolve);
-    const disabledReason = runtimeModeDenial(managedPolicy, mode, resolve);
+    const disabledReason =
+      runtimeModeDenial(managedPolicy, mode, resolve) ??
+      providerRuntimeModeLimitMessage(limits, mode, resolve);
     return disabledReason === undefined ? option : { ...option, disabledReason };
   });
 }
 
-/** Provider whose usage limits gate the draft's runtime mode, when every model shares one. */
-export function draftRuntimeModeLimitsInstance(
-  activeInstanceId: string,
-  selections: ReadonlyArray<{ readonly instanceId: string }> | null,
-): string | undefined {
-  if (selections === null) return activeInstanceId;
-  const instanceIds = new Set(selections.map((selection) => selection.instanceId));
-  return instanceIds.size === 1 ? selections[0]!.instanceId : undefined;
+/**
+ * The provider whose folder limits a draft's send is under: the one every thread it starts will
+ * use. Selected models on different providers share none, so no one provider's limits apply.
+ */
+export function draftRuntimeModeLimitsInstance<InstanceId extends string>(
+  activeInstanceId: InstanceId | undefined,
+  multipleModelSelections: ReadonlyArray<{ readonly instanceId: InstanceId }> | null,
+): InstanceId | undefined {
+  const first = multipleModelSelections?.[0];
+  if (multipleModelSelections === null || first === undefined) return activeInstanceId;
+  return multipleModelSelections.every((selection) => selection.instanceId === first.instanceId)
+    ? first.instanceId
+    : undefined;
 }

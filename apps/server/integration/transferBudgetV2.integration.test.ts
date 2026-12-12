@@ -191,17 +191,7 @@ const layerManagement = Layer.unwrap(
         projections.getThreadSnapshotWindow(id, options).pipe(Effect.orDie),
       getThreadHistoryPage: (id, cursor, throughEntryId, conversationOnly, workMode) =>
         projections
-          .getThreadHistoryPage(
-            id,
-            cursor,
-            throughEntryId,
-            conversationOnly,
-            workMode === "deferred-turns"
-              ? "deferred-v2"
-              : workMode === "detached-turns"
-                ? "detached-v2"
-                : workMode,
-          )
+          .getThreadHistoryPage(id, cursor, throughEntryId, conversationOnly, workMode)
           .pipe(Effect.orDie),
       getThreadShell: (id) => projections.getThreadShell(id).pipe(Effect.orDie),
       getShellSnapshot: (options) => projections.getShellSnapshot(options).pipe(Effect.orDie),
