@@ -62,7 +62,7 @@ import { OpenRouterSignIn } from "./OpenRouterSignIn";
 import { SecretInput } from "./SecretInput";
 import { SecretSourceSelect } from "./SecretSourceInput";
 // Per dialog instance, not an Atom.family: key presence must be read fresh each time it opens.
-function useCloudRead<A, E>(
+export function useCloudRead<A, E>(
   prepared: PreparedConnection | null,
   read: (prepared: PreparedConnection) => Effect.Effect<A, E, HttpClient.HttpClient>,
 ) {
@@ -268,7 +268,7 @@ export function CloudVoiceConfiguration({
           <SecretSourceSelect
             value={sourceId}
             sources={sources}
-            label={gt(`${{ company }} API key`)}
+            label={gt("{company} API key", { company })}
             disabled={busy}
             onValueChange={(next) => {
               setSourceId(next);
@@ -283,7 +283,7 @@ export function CloudVoiceConfiguration({
               key={sourceId}
               id="voice-cloud-key"
               name="reference"
-              aria-label={gt(`${{ company }} API key reference`)}
+              aria-label={gt("{company} API key reference", { company })}
               autoFocus={!routed}
               placeholder={source?.referencePlaceholder}
               value={draft}
@@ -296,7 +296,7 @@ export function CloudVoiceConfiguration({
             <SecretInput
               id="voice-cloud-key"
               name="key"
-              aria-label={gt(`${{ company }} API key`)}
+              aria-label={gt("{company} API key", { company })}
               autoFocus={!routed}
               placeholder={gt("Enter API key")}
               value={draft}
@@ -333,20 +333,21 @@ export function CloudVoiceConfiguration({
         <DialogHeader>
           <DialogTitle>
             {remove
-              ? gt(`Remove the ${{ company }} key?`)
+              ? gt("Remove the {company} key?", { company })
               : active
-                ? gt(`Manage ${{ company }} key`)
-                : gt(`Use ${{ name }} for dictation?`)}
+                ? gt("Manage {company} key", { company })
+                : gt("Use {name} for dictation?", { name })}
           </DialogTitle>
           <DialogDescription>
             {remove
-              ? gt(
-                  `Everyone using ${{ name }} for dictation on ${{ environment: environment.label }} will lose access.`,
-                )
+              ? gt("Everyone using {name} for dictation on {environment} will lose access.", {
+                  name,
+                  environment: environment.label,
+                })
               : active && !routed
-                ? gt(
-                    `Anyone with dictation access to ${{ environment: environment.label }} can use this API key.`,
-                  )
+                ? gt("Anyone with dictation access to {environment} can use this API key.", {
+                    environment: environment.label,
+                  })
                 : cloudSpeechDisclosure(provider, environment.label, messages)}
           </DialogDescription>
         </DialogHeader>

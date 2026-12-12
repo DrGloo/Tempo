@@ -1,3 +1,4 @@
+import { arrayMove } from "@dnd-kit/sortable";
 import type { ClientSettings } from "@drgloo/contracts";
 import { msg } from "gt-react";
 
@@ -90,41 +91,36 @@ const DEFAULT_THREAD_DETAILS_ORDER = THREAD_DETAILS_ITEMS.map((item) => item.id)
 
 type ThreadDetailsOrderSettings = Pick<ClientSettings, "threadDetailsOrder">;
 
-/** Saved order first (known ids only), then any missing ids in their default place. */
+/** Saved order first (known ids only), then each missing id after its default neighbor. */
 export function resolveThreadDetailsOrder(
   settings: ThreadDetailsOrderSettings,
 ): ReadonlyArray<ThreadDetailsItemId> {
   const known = new Set<string>(DEFAULT_THREAD_DETAILS_ORDER);
-  const ordered: ThreadDetailsItemId[] = [];
-  const seen = new Set<string>();
-  for (const id of settings.threadDetailsOrder) {
-    if (!known.has(id) || seen.has(id)) continue;
-    seen.add(id);
-    ordered.push(id as ThreadDetailsItemId);
-  }
-  for (const id of DEFAULT_THREAD_DETAILS_ORDER) {
-    if (!seen.has(id)) ordered.push(id);
-  }
-  return ordered;
+  const order = [
+    ...new Set(
+      settings.threadDetailsOrder.filter((id): id is ThreadDetailsItemId => known.has(id)),
+    ),
+  ];
+  DEFAULT_THREAD_DETAILS_ORDER.forEach((id, index) => {
+    if (order.includes(id)) return;
+    const previous = DEFAULT_THREAD_DETAILS_ORDER[index - 1];
+    order.splice(previous === undefined ? 0 : order.indexOf(previous) + 1, 0, id);
+  });
+  return order;
 }
 
 /**
- * Moves `block` to sit before `before`. An order equal to the default saves as `[]` so later
+ * Moves `block` to where `target` is. An order equal to the default saves as `[]` so later
  * default changes still reach it.
  */
 export function moveThreadDetailsBlock(
   order: ReadonlyArray<ThreadDetailsItemId>,
   block: ThreadDetailsItemId,
-  before: ThreadDetailsItemId,
+  target: ThreadDetailsItemId,
 ): ClientSettings["threadDetailsOrder"] {
-  if (block === before) return persistThreadDetailsOrder(order);
-  const without = order.filter((id) => id !== block);
-  const index = without.indexOf(before);
-  const next =
-    index === -1
-      ? [...without, block]
-      : [...without.slice(0, index), block, ...without.slice(index)];
-  return persistThreadDetailsOrder(next);
+  return persistThreadDetailsOrder(
+    arrayMove([...order], order.indexOf(block), order.indexOf(target)),
+  );
 }
 
 function persistThreadDetailsOrder(

@@ -236,7 +236,7 @@ export function useComposerAttachmentIntake(input: {
         attachmentKind === "file" ? composerFileAttachmentMimeType(file) : file.type;
       // Rejected before it reserves a slot that a readable image later in the batch needs.
       if (attachmentKind === "image" && file.size === 0) {
-        error = m(msg("'{name}' could not be read as an image.", { name: file.name }));
+        error = m(msg("''{name}'' could not be read as an image.", { name: file.name }));
         continue;
       }
       const normalizedImage =
@@ -249,13 +249,13 @@ export function useComposerAttachmentIntake(input: {
             : attachmentKind === "unsupported-image"
               ? m(
                   msg(
-                    "'{name}' is not a supported image type. Attach GIF, HEIC, HEIF, JPEG, PNG, or WebP images.",
+                    "''{name}'' is not a supported image type. Attach GIF, HEIC, HEIF, JPEG, PNG, or WebP images.",
                     { name: file.name },
                   ),
                 )
               : normalizedImage !== null && file.size > MAX_COMPRESSIBLE_SOURCE_BYTES
                 ? m(
-                    msg("'{name}' is too large to attach, even after compression.", {
+                    msg("''{name}'' is too large to attach, even after compression.", {
                       name: file.name,
                     }),
                   )
@@ -315,7 +315,7 @@ export function useComposerAttachmentIntake(input: {
           continue;
         }
         if (file.size <= 0) {
-          error = m(msg("'{name}' is empty or could not be read.", { name: file.name }));
+          error = m(msg("''{name}'' is empty or could not be read.", { name: file.name }));
           continue;
         }
         if (file.size > fileStagingLimit) {
@@ -472,9 +472,9 @@ export function useComposerAttachmentIntake(input: {
         compressionErrors.set(
           id,
           result.reason === "unreadable"
-            ? m(msg("'{name}' could not be read as an image.", { name: file.name }))
+            ? m(msg("''{name}'' could not be read as an image.", { name: file.name }))
             : m(
-                msg("'{name}' is too large to attach, even after compression.", {
+                msg("''{name}'' is too large to attach, even after compression.", {
                   name: file.name,
                 }),
               ),

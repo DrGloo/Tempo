@@ -54,6 +54,9 @@ function setup(storage: Record<string, string> = {}) {
   vi.stubGlobal("window", browser);
   invalidateCustomThemes();
   vi.stubGlobal("document", {
+    hasFocus: () => true,
+    addEventListener: () => {},
+    removeEventListener: () => {},
     documentElement: {
       dataset: { themeId: "nightfall" },
       classList: { toggle: () => false },

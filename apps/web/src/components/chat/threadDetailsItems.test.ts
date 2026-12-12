@@ -58,19 +58,20 @@ describe("thread details items", () => {
       }),
     ).toEqual([
       "lineage",
-      "environment",
-      "openIn",
-      "scripts",
-      "branch",
-      "gitActions",
-      "changes",
-      "servers",
-      "automations",
       "sideChats",
       "tasks",
       "usage",
       "context",
       "machineLoad",
+      "environment",
+      "openIn",
+      "scripts",
+      "branch",
+      "gitActions",
+      "repositories",
+      "changes",
+      "servers",
+      "automations",
     ]);
   });
 
@@ -83,7 +84,7 @@ describe("thread details items", () => {
       moveThreadDetailsBlock(
         resolveThreadDetailsOrder({ threadDetailsOrder: moved }),
         "usage",
-        "context",
+        "tasks",
       ),
     ).toEqual([]);
     expect(moveThreadDetailsBlock(order, "environment", "openIn").slice(0, 2)).toEqual([

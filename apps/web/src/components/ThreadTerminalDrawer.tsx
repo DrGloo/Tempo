@@ -11,7 +11,6 @@ import {
   squashAtomCommandFailure,
 } from "@drgloo/client-runtime/state/runtime";
 import {
-  EMPTY_TERMINAL_SESSION_STATE,
   INITIAL_TERMINAL_OUTPUT_CURSOR,
   readTerminalOutputUpdate,
   type TerminalOutputCursor,
@@ -41,7 +40,7 @@ import {
 } from "@drgloo/contracts";
 import { getTerminalLabel } from "@drgloo/shared/terminalLabelsCopy";
 import * as Schema from "effect/Schema";
-import { AsyncResult, Atom } from "effect/reactivity";
+import { AsyncResult } from "effect/reactivity";
 import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
@@ -463,7 +462,6 @@ function terminalContextMenuItems(options: {
 }
 
 const isTerminalProcessChanged = Schema.is(TerminalProcessChangedError);
-const IDLE_TERMINAL_SESSION_ATOM = Atom.make(EMPTY_TERMINAL_SESSION_STATE);
 
 /**
  * A writable session's attachment identity. A new one is a fresh PTY or
@@ -480,7 +478,7 @@ function writableSessionGeneration(
 
 export function shouldHandleTerminalExit(
   current: TerminalSessionState["status"],
-  synchronized: TerminalSessionState["status"],
+  synchronized: TerminalSessionState["status"] | null,
   alreadyHandled: boolean,
   version: number,
 ): boolean {
@@ -660,23 +658,16 @@ function TerminalSessionViewport({
     ...(runtimeEnv ? { env: runtimeEnv } : {}),
     ...(providerInstanceId ? { providerInstanceId } : {}),
   });
-  // Keep the Ghostty surface warm while hidden, but detach the live stream so hidden
-  // drawers consume zero PTY bandwidth and re-attach incrementally when shown again.
-  const mountedTerminalSessionAtom = visible ? terminalSessionAtom : IDLE_TERMINAL_SESSION_ATOM;
-  useAtomMount(mountedTerminalSessionAtom);
-  const readTerminalSession = useEffectEvent(() =>
-    visibleRef.current ? appAtomRegistry.get(terminalSessionAtom) : EMPTY_TERMINAL_SESSION_STATE,
-  );
+  // Attaching starts with the viewport, while the WASM surface is still loading;
+  // the surface reads the session itself, so output chunks never re-render here.
+  useAtomMount(terminalSessionAtom);
+  const readTerminalSession = useEffectEvent(() => appAtomRegistry.get(terminalSessionAtom));
   const subscribeTerminalSession = useEffectEvent(
     (listener: (session: TerminalSessionState) => void) =>
       appAtomRegistry.subscribe(terminalSessionAtom, listener),
   );
   // The surface reports a resent grid like any other, so the next report is the retry.
   const resizeRetryGenerationRef = useRef<string | null>(null);
-  const sessionSubscriptionRef = useRef<(() => void) | null>(null);
-  const previousSessionRef = useRef<TerminalSessionState>(EMPTY_TERMINAL_SESSION_STATE);
-  const resizeGenerationRef = useRef<string | null>(null);
-  const hasSyncedSessionRef = useRef(false);
   const resizeTerminal = useEffectEvent(async (cols: number, rows: number) => {
     const generation = writableSessionGeneration(readTerminalSession(), hasTerminalWriteAccess());
     const retry = generation !== null && generation === resizeRetryGenerationRef.current;
@@ -693,7 +684,8 @@ function TerminalSessionViewport({
     }
   });
   const outputCursorRef = useRef<TerminalOutputCursor>(INITIAL_TERMINAL_OUTPUT_CURSOR);
-  const synchronizedStatusRef = useRef<TerminalSessionState["status"]>("closed");
+  // Null until a surface sees its first session, so one already closed while loading still closes.
+  const synchronizedStatusRef = useRef<TerminalSessionState["status"] | null>(null);
   const synchronizeTerminalStatus = useEffectEvent(
     (terminal: GhosttyTerminalSurface, status: TerminalSessionState["status"], version: number) => {
       const synchronized = synchronizedStatusRef.current;
@@ -749,85 +741,6 @@ function TerminalSessionViewport({
     // A request made while this viewport was hidden could not focus it.
     if (visible) consumePendingTerminalFocus(threadRef, terminalId);
   }, [terminalId, threadRef, visible]);
-
-  const syncSessionSubscription = useEffectEvent(
-    (terminal: GhosttyTerminalSurface | null, isVisible: boolean) => {
-      sessionSubscriptionRef.current?.();
-      sessionSubscriptionRef.current = null;
-      if (!terminal || !isVisible) {
-        resizeGenerationRef.current = null;
-        return;
-      }
-      const isPendingPlaceholder = (session: TerminalSessionState) =>
-        session.version === 0 && session.error === null && session.status !== "error";
-      const latestSession = readTerminalSession();
-      const previous = previousSessionRef.current;
-      if (!(previous.version > 0 && isPendingPlaceholder(latestSession))) {
-        terminal.setSharedGrid(latestSession.grid);
-        if (previous.version === 0 && outputCursorRef.current === INITIAL_TERMINAL_OUTPUT_CURSOR) {
-          const initialOutput = readTerminalOutputUpdate(
-            latestSession.output,
-            INITIAL_TERMINAL_OUTPUT_CURSOR,
-          );
-          if (initialOutput.type === "reset" && initialOutput.data.length > 0) {
-            writeTerminalOutputUpdate(terminal, initialOutput);
-          }
-          outputCursorRef.current = initialOutput.cursor;
-          if (latestSession.error !== null) writeSystemMessage(terminal, latestSession.error);
-        } else {
-          outputCursorRef.current = synchronizeTerminalSession(
-            terminal,
-            previous,
-            latestSession,
-            outputCursorRef.current,
-          );
-        }
-        previousSessionRef.current = latestSession;
-        synchronizeTerminalStatus(terminal, latestSession.status, latestSession.version);
-      }
-      const nextResizeGeneration = writableSessionGeneration(
-        latestSession,
-        hasTerminalWriteAccess(),
-      );
-      if (nextResizeGeneration !== resizeGenerationRef.current) {
-        resizeGenerationRef.current = nextResizeGeneration;
-        if (nextResizeGeneration !== null && hasSyncedSessionRef.current) {
-          terminal.resendSize();
-        }
-      }
-      hasSyncedSessionRef.current = true;
-      sessionSubscriptionRef.current = subscribeTerminalSession((session) => {
-        const nextGen = writableSessionGeneration(session, hasTerminalWriteAccess());
-        if (nextGen !== resizeGenerationRef.current) {
-          resizeGenerationRef.current = nextGen;
-          // The first fit can precede authorization/attach; replay the grid for each writable
-          // session, including reconnects and hidden-to-visible incremental re-attaches.
-          if (nextGen !== null) terminal.resendSize();
-        }
-        const prev = previousSessionRef.current;
-        if (prev.version > 0 && isPendingPlaceholder(session)) return;
-        previousSessionRef.current = session;
-        terminal.setSharedGrid(session.grid);
-        synchronizeTerminalStatus(terminal, session.status, session.version);
-        outputCursorRef.current = synchronizeTerminalSession(
-          terminal,
-          prev,
-          session,
-          outputCursorRef.current,
-        );
-      });
-    },
-  );
-
-  // oxlint-disable-next-line tempo/no-unreasoned-state-sync -- detaches the live terminal stream while hidden and re-attaches incrementally when visible
-  useEffect(() => {
-    syncSessionSubscription(terminalRef.current, visible);
-    return () => {
-      sessionSubscriptionRef.current?.();
-      sessionSubscriptionRef.current = null;
-      resizeGenerationRef.current = null;
-    };
-  }, [visible]);
 
   // oxlint-disable-next-line tempo/no-unreasoned-state-sync -- applies font family and size changes to the live Ghostty terminal surface
   useEffect(() => {
@@ -891,17 +804,51 @@ function TerminalSessionViewport({
       if (currentFont.family !== setupFont.family || currentFont.size !== setupFont.size) {
         void terminal.setFont(terminalFontOptions(currentFont.family, currentFont.size));
       }
-      previousSessionRef.current = EMPTY_TERMINAL_SESSION_STATE;
-      resizeGenerationRef.current = null;
-      hasSyncedSessionRef.current = false;
-      outputCursorRef.current = INITIAL_TERMINAL_OUTPUT_CURSOR;
-      synchronizedStatusRef.current = "closed";
-      syncSessionSubscription(terminal, visibleRef.current);
-      setupCleanups.push(() => {
-        sessionSubscriptionRef.current?.();
-        sessionSubscriptionRef.current = null;
-        resizeGenerationRef.current = null;
-      });
+      const latestSession = readTerminalSession();
+      terminal.setSharedGrid(latestSession.grid);
+      const initialOutput = readTerminalOutputUpdate(
+        latestSession.output,
+        INITIAL_TERMINAL_OUTPUT_CURSOR,
+      );
+      if (initialOutput.type === "reset" && initialOutput.data.length > 0) {
+        writeTerminalOutputUpdate(terminal, initialOutput);
+      }
+      outputCursorRef.current = initialOutput.cursor;
+      if (latestSession.error !== null) writeSystemMessage(terminal, latestSession.error);
+      synchronizedStatusRef.current = null;
+      synchronizeTerminalStatus(terminal, latestSession.status, latestSession.version);
+      // Read and subscribe in one synchronous step so no output lands between them.
+      let previousSession = latestSession;
+      let resizeGeneration = writableSessionGeneration(latestSession, hasTerminalWriteAccess());
+      setupCleanups.push(
+        subscribeTerminalSession((session) => {
+          const nextResizeGeneration = writableSessionGeneration(session, hasTerminalWriteAccess());
+          if (nextResizeGeneration !== resizeGeneration) {
+            resizeGeneration = nextResizeGeneration;
+            // The first fit can precede authorization/attach; replay the grid for each writable session, including
+            // reconnects.
+            if (nextResizeGeneration !== null) terminal.resendSize();
+          }
+          const previous = previousSession;
+          if (
+            previous.version > 0 &&
+            session.version === 0 &&
+            session.error === null &&
+            session.status !== "error"
+          ) {
+            return;
+          }
+          previousSession = session;
+          terminal.setSharedGrid(session.grid);
+          synchronizeTerminalStatus(terminal, session.status, session.version);
+          outputCursorRef.current = synchronizeTerminalSession(
+            terminal,
+            previous,
+            session,
+            outputCursorRef.current,
+          );
+        }),
+      );
       if (
         hasTerminalWriteAccess() &&
         visibleRef.current &&
@@ -1095,8 +1042,8 @@ function TerminalSessionViewport({
         };
         return writeInput(
           data,
-          async (chunk, framing) => {
-            if (terminalRef.current !== terminal || !visibleRef.current) return "not-dispatched";
+          async (chunk, framing, cancelled) => {
+            if (terminalRef.current !== terminal) return "not-dispatched";
             const currentSession = appAtomRegistry.get(terminalSessionAtom);
             if (
               currentSession.lifecycleVersion !== lifecycleVersion ||
@@ -1114,7 +1061,20 @@ function TerminalSessionViewport({
             if (result._tag === "Success") return true;
             const error = squashAtomCommandFailure(result);
             if (isTerminalProcessChanged(error)) return "not-dispatched";
-            if (terminalRef.current === terminal && !isAtomCommandInterrupted(result)) {
+            const latestSession =
+              terminalRef.current === terminal ? appAtomRegistry.get(terminalSessionAtom) : null;
+            const staleSession =
+              latestSession !== null &&
+              latestSession.version > 0 &&
+              (latestSession.lifecycleVersion !== lifecycleVersion ||
+                latestSession.status === "closed" ||
+                latestSession.status === "exited");
+            if (
+              terminalRef.current === terminal &&
+              !isAtomCommandInterrupted(result) &&
+              !cancelled?.() &&
+              !staleSession
+            ) {
               report(thrownErrorMessage(error, m) ?? fallbackError);
             }
             return false;
@@ -1126,9 +1086,11 @@ function TerminalSessionViewport({
             const pidGuard = expectedPid === undefined ? {} : { expectedPid };
             if (!bracketed) {
               // Only releases the server's hold, which also ends when that process exits.
-              if (visibleRef.current) {
+              if (terminalRef.current === terminal) {
                 const current = appAtomRegistry.get(terminalSessionAtom);
-                if (current.lifecycleVersion !== lifecycleVersion) return true;
+                if (current.version > 0 && current.lifecycleVersion !== lifecycleVersion) {
+                  return true;
+                }
               }
               await writeInputChunk("", undefined, { plainWrite: "abort", ...pidGuard });
               return true;
@@ -1136,9 +1098,7 @@ function TerminalSessionViewport({
             if (!canWriteInput()) return false;
             if (!session.supportsConditionalWrites) {
               const attached =
-                terminalRef.current === terminal && visibleRef.current
-                  ? appAtomRegistry.get(terminalSessionAtom)
-                  : null;
+                terminalRef.current === terminal ? appAtomRegistry.get(terminalSessionAtom) : null;
               if (attached && attached.version > 0) {
                 if (attached.status === "closed" || attached.status === "exited") return true;
                 if (attached.pid !== null && attached.pid !== session.pid) return true;

@@ -231,7 +231,7 @@ export function DeviceStreamView(props: {
 
   const phoneUnavailableReason =
     isDuo && !screen?.supportsHingeAngle
-      ? gt(`iPhone Duo 3D requires Device Hub ${{ version: "0.11.0" }} or newer`)
+      ? gt("iPhone Duo 3D requires Device Hub {version} or newer", { version: "0.11.0" })
       : phoneUnavailable
         ? gt("3D is unavailable on this browser")
         : mjpegUrl
@@ -469,7 +469,7 @@ export function DeviceStreamView(props: {
           <div className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center p-2">
             <span className="rounded-md bg-background/85 px-2 py-1 text-xs text-muted-foreground">
               {inputState.detail
-                ? gt(`Input disconnected (${{ detail: inputState.detail }}), reconnecting…`)
+                ? gt("Input disconnected ({detail}), reconnecting…", { detail: inputState.detail })
                 : gt("Input disconnected, reconnecting…")}
             </span>
           </div>

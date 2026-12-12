@@ -123,7 +123,7 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
         : undefined;
   const policy = useManagedPolicy(environmentId);
   // A locked server keeps its sign-in too: removing it would sign out, then fail to save.
-  const managed = policy && gt(`Managed by ${{ organization: policy.organization }}.`);
+  const managed = policy && gt("Managed by {organization}.", { organization: policy.organization });
   const lockedReason = (name: string) =>
     isManagedSettingPath(policy, `mcpServers.${name}`) ? managed : undefined;
   const addLockedReason = policy?.lockedSettings.includes("mcpServers") ? managed : undefined;
@@ -436,10 +436,10 @@ function McpGatewayServerRow({
       result._tag === "Failure"
         ? {
             type: "error",
-            title: gt(`Couldn't sign out of ${{ server: server.name }}`),
+            title: gt("Couldn't sign out of {server}", { server: server.name }),
             description: formatEnvironmentQueryError(result.cause, m),
           }
-        : { type: "success", title: gt(`Signed out of ${{ server: server.name }}`) },
+        : { type: "success", title: gt("Signed out of {server}", { server: server.name }) },
     );
   };
   const remove = async () => {
@@ -460,10 +460,10 @@ function McpGatewayServerRow({
       result._tag === "Failure"
         ? {
             type: "error",
-            title: gt(`Couldn't remove ${{ server: server.name }}`),
+            title: gt("Couldn't remove {server}", { server: server.name }),
             description: formatEnvironmentQueryError(result.cause, m),
           }
-        : { type: "success", title: gt(`Removed ${{ server: server.name }}`) },
+        : { type: "success", title: gt("Removed {server}", { server: server.name }) },
     );
   };
 
@@ -486,7 +486,7 @@ function McpGatewayServerRow({
         size="sm"
         disabled={signingOut}
         aria-busy={signingOut}
-        aria-label={gt(`Sign out of ${{ server: server.name }}`)}
+        aria-label={gt("Sign out of {server}", { server: server.name })}
         onClick={() => void leave()}
       >
         {signingOut ? <T>Signing out…</T> : <T>Sign out</T>}
@@ -496,7 +496,7 @@ function McpGatewayServerRow({
         variant={offersSignIn ? "default" : "outline"}
         size="sm"
         disabled={!offersSignIn}
-        aria-label={gt(`Sign in to ${{ server: server.name }}`)}
+        aria-label={gt("Sign in to {server}", { server: server.name })}
         onClick={() => void begin()}
       >
         <T>Sign in</T>
@@ -507,7 +507,7 @@ function McpGatewayServerRow({
         size="sm"
         disabled={isRefreshing}
         aria-busy={isRefreshing}
-        aria-label={gt(`Check ${{ server: server.name }} again`)}
+        aria-label={gt("Check {server} again", { server: server.name })}
         onClick={onRecheck}
       >
         {isRefreshing ? <T>Checking…</T> : <T>Check again</T>}
@@ -528,7 +528,7 @@ function McpGatewayServerRow({
                   size="icon-sm"
                   variant="ghost"
                   disabled={!canEdit}
-                  aria-label={gt(`More for ${{ server: server.name }}`)}
+                  aria-label={gt("More for {server}", { server: server.name })}
                 />
               }
             >
@@ -618,7 +618,7 @@ function McpGatewayServerRow({
       >
         <AlertDialogPopup>
           <AlertDialogHeader>
-            <AlertDialogTitle>{gt(`Remove ${{ server: server.name }}?`)}</AlertDialogTitle>
+            <AlertDialogTitle>{gt("Remove {server}?", { server: server.name })}</AlertDialogTitle>
             <AlertDialogDescription>
               {server.signIn === "signed-in" ? (
                 <T>Agents stop getting it from Tempo, and Tempo signs out of it.</T>
@@ -1052,7 +1052,7 @@ function AgentMcpServerRows({
                     <Button
                       size="sm"
                       variant="outline"
-                      aria-label={gt(`Add ${{ server: server.name }} to Tempo`)}
+                      aria-label={gt("Add {server} to Tempo", { server: server.name })}
                       disabled={!canAdd}
                       onClick={() => onImport(server, suggestMcpServerName(server.name, names))}
                     >

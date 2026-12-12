@@ -52,7 +52,7 @@ function LinkedIssueRow({
     href: link.url,
     target: "_blank",
     rel: "noopener noreferrer",
-    "aria-label": gt(`Issue ${{ key: link.displayKey }}: ${{ title }}`),
+    "aria-label": gt("Issue {key}: {title}", { key: link.displayKey, title }),
     onPointerEnter: preloadIssueDetailPanel,
     onFocus: preloadIssueDetailPanel,
     onClick: (event: MouseEvent<HTMLElement>) => {
@@ -76,7 +76,7 @@ function LinkedIssueRow({
     detail !== null && detail.commentCount > 0 ? (
       <span
         role="img"
-        aria-label={gt("{count, plural, one {{{count}} comment} other {{{count}} comments}}", {
+        aria-label={gt("{count, plural, one {{count} comment} other {{count} comments}}", {
           count: detail.commentCount,
         })}
         className="inline-flex shrink-0 items-center gap-0.5 tabular-nums"
@@ -88,13 +88,11 @@ function LinkedIssueRow({
   const assignedActors = detail?.assignees ?? [];
   const [firstAssignee] = assignedActors;
   const assigneeLabel = firstAssignee
-    ? gt(
-        `Assignees: ${{
-          names: new Intl.ListFormat(locale).format(
-            assignedActors.map((assignee) => assignee.name || assignee.login),
-          ),
-        }}`,
-      )
+    ? gt("Assignees: {names}", {
+        names: new Intl.ListFormat(locale).format(
+          assignedActors.map((assignee) => assignee.name || assignee.login),
+        ),
+      })
     : undefined;
   const assignees = firstAssignee ? (
     <SharedTooltipTrigger

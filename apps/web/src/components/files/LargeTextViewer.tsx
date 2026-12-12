@@ -89,7 +89,7 @@ export default function LargeTextViewer(props: {
 }) {
   const gt = useGT();
   const locale = useFormattingLocale();
-  const _countFormat = new Intl.NumberFormat(locale);
+  const countFormat = new Intl.NumberFormat(locale);
   const messages = useMessages();
   const [initial] = useState(() => {
     const cached = props.src === undefined ? undefined : recentFirstScreens.get(props.src);
@@ -361,11 +361,11 @@ export default function LargeTextViewer(props: {
         {!meta.complete
           ? null
           : props.delimiter
-            ? `${gt("{count, plural, one {${{ formatted: countFormat.format(rowCount) }} row} other {${{ formatted: countFormat.format(rowCount) }} rows}}", { count: rowCount })} · ${gt("{count, plural, one {${{ formatted: countFormat.format(columnCount) }} column} other {${{ formatted: countFormat.format(columnCount) }} columns}}", { count: columnCount })}`
-            : gt(
-                "{count, plural, one {${{ formatted: countFormat.format(meta.count) }} line} other {${{ formatted: countFormat.format(meta.count) }} lines}}",
-                { count: meta.count },
-              )}
+            ? `${gt("{count, plural, one {{formatted} row} other {{formatted} rows}}", { count: rowCount, formatted: countFormat.format(rowCount) })} · ${gt("{count, plural, one {{formatted} column} other {{formatted} columns}}", { count: columnCount, formatted: countFormat.format(columnCount) })}`
+            : gt("{count, plural, one {{formatted} line} other {{formatted} lines}}", {
+                count: meta.count,
+                formatted: countFormat.format(meta.count),
+              })}
         {meta.complete && meta.sizeBytes !== undefined
           ? ` · ${meta.sizeBytes === 0 ? gt("0 bytes") : formatAttachmentSize(meta.sizeBytes, messages, locale)}`
           : null}

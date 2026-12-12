@@ -79,7 +79,7 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
       render={<span className="flex shrink-0" data-thread-panel-toggle />}
       label={
         threadPanelShortcutLabel
-          ? gt(`Toggle thread details (${{ shortcut: threadPanelShortcutLabel }})`)
+          ? gt("Toggle thread details ({shortcut})", { shortcut: threadPanelShortcutLabel })
           : gt("Toggle thread details")
       }
       side="bottom"
@@ -104,7 +104,7 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
           label={
             terminalAvailable
               ? terminalShortcutLabel
-                ? gt(`Toggle terminal drawer (${{ shortcut: terminalShortcutLabel }})`)
+                ? gt("Toggle terminal drawer ({shortcut})", { shortcut: terminalShortcutLabel })
                 : gt("Toggle terminal drawer")
               : gt("Terminal drawer is unavailable")
           }
@@ -131,7 +131,7 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
           label={
             rightPanelAvailable
               ? rightPanelShortcutLabel
-                ? gt(`Toggle right panel (${{ shortcut: rightPanelShortcutLabel }})`)
+                ? gt("Toggle right panel ({shortcut})", { shortcut: rightPanelShortcutLabel })
                 : gt("Toggle right panel")
               : (rightPanelUnavailableLabel ?? gt("Right panel is unavailable"))
           }
@@ -180,8 +180,8 @@ export const RightPanelMaximizeControl = memo(function RightPanelMaximizeControl
   const label = maximized ? gt("Restore panel size") : gt("Maximize panel");
   const tooltipLabel = shortcutLabel
     ? maximized
-      ? gt(`Restore panel size (${{ shortcut: shortcutLabel }})`)
-      : gt(`Maximize panel (${{ shortcut: shortcutLabel }})`)
+      ? gt("Restore panel size ({shortcut})", { shortcut: shortcutLabel })
+      : gt("Maximize panel ({shortcut})", { shortcut: shortcutLabel })
     : label;
   return (
     <SharedTooltipTrigger

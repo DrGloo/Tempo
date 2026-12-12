@@ -178,7 +178,7 @@ export async function deliverSnapShot(
     finishSnapShotAnimation(item.id);
     throw new Error(
       compressed.reason === "unreadable"
-        ? m(msg("'{name}' could not be read as an image.", { name: original.name }))
+        ? m(msg("''{name}'' could not be read as an image.", { name: original.name }))
         : m(msg("The captured window is too large to attach.")),
     );
   }

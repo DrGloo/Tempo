@@ -67,7 +67,7 @@ export function VoiceInputErrorPill(props: {
         }
         label={
           props.cancelShortcutLabel
-            ? gt(`Dismiss (${{ shortcut: props.cancelShortcutLabel }})`)
+            ? gt("Dismiss ({shortcut})", { shortcut: props.cancelShortcutLabel })
             : gt("Dismiss")
         }
       />

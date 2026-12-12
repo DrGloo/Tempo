@@ -1156,10 +1156,13 @@ function ResourceTelemetryDiagnosticsBody({
               value={allTempo ? String(allTempo.processCount) : "..."}
               detail={
                 allTempo
-                  ? gt("{processStarts} starts · {processExits} exits", {
-                      processStarts: allTempo.processStarts,
-                      processExits: allTempo.processExits,
-                    })
+                  ? gt(
+                      "{processStarts, plural, one {{processStarts} start} other {{processStarts} starts}} · {processExits, plural, one {{processExits} exit} other {{processExits} exits}}",
+                      {
+                        processStarts: allTempo.processStarts,
+                        processExits: allTempo.processExits,
+                      },
+                    )
                   : undefined
               }
             />
@@ -1167,13 +1170,21 @@ function ResourceTelemetryDiagnosticsBody({
               icon={<HardDriveIcon className="size-3.5" />}
               label={gt("Read throughput")}
               value={allTempo ? formatRate(allTempo.ioReadBytesPerSecond) : "..."}
-              detail={allTempo ? `${formatBytes(allTempo.ioReadBytes)} observed` : undefined}
+              detail={
+                allTempo
+                  ? gt("{bytes} observed", { bytes: formatBytes(allTempo.ioReadBytes) })
+                  : undefined
+              }
             />
             <IconStat
               icon={<DatabaseIcon className="size-3.5" />}
               label={gt("Write throughput")}
               value={allTempo ? formatRate(allTempo.ioWriteBytesPerSecond) : "..."}
-              detail={allTempo ? `${formatBytes(allTempo.ioWriteBytes)} observed` : undefined}
+              detail={
+                allTempo
+                  ? gt("{bytes} observed", { bytes: formatBytes(allTempo.ioWriteBytes) })
+                  : undefined
+              }
               tone={
                 allTempo && allTempo.ioWriteBytesPerSecond >= 10 * 1_024 * 1_024
                   ? "danger"
@@ -1343,7 +1354,10 @@ function ResourceTelemetryDiagnosticsBody({
                 />
                 <DetailRow
                   label={gt("Process scan")}
-                  value={`${snapshot.health.retainedProcessCount}/${snapshot.health.scannedProcessCount} retained`}
+                  value={gt("{retained}/{scanned} retained", {
+                    retained: snapshot.health.retainedProcessCount,
+                    scanned: snapshot.health.scannedProcessCount,
+                  })}
                 />
                 <DetailRow
                   label={gt("Inaccessible")}

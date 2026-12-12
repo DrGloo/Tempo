@@ -372,6 +372,8 @@ describe("PreviewView", () => {
     await using _screen = await renderWithComposer({
       attachFilesToThread,
       attachmentLimitFor: () => ({ maxBytes: 1024 * 1024 }),
+      getAttachmentTargetKey: () => "chat",
+      attachLocalFilePathToThread: async () => false,
     } as unknown as Partial<ChatComposerHandle>);
     await userEvent.click(page.getByRole("button", { name: "Stop recording" }));
     await userEvent.click(page.getByRole("button", { name: "Attach to chat" }));

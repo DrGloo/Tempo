@@ -1,3 +1,4 @@
+import * as Equal from "effect/Equal";
 import {
   ConnectionCatalogDocument,
   type ConnectionCatalogDocument as ConnectionCatalogDocumentType,
@@ -27,6 +28,7 @@ import {
   ConnectionTransientError,
   ConnectionBlockedError,
   CredentialStore,
+  type ConnectionCredential,
   ProfileStore,
   PullRequestRoutingPermissions,
   StoredPullRequestRoutingPermission,
@@ -45,12 +47,15 @@ import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
+import { toastManager } from "../components/ui/toast";
 import { m } from "../i18n/messages";
 import { projectFaviconCache } from "../assets/projectFaviconCache";
 import { browserThreadTriageOutboxStore } from "./threadTriageOutboxStore";
 
 const DATABASE_NAME = "tempo:connection-runtime";
-const DATABASE_VERSION = 5;
+const DATABASE_VERSION = 6;
+// An open that a deleteDatabase or an upgrade in another tab holds up gets no event at all.
+const OPEN_TIMEOUT = "5 seconds";
 const CATALOG_STORE_NAME = "catalog";
 const SHELL_STORE_NAME = "shell";
 const THREAD_STORE_NAME = "thread";
@@ -67,6 +72,10 @@ const QUERY_MAX_AGE_MS = 30 * 24 * 60 * 60_000;
 // lives in the database, so tabs sharing it share one count.
 const QUERY_PRUNE_BATCH_ROWS = 32;
 const QUERY_PRUNE_BATCH_BYTES = 1024 * 1024;
+const THREAD_SAVED_INDEX_NAME = "saved";
+const THREAD_MAX_ROWS = 64;
+const THREAD_MAX_LENGTH = 64 * 1024 * 1024;
+const THREAD_MAX_AGE_MS = 30 * 24 * 60 * 60_000;
 const CATALOG_KEY = "document";
 const StoredShellSnapshot = StoredOrchestrationShellSnapshot;
 const StoredShellSnapshotJson = Schema.fromJsonString(StoredShellSnapshot);
@@ -89,6 +98,9 @@ const isStoredQuery = Schema.is(
   Schema.Struct({ environmentId: Schema.String, payload: Schema.String, updatedAt: Schema.Number }),
 );
 const isQueryBatch = Schema.is(Schema.Struct({ rows: Schema.Number, bytes: Schema.Number }));
+const isStoredThread = Schema.is(
+  Schema.Struct({ payload: Schema.String, savedAt: Schema.Number, length: Schema.Number }),
+);
 const ConnectionCatalogDocumentJson = Schema.fromJsonString(ConnectionCatalogDocument);
 const decodeConnectionCatalogDocument = Schema.decodeUnknownEffect(ConnectionCatalogDocumentJson);
 const encodeConnectionCatalogDocument = Schema.encodeEffect(ConnectionCatalogDocumentJson);
@@ -188,7 +200,15 @@ const openDatabase = Effect.fn("web.connectionStorage.openDatabase")(function* (
     }
     try {
       const request = indexedDB.open(DATABASE_NAME, DATABASE_VERSION);
-      request.addEventListener("upgradeneeded", () => {
+      // An open given up on that succeeds later must not keep a connection that blocks other tabs.
+      const closeLateOpen = Effect.sync(() =>
+        request.addEventListener("success", () => request.result.close()),
+      );
+      request.addEventListener("upgradeneeded", (event) => {
+        // Version 6 bounds the thread cache; rows from before carry no save time to evict by.
+        if (event.oldVersion < 6 && request.result.objectStoreNames.contains(THREAD_STORE_NAME)) {
+          request.result.deleteObjectStore(THREAD_STORE_NAME);
+        }
         if (!request.result.objectStoreNames.contains(CATALOG_STORE_NAME)) {
           request.result.createObjectStore(CATALOG_STORE_NAME);
         }
@@ -196,7 +216,9 @@ const openDatabase = Effect.fn("web.connectionStorage.openDatabase")(function* (
           request.result.createObjectStore(SHELL_STORE_NAME);
         }
         if (!request.result.objectStoreNames.contains(THREAD_STORE_NAME)) {
-          request.result.createObjectStore(THREAD_STORE_NAME);
+          request.result
+            .createObjectStore(THREAD_STORE_NAME)
+            .createIndex(THREAD_SAVED_INDEX_NAME, ["savedAt", "length"]);
         }
         if (!request.result.objectStoreNames.contains(SERVER_CONFIG_STORE_NAME)) {
           request.result.createObjectStore(SERVER_CONFIG_STORE_NAME);
@@ -218,10 +240,16 @@ const openDatabase = Effect.fn("web.connectionStorage.openDatabase")(function* (
       request.addEventListener("success", () => {
         resume(Effect.succeed(request.result));
       });
+      return closeLateOpen;
     } catch (cause) {
       resume(Effect.fail(catalogError("open", cause)));
     }
-  });
+  }).pipe(
+    Effect.timeoutOrElse({
+      duration: OPEN_TIMEOUT,
+      orElse: () => Effect.fail(catalogError("open", m(msg("IndexedDB did not open in time.")))),
+    }),
+  );
 });
 
 interface DatabaseHandle {
@@ -232,6 +260,8 @@ interface DatabaseHandle {
 const makeDatabaseHandle = Effect.fn("web.connectionStorage.makeDatabaseHandle")(function* () {
   const lock = yield* Semaphore.make(1);
   let current: IDBDatabase | null = null;
+  // Not retried: every later operation would wait out another timeout.
+  let openFailure: ConnectionTransientError | null = null;
   const forget = (database: IDBDatabase) => {
     if (current === database) current = null;
   };
@@ -241,7 +271,30 @@ const makeDatabaseHandle = Effect.fn("web.connectionStorage.makeDatabaseHandle")
       : lock.withPermits(1)(
           Effect.gen(function* () {
             if (current !== null) return current;
-            const opened = yield* openDatabase();
+            if (openFailure !== null) return yield* openFailure;
+            const opened = yield* openDatabase().pipe(
+              Effect.tapError((error) =>
+                Effect.andThen(
+                  Effect.sync(() => {
+                    openFailure = error;
+                    // Once per page load: the failure is kept, so no later operation opens again.
+                    toastManager.add({
+                      type: "warning",
+                      title: m(msg("Browser storage is unavailable")),
+                      description: m(
+                        msg(
+                          "Saved connections may not appear, and ones you add now are forgotten when the page reloads.",
+                        ),
+                      ),
+                    });
+                  }),
+                  Effect.logWarning(
+                    "Browser storage is unavailable, so connections and caches are not saved until the page reloads.",
+                    { error: error.detail },
+                  ),
+                ),
+              ),
+            );
             current = opened;
             opened.addEventListener("close", () => forget(opened));
             // Another tab upgrading the schema waits on this connection.
@@ -479,6 +532,52 @@ function saveQueryOnConnection(
   }).pipe(Effect.withSpan("web.connectionStorage.saveQuery"));
 }
 
+// Every opened thread is cached, so keep only the most recently saved ones across environments.
+function saveThreadOnConnection(
+  database: IDBDatabase,
+  key: string,
+  payload: string,
+  savedAt: number,
+) {
+  return Effect.callback<void, ConnectionTransientError>((resume) => {
+    try {
+      const transaction = database.transaction(THREAD_STORE_NAME, "readwrite");
+      transaction.addEventListener("abort", () => {
+        resume(
+          Effect.fail(
+            catalogError("write", transaction.error ?? m(msg("Unknown IndexedDB write error"))),
+          ),
+        );
+      });
+      transaction.addEventListener("complete", () => {
+        resume(Effect.void);
+      });
+      const store = transaction.objectStore(THREAD_STORE_NAME);
+      store.put({ payload, savedAt, length: payload.length }, key);
+      const request = store.index(THREAD_SAVED_INDEX_NAME).openKeyCursor(null, "prev");
+      let kept = 0;
+      let totalLength = 0;
+      request.addEventListener("success", () => {
+        const cursor = request.result;
+        if (cursor === null) return;
+        const [rowSavedAt, rowLength] = cursor.key as [number, number];
+        kept += 1;
+        totalLength += rowLength;
+        if (
+          kept > THREAD_MAX_ROWS ||
+          (kept > 1 && totalLength > THREAD_MAX_LENGTH) ||
+          rowSavedAt < savedAt - THREAD_MAX_AGE_MS
+        ) {
+          store.delete(cursor.primaryKey);
+        }
+        cursor.continue();
+      });
+    } catch (cause) {
+      resume(Effect.fail(catalogError("write", cause)));
+    }
+  }).pipe(Effect.withSpan("web.connectionStorage.saveThread"));
+}
+
 function readDatabaseValue(database: DatabaseHandle, storeName: string, key: IDBValidKey) {
   return withDatabase(database, (opened) => readDatabaseValueOnConnection(opened, storeName, key));
 }
@@ -576,11 +675,28 @@ export function makeCatalogBackend(database: DatabaseHandle): CatalogBackend {
     };
   }
 
+  // Without a database the catalog lives in memory for this page load, so the client still
+  // connects, and a stored catalog it could not read is never overwritten.
+  let inMemory: string | null = null;
+  const unlessUnopenable = <A>(
+    operation: Effect.Effect<A, ConnectionTransientError>,
+    fallback: () => A,
+  ) =>
+    database.get.pipe(
+      Effect.matchEffect({ onFailure: () => Effect.sync(fallback), onSuccess: () => operation }),
+    );
   return {
-    read: readDatabaseValue(database, CATALOG_STORE_NAME, CATALOG_KEY).pipe(
-      Effect.map((value) => (typeof value === "string" ? value : null)),
+    read: unlessUnopenable(
+      readDatabaseValue(database, CATALOG_STORE_NAME, CATALOG_KEY).pipe(
+        Effect.map((value) => (typeof value === "string" ? value : null)),
+      ),
+      () => inMemory,
     ),
-    write: (raw) => writeDatabaseValue(database, CATALOG_STORE_NAME, CATALOG_KEY, raw),
+    write: (raw) =>
+      unlessUnopenable(
+        writeDatabaseValue(database, CATALOG_STORE_NAME, CATALOG_KEY, raw),
+        () => void (inMemory = raw),
+      ),
     quarantine: (raw) =>
       writeDatabaseValue(database, CATALOG_STORE_NAME, `${CATALOG_KEY}:corrupt:${Date.now()}`, raw),
   };
@@ -885,6 +1001,7 @@ export const layer = Layer.effectContext(
           ),
         })),
     });
+    const rejectedCredentials = new Map<string, ConnectionCredential>();
     const credentialStore = CredentialStore.make({
       get: (connectionId) =>
         catalog.read.pipe(
@@ -902,6 +1019,26 @@ export const layer = Layer.effectContext(
             credential,
           }),
         })),
+      wasRejected: (connectionId, credential) =>
+        Effect.sync(() => Equal.equals(rejectedCredentials.get(connectionId), credential)),
+      removeIfMatches: Effect.fn("ConnectionCredentialStore.removeIfMatches")(
+        function* (connectionId, credential) {
+          let removed = false;
+          yield* catalog.update((document) => {
+            const credentials = document.credentials.filter((entry) => {
+              if (
+                entry.connectionId !== connectionId ||
+                !Equal.equals(entry.credential, credential)
+              )
+                return true;
+              removed = true;
+              return false;
+            });
+            return { ...document, credentials };
+          });
+          if (removed) rejectedCredentials.set(connectionId, credential);
+        },
+      ),
       remove: (connectionId) =>
         catalog.update((document) => ({
           ...document,
@@ -1021,12 +1158,12 @@ export const layer = Layer.effectContext(
             THREAD_STORE_NAME,
             threadCacheKey(environmentId, threadId),
           ).pipe(
-            Effect.flatMap((raw) => {
-              if (typeof raw !== "string") {
+            Effect.flatMap((row) => {
+              if (!isStoredThread(row)) {
                 return Effect.succeedNone;
               }
               return decodeOrDiscardOrchestrationCache(
-                decodeStoredThreadSnapshot(raw).pipe(
+                decodeStoredThreadSnapshot(row.payload).pipe(
                   Effect.mapError((cause) => persistenceError("load-thread", cause)),
                   Effect.map((stored) =>
                     stored.environmentId === environmentId && stored.threadId === threadId
@@ -1058,7 +1195,14 @@ export const layer = Layer.effectContext(
           // An older copy of a thread now too large to keep would paint stale on reopen.
           yield* Option.match(encoded, {
             onNone: () => removeDatabaseValue(database, THREAD_STORE_NAME, key),
-            onSome: (payload) => writeDatabaseValue(database, THREAD_STORE_NAME, key, payload),
+            onSome: (payload) =>
+              Clock.currentTimeMillis.pipe(
+                Effect.flatMap((now) =>
+                  withDatabase(database, (opened) =>
+                    saveThreadOnConnection(opened, key, payload, now),
+                  ),
+                ),
+              ),
           });
         },
         Effect.mapError((cause) =>

@@ -100,7 +100,7 @@ function DiskTooltip({
         <>
           <span className="text-error-foreground">
             {warningFree !== null
-              ? gt(`Almost out of disk space · ${{ free: warningFree }} free`)
+              ? gt("Almost out of disk space · {free} free", { free: warningFree })
               : gt("Almost out of disk space")}
           </span>
           <span className="text-muted-foreground">
@@ -110,7 +110,7 @@ function DiskTooltip({
       ) : diskPressure === "elevated" ? (
         <span className="text-warning-foreground">
           {warningFree !== null
-            ? gt(`Running low on disk space · ${{ free: warningFree }} free`)
+            ? gt("Running low on disk space · {free} free", { free: warningFree })
             : gt("Running low on disk space")}
         </span>
       ) : null}
@@ -241,9 +241,11 @@ export function ThreadDetailsMachineLoad({
             tone={toneOf(pressure?.disk)}
             muted
             value={`${formatBytes(storage.primary.usedBytes)} / ${formatBytes(storage.primary.totalBytes)}`}
-            ariaValue={gt(
-              `${{ used: formatBytes(storage.primary.usedBytes) }} of ${{ total: formatBytes(storage.primary.totalBytes) }} used, ${{ free: formatBytes(storage.primary.freeBytes) }} free`,
-            )}
+            ariaValue={gt("{used} of {total} used, {free} free", {
+              used: formatBytes(storage.primary.usedBytes),
+              total: formatBytes(storage.primary.totalBytes),
+              free: formatBytes(storage.primary.freeBytes),
+            })}
             tooltip={
               <DiskTooltip
                 storage={storage}

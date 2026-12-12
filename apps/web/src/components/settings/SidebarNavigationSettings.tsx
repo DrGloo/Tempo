@@ -52,9 +52,10 @@ export function SidebarNavigationSettings() {
                 variant="outline"
                 size="sm"
                 className="w-full justify-between sm:w-44"
-                aria-label={gt(
-                  `Navigation entries: ${{ enabled: visibleCount }} of ${{ total: OPTIONAL_NAVIGATION_ENTRIES.length }} on`,
-                )}
+                aria-label={gt("Navigation entries: {enabled} of {total} on", {
+                  enabled: visibleCount,
+                  total: OPTIONAL_NAVIGATION_ENTRIES.length,
+                })}
               />
             }
           >

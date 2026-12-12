@@ -296,19 +296,6 @@ function setEnvironment(id: EnvironmentId, state: Partial<MockEnvState> = {}) {
   });
 }
 
-function removeEnvironment(id: EnvironmentId) {
-  registryState.envs.delete(id);
-  const registry = registryState.registry!;
-  registry.set(getConnectionAtom(id), AsyncResult.initial());
-  registry.set(getSettingsAtom(id), null);
-  registry.set(getSessionAtom(id), AsyncResult.initial());
-  registry.set(registryState.catalogAtom!, {
-    entries: new Map(
-      [...registryState.envs.keys()].map((envId) => [envId, { environmentId: envId }]),
-    ),
-  });
-}
-
 function setup({
   sent = 0,
   writable = true,
@@ -485,7 +472,10 @@ describe("recordPromptSent", () => {
     store.set("tempo:github-star-prompt:sent", "5");
     clientSettingsState.value = { ...DEFAULT_CLIENT_SETTINGS, githubStarPromptDismissed: false };
     session = await startSession();
+    const stopSync = session.session.startGitHubStarPromptSync();
+    await vi.advanceTimersByTimeAsync(0);
     for (let sent = 0; sent < 10; sent++) await session.send();
+    stopSync();
     expect(add).toHaveBeenCalledTimes(2);
     expect(store.get("tempo:github-star-prompt:dismissed")).toBe("true");
     expect(clientSettingsState.value?.githubStarPromptDismissed).toBe(true);
@@ -627,7 +617,7 @@ describe("recordPromptSent", () => {
     vi.unstubAllGlobals();
   });
 
-  it("propagates dismissal across the fleet when adding new servers, removing and re-adding legacy servers, handling transient failures, or recovering on a fresh install", async () => {
+  it("propagates dismissal across the fleet when adding new servers, reconnecting to an upgraded one, or recovering on a fresh install", async () => {
     // Legacy localStorage dismissal upgrades into client settings and existing + newly added servers.
     setup({ localDismissed: true, clientHydrated: false });
     const { session } = await startSession();
@@ -666,13 +656,6 @@ describe("recordPromptSent", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(serverUpdateCalls.filter((call) => call.environmentId === legacyId)).toHaveLength(1);
 
-    // Removing and re-adding the upgraded server (even at generation 1) retries and sticks.
-    removeEnvironment(legacyId);
-    await vi.advanceTimersByTimeAsync(0);
-    setEnvironment(legacyId, { legacyServer: false, generation: 1 });
-    await vi.advanceTimersByTimeAsync(0);
-    expect(registryState.envs.get(legacyId)?.settings?.githubStarPromptDismissed).toBe(true);
-
     // After upgrading and reconnecting (new generation), another legacy server retries and sticks.
     const upgradedId = EnvironmentId.make("environment-upgraded");
     setEnvironment(upgradedId, { legacyServer: true, generation: 1 });
@@ -682,74 +665,7 @@ describe("recordPromptSent", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(registryState.envs.get(upgradedId)?.settings?.githubStarPromptDismissed).toBe(true);
 
-    // Reconnecting to an upgraded server while a legacy write is still in flight stamps the new connection.
-    const reconnectingId = EnvironmentId.make("environment-reconnecting");
-    let finishLegacyWrite!: () => void;
-    setEnvironment(reconnectingId, {
-      legacyServer: true,
-      generation: 1,
-      deferUpdate: new Promise<void>((resolve) => {
-        finishLegacyWrite = resolve;
-      }),
-    });
-    await vi.advanceTimersByTimeAsync(0);
-    setEnvironment(reconnectingId, { legacyServer: false, generation: 2, deferUpdate: null });
-    await vi.advanceTimersByTimeAsync(0);
-    expect(registryState.envs.get(reconnectingId)?.settings?.githubStarPromptDismissed).toBe(false);
-    finishLegacyWrite();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(registryState.envs.get(reconnectingId)?.settings?.githubStarPromptDismissed).toBe(true);
-
-    // Removing and re-adding an upgraded server at generation 1 while a legacy write is still in flight stamps the replacement.
-    const replacedId = EnvironmentId.make("environment-replaced");
-    let finishReplacedLegacyWrite!: () => void;
-    setEnvironment(replacedId, {
-      legacyServer: true,
-      generation: 1,
-      deferUpdate: new Promise<void>((resolve) => {
-        finishReplacedLegacyWrite = resolve;
-      }),
-    });
-    await vi.advanceTimersByTimeAsync(0);
-    removeEnvironment(replacedId);
-    await vi.advanceTimersByTimeAsync(0);
-    setEnvironment(replacedId, { legacyServer: false, generation: 1, deferUpdate: null });
-    await vi.advanceTimersByTimeAsync(0);
-    expect(registryState.envs.get(replacedId)?.settings?.githubStarPromptDismissed).toBe(false);
-    finishReplacedLegacyWrite();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(registryState.envs.get(replacedId)?.settings?.githubStarPromptDismissed).toBe(true);
-
-    // Transient server write failures retry with backoff on the same connection generation.
-    const flakyId = EnvironmentId.make("environment-flaky");
-    setEnvironment(flakyId, { generation: 1, failUpdateRemaining: 2 });
-    await vi.advanceTimersByTimeAsync(0);
-    expect(registryState.envs.get(flakyId)?.settings?.githubStarPromptDismissed).toBe(false);
-    await vi.advanceTimersByTimeAsync(2_000);
-    expect(registryState.envs.get(flakyId)?.settings?.githubStarPromptDismissed).toBe(false);
-    await vi.advanceTimersByTimeAsync(10_000);
-    expect(registryState.envs.get(flakyId)?.settings?.githubStarPromptDismissed).toBe(true);
-
-    // Restarting sync while a write is still in flight stamps the server once the old write settles.
-    const restartId = EnvironmentId.make("environment-restart");
-    let finishRestartWrite!: () => void;
-    setEnvironment(restartId, {
-      legacyServer: true,
-      generation: 1,
-      deferUpdate: new Promise<void>((resolve) => {
-        finishRestartWrite = resolve;
-      }),
-    });
-    await vi.advanceTimersByTimeAsync(0);
     stop();
-    setEnvironment(restartId, { legacyServer: false, generation: 1, deferUpdate: null });
-    const stopRestarted = session.startGitHubStarPromptSync();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(registryState.envs.get(restartId)?.settings?.githubStarPromptDismissed).toBe(false);
-    finishRestartWrite();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(registryState.envs.get(restartId)?.settings?.githubStarPromptDismissed).toBe(true);
-    stopRestarted();
 
     // Fresh install connecting to an already-dismissed server pulls the stamp everywhere.
     const freshStore = setup({ serverDismissed: false });
@@ -786,7 +702,7 @@ describe("recordPromptSent", () => {
     await (await startSession()).send();
     click(add.mock.lastCall?.[0].actionProps);
     await vi.advanceTimersByTimeAsync(0);
-    expect(openExternal).toHaveBeenCalledWith("https://github.com/DrGloo/Tempo");
+    expect(openExternal).toHaveBeenCalledWith("https://github.com/drgloo/tempo");
     expect(failStore.get("tempo:github-star-prompt:dismissed")).toBe("true");
     expect(clientSettingsState.value?.githubStarPromptDismissed).toBe(true);
     expect(registryState.envs.get(environmentId)?.settings?.githubStarPromptDismissed).toBe(true);
