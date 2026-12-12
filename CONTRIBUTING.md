@@ -1,6 +1,6 @@
 # Contributing
 
-Tempo is a private, local-first project maintained by DrGloo. Review capacity is limited, so outside
+Tempo is an open-source, local-first project maintained by DrGloo. Review capacity is limited, so outside
 contributions are accepted mainly as focused bug fixes.
 
 Things that are out of scope for outside PRs unless the maintainer asked for them:

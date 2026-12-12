@@ -208,7 +208,7 @@ describe("codeRender", () => {
     const card = renderHeaderCard(
       {
         projectTitle: "Tempo",
-        workspaceRoot: "/Users/rai/Documents/GitHub/Tempo",
+        workspaceRoot: "/Users/tempo/Tempo",
         provider: "claudeAgent",
         model: "claude-opus-5-5",
         runtimeMode: "auto-accept-edits",

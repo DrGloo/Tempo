@@ -6,7 +6,7 @@ You can think of Tempo as a local, "bring-your-own-subscription" alternative to 
 
 ## What matters in Tempo
 
-Tempo is a private, local-first fork maintained by DrGloo. It collects no telemetry and sends nothing to the Tempo authors. Keep these properties intact as the product evolves.
+Tempo is an open-source, local-first coding agent GUI maintained by DrGloo. It collects no telemetry and sends nothing to the Tempo authors. Keep these properties intact as the product evolves.
 
 ### 1. Local first
 

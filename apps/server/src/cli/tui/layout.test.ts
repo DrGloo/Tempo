@@ -11,7 +11,7 @@ function makeState(overrides?: Partial<TuiRenderState>): TuiRenderState {
     cols: 120,
     theme: TUI_THEMES.opencode,
     projectTitle: "Tempo",
-    workspaceRoot: "/Users/rai/Documents/GitHub/Tempo",
+    workspaceRoot: "/Users/tempo/Tempo",
     branch: "feat/tempo-code-cli",
     serverOrigin: "http://127.0.0.1:57416",
     autoStarted: true,
