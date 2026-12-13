@@ -119,7 +119,7 @@ export default function PreviewImageContent(props: {
         >
           <button
             type="button"
-            aria-label={gt(`Zoom ${{ name: props.name }}`)}
+            aria-label={gt("Zoom {name}", { name: props.name })}
             className="shrink-0 cursor-zoom-in"
             onClick={() => setExpanded(true)}
           >

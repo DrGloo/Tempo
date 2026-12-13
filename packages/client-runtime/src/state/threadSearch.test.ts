@@ -149,7 +149,10 @@ it("asks environments that omit older settled threads for their rows, with the c
   });
   const registry = AtomRegistry.make();
   const scope = {
-    projectIds: [ProjectId.make("project-a")],
+    projectIdsByEnvironment: {
+      [envA]: [ProjectId.make("project-a")],
+      [envB]: [ProjectId.make("project-b")],
+    },
     environmentLabels: { [envA]: "Laptop" },
   };
 
@@ -165,7 +168,7 @@ it("asks environments that omit older settled threads for their rows, with the c
       {
         query: "ui",
         olderSettledBefore: "2026-10-01T00:00:00.000Z",
-        projectIds: scope.projectIds,
+        projectIds: [ProjectId.make("project-a")],
         environmentLabel: "Laptop",
         titlesOnly: true,
       },

@@ -29,6 +29,7 @@ import {
 } from "@drgloo/client-runtime/state/project-grouping";
 import {
   PROJECT_GROUPING_MODE_LABELS,
+  resolveScratchSettingsScopeSearch,
   withProjectGroupingOverride,
   type SidebarProjectGroupMember,
   type SidebarProjectSnapshot,
@@ -123,17 +124,16 @@ function CheckoutGroupingSelect({ member }: { member: SidebarProjectGroupMember 
     >
       <SelectTrigger
         size="sm"
-        aria-label={gt(
-          `Grouping rule for ${{ path: member.workspaceRoot }} on ${{
-            environment: member.environmentLabel
-              ? `${member.environmentLabel} (${member.environmentId})`
-              : member.environmentId,
-          }}`,
-        )}
+        aria-label={gt("Grouping rule for {path} on {environment}", {
+          path: member.workspaceRoot,
+          environment: member.environmentLabel
+            ? `${member.environmentLabel} (${member.environmentId})`
+            : member.environmentId,
+        })}
       >
         <SelectValue>
           {selection === "inherit"
-            ? gt(`Default (${{ mode: m(PROJECT_GROUPING_MODE_LABELS[globalMode]) }})`)
+            ? gt("Default ({mode})", { mode: m(PROJECT_GROUPING_MODE_LABELS[globalMode]) })
             : m(PROJECT_GROUPING_MODE_LABELS[selection])}
         </SelectValue>
       </SelectTrigger>
@@ -176,8 +176,8 @@ function sameProjectSelection(a: ProjectSelection | null, b: ProjectSelection): 
 }
 
 export function ProjectSettingsPanel({
-  projectKey,
-  environmentId = null,
+  projectKey: requestedProjectKey,
+  environmentId: requestedEnvironmentId = null,
   checkoutKey = null,
   unavailable,
 }: {
@@ -187,8 +187,16 @@ export function ProjectSettingsPanel({
   unavailable?: ReactNode;
 }) {
   const gt = useGT();
-  const { groups } = useSettingsProjectGroups();
+  const { groups, groupingSettings } = useSettingsProjectGroups();
   const pathname = useLocation({ select: (location) => location.pathname });
+  // A caller may still pass one machine's own key for its scratch project.
+  const scope = resolveScratchSettingsScopeSearch(
+    { project: requestedProjectKey, machine: requestedEnvironmentId ?? undefined },
+    groups,
+    groupingSettings,
+  );
+  const projectKey = scope.project;
+  const environmentId = scope.machine ?? null;
 
   const selected = groups.find((group) => group.projectKey === projectKey) ?? null;
   const members =
@@ -406,7 +414,7 @@ function ProjectDetail({
         () => undefined,
       );
       if (result._tag === "Failure") {
-        reportProjectFailure(gt(`Failed to remove "${{ title: member.title }}"`), result);
+        reportProjectFailure(gt('Failed to remove "{title}"', { title: member.title }), result);
         return;
       }
       const projectRef = scopeProjectRef(member.environmentId, member.id);
@@ -461,7 +469,7 @@ function ProjectDetail({
           variant="outline"
           disabled={!editableIds.has(member.environmentId)}
           onClick={() => void removeMembers([member])}
-          aria-label={gt(`Remove checkout ${{ path: member.workspaceRoot }}`)}
+          aria-label={gt("Remove checkout {path}", { path: member.workspaceRoot })}
         >
           {gt("Remove", { $context: "verb, removes a checkout" })}
         </Button>
@@ -721,7 +729,7 @@ function ProjectDetail({
                   )
                 : group.memberProjects.length > 1
                   ? gt(
-                      "{count, plural, other {Deletes all {{count}} checkout entries and their threads on every machine. Files on disk are not touched.}}",
+                      "{count, plural, other {Deletes all {count} checkout entries and their threads on every machine. Files on disk are not touched.}}",
                       { count: group.memberProjects.length },
                     )
                   : gt("Deletes the project entry and its threads. Files on disk are not touched.")

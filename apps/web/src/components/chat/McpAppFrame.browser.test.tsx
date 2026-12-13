@@ -214,7 +214,7 @@ describe("McpAppFrame", () => {
   });
 
   it("opens a same-environment thread link in Tempo instead of a browser tab", async () => {
-    const target = "https://app.tempo.codes/threads/environment/other-thread";
+    const target = "https://app.tempo.example/threads/environment/other-thread";
     setup(
       injectMcpAppDocumentBootstrap(
         `<script>

@@ -80,7 +80,7 @@ function UserMessageMentionChip(props: {
           {...nativeDrag}
           kind={documentChipKindForFileName(props.record.path) ?? "mention"}
           render={<button type="button" />}
-          aria-label={gt(`Preview ${{ name: props.record.path }}`)}
+          aria-label={gt("Preview {name}", { name: props.record.path })}
           data-markdown-copy={props.copyMarkdown}
           onClick={() => {
             if (ctx.threadRef)
@@ -164,7 +164,7 @@ function UserMessagePreviewAnnotationDetails(props: {
         <button
           type="button"
           className="block max-h-64 w-full cursor-zoom-in overflow-hidden border-b border-border/70 bg-muted"
-          aria-label={gt(`Preview ${{ name: props.image.name }}`)}
+          aria-label={gt("Preview {name}", { name: props.image.name })}
           onClick={() => {
             if (!props.image) return;
             const preview = buildExpandedImagePreview([props.image], props.image.id);

@@ -127,7 +127,7 @@ function AutoRoutingBlockedProviderList(props: {
 }
 
 /** Why Auto found no model, with one row per provider it could not use. */
-function _AutoRoutingBlockedSummary(props: {
+export function AutoRoutingBlockedSummary(props: {
   readonly blocked: AutoRouteBlockedResult;
   readonly providers: ReadonlyArray<Pick<ServerProvider, "instanceId" | "displayName" | "driver">>;
 }) {

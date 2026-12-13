@@ -111,13 +111,7 @@ function tool(
 }
 
 // Codex registers "tempo-direct" for Tempo tools kept out of Code Mode.
-const TEMPO_MCP_SERVER_ALIASES = new Set([
-  "tempo",
-  "tempo_code",
-  "tempo",
-  "tempo-direct",
-  "tempo_direct",
-]);
+const TEMPO_MCP_SERVER_ALIASES = new Set(["tempo", "tempo_code", "tempo-direct", "tempo_direct"]);
 
 // `server: null` removes the server, so that call reads as a removal.
 const MCP_SERVER_REMOVE = tool(
@@ -534,17 +528,16 @@ function parseTempoMcpToolName(value: string): string | null {
       : null;
   }
 
-  const namespaceMatch =
-    /^(?<server>tempo[-_]code[-_]direct|tempo|tempo_code|tempo)(?:[.:/]|\s*·\s*)(?<tool>.+)$/i.exec(
-      label,
-    );
+  const namespaceMatch = /^tempo(?:[-_](?:code|direct))?(?:[.:/]|\s*·\s*)(?<tool>.+)$/i.exec(label);
   if (namespaceMatch?.groups) {
     return namespaceMatch.groups.tool ?? null;
   }
 
-  const prefixed = /^(?:mcp[-_]{1,2})?tempo[-_ ]?code(?:__|[-_.:/ ])(?<tool>.+)$/i.exec(label);
-  const candidate = prefixed?.groups?.tool ?? label;
-  if (Object.hasOwn(TEMPO_MCP_TOOLS, candidate)) return candidate;
+  // Several tool names start with "tempo_" themselves, so a bare name wins over a stripped prefix.
+  if (Object.hasOwn(TEMPO_MCP_TOOLS, label)) return label;
+  const prefixed = /^(?:mcp[-_]{1,2})?tempo(?:[-_ ]?code)?(?:__|[-_.:/ ])(?<tool>.+)$/i.exec(label);
+  const candidate = prefixed?.groups?.tool;
+  if (candidate !== undefined && Object.hasOwn(TEMPO_MCP_TOOLS, candidate)) return candidate;
   // OpenCode 2 thread prefixes can contain underscores; choose the longest known tool-name suffix.
   if (!/^tempo-/i.test(label)) return null;
   let longest: string | null = null;

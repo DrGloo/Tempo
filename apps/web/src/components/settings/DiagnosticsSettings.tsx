@@ -97,7 +97,7 @@ function StatBlock({
               <button
                 type="button"
                 className="cursor-pointer inline-flex size-3.5 shrink-0 items-center justify-center rounded-sm text-muted-foreground/60 hover:text-foreground"
-                aria-label={gt(`${{ label }} details`)}
+                aria-label={gt("{label} details", { label })}
               >
                 <InfoIcon className="size-3" />
               </button>
@@ -268,7 +268,7 @@ function ProcessNameCell({
         <Button
           size="icon-micro"
           variant="ghost-muted"
-          aria-label={isExpanded ? gt(`Collapse ${{ name }}`) : gt(`Expand ${{ name }}`)}
+          aria-label={isExpanded ? gt("Collapse {name}", { name }) : gt("Expand {name}", { name })}
           onClick={() => onToggle(process.pid)}
         >
           {isExpanded ? (
@@ -459,7 +459,9 @@ function ResourceHistoryProcessNameCell({
       className="grid min-w-0 grid-cols-[1.25rem_0.375rem_minmax(0,1fr)] items-center gap-2"
       style={{ paddingLeft: `${Math.min(visualDepth, 6) * 10}px` }}
       aria-label={
-        process.isServerRoot ? gt(`Root process ${{ name }}`) : gt(`Child process ${{ name }}`)
+        process.isServerRoot
+          ? gt("Root process {name}", { name })
+          : gt("Child process {name}", { name })
       }
     >
       <span className="size-5 shrink-0" aria-hidden="true" />
@@ -706,7 +708,7 @@ function DiagnosticsLastChecked({ checkedAt }: { checkedAt: DateTime.Utc | null 
           ago
         </T>
       ) : (
-        gt(`Checked ${{ time: relative.value }}`)
+        gt("Checked {time}", { time: relative.value })
       )}
     </span>
   );
@@ -866,7 +868,7 @@ function DiagnosticsSettingsBody() {
       let confirmed = false;
       try {
         confirmed = await ensureLocalApi().dialogs.confirm(
-          gt(`Send SIGKILL to process ${{ pid }}? This cannot be handled by the process.`),
+          gt("Send SIGKILL to process {pid}? This cannot be handled by the process.", { pid }),
           { variant: "destructive" },
         );
       } catch (error) {
@@ -877,7 +879,7 @@ function DiagnosticsSettingsBody() {
           description:
             error instanceof Error
               ? (thrownErrorMessage(error, resolveMessage) ?? error.message)
-              : gt(`Failed to send ${{ signal }}.`),
+              : gt("Failed to send {signal}.", { signal }),
         });
         return;
       }
@@ -903,11 +905,11 @@ function DiagnosticsSettingsBody() {
         const error = squashAtomCommandFailure(result);
         toastManager.add({
           type: "error",
-          title: gt(`Could not send ${{ signal }}`),
+          title: gt("Could not send {signal}", { signal }),
           description:
             error instanceof Error
               ? (thrownErrorMessage(error, resolveMessage) ?? error.message)
-              : gt(`Failed to send ${{ signal }}.`),
+              : gt("Failed to send {signal}.", { signal }),
         });
       }
       return;
@@ -928,8 +930,8 @@ function DiagnosticsSettingsBody() {
 
       toastManager.add({
         type: "error",
-        title: gt(`Could not send ${{ signal }}`),
-        description: message ?? gt(`Failed to send ${{ signal }}.`),
+        title: gt("Could not send {signal}", { signal }),
+        description: message ?? gt("Failed to send {signal}.", { signal }),
       });
       return;
     }
@@ -1151,9 +1153,9 @@ function DiagnosticsSettingsBody() {
             value={data ? countFormat.format(data.slowSpanCount) : "..."}
             tooltip={
               data
-                ? gt(
-                    `Spans with a duration of ${{ duration: formatDiagnosticsDuration(data.slowSpanThresholdMs) }} or longer.`,
-                  )
+                ? gt("Spans with a duration of {duration} or longer.", {
+                    duration: formatDiagnosticsDuration(data.slowSpanThresholdMs),
+                  })
                 : gt("Spans at or above the configured slow-span threshold.")
             }
             tone={data && data.slowSpanCount > 0 ? "warning" : "default"}
@@ -1183,7 +1185,8 @@ function DiagnosticsSettingsBody() {
                 <span>
                   {traceDiagnosticsPartialFailure
                     ? gt(
-                        `Some trace files could not be read, so diagnostics may be incomplete. ${{ message: traceDiagnosticsError.message }}`,
+                        "Some trace files could not be read, so diagnostics may be incomplete. {message}",
+                        { message: traceDiagnosticsError.message },
                       )
                     : traceDiagnosticsError.message}
                 </span>

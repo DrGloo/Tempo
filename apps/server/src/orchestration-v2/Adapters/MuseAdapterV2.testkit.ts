@@ -190,6 +190,9 @@ class LineQueue implements AsyncIterable<string> {
   }
 }
 
+const isTaskListRequest = (frame: unknown): frame is Readonly<Record<string, unknown>> =>
+  isRecord(frame) && frame.method === "task/list";
+
 interface MuseReplayHost {
   readonly ordinal: number;
   readonly incoming: LineQueue;
@@ -245,6 +248,16 @@ class MuseReplayController {
   receive(host: MuseReplayHost, actual: unknown): void {
     if (this.failure !== null) return;
     const entries = this.transcript.entries;
+    // Recordings made before the adapter read `task/list` after each turn do not carry it.
+    if (
+      isTaskListRequest(actual) &&
+      !entries.some((entry) => entry.type === "expect_outbound" && isTaskListRequest(entry.frame))
+    ) {
+      host.incoming.push(
+        `${JSON.stringify({ jsonrpc: "2.0", id: actual.id, result: { tasks: [] } })}\n`,
+      );
+      return;
+    }
     let possible = false;
     for (let index = this.cursor; index < entries.length && !possible; index += 1) {
       const entry = entries[index]!;

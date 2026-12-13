@@ -205,14 +205,14 @@ const withInstructions = (
         "rpc.call",
       ].includes(String(entry.frame.type)),
   );
-  const after = entries.findIndex(
+  const after = entries.findLastIndex(
     (entry, index) =>
       index < first &&
       entry.type === "emit_inbound" &&
       typeof entry.frame === "object" &&
       entry.frame !== null &&
       "operation" in entry.frame &&
-      entry.frame.operation === "mcp.add",
+      (entry.frame.operation === "mcp.add" || entry.frame.operation === "mcp.list"),
   );
   const at = after < 0 ? first : after + 1;
   return first < 0
@@ -889,8 +889,8 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
                   }),
                 ]).flat()
               : stop === "unicode"
-                ? ["😀" + "a".repeat(65532), ...Array(3).fill("a".repeat(65536)), "aaa"]
-                    .map((output, page) => [
+                ? ["😀" + "a".repeat(65532), ...Array(3).fill("a".repeat(65536)), "aaa"].flatMap(
+                    (output, page) => [
                       out("shell.output", { cursor: String(9 + page * 65536) }),
                       reply("shell.output", {
                         location: { directory: WORK },
@@ -901,8 +901,8 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
                           truncated: false,
                         },
                       }),
-                    ])
-                    .flat()
+                    ],
+                  )
                 : [
                     out("shell.output", "<any>"),
                     reply("shell.output", {
@@ -1500,9 +1500,11 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
         ...tool,
         metadata: { sessionID: CHILD, status: "running" },
       }),
-      // The adapter writes a child's rules only when they changed.
+      // The adapter writes a child's rules only when they changed; its agent's denies need the agent list.
       ...(writesRules
         ? [
+            out("agent.list", "<any>"),
+            reply("agent.list", agentList),
             out("session.update", { sessionID: CHILD, permissions: "<any>" }),
             reply("session.update", null),
           ]
@@ -3610,6 +3612,13 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
           oauth: false,
         },
       });
+      const listed = (status: "connected" | "pending") => [
+        out("mcp.list", { "location[directory]": WORK }),
+        reply("mcp.list", {
+          location: { directory: WORK },
+          data: [{ name: server, status: { status } }],
+        }),
+      ];
       const turn = [
         out("session.prompt", { sessionID: SESSION, text: "<any>" }),
         promptAccepted,
@@ -3621,9 +3630,23 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
         [
           add,
           reply("mcp.add", null),
+          ...listed("connected"),
+          ...turn,
+          // A reconnect that finished inside the add looks the same as a server that never dropped.
+          add,
+          reply("mcp.add", null),
+          ...listed("connected"),
+          ...turn,
+          // A recreated Location answers the add while the server is still connecting.
+          add,
+          reply("mcp.add", null),
+          ...listed("pending"),
+          ...listed("connected"),
           ...turn,
           add,
           reply("mcp.add", { status: 500, body: { message: "MCP unavailable" } }),
+          out("mcp.remove", { server, "location[directory]": WORK }),
+          reply("mcp.remove", null),
           out("session.instructions.entry.put", {
             sessionID: SESSION,
             key: "tempo",
@@ -3631,19 +3654,17 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
           }),
           reply("session.instructions.entry.put", null),
           ...turn,
-          out("mcp.remove", { server, "location[directory]": WORK }),
-          reply("mcp.remove", null),
         ],
         { onPrompt: (input) => prompts.push(input) },
       );
-      for (let index = 0; index < 2; index++) {
+      // OpenCode before 2.2.6 loads a connected server's tools after a debounce.
+      for (const [index, wait] of [250, 250, 350, 0].entries()) {
         const terminal = yield* terminalOf(runtime).pipe(Effect.forkScoped);
         const started = yield* runtime.startTurn(turnInput(thread)).pipe(Effect.forkScoped);
-        // OpenCode before 2.2.6 loads a newly added server's tools after a debounce.
-        if (index === 0) {
-          yield* TestClock.adjust("249 millis");
-          assert.lengthOf(prompts, 0, "prompted before OpenCode loaded the new MCP server's tools");
-          yield* TestClock.adjust("1 millis");
+        if (wait > 0) {
+          yield* TestClock.adjust(wait - 1);
+          assert.lengthOf(prompts, index, "prompted before OpenCode loaded the MCP server's tools");
+          yield* TestClock.adjust(1);
         }
         yield* Fiber.join(started);
         assert.equal((yield* Fiber.join(terminal))?.status, "completed");

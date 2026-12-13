@@ -77,7 +77,7 @@ const PLAIN_PROSE = /^ {0,3}[\p{L}\p{N}][^|\r]*\r?$/u;
 type FlowLineKind = "indented-code" | "paragraph" | "inline-code";
 
 /** Classifies candidate lines in ascending, 1-based order, with one parse budget per document. */
-function _markdownFlowLineLookup(source: string) {
+export function markdownFlowLineLookup(source: string) {
   const knownLines = new Map<number, FlowLineKind>();
   const chunks =
     source.length <= HTML_PARSE_BUDGET_CHARS

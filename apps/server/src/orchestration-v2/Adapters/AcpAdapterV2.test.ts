@@ -77,6 +77,7 @@ import * as ProviderHost from "@drgloo/provider-core/server/ProviderHost";
 import * as AcpSessionRuntime from "@drgloo/provider-acp/server/AcpSessionRuntime";
 import {
   ACP_EMPTY_OPTION_VALUE,
+  ACP_LITERAL_EMPTY_OPTION_VALUE,
   ACP_SESSION_MODE_OPTION_ID,
   acpProviderOptionDescriptors,
 } from "@drgloo/provider-acp/server/sessionConfig";
@@ -2147,6 +2148,7 @@ describe("AcpAdapterV2", () => {
         { label: "Blue", description: "Blue", value: "blue" },
       ],
       allowCustomAnswer: true,
+      required: false,
     },
   ];
 
@@ -2159,6 +2161,8 @@ describe("AcpAdapterV2", () => {
         answers: { q0: "Please wait" },
         content: { q0__other: "Please wait" },
       },
+      // regression: #43335 a choice the schema leaves optional could not be skipped
+      { scenario: "OMP skipped optional choice", answers: {}, content: {} },
     ].map((fixture) => ({
       ...fixture,
       settings: OMP_SETTINGS,
@@ -2187,6 +2191,7 @@ describe("AcpAdapterV2", () => {
             { label: "Approve", value: "Approve", description: "Commit the verified fix." },
             { label: "Hold", value: "Hold", description: "Hold" },
           ],
+          required: false,
         },
       ],
       result: { action: "accept", content: fixture.content },
@@ -2256,6 +2261,7 @@ describe("AcpAdapterV2", () => {
     },
     {
       scenario: "falls back for an unrelated form",
+      reopenRuntime: true,
       schema: { type: "object", properties: { name: { type: "string" } } },
       questions: [
         {
@@ -2276,6 +2282,22 @@ describe("AcpAdapterV2", () => {
       questions: openCodeQuestions,
       answers: { q0: "blue" },
       result: { action: "accept", content: { q0: "blue" } },
+    },
+    {
+      scenario: "OpenCode skipped optional choice",
+      settings: OPENCODE_SETTINGS,
+      schema: openCodeSchema,
+      questions: openCodeQuestions,
+      answers: {},
+      result: { action: "accept", content: {} },
+    },
+    {
+      scenario: "OpenCode required choice left unanswered is cancelled",
+      settings: OPENCODE_SETTINGS,
+      schema: { ...openCodeSchema, required: ["q0"] },
+      questions: openCodeQuestions.map(({ required: _, ...question }) => question),
+      answers: {},
+      result: { action: "cancel" },
     },
     {
       scenario: "Devin allowOther choice accepts a typed answer",
@@ -2320,7 +2342,6 @@ describe("AcpAdapterV2", () => {
       const directory = yield* fileSystem.makeTempDirectoryScoped({
         prefix: "tempo-registry-form-",
       });
-      const statusPath = path.join(directory, "status.json");
       const expectedResult = typeof result === "function" ? result(directory) : result;
       let preparedAnswers: ProviderUserInputAnswers | undefined = answers;
       if (withAttachments && answers !== undefined) {
@@ -2421,71 +2442,89 @@ describe("AcpAdapterV2", () => {
         driver,
       );
       const instanceId = ProviderInstanceId.make("droid-form-test");
-      const adapter = yield* makeAcpRegistryAdapterV2({
-        instanceId,
-        selfInvocation: yield* resolveSelfInvocation(),
-        settings,
-        environment: {},
-        makeRuntime: makeAcpReplayRuntime({
-          transcript,
-          statusPath,
-          fileSystem,
-          scriptPath: yield* bundledReplayAgentPath,
-          childProcessSpawner: yield* ChildProcessSpawner.ChildProcessSpawner,
-        }),
-      }).pipe(
-        Effect.provide(
-          Layer.mock(AcpRegistryCatalog)({ resolve: () => Effect.die("runtime is injected") }),
-        ),
-      );
-      const threadId = ThreadId.make("registry-form-thread");
-      const modelSelection = { instanceId, model: "default" } as const;
-      const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
-        runtimeMode: "approval-required",
-        interactionMode: "default",
-        cwd: directory,
-      });
-      const runtime = yield* adapter.openSession({
-        threadId,
-        modelSelection,
-        runtimePolicy,
-        providerSessionId: ProviderSessionId.make("droid-form-session"),
-      });
-      const providerThread = yield* runtime.ensureThread({
-        threadId,
-        modelSelection,
-        runtimePolicy,
-      });
-      yield* runtime.startTurn(
-        makeTurnInput({
-          threadId,
-          providerThread,
-          instanceId,
-          runtimePolicy,
-          now: yield* DateTime.now,
-        }),
-      );
-      const item = Option.getOrThrow(
-        yield* runtime.events.pipe(
-          Stream.filter(
-            (event) =>
-              event.type === "turn_item.updated" && event.turnItem.type === "user_input_request",
-          ),
-          Stream.runHead,
-        ),
-      );
-      if (item.type !== "turn_item.updated" || item.turnItem.type !== "user_input_request")
-        return yield* Effect.die("Expected a user input question");
-      assert.deepEqual(item.turnItem.questions, questions);
-      yield* runtime.respondToRuntimeRequest({
-        requestId: item.turnItem.requestId,
-        ...(preparedAnswers === undefined ? {} : { answers: preparedAnswers }),
-      });
-      const terminal = yield* runtime.events.pipe(
-        Stream.filter((event) => event.type === "turn.terminal"),
-        Stream.runHead,
-      );
-      assert.equal(Option.getOrThrow(terminal).status, "completed");
+      const runElicitation = (ordinal: number) =>
+        Effect.gen(function* () {
+          const adapter = yield* makeAcpRegistryAdapterV2({
+            instanceId,
+            selfInvocation: yield* resolveSelfInvocation(),
+            settings,
+            environment: {},
+            makeRuntime: makeAcpReplayRuntime({
+              transcript,
+              statusPath: path.join(directory, `status-${ordinal}.json`),
+              fileSystem,
+              scriptPath: yield* bundledReplayAgentPath,
+              childProcessSpawner: yield* ChildProcessSpawner.ChildProcessSpawner,
+            }),
+          }).pipe(
+            Effect.provide(
+              Layer.mock(AcpRegistryCatalog)({ resolve: () => Effect.die("runtime is injected") }),
+            ),
+          );
+          const threadId = ThreadId.make("registry-form-thread");
+          const modelSelection = { instanceId, model: "default" } as const;
+          const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+            runtimeMode: "approval-required",
+            interactionMode: "default",
+            cwd: directory,
+          });
+          const runtime = yield* adapter.openSession({
+            threadId,
+            modelSelection,
+            runtimePolicy,
+            providerSessionId: ProviderSessionId.make(`droid-form-session-${ordinal}`),
+          });
+          const providerThread = yield* runtime.ensureThread({
+            threadId,
+            modelSelection,
+            runtimePolicy,
+          });
+          yield* runtime.startTurn(
+            makeTurnInput({
+              threadId,
+              providerThread,
+              instanceId,
+              runtimePolicy,
+              ordinal,
+              now: yield* DateTime.now,
+            }),
+          );
+          const item = Option.getOrThrow(
+            yield* runtime.events.pipe(
+              Stream.filter(
+                (event) =>
+                  event.type === "turn_item.updated" &&
+                  event.turnItem.type === "user_input_request",
+              ),
+              Stream.runHead,
+            ),
+          );
+          if (item.type !== "turn_item.updated" || item.turnItem.type !== "user_input_request")
+            return yield* Effect.die("Expected a user input question");
+          assert.deepEqual(item.turnItem.questions, questions);
+          yield* runtime.respondToRuntimeRequest({
+            requestId: item.turnItem.requestId,
+            ...(preparedAnswers === undefined ? {} : { answers: preparedAnswers }),
+          });
+          const terminal = yield* runtime.events.pipe(
+            Stream.filter((event) => event.type === "turn.terminal"),
+            Stream.runHead,
+          );
+          assert.equal(Option.getOrThrow(terminal).status, "completed");
+          return {
+            nativeSessionId: providerThread.nativeThreadRef?.nativeId,
+            itemId: item.turnItem.id,
+            nodeId: item.turnItem.nodeId,
+          };
+        }).pipe(Effect.scoped);
+      const first = yield* runElicitation(1);
+      if ("reopenRuntime" in fixture && fixture.reopenRuntime) {
+        const reopened = yield* runElicitation(2);
+        assert.equal(first.nativeSessionId, "droid-session");
+        assert.equal(reopened.nativeSessionId, first.nativeSessionId);
+        assert.notEqual(reopened.itemId, first.itemId);
+        assert.notEqual(reopened.nodeId, first.nodeId);
+      }
     }).pipe(Effect.provide(layerTest));
   });
 
@@ -4985,12 +5024,20 @@ describe("AcpAdapterV2", () => {
       yield* runtime.startTurn(
         makeTurnInput({ threadId, providerThread, instanceId, runtimePolicy, now, ordinal: 1 }),
       );
-      const items = Array.from(
+      const events = Array.from(
         yield* runtime.events.pipe(
           Stream.takeUntil((event) => event.type === "turn.terminal"),
           Stream.runCollect,
         ),
-      ).flatMap((event) => (event.type === "turn_item.updated" ? [event.turnItem] : []));
+      );
+      const items = events.flatMap((event) =>
+        event.type === "turn_item.updated" ? [event.turnItem] : [],
+      );
+      const terminal = events.at(-1);
+      assert.isTrue(
+        terminal?.type === "turn.terminal" && terminal.status === "completed",
+        "an error notice does not fail the turn",
+      );
 
       const initialize = Array.from(yield* Queue.takeAll(protocolEvents)).find(
         (event) => event.direction === "outgoing" && rawProtocolMethod(event) === "initialize",
@@ -5007,8 +5054,16 @@ describe("AcpAdapterV2", () => {
       const title =
         "skill discovery warning: candidate was skipped because its metadata is invalid";
       assert.deepEqual(
-        items.flatMap((item) => (item.type === "system_notice" ? [item.message] : [])),
-        [title],
+        items.flatMap((item) =>
+          item.type === "system_notice" ? [{ message: item.message, level: item.level }] : [],
+        ),
+        [
+          { message: title, level: "info" },
+          { message: "warning notice", level: "warning" },
+          { message: "error notice", level: "error" },
+          { message: "_mock.custom notice", level: "info" },
+        ],
+        "ACP notice severities map to system notice levels",
       );
       const replies = new Map(
         items.flatMap((item) => (item.type === "assistant_message" ? [[item.id, item.text]] : [])),
@@ -6244,6 +6299,18 @@ describe("AcpAdapterV2", () => {
           detail: "Injected unexpected writer termination",
           cause: "test",
         }),
+      );
+      // Clients see the next send launch an agent before the server opens its turn.
+      const gone = yield* runtime.events.pipe(
+        Stream.filter((event) => event.type === "provider_session.updated"),
+        Stream.take(1),
+        Stream.runCollect,
+      );
+      assert.deepEqual(
+        Array.from(gone, (event) =>
+          event.type === "provider_session.updated" ? event.providerSession.startupPhase : null,
+        ),
+        ["launch"],
       );
 
       yield* runtime.startTurn(
@@ -7497,19 +7564,6 @@ describe("AcpAdapterV2", () => {
       requestKind: "other",
       granted: false,
     },
-    {
-      label: "shows Antigravity's CommandLine in an ID-only approval",
-      kind: "execute",
-      granted: true,
-      commandField: "CommandLine",
-    },
-    {
-      label: "shows Antigravity's CommandLine in a full approval",
-      kind: "execute",
-      granted: true,
-      commandField: "CommandLine",
-      fullRequest: true,
-    },
   ] as const)("$label", ({ kind, granted, ...testCase }) =>
     Effect.gen(function* () {
       const commandField = "commandField" in testCase ? testCase.commandField : "command";
@@ -7617,9 +7671,6 @@ describe("AcpAdapterV2", () => {
               ? { kind, title: "Run command", rawInput: { [commandField]: command } }
               : {}),
             ...("requestKind" in testCase ? { kind: testCase.requestKind } : {}),
-            ...("fullRequest" in testCase
-              ? { kind, title: "git status", rawInput: { CommandLine: "git status" } }
-              : {}),
           },
           options: [{ optionId: "allow-once", name: "Allow once", kind: "allow_once" }],
         },
@@ -8253,7 +8304,10 @@ describe("AcpAdapterV2", () => {
         while ((yield* Queue.take(events)).type !== "turn.terminal") {}
 
         const rolledBack = yield* runtime.rollbackThread({
-          providerThread,
+          providerThread: {
+            ...providerThread,
+            appThreadId: ThreadId.make("thread-acp-late-prompt-rollback-target"),
+          },
           providerThreadTurns: [],
           target: {
             type: "thread_start",
@@ -8517,7 +8571,10 @@ describe("AcpAdapterV2", () => {
       });
 
       yield* runtime.rollbackThread({
-        providerThread,
+        providerThread: {
+          ...providerThread,
+          appThreadId: ThreadId.make("thread-acp-rollback-retry-generation-target"),
+        },
         providerThreadTurns: [],
         target: {
           type: "thread_start",
@@ -8992,6 +9049,7 @@ describe("AcpAdapterV2", () => {
         options: [
           { id: ACP_EMPTY_OPTION_VALUE, label: "Copilot" },
           { id: "example", label: "example" },
+          { id: ACP_LITERAL_EMPTY_OPTION_VALUE, label: "Literal" },
         ],
         currentValue: "example",
       });
@@ -9053,7 +9111,6 @@ describe("AcpAdapterV2", () => {
             processGroupTerminationGrace: 0,
             protocolEvents,
           }),
-          normalizeToolCall: normalizeXAiAcpToolCallState,
           restartRuntimeAfterInterrupt: true,
           terminateRuntimeProcessGroupOnInterrupt: true,
         },
@@ -9122,7 +9179,7 @@ describe("AcpAdapterV2", () => {
         if (event.type === "turn.terminal") terminal = true;
       }
 
-      assert.deepEqual(statuses, ["running", "running", "completed"]);
+      assert.deepEqual(statuses, ["running", "completed"]);
       assert.deepEqual(completedStartedAt, runningStartedAt);
       assert.isNotNull(completedAt);
       assert.equal(completedInput, "true");

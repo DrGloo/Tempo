@@ -625,7 +625,7 @@ it.layer(NodeServices.layer)("ensurePinnedRuntimeInstalled", (it) => {
           authorization: request.headers.authorization,
         });
         if (
-          request.url === "https://api.github.com/repos/drgloo/tempo/releases?per_page=100&page=1"
+          request.url === "https://api.github.com/repos/DrGloo/Tempo/releases?per_page=100&page=1"
         ) {
           return Effect.succeed(
             HttpClientResponse.fromWeb(
@@ -637,11 +637,11 @@ it.layer(NodeServices.layer)("ensurePinnedRuntimeInstalled", (it) => {
                   assets: [
                     {
                       name: "SHA256SUMS",
-                      url: "https://api.github.com/repos/drgloo/tempo/releases/assets/101",
+                      url: "https://api.github.com/repos/DrGloo/Tempo/releases/assets/101",
                     },
                     {
                       name: previewArchive,
-                      url: "https://api.github.com/repos/drgloo/tempo/releases/assets/102",
+                      url: "https://api.github.com/repos/DrGloo/Tempo/releases/assets/102",
                     },
                   ],
                 },
@@ -649,10 +649,10 @@ it.layer(NodeServices.layer)("ensurePinnedRuntimeInstalled", (it) => {
             ),
           );
         }
-        if (request.url === "https://api.github.com/repos/drgloo/tempo/releases/assets/101") {
+        if (request.url === "https://api.github.com/repos/DrGloo/Tempo/releases/assets/101") {
           return Effect.succeed(HttpClientResponse.fromWeb(request, new Response(checksums)));
         }
-        if (request.url === "https://api.github.com/repos/drgloo/tempo/releases/assets/102") {
+        if (request.url === "https://api.github.com/repos/DrGloo/Tempo/releases/assets/102") {
           return Effect.succeed(HttpClientResponse.fromWeb(request, new Response(archiveBytes)));
         }
         return Effect.die(`unexpected url ${request.url}`);
@@ -674,17 +674,17 @@ it.layer(NodeServices.layer)("ensurePinnedRuntimeInstalled", (it) => {
       assert.equal(paths.entryPath, path.join(paths.versionDir, "tempo"));
       assert.deepEqual(requests, [
         {
-          url: "https://api.github.com/repos/drgloo/tempo/releases?per_page=100&page=1",
+          url: "https://api.github.com/repos/DrGloo/Tempo/releases?per_page=100&page=1",
           accept: "application/vnd.github+json",
           authorization: "Bearer gh-secret",
         },
         {
-          url: "https://api.github.com/repos/drgloo/tempo/releases/assets/101",
+          url: "https://api.github.com/repos/DrGloo/Tempo/releases/assets/101",
           accept: "application/octet-stream",
           authorization: "Bearer gh-secret",
         },
         {
-          url: "https://api.github.com/repos/drgloo/tempo/releases/assets/102",
+          url: "https://api.github.com/repos/DrGloo/Tempo/releases/assets/102",
           accept: "application/octet-stream",
           authorization: "Bearer gh-secret",
         },
@@ -752,7 +752,10 @@ it.layer(NodeServices.layer)("prunePinnedRuntimes", (it) => {
   const setup = Effect.fn(function* (versions: ReadonlyArray<string>) {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "tempo-pinned-prune-" });
+    // macOS's temp directory is itself behind a symlink.
+    const baseDir = yield* fs.realPath(
+      yield* fs.makeTempDirectoryScoped({ prefix: "tempo-pinned-prune-" }),
+    );
     const versionsDir = path.join(baseDir, "runtime", "versions");
     const now = Duration.toMillis(Duration.days(1));
     yield* TestClock.setTime(now);

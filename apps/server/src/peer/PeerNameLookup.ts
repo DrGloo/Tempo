@@ -293,3 +293,11 @@ export const makeFetch = (
     )) as typeof globalThis.fetch;
   return { fetch, close: () => dispatcher.destroy() };
 };
+
+/** Opens connections to peers. Tests set it to serve a peer's address on this machine. */
+export const MakeFetch = Context.Reference<typeof makeFetch>(
+  "tempo/peer/PeerNameLookup/MakeFetch",
+  {
+    defaultValue: () => makeFetch,
+  },
+);

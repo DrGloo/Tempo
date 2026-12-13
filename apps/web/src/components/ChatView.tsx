@@ -82,11 +82,13 @@ import {
 import { useUsageLimitsPanel } from "./chat/useUsageLimitsPanel";
 import { useWorktreeSetup } from "./chat/useWorktreeSetup";
 import { useChatShortcuts } from "./chat/useChatShortcuts";
+import { useArchivedThreadNotice } from "./chat/useArchivedThreadNotice";
 import { canMoveThreadWorkspaceAtom } from "../state/threadWorkspace";
 import { ChatBannerLane } from "./chat/ChatBannerLane";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import {
+  ORCHESTRATION_V2_AUTO_ROUTING_BLOCKED_FAILURE_CODE,
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
   AuthPreviewOperateScope,
@@ -1176,7 +1178,11 @@ export default function ChatView(props: ChatViewProps) {
     isServerThread,
     localServerError,
     localDraftError,
-    runtimeError: serverRuntime?.lastError ?? null,
+    // The composer notice explains a blocked Auto send; a banner would repeat it.
+    runtimeError:
+      serverRuntime?.lastErrorCode === ORCHESTRATION_V2_AUTO_ROUTING_BLOCKED_FAILURE_CODE
+        ? null
+        : (serverRuntime?.lastError ?? null),
     runtimeErrorSource: serverRuntime?.lastErrorSource ?? null,
   });
   const threadErrorBannerKey =
@@ -2950,6 +2956,11 @@ export default function ChatView(props: ChatViewProps) {
     void handleSwitchCheckoutToThread();
   };
   const handleRestoreThreadBranchStable = useStableCallback(handleRestoreThreadBranch);
+  const archivedThreadNotice = useArchivedThreadNotice({
+    threadRef: routeThreadRef,
+    archived: (serverProjection?.thread.archivedAt ?? serverThread?.archivedAt ?? null) !== null,
+    canOperateThread,
+  });
   const limitRecoveryBanner = useUsageLimitRecoveryBannerItem(
     limitRecoveryRun !== null && activeThreadShell !== null
       ? {
@@ -3024,6 +3035,8 @@ export default function ChatView(props: ChatViewProps) {
             ),
           ]
         : [];
+    const archivedItems =
+      archivedThreadNotice.bannerItem === null ? [] : [archivedThreadNotice.bannerItem];
     const limitRecoveryItems = limitRecoveryBanner === null ? [] : [limitRecoveryBanner];
     const extensionStatusBanner = extensionStatusBannerItem(
       deriveProviderExtensionStatuses(serverProjection),
@@ -3046,6 +3059,7 @@ export default function ChatView(props: ChatViewProps) {
       : [];
     if (!localCheckoutBranchMismatch || !showBranchMismatchBanner || !activeBranchMismatchKey) {
       return [
+        ...archivedItems,
         ...fallbackItems,
         ...limitRecoveryItems,
         ...extensionStatusItems,
@@ -3058,6 +3072,7 @@ export default function ChatView(props: ChatViewProps) {
       ];
     }
     return [
+      ...archivedItems,
       ...fallbackItems,
       ...limitRecoveryItems,
       ...extensionStatusItems,
@@ -4223,7 +4238,8 @@ export default function ChatView(props: ChatViewProps) {
                                 sendDisabledReason={
                                   !canOperateThread
                                     ? gt("This connection cannot change threads.")
-                                    : ((missingWorkspace && !queuedRunEdit.isEditing
+                                    : (archivedThreadNotice.sendDisabledReason ??
+                                      (missingWorkspace && !queuedRunEdit.isEditing
                                         ? gt("Workspace folder missing")
                                         : null) ??
                                       threadHandoffSendBlockReason(

@@ -21,6 +21,7 @@ const DEFAULT_TIMESTAMP = "2026-01-01T00:00:00.000Z";
 export type ThreadFixtureOverrides = Partial<Thread> & {
   readonly messages?: ReadonlyArray<ChatMessage>;
   readonly proposedPlans?: ReadonlyArray<unknown>;
+  readonly runningSubagentCount?: number;
 };
 
 export function makeThreadProjectionFixture(): OrchestrationV2ThreadProjection {
@@ -124,6 +125,7 @@ export function makeThreadFixture(overrides: ThreadFixtureOverrides = {}): Threa
     hasActionableProposedPlan: overrides.hasActionableProposedPlan ?? false,
     itemCount: overrides.itemCount ?? 0,
     visibleItemCount: overrides.visibleItemCount ?? 0,
+    runningSubagentCount: overrides.runningSubagentCount,
     createdAt,
     updatedAt,
     archivedAt,

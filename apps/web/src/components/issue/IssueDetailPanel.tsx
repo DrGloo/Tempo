@@ -632,7 +632,7 @@ export function IssueDetailPanel({
             <Button
               size="xs"
               variant="outline"
-              aria-label={gt(`Issue state, ${{ state: currentState.label }}`)}
+              aria-label={gt("Issue state, {state}", { state: currentState.label })}
               disabled={changingState}
             />
           }
@@ -690,9 +690,10 @@ export function IssueDetailPanel({
             </span>
             <InlineButton
               className={cn("shrink-0 font-medium", currentState.toneClassName)}
-              aria-label={gt(
-                `Open ${{ issue: detail.displayKey }} on ${{ provider: tracker.providerName }}`,
-              )}
+              aria-label={gt("Open {issue} on {provider}", {
+                issue: detail.displayKey,
+                provider: tracker.providerName,
+              })}
               render={<a href={detail.url} target="_blank" rel="noopener noreferrer" />}
               onClick={(event) => {
                 event.preventDefault();
@@ -950,7 +951,7 @@ export function IssueDetailPanel({
           key={`activity:${detail.url}`}
           title={
             detail.commentCount > 0
-              ? gt(`Activity (${{ count: detail.commentCount }})`)
+              ? gt("Activity ({count})", { count: detail.commentCount })
               : gt("Activity")
           }
         >

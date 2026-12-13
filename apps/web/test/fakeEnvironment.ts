@@ -241,6 +241,8 @@ export interface FakeThread {
   readonly providerSubagentOf?: ThreadId;
   /** Makes this an older settled thread the shell leaves out; only its family read returns it. */
   readonly olderSettled?: true;
+  /** Makes this an archived thread the shell leaves out; only its own projection returns it. */
+  readonly archived?: true;
   /** Makes this a thread whose snooze has ended, which the sidebar marks Woke until it is visited. */
   readonly woke?: true;
   /** Makes this a thread deleted on the server: the shell leaves it out and its detail says so. */
@@ -370,7 +372,7 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
     visibleItemCount: thread.items.length,
     createdAt: AT,
     updatedAt: AT,
-    archivedAt: null,
+    archivedAt: thread.archived ? AT : null,
     settledOverride: thread.olderSettled ? "settled" : null,
     settledAt: thread.olderSettled ? AT : null,
     lastVisitedAt: AT,
@@ -410,7 +412,7 @@ function projectionOf(thread: FakeThread): OrchestrationV2ThreadProjection {
       creationSource: shell.creationSource,
       createdAt: AT,
       updatedAt: AT,
-      archivedAt: null,
+      archivedAt: shell.archivedAt,
       settledOverride: shell.settledOverride,
       settledAt: shell.settledAt,
       lastVisitedAt: AT,
@@ -465,7 +467,9 @@ const shellSnapshot = (): OrchestrationV2ShellStreamItem => ({
     schemaVersion: 1,
     snapshotSequence: sequence,
     projects,
-    threads: threads.filter((thread) => !thread.olderSettled && !thread.deleted).map(shellOf),
+    threads: threads
+      .filter((thread) => !thread.olderSettled && !thread.archived && !thread.deleted)
+      .map(shellOf),
     archivedThreads: [],
   },
 });

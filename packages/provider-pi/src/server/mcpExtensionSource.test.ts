@@ -12,6 +12,7 @@ import {
   PI_TEMPO_MCP_EXTENSION_SOURCE,
   PI_TEMPO_SERVICE_TIER_COMMAND,
   TEMPO_PI_RESUMED_STARTUP_ENV,
+  TEMPO_PI_RUNTIME_MODE_ENV,
 } from "./mcpExtensionSource.ts";
 import { loadMcpBridge } from "./mcpBridge.testkit.ts";
 
@@ -66,7 +67,11 @@ async function loadHooks(
     ),
   );
   await NodeVM.runInNewContext(`${source}\ntempoMcpExtension(pi)`, {
-    process: { env: {}, argv },
+    process: {
+      env: toolPolicy ? { [TEMPO_PI_RUNTIME_MODE_ENV]: toolPolicy.mode } : {},
+      argv,
+      cwd: () => toolPolicy?.cwd ?? process.cwd(),
+    },
     Buffer,
     NodeFSP: toolPolicy?.fs ?? NodeFSP,
     NodePath,
@@ -140,7 +145,7 @@ describe("Pi resume admission", () => {
         "async function",
       ),
     );
-    await NodeVM.runInNewContext(`${source}\nt3McpExtension(pi)`, {
+    await NodeVM.runInNewContext(`${source}\ntempoMcpExtension(pi)`, {
       process: { env, argv: [] },
       pi: {
         on: (name: string, handler: (event: unknown) => unknown) =>

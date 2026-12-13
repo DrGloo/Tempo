@@ -238,6 +238,7 @@ import { invalidateSettingsSecrets } from "./sourceControl/sourceControlHostSecr
 import * as DatabaseStorage from "./persistence/DatabaseStorage.ts";
 import * as StorageCleanup from "./storageCleanup.ts";
 import * as TerminalManager from "./terminal/Manager.ts";
+import { makeIsInsideManagedWorktreesDirectory } from "./worktreesDirectory.ts";
 import { makePrepareTerminalLaunch } from "./workspace/restoreMissingWorktree.ts";
 import { terminalOutputStream, withOutputWindow } from "./terminal/OutputProtocol.ts";
 import { withSocketHeartbeat } from "./socketHeartbeat.ts";
@@ -1543,6 +1544,8 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
             }),
         ),
       );
+      // An idle thread's cursor sits at its own high-water: nothing was missed, so replay nothing.
+      if (input.afterSequence === highWater) return initialThenLive([], highWater);
       const prunedThrough = yield* applicationEvents.prunedThroughSequence.pipe(
         Effect.mapError(
           (cause) =>
@@ -1553,11 +1556,7 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
             }),
         ),
       );
-      // An idle thread's cursor sits at its own high-water: nothing was missed, so replay nothing.
-      if (
-        input.afterSequence > highWater ||
-        (input.afterSequence < highWater && input.afterSequence < prunedThrough)
-      ) {
+      if (input.afterSequence > highWater || input.afterSequence < prunedThrough) {
         return yield* snapshotThenLive();
       }
       const stats = yield* applicationEvents
@@ -1601,18 +1600,17 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
       const replayed = yield* loadReplayThrough(input.afterSequence, highWater);
       // Pruning publishes its boundary before deleting, so a pass during the read shows up here.
       if (
-        input.afterSequence < highWater &&
         input.afterSequence <
-          (yield* applicationEvents.prunedThroughSequence.pipe(
-            Effect.mapError(
-              (cause) =>
-                new OrchestrationV2GetThreadProjectionError({
-                  threadId: input.threadId,
-                  message: `Failed to prepare orchestration V2 thread ${input.threadId} replay`,
-                  cause,
-                }),
-            ),
-          ))
+        (yield* applicationEvents.prunedThroughSequence.pipe(
+          Effect.mapError(
+            (cause) =>
+              new OrchestrationV2GetThreadProjectionError({
+                threadId: input.threadId,
+                message: `Failed to prepare orchestration V2 thread ${input.threadId} replay`,
+                cause,
+              }),
+          ),
+        ))
       ) {
         return yield* snapshotThenLive();
       }
@@ -2117,6 +2115,7 @@ export const layerWsRpc = (
       const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries;
       const workspaceFolders = yield* WorkspaceFolders.WorkspaceFolders;
       const taskFolders = yield* TaskFolders.TaskFolders;
+      const isInsideManagedWorktreesDirectory = yield* makeIsInsideManagedWorktreesDirectory;
       const layoutCommandApprovalWrites =
         yield* LayoutCommandApprovalWrites.LayoutCommandApprovalWrites;
       const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;
@@ -2798,7 +2797,15 @@ export const layerWsRpc = (
           readOmittableShellRows(
             { worktreePath: input.worktreePath, insideWorktreePath: true },
             "Failed to load the worktree's threads",
-          ).pipe(Effect.map(({ threads }) => ({ threadIds: threads.map((thread) => thread.id) }))),
+          ).pipe(
+            Effect.zipWith(
+              isInsideManagedWorktreesDirectory(input.worktreePath),
+              ({ threads }, managed) => ({
+                threadIds: threads.map((thread) => thread.id),
+                managed,
+              }),
+            ),
+          ),
         [ORCHESTRATION_V2_WS_METHODS.getThreadProjection]: (input) => {
           const pruneOffWindowMessages = input.acceptPrunedOffWindowMessages === true;
           const omitCheckpointFiles = input.omitCheckpointFiles === true;
@@ -4119,33 +4126,45 @@ export const layerWsRpc = (
             Effect.tap(() => refreshGitStatus(input.cwd)),
           ),
         [WS_METHODS.vcsRemoveWorktree]: (input) =>
-          taskFolders
-            .removeWorktree({
-              cwd: input.cwd,
-              path: input.path,
-              force: input.force === true,
-              projectCommands,
-            })
-            .pipe(
-              Effect.mapError((cause) =>
-                cause._tag === "TaskFolderError"
-                  ? new GitCommandError({
-                      operation: "TaskFolders.remove",
-                      command: "git worktree remove",
-                      cwd: input.cwd,
-                      detail: cause.detail,
-                    })
-                  : cause,
-              ),
-              // No project-root refresh here: the client awaits vcs.refreshStatus right after, and a
-              // second refresh would queue behind this one and reread an unchanged repository.
-              // Subscribers of the removed checkout learn it is no longer a repository.
-              Effect.tap(() =>
-                vcsStatusBroadcaster
-                  .refreshLocalStatus(input.path)
-                  .pipe(Effect.ignoreCause({ log: true }), Effect.forkDetach, Effect.asVoid),
-              ),
+          // A checkout the user made is theirs, with whatever uncommitted work it holds.
+          isInsideManagedWorktreesDirectory(input.path).pipe(
+            Effect.filterOrFail(
+              (managed) => managed,
+              () =>
+                new GitCommandError({
+                  operation: "GitWorkflowService.removeWorktree",
+                  command: "git worktree remove",
+                  cwd: input.cwd,
+                  detail: "Tempo did not create this worktree, so it was kept.",
+                }),
             ),
+            Effect.andThen(
+              taskFolders.removeWorktree({
+                cwd: input.cwd,
+                path: input.path,
+                force: input.force === true,
+                projectCommands,
+              }),
+            ),
+            Effect.mapError((cause) =>
+              cause._tag === "TaskFolderError"
+                ? new GitCommandError({
+                    operation: "TaskFolders.remove",
+                    command: "git worktree remove",
+                    cwd: input.cwd,
+                    detail: cause.detail,
+                  })
+                : cause,
+            ),
+            // No project-root refresh here: the client awaits vcs.refreshStatus right after, and a
+            // second refresh would queue behind this one and reread an unchanged repository.
+            // Subscribers of the removed checkout learn it is no longer a repository.
+            Effect.tap(() =>
+              vcsStatusBroadcaster
+                .refreshLocalStatus(input.path)
+                .pipe(Effect.ignoreCause({ log: true }), Effect.forkDetach, Effect.asVoid),
+            ),
+          ),
         [WS_METHODS.vcsCreateRef]: (input) =>
           (input.switchRef
             ? assertCheckoutIdle("GitWorkflowService.createRef", input.cwd)

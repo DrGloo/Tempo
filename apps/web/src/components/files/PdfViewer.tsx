@@ -203,7 +203,7 @@ function PdfPage(props: {
     <>
       <canvas
         ref={canvas}
-        aria-label={gt(`Page ${{ number: String(index + 1) }}`)}
+        aria-label={gt("Page {number}", { number: String(index + 1) })}
         className="block h-full w-full"
       />
       <div ref={text} data-pdf-text-layer />
@@ -237,7 +237,7 @@ function PdfPage(props: {
               <a
                 key={key}
                 href={`#page=${link.page + 1}`}
-                aria-label={gt(`Page ${{ number: String(link.page + 1) }}`)}
+                aria-label={gt("Page {number}", { number: String(link.page + 1) })}
                 className="pointer-events-auto absolute"
                 style={style}
                 onClick={(event) => {
@@ -595,8 +595,8 @@ export default function PdfViewer(props: {
         <div className="flex min-h-10 shrink-0 flex-wrap items-center gap-y-1 border-b border-border/60 px-1 py-1 text-xs">
           <span className="mr-auto px-1 whitespace-nowrap tabular-nums" aria-live="polite">
             {gt(
-              "{count, plural, one {${{ current: String(current + 1) }} / {{count}} page} other {${{ current: String(current + 1) }} / {{count}} pages}}",
-              { count: pdf.numPages },
+              "{count, plural, one {{current} / {count} page} other {{current} / {count} pages}}",
+              { count: pdf.numPages, current: String(current + 1) },
             )}
           </span>
           <FileSurfaceAction

@@ -465,7 +465,6 @@ it.layer(
         expect(response.headers["cache-control"]).toBe("no-cache");
         expect(response.headers["content-security-policy"]).toBe("frame-ancestors 'none'");
         expect(response.headers["x-frame-options"]).toBe("DENY");
-        expect(response.headers["referrer-policy"]).toBe("same-origin");
         expect(response.headers["etag"]).toBeUndefined();
         expect(response.headers["last-modified"]).toBeUndefined();
       }
@@ -1501,6 +1500,9 @@ describe("asset conditional requests", () => {
       const directory = yield* fs.makeTempDirectoryScoped({ prefix: "tempo-asset-304-" });
       const filePath = path.join(directory, "photo.png");
       const firstModified = DateTime.toDateUtc(DateTime.makeUnsafe("2026-01-10T00:00:00.000Z"));
+      const sameSecondModified = DateTime.toDateUtc(
+        DateTime.makeUnsafe("2026-01-10T00:00:00.500Z"),
+      );
       const secondModified = DateTime.toDateUtc(DateTime.makeUnsafe("2026-01-11T00:00:00.000Z"));
       yield* fs.writeFileString(filePath, "png-bytes-v1");
       yield* fs.utimes(filePath, firstModified, firstModified);
@@ -1530,11 +1532,18 @@ describe("asset conditional requests", () => {
           { ifNoneMatch: etag!.replace(/^W\//, "") },
           { ifNoneMatch: `"other", ${etag!}` },
           { ifNoneMatch: "*" },
-          { ifModifiedSince: lastModified! },
+          { ifNoneMatch: etag!, ifModifiedSince: lastModified! },
         ]) {
           // Matching conditional headers take precedence over Range requests (RFC 9110 §13.2.2).
           const unchanged = HttpServerResponse.toWeb(
-            yield* assetFileResponse(yield* openAsset, "bytes=0-2", undefined, "GET", conditional),
+            yield* assetFileResponse(
+              yield* openAsset,
+              "bytes=0-2",
+              undefined,
+              "GET",
+              false,
+              conditional,
+            ),
           );
           expect(unchanged.status).toBe(304);
           expect(unchanged.headers.get("etag")).toBe(etag);
@@ -1543,9 +1552,18 @@ describe("asset conditional requests", () => {
           expect(yield* Effect.promise(() => unchanged.text())).toBe("");
         }
 
+        // Date-only If-Modified-Since does not return 304 for signed files, avoiding stale same-second overwrites.
+        const dateOnly = HttpServerResponse.toWeb(
+          yield* assetFileResponse(yield* openAsset, undefined, undefined, "GET", false, {
+            ifModifiedSince: lastModified!,
+          }),
+        );
+        expect(dateOnly.status).toBe(200);
+        expect(yield* Effect.promise(() => dateOnly.text())).toBe("png-bytes-v1");
+
         // If-None-Match mismatch takes precedence over matching If-Modified-Since.
         const mismatched = HttpServerResponse.toWeb(
-          yield* assetFileResponse(yield* openAsset, undefined, undefined, "GET", {
+          yield* assetFileResponse(yield* openAsset, undefined, undefined, "GET", false, {
             ifNoneMatch: '"stale"',
             ifModifiedSince: lastModified!,
           }),
@@ -1553,11 +1571,26 @@ describe("asset conditional requests", () => {
         expect(mismatched.status).toBe(200);
         expect(yield* Effect.promise(() => mismatched.text())).toBe("png-bytes-v1");
 
+        // Same-second overwrite keeps the same HTTP-date Last-Modified; date-only requests still receive fresh bytes.
+        yield* fs.writeFileString(filePath, "png-bytes-same-second");
+        yield* fs.utimes(filePath, sameSecondModified, sameSecondModified);
+        const sameSecondDateOnly = HttpServerResponse.toWeb(
+          yield* assetFileResponse(yield* openAsset, undefined, undefined, "GET", false, {
+            ifModifiedSince: lastModified!,
+          }),
+        );
+        expect(sameSecondDateOnly.status).toBe(200);
+        expect(sameSecondDateOnly.headers.get("last-modified")).toBe(lastModified);
+        expect(sameSecondDateOnly.headers.get("etag")).not.toBe(etag);
+        expect(yield* Effect.promise(() => sameSecondDateOnly.text())).toBe(
+          "png-bytes-same-second",
+        );
+
         // Changing the file invalidates the ETag and returns 200 with updated bytes.
         yield* fs.writeFileString(filePath, "png-bytes-version-2");
         yield* fs.utimes(filePath, secondModified, secondModified);
         const updated = HttpServerResponse.toWeb(
-          yield* assetFileResponse(yield* openAsset, undefined, undefined, "GET", {
+          yield* assetFileResponse(yield* openAsset, undefined, undefined, "GET", false, {
             ifNoneMatch: etag!,
           }),
         );
@@ -1566,62 +1599,6 @@ describe("asset conditional requests", () => {
         expect(yield* Effect.promise(() => updated.text())).toBe("png-bytes-version-2");
       }
     }).pipe(Effect.scoped, Effect.provide(layerFileResponse)),
-  );
-
-  it.effect("revalidates file-preview HTML with no-cache and returns 304 until edited", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const directory = yield* fs.makeTempDirectoryScoped({ prefix: "tempo-file-preview-304-" });
-      const page = path.join(directory, "report.html");
-      const firstModified = DateTime.toDateUtc(DateTime.makeUnsafe("2026-02-01T00:00:00.000Z"));
-      const secondModified = DateTime.toDateUtc(DateTime.makeUnsafe("2026-02-02T00:00:00.000Z"));
-      yield* fs.writeFileString(page, "<h1>v1</h1>");
-      yield* fs.utimes(page, firstModified, firstModified);
-
-      const initial = HttpServerResponse.toWeb(
-        yield* assetFileResponse({ path: page, renderIntent: "file-preview" }),
-      );
-      expect(initial.status).toBe(200);
-      expect(initial.headers.get("cache-control")).toBe("private, no-cache");
-      const etag = initial.headers.get("etag");
-      expect(etag).toMatch(/^W\/"fp-[0-9a-f]+-[0-9a-f]+"$/);
-      expect(yield* Effect.promise(() => initial.text())).toBe(
-        "<h1>v1</h1>" + FILE_PREVIEW_SCROLL_SCRIPT,
-      );
-
-      const unchanged = HttpServerResponse.toWeb(
-        yield* assetFileResponse(
-          { path: page, renderIntent: "file-preview" },
-          undefined,
-          undefined,
-          "GET",
-          { ifNoneMatch: etag! },
-        ),
-      );
-      expect(unchanged.status).toBe(304);
-      expect(unchanged.headers.get("cache-control")).toBe("private, no-cache");
-      expect(unchanged.headers.get("etag")).toBe(etag);
-      expect(unchanged.headers.get("vary")).toBe("Accept-Encoding");
-      expect(yield* Effect.promise(() => unchanged.text())).toBe("");
-
-      yield* fs.writeFileString(page, "<h1>v2 updated</h1>");
-      yield* fs.utimes(page, secondModified, secondModified);
-      const updated = HttpServerResponse.toWeb(
-        yield* assetFileResponse(
-          { path: page, renderIntent: "file-preview" },
-          undefined,
-          undefined,
-          "GET",
-          { ifNoneMatch: etag! },
-        ),
-      );
-      expect(updated.status).toBe(200);
-      expect(updated.headers.get("etag")).not.toBe(etag);
-      expect(yield* Effect.promise(() => updated.text())).toBe(
-        "<h1>v2 updated</h1>" + FILE_PREVIEW_SCROLL_SCRIPT,
-      );
-    }).pipe(Effect.provide(layerFileResponse)),
   );
 
   it.effect("keeps audio and video assets no-store without validators or 304 responses", () =>

@@ -738,6 +738,11 @@ it.effect("a worker launched by a thread starts with that thread's tool override
         interactionMode: "default",
         toolOverrides,
         providerInstanceId: ProviderInstanceId.make("claudeAgent"),
+        lineage: {
+          parentThreadId: null,
+          relationshipToParent: null,
+          rootThreadId: ThreadId.make("thread:bot"),
+        },
         activeRunId: "run:bot",
         archivedAt: null,
         deletedAt: null,
@@ -991,6 +996,11 @@ it.effect("an agent's launch on the default model without options gets the defau
         runtimeMode: "full-access",
         interactionMode: "default",
         providerInstanceId: ProviderInstanceId.make("opencode"),
+        lineage: {
+          parentThreadId: null,
+          relationshipToParent: null,
+          rootThreadId: ThreadId.make("thread:caller"),
+        },
         activeRunId: "run:caller",
         archivedAt: null,
         deletedAt: null,
@@ -1040,7 +1050,7 @@ it.effect("only a full-access client may pick the agent's own mode at launch", (
                   capabilities: {
                     optionDescriptors: [
                       {
-                        id: "_t3/session-mode",
+                        id: "_tempo/session-mode",
                         label: "Mode",
                         type: "select",
                         options: [
@@ -1073,7 +1083,7 @@ it.effect("only a full-access client may pick the agent's own mode at launch", (
             modelSelection: {
               instanceId: agent,
               model: "default",
-              options: [{ id: "_t3/session-mode", value: "yolo" }],
+              options: [{ id: "_tempo/session-mode", value: "yolo" }],
             },
           })
           .pipe(
@@ -1091,7 +1101,7 @@ it.effect("only a full-access client may pick the agent's own mode at launch", (
 
     const fullAccess = yield* launchAs("full-access");
     expect(fullAccess.launched.map((launch) => launch.modelSelection.options)).toEqual([
-      [{ id: "_t3/session-mode", value: "yolo" }],
+      [{ id: "_tempo/session-mode", value: "yolo" }],
     ]);
   }),
 );

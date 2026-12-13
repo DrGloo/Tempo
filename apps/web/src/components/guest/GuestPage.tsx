@@ -16,6 +16,11 @@ import {
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { formatAttachmentSize } from "@drgloo/client-runtime/state/attachments";
+import {
+  EMPTY_EARLIER_HISTORY_CONTINUATION_BUDGET,
+  nextEarlierHistoryContinuationBudget,
+} from "@drgloo/client-runtime/state/thread-history-merge";
+import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { ArrowUpIcon, PaperclipIcon, XIcon } from "lucide-react";
 import {
   useEffect,
@@ -269,6 +274,7 @@ function GuestSession({ shareId }: { readonly shareId: string }) {
     readonly cursor: string;
     readonly error: string | null;
   } | null>(null);
+  const snapshotGenRef = useRef(0);
   const historyCursor = stream.historyCursor;
   // A load for an older cursor is stale: a page or a reconnect snapshot moved the cursor on.
   const currentLoad = historyLoad?.cursor === historyCursor ? historyLoad : null;
@@ -276,10 +282,34 @@ function GuestSession({ shareId }: { readonly shareId: string }) {
   const historyError = currentLoad?.error ?? null;
   const loadEarlier = async () => {
     if (historyCursor === null || loadingHistory) return;
-    setHistoryLoad({ cursor: historyCursor, error: null });
-    const result = await fetchGuestHistoryPage(shareId, historyCursor);
-    if (typeof result === "string") setHistoryLoad({ cursor: historyCursor, error: result });
-    else dispatch({ type: "history-page", cursor: historyCursor, page: result });
+    const startGen = snapshotGenRef.current;
+    let cursor = historyCursor;
+    let continuationBudget = EMPTY_EARLIER_HISTORY_CONTINUATION_BUDGET;
+    while (true) {
+      const request = { cursor, error: null };
+      setHistoryLoad(request);
+      const result = await fetchGuestHistoryPage(shareId, cursor);
+      if (snapshotGenRef.current !== startGen) return;
+      if (typeof result === "string") {
+        setHistoryLoad((current) =>
+          current === request ? { ...request, error: result } : current,
+        );
+        return;
+      }
+      if (result.hasMoreHistory && result.nextCursor === cursor) {
+        const error = m(msg("Could not load earlier turns. Try again."));
+        setHistoryLoad((current) => (current === request ? { ...request, error } : current));
+        return;
+      }
+      dispatch({ type: "history-page", cursor, page: result });
+      const nextBudget = nextEarlierHistoryContinuationBudget(result, continuationBudget);
+      if (nextBudget === null || result.nextCursor === null) {
+        setHistoryLoad((current) => (current === request ? null : current));
+        return;
+      }
+      continuationBudget = nextBudget;
+      cursor = result.nextCursor;
+    }
   };
   const historyControls: MessagesTimelineHistoryControls | undefined =
     historyCursor === null
@@ -304,13 +334,20 @@ function GuestSession({ shareId }: { readonly shareId: string }) {
     source.addEventListener("message", (message) => {
       const event = parseGuestStreamEvent(message.data);
       if (event === null) return;
+      if (event.type === "thread" && event.item.kind === "snapshot") {
+        snapshotGenRef.current += 1;
+        setHistoryLoad(null);
+      }
       dispatch(event);
       if (event.type === "ended") source.close();
     });
     source.addEventListener("error", () => {
       if (source.readyState === EventSource.CLOSED) setRejected(true);
     });
-    return () => source.close();
+    return () => {
+      snapshotGenRef.current += 1;
+      source.close();
+    };
   }, [shareId]);
 
   if (stream.ended || (rejected && stream.view !== null)) {
@@ -586,12 +623,14 @@ function GuestComposer({
 }) {
   const gt = useGT();
   const m = useMessages();
+  const locale = useFormattingLocale();
   const [text, setText] = useState("");
   const [files, setFiles] = useState<ReadonlyArray<StagedFile>>([]);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const nextFileKey = useRef(0);
+  const textEdits = useRef(0);
   const { resolvedTheme } = useTheme();
   const addFiles = (added: ReadonlyArray<File>) => {
     if (added.length === 0) return;
@@ -611,6 +650,7 @@ function GuestComposer({
     if ((trimmed === "" && files.length === 0) || sending) return;
     setSending(true);
     const sentFiles = files;
+    const sentTextEdit = textEdits.current;
     const form = new FormData();
     form.append("shareId", shareId);
     form.append("text", trimmed);
@@ -624,13 +664,18 @@ function GuestComposer({
     // Keep anything typed or attached while the request was in flight.
     if (failure === null) {
       onSent();
-      setText((current) => (current.trim() === trimmed ? "" : current));
+      if (textEdits.current === sentTextEdit) setText("");
       setFiles((current) => current.filter((staged) => !sentFiles.includes(staged)));
     }
   };
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    // Same as the app composer: Enter sends, Shift+Enter adds a line, IME composition is left alone.
-    if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+    // Same as the app composer: Enter sends, Shift/Alt+Enter and IME composition are left alone.
+    if (
+      event.key === "Enter" &&
+      !event.shiftKey &&
+      !event.altKey &&
+      !event.nativeEvent.isComposing
+    ) {
       event.preventDefault();
       if (!event.repeat) void send();
     }
@@ -677,7 +722,7 @@ function GuestComposer({
                   <PierreEntryIcon pathValue={staged.file.name} kind="file" theme={resolvedTheme} />
                   <span className="max-w-40 truncate">{staged.file.name}</span>
                   <span className="shrink-0 text-xs text-muted-foreground">
-                    {formatAttachmentSize(staged.file.size, m, undefined)}
+                    {formatAttachmentSize(staged.file.size, m, locale)}
                   </span>
                 </span>
               )}
@@ -702,7 +747,10 @@ function GuestComposer({
         rows={2}
         maxLength={GUEST_MESSAGE_MAX_LENGTH}
         value={text}
-        onChange={(event) => setText(event.target.value)}
+        onChange={(event) => {
+          textEdits.current += 1;
+          setText(event.target.value);
+        }}
         onKeyDown={onKeyDown}
         onPaste={onPaste}
         className="max-h-60 min-h-12 w-full resize-none bg-transparent text-sm outline-none field-sizing-content placeholder:text-placeholder"

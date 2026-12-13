@@ -4,7 +4,7 @@ import {
   resolvePullRequestReviewAnchor,
   type PullRequestAnchor,
 } from "@drgloo/shared/pullRequestAnchor";
-import { projectChangeRequestUrl } from "@drgloo/client-runtime/change-request-links";
+import { PULL_REQUEST_ACTIVITY_STALE_TIME_MS } from "@drgloo/client-runtime/state/pull-requests";
 import { normalizeThreadPullRequestKey } from "@drgloo/client-runtime/thread-pull-requests";
 import { useAtomValue } from "@effect/atom-react";
 import { usePullRequestStack } from "~/state/usePullRequestStack";
@@ -73,7 +73,7 @@ import { readLocalApi } from "~/localApi";
 import type { ReviewCommentContext } from "~/reviewCommentContext";
 import { useProjects, useServerConfigs } from "~/state/entities";
 import { useEnvironments } from "~/state/environments";
-import { useEnvironmentQuery } from "~/state/query";
+import { formatEnvironmentQueryError, useEnvironmentQuery } from "~/state/query";
 import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
 import { useLiveRefresh } from "~/hooks/useLiveRefresh";
 import { pullRequestEnvironment, usePullRequestTurnRefresh } from "~/state/pullRequests";
@@ -155,6 +155,7 @@ import {
   mergeHeadPin,
   seenPullRequestHead,
   readableFailure,
+  pullRequestReferenceHostTarget,
   resolvePullRequestReferenceHost,
   resolvePullRequestPrimaryControl,
   allowedPullRequestMergeMethods,
@@ -163,10 +164,12 @@ import {
   isPullRequestConflicting,
   resolveBaseFreshness,
   resolvePullRequestMergeMethod,
+  pullRequestTabUsesActivity,
   type PullRequestChatSubject,
   type PullRequestFinding,
   shouldLoadPullRequestActivity,
   shouldRefreshPullRequestActivity,
+  shouldRefreshPullRequestActivityRead,
 } from "./pullRequestDetail.logic";
 import { resolvePickableEnvironments } from "./pullRequestProjectAssignment.logic";
 import { PullRequestChecksPopover } from "./PullRequestChecksPopover";
@@ -426,12 +429,8 @@ export function PullRequestDetailPanel({
     resolvePullRequestReference(requestedReference, repositoryIdentity, supportsThreadPullRequests),
   );
   const loadingCheckoutCommand = loadingPullRequestCheckoutCommand(reference, repositoryIdentity);
-  const unavailableHostUrl = projectChangeRequestUrl(
-    repositoryIdentity,
-    reference.repository,
-    reference.number,
-  );
-  const pullRequestKey = pullRequestRefKey(reference);
+  const referenceHost = pullRequestReferenceHostTarget(reference, repositoryIdentity);
+  const unavailableHostUrl = referenceHost.url;
   const matchingListEntry =
     listEntry?.projectId === reference.projectId &&
     listEntry.repository.toLowerCase() === reference.repository.toLowerCase() &&
@@ -468,6 +467,8 @@ export function PullRequestDetailPanel({
     (settings) => settings.reviewGuidesEnabled,
   );
   const guideKey = guideRunKey(environmentId, reference);
+  // Derived after the query hooks so React Compiler caches closures keyed on it.
+  const pullRequestKey = pullRequestRefKey(reference);
   const pageTab = useGuideRunStore((state) =>
     tabOnPage ? (state.pageDetailTabs[guideKey] ?? null) : null,
   );
@@ -479,7 +480,7 @@ export function PullRequestDetailPanel({
     key: tabScopeKey,
     tabs: new Set<PullRequestDetailTab>([effectiveTabBeforeDetail]),
   }));
-  const [activityIntentKey] = useState<string | null>(null);
+  const [activityIntentKey, setActivityIntentKey] = useState<string | null>(null);
   const loadActivity = shouldLoadPullRequestActivity({
     activeTab: effectiveTabBeforeDetail,
     mountedTabs: tabMountState.key === tabScopeKey ? tabMountState.tabs : null,
@@ -497,9 +498,9 @@ export function PullRequestDetailPanel({
     detail,
     observedAt,
   } = usePullRequestDetail(environmentId, reference, matchingListEntry, { loadActivity });
+  const codeTabAvailable = detail === null || detail.capabilities.diff;
   const isTabAvailable = (value: PullRequestDetailTab) =>
-    (value !== "code" || detail === null || detail.capabilities.diff) &&
-    (value !== "guide" || reviewGuidesEnabled);
+    (value !== "code" || codeTabAvailable) && (value !== "guide" || reviewGuidesEnabled);
   // An unavailable tab falls back without overwriting the saved selection.
   const tab = isTabAvailable(requestedTab) ? requestedTab : "summary";
   const selectTab = (next: PullRequestDetailTab) => {
@@ -573,6 +574,14 @@ export function PullRequestDetailPanel({
       ? pullRequestEnvironment.diff({ environmentId, input: { ...reference } })
       : null,
   );
+  // Scoped to the pull request key so query updates keep tab handlers stable
+  // while a pending hover timer still targets the pull request that started it.
+  const handleTabIntent = (item: PullRequestDetailTab) => {
+    if (pullRequestTabUsesActivity(item)) setActivityIntentKey(pullRequestKey);
+    if (item !== "code") return;
+    void loadCodeTab();
+    setCodeIntentKey(pullRequestKey);
+  };
   // Each tab restores the condensed state its own scrolling left behind.
   const [condensedByTab, setCondensedByTab] = useState<
     Partial<Record<PullRequestDetailTab, boolean>>
@@ -631,7 +640,7 @@ export function PullRequestDetailPanel({
   const turnRefresh = usePullRequestTurnRefresh(environmentId, reference);
   const handoffSummary = detail ?? sharedSummary;
   const terminology = sourceControlClients.get(
-    handoffSummary?.provider ?? listEntry?.provider ?? repositoryIdentity?.provider,
+    handoffSummary?.provider ?? listEntry?.provider ?? referenceHost.provider,
   ).changeRequest;
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const { copyToClipboard: copyReference } = useCopyToClipboard<string>({
@@ -842,6 +851,7 @@ export function PullRequestDetailPanel({
   const revealMissedAt =
     timelineAnchor !== null &&
     detail !== null &&
+    loadActivity &&
     !activityQuery.isPending &&
     !buildPullRequestTimeline(detail, resolve).some((event) =>
       pullRequestTimelineEventMatches(event, timelineAnchor),
@@ -1164,7 +1174,6 @@ export function PullRequestDetailPanel({
       return;
     }
     if (!preclaimed) setHandoff(kind);
-    let cancelled = false;
     const cancel = new AbortController();
     const toastId = toastManager.add({
       type: "loading",
@@ -1175,7 +1184,6 @@ export function PullRequestDetailPanel({
         ),
       ),
       onClose: () => {
-        cancelled = true;
         cancel.abort();
       },
     });
@@ -1188,7 +1196,7 @@ export function PullRequestDetailPanel({
       (session) => session,
       () => null,
     );
-    if (cancelled) {
+    if (cancel.signal.aborted) {
       setHandoff(null);
       return;
     }
@@ -1213,11 +1221,16 @@ export function PullRequestDetailPanel({
       checkout,
       cancel.signal,
     );
-    setHandoff(null);
-    if (cancelled || prepared._tag === "Cancelled") {
-      if (!cancelled) toastManager.close(toastId);
+    if (cancel.signal.aborted || prepared._tag === "Cancelled") {
+      if (!cancel.signal.aborted) toastManager.close(toastId);
+      // Dismissal frees the draft, but the server checkout runs on and a retry would race it.
+      void checkout.then(
+        () => setHandoff(null),
+        () => setHandoff(null),
+      );
       return;
     }
+    setHandoff(null);
     if (prepared._tag === "Failure") {
       toastManager.update(toastId, {
         type: "error",
@@ -1425,7 +1438,7 @@ export function PullRequestDetailPanel({
 
   const startFixFindings = () => {
     if (!detail || handoff !== null || findingsFetchAbortRef.current !== null) return;
-    const buildTask = (loadedActivity: typeof activity) =>
+    const buildTask = (loadedActivity: NonNullable<typeof activity>) =>
       buildFixFindingsHandoff({
         number: detail.number,
         title: detail.title,
@@ -1434,10 +1447,10 @@ export function PullRequestDetailPanel({
         baseBranch: detail.baseBranch,
         state: detail.state,
         isDraft: detail.isDraft,
-        reviewThreads: loadedActivity?.reviewThreads ?? detail.reviewThreads,
-        comments: loadedActivity?.comments ?? detail.comments,
+        reviewThreads: loadedActivity.reviewThreads,
+        comments: loadedActivity.comments,
         checks: checksStale ? [] : detail.checks,
-        commentsTruncated: loadedActivity?.commentsTruncated ?? detail.commentsTruncated,
+        commentsTruncated: loadedActivity.commentsTruncated,
         inThisThread: attachTarget !== null,
       });
     if (activity !== null) {
@@ -1448,11 +1461,15 @@ export function PullRequestDetailPanel({
     findingsFetchAbortRef.current = controller;
     setHandoff("findings");
     void (async () => {
-      const fetched = await executeAtomQuery(
-        appAtomRegistry,
-        pullRequestEnvironment.activity({ environmentId, input: reference }),
-        { reportFailure: false, signal: controller.signal },
-      );
+      const activityAtom = pullRequestEnvironment.activity({ environmentId, input: reference });
+      const fetched = await executeAtomQuery(appAtomRegistry, activityAtom, {
+        refresh: shouldRefreshPullRequestActivityRead(
+          appAtomRegistry.get(activityAtom),
+          PULL_REQUEST_ACTIVITY_STALE_TIME_MS,
+        ),
+        reportFailure: false,
+        signal: controller.signal,
+      });
       if (findingsFetchAbortRef.current === controller) {
         findingsFetchAbortRef.current = null;
       }
@@ -1460,12 +1477,21 @@ export function PullRequestDetailPanel({
         setHandoff((current) => (current === "findings" ? null : current));
         return;
       }
-      await startHandoff(
-        "findings",
-        buildTask(fetched._tag === "Success" ? fetched.value : null),
-        "worktree",
-        { preclaimed: true },
-      );
+      if (fetched._tag !== "Success") {
+        setHandoff((current) => (current === "findings" ? null : current));
+        toastManager.add({
+          type: "error",
+          title: m(
+            msg(
+              "Could not load {term, select, mr {merge request} cr {change request} other {pull request}} activity",
+              { term: changeRequestTermKind(terminology) },
+            ),
+          ),
+          description: formatEnvironmentQueryError(fetched.cause),
+        });
+        return;
+      }
+      await startHandoff("findings", buildTask(fetched.value), "worktree", { preclaimed: true });
     })();
   };
 
@@ -2066,11 +2092,7 @@ export function PullRequestDetailPanel({
               tabs={visibleTabs}
               value={tab}
               onValueChange={selectTab}
-              onTabIntent={(item) => {
-                if (item !== "code") return;
-                void loadCodeTab();
-                setCodeIntentKey(pullRequestKey);
-              }}
+              onTabIntent={handleTabIntent}
             >
               {tab === "summary" ? (
                 showsApproveWorkflows ? (

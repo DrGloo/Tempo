@@ -377,7 +377,7 @@ function StackDetails({
           detail:
             into.length === 1 && worst !== undefined
               ? m(accessConfig[worst.link.access].label)
-              : gt("{count, plural, one {${n} link in} other {${n} links in}}", {
+              : gt("{count, plural, one {{count} link in} other {{count} links in}}", {
                   count: into.length,
                 }),
           address: node.address,
@@ -468,7 +468,7 @@ function StackDetails({
           </div>
           {filtering ? (
             <span role="status" className="text-muted-foreground">
-              {gt(`${{ shown: shown.length }} of ${{ count: members.length }}`)}
+              {gt("{shown} of {count}", { shown: shown.length, count: members.length })}
             </span>
           ) : null}
         </div>
@@ -576,15 +576,16 @@ function linksNote(node: FleetEnvironmentNode, gt: GT): string | null {
   }
   switch (node.outgoing) {
     case "off":
-      return gt(
-        `To link from ${{ label: node.label }}, turn on Linked environments in its Labs settings.`,
-      );
+      return gt("To link from {label}, turn on Linked environments in its Labs settings.", {
+        label: node.label,
+      });
     case "unknown":
-      return gt(`This app may not read the links ${{ label: node.label }} holds.`);
+      return gt("This app may not read the links {label} holds.", { label: node.label });
     case "error":
-      return gt(
-        `Could not load the links ${{ label: node.label }} holds: ${{ error: node.outgoingError ?? "" }}`,
-      );
+      return gt("Could not load the links {label} holds: {error}", {
+        label: node.label,
+        error: node.outgoingError ?? "",
+      });
     case "loading":
       return gt("Loading linked environments…");
     case "loaded":
@@ -644,9 +645,10 @@ function NodeDetails({
     return (
       <div className={SECTION}>
         <Heading
-          detail={gt(
-            `${{ connected: hosts.filter((entry) => entry.phase === "connected").length }} of ${{ total: hosts.length }} connected`,
-          )}
+          detail={gt("{connected} of {total} connected", {
+            connected: hosts.filter((entry) => entry.phase === "connected").length,
+            total: hosts.length,
+          })}
         >
           {node.label}
         </Heading>
@@ -661,7 +663,7 @@ function NodeDetails({
   const linkedFrom = (
     <LinkList
       title={gt(
-        "{count, plural, one {Linked from ${n} machine} other {Linked from ${n} machines}}",
+        "{count, plural, one {Linked from {count} machine} other {Linked from {count} machines}}",
         { count: incoming.length },
       )}
       edges={incoming}
@@ -673,7 +675,7 @@ function NodeDetails({
     return (
       <div className={SECTION}>
         <p className="max-w-2xl text-muted-foreground">
-          {gt(`Add ${{ label: node.label }} to this app to connect to it.`)}
+          {gt("Add {label} to this app to connect to it.", { label: node.label })}
         </p>
         {incoming.length > 0 ? linkedFrom : null}
       </div>
@@ -746,9 +748,12 @@ function NodeDetails({
         <LinkList
           title={
             loaded
-              ? gt("{count, plural, one {Links to ${n} machine} other {Links to ${n} machines}}", {
-                  count: out.length,
-                })
+              ? gt(
+                  "{count, plural, one {Links to {count} machine} other {Links to {count} machines}}",
+                  {
+                    count: out.length,
+                  },
+                )
               : null
           }
           action={<LinkAnother node={node} onLinkFrom={onLinkFrom} />}

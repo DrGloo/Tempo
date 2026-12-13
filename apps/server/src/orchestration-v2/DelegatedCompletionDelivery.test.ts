@@ -1,6 +1,7 @@
 import * as Exit from "effect/Exit";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EffectWorker from "./EffectWorker.ts";
+import * as ProjectionStore from "./ProjectionStore.ts";
 import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
 import * as ProviderRegistryMock from "../provider/testUtils/providerRegistryMock.ts";
 import * as McpProviderSessions from "@drgloo/provider-core/server/McpProviderSessions";
@@ -3359,7 +3360,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
           threadId: arm.threadId,
           limitRecovery: arm.limitRecovery,
         });
-        yield* TestClock.adjust("1 minute");
+        yield* TestClock.adjust(60_000 + ProjectionStore.USAGE_LIMIT_RESUME_MARGIN_MS);
         const resume = limitRecoveryCommand(
           (yield* childShell)!,
           true,

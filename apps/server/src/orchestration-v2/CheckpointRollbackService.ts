@@ -618,13 +618,19 @@ export const layer: Layer.Layer<
       // After the rewind commits: these wait on the folder's lock, which a turn-end capture can
       // hold until its Git timeout. Still before this effect ends, so the next turn's baseline
       // is taken after them.
-      const staleScopeCheckpoints = staleCheckpoints.filter((stale) => stale.scopeId === scope.id);
-      if (staleScopeCheckpoints.length > 0) {
+      // Later turns may have run in another workspace the thread used, each in its own root scope.
+      const fallbackCwd =
+        worktreePath ??
+        Option.match(yield* projects.get(context.thread.projectId), {
+          onNone: () => scope.cwd,
+          onSome: (project) => project.workspaceRoot,
+        });
+      for (const staleRootScope of context.staleRootScopes) {
         yield* checkpoints
           .deleteStaleRefs({
-            scope,
-            checkpoints: staleScopeCheckpoints,
-            fallbackCwd: worktreePath ?? scope.cwd,
+            scope: staleRootScope,
+            checkpoints: staleCheckpoints.filter((stale) => stale.scopeId === staleRootScope.id),
+            fallbackCwd,
           })
           .pipe(
             Effect.catch((cause) =>

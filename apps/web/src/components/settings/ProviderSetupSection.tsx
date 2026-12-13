@@ -58,7 +58,7 @@ export function ProviderSetupSection(props: ProviderSetupSectionProps) {
   const name = props.displayName;
   return (
     <section
-      aria-label={gt(`${{ name }} setup`)}
+      aria-label={gt("{name} setup", { name })}
       className="@container/setup divide-y divide-border/50 text-xs [&_[data-slot=settings-row]]:rounded-none"
     >
       <SettingsRow
@@ -72,7 +72,7 @@ export function ProviderSetupSection(props: ProviderSetupSectionProps) {
             </span>
             {!props.enabled && !props.readOnly ? (
               <Button size="sm" variant="outline" onClick={props.onEnable}>
-                {gt(`Enable ${{ name }}`)}
+                {gt("Enable {name}", { name })}
               </Button>
             ) : null}
           </div>
@@ -86,7 +86,7 @@ export function ProviderSetupSection(props: ProviderSetupSectionProps) {
       ) : props.provider?.setup === undefined ? (
         <SettingsRow
           title={gt("Update required")}
-          description={gt(`Update this environment to manage ${{ name }}.`)}
+          description={gt("Update this environment to manage {name}.", { name })}
         />
       ) : (
         <ProviderSetupActions
@@ -156,7 +156,7 @@ function ProviderSetupActions({
   const actionsDisabled = pendingLabel !== null || queryError !== null;
   const installationStatusMessage =
     installation === null
-      ? gt(`Checking ${{ name }}.`)
+      ? gt("Checking {name}.", { name })
       : installation?.phase === "downloading"
         ? installation.totalBytes === null
           ? gt("Downloading {downloaded} MB.", {
@@ -167,15 +167,15 @@ function ProviderSetupActions({
               total: (installation.totalBytes / 1_000_000).toFixed(1),
             })
         : installation?.phase === "extracting"
-          ? gt(`Extracting ${{ name }}.`)
+          ? gt("Extracting {name}.", { name })
           : installation?.phase === "verifying"
-            ? gt(`Checking ${{ name }}.`)
+            ? gt("Checking {name}.", { name })
             : installed
               ? gt("Installed.")
               : usesCustomBinary
                 ? enabled
-                  ? gt(`The configured ${{ name }} binary is unavailable.`)
-                  : gt(`The configured ${{ name }} binary has not been checked.`)
+                  ? gt("The configured {name} binary is unavailable.", { name })
+                  : gt("The configured {name} binary has not been checked.", { name })
                 : installation?.totalBytes
                   ? gt("{size} MB download.", {
                       size: Math.ceil(installation.totalBytes / 1_000_000),
@@ -234,7 +234,7 @@ function ProviderSetupActions({
       <SettingsRow
         title={gt("Runtime")}
         className="@max-lg/setup:[&>div:first-child]:flex @max-lg/setup:[&>div:first-child]:items-stretch @max-lg/setup:[&>div:first-child]:gap-3"
-        description={gt(`Install and manage ${{ name }}.`)}
+        description={gt("Install and manage {name}.", { name })}
         status={
           <div className="space-y-2">
             {usesCustomBinary ? (
@@ -261,7 +261,7 @@ function ProviderSetupActions({
               installation.totalBytes !== null &&
               installation.totalBytes > 0 ? (
                 <progress
-                  aria-label={gt(`${{ name }} download`)}
+                  aria-label={gt("{name} download", { name })}
                   // Forced-colors mode repaints the track and fill as Canvas, and
                   // appearance:auto cannot bring the native widget back: the
                   // preflight border reset marks every <progress> as author-styled,
@@ -317,13 +317,13 @@ function ProviderSetupActions({
                     {installation?.installedVersion
                       ? installation.version &&
                         installation.version !== installation.installedVersion
-                        ? gt(`Update ${{ name }}`)
-                        : gt(`Reinstall ${{ name }}`)
+                        ? gt("Update {name}", { name })
+                        : gt("Reinstall {name}", { name })
                       : installation?.phase === "failed" || installation?.phase === "cancelled"
                         ? gt("Retry installation")
                         : installed
                           ? gt("Install managed runtime")
-                          : gt(`Install ${{ name }}`)}
+                          : gt("Install {name}", { name })}
                   </Button>
                 ) : null}
               </div>

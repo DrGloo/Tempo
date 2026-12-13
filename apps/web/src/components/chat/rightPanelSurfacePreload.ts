@@ -24,7 +24,7 @@ export function preloadIssueDetailPanel(): void {
   preloadChunk(loadIssueDetailPanel);
 }
 
-function preloadThreadPullRequestsPanel(): void {
+export function preloadThreadPullRequestsPanel(): void {
   preloadChunk(loadThreadPullRequestsPanel);
 }
 

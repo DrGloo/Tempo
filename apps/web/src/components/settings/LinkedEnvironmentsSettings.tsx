@@ -445,9 +445,10 @@ export function LinkEnvironmentDialog({
     if (asked._tag === "Failure" && isAtomCommandInterrupted(asked)) return null;
     setThroughFailed((failed) => new Set(failed).add(target.environmentId));
     failureToast(
-      gt(
-        `${{ via: via?.label ?? "" }} could not get a pairing code from ${{ target: target.label }}`,
-      ),
+      gt("{via} could not get a pairing code from {target}", {
+        via: via?.label ?? "",
+        target: target.label,
+      }),
       gt("Enter its address and a pairing code from it instead."),
     );
     return null;
@@ -538,12 +539,18 @@ export function LinkEnvironmentDialog({
         type: "success",
         title:
           back?.kind === "linked"
-            ? gt(`Linked ${{ source: names.source }} and ${{ target: names.target }} both ways`)
-            : gt(`Linked ${{ label: result.value.label }}`),
+            ? gt("Linked {source} and {target} both ways", {
+                source: names.source,
+                target: names.target,
+              })
+            : gt("Linked {label}", { label: result.value.label }),
       });
       if (back?.kind === "failed") {
         failureToast(
-          gt(`Could not link ${{ target: names.target }} back to ${{ source: names.source }}`),
+          gt("Could not link {target} back to {source}", {
+            target: names.target,
+            source: names.source,
+          }),
           back.detail ?? linkBatchFailureLabel(back.failure, m),
         );
       }
@@ -567,11 +574,11 @@ export function LinkEnvironmentDialog({
             {source === null ? (
               <T>Link an environment</T>
             ) : through !== null ? (
-              gt(`Link ${{ source: source.label }} to ${{ target: through.label }}`)
+              gt("Link {source} to {target}", { source: source.label, target: through.label })
             ) : machine === null ? (
-              gt(`Link ${{ label: source.label }} to another machine`)
+              gt("Link {label} to another machine", { label: source.label })
             ) : (
-              gt(`Link ${{ source: source.label }} to ${{ target: machine.label }}`)
+              gt("Link {source} to {target}", { source: source.label, target: machine.label })
             )}
           </DialogTitle>
           <DialogDescription>
@@ -611,7 +618,8 @@ export function LinkEnvironmentDialog({
             {through !== null ? (
               <p className="text-xs text-muted-foreground">
                 {gt(
-                  `${{ via: via?.label ?? "" }} links to ${{ target: through.label }} at full access, so it gets the pairing code. No code to paste.`,
+                  "{via} links to {target} at full access, so it gets the pairing code. No code to paste.",
+                  { via: via?.label ?? "", target: through.label },
                 )}
               </p>
             ) : null}
@@ -699,14 +707,16 @@ export function LinkEnvironmentDialog({
                 />
                 <span className="min-w-0 space-y-0.5">
                   <span className="block font-medium text-foreground">
-                    {gt(
-                      `Also link ${{ target: machine.label }} back to ${{ source: source.label }}`,
-                    )}
+                    {gt("Also link {target} back to {source}", {
+                      target: machine.label,
+                      source: source.label,
+                    })}
                   </span>
                   <span className="block text-xs text-muted-foreground">
-                    {gt(
-                      `Agents on ${{ target: machine.label }} can then work on ${{ source: source.label }} too.`,
-                    )}
+                    {gt("Agents on {target} can then work on {source} too.", {
+                      target: machine.label,
+                      source: source.label,
+                    })}
                   </span>
                 </span>
               </label>
@@ -758,7 +768,8 @@ export function useForgetPeerLink(environmentId: EnvironmentId, link: PeerLinkSu
   const forget = async () => {
     const confirmed = await (requestConfirmDialog(
       gt(
-        `Forget ${{ label: link.label }}? Agents here stop working there, and their session on ${{ label: link.label }} ends too if it answers.`,
+        "Forget {label}? Agents here stop working there, and their session on {label} ends too if it answers.",
+        { label: link.label },
       ),
       { variant: "destructive" },
     ) ?? Promise.resolve(false));
@@ -770,9 +781,10 @@ export function useForgetPeerLink(environmentId: EnvironmentId, link: PeerLinkSu
       if (result.value.removed && result.value.endedThere !== true) {
         toastManager.add({
           type: "warning",
-          title: gt(`${{ label: link.label }} did not answer`),
+          title: gt("{label} did not answer", { label: link.label }),
           description: gt(
-            `Revoke "Tempo · …" in ${{ label: link.label }}'s Sharing & access to end the session there too.`,
+            'Revoke "Tempo · …" in {label}\'s Sharing & access to end the session there too.',
+            { label: link.label },
           ),
         });
       }

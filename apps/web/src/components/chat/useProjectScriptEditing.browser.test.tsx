@@ -1,7 +1,7 @@
 import type { EnvironmentProject } from "@drgloo/client-runtime/state/shell";
 import { EnvironmentId, ProjectId, type ServerSettings } from "@drgloo/contracts";
 import { resolveProjectScripts } from "@drgloo/shared/projectScripts";
-import { AsyncResult } from "effect/reactivity";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 
 const mocks = vi.hoisted(() => ({
@@ -51,9 +51,9 @@ function fakeHost() {
     projectSettingsOverrides: {},
     projectSettingsFolded: false,
   } as unknown as ServerSettings;
-  const settingsAtom = serverEnvironment.settingsValueAtom(environmentId);
-  // Derived from config in production; tests seed the family atom directly.
-  appAtomRegistry.set(settingsAtom as never, settings);
+  // Derived from the config stream in production, so tests stand in a writable atom.
+  const settingsAtom = Atom.keepAlive(Atom.make<ServerSettings | null>(settings));
+  vi.spyOn(serverEnvironment, "settingsValueAtom").mockReturnValue(settingsAtom);
   const firstWrite = Promise.withResolvers<void>();
   let writes = 0;
   mocks.run = async (command, value) => {
@@ -68,7 +68,7 @@ function fakeHost() {
           ...patch.projectScriptOverrides,
         },
       };
-      appAtomRegistry.set(settingsAtom as never, settings);
+      appAtomRegistry.set(settingsAtom, settings);
       return AsyncResult.success(settings);
     }
     return AsyncResult.success(undefined);

@@ -205,14 +205,14 @@ describe("citedThreadSnapshot", () => {
         status: "live",
         thread: threadWithAnchor(true),
       }),
-    ).toEqual({ message: null, hasMoreHistory: true });
+    ).toEqual({ message: null, hasMoreHistory: true, deferredTurnFolds: 1 });
     expect(
       citedThreadSnapshot({
         ...unloaded,
         status: "live",
         thread: threadWithAnchor(false),
       }),
-    ).toEqual({ message: null, hasMoreHistory: false });
+    ).toEqual({ message: null, hasMoreHistory: false, deferredTurnFolds: 0 });
   });
 });
 

@@ -105,7 +105,7 @@ export const makeIsManagedWorktreePath = Effect.map(
 );
 
 /** Whether Tempo made this checkout: anywhere inside a managed worktree folder, task folders included. */
-const _makeIsInsideManagedWorktreesDirectory = Effect.gen(function* () {
+export const makeIsInsideManagedWorktreesDirectory = Effect.gen(function* () {
   const path = yield* Path.Path;
   const segments = yield* makeManagedWorktreeSegments;
   // Threads can store a worktree with a trailing separator.

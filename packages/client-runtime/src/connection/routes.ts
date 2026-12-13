@@ -247,6 +247,10 @@ export function connectionRouteLabelText(
   switch (connectionRouteKind(route)) {
     case "loopback":
       return resolve(msg("This device"));
+    case "tailnet":
+      return routeHttpBaseUrl(route)?.startsWith("https:") === true
+        ? resolve(msg("Tailscale HTTPS"))
+        : "Tailscale";
     case "public":
       return routeHostname(route) ?? resolve(msg("Remote link"));
     default:

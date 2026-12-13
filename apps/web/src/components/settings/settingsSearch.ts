@@ -677,7 +677,7 @@ const SETTINGS_SEARCH_ITEMS = [
     id: "guest-links",
     title: msg("Guest links"),
     to: "/settings/labs",
-    scope: "environment",
+    scope: "environment-defaults",
     searchTerms: [msg("beta share guest invite link teammate watch")],
   },
   {
@@ -700,7 +700,7 @@ const SETTINGS_SEARCH_ITEMS = [
     id: "inline-suggestions-beta",
     title: msg("Inline suggestions"),
     to: "/settings/labs",
-    scope: "environment",
+    scope: "environment-defaults",
     searchTerms: [
       msg("beta file editor autocomplete ghost text tab next edit prediction text generator"),
     ],

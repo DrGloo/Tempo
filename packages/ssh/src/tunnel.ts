@@ -1002,9 +1002,8 @@ fi
 if [ "$REMOTE_MANAGED" = "external" ]; then
   # A server adopted above has just answered. While it is still alive, probing
   # it again could catch a momentary stall and launch a second server beside it.
-  if server_running "$ADOPTED_PID"; then
-    :
-  elif [ "$HOME_CHANGED" -eq 1 ] || [ -z "$REMOTE_PORT" ] || ! wait_ready "@@TEMPO_REUSE_READY_TIMEOUT_MS@@"; then
+  # A recorded port no live server vouches for may belong to another OS account.
+  if ! server_running "$ADOPTED_PID"; then
     REMOTE_PID=""
     REMOTE_PORT=""
     REMOTE_MANAGED=""

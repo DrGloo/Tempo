@@ -12,10 +12,13 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
+import * as Sink from "effect/Sink";
+import * as Stream from "effect/Stream";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServer from "effect/http/HttpServer";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 
@@ -34,6 +37,7 @@ import * as Sqlite from "../persistence/Sqlite.ts";
 import * as PeerHttp from "./http.ts";
 import * as PeerClientPairing from "./PeerClientPairing.ts";
 import * as PeerLinks from "./PeerLinks.ts";
+import * as PeerNameLookup from "./PeerNameLookup.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as PeerMcpClient from "./PeerMcpClient.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
@@ -179,6 +183,54 @@ export type ServedPeer = Effect.Success<ReturnType<typeof servePeer>>;
 /** The Tailscale address another machine on this machine's tailnet has in tests. */
 export const TAILNET_PEER_ADDRESS = "100.105.1.20";
 
+/** This machine's `tailscale`, running with one peer, so no test runs the real CLI. */
+const layerTailscale = Layer.succeed(
+  ChildProcessSpawner.ChildProcessSpawner,
+  ChildProcessSpawner.make(() =>
+    Effect.succeed(
+      ChildProcessSpawner.makeHandle({
+        pid: ChildProcessSpawner.ProcessId(1),
+        exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+        exitStatus: Effect.succeed({
+          _tag: "Exited",
+          code: ChildProcessSpawner.ExitCode(0),
+        }),
+        isRunning: Effect.succeed(false),
+        kill: () => Effect.void,
+        unref: Effect.succeed(Effect.void),
+        stdin: Sink.drain,
+        stdout: Stream.make(
+          new TextEncoder().encode(
+            JSON.stringify({
+              BackendState: "Running",
+              TUN: true,
+              Peer: { "nodekey:box": { TailscaleIPs: [TAILNET_PEER_ADDRESS] } },
+            }),
+          ),
+        ),
+        stderr: Stream.empty,
+        all: Stream.empty,
+        getInputFd: () => Sink.drain,
+        getOutputFd: () => Stream.empty,
+      }),
+    ),
+  ),
+);
+
+/** Requests to the tailnet peer reach 127.0.0.1 instead, where tests serve it. */
+const layerTailnetPeerOnLoopback = Layer.succeed(PeerNameLookup.MakeFetch, (lookup, proxy) => {
+  const made = PeerNameLookup.makeFetch(lookup, proxy);
+  return {
+    ...made,
+    fetch: (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : input);
+      if (url.hostname !== TAILNET_PEER_ADDRESS) return made.fetch(input, init);
+      url.hostname = "127.0.0.1";
+      return made.fetch(url, init);
+    },
+  };
+});
+
 /**
  * The environment that links: its own database and secret store, reaching
  * peers over plain HTTP. Provide it to anything built on its links.
@@ -193,7 +245,9 @@ export const layerLinkingEnvironment = <E = never>(
   settings = ServerSettings.layerTest(),
 ) =>
   PeerMcpClient.layer.pipe(
-    Layer.provideMerge(PeerLinks.layer),
+    Layer.provideMerge(
+      PeerLinks.layer.pipe(Layer.provide([layerTailscale, layerTailnetPeerOnLoopback])),
+    ),
     Layer.provideMerge(settings),
     Layer.provideMerge(database),
     Layer.provideMerge(secrets),

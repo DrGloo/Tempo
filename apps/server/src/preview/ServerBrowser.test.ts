@@ -132,6 +132,7 @@ function makeSession(
         events.emit("Fetch.authRequired", initialAuthChallenge);
       }
       if (method === "Page.getNavigationHistory") return { currentIndex: 0, entries: [{}] };
+      if (method === "Target.getTargetInfo") return { targetInfo: {} };
       if (method === "Page.getLayoutMetrics") return { cssVisualViewport: { pageX: 0, pageY: 0 } };
       if (method === "Page.captureScreenshot") {
         if ((input as { format: string }).format === "jpeg" && heldStill) await heldStill();

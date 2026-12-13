@@ -379,7 +379,10 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
                   input.args[0] === "show-user" &&
                   control.linger === undefined) ||
                 (input.args[1] === "is-active" && !control.active) ||
-                (input.command === "launchctl" && input.args[0] === "print" && !control.active) ||
+                (input.command === "launchctl" &&
+                  input.args[0] === "print" &&
+                  control.launchdExitProbes === undefined &&
+                  !control.active) ||
                 (input.args[1] === "is-enabled" && !control.enabled)
               ? failed
                 ? (control.failCode ?? 1)

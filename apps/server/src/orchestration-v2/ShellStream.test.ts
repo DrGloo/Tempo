@@ -180,7 +180,7 @@ describe("omitIdleSubagentShells", () => {
       ...overrides,
     });
 
-  it("drops idle leaf children but keeps live ones and the middle of nested chains", () => {
+  it("drops idle children and dormant chains but keeps live ones and the chains above them", () => {
     const threads = [
       row("root", null),
       row("idle", "root"),
@@ -196,9 +196,12 @@ describe("omitIdleSubagentShells", () => {
       row("background", "root", {
         pendingBackgroundTasks: [{ kind: "subagent" } as never],
       }),
-      // Idle, but a woken grandchild walks through it to reach the root's badge.
+      // Idle, but the live grandchild walks through it to reach the root's badge.
       row("middle", "root"),
-      row("grandchild", "middle"),
+      row("grandchild", "middle", { activityRunStatus: "running" }),
+      // Nothing below it is live, so the whole chain waits for a wake to send it.
+      row("dormant", "root"),
+      row("dormant-child", "dormant"),
     ];
     expect(omitIdleSubagentShells(threads).map((thread) => thread.id)).toEqual([
       "root",
@@ -207,6 +210,7 @@ describe("omitIdleSubagentShells", () => {
       "asking",
       "background",
       "middle",
+      "grandchild",
     ]);
   });
 
@@ -930,7 +934,7 @@ describe("diffThreadShell and applyShellStreamWireOptions", () => {
     );
 
   it.effect(
-    "emits thread.patched (>80% smaller) and cursor heartbeats after an authoritative snapshot",
+    "emits thread.patched (>80% smaller), updatedAt-only patches, and cursor heartbeats after an authoritative snapshot",
     () =>
       Effect.gen(function* () {
         const a0 = fullShell("a");
@@ -940,8 +944,26 @@ describe("diffThreadShell and applyShellStreamWireOptions", () => {
           visibleItemCount: 2,
           updatedAt: at(2_000),
         });
-        const aFloor = fullShell("a", { itemCount: 2, visibleItemCount: 2, updatedAt: at(7_000) });
-        const aAck = fullShell("a", { itemCount: 2, visibleItemCount: 2, updatedAt: at(7_500) });
+        const aFloorUpdatedAt = fullShell("a", {
+          itemCount: 2,
+          visibleItemCount: 2,
+          updatedAt: at(7_000),
+        });
+        const aNoopAck = fullShell("a", {
+          itemCount: 2,
+          visibleItemCount: 2,
+          updatedAt: at(7_000),
+        });
+        const aUpdatedAtAck = fullShell("a", {
+          itemCount: 2,
+          visibleItemCount: 2,
+          updatedAt: at(7_500),
+        });
+        const aFloorIdentical = fullShell("a", {
+          itemCount: 2,
+          visibleItemCount: 2,
+          updatedAt: at(7_500),
+        });
         const aVisited = fullShell("a", {
           itemCount: 2,
           visibleItemCount: 2,
@@ -959,15 +981,24 @@ describe("diffThreadShell and applyShellStreamWireOptions", () => {
             { advanceMs: 1_000 },
             { kind: "thread.updated", sequence: 3, location: "active", thread: aUnchanged },
             { advanceMs: 5_000 },
-            { kind: "thread.updated", sequence: 4, location: "active", thread: aFloor },
+            { kind: "thread.updated", sequence: 4, location: "active", thread: aFloorUpdatedAt },
             {
               kind: "thread.updated",
               sequence: 5,
               location: "active",
-              thread: aAck,
+              thread: aNoopAck,
               acknowledgesCommand: true,
             } as OrchestrationV2ShellStreamItem,
-            { kind: "thread.updated", sequence: 6, location: "active", thread: aVisited },
+            {
+              kind: "thread.updated",
+              sequence: 6,
+              location: "active",
+              thread: aUpdatedAtAck,
+              acknowledgesCommand: true,
+            } as OrchestrationV2ShellStreamItem,
+            { advanceMs: 5_000 },
+            { kind: "thread.updated", sequence: 7, location: "active", thread: aFloorIdentical },
+            { kind: "thread.updated", sequence: 8, location: "active", thread: aVisited },
           ],
           { compactShell: true, compactIds: true, acceptShellDeltas: true },
         );
@@ -986,11 +1017,25 @@ describe("diffThreadShell and applyShellStreamWireOptions", () => {
             threadId: a0.id,
             patch: { itemCount: 2, visibleItemCount: 2, updatedAt: at(1_000) },
           },
-          { kind: "cursor", sequence: 4 },
+          {
+            kind: "thread.patched",
+            sequence: 4,
+            location: "active",
+            threadId: a0.id,
+            patch: { updatedAt: at(7_000) },
+          },
           { kind: "cursor", sequence: 5 },
           {
             kind: "thread.patched",
             sequence: 6,
+            location: "active",
+            threadId: a0.id,
+            patch: { updatedAt: at(7_500) },
+          },
+          { kind: "cursor", sequence: 7 },
+          {
+            kind: "thread.patched",
+            sequence: 8,
             location: "active",
             threadId: a0.id,
             patch: { lastVisitedAt: at(8_000), updatedAt: at(8_000) },
@@ -1001,8 +1046,10 @@ describe("diffThreadShell and applyShellStreamWireOptions", () => {
           encodeStreamItem({ kind: "thread.updated", sequence: 2, location: "active", thread: a1 }),
         ).length;
         const patchBytes = JSON.stringify(encodeStreamItem(emitted[1]!)).length;
-        const cursorBytes = JSON.stringify(encodeStreamItem(emitted[2]!)).length;
+        const updatedAtPatchBytes = JSON.stringify(encodeStreamItem(emitted[2]!)).length;
+        const cursorBytes = JSON.stringify(encodeStreamItem(emitted[3]!)).length;
         expect(patchBytes).toBeLessThan(fullLegacyBytes * 0.2);
+        expect(updatedAtPatchBytes).toBeLessThan(fullLegacyBytes * 0.15);
         expect(cursorBytes).toBeLessThan(50);
       }),
   );

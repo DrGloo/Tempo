@@ -940,8 +940,11 @@ describe("providerMaintenanceRunner", () => {
       });
 
       yield* updater.updateProvider(CODEX_DRIVER);
-      assert.deepStrictEqual(seen, [{ CODEX_HOME: "/work/codex-home" }]);
+      assert.deepStrictEqual(seen, [{ PATH: "/usr/bin", CODEX_HOME: "/work/codex-home" }]);
     }).pipe(
+      Effect.provideService(HostProcess.Environment, {
+        PATH: "/usr/bin",
+      }),
       Effect.provide(
         Layer.mergeAll(
           layerNonWindowsPlatform,
@@ -1014,7 +1017,8 @@ describe("providerMaintenanceRunner", () => {
       });
 
       yield* updater.updateProvider(CODEX_DRIVER);
-      assert.deepStrictEqual(fresh, [false, true, true]);
+      // Once before queuing, again after the drain, and once to verify the result.
+      assert.deepStrictEqual(fresh, [false, true, true, true]);
       assert.deepStrictEqual(calls, [
         { command: "/opt/homebrew/bin/brew", args: ["upgrade", "--cask", "codex"] },
       ]);
@@ -1312,7 +1316,7 @@ describe("providerMaintenanceRunner", () => {
       const result = yield* updater.updateProvider(CODEX_DRIVER);
 
       assert.strictEqual(result.providers[0]?.updateState?.status, "unchanged");
-      assert.include(result.providers[0]?.updateState?.message ?? "", "could not verify");
+      assert.include(result.providers[0]?.updateState?.message ?? "", "cannot start");
       assert.include(result.providers[0]?.updateState?.message ?? "", probeFailure);
     }).pipe(
       Effect.provide(

@@ -1042,7 +1042,7 @@ it.effect("only a full-access client may change a thread's own agent mode", () =
             modelSelection: {
               instanceId: "acp-agent",
               model: "default",
-              options: [{ id: "_t3/session-mode", value: mode }],
+              options: [{ id: "_tempo/session-mode", value: mode }],
             },
           },
         })
@@ -1069,7 +1069,7 @@ it.effect("only a full-access client may change a thread's own agent mode", () =
                     modelSelection: {
                       instanceId: "acp-agent",
                       model: "default",
-                      options: [{ id: "_t3/session-mode", value: "ask" }],
+                      options: [{ id: "_tempo/session-mode", value: "ask" }],
                     },
                     runtimeMode: "approval-required",
                     interactionMode: "default",

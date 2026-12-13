@@ -70,9 +70,14 @@ const providers: ReadonlyArray<ServerProvider> = [
   },
 ];
 
-// The hook reads only the thread's identity and stored selection.
+// The hook reads only the thread's identity, lineage, and stored selection.
 function cursorThread(id: string) {
-  return { environmentId, id: ThreadId.make(id), modelSelection: stored } as EnvironmentThreadShell;
+  return {
+    environmentId,
+    id: ThreadId.make(id),
+    modelSelection: stored,
+    lineage: { relationshipToParent: null },
+  } as EnvironmentThreadShell;
 }
 
 function Picker(props: {
@@ -174,6 +179,7 @@ it("keeps a started thread's hidden model when its checked row is picked again",
     environmentId,
     id: ThreadId.make("thread-hidden-model"),
     modelSelection: sol,
+    lineage: { relationshipToParent: null },
   } as EnvironmentThreadShell;
   const codexProviders: ReadonlyArray<ServerProvider> = [
     {

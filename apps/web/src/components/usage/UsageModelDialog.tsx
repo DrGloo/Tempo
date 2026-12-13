@@ -92,7 +92,7 @@ export function UsageModelDialog({
             {presentation.label}
             {costUnknown
               ? ""
-              : ` · ${gt(`${{ share: formatPercent(model.costShare, undefined, locale) }} of cost`)}`}
+              : ` · ${gt("{share} of cost", { share: formatPercent(model.costShare, undefined, locale) })}`}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>

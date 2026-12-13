@@ -575,7 +575,6 @@ const make = Effect.gen(function* () {
   // Elsewhere the two forms name different folders.
   const unicodeForm = (target: string) =>
     hostPlatform === "darwin" ? target.normalize("NFC") : target;
-  const comparable = (target: string) => real(target).pipe(Effect.map(unicodeForm));
 
   /** Where a folder's `.git` file points, or null when `.git` is a directory or absent. */
   const gitDirPointer = Effect.fnUntraced(function* (folder: string) {
@@ -605,6 +604,7 @@ const make = Effect.gen(function* () {
     // Git records the case on disk; native realpath corrects a project path typed in another case.
     const real = (target: string) =>
       Effect.promise(() => NodeFSP.realpath(target).catch(() => target));
+    const comparable = (target: string) => real(target).pipe(Effect.map(unicodeForm));
     const resolved = yield* gitDirPointer(checkout.worktreePath);
     if (resolved === null) return null;
     const realResolved = yield* real(resolved);

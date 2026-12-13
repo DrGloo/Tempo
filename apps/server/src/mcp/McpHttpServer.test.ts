@@ -60,7 +60,6 @@ import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerHttp from "../http.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import * as ToolFailures from "./ToolFailures.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
 import { advertisedJsonSchema } from "./advertisedJsonSchema.ts";
 import * as McpHttpServer from "./McpHttpServer.ts";
@@ -77,7 +76,6 @@ import { PreviewToolkit } from "./toolkits/preview/tools.ts";
 import { PreviewControlsToolkit } from "./toolkits/previewControls/tools.ts";
 import { ProjectToolkit } from "./toolkits/project/tools.ts";
 import { ThreadToolkit } from "./toolkits/thread/tools.ts";
-import * as Clock from "effect/Clock";
 import { DeviceOperationError } from "@drgloo/contracts";
 
 const environmentId = EnvironmentId.make("environment-mcp-test");
@@ -652,68 +650,6 @@ it.effect("rejects arguments a tool does not declare instead of dropping them", 
     expect(launch.message).toContain('Unknown argument "prompt"');
     expect(wait.message).toContain('Unknown argument "timeout"');
   }).pipe(Effect.provide(layerRecordingTools(calls)));
-});
-
-it.effect("records invalid_params for rejected arguments and notes it for feedback", () => {
-  const WaitToolkit = Toolkit.make(OrchestratorToolkit.tools.tempo_thread_wait);
-  const layerWait = McpHttpServer.toolkitRegistration(
-    WaitToolkit,
-    McpToolAccess.toLayer(WaitToolkit, {
-      tempo_thread_wait: McpToolAccess.reads(() => Effect.die("handler must not run")),
-    }),
-  ).pipe(
-    Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
-    Layer.provideMerge(ToolFailures.layer),
-    Layer.provide(
-      Layer.mergeAll(
-        McpToolAccessTestkit.liveThreadsLayer,
-        Layer.mock(OrchestratorMcpService.OrchestratorMcpService)({}),
-      ),
-    ),
-  );
-  return Effect.gen(function* () {
-    const failures = yield* ToolFailures.ToolFailures;
-    const error = yield* Effect.flip(
-      callTool("tempo_thread_wait", { threadId: "thread-invalid-params", timeout: 5_000 }),
-    );
-    expect(error).toBeInstanceOf(McpSchema.InvalidParams);
-    expect(failures.latest(threadId, "tempo_thread_wait", yield* Clock.currentTimeMillis)).toBe(
-      "invalid_params",
-    );
-  }).pipe(Effect.provide(layerWait));
-});
-
-it.effect("records cancelled for interrupted tool calls without noting a tool failure", () => {
-  const entered = Deferred.makeUnsafe<void>();
-  const WaitToolkit = Toolkit.make(OrchestratorToolkit.tools.tempo_thread_wait);
-  const layerWait = McpHttpServer.toolkitRegistration(
-    WaitToolkit,
-    McpToolAccess.toLayer(WaitToolkit, {
-      tempo_thread_wait: McpToolAccess.reads(() =>
-        Deferred.succeed(entered, undefined).pipe(Effect.andThen(Effect.never)),
-      ),
-    }),
-  ).pipe(
-    Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
-    Layer.provideMerge(ToolFailures.layer),
-    Layer.provide(
-      Layer.mergeAll(
-        McpToolAccessTestkit.liveThreadsLayer,
-        Layer.mock(OrchestratorMcpService.OrchestratorMcpService)({}),
-      ),
-    ),
-  );
-  return Effect.gen(function* () {
-    const failures = yield* ToolFailures.ToolFailures;
-    const fiber = yield* Effect.forkChild(
-      callTool("tempo_thread_wait", { threadId: "thread-interrupted" }),
-    );
-    yield* Deferred.await(entered);
-    yield* Fiber.interrupt(fiber);
-    expect(
-      failures.latest(threadId, "tempo_thread_wait", yield* Clock.currentTimeMillis),
-    ).toBeUndefined();
-  }).pipe(Effect.provide(layerWait));
 });
 
 it.effect("accepts a nested key the merged advertised schema shows", () => {

@@ -3,7 +3,7 @@ import { turnItemHasDetail } from "@drgloo/client-runtime/work-log/item-detail";
 import { isHostPath, resolveWorkspaceFilePath } from "@drgloo/shared/path";
 import { collectToolFilePaths } from "@drgloo/shared/toolActivity";
 
-function _fileReadNotFoundText(
+export function fileReadNotFoundText(
   item: OrchestrationV2TurnItem,
   output: string | null,
   cwd: string | undefined,
@@ -32,7 +32,7 @@ function editPath(path: string, workspaceRoot: string | undefined): string {
   return workspaceRoot ? resolveWorkspaceFilePath(path, workspaceRoot) : path;
 }
 
-export function formatFileChangeLine(
+function formatFileChangeLine(
   change: OrchestrationV2FileChangeDetail,
   workspaceRoot: string | undefined,
 ): string {
@@ -46,7 +46,7 @@ export function formatFileChangeLine(
   return `${operation} ${path}${fileType}`;
 }
 
-function _fileChangeInspectorPaths(
+export function fileChangeInspectorPaths(
   item: Pick<Extract<OrchestrationV2TurnItem, { type: "file_change" }>, "fileName" | "changes">,
   workspaceRoot: string | undefined,
 ) {
@@ -71,6 +71,28 @@ function _fileChangeInspectorPaths(
       text: formatFileChangeLine(change, workspaceRoot),
     })),
   };
+}
+
+export function inspectorRepeatsLabel(item: OrchestrationV2TurnItem, label: string): boolean {
+  const text = label.trim();
+  if (!text) return false;
+  switch (item.type) {
+    case "system_notice":
+      return item.message.trim() === text;
+    case "notification":
+      return (
+        item.detail?.trim() === text ||
+        (item.source.kind === "command" && item.summary === text && !turnItemHasDetail(item))
+      );
+    case "approval_request":
+      return item.prompt?.trim() === text;
+    case "file_search":
+      return !item.results?.length && item.pattern?.trim() === text;
+    case "web_search":
+      return !item.results?.length && item.patterns?.join("\n").trim() === text;
+    default:
+      return false;
+  }
 }
 
 /** The row label already shows a search pattern unless the provider titled the search itself. */

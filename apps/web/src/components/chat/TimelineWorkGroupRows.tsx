@@ -106,6 +106,7 @@ export const WorkGroupSection = memo(function WorkGroupSection({
           workEntry={workEntry}
           workspaceRoot={workspaceRoot}
           displayLabel={displayLabel}
+          groupAnchorKey={anchorKey}
         />
       ))}
     </section>
@@ -202,8 +203,7 @@ function ExpandedWorkGroupEntries({
   const groupView = {
     state: viewState,
     viewedImages,
-    onToggleEntry: (collapsed: boolean, entryId?: string) =>
-      onToggleWorkEntry(anchorKey, collapsed, entryId),
+    onToggleEntry: () => onToggleWorkEntry(anchorKey),
   };
   const updateScrollFades = useStableCallback(() => {
     const element = listRef.current?.getScrollableNode();
@@ -376,7 +376,8 @@ function BackgroundWorktreeSetupChip({ snapshot }: { snapshot: WorktreeSetupSnap
             size="micro"
             className="ml-auto min-w-0 shrink-0"
             aria-label={gt(
-              `Background setup is still running: ${{ scriptName }}. Show setup progress.`,
+              "Background setup is still running: {scriptName}. Show setup progress.",
+              { scriptName },
             )}
           />
         }
@@ -590,7 +591,11 @@ export function LiveWorkEntryTimelineRow({
   const serverIcon = useMcpServerIcon(row.entry.toolSource?.key);
   const gt = useGT();
   const m = useMessages();
-  const threadTarget = useThreadReadTarget(row.entry, ctx.activeThreadEnvironmentId);
+  const threadTarget = useThreadReadTarget(
+    row.entry,
+    ctx.activeThreadEnvironmentId,
+    ctx.threadRef !== null,
+  );
   const label = liveWorkEntryLabel(row.entry, ctx.workspaceRoot, row.active, m, ctx.windowsHost);
   const threadLabel = threadReadLabel(label, row.entry, threadTarget, m);
   const item = row.entry.projectedItem?.item;
@@ -612,9 +617,9 @@ export function LiveWorkEntryTimelineRow({
       )}
       aria-label={
         failed
-          ? gt(
-              `${{ label: `${thoughtLine ? `${thoughtLine} ` : ""}${threadLabel?.text ?? label}` }}, tool call failed`,
-            )
+          ? gt("{label}, tool call failed", {
+              label: `${thoughtLine ? `${thoughtLine} ` : ""}${threadLabel?.text ?? label}`,
+            })
           : undefined
       }
       aria-expanded={row.expanded}
@@ -667,11 +672,7 @@ export function LiveWorkEntryTimelineRow({
               }
             />
           ) : threadLabel ? (
-            <ThreadReadLabel
-              label={threadLabel}
-              environmentId={ctx.activeThreadEnvironmentId}
-              linked={false}
-            />
+            <ThreadReadLabel label={threadLabel} linked={false} />
           ) : (
             label
           )
@@ -717,7 +718,9 @@ function WorkGroupHeader(props: {
   const gt = useGT();
   return (
     <WorkLogButton
-      aria-label={props.failed ? gt(`${{ label: props.label }}, tool call failed`) : props.label}
+      aria-label={
+        props.failed ? gt("{label}, tool call failed", { label: props.label }) : props.label
+      }
       aria-expanded={props.expanded}
       onClick={props.onToggle}
       icon={

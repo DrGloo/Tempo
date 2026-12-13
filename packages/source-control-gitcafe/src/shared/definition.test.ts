@@ -3,6 +3,8 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { canonicalizePullRequestUrl, definition, parsePullRequestUrl } from "./definition.ts";
 
+const parse = (url: string) => definition.parseChangeRequestUrl(new URL(url));
+
 describe("GitCafe change request URLs", () => {
   it.each(["git.cafe"])("normalizes links for storage on %s", (host) => {
     for (const repository of ["web", "pull", "pulls"]) {

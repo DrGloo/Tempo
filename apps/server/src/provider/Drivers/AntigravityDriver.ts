@@ -56,6 +56,7 @@ import { isLauncherExecutable } from "../localBinaryProbe.ts";
 import { brokenRuntimeError } from "../providerCompatibility.ts";
 import * as AntigravityUsage from "./AntigravityUsage.ts";
 import {
+  ANTIGRAVITY_APP_DATA_DIR,
   antigravityAuthConfigIssue,
   antigravityAuthLabel,
   antigravityAuthUsesBrowser,
@@ -483,6 +484,20 @@ export const AntigravityDriver: ProviderDriver<
       );
       yield* Effect.forkScoped(removeRetired);
     }
+    // An earlier build gave each process its own app-data folder, and each sign-in left a token there.
+    yield* fileSystem.readDirectory(profileDirectory).pipe(
+      Effect.flatMap((entries) =>
+        Effect.forEach(
+          entries.filter((entry) => entry.startsWith(`${ANTIGRAVITY_APP_DATA_DIR}-run-`)),
+          (entry) =>
+            fileSystem.remove(path.join(profileDirectory, entry), { recursive: true, force: true }),
+          { discard: true },
+        ),
+      ),
+      Effect.catch(() =>
+        Effect.logWarning("Could not remove leftover Antigravity app-data folders."),
+      ),
+    );
     const continuationIdentity = defaultProviderContinuationIdentity({
       driverKind: DRIVER,
       instanceId,

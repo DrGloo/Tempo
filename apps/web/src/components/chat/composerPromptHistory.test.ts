@@ -34,7 +34,9 @@ describe("recallableComposerPrompt", () => {
   it("keeps the first line's indentation", () => {
     const code = '    if ready:\n        print("go")';
     expect(recallableComposerPrompt(code)).toBe(code);
-    expect(recallableComposerPrompt(`Ultrathink:\n${code}`)).toBe(code);
+    expect(recallableComposerPrompt(`Ultrathink:\n${code}`, { injectedUltrathink: true })).toBe(
+      code,
+    );
     expect(recallableComposerPrompt(`![image](tempo-context://v1/image/img-1)\n${code}`)).toBe(
       code,
     );

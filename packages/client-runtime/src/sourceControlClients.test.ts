@@ -14,7 +14,7 @@ const kindOf = (url: string) => sourceControlClients.parseChangeRequestUrl(url)?
 
 describe("sourceControlClients.parseChangeRequestUrl", () => {
   it("reads a GitHub pull request, lower-casing the repository", () => {
-    expect(parse("https://github.com/TempoTools/Tempo/pull/123")).toEqual({
+    expect(parse("https://github.com/DrGloo/Tempo/pull/123")).toEqual({
       host: "github.com",
       repository: "drgloo/tempo",
       number: 123,
@@ -316,7 +316,7 @@ describe("sourceControlClients.recognizeRemote", () => {
 describe("sourceControlClients repository keys", () => {
   // Persisted as `repositoryIdentity.canonicalKey` and in thread pull request keys.
   it.each([
-    ["git@github.com:TempoTools/Tempo.git", "github.com/drgloo/tempo"],
+    ["git@github.com:DrGloo/Tempo.git", "github.com/drgloo/tempo"],
     ["ssh://git@gitlab.company.com:2222/team/project.git", "gitlab.company.com/team/project"],
     [
       "git@ssh.dev.azure.com:v3/TempoTools/Platform/Tempo",
@@ -436,21 +436,14 @@ describe("sourceControlClients.findByPublicDomain", () => {
 });
 
 describe("appSignInTargetForRemote", () => {
-  it("names the repository a GitHub remote points at, in the remote's casing", () => {
+  it("offers no app sign-in on any host, since Tempo has no registered app", () => {
     for (const remote of [
       "https://github.com/octocat/Hello-World.git",
       "git@github.com:octocat/Hello-World.git",
+      "https://ghe.acme.test/acme/web.git",
+      "https://gitlab.com/acme/web.git",
     ]) {
-      expect(appSignInTargetForRemote(remote)?.input).toEqual({
-        provider: "github",
-        host: "github.com",
-        repository: "octocat/Hello-World",
-      });
+      expect(appSignInTargetForRemote(remote), remote).toBeNull();
     }
-  });
-
-  it("skips hosts the app is not registered on", () => {
-    expect(appSignInTargetForRemote("https://ghe.acme.test/acme/web.git")).toBeNull();
-    expect(appSignInTargetForRemote("https://gitlab.com/acme/web.git")).toBeNull();
   });
 });

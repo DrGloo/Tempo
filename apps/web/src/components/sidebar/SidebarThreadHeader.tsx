@@ -56,7 +56,7 @@ export function SidebarThreadHeader({
   // Shrinking results can remove the active option; never leave aria-activedescendant pointing at it.
   const activeResultExists = resultsVisible && activeSearchResultIndex < searchResultCount;
   const newThreadLabel = newThreadShortcutLabel
-    ? gt(`New thread (${{ shortcut: newThreadShortcutLabel }})`)
+    ? gt("New thread ({shortcut})", { shortcut: newThreadShortcutLabel })
     : gt("New thread");
 
   return (
@@ -140,9 +140,9 @@ export function SidebarThreadHeader({
                 <span>{newThreadLabel}</span>
                 <span className="text-muted-foreground">
                   {newThreadInProjectShortcutLabel
-                    ? gt(
-                        `New thread in current project: Shift+click (${{ shortcut: newThreadInProjectShortcutLabel }})`,
-                      )
+                    ? gt("New thread in current project: Shift+click ({shortcut})", {
+                        shortcut: newThreadInProjectShortcutLabel,
+                      })
                     : gt("New thread in current project: Shift+click")}
                 </span>
               </span>

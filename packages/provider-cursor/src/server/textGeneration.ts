@@ -52,7 +52,7 @@ function cursorSdkResultDetail(result: RunResult): string {
       return "Cursor SDK request was cancelled.";
     case "error":
       if (CursorAgentSdk.isCursorUsageLimitError(result.error)) {
-        return "Cursor usage limit reached. Try again later or choose another text-generation provider.";
+        return "Grok Build usage limit reached. Try again later or choose another text-generation provider.";
       }
       {
         const message = cursorSdkErrorMessage(result.error);
