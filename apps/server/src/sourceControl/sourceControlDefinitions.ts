@@ -47,6 +47,10 @@ const NAMED_CHANGE_REQUEST = /^(?:--id=)?#?(\d+)$|^(?!-)\S*\/(?:pulls?|merge_req
  * bare `gh pr merge` on the checked-out branch or `gh stack merge` does.
  */
 export function changeRequestsClosedBy(command: string): ReadonlySet<number> | "any" {
+  // A double-quoted shell wrapper escapes the inner command's quotes and backslashes.
+  const wrapped = /^(?:\S+\/)?(?:ba|z)?sh\s+-[a-z]*c\s+"((?:\\.|[^"\\])*)"/u.exec(command);
+  if (wrapped)
+    command = wrapped[1]!.replace(/\\(["\\$`])/gu, "$1") + command.slice(wrapped[0].length);
   const named = new Set<number>();
   for (const { changeRequestCloseCommand: close } of sourceControlDefinitions.definitions) {
     if (close === undefined) continue;
@@ -55,7 +59,10 @@ export function changeRequestsClosedBy(command: string): ReadonlySet<number> | "
       const args = command.slice(match.index).split(/[;&|\n]/u, 1)[0] ?? "";
       // Every host's merge and close takes one change request, so any later one is option text.
       let target: string | undefined;
-      for (const [, double, single, bare] of args.matchAll(SHELL_WORD)) {
+      for (const token of args.matchAll(SHELL_WORD)) {
+        const [, double, single, bare] = token;
+        // Adjacent quoted and bare fragments belong to the same argument.
+        if (token.index > 0 && !/\s/u.test(args[token.index - 1]!)) continue;
         // A comment ends the command.
         if (bare !== undefined && /^#(?!\d+$)/u.test(bare)) break;
         const word = double ?? single ?? bare?.replace(/\\([\s\S])|["']/gu, "$1") ?? "";

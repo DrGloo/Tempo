@@ -19,7 +19,6 @@ import {
   type ThreadListStatusInput,
 } from "@drgloo/client-runtime/state/thread-status";
 
-export { hasUnseenCompletion };
 import { backgroundWorkHoldsCompletion } from "@drgloo/shared/orchestrationV2PendingBackgroundWork";
 import { threadPullRequestSearchTerms } from "@drgloo/shared/threadPullRequests";
 import * as Equal from "effect/Equal";

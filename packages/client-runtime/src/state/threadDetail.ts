@@ -300,6 +300,8 @@ export function createEnvironmentThreadDetailAtoms<E>(
     ).pipe(Atom.setIdleTTL(0), Atom.withLabel(`environment-thread-state-value:${key}`));
   });
 
+  // Atom.withLabel captures the reading node in its lazy error stack. Here that keeps a
+  // discarded quiet-thread projection alive for the lifetime of the stream.
   const threadAtomFamily = Atom.family((key: string) => {
     const ref = parseThreadKey(key);
     let previousProjection: OrchestrationV2ThreadProjection | null = null;
@@ -310,7 +312,7 @@ export function createEnvironmentThreadDetailAtoms<E>(
       previousProjection = projection;
       previousValue = projection === null ? null : { environmentId: ref.environmentId, projection };
       return previousValue;
-    }).pipe(Atom.setIdleTTL(0), Atom.withLabel(`environment-thread:${key}`));
+    }).pipe(Atom.setIdleTTL(0));
   });
 
   // Streamed assistant and reasoning text replaces an item several times a

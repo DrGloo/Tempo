@@ -21,6 +21,7 @@ import WorkflowRunSubjectMigration from "../../apps/server/src/persistence/Migra
 import WorkflowOpenedRunReceiptsMigration from "../../apps/server/src/persistence/Migrations/126_WorkflowOpenedRunReceipts.ts";
 import WorkflowRunTagIndexMigration from "../../apps/server/src/persistence/Migrations/127_WorkflowRunTagIndex.ts";
 import WorkflowRunReferenceLookupMigration from "../../apps/server/src/persistence/Migrations/129_WorkflowRunReferenceLookup.ts";
+import WorkflowRunResultPreviewsMigration from "../../apps/server/src/persistence/Migrations/135_WorkflowRunResultPreviews.ts";
 import type { WorkflowDefinition } from "../../apps/server/src/workflows/workflow.ts";
 import {
   type AgentResult,

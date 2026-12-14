@@ -90,6 +90,7 @@ it.effect.each([
       targetAttempt: undefined,
       rolledBackAttemptIds: [],
       staleCheckpoints: [],
+      staleRootScopes: [],
       checkpoint: {
         id: checkpointId,
         scopeId,
@@ -258,7 +259,7 @@ it.effect("counts a task folder's repository worktrees as part of what a restore
           path,
           projections: {
             getShellSnapshot: () => Effect.succeed({ threads: [other], archivedThreads: [] }),
-            getCheckpointContext: () => Effect.succeed({ checkpointScopes: [] }),
+            getCheckpointContext: () => Effect.succeed({ runs: [], checkpointScopes: [] }),
             getThreadProviderContext: () => Effect.succeed({ providerSessions: [] }),
           } as never,
           projects: {} as never,
@@ -310,7 +311,7 @@ it.effect.each([
               Effect.succeed({
                 turnItems: Array.from({ length: toolItems }, () => ({ type: "command_execution" })),
               }),
-            getCheckpointContext: () => Effect.succeed({ checkpointScopes: [] }),
+            getCheckpointContext: () => Effect.succeed({ runs: [], checkpointScopes: [] }),
             getThreadProviderContext: () => Effect.succeed({ providerSessions: [] }),
           } as never,
           projects: {} as never,

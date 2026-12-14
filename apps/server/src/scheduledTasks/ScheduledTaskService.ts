@@ -2352,21 +2352,6 @@ export const layer = Layer.effect(
       });
     });
 
-    const releaseFailedDelivery = Effect.fn("ScheduledTaskService.releaseFailedDelivery")(
-      function* (deliveryId: string) {
-        yield* releaseReplay(deliveryId);
-        yield* sql`DELETE FROM scheduled_task_webhook_relay_deliveries WHERE relay_delivery_id IN (
-          SELECT substr(value, ${"delivery:relay:".length + 1}) FROM scheduled_task_webhook_pending, json_each(delivery_ids_json)
-          WHERE delivery_id = ${deliveryId} AND value LIKE 'delivery:relay:%'
-        )`.pipe(Effect.mapError(dedupeError));
-        if (deliveryId.startsWith("delivery:relay:"))
-          yield* sql`DELETE FROM scheduled_task_webhook_relay_deliveries WHERE relay_delivery_id = ${deliveryId.slice("delivery:relay:".length)}`.pipe(
-            Effect.mapError(dedupeError),
-          );
-      },
-      (effect) => sql.withTransaction(effect).pipe(Effect.mapError(dedupeError)),
-    );
-
     const runWebhookDelivery = Effect.fn("ScheduledTaskService.runWebhookDelivery")(function* (
       task: ScheduledTask,
       deliveryId: string,
@@ -2383,7 +2368,7 @@ export const layer = Layer.effect(
           dispatchFailed
             ? runOutcome("failed").pipe(
                 Effect.andThen(markDeliveryFailed(deliveryId, "The run failed to start.")),
-                Effect.andThen(releaseFailedDelivery(deliveryId)),
+                Effect.andThen(releaseReplay(deliveryId)),
               )
             : runOutcome("started"),
         ),
@@ -2391,7 +2376,7 @@ export const layer = Layer.effect(
           WebhookDeliverySkipped: (skipped) =>
             runOutcome("skipped").pipe(
               Effect.andThen(markDeliveryFailed(deliveryId, skipped.reason)),
-              Effect.andThen(releaseFailedDelivery(deliveryId)),
+              Effect.andThen(releaseReplay(deliveryId)),
             ),
         }),
         Effect.as(true),
@@ -2420,7 +2405,7 @@ export const layer = Layer.effect(
                   }),
                 )
                 .pipe(Effect.mapError(dedupeError));
-              yield* releaseFailedDelivery(deliveryId);
+              yield* releaseReplay(deliveryId);
             }
             // Pending windows retry the same command id to finish bookkeeping.
             return !started;
@@ -2898,7 +2883,7 @@ export const layer = Layer.effect(
               if (entry.state === "completed" || entry.state === "failed") {
                 if (entry.state === "failed") {
                   yield* markDeliveryFailed(entry.delivery_id, "The run failed to start.");
-                  yield* releaseFailedDelivery(entry.delivery_id);
+                  yield* releaseReplay(entry.delivery_id);
                 }
                 yield* remove;
                 continue;
@@ -2927,14 +2912,14 @@ export const layer = Layer.effect(
                   entry.delivery_id,
                   "The pending webhook payload could not be prepared.",
                 );
-                yield* releaseFailedDelivery(entry.delivery_id);
+                yield* releaseReplay(entry.delivery_id);
                 yield* remove;
                 continue;
               }
               const { task, taskJson, rendered } = prepared.value;
               if (rendered.prompt.trim().length > PROVIDER_SEND_TURN_MAX_INPUT_CHARS) {
                 yield* markDeliveryFailed(entry.delivery_id, PROMPT_TOO_LONG);
-                yield* releaseFailedDelivery(entry.delivery_id);
+                yield* releaseReplay(entry.delivery_id);
               } else {
                 if (taskJson !== null)
                   yield* sql`UPDATE scheduled_task_webhook_pending SET task_json = ${taskJson} WHERE delivery_id = ${entry.delivery_id}`;

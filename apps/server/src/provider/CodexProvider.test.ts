@@ -1,3 +1,4 @@
+import { SpawnExecutableResolution } from "@drgloo/shared/shell";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import { CodexSettings } from "@drgloo/contracts";
@@ -187,6 +188,7 @@ it.effect("closing the provider stops a probed Codex during or after the probe",
     const { helpers, spawner, startupWork } = makeFakeCodexAppServers();
     const check = (providerScope: Scope.Scope) =>
       checkCodexProviderStatus(defaultCodexSettings, undefined, {}).pipe(
+        Effect.provideService(SpawnExecutableResolution, async (binary) => binary),
         Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
         Effect.provideService(Scope.Scope, providerScope),
       );

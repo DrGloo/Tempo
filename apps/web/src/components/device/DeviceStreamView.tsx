@@ -1,12 +1,17 @@
 import type { DevicePlatform, EnvironmentId } from "@drgloo/contracts";
-import { useAtomValue } from "@effect/atom-react";
+import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { T, useGT } from "gt-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import { cn } from "~/lib/utils";
 import { Button } from "~/components/ui/button";
-import { renewDeviceHubAccess, useDeviceHubAccess } from "~/state/device";
+import {
+  deviceDetailAtom,
+  deviceDetailReadAtom,
+  renewDeviceHubAccess,
+  useDeviceHubAccess,
+} from "~/state/device";
 import { resolveDeviceShape } from "@drgloo/client-runtime/device/shape-profile";
 import { deviceKeyboard, deviceModel } from "./deviceModels";
 import { fitDeviceFrame } from "./deviceFrameLayout";
@@ -16,7 +21,7 @@ import { DeviceAndroidFoldControls } from "./DeviceAndroidFoldControls";
 import { DevicePhoneViewport } from "./DevicePhoneViewport";
 import { DeviceLoadingView } from "./DeviceLoadingView";
 import type { DeviceAxElement } from "./deviceHubApi";
-import { androidFoldViewAtom, deviceAxElementsAtom } from "./deviceHubAtoms";
+import { NOOP_ATOM, androidFoldViewAtom, deviceAxElementsAtom } from "./deviceHubAtoms";
 import { deviceScreenKey } from "./deviceStreamScreen";
 import {
   deviceStreamSessionAtom,
@@ -129,6 +134,30 @@ export function DeviceStreamView(props: {
       : NO_SESSION_ATOM,
   );
   const client = session?.stream ?? null;
+  const deviceKey = {
+    environmentId: props.environmentId,
+    hostId: props.hostId,
+    deviceId: props.deviceId,
+  };
+  const ios = props.platform === "ios";
+  useAtomMount(
+    ios && access && props.visible && !props.serveSimOnly
+      ? deviceDetailReadAtom(deviceKey)
+      : NOOP_ATOM,
+  );
+  const usLayout =
+    useAtomValue(deviceDetailAtom(deviceKey)).detail?.settings.usKeyboardLayout === true;
+  const commandHeld = useRef(false);
+  const releaseCommand = () => {
+    if (!commandHeld.current) return;
+    commandHeld.current = false;
+    client?.sendKey({ code: "MetaLeft", key: "Meta", metaKey: false, ctrlKey: false }, "up");
+  };
+  const sendKey = (event: KeyboardEvent, phase: "down" | "up") => {
+    const { key, code, metaKey, ctrlKey } = event;
+    const mapped = ios && usLayout && /^[a-z]$/i.test(key) ? "Key" + key.toUpperCase() : code;
+    client?.sendKey({ key, code: mapped, metaKey, ctrlKey }, phase);
+  };
   const canvas = session?.canvas ?? null;
   const { status, detail, hasFrame, screen, mjpegUrl, mjpegGeneration, duoControl } =
     session?.state ?? IDLE_DEVICE_STREAM_STATE;
@@ -330,8 +359,25 @@ export function DeviceStreamView(props: {
         aria-label={
           props.platform === "ios" ? gt("iOS Simulator screen") : gt("Android Emulator screen")
         }
+        onBlur={releaseCommand}
         onKeyDown={(event) => {
           if (event.target !== event.currentTarget) return;
+          if (event.key === "Dead" || event.nativeEvent.isComposing) return;
+          if (!event.metaKey) releaseCommand();
+          if (ios && event.metaKey) {
+            if (!["KeyA", "KeyC", "KeyX", "KeyZ", "KeyR"].includes(event.code)) return;
+            event.preventDefault();
+            if (!commandHeld.current) {
+              commandHeld.current = true;
+              client?.sendKey(
+                { code: "MetaLeft", key: "Meta", metaKey: true, ctrlKey: false },
+                "down",
+              );
+            }
+            sendKey(event.nativeEvent, "down");
+            sendKey(event.nativeEvent, "up");
+            return;
+          }
           if (event.metaKey && !["r", "R"].includes(event.key)) return;
           // Let browser paste chords fire the paste event.
           if (
@@ -341,7 +387,7 @@ export function DeviceStreamView(props: {
             return;
           }
           event.preventDefault();
-          client?.sendKey(event.nativeEvent, "down");
+          sendKey(event.nativeEvent, "down");
         }}
         onPaste={(event) => {
           if (event.target !== event.currentTarget) return;
@@ -350,7 +396,10 @@ export function DeviceStreamView(props: {
         }}
         onKeyUp={(event) => {
           if (event.target !== event.currentTarget) return;
-          client?.sendKey(event.nativeEvent, "up");
+          if (ios && event.key === "Meta") return releaseCommand();
+          if ((ios && event.metaKey) || event.key === "Dead" || event.nativeEvent.isComposing)
+            return;
+          sendKey(event.nativeEvent, "up");
         }}
       >
         <div

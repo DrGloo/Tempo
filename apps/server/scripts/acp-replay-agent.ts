@@ -73,7 +73,7 @@ function resumedCursor(): number {
 let cursor = resumedCursor();
 let stopped = false;
 let nextAgentRequestId = 1;
-const pendingClientRequestIds = new Map<string, string | number>();
+const pendingClientRequestIds = new Map<string, Array<string | number>>();
 const pendingAgentRequestMethods = new Map<string, string>();
 
 // The test reads status while this agent may still be running; rename makes each
@@ -166,8 +166,8 @@ function send(message: JsonRpcMessage): void {
   process.stdout.write(`${JSON.stringify(message)}\n`);
 }
 
-function pendingClientRequestId(method: string): string | number | undefined {
-  return pendingClientRequestIds.get(method);
+function takePendingClientRequestId(method: string): string | number | undefined {
+  return pendingClientRequestIds.get(method)?.shift();
 }
 
 function logicalIncoming(message: JsonRpcMessage): LogicalFrame | undefined {
@@ -223,12 +223,11 @@ function inboundMessage(recorded: LogicalFrame): JsonRpcMessage | undefined {
       };
     }
     case "response": {
-      const id = pendingClientRequestId(frame.method);
+      const id = takePendingClientRequestId(frame.method);
       if (id === undefined) {
         stopWithFailure(`No pending client request for ${frame.method}`, frame);
         return undefined;
       }
-      pendingClientRequestIds.delete(frame.method);
       return {
         jsonrpc: "2.0",
         id,
@@ -295,7 +294,9 @@ function handleMessage(message: JsonRpcMessage): void {
     return;
   }
   if (actual.kind === "request" && message.id !== undefined && message.id !== null) {
-    pendingClientRequestIds.set(actual.method, message.id);
+    const ids = pendingClientRequestIds.get(actual.method) ?? [];
+    ids.push(message.id);
+    pendingClientRequestIds.set(actual.method, ids);
   } else if (actual.kind === "response" && message.id !== undefined && message.id !== null) {
     pendingAgentRequestMethods.delete(String(message.id));
   }

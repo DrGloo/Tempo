@@ -880,7 +880,7 @@ describe("buildResourceTelemetryHistory", () => {
     ]);
   });
 
-  it("slices incremental buckets from an aligned sinceTimestamp and matches consecutive full windows", () => {
+  it("refreshes the uncovered prefix when the first sample follows the leading bucket", () => {
     const bucketMs = 10_000;
     const windowMs = 60_000;
     const firstReadAtMs = STARTED_AT_MS + 63_000;
@@ -921,11 +921,11 @@ describe("buildResourceTelemetryHistory", () => {
       health,
     });
     expect(delta.incremental).toBe(true);
-    expect(delta.buckets).toHaveLength(1);
-    expect(delta.legacyBackendBuckets).toHaveLength(1);
-    expect(DateTime.toEpochMillis(delta.buckets[0]!.startedAt)).toBe(lastStartedAtMs);
-    expect(DateTime.toEpochMillis(delta.buckets[0]!.endedAt)).toBe(secondReadAtMs);
-    expect(delta.buckets[0]!.ioWriteBytes).toBe(7_000);
+    expect(delta.buckets).toHaveLength(3);
+    expect(delta.legacyBackendBuckets).toHaveLength(3);
+    expect(DateTime.toEpochMillis(delta.buckets[2]!.startedAt)).toBe(lastStartedAtMs);
+    expect(DateTime.toEpochMillis(delta.buckets[2]!.endedAt)).toBe(secondReadAtMs);
+    expect(delta.buckets[2]!.ioWriteBytes).toBe(7_000);
 
     const fullAtSecond = buildResourceTelemetryHistory({
       readAt: DateTime.makeUnsafe(secondReadAtMs),
@@ -938,7 +938,14 @@ describe("buildResourceTelemetryHistory", () => {
       snapshots: nextSnapshots,
       health,
     });
-    expect(delta.buckets[0]).toEqual(fullAtSecond.buckets[fullAtSecond.buckets.length - 1]);
+    expect(delta.buckets).toEqual([
+      ...fullAtSecond.buckets.slice(0, 2),
+      fullAtSecond.buckets.at(-1),
+    ]);
+    expect(delta.legacyBackendBuckets).toEqual([
+      ...fullAtSecond.legacyBackendBuckets.slice(0, 2),
+      fullAtSecond.legacyBackendBuckets.at(-1),
+    ]);
   });
 
   it("falls back to a full window when sinceTimestamp is outside [windowStart, readAt]", () => {

@@ -408,10 +408,12 @@ it.effect(
         yield* linkTo(a.links, b, "read-only");
 
         const received = yield* Queue.unbounded<OrchestrationV2ThreadStreamItem>();
-        const subscription = yield* a.relay.subscribe(input).pipe(
-          Stream.runForEach((item) => Queue.offer(received, item)),
-          Effect.forkScoped,
-        );
+        const subscription = yield* a.relay
+          .subscribe({ ...input, acceptCompactTurnItems: true, acceptDedupedBodies: true })
+          .pipe(
+            Stream.runForEach((item) => Queue.offer(received, item)),
+            Effect.forkScoped,
+          );
 
         const first = yield* Queue.take(received);
         expect(first.kind).toBe("snapshot");
