@@ -787,6 +787,8 @@ it.effect("show reads the end of a long thread, not its whole history", () =>
       "proposed_plan",
     ]);
 
+    assert.isEmpty((yield* readLatestMessages(tools, threadId, 0)).messages);
+    assert.lengthOf(served, 1);
     const { messages } = yield* readLatestMessages(tools, threadId, 10);
 
     assert.deepStrictEqual(

@@ -58,30 +58,39 @@ const make = Effect.gen(function* () {
       readonly native_turn_id: string;
       readonly selection_json: string | null;
     }>`
-      SELECT json_extract(attempt.payload_json, '$.nativeThreadId') AS native_thread_id,
-        json_extract(turn.payload_json, '$.nativeTurnRef.nativeId') AS native_turn_id,
-        (
-          SELECT json_extract(event.payload_json, '$.modelSelection')
-          FROM orchestration_events AS event
-          WHERE event.aggregate_kind = 'thread'
-            AND event.application_event_version = 2
-            AND event.stream_id = attempt.thread_id
-            AND event.event_type = 'run.updated'
-            AND json_extract(event.payload_json, '$.id') = attempt.run_id
-            AND json_extract(event.payload_json, '$.activeAttemptId') = attempt.attempt_id
-            AND json_extract(event.payload_json, '$.status') = 'running'
-          ORDER BY event.sequence
-          LIMIT 1
-        ) AS selection_json
-      FROM orchestration_v2_projection_provider_turns AS turn
-      LEFT JOIN orchestration_v2_projection_run_attempts AS attempt
-        ON attempt.attempt_id = turn.run_attempt_id
-        AND attempt.thread_id = turn.thread_id
-        AND attempt.provider_thread_id = turn.provider_thread_id
-      WHERE json_extract(turn.payload_json, '$.nativeTurnRef.driver') = 'codex'
-        AND json_extract(turn.payload_json, '$.nativeTurnRef.nativeId') IN (
-          SELECT value FROM json_each(${turnIdsJson})
-        )
+      WITH requested AS MATERIALIZED (
+        SELECT attempt.thread_id, attempt.run_id, attempt.attempt_id,
+          json_extract(attempt.payload_json, '$.nativeThreadId') AS native_thread_id,
+          json_extract(turn.payload_json, '$.nativeTurnRef.nativeId') AS native_turn_id
+        FROM orchestration_v2_projection_provider_turns AS turn
+        LEFT JOIN orchestration_v2_projection_run_attempts AS attempt
+          ON attempt.attempt_id = turn.run_attempt_id
+          AND attempt.thread_id = turn.thread_id
+          AND attempt.provider_thread_id = turn.provider_thread_id
+        WHERE json_extract(turn.payload_json, '$.nativeTurnRef.driver') = 'codex'
+          AND json_extract(turn.payload_json, '$.nativeTurnRef.nativeId') IN (
+            SELECT value FROM json_each(${turnIdsJson})
+          )
+      ), starts AS (
+        SELECT event.stream_id AS thread_id,
+          json_extract(event.payload_json, '$.id') AS run_id,
+          json_extract(event.payload_json, '$.activeAttemptId') AS attempt_id,
+          MIN(event.sequence) AS sequence
+        FROM (SELECT DISTINCT thread_id FROM requested WHERE thread_id IS NOT NULL) AS threads
+        CROSS JOIN orchestration_events AS event
+        WHERE event.stream_id = threads.thread_id
+          AND event.aggregate_kind = 'thread'
+          AND event.application_event_version = 2
+          AND event.event_type = 'run.updated'
+          AND json_extract(event.payload_json, '$.status') = 'running'
+        GROUP BY event.stream_id, json_extract(event.payload_json, '$.id'),
+          json_extract(event.payload_json, '$.activeAttemptId')
+      )
+      SELECT requested.native_thread_id, requested.native_turn_id,
+        json_extract(first_event.payload_json, '$.modelSelection') AS selection_json
+      FROM requested
+      LEFT JOIN starts USING (thread_id, run_id, attempt_id)
+      LEFT JOIN orchestration_events AS first_event ON first_event.sequence = starts.sequence
     `.pipe(
       NodeSqliteClient.readOnly,
       Effect.mapError(

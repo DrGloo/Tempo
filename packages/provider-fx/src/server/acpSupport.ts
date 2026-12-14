@@ -42,16 +42,22 @@ const FX_EFFORT_LABELS = {
   max: "Max",
 } as const;
 
-export const FX_EFFORT_OPTION_DESCRIPTOR: ProviderOptionDescriptor = {
-  id: FX_EFFORT_CONFIG_ID,
-  label: "Effort",
-  type: "select",
-  options: Object.entries(FX_EFFORT_LABELS).map(([id, label]) => ({
-    id,
-    label,
-    ...(id === FX_DEFAULT_EFFORT ? { isDefault: true } : {}),
-  })),
-};
+export function fxEffortDescriptor(
+  levels: readonly string[] = Object.keys(FX_EFFORT_LABELS),
+): ProviderOptionDescriptor {
+  return {
+    id: FX_EFFORT_CONFIG_ID,
+    label: "Effort",
+    type: "select",
+    options: levels.map((id) => ({
+      id,
+      label:
+        Object.entries(FX_EFFORT_LABELS).find(([key]) => key === id)?.[1] ??
+        id.charAt(0).toUpperCase() + id.slice(1),
+      ...(id === FX_DEFAULT_EFFORT ? { isDefault: true } : {}),
+    })),
+  };
+}
 
 /** Every fx offers these; the provider snapshot adds Full access where `fx status` lists `full-access`. */
 export const FX_SUPPORTED_RUNTIME_MODES = [

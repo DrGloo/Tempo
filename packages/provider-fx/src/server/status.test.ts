@@ -239,6 +239,35 @@ describe("checkFxProviderStatus", () => {
     }),
   );
 
+  it.effect("matches optional model details by id without changing the backend catalog", () =>
+    Effect.gen(function* () {
+      const { draft } = yield* check({
+        " status --json": status("fx login"),
+        "gateway status --json": status("fx login"),
+        "gateway models --json": JSON.stringify({
+          ids: ["orbit", "fast", "legacy", "orbit"],
+          models: [
+            { id: "fast", efforts: [] },
+            { id: "orbit", name: "Orbit Pro", efforts: ["minimal", "high"] },
+            { id: "hidden", name: "Hidden" },
+          ],
+        }),
+      });
+      const [, orbit, fast, legacy] = draft.models;
+      assert.deepEqual(
+        draft.models.slice(1).map((model) => model.name),
+        ["Orbit Pro", "fast", "legacy"],
+      );
+      const effort = orbit?.capabilities?.optionDescriptors?.[0];
+      assert.deepEqual(effort?.type === "select" ? effort.options.map((level) => level.id) : [], [
+        "minimal",
+        "high",
+      ]);
+      assert.deepEqual(fast?.capabilities?.optionDescriptors, []);
+      assert.equal(legacy?.capabilities?.optionDescriptors?.[0]?.id, "effort");
+    }),
+  );
+
   it.effect("leaves tier absent on every model", () =>
     Effect.gen(function* () {
       // tier absent on purpose: `fx models --json` lists ids only, so a `-mini` slug is not a tier.

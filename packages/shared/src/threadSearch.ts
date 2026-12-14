@@ -18,46 +18,43 @@ function foldThreadSearchCase(text: string): string {
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 // Whitespace in the query matches any run of whitespace, as search snippets collapse it.
-function scanThreadSearchOccurrences(
-  text: string,
-  query: string,
-  offsets?: number[],
-  lengths?: number[],
-): number {
-  if (text.length === 0 || query.length === 0) return 0;
-
-  const foldedText = foldThreadSearchCase(text);
+export function compileThreadSearch(query: string) {
   const foldedQuery = foldThreadSearchCase(query);
   const words = foldedQuery.split(/\s+/);
-  if (words.length > 1) {
+  // Anchor a leading space to the start of each whitespace run.
+  const anchor = words[0] === "" ? "(?<!\\s)" : "";
+  const pattern =
+    words.length > 1 ? new RegExp(anchor + words.map(escapeRegExp).join("\\s+"), "g") : undefined;
+  return (text: string, offsets?: number[], lengths?: number[]): number => {
+    if (!text || !foldedQuery) return 0;
+    const foldedText = foldThreadSearchCase(text);
+    if (pattern) {
+      let count = 0;
+      for (const match of foldedText.matchAll(pattern)) {
+        if (match[0].length === 0) continue;
+        offsets?.push(match.index);
+        lengths?.push(match[0].length);
+        count += 1;
+      }
+      return count;
+    }
+
     let count = 0;
-    // A leading run starts only where whitespace starts, so a miss scans each run once, not from every offset in it.
-    const anchor = words[0] === "" ? "(?<!\\s)" : "";
-    const pattern = new RegExp(anchor + words.map(escapeRegExp).join("\\s+"), "g");
-    for (const match of foldedText.matchAll(pattern)) {
-      if (match[0].length === 0) continue;
-      offsets?.push(match.index);
-      lengths?.push(match[0].length);
+    let cursor = 0;
+    while (cursor <= foldedText.length - foldedQuery.length) {
+      const offset = foldedText.indexOf(foldedQuery, cursor);
+      if (offset === -1) break;
+      offsets?.push(offset);
+      lengths?.push(foldedQuery.length);
       count += 1;
+      cursor = offset + foldedQuery.length;
     }
     return count;
-  }
-
-  let count = 0;
-  let cursor = 0;
-  while (cursor <= foldedText.length - foldedQuery.length) {
-    const offset = foldedText.indexOf(foldedQuery, cursor);
-    if (offset === -1) break;
-    offsets?.push(offset);
-    lengths?.push(foldedQuery.length);
-    count += 1;
-    cursor = offset + foldedQuery.length;
-  }
-  return count;
+  };
 }
 
 export function countThreadSearchOccurrences(text: string, query: string): number {
-  return scanThreadSearchOccurrences(text, query);
+  return compileThreadSearch(query)(text);
 }
 
 /** Each match's offset in `text`; `lengths` receives each match's length alongside. */
@@ -67,6 +64,6 @@ export function findThreadSearchOccurrences(
   lengths?: number[],
 ): number[] {
   const offsets: number[] = [];
-  scanThreadSearchOccurrences(text, query, offsets, lengths);
+  compileThreadSearch(query)(text, offsets, lengths);
   return offsets;
 }

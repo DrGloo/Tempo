@@ -159,7 +159,9 @@ export const layer = Layer.effectDiscard(
     const hasActiveRun = sql<{ readonly active: number }>`
       SELECT EXISTS (
         SELECT 1 FROM orchestration_v2_projection_runs
-        WHERE status IN ('preparing', 'starting', 'running')
+        -- Match the recovery index predicate before narrowing to work that needs power.
+        WHERE status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
+          AND status NOT IN ('queued', 'waiting')
       ) AS active
     `.pipe(
       Effect.map((rows) => rows[0]?.active === 1),

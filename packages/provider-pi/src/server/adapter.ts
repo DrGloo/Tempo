@@ -426,6 +426,8 @@ interface ActivePiTurn {
   latestCompactionAfterTokens: number | null;
   lastLiveUsedTokens: number | null;
   lastMessageUsage: PiMessageTokenUsage | undefined;
+  readonly messageUsage: Map<number, PiMessageTokenUsage & { cacheCreationTokens: number }>;
+  hasSubagents: boolean;
   settleProbeGeneration: number;
   /** An extension may start compaction immediately after Pi emits agent_settled. */
   settleWhenIdle: boolean;
@@ -1044,6 +1046,17 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         };
       };
 
+      // Streaming counters replace the previous sample for the same message.
+      const recordUsage = (turn: ActivePiTurn, usage: unknown) => {
+        const sample = piMessageTokenUsage(usage);
+        if (sample.inputTokens === undefined && sample.outputTokens === undefined) return;
+        turn.lastMessageUsage = sample;
+        turn.messageUsage.set(turn.messageOrdinal, {
+          ...sample,
+          cacheCreationTokens: nonNegativeInteger(usage, "cacheWrite") ?? 0,
+        });
+      };
+
       const rememberModelContextWindow = (model: unknown): number | null => {
         const provider = recordString(model, "provider");
         const id = recordString(model, "id");
@@ -1192,7 +1205,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         Effect.fnUntraced(function* (turn: ActivePiTurn, usage: unknown) {
           const usedTokens = nonNegativeInteger(usage, "totalTokens");
           if (usedTokens !== undefined && usedTokens > 0) {
-            turn.lastMessageUsage = piMessageTokenUsage(usage);
+            recordUsage(turn, usage);
           }
           if (
             usedTokens === undefined ||
@@ -1658,6 +1671,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
           },
         });
         if (toolName === "subagent") {
+          turn.hasSubagents = true;
           yield* emitSubagentTasks(turn, toolCallId, resultRecord, completed);
         }
       });
@@ -2260,7 +2274,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         };
       });
 
-      const finalizeTurn = Effect.fnUntraced(function* (state: PiThreadState, readUsage = true) {
+      const finalizeTurn = Effect.fnUntraced(function* (state: PiThreadState, connected = true) {
         const turn = state.activeTurn;
         if (turn === null) return;
         state.activeTurn = null;
@@ -2284,13 +2298,32 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         yield* cancelPendingPrompts(completedAt);
         // Native commands can switch sessions unseen; keep grants only when the session was confirmed.
         if (turn.sessionFileVerified !== true) sessionApprovals.clear();
-        // Stop clears Pi's queue, so an unread steer was dropped; otherwise Pi read it before settling.
+        // Only normal settlement implies that Pi drained its queue.
         for (const messageId of turn.unreadSteers.splice(0)) {
-          yield* emitSteerStatus(turn, messageId, interrupted ? "cancelled" : "completed");
+          yield* emitSteerStatus(
+            turn,
+            messageId,
+            interrupted || !connected ? "cancelled" : "completed",
+          );
         }
         const treeRefs =
           turn.stopTreeRefs !== undefined ? turn.stopTreeRefs : yield* captureTurnTreeRefs();
-        const tokenUsage = readUsage ? yield* readTokenUsage(turn, completedAt) : undefined;
+        const tokenUsage = connected ? yield* readTokenUsage(turn, completedAt) : undefined;
+        const totals = {
+          inputTokens: 0,
+          outputTokens: 0,
+          cachedInputTokens: 0,
+          cacheCreationTokens: 0,
+        };
+        let complete = turn.messageUsage.size === turn.messageOrdinal;
+        for (const sample of turn.messageUsage.values()) {
+          if (sample.inputTokens === undefined || sample.outputTokens === undefined)
+            complete = false;
+          totals.inputTokens += sample.inputTokens ?? 0;
+          totals.outputTokens += sample.outputTokens ?? 0;
+          totals.cachedInputTokens += sample.cachedInputTokens ?? 0;
+          totals.cacheCreationTokens += sample.cacheCreationTokens;
+        }
         const failure = interrupted ? null : (turn.rejectedPromptFailure ?? turn.failure);
         yield* emit({
           type: "provider_turn.updated",
@@ -2307,6 +2340,17 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             status: interrupted ? "interrupted" : failure !== null ? "failed" : "completed",
             completedAt,
             ...(tokenUsage === undefined ? {} : { tokenUsage }),
+            ...(turn.messageUsage.size === 0
+              ? {}
+              : {
+                  turnTokenUsage: {
+                    ...totals,
+                    usageScope: "main_agent",
+                    usageStatus:
+                      complete && !interrupted && failure === null ? "complete" : "partial",
+                    hasSubagents: turn.hasSubagents,
+                  },
+                }),
             ...(turn.reportedModel === undefined ? {} : { model: turn.reportedModel }),
           },
         });
@@ -2601,6 +2645,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             if (turn === null) return;
             const message = event["message"];
             if (recordString(message, "role") !== "assistant") return;
+            recordUsage(turn, recordField(message, "usage"));
             // A message that stops without tool calls answers; a steer read after it continues the
             // same run, so without the phase the answer would fold away with the later work.
             if (recordString(message, "stopReason") === "stop") {
@@ -3829,6 +3874,8 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
               latestCompactionAfterTokens: null,
               lastLiveUsedTokens: null,
               lastMessageUsage: undefined,
+              messageUsage: new Map(),
+              hasSubagents: false,
               settleProbeGeneration: 0,
               settleWhenIdle: false,
               compactionCancelled: false,

@@ -43,7 +43,12 @@ function* planHeadings(lines: readonly string[]) {
 }
 
 function firstPlanHeading(planMarkdown: string) {
-  const source = planMarkdown.replace(/^\uFEFF/, "").replace(/\r\n?|\n/g, "\n");
+  const first = /^(?:\uFEFF)?( {0,3}#{1,6}[ \t]+[^\r\n]*)/.exec(planMarkdown)?.[1];
+  // A reference link in the title can depend on definitions later in the plan.
+  const source =
+    first && headingText(first) && !first.includes("[")
+      ? first
+      : planMarkdown.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
   const [title] = planHeadings(source.split("\n"));
   return title && { ...title, source };
 }

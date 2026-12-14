@@ -127,6 +127,9 @@ function markdownThreadFindText(
     theme: "dark" | "light" | undefined;
   },
 ): string[] {
+  if (/^[\p{L}\p{N}][\p{L}\p{N} ,!?]*[\p{L}\p{N}.!?]$/u.test(markdown)) {
+    return [markdown];
+  }
   const processor = userMessage
     ? userProcessor
     : lineBreaks

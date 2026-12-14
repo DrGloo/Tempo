@@ -1002,6 +1002,7 @@ function visitLinkTails(
   text: string,
   visit: (href: string, from: number, to: number, start: number, image: boolean) => void,
 ) {
+  if (!text.includes("](")) return;
   const { markdown, boundaries } = linkScanSource(text);
   const scanDestination = markdownLinkDestinationScanner(markdown);
   const paragraphEnd = markdownRunEndFinder(markdown, /\n[ \t\r]*\n/g);

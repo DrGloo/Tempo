@@ -333,6 +333,14 @@ it("uses standard routing when the catalog has no default service tier", () => {
 });
 
 it("marks the most preferred available model as default", () => {
+  const available = applyPreferredCodexDefaultModel([
+    { slug: "gpt-6-astra", name: "Astra", isCustom: false, isDefault: true, capabilities: null },
+    { slug: "openai.gpt-6.3-astra", name: "Astra 6.3", isCustom: false, capabilities: null },
+  ]);
+  assert.deepEqual(
+    available.filter((model) => model.isDefault).map((model) => model.slug),
+    ["openai.gpt-6.3-astra"],
+  );
   const models = applyPreferredCodexDefaultModel([
     { slug: "gpt-5.6-terra", name: "GPT-5.6-Terra", isCustom: false, capabilities: null },
     { slug: "gpt-5.4", name: "GPT-5.4", isCustom: false, isDefault: true, capabilities: null },

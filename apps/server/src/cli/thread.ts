@@ -550,6 +550,7 @@ export const readLatestMessages = Effect.fn("cli.thread.readLatestMessages")(fun
     OrchestratorMcpThreadReadResult,
   );
   let messages: Array<OrchestratorMcpThreadTimelineItem> = [];
+  if (count === 0) return { thread, messages };
   // The newest window has no upper bound, so items added since the first
   // read are still shown.
   let before: number | undefined;
