@@ -1,3 +1,5 @@
+import { autoRoutingBlockedBannerItem } from "./chat/ComposerAutoRouting";
+import { autoRoutingBlockedResult } from "@drgloo/client-runtime/auto-mode";
 import { m, useMessages } from "../i18n/messages";
 import { thrownErrorMessage } from "@drgloo/client-runtime/errors";
 import { useGT } from "gt-react";
@@ -983,7 +985,14 @@ export default function ChatView(props: ChatViewProps) {
         now: Date.parse(`${nowMinute}:00Z`),
       })
     : null;
-  const draftFallback = draftModelResolution?.fallback ? draftModelResolution : null;
+  const draftFallback =
+    draftModelResolution?.fallback &&
+    !(
+      draftThread?.modelRouting?.mode === "auto" &&
+      environmentById.get(draftThread.environmentId)?.serverConfig?.autoMode
+    )
+      ? draftModelResolution
+      : null;
   const localDraftThread = draftThread
     ? buildLocalDraftThread(
         threadId,
@@ -2985,7 +2994,30 @@ export default function ChatView(props: ChatViewProps) {
     messages,
   );
   const threadHandoffBannerItem = useThreadHandoffBannerItem(activeThreadShell);
+  const latestRunProjection =
+    serverLatestRun === null
+      ? null
+      : (serverProjection?.runs.find((run) => run.id === serverLatestRun.runId) ?? null);
+
+  const [dismissedAutoBlockedRunId, setDismissedAutoBlockedRunId] = useState<string | null>(null);
+  const openModelPickerStable = useStableCallback(() => composerRef.current?.toggleModelPicker());
+  const autoBlocked = autoRoutingBlockedResult(latestRunProjection, activeThread);
   const composerBannerItems = (() => {
+    const autoBlockedItems =
+      autoBlocked && latestRunProjection && latestRunProjection.id !== dismissedAutoBlockedRunId
+        ? [
+            autoRoutingBlockedBannerItem(
+              {
+                blocked: autoBlocked,
+                providers: providerStatuses,
+                onChooseModel: openModelPickerStable,
+                onOpenProviderSettings: (instanceId) => openProviderSetupStable(instanceId),
+                onDismiss: () => setDismissedAutoBlockedRunId(latestRunProjection.id),
+              },
+              messages,
+            ),
+          ]
+        : [];
     const handoffItems = threadHandoffBannerItem === null ? [] : [threadHandoffBannerItem];
     const fallbackSelection = draftFallback?.selection;
     const defaultSelection =
@@ -3060,6 +3092,7 @@ export default function ChatView(props: ChatViewProps) {
     if (!localCheckoutBranchMismatch || !showBranchMismatchBanner || !activeBranchMismatchKey) {
       return [
         ...archivedItems,
+        ...autoBlockedItems,
         ...fallbackItems,
         ...limitRecoveryItems,
         ...extensionStatusItems,
@@ -3073,6 +3106,7 @@ export default function ChatView(props: ChatViewProps) {
     }
     return [
       ...archivedItems,
+      ...autoBlockedItems,
       ...fallbackItems,
       ...limitRecoveryItems,
       ...extensionStatusItems,
@@ -3341,13 +3375,9 @@ export default function ChatView(props: ChatViewProps) {
   const environmentServerConfig = environmentById.get(environmentId)?.serverConfig;
   const environmentAutoModeSupported =
     environmentServerConfig == null ? null : environmentServerConfig.autoMode === true;
-  const latestRunProjection =
-    serverLatestRun === null
-      ? null
-      : (serverProjection?.runs.find((run) => run.id === serverLatestRun.runId) ?? null);
-
   const {
     autoModelRouting,
+    modelPickerAuto,
     getModelDisabledReason,
     handleRuntimeModeChangeStable,
     onEnvModeChangeStable,
@@ -3369,6 +3399,7 @@ export default function ChatView(props: ChatViewProps) {
     runtimeMode,
     isLocalDraftThread,
     autoModeSupported: environmentAutoModeSupported,
+    routingDecision: latestRunProjection?.routing,
     autoRoutingBlocked:
       latestRunProjection?.status === "failed" && latestRunProjection.routingBlocked != null,
     composerModelPick: composerModelSelectionExplicit ? composerSelectedModelSelection : null,
@@ -4341,6 +4372,7 @@ export default function ChatView(props: ChatViewProps) {
                                 onChangeActivePendingUserInputCustomAnswer={
                                   onChangeActivePendingUserInputCustomAnswer
                                 }
+                                modelPickerAuto={modelPickerAuto}
                                 onProviderModelSelect={onProviderModelSelectStable}
                                 onOpenProviderSetup={openProviderSetupStable}
                                 getModelDisabledReason={getModelDisabledReason}

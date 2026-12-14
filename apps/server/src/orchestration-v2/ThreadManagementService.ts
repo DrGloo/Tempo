@@ -847,7 +847,10 @@ const make = Effect.gen(function* () {
                 ? undefined
                 : yield* orchestrator.getThreadRecords(forkSourceId, ["providerThreads", "runs"]);
             // The router picks this send's model among the project's enabled instances.
-            if (Orchestrator.awaitsAutoLeadRouting({ ...records, thread: autoThread }, forkSource))
+            if (
+              Orchestrator.awaitsAutoLeadRouting({ ...records, thread: autoThread }, forkSource) ||
+              Orchestrator.routesNewAutoTurn({ ...records, thread: autoThread }, command)
+            )
               return;
           }
           // Otherwise the send runs on the model it picked, or the thread's own.

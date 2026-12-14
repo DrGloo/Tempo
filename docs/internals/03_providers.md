@@ -96,6 +96,13 @@ Every consumer of `modelSelection` (adapters, the picker, usage, limit recovery,
 working unchanged, and no adapter can receive "auto" as a model id, the trap the `"Default"`
 sentinel already taught. Leaving Auto only clears the flag.
 
+An upstream sync once left the router intact but removed Auto from chat. The capability and
+routing fields are optional for compatibility, so losing them still compiles. When merging upstream,
+keep `ServerConfig.autoMode` in the host snapshot and pass the Auto choice through the composer.
+A new thread carries `modelRouting` on launch. An existing thread sends `thread.model-routing.set`
+and its live provider session must reflect the change on the next turn. A missing flag silently
+falls back to manual selection, so a passing router unit test alone cannot verify these paths.
+
 The router ([`autoRouting.ts`](../../packages/shared/src/autoRouting.ts)) is a pure function of
 provider snapshots, settings and the request, so web and mobile can preview with the same code the
 server runs at dispatch. The server's result is authoritative. Server-only inputs (workspace models,

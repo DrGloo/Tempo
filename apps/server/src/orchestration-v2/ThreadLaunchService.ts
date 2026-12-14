@@ -1,12 +1,13 @@
+import { latestExecutedRun } from "@drgloo/shared/orchestrationV2ThreadError";
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
 import * as ProjectCloneTracker from "../project/ProjectCloneTracker.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
 import { resolveProjectSettings } from "@drgloo/shared/projectSettings";
 import {
-  type ModelRouting,
   CommandId,
   type ChatAttachment,
   type MessageId,
+  type ModelRouting,
   type ModelSelection,
   type OrchestrationV2Actor,
   type OrchestrationV2CreationSource,
@@ -306,6 +307,10 @@ export class ThreadLaunchService extends Context.Service<
       | ThreadManagement.ThreadManagementProviderInstanceDisabledError
     >;
     readonly prepareRun: (input: ThreadLaunchPreparationInput) => Effect.Effect<void>;
+    /** Restarts worktree setup a blocked Auto launch asked for, when none is running. */
+    readonly resumeBlockedWorkspace: (
+      input: Pick<ThreadLaunchPreparationInput, "commandId" | "threadId">,
+    ) => Effect.Effect<void>;
   }
 >()("@drgloo/tempo/orchestration-v2/ThreadLaunchService") {}
 
@@ -1243,6 +1248,16 @@ const make = Effect.gen(function* () {
               runId,
             })
             .pipe(Effect.mapError(mapError(input, "release-run", threadId)));
+        } else if (tracked) {
+          // A blocked Auto launch has no run to release; messages sent while its worktree was
+          // being set up queued behind it and start now.
+          yield* threads
+            .dispatch({
+              type: "queue.resume",
+              commandId: CommandId.make(`${input.commandId}:resume-queue`),
+              threadId,
+            })
+            .pipe(Effect.ignore);
         }
         workspaceReleased = true;
         yield* releaseWorkspace;
@@ -1524,11 +1539,14 @@ const make = Effect.gen(function* () {
       }
 
       const launchReceipt = yield* readReceipt(input, input.commandId);
-      yield* threads.assertProviderInstanceEnabled({
-        projectId: input.projectId,
-        commandId: input.commandId,
-        instanceId: input.modelSelection.instanceId,
-      });
+      // An Auto selection is only a preview: the first message routes among enabled instances.
+      if (input.modelRouting === undefined) {
+        yield* threads.assertProviderInstanceEnabled({
+          projectId: input.projectId,
+          commandId: input.commandId,
+          instanceId: input.modelSelection.instanceId,
+        });
+      }
       return yield* Effect.gen(function* () {
         // Recover ids from accepted launch receipts before allocating; retries have no client id and new ids collide with receipts.
         const reusableLaunchReceipt =
@@ -1625,6 +1643,7 @@ const make = Effect.gen(function* () {
                 title: input.title,
                 ...(input.titleRenamed === true ? { titleRenamed: true } : {}),
                 modelSelection: input.modelSelection,
+                ...(input.modelRouting === undefined ? {} : { modelRouting: input.modelRouting }),
                 runtimeMode: input.runtimeMode,
                 interactionMode: input.interactionMode,
                 branch: initialBranch,
@@ -1683,6 +1702,7 @@ const make = Effect.gen(function* () {
                 commandId: messageCommandId,
                 threadId,
                 modelSelection: input.modelSelection,
+                ...(input.modelRouting === undefined ? {} : { modelRouting: input.modelRouting }),
                 dispatchMode: { type: "defer_start", workspaceStrategy },
                 createdBy: input.createdBy,
                 creationSource: input.creationSource,
@@ -1745,9 +1765,16 @@ const make = Effect.gen(function* () {
                 : yield* threads
                     .getThreadRecords(threadId, ["runs"], { runIds: [runId] })
                     .pipe(Effect.mapError(mapError(input, "update-thread", threadId)));
+            // A blocked Auto message started no run, but the thread still gets the workspace it
+            // asked for, so the send that routes later starts there, not in the shared checkout.
+            const routingBlocked =
+              current?.runs.some((run) => run.id === runId && run.routingBlocked !== undefined) ===
+              true;
             if (
               current !== null &&
-              !current.runs.some((run) => run.id === runId && run.status === "preparing")
+              (routingBlocked
+                ? current.thread.worktreePath !== null
+                : !current.runs.some((run) => run.id === runId && run.status === "preparing"))
             ) {
               return yield* releasePreparation(input.commandId);
             }
@@ -1811,7 +1838,7 @@ const make = Effect.gen(function* () {
                   : { linkOrigin: committedThread.linkOrigin }),
               },
               threadId,
-              runId,
+              routingBlocked ? null : runId,
               input.commandId,
             );
           }).pipe(Effect.onError(() => releasePreparation(input.commandId)));
@@ -1898,6 +1925,7 @@ const make = Effect.gen(function* () {
     thread: OrchestrationV2ThreadProjection["thread"],
     run: OrchestrationV2ThreadProjection["runs"][number],
     workspacePreparation: ThreadLaunchWorkspaceStrategy,
+    releaseRunId: RunId | null = run.id,
   ) {
     const { messages } = yield* threads.getThreadRecords(input.threadId, ["messages"], {
       messageIds: [run.userMessageId],
@@ -1936,9 +1964,43 @@ const make = Effect.gen(function* () {
             }),
       },
       input.threadId,
-      run.id,
+      releaseRunId,
     );
   });
+
+  // A blocked Auto launch sets up its worktree without a run to retry, so a failed setup, or one a
+  // restart cut short, starts again on the next message. Messages stay queued until it finishes.
+  const resumeBlockedWorkspace: ThreadLaunchService["Service"]["resumeBlockedWorkspace"] =
+    Effect.fn("ThreadLaunchService.resumeBlockedWorkspace")(function* (input) {
+      yield* Effect.gen(function* () {
+        const { thread, runs } = yield* threads.getThreadRecords(input.threadId, ["runs"]);
+        const blocked = latestExecutedRun(runs);
+        const workspacePreparation = blocked?.workspacePreparation;
+        if (
+          thread.worktreePath !== null ||
+          blocked?.routingBlocked === undefined ||
+          workspacePreparation?.type !== "worktree" ||
+          (yield* setupTracker.get(input.threadId))?.phase === "running" ||
+          !(yield* reservePreparation(input.commandId))
+        ) {
+          return;
+        }
+        yield* scheduleRunPreparation(
+          { ...input, runId: blocked.id },
+          thread,
+          blocked,
+          workspacePreparation,
+          null,
+        ).pipe(Effect.onError(() => releasePreparation(input.commandId)));
+      }).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Blocked Auto workspace setup could not restart", {
+            threadId: input.threadId,
+            cause,
+          }),
+        ),
+      );
+    });
 
   const resolveClientWorkspaceStrategy: ThreadLaunchService["Service"]["resolveClientWorkspaceStrategy"] =
     Effect.fn("ThreadLaunchService.resolveClientWorkspaceStrategy")(function* (input) {
@@ -1974,6 +2036,7 @@ const make = Effect.gen(function* () {
     resolveClientWorkspaceStrategy,
     retryPreparation,
     prepareRun,
+    resumeBlockedWorkspace,
   });
 });
 

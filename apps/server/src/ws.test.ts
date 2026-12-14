@@ -1577,6 +1577,7 @@ it.effect.each([
       if (discovery === "direct-settled") {
         assert.equal(resolveAvailableCalls, 0);
       }
+      assert.isTrue(snapshot.config.autoMode, "Clients hide Auto unless the host advertises it");
       assert.isFalse(snapshot.config.settings.defaultAutoPull);
       assert.deepEqual(snapshot.config.keybindings, omitKeybindings ? [] : initialKeybindings);
       const duringDiscovery = yield* settings.updateSettings({ defaultAutoPull: true });

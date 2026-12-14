@@ -263,7 +263,7 @@ describe("V2 environment commands", () => {
     }).pipe(Effect.provide(layerTestRandom)),
   );
 
-  it.effect("preserves an existing worktree and branch during first-message launch", () =>
+  it.effect("preserves Auto, worktree and branch during first-message launch", () =>
     Effect.gen(function* () {
       const launches: OrchestrationV2ThreadLaunchInput[] = [];
       const supervisor = yield* makeSupervisor({ commands: [], projects: [], launches });
@@ -287,6 +287,7 @@ describe("V2 environment commands", () => {
             modelSelection: v2Projection.thread.modelSelection,
             runtimeMode: "full-access",
             interactionMode: "default",
+            modelRouting: { mode: "auto" },
             branch: "feature",
             worktreePath: "/workspace/project-worktrees/feature",
             createdAt: "2026-06-20T00:00:00.000Z",
@@ -299,6 +300,7 @@ describe("V2 environment commands", () => {
         threadId: v2ThreadId,
         title: "Continue here",
         generateTitle: true,
+        modelRouting: { mode: "auto" },
         // A group draft's thread starts in its group.
         group: { id: "group-1", name: "Launch" },
         workspaceStrategy: {

@@ -1,5 +1,5 @@
 import type { EnvironmentThreadShell } from "@drgloo/client-runtime/state/shell";
-import type { ModelRouting, UnifiedSettings } from "@drgloo/contracts";
+import type { ModelRouting, RoutingDecision, UnifiedSettings } from "@drgloo/contracts";
 import {
   AUTO_MODEL_ROUTING,
   isAutoModelRouting,
@@ -75,6 +75,7 @@ interface ComposerSelectionInput {
   readonly autoModeSupported: boolean | null;
   /** The thread's latest run is an Auto dispatch the router blocked, so it is still unresolved. */
   readonly autoRoutingBlocked: boolean;
+  readonly routingDecision?: RoutingDecision | undefined;
   /** A model picked in the composer that the thread has not taken yet. */
   readonly composerModelPick: ModelSelection | null;
   readonly canOverrideServerThreadEnvMode: boolean;
@@ -153,11 +154,10 @@ export function useComposerSelection(input: ComposerSelectionInput) {
     pendingModelPick: threadHasUntakenModelPick,
   });
   const inAuto = isAutoModelRouting(modelRouting);
-  // A thread that ran on a routed model keeps it; a blocked one routes again on its next send.
+  // Show the last actual pick until the server resolves the next turn.
   const autoResolved =
     activeThread !== undefined && threadHasStarted(activeThread) && !autoRoutingBlocked;
   const providersLoading = providerStatuses.length === 0;
-  // A routed thread keeps its model, so only an unrouted one previews the router's pick.
   const previewAutoModel = () => {
     if (autoResolved || autoModeSupported === false || providersLoading) return null;
     const preview = previewAutoLeadRoute({
@@ -221,6 +221,7 @@ export function useComposerSelection(input: ComposerSelectionInput) {
   const modelPickerAuto = autoOffered
     ? {
         selected: inAuto,
+        decision: autoResolved ? input.routingDecision : undefined,
         resolved: autoResolved,
         loading: providersLoading && !autoResolved,
         model: autoModel,

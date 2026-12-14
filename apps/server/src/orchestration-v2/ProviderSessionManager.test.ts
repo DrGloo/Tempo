@@ -1731,6 +1731,73 @@ it.effect("ProviderSessionManagerV2 resumes a thread natively again after its st
   }),
 );
 
+it.effect("ProviderSessionManagerV2 follows Auto on a live session without a new credential", () =>
+  Effect.gen(function* () {
+    const state = yield* Ref.make(emptyState);
+    yield* Effect.gen(function* () {
+      const eventSink = yield* EventSink.EventSinkV2;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+      const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+      const now = yield* DateTime.now;
+      const threadId = ThreadId.make("thread-provider-session-manager-auto-toggle");
+      const providerSessionId = yield* idAllocator.allocate.providerSession({
+        threadId,
+        providerInstanceId: modelSelection.instanceId,
+      });
+      yield* eventSink.write({
+        events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
+      });
+      const runtime = yield* manager.open({
+        threadId,
+        providerSessionId,
+        modelSelection,
+        runtimePolicy,
+      });
+      const providerThread = makeProviderThread({
+        idAllocator,
+        threadId,
+        providerSessionId,
+        now,
+        nativeThreadId: `native-${threadId}`,
+      });
+      const manual = (yield* projectionStore.getThreadProjection(threadId)).thread;
+      const opened = yield* mcpSessions.read(threadId);
+      assert.isFalse(opened?.capabilities?.has("auto"));
+      const startTurn = (ordinal: number, appThread: OrchestrationV2AppThread) =>
+        Effect.gen(function* () {
+          const runId = idAllocator.derive.run({ threadId, ordinal });
+          yield* runtime.startTurn({
+            appThread,
+            threadId,
+            runId,
+            runOrdinal: ordinal,
+            providerTurnOrdinal: ordinal,
+            attemptId: idAllocator.derive.runAttempt({ runId, attemptOrdinal: 1 }),
+            rootNodeId: idAllocator.derive.rootNode({ runId }),
+            providerThread,
+            message: {
+              createdBy: "user",
+              creationSource: "web",
+              messageId: yield* idAllocator.allocate.message({ threadId, ordinal }),
+              text: "turn",
+              attachments: [],
+            },
+            modelSelection,
+            runtimePolicy,
+          });
+          return yield* mcpSessions.read(threadId);
+        });
+
+      const auto = yield* startTurn(1, { ...manual, modelRouting: { mode: "auto" } });
+      assert.isTrue(auto?.capabilities?.has("auto"));
+      assert.equal(auto?.authorizationHeader, opened?.authorizationHeader);
+      assert.isFalse((yield* startTurn(2, manual))?.capabilities?.has("auto"));
+    }).pipe(Effect.provide(layerTest({ state, idleTimeoutMs: 60_000 })));
+  }),
+);
+
 it.effect(
   "ProviderSessionManagerV2 keeps a shared session a sibling is busy on when releasing",
   () =>

@@ -13,6 +13,7 @@ import {
   DEFAULT_PROVIDER_HEALTH_REFRESH_INTERVAL,
   isProviderAvailable,
   type ModelTier,
+  type ModelSelection,
   type ProviderInstanceId,
   resolveProjectAutoModePolicy,
   resolveProjectProviderInstanceEnabled,
@@ -91,6 +92,74 @@ export function autoLeadDemandForPolicy(
   policy: AutoModePolicy | undefined = DEFAULT_AUTO_MODE_POLICY,
 ): AutoRoutingDemand {
   return policy === "speed" || policy === "cost_efficient" ? "standard" : "deep";
+}
+
+/** Unknown or elliptical prompts keep the previous demand so a follow-up doesn't churn sessions. */
+export function autoPromptDemand(
+  text: string,
+  hasAttachments = false,
+): AutoRoutingDemand | undefined {
+  const prompt = text.trim();
+  if (prompt.startsWith("/")) return undefined;
+  if (!prompt) return hasAttachments ? "standard" : undefined;
+  if (
+    !hasAttachments &&
+    prompt.length < 180 &&
+    /^(?:what (?:is|does)|where (?:is|are)|who (?:is|wrote)|how many)\b/i.test(prompt) &&
+    !/\b(?:and|then|implement|fix|investigate|debug)\b/i.test(prompt)
+  )
+    return "light";
+  if (
+    prompt.length > 4000 ||
+    /\b(?:architecture|redesign|migration|migrate|race condition|deadlock|data loss|authentication|authorization|security|concurrency|production incident|distributed|root cause|cross[- ]platform|end[- ]to[- ]end|multi[- ](?:service|package)|deep(?:ly)? (?:review|investigate|analy[sz]e))\b/i.test(
+      prompt,
+    )
+  )
+    return "deep";
+  if (
+    hasAttachments ||
+    prompt.length > 400 ||
+    /\b(?:implement|build|create|debug|refactor|investigate|integrate|review|diagnose|optimi[sz]e|benchmark|design|add tests?)\b/i.test(
+      prompt,
+    )
+  )
+    return "standard";
+  if (
+    /^(?:hi|hey|hello|thanks|thank you)[.!?]*$/i.test(prompt) ||
+    /\b(?:typos?|spelling|rename|summari[sz]e|translate|rephrase|formatting|one[- ]liner|list (?:the )?files)\b/i.test(
+      prompt,
+    )
+  )
+    return "light";
+  if (/\b(?:fix|update|change|add|write|explain|check|remove|replace)\b/i.test(prompt))
+    return "standard";
+  return undefined;
+}
+
+const effortChoices = {
+  light: ["low", "minimal", "medium"],
+  standard: ["medium", "normal", "high", "low"],
+  deep: ["high", "xhigh", "max", "medium"],
+};
+
+function selectionFor(candidate: Candidate, demand: AutoRoutingDemand): ModelSelection {
+  const selection = { instanceId: candidate.provider.instanceId, model: candidate.model.slug };
+  const controls = candidate.model.capabilities?.optionDescriptors ?? [];
+  const effort =
+    controls.find((option) => option.role === "reasoning") ??
+    controls.find(
+      (option) =>
+        option.role === undefined &&
+        /^(?:reasoning_?effort|effort|reasoning|thinking_level|thought_level|variant)$/i.test(
+          option.id,
+        ),
+    );
+  if (effort?.type !== "select") return selection;
+  for (const level of effortChoices[demand]) {
+    const choice = effort.options.find((option) => option.id.toLowerCase() === level);
+    if (choice) return { ...selection, options: [{ id: effort.id, value: choice.id }] };
+  }
+  return selection;
 }
 
 function minimumTier(role: AutoRoutingRole, demand: AutoRoutingDemand): ModelTier | "any" {
@@ -453,7 +522,7 @@ export function routeAuto(input: AutoRouteInput): AutoRouteResult {
 
   const reasonList = [...reasons];
   const alternatives: AutoRouteAlternative[] = ranked.slice(1).map((candidate) => ({
-    selection: { instanceId: candidate.provider.instanceId, model: candidate.model.slug },
+    selection: selectionFor(candidate, demand),
     ...(candidate.tier ? { tier: candidate.tier } : {}),
     headroomState: candidate.headroom.state,
     ...(candidate.headroom.percent !== undefined
@@ -464,7 +533,7 @@ export function routeAuto(input: AutoRouteInput): AutoRouteResult {
 
   return {
     status: "selected",
-    selection: { instanceId: best.provider.instanceId, model: best.model.slug },
+    selection: selectionFor(best, demand),
     decision: {
       policy,
       role,

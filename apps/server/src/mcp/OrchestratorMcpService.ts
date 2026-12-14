@@ -3453,7 +3453,11 @@ const make = Effect.gen(function* () {
         parent,
         target:
           routed !== undefined
-            ? { providerInstanceId: routed.selection.instanceId, model: routed.selection.model }
+            ? {
+                providerInstanceId: routed.selection.instanceId,
+                model: routed.selection.model,
+                ...(routed.selection.options ? { options: routed.selection.options } : {}),
+              }
             : autoTarget === undefined
               ? input.target
               : undefined,

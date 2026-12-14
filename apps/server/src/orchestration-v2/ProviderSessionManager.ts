@@ -87,6 +87,8 @@ import * as IdAllocator from "@drgloo/provider-core/server/IdAllocator";
 import * as ProviderEventIngestor from "./ProviderEventIngestor.ts";
 import * as ProviderAdapter from "@drgloo/provider-core/server/ProviderAdapter";
 import { makeProviderFailure } from "@drgloo/provider-core/server/failure";
+import { leadsAutoTeam } from "./autoDelegation.ts";
+import { TEMPO_AUTO_MCP_CAPABILITY } from "@drgloo/provider-core/server/orchestrationInstructions";
 import {
   endOrphanedNativeSubagent,
   endRunlessRootTurns,
@@ -771,10 +773,14 @@ export const layerWithOptions = (
                 if (Option.getOrElse(backgroundWait, () => false)) {
                   capabilities.add("background-wait");
                 }
-                const subagent = yield* projectionStore.getThread(threadId).pipe(
-                  Effect.map((thread) => thread.lineage.relationshipToParent === "subagent"),
-                  Effect.orElseSucceed(() => false),
+                const { subagent, autoMode } = yield* projectionStore.getThread(threadId).pipe(
+                  Effect.map((thread) => ({
+                    subagent: thread.lineage.relationshipToParent === "subagent",
+                    autoMode: leadsAutoTeam(thread),
+                  })),
+                  Effect.orElseSucceed(() => ({ subagent: false, autoMode: false })),
                 );
+                if (autoMode) capabilities.add(TEMPO_AUTO_MCP_CAPABILITY);
                 const existing = yield* mcpSessions.read(threadId);
                 if (existing !== undefined) {
                   // Reserve before async validation so release cannot revoke between validation and reservation.
@@ -796,6 +802,8 @@ export const layerWithOptions = (
                     resolved.thread.providerInstanceId === providerInstanceId &&
                     resolved.capabilities.has("preview") === browserToolsAvailable &&
                     resolved.capabilities.has("device") === deviceToolsAvailable &&
+                    resolved.capabilities.has(TEMPO_AUTO_MCP_CAPABILITY) ===
+                      capabilities.has(TEMPO_AUTO_MCP_CAPABILITY) &&
                     // A failed capability read cannot tell that the live credential is wrong.
                     (Option.isNone(backgroundWait) ||
                       resolved.capabilities.has("background-wait") === backgroundWait.value) &&
@@ -867,6 +875,22 @@ export const layerWithOptions = (
                 return { mcpCredentialId: credential.config.providerSessionId, issued: true };
               }),
             );
+      // Auto can change on a live session. Adapters read this capability each turn, so the stored
+      // session follows the thread without reissuing a credential live MCP clients still hold.
+      const syncAutoCapability = (thread: OrchestrationV2AppThread) =>
+        mcpSessions.read(thread.id).pipe(
+          Effect.flatMap((session) => {
+            if (session === undefined) return Effect.void;
+            const autoLead = leadsAutoTeam(thread);
+            if ((session.capabilities?.has(TEMPO_AUTO_MCP_CAPABILITY) ?? false) === autoLead) {
+              return Effect.void;
+            }
+            const capabilities = new Set(session.capabilities);
+            if (autoLead) capabilities.add(TEMPO_AUTO_MCP_CAPABILITY);
+            else capabilities.delete(TEMPO_AUTO_MCP_CAPABILITY);
+            return mcpSessions.set({ ...session, capabilities });
+          }),
+        );
       const clearMcpSession = (threadId: ThreadId, mcpCredentialId?: string) =>
         mcpCredentialId === undefined
           ? mcpSessionRegistry.revokeThread(threadId).pipe(
@@ -2920,7 +2944,11 @@ export const layerWithOptions = (
             ),
           startTurn: (input) =>
             busyTurn(input, () =>
-              runtime.startTurn(input).pipe(turnMetrics("send", input.modelSelection.model)),
+              syncAutoCapability(input.appThread).pipe(
+                Effect.andThen(
+                  runtime.startTurn(input).pipe(turnMetrics("send", input.modelSelection.model)),
+                ),
+              ),
             ),
           ...(runtime.resumeTurn === undefined
             ? {}

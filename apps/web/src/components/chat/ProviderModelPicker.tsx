@@ -1,5 +1,6 @@
 import {
   ANTIGRAVITY_DEFAULT_MODEL,
+  type RoutingDecision,
   type ProviderInstanceId,
   type EnvironmentId,
   type ProviderDriverKind,
@@ -86,6 +87,7 @@ function lockBackgroundScroll(popup: HTMLElement | null) {
 }
 
 export interface ModelPickerAuto {
+  readonly decision?: RoutingDecision | undefined;
   readonly selected: boolean;
   /** The model Auto runs on, or on a new thread would pick now; null when nothing can run. */
   readonly model: { readonly instanceId: ProviderInstanceId; readonly model: string } | null;
@@ -344,9 +346,19 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   const allModelNames = selectedEntries
     ? selectedEntries.map((selection) => selection.fullLabel).join(", ") || gt("Choose models")
     : undefined;
+  const workflow = autoSelected ? props.auto?.decision?.workflow : undefined;
+  const workflowLabel =
+    workflow === "critique"
+      ? gt("Auto requested two independent reviews")
+      : workflow === "cascade"
+        ? gt("Auto requested an independent review")
+        : workflow === "single"
+          ? gt("Auto selected a single model")
+          : null;
   const triggerTooltipContent = [
     props.triggerLabel ?? allModelNames ?? autoTooltipLabel ?? triggerLabel,
     triggerDetail,
+    workflowLabel,
     shortcutLabel,
   ]
     .filter(Boolean)
@@ -456,6 +468,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
                 autoTooltipLabel ??
                 triggerLabel,
               triggerDetail,
+              workflowLabel,
             ]
               .filter(Boolean)
               .join(", ")}
@@ -534,7 +547,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
               />
             </span>
           ) : null}
-          {props.isComposerOwned ? (
+          {props.isComposerOwned && workflowLabel === null ? (
             <span {...triggerTextProps}>{triggerText}</span>
           ) : (
             <Tooltip>
