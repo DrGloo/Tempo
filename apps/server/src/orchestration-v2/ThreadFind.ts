@@ -8,10 +8,7 @@ import {
   TurnItemId,
 } from "@drgloo/contracts";
 import { searchableMessageSegments, searchablePlanSegments } from "@drgloo/shared/threadFindText";
-import {
-  countThreadSearchOccurrences,
-  findThreadSearchOccurrences,
-} from "@drgloo/shared/threadSearch";
+import { compileThreadSearch, findThreadSearchOccurrences } from "@drgloo/shared/threadSearch";
 import { htmlRenderFromToolItem, mcpAppFromToolItem } from "@drgloo/shared/toolOutput";
 import * as Cache from "effect/Cache";
 import * as Data from "effect/Data";
@@ -131,10 +128,6 @@ function documentFor(row: OrchestrationV2ProjectedTurnItem, count: number): Find
     runId: row.item.runId,
     count,
   };
-}
-
-function countSegments(segments: readonly string[], query: string) {
-  return segments.reduce((sum, text) => sum + countThreadSearchOccurrences(text, query), 0);
 }
 
 const WORD_CHARACTER = /[\p{L}\p{N}]/u;
@@ -501,6 +494,7 @@ export const makeThreadFind = Effect.fn("makeThreadFind")(function* (
               row.type !== "user_input_request" &&
               !(row.type === "user_message" && foldedAnswerRunIds.get(row.entryId) === row.runId),
           );
+        const countMatches = compileThreadSearch(input.query);
         const documents = new Map<number, FindDocument & RenderedDocument>();
         const count = Effect.fnUntraced(function* (row: FindPayload | RenderedDocument) {
           const cached = documents.get(row.position);
@@ -524,7 +518,7 @@ export const makeThreadFind = Effect.fn("makeThreadFind")(function* (
           }
           const document = {
             ...rendered,
-            count: countSegments(rendered.segments, input.query),
+            count: rendered.segments.reduce((sum, text) => sum + countMatches(text), 0),
           };
           documents.set(row.position, document);
           yield* Effect.yieldNow;

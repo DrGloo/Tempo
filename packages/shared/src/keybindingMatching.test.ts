@@ -81,5 +81,8 @@ describe("matchesKeybindingShortcut", () => {
     expect(matchesKeybindingShortcut(typed, ctrlAltEuro, "Win32")).toBe(true);
     expect(matchesKeybindingShortcut(altGraph, ctrlAltEuro, "Win32")).toBe(false);
     expect(matchesKeybindingShortcut(altGraph, ctrlAltEuro, "MacIntel")).toBe(true);
+    expect(
+      matchesKeybindingShortcut({ ...altGraph, key: "e" }, { ...ctrlAltEuro, key: "e" }, "Linux"),
+    ).toBe(false);
   });
 });

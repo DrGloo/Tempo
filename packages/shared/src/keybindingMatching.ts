@@ -174,7 +174,7 @@ export function createKeybindingShortcutMatcher(
   const isMac = isMacPlatform(platform);
   const letterKey = duplicateSymbolLetterKey(event, keyboardLayoutMap);
   const keys =
-    !isMac && event.getModifierState?.("AltGraph") && !/^[a-z0-9]$/i.test(event.key)
+    !isMac && isAltGraphText(event)
       ? new Set<string>()
       : letterKey
         ? new Set([letterKey])
@@ -212,5 +212,8 @@ export function matchesKeybindingShortcut(
 export function isAltGraphText(
   event: Pick<ShortcutEventLike, "key" | "getModifierState">,
 ): boolean {
-  return event.getModifierState?.("AltGraph") === true && !/^[a-z0-9]$/i.test(event.key);
+  return (
+    event.getModifierState?.("AltGraph") === true &&
+    (event.key === "Dead" || /^.$/u.test(event.key))
+  );
 }

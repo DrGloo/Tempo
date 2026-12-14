@@ -989,6 +989,12 @@ export function normalizeTerminalOutput(
   text: string,
   maxChars: number = TERMINAL_OUTPUT_TAIL_CHARS,
 ): { readonly text: string; readonly truncated: boolean } {
+  if (
+    text.length <= maxChars &&
+    !/[^\n\r\x20-\x7e\u00a0-\uffff]|\r(?!\n)|[\ud800-\udbff]$/.test(text)
+  ) {
+    return { text: text.includes("\r") ? text.replaceAll("\r\n", "\n") : text, truncated: false };
+  }
   const state = appendTerminalOutput(EMPTY_TERMINAL_OUTPUT, text, maxChars);
   return { text: state.text, truncated: state.truncated };
 }

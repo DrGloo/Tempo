@@ -46,6 +46,9 @@ describe("workspace file previews", () => {
     expect(hostPreviewMimeTypeFromExtension(`.${extension}`)).toBe(mimeType);
   });
   it("previews a TypeScript file the OS labels as MPEG transport stream as text", () => {
+    expect(filePreviewKind({ name: "home/.zshrc", mimeType: "application/octet-stream" })).toBe(
+      "text",
+    );
     expect(filePreviewKind({ name: "clamp.ts", mimeType: "video/mp2t" })).toBe("text");
   });
   it.each(["ttf"])("previews %s fonts through signed host assets", (extension) => {

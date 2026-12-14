@@ -19,7 +19,7 @@ import type * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import {
   FX_DEFAULT_MODEL_SLUG,
   FX_DRIVER_KIND,
-  FX_EFFORT_OPTION_DESCRIPTOR,
+  fxEffortDescriptor,
   FX_FULL_ACCESS_MODE_ID,
   FX_SUPPORTED_RUNTIME_MODES,
   type FxModelChoice,
@@ -48,7 +48,7 @@ const fxPresentation = (fullAccess: boolean) => ({
     : FX_SUPPORTED_RUNTIME_MODES,
 });
 const FX_MODEL_CAPABILITIES = createModelCapabilities({
-  optionDescriptors: [FX_EFFORT_OPTION_DESCRIPTOR],
+  optionDescriptors: [fxEffortDescriptor()],
 });
 
 /** fx's built-in backends, in the order its `provider` option lists them. */
@@ -66,7 +66,7 @@ interface FxBackendProbe {
   /** Undefined when its status could not be read. */
   readonly signedIn: boolean | undefined;
   readonly signInHint: string;
-  readonly models: ReadonlyArray<string> | undefined;
+  readonly models: ReadonlyArray<typeof FxModel.Type> | undefined;
 }
 
 /**
@@ -91,12 +91,17 @@ const fxModels = (
       ...backends.flatMap((backend) =>
         backend.signedIn === false
           ? []
-          : [...new Set(backend.models)].map((id) => ({
+          : (backend.models ?? []).map(({ id, name, efforts }) => ({
               slug: fxModelSlug(backend.id, id),
-              name: id,
+              name: nonEmptyTrimmed(name ?? undefined) ?? id,
               subProvider: backend.name,
               isCustom: false,
-              capabilities: FX_MODEL_CAPABILITIES,
+              capabilities:
+                efforts == null
+                  ? FX_MODEL_CAPABILITIES
+                  : createModelCapabilities({
+                      optionDescriptors: efforts.length ? [fxEffortDescriptor(efforts)] : [],
+                    }),
             })),
       ),
     ],
@@ -214,7 +219,32 @@ const FxStatus = Schema.fromJsonString(
   }),
 );
 const decodeFxStatus = Schema.decodeUnknownOption(FxStatus);
-const FxModels = Schema.fromJsonString(Schema.Struct({ ids: Schema.Array(Schema.String) }));
+const FxModel = Schema.Struct({
+  id: Schema.String,
+  name: Schema.optional(Schema.NullOr(Schema.String)),
+  efforts: Schema.optional(Schema.NullOr(Schema.Array(Schema.String))),
+});
+const FxModels = Schema.fromJsonString(
+  Schema.Struct({
+    ids: Schema.Array(Schema.String),
+    models: Schema.optional(Schema.Unknown),
+  }),
+);
+const readModelDetails = Schema.decodeUnknownOption(Schema.Array(FxModel));
+function listedModels(list: typeof FxModels.Type) {
+  const details = Option.getOrElse(readModelDetails(list.models), () => []);
+  const byId = new Map(details.map((model) => [model.id.trim(), model] as const));
+  const ids = new Set(list.ids.map((id) => id.trim()).filter(Boolean));
+  return Array.from(ids, (id) => {
+    const model = byId.get(id);
+    const efforts = model?.efforts;
+    return {
+      id,
+      name: model?.name ?? null,
+      efforts: efforts ? [...new Set(efforts.map((level) => level.trim()).filter(Boolean))] : null,
+    };
+  });
+}
 const decodeFxModels = Schema.decodeUnknownOption(FxModels);
 const FxProfileSettings = Schema.fromJsonString(
   Schema.Struct({
@@ -288,9 +318,10 @@ const probeFxBackend = Effect.fn("probeFxBackend")(function* (
   const models =
     signedIn === false
       ? undefined
-      : Option.getOrUndefined(
-          Option.flatMap(yield* readFxCli(settings, ["models", "--json"], env), decodeFxModels),
-        )?.ids.flatMap((id) => nonEmptyTrimmed(id) ?? []);
+      : Option.flatMap(yield* readFxCli(settings, ["models", "--json"], env), decodeFxModels).pipe(
+          Option.map(listedModels),
+          Option.getOrUndefined,
+        );
   return {
     id: backend.id,
     name: backend.name,

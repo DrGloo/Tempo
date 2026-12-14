@@ -3761,6 +3761,11 @@ describe("PiAdapterV2", () => {
       yield* fake.emit({ type: "agent_start" });
       yield* fake.emit({ type: "message_start", message: { role: "assistant" } });
       yield* fake.emit({
+        type: "message_end",
+        message: { role: "assistant", usage: { input: 10, output: 4 } },
+      });
+      yield* fake.emit({ type: "message_start", message: { role: "assistant" } });
+      yield* fake.emit({
         type: "message_update",
         usage: { ...usage, totalTokens: 50_791 },
         assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: "ok" },
@@ -3777,6 +3782,18 @@ describe("PiAdapterV2", () => {
       const completed = yield* takeEvent(
         (event) =>
           event.type === "provider_turn.updated" && event.providerTurn.status === "completed",
+      );
+      assert.deepInclude(
+        completed.type === "provider_turn.updated"
+          ? completed.providerTurn.turnTokenUsage
+          : undefined,
+        {
+          usageStatus: "complete",
+          inputTokens: 50_678,
+          outputTokens: 127,
+          cachedInputTokens: 40_101,
+          cacheCreationTokens: 10_561,
+        },
       );
       assert.deepInclude(
         completed.type === "provider_turn.updated" ? completed.providerTurn.tokenUsage : undefined,
@@ -6146,7 +6163,8 @@ describe("PiAdapterV2", () => {
   it.effect.each([
     { outcome: "Pi reads it", status: "completed" },
     { outcome: "Stop clears it unread", status: "cancelled" },
-  ] as const)("reports a queued steer unread until $outcome", ({ status }) =>
+    { outcome: "Pi exits", status: "cancelled" },
+  ] as const)("reports a queued steer unread until $outcome", ({ status, outcome }) =>
     Effect.gen(function* () {
       const fake = yield* makeFakePi;
       fake.setClearQueue({ steering: ["Steer behind a command"], followUp: [] });
@@ -6186,7 +6204,9 @@ describe("PiAdapterV2", () => {
       const queued = yield* takeEvent((event) => event.type === "steer.updated");
       assert.deepInclude(queued, { messageId, status: "pending" });
 
-      if (status === "completed") {
+      if (outcome === "Pi exits") {
+        yield* fake.closeStdout;
+      } else if (status === "completed") {
         yield* fake.emit({ type: "message_start", message: { role: "user" } });
       } else {
         yield* runtime.interruptTurn({ providerThread, providerTurnId: providerTurnId! });

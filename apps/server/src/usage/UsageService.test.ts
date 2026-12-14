@@ -506,8 +506,10 @@ describe("UsageService", () => {
       const compressed = rollout("compressed-session", 23);
       yield* Effect.promise(async () => {
         await NodeFSP.mkdir(sessions, { recursive: true });
+        const archive = NodePath.join(home, "codex", "archived_sessions");
+        await NodeFSP.mkdir(archive);
         await NodeFSP.writeFile(
-          NodePath.join(sessions, "plain.jsonl"),
+          NodePath.join(archive, "plain.jsonl"),
           rollout("plain-session", 17),
         );
         await NodeFSP.writeFile(compressedPath, NodeZlib.zstdCompressSync(compressed));
@@ -517,7 +519,9 @@ describe("UsageService", () => {
         const first = yield* service.readSummary(WINDOW);
         assert.strictEqual(totalOutputTokens(first), 40);
         assert.strictEqual(
-          first.sources.find((source) => source.fingerprint.provider === "codex")?.distinctSessions,
+          first.sources
+            .filter((source) => source.fingerprint.provider === "codex")
+            .reduce((count, source) => count + source.distinctSessions, 0),
           2,
         );
         assert.deepStrictEqual((yield* service.readSummary(WINDOW)).buckets, first.buckets);
