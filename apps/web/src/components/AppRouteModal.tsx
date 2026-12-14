@@ -16,6 +16,7 @@ import { useNativeTitlebarHeight } from "../lib/windowControlsOverlay";
 import { requestWorkspaceContentFocus, requestWorkspaceFocus } from "../lib/workspaceFocus";
 import { useCloseAppModal } from "./sidebar/mainAppLocation";
 import { GlobalVoiceInputIndicator } from "./chat/GlobalVoiceInputIndicator";
+import { closeOpenPopups } from "./ui/open-popups";
 import { Button } from "./ui/button";
 import { DialogBackdrop } from "./ui/dialog";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
@@ -34,6 +35,8 @@ export function AppRouteModal({
   actionsRef?: RefObject<DialogPrimitive.Root.Actions | null>;
   children: ReactNode;
 }) {
+  // oxlint-disable-next-line tempo/no-unreasoned-state-sync -- a shortcut opens the dialog without an outside press to dismiss existing popups
+  useEffect(closeOpenPopups, []);
   const closeAppModal = useCloseAppModal();
   const [open, setOpen] = useState(true);
   // Text selection that ends on the backdrop is not a dismissal.

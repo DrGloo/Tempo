@@ -26,7 +26,7 @@ import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as ScheduledTaskService from "./ScheduledTaskService.ts";
-import { renderWebhookPrompt } from "./webhookTemplate.ts";
+
 import * as Fiber from "effect/Fiber";
 
 const decodeUpsertInput = Schema.decodeUnknownEffect(ScheduledTaskUpsertInput);
@@ -517,7 +517,7 @@ it.effect.each(queuedDeliveryCases)(
           const end = span.end.bind(span);
           span.end = (...args) => {
             end(...args);
-            if (span.name === "ScheduledTaskService.releaseFailedDelivery") {
+            if (span.name === "ScheduledTaskService.releaseWebhookReplay") {
               Deferred.doneUnsafe(deliveryReleased, Effect.void);
             }
           };
@@ -1191,7 +1191,7 @@ it.effect("dispatches an overdue window exactly once after its deadline passed w
   }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );
 
-it.effect("removes a window with a render defect and dispatches the task's next window", () => {
+it.effect("removes a window with a corrupt request and dispatches the task's next window", () => {
   const workers = new Map<string, Effect.Effect<void>>();
   return withService(
     ({ service, sql, launches }) =>
@@ -1215,14 +1215,11 @@ it.effect("removes a window with a render defect and dispatches the task's next 
             body: new TextEncoder().encode(bodyText),
             headers: { "delivery-id": id, group: id },
           });
-        const bad = request(
-          "bad-render",
-          '{"deep":' + "[".repeat(20000) + "0" + "]".repeat(20000) + "}",
-        );
-        assert.throws(() => renderWebhookPrompt(task.prompt, bad, "frame"), RangeError);
+        const bad = request("bad-render", '{"deep":"first window"}');
         const accepted = yield* service.triggerWebhook(bad);
         assert.equal(accepted._tag, "accepted");
         const badId = accepted._tag === "accepted" ? accepted.deliveryId : assert.fail();
+        yield* sql`UPDATE scheduled_task_webhook_pending SET request_json = '{}' WHERE delivery_id = ${badId}`;
         yield* service.triggerWebhook(request("good-render", '{"deep":"next window"}'));
         yield* TestClock.adjust("10 seconds");
         yield* drainPendingDispatch(workers);

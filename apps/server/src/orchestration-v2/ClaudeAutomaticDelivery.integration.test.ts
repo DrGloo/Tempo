@@ -1480,7 +1480,7 @@ const subagentApprovalAfterRootTurn = (options: { readonly siblingWakeSettlesFir
           Stream.filter(predicate),
           Stream.take(1),
           Stream.runDrain,
-          Effect.forkScoped,
+          Effect.forkScoped({ startImmediately: true }),
         );
       const providerTurns = (status: string) =>
         orchestrator.streamDomainEvents.pipe(
@@ -1491,7 +1491,7 @@ const subagentApprovalAfterRootTurn = (options: { readonly siblingWakeSettlesFir
       const running = yield* providerTurns("running").pipe(
         Stream.take(1),
         Stream.runDrain,
-        Effect.forkScoped,
+        Effect.forkScoped({ startImmediately: true }),
       );
       yield* orchestrator.dispatch({
         type: "thread.create",
@@ -1524,7 +1524,7 @@ const subagentApprovalAfterRootTurn = (options: { readonly siblingWakeSettlesFir
       const rootCompleted = yield* providerTurns("completed").pipe(
         Stream.take(1),
         Stream.runDrain,
-        Effect.forkScoped,
+        Effect.forkScoped({ startImmediately: true }),
       );
       yield* Queue.offer(sdkMessages, subagentStarted("auditor-a"));
       yield* Queue.offer(sdkMessages, subagentStarted("auditor-b"));
@@ -1536,7 +1536,7 @@ const subagentApprovalAfterRootTurn = (options: { readonly siblingWakeSettlesFir
         const wakeRunning = yield* providerTurns("running").pipe(
           Stream.take(1),
           Stream.runDrain,
-          Effect.forkScoped,
+          Effect.forkScoped({ startImmediately: true }),
         );
         yield* offerAndWait(subagentFinished("auditor-a"));
         yield* offerAndWait(wakeAssistant("wake-a"));
@@ -1547,7 +1547,7 @@ const subagentApprovalAfterRootTurn = (options: { readonly siblingWakeSettlesFir
         const wakeCompleted = yield* providerTurns("completed").pipe(
           Stream.take(1),
           Stream.runDrain,
-          Effect.forkScoped,
+          Effect.forkScoped({ startImmediately: true }),
         );
         yield* offerAndWait(result("wake-a-result", false));
         yield* Fiber.join(wakeCompleted);

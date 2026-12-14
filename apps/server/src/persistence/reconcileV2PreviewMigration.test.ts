@@ -111,6 +111,14 @@ describe("V2 preview upgrade", () => {
         [129, "WorkflowRunReferenceLookup"],
         [130, "ScheduledTaskPendingOutcome"],
         [131, "ScheduledRunPromptIndex"],
+        [132, "RunRestartContinuationIndex"],
+        [133, "PendingSettleScripts"],
+        [134, "CleanMessageSearchIndex"],
+        [135, "WorkflowRunResultPreviews"],
+        [136, "DropCommandReceiptSequenceIndex"],
+        [137, "StripStoredToolOutputImageBytes"],
+        [138, "RefreshLinkLabelSearchText"],
+        [139, "ScheduledTaskGateScript"],
       ]);
       assert.deepStrictEqual(yield* runMigrations(), []);
       assert.deepStrictEqual(yield* sql`SELECT * FROM orchestration_v2_legacy_imports`, imports);
@@ -265,6 +273,14 @@ describe("V2 preview upgrade", () => {
         [129, "WorkflowRunReferenceLookup"],
         [130, "ScheduledTaskPendingOutcome"],
         [131, "ScheduledRunPromptIndex"],
+        [132, "RunRestartContinuationIndex"],
+        [133, "PendingSettleScripts"],
+        [134, "CleanMessageSearchIndex"],
+        [135, "WorkflowRunResultPreviews"],
+        [136, "DropCommandReceiptSequenceIndex"],
+        [137, "StripStoredToolOutputImageBytes"],
+        [138, "RefreshLinkLabelSearchText"],
+        [139, "ScheduledTaskGateScript"],
       ]);
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );

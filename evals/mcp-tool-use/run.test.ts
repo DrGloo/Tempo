@@ -9,6 +9,9 @@ import { FetchHttpClient } from "effect/http";
 import { assert, expect, it } from "@effect/vitest";
 
 import {
+  savesPastedSecrets,
+  tempoDefault,
+  withBackgroundWait,
   answerToolCall,
   buildBase,
   buildMessages,
@@ -27,7 +30,8 @@ import {
   tempoSystemAppend,
   withDevices,
 } from "./run.ts";
-import { briefRoute, gradeDevice } from "./device-grading.ts";
+import { EnvironmentId, PreviewAutomationUnavailableError } from "@drgloo/contracts";
+import { shellInvocations, briefRoute, gradeDevice } from "./device-grading.ts";
 import { taskPrompt } from "../../apps/server/src/mcp/delegatedTaskModes.ts";
 
 it("grades Codex shell and subagent calls with the shared rules", () => {
@@ -673,7 +677,7 @@ it.effect(
       });
       const status = yield* answer(unsupported, "preview_status");
       assert.isUndefined(status.is_error);
-      assert.include(String(status.content), '"available":false');
+      assert.deepInclude(JSON.parse(String(status.content)), { available: true, tabId: null });
       // A sequence mock answers each call with its next result, then repeats the last.
       const flow = makeSample(browserCase("br-flow-qa-missing-cli"), base);
       flow.tools.push({ name: "mcp__tempo__preview_snapshot" });

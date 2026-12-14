@@ -103,6 +103,7 @@ function codexRateLimitsToWindows(
 function codexCreditBlocks(snapshot: CodexRateLimitSnapshot) {
   return [
     snapshot.spendControlReached === true,
+    snapshot.individualLimit?.remainingPercent === 0,
     snapshot.rateLimitReachedType?.startsWith("workspace_") === true,
     snapshot.credits != null && !snapshot.credits.hasCredits && !snapshot.credits.unlimited,
   ] as const;

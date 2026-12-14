@@ -4789,13 +4789,12 @@ it.layer(
           assert.strictEqual(ghost?.availability, "unavailable");
           assert.strictEqual(Object.hasOwn(ghost ?? {}, "setup"), false);
           assert.match(ghost?.unavailableReason ?? "", /ghostDriver/);
-          assert.isFalse(providers.some((provider) => provider.instanceId === "grok"));
+          assert.isFalse(providers.find((provider) => provider.instanceId === "grok")?.enabled);
           assert.include(
             providers.find((provider) => provider.instanceId === "grok_work"),
             {
               driver: ProviderDriverKind.make("grok"),
-              enabled: false,
-              availability: "unavailable",
+              enabled: true,
             },
           );
           assert.include(

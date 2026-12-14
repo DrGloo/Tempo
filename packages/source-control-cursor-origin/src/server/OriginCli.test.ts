@@ -5,6 +5,10 @@ import * as SourceControlHost from "@drgloo/source-control-core/server/SourceCon
 
 import * as OriginCli from "./OriginCli.ts";
 
+vi.mock("@drgloo/source-control-core/server/discovery", async () => {
+  const Effect = await import("effect/Effect");
+  return { isExecutableOnPath: () => Effect.succeed(true) };
+});
 const http = vi.hoisted(() => ({
   requests: [] as Array<URL>,
   respond: (_url: URL): Response => Response.json({}),

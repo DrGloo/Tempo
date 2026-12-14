@@ -8,8 +8,22 @@ import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-import { AGENT_DEVICE_SHELL, deviceFailure, makeDeviceTools, type ShellCall } from "./devices.ts";
+import { DeviceOperationError, LOCAL_DEVICE_HOST_ID } from "@drgloo/contracts";
 import {
+  launcherHelp,
+  type LauncherTarget,
+  agentDeviceSessionError,
+  agentDeviceSessions,
+  describeSessions,
+  AGENT_DEVICE_SHELL,
+  deviceFailure,
+  makeDeviceTools,
+  type ShellCall,
+} from "./devices.ts";
+import {
+  withDevices,
+  shellRequest,
+  cannedOutput,
   buildBase,
   buildMessages,
   makeSample,

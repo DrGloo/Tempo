@@ -12,7 +12,6 @@ import {
 } from "../composerDraftStore";
 
 const mocks = vi.hoisted(() => ({
-  checkHttpOrigin: Symbol("check-http-origin"),
   connectionStateAtom: vi.fn(),
   createAssetUrl: vi.fn(),
   createUploadUrl: Symbol("create-upload-url"),
@@ -55,7 +54,6 @@ vi.mock("../rpc/atomRegistry", async () => {
 vi.mock("../connection/catalog", () => ({
   environmentCatalog: {
     stateAtom: mocks.connectionStateAtom,
-    checkHttpOrigin: mocks.checkHttpOrigin,
   },
 }));
 
@@ -521,7 +519,7 @@ describe("attachmentUploadQueue", () => {
     await awaitAttachmentUploads([images[3]!.id]);
   });
 
-  it("checks the HTTP origin on transport error and auto-retries after route failover, not on HTTP status rejection", async () => {
+  it("keeps failed uploads available for retry after a route change", async () => {
     const image = makeImage("image-stale-dns");
     const statusImage = makeImage("image-http-500");
 
@@ -530,12 +528,7 @@ describe("attachmentUploadQueue", () => {
     const statusSettled = awaitAttachmentUploads([statusImage.id]);
     TestXmlHttpRequest.requests[0]!.complete(500);
     await statusSettled;
-    expect(mocks.runAtomCommand).not.toHaveBeenCalledWith(
-      expect.anything(),
-      mocks.checkHttpOrigin,
-      expect.anything(),
-      expect.anything(),
-    );
+    expect(readAttachmentUpload(statusImage.id)?.status).toBe("failed");
     releaseAttachmentUpload(statusImage.id);
 
     startAttachmentUpload({ environmentId: firstEnvironment, image });
@@ -548,13 +541,6 @@ describe("attachmentUploadQueue", () => {
       status: "failed",
       environmentId: firstEnvironment,
     });
-    expect(mocks.runAtomCommand).toHaveBeenCalledWith(
-      expect.anything(),
-      mocks.checkHttpOrigin,
-      firstEnvironment,
-      { reportFailure: false, reportDefect: false },
-    );
-
     // Simulates supervisor switching to a working route (connected -> connecting -> connected).
     mocks.readPreparedConnection.mockReturnValue({ httpBaseUrl: "https://renamed.test/" });
     setConnected(firstEnvironment, false);

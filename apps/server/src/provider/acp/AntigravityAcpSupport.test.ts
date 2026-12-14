@@ -354,7 +354,7 @@ it.layer(NodeServices.layer)("buildAntigravityPrompt", (it) => {
   );
 
   it.effect.each(["utf8", "utf16le", "utf16be"] as const)(
-    "embeds %s code from the selected environment and keeps the upload in place",
+    "keeps %s code in the selected environment and passes its path without embedding it",
     (encoding) =>
       Effect.gen(function* () {
         const selectedEnvironment = yield* makeAttachmentFixture();
@@ -366,18 +366,13 @@ it.layer(NodeServices.layer)("buildAntigravityPrompt", (it) => {
         const upload = yield* selectedEnvironment.write(textAttachment, bytes);
         yield* otherEnvironment.write(textAttachment, "Different environment.");
         const prompt = yield* buildAntigravityPrompt({
-          input: undefined,
+          input: `Read ${upload.filePath}`,
           attachments: [textAttachment],
           resolveAttachmentPath: selectedEnvironment.resolve,
           promptCapabilities: { image: true, audio: true, embeddedContext: true },
         });
 
-        expect(prompt).toEqual([
-          {
-            type: "resource",
-            resource: { uri: upload.uri, mimeType: "application/octet-stream", text: source },
-          },
-        ]);
+        expect(prompt).toEqual([{ type: "text", text: `Read ${upload.filePath}` }]);
         expect(Buffer.from(yield* selectedEnvironment.fs.readFile(upload.filePath))).toEqual(bytes);
         expect(
           yield* selectedEnvironment.fs.readDirectory(selectedEnvironment.attachmentsDir),
