@@ -49,6 +49,7 @@ import {
   copyDirectoryPreservingSymlinks,
   LinuxBrowserSecretHostError,
   LinuxPackagedAppMissingError,
+  LINUX_REQUIRED_RESOURCE_EXECUTABLES,
   MacPackagedAppMissingError,
   stageBrowserSecret,
   validateLinuxPackagedPayload,
@@ -242,7 +243,7 @@ const makePackagedAppFixture = Effect.fn("test.makePackagedAppFixture")(function
   yield* Effect.promise(() =>
     createPackageWithOptions(sourceDir, path.join(resourcesDir, "app.asar"), {}),
   );
-  return { stageDistDir } as const;
+  return { stageDistDir, resourcesDir } as const;
 });
 
 it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
@@ -771,6 +772,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         "node-pty": "1.1.0",
         "@crowecawcaw/xa11y": "0.13.0",
         "@ff-labs/fff-bin-linux-x64-gnu": "0.9.4",
+        "@ff-labs/fff-bin-linux-x64-musl": "0.9.4",
       },
     );
   });
@@ -1581,9 +1583,18 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
           resourcesPath: "linux-arm64-unpacked/resources",
           serverEntrySource: 'import "tempo-deliberately-missing-package";\n',
         });
+        const path = yield* Path.Path;
+        const header = new Uint8Array(20);
+        header.set([0x7f, 0x45, 0x4c, 0x46, 2, 1, 1]);
+        header[18] = 0xb7; // ELF e_machine for AArch64.
+        for (const helper of LINUX_REQUIRED_RESOURCE_EXECUTABLES) {
+          const file = path.join(fixture.resourcesDir, helper);
+          yield* fs.makeDirectory(path.dirname(file), { recursive: true });
+          yield* fs.writeFile(file, header);
+        }
         const error = yield* validateLinuxPackagedPayload({
           stageDistDir: fixture.stageDistDir,
-        }).pipe(Effect.flip);
+        }).pipe(Effect.provideService(HostProcess.Architecture, "arm64"), Effect.flip);
         assert.instanceOf(error, BundleNotSelfContainedError);
         assert.include(error.output, "tempo-deliberately-missing-package");
 
