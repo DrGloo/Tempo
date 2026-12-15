@@ -24,6 +24,7 @@ import {
   type PullRequestDiffInput,
   type PullRequestListEntry,
   type PullRequestRef,
+  type PullRequestRefreshEvent,
   type PullRequestMergeMethod,
   type PullRequestLabel,
   type PullRequestLabelCandidateList,
@@ -720,10 +721,12 @@ function actionPatchedQuery<Input, A, E>(
 function makePullRequestRefreshAtomFamily<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
 ) {
-  return createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+  const subscribe = createEnvironmentRpcSubscriptionAtomFamily(runtime, {
     label: "environment-data:pull-requests:turn-refreshes",
     tag: WS_METHODS.pullRequestsSubscribeRefreshes,
   });
+  return ({ environmentId }: Parameters<typeof subscribe>[0]) =>
+    subscribe({ environmentId, input: { scoped: true } });
 }
 
 const refreshFamiliesByRuntime = new WeakMap<
@@ -758,7 +761,31 @@ export function createLinkedPullRequestSummaryAtomFamily<R, E>(
       staleTimeMs: 60_000,
       refreshIntervalMs: 60_000,
       idleTtlMs: LINKED_PULL_REQUEST_IDLE_TTL_MS,
-      refreshTrigger: ({ environmentId }) => refreshes({ environmentId, input: {} }),
+      refreshTrigger: ({ environmentId, input }) => {
+        const signals = refreshes({ environmentId, input: {} });
+        return Atom.make((get) => {
+          const current = get(signals);
+          const previous = Option.getOrUndefined(
+            get.self<{ event?: PullRequestRefreshEvent; trigger: unknown }>(),
+          );
+          if (!AsyncResult.isSuccess(current) || typeof current.value === "number") {
+            return { trigger: current };
+          }
+          const event = current.value;
+          const last = previous?.event;
+          // A gap or server restart can hide a matching refresh, so invalidate every reader then.
+          const consecutive =
+            last === undefined
+              ? event.revision === 1
+              : last.streamId === event.streamId && event.revision === last.revision + 1;
+          const ref = event.scope?.reference;
+          const unrelated = ref !== undefined && ref.number !== input.number;
+          return {
+            event,
+            trigger: consecutive && unrelated && previous ? previous.trigger : current,
+          };
+        }).pipe(Atom.map((state) => state.trigger));
+      },
       isFinal: (summary) => summary.state === "merged",
       ...(onAnswer === undefined ? {} : { onAnswer }),
     }),
