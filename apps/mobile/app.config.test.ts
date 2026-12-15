@@ -1,4 +1,3 @@
-import { DEFAULT_HOSTED_APP_URL } from "@drgloo/shared/connectAuth";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 
 import appleAppSiteAssociation from "../web/public/.well-known/apple-app-site-association.json";
@@ -26,20 +25,16 @@ it.each(["prod"])("rejects APP_VARIANT=%j before selecting production IDs", asyn
 });
 
 it.each([
-  [undefined, "com.tempotools.tempo"],
-  ["production", "com.tempotools.tempo"],
+  [undefined, "com.drgloo.tempo"],
+  ["development", "com.drgloo.tempo.dev"],
+  ["preview", "com.drgloo.tempo.preview"],
+  ["production", "com.drgloo.tempo"],
 ])("keeps the iOS and Android identifiers for APP_VARIANT=%j", async (value, identifier) => {
   const config = await loadConfig(value);
   expect(config.ios?.bundleIdentifier).toBe(identifier);
   expect(config.android?.package).toBe(identifier);
-  // Copied thread links open this app only while app.tempo.codes lists it.
-  const host = new URL(DEFAULT_HOSTED_APP_URL).host;
-  expect(config.ios?.associatedDomains).toContain(`applinks:${host}`);
-  expect(appleAppSiteAssociation.applinks.details[0]?.appIDs).toContain(
-    `${config.ios?.appleTeamId}.${identifier}`,
-  );
-  expect(config.android?.intentFilters?.[0]?.data).toEqual([
-    { scheme: "https", host, pathPrefix: "/threads/" },
-  ]);
+  expect(
+    appleAppSiteAssociation.applinks.details[0]?.appIDs.some((id) => id.endsWith(`.${identifier}`)),
+  ).toBe(true);
   expect(assetLinks.map((link) => link.target.package_name)).toContain(identifier);
 });

@@ -14,6 +14,7 @@ import {
   deriveThreadTitleSeed,
   threadTitleTextFromPrompt,
 } from "@drgloo/client-runtime/operations";
+import { trimCutPrefix } from "@drgloo/shared/String";
 import { splitsSurrogatePair } from "@drgloo/shared/assistantCitations";
 import { msg } from "gt-react-native";
 
@@ -101,7 +102,7 @@ export function deriveThreadTitleFromPrompt(value: string, resolve: MessageResol
   const title = threadTitleTextFromPrompt(value, resolve) || resolve(msg("New thread"));
   if (title.length <= 72) return title;
   const end = splitsSurrogatePair(title, 69) ? 68 : 69;
-  return `${title.slice(0, end).trimEnd()}...`;
+  return `${trimCutPrefix(title.slice(0, end), title.slice(end))}...`;
 }
 
 /** Titles a new task the server has not created yet; one with only attachments shows their count. */

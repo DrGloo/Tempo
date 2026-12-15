@@ -211,7 +211,7 @@ function setup() {
   };
 }
 
-it("opens an oversized ZIP chat attachment after the user confirms", async () => {
+it("limits ZIP browsing to attachments within the size budget", async () => {
   const screen = setup();
   server.capabilities = {
     repositoryIdentity: false,
@@ -224,32 +224,30 @@ it("opens an oversized ZIP chat attachment after the user confirms", async () =>
     headers: new Headers(),
     body: new Response(Uint8Array.from(files.get("file:///first.zip")!)).body,
   }));
-  await act(async () =>
-    screen.root.render(
-      <AttachmentFileScreen
-        route={{
-          params: {
-            environmentId: "environment-1",
-            threadId: "thread-1",
-            attachmentId: "attachment-1",
-            name: "archive.zip",
-            mimeType: "application/zip",
-            sizeBytes: String(51 * 1024 * 1024),
-          },
-        }}
-      />,
-    ),
-  );
+  const renderAttachment = (sizeBytes: number) =>
+    act(async () =>
+      screen.root.render(
+        <AttachmentFileScreen
+          route={{
+            params: {
+              environmentId: "environment-1",
+              threadId: "thread-1",
+              attachmentId: "attachment-1",
+              name: "archive.zip",
+              mimeType: "application/zip",
+              sizeBytes: String(sizeBytes),
+            },
+          }}
+        />,
+      ),
+    );
+  await renderAttachment(51 * 1024 * 1024);
   await screen.settle(() =>
-    expect(screen.container.textContent).toContain("This file is too large to preview."),
+    expect(screen.container.textContent).toContain("Too large to browse here"),
   );
-  expect(screen.container.textContent).toContain("51.0 MB");
+  expect(screen.container.textContent).toContain("Save ZIP");
   expect(vi.mocked(fetch)).not.toHaveBeenCalled();
-  const load = Array.from(screen.container.querySelectorAll("button")).find(
-    (button) => button.textContent === "Load anyway",
-  );
-  expect(load).toBeDefined();
-  await act(async () => load!.click());
+  await renderAttachment(1024);
   await screen.settle(() =>
     expect(screen.container.querySelector('[aria-label="first.txt"]')).not.toBeNull(),
   );

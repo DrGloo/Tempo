@@ -172,7 +172,8 @@ function setup() {
   const registry = AtomRegistry.make();
   mocks.registry.mockReturnValue(registry);
   const projects = [project("one", "a"), project("one", "b"), project("two", "b")];
-  mocks.projects.mockReturnValue(projects);
+  const projectsAtom = Atom.make(projects).pipe(Atom.keepAlive);
+  mocks.projects.mockImplementation(() => useAtomValue(projectsAtom));
   mocks.presentation.mockReturnValue({
     isReady: true,
     presentation: { connection: { phase: "connected", error: null } },
@@ -264,6 +265,14 @@ function setup() {
   const root = createRoot(document.createElement("div"));
   return {
     projects,
+    removeProject(project: EnvironmentProject) {
+      act(() =>
+        registry.set(
+          projectsAtom,
+          projects.filter((candidate) => candidate !== project),
+        ),
+      );
+    },
     events,
     checkout(branch: string, isRepo = true) {
       checkout = branch;
@@ -364,8 +373,7 @@ it("does not send a saved draft to another project after its project is removed"
   };
   expect(screen.current.buildPendingTaskMessage(metadata)?.creation?.projectId).toBe(project.id);
 
-  mocks.projects.mockReturnValue(screen.projects.filter((candidate) => candidate !== project));
-  await screen.render(true, undefined, draftId);
+  screen.removeProject(project);
 
   expect(screen.snapshot(draftId).project).toEqual({
     environmentId: project.environmentId,

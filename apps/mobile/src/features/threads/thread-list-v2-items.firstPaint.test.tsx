@@ -17,6 +17,7 @@ const harness = vi.hoisted(() => ({
   lastMenuActions: [] as ReadonlyArray<unknown>,
 }));
 
+vi.mock("../wallpaper/WallpaperBackdrop", () => ({ useWallpaperSurfaceActive: () => false }));
 vi.mock("react-native", () => ({
   Platform: { OS: "ios", select: (opts: { readonly ios?: unknown }) => opts.ios },
   Pressable: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
@@ -120,6 +121,7 @@ vi.mock("../../state/threads", async () => {
   const { Atom } = await import("effect/reactivity");
   const emptySet = Atom.make(new Set<string>());
   return {
+    staleThreadRowEnvironmentIdsAtom: emptySet,
     threadEnvironment: {
       pendingSyncAtom: () => emptySet,
       markUnread: {},

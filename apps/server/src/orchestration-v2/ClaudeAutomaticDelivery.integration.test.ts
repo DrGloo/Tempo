@@ -1533,6 +1533,7 @@ const subagentApprovalAfterRootTurn = (options: { readonly siblingWakeSettlesFir
       yield* worker.drain();
 
       if (options.siblingWakeSettlesFirst) {
+        const wakeCreated = yield* watch((event) => event.type === "run.created");
         const wakeRunning = yield* providerTurns("running").pipe(
           Stream.take(1),
           Stream.runDrain,
@@ -1540,6 +1541,7 @@ const subagentApprovalAfterRootTurn = (options: { readonly siblingWakeSettlesFir
         );
         yield* offerAndWait(subagentFinished("auditor-a"));
         yield* offerAndWait(wakeAssistant("wake-a"));
+        yield* Fiber.join(wakeCreated);
         yield* worker.drain();
         yield* orchestrator.resumeQueuedRuns;
         yield* worker.drain();

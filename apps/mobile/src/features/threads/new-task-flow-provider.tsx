@@ -3,10 +3,19 @@ import { errorDisplayMessage } from "@drgloo/client-runtime/errors";
 import { msg, useMessages } from "gt-react-native";
 import { AUTO_MODEL_ROUTING, isAutoModelRouting } from "@drgloo/client-runtime/auto-mode";
 import { resolveNewThreadDefaults } from "@drgloo/shared/projectSettings";
+import { trimMessageText } from "@drgloo/shared/model";
+import { subscribeAppActive } from "../../lib/appState";
 import { useNowMinuteMs } from "../../lib/clock";
 import { m, type MessageResolver } from "../../i18n/messages";
 import * as Dialog from "../../components/ui/Dialog";
-import React, { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import React, {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 import type {
   EnvironmentId,
@@ -388,6 +397,16 @@ export function NewTaskFlowProvider(props: NewTaskFlowProviderProps) {
   );
 }
 
+function useRefreshEmptyRepositories(projectWithoutRepository: string | null, refresh: () => void) {
+  const refreshChoices = useEffectEvent(refresh);
+  // oxlint-disable-next-line tempo/no-unreasoned-state-sync -- A tracked folder can gain its first commit while the app is away.
+  useEffect(() => {
+    if (!projectWithoutRepository) return;
+    refreshChoices();
+    return subscribeAppActive(() => refreshChoices());
+  }, [projectWithoutRepository]);
+}
+
 function NewTaskFlowProviderInner(props: {
   readonly store: NewTaskFlowStore;
   readonly active?: boolean;
@@ -501,15 +520,16 @@ function NewTaskFlowProviderInner(props: {
 
   // A route draft still waiting for its environment has no project yet: the
   // fallback would show, and could send to, another environment's project.
-  const selectedProject =
-    routeDraftResolution.kind === "pending"
-      ? null
-      : (stampedProject ??
-        projectsForEnvironment.find(
-          (project) => scopedProjectKey(project.environmentId, project.id) === selectedProjectKey,
-        ) ??
-        projectsForEnvironment[0] ??
-        null);
+  const awaitingProject =
+    routeDraftResolution.kind === "pending" || (draftStamp !== undefined && !stampedProject);
+  const selectedProject = awaitingProject
+    ? null
+    : (stampedProject ??
+      projectsForEnvironment.find(
+        (project) => scopedProjectKey(project.environmentId, project.id) === selectedProjectKey,
+      ) ??
+      projectsForEnvironment[0] ??
+      null);
 
   const linkedEnvironments = useLinkedEnvironments(selectedProject?.environmentId ?? null);
   const storedStickyModelSelection = useStickyComposerModelSelection();
@@ -519,7 +539,7 @@ function NewTaskFlowProviderInner(props: {
   const isScratchDraft = projectDefaults.isScratch;
   const serverConfigs = useServerConfigs();
   const { connectedEnvironments } = useRemoteConnectionStatus();
-  const selectedProjectDraftKey = selectedProject ? activeDraftKey : null;
+  const selectedProjectDraftKey = selectedProject || awaitingProject ? activeDraftKey : null;
   const activePendingKey =
     props.active === false
       ? null
@@ -548,8 +568,11 @@ function NewTaskFlowProviderInner(props: {
   });
   const knownIsGitRepo = projectGitStatus.data?.isRepo ?? projectBranches.data?.isRepo ?? null;
   const isGitRepo = knownIsGitRepo ?? true;
-  const { choices: worktreeRepositoryChoices, tracksGitRepositories } =
-    useWorktreeRepositoryChoices(props.active === false ? null : selectedProject);
+  const {
+    choices: worktreeRepositoryChoices,
+    tracksGitRepositories,
+    refresh,
+  } = useWorktreeRepositoryChoices(props.active === false ? null : selectedProject);
   const projectSettings = projectDefaults.projectSettings;
   const canChooseWorkspace = !isScratchDraft;
   const defaultWorkspaceMode: WorkspaceMode = projectDefaults.defaultWorkspaceMode;
@@ -718,9 +741,9 @@ function NewTaskFlowProviderInner(props: {
     if (!option) {
       return;
     }
-    const selection = withRememberedModelOptions(
-      options ? { ...option.selection, options } : option.selection,
-    );
+    const selection = options
+      ? { ...option.selection, options }
+      : withRememberedModelOptions(option.selection);
     updateComposerDraftSettings(selectedProjectDraftKey, {
       modelSelection: selection,
       modelRouting: null,
@@ -1026,7 +1049,7 @@ function NewTaskFlowProviderInner(props: {
       return null;
     }
     const draft = getComposerDraftSnapshot(selectedProjectDraftKey);
-    const text = draft.text.trim();
+    const text = trimMessageText(draft.text);
     const draftModelSelection =
       resolveSelectableModelSelection(
         selectedEnvironmentServerConfig,
@@ -1150,6 +1173,15 @@ function NewTaskFlowProviderInner(props: {
     }
     return result;
   })();
+
+  const projectWithoutRepository =
+    selectedProject &&
+    props.active !== false &&
+    workspaceMode === "worktree" &&
+    worktreeRepositoryChoices?.length === 0
+      ? scopedProjectKey(selectedProject.environmentId, selectedProject.id)
+      : null;
+  useRefreshEmptyRepositories(projectWithoutRepository, refresh);
 
   const value = {
     activeNewTask,

@@ -975,6 +975,7 @@ export const DESKTOP_ELECTRON_LANGUAGES = [
   "fr",
   "ja",
   "ko",
+  "pl",
   "pt",
   "ru",
   "sv",

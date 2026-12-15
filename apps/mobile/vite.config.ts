@@ -4,6 +4,16 @@ import { defineConfig, normalizePath } from "vite-plus";
 import "vite-plus/test/config";
 
 const reactTests = [
+  "src/components/ProjectFavicon.test.tsx",
+  "src/components/ui/RowPressable.test.tsx",
+  "src/features/home/thread-swipe-actions.test.tsx",
+  "src/features/settings/appearance/AppearancePreferencesProvider.test.tsx",
+  "src/features/terminal/NativeTerminalSurface.test.tsx",
+  "src/features/threads/ArchivedThreadNotice.test.tsx",
+  "src/features/threads/ThreadHostPressureIcon.test.tsx",
+  "src/features/threads/thread-list-v2-items.firstPaint.test.tsx",
+  "src/lib/useHoverGesture.test.tsx",
+  "src/native/NativeScrollViewMarker.test.tsx",
   "src/features/threads/AutoRoutingBlockedNotice.test.tsx",
   "src/features/browser/LocalPreviewRouteScreen.test.tsx",
   "src/features/threads/ThreadGuestShareSheet.test.tsx",

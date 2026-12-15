@@ -935,6 +935,12 @@ function markdownWithImageParagraphs(markdown: string): string {
       const ownsLine = /(?:^|\r|\n)[ \t]*$/.test(before) && /^[ \t]*\\?(?:\r\n?|\n|$)/.test(after);
       if (before.trim() && (ownsLine || (trailingStart !== undefined && index >= trailingStart))) {
         const gap = /[ \t]*(?:\\?(?:\r\n?|\n)[ \t]*)?$/.exec(before)![0];
+        if (
+          !ownsLine &&
+          index === trailingStart &&
+          parser.parse(before.trimEnd()).children.at(-1)?.type !== "paragraph"
+        )
+          return;
         split(start - gap.length, gap);
       }
       if (ownsLine && after.trim()) split(end, /^[ \t]*\\?(?:\r\n?|\n)[ \t]*/.exec(after)![0]);

@@ -10,7 +10,9 @@ import { __setClientSettingsForTests } from "../../hooks/useSettings";
 import { THEME_BACKGROUND_LOOPS } from "../../themeBackgroundGallery";
 import {
   applyThemeBackground,
+  getThemeBackgroundDisplayUrl,
   getThemeBackgroundVideoElement,
+  subscribeThemeBackgroundDisplay,
   setAnimateBackgrounds,
 } from "../../themeBackground";
 import { makeVideoPoster } from "../../themeBackgroundStill";
@@ -559,7 +561,17 @@ describe("ThemeEditorPanel background image", () => {
       stack.defer(() => deleteCustomThemeBackground(id));
       await setCustomThemeBackground(id, file);
     }
-    const onSaved = vi.fn(() => true);
+    const saved = Promise.withResolvers<void>();
+    const onSaved = vi.fn(() => {
+      saved.resolve();
+      return true;
+    });
+    const preview = Promise.withResolvers<void>();
+    stack.defer(
+      subscribeThemeBackgroundDisplay(() => {
+        if (getThemeBackgroundDisplayUrl() !== null) preview.resolve();
+      }),
+    );
     const onOpenChange = vi.fn();
     const restoreTheme = vi.fn();
     const screen = stack.use(
@@ -586,6 +598,11 @@ describe("ThemeEditorPanel background image", () => {
       screen,
       upload,
       onSaved,
+      saved: saved.promise,
+      async expectThumbnail() {
+        await preview.promise;
+        await expect.poll(thumbnailUrl).toMatch(/^blob:/);
+      },
       onOpenChange,
       save: () => page.getByRole("button", { name: /^(Create theme|Save changes)$/ }).click(),
       [Symbol.asyncDispose]: () => owned.disposeAsync(),
@@ -608,11 +625,12 @@ describe("ThemeEditorPanel background image", () => {
     await using view = await renderEditor();
     await userEvent.fill(page.getByPlaceholder("e.g. Rosewood"), "Wallpaper one");
     await view.upload(image("one.png"));
-    await expect.poll(thumbnailUrl).toMatch(/^blob:/);
+    await view.expectThumbnail();
     expect(wallpaper()).toBe(`url("${thumbnailUrl()}")`);
 
     await view.save();
-    await expect.poll(() => view.onSaved.mock.calls.length).toBe(1);
+    await view.saved;
+    expect(view.onSaved).toHaveBeenCalledTimes(1);
     const saved = getCustomThemes().find((theme) => theme.label === "Wallpaper one")!;
     expect(await loadCustomThemeBackground(saved.id)).toMatch(/^blob:/);
     expect(view.onOpenChange).toHaveBeenCalledWith(false);
@@ -626,7 +644,7 @@ describe("ThemeEditorPanel background image", () => {
       stored: [[theme.id, image("old.png")]],
     });
     const stored = getCustomThemeBackgroundUrl(theme.id);
-    await expect.poll(thumbnailUrl).toMatch(/^blob:/);
+    await view.expectThumbnail();
     expect(wallpaper()).toBe(`url("${thumbnailUrl()}")`);
 
     await view.upload(image("new.webp", "image/webp"));
@@ -642,7 +660,7 @@ describe("ThemeEditorPanel background image", () => {
       editing: theme,
       stored: [[theme.id, image("old.png")]],
     });
-    await expect.poll(thumbnailUrl).toMatch(/^blob:/);
+    await view.expectThumbnail();
     await page.getByRole("button", { name: "Remove background image" }).click();
     await expect.poll(thumbnail).toBeNull();
     expect(wallpaper()).toBe("");
@@ -666,7 +684,7 @@ describe("ThemeEditorPanel background image", () => {
   ])("refuses %s and keeps the current draft", async (_name, file, message) => {
     await using view = await renderEditor();
     await view.upload(image("keep.png"));
-    await expect.poll(thumbnailUrl).toMatch(/^blob:/);
+    await view.expectThumbnail();
     const draft = thumbnailUrl();
 
     await view.upload(file());
@@ -692,7 +710,7 @@ describe("ThemeEditorPanel background image", () => {
     await using view = await renderEditor();
     await userEvent.fill(page.getByPlaceholder("e.g. Rosewood"), "Animated wallpaper");
     await view.upload(gif);
-    await expect.poll(thumbnailUrl).toMatch(/^blob:/);
+    await view.expectThumbnail();
     const shown = thumbnailUrl();
     expect(wallpaper()).toBe(`url("${shown}")`);
     expect(document.documentElement.dataset.themeBackgroundAnimated).toBeUndefined();
@@ -700,7 +718,8 @@ describe("ThemeEditorPanel background image", () => {
     expect((await (await fetch(shown!)).blob()).type).toBe("image/png");
 
     await view.save();
-    await expect.poll(() => view.onSaved.mock.calls.length).toBe(1);
+    await view.saved;
+    expect(view.onSaved).toHaveBeenCalledTimes(1);
     const saved = getCustomThemes().find((theme) => theme.label === "Animated wallpaper")!;
     expect(await loadCustomThemeBackground(saved.id)).toMatch(/^blob:/);
     await deleteCustomThemeBackground(saved.id);
@@ -709,10 +728,11 @@ describe("ThemeEditorPanel background image", () => {
   it("carries the duplicated theme's image into the copy", async () => {
     const seed = installTheme("Wallpaper four");
     await using view = await renderEditor({ seed, stored: [[seed.id, image("seed.png")]] });
-    await expect.poll(thumbnailUrl).toMatch(/^blob:/);
+    await view.expectThumbnail();
     expect(wallpaper()).toBe(`url("${thumbnailUrl()}")`);
     await view.save();
-    await expect.poll(() => view.onSaved.mock.calls.length).toBe(1);
+    await view.saved;
+    expect(view.onSaved).toHaveBeenCalledTimes(1);
     const copy = getCustomThemes().find((theme) => theme.label === "Wallpaper four copy")!;
     expect(await loadCustomThemeBackground(copy.id)).toMatch(/^blob:/);
     await deleteCustomThemeBackground(copy.id);
@@ -721,10 +741,11 @@ describe("ThemeEditorPanel background image", () => {
   it("leaves the image out of a copy when it was removed before saving", async () => {
     const seed = installTheme("Wallpaper five");
     await using view = await renderEditor({ seed, stored: [[seed.id, image("seed.png")]] });
-    await expect.poll(thumbnailUrl).toMatch(/^blob:/);
+    await view.expectThumbnail();
     await page.getByRole("button", { name: "Remove background image" }).click();
     await view.save();
-    await expect.poll(() => view.onSaved.mock.calls.length).toBe(1);
+    await view.saved;
+    expect(view.onSaved).toHaveBeenCalledTimes(1);
     const copy = getCustomThemes().find((theme) => theme.label === "Wallpaper five copy")!;
     expect(await loadCustomThemeBackground(copy.id)).toBeNull();
   });
@@ -732,7 +753,7 @@ describe("ThemeEditorPanel background image", () => {
   it("revokes a draft image and hands the theme back when the editor closes", async () => {
     await using view = await renderEditor();
     await view.upload(image("draft.png"));
-    await expect.poll(thumbnailUrl).toMatch(/^blob:/);
+    await view.expectThumbnail();
     const draft = thumbnailUrl()!;
     using revoke = vi.spyOn(URL, "revokeObjectURL");
     await view.screen.unmount();
@@ -743,7 +764,7 @@ describe("ThemeEditorPanel background image", () => {
     await using view = await renderEditor();
     await userEvent.fill(page.getByPlaceholder("e.g. Rosewood"), "Wallpaper quota");
     await view.upload(image("one.png"));
-    await expect.poll(thumbnailUrl).toMatch(/^blob:/);
+    await view.expectThumbnail();
     using _fail = vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(() => {
       throw new Error("QuotaExceededError");
     });
@@ -774,7 +795,7 @@ describe("ThemeEditorPanel background image", () => {
     const bytes = new Uint8Array(await response.arrayBuffer());
     const mp4 = new File([bytes], "loop.mp4", { type: "video/mp4" });
     await view.upload(mp4);
-    await expect.poll(thumbnailUrl).toMatch(/^blob:/);
+    await view.expectThumbnail();
     expect((await (await fetch(thumbnailUrl()!)).blob()).type).toBe("image/png");
     const thumbnailVideo = () =>
       document.querySelector<HTMLVideoElement>(
@@ -821,7 +842,7 @@ describe("ThemeEditorPanel background image", () => {
         `[data-theme-background-gallery-item="${THEME_BACKGROUND_LOOPS[0]!.id}"]`,
       )!,
     );
-    await expect.poll(thumbnailUrl).toMatch(/^blob:/);
+    await view.expectThumbnail();
     expect(document.querySelector("[data-theme-background-animation-offer]")).toBeNull();
     await view.screen.unmount();
   });
@@ -857,14 +878,14 @@ describe("ThemeEditorPanel background image", () => {
 
   it("offers Turn on when a gallery loop is picked while Animate backgrounds is off", async () => {
     __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, animateBackgrounds: false });
-    await using _view = await renderEditor();
+    await using view = await renderEditor();
     await page.getByRole("button", { name: "Gallery" }).click();
     await userEvent.click(
       document.querySelector(
         `[data-theme-background-gallery-item="${THEME_BACKGROUND_LOOPS[0]!.id}"]`,
       )!,
     );
-    await expect.poll(thumbnailUrl).toMatch(/^blob:/);
+    await view.expectThumbnail();
     await expect
       .element(page.getByText("Stays still until Animate backgrounds is on."))
       .toBeVisible();

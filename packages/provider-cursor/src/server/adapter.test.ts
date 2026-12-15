@@ -2902,11 +2902,13 @@ describe("CursorAdapterV2", () => {
       const fileSystem = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "cursor-ancestor-rules-" });
-      const workspace = path.join(home, "repo");
-      const rules = path.join(home, ".cursor", "rules");
+      const repo = path.join(home, "repo");
+      const workspace = path.join(repo, "nested");
+      const rules = path.join(repo, ".cursor", "rules");
+      yield* spawnAndCollect("git", ChildProcess.make("git", ["init", repo]));
       yield* fileSystem.makeDirectory(workspace);
       yield* fileSystem.makeDirectory(rules, { recursive: true });
-      yield* fileSystem.writeFileString(path.join(home, "AGENTS.md"), "Ancestor markdown fixture.");
+      yield* fileSystem.writeFileString(path.join(repo, "AGENTS.md"), "Ancestor markdown fixture.");
       yield* fileSystem.writeFileString(
         path.join(rules, "always.mdc"),
         "---\nalwaysApply: true\n---\nAncestor Cursor fixture.",

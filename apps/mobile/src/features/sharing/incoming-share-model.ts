@@ -146,7 +146,7 @@ export function selectIncomingShareAttachments(input: {
     if (input.maxFileAttachmentBytes === null) {
       warnings.push(
         m(
-          msg("'{name}' was skipped because this server does not support files.", {
+          msg("''{name}'' was skipped because this server does not support files.", {
             name: attachment.name,
           }),
         ),
@@ -346,14 +346,14 @@ export async function buildIncomingShareDraft(input: {
           sizeBytes = (await input.fileReader.readSize?.(persistedFileUri)) ?? null;
         }
         if (sizeBytes === null) {
-          warnings.push(m(msg("The size of '{name}' could not be determined.", { name })));
+          warnings.push(m(msg("The size of ''{name}'' could not be determined.", { name })));
           if (persistedFileUri) {
             await releaseOwnedFiles(input.fileReader, [persistedFileUri]);
           }
           continue;
         }
         if (sizeBytes <= 0) {
-          warnings.push(m(msg("'{name}' is empty or could not be read.", { name })));
+          warnings.push(m(msg("''{name}'' is empty or could not be read.", { name })));
           if (persistedFileUri) {
             await releaseOwnedFiles(input.fileReader, [persistedFileUri]);
           }
@@ -374,7 +374,7 @@ export async function buildIncomingShareDraft(input: {
             sizeBytes = storedSize;
           }
           if (sizeBytes <= 0) {
-            warnings.push(m(msg("'{name}' is empty or could not be read.", { name })));
+            warnings.push(m(msg("''{name}'' is empty or could not be read.", { name })));
             await releaseOwnedFiles(input.fileReader, [persistedFileUri]);
             continue;
           }
@@ -399,7 +399,7 @@ export async function buildIncomingShareDraft(input: {
         warnings.push(
           error instanceof Error
             ? (errorDisplayMessage(error, m) ?? error.message)
-            : m(msg("Could not read '{name}'.", { name })),
+            : m(msg("Could not read ''{name}''.", { name })),
         );
         if (persistedFileUri !== undefined) {
           await releaseOwnedFiles(input.fileReader, [persistedFileUri]);
@@ -418,7 +418,7 @@ export async function buildIncomingShareDraft(input: {
       continue;
     }
     if (!isProviderSendTurnSupportedImageMimeType(mimeType)) {
-      warnings.push(m(msg("'{name}' is not a supported image type.", { name })));
+      warnings.push(m(msg("''{name}'' is not a supported image type.", { name })));
       await releaseOwnedFiles(input.fileReader, [uri, payload.value]);
       continue;
     }
@@ -427,7 +427,7 @@ export async function buildIncomingShareDraft(input: {
       resolved?.contentSize !== undefined &&
       resolved.contentSize > PROVIDER_SEND_TURN_MAX_IMAGE_BYTES
     ) {
-      warnings.push(m(msg("'{name}' exceeds the 10 MB attachment limit.", { name })));
+      warnings.push(m(msg("''{name}'' exceeds the 10 MB attachment limit.", { name })));
       await releaseOwnedFiles(input.fileReader, [uri, payload.value]);
       continue;
     }
@@ -445,18 +445,18 @@ export async function buildIncomingShareDraft(input: {
       const base64 = fitted?.base64 ?? sharedBase64;
       const decodedSize = estimateBase64ByteSize(base64);
       if (decodedSize <= 0) {
-        warnings.push(m(msg("'{name}' is empty or could not be read.", { name })));
+        warnings.push(m(msg("''{name}'' is empty or could not be read.", { name })));
         continue;
       }
       if (decodedSize > PROVIDER_SEND_TURN_MAX_IMAGE_BYTES) {
-        warnings.push(m(msg("'{name}' exceeds the 10 MB attachment limit.", { name })));
+        warnings.push(m(msg("''{name}'' exceeds the 10 MB attachment limit.", { name })));
         continue;
       }
       if (input.fileReader.persistFile) {
         persistedImageUri = await input.fileReader.persistFile(fitted?.uri ?? uri, name);
         const sizeBytes = (await input.fileReader.readSize?.(persistedImageUri)) ?? null;
         if (sizeBytes === null || sizeBytes <= 0) {
-          warnings.push(m(msg("'{name}' is empty or could not be read.", { name })));
+          warnings.push(m(msg("''{name}'' is empty or could not be read.", { name })));
           continue;
         }
         if (sizeBytes > PROVIDER_SEND_TURN_MAX_IMAGE_BYTES) {
@@ -487,7 +487,7 @@ export async function buildIncomingShareDraft(input: {
         previewUri: dataUrl,
       });
     } catch {
-      warnings.push(m(msg("Could not read '{name}'.", { name })));
+      warnings.push(m(msg("Could not read ''{name}''.", { name })));
     } finally {
       await releaseOwnedFiles(
         input.fileReader,
