@@ -277,6 +277,7 @@ beforeEach(() => {
   state.projection = null;
   state.serverConfig = {
     providers: [{ instanceId: "codex", driver: "codex", enabled: true }],
+    settings: { ...DEFAULT_SERVER_SETTINGS, promptSuggestionsEnabled: false },
     environment: { capabilities: {} },
   } as unknown as ServerConfig;
   state.pendingRequests = {
@@ -578,9 +579,18 @@ describe("mobile task permissions", () => {
     vi.clearAllMocks();
     state.serverConfig = {
       ...state.serverConfig,
+      settings: {
+        ...DEFAULT_SERVER_SETTINGS,
+        providerInstances: { codex: { driver: "codex", enabled: false } },
+      },
       providers: [{ instanceId: "codex", driver: "codex", enabled: false }],
     } as unknown as ServerConfig;
-    state.draft = { ...state.draft, attachments: [] };
+    state.draft = {
+      ...state.draft,
+      text: "/side what is this?",
+      modelSelection: selection,
+      attachments: [],
+    };
     expect(await useThreadComposerState({ startSideChat }).onSendMessage()).toBeNull();
     expect(startSideChat).not.toHaveBeenCalled();
     expect(Alert.alert).toHaveBeenCalledOnce();

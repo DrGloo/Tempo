@@ -120,7 +120,7 @@ describe("resolveThreadListV2SnoozePresetsByEnvironment", () => {
 
     const presets = resolveThreadListV2SnoozePresetsByEnvironment(settings, NOW, m, "en");
     expect(presets.get(environmentId)).toBe(presets.get(otherDefault));
-    expect(presets.get(custom)?.map(({ id }) => id)).toEqual(["after:360", "indefinite"]);
+    expect(presets.get(custom)?.map(({ id }) => id)).toEqual(["after:360"]);
     expect(presets.get(custom)?.[0]?.snoozedUntil).toBe("2026-06-02T06:00:00.000Z");
   });
 });

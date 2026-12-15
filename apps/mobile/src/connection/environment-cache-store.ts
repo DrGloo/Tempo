@@ -1,3 +1,4 @@
+import { decodeShellSnapshotDeferringPullRequests } from "@drgloo/client-runtime/state/shell";
 import {
   ORCHESTRATION_CACHE_SCHEMA_VERSION,
   COMPACT_THREAD_CACHE_SCHEMA_VERSION,
@@ -41,9 +42,19 @@ const yieldToHostTimer = Effect.callback<void>((resume) => {
   return Effect.sync(() => clearTimeout(timer));
 });
 const yieldToScrollIdle = yieldToHostTimer.pipe(Effect.andThen(waitUntilScrollIdle));
-const decodeStoredShellSnapshot = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(StoredOrchestrationShellSnapshot),
+const decodeShellEnvelope = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(
+    StoredOrchestrationShellSnapshot.mapFields((fields) => ({
+      ...fields,
+      snapshot: Schema.Unknown,
+    })),
+  ),
 );
+const decodeStoredShellSnapshot = Effect.fnUntraced(function* (raw: string) {
+  const stored = yield* decodeShellEnvelope(raw);
+  const snapshot = yield* decodeShellSnapshotDeferringPullRequests(stored.snapshot);
+  return { ...stored, snapshot };
+});
 
 const SERVER_CONFIG_CACHE_SCHEMA_VERSION = 1;
 const VCS_REFS_CACHE_SCHEMA_VERSION = 1;

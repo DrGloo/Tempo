@@ -68,6 +68,7 @@ const harness = vi.hoisted(() => ({
   })(),
 }));
 
+vi.mock("./orchestration", () => ({ orchestrationEnvironment: {} }));
 vi.mock("react-native", () => ({ Alert: { alert: vi.fn() } }));
 
 vi.mock("expo-file-system", () => ({

@@ -126,7 +126,7 @@ function defaultCssVariableValue(
   if (name.startsWith("--text-")) {
     return getDefaultTextVariables()[name];
   }
-  if (name.startsWith("--font-")) {
+  if (name.startsWith("--font-") || name === "--tempo-font-semibold") {
     return getDefaultFontVariables()[name];
   }
   return undefined;

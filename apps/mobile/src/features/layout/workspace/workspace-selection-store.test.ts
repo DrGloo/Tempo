@@ -11,6 +11,7 @@ const { getStateFromPath } = requireFromNative("@react-navigation/core") as {
 const ENVIRONMENT_ID = "environment-1";
 const MCP_THREAD_ID = "mcp:7b5c0f3e-2a41-4c8e-9d6b-1f2e3a4b5c6d";
 
+vi.mock("expo", () => ({ requireOptionalNativeModule: () => null }));
 vi.mock("react-native", () => ({
   AppState: { addEventListener: vi.fn() },
   Dimensions: { get: () => ({ width: 1180, height: 820 }) },
@@ -35,6 +36,7 @@ vi.mock("expo-constants", () => ({
 vi.mock("expo/internal/bundle-origin", () => ({ getBundleOrigin: () => null }));
 vi.mock("expo-linking", () => import(expoLinking.createURL));
 vi.mock("../../../persistence/imperative", () => ({
+  registerWorkspaceSelectionEnvironmentClearedListener: vi.fn(),
   loadPreferences: async () => ({
     workspaceSelections: { threads: { environmentId: ENVIRONMENT_ID, threadId: MCP_THREAD_ID } },
   }),
@@ -48,7 +50,10 @@ vi.mock("../../../native/NativeWorkspaceColumns", () => ({
   NATIVE_METRICS_TIMEOUT_MS: 0,
   nativeWorkspaceColumnsSupportedFor: () => true,
 }));
-vi.mock("../../../lib/layout", () => ({ deriveLayout: () => ({ usesSplitView: true }) }));
+vi.mock("../../../lib/layout", () => ({
+  windowHasColumnsBeforeMetrics: () => true,
+  deriveLayout: () => ({ usesSplitView: true }),
+}));
 // The environment catalog has not loaded yet, as on a cold start.
 vi.mock("../../../connection/catalog", () => ({
   environmentCatalog: { catalogValueAtom: { isReady: false } },

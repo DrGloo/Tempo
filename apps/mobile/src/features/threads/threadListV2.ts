@@ -4,6 +4,7 @@ import {
   groupRowsEqual,
   type ThreadGroupRow,
 } from "./threadGroups";
+import { placePinnedGroups } from "@drgloo/client-runtime/state/thread-groups";
 import { msg } from "gt-react-native";
 import {
   canSnooze,
@@ -998,7 +999,7 @@ export function buildThreadListV2Items(input: {
       settled.push(thread);
     } else if (thread.pinnedAt != null) {
       pinned.push(thread);
-    } else if (workingShelfEnabled && isWorkingThread(thread)) {
+    } else if (workingShelfEnabled && !thread.group && isWorkingThread(thread)) {
       working.push(thread);
     } else {
       active.push(thread);
@@ -1046,11 +1047,12 @@ export function buildThreadListV2Items(input: {
   }
 
   // A pending reorder can split a group, so its members are put back together.
+  placePinnedGroups(pinned, active);
   const orderedPinned = adjacentGroupMembers(
     applyPendingThreadOrder(sortPinnedThreadsByOrderKey(pinned), "pinned", pending),
   );
   const orderedActive = workingShelfEnabled
-    ? sortInboxThreadsByReturn(active, input.inboxReturnAt)
+    ? adjacentGroupMembers(sortInboxThreadsByReturn(active, input.inboxReturnAt, listedThreads))
     : adjacentGroupMembers(
         applyPendingThreadOrder(sortThreadsForListV2(active), "active", pending),
       );
@@ -1096,7 +1098,7 @@ export function buildThreadListV2Items(input: {
         : settled.find((thread) => `${thread.environmentId}:${thread.id}` === selectedThreadKey);
     const pagedSettled =
       selectedSettled === undefined ? limitedSettled : [...limitedSettled, selectedSettled];
-    visibleSettled = pagedSettled;
+    visibleSettled = adjacentGroupMembers(pagedSettled);
     pagedSettledCount = pagedSettled.length;
   }
 

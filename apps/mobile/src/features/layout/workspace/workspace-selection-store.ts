@@ -32,11 +32,8 @@ import type { WorkspaceSelections } from "../../../persistence/mobile-preference
 import { appAtomRegistry } from "../../../state/atom-registry";
 import { resolveComposerDraftEnvironment } from "../../../state/new-task-draft-key";
 import { environmentPresentations } from "../../../state/presentation";
-import {
-  environmentThreadShells,
-  startOpeningEnvironmentThread,
-  threadEnvironment,
-} from "../../../state/threads";
+import { environmentThreadShells, startOpeningEnvironmentThread } from "../../../state/threads";
+import { environmentShell } from "../../../state/shell";
 import {
   newTaskFlowKey,
   readNewTaskFlowState,
@@ -408,18 +405,20 @@ function environmentRemoved(environmentId: string) {
   );
 }
 
-/**
- * A remembered chat is gone once its environment was removed, or once that environment's
- * snapshot has loaded without it. Before it loads there is nothing to contradict it.
- */
+// The shell can omit idle subagents. Only an explicit removal rules out reopening a missing row.
 export const workspaceSelectionCheck: WorkspaceSelectionCheck = {
   thread: (selection) => {
     if (environmentRemoved(selection.environmentId)) return false;
     const environmentId = selection.environmentId as EnvironmentId;
-    if (!appAtomRegistry.get(threadEnvironment.snapshotAtom(environmentId))) return true;
-    return appAtomRegistry
-      .get(environmentThreadShells.environmentThreadIndexAtom(environmentId))
-      .has(selection.threadId as ThreadId);
+    const threadId = selection.threadId as ThreadId;
+    return (
+      !appAtomRegistry
+        .get(environmentShell.stateValueAtom(environmentId))
+        .removedAt.has(threadId) ||
+      appAtomRegistry
+        .get(environmentThreadShells.environmentThreadIndexAtom(environmentId))
+        .has(threadId)
+    );
   },
   pullRequest: (selection) => !environmentRemoved(selection.environmentId),
   issue: (selection) => !environmentRemoved(selection.environmentId),

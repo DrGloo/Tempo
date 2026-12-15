@@ -29,6 +29,7 @@ window.addEventListener("message",function(e){
   if(!port){
     if(!e.data||e.data.tempo!==${scriptValue(MCP_APP_DOCUMENT_MESSAGE)}||e.data.proof!==proof||e.ports.length!==1){
       for(var candidate of e.ports)candidate.close();
+      if(typeof e.data==="string")return;
       stop("unlinked");
       return;
     }
