@@ -47,7 +47,10 @@ it("a model picked for an existing thread reaches the server before any message 
     ...threadWithHistory("thread-model-alias", 1),
     modelSelection: { ...stored, model: "gpt-5-codex" },
   };
-  using _environment = installFakeEnvironment([thread, aliasThread], { acceptCommands: true });
+  using _environment = installFakeEnvironment([thread, aliasThread], {
+    acceptCommands: true,
+    autoMode: true,
+  });
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
@@ -74,6 +77,19 @@ it("a model picked for an existing thread reaches the server before any message 
         modelSelection: { instanceId: "codex", model: "gpt-5.5" },
       }),
     ]),
+  );
+
+  await userEvent.keyboard("{Escape}");
+  await page.getByRole("button", { name: /GPT-5\.[45]/ }).click();
+  await page.getByRole("option", { name: /^Auto/ }).click();
+  await vi.waitFor(() =>
+    expect(dispatchedCommands()).toContainEqual(
+      expect.objectContaining({
+        type: "thread.model-routing.set",
+        threadId: thread.id,
+        modelRouting: { mode: "auto" },
+      }),
+    ),
   );
 
   // A thread stored under an alias keeps its options when its canonical model is picked.

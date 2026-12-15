@@ -97,7 +97,11 @@ export const RoutingDecisionReroute = Schema.Struct({
 });
 export type RoutingDecisionReroute = typeof RoutingDecisionReroute.Type;
 
+export const AutoWorkflow = Schema.Literals(["single", "cascade", "critique"]);
+export type AutoWorkflow = typeof AutoWorkflow.Type;
+
 export const RoutingDecision = Schema.Struct({
+  workflow: Schema.optional(AutoWorkflow),
   policy: AutoModePolicy,
   role: AutoRoutingRole,
   demand: AutoRoutingDemand,

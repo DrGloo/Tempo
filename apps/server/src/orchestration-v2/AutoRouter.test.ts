@@ -120,6 +120,55 @@ const selected = <A extends { readonly status: string }>(result: A) => {
 };
 
 describe("AutoRouter.route", () => {
+  it.effect("selects a workflow and only advertised reasoning levels for each step", () =>
+    Effect.gen(function* () {
+      const models = [
+        model("quick", "fast"),
+        model("everyday", "standard"),
+        model("lead", "frontier"),
+        model("critic", "frontier"),
+      ].map((entry) => ({
+        ...entry,
+        capabilities: {
+          optionDescriptors: [
+            {
+              type: "select" as const,
+              role: "reasoning" as const,
+              id: "depth",
+              label: "Depth",
+              options: ["low", "medium", "high"].map((id) => ({ id, label: id })),
+            },
+          ],
+        },
+      }));
+      const providers = [provider("local", "local", models)];
+      for (const [prompt, slug, level, workflow] of [
+        ["Fix the typo", "quick", "low", "single"],
+        ["Implement a sidebar", "everyday", "medium", "cascade"],
+        ["Investigate the race condition", "lead", "high", "critique"],
+      ] as const) {
+        const result = selected(yield* route({ providers }, { prompt }));
+        assert.equal(result.selection.model, slug);
+        assert.deepEqual(result.selection.options, [{ id: "depth", value: level }]);
+        assert.equal(result.decision.workflow, workflow);
+      }
+      const limited = selected(
+        yield* route(
+          { providers },
+          { prompt: "Debug the deadlock", modelRouting: { mode: "auto", policy: "speed" } },
+        ),
+      );
+      assert.equal(limited.decision.workflow, "single");
+      const solo = selected(
+        yield* route(
+          { providers: [provider("local", "local", [model("only", "frontier")])] },
+          { prompt: "Debug the deadlock" },
+        ),
+      );
+      assert.equal(solo.decision.workflow, "single");
+    }),
+  );
+
   it.effect("routes among the models the run's folder lists", () =>
     Effect.gen(function* () {
       const opencode = provider("opencode", "opencode", [model("machine/fast", "fast")], {

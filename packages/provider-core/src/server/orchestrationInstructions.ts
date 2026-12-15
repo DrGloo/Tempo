@@ -40,7 +40,7 @@ ${TEMPO_ORCHESTRATION_SECTIONS.join("\n\n")}
 /** Sent only to a thread the user put in Auto, after the sections above; under 4,000 bytes. */
 export const TEMPO_AUTO_ORCHESTRATION_SECTION = `## Tempo Auto mode
 
-The user put this thread in Auto: Tempo picks the model for each agent you start, from the user's connected providers and their remaining usage.
+The user put this thread in Auto. Tempo picks each agent’s model and reasoning effort from connected providers with usage left. If a turn starts with a Tempo Auto plan, follow its delegation and review choices for that turn instead of the team size and review defaults below. User and project constraints still apply. Only use available tools. When review is unavailable, verify the work yourself and disclose the missing review.
 
 - Do small tasks yourself: a one-line fix, a rename, a question, a quick lookup. Start no agent for them.
 - For larger work, form the smallest team that fits: one agent per separable part, usually two or three. When the task has parts that can be built independently, such as a backend and a frontend, delegate each part rather than building them all yourself. Keep the coordination and any small glue work yourself.

@@ -999,6 +999,36 @@ export const awaitsAutoLeadRouting = (
   return lineage.relationshipToParent === "fork" && forkSource !== undefined && !hasRun(forkSource);
 };
 
+/** A steer, native command or continuation belongs to the session already doing the work. */
+export function routesNewAutoTurn(
+  projection: Pick<OrchestrationV2ThreadProjection, "thread" | "runs">,
+  command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
+) {
+  const { thread, runs } = projection;
+  if (
+    thread.modelRouting === undefined ||
+    thread.lineage.relationshipToParent !== null ||
+    thread.forkedFrom !== null ||
+    thread.delegatedFrom != null ||
+    command.manualContinuationOfRunId !== undefined ||
+    command.restartContinuationOfRunId !== undefined ||
+    command.steerFollowUpOfRunId !== undefined ||
+    command.notification !== undefined ||
+    command.delegatedCompletion !== undefined ||
+    command.text.trimStart().startsWith("/") ||
+    command.dispatchMode.type === "steer_active" ||
+    command.dispatchMode.type === "restart_active" ||
+    (command.modelRouting === undefined &&
+      command.modelSelection &&
+      !sameModel(command.modelSelection, thread.modelSelection))
+  )
+    return false;
+  return (
+    !runs.some(isActiveRun) ||
+    (command.dispatchMode.type === "queue_after_active" && command.deliveryIntent === undefined)
+  );
+}
+
 /** The English fallback; clients render the per-provider reasons from `run.routingBlocked`. */
 function autoRoutingBlockedMessage(blocked: AutoRouteBlockedResult): string {
   return blocked.filtered.length === 0
@@ -8971,15 +9001,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       projection = applyToProjection(projection, event);
     }
     let modelSelection = command.modelSelection ?? projection.thread.modelSelection;
-    // Auto picks the lead model once, before the thread's first provider session. Later turns,
-    // and a thread put in Auto after it ran, keep the model the thread already holds.
+    const firstAutoTurn = awaitsAutoLeadRouting(projection, forkSource);
     let leadRouting: { readonly routing: RoutingDecision } | undefined;
-    if (awaitsAutoLeadRouting(projection, forkSource)) {
+    if (firstAutoTurn || routesNewAutoTurn(projection, command)) {
+      const previous =
+        firstAutoTurn || command.freshContext ? undefined : latestExecutedRun(projection.runs);
       const leadRoute = yield* autoRouter
         .route({
           projectId: projection.thread.projectId,
           cwd: yield* threadWorkingDirectory(projection.thread),
           role: "lead",
+          prompt: command.text,
+          hasAttachments: command.attachments.length > 0,
+          previousDemand: previous?.routing?.demand,
+          parentProviderInstanceId: previous?.providerInstanceId,
           modelRouting: projection.thread.modelRouting,
           runtimeMode: projection.thread.runtimeMode,
           interactionMode: projection.thread.interactionMode,
@@ -8995,7 +9030,26 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         });
         return;
       }
-      modelSelection = leadRoute.selection;
+      if (
+        activeProviderInstanceId !== undefined &&
+        activeProviderInstanceId !== leadRoute.selection.instanceId &&
+        activeProviderInstanceId === modelSelection.instanceId
+      ) {
+        projection = yield* getProjectionWithPendingEvents(command.threadId, events);
+      }
+      const same = !firstAutoTurn && sameModel(leadRoute.selection, modelSelection);
+      const options = same ? (modelSelection.options ?? []) : [];
+      const effort = leadRoute.selection.options ?? [];
+      modelSelection =
+        same && options.length > 0
+          ? {
+              ...leadRoute.selection,
+              options: [
+                ...options.filter((option) => !effort.some((pick) => pick.id === option.id)),
+                ...effort,
+              ],
+            }
+          : leadRoute.selection;
       leadRouting = { routing: leadRoute.decision };
     } else if (
       projection.thread.modelRouting !== undefined &&
@@ -9493,6 +9547,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const incomingMessage = { ...command, delegatedCompletion };
     // A message that names no model runs on the thread's pick when it starts, not a copy from now.
     const followsThreadSelection =
+      leadRouting === undefined &&
       command.modelSelection === undefined &&
       (command.scheduledTaskId !== undefined ||
         (shouldQueue &&
@@ -9501,6 +9556,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     if (
       shouldQueue &&
       // A steer whose run ended keeps the thread's selection, as it did before it queued.
+      leadRouting === undefined &&
       queueBehindRun !== steerFollowUpSource &&
       steerWhenReadyRunId === undefined &&
       command.modelSelection === undefined &&

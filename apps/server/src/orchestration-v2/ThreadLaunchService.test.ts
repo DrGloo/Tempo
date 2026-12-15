@@ -1942,6 +1942,19 @@ it.effect("replays an accepted launch after the project disables the instance", 
     if (fresh._tag !== "ThreadManagementProviderInstanceDisabledError") {
       assert.fail(`expected ThreadManagementProviderInstanceDisabledError, got ${fresh._tag}`);
     }
+
+    // Auto treats the disabled instance as a preview. With no providers, the run must block.
+    const auto = yield* launches.launch({
+      ...launchInput({
+        command: "command:launch:auto-after-disable",
+        thread: "thread:launch:auto-after-disable",
+        message: "Check the build",
+      }),
+      modelRouting: { mode: "auto" },
+    });
+    assert.deepEqual(auto.projection.thread.modelRouting, { mode: "auto" });
+    assert.equal(auto.projection.runs[0]?.routingBlocked?.status, "blocked");
+    assert.isEmpty(auto.projection.providerThreads);
   }).pipe(Effect.provide(harness.layer));
 });
 
@@ -2266,6 +2279,7 @@ it.effect("shared intake preserves durable attachment bytes after a lost launch 
         resolveClientWorkspaceStrategy: launches.resolveClientWorkspaceStrategy,
         retryPreparation: launches.retryPreparation,
         prepareRun: launches.prepareRun,
+        resumeBlockedWorkspace: launches.resumeBlockedWorkspace,
       }),
       Effect.flip,
     );

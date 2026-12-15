@@ -314,20 +314,16 @@ it.effect("an Auto send is checked against the model it will run on", () => {
     expect(routed).toEqual([]);
 
     const onDisabled: Array<string> = [];
-    const error = yield* Effect.flip(
-      send("on-disabled").pipe(
-        Effect.provide(
-          layerFor(
-            { thread, providerThreads: [{ id: "provider-thread" }] as never, runs: [] },
-            onDisabled,
-          ),
+    // The thread's old provider can be disabled. Auto can still select a different one.
+    yield* send("on-disabled").pipe(
+      Effect.provide(
+        layerFor(
+          { thread, providerThreads: [{ id: "provider-thread" }] as never, runs: [] },
+          onDisabled,
         ),
       ),
     );
-    expect(error).toBeInstanceOf(
-      ThreadManagementService.ThreadManagementProviderInstanceDisabledError,
-    );
-    expect(onDisabled).toEqual([]);
+    expect(onDisabled).toEqual(["message.dispatch"]);
   });
 });
 

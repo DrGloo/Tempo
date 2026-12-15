@@ -238,19 +238,43 @@ it.effect("a blocked Auto dispatch keeps the message, explains why and contacts 
   }).pipe(Effect.provide(layerTest)),
 );
 
-it.effect("later turns on an Auto thread stay on the first turn's model", () =>
+it.effect("a send during active work keeps its model", () =>
   Effect.gen(function* () {
     providers = [codexStandard, claudeFrontier];
     const threadId = ThreadId.make("thread:auto-second");
     yield* createThread(threadId, { mode: "auto" });
     yield* send(threadId, "first");
-    // The router would now pick Codex, but the lead does not move between turns.
+    // The first run is still active.
     providers = [codexFrontier, provider(claude, [{ slug: "opus", tier: "standard" }])];
     yield* send(threadId, "second");
 
     const second = yield* runFor(threadId, "second");
     assert.deepEqual(second?.modelSelection, opus);
     assert.isUndefined(second?.routing);
+    assert.deepEqual((yield* records(threadId)).thread.modelSelection, opus);
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("a queued Auto turn routes a new task independently of the active turn", () =>
+  Effect.gen(function* () {
+    providers = [codexStandard, claudeFrontier];
+    const threadId = ThreadId.make("thread:auto-queue");
+    yield* createThread(threadId, { mode: "auto" });
+    yield* send(threadId, "first");
+    yield* (yield* Orchestrator.OrchestratorV2).dispatch({
+      type: "message.dispatch",
+      commandId: CommandId.make("auto-queue"),
+      threadId,
+      messageId: MessageId.make("message:" + threadId + ":queued"),
+      text: "Fix a typo",
+      attachments: [],
+      dispatchMode: { type: "queue_after_active" },
+      createdBy: "user",
+      creationSource: "web",
+    });
+    const queued = yield* runFor(threadId, "queued");
+    assert.equal(queued?.routing?.demand, "light");
+    assert.deepEqual(queued?.modelSelection, placeholder);
     assert.deepEqual((yield* records(threadId)).thread.modelSelection, opus);
   }).pipe(Effect.provide(layerTest)),
 );
@@ -279,7 +303,7 @@ it.effect("leaving Auto keeps the routed model for the next turn", () =>
   }).pipe(Effect.provide(layerTest)),
 );
 
-it.effect("entering Auto on a thread that already ran keeps its current model", () =>
+it.effect("entering Auto while a manual run is active keeps its current model", () =>
   Effect.gen(function* () {
     providers = [codexStandard, claudeFrontier];
     const threadId = ThreadId.make("thread:auto-reenter");
