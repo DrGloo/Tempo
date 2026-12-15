@@ -33,9 +33,9 @@ A thread in Auto SHALL store a routing flag alongside a concrete provider instan
 - **WHEN** a user sends the first message on a thread in Auto
 - **THEN** the server resolves a concrete model through the router before starting the provider session and records the routing decision on the run
 
-### Requirement: The lead is routed once, when a new Auto thread is created or first dispatched
+### Requirement: Auto resolves the lead at dispatch boundaries
 
-The server SHALL route the lead only for an Auto thread that has no prior run and is not a subagent; a fork or side chat is routed only when its source has never run either (only blocked runs and no provider thread), and otherwise keeps the source's model. Routing SHALL happen in `ThreadLaunchService` and in `thread.create` or the first `message.dispatch`, before the provider-enabled check and before runtime-mode clamping, so both run against the routed selection. The `modelSelection` a client or agent sends for an unresolved Auto thread is only a preview and SHALL be replaced. The routed selection SHALL carry the routed model's default options. Every later dispatch, including restart continuations, usage-limit resumes, completion wakes, compaction and scheduled reuse of an existing thread, SHALL use the thread's current model.
+The server SHALL resolve a concrete preview for an Auto launch and route each new independent Auto lead request at dispatch, before provider checks and runtime-mode clamping. A new selection uses the model's defaults with supported effort options. A fork or side chat with inherited history SHALL keep its source session. Subagents, steering, restart continuations, usage-limit resumes, completion wakes, and native commands MUST NOT start independent lead routing. An explicitly queued turn records its selection at admission and checks eligibility again before starting.
 
 #### Scenario: Preview instance is disabled
 
@@ -157,18 +157,18 @@ A thread whose `lineage.relationshipToParent` is `subagent`, app-owned or provid
 - **WHEN** a user forks an Auto thread
 - **THEN** the fork is in Auto on the source's current model
 
-### Requirement: Auto stays on one lead model per thread
+### Requirement: Auto prefers continuity between independent turns
 
-Once resolved, an Auto thread SHALL keep its lead model across turns and MUST NOT switch provider or model between turns without a user action.
+An eligible lead SHOULD retain ownership when the next turn can use the same session. A new independent turn MAY switch models for a material change in demand, availability or user policy when context can transfer safely. Auto MUST NOT replace a turn that has already performed work.
 
 #### Scenario: Second turn
 
-- **WHEN** a user sends a second message on an Auto thread
-- **THEN** it runs on the same model as the first turn
+- **WHEN** a short follow-up arrives with an eligible and adequate incumbent and no material change
+- **THEN** the incumbent remains the lead and the run records the routing decision
 
 #### Scenario: Lead model runs out of usage mid-thread
 
-- **WHEN** the lead model hits a usage limit during a turn
+- **WHEN** the lead hits a usage limit after work has begun
 - **THEN** the existing limit-recovery behavior applies and no silent switch occurs
 
 ### Requirement: Manual threads are unaffected
