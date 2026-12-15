@@ -229,7 +229,7 @@ export const mergeReleaseUpdateManifestFiles = Effect.fn("mergeReleaseUpdateMani
 export const mergeReleaseUpdateManifestsCommand = Command.make(
   "merge-release-update-manifests",
   {
-    signUpdates: Flag.Boolean("sign-updates"),
+    signUpdates: Flag.Boolean("sign-updates").pipe(Flag.withDefault(false)),
     releaseAssetsDir: Argument.String("release-assets-dir").pipe(
       Argument.withDescription("Directory containing every desktop release artifact."),
     ),
