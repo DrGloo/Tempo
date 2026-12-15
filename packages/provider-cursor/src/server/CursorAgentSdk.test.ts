@@ -202,9 +202,12 @@ describe("CursorAgentSdkRunner", () => {
       yield* Effect.promise(() =>
         platform.store.markRunTerminal(agent.agentId, run.runId, { status: "CANCELLED" }),
       );
-      // This run predates resume metadata. Reaching model validation needs no Cursor account.
+      // The SDK must find the original run and report its missing resume metadata.
       const resumeFailure = yield* session.send({ message: "", resume: true }).pipe(Effect.flip);
-      assert.match(String(resumeFailure.cause), /local SDK agents require an explicit `model`/i);
+      assert.match(
+        String(resumeFailure.cause),
+        /Agent agent-moved cannot resume: its last run did not record what it was doing/i,
+      );
       const followUp = yield* Effect.promise(() =>
         platform.store.createFollowUpRun(agent.agentId, {}),
       );
