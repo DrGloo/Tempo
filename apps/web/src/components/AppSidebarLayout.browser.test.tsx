@@ -19,6 +19,7 @@ vi.mock(import("../state/server"), async (original) => {
 // The thread list needs live environments; the shortcut lives in the shell around it.
 vi.mock(import("./Sidebar"), () => ({ default: (() => null) as never }));
 
+import { SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { AppSidebarLayout } from "./AppSidebarLayout";
 
 describe("sidebar toggle shortcut", () => {
@@ -27,12 +28,16 @@ describe("sidebar toggle shortcut", () => {
     using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
     await using screen = await render(
       <AppSidebarLayout>
+        <SidebarChromeHeader isElectron={false} />
         <div data-terminal-owner="drawer">
           <textarea aria-label="Terminal input" />
         </div>
         <button type="button">Outside</button>
       </AppSidebarLayout>,
     );
+    const home = screen.getByRole("link", { name: "Tempo home" });
+    await expect.element(home).toBeVisible();
+    expect(home.element().textContent).toBe("");
     const wrapper = screen.container.querySelector('[data-slot="sidebar-wrapper"]')!;
 
     await userEvent.click(screen.getByRole("textbox", { name: "Terminal input" }));

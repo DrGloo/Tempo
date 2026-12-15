@@ -1,28 +1,36 @@
-import type { ColorValue } from "react-native";
-import Svg, { Path } from "react-native-svg";
-import { withUniwind } from "uniwind";
+import { useAtomValue } from "@effect/atom-react";
+import { Atom } from "effect/reactivity";
+import { environmentThreadShells } from "../state/threads";
+import type { ScoutColor } from "@drgloo/contracts/settings";
+import { scoutColors, scoutPath, type ScoutFace } from "@drgloo/shared/scout";
+import Svg, { Path, Rect } from "react-native-svg";
+import { scoutAutoAtom, scoutColorAtom, scoutExpressionAtom } from "../state/preferences";
 
-const ThemedPath = withUniwind(Path);
-
-export function TempoWordmark(props: {
-  readonly height: number;
-  readonly color?: ColorValue;
-  readonly colorClassName?: string;
+export function ScoutIcon({
+  height,
+  palette,
+  expression,
+}: {
+  height: number;
+  palette: ScoutColor;
+  expression: ScoutFace;
 }) {
-  const aspectRatio = 94.3941 / 56.96;
+  const { background, ink } = scoutColors[palette];
   return (
-    <Svg
-      accessibilityLabel="Tempo"
-      height={props.height}
-      width={props.height * aspectRatio}
-      viewBox="22 37 84 56"
-    >
-      <ThemedPath
-        d="M22 37H106V51H22Z M58 51H76L58 93H40Z M87 86A7 7 0 1 1 73 86A7 7 0 1 1 87 86Z"
-        color={props.color}
-        colorClassName={props.colorClassName}
-        fill="currentColor"
-      />
+    <Svg height={height} width={height} viewBox="0 0 100 100" accessible={false}>
+      <Rect width={100} height={100} rx={23} fill={background} />
+      <Path fillRule="evenodd" fill={ink} d={scoutPath(expression)} />
     </Svg>
   );
+}
+
+const scoutFaceAtom = Atom.make(
+  (get) =>
+    (get(scoutAutoAtom) ? get(environmentThreadShells.scoutActivityAtom) : null) ??
+    get(scoutExpressionAtom),
+);
+export function TempoWordmark({ height }: { height: number }) {
+  const palette = useAtomValue(scoutColorAtom);
+  const expression = useAtomValue(scoutFaceAtom);
+  return <ScoutIcon height={height} palette={palette} expression={expression} />;
 }

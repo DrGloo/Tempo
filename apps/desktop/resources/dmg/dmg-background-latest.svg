@@ -17,8 +17,8 @@
   <path d="M-60 306C113 252 223 298 367 272S553 242 707 280" stroke="url(#silk)" stroke-width="86" fill="none" opacity="1" stroke-linecap="round" stroke-linejoin="round"/>
   <path d="M-60 266C113 212 223 258 367 232S553 202 707 240" stroke="#F5F5F5" stroke-width="0.8" fill="none" opacity="0.42" stroke-linecap="round" stroke-linejoin="round"/>
   <!-- Official mark from apps/web/src/components/TempoWordmark.tsx. -->
-  <svg x="32" y="23" width="30" height="18" viewBox="22 37 84 56" fill="#303034">
-    <path d="M22 37H106V51H22Z M58 51H76L58 93H40Z M87 86A7 7 0 1 1 73 86A7 7 0 1 1 87 86Z"/>
+  <svg x="32" y="23" width="30" height="18" viewBox="11 21 78 58" fill="#303034">
+    <path fill-rule="evenodd" d="M18 21H29V28H36V35H64V28H71V21H82V35H75V42H83V50H89V71H80V79H20V71H11V50H17V42H25V35H18ZM30 50V65H40V50ZM60 50V65H70V50Z"/>
   </svg>
   <text x="320" y="104" fill="#303034" font-family="Helvetica" font-size="23" font-weight="700" text-anchor="middle">Drag Tempo into Applications.</text>
   <path d="M270 204Q320 179 370 204M358 190L370 204L351 209" stroke="#505057" stroke-width="2.2" fill="none" opacity="1" stroke-linecap="round" stroke-linejoin="round"/>

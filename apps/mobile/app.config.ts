@@ -20,7 +20,7 @@ const personalTeamBundleIdentifier = repoEnv.TEMPO_IOS_PERSONAL_TEAM_BUNDLE_ID?.
 const IOS_BUNDLE_IDENTIFIER_PATTERN = /^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/;
 
 const fromRepoRoot = (relativePath: string) => `../../${relativePath}`;
-const androidAdaptiveForeground = "./assets/android-icon-foreground.png";
+const androidAdaptiveForeground = "./assets/android-icon-mark.png";
 
 if (
   isIosPersonalTeamBuild &&
@@ -53,8 +53,8 @@ const PREVIEW_ASSETS = {
 const RELEASE_ASSETS = {
   appIcon: fromRepoRoot(BRAND_ASSET_PATHS.productionIosIconPng),
   iosIcon: fromRepoRoot(BRAND_ASSET_PATHS.productionIconComposerProject),
-  androidAdaptiveForeground,
-  androidAdaptiveBackgroundColor: "#000000",
+  androidAdaptiveForeground: "./assets/android-icon-foreground.png",
+  androidAdaptiveBackgroundColor: "#A2F3D6",
   androidAdaptiveBackgroundImage: undefined,
   androidMonochromeIcon: "./assets/android-icon-mark.png",
 } as const;
@@ -286,6 +286,7 @@ const config: ExpoConfig = {
     favicon: variant.assets.appIcon,
   },
   plugins: [
+    "./plugins/withScoutIcons.cjs",
     "expo-asset",
     [
       "expo-font",

@@ -1,3 +1,7 @@
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { ScoutColor, ScoutExpression } from "@drgloo/contracts/settings";
+import { scoutColors, scoutExpressions } from "@drgloo/shared/scout";
+import { ScoutIcon, useScoutFace } from "../TempoWordmark";
 import type { CSSProperties } from "react";
 import { useState, useSyncExternalStore } from "react";
 import { msg, useGT } from "gt-react";
@@ -189,6 +193,7 @@ export function AppearanceSettingsPanel() {
   const customThemes = useCustomThemes();
   const [isImportThemeOpen, setIsImportThemeOpen] = useState(false);
   const settings = useScopedSettings();
+  const scoutFace = useScoutFace();
   const updateSettings = useUpdateScopedSettings();
   const backgroundThemeId = useSyncExternalStore(
     subscribeThemeBackgroundDisplay,
@@ -303,6 +308,101 @@ export function AppearanceSettingsPanel() {
       </SettingsSection>
 
       <SettingsSection id="appearance-interface" title={gt("Interface")}>
+        <SettingsRow
+          {...searchableSetting("scout")}
+          description={
+            window.desktopBridge?.setScoutIcon
+              ? gt("Customize the app icon on this device.")
+              : gt("Customize the in-app icon on this device.")
+          }
+          resetAction={
+            settings.scoutAuto !== DEFAULT_UNIFIED_SETTINGS.scoutAuto ||
+            settings.scoutColor !== "mint" ||
+            settings.scoutExpression !== "classic" ? (
+              <SettingResetButton
+                ariaLabel={gt("Reset Scout")}
+                onClick={() =>
+                  updateSettings({
+                    scoutAuto: DEFAULT_UNIFIED_SETTINGS.scoutAuto,
+                    scoutColor: "mint",
+                    scoutExpression: "classic",
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <div className="flex items-center gap-4">
+              <ScoutIcon
+                className="size-16"
+                aria-hidden
+                palette={settings.scoutColor}
+                expression={scoutFace}
+              />
+              <div className="grid gap-0.5">
+                <div role="group" aria-label={gt("Color")} className="flex">
+                  {ScoutColor.literals.map((color) => (
+                    <SharedTooltipTrigger
+                      key={color}
+                      label={m(scoutColors[color].label)}
+                      render={
+                        <button
+                          type="button"
+                          aria-label={m(scoutColors[color].label)}
+                          aria-pressed={settings.scoutColor === color}
+                          className="size-9 rounded-full p-1 aria-pressed:ring-2 aria-pressed:ring-inset aria-pressed:ring-foreground"
+                          onClick={() => updateSettings({ scoutColor: color })}
+                        >
+                          <span
+                            className="block size-7 rounded-full border border-foreground/15"
+                            style={{ backgroundColor: scoutColors[color].background }}
+                          />
+                        </button>
+                      }
+                    />
+                  ))}
+                </div>
+                <div role="group" aria-label={gt("Expression")} className="flex">
+                  {ScoutExpression.literals.map((expression) => (
+                    <SharedTooltipTrigger
+                      key={expression}
+                      label={m(scoutExpressions[expression].label)}
+                      render={
+                        <button
+                          type="button"
+                          aria-label={m(scoutExpressions[expression].label)}
+                          aria-pressed={settings.scoutExpression === expression}
+                          className="size-9 rounded-lg p-1 aria-pressed:ring-2 aria-pressed:ring-inset aria-pressed:ring-foreground"
+                          onClick={() => updateSettings({ scoutExpression: expression })}
+                        >
+                          <ScoutIcon
+                            palette={settings.scoutColor}
+                            expression={expression}
+                            aria-hidden
+                          />
+                        </button>
+                      }
+                    />
+                  ))}
+                </div>
+              </div>
+            </div>
+          }
+        />
+
+        <SettingsRow
+          {...searchableSetting("scout-auto")}
+          description={gt(
+            "Scout reacts to work, requests and results, then returns to your chosen expression.",
+          )}
+          control={
+            <Switch
+              checked={settings.scoutAuto}
+              onCheckedChange={(scoutAuto) => updateSettings({ scoutAuto })}
+              aria-label={gt("React to agent activity")}
+            />
+          }
+        />
         <SettingsRow
           {...searchableSetting("setting-appearance-contrast")}
           description={gt("Adjust the contrast of colors and borders across the interface.")}

@@ -1,9 +1,21 @@
 import { useAtomValue } from "@effect/atom-react";
-import { saveMobilePreferences, usageLimitsShowUsedAtom } from "../../state/preferences";
+import { ScoutColor, ScoutExpression } from "@drgloo/contracts/settings";
+import { scoutColors, scoutExpressions } from "@drgloo/shared/scout";
+import { ScoutIcon, TempoWordmark } from "../../components/TempoWordmark";
+import { requireOptionalNativeModule } from "expo";
+import { useState } from "react";
+import { Platform, Pressable, View } from "react-native";
+import { useGT, useMessages } from "gt-react-native";
+import {
+  scoutAutoAtom,
+  scoutColorAtom,
+  scoutExpressionAtom,
+  saveMobilePreferences,
+  usageLimitsShowUsedAtom,
+} from "../../state/preferences";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
-import { useGT } from "gt-react-native";
-import { Platform } from "react-native";
+
 import { AndroidNavigationAppearanceSection } from "./appearance/sections/AndroidNavigationAppearanceSection";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -35,6 +47,7 @@ export function SettingsAppearanceRouteScreen() {
         }}
       >
         <ThemeAppearanceSection />
+        <ScoutSettings />
         <WallpaperAppearanceSection />
         {Platform.OS === "android" ? <AndroidNavigationAppearanceSection /> : null}
         <TextAppearanceSection />
@@ -54,5 +67,104 @@ export function SettingsAppearanceRouteScreen() {
         </SettingsSection>
       </ScrollView>
     </SettingsScreen>
+  );
+}
+
+const controls = requireOptionalNativeModule<{
+  setScoutIcon?: (name: string) => Promise<boolean>;
+}>("TempoNativeControls");
+
+// iOS announces each change. Combine consecutive color and expression taps into one request.
+let pendingIcon: ReturnType<typeof setTimeout> | undefined;
+
+function scheduleScoutIcon(name: string, setFailed: (failed: boolean) => void) {
+  clearTimeout(pendingIcon);
+  pendingIcon = setTimeout(() => {
+    void controls?.setScoutIcon?.(name).then(
+      (changed) => setFailed(!changed),
+      () => setFailed(true),
+    );
+  }, 450);
+}
+
+function ScoutSettings() {
+  const gt = useGT();
+  const m = useMessages();
+  const automatic = useAtomValue(scoutAutoAtom);
+  const palette = useAtomValue(scoutColorAtom);
+  const expression = useAtomValue(scoutExpressionAtom);
+  const save = useAtomCommand(saveMobilePreferences);
+  const [failed, setFailed] = useState(false);
+  const choose = async (patch: { scoutColor?: ScoutColor; scoutExpression?: ScoutExpression }) => {
+    const result = await save(patch);
+    if (result._tag !== "Success" || !controls?.setScoutIcon) return;
+    const { scoutColor = "mint", scoutExpression = "classic" } = result.value;
+    const name = `scout_${scoutColor}_${scoutExpression}`;
+    scheduleScoutIcon(name, setFailed);
+  };
+  return (
+    <SettingsSection
+      title={gt("Scout")}
+      footer={
+        failed
+          ? gt("The home screen icon could not be updated. Tap your selection to retry.")
+          : controls?.setScoutIcon
+            ? gt("Customize the app icon on this device.")
+            : gt("Customize the in-app icon on this device.")
+      }
+    >
+      <View className="items-center gap-1 py-3">
+        <TempoWordmark height={64} />
+        <View className="flex-row flex-wrap justify-center">
+          {ScoutColor.literals.map((color) => (
+            <Pressable
+              key={color}
+              accessibilityRole="button"
+              accessibilityLabel={m(scoutColors[color].label)}
+              accessibilityState={{ selected: color === palette }}
+              className="size-11 items-center justify-center"
+              onPress={() => void choose({ scoutColor: color })}
+            >
+              <View
+                className={
+                  color === palette ? "rounded-full border-2 border-foreground p-0.5" : "p-1"
+                }
+              >
+                <View
+                  className="size-7 rounded-full"
+                  style={{ backgroundColor: scoutColors[color].background }}
+                />
+              </View>
+            </Pressable>
+          ))}
+        </View>
+        <View className="flex-row flex-wrap justify-center">
+          {ScoutExpression.literals.map((face) => (
+            <Pressable
+              key={face}
+              accessibilityRole="button"
+              accessibilityLabel={m(scoutExpressions[face].label)}
+              accessibilityState={{ selected: expression === face }}
+              className="size-11 items-center justify-center"
+              onPress={() => void choose({ scoutExpression: face })}
+            >
+              <View
+                className={
+                  expression === face ? "rounded-xl border-2 border-foreground p-0.5" : "p-1"
+                }
+              >
+                <ScoutIcon height={30} palette={palette} expression={face} />
+              </View>
+            </Pressable>
+          ))}
+        </View>
+      </View>
+      <SettingsSwitchRow
+        label={gt("React to agent activity")}
+        subtitle={gt("Scout reacts inside the app. Your home screen keeps your chosen expression.")}
+        value={automatic}
+        onValueChange={(scoutAuto) => void save({ scoutAuto })}
+      />
+    </SettingsSection>
   );
 }

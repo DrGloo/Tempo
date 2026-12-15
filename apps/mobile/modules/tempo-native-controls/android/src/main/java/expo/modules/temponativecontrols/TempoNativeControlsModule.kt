@@ -1,5 +1,7 @@
 package expo.modules.temponativecontrols
 
+import android.content.ComponentName
+import android.content.pm.PackageManager
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -26,6 +28,35 @@ class TempoNativeControlsModule : Module() {
 
   override fun definition() = ModuleDefinition {
     Name("TempoNativeControls")
+
+    AsyncFunction("setScoutIcon") { name: String ->
+      val context = appContext.reactContext ?: return@AsyncFunction false
+      val pm = context.packageManager
+      val pkg = context.packageName
+      val target = ComponentName(pkg, "$pkg.$name")
+      @Suppress("DEPRECATION")
+      val aliases = pm.getPackageInfo(pkg, PackageManager.GET_ACTIVITIES or PackageManager.MATCH_DISABLED_COMPONENTS)
+        .activities.orEmpty()
+        .filter { it.targetActivity != null && it.name.startsWith("$pkg.scout_") }
+        .map { ComponentName(pkg, it.name) }
+      if (target !in aliases) return@AsyncFunction false
+      // Enable the replacement first so even an interrupted switch leaves a launcher.
+      val active = aliases.filter { alias ->
+        when (pm.getComponentEnabledSetting(alias)) {
+          PackageManager.COMPONENT_ENABLED_STATE_DEFAULT -> alias.className == "$pkg.scout_mint_classic"
+          PackageManager.COMPONENT_ENABLED_STATE_ENABLED -> true
+          else -> false
+        }
+      }
+      if (target !in active) {
+        pm.setComponentEnabledSetting(target, PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP)
+      }
+      for (alias in active) {
+        if (alias != target) pm.setComponentEnabledSetting(alias, PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP)
+      }
+      true
+    }
+
 
     // React Native sets this once, at launch, from the system theme rather than the app's.
     AsyncFunction("setNavigationBarStyle") { light: Boolean ->

@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="./assets/prod/tempo-black-web-icon-192x192.png" width="80" height="80" alt="Tempo logo" />
+  <img src="./assets/prod/logo.svg" width="80" height="80" alt="Scout, the Tempo mascot" />
 </p>
 
 <h1 align="center">Tempo</h1>

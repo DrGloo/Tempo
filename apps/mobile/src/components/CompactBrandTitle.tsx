@@ -53,7 +53,7 @@ export function CompactBrandTitle(
         props.fit && { flexShrink: 0 },
       ]}
     >
-      <TempoWordmark colorClassName="accent-icon" height={Math.round(15 * scale)} />
+      <TempoWordmark height={Math.round(22 * scale)} />
       {/* A logo beside a fixed-size wordmark: it may grow with Dynamic Type, not crowd the bar. */}
       <Text
         allowFontScaling={props.allowFontScaling}

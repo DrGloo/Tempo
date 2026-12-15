@@ -388,6 +388,18 @@ const SETTINGS_SEARCH_ITEMS = [
     targetId: "theme",
   },
   {
+    id: "scout-auto",
+    title: msg("React to agent activity"),
+    to: "/settings/appearance",
+    searchTerms: [msg("Scout"), msg("Expression"), msg("Automatic")],
+  },
+  {
+    id: "scout",
+    title: msg("Scout"),
+    to: "/settings/appearance",
+    searchTerms: [msg("Icon"), msg("Color"), msg("Expression")],
+  },
+  {
     // Prefixed because the slider control already owns the `appearance-contrast` id.
     id: "setting-appearance-contrast",
     title: msg("Contrast"),

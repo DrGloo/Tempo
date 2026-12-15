@@ -189,7 +189,7 @@ function SidebarBrand({ onBackdrop }: { onBackdrop: boolean }) {
 function SidebarBrandMark() {
   return (
     <span className="inline-flex min-w-0 items-center text-sm">
-      <TempoWordmark aria-label="Tempo" className="h-[1cap] w-auto shrink-0" />
+      <TempoWordmark aria-label="Tempo" className="size-6 shrink-0" />
     </span>
   );
 }
