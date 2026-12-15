@@ -1,4 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off - Runs the generated runner in a real shell.
+import { testReleaseKey } from "@drgloo/shared/testing/releaseKey";
+import { signChecksums } from "@drgloo/shared/releaseSignature";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeNet from "node:net";
@@ -129,6 +131,50 @@ describe("ssh tunnel scripts", () => {
       SshTunnel.buildRemoteTempoRunnerScript(ARCHIVE),
       "TEMPO_ARCHIVE_VERSION='1.2.3-preview.20260911.4'",
     );
+  });
+
+  it("authenticates the checksum list with OpenSSH before requesting the archive", () => {
+    const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "tempo-ssh-signature-"));
+    try {
+      const archive = `tempo-${ARCHIVE.archiveVersion}-linux-x64.tar.gz`;
+      const signed = signChecksums(`${"0".repeat(64)}  ${archive}\n`, testReleaseKey.privateKey);
+      NodeFS.writeFileSync(
+        NodePath.join(root, "uname"),
+        '#!/bin/sh\ncase "$1" in -s) echo Linux ;; -m) echo x86_64 ;; esac\n',
+        { mode: 0o755 },
+      );
+      NodeFS.writeFileSync(
+        NodePath.join(root, "curl"),
+        `#!/bin/sh
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    -o) output="$2"; shift ;;
+    */*.tar.gz) echo "archive requested" >&2; exit 1 ;;
+  esac
+  shift
+done
+cp "$HOME/list" "$output"
+`,
+        { mode: 0o755 },
+      );
+      const run = (list: string) => {
+        NodeFS.writeFileSync(NodePath.join(root, "list"), list);
+        return NodeChildProcess.spawnSync(
+          "sh",
+          ["-c", SshTunnel.buildRemoteTempoRunnerScript(ARCHIVE)],
+          {
+            encoding: "utf8",
+            env: { HOME: root, PATH: `${root}:/usr/bin:/bin` },
+          },
+        ).stderr;
+      };
+      assert.include(run(signed), "archive requested");
+      const rejected = run(signed + "extra\n");
+      assert.include(rejected, "Cannot verify Tempo release checksums");
+      assert.notInclude(rejected, "archive requested");
+    } finally {
+      NodeFS.rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it.each([

@@ -11,7 +11,7 @@ Unified release workflow: `.github/workflows/release.yml`. Beta is a product lab
 
 ## Critical release invariants
 
-- **Server self-update:** Connected servers update to the exact client version by downloading the GitHub Release CLI archive and checking it against `SHA256SUMS`. The `release` job publishes the archives, `SHA256SUMS`, and desktop installers together; never publish clients without the matching archives.
+- **Server self-update:** Connected servers update to the exact client version by downloading the GitHub Release CLI archive and checking it against the signed `SHA256SUMS`. The `release` job publishes the archives, `SHA256SUMS`, and desktop installers together; never publish clients without the matching archives.
 - **Standalone CLI archives & Node pin:** `engines.node` in root `package.json` must stay exact (Node SEA builds reject mismatches). There is no macOS x64 CLI archive (SEA is unsupported there; x64 desktop uses Electron).
 - **Smoke fixture:** `scripts/fixtures/desktop-launch` is intentionally an old SQLite snapshot to verify forward migrations on packaged builds—never regenerate it on schema changes.
 
@@ -33,6 +33,18 @@ There is no mobile release pipeline or store listing. The app is built from sour
 Windows packages the bundled server and its unpacked native modules in `resources/server.asar` (+ `server.asar.unpacked`) and embeds the matching-architecture Linux CLI archive as `resources/wsl-runtime.tar.gz` + SHA-256 sidecar (passed via `--wsl-runtime`). Avoid whole-package smart unpacking (keeps unpacked file counts and NSIS differential blockmaps bounded). `scripts/build-desktop-artifact.ts` enforces all structural, native-load, and WSL archive checks at build time.
 
 ## One-time credentials setup
+
+### Update signatures
+
+Stable and Nightly releases use one Ed25519 private key in PEM format for desktop installers and CLI archives. Keep the existing Actions secret name `TEMPO_MAC_UPDATE_PRIVATE_KEY`. Its public key must match [the key bundled with Tempo](../../packages/shared/src/releaseSignature.ts). Keep an offline backup. Forks distributing their own builds must generate their own pair before the first release. Replacing the pinned key without a transition release strands existing installations.
+
+The release job hashes the final Windows EXEs, Mac ZIPs, Linux AppImages and Debian packages for x64 and ARM64. It signs the platform, version, architecture and digest for each file in the update manifests. Missing or mismatched credentials stop publication. Linux verifies the offer and rechecks the cached file before installation.
+
+The first line of `SHA256SUMS` is an OpenSSH signature comment covering all subsequent bytes. Preserve it and the original line endings. CLI and server installers require this signature, including over SSH, where the remote host needs `ssh-keygen -Y verify`. Older unsigned releases and unsigned preview drafts require manual installation. Keep the production signing key out of preview builds from arbitrary branches.
+
+Windows builds verify the offer and recheck the cached executable before starting NSIS. Authenticode publisher checks still apply when configured. Ed25519 does not establish Windows publisher reputation. Existing installations gain verification after upgrading to a build that includes it.
+
+Mac builds without Developer ID use these signatures and a bundled installer. Users need a one-time manual installation of a build containing the helper in a writable location. The helper swaps bundles after quit and restores the old app if Launch Services rejects the new one. macOS can still show security prompts. Developer ID builds keep the native Squirrel.Mac installer.
 
 ### Apple signing and notarization (macOS)
 

@@ -1,4 +1,11 @@
 // @effect-diagnostics nodeBuiltinImport:off -- A synchronous fs watcher proves the main thread stays free.
+import { testReleaseKey } from "@drgloo/shared/testing/releaseKey";
+import * as NodeCrypto from "node:crypto";
+import {
+  desktopUpdatePayload,
+  signatureField,
+  updateFileName,
+} from "../../../../scripts/lib/desktop-update-signature.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
@@ -81,11 +88,14 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
           () => Effect.sync(() => vi.unstubAllEnvs()),
         );
 
+        const arch = HostProcess.Architecture.defaultValue() === "arm64" ? "arm64" : "x64";
+        const stagedPath = path.join(dir, updateFileName("deb", "1.0.1", arch));
+        yield* fileSystem.writeFileString(stagedPath, "test deb");
         assert.instanceOf(autoUpdater, DebUpdater);
         autoUpdater.logger = null;
         Object.assign(autoUpdater, {
           downloadedUpdateHelper: {
-            file: path.join(dir, "tempo_1.0.1_amd64.deb"),
+            file: stagedPath,
             downloadedFileInfo: { isAdminRightsRequired: false },
           },
         });
@@ -113,12 +123,25 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
         );
 
         const electronUpdater = yield* ElectronUpdater.ElectronUpdater;
-        yield* electronUpdater.quitAndInstall({ isSilent: true, isForceRunAfter: true });
+        const digest = NodeCrypto.createHash("sha512")
+          .update(yield* fileSystem.readFile(stagedPath))
+          .digest("base64");
+        const signature = NodeCrypto.sign(
+          null,
+          desktopUpdatePayload("deb", "1.0.1", arch, digest),
+          testReleaseKey.privateKey,
+        ).toString("base64");
+        const download = {
+          version: "1.0.1",
+          downloadedFile: stagedPath,
+          [signatureField("deb", arch)]: signature,
+        };
+        yield* electronUpdater.quitAndInstall({ download, isSilent: true, isForceRunAfter: true });
         yield* Deferred.await(quit);
 
         assert.strictEqual(
           (yield* fileSystem.readFileString(installedPath)).trim(),
-          `-i ${path.join(dir, "tempo_1.0.1_amd64.deb")}`,
+          `-i ${stagedPath}`,
         );
         assert.strictEqual(electronApp.relaunches, 1);
       }).pipe(Effect.provide([ElectronUpdater.layer, NodeServices.layer])),

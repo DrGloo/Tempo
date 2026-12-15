@@ -25,6 +25,7 @@ import {
   parseChecksums,
 } from "@drgloo/shared/cliRelease";
 
+import { releasePublicKey, verifiedChecksums } from "@drgloo/shared/releaseSignature";
 import * as HostProcess from "@drgloo/shared/HostProcess";
 
 import * as ProcessRunner from "../processRunner.ts";
@@ -495,7 +496,13 @@ const publishedArchive = Effect.fn("cloud.pinned_runtime.published_archive")(fun
             () => fetchChecksumsFromApi,
           ),
         );
-  const checksums = parseChecksums(new TextDecoder().decode(checksumsBytes));
+  const body = verifiedChecksums(new TextDecoder().decode(checksumsBytes), releasePublicKey);
+  if (body === undefined) {
+    return yield* new PinnedRuntimeInstallError({
+      step: "verifying the tempo release checksums signature",
+    });
+  }
+  const checksums = parseChecksums(body);
   const expected = checksums.get(fileName);
   if (expected === undefined) {
     return yield* new PinnedRuntimeInstallError({

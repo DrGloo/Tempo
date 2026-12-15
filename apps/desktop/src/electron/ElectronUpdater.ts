@@ -1,13 +1,24 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Runs the same shell command electron-updater would, without blocking.
+import * as HostProcess from "@drgloo/shared/HostProcess";
 import * as NodeChildProcess from "node:child_process";
-
+import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
+import * as Electron from "electron";
+import { installMacUpdate } from "./MacUpdate.ts";
+import { verifyCachedInstaller, verifyUpdateOffer, type DesktopDownload } from "./SignedUpdate.ts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 
-import { AppImageUpdater, autoUpdater, DebUpdater } from "electron-updater";
+import {
+  AppImageUpdater,
+  autoUpdater,
+  DebUpdater,
+  MacUpdater,
+  NsisUpdater,
+} from "electron-updater";
 
 type AutoUpdater = typeof autoUpdater;
 type SpawnLog = (cmd: string, args?: Array<string>, ...rest: Array<unknown>) => Promise<boolean>;
@@ -195,6 +206,7 @@ export class ElectronUpdater extends Context.Service<
     readonly checkForUpdates: Effect.Effect<void, ElectronUpdaterCheckForUpdatesError>;
     readonly downloadUpdate: Effect.Effect<void, ElectronUpdaterDownloadUpdateError>;
     readonly quitAndInstall: (options: {
+      readonly download?: DesktopDownload | undefined;
       readonly isSilent: boolean;
       readonly isForceRunAfter: boolean;
     }) => Effect.Effect<void, ElectronUpdaterQuitAndInstallError>;
@@ -273,34 +285,41 @@ export const make = ElectronUpdater.of({
     }).pipe(Effect.asVoid);
   }),
   quitAndInstall: Effect.fn("ElectronUpdater.quitAndInstall")(function ({
+    download,
     isSilent,
     isForceRunAfter,
   }) {
     return Effect.suspend(() => {
       const channel = autoUpdater.channel;
-      if (autoUpdater instanceof AppImageUpdater) relaunchWithoutInheritedDescriptors(autoUpdater);
-      if (autoUpdater instanceof DebUpdater) {
-        const updater = autoUpdater as unknown as DebUpdaterInternals;
-        return Effect.tryPromise({
-          try: () => installDebInBackground(updater, isSilent, isForceRunAfter),
-          catch: (cause) =>
-            new ElectronUpdaterQuitAndInstallError({
-              channel,
+      return Effect.tryPromise({
+        try: async () => {
+          if (signedInstaller?.platform === "mac") {
+            await installMacUpdate(signedInstaller.helper, download, signedInstaller.arch);
+            Electron.autoUpdater.emit("before-quit-for-update");
+            Electron.app.quit();
+            return;
+          }
+          if (signedInstaller) {
+            await verifyCachedInstaller(
+              signedInstaller.platform,
+              signedInstaller.updater,
+              download,
+              signedInstaller.arch,
+            );
+          }
+          if (autoUpdater instanceof AppImageUpdater)
+            relaunchWithoutInheritedDescriptors(autoUpdater);
+          if (autoUpdater instanceof DebUpdater) {
+            return installDebInBackground(
+              autoUpdater as unknown as DebUpdaterInternals,
               isSilent,
               isForceRunAfter,
-              cause,
-            }),
-        });
-      }
-      return Effect.try({
-        try: () => autoUpdater.quitAndInstall(isSilent, isForceRunAfter),
+            );
+          }
+          autoUpdater.quitAndInstall(isSilent, isForceRunAfter);
+        },
         catch: (cause) =>
-          new ElectronUpdaterQuitAndInstallError({
-            channel,
-            isSilent,
-            isForceRunAfter,
-            cause,
-          }),
+          new ElectronUpdaterQuitAndInstallError({ channel, isSilent, isForceRunAfter, cause }),
       });
     });
   }),
@@ -321,5 +340,44 @@ export const make = ElectronUpdater.of({
     ).pipe(Effect.asVoid);
   }),
 });
+
+function resolveSignedInstaller() {
+  if (!Electron.app?.isPackaged) return;
+  const arch = HostProcess.Architecture.defaultValue();
+  const platform = HostProcess.Platform.defaultValue();
+  if (platform === "win32" && autoUpdater instanceof NsisUpdater) {
+    if (arch !== "arm64" && arch !== "x64") {
+      throw new Error("Unsupported Windows update architecture.");
+    }
+    autoUpdater.disableWebInstaller = true;
+    return { platform: "win", updater: autoUpdater, arch } as const;
+  }
+  if (
+    platform === "linux" &&
+    (autoUpdater instanceof AppImageUpdater || autoUpdater instanceof DebUpdater)
+  ) {
+    if (arch !== "arm64" && arch !== "x64")
+      throw new Error("Unsupported Linux update architecture.");
+    return {
+      platform: autoUpdater instanceof DebUpdater ? "deb" : "appimage",
+      updater: autoUpdater,
+      arch,
+    } as const;
+  }
+  if (platform !== "darwin" || !process.resourcesPath) return;
+  const helper = NodePath.join(process.resourcesPath, "tempo-mac-update");
+  if (!NodeFS.existsSync(helper) || !(autoUpdater instanceof MacUpdater)) return;
+  const macArch = arch === "arm64" || Electron.app.runningUnderARM64Translation ? "arm64" : "x64";
+  return { platform: "mac", helper, arch: macArch } as const;
+}
+
+const signedInstaller = resolveSignedInstaller();
+if (signedInstaller) {
+  const supported = autoUpdater.isUpdateSupported;
+  autoUpdater.isUpdateSupported = (info) => {
+    verifyUpdateOffer(signedInstaller.platform, info, signedInstaller.arch);
+    return supported(info);
+  };
+}
 
 export const layer = Layer.succeed(ElectronUpdater, make);

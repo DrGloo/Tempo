@@ -1,9 +1,12 @@
+// @effect-diagnostics nodeBuiltinImport:off -- Exercise Ed25519 with a disposable key pair.
+import * as NodeCrypto from "node:crypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
+import { desktopUpdatePayload, verifyDesktopUpdate } from "./lib/desktop-update-signature.ts";
 import { mergeReleaseUpdateManifestFiles } from "./merge-release-update-manifests.ts";
 
 const manifest = (fileName: string) => `version: 1.2.3
@@ -73,3 +76,39 @@ it.layer(NodeServices.layer)("merge release update manifests", (it) => {
     }),
   );
 });
+
+it.each(["mac", "win", "appimage", "deb"] as const)(
+  "binds a %s signature to the trusted key, platform, version, architecture and bytes",
+  (platform) => {
+    const { publicKey, privateKey } = NodeCrypto.generateKeyPairSync("ed25519");
+    const trusted = publicKey.export({ format: "pem", type: "spki" }).toString();
+    const digest = NodeCrypto.createHash("sha512").update("archive").digest("base64");
+    const signature = NodeCrypto.sign(
+      null,
+      desktopUpdatePayload(platform, "1.2.3", "arm64", digest),
+      privateKey,
+    ).toString("base64");
+    verifyDesktopUpdate(platform, "1.2.3", "arm64", digest, signature, trusted);
+    assert.throws(() =>
+      verifyDesktopUpdate(
+        platform === "mac" ? "win" : "mac",
+        "1.2.3",
+        "arm64",
+        digest,
+        signature,
+        trusted,
+      ),
+    );
+    assert.throws(() => verifyDesktopUpdate(platform, "1.2.3", "arm64", digest, signature));
+    assert.throws(() =>
+      verifyDesktopUpdate(platform, "1.2.4", "arm64", digest, signature, trusted),
+    );
+    assert.throws(() => verifyDesktopUpdate(platform, "1.2.3", "x64", digest, signature, trusted));
+    assert.throws(() =>
+      verifyDesktopUpdate(platform, "1.2.3", "arm64", digest + "x", signature, trusted),
+    );
+    assert.throws(() =>
+      verifyDesktopUpdate(platform, "1.2.3", "arm64", digest, undefined, trusted),
+    );
+  },
+);

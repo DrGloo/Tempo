@@ -11,8 +11,10 @@ Remote updates replace only the server child, not the launcher, so every existin
 lags behind after a launcher-protocol bump. Keep new server runtimes compatible with the previous
 launcher protocol unless impossible, and validate protocol compatibility during preflight.
 
-Installations download an exact version's GitHub Release CLI archive, verify it against the
-release's `SHA256SUMS`, and stage/preflight it before publishing an immutable runtime, so restarts
+CLI, server and SSH installers authenticate the release's `SHA256SUMS` with the pinned Ed25519
+key before fetching the exact version's CLI archive. The signature uses OpenSSH's format so the
+remote bootstrap can verify it before Node is available. Installers check the archive digest before
+extraction. Staging and preflight precede publication of an immutable service runtime, so restarts
 never depend on the network or a moving tag.
 
 ## Commit boundary and database rollback

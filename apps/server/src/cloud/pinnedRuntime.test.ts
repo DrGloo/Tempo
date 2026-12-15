@@ -1,4 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off - node:path.win32 stands in for a Windows host in one test.
+import { testReleaseKey } from "@drgloo/shared/testing/releaseKey";
+import { signChecksums } from "@drgloo/shared/releaseSignature";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
@@ -42,7 +44,7 @@ const archiveHex = (bytes: Uint8Array) =>
     ),
   );
 const validChecksums = archiveHex(archiveBytes).pipe(
-  Effect.map((hex) => `${hex}  ${archiveName}\n`),
+  Effect.map((hex) => signChecksums(`${hex}  ${archiveName}\n`, testReleaseKey.privateKey)),
 );
 const releaseHttpClient = (checksums: string, requests: string[] = []) =>
   HttpClient.make((request) => {
@@ -420,6 +422,33 @@ it.layer(NodeServices.layer)("ensurePinnedRuntimeInstalled", (it) => {
     }),
   );
 
+  it.effect("rejects unsigned or changed checksums before fetching the archive", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const baseDir = yield* fs.makeTempDirectoryScoped();
+      const signed = yield* validChecksums;
+      for (const checksums of [signed.slice(signed.indexOf("\n") + 1), signed + "extra\n"]) {
+        const requests: string[] = [];
+        const error = yield* ensurePinnedRuntimeInstalled({
+          baseDir,
+          version,
+          fs,
+          path,
+          platform: "linux",
+          arch: "x64",
+          httpClient: releaseHttpClient(checksums, requests),
+          runner: extractingRunner(fs, path),
+          validate: () => Effect.die("must not install"),
+        }).pipe(Effect.flip);
+        assert.instanceOf(error, PinnedRuntimeInstallError);
+        assert.equal(error.step, "verifying the tempo release checksums signature");
+        assert.equal(requests.length, 1);
+        assert.isFalse(isUnpublishedRelease(error));
+      }
+    }),
+  );
+
   it.effect("refuses an archive whose checksum does not match the release", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -433,7 +462,9 @@ it.layer(NodeServices.layer)("ensurePinnedRuntimeInstalled", (it) => {
         path,
         platform: "linux",
         arch: "x64",
-        httpClient: releaseHttpClient(`${"0".repeat(64)}  ${archiveName}\n`),
+        httpClient: releaseHttpClient(
+          signChecksums(`${"0".repeat(64)}  ${archiveName}\n`, testReleaseKey.privateKey),
+        ),
         runner: extractingRunner(fs, path, commands),
         validate: () => Effect.die("must not validate an unverified archive"),
       }).pipe(Effect.flip);
@@ -557,7 +588,9 @@ it.layer(NodeServices.layer)("ensurePinnedRuntimeInstalled", (it) => {
           validate: () => Effect.void,
         });
 
-      const withdrawn = yield* install("", []).pipe(Effect.flip);
+      const withdrawn = yield* install(signChecksums("", testReleaseKey.privateKey), []).pipe(
+        Effect.flip,
+      );
       assert.include(withdrawn.message, `finding ${archiveName} in the tempo release checksums`);
       const requests: string[] = [];
       assert.equal((yield* install(yield* validChecksums, requests)).entryPath, cached.entryPath);
@@ -612,7 +645,10 @@ it.layer(NodeServices.layer)("ensurePinnedRuntimeInstalled", (it) => {
       const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "tempo-pinned-preview-" });
       const previewVersion = "1.2.4-preview.20261112.4603";
       const previewArchive = `tempo-${previewVersion}-linux-x64.tar.gz`;
-      const checksums = `${yield* archiveHex(archiveBytes)}  ${previewArchive}\n`;
+      const checksums = signChecksums(
+        `${yield* archiveHex(archiveBytes)}  ${previewArchive}\n`,
+        testReleaseKey.privateKey,
+      );
       const requests: Array<{
         readonly url: string;
         readonly accept: string | undefined;

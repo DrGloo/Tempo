@@ -224,7 +224,8 @@ so restart Tempo after that.
   as on a GitHub release. The release's update files (`latest.yml`, `latest-mac.yml`,
   `latest-linux.yml`, `latest-linux-arm64.yml`, and their `nightly` versions if you allow nightly)
   and the desktop installers they list go at the URL's root. The release's `tempo-*` archives and
-  `SHA256SUMS` go under `v<version>/`.
+  `SHA256SUMS` go under `v<version>/`. Copy the files unchanged, including the signature fields
+  in the update files and the first line and line endings of `SHA256SUMS`.
 - `allowNightly: false`: Disables the nightly channel.
 
 ## What a policy does not cover

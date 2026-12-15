@@ -90,6 +90,14 @@ const UpdateInfo = Schema.Struct({
   releaseName: Schema.optional(Schema.NullOr(Schema.String)),
   releaseDate: Schema.optional(Schema.String),
   downloadedFile: Schema.optional(Schema.String),
+  tempoMacArm64: Schema.optional(Schema.Unknown),
+  tempoMacX64: Schema.optional(Schema.Unknown),
+  tempoWinArm64: Schema.optional(Schema.Unknown),
+  tempoWinX64: Schema.optional(Schema.Unknown),
+  tempoAppImageArm64: Schema.optional(Schema.Unknown),
+  tempoAppImageX64: Schema.optional(Schema.Unknown),
+  tempoDebArm64: Schema.optional(Schema.Unknown),
+  tempoDebX64: Schema.optional(Schema.Unknown),
 });
 
 const DownloadProgressInfo = Schema.Struct({
@@ -426,7 +434,7 @@ export const make = Effect.gen(function* () {
   const lastCheckFailedRef = yield* Ref.make(false);
   const lastLoggedDownloadMilestoneRef = yield* Ref.make(-1);
   const notAppliedVersionRef = yield* Ref.make(Option.none<string>());
-  const downloadedFileRef = yield* Ref.make(Option.none<string>());
+  const downloadRef = yield* Ref.make(Option.none<typeof UpdateInfo.Type>());
   // The release a track switch's database check cleared. A build crosses to another track only
   // through such a switch, and never below that release: version order alone cannot tell whether
   // a Stable knows a Nightly's migrations.
@@ -1055,6 +1063,7 @@ export const make = Effect.gen(function* () {
             { concurrency: "unbounded" },
           );
           yield* electronUpdater.quitAndInstall({
+            download: Option.getOrUndefined(yield* Ref.get(downloadRef)),
             isSilent: true,
             isForceRunAfter: true,
           });
@@ -1095,7 +1104,8 @@ export const make = Effect.gen(function* () {
       }),
     ).pipe(Effect.withSpan("desktop.updates.installDownloadedUpdate"));
 
-  const downloadedFileMissing = Ref.get(downloadedFileRef).pipe(
+  const downloadedFileMissing = Ref.get(downloadRef).pipe(
+    Effect.map(Option.flatMap((info) => Option.fromNullishOr(info.downloadedFile))),
     Effect.flatMap(
       Option.match({
         onNone: () => Effect.succeed(false),
@@ -1405,7 +1415,7 @@ export const make = Effect.gen(function* () {
             }
             return;
           }
-          yield* Ref.set(downloadedFileRef, Option.fromNullishOr(info.downloadedFile));
+          yield* Ref.set(downloadRef, Option.some(info));
           yield* setState(reduceDesktopUpdateStateOnDownloadComplete(state, info.version));
           yield* logUpdaterInfo("update downloaded", { version: info.version });
         }),
