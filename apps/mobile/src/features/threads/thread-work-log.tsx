@@ -138,12 +138,7 @@ function WorkLogIcon(props: {
 }) {
   const colorClassName = props.highlighted ? "accent-foreground" : props.colorClassName;
   if (props.icon === "tempo") {
-    return (
-      <TempoWordmark
-        height={10}
-        {...(colorClassName ? { colorClassName } : { color: props.color })}
-      />
-    );
+    return <TempoWordmark height={16} />;
   }
   if (props.icon === "computer") {
     return (

@@ -1,3 +1,4 @@
+import { ScoutColor, ScoutExpression } from "@drgloo/contracts/settings";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -63,6 +64,8 @@ export const PullRequestSavedView = Schema.Struct({
   query: Schema.String,
 });
 export type PullRequestSavedView = typeof PullRequestSavedView.Type;
+const isScoutColor = Schema.is(ScoutColor);
+const isScoutExpression = Schema.is(ScoutExpression);
 const isPullRequestSavedView = Schema.is(PullRequestSavedView);
 
 export const IssueSavedView = Schema.Struct({
@@ -228,6 +231,9 @@ export interface Preferences {
   readonly markdownFontSize?: number;
   readonly codeFontSize?: number | null;
   readonly codeWordBreak?: boolean;
+  readonly scoutAuto?: boolean;
+  readonly scoutColor?: ScoutColor;
+  readonly scoutExpression?: ScoutExpression;
   readonly usageLimitsShowUsed?: boolean;
   readonly mathRenderingEnabled?: boolean;
   readonly connectOnboardingOptOutAccounts?: ReadonlyArray<string>;
@@ -344,6 +350,9 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     markdownFontSize?: number;
     codeFontSize?: number | null;
     codeWordBreak?: boolean;
+    scoutAuto?: boolean;
+    scoutColor?: ScoutColor;
+    scoutExpression?: ScoutExpression;
     usageLimitsShowUsed?: boolean;
     mathRenderingEnabled?: boolean;
     connectOnboardingOptOutAccounts?: ReadonlyArray<string>;
@@ -462,6 +471,10 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     preferences.codeFontSize = parsed.codeFontSize;
   }
   if (typeof parsed.codeWordBreak === "boolean") preferences.codeWordBreak = parsed.codeWordBreak;
+  if (typeof parsed.scoutAuto === "boolean") preferences.scoutAuto = parsed.scoutAuto;
+  if (isScoutColor(parsed.scoutColor)) preferences.scoutColor = parsed.scoutColor;
+  if (isScoutExpression(parsed.scoutExpression))
+    preferences.scoutExpression = parsed.scoutExpression;
   if (typeof parsed.usageLimitsShowUsed === "boolean")
     preferences.usageLimitsShowUsed = parsed.usageLimitsShowUsed;
   if (typeof parsed.mathRenderingEnabled === "boolean")

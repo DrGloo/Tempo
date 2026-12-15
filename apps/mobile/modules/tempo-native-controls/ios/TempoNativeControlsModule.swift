@@ -18,6 +18,22 @@ public final class TempoNativeControlsModule: Module {
 
   public func definition() -> ModuleDefinition {
     Events("videoPlaybackChange")
+    AsyncFunction("setScoutIcon") { (name: String, promise: Promise) in
+      let app = UIApplication.shared
+      let icon = name == "scout_mint_classic" ? nil : name
+      guard app.supportsAlternateIcons, name.hasPrefix("scout_") else {
+        promise.resolve(false)
+        return
+      }
+      guard icon != app.alternateIconName else {
+        promise.resolve(true)
+        return
+      }
+      app.setAlternateIconName(icon) { error in
+        if let error { promise.reject(error) } else { promise.resolve(true) }
+      }
+    }.runOnQueue(.main)
+
     Constants {
       var constants: [String: Any?] = [
         "supportsWorkspaceColumns": false,

@@ -8,9 +8,9 @@
         {
           "glass": true,
           "image-name": "text.svg",
-          "name": "Text",
+          "name": "Scout",
           "position": {
-            "scale": 8.5,
+            "scale": 9.5,
             "translation-in-points": [0, 0]
           }
         },

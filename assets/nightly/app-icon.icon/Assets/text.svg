@@ -1,3 +1,3 @@
-<svg width="128" height="128" viewBox="0 0 128 128" fill="none" xmlns="http://www.w3.org/2000/svg">
-  <path d="M22 37H106V51H22Z M58 51H76L58 93H40Z M87 86A7 7 0 1 1 73 86A7 7 0 1 1 87 86Z" fill="white"/>
+<svg width="100" height="100" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+  <path fill="#ffffff" fill-rule="evenodd" d="M18 21H29V28H36V35H64V28H71V21H82V35H75V42H83V50H89V71H80V79H20V71H11V50H17V42H25V35H18ZM30 50V65H40V50ZM60 50V65H70V50Z"/>
 </svg>

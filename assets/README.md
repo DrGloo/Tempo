@@ -6,7 +6,7 @@ The three Icon Composer projects are the source of truth for full application ic
 - `nightly/app-icon.icon`
 - `prod/app-icon.icon`
 
-Each project uses `text.svg` for the Tempo mark and `background.svg` when the background is a vector layer. Additional layers use semantic names that describe their role and placement.
+Each project uses `text.svg` for Scout and `background.svg` when the background is a vector layer. Additional layers use semantic names that describe their role and placement.
 
 Run `vp run icons:export` from the repository root to regenerate the tracked iOS, Linux, Windows, and web assets. The development web exports are also copied to `apps/web/public` for the browser favicon, web app manifest icons, and splash screen. Run `vp run icons:check` to verify that the generated assets and public copies match their sources without changing files.
 
@@ -56,10 +56,10 @@ used directly: their rounded-square silhouette gets framed again and the wordmar
 Android artwork is instead rendered from the same Icon Composer SVG sources by
 `vp run icons:export:android`:
 
-- `apps/mobile/assets/android-icon-foreground.png` and `android-icon-mark.png`: the shared
-  transparent wordmark, sized to stay inside the safe zone for both the adaptive foreground and
-  Android's monochrome themed icon
+- `apps/mobile/assets/android-icon-foreground.png` and `android-icon-mark.png`: the dark
+  production Scout and the white Scout used by development, nightly and Android themed icons.
+  Both fit inside the adaptive safe zone.
 - `apps/mobile/assets/android-icon-background-dev.png` and `-nightly.png`: full-bleed variant
-  artwork (blueprint grid and annotations; night sky and clouds). Production uses a solid color.
+  artwork (blueprint grid and annotations; night sky and clouds). Production uses solid mint.
 
 Rerun the export after changing a layer SVG.

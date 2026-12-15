@@ -1,3 +1,4 @@
+import { createScoutActivityAtom } from "./scoutActivity.ts";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 import type {
@@ -972,6 +973,13 @@ export function createEnvironmentThreadShellAtoms(input: {
     hiddenThreadKeysAtom,
     anyEnvironmentHidingAtom,
     quietThreadShellsAtom,
+    scoutActivityAtom: createScoutActivityAtom(quietThreadShellsAtom, (get) => {
+      const connected = new Set<EnvironmentId>();
+      for (const id of enabledEnvironmentIds(get(input.catalogValueAtom))) {
+        if (connectionPhaseOf(get, id) === "connected") connected.add(id);
+      }
+      return connected;
+    }),
     navigationThreadShellsAtom,
     delegatedUnderParentAtom,
     pendingSubagentRequestsAtom,

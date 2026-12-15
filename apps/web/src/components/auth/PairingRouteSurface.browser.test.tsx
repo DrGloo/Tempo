@@ -24,6 +24,7 @@ it("sends a link's pairing token only after the user confirms the backend", asyn
   await using screen = await render(<RemotePairingRouteSurface />);
 
   await expect.element(screen.getByText("https://backend.example.com")).toBeVisible();
+  await expect.element(screen.getByText("Code", { exact: true })).not.toBeInTheDocument();
   expect(state.connect).not.toHaveBeenCalled();
 
   await screen.getByRole("button", { name: "Add backend" }).click();

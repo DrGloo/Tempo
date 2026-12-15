@@ -18,6 +18,11 @@ const SETTINGS_SEARCH_TERMS = {
     "tailscale",
   ],
   SettingsAppearance: [
+    msg("Scout"),
+    msg("React to agent activity"),
+    msg("Automatic"),
+    msg("Icon"),
+    msg("Expression"),
     msg("show usage consumed", { $context: "settings search keyword" }),
     msg("usage limits", { $context: "settings search keyword" }),
     msg("usage bars", { $context: "settings search keyword" }),

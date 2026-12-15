@@ -25,6 +25,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Ref from "effect/Ref";
+import * as DesktopAssets from "../../app/DesktopAssets.ts";
 import * as DesktopState from "../../app/DesktopState.ts";
 
 import * as DesktopBackendConfiguration from "../../backend/DesktopBackendConfiguration.ts";
@@ -371,6 +372,48 @@ export const pickProjectFavicon = DesktopIpc.makeIpcMethod({
       ],
     });
     return paths[0] ?? null;
+  }),
+});
+
+// Leave a user-customized Dock icon alone until Scout has actually replaced it.
+let scoutApplied = false;
+
+export const setScoutIcon = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.SET_SCOUT_ICON_CHANNEL,
+  payload: Schema.NullOr(Schema.Uint8Array),
+  result: Schema.Void,
+  handler: Effect.fn("desktop.ipc.window.setScoutIcon")(function* (png, event) {
+    const main = yield* (yield* ElectronWindow.ElectronWindow).main;
+    if (
+      !event ||
+      Option.isNone(main) ||
+      main.value.isDestroyed() ||
+      main.value.webContents.id !== event.sender.id
+    )
+      return;
+    const environment = yield* DesktopEnvironment.DesktopEnvironment;
+    let icon: Electron.NativeImage | string;
+    if (png === null) {
+      if (!scoutApplied) return;
+      const paths = yield* (yield* DesktopAssets.DesktopAssets).iconPaths;
+      const original = environment.platform === "win32" ? paths.ico : paths.png;
+      if (Option.isNone(original)) return;
+      icon = original.value;
+    } else {
+      if (png.length < 24 || png.length > 256 * 1024) return;
+      const bytes = Buffer.from(png);
+      if (
+        bytes.readUInt32BE(0) !== 0x89504e47 ||
+        bytes.readUInt32BE(16) !== 512 ||
+        bytes.readUInt32BE(20) !== 512
+      )
+        return;
+      icon = Electron.nativeImage.createFromBuffer(bytes);
+      if (icon.isEmpty()) return;
+    }
+    if (environment.platform === "darwin") Electron.app.dock?.setIcon(icon);
+    else main.value.setIcon(icon);
+    scoutApplied = png !== null;
   }),
 });
 

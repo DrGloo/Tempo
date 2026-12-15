@@ -531,6 +531,11 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.panelAnimationDurationMs !== DEFAULT_UNIFIED_SETTINGS.panelAnimationDurationMs
       ? [gt("Panel animations")]
       : []),
+    ...(settings.scoutAuto !== DEFAULT_UNIFIED_SETTINGS.scoutAuto ||
+    settings.scoutColor !== DEFAULT_UNIFIED_SETTINGS.scoutColor ||
+    settings.scoutExpression !== DEFAULT_UNIFIED_SETTINGS.scoutExpression
+      ? [gt("Scout")]
+      : []),
     ...(settings.environmentIdentificationMode !==
     DEFAULT_UNIFIED_SETTINGS.environmentIdentificationMode
       ? [gt("Environment identification")]
@@ -748,6 +753,9 @@ export function useSettingsRestore(onRestored?: () => void) {
       toolCallVisibility: DEFAULT_UNIFIED_SETTINGS.toolCallVisibility,
       screenReaderAnnouncements: DEFAULT_UNIFIED_SETTINGS.screenReaderAnnouncements,
       screenReaderWindowTitle: DEFAULT_UNIFIED_SETTINGS.screenReaderWindowTitle,
+      scoutAuto: DEFAULT_UNIFIED_SETTINGS.scoutAuto,
+      scoutColor: DEFAULT_UNIFIED_SETTINGS.scoutColor,
+      scoutExpression: DEFAULT_UNIFIED_SETTINGS.scoutExpression,
       environmentIdentificationMode: DEFAULT_UNIFIED_SETTINGS.environmentIdentificationMode,
       glassOpacity: DEFAULT_UNIFIED_SETTINGS.glassOpacity,
       animateBackgrounds: DEFAULT_UNIFIED_SETTINGS.animateBackgrounds,

@@ -498,6 +498,11 @@ export const VoiceTranscriptionDestination = Schema.Union([
 ]);
 export type VoiceTranscriptionDestination = typeof VoiceTranscriptionDestination.Type;
 
+export const ScoutColor = Schema.Literals(["mint", "sky", "lilac", "peach", "midnight"]);
+export type ScoutColor = typeof ScoutColor.Type;
+export const ScoutExpression = Schema.Literals(["classic", "wink", "happy", "sleepy", "prompt"]);
+export type ScoutExpression = typeof ScoutExpression.Type;
+
 export const ClientSettingsSchema = Schema.Struct({
   notificationMode: NotificationMode.pipe(
     Schema.withDecodingDefault(Effect.succeed("off" as const)),
@@ -575,6 +580,9 @@ export const ClientSettingsSchema = Schema.Struct({
   diffFilesCollapsed: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   diffIgnoreWhitespace: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   diffLayout: DiffLayout.pipe(Schema.withDecodingDefault(Effect.succeed(DEFAULT_DIFF_LAYOUT))),
+  scoutAuto: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  scoutColor: ScoutColor.pipe(Schema.withDecodingDefault(Effect.succeed("mint"))),
+  scoutExpression: ScoutExpression.pipe(Schema.withDecodingDefault(Effect.succeed("classic"))),
   environmentIdentificationMode: EnvironmentIdentificationMode.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_ENVIRONMENT_IDENTIFICATION_MODE)),
   ),
@@ -2597,6 +2605,9 @@ export const ClientSettingsPatch = Schema.Struct({
   diffFilesCollapsed: Schema.optionalKey(Schema.Boolean),
   diffIgnoreWhitespace: Schema.optionalKey(Schema.Boolean),
   diffLayout: Schema.optionalKey(DiffLayout),
+  scoutAuto: Schema.optionalKey(Schema.Boolean),
+  scoutColor: Schema.optionalKey(ScoutColor),
+  scoutExpression: Schema.optionalKey(ScoutExpression),
   environmentIdentificationMode: Schema.optionalKey(EnvironmentIdentificationMode),
   glassOpacity: Schema.optionalKey(GlassOpacity),
   animateBackgrounds: Schema.optionalKey(Schema.Boolean),

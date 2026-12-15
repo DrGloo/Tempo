@@ -155,6 +155,21 @@ export const reconcileMobilePreferencesFallback = () =>
   Effect.runPromise(
     mobilePreferencesState.reconcileFallback.run(appAtomRegistry, undefined).pipe(Effect.ignore),
   );
+export const scoutAutoAtom = Atom.make((get) => {
+  const preferences = get(mobilePreferencesAtom);
+  return AsyncResult.isSuccess(preferences) && preferences.value.scoutAuto !== false;
+});
+export const scoutColorAtom = Atom.make((get) => {
+  const preferences = get(mobilePreferencesAtom);
+  return AsyncResult.isSuccess(preferences) ? (preferences.value.scoutColor ?? "mint") : "mint";
+});
+export const scoutExpressionAtom = Atom.make((get) => {
+  const preferences = get(mobilePreferencesAtom);
+  return AsyncResult.isSuccess(preferences)
+    ? (preferences.value.scoutExpression ?? "classic")
+    : "classic";
+});
+
 export const usageLimitsShowUsedAtom = Atom.make((get): boolean | null => {
   const preferences = get(mobilePreferencesAtom);
   if (!AsyncResult.isSuccess(preferences) || preferences.waiting) return null;
