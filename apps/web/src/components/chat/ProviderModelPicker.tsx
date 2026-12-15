@@ -1,3 +1,5 @@
+import { autoTurnSummary } from "@drgloo/client-runtime/auto-mode";
+import { useMessages } from "../../i18n/messages";
 import {
   ANTIGRAVITY_DEFAULT_MODEL,
   type RoutingDecision,
@@ -178,6 +180,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
     if (isMenuOpen) refreshModelCatalog();
   }, [isMenuOpen]);
   const gt = useGT();
+  const messages = useMessages();
   const searchInputRef = useRef<HTMLInputElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const popupRef = useRef<HTMLDivElement | null>(null);
@@ -346,15 +349,10 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   const allModelNames = selectedEntries
     ? selectedEntries.map((selection) => selection.fullLabel).join(", ") || gt("Choose models")
     : undefined;
-  const workflow = autoSelected ? props.auto?.decision?.workflow : undefined;
   const workflowLabel =
-    workflow === "critique"
-      ? gt("Auto requested two independent reviews")
-      : workflow === "cascade"
-        ? gt("Auto requested an independent review")
-        : workflow === "single"
-          ? gt("Auto selected a single model")
-          : null;
+    autoSelected && !autoUnresolved
+      ? autoTurnSummary(props.auto?.decision, messages, props.environmentId)
+      : null;
   const triggerTooltipContent = [
     props.triggerLabel ?? allModelNames ?? autoTooltipLabel ?? triggerLabel,
     triggerDetail,

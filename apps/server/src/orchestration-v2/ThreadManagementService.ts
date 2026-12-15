@@ -1397,7 +1397,8 @@ const make = Effect.gen(function* () {
             stored.event.type !== "run.updated" ||
             stored.event.payload.id === targetRunId ||
             (input.runId === undefined && stored.event.payload.ordinal < selectedRun.ordinal) ||
-            stored.event.payload.restartContinuationOfRunId !== undefined,
+            stored.event.payload.restartContinuationOfRunId !== undefined ||
+            stored.event.payload.routing?.reroutedFrom?.runId !== undefined,
         ),
       ),
       initial.pending

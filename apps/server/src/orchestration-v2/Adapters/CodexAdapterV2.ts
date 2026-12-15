@@ -7626,6 +7626,16 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               ) {
                 failure = { ...failure, class: "transport_error" };
               }
+              // Only Codex's structured service codes attest a refusal; text and transport do not.
+              const evidenceCode = failureCode ?? previousFailure?.nativeCode ?? null;
+              const evidenceInfo = input.failureErrorInfo ?? previousFailure?.errorInfo;
+              const rejection =
+                failure.class === "usage_limit" && codexUsageLimitError(evidenceCode, evidenceInfo)
+                  ? ("quota" as const)
+                  : failure.class === "provider_error" && evidenceCode === "serverOverloaded"
+                    ? ("unavailable" as const)
+                    : undefined;
+              if (rejection !== undefined) failure = { ...failure, rejection };
               const failureItemId = codexFailureItemId(input.context);
               return {
                 type: "turn.terminal",

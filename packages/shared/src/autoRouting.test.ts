@@ -665,6 +665,105 @@ describe("routeAuto review independence", () => {
 });
 
 describe("routeAuto lead", () => {
+  it.each(["balanced", "speed", "cost_efficient", "quality"] as const)(
+    "replays ownership through quota churn under %s",
+    (policy) => {
+      const root = (percent: number) =>
+        provider("root", [model("owner", "frontier")], { windows: [used(percent)] });
+      const peer = provider("peer", [model("alternate", "standard")]);
+      for (const cache of ["unknown", "warm", "expired"] as const) {
+        const request = {
+          role: "lead",
+          policy,
+          demand: "standard",
+          dimensions: { reasoning: "medium" },
+          incumbent: {
+            providerInstanceId: id("root"),
+            model: "owner",
+            demand: "standard",
+            policy,
+            cache,
+            inputTokens: 32768,
+          },
+        } as const;
+        for (const percent of [10, 95, 100, 30]) {
+          const snapshot = [root(percent), peer];
+          const result = route(snapshot, request);
+          expect(route(snapshot, request)).toEqual(result);
+          expect(selected(result).decision.plan?.ownership).toBe(
+            percent === 100 ? "unavailable" : "retained",
+          );
+        }
+        expect(route([root(100)], request).status).toBe("blocked");
+      }
+    },
+  );
+
+  it("retains a warm owner across a routine change without overriding hard eligibility", () => {
+    const incumbent = {
+      providerInstanceId: id("a"),
+      model: "root",
+      demand: "deep",
+      cache: "warm",
+      policy: "balanced",
+      inputTokens: 2048,
+    } as const;
+    const request = {
+      role: "lead",
+      demand: "light",
+      dimensions: { reasoning: "low" },
+      incumbent,
+    } as const;
+    const owners = provider("a", [model("root", "frontier")]);
+    const quick = provider("b", [model("fast", "fast")]);
+    const result = selected(route([owners, quick], request));
+    expect(result.selection.model).toBe("root");
+    expect(result.decision.plan?.ownership).toBe("retained");
+    expect(result.alternatives.map((a) => a.selection.model)).toEqual(["fast"]);
+    for (const [inputTokens, expected] of [
+      [2048, "fast"],
+      [16384, "root"],
+    ] as const) {
+      expect(
+        selected(
+          route([owners, quick], {
+            ...request,
+            incumbent: { ...incumbent, cache: "expired", inputTokens },
+          }),
+        ).selection.model,
+      ).toBe(expected);
+    }
+    expect(
+      selected(route([owners, quick], { ...request, exclude: { providerInstanceIds: [id("a")] } }))
+        .selection.model,
+    ).toBe("fast");
+  });
+
+  it("filters missing tools and ranks the largest requested capability gap first", () => {
+    const models = [
+      model("no-tools", "frontier", {
+        autoProfile: { supportsTools: false, strengths: { generation: "high", reasoning: "high" } },
+      }),
+      model("writer", "frontier", {
+        autoProfile: { strengths: { generation: "high", reasoning: "low" } },
+      }),
+      model("both", "standard", {
+        autoProfile: { strengths: { generation: "high", reasoning: "high" } },
+      }),
+    ];
+    const result = selected(
+      route([provider("local", models)], {
+        role: "lead",
+        demand: "deep",
+        requiresTools: true,
+        dimensions: { generation: "high", reasoning: "high" },
+      }),
+    );
+    expect(result.selection.model).toBe("both");
+    expect(result.decision.plan?.estimated).toBe(false);
+    expect(result.alternatives.map((a) => a.selection.model)).toEqual(["writer"]);
+  });
+
   it("routes a lead among untiered providers under Balanced instead of blocking", () => {
     const result = selected(
       route([provider("fx", [model("default")]), provider("pi", [model("default")])], {

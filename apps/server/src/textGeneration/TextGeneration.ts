@@ -47,7 +47,8 @@ type TextGenerationOp =
   | "generateBranchName"
   | "generateThreadTitle"
   | "generateReviewGuide"
-  | "generateTranscriptionPostProcessing";
+  | "generateTranscriptionPostProcessing"
+  | "generateAutoReview";
 
 const resolveInstance = (
   registry: ProviderInstanceRegistry.ProviderInstanceRegistry["Service"],
@@ -239,6 +240,18 @@ export const make = Effect.gen(function* () {
             });
           }),
       );
+    }),
+    // The reserved reviewer runs or nothing does: no fallback model, and no configured generator.
+    generateAutoReview: Effect.fn("TextGeneration.generateAutoReview")(function* (input) {
+      const instanceId = input.modelSelection.instanceId;
+      const service = yield* resolveInstance(registry, "generateAutoReview", instanceId);
+      if (service.generateAutoReview === undefined) {
+        return yield* new TextGenerationError({
+          operation: "generateAutoReview",
+          detail: "This provider cannot run an isolated text-only review.",
+        });
+      }
+      return yield* installationGate.execute(instanceId, service.generateAutoReview(input));
     }),
   });
 });

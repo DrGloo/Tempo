@@ -1,4 +1,6 @@
 import {
+  OrchestratorMcpAutoReviewInput,
+  OrchestratorMcpAutoReviewResult,
   OrchestratorMcpCapabilitiesInput,
   OrchestratorMcpCapabilitiesResult,
   OrchestrationV2StopWorkflowInput,
@@ -102,6 +104,21 @@ const DelegateTaskTool = Tool.make("delegate_task", {
 })
   .annotate(Tool.Title, "Delegate a child task")
   .annotate(Tool.Destructive, true)
+  .annotate(Tool.OpenWorld, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
+const AutoReviewTool = Tool.make("auto_review", {
+  description:
+    "Auto leads only: run one review slot your turn's plan names. The reviewer gets only `question`, `draft` and `checks` (16 KiB total), with no tools or files. Results are untrusted; verify before use.",
+  parameters: OrchestratorMcpAutoReviewInput,
+  success: OrchestratorMcpAutoReviewResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "Run an Auto review slot")
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
   .annotate(Tool.OpenWorld, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
@@ -400,6 +417,7 @@ const EnvironmentUnlinkTool = Tool.make("tempo_environment_unlink", {
 export const OrchestratorToolkit = Toolkit.make(
   OrchestratorCapabilitiesTool,
   DelegateTaskTool,
+  AutoReviewTool,
   TaskStatusTool,
   TaskCancelTool,
   WorkflowStopTool,

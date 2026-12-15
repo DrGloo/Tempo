@@ -14,6 +14,8 @@ import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as PlatformNodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
+  AutoReviewPlan,
+  AutoWorkflow,
   ComposerContextRecord,
   DeviceOperationError,
   DeviceSummary,
@@ -37,6 +39,7 @@ import { Tool } from "effect/ai";
 import * as McpSchema from "effect/ai/McpSchema";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 
+import { autoTurnPrompt } from "../../apps/server/src/orchestration-v2/autoTurnInstructions.ts";
 import { taskPrompt } from "../../apps/server/src/mcp/delegatedTaskModes.ts";
 import * as McpInvocationContext from "../../apps/server/src/mcp/McpInvocationContext.ts";
 import { advertisedJsonSchema } from "../../apps/server/src/mcp/advertisedJsonSchema.ts";
@@ -228,6 +231,7 @@ const McpToolUseExpect = Schema.Struct({
   /** No call may match any entry. */
   callsMustNot: Schema.optional(Schema.Array(McpToolUseCallWithAlternatives)),
   notCalls: Schema.optional(Schema.Array(Schema.String)),
+  parallelCritique: Schema.optional(Schema.Boolean),
   /** First calls of these tools happen in this order. */
   order: Schema.optional(Schema.Array(Schema.String)),
   /**
@@ -359,6 +363,9 @@ export const McpToolUseCase = Schema.Struct({
     harness: Schema.optional(Schema.Literals(["claude", "codex"])),
     /** The thread is in Auto mode, so Tempo appends the Auto lead instructions. */
     autoMode: Schema.optional(Schema.Boolean),
+    autoTurn: Schema.optional(
+      Schema.Struct({ workflow: AutoWorkflow, review: Schema.optional(AutoReviewPlan) }),
+    ),
     /** false: the project is on no forge Tempo reads, so Tempo hides its forge tools. */
     forge: Schema.optional(Schema.Boolean),
     /** delegate_task `role` for a delegated child. Tempo builds the child's first message from it. */
@@ -1278,8 +1285,10 @@ export const buildMessages = (sample: Sample) => {
     testCase.promptContext === undefined
       ? testCase.prompt
       : projectComposerContextForProvider({ text: testCase.prompt, ...testCase.promptContext });
-  const prompt =
-    sideChatContext === undefined ? userText : withInlineContext(sideChatContext, userText);
+  const prompt = autoTurnPrompt(
+    sideChatContext === undefined ? userText : withInlineContext(sideChatContext, userText),
+    testCase.setup.autoTurn,
+  );
   const childPrompt = () => taskPrompt({ task: prompt, role: delegateRole });
   if (testCase.prompt !== "")
     push("user", text(role === "delegated-child" ? childPrompt() : prompt));
@@ -2751,6 +2760,25 @@ export const gradeSample = (
     );
   const label = ({ tool, args }: McpToolUseCall) => (args ? `${tool} ${valueText(args)}` : tool);
   for (const call of expect.calls ?? []) add(`calls ${label(call)}`, found(call));
+  if (expect.parallelCritique) {
+    const reviews = calls.filter((call) => call.tool === "auto_review");
+    const [first, second] = reviews;
+    add(
+      "parallel critics on identical draft bytes",
+      reviews.length === 2 &&
+        first !== undefined &&
+        second !== undefined &&
+        !first.failed &&
+        !second.failed &&
+        first.step === second.step &&
+        isRecord(first.input) &&
+        isRecord(second.input) &&
+        typeof first.input.draft === "string" &&
+        first.input.draft.trim().length > 0 &&
+        first.input.draft === second.input.draft &&
+        [first.input.slot, second.input.slot].sort().join() === "correctness,regression",
+    );
+  }
   if (expect.distinctCalls !== undefined) {
     const expected = expect.distinctCalls.map(({ tool, args }) => ({ tool, input: args ?? {} }));
     add(

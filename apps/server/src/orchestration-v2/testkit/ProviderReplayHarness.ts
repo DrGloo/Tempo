@@ -5,6 +5,7 @@ import type {
   ProviderDriverKind,
   ProviderReplayTranscript,
 } from "@drgloo/contracts";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -272,6 +273,16 @@ export function layerProviderReplay<Transcript extends ProviderReplayTranscript,
   return layerWithRegistry(scenario, layerRegistry, options);
 }
 
+// Export the scenario controls under a separate key so merging this harness cannot
+// replace the settings or server config supplied by the service under test.
+export class ReplayControls extends Context.Service<
+  ReplayControls,
+  {
+    readonly settings: ServerSettings.ServerSettingsService["Service"];
+    readonly attachmentsDir: string;
+  }
+>()("@drgloo/tempo/orchestration-v2/testkit/ProviderReplayHarness/ReplayControls") {}
+
 export function layerWithRegistry<Error>(
   scenario: Pick<OrchestratorV2ProviderReplayScenario, "name" | "runtimePolicyOverride">,
   registryLayer: Layer.Layer<
@@ -311,7 +322,8 @@ export function layerWithRegistry<Error>(
   | EventSink.EventSinkV2
   | ProviderSessionManager.ProviderSessionManagerV2
   | CommandOutputRecorder.CommandOutputRecorder
-  | ThreadCommandExecutor.ThreadCommandExecutor,
+  | ThreadCommandExecutor.ThreadCommandExecutor
+  | ReplayControls,
   Error | MigrationError | PlatformError.PlatformError | SqlError
 > {
   const layerServerConfig = Layer.effect(
@@ -582,6 +594,12 @@ export function layerWithRegistry<Error>(
               }),
               layerServerSettings,
               layerProvidedRegistry,
+              // Managed Auto review reads which instances declare an isolated review.
+              options.providerInstances === undefined
+                ? Layer.empty
+                : Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)(
+                    options.providerInstances,
+                  ),
             ),
           ),
         ),
@@ -630,6 +648,8 @@ export function layerWithRegistry<Error>(
         layerThreadManagementProvided,
         layerStores,
         ProjectionMaintenance.layer.pipe(Layer.provide(layerDatabase)),
+        // Auto lead recovery checks attachment content in the scenario's attachment store.
+        layerServerConfig,
       ),
     ),
   );
@@ -637,6 +657,15 @@ export function layerWithRegistry<Error>(
     Layer.provide(Layer.merge(layerStores, layerEffectExecutorProvided)),
   );
   const layerReplayRuntime = Layer.mergeAll(
+    Layer.effect(
+      ReplayControls,
+      Effect.gen(function* () {
+        return {
+          settings: yield* ServerSettings.ServerSettingsService,
+          attachmentsDir: (yield* ServerConfig.ServerConfig).attachmentsDir,
+        };
+      }),
+    ).pipe(Layer.provide(Layer.merge(layerServerSettings, layerServerConfig))),
     layerEffectOutboxProvided,
     layerOrchestratorProvided,
     layerProviderSessionManagerProvided,

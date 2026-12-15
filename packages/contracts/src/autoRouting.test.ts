@@ -12,7 +12,11 @@ import {
   RoutingDecision,
 } from "./autoRouting.ts";
 import { ProjectId, ProviderInstanceId } from "./index.ts";
-import { OrchestrationV2Command, OrchestrationV2ThreadLaunchInput } from "./orchestrationV2.ts";
+import {
+  OrchestrationV2Command,
+  OrchestrationV2ProviderFailure,
+  OrchestrationV2ThreadLaunchInput,
+} from "./orchestrationV2.ts";
 import {
   OrchestratorMcpCapabilitiesResult,
   OrchestratorMcpCreateThreadsInput,
@@ -31,6 +35,8 @@ import {
 } from "./settings.ts";
 
 const decodeServerProviderModel = Schema.decodeUnknownSync(ServerProviderModel);
+const { plan: _plan, review: _review, recovery: _recovery, ...oldFields } = RoutingDecision.fields;
+const decodeLegacyRoutingDecision = Schema.decodeSync(Schema.Struct(oldFields));
 const decodeRoutingDecision = Schema.decodeUnknownSync(RoutingDecision);
 const decodeAutoRouteResult = Schema.decodeUnknownSync(AutoRouteResult);
 const decodeServerSettings = Schema.decodeSync(ServerSettings);
@@ -89,6 +95,42 @@ describe("autoRouting contracts", () => {
         reason: "usage_limit",
       },
     });
+    const plan = {
+      version: 1,
+      dimensions: { reasoning: "high" },
+      estimated: true,
+      cache: "unknown",
+      ownership: "initial",
+    };
+    const current = decodeRoutingDecision({
+      ...decision,
+      plan: { ...plan, brief: "private input" },
+      recovery: { state: "replaced", runId: "replacement" },
+      review: {
+        version: 1,
+        maxStarts: 2,
+        starts: 2,
+        slots: [
+          {
+            id: "correctness",
+            state: "completed",
+            verdict: "rejected",
+            score: 2,
+            findings: 1,
+            evidence: "private input",
+          },
+          { id: "regression", state: "timed_out", draft: "private input" },
+        ],
+      },
+    });
+    expect(current.plan).toEqual(plan);
+    const snapshot = JSON.stringify(current);
+    expect(snapshot).not.toContain("private input");
+    expect(decodeRoutingDecision(JSON.parse(snapshot))).toEqual(current);
+    expect(current.review?.slots.map((slot) => slot.state)).toEqual(["completed", "timed_out"]);
+    expect(current.recovery?.state).toBe("replaced");
+    expect(new TextEncoder().encode(snapshot).length).toBeLessThan(1024);
+    expect(decodeLegacyRoutingDecision(current)).toEqual(decision);
     expect(decision.reroutedFrom?.providerInstanceId).toBe(ProviderInstanceId.make("codex"));
     // A reroute records a code; provider error text has no place in the stored decision.
     expect(() =>
@@ -152,6 +194,51 @@ describe("autoRouting contracts", () => {
     expect(blocked.status).toBe("blocked");
   });
 
+  it("decodes lead recovery links and the adapter's refusal evidence, and stays readable without them", () => {
+    const decodeDecision = Schema.decodeUnknownSync(RoutingDecision);
+    const base = {
+      policy: "balanced",
+      role: "lead",
+      demand: "standard",
+      reasons: ["rerouted"],
+      consideredCount: 2,
+      filteredCount: 1,
+    };
+    expect(
+      decodeDecision({
+        ...base,
+        reroutedFrom: {
+          providerInstanceId: "claudeAgent",
+          model: "m",
+          reason: "usage_limit",
+          runId: "run:1",
+        },
+      }).reroutedFrom?.runId,
+    ).toBe("run:1");
+    expect(
+      decodeDecision({ ...base, recovery: { state: "replaced", runId: "run:2" } }).recovery,
+    ).toEqual({
+      state: "replaced",
+      runId: "run:2",
+    });
+    expect(
+      decodeDecision({ ...base, recovery: { state: "declined", reason: "no_route" } }).recovery,
+    ).toEqual({
+      state: "declined",
+      reason: "no_route",
+    });
+    expect(() =>
+      decodeDecision({ ...base, recovery: { state: "declined", reason: "raw text" } }),
+    ).toThrow();
+    // An older server or client omits both fields.
+    expect(decodeDecision(base).recovery).toBeUndefined();
+    const decodeFailure = Schema.decodeUnknownSync(OrchestrationV2ProviderFailure);
+    const failure = { class: "usage_limit", message: "Limit.", code: null, retryable: null };
+    expect(decodeFailure({ ...failure, rejection: "quota" }).rejection).toBe("quota");
+    expect(decodeFailure(failure).rejection).toBeUndefined();
+    expect(() => decodeFailure({ ...failure, rejection: "maybe" })).toThrow();
+  });
+
   it("defaults autoMode and defaultModelRouting in ServerSettings and supports project overrides", () => {
     expect(DEFAULT_SERVER_SETTINGS.autoMode).toEqual(DEFAULT_AUTO_MODE_SETTINGS);
     expect(DEFAULT_SERVER_SETTINGS.autoMode.policy).toBe(DEFAULT_AUTO_MODE_POLICY);
@@ -176,11 +263,23 @@ describe("autoRouting contracts", () => {
       },
     });
     expect(decoded.autoMode).toEqual({
+      leadRecovery: true,
+      managedReview: true,
       policy: "cost_efficient",
       maxConcurrentAgents: 4,
       excludedProviderInstanceIds: [],
       modelTiers: [],
     });
+    expect(DEFAULT_SERVER_SETTINGS.autoMode).toMatchObject({
+      leadRecovery: true,
+      managedReview: true,
+    });
+    for (const setting of ["managedReview", "leadRecovery"] as const) {
+      expect(decodeServerSettings({ autoMode: { [setting]: false } }).autoMode).toEqual({
+        ...DEFAULT_SERVER_SETTINGS.autoMode,
+        [setting]: false,
+      });
+    }
     expect(decoded.defaultModelRouting).toEqual({ mode: "auto", policy: "speed" });
     expect(resolveProjectAutoModePolicy(decoded, projectId)).toBe("quality");
     expect(resolveProjectAutoModePolicy(decoded, ProjectId.make("other"))).toBe("cost_efficient");

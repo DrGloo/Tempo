@@ -1,5 +1,6 @@
 import {
   CommandId,
+  EventId,
   type OrchestrationV2Run,
   OrchestrationV2DomainEvent,
   type OrchestrationV2ProviderThread,
@@ -14,6 +15,11 @@ import {
   type ProjectId,
   ThreadId,
 } from "@drgloo/contracts";
+import {
+  hasOpenAutoReviewSlots,
+  mergeAutoReviewPlan,
+  settleAutoReviewPlan,
+} from "@drgloo/shared/autoReview";
 import * as ProviderCommitBatch from "./ProviderCommitBatch.ts";
 import * as ThreadViewers from "./ThreadViewers.ts";
 import * as Context from "effect/Context";
@@ -39,6 +45,7 @@ import * as EventStore from "./EventStore.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
+import { autoReviewPlanOwner, autoReviewTurnLive } from "./autoReviewTurn.ts";
 
 export class EventSinkWriteError extends Schema.TaggedError<EventSinkWriteError>()(
   "EventSinkWriteError",
@@ -410,6 +417,87 @@ const layerBase: Layer.Layer<
         });
       });
 
+    const isTerminalRun = (run: OrchestrationV2Run) =>
+      run.status !== "running" &&
+      run.status !== "waiting" &&
+      run.status !== "queued" &&
+      run.status !== "preparing" &&
+      run.status !== "starting";
+
+    const closedReviewRun = (run: OrchestrationV2Run, at: DateTime.Utc) => {
+      const review = run.routing?.review;
+      if (review === undefined) return run;
+      const closed = settleAutoReviewPlan(review, {
+        now: DateTime.toEpochMillis(at),
+        turnEnded: true,
+      });
+      return closed === review ? run : { ...run, routing: { ...run.routing!, review: closed } };
+    };
+
+    // Review slots never regress under a stale run copy, stay open while a yielded lead's
+    // delegation can resume its turn, and close in the write that ends the turn, so a lead that
+    // never calls back still settles and replay keeps the settlement time.
+    const normalizeReviewSlots = Effect.fnUntraced(function* (
+      events: ReadonlyArray<OrchestrationV2DomainEvent>,
+    ) {
+      const plans = new Map<RunId, OrchestrationV2Run>();
+      const out: Array<OrchestrationV2DomainEvent> = [];
+      for (const event of events) {
+        if (event.type !== "run.updated") {
+          out.push(event);
+          continue;
+        }
+        let payload = event.payload;
+        const incoming = payload.routing?.review;
+        if (incoming !== undefined) {
+          const recorded =
+            plans.get(payload.id)?.routing?.review ??
+            (yield* projectionStore.getThreadRecords(event.threadId, ["runs"], {
+              runIds: [payload.id],
+            })).runs.find((run) => run.id === payload.id)?.routing?.review;
+          const review =
+            recorded === undefined ? incoming : mergeAutoReviewPlan(recorded, incoming);
+          if (review !== incoming)
+            payload = { ...payload, routing: { ...payload.routing!, review } };
+          if (
+            isTerminalRun(payload) &&
+            hasOpenAutoReviewSlots(review) &&
+            !(yield* autoReviewTurnLive(projectionStore.getThreadRecords, payload, payload, events))
+          ) {
+            payload = closedReviewRun(payload, payload.completedAt ?? event.occurredAt);
+          }
+          plans.set(payload.id, payload);
+          out.push(payload === event.payload ? event : { ...event, payload });
+          continue;
+        }
+        out.push(event);
+        // Only wake runs carry workStartedAt without a plan; this keeps reads off ordinary turns.
+        if (!isTerminalRun(payload) || payload.workStartedAt === undefined) continue;
+        const stored = yield* autoReviewPlanOwner(projectionStore.getThreadRecords, payload);
+        if (stored === undefined || stored.id === payload.id) continue;
+        const owner = plans.get(stored.id) ?? stored;
+        if (
+          !hasOpenAutoReviewSlots(owner.routing!.review!) ||
+          (yield* autoReviewTurnLive(projectionStore.getThreadRecords, owner, payload, events))
+        ) {
+          continue;
+        }
+        const closed = closedReviewRun(owner, payload.completedAt ?? event.occurredAt);
+        plans.set(closed.id, closed);
+        out.push({
+          id: EventId.make(`${event.id}:auto-review-closed`),
+          type: "run.updated",
+          threadId: owner.threadId,
+          runId: owner.id,
+          ...(owner.rootNodeId === null ? {} : { nodeId: owner.rootNodeId }),
+          providerInstanceId: owner.providerInstanceId,
+          occurredAt: event.occurredAt,
+          payload: closed,
+        });
+      }
+      return out;
+    });
+
     const normalizeEvents = (
       events: ReadonlyArray<OrchestrationV2DomainEvent>,
       moveTurnItemToEnd?: OrchestrationV2TurnItem["id"],
@@ -434,7 +522,7 @@ const layerBase: Layer.Layer<
                 .pipe(Effect.map((payload) => ({ ...event, payload })))
             : Effect.succeed(event),
         { concurrency: 1 },
-      );
+      ).pipe(Effect.flatMap(normalizeReviewSlots));
     };
 
     // The enclosing write or commit span already traces this projection bookkeeping.

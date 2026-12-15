@@ -220,13 +220,19 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
     S["DecodingServices"] | Scope.Scope
   > {
     // One fixed folder: Claude Code keeps a ~/.claude/projects entry for every cwd it runs in.
-    const titleDirectory = path.join(serverConfig.providerStatusCacheDir, "claude-title");
-    const workingDirectory =
+    // An Auto review must not load the workspace's instructions, so it never runs in the checkout.
+    const fixedDirectory =
       operation === "generateThreadTitle"
-        ? yield* fileSystem.makeDirectory(titleDirectory, { recursive: true }).pipe(
-            Effect.as(titleDirectory),
+        ? path.join(serverConfig.providerStatusCacheDir, "claude-title")
+        : operation === "generateAutoReview"
+          ? path.join(serverConfig.providerStatusCacheDir, "claude-auto-review")
+          : undefined;
+    const workingDirectory =
+      fixedDirectory !== undefined
+        ? yield* fileSystem.makeDirectory(fixedDirectory, { recursive: true }).pipe(
+            Effect.as(fixedDirectory),
             Effect.mapError((cause) =>
-              normalizeCliError("claude", operation, cause, "Failed to create title directory"),
+              normalizeCliError("claude", operation, cause, "Failed to create working directory"),
             ),
           )
         : cwd;
@@ -270,7 +276,7 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
     const launchArgSettings = yield* readClaudeLaunchArgSettings({
       settings: claudeSettings,
       // The investigated checkout holds the change under review, not the user's files.
-      cwd: investigate?.projectCwd ?? cwd,
+      cwd: investigate?.projectCwd ?? (operation === "generateAutoReview" ? workingDirectory : cwd),
       fileSystem,
       path,
     }).pipe(
@@ -332,6 +338,12 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
       const streamJson = withImages && imageStdin !== undefined;
       const stdin = streamJson ? imageStdin : prompt;
       const managedMcpConfig = yield* hasClaudeManagedMcpConfig();
+      if (operation === "generateAutoReview" && managedMcpConfig) {
+        return yield* new TextGenerationError({
+          operation,
+          detail: "Cannot guarantee an isolated review with managed MCP servers.",
+        });
+      }
       const spawnCommand = yield* resolveSpawnCommand(
         claudeSettings.binaryPath || "claude",
         [
@@ -356,7 +368,7 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
                 CLAUDE_INVESTIGATION_DENIED,
               ]
             : ["--tools", ""]),
-          ...(investigate ? ["--setting-sources", ""] : []),
+          ...(investigate || operation === "generateAutoReview" ? ["--setting-sources", ""] : []),
           "--disable-slash-commands",
           ...(noSessionPersistence ? [NO_SESSION_PERSISTENCE] : []),
           // managed-mcp.json already isolates servers and makes Claude reject this flag.
@@ -409,7 +421,9 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
       runClaudeCommand(true, withImages).pipe(
         Effect.filterOrElse(
           (result) =>
-            result.exitCode === 0 || !result.stderr.includes(NO_SESSION_PERSISTENCE_REJECTED),
+            operation === "generateAutoReview" ||
+            result.exitCode === 0 ||
+            !result.stderr.includes(NO_SESSION_PERSISTENCE_REJECTED),
           () => runClaudeCommand(false, withImages),
         ),
       );
@@ -495,5 +509,7 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
     "ClaudeTextGeneration",
     <S extends Schema.Top>(request: TextGenerationOperations.Request<S>) =>
       Effect.scoped(runClaudeJson(request)),
+    // `--tools ""`, `--strict-mcp-config`, no hooks, no persisted session, and a folder of its own.
+    { isolatedReview: true },
   );
 });

@@ -1,5 +1,9 @@
+import { McpProviderSessions } from "@drgloo/provider-core/server/McpProviderSessions";
 import {
   type AutoRouteModelRef,
+  type OrchestrationV2ServerCommand,
+  type OrchestratorMcpAutoReviewInput,
+  type OrchestratorMcpAutoReviewResult,
   type OrchestratorMcpAutoTarget,
   type OrchestratorMcpTaskRole,
   CommandId,
@@ -7,6 +11,7 @@ import {
   type RunId,
   idleCompactionOf,
   isProviderAvailable,
+  isProviderTextGenerationCapable,
   MessageId,
   type ModelSelection,
   NodeId,
@@ -76,7 +81,12 @@ import {
   liveQuestionRequestIds,
   SECRET_REQUEST_UNSAVED_NOTE,
 } from "@drgloo/contracts";
-import { withAutoModelTiers } from "@drgloo/shared/autoRouting";
+import {
+  AUTO_ROUTING_SCARCITY_HEADROOM,
+  deriveAutoRouteHeadroom,
+  sameAutoModel,
+  withAutoModelTiers,
+} from "@drgloo/shared/autoRouting";
 import { describeAutoRouteBlocked } from "@drgloo/shared/autoRoutingCopy";
 import { getProviderOptionCurrentValue, withLegacyUltracodeEffort } from "@drgloo/shared/model";
 import { backgroundWorkHoldsCompletion } from "@drgloo/shared/orchestrationV2PendingBackgroundWork";
@@ -128,13 +138,30 @@ import {
   runOutcome,
 } from "../orchestration-v2/RestartBackgroundNote.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import { autoReviewPlanOwner } from "../orchestration-v2/autoReviewTurn.ts";
 import {
   autoTeamFullMessage,
   availableAutoTiers,
   isAutoThread,
   delegatedRouteRequest,
+  leadsAutoTeam,
   runningDelegatedTaskCount,
 } from "../orchestration-v2/autoDelegation.ts";
+import {
+  AUTO_REVIEW_MATERIAL_MAX_BYTES,
+  AUTO_REVIEW_REFUSAL_PREFIX,
+  type AutoReviewRefusal,
+} from "@drgloo/shared/autoReview";
+import { exhaustedUsageWindow } from "@drgloo/shared/usageLimits";
+import * as TextGeneration from "../textGeneration/TextGeneration.ts";
+import {
+  AUTO_REVIEW_REFUSAL_MESSAGES,
+  autoReviewMaterial,
+  autoReviewNext,
+  autoReviewOutcome,
+  autoReviewPrompt,
+  autoReviewStatus,
+} from "./autoReviewRequest.ts";
 import { placeholderThreadTitle } from "../orchestration-v2/placeholderThreadTitle.ts";
 import { firstLineTitle } from "./firstLineTitle.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
@@ -234,6 +261,11 @@ export interface OrchestratorMcpServiceShape {
     scope: McpInvocationScope,
     input: OrchestratorMcpDelegateTaskInput,
   ) => Effect.Effect<OrchestratorMcpDelegateTaskResult, OrchestratorMcpFailure>;
+  /** Runs one managed Auto review slot to completion in an isolated text-only session. */
+  readonly autoReview: (
+    scope: McpInvocationScope,
+    input: OrchestratorMcpAutoReviewInput,
+  ) => Effect.Effect<OrchestratorMcpAutoReviewResult, OrchestratorMcpFailure>;
   readonly taskStatus: (
     scope: McpInvocationScope,
     taskId: NodeId,
@@ -1553,6 +1585,9 @@ const make = Effect.gen(function* () {
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const remoteDelegation = yield* RemoteDelegation.RemoteDelegation;
   const autoRouter = yield* AutoRouter.AutoRouter;
+  // Optional, so a layer without text generation fails managed review closed.
+  const textGeneration = yield* Effect.serviceOption(TextGeneration.TextGeneration);
+  const reviewSessions = yield* Effect.serviceOption(McpProviderSessions);
 
   const requireProject = (projectId: ProjectId) =>
     projects.getById(projectId).pipe(
@@ -2116,6 +2151,8 @@ const make = Effect.gen(function* () {
   });
 
   const routeAutoTarget = Effect.fn("OrchestratorMcpService.routeAutoTarget")(function* (input: {
+    readonly parentRun: OrchestrationV2Run;
+    readonly task: string;
     readonly parent: Pick<OrchestrationV2ThreadProjection, "thread">;
     readonly role: OrchestratorMcpTaskRole;
     readonly target: OrchestratorMcpAutoTarget;
@@ -2130,9 +2167,21 @@ const make = Effect.gen(function* () {
       reviewedTaskId === undefined
         ? undefined
         : yield* reviewedTaskModel(input.parent.thread.id, reviewedTaskId);
+    const critics =
+      input.role === "review" && !reviewedTaskId
+        ? input.parentRun.routing?.plan?.critics
+        : undefined;
+    const reviewPeer =
+      input.target.demand === "deep"
+        ? critics?.standard
+        : input.target.demand === "standard"
+          ? critics?.deep
+          : undefined;
     const route = yield* autoRouter
-      .route(
-        delegatedRouteRequest({
+      .route({
+        prompt: input.task,
+        ...delegatedRouteRequest({
+          reviewPeer,
           thread: input.parent.thread,
           cwd: input.cwd,
           role: input.role,
@@ -2142,7 +2191,7 @@ const make = Effect.gen(function* () {
           interactionMode: input.interactionMode,
           authorModel,
         }),
-      )
+      })
       .pipe(
         Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
       );
@@ -2824,7 +2873,253 @@ const make = Effect.gen(function* () {
     return task;
   });
 
+  const autoReview: OrchestratorMcpServiceShape["autoReview"] = Effect.fn(
+    "OrchestratorMcpService.autoReview",
+  )(function* (callerScope, input) {
+    const { scope, parent } = yield* loadThreadCaller(callerScope, "auto_review");
+    if (!leadsAutoTeam(parent.thread)) {
+      return yield* failure("invalid_request", AUTO_REVIEW_REFUSAL_MESSAGES.no_plan);
+    }
+    // Only the provider session running the lead's live turn may use its slots.
+    const run = ThreadManagementService.latestActiveRun(parent);
+    // A reusable MCP credential has a separate namespace from the orchestration session ID.
+    const credential = Option.isSome(reviewSessions)
+      ? yield* reviewSessions.value.read(parent.thread.id)
+      : undefined;
+    if (
+      !run?.activeAttemptId ||
+      run.providerInstanceId !== scope.thread.providerInstanceId ||
+      credential?.providerSessionId !== scope.thread.providerSessionId
+    ) {
+      return yield* failure("parent_not_active", AUTO_REVIEW_REFUSAL_MESSAGES.run_not_active);
+    }
+    // A delegated completion run continues its logical turn's plan; it never opens a new one.
+    const owner = yield* autoReviewPlanOwner(threadManagement.getThreadRecords, run).pipe(
+      Effect.mapError(threadManagementFailure),
+    );
+    const slot = owner?.routing?.review?.slots.find((candidate) => candidate.id === input.slot);
+    if (owner === undefined || slot === undefined) {
+      return yield* failure(
+        "invalid_request",
+        owner === undefined
+          ? AUTO_REVIEW_REFUSAL_MESSAGES.no_plan
+          : AUTO_REVIEW_REFUSAL_MESSAGES.unknown_slot,
+      );
+    }
+    const reviewer = slot.reviewer;
+    if (reviewer === undefined) {
+      return yield* failure("provider_unavailable", AUTO_REVIEW_REFUSAL_MESSAGES.slot_unavailable);
+    }
+    const material = autoReviewMaterial(input);
+    if (material.bytes > AUTO_REVIEW_MATERIAL_MAX_BYTES) {
+      return yield* failure("invalid_request", AUTO_REVIEW_REFUSAL_MESSAGES.material_too_large);
+    }
+    const settings = yield* serverSettings.getSettings.pipe(
+      Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
+    );
+    // Rechecked before charging: a reviewer that became unusable since planning is skipped.
+    const providers = yield* loadProviders;
+    const provider = providers.find(
+      (candidate) => candidate.instanceId === reviewer.providerInstanceId,
+    );
+    // Two accounts or aliases of one model are one reviewer; the author may have changed since planning.
+    const sameReviewer = (other: {
+      readonly providerInstanceId: string;
+      readonly model: string;
+    }) => {
+      const otherProvider = providers.find(
+        (candidate) => candidate.instanceId === other.providerInstanceId,
+      );
+      if (provider === undefined || otherProvider === undefined) {
+        return (
+          other.providerInstanceId === reviewer.providerInstanceId && other.model === reviewer.model
+        );
+      }
+      return (
+        otherProvider.driver === provider.driver &&
+        sameAutoModel(
+          provider.models.find((model) => model.slug === reviewer.model) ?? {
+            slug: reviewer.model,
+          },
+          otherProvider.models.find((model) => model.slug === other.model) ?? { slug: other.model },
+        )
+      );
+    };
+    const independent =
+      !sameReviewer({
+        providerInstanceId: run.providerInstanceId,
+        model: run.modelSelection.model,
+      }) &&
+      !owner.routing!.review!.slots.some(
+        (other) =>
+          other.id !== slot.id && other.reviewer !== undefined && sameReviewer(other.reviewer),
+      );
+    const checkedAt = yield* Clock.currentTimeMillis;
+    const usable =
+      independent &&
+      provider !== undefined &&
+      provider.enabled &&
+      provider.installed &&
+      provider.status !== "error" &&
+      provider.auth.status !== "unauthenticated" &&
+      isProviderAvailable(provider) &&
+      isProviderTextGenerationCapable(provider) &&
+      provider.models.some((model) => model.slug === reviewer.model) &&
+      !settings.autoMode.excludedProviderInstanceIds.includes(reviewer.providerInstanceId) &&
+      !exhaustedUsageWindow(provider, checkedAt, reviewer.model) &&
+      (deriveAutoRouteHeadroom(provider, reviewer.model, checkedAt).percent ?? 100) >=
+        AUTO_ROUTING_SCARCITY_HEADROOM &&
+      (yield* threadManagement.isProviderInstanceEnabledForProject({
+        projectId: parent.thread.projectId,
+        instanceId: reviewer.providerInstanceId,
+      }));
+    const generate = Option.isSome(textGeneration)
+      ? textGeneration.value.generateAutoReview
+      : undefined;
+    if (!usable || generate === undefined) {
+      return yield* failure("provider_unavailable", AUTO_REVIEW_REFUSAL_MESSAGES.slot_unavailable);
+    }
+    const decide = Effect.fn("OrchestratorMcpService.autoReviewDecide")(function* (
+      command:
+        | {
+            readonly type: "run.auto-review.reserve";
+            readonly draftDigest: string;
+            readonly materialBytes: number;
+          }
+        | {
+            readonly type: "run.auto-review.settle";
+            readonly outcome: Extract<
+              OrchestrationV2ServerCommand,
+              { readonly type: "run.auto-review.settle" }
+            >["outcome"];
+          },
+    ) {
+      // Each call gets its own command: the slot's request digest makes admission idempotent,
+      // and a refusal (a full cap, say) must not replay once the cap frees.
+      const commandId = CommandId.make(
+        `command:auto-review:${run.id}:${input.slot}:${yield* random.uuidV4()}`,
+      );
+      yield* threadManagement
+        .dispatch({
+          ...command,
+          commandId,
+          threadId: parent.thread.id,
+          runId: run.id,
+          slot: input.slot,
+          requestDigest: material.requestDigest,
+          ...(command.type === "run.auto-review.reserve"
+            ? { callerAttemptId: run.activeAttemptId }
+            : {}),
+        } as OrchestrationV2ServerCommand)
+        .pipe(
+          Effect.mapError((error) => {
+            const cause =
+              typeof error === "object" && error !== null && "cause" in error
+                ? error.cause
+                : undefined;
+            const reason =
+              typeof cause === "string" && cause.startsWith(AUTO_REVIEW_REFUSAL_PREFIX)
+                ? (cause.slice(AUTO_REVIEW_REFUSAL_PREFIX.length) as AutoReviewRefusal)
+                : undefined;
+            return reason === undefined
+              ? threadManagementFailure(error)
+              : failure(
+                  reason === "concurrency_limit" ? "concurrency_limit" : "invalid_request",
+                  AUTO_REVIEW_REFUSAL_MESSAGES[reason],
+                );
+          }),
+        );
+      const { runs } = yield* threadManagement
+        .getThreadRecords(parent.thread.id, ["runs"], { runIds: [owner.id] })
+        .pipe(Effect.mapError(threadManagementFailure));
+      return runs
+        .find((candidate) => candidate.id === owner.id)
+        ?.routing?.review?.slots.find((candidate) => candidate.id === input.slot);
+    });
+    const reserved = yield* decide({
+      type: "run.auto-review.reserve",
+      draftDigest: material.draftDigest,
+      materialBytes: material.bytes,
+    });
+    if (reserved?.requestDigest !== material.requestDigest) {
+      return yield* failure("invalid_request", AUTO_REVIEW_REFUSAL_MESSAGES.conflicting_request);
+    }
+    if (reserved.state !== "running") {
+      // An identical call already ran this slot; its findings went to that call.
+      return {
+        slot: input.slot,
+        status: autoReviewStatus(reserved.state),
+        reviewer,
+        ...(reserved.verdict === undefined ? {} : { verdict: reserved.verdict }),
+        ...(reserved.score === undefined ? {} : { score: reserved.score }),
+        next: "This slot already finished for an identical earlier call, which received its findings. Nothing new was started.",
+      } satisfies OrchestratorMcpAutoReviewResult;
+    }
+    const remaining = Math.max(
+      0,
+      Date.parse(reserved.deadlineAt ?? "") - (yield* Clock.currentTimeMillis),
+    );
+    // A turn can stop while its MCP request is still open. Interrupt the scoped CLI
+    // immediately, even if the provider never returns a result.
+    const leadEnded = threadManagement
+      .waitForThread({
+        threadId: parent.thread.id,
+        projectId: parent.thread.projectId,
+        runId: run.id,
+        timeoutMs: remaining,
+        untilDelegatedWorkSettled: true,
+      })
+      .pipe(
+        // Only the reservation deadline cancels a slow reviewer. An observer can time out first.
+        Effect.flatMap((result) => (result.timedOut ? Effect.never : Effect.void)),
+        Effect.ignore,
+      );
+    const generated = yield* remaining === 0
+      ? Effect.succeedNone
+      : generate({
+          kind: input.slot === "repair" ? "repair" : "verdict",
+          prompt: autoReviewPrompt(input),
+          modelSelection: { instanceId: reviewer.providerInstanceId, model: reviewer.model },
+        }).pipe(
+          Effect.asSome,
+          Effect.raceFirst(leadEnded.pipe(Effect.as(Option.none()))),
+          Effect.timeoutOrElse({
+            duration: Duration.millis(remaining),
+            orElse: () => Effect.succeedNone,
+          }),
+          Effect.orElseSucceed(() => undefined),
+          Effect.onInterrupt(() =>
+            decide({
+              type: "run.auto-review.settle",
+              outcome: { type: "failed", reason: "provider_error" },
+            }).pipe(Effect.ignore),
+          ),
+        );
+    const outcome =
+      generated === undefined || Option.isNone(generated)
+        ? ({ type: "failed", reason: "provider_error" } as const)
+        : autoReviewOutcome(input.slot, generated.value);
+    const settled = yield* decide({ type: "run.auto-review.settle", outcome });
+    const status = autoReviewStatus(settled?.state ?? "failed");
+    const value = generated !== undefined && Option.isSome(generated) ? generated.value : undefined;
+    return {
+      slot: input.slot,
+      status,
+      reviewer,
+      ...(settled?.verdict === undefined ? {} : { verdict: settled.verdict }),
+      ...(settled?.score === undefined ? {} : { score: settled.score }),
+      ...(status === "completed" && value?.kind === "verdict"
+        ? { evidence: value.evidence, defects: value.defects }
+        : {}),
+      ...(status === "completed" && value?.kind === "repair"
+        ? { correction: value.correction, rationale: value.rationale }
+        : {}),
+      next: autoReviewNext(input.slot, status, settled?.verdict),
+    } satisfies OrchestratorMcpAutoReviewResult;
+  });
+
   return OrchestratorMcpService.of({
+    autoReview,
     scheduleTask: Effect.fn("OrchestratorMcpService.scheduleTask")(function* (scope, input) {
       const { parent, limits } = yield* loadCaller(scope, ["runs"]);
       const projectId = yield* resolveProjectTarget(parent, input.projectId);
@@ -3437,6 +3732,8 @@ const make = Effect.gen(function* () {
           ? undefined
           : yield* routeAutoTarget({
               parent,
+              parentRun,
+              task: input.task,
               role: input.role ?? "general",
               target: autoTarget,
               cwd,

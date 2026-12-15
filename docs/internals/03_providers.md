@@ -109,11 +109,20 @@ server runs at dispatch. The server's result is authoritative. Server-only input
 registered adapters, the stale threshold, the re-probe) are supplied by the `AutoRouter` service;
 call it rather than building router input by hand.
 
-Scoring has three terms: tier fit, usage headroom and continuity with the parent's provider. Those
-are the only signals every provider reports in a comparable form. Benchmark scores, prices and
-latency vary by account and drift, and a term the inputs cannot back would produce reasons the
-router cannot justify. Hard limits (auth, spent windows, permission and plan mode, exclusions) are
-filters, not weights, so no policy can trade them away.
+After hard eligibility and scarcity checks, Auto compares requested skills only when at least
+one candidate reports a relevant strength. Missing ratings use tier fit. Exact model profiles
+must never be inherited from a family prefix. Policy scores use tier fit, headroom and provider
+continuity. The final choice can retain a resumable owner to avoid reprocessing history.
+Keep usage tied to a completed turn in the same native session. An account-level quota window
+says nothing about the prefix cache, and a cached token count alone cannot establish expiry.
+
+Managed review (`autoMode.managedReview`) runs reviewers through text generation, not delegated
+sessions, because only a text-generation runner can promise a fresh session with no tools, MCP
+servers, hooks, history or workspace folder. A runner opts in with `fromRunner(..., { isolatedReview:
+true })`; only Claude does today. A read-only sandbox is not isolation: Codex can still read the disk,
+so it must not opt in. Without an opted-in reviewer the turn plans Single rather than falling back
+to an unrestricted delegate. Slots are admitted and settled by the orchestrator under the lead
+thread's lock, using the pure rules in [`autoReview.ts`](../../packages/shared/src/autoReview.ts).
 
 ## Cross-provider traps and testing
 

@@ -1,7 +1,13 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-import { NonNegativeInt, ProjectId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import {
+  IsoDateTime,
+  NonNegativeInt,
+  ProjectId,
+  RunId,
+  TrimmedNonEmptyString,
+} from "./baseSchemas.ts";
 import { ModelSelection } from "./modelSelection.ts";
 import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
 import type { ProviderInteractionMode, RuntimeMode } from "./providerPolicy.ts";
@@ -94,14 +100,132 @@ export const RoutingDecisionReroute = Schema.Struct({
   providerInstanceId: ProviderInstanceId,
   model: TrimmedNonEmptyString,
   reason: Schema.optional(RoutingDecisionRerouteReason),
+  /** Set on a replacement lead run: the failed run of the same message it replaced. */
+  runId: Schema.optional(RunId),
 });
 export type RoutingDecisionReroute = typeof RoutingDecisionReroute.Type;
+
+/** Why Auto settled a lead recovery claim without starting a replacement: a code, never a message. */
+export const AutoLeadRecoveryDeclineReason = Schema.Literals([
+  "no_route",
+  "superseded",
+  "stopped",
+  "changed",
+  "input_unavailable",
+]);
+export type AutoLeadRecoveryDeclineReason = typeof AutoLeadRecoveryDeclineReason.Type;
+
+/** How Auto settled the one recovery a rejected lead run may have; absent while it is pending. */
+export const AutoLeadRecovery = Schema.Union([
+  Schema.Struct({ state: Schema.Literal("replaced"), runId: RunId }),
+  Schema.Struct({ state: Schema.Literal("declined"), reason: AutoLeadRecoveryDeclineReason }),
+]);
+export type AutoLeadRecovery = typeof AutoLeadRecovery.Type;
+
+const AutoStrength = Schema.Literals(["low", "medium", "high"]);
+export const AutoDimensions = Schema.Struct({
+  reasoning: Schema.optional(AutoStrength),
+  generation: Schema.optional(AutoStrength),
+  debugging: Schema.optional(AutoStrength),
+  tools: Schema.optional(AutoStrength),
+});
+export type AutoDimensions = typeof AutoDimensions.Type;
+
+export const AutoModelProfile = Schema.Struct({
+  strengths: AutoDimensions,
+  family: Schema.optional(TrimmedNonEmptyString),
+  supportsTools: Schema.optional(Schema.Boolean),
+});
+
+export const AutoCacheState = Schema.Literals(["warm", "expired", "unknown"]);
+export interface AutoIncumbent extends AutoRouteModelRef {
+  readonly demand: AutoRoutingDemand;
+  readonly policy: AutoModePolicy;
+  readonly cache: typeof AutoCacheState.Type;
+  readonly inputTokens?: number | undefined;
+}
+
+export const AutoTurnPlan = Schema.Struct({
+  version: Schema.Literal(1),
+  dimensions: AutoDimensions,
+  estimated: Schema.Boolean,
+  cache: AutoCacheState,
+  scarce: Schema.optional(Schema.Literal(true)),
+  allowRecovery: Schema.optional(Schema.Literal(true)),
+  ownership: Schema.Literals(["initial", "retained", "changed", "unavailable"]),
+  effort: Schema.optional(TrimmedNonEmptyString),
+  reviewPeer: Schema.optional(AutoRouteModelRef),
+  critics: Schema.optional(Schema.Struct({ standard: AutoRouteModelRef, deep: AutoRouteModelRef })),
+});
 
 export const AutoWorkflow = Schema.Literals(["single", "cascade", "critique"]);
 export type AutoWorkflow = typeof AutoWorkflow.Type;
 
+/** Cascade plans a judge and an optional stronger repair; critique plans two critics of one draft. */
+export const AutoReviewSlotId = Schema.Literals(["judge", "repair", "correctness", "regression"]);
+export type AutoReviewSlotId = typeof AutoReviewSlotId.Type;
+
+export const AutoReviewSlotState = Schema.Literals([
+  "planned",
+  "running",
+  "completed",
+  "failed",
+  "timed_out",
+  "cancelled",
+  "skipped",
+  "unavailable",
+]);
+export type AutoReviewSlotState = typeof AutoReviewSlotState.Type;
+
+export const AutoReviewVerdict = Schema.Literals([
+  "accepted",
+  "rejected",
+  "inconclusive",
+  "proposed",
+]);
+export type AutoReviewVerdict = typeof AutoReviewVerdict.Type;
+
+export const AutoReviewSlotReason = Schema.Literals([
+  "omitted",
+  "stopped",
+  "no_stronger_model",
+  "reviewer_unavailable",
+  "isolation_unsupported",
+  "invalid_result",
+  "provider_error",
+]);
+export type AutoReviewSlotReason = typeof AutoReviewSlotReason.Type;
+
+/** One planned automatic check. Holds identifiers, digests and counts only, never brief or finding text. */
+export const AutoReviewSlot = Schema.Struct({
+  id: AutoReviewSlotId,
+  reviewer: Schema.optional(AutoRouteModelRef),
+  state: AutoReviewSlotState,
+  requestDigest: Schema.optional(TrimmedNonEmptyString),
+  draftDigest: Schema.optional(TrimmedNonEmptyString),
+  reservedAt: Schema.optional(IsoDateTime),
+  deadlineAt: Schema.optional(IsoDateTime),
+  settledAt: Schema.optional(IsoDateTime),
+  verdict: Schema.optional(AutoReviewVerdict),
+  score: Schema.optional(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 5 }))),
+  findings: Schema.optional(NonNegativeInt),
+  reason: Schema.optional(AutoReviewSlotReason),
+});
+export type AutoReviewSlot = typeof AutoReviewSlot.Type;
+
+/** Managed review for one logical lead turn; absent when the turn used advisory review or none. */
+export const AutoReviewPlan = Schema.Struct({
+  version: Schema.Literal(1),
+  maxStarts: NonNegativeInt,
+  starts: NonNegativeInt,
+  slots: Schema.Array(AutoReviewSlot),
+});
+export type AutoReviewPlan = typeof AutoReviewPlan.Type;
+
 export const RoutingDecision = Schema.Struct({
   workflow: Schema.optional(AutoWorkflow),
+  plan: Schema.optional(AutoTurnPlan),
+  review: Schema.optional(AutoReviewPlan),
   policy: AutoModePolicy,
   role: AutoRoutingRole,
   demand: AutoRoutingDemand,
@@ -109,6 +233,8 @@ export const RoutingDecision = Schema.Struct({
   consideredCount: NonNegativeInt,
   filteredCount: NonNegativeInt,
   reroutedFrom: Schema.optional(RoutingDecisionReroute),
+  /** On a failed lead run whose rejection Auto tried to recover from. */
+  recovery: Schema.optional(AutoLeadRecovery),
   /** A review's author, kept so a reroute stays independent of it. */
   authorModel: Schema.optional(AutoRouteModelRef),
 });
@@ -172,6 +298,10 @@ export const AutoRouteResult = Schema.Union([AutoRouteSelectedResult, AutoRouteB
 export type AutoRouteResult = typeof AutoRouteResult.Type;
 
 export interface AutoRouteInput {
+  readonly dimensions?: AutoDimensions | undefined;
+  readonly incumbent?: AutoIncumbent | undefined;
+  readonly requireIndependentReview?: boolean | undefined;
+  readonly requiresTools?: boolean | undefined;
   readonly providers: ReadonlyArray<ServerProvider>;
   readonly settings: Pick<
     ServerSettings,
@@ -225,6 +355,8 @@ export const AutoModeSettings = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed([])),
   ),
   modelTiers: Schema.Array(AutoModeModelTier).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  leadRecovery: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  managedReview: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
 });
 export type AutoModeSettings = typeof AutoModeSettings.Type;
 
@@ -233,6 +365,8 @@ export const DEFAULT_AUTO_MODE_SETTINGS: AutoModeSettings = {
   maxConcurrentAgents: DEFAULT_AUTO_MODE_MAX_CONCURRENT_AGENTS,
   excludedProviderInstanceIds: [],
   modelTiers: [],
+  leadRecovery: true,
+  managedReview: true,
 };
 
 export const AutoModeSettingsPatch = Schema.Struct({
@@ -240,5 +374,7 @@ export const AutoModeSettingsPatch = Schema.Struct({
   maxConcurrentAgents: Schema.optionalKey(AutoModeMaxConcurrentAgents),
   excludedProviderInstanceIds: Schema.optionalKey(Schema.Array(ProviderInstanceId)),
   modelTiers: Schema.optionalKey(Schema.Array(AutoModeModelTier)),
+  leadRecovery: Schema.optionalKey(Schema.Boolean),
+  managedReview: Schema.optionalKey(Schema.Boolean),
 });
 export type AutoModeSettingsPatch = typeof AutoModeSettingsPatch.Type;

@@ -218,7 +218,8 @@ export type ProjectionRecoveryKind =
   | "restart-continuations"
   | "subagent-results"
   | "delegated-completions"
-  | "unread-steers";
+  | "unread-steers"
+  | "lead-recoveries";
 
 /**
  * How long after a reported usage-limit reset an auto-resume waits. Claude has refused a resume
@@ -4503,14 +4504,20 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           SELECT run_id FROM orchestration_v2_projection_runs
           WHERE +thread_id = ${threadId} AND run_id IN (${knownIds})
           UNION
-          SELECT (
+          SELECT COALESCE((
+            SELECT json_extract(source.payload_json, '$.routing.recovery.runId')
+            FROM orchestration_v2_projection_runs AS source
+            WHERE source.thread_id = ${threadId} AND source.run_id = +run_chain.run_id
+              AND json_valid(source.payload_json)
+              AND json_extract(source.payload_json, '$.routing.recovery.state') = 'replaced'
+          ), (
             SELECT continuation.run_id
             FROM orchestration_v2_projection_runs AS continuation
               INDEXED BY orchestration_v2_projection_runs_restart_continuation_idx
             WHERE continuation.thread_id = ${threadId} AND json_valid(continuation.payload_json)
               AND json_extract(continuation.payload_json, '$.restartContinuationOfRunId') = +run_chain.run_id
             ORDER BY continuation.ordinal ASC LIMIT 1
-          ) FROM run_chain WHERE run_chain.run_id IS NOT NULL
+          )) FROM run_chain WHERE run_chain.run_id IS NOT NULL
         )
         SELECT run_id FROM run_chain WHERE run_id IS NOT NULL
       )`;
@@ -6353,6 +6360,29 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                       AND target_thread_id = json_extract(child.payload_json, '$.lineage.parentThreadId')
                       AND type = 'subagent_result'
                   )))
+              `;
+            case "lead-recoveries":
+              // Candidates only: LeadRecovery reads the evidence. Older failures lack it.
+              return sql`
+                SELECT run.thread_id FROM orchestration_v2_projection_runs AS run
+                WHERE run.status = 'failed'
+                  AND CASE WHEN json_valid(run.payload_json) THEN
+                    json_extract(run.payload_json, '$.routing.role') = 'lead'
+                    AND json_extract(run.payload_json, '$.routing.plan.allowRecovery') = 1
+                    AND json_type(run.payload_json, '$.routing.recovery') IS NULL
+                    AND json_type(run.payload_json, '$.routing.reroutedFrom') IS NULL
+                    ELSE 0 END
+                  AND run.ordinal = (
+                    SELECT MAX(latest.ordinal) FROM orchestration_v2_projection_runs AS latest
+                    WHERE latest.thread_id = run.thread_id AND latest.status <> 'queued'
+                  )
+                  AND EXISTS (
+                    SELECT 1 FROM orchestration_v2_projection_turn_items AS item
+                    WHERE item.run_id = run.run_id AND item.type = 'error'
+                      AND CASE WHEN json_valid(item.payload_json)
+                        THEN json_type(item.payload_json, '$.failure.rejection') IS NOT NULL
+                        ELSE 0 END
+                  )
               `;
             case "restart-continuations":
               return sql`

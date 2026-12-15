@@ -14,9 +14,12 @@ import * as TestClock from "effect/testing/TestClock";
 
 import { manifestTierIndex, withInheritedModelTiers } from "../provider/inheritedModelTiers.ts";
 import { BUNDLED_MODEL_MANIFEST } from "../provider/ModelManifest.ts";
+import type { ProviderInstance } from "@drgloo/provider-core/server/driver";
+import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as AutoRouter from "./AutoRouter.ts";
+import { ClaudeProviderCapabilitiesV2 } from "./Adapters/ClaudeAdapterV2.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 
 const projectId = ProjectId.make("project:auto-router");
@@ -54,10 +57,13 @@ const provider = (
 const route = (
   input: {
     readonly providers: ReadonlyArray<ServerProvider>;
+    readonly noMcp?: true;
     readonly adapters?: ReadonlyArray<string>;
     readonly settings?: Parameters<typeof ServerSettings.layerTest>[0];
     /** Snapshots a re-probe returns; without it a re-probe changes nothing. */
     readonly refreshed?: ReadonlyArray<ServerProvider>;
+    /** Instances whose text generation declares an isolated review; absent, no registry at all. */
+    readonly isolated?: ReadonlyArray<string> | undefined;
   },
   request: Partial<AutoRouter.AutoRouteRequest> = {},
 ) => {
@@ -78,6 +84,21 @@ const route = (
       AutoRouter.layer.pipe(
         Layer.provide(
           Layer.mergeAll(
+            input.isolated === undefined
+              ? Layer.empty
+              : Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({
+                  listInstances: Effect.succeed(
+                    input.providers.map(
+                      (entry) =>
+                        ({
+                          instanceId: entry.instanceId,
+                          textGeneration: input.isolated?.includes(entry.instanceId)
+                            ? { generateAutoReview: () => Effect.die("unused") }
+                            : {},
+                        }) as unknown as ProviderInstance,
+                    ),
+                  ),
+                }),
             Layer.mock(ProviderRegistry.ProviderRegistry)({
               getProviders: Effect.sync(() => snapshots),
               refreshInstance: () =>
@@ -104,6 +125,23 @@ const route = (
                       ProviderInstanceId.make(id),
                     ),
                   ),
+                ...(input.noMcp
+                  ? {
+                      getMetadata: () =>
+                        Effect.succeed({
+                          driver: ProviderDriverKind.make("claudeAgent"),
+                          continuationKey: "test",
+                          enabled: true,
+                          capabilities: {
+                            ...ClaudeProviderCapabilitiesV2,
+                            tools: {
+                              ...ClaudeProviderCapabilitiesV2.tools,
+                              supportsMcpTools: false,
+                            },
+                          },
+                        }),
+                    }
+                  : {}),
                 get: () => Effect.die("unused"),
               }),
             ),
@@ -120,6 +158,97 @@ const selected = <A extends { readonly status: string }>(result: A) => {
 };
 
 describe("AutoRouter.route", () => {
+  it.effect("checks a committed queue choice without silently substituting another model", () =>
+    Effect.gen(function* () {
+      const providers = [provider("local", "local", [model("other", "standard")])];
+      const committed = { instanceId: ProviderInstanceId.make("local"), model: "withdrawn" };
+      assert.equal((yield* route({ providers }, { committed })).status, "blocked");
+      assert.equal(
+        (yield* route({ providers }, { committed: { ...committed, model: "other" } })).status,
+        "selected",
+      );
+    }),
+  );
+
+  it.effect("only plans distinct critics with free slots and honors delegation opt-outs", () =>
+    Effect.gen(function* () {
+      const providers = [
+        provider("local", "local", [
+          model("root", "frontier"),
+          model("first", "frontier"),
+          model("second", "frontier"),
+        ]),
+      ];
+      const prompt = "Debug the deadlock";
+      const plan = (input: Partial<AutoRouter.AutoRouteRequest>) =>
+        route({ providers, isolated: ["local"] }, { prompt, ...input }).pipe(
+          Effect.map((r) => selected(r).decision.workflow),
+        );
+      const cap = DEFAULT_SERVER_SETTINGS.autoMode.maxConcurrentAgents;
+      assert.equal(yield* plan({}), "critique");
+      const critics = selected(yield* route({ providers, isolated: ["local"] }, { prompt }))
+        .decision.plan?.critics;
+      assert.isDefined(critics);
+      assert.notEqual(critics?.deep.model, critics?.standard.model);
+      const authorModel = { providerInstanceId: ProviderInstanceId.make("local"), model: "root" };
+      const standard = selected(
+        yield* route(
+          { providers },
+          {
+            role: "review",
+            demand: "standard",
+            reviewPeer: critics?.deep,
+            exclude: { authorModel },
+          },
+        ),
+      );
+      assert.equal(standard.selection.model, critics?.standard.model);
+      assert.deepEqual(standard.decision.plan?.reviewPeer, critics?.deep);
+      assert.deepEqual(standard.decision.authorModel, authorModel);
+      const withdrawn = yield* route(
+        {
+          providers: [
+            provider("local", "local", [model("root", "frontier"), model("first", "frontier")]),
+          ],
+        },
+        { role: "review", demand: "standard", reviewPeer: critics?.deep, exclude: { authorModel } },
+      );
+      assert.equal(withdrawn.status, "blocked");
+      assert.equal(yield* plan({ prompt: "Inspect all the files" }), "single");
+      const prior = selected(
+        yield* route({ providers, isolated: ["local"] }, { prompt, runningAgents: cap - 1 }),
+      );
+      assert.equal(prior.decision.workflow, "cascade");
+      const follow = {
+        incumbent: {
+          providerInstanceId: prior.selection.instanceId,
+          model: prior.selection.model,
+          policy: prior.decision.policy,
+          demand: prior.decision.demand,
+        },
+        previousDemand: prior.decision.demand,
+        previousDimensions: prior.decision.plan?.dimensions,
+        previousWorkflow: prior.decision.workflow,
+      };
+      assert.equal(yield* plan(follow), "cascade");
+      assert.equal(yield* plan({ ...follow, prompt: "Fix the imports" }), "single");
+      assert.equal(yield* plan({ runningAgents: cap }), "single");
+      assert.equal(yield* plan({ prompt: prompt + " sin agentes" }), "single");
+      assert.equal(yield* plan({ prompt: prompt + " No independent reviews." }), "single");
+      assert.equal(yield* plan({ prompt: "Fix the unused imports" }), "single");
+      const usage = {
+        usedTokens: 8000,
+        inputTokens: 7500,
+        cachedInputTokens: 6000,
+        updatedAt: "2026-11-25T11:59:59.000Z",
+        promptCacheExpiresAt: "2026-11-25T12:00:01.000Z",
+      };
+      assert.equal(AutoRouter.cacheEvidence(usage, now).cache, "warm");
+      assert.equal(AutoRouter.cacheEvidence(usage, now + 1000).cache, "expired");
+      assert.equal(AutoRouter.cacheEvidence(usage, now - 2000).cache, "unknown");
+    }),
+  );
+
   it.effect("selects a workflow and only advertised reasoning levels for each step", () =>
     Effect.gen(function* () {
       const models = [
@@ -147,7 +276,7 @@ describe("AutoRouter.route", () => {
         ["Implement a sidebar", "everyday", "medium", "cascade"],
         ["Investigate the race condition", "lead", "high", "critique"],
       ] as const) {
-        const result = selected(yield* route({ providers }, { prompt }));
+        const result = selected(yield* route({ providers, isolated: ["local"] }, { prompt }));
         assert.equal(result.selection.model, slug);
         assert.deepEqual(result.selection.options, [{ id: "depth", value: level }]);
         assert.equal(result.decision.workflow, workflow);
@@ -166,6 +295,102 @@ describe("AutoRouter.route", () => {
         ),
       );
       assert.equal(solo.decision.workflow, "single");
+    }),
+  );
+
+  it.effect("plans managed review slots only with isolated reviewers", () =>
+    Effect.gen(function* () {
+      const providers = [
+        provider("isolated", "claudeAgent", [
+          model("quick", "fast"),
+          model("everyday", "standard"),
+          model("lead", "frontier"),
+          model("critic", "frontier"),
+        ]),
+        provider("open", "codex", [model("tooled", "frontier"), model("helper", "standard")]),
+      ];
+      const managed = { autoMode: { ...DEFAULT_SERVER_SETTINGS.autoMode, managedReview: true } };
+      const draft = { prompt: "Implement a sidebar" };
+
+      const advisory = selected(
+        yield* route(
+          {
+            providers,
+            isolated: ["isolated"],
+            settings: { autoMode: { ...DEFAULT_SERVER_SETTINGS.autoMode, managedReview: false } },
+          },
+          draft,
+        ),
+      );
+      assert.equal(advisory.decision.workflow, "cascade");
+      assert.isUndefined(advisory.decision.review);
+      const unsupported = selected(
+        yield* route({ providers, settings: managed, isolated: ["isolated"], noMcp: true }, draft),
+      );
+      assert.equal(unsupported.decision.workflow, "single");
+      assert.isUndefined(unsupported.decision.review);
+
+      // No adapter declares isolation, so managed review fails closed to single.
+      for (const isolated of [undefined, []]) {
+        const closed = selected(yield* route({ providers, settings: managed, isolated }, draft));
+        assert.equal(closed.decision.workflow, "single");
+        assert.isUndefined(closed.decision.review);
+      }
+
+      const cascade = selected(
+        yield* route({ providers, settings: managed, isolated: ["isolated"] }, draft),
+      );
+      assert.equal(cascade.decision.workflow, "cascade");
+      const [judge, repair] = cascade.decision.review?.slots ?? [];
+      assert.equal(judge?.id, "judge");
+      assert.equal(judge?.reviewer?.providerInstanceId, "isolated");
+      assert.notEqual(judge?.reviewer?.model, cascade.selection.model);
+      assert.equal(repair?.id, "repair");
+      assert.equal(repair?.state, "planned");
+      assert.equal(repair?.reviewer?.providerInstanceId, "isolated");
+      assert.include(["lead", "critic"], repair?.reviewer?.model);
+      assert.notEqual(repair?.reviewer?.model, judge?.reviewer?.model);
+      assert.equal(cascade.decision.review?.maxStarts, 2);
+
+      const critique = selected(
+        yield* route(
+          { providers, settings: managed, isolated: ["isolated"] },
+          { prompt: "Investigate the race condition" },
+        ),
+      );
+      assert.equal(critique.decision.workflow, "critique");
+      const critics = critique.decision.plan?.critics;
+      assert.deepEqual(
+        critique.decision.review?.slots.map((slot) => [slot.id, slot.reviewer]),
+        [
+          ["correctness", critics?.deep],
+          ["regression", critics?.standard],
+        ],
+      );
+      for (const slot of critique.decision.review?.slots ?? []) {
+        assert.equal(slot.reviewer?.providerInstanceId, "isolated");
+      }
+    }),
+  );
+
+  it.effect("keeps the root or blocks when no adapter can attest to a context transfer", () =>
+    Effect.gen(function* () {
+      const root = provider("root", "local", [model("fast", "fast")]);
+      const other = provider("other", "other", [model("expert", "frontier")]);
+      const request = {
+        prompt: "Investigate the race condition",
+        incumbent: {
+          providerInstanceId: root.instanceId,
+          model: "fast",
+          policy: "balanced",
+          demand: "light",
+        },
+      } as const;
+      const continued = selected(yield* route({ providers: [root, other] }, request));
+      assert.equal(continued.selection.instanceId, root.instanceId);
+      assert.equal((yield* route({ providers: [other] }, request)).status, "blocked");
+      const fresh = selected(yield* route({ providers: [other] }, { prompt: request.prompt }));
+      assert.equal(fresh.selection.instanceId, other.instanceId);
     }),
   );
 

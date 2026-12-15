@@ -11,6 +11,7 @@ import { msg, useGT } from "gt-react";
 import { useMessages } from "../../i18n/messages";
 
 import type { ProviderInstanceEntry } from "../../providerInstances";
+import { Switch } from "../ui/switch";
 import { Button } from "../ui/button";
 import {
   Menu,
@@ -299,6 +300,40 @@ function EnvironmentAutoModeRows({
               ))}
             </SelectPopup>
           </Select>
+        }
+      />
+      <SettingsRow
+        serverScoped
+        settingKeys={["autoMode"]}
+        mixed={mixed}
+        id="auto-mode-review"
+        title={gt("Isolated Auto reviews")}
+        description={gt(
+          "Use up to two tool-free checks per turn with Balanced or Quality. Reviews use your connected accounts.",
+        )}
+        control={
+          <Switch
+            aria-label={gt("Isolated Auto reviews")}
+            checked={autoMode.managedReview}
+            onCheckedChange={(managedReview) => updateSettings({ autoMode: { managedReview } })}
+          />
+        }
+      />
+      <SettingsRow
+        serverScoped
+        settingKeys={["autoMode"]}
+        mixed={mixed}
+        id="auto-mode-recovery"
+        title={gt("Retry rejected Auto turns")}
+        description={gt(
+          "Try another account once if the provider confirms it rejected the request before work began.",
+        )}
+        control={
+          <Switch
+            aria-label={gt("Retry rejected Auto turns")}
+            checked={autoMode.leadRecovery}
+            onCheckedChange={(leadRecovery) => updateSettings({ autoMode: { leadRecovery } })}
+          />
         }
       />
       <SettingsRow

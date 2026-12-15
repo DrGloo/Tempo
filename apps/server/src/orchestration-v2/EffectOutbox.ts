@@ -156,6 +156,11 @@ export const OrchestrationEffectRequestV2 = Schema.Union([
     /** Set when the new provider does not offer the child's mode; never broader than it. */
     runtimeMode: Schema.optional(RuntimeMode),
   }),
+  /** Auto's single claim to replace a rejected lead run; dispatch rechecks everything under the lock. */
+  Schema.Struct({
+    type: Schema.Literal("auto-lead.recover"),
+    sourceRunId: RunId,
+  }),
 ]);
 export type OrchestrationEffectRequestV2 = typeof OrchestrationEffectRequestV2.Type;
 
@@ -172,6 +177,8 @@ export const REPLAY_SAFE_EFFECT_TYPES_AFTER_PROCESS_LOSS = [
   "thread-title.generate",
   "delegated-tasks.stop",
   "delegated-task.reroute",
+  // Its dispatch replays a receipt, and the replacement's own start stays process bound.
+  "auto-lead.recover",
 ] as const satisfies ReadonlyArray<OrchestrationEffectRequestV2["type"]>;
 
 export const PROCESS_BOUND_EFFECT_TYPES = [

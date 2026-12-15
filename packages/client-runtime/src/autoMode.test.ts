@@ -11,6 +11,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   autoRoutingBlockedResult,
+  autoTurnSummary,
   describeRoutingDecision,
   isThreadInAuto,
   previewAutoLeadRoute,
@@ -202,6 +203,91 @@ describe("describeRoutingDecision", () => {
     filteredCount: 1,
   };
   const name = (instanceId: string) => (instanceId === "claude" ? "Claude" : instanceId);
+
+  it("does not count an unused conditional repair as a skipped review", () => {
+    const lead = { ...decision, role: "lead", workflow: "cascade" } as const;
+    const plan = { version: 1, maxStarts: 2, starts: 0 } as const;
+    expect(
+      autoTurnSummary({
+        ...lead,
+        review: {
+          ...plan,
+          slots: [
+            { id: "judge", state: "planned" },
+            { id: "repair", state: "planned" },
+          ],
+        },
+      }),
+    ).toBe("One independent review planned");
+    expect(
+      autoTurnSummary({
+        ...lead,
+        review: {
+          ...plan,
+          starts: 1,
+          slots: [
+            { id: "judge", state: "completed", verdict: "accepted" },
+            { id: "repair", state: "skipped", reason: "omitted" },
+          ],
+        },
+      }),
+    ).toBe("Review accepted");
+  });
+
+  it("keeps historical workflow labels distinct from actual review outcomes", () => {
+    expect(autoTurnSummary(undefined)).toBeNull();
+    expect(autoTurnSummary(decision)).toBeNull();
+    const lead = { ...decision, role: "lead", workflow: "critique" } as const;
+    expect(autoTurnSummary(lead)).toBe("Two independent reviews planned");
+    const retained = {
+      ...lead,
+      plan: {
+        version: 1,
+        dimensions: {},
+        estimated: true,
+        cache: "unknown",
+        ownership: "retained",
+      },
+    } as const;
+    expect(autoTurnSummary(retained)).toBe("Kept the same model · Two independent reviews planned");
+    const snapshot = {
+      ...retained,
+      review: {
+        version: 1,
+        starts: 2,
+        maxStarts: 2,
+        slots: [
+          { id: "correctness", state: "completed", verdict: "rejected", draftDigest: "private" },
+          { id: "regression", state: "timed_out", requestDigest: "hidden" },
+        ],
+      },
+    } as const;
+    expect(autoTurnSummary(snapshot)).toBe(
+      "Kept the same model · Review rejected · Review timed out",
+    );
+    const disconnected = {
+      ...snapshot,
+      review: {
+        ...snapshot.review,
+        slots: [
+          snapshot.review.slots[0],
+          { id: "regression", state: "running", deadlineAt: "2000-01-01T00:00:00.000Z" },
+        ],
+      },
+    } as const;
+    expect(autoTurnSummary(disconnected)).toEqual(autoTurnSummary(snapshot));
+    expect(disconnected.review.slots[1].state).toBe("running");
+    expect(autoTurnSummary(structuredClone(snapshot))).toEqual(autoTurnSummary(snapshot));
+    expect(
+      autoTurnSummary({
+        ...snapshot,
+        review: {
+          ...snapshot.review,
+          slots: [{ id: "judge", state: "skipped", reason: "omitted" }],
+        },
+      }),
+    ).toBe("Kept the same model · Review skipped");
+  });
 
   it("names the role and the reason that decided the model", () => {
     expect(describeRoutingDecision(decision, name)).toEqual({

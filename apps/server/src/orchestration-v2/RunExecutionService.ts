@@ -1,3 +1,4 @@
+import { autoTurnPrompt } from "./autoTurnInstructions.ts";
 import { makeAssistantStreamingFilter } from "./assistantStreaming.ts";
 import { resolveProjectSettings } from "@drgloo/shared/projectSettings";
 import {
@@ -194,15 +195,6 @@ function streamedThreadId(event: ProviderAdapter.ProviderAdapterV2Event): Thread
 function childTurnsContinue(terminal: ProviderTerminalEvent): boolean {
   return terminal.status === "failed" && terminal.childTurnsContinue === true;
 }
-
-const autoWorkflowInstructions = {
-  single:
-    "Tempo Auto plan for this turn. Handle this request yourself unless the user or project specifically requires delegation.",
-  cascade:
-    "Tempo Auto plan for this turn. Unless the user or project rules preclude delegation, draft the solution yourself. Before reporting it, use delegate_task with role review and target.auto.demand standard for a read-only independent check of the draft or diff. Ask for acceptance or concrete defects. If substantive problems remain, request a focused deep Auto review when available. Verify and resolve findings yourself and return one final answer.",
-  critique:
-    "Tempo Auto plan for this turn. Unless the user or project rules preclude delegation, draft the solution yourself. Before reporting it, use delegate_task for two independent read-only reviews of the same draft or diff in parallel. Use role review for both, target.auto.demand standard for test coverage and regressions and deep for correctness and design. Reconcile disagreements, verify fixes and return one final answer.",
-};
 
 function emptyOpenRunOwnedSubagentProjection(): OpenRunOwnedSubagentProjection {
   return {
@@ -2278,11 +2270,7 @@ export const layer: Layer.Layer<
           mcpAppModelContext,
           input.run.threadId,
         );
-        const workflow = input.run.routing?.workflow;
-        const guidance =
-          workflow && !input.message.text.trimStart().startsWith("/")
-            ? autoWorkflowInstructions[workflow]
-            : undefined;
+        const prompt = autoTurnPrompt(input.message.text, input.run.routing);
         const turnInput = {
           appThread: input.appThread,
           threadId: input.run.threadId,
@@ -2300,9 +2288,8 @@ export const layer: Layer.Layer<
           attemptId: input.attemptId,
           rootNodeId: input.rootNode.id,
           providerThread: input.providerThread,
-          message: guidance
-            ? { ...input.message, text: guidance + "\n\nUser request\n" + input.message.text }
-            : input.message,
+          message:
+            prompt === input.message.text ? input.message : { ...input.message, text: prompt },
           modelSelection: input.modelSelection,
           runtimePolicy: input.runtimePolicy,
           ...(appContext.length === 0 ? {} : { appContext }),

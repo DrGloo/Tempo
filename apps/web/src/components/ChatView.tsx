@@ -1,5 +1,5 @@
 import { autoRoutingBlockedBannerItem } from "./chat/ComposerAutoRouting";
-import { autoRoutingBlockedResult } from "@drgloo/client-runtime/auto-mode";
+import { autoRoutingBlockedResult, autoTurnDecision } from "@drgloo/client-runtime/auto-mode";
 import { m, useMessages } from "../i18n/messages";
 import { thrownErrorMessage } from "@drgloo/client-runtime/errors";
 import { useGT } from "gt-react";
@@ -3399,7 +3399,7 @@ export default function ChatView(props: ChatViewProps) {
     runtimeMode,
     isLocalDraftThread,
     autoModeSupported: environmentAutoModeSupported,
-    routingDecision: latestRunProjection?.routing,
+    routingDecision: autoTurnDecision(serverProjection, latestRunProjection),
     autoRoutingBlocked:
       latestRunProjection?.status === "failed" && latestRunProjection.routingBlocked != null,
     composerModelPick: composerModelSelectionExplicit ? composerSelectedModelSelection : null,

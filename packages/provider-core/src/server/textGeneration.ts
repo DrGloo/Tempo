@@ -121,7 +121,31 @@ export interface TranscriptionPostProcessingResult {
   transcription: string;
 }
 
+export interface AutoReviewGenerationInput {
+  /** Judges and critics score a draft; a repair returns a corrected draft or patch as text. */
+  kind: "verdict" | "repair";
+  prompt: string;
+  modelSelection: ModelSelection;
+}
+
+export type AutoReviewGenerationResult =
+  | {
+      readonly kind: "verdict";
+      readonly score: number;
+      readonly evidence: string;
+      readonly defects: ReadonlyArray<{ readonly issue: string; readonly evidence: string }>;
+    }
+  | { readonly kind: "repair"; readonly correction: string; readonly rationale: string };
+
 export interface ProviderTextGeneration {
+  /**
+   * Present only where the runner enforces a fresh session with no tools, MCP servers, hooks,
+   * persisted history or workspace folder. Auto's managed review uses no other route.
+   */
+  readonly generateAutoReview?: (
+    input: AutoReviewGenerationInput,
+  ) => Effect.Effect<AutoReviewGenerationResult, TextGenerationError>;
+
   readonly generateTranscriptionPostProcessing: (
     input: TranscriptionPostProcessingInput,
   ) => Effect.Effect<TranscriptionPostProcessingResult, TextGenerationError>;

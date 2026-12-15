@@ -1,4 +1,5 @@
-import { CommandId, MessageId, type RunId } from "@drgloo/contracts";
+import { type ChatAttachment, CommandId, MessageId, type RunId } from "@drgloo/contracts";
+import * as FileSystem from "effect/FileSystem";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -34,6 +35,8 @@ import * as RuntimeRequestService from "./RuntimeRequestService.ts";
 import * as ThreadTitleRegenerationService from "./ThreadTitleRegenerationService.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as ServerConfig from "../config.ts";
+import { resolveAttachmentPath } from "../attachmentStore.ts";
 import { continueRestartedRun } from "./RestartContinuation.ts";
 
 const isProviderTurnControlError = Schema.is(ProviderTurnControlService.ProviderTurnControlError);
@@ -124,6 +127,19 @@ export const layerExecutor: Layer.Layer<
     const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
     const projectionMaintenance = yield* ProjectionMaintenance.ProjectionMaintenanceV2;
     const settings = yield* ServerSettings.ServerSettingsService;
+    const serverConfig = yield* Effect.serviceOption(ServerConfig.ServerConfig);
+    const fileSystem = yield* Effect.serviceOption(FileSystem.FileSystem);
+    // Without the attachment store to check, nothing proves the content survived.
+    const attachmentContentExists = (attachment: ChatAttachment) => {
+      if (Option.isNone(serverConfig) || Option.isNone(fileSystem)) return Effect.succeed(false);
+      const path = resolveAttachmentPath({
+        attachmentsDir: serverConfig.value.attachmentsDir,
+        attachment,
+      });
+      return path === null
+        ? Effect.succeed(false)
+        : fileSystem.value.exists(path).pipe(Effect.orElseSucceed(() => false));
+    };
     const startRun = (
       effect: EffectOutbox.OrchestrationEffectV2,
       runId: RunId,
@@ -808,6 +824,49 @@ export const layerExecutor: Layer.Layer<
               });
             }).pipe(
               Effect.tapError(() => (willRetry ? Effect.void : settle)),
+              Effect.mapError(
+                (cause) =>
+                  new OrchestrationEffectExecutionError({
+                    effectId: effect.id,
+                    effectType: effect.request.type,
+                    cause,
+                  }),
+              ),
+            );
+          }
+          case "auto-lead.recover": {
+            const { sourceRunId } = effect.request;
+            return Effect.gen(function* () {
+              const { runs } = yield* projectionStore.getThreadRecords(effect.threadId, ["runs"], {
+                runIds: [sourceRunId],
+              });
+              const source = runs.find((run) => run.id === sourceRunId);
+              if (source === undefined) return;
+              const message = (yield* projectionStore.getMessagesById(effect.threadId, [
+                source.userMessageId,
+              ])).get(source.userMessageId);
+              // Never replay an attachment by its path once its content is gone; dispatch
+              // compares what is sent with the message and declines the replacement.
+              const available = yield* Effect.filter(message?.attachments ?? [], (attachment) =>
+                attachmentContentExists(attachment),
+              );
+              const command = {
+                type: "run.auto-lead.recover" as const,
+                commandId: effect.commandId,
+                messageId: source.userMessageId,
+                threadId: effect.threadId,
+                attachments: available,
+                sourceRunId,
+              };
+              // Reuse the receipt if dispatch committed before failing. Otherwise release
+              // waiters and queued work through the ordinary declined run update.
+              yield* threads.dispatch(command).pipe(
+                Effect.catchCauseIf(
+                  (cause) => !willRetry && !Cause.hasInterruptsOnly(cause),
+                  () => threads.dispatch({ ...command, declineOnly: true }),
+                ),
+              );
+            }).pipe(
               Effect.mapError(
                 (cause) =>
                   new OrchestrationEffectExecutionError({

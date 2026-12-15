@@ -1,10 +1,13 @@
 import {
+  type AutoReviewSlot,
   type AutoRouteBlockedResult,
   type AutoRouteInput,
   type AutoRouteResult,
   type AutoRoutingReasonCode,
+  type EnvironmentId,
   type ModelRouting,
   type OrchestrationV2Run,
+  type OrchestrationV2ThreadProjection,
   type ProjectId,
   type ProviderInstanceId,
   type ProviderInteractionMode,
@@ -13,10 +16,13 @@ import {
   type ServerProvider,
   resolveProjectAutoModePolicy,
 } from "@drgloo/contracts";
+import { settleAutoReviewPlan } from "@drgloo/shared/autoReview";
 import { autoLeadDemandForPolicy, routeAuto } from "@drgloo/shared/autoRouting";
 import { AUTO_ROUTING_REASON_COPY, AUTO_ROUTING_ROLE_COPY } from "@drgloo/shared/autoRoutingCopy";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType as MessageResolver } from "gt-i18n/types";
+
+import { secondTick, toServerClock } from "./clock.ts";
 
 export const AUTO_MODEL_ROUTING: ModelRouting = { mode: "auto" };
 
@@ -163,6 +169,104 @@ function reroutedCopy(
     default:
       return msg("Moved from {provider} {model}", { provider, model });
   }
+}
+
+/** A completion wake continues the original plan. Never borrow a decision from an unrelated turn. */
+export function autoTurnDecision(
+  projection: Pick<OrchestrationV2ThreadProjection, "runs" | "messages"> | null | undefined,
+  latest: OrchestrationV2Run | null | undefined,
+): RoutingDecision | undefined {
+  if (latest?.routing || !projection || !latest?.workStartedAt) return latest?.routing;
+  let run = latest;
+  while (run.workStartedAt) {
+    const parentId = projection.messages.find((message) => message.id === run.userMessageId)
+      ?.delegatedCompletion?.parentRunId;
+    if (!parentId) return undefined;
+    const parent = projection.runs.find((candidate) => candidate.id === parentId);
+    if (!parent || parent.ordinal >= run.ordinal) return undefined;
+    if (parent.routing) return parent.routing.review ? parent.routing : undefined;
+    run = parent;
+  }
+  return undefined;
+}
+
+function reviewOutcome(slot: AutoReviewSlot) {
+  switch (slot.state) {
+    case "planned":
+      return msg("Review planned");
+    case "running":
+      return msg("Review in progress");
+    case "cancelled":
+      return msg("Review cancelled");
+    case "timed_out":
+      return msg("Review timed out");
+    case "completed":
+      switch (slot.verdict) {
+        case "accepted":
+          return msg("Review accepted");
+        case "rejected":
+          return msg("Review rejected");
+        case "proposed":
+          return msg("Repair proposed");
+        default:
+          return msg("Review inconclusive");
+      }
+    default:
+      if (slot.reason === "no_stronger_model") return msg("No stronger model available");
+      if (slot.reason === "isolation_unsupported") return msg("Isolated review unavailable");
+      if (slot.reason === "invalid_result") return msg("Invalid review result");
+      if (slot.state === "skipped") return msg("Review skipped");
+      if (slot.state === "failed") return msg("Review failed");
+      return msg("Review unavailable");
+  }
+}
+
+export function autoTurnSummary(
+  decision: RoutingDecision | undefined,
+  resolve: MessageResolver = mFallback,
+  environmentId?: EnvironmentId | null,
+): string | null {
+  if (!decision || decision.role !== "lead") return null;
+  const parts: string[] = [];
+  if (decision.reroutedFrom) {
+    parts.push(String(resolve(reroutedCopy(decision.reroutedFrom, String) as never)));
+  } else if (decision.plan?.ownership === "retained") {
+    parts.push(String(resolve(msg("Kept the same model") as never)));
+  } else if (decision.plan?.ownership === "changed" || decision.plan?.ownership === "unavailable") {
+    parts.push(String(resolve(msg("Switched models") as never)));
+  }
+  if (decision.recovery?.state === "declined") {
+    parts.push(String(resolve(msg("No automatic retry") as never)));
+  }
+  const slots = decision.review?.slots.some((slot) => slot.state === "running")
+    ? settleAutoReviewPlan(decision.review, {
+        now: environmentId
+          ? toServerClock(environmentId, secondTick.getSnapshot())
+          : secondTick.getSnapshot(),
+        turnEnded: false,
+      }).slots
+    : decision.review?.slots;
+  if (slots?.length && (!decision.workflow || slots.some((slot) => slot.state !== "planned"))) {
+    const rejected = slots.some((slot) => slot.id === "judge" && slot.verdict === "rejected");
+    for (const slot of slots) {
+      // A conditional repair is not a second review that the lead skipped on acceptance.
+      if (slot.id === "repair" && !slot.reservedAt && !rejected) continue;
+      parts.push(String(resolve(reviewOutcome(slot) as never)));
+    }
+    return parts.join(" · ") || null;
+  }
+  switch (decision.workflow) {
+    case "single":
+      parts.push(String(resolve(msg("Auto selected a single model") as never)));
+      break;
+    case "cascade":
+      parts.push(String(resolve(msg("One independent review planned") as never)));
+      break;
+    case "critique":
+      parts.push(String(resolve(msg("Two independent reviews planned") as never)));
+      break;
+  }
+  return parts.join(" · ") || null;
 }
 
 export interface RoutingDecisionSummary {

@@ -5,7 +5,10 @@ import * as SchemaTransformation from "effect/SchemaTransformation";
 import { AuthMcpClientAccess } from "./auth.ts";
 import {
   AutoModePolicy,
+  AutoReviewSlotId,
+  AutoReviewVerdict,
   AutoRouteBlockedResult,
+  AutoRouteModelRef,
   AutoRoutingDemand,
   ModelRouting,
   ModelTier,
@@ -352,6 +355,40 @@ export const OrchestratorMcpTaskCancelResult = Schema.Struct({
   status: Schema.Literals(["cancel_requested", "completed", "failed", "cancelled", "interrupted"]),
 });
 export type OrchestratorMcpTaskCancelResult = typeof OrchestratorMcpTaskCancelResult.Type;
+
+export const OrchestratorMcpAutoReviewInput = Schema.Struct({
+  slot: AutoReviewSlotId.annotate({
+    description: "A slot this turn's Auto plan offers: judge, repair, correctness or regression.",
+  }),
+  question: TrimmedNonEmptyString.annotate({ description: "What the reviewer should decide." }),
+  draft: TrimmedNonEmptyString.annotate({
+    description: "The exact draft or diff. Critics and a repair must get the judged bytes.",
+  }),
+  checks: Schema.optional(
+    Schema.String.annotate({ description: "Relevant check or test output, trimmed." }),
+  ),
+});
+export type OrchestratorMcpAutoReviewInput = typeof OrchestratorMcpAutoReviewInput.Type;
+
+const OrchestratorMcpAutoReviewDefect = Schema.Struct({
+  issue: Schema.String,
+  evidence: Schema.String,
+});
+
+export const OrchestratorMcpAutoReviewResult = Schema.Struct({
+  slot: AutoReviewSlotId,
+  status: Schema.Literals(["completed", "failed", "timed_out", "cancelled"]),
+  reviewer: AutoRouteModelRef,
+  verdict: Schema.optional(AutoReviewVerdict),
+  score: Schema.optional(Schema.Int),
+  evidence: Schema.optional(Schema.String),
+  defects: Schema.optional(Schema.Array(OrchestratorMcpAutoReviewDefect)),
+  /** A repair's proposal: untrusted text the lead verifies before applying any of it. */
+  correction: Schema.optional(Schema.String),
+  rationale: Schema.optional(Schema.String),
+  next: Schema.String,
+});
+export type OrchestratorMcpAutoReviewResult = typeof OrchestratorMcpAutoReviewResult.Type;
 
 export const OrchestratorMcpCreateThreadRequest = Schema.Struct({
   prompt: Schema.optional(OrchestratorMcpPrompt),

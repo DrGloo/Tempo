@@ -475,7 +475,12 @@ export function latestRestartContinuation(
 ): OrchestrationV2Run {
   let current = run;
   for (let hops = 0; hops < runs.length; hops++) {
-    const next = runs.find((candidate) => candidate.restartContinuationOfRunId === current.id);
+    // Auto's replacement of a rejected lead answers the same message, so it continues the run too.
+    const next = runs.find(
+      (candidate) =>
+        candidate.restartContinuationOfRunId === current.id ||
+        candidate.routing?.reroutedFrom?.runId === current.id,
+    );
     if (next === undefined) break;
     current = next;
   }

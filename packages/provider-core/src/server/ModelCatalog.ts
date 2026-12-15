@@ -18,6 +18,7 @@ export interface ProviderCatalogModel {
   readonly status: "current" | "legacy";
   readonly badge?: "new";
   readonly tier?: ModelTier;
+  readonly autoProfile?: ServerProviderModel["autoProfile"];
   readonly capabilities: ModelCapabilities | null;
   readonly adapter: unknown;
   readonly profileAdapter: unknown;
@@ -51,6 +52,7 @@ export const catalogServerModel = (
   ...(entry.badge ? { badge: entry.badge } : {}),
   isCustom: false,
   ...(catalog.defaultChatModel === entry.slug ? { isDefault: true } : {}),
+  ...(entry.autoProfile ? { autoProfile: entry.autoProfile } : {}),
   ...(entry.tier ? { tier: entry.tier } : {}),
   ...(entry.status === "legacy" ? { isLegacy: true } : {}),
   capabilities: entry.capabilities,
@@ -74,9 +76,13 @@ export function classifyCatalogModels(
       catalog?.models.find((candidate) => candidate.slug === model.slug) ??
       catalog?.models.find((candidate) => candidate.slug === familyOf(matching, model.slug));
     // Tier is never inferred: only a provider-reported tier or an exact manifest slug counts.
-    const exactTier = catalog?.models.find((candidate) => candidate.slug === model.slug)?.tier;
+    const exact = entry?.slug === model.slug ? entry : undefined;
+    const tier = model.tier ?? exact?.tier;
+    const autoProfile = model.autoProfile ?? exact?.autoProfile;
     const withTier =
-      model.tier === undefined && exactTier !== undefined ? { ...model, tier: exactTier } : model;
+      tier === model.tier && autoProfile === model.autoProfile
+        ? model
+        : { ...model, ...(tier ? { tier } : {}), ...(autoProfile ? { autoProfile } : {}) };
     if (entry?.status === "legacy")
       return withTier.isLegacy ? withTier : { ...withTier, isLegacy: true };
     if (!withTier.isLegacy) return withTier;

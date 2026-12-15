@@ -6,6 +6,8 @@ import {
   type AutoRoutingRole,
   type ModelTier,
   type OrchestrationV2AppThread,
+  type OrchestrationV2ProviderThread,
+  type OrchestrationV2ProviderTurn,
   type OrchestrationV2Run,
   type OrchestrationV2Subagent,
   type OrchestrationV2TurnItem,
@@ -25,6 +27,54 @@ export const isAutoThread = (thread: Pick<OrchestrationV2AppThread, "modelRoutin
 /** An Auto thread that leads its own team; a delegated task never does. */
 export const leadsAutoTeam = (thread: Pick<OrchestrationV2AppThread, "modelRouting" | "lineage">) =>
   isAutoThread(thread) && thread.lineage.relationshipToParent !== "subagent";
+
+export function autoOwnerEvidence(
+  run:
+    | Pick<OrchestrationV2Run, "rootNodeId" | "modelSelection" | "providerInstanceId" | "routing">
+    | undefined,
+  owner:
+    | Pick<OrchestrationV2ProviderThread, "id" | "nativeThreadRef" | "providerInstanceId">
+    | undefined,
+  turn:
+    | Pick<
+        OrchestrationV2ProviderTurn,
+        | "status"
+        | "nodeId"
+        | "providerThreadId"
+        | "nativeThreadRef"
+        | "promptDropped"
+        | "model"
+        | "tokenUsage"
+      >
+    | undefined,
+  compacted = false,
+): Pick<AutoRouteRequest, "incumbent" | "usage"> {
+  if (
+    !run?.routing ||
+    !owner?.nativeThreadRef?.nativeId ||
+    owner.providerInstanceId !== run.providerInstanceId ||
+    turn?.status !== "completed" ||
+    turn.promptDropped ||
+    turn.nodeId !== run.rootNodeId ||
+    turn.providerThreadId !== owner.id ||
+    (turn.nativeThreadRef &&
+      (turn.nativeThreadRef.nativeId !== owner.nativeThreadRef.nativeId ||
+        turn.nativeThreadRef.driver !== owner.nativeThreadRef.driver)) ||
+    (turn.model && turn.model !== run.modelSelection.model)
+  )
+    return {};
+  return {
+    incumbent: {
+      providerInstanceId: run.providerInstanceId,
+      model: run.modelSelection.model,
+      demand: run.routing.demand,
+      policy: run.routing.policy,
+    },
+    ...(!compacted && turn.model && turn.nativeThreadRef && turn.tokenUsage
+      ? { usage: turn.tokenUsage }
+      : {}),
+  };
+}
 
 const ACTIVE_TASK_STATUSES: ReadonlySet<OrchestrationV2Subagent["status"]> = new Set([
   "pending",
@@ -51,6 +101,8 @@ export function delegatedRouteRequest(input: {
   readonly runtimeMode: RuntimeMode;
   readonly requireRuntimeMode?: boolean | undefined;
   readonly interactionMode: ProviderInteractionMode;
+  readonly reviewPeer?: AutoRouteModelRef | undefined;
+  readonly previousDimensions?: AutoRouteRequest["previousDimensions"];
   readonly authorModel?: AutoRouteModelRef | undefined;
   readonly excludeProviderInstanceIds?: ReadonlyArray<ProviderInstanceId> | undefined;
   readonly providers?: ReadonlyArray<ServerProvider> | undefined;
@@ -68,6 +120,8 @@ export function delegatedRouteRequest(input: {
     role: input.role,
     demand: input.demand,
     modelRouting: input.thread.modelRouting,
+    reviewPeer: input.reviewPeer,
+    previousDimensions: input.previousDimensions,
     runtimeMode: input.runtimeMode,
     requireRuntimeMode: input.requireRuntimeMode,
     interactionMode: input.interactionMode,

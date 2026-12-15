@@ -44,7 +44,14 @@ import {
   TurnItemId,
 } from "./baseSchemas.ts";
 import { AuthMcpClientAccess } from "./auth.ts";
-import { AutoRouteBlockedResult, ModelRouting, RoutingDecision } from "./autoRouting.ts";
+import {
+  AutoReviewSlotId,
+  AutoReviewSlotReason,
+  AutoReviewVerdict,
+  AutoRouteBlockedResult,
+  ModelRouting,
+  RoutingDecision,
+} from "./autoRouting.ts";
 import { ChatAttachment } from "./chatAttachment.ts";
 import { ThreadGuestShare } from "./guestShare.ts";
 import { StoredThreadTags, ThreadTag } from "./threadTags.ts";
@@ -1973,6 +1980,11 @@ export const OrchestrationV2ProviderFailure = Schema.Struct({
   retryable: Schema.NullOr(Schema.Boolean),
   resetAt: Schema.optional(Schema.NullOr(IsoDateTime)),
   verificationUrl: Schema.optionalKey(GoogleAccountVerificationUrl),
+  /**
+   * The adapter's attestation that the provider's service refused the turn with a structured
+   * quota or availability response before producing output. Absent means unknown, never "no".
+   */
+  rejection: Schema.optional(Schema.Literals(["quota", "unavailable"])),
 });
 export type OrchestrationV2ProviderFailure = typeof OrchestrationV2ProviderFailure.Type;
 
@@ -4315,6 +4327,45 @@ export type OrchestrationV2Command = typeof OrchestrationV2Command.Type;
 
 // Excluded from dispatchCommand so only the server can send these.
 const OrchestrationV2InternalCommand = Schema.Union([
+  Schema.Struct({
+    type: Schema.Literal("run.auto-lead.recover"),
+    declineOnly: Schema.optionalKey(Schema.Literal(true)),
+    commandId: CommandId,
+    threadId: ThreadId,
+    sourceRunId: RunId,
+    messageId: MessageId,
+    attachments: Schema.Array(ChatAttachment),
+  }),
+  // The MCP service issues these for a lead's managed Auto review; the decider checks them under
+  // the thread's lock against the run's slots, budget and the thread's Auto cap.
+  Schema.Struct({
+    type: Schema.Literal("run.auto-review.reserve"),
+    callerAttemptId: RunAttemptId,
+    commandId: CommandId,
+    threadId: ThreadId,
+    runId: RunId,
+    slot: AutoReviewSlotId,
+    requestDigest: TrimmedNonEmptyString,
+    draftDigest: TrimmedNonEmptyString,
+    materialBytes: NonNegativeInt,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("run.auto-review.settle"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    runId: RunId,
+    slot: AutoReviewSlotId,
+    requestDigest: TrimmedNonEmptyString,
+    outcome: Schema.Union([
+      Schema.Struct({
+        type: Schema.Literal("result"),
+        verdict: AutoReviewVerdict,
+        score: Schema.optional(Schema.Int),
+        findings: NonNegativeInt,
+      }),
+      Schema.Struct({ type: Schema.Literal("failed"), reason: AutoReviewSlotReason }),
+    ]),
+  }),
   // The server issues this after checking the value against the run's declared schema.
   Schema.Struct({
     type: Schema.Literal("run.output.submit"),

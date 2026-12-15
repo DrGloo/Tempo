@@ -22,6 +22,16 @@ import {
 
 export const TranscriptionPostProcessingOutput = Schema.Struct({ transcription: Schema.String });
 
+export const AutoReviewVerdictOutput = Schema.Struct({
+  score: Schema.Int,
+  evidence: Schema.String,
+  defects: Schema.Array(Schema.Struct({ issue: Schema.String, evidence: Schema.String })),
+});
+export const AutoReviewRepairOutput = Schema.Struct({
+  correction: Schema.String,
+  rationale: Schema.String,
+});
+
 export type Operation = keyof ProviderTextGeneration;
 
 export interface Request<S extends Schema.Top> {
@@ -116,7 +126,11 @@ export const generatedThreadTitle = (raw: string) => {
 export function fromRunner(
   name: string,
   runner: Runner,
-  options?: { readonly timesResponse?: boolean },
+  options?: {
+    readonly timesResponse?: boolean;
+    /** The runner gives `generateAutoReview` a fresh, tool-free session outside any workspace. */
+    readonly isolatedReview?: boolean;
+  },
 ): ProviderTextGeneration {
   const run: Runner = options?.timesResponse
     ? runner
@@ -233,6 +247,27 @@ export function fromRunner(
     });
   });
 
+  const generateAutoReview: NonNullable<ProviderTextGeneration["generateAutoReview"]> = Effect.fn(
+    `${name}.generateAutoReview`,
+  )(function* (input) {
+    const request = {
+      operation: "generateAutoReview" as const,
+      // Runners that declare isolated review replace this with their own empty folder.
+      cwd: "",
+      prompt: input.prompt,
+      modelSelection: input.modelSelection,
+    };
+    return input.kind === "verdict"
+      ? {
+          kind: "verdict" as const,
+          ...(yield* run({ ...request, outputSchema: AutoReviewVerdictOutput })),
+        }
+      : {
+          kind: "repair" as const,
+          ...(yield* run({ ...request, outputSchema: AutoReviewRepairOutput })),
+        };
+  });
+
   return {
     generateCommitMessage,
     generatePrContent,
@@ -240,5 +275,6 @@ export function fromRunner(
     generateThreadTitle,
     generateReviewGuide,
     generateTranscriptionPostProcessing,
+    ...(options?.isolatedReview === true ? { generateAutoReview } : {}),
   } satisfies ProviderTextGeneration;
 }

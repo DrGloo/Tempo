@@ -17,6 +17,7 @@ import {
   ThreadId,
   TurnItemId,
 } from "@drgloo/contracts";
+import type { ProviderInstance } from "@drgloo/provider-core/server/driver";
 import * as IdAllocator from "@drgloo/provider-core/server/IdAllocator";
 import * as ProviderAdapter from "@drgloo/provider-core/server/ProviderAdapter";
 import { checkpointWorkspace } from "@drgloo/provider-testing/replayWorkspace";
@@ -337,6 +338,7 @@ type AutoLeadInput = {
   readonly credentialPeers?: Partial<Record<ProviderInstanceId, ReadonlyArray<ProviderInstanceId>>>;
   readonly maxConcurrentAgents?: number;
   /** Runs inside a reroute decision, under the parent's lock, before it is written. */
+  readonly withReview?: boolean;
   readonly duringReroute?: Effect.Effect<void>;
 };
 
@@ -384,7 +386,7 @@ const startAutoLead = (input: AutoLeadInput, cwd: string, turns: Array<Turn>) =>
       commandId: CommandId.make("start-parent"),
       threadId: parentThreadId,
       messageId: MessageId.make("message:start-parent"),
-      text: "Delegate the work",
+      text: input.withReview ? "Implement a sidebar" : "Delegate the work",
       attachments: [],
       dispatchMode: { type: "start_immediately" },
       createdBy: "user",
@@ -479,6 +481,19 @@ const withAutoLead = <A, E>(
       runEffectWorker: false,
       runContinuationWorker: true,
       providers: Effect.succeed(input.providers),
+      ...(input.withReview
+        ? {
+            providerInstances: {
+              getInstance: () => Effect.undefined,
+              listInstances: Effect.succeed([
+                {
+                  instanceId: claude,
+                  textGeneration: { generateAutoReview: () => Effect.die("unused") },
+                } as unknown as ProviderInstance,
+              ]),
+            },
+          }
+        : {}),
       serverSettings: {
         // A second Claude account is configured; unconfigured extra instances start disabled.
         providerInstances: {
@@ -837,6 +852,96 @@ it.effect("a task whose worktree preparation fails is not rerouted", () =>
         assert.isTrue(Option.isNone(result.rerouteEffect));
       }),
   ),
+);
+
+it.effect(
+  "a review timeout racing Stop and child recovery cannot refund a start or duplicate a wake",
+  () =>
+    withAutoLead(
+      {
+        name: "auto-review-child-recovery",
+        children: { [claude]: "hang", [codex]: "complete" },
+        providers: [claudeProvider, codexProvider],
+        withReview: true,
+        maxConcurrentAgents: 2,
+      },
+      (lead) =>
+        Effect.gen(function* () {
+          const threadId = lead.parentThreadId;
+          const read = lead.orchestrator
+            .getThreadProjection(threadId)
+            .pipe(Effect.map((p) => p.runs[0]!));
+          const owner = yield* read;
+          assert.equal(owner.routing?.review?.slots[0]?.id, "judge");
+          const slot = {
+            threadId,
+            runId: owner.id,
+            slot: "judge",
+            requestDigest: "judge",
+          } as const;
+          yield* lead.orchestrator.dispatch({
+            ...slot,
+            type: "run.auto-review.reserve",
+            commandId: CommandId.make("judge-start"),
+            callerAttemptId: owner.activeAttemptId!,
+            draftDigest: "draft",
+            materialBytes: 20,
+          });
+          const child = yield* lead.delegate("work", { routing });
+          yield* lead.settle;
+          yield* failWithUsageLimit(childTurn(lead, child));
+          yield* lead.settleEvents;
+          assert.isTrue(Option.isSome((yield* readTask(lead, child)).rerouteEffect));
+          yield* TestClock.adjust("2 minutes");
+          yield* lead.orchestrator.recoverDelegatedTasks;
+          yield* lead.settle;
+          const result = yield* readTask(lead, child);
+          assert.equal(result.task.status, "completed");
+          assert.lengthOf(result.childTurns, 2);
+          const observe = lead.orchestrator.dispatch({
+            type: "delegated_task.completion-delivery.acknowledge",
+            commandId: CommandId.make("observe-result"),
+            parentThreadId: threadId,
+            taskId: child.taskId,
+            observedByRunId: owner.id,
+          });
+          yield* Effect.all(
+            [
+              observe,
+              observe,
+              lead.orchestrator.dispatch({
+                ...slot,
+                type: "run.auto-review.settle",
+                commandId: CommandId.make("late-judge"),
+                outcome: { type: "result", verdict: "rejected", findings: 1 },
+              }),
+              lead.orchestrator.dispatch({
+                type: "thread.stop",
+                commandId: CommandId.make("stop-review"),
+                threadId,
+              }),
+            ],
+            { concurrency: "unbounded" },
+          );
+          yield* lead.settle;
+          yield* lead.orchestrator.recoverDelegatedTasks;
+          yield* lead.settle;
+          const final = yield* read;
+          assert.equal(final.routing?.review?.starts, 1);
+          assert.equal(final.routing?.review?.slots[0]?.state, "timed_out");
+          assert.isUndefined(final.routing?.review?.slots[0]?.verdict);
+          const settled = yield* readTask(lead, child);
+          assert.lengthOf(settled.wakes, 1);
+          const parent = yield* lead.orchestrator.getThreadProjection(threadId);
+          assert.lengthOf(parent.runs, 1);
+          assert.equal(final.status, "interrupted");
+          assert.equal(final.delegatedCompletion?.disposition, "stopped");
+          assert.isNull(final.delegatedCompletion?.delivery);
+          assert.include(["acknowledged", "disposed"], settled.task.completionDelivery?.state);
+          assert.equal(lead.turns.filter((entry) => entry.turn.threadId === threadId).length, 1);
+          assert.lengthOf(settled.childTurns, 2);
+        }),
+    ),
 );
 
 it.effect("a reroute committed before a restart resumes instead of reporting the failure", () =>

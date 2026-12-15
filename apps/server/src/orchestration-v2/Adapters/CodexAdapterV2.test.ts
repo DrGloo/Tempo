@@ -5661,6 +5661,10 @@ describe("CodexAdapterV2 post-settle continuation", () => {
       );
       assert.lengthOf(starts, 1 + retries);
       assert.lengthOf(harness.terminalEvents(), 1);
+      if (outcome === "exhaust" && terminal?.status === "failed") {
+        // Every attempt was refused for capacity before any output.
+        assert.equal(terminal.failure.rejection, "unavailable");
+      }
       assert.lengthOf(
         harness.events.filter(
           (event) =>
@@ -9438,6 +9442,14 @@ describe("CodexAdapterV2 post-settle continuation", () => {
       assert.equal(terminal?.status, "failed");
       if (terminal?.status !== "failed") return;
       assert.equal(terminal.failure.class, scenario.expectedClass);
+      // Only structured limit codes attest a refusal; prose, transport and replacements never do.
+      assert.equal(
+        terminal.failure.rejection,
+        scenario.expectedClass === "usage_limit" &&
+          (scenario.code === "usageLimitExceeded" || scenario.name === "exhausted-429")
+          ? "quota"
+          : undefined,
+      );
       assert.notInclude(terminal.failure.message, "dummy-sensitive");
       assert.equal(terminal.threadDisposition, "reusable");
       if (scenario.name === "message-reset")

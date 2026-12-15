@@ -17,6 +17,7 @@ import type {
   ProjectId,
   ProviderOptionDescriptor,
   ProviderOptionSelection,
+  RoutingDecision,
   RuntimeMode,
   ServerSettings,
   ThreadId,
@@ -134,7 +135,11 @@ import {
   isDifferentModelPick,
   resolveThreadAutoState,
 } from "../../lib/autoMode";
-import { AUTO_MODEL_ROUTING } from "@drgloo/client-runtime/auto-mode";
+import {
+  AUTO_MODEL_ROUTING,
+  autoTurnDecision,
+  autoTurnSummary,
+} from "@drgloo/client-runtime/auto-mode";
 
 const PRIMARY_PROVIDER_DRIVERS: ReadonlySet<string> = new Set([
   "claudeAgent",
@@ -297,6 +302,7 @@ type ThreadSettingsSubmenuPage =
 
 /** Offers Auto above the models. Picking a model afterwards is the caller's cue to leave Auto. */
 export type ThreadSettingsAuto = {
+  readonly decision?: RoutingDecision | undefined;
   readonly selected: boolean;
   /** The thread ran on its routed model; until then Auto has no effort or options. */
   readonly resolved: boolean;
@@ -885,8 +891,15 @@ function ThreadSettingsAutoRow() {
   const session = useThreadSettingsSession();
   const auto = session.auto;
   if (!auto) return null;
-  const description =
-    auto.modelName ?? (auto.loading ? undefined : gt("No model can run right now"));
+  const summary =
+    auto.selected && auto.resolved
+      ? autoTurnSummary(auto.decision, m, session.environmentId)
+      : null;
+  const description = auto.modelName
+    ? [auto.modelName, summary].filter(Boolean).join(" · ")
+    : auto.loading
+      ? undefined
+      : gt("No model can run right now");
   return (
     <View className="mx-4 mb-2 mt-2 overflow-hidden rounded-2xl">
       <ChoiceRow
@@ -1673,6 +1686,15 @@ export function ExistingThreadSettingsRouteScreen({
   const auto = autoState.offered
     ? {
         selected: autoState.inAuto,
+        decision:
+          autoState.inAuto && autoState.resolved
+            ? autoTurnDecision(
+                structure?.projection,
+                structure?.projection.runs.find(
+                  (run) => run.id === selectedThread.latestRun?.runId,
+                ),
+              )
+            : undefined,
         resolved: autoState.resolved,
         loading: autoState.loading,
         modelName: autoModelOptionName(modelOptions, autoState.model),

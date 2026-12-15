@@ -131,6 +131,32 @@ const reviewGuideInput = {
 };
 
 it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
+  it.effect("keeps Auto reviews outside the checkout and refuses persistent fallback", () =>
+    Effect.gen(function* () {
+      const options = {
+        output: JSON.stringify({
+          structured_output: { score: 4, evidence: "Boundary covered", defects: [] },
+        }),
+        argsMustContain: "--setting-sources  --disable-slash-commands",
+        cwdMustNotBe: process.cwd(),
+        stdinMustContain: "judge this draft",
+      };
+      const review = (service: TextGeneration.TextGeneration["Service"]) =>
+        service.generateAutoReview!({
+          kind: "verdict",
+          modelSelection: reviewGuideInput.modelSelection,
+          prompt: "judge this draft",
+        });
+      expect(yield* withFakeClaudeEnv(options, review)).toMatchObject({
+        kind: "verdict",
+        score: 4,
+      });
+      yield* Effect.flip(
+        withFakeClaudeEnv({ ...options, rejectsNoSessionPersistence: true }, review),
+      );
+    }),
+  );
+
   it.effect("gives a review guide the user's settings without their pre-approved tools", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

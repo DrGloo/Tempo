@@ -83,6 +83,10 @@ describe("Auto settings", () => {
     setup();
     await using _screen = await render(<AutoModeSettingsRows entries={entries} />);
 
+    await page.getByRole("switch", { name: "Isolated Auto reviews" }).click();
+    expect(state.updateSettings).toHaveBeenLastCalledWith({ autoMode: { managedReview: false } });
+    await page.getByRole("switch", { name: "Retry rejected Auto turns" }).click();
+    expect(state.updateSettings).toHaveBeenLastCalledWith({ autoMode: { leadRecovery: false } });
     await page.getByRole("combobox", { name: "Auto policy" }).click();
     await page.getByRole("option", { name: /^Quality/ }).click();
     expect(state.updateSettings).toHaveBeenLastCalledWith({ autoMode: { policy: "quality" } });
@@ -102,6 +106,7 @@ describe("Auto settings", () => {
     setup({
       settings: {
         autoMode: {
+          ...DEFAULT_SERVER_SETTINGS.autoMode,
           policy: "speed",
           maxConcurrentAgents: 2,
           excludedProviderInstanceIds: [claude],

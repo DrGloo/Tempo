@@ -1,4 +1,5 @@
 import {
+  type AutoDimensions,
   type AutoModeModelTier,
   type AutoModePolicy,
   type AutoRouteAlternative,
@@ -43,7 +44,7 @@ const AUTO_ROUTING_STALE_USAGE_MS = autoRoutingStaleUsageMs(
 );
 
 // Below this much remaining room a model has roughly one more heavy task left in it.
-const AUTO_ROUTING_SCARCITY_HEADROOM = 15;
+export const AUTO_ROUTING_SCARCITY_HEADROOM = 15;
 
 // Unknown usage sits mid-scale: better than nearly exhausted (<50), worse than clear room (>50), never unlimited.
 const UNKNOWN_HEADROOM_SCORE = 0.5;
@@ -101,6 +102,20 @@ export function autoPromptDemand(
 ): AutoRoutingDemand | undefined {
   const prompt = text.trim();
   if (prompt.startsWith("/")) return undefined;
+  if (
+    /^(?:inspect|read|list|scan|search)\b/i.test(prompt) &&
+    prompt.length < 180 &&
+    !hasAttachments &&
+    !/\b(?:and|then|investigate|debug|fix|implement|architecture|security|race condition|deadlock)\b/i.test(
+      prompt,
+    )
+  )
+    return "light";
+  if (
+    !hasAttachments &&
+    /^(?:fix|remove|sort|organize) (?:the |an? )?(?:unused |missing )?imports?[.!]?$/i.test(prompt)
+  )
+    return "light";
   if (!prompt) return hasAttachments ? "standard" : undefined;
   if (
     !hasAttachments &&
@@ -134,6 +149,55 @@ export function autoPromptDemand(
   if (/\b(?:fix|update|change|add|write|explain|check|remove|replace)\b/i.test(prompt))
     return "standard";
   return undefined;
+}
+
+export function autoDimensions(
+  prompt: string,
+  demand: AutoRoutingDemand,
+  role: AutoRoutingRole,
+): AutoDimensions {
+  const debugging =
+    /\b(?:debug|diagnose|deadlock|race condition|intermittent|flaky|root cause|regression|failing tests?)\b/i.test(
+      prompt,
+    );
+  const generation =
+    role === "implementation" ||
+    /\b(?:implement|refactor|generate|write|build|migrate)\b/i.test(prompt);
+  const inspection = /\b(?:inspect|read|search|list|scan)\b/i.test(prompt);
+  const complex =
+    demand === "deep" || /\b(?:multi[- ]file|cross[- ]package|distributed)\b/i.test(prompt);
+  return {
+    reasoning: complex
+      ? "high"
+      : demand === "light" || (inspection && !generation && !debugging)
+        ? "low"
+        : "medium",
+    ...(generation ? { generation: complex ? "high" : "medium" } : {}),
+    ...(debugging || role === "test" ? { debugging: debugging ? "high" : "medium" } : {}),
+    ...(inspection || generation ? { tools: inspection ? "high" : "medium" } : {}),
+  };
+}
+
+const axes = ["reasoning", "generation", "debugging", "tools"] as const;
+const strength = { low: 0, medium: 0.5, high: 1 };
+
+function capabilityGap(entry: QualifyingModel, input: AutoRouteInput) {
+  let gap = 0;
+  let estimated = false;
+  let measured = false;
+  for (const axis of axes) {
+    const required = input.dimensions?.[axis];
+    if (required === undefined) continue;
+    const available = entry.model.autoProfile?.strengths[axis];
+    estimated ||= available === undefined;
+    measured ||= available !== undefined;
+    const fit =
+      available === undefined
+        ? TIER_FIT[input.demand][entry.model.tier ?? "unknown"]
+        : strength[available];
+    gap = Math.max(gap, strength[required] - fit);
+  }
+  return { gap, estimated, measured };
 }
 
 const effortChoices = {
@@ -183,7 +247,7 @@ interface Headroom {
   readonly percent?: number;
 }
 
-function deriveAutoRouteHeadroom(
+export function deriveAutoRouteHeadroom(
   provider: ServerProvider,
   model: string,
   now: number,
@@ -199,7 +263,7 @@ function deriveAutoRouteHeadroom(
   );
   const percent = exhaustedWhen === "all" ? Math.max(...remaining) : Math.min(...remaining);
   const checkedAt = Date.parse(limits.checkedAt);
-  const stale = Number.isFinite(checkedAt) && now - checkedAt > staleAfterMs;
+  const stale = !Number.isFinite(checkedAt) || checkedAt > now || now - checkedAt > staleAfterMs;
   return { state: stale ? "stale" : "known", percent };
 }
 
@@ -209,7 +273,7 @@ interface QualifyingModel {
   readonly order: number;
 }
 
-interface Candidate extends QualifyingModel {
+interface Candidate extends QualifyingModel, ReturnType<typeof capabilityGap> {
   readonly headroom: Headroom;
   readonly tier: ModelTier | undefined;
   readonly score: number;
@@ -304,6 +368,7 @@ function modelFilterReason(
   minimum: ModelTier | "any",
 ): AutoRoutingFilterReason | null {
   if (model.isLegacy) return "legacy";
+  if (input.requiresTools && model.autoProfile?.supportsTools === false) return "unavailable";
   const hiddenModels =
     input.settings.providerModelPreferences?.[provider.instanceId]?.hiddenModels ?? [];
   // The picker hides it; an explicit target can still name it.
@@ -391,6 +456,18 @@ interface ReviewIndependence {
   readonly reason?: AutoRoutingReasonCode;
 }
 
+export function sameAutoModel(
+  a: Pick<ServerProviderModel, "slug" | "aliases">,
+  b: Pick<ServerProviderModel, "slug" | "aliases">,
+) {
+  return (
+    a.slug === b.slug ||
+    a.aliases?.includes(b.slug) === true ||
+    b.aliases?.includes(a.slug) === true ||
+    a.aliases?.some((alias) => b.aliases?.includes(alias)) === true
+  );
+}
+
 /** Independent review: the same model on a second account is not independent, so match by driver. */
 function applyReviewIndependence(
   pool: ReadonlyArray<QualifyingModel>,
@@ -398,13 +475,15 @@ function applyReviewIndependence(
 ): ReviewIndependence {
   const author = input.exclude?.authorModel;
   if (input.role !== "review" || !author) return { pool, authorEntries: [] };
-  const authorDriver = input.providers.find(
+  const source = input.providers.find(
     (provider) => provider.instanceId === author.providerInstanceId,
-  )?.driver;
+  );
+  const original = source?.models.find((m) => m.slug === author.model);
   const isAuthor = (entry: QualifyingModel) =>
-    authorDriver === undefined
+    source === undefined
       ? sameModel(entry, author)
-      : entry.provider.driver === authorDriver && entry.model.slug === author.model;
+      : entry.provider.driver === source.driver &&
+        sameAutoModel(entry.model, original ?? { slug: author.model });
   const others = pool.filter((entry) => !isAuthor(entry));
   if (others.length === 0) return { pool, authorEntries: [], reason: "no_independent_model" };
   if (others.length === pool.length) return { pool, authorEntries: [] };
@@ -432,7 +511,7 @@ function scoreCandidate(
     weights.headroom * headroomScore +
     weights.continuity * continuity +
     weights.tierLean * TIER_RANK[tierKey];
-  return { ...entry, headroom, tier: entry.model.tier, score };
+  return { ...entry, headroom, tier: entry.model.tier, score, ...capabilityGap(entry, input) };
 }
 
 const isNearlySpent = (candidate: Candidate) =>
@@ -461,6 +540,26 @@ export function routeAuto(input: AutoRouteInput): AutoRouteResult {
 
   const reasons = new Set<AutoRoutingReasonCode>();
   const review = applyReviewIndependence(scan.qualifying, input);
+  if (input.requireIndependentReview && review.reason === "no_independent_model") {
+    return {
+      status: "blocked",
+      role,
+      demand,
+      policy,
+      reasons: [review.reason],
+      consideredCount,
+      filteredCount: filtered.length + review.pool.length,
+      filtered: [
+        ...filtered,
+        ...review.pool.map(({ provider, model }) => ({
+          providerInstanceId: provider.instanceId,
+          driver: provider.driver,
+          model: model.slug,
+          reason: "author_excluded" as const,
+        })),
+      ],
+    };
+  }
   for (const entry of review.authorEntries) {
     filtered.push({
       providerInstanceId: entry.provider.instanceId,
@@ -480,26 +579,72 @@ export function routeAuto(input: AutoRouteInput): AutoRouteResult {
   const weights = AUTO_ROUTING_POLICY_WEIGHTS[policy];
   const candidates = pool.map((entry) => scoreCandidate(entry, input, weights, staleAfterMs));
 
-  // A task started on a nearly spent model tends to hit the limit after it has done work, where it
-  // is no longer rerouted. So such a model yields to any candidate that still has room, whatever
-  // its provider or tier fit.
+  // Keep a costly conversation eligible through soft quota fluctuations. Exhausted
+  // instances have already been filtered out, even when they own the conversation.
   const withRoom = candidates.filter((candidate) => !isNearlySpent(candidate));
   const setAside = withRoom.length > 0 && withRoom.length < candidates.length;
-  const eligible = setAside ? withRoom : candidates;
+  const incumbent = role === "lead" ? input.incumbent : undefined;
+  const costly =
+    incumbent && (incumbent.cache === "warm" || (incumbent.inputTokens ?? Infinity) >= 16_384);
+  const eligible = setAside
+    ? candidates.filter(
+        (entry) =>
+          !isNearlySpent(entry) ||
+          (costly && incumbent.policy === policy && sameModel(entry, incumbent)),
+      )
+    : candidates;
   // A lead's demand is only a preference, so the lead never counts as deep work here.
   const preserved =
     setAside &&
     (demand !== "deep" || role === "lead") &&
     candidates.some((candidate) => candidate.tier === "frontier" && isNearlySpent(candidate));
 
+  const measured = eligible.some((entry) => entry.measured);
+  const author = role === "review" ? input.exclude?.authorModel : undefined;
+  const family =
+    author &&
+    input.providers
+      .find((p) => p.instanceId === author.providerInstanceId)
+      ?.models.find((m) => m.slug === author.model)?.autoProfile?.family;
+  const differentFamily = (entry: Candidate) =>
+    Number(
+      Boolean(
+        family && entry.model.autoProfile?.family && entry.model.autoProfile.family !== family,
+      ),
+    );
   const ranked = [...eligible].sort(
     (a, b) =>
+      (measured ? a.gap - b.gap : 0) ||
       b.score - a.score ||
+      differentFamily(b) - differentFamily(a) ||
       Number(b.model.isDefault === true) - Number(a.model.isDefault === true) ||
       a.order - b.order,
   );
+  const owner = incumbent && ranked.find((entry) => sameModel(entry, incumbent));
+  const winner = ranked[0]!;
+  if (owner && incumbent && owner !== winner && policy === incumbent.policy) {
+    const improves = measured
+      ? winner.gap < owner.gap && axes.some((axis) => input.dimensions?.[axis] === "high")
+      : demand !== incumbent.demand &&
+        TIER_FIT[demand][winner.tier ?? "unknown"] > TIER_FIT[demand][owner.tier ?? "unknown"];
+    const adequate = measured
+      ? owner.gap <= 0.5 && owner.tier !== "fast"
+      : demand !== "deep" || owner.tier === "frontier";
+    if (!improves || (costly && adequate)) {
+      ranked.splice(ranked.indexOf(owner), 1);
+      ranked.unshift(owner);
+    }
+  }
   const best = ranked[0]!;
   const runnerUp = ranked[1];
+  const effortDemand =
+    input.dimensions?.debugging === "high" || input.dimensions?.reasoning === "high"
+      ? "deep"
+      : input.dimensions?.reasoning === "low"
+        ? "light"
+        : demand;
+  const selection = selectionFor(best, effortDemand);
+  const effort = selection.options?.[0]?.value;
 
   if (best.tier !== undefined && TIER_FIT[demand][best.tier] === 1) reasons.add("tier_match");
   if (best.tier === undefined) reasons.add("unknown_capability");
@@ -509,11 +654,14 @@ export function routeAuto(input: AutoRouteInput): AutoRouteResult {
   if (input.parentProviderInstanceId === best.provider.instanceId) {
     reasons.add("same_provider_as_parent");
   }
-  if (preserved) reasons.add("frontier_preserved");
+  if (preserved && !isNearlySpent(best)) reasons.add("frontier_preserved");
   if (!keepsRuntimeMode(best.provider, input.runtimeMode)) reasons.add("runtime_mode_reduced");
   if (
     runnerUp &&
     runnerUp.score === best.score &&
+    best === winner &&
+    (!measured || runnerUp.gap === best.gap) &&
+    differentFamily(runnerUp) === differentFamily(best) &&
     best.model.isDefault === true &&
     runnerUp.model.isDefault !== true
   ) {
@@ -522,7 +670,7 @@ export function routeAuto(input: AutoRouteInput): AutoRouteResult {
 
   const reasonList = [...reasons];
   const alternatives: AutoRouteAlternative[] = ranked.slice(1).map((candidate) => ({
-    selection: selectionFor(candidate, demand),
+    selection: selectionFor(candidate, effortDemand),
     ...(candidate.tier ? { tier: candidate.tier } : {}),
     headroomState: candidate.headroom.state,
     ...(candidate.headroom.percent !== undefined
@@ -533,8 +681,27 @@ export function routeAuto(input: AutoRouteInput): AutoRouteResult {
 
   return {
     status: "selected",
-    selection: selectionFor(best, demand),
+    selection,
     decision: {
+      ...(input.dimensions
+        ? {
+            plan: {
+              version: 1 as const,
+              dimensions: input.dimensions,
+              estimated: best.estimated,
+              cache: incumbent?.cache ?? "unknown",
+              ...(owner === best && isNearlySpent(best) ? { scarce: true as const } : {}),
+              ownership: !incumbent
+                ? ("initial" as const)
+                : !owner
+                  ? ("unavailable" as const)
+                  : best === owner
+                    ? ("retained" as const)
+                    : ("changed" as const),
+              ...(typeof effort === "string" ? { effort } : {}),
+            },
+          }
+        : {}),
       policy,
       role,
       demand,

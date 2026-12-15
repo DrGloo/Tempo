@@ -1,4 +1,5 @@
 import {
+  AutoModelProfile,
   ModelCapabilities,
   ModelTier,
   TrimmedNonEmptyString,
@@ -39,6 +40,7 @@ const ManifestProviderModel = Schema.Struct({
   releasedAt: Schema.optional(Schema.String),
   /** Declared capability tier. Never derived from the slug or name; OpenCode models inherit it only by exact slug or alias identity. */
   tier: Schema.optional(ModelTier),
+  autoProfile: Schema.optional(AutoModelProfile),
   profile: Schema.optional(TrimmedNonEmptyString),
   adapter: Schema.optional(Schema.Unknown),
 });
@@ -134,6 +136,7 @@ export function resolveProviderCatalog(
       ...(entry.aliases ? { aliases: entry.aliases } : {}),
       ...(showNewBadge ? { badge: "new" as const } : {}),
       ...(entry.tier ? { tier: entry.tier } : {}),
+      ...(entry.autoProfile ? { autoProfile: entry.autoProfile } : {}),
       status: entry.status,
       capabilities: profile?.capabilities ?? null,
       adapter: entry.adapter,

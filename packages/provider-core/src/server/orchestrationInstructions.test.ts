@@ -234,6 +234,24 @@ describe("Tempo Auto instructions", () => {
       tempoAcpPromptWithInstructions({ prompt: "Build it.", state }),
       "## Tempo Auto mode",
     );
+    const lead = { ...state, autoMode: true };
+    const first = tempoAcpPromptWithInstructions({ prompt: "First plan", state: lead });
+    const next = tempoAcpPromptWithInstructions({
+      prompt: "Different plan",
+      state: lead,
+      previousState: lead,
+    });
+    assert.equal(next, "Different plan");
+    assert.equal(
+      first.split("</tempo_instructions>")[0],
+      tempoAcpPromptWithInstructions({ prompt: next, state: lead }).split(
+        "</tempo_instructions>",
+      )[0],
+    );
+    assert.notInclude(
+      tempoAcpPromptWithInstructions({ prompt: "Review", state, previousState: lead }),
+      "## Tempo Auto mode",
+    );
     // Entering Auto mid-thread sends the instructions again.
     assert.include(
       tempoAcpPromptWithInstructions({

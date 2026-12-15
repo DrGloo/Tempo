@@ -3229,6 +3229,7 @@ export const CLAUDE_TEMPO_MCP_TOOL_WILDCARD = "mcp__tempo__*";
 // Keep in sync with OrchestratorToolkit Tool.Readonly annotations; ClaudeAdapterV2.test.ts checks this.
 export const CLAUDE_READ_ONLY_TEMPO_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = [
   "mcp__tempo__orchestrator_capabilities",
+  "mcp__tempo__auto_review",
   "mcp__tempo__list_scheduled_tasks",
   "mcp__tempo__tempo_background_wait",
   "mcp__tempo__tempo_thread_list",
@@ -5830,6 +5831,32 @@ function terminalResultError(
     default:
       return undefined;
   }
+}
+
+/**
+ * The API refused the turn's first request with a quota or overload status before the model
+ * produced a token. Anything less, including a local command, is not evidence.
+ */
+export function claudeServiceRejection(
+  result: Pick<SDKResultMessage, "subtype" | "is_error" | "num_turns"> & {
+    readonly local_command?: string | undefined;
+    readonly api_error_status?: number | null | undefined;
+    readonly usage: { readonly output_tokens: number };
+  },
+  failure: Pick<OrchestrationV2ProviderFailure, "class"> | null,
+): "quota" | "unavailable" | undefined {
+  if (
+    failure === null ||
+    result.subtype !== "success" ||
+    !result.is_error ||
+    result.local_command !== undefined ||
+    result.num_turns > 1 ||
+    result.usage.output_tokens !== 0
+  )
+    return undefined;
+  if (result.api_error_status === 429 && failure.class === "usage_limit") return "quota";
+  if (result.api_error_status === 529 && failure.class === "provider_error") return "unavailable";
+  return undefined;
 }
 
 function isOverloadedResult(result: SDKResultMessage): boolean {
@@ -14465,10 +14492,15 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               resetTimes.length > 0 && resetTimes.every((time) => time !== null)
                 ? resetTimes.reduce((latest, time) => (time! > latest ? time! : latest), "")
                 : null;
-            const terminalFailure =
+            const limitedFailure =
               resultFailure?.class === "usage_limit"
                 ? { ...resultFailure, resetAt }
                 : resultFailure;
+            const rejection = claudeServiceRejection(message, limitedFailure);
+            const terminalFailure =
+              limitedFailure === null || rejection === undefined
+                ? limitedFailure
+                : { ...limitedFailure, rejection };
             const status = interrupted
               ? "interrupted"
               : limitedCompaction !== null

@@ -34,6 +34,24 @@ import { EnvironmentId, PreviewAutomationUnavailableError } from "@drgloo/contra
 import { shellInvocations, briefRoute, gradeDevice } from "./device-grading.ts";
 import { taskPrompt } from "../../apps/server/src/mcp/delegatedTaskModes.ts";
 
+it("requires both critics to review identical bytes in one step", () => {
+  const check = (draft: string, step: number) =>
+    failed(
+      { parallelCritique: true },
+      {
+        calls: [
+          { step: 1, tool: "auto_review", input: { slot: "correctness", draft: "v1" } },
+          { step, tool: "auto_review", input: { slot: "regression", draft } },
+        ],
+        text: "",
+        stopReason: "end_turn",
+      },
+    );
+  assert.deepEqual(check("v1", 1), []);
+  assert.lengthOf(check("v1 ", 1), 1);
+  assert.lengthOf(check("v1", 2), 1);
+});
+
 it("grades Codex shell and subagent calls with the shared rules", () => {
   const calls = [
     { name: "exec_command", input: { cmd: "sleep 60" } },
