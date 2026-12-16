@@ -17,7 +17,7 @@ import type { createThreadView } from "./threadView.ts";
 
 export function createDelegation(ui: {
   readonly connection: CodeServerConnection;
-  readonly projectId: ProjectId;
+  readonly projectId: () => ProjectId;
   readonly view: ReturnType<typeof createThreadView>;
   readonly now: () => number;
   readonly providers: () => ReadonlyArray<ServerProvider>;
@@ -37,7 +37,7 @@ export function createDelegation(ui: {
 
   const launchContext = (worktree: string | undefined) => ({
     connection: ui.connection,
-    projectId: ui.projectId,
+    projectId: ui.projectId(),
     runtimeMode: ui.runtimeMode(),
     providers: ui.providers(),
     worktree,

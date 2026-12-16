@@ -34,7 +34,7 @@ import {
   fetchAgents,
   fetchProviders,
   isTerminalRunStatus,
-  listProjectThreads,
+  listThreads,
   loadThread,
   matchAgentTarget,
   needsEnable,
@@ -372,7 +372,10 @@ const focusThread = Effect.fn("cli.code.repl.focusThread")(function* (
 
 const runThreads = Effect.fn("cli.code.repl.threads")(function* (session: ReplSession) {
   const { ansi, output } = session;
-  session.listedThreads = yield* listProjectThreads(session.connection, session.project.id, 15);
+  session.listedThreads = yield* listThreads(session.connection, {
+    projectId: session.project.id,
+    limit: 15,
+  });
   output.write(
     `\n${ansi.bold(`Recent threads in ${sanitizeSingleLine(session.project.title)}:`)}\n`,
   );
@@ -389,7 +392,7 @@ const runNew = Effect.fn("cli.code.repl.new")(function* (
   session: ReplSession,
   requestedTitle: string | undefined,
 ) {
-  const title = requestedTitle ?? `${session.project.title} (CLI)`;
+  const title = requestedTitle ?? "New thread";
   const threadId = yield* createThread(session.connection, {
     projectId: session.project.id,
     title,

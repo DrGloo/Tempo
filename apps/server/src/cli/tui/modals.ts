@@ -2,7 +2,7 @@
 import type { ModelSelection, RuntimeMode, ServerProvider } from "@drgloo/contracts";
 
 import { sortProvidersForPicker } from "../codeFormatting.ts";
-import type { ListedThread } from "../codeSession.ts";
+import { needsEnable, type CodeProject, type ListedThread } from "../codeSession.ts";
 import type { TuiModalItem, TuiModalState, TuiSidebarAgent } from "./layout.ts";
 import { TUI_THEME_IDS, TUI_THEMES, type TuiThemeId } from "./themes.ts";
 
@@ -77,6 +77,59 @@ export function modelsModal(provider: ServerProvider, current: ModelSelection): 
   });
 }
 
+/** Every model of every provider in one searchable list; unavailable providers can be enabled. */
+export function allModelsModal(
+  providers: ReadonlyArray<ServerProvider>,
+  current: ModelSelection,
+): ListModal {
+  const sorted = sortProvidersForPicker(providers).toSorted(
+    (a, b) =>
+      Number(b.instanceId === current.instanceId) - Number(a.instanceId === current.instanceId),
+  );
+  const ready = sorted.filter((provider) => !needsEnable(provider));
+  const models = ready.flatMap((provider) => {
+    const name = provider.displayName ?? provider.instanceId;
+    return modelsModal(provider, current).items.map((item) => ({
+      ...item,
+      id: `${provider.instanceId}/${item.id}`,
+      detail: item.detail ? `${name} · ${item.detail}` : name,
+      searchText: `${item.searchText} ${provider.instanceId} ${name}`,
+    }));
+  });
+  const unavailable = sorted.filter(needsEnable).map((provider) => ({
+    id: provider.instanceId,
+    label: `○ Enable ${provider.displayName ?? provider.instanceId}`,
+    detail: `(${provider.instanceId}) load its models`,
+    searchText: `${provider.instanceId} ${provider.driver}`,
+    value: provider,
+  }));
+  return listModal({
+    modalId: "all-models",
+    title: "Select Model",
+    subtitle: `${models.length} models from ${ready.length} providers`,
+    items: [...models, ...unavailable],
+    cursor: models.findIndex((item) => item.id === `${current.instanceId}/${current.model}`),
+  });
+}
+
+export function projectsModal(
+  projects: ReadonlyArray<CodeProject>,
+  currentProjectId: string,
+): ListModal {
+  return listModal({
+    modalId: "projects",
+    title: "New Session in Project",
+    items: projects.map((project) => ({
+      id: project.id,
+      label: project.title,
+      badge: active(project.id === currentProjectId),
+      detail: project.workspaceRoot,
+      value: project,
+    })),
+    cursor: projects.findIndex((project) => project.id === currentProjectId),
+  });
+}
+
 export function themesModal(themeId: TuiThemeId): ListModal {
   return listModal({
     modalId: "themes",
@@ -131,19 +184,20 @@ export function agentsModal(agents: ReadonlyArray<TuiSidebarAgent>): ListModal {
 }
 
 export function threadsModal(
-  projectTitle: string,
+  projects: ReadonlyArray<CodeProject>,
   threads: ReadonlyArray<ListedThread>,
   activeThreadId: string,
 ): ListModal {
+  const titles = new Map(projects.map((project) => [project.id, project.title]));
   return listModal({
     modalId: "threads",
-    title: `Sessions · ${projectTitle}`,
-    subtitle: "Enter to resume session",
+    title: "Sessions · all projects",
+    subtitle: "Enter to resume · /threads <title> searches older sessions",
     items: threads.map((thread) => ({
       id: thread.threadId,
       label: thread.title,
       badge: thread.threadId === activeThreadId ? "[active]" : thread.status,
-      detail: `${thread.providerInstanceId}/${thread.model} · ${thread.threadId.slice(0, 8)}`,
+      detail: `${titles.get(thread.projectId) ?? "?"} · ${thread.providerInstanceId}/${thread.model} · ${thread.threadId.slice(0, 8)}`,
       value: thread.threadId,
     })),
   });
@@ -155,6 +209,7 @@ export type PaletteAction =
   | "agents"
   | "pending"
   | "threads"
+  | "projects"
   | "new"
   | "theme"
   | "mode"
@@ -181,7 +236,7 @@ export function paletteModal(state: {
       ...(state.hasPendingRequest
         ? [item("pending", "Answer Pending Request", "Reopen the approval or question")]
         : []),
-      item("models", "Switch Provider / Model", "Browse all providers & models", "Ctrl+O"),
+      item("models", "Switch Model", "Search every provider's models", "Ctrl+O"),
       item(
         "sidebar",
         state.sidebarOpen ? "Hide Sidebar" : "Show Sidebar",
@@ -189,7 +244,8 @@ export function paletteModal(state: {
         "Ctrl+B",
       ),
       item("agents", "Switch Active Agent", "Inspect or steer delegated agents"),
-      item("threads", "Resume Session", "Switch to a recent thread in this project"),
+      item("threads", "Resume Session", "Switch to a thread from any project"),
+      item("projects", "New Session in Project", "Start a thread in another project"),
       item("new", "New Session", "Start a fresh thread", "Ctrl+N"),
       item("theme", "Switch Theme", `Current: ${TUI_THEMES[state.themeId].name}`),
       item("mode", "Permission Mode", `Current: ${state.runtimeMode}`),

@@ -54,6 +54,8 @@ export type TuiModalState =
         | "palette"
         | "providers"
         | "models"
+        | "all-models"
+        | "projects"
         | "themes"
         | "modes"
         | "threads"
@@ -129,11 +131,12 @@ export function filterModalItems<T>(
   items: ReadonlyArray<TuiModalItem<T>>,
   query: string,
 ): ReadonlyArray<TuiModalItem<T>> {
-  const lower = query.trim().toLowerCase();
-  if (lower.length === 0) return items;
+  const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (terms.length === 0) return items;
   return items.filter((item) => {
-    const searchable = `${item.label} ${item.detail ?? ""} ${item.badge ?? ""} ${item.searchText ?? ""}`;
-    return searchable.toLowerCase().includes(lower);
+    const searchable =
+      `${item.label} ${item.detail ?? ""} ${item.badge ?? ""} ${item.searchText ?? ""}`.toLowerCase();
+    return terms.every((term) => searchable.includes(term));
   });
 }
 
@@ -567,20 +570,21 @@ interface ModalBox {
   readonly theme: TuiTheme;
 }
 
-/** Fits a list into `budget` rows, keeping the selected row visible. */
-function windowRows(
-  items: ReadonlyArray<string>,
+/** Fits a list into `budget` rows, keeping the selected row visible. Only those are styled. */
+function windowRows<T>(
+  items: ReadonlyArray<T>,
   selected: number,
   budget: number,
   box: ModalBox,
+  render: (item: T, index: number) => string,
 ): Array<string> {
-  if (items.length <= budget) return [...items];
+  if (items.length <= budget) return items.map(render);
   const markers = budget >= 3;
   const page = computePickerWindow(items.length, selected, markers ? budget - 2 : budget);
   const marker = (text: string) => box.row(styleText(text, { fg: box.theme.textMuted }));
   return [
     ...(markers && page.above > 0 ? [marker(`  ▲ ${page.above} more above`)] : []),
-    ...items.slice(page.start, page.end),
+    ...items.slice(page.start, page.end).map((item, index) => render(item, page.start + index)),
     ...(markers && page.below > 0 ? [marker(`  ▼ ${page.below} more below`)] : []),
   ];
 }
@@ -644,7 +648,7 @@ function listModalRows(modal: ListModal, box: ModalBox): Array<string> {
     ];
   }
   const cursor = Math.max(0, Math.min(modal.cursor, filtered.length - 1));
-  const items = filtered.map((item, index) => {
+  const renderItem = (item: TuiModalItem, index: number) => {
     const selected = index === cursor;
     const label = styleText(sanitizeSingleLine(item.label), { fg: theme.text, bold: selected });
     const badge = item.badge
@@ -654,9 +658,9 @@ function listModalRows(modal: ListModal, box: ModalBox): Array<string> {
       ? ` ${styleText(sanitizeSingleLine(item.detail), { fg: theme.textMuted })}`
       : "";
     return choiceRow(`${label}${badge}${detail}`, selected, box);
-  });
+  };
   const budget = Math.max(1, Math.min(14, box.height - head.length));
-  return [...head, ...windowRows(items, cursor, budget, box)];
+  return [...head, ...windowRows(filtered, cursor, budget, box, renderItem)];
 }
 
 function approvalModalRows(modal: ApprovalModal, box: ModalBox): Array<string> {
@@ -681,7 +685,7 @@ function approvalModalRows(modal: ApprovalModal, box: ModalBox): Array<string> {
     }),
   );
   const choiceBudget = Math.max(1, Math.min(choices.length, box.height - 2));
-  const shownChoices = windowRows(choices, modal.selectedIndex, choiceBudget, box);
+  const shownChoices = windowRows(choices, modal.selectedIndex, choiceBudget, box, (row) => row);
   const promptBudget = Math.max(1, box.height - 1 - dividers.length * 2 - shownChoices.length);
   return [
     title,
@@ -713,7 +717,7 @@ function questionModalRows(modal: QuestionModal, box: ModalBox): Array<string> {
   const typed = scrollToCursor(modal.customInput, modal.customInput.length, box.inner - 2).text;
   const answer =
     options.length > 0
-      ? windowRows(options, modal.selectedIndex, optionBudget, box)
+      ? windowRows(options, modal.selectedIndex, optionBudget, box, (row) => row)
       : [
           box.row(
             `${styleText("› ", { fg: theme.primary })}${styleText(typed || "Type answer and press Enter…", { fg: typed ? theme.text : theme.textMuted })}`,

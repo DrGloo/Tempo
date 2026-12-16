@@ -13,6 +13,7 @@ import {
   activityEntry,
   entriesFromProjection,
   messageEntry,
+  runModelLabels,
   subagentEntry,
   upsertEntry,
 } from "./transcript.ts";
@@ -36,6 +37,7 @@ export function createThreadView(now: () => number) {
   let notices = 0;
   const activeRunIds = new Set<string>();
   const streamTexts = new Map<string, string>();
+  let runLabels = new Map<string, string>();
   const turnItemsByRequestId = new Map<string, OrchestrationV2TurnItem>();
   const pending = new Map<string, OrchestrationV2RuntimeRequest>();
   const dismissed = new Set<string>();
@@ -66,9 +68,19 @@ export function createThreadView(now: () => number) {
     if (item.type === "proposed_plan") streamTexts.set(item.id, item.markdown);
   };
 
-  const load = (projection: OrchestrationV2ThreadProjection) => {
+  const headerOf = (id: string) => entries.findLast((entry) => entry.id === id)?.header;
+
+  const load = (projection: OrchestrationV2ThreadProjection, hasMoreHistory: boolean) => {
     runStartedAt = 0;
     entries = entriesFromProjection(projection);
+    runLabels = runModelLabels(projection.runs);
+    if (hasMoreHistory) {
+      entries.unshift({
+        id: "history",
+        kind: "system",
+        text: "Earlier messages are in the desktop or web app.",
+      });
+    }
     streamTexts.clear();
     for (const message of projection.messages) streamTexts.set(message.id, message.text);
     turnItemsByRequestId.clear();
@@ -125,7 +137,7 @@ export function createThreadView(now: () => number) {
 
   const apply = (frame: OrchestrationV2ThreadStreamItem, modelLabel: string): FrameOutcome => {
     if (frame.kind === "snapshot") {
-      load(frame.projection);
+      load(frame.projection, frame.hasMoreHistory === true);
       return changed;
     }
     if (frame.kind === "text-delta") {
@@ -134,7 +146,8 @@ export function createThreadView(now: () => number) {
       if (delta.result.kind === "gap") return { signal: "resync", changed: false };
       const text = streamTexts.get(delta.id) ?? "";
       if (delta.target === "message") {
-        upsertEntry(entries, messageEntry(delta.id, "assistant", text, modelLabel));
+        const header = headerOf(delta.id) ?? modelLabel;
+        upsertEntry(entries, messageEntry(delta.id, "assistant", text, header));
       } else if (delta.done) {
         upsertEntry(entries, { id: delta.id, kind: "plan", text });
       } else {
@@ -148,6 +161,7 @@ export function createThreadView(now: () => number) {
       case "run.created":
       case "run.updated": {
         const run = event.payload;
+        runLabels.set(run.id, `${run.modelSelection.instanceId}/${run.modelSelection.model}`);
         if (isTerminalRunStatus(run.status)) {
           if (!activeRunIds.delete(run.id)) return unchanged;
           finishRun(run.status);
@@ -163,7 +177,11 @@ export function createThreadView(now: () => number) {
         const message = event.payload;
         if (message.role !== "user" && message.role !== "assistant") return unchanged;
         streamTexts.set(message.id, message.text);
-        upsertEntry(entries, messageEntry(message.id, message.role, message.text, modelLabel));
+        const header =
+          (message.runId === null ? undefined : runLabels.get(message.runId)) ??
+          headerOf(message.id) ??
+          modelLabel;
+        upsertEntry(entries, messageEntry(message.id, message.role, message.text, header));
         return changed;
       }
       case "turn-item.updated":

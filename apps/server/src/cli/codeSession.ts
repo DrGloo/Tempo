@@ -106,11 +106,11 @@ const ThreadListResult = Schema.Struct({
   threads: Schema.Array(
     Schema.Struct({
       threadId: ThreadId,
+      projectId: ProjectId,
       title: Schema.String,
       status: Schema.String,
       providerInstanceId: Schema.String,
       model: Schema.String,
-      branch: Schema.NullOr(Schema.String),
     }),
   ),
   nextCursor: Schema.NullOr(Schema.Int),
@@ -118,18 +118,55 @@ const ThreadListResult = Schema.Struct({
 
 export type ListedThread = (typeof ThreadListResult.Type)["threads"][number];
 
-export const listProjectThreads = Effect.fn("cli.code.listProjectThreads")(function* (
+/** Threads newest first, from one project or, without `projectId`, from all of them. */
+export const listThreads = Effect.fn("cli.code.listThreads")(function* (
   connection: CodeServerConnection,
-  projectId: ProjectId,
-  limit: number,
+  options: {
+    readonly projectId?: ProjectId | undefined;
+    readonly titleContains?: string | undefined;
+    readonly limit: number;
+  },
 ) {
+  const { projectId, titleContains, limit } = options;
   const page = yield* callMcpTool(
     connection,
     "tempo_thread_list",
-    { projectId, limit },
+    {
+      ...(projectId === undefined ? { allProjects: true } : { projectId }),
+      ...(titleContains === undefined ? {} : { titleContains }),
+      includeSubagents: false,
+      limit,
+    },
     ThreadListResult,
   );
   return page.threads;
+});
+
+const ProjectListResult = Schema.Struct({
+  projects: Schema.Array(
+    Schema.Struct({ id: ProjectId, title: Schema.String, workspaceRoot: Schema.String }),
+  ),
+  nextCursor: Schema.NullOr(Schema.Int),
+});
+
+export type CodeProject = (typeof ProjectListResult.Type)["projects"][number];
+
+export const listProjects = Effect.fn("cli.code.listProjects")(function* (
+  connection: CodeServerConnection,
+) {
+  const projects: Array<CodeProject> = [];
+  let cursor: number | null = 0;
+  while (cursor !== null) {
+    const page: typeof ProjectListResult.Type = yield* callMcpTool(
+      connection,
+      "tempo_project_list",
+      { cursor, limit: 100 },
+      ProjectListResult,
+    );
+    projects.push(...page.projects);
+    cursor = page.nextCursor;
+  }
+  return projects;
 });
 
 export const fetchProviders = Effect.fn("cli.code.fetchProviders")(function* (
@@ -139,6 +176,24 @@ export const fetchProviders = Effect.fn("cli.code.fetchProviders")(function* (
     Effect.mapError(failWith("Failed to load server config")),
   );
   return config.providers;
+});
+
+/**
+ * Reports the providers whenever the server's view of them changes. A server that just started is
+ * still probing them, so the list read at startup shows none ready.
+ */
+export const followProviders = Effect.fn("cli.code.followProviders")(function* (
+  connection: CodeServerConnection,
+  onProviders: (providers: ReadonlyArray<ServerProvider>) => void,
+) {
+  yield* connection.rpc[WS_METHODS.subscribeServerConfig]({ omitKeybindings: true }).pipe(
+    Stream.runForEach((event) =>
+      Effect.sync(() => {
+        if (event.type === "snapshot") onProviders(event.config.providers);
+        else if (event.type === "providerStatuses") onProviders(event.payload.providers);
+      }),
+    ),
+  );
 });
 
 export const enableProvider = Effect.fn("cli.code.enableProvider")(function* (
@@ -241,7 +296,13 @@ export function threadStateFromProjection(
   projection: OrchestrationV2ThreadProjection,
   fallbackBranch: string | null,
 ): CodeThreadState {
-  const { thread } = projection;
+  return threadStateFromThread(projection.thread, fallbackBranch);
+}
+
+export function threadStateFromThread(
+  thread: OrchestrationV2ThreadProjection["thread"],
+  fallbackBranch: string | null,
+): CodeThreadState {
   return {
     threadId: thread.id,
     title: thread.title,
@@ -288,6 +349,11 @@ export const createThread = Effect.fn("cli.code.createThread")(function* (
   return threadId;
 });
 
+function titleSeedFor(text: string) {
+  const seed = text.trim().split("\n")[0]!.slice(0, 50).trim();
+  return seed.length > 0 ? { titleSeed: TrimmedNonEmptyString.make(seed) } : {};
+}
+
 export const sendMessage = Effect.fn("cli.code.sendMessage")(function* (
   connection: CodeServerConnection,
   threadId: ThreadId,
@@ -301,6 +367,8 @@ export const sendMessage = Effect.fn("cli.code.sendMessage")(function* (
     threadId,
     messageId: newMessageId(),
     text,
+    // The server titles a still-unnamed thread from its first message, as for desktop and web.
+    ...titleSeedFor(text),
     attachments: [],
     dispatchMode: { type: "start_immediately" },
   }).pipe(Effect.mapError(failWith("Failed to send message")));
@@ -493,6 +561,9 @@ export const followThread = Effect.fn("cli.code.followThread")(function* <E, R>(
     yield* connection.rpc[ORCHESTRATION_V2_WS_METHODS.subscribeThread]({
       threadId,
       acceptTextDeltas: true,
+      // Only the recent window is shown, so long threads need not send their whole history.
+      acceptBoundedSnapshot: true,
+      acceptPrunedOffWindowMessages: true,
     }).pipe(
       Stream.mapEffect(handle),
       Stream.takeUntil((signal) => signal !== "continue"),
@@ -615,9 +686,16 @@ export const fetchAgents = Effect.fn("cli.code.fetchAgents")(function* (
     }
   }
 
-  for (const threadId of delegatedIds) {
-    if (entries.has(threadId)) continue;
-    const projection = yield* loadThread(connection, threadId).pipe(Effect.option);
+  const projections = yield* Effect.forEach(
+    delegatedIds.filter((threadId) => !entries.has(threadId)),
+    (threadId) =>
+      connection.rpc[ORCHESTRATION_V2_WS_METHODS.getThreadProjection]({
+        threadId,
+        fields: ["runs"],
+      }).pipe(Effect.option),
+    { concurrency: 8 },
+  );
+  for (const projection of projections) {
     if (Option.isNone(projection)) continue;
     const { thread, runs } = projection.value;
     entries.set(thread.id, {
@@ -709,7 +787,7 @@ export function matchAgentTarget<T extends { readonly threadId: string }>(
 /** `/resume`: a one-based index from `/threads`, or a thread id or prefix. */
 export const resolveResumeTarget = Effect.fn("cli.code.resolveResumeTarget")(function* (
   connection: CodeServerConnection,
-  projectId: ProjectId,
+  projectId: ProjectId | undefined,
   listed: ReadonlyArray<ListedThread>,
   target: string,
 ) {
@@ -717,7 +795,7 @@ export const resolveResumeTarget = Effect.fn("cli.code.resolveResumeTarget")(fun
   if (indexed !== undefined) return indexed.threadId;
   const known = matchById(listed, target);
   if ("match" in known) return known.match.threadId;
-  const recent = matchById(yield* listProjectThreads(connection, projectId, 100), target);
+  const recent = matchById(yield* listThreads(connection, { projectId, limit: 100 }), target);
   // Older threads fall outside the list, so a full id is still tried as given.
   return "match" in recent ? recent.match.threadId : ThreadId.make(target);
 });

@@ -54,7 +54,7 @@ export type CodeSlashCommand =
   | { readonly type: "wait" }
   | { readonly type: "agents" }
   | { readonly type: "switch"; readonly target: string }
-  | { readonly type: "threads" }
+  | { readonly type: "threads"; readonly query?: string }
   | { readonly type: "resume"; readonly target: string }
   | { readonly type: "diff" }
   | { readonly type: "clear" }
@@ -167,7 +167,7 @@ export function parseCodeSlashCommand(input: string): CodeSlashCommand | undefin
       }
       return { type: "switch", target: rest };
     case "threads":
-      return { type: "threads" };
+      return rest.length > 0 ? { type: "threads", query: rest } : { type: "threads" };
     case "resume":
       if (rest.length === 0) {
         return {
