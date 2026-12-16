@@ -105,7 +105,7 @@ const SLASH_SUGGESTIONS: ReadonlyArray<{ readonly command: string; readonly desc
     { command: "/clear", description: "Clear transcript view" },
     { command: "/stop", description: "Stop the running agent (Ctrl+C)" },
     { command: "/help", description: "Show commands & shortcuts" },
-    { command: "/exit", description: "Quit Tempo Code (Ctrl+Q)" },
+    { command: "/exit", description: "Quit Scout (Ctrl+Q)" },
   ];
 
 export interface RunTuiAppOptions {

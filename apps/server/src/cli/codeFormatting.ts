@@ -671,7 +671,7 @@ export function completeCodeInput(
 
 export function formatCodeHelp(ansi: AnsiPalette): string {
   return [
-    ansi.bold("Tempo Code: Multi-provider terminal coding agent"),
+    ansi.bold("Scout: Multi-provider terminal coding agent"),
     "",
     ansi.bold("Multi-Provider Orchestration"),
     `  ${ansi.cyan("/providers")}                     List available providers and models`,
@@ -693,7 +693,7 @@ export function formatCodeHelp(ansi: AnsiPalette): string {
     `  ${ansi.cyan("/clear")}                         Clear the screen and redraw the header`,
     `  ${ansi.cyan("/stop")}                          Stop the active agent run (or press Ctrl+C)`,
     `  ${ansi.cyan("/status")}                        Show server, project, thread, and model info`,
-    `  ${ansi.cyan("/exit")}                          Exit Tempo Code`,
+    `  ${ansi.cyan("/exit")}                          Exit Scout`,
     "",
     ansi.dim(
       "Tips: Press Tab to autocomplete commands & models. End a line with \\ for multiline input. Or ask in plain English to delegate across providers.",

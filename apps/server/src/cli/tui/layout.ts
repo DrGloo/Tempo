@@ -1,3 +1,4 @@
+import { CLI_VERSION } from "../../cliVersion.ts";
 import { computePickerWindow } from "../codePicker.ts";
 import {
   clipAnsi,
@@ -117,14 +118,8 @@ export interface TuiRenderState {
     | undefined;
 }
 
-const TEMPO_WORDMARK = [
-  "████████╗███████╗███╗   ███╗██████╗  ██████╗ ",
-  "╚══██╔══╝██╔════╝████╗ ████║██╔══██╗██╔═══██╗",
-  "   ██║   █████╗  ██╔████╔██║██████╔╝██║   ██║",
-  "   ██║   ██╔══╝  ██║╚██╔╝██║██╔═══╝ ██║   ██║",
-  "   ██║   ███████╗██║ ╚═╝ ██║██║     ╚██████╔╝",
-  "   ╚═╝   ╚══════╝╚═╝     ╚═╝╚═╝      ╚═════╝ ",
-] as const;
+// The Scout icon on an 11×8 half-block grid.
+const SCOUT_MARK = [" ▀█▄   ▄█▀ ", " ▄███████▄ ", "███ ███ ███", " ▀███████▀ "] as const;
 
 export function filterModalItems<T>(
   items: ReadonlyArray<TuiModalItem<T>>,
@@ -247,58 +242,33 @@ function renderMarkdownLines(text: string, width: number, theme: TuiTheme): Arra
 
 function buildHomeScreenLines(state: TuiRenderState, width: number, height: number): Array<string> {
   const { theme } = state;
-  const content: Array<string> = [];
-
-  if (width >= 50 && height >= 14) {
-    for (const row of TEMPO_WORDMARK) {
-      content.push(styleText(row, { fg: theme.primary, bold: true }));
-    }
-  } else {
-    content.push(styleText("◆ TEMPO CODE", { fg: theme.primary, bold: true }));
-  }
-
-  content.push("");
-  content.push(styleText("Multi-provider coding agent in your terminal", { fg: theme.textMuted }));
-  content.push("");
-
-  const pillLine = [
-    styleText(` ${sanitizeSingleLine(`${state.provider}/${state.model}`)} `, {
-      fg: theme.bg,
-      bg: theme.primary,
-      bold: true,
-    }),
-    "  ",
-    styleText(` ${state.runtimeMode} `, { fg: theme.text, bg: theme.bgElement }),
-    ...(state.branch
-      ? [
-          "  ",
-          styleText(` ${sanitizeSingleLine(state.branch)} `, {
-            fg: theme.secondary,
-            bg: theme.bgElement,
-          }),
-        ]
-      : []),
-  ].join("");
-  content.push(pillLine);
-  content.push("");
+  const detailWidth = Math.max(8, width - 17);
+  const detail = (text: string) =>
+    styleText(clipAnsi(sanitizeSingleLine(text), detailWidth), { fg: theme.textMuted });
+  const branch = state.branch ? ` (${state.branch})` : "";
+  const details = [
+    `${styleText("Scout", { fg: theme.text, bold: true })} ${styleText(`v${CLI_VERSION}`, { fg: theme.textMuted })}`,
+    detail(`${state.provider}/${state.model} · ${state.runtimeMode}`),
+    detail(`${state.workspaceRoot}${branch}`),
+  ];
+  const content = SCOUT_MARK.map(
+    (row, index) => `${styleText(row, { fg: theme.primary })}   ${details[index] ?? ""}`,
+  );
 
   const tips = [
-    `${styleText("Ctrl+P", { fg: theme.primary, bold: true })} ${styleText("Command palette", { fg: theme.textMuted })}    ${styleText("Ctrl+O", { fg: theme.primary, bold: true })} ${styleText("Switch provider / model", { fg: theme.textMuted })}`,
-    `${styleText("Ctrl+B", { fg: theme.primary, bold: true })} ${styleText("Toggle sidebar", { fg: theme.textMuted })}     ${styleText("/fanout", { fg: theme.primary, bold: true })} ${styleText("Run multiple providers in parallel", { fg: theme.textMuted })}`,
-  ];
-  for (const tip of tips) {
-    content.push(tip);
+    ["Ctrl+P", "Command palette"],
+    ["Ctrl+O", "Switch provider / model"],
+    ["Ctrl+B", "Toggle sidebar"],
+    ["/fanout", "Run multiple providers in parallel"],
+  ] as const;
+  content.push("");
+  for (const [key, label] of tips) {
+    content.push(
+      `${styleText(key.padEnd(8), { fg: theme.primary, bold: true })} ${styleText(label, { fg: theme.textMuted })}`,
+    );
   }
 
-  const topPad = Math.max(0, Math.floor((height - content.length) / 2));
-  const out: Array<string> = [];
-  for (let i = 0; i < topPad; i++) {
-    out.push(fitWidth("", width, theme.bg));
-  }
-  for (const line of content) {
-    const leftPad = Math.max(0, Math.floor((width - visibleLength(line)) / 2));
-    out.push(fitWidth(`${" ".repeat(leftPad)}${line}`, width, theme.bg));
-  }
+  const out = ["", ...content].map((line) => fitWidth(` ${line}`, width, theme.bg));
   while (out.length < height) {
     out.push(fitWidth("", width, theme.bg));
   }
@@ -820,7 +790,7 @@ export function renderTuiFrame(state: TuiRenderState): {
 
   // 1. Top Header Bar (1 row)
   const leftHeader = [
-    styleText(" ◆ tempo ", { fg: theme.bg, bg: theme.primary, bold: true }),
+    styleText(" ◆ scout ", { fg: theme.bg, bg: theme.primary, bold: true }),
     " ",
     styleText(
       clipAnsi(

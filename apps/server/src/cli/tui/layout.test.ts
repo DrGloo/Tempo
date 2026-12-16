@@ -58,7 +58,7 @@ describe("OpenCode TUI layout", () => {
       expect(visibleLength(line)).toBeLessThanOrEqual(state.cols);
     }
     const plain = frame.lines.map(stripAnsi).join("\n");
-    expect(plain).toContain("tempo");
+    expect(plain).toContain("scout");
     expect(plain).toContain("SESSION");
     expect(plain).toContain("AGENTS (1)");
     expect(plain).toContain("CHANGES (1)");

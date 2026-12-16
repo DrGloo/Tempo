@@ -221,7 +221,7 @@ describe("codeRender", () => {
       },
       plain,
     );
-    expect(card).toContain("◆ Tempo Code");
+    expect(card).toContain("◆ Scout");
     expect(card).toContain("2 providers");
     expect(card).toContain("claudeAgent/claude-opus-5-5");
     expect(card).toContain("feat/tempo-code-cli");

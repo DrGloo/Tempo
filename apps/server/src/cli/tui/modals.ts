@@ -195,7 +195,7 @@ export function paletteModal(state: {
       item("mode", "Permission Mode", `Current: ${state.runtimeMode}`),
       item("diff", "Workspace Diff", "Refresh git status & diff"),
       item("stop", "Stop Active Run", "Interrupt the running agent", "Ctrl+C"),
-      item("quit", "Quit Tempo Code", "Exit terminal agent", "Ctrl+Q"),
+      item("quit", "Quit Scout", "Exit terminal agent", "Ctrl+Q"),
     ],
   });
 }
