@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import { composerFrom, editComposer, moveComposerRow } from "./composer.ts";
 import { parseTerminalInput } from "./inputParser.ts";
 import { filterModalItems, renderTuiFrame, type TuiRenderState } from "./layout.ts";
 import { stripAnsi, visibleLength } from "./screen.ts";
@@ -49,7 +50,7 @@ function makeState(overrides?: Partial<TuiRenderState>): TuiRenderState {
   };
 }
 
-describe("OpenCode TUI layout", () => {
+describe("Scout TUI layout", () => {
   it("renders exact rows × cols frame with Home screen and right sidebar", () => {
     const state = makeState();
     const { frame } = renderTuiFrame(state);
@@ -58,7 +59,7 @@ describe("OpenCode TUI layout", () => {
       expect(visibleLength(line)).toBeLessThanOrEqual(state.cols);
     }
     const plain = frame.lines.map(stripAnsi).join("\n");
-    expect(plain).toContain("tempo");
+    expect(plain).toContain("scout");
     expect(plain).toContain("SESSION");
     expect(plain).toContain("AGENTS (1)");
     expect(plain).toContain("CHANGES (1)");
@@ -176,6 +177,14 @@ describe("OpenCode TUI layout", () => {
       customInput: inputText,
     } as const;
     expect(plainLines({ modal }).join("\n")).toContain("END");
+  });
+
+  it("preserves whole characters when editing a wrapped prompt", () => {
+    const input = composerFrom("ab👩‍💻漢字xy");
+    const firstRow = moveComposerRow(input, 6, -1)!;
+    const erased = editComposer(firstRow, { kind: "key", name: "delete" })!;
+    expect(erased.text).toBe("ab👩‍💻字xy");
+    expect(editComposer(erased, { kind: "key", name: "backspace" })?.text).toBe("ab字xy");
   });
 
   it("stays within tiny terminals", () => {

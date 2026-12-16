@@ -40,7 +40,7 @@ export function renderHeaderCard(card: HeaderCardInput, ansi: AnsiPalette): stri
   const row = (content: string) =>
     `${ansi.dim("│")} ${fitWidth(content, innerWidth)} ${ansi.dim("│")}`;
 
-  const titleLeft = `${ansi.bold(ansi.cyan("◆ Tempo Code"))}  ${ansi.bold(clipAnsi(input.projectTitle, 28))}`;
+  const titleLeft = `${ansi.bold(ansi.cyan("◆ Scout"))}  ${ansi.bold(clipAnsi(input.projectTitle, 28))}`;
   const providerPill = ansi.dim(
     `${input.providerCount} ${input.providerCount === 1 ? "provider" : "providers"}`,
   );
