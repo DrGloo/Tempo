@@ -1,3 +1,5 @@
+import { testReleaseKey } from "@drgloo/shared/testing/releaseKey";
+import { signChecksums } from "@drgloo/shared/releaseSignature";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import type { ManagedPolicyDocument } from "@drgloo/contracts";
@@ -49,7 +51,9 @@ const releaseHttpClient = (order: string[], urls: string[], beforeDownload?: Eff
         ).join("");
         return HttpClientResponse.fromWeb(
           request,
-          new Response(`${hex}  tempo-1.1.0-linux-x64.tar.gz\n`),
+          new Response(
+            signChecksums(`${hex}  tempo-1.1.0-linux-x64.tar.gz\n`, testReleaseKey.privateKey),
+          ),
         );
       }
       if (beforeDownload) yield* beforeDownload;

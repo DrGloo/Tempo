@@ -443,6 +443,10 @@
       "types": "./src/testing/longTempDir.ts",
       "import": "./src/testing/longTempDir.ts"
     },
+    "./testing/releaseKey": {
+      "types": "./src/testing/releaseKey.ts",
+      "import": "./src/testing/releaseKey.ts"
+    },
     "./testing/symlinks": {
       "types": "./src/testing/symlinks.ts",
       "import": "./src/testing/symlinks.ts"
@@ -546,6 +550,10 @@
     "./hostClassification": {
       "types": "./src/hostClassification.ts",
       "import": "./src/hostClassification.ts"
+    },
+    "./releaseSignature": {
+      "types": "./src/releaseSignature.ts",
+      "import": "./src/releaseSignature.ts"
     },
     "./cliRelease": {
       "types": "./src/cliRelease.ts",

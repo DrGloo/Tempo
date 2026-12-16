@@ -8,6 +8,11 @@ import type {
   DesktopSshEnvironmentTarget,
 } from "@drgloo/contracts";
 import { waitForHttpReady as waitForHttpReadyShared } from "@drgloo/shared/httpReadiness";
+import {
+  checksumNamespace,
+  releasePublicKey,
+  sshReleaseKey,
+} from "@drgloo/shared/releaseSignature";
 import { cliReleaseDownloadBaseUrl } from "@drgloo/shared/cliRelease";
 import { redactConfiguredUrl } from "@drgloo/shared/httpObservability";
 import * as KeyedLock from "@drgloo/shared/KeyedLock";
@@ -569,8 +574,17 @@ if ! tempo_runtime_ready; then
     }
   }
   tempo_fetch "$TEMPO_RELEASE_BASE_URL/v$TEMPO_ARCHIVE_VERSION/SHA256SUMS" "$TEMPO_STAGING/SHA256SUMS" @@TEMPO_ARCHIVE_CHECKSUMS_SECONDS@@
+  TEMPO_SIGNATURE="$(sed -n '1s/^# SSHSIG //p' "$TEMPO_STAGING/SHA256SUMS")"
+  printf '%s\\n' '-----BEGIN SSH SIGNATURE-----' "$TEMPO_SIGNATURE" '-----END SSH SIGNATURE-----' > "$TEMPO_STAGING/signature"
+  printf '%s\\n' 'tempo ssh-ed25519 @@TEMPO_SIGNING_KEY@@' > "$TEMPO_STAGING/allowed_signers"
+  tail -n +2 "$TEMPO_STAGING/SHA256SUMS" > "$TEMPO_STAGING/checksums"
+  if [ -z "$TEMPO_SIGNATURE" ] || ! ssh-keygen -Y verify -f "$TEMPO_STAGING/allowed_signers" -I tempo -n @@TEMPO_CHECKSUM_NAMESPACE@@ -s "$TEMPO_STAGING/signature" < "$TEMPO_STAGING/checksums" >/dev/null; then
+    printf 'Cannot verify Tempo release checksums. A signed release and ssh-keygen with -Y verify support are required.\\n' >&2
+    exit 1
+  fi
+  TEMPO_EXPECTED="$(awk -v file="$TEMPO_ARCHIVE" '$2 == file || $2 == "*" file { print $1 }' "$TEMPO_STAGING/checksums")"
+  rm -f "$TEMPO_STAGING/allowed_signers" "$TEMPO_STAGING/signature" "$TEMPO_STAGING/checksums"
   tempo_fetch "$TEMPO_RELEASE_BASE_URL/v$TEMPO_ARCHIVE_VERSION/$TEMPO_ARCHIVE" "$TEMPO_STAGING/$TEMPO_ARCHIVE" @@TEMPO_ARCHIVE_DOWNLOAD_SECONDS@@
-  TEMPO_EXPECTED="$(grep " \\*\\{0,1\\}$TEMPO_ARCHIVE$" "$TEMPO_STAGING/SHA256SUMS" | cut -d' ' -f1)"
   if command -v sha256sum >/dev/null 2>&1; then
     TEMPO_ACTUAL="$(sha256sum < "$TEMPO_STAGING/$TEMPO_ARCHIVE" | cut -d' ' -f1)"
   else
@@ -1278,6 +1292,8 @@ export function buildRemoteTempoRunnerScript(input?: RemoteTempoRunnerOptions): 
     applyScriptPlaceholders(REMOTE_RUNNER_SCRIPT, {
       TEMPO_NODE_SCRIPT_PATH: shellSingleQuote(nodeScriptPath),
       TEMPO_ARCHIVE_VERSION: shellSingleQuote(archiveVersion),
+      TEMPO_SIGNING_KEY: sshReleaseKey(releasePublicKey).toString("base64"),
+      TEMPO_CHECKSUM_NAMESPACE: checksumNamespace,
       TEMPO_RELEASE_BASE_URL: shellSingleQuote(releaseBaseUrl),
       // The download error reaches the desktop's error and trace, so it names the mirror
       // without its credentials.

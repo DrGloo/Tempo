@@ -1,4 +1,11 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Intercepts the spawn electron-updater requires natively.
+import { testReleaseKey } from "@drgloo/shared/testing/releaseKey";
+import * as NodeCrypto from "node:crypto";
+import {
+  desktopUpdatePayload,
+  signatureField,
+  updateFileName,
+} from "../../../../scripts/lib/desktop-update-signature.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
@@ -57,7 +64,8 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
           prefix: "tempo-appimage-install-",
         });
         const appImagePath = path.join(dir, "Tempo.AppImage");
-        const stagedPath = path.join(dir, "Tempo-1.0.1.AppImage");
+        const arch = HostProcess.Architecture.defaultValue() === "arm64" ? "arm64" : "x64";
+        const stagedPath = path.join(dir, updateFileName("appimage", "1.0.1", arch));
         const fdReportPath = path.join(dir, "relaunched-fds.txt");
         yield* fileSystem.writeFileString(appImagePath, "old AppImage");
         yield* fileSystem.writeFileString(
@@ -105,7 +113,20 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
         );
 
         const electronUpdater = yield* ElectronUpdater.ElectronUpdater;
-        yield* electronUpdater.quitAndInstall({ isSilent: true, isForceRunAfter: true });
+        const digest = NodeCrypto.createHash("sha512")
+          .update(yield* fileSystem.readFile(stagedPath))
+          .digest("base64");
+        const signature = NodeCrypto.sign(
+          null,
+          desktopUpdatePayload("appimage", "1.0.1", arch, digest),
+          testReleaseKey.privateKey,
+        ).toString("base64");
+        const download = {
+          version: "1.0.1",
+          downloadedFile: stagedPath,
+          [signatureField("appimage", arch)]: signature,
+        };
+        yield* electronUpdater.quitAndInstall({ download, isSilent: true, isForceRunAfter: true });
         yield* Deferred.await(relaunched);
 
         const descriptors = (yield* fileSystem.readFileString(fdReportPath)).trim().split("\n");
