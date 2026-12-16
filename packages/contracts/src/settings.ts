@@ -503,7 +503,88 @@ export type ScoutColor = typeof ScoutColor.Type;
 export const ScoutExpression = Schema.Literals(["classic", "wink", "happy", "sleepy", "prompt"]);
 export type ScoutExpression = typeof ScoutExpression.Type;
 
+export const ChatPetKind = Schema.Literals(["scout", "rascal"]);
+export type ChatPetKind = typeof ChatPetKind.Type;
+export const ChatPetSize = Schema.Literals([60, 80, 100, 120, 140]);
+export type ChatPetSize = typeof ChatPetSize.Type;
+export const ChatPetAccessory = Schema.Literals(["heart", "scarf", "star"]);
+export type ChatPetAccessory = typeof ChatPetAccessory.Type;
+
+const ChatPetFields = Schema.Struct({
+  enabled: Schema.Boolean,
+  kind: ChatPetKind,
+  color: ScoutColor,
+  size: ChatPetSize,
+  /** Horizontal perch position: 0 is the left edge, 1 the right. */
+  position: Schema.Number,
+  reactions: Schema.Boolean,
+  reducedMotion: Schema.Boolean,
+  accessory: Schema.NullOr(ChatPetAccessory),
+  unlocked: Schema.Array(ChatPetAccessory),
+});
+export type ChatPetPreferences = typeof ChatPetFields.Type;
+
+export const DEFAULT_CHAT_PET: ChatPetPreferences = {
+  enabled: false,
+  kind: "scout",
+  color: "mint",
+  size: 100,
+  position: 1,
+  reactions: true,
+  reducedMotion: false,
+  accessory: null,
+  unlocked: [],
+};
+
+const isChatPetField = {
+  enabled: Schema.is(ChatPetFields.fields.enabled),
+  kind: Schema.is(ChatPetFields.fields.kind),
+  color: Schema.is(ChatPetFields.fields.color),
+  size: Schema.is(ChatPetFields.fields.size),
+  position: Schema.is(ChatPetFields.fields.position),
+  reactions: Schema.is(ChatPetFields.fields.reactions),
+  reducedMotion: Schema.is(ChatPetFields.fields.reducedMotion),
+  accessory: Schema.is(ChatPetFields.fields.accessory),
+  unlocked: Schema.is(ChatPetFields.fields.unlocked),
+};
+
+/** Reads stored pet choices field by field, so one bad value never drops the rest. */
+export function normalizeChatPet(value: unknown): ChatPetPreferences {
+  const stored = (typeof value === "object" && value !== null ? value : {}) as Record<
+    string,
+    unknown
+  >;
+  const read = <K extends keyof ChatPetPreferences>(key: K): ChatPetPreferences[K] =>
+    isChatPetField[key](stored[key])
+      ? (stored[key] as ChatPetPreferences[K])
+      : DEFAULT_CHAT_PET[key];
+  const unlocked = Array.isArray(stored.unlocked)
+    ? ChatPetAccessory.literals.filter((item) => (stored.unlocked as unknown[]).includes(item))
+    : [];
+  const accessory = read("accessory");
+  const position = read("position");
+  return {
+    enabled: read("enabled"),
+    kind: read("kind"),
+    color: read("color"),
+    size: read("size"),
+    position: Number.isFinite(position) ? Math.min(1, Math.max(0, position)) : 1,
+    reactions: read("reactions"),
+    reducedMotion: read("reducedMotion"),
+    accessory: accessory !== null && unlocked.includes(accessory) ? accessory : null,
+    unlocked,
+  };
+}
+
+export const ChatPetSchema = Schema.Unknown.pipe(
+  Schema.decodeTo(ChatPetFields, {
+    decode: SchemaGetter.transform(normalizeChatPet),
+    encode: SchemaGetter.transform((pet) => pet as unknown),
+  }),
+);
+
 export const ClientSettingsSchema = Schema.Struct({
+  chatPet: ChatPetSchema.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   notificationMode: NotificationMode.pipe(
     Schema.withDecodingDefault(Effect.succeed("off" as const)),
   ),
@@ -2608,6 +2689,7 @@ export const ClientSettingsPatch = Schema.Struct({
   scoutAuto: Schema.optionalKey(Schema.Boolean),
   scoutColor: Schema.optionalKey(ScoutColor),
   scoutExpression: Schema.optionalKey(ScoutExpression),
+  chatPet: Schema.optionalKey(ChatPetSchema),
   environmentIdentificationMode: Schema.optionalKey(EnvironmentIdentificationMode),
   glassOpacity: Schema.optionalKey(GlassOpacity),
   animateBackgrounds: Schema.optionalKey(Schema.Boolean),

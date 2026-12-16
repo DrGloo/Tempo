@@ -439,6 +439,10 @@
       "types": "./src/state/terminal.ts",
       "default": "./src/state/terminal.ts"
     },
+    "./state/chat-pet": {
+      "types": "./src/state/chatPet.ts",
+      "default": "./src/state/chatPet.ts"
+    },
     "./state/threads": {
       "types": "./src/state/threads.ts",
       "default": "./src/state/threads.ts"

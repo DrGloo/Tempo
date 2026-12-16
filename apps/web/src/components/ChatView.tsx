@@ -339,6 +339,7 @@ import {
 } from "../state/entities";
 import { useEnvironmentShellHasSnapshot } from "../state/shell";
 import { ChatComposer, type ChatComposerHandle } from "./chat/ChatComposer";
+import { ChatPet } from "./chat/ChatPet";
 import {
   buildComposerPromptHistoryEntries,
   type ComposerPromptHistory,
@@ -4193,6 +4194,15 @@ export default function ChatView(props: ChatViewProps) {
                     }
                   >
                     <ChildThreadApprovals threadRef={activeThreadRef} />
+                    {!embedded && composerMounted && canOperateThread ? (
+                      <ChatPet
+                        scopeKey={draftId ?? routeThreadKey}
+                        draftKey={composerDraftTargetKey}
+                        threadRef={routeKind === "server" ? routeThreadRef : null}
+                        connected={!activeEnvironmentUnavailable}
+                        onReturnFocus={focusComposerStable}
+                      />
+                    ) : null}
                     <div className="relative">
                       <ComposerSurface.Shell contextRow={showComposerContextStrip}>
                         <ComposerSurface.Host

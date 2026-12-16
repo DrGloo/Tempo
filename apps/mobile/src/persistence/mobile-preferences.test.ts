@@ -231,6 +231,22 @@ describe("mobile preferences store", () => {
       }),
   );
 
+  it.effect("repairs stored chat pet choices without touching the Scout icon", () =>
+    Effect.gen(function* () {
+      const env = makeTestStores();
+      env.setDbPreferences({
+        scoutColor: "sky",
+        chatPet: { enabled: true, kind: "cat", color: "peach" } as never,
+      });
+
+      const store = yield* MobilePreferences.MobilePreferencesStore.pipe(Effect.provide(env.layer));
+      const loaded = yield* store.load;
+
+      expect(loaded.chatPet).toMatchObject({ enabled: true, kind: "scout", color: "peach" });
+      expect(loaded.scoutColor).toBe("sky");
+    }),
+  );
+
   it("reads initial Frame-0 preferences synchronously from boot snapshot", () => {
     clearBootSnapshot();
     updateBootSnapshot({

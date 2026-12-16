@@ -1,4 +1,9 @@
-import { ScoutColor, ScoutExpression } from "@drgloo/contracts/settings";
+import {
+  ScoutColor,
+  ScoutExpression,
+  normalizeChatPet,
+  type ChatPetPreferences,
+} from "@drgloo/contracts/settings";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -234,6 +239,7 @@ export interface Preferences {
   readonly scoutAuto?: boolean;
   readonly scoutColor?: ScoutColor;
   readonly scoutExpression?: ScoutExpression;
+  readonly chatPet?: ChatPetPreferences;
   readonly usageLimitsShowUsed?: boolean;
   readonly mathRenderingEnabled?: boolean;
   readonly connectOnboardingOptOutAccounts?: ReadonlyArray<string>;
@@ -353,6 +359,7 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     scoutAuto?: boolean;
     scoutColor?: ScoutColor;
     scoutExpression?: ScoutExpression;
+    chatPet?: ChatPetPreferences;
     usageLimitsShowUsed?: boolean;
     mathRenderingEnabled?: boolean;
     connectOnboardingOptOutAccounts?: ReadonlyArray<string>;
@@ -483,6 +490,10 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     preferences.connectOnboardingOptOutAccounts = parsed.connectOnboardingOptOutAccounts.filter(
       (account): account is string => typeof account === "string",
     );
+  }
+
+  if (parsed.chatPet !== undefined) {
+    preferences.chatPet = normalizeChatPet(parsed.chatPet);
   }
   if (Array.isArray(parsed.collapsedProjectGroups)) {
     preferences.collapsedProjectGroups = parsed.collapsedProjectGroups.filter(

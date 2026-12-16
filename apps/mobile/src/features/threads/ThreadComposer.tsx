@@ -40,6 +40,8 @@ import Animated, { FadeIn, FadeOut, ReduceMotion } from "react-native-reanimated
 import { useUniwindTheme } from "../../lib/useUniwindTheme";
 import { themeColorWithAlpha } from "../../lib/mobileTheme";
 import { scopedThreadKey } from "../../lib/scopedEntities";
+import { notifyChatPetEdit } from "../../state/chat-pet";
+import { ChatPet } from "../chat-pet/ChatPet";
 import {
   getComposerDraftSnapshot,
   setComposerDraftText,
@@ -847,6 +849,15 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
           />
         ) : null}
 
+        {props.canOperateThread && !props.hidden ? (
+          <ChatPet
+            scopeKey={`${composerOwnerKey}:${composerDraftKey}`}
+            draftKey={composerDraftKey}
+            thread={props.isDraft ? null : props.selectedThread}
+            connected={props.connectionState === "connected"}
+          />
+        ) : null}
+
         <ComposerSurface
           animateLayout={false}
           style={{
@@ -959,6 +970,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                     onChangeText={(text) => {
                       perfProbe?.key();
                       if (isSubmissionLocked) return;
+                      notifyChatPetEdit(composerDraftKey);
                       // Mobile has no Tab key; a leading space has no other use in an empty draft.
                       if (offeredPromptSuggestion !== null && text === " ") {
                         const end = offeredPromptSuggestion.length;
@@ -994,6 +1006,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                         });
                         const selection = { start: insertion.cursor, end: insertion.cursor };
                         props.onChangeDraftMessage(insertion.value);
+                        notifyChatPetEdit(composerDraftKey);
                         composerMenu.onSelectionChange(selection);
                       };
                       const capabilities = props.serverConfig?.environment.capabilities;

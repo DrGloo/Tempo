@@ -1,4 +1,5 @@
 import { thrownErrorMessage } from "@drgloo/client-runtime/errors";
+import { toggleChatPet } from "../chatPetStore";
 import { msg, T, useGT, Var } from "gt-react";
 import { m, type MessageResolver, useMessages } from "../i18n/messages";
 import { ThreadContextDragGhost } from "./chat/ThreadContextDragGhost";
@@ -67,6 +68,7 @@ import {
   BotIcon,
   BugIcon,
   ChartNoAxesColumnIcon,
+  PawPrintIcon,
   CheckIcon,
   ChevronRightIcon,
   CornerLeftUpIcon,
@@ -1993,6 +1995,30 @@ function OpenCommandPaletteDialog(props: {
       },
     });
   }
+
+  actionItems.push({
+    kind: "action",
+    value: "action:chat-pet-toggle",
+    searchTerms: ["pet", "chat pet", "show", "hide", "recall", "scout", "rascal"],
+    title: gt("Show or hide chat pet"),
+    icon: <PawPrintIcon className={ITEM_ICON_CLASS} />,
+    shortcutCommand: "chatPet.toggle",
+    run: async () => {
+      toggleChatPet();
+    },
+  });
+
+  actionItems.push({
+    kind: "action",
+    value: "action:chat-pet-customize",
+    searchTerms: ["pet", "chat pet", "customize", "accessory"],
+    title: gt("Customize chat pet"),
+    icon: <PawPrintIcon className={ITEM_ICON_CLASS} />,
+    shortcutCommand: "chatPet.customize",
+    run: async () => {
+      await navigate({ to: "/settings/appearance", hash: "chat-pet" });
+    },
+  });
 
   actionItems.push({
     kind: "action",

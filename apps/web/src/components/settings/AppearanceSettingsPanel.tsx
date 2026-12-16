@@ -2,6 +2,7 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { ScoutColor, ScoutExpression } from "@drgloo/contracts/settings";
 import { scoutColors, scoutExpressions } from "@drgloo/shared/scout";
 import { ScoutIcon, useScoutFace } from "../TempoWordmark";
+import { ChatPetSettings } from "./ChatPetSettings";
 import type { CSSProperties } from "react";
 import { useState, useSyncExternalStore } from "react";
 import { msg, useGT } from "gt-react";
@@ -306,6 +307,8 @@ export function AppearanceSettingsPanel() {
           />
         </div>
       </SettingsSection>
+
+      <ChatPetSettings />
 
       <SettingsSection id="appearance-interface" title={gt("Interface")}>
         <SettingsRow

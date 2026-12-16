@@ -1,4 +1,5 @@
 import type { AnyRouter } from "@tanstack/react-router";
+import { toggleChatPet } from "../chatPetStore";
 import { msg } from "gt-react";
 
 import {
@@ -101,6 +102,17 @@ export function installCommandPaletteCommands(
         if (event.repeat) return;
         const { theme, themeHalves, resolvedTheme } = getThemeSnapshot();
         toggleThemeEditorForTheme({ theme, themeHalves, initialAppearance: resolvedTheme });
+      },
+      "chatPet.toggle": (event) => {
+        consume(event);
+        if (event.repeat) return;
+        toggleChatPet();
+      },
+      "chatPet.customize": (event) => {
+        consume(event);
+        if (event.repeat) return;
+        dispatchCommandPalette({ _tag: "SetOpen", open: false });
+        void router.navigate({ to: "/settings/appearance", hash: "chat-pet" });
       },
       "usage.open": (event) => {
         consume(event);
