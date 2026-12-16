@@ -16,6 +16,12 @@ const PRINTABLE_ASCII = /^[\x20-\x7e]*$/;
 const EMOJI = new RegExp("^\\p{RGI_Emoji}$", "v");
 const segmenter = new Intl.Segmenter();
 
+export function adjacentCursor(text: string, cursor: number, direction: -1 | 1): number {
+  const part = segmenter.segment(text).containing(direction < 0 ? cursor - 1 : cursor);
+  if (!part) return cursor;
+  return direction < 0 ? part.index : part.index + part.segment.length;
+}
+
 /** Makes untrusted text safe to print. Only `\n` survives as a control character. */
 export function sanitizeTerminalText(text: string): string {
   if (!UNSAFE.test(text)) return text;
@@ -40,13 +46,38 @@ function expandTabs(line: string): string {
   );
 }
 
-function graphemes(text: string): Array<string> {
+export function graphemes(text: string): Array<string> {
   if (PRINTABLE_ASCII.test(text)) return text.split("");
   return Array.from(segmenter.segment(text), (part) => part.segment);
 }
 
 const graphemeWidth = (grapheme: string): number =>
   EMOJI.test(grapheme) ? 2 : textWidth(grapheme);
+
+/** Split at terminal columns without losing spaces or splitting a grapheme. */
+export function splitDisplayLine(line: string, width: number): string[] {
+  const limit = Math.max(1, width);
+  if (PRINTABLE_ASCII.test(line)) {
+    const chunks: string[] = [];
+    for (let pos = 0; pos < line.length; pos += limit) chunks.push(line.slice(pos, pos + limit));
+    return chunks.length ? chunks : [""];
+  }
+  const chunks: string[] = [];
+  let used = 0;
+  let chunk = "";
+  for (const part of graphemes(line)) {
+    const size = part === "\t" ? 4 - (used % 4) : graphemeWidth(part);
+    if (chunk && used + size > limit) {
+      chunks.push(chunk);
+      chunk = "";
+      used = 0;
+    }
+    chunk += part;
+    used += part === "\t" ? 4 - (used % 4) : size;
+  }
+  chunks.push(chunk);
+  return chunks;
+}
 
 /** Terminal columns occupied by unstyled text. */
 export function displayWidth(text: string): number {
@@ -224,9 +255,9 @@ export class AlternateScreen {
     }
 
     for (let r = 0; r < rows; r++) {
-      const next = fitWidth(frame.lines[r] ?? "", cols);
+      const next = frame.lines[r] ?? "";
       if (forceFull || this.prevLines[r] !== next) {
-        chunks.push(`\x1b[${r + 1};1H\x1b[2K${next}`);
+        chunks.push(`\x1b[${r + 1};1H${fitWidth(next, cols)}`);
         this.prevLines[r] = next;
       }
     }

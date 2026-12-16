@@ -67,6 +67,7 @@ export function createThreadView(now: () => number) {
   };
 
   const load = (projection: OrchestrationV2ThreadProjection) => {
+    runStartedAt = 0;
     entries = entriesFromProjection(projection);
     streamTexts.clear();
     for (const message of projection.messages) streamTexts.set(message.id, message.text);
@@ -185,6 +186,10 @@ export function createThreadView(now: () => number) {
     startRun,
     get entries(): Array<TuiTranscriptEntry> {
       return entries;
+    },
+    runningLabel: () => {
+      const elapsed = Math.floor((now() - runStartedAt) / 1000);
+      return runStartedAt && elapsed > 0 ? `${statusLabel} · ${elapsed}s` : statusLabel;
     },
     get statusLabel(): string {
       return statusLabel;

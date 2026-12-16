@@ -1,3 +1,4 @@
+import { composerRows } from "./composer.ts";
 import { CLI_VERSION } from "../../cliVersion.ts";
 import { computePickerWindow } from "../codePicker.ts";
 import {
@@ -6,6 +7,7 @@ import {
   sanitizeSingleLine,
   sanitizeTerminalText,
   scrollToCursor,
+  splitDisplayLine,
   visibleLength,
   wrapPlainText,
   type ScreenFrame,
@@ -106,6 +108,8 @@ export interface TuiRenderState {
   readonly statusLabel: string;
   readonly inputText: string;
   readonly inputCursor: number;
+  readonly slashIndex?: number;
+  readonly previousMaxScroll?: number;
   readonly slashSuggestions: ReadonlyArray<{
     readonly command: string;
     readonly description: string;
@@ -180,10 +184,10 @@ function renderMarkdownLines(text: string, width: number, theme: TuiTheme): Arra
     }
 
     if (inCode) {
-      const codeContent = clipAnsi(raw, Math.max(8, safeWidth - 4));
-      lines.push(
-        `${styleText("│", { fg: theme.border })} ${styleText(codeContent, { fg: theme.accent })}`,
-      );
+      for (const [index, part] of splitDisplayLine(raw, Math.max(1, safeWidth - 3)).entries()) {
+        const gutter = styleText(index === 0 ? "│" : "↳", { fg: theme.border });
+        lines.push(`${gutter} ${styleText(part, { fg: theme.accent })}`);
+      }
       continue;
     }
 
@@ -242,37 +246,38 @@ function renderMarkdownLines(text: string, width: number, theme: TuiTheme): Arra
 
 function buildHomeScreenLines(state: TuiRenderState, width: number, height: number): Array<string> {
   const { theme } = state;
-  const detailWidth = Math.max(8, width - 17);
-  const detail = (text: string) =>
-    styleText(clipAnsi(sanitizeSingleLine(text), detailWidth), { fg: theme.textMuted });
-  const branch = state.branch ? ` (${state.branch})` : "";
+  const inset = Math.max(1, Math.min(6, Math.floor(width / 18)));
+  const detailWidth = Math.max(1, width - inset - 15);
+  const detail = (text: string, fg = theme.textMuted) =>
+    styleText(clipAnsi(sanitizeSingleLine(text), detailWidth), { fg });
   const details = [
-    `${styleText("Scout", { fg: theme.text, bold: true })} ${styleText(`v${CLI_VERSION}`, { fg: theme.textMuted })}`,
-    detail(`${state.provider}/${state.model} · ${state.runtimeMode}`),
-    detail(`${state.workspaceRoot}${branch}`),
+    `${styleText("Scout", { fg: theme.text, bold: true })}  ${detail(`v${CLI_VERSION}`)}`,
+    detail(
+      state.model === "default" ? state.provider : `${state.provider} / ${state.model}`,
+      theme.secondary,
+    ),
+    detail(state.workspaceRoot.length > detailWidth ? state.projectTitle : state.workspaceRoot),
+    detail(state.branch ? `⎇ ${state.branch}` : state.projectTitle),
   ];
   const content = SCOUT_MARK.map(
     (row, index) => `${styleText(row, { fg: theme.primary })}   ${details[index] ?? ""}`,
   );
-
-  const tips = [
-    ["Ctrl+P", "Command palette"],
-    ["Ctrl+O", "Switch provider / model"],
-    ["Ctrl+B", "Toggle sidebar"],
-    ["/fanout", "Run multiple providers in parallel"],
-  ] as const;
-  content.push("");
-  for (const [key, label] of tips) {
+  if (height >= 9) {
+    const action = (key: string, description: string) =>
+      `${styleText(key.padEnd(10), { fg: theme.primary, bold: true })}${styleText(description, { fg: theme.text })}`;
     content.push(
-      `${styleText(key.padEnd(8), { fg: theme.primary, bold: true })} ${styleText(label, { fg: theme.textMuted })}`,
+      "",
+      styleText("Quick actions", { fg: theme.textMuted }),
+      action("Ctrl+P", "Find a command"),
+      action("Ctrl+O", "Choose a model"),
+      action("/threads", "Resume a session"),
     );
+    if (height >= 11) content.push(action("/fanout", "Run agents in parallel"));
   }
-
-  const out = ["", ...content].map((line) => fitWidth(` ${line}`, width, theme.bg));
-  while (out.length < height) {
-    out.push(fitWidth("", width, theme.bg));
-  }
-  return out.slice(0, height);
+  const top = Math.max(0, Math.min(2, Math.floor((height - content.length) / 3)));
+  return Array.from({ length: height }, (_, index) =>
+    fitWidth(`${" ".repeat(inset)}${content[index - top] ?? ""}`, width, theme.bg),
+  );
 }
 
 function userEntryLines(entry: TuiTranscriptEntry, width: number, theme: TuiTheme): Array<string> {
@@ -339,9 +344,13 @@ function noticeEntryLines(
   theme: TuiTheme,
 ): Array<string> {
   const isError = entry.kind === "error";
-  const style = isError ? { fg: theme.error, bold: true } : { fg: theme.warning };
-  const lines = wrapPlainText(sanitizeTerminalText(entry.text), width - 6).map((line) =>
-    fitWidth(`   ${styleText(`${isError ? "✗" : "ℹ"} ${line}`, style)}`, width, theme.bg),
+  const style = isError ? { fg: theme.error, bold: true } : { fg: theme.secondary };
+  const lines = wrapPlainText(sanitizeTerminalText(entry.text), width - 6).map((line, index) =>
+    fitWidth(
+      ` ${styleText(index === 0 ? (isError ? "✗" : "ℹ") : "│", style)} ${styleText(line, { fg: isError ? theme.error : theme.text })}`,
+      width,
+      theme.bg,
+    ),
   );
   return isError ? [...lines, fitWidth("", width, theme.bg)] : lines;
 }
@@ -355,52 +364,45 @@ const ENTRY_RENDERERS = {
   system: noticeEntryLines,
 } satisfies Record<TuiTranscriptEntry["kind"], unknown>;
 
-function buildTranscriptLines(
-  state: TuiRenderState,
-  width: number,
-  height: number,
-): { readonly lines: ReadonlyArray<string>; readonly maxScroll: number } {
+// Streaming replaces entries by identity. Spinner and keyboard frames can reuse completed Markdown.
+const renderedEntries = new WeakMap<
+  TuiTranscriptEntry,
+  { width: number; theme: TuiTheme; lines: string[] }
+>();
+
+function entryLines(entry: TuiTranscriptEntry, width: number, theme: TuiTheme) {
+  const previous = renderedEntries.get(entry);
+  if (previous?.width === width && previous.theme === theme) return previous.lines;
+  const lines = ENTRY_RENDERERS[entry.kind](entry, width, theme);
+  renderedEntries.set(entry, { width, theme, lines });
+  return lines;
+}
+
+function buildTranscriptLines(state: TuiRenderState, width: number, height: number) {
   const { theme } = state;
   if (state.entries.length === 0 && !state.running) {
-    return { lines: buildHomeScreenLines(state, width, height), maxScroll: 0 };
+    return { lines: buildHomeScreenLines(state, width, height), maxScroll: 0, offset: 0 };
   }
 
-  const allLines: Array<string> = [];
-  for (const entry of state.entries) {
-    for (const line of ENTRY_RENDERERS[entry.kind](entry, width, theme)) allLines.push(line);
+  const blocks = state.entries.map((entry) => entryLines(entry, width, theme));
+  const total = blocks.reduce((count, lines) => count + lines.length, 0);
+  const maxScroll = Math.max(0, total - height);
+  // Hold the top visible row steady as streaming appends text below the viewport.
+  const growth = state.scrollOffset > 0 ? maxScroll - (state.previousMaxScroll ?? maxScroll) : 0;
+  const offset = Math.max(0, Math.min(maxScroll, state.scrollOffset + growth));
+  let skip = maxScroll - offset;
+  const lines: string[] = [];
+  for (const block of blocks) {
+    if (skip >= block.length) {
+      skip -= block.length;
+      continue;
+    }
+    for (let i = skip; i < block.length && lines.length < height; i++) lines.push(block[i]!);
+    if (lines.length >= height) break;
+    skip = 0;
   }
-
-  if (state.running) {
-    allLines.push(
-      fitWidth(
-        `   ${styleText(state.spinnerFrame, { fg: theme.primary, bold: true })} ${styleText(sanitizeSingleLine(state.statusLabel), { fg: theme.textMuted })}`,
-        width,
-        theme.bg,
-      ),
-    );
-  }
-
-  const maxScroll = Math.max(0, allLines.length - height);
-  const clampedScroll = Math.max(0, Math.min(state.scrollOffset, maxScroll));
-  const end = allLines.length - clampedScroll;
-  const start = Math.max(0, end - height);
-  const slice = allLines.slice(start, end);
-
-  while (slice.length < height) {
-    slice.push(fitWidth("", width, theme.bg));
-  }
-
-  if (clampedScroll > 0 && slice.length > 0) {
-    const indicator = styleText(` ↓ ${clampedScroll} lines below (PgDn / scroll) `, {
-      fg: theme.bg,
-      bg: theme.secondary,
-      bold: true,
-    });
-    const pad = Math.max(0, width - visibleLength(indicator) - 2);
-    slice[slice.length - 1] = fitWidth(`${" ".repeat(pad)}${indicator}`, width, theme.bg);
-  }
-
-  return { lines: slice, maxScroll };
+  while (lines.length < height) lines.push(fitWidth("", width, theme.bg));
+  return { lines, maxScroll, offset };
 }
 
 function buildSidebarLines(state: TuiRenderState, width: number, height: number): Array<string> {
@@ -431,12 +433,8 @@ function buildSidebarLines(state: TuiRenderState, width: number, height: number)
     );
   }
   pushRow(
-    styleText(`● ${clipAnsi(sanitizeSingleLine(`${state.provider}/${state.model}`), inner - 2)}`, {
-      fg: theme.primary,
-    }),
+    styleText(`Thread  ${sanitizeSingleLine(state.threadId.slice(0, 8))}`, { fg: theme.textMuted }),
   );
-  pushRow(styleText(`mode: ${state.runtimeMode}`, { fg: theme.textMuted }));
-  pushRow(styleText(`id: ${state.threadId.slice(0, 8)}`, { fg: theme.textMuted }));
 
   section(`AGENTS (${Math.max(1, state.agents.length)})`);
   if (state.agents.length === 0) {
@@ -444,7 +442,7 @@ function buildSidebarLines(state: TuiRenderState, width: number, height: number)
   } else {
     for (const agent of state.agents.slice(0, 6)) {
       const dot =
-        agent.status === "running" || agent.status === "starting"
+        (agent.active && state.running) || agent.status === "running" || agent.status === "starting"
           ? styleText("●", { fg: theme.warning })
           : agent.status === "failed"
             ? styleText("✗", { fg: theme.error })
@@ -467,8 +465,10 @@ function buildSidebarLines(state: TuiRenderState, width: number, height: number)
         : file.code.includes("D")
           ? theme.error
           : theme.success;
+      const path = sanitizeSingleLine(file.path);
+      const name = visibleLength(path) > inner - 4 ? path.slice(path.lastIndexOf("/") + 1) : path;
       pushRow(
-        `${styleText(sanitizeSingleLine(file.code), { fg: codeColor })} ${styleText(clipAnsi(sanitizeSingleLine(file.path), inner - 4), { fg: theme.text })}`,
+        `${styleText(sanitizeSingleLine(file.code), { fg: codeColor })} ${styleText(clipAnsi(name, inner - 4), { fg: theme.text })}`,
       );
     }
     if (state.modifiedFiles.length > 8) {
@@ -476,22 +476,18 @@ function buildSidebarLines(state: TuiRenderState, width: number, height: number)
     }
   }
 
-  section("SHORTCUTS");
-  pushRow(
-    `${styleText("Ctrl+P", { fg: theme.primary })} ${styleText("Palette", { fg: theme.textMuted })}`,
-  );
-  pushRow(
-    `${styleText("Ctrl+O", { fg: theme.primary })} ${styleText("Models", { fg: theme.textMuted })}`,
-  );
-  pushRow(
-    `${styleText("Ctrl+B", { fg: theme.primary })} ${styleText("Sidebar", { fg: theme.textMuted })}`,
-  );
-  pushRow(
-    `${styleText("Ctrl+N", { fg: theme.primary })} ${styleText("New chat", { fg: theme.textMuted })}`,
-  );
-  pushRow(
-    `${styleText("Ctrl+C", { fg: theme.primary })} ${styleText("Stop / Quit", { fg: theme.textMuted })}`,
-  );
+  if (rows.length + 5 <= height) {
+    section("SHORTCUTS");
+    for (const [key, label] of [
+      ["Ctrl+N", "New chat"],
+      ["Ctrl+B", "Hide sidebar"],
+      ["/theme", "Change theme"],
+    ] as const) {
+      pushRow(
+        `${styleText(key.padEnd(8), { fg: theme.primary })}${styleText(label, { fg: theme.textMuted })}`,
+      );
+    }
+  }
 
   while (rows.length < height) {
     rows.push(fitWidth(styleText("│", { fg: theme.border }), width, theme.bgPanel));
@@ -521,45 +517,30 @@ function buildComposerLines(
     theme.bg,
   );
 
-  const rawLines = state.inputText.split("\n");
-  const maxVisibleInputRows = Math.max(1, Math.min(4, state.rows - 6));
-
-  // Compute cursor (row, col) inside rawLines
-  let remaining = state.inputCursor;
-  let cursorLineIdx = 0;
-  let cursorColInLine = 0;
-  for (let i = 0; i < rawLines.length; i++) {
-    const lineLen = rawLines[i]?.length ?? 0;
-    if (remaining <= lineLen) {
-      cursorLineIdx = i;
-      cursorColInLine = remaining;
-      break;
-    }
-    remaining -= lineLen + 1;
-  }
-
-  const startLine = Math.max(0, cursorLineIdx - maxVisibleInputRows + 1);
-  const visibleInputLines = rawLines.slice(startLine, startLine + maxVisibleInputRows);
-  const lines: Array<string> = [top];
   const textWidth = Math.max(1, inner - 2);
-  const cursorView = scrollToCursor(rawLines[cursorLineIdx] ?? "", cursorColInLine, textWidth);
-
-  visibleInputLines.forEach((line, idx) => {
-    const isEmptyPlaceholder = state.inputText.length === 0 && idx === 0;
-    const prefix = idx === 0 ? styleText("› ", { fg: theme.primary, bold: true }) : "  ";
-    const bodyText = isEmptyPlaceholder
-      ? styleText(
-          state.running
-            ? "Agent is working… (Ctrl+C to stop)"
-            : "Ask anything… (/ for commands, Ctrl+P palette, Ctrl+O models)",
-          { fg: theme.textMuted },
-        )
-      : styleText(
-          startLine + idx === cursorLineIdx
-            ? cursorView.text
-            : clipAnsi(sanitizeSingleLine(line), textWidth),
-          { fg: theme.text },
-        );
+  const { rows, index, column } = composerRows(
+    { text: state.inputText, cursor: state.inputCursor },
+    textWidth,
+  );
+  const maxRows = Math.max(1, Math.min(6, Math.floor(state.rows / 3), state.rows - 4));
+  const { start, end } = computePickerWindow(rows.length, index, maxRows);
+  const lines: Array<string> = [top];
+  rows.slice(start, end).forEach(({ text }, idx) => {
+    const marker =
+      idx === 0 && start > 0
+        ? "↑ "
+        : idx === 0
+          ? "› "
+          : start + idx === end - 1 && end < rows.length
+            ? "↓ "
+            : "  ";
+    const prefix = styleText(marker, { fg: theme.primary, bold: true });
+    const bodyText =
+      state.inputText.length === 0
+        ? styleText(state.running ? "Write a follow-up…" : "Ask Scout anything…", {
+            fg: theme.textMuted,
+          })
+        : styleText(sanitizeSingleLine(text), { fg: theme.text });
     const leftBorder = styleText("│", { fg: borderColor });
     const rightBorder = styleText("│", { fg: borderColor });
     const rowContent = `${leftBorder} ${fitWidth(`${prefix}${bodyText}`, inner, theme.bgPanel)} ${rightBorder}`;
@@ -568,8 +549,8 @@ function buildComposerLines(
 
   lines.push(bottom);
 
-  const cursorRowOffset = 1 + (cursorLineIdx - startLine);
-  const cursorCol = Math.min(width - 3, 4 + cursorView.column);
+  const cursorRowOffset = 1 + index - start;
+  const cursorCol = Math.min(width - 3, 4 + column);
   return { lines, cursorRowOffset, cursorCol };
 }
 
@@ -628,17 +609,23 @@ function choiceRow(content: string, selected: boolean, box: ModalBox): string {
 
 function listModalRows(modal: ListModal, box: ModalBox): Array<string> {
   const { theme } = box;
+  const filtered = filterModalItems(modal.items, modal.query);
   const backHint = modal.allowBack ? " · ← back" : "";
   const title = styleText(sanitizeSingleLine(modal.title), { fg: theme.primary, bold: true });
   const hint = styleText(`↑/↓ · Enter${backHint} · Esc`, { fg: theme.textMuted });
   const gap = Math.max(2, box.inner - visibleLength(title) - visibleLength(hint));
+  const count = styleText(`${filtered.length} of ${modal.items.length}`, { fg: theme.textMuted });
+  const space = Math.max(1, box.inner - visibleLength(count) - 3);
   const filter =
     modal.query.length > 0
-      ? styleText(scrollToCursor(modal.query, modal.query.length, box.inner - 2).text, {
+      ? styleText(scrollToCursor(modal.query, modal.query.length, space).text, {
           fg: theme.text,
         })
       : styleText("Type to filter…", { fg: theme.textMuted });
-  const filterRow = box.row(`${styleText("⌕ ", { fg: theme.primary })}${filter}`, theme.bgElement);
+  const filterRow = box.row(
+    `${styleText("› ", { fg: theme.primary })}${fitWidth(filter, space)} ${count}`,
+    theme.bgElement,
+  );
   const roomy = box.height >= 10;
   const head = [
     box.row(`${title}${" ".repeat(gap)}${hint}`),
@@ -648,9 +635,13 @@ function listModalRows(modal: ListModal, box: ModalBox): Array<string> {
     ...(roomy ? [box.divider, filterRow, box.divider] : [filterRow]),
   ];
 
-  const filtered = filterModalItems(modal.items, modal.query);
   if (filtered.length === 0) {
-    return [...head, box.row(styleText("  (no matches)", { fg: theme.textMuted }))];
+    return [
+      ...head,
+      box.row(
+        styleText("  No matches. Backspace to edit or Esc to close.", { fg: theme.textMuted }),
+      ),
+    ];
   }
   const cursor = Math.max(0, Math.min(modal.cursor, filtered.length - 1));
   const items = filtered.map((item, index) => {
@@ -782,52 +773,39 @@ function overlayModal(
   }
 }
 
+export function sidebarColumns(cols: number, open: boolean) {
+  return open && cols >= 100 ? Math.min(32, Math.floor(cols * 0.25)) : 0;
+}
+
 export function renderTuiFrame(state: TuiRenderState): {
   readonly frame: ScreenFrame;
   readonly maxScroll: number;
+  readonly offset: number;
+  readonly pageSize: number;
 } {
   const { rows, cols, theme } = state;
 
-  // 1. Top Header Bar (1 row)
-  const leftHeader = [
-    styleText(" ◆ scout ", { fg: theme.bg, bg: theme.primary, bold: true }),
-    " ",
-    styleText(
-      clipAnsi(
-        sanitizeSingleLine(state.threadTitle || state.projectTitle),
-        Math.max(12, Math.floor(cols * 0.3)),
-      ),
-      {
-        fg: theme.text,
-        bold: true,
-      },
-    ),
-    ...(state.branch
-      ? [" ", styleText(`[${sanitizeSingleLine(state.branch)}]`, { fg: theme.secondary })]
-      : []),
-  ].join("");
-  const rightHeader = [
-    styleText(sanitizeSingleLine(`${state.provider}/${state.model}`), { fg: theme.primary }),
-    styleText(" · ", { fg: theme.textMuted }),
-    styleText(state.runtimeMode, { fg: theme.textMuted }),
-    ...(state.agents.length > 1
-      ? [
-          styleText(" · ", { fg: theme.textMuted }),
-          styleText(`⚡${state.agents.length}`, { fg: theme.accent }),
-        ]
-      : []),
-  ].join("");
-  const headerGap = Math.max(1, cols - visibleLength(leftHeader) - visibleLength(rightHeader) - 1);
+  const sidebarWidth = sidebarColumns(cols, state.sidebarOpen);
+  const mainWidth = cols - sidebarWidth;
+  const badge = styleText(" ◆ scout ", { fg: theme.bg, bg: theme.primary, bold: true });
+  const model = sanitizeSingleLine(state.model === "default" ? state.provider : state.model);
+  const mode = sanitizeSingleLine(state.runtimeMode);
+  const right =
+    cols >= 46 && visibleLength(model) + visibleLength(mode) + 28 <= cols
+      ? `${styleText(model, { fg: theme.secondary })}  ·  ${mode}`
+      : cols >= 36
+        ? mode
+        : "";
+  const title = clipAnsi(
+    sanitizeSingleLine(state.threadTitle || state.projectTitle),
+    Math.max(0, cols - visibleLength(right) - 14),
+  );
+  const gap = Math.max(1, cols - visibleLength(title) - visibleLength(right) - 12);
   const headerLine = fitWidth(
-    `${leftHeader}${" ".repeat(headerGap)}${rightHeader} `,
+    `${badge}  ${styleText(title, { fg: theme.text, bold: true })}${" ".repeat(gap)}${styleText(right, { fg: theme.textMuted })} `,
     cols,
     theme.bgPanel,
   );
-
-  // 2. Composer + optional slash suggestions popup
-  const showSidebar = state.sidebarOpen && cols >= 100;
-  const sidebarWidth = showSidebar ? Math.min(32, Math.max(24, Math.floor(cols * 0.25))) : 0;
-  const mainWidth = cols - sidebarWidth;
 
   const composer = buildComposerLines(state, mainWidth);
   const suggestionsCount =
@@ -835,36 +813,58 @@ export function renderTuiFrame(state: TuiRenderState): {
       ? Math.max(0, Math.min(6, state.slashSuggestions.length, rows - 3 - composer.lines.length))
       : 0;
 
-  // 3. Bottom Status Bar (1 row)
+  const bodyHeight = Math.max(0, rows - 2 - composer.lines.length - suggestionsCount);
+  const transcript = buildTranscriptLines(state, mainWidth, bodyHeight);
+  const selected = Math.max(0, Math.min(state.slashIndex ?? 0, state.slashSuggestions.length - 1));
   const statusLeft = state.toast
     ? styleText(` ${sanitizeSingleLine(state.toast.text)}`, {
-        fg:
-          state.toast.tone === "error"
-            ? theme.error
-            : state.toast.tone === "warning"
-              ? theme.warning
-              : state.toast.tone === "success"
-                ? theme.success
-                : theme.secondary,
+        fg: {
+          error: theme.error,
+          warning: theme.warning,
+          success: theme.success,
+          info: theme.secondary,
+        }[state.toast.tone],
         bold: true,
       })
-    : state.running
-      ? ` ${styleText(state.spinnerFrame, { fg: theme.primary })} ${styleText(sanitizeSingleLine(state.statusLabel), { fg: theme.text })}`
-      : ` ${styleText("●", { fg: theme.success })} ${styleText(`${state.readyProviderCount}/${state.providerCount} providers`, { fg: theme.textMuted })}`;
-  const statusRight = styleText("Ctrl+P palette · Ctrl+O models · Ctrl+B sidebar · Ctrl+Q quit ", {
-    fg: theme.textMuted,
-  });
-  const statusGap = Math.max(1, cols - visibleLength(statusLeft) - visibleLength(statusRight));
+    : suggestionsCount
+      ? styleText(` ${selected + 1}/${state.slashSuggestions.length} commands`, {
+          fg: theme.primary,
+        })
+      : transcript.offset > 0
+        ? styleText(` ↓ ${transcript.offset} below · Esc to latest`, { fg: theme.secondary })
+        : state.running
+          ? styleText(` ${state.spinnerFrame} ${sanitizeSingleLine(state.statusLabel)}`, {
+              fg: theme.primary,
+            })
+          : styleText(` ● ${state.readyProviderCount}/${state.providerCount} providers`, {
+              fg: state.readyProviderCount ? theme.success : theme.warning,
+            });
+  const exact = state.inputText.toLowerCase() === state.slashSuggestions[selected]?.command;
+  const hints = suggestionsCount
+    ? exact
+      ? ["Enter run", "Tab complete", "Esc close"]
+      : ["↑↓ select", "Tab complete", "Esc close"]
+    : state.modal
+      ? []
+      : state.running
+        ? ["Ctrl+C stop", "Ctrl+P palette"]
+        : state.inputText
+          ? [
+              state.inputText.startsWith("/") ? "Enter run" : "Enter send",
+              "Ctrl+J newline",
+              "Ctrl+C clear",
+            ]
+          : ["/ commands", "Ctrl+P palette", "Ctrl+Q quit"];
+  const available = cols - visibleLength(statusLeft) - 2;
+  while (hints.length && hints.join("  ·  ").length > available) hints.pop();
+  const statusRight = styleText(hints.join("  ·  "), { fg: theme.textMuted });
   const statusLine = fitWidth(
-    `${statusLeft}${" ".repeat(statusGap)}${statusRight}`,
+    `${statusLeft}${" ".repeat(Math.max(1, available - visibleLength(statusRight) + 1))}${statusRight} `,
     cols,
     theme.bgPanel,
   );
-
-  // 4. Main Body (Transcript + optional Sidebar)
-  const bodyHeight = Math.max(0, rows - 2 - composer.lines.length - suggestionsCount);
-  const transcript = buildTranscriptLines(state, mainWidth, bodyHeight);
-  const sidebarLines = showSidebar ? buildSidebarLines(state, sidebarWidth, rows - 2) : undefined;
+  const sidebarLines =
+    sidebarWidth > 0 ? buildSidebarLines(state, sidebarWidth, rows - 2) : undefined;
 
   const frameLines: Array<string> = [headerLine];
   let bodyRow = 0;
@@ -876,12 +876,21 @@ export function renderTuiFrame(state: TuiRenderState): {
     bodyRow += 1;
   }
 
-  // Optional floating slash-command suggestions right above the composer
-  for (const suggestion of state.slashSuggestions.slice(0, suggestionsCount)) {
-    const text = `  ${styleText(sanitizeSingleLine(suggestion.command).padEnd(14), { fg: theme.primary, bold: true })} ${styleText(sanitizeSingleLine(suggestion.description), { fg: theme.textMuted })}`;
-    const right = sidebarLines ? (sidebarLines[bodyRow] ?? "") : "";
-    frameLines.push(`${fitWidth(text, mainWidth, theme.bgElement)}${right}`);
-    bodyRow += 1;
+  const window = computePickerWindow(state.slashSuggestions.length, selected, suggestionsCount);
+  for (let i = window.start; i < window.end; i++) {
+    const suggestion = state.slashSuggestions[i]!;
+    const active = i === selected;
+    const label = styleText(
+      `${active ? " ▸ " : "   "}${sanitizeSingleLine(suggestion.command).padEnd(13)}`,
+      { fg: theme.primary, bold: active },
+    );
+    const detail = styleText(sanitizeSingleLine(suggestion.description), {
+      fg: active ? theme.text : theme.textMuted,
+    });
+    const right = sidebarLines?.[bodyRow++] ?? "";
+    frameLines.push(
+      `${fitWidth(label + detail, mainWidth, active ? theme.bgSelected : theme.bgElement)}${right}`,
+    );
   }
 
   const composerStartRow = frameLines.length;
@@ -910,5 +919,7 @@ export function renderTuiFrame(state: TuiRenderState): {
       cursorCol: composer.cursorCol,
     },
     maxScroll: transcript.maxScroll,
+    offset: transcript.offset,
+    pageSize: Math.max(1, bodyHeight - 1),
   };
 }

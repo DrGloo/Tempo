@@ -43,12 +43,19 @@ import {
   type FrameSignal,
   type ListedThread,
 } from "../codeSession.ts";
-import { composerFrom, editComposer, emptyComposer, insertText } from "./composer.ts";
+import {
+  composerFrom,
+  editComposer,
+  emptyComposer,
+  insertText,
+  moveComposerRow,
+} from "./composer.ts";
 import { createDelegation } from "./delegation.ts";
 import { createTerminalInputParser, type TuiInputEvent } from "./inputParser.ts";
 import {
   filterModalItems,
   renderTuiFrame,
+  sidebarColumns,
   type TuiModalItem,
   type TuiModalState,
   type TuiRenderState,
@@ -74,7 +81,7 @@ import {
   questionModal,
   REQUEST_ARM_DELAY_MS,
 } from "./requests.ts";
-import { AlternateScreen } from "./screen.ts";
+import { AlternateScreen, adjacentCursor } from "./screen.ts";
 import { TUI_THEME_IDS, TUI_THEMES, type TuiThemeId } from "./themes.ts";
 import { createThreadView } from "./threadView.ts";
 import { entriesFromProjection } from "./transcript.ts";
@@ -105,6 +112,8 @@ const SLASH_SUGGESTIONS: ReadonlyArray<{ readonly command: string; readonly desc
     { command: "/clear", description: "Clear transcript view" },
     { command: "/stop", description: "Stop the running agent (Ctrl+C)" },
     { command: "/help", description: "Show commands & shortcuts" },
+    { command: "/status", description: "Inspect this session and its connection" },
+    { command: "/resume", description: "Resume a session by index or ID" },
     { command: "/exit", description: "Quit Scout (Ctrl+Q)" },
   ];
 
@@ -147,6 +156,20 @@ export const runCodeTui = Effect.fn("cli.code.tui.run")(function* (options: RunT
   let composer = emptyComposer;
   const inputHistory: Array<string> = [];
   let historyIndex = -1;
+  let savedDraft = emptyComposer;
+  let slashIndex = 0;
+  let slashDismissed = false;
+  let pageSize = 1;
+  let batchingInput = false;
+  let needsRender = false;
+
+  const setComposer = (next: typeof composer) => {
+    if (next.text !== composer.text) {
+      slashIndex = 0;
+      slashDismissed = false;
+    }
+    composer = next;
+  };
 
   let listModal: ListModal | undefined;
   let modal: TuiModalState | undefined;
@@ -201,12 +224,19 @@ export const runCodeTui = Effect.fn("cli.code.tui.run")(function* (options: RunT
 
   const slashSuggestions = () => {
     const { text } = composer;
-    if (!text.startsWith("/") || /\s/.test(text)) return [];
-    return SLASH_SUGGESTIONS.filter((entry) => entry.command.startsWith(text.toLowerCase()));
+    if (slashDismissed || !text.startsWith("/") || /\s/.test(text)) return [];
+    const prefix = text.toLowerCase();
+    const matches = SLASH_SUGGESTIONS.filter((entry) => entry.command.startsWith(prefix));
+    const exact = matches.find((entry) => entry.command === prefix);
+    return exact ? [exact] : matches;
   };
 
   const render = () => {
     modal = deriveModal();
+    if (batchingInput) {
+      needsRender = true;
+      return;
+    }
     const result = renderTuiFrame({
       rows: output.rows || 24,
       cols: output.columns || 80,
@@ -228,9 +258,11 @@ export const runCodeTui = Effect.fn("cli.code.tui.run")(function* (options: RunT
       sidebarOpen,
       entries: view.entries,
       scrollOffset,
+      previousMaxScroll: maxScroll,
+      slashIndex,
       running: isRunning(),
       spinnerFrame: SPINNER_FRAMES[spinnerIndex] ?? "⠋",
-      statusLabel: view.statusLabel,
+      statusLabel: isRunning() ? view.runningLabel() : view.statusLabel,
       inputText: composer.text,
       inputCursor: composer.cursor,
       slashSuggestions: slashSuggestions(),
@@ -240,7 +272,8 @@ export const runCodeTui = Effect.fn("cli.code.tui.run")(function* (options: RunT
       toast,
     });
     maxScroll = result.maxScroll;
-    scrollOffset = Math.min(scrollOffset, maxScroll);
+    scrollOffset = result.offset;
+    pageSize = result.pageSize;
     screen.render(result.frame);
   };
 
@@ -509,7 +542,7 @@ export const runCodeTui = Effect.fn("cli.code.tui.run")(function* (options: RunT
       case "help":
         appendEntry(
           "system",
-          "Shortcuts: Ctrl+P palette · Ctrl+O provider/model · Ctrl+B sidebar · Ctrl+N new · Ctrl+C stop · Ctrl+Q quit · Commands: /model, /providers, /delegate, /fanout, /agents, /wait, /pending, /threads, /theme, /mode, /diff, /new",
+          "Ctrl+P palette · Ctrl+O models · Ctrl+B sidebar · Ctrl+N new · Ctrl+Q quit\nCtrl+J newline · ↑↓ edit or recall · Ctrl+C stop or clear\nPgUp/PgDn scroll · Esc latest · / commands · Tab complete",
         );
         return;
       case "providers":
@@ -603,13 +636,19 @@ export const runCodeTui = Effect.fn("cli.code.tui.run")(function* (options: RunT
     yield* dispatchPrompt(trimmed);
   });
 
+  const toggleSidebar = () => {
+    if ((output.columns || 80) < 100)
+      return showToast("Widen the terminal to 100 columns for the sidebar.");
+    sidebarOpen = !sidebarOpen;
+    render();
+  };
+
   const runPaletteAction = (action: PaletteAction) => {
     switch (action) {
+      case "sidebar":
+        return toggleSidebar();
       case "models":
         return runTask(browseProviders());
-      case "sidebar":
-        sidebarOpen = !sidebarOpen;
-        return render();
       case "agents":
         return runTask(openAgents());
       case "pending":
@@ -695,6 +734,17 @@ export const runCodeTui = Effect.fn("cli.code.tui.run")(function* (options: RunT
     }
     if (event.name === "up" || (ctrl && event.str === "p")) return move(-1);
     if (event.name === "down" || (ctrl && event.str === "n")) return move(1);
+    if (filtered.length && ["home", "end", "pageup", "pagedown"].includes(event.name)) {
+      const last = filtered.length - 1;
+      const jump = Math.max(1, Math.min(12, (output.rows || 24) - 8));
+      const cursor =
+        event.name === "home"
+          ? 0
+          : event.name === "end"
+            ? last
+            : Math.max(0, Math.min(last, list.cursor + (event.name === "pageup" ? -jump : jump)));
+      return openList({ ...list, cursor });
+    }
     if (event.name === "left" && list.allowBack && list.query.length === 0) return openProviders();
     if (event.name === "return") {
       const picked = filtered[Math.max(0, Math.min(list.cursor, filtered.length - 1))];
@@ -703,7 +753,11 @@ export const runCodeTui = Effect.fn("cli.code.tui.run")(function* (options: RunT
     }
     if (event.name === "backspace") {
       if (list.query.length > 0) {
-        openList({ ...list, query: list.query.slice(0, -1), cursor: 0 });
+        openList({
+          ...list,
+          query: list.query.slice(0, adjacentCursor(list.query, list.query.length, -1)),
+          cursor: 0,
+        });
       } else if (list.allowBack) {
         openProviders();
       }
@@ -771,7 +825,7 @@ export const runCodeTui = Effect.fn("cli.code.tui.run")(function* (options: RunT
 
   const handleShortcut = (event: KeyEvent): boolean => {
     if (event.name === "pageup" || event.name === "pagedown") {
-      const step = event.name === "pageup" ? 8 : -8;
+      const step = event.name === "pageup" ? pageSize : -pageSize;
       scrollOffset = Math.max(0, Math.min(maxScroll, scrollOffset + step));
       render();
       return true;
@@ -780,7 +834,7 @@ export const runCodeTui = Effect.fn("cli.code.tui.run")(function* (options: RunT
       runTask(browseProviders());
       return true;
     }
-    if (event.name === "escape" && delegation.isWaiting()) {
+    if (event.name === "escape" && !slashSuggestions().length && delegation.isWaiting()) {
       runTask(delegation.cancelWait());
       return true;
     }
@@ -800,8 +854,7 @@ export const runCodeTui = Effect.fn("cli.code.tui.run")(function* (options: RunT
         runTask(browseProviders());
         return true;
       case "b":
-        sidebarOpen = !sidebarOpen;
-        render();
+        toggleSidebar();
         return true;
       case "n":
         runTask(startNewThread());
@@ -813,7 +866,8 @@ export const runCodeTui = Effect.fn("cli.code.tui.run")(function* (options: RunT
         if (delegation.isWaiting()) runTask(delegation.cancelWait());
         else if (isRunning()) runTask(stopAgent());
         else if (composer.text.length > 0) {
-          composer = emptyComposer;
+          historyIndex = -1;
+          setComposer(emptyComposer);
           render();
         } else requestExit();
         return true;
@@ -825,30 +879,58 @@ export const runCodeTui = Effect.fn("cli.code.tui.run")(function* (options: RunT
   const browseHistory = (step: number) => {
     const next = Math.min(inputHistory.length - 1, historyIndex + step);
     if (next === historyIndex || next < -1) return;
+    if (historyIndex === -1) savedDraft = composer;
     historyIndex = next;
-    composer = composerFrom(inputHistory[historyIndex] ?? "");
+    setComposer(next === -1 ? savedDraft : composerFrom(inputHistory[next]!));
+    slashDismissed = true;
     render();
   };
 
   const handleComposerKey = (event: KeyEvent) => {
-    if (event.name === "tab") {
-      const first = slashSuggestions()[0];
-      if (first === undefined) return;
-      composer = composerFrom(`${first.command} `);
+    const suggestions = slashSuggestions();
+    const selected = suggestions[slashIndex];
+    if (selected && (event.name === "up" || event.name === "down")) {
+      slashIndex =
+        (slashIndex + (event.name === "up" ? -1 : 1) + suggestions.length) % suggestions.length;
+      return render();
+    }
+    if (event.name === "escape") {
+      if (selected) slashDismissed = true;
+      else scrollOffset = 0;
+      return render();
+    }
+    if (
+      selected &&
+      (event.name === "tab" ||
+        (event.name === "return" &&
+          !event.shift &&
+          selected.command !== composer.text.toLowerCase()))
+    ) {
+      historyIndex = -1;
+      setComposer(composerFrom(`${selected.command} `));
       return render();
     }
     if (event.name === "return" && !event.shift) {
       const { text } = composer;
-      composer = emptyComposer;
+      if (!text.trim()) return;
+      setComposer(emptyComposer);
+      historyIndex = -1;
       render();
       return runTask(handleSubmit(text));
     }
-    if ((event.name === "up" || event.name === "down") && !composer.text.includes("\n")) {
-      return browseHistory(event.name === "up" ? 1 : -1);
+    if (event.name === "up" || event.name === "down") {
+      const cols = output.columns || 80;
+      const width = Math.max(1, cols - sidebarColumns(cols, sidebarOpen) - 6);
+      const direction = event.name === "up" ? -1 : 1;
+      const moved = moveComposerRow(composer, width, direction);
+      if (!moved) return browseHistory(-direction);
+      setComposer(moved);
+      return render();
     }
     const next = editComposer(composer, event);
     if (next === undefined) return;
-    composer = next;
+    if (next.text !== composer.text) historyIndex = -1;
+    setComposer(next);
     render();
   };
 
@@ -871,7 +953,8 @@ export const runCodeTui = Effect.fn("cli.code.tui.run")(function* (options: RunT
   const handlePaste = (text: string) => {
     const singleLine = text.replaceAll(/\s+/g, " ");
     if (modal === undefined) {
-      composer = insertText(composer, text);
+      historyIndex = -1;
+      setComposer(insertText(composer, text));
     } else if (modal.kind === "list") {
       listModal = { ...modal, query: `${modal.query}${singleLine}`, cursor: 0 };
     } else if (modal.kind === "question") {
@@ -888,15 +971,27 @@ export const runCodeTui = Effect.fn("cli.code.tui.run")(function* (options: RunT
       if (count > 0) openList({ ...modal, cursor: (modal.cursor + direction + count) % count });
       return;
     }
-    scrollOffset = Math.max(0, Math.min(maxScroll, scrollOffset - direction * 3));
+    if (modal) return;
+    const suggestions = slashSuggestions();
+    if (suggestions.length > 0) {
+      slashIndex = Math.max(0, Math.min(suggestions.length - 1, slashIndex + direction));
+    } else {
+      scrollOffset = Math.max(0, Math.min(maxScroll, scrollOffset - direction * 3));
+    }
     render();
   };
 
   const handleInput = (events: ReadonlyArray<TuiInputEvent>) => {
+    batchingInput = true;
     for (const event of events) {
       if (event.kind === "paste") handlePaste(event.text);
       else if (event.kind === "mouse") handleWheel(event.button);
       else handleKeyEvent(event);
+    }
+    batchingInput = false;
+    if (needsRender) {
+      needsRender = false;
+      render();
     }
   };
 
