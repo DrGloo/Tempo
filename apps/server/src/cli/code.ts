@@ -39,6 +39,7 @@ import {
   createThread,
   detectGitBranch,
   fetchProviders,
+  listProjects,
   loadThread,
   newCommandId,
   resolveWithAutoEnable,
@@ -50,13 +51,6 @@ import { sanitizeSingleLine, sanitizeTerminalText } from "./tui/screen.ts";
 import { TUI_THEME_IDS, type TuiThemeId } from "./tui/themes.ts";
 
 const decodeRuntimeMode = Schema.decodeUnknownEffect(RuntimeMode);
-
-const ProjectListResult = Schema.Struct({
-  projects: Schema.Array(
-    Schema.Struct({ id: ProjectId, title: Schema.String, workspaceRoot: Schema.String }),
-  ),
-  nextCursor: Schema.NullOr(Schema.Int),
-});
 
 const ProjectCreateResult = Schema.Struct({
   id: ProjectId,
@@ -79,18 +73,7 @@ const resolveOrCreateProject = Effect.fn("cli.code.resolveOrCreateProject")(func
   connection: CodeServerConnection,
   targetPath: string,
 ) {
-  const projects: Array<{ id: ProjectId; title: string; workspaceRoot: string }> = [];
-  let cursor: number | null = 0;
-  while (cursor !== null) {
-    const page: typeof ProjectListResult.Type = yield* callMcpTool(
-      connection,
-      "tempo_project_list",
-      { cursor, limit: 100 },
-      ProjectListResult,
-    );
-    projects.push(...page.projects);
-    cursor = page.nextCursor;
-  }
+  const projects = yield* listProjects(connection);
 
   const byId = projects.find((project) => project.id === targetPath);
   if (byId !== undefined) return byId;
@@ -243,7 +226,7 @@ const openThread = Effect.fn("cli.code.openThread")(function* (
     return yield* new CodeCliError({ detail: modelSelection.error });
   }
   const title = TrimmedNonEmptyString.make(
-    Option.getOrElse(flags.title, () => `${project.title} (CLI)`).trim(),
+    Option.getOrElse(flags.title, () => "New thread").trim(),
   );
 
   if (Option.isNone(flags.worktree)) {

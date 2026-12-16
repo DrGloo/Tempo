@@ -193,6 +193,51 @@ function wrapLine(rawLine: string, width: number): Array<string> {
   return out;
 }
 
+/**
+ * Coalesces draw requests so a burst of streamed tokens costs one frame, and waits for a slow
+ * terminal (such as over SSH) to drain instead of queueing frames behind it.
+ */
+export function createFrameScheduler(
+  draw: () => void,
+  output: Pick<NodeJS.WriteStream, "writableNeedDrain" | "once" | "off">,
+  intervalMs = 33,
+) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let draining = false;
+  let lastDrawnAt = -intervalMs;
+
+  const onDrain = () => {
+    draining = false;
+    request();
+  };
+
+  const flush = () => {
+    timer = undefined;
+    if (output.writableNeedDrain) {
+      draining = true;
+      output.once("drain", onDrain);
+      return;
+    }
+    lastDrawnAt = performance.now();
+    draw();
+  };
+
+  const request = () => {
+    if (timer !== undefined || draining) return;
+    // @effect-diagnostics-next-line globalTimers:off -- Cleared by cancel on teardown.
+    timer = setTimeout(flush, Math.max(0, lastDrawnAt + intervalMs - performance.now()));
+  };
+
+  const cancel = () => {
+    if (timer !== undefined) clearTimeout(timer);
+    timer = undefined;
+    if (draining) output.off("drain", onDrain);
+    draining = false;
+  };
+
+  return { request, cancel };
+}
+
 export interface ScreenFrame {
   readonly lines: ReadonlyArray<string>;
   readonly cursorRow?: number | undefined;
@@ -206,6 +251,7 @@ export interface ScreenFrame {
  */
 export class AlternateScreen {
   private prevLines: Array<string> = [];
+  private prevCursor = "";
   private active = false;
   private readonly output: NodeJS.WriteStream;
 
@@ -262,11 +308,15 @@ export class AlternateScreen {
       }
     }
 
+    let cursor = "";
     if (frame.showCursor && frame.cursorRow !== undefined && frame.cursorCol !== undefined) {
       const clampedRow = Math.max(1, Math.min(rows, frame.cursorRow + 1));
       const clampedCol = Math.max(1, Math.min(cols, frame.cursorCol + 1));
-      chunks.push(`\x1b[${clampedRow};${clampedCol}H\x1b[?25h`);
+      cursor = `\x1b[${clampedRow};${clampedCol}H\x1b[?25h`;
     }
+    if (chunks.length === 1 && cursor === this.prevCursor) return;
+    this.prevCursor = cursor;
+    chunks.push(cursor);
 
     chunks.push("\x1b[?2026l");
     this.output.write(chunks.join(""));
