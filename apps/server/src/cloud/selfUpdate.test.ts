@@ -183,6 +183,33 @@ const makeHarness = Effect.fn("test.make_self_update_harness")(function* (
 });
 
 it.layer(NodeServices.layer)("server self update", (it) => {
+  it.effect("only trusts signed migration metadata for the selected release", () =>
+    Effect.gen(function* () {
+      const version = "1.2.0-nightly.20261216.1";
+      const signed = signChecksums(`# tempo ${version} migration 139\n`, testReleaseKey.privateKey);
+      const { selfUpdate } = yield* makeHarness({
+        httpClient: HttpClient.make((request) => {
+          const body = request.url.endsWith("/nightly.json")
+            ? JSON.stringify({ tag_name: "v" + version })
+            : request.url.endsWith("/latest-linux.yml")
+              ? "version: 1.1.0"
+              : request.url.endsWith("/v1.1.0/SHA256SUMS")
+                ? "legacy checksums"
+                : signed;
+          return Effect.succeed(HttpClientResponse.fromWeb(request, new Response(body)));
+        }),
+      });
+      expect(yield* selfUpdate.getRelease({ spec: "nightly" })).toEqual({
+        version,
+        databaseMigration: 139,
+      });
+      expect(yield* selfUpdate.getRelease({ spec: "latest" })).toEqual({ version: "1.1.0" });
+      expect((yield* Effect.flip(selfUpdate.getRelease({ spec: "1.0.0" })))._tag).toBe(
+        "ServerNpmReleaseError",
+      );
+    }),
+  );
+
   it.effect.each([
     { asset: "checksums", status: 504 },
     { asset: "archive", status: 503 },
