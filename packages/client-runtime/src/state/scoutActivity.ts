@@ -3,7 +3,7 @@ import * as Option from "effect/Option";
 import { Atom } from "effect/reactivity";
 import type { EnvironmentThreadShell } from "./models.ts";
 import { threadRuntimeIsActive } from "./models.ts";
-import { resolveThreadListStatus } from "./threadStatus.ts";
+import { classifyThreadActivity } from "./threadActivity.ts";
 
 type ScoutActivity = "attention" | "prompt" | "sleepy" | "happy" | "failed" | null;
 interface ActivitySnapshot {
@@ -34,15 +34,10 @@ export function createScoutActivityAtom(
         if (run.status === "failed") finished = "failed";
         else if (run.status === "completed") finished ??= "happy";
       }
-      const status = resolveThreadListStatus(thread);
-      if (status === "input" || status === "approval" || status === "request") attention = true;
-      else if (
-        thread.blockedOnThreadWait ||
-        thread.runtime?.status === "waiting" ||
-        (status === "waiting" && thread.pendingBackgroundTasks.length > 0)
-      )
-        waiting = true;
-      else if (status === "working" || status === "preparing") working = true;
+      const activity = classifyThreadActivity(thread);
+      if (activity === "attention") attention = true;
+      else if (activity === "waiting") waiting = true;
+      else if (activity === "working") working = true;
     }
     const live = attention ? "attention" : working ? "prompt" : waiting ? "sleepy" : null;
     if (live) return { active, expression: live, expiresAt: null };

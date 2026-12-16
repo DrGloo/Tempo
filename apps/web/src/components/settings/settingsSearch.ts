@@ -388,6 +388,12 @@ const SETTINGS_SEARCH_ITEMS = [
     targetId: "theme",
   },
   {
+    id: "chat-pet",
+    title: msg("Chat pet"),
+    to: "/settings/appearance",
+    searchTerms: [msg("companion"), msg("Scout"), msg("Rascal"), msg("accessories rewards")],
+  },
+  {
     id: "scout-auto",
     title: msg("React to agent activity"),
     to: "/settings/appearance",

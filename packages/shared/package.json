@@ -43,6 +43,10 @@
       "types": "./src/themeCss.ts",
       "import": "./src/themeCss.ts"
     },
+    "./chatPet": {
+      "types": "./src/chatPet.ts",
+      "import": "./src/chatPet.ts"
+    },
     "./scout": {
       "types": "./src/scout.ts",
       "import": "./src/scout.ts"
