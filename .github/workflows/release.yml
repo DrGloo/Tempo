@@ -115,6 +115,7 @@ jobs:
     outputs:
       release_channel: ${{ steps.release_meta.outputs.release_channel }}
       version: ${{ steps.release_meta.outputs.version }}
+      migration: ${{ steps.release_meta.outputs.migration }}
       tag: ${{ steps.release_meta.outputs.tag }}
       release_name: ${{ steps.release_meta.outputs.name }}
       short_sha: ${{ steps.release_meta.outputs.short_sha }}
@@ -150,6 +151,7 @@ jobs:
           NIGHTLY_SHA: ${{ needs.resolve_commit.outputs.ref }}
           NIGHTLY_RUN_NUMBER: ${{ github.run_number }}
         run: |
+          node --input-type=module -e 'import { BUILD_MIGRATION_HEAD } from "./apps/server/src/persistence/databaseMigrationHead.ts"; console.log("migration=" + BUILD_MIGRATION_HEAD)' >> "$GITHUB_OUTPUT"
           if [[ "${GITHUB_EVENT_NAME}" == "schedule" || ( "${GITHUB_EVENT_NAME}" == "workflow_dispatch" && "${DISPATCH_CHANNEL:-preview}" == "nightly" ) ]]; then
             nightly_date="$(date -u -d "$NIGHTLY_DATE" +%Y%m%d)"
 
@@ -650,6 +652,9 @@ jobs:
       # Installers verify archives against this file, so it is written from the
       # signed bytes that get uploaded, never from an earlier stage.
       - name: Write CLI archive checksums
+        env:
+          RELEASE_VERSION: ${{ needs.preflight.outputs.version }}
+          DATABASE_MIGRATION: ${{ needs.preflight.outputs.migration }}
         shell: bash
         run: |
           set -euo pipefail
@@ -660,7 +665,9 @@ jobs:
             echo "No CLI archives were produced." >&2
             exit 1
           fi
-          sha256sum "${archives[@]}" > SHA256SUMS
+          [[ "$DATABASE_MIGRATION" =~ ^[0-9]+$ ]]
+          echo "# tempo $RELEASE_VERSION migration $DATABASE_MIGRATION" > SHA256SUMS
+          sha256sum "${archives[@]}" >> SHA256SUMS
           cat SHA256SUMS
 
       # The desktop build omits the publish config for preview versions, so

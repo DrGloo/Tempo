@@ -1,6 +1,9 @@
 import {
   DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE,
   ServerSelfUpdateError,
+  ServerNpmReleaseError,
+  type ServerNpmRelease,
+  type ServerNpmReleaseInput,
   type ServerSelfUpdateCapability,
   type ServerSelfUpdateInput,
   type ServerSelfUpdateProgressEvent,
@@ -8,6 +11,8 @@ import {
   type ServerSelfUpdateResult,
 } from "@drgloo/contracts";
 import * as HostProcess from "@drgloo/shared/HostProcess";
+import { releasePublicKey, verifiedChecksums } from "@drgloo/shared/releaseSignature";
+import * as Schema from "effect/Schema";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -22,6 +27,11 @@ import { HttpClient } from "effect/http";
 
 import {
   CLI_RELEASE_BASE_URL_ENV,
+  CLI_RELEASE_CHECKSUMS_FILE,
+  CLI_RELEASES_PAGE_URL,
+  cliReleaseAssetUrl,
+  releaseAssetUrl,
+  updateFeedFileName,
   cliReleaseChannelOf,
   crossesReleaseTrack,
 } from "@drgloo/shared/cliRelease";
@@ -45,6 +55,10 @@ import { runStagedServicePreflight } from "./servicePreflight.ts";
 import * as ServiceLauncherClient from "./serviceLauncherClient.ts";
 import { decodeServiceUnit, isExactServiceVersion } from "./serviceProtocol.ts";
 
+const decodeNightlyPointer = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(Schema.Struct({ tag_name: Schema.String })),
+);
+
 export function resolveServerSelfUpdateCapability(input: {
   readonly desktopManaged: boolean;
   readonly launcherManaged: boolean;
@@ -56,6 +70,9 @@ export function resolveServerSelfUpdateCapability(input: {
 export class ServerSelfUpdate extends Context.Service<
   ServerSelfUpdate,
   {
+    readonly getRelease: (
+      input: ServerNpmReleaseInput,
+    ) => Effect.Effect<ServerNpmRelease | null, ServerNpmReleaseError>;
     readonly update: (
       input: ServerSelfUpdateInput,
       reportProgress?: (
@@ -160,6 +177,68 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
     cause === undefined
       ? new ServerSelfUpdateError({ reason })
       : new ServerSelfUpdateError({ reason, cause });
+
+  const unreadable = new ServerNpmReleaseError({ reason: "Could not read release metadata." });
+  const readMetadata = Effect.fn("ServerSelfUpdate.readMetadata")(function* (url: string) {
+    const response = yield* httpClient.get(url).pipe(Effect.mapError(() => unreadable));
+    if (response.status === 404) return null;
+    if (response.status !== 200) return yield* unreadable;
+    return yield* response.text.pipe(Effect.mapError(() => unreadable));
+  });
+
+  const getRelease: ServerSelfUpdate["Service"]["getRelease"] = Effect.fn(
+    "ServerSelfUpdate.getRelease",
+  )(
+    function* ({ spec }) {
+      const channel =
+        spec === "latest" ? "stable" : spec === "nightly" ? "nightly" : cliReleaseChannelOf(spec);
+      const refusal = managedUpdateRefusal(policy.document, channel);
+      if (refusal) return yield* new ServerNpmReleaseError({ reason: refusal });
+      let version = spec;
+      if (spec === "latest" || spec === "nightly") {
+        if (spec === "nightly" && !mirror) {
+          const pointer = yield* readMetadata(
+            `${CLI_RELEASES_PAGE_URL}/download/update-feed/nightly.json`,
+          );
+          if (pointer === null) return null;
+          const release = yield* decodeNightlyPointer(pointer).pipe(
+            Effect.mapError(() => unreadable),
+          );
+          version = release.tag_name.replace(/^v/, "");
+        } else {
+          const feed = yield* readMetadata(
+            releaseAssetUrl(
+              mirror?.feedUrl ?? `${CLI_RELEASES_PAGE_URL}/latest/download`,
+              updateFeedFileName(spec, platform, arch),
+            ),
+          );
+          if (feed === null) return null;
+          version = /^version:[ \t]*["']?([^"'\s]+)/m.exec(feed)?.[1] ?? "";
+        }
+      }
+      if (!isExactServiceVersion(version) || cliReleaseChannelOf(version) !== channel)
+        return yield* unreadable;
+      const checksums = yield* readMetadata(
+        cliReleaseAssetUrl(version, CLI_RELEASE_CHECKSUMS_FILE, releaseBaseUrl),
+      );
+      if (checksums === null) return null;
+      // Older releases have no signed migration head. They cannot authorize a track change.
+      if (!checksums.startsWith("# SSHSIG ")) return { version };
+      const body = verifiedChecksums(checksums, releasePublicKey);
+      if (body === undefined)
+        return yield* new ServerNpmReleaseError({ reason: "Invalid release signature." });
+      const metadata = /^# tempo (\S+) migration (\d+)$/m.exec(body);
+      if (!metadata) return { version };
+      const databaseMigration = Number(metadata[2]);
+      if (metadata[1] !== version || !Number.isSafeInteger(databaseMigration))
+        return yield* unreadable;
+      return { version, databaseMigration };
+    },
+    Effect.timeoutOrElse({
+      duration: "15 seconds",
+      orElse: () => Effect.fail(new ServerNpmReleaseError({ reason: "Release lookup timed out." })),
+    }),
+  );
 
   const crossesTrackUnsafely = (input: ServerSelfUpdateInput) =>
     trackSwitchBlockReason({
@@ -293,6 +372,7 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
   });
 
   return ServerSelfUpdate.of({
+    getRelease,
     update,
     commitDesktopUpdate: Effect.fn("ServerSelfUpdate.commitDesktopUpdate")(
       function (requestId, onHandoffAccepted) {
