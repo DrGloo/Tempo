@@ -1,6 +1,7 @@
 import * as NodeSqlite from "node:sqlite";
 
 import type { ServerProviderUsageWindow } from "@drgloo/contracts";
+import * as Cause from "effect/Cause";
 import * as Digest from "effect/crypto/Digest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -132,6 +133,8 @@ export const readOpenCodeGoUsageLimits = Effect.fn("readOpenCodeGoUsageLimits")(
   const now = yield* DateTime.now;
   const checkedAt = DateTime.formatIso(now);
   const unsupported = makeUnavailableUsageLimits({ checkedAt, reason: "unsupported" });
+  const failed = (message: string) =>
+    makeUnavailableUsageLimits({ checkedAt, reason: "probeFailed", message });
   if (!input.enabled || input.serverUrl.trim()) return unsupported;
 
   return yield* Effect.gen(function* () {
@@ -199,14 +202,23 @@ export const readOpenCodeGoUsageLimits = Effect.fn("readOpenCodeGoUsageLimits")(
     if (response.status === 403 || (credential.oauth && response.status === 401)) {
       return unsupported;
     }
-    const body = yield* HttpClientResponse.filterStatusOk(response).pipe(
-      Effect.flatMap(HttpClientResponse.schemaBodyJson(UsageResponse)),
+    if (response.status < 200 || response.status >= 300)
+      return failed(
+        `OpenCode Go usage request failed (HTTP ${response.status}).${
+          response.status === 401 ? " Check the OpenCode Go API key." : ""
+        }`,
+      );
+    const decoded = yield* HttpClientResponse.schemaBodyJson(UsageResponse)(response).pipe(
+      Effect.option,
     );
+    if (Option.isNone(decoded))
+      return failed("Tempo could not read the OpenCode Go usage response.");
+    const body = decoded.value;
     const windows: ServerProviderUsageWindow[] = [
       {
         id: "go_rolling",
         kind: "session",
-        label: "Go · Session",
+        label: "Go session",
         windowDurationMins: 5 * 60,
         usedPercent: clampPercent(body.usage.rolling.percent),
         resetsAt: DateTime.formatIso(body.usage.rolling.resetsAt),
@@ -214,7 +226,7 @@ export const readOpenCodeGoUsageLimits = Effect.fn("readOpenCodeGoUsageLimits")(
       {
         id: "go_weekly",
         kind: "weekly",
-        label: "Go · Weekly",
+        label: "Go weekly",
         windowDurationMins: 7 * 24 * 60,
         usedPercent: clampPercent(body.usage.weekly.percent),
         resetsAt: DateTime.formatIso(body.usage.weekly.resetsAt),
@@ -222,7 +234,7 @@ export const readOpenCodeGoUsageLimits = Effect.fn("readOpenCodeGoUsageLimits")(
       {
         id: "go_monthly",
         kind: "monthly",
-        label: "Go · Monthly",
+        label: "Go monthly",
         usedPercent: clampPercent(body.usage.monthly.percent),
         resetsAt: DateTime.formatIso(body.usage.monthly.resetsAt),
       },
@@ -238,12 +250,18 @@ export const readOpenCodeGoUsageLimits = Effect.fn("readOpenCodeGoUsageLimits")(
     };
   }).pipe(
     Effect.timeout("5 seconds"),
-    Effect.orElseSucceed(() =>
-      makeUnavailableUsageLimits({
-        checkedAt,
-        reason: "probeFailed",
-        message: "OpenCode Go could not read usage.",
-      }),
+    Effect.catch((error) =>
+      Effect.succeed(
+        failed(
+          Cause.isTimeoutError(error)
+            ? "The OpenCode Go usage check timed out after 5 seconds."
+            : error._tag === "HttpClientError"
+              ? "Could not reach OpenCode Go to read usage."
+              : `Could not read OpenCode credentials (${
+                  input.environment.OPENCODE_AUTH_CONTENT ? "OPENCODE_AUTH_CONTENT" : "auth.json"
+                }).`,
+        ),
+      ),
     ),
   );
 });

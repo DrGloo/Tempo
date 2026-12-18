@@ -1,4 +1,5 @@
 import { thrownErrorMessage } from "@drgloo/client-runtime/errors";
+import { m } from "~/i18n/messages";
 import { promptLinkSourceControl } from "@drgloo/client-runtime/prompt-links";
 import { sourceControlClients } from "@drgloo/client-runtime/source-control-clients";
 import type { EnvironmentProject } from "@drgloo/client-runtime/state/shell";
@@ -25,7 +26,6 @@ import { localPromptLink } from "~/localLinks";
 
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { msg } from "gt-react";
-import { m } from "~/i18n/messages";
 
 /** A shareable `tempo://` link to a prompt in the desktop app, or null when the prompt cannot fit in one. */
 export function promptLinkFor(

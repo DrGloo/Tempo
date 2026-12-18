@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off - Spawns a real process that holds the ownership lock.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeSqlite from "node:sqlite";
 
@@ -9,6 +8,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -193,4 +193,23 @@ describe("DesktopHomeOwner.awaitHomeAvailable", () => {
       }).pipe(Effect.scoped),
     ),
   );
+});
+
+describe("DesktopHomeOwner.homeOwnedMessage", () => {
+  it("gives a background service owner a stop command that names the Tempo home", () => {
+    const message = DesktopHomeOwner.homeOwnedMessage(
+      Option.some({ pid: 24684, port: 3773, serviceManaged: true, serverVersion: "0.1.16" }),
+      "C:\\Users\\me\\.tempo",
+    );
+    assert.match(message, /tempo service uninstall --base-dir \S+/);
+    assert.include(message, 'tempo service uninstall --base-dir "C:\\Users\\me\\.tempo"');
+  });
+
+  it("names a known home when no owner is recorded, and stays generic when the home is unknown", () => {
+    assert.include(
+      DesktopHomeOwner.unknownHomeOwnerMessage("/home/me/.tempo"),
+      '`--base-dir "/home/me/.tempo"`',
+    );
+    assert.notInclude(DesktopHomeOwner.unknownHomeOwnerMessage(null), '--base-dir "');
+  });
 });

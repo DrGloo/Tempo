@@ -122,7 +122,7 @@ function differentMachineError(label: string) {
   });
 }
 
-export const preparePairingRegistration = Effect.fn(
+const preparePairingRegistration = Effect.fn(
   "clientRuntime.connection.onboarding.preparePairingRegistration",
 )(function* (input: PairingConnectionInput) {
   const target = yield* resolvePairingTarget(input);
@@ -334,7 +334,7 @@ export const prepareBearerConnectionUpdate = Effect.fn(
   });
 });
 
-export const prepareSshRegistration = Effect.fn(
+const prepareSshRegistration = Effect.fn(
   "clientRuntime.connection.onboarding.prepareSshRegistration",
 )(function* (input: SshConnectionInput) {
   const gateway = yield* ClientCapabilities.SshEnvironmentGateway;

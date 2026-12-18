@@ -5,7 +5,13 @@ import {
   type SourceControlAppSignIn,
   type SourceControlDefinition,
 } from "@drgloo/source-control-core/shared/definition";
-import type { ServerSettings, SourceControlAppAccessInput } from "@drgloo/contracts";
+import {
+  PullRequestUnavailableError,
+  type ServerSettings,
+  type SourceControlAppAccessInput,
+  type SourceControlProviderKind,
+} from "@drgloo/contracts";
+import * as Schema from "effect/Schema";
 import { parseGitRemoteRepository } from "@drgloo/shared/git";
 
 export {
@@ -13,6 +19,7 @@ export {
   UNKNOWN_SOURCE_CONTROL_CLIENT,
   type ChangeRequestLink,
   type ChangeRequestTerminology,
+  hostAccountsFor,
   type HostAccountChoice,
   type HostCredentialSettings,
   type ParsedChangeRequestUrl,
@@ -24,6 +31,21 @@ export {
 } from "@drgloo/source-control-core/shared/definition";
 
 export const sourceControlClients = builtInSourceControlDefinitions;
+
+const isPullRequestUnavailable = Schema.is(PullRequestUnavailableError);
+
+export function pullRequestAuthenticationSettingsProvider(
+  failure: unknown,
+): SourceControlProviderKind | undefined {
+  if (
+    !isPullRequestUnavailable(failure) ||
+    failure.reason !== "cli-unauthenticated" ||
+    failure.provider !== "bitbucket"
+  ) {
+    return undefined;
+  }
+  return failure.provider;
+}
 
 /** The saved per-hostname accounts and tokens of a host whose definition has `credentials`. */
 export function readHostCredentialSettings(

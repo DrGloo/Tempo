@@ -1,6 +1,3 @@
-// @effect-diagnostics globalTimers:off -- The helper timeout runs at a worker callback boundary outside any Effect fiber.
-// @effect-diagnostics nodeBuiltinImport:off -- This desktop-only helper owns a Node worker.
-
 import * as NodeWorkerThreads from "node:worker_threads";
 
 import type * as Electron from "electron";

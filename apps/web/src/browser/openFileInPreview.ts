@@ -8,6 +8,7 @@ import type {
 } from "@drgloo/contracts";
 import { mediaFileReference } from "@drgloo/client-runtime/media-reference";
 import { type AtomCommandResult, mapAtomCommandResult } from "@drgloo/client-runtime/state/runtime";
+import { m } from "~/i18n/messages";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
@@ -29,7 +30,7 @@ import {
 
 import { resolveBrowserDefaults } from "./browserDefaults";
 import { msg } from "gt-react";
-import { m } from "~/i18n/messages";
+import { markedTextEnglish, type MarkedText } from "@drgloo/client-runtime/errors";
 
 export const isBrowserPreviewFile = (path: string): boolean => /\.(?:html?|pdf)$/i.test(path);
 
@@ -43,7 +44,11 @@ export class BrowserSettingsReadError extends Schema.TaggedError<BrowserSettings
   { cause: Schema.Defect() },
 ) {
   override get message(): string {
-    return m(msg("Saved browser settings could not be loaded."));
+    return markedTextEnglish(this.i18nMessage);
+  }
+
+  get i18nMessage(): MarkedText {
+    return [msg("Saved browser settings could not be loaded.")];
   }
 }
 

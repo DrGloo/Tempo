@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- The test writes a stub worker script to disk.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

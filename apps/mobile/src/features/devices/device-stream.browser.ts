@@ -188,6 +188,7 @@ export function start(configuration: DeviceStreamConfiguration) {
   frame.addEventListener("pointercancel", endTouch);
   frame.addEventListener("lostpointercapture", endTouch);
   frame.addEventListener("keydown", (event) => {
+    if (!inputConnected) return;
     // A canceled dead key composes nothing, so the next key would arrive as its bare letter.
     if (event.key !== "Dead") event.preventDefault();
     client.sendKey(event, "down");

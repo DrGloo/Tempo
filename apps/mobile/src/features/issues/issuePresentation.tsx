@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { m } from "../../i18n/messages";
 import { issueWriteAccess } from "@drgloo/client-runtime/issue-presentation";
 import {
   isAtomCommandInterrupted,
@@ -11,7 +12,7 @@ import { View } from "react-native";
 
 import type { AppSymbolName } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 import { issueEnvironment } from "../../state/issues";
 import { ENVIRONMENT_REQUEST_INTERRUPTED } from "../../state/query";
 import { pullRequestLabelColor } from "../pull-requests/pullRequestList";

@@ -1,8 +1,7 @@
 import type { EnvironmentId } from "@drgloo/contracts";
+import { type MessageResolver } from "~/i18n/messages";
 import { splitFilePathPosition } from "@drgloo/shared/fileLinks";
 import { msg } from "gt-react";
-
-import { m } from "../../i18n/messages";
 
 import type { MarkdownFileLinkMeta } from "../../markdown-links";
 import type { RemoteOpenMode } from "../../remoteOpen";
@@ -29,10 +28,13 @@ export function hasMarkdownFilePrimaryAction(input: {
   );
 }
 
-export function markdownFileCopyMenuItems({
-  targetPath,
-  workspaceRelativePath,
-}: Pick<MarkdownFileLinkMeta, "targetPath" | "workspaceRelativePath">) {
+export function markdownFileCopyMenuItems(
+  {
+    targetPath,
+    workspaceRelativePath,
+  }: Pick<MarkdownFileLinkMeta, "targetPath" | "workspaceRelativePath">,
+  m: MessageResolver,
+) {
   const items = [
     {
       id: "copy-full",

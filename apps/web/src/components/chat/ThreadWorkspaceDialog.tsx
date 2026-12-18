@@ -47,7 +47,7 @@ function ThreadWorkspaceDialog({
   request,
   onClose,
 }: {
-  readonly request: { readonly thread: ScopedThreadRef; readonly mode: "project" | "scratch" };
+  readonly request: import("../../state/threadWorkspace").ThreadWorkspaceDialogRequest;
   readonly onClose: () => void;
 }) {
   const gt = useGT();
@@ -70,7 +70,9 @@ function ThreadWorkspaceDialog({
         foldSearchText(project.workspaceRoot).includes(query)),
   );
   const move = useAtomCommand(projectEnvironment.moveThreadWorkspace, { reportFailure: false });
-  const [selection, setSelection] = useState<ProjectId | "scratch" | null>(null);
+  const [selection, setSelection] = useState<ProjectId | "scratch" | null>(
+    request.projectId ?? null,
+  );
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const source = shell?.worktreePath ?? current?.workspaceRoot;

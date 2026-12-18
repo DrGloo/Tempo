@@ -37,7 +37,6 @@ import { forgetEnvironmentLaunchHint, refreshLaunchHintForEnvironment } from "./
 
 // React Native's setImmediate is a microtask, so a zero-delay timer is what yields to the host.
 const yieldToHostTimer = Effect.callback<void>((resume) => {
-  // @effect-diagnostics-next-line globalTimersInEffect:off - A host timer, not Effect.sleep, is the point.
   const timer = setTimeout(() => resume(Effect.void), 0);
   return Effect.sync(() => clearTimeout(timer));
 });
@@ -416,49 +415,52 @@ const makeInternal = Effect.fn("MobileEnvironmentCacheStore.make")(function* () 
     ),
     saveThread: Effect.fn("MobileEnvironmentCache.saveThread")(function* (environmentId, snapshot) {
       const threadId = snapshot.projection.thread.id;
-      const isLatest = threadWriteOrder.beginSave(environmentId, threadId);
-      yield* waitUntilScrollIdle;
-      if (!isLatest()) return;
-      const payload = yield* encodeStoredThreadSnapshot({
-        environmentId,
-        threadId,
-        snapshot,
-      }).pipe(Effect.mapError((cause) => persistenceError("save-thread", cause)));
-      if (!isLatest()) return;
-      yield* waitUntilScrollIdle;
-      if (!isLatest()) return;
-      // An older copy of a thread now too large to keep would paint stale on reopen.
-      yield* Option.match(payload, {
-        onNone: () => database.removeCache(environmentId, "thread", threadId),
-        onSome: (encoded) =>
-          database.saveCache(
+      yield* threadWriteOrder.save(environmentId, threadId, (isLatest) =>
+        Effect.gen(function* () {
+          yield* waitUntilScrollIdle;
+          if (!isLatest()) return;
+          const payload = yield* encodeStoredThreadSnapshot({
             environmentId,
-            "thread",
             threadId,
-            COMPACT_THREAD_CACHE_SCHEMA_VERSION,
-            encoded,
-          ),
-      }).pipe(Effect.mapError(mapDatabaseError("save-thread")));
-      if (Option.isNone(payload)) {
-        clearBootThreadCursor(environmentId, threadId);
-        return;
-      }
-      const existingCursor = readBootSnapshotSync()?.syncCursors?.[environmentId];
-      updateBootSnapshot({
-        syncCursors: {
-          [environmentId]: {
-            ...existingCursor,
-            activeThreadId: threadId,
-            threadSequence: snapshot.snapshotSequence,
-            threadSequences: mergeBoundedThreadSequences(
-              existingCursor?.threadSequences,
-              threadId,
-              snapshot.snapshotSequence,
-            ),
-          },
-        },
-      });
-      refreshLaunchHintForEnvironment(environmentId);
+            snapshot,
+          }).pipe(Effect.mapError((cause) => persistenceError("save-thread", cause)));
+          if (!isLatest()) return;
+          yield* waitUntilScrollIdle;
+          if (!isLatest()) return;
+          // An older copy of a thread now too large to keep would paint stale on reopen.
+          yield* Option.match(payload, {
+            onNone: () => database.removeCache(environmentId, "thread", threadId),
+            onSome: (encoded) =>
+              database.saveCache(
+                environmentId,
+                "thread",
+                threadId,
+                COMPACT_THREAD_CACHE_SCHEMA_VERSION,
+                encoded,
+              ),
+          }).pipe(Effect.mapError(mapDatabaseError("save-thread")));
+          if (Option.isNone(payload)) {
+            clearBootThreadCursor(environmentId, threadId);
+            return;
+          }
+          const existingCursor = readBootSnapshotSync()?.syncCursors?.[environmentId];
+          updateBootSnapshot({
+            syncCursors: {
+              [environmentId]: {
+                ...existingCursor,
+                activeThreadId: threadId,
+                threadSequence: snapshot.snapshotSequence,
+                threadSequences: mergeBoundedThreadSequences(
+                  existingCursor?.threadSequences,
+                  threadId,
+                  snapshot.snapshotSequence,
+                ),
+              },
+            },
+          });
+          refreshLaunchHintForEnvironment(environmentId);
+        }),
+      );
     }),
     removeThread: Effect.fn("MobileEnvironmentCache.removeThread")((environmentId, threadId) => {
       threadWriteOrder.removeThread(environmentId, threadId);

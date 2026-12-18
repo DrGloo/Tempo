@@ -2,6 +2,7 @@ import {
   createAdvertisedEndpoint,
   type CreateAdvertisedEndpointInput,
 } from "@drgloo/shared/advertisedEndpoint";
+import { isBenchmarkingHost } from "@drgloo/shared/hostClassification";
 import {
   DesktopServerExposureModeSchema,
   type AdvertisedEndpoint,
@@ -70,6 +71,7 @@ const normalizeOptionalHost = (value: string | undefined): string | undefined =>
 const isUsableLanIpv4Address = (address: string): boolean =>
   !address.startsWith("127.") &&
   !address.startsWith("169.254.") &&
+  !isBenchmarkingHost(address) &&
   !isTailscaleIpv4Address(address);
 
 // Private bridges and VM adapters are fallbacks; host bridges can carry the real LAN address.

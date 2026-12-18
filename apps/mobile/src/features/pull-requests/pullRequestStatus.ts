@@ -7,9 +7,10 @@ import type {
   PullRequestMergeability,
 } from "@drgloo/contracts";
 import { msg } from "gt-react-native";
+import { m } from "../../i18n/messages";
 
 import type { AppSymbolName } from "../../components/ui/AppSymbol";
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 import { PullRequestGlyph } from "./pullRequestGlyphs";
 
 const STATES = {

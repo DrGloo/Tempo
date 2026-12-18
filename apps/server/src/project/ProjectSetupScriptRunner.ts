@@ -183,7 +183,7 @@ function resolveCompletionShell(shell: string): CompletionShell | null {
   if (name === "cmd") return null;
   if (name === "fish") return "fish";
   if (name === "nu") return "nushell";
-  if (name === "pwsh" || name === "powershell") return "powershell";
+  if (name === "pwsh" || name === "pwsh-preview" || name === "powershell") return "powershell";
   return "posix";
 }
 
@@ -250,8 +250,18 @@ function wrapCommandForCompletion(
 ): string {
   const body = command.replace(/\r?\n/g, "\r");
   switch (shell) {
-    case "powershell":
-      return `$global:LASTEXITCODE = $null; & {\r${body}\r}; if ($null -ne $LASTEXITCODE) { $__tempoc = $LASTEXITCODE } elseif ($?) { $__tempoc = 0 } else { $__tempoc = 1 }; Write-Host "${sentinel}$__tempoc"`;
+    case "powershell": {
+      // PowerShell also reads typographic apostrophes as single quotes.
+      const script = `\r${body}\r`.replace(/['\u2018-\u201b]/g, "$&$&");
+      return [
+        `$global:LASTEXITCODE = $null; $global:__tempook = $null; $__tempos = '${script}'`,
+        // Parse the script at run time: a syntax error or a throw would otherwise drop the sentinel.
+        // Only the script itself sees its `$?`: record it at the end of its last block, inside a named block's braces.
+        // A native success leaves `$LASTEXITCODE` at 0 through a later cmdlet failure, so a zero code defers to `$?`.
+        "try { $__tempoa = [scriptblock]::Create($__tempos).Ast; $__tempoe = @($__tempoa.EndBlock, $__tempoa.ProcessBlock, $__tempoa.BeginBlock) | Where-Object { $_ } | Select-Object -First 1; if ($__tempoe) { $__tempos = $__tempos.Insert($__tempoe.Extent.EndOffset - [int](-not $__tempoe.Unnamed), [char]13 + '$global:__tempook = $?' + [char]13) }; & ([scriptblock]::Create($__tempos)); $__tempoc = if ($LASTEXITCODE) { $LASTEXITCODE } elseif ($false -eq $__tempook) { 1 } else { 0 } } catch { $_ | Out-Host; $__tempoc = 1 }",
+        `Write-Host "${sentinel}$__tempoc"`,
+      ].join("; ");
+    }
     case "fish":
       // The closing line protects the sentinel from trailing comments, heredocs and scripts reading stdin.
       // Interactive fish leaves a body that fails to parse in its editor, so it is parse-checked first (fish before
@@ -296,7 +306,10 @@ export const make = Effect.gen(function* () {
       readonly terminalId: string;
       readonly sentinel: string;
       readonly sentinelPattern: RegExp;
-      /** The shell echoes typed input; lines ending with these are the wrapper, not output. */
+      /**
+       * The shell echoes typed input after its prompt or indent; a line ending with one of these
+       * there is the wrapper. Output that only ends like a script line (`}`, `end`) is not.
+       */
       readonly echoedWrapperLines: ReadonlyArray<string>;
       readonly onOutputLine: ((line: string) => Effect.Effect<void>) | undefined;
     }) {
@@ -339,7 +352,10 @@ export const make = Effect.gen(function* () {
           if (
             cleaned.length === 0 ||
             cleaned.includes(input.sentinel) ||
-            input.echoedWrapperLines.some((echoed) => cleaned.endsWith(echoed)) ||
+            input.echoedWrapperLines.some(
+              (echoed) =>
+                cleaned.endsWith(echoed) && /(?:^|\s)$/.test(cleaned.slice(0, -echoed.length)),
+            ) ||
             input.onOutputLine === undefined
           ) {
             return Effect.void;
@@ -596,11 +612,11 @@ export const make = Effect.gen(function* () {
           { closeOnInterrupt: true },
         )
         .pipe(
-          Effect.flatMap((snapshot) =>
-            terminalManager.getShell({ threadId: input.threadId, terminalId }).pipe(
-              Effect.catchTags({ TerminalNotRunningError: () => Effect.succeed(null) }),
-              Effect.map((shell) => ({ shell, pid: snapshot.pid })),
-            ),
+          Effect.zipWith(
+            terminalManager
+              .getShell({ threadId: input.threadId, terminalId })
+              .pipe(Effect.catchTags({ TerminalNotRunningError: () => Effect.succeed(null) })),
+            (snapshot, shell) => ({ shell, pid: snapshot.pid }),
           ),
           Effect.mapError(
             (cause) =>
@@ -660,12 +676,12 @@ export const make = Effect.gen(function* () {
             terminalId,
             // A shell that exited before this write would otherwise drop it without an error.
             ...(shellPid === null ? {} : { expectedPid: shellPid }),
-            // macOS zsh garbles long typed-ahead multiline input; a live line editor takes it as one paste.
-            data: projectScriptTerminalInput(
-              shell === "ready" && completionShell === "posix" && commandLine.includes("\r")
-                ? `\x1b[200~${commandLine.replaceAll("\r", "\n")}\x1b[201~`
-                : commandLine,
-            ),
+            // A live line editor takes the whole line as one paste, so line-editor plugins
+            // (zsh-autopair) cannot rewrite typed keys and macOS zsh cannot garble long multiline input.
+            data:
+              shell === "ready" && completionShell === "posix"
+                ? `\x1b[200~ ${commandLine.replaceAll("\r", "\n")}\x1b[201~\r`
+                : projectScriptTerminalInput(commandLine),
           };
           if (input.canWriteCommand === undefined) {
             yield* terminalManager.write(writeInput);

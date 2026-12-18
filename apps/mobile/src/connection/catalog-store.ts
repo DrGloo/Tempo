@@ -11,26 +11,36 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
-import { m } from "../i18n/messages";
+import { translatableDetail } from "@drgloo/client-runtime/errors";
 import * as MobileSecureStorage from "../persistence/mobile-secure-storage";
 import { migrateLegacyConnectionCatalog } from "./migration";
 
 export const CONNECTION_CATALOG_KEY = "tempo.connection-catalog.v1";
 export const LEGACY_CONNECTIONS_KEY = "tempo.connections";
 
-const CATALOG_ERROR_MESSAGES = {
-  decode: msg("Could not decode the local connection catalog: {cause}"),
-  encode: msg("Could not encode the local connection catalog: {cause}"),
-  load: msg("Could not load the local connection catalog: {cause}"),
-  save: msg("Could not save the local connection catalog: {cause}"),
-  delete: msg("Could not delete the local connection catalog: {cause}"),
-  migrate: msg("Could not migrate the local connection catalog: {cause}"),
-};
+type CatalogErrorOperation = "decode" | "encode" | "load" | "save" | "delete" | "migrate";
 
-function catalogError(operation: keyof typeof CATALOG_ERROR_MESSAGES, cause: unknown) {
+function catalogErrorMessage(operation: CatalogErrorOperation, cause: string): string {
+  switch (operation) {
+    case "decode":
+      return msg("Could not decode the local connection catalog: {cause}", { cause });
+    case "encode":
+      return msg("Could not encode the local connection catalog: {cause}", { cause });
+    case "load":
+      return msg("Could not load the local connection catalog: {cause}", { cause });
+    case "save":
+      return msg("Could not save the local connection catalog: {cause}", { cause });
+    case "delete":
+      return msg("Could not delete the local connection catalog: {cause}", { cause });
+    case "migrate":
+      return msg("Could not migrate the local connection catalog: {cause}", { cause });
+  }
+}
+
+function catalogError(operation: CatalogErrorOperation, cause: unknown) {
   return new ConnectionTransientError({
     reason: "remote-unavailable",
-    detail: m(CATALOG_ERROR_MESSAGES[operation], { cause: String(cause) }),
+    ...translatableDetail(catalogErrorMessage(operation, String(cause))),
   });
 }
 

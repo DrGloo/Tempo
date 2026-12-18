@@ -1,4 +1,5 @@
 import { errorDisplayMessage } from "@drgloo/client-runtime/errors";
+import { m, type MessageResolver } from "../../i18n/messages";
 import {
   editHeldPullRequestListEntries,
   pullRequestHostAnswer,
@@ -18,7 +19,6 @@ import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
 import { msg, useMessages } from "gt-react-native";
 import { use, useMemo, useState } from "react";
 import { environmentCatalog } from "../../connection/catalog";
-import { m } from "../../i18n/messages";
 import {
   composerPullRequests,
   pullRequestListPagesFamily,
@@ -129,7 +129,7 @@ async function loadNextPages(
         throw new Error(m(msg("Couldn't advance the list. Try again.")));
     }),
   );
-  return requestErrors(responses);
+  return requestErrors(responses, m);
 }
 
 async function refreshHeads(
@@ -163,7 +163,7 @@ async function refreshHeads(
       );
     }),
   );
-  return requestErrors(responses);
+  return requestErrors(responses, m);
 }
 
 // One load of each kind per list scope. The atoms are not kept alive, so leaving a scope (a
@@ -397,7 +397,7 @@ export function usePullRequestList(targets: readonly ListTarget[]) {
   };
 }
 
-function requestErrors(results: readonly PromiseSettledResult<unknown>[]) {
+function requestErrors(results: readonly PromiseSettledResult<unknown>[], m: MessageResolver) {
   return (
     results
       .flatMap((result) =>

@@ -1,3 +1,5 @@
+import { Link } from "@tanstack/react-router";
+import { m } from "../../i18n/messages";
 import { errorDisplayMessage } from "@drgloo/client-runtime/errors";
 import { defaultHandoffTarget } from "@drgloo/client-runtime/state/peerLinks";
 import {
@@ -7,12 +9,15 @@ import {
 import { type EnvironmentId, type ProjectId, type ScopedThreadRef } from "@drgloo/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { useState } from "react";
-import { T, useGT, useMessages } from "gt-react";
+import { T, useGT } from "gt-react";
 
-import { threadHandoffDialogThreadAtom } from "../../state/threadHandoff";
-import { threadHandoffEnvironment } from "../../state/threadHandoffRpc";
-import { useEnvironmentQuery } from "../../state/query";
-import { useAtomCommand } from "../../state/use-atom-command";
+import { useOwnerWindow } from "~/lib/ownerWindow";
+
+import { useEnvironmentQuery } from "~/state/query";
+import { threadHandoffDialog, threadHandoffEnvironment } from "~/state/threadHandoff";
+import { useAtomCommand } from "~/state/use-atom-command";
+import { DialogWindow } from "../DialogWindow";
+
 import { Button } from "../ui/button";
 import {
   Dialog,
@@ -23,16 +28,15 @@ import {
   DialogPopup,
   DialogTitle,
 } from "../ui/dialog";
-import { appAtomRegistry } from "../../rpc/atomRegistry";
 
 export function ThreadHandoffDialogHost() {
-  const threadRef = useAtomValue(threadHandoffDialogThreadAtom);
-  if (threadRef === null) return null;
+  const request = useAtomValue(threadHandoffDialog.atom);
+  if (request === null) return null;
+  const close = () => threadHandoffDialog.close(request);
   return (
-    <ThreadHandoffDialog
-      threadRef={threadRef}
-      onClose={() => appAtomRegistry.set(threadHandoffDialogThreadAtom, null)}
-    />
+    <DialogWindow key={request.id} onWindowClosed={close}>
+      <ThreadHandoffDialog threadRef={request.threadRef} onClose={close} />
+    </DialogWindow>
   );
 }
 
@@ -44,8 +48,9 @@ function ThreadHandoffDialog({
   readonly onClose: () => void;
 }) {
   const gt = useGT();
-  const m = useMessages();
+  const view = useOwnerWindow();
   const { environmentId, threadId } = threadRef;
+
   const targets = useEnvironmentQuery(
     threadHandoffEnvironment.options({ environmentId, input: { threadId } }),
   );
@@ -104,8 +109,18 @@ function ThreadHandoffDialog({
               {targets.error ?? gt("Asking linked machines\u2026")}
             </p>
           ) : options.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              <T>This machine has no linked machines. Link one in Settings.</T>
+            <p className="text-muted-foreground text-sm">
+              {gt("This machine has no linked machines.")}{" "}
+              <Link
+                to="/settings/connections"
+                className="underline"
+                onClick={() => {
+                  if (view !== window) void window.desktopBridge?.revealWindow();
+                  onClose();
+                }}
+              >
+                {gt("Link one in Settings")}
+              </Link>
             </p>
           ) : (
             <ul className="flex flex-col gap-1">

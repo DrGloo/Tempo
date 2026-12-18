@@ -1,8 +1,7 @@
 import { thrownErrorMessage } from "@drgloo/client-runtime/errors";
-import { msg, T, useGT } from "gt-react";
-import { useEffect, useState } from "react";
-
 import { m } from "~/i18n/messages";
+import { useMessages, msg, T, useGT } from "gt-react";
+import { useEffectEvent, useEffect, useState } from "react";
 
 import { useTheme } from "~/hooks/useTheme";
 
@@ -48,6 +47,8 @@ const fontColors = (style = getComputedStyle(document.documentElement)) =>
   [style.getPropertyValue("--background"), style.getPropertyValue("--foreground")] as const;
 
 export default function FontViewer(props: { readonly src: string; readonly name: string }) {
+  const m = useMessages();
+  const readMessages = useEffectEvent(() => m);
   const gt = useGT();
   const { theme, resolvedTheme, themeHalves } = useTheme();
   const [[background, foreground], setColors] = useState(fontColors);
@@ -63,7 +64,7 @@ export default function FontViewer(props: { readonly src: string; readonly name:
   useEffect(() => {
     const controller = new AbortController();
     const timeout = setTimeout(() => {
-      setError(m(msg("The font took too long to load.")));
+      setError(readMessages()(msg("The font took too long to load.")));
       controller.abort();
     }, 30_000);
     void readFont(props.src, controller.signal)
@@ -72,7 +73,10 @@ export default function FontViewer(props: { readonly src: string; readonly name:
       })
       .catch((cause: unknown) => {
         if (!controller.signal.aborted)
-          setError(thrownErrorMessage(cause, m) ?? m(msg("The font is damaged or unsupported.")));
+          setError(
+            thrownErrorMessage(cause, readMessages()) ??
+              readMessages()(msg("The font is damaged or unsupported.")),
+          );
       })
       .finally(() => clearTimeout(timeout));
     return () => {

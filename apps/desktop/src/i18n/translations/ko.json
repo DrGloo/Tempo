@@ -12,7 +12,6 @@
   "160221e8dae64f38": "Downloading {version} ({percent}%). Tempo restarts when the download is done.",
   "560e4d85a6ba0dfe": "Version {version} started correctly on this computer. Download it and install it to go back.",
   "3315717f5ed0b6cc": "Download {version}",
-  "60372d4553a730fd": "릴리스 페이지에서 다른 버전을 받으세요.",
   "c53bda742e62e95f": "릴리스 열기",
   "6139ff0ac5e4dd1b": "Your organization's managed policy stopped Tempo from starting. Send the details below to your IT administrator.",
   "94d452edf873bbac": "Tempo could not start",
@@ -133,5 +132,55 @@
   "699e785bd8e7ccee": "이메일 주소 복사",
   "7b82ecc522028dbb": "이미지 복사",
   "a99041bf11de0677": "데스크톱 구성",
-  "4188ef53a7b02ef1": "이미지"
+  "4188ef53a7b02ef1": "이미지",
+  "1cf3eda3c00343a1": "AppImage의 압축을 풀었다면 바로 가기가 원본 AppImage를 열도록 변경하거나 Ubuntu 또는 Debian에서 .deb 패키지를 설치하세요. 패키지 관리자로 설치했다면 해당 관리자로 업데이트하세요.",
+  "c38ec1ad5100c82e": "수동 업데이트 필요",
+  "bc6141a0927f0417": [
+    "이 메시지 후 ",
+    ["runningApp"],
+    "이(가) 종료됩니다. 계속하려면 ",
+    ["requestedApp"],
+    "을(를) 직접 여세요."
+  ],
+  "0ce4afa127b42905": [
+    "전환하면 ",
+    ["runningApp"],
+    "이(가) 종료됩니다. 로컬 터미널의 명령이 중지되고 실행 중인 에이전트가 중단될 수 있습니다."
+  ],
+  "da633553704329ef": [
+    "Tempo 백그라운드 서비스가 이 Tempo 홈을 사용 중입니다(PID ",
+    ["pid"],
+    ", 포트 ",
+    ["port"],
+    ", 버전 ",
+    ["version"],
+    "). `",
+    ["command"],
+    "`로 중지한 후 Tempo를 다시 여세요. 별도의 TEMPO_HOME을 설정하고 실행 중인 서버와 페어링할 수도 있습니다."
+  ],
+  "ca6445ddae9080f7": [["requestedApp"], "(으)로 전환"],
+  "1b72f23fba113a64": "이 버전의 Tempo는 데이터베이스의 마이그레이션 기록을 지원하지 않습니다. 데이터베이스에 마지막으로 데이터를 쓴 빌드를 사용하거나 호환되는 업데이트를 설치하세요.",
+  "4b99117c06a10209": ["버전 ", ["version"], ". 로그: ", ["logDir"]],
+  "6c20f0e321c37953": [["version"], "을(를) 다운로드하는 중입니다."],
+  "50423d47fe8e463f": "이 복사본은 업데이트를 설치할 수 없습니다. AppImage를 직접 실행하거나 Ubuntu 또는 Debian에서 .deb 패키지를 설치하세요.",
+  "c94fd55a1205c79a": [["version"], "을(를) 다운로드하는 중입니다(", ["percent"], "%)."],
+  "f0c0472d40ded9c8": [
+    "백그라운드 서비스 같은 다른 Tempo 서버가 이 데이터 디렉터리를 사용 중이거나, 이 디렉터리에 이전 백그라운드 서비스가 설정되어 있습니다. 해당 서버를 중지하거나 `tempo update`를 실행해 보세요. 이전 실행기를 업데이트할 수 없으면 `tempo service uninstall`을 실행하고, 필요하면 최신 CLI에서 `tempo service install`로 다시 설치하세요. `tempo`이 없거나 오래되었으면 `npx tempo@latest`를 사용하고, 각 명령에 `",
+    ["flag"],
+    "`을 전달하세요. 그런 다음 Tempo를 다시 여세요. 별도의 TEMPO_HOME을 설정하고 실행 중인 서버와 페어링할 수도 있습니다."
+  ],
+  "542df728e6d87def": "릴리스 페이지에서 업데이트를 확인하세요.",
+  "a296e790f9a214aa": [["requestedApp"], "(으)로 전환하시겠습니까?"],
+  "a1f25b9eb19f653d": [["requestedApp"], "(으)로 전환할 수 없습니다"],
+  "9836bb67559ddebc": "다운로드 페이지 열기",
+  "8d2a42527fff502b": [
+    "Tempo 백그라운드 서비스가 이 Tempo 홈을 사용 중입니다(PID ",
+    ["pid"],
+    ", 포트 ",
+    ["port"],
+    "). `",
+    ["command"],
+    "`로 중지한 후 Tempo를 다시 여세요. 별도의 TEMPO_HOME을 설정하고 실행 중인 서버와 페어링할 수도 있습니다."
+  ],
+  "e596d72661bcd5cc": "앱이 여전히 설치되어 있고 앱을 열 권한이 있는지 확인하세요."
 }

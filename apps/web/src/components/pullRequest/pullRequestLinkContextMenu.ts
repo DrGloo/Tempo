@@ -1,4 +1,5 @@
 import type { ContextMenuItem, ContextMenuSource } from "@drgloo/contracts";
+import { m } from "~/i18n/messages";
 import {
   type SourceControlDefinition,
   UNKNOWN_SOURCE_CONTROL_CLIENT,
@@ -7,7 +8,7 @@ import {
 import { msg } from "gt-react";
 
 import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
-import { m, type MessageResolver } from "~/i18n/messages";
+import type { MessageResolver } from "~/i18n/messages";
 import { readLocalApi } from "~/localApi";
 
 import { toastManager } from "../ui/toast";
@@ -24,6 +25,7 @@ export const openOnHostLabel = (
 
 function pullRequestLinkContextMenuItems(
   openLabel: string,
+  m: MessageResolver,
 ): readonly ContextMenuItem<PullRequestLinkContextMenuAction>[] {
   return [
     { id: "copy-link", label: m(msg("Copy link")), icon: "copy" },
@@ -47,7 +49,7 @@ export async function showPullRequestLinkContextMenu({
   let action: PullRequestLinkContextMenuAction | null = null;
   try {
     action = await api.contextMenu.show(
-      pullRequestLinkContextMenuItems(openLabel),
+      pullRequestLinkContextMenuItems(openLabel, m),
       position,
       source,
     );

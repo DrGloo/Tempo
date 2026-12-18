@@ -169,6 +169,7 @@ export const UsageAccessRequest = Schema.Struct({
 export type UsageAccessRequest = typeof UsageAccessRequest.Type;
 
 export const UsageSummary = Schema.Struct({
+  resolution: Schema.optional(UsageResolution),
   contractVersion: Schema.Number,
   readAt: Schema.String,
   timeZone: TrimmedNonEmptyString,

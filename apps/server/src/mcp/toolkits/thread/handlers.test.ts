@@ -1,3 +1,17 @@
+import { CodexProviderCapabilities } from "../../../orchestration-v2/Adapters/CodexAdapterSupport.ts";
+import * as ProviderReplayHarness from "../../../../testkit/ProviderReplayHarness.ts";
+import * as SqlitePersistence from "../../../persistence/Sqlite.ts";
+import * as ServerSettings from "../../../serverSettings.ts";
+import * as CommandReceiptStore from "../../../orchestration-v2/CommandReceiptStore.ts";
+import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
+import * as ProjectionStore from "../../../orchestration-v2/ProjectionStore.ts";
+import * as ProviderAdapterRegistry from "../../../orchestration-v2/ProviderAdapterRegistry.ts";
+import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
+import * as ThreadSearch from "../../../orchestration-v2/ThreadSearch.ts";
+import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
+import * as ScheduledTaskService from "../../../scheduledTasks/ScheduledTaskService.ts";
+import * as McpHttpServer from "../../McpHttpServer.ts";
+import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, expect, it } from "@effect/vitest";
 import {
@@ -19,31 +33,17 @@ import * as Layer from "effect/Layer";
 import { McpSchema, McpServer } from "effect/ai";
 import type * as ProviderAdapter from "@drgloo/provider-core/server/ProviderAdapter";
 
-import * as SqlitePersistence from "../../../persistence/Sqlite.ts";
-import * as ServerSettings from "../../../serverSettings.ts";
-import { CodexProviderCapabilitiesV2 } from "../../../orchestration-v2/Adapters/CodexAdapterV2.ts";
-import * as CommandReceiptStore from "../../../orchestration-v2/CommandReceiptStore.ts";
-import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
-import * as ProjectionStore from "../../../orchestration-v2/ProjectionStore.ts";
-import * as ProviderAdapterRegistry from "../../../orchestration-v2/ProviderAdapterRegistry.ts";
-import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
-import * as ThreadSearch from "../../../orchestration-v2/ThreadSearch.ts";
-import * as ProviderReplayHarness from "../../../orchestration-v2/testkit/ProviderReplayHarness.ts";
-import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
-import * as ScheduledTaskService from "../../../scheduledTasks/ScheduledTaskService.ts";
-import * as McpHttpServer from "../../McpHttpServer.ts";
-import * as McpInvocationContext from "../../McpInvocationContext.ts";
-import { queueEntry } from "./handlers.ts";
+import { normalizeAnswerKeys, queueEntry } from "./handlers.ts";
 
 const instanceId = ProviderInstanceId.make("codex");
 const modelSelection = { instanceId, model: "gpt-5" };
 const adapter = {
   instanceId,
   driver: ProviderDriverKind.make("codex"),
-  getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
+  getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
   planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
   openSession: () => Effect.die("Runs here never reach a provider"),
-} as ProviderAdapter.ProviderAdapterV2["Service"];
+} as ProviderAdapter.ProviderAdapter["Service"];
 const layerDatabase = SqlitePersistence.layerMemory;
 const layerTest = McpHttpServer.layerThreadToolkit.pipe(
   Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
@@ -223,4 +223,25 @@ it("queueEntry cuts queued text at a whole grapheme", () => {
   expect(entry(`${"a".repeat(999)}🇺🇸`)).toMatchObject({ text: "a".repeat(999), truncated: true });
   expect(entry(`${"a".repeat(999)}ကါ`)).toMatchObject({ text: "a".repeat(999), truncated: true });
   expect(entry("a".repeat(1000))).toMatchObject({ text: "a".repeat(1000), truncated: false });
+});
+
+it("normalizeAnswerKeys unwraps a quoted key only when it uniquely matches a question id", () => {
+  expect(normalizeAnswerKeys({ '"0"': "Allow" }, new Set(["0"]))).toEqual({ "0": "Allow" });
+
+  const withQuotes = 'Should I update "fs_backend.py"?';
+  expect(
+    normalizeAnswerKeys({ [JSON.stringify(withQuotes)]: "Yes" }, new Set([withQuotes])),
+  ).toEqual({ [withQuotes]: "Yes" });
+  expect(normalizeAnswerKeys({ [`"${withQuotes}"`]: "Yes" }, new Set([withQuotes]))).toEqual({
+    [withQuotes]: "Yes",
+  });
+
+  for (const [answers, ids] of [
+    [{ '"0"': "Literal" }, ['"0"']],
+    [{ "0": "Direct", '"0"': "Quoted" }, ["0"]],
+    [{ '"a\\"b"': "First", '"a"b"': "Second" }, ['a"b']],
+    [{ '"99"': "Unknown" }, ["0"]],
+  ] as const) {
+    expect(normalizeAnswerKeys(answers, new Set(ids))).toBe(answers);
+  }
 });

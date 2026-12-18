@@ -10,10 +10,11 @@ import {
   UsageLimitSourceConfig,
 } from "@drgloo/contracts";
 import { getProviderClient } from "@drgloo/client-runtime/provider-clients";
+import { m } from "~/i18n/messages";
 import { sourceControlClients } from "@drgloo/client-runtime/source-control-clients";
 import { msg } from "gt-react";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 
 import { deriveProviderSettingsFields, type SettingsFormDefinition } from "./ProviderSettingsForm";
 

@@ -18,19 +18,20 @@ See [Install Tempo](./install.md#command-line) for installation (`curl -fsSL htt
 
 ## Background service and updates
 
-| Command                             | Description                                                                                                                                         |
-| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `tempo service`                     | Manage the background service (`install`, `status`, `restart`, `uninstall`, `protect [--undo]`). See [Background service](./background-service.md). |
-| `tempo update [version]`            | Update `tempo` and the service (`--channel nightly`, `--allow-downgrade`, `--yes`).                                                                 |
-| `tempo install` / `tempo uninstall` | Install or remove the `tempo` launcher and background service (keeps `~/.tempo/userdata`).                                                          |
+| Command                  | Description                                                                                                                                         |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tempo service`          | Manage the background service (`install`, `status`, `restart`, `uninstall`, `protect [--undo]`). See [Background service](./background-service.md). |
+| `tempo update [version]` | Update `tempo` and the service (`--channel nightly`, `--allow-downgrade`, `--yes`).                                                                 |
+| `tempo install`          | Install this version as the `tempo` command. To install the background service, run `tempo service install`.                                        |
+| `tempo uninstall`        | Remove the launcher, background service, and downloaded versions (keeps `~/.tempo/userdata` and `service.env`).                                     |
 
 ## Threads, projects, and workflows
 
-| Command          | Description                                                                                                                                                                                                      |
-| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `tempo thread`   | Script threads on the host (`start`, `send`, `show`, `list`; supports `--wait`, `--json`, `--worktree`, `--provider`, `--model`, `--option`). See [Host scripts](./outside-agents.md#host-scripts-tempo-thread). |
-| `tempo project`  | Manage projects on the host (e.g. `tempo project add <path> --track <folder>`).                                                                                                                                  |
-| `tempo workflow` | Start and steer durable workflows (`start`, `list`, `show`, `resume`, `cancel`, `questions`, `signal`, `withdraw`, `hooks`, `store`). See [Workflows](./workflows.md).                                           |
+| Command          | Description                                                                                                                                                                                                                   |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tempo thread`   | Script threads on the host (`start`, `send`, `show`, `configure`, `list`; supports `--wait`, `--json`, `--worktree`, `--provider`, `--model`, `--option`). See [Host scripts](./outside-agents.md#host-scripts-tempo-thread). |
+| `tempo project`  | Manage projects on the host (e.g. `tempo project add <path> --track <folder>`).                                                                                                                                               |
+| `tempo workflow` | Start and steer durable workflows (`start`, `list`, `show`, `resume`, `cancel`, `questions`, `signal`, `withdraw`, `hooks`, `store`). See [Workflows](./workflows.md).                                                        |
 
 ## Environments, auth, themes, and policy
 
@@ -47,6 +48,7 @@ See [Install Tempo](./install.md#command-line) for installation (`curl -fsSL htt
 | --------------------- | ---------------------------------------------------------------------------------------------------------- |
 | `tempo doctor`        | Inspect database size and reclaim disk space (`--dry-run`, `--fix`); names a settings file it cannot read. |
 | `tempo browser setup` | One-time Linux host setup (AppArmor sandbox profile, libraries, fonts) for the headless preview browser.   |
+| `tempo browser open`  | Open a URL in the thread's built-in browser or the default browser; Linux terminals use it as `BROWSER`.   |
 | `tempo trace summary` | Summarize local server trace latency and errors (`--since 30m`, `--limit 50`).                             |
 | `tempo triage`        | Launch Claude Code, Codex, or Antigravity in your terminal with the Tempo triage playbook.                 |
 | `tempo feedback`      | Send or inspect agent feedback reports (`list [--json]`, `--kind`, `--subject`, `--expected`, `--actual`). |

@@ -1,6 +1,6 @@
-import { useAtomValue } from "@effect/atom-react";
+import { useAtom, useAtomValue } from "@effect/atom-react";
 import {
-  continueIssuePage,
+  applyIssueContinuations,
   groupIssues,
   holdIssuePages,
   issueCursorsForHost,
@@ -12,6 +12,7 @@ import {
 } from "@drgloo/client-runtime/issue-list";
 import { issueTrackerDetailText } from "@drgloo/client-runtime/state/issue-trackers";
 import { issueEntryKey } from "@drgloo/client-runtime/state/issues";
+import { leftOutEnvironmentIds } from "@drgloo/client-runtime/state/workspace";
 import type {
   EnvironmentId,
   IssueInvolvement,
@@ -36,8 +37,17 @@ import {
   UserCheckIcon,
   UsersIcon,
 } from "lucide-react";
+import { Atom } from "effect/reactivity";
 import { msg, T, useGT, Var } from "gt-react";
-import { Fragment, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
+import {
+  Fragment,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { IssueDetailPanel } from "~/components/issue/IssueDetailPanel";
@@ -57,7 +67,7 @@ import {
   PullRequestSearchInput,
   type PullRequestFilterOption,
 } from "~/components/pullRequest/PullRequestListFilters";
-import { m, type MessageResolver, useMessages } from "~/i18n/messages";
+import { type MessageResolver, useMessages } from "~/i18n/messages";
 import { resolveFilterOptions } from "../pullRequest/pullRequestListOptions";
 import { IssueFiltersMenu } from "./IssueListFilterPickers";
 import { issueFilterProjects, issueListTargets, issueProjectKeys } from "./issuesSearch.logic";
@@ -71,6 +81,7 @@ import { WorkspacePageContainer } from "~/components/WorkspacePageContainer";
 import { WorkspacePageHeader } from "~/components/WorkspacePageHeader";
 import { PanelLayoutControls } from "~/components/chat/PanelLayoutControls";
 import { Button } from "~/components/ui/button";
+import { Separator } from "~/components/ui/separator";
 import {
   Empty,
   EmptyContent,
@@ -104,6 +115,7 @@ import { squashAtomCommandFailure } from "@drgloo/client-runtime/state/runtime";
 import { useProjects } from "~/state/entities";
 import { useEnvironments, useIssuesSupported } from "~/state/environments";
 import { issueEnvironment, useIssueList } from "~/state/issues";
+import { environmentSummaries } from "~/state/presentation";
 import { useDebouncedValue } from "~/state/queries";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 
@@ -231,7 +243,7 @@ export function IssuesPage() {
   const everyProjectHidden =
     filterProjects.length > 0 &&
     filterProjects.every((project) => hiddenProjects.has(pullRequestProjectKey(project)));
-  const targets = everyProjectHidden
+  const eligibleTargets = everyProjectHidden
     ? []
     : issueListTargets(
         capableEnvironments.map((e) => e.environmentId),
@@ -239,6 +251,12 @@ export function IssuesPage() {
         search.hideProjects,
         listInput,
       );
+  const connections = useAtomValue(environmentSummaries.environmentsAtom);
+  const targetIds = new Set(eligibleTargets.map((target) => target.environmentId));
+  const leftOut = leftOutEnvironmentIds(
+    connections.filter((connection) => targetIds.has(connection.environmentId)),
+  );
+  const targets = eligibleTargets.filter((target) => !leftOut.has(target.environmentId));
   const list = useIssueList(targets);
   // Refreshing a list still loading would cancel it and start over, losing the scopes already read.
   useLiveRefresh(
@@ -248,17 +266,34 @@ export function IssuesPage() {
     { key: JSON.stringify(targets) },
   );
 
-  const [pages, setPages] = useState<ReadonlyMap<EnvironmentId, HeldIssuePage>>(new Map());
-  const held = holdIssuePages(list.answers, pages, JSON.stringify(targets));
+  const [pagesAtom] = useState(() =>
+    Atom.make<ReadonlyMap<EnvironmentId, HeldIssuePage>>(new Map()),
+  );
+  const [pages, setPages] = useAtom(pagesAtom);
+  // A peer joining or leaving does not change the pages loaded for this machine.
+  const keys = new Map(
+    targets.map(({ environmentId, input }) => [environmentId, JSON.stringify(input)] as const),
+  );
+  const held = holdIssuePages(list.answers, pages, keys);
+  const activeList = useRef<{ keys: typeof keys; readAnswers: typeof list.readAnswers } | null>(
+    null,
+  );
+  // oxlint-disable-next-line tempo/no-unreasoned-state-sync -- Read the mounted targets and their latest answers when a continuation settles.
+  useLayoutEffect(() => {
+    activeList.current = { keys, readAnswers: list.readAnswers };
+    return () => {
+      activeList.current = null;
+    };
+  });
   const loadPage = useAtomCommand(issueEnvironment.listPage, { reportFailure: false });
   const readPage = async (environmentId: EnvironmentId, cursors: IssueListCursors) => {
     const input = targets.find((target) => target.environmentId === environmentId)?.input;
-    if (!input) return { failure: m(msg("The next page failed.")) };
+    if (!input) return { failure: resolve(msg("The next page failed.")) };
     const result = await loadPage({ environmentId, input: { ...input, cursors } });
     if (result._tag !== "Failure") return result.value;
     const failure = squashAtomCommandFailure(result);
     return {
-      failure: failure instanceof Error ? failure.message : m(msg("The next page failed.")),
+      failure: failure instanceof Error ? failure.message : resolve(msg("The next page failed.")),
     };
   };
   const [rereadPages] = useState(createIssuePageRereader);
@@ -278,8 +313,12 @@ export function IssuesPage() {
     setLoadingMore(`${environmentId} ${host}`);
     const result = await readPage(environmentId, cursors);
     setLoadingMore(null);
+    const active = activeList.current;
+    if (active?.keys.get(environmentId) !== page.list) return;
     setPages((current) =>
-      new Map(current).set(environmentId, continueIssuePage(page, result, cursors)),
+      applyIssueContinuations(current, active.readAnswers(), active.keys, [
+        { environmentId, page, result, cursors },
+      ]),
     );
   };
 
@@ -637,19 +676,21 @@ export function IssuesPage() {
                 )}
               </p>
             ) : null}
-            {group.rows.map((row) => {
+            {group.rows.map((row, index) => {
               return (
-                <IssueRow
-                  key={`${row.environmentId}:${issueEntryKey(row)}`}
-                  entry={row}
-                  selected={row === panelListEntry}
-                  showScope={showScope}
-                  showTracker={showTracker}
-                  {...(capableEnvironments.length > 1 && environmentLabels.has(row.environmentId)
-                    ? { environmentLabel: environmentLabels.get(row.environmentId) }
-                    : {})}
-                  onSelect={selectEntry}
-                />
+                <Fragment key={`${row.environmentId}:${issueEntryKey(row)}`}>
+                  {index > 0 ? <Separator /> : null}
+                  <IssueRow
+                    entry={row}
+                    selected={row === panelListEntry}
+                    showScope={showScope}
+                    showTracker={showTracker}
+                    {...(capableEnvironments.length > 1 && environmentLabels.has(row.environmentId)
+                      ? { environmentLabel: environmentLabels.get(row.environmentId) }
+                      : {})}
+                    onSelect={selectEntry}
+                  />
+                </Fragment>
               );
             })}
             {group.more.map((environmentId) => {
@@ -886,6 +927,7 @@ export function IssuesPage() {
                     scope: renderedSurface.scope,
                     key: renderedSurface.key,
                   }}
+                  url={renderedSurface.url}
                   onSelectPullRequest={(reference) => {
                     useRightPanelStore.getState().openPullRequest(rightPanelRef, {
                       projectId: reference.projectId,

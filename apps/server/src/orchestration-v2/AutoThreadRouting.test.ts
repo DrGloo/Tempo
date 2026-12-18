@@ -25,15 +25,15 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
-import { ClaudeProviderCapabilitiesV2 } from "./Adapters/ClaudeAdapterV2.ts";
-import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
+import { ClaudeProviderCapabilities } from "./Adapters/ClaudeAdapter.ts";
+import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import { autoOwnerEvidence } from "./autoDelegation.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
-import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import type * as ProviderAdapter from "@drgloo/provider-core/server/ProviderAdapter";
 
 const projectId = ProjectId.make("project:auto-threads");
@@ -44,7 +44,7 @@ const opus: ModelSelection = { instanceId: claude, model: "opus" };
 
 const adapter = (
   instanceId: ProviderInstanceId,
-  capabilities: typeof CodexProviderCapabilitiesV2 | typeof ClaudeProviderCapabilitiesV2,
+  capabilities: typeof CodexProviderCapabilities | typeof ClaudeProviderCapabilities,
 ) =>
   ({
     instanceId,
@@ -52,7 +52,7 @@ const adapter = (
     getCapabilities: () => Effect.succeed(capabilities),
     planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
     openSession: () => Effect.die("Auto routing must not open provider sessions in these tests"),
-  }) as ProviderAdapter.ProviderAdapterV2["Service"];
+  }) as ProviderAdapter.ProviderAdapter["Service"];
 
 function provider(
   instanceId: ProviderInstanceId,
@@ -98,8 +98,8 @@ const layerFor = (
     ProviderReplayHarness.layerWithRegistry(
       { name: "auto-thread-routing" },
       ProviderAdapterRegistry.layerFromAdapters([
-        adapter(codex, CodexProviderCapabilitiesV2),
-        adapter(claude, ClaudeProviderCapabilitiesV2),
+        adapter(codex, CodexProviderCapabilities),
+        adapter(claude, ClaudeProviderCapabilities),
       ]),
       {
         databaseLayer: layerDatabase,

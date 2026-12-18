@@ -1,6 +1,5 @@
 import type { Processor } from "unified";
-import { decodeString } from "micromark-util-decode-string";
-import { UNFINISHED_DRIVE_PATH } from "./markdownLinks.ts";
+import { decodeMarkdownString as decodeString, UNFINISHED_DRIVE_PATH } from "./markdownLinks.ts";
 import { isWindowsAbsolutePath } from "./path.ts";
 
 interface DestinationCompileContext {

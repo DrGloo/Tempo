@@ -12,11 +12,8 @@ import { createContext, type ReactNode, useContext } from "react";
 
 import { environmentCatalog } from "../../connection/catalog";
 import { resolveScratchSettingsScopeSearch } from "../../sidebarProjectGrouping";
-import {
-  type EnvironmentPresentation,
-  useEnvironments,
-  usePrimaryEnvironmentId,
-} from "../../state/environments";
+import { type EnvironmentPresentation, useEnvironments } from "../../state/environments";
+import { localEnvironmentIdAtom } from "../../state/primaryEnvironment";
 import { getProjectFileQueryAtom, optimisticFileAtom } from "../files/projectFilesQueryState";
 import { useSettingsProjectGroups } from "./useSettingsProjectGroups";
 import {
@@ -88,14 +85,14 @@ function useResolvedSettingsScope(routeSearch: SettingsScopeSearch, singleEnviro
     catalogOrderedEnvironments.length === orderedEnvironments.length
       ? catalogOrderedEnvironments
       : orderedEnvironments;
-  const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const localEnvironmentId = useAtomValue(localEnvironmentIdAtom);
   const m = useMessages();
   const search = singleEnvironment
     ? selectSingleEnvironmentScope(
         rawSearch,
         resolveSettingsScope(rawSearch, groups, availableEnvironments, m),
         availableEnvironments,
-        primaryEnvironmentId,
+        localEnvironmentId,
       )
     : rawSearch;
   const scope = resolveSettingsScope(search, groups, availableEnvironments, m);
@@ -104,7 +101,7 @@ function useResolvedSettingsScope(routeSearch: SettingsScopeSearch, singleEnviro
   const selected = selectScopedSettingsEnvironments(
     scope,
     availableEnvironments,
-    primaryEnvironmentId,
+    localEnvironmentId,
   );
   const targets = resolveScopedSettingsTargets(
     scope,

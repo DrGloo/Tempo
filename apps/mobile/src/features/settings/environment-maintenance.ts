@@ -12,10 +12,9 @@ import {
   newestCliReleaseVersion,
 } from "@drgloo/shared/cliRelease";
 import { compareSemverVersions } from "@drgloo/shared/semver";
+import { m } from "../../i18n/messages";
 import { msg } from "gt-react-native";
 import * as Schema from "effect/Schema";
-
-import { m } from "../../i18n/messages";
 
 export function canMaintainEnvironment(session: AuthSessionState | null, connected: boolean) {
   return (

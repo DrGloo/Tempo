@@ -1,4 +1,5 @@
 import { normalizeProviderAccentColor } from "@drgloo/client-runtime/state/provider-instance-display";
+import { m } from "../i18n/messages";
 import {
   collectLimitAccounts,
   collectLimitPools,
@@ -9,7 +10,7 @@ import {
 } from "@drgloo/shared/usageLimits";
 import { msg } from "gt-react-native";
 
-import { m, type MessageResolver } from "../i18n/messages";
+import type { MessageResolver } from "../i18n/messages";
 
 import { providerColors } from "../features/usage/providerColors";
 import type { WidgetTheme } from "./widgetTheme";
@@ -339,7 +340,11 @@ export function buildSubscriptionUsageSnapshot(
   };
 }
 
-export function subscriptionUsageTimeline(snapshot: SubscriptionUsageSnapshot, now: number) {
+export function subscriptionUsageTimeline(
+  snapshot: SubscriptionUsageSnapshot,
+  now: number,
+  m: MessageResolver,
+) {
   const deadlines = [...new Set(snapshot.providers.map((p) => p.expiresAt))]
     .filter((deadline) => deadline > now)
     .sort((a, b) => a - b);

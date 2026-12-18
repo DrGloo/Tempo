@@ -1,4 +1,5 @@
 import { thrownErrorMessage } from "@drgloo/client-runtime/errors";
+import { type MessageResolver } from "~/i18n/messages";
 import { scopeProjectRef } from "@drgloo/client-runtime/environment";
 import {
   type AtomCommandResult,
@@ -7,11 +8,10 @@ import {
 } from "@drgloo/client-runtime/state/runtime";
 import type { EnvironmentId } from "@drgloo/contracts";
 import { useRouter } from "@tanstack/react-router";
-import { msg } from "gt-react";
+import { useMessages, msg } from "gt-react";
 
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
 import { currentClientMetadata } from "~/connection/platform";
-import { m } from "~/i18n/messages";
 import { projectEnvironment } from "~/state/projects";
 import { serverEnvironment } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -21,7 +21,7 @@ import { useScratchProject } from "./useScratchProject";
 
 export const TRIAGE_CLI_COMMAND = "tempo triage";
 
-const copyTriageCliCommand = () =>
+const copyTriageCliCommand = (m: MessageResolver) =>
   writeTextToClipboard(TRIAGE_CLI_COMMAND, {
     target: "command",
     unavailableMessage: msg("Clipboard API is unavailable while copying command."),
@@ -40,6 +40,7 @@ const copyTriageCliCommand = () =>
  * the problem.
  */
 export function useStartTriage() {
+  const m = useMessages();
   const router = useRouter();
   const { scratchWorkspaceRootFor } = useScratchProject();
   const handleNewThread = useNewThreadHandler();
@@ -61,7 +62,7 @@ export function useStartTriage() {
         timeout: 0,
         actionProps: {
           children: m(msg("Copy command")),
-          onClick: () => void copyTriageCliCommand(),
+          onClick: () => void copyTriageCliCommand(m),
         },
         // "Copy command" is the copy that helps here, not the error text.
         data: { hideCopyButton: true },

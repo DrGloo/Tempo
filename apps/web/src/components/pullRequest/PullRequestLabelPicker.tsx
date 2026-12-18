@@ -4,8 +4,7 @@ import { CheckIcon, TagIcon } from "lucide-react";
 import { msg, useGT } from "gt-react";
 import { useState } from "react";
 
-import { m, useMessages } from "~/i18n/messages";
-
+import { useMessages } from "~/i18n/messages";
 import { pullRequestEnvironment } from "~/state/pullRequests";
 import { useEnvironmentQuery } from "~/state/query";
 import { squashAtomCommandFailure } from "@drgloo/client-runtime/state/runtime";
@@ -32,6 +31,7 @@ export function PullRequestLabelPicker({
   reference: PullRequestRef;
   allowed: boolean;
 }) {
+  const m = useMessages();
   const gt = useGT();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");

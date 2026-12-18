@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off - Credential leases coordinate Node server processes.
 import * as NodePath from "node:path";
 import { lock } from "proper-lockfile";
 import { ProviderSetupError, type ProviderInstanceId } from "@drgloo/contracts";

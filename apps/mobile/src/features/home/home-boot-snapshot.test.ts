@@ -10,7 +10,7 @@ import {
   updateBootSnapshot,
 } from "../../persistence/boot-snapshot";
 import { scopedProjectKey } from "../../lib/scopedEntities";
-import type { ThreadListV2ListItem } from "../threads/threadListV2";
+import type { ThreadListRowItem } from "../threads/threadList";
 import {
   applyBootFirstScreenShelfCounts,
   captureHomeFirstScreenSnapshot,
@@ -92,10 +92,11 @@ function makeThread(envId: string, projectId: string, id: string): EnvironmentTh
   };
 }
 
-function makeThreadListItem(thread: EnvironmentThreadShell): ThreadListV2ListItem {
+function makeThreadListItem(thread: EnvironmentThreadShell): ThreadListRowItem {
   return {
-    type: "v2-thread",
-    key: `v2-thread:${thread.environmentId}:${thread.id}`,
+    type: "list-thread",
+    reorderSupported: false,
+    key: `list-thread:${thread.environmentId}:${thread.id}`,
     item: {
       thread,
       variant: "card",
@@ -124,7 +125,7 @@ describe("home-boot-snapshot", () => {
     const envId = EnvironmentId.make("env-1");
     const project = makeProject("env-1", "proj-1");
     const projectByKey = new Map([[scopedProjectKey(project.environmentId, project.id), project]]);
-    const items: ThreadListV2ListItem[] = Array.from({ length: 25 }, (_, i) =>
+    const items: ThreadListRowItem[] = Array.from({ length: 25 }, (_, i) =>
       makeThreadListItem(makeThread("env-1", "proj-1", `thread-${i}`)),
     );
     const filterKey = homeFirstScreenFilterKey(null, null);
@@ -161,11 +162,11 @@ describe("home-boot-snapshot", () => {
 
   it("overlays persisted shelf counts and appends collapsed shelves missing from top-20 rows", () => {
     const thread = makeThread("env-1", "proj-1", "t-1");
-    const items: ReadonlyArray<ThreadListV2ListItem> = [
+    const items: ReadonlyArray<ThreadListRowItem> = [
       makeThreadListItem(thread),
       {
-        type: "v2-working-shelf",
-        key: "v2-working-shelf",
+        type: "list-working-shelf",
+        key: "list-working-shelf",
         count: 1,
         expanded: true,
         disabled: false,
@@ -186,22 +187,22 @@ describe("home-boot-snapshot", () => {
     expect(overlaid).toEqual([
       items[0],
       {
-        type: "v2-working-shelf",
-        key: "v2-working-shelf",
+        type: "list-working-shelf",
+        key: "list-working-shelf",
         count: 4,
         expanded: true,
         disabled: false,
       },
       {
-        type: "v2-snoozed-shelf",
-        key: "v2-snoozed-shelf",
+        type: "list-snoozed-shelf",
+        key: "list-snoozed-shelf",
         count: 2,
         expanded: false,
         disabled: false,
       },
       {
-        type: "v2-settled-shelf",
-        key: "v2-settled-shelf",
+        type: "list-settled-shelf",
+        key: "list-settled-shelf",
         count: 19,
         expanded: false,
         disabled: false,

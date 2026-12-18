@@ -17,14 +17,14 @@ import * as IdAllocator from "@drgloo/provider-core/server/IdAllocator";
 import * as ProviderContinuationRequests from "@drgloo/provider-core/server/ProviderContinuationRequests";
 import * as ProviderAdapterRegistry from "../ProviderAdapterRegistry.ts";
 import type { ProviderReplayGate } from "@drgloo/provider-testing/replayGate";
-import type { OrchestratorV2ProviderReplayHarness } from "../testkit/ProviderReplayHarness.ts";
+import type { OrchestratorV2ProviderReplayHarness } from "../../../testkit/ProviderReplayHarness.ts";
 import {
   type AcpReplayTranscript,
   AcpReplayTranscriptDecodeError,
   decodeAcpReplayTranscript,
   makeAcpReplayCompletenessAssertion,
   makeAcpReplayRuntime,
-} from "./AcpAdapterV2.testkit.ts";
+} from "./AcpAdapter.testkit.ts";
 import {
   GROK_DEFAULT_INSTANCE_ID,
   GROK_PROVIDER,
@@ -90,7 +90,12 @@ function layerGrokProviderAdapterRegistryReplay(
     }),
   ).pipe(
     Layer.provide(
-      Layer.mergeAll(layerHost, NodeServices.layer, NodeCrypto.layer, IdAllocator.layer),
+      Layer.mergeAll(
+        layerHost,
+        NodeServices.layer,
+        NodeCrypto.layer,
+        IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layer)),
+      ),
     ),
     // Held inbound lines must not outlive the scenario and wedge teardown.
     Layer.merge(

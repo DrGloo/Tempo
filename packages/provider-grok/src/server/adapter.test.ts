@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off
 import * as NodeFS from "node:fs";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -36,7 +35,7 @@ import { makeGrokAcpAdapterFlavor, makeGrokAdapterV2 } from "./adapter.ts";
 
 const layerTest = Layer.mergeAll(
   NodeServices.layer,
-  IdAllocator.layer,
+  IdAllocator.layer.pipe(Layer.provide(SecureRandom.layerWebCrypto)),
   McpProviderSessions.layer,
   SecureRandom.layerWebCrypto,
   TestProviderHost.layer().pipe(Layer.provide(NodeServices.layer)),
@@ -123,7 +122,7 @@ const writesPerSelection = (
         }),
     });
     const threadId = ThreadId.make("grok-effort-thread");
-    const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+    const runtimePolicy = ProviderAdapter.ProviderAdapterRuntimePolicy.make({
       runtimeMode: "full-access",
       interactionMode: "default",
       cwd: directory,

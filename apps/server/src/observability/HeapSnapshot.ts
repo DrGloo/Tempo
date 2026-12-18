@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off - v8.writeHeapSnapshot has no Effect equivalent.
 import * as NodePath from "node:path";
 import * as NodeV8 from "node:v8";
 

@@ -1,3 +1,4 @@
+import { T } from "gt-react";
 import { Spinner } from "~/components/ui/spinner";
 import type {
   PullRequestActor,
@@ -28,6 +29,7 @@ import { Children, type CSSProperties, isValidElement, type ReactNode, useState 
 import { m, type MessageResolver, useMessages } from "~/i18n/messages";
 import { useOpenLink } from "~/browser/useOpenLink";
 import { cn } from "~/lib/utils";
+import { textDirection } from "~/textDirection";
 
 import { Badge } from "../ui/badge";
 import { InlineButton } from "../ui/button";
@@ -63,7 +65,9 @@ export function PullRequestLabelChip({
       {...(focusable && label.description ? { tabIndex: 0 } : {})}
       {...(color ? { style: { "--label": color } as CSSProperties } : {})}
     >
-      <span className="truncate">{label.name}</span>
+      <span className="truncate" dir={textDirection(label.name)}>
+        {label.name}
+      </span>
       {label.description ? <span className="sr-only">: {label.description}</span> : null}
       {children}
     </Badge>
@@ -72,7 +76,13 @@ export function PullRequestLabelChip({
   return <SharedTooltipTrigger render={badge} label={label.description} />;
 }
 
-function reviewDecisionPresentation(decision: PullRequestReviewDecision) {
+export function ApprovalNote() {
+  return (
+    <T>Without write access, your approval is visible but doesn't count toward required reviews.</T>
+  );
+}
+
+export function reviewDecisionPresentation(decision: PullRequestReviewDecision) {
   switch (decision) {
     case "approved":
       return {
@@ -97,18 +107,21 @@ function reviewDecisionPresentation(decision: PullRequestReviewDecision) {
 
 export function PullRequestReviewDecisionGlyph({
   decision,
+  labeled = false,
 }: {
   decision: PullRequestReviewDecision;
+  labeled?: boolean;
 }) {
   const m = useMessages();
   const presentation = reviewDecisionPresentation(decision);
   return (
     <SharedTooltipTrigger
-      render={<span className="inline-flex shrink-0" />}
+      render={<span className="inline-flex shrink-0 items-center gap-1" />}
+      disabled={labeled}
       label={m(presentation.label)}
     >
       <presentation.Icon aria-hidden className={cn("size-3.5", presentation.toneClassName)} />
-      <span className="sr-only">{m(presentation.label)}</span>
+      <span className={labeled ? undefined : "sr-only"}>{m(presentation.label)}</span>
     </SharedTooltipTrigger>
   );
 }
@@ -131,7 +144,7 @@ export interface PullRequestConflictPresentation {
   readonly Icon: PullRequestGlyphIcon;
 }
 
-function resolvePullRequestConflict(
+export function resolvePullRequestConflict(
   input: {
     readonly state: PullRequestState;
     readonly isDraft: boolean;
@@ -557,10 +570,12 @@ export function PullRequestActorLabel({
 }
 
 export function PullRequestDiffStat({
+  formatCount = formatDiffCount,
   additions,
   deletions,
   className,
 }: {
+  formatCount?: typeof formatDiffCount;
   additions: number;
   deletions: number;
   className?: string;
@@ -576,10 +591,10 @@ export function PullRequestDiffStat({
       className={cn("inline-flex items-baseline gap-1 tabular-nums", className)}
     >
       <span aria-hidden="true" className="text-diff-addition-foreground">
-        +{formatDiffCount(additions)}
+        +{formatCount(additions)}
       </span>
       <span aria-hidden="true" className="text-diff-deletion">
-        -{formatDiffCount(deletions)}
+        -{formatCount(deletions)}
       </span>
     </span>
   );

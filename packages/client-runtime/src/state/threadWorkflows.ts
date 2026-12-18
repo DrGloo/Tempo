@@ -1,8 +1,8 @@
+import type { MessageResolver } from "@drgloo/shared/messageResolver";
 import { isSlashCommand } from "@drgloo/shared/composerTrigger";
 import {
   type ChatAttachment,
   isCompactionCommandMessage,
-  type OrchestrationV2ProjectedTurnItem,
   type OrchestrationV2ProviderCapabilities,
 } from "@drgloo/contracts";
 import { copySorted } from "@drgloo/shared/Array";
@@ -91,8 +91,10 @@ export function resolveLatestMergeBackRun(projection: Projection): Run | null {
   return hasNewerActiveRun ? null : latestProviderFinishedRun;
 }
 
-function resolveThreadProviderSession(projection: Projection): ProviderSession | null {
-  const activeRun = resolveActiveThreadRun(projection);
+function resolveThreadProviderSession(
+  projection: Projection,
+  activeRun = resolveActiveThreadRun(projection),
+): ProviderSession | null {
   const providerThreadId = activeRun?.providerThreadId ?? projection.thread.activeProviderThreadId;
   const activeProviderThread =
     providerThreadId === null
@@ -206,12 +208,13 @@ export function deriveThreadQueueWorkflowState(
   resolve: MFunctionType = mFallback,
 ): ThreadQueueWorkflowState {
   const activeRun = resolveActiveThreadRun(projection);
-  const session = resolveThreadProviderSession(projection);
+  const session = resolveThreadProviderSession(projection, activeRun);
   const capabilities = session?.capabilities.turns;
   const canSteer = capabilities !== undefined && supportsSteering(capabilities);
-  const activeMessage = projection.messages.find(
-    (message) => message.id === activeRun?.userMessageId,
-  );
+  const activeMessage =
+    activeRun === null
+      ? undefined
+      : projection.messages.find((message) => message.id === activeRun.userMessageId);
   const promoteSkipsCompaction =
     activeMessage !== undefined && isCompactionCommandMessage(activeMessage);
   const hasSteerableProviderTurn =
@@ -258,8 +261,25 @@ export function deriveThreadQueueWorkflowState(
   };
 }
 
+/** A move inserts before the destination's successor. Null appends, undefined disables. */
+export function queuedRunMoves(
+  queued: ReadonlyArray<{ readonly run: Pick<Run, "id"> }>,
+  index: number,
+  resolve: MessageResolver = mFallback,
+) {
+  if (queued.length < 2 || !queued[index]) return [];
+  return [
+    { id: "moveUp", title: resolve(msg("Move up")), beforeRunId: queued[index - 1]?.run.id },
+    {
+      id: "moveDown",
+      title: resolve(msg("Move down")),
+      beforeRunId: queued[index + 1] ? (queued[index + 2]?.run.id ?? null) : undefined,
+    },
+  ] as const;
+}
+
 export function canForkProjectedAssistantItem(input: {
-  readonly projectedItem: OrchestrationV2ProjectedTurnItem;
+  readonly projectedItem: Projection["visibleTurnItems"][number];
   readonly capabilities?: OrchestrationV2ProviderCapabilities | undefined;
 }): boolean {
   const item = input.projectedItem.item;

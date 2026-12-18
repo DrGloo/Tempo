@@ -1,9 +1,10 @@
 import { formatAttachmentSize } from "@drgloo/client-runtime/state/attachments";
+import { m } from "../i18n/messages";
 import { imageMimeType } from "@drgloo/shared/image";
 import { videoMimeType } from "@drgloo/shared/video";
 import { msg } from "gt-react-native";
 
-import { m, type MessageResolver } from "../i18n/messages";
+import type { MessageResolver } from "../i18n/messages";
 
 import type { CONTEXT_CHIP_ICON_SOURCES } from "./contextChipIcons.generated";
 import { resolveMarkdownFileIcon, type MarkdownFileIcon } from "./markdownLinks";

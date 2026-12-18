@@ -1,4 +1,5 @@
-import { thrownErrorMessage } from "@drgloo/client-runtime/errors";
+import { translatableError, thrownErrorMessage } from "@drgloo/client-runtime/errors";
+import { m } from "~/i18n/messages";
 import {
   type DeviceHostSummary,
   type DevicePlatformAvailability,
@@ -7,8 +8,6 @@ import {
 } from "@drgloo/contracts";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-react";
-
-import { m } from "../../i18n/messages";
 
 export interface DeviceHostCheckTarget {
   environmentId: EnvironmentId;
@@ -49,7 +48,7 @@ export async function checkDeviceHostConnections(
     targets.map(async (target) => {
       report(target.environmentId, { status: "pending" });
       try {
-        if (!target.connected) throw new Error(m(msg("Environment disconnected")));
+        if (!target.connected) throw translatableError(msg("Environment disconnected"));
         const result = await probe(target.environmentId, host);
         report(
           target.environmentId,

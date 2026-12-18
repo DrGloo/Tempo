@@ -228,7 +228,7 @@ const run = <A, E>(
       ProviderAdapterRegistry.ProviderAdapterRegistryV2.of({
         list: () => Effect.succeed(input.providers.map((entry) => entry.instanceId)),
         get: (instanceId) =>
-          Effect.succeed({ instanceId } as unknown as ProviderAdapter.ProviderAdapterV2["Service"]),
+          Effect.succeed({ instanceId } as unknown as ProviderAdapter.ProviderAdapter["Service"]),
       }),
     ),
     Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),

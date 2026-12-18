@@ -1,7 +1,8 @@
 import type { ExecutionEnvironmentPlatformOs, FileManagerRevealKind } from "@drgloo/contracts";
+import { m } from "~/i18n/messages";
 import { msg } from "gt-react";
 
-import { m, type MessageResolver } from "~/i18n/messages";
+import type { MessageResolver } from "~/i18n/messages";
 
 /** Components pass `useMessages()` so labels follow a language switch. */
 export function revealInFileExplorerLabel(platform: string, resolve: MessageResolver = m): string {

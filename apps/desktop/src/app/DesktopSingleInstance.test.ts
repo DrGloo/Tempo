@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off globalFetchInEffect:off - Hosted handoff test uses a real localhost listener without an OpenAI account.
 import * as NodeFS from "node:fs";
 import * as NodeHttp from "node:http";
 import * as NodeOS from "node:os";
@@ -69,10 +68,11 @@ const layerDesktopSingleInstance = (
       Effect.sync(() => {
         events.push(`setPath:${name}:${value}`);
       }),
-    requestSingleInstanceLock: Effect.sync(() => {
-      events.push("requestSingleInstanceLock");
-      return requestSingleInstanceLockMock();
-    }),
+    requestSingleInstanceLock: () =>
+      Effect.sync(() => {
+        events.push("requestSingleInstanceLock");
+        return requestSingleInstanceLockMock();
+      }),
     quit: Effect.sync(() => {
       events.push("quit");
     }),

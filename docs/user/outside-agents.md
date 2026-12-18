@@ -98,6 +98,7 @@ Tempo.
 - To list threads across projects, call `tempo_thread_list` with
   `allProjects: true`, or use `tempo_thread_search`.
 
+- If a launch reply is lost, call `tempo_thread_list` from the same session with the original `clientRequestId`, project and environment. Use `allProjects: true` for Scratch. An empty list can mean the launch is still in flight. Retrying `tempo_thread_launch` can start work if the first request never arrived.
 - **MCP Events (`io.modelcontextprotocol/events`)**: Bots can poll, stream, or subscribe via HTTPS webhooks (up to 1-hour leases; latest 1,000 milestones buffered in memory) for turn, approval, guest, PR watch, and workflow events. For local webhook testing, set `TEMPO_MCP_WEBHOOK_ALLOWED_HOSTS=localhost,127.0.0.1` on the server.
 
 ### CLI clients and ChatGPT
@@ -124,9 +125,11 @@ On the server machine itself, drive threads directly without OAuth:
 id=$(tempo thread start . "Find why the tests are slow")
 tempo thread send "$id" "Now fix it" --wait
 tempo thread show "$id"
+tempo thread configure "$id" --provider codex --model gpt-5.5
 tempo thread list
 ```
 
 - Pass `--worktree <base-branch>`, `--title` / `--generate-title`, `--provider <id> --model <slug>`, `--option id=value` (e.g. `reasoningEffort=high` for Codex, `effort=high` for Claude), or `-` to read the prompt from stdin.
 - `--wait` prints the reply and exits `1` on failure/stop or `2` when waiting for user input. Add `--json` for structured output including the thread ID.
+- `tempo thread configure` prints a thread's provider and model. With `--provider` and `--model` (and `--option`), it saves them right away, as the `tempo_thread_configure` tool does. A running turn keeps its model, and the next turn uses the new one. A running turn blocks a provider change.
 - `tempo thread list` shows a thread that asked a question as `needs input`. `tempo thread send` answers that question instead of queuing a new turn.

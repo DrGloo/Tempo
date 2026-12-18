@@ -2,7 +2,10 @@ import { T, useGT, useLocale, Var } from "gt-react";
 import { formatPercent, formatTokens, formatUsd } from "@drgloo/shared/usageFormat";
 import { isModelCostUnknown, type ModelTotals } from "@drgloo/shared/usageMerge";
 
-import { mergeAnsweredUsage, type EnvironmentUsageStatus } from "../../state/usage";
+import {
+  mergeAnsweredUsage,
+  type EnvironmentUsageStatus,
+} from "@drgloo/client-runtime/state/usage-selection";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { Button } from "../ui/button";
 import {

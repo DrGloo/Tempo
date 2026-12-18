@@ -9,10 +9,14 @@ import { DEFAULT_LOCALE } from "./locales";
 
 export type MessageResolver = ReturnType<typeof useGtMessages>;
 
-let activeLocale = DEFAULT_LOCALE;
+/** `T` as a constant table holds it: its `label` is still a `msg()` message for `m()` to resolve. */
+export type Unresolved<T> = T extends unknown
+  ? Omit<T, "label"> & { readonly label: string }
+  : never;
 
-/** The runtime calls this once the locale's catalog is in GT's cache. */
+let activeLocale = DEFAULT_LOCALE;
 export function setActiveLocale(locale: string): void {
+  if (activeLocale === locale) return;
   activeLocale = locale;
 }
 

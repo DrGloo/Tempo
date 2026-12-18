@@ -1,3 +1,4 @@
+import { useEffectEvent } from "react";
 import {
   type AuthMcpApprovalDecision,
   type AuthMcpApprovalDetails,
@@ -8,6 +9,7 @@ import {
   parseMcpApprovalCode,
 } from "@drgloo/contracts";
 import { managedRuntimeModeCeilingMessage } from "@drgloo/client-runtime/contract-labels";
+import { m } from "~/i18n/messages";
 import { Radio as RadioPrimitive } from "@base-ui/react/radio";
 import { isLoopbackHost } from "@drgloo/shared/preview";
 import { EyeIcon, type LucideIcon } from "lucide-react";
@@ -17,7 +19,7 @@ import * as Schema from "effect/Schema";
 import { msg, T, useGT, Var } from "gt-react";
 import { type ReactNode, useEffect, useState } from "react";
 
-import { m, type MessageResolver, useMessages } from "../../i18n/messages";
+import { type MessageResolver, useMessages } from "../../i18n/messages";
 
 import { PrimaryEnvironmentHttpClient } from "~/environments/primary/httpClient";
 import { runPrimaryHttp } from "~/lib/runtime";
@@ -84,7 +86,7 @@ export interface McpApprovalTransport {
   ) => Promise<McpApprovalAnswer<unknown>>;
 }
 
-function runApproval<A>(
+async function runApproval<A>(
   call: (
     client: Context.Service.Shape<typeof PrimaryEnvironmentHttpClient>,
   ) => Effect.Effect<A | { readonly redirectTo: string }, unknown>,
@@ -150,6 +152,7 @@ function McpConsent({
 }) {
   const gt = useGT();
   const messages = useMessages();
+  const readMessages = useEffectEvent(() => messages);
   const [loaded, setLoaded] = useState<Loaded>({ status: "loading" });
   const [requestedAccess, setAccess] = useState<AuthMcpClientAccess | null>(null);
   const [pairingCode, setPairingCode] = useState("");
@@ -172,7 +175,7 @@ function McpConsent({
       if (cancelled) return;
       if (answer.kind === "redirect") {
         if (!followRedirect(answer.url)) {
-          setLoaded({ status: "invalid", message: m(UNSAFE_REDIRECT) });
+          setLoaded({ status: "invalid", message: readMessages()(UNSAFE_REDIRECT) });
         }
         return;
       }
@@ -347,6 +350,7 @@ function McpConsent({
               onChange={(event) => setPairingCode(event.currentTarget.value)}
               placeholder={gt("Paste a code")}
               spellCheck={false}
+              data-broadcast-field
               value={pairingCode}
             />
             <p className="text-xs text-muted-foreground">

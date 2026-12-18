@@ -282,7 +282,6 @@ export class TerminalSpinner {
       return;
     }
     this.render();
-    // @effect-diagnostics-next-line globalTimers:off -- Spinner timer is cleared deterministically on stop/clear.
     this.timer = setInterval(() => {
       this.frameIndex = (this.frameIndex + 1) % SPINNER_FRAMES.length;
       this.render();

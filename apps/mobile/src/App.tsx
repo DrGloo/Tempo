@@ -13,6 +13,7 @@ import { pipe } from "effect/Function";
 import { Atom } from "effect/reactivity";
 import { requireNativeModule } from "expo";
 import * as Linking from "expo-linking";
+import { markLaunchSplashHidden } from "./lib/launch-splash";
 import * as SplashScreen from "expo-splash-screen";
 import { useLocale } from "gt-react-native";
 import { useEffect, useRef, useState } from "react";
@@ -83,6 +84,7 @@ import {
   useAppearancePreferencesReady,
 } from "./features/settings/appearance/AppearancePreferencesProvider";
 import { takeScheduledTaskNewLink } from "./features/settings/scheduled-task-editor-state";
+import { installAgentThreadRowLayout } from "./features/threads/agentThreadRowLayout";
 import {
   restoreSettingsLinkState,
   settingsLinkAction,
@@ -97,7 +99,7 @@ import { prepareNativeShowcaseCapture } from "./features/showcase/nativeShowcase
 import { ThreadArrangementHost } from "./features/threads/ThreadArrangementSheet";
 import { GlobalVoiceInputControl } from "./features/voice-input/GlobalVoiceInputControl";
 import { I18nProvider } from "./i18n/I18nProvider";
-import { DEFAULT_LOCALE } from "./i18n/locales";
+
 import { restoreDraftLinkState, rootLinkResetAction, shouldHandleAppLink } from "./lib/appLinking";
 import {
   disposeOnFoundationReplace,
@@ -109,6 +111,7 @@ import {
   linkToRootPath,
   rootNavigationRef,
 } from "./lib/rootNavigation";
+import { markLaunchSettled } from "./lib/launchSettled";
 import { useMobileNavigationTheme } from "./lib/useMobileNavigationTheme";
 import { useNativeWorkspaceColumnsReady } from "./native/NativeWorkspaceColumns";
 import { NativeLayoutMetricsProvider } from "./native/native-layout-metrics";
@@ -310,6 +313,7 @@ function installPostLaunchIdleTrigger(): () => void {
 const outboxNeededAtBoot = readBootSnapshotSync()?.hasQueuedOutbox === true;
 const appServiceDisposers: Array<() => void> = [
   installAppearanceRuntime(),
+  installAgentThreadRowLayout(),
   installAgentNotificationNavigation(linkToAppPath),
   installAppShortcuts(linkToAppPath),
   installShowcaseCapture(rootPathnameFromState),
@@ -390,7 +394,12 @@ function SplashScreenCoordinator() {
     settleLaunchSplashHomeRows();
     perfProbe?.mark("splash-hidden");
     void SplashScreen.hide();
+    markLaunchSplashHidden();
     markPostSplashReady();
+    if (Platform.OS === "android") {
+      // hide() lets Android draw. Give the first frame a chance to paint before starting speech.
+      requestAnimationFrame(() => requestAnimationFrame(markLaunchSettled));
+    }
   }, [
     homeBootSnapshotRowsRendered,
     homeRowsPending,
@@ -422,8 +431,7 @@ function PostSplashNativeRasterizer() {
 
 function QuickActionsLanguage() {
   const locale = useLocale();
-  // Shortcuts published before the catalog loaded are English.
-  const publishedLocale = useRef(DEFAULT_LOCALE);
+  const publishedLocale = useRef<string | undefined>(undefined);
   // oxlint-disable-next-line tempo/no-unreasoned-state-sync -- the launcher keeps quick action titles from the last publish, so a language switch republishes them
   useEffect(() => {
     if (Platform.OS !== "android" || publishedLocale.current === locale) return;

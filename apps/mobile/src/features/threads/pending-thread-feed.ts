@@ -3,13 +3,17 @@ import {
   type ThreadGuestMessage,
   type ThreadGuestShare,
 } from "@drgloo/contracts";
-import { LIVE_ACTIVITY_ROW_ID, type ThreadFeedEntry } from "../../lib/threadActivity";
+import {
+  LIVE_ACTIVITY_ROW_ID,
+  type ThreadFeedEntry,
+} from "@drgloo/client-runtime/work-log/thread-feed";
 import { scopedThreadKey } from "../../lib/scopedEntities";
+import { m } from "../../i18n/messages";
 import { threadHasCaughtUpTo } from "@drgloo/client-runtime/state/threads";
 import { resolveUserMessageGrouping } from "@drgloo/client-runtime/user-message";
 import { msg } from "gt-react-native";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 import type {
   AcknowledgedThreadMessage,
   QueuedThreadMessage,
@@ -183,7 +187,10 @@ export function appendAcceptedThreadMessages(
   acknowledged: ReadonlyArray<QueuedThreadMessage>,
   creation: QueuedThreadMessage | null,
 ): ReadonlyArray<PendingThreadFeedEntry> {
-  const accepted = creation === null ? acknowledged : [...acknowledged, creation];
+  const accepted =
+    creation === null || acknowledged.some((message) => message.messageId === creation.messageId)
+      ? acknowledged
+      : [...acknowledged, creation];
   if (accepted.length === 0) return feed;
   return appendPendingThreadMessages(feed, feed, accepted).map((entry) =>
     entry.pendingMessage ? { ...entry, acknowledged: true } : entry,

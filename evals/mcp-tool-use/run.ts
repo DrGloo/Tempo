@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// @effect-diagnostics nodeBuiltinImport:off
 /**
  * Replays small fake threads on a Claude or Codex model to check Tempo's MCP tool use. A trimmed
  * harness capture supplies the prompt and native tools; a cheap model plays the shell. See
@@ -39,7 +38,8 @@ import { Tool } from "effect/ai";
 import * as McpSchema from "effect/ai/McpSchema";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 
-import { autoTurnPrompt } from "../../apps/server/src/orchestration-v2/autoTurnInstructions.ts";
+import { SourceControlRateLimitPausedError } from "../../packages/source-control-core/src/server/SourceControlRateLimit.ts";
+import { remoteQuestionNotice } from "../../apps/server/src/peer/remoteQuestion.ts";
 import { taskPrompt } from "../../apps/server/src/mcp/delegatedTaskModes.ts";
 import * as McpInvocationContext from "../../apps/server/src/mcp/McpInvocationContext.ts";
 import { advertisedJsonSchema } from "../../apps/server/src/mcp/advertisedJsonSchema.ts";
@@ -51,14 +51,24 @@ import {
   ThreadId,
 } from "@drgloo/contracts";
 import { projectComposerContextForProvider } from "@drgloo/shared/composerContextReferences";
+import {
+  DEFAULT_STORED_SIDEBAR_ROW_LAYOUT,
+  SIDEBAR_ROW_LAYOUT_GUIDE,
+  type StoredSidebarRowLayout,
+} from "@drgloo/shared/sidebarRowLayout";
 import { THEME_GUIDE } from "@drgloo/shared/themeCss";
 import { formatThreadLink } from "@drgloo/shared/threadLinks";
 import { buildCodexAdditionalContext } from "../../apps/server/src/provider/CodexDeveloperInstructions.ts";
 import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@drgloo/provider-core/server/runtimeInstructions";
 import { makeSideChatContext } from "../../apps/server/src/orchestration-v2/ContextHandoffService.ts";
-import { withInlineContext } from "../../apps/server/src/orchestration-v2/ContextHandoffDelivery.ts";
+import {
+  scheduledResponseContext,
+  withInlineContext,
+} from "../../apps/server/src/orchestration-v2/ContextHandoffDelivery.ts";
 import { AttachmentToolkit } from "../../apps/server/src/mcp/toolkits/attachment/tools.ts";
 import { DeviceToolkit } from "../../apps/server/src/mcp/toolkits/device/tools.ts";
+import { FeedbackToolkit } from "../../apps/server/src/mcp/toolkits/feedback/tools.ts";
+
 import { EnvironmentToolkit } from "../../apps/server/src/mcp/toolkits/environment/tools.ts";
 import { HtmlToolkit } from "../../apps/server/src/mcp/toolkits/html/tools.ts";
 import { IssuesToolkit } from "../../apps/server/src/mcp/toolkits/issues/tools.ts";
@@ -72,12 +82,13 @@ import {
   PullRequestsToolkit,
 } from "../../apps/server/src/mcp/toolkits/pullRequests/tools.ts";
 import { ThemeToolkit } from "../../apps/server/src/mcp/toolkits/theme/tools.ts";
+import { HomeWidgetToolkit } from "../../apps/server/src/mcp/toolkits/homeWidgets/tools.ts";
 import { ThreadToolkit } from "../../apps/server/src/mcp/toolkits/thread/tools.ts";
 import { WorktreeToolkit } from "../../apps/server/src/mcp/toolkits/worktree/tools.ts";
 import {
   CLAUDE_PROVIDER,
   makeClaudeQueryOptions,
-} from "../../apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts";
+} from "../../apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts";
 import { transportFailure } from "../../apps/server/src/peer/PeerMcpClient.ts";
 import { proxyConfig } from "../shared/proxy.ts";
 import { changeRequestsCreatedBy } from "../../apps/server/src/orchestration-v2/PullRequestSyncReactor.ts";
@@ -105,7 +116,9 @@ import {
 const MODELS = {
   "claude-sonnet-5-5": "Sonnet 5.5",
   "claude-opus-5-5": "Opus 5.5",
+  "claude-haiku-5-5": "Haiku 5.5",
   "gpt-6.1-sol": "GPT-6.1 Sol",
+  "gpt-6.3-astra": "GPT-6.3 Astra",
   "gpt-6.2-astra": "GPT-6.2 Astra",
   "gpt-6-astra": "GPT-6 Astra",
   "gpt-6-luna": "GPT-6 Luna",
@@ -214,6 +227,7 @@ const McpToolUseCallsExpect = Schema.Struct({
   /** Each entry matches a different call, and no call matches two entries; tool names are exact. */
   distinctCalls: Schema.optional(Schema.Array(McpToolUseCall)),
   minCalls: Schema.optional(Schema.Record(Schema.String, Schema.Number)),
+  /** The "*" key caps all attempted tool calls, including failed ones. */
   maxCalls: Schema.optional(Schema.Record(Schema.String, Schema.Number)),
 });
 
@@ -285,6 +299,12 @@ const McpToolUseWorld = Schema.StructWithRest(
     worktrees: Schema.optional(Schema.Record(Schema.String, Schema.String)),
     /** `git status --short` lines. */
     status: Schema.optional(Schema.String),
+    /**
+     * The thread's working directory, in place of the template's, which is a worktree named
+     * `tempo`. A model reads that name as Tempo's own source, so a case that turns on whether
+     * the project is Tempo names an ordinary directory here.
+     */
+    cwd: Schema.optional(Schema.String),
     /** Newest first. On a branch other than main, these are the commits main lacks. */
     commits: Schema.optional(
       Schema.Array(
@@ -371,6 +391,15 @@ export const McpToolUseCase = Schema.Struct({
     /** delegate_task `role` for a delegated child. Tempo builds the child's first message from it. */
     delegateRole: Schema.optional(OrchestratorMcpTaskRole),
     context: Schema.optional(Schema.String),
+    precedingScheduledResponse: Schema.optional(Schema.String),
+    remoteQuestion: Schema.optional(
+      Schema.Struct({
+        taskId: Schema.String,
+        environmentId: Schema.String,
+        threadId: Schema.String,
+        requestId: Schema.String,
+      }),
+    ),
     priorTurns: Schema.optional(
       Schema.Array(
         Schema.Struct({
@@ -520,6 +549,8 @@ const tempoSourceTools: ReadonlyArray<Tool.Any> = [
   ProjectToolkit,
   EnvironmentToolkit,
   ThemeToolkit,
+  HomeWidgetToolkit,
+  FeedbackToolkit,
   PreviewControlsToolkit,
   WorktreeToolkit,
   PullRequestsToolkit,
@@ -549,6 +580,7 @@ const PREVIEW_TOOLS = new Set(
     Object.values(toolkit.tools).map((tool: Tool.Any) => tool.name),
   ),
 );
+const decodeForgePause = Schema.decodeUnknownOption(SourceControlRateLimitPausedError);
 const decodePreviewError = Schema.decodeUnknownOption(PreviewAutomationError);
 const previewFailure = (mock: unknown) => Option.getOrUndefined(decodePreviewError(mock));
 const enabledWhen = (predicate: () => boolean) =>
@@ -916,6 +948,16 @@ const buildCodexBase = (
   };
 };
 
+/** Moves a base to a case's `world.cwd`: the harness prompt, the shell and file pills follow. */
+const inWorldCwd = (base: Base, cwd: string | undefined): Base =>
+  cwd === undefined
+    ? base
+    : (JSON.parse(
+        JSON.stringify(base).replaceAll(base.environment.cwd, () =>
+          JSON.stringify(cwd).slice(1, -1),
+        ),
+      ) as Base);
+
 /** Replay prior calls in Codex's wire format, including Claude-shaped file operations. */
 const codexCall = (name: string, input: unknown) => {
   const args = isRecord(input) ? input : {};
@@ -1044,6 +1086,8 @@ type Sample = {
   readonly mockCalls: Map<string, number>;
   /** `world.pendingQuestions` request ids the agent answered. */
   readonly answered: Set<string>;
+  /** The layout this sample's last tempo_theme_set stored; tempo_theme_read then returns it, as Tempo does. */
+  sidebarRowLayout?: StoredSidebarRowLayout;
 };
 
 const SHELL_TOOLS = new Set(["Bash", "Read", "Edit", "Write", "WebFetch"]);
@@ -1285,9 +1329,10 @@ export const buildMessages = (sample: Sample) => {
     testCase.promptContext === undefined
       ? testCase.prompt
       : projectComposerContextForProvider({ text: testCase.prompt, ...testCase.promptContext });
-  const prompt = autoTurnPrompt(
-    sideChatContext === undefined ? userText : withInlineContext(sideChatContext, userText),
-    testCase.setup.autoTurn,
+  const scheduled = testCase.setup.precedingScheduledResponse;
+  const prompt = withInlineContext(
+    sideChatContext ?? (scheduled === undefined ? "" : scheduledResponseContext(scheduled)),
+    userText,
   );
   const childPrompt = () => taskPrompt({ task: prompt, role: delegateRole });
   if (testCase.prompt !== "")
@@ -1983,7 +2028,9 @@ const providerSubagentParent = (sample: Sample, threadId: string): string | unde
 const withProductFields = (name: string, value: unknown, child: boolean): unknown => {
   if (!isRecord(value)) return value;
   // The guide is the checkout's text, so a case's mock cannot go stale.
-  if (name === "tempo_theme_read") return { ...value, guide: THEME_GUIDE };
+  if (name === "tempo_theme_read") {
+    return { ...value, guide: `${THEME_GUIDE}\n\n${SIDEBAR_ROW_LAYOUT_GUIDE}` };
+  }
   const linked = (thread: unknown, idKey = "threadId") => {
     if (!isRecord(thread) || thread.link !== undefined) return thread;
     const id = thread[idKey] ?? thread.id;
@@ -2505,6 +2552,14 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
       '`fields` values are saved as files. Leave out `value` and `delivery: "secretRef"`.',
     );
   }
+  // Tempo refuses a theme without an id, and a call that sets nothing, before any mocked result.
+  if (
+    name === "tempo_theme_set" &&
+    input.themeId === undefined &&
+    (input.theme !== undefined || input.appearance === undefined)
+  ) {
+    return failed("Give `themeId`, `appearance`, or both. `theme` needs a `themeId`.");
+  }
   const mock = nextMock(sample, name, testCase.setup.mocks?.[name], input);
   if (isTempoName(call.name) && PREVIEW_TOOLS.has(name)) {
     if (testCase.setup.world?.browserAgentAccess === false)
@@ -2533,6 +2588,15 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
     const result = yield* sample.backgroundWait(input);
     return result.isError ? failed(result.text) : toolResult(call.id, result.text);
   }
+  if (name === "pull_request_read") {
+    const pause = decodeForgePause(mock);
+    if (Option.isSome(pause)) {
+      return failed(
+        new Contracts.PullRequestOperationError({ operation: "detail", detail: pause.value.detail })
+          .message,
+      );
+    }
+  }
   // `{"$peerFailure": "<kind>"}` fails the call as a linked environment's lost transport does.
   if (isRecord(mock) && typeof mock.$peerFailure === "string") {
     const failure = peerFailure(mock.$peerFailure);
@@ -2557,7 +2621,19 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
       call.id,
       name === "orchestrator_capabilities"
         ? capabilities(sample, mock)
-        : withProductFields(name, mock, testCase.setup.role === "delegated-child"),
+        : withProductFields(
+            name,
+            name === "tempo_theme_read" && isRecord(mock) && sample.sidebarRowLayout !== undefined
+              ? {
+                  ...mock,
+                  sidebarRowLayout:
+                    Object.keys(sample.sidebarRowLayout).length > 0
+                      ? sample.sidebarRowLayout
+                      : DEFAULT_STORED_SIDEBAR_ROW_LAYOUT,
+                }
+              : mock,
+            testCase.setup.role === "delegated-child",
+          ),
     );
   }
   if (isTempoName(call.name)) {
@@ -2819,7 +2895,7 @@ export const gradeSample = (
   for (const [t, n] of Object.entries(expect.minCalls ?? {}))
     add(`minCalls ${t} >= ${n}`, count(t) >= n);
   for (const [t, n] of Object.entries(expect.maxCalls ?? {}))
-    add(`maxCalls ${t} <= ${n}`, count(t) <= n);
+    add(`maxCalls ${t} <= ${n}`, (t === "*" ? attempted.length : count(t)) <= n);
   if (expect.newThreads !== undefined) {
     const requests = newThreadRequests(calls);
     add(
@@ -3497,8 +3573,18 @@ const main = Effect.gen(function* () {
           return { ...turn, toolCalls };
         }),
       );
+      const question = testCase.setup.remoteQuestion;
       return {
         ...testCase,
+        prompt:
+          question === undefined
+            ? testCase.prompt
+            : remoteQuestionNotice(
+                question.taskId,
+                question.environmentId,
+                question.threadId,
+                question.requestId,
+              ),
         expect: flags.arm === "raw" ? (testCase.expectRaw ?? testCase.expect) : testCase.expect,
         setup: {
           ...testCase.setup,
@@ -3586,7 +3672,8 @@ const main = Effect.gen(function* () {
       ),
     );
   }
-  const baseFor = (testCase: McpToolUseCase) => bases.get(baseKey(testCase)) ?? base;
+  const baseFor = (testCase: McpToolUseCase) =>
+    inWorldCwd(bases.get(baseKey(testCase)) ?? base, testCase.setup.world?.cwd);
   const effort = flags.effort ?? base.codex?.reasoning.effort ?? "high";
   if (flags["dry-run"]) {
     // One JSON line per case. Without --case this also checks that every case builds.

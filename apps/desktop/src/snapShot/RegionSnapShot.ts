@@ -1,5 +1,3 @@
-// @effect-diagnostics globalTimers:off -- Child-process deadlines run outside Effect fibers.
-// @effect-diagnostics nodeBuiltinImport:off -- This desktop-only helper owns a Node child process.
 import * as NodeChildProcess from "node:child_process";
 
 import * as Electron from "electron";
@@ -138,11 +136,15 @@ export function makeRegionSnapShotPool(
   let standby: RegionSnapShotProcess | undefined;
   let inFlight: RegionSnapShotProcess | undefined;
   let closed = false;
+  let keepWarm = true;
   const warm = () => {
-    if (closed || standby?.alive) return;
+    if (closed) return;
+    keepWarm = true;
+    if (standby?.alive) return;
     standby = start(workerPath);
   };
   const cool = () => {
+    keepWarm = false;
     standby?.close();
     standby = undefined;
   };
@@ -161,7 +163,7 @@ export function makeRegionSnapShotPool(
         return await current.capture(region);
       } finally {
         if (inFlight === current) inFlight = undefined;
-        warm();
+        if (keepWarm) warm();
       }
     },
     close: () => {

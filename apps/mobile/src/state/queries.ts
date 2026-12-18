@@ -30,8 +30,9 @@ import {
   type ThreadSearchResultsState,
   type ThreadSearchScope,
 } from "@drgloo/client-runtime/state/thread-search";
-import { THREAD_SEARCH_QUERY_MAX_LENGTH, trimAsciiWhitespace } from "@drgloo/contracts";
+import { trimAsciiWhitespace } from "@drgloo/contracts";
 import { messageSearchTokens } from "@drgloo/shared/paletteSearch";
+import { normalizeThreadSearchQuery } from "@drgloo/shared/String";
 import { useAtomValue } from "@effect/atom-react";
 import * as Cause from "effect/Cause";
 import { turnItemDetailRevision } from "@drgloo/client-runtime/work-log/item-detail";
@@ -56,6 +57,7 @@ import {
 const COMPOSER_PATH_SEARCH_DEBOUNCE_MS = 200;
 const COMPOSER_PATH_SEARCH_LIMIT = 20;
 const THREAD_SEARCH_DEBOUNCE_MS = 120;
+const THREAD_SEARCH_MULTI_ENV_DEBOUNCE_MS = 180;
 const VCS_REF_LIST_LIMIT = 100;
 const EMPTY_REFS: ReadonlyArray<VcsRef> = [];
 const INITIAL_BRANCH_CURSORS = [undefined] as const;
@@ -235,9 +237,20 @@ export function useThreadSearch(
   readonly failed: boolean;
 } {
   // A pasted wall of text searches by its start rather than failing the request.
-  const normalizedQuery = query.trim().slice(0, THREAD_SEARCH_QUERY_MAX_LENGTH).trim();
-  const debouncedQuery = useDebouncedValue(normalizedQuery, THREAD_SEARCH_DEBOUNCE_MS);
-  const anyOlderSettled = useAtomValue(anyOlderSettledAtom(JSON.stringify(environmentIds)));
+  const normalizedQuery = normalizeThreadSearchQuery(query);
+  const scopedEnvironmentIds =
+    scope.projectIdsByEnvironment === undefined
+      ? environmentIds
+      : environmentIds.filter(
+          (environmentId) => (scope.projectIdsByEnvironment?.[environmentId]?.length ?? 0) > 0,
+        );
+  const debouncedQuery = useDebouncedValue(
+    normalizedQuery,
+    scopedEnvironmentIds.length > 1
+      ? THREAD_SEARCH_MULTI_ENV_DEBOUNCE_MS
+      : THREAD_SEARCH_DEBOUNCE_MS,
+  );
+  const anyOlderSettled = useAtomValue(anyOlderSettledAtom(JSON.stringify(scopedEnvironmentIds)));
   // Messages need a word of three or more letters; older settled titles match from two.
   const canSearch =
     environmentIds.length > 0 &&

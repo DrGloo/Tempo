@@ -1,5 +1,5 @@
 import { thrownErrorMessage } from "@drgloo/client-runtime/errors";
-import { m as resolveMessage, useMessages } from "~/i18n/messages";
+import { useMessages } from "~/i18n/messages";
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId } from "@drgloo/contracts";
 import { isWindowsAbsolutePath } from "@drgloo/shared/path";
@@ -126,7 +126,7 @@ export function ProjectFaviconPickerDialog(props: {
                           title: gt("Could not open image picker"),
                           description:
                             error instanceof Error
-                              ? (thrownErrorMessage(error, resolveMessage) ?? error.message)
+                              ? (thrownErrorMessage(error, m) ?? error.message)
                               : gt("An error occurred."),
                         });
                       })

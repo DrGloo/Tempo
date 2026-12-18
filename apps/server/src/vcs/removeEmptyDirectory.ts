@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off - Effect's FileSystem has no rmdir.
 import * as NodeFSP from "node:fs/promises";
 
 import * as Effect from "effect/Effect";

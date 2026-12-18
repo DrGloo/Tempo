@@ -762,21 +762,97 @@
     "./vendorCliInstall": {
       "types": "./src/vendorCliInstall.ts",
       "default": "./src/vendorCliInstall.ts"
+    },
+    "./messageTimestamp": {
+      "types": "./src/messageTimestamp.ts",
+      "import": "./src/messageTimestamp.ts"
+    },
+    "./themeColors": {
+      "types": "./src/themeColors.ts",
+      "import": "./src/themeColors.ts"
+    },
+    "./themeFile": {
+      "types": "./src/themeFile.ts",
+      "import": "./src/themeFile.ts"
+    },
+    "./vscodeThemeImport": {
+      "types": "./src/vscodeThemeImport.ts",
+      "import": "./src/vscodeThemeImport.ts"
+    },
+    "./openVsxThemes": {
+      "types": "./src/openVsxThemes.ts",
+      "import": "./src/openVsxThemes.ts"
+    },
+    "./sidebarRowLayout": {
+      "types": "./src/sidebarRowLayout.ts",
+      "import": "./src/sidebarRowLayout.ts"
+    },
+    "./projectFaviconColorScheme": {
+      "types": "./src/projectFaviconColorScheme.ts",
+      "import": "./src/projectFaviconColorScheme.ts"
+    },
+    "./Quiescence": {
+      "types": "./src/Quiescence.ts",
+      "import": "./src/Quiescence.ts"
+    },
+    "./clientSettingsFile": {
+      "types": "./src/clientSettingsFile.ts",
+      "import": "./src/clientSettingsFile.ts"
+    },
+    "./keyboardLayout": {
+      "types": "./src/keyboardLayout.ts",
+      "import": "./src/keyboardLayout.ts"
+    },
+    "./workflowRunLinks": {
+      "types": "./src/workflowRunLinks.ts",
+      "import": "./src/workflowRunLinks.ts"
+    },
+    "./questionAnswers": {
+      "types": "./src/questionAnswers.ts",
+      "import": "./src/questionAnswers.ts"
+    },
+    "./fileTreeIcons": {
+      "types": "./src/fileTreeIcons.ts",
+      "import": "./src/fileTreeIcons.ts"
+    },
+    "./markdownClipboard": {
+      "types": "./src/markdownClipboard.ts",
+      "import": "./src/markdownClipboard.ts"
+    },
+    "./markdownNativeAutolinks": {
+      "types": "./src/markdownNativeAutolinks.ts",
+      "import": "./src/markdownNativeAutolinks.ts"
+    },
+    "./directoryEntries": "./src/directoryEntries.ts",
+    "./pullRequestArtifact": "./src/pullRequestArtifact.ts",
+    "./formatBytes": {
+      "types": "./src/formatBytes.ts",
+      "import": "./src/formatBytes.ts"
+    },
+    "./markdownFileIcon": {
+      "types": "./src/markdownFileIcon.ts",
+      "import": "./src/markdownFileIcon.ts"
+    },
+    "./mobileTheme": {
+      "types": "./src/mobileTheme.ts",
+      "import": "./src/mobileTheme.ts"
     }
   },
   "scripts": {
-    "typecheck": "effect-tsgo tsrs --noEmit",
     "test": "vp test run --config ../../vite.config.ts --dir ."
   },
   "dependencies": {
     "@drgloo/contracts": "workspace:*",
     "@noble/curves": "catalog:",
     "@noble/hashes": "catalog:",
+    "culori": "catalog:",
     "effect": "catalog:",
     "ffi-rs": "1.3.2",
     "get-east-asian-width": "^1.6.0",
     "gt-i18n": "1.0.40",
     "hast-util-sanitize": "^5.0.2",
+    "jsonc-parser": "catalog:",
+    "jszip": "catalog:",
     "mdast-util-directive": "catalog:",
     "mdast-util-to-hast": "^13.2.1",
     "micromark-extension-directive": "catalog:",
@@ -792,16 +868,19 @@
     "remark-math": "6.0.0",
     "remark-parse": "catalog:",
     "remark-rehype": "catalog:",
+    "unicode-segmenter": "0.17.3",
     "unified": "catalog:",
     "yaml": "catalog:"
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
+    "@types/culori": "catalog:",
     "@types/hast": "^3.0.5",
     "@types/mdast": "^4.0.4",
     "@types/node": "catalog:",
     "hast-util-to-html": "^9.0.5",
+    "koffi": "3.3.6",
     "micromark-util-types": "catalog:",
     "vite-plus": "catalog:"
   }

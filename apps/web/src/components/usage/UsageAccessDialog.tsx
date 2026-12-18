@@ -1,4 +1,13 @@
 import {
+  Dialog,
+  DialogDescription,
+  DialogHeader,
+  DialogFooter,
+  DialogPanel,
+  DialogPopup,
+  DialogTitle,
+} from "../ui/dialog";
+import {
   type EnvironmentId,
   type ProviderDriverKind,
   type ProviderInstanceId,
@@ -242,5 +251,40 @@ export function UsageAccessQuestion({
         <UsageAccessActions choices={choices} />
       </div>
     </section>
+  );
+}
+
+export function UsageAccessDialog({
+  prompts,
+  onOpenChange,
+}: {
+  readonly prompts: readonly UsageAccessPrompt[];
+  readonly onOpenChange: (open: boolean) => void;
+}) {
+  const choices = useUsageAccessChoices(prompts, () => onOpenChange(false));
+  return (
+    <Dialog open onOpenChange={onOpenChange}>
+      <DialogPopup className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>
+            <UsageAccessTitle />
+          </DialogTitle>
+          <DialogDescription>
+            <UsageAccessIntro />
+          </DialogDescription>
+        </DialogHeader>
+        <DialogPanel>
+          <UsageAccessRows
+            prompts={prompts}
+            declined={choices.declined}
+            disabled={choices.saving}
+            onToggle={choices.toggle}
+          />
+        </DialogPanel>
+        <DialogFooter>
+          <UsageAccessActions choices={choices} />
+        </DialogFooter>
+      </DialogPopup>
+    </Dialog>
   );
 }

@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- replace the native OS lookup and sync its ESM bindings.
 import * as NodeModule from "node:module";
 import { it } from "@effect/vitest";
 import * as HostProcess from "@drgloo/shared/HostProcess";
@@ -14,6 +13,7 @@ import type * as NodeDns from "node:dns";
 import type * as NodeOS from "node:os";
 import { afterEach, describe, expect, vi } from "vite-plus/test";
 
+import * as ProcessRunner from "../processRunner.ts";
 import * as RemoteOpenTargets from "./RemoteOpenTargets.ts";
 
 afterEach(() => {
@@ -69,6 +69,9 @@ const useMacTailnet = (input: { readonly ipv4?: boolean } = {}) => {
 
 const LAN_ADDRESS = "192.168.10.20";
 const TAILNET_IPV6_ADDRESS = "fd7a:115c:a1e0::1";
+const LINK_LOCAL_ADDRESS = "fe80::1";
+// Zscaler Client Connector's tunnel address on macOS.
+const VPN_TUNNEL_ADDRESS = "fc00::6440:1";
 
 const TAILSCALE_STATUS_JSON = JSON.stringify({
   Self: { DNSName: "bb-1.tail1234.ts.net.", TailscaleIPs: ["100.64.1.2"] },
@@ -88,7 +91,12 @@ const layerSpawner = (
     ChildProcessSpawner.make((command) => {
       const args = ChildProcess.isStandardCommand(command) ? command.args : [];
       spawned?.push(args);
-      const result = args[0] === "debug" ? input.prefs : input.status;
+      const result =
+        args[0] === "--get" && args[1] === "LocalHostName"
+          ? { exitCode: 0, stdout: "studio\n" }
+          : args[0] === "debug"
+            ? input.prefs
+            : input.status;
       return Effect.succeed(
         ChildProcessSpawner.makeHandle({
           pid: ChildProcessSpawner.ProcessId(1),
@@ -122,15 +130,19 @@ const layerNet = (input: {
     probeListenOnHost: () => Effect.succeed(true),
     isPortAvailableOnLoopback: () => Effect.succeed(true),
     hasListenerOnHost: (_port, host) =>
-      Effect.succeed(
-        (host === "127.0.0.1" && input.ipv4) ||
-          (host === "::1" && input.ipv6) ||
-          ((host === LAN_ADDRESS || host === "bb-1.local") && input.lan === true) ||
-          ((host === "100.64.1.2" ||
-            host === TAILNET_IPV6_ADDRESS ||
-            host === "bb-1.tail1234.ts.net") &&
-            input.tailnet === true),
-      ),
+      host === LINK_LOCAL_ADDRESS
+        ? Effect.die(new Error("Dialed a link-local address without its zone"))
+        : host === VPN_TUNNEL_ADDRESS
+          ? Effect.die(new Error("Dialed SSH on a VPN tunnel address"))
+          : Effect.succeed(
+              (host === "127.0.0.1" && input.ipv4) ||
+                (host === "::1" && input.ipv6) ||
+                ((host === LAN_ADDRESS || host === "bb-1.local") && input.lan === true) ||
+                ((host === "100.64.1.2" ||
+                  host === TAILNET_IPV6_ADDRESS ||
+                  host === "bb-1.tail1234.ts.net") &&
+                  input.tailnet === true),
+            ),
     reserveLoopbackPort: () => Effect.succeed(40_000),
     findAvailablePort: (preferred) => Effect.succeed(preferred),
   });
@@ -144,6 +156,7 @@ const resolveTargets = (input: {
   readonly spawned?: Array<unknown>;
   readonly openSourceTailscaled?: boolean;
   readonly addresses?: ReadonlyArray<string>;
+  readonly tunnelAddresses?: ReadonlyArray<string>;
 }) => {
   const resolve = Effect.flatMap(RemoteOpenTargets.RemoteOpenTargets, (service) =>
     service.resolveTargets(),
@@ -151,14 +164,27 @@ const resolveTargets = (input: {
     Effect.provideService(HostProcess.Hostname, input.hostname),
     Effect.provideService(
       HostProcess.Addresses,
-      Effect.succeed(new Set(["127.0.0.1", "::1", LAN_ADDRESS, ...(input.addresses ?? [])])),
+      Effect.succeed(
+        new Set([
+          "127.0.0.1",
+          "::1",
+          LAN_ADDRESS,
+          LINK_LOCAL_ADDRESS,
+          ...(input.addresses ?? []),
+          ...(input.tunnelAddresses ?? []),
+        ]),
+      ),
+    ),
+    Effect.provideService(
+      HostProcess.TunnelAddresses,
+      Effect.succeed(new Set(input.tunnelAddresses ?? [])),
     ),
     Effect.provide(
       RemoteOpenTargets.layer.pipe(
         Layer.provide(
           Layer.mergeAll(
             layerNet(input.sshd),
-            layerSpawner(input.tailscale, input.spawned),
+            ProcessRunner.layer,
             FileSystem.layerNoop({
               exists: (path) =>
                 Effect.succeed(
@@ -167,6 +193,7 @@ const resolveTargets = (input: {
             }),
           ),
         ),
+        Layer.provide(layerSpawner(input.tailscale, input.spawned)),
       ),
     ),
     Effect.provideService(HostProcess.Platform, input.platform ?? "linux"),
@@ -194,17 +221,22 @@ describe("RemoteOpenTargets", () => {
   it.effect.each([
     { binding: "LAN address only", ipv4: false, lan: true },
     { binding: "loopback only", ipv4: true, lan: false },
-  ])("matches LAN editor availability to sshd on the $binding", ({ ipv4, lan }) =>
-    Effect.gen(function* () {
-      const noTailscale = { exitCode: 1, stdout: "" };
-      const targets = yield* resolveTargets({
-        sshd: { ipv4, ipv6: false, lan },
-        tailscale: { status: noTailscale, prefs: noTailscale },
-        hostname: "bb-1",
-        username: "tempo-user",
-      });
-      expect(targets.length > 0).toBe(lan);
-    }),
+  ])(
+    "advertises the Mac's Bonjour name only if sshd accepts LAN connections ($binding)",
+    ({ ipv4, lan }) =>
+      Effect.gen(function* () {
+        const noTailscale = { exitCode: 1, stdout: "" };
+        const targets = yield* resolveTargets({
+          sshd: { ipv4, ipv6: false, lan },
+          tailscale: { status: noTailscale, prefs: noTailscale },
+          platform: "darwin",
+          hostname: "buildbox",
+          username: "tempo-user",
+        });
+        expect(targets).toEqual(
+          lan ? [{ kind: "mdns", host: "studio.local", username: "tempo-user" }] : [],
+        );
+      }),
   );
 
   it.effect("advertises nothing when no sshd accepts and Tailscale SSH is off", () =>
@@ -367,6 +399,20 @@ describe("RemoteOpenTargets", () => {
         },
         hostname: "bb-1",
         username: "tempo-user",
+      });
+      expect(targets).toEqual([{ kind: "mdns", host: "bb-1.local", username: "tempo-user" }]);
+    }),
+  );
+
+  it.effect("does not dial SSH on a VPN tunnel address", () =>
+    Effect.gen(function* () {
+      const noTailscale = { exitCode: 1, stdout: "" };
+      const targets = yield* resolveTargets({
+        sshd: { ipv4: false, ipv6: false, lan: true },
+        tailscale: { status: noTailscale, prefs: noTailscale },
+        hostname: "bb-1",
+        username: "tempo-user",
+        tunnelAddresses: [VPN_TUNNEL_ADDRESS],
       });
       expect(targets).toEqual([{ kind: "mdns", host: "bb-1.local", username: "tempo-user" }]);
     }),

@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Fake Electron net request and response emitters.
 import * as NodeCrypto from "node:crypto";
 import * as NodeEvents from "node:events";
 import * as NodeFS from "node:fs";

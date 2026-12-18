@@ -1,5 +1,6 @@
 import { T, useGT } from "gt-react";
 
+import { useFormattingLocale } from "~/i18n/I18nProvider";
 import type { PullRequestReplyAvailability } from "./pullRequestDetail.logic";
 
 export function PullRequestMoreReplies({
@@ -8,6 +9,7 @@ export function PullRequestMoreReplies({
   url,
 }: PullRequestReplyAvailability) {
   const gt = useGT();
+  const formatCount = new Intl.NumberFormat(useFormattingLocale()).format;
   if (!hasMoreReplies) return null;
   return (
     <div className="flex flex-wrap items-baseline gap-2 py-1 text-xs text-muted-foreground">
@@ -15,7 +17,7 @@ export function PullRequestMoreReplies({
         {moreReplies > 0
           ? gt("{count, plural, one {{formatted} more reply} other {{formatted} more replies}}", {
               count: moreReplies,
-              formatted: moreReplies.toLocaleString(),
+              formatted: formatCount(moreReplies),
             })
           : gt("More replies")}
       </span>

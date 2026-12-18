@@ -1,9 +1,9 @@
 import type { Action } from "expo-quick-actions";
+import { type MessageResolver } from "../../i18n/messages";
 import { msg } from "gt-react-native";
 import type { NavigationState } from "@react-navigation/native";
 import { EnvironmentId, ThreadId, type ScopedThreadRef } from "@drgloo/contracts";
 
-import { m } from "../../i18n/messages";
 import type { RecentThreadShortcut } from "../../persistence/imperative";
 
 const MAX_RECENT_THREAD_SHORTCUTS = 3;
@@ -56,7 +56,7 @@ export function activeThreadRef(state: NavigationState): ScopedThreadRef | null 
   }
 }
 
-function threadShortcutLabel(thread: RecentThreadShortcut): string {
+function threadShortcutLabel(thread: RecentThreadShortcut, m: MessageResolver): string {
   const title = thread.title.trim();
   return title.length > 0
     ? title
@@ -92,7 +92,10 @@ export function withRecentThreadShortcut(
   ].slice(0, MAX_RECENT_THREAD_SHORTCUTS);
 }
 
-export function buildShortcutActions(recents: ReadonlyArray<RecentThreadShortcut>): Action[] {
+export function buildShortcutActions(
+  recents: ReadonlyArray<RecentThreadShortcut>,
+  m: MessageResolver,
+): Action[] {
   return [
     {
       id: NEW_TASK_SHORTCUT_ID,
@@ -103,7 +106,7 @@ export function buildShortcutActions(recents: ReadonlyArray<RecentThreadShortcut
     ...recents.slice(0, MAX_RECENT_THREAD_SHORTCUTS).map((thread): Action => ({
       // URI-encoded hrefs avoid env/thread id collisions that plain hyphen joins allow.
       id: `thread:${threadShortcutHref(thread)}`,
-      title: threadShortcutLabel(thread),
+      title: threadShortcutLabel(thread, m),
       icon: SHORTCUT_ICON,
       params: { href: threadShortcutHref(thread) },
     })),

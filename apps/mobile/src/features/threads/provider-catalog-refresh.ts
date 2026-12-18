@@ -1,4 +1,5 @@
 import type { EnvironmentId } from "@drgloo/contracts";
+import { type MessageResolver } from "../../i18n/messages";
 import { errorDisplayMessage } from "@drgloo/client-runtime/errors";
 import type { AtomCommandResult } from "@drgloo/client-runtime/state/runtime";
 import {
@@ -6,8 +7,6 @@ import {
   squashAtomCommandFailure,
 } from "@drgloo/client-runtime/state/runtime";
 import { msg } from "gt-react-native";
-
-import { m } from "../../i18n/messages";
 
 type RefreshProvidersTarget = {
   readonly environmentId: EnvironmentId;
@@ -30,6 +29,7 @@ export function createProviderCatalogRefreshRunner<Result>(
 
 export function providerCatalogRefreshError(
   result: AtomCommandResult<unknown, unknown>,
+  m: MessageResolver,
 ): string | null {
   if (result._tag !== "Failure" || isAtomCommandInterrupted(result)) return null;
   const error = squashAtomCommandFailure(result);

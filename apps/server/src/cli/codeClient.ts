@@ -1,4 +1,3 @@
-// @effect-diagnostics anyUnknownInErrorContext:off - Effect CLI typing erases R/E through Command.run.
 import {
   AuthGrantScope,
   ORCHESTRATION_PROTOCOL_QUERY_PARAM,
@@ -28,7 +27,6 @@ import * as ProcessRunner from "../processRunner.ts";
 import { readLiveServerRuntimeState } from "../serverRuntimeState.ts";
 import * as AutomaticPort from "./automaticPort.ts";
 import { resolveCliAuthConfig, resolveServerConfig } from "./config.ts";
-import { loadRunServer } from "./server.ts";
 
 const SERVER_START_TIMEOUT_MS = 20_000;
 const SERVER_POLL_INTERVAL = Duration.millis(100);
@@ -160,7 +158,7 @@ export const withCodeServerConnection = Effect.fn("cli.code.withCodeServerConnec
             detail: `No running Tempo server uses ${authConfig.baseDir}. Start Tempo or omit --no-auto-start.`,
           });
         }
-        const { runServer } = yield* loadRunServer;
+        const { runServer } = yield* Effect.promise(() => import("../server.ts"));
         const selectAutomaticPort = yield* AutomaticPort.make.pipe(
           Effect.provide(ProcessRunner.layer),
         );

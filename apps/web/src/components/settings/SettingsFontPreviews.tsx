@@ -16,7 +16,8 @@ import { DEFAULT_COMPOSER_PLACEHOLDER } from "../../composerPlaceholder";
 import { useDiffThemeName, type DiffThemeName } from "../../lib/diffRendering";
 import { PREFERRED_HIGHLIGHTER } from "../../lib/syntaxHighlighting";
 import { hasCommandForKeyDown } from "~/shortcuts/dispatcher";
-import { GhosttyTerminalSurface } from "~/terminal/ghostty/surface";
+import { GhosttyTerminalSurface } from "@drgloo/terminal-ghostty/surface";
+import { webGhosttyHost } from "~/terminal/ghostty/host";
 
 const PREVIEW_SKILLS: ReadonlyArray<ServerProviderSkill> = [
   { name: "frontend-design", path: ".agents/skills/frontend-design/SKILL.md", enabled: true },
@@ -216,6 +217,7 @@ export function TerminalFontPreview({ family, size }: { family: string; size: nu
     };
 
     void GhosttyTerminalSurface.create(mount, {
+      host: webGhosttyHost,
       theme: terminalThemeFromApp(mount),
       font: initialFont,
       onData: echo,

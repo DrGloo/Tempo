@@ -1,4 +1,5 @@
 import type { EnvironmentProject } from "@drgloo/client-runtime/state/shell";
+import { m } from "../../i18n/messages";
 import type { VcsRef } from "@drgloo/client-runtime/state/vcs";
 import { type AtomCommandResult, mapAtomCommandResult } from "@drgloo/client-runtime/state/runtime";
 import type {
@@ -11,8 +12,6 @@ import { deriveLocalBranchNameFromRemoteRef } from "@drgloo/shared/git";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import { msg } from "gt-react-native";
-
-import { m } from "../../i18n/messages";
 
 const VCS_REF_QUERY_MAX_LENGTH = 256;
 

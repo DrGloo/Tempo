@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- KDE authorizes a dedicated, installed native executable.
 import * as NodeCrypto from "node:crypto";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";

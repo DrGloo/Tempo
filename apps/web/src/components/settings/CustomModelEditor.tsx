@@ -16,6 +16,7 @@ import {
   type EditorChoice,
   type EditorDescriptor,
   choiceFromPreset,
+  resolveDescriptorPreset,
   definitionFromDraft,
   descriptorFromPreset,
   descriptorsFromCapabilities,
@@ -55,14 +56,8 @@ export function CustomModelEditor({
     onDraftChange();
     setDraft(next);
   };
-  const presets = (driverKind ? (DESCRIPTOR_PRESETS_BY_KIND[driverKind] ?? []) : []).map(
-    (preset) => ({
-      ...preset,
-      label: m(preset.label),
-      ...(preset.choices
-        ? { choices: preset.choices.map((choice) => ({ ...choice, label: m(choice.label) })) }
-        : {}),
-    }),
+  const presets = (driverKind ? (DESCRIPTOR_PRESETS_BY_KIND[driverKind] ?? []) : []).map((preset) =>
+    resolveDescriptorPreset(preset, m),
   );
   const startFromCandidates = builtInModels.filter(
     (model) => (model.capabilities?.optionDescriptors?.length ?? 0) > 0,
@@ -171,6 +166,7 @@ export function CustomModelEditor({
         placeholder={gt("Label", { $context: "noun, display name" })}
         className="min-w-0 flex-1"
         aria-label={gt("Choice label")}
+        dir="auto"
       />
       <label className="flex shrink-0 items-center gap-1.5 text-2xs text-muted-foreground">
         <Switch
@@ -251,6 +247,7 @@ export function CustomModelEditor({
           placeholder={gt("Label", { $context: "noun, display name" })}
           className="min-w-0 flex-1"
           aria-label={gt("Option label")}
+          dir="auto"
         />
         <Select
           value={descriptor.type}
@@ -327,6 +324,7 @@ export function CustomModelEditor({
         </label>
         <Input
           id={domId("name")}
+          dir="auto"
           size="sm"
           autoFocus
           value={draft.name}
@@ -399,7 +397,11 @@ export function CustomModelEditor({
         </div>
       </div>
 
-      {error ? <p className="text-xs text-destructive">{error}</p> : null}
+      {error ? (
+        <p role="alert" className="text-xs text-destructive">
+          {error}
+        </p>
+      ) : null}
 
       <div className="flex gap-2">
         <Button size="sm" variant="outline" onClick={handleSave}>

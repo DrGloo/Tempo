@@ -27,6 +27,8 @@ import {
   registerWorkspaceSelectionEnvironmentClearedListener,
   savePreferencesPatch,
 } from "../../../persistence/imperative";
+
+import { workspaceRoutesOf } from "../workspace-overlay-routes";
 import type { ThreadWorkGroupScrollPosition } from "../../threads/thread-feed-scroll-position";
 import type { WorkspaceSelections } from "../../../persistence/mobile-preferences";
 import { appAtomRegistry } from "../../../state/atom-registry";
@@ -39,7 +41,7 @@ import {
   readNewTaskFlowState,
   registerNewTaskFlowUpdatedListener,
 } from "../../threads/new-task-flow-state";
-import { workspaceRoutesOf } from "../workspace-overlay-routes";
+
 import {
   rememberedSettingsPage,
   threadHasPageOpened,
@@ -456,6 +458,13 @@ export function workspaceThreadReturnPosition(environmentId: EnvironmentId, thre
     sameThread(leftPosition, { environmentId, threadId })
     ? leftPosition
     : undefined;
+}
+
+/** Stops reopening a chat its own screen found archived or deleted. */
+export function forgetWorkspaceThread(environmentId: EnvironmentId, threadId: ThreadId) {
+  const { threads, ...rest } = selections;
+  if (threads && sameThread(threads, { environmentId, threadId })) selections = rest;
+  if (reopened && sameThread(reopened, { environmentId, threadId })) reopened = undefined;
 }
 
 /** Whether the window lays the workspace out in columns, by the rule the layout itself uses. */

@@ -20,10 +20,11 @@ import {
   resolveServerBackgroundActivitySettings,
 } from "@drgloo/shared/backgroundActivitySettings";
 import * as Duration from "effect/Duration";
+import { m } from "~/i18n/messages";
 import * as Equal from "effect/Equal";
 import { msg } from "gt-react";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 
 export function isProjectGroupingEnabled(mode: SidebarProjectGroupingMode): boolean {
   return mode !== "separate";

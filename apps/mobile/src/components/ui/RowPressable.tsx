@@ -11,7 +11,11 @@ type RowPressableProps = Omit<ComponentProps<typeof Pressable>, "children"> & {
   readonly interactionOpacity?: number;
 };
 
-function HoverRowPressable({
+// iPhones do not emit pointer hover events; skipping Gesture.Hover() avoids mounting a native
+// gesture recognizer and overlay View on every touch list row.
+const SUPPORTS_POINTER_HOVER = Platform.OS !== "ios" || Platform.isPad;
+
+function HoverableRowPressable({
   children,
   className,
   interactionClassName = "bg-row-hover",
@@ -42,11 +46,11 @@ function HoverRowPressable({
 export function RowPressable({
   children,
   className,
-  interactionClassName,
-  interactionOpacity,
+  interactionClassName = "bg-row-hover",
+  interactionOpacity = 1,
   ...props
 }: RowPressableProps) {
-  if (Platform.OS === "ios" && !Platform.isPad) {
+  if (!SUPPORTS_POINTER_HOVER) {
     return (
       <Pressable {...props} className={cn("relative overflow-hidden", className)}>
         {children}
@@ -54,13 +58,13 @@ export function RowPressable({
     );
   }
   return (
-    <HoverRowPressable
+    <HoverableRowPressable
       {...props}
       className={className}
       interactionClassName={interactionClassName}
       interactionOpacity={interactionOpacity}
     >
       {children}
-    </HoverRowPressable>
+    </HoverableRowPressable>
   );
 }

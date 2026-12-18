@@ -4,10 +4,10 @@ import {
 } from "@drgloo/client-runtime/composer-model-mentions";
 import { isProviderSkillUserInvocable } from "@drgloo/client-runtime/providerSkills";
 import { sourceControlClients } from "@drgloo/client-runtime/source-control-clients";
+import { m, type MessageResolver } from "../i18n/messages";
 import { filePreviewKind } from "@drgloo/shared/filePreview";
 import { videoMimeType } from "@drgloo/shared/video";
 import { msg } from "gt-react-native";
-import { m } from "../i18n/messages";
 import {
   assistantCitationLabel,
   collectAssistantCitations,
@@ -54,17 +54,20 @@ export function assistantCitationDraftWithinLimit(text: string): boolean {
 
 export function composerContextSendBlockReason(
   context?: OrchestrationMessageContext,
+  resolve: MessageResolver = m,
 ): string | null {
   if (!context) return null;
   if (context.records.length > COMPOSER_CONTEXT_MAX_RECORDS) {
-    return m(
+    return resolve(
       msg("Remove context items until there are at most {max}.", {
         max: COMPOSER_CONTEXT_MAX_RECORDS,
       }),
     );
   }
   return !isMessageContext(context) || decodeMessageContext(context)._tag === "None"
-    ? m(msg("This draft has too much context to send. Remove some context items and try again."))
+    ? resolve(
+        msg("This draft has too much context to send. Remove some context items and try again."),
+      )
     : null;
 }
 

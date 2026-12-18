@@ -87,9 +87,14 @@ export function startI18n(): void {
 }
 
 /** Resolves once the requested locale's translations are ready; immediate for English. */
-export function whenLocaleReady(): Promise<void> {
-  const locale = requestedLocale.catalogLocale;
-  return loadLocale(locale).then(() => activateLocale(locale));
+export async function whenLocaleReady(): Promise<void> {
+  // Settings hydration can supersede the initial selection while its catalog loads.
+  let locale: string;
+  do {
+    locale = requestedLocale.catalogLocale;
+    await loadLocale(locale);
+    activateLocale(locale);
+  } while (locale !== requestedLocale.catalogLocale);
 }
 
 export function subscribeI18n(listener: () => void): () => void {

@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off - node:path.win32 stands in for a Windows host in one test.
 import { testReleaseKey } from "@drgloo/shared/testing/releaseKey";
 import { signChecksums } from "@drgloo/shared/releaseSignature";
 import * as NodeServices from "@effect/platform-node/NodeServices";

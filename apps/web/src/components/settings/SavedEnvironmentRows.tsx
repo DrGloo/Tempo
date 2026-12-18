@@ -1,3 +1,4 @@
+import { thrownErrorMessage } from "@drgloo/client-runtime/errors";
 import { SessionPermissions } from "./SessionPermissions";
 import {
   ChevronRightIcon,
@@ -139,7 +140,7 @@ export function SavedBackendListRow({
         stackedThreadToast({
           type: "error",
           title: gt("Could not copy trace ID"),
-          description: error.message,
+          description: thrownErrorMessage(error, messages),
         }),
       );
     },

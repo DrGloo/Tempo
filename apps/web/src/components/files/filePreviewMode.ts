@@ -1,9 +1,10 @@
 import type { AssetResource, ProjectReadFileError, ScopedThreadRef } from "@drgloo/contracts";
+import { m } from "~/i18n/messages";
 import { mediaFileReference } from "@drgloo/client-runtime/media-reference";
 import { isHostPath, workspaceRelativeFilePath } from "@drgloo/shared/path";
 import { msg } from "gt-react";
 
-import { m, type MessageResolver } from "~/i18n/messages";
+import type { MessageResolver } from "~/i18n/messages";
 
 export function resolveFilePreviewPath(path: string | null, cwd: string): string | null {
   if (path === null) return null;

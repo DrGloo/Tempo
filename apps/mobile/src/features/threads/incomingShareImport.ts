@@ -1,7 +1,7 @@
 import { Atom, type AtomRegistry } from "effect/reactivity";
+import { m, type MessageResolver } from "../../i18n/messages";
 import { msg } from "gt-react-native";
 
-import { m } from "../../i18n/messages";
 import type { DraftComposerAttachment } from "../../lib/composerImages";
 import type { ComposerDraft } from "../../state/use-composer-drafts";
 import type {
@@ -97,6 +97,7 @@ export interface ShareImportDeps {
   readonly selectAttachments: (
     share: IncomingShareDraft,
     environmentId: string,
+    m: MessageResolver,
   ) => ReturnType<typeof selectIncomingShareAttachmentsForServer>;
   /** Sweeps files no draft retained; the sweep re-checks ownership. */
   readonly releaseUnusedAttachments: (attachments: ReadonlyArray<DraftComposerAttachment>) => void;
@@ -213,7 +214,7 @@ export function makeIncomingShareImports(deps: ShareImportDeps) {
       advance(entry, "reserved");
       const share = deps.getShare(shareId);
       if (!share) throw new Error(m(msg("The shared content is no longer in the inbox.")));
-      const selected = deps.selectAttachments(share, destination.environmentId);
+      const selected = deps.selectAttachments(share, destination.environmentId, m);
       if (selected.status === "pending") {
         throw new Error(m(msg("Server attachment support is still loading.")));
       }

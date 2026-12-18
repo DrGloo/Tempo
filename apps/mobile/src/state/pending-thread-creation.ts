@@ -1,13 +1,10 @@
-import {
-  presentThreadShell,
-  type EnvironmentThreadShell,
-} from "@drgloo/client-runtime/state/shell";
-import type { LocalThreadMessage } from "../lib/threadActivity";
-import { DEFAULT_PROVIDER_INTERACTION_MODE, DEFAULT_RUNTIME_MODE } from "@drgloo/contracts";
+import { pendingThreadCreationShell as createPendingShell } from "@drgloo/client-runtime/state/thread-outbox";
+import { type EnvironmentThreadShell } from "@drgloo/client-runtime/state/shell";
+import type { LocalThreadMessage } from "@drgloo/client-runtime/work-log/thread-feed";
+
 import { threadKey } from "@drgloo/client-runtime/state/entities";
 import { asLaunchingThread } from "@drgloo/client-runtime/state/thread-inbox";
 import { Atom } from "effect/reactivity";
-import * as DateTime from "effect/DateTime";
 
 import { m, type MessageResolver } from "../i18n/messages";
 import { deriveUnsentThreadTitle } from "../lib/projectThreadStartTurn";
@@ -174,46 +171,8 @@ export function pendingThreadCreationShell(
   if (!creation || !message.modelSelection) {
     return null;
   }
-  const timestamp = DateTime.makeUnsafe(message.createdAt);
-  return presentThreadShell(message.environmentId, {
-    id: message.threadId,
-    projectId: creation.projectId,
-    title: deriveUnsentThreadTitle(message, resolve),
-    providerInstanceId: message.modelSelection.instanceId,
-    modelSelection: message.modelSelection,
-    ...(message.modelRouting ? { modelRouting: message.modelRouting } : {}),
-    runtimeMode: message.runtimeMode ?? DEFAULT_RUNTIME_MODE,
-    interactionMode: message.interactionMode ?? DEFAULT_PROVIDER_INTERACTION_MODE,
-    branch: creation.branch,
-    pullRequests: [],
-    worktreePath: creation.workspaceMode === "worktree" ? null : creation.worktreePath,
-    linkedPullRequest: null,
-    branchPullRequest: null,
-    lineage: { rootThreadId: message.threadId, parentThreadId: null, relationshipToParent: null },
-    forkedFrom: null,
-    createdBy: "user",
-    creationSource: "mobile",
-    activeProviderThreadId: null,
-    latestRunId: null,
-    activeRunId: null,
-    status: "preparing",
-    pendingRuntimeRequest: null,
-    latestVisibleMessage: null,
-    latestUserMessageAt: timestamp,
-    hasActionableProposedPlan: false,
-    itemCount: 0,
-    visibleItemCount: 0,
-    createdAt: timestamp,
-    updatedAt: timestamp,
-    archivedAt: null,
-    settledOverride: null,
-    settledAt: null,
-    unsettledAt: null,
-    snoozedUntil: null,
-    snoozedAt: null,
-    pinnedAt: null,
-    pinOrderKey: null,
-    activeOrderKey: null,
-    deletedAt: null,
-  });
+  return createPendingShell(
+    { ...message, creation, modelSelection: message.modelSelection },
+    deriveUnsentThreadTitle(message, resolve),
+  );
 }

@@ -1,7 +1,8 @@
 import { msg } from "gt-react";
+import { m } from "~/i18n/messages";
 import { EraserIcon } from "lucide-react";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 
 import type { ComposerBannerStackItem } from "./ComposerBannerStack";
 

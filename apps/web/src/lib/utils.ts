@@ -1,11 +1,13 @@
 import { MessageId, ProjectId, ThreadId } from "@drgloo/contracts";
+import { m } from "~/i18n/messages";
 import { isMacPlatform } from "@drgloo/shared/keybindings";
+import { normalizeSearchText } from "@drgloo/shared/searchRanking";
 import { type CxOptions, cx } from "class-variance-authority";
 import * as Hex from "effect/encoding/Hex";
 import { msg } from "gt-react";
 import { extendTailwindMerge } from "tailwind-merge";
 import { DraftId } from "../composerDraftStore";
-import { m, type MessageResolver } from "../i18n/messages";
+import type { MessageResolver } from "../i18n/messages";
 
 // Register extra font sizes and background images so tailwind-merge does not
 // treat text-2xs or bg-composer-seam-below as colors.
@@ -20,20 +22,10 @@ export function cn(...inputs: CxOptions) {
   return twMerge(cx(inputs));
 }
 
-export { isMacPlatform };
+export { isMacPlatform, normalizeSearchText };
 
 export function isWindowsPlatform(platform: string): boolean {
   return /^win(dows)?/i.test(platform);
-}
-
-export function normalizeSearchText(value: string): string {
-  return value
-    .normalize("NFKD")
-    .replace(/\p{M}/gu, "")
-    .toLowerCase()
-    .replace(/ς/g, "σ")
-    .replace(/\s+/g, " ")
-    .trim();
 }
 
 export function getLocalFileManagerName(platform: string, resolve: MessageResolver = m): string {

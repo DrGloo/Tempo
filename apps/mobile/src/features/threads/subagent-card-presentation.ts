@@ -1,9 +1,10 @@
 import { isActiveSubagentStatus } from "@drgloo/client-runtime/state/subagentRuntime";
+import { m } from "../../i18n/messages";
 import type { OrchestrationV2Subagent } from "@drgloo/contracts";
-import { formatDuration } from "@drgloo/shared/orchestrationTimingCopy";
+import { formatDuration, formatLiveDuration } from "@drgloo/shared/orchestrationTimingCopy";
 import * as DateTime from "effect/DateTime";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 
 export function subagentCardElapsed(
   agents: ReadonlyArray<Pick<OrchestrationV2Subagent, "status" | "startedAt" | "completedAt">>,
@@ -20,5 +21,6 @@ export function subagentCardElapsed(
     agent.completedAt ? [DateTime.toEpochMillis(agent.completedAt)] : [],
   );
   const duration = (live ? nowMs : Math.max(...ends)) - Math.min(...starts);
+  if (live) return formatLiveDuration(duration, resolve);
   return duration > 0 ? formatDuration(duration, resolve) : null;
 }

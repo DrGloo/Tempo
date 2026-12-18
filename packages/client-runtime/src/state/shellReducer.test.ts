@@ -1,10 +1,22 @@
-import { ProjectId, ThreadId, type ThreadPullRequestLink } from "@drgloo/contracts";
-import { describe, expect, it } from "vite-plus/test";
+import {
+  OrchestrationV2ShellHttpSnapshot,
+  ProjectId,
+  ThreadId,
+  type ThreadPullRequestLink,
+} from "@drgloo/contracts";
+import { describe, expect, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 
 import { v2Project, v2ShellSnapshot, v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
 import {
+  decodeShellSnapshotDeferringPullRequests,
+  type DeferredShellSnapshot,
+} from "./shellPullRequests.ts";
+import {
   applyShellStreamEvent,
   applyShellStreamEvents,
+  applyShellStreamEventsWithStatus,
   type ShellStreamEvent,
   mergeShellSnapshotProjects,
   reuseUnchangedThreadShells,
@@ -428,5 +440,161 @@ describe("applyShellStreamEvents", () => {
     expect(applyShellStreamEvents(v2ShellSnapshot, events)).toEqual(
       events.reduce(applyShellStreamEvent, v2ShellSnapshot),
     );
+  });
+});
+describe("decodeShellSnapshotDeferringPullRequests with compact wire", () => {
+  const encodeHttp = Schema.encodeSync(Schema.toCodecJson(OrchestrationV2ShellHttpSnapshot));
+  const decodeHttp = Schema.decodeUnknownSync(Schema.toCodecJson(OrchestrationV2ShellHttpSnapshot));
+  const link: ThreadPullRequestLink = {
+    host: "github.com",
+    repository: "drgloo/tempo",
+    number: 99,
+    url: "https://github.com/drgloo/tempo/pull/99",
+    source: "agent",
+    linkedAt: "2026-06-20T00:00:00.000Z",
+    snapshot: null,
+    stack: null,
+  };
+
+  it.live(
+    "preserves absent pullRequests separately from [] so reuseUnchangedThreadShells retains prior links",
+    () =>
+      Effect.gen(function* () {
+        const plainId = ThreadId.make("thread-plain");
+        const omittedId = ThreadId.make("thread-omitted");
+        const { pullRequests: _omittedLinks, ...omittedThread } = {
+          ...v2ThreadShell,
+          id: omittedId,
+          lineage: { ...v2ThreadShell.lineage, rootThreadId: omittedId },
+        };
+        const snapshot: OrchestrationV2ShellHttpSnapshot = {
+          ...v2ShellSnapshot,
+          snapshotSequence: 12,
+          threads: [
+            { ...v2ThreadShell, pullRequests: [link] },
+            {
+              ...v2ThreadShell,
+              id: plainId,
+              lineage: { ...v2ThreadShell.lineage, rootThreadId: plainId },
+              pullRequests: [],
+            },
+            omittedThread,
+          ],
+        };
+        const wire = JSON.parse(
+          JSON.stringify(encodeHttp({ ...snapshot, compactShell: true, idTable: true })),
+        );
+
+        const decoded: DeferredShellSnapshot =
+          yield* decodeShellSnapshotDeferringPullRequests(wire);
+        expect(decoded.threads[0]?.id).toBe(v2ThreadShell.id);
+        expect(decoded.threads[0]?.pullRequests).toBeUndefined();
+        expect(decoded.threads[1]?.id).toBe(plainId);
+        expect(decoded.threads[1]?.pullRequests).toBeUndefined();
+        expect(decoded.threads[2]?.id).toBe(omittedId);
+        expect(decoded.threads[2]?.pullRequests).toBeUndefined();
+        expect(decoded.loadPullRequests).toBeDefined();
+
+        const previousSnapshot = decodeHttp(
+          JSON.parse(
+            JSON.stringify(
+              encodeHttp({
+                ...v2ShellSnapshot,
+                snapshotSequence: 11,
+                threads: [{ ...v2ThreadShell, pullRequests: [link] }],
+                compactShell: true,
+                idTable: true,
+              }),
+            ),
+          ),
+        );
+        const previousLinked = previousSnapshot.threads[0]!;
+        const reusedDeferred = reuseUnchangedThreadShells(previousSnapshot, decoded);
+        expect(reusedDeferred.threads[0]).toBe(previousLinked);
+        expect(reusedDeferred.threads[0]?.pullRequests).toEqual([link]);
+
+        const filled = yield* decoded.loadPullRequests!;
+        expect(filled.get(v2ThreadShell.id)).toEqual([link]);
+        expect(filled.get(plainId)).toEqual([]);
+        expect(filled.has(omittedId)).toBe(false);
+
+        const { pullRequests: _stripped, ...withoutPullRequests } = v2ThreadShell;
+        const omittedWire = JSON.parse(
+          JSON.stringify(
+            encodeHttp({
+              ...v2ShellSnapshot,
+              snapshotSequence: 13,
+              threads: [withoutPullRequests],
+              compactShell: true,
+              idTable: true,
+            }),
+          ),
+        );
+        const decodedOmitted: DeferredShellSnapshot =
+          yield* decodeShellSnapshotDeferringPullRequests(omittedWire);
+        expect(decodedOmitted.loadPullRequests).toBeUndefined();
+        expect(decodedOmitted.threads[0]?.pullRequests).toBeUndefined();
+        const reusedOmitted = reuseUnchangedThreadShells(previousSnapshot, decodedOmitted);
+        expect(reusedOmitted.threads[0]).toBe(previousLinked);
+
+        const explicitEmptyWire = JSON.parse(
+          JSON.stringify(
+            encodeHttp({
+              ...v2ShellSnapshot,
+              snapshotSequence: 14,
+              threads: [{ ...v2ThreadShell, pullRequests: [] }],
+              compactShell: true,
+              idTable: true,
+            }),
+          ),
+        );
+        const decodedExplicitEmpty = decodeHttp(explicitEmptyWire);
+        expect(decodedExplicitEmpty.threads[0]?.pullRequests).toEqual([]);
+        const replacedWithEmpty = reuseUnchangedThreadShells(
+          previousSnapshot,
+          decodedExplicitEmpty,
+        );
+        expect(replacedWithEmpty.threads[0]).not.toBe(previousLinked);
+        expect(replacedWithEmpty.threads[0]?.pullRequests).toEqual([]);
+      }),
+  );
+
+  it("indexes batched thread updates in O(N) and ignores unknown future event kinds", () => {
+    let rowVisits = 0;
+    const makeCountingRow = (index: number, title?: string) => ({
+      ...v2ThreadShell,
+      ...(title === undefined ? {} : { title }),
+      get id() {
+        rowVisits += 1;
+        return ThreadId.make(`thread-${index}`);
+      },
+    });
+    const indexed = applyShellStreamEventsWithStatus(
+      {
+        ...v2ShellSnapshot,
+        snapshotSequence: 1,
+        threads: Array.from({ length: 50 }, (_, index) => makeCountingRow(index)),
+      },
+      Array.from({ length: 50 }, (_, index) => ({
+        kind: "thread.updated" as const,
+        sequence: 2 + index,
+        location: "active" as const,
+        thread: makeCountingRow(index, "Indexed"),
+      })),
+    );
+    expect(indexed.snapshot.snapshotSequence).toBe(51);
+    expect(rowVisits).toBeLessThanOrEqual(50 * 6);
+
+    const withUnknown = applyShellStreamEventsWithStatus(indexed.snapshot, [
+      { kind: "future.event", sequence: 99 } as never,
+      {
+        kind: "thread.removed",
+        sequence: 52,
+        location: "active",
+        threadId: ThreadId.make("thread-0"),
+      },
+    ]);
+    expect(withUnknown.missingPatchTarget).toBe(false);
+    expect(withUnknown.snapshot.snapshotSequence).toBe(52);
   });
 });

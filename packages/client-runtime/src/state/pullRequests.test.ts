@@ -1,3 +1,4 @@
+import * as PullRequestRefreshes from "./pullRequestRefreshes.ts";
 import { createCommandPermissions } from "./commandPermissions.ts";
 import { RpcPermissionGuard } from "../rpc/client.ts";
 import { vi } from "vite-plus/test";
@@ -115,7 +116,7 @@ it.effect.each([
           input: unknown,
         ) =>
           Effect.gen(function* () {
-            if (local) expect(input).toEqual({ host: "github.com" });
+            if (local) expect(input).toEqual({ host: "github.com", repository: "acme/web" });
             calls.push(`${name}:identity`);
             if (
               local &&
@@ -511,6 +512,7 @@ function session(client: WsRpcProtocolClient): RpcSession {
     subscribeServerConfig: (input = {}) => client.subscribeServerConfig(input),
     ready: Effect.void,
     probe: Effect.void,
+    awaitingReply: Effect.succeed(false),
     inboundFrames: Effect.succeed(0),
     closed: Effect.never,
   };
@@ -591,7 +593,11 @@ const makeTestRuntime = Effect.fn("makeTestRuntime")(function* (
   } as EnvironmentRegistry.EnvironmentRegistry["Service"]);
   const runtime = Atom.runtime(
     Layer.mergeAll(
-      Layer.succeed(EnvironmentRegistry.EnvironmentRegistry, environmentRegistry),
+      PullRequestRefreshes.layer.pipe(
+        Layer.provideMerge(
+          Layer.succeed(EnvironmentRegistry.EnvironmentRegistry, environmentRegistry),
+        ),
+      ),
       Layer.succeed(PullRequestDiffLoader.PullRequestDiffLoader, diffLoader),
       Layer.succeed(EnvironmentQueryStore, queryStore),
     ),
@@ -2179,6 +2185,7 @@ it.effect("updates cached labels after successful edits without rereading the ho
   Effect.gen(function* () {
     let detailReads = 0;
     let candidateReads = 0;
+    const appliedNames = new Set(["existing"]);
     let refuse = false;
     let failDetail = false;
     const existing = { name: "existing", color: "111111" };
@@ -2202,14 +2209,31 @@ it.effect("updates cached labels after successful edits without rereading the ho
           candidateReads++;
           return {
             candidates: [
-              { ...existing, description: null, isApplied: true },
-              { ...addedLabel, description: "description", isApplied: false },
+              { ...existing, description: null, isApplied: appliedNames.has(existing.name) },
+              {
+                ...addedLabel,
+                description: "description",
+                isApplied: appliedNames.has(addedLabel.name),
+              },
             ],
             truncated: false,
           };
         }),
-      [WS_METHODS.pullRequestsSetLabels]: () =>
-        refuse ? Effect.fail(new MutationRefused()) : Effect.void,
+      [WS_METHODS.pullRequestsSetLabels]: ({
+        labels,
+        applied,
+      }: {
+        labels: readonly string[];
+        applied: boolean;
+      }) =>
+        refuse
+          ? Effect.fail(new MutationRefused())
+          : Effect.sync(() => {
+              for (const label of labels) {
+                if (applied) appliedNames.add(label);
+                else appliedNames.delete(label);
+              }
+            }),
     } as unknown as WsRpcProtocolClient;
     const { atoms, registry } = yield* makeTestRuntime(client);
     const target = {
@@ -2270,7 +2294,7 @@ it.effect("updates cached labels after successful edits without rereading the ho
       ]);
     }
     expect(detailReads).toBe(1);
-    expect(candidateReads).toBe(1);
+    expect(candidateReads).toBe(2);
 
     failDetail = true;
     registry.refresh(detail);

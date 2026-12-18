@@ -1,6 +1,5 @@
 /// <reference lib="dom" />
 // The DOM lib types the function this scenario runs in the page.
-// @effect-diagnostics-next-line nodeBuiltinImport:off - one fixture page for the server's browser to load
 import * as NodeHttp from "node:http";
 
 import { expect } from "e2e";

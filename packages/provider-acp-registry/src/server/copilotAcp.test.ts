@@ -1,7 +1,7 @@
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import type * as AcpSchema from "effect-acp/compat";
-import type { AcpAdapterV2ExtensionContext } from "@drgloo/provider-acp/server/adapter";
+import type { AcpAdapterExtensionContext } from "@drgloo/provider-acp/server/adapter";
 
 import { makeCopilotSubagentRouting } from "./copilotAcp.ts";
 
@@ -23,7 +23,7 @@ const makeRouting = Effect.fnUntraced(function* () {
       },
     },
     reportForegroundWork: () => Effect.void,
-  } as unknown as AcpAdapterV2ExtensionContext);
+  } as unknown as AcpAdapterExtensionContext);
   return {
     routing,
     send: (event: SessionEvent) =>

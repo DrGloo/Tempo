@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Run real Vite middleware with an isolated checkout and signing key.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
@@ -13,7 +12,7 @@ import {
   frontendProof,
 } from "@drgloo/shared/devProxy";
 import { createServer } from "vite-plus";
-import { expect, it } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 
 import { desktopFrontendPlugin } from "../vite/desktopFrontend";
 
@@ -84,6 +83,14 @@ it.each([
       const rewritten = desktopViteClient(client.toString(), target);
       expect(rewritten).toContain(`new URL("${target.href}")`);
       expect(rewritten).toContain("const directSocketHost = socketHost;");
+      // Bundled dev builds in the background and reads its state when done. Closing mid-read
+      // rejects that unawaited read ("Failed to get bundle state"), so let the first build finish.
+      const bundled = server.environments.client.bundledDev;
+      if (bundled !== undefined) {
+        await vi.waitFor(() => expect(bundled["initialBuildCompleted"]).toBe(true), {
+          timeout: 10_000,
+        });
+      }
     } finally {
       await connection?.body?.cancel();
       await server.close();

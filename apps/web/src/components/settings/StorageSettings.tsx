@@ -4,6 +4,7 @@ import type {
   WorktreeCleanupRules,
 } from "@drgloo/contracts";
 import { resolvePastedPath } from "@drgloo/shared/path";
+import { m } from "~/i18n/messages";
 import { resolveWorktreeCleanup } from "@drgloo/shared/projectSettings";
 import { useRef, useState } from "react";
 import { useAtomValue } from "@effect/atom-react";
@@ -22,7 +23,7 @@ import { AnimatedHeight } from "../AnimatedHeight";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
 import { msg, T, useGT, Var } from "gt-react";
-import { m, type MessageResolver, useMessages } from "../../i18n/messages";
+import { type MessageResolver, useMessages } from "../../i18n/messages";
 
 import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";

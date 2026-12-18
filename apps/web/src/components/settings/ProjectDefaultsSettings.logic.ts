@@ -1,4 +1,5 @@
 import type { ModelSelection, ProjectId, ServerProvider } from "@drgloo/contracts";
+import { m } from "~/i18n/messages";
 import type { UnifiedSettings } from "@drgloo/contracts/settings";
 import { msg } from "gt-react";
 
@@ -8,7 +9,7 @@ import {
   resolveProjectDefaultProviderModelSelection,
   type ProviderInstanceEntry,
 } from "../../providerInstances";
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 
 export interface DefaultModelSettingsPresentation {
   readonly selection: ModelSelection | null;

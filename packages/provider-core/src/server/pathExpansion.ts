@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off
 import * as NodePath from "node:path";
 
 // Spawned processes lack shell expansion and would treat literal ~/ paths as relative.

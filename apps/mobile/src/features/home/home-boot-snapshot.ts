@@ -11,7 +11,7 @@ import {
   type BootSnapshotHomeFirstScreen,
   type BootSnapshotHomeRowPreview,
 } from "../../persistence/boot-snapshot";
-import type { ThreadListV2ListItem } from "../threads/threadListV2";
+import type { ThreadListRowItem } from "../threads/threadList";
 
 const MAX_CAPTURED_SHELLS = 20;
 
@@ -116,7 +116,7 @@ function readShelfCount(
  */
 export function captureHomeFirstScreenSnapshot(input: {
   readonly filterKey: string;
-  readonly items: ReadonlyArray<ThreadListV2ListItem>;
+  readonly items: ReadonlyArray<ThreadListRowItem>;
   readonly layout: {
     readonly workingCount: number;
     readonly snoozedCount: number;
@@ -132,7 +132,7 @@ export function captureHomeFirstScreenSnapshot(input: {
   const capturedEnvironmentIds = new Set<EnvironmentId>();
 
   for (const item of input.items) {
-    if (item.type !== "v2-thread") continue;
+    if (item.type !== "list-thread") continue;
     if (shells.length >= MAX_CAPTURED_SHELLS) break;
     const thread = item.item.thread;
     shells.push(compactThreadShell(thread));
@@ -286,7 +286,7 @@ export function readHomeBootFirstScreenSync(filterKey: string): HydratedHomeBoot
  * (whose threads were not in the top-20 visible rows) still render with identical keys and counts.
  */
 export function applyBootFirstScreenShelfCounts(
-  items: ReadonlyArray<ThreadListV2ListItem>,
+  items: ReadonlyArray<ThreadListRowItem>,
   shelfCounts: HomeBootFirstScreenShelfCounts,
   shelfPrefs: {
     readonly workingShelfEnabled: boolean;
@@ -294,14 +294,14 @@ export function applyBootFirstScreenShelfCounts(
     readonly snoozedShelfExpanded: boolean;
     readonly settledShelfExpanded: boolean;
   },
-): ReadonlyArray<ThreadListV2ListItem> {
+): ReadonlyArray<ThreadListRowItem> {
   let hasWorking = false;
   let hasSnoozed = false;
   let hasSettled = false;
   let changed = false;
 
   const updated = items.map((item) => {
-    if (item.type === "v2-working-shelf") {
+    if (item.type === "list-working-shelf") {
       hasWorking = true;
       const count = Math.max(item.count, shelfCounts.working);
       if (count !== item.count) {
@@ -310,7 +310,7 @@ export function applyBootFirstScreenShelfCounts(
       }
       return item;
     }
-    if (item.type === "v2-snoozed-shelf") {
+    if (item.type === "list-snoozed-shelf") {
       hasSnoozed = true;
       const count = Math.max(item.count, shelfCounts.snoozed);
       if (count !== item.count) {
@@ -319,7 +319,7 @@ export function applyBootFirstScreenShelfCounts(
       }
       return item;
     }
-    if (item.type === "v2-settled-shelf") {
+    if (item.type === "list-settled-shelf") {
       hasSettled = true;
       const count = Math.max(item.count, shelfCounts.settled);
       if (count !== item.count) {
@@ -331,11 +331,11 @@ export function applyBootFirstScreenShelfCounts(
     return item;
   });
 
-  const extra: ThreadListV2ListItem[] = [];
+  const extra: ThreadListRowItem[] = [];
   if (!hasWorking && shelfPrefs.workingShelfEnabled && shelfCounts.working > 0) {
     extra.push({
-      type: "v2-working-shelf",
-      key: "v2-working-shelf",
+      type: "list-working-shelf",
+      key: "list-working-shelf",
       count: shelfCounts.working,
       expanded: shelfPrefs.workingShelfExpanded,
       disabled: false,
@@ -343,8 +343,8 @@ export function applyBootFirstScreenShelfCounts(
   }
   if (!hasSnoozed && shelfCounts.snoozed > 0) {
     extra.push({
-      type: "v2-snoozed-shelf",
-      key: "v2-snoozed-shelf",
+      type: "list-snoozed-shelf",
+      key: "list-snoozed-shelf",
       count: shelfCounts.snoozed,
       expanded: shelfPrefs.snoozedShelfExpanded,
       disabled: false,
@@ -352,8 +352,8 @@ export function applyBootFirstScreenShelfCounts(
   }
   if (!hasSettled && shelfCounts.settled > 0) {
     extra.push({
-      type: "v2-settled-shelf",
-      key: "v2-settled-shelf",
+      type: "list-settled-shelf",
+      key: "list-settled-shelf",
       count: shelfCounts.settled,
       expanded: shelfPrefs.settledShelfExpanded,
       disabled: false,

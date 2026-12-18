@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- node:sqlite and lstat read the native session log.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeSqlite from "node:sqlite";
@@ -14,6 +13,8 @@ import type * as EffectAcpSchema from "effect-acp/compat";
 import { antigravityPlannerStepHasToolCalls } from "./AntigravityChildWork.ts";
 import { antigravityManagedPath, antigravityProfileRoot } from "./AntigravityProfilePaths.ts";
 
+// CORTEX_STEP_TYPE_USER_INPUT in the native trajectory.
+const USER_INPUT_STEP_TYPE = 14;
 // CORTEX_STEP_TYPE_ERROR_MESSAGE in the native trajectory.
 const ERROR_STEP_TYPE = 17;
 // CORTEX_STEP_TYPE_PLANNER_RESPONSE: the model answered within this turn.
@@ -67,6 +68,9 @@ const MALFORMED_MEDIA =
 // that session, whatever first made it fail.
 const FAILED_CHECKPOINT = /\bcontext summarization: checkpoint step \d+ failed\b/;
 const INVALID_STREAM_CHUNK = /\binvalid stream chunk\b/i;
+// The harness refuses a history whose inline media outgrew its request budget, before any model
+// call. The media sits in the native history, so every later prompt fails the same way.
+const INLINE_MEDIA_BUDGET_EXCEEDED = /\bmediaresolve: request inline media budget exceeded\b/;
 const RESET_TIMESTAMP = /\bquotaResetTimeStamp"?\s*:\s*"?([^\s\]",}]+)/;
 const RESET_DELAY =
   /\bquotaResetDelay"?\s*:\s*"?((?:\d+(?:\.\d+)?(?:ns|us|µs|μs|ms|h|m|s))+)(?=[\s\]",}])/;
@@ -139,7 +143,7 @@ const lastStepIndex = (database: NodeSqlite.DatabaseSync) => {
 
 // The final step is the current prompt's own; whether the model answered spans the whole turn.
 const lastStepAfter =
-  (index: number, turnStartIndex: number) =>
+  (index: number, turnStartIndex: number, steered: boolean) =>
   (database: NodeSqlite.DatabaseSync): LastStep | undefined => {
     const columns = new Set(
       database
@@ -161,6 +165,14 @@ const lastStepAfter =
     const status = typeof row.status === "number" ? row.status : null;
     // A DONE planner step with tool calls still expects tool execution, not turn completion.
     let plannerFinal = row.type === PLANNER_RESPONSE_STEP_TYPE && status === DONE_STEP_STATUS;
+    // A steer's reply only counts once agy has read the steer.
+    if (plannerFinal && steered) {
+      plannerFinal =
+        typeof row.idx === "number" &&
+        database
+          .prepare("SELECT 1 FROM steps WHERE idx > ? AND idx < ? AND step_type = ? LIMIT 1")
+          .get(index, row.idx, USER_INPUT_STEP_TYPE) !== undefined;
+    }
     if (plannerFinal && hasFormat) {
       if (row.format !== 0 || typeof row.idx !== "number") {
         plannerFinal = false;
@@ -349,6 +361,18 @@ function upstreamTurnFailure(
       threadDisposition: "broken",
     };
   }
+  if (INLINE_MEDIA_BUDGET_EXCEEDED.test(text)) {
+    return {
+      failure: makeProviderFailure({
+        class: "provider_error",
+        message:
+          "Antigravity's saved conversation holds more images, audio or video than it can send to the model. The next message starts a fresh Antigravity session with this thread's context.",
+        code: "INLINE_MEDIA_BUDGET_EXCEEDED",
+        retryable: true,
+      }),
+      threadDisposition: "broken",
+    };
+  }
   const verification = verificationErrorInfo(text);
   if (verification !== undefined) {
     return reusable(
@@ -503,7 +527,10 @@ export const watchAntigravityPromptOutcome = Effect.fn("AntigravityTurnOutcome.w
       (before.identity === undefined ||
         (after.info.dev === before.identity.dev && after.info.ino === before.identity.ino));
     const step = sameFile
-      ? yield* readSteps(after.path, lastStepAfter(startIndex, turnStartIndex)).pipe(
+      ? yield* readSteps(
+          after.path,
+          lastStepAfter(startIndex, turnStartIndex, turnStart !== undefined),
+        ).pipe(
           Effect.tapError(() =>
             Effect.logWarning("Could not read the Antigravity session log after the prompt."),
           ),

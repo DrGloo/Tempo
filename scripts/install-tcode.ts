@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// @effect-diagnostics nodeBuiltinImport:off - resolves home directory and script URL via node:os/node:url.
 import * as NodeOS from "node:os";
 import * as NodeURL from "node:url";
 

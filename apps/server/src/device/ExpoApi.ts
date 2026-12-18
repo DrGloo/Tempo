@@ -20,6 +20,7 @@ import { HttpClient } from "effect/http";
 import * as Headers from "effect/http/Headers";
 import * as HostProcess from "@drgloo/shared/HostProcess";
 
+import { AGENT_DEVICE_VERSION } from "./DeviceToolchain.ts";
 import { ExpoApiGraphQLGroup, type TempoEasSimulatorSession } from "./ExpoApi.graphql.ts";
 import type { DeviceRunSessionStatus } from "../../schema/expo.graphql.ts";
 
@@ -316,6 +317,9 @@ export const makeExpoApi = (http: HttpClient.HttpClient, credential: ExpoCredent
         appId: input.appId,
         platform: input.platform === "ios" ? ("IOS" as const) : ("ANDROID" as const),
         type: "AGENT_DEVICE" as const,
+        // Expo's daemon and the bundled client must speak the same RPC protocol,
+        // which agent-device can change in a patch release.
+        packageVersion: AGENT_DEVICE_VERSION,
         name: input.name,
         maxRunTimeMinutes: input.maxRunTimeMinutes,
         maxIdleTimeMinutes: input.maxIdleTimeMinutes,

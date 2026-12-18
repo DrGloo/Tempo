@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- The scenario stages a local ACP executable.
 import * as NodePath from "node:path";
 
 import { ProviderDriverKind, ProviderInstanceId } from "@drgloo/contracts";

@@ -236,6 +236,9 @@ class TempoComposerEditorModule : Module() {
       AsyncFunction("blur") { view: TempoComposerEditorView ->
         view.blurEditor()
       }
+      AsyncFunction("readState") { view: TempoComposerEditorView ->
+        view.readState()
+      }
       AsyncFunction("setSelection") { view: TempoComposerEditorView, start: Int, end: Int ->
         view.setSelection(start, end)
       }

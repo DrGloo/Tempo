@@ -150,7 +150,8 @@ export function formatDuration(ms: number, resolve: MessageResolver = mFallback)
   const minutes = Math.floor((remaining % HOUR) / MINUTE);
   if (days > 0) return resolve(msg("{days}d {hours}h", { days, hours }));
   if (hours > 0) return resolve(msg("{hours}h {minutes}m", { hours, minutes }));
-  return resolve(msg("{minutes}m", { minutes }));
+  // Time still left under a minute counts as a minute, so a countdown never reads "0m" early.
+  return resolve(msg("{minutes}m", { minutes: remaining > 0 ? Math.max(1, minutes) : 0 }));
 }
 
 /** @public */

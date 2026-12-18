@@ -12,7 +12,6 @@
   "160221e8dae64f38": "Downloading {version} ({percent}%). Tempo restarts when the download is done.",
   "560e4d85a6ba0dfe": "Version {version} started correctly on this computer. Download it and install it to go back.",
   "3315717f5ed0b6cc": "Download {version}",
-  "60372d4553a730fd": "Hol dir eine andere Version von der Release-Seite.",
   "c53bda742e62e95f": "Releases öffnen",
   "6139ff0ac5e4dd1b": "Your organization's managed policy stopped Tempo from starting. Send the details below to your IT administrator.",
   "94d452edf873bbac": "Tempo could not start",
@@ -133,5 +132,55 @@
   "699e785bd8e7ccee": "E-Mail-Adresse kopieren",
   "7b82ecc522028dbb": "Bild kopieren",
   "a99041bf11de0677": "Desktop-Konfiguration",
-  "4188ef53a7b02ef1": "Bilder"
+  "4188ef53a7b02ef1": "Bilder",
+  "1cf3eda3c00343a1": "Falls du ein AppImage entpackt hast, ändere das Ziel deiner Verknüpfung auf die ursprüngliche AppImage-Datei oder installiere unter Ubuntu oder Debian das .deb-Paket. Bei einer Installation über einen Paketmanager nutze diesen für Updates.",
+  "c38ec1ad5100c82e": "Manuelles Update erforderlich",
+  "bc6141a0927f0417": [
+    "Nach dieser Meldung wird ",
+    ["runningApp"],
+    " geschlossen. Öffne ",
+    ["requestedApp"],
+    " selbst, um fortzufahren."
+  ],
+  "0ce4afa127b42905": [
+    "Beim Wechsel wird ",
+    ["runningApp"],
+    " geschlossen. Befehle in lokalen Terminals werden beendet, und laufende Agenten können unterbrochen werden."
+  ],
+  "da633553704329ef": [
+    "Der Tempo-Code-Hintergrunddienst verwendet dieses Tempo-Home (PID ",
+    ["pid"],
+    ", Port ",
+    ["port"],
+    ", Version ",
+    ["version"],
+    "). Stoppe ihn mit `",
+    ["command"],
+    "` und öffne Tempo dann erneut. Du kannst auch ein separates TEMPO_HOME setzen und mit dem laufenden Server koppeln."
+  ],
+  "ca6445ddae9080f7": ["Zu ", ["requestedApp"], " wechseln"],
+  "1b72f23fba113a64": "Diese Version von Tempo unterstützt den Migrationsverlauf der Datenbank nicht. Verwende den Build, der zuletzt in die Datenbank geschrieben hat, oder installiere ein kompatibles Update.",
+  "4b99117c06a10209": ["Version ", ["version"], ". Logs: ", ["logDir"]],
+  "6c20f0e321c37953": [["version"], " wird heruntergeladen."],
+  "50423d47fe8e463f": "Diese Kopie kann keine Updates installieren. Starte das AppImage direkt oder installiere unter Ubuntu oder Debian das .deb-Paket.",
+  "c94fd55a1205c79a": [["version"], " wird heruntergeladen (", ["percent"], " %)."],
+  "f0c0472d40ded9c8": [
+    "Ein anderer Tempo-Code-Server, etwa der Hintergrunddienst, verwendet dieses Datenverzeichnis, oder ein älterer Hintergrunddienst ist dafür eingerichtet. Stoppe diesen Server oder versuche `tempo update`. Wenn der ältere Launcher sich nicht aktualisieren kann, führe `tempo service uninstall` aus und installiere ihn optional mit `tempo service install` aus einer aktuellen CLI neu. Verwende `npx tempo@latest`, wenn `tempo` fehlt oder veraltet ist, und übergib jedem Befehl `",
+    ["flag"],
+    "`. Öffne Tempo dann erneut. Du kannst auch ein separates TEMPO_HOME setzen und mit dem laufenden Server koppeln."
+  ],
+  "542df728e6d87def": "Auf der Releases-Seite findest du Updates.",
+  "a296e790f9a214aa": ["Zu ", ["requestedApp"], " wechseln?"],
+  "a1f25b9eb19f653d": ["Wechsel zu ", ["requestedApp"], " nicht möglich"],
+  "9836bb67559ddebc": "Downloads öffnen",
+  "8d2a42527fff502b": [
+    "Der Tempo-Code-Hintergrunddienst verwendet dieses Tempo-Home (PID ",
+    ["pid"],
+    ", Port ",
+    ["port"],
+    "). Stoppe ihn mit `",
+    ["command"],
+    "` und öffne Tempo dann erneut. Du kannst auch ein separates TEMPO_HOME setzen und mit dem laufenden Server koppeln."
+  ],
+  "e596d72661bcd5cc": "Prüfe, ob die App noch installiert ist und du sie öffnen darfst."
 }

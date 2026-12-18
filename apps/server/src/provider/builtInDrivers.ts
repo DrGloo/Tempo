@@ -1,13 +1,16 @@
-import { AcpRegistryDriver, type AcpRegistryDriverEnv } from "@drgloo/provider-acp-registry/server";
+import {
+  AcpRegistryDriver,
+  type AcpRegistryDriverEnv,
+} from "@drgloo/provider-acp-registry/server/driver";
 import { AntigravityDriver, type AntigravityDriverEnv } from "./Drivers/AntigravityDriver.ts";
 import { ClaudeDriver, type ClaudeDriverEnv } from "./Drivers/ClaudeDriver.ts";
 import { CodexDriver, type CodexDriverEnv } from "./Drivers/CodexDriver.ts";
 import { CursorDriver, type CursorDriverEnv } from "@drgloo/provider-cursor/server";
 import { FxDriver, type FxDriverEnv } from "@drgloo/provider-fx/server";
 import { GrokDriver, type GrokDriverEnv } from "@drgloo/provider-grok/server";
-import { OpenCodeDriver, type OpenCodeDriverEnv } from "@drgloo/provider-opencode/server";
-import { MuseDriver, type MuseDriverEnv } from "@drgloo/provider-muse/server";
-import { PiDriver, type PiDriverEnv } from "@drgloo/provider-pi/server";
+import { OpenCodeDriver, type OpenCodeDriverEnv } from "@drgloo/provider-opencode/server/driver";
+import { MuseDriver, type MuseDriverEnv } from "@drgloo/provider-muse/server/driver";
+import { PiDriver, type PiDriverEnv } from "@drgloo/provider-pi/server/driver";
 import type {
   AnyProviderDriver,
   ProviderUsageReaderEnv,

@@ -1,4 +1,5 @@
 import type { EnvironmentThreadShell } from "@drgloo/client-runtime/state/shell";
+import { m } from "../i18n/messages";
 import type {
   PullRequestSummary,
   ThreadPullRequestKey,
@@ -19,7 +20,7 @@ import {
 } from "@drgloo/client-runtime/thread-pull-requests";
 import { msg } from "gt-react-native";
 
-import { m, type MessageResolver } from "../i18n/messages";
+import type { MessageResolver } from "../i18n/messages";
 
 export type ThreadPr = NonNullable<VcsStatusResult["pr"]>;
 

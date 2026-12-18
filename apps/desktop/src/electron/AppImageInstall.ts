@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off - electron-updater installs synchronously while the app quits.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";

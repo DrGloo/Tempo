@@ -1,5 +1,6 @@
-import { thrownErrorMessage } from "@drgloo/client-runtime/errors";
+import { MarkedText, translatableMessage, thrownErrorMessage } from "@drgloo/client-runtime/errors";
 import { ChevronRightIcon, ExternalLinkIcon, SearchIcon } from "lucide-react";
+import { m } from "~/i18n/messages";
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
@@ -18,7 +19,7 @@ import {
   type ThirdPartyLicenseEntry,
 } from "@drgloo/shared/thirdPartyLicenses";
 
-import { m, useMessages } from "../../i18n/messages";
+import { useMessages } from "../../i18n/messages";
 import { Button } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
@@ -27,7 +28,7 @@ import { SettingsPageContainer, SettingsSection } from "./settingsLayout";
 
 class LicenseManifestLoadError extends Schema.TaggedError<LicenseManifestLoadError>()(
   "LicenseManifestLoadError",
-  { message: Schema.String },
+  { message: Schema.String, i18nMessage: Schema.optionalKey(MarkedText) },
 ) {}
 
 // Not keepAlive: a failed load must not stick for the session, so each visit to the page loads
@@ -67,7 +68,7 @@ const licenseManifestAtom = Atom.make(
       orElse: () =>
         Effect.fail(
           new LicenseManifestLoadError({
-            message: m(msg("The license manifest took too long to load.")),
+            ...translatableMessage(msg("The license manifest took too long to load.")),
           }),
         ),
     }),
@@ -265,7 +266,7 @@ export function OpenSourceLicensesPanel() {
     result._tag === "Failure" && !result.waiting
       ? Option.match(Cause.findErrorOption(result.cause), {
           onNone: () => gt("The license manifest could not load."),
-          onSome: (error) => error.message,
+          onSome: (error) => thrownErrorMessage(error, messages) ?? error.message,
         })
       : null;
 

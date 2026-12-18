@@ -1,5 +1,5 @@
 import { thrownErrorMessage } from "@drgloo/client-runtime/errors";
-import { m, useMessages } from "~/i18n/messages";
+import { useMessages } from "~/i18n/messages";
 import {
   isAtomCommandInterrupted,
   settlePromise,
@@ -25,6 +25,8 @@ import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { SettingsRow } from "./settingsLayout";
 import { ProviderAuthenticationSection } from "./ProviderAuthenticationSection";
+import { textDirection } from "~/textDirection";
+import { useFormattingLocale } from "~/i18n/I18nProvider";
 
 interface ProviderSetupSectionProps {
   readonly environmentId: EnvironmentId;
@@ -67,7 +69,10 @@ export function ProviderSetupSection(props: ProviderSetupSectionProps) {
         description={gt("Device that runs this provider.")}
         control={
           <div className="flex min-w-0 flex-col gap-2 sm:items-end">
-            <span className="text-muted-foreground [overflow-wrap:anywhere]">
+            <span
+              className="text-muted-foreground [overflow-wrap:anywhere]"
+              dir={textDirection(props.environmentLabel)}
+            >
               {props.environmentLabel}
             </span>
             {!props.enabled && !props.readOnly ? (
@@ -124,7 +129,12 @@ function ProviderSetupActions({
   readonly name: string;
   readonly managedRuntime: boolean;
 }) {
+  const m = useMessages();
   const gt = useGT();
+  const megabytes = new Intl.NumberFormat(useFormattingLocale(), {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  });
   const target = { environmentId, input: { instanceId } };
   const authQuery = useEnvironmentQuery(serverEnvironment.providerAuthState(target), useMessages());
   const installQuery = useEnvironmentQuery(
@@ -160,11 +170,11 @@ function ProviderSetupActions({
       : installation?.phase === "downloading"
         ? installation.totalBytes === null
           ? gt("Downloading {downloaded} MB.", {
-              downloaded: (installation.downloadedBytes / 1_000_000).toFixed(1),
+              downloaded: megabytes.format(installation.downloadedBytes / 1_000_000),
             })
           : gt("Downloading {downloaded} MB of {total} MB.", {
-              downloaded: (installation.downloadedBytes / 1_000_000).toFixed(1),
-              total: (installation.totalBytes / 1_000_000).toFixed(1),
+              downloaded: megabytes.format(installation.downloadedBytes / 1_000_000),
+              total: megabytes.format(installation.totalBytes / 1_000_000),
             })
         : installation?.phase === "extracting"
           ? gt("Extracting {name}.", { name })

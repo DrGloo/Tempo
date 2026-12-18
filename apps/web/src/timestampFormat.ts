@@ -1,8 +1,10 @@
 import { type TimestampFormat } from "@drgloo/contracts/settings";
+import { m } from "~/i18n/messages";
 import { msg } from "gt-react";
+import { getActiveLocale } from "~/i18n/messages";
 
 import { DEFAULT_LOCALE } from "./i18n/locales";
-import { getActiveLocale, m, type MessageResolver } from "./i18n/messages";
+import type { MessageResolver } from "./i18n/messages";
 
 function getTimestampFormatOptions(
   timestampFormat: TimestampFormat,

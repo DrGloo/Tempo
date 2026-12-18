@@ -1,4 +1,3 @@
-// @effect-diagnostics anyUnknownInErrorContext:off - Effect CLI typing erases R/E through Command.run.
 import {
   ProviderDriverKind,
   ProviderInstanceId,
@@ -6,7 +5,6 @@ import {
   TrimmedNonEmptyString,
   type ServerProvider,
 } from "@drgloo/contracts";
-// @effect-diagnostics-next-line nodeBuiltinImport:off
 import * as NodeStream from "node:stream";
 
 import { describe, expect, it } from "@effect/vitest";

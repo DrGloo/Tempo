@@ -1,5 +1,5 @@
 import { thrownErrorMessage } from "@drgloo/client-runtime/errors";
-import { m as resolveMessage, useMessages } from "~/i18n/messages";
+import { useMessages } from "~/i18n/messages";
 import { useAtomValue } from "@effect/atom-react";
 import { settlePromise, squashAtomCommandFailure } from "@drgloo/client-runtime/state/runtime";
 import type { DesktopUpdateChannel } from "@drgloo/contracts";
@@ -165,8 +165,8 @@ function SwitchPlan({
                       downloadLocalUpdate(bridge, { notifyDownloaded: false, reportError }),
                   }
                 : {}),
-              // Install only a build the database check covers, pinned so nothing replaces it.
-              installLocal: async (reportError) => {
+              // A newer build can finish downloading while the other machines switch tracks.
+              resolveInstallVersion: async (reportError) => {
                 const { downloadedVersion } = await bridge.getUpdateState();
                 if (
                   downloadedVersion === null ||
@@ -183,10 +183,12 @@ function SwitchPlan({
                           version: release.version,
                         }),
                   );
-                  return false;
+                  return null;
                 }
-                return installLocalUpdate(bridge, reportError, downloadedVersion);
+                return downloadedVersion;
               },
+              installLocal: (reportError, version) =>
+                installLocalUpdate(bridge, version, reportError),
             },
       ),
     );
@@ -194,7 +196,7 @@ function SwitchPlan({
       const error = squashAtomCommandFailure(result);
       fail(
         error instanceof Error
-          ? (thrownErrorMessage(error, resolveMessage) ?? error.message)
+          ? (thrownErrorMessage(error, m) ?? error.message)
           : gt("An unexpected error occurred."),
       );
     }

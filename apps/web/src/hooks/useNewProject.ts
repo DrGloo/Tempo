@@ -1,4 +1,5 @@
 import { scopeProjectRef } from "@drgloo/client-runtime/environment";
+import { useMessages, type MessageResolver } from "~/i18n/messages";
 import {
   getNewProjectRepository,
   type NewProjectPublishTarget,
@@ -12,20 +13,20 @@ import type { EnvironmentId, ScopedProjectRef } from "@drgloo/contracts";
 import { msg } from "gt-react";
 
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
-import { m } from "~/i18n/messages";
 import { waitForProject } from "~/state/entities";
 import { projectEnvironment } from "~/state/projects";
 import { sourceControlEnvironment } from "~/state/sourceControl";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { suggestAppAccessForRemote } from "../components/sourceControlAppAccessToast";
 
-function errorMessage(error: unknown): string {
+function errorMessage(error: unknown, m: MessageResolver): string {
   return error instanceof Error && error.message.trim().length > 0
     ? error.message
     : m(msg("An error occurred."));
 }
 
 export function useNewProject() {
+  const m = useMessages();
   const createNew = useAtomCommand(projectEnvironment.createNew, { reportFailure: false });
   const publishRepository = useAtomCommand(sourceControlEnvironment.publishRepository, {
     reportFailure: false,
@@ -54,7 +55,7 @@ export function useNewProject() {
             title: m(msg("Could not create the {label} repository", { label })),
             description: m(
               msg("{error} Use Publish Repository in the Git menu to try again.", {
-                error: errorMessage(squashAtomCommandFailure(result)),
+                error: errorMessage(squashAtomCommandFailure(result), m),
               }),
             ),
           }),
@@ -90,7 +91,7 @@ export function useNewProject() {
           stackedThreadToast({
             type: "error",
             title: m(msg("Could not create the project")),
-            description: errorMessage(squashAtomCommandFailure(result)),
+            description: errorMessage(squashAtomCommandFailure(result), m),
           }),
         );
       }
@@ -135,7 +136,7 @@ export function useNewProject() {
           title: m(msg("Failed to open project")),
           description: m(
             msg("{error} It will appear in the sidebar once this client catches up.", {
-              error: errorMessage(error),
+              error: errorMessage(error, m),
             }),
           ),
         }),
@@ -148,7 +149,7 @@ export function useNewProject() {
         stackedThreadToast({
           type: "error",
           title: m(msg("Failed to open project")),
-          description: errorMessage(error),
+          description: errorMessage(error, m),
         }),
       );
     });

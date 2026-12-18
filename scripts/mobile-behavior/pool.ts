@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off globalTimers:off globalFetch:off - host-side lease bookkeeping.
 /** Simlock leases for mobile:behavior and mobile:metrics: one agent-device config, leases kept alive. */
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";

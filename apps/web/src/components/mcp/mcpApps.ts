@@ -1,4 +1,5 @@
 import chatgptLogo from "./logos/chatgpt.png";
+import { m } from "~/i18n/messages";
 import claudeLogo from "./logos/claude.png";
 import geminiLogo from "./logos/gemini.png";
 import grokBotLogo from "./logos/grokbot.png";
@@ -9,7 +10,7 @@ import openClawLogo from "./logos/openclaw.png";
 import pokeLogo from "./logos/poke.png";
 import { msg } from "gt-react";
 
-import { m, type MessageResolver } from "~/i18n/messages";
+import type { MessageResolver } from "~/i18n/messages";
 
 /** How the Connect step hands Tempo's MCP URL to an app. Every `link` is https. */
 export type McpAppHandoff =

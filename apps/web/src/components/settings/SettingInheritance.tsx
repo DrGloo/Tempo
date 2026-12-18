@@ -1,4 +1,5 @@
 import { idleCompactionModeLabel } from "@drgloo/client-runtime/contract-labels";
+import { m } from "~/i18n/messages";
 import {
   DEFAULT_SERVER_SETTINGS,
   globalIdleCompaction,
@@ -13,7 +14,7 @@ import { CheckIcon, ChevronRightIcon, LayersIcon } from "lucide-react";
 import * as Equal from "effect/Equal";
 import { msg, T, useGT } from "gt-react";
 
-import { m, type MessageResolver, useMessages } from "../../i18n/messages";
+import { type MessageResolver, useMessages } from "../../i18n/messages";
 import { cn } from "../../lib/utils";
 import type { EnvironmentPresentation } from "../../state/environments";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";

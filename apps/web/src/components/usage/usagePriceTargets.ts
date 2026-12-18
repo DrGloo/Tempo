@@ -4,7 +4,6 @@ import type {
   UsageModelPriceOverride,
 } from "@drgloo/contracts";
 import { msg } from "gt-react";
-
 import { m } from "~/i18n/messages";
 
 export interface UsagePriceTarget {

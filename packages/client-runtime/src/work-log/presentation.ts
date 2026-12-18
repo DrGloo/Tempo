@@ -1,3 +1,4 @@
+import type { MessageResolver } from "@drgloo/shared/messageResolver";
 import {
   isOrchestrationV2WorkActive,
   isToolLifecycleItemType,
@@ -17,11 +18,16 @@ import {
   type TempoMcpToolSummaryAction,
 } from "@drgloo/shared/tempoMcpToolPresentation";
 import { classifyMarkdownImageSource } from "@drgloo/client-runtime/markdown-images";
+import { formatConjunctionList } from "@drgloo/client-runtime/list-format";
 import { resolveMediaSource } from "@drgloo/client-runtime/media-source";
 import { sourceControlClients } from "@drgloo/client-runtime/source-control-clients";
 import { isWorkspaceImagePreviewPath } from "@drgloo/shared/mediaPreview";
 import { formatTokens } from "@drgloo/shared/usageFormat";
-import { classifyToolActivity } from "@drgloo/shared/toolActivity";
+import {
+  classifyToolActivity,
+  fileChangeOperation,
+  formatSearchToolLabel,
+} from "@drgloo/shared/toolActivity";
 import { toolOutputIndicatesFailure } from "@drgloo/shared/toolOutput";
 
 import {
@@ -61,6 +67,7 @@ type CompactionLabelItem = Pick<
 
 export function contextCompactionTokenCounts(
   item: CompactionLabelItem,
+  locale?: string,
 ): { readonly before: string; readonly after: string } | null {
   if (
     item.status === "running" ||
@@ -69,18 +76,22 @@ export function contextCompactionTokenCounts(
   ) {
     return null;
   }
-  return { before: formatTokens(item.beforeTokenCount), after: formatTokens(item.afterTokenCount) };
+  return {
+    before: formatTokens(item.beforeTokenCount, locale),
+    after: formatTokens(item.afterTokenCount, locale),
+  };
 }
 
 export function contextCompactionLabel(
   item: CompactionLabelItem,
-  resolve: MFunctionType = mFallback,
+  resolve: MessageResolver = mFallback,
+  locale?: string,
 ): string {
   if (item.status === "failed") return resolve(msg("Context compaction failed"));
   if (item.status === "cancelled" || item.status === "interrupted")
     return resolve(msg("Context compaction stopped"));
   if (isOrchestrationV2WorkActive(item.status)) return resolve(msg("Compacting context"));
-  const tokens = contextCompactionTokenCounts(item);
+  const tokens = contextCompactionTokenCounts(item, locale);
   return tokens
     ? resolve(msg("Context compacted {before} → {after} tokens", tokens))
     : resolve(msg("Context compacted"));
@@ -120,6 +131,7 @@ export type ToolGroupAction =
   | "thread-create"
   | "browser"
   | "device"
+  | "file-search"
   | "code-search"
   | "search"
   | "other"
@@ -253,6 +265,23 @@ export function liveActivityToolStatus(status: string | undefined, presentTense:
   }
   if (presentTense || status === "inProgress") return "inProgress";
   return "completed";
+}
+
+export function workEntryCommandDescription(
+  entry: WorkLogPresentationEntry,
+  resolve: MessageResolver,
+) {
+  const item = entry.structuredPayload;
+  if (item?.type !== "command_execution") return undefined;
+  const label = item.description?.trim();
+  if (!label) return undefined;
+  const status = entry.toolLifecycleStatus;
+  if (status === "declined") return resolve(msg("Declined · {label}", { label }));
+  if (status === "stopped") return resolve(msg("Stopped · {label}", { label }));
+  if (status === "inProgress") return resolve(msg("Running · {label}", { label }));
+  if (workEntryDisplayIndicatesToolFailure(entry))
+    return resolve(msg("Failed · {label}", { label }));
+  return label;
 }
 
 export function genericCommandStatusLabel(
@@ -389,6 +418,12 @@ export function workEntryDisplayIndicatesToolFailure(entry: WorkLogPresentationE
   ));
 }
 
+export function isCommandCompletion(item: OrchestrationV2TurnItem | undefined): boolean {
+  return (
+    item?.type === "notification" && item.source.kind === "command" && item.outcome === "completed"
+  );
+}
+
 export function workEntryIsFoldableTrailingActivity(entry: WorkLogPresentationEntry): boolean {
   return entry.toolLifecycleStatus !== "inProgress" && !workEntryDisplayIndicatesToolFailure(entry);
 }
@@ -418,6 +453,38 @@ function workLogEntryIsLocalCodeSearch(entry: WorkLogPresentationEntry): boolean
   );
 }
 
+export function workEntryFileAction(entry: WorkLogPresentationEntry) {
+  const item = entry.structuredPayload;
+  if (item?.type !== "file_change") return undefined;
+  const action = fileChangeOperation(item);
+  return action === "create" || action === "edit" ? action : undefined;
+}
+
+export function workEntryFileLabel(
+  entry: WorkLogPresentationEntry,
+  resolve: MessageResolver,
+  label = entry.changedFiles?.[0],
+): string | undefined {
+  const action = workEntryFileAction(entry);
+  if (!action || !label) return undefined;
+  const status = entry.toolLifecycleStatus;
+  if (status === "declined") return resolve(msg("Declined · {path}", { path: label }));
+  if (status === "stopped") return resolve(msg("Stopped · {path}", { path: label }));
+  if (status === "failed")
+    return action === "create"
+      ? resolve(msg("Failed to create {label}", { label }))
+      : resolve(msg("Failed to edit {label}", { label }));
+  if (status === "inProgress")
+    return action === "create"
+      ? resolve(msg("Creating {label}", { label }))
+      : resolve(msg("Editing {label}", { label }));
+  if (status === "completed")
+    return action === "create"
+      ? resolve(msg("Created {label}", { label }))
+      : resolve(msg("Edited {label}", { label }));
+  return undefined;
+}
+
 export function toolGroupAction(entry: WorkLogPresentationEntry): ToolGroupAction {
   return (checksFor(entry).action ??= computeToolGroupAction(entry));
 }
@@ -431,6 +498,14 @@ function computeToolGroupAction(entry: WorkLogPresentationEntry): ToolGroupActio
   if (entry.requestKind === "file-read" || entry.viewedImagePath !== undefined) return "read";
   if (entry.itemType === "approval_request" || entry.itemType === "user_input_request") {
     return workLogEntryIsToolLike(entry) ? "other" : "update";
+  }
+  const item = entry.structuredPayload;
+  if (item?.type === "file_search" && item.title && item.pattern) {
+    // File globs and content searches historically share the same wire item type.
+    const globLabel = formatSearchToolLabel({ globPattern: item.pattern });
+    if (globLabel && (item.title === globLabel || item.title.startsWith(`${globLabel} in `))) {
+      return "file-search";
+    }
   }
   const data = asRecord(entry.toolData) ?? {};
   const toolName =
@@ -655,6 +730,8 @@ function toolGroupActionLabel(
           { count },
         ),
       );
+    case "file-search":
+      return resolve(msg("Searched files"));
     case "code-search":
       return resolve(
         msg(
@@ -675,14 +752,15 @@ function toolGroupActionLabel(
   }
 }
 
-function joinClauses(items: ReadonlyArray<string>, resolve: MFunctionType): string {
-  if (items.length < 2) return items[0] ?? "";
+function joinClauses(
+  items: ReadonlyArray<string>,
+  resolve: MessageResolver,
+  locale = "en",
+): string {
   if (items.length === 2) {
     return resolve(msg("{first} and {second}", { first: items[0]!, second: items[1]! }));
   }
-  return resolve(
-    msg("{items}, and {last}", { items: items.slice(0, -1).join(", "), last: items.at(-1)! }),
-  );
+  return formatConjunctionList(items, locale, resolve);
 }
 
 function tempoToolSummaryCall(entry: WorkLogPresentationEntry): TempoToolSummaryCall {
@@ -732,16 +810,31 @@ function summaryActionPriority(action: ToolGroupAction | TempoMcpToolSummaryActi
     case "project-clone":
     case "environment-update":
     case "theme-set":
+    case "widget-set":
+    case "widget-delete":
+    case "mcp-server-update":
+    case "mcp-server-remove":
     case "attachment-prepare":
     case "attachment-discard":
     case "attachment-send":
       return 0;
     case "other":
     case "update":
+    case "tool-search":
       return 2;
     default:
       return 1;
   }
+}
+
+// Approvals and completion notices report on other steps, so counting them inflates the total.
+function summarizedSteps(
+  entries: ReadonlyArray<WorkLogPresentationEntry>,
+): ReadonlyArray<WorkLogPresentationEntry> {
+  const steps = entries.filter(
+    (entry) => entry.itemType !== "approval_request" && entry.itemType !== "notification",
+  );
+  return steps.length > 0 ? steps : entries;
 }
 
 export function summarizeToolGroup(
@@ -762,7 +855,7 @@ export function summarizeToolGroup(
       hasFailure: false,
     };
   }
-  entries = toolEntries;
+  entries = summarizedSteps(toolEntries);
   const groups = new Map<
     ToolGroupAction | TempoMcpToolSummaryAction,
     {
@@ -810,7 +903,7 @@ export function summarizeToolGroup(
   if (sources.size > 0) {
     const sourceValues = [...sources.values()];
     const sourceNames = [...new Set(sourceValues.map((source) => source.name))];
-    const names = joinClauses(sourceNames, resolve);
+    const names = joinClauses(sourceNames, resolve, locale);
     const allIntegrations = sourceValues.every((source) => source.kind === "integration");
     labels.unshift(
       allIntegrations
@@ -850,7 +943,7 @@ export function summarizeToolGroup(
       ? label
       : label.charAt(0).toLowerCase() + label.slice(1),
   );
-  const summary = joinClauses(sentenceLabels, resolve);
+  const summary = joinClauses(sentenceLabels, resolve, locale);
   return { summary, hasFailure: summaries.some((group) => group.failedCount > 0) };
 }
 
@@ -859,7 +952,7 @@ export function toolGroupSummaryKind(
 ): ToolGroupSummaryKind {
   const toolEntries = entries.filter((entry) => entry.itemType !== "reasoning");
   if (entries.length > 0 && toolEntries.length === 0) return "reasoning";
-  entries = toolEntries;
+  entries = summarizedSteps(toolEntries);
   if (
     entries.length > 0 &&
     entries.every((entry) => resolveWorkEntryToolPresentation(entry)?.icon === "pull-request")

@@ -1,9 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
-import { errorDisplayMessage } from "@drgloo/client-runtime/errors";
+import { m } from "../i18n/messages";
+import { MarkedText, messageFromError, translatableMessage } from "@drgloo/client-runtime/errors";
 import { videoMimeType } from "@drgloo/shared/video";
 import * as Effect from "effect/Effect";
 import { msg } from "gt-react-native";
-import { m } from "../i18n/messages";
 import * as Equal from "effect/Equal";
 import * as Hash from "effect/Hash";
 import * as Option from "effect/Option";
@@ -94,6 +94,7 @@ class LocalAttachmentPreviewLoadError extends Schema.TaggedError<LocalAttachment
   "LocalAttachmentPreviewLoadError",
   {
     message: Schema.String,
+    i18nMessage: Schema.optionalKey(MarkedText),
     cause: Schema.Defect(),
   },
 ) {}
@@ -107,7 +108,9 @@ const localAttachmentPreviewFamily = Atom.family((key: LocalAttachmentPreviewKey
         try: (signal) => loadLocalAttachmentPreview(key.attachment, signal),
         catch: (cause) =>
           new LocalAttachmentPreviewLoadError({
-            message: errorDisplayMessage(cause, m) ?? m(msg("The local file is unavailable.")),
+            ...(cause instanceof Error
+              ? messageFromError(cause)
+              : translatableMessage(msg("The local file is unavailable."))),
             cause,
           }),
       }).pipe(

@@ -1,5 +1,5 @@
-// @effect-diagnostics anyUnknownInErrorContext:off - Effect CLI typing erases R/E through Command.run.
 import { describe, expect, it } from "@effect/vitest";
+import * as HostProcess from "@drgloo/shared/HostProcess";
 import * as NetService from "@drgloo/shared/Net";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -83,6 +83,7 @@ const select = (scenario: Scenario) => {
     return Effect.succeed(output(listening(scenario.windowsPorts ?? [])));
   };
   const layer = Layer.mergeAll(
+    Layer.succeed(HostProcess.Platform, "linux"),
     Layer.succeed(NetService.NetService, net),
     Layer.succeed(ProcessRunner.ProcessRunner, { run }),
     FileSystem.layerNoop({

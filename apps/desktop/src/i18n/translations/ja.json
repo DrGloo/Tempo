@@ -12,7 +12,6 @@
   "160221e8dae64f38": "Downloading {version} ({percent}%). Tempo restarts when the download is done.",
   "560e4d85a6ba0dfe": "Version {version} started correctly on this computer. Download it and install it to go back.",
   "3315717f5ed0b6cc": "Download {version}",
-  "60372d4553a730fd": "リリースページから別のバージョンを入手してください。",
   "c53bda742e62e95f": "リリースを開く",
   "6139ff0ac5e4dd1b": "Your organization's managed policy stopped Tempo from starting. Send the details below to your IT administrator.",
   "94d452edf873bbac": "Tempo could not start",
@@ -133,5 +132,55 @@
   "699e785bd8e7ccee": "メールアドレスをコピー",
   "7b82ecc522028dbb": "画像をコピー",
   "a99041bf11de0677": "デスクトップの構成",
-  "4188ef53a7b02ef1": "画像"
+  "4188ef53a7b02ef1": "画像",
+  "1cf3eda3c00343a1": "AppImage を展開した場合は、ショートカットのリンク先を元の AppImage に変更するか、Ubuntu または Debian で .deb パッケージをインストールしてください。パッケージマネージャーでインストールした場合は、そちらで更新してください。",
+  "c38ec1ad5100c82e": "手動更新が必要です",
+  "bc6141a0927f0417": [
+    "このメッセージの後、",
+    ["runningApp"],
+    " が終了します。続けるには ",
+    ["requestedApp"],
+    " を手動で開いてください。"
+  ],
+  "0ce4afa127b42905": [
+    "切り替えると ",
+    ["runningApp"],
+    " が終了します。ローカルターミナルのコマンドは停止し、実行中のエージェントが中断される可能性があります。"
+  ],
+  "da633553704329ef": [
+    "Tempo のバックグラウンドサービスがこの Tempo ホームを使用しています (PID ",
+    ["pid"],
+    "、ポート ",
+    ["port"],
+    "、バージョン ",
+    ["version"],
+    ")。`",
+    ["command"],
+    "` で停止し、Tempo を開き直してください。別の TEMPO_HOME を設定して、実行中のサーバーとペアリングすることもできます。"
+  ],
+  "ca6445ddae9080f7": [["requestedApp"], " に切り替える"],
+  "1b72f23fba113a64": "このバージョンの Tempo は、データベースのマイグレーション履歴に対応していません。最後にデータベースに書き込んだビルドを使用するか、互換性のある更新版をインストールしてください。",
+  "4b99117c06a10209": ["バージョン ", ["version"], "。ログ: ", ["logDir"]],
+  "6c20f0e321c37953": [["version"], " をダウンロードしています。"],
+  "50423d47fe8e463f": "このコピーでは更新をインストールできません。AppImage を直接実行するか、Ubuntu または Debian で .deb パッケージをインストールしてください。",
+  "c94fd55a1205c79a": [["version"], " をダウンロードしています (", ["percent"], "%)。"],
+  "f0c0472d40ded9c8": [
+    "バックグラウンドサービスなどの別の Tempo サーバーがこのデータディレクトリを使用しているか、古いバックグラウンドサービスがこのディレクトリ用に設定されています。そのサーバーを停止するか、`tempo update` を試してください。古いランチャーが更新できない場合は、`tempo service uninstall` を実行し、必要に応じて最新の CLI から `tempo service install` で再インストールしてください。`tempo` がない、または古い場合は `npx tempo@latest` を使い、各コマンドに `",
+    ["flag"],
+    "` を渡してください。その後、Tempo を開き直してください。別の TEMPO_HOME を設定して、実行中のサーバーとペアリングすることもできます。"
+  ],
+  "542df728e6d87def": "リリースページで更新を確認してください。",
+  "a296e790f9a214aa": [["requestedApp"], " に切り替えますか？"],
+  "a1f25b9eb19f653d": [["requestedApp"], " に切り替えられません"],
+  "9836bb67559ddebc": "ダウンロードページを開く",
+  "8d2a42527fff502b": [
+    "Tempo のバックグラウンドサービスがこの Tempo ホームを使用しています (PID ",
+    ["pid"],
+    "、ポート ",
+    ["port"],
+    ")。`",
+    ["command"],
+    "` で停止し、Tempo を開き直してください。別の TEMPO_HOME を設定して、実行中のサーバーとペアリングすることもできます。"
+  ],
+  "e596d72661bcd5cc": "アプリがインストールされていて、開く権限があることを確認してください。"
 }

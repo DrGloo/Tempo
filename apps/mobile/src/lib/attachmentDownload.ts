@@ -1,9 +1,9 @@
 import type { ChatFileAttachment } from "@drgloo/contracts";
+import { m, type MessageResolver } from "../i18n/messages";
 import type { Directory } from "expo-file-system";
 import type { SharingOptions } from "expo-sharing";
 import { msg } from "gt-react-native";
 
-import { m } from "../i18n/messages";
 import { beginForegroundHandoff } from "./foreground-handoff";
 import { uuidv4 } from "./uuid";
 
@@ -181,7 +181,7 @@ async function createCachedAttachmentFile(attachment: AttachmentFileMetadata) {
   };
 }
 
-export function nativeViewerErrorMessage(cause: unknown): string {
+export function nativeViewerErrorMessage(cause: unknown, m: MessageResolver): string {
   const text = cause instanceof Error ? cause.message : String(cause);
   return /ActivityNotFound|cannot be previewed/i.test(text)
     ? m(msg("No app on this device can show this format. Save or share it to open it elsewhere."))
@@ -305,7 +305,9 @@ export async function shareLocalAttachment(input: {
       await new File(input.uri).copy(cached.file);
     } catch (cause) {
       if (input.signal.aborted) return;
-      throw new Error(m(msg("Could not prepare the attachment for sharing.")), { cause });
+      throw new Error(m(msg("Could not prepare the attachment for sharing.")), {
+        cause,
+      });
     }
     if (!input.signal.aborted) {
       await cached.preview.share(input.signal, input.sourceIdentifier);

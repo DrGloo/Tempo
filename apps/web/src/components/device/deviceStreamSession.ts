@@ -1,4 +1,5 @@
 import { createCanvasFrameSink } from "@drgloo/client-runtime/device/frame";
+import { type MessageResolver } from "~/i18n/messages";
 import type { DuoControlState } from "@drgloo/client-runtime/device/duo-control";
 import {
   createDeviceStreamClient,
@@ -8,9 +9,9 @@ import {
 } from "@drgloo/client-runtime/device/stream";
 import type { DeviceHubAccess } from "@drgloo/client-runtime/state/deviceHubAccess";
 import type { DevicePlatform, EnvironmentId } from "@drgloo/contracts";
+
 import { Atom } from "effect/reactivity";
 
-import { m } from "~/i18n/messages";
 import { refreshDeviceHubAccess } from "~/state/device";
 import { deviceStreamScreenAtom } from "./deviceStreamScreen";
 
@@ -40,6 +41,7 @@ export interface DeviceStreamSession {
 }
 
 export interface DeviceStreamKey {
+  readonly resolve: MessageResolver;
   readonly environmentId: EnvironmentId;
   readonly hostId: string;
   readonly platform: DevicePlatform;
@@ -108,7 +110,7 @@ export const deviceStreamSessionAtom = Atom.family((key: DeviceStreamKey) =>
         onInputConnected: (connected, detail) =>
           update({ input: { connected, ...(detail ? { detail } : {}) } }),
       },
-      m,
+      key.resolve,
     );
     session = {
       stream: client,

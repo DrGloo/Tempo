@@ -7,6 +7,7 @@ export interface TempoMcpToolPresentation {
 
 export type TempoMcpToolSummaryAction =
   | "capabilities"
+  | "auto-review"
   | "delegate"
   | "task-status"
   | "task-cancel"
@@ -57,6 +58,9 @@ export type TempoMcpToolSummaryAction =
   | "environment-update"
   | "theme-read"
   | "theme-set"
+  | "widget-set"
+  | "widget-list"
+  | "widget-delete"
   | "mcp-server-list"
   | "mcp-server-update"
   | "mcp-server-remove"
@@ -92,7 +96,8 @@ export type TempoMcpToolSummaryAction =
   | "device"
   | "html-preview"
   | "html-render"
-  | "send-to-user";
+  | "send-to-user"
+  | "tool-search";
 
 export interface TempoMcpToolDefinition {
   readonly displayName: string;
@@ -125,7 +130,7 @@ const PULL_REQUEST_SEARCH = tool(
   "pull-request",
 );
 
-const TEMPO_MCP_TOOLS: Readonly<Record<string, TempoMcpToolDefinition>> = {
+const TEMPO_MCP_TOOL_DEFINITIONS = {
   link_pull_request: tool(
     ["Link", "Linking", "Linked", "a pull request"],
     "link-pr",
@@ -236,6 +241,7 @@ const TEMPO_MCP_TOOLS: Readonly<Record<string, TempoMcpToolDefinition>> = {
     "schedule-delete",
   ),
   request_secret: tool(["Ask for", "Asking for", "Asked for", "a secret"], "secret-request"),
+  auto_review: tool(["Review", "Reviewing", "Reviewed", "a proposed answer"], "auto-review"),
   create_threads: tool(["Create", "Creating", "Created", "Tempo threads"], "thread-create"),
   tempo_thread_start: tool(["Start", "Starting", "Started", "a Tempo thread"], "thread-create"),
   tempo_thread_list: tool(["List", "Listing", "Listed", "Tempo threads"], "thread-list"),
@@ -251,6 +257,10 @@ const TEMPO_MCP_TOOLS: Readonly<Record<string, TempoMcpToolDefinition>> = {
     "background-wait",
   ),
   tempo_thread_interrupt: tool(
+    ["Interrupt", "Interrupting", "Requested an interrupt of", "a Tempo thread"],
+    "thread-interrupt",
+  ),
+  tempo_thread_force_stop: tool(
     ["Interrupt", "Interrupting", "Requested an interrupt of", "a Tempo thread"],
     "thread-interrupt",
   ),
@@ -421,6 +431,7 @@ const TEMPO_MCP_TOOLS: Readonly<Record<string, TempoMcpToolDefinition>> = {
     ["Organize", "Organizing", "Organized", "a thread"],
     "thread-organize",
   ),
+  tempo_thread_group: tool(["Organize", "Organizing", "Organized", "a thread"], "thread-organize"),
   tempo_thread_update: tool(
     ["Update", "Updating", "Updated", "Tempo thread metadata"],
     "thread-update",
@@ -454,6 +465,12 @@ const TEMPO_MCP_TOOLS: Readonly<Record<string, TempoMcpToolDefinition>> = {
   ),
   tempo_theme_read: tool(["Read", "Reading", "Read", "themes"], "theme-read"),
   tempo_theme_set: tool(["Set", "Setting", "Set", "the theme"], "theme-set"),
+  tempo_widget_set: tool(["Set", "Setting", "Set", "a Home Screen widget"], "widget-set"),
+  tempo_widget_list: tool(["List", "Listing", "Listed", "Home Screen widgets"], "widget-list"),
+  tempo_widget_delete: tool(
+    ["Delete", "Deleting", "Deleted", "a Home Screen widget"],
+    "widget-delete",
+  ),
   tempo_mcp_servers_read: tool(["List", "Listing", "Listed", "MCP servers"], "mcp-server-list"),
   tempo_mcp_server_update: tool(
     ["Set up", "Setting up", "Set up", "an MCP server"],
@@ -491,7 +508,14 @@ const TEMPO_MCP_TOOLS: Readonly<Record<string, TempoMcpToolDefinition>> = {
   html_preview: tool(["Preview", "Previewing", "Previewed", "an HTML page"], "html-preview"),
   html_render: tool(["Render", "Rendering", "Rendered", "an HTML page"], "html-render"),
   send_to_user: tool(["Send", "Sending", "Sent", "a message"], "send-to-user"),
-};
+  tool_search: tool(["Search", "Searching", "Searched", "DrGloo"], "tool-search"),
+} satisfies Record<string, TempoMcpToolDefinition>;
+
+/** Every Tempo MCP tool with row and summary copy; the server type-checks its toolkits against it. */
+export type TempoMcpToolId = keyof typeof TEMPO_MCP_TOOL_DEFINITIONS;
+
+const TEMPO_MCP_TOOLS: Readonly<Record<string, TempoMcpToolDefinition>> =
+  TEMPO_MCP_TOOL_DEFINITIONS;
 
 export const TEMPO_MCP_TOOL_NAMES: ReadonlySet<string> = new Set(Object.keys(TEMPO_MCP_TOOLS));
 
@@ -545,6 +569,10 @@ function parseTempoMcpToolName(value: string): string | null {
     if (label.endsWith(`_${tool}`) && tool.length > (longest?.length ?? 0)) longest = tool;
   }
   return longest;
+}
+
+export function isTempoMcpServerName(server: string): boolean {
+  return TEMPO_MCP_SERVER_ALIASES.has(server.toLowerCase());
 }
 
 export function resolveTempoMcpToolId(toolName: string | null | undefined): string | null {

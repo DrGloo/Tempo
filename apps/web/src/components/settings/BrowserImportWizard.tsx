@@ -5,8 +5,8 @@ import type { BROWSER_IMPORT_FAILURE_COPY, BrowserImportSource } from "@drgloo/c
 import { ArrowDownIcon, ArrowRightIcon, CheckIcon, HardDriveIcon } from "lucide-react";
 import { useRef, useState } from "react";
 import { msg, T, useGT, Var } from "gt-react";
-import { useMessages } from "~/i18n/messages";
-import type { MessageResolver } from "~/i18n/messages";
+import { useFormattingLocale } from "~/i18n/I18nProvider";
+import { type MessageResolver, useMessages } from "~/i18n/messages";
 
 import { cn, randomUUID } from "~/lib/utils";
 
@@ -223,13 +223,17 @@ function QuitStep({
   );
 }
 
-function cookieCountLabel(count: number | undefined, resolve: MessageResolver): string | undefined {
+function cookieCountLabel(
+  count: number | undefined,
+  resolve: MessageResolver,
+  formatCount: (value: number) => string,
+): string | undefined {
   if (count === undefined) return undefined;
   if (count === 0) return resolve(msg("no cookies"));
   return resolve(
-    msg("{count, plural, one {{formatted} cookie} other {{formatted} cookies}}", {
+    msg("{count, plural, =1 {{formatted} cookie} other {{formatted} cookies}}", {
+      formatted: formatCount(count),
       count,
-      formatted: count.toLocaleString(),
     }),
   );
 }
@@ -362,6 +366,7 @@ function ConfigureStep({
 }: ConfigureStepProps) {
   const gt = useGT();
   const m = useMessages();
+  const formatCount = new Intl.NumberFormat(useFormattingLocale()).format;
   const targetMissing =
     target.kind === "existing" &&
     !targetProfiles.some((profile) => profile.id === target.profileId);
@@ -398,7 +403,7 @@ function ConfigureStep({
                 key={profile.directory}
                 selected={sourceProfileDirectory === profile.directory}
                 title={profile.name}
-                subtitle={cookieCountLabel(profile.cookieCount, m)}
+                subtitle={cookieCountLabel(profile.cookieCount, m, formatCount)}
                 onSelect={() => onSourceProfileChange(profile.directory)}
               />
             ))}
@@ -568,6 +573,7 @@ function DoneStep({
 }) {
   const gt = useGT();
   const m = useMessages();
+  const formatCount = new Intl.NumberFormat(useFormattingLocale()).format;
   const environment = destinationEnvironmentName;
   return (
     <>
@@ -575,13 +581,13 @@ function DoneStep({
         <DialogTitle>
           {imported > 0
             ? gt(
-                "{count, plural, one {Imported {formatted} cookie} other {Imported {formatted} cookies}}",
-                { count: imported, formatted: imported.toLocaleString() },
+                "{count, plural, =1 {Imported {formatted} cookie} other {Imported {formatted} cookies}}",
+                { formatted: formatCount(imported), count: imported },
               )
             : skipped > 0
               ? gt(
-                  "{count, plural, one {Skipped {formatted} cookie} other {Skipped {formatted} cookies}}",
-                  { count: skipped, formatted: skipped.toLocaleString() },
+                  "{count, plural, =1 {Skipped {formatted} cookie} other {Skipped {formatted} cookies}}",
+                  { formatted: formatCount(skipped), count: skipped },
                 )
               : gt("No cookies found")}
         </DialogTitle>
@@ -589,12 +595,12 @@ function DoneStep({
           {imported > 0
             ? skipped > 0
               ? gt(
-                  "{count, plural, one {Added to {target} for {environment}. {formatted} cookie skipped.} other {Added to {target} for {environment}. {formatted} cookies skipped.}}",
+                  "{count, plural, =1 {Added to {target} for {environment}. {formatted} cookie skipped.} other {Added to {target} for {environment}. {formatted} cookies skipped.}}",
                   {
-                    count: skipped,
-                    formatted: skipped.toLocaleString(),
                     target: targetName,
                     environment,
+                    formatted: formatCount(skipped),
+                    count: skipped,
                   },
                 )
               : gt("Added to {target} for {environment}.", { target: targetName, environment })

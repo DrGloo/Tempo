@@ -296,7 +296,6 @@ export const runCodeTui = Effect.fn("cli.code.tui.run")(function* (options: RunT
   const showToast = (text: string, tone: ToastTone = "info") => {
     toast = { text, tone };
     if (toastTimer !== undefined) clearTimeout(toastTimer);
-    // @effect-diagnostics-next-line globalTimers:off -- Toast auto-dismiss timer cleared on teardown.
     toastTimer = setTimeout(() => {
       toast = undefined;
       render();
@@ -1144,7 +1143,6 @@ export const runCodeTui = Effect.fn("cli.code.tui.run")(function* (options: RunT
     if (escapeTimer !== undefined) clearTimeout(escapeTimer);
     handleInput(parser.push(chunk));
     if (parser.hasPendingEscape()) {
-      // @effect-diagnostics-next-line globalTimers:off -- Cleared on the next chunk and on teardown.
       escapeTimer = setTimeout(() => handleInput(parser.flush()), ESCAPE_FLUSH_MS);
     }
   };

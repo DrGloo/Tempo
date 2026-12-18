@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- A synchronous fs watcher proves the main thread stays free.
 import { testReleaseKey } from "@drgloo/shared/testing/releaseKey";
 import * as NodeCrypto from "node:crypto";
 import {

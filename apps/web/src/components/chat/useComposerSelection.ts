@@ -1,17 +1,17 @@
-import type { EnvironmentThreadShell } from "@drgloo/client-runtime/state/shell";
-import type { ModelRouting, RoutingDecision, UnifiedSettings } from "@drgloo/contracts";
-import {
-  AUTO_MODEL_ROUTING,
-  isAutoModelRouting,
-  previewAutoLeadRoute,
-} from "@drgloo/client-runtime/auto-mode";
-import {
-  isAtomCommandInterrupted,
-  squashAtomCommandFailure,
-} from "@drgloo/client-runtime/state/runtime";
+import type { ModelRouting } from "@drgloo/contracts";
+import type { RoutingDecision } from "@drgloo/contracts";
+import { AUTO_MODEL_ROUTING } from "@drgloo/client-runtime/auto-mode";
+import { isAutoModelRouting } from "@drgloo/client-runtime/auto-mode";
+import { previewAutoLeadRoute } from "@drgloo/client-runtime/auto-mode";
+import { isAtomCommandInterrupted } from "@drgloo/client-runtime/state/runtime";
+import { squashAtomCommandFailure } from "@drgloo/client-runtime/state/runtime";
 import { thrownErrorMessage } from "@drgloo/client-runtime/errors";
 import { msg } from "gt-react";
 import { useEnvironmentScope } from "../../state/session";
+import type { EnvironmentThreadShell } from "@drgloo/client-runtime/state/shell";
+import type { UnifiedSettings } from "@drgloo/contracts";
+import { createModelSelection, normalizeSelectionOptions } from "@drgloo/shared/model";
+import { useMessages } from "gt-react";
 import type { Dispatch } from "react";
 import type { ComposerThreadTarget, DraftSessionState } from "../../composerDraftStore";
 import { useStableCallback } from "../../hooks/useStableCallback";
@@ -29,7 +29,7 @@ import type { deriveThreadStructureRuntime } from "@drgloo/client-runtime/state/
 import { type SetStateAction } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { stackedThreadToast, toastManager } from "../ui/toast";
-import { m, useMessages } from "~/i18n/messages";
+import { m } from "~/i18n/messages";
 import { threadEnvironment } from "../../state/threads";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { resolveComposerModelRouting } from "./composerAutoMode";
@@ -384,17 +384,21 @@ export function useComposerSelection(input: ComposerSelectionInput) {
             )
           ? threadSelection.options
           : undefined;
-    const nextModelSelection: ModelSelection =
-      pickOptions !== undefined && pickOptions.length > 0
-        ? { instanceId, model: resolvedModel, options: [...pickOptions] }
-        : { instanceId, model: resolvedModel };
-    const modelChangeBlockReason = getStartedThreadModelChangeBlockReason({
-      hasStartedSession: activeRuntime !== null,
-      supportsProviderSwitchingViaHandoff,
-      currentModelSelection: activeThread.modelSelection,
-      currentProviderInstanceId: activeRuntime?.providerInstanceId ?? null,
-      nextModelSelection,
-    });
+    const nextModelSelection = normalizeSelectionOptions(
+      createModelSelection(instanceId, resolvedModel, pickOptions),
+      entry?.driver,
+      entry?.models.find((candidate) => candidate.slug === resolvedModel)?.capabilities,
+    );
+    const modelChangeBlockReason = getStartedThreadModelChangeBlockReason(
+      {
+        hasStartedSession: activeRuntime !== null,
+        supportsProviderSwitchingViaHandoff,
+        currentModelSelection: activeThread.modelSelection,
+        currentProviderInstanceId: activeRuntime?.providerInstanceId ?? null,
+        nextModelSelection,
+      },
+      messages,
+    );
     if (modelChangeBlockReason) {
       toastManager.add({
         type: "warning",

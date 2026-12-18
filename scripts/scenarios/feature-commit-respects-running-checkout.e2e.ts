@@ -56,7 +56,7 @@ test(
       ),
     );
 
-    await tempo.open(idle);
+    await tempo.open(idle, { threadDetailsItems: { gitActions: true } });
     await screen.getByRole("button", "Git action options").tap();
     await screen.getByRole("menuitem", "Commit", { exact: true }).tap();
     await screen.getByPlaceholder("Leave empty to auto-generate").fill("Add local notes");

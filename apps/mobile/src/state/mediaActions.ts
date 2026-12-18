@@ -1,10 +1,11 @@
 import { settlePromise, squashAtomCommandFailure } from "@drgloo/client-runtime/state/runtime";
 import { errorDisplayMessage } from "@drgloo/client-runtime/errors";
+import { useDeadlinePassed } from "../lib/clock";
 import * as Dialog from "../components/ui/Dialog";
-import type { MediaActionsSource } from "../lib/mediaActionsSource";
+import type { AttachPreviewFile, MediaActionsSource } from "../lib/mediaActionsSource";
 import { useNavigation } from "@react-navigation/native";
-import { msg, useGT } from "gt-react-native";
-import { m } from "../i18n/messages";
+import { useMessages, msg, useGT } from "gt-react-native";
+
 import {
   formatFilePathForClipboard,
   type MediaActionId,
@@ -19,6 +20,7 @@ import { normalizeNativeMarkdownUrl } from "../lib/markdownLinks";
 import { AsyncResult } from "effect/reactivity";
 import * as Haptics from "expo-haptics";
 import { useEffect, useRef, useState } from "react";
+import { AccessibilityInfo, Platform, ToastAndroid } from "react-native";
 
 import { useRefreshAssetUrl } from "./assets";
 import { appAtomRegistry } from "./atom-registry";
@@ -46,8 +48,14 @@ function canReadHostMedia(environmentId: EnvironmentId | null): boolean {
 export function useMediaActions(
   source: MediaActionsSource | undefined,
   onOpenFile?: () => void,
-  options?: { readonly getSaveImageSignal: () => AbortSignal },
+  options?: {
+    readonly getSaveImageSignal?: () => AbortSignal;
+    /** Lets a started save finish after the viewer closes; only its result UI stops with unmount. */
+    readonly keepSavingAfterClose?: boolean;
+    readonly onAttachFile?: AttachPreviewFile | undefined;
+  },
 ) {
+  const m = useMessages();
   const navigation = useNavigation();
   const gt = useGT();
   const hostEnvironmentId =
@@ -67,19 +75,26 @@ export function useMediaActions(
     source && "resource" in source ? source.resource : null,
   );
   const controller = useRef<AbortController | null>(null);
+  const [savedUntil, setSavedUntil] = useState<number | null>(null);
+  const expired = useDeadlinePassed(savedUntil);
   const [busy, setBusy] = useState<"share" | "save-image" | null>(null);
   // oxlint-disable-next-line tempo/no-unreasoned-state-sync -- cancels page-owned work and stops updating busy state on unmount
   useEffect(() => () => controller.current?.abort(), []);
 
   const run = (
-    kind: "share" | "save-image",
+    kind: NonNullable<typeof busy>,
     task: (source: MediaActionsSource, signal: AbortSignal) => Promise<void>,
   ) => {
     if (!source || controller.current || !canReadHostMedia(hostEnvironmentId)) return;
     const request = new AbortController();
     controller.current = request;
     setBusy(kind);
-    const signal = kind === "save-image" && options ? options.getSaveImageSignal() : request.signal;
+    const signal =
+      kind === "save-image" && options?.getSaveImageSignal
+        ? options.getSaveImageSignal()
+        : kind === "save-image" && options?.keepSavingAfterClose
+          ? new AbortController().signal
+          : request.signal;
     return task(source, signal)
       .catch((error: unknown) => {
         if (!signal.aborted) {
@@ -150,6 +165,16 @@ export function useMediaActions(
       if (saved === null) return;
       if (AsyncResult.isFailure(saved)) throw squashAtomCommandFailure(saved);
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      // The menu or viewer stays as it was, so Android says where the file went.
+      if (Platform.OS === "android") {
+        ToastAndroid.show(
+          gt("Saved to {folder}", { folder: "Pictures/Tempo" }),
+          ToastAndroid.SHORT,
+        );
+      } else if (Platform.OS === "ios") {
+        setSavedUntil(Date.now() + 1800);
+        AccessibilityInfo.announceForAccessibility(m(msg("Saved to Photos")));
+      }
     });
 
   const reference = source?.reference;
@@ -230,6 +255,7 @@ export function useMediaActions(
   return {
     title: reference?.kind === "file" ? reference.path : reference?.url,
     actions,
+    saved: savedUntil !== null && !expired,
     sharing: busy === "share",
     share,
   };

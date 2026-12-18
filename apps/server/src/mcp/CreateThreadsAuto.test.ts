@@ -16,13 +16,13 @@ import { checkpointWorkspace } from "@drgloo/provider-testing/replayWorkspace";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
-import { ClaudeProviderCapabilitiesV2 } from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
-import { CodexProviderCapabilitiesV2 } from "../orchestration-v2/Adapters/CodexAdapterV2.ts";
+import { ClaudeProviderCapabilities } from "../orchestration-v2/Adapters/ClaudeAdapter.ts";
+import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
 import * as LegacyV1ThreadImporter from "../orchestration-v2/legacy/LegacyV1ThreadImporter.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
-import * as ProviderReplayHarness from "../orchestration-v2/testkit/ProviderReplayHarness.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
@@ -78,7 +78,7 @@ let routedFrom: ReadonlyArray<ServerProvider> = providers;
 
 const adapter = (
   instanceId: ProviderInstanceId,
-  capabilities: typeof CodexProviderCapabilitiesV2 | typeof ClaudeProviderCapabilitiesV2,
+  capabilities: typeof CodexProviderCapabilities | typeof ClaudeProviderCapabilities,
 ) =>
   ({
     instanceId,
@@ -86,14 +86,14 @@ const adapter = (
     getCapabilities: () => Effect.succeed(capabilities),
     planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
     openSession: () => Effect.die("Thread creation is checked before provider execution."),
-  }) as ProviderAdapter.ProviderAdapterV2["Service"];
+  }) as ProviderAdapter.ProviderAdapter["Service"];
 
 const layerTest = Layer.unwrap(
   Effect.gen(function* () {
     const cwd = yield* checkpointWorkspace("mcp-create-threads-auto");
     const layerRegistry = ProviderAdapterRegistry.layerFromAdapters([
-      adapter(codex, CodexProviderCapabilitiesV2),
-      adapter(claude, ClaudeProviderCapabilitiesV2),
+      adapter(codex, CodexProviderCapabilities),
+      adapter(claude, ClaudeProviderCapabilities),
     ]);
     const layerDatabase = SqlitePersistence.layerMemory;
     const layerOrchestrator = ProviderReplayHarness.layerWithRegistry(

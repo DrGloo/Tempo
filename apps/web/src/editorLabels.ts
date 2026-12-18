@@ -1,9 +1,10 @@
 import { EDITORS, type EditorId } from "@drgloo/contracts";
+import { m } from "~/i18n/messages";
 
 import { getLocalFileManagerName } from "~/lib/utils";
 import { msg } from "gt-react";
 
-import { m, type MessageResolver } from "./i18n/messages";
+import type { MessageResolver } from "./i18n/messages";
 
 const editorLabels = new Map<EditorId, string>(EDITORS.map((editor) => [editor.id, editor.label]));
 

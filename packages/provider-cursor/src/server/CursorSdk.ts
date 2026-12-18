@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off -- The guard runs in Node's unhandled-rejection callback, outside an Effect runtime. stderr must match Node's default unhandled-rejection print.
 import * as HostProcess from "@drgloo/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

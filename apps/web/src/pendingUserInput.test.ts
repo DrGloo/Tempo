@@ -1,6 +1,6 @@
 import { EnvironmentId, ThreadId } from "@drgloo/contracts";
 import { describe, expect, it } from "vite-plus/test";
-import { formatInlineContextReference } from "./lib/composerContextReferences";
+import { formatInlineContextReference } from "@drgloo/client-runtime/composer-editor/inline-context-references";
 import { threadContextRecord } from "@drgloo/shared/composerContextReferences";
 
 import {

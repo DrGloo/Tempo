@@ -6,7 +6,7 @@ const listeners = new Set<() => void>();
 let actionSequence = 0;
 
 /** Monotonic token captured when an undoable action starts so slower batches cannot replace newer notices. */
-function _nextSequence(): number {
+export function nextSequence(): number {
   actionSequence += 1;
   return actionSequence;
 }
@@ -66,7 +66,6 @@ export function planThreadUndo(
   thread?: ThreadUndoSource | null,
   options?: { readonly now?: string },
 ): ThreadUndoPlan {
-  // @effect-diagnostics-next-line globalDate:off
   const now = options?.now ?? new Date().toISOString();
   const snoozedUntil =
     thread?.snoozedUntil != null &&
@@ -109,7 +108,6 @@ export function planThreadUndo(
 
 /** True when a snooze restore failed because its prior wake time already elapsed. */
 export function isExpiredSnoozeRestoreFailure(error: unknown, snoozedUntil: string): boolean {
-  // @effect-diagnostics-next-line globalDate:off
   if (Date.parse(snoozedUntil) <= Date.now()) return true;
   const message =
     error instanceof Error
@@ -149,7 +147,6 @@ export async function executeThreadUndo<Result>(
   for (const step of plan.slice(1)) {
     if (!succeeded(result)) return result;
     // A snooze can expire before Undo runs, and the server rejects an expired restore.
-    // @effect-diagnostics-next-line globalDate:off
     if (step.action === "snooze" && Date.parse(step.snoozedUntil) <= Date.now()) continue;
     result = await execute(step);
   }

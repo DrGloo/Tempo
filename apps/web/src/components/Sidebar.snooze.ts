@@ -1,4 +1,5 @@
 import type { EnvironmentId } from "@drgloo/contracts";
+import { m } from "~/i18n/messages";
 import type { TimestampFormat } from "@drgloo/contracts/settings";
 import { msg } from "gt-react";
 import {
@@ -8,7 +9,7 @@ import {
   type SnoozePreset,
 } from "@drgloo/client-runtime/state/thread-settled";
 
-import { m, type MessageResolver } from "../i18n/messages";
+import type { MessageResolver } from "../i18n/messages";
 import { getFormattingLocale } from "../i18n/runtime";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { serverEnvironment } from "../state/server";

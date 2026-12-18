@@ -1,3 +1,4 @@
+import * as Latch from "effect/Latch";
 import { msg } from "gt-i18n";
 import { translatableDetail } from "../errors/translatable.ts";
 import {
@@ -18,6 +19,7 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import * as Exit from "effect/Exit";
+
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
@@ -63,6 +65,8 @@ export interface RpcSession {
   readonly ready: Effect.Effect<void, ConnectionAttemptError>;
   readonly probe: Effect.Effect<void, ConnectionAttemptError>;
   /** Frames received so far: proof the socket is alive that needs no reply. */
+  readonly awaitingReply: Effect.Effect<boolean>;
+  readonly awaitRequest?: Effect.Effect<void>;
   readonly inboundFrames: Effect.Effect<number>;
   readonly closed: Effect.Effect<never, ConnectionAttemptError>;
 }
@@ -81,6 +85,17 @@ export interface RpcSessionOptions {
   readonly providerStatusDeltas?: boolean;
   readonly pingInterval?: Duration.Input;
 }
+
+export type ServerConfigSubscriptionDefaults = Omit<
+  RpcSessionOptions,
+  "pingInterval" | "onInitialConfig"
+>;
+
+/** Config subscription options the connection's sessions were opened with. */
+export const ServerConfigSubscription = Context.Reference<ServerConfigSubscriptionDefaults>(
+  "@drgloo/client-runtime/rpc/session/ServerConfigSubscription",
+  { defaultValue: () => ({}) },
+);
 
 export class RpcSessionFactory extends Context.Service<
   RpcSessionFactory,
@@ -248,10 +263,12 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
     // The protocol never reopens its socket, so every frame counted here came
     // from this session's one socket.
     let inboundFrames = 0;
+    const awaitingReply = yield* Latch.make();
     const countingWebSocketConstructor: typeof webSocketConstructor = (url, options) => {
       const socket = webSocketConstructor(url, options);
       socket.addEventListener("message", () => {
         inboundFrames += 1;
+        awaitingReply.closeUnsafe();
       });
       return socket;
     };
@@ -288,7 +305,10 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
           send: (clientId, request, transferables) =>
             request._tag !== "Request" && Deferred.isDoneUnsafe(disconnected)
               ? Effect.void
-              : protocol.send(clientId, request, transferables),
+              : Effect.suspend(() => {
+                  if (request._tag === "Request") awaitingReply.openUnsafe();
+                  return protocol.send(clientId, request, transferables);
+                }),
         })),
       ),
     ).pipe(
@@ -546,6 +566,8 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
       subscribeServerConfig,
       ready: initialConfig.pipe(Effect.asVoid),
       probe,
+      awaitingReply: Effect.sync(() => awaitingReply.isOpen()),
+      awaitRequest: awaitingReply.await,
       inboundFrames: Effect.sync(() => inboundFrames),
       // The config stream also fails on disconnect, and only it can report a decode failure.
       closed: Deferred.await(configSubscriptionClosed),

@@ -1,10 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import {
-  type EnvironmentId,
-  type HostPressureLevel,
-  type HostResourcesSnapshot,
-  worstHostPressureLevel,
-} from "@drgloo/contracts";
+import type { EnvironmentId, HostPressureLevel, HostResourcesSnapshot } from "@drgloo/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useGT } from "gt-react";
 import { use, useState, useSyncExternalStore } from "react";
@@ -183,11 +178,9 @@ export function ThreadDetailsMachineLoad({
   const snapshot = sample;
   const usedMemory = snapshot.totalMemoryBytes - snapshot.availableMemoryBytes;
   const storage = summarizeHostStorage(snapshot);
-  // CPU and storage stalls both slow work down, so the CPU row carries the worse of the two.
-  const cpuTone =
-    pressure === undefined
-      ? null
-      : toneOf(worstHostPressureLevel({ ...pressure, memory: "none", disk: "none" }));
+  const cpuTone = toneOf(pressure?.cpu);
+  const ioTone = toneOf(pressure?.io);
+  const ioDetail = gt("Some tasks are waiting for disk reads or writes.");
   return (
     <ThreadDetailsSection
       headingId="thread-details-machine-load-heading"
@@ -209,10 +202,10 @@ export function ThreadDetailsMachineLoad({
           tooltip={
             <span className="text-foreground">
               {cpuTone === null
-                ? gt("{count, plural, one {{count} CPU} other {{count} CPUs}}", {
+                ? gt("{count, plural, =1 {{count} CPU} other {{count} CPUs}}", {
                     count: snapshot.cpuCount,
                   })
-                : gt("Work waits for a free CPU or for the disk, so agents run slowly.")}
+                : gt("Some tasks are waiting for a free CPU.")}
             </span>
           }
         />
@@ -253,6 +246,20 @@ export function ThreadDetailsMachineLoad({
                 pressureFreeBytes={pressure?.diskFreeBytes}
               />
             }
+          />
+        ) : null}
+        {ioTone !== null ? (
+          <UsageRow
+            label={gt("Disk I/O", { $context: "machine load row label" })}
+            fill={null}
+            tone={ioTone}
+            value={
+              ioTone === "error"
+                ? gt("High wait time", { $context: "disk I/O wait time" })
+                : gt("Elevated wait time", { $context: "disk I/O wait time" })
+            }
+            description={[ioDetail]}
+            tooltip={ioDetail}
           />
         ) : null}
       </div>

@@ -1,5 +1,7 @@
 @layer theme, base, components, utilities;
 @import "tailwindcss";
+/* The terminal surface builds its DOM with utility classes from the shared package. */
+@source "../../../packages/terminal-ghostty/src";
 
 /* Resizing changes this value every frame. Only width consumers opt into inheriting it. */
 @property --resizable-width {
@@ -272,6 +274,8 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(tempo-mo
   --animate-step-in: step-in 180ms ease-out;
   --animate-step-ping: step-ping 520ms ease-out;
   --animate-check-draw: check-draw 200ms ease-out;
+  /* The voice level's bars grow in once when its capsule appears. */
+  --animate-voice-level-in: voice-level-in 240ms ease-out;
   --color-warning-foreground: var(--warning-foreground);
   --color-warning: var(--warning);
   --color-warning-surface: var(--warning-surface);
@@ -405,6 +409,12 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(tempo-mo
   @keyframes check-draw {
     from {
       stroke-dashoffset: 12;
+    }
+  }
+  @keyframes voice-level-in {
+    from {
+      opacity: 0;
+      scale: 1 0.2;
     }
   }
   @keyframes status-ping {
@@ -579,31 +589,6 @@ html[data-glass-solid] {
   );
 }
 
-/* Read aloud keeps the text's own colour, so it stays legible under find matches on either theme.
-   The tokens carry the theme because a highlight selector cannot take the dark variant. */
-:root[data-read-aloud-highlights] ::highlight(tempo-read-aloud-block) {
-  background-color: var(--read-aloud-block);
-}
-
-:root[data-read-aloud-highlights] ::highlight(tempo-read-aloud-word) {
-  background-color: var(--read-aloud-word);
-}
-
-/* Formulas take the read-aloud tint whole; a text highlight through their SVG hides glyphs. */
-[data-read-aloud="block"] {
-  background-color: var(--read-aloud-block);
-}
-[data-read-aloud="word"] {
-  background-color: var(--read-aloud-word);
-}
-
-/* The word a click reads from while a reply is read aloud. */
-:root[data-read-aloud-highlights] ::highlight(tempo-read-aloud-hover) {
-  text-decoration-line: underline;
-  text-decoration-thickness: 2px;
-  text-decoration-color: var(--read-aloud-word);
-}
-
 @utility dialog-glass {
   background:
     var(--glass-tint-sheen), color-mix(in srgb, var(--background) var(--glass-opacity), transparent);
@@ -636,12 +621,16 @@ html[data-glass-solid] {
 }
 
 @utility dropdown-glass {
+  --dropdown-glass-surface: var(--popover);
+  @supports (color: oklch(from white l c h / 1)) {
+    --dropdown-glass-surface: oklch(from var(--popover) l c h / 1);
+  }
   background:
     var(--glass-tint-sheen),
     color-mix(
       in srgb,
-      var(--popover) 18%,
-      color-mix(in srgb, var(--popover) var(--glass-opacity), transparent)
+      var(--dropdown-glass-surface) 18%,
+      color-mix(in srgb, var(--dropdown-glass-surface) var(--glass-opacity), transparent)
     );
   -webkit-backdrop-filter: var(--glass-backdrop);
   backdrop-filter: var(--glass-backdrop);
@@ -651,7 +640,7 @@ html[data-glass-solid] {
     var(--shadow-liquid-glass-elevated);
 
   @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
-    background: var(--popover) !important;
+    background: var(--dropdown-glass-surface) !important;
   }
 }
 
@@ -864,7 +853,7 @@ html[data-glass-solid] {
       transparent
     );
   }
-  :root[data-citation-comment-highlights] ::highlight(tempo-assistant-citation-comment) {
+  body[data-citation-comment-highlights] ::highlight(tempo-assistant-citation-comment) {
     background-color: color-mix(in oklab, var(--primary) 45%, transparent);
   }
   :root {
@@ -1340,7 +1329,6 @@ html[data-theme-background] [data-app-workspace] [data-workspace-area="conversat
     backdrop-filter: none;
   }
 }
-
 /* Focus rings are box-shadows, which forced colors removes. Unlayered so it beats layered outline-none. */
 @media (forced-colors: active) {
   :focus-visible {
@@ -1772,9 +1760,6 @@ html[data-theme-background] [data-app-workspace] [data-workspace-area="conversat
   --destructive-foreground: var(--error-foreground);
   --info: var(--color-blue-500);
   --info-foreground: var(--color-blue-700);
-  /* Read aloud: a soft wash on the block being read and a strong one on the spoken word. */
-  --read-aloud-block: color-mix(in srgb, var(--info) 9%, transparent);
-  --read-aloud-word: color-mix(in srgb, var(--info) 32%, transparent);
   /* Messages from a guest link, and the sidebar Request status. */
   --guest: var(--color-fuchsia-500);
   --guest-foreground: var(--color-fuchsia-600);
@@ -1832,8 +1817,6 @@ html[data-theme-background] [data-app-workspace] [data-workspace-area="conversat
     --border: --alpha(var(--color-white) / 8%);
     --input: --alpha(var(--color-white) / 11%);
     --info-foreground: var(--color-blue-400);
-    --read-aloud-block: color-mix(in srgb, var(--info) 22%, transparent);
-    --read-aloud-word: color-mix(in srgb, var(--info) 55%, transparent);
     --guest-foreground: var(--color-fuchsia-300);
     --success-foreground: var(--color-emerald-400);
     --warning-foreground: var(--color-amber-400);
@@ -2530,6 +2513,11 @@ code {
   -webkit-app-region: no-drag;
 }
 
+/* Inert controls are hidden and unclickable, so they must not punch no-drag holes. */
+.drag-region [inert] * {
+  -webkit-app-region: initial;
+}
+
 /* A no-drag scroll strip already covers its own visible box. Resetting its
    descendants stops Electron 44 from inheriting or collecting unclipped no-drag
    rects for scrolled tabs over adjacent drag regions. */
@@ -2538,6 +2526,12 @@ code {
 }
 
 .drag-region [data-drag-region-clipped-no-drag] * {
+  -webkit-app-region: initial;
+}
+
+/* A fullscreen window cannot move, and drag regions there trigger stray pointermove
+   events on no-drag controls (electron/electron#55100). */
+[data-window-fullscreen] .drag-region {
   -webkit-app-region: initial;
 }
 
@@ -3256,9 +3250,12 @@ code {
   margin: 0;
 }
 
-.composer-tiptap:focus,
-.composer-tiptap .ProseMirror:focus {
-  outline: none;
+/* Forced colors keeps the shared :focus-visible outline, the editor's only focus cue there. */
+@media (forced-colors: none) {
+  .composer-tiptap:focus,
+  .composer-tiptap .ProseMirror:focus {
+    outline: none;
+  }
 }
 
 .composer-tiptap :not(pre) > code {
@@ -3281,6 +3278,15 @@ code {
 /* Delimiters of source restored by undo or redo, once the caret leaves it. */
 .composer-rich-marker-hidden {
   display: none;
+}
+
+/* Chromium paints the caret before a wrapped chip on the chip's line. An empty
+   inline box keeps it beside the preceding text. Selected chips need a single
+   box for their outline or range highlight. */
+.composer-tiptap
+  span.react-renderer:not(.ProseMirror-selectednode, .composer-chip-range-selected)::before {
+  content: "";
+  display: inline-block;
 }
 
 /* Selected chips (node selection from arrowing into or clicking a chip). */

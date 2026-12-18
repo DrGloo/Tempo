@@ -1,5 +1,3 @@
-// @effect-diagnostics anyUnknownInErrorContext:off - Effect CLI typing erases R/E through Command.run.
-// @effect-diagnostics nodeBuiltinImport:off - CLI integration exercises the filesystem boundary.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -11,24 +9,29 @@ import { assert, describe, it } from "@effect/vitest";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as TestConsole from "effect/testing/TestConsole";
-import { Command } from "effect/cli";
 import { lock } from "proper-lockfile";
 import { vi } from "vite-plus/test";
-
-import { cli } from "../binCli.ts";
 import { symlinksSupported } from "@drgloo/shared/testing/symlinks";
-import * as HostProcess from "@drgloo/shared/HostProcess";
 
-vi.mock("node:fs", { spy: true });
+import { runCliWith } from "../binCli.ts";
+import { resolveHostCliCommand } from "./invocation.ts";
+import * as HostProcess from "@drgloo/shared/HostProcess";
 
 // Windows chmod cannot force these directory or file permission failures.
 const windowsHost = HostProcess.Platform.defaultValue() === "win32";
 
 const runCli = (args: ReadonlyArray<string>) =>
-  Command.runWith(cli, { version: "0.0.0" })(args).pipe(
+  runCliWith(args, { version: "0.0.0" }).pipe(
     Effect.provide(
-      Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer, TestConsole.layer),
+      Layer.mergeAll(
+        NodeServices.layer,
+        NodeCrypto.layer,
+        NetService.layer,
+        FetchHttpClient.layer,
+        TestConsole.layer,
+      ),
     ),
   );
 
@@ -131,7 +134,7 @@ describe("tempo theme", () => {
     }),
   );
 
-  it.effect("publishes a theme file under its filename and sets it", () =>
+  it.effect("publishes a .json theme file under its filename and sets it", () =>
     Effect.gen(function* () {
       const baseDir = makeBaseDir();
       const themeFile = NodePath.join(baseDir, "nightfall.json");
@@ -140,7 +143,7 @@ describe("tempo theme", () => {
       yield* runCli(["theme", "set", themeFile, "--base-dir", baseDir]);
 
       const published = NodePath.join(baseDir, "userdata", "themes", "nightfall.json");
-      assert.equal(NodeFS.existsSync(published), true);
+      assert.equal(NodeFS.readFileSync(published, "utf8"), NIGHTFALL_THEME_JSON);
       assert.equal(readSettings(baseDir).defaultTheme, "nightfall");
       const residue = NodeFS.readdirSync(NodePath.dirname(published)).filter(
         (entry) => !entry.endsWith(".json"),
@@ -339,6 +342,19 @@ describe("tempo theme", () => {
         assert.deepEqual(NodeFS.readdirSync(themesDir).sort(), existingThemes);
         assert.deepEqual(readSettings(baseDir), previousSettings);
       }),
+  );
+
+  it.effect("names the clear command for the same home when no theme is given", () =>
+    Effect.gen(function* () {
+      const baseDir = makeBaseDir();
+
+      const failure = yield* runCli(["theme", "set", "  ", "--base-dir", baseDir]).pipe(
+        Effect.flip,
+      );
+
+      const { command } = yield* resolveHostCliCommand("theme clear", ["--base-dir", baseDir]);
+      assert.include(String(failure), `run \`${command}\` to remove the theme`);
+    }).pipe(Effect.provide(NodeServices.layer)),
   );
 
   it.effect("keeps the theme catalog and settings when another publisher holds the lock", () =>

@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Build configs read this before any Effect runtime.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 

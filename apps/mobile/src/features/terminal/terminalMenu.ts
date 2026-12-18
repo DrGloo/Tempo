@@ -1,4 +1,5 @@
 import { type KnownTerminalSession } from "@drgloo/client-runtime/state/terminal";
+import { m } from "../../i18n/messages";
 import { DEFAULT_TERMINAL_ID, type ProjectScript } from "@drgloo/contracts";
 import { fileBasename, isWindowsAbsolutePath } from "@drgloo/shared/path";
 import { projectScriptMenuLabel } from "@drgloo/shared/projectScriptsCopy";
@@ -9,7 +10,7 @@ import * as Order from "effect/Order";
 import { msg } from "gt-react-native";
 
 import type { AppBarMenu, AppBarMenuItem } from "../../components/ui/AppBar.types";
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 
 export { resolveTerminalSessionLabel } from "@drgloo/shared/terminalLabelsCopy";
 

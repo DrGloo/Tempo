@@ -1,8 +1,10 @@
+import { serviceTierSpeed } from "@drgloo/client-runtime/model-traits";
+import { m } from "~/i18n/messages";
 import type { ProviderDriverKind, ProviderOptionDescriptor } from "@drgloo/contracts";
 import { getProviderOptionCurrentValue } from "@drgloo/shared/model";
 import { msg, T } from "gt-react";
 import { ZapIcon } from "lucide-react";
-import { m, type MessageResolver } from "~/i18n/messages";
+import type { MessageResolver } from "~/i18n/messages";
 import { UltrafastIcon } from "../Icons";
 import { cn } from "~/lib/utils";
 import { ComposerControlIcon, type ComposerControlSize } from "./ComposerControl";
@@ -24,23 +26,12 @@ export function getTraitsSpeedDisplay(
     return null;
   }
   const currentValue = getProviderOptionCurrentValue(descriptor);
-  const fastTier = descriptor.options.find(({ label }) => label === "Fast");
-  const ultrafastTier = descriptor.options.find(({ label }) => label === "Ultrafast");
-  if (
-    ((fastTier || ultrafastTier) && currentValue === "default") ||
-    (fastTier && currentValue === fastTier.id) ||
-    (ultrafastTier && currentValue === ultrafastTier.id)
-  ) {
+  const choice = descriptor.options.find(({ id }) => id === currentValue);
+  const speed = serviceTierSpeed(choice);
+  if (speed || (currentValue === "default" && descriptor.options.some(serviceTierSpeed))) {
     return {
-      label:
-        descriptor.options.find(({ id }) => id === currentValue)?.label ??
-        resolve(msg("Normal", { $context: "model speed" })),
-      speedIcon:
-        ultrafastTier && currentValue === ultrafastTier.id
-          ? "ultrafast"
-          : fastTier && currentValue === fastTier.id
-            ? "fast"
-            : null,
+      label: choice?.label ?? resolve(msg("Normal", { $context: "model speed" })),
+      speedIcon: speed,
     };
   }
   return null;

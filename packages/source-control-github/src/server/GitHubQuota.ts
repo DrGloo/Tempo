@@ -8,7 +8,6 @@ import * as Ref from "effect/Ref";
 import * as SourceControlRateLimit from "@drgloo/source-control-core/server/SourceControlRateLimit";
 
 const RESERVE_RATIO = 0.1;
-const WINDOW_MS = 3_600_000;
 
 type GitHubQuotaResource = string;
 
@@ -23,7 +22,7 @@ function quotaFromHeaders(
 ): (QuotaSnapshot & { readonly resource: GitHubQuotaResource }) | null {
   const resource = headers["x-ratelimit-resource"]?.trim();
   const limit = Number(headers["x-ratelimit-limit"]);
-  const remaining = Number(headers["x-ratelimit-remaining"]);
+  const remaining = Number(headers["x-ratelimit-remaining"]?.trim() || undefined);
   const reset = Number(headers["x-ratelimit-reset"]);
   if (
     !resource ||
@@ -47,16 +46,16 @@ export class GitHubQuota extends Context.Service<
       resource: GitHubQuotaResource,
       options?: { readonly allowReserve: boolean },
     ) => Effect.Effect<void, SourceControlRateLimit.SourceControlRateLimitPausedError>;
+    /** Returns the exhausted resource when a live window reports zero. */
     readonly observe: (
       host: string,
       headers: Readonly<Record<string, string | undefined>>,
-    ) => Effect.Effect<void>;
+    ) => Effect.Effect<GitHubQuotaResource | undefined>;
   }
 >()("@drgloo/source-control-github/server/GitHubQuota") {}
 
 const make = Effect.gen(function* () {
-  // One token's requests can land on several independent counters, each with its own window.
-  const counters = yield* Ref.make<ReadonlyMap<string, ReadonlyArray<QuotaSnapshot>>>(new Map());
+  const lowBalances = yield* Ref.make<ReadonlyMap<string, ReadonlyArray<QuotaSnapshot>>>(new Map());
   const keyOf = (host: string, resource: string, scope: string) =>
     `${host.trim().toLowerCase()}\0${resource}\0${scope}`;
 
@@ -64,17 +63,18 @@ const make = Effect.gen(function* () {
     function* (host, resource, options) {
       const now = yield* Clock.currentTimeMillis;
       const key = keyOf(host, resource, yield* SourceControlRateLimit.CredentialScope);
-      let retryAt: number | undefined;
-      for (const snapshot of (yield* Ref.get(counters)).get(key) ?? []) {
-        if (snapshot.resetAtMs <= now) continue;
-        const floor = options?.allowReserve === true ? 1 : snapshot.limit * RESERVE_RATIO;
-        if (snapshot.remaining >= floor) continue;
-        retryAt = Math.min(retryAt ?? Infinity, snapshot.resetAtMs);
+      const windows = (yield* Ref.get(lowBalances)).get(key);
+      if (windows === undefined) return;
+      let retryAt = now;
+      for (const snapshot of windows) {
+        if (options?.allowReserve && snapshot.remaining > 0) continue;
+        retryAt = Math.max(retryAt, snapshot.resetAtMs);
       }
-      if (retryAt === undefined) return;
+      if (retryAt === now) return;
       return yield* new SourceControlRateLimit.SourceControlRateLimitPausedError({
         provider: SourceControlProviderKind.make("github"),
         host: host.trim().toLowerCase(),
+        resource,
         retryAt,
       });
     },
@@ -85,22 +85,27 @@ const make = Effect.gen(function* () {
       const quota = quotaFromHeaders(headers);
       if (quota === null) return;
       const now = yield* Clock.currentTimeMillis;
+      if (quota.resetAtMs <= now) return;
       const key = keyOf(host, quota.resource, yield* SourceControlRateLimit.CredentialScope);
-      yield* Ref.update(counters, (current) => {
-        const live = (current.get(key) ?? []).filter((other) => other.resetAtMs > now);
-        // A window lasts an hour: a reset that far before another counter's has already passed.
-        if (live.some((other) => quota.resetAtMs <= other.resetAtMs - WINDOW_MS)) return current;
+      const low = quota.remaining < quota.limit * RESERVE_RATIO;
+      yield* Ref.update(lowBalances, (current) => {
+        if (!low && !current.has(key)) return current;
+        // GitHub can alternate between live reset windows for the same credential.
+        // A healthy balance in one window must not hide an exhausted one in another.
+        const previous = current.get(key) ?? [];
+        const sameWindow = previous.find((entry) => entry.resetAtMs === quota.resetAtMs);
+        // A higher balance can be a delayed response. Only reset can lift a pause.
+        if (sameWindow && (!low || sameWindow.remaining === 0)) return current;
+        const windows = previous.filter(
+          (entry) => entry.resetAtMs > now && entry.resetAtMs !== quota.resetAtMs,
+        );
+        if (low) windows.push(quota);
         const next = new Map(current);
-        next.set(key, [
-          // Regional responses can increase the balance within a window: the latest reading wins.
-          ...live.filter(
-            (other) =>
-              other.resetAtMs !== quota.resetAtMs && other.resetAtMs > quota.resetAtMs - WINDOW_MS,
-          ),
-          { limit: quota.limit, remaining: quota.remaining, resetAtMs: quota.resetAtMs },
-        ]);
+        if (windows.length === 0) next.delete(key);
+        else next.set(key, windows);
         return next;
       });
+      return quota.remaining === 0 ? quota.resource : undefined;
     },
   );
 

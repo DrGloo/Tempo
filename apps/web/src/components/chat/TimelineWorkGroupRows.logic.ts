@@ -1,10 +1,14 @@
 import { toServerClock } from "@drgloo/client-runtime/clock";
+import { type MessageResolver } from "~/i18n/messages";
 import type { EnvironmentId } from "@drgloo/contracts";
 import { formatDuration } from "@drgloo/shared/orchestrationTimingCopy";
 import { msg } from "gt-react";
-import { m } from "~/i18n/messages";
 
-export function formatWorkingTimerNow(startIso: string, environmentId: EnvironmentId): string {
+export function formatWorkingTimerNow(
+  startIso: string,
+  environmentId: EnvironmentId,
+  m: MessageResolver,
+): string {
   const startedAtMs = Date.parse(startIso);
   if (!Number.isFinite(startedAtMs)) {
     return m(msg("{seconds}s", { seconds: 0 }));

@@ -10,6 +10,8 @@ import {
   type ManagedPolicySummary,
   type ProjectCloneSnapshot,
   type ProjectCloneStage,
+  RUN_STOPPED_BY_PROVIDER_REASON,
+  RUN_STOPPED_BY_USER_REASON,
   type RuntimeMode,
   type WorktreeSetupStageId,
   worktreeSetupStageLabel as contractsWorktreeSetupStageLabel,
@@ -20,6 +22,7 @@ import type { MFunctionType } from "gt-i18n/types";
 
 // Contracts decides each stage's English label; this table only makes that text translatable.
 const WORKTREE_SETUP_STAGE_LABELS: Readonly<Record<string, string>> = {
+  "Check project and base branch": msg("Check project and base branch"),
   "Fetch base branch": msg("Fetch base branch"),
   "Check out files": msg("Check out files"),
   "Init submodules": msg("Init submodules"),
@@ -34,6 +37,16 @@ export function worktreeSetupStageLabel(
 ): string {
   const english = contractsWorktreeSetupStageLabel(id);
   return resolve(WORKTREE_SETUP_STAGE_LABELS[english] ?? english);
+}
+
+const RUN_STOP_REASON_LABELS: Readonly<Record<string, string>> = {
+  [RUN_STOPPED_BY_USER_REASON]: msg("Stopped by user"),
+  [RUN_STOPPED_BY_PROVIDER_REASON]: msg("Stopped by the provider"),
+};
+
+export function runStopReasonLabel(reason: string, resolve: MFunctionType = mFallback): string {
+  const label = RUN_STOP_REASON_LABELS[reason];
+  return label === undefined ? reason : resolve(label);
 }
 
 const PROJECT_CLONE_STAGE_LABELS: Record<ProjectCloneStage, string> = {
@@ -186,6 +199,11 @@ export function managedCapabilityDenial(
     ? managedCapabilityDeniedMessage(summary.organization, capability, resolve)
     : undefined;
 }
+
+export const backgroundCompactionDescription = msg(
+  "Prepare context while the agent works with {providers}. For {openCode}, changes apply the next time Tempo starts the server. In Codex tests, pauses fell from 7–8 seconds to about 20 ms. Codex requires remote compaction v2 and applies changes on the next turn.",
+  { providers: "Codex, Claude, Pi, OpenCode 1.x", openCode: "OpenCode 2.3.1+" },
+);
 
 const IDLE_COMPACTION_MODE_LABELS: Record<IdleCompactionMode | "default", string> = {
   default: msg("Use default"),

@@ -1,5 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off - Writes a static HTML report.
-
 import * as NodePath from "node:path";
 
 import { poolError } from "./device.ts";

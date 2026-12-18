@@ -1,5 +1,4 @@
 /// <reference lib="dom" />
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- The fixture serves a local Git remote.
 import * as NodeHttp from "node:http";
 import { expect } from "e2e";
 

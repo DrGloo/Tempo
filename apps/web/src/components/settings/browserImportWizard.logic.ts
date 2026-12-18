@@ -1,6 +1,7 @@
 import { msg } from "gt-react";
+import { m } from "~/i18n/messages";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 import type { BrowserImportFailureReason, BrowserImportSource } from "@drgloo/contracts";
 
 export interface WizardTargetProfile {

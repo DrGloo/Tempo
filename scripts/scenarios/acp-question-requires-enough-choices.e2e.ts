@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Seed a local recording for the dev Replay agent.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 

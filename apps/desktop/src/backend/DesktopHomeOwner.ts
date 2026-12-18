@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off - Probes the server's native SQLite ownership lock and an SSH-launched server's command line.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeSqlite from "node:sqlite";
 import * as NodeUtil from "node:util";
@@ -222,14 +221,29 @@ export const awaitHomeAvailable = Effect.fn("DesktopHomeOwner.awaitHomeAvailable
   return true;
 });
 
-export const homeOwnedMessage = (owner: Option.Option<HomeOwner>): string =>
-  Option.match(owner, {
-    onNone: () =>
-      m(
+/**
+ * For a home whose owner is unknown. `baseDir` is the Tempo home itself (not its `userdata`), or null
+ * when the backend's home is not known here, as for a WSL distro without an absolute TEMPO_HOME.
+ */
+export const unknownHomeOwnerMessage = (baseDir: string | null): string =>
+  baseDir === null
+    ? m(
         msg(
           "Another Tempo server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try `tempo update`. If the older launcher cannot update, run `tempo service uninstall` and optionally reinstall with `tempo service install` from a current CLI. If `tempo` is missing or outdated, install a current Tempo CLI, and pass `--base-dir` with the service's Tempo home to each command. Then reopen Tempo. You can also set a separate TEMPO_HOME and pair with the running server.",
         ),
-      ),
+      )
+    : m(
+        msg(
+          "Another Tempo server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try `tempo update`. If the older launcher cannot update, run `tempo service uninstall` and optionally reinstall with `tempo service install` from a current CLI. Use `npx tempo@latest` if `tempo` is missing or outdated, and pass `{flag}` to each command. Then reopen Tempo. You can also set a separate TEMPO_HOME and pair with the running server.",
+          { flag: `--base-dir "${baseDir}"` },
+        ),
+      );
+
+/** `baseDir` is the Tempo home itself, not its `userdata` state directory. */
+export const homeOwnedMessage = (owner: Option.Option<HomeOwner>, baseDir: string): string => {
+  const uninstallCommand = `tempo service uninstall --base-dir "${baseDir}"`;
+  return Option.match(owner, {
+    onNone: () => unknownHomeOwnerMessage(baseDir),
     onSome: (owner) => {
       const variables = {
         pid: String(owner.pid),
@@ -240,15 +254,20 @@ export const homeOwnedMessage = (owner: Option.Option<HomeOwner>): string =>
         return owner.serverVersion
           ? m(
               msg(
-                "The Tempo background service is using this Tempo home (PID {pid}, port {port}, version {version}). Stop it with `tempo service uninstall`, passing `--base-dir` with this Tempo home, and reopen Tempo. You can also set a separate TEMPO_HOME and pair with the running server.",
+                "The Tempo background service is using this Tempo home (PID {pid}, port {port}, version {version}). Stop it with `{command}` and reopen Tempo. You can also set a separate TEMPO_HOME and pair with the running server.",
+                {
+                  pid: variables.pid,
+                  port: variables.port,
+                  version: variables.version,
+                  command: uninstallCommand,
+                },
               ),
-              variables,
             )
           : m(
               msg(
-                "The Tempo background service is using this Tempo home (PID {pid}, port {port}). Stop it with `tempo service uninstall`, passing `--base-dir` with this Tempo home, and reopen Tempo. You can also set a separate TEMPO_HOME and pair with the running server.",
+                "The Tempo background service is using this Tempo home (PID {pid}, port {port}). Stop it with `{command}` and reopen Tempo. You can also set a separate TEMPO_HOME and pair with the running server.",
+                { pid: variables.pid, port: variables.port, command: uninstallCommand },
               ),
-              variables,
             );
       }
       return owner.serverVersion
@@ -266,3 +285,4 @@ export const homeOwnedMessage = (owner: Option.Option<HomeOwner>): string =>
           );
     },
   });
+};

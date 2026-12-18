@@ -33,13 +33,13 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
-import { ClaudeProviderCapabilitiesV2 } from "./Adapters/ClaudeAdapterV2.ts";
+import { ClaudeProviderCapabilities } from "./Adapters/ClaudeAdapter.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EffectWorker from "./EffectWorker.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
-import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 
 const claude = ProviderInstanceId.make("claudeAgent");
 const claudeWork = ProviderInstanceId.make("claudeWork");
@@ -58,8 +58,8 @@ type ChildTurn =
   | "hang";
 
 type Turn = {
-  readonly turn: ProviderAdapter.ProviderAdapterV2TurnInput;
-  readonly events: Queue.Queue<ProviderAdapter.ProviderAdapterV2Event>;
+  readonly turn: ProviderAdapter.ProviderAdapterTurnInput;
+  readonly events: Queue.Queue<ProviderAdapter.ProviderAdapterEvent>;
   readonly instanceId: ProviderInstanceId;
 };
 
@@ -178,18 +178,18 @@ const makeAdapter = (input: {
   readonly cwd: string;
   readonly child: ChildTurn;
   readonly turns: Array<Turn>;
-}): ProviderAdapter.ProviderAdapterV2["Service"] => {
+}): ProviderAdapter.ProviderAdapter["Service"] => {
   const { instanceId } = input;
   const driver = ProviderDriverKind.make(instanceId);
   return {
     instanceId,
     driver,
-    getCapabilities: () => Effect.succeed(ClaudeProviderCapabilitiesV2),
+    getCapabilities: () => Effect.succeed(ClaudeProviderCapabilities),
     planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
     openSession: (session) =>
       Effect.gen(function* () {
         const now = yield* DateTime.now;
-        const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
+        const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterEvent>();
         return {
           instanceId,
           driver,
@@ -201,7 +201,7 @@ const makeAdapter = (input: {
             status: "ready",
             cwd: input.cwd,
             model: "test",
-            capabilities: ClaudeProviderCapabilitiesV2,
+            capabilities: ClaudeProviderCapabilities,
             createdAt: now,
             updatedAt: now,
             lastError: null,
@@ -479,7 +479,6 @@ const withAutoLead = <A, E>(
     const layerTest = ProviderReplayHarness.layerWithRegistry({ name: input.name }, layerRegistry, {
       databaseLayer: layerDatabase,
       runEffectWorker: false,
-      runContinuationWorker: true,
       providers: Effect.succeed(input.providers),
       ...(input.withReview
         ? {

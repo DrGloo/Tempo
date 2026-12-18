@@ -1,7 +1,8 @@
 import { msg } from "gt-react-native";
+import { m } from "../../i18n/messages";
 import type { HeaderBarButtonMailSearchToolbarItem } from "react-native-screens";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 
 import { NATIVE_LIQUID_GLASS_SUPPORTED } from "../../native/native-glass";
 

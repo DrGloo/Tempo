@@ -126,6 +126,23 @@ export function summarizeTempoToolCalls(
   );
   let label = "";
   switch (action) {
+    case "auto-review": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg(
+              "{count, plural, one {Reviewed a proposed answer} other {Reviewed {count} proposed answers}}",
+              { count },
+            ),
+          )
+        : resolve(
+            msg(
+              "{count, plural, one {Tried to review a proposed answer} other {Tried to review {count} proposed answers}}",
+              { count },
+            ),
+          );
+      break;
+    }
     case "delegate": {
       const count = countEntities(entityIds("taskId"));
       label = done
@@ -850,6 +867,24 @@ export function summarizeTempoToolCalls(
           );
       break;
     }
+    // In on-request mode the user still decides whether to send, so this says "wrote", not "sent".
+    case "tool-search": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg(
+              "{count, plural, =1 {Searched DrGloo {count} time} other {Searched DrGloo {count} times}}",
+              { count },
+            ),
+          )
+        : resolve(
+            msg(
+              "{count, plural, =1 {Tried to search DrGloo {count} time} other {Tried to search DrGloo {count} times}}",
+              { count },
+            ),
+          );
+      break;
+    }
     case "thread-list": {
       const count = selected.length;
       label = done
@@ -1134,6 +1169,57 @@ export function summarizeTempoToolCalls(
         : resolve(
             msg(
               "{count, plural, one {Tried to check themes {count} time} other {Tried to check themes {count} times}}",
+              { count },
+            ),
+          );
+      break;
+    }
+    case "widget-set": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg(
+              "{count, plural, =1 {Set a Home Screen widget {count} time} other {Set Home Screen widgets {count} times}}",
+              { count },
+            ),
+          )
+        : resolve(
+            msg(
+              "{count, plural, =1 {Tried to set a Home Screen widget {count} time} other {Tried to set Home Screen widgets {count} times}}",
+              { count },
+            ),
+          );
+      break;
+    }
+    case "widget-list": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg(
+              "{count, plural, =1 {Listed Home Screen widgets {count} time} other {Listed Home Screen widgets {count} times}}",
+              { count },
+            ),
+          )
+        : resolve(
+            msg(
+              "{count, plural, =1 {Tried to list Home Screen widgets {count} time} other {Tried to list Home Screen widgets {count} times}}",
+              { count },
+            ),
+          );
+      break;
+    }
+    case "widget-delete": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg(
+              "{count, plural, =1 {Deleted a Home Screen widget {count} time} other {Deleted Home Screen widgets {count} times}}",
+              { count },
+            ),
+          )
+        : resolve(
+            msg(
+              "{count, plural, =1 {Tried to delete a Home Screen widget {count} time} other {Tried to delete Home Screen widgets {count} times}}",
               { count },
             ),
           );

@@ -1,12 +1,11 @@
 import { msg } from "gt-react";
-
-import { m } from "../i18n/messages";
+import { type MessageResolver } from "~/i18n/messages";
 
 let latestOpen = false;
 let firstWritePending = false;
 
 /** Alternating atomic live regions allow repeated user actions to be announced, as in VS Code aria.ts. */
-export function announceSidebarVisibility(open: boolean) {
+export function announceSidebarVisibility(open: boolean, m: MessageResolver) {
   latestOpen = open;
   if (firstWritePending) return;
   let container = document.getElementById("workspace-visibility-alerts");

@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off - pre-ready Electron setup reads settings, prepares the Linux desktop entry, and asks Hyprland and D-Bus synchronously before app services are available.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
@@ -88,6 +87,7 @@ export class DesktopPreReadyElectronOptions extends Context.Service<
 const LinuxDesktopEntryConfig = Config.all({
   xdgDataDirs: trimmedString("XDG_DATA_DIRS"),
   xdgDataHome: trimmedString("XDG_DATA_HOME"),
+  tempoHome: trimmedString("TEMPO_HOME"),
   launcherPath: trimmedString("TEMPO_DESKTOP_LAUNCHER_PATH"),
   appImagePath: trimmedString("APPIMAGE"),
   // electron-updater sets this on the AppImage it relaunches after installing an update.

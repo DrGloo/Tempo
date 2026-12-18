@@ -2,7 +2,8 @@ import * as Crypto from "expo-crypto";
 
 export const uuidv4 = () => Crypto.randomUUID();
 
-export const randomHex = (byteLength: number): string =>
-  Array.from(Crypto.getRandomBytes(byteLength), (byte) => byte.toString(16).padStart(2, "0")).join(
-    "",
-  );
+export function randomHex(length: number) {
+  return Array.from(Crypto.getRandomBytes(length), (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
+}

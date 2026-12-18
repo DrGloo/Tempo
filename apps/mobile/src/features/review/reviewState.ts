@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { m } from "../../i18n/messages";
 
 import type { EnvironmentId, ThreadId } from "@drgloo/contracts";
 import { Atom } from "effect/reactivity";
@@ -6,7 +7,7 @@ import { Atom } from "effect/reactivity";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { clearReviewCommentTarget } from "./reviewCommentSelection";
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 import { buildReviewParsedDiff, type ReviewParsedDiff } from "./reviewModel";
 
 const EMPTY_REVIEW_SECTION_FILE_IDS = Object.freeze<

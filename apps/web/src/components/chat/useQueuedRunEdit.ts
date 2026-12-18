@@ -1,7 +1,8 @@
-import { msg } from "gt-react";
+import { useMessages, msg } from "gt-react";
+import { m } from "~/i18n/messages";
 import { trimMessageText } from "@drgloo/shared/model";
 import { thrownErrorMessage } from "@drgloo/client-runtime/errors";
-import { m } from "~/i18n/messages";
+
 import { useAtomValue } from "@effect/atom-react";
 import { makeQueuedRunEditStore, makeQueuedRunsAtom } from "@drgloo/client-runtime/queued-run-edit";
 import type { ComposerDispatchMode } from "@drgloo/client-runtime/state/composer-dispatch";
@@ -47,12 +48,12 @@ import {
   releaseDraftAttachments,
   startAttachmentUpload,
 } from "../../lib/attachmentUploadQueue";
-import { collectComposerPromptInlineTokens } from "../../composer-editor-mentions";
+import { collectComposerPromptInlineTokens } from "@drgloo/client-runtime/composer-editor/mentions";
 import { buildMessageContext, isResponseContextRecord } from "../../lib/composerContextRecords";
 import {
   collectInlineContextIds,
   removeInlineContextReference,
-} from "../../lib/composerContextReferences";
+} from "@drgloo/client-runtime/composer-editor/inline-context-references";
 import { readFileAsDataUrl } from "../../lib/imageCompression";
 import type { TerminalContextDraft } from "../../lib/terminalContext";
 import type { ComposerSubmissionIntent } from "../../composer-logic";
@@ -131,16 +132,19 @@ async function submitQueuedRunEdit(input: {
   const uploadFiles = async (files: ReadonlyArray<ComposerFileAttachment>) => {
     const validateFiles = () => {
       const config = appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId) ?? null;
-      const reason = fileAttachmentCapabilityBlockReason({
-        files,
-        environmentId,
-        attachmentUploadsCapabilityKnown: config !== null,
-        supportsAttachmentUploads: config !== null,
-        maxFileAttachmentBytes: environmentFileAttachmentBytes(
-          config,
-          readPreparedConnection(environmentId),
-        ),
-      });
+      const reason = fileAttachmentCapabilityBlockReason(
+        {
+          files,
+          environmentId,
+          attachmentUploadsCapabilityKnown: config !== null,
+          supportsAttachmentUploads: config !== null,
+          maxFileAttachmentBytes: environmentFileAttachmentBytes(
+            config,
+            readPreparedConnection(environmentId),
+          ),
+        },
+        m,
+      );
       if (reason !== null) throw new Error(reason);
     };
     validateFiles();
@@ -228,6 +232,7 @@ export function useQueuedRunEdit(input: {
   readonly promptRef: { current: string };
   readonly composerRef: RefObject<ChatComposerHandle | null>;
 }) {
+  const m = useMessages();
   const {
     environmentId,
     routeThreadRef,
@@ -549,13 +554,16 @@ export function useQueuedRunEdit(input: {
       draftChanged,
     });
     const changedAfterSave = error === null && draftChanged();
-    setThreadError(
-      editing.threadId,
-      changedAfterSave
-        ? m(msg("The earlier edit was saved. Review your newer changes and save again."))
-        : error,
-    );
     const current = finishSave(error === null && !changedAfterSave);
+    // Once the edit has closed, there are no newer changes left to save again.
+    if (current || !changedAfterSave) {
+      setThreadError(
+        editing.threadId,
+        changedAfterSave
+          ? m(msg("The earlier edit was saved. Review your newer changes and save again."))
+          : error,
+      );
+    }
     if (!current) {
       // A failed save can recover into the thread draft; a newer edit can also retain resources.
       const drafts = Object.values(useComposerDraftStore.getState().draftsByThreadKey);

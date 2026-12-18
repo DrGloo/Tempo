@@ -1,6 +1,7 @@
 import { msg } from "gt-react-native";
+import { m } from "../../i18n/messages";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;

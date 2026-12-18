@@ -1,4 +1,5 @@
 import { formatFilePathForClipboard } from "@drgloo/client-runtime/media-actions";
+import { m } from "../../i18n/messages";
 import { fileBasename } from "@drgloo/shared/path";
 import type { ThreadId } from "@drgloo/contracts";
 import { resolveMarkdownLinkPresentation } from "../../lib/markdownLinks";
@@ -6,7 +7,7 @@ import type { MarkdownFileContextMenu } from "../../native/SelectableMarkdownTex
 import { hostPreviewMimeTypeFromExtension } from "@drgloo/shared/filePreview";
 import { msg } from "gt-react-native";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 
 import {
   isAbsolutePath,
@@ -31,10 +32,11 @@ export function fileChipClipboardPath(
 export function resolveFileChipTarget(
   href: string,
   workspaceRoot: string | null | undefined,
+  homeDirectory?: string,
 ): FileChipTarget | null {
   const presentation = resolveMarkdownLinkPresentation(href);
   if (presentation.kind !== "file") return null;
-  const path = resolveFileLinkPath(workspaceRoot, presentation.path);
+  const path = resolveFileLinkPath(workspaceRoot, presentation.path, homeDirectory);
   if (path === null) return null;
   const relativePath = resolveWorkspaceRelativeFilePath(workspaceRoot, path);
   const fullPath = isAbsolutePath(path)

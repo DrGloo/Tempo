@@ -175,3 +175,22 @@ export const usageLimitsShowUsedAtom = Atom.make((get): boolean | null => {
   if (!AsyncResult.isSuccess(preferences) || preferences.waiting) return null;
   return preferences.value.usageLimitsShowUsed === true;
 });
+
+export function resizeImageAttachmentsFromPreferences(
+  preferences: MobilePreferences.Preferences | undefined,
+): boolean {
+  return preferences?.resizeImageAttachments !== false;
+}
+
+export async function loadResizeImageAttachments(): Promise<boolean> {
+  const current = appAtomRegistry.get(mobilePreferencesAtom);
+  if (AsyncResult.isSuccess(current) && !current.waiting) {
+    return resizeImageAttachmentsFromPreferences(current.value);
+  }
+  const loaded = await Runtime.runtime
+    .runPromise(
+      MobilePreferences.MobilePreferencesStore.pipe(Effect.flatMap((store) => store.load)),
+    )
+    .catch(() => undefined);
+  return resizeImageAttachmentsFromPreferences(loaded);
+}

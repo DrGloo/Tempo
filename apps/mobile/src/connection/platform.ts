@@ -1,5 +1,6 @@
 import { ClientCapabilities, PlatformConnectionSource } from "@drgloo/client-runtime/platform";
 import { ConnectionBlockedError, Wakeups } from "@drgloo/client-runtime/connection";
+import { translatableDetail } from "@drgloo/client-runtime/errors";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -11,7 +12,6 @@ import * as Network from "expo-network";
 import { msg } from "gt-react-native";
 import { AppState } from "react-native";
 
-import { m } from "../i18n/messages";
 import { authClientMetadata } from "../lib/authClientMetadata";
 import * as Runtime from "../lib/runtime";
 import { createMobileAppStateWakeupTracker } from "./app-state-wakeups";
@@ -101,7 +101,7 @@ const layerCapabilities = Layer.succeedContext(
       clerkToken: Effect.fail(
         new ConnectionBlockedError({
           reason: "unsupported",
-          detail: m(msg("Relay connections are not supported in this app.")),
+          ...translatableDetail(msg("Relay connections are not supported in this app.")),
         }),
       ),
     }),
@@ -129,7 +129,7 @@ const layerCapabilities = Layer.succeedContext(
           Effect.fail(
             new ConnectionBlockedError({
               reason: "unsupported",
-              detail: m(
+              ...translatableDetail(
                 msg("{feature} environments are only available in the desktop app.", {
                   feature: "SSH",
                 }),
@@ -141,7 +141,7 @@ const layerCapabilities = Layer.succeedContext(
           Effect.fail(
             new ConnectionBlockedError({
               reason: "unsupported",
-              detail: m(
+              ...translatableDetail(
                 msg("{feature} environments are only available in the desktop app.", {
                   feature: "SSH",
                 }),

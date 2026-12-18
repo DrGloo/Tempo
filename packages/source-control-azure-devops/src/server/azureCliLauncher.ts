@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- The interpreter sits beside the launcher it belongs to.
 import * as Context from "effect/Context";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";

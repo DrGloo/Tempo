@@ -35,13 +35,13 @@ import type { SelectableMarkdownTextProps } from "./SelectableMarkdownText.types
 
 import { useAppearancePreferences } from "../features/settings/appearance/AppearancePreferencesProvider";
 import { Menu } from "../components/ui/Menu";
+import { inlineCodeFileLinkRegexFor } from "@drgloo/shared/markdownLinks";
 import { useEnrichedLinkVariants } from "./useEnrichedLinkVariants";
 import { useRetryingImageSource } from "./useRetryingImageSource";
 import * as Dialog from "../components/ui/Dialog";
 import { copyTextWithHaptic } from "../lib/copyTextWithHaptic";
 import type { HighlightScheme } from "../lib/highlights";
 import {
-  ENRICHED_INLINE_FILE_LINK_REGEX,
   enrichedTextLinkRegex,
   enrichedModelDetails,
   enrichedModelReference,
@@ -106,7 +106,7 @@ function enrichedStyle(
       fontFamily: style.boldFontFamily,
       fontWeight: boldFontWeight ?? "normal",
     },
-    link: { color: style.linkColor, underline: false },
+    link: { color: style.linkColor, underline: true },
     code: {
       fontFamily: monospace,
       color: style.inlineCodeColor,
@@ -240,6 +240,7 @@ function RichMarkdownText(props: SelectableMarkdownTextProps) {
   const { renderImage, resolveImageSource, fileEmbedLabel } = props;
   const gt = useGT();
   const { themeAppearance, mathRenderingEnabled } = useAppearancePreferences();
+  const mathEnabled = mathRenderingEnabled && !props.userMessage;
   // The library fills in {n}, {content} and {speech} itself when VoiceOver or TalkBack speaks.
   const accessibilityLabels = useMemo<AccessibilityLabels>(
     () => ({
@@ -273,14 +274,17 @@ function RichMarkdownText(props: SelectableMarkdownTextProps) {
     }),
     [gt],
   );
+  const { windowsDrivePaths } = props;
   const { markdown, fileHrefs } = useMemo(() => {
+    const fileLink = inlineCodeFileLinkRegexFor(windowsDrivePaths);
     const literalTildes = (value: string) =>
       props.userMessage ? markdownWithLiteralSingleTildes(value) : value;
     if (!fileEmbedLabel) {
       return {
         markdown: literalTildes(
           markdownWithTextDirection(
-            markdownForNativeRendering(props.markdown, ENRICHED_INLINE_FILE_LINK_REGEX),
+            markdownForNativeRendering(props.markdown, fileLink),
+            mathEnabled,
           ),
         ),
         fileHrefs: new Set<string>(),
@@ -288,14 +292,16 @@ function RichMarkdownText(props: SelectableMarkdownTextProps) {
     }
     const content = markdownWithInlineFileLinks(
       markdownWithBlockImages(markdownForNativeParsing(props.markdown)),
-      ENRICHED_INLINE_FILE_LINK_REGEX,
+      fileLink,
     );
     const files = markdownWithFileEmbeds(content, fileEmbedLabel);
     return {
       ...files,
-      markdown: literalTildes(markdownWithTextDirection(markdownWithTableBreaks(files.markdown))),
+      markdown: literalTildes(
+        markdownWithTextDirection(markdownWithTableBreaks(files.markdown), mathEnabled),
+      ),
     };
-  }, [props.markdown, props.userMessage, fileEmbedLabel]);
+  }, [props.markdown, props.userMessage, fileEmbedLabel, mathEnabled, windowsDrivePaths]);
   // Pre-extract link URLs synchronously so link pills render at their final size on render #1
   // instead of waiting for native onLinksChange to trigger a second layout pass.
   const preExtractedLinkUrls = useMemo(() => extractMarkdownLinkUrls(markdown), [markdown]);
@@ -502,13 +508,26 @@ function RichMarkdownText(props: SelectableMarkdownTextProps) {
           flavor="github"
           selectable
           contextMenuItems={
-            props.onCiteText
+            props.onCopyThought || props.onCiteText
               ? [
-                  {
-                    text: gt("Cite", { $context: "verb, quote selected text" }),
-                    icon: "quote.bubble",
-                    onPress: ({ text }) => props.onCiteText?.(text),
-                  },
+                  ...(props.onCopyThought
+                    ? [
+                        {
+                          text: gt("Copy thought"),
+                          icon: "doc.on.doc",
+                          onPress: props.onCopyThought,
+                        },
+                      ]
+                    : []),
+                  ...(props.onCiteText
+                    ? [
+                        {
+                          text: gt("Cite", { $context: "verb, quote selected text" }),
+                          icon: "quote.bubble",
+                          onPress: ({ text }: { text: string }) => props.onCiteText?.(text),
+                        },
+                      ]
+                    : []),
                 ]
               : undefined
           }

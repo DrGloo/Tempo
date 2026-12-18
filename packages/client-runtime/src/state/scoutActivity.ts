@@ -41,11 +41,9 @@ export function createScoutActivityAtom(
     }
     const live = attention ? "attention" : working ? "prompt" : waiting ? "sleepy" : null;
     if (live) return { active, expression: live, expiresAt: null };
-    // @effect-diagnostics-next-line globalDate:off - Client atom deadlines use wall time outside the Effect runtime.
     const now = Date.now();
     const expiresAt = finished ? now + 4000 : previous?.expiresAt;
     if (expiresAt && expiresAt > now) {
-      // @effect-diagnostics-next-line globalTimers:off - The atom cancels this timer on invalidation.
       const timer = setTimeout(() => get.refreshSelf(), expiresAt - now);
       get.addFinalizer(() => clearTimeout(timer));
       return { active, expression: finished ?? previous?.expression ?? null, expiresAt };

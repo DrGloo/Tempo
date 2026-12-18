@@ -18,6 +18,7 @@ export function ConnectionsRouteScreen() {
   const gt = useGT();
   const {
     connectedEnvironments,
+    onSetEnvironmentPinned,
     onReconnectEnvironment,
     onRemoveEnvironmentPress,
     onSetEnvironmentEnabled,
@@ -58,6 +59,7 @@ export function ConnectionsRouteScreen() {
           environments={connectedEnvironments}
           expandedId={expandedId}
           onToggle={handleToggle}
+          onSetPinned={onSetEnvironmentPinned}
           onReconnect={onReconnectEnvironment}
           onRemove={onRemoveEnvironmentPress}
           onSetEnabled={onSetEnvironmentEnabled}

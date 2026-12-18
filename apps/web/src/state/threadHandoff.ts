@@ -1,28 +1,27 @@
-import { scopedThreadKey } from "@drgloo/client-runtime/environment";
-import type { ScopedThreadRef } from "@drgloo/contracts";
+import { offersLinkedEnvironments } from "@drgloo/client-runtime/link-request";
+import type { EnvironmentId } from "@drgloo/contracts";
 import { Atom } from "effect/reactivity";
 
-import { registerThreadOverlay } from "../components/chat/threadOverlayRetention";
+import { createThreadDialog } from "../components/chat/threadOverlayRetention";
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import { environmentServerConfigsAtom } from "./server";
+import { threadHandoffEnvironment } from "./threadHandoffRpc";
 
-/**
- * Which thread has the "Continue on another machine" dialog open. The thread menu and the
- * command palette both close as their command runs, so the root renders the dialog once.
- */
-export const threadHandoffDialogThreadAtom = Atom.make<ScopedThreadRef | null>(null).pipe(
-  Atom.keepAlive,
-  Atom.withLabel("thread-handoff:dialog-thread"),
+export { threadHandoffEnvironment };
+
+export const threadHandoffDialog = createThreadDialog("thread-handoff:dialog-thread");
+export const openThreadHandoffDialog = threadHandoffDialog.open;
+
+export const canMoveThreadsAtom = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make(
+    (get) =>
+      get(threadHandoffEnvironment.start.permissionAtom(environmentId)) &&
+      offersLinkedEnvironments(get(environmentServerConfigsAtom).get(environmentId)),
+  ).pipe(Atom.withLabel(`thread-handoff:can-move:${environmentId}`)),
 );
 
-registerThreadOverlay((threadKey) => {
-  const current = appAtomRegistry.get(threadHandoffDialogThreadAtom);
-  if (current !== null && scopedThreadKey(current) !== threadKey) {
-    appAtomRegistry.set(threadHandoffDialogThreadAtom, null);
-  }
-});
-
-function _openThreadHandoffDialog(threadRef: ScopedThreadRef): void {
-  appAtomRegistry.set(threadHandoffDialogThreadAtom, threadRef);
+export function readCanMoveThreads(environmentId: EnvironmentId): boolean {
+  return appAtomRegistry.get(canMoveThreadsAtom(environmentId));
 }
 
 /** Failed moves this client closed, hidden until the environment clears them. */

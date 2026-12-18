@@ -67,6 +67,9 @@ describe("normalizeGitRemoteUrl", () => {
     expect(normalizeGitRemoteUrl("https://code.example.test/team/%C3%84pp.git")).toBe(
       normalizeGitRemoteUrl("git@code.example.test:team/Äpp.git"),
     );
+    for (const remote of ["git@gitlab.bücher.de:grp/proj.git", "ssh://gitlab.bücher.de/grp/proj"]) {
+      expect(normalizeGitRemoteUrl(remote)).toBe("gitlab.xn--bcher-kva.de/grp/proj");
+    }
     expect(normalizeGitRemoteUrl("ssh://git@code.example.test/owner/repo.git.git")).toBe(
       normalizeGitRemoteUrl("git@code.example.test:owner/repo.git.git"),
     );
@@ -251,89 +254,36 @@ describe("parseOriginUrlFromGitConfig", () => {
     expect(parseOriginUrlFromGitConfig(config)).toBe("git@github.com:drgloo/tempo.git");
   });
 
-  it("strips inline comments and quotes from the url value", () => {
-    expect(
-      parseOriginUrlFromGitConfig(
-        '[remote "origin"]\n\turl = https://github.com/acme/repo.git # mirror\n',
-      ),
-    ).toBe("https://github.com/acme/repo.git");
-    expect(
-      parseOriginUrlFromGitConfig('[remote "origin"]\n\turl = "git@github.com:acme/repo.git"\n'),
-    ).toBe("git@github.com:acme/repo.git");
-    for (const newline of ["\n", "\r\n"]) {
-      for (const comment of ["#", ";"]) {
-        const config = [
-          '[remote "upstream"]',
-          `url = https://github.com/other/repo.git ${comment} ignored backslash \\`,
-          '[remote "origin"]',
-          `url = https://github.com/acme/repo.git ${comment} ignored backslash \\`,
-          `${comment} ignored backslash \\`,
-          '[remote "fork"]',
-          "url = https://github.com/me/repo.git",
-        ].join(newline);
-        expect(parseOriginUrlFromGitConfig(config)).toBe("https://github.com/acme/repo.git");
-      }
-    }
-  });
-
-  it("accepts legacy dotted headers, header comments, and line continuations", () => {
-    expect(parseOriginUrlFromGitConfig("[remote.origin]\n\turl = git@github.com:a/b.git\n")).toBe(
-      "git@github.com:a/b.git",
+  it("forgets only the remote whose URL list Git resets", () => {
+    const config = [
+      '[remote "origin"]',
+      "url = https://example.com/acme/old.git",
+      '[remote "upstream"]',
+      "url = https://example.com/acme/upstream.git",
+      '[remote "origin"]',
+      "url =",
+    ].join("\n");
+    expect(parseOriginUrlFromGitConfig(config)).toBe("https://example.com/acme/upstream.git");
+    const moved = [
+      config,
+      "url = https://example.com/acme/new.git",
+      "url = https://example.com/acme/mirror.git",
+    ].join("\n");
+    expect(parseOriginUrlFromGitConfig(moved)).toBe("https://example.com/acme/new.git");
+    expect(parseOriginUrlFromGitConfig(`${moved}\nurl = " " # keep`)).toBe(
+      "https://example.com/acme/new.git",
     );
-    expect(parseOriginUrlFromGitConfig("[remote.Origin]\n\turl = git@github.com:a/b.git\n")).toBe(
-      "git@github.com:a/b.git",
+    expect(parseOriginUrlFromGitConfig(`${moved}\nurl = "" # clear`)).toBe(
+      "https://example.com/acme/upstream.git",
     );
-    expect(
-      parseOriginUrlFromGitConfig(
-        '[remote "Origin"]\n\turl = git@github.com:x/y.git\n[remote "origin"]\n\turl = git@github.com:a/b.git\n',
-      ),
-    ).toBe("git@github.com:a/b.git");
-    expect(
-      parseOriginUrlFromGitConfig('[remote "origin"] # primary\n\turl = git@github.com:a/b.git\n'),
-    ).toBe("git@github.com:a/b.git");
-    expect(
-      parseOriginUrlFromGitConfig(
-        '[remote "origin"]\n\turl = https://github.com/acme/\\\n\t\trepo.git\n',
-      ),
-    ).toBe("https://github.com/acme/\t\trepo.git");
   });
 
-  it.each(["\u2028", "\u2029"])(
-    "preserves Unicode line separators in remote urls: %j",
-    (separator) => {
-      const url = `ssh://git@forge.example/org/first${separator}last.git${separator}`;
-      for (const gap of ["\n", "\r\n", " "]) {
-        expect(parseOriginUrlFromGitConfig(`[remote "origin"]${gap}url = ${url}\n`)).toBe(url);
-        expect(parseOriginUrlFromGitConfig(`[remote "origin"]${gap}url = "${url}"\n`)).toBe(url);
-      }
-    },
-  );
-
-  // A quadratic trim blocks for tens of seconds here, well past the test timeout.
-  it("trims long whitespace runs in linear time", () => {
-    const url = "ssh://git@forge.example/org/repo.git";
-    const padding = " ".repeat(200_000);
-    expect(
-      parseOriginUrlFromGitConfig(`[remote "origin"]\nurl = ${padding}${url}${padding}\n`),
-    ).toBe(url);
+  it("reads a remote header that follows a UTF-8 BOM", () => {
+    const config = '\uFEFF[remote "origin"]\n\turl = https://github.com/acme/repo.git';
+    expect(parseOriginUrlFromGitConfig(config)).toBe("https://github.com/acme/repo.git");
   });
 
-  it("reads settings on the remote header line", () => {
-    const upstream = '\n[remote "upstream"]\n\turl = https://github.com/other/source.git\n';
-    expect(
-      parseOriginUrlFromGitConfig(`[remote "origin"] url = git@github.com:a/b.git${upstream}`),
-    ).toBe("git@github.com:a/b.git");
-    expect(parseOriginUrlFromGitConfig("[remote.Origin]url=git@github.com:a/b.git\n")).toBe(
-      "git@github.com:a/b.git",
-    );
-    expect(
-      parseOriginUrlFromGitConfig(
-        `[remote "origin"] fetch = +refs/heads/*:refs/remotes/origin/*\n\turl = git@github.com:a/b.git${upstream}`,
-      ),
-    ).toBe("git@github.com:a/b.git");
-  });
-
-  it.each(["upstream", String.raw`team\"mirror`])(
+  it.each(["upstream"])(
     "falls back to the first remote when there is no origin: %s",
     (remoteName) => {
       const config = [

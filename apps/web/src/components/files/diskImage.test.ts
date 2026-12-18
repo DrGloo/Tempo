@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off - a plain test that reads one binary fixture.
 import * as NodeFS from "node:fs";
 import { describe, expect, it } from "vite-plus/test";
 

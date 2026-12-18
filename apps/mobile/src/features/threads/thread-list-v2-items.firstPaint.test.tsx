@@ -81,7 +81,7 @@ vi.mock("../../components/ProviderIcon", () => ({
 vi.mock("../../lib/useUniwindTheme", () => ({
   useUniwindTheme: () => ({}),
 }));
-vi.mock("./thread-list-v2-row-appearance", () => ({
+vi.mock("./thread-list-row-appearance", () => ({
   THREAD_LIST_V2_ROW_CONTENT_CLASS_NAME: "",
   THREAD_LIST_V2_ROW_DIVIDERS: false,
   selectedThreadRowColors: {
@@ -90,8 +90,8 @@ vi.mock("./thread-list-v2-row-appearance", () => ({
     iconTintClassName: "",
     mutedIconTintClassName: "",
   },
-  getThreadListV2NewBranchMenuTitle: () => "New branch",
-  getThreadListV2RowAppearance: () => ({
+  getThreadListNewBranchMenuTitle: () => "New branch",
+  getThreadListRowAppearance: () => ({
     className: "",
     interactionClassName: "",
     interactionOpacity: 1,
@@ -172,7 +172,7 @@ vi.mock("./thread-search-match", () => ({
 }));
 
 import { HomeFirstPaintReadyContext } from "../home/home-first-paint-gate";
-import { ThreadListV2Row } from "./thread-list-v2-items";
+import { ThreadListRow } from "./thread-list-items";
 
 it("keeps RowPressable and ProjectFavicon mounted across firstPaintReady flip without remounting", async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -287,7 +287,7 @@ it("keeps RowPressable and ProjectFavicon mounted across firstPaintReady flip wi
     await act(async () =>
       root.render(
         <HomeFirstPaintReadyContext value={false}>
-          <ThreadListV2Row {...rowProps} />
+          <ThreadListRow {...rowProps} />
         </HomeFirstPaintReadyContext>,
       ),
     );
@@ -301,7 +301,7 @@ it("keeps RowPressable and ProjectFavicon mounted across firstPaintReady flip wi
     await act(async () =>
       root.render(
         <HomeFirstPaintReadyContext value={true}>
-          <ThreadListV2Row {...rowProps} />
+          <ThreadListRow {...rowProps} />
         </HomeFirstPaintReadyContext>,
       ),
     );

@@ -17,13 +17,18 @@ import {
   CircleIcon,
 } from "lucide-react";
 import { msg, T, useGT } from "gt-react";
+import { type MessageResolver } from "~/i18n/messages";
 import { type ReactNode, useRef, useState, useSyncExternalStore } from "react";
 import { settlePromise, squashAtomCommandFailure } from "@drgloo/client-runtime/state/runtime";
 
 import { RelativeTime } from "~/components/RelativeTime";
-import { m } from "~/i18n/messages";
 import { cn } from "~/lib/utils";
-import { SpeechTextField, TextFieldSpeechControls } from "~/speech/useTextFieldSpeech";
+import { markdownProseDirection } from "~/textDirection";
+import {
+  SpeechTextField,
+  TextFieldDictationCover,
+  TextFieldSpeechControls,
+} from "~/speech/useTextFieldSpeech";
 
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
@@ -32,6 +37,7 @@ import { isCommentSubmitShortcut } from "../diffs/commentSubmitShortcut";
 import {
   editPullRequestThreadComment,
   mergePullRequestThreadComments,
+  trimCommentBody,
   visibleBody,
 } from "./pullRequestDetail.logic";
 import { PullRequestActorAvatar, PullRequestActorLabel } from "./pullRequestPresentation";
@@ -96,7 +102,7 @@ function submitKeys(input: {
   };
 }
 
-export function explainUnanchoredReviewSelection() {
+export function explainUnanchoredReviewSelection(m: MessageResolver) {
   toastManager.add({
     type: "info",
     title: m(msg("Comments must be anchored to a line within the diff.")),
@@ -153,7 +159,12 @@ export function PendingReviewCommentCard({
           <Trash2Icon className="size-3.5" />
         </Button>
       </div>
-      <p className="mt-2 whitespace-pre-wrap leading-relaxed">{comment.body}</p>
+      <p
+        className="mt-2 whitespace-pre-wrap leading-relaxed"
+        dir={markdownProseDirection(comment.body)}
+      >
+        {comment.body}
+      </p>
     </div>
   );
 }
@@ -317,7 +328,7 @@ export function ReviewThreadCard({
   };
 
   const send = async (text: string) => {
-    const trimmed = text.trim();
+    const trimmed = trimCommentBody(text);
     if (trimmed.length === 0 || pending || sendingRef.current) return;
     sendingRef.current = true;
     const result = await settlePromise(() => onReply(trimmed));
@@ -333,6 +344,8 @@ export function ReviewThreadCard({
           }
         : previous,
     );
+    // Text typed while the reply was in flight was not sent; keep it open.
+    if (unsentReplies.get(replyKey)?.text !== text) return;
     setReply("");
     setReplying(false);
   };
@@ -501,25 +514,27 @@ export function ReviewThreadCard({
               >
                 {(speech) => (
                   <div className="mt-2">
-                    <PullRequestMarkdownTextarea
-                      ref={replyRef}
-                      readOnly={speech.freezesEditor}
-                      autoFocus
-                      size="sm"
-                      completionScope={completionScope}
-                      value={reply}
-                      placeholder={gt("Reply", { $context: "noun, placeholder" })}
-                      aria-label={gt("Reply to this conversation")}
-                      onValueChange={setReply}
-                      onKeyDown={submitKeys({
-                        value: reply,
-                        pending,
-                        allowEmpty: speech.blocksSubmission,
-                        onSubmit: () => speech.submitAfterDictation((text) => void send(text)),
-                        onCancel: () =>
-                          speech.state.phase === "idle" ? setReplying(false) : speech.cancel(),
-                      })}
-                    />
+                    <TextFieldDictationCover speech={speech}>
+                      <PullRequestMarkdownTextarea
+                        ref={replyRef}
+                        readOnly={speech.freezesEditor}
+                        autoFocus
+                        size="sm"
+                        completionScope={completionScope}
+                        value={reply}
+                        placeholder={gt("Reply", { $context: "noun, placeholder" })}
+                        aria-label={gt("Reply to this conversation")}
+                        onValueChange={setReply}
+                        onKeyDown={submitKeys({
+                          value: reply,
+                          pending,
+                          allowEmpty: speech.blocksSubmission,
+                          onSubmit: () => speech.submitAfterDictation((text) => void send(text)),
+                          onCancel: () =>
+                            speech.state.phase === "idle" ? setReplying(false) : speech.cancel(),
+                        })}
+                      />
+                    </TextFieldDictationCover>
                     <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
                       <TextFieldSpeechControls speech={speech} disabled={pending} />
                       <Button size="xs" variant="ghost" onClick={() => setReplying(false)}>

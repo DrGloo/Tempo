@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off
 import * as NodeReadline from "node:readline";
 
 import * as Effect from "effect/Effect";
