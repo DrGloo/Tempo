@@ -12,6 +12,7 @@ export const SOCKET_BYTE_WINDOWED_STREAMS: ReadonlySet<string> = new Set([
 // Old clients omit these; old servers ignore them.
 export const SOCKET_FRAME_PARTS_QUERY_PARAM = "frameParts";
 export const SOCKET_ACK_WINDOW_QUERY_PARAM = "ackWindow";
+export const DEFAULT_SOCKET_ACK_WINDOW = 4;
 export const MAX_SOCKET_ACK_WINDOW = 4;
 
 // JSON snapshots compress ~4-6x under permessage-deflate, so 192 KiB raw UTF-8 stays around

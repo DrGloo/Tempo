@@ -4,11 +4,13 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import type {
   ManagedPolicyDocument,
+  ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
   ProviderReplayTranscript,
   ResponseStreamingMode,
 } from "@drgloo/contracts";
+import { resolveProviderInstanceEnabled } from "@drgloo/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
@@ -175,15 +177,29 @@ export interface OrchestratorV2ProviderReplayHarness<
   >;
 }
 
-/** Settings that enable the instance a replay runs on; drivers such as OpenCode start disabled. */
-export const enabledInstanceSettings = (variant: {
-  readonly driver: ProviderDriverKind;
-  readonly modelSelection: { readonly instanceId: ProviderInstanceId };
-}) => ({
-  providerInstances: {
-    [variant.modelSelection.instanceId]: { driver: variant.driver, enabled: true },
+/**
+ * Settings that enable the instance a replay runs on; drivers such as OpenCode start disabled.
+ * A retired driver refuses even an enabled machine entry, so its replays enable the
+ * unconfigured instance for the fixture's project instead.
+ */
+export const enabledInstanceSettings = (
+  variant: {
+    readonly driver: ProviderDriverKind;
+    readonly modelSelection: { readonly instanceId: ProviderInstanceId };
   },
-});
+  projectId?: ProjectId,
+) => {
+  const { instanceId } = variant.modelSelection;
+  return resolveProviderInstanceEnabled({ driver: variant.driver, enabled: true, config: {} })
+    ? { providerInstances: { [instanceId]: { driver: variant.driver, enabled: true } } }
+    : projectId === undefined
+      ? {}
+      : {
+          projectSettingsOverrides: {
+            [projectId]: { providerInstances: { [instanceId]: { enabled: true } } },
+          },
+        };
+};
 
 export class ReplayControls extends Context.Service<
   ReplayControls,

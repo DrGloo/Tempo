@@ -181,7 +181,7 @@ export const VcsActionExecutionError = Schema.Union([
 ]);
 export type VcsActionExecutionError = typeof VcsActionExecutionError.Type;
 
-const EMPTY_VCS_ACTION_STATE = Object.freeze<VcsActionState>({
+export const EMPTY_VCS_ACTION_STATE = Object.freeze<VcsActionState>({
   isRunning: false,
   operation: null,
   actionId: null,

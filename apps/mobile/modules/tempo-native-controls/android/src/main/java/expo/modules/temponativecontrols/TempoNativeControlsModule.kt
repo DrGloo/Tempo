@@ -31,32 +31,8 @@ class TempoNativeControlsModule : Module() {
 
     AsyncFunction("setScoutIcon") { name: String ->
       val context = appContext.reactContext ?: return@AsyncFunction false
-      val pm = context.packageManager
-      val pkg = context.packageName
-      val target = ComponentName(pkg, "$pkg.$name")
-      @Suppress("DEPRECATION")
-      val aliases = pm.getPackageInfo(pkg, PackageManager.GET_ACTIVITIES or PackageManager.MATCH_DISABLED_COMPONENTS)
-        .activities.orEmpty()
-        .filter { it.targetActivity != null && it.name.startsWith("$pkg.scout_") }
-        .map { ComponentName(pkg, it.name) }
-      if (target !in aliases) return@AsyncFunction false
-      // Enable the replacement first so even an interrupted switch leaves a launcher.
-      val active = aliases.filter { alias ->
-        when (pm.getComponentEnabledSetting(alias)) {
-          PackageManager.COMPONENT_ENABLED_STATE_DEFAULT -> alias.className == "$pkg.scout_mint_classic"
-          PackageManager.COMPONENT_ENABLED_STATE_ENABLED -> true
-          else -> false
-        }
-      }
-      if (target !in active) {
-        pm.setComponentEnabledSetting(target, PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP)
-      }
-      for (alias in active) {
-        if (alias != target) pm.setComponentEnabledSetting(alias, PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP)
-      }
-      true
+      setScoutIcon(context, name)
     }
-
 
     // React Native sets this once, at launch, from the system theme rather than the app's.
     AsyncFunction("setNavigationBarStyle") { light: Boolean ->
@@ -156,6 +132,51 @@ class TempoNativeControlsModule : Module() {
     }
     return consumable
   }
+}
+
+private fun scoutIconAliases(pm: PackageManager, pkg: String): List<ComponentName> {
+  @Suppress("DEPRECATION")
+  val info = pm.getPackageInfo(
+    pkg,
+    PackageManager.GET_ACTIVITIES or PackageManager.MATCH_DISABLED_COMPONENTS
+  )
+  return info.activities.orEmpty()
+    .filter { it.targetActivity != null && it.name.startsWith("$pkg.scout_") }
+    .map { ComponentName(pkg, it.name) }
+}
+
+private fun isScoutIconEnabled(pm: PackageManager, alias: ComponentName, pkg: String): Boolean =
+  when (pm.getComponentEnabledSetting(alias)) {
+    PackageManager.COMPONENT_ENABLED_STATE_DEFAULT ->
+      alias.className == "$pkg.scout_mint_classic"
+    PackageManager.COMPONENT_ENABLED_STATE_ENABLED -> true
+    else -> false
+  }
+
+private fun setScoutIcon(context: Context, name: String): Boolean {
+  val pm = context.packageManager
+  val pkg = context.packageName
+  val target = ComponentName(pkg, "$pkg.$name")
+  val aliases = scoutIconAliases(pm, pkg)
+  if (target !in aliases) return false
+  val active = aliases.filter { isScoutIconEnabled(pm, it, pkg) }
+  // Enable the replacement first so even an interrupted switch leaves a launcher.
+  if (target !in active) {
+    pm.setComponentEnabledSetting(
+      target,
+      PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+      PackageManager.DONT_KILL_APP
+    )
+  }
+  for (alias in active) {
+    if (alias == target) continue
+    pm.setComponentEnabledSetting(
+      alias,
+      PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+      PackageManager.DONT_KILL_APP
+    )
+  }
+  return true
 }
 
 private const val EXTRA_LAUNCH_INTENT_CONSUMED = "com.tempotools.tempo.LAUNCH_INTENT_CONSUMED"

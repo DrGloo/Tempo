@@ -34,8 +34,8 @@ class TempoReviewDiffModule : Module() {
       Prop("selectedRowIdsJson") { view: TempoReviewDiffView, selectedRowIdsJson: String ->
         view.setSelectedRowIdsJson(selectedRowIdsJson)
       }
-      Prop("collapsedCommentIdsJson") { view: TempoReviewDiffView, collapsedCommentIdsJson: String ->
-        view.setCollapsedCommentIdsJson(collapsedCommentIdsJson)
+      Prop("collapsedCommentIdsJson") { view: TempoReviewDiffView, value: String ->
+        view.setCollapsedCommentIdsJson(value)
       }
       Prop("appearanceScheme") { view: TempoReviewDiffView, appearanceScheme: String ->
         view.setAppearanceScheme(appearanceScheme)
@@ -66,14 +66,14 @@ class TempoReviewDiffModule : Module() {
 
       Events(REVIEW_DIFF_EVENTS)
 
-      AsyncFunction("scrollToFile") { view: TempoReviewDiffView, fileId: String, animated: Boolean ->
-        view.scrollToFile(fileId, animated)
+      AsyncFunction("scrollToFile") { view: TempoReviewDiffView, fileId: String, animate: Boolean ->
+        view.scrollToFile(fileId, animate)
       }
       AsyncFunction("scrollToTop") { view: TempoReviewDiffView, animated: Boolean ->
         view.scrollToTop(animated)
       }
-      AsyncFunction("setRowsJson") { view: TempoReviewDiffView, rowsJson: String, resetKey: String ->
-        view.setContentResetKey(resetKey)
+      AsyncFunction("setRowsJson") { view: TempoReviewDiffView, rowsJson: String, key: String ->
+        view.setContentResetKey(key)
         view.setRowsJson(rowsJson)
       }
       AsyncFunction("setTokensJson") { view: TempoReviewDiffView, tokensJson: String ->
