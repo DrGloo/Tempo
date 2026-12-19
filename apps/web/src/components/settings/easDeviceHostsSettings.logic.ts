@@ -3,9 +3,10 @@ import {
   type EasDeviceHostConfig as EasDeviceHostConfigType,
 } from "@drgloo/contracts";
 import * as Schema from "effect/Schema";
+import { m } from "~/i18n/messages";
 import { msg } from "gt-react";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 
 export const parseEasDeviceHostDraft = Schema.decodeUnknownOption(EasDeviceHostConfig);
 

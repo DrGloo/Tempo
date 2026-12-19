@@ -1,20 +1,20 @@
 import * as Dialog from "../components/ui/Dialog";
+import { m, type MessageResolver } from "../i18n/messages";
 import { errorDisplayMessage } from "@drgloo/client-runtime/errors";
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId } from "@drgloo/contracts";
 import * as Cause from "effect/Cause";
-import { msg } from "gt-react-native";
+import { useMessages, msg } from "gt-react-native";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { runAtomCommand } from "@drgloo/client-runtime/state/runtime";
 
-import { m } from "../i18n/messages";
 import { useConnectionController } from "../features/connection/useConnectionController";
 import { useRetryEnvironment } from "../features/connection/useRetryEnvironment";
 import { environmentPresentations } from "./presentation";
 import { useWorkspaceConnectionState, useWorkspaceEnvironments } from "./workspace";
 import type { SavedRemoteConnection } from "../lib/connection";
 import { appAtomRegistry } from "./atom-registry";
-import type { EnvironmentRuntimeState } from "./remote-runtime-types";
+import type { ConnectedEnvironmentSummary, EnvironmentRuntimeState } from "./remote-runtime-types";
 import { environmentSession } from "./session";
 import { environmentCatalog } from "../connection/catalog";
 import { createRemoteEnvironmentProjectionAtoms } from "./remote-environment-projections";
@@ -26,12 +26,13 @@ const connectionPairingUrlAtom = Atom.make("").pipe(
   Atom.withLabel("mobile:connection-pairing-url"),
 );
 
-const pendingConnectionErrorAtom = Atom.make<string | null>(null).pipe(
+type PendingConnectionError = string | { readonly resolve: (m: MessageResolver) => string } | null;
+const pendingConnectionErrorAtom = Atom.make<PendingConnectionError>(null).pipe(
   Atom.keepAlive,
   Atom.withLabel("mobile:pending-connection-error"),
 );
 
-export function setPendingConnectionError(message: string | null): void {
+export function setPendingConnectionError(message: PendingConnectionError): void {
   appAtomRegistry.set(pendingConnectionErrorAtom, message);
 }
 
@@ -134,8 +135,11 @@ export function useRemoteEnvironmentRuntime(
 
 export function useRemoteConnectionStatus() {
   const state = useWorkspaceConnectionState();
-  const connectedEnvironments = useWorkspaceEnvironments();
-  const pendingConnectionError = useAtomValue(pendingConnectionErrorAtom);
+  const connectedEnvironments: ReadonlyArray<ConnectedEnvironmentSummary> =
+    useWorkspaceEnvironments();
+  const pending = useAtomValue(pendingConnectionErrorAtom);
+  const m = useMessages();
+  const pendingConnectionError = typeof pending === "string" ? pending : pending?.resolve(m);
 
   return {
     connectedEnvironments,
@@ -145,6 +149,7 @@ export function useRemoteConnectionStatus() {
 }
 
 export function useRemoteConnections() {
+  const m = useMessages();
   const controller = useConnectionController();
   const connectionPairingUrl = useAtomValue(connectionPairingUrlAtom);
   const { connectedEnvironments, connectionError, connectionState } = useRemoteConnectionStatus();
@@ -198,6 +203,7 @@ export function useRemoteConnections() {
     connectedEnvironmentCount: connectedEnvironments.length,
     onChangeConnectionPairingUrl,
     onConnectPress,
+    onSetEnvironmentPinned: controller.setEnvironmentPinned,
     onReconnectEnvironment,
     onSetEnvironmentEnabled,
     onUpdateEnvironment,

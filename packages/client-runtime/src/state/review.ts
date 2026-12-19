@@ -11,6 +11,7 @@ import * as Semaphore from "effect/Semaphore";
 import { request } from "../rpc/client.ts";
 import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
 
+import { projectFileWriteRevision } from "./projectCommands.ts";
 import {
   createAtomCommandScheduler,
   createEnvironmentRpcCommand,
@@ -43,6 +44,10 @@ export function createReviewEnvironmentAtoms<R, E>(
     label: "environment-data:review:diff-preview",
     tag: WS_METHODS.reviewGetDiffPreview,
     staleTimeMs: 5_000,
+    refreshTrigger: ({ environmentId, input }) =>
+      input.commitSha === undefined
+        ? projectFileWriteRevision(environmentId, input.cwd)
+        : undefined,
     execute: Effect.fn("review.diffPreview")(function* (
       input: ReviewDiffPreviewInput,
       emit: (value: ReviewDiffPreviewResult) => Effect.Effect<void>,
@@ -92,10 +97,7 @@ export function createReviewEnvironmentAtoms<R, E>(
         onSome: (preview) => DateTime.formatIso(preview.generatedAt),
       });
       const previous = states.get(get.registry);
-      const requestedAt = result.waiting
-        ? // @effect-diagnostics-next-line globalDate:off - Compared with `AsyncResult` timestamps, which come from `Date.now`.
-          (previous?.requestedAt ?? Date.now())
-        : undefined;
+      const requestedAt = result.waiting ? (previous?.requestedAt ?? Date.now()) : undefined;
       let revision = key;
       if (previous !== undefined && key === previous.key) revision = previous.revision;
       else if (previous !== undefined) {

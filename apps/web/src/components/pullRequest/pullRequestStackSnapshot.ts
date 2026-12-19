@@ -1,7 +1,8 @@
 import type { PullRequestRef, PullRequestStack, ThreadPullRequestLink } from "@drgloo/contracts";
+import { m } from "~/i18n/messages";
 import { msg } from "gt-react";
 
-import { m, type MessageResolver } from "~/i18n/messages";
+import type { MessageResolver } from "~/i18n/messages";
 
 /** Saved membership supports navigation, never action head SHAs. */
 export function savedPullRequestStack(

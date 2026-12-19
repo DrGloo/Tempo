@@ -1,5 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- This desktop-only service resolves its bundled helper beside the Electron entrypoint.
-
 import * as NodePath from "node:path";
 
 import * as HostProcess from "@drgloo/shared/HostProcess";

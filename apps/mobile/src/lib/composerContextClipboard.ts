@@ -1,6 +1,7 @@
 import { requireNativeModule } from "expo";
-import { msg } from "gt-react-native";
 import { m } from "../i18n/messages";
+import { msg } from "gt-react-native";
+import { translatableError } from "@drgloo/client-runtime/errors";
 import {
   type ComposerContextClipboardFragment,
   type ComposerContextRecord,
@@ -70,7 +71,7 @@ export function writeComposerContextClipboard(
   const encoded = encodeComposerContextFragment(fragment);
   if (!encoded)
     return Promise.reject(
-      new Error(m(msg("This context selection is too large to copy. Select fewer items."))),
+      translatableError(msg("This context selection is too large to copy. Select fewer items.")),
     );
   return nativeClipboard().writeContextClipboard(text, encoded);
 }
@@ -85,7 +86,7 @@ export function attachComposerContextClipboard(
   const encoded = encodeComposerContextFragment(fragment);
   if (!encoded)
     return Promise.reject(
-      new Error(m(msg("This context selection is too large to copy. Select fewer items."))),
+      translatableError(msg("This context selection is too large to copy. Select fewer items.")),
     );
   const clipboard = nativeClipboard();
   if (clipboard.attachContextClipboard) {

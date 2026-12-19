@@ -1,4 +1,5 @@
 import * as QuickActions from "expo-quick-actions";
+import { m } from "../../i18n/messages";
 import { Platform } from "react-native";
 import type { NavigationState } from "@react-navigation/native";
 import type { ScopedThreadRef } from "@drgloo/contracts";
@@ -187,7 +188,7 @@ export function installAppShortcuts(navigate: (href: string) => void): () => voi
   const recents = createRecentThreadShortcuts({
     load: loadRecentThreadShortcuts,
     save: saveRecentThreadShortcuts,
-    publish: (list) => QuickActions.setItems(buildShortcutActions(list)),
+    publish: async (list) => QuickActions.setItems(buildShortcutActions(list, await m)),
   });
   installedRecents = recents;
   const unsubscribe = appAtomRegistry.subscribe(

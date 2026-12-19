@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- This adapter test binds a real local socket or Windows named pipe and verifies its cleanup.
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeEvents from "node:events";
 import * as NodeFSP from "node:fs/promises";
@@ -52,9 +51,14 @@ function request(requestId: string, platform: NodeJS.Platform): DesktopAppActiva
   };
 }
 
-function startOkServer(target: ReturnType<typeof makeTarget>, userId: number | undefined) {
+function startOkServer(
+  target: ReturnType<typeof makeTarget>,
+  userId: number | undefined,
+  platform: NodeJS.Platform,
+) {
   return startDesktopAppControlServer({
     ...target,
+    platform,
     userId,
     handle: async (input) => ({
       version: 1,
@@ -104,6 +108,7 @@ describe("desktop app control server", () => {
         });
         const server = await startDesktopAppControlServer({
           ...target,
+          platform,
           userId,
           handle: () => new Promise(() => undefined),
           cancel: resolveCanceled,
@@ -139,8 +144,8 @@ describe("desktop app control server", () => {
           NodePath.join(NodeOS.tmpdir(), "tempo-app-takeover-test-"),
         );
         const target = makeTarget(NodePath.join(root, "userdata"), platform, userId);
-        const older = await startOkServer(target, userId);
-        await startOkServer(target, userId);
+        const older = await startOkServer(target, userId, platform);
+        await startOkServer(target, userId, platform);
 
         await older.close();
 
@@ -162,7 +167,7 @@ describe("desktop app control server", () => {
           NodePath.join(NodeOS.tmpdir(), "tempo-app-reclaim-test-"),
         );
         const target = makeTarget(NodePath.join(root, "userdata"), platform, userId);
-        const server = await startOkServer(target, userId);
+        const server = await startOkServer(target, userId, platform);
 
         await NodeFSP.unlink(target.address);
         await server.reclaim();

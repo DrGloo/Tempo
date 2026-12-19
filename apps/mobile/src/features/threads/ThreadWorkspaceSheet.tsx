@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { errorDisplayMessage } from "@drgloo/client-runtime/errors";
 import { scopeProjectRef } from "@drgloo/client-runtime/environment";
@@ -15,10 +16,11 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { SheetHeader } from "../../components/ui/SheetHeader";
-import { useProject, useProjects, useThreadShell } from "../../state/entities";
+import { useProject, useProjects } from "../../state/entities";
 import { projectEnvironment } from "../../state/projects";
+import { environmentThreadShells } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { missingWorkspace, useCanMoveThreadWorkspace } from "./useThreadWorkspace";
+import { useMissingWorkspace, useCanMoveThreadWorkspace } from "./useThreadWorkspace";
 
 type WorkspaceTarget = {
   readonly environmentId: EnvironmentId;
@@ -31,7 +33,7 @@ export function MissingWorkspaceCard({
   workspace,
 }: {
   readonly thread: EnvironmentThreadShell;
-  readonly workspace: NonNullable<ReturnType<typeof missingWorkspace>>;
+  readonly workspace: NonNullable<ReturnType<typeof useMissingWorkspace>>;
 }) {
   const gt = useGT();
   const navigation = useNavigation();
@@ -85,7 +87,9 @@ export function ThreadWorkspaceSheet({ route }: StaticScreenProps<WorkspaceTarge
   const m = useMessages();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
-  const thread = useThreadShell({ environmentId, threadId });
+  const thread = useAtomValue(
+    environmentThreadShells.threadWorkspaceAtom({ environmentId, threadId }),
+  );
   const current = useProject(thread ? scopeProjectRef(environmentId, thread.projectId) : null);
   const projects = useProjects().filter(
     (project) =>

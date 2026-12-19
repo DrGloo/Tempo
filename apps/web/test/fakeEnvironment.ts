@@ -73,7 +73,9 @@ const descriptor = {
     repositoryIdentity: true,
     sideChats: true,
     freshContext: true,
+    worktreeLaunchWithoutBaseRef: true,
     fileAttachments: { maxUploadBytes: 10_000_000 },
+    threadStop: true,
   },
 };
 const auth = {
@@ -612,6 +614,7 @@ const session: EnvironmentConnectionLease["session"] = {
   subscribeServerConfig: subscribeConfig,
   ready: Effect.void,
   probe: Effect.void,
+  awaitingReply: Effect.succeed(false),
   inboundFrames: Effect.succeed(0),
   closed: Effect.never,
 };

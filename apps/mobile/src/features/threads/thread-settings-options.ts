@@ -25,8 +25,9 @@ import type {
   RuntimeMode,
 } from "@drgloo/contracts";
 import { msg } from "gt-react-native";
+import { m } from "../../i18n/messages";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 
 export const RUNTIME_MODE_CHOICES: ReadonlyArray<{
   readonly mode: RuntimeMode;
@@ -99,23 +100,6 @@ export function withProviderRuntimeModeLimits(
     if (choice.disabledReason !== undefined) return choice;
     const reason = providerRuntimeModeLimitMessage(limits, choice.mode, resolve);
     return reason === undefined ? choice : { ...choice, disabledReason: reason };
-  });
-}
-
-/**
- * The modes a staged model offers that the applied model also takes. Runtime applies at once, to
- * the applied model, so a choice made before the pick is cancelled must still suit it.
- */
-export function runtimeModeChoicesForBoth(
-  staged: ReadonlyArray<RuntimeModeChoice>,
-  applied: ReadonlyArray<RuntimeModeChoice>,
-): ReadonlyArray<RuntimeModeChoice> {
-  return staged.flatMap((choice) => {
-    const appliedChoice = applied.find((entry) => entry.mode === choice.mode);
-    if (!appliedChoice) return [];
-    return choice.disabledReason === undefined && appliedChoice.disabledReason !== undefined
-      ? [{ ...choice, disabledReason: appliedChoice.disabledReason }]
-      : [choice];
   });
 }
 

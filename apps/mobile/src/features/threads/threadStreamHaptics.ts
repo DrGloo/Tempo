@@ -1,4 +1,3 @@
-// @effect-diagnostics globalDate:off - The tracker runs in an atom subscription, outside an Effect runtime.
 import { parseThreadKey, threadKey } from "@drgloo/client-runtime/state/entities";
 import type { EnvironmentThread } from "@drgloo/client-runtime/state/shell";
 import type { ScopedThreadRef } from "@drgloo/contracts";

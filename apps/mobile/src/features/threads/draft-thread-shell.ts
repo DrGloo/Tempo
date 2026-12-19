@@ -1,4 +1,5 @@
 import { presentThreadShell } from "@drgloo/client-runtime/state/shell";
+import { m } from "../../i18n/messages";
 import type {
   EnvironmentId,
   ThreadId,
@@ -11,7 +12,7 @@ import type {
 import * as DateTime from "effect/DateTime";
 import { msg } from "gt-react-native";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 
 export function draftThreadShell(
   input: {

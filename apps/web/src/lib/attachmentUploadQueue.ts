@@ -1,4 +1,6 @@
+import { runAtomCommand } from "@drgloo/client-runtime/state/runtime";
 import { msg } from "gt-react";
+import { m } from "~/i18n/messages";
 import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
@@ -7,7 +9,7 @@ import {
   type EnvironmentId,
 } from "@drgloo/contracts";
 import { parseScopedThreadKey } from "@drgloo/client-runtime/environment";
-import { errorDisplayMessage } from "@drgloo/client-runtime/errors";
+import { translatableError, errorDisplayMessage } from "@drgloo/client-runtime/errors";
 import { resolveAssetUrl } from "@drgloo/client-runtime/state/assets";
 import {
   attachmentUploadError,
@@ -38,7 +40,6 @@ import { assetEnvironment } from "../state/assets";
 import { attachmentEnvironment } from "../state/attachments";
 import { readEnvironmentScope, readPreparedConnection } from "../state/session";
 import type { AttachmentUploadState, ReadyAttachmentUpload } from "./attachmentUploadState";
-import { m } from "../i18n/messages";
 
 const MAX_UPLOADS_PER_ENVIRONMENT = 3;
 const UPLOAD_STALL_TIMEOUT_MS = 5 * 60_000;
@@ -144,6 +145,7 @@ function deletePendingUpload(environmentId: EnvironmentId, attachmentId: string)
 
 function uploadBytes(input: {
   readonly url: string;
+  readonly onTransportFailure: () => void;
   readonly file: File;
   readonly mimeType: string;
   readonly signal: AbortSignal;
@@ -167,12 +169,18 @@ function uploadBytes(input: {
       if (xhr.status >= 200 && xhr.status < 300) {
         resolve();
       } else {
-        reject(new Error(m(msg("Upload rejected ({status})", { status: xhr.status }))));
+        reject(translatableError(msg("Upload rejected ({status})", { status: xhr.status })));
       }
     });
-    xhr.addEventListener("error", () => reject(new Error(m(msg("Upload failed")))));
-    xhr.addEventListener("timeout", () => reject(new Error(m(msg("Upload timed out")))));
-    xhr.addEventListener("abort", () => reject(new Error(m(msg("Upload cancelled")))));
+    xhr.addEventListener("error", () => {
+      input.onTransportFailure();
+      reject(translatableError(msg("Upload failed")));
+    });
+    xhr.addEventListener("timeout", () => {
+      input.onTransportFailure();
+      reject(translatableError(msg("Upload timed out")));
+    });
+    xhr.addEventListener("abort", () => reject(translatableError(msg("Upload cancelled"))));
     input.signal.addEventListener("abort", () => xhr.abort(), { once: true });
     xhr.send(input.file);
   });
@@ -182,7 +190,7 @@ const canOperate = (environmentId: EnvironmentId) =>
   readEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
 
 const uploadFailureReason = (reasonMessage: string) => ({
-  reason: m(reasonMessage),
+  reason: reasonMessage,
   reasonMessage,
 });
 
@@ -197,7 +205,7 @@ const failUpload = (job: UploadJob, reasonMessage: string, attachmentId?: string
       ...(attachmentId ? { attachmentId } : {}),
       ...(job.previous ? { previous: job.previous } : {}),
     }),
-  ).pipe(Effect.andThen(Effect.fail(attachmentUploadError(new Error(m(reasonMessage))))));
+  ).pipe(Effect.andThen(Effect.fail(attachmentUploadError(translatableError(reasonMessage)))));
 
 /** Uploads one composer attachment, writing the state its composer shows as it goes. */
 const uploadJob = Effect.fn("WebAttachmentUploads.upload")(function* (job: UploadJob) {
@@ -235,7 +243,7 @@ const uploadJob = Effect.fn("WebAttachmentUploads.upload")(function* (job: Uploa
       ) {
         // The draft now shows the file as missing, so the composer has no upload to show.
         clearUploadState(job.image.id);
-        return yield* attachmentUploadError(new Error(m(msg("Uploaded file expired."))));
+        return yield* attachmentUploadError(translatableError(msg("Uploaded file expired.")));
       }
     }
     if (verification.status === "failed" || !job.image.file) {
@@ -263,6 +271,7 @@ const uploadJob = Effect.fn("WebAttachmentUploads.upload")(function* (job: Uploa
   }
 
   let lastStep = -1;
+  let transportFailed = false;
   const result = yield* runAttachmentUploadCycle({
     registry: appAtomRegistry,
     createUploadUrl: attachmentEnvironment.createUploadUrl,
@@ -287,6 +296,9 @@ const uploadJob = Effect.fn("WebAttachmentUploads.upload")(function* (job: Uploa
             file,
             mimeType,
             signal,
+            onTransportFailure: () => {
+              transportFailed = true;
+            },
             onProgress: (progress) => {
               const step = Math.floor(progress * 20);
               if (step === lastStep || signal.aborted) return;
@@ -314,6 +326,11 @@ const uploadJob = Effect.fn("WebAttachmentUploads.upload")(function* (job: Uploa
     }
     return result.attachmentId;
   }
+  if (transportFailed)
+    void runAtomCommand(appAtomRegistry, environmentCatalog.checkHttpOrigin, job.environmentId, {
+      reportFailure: false,
+      reportDefect: false,
+    });
   return yield* failUpload(
     job,
     result.step === "mint"

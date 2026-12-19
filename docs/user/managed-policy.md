@@ -96,32 +96,12 @@ Run `tempo policy settings` to list every manageable path from `settings.json` a
 
 Key constraints:
 
-Each key under `settings` is a setting's path in the server's `settings.json`, such as
-`storageCleanup.logsAfterDays`. Run `tempo policy settings` to list every path a policy can manage,
-with its default.
-
-- `"locked": false` sets a default. It applies wherever the user has not chosen a value of their
-  own, and users can change it.
-- `"locked": true` sets the value. Users and agents cannot change it, in Settings or in a project's
-  settings, and Settings shows the control as managed by your organization. Removing the policy
-  brings back the user's own value.
-
-A few settings need care:
-
-- A default cannot add an entry, such as a provider instance, because users could never remove it.
-  Lock the entry instead, or set provider fields with [`providers.instances`](#providers).
-- A setting that can be empty, such as `defaultModelSelection`, is managed as a whole. You cannot
-  manage one field inside it.
+- A default cannot add an entry, such as a provider instance; lock the entry instead, or set provider fields under [`limits.providers.instances`](#providers).
 - `defaultRuntimeMode` cannot be broader than [`maxRuntimeMode`](#permission-modes).
-- `worktreeCleanup`, which projects can also set, overrides the `worktree` rules in
-  `storageCleanup`. Lock it along with those rules; Tempo refuses a policy that locks only the
-  rules.
-- Manage `idleCompaction` (not legacy `compactIdleThreads`). A Claude instance's own idle
-  compaction choice still wins over `idleCompaction`.
-- A provider instance's fields override each other, so lock `providerInstances.<id>` as a whole,
-  or pin single fields under [`limits.providers.instances`](#providers). Tempo refuses a lock on one
-  field inside an instance. A whole-instance lock covers only that instance; to cover every
-  instance of a provider, use `providers.instances`.
+- Lock `worktreeCleanup` together with `storageCleanup` worktree rules.
+- Manage `idleCompaction` (not legacy `compactIdleThreads`).
+- Lock `providerInstances.<id>` as a whole, or pin per-driver fields under [`limits.providers.instances`](#providers).
+- A locked object also locks the fields you leave out, at their defaults. This includes fields a later version adds.
 
 ## Limits
 

@@ -16,7 +16,7 @@ import * as RelayEnvironmentDiscovery from "../relay/discovery.ts";
 import * as RemoteEnvironmentAuthorization from "../authorization/service.ts";
 import * as RpcSession from "../rpc/session.ts";
 
-export const watchDiscoveredCompatibility = Effect.fn("connection.watchDiscoveredCompatibility")(
+const watchDiscoveredCompatibility = Effect.fn("connection.watchDiscoveredCompatibility")(
   function* () {
     const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
     const discovery = yield* RelayEnvironmentDiscovery.RelayEnvironmentDiscovery;
@@ -71,9 +71,19 @@ export const watchDiscoveredCompatibility = Effect.fn("connection.watchDiscovere
   },
 );
 
-export function layerWithOptions(options: RpcSession.RpcSessionOptions) {
+export type ConnectionLayerOptions = RpcSession.RpcSessionOptions & {
+  readonly routeOrder?: ConnectionDriver.RouteOrder;
+};
+
+export function layerWithOptions(options: ConnectionLayerOptions) {
+  const layerRouteOrder = Layer.succeed(
+    ConnectionDriver.ConnectionRouteOrder,
+    options.routeOrder ?? "responsive",
+  );
   const layerDriver = ConnectionDriver.layer.pipe(
-    Layer.provide(Layer.mergeAll(ConnectionResolver.layer, RpcSession.layer(options))),
+    Layer.provide(
+      Layer.mergeAll(ConnectionResolver.layer, RpcSession.layer(options), layerRouteOrder),
+    ),
   );
   const layerRegistry = EnvironmentRegistry.layer.pipe(Layer.provide(layerDriver));
   const layerOnboarding = ConnectionOnboarding.layer.pipe(Layer.provide(layerRegistry));
@@ -95,8 +105,10 @@ export function layerWithOptions(options: RpcSession.RpcSessionOptions) {
       );
     }).pipe(Effect.withSpan("clientRuntime.connection.application.start")),
   );
+  const layerServerConfigSubscription = Layer.succeed(RpcSession.ServerConfigSubscription, options);
   return layerConnectionStartup.pipe(
     Layer.provideMerge(layerConnectionServices),
+    Layer.provideMerge(layerServerConfigSubscription),
     Layer.provideMerge(RemoteEnvironmentAuthorization.layer),
   );
 }

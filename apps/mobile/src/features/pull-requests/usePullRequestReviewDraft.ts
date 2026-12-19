@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { m } from "../../i18n/messages";
 import { msg } from "gt-react-native";
 import { useEffect } from "react";
 import { AppState } from "react-native";
@@ -14,7 +15,6 @@ import {
   type ReviewDraft,
 } from "./pullRequestReviewDrafts";
 import type { PullRequestParams } from "./usePullRequestDiff";
-import { m } from "../../i18n/messages";
 
 const state = Atom.make<{
   drafts: Record<string, ReviewDraft>;

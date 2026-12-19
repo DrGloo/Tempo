@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off - Applies real file modes in a temporary app folder.
 import * as HostProcess from "@drgloo/shared/HostProcess";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";

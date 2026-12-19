@@ -1,7 +1,8 @@
 import type { OrchestrationV2UserMessageInputIntent } from "@drgloo/contracts";
+import { m } from "../../i18n/messages";
 import { msg } from "gt-react-native";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 
 export interface UserMessageIntentBadgePresentation {
   readonly label: string;

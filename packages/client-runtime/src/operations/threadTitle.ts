@@ -4,13 +4,16 @@ import type { ChatAttachment } from "@drgloo/contracts";
 import { assistantCitationsToPlainText } from "@drgloo/shared/assistantCitations";
 import { replaceComposerContextReferences } from "@drgloo/shared/composerContextReferences";
 import { composerFileLinksToPlainText } from "@drgloo/shared/composerInlineTokens";
+import { voiceMessageDuration } from "@drgloo/shared/speech";
 import { truncate } from "@drgloo/shared/String";
 
 import { collectComposerModelMentions } from "../composerModelMentions.ts";
 
 export interface ThreadTitleSeedInput {
   readonly text: string;
-  readonly attachments: ReadonlyArray<Pick<ChatAttachment, "type" | "name">>;
+  readonly attachments: ReadonlyArray<
+    Pick<ChatAttachment, "type" | "name" | "sizeBytes" | "mimeType">
+  >;
   readonly fallbackLabels?: ReadonlyArray<string | null | undefined>;
 }
 
@@ -65,7 +68,9 @@ export function deriveThreadTitleSeed(
     return attachedImagesTitle(images.length, resolve);
   }
 
-  const attachmentName = normalizeTitleSeed(input.attachments[0]?.name ?? "");
+  const first = input.attachments[0];
+  if (first && voiceMessageDuration(first) !== null) return resolve(msg("Voice"));
+  const attachmentName = normalizeTitleSeed(first?.name ?? "");
   if (attachmentName.length > 0) {
     return truncate(resolve(msg("File: {name}", { name: attachmentName })));
   }

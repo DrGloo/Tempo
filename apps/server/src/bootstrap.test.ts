@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -18,7 +17,6 @@ const openSyncInterceptor = vi.hoisted(() => ({
   failPath: null as string | null,
   errorCode: "ENXIO",
 }));
-const fstatSyncInterceptor = vi.hoisted(() => ({ failFd: null as number | null }));
 
 vi.mock("node:fs", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs")>();
@@ -36,14 +34,6 @@ vi.mock("node:fs", async (importOriginal) => {
         throw error;
       }
       return (actual.openSync as (...a: typeof args) => number)(...args);
-    },
-    fstatSync: (...args: Parameters<typeof actual.fstatSync>) => {
-      if (args[0] === fstatSyncInterceptor.failFd) {
-        const error = new Error("permission denied");
-        Object.assign(error, { code: "EACCES" });
-        throw error;
-      }
-      return (actual.fstatSync as (...a: typeof args) => NodeFS.Stats)(...args);
     },
   };
 });

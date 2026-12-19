@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Electron verifies signed Vite responses with Node's ML-DSA implementation.
 import * as NodeCrypto from "node:crypto";
 
 import {

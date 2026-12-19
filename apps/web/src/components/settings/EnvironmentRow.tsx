@@ -5,6 +5,7 @@ import {
   connectionRoutes,
 } from "@drgloo/client-runtime/connection";
 import type { DesktopSshEnvironmentTarget, EnvironmentMachineKind } from "@drgloo/contracts";
+import { m } from "~/i18n/messages";
 import * as Option from "effect/Option";
 import { msg } from "gt-react";
 import type { ReactNode } from "react";
@@ -14,7 +15,8 @@ import type { EnvironmentPresentation } from "~/state/environments";
 import { usePreparedConnection } from "~/state/session";
 import { isDesktopLocalConnectionTarget } from "~/connection/desktopLocal";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
-import { m, type MessageResolver, useMessages } from "../../i18n/messages";
+import { type MessageResolver, useMessages } from "../../i18n/messages";
+import { textDirection } from "~/textDirection";
 
 const LINKED_REMOTE_NAME = "Linked remote";
 
@@ -107,7 +109,12 @@ export function EnvironmentRow({
         className={cn("size-4 text-muted-foreground", dimmed && "opacity-60")}
       />
       <div className={cn("min-w-0", dimmed && "opacity-60")}>
-        <p className="truncate text-sm font-medium text-foreground">{label}</p>
+        <p
+          className="truncate text-left text-sm font-medium text-foreground"
+          dir={textDirection(label)}
+        >
+          {label}
+        </p>
         <div className="truncate text-xs text-muted-foreground">{subtitle}</div>
         {below}
       </div>

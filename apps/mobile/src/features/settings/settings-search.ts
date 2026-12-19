@@ -1,7 +1,8 @@
 import { foldSearchQuery, rankSearchItems, scoreSearchTerms } from "@drgloo/shared/paletteSearch";
+import { m } from "../../i18n/messages";
 import { msg } from "gt-react-native";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 
 import type { SettingsPageTarget } from "./components/settings-page-targets";
 
@@ -66,6 +67,7 @@ const SETTINGS_SEARCH_TERMS = {
     msg("hardware keyboard", { $context: "settings search keyword" }),
   ],
   SettingsVoice: [
+    msg("Raw audio"),
     msg("microphone", { $context: "settings search keyword" }),
     msg("dictation", { $context: "settings search keyword" }),
     msg("transcription", { $context: "settings search keyword" }),
@@ -128,6 +130,17 @@ const SETTINGS_SEARCH_TERMS = {
     msg("queue", { $context: "settings search keyword" }),
     msg("steer", { $context: "settings search keyword" }),
     msg("while the agent is running", { $context: "settings search keyword" }),
+    msg("attachments", { $context: "settings search keyword" }),
+    msg("resize image attachments", { $context: "settings search keyword" }),
+    msg("image resizing", { $context: "settings search keyword" }),
+    msg("downscale", { $context: "settings search keyword" }),
+    msg("2000px", { $context: "settings search keyword" }),
+    msg("full resolution", { $context: "settings search keyword" }),
+    msg("original size", { $context: "settings search keyword" }),
+    msg("haptics", { $context: "settings search keyword" }),
+    msg("streaming haptics", { $context: "settings search keyword" }),
+    msg("vibration", { $context: "settings search keyword" }),
+    msg("vibrate", { $context: "settings search keyword" }),
   ],
   SettingsArchive: [
     msg("archive", { $context: "settings search keyword" }),
@@ -166,6 +179,8 @@ const SETTINGS_SEARCH_TERMS = {
     msg("beta", { $context: "settings search keyword" }),
     msg("fast worktree checkout", { $context: "settings search keyword" }),
     msg("clone cache", { $context: "settings search keyword" }),
+    msg("background compaction", { $context: "settings search keyword" }),
+    msg("agent feedback", { $context: "settings search keyword" }),
   ],
   SettingsEnvironmentMaintenance: [
     msg("updates", { $context: "settings search keyword" }),

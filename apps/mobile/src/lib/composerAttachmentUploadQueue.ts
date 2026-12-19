@@ -1,8 +1,9 @@
 import { EnvironmentId, type ServerConfig } from "@drgloo/contracts";
+import { m } from "../i18n/messages";
 import { clampFileAttachmentUploadBytes } from "@drgloo/client-runtime/state/attachments";
 import type { AttachmentUploadStatus } from "@drgloo/client-runtime/state/attachment-uploads";
 import { msg } from "gt-react-native";
-import { m, type MessageResolver } from "../i18n/messages";
+import type { MessageResolver } from "../i18n/messages";
 
 import { parseLegacyNewTaskDraftKey } from "../state/new-task-draft-key";
 import type { DraftComposerAttachment } from "./composerImages";

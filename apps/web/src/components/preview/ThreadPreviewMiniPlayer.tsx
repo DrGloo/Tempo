@@ -1,5 +1,4 @@
 import { thrownErrorMessage } from "@drgloo/client-runtime/errors";
-import { m } from "~/i18n/messages";
 import { FILL_PREVIEW_VIEWPORT, type ScopedThreadRef } from "@drgloo/contracts";
 import { previewPdfAssetUrl } from "@drgloo/shared/preview";
 import { useEnvironmentHttpBaseUrl } from "~/state/environments";
@@ -16,6 +15,7 @@ import { T, useGT } from "gt-react";
 import { create } from "zustand";
 import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey } from "@drgloo/client-runtime/environment";
+import { useMessages } from "~/i18n/messages";
 
 import { useChatCanvas } from "../chat/ChatCanvasContext";
 import type { ChatCanvasPreview } from "../chat/chatCanvasLayout";
@@ -40,8 +40,10 @@ import {
 import { useBrowserLayoutZoomFactor } from "~/browser/useBrowserLayoutZoomFactor";
 import { Button } from "~/components/ui/button";
 import { toastManager } from "~/components/ui/toast";
+import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { cn } from "~/lib/utils";
+import { useOwnerWindow } from "~/lib/ownerWindow";
 import { useThreadPreviewState } from "~/previewStateStore";
 import {
   type PreviewMiniPlayerSize,
@@ -49,8 +51,10 @@ import {
   type PreviewMiniPlayerState,
   browserMiniPlayerSource,
   previewMiniPlayerSourceKey,
+  previewMiniPlayerSourceThreadRef,
   usePreviewMiniPlayerStore,
 } from "~/previewMiniPlayerStore";
+import { whenPreviewTabKnown } from "~/previewStateStore";
 import { useRightPanelStore } from "~/rightPanelStore";
 import { useDeviceState } from "~/state/device";
 
@@ -220,8 +224,15 @@ export function ThreadPreviewMiniPlayer({ threadRef, miniPlayer }: Props) {
   );
 }
 
-function BrowserMiniPlayer({ threadRef, tabId, miniPlayer }: Props & { readonly tabId: string }) {
+function BrowserMiniPlayer({
+  threadRef: hostRef,
+  tabId,
+  miniPlayer,
+}: Props & { readonly tabId: string }) {
+  const m = useMessages();
   const gt = useGT();
+  const threadRef = previewMiniPlayerSourceThreadRef(hostRef, miniPlayer.source);
+  const foreign = threadRef !== hostRef;
   const httpBaseUrl = useEnvironmentHttpBaseUrl(threadRef.environmentId);
   const { serverEpoch, snapshot, desktopOverlay, serverTab, sourceSize } =
     useBrowserMiniPlayerSource(threadRef, tabId);
@@ -239,8 +250,8 @@ function BrowserMiniPlayer({ threadRef, tabId, miniPlayer }: Props & { readonly 
   );
 
   const openInPanel = () => {
-    usePreviewMiniPlayerStore.getState().close(threadRef);
-    useRightPanelStore.getState().openBrowser(threadRef, tabId);
+    usePreviewMiniPlayerStore.getState().close(hostRef);
+    useRightPanelStore.getState().openBrowser(hostRef, tabId);
   };
 
   const toggleNativePictureInPicture = async () => {
@@ -283,12 +294,12 @@ function BrowserMiniPlayer({ threadRef, tabId, miniPlayer }: Props & { readonly 
 
   return (
     <MiniPlayerShell
-      threadRef={threadRef}
+      threadRef={hostRef}
       miniPlayer={miniPlayer}
       sourceSize={sourceSize}
       label={gt("Floating browser preview")}
       recording={recording}
-      onOpenInPanel={openInPanel}
+      onOpenInPanel={foreign ? undefined : openInPanel}
       pillActions={
         canPopOut ? (
           <Tooltip>
@@ -343,7 +354,15 @@ function BrowserMiniPlayer({ threadRef, tabId, miniPlayer }: Props & { readonly 
                   true,
                 )
               }
-              onPopup={(popupTabId) => showPreviewPopup(threadRef, popupTabId, "floating")}
+              onPopup={(popupTabId) =>
+                foreign
+                  ? whenPreviewTabKnown(threadRef, popupTabId, () =>
+                      usePreviewMiniPlayerStore
+                        .getState()
+                        .open(hostRef, browserMiniPlayerSource(popupTabId, threadRef.threadId)),
+                    )
+                  : showPreviewPopup(threadRef, popupTabId, "floating")
+              }
               className="size-full"
             />
           </div>
@@ -454,7 +473,8 @@ function MiniPlayerShell({
   readonly miniPlayer: PreviewMiniPlayerState;
   readonly sourceSize: PreviewMiniPlayerSize;
   readonly label: string;
-  readonly onOpenInPanel: () => void;
+  /** Absent for another thread's browser, which the host's panel cannot hold. */
+  readonly onOpenInPanel: (() => void) | undefined;
   readonly pillActions?: ReactNode;
   readonly recording?: boolean;
   readonly cornerRadius?: (frame: PreviewMiniPlayerSize) => number;
@@ -468,6 +488,8 @@ function MiniPlayerShell({
   const [pillOpen, setPillOpen] = useState(false);
   const handleTappedRef = useRef(false);
   const handleRef = useRef<HTMLDivElement | null>(null);
+  // The player's own window: a thread pop-out is another one.
+  const view = useOwnerWindow();
   // oxlint-disable-next-line tempo/no-unreasoned-state-sync -- document pointerdown listener closes the open pill on an outside press
   useEffect(() => {
     if (!pillOpen) return;
@@ -475,9 +497,9 @@ function MiniPlayerShell({
       if (event.target instanceof Node && handleRef.current?.contains(event.target)) return;
       setPillOpen(false);
     };
-    document.addEventListener("pointerdown", dismiss, true);
-    return () => document.removeEventListener("pointerdown", dismiss, true);
-  }, [pillOpen]);
+    view.document.addEventListener("pointerdown", dismiss, true);
+    return () => view.document.removeEventListener("pointerdown", dismiss, true);
+  }, [pillOpen, view]);
   const container = canvas?.container ?? null;
   const sourceKey = previewMiniPlayerSourceKey(miniPlayer.source);
   const heldSourceKey = streamedSourceKey(threadRef, sourceKey);
@@ -525,12 +547,12 @@ function MiniPlayerShell({
   });
   // oxlint-disable-next-line tempo/no-unreasoned-state-sync -- window blur ends a gesture whose release went to another window, and unmount ends one in progress
   useEffect(() => {
-    window.addEventListener("blur", endInterruptedGesture);
+    view.addEventListener("blur", endInterruptedGesture);
     return () => {
-      window.removeEventListener("blur", endInterruptedGesture);
+      view.removeEventListener("blur", endInterruptedGesture);
       useHeldSourceSize.setState((state) => (state?.key === heldSourceKey ? null : state), true);
     };
-  }, [heldSourceKey]);
+  }, [heldSourceKey, view]);
 
   const beginGesture = (
     event: ReactPointerEvent<HTMLElement>,
@@ -647,8 +669,8 @@ function MiniPlayerShell({
                   <span className="size-2 rounded-full bg-destructive motion-safe:animate-status-pulse" />
                 </span>
               ) : null}
-              <Tooltip>
-                <TooltipTrigger
+              {onOpenInPanel ? (
+                <SharedTooltipTrigger
                   render={
                     <Button
                       variant="ghost"
@@ -658,13 +680,11 @@ function MiniPlayerShell({
                       onClick={onOpenInPanel}
                     />
                   }
+                  label={<T>Open in right panel</T>}
                 >
                   <PanelRightIcon />
-                </TooltipTrigger>
-                <TooltipPopup side="top">
-                  <T>Open in right panel</T>
-                </TooltipPopup>
-              </Tooltip>
+                </SharedTooltipTrigger>
+              ) : null}
               {pillActions}
               <Tooltip>
                 <TooltipTrigger

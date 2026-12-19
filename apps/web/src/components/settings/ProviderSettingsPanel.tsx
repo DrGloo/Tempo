@@ -1,4 +1,5 @@
 import { SettingsGroup } from "./SettingsGroup";
+import { m } from "~/i18n/messages";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import {
   AuthSettingsWriteScope,
@@ -44,7 +45,7 @@ import * as Result from "effect/Result";
 import { PlusIcon } from "lucide-react";
 import { useContext, useRef, useState, type ReactNode } from "react";
 import { msg, T, useGT, Var } from "gt-react";
-import { m as resolveNow, type MessageResolver, useMessages } from "../../i18n/messages";
+import { type MessageResolver, useMessages } from "../../i18n/messages";
 
 import { isDesktopLocalConnectionTarget } from "../../connection/desktopLocal";
 import {
@@ -97,6 +98,7 @@ import {
   EmptyTitle,
 } from "../ui/empty";
 import { ScrollArea } from "../ui/scroll-area";
+import { Switch } from "../ui/switch";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { stackedThreadToast, toastManager } from "../ui/toast";
@@ -153,7 +155,7 @@ async function confirmProviderInstanceRemoval(
   question: string,
   consequence = "",
 ): Promise<boolean> {
-  const message = `${question}\n${resolveNow(msg("Its saved settings, including any custom binary path, will be removed."))}${consequence}`;
+  const message = `${question}\n${m(msg("Its saved settings, including any custom binary path, will be removed."))}${consequence}`;
   const confirmed = await settlePromise(() =>
     ensureLocalApi().dialogs.confirm(message, { variant: "destructive" }),
   );
@@ -380,6 +382,7 @@ function ProviderSettingsPanelContent(target: ProviderSettingsTarget) {
     if (
       !target.scoped &&
       (searchTargetId === searchableSetting("provider-health-check-interval").id ||
+        searchTargetId === searchableSetting("provider-auto-update").id ||
         searchTargetId === searchableSetting("usage-providers").id) &&
       !selectedEnvironmentCanRenderSettings &&
       searchableEnvironmentId !== undefined
@@ -572,6 +575,7 @@ export function EnvironmentProviderSettings({
   readonly projectIds?: readonly ProjectId[];
   readonly readOnly?: boolean;
 }) {
+  const resolveNow = useMessages();
   const searchableSetting = useSearchableSetting();
   const gt = useGT();
   const registry = useContext(RegistryContext);
@@ -581,6 +585,7 @@ export function EnvironmentProviderSettings({
   const canAddProvider =
     !readOnly && managedPolicy?.limits?.providers?.allowedDrivers?.length !== 0;
   const canWriteSettings = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
+  const canManageProviders = useEnvironmentScope(environmentId, AuthProvidersManageScope);
   const canRefreshProviders = useEnvironmentScope(environmentId, AuthOrchestrationReadScope);
   const updateSettings = useUpdateEnvironmentSettings(environmentId);
   const updateModelPreferences = useUpdateEnvironmentModelPreferences(environmentId);
@@ -1179,6 +1184,23 @@ export function EnvironmentProviderSettings({
 
       <SettingsSection title={gt("Advanced")}>
         <SettingsRow
+          {...searchableSetting("provider-auto-update")}
+          settingKeys={["autoUpdateProviders"]}
+          description={gt(
+            "Install newer provider CLIs when no agent is working. Needs provider update checks; pinned or manually installed CLIs are left alone.",
+          )}
+          control={
+            <Switch
+              checked={settings.autoUpdateProviders}
+              disabled={readOnly || !canManageProviders}
+              onCheckedChange={(checked) =>
+                updateSettings({ autoUpdateProviders: Boolean(checked) })
+              }
+              aria-label={gt("Automatically update provider CLIs")}
+            />
+          }
+        />
+        <SettingsRow
           id={searchableSetting("provider-health-check-interval").id}
           title={
             <span className="inline-flex items-center gap-1.5">
@@ -1244,7 +1266,9 @@ export function EnvironmentProviderSettings({
                 }
               />
               <span className="text-xs text-muted-foreground">
-                <T>seconds</T>
+                {gt("{count, plural, =1 {second} other {seconds}}", {
+                  count: providerHealthRefreshIntervalSeconds,
+                })}
               </span>
             </div>
           }

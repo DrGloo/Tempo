@@ -133,6 +133,7 @@ const makeSupervisor = Effect.fn("TestEnvironmentCommands.makeSupervisor")(funct
     subscribeServerConfig: (input = {}) => client.subscribeServerConfig(input),
     ready: Effect.void,
     probe: Effect.void,
+    awaitingReply: Effect.succeed(false),
     inboundFrames: Effect.succeed(0),
     closed: Effect.never,
   };

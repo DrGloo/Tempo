@@ -3,8 +3,9 @@ import {
   type ActiveTurnComposerAction,
 } from "@drgloo/client-runtime/state/composer-dispatch";
 import { msg } from "gt-react-native";
+import { m } from "../../i18n/messages";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 
 import type { FollowUpBehavior } from "../../lib/followUpBehavior";
 

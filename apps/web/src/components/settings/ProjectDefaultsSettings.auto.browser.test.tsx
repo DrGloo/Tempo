@@ -76,6 +76,7 @@ vi.mock(import("../../state/environments"), async (original) => ({
     ],
   })) as never,
   useEnvironmentProviders: (() => new Map([[environmentId, providers]])) as never,
+  useEnvironmentProvidersIgnoringCheckedAt: (() => new Map([[environmentId, providers]])) as never,
 }));
 vi.mock(import("./AutoModeSettings"), () => ({ AutoModeSettingsRows: (() => null) as never }));
 vi.mock(import("./settingsLayout"), async (original) => ({

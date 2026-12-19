@@ -1,9 +1,10 @@
 import { thrownErrorMessage } from "@drgloo/client-runtime/errors";
+import { m } from "~/i18n/messages";
 import type { DesktopBridge, DesktopUpdateChannel, DesktopUpdateState } from "@drgloo/contracts";
 import { acceptsTrackSwitchRelease } from "@drgloo/shared/cliRelease";
 import { msg } from "gt-react";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 
 type TrackSwitchBridge = Pick<DesktopBridge, "setUpdateChannel">;
 

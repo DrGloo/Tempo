@@ -129,7 +129,7 @@ self-hosted.example.test
     assert.deepStrictEqual(asked, [["glab", "auth", "status", "--hostname", scenario.host]]);
     assert.strictEqual(verdict.provider?.kind, "gitlab");
     assert.strictEqual(verdict.settled, true);
-  }),
+  }).pipe(Effect.provideService(SpawnExecutableResolution, onPath)),
 );
 
 it.effect("claims an SSH remote whose web host is the one glab is signed in to", () =>
@@ -163,5 +163,5 @@ it.effect("claims an SSH remote whose web host is the one glab is signed in to",
       },
     });
     assert.strictEqual(verdict.provider?.kind, "gitlab");
-  }),
+  }).pipe(Effect.provideService(SpawnExecutableResolution, onPath)),
 );

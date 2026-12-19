@@ -32,6 +32,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Fiber from "effect/Fiber";
+
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
@@ -49,7 +50,6 @@ import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as DirectEndpoints from "../environment/DirectEndpoints.ts";
 import * as ServerConfig from "../config.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
-import { CodexProviderCapabilitiesV2 } from "../orchestration-v2/Adapters/CodexAdapterV2.ts";
 import * as CommandOutputHub from "../orchestration-v2/CommandOutputHub.ts";
 import * as EffectOutbox from "../orchestration-v2/EffectOutbox.ts";
 import * as EffectWorker from "../orchestration-v2/EffectWorker.ts";
@@ -58,20 +58,22 @@ import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ResourceCleanupService from "../orchestration-v2/ResourceCleanupService.ts";
-import * as ProviderReplayHarness from "../orchestration-v2/testkit/ProviderReplayHarness.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
+
 import * as DocumentText from "../provider/DocumentText.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as GuestShareService from "./GuestShareService.ts";
+import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 
 const instanceId = ProviderInstanceId.make("codex");
 const adapter = {
   instanceId,
   driver: ProviderDriverKind.make("codex"),
-  getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
+  getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
   planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
   openSession: () => Effect.die("No provider process needed for guest shares"),
-} as ProviderAdapter.ProviderAdapterV2["Service"];
+} satisfies ProviderAdapter.ProviderAdapter["Service"];
 const layerDatabase = SqlitePersistence.layerMemory;
 const layerOrchestration = Layer.mergeAll(
   layerDatabase,
@@ -84,7 +86,6 @@ const layerOrchestration = Layer.mergeAll(
   ),
 );
 
-// The address the server reports guests can reach. Tests set it to null to simulate losing it.
 const hostname = Ref.makeUnsafe<string | null>("env.tempo.test");
 const endpoints = Effect.map(Ref.get(hostname), (value) =>
   value === null ? [] : [{ kind: "tailnet" as const, httpBaseUrl: `https://${value}/` }],
@@ -93,9 +94,7 @@ const layerEndpoints = Layer.mock(DirectEndpoints.DirectEndpoints)({
   resolve: () => endpoints,
   resolveAvailable: () => endpoints,
 });
-const layerProviders = Layer.mock(ProviderRegistry.ProviderRegistry)({
-  getProviders: Effect.succeed([]),
-});
+const layerProviders = ProviderRegistry.layerEmpty;
 const layerConfig = ServerConfig.layerTest(process.cwd(), { prefix: "tempo-guest-share-" });
 // The real cleanup also closes terminals, previews and devices; these tests only need the files gone.
 const layerCleanup = Layer.effect(
@@ -130,8 +129,8 @@ const layerTest = GuestShareService.layer.pipe(
     ),
   ),
   Layer.provide(layerProviders),
-  Layer.provideMerge(ServerSettings.layerTest({ guestSharingEnabled: true })),
   Layer.provide(layerEndpoints),
+  Layer.provideMerge(ServerSettings.layerTest({ guestSharingEnabled: true })),
   Layer.provide(ServerSecretStore.layer),
   Layer.provide(DocumentText.layer),
   Layer.provideMerge(layerConfig),
@@ -498,7 +497,7 @@ it.effect("sends the guest no owner paths, branches, checkpoint files or subagen
           status: "running",
           cwd: worktreePath,
           model: null,
-          capabilities: CodexProviderCapabilitiesV2,
+          capabilities: CodexProviderCapabilities,
           extensionStatuses: [],
           createdAt: now,
           updatedAt: now,
@@ -1232,10 +1231,10 @@ it.effect("refuses too many files, too many bytes, and images that are not what 
       attachmentsDir,
       attachment: message!.attachments![2]!,
     });
-    assert.equal(
-      yield* (yield* FileSystem.FileSystem).readFileString(`${document}.txt`),
-      "Available",
-    );
+    assert.isNotNull(document);
+    const extracted = yield* DocumentText.resolveExtractedTextPath(document);
+    assert.isDefined(extracted);
+    assert.equal(yield* (yield* FileSystem.FileSystem).readFileString(extracted), "Available");
   }).pipe(Effect.scoped, Effect.provide(layerTest)),
 );
 
@@ -1403,7 +1402,7 @@ it.effect("sends a guest's files as the guest's message and keeps them the guest
 
 it.effect("serves the shared thread's files to its guest, never another thread's", () =>
   Effect.gen(function* () {
-    const { orchestrator, guestShares, session, shareId } = yield* joinedGuest;
+    const { orchestrator, guestShares, session } = yield* joinedGuest;
     // Another thread's guest attaches a file.
     const other = yield* shareThreadFor(ThreadId.make("thread:other-share"));
     const otherGuest = yield* guestShares.redeem({ credential: other.credential, name: "Eve" });
@@ -1463,7 +1462,6 @@ it.effect("serves the shared thread's files to its guest, never another thread's
       )).reason,
       "stale_page",
     );
-    assert.isDefined(shareId);
   }).pipe(Effect.scoped, Effect.provide(layerTest)),
 );
 

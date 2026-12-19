@@ -30,7 +30,7 @@ import { Branch, msg, T, useGT } from "gt-react";
 import { useId, useState } from "react";
 
 import { useOpenLink } from "~/browser/useOpenLink";
-import { m, useMessages } from "~/i18n/messages";
+import { useMessages } from "~/i18n/messages";
 
 import { shortcutLabelForCommand } from "~/keybindings";
 import { pullRequestEnvironment } from "~/state/pullRequests";
@@ -121,6 +121,7 @@ export function PullRequestActionsMenu({
     | "headBranch"
     | "capabilities"
     | "viewerPermissions"
+    | "mergeQueue"
     | "maintainerCanModify"
   >;
   /** When the detail was last read; the detail itself keeps its older stamp across refreshes. */
@@ -204,8 +205,8 @@ export function PullRequestActionsMenu({
       setMaintainerEditsChoice(previousChoice);
       toastManager.add({
         type: "error",
-        title: m(msg("Could not save maintainer access")),
-        description: readableFailure(squashAtomCommandFailure(result), m(msg("Try again."))),
+        title: resolve(msg("Could not save maintainer access")),
+        description: readableFailure(squashAtomCommandFailure(result), resolve(msg("Try again."))),
       });
       return;
     }
@@ -385,7 +386,7 @@ export function PullRequestActionsMenu({
             {autoMergeArmed && can("disable-auto-merge") ? (
               <MenuItem disabled={actionPending} onClick={() => void perform("disable-auto-merge")}>
                 <PullRequestGlyph.merged className="size-3.5" />
-                <T>Disable auto-merge</T>
+                {detail.mergeQueue ? <T>Remove from queue</T> : <T>Disable auto-merge</T>}
               </MenuItem>
             ) : showsAutoMerge ? (
               <MenuItem

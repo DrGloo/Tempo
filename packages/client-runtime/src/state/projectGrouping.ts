@@ -84,6 +84,7 @@ export function isRepositoryRootProject(
 export function selectGroupDefaultProject<
   TProject extends Pick<EnvironmentProject, "workspaceRoot" | "repositoryIdentity">,
 >(projects: ReadonlyArray<TProject>): TProject | undefined {
+  if (projects.length < 2) return projects[0];
   return projects.find(isRepositoryRootProject) ?? projects[0];
 }
 
@@ -102,6 +103,22 @@ export function resolveProjectDisplayTitle(
   _settings: ProjectGroupingSettings,
 ): string {
   return project.title;
+}
+
+export function memberIconFallbacks<
+  TProject extends Pick<EnvironmentProject, "environmentId" | "id">,
+>(
+  members: ReadonlyArray<TProject>,
+  representative: Pick<TProject, "environmentId" | "id">,
+  member: Pick<TProject, "environmentId" | "id">,
+) {
+  const others = groupIconFallbacks(members, member);
+  const first = others.find(
+    (candidate) =>
+      candidate.environmentId === representative.environmentId &&
+      candidate.id === representative.id,
+  );
+  return first ? [first, ...others.filter((candidate) => candidate !== first)] : others;
 }
 
 export function derivePhysicalProjectKeyFromPath(environmentId: string, cwd: string): string {
@@ -251,13 +268,47 @@ export function resolveScratchProjectScopeKey(
     : key;
 }
 
+export function isSubfolderOfRepositoryGroup(
+  groupKey: string,
+  member: Pick<EnvironmentProject, "repositoryIdentity" | "workspaceRoot">,
+): boolean {
+  return (
+    member.repositoryIdentity != null &&
+    groupKey === repositoryGroupingKeyOf(member.repositoryIdentity) &&
+    Boolean(deriveRepositoryRelativeProjectPath(member))
+  );
+}
+
+function singleGroupRenameTitle(
+  groupKey: string,
+  members: ReadonlyArray<
+    Pick<EnvironmentProject, "title" | "hasCustomTitle" | "repositoryIdentity" | "workspaceRoot">
+  >,
+): string | null {
+  // A rename reaches only the checkouts that exist at that moment; one added later, on any
+  // environment, still has its folder title. A renamed subfolder doesn't name the repository.
+  const renamedTitles = uniqueNonEmptyValues(
+    members
+      .filter(
+        (member) =>
+          member.hasCustomTitle === true && !isSubfolderOfRepositoryGroup(groupKey, member),
+      )
+      .map((member) => member.title),
+  );
+  return renamedTitles.length === 1 ? renamedTitles[0]! : null;
+}
+
 export function deriveProjectGroupLabel(input: {
   readonly groupKey: string;
   readonly representative: Pick<EnvironmentProject, "title" | "repositoryIdentity">;
   readonly members: ReadonlyArray<
-    Pick<EnvironmentProject, "title" | "hasCustomTitle" | "repositoryIdentity">
+    Pick<EnvironmentProject, "title" | "hasCustomTitle" | "repositoryIdentity" | "workspaceRoot">
   >;
 }): string {
+  const renamedTitle = singleGroupRenameTitle(input.groupKey, input.members);
+  if (renamedTitle !== null) {
+    return renamedTitle;
+  }
   const sharedTitles = uniqueNonEmptyValues(input.members.map((member) => member.title));
   const sharedDisplayNames = uniqueNonEmptyValues(
     input.members.map((member) =>
@@ -482,5 +533,8 @@ export function sortProjectsByGroupOrder<
   });
   const rankOf = (project: TProject) =>
     rankByProject.get(`${project.environmentId}\0${project.id}`) ?? groups.length;
-  return [...projects].sort((left, right) => rankOf(left) - rankOf(right));
+  return projects
+    .map((project) => ({ project, rank: rankOf(project) }))
+    .sort((left, right) => left.rank - right.rank)
+    .map(({ project }) => project);
 }

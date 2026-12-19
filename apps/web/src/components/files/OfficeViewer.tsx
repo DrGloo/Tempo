@@ -1,13 +1,16 @@
-import { thrownErrorMessage } from "@drgloo/client-runtime/errors";
+import { FilePasswordPrompt } from "./FilePasswordPrompt";
 /* oxlint-disable react/no-array-index-key -- Spreadsheet rows and columns retain their source positions. */
 import { formatAttachmentSize } from "@drgloo/client-runtime/state/attachments";
+import { useFormattingLocale } from "~/i18n/I18nProvider";
 import type { OfficePreviewKind } from "@drgloo/shared/filePreview";
 import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
-import { msg, T, useGT } from "gt-react";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { m, useMessages } from "~/i18n/messages";
+import { msg, T, useGT, useMessages } from "gt-react";
+import { useEffectEvent, lazy, Suspense, useContext, useEffect, useRef, useState } from "react";
+
+import { useStableCallback } from "~/hooks/useStableCallback";
 
 import VirtualTablePreview from "./VirtualTablePreview";
+import { PreviewPositionKey } from "./previewPosition";
 
 import {
   Select,
@@ -17,10 +20,22 @@ import {
   SelectValue,
 } from "~/components/ui/select";
 
-import { FileSurfaceAction, FileSurfaceLoading, FileSurfaceNotice } from "./fileSurfaceChrome";
-import { OFFICE_PREVIEW_MAX_BYTES, type OfficeWorkerResult } from "./officePreviewProtocol";
-import { previewFailureText } from "./previewFailureMessages";
+import {
+  FileSurfaceAction,
+  FileSurfaceFailure,
+  FileSurfaceLoading,
+  FileSurfaceNotice,
+} from "./fileSurfaceChrome";
+import {
+  officePreviewDownloadLimit,
+  type OfficeFileSource,
+  type OfficeWorkerResult,
+} from "./officePreviewProtocol";
+import { readBoundedDocument } from "./readBoundedDocument";
+import { previewDownloadFailure, type PreviewFailure } from "./previewFailure";
+import { previewErrorText, previewFailureText } from "./previewFailureMessages";
 
+const EpubViewer = lazy(() => import("./EpubViewer"));
 const DocumentPages = lazy(() => import("./DocumentPages"));
 const NotebookPreview = lazy(() => import("./NotebookPreview"));
 
@@ -28,39 +43,11 @@ type Workbook = Extract<OfficeWorkerResult, { type: "ods" }>;
 
 const OpenXmlOfficeViewer = lazy(() => import("./OpenXmlOfficeViewer"));
 
-async function readOfficeFile(src: string, signal: AbortSignal) {
-  const response = await fetch(src, { signal });
-  if (!response.ok)
-    throw new Error(m(msg("The file could not be loaded. Close it and try again.")));
-  if (Number(response.headers.get("content-length")) > OFFICE_PREVIEW_MAX_BYTES)
-    throw new Error(m(msg("Preview limited to files under 50 MB.")));
-  const reader = response.body?.getReader();
-  if (!reader) throw new Error(m(msg("The file is unavailable.")));
-  const chunks: Uint8Array<ArrayBuffer>[] = [];
-  let size = 0;
-  try {
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      size += value.length;
-      if (size > OFFICE_PREVIEW_MAX_BYTES)
-        throw new Error(m(msg("Preview limited to files under 50 MB.")));
-      chunks.push(value);
-    }
-  } finally {
-    await reader.cancel();
-  }
-  return new Blob(chunks).arrayBuffer();
-}
-
-export default function OfficeViewer(props: {
-  readonly src: string;
-  readonly name: string;
-  readonly kind: OfficePreviewKind;
-  readonly sizeBytes?: number;
-  readonly allowLargeFile: boolean;
-  readonly onLoadAnyway: () => void;
-}) {
+export default function OfficeViewer(
+  props: OfficeFileSource & {
+    readonly kind: OfficePreviewKind;
+  },
+) {
   if (props.kind === "docx" || props.kind === "xlsx" || props.kind === "pptx")
     return (
       <Suspense fallback={<FileSurfaceLoading />}>
@@ -70,15 +57,19 @@ export default function OfficeViewer(props: {
   return <ExtendedOfficeViewer {...props} />;
 }
 
-function ExtendedOfficeViewer(props: {
-  readonly src: string;
-  readonly name: string;
-  readonly kind: OfficePreviewKind;
-  readonly sizeBytes?: number;
-}) {
+function ExtendedOfficeViewer(props: OfficeFileSource & { readonly kind: OfficePreviewKind }) {
   const gt = useGT();
   const messages = useMessages();
+  const readMessages = useEffectEvent(() => messages);
+  const locale = useFormattingLocale();
+  const [epub, setEpub] = useState<Extract<OfficeWorkerResult, { type: "epub" }> | null>(null);
+  const [epubPage, setEpubPage] = useState<Extract<
+    OfficeWorkerResult,
+    { type: "epub-page" }
+  > | null>(null);
+  const [incorrectPassword, setIncorrectPassword] = useState<boolean | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [downloadTooLarge, setDownloadTooLarge] = useState<PreviewFailure | null>(null);
   const [sheetPages, setSheetPages] = useState(new Map<string, string[][]>());
   const pendingPages = useRef(new Set<string>());
   const [previewDocument, setDocument] = useState<Extract<
@@ -89,20 +80,22 @@ function ExtendedOfficeViewer(props: {
     OfficeWorkerResult,
     { type: "notebook" }
   > | null>(null);
+  const [sheetCopy, setSheetCopy] = useState<Extract<
+    OfficeWorkerResult,
+    { type: "sheet-copy" }
+  > | null>(null);
   const [workbook, setWorkbook] = useState<Workbook | null>(null);
   const [count, setCount] = useState(0);
   const [fileSize, setFileSize] = useState(props.sizeBytes);
   const [page, setPage] = useState(0);
+  const filePositionKey = useContext(PreviewPositionKey);
   const workerRef = useRef<Worker | null>(null);
+  const selectedSheet = useRef(0);
+  const submitPassword = useRef<((password: string) => void) | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // oxlint-disable-next-line tempo/no-unreasoned-state-sync -- Own the Office fetch, preparation worker, and timeout for this source and release them on cleanup.
   useEffect(() => {
     const controller = new AbortController();
-    if ((props.sizeBytes ?? 0) > OFFICE_PREVIEW_MAX_BYTES) {
-      // oxlint-disable-next-line react/set-state-in-effect -- The file metadata can reject the preview before loading bytes or engines.
-      setError(m(msg("Preview limited to files under 50 MB.")));
-      return;
-    }
     const worker = new Worker(new URL("./officePreview.worker.ts", import.meta.url), {
       type: "module",
     });
@@ -113,18 +106,35 @@ function ExtendedOfficeViewer(props: {
       worker.terminate();
       if (timerRef.current) clearTimeout(timerRef.current);
     };
-    timerRef.current = setTimeout(
-      () => fail(m(msg("This document took too long to preview. Open it in another app."))),
-      30_000,
-    );
+    const startTimeout = () =>
+      setTimeout(
+        () =>
+          fail(
+            readMessages()(msg("This document took too long to preview. Open it in another app.")),
+          ),
+        30_000,
+      );
+    if (!props.allowLargeFile) timerRef.current = startTimeout();
+    submitPassword.current = (password) => {
+      timerRef.current = startTimeout();
+      worker.postMessage({ type: "unlock", password }, []);
+    };
     worker.addEventListener("error", () =>
-      fail(m(msg("Could not load the Office viewer. Close the file and try again."))),
+      fail(readMessages()(msg("Could not load the Office viewer. Close the file and try again."))),
     );
     worker.addEventListener("message", (event: MessageEvent<OfficeWorkerResult>) => {
       if (controller.signal.aborted) return;
       const result = event.data;
-      if (result.type === "error") fail(previewFailureText(result));
-      else if (result.type === "document") {
+      if (result.type === "password") {
+        if (timerRef.current) clearTimeout(timerRef.current);
+        setIncorrectPassword(result.incorrect);
+      } else if (result.type === "error") fail(previewFailureText(result, readMessages()));
+      else if (result.type === "epub") {
+        if (timerRef.current) clearTimeout(timerRef.current);
+        setEpub(result);
+      } else if (result.type === "epub-page") {
+        setEpubPage(result);
+      } else if (result.type === "document") {
         if (timerRef.current) clearTimeout(timerRef.current);
         setDocument(result);
         setCount(result.pages.length > 1 ? result.pages.length : 0);
@@ -135,6 +145,9 @@ function ExtendedOfficeViewer(props: {
         if (timerRef.current) clearTimeout(timerRef.current);
         setWorkbook(result);
         setCount(result.sheets.length);
+        worker.postMessage({ type: "sheet-copy", sheet: selectedSheet.current }, []);
+      } else if (result.type === "sheet-copy") {
+        setSheetCopy(result);
       } else if (result.type === "sheet-page") {
         const key = `${result.sheet}:${result.index}`;
         pendingPages.current.delete(key);
@@ -146,24 +159,52 @@ function ExtendedOfficeViewer(props: {
         });
       }
     });
-    void readOfficeFile(props.src, controller.signal)
+    void readBoundedDocument(
+      props.src,
+      controller.signal,
+      props.allowLargeFile ? Infinity : officePreviewDownloadLimit(props.kind),
+      { sizeBytes: props.sizeBytes },
+    )
       .then((bytes) => {
         if (!controller.signal.aborted) {
+          if (props.allowLargeFile) timerRef.current = startTimeout();
           setFileSize(bytes.byteLength);
           worker.postMessage({ type: "open", kind: props.kind, bytes }, [bytes]);
         }
       })
-      .catch((cause: unknown) =>
-        fail(thrownErrorMessage(cause, m) ?? m(msg("Could not read this file."))),
-      );
+      .catch((cause: unknown) => {
+        if (controller.signal.aborted) return;
+        setDownloadTooLarge(previewDownloadFailure(cause));
+        fail(
+          previewErrorText(cause, readMessages()(msg("Could not read this file.")), readMessages()),
+        );
+      });
     return () => {
+      submitPassword.current = null;
       controller.abort();
       worker.terminate();
       workerRef.current = null;
       if (timerRef.current) clearTimeout(timerRef.current);
     };
-  }, [props.src, props.kind, props.sizeBytes]);
-  const selectPage = setPage;
+  }, [props.src, props.kind, props.sizeBytes, props.allowLargeFile]);
+  const selectPage = (index: number) => {
+    if (workbook && index !== selectedSheet.current) {
+      selectedSheet.current = index;
+      workerRef.current?.postMessage({ type: "sheet-copy", sheet: index });
+    }
+    setPage(index);
+  };
+  const loadEpubPage = useStableCallback((index: number) =>
+    workerRef.current?.postMessage({ type: "epub-page", index }),
+  );
+  if (error && downloadTooLarge)
+    return (
+      <FileSurfaceFailure
+        message={error}
+        downloadSize={{ src: props.src, sizeBytes: downloadTooLarge?.sizeBytes }}
+        onLoadAnyway={props.allowLargeFile ? undefined : props.onLoadAnyway}
+      />
+    );
   if (error)
     return (
       <div
@@ -178,52 +219,62 @@ function ExtendedOfficeViewer(props: {
         </p>
       </div>
     );
+  if (incorrectPassword !== null)
+    return (
+      <FilePasswordPrompt
+        incorrect={incorrectPassword}
+        onSubmit={(password) => {
+          setIncorrectPassword(null);
+          submitPassword.current?.(password);
+        }}
+      />
+    );
   if (notebook)
     return (
       <Suspense fallback={<FileSurfaceLoading />}>
         <NotebookPreview notebook={notebook} sizeBytes={fileSize} />
       </Suspense>
     );
+  if (epub)
+    return (
+      <Suspense fallback={<FileSurfaceLoading />}>
+        <EpubViewer
+          name={props.name}
+          book={epub}
+          response={epubPage}
+          sizeBytes={fileSize}
+          loadPage={loadEpubPage}
+        />
+      </Suspense>
+    );
   const sheet = workbook?.sheets[page];
+  const copyText = sheetCopy?.sheet === page ? sheetCopy.text : undefined;
   const documentPage = previewDocument?.pages[page];
   const navigation = workbook ? "sheet" : (previewDocument?.navigation ?? "slide");
   const documentCount = previewDocument?.pages.length ?? 0;
   const sheetName = (index: number) =>
     workbook?.sheets[index]?.name ?? gt("Sheet {number}", { number: String(index + 1) });
   const pageTitle = (index: number) =>
-    previewDocument?.pages[index]?.title ??
-    (navigation === "chapter"
-      ? gt("Chapter {number}", { number: String(index + 1) })
-      : gt("Page {number}", { number: String(index + 1) }));
+    previewDocument?.pages[index]?.title ?? gt("Page {number}", { number: String(index + 1) });
   const documentDetails =
-    navigation === "chapter"
-      ? gt("Chapter {page} of {count}", { page: String(page + 1), count: String(documentCount) })
-      : navigation === "slide"
-        ? gt("{count, plural, one {{count} slide} other {{count} slides}}", {
-            count: documentCount,
-          })
-        : navigation === "sheet"
-          ? gt("{count, plural, one {{count} sheet} other {{count} sheets}}", {
-              count: documentCount,
-            })
-          : gt("{count, plural, one {{count} page} other {{count} pages}}", {
-              count: documentCount,
-            });
+    navigation === "slide"
+      ? gt("{count, plural, =1 {{count} slide} other {{count} slides}}", { count: documentCount })
+      : gt("{count, plural, =1 {{count} page} other {{count} pages}}", { count: documentCount });
   const previousLabel = {
+    chapter: gt("Previous chapter"),
     sheet: gt("Previous sheet"),
     page: gt("Previous page"),
     slide: gt("Previous slide"),
-    chapter: gt("Previous chapter"),
   }[navigation];
   const nextLabel = {
+    chapter: gt("Next chapter"),
     sheet: gt("Next sheet"),
     page: gt("Next page"),
     slide: gt("Next slide"),
-    chapter: gt("Next chapter"),
   }[navigation];
   const sizeDetails =
     fileSize !== undefined
-      ? ` · ${fileSize === 0 ? gt("0 bytes") : formatAttachmentSize(fileSize, messages, undefined)}`
+      ? ` · ${fileSize === 0 ? gt("0 bytes") : formatAttachmentSize(fileSize, messages, locale)}`
       : "";
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -259,29 +310,6 @@ function ExtendedOfficeViewer(props: {
                 </SelectPopup>
               </Select>
             </div>
-          ) : previewDocument?.navigation === "chapter" ? (
-            <div className="min-w-0 flex-1">
-              <Select
-                value={page}
-                onValueChange={(value) => {
-                  if (value !== null) selectPage(value);
-                }}
-              >
-                <SelectTrigger
-                  aria-label={gt("Chapter", { $context: "noun, book chapter picker" })}
-                  size="xs"
-                >
-                  <SelectValue>{documentPage ? pageTitle(page) : undefined}</SelectValue>
-                </SelectTrigger>
-                <SelectPopup>
-                  {previewDocument.pages.map((item, index) => (
-                    <SelectItem key={index} value={index}>
-                      {item.title ?? pageTitle(index)}
-                    </SelectItem>
-                  ))}
-                </SelectPopup>
-              </Select>
-            </div>
           ) : (
             <span className="flex-1 text-center tabular-nums" aria-live="polite">
               {navigation === "slide"
@@ -304,25 +332,23 @@ function ExtendedOfficeViewer(props: {
           role="status"
         >
           {gt("Sheet {page} of {count}", { page: String(page + 1), count: String(count) })} ·{" "}
-          {gt("{count, plural, one {{formatted} row} other {{formatted} rows}}", {
+          {gt("{count, plural, =1 {{formatted} row} other {{formatted} rows}}", {
+            formatted: sheet.rowCount.toLocaleString(locale),
             count: sheet.rowCount,
-            formatted: sheet.rowCount.toLocaleString(),
           })}{" "}
           ·{" "}
-          {gt("{count, plural, one {{formatted} column} other {{formatted} columns}}", {
+          {gt("{count, plural, =1 {{formatted} column} other {{formatted} columns}}", {
+            formatted: sheet.columns.toLocaleString(locale),
             count: sheet.columns,
-            formatted: sheet.columns.toLocaleString(),
           })}
           {sizeDetails}
         </div>
       ) : null}
       {documentPage ? (
         <>
-          {props.kind !== "epub" ? (
-            <FileSurfaceNotice>
-              <T>Text and images. Layout and embedded objects may differ from the original.</T>
-            </FileSurfaceNotice>
-          ) : null}
+          <FileSurfaceNotice>
+            <T>Text and images. Layout and embedded objects may differ from the original.</T>
+          </FileSurfaceNotice>
           <Suspense fallback={<FileSurfaceLoading />}>
             <DocumentPages
               html={documentPage.html}
@@ -346,22 +372,35 @@ function ExtendedOfficeViewer(props: {
           </FileSurfaceNotice>
           {sheet.rowCount === 0 ? (
             <p className="p-6 text-xs text-muted-foreground">
-              <T>This sheet is empty.</T>
+              {sheet.truncated ? (
+                <T>This sheet has values beyond the previewed columns.</T>
+              ) : (
+                <T>This sheet is empty.</T>
+              )}
             </p>
           ) : (
-            <VirtualTablePreview
-              key={page}
-              name={`${props.name}: ${sheetName(page)}`}
-              count={sheet.rowCount}
-              columns={sheet.columns}
-              getRows={(index) => (index === 0 ? sheet.rows : sheetPages.get(`${page}:${index}`))}
-              loadPage={(index) => {
-                const key = `${page}:${index}`;
-                if (pendingPages.current.has(key)) return;
-                pendingPages.current.add(key);
-                workerRef.current?.postMessage({ type: "sheet-page", sheet: page, index });
-              }}
-            />
+            <PreviewPositionKey
+              value={filePositionKey === null ? null : `${filePositionKey}:${page}`}
+            >
+              <VirtualTablePreview
+                key={page}
+                name={`${props.name}: ${sheetName(page)}`}
+                count={sheet.rowCount}
+                columns={sheet.columns}
+                rowIndexes={sheet.rowIndexes}
+                columnIndexes={sheet.columnIndexes}
+                {...(copyText === undefined
+                  ? {}
+                  : { onCopyAll: (clipboard) => clipboard.setData("text/plain", copyText) })}
+                getRows={(index) => (index === 0 ? sheet.rows : sheetPages.get(`${page}:${index}`))}
+                loadPage={(index) => {
+                  const key = `${page}:${index}`;
+                  if (pendingPages.current.has(key)) return;
+                  pendingPages.current.add(key);
+                  workerRef.current?.postMessage({ type: "sheet-page", sheet: page, index });
+                }}
+              />
+            </PreviewPositionKey>
           )}
         </>
       ) : (

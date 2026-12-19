@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+
 import { Appearance, Keyboard, View } from "react-native";
 import {
   CommonActions,

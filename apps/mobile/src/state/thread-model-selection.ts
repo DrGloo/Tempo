@@ -1,5 +1,11 @@
-import { runAtomCommand, squashAtomCommandFailure } from "@drgloo/client-runtime/state/runtime";
+import { m } from "../i18n/messages";
+import {
+  isAtomCommandInterrupted,
+  runAtomCommand,
+  squashAtomCommandFailure,
+} from "@drgloo/client-runtime/state/runtime";
 import { errorDisplayMessage } from "@drgloo/client-runtime/errors";
+import { type MessageResolver } from "../i18n/messages";
 import {
   AuthOrchestrationOperateScope,
   type EnvironmentId,
@@ -11,7 +17,6 @@ import {
 import { scopedThreadKey } from "../lib/scopedEntities";
 import * as Dialog from "../components/ui/Dialog";
 import { msg } from "gt-react-native";
-import { m } from "../i18n/messages";
 import { appAtomRegistry } from "./atom-registry";
 import { activeComposerDraftKey, getQueuedRunEdit, isQueuedRunEditSaving } from "./queued-run-edit";
 import { readEnvironmentScope } from "./session";
@@ -29,6 +34,7 @@ export function selectThreadModel(
     readonly draftKey?: string;
   },
   value: ModelSelection,
+  m: MessageResolver,
 ): void {
   const threadKey = scopedThreadKey(ref.environmentId, ref.threadId);
   // Its own object, so an older reply for an equal pick cannot release this one.
@@ -59,7 +65,7 @@ export function selectThreadModel(
     // Released on the reply, so a later change from another client shows.
     if (result._tag === "Success") {
       releaseComposerDraftModelSelection(threadKey, modelSelection);
-    } else {
+    } else if (!isAtomCommandInterrupted(result)) {
       const error = squashAtomCommandFailure(result);
       Dialog.alert(
         m(msg("Could not apply model selection")),

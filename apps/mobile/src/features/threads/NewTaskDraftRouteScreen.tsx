@@ -1,4 +1,5 @@
 import * as Dialog from "../../components/ui/Dialog";
+import { m } from "../../i18n/messages";
 import { errorDisplayMessage } from "@drgloo/client-runtime/errors";
 import {
   CommonActions,
@@ -18,7 +19,6 @@ import {
 } from "@drgloo/client-runtime/state/runtime";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { AppText as Text } from "../../components/ui/AppText";
-import { m } from "../../i18n/messages";
 import { useProjects } from "../../state/entities";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { rootNavigationRef } from "../../lib/rootNavigation";
@@ -69,9 +69,11 @@ const branchCheckouts = makeNewTaskBranchCheckouts({
   onFailure: (request, result) => {
     if (!isAtomCommandInterrupted(result)) {
       const error = squashAtomCommandFailure(result);
-      Dialog.alert(
-        m(msg("Could not switch branch")),
-        errorDisplayMessage(error, m) ?? m(msg("The branch could not be checked out.")),
+      void Promise.resolve(m).then((m) =>
+        Dialog.alert(
+          m(msg("Could not switch branch")),
+          errorDisplayMessage(error, m) ?? m(msg("The branch could not be checked out.")),
+        ),
       );
     }
     rootNavigationRef.dispatch({

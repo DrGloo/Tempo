@@ -7,7 +7,11 @@ import * as Option from "effect/Option";
 import { NoProjectsHero } from "../components/NoProjectsHero";
 import { WelcomePage } from "../components/onboarding/WelcomePage";
 import { useNewThreadHandler } from "../hooks/useHandleNewThread";
-import { useEnvironments, usePrimaryEnvironmentId } from "../state/environments";
+import {
+  useEnvironmentCatalogReady,
+  useEnvironmentIdentities,
+  usePrimaryEnvironmentId,
+} from "../state/environments";
 
 const decodeEnvironmentId = Schema.decodeOption(EnvironmentId);
 
@@ -31,7 +35,8 @@ function WelcomeRouteView() {
       ? Option.getOrUndefined(decodeEnvironmentId(hash.slice(hash.indexOf(":") + 1)))
       : undefined;
   const primaryEnvironmentId = usePrimaryEnvironmentId();
-  const { environments, isReady } = useEnvironments();
+  const environments = useEnvironmentIdentities();
+  const isReady = useEnvironmentCatalogReady();
   // Trust the id only once the catalog has it.
   const waitingForCatalog =
     !isReady && (resumeEnvironmentId !== undefined || primaryEnvironmentId === null);
@@ -43,7 +48,7 @@ function WelcomeRouteView() {
     (resumeKnown ? resumeEnvironmentId : undefined) ??
     (reviewProjects ? null : primaryEnvironmentId);
   // The root can remount this pending outlet after navigation; do not reopen setup.
-  const isWelcomeRoute = useLocation({ select: (location) => location.pathname === "/welcome" });
+  const isWelcomeRoute = useLocation({ select: ({ pathname }) => /^\/welcome\/?$/.test(pathname) });
   const [dismissed, setDismissed] = useState(false);
   const openNewThread = useNewThreadHandler();
   if (waitingForCatalog) return null;
@@ -52,6 +57,12 @@ function WelcomeRouteView() {
     <WelcomePage
       key={environmentId}
       environmentId={environmentId}
+      reviewProjects={reviewProjects}
+      onCancel={
+        reviewProjects
+          ? () => void navigate({ to: "/settings/projects", replace: true })
+          : undefined
+      }
       onDone={async (projectRef) => {
         setDismissed(true);
         if (projectRef !== undefined) {

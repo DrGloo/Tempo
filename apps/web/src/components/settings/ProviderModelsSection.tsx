@@ -1,7 +1,7 @@
 import { ArrowDownIcon, ArrowUpIcon, PencilIcon, PlusIcon, StarIcon, XIcon } from "lucide-react";
 import { msg, T, useGT } from "gt-react";
 import { useMessages } from "../../i18n/messages";
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useId, useRef, useState } from "react";
 import {
   ProviderDriverKind,
   type ProviderInstanceId,
@@ -147,6 +147,7 @@ export function ProviderModelsSection({
   const addAttemptRef = useRef(0);
   const [filter, setFilter] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const errorId = useId();
   const [editingSlug, setEditingSlug] = useState<string | null>(null);
   const editAttemptRef = useRef(0);
   const listRef = useRef<HTMLDivElement>(null);
@@ -354,6 +355,7 @@ export function ProviderModelsSection({
       <div className="flex flex-wrap items-center justify-between gap-2">
         {showFilter ? (
           <Input
+            dir="auto"
             value={filter}
             onChange={(event) => setFilter(event.target.value)}
             onKeyDown={(event) => {
@@ -404,10 +406,10 @@ export function ProviderModelsSection({
         {driverKind !== "antigravity" && !isAdding ? (
           <Button
             type="button"
-            size="xs"
+            size="xs-multiline"
             variant="ghost-muted"
             // The ghost padding would inset the label from the column edge the toggles align to.
-            className="-me-2 ml-auto"
+            className="-me-2 ml-auto max-w-full"
             onClick={() => setIsAdding(true)}
           >
             <PlusIcon className="size-3" />
@@ -470,6 +472,9 @@ export function ProviderModelsSection({
         <div className="mt-3 flex flex-col gap-2 sm:flex-row">
           <Input
             id={`provider-instance-${instanceId}-custom-model`}
+            aria-label={gt("Model ID")}
+            aria-invalid={error !== null}
+            aria-describedby={error ? errorId : undefined}
             size="sm"
             autoFocus
             readOnly={isSaving}
@@ -505,7 +510,9 @@ export function ProviderModelsSection({
       ) : null}
 
       {driverKind !== "antigravity" && error ? (
-        <p className="mt-2 text-xs text-destructive">{error}</p>
+        <p id={errorId} role="alert" className="mt-2 text-xs text-destructive">
+          {error}
+        </p>
       ) : null}
     </div>
   );
@@ -589,7 +596,9 @@ const ProviderModelRow = memo(function ProviderModelRow({
               <span tabIndex={0} className="flex min-w-0 items-baseline gap-2 overflow-hidden" />
             }
           >
-            <span className={cn(nameClassName, "max-w-full shrink-0 truncate")}>{model.name}</span>
+            <span dir="auto" className={cn(nameClassName, "max-w-full shrink-0 truncate")}>
+              {model.name}
+            </span>
             {model.name !== model.slug ? (
               <code className="truncate font-mono text-2xs text-muted-foreground/70">
                 {model.slug}
@@ -597,7 +606,7 @@ const ProviderModelRow = memo(function ProviderModelRow({
             ) : null}
           </TooltipTrigger>
           <TooltipPopup side="top" align="start">
-            <div>{model.name}</div>
+            <div dir="auto">{model.name}</div>
             {model.name !== model.slug ? (
               <code className="font-mono text-2xs text-muted-foreground">{model.slug}</code>
             ) : null}

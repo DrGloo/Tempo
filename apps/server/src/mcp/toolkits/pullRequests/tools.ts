@@ -1,4 +1,6 @@
 import {
+  GitCommandFailureReason,
+  GitManagerFailureReason,
   McpCapabilityUnavailableError,
   OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpFailure,
@@ -162,11 +164,29 @@ export class PullRequestGuideFailedError extends Schema.TaggedError<PullRequestG
   }
 }
 
+/** Why a call failed on this machine, not at the host: from this toolkit, GitManager, or Git. */
+export const PullRequestLocalFailure = Schema.Union([
+  Schema.Literals([
+    "project-unreadable",
+    "several-repositories",
+    "unknown-host",
+    "push-hooks-declined",
+    "push-hooks-unconfirmed",
+    "push-hooks-changing",
+    "push-hooks-unapproved",
+    "git-failed",
+  ]),
+  GitManagerFailureReason,
+  GitCommandFailureReason,
+]);
+export type PullRequestLocalFailure = typeof PullRequestLocalFailure.Type;
+
 export class PullRequestForgeError extends Schema.TaggedError<PullRequestForgeError>()(
   "PullRequestForgeError",
   {
     detail: Schema.optional(Schema.String),
     reason: Schema.optional(SourceControlFailureReason),
+    local: Schema.optional(PullRequestLocalFailure),
     cause: Schema.optional(Schema.Defect()),
   },
 ) {
@@ -502,7 +522,7 @@ export type ReadPullRequestGuideResult = typeof ReadPullRequestGuideResult.Type;
 
 const WritePullRequestGuidesTool = Tool.make("write_pull_request_guides", {
   description:
-    "Write review guides for up to 20 PRs (the tour in the PR Guide tab). Returns once runs start. Each run takes minutes in a temporary checkout. A run for the same head is joined. Read with `read_pull_request_guide`. Fails while guides are off.",
+    "Start PR Guide tours for up to 20 PRs. Joins runs for the same head. Runs take minutes in temp checkouts. Use `read_pull_request_guide`. Fails if guides are off.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     pullRequests: Schema.Array(GuideTarget).check(Schema.isMinLength(1), Schema.isMaxLength(20)),
@@ -518,8 +538,7 @@ const WritePullRequestGuidesTool = Tool.make("write_pull_request_guides", {
   .annotate(Tool.OpenWorld, true);
 
 const ReadPullRequestGuideTool = Tool.make("read_pull_request_guide", {
-  description:
-    "Read a PR's stored review guide and run state. `guide` is null when none exists. Never starts a run.",
+  description: "Read the stored PR guide (null if absent) and run state. Never starts a run.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     ...GuideTarget.fields,
@@ -536,7 +555,7 @@ const ReadPullRequestGuideTool = Tool.make("read_pull_request_guide", {
 
 export const ThreadPullRequestInput = Schema.Struct({
   environmentId: OrchestratorMcpEnvironmentTarget,
-  number: Schema.optional(PositiveInt.annotate({ description: "Default: the branch's PR." })),
+  number: Schema.optional(PositiveInt.annotate({ description: "Default: branch PR." })),
   repository: Schema.optional(TrimmedNonEmptyString),
 });
 export type ThreadPullRequestInput = typeof ThreadPullRequestInput.Type;
@@ -547,13 +566,17 @@ export const PullRequestReadSection = Schema.Literals([
   "threads",
   "comments",
   "diff",
+  "artifacts",
 ]);
 export type PullRequestReadSection = typeof PullRequestReadSection.Type;
+
+export const PullRequestArtifactSelector = Schema.Union([PositiveInt, TrimmedNonEmptyString]);
 
 const ReadComment = Schema.Struct({
   author: Schema.NullOr(Schema.String),
   body: Schema.String,
   createdAt: Schema.String,
+  editedAt: Schema.optional(Schema.String),
 });
 
 export const ReadPullRequestResult = Schema.Struct({
@@ -585,6 +608,22 @@ export const ReadPullRequestResult = Schema.Struct({
   }),
   body: Schema.optional(Schema.String),
   checkRuns: Schema.optional(Schema.Array(PullRequestCheck)),
+  artifacts: Schema.optional(
+    Schema.Struct({
+      items: Schema.Array(
+        Schema.Struct({
+          number: PositiveInt,
+          name: Schema.String,
+          type: Schema.String,
+          commitSha: Schema.NullOr(Schema.String),
+          updatedAt: Schema.String,
+          body: Schema.optional(Schema.String),
+          truncated: Schema.optional(Schema.Literal(true)),
+        }),
+      ),
+      nextCursor: Schema.NullOr(Schema.String),
+    }),
+  ),
   conversation: Schema.optional(
     Schema.Struct({
       reviewThreads: Schema.optional(
@@ -652,6 +691,14 @@ export const CreatePullRequestResult = Schema.Struct({
   created: Schema.Boolean.annotate({
     description: "False when the branch already had an open PR.",
   }),
+  stack: Schema.optional(
+    Schema.Struct({
+      number: Schema.Int,
+      url: Schema.String,
+      /** Bottom to top. */
+      numbers: Schema.Array(Schema.Int),
+    }),
+  ),
   note: Schema.optional(Schema.String),
   next: Schema.optional(Schema.String),
 });
@@ -675,15 +722,20 @@ export const MergePullRequestResult = Schema.Struct({
 export type MergePullRequestResult = typeof MergePullRequestResult.Type;
 
 const ReadPullRequestTool = Tool.make("pull_request_read", {
-  description: "Read a PR's state and check counts. `include` adds detail.",
+  description: "PR state and check counts.",
   parameters: Schema.Struct({
     ...ThreadPullRequestInput.fields,
     include: Schema.optional(
       Schema.Array(PullRequestReadSection).annotate({
-        description: "threads: unresolved review threads.",
+        description: "threads: unresolved. artifacts: GitHub metadata.",
       }),
     ),
     includeResolved: Schema.optional(Schema.Boolean),
+    artifact: Schema.optional(
+      PullRequestArtifactSelector.annotate({
+        description: "Body by number or first exact name. Follow artifacts.nextCursor.",
+      }),
+    ),
     cursor: Schema.optional(TrimmedNonEmptyString),
   }),
   success: ReadPullRequestResult,
@@ -741,6 +793,9 @@ const CreatePullRequestTool = Tool.make("pull_request_create", {
         "Visible to writers only; the branch never reaches origin. Fails on a host without private PRs.",
     }),
     labels: Schema.optional(UpdateNames),
+    stack: Schema.optional(Schema.Boolean).annotate({
+      description: "false: don't join the base PR's stack.",
+    }),
   }),
   success: CreatePullRequestResult,
   failure: PullRequestToolError,

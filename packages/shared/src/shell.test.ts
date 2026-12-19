@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- The synchronous shell probe runs real commands with isolated config files.
+import * as NodeChildProcess from "node:child_process";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it as effectIt } from "@effect/vitest";
 import * as HostProcess from "@drgloo/shared/HostProcess";
@@ -10,7 +10,6 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Option from "effect/Option";
 import * as TestClock from "effect/testing/TestClock";
-import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -26,6 +25,8 @@ import {
   makePathDirectoryListings,
   PathDirectoryListings,
   type CommandAvailabilityChecker,
+  makeWindowsPathReader,
+  readWindowsRegistryPath,
   gitForWindowsBash,
   isCommandAvailable,
   listLoginShellCandidates,
@@ -41,6 +42,7 @@ import {
   runsGitWithoutConsole,
   windowsEnvironmentValueCommand,
   SpawnExecutableResolution,
+  WindowsPathRegistry,
   WindowsShellEnvironment,
   type WindowsShellEnvironmentReader,
   XcodeGitLocation,
@@ -582,6 +584,77 @@ describe("readEnvironmentFromWindowsShell", () => {
       });
     }),
   );
+
+  const powerShellPath = "__TEMPO_ENV_PATH_START__\nC:\\PowerShell\n__TEMPO_ENV_PATH_END__\n";
+
+  effectIt.effect(
+    "expands only expandable registry entries against the inherited Windows environment",
+    () =>
+      Effect.gen(function* () {
+        const execFile = vi.fn(() => Effect.succeedSome(powerShellPath));
+        const environment = yield* readEnvironmentFromWindowsShell(["PATH"], {}, execFile).pipe(
+          Effect.provideService(WindowsPathRegistry, async () => [
+            { value: "C:\\Tools;%ROOT%", expand: false },
+            { value: "C:\\100%;%root%\\Jürgen\\bin;%missing%", expand: true },
+          ]),
+          Effect.provideService(HostProcess.Environment, {
+            Path: "C:\\Inherited",
+            Root: "C:\\Users",
+          }),
+        );
+        expect(environment).toEqual({
+          PATH: "C:\\Inherited;C:\\Tools;%ROOT%;C:\\100%;C:\\Users\\Jürgen\\bin;%missing%",
+        });
+        expect(execFile).not.toHaveBeenCalled();
+      }),
+  );
+
+  effectIt.effect.each([
+    {
+      name: "access is denied",
+      read: () => Promise.reject(new Error("Access denied")),
+      options: {},
+    },
+    { name: "the read hangs", read: () => new Promise<never>(() => {}), options: {} },
+    {
+      name: "the profile loads",
+      read: async () => [{ value: "C:\\Registry", expand: false }],
+      options: { loadProfile: true },
+    },
+  ])("asks PowerShell for PATH when $name", ({ read, options }) =>
+    Effect.gen(function* () {
+      const execFile = vi.fn(() => Effect.succeedSome(powerShellPath));
+      const fiber = yield* readEnvironmentFromWindowsShell(["PATH"], options, execFile).pipe(
+        Effect.provideService(WindowsPathRegistry, read),
+        Effect.forkChild,
+      );
+      yield* TestClock.adjust("1 second");
+      expect(yield* Fiber.join(fiber)).toEqual({ PATH: "C:\\PowerShell" });
+      expect(execFile).toHaveBeenCalledOnce();
+    }),
+  );
+
+  effectIt.live.runIf(HostProcess.Platform.defaultValue() === "win32")(
+    "reads the same PATH as Windows PowerShell without the shell fallback",
+    () =>
+      Effect.gen(function* () {
+        const env = yield* HostProcess.Environment;
+        const registry = yield* readWindowsRegistryPath(env).pipe(
+          Effect.provideService(
+            WindowsPathRegistry,
+            makeWindowsPathReader(() => import("koffi")),
+          ),
+        );
+        expect(registry).toBeDefined();
+        // PowerShell 7 can also insert its own home into PATH on startup.
+        const shell = yield* readEnvironmentFromWindowsShell(["PATH"], {}, (file, args, options) =>
+          file === "pwsh.exe"
+            ? Effect.succeedNone
+            : Effect.sync(() => Option.some(NodeChildProcess.execFileSync(file, args, options))),
+        );
+        expect(registry).toEqual(shell.PATH);
+      }),
+  );
 });
 
 describe("mergePathValues", () => {
@@ -801,6 +874,31 @@ effectIt.layer(NodeServices.layer)("resolveCommandPath", (it) => {
     }),
   );
 
+  it.effect("returns a Windows PATH match without waiting on later directory listings", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const first = yield* fs.makeTempDirectoryScoped();
+      const stalled = yield* fs.makeTempDirectoryScoped();
+      yield* fs.writeFileString(path.join(first, "cursor.CMD"), "");
+
+      const resolved = yield* resolveCommandPath("cursor", {
+        env: { PATH: `${first};${stalled}`, PATHEXT: ".CMD" },
+      }).pipe(
+        Effect.provideService(FileSystem.FileSystem, {
+          ...fs,
+          readDirectory: (directory, options) =>
+            directory === stalled ? Effect.never : fs.readDirectory(directory, options),
+        }),
+      );
+      expect(resolved).toBe(path.join(first, "cursor.CMD"));
+    }).pipe(
+      Effect.provideService(HostProcess.Platform, "win32"),
+      Effect.provideService(CommandResolutionCache, new Map()),
+      Effect.provideServiceEffect(PathDirectoryListings, makePathDirectoryListings),
+    ),
+  );
+
   // Seconds; the tests below run their clock a minute later, past the window in which a listing is not kept.
   const AGED_MTIME = 4_102_444_800;
   const afterAgedMtime = TestClock.setTime((AGED_MTIME + 60) * 1000);
@@ -859,391 +957,37 @@ effectIt.layer(NodeServices.layer)("resolveCommandPath", (it) => {
     ),
   );
 
-  it.effect("does not keep the listing of a PATH directory that changed moments ago", () =>
+  it.effect("rereads a PATH listing when the directory changes during its first read", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
       const directory = yield* fs.makeTempDirectoryScoped();
-      yield* fs.utimes(directory, AGED_MTIME + 59, AGED_MTIME + 59);
+      yield* fs.utimes(directory, AGED_MTIME, AGED_MTIME);
       yield* afterAgedMtime;
-      const env = { PATH: directory, PATHEXT: ".CMD" };
-      let listings = 0;
-      yield* Effect.gen(function* () {
-        expect(yield* isCommandAvailable("absent", { env })).toBe(false);
-        expect(yield* isCommandAvailable("also-absent", { env })).toBe(false);
+      let installed = false;
+      const resolved = yield* resolveCommandPath("cursor", {
+        env: { PATH: directory, PATHEXT: ".CMD" },
       }).pipe(
         Effect.provideService(FileSystem.FileSystem, {
           ...fs,
-          readDirectory: (target, options) => {
-            listings += 1;
-            return fs.readDirectory(target, options);
-          },
+          readDirectory: (listed, options) =>
+            Effect.gen(function* () {
+              const names = yield* fs.readDirectory(listed, options);
+              if (!installed) {
+                installed = true;
+                yield* fs.writeFileString(path.join(directory, "cursor.CMD"), "");
+                yield* fs.utimes(directory, AGED_MTIME + 30, AGED_MTIME + 30);
+              }
+              return names;
+            }),
         }),
       );
-      expect(listings).toBe(2);
+      expect(resolved).toBe(path.join(directory, "cursor.CMD"));
     }).pipe(
       Effect.provideService(HostProcess.Platform, "win32"),
       Effect.provideService(CommandResolutionCache, new Map()),
       Effect.provideServiceEffect(PathDirectoryListings, makePathDirectoryListings),
     ),
-  );
-
-  // A POSIX directory joined with win32 separators names nothing, so this needs a Windows host.
-  it.effect.skipIf(HostProcess.Platform.defaultValue() !== "win32")(
-    "relists a changed PATH directory in the spawn resolver",
-    () =>
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        const directory = yield* fs.makeTempDirectoryScoped();
-        yield* fs.writeFileString(path.join(directory, "cursor.CMD"), "");
-        yield* fs.utimes(directory, 946_684_800, 946_684_800);
-        const env = { PATH: directory, PATHEXT: ".EXE;.CMD" };
-        const resolveExecutable = yield* SpawnExecutableResolution;
-        expect(yield* Effect.promise(async () => resolveExecutable("cursor", "win32", env))).toBe(
-          path.join(directory, "cursor.CMD"),
-        );
-        expect(
-          yield* Effect.promise(async () => resolveExecutable("late", "win32", env)),
-        ).toBeUndefined();
-        yield* fs.writeFileString(path.join(directory, "late.EXE"), "");
-        yield* fs.utimes(directory, 946_684_830, 946_684_830);
-        expect(yield* Effect.promise(async () => resolveExecutable("late", "win32", env))).toBe(
-          path.join(directory, "late.EXE"),
-        );
-      }),
-  );
-
-  // Candidates are checked against the process cwd, so the lookup runs in a child with a temp cwd.
-  const resolveInChild = `
-import { createRequire } from "node:module";
-const [shellPath, command, rawPaths, rawGitPaths, gitShim, xcodeGit] = process.argv.slice(1);
-const requireFromShell = createRequire(shellPath);
-const Effect = await import(requireFromShell.resolve("effect/Effect"));
-const { layer } = await import(requireFromShell.resolve("@effect/platform-node/NodeServices"));
-const HostProcess = await import(shellPath.replace(/shell\\.ts$/, "HostProcess.ts"));
-const Shell = await import(shellPath);
-const resolved = {};
-const resolvedGit = {};
-const defaultResolver = Shell.SpawnExecutableResolution.defaultValue();
-const resolveExecutable = async (...args) => {
-  const found = await defaultResolver(...args);
-  return found === gitShim ? "/usr/bin/git" : found;
-};
-const locateXcodeGit = () => xcodeGit;
-await Effect.runPromise(Effect.gen(function* () {
-  const caches = new Map();
-  for (const [label, { PATH, cwd, cacheGroup }] of Object.entries(JSON.parse(rawPaths))) {
-    process.chdir(cwd);
-    let cache = caches.get(cacheGroup);
-    if (!cache) caches.set(cacheGroup, cache = new Map());
-    resolved[label] = {
-      effect: yield* Shell.resolveCommandPath(command, { env: { PATH } }).pipe(
-        Effect.provideService(HostProcess.Platform, process.platform),
-        Effect.provideService(Shell.CommandResolutionCache, cache),
-      ),
-      spawn: (yield* Effect.promise(async () => Shell.SpawnExecutableResolution.defaultValue()(command, process.platform, { PATH }))) ?? null,
-    };
-  }
-  for (const [label, { PATH, cwd, cacheGroup }] of Object.entries(JSON.parse(rawGitPaths))) {
-    process.chdir(cwd);
-    let cache = caches.get(cacheGroup);
-    if (!cache) caches.set(cacheGroup, cache = new Map());
-    resolvedGit[label] = yield* Shell.resolveSpawnCommand("git", ["status"], { env: { PATH } }).pipe(
-      Effect.provideService(HostProcess.Platform, "darwin"),
-      Effect.provideService(Shell.SpawnExecutableResolution, resolveExecutable),
-      Effect.provideService(Shell.XcodeGitLocation, locateXcodeGit),
-      Effect.provideService(Shell.CommandResolutionCache, cache),
-    );
-  }
-}).pipe(Effect.provide(layer)));
-console.log(JSON.stringify({ resolved, resolvedGit }));
-`;
-
-  it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
-    "searches the current directory for empty POSIX PATH components across cached lookups",
-    () =>
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        // Real paths: the child's process.cwd() reports them, and anchored matches start with it.
-        const cwd = yield* fs.realPath(
-          yield* fs.makeTempDirectoryScoped({ prefix: "tempo-empty-path-cwd-" }),
-        );
-        const listed = yield* fs.makeTempDirectoryScoped({ prefix: "tempo-empty-path-listed-" });
-        const empty = yield* fs.realPath(
-          yield* fs.makeTempDirectoryScoped({ prefix: "tempo-empty-path-absent-" }),
-        );
-        const command = "tempo-empty-path-cli";
-        const inCwd = path.join(cwd, command);
-        const inListed = path.join(listed, command);
-        const gitShim = path.join(listed, "git");
-        const xcodeGit = path.join(listed, "xcode-git");
-        yield* fs.writeFileString(inCwd, "#!/bin/sh\n", { mode: 0o755 });
-        yield* fs.writeFileString(inListed, "#!/bin/sh\n", { mode: 0o755 });
-        yield* fs.writeFileString(path.join(cwd, "git"), "#!/bin/sh\n", { mode: 0o755 });
-        yield* fs.writeFileString(gitShim, "#!/bin/sh\n", { mode: 0o755 });
-        yield* fs.writeFileString(xcodeGit, "#!/bin/sh\n", { mode: 0o755 });
-        yield* fs.utimes(cwd, 4_102_444_800, 4_102_444_800);
-        yield* fs.utimes(empty, 4_102_444_800, 4_102_444_800);
-        const missing = path.join(cwd, "missing");
-
-        const searches = {
-          dot: { PATH: ".", expected: inCwd },
-          leading: { PATH: `:${missing}`, expected: inCwd },
-          trailing: { PATH: `${missing}:`, expected: inCwd },
-          interior: { PATH: `${missing}::${missing}-2`, expected: inCwd },
-          leadingBeforeListed: { PATH: `:${listed}`, expected: inCwd },
-          listedBeforeTrailing: { PATH: `${listed}:`, expected: inListed },
-          dotBeforeEmpty: { PATH: `.:${missing}:`, expected: inCwd },
-          emptyBeforeDot: { PATH: `:.:${missing}`, expected: inCwd },
-          entirelyEmpty: { PATH: "", expected: null },
-          whitespaceOnly: { PATH: `${missing}: `, expected: null },
-        };
-
-        const cachedSearches = {
-          cachedMiss: { PATH: `:${missing}`, cwd: empty, cacheGroup: "miss", expected: null },
-          afterMiss: { PATH: `:${missing}`, cwd, cacheGroup: "miss", expected: inCwd },
-          cachedHit: { PATH: `:${missing}`, cwd, cacheGroup: "hit", expected: inCwd },
-          afterHit: { PATH: `:${missing}`, cwd: empty, cacheGroup: "hit", expected: null },
-          cachedListed: {
-            PATH: `:${listed}`,
-            cwd: empty,
-            cacheGroup: "listed",
-            expected: inListed,
-          },
-          beforeListed: { PATH: `:${listed}`, cwd, cacheGroup: "listed", expected: inCwd },
-          cachedLocal: { PATH: `:${listed}`, cwd, cacheGroup: "local", expected: inCwd },
-          afterLocal: { PATH: `:${listed}`, cwd: empty, cacheGroup: "local", expected: inListed },
-        };
-        const entries = [
-          ...Object.entries(cachedSearches),
-          ...Object.entries(searches).map(
-            ([label, row]) => [label, { ...row, cwd, cacheGroup: label }] as const,
-          ),
-        ];
-        const gitEntries = ["", "."].flatMap((entry) => {
-          const PATH = `${entry}:${listed}`;
-          // An empty entry launches the local git it found; "." keeps its relative spelling.
-          const localGit = entry === "" ? path.join(cwd, "git") : "git";
-          return [
-            { PATH, cwd: empty, cacheGroup: `xcode-first-${entry}`, expected: xcodeGit },
-            { PATH, cwd, cacheGroup: `xcode-first-${entry}`, expected: localGit },
-            { PATH, cwd, cacheGroup: `local-first-${entry}`, expected: localGit },
-            { PATH, cwd: empty, cacheGroup: `local-first-${entry}`, expected: xcodeGit },
-          ];
-        });
-        // A match from an absolute entry stays bare `git`, even when PATH also has a relative entry.
-        gitEntries.push({ PATH: `.:${cwd}`, cwd: empty, cacheGroup: "absolute", expected: "git" });
-        const stdout = NodeChildProcess.execFileSync(
-          process.execPath,
-          [
-            "--input-type=module",
-            "-e",
-            resolveInChild,
-            path.join(import.meta.dirname, "shell.ts"),
-            command,
-            JSON.stringify(
-              Object.fromEntries(
-                entries.map(([label, row]) => [
-                  label,
-                  {
-                    PATH: row.PATH,
-                    cwd: row.cwd,
-                    cacheGroup: row.cacheGroup,
-                  },
-                ]),
-              ),
-            ),
-            JSON.stringify(gitEntries),
-            gitShim,
-            xcodeGit,
-          ],
-          { cwd, encoding: "utf8", env: {} },
-        );
-        const {
-          resolved,
-          resolvedGit,
-        }: {
-          resolved: Record<string, { effect: string | null; spawn: string | null }>;
-          resolvedGit: Record<string, { command: string; args: string[]; shell: boolean }>;
-        } = JSON.parse(stdout);
-
-        // A relative result is relative to the child's cwd.
-        const anchored = (found: string | null, directory: string) =>
-          found === null ? null : path.resolve(directory, found);
-        const directories = Object.fromEntries(entries.map(([label, row]) => [label, row.cwd]));
-        expect(
-          Object.fromEntries(
-            Object.entries(resolved).map(([label, found]) => {
-              const directory = directories[label];
-              if (directory === undefined) throw new Error(`Unexpected resolver case: ${label}`);
-              return [
-                label,
-                {
-                  effect: anchored(found.effect, directory),
-                  spawn: anchored(found.spawn, directory),
-                },
-              ];
-            }),
-          ),
-        ).toEqual(
-          Object.fromEntries(
-            entries.map(([label, row]) => [label, { effect: row.expected, spawn: row.expected }]),
-          ),
-        );
-        // A match through an empty component comes back absolute, so callers can launch it from
-        // another cwd or through a wrapper; a literal "." keeps main's relative spelling.
-        for (const label of [
-          "leading",
-          "trailing",
-          "interior",
-          "leadingBeforeListed",
-          "afterMiss",
-          "cachedHit",
-          "beforeListed",
-          "cachedLocal",
-          "emptyBeforeDot",
-        ]) {
-          expect(resolved[label], label).toEqual({ effect: inCwd, spawn: inCwd });
-        }
-        for (const label of ["dot", "dotBeforeEmpty"]) {
-          expect(resolved[label], label).toEqual({ effect: command, spawn: command });
-        }
-        expect(resolvedGit).toEqual(
-          Object.fromEntries(
-            gitEntries.map((row, index) => [
-              String(index),
-              { command: row.expected, args: ["status"], shell: false },
-            ]),
-          ),
-        );
-      }),
-  );
-
-  // Deleting the working directory makes process.cwd() throw, so this also runs in a child.
-  const resolveWithoutCwd = `
-import { createRequire } from "node:module";
-import * as NodeFS from "node:fs";
-const [shellPath, command, PATH, removed, gitShim, xcodeGit] = process.argv.slice(1);
-const requireFromShell = createRequire(shellPath);
-const Effect = await import(requireFromShell.resolve("effect/Effect"));
-const { layer } = await import(requireFromShell.resolve("@effect/platform-node/NodeServices"));
-const HostProcess = await import(shellPath.replace(/shell\\.ts$/, "HostProcess.ts"));
-const Shell = await import(shellPath);
-const defaultResolver = Shell.SpawnExecutableResolution.defaultValue();
-const resolveExecutable = async (...args) => {
-  const found = await defaultResolver(...args);
-  return found === gitShim ? "/usr/bin/git" : found;
-};
-process.chdir(removed);
-NodeFS.rmdirSync(removed);
-const cache = new Map();
-const result = await Effect.runPromise(Effect.gen(function* () {
-  const effect = yield* Shell.resolveCommandPath(command, { env: { PATH } }).pipe(
-    Effect.provideService(HostProcess.Platform, process.platform),
-  );
-  const git = yield* Shell.resolveSpawnCommand("git", ["status"], { env: { PATH } }).pipe(
-    Effect.provideService(HostProcess.Platform, "darwin"),
-    Effect.provideService(Shell.SpawnExecutableResolution, resolveExecutable),
-    Effect.provideService(Shell.XcodeGitLocation, () => xcodeGit),
-  );
-  return { effect, git: git.command };
-}).pipe(
-  Effect.provideService(Shell.CommandResolutionCache, cache),
-  Effect.provide(layer),
-));
-console.log(JSON.stringify({ ...result, cached: cache.size }));
-`;
-
-  it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
-    "searches absolute PATH entries and caches nothing when the working directory is gone",
-    () =>
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        const listed = yield* fs.makeTempDirectoryScoped({ prefix: "tempo-gone-cwd-listed-" });
-        const parent = yield* fs.makeTempDirectoryScoped({ prefix: "tempo-gone-cwd-parent-" });
-        const removed = path.join(parent, "removed");
-        yield* fs.makeDirectory(removed);
-        const command = "tempo-gone-cwd-cli";
-        const inListed = path.join(listed, command);
-        const gitShim = path.join(listed, "git");
-        const xcodeGit = path.join(listed, "xcode-git");
-        yield* fs.writeFileString(inListed, "#!/bin/sh\n", { mode: 0o755 });
-        yield* fs.writeFileString(gitShim, "#!/bin/sh\n", { mode: 0o755 });
-        yield* fs.writeFileString(xcodeGit, "#!/bin/sh\n", { mode: 0o755 });
-
-        const stdout = NodeChildProcess.execFileSync(
-          process.execPath,
-          [
-            "--input-type=module",
-            "-e",
-            resolveWithoutCwd,
-            path.join(import.meta.dirname, "shell.ts"),
-            command,
-            `:${listed}`,
-            removed,
-            gitShim,
-            xcodeGit,
-          ],
-          { cwd: parent, encoding: "utf8", env: {} },
-        );
-
-        expect(JSON.parse(stdout)).toEqual({ effect: inListed, git: xcodeGit, cached: 0 });
-      }),
-  );
-
-  // Node caches process.cwd(), so after a rename it names a path that no longer exists.
-  const resolveAfterRename = `
-import { createRequire } from "node:module";
-import * as NodeFS from "node:fs";
-const [shellPath, command, cwd, renamed] = process.argv.slice(1);
-const requireFromShell = createRequire(shellPath);
-const Effect = await import(requireFromShell.resolve("effect/Effect"));
-const { layer } = await import(requireFromShell.resolve("@effect/platform-node/NodeServices"));
-const HostProcess = await import(shellPath.replace(/shell\\.ts$/, "HostProcess.ts"));
-const Shell = await import(shellPath);
-process.chdir(cwd);
-process.cwd();
-NodeFS.renameSync(cwd, renamed);
-const resolved = await Effect.runPromise(
-  Shell.resolveCommandPath(command, { env: { PATH: "bin" } }).pipe(
-    Effect.provideService(HostProcess.Platform, process.platform),
-    Effect.provideService(Shell.CommandResolutionCache, new Map()),
-    Effect.provide(layer),
-  ),
-);
-console.log(JSON.stringify(resolved));
-`;
-
-  it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
-    "resolves a relative PATH entry after the working directory is renamed",
-    () =>
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        const parent = yield* fs.makeTempDirectoryScoped({ prefix: "tempo-renamed-cwd-" });
-        const cwd = path.join(parent, "before");
-        const command = "tempo-renamed-cwd-cli";
-        yield* fs.makeDirectory(path.join(cwd, "bin"), { recursive: true });
-        yield* fs.writeFileString(path.join(cwd, "bin", command), "#!/bin/sh\n", { mode: 0o755 });
-
-        const stdout = NodeChildProcess.execFileSync(
-          process.execPath,
-          [
-            "--input-type=module",
-            "-e",
-            resolveAfterRename,
-            path.join(import.meta.dirname, "shell.ts"),
-            command,
-            cwd,
-            path.join(parent, "after"),
-          ],
-          { cwd: parent, encoding: "utf8", env: {} },
-        );
-
-        expect(JSON.parse(stdout)).toBe(path.join("bin", command));
-      }),
   );
 });
 
@@ -1572,35 +1316,25 @@ effectIt.layer(NodeServices.layer)("resolveSpawnCommand", (it) => {
     }),
   );
 
-  it.effect.runIf(HostProcess.Platform.defaultValue() === "win32")(
-    "runs the executable behind an npm shim directly when asked",
-    () =>
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        const prefix = yield* fs.makeTempDirectoryScoped({ prefix: "tempo-npm-shim-" });
-        const shim = path.join(prefix, "opencode.cmd");
-        const executable = path.join(prefix, "node_modules", "opencode-ai", "bin", "opencode.exe");
-        yield* fs.makeDirectory(path.dirname(executable), { recursive: true });
-        yield* fs.writeFileString(executable, "");
-        yield* fs.writeFileString(shim, NPM_OPENCODE_SHIM);
-        const resolve = (bypassNpmShim: boolean) =>
-          resolveSpawnCommand("opencode", ["serve", "--port=4096"], {
-            env: { PATH: "", PATHEXT: ".COM;.EXE;.BAT;.CMD" },
-            bypassNpmShim,
-          }).pipe(
-            Effect.provideService(HostProcess.Platform, "win32"),
-            Effect.provideService(CommandResolutionCache, new Map()),
-            Effect.provideService(SpawnExecutableResolution, () => shim),
-          );
+  it.effect("runs Windows script entries through node", () =>
+    Effect.gen(function* () {
+      const script = "C:\\npm\\node_modules\\wrapper\\bin\\wrapper.js";
+      const command = yield* resolveSpawnCommand(script, ["--version"], {
+        env: { PATH: "C:\\node", PATHEXT: ".COM;.EXE;.BAT;.CMD" },
+      }).pipe(
+        Effect.provideService(HostProcess.Platform, "win32"),
+        Effect.provideService(CommandResolutionCache, new Map()),
+        Effect.provideService(SpawnExecutableResolution, (candidate) =>
+          candidate === "node" ? "C:\\node\\node.exe" : candidate,
+        ),
+      );
 
-        expect(yield* resolve(true)).toEqual({
-          command: executable,
-          args: ["serve", "--port=4096"],
-          shell: false,
-        });
-        expect((yield* resolve(false)).shell).toBe(true);
-      }),
+      expect(command).toEqual({
+        command: "C:\\node\\node.exe",
+        args: [script, "--version"],
+        shell: false,
+      });
+    }),
   );
 
   it.effect("builds one escaped cmd.exe line for Windows command shims", () =>

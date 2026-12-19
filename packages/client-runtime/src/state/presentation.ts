@@ -217,6 +217,25 @@ export interface EnvironmentConnectionSummary {
   /** `connectionError` as marked text; display sites resolve it with `resolveMarkedText`. */
   readonly i18nConnectionError?: MarkedText;
   readonly connectionErrorTraceId: string | null;
+  /**
+   * A machine that is often offline (`alwaysOn: false`) does not answer. That is its normal
+   * state, so a workspace does not wait for it or report it.
+   */
+  readonly isExpectedOffline?: boolean;
+  readonly awaitingApproval?: true;
+}
+
+function isExpectedOffline(
+  environment: Pick<EnvironmentPresentation, "connection" | "serverConfig">,
+): boolean {
+  return (
+    environment.serverConfig?.environment.alwaysOn === false &&
+    environment.connection.phase !== "connected" &&
+    environment.connection.phase !== "available" &&
+    environment.connection.phase !== "error" &&
+    environment.connection.phase !== "unsupported" &&
+    !environment.connection.awaitingApproval
+  );
 }
 
 export function projectEnvironmentConnectionSummary(
@@ -235,6 +254,8 @@ export function projectEnvironmentConnectionSummary(
       ? {}
       : { i18nConnectionError: environment.connection.i18nError }),
     connectionErrorTraceId: environment.connection.traceId,
+    isExpectedOffline: isExpectedOffline(environment),
+    ...(environment.connection.awaitingApproval ? { awaitingApproval: true } : {}),
   };
 }
 
@@ -286,7 +307,9 @@ export function createEnvironmentSummaryAtoms(input: {
         previous.isEnabled === next.isEnabled &&
         previous.connectionState === next.connectionState &&
         previous.connectionError === next.connectionError &&
-        previous.connectionErrorTraceId === next.connectionErrorTraceId
+        previous.connectionErrorTraceId === next.connectionErrorTraceId &&
+        previous.awaitingApproval === next.awaitingApproval &&
+        previous.isExpectedOffline === next.isExpectedOffline
       )
         return previous;
       return next;

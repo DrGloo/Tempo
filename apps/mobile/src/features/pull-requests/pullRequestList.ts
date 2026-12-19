@@ -1,4 +1,20 @@
-import { pullRequestFilterProjects } from "@drgloo/client-runtime/pull-request-project-filter";
+import { pullRequestListCoveredRepositories } from "@drgloo/client-runtime/pull-request-list";
+import { pullRequestListRowsAreEqual } from "@drgloo/client-runtime/pull-request-list";
+import { pullRequestFilterChoices } from "@drgloo/client-runtime/pull-request-list";
+import { foldSearchText } from "@drgloo/shared/path";
+import { pullRequestListKey } from "@drgloo/client-runtime/pull-request-list";
+
+export { withoutScratchProjectScope } from "@drgloo/client-runtime/pull-request-list";
+export { pullRequestProjectChoices } from "@drgloo/client-runtime/pull-request-list";
+export { pullRequestListKey } from "@drgloo/client-runtime/pull-request-list";
+export { distinctIgnoringCase } from "@drgloo/client-runtime/pull-request-list";
+export { includesIgnoringCase } from "@drgloo/client-runtime/pull-request-list";
+export { toggledPullRequestLabels } from "@drgloo/client-runtime/pull-request-list";
+export { pullRequestListFacets } from "@drgloo/client-runtime/pull-request-list";
+export { pullRequestLabelColors } from "@drgloo/client-runtime/pull-request-list";
+export { pullRequestLabelColor } from "@drgloo/client-runtime/pull-request-list";
+import { type PullRequestListControls } from "@drgloo/client-runtime/pull-request-list";
+
 import {
   boundPullRequestFilters,
   combinePullRequestFilters,
@@ -15,9 +31,9 @@ import {
   type PullRequestListStatsInput,
 } from "@drgloo/contracts";
 import { msg } from "gt-react-native";
-import type { PullRequestListControls } from "../../persistence/mobile-preferences";
+import { m } from "../../i18n/messages";
 import { compareTimestamps } from "../../lib/time";
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 
 export const PR_LIST_PAGE_SIZE = 30;
 export type { PullRequestListControls } from "../../persistence/mobile-preferences";
@@ -27,54 +43,6 @@ export const DEFAULT_PR_LIST_CONTROLS: PullRequestListControls = {
   filters: {},
   sort: "updated",
 };
-
-export function withoutScratchProjectScope(
-  controls: PullRequestListControls,
-  projects: readonly { id: string; environmentId: string; isScratch?: true }[],
-): PullRequestListControls {
-  return projects.some(
-    (project) =>
-      project.isScratch &&
-      project.id === controls.projectId &&
-      project.environmentId === controls.projectEnvironmentId,
-  )
-    ? { ...controls, projectId: undefined, projectEnvironmentId: undefined }
-    : controls;
-}
-
-type FilterProject = Parameters<typeof pullRequestFilterProjects>[0][number];
-
-export function pullRequestProjectChoices<
-  Project extends FilterProject & { readonly isScratch?: true },
->(
-  projects: readonly Project[],
-  input: {
-    readonly environmentId: string | null;
-    readonly controls: PullRequestListControls;
-    readonly environmentLabels: ReadonlyMap<EnvironmentId, string>;
-    readonly servesPullRequests: (environmentId: EnvironmentId) => boolean;
-  },
-) {
-  const isSelected = (project: Project) =>
-    project.id === input.controls.projectId &&
-    project.environmentId === input.controls.projectEnvironmentId;
-  return pullRequestFilterProjects(
-    projects.filter(
-      (project) =>
-        !project.isScratch &&
-        (input.environmentId === null || project.environmentId === input.environmentId) &&
-        (input.servesPullRequests(project.environmentId) || isSelected(project)),
-    ),
-    input.environmentLabels,
-    projects.find(isSelected),
-  );
-}
-
-export function pullRequestListKey(
-  item: Pick<PullRequestListEntry, "host" | "repository" | "number">,
-) {
-  return `${item.host.toLowerCase()}:${item.repository.toLowerCase()}:${item.number}`;
-}
 
 export type EnvironmentPullRequestListEntry = PullRequestListEntry & {
   readonly environmentId: EnvironmentId;
@@ -193,41 +161,7 @@ export function withShownPullRequestStats(
   return changed ? next : entries;
 }
 
-export function pullRequestListRowsAreEqual(
-  previous: EnvironmentPullRequestListEntry,
-  next: EnvironmentPullRequestListEntry,
-) {
-  return (
-    previous === next ||
-    (previous.environmentId === next.environmentId &&
-      previous.projectId === next.projectId &&
-      previous.host === next.host &&
-      previous.repository === next.repository &&
-      previous.number === next.number &&
-      previous.title === next.title &&
-      previous.url === next.url &&
-      previous.state === next.state &&
-      previous.visibility === next.visibility &&
-      previous.isDraft === next.isDraft &&
-      previous.mergeability === next.mergeability &&
-      previous.baseBranch === next.baseBranch &&
-      previous.updatedAt === next.updatedAt &&
-      previous.additions === next.additions &&
-      previous.deletions === next.deletions &&
-      previous.checksState === next.checksState &&
-      previous.reviewDecision === next.reviewDecision &&
-      previous.viewerReviewRequested === next.viewerReviewRequested &&
-      previous.author?.login === next.author?.login &&
-      previous.author?.avatarUrl === next.author?.avatarUrl &&
-      previous.stack?.position === next.stack?.position &&
-      previous.stack?.size === next.stack?.size &&
-      previous.labels.length === next.labels.length &&
-      previous.labels.every(
-        (label, index) =>
-          label.name === next.labels[index]?.name && label.color === next.labels[index]?.color,
-      ))
-  );
-}
+export { pullRequestListRowsAreEqual };
 
 export function mergeEnvironmentPullRequestPages(
   sources: readonly { environmentId: EnvironmentId; pages: PullRequestListPages }[],
@@ -361,116 +295,19 @@ export function appendPullRequestListPage(
   };
 }
 
-/**
- * A filter picker's rows: what is picked stays in view, then the loaded rows' values that match,
- * then the host's answers, each once. The host matched its own way (an author's display name, say),
- * so its answers are not narrowed again here.
- */
-const FILTER_CHOICE_LIMIT = 100;
-
-export function pullRequestFilterChoices(input: {
-  readonly selected: readonly string[];
-  readonly suggestions: readonly string[];
-  readonly hosted: readonly string[];
-  readonly query: string;
-}): readonly string[] {
-  const needle = input.query.trim().toLowerCase();
-  const loaded = input.suggestions.filter((value) => value.toLowerCase().includes(needle));
-  return distinctIgnoringCase([
-    ...input.selected,
-    // Loaded matches alone could fill the list, so the host's answers get room after the first half.
-    ...loaded.slice(0, FILTER_CHOICE_LIMIT / 2),
-    ...input.hosted,
-    ...loaded.slice(FILTER_CHOICE_LIMIT / 2),
-  ]).slice(0, FILTER_CHOICE_LIMIT);
-}
+export { pullRequestFilterChoices };
 
 /** Each value once whatever its case; the first spelling wins. Hosts match labels and logins that way. */
-export function distinctIgnoringCase(values: readonly string[]) {
-  const seen = new Set<string>();
-  return values.filter((value) => {
-    const key = value.toLowerCase();
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
-}
-
-export const includesIgnoringCase = (values: readonly string[], value: string) =>
-  values.some((held) => held.toLowerCase() === value.toLowerCase());
 
 /** The labels picked after `label` is tapped: tapping one already picked, in any case, drops it. */
-export function toggledPullRequestLabels(selected: readonly string[], label: string) {
-  return includesIgnoringCase(selected, label)
-    ? selected.filter((held) => held.toLowerCase() !== label.toLowerCase())
-    : [...selected, label].slice(0, 10);
-}
-
-export function pullRequestListFacets(entries: readonly PullRequestListEntry[]) {
-  return {
-    authors: distinctIgnoringCase(
-      entries.flatMap((entry) => (entry.author ? [entry.author.login] : [])),
-    ).sort((a, b) => a.localeCompare(b)),
-    labels: distinctIgnoringCase(
-      entries.flatMap((entry) => entry.labels.map((label) => label.name)),
-    ).sort((a, b) => a.localeCompare(b)),
-    labelColors: pullRequestLabelColors(entries.flatMap((entry) => entry.labels)),
-  };
-}
 
 /** Each label's dot color by lowercased name; the first usable color a name carries wins. */
-export function pullRequestLabelColors(
-  labels: readonly { readonly name: string; readonly color: string | null }[],
-): Readonly<Record<string, string>> {
-  const colors: Record<string, string> = Object.create(null);
-  for (const label of labels) {
-    const key = label.name.toLowerCase();
-    const color = pullRequestLabelColor(label.color);
-    if (color && !(key in colors)) colors[key] = color;
-  }
-  return colors;
-}
 
 /**
  * Repositories a connected environment listed, with the viewers it listed them as. An offline
  * environment's cached rows for them are stale: merged or closed pull requests linger.
  */
-export function pullRequestListCoveredRepositories(
-  answers: readonly {
-    readonly environmentId: string;
-    readonly projectId?: string | undefined;
-    readonly projectIds?: readonly string[] | undefined;
-    readonly head: Pick<PullRequestListResult, "viewers" | "providers" | "errors">;
-  }[],
-  projects: readonly {
-    readonly id: string;
-    readonly environmentId: string;
-    readonly repositoryIdentity?: { readonly canonicalKey: string } | null | undefined;
-  }[],
-  connectedEnvironmentIds: ReadonlySet<string>,
-): ReadonlyMap<string, ReadonlySet<string>> {
-  const covered = new Map<string, Set<string>>();
-  for (const { environmentId, projectId, projectIds, head } of answers) {
-    if (!connectedEnvironmentIds.has(environmentId)) continue;
-    const failed = new Set<string>(head.errors.map((error) => error.projectId));
-    for (const project of projects) {
-      if (project.environmentId !== environmentId || failed.has(project.id)) continue;
-      if (projectId !== undefined && project.id !== projectId) continue;
-      if (projectIds !== undefined && !projectIds.includes(project.id)) continue;
-      const key = project.repositoryIdentity?.canonicalKey.toLowerCase();
-      if (key === undefined) continue;
-      const host = key.slice(0, key.indexOf("/"));
-      if (!head.providers.some((provider) => provider.configured && provider.host === host)) {
-        continue;
-      }
-      const viewers = covered.get(key) ?? new Set<string>();
-      const viewer = head.viewers[host];
-      if (viewer !== undefined) viewers.add(viewer.toLowerCase());
-      covered.set(key, viewers);
-    }
-  }
-  return covered;
-}
+export { pullRequestListCoveredRepositories };
 
 /** The entry's repository as a project's canonical key spells it. */
 function entryRepositoryKey(entry: PullRequestListEntry) {
@@ -495,7 +332,7 @@ export function filterPullRequestList<
 ) {
   const normalize = (value: string) => value.toLowerCase();
   const parsed = parsePullRequestQuery(query);
-  const words = parsed.text.normalize("NFC").toLowerCase().split(/\s+/).filter(Boolean);
+  const words = foldSearchText(parsed.text).split(/\s+/).filter(Boolean);
   const filters = combinePullRequestFilters(controls.filters, parsed.filters);
   const filtered = entries.filter((entry) => {
     if (controls.state !== "all" && entry.state !== controls.state) return false;
@@ -538,10 +375,9 @@ export function filterPullRequestList<
       return false;
     if (filters.excludedLabels?.some((label) => labels.has(normalize(label)))) return false;
     if (words.length && localSearchHosts.has(viewerKey)) {
-      const text =
-        `${entry.repository} #${entry.number} ${entry.title} ${entry.author?.login ?? ""} ${entry.headBranch} ${entry.baseBranch} ${entry.labels.map((label) => label.name).join(" ")}`
-          .normalize("NFC")
-          .toLowerCase();
+      const text = foldSearchText(
+        `${entry.repository} #${entry.number} ${entry.title} ${entry.author?.login ?? ""} ${entry.headBranch} ${entry.baseBranch} ${entry.labels.map((label) => label.name).join(" ")}`,
+      );
       if (!words.every((word) => text.includes(word))) return false;
     }
     return true;
@@ -609,9 +445,4 @@ export function pullRequestListDiffStatsLabel(
       { additions: entry.additions, deletions: entry.deletions },
     ),
   );
-}
-
-export function pullRequestLabelColor(color: string | null) {
-  const hex = color?.replace(/^#/, "");
-  return hex && /^[\da-f]{6}$/i.test(hex) ? `#${hex}` : null;
 }

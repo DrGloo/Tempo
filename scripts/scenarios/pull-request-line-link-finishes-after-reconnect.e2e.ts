@@ -1,5 +1,4 @@
 /// <reference lib="dom" />
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- The scenario computes GitHub's file anchor digest.
 import * as NodeCrypto from "node:crypto";
 import {
   EnvironmentHttpApi,

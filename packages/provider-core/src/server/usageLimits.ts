@@ -1,8 +1,10 @@
 import type {
   ProviderUsageLimitsUpdate,
+  ServerProvider,
   ServerProviderUsageLimits,
   ServerProviderUsageWindow,
 } from "@drgloo/contracts";
+import { planUsageWindows } from "@drgloo/shared/usageLimits";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
@@ -49,6 +51,49 @@ export function makeUnavailableUsageLimits(input: {
   };
 }
 
+// A token tick advances the display timestamp for the whole snapshot. Keep
+// the actual probe and window times server-side, including across metadata refreshes.
+const probes = new WeakMap<
+  ServerProviderUsageLimits["windows"],
+  ServerProviderUsageLimits | null
+>();
+const updateTimes = new WeakMap<ServerProviderUsageWindow, string>();
+// A usage or health check can omit the workspace id. Its windows are fresh, but
+// the retained id still dates from the last probe that supplied it.
+const retainedWorkspaceTime = new WeakMap<ServerProviderUsageLimits["windows"], string>();
+// A fallback credential can report its own limits after a workspace confirmed no budgets.
+export const workspaceUsage = new WeakMap<ServerProviderUsageLimits, ServerProviderUsageLimits>();
+
+export type UsageReport = ServerProvider & { readonly partial?: boolean };
+
+// A probe can confirm a streamed refill without changing any displayed field.
+export function usageProbeTime(provider: ServerProvider, field: "usage" | "workspace" = "usage") {
+  const limits = provider.usageLimits;
+  if (!limits) return;
+  const original = probes.get(limits.windows);
+  const probe = original === undefined ? limits : original;
+  if (!probe) return;
+  return field === "workspace"
+    ? (retainedWorkspaceTime.get(probe.windows) ?? probe.checkedAt)
+    : probe.checkedAt;
+}
+
+export function usageReports(provider: ServerProvider): UsageReport[] {
+  const limits = provider.usageLimits;
+  if (!limits) return [provider];
+  const probe = probes.get(limits.windows);
+  if (probe === undefined) return [provider];
+  const reports: UsageReport[] = probe ? [{ ...provider, usageLimits: probe }] : [];
+  for (const [checkedAt, windows] of Map.groupBy(
+    planUsageWindows(provider.driver, limits.windows),
+    (w) => updateTimes.get(w),
+  )) {
+    if (checkedAt && (!probe || checkedAt > probe.checkedAt))
+      reports.push({ ...provider, partial: true, usageLimits: { checkedAt, windows } });
+  }
+  return reports;
+}
+
 export function applyUsageLimitsUpdate(input: {
   readonly previous: ServerProviderUsageLimits | undefined;
   readonly update: ProviderUsageLimitsUpdate;
@@ -79,6 +124,7 @@ export function applyUsageLimitsUpdate(input: {
         : {}),
     };
     if (existing === undefined || !usageWindowEquals(existing, next)) {
+      updateTimes.set(next, input.checkedAt);
       merged.set(window.id, next);
       changed = true;
     }
@@ -88,8 +134,11 @@ export function applyUsageLimitsUpdate(input: {
   }
   const unavailable =
     previous === undefined ? { reason: "probeFailed" as const } : previous.unavailable;
+  const limits = makeUsageLimits({ checkedAt: input.checkedAt, windows: merged.values() });
+  const probe = previous && probes.get(previous.windows);
+  probes.set(limits.windows, probe === undefined ? (previous ?? null) : probe);
   return {
-    ...makeUsageLimits({ checkedAt: input.checkedAt, windows: merged.values() }),
+    ...limits,
     ...(previous?.resetCredits !== undefined ? { resetCredits: previous.resetCredits } : {}),
     ...(previous?.credentialFingerprint !== undefined
       ? { credentialFingerprint: previous.credentialFingerprint }
@@ -128,26 +177,53 @@ function usageWindowEquals(a: ServerProviderUsageWindow, b: ServerProviderUsageW
 export function resolveUsageLimitsAfterProbe(input: {
   readonly published: ServerProviderUsageLimits | undefined;
   readonly probed: ServerProviderUsageLimits | undefined;
+  readonly retainedWorkspace?: ServerProvider | undefined;
 }): ServerProviderUsageLimits | undefined {
-  const { published, probed } = input;
-  if (probed?.unavailable?.reason === "probeFailed" && published && !published.unavailable) {
-    return published;
+  const { published, probed, retainedWorkspace } = input;
+  if (probed && retainedWorkspace?.auth.workspaceId) {
+    retainedWorkspaceTime.set(
+      probed.windows,
+      usageProbeTime(retainedWorkspace, "workspace") ?? retainedWorkspace.checkedAt,
+    );
   }
-  if (
-    published &&
-    probed &&
+  if (!published) return probed;
+  const previous = probes.get(published.windows);
+  const supersedes =
+    probed !== undefined &&
     !probed.unavailable &&
     !probed.needsUsageAccess &&
-    Date.parse(published.checkedAt) > Date.parse(probed.checkedAt)
-  ) {
-    // A block reported after this probe read the account outranks the probe's grant.
-    const revoked = published.continuesOnCredits === false && probed.continuesOnCredits === true;
-    if (published.unavailable) return revoked ? { ...probed, continuesOnCredits: false } : probed;
+    Date.parse(published.checkedAt) > Date.parse(probed.checkedAt);
+  // A block reported after this probe read the account outranks the probe's grant.
+  const revoked =
+    supersedes && published.continuesOnCredits === false && probed.continuesOnCredits === true;
+  const creditOverride = revoked ? { continuesOnCredits: false } : {};
+  // Sparse windows streamed in before any probe succeeded are not kept through another failure.
+  if (
+    published.unavailable &&
+    (published.unavailable.reason !== "probeFailed" || !previous || previous.unavailable)
+  )
+    return revoked ? { ...probed, ...creditOverride } : probed;
+  if (probed?.unavailable?.reason === "probeFailed") return published;
+  if (supersedes) {
+    if (published.unavailable) return revoked ? { ...probed, ...creditOverride } : probed;
+    // A tick during a probe only supersedes the windows it updated.
+    if (
+      previous !== undefined &&
+      (!previous || previous.unavailable || previous.checkedAt < probed.checkedAt)
+    ) {
+      const merged = new Map(probed.windows.map((window) => [window.id, window]));
+      for (const window of published.windows) {
+        if ((updateTimes.get(window) ?? "") > probed.checkedAt) merged.set(window.id, window);
+      }
+      const windows = sortWindows(merged.values());
+      probes.set(windows, probed);
+      return { ...probed, checkedAt: published.checkedAt, windows, ...creditOverride };
+    }
     return {
       ...probed,
       checkedAt: published.checkedAt,
       windows: published.windows,
-      ...(revoked ? { continuesOnCredits: false } : {}),
+      ...creditOverride,
     };
   }
   return probed;

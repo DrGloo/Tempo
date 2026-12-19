@@ -3,6 +3,7 @@ import {
   isPrivateNetworkHost,
   isSharedAddressSpaceHost,
   isTailnetHost,
+  normalizeHostname,
 } from "@drgloo/shared/hostClassification";
 import type { DesktopSshEnvironmentTarget } from "@drgloo/contracts";
 import * as Option from "effect/Option";
@@ -12,7 +13,13 @@ import {
   type ConnectionCatalogEntry,
   type ConnectionRoute,
 } from "./catalog.ts";
-import { BearerConnectionTarget, type ConnectionTarget, type PreparedConnection } from "./model.ts";
+import {
+  PrimaryConnectionTarget,
+  SshConnectionTarget,
+  BearerConnectionTarget,
+  type ConnectionTarget,
+  type PreparedConnection,
+} from "./model.ts";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 
@@ -87,7 +94,10 @@ function directAddressKind(hostname: string, tailscale = false) {
   if (isLocalLoopbackHost(hostname)) return "loopback";
   if (tailscale || isTailnetHost(hostname)) return "tailnet";
   if (isSharedAddressSpaceHost(hostname)) return "vpn";
-  return isPrivateNetworkHost(hostname) ? "lan" : "public";
+  // OpenWrt and many home routers name LAN hosts under `.lan`.
+  return isPrivateNetworkHost(hostname) || normalizeHostname(hostname).endsWith(".lan")
+    ? "lan"
+    : "public";
 }
 
 export function connectionRouteKind(route: ConnectionRoute): ConnectionRouteKind {
@@ -577,4 +587,34 @@ export function removedWithRelay(entry: ConnectionCatalogEntry): boolean {
 
 export function sshTargetKey(target: DesktopSshEnvironmentTarget): string {
   return JSON.stringify([target.alias, target.hostname, target.username, target.port]);
+}
+
+function targetWithLabel(target: ConnectionTarget, label: string): ConnectionTarget {
+  switch (target._tag) {
+    case "PrimaryConnectionTarget":
+      return new PrimaryConnectionTarget({ ...target, label });
+    case "BearerConnectionTarget":
+      return new BearerConnectionTarget({ ...target, label });
+    case "RelayConnectionTarget":
+      return target;
+    case "SshConnectionTarget":
+      return new SshConnectionTarget({ ...target, label });
+  }
+}
+
+/** Every route of an environment shows the name its server reports; null when all already do. */
+export function routesWithLabel(
+  routes: ReadonlyArray<ConnectionRoute>,
+  label: string,
+): ReadonlyArray<ConnectionRoute> | null {
+  if (routes.every(({ target }) => target.label === label)) return null;
+  return routes.map((route) => ({ ...route, target: targetWithLabel(route.target, label) }));
+}
+
+export function entryWithLabel(
+  entry: ConnectionCatalogEntry,
+  label: string,
+): ConnectionCatalogEntry {
+  const routes = routesWithLabel(connectionRoutes(entry), label);
+  return routes === null ? entry : entryWithRoutes(entry, routes);
 }

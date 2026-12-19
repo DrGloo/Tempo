@@ -38,6 +38,10 @@ const state = vi.hoisted(() => ({
   heldActions: new Map<string, Promise<void>>(),
 }));
 
+vi.mock("gt-react-native", async (importOriginal) => {
+  const gt = await importOriginal<typeof import("gt-react-native")>();
+  return { ...gt, useMessages: () => gt.mFallback };
+});
 vi.mock("react", () => ({
   useCallback: (callback: unknown) => callback,
   useRef: (current: unknown) => ({ current }),
@@ -149,6 +153,7 @@ vi.mock("../../state/thread-order", () => ({
 vi.mock("../../state/threads", () => ({
   environmentThreadShells: { threadShellsAtom: "thread-shells" },
   steadyNavigationThreadShellsAtom: "thread-shells",
+  showLatestThreadRows: () => {},
   steadyShellsHoldingAtom: "steady-shells-holding",
   threadEnvironment: {
     pendingSyncAtom: () => "pending-sync",

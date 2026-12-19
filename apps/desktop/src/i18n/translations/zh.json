@@ -12,7 +12,6 @@
   "160221e8dae64f38": "Downloading {version} ({percent}%). Tempo restarts when the download is done.",
   "560e4d85a6ba0dfe": "Version {version} started correctly on this computer. Download it and install it to go back.",
   "3315717f5ed0b6cc": "Download {version}",
-  "60372d4553a730fd": "从发布页面获取其他版本。",
   "c53bda742e62e95f": "打开发布页面",
   "6139ff0ac5e4dd1b": "Your organization's managed policy stopped Tempo from starting. Send the details below to your IT administrator.",
   "94d452edf873bbac": "Tempo could not start",
@@ -133,5 +132,55 @@
   "699e785bd8e7ccee": "复制邮箱地址",
   "7b82ecc522028dbb": "复制图片",
   "a99041bf11de0677": "桌面配置",
-  "4188ef53a7b02ef1": "图片"
+  "4188ef53a7b02ef1": "图片",
+  "1cf3eda3c00343a1": "如果你解压了 AppImage，请将快捷方式指向原始 AppImage 文件，或在 Ubuntu 或 Debian 上安装 .deb 软件包。如果你使用包管理器安装，请通过它更新。",
+  "c38ec1ad5100c82e": "需要手动更新",
+  "bc6141a0927f0417": [
+    "此消息之后，",
+    ["runningApp"],
+    " 将关闭。请手动打开 ",
+    ["requestedApp"],
+    " 以继续。"
+  ],
+  "0ce4afa127b42905": [
+    "切换将关闭 ",
+    ["runningApp"],
+    "。本地终端中的命令将停止，正在运行的智能体可能会被中断。"
+  ],
+  "da633553704329ef": [
+    "Tempo 后台服务正在使用此 Tempo 主目录（PID ",
+    ["pid"],
+    "，端口 ",
+    ["port"],
+    "，版本 ",
+    ["version"],
+    "）。请使用 `",
+    ["command"],
+    "` 停止它，然后重新打开 Tempo。你也可以设置单独的 TEMPO_HOME 并与正在运行的服务器配对。"
+  ],
+  "ca6445ddae9080f7": ["切换到 ", ["requestedApp"]],
+  "1b72f23fba113a64": "此版本的 Tempo 不支持该数据库的迁移历史记录。请使用上次向此数据库写入数据的版本，或安装兼容的更新。",
+  "4b99117c06a10209": ["版本 ", ["version"], "。日志：", ["logDir"]],
+  "6c20f0e321c37953": ["正在下载 ", ["version"], "。"],
+  "50423d47fe8e463f": "此副本无法安装更新。请直接运行 AppImage，或在 Ubuntu 或 Debian 上安装 .deb 软件包。",
+  "c94fd55a1205c79a": ["正在下载 ", ["version"], "（", ["percent"], "%）。"],
+  "f0c0472d40ded9c8": [
+    "另一个 Tempo 服务器（例如后台服务）正在使用此数据目录，或此目录已配置旧版后台服务。请停止该服务器，或尝试 `tempo update`。如果旧版启动器无法更新，请运行 `tempo service uninstall`，并可使用当前 CLI 运行 `tempo service install` 重新安装。如果 `tempo` 缺失或过旧，请使用 `npx tempo@latest`，并在每条命令中传入 `",
+    ["flag"],
+    "`。然后重新打开 Tempo。你也可以设置单独的 TEMPO_HOME，并与正在运行的服务器配对。"
+  ],
+  "542df728e6d87def": "请前往发布页面查看更新。",
+  "a296e790f9a214aa": ["切换到 ", ["requestedApp"], "？"],
+  "a1f25b9eb19f653d": ["无法切换到 ", ["requestedApp"]],
+  "9836bb67559ddebc": "打开下载页面",
+  "8d2a42527fff502b": [
+    "Tempo 后台服务正在使用此 Tempo 主目录（PID ",
+    ["pid"],
+    "，端口 ",
+    ["port"],
+    "）。请使用 `",
+    ["command"],
+    "` 停止它，然后重新打开 Tempo。你也可以设置单独的 TEMPO_HOME 并与正在运行的服务器配对。"
+  ],
+  "e596d72661bcd5cc": "请确认该应用仍已安装，并且你有权限打开它。"
 }

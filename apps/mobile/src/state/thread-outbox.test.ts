@@ -1,4 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
+import { m } from "../i18n/messages";
 import { EnvironmentNotRegisteredError } from "@drgloo/client-runtime/connection";
 import { isTransportConnectionErrorMessage } from "@drgloo/client-runtime/errors";
 import { EnvironmentRpcUnavailableError } from "@drgloo/client-runtime/rpc";
@@ -12,6 +13,7 @@ import {
   ProviderInstanceId,
   ThreadId,
 } from "@drgloo/contracts";
+
 import { AtomRegistry } from "effect/reactivity";
 import * as RpcClientError from "effect/rpc/RpcClientError";
 import * as Socket from "effect/socket/Socket";
@@ -439,20 +441,22 @@ describe("thread outbox", () => {
   });
 
   it("gates a sending file message on the server's file support and limit", () => {
-    expect(
-      resolveThreadOutboxDispatchStep({
-        deliveryAction: "send",
-        fileAttachments: [{ name: "report.pdf", sizeBytes: 42 }],
-        serverConfig: { maxFileUploadBytes: undefined },
-      }),
-    ).toEqual({ step: "restore", reason: "This server does not support file attachments." });
-    expect(
-      resolveThreadOutboxDispatchStep({
-        deliveryAction: "send",
-        fileAttachments: [{ name: "big.zip", sizeBytes: 2 * 1024 * 1024 }],
-        serverConfig: { maxFileUploadBytes: 1024 * 1024 },
-      }),
-    ).toEqual({ step: "restore", reason: "'big.zip' exceeds the 1 MB attachment limit." });
+    const unsupported = resolveThreadOutboxDispatchStep({
+      deliveryAction: "send",
+      fileAttachments: [{ name: "report.pdf", sizeBytes: 42 }],
+      serverConfig: { maxFileUploadBytes: undefined },
+    });
+    expect(unsupported.step === "restore" && unsupported.reason(m)).toBe(
+      "This server does not support file attachments.",
+    );
+    const oversized = resolveThreadOutboxDispatchStep({
+      deliveryAction: "send",
+      fileAttachments: [{ name: "big.zip", sizeBytes: 2 * 1024 * 1024 }],
+      serverConfig: { maxFileUploadBytes: 1024 * 1024 },
+    });
+    expect(oversized.step === "restore" && oversized.reason(m)).toBe(
+      "'big.zip' exceeds the 1 MB attachment limit.",
+    );
     expect(
       resolveThreadOutboxDispatchStep({
         deliveryAction: "send",

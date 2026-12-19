@@ -5,7 +5,7 @@ import {
 } from "@drgloo/shared/promptLinks";
 import { msg } from "gt-react-native";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 
 /** An app link, not a hosted web URL: Tempo runs no public site to open it. */
 export function promptDeepLink(prompt: string): string {
@@ -44,7 +44,7 @@ export function promptLinkNotice(
     readonly modelUnavailable?: boolean;
     readonly pullRequestUnavailable?: number | null;
   },
-  resolve: MessageResolver = m,
+  resolve: MessageResolver,
 ): string {
   return [
     input.hiddenCharacters > 0

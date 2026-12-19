@@ -1,5 +1,6 @@
 import * as Dialog from "../../components/ui/Dialog";
-import { m } from "../../i18n/messages";
+import { type MessageResolver } from "../../i18n/messages";
+
 import {
   AuthTerminalReadScope,
   AuthTerminalOperateScope,
@@ -9,6 +10,13 @@ import {
   ThreadId,
   sessionGrantsScope,
 } from "@drgloo/contracts";
+import {
+  createTerminalPasteSession,
+  hostPlatformFromOs,
+  resolveModifiedTerminalInput,
+  type HostPlatform,
+  type PendingModifier,
+} from "@drgloo/client-runtime/mobile-terminal-input";
 import { type KnownTerminalSession } from "@drgloo/client-runtime/state/terminal";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppBar } from "../../components/ui/AppBar";
@@ -84,13 +92,6 @@ import {
   resolveTerminalSessionLabel,
   type TerminalMenuSession,
 } from "./terminalMenu";
-import {
-  hostPlatformFromOs,
-  resolveModifiedTerminalInput,
-  type HostPlatform,
-  type PendingModifier,
-} from "./terminalInput";
-import { createTerminalPasteSession } from "./terminalPaste";
 import { cacheTerminalGridSize, getCachedTerminalGridSize } from "./terminalUiState";
 import { getKeyboardShowEpoch, subscribeKeyboardShowing } from "./terminalKeyboardShowing";
 
@@ -380,6 +381,7 @@ export function ThreadTerminalRouteScreen(props: ThreadTerminalRouteScreenProps)
 function readLiveTerminalSessions(
   environmentId: EnvironmentId,
   threadId: ThreadId,
+  m: MessageResolver,
 ): ReadonlyArray<TerminalMenuSession> {
   if (!readEnvironmentScope(environmentId, AuthTerminalReadScope)) return [];
   const result = appAtomRegistry.get(terminalEnvironment.metadata({ environmentId, input: null }));
@@ -480,7 +482,11 @@ function ThreadTerminal(props: {
     threadId: String(selectedThread.id),
     readFallbackTerminalId: () =>
       previousLiveTerminalId({
-        sessions: readLiveTerminalSessions(selectedThread.environmentId, selectedThread.id),
+        sessions: readLiveTerminalSessions(
+          selectedThread.environmentId,
+          selectedThread.id,
+          messages,
+        ),
         exitedTerminalId: terminalId,
       }),
   });
@@ -753,7 +759,7 @@ function ThreadTerminal(props: {
   const handleCloseTerminal = () => {
     Dialog.confirm({
       title: gt('Close terminal "{label}"?', {
-        label: resolveTerminalSessionLabel(terminalId, terminal.summary),
+        label: resolveTerminalSessionLabel(terminalId, terminal.summary, messages),
       }),
       message: gt("This stops the running process and clears its history."),
       confirmText: gt("Confirm"),
@@ -1010,8 +1016,8 @@ function ThreadTerminal(props: {
                     if (text.trim()) setCapturedOutput(text);
                     else
                       Dialog.alert(
-                        m(msg("No terminal output")),
-                        m(msg("There is no visible output to attach.")),
+                        messages(msg("No terminal output")),
+                        messages(msg("There is no visible output to attach.")),
                       );
                   }}
                   onInput={handleInput}

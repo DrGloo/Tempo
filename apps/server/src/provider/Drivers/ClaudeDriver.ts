@@ -25,11 +25,13 @@ import * as ProviderHost from "@drgloo/provider-core/server/ProviderHost";
 import * as ServerConfig from "../../config.ts";
 import { expandHomePath } from "@drgloo/provider-core/server/pathExpansion";
 import * as ProviderEventLoggers from "@drgloo/provider-core/server/ProviderEventLoggers";
+import { makeLazyProviderAdapter } from "@drgloo/provider-core/server/lazyAdapter";
+import { turnScopedSelectionTransition } from "@drgloo/provider-core/server/selectionTransition";
 import {
-  createClaudeAdapterV2,
-  resolveClaudeModeAvailability,
-  type ClaudeAdapterV2DriverEnv,
-} from "../../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
+  ClaudeAgentSdkQueryRunnerError,
+  ClaudeProviderCapabilities,
+  type ClaudeAdapterDriverEnv,
+} from "../../orchestration-v2/Adapters/ClaudeAdapterSupport.ts";
 import { ProviderDriverError } from "../Errors.ts";
 import { claudeUsageReader } from "./claudeUsage.ts";
 import { makeClaudeScopedLimitNames, recordClaudeUsageResponse } from "../claudeUsageLimits.ts";
@@ -87,7 +89,7 @@ const withoutUsage = (capabilities: ClaudeCapabilitiesProbe): ClaudeCapabilities
 };
 
 export type ClaudeDriverEnv =
-  | ClaudeAdapterV2DriverEnv
+  | ClaudeAdapterDriverEnv
   | ProviderHost.ProviderHost
   | ChildProcessSpawner.ChildProcessSpawner
   | Digest.Digest
@@ -239,69 +241,67 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
           "Claude rejected the saved sign-in on the last request. Run `claude auth login`, then send a message to confirm.",
       };
     };
-    const orchestrationAdapter = yield* createClaudeAdapterV2(
-      {
-        instanceId,
-        displayName,
-        accentColor,
-        environment,
-        enabled,
-        config,
-      },
-      {
-        scopedLimitNames,
-        onUsageLimits: (update) => snapshot.applyUsageLimits(update),
-        onAuthenticationFailed: (message) => {
-          // This soft-merge's snapshot type dropped the method Tempo main still implements.
-          const markAuthUnverified = (
-            snapshot as {
-              readonly markAuthUnverified?: (detail: string) => Effect.Effect<void>;
-            }
-          ).markAuthUnverified;
-          return markAuthUnverified?.(message) ?? Effect.void;
-        },
-        ...(canReportSavedLogin
-          ? {
-              onModelAuthentication: Effect.fn("ClaudeDriver.onModelAuthentication")(
-                function* (state, cwd) {
-                  if (state === "accepted" && rejectedSignIn.value === undefined) return;
-                  if (
-                    yield* hasClaudeAuthenticationOverride(
-                      effectiveConfig,
-                      cwd ?? undefined,
-                      processEnv,
-                    )
-                  )
-                    return;
-                  const auth = (yield* readCurrentSnapshot)?.auth;
-                  yield* SubscriptionRef.set(
-                    rejectedSignIn,
-                    state === "rejected"
-                      ? { email: auth?.email, workspaceId: auth?.workspaceId }
-                      : undefined,
-                  );
-                },
-                (effect) => authenticationUpdates.withPermit(effect),
-                Effect.provideService(FileSystem.FileSystem, fileSystem),
-                Effect.provideService(Path.Path, path),
-              ),
-            }
-          : {}),
-        onSessionInit: (cwd) => Queue.offer(workspaceRescans, cwd).pipe(Effect.asVoid),
-        modelCatalog,
-        routeModelCatalog: modelRoutes.route,
-      },
-    ).pipe(
-      Effect.mapError(
-        (cause) =>
-          new ProviderDriverError({
-            driver: DRIVER_KIND,
+    const orchestrationAdapter = yield* makeLazyProviderAdapter({
+      instanceId,
+      driver: DRIVER_KIND,
+      hasNeedsOwnTurn: true,
+      getCapabilities: () => Effect.succeed(ClaudeProviderCapabilities),
+      planSelectionTransition: () => Effect.succeed(turnScopedSelectionTransition()),
+      loadModule: () => import("../../orchestration-v2/Adapters/ClaudeAdapter.ts"),
+      create: ({ createClaudeAdapter }) =>
+        createClaudeAdapter(
+          {
             instanceId,
-            detail: "Failed to build Claude orchestration adapter.",
-            cause,
-          }),
-      ),
-    );
+            displayName,
+            accentColor,
+            environment,
+            enabled,
+            config,
+          },
+          {
+            scopedLimitNames,
+            onUsageLimits: (update) => snapshot.applyUsageLimits(update),
+            onAuthenticationFailed: (message: string) => {
+              const markAuthUnverified = (
+                snapshot as {
+                  readonly markAuthUnverified?: (detail: string) => Effect.Effect<void>;
+                }
+              ).markAuthUnverified;
+              return markAuthUnverified?.(message) ?? Effect.void;
+            },
+            ...(canReportSavedLogin
+              ? {
+                  onModelAuthentication: Effect.fn("ClaudeDriver.onModelAuthentication")(
+                    function* (state, cwd) {
+                      if (state === "accepted" && rejectedSignIn.value === undefined) return;
+                      if (
+                        yield* hasClaudeAuthenticationOverride(
+                          effectiveConfig,
+                          cwd ?? undefined,
+                          processEnv,
+                        )
+                      )
+                        return;
+                      const auth = (yield* readCurrentSnapshot)?.auth;
+                      yield* SubscriptionRef.set(
+                        rejectedSignIn,
+                        state === "rejected"
+                          ? { email: auth?.email, workspaceId: auth?.workspaceId }
+                          : undefined,
+                      );
+                    },
+                    (effect) => authenticationUpdates.withPermit(effect),
+                    Effect.provideService(FileSystem.FileSystem, fileSystem),
+                    Effect.provideService(Path.Path, path),
+                  ),
+                }
+              : {}),
+            onSessionInit: (cwd) => Queue.offer(workspaceRescans, cwd).pipe(Effect.asVoid),
+            modelCatalog,
+            routeModelCatalog: modelRoutes.route,
+          },
+        ),
+    });
     const textGeneration = yield* makeClaudeTextGeneration(
       effectiveConfig,
       processEnv,
@@ -322,15 +322,11 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
     const capabilitiesProbeCache = yield* Cache.makeWith(
       () =>
         probeClaudeCapabilities(effectiveConfig, processEnv, stateDir).pipe(
-          Effect.flatMap((capabilities) =>
-            readOrganizationId.pipe(
-              Effect.map((workspaceId) => ({
-                _tag: "fresh" as const,
-                capabilities:
-                  workspaceId === undefined ? capabilities : { ...capabilities, workspaceId },
-              })),
-            ),
-          ),
+          Effect.zipWith(readOrganizationId, (capabilities, workspaceId) => ({
+            _tag: "fresh" as const,
+            capabilities:
+              workspaceId === undefined ? capabilities : { ...capabilities, workspaceId },
+          })),
           Effect.tap(({ capabilities }) =>
             Ref.set(lastGoodCapabilities, capabilities).pipe(
               Effect.andThen(modelRoutes.record(capabilities.models ?? [])),
@@ -510,12 +506,8 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
               enableProviderUpdateChecks: settings.enableProviderUpdateChecks,
             }),
           ),
-          Effect.flatMap((enrichedSnapshot) =>
-            modelCatalog.pipe(
-              Effect.map((catalog) =>
-                scopeClaudeUpgradeMessageToChannel(catalog, enrichedSnapshot),
-              ),
-            ),
+          Effect.zipWith(modelCatalog, (enrichedSnapshot, catalog) =>
+            scopeClaudeUpgradeMessageToChannel(catalog, enrichedSnapshot),
           ),
           Effect.provideService(HttpClient.HttpClient, httpClient),
           Effect.provideService(ProviderLatestVersions.ProviderLatestVersions, latestVersions),
@@ -620,6 +612,8 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
         ...fallbackContinuationIdentity,
         continuationKey: continuationGroupKey,
       },
+      // macOS keys logins by the literal config directory, even across symlinks.
+      ...((yield* HostProcess.Platform) === "darwin" && { usageLimitKey: configDir }),
       displayName,
       accentColor,
       enabled,
@@ -646,14 +640,21 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       workspaceRescans: Stream.fromQueue(workspaceRescans),
       // Unreadable settings report no limit; the thread's own notice covers a refused mode.
       runtimeModeLimitsForCwd: (cwd: string) =>
-        resolveClaudeModeAvailability({
-          settings: effectiveConfig,
-          homePath: configDir,
-          customHome,
-          cwd,
-          fileSystem,
-          path,
+        Effect.tryPromise({
+          try: () => import("../../orchestration-v2/Adapters/ClaudeModeAvailability.ts"),
+          catch: (cause) =>
+            new ClaudeAgentSdkQueryRunnerError({ cause, method: "resolveSettings" }),
         }).pipe(
+          Effect.flatMap(({ resolveClaudeModeAvailability }) =>
+            resolveClaudeModeAvailability({
+              settings: effectiveConfig,
+              homePath: configDir,
+              customHome,
+              cwd,
+              fileSystem,
+              path,
+            }),
+          ),
           Effect.map((availability) =>
             availability.autoDisabledBy === undefined
               ? []

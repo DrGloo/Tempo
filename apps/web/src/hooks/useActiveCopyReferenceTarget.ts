@@ -1,4 +1,6 @@
 import { RegistryContext } from "@effect/atom-react";
+import { m } from "~/i18n/messages";
+const defaultMessage = m;
 import { scopeThreadRef } from "@drgloo/client-runtime/environment";
 import {
   EnvironmentId,
@@ -13,7 +15,7 @@ import { useContext } from "react";
 
 import { configuredHostedAppUrl } from "../hostedPairing";
 import { selectThreadDiffPanelSelection, useDiffPanelStore } from "../diffPanelStore";
-import { m, type MessageResolver } from "../i18n/messages";
+import type { MessageResolver } from "../i18n/messages";
 import {
   resolveActiveReferenceCopyTarget,
   type ActiveReferenceCopyTarget,
@@ -75,6 +77,7 @@ function readActiveCopyReferenceTarget(
     readonly registry?: AtomRegistry.AtomRegistry | undefined;
     readonly resolve?: MessageResolver | undefined;
   },
+  m: MessageResolver = defaultMessage,
 ): ActiveReferenceCopyTarget | null {
   const registry = options?.registry ?? appAtomRegistry;
   const resolve = options?.resolve ?? m;
@@ -110,7 +113,7 @@ function readActiveCopyReferenceTarget(
 
   const diffSelection =
     activeSurface?.kind === "diff" && panelRef
-      ? selectThreadDiffPanelSelection(useDiffPanelStore.getState().byThreadKey, panelRef)
+      ? selectThreadDiffPanelSelection(useDiffPanelStore.getState(), panelRef)
       : null;
 
   const sideThreadTitle =
@@ -178,7 +181,7 @@ export function useActiveCopyReferenceReader(
 ): () => ActiveReferenceCopyTarget | null {
   const registry = useContext(RegistryContext);
   const messages = useMessages();
-  return () => readActiveCopyReferenceTarget(input, { registry, resolve: messages });
+  return () => readActiveCopyReferenceTarget(input, { registry, resolve: messages }, messages);
 }
 
 /**
@@ -199,7 +202,7 @@ export function useActiveCopyReferenceTarget(
   );
   const diffSelection = useDiffPanelStore((state) =>
     activeSurface?.kind === "diff" && panelRef
-      ? selectThreadDiffPanelSelection(state.byThreadKey, panelRef)
+      ? selectThreadDiffPanelSelection(state, panelRef)
       : null,
   );
   const panelEnvironmentId =

@@ -1,4 +1,8 @@
+import type { ChatMessage } from "../../types";
+import { useAtomValue } from "@effect/atom-react";
+import { m } from "~/i18n/messages";
 import { scopeThreadRef } from "@drgloo/client-runtime/environment";
+import { environmentTurnedOff } from "@drgloo/client-runtime/state/connections";
 import {
   threadHandoffClosesComposer,
   threadAwaitsAdoption,
@@ -8,20 +12,17 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@drgloo/client-runtime/state/runtime";
-import { useAtomValue } from "@effect/atom-react";
+
 import { Navigate, useNavigate } from "@tanstack/react-router";
 import { ArrowUpRightIcon, MonitorUpIcon, TriangleAlertIcon } from "lucide-react";
 import { useState } from "react";
 import { msg, useGT } from "gt-react";
 
-import type { ChatMessage } from "../../types";
-import { m } from "../../i18n/messages";
-import { appAtomRegistry } from "../../rpc/atomRegistry";
-import { useConnectedEnvironmentIds } from "../../state/environments";
-import {
-  dismissedThreadHandoffsAtom,
-  threadHandoffDialogThreadAtom,
-} from "../../state/threadHandoff";
+import { environmentCatalog } from "~/connection/catalog";
+
+import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { useConnectedEnvironmentIds } from "~/state/environments";
+import { dismissedThreadHandoffsAtom, openThreadHandoffDialog } from "../../state/threadHandoff";
 import { threadHandoffEnvironment } from "../../state/threadHandoffRpc";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { linkedThreadRouteParams } from "../../linkedThreadSurface";
@@ -40,14 +41,21 @@ export function threadHandoffSendBlockReason(
   return null;
 }
 
+/**
+ * Takes the client to where a moved thread continues, so the conversation reads as one thread:
+ * its own connection to that machine when it has one, else a view over the link that pairs
+ * with the machine by itself. A machine the user switched off is not followed: this copy stays.
+ */
 export function ThreadHandoffFollower({
   shell,
 }: {
   readonly shell: EnvironmentThreadShell | null | undefined;
 }) {
   const connected = useConnectedEnvironmentIds();
+  const catalog = useAtomValue(environmentCatalog.catalogValueAtom);
   const handoff = shell?.handoff;
   if (shell == null || handoff?.state !== "departed") return null;
+  if (environmentTurnedOff(catalog, handoff.environmentId)) return null;
   const there = scopeThreadRef(handoff.environmentId, handoff.threadId);
   return connected.includes(handoff.environmentId) ? (
     <Navigate to="/$environmentId/$threadId" params={buildThreadRouteParams(there)} replace />
@@ -219,10 +227,7 @@ export function useThreadHandoffBannerItem(
                   size="xs"
                   variant="ghost"
                   onClick={() =>
-                    appAtomRegistry.set(
-                      threadHandoffDialogThreadAtom,
-                      scopeThreadRef(shell.environmentId, shell.id),
-                    )
+                    openThreadHandoffDialog(scopeThreadRef(shell.environmentId, shell.id))
                   }
                 >
                   {gt("Try again")}

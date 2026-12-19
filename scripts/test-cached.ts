@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off
 import * as NodeCrypto from "node:crypto";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
@@ -50,7 +49,7 @@ const candidates = values.shard
     ).split("\0");
 const filters = positionals.map((path) => relativeTestPath(root, NodePath.resolve(path)));
 const isSelectable = (file: string) =>
-  /\.(?:test|spec)\.[cm]?[jt]sx?$/.test(file) &&
+  /\.(?:test|spec|story)\.[cm]?[jt]sx?$/.test(file) &&
   !file.startsWith(".repos/") &&
   NodeFS.existsSync(NodePath.join(root, file)) &&
   matchesTestPath(file, filters);

@@ -1,8 +1,6 @@
-import {
-  EMPTY_SHELL_STATE,
-  type EnvironmentShellState,
-  type EnvironmentShellSummary,
-} from "@drgloo/client-runtime/state/shell";
+export { projectWorkspaceState } from "@drgloo/client-runtime/state/workspace";
+export { isEnvironmentShellPending } from "@drgloo/client-runtime/state/workspace";
+
 import type { MarkedText } from "@drgloo/client-runtime/errors";
 import type { EnvironmentId, ServerConfig } from "@drgloo/contracts";
 
@@ -95,26 +93,6 @@ export function projectWorkspaceConnectionState(input: {
       : {}),
     networkStatus: input.networkStatus,
   };
-}
-
-export function projectWorkspaceState(input: {
-  readonly isReady: boolean;
-  readonly networkStatus: NetworkStatus;
-  readonly environments: ReadonlyArray<WorkspaceEnvironment>;
-  readonly shellSummary: EnvironmentShellSummary;
-  readonly hasSyncingConnectedEnvironment: boolean;
-}): WorkspaceState {
-  return {
-    ...projectWorkspaceConnectionState(input),
-    hasLoadedShellSnapshot: input.shellSummary.hasSnapshot,
-    hasPendingShellSnapshot: input.shellSummary.hasSynchronizingShell,
-    hasSyncingConnectedEnvironment: input.hasSyncingConnectedEnvironment,
-    shellSnapshotError: input.shellSummary.firstError,
-  };
-}
-
-export function isEnvironmentShellPending(state: EnvironmentShellState): boolean {
-  return state === EMPTY_SHELL_STATE || state.status === "synchronizing";
 }
 
 // Reconnecting environments keep their last failure, so an error alone does not end the wait.

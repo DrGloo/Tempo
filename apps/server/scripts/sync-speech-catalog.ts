@@ -1,5 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off - standalone catalog generation uses synchronous Node I/O.
-// @effect-diagnostics globalConsole:off - standalone maintenance command output.
 import * as NodeFS from "node:fs";
 import * as NodeModule from "node:module";
 import * as NodePath from "node:path";

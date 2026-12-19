@@ -14,8 +14,9 @@ import {
 } from "@drgloo/shared/projectSettings";
 
 import { msg } from "gt-react-native";
+import { m } from "../../i18n/messages";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 import type { SettingsTarget } from "./settings-environment-filter";
 
 export interface ScopedMobileSettingsTarget {

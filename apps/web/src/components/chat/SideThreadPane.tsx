@@ -49,12 +49,13 @@ import {
 import { useOpenThreadFamily, useThreadLoadFailure } from "../ThreadRouteView";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useThreadPopout } from "../../threadPopoutStore";
+import { textDirection } from "../../textDirection";
 import ChatView from "../ChatView";
 import { PoppedOutThreadState } from "../ThreadPopoutHost";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+
 import { AgentElapsed } from "./AgentElapsed";
 import { BackgroundThreadContext } from "./backgroundThread";
 import { ThreadRelationshipIcon, threadRelationshipStatusLabel } from "./ThreadRelationshipIcon";
@@ -94,7 +95,12 @@ export function SubagentPaneHeader(props: {
         />
       ) : null}
       {props.leading}
-      <h2 className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">{props.title}</h2>
+      <h2
+        className="min-w-0 flex-1 truncate text-xs font-medium text-foreground"
+        dir={textDirection(props.title)}
+      >
+        {props.title}
+      </h2>
       {props.trailing}
       {props.onOpenInMainView ? (
         <SharedTooltipTrigger
@@ -347,26 +353,27 @@ export default function SideThreadPane(props: {
     >
       {isSideChat ? (
         <div className="flex h-9 shrink-0 items-center gap-1 border-b border-border pr-1 pl-3">
-          <h2 className="min-w-0 flex-1 truncate text-xs font-medium">{title}</h2>
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  variant="ghost"
-                  size="xs"
-                  aria-disabled={!canAddToChat || undefined}
-                  onClick={addToChat}
-                >
-                  <T>Add to chat</T>
-                </Button>
-              }
-            />
-            <TooltipPopup side="bottom">
-              {canAddToChat
+          <h2 className="min-w-0 flex-1 truncate text-xs font-medium" dir={textDirection(title)}>
+            {title}
+          </h2>
+          <SharedTooltipTrigger
+            render={
+              <Button
+                variant="ghost"
+                size="xs"
+                aria-disabled={!canAddToChat || undefined}
+                onClick={addToChat}
+              >
+                <T>Add to chat</T>
+              </Button>
+            }
+            label={
+              canAddToChat
                 ? gt("Adds this side chat to the main thread's next message.")
-                : gt("Available after the first message.")}
-            </TooltipPopup>
-          </Tooltip>
+                : gt("Available after the first message.")
+            }
+            side="bottom"
+          />
           <Button
             variant="ghost"
             size="icon-xs"

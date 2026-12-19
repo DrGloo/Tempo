@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- The scenario stages a local ACP executable and its release gate.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 

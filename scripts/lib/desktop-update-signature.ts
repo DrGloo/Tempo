@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Ed25519 verification uses the Node key API.
 import * as NodeCrypto from "node:crypto";
 
 import { releasePublicKey } from "@drgloo/shared/releaseSignature";

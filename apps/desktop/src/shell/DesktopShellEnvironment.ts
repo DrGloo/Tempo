@@ -6,8 +6,10 @@ import {
   listLoginShellCandidates,
   mergePathValues,
   readUserLoginShell,
+  readWindowsRegistryPath,
   setWindowsPath,
   windowsEnvironmentValueCommand,
+  WindowsPathRegistry,
 } from "@drgloo/shared/shell";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
@@ -33,7 +35,7 @@ type EnvironmentPatch = Record<string, string>;
 
 interface ProbeBudget {
   readonly timeout: Duration.Duration;
-  // One longer wait for the first login shell that times out.
+  // Spent on candidates until one times out; the rest get `timeout`.
   readonly slowTimeout?: Duration.Duration;
   readonly terminateGrace: Duration.Duration;
 }
@@ -394,8 +396,16 @@ const readWindowsEnvironment = Effect.fn("desktop.shellEnvironment.readWindowsEn
     options: WindowsProbeOptions,
     env: NodeJS.ProcessEnv,
     budget: ProbeBudget,
-  ): Effect.fn.Return<EnvironmentPatch, never, ChildProcessSpawner.ChildProcessSpawner> {
-    if (names.length === 0) return {};
+  ): Effect.fn.Return<
+    { readonly environment: EnvironmentPatch; readonly fromFallback: boolean },
+    never,
+    ChildProcessSpawner.ChildProcessSpawner
+  > {
+    if (names.length === 0) return { environment: {}, fromFallback: false };
+    if (!options.loadProfile && names.length === 1 && names[0] === "PATH") {
+      const PATH = yield* readWindowsRegistryPath(env);
+      if (PATH !== undefined) return { environment: { PATH }, fromFallback: false };
+    }
 
     const args = [
       "-NoLogo",
@@ -405,29 +415,41 @@ const readWindowsEnvironment = Effect.fn("desktop.shellEnvironment.readWindowsEn
       captureWindowsEnvironmentCommand(names),
     ];
 
-    for (const command of WINDOWS_SHELL_CANDIDATES) {
+    let fromFallback = false;
+    let waitedForSlowShell = false;
+    for (const [index, command] of WINDOWS_SHELL_CANDIDATES.entries()) {
+      if (index > 0) fromFallback = true;
+      const timeout = waitedForSlowShell ? budget.timeout : (budget.slowTimeout ?? budget.timeout);
       const output = yield* runCommandOutput({
         probe: options.loadProfile ? "powershell-profile" : "powershell-no-profile",
         command,
         args,
         env,
-        timeout: budget.timeout,
+        timeout,
         terminateGrace: budget.terminateGrace,
-      }).pipe(orEmptyOnTimeout);
+      }).pipe(
+        Effect.catchTags({
+          DesktopShellEnvironmentCommandTimeoutError: (error) => {
+            fromFallback = true;
+            waitedForSlowShell = true;
+            return logShellEnvironmentCommandError(error).pipe(Effect.as(""));
+          },
+        }),
+      );
       const environment = extractEnvironment(output, names);
       if (Object.keys(environment).length > 0) {
-        return environment;
+        return { environment, fromFallback };
       }
     }
 
-    return {};
+    return { environment: {}, fromFallback };
   },
 );
 
 const installWindowsEnvironment = Effect.fn("desktop.shellEnvironment.installWindowsEnvironment")(
   function* (
     config: ShellEnvironmentConfig,
-  ): Effect.fn.Return<boolean, never, ChildProcessSpawner.ChildProcessSpawner> {
+  ): Effect.fn.Return<ShellDiscovery, never, ChildProcessSpawner.ChildProcessSpawner> {
     const [noProfile, profile] = yield* Effect.all(
       [
         readWindowsEnvironment(["PATH"], { loadProfile: false }, config.env, config.budget),
@@ -441,22 +463,26 @@ const installWindowsEnvironment = Effect.fn("desktop.shellEnvironment.installWin
       { concurrency: 2 },
     );
     const mergedPath = mergePaths("win32", [
-      trimNonEmpty(profile.PATH),
+      trimNonEmpty(profile.environment.PATH),
       trimNonEmpty(knownWindowsCliDirs(config.env).join(";")),
-      trimNonEmpty(noProfile.PATH),
+      trimNonEmpty(noProfile.environment.PATH),
       readEnvPath(config.env),
     ]);
 
     if (Option.isSome(mergedPath)) {
       setWindowsPath(config.env, mergedPath.value);
     }
-    if (!config.env.FNM_DIR && profile.FNM_DIR) {
-      config.env.FNM_DIR = profile.FNM_DIR;
+    if (!config.env.FNM_DIR && profile.environment.FNM_DIR) {
+      config.env.FNM_DIR = profile.environment.FNM_DIR;
     }
-    if (!config.env.FNM_MULTISHELL_PATH && profile.FNM_MULTISHELL_PATH) {
-      config.env.FNM_MULTISHELL_PATH = profile.FNM_MULTISHELL_PATH;
+    if (!config.env.FNM_MULTISHELL_PATH && profile.environment.FNM_MULTISHELL_PATH) {
+      config.env.FNM_MULTISHELL_PATH = profile.environment.FNM_MULTISHELL_PATH;
     }
-    return Boolean(noProfile.PATH && profile.PATH);
+    const prepared = Boolean(noProfile.environment.PATH && profile.environment.PATH);
+    return {
+      prepared,
+      fromUserShell: prepared && !noProfile.fromFallback && !profile.fromFallback,
+    };
   },
 );
 
@@ -478,29 +504,22 @@ const installPosixEnvironment = Effect.fn("desktop.shellEnvironment.installPosix
     let answeredBy: string | undefined;
     let waitedForSlowShell = false;
     for (const shell of listLoginShellCandidates(config.platform, config.env.SHELL)) {
-      const read = (timeout: Duration.Duration) =>
-        readLoginShellEnvironment(
+      const { budget } = config;
+      const timeout = waitedForSlowShell ? budget.timeout : (budget.slowTimeout ?? budget.timeout);
+      Object.assign(
+        shellEnvironment,
+        yield* readLoginShellEnvironment(
           shell,
           LOGIN_SHELL_ENV_NAMES,
           config.env,
           timeout,
           config.budget.terminateGrace,
-        );
-      Object.assign(
-        shellEnvironment,
-        yield* read(config.budget.timeout).pipe(
+        ).pipe(
           Effect.catchTags({
             DesktopShellEnvironmentCommandTimeoutError: (error) => {
-              const slowTimeout = waitedForSlowShell ? undefined : config.budget.slowTimeout;
               waitedForSlowShell = true;
-              return logShellEnvironmentCommandError(error).pipe(
-                Effect.andThen(slowTimeout ? read(slowTimeout) : Effect.succeed({})),
-              );
+              return logShellEnvironmentCommandError(error).pipe(Effect.as({}));
             },
-          }),
-          Effect.catchTags({
-            DesktopShellEnvironmentCommandTimeoutError: (error) =>
-              logShellEnvironmentCommandError(error).pipe(Effect.as({})),
           }),
         ),
       );
@@ -638,9 +657,7 @@ const installShellEnvironment = (
   ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem
 > => {
   if (config.platform === "win32") {
-    return installWindowsEnvironment(config).pipe(
-      Effect.map((prepared) => ({ prepared, fromUserShell: prepared })),
-    );
+    return installWindowsEnvironment(config);
   }
   if (config.platform === "darwin" || config.platform === "linux") {
     return installPosixEnvironment(config);
@@ -679,6 +696,7 @@ export const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const windowsPath = yield* WindowsPathRegistry;
   const scope = yield* Scope.Scope;
   const env = process.env;
   const isLinuxAppImage =
@@ -756,9 +774,10 @@ export const make = Effect.gen(function* () {
     },
     Effect.provideService(FileSystem.FileSystem, fileSystem),
     Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+    Effect.provideService(WindowsPathRegistry, windowsPath),
   );
   // A fallback shell's PATH can miss folders the user's own shell adds, so keep asking that shell.
-  const awaitsUserShell = listUserShells(inherited).length > 0;
+  const awaitsUserShell = environment.platform === "win32" || listUserShells(inherited).length > 0;
   const settled = ({ prepared, fromUserShell }: ShellDiscovery) =>
     fromUserShell || (prepared && !awaitsUserShell);
   const refresh = probe(STARTUP_PROBE).pipe(

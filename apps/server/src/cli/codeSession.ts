@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off
 // UI-free session operations shared by the plain REPL and the full-screen TUI of `tempo code`.
 import * as NodeCrypto from "node:crypto";
 

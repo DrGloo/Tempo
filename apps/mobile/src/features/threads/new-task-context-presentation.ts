@@ -1,10 +1,11 @@
 import { refSearchMatches, sanitizeNewRefName } from "@drgloo/shared/git";
+import { m } from "../../i18n/messages";
 import { sourceControlClients } from "@drgloo/client-runtime/source-control-clients";
 import { changeRequestTermKind } from "../../lib/changeRequestTerm";
 import { resolveSendEnvMode } from "@drgloo/shared/projectSettings";
 import { msg } from "gt-react-native";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 import type { ComposerDraftWorkspaceSelection } from "../../state/use-composer-drafts";
 
 type WorkspaceMode = "local" | "worktree";

@@ -1,3 +1,6 @@
+import * as Context from "effect/Context";
+import type { RpcSession } from "../rpc/session.ts";
+import { currentSession, requestInSession } from "../rpc/client.ts";
 import { msg } from "gt-i18n";
 import { translatableMessage } from "../errors/translatable.ts";
 import { remapComposerContextAttachments } from "@drgloo/shared/composerContextReferences";
@@ -91,6 +94,8 @@ export interface UpdateProjectInput extends CommandMetadata {
 export interface DeleteProjectInput extends CommandMetadata {
   readonly projectId: ProjectId;
   readonly force?: boolean;
+  readonly expectedThreadIds?: ReadonlyArray<ThreadId>;
+  readonly snapshotSequence?: number;
 }
 
 export interface CreateThreadInput extends CommandMetadata {
@@ -203,7 +208,8 @@ interface StartThreadBootstrap {
   readonly prepareWorktree?: {
     readonly requireWorktree?: boolean;
     readonly projectCwd: string;
-    readonly baseBranch: string;
+    readonly baseBranch?: string;
+    readonly plainProjectBaseBranch?: string;
     readonly branch?: string;
     readonly startFromOrigin?: boolean;
     /** Tracked repositories to give a worktree; absent leaves the choice to the server. */
@@ -250,6 +256,7 @@ export interface RespondToThreadApprovalInput extends ThreadCommandInput {
 export interface RespondToThreadUserInputInput extends ThreadCommandInput {
   readonly requestId: RuntimeRequestId;
   readonly answers: ProviderUserInputAnswers;
+  readonly modelSelection?: ModelSelection;
   readonly attachmentsByQuestionId?: import("@drgloo/contracts").UserInputAttachments;
 }
 
@@ -298,6 +305,11 @@ export interface CancelQueuedRunInput extends ThreadCommandInput {
   readonly runId: RunId;
 }
 
+export interface ReorderQueuedRunInput extends ThreadCommandInput {
+  readonly runId: RunId;
+  readonly beforeRunId: RunId | null;
+}
+
 export interface RetryWorkspacePreparationInput extends ThreadCommandInput {
   readonly runId: RunId;
 }
@@ -325,8 +337,34 @@ const allocateCommandId = Effect.fn("EnvironmentCommands.allocateCommandId")(fun
   return CommandId.make(yield* random.uuidV4());
 });
 
-const dispatch = (command: OrchestrationV2Command) =>
-  request(ORCHESTRATION_V2_WS_METHODS.dispatchCommand, command);
+const CommandDispatchObserver = Context.Reference<((session: RpcSession) => void) | undefined>(
+  "EnvironmentCommands/DispatchObserver",
+  { defaultValue: () => undefined },
+);
+
+export function withCommandDispatch<A, E, R, D>(
+  effect: Effect.Effect<A, E, R>,
+  onDispatch: (session: RpcSession) => D,
+) {
+  return Effect.suspend(() => {
+    let dispatched: D | undefined;
+    return effect.pipe(
+      Effect.provideService(CommandDispatchObserver, (session) => {
+        dispatched = onDispatch(session);
+      }),
+      Effect.map((value) => ({ value, dispatched })),
+    );
+  });
+}
+
+const dispatch = Effect.fnUntraced(function* (command: OrchestrationV2Command) {
+  const observe = yield* CommandDispatchObserver;
+  if (observe === undefined)
+    return yield* request(ORCHESTRATION_V2_WS_METHODS.dispatchCommand, command);
+  const session = yield* currentSession();
+  observe(session);
+  return yield* requestInSession(session, ORCHESTRATION_V2_WS_METHODS.dispatchCommand, command);
+});
 
 // The socket can close after the server accepted the frame but before it answered.
 // The server replays an accepted commandId from its receipt, so the same command
@@ -338,39 +376,39 @@ const MAX_LOST_TRANSPORT_RESENDS = 2;
 // alone would leave the send pending forever.
 const MESSAGE_DISPATCH_TIMEOUT = "60 seconds";
 
-const resendAfterSocketLoss = Effect.fn("EnvironmentCommands.resendAfterSocketLoss")(function* <
-  A,
-  E,
-  R,
->(attempt: Effect.Effect<A, E, R>) {
-  const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
-  for (let resends = 0; ; resends += 1) {
-    const attemptSession = yield* SubscriptionRef.get(supervisor.session);
-    const exit = yield* Effect.exit(attempt);
-    if (Exit.isSuccess(exit)) return exit.value;
-    // Closing the session interrupts the request, which can beat the protocol error.
-    const lostTransport =
-      Cause.hasInterruptsOnly(exit.cause) ||
-      exit.cause.reasons.some((reason) => reason._tag === "Fail" && isRpcClientError(reason.error));
-    if (!lostTransport || resends >= MAX_LOST_TRANSPORT_RESENDS) return yield* exit;
-    const replacement = yield* Effect.raceFirst(
-      SubscriptionRef.changes(supervisor.session).pipe(
-        Stream.filter(
-          (session) =>
-            Option.isSome(session) &&
-            !(Option.isSome(attemptSession) && session.value === attemptSession.value),
+export const resendAfterSocketLoss = Effect.fn("EnvironmentCommands.resendAfterSocketLoss")(
+  function* <A, E, R>(attempt: Effect.Effect<A, E, R>) {
+    const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+    for (let resends = 0; ; resends += 1) {
+      const attemptSession = yield* SubscriptionRef.get(supervisor.session);
+      const exit = yield* Effect.exit(attempt);
+      if (Exit.isSuccess(exit)) return exit.value;
+      // Closing the session interrupts the request, which can beat the protocol error.
+      const lostTransport =
+        Cause.hasInterruptsOnly(exit.cause) ||
+        exit.cause.reasons.some(
+          (reason) => reason._tag === "Fail" && isRpcClientError(reason.error),
+        );
+      if (!lostTransport || resends >= MAX_LOST_TRANSPORT_RESENDS) return yield* exit;
+      const replacement = yield* Effect.raceFirst(
+        SubscriptionRef.changes(supervisor.session).pipe(
+          Stream.filter(
+            (session) =>
+              Option.isSome(session) &&
+              !(Option.isSome(attemptSession) && session.value === attemptSession.value),
+          ),
+          Stream.runHead,
         ),
-        Stream.runHead,
-      ),
-      SubscriptionRef.changes(supervisor.state).pipe(
-        Stream.filter((state) => state.phase === "available" || state.phase === "blocked"),
-        Stream.runHead,
-        Effect.as(Option.none()),
-      ),
-    );
-    if (Option.isNone(replacement)) return yield* exit;
-  }
-});
+        SubscriptionRef.changes(supervisor.state).pipe(
+          Stream.filter((state) => state.phase === "available" || state.phase === "blocked"),
+          Stream.runHead,
+          Effect.as(Option.none()),
+        ),
+      );
+      if (Option.isNone(replacement)) return yield* exit;
+    }
+  },
+);
 
 const dispatchMessage = Effect.fn("EnvironmentCommands.dispatchMessage")(function* (
   command: Extract<OrchestrationV2Command, { type: "message.dispatch" }>,
@@ -457,6 +495,8 @@ const mutateProject = Effect.fn("EnvironmentCommands.mutateProject")(function* (
         readonly commandId: CommandId;
         readonly projectId: ProjectId;
         readonly force?: boolean;
+        readonly expectedThreadIds?: ReadonlyArray<ThreadId>;
+        readonly snapshotSequence?: number;
       },
 ) {
   return yield* request(WS_METHODS.projectsMutate, mutation);
@@ -517,6 +557,10 @@ export const deleteProject = Effect.fn("EnvironmentCommands.deleteProject")(func
     commandId: yield* allocateCommandId(input),
     projectId: input.projectId,
     ...(input.force === undefined ? {} : { force: input.force }),
+    ...(input.expectedThreadIds === undefined
+      ? {}
+      : { expectedThreadIds: input.expectedThreadIds }),
+    ...(input.snapshotSequence === undefined ? {} : { snapshotSequence: input.snapshotSequence }),
   });
 });
 
@@ -861,7 +905,12 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
       prepareWorktree !== undefined
         ? {
             type: "worktree" as const,
-            baseRef: prepareWorktree.baseBranch,
+            ...(prepareWorktree.baseBranch === undefined
+              ? {}
+              : { baseRef: prepareWorktree.baseBranch }),
+            ...(prepareWorktree.plainProjectBaseBranch === undefined
+              ? {}
+              : { plainProjectBaseRef: prepareWorktree.plainProjectBaseBranch }),
             ...(prepareWorktree.branch === undefined ? {} : { branch: prepareWorktree.branch }),
             ...(prepareWorktree.startFromOrigin === undefined
               ? {}
@@ -1088,6 +1137,7 @@ export const respondToThreadUserInput = Effect.fn("EnvironmentCommands.respondTo
       threadId: input.threadId,
       requestId: input.requestId,
       answers: input.answers,
+      ...(input.modelSelection === undefined ? {} : { modelSelection: input.modelSelection }),
       ...(input.attachmentsByQuestionId === undefined
         ? {}
         : { attachmentsByQuestionId: input.attachmentsByQuestionId }),
@@ -1258,6 +1308,18 @@ export const cancelQueuedRun = Effect.fn("EnvironmentCommands.cancelQueuedRun")(
     commandId: yield* allocateCommandId(input),
     threadId: input.threadId,
     runId: input.runId,
+  });
+});
+
+export const reorderQueuedRun = Effect.fn("EnvironmentCommands.reorderQueuedRun")(function* (
+  input: ReorderQueuedRunInput,
+) {
+  return yield* dispatch({
+    type: "queued-run.reorder",
+    commandId: yield* allocateCommandId(input),
+    threadId: input.threadId,
+    runId: input.runId,
+    beforeRunId: input.beforeRunId,
   });
 });
 

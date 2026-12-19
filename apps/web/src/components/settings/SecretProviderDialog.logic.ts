@@ -9,11 +9,12 @@ import {
   type OnePasswordAccount,
 } from "@drgloo/secret-provider-onepassword/shared/definition";
 import * as Option from "effect/Option";
+import { m } from "~/i18n/messages";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-react";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 
 const decodeSecretProviderId = Schema.decodeOption(SecretProviderId);
 const decodeOnePasswordConfig = Schema.decodeUnknownOption(OnePasswordSecretProviderConfig);

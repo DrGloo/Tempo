@@ -1,5 +1,5 @@
-// @effect-diagnostics anyUnknownInErrorContext:off - Effect CLI / Layer.build typing erases R/E through Command.run and test routers.
-// @effect-diagnostics nodeBuiltinImport:off
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+
 import * as NodePath from "node:path";
 
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -14,9 +14,17 @@ import { Command } from "effect/cli";
 
 import { makeCli } from "../binCli.ts";
 
-const layerCliRuntime = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer);
+const layerCliRuntime = Layer.mergeAll(
+  FetchHttpClient.layer,
+  NodeServices.layer,
+  NodeCrypto.layer,
+  NetService.layer,
+);
 const runCli = (args: ReadonlyArray<string>) =>
-  Command.runWith(makeCli(), { version: "0.0.0" })(args).pipe(Effect.provide(layerCliRuntime));
+  makeCli().pipe(
+    Effect.flatMap((cli) => Command.runWith(cli, { version: "0.0.0" })(args)),
+    Effect.provide(layerCliRuntime),
+  );
 
 it.layer(layerCliRuntime)("tempo code CLI", (it) => {
   it.effect("prints help without starting a server", () =>

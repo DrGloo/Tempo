@@ -1,5 +1,3 @@
-// @effect-diagnostics globalFetch:off globalTimers:off globalDate:off - This browser and WebView transport runs without an Effect runtime.
-
 import {
   createDuoControl,
   type DuoCommand,

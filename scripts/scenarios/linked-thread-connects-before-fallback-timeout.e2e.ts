@@ -55,7 +55,6 @@ test(
         globalThis.fetch = (input, init) => {
           const url = new URL(input instanceof Request ? input.url : String(input), location.href);
           if (url.origin !== fallback || url.pathname !== "/.well-known/tempo/environment") {
-            // @effect-diagnostics-next-line globalFetch:off - This interception runs inside the browser.
             return fetchActual(input, init);
           }
           // The browser's network silently drops this route. The preferred address is still real.

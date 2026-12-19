@@ -2,15 +2,86 @@ import {
   type EnvironmentId,
   type HostPressure,
   HostPressureKind,
-  severeHostPressureKinds,
+  hostPressureWarningKinds,
 } from "@drgloo/contracts";
 import * as Schema from "effect/Schema";
+import { msg } from "gt-i18n";
+
+export function hostPressureSummary(strained: ReadonlyArray<ShownHostPressure>) {
+  const count = strained.length;
+  const kind = strained[0]!.kinds[0]!;
+  if (strained.some((entry) => entry.kinds[0] !== kind))
+    return msg("{count} machines need attention", { count });
+  switch (kind) {
+    case "memory":
+      return msg("{count} machines are low on memory", { count });
+    case "disk":
+      return msg("{count} machines are almost out of disk space", { count });
+    case "io":
+      return msg("{count} machines have disk I/O waits", { count });
+    case "cpu":
+      return msg("{count} machines are overloaded", { count });
+  }
+}
+
+export function hostPressureTitle(kind: HostPressureKind, name: string | null) {
+  switch (kind) {
+    case "memory":
+      return name === null ? msg("Low on memory") : msg("{name} is low on memory", { name });
+    case "disk":
+      return name === null
+        ? msg("Almost out of disk space")
+        : msg("{name} is almost out of disk space", { name });
+    case "io":
+      return name === null ? msg("Disk I/O waits") : msg("Disk I/O waits on {name}", { name });
+    case "cpu":
+      return name === null ? msg("Machine overloaded") : msg("{name} is overloaded", { name });
+  }
+}
+
+/** Without a single machine's reading, the disk explanation leaves out the free space. */
+export function hostPressureExplanation(
+  kind: HostPressureKind,
+  pressure: HostPressure | null,
+  formatBytes: (bytes: number) => string,
+) {
+  switch (kind) {
+    case "memory":
+      if (pressure?.macOSMemory) return macOSMemoryMessage(pressure.macOSMemory, formatBytes);
+      return msg(
+        "Agents keep waiting while the system frees up memory, so they may stop responding. Stopping the largest agent helps the rest.",
+      );
+    case "disk":
+      return pressure === null || pressure.diskFreeBytes === null
+        ? msg("Agents fail once the disk is full. Remove worktrees you no longer need.")
+        : msg(
+            "{free} left where Tempo keeps its data and worktrees. Agents fail once it is full. Remove worktrees you no longer need.",
+            { free: formatBytes(pressure.diskFreeBytes) },
+          );
+    case "cpu":
+      return msg("Some tasks are waiting for a free CPU.");
+    case "io":
+      return msg("Some tasks are waiting for disk reads or writes.");
+  }
+}
+
+export function macOSMemoryMessage(
+  memory: NonNullable<HostPressure["macOSMemory"]>,
+  formatBytes: (bytes: number) => string,
+) {
+  return memory.agentBytes === null
+    ? msg("macOS can include local agents and their tools in Tempo’s memory total.")
+    : msg(
+        "Local agents and their tools use about {usage}. macOS can include this in Tempo’s memory total.",
+        { usage: formatBytes(memory.agentBytes) },
+      );
+}
 
 /** One machine's warning of one kind, hidden on this device. */
 export const HostPressureDismissal = Schema.Struct({
   environmentId: Schema.String,
   kind: HostPressureKind,
-  /** The episode's `severeSince`; null from a server that does not send it. */
+  /** The episode's start time; null from a server that does not send it. */
   since: Schema.NullOr(Schema.Number),
   /** When it may show again, in epoch ms; null hides it until the episode ends. */
   until: Schema.NullOr(Schema.Number),
@@ -30,10 +101,12 @@ export interface HostPressureTarget {
 const HOUR_MS = 60 * 60 * 1000;
 
 const episodeOf = (pressure: HostPressure, kind: HostPressureKind) =>
-  pressure.severeSince?.[kind] ?? null;
+  kind === "memory" && pressure.macOSMemory
+    ? pressure.macOSMemory.since
+    : (pressure.severeSince?.[kind] ?? null);
 
 /**
- * Severe kinds not hidden. A timed hide lasts until its time; "until it clears" covers one
+ * Warning kinds not hidden. A timed hide lasts until its time; "until it clears" covers one
  * episode, so the problem returning, or a gap nobody watched, shows it again.
  */
 export function shownHostPressureKinds(
@@ -41,7 +114,7 @@ export function shownHostPressureKinds(
   target: HostPressureTarget,
   now: number,
 ): ReadonlyArray<HostPressureKind> {
-  return severeHostPressureKinds(target.pressure).filter(
+  return hostPressureWarningKinds(target.pressure).filter(
     (kind) =>
       !dismissals.some(
         (dismissal) =>
@@ -61,10 +134,10 @@ export function canHideHostPressureUntilClear(targets: ReadonlyArray<HostPressur
 
 /** 9:00 the next local day, the default "Tomorrow" snooze. */
 function tomorrowMorning(now: number): number {
-  // @effect-diagnostics-next-line globalDate:off -- the device's local calendar, outside any Effect.
   const date = new Date(now);
-  date.setDate(date.getDate() + 1);
+  // Hour first: advancing a late time can land in a DST gap and roll into the day after.
   date.setHours(9, 0, 0, 0);
+  date.setDate(date.getDate() + 1);
   return date.getTime();
 }
 

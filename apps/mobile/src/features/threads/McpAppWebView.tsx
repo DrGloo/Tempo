@@ -1,4 +1,5 @@
 import { Button } from "../../components/ui/Button";
+import { type MessageResolver } from "../../i18n/messages";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import * as Dialog from "../../components/ui/Dialog";
 import type { EnvironmentId, ThreadId, TurnItemId } from "@drgloo/contracts";
@@ -24,7 +25,7 @@ import { parseThreadLinkHref } from "@drgloo/shared/threadLinks";
 import * as Predicate from "effect/Predicate";
 import { AsyncResult } from "effect/reactivity";
 import Constants from "expo-constants";
-import { msg, T, useGT, Var } from "gt-react-native";
+import { msg, T, useGT, Var, useMessages } from "gt-react-native";
 import { useNavigation } from "@react-navigation/native";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Platform, View } from "react-native";
@@ -32,7 +33,6 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { WebView, type WebViewMessageEvent } from "react-native-webview";
 
 import { AppText as Text } from "../../components/ui/AppText";
-import { m } from "../../i18n/messages";
 import { shareGeneratedAttachment } from "../../lib/attachmentDownload";
 import { mobileHtmlRenderTheme } from "../../lib/htmlRenderTheme";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
@@ -64,7 +64,7 @@ const commandFailure = (result: {
   });
 };
 
-const confirm = (title: string, message: string, action: string) =>
+const confirm = (title: string, message: string, action: string, m: MessageResolver) =>
   new Promise<boolean>((resolve) => {
     Dialog.alert(
       title,
@@ -105,6 +105,7 @@ export function ThreadMcpApp(props: {
   readonly onExitFullscreen?: () => void;
   readonly height?: number;
 }) {
+  const m = useMessages();
   const gt = useGT();
   const [height, setHeight] = useState(MCP_APP_INLINE_MAX_HEIGHT);
   const [documentKey, setDocumentKeyState] = useState(0);
@@ -331,6 +332,7 @@ export function ThreadMcpApp(props: {
             ),
             JSON.stringify(args, null, 2),
             m(msg("Allow", { $context: "verb, confirm button" })),
+            m,
           ))
         ) {
           throw new McpAppHostRefusal({ message: "Declined by the user." });
@@ -358,6 +360,7 @@ export function ThreadMcpApp(props: {
             m(msg("Open a link from {server}?", { server: app.server })),
             url,
             m(msg("Open", { $context: "verb, opens a link" })),
+            m,
           ))
         ) {
           throw new McpAppHostRefusal({ message: "Declined by the user." });
@@ -384,6 +387,7 @@ export function ThreadMcpApp(props: {
             m(msg("Send this message from {server}?", { server: app.server })),
             text,
             m(msg("Send", { $context: "verb, sends the message" })),
+            m,
           ))
         ) {
           throw new McpAppHostRefusal({ message: "Declined by the user." });
@@ -456,6 +460,7 @@ export function ThreadMcpApp(props: {
             m(msg("Save a file from {server}?", { server: app.server })),
             names,
             m(msg("Save", { $context: "verb, confirm button" })),
+            m,
           ))
         ) {
           throw new McpAppHostRefusal({ message: "Declined by the user." });

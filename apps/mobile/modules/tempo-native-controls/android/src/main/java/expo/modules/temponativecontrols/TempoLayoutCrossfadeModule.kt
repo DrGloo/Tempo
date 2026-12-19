@@ -47,6 +47,7 @@ class TempoLayoutCrossfadeView(
 ) : ExpoView(context, appContext) {
   private val onSnapshot by EventDispatcher()
   var fadeDuration = 260L
+
   /** What shows behind the content; the snapshot is opaque so no layout shows through it. */
   var backdropColor = 0
   private var snapshotRequest = 0
@@ -56,6 +57,7 @@ class TempoLayoutCrossfadeView(
   private var capturing = false
   private var fade: ValueAnimator? = null
   private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+
   // A snapshot whose layout change never commits must not cover the content for good.
   private val abandon = Runnable { requestFade(fadeRequest + 1) }
 

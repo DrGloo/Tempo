@@ -1,4 +1,5 @@
 import { thrownErrorMessage } from "@drgloo/client-runtime/errors";
+import { m, type MessageResolver } from "~/i18n/messages";
 import {
   executeAtomQuery,
   runAtomCommand,
@@ -14,7 +15,6 @@ import type {
 import { msg } from "gt-react";
 import { create } from "zustand";
 
-import { m } from "../i18n/messages";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { suggestAppAccessForRemote } from "../components/sourceControlAppAccessToast";
 import { environmentProjectClonesAtom } from "../state/projectClones";
@@ -59,7 +59,10 @@ export interface AddProjectToMachineInput {
   readonly files: ReadonlyArray<string>;
 }
 
-function failureMessage(result: Parameters<typeof squashAtomCommandFailure>[0]): string {
+function failureMessage(
+  result: Parameters<typeof squashAtomCommandFailure>[0],
+  m: MessageResolver,
+): string {
   const error = squashAtomCommandFailure(result);
   return thrownErrorMessage(error, m) ?? m(msg("An error occurred."));
 }
@@ -146,7 +149,8 @@ export async function addProjectToMachine(
         }),
         { label: "Read file to copy", reportFailure: false, refresh: true },
       );
-      if (result._tag === "Failure") return { relativePath, error: failureMessage(result) };
+      if (result._tag === "Failure")
+        return { relativePath, error: failureMessage(result, await m) };
       if (result.value.truncated) return { relativePath, error: m(msg("Too large to copy.")) };
       return { relativePath, contents: withDecodedBom(result.value) };
     }),
@@ -177,7 +181,7 @@ export async function addProjectToMachine(
   );
   if (started._tag === "Failure") {
     setFileCopy(requestedKey, null);
-    throw new Error(failureMessage(started));
+    throw new Error(failureMessage(started, await m));
   }
   // The server clones for the existing project when one already owns the empty destination.
   const { projectId } = started.value;
@@ -227,7 +231,7 @@ export async function addProjectToMachine(
         { label: "Copy file to machine", reportFailure: false },
       );
       if (written._tag === "Failure")
-        failed.push(`${read.relativePath}: ${failureMessage(written)}`);
+        failed.push(`${read.relativePath}: ${failureMessage(written, await m)}`);
     }
     setFileCopy(
       copyKey,

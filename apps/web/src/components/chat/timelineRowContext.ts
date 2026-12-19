@@ -1,3 +1,4 @@
+import type { ProviderMentionSkill } from "@drgloo/client-runtime/providerSkills";
 import type { ToolCallDiffTarget } from "../../diffPanelStore";
 import type { SideThreadOpenIntent } from "@drgloo/client-runtime/side-thread";
 import type { ThreadRunSummary } from "@drgloo/client-runtime/state/models";
@@ -13,7 +14,6 @@ import {
   type OrchestrationV2TurnItem,
   type RunAttemptId,
   type ScopedThreadRef,
-  type ServerProviderSkill,
   type RunId,
   ThreadId,
   type TurnItemId,
@@ -65,7 +65,7 @@ export interface TimelineRowSharedState {
   workspaceRoot: string | undefined;
   /** Bare commands on this host run in cmd or PowerShell. */
   windowsHost?: boolean;
-  skills: ReadonlyArray<ServerProviderSkill>;
+  skills: ReadonlyArray<ProviderMentionSkill>;
   runs: ReadonlyArray<HandoffTimelineRun>;
   activeThreadEnvironmentId: EnvironmentId;
   onRevertToTurnCount: (targetTurnCount: number, messageId: MessageId) => void;
@@ -86,6 +86,7 @@ export interface TimelineRowSharedState {
   renderMcpApp: ((row: Extract<TimelineRow, { kind: "mcp-app" }>) => ReactNode) | undefined;
   /** Unset, expanded rows read detail and command output from the environment. */
   turnItemSource: TurnItemSource | undefined;
+  subagentRequests?: ReadonlyMap<ThreadId, "approval" | "user_input"> | undefined;
   onOpenThread: (
     threadId: OrchestrationV2TurnItem["threadId"],
     environmentId?: EnvironmentId,

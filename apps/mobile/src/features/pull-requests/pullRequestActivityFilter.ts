@@ -1,3 +1,4 @@
+export { DEFAULT_ACTIVITY_FILTER } from "@drgloo/client-runtime/pull-request-activity-filter";
 import {
   pullRequestConversationThreads,
   type PullRequestActivity,
@@ -11,13 +12,6 @@ export interface ActivityFilter {
   readonly resolved: boolean;
   readonly newestFirst: boolean;
 }
-
-export const DEFAULT_ACTIVITY_FILTER: ActivityFilter = {
-  kind: "all",
-  bots: false,
-  resolved: false,
-  newestFirst: true,
-};
 
 function isBot(actor: PullRequestActor | null) {
   return actor?.isBot === true;

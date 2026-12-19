@@ -20,12 +20,12 @@ import {
   type ScopedThreadRef,
 } from "@drgloo/contracts";
 import * as SecureStore from "expo-secure-store";
-import { msg, useGT } from "gt-react-native";
-import { m } from "../../i18n/messages";
+import { useMessages, msg, useGT } from "gt-react-native";
 
 import * as Dialog from "../../components/ui/Dialog";
 import { uuidv4 } from "../../lib/uuid";
 import { appAtomRegistry } from "../../state/atom-registry";
+
 import { environmentThreadShells, threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { waitForThreadShell } from "./threadForkNavigation";
@@ -51,6 +51,7 @@ export type SideChatMessage = Pick<
  * what the parent's composer would send, which its thread gets only on its next send.
  */
 export function useStartSideChat() {
+  const m = useMessages();
   const gt = useGT();
   const forkSideChat = useAtomCommand(threadEnvironment.forkSideChat, { reportFailure: false });
   const deleteThread = useAtomCommand(threadEnvironment.delete, { reportFailure: false });

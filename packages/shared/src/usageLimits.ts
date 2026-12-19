@@ -24,6 +24,39 @@ import { isLocalLoopbackHost, isWildcardHost } from "./hostClassification.ts";
 
 const MINUTE = 60_000;
 
+// Seat-based Codex plans spend credits only after their plan windows. An empty
+// credit balance is a hard limit only on plans without those windows.
+export function planUsageWindows(
+  driver: string | undefined,
+  windows: ReadonlyArray<ServerProviderUsageWindow>,
+) {
+  if (
+    driver === "claudeAgent" &&
+    windows.some(({ id }) => id === "five_hour" || id === "seven_day")
+  ) {
+    return windows.filter(({ id }) => id !== "monthly_spend");
+  }
+  return driver === "codex" && windows.some(({ id }) => id === "primary" || id === "secondary")
+    ? windows.filter(({ id }) => id !== "individual")
+    : windows;
+}
+
+const SCOPED_WINDOW_PREFIX = "seven_day_";
+const scopeToken = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "_");
+
+export function claudeScopedWindowId(displayName: string): string {
+  return `${SCOPED_WINDOW_PREFIX}${scopeToken(displayName)}`;
+}
+
+/** A model-scoped weekly allowance blocks only its own model; an unknown model is not blocked. */
+export function windowLimitsModel(
+  window: Pick<ServerProviderUsageWindow, "id">,
+  model: string | null,
+): boolean {
+  if (!window.id.startsWith(SCOPED_WINDOW_PREFIX)) return true;
+  return model !== null && scopeToken(model).includes(window.id.slice(SCOPED_WINDOW_PREFIX.length));
+}
+
 /**
  * Waits before re-sending an auto-resume the provider refused while reporting a reset that had
  * already passed. After the last one the thread stays limited until the user resumes it.
@@ -58,12 +91,17 @@ export function applicableUsageWindows(
   model: string,
 ): ApplicableUsageWindows {
   const all = provider.usageLimits?.windows ?? [];
-  const windows = all.filter(
+  const windows = planUsageWindows(provider.driver, all).filter(
     (window) =>
       (window.modelIds === undefined || window.modelIds.includes(model)) &&
       (window.providerIds === undefined || window.providerIds.includes(model.split("/")[0] ?? "")),
   );
   switch (provider.driver) {
+    case "claudeAgent":
+      return {
+        windows: windows.filter((window) => windowLimitsModel(window, model)),
+        exhaustedWhen: "any",
+      };
     case "cursor": {
       const api = windows.find((window) => window.id === "apiPercentUsed");
       if (!/^(auto|default|grok|composer)/.test(model)) {
@@ -119,7 +157,9 @@ export function exhaustedUsageWindow(
 ) {
   if (provider === undefined) return undefined;
   if (model === undefined) {
-    return provider.usageLimits?.windows.find((window) => isExhaustedWindow(window, now));
+    return planUsageWindows(provider.driver, provider.usageLimits?.windows ?? []).find((window) =>
+      isExhaustedWindow(window, now),
+    );
   }
   const { windows, exhaustedWhen } = applicableUsageWindows(provider, model);
   const exhausted = windows.filter((window) => isExhaustedWindow(window, now));
@@ -696,25 +736,30 @@ function antigravityWindowGroup(window: Pick<ServerProviderUsageWindow, "id" | "
   readonly rank: number;
   readonly key: string;
 } {
-  const separator = window.label.indexOf(" · ");
-  const labelGroup = separator > 0 ? window.label.slice(0, separator).trim().toLowerCase() : null;
-  const idPrefix = window.id.match(/^(.+)-[^-]+$/)?.[1]?.toLowerCase() ?? null;
+  // Older servers separate the family with a dot. The primary family now omits its name.
+  const label = window.label.trim().toLowerCase();
+  const labelGroup = label.match(/^(.+?)(?: · .+| session| weekly)$/)?.[1]?.trim();
+  const idPrefix = window.id.match(/^(.+)-[^-]+$/)?.[1]?.toLowerCase();
   const key =
-    (labelGroup !== "antigravity" ? labelGroup : null) ?? idPrefix ?? window.id.toLowerCase();
+    idPrefix ?? (labelGroup !== "antigravity" ? labelGroup : null) ?? window.id.toLowerCase();
   if (
     idPrefix === "gemini" ||
     idPrefix?.startsWith("gemini-") ||
+    label === "session" ||
+    label === "weekly" ||
+    label.startsWith("gemini ") ||
     labelGroup?.startsWith("gemini")
   ) {
-    return { rank: 0, key };
+    return { rank: 0, key: idPrefix ?? "gemini" };
   }
   if (
     idPrefix === "3p" ||
     idPrefix?.startsWith("3p-") ||
+    label.startsWith("claude and gpt ") ||
     labelGroup?.includes("claude") ||
     labelGroup?.includes("gpt")
   ) {
-    return { rank: 1, key };
+    return { rank: 1, key: idPrefix ?? "3p" };
   }
   return { rank: 2, key };
 }
@@ -845,9 +890,11 @@ function planCapacity(account: LimitAccount, kind: ServerProviderUsageWindow["ki
   return undefined;
 }
 
-// Codex ids name slots, so pool by kind; other drivers' ids identify distinct allowances.
+// Codex primary/secondary ids name slots; its individual credit cap is a separate allowance.
 function poolKey(driver: ServerProvider["driver"], window: ServerProviderUsageWindow): string {
-  return driver === "codex" ? window.kind : `${window.kind}:${window.id}`;
+  return driver === "codex" && window.id !== "individual"
+    ? window.kind
+    : `${window.kind}:${window.id}`;
 }
 
 // A spent blocker window leaves no usable quota in the windows it blocks.

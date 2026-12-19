@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Node exposes Ed25519 and SSH public key material.
 import * as NodeCrypto from "node:crypto";
 
 export const releasePublicKey = `-----BEGIN PUBLIC KEY-----

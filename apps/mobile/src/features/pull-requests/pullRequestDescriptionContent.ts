@@ -1,8 +1,9 @@
 import { mediaReferenceFileName } from "@drgloo/client-runtime/media-reference";
+import { m } from "../../i18n/messages";
 import type { PullRequestBodySegment } from "@drgloo/client-runtime/pull-request-markdown";
 import { msg } from "gt-react-native";
 import type { MarkdownNode } from "../../lib/markdownDocument";
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 
 function isWebUrl(url: string): boolean {
   try {

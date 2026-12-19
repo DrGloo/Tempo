@@ -1,5 +1,4 @@
 // Written the way an agent with only the skill would write it.
-// @effect-diagnostics globalDateInEffect:off globalJsonInEffect:off
 const { workflow, step, wait, stop } = Tempo;
 
 export default [

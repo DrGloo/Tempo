@@ -1,8 +1,15 @@
 import { sha256 } from "@noble/hashes/sha2";
+import { m } from "~/i18n/messages";
+import { thrownErrorMessage } from "@drgloo/client-runtime/errors";
+import { setTestLocale } from "../test/setTestLocale";
 import JSZip from "jszip";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { importOpenVsxThemeExtension, type OpenVsxThemeExtension } from "./openVsxThemes";
+import {
+  importOpenVsxThemeExtension,
+  searchOpenVsxThemes,
+  type OpenVsxThemeExtension,
+} from "@drgloo/shared/openVsxThemes";
 
 const ASSET_ROOT = "https://open-vsx.org/api/demo/theme/1.0.0/file";
 const EXTENSION: OpenVsxThemeExtension = {
@@ -83,4 +90,19 @@ describe("Open VSX themes", () => {
       string: { color: "#22ccff" },
     });
   });
+});
+
+it("shows a failed search in the language on screen when it fails", async () => {
+  await setTestLocale("en");
+  await using _english = { [Symbol.asyncDispose]: () => setTestLocale("en") };
+  using _fetch = vi.spyOn(window, "fetch").mockImplementation(async () => {
+    await setTestLocale("de");
+    return new Response(null, { status: 503 });
+  });
+
+  const failure = await searchOpenVsxThemes("dark").catch((cause: unknown) => cause);
+
+  expect(thrownErrorMessage(failure, await m)).toBe(
+    "Die Open-VSX-Suche ist gerade nicht verfügbar.",
+  );
 });

@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off - Effect has no incremental digest.
 import * as EffectNodeStream from "@effect/platform-node/NodeStream";
 import * as HostProcess from "@drgloo/shared/HostProcess";
 import * as Cause from "effect/Cause";

@@ -1,4 +1,9 @@
-import { errorDisplayMessage } from "@drgloo/client-runtime/errors";
+import {
+  errorDisplayMessage,
+  markedTextEnglish,
+  type MarkedText,
+} from "@drgloo/client-runtime/errors";
+import { m, type MessageResolver } from "../../i18n/messages";
 import { formatAttachmentSize } from "@drgloo/client-runtime/state/attachments";
 import {
   ARCHIVE_ENTRY_MAX_BYTES,
@@ -11,6 +16,7 @@ import type { EnvironmentId } from "@drgloo/contracts";
 import { filePreviewDelimiter, parseDelimitedPreview } from "@drgloo/shared/delimitedPreview";
 import {
   decodeFilePreviewText,
+  isFilePreviewDecodeError,
   filePreviewKind,
   hostPreviewMimeTypeFromExtension,
 } from "@drgloo/shared/filePreview";
@@ -34,7 +40,6 @@ import { Progress } from "../../components/ui/Progress";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import * as Dialog from "../../components/ui/Dialog";
 import { FilePreviewModal } from "../../components/ui/FilePreviewModal";
-import { m } from "../../i18n/messages";
 import {
   nativeViewerErrorMessage,
   shareGeneratedAttachment,
@@ -101,13 +106,17 @@ class ZipFailureError extends Schema.TaggedError<ZipFailureError>()("ZipFailureE
   failure: ZipFailure,
 }) {
   override get message(): string {
-    return m(this.failure.title);
+    return markedTextEnglish(this.i18nMessage);
+  }
+
+  get i18nMessage(): MarkedText {
+    return [this.failure.title];
   }
 }
 
 const isZipFailureError = Schema.is(ZipFailureError);
 
-function errorMessage(cause: unknown, fallback: string) {
+function errorMessage(cause: unknown, fallback: string, m: MessageResolver) {
   return cause instanceof Error ? (errorDisplayMessage(cause, m) ?? cause.message) : fallback;
 }
 
@@ -217,11 +226,14 @@ function useZipArchive(input: {
         setState({
           status: "loading",
           receivedBytes,
-          timeLeft: zipDownloadTimeLeft({
-            receivedBytes,
-            totalBytes: sizeBytes,
-            elapsedMs: Date.now() - startedAt,
-          }),
+          timeLeft: zipDownloadTimeLeft(
+            {
+              receivedBytes,
+              totalBytes: sizeBytes,
+              elapsedMs: Date.now() - startedAt,
+            },
+            m,
+          ),
         }),
       );
       abort.signal.throwIfAborted();
@@ -653,12 +665,12 @@ function ZipEntryView(props: {
   const { entry, draftKey, maxAttachmentBytes } = props;
   const gt = useGT();
   const messages = useMessages();
+  const readMessages = useEffectEvent(() => messages);
   const { mimeType } = entry;
   const previewKind = filePreviewKind({ name: entry.name, mimeType });
   const isText = previewKind === "text" || previewKind === "markdown" || previewKind === "html";
   // Archive HTML is shown as source: a rendered page could load its sibling files.
   const kind = previewKind === "html" ? "text" : previewKind;
-  const viewerKind = isText || kind === "audio" ? null : (nativeViewerKind(kind) ?? "document");
   const tooBig = entry.sizeBytes > ARCHIVE_ENTRY_MAX_BYTES;
   const [content, setContent] = useState<EntryContent>(
     tooBig ? { status: "failed", reason: "tooBig", detail: null } : { status: "loading" },
@@ -678,7 +690,13 @@ function ZipEntryView(props: {
     const controller = new AbortController();
     let release: (() => void) | undefined;
     void (async (): Promise<EntryContent> => {
-      if (isText) return { status: "text", ...decodeFilePreviewText(entry.bytes) };
+      if (isText) {
+        try {
+          return { status: "text", ...decodeFilePreviewText(entry.bytes) };
+        } catch (cause) {
+          if (!isFilePreviewDecodeError(cause)) throw cause;
+        }
+      }
       const file = await writeGeneratedAttachmentFile({
         bytes: entry.bytes,
         attachment: { name: entry.name, mimeType },
@@ -699,7 +717,9 @@ function ZipEntryView(props: {
             status: "failed",
             reason: "unreadable",
             detail:
-              cause instanceof Error ? (errorDisplayMessage(cause, m) ?? cause.message) : null,
+              cause instanceof Error
+                ? (errorDisplayMessage(cause, readMessages()) ?? cause.message)
+                : null,
           });
       });
     return () => {
@@ -709,6 +729,8 @@ function ZipEntryView(props: {
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Retry must reread the entry.
   }, [entry, isText, mimeType, tooBig, revision]);
 
+  const viewerKind =
+    content.status === "file" && kind !== "audio" ? (nativeViewerKind(kind) ?? "document") : null;
   const run = (kind: "save" | "attach", task: (signal: AbortSignal) => Promise<unknown>) => {
     if (busy) return;
     setBusy(kind);
@@ -723,8 +745,10 @@ function ZipEntryView(props: {
         if (controller.signal.aborted) return;
         setBusy(null);
         Dialog.alert(
-          kind === "save" ? m(msg("Could not save file")) : m(msg("Could not add file to chat")),
-          errorMessage(cause, m(msg("Please try again."))),
+          kind === "save"
+            ? messages(msg("Could not save file"))
+            : messages(msg("Could not add file to chat")),
+          errorMessage(cause, messages(msg("Please try again.")), messages),
         );
       },
     );
@@ -850,7 +874,7 @@ function ZipEntryView(props: {
             content: text,
             table,
             error: null,
-            needsText: isText,
+            needsText: content.status === "text",
             retry: () => setRevision((value) => value + 1),
             revision,
           }}
@@ -866,7 +890,7 @@ function ZipEntryView(props: {
         <FilePreviewModal
           source={{ kind: viewerKind, name: entry.name, mimeType, uri }}
           onOpenError={(error) => {
-            pendingViewerError.current = nativeViewerErrorMessage(error);
+            pendingViewerError.current = nativeViewerErrorMessage(error, messages);
           }}
           onRequestClose={() => {
             setViewerError(pendingViewerError.current);

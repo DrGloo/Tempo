@@ -1,31 +1,8 @@
-import type { EnvironmentThreadStatus } from "@drgloo/client-runtime/state/threads";
+import type { ThreadSyncPhase } from "@drgloo/client-runtime/state/threads";
+import { m } from "~/i18n/messages";
 import { msg } from "gt-react";
 
-import { m, type MessageResolver } from "./i18n/messages";
-
-export type ThreadSyncPhase = "loading" | "syncing" | "failed";
-
-export function resolveThreadSyncPhase(input: {
-  readonly detailExists: boolean;
-  readonly shellExists: boolean;
-  readonly status: EnvironmentThreadStatus;
-  readonly hasError: boolean;
-}): ThreadSyncPhase | null {
-  if (!input.shellExists) {
-    return null;
-  }
-
-  switch (input.status) {
-    case "empty":
-    case "cached":
-    case "synchronizing":
-      if (!input.detailExists) return "loading";
-      return input.hasError ? "failed" : "syncing";
-    case "deleted":
-    case "live":
-      return null;
-  }
-}
+import type { MessageResolver } from "./i18n/messages";
 
 export function threadSyncLabel(phase: ThreadSyncPhase, resolve: MessageResolver = m): string {
   switch (phase) {

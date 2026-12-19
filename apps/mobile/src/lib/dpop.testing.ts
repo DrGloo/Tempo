@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off
 /// <reference types="node" />
 
 import * as NodeCrypto from "node:crypto";

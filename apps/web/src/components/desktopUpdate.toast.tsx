@@ -1,4 +1,5 @@
 import type { DesktopBridge, DesktopUpdateState } from "@drgloo/contracts";
+import { m, type MessageResolver } from "~/i18n/messages";
 import { msg, T } from "gt-react";
 import { ArrowRightIcon } from "lucide-react";
 
@@ -6,7 +7,6 @@ import {
   getDesktopUpdateDownloadedVersion,
   getDesktopUpdateReleaseUrl,
 } from "./desktopUpdate.logic";
-import { m } from "../i18n/messages";
 import { toastManager } from "./ui/toast";
 
 type DesktopUpdateShell = Pick<DesktopBridge, "openExternal">;
@@ -18,7 +18,10 @@ export async function openDesktopUpdateReleaseNotes(
   try {
     if (shell && (await shell.openExternal(releaseUrl))) return;
   } catch {}
-  toastManager.add({ type: "error", title: m(msg("Unable to open release notes")) });
+  toastManager.add({
+    type: "error",
+    title: m(msg("Unable to open release notes")),
+  });
 }
 
 function ReleaseNotesLink({
@@ -49,6 +52,7 @@ function ReleaseNotesLink({
 export function showDesktopUpdateDownloadedToast(
   shell: DesktopUpdateShell,
   state: DesktopUpdateState,
+  m: MessageResolver,
 ): void {
   const releaseUrl = getDesktopUpdateReleaseUrl(getDesktopUpdateDownloadedVersion(state));
   toastManager.add({

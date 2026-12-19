@@ -12,7 +12,6 @@
   "160221e8dae64f38": "Downloading {version} ({percent}%). Tempo restarts when the download is done.",
   "560e4d85a6ba0dfe": "Version {version} started correctly on this computer. Download it and install it to go back.",
   "3315717f5ed0b6cc": "Download {version}",
-  "60372d4553a730fd": "Obtenez une autre version depuis la page des versions.",
   "c53bda742e62e95f": "Ouvrir les versions",
   "6139ff0ac5e4dd1b": "Your organization's managed policy stopped Tempo from starting. Send the details below to your IT administrator.",
   "94d452edf873bbac": "Tempo could not start",
@@ -133,5 +132,55 @@
   "699e785bd8e7ccee": "Copier l’adresse e-mail",
   "7b82ecc522028dbb": "Copier l’image",
   "a99041bf11de0677": "Configuration du bureau",
-  "4188ef53a7b02ef1": "Images"
+  "4188ef53a7b02ef1": "Images",
+  "1cf3eda3c00343a1": "Si vous avez extrait une AppImage, faites pointer votre raccourci vers le fichier AppImage d’origine ou installez le paquet .deb sous Ubuntu ou Debian. Si vous avez utilisé un gestionnaire de paquets, passez par celui-ci pour les mises à jour.",
+  "c38ec1ad5100c82e": "Mise à jour manuelle requise",
+  "bc6141a0927f0417": [
+    "Après ce message, ",
+    ["runningApp"],
+    " se fermera. Ouvrez ",
+    ["requestedApp"],
+    " vous-même pour continuer."
+  ],
+  "0ce4afa127b42905": [
+    "Le changement fermera ",
+    ["runningApp"],
+    ". Les commandes des terminaux locaux s’arrêteront et les agents en cours d’exécution pourraient être interrompus."
+  ],
+  "da633553704329ef": [
+    "Le service en arrière-plan de Tempo utilise ce home Tempo (PID ",
+    ["pid"],
+    ", port ",
+    ["port"],
+    ", version ",
+    ["version"],
+    "). Arrêtez-le avec `",
+    ["command"],
+    "`, puis rouvrez Tempo. Vous pouvez aussi définir un TEMPO_HOME distinct et vous appairer avec le serveur en cours d’exécution."
+  ],
+  "ca6445ddae9080f7": ["Passer à ", ["requestedApp"]],
+  "1b72f23fba113a64": "Cette version de Tempo ne prend pas en charge l’historique des migrations de la base de données. Utilisez la version qui a écrit en dernier dans la base ou installez une mise à jour compatible.",
+  "4b99117c06a10209": ["Version ", ["version"], ". Journaux : ", ["logDir"]],
+  "6c20f0e321c37953": ["Téléchargement de ", ["version"], "."],
+  "50423d47fe8e463f": "Cette copie ne peut pas installer les mises à jour. Lancez directement l’AppImage ou installez le paquet .deb sous Ubuntu ou Debian.",
+  "c94fd55a1205c79a": ["Téléchargement de ", ["version"], " (", ["percent"], " %)."],
+  "f0c0472d40ded9c8": [
+    "Un autre serveur Tempo, comme le service en arrière-plan, utilise ce répertoire de données, ou un ancien service en arrière-plan est configuré pour lui. Arrêtez ce serveur ou essayez `tempo update`. Si l’ancien lanceur ne peut pas se mettre à jour, exécutez `tempo service uninstall` puis, si besoin, réinstallez avec `tempo service install` depuis une CLI à jour. Utilisez `npx tempo@latest` si `tempo` est absent ou obsolète, et passez `",
+    ["flag"],
+    "` à chaque commande. Rouvrez ensuite Tempo. Vous pouvez aussi définir un TEMPO_HOME distinct et vous appairer avec le serveur en cours d’exécution."
+  ],
+  "542df728e6d87def": "Consultez la page des versions pour trouver une mise à jour.",
+  "a296e790f9a214aa": ["Passer à ", ["requestedApp"], " ?"],
+  "a1f25b9eb19f653d": ["Impossible de passer à ", ["requestedApp"]],
+  "9836bb67559ddebc": "Voir les téléchargements",
+  "8d2a42527fff502b": [
+    "Le service en arrière-plan de Tempo utilise ce home Tempo (PID ",
+    ["pid"],
+    ", port ",
+    ["port"],
+    "). Arrêtez-le avec `",
+    ["command"],
+    "`, puis rouvrez Tempo. Vous pouvez aussi définir un TEMPO_HOME distinct et vous appairer avec le serveur en cours d’exécution."
+  ],
+  "e596d72661bcd5cc": "Vérifiez que l’application est toujours installée et que vous avez l’autorisation de l’ouvrir."
 }

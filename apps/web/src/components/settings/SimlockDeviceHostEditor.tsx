@@ -1,5 +1,5 @@
 import { thrownErrorMessage } from "@drgloo/client-runtime/errors";
-import { m, useMessages } from "~/i18n/messages";
+import { type MessageResolver, useMessages } from "~/i18n/messages";
 import { useAtomValue } from "@effect/atom-react";
 import { useId, useState, type ReactNode } from "react";
 import {
@@ -37,7 +37,7 @@ import {
   type SimlockTokenEntry,
 } from "./simlockDeviceHostsSettings.logic";
 
-const failureMessage = (cause: Cause.Cause<unknown>) => {
+const failureMessage = (cause: Cause.Cause<unknown>, m: MessageResolver) => {
   const error = Cause.squash(cause);
   return error instanceof Error ? (thrownErrorMessage(error, m) ?? error.message) : String(error);
 };
@@ -94,7 +94,7 @@ export function SimlockDeviceHostEditor(props: {
     label: draft.label.trim(),
     gatewayUrl: gatewayUrl.trim(),
   };
-  const checkUrl = simlockDeviceHostProblem(next) === null ? next.gatewayUrl : null;
+  const checkUrl = simlockDeviceHostProblem(next, messages) === null ? next.gatewayUrl : null;
   // Environments whose token field holds a secret reference that cannot be saved yet.
   const [invalidTokens, setInvalidTokens] = useState<ReadonlySet<EnvironmentId>>(new Set());
   const plan = planSimlockDeviceHostSave(props.environments, next, tokens, messages);
@@ -281,6 +281,7 @@ function SimlockTokenField(props: {
   onChange: (token: SimlockTokenEntry) => void;
   onValidityChange: (valid: boolean) => void;
 }) {
+  const m = useMessages();
   const gt = useGT();
   const id = useId();
   const sources = useSecretSources(props.environmentId);
@@ -327,7 +328,7 @@ function SimlockTokenField(props: {
       <span
         className={props.token.kind === "cleared" ? "text-muted-foreground" : "text-destructive"}
       >
-        {failureMessage(check.cause)}
+        {failureMessage(check.cause, m)}
       </span>
     ) : null;
   return (

@@ -1,7 +1,8 @@
 import type { ClientSettingsPatch, DesktopSnapShotState, SnapShotSound } from "@drgloo/contracts";
+import { m } from "~/i18n/messages";
 import { msg } from "gt-react";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 import {
   captureSetupBackend,
   captureSetupDesktopName,
@@ -159,6 +160,9 @@ export function createRecordingRequestTracker() {
       if (currentRequest) return null;
       currentRequest = Symbol();
       return currentRequest;
+    },
+    isActive() {
+      return currentRequest !== null;
     },
     clear() {
       currentRequest = null;

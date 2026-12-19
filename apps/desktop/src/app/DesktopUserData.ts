@@ -35,11 +35,15 @@ export const resolveUserDataPath = Effect.fn("desktop.userData.resolveUserDataPa
   function* (input: {
     readonly appDataDirectory: string;
     readonly stateDir: string;
+    readonly userDataDirectoryOverride?: string | undefined;
     readonly isDevelopment: boolean;
     readonly platform: NodeJS.Platform;
   }) {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
+    if (input.isDevelopment && input.userDataDirectoryOverride !== undefined) {
+      return path.resolve(input.userDataDirectoryOverride);
+    }
     // Dev renderers share the tempo-dev://app origin; each Tempo home needs its own profile.
     if (input.isDevelopment) return path.join(input.stateDir, "electron");
     const destinationPath = path.join(input.appDataDirectory, "tempo-v2");

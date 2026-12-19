@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Synchronous hashing binds the bounded material before reservation.
 import * as NodeCrypto from "node:crypto";
 
 import type {

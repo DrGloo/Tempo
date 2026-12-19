@@ -1,9 +1,10 @@
-import { ActiveNewTaskContext } from "../../state/active-new-task";
+import { ActiveNewTaskContext, ActiveNewTaskEnvironmentContext } from "../../state/active-new-task";
 import { errorDisplayMessage } from "@drgloo/client-runtime/errors";
 import { msg, useMessages } from "gt-react-native";
 import { AUTO_MODEL_ROUTING, isAutoModelRouting } from "@drgloo/client-runtime/auto-mode";
 import { resolveNewThreadDefaults } from "@drgloo/shared/projectSettings";
-import { trimMessageText } from "@drgloo/shared/model";
+
+import { normalizeSelectionOptions, trimMessageText } from "@drgloo/shared/model";
 import { subscribeAppActive } from "../../lib/appState";
 import { useNowMinuteMs } from "../../lib/clock";
 import { m, type MessageResolver } from "../../i18n/messages";
@@ -200,6 +201,7 @@ type NewTaskFlowContextValue = {
   readonly environments: ReadonlyArray<{
     readonly environmentId: EnvironmentId;
     readonly environmentLabel: string;
+    readonly isPinned: boolean;
   }>;
   readonly selectedProject: EnvironmentProject | null;
   /** The machines the selected project's environment links to, whose threads it can read. */
@@ -268,6 +270,7 @@ type ActiveNewTaskValue = { readonly pendingKey: string | null } | null;
 type NewTaskFlowStore = {
   readonly getValue: () => NewTaskFlowContextValue | null;
   readonly getActiveNewTask: () => ActiveNewTaskValue;
+  readonly getActiveNewTaskEnvironment: () => EnvironmentId | null;
   readonly subscribe: (listener: () => void) => () => void;
   readonly subscribeActive: (listener: () => void) => () => void;
   readonly seed: (value: NewTaskFlowContextValue) => void;
@@ -282,12 +285,14 @@ function sameActiveNewTask(a: ActiveNewTaskValue, b: ActiveNewTaskValue): boolea
 function createNewTaskFlowStore(): NewTaskFlowStore {
   let current: NewTaskFlowContextValue | null = null;
   let active: ActiveNewTaskValue = null;
+  let activeEnvironment: EnvironmentId | null = null;
   const listeners = new Set<() => void>();
   const activeListeners = new Set<() => void>();
 
   return {
     getValue: () => current,
     getActiveNewTask: () => active,
+    getActiveNewTaskEnvironment: () => activeEnvironment,
     subscribe: (listener) => {
       listeners.add(listener);
       return () => {
@@ -306,15 +311,22 @@ function createNewTaskFlowStore(): NewTaskFlowStore {
       if (current === null) {
         current = value;
         active = value.activeNewTask;
+        activeEnvironment =
+          value.activeNewTask === null ? null : (value.selectedProject?.environmentId ?? null);
       }
     },
     commit: (value) => {
       const prevActive = active;
+      const prevEnvironment = activeEnvironment;
       current = value;
       const nextActive = value.activeNewTask;
-      const activeChanged = !sameActiveNewTask(prevActive, nextActive);
+      const nextEnvironment =
+        nextActive === null ? null : (value.selectedProject?.environmentId ?? null);
+      const activeChanged =
+        !sameActiveNewTask(prevActive, nextActive) || prevEnvironment !== nextEnvironment;
       if (activeChanged) {
         active = nextActive;
+        activeEnvironment = nextEnvironment;
       }
       for (const listener of listeners) listener();
       if (activeChanged) {
@@ -323,9 +335,10 @@ function createNewTaskFlowStore(): NewTaskFlowStore {
     },
     clear: () => {
       const valueChanged = current !== null;
-      const activeChanged = active !== null;
+      const activeChanged = active !== null || activeEnvironment !== null;
       current = null;
       active = null;
+      activeEnvironment = null;
       if (valueChanged) {
         for (const listener of listeners) listener();
       }
@@ -345,7 +358,17 @@ function ActiveNewTaskBridge(props: React.PropsWithChildren<{ readonly store: Ne
     props.store.subscribeActive,
     props.store.getActiveNewTask,
   );
-  return <ActiveNewTaskContext value={activeNewTask}>{props.children}</ActiveNewTaskContext>;
+  const activeNewTaskEnvironment = useSyncExternalStore(
+    props.store.subscribeActive,
+    props.store.getActiveNewTaskEnvironment,
+  );
+  return (
+    <ActiveNewTaskContext value={activeNewTask}>
+      <ActiveNewTaskEnvironmentContext value={activeNewTaskEnvironment}>
+        {props.children}
+      </ActiveNewTaskEnvironmentContext>
+    </ActiveNewTaskContext>
+  );
 }
 
 function NewTaskFlowStorePublisher(props: {
@@ -741,9 +764,12 @@ function NewTaskFlowProviderInner(props: {
     if (!option) {
       return;
     }
-    const selection = options
-      ? { ...option.selection, options }
-      : withRememberedModelOptions(option.selection);
+    const selection = normalizeSelectionOptions(
+      options ? { ...option.selection, options } : withRememberedModelOptions(option.selection),
+      option.providerDriver,
+      option.capabilities,
+    );
+    rememberModelOptions(selection.instanceId, selection.model, selection.options ?? []);
     updateComposerDraftSettings(selectedProjectDraftKey, {
       modelSelection: selection,
       modelRouting: null,
@@ -926,11 +952,11 @@ function NewTaskFlowProviderInner(props: {
     if (!isAtomCommandInterrupted(result)) {
       const error = squashAtomCommandFailure(result);
       Dialog.alert(
-        m(msg("Could not switch machine")),
-        errorDisplayMessage(error, m) ??
+        messages(msg("Could not switch machine")),
+        errorDisplayMessage(error, messages) ??
           (triage?._tag === "Failure"
-            ? m(msg("The server could not prepare triage."))
-            : m(msg("The folder for threads without a project could not be created."))),
+            ? messages(msg("The server could not prepare triage."))
+            : messages(msg("The folder for threads without a project could not be created."))),
       );
     }
     return false;
@@ -1131,12 +1157,14 @@ function NewTaskFlowProviderInner(props: {
       return scratchEnvironments.map((environment) => ({
         environmentId: environment.environmentId,
         environmentLabel: environment.environmentLabel,
+        isPinned: environment.isPinned === true,
       }));
     }
     const seen = new Set<EnvironmentId>();
     const result: Array<{
       readonly environmentId: EnvironmentId;
       readonly environmentLabel: string;
+      readonly isPinned: boolean;
     }> = [];
     const hostsSelectedRepository = (project: EnvironmentProject) => {
       if (selectedRepositoryKey === null && selectedWorkspaceBasename === null) {
@@ -1169,6 +1197,7 @@ function NewTaskFlowProviderInner(props: {
       result.push({
         environmentId: project.environmentId,
         environmentLabel: environment.environmentLabel,
+        isPinned: environment.isPinned === true,
       });
     }
     return result;

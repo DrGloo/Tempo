@@ -20,7 +20,7 @@ import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as AutoQuota from "./AutoQuota.ts";
 import * as AutoRouter from "./AutoRouter.ts";
-import { ClaudeProviderCapabilitiesV2 } from "./Adapters/ClaudeAdapterV2.ts";
+import { ClaudeProviderCapabilities } from "./Adapters/ClaudeAdapter.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 
 const projectId = ProjectId.make("project:auto-router");
@@ -134,9 +134,9 @@ const route = (
                           continuationKey: "test",
                           enabled: true,
                           capabilities: {
-                            ...ClaudeProviderCapabilitiesV2,
+                            ...ClaudeProviderCapabilities,
                             tools: {
-                              ...ClaudeProviderCapabilitiesV2.tools,
+                              ...ClaudeProviderCapabilities.tools,
                               supportsMcpTools: false,
                             },
                           },

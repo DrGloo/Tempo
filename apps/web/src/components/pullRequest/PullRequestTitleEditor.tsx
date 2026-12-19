@@ -2,9 +2,10 @@ import { squashAtomCommandFailure } from "@drgloo/client-runtime/state/runtime";
 import type { EnvironmentId, PullRequestDetail, PullRequestRef } from "@drgloo/contracts";
 import { msg, T, useGT } from "gt-react";
 import { useState } from "react";
+import { useMessages } from "~/i18n/messages";
 import { sourceControlClients } from "@drgloo/client-runtime/source-control-clients";
 
-import { m } from "~/i18n/messages";
+import { textDirection } from "~/textDirection";
 import { pullRequestEnvironment } from "~/state/pullRequests";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { Button } from "../ui/button";
@@ -32,6 +33,7 @@ export function PullRequestTitleEditor({
   detail: PullRequestDetail;
   canWriteSourceControl: boolean;
 }) {
+  const m = useMessages();
   const update = useAtomCommand(pullRequestEnvironment.update, { reportFailure: false });
   const [titleScope, setTitleScope] = useState<{
     readonly pullRequestKey: string;
@@ -71,7 +73,10 @@ export function PullRequestTitleEditor({
       <PullRequestDetailTitleRow className="group gap-1">
         <SharedTooltipTrigger
           render={
-            <h1 className="min-w-0 flex-1 truncate text-base font-semibold leading-snug">
+            <h1
+              className="line-clamp-2 min-w-0 flex-1 wrap-anywhere text-base font-semibold leading-snug"
+              dir={textDirection(detail.title)}
+            >
               {detail.title}
             </h1>
           }
@@ -93,6 +98,7 @@ export function PullRequestTitleEditor({
         size="sm"
         disabled={titleSaving}
         value={titleDraft}
+        dir={textDirection(titleDraft) ?? "auto"}
         aria-label={gt(
           "{term, select, mr {Merge request} cr {Change request} other {Pull request}} title",
           {

@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off - execvp's X_OK test has no Effect FileSystem equivalent.
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 

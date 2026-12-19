@@ -1,4 +1,3 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Effect's Digest is effectful; this resolves the dev token synchronously at startup.
 import * as NodeCrypto from "node:crypto";
 import { AuthSessionId } from "@drgloo/contracts";
 import * as Mac from "effect/crypto/Mac";

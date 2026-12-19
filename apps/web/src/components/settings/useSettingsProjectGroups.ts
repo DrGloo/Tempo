@@ -1,3 +1,4 @@
+import { useMessages } from "~/i18n/messages";
 import { useClientSettings } from "../../hooks/useSettings";
 import { buildSidebarProjectSnapshots } from "../../sidebarProjectGrouping";
 import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
@@ -15,13 +16,17 @@ export function useSettingsProjectGroups() {
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const { environments } = useEnvironments();
   const labels = new Map(environments.map((entry) => [entry.environmentId, entry.label]));
+  const m = useMessages();
   const groupingSettings = { sidebarProjectGroupingMode, sidebarProjectGroupingOverrides };
-  const groups = buildSidebarProjectSnapshots({
-    projects,
-    settings: groupingSettings,
-    groupScratchProjects: true,
-    primaryEnvironmentId,
-    resolveEnvironmentLabel: (id) => labels.get(id) ?? null,
-  }).sort((a, b) => a.displayName.localeCompare(b.displayName));
+  const groups = buildSidebarProjectSnapshots(
+    {
+      projects,
+      settings: groupingSettings,
+      groupScratchProjects: true,
+      primaryEnvironmentId,
+      resolveEnvironmentLabel: (id) => labels.get(id) ?? null,
+    },
+    m,
+  ).sort((a, b) => a.displayName.localeCompare(b.displayName));
   return { groups, groupingSettings };
 }

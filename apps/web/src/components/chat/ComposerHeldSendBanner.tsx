@@ -1,7 +1,8 @@
 import { msg, useGT } from "gt-react";
+import { m } from "~/i18n/messages";
 
 import { composerTargetKey, type ComposerThreadTarget } from "../../composerDraftStore";
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import type { ComposerBannerStackItem } from "./ComposerBannerStack";

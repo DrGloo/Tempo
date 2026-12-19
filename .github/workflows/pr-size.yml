@@ -154,7 +154,7 @@ jobs:
               ":(glob,exclude)**/__tests__/**",
               ":(glob,exclude)**/test/**",
               ":(glob,exclude)**/tests/**",
-              ":(glob,exclude)apps/server/integration/**",
+              ":(glob,exclude)apps/server/benchmarks/**",
               ":(glob,exclude)**/*.test.*",
               ":(glob,exclude)**/*.spec.*",
               ":(glob,exclude)**/*.browser.*",

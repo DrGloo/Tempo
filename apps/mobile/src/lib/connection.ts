@@ -2,6 +2,7 @@ import { EnvironmentId } from "@drgloo/contracts";
 import { type EnvironmentConnectionPhase } from "@drgloo/client-runtime/connection";
 
 export interface SavedRemoteConnection {
+  readonly isPinned?: boolean | undefined;
   readonly environmentId: EnvironmentId;
   readonly environmentLabel: string;
   readonly pairingUrl: string;

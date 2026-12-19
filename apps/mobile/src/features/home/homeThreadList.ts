@@ -1,8 +1,6 @@
-import {
-  buildProjectGroups,
-  pickableProjectGroups,
-  resolveScratchProjectScopeKey,
-} from "@drgloo/client-runtime/state/project-grouping";
+import { findHomeProjectScope } from "@drgloo/client-runtime/state/home-project-scopes";
+export { resolveHomeProjectFilterScope } from "@drgloo/client-runtime/state/home-project-scopes";
+import { buildProjectGroups } from "@drgloo/client-runtime/state/project-grouping";
 import type {
   EnvironmentProject,
   EnvironmentThreadShell,
@@ -82,40 +80,8 @@ export function buildHomeProjectScopes(
 }
 
 /** The scope the thread list's project filter shows; an archived or unknown key shows all projects. */
-export function resolveHomeProjectFilterScope(
-  scopes: ReadonlyArray<HomeProjectScope>,
-  projects: ReadonlyArray<EnvironmentProject>,
-  options: {
-    readonly selectedProjectKey: string | null;
-    readonly projectGroupingMode: SidebarProjectGroupingMode;
-  },
-): HomeProjectScope | null {
-  // A legacy per-environment scratch key resolves here; the stored value is only
-  // rewritten when the user picks a filter.
-  const key = resolveScratchProjectScopeKey(options.selectedProjectKey, projects, {
-    sidebarProjectGroupingMode: options.projectGroupingMode,
-    sidebarProjectGroupingOverrides: {},
-  });
-  return pickableProjectGroups(scopes).find((scope) => scope.key === key) ?? null;
-}
 
-export function findHomeProjectScope(
-  scopes: ReadonlyArray<HomeProjectScope>,
-  key: string | null,
-): HomeProjectScope | null {
-  if (key === null) {
-    return null;
-  }
-  return (
-    scopes.find((scope) => scope.key === key) ??
-    scopes.find((scope) =>
-      scope.projectRefs.some(
-        (projectRef) => scopedProjectKey(projectRef.environmentId, projectRef.projectId) === key,
-      ),
-    ) ??
-    null
-  );
-}
+export { findHomeProjectScope };
 
 export function sortHomeProjectScopes(input: {
   readonly scopes: ReadonlyArray<HomeProjectScope>;

@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off globalTimers:off - the route owns sockets, timers and openssl.
 /**
  * The route the app pairs over, in front of the test server: optional TLS, then a controllable
  * TCP proxy (pass-through at 0 ms, or FIFO-delayed at >0 ms). The harness's own calls skip it and

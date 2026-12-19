@@ -1,4 +1,5 @@
 import type { SnapShotSource } from "@drgloo/contracts";
+import { m } from "~/i18n/messages";
 
 import type { ComposerFileAttachment } from "../../composerDraftStore";
 import { type ChatFileAttachment, type ChatImageAttachment, isVideoAttachment } from "../../types";
@@ -8,9 +9,10 @@ import type {
   EnvironmentId,
   ScopedThreadRef,
 } from "@drgloo/contracts";
+import { imageMimeType } from "@drgloo/shared/image";
 import { videoMimeType } from "@drgloo/shared/video";
 import { msg } from "gt-react";
-import { m } from "~/i18n/messages";
+
 import { resolveMediaSource } from "@drgloo/client-runtime/media-source";
 import { resolveAssetUrl } from "@drgloo/client-runtime/state/assets";
 import {
@@ -20,6 +22,8 @@ import {
 import { resolveExternalWebLinkHost } from "./externalLinkContextMenu";
 import type { MediaActionSource } from "../media/MediaActions";
 import { resolveProtocolRelativeMediaUrl } from "../media/mediaContent";
+import { isHeicImageFile } from "../../lib/imageCompression";
+import type { EditedImage, ImageAnnotationTarget } from "./ImageAnnotationOverlay";
 
 export interface ExpandedImageItem {
   src: string | null;
@@ -30,6 +34,8 @@ export interface ExpandedImageItem {
   ownsSrc?: boolean;
   source?: SnapShotSource;
   onCopySnapshot?: (() => Promise<void>) | undefined;
+  /** Draft images can be drawn on in place; only they have bytes to replace. */
+  edit?: ImageAnnotationTarget | undefined;
   autoPlay?: boolean;
   originalUrl?: string;
   srcFragment?: string;
@@ -168,6 +174,7 @@ export function buildExpandedImagePreview(
   images: ReadonlyArray<ChatImageAttachment | ComposerFileAttachment>,
   selectedImageId: string,
   onCopySnapshot?: (id: string) => Promise<void>,
+  onSaveImageEdit?: (id: string, file: File) => Promise<EditedImage | null>,
 ): ExpandedImagePreview | null {
   const selected = images.find((image) => image.id === selectedImageId);
   if (selected?.type === "file" && selected.file && isVideoAttachment(selected)) {
@@ -183,19 +190,27 @@ export function buildExpandedImagePreview(
       index: 0,
     };
   }
-  const previewableImages = images.flatMap((image) =>
-    image.type === "image" && image.previewUrl
+  const previewableImages = images.flatMap((image) => {
+    // Older messages can hold a photo as a file attachment with a generic MIME type.
+    const mimeType = image.type === "image" ? image.mimeType : imageMimeType(image);
+    return mimeType && "previewUrl" in image && image.previewUrl
       ? [
           {
             id: image.id,
             src: image.previewUrl,
             name: image.name,
-            mimeType: image.mimeType,
-            source: image.source,
+            mimeType,
+            source: "source" in image ? image.source : undefined,
+            file:
+              "file" in image &&
+              image.file instanceof File &&
+              !isHeicImageFile({ name: image.name, type: image.mimeType })
+                ? image.file
+                : null,
           },
         ]
-      : [],
-  );
+      : [];
+  });
   if (previewableImages.length === 0) {
     return null;
   }
@@ -208,6 +223,16 @@ export function buildExpandedImagePreview(
       src: image.src,
       name: image.name,
       mimeType: image.mimeType,
+      ...(onSaveImageEdit && image.file
+        ? {
+            edit: {
+              file: image.file,
+              name: image.name,
+              mimeType: image.mimeType,
+              save: (file: File) => onSaveImageEdit(image.id, file),
+            },
+          }
+        : {}),
       ...(image.source?.kind === "snap-shot"
         ? {
             source: image.source,

@@ -34,7 +34,7 @@ import {
   formatItemFullDetail,
   type ThreadFeedActivity,
   type ThreadFeedEntry,
-} from "../../lib/threadActivity";
+} from "@drgloo/client-runtime/work-log/thread-feed";
 import { useConnectLinkedEnvironment, useLinkedThreadView } from "../../state/linkedThread";
 import { peerLinkEnvironment } from "../../state/peerLinks";
 import { useEnvironmentQuery } from "../../state/query";
@@ -100,7 +100,7 @@ function ActivityRow(props: {
     : !activity.fetchesDetail
       ? turnItemOutputText(row.item)
       : fetchedItem
-        ? (turnItemOutputText(fetchedItem) ?? gt("No output."))
+        ? (turnItemOutputText(fetchedItem) ?? (call === null && body ? null : gt("No output.")))
         : fetched.error
           ? gt("Couldn't load output: {error}", { error: fetched.error })
           : fetched.data

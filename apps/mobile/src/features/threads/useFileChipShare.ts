@@ -3,8 +3,8 @@ import { errorDisplayMessage } from "@drgloo/client-runtime/errors";
 import { resolveAssetUrl } from "@drgloo/client-runtime/state/assets";
 import type { EnvironmentId, ThreadId } from "@drgloo/contracts";
 import * as Option from "effect/Option";
-import { useGT } from "gt-react-native";
-import { m } from "../../i18n/messages";
+
+import { useMessages, useGT } from "gt-react-native";
 import { useEffect, useRef } from "react";
 
 import { downloadAndShareAttachment } from "../../lib/attachmentDownload";
@@ -18,6 +18,7 @@ export function useFileChipShare(
   threadId: ThreadId,
   sourceIdentifier: string,
 ) {
+  const m = useMessages();
   const gt = useGT();
   const connection = usePreparedConnection(environmentId);
   const httpBaseUrl = Option.isSome(connection) ? connection.value.httpBaseUrl : null;

@@ -4,12 +4,12 @@ import type {
   SourceControlAppAccessInput,
 } from "@drgloo/contracts";
 import { appSignInTargetForRemote } from "@drgloo/client-runtime/source-control-clients";
+import { m } from "../../i18n/messages";
 import type { AtomCommandResult } from "@drgloo/client-runtime/state/runtime";
 import { msg } from "gt-react-native";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 
 import * as Dialog from "../../components/ui/Dialog";
-import { m } from "../../i18n/messages";
 
 /**
  * After a clone, suggests installing the forge app on the repository's owner when the server is

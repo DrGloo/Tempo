@@ -1,3 +1,7 @@
+import { preloadPullRequestDetailPanel } from "./rightPanelSurfacePreload";
+import { textDirection } from "~/textDirection";
+import { useFormattingLocale } from "~/i18n/I18nProvider";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { resolvePullRequestDetailChecks } from "@drgloo/client-runtime/pull-request-checks";
 import { sourceControlClients } from "@drgloo/client-runtime/source-control-clients";
 import { changeRequestTermKind } from "../pullRequest/changeRequestTerm";
@@ -113,6 +117,7 @@ export function ThreadDetailsPrRow({
   composerTarget?: ComposerThreadTarget | undefined;
 }) {
   const gt = useGT();
+  const formatCount = new Intl.NumberFormat(useFormattingLocale()).format;
   const m = useMessages();
   const serverConfigs = useServerConfigs();
   const supportsPullRequests = serverConfigs.get(environmentId) !== undefined;
@@ -327,7 +332,12 @@ export function ThreadDetailsPrRow({
       >
         <div className="flex min-w-0 max-w-80 flex-col gap-2 px-1 py-2">
           <div className="flex min-w-0 items-baseline gap-1.5 text-xs leading-none">
-            <span className="min-w-0 truncate font-medium text-foreground">{detail.title}</span>
+            <span
+              className="min-w-0 truncate font-medium text-foreground"
+              dir={textDirection(detail.title)}
+            >
+              {detail.title}
+            </span>
             <span className="shrink-0 text-muted-foreground">#{detail.number}</span>
           </div>
           <div className="grid gap-1.5 pl-0.5 text-xs text-muted-foreground">
@@ -375,13 +385,14 @@ export function ThreadDetailsPrRow({
               <div className="min-w-0 flex items-baseline gap-1 truncate text-foreground/75">
                 {gt("{count, plural, one {{formatted} file} other {{formatted} files}}", {
                   count: detail.changedFiles,
-                  formatted: detail.changedFiles.toLocaleString(),
+                  formatted: formatCount(detail.changedFiles),
                 })}
                 <PullRequestDiffStat additions={detail.additions} deletions={detail.deletions} />
               </div>
             </div>
             {reference !== null && (detail.additions > 0 || detail.deletions > 0) ? (
               <PullRequestChangeBreakdownRows
+                formatCount={formatCount}
                 environmentId={environmentId}
                 reference={reference}
                 className="pl-5 text-foreground/75"
@@ -501,8 +512,8 @@ export function ThreadDetailsPrRow({
       </Tooltip>
     ) : null;
 
-  // The title row wraps to two lines; a conventional-commit prefix eats most of one line.
-  const openRow = (text: string, part: "row" | "primary", wrap = false) => (
+  const showChecks = detail !== null && checksRollup !== null && !conflicting && !detail.isDraft;
+  const openRow = (text: string, part: "row" | "primary" | "heading") => (
     <Tooltip>
       <TooltipTrigger
         render={
@@ -510,46 +521,48 @@ export function ThreadDetailsPrRow({
             type="button"
             variant="ghost"
             size="sm"
-            part={wrap ? "title" : part}
+            part={part}
+            className={part === "heading" && !showChecks ? "min-h-8" : undefined}
             aria-label={openAriaLabel}
+            onPointerEnter={preloadPullRequestDetailPanel}
+            onFocus={preloadPullRequestDetailPanel}
             onClick={onOpen}
             onAuxClick={onOpen}
           />
         }
       >
         {icon}
-        <span
-          className={cn(
-            "min-w-0 flex-1 text-left",
-            wrap
-              ? "line-clamp-2 whitespace-normal leading-4.5"
-              : cn("truncate", THREAD_DETAILS_PANEL_LABEL_CLASS),
-          )}
-        >
-          {text}
-        </span>
+        {part === "heading" ? (
+          <span className="flex min-w-0 items-center gap-1">
+            <span className="shrink-0 tabular-nums">#{number}</span>
+            <span className="truncate" dir={textDirection(text)}>
+              {text}
+            </span>
+          </span>
+        ) : (
+          <span
+            className={cn("min-w-0 flex-1 truncate text-left", THREAD_DETAILS_PANEL_LABEL_CLASS)}
+          >
+            {text}
+          </span>
+        )}
       </TooltipTrigger>
       {rowTooltip}
     </Tooltip>
   );
 
-  const showChecks = detail !== null && checksRollup !== null && !conflicting && !detail.isDraft;
-
   return (
     <>
       {detail !== null && (showChecks || trailingAction !== null || watching) ? (
-        <div className="pb-1.5">
-          {openRow(detail.title, "row", true)}
-          <div className="flex h-5 min-w-0 items-center gap-0.5 ps-9 pe-2.5 text-xs text-muted-foreground">
-            <span aria-hidden className="me-1 shrink-0 tabular-nums">
-              #{number}
-            </span>
+        <div className="flex min-h-9 min-w-0 flex-wrap items-center justify-end gap-x-2 pe-1">
+          <div className="flex min-w-0 grow basis-36 flex-col">
+            {openRow(detail.title, "heading")}
             {showChecks && checksRollup !== null ? (
               <PullRequestChecksPopover
                 checksState={checksRollup}
                 checks={detail.checks}
-                variant="count"
-                render={<ThreadDetailsControl part="meta" className="min-w-0 shrink" />}
+                variant="summary"
+                render={<ThreadDetailsControl part="checks" />}
               />
             ) : null}
             {watchControl("icon")}
@@ -576,6 +589,26 @@ export function ThreadDetailsPrRow({
               </Tooltip>
             ) : null}
           </div>
+          {watchControl("icon")}
+          {trailingAction ? (
+            <SharedTooltipTrigger
+              render={
+                <ThreadDetailsControl
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  part="meta"
+                  tone={trailingAction.destructive ? "destructive" : "primary"}
+                  disabled={actionPending || handoff !== null}
+                  onClick={trailingAction.onClick}
+                />
+              }
+              label={trailingAction.tooltip}
+            >
+              {trailingAction.pending ? trailingAction.pendingLabel : trailingAction.label}
+              {trailingAction.suffix}
+            </SharedTooltipTrigger>
+          ) : null}
         </div>
       ) : watching ? (
         <div className={THREAD_DETAILS_PANEL_SPLIT_GROUP_CLASS}>

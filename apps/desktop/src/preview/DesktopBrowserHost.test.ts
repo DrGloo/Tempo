@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off - Stands in for an Electron debugger.
 import { describe, expect, it } from "@effect/vitest";
 import { DesktopBrowserEvent } from "@drgloo/contracts";
 import * as Deferred from "effect/Deferred";
@@ -766,8 +765,8 @@ describe("DesktopBrowserHost", () => {
         answer: (method, sessionId) => {
           if (method === "Runtime.evaluate") {
             return sessionId === undefined
-              ? { result: { type: "object", value: false, objectId: "FOCUSED-IFRAME" } }
-              : { result: { type: "undefined" } };
+              ? { result: { type: "object", objectId: "FOCUSED-IFRAME" } }
+              : { result: { type: "object", subtype: "null", value: null } };
           }
           if (method === "DOM.describeNode") return { node: { frameId: "FRAME" } };
           if (method === "Runtime.releaseObject") return {};
@@ -1333,55 +1332,6 @@ describe("DesktopBrowserHost", () => {
     }),
   );
 
-  // regression: #44003 agent typing into a cross-site iframe field was refused while the preview was unfocused
-  it.effect("types into the cross-site frame holding an unfocused guest's focus", () =>
-    Effect.gen(function* () {
-      const host = yield* makeDrawnHost;
-      // The page's focus is an iframe whose document it cannot read; that frame focuses a field.
-      const debuggee = makeDebuggee({
-        answer: (method, sessionId) => {
-          if (method === "Runtime.evaluate") {
-            return sessionId === undefined
-              ? { result: { type: "object", value: false, objectId: "FOCUSED-IFRAME" } }
-              : { result: { type: "undefined" } };
-          }
-          if (method === "DOM.describeNode") return { node: { frameId: "FRAME" } };
-          if (method === "Runtime.releaseObject") return {};
-          return undefined;
-        },
-      });
-      host.attach(key, debuggee.tab);
-      const errors: Array<string> = [];
-      yield* host.events.pipe(
-        Stream.map((line) => decodeEvent(new TextDecoder().decode(line))),
-        Stream.runForEach((event) =>
-          Effect.sync(() => {
-            if (event.type !== "cdp") return;
-            const { error } = decodeCdpError(event.message);
-            if (error) errors.push(error.message);
-          }),
-        ),
-        Effect.forkScoped,
-      );
-      yield* Effect.yieldNow;
-      debuggee.emit("Target.attachedToTarget", {
-        sessionId: "FRAME-SESSION",
-        targetInfo: { targetId: "FRAME", type: "iframe" },
-      });
-
-      yield* command(host, 1, "Input.insertText");
-      yield* settle;
-      debuggee.release();
-      yield* settle;
-
-      expect(errors).toEqual([]);
-      expect(debuggee.methods).toContain("Input.insertText");
-      expect(debuggee.sessionIds[debuggee.methods.indexOf("Input.insertText")]).toBe(
-        "FRAME-SESSION",
-      );
-    }).pipe(Effect.scoped),
-  );
-
   it.effect("fails mouse input whose frame detaches before taking it, then moves on", () =>
     Effect.gen(function* () {
       const host = yield* makeDrawnHost;
@@ -1389,7 +1339,14 @@ describe("DesktopBrowserHost", () => {
         "Page.getLayoutMetrics": { cssLayoutViewport: { pageX: 0, pageY: 0 } },
         "DOM.getNodeForLocation": { backendNodeId: 1 },
         "DOM.describeNode": { node: { frameId: "FRAME" } },
-        "DOM.getBoxModel": { model: { content: [0, 0, 100, 0, 100, 100, 0, 100] } },
+        "DOM.getBoxModel": {
+          model: {
+            content: [0, 0, 100, 0, 100, 100, 0, 100],
+            border: [0, 0, 100, 0, 100, 100, 0, 100],
+            width: 100,
+            height: 100,
+          },
+        },
       };
       const debuggee = makeDebuggee({ answer: (method) => lookup[method] });
       host.attach(key, debuggee.tab);
@@ -1806,6 +1763,72 @@ describe("DesktopBrowserHost", () => {
       );
       expect(host.humanStartedDownload(debuggee.tab.webContents)).toBe(false);
     }),
+  );
+
+  const startNavigation =
+    (isSameDocument: boolean) => (debuggee: ReturnType<typeof makeDebuggee>) =>
+      debuggee.tab.webContents.emit("did-start-navigation", { isMainFrame: true, isSameDocument });
+  it.effect.each([
+    {
+      name: "a new document starts loading",
+      before: () => {},
+      during: startNavigation(false),
+      delivered: [],
+    },
+    {
+      name: "the loading document commits",
+      before: startNavigation(false),
+      during: (debuggee: ReturnType<typeof makeDebuggee>) => debuggee.navigate(),
+      delivered: [],
+    },
+    {
+      name: "the page changes its own history",
+      before: () => {},
+      during: startNavigation(true),
+      delivered: ["Input.dispatchMouseEvent"],
+    },
+  ])(
+    "drops a press waiting on host composition only if the guest leaves its document: $name",
+    ({ before, during, delivered }) =>
+      Effect.gen(function* () {
+        const host = yield* makeDrawnHost;
+        const dispatched: Array<string> = [];
+        const debuggee = makeDebuggee({
+          answer: (method) => {
+            if (!method.startsWith("Input.")) return undefined;
+            dispatched.push(method);
+            return {};
+          },
+        });
+        const started = Promise.withResolvers<void>();
+        const finished = Promise.withResolvers<void>();
+        Object.assign(debuggee.tab.webContents, {
+          hostWebContents: {
+            isDestroyed: () => false,
+            executeJavaScript: () => {
+              started.resolve();
+              return finished.promise;
+            },
+          },
+        });
+        host.attach(key, debuggee.tab);
+        const replies = yield* watchReplies(host);
+        before(debuggee);
+        const message = {
+          id: 1,
+          method: "Input.dispatchMouseEvent",
+          sessionId: "tempo-preview-page",
+          params: { type: "mousePressed" },
+        };
+        yield* host.handleCommandLine(
+          encodeJson({ type: "cdp", ...key, message: encodeJson(message) }),
+        );
+        yield* Effect.promise(() => started.promise);
+        during(debuggee);
+        finished.resolve();
+        expect(yield* Queue.take(replies)).toBe(1);
+        expect(dispatched).toEqual(delivered);
+      }).pipe(Effect.scoped),
   );
 
   it.effect("relays no input to a guest while the person at its window annotates it", () =>

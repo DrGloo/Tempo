@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off - vitest loads this sequencer from the config,
 // outside any Effect runtime, and only needs path.relative.
 import * as NodePath from "node:path";
 

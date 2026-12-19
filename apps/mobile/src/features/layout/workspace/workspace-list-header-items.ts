@@ -3,9 +3,10 @@ import type {
   NativeStackHeaderItemMenu,
 } from "@react-navigation/native-stack";
 import { msg } from "gt-react-native";
+import { m } from "../../../i18n/messages";
 
 import type { AppBarMenuItem } from "../../../components/ui/AppBar.types";
-import { m, type MessageResolver } from "../../../i18n/messages";
+import type { MessageResolver } from "../../../i18n/messages";
 import { withNativeGlassHeaderItem } from "../native-glass-header-items";
 
 type NativeHeaderMenuItems = NativeStackHeaderItemMenu["menu"]["items"];
@@ -26,6 +27,7 @@ function toNativeHeaderMenuItems(items: ReadonlyArray<AppBarMenuItem>): NativeHe
       : {
           type: "action" as const,
           label: item.title,
+          icon: item.icon ? sfSymbolIcon(item.icon) : undefined,
           description: item.subtitle,
           onPress: item.onPress,
           state: item.selected ? ("on" as const) : undefined,

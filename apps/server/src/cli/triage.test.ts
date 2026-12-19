@@ -1,5 +1,3 @@
-// @effect-diagnostics anyUnknownInErrorContext:off - Effect CLI typing erases R/E through Command.run.
-// @effect-diagnostics nodeBuiltinImport:off -- Exercise the CLI with isolated executable fixtures.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";

@@ -2,6 +2,15 @@ import { mFallback, msg } from "gt-i18n";
 
 import type { MessageResolver } from "./messageResolver.ts";
 
+export function formatLiveDuration(
+  elapsedMs: number,
+  resolve: MessageResolver = mFallback,
+): string {
+  if (elapsedMs >= 10_000) return formatDuration(elapsedMs, resolve);
+  const tenths = Number.isFinite(elapsedMs) ? Math.max(0, Math.floor(elapsedMs / 100)) : 0;
+  return resolve(msg("{seconds}s", { seconds: (tenths / 10).toFixed(1) }));
+}
+
 /** @public */
 export function formatDuration(durationMs: number, resolve: MessageResolver = mFallback): string {
   if (!Number.isFinite(durationMs) || durationMs < 0) return resolve(msg("{ms}ms", { ms: 0 }));

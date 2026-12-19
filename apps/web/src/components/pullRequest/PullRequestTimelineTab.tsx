@@ -25,7 +25,7 @@ import {
 } from "lucide-react";
 import { msg, T, useGT, Var } from "gt-react";
 
-import { m, useMessages } from "~/i18n/messages";
+import { useMessages } from "~/i18n/messages";
 import {
   useEffect,
   useEffectEvent,
@@ -36,7 +36,9 @@ import {
 } from "react";
 
 import { useOpenLink } from "~/browser/useOpenLink";
+import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { cn } from "~/lib/utils";
+import { textDirection } from "~/textDirection";
 import { pullRequestEnvironment } from "~/state/pullRequests";
 import { RelativeTime } from "~/components/RelativeTime";
 
@@ -266,6 +268,7 @@ function ConversationCard({
   reply?: boolean;
   resolveButton?: ReactNode;
 }) {
+  const m = useMessages();
   const gt = useGT();
   const canReact = reactions.canReact(event);
   const [editing, setEditing] = useState(false);
@@ -435,6 +438,7 @@ function ConversationGroup({
     disclosure.onChange(next);
   };
   const gt = useGT();
+  const formatCount = new Intl.NumberFormat(useFormattingLocale()).format;
   const actors = uniqueConversationActors(events);
   const first = events[0];
   if (first === undefined) return null;
@@ -459,13 +463,13 @@ function ConversationGroup({
               <span className="block text-xs font-semibold">
                 {gt("{count, plural, one {{formatted} comment} other {{formatted} comments}}", {
                   count: events.length,
-                  formatted: events.length.toLocaleString(),
+                  formatted: formatCount(events.length),
                 })}
               </span>
               <span className="block truncate text-3xs text-muted-foreground">
                 {gt("{count, plural, one {{formatted} author} other {{formatted} authors}}", {
                   count: actors.length,
-                  formatted: actors.length.toLocaleString(),
+                  formatted: formatCount(actors.length),
                 })}{" "}
                 · <RelativeTime timestamp={first.at} />
               </span>
@@ -523,6 +527,7 @@ function ReviewThreadEvent({
   reactions: ReactionSurface;
 }) {
   const gt = useGT();
+  const formatCount = new Intl.NumberFormat(useFormattingLocale()).format;
   const dismissed = pullRequestReviewOutcome(event.reviewState) === "dismissed";
   const [expanded, setExpanded] = useState(
     () =>
@@ -589,7 +594,7 @@ function ReviewThreadEvent({
                 ·{" "}
                 {gt("{count, plural, one {{formatted} reply} other {{formatted} replies}}", {
                   count: replyCount,
-                  formatted: replyCount.toLocaleString(),
+                  formatted: formatCount(replyCount),
                 })}
               </>
             ) : null}
@@ -667,7 +672,10 @@ function CommitEvent({
       />
       <div className="flex min-w-0 items-center gap-2.5 py-1.5">
         <div className="min-w-0 flex-1">
-          <div className="truncate text-xs font-semibold text-foreground transition-colors group-hover:text-primary">
+          <div
+            className="truncate text-xs font-semibold text-foreground transition-colors group-hover:text-primary"
+            dir={event.body ? textDirection(event.body) : undefined}
+          >
             {event.body ?? gt("Untitled commit")}
           </div>
           <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-3xs text-muted-foreground">

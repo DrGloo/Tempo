@@ -1,8 +1,10 @@
 import { PROVIDER_SEND_TURN_MAX_INPUT_CHARS } from "@drgloo/contracts";
+import { m } from "~/i18n/messages";
 import { expandAssistantCitationsForProvider } from "@drgloo/shared/assistantCitations";
 import { msg } from "gt-react";
+import { getActiveLocale } from "~/i18n/messages";
 
-import { getActiveLocale, m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 
 type ComposerSubmitEvent = { preventDefault: () => void };
 
@@ -62,11 +64,12 @@ export function isComposerSubmissionBlocked(input: {
 
 export function submitComposerDraft(
   options: ComposerSubmissionInput & {
+    resolve?: MessageResolver;
     event: ComposerSubmitEvent | undefined;
     onSend: (event?: ComposerSubmitEvent) => boolean | void;
   },
 ): { validationMessage: string | null; didDispatch: boolean } {
-  const validationMessage = getComposerSubmissionValidationMessage(options);
+  const validationMessage = getComposerSubmissionValidationMessage(options, options.resolve);
   if (validationMessage) {
     options.event?.preventDefault();
     return { validationMessage, didDispatch: false };

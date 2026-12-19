@@ -171,6 +171,12 @@ describe("thread links", () => {
     expect(
       relabelThreadLinks("Intro\n    <tempo-thread://v2/local/prose>", local, () => "New"),
     ).toBe("Intro\n    [New](tempo-thread://v2/local/prose)");
+    for (const eol of ["\n", "\r\n", "\r"]) {
+      const unclosed = `Open \`tick${eol}${eol}See <tempo-thread://v2/local/t1> \``;
+      expect(threadLinkRefs(unclosed, local)).toEqual([ref("local", "t1")]);
+      const closed = `Open \`tick${eol}See <tempo-thread://v2/local/t1> \``;
+      expect(threadLinkRefs(closed, local)).toEqual([]);
+    }
     // Code spans and autolinks bind tighter than link brackets.
     for (const literal of [
       "See [label `](tempo-thread://v2/local/t1)`",
@@ -281,6 +287,20 @@ describe("thread links", () => {
 });
 
 describe("hosted thread links", () => {
+  it("reads either thread route on an app origin, and nothing else there", () => {
+    const origins = ["https://tempo.example.com:8443"];
+    const thread = { environmentId: "env-1", threadId: "thread-1", hosted: true };
+    for (const path of ["/threads/env-1/thread-1", "/env-1/thread-1"]) {
+      expect(parseThreadLinkHref(`https://tempo.example.com:8443${path}`, origins)).toEqual(thread);
+      expect(parseThreadLinkHref(`https://tempo.example.com:8443${path}`)).toBeNull();
+      expect(parseThreadLinkHref(`https://tempo.example.com:9443${path}`, origins)).toBeNull();
+      expect(parseThreadLinkHref(`https://tempo.example.com:8443${path}?x=1`, origins)).toBeNull();
+    }
+    for (const path of ["/api/environment", "/settings/about", "/draft/draft-1", "/a/b/c"]) {
+      expect(parseThreadLinkHref(`https://tempo.example.com:8443${path}`, origins)).toBeNull();
+    }
+  });
+
   it("escapes every id character a sentence or path could claim, and reads it back", () => {
     const thread = ref("env.1", "thread:delegated/mcp%3A1.");
     const link = hostedThreadLink(thread);
@@ -346,6 +366,12 @@ describe("hosted thread links", () => {
           "https://app.tempo.example/threads/there/t1?prompt=go",
           "https://app.tempo.example/threads/local/task.foo?prompt=go",
           "https://app.tempo.example/threads/local/task.foo/extra",
+          "https://app.tempo.example/threads/local/mcp:launch:1234",
+          "https://app.tempo.example/threads/there/t1+extra https://app.tempo.example/threads/there/t1&a=1",
+          "https://app.tempo.example/threads/there/t1;v=2 https://app.tempo.example/threads/there/t1!v2",
+          "[https://app.tempo.example/threads/there/t1] https://app.tempo.example/threads/there/t1。",
+          'https://app.tempo.example/threads/there/t1&amp; https://app.tempo.example/threads/there/t1<a title="https://app.tempo.example/threads/there/t1">x</a>',
+          "“https://app.tempo.example/threads/there/t1” https://app.tempo.example/threads/there/t1’s https://app.tempo.example/threads/there/t1… https://app.tempo.example/threads/there/t1🎉",
         ].join("\n"),
         local,
         title,
@@ -363,6 +389,12 @@ describe("hosted thread links", () => {
         "https://app.tempo.example/threads/there/t1?prompt=go",
         "https://app.tempo.example/threads/local/task.foo?prompt=go",
         "https://app.tempo.example/threads/local/task.foo/extra",
+        "https://app.tempo.example/threads/local/mcp:launch:1234",
+        "https://app.tempo.example/threads/there/t1+extra https://app.tempo.example/threads/there/t1&a=1",
+        "https://app.tempo.example/threads/there/t1;v=2 https://app.tempo.example/threads/there/t1!v2",
+        "[[There](tempo-thread://v2/there/t1)] [There](tempo-thread://v2/there/t1)。",
+        '[There](tempo-thread://v2/there/t1)&amp; [There](tempo-thread://v2/there/t1)<a title="https://app.tempo.example/threads/there/t1">x</a>',
+        "“[There](tempo-thread://v2/there/t1)” [There](tempo-thread://v2/there/t1)’s [There](tempo-thread://v2/there/t1)… [There](tempo-thread://v2/there/t1)🎉",
       ].join("\n"),
     );
     expect(
@@ -374,6 +406,9 @@ describe("hosted thread links", () => {
     expect(threadLinkRefs("https://app.tempo.example/threads/local/task.foo", local)).toEqual([
       ref("local", "task.foo"),
     ]);
+    expect(threadLinkRefs("|a|\n|-|\n|https://app.tempo.example/threads/local/t1|", local)).toEqual(
+      [ref("local", "t1")],
+    );
     expect(
       threadLinkRefs("https://app.tempo.example/threads/local/task.foo?prompt=go", local),
     ).toEqual([]);

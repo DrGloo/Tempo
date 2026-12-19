@@ -214,25 +214,39 @@ const identity = (canonicalKey: string, origin?: string): RepositoryIdentity => 
 });
 
 describe("findPromptLinkProjects", () => {
-  it("keeps exact matches in order and never a fork of the repository", () => {
+  it("keeps exact matches in order, never a fork of the repository or an archived project", () => {
     const projects = [
       {
         id: "fork",
         repositoryIdentity: identity("github.com/drgloo/tempo", "github.com/me/tempo"),
       },
       { id: "none", repositoryIdentity: null },
+      {
+        id: "archived",
+        archivedAt: "2026-12-01T00:00:00.000Z",
+        repositoryIdentity: identity("github.com/drgloo/tempo"),
+      },
       { id: "recent", repositoryIdentity: identity("github.com/DrGloo/Tempo") },
       { id: "older", repositoryIdentity: identity("github.com/drgloo/tempo") },
     ];
-    const ids = (owner: string, name: string) =>
-      findPromptLinkProjects(projects, {
-        host: "github.com",
-        path: `${owner}/${name}`,
-        url: `https://github.com/${owner}/${name}`,
-      }).map((project) => project.id);
-    expect(ids("drgloo", "tempo")).toEqual(["recent", "older"]);
-    expect(ids("me", "tempo")).toEqual(["fork"]);
-    expect(ids("gitlab", "x")).toEqual([]);
+    const ids = (path: string) =>
+      findPromptLinkProjects(projects, github(path)).map((project) => project.id);
+    expect(ids("drgloo/tempo")).toEqual(["recent", "older"]);
+    expect(ids("me/tempo")).toEqual(["fork"]);
+    expect(ids("gitlab/x")).toEqual([]);
+
+    expect(
+      findPromptLinkProjects(
+        [
+          {
+            id: "archived-only",
+            archivedAt: "2026-12-01T00:00:00.000Z",
+            repositoryIdentity: identity("github.com/drgloo/tempo"),
+          },
+        ],
+        github("drgloo/tempo"),
+      ),
+    ).toEqual([]);
   });
 
   it("matches a checkout of the repository's GitCafe mirror", () => {

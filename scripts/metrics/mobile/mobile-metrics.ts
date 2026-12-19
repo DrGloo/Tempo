@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off globalJsonInEffect:off - leases go through mobile-behavior's Promise-based pool helpers.
 /**
  * Measures the mobile app like client-metrics measures the web one: thread switches, tabs, a pull
  * request, typing and scrolling on a Simlock iOS simulator, through mobile:behavior's server,

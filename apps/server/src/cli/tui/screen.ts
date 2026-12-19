@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off
 import * as NodeUtil from "node:util";
 
 import { textWidth } from "@drgloo/shared/terminalOutput";
@@ -224,7 +223,6 @@ export function createFrameScheduler(
 
   const request = () => {
     if (timer !== undefined || draining) return;
-    // @effect-diagnostics-next-line globalTimers:off -- Cleared by cancel on teardown.
     timer = setTimeout(flush, Math.max(0, lastDrawnAt + intervalMs - performance.now()));
   };
 

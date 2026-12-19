@@ -4,8 +4,9 @@ import {
   type EnvironmentConnectionPresentation,
 } from "@drgloo/client-runtime/connection";
 import type { MarkedText } from "@drgloo/client-runtime/errors";
+import { m } from "../../i18n/messages";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 
 /** Connection error text from runtime state, in the current language when the error is marked. */
 export function runtimeConnectionErrorText(

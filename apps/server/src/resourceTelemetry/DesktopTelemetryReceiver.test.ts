@@ -1,5 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off
-
 import { it } from "@effect/vitest";
 import * as NodeTls from "node:tls";
 import * as NodeCrypto from "node:crypto";

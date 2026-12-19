@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import wasmDataUrl from "./vendor/ghostty-vt.wasm?inline";
-import writePtyWasmDataUrl from "./vendor/ghostty-write-pty.wasm?inline";
+import wasmDataUrl from "@drgloo/terminal-ghostty/vendor/ghostty-vt.wasm?inline";
+import writePtyWasmDataUrl from "@drgloo/terminal-ghostty/vendor/ghostty-write-pty.wasm?inline";
 import pinnedVersion from "../../../../../native/libghostty-vt/VERSION?raw";
 
 type WasmFunction = (...args: number[]) => number;

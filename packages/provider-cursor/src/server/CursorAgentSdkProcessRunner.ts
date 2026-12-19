@@ -1,6 +1,6 @@
 import type { AgentMessage, InteractionUpdate, RunResult, SteerAckOutcome } from "@cursor/sdk";
 import * as ProviderEventLoggers from "@drgloo/provider-core/server/ProviderEventLoggers";
-import { AgentScope } from "@drgloo/shared/AgentScope";
+import { trackAgentProcess, AgentScope } from "@drgloo/shared/AgentScope";
 import * as HostProcess from "@drgloo/shared/HostProcess";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
@@ -212,6 +212,7 @@ export const makeCursorAgentSdkProcessRunner = Effect.fn("makeCursorAgentSdkProc
           Effect.mapError((cause) => toRunnerError("worker.spawn", cause)),
         );
 
+        yield* trackAgentProcess(agentScope, workerScope, handle.pid, "cursor");
         if (wrapped.unit !== undefined) yield* agentScope.hold(wrapped.unit, handle.pid);
         if (launch.registerProcess !== undefined) {
           const unregister = yield* Effect.try({

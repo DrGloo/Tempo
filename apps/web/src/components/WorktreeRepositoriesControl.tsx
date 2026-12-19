@@ -17,6 +17,7 @@ import {
   useRememberedWorktreeRepositories,
   useWorktreeBaseBranch,
 } from "../worktreeRepositoryChoiceStore";
+
 import { cn } from "../lib/utils";
 import { ComposerContextLabel } from "./ComposerContextLabel";
 import { ComposerControl } from "./chat/ComposerControl";

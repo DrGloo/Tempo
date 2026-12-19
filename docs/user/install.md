@@ -48,7 +48,7 @@ A server run this way accepts the same arguments as `tempo`. `tempo update` and 
 
 ## Desktop app
 
-Download from [GitHub Releases](https://github.com/drgloo/tempo/releases) or install via a package manager:
+Choose your installer on the [download page](https://tempo.codes/download) or install via a package manager:
 
 | Platform                | Command                                                           |
 | ----------------------- | ----------------------------------------------------------------- |
@@ -60,7 +60,9 @@ Download from [GitHub Releases](https://github.com/drgloo/tempo/releases) or ins
 
 If you haven't added the Extras bucket, run `scoop bucket add extras` before installing with Scoop.
 
-- **Linux AppImage**: `chmod +x ./Tempo-*.AppImage && ./Tempo-*.AppImage` (x86_64 and ARM64). `.deb` self-updates with a password prompt; update AUR packages via your AUR helper (`yay -Syu`).
+- **Ubuntu and Debian**: Install the `.deb` package. Tempo asks for your password when it installs an update.
+- **Linux AppImage**: Make the file executable and run it directly (`chmod +x ./Tempo-*.AppImage && ./Tempo-*.AppImage`, x86_64 and ARM64). Extracted copies cannot update themselves. If you already extracted the app, point your shortcut to the original AppImage. On Ubuntu or Debian, you can also install the `.deb` and use its launcher.
+- **Arch Linux**: Update AUR packages with your AUR helper (`yay -Syu`).
 - **NixOS / Home Manager**: Add `pkgs.tempo` to `environment.systemPackages` or `home.packages` (`tempo-desktop` launches the app; `tempo` is included). Update via Nix rather than the in-app updater.
 
 ### The `tempo` command
@@ -71,7 +73,7 @@ The desktop app bundles `tempo` and sets it up on first launch (manage anytime u
 
 ### Windows Subsystem for Linux
 
-Select a WSL distro in **Settings → Sharing & access** to run agents and projects inside WSL (install provider CLIs inside that distro). Tempo manages its own server runtime inside WSL automatically.
+Select a WSL distro in **Settings → Sharing & access** to run agents and projects inside WSL (install provider CLIs inside that distro). Tempo manages its own server runtime inside WSL automatically. With **WSL only** on, the `tempo` command installs inside that distro, where it uses the same server and data as the app.
 
 ## Mobile app
 

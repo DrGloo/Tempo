@@ -1,5 +1,8 @@
+import { WORKFLOW_OTHER_KIND } from "./workflows.ts";
 import {
   applyWorkflowRunsUpdate,
+  IssueTrackerKind,
+  ProjectId,
   type WorkflowQuestion,
   type WorkflowRun,
   type WorkflowRunReference,
@@ -39,7 +42,8 @@ import {
   workflowQuestionKinds,
   workflowRunAsksKind,
   workflowTriggerLine,
-  WORKFLOW_OTHER_KIND,
+  workflowRunsAboutIssue,
+  workflowRunsAboutPullRequest,
 } from "./workflows.ts";
 
 const two = (value: number) => String(value).padStart(2, "0");
@@ -462,6 +466,11 @@ describe("workflowSaidStart", () => {
     expect(workflowSaidStart(unspaced, 10)).toBe("这个问题出现在解析器…");
     expect(workflowSaidStart("😀".repeat(30), 9)).toBe(`${"😀".repeat(4)}…`);
   });
+
+  it("keeps a skin tone just past the limit with its emoji", () => {
+    const said = `${"字".repeat(8)}👍🏽${"字".repeat(40)}`;
+    expect(workflowSaidStart(said, 10)).toBe(`${"字".repeat(8)}…`);
+  });
 });
 
 describe("buildWorkflowTimeline", () => {
@@ -788,5 +797,41 @@ describe("workflowOneLine", () => {
     expect(workflowOneLine('Split on "." and "?" only. Tests pass.')).toBe(
       'Split on "." and "?" only.',
     );
+  });
+});
+
+describe("workflowRunsAboutPullRequest", () => {
+  const ref = { projectId: ProjectId.make("p1"), repository: "acme/app", number: 7 };
+  it("names the host the pull request's address has when its reference names none", () => {
+    expect(
+      workflowRunsAboutPullRequest({ ...ref, host: "" }, "https://git.acme.dev/acme/app/pull/7"),
+    ).toEqual({
+      subject: "https://git.acme.dev/acme/app/pull/7",
+      pullRequest: { ...ref, host: "git.acme.dev" },
+    });
+    expect(
+      workflowRunsAboutPullRequest({ ...ref, host: "github.com" }, "not a url").pullRequest,
+    ).toEqual({ ...ref, host: "github.com" });
+    expect(workflowRunsAboutPullRequest(ref, "not a url").pullRequest).toEqual(ref);
+  });
+});
+
+describe("workflowRunsAboutIssue", () => {
+  it("names the host the issue was read from when its reference names none", () => {
+    const ref = {
+      projectId: ProjectId.make("p1"),
+      tracker: IssueTrackerKind.make("github"),
+      scope: "acme/app",
+      key: "7",
+    };
+    const detail = { url: "https://github.com/acme/app/issues/7", host: "github.com" };
+    expect(workflowRunsAboutIssue({ ...ref, host: "" }, detail)).toEqual({
+      subject: detail.url,
+      issue: { ...ref, host: "github.com" },
+    });
+    expect(workflowRunsAboutIssue({ ...ref, host: "ghe.acme.dev" }, detail).issue).toEqual({
+      ...ref,
+      host: "ghe.acme.dev",
+    });
   });
 });

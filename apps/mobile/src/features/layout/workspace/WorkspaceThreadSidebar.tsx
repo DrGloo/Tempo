@@ -53,6 +53,7 @@ export function WorkspaceThreadSidebar() {
   const { openPendingTask } = usePendingTaskListActions(selectThreadRoute);
   return (
     <ThreadNavigationSidebar
+      onOpenThread={selectThreadRoute}
       width={layout.listPaneWidth ?? 0}
       visible={panes.primarySidebarVisible}
       onRequestVisibility={revealPrimarySidebar}

@@ -2,7 +2,7 @@ import * as Schema from "effect/Schema";
 import type * as AcpSchema from "effect-acp/compat";
 import * as AcpErrors from "effect-acp/errors";
 import type { AcpToolCallState } from "@drgloo/provider-acp/server/runtimeModel";
-import type { AcpAdapterV2SubagentUpdate } from "@drgloo/provider-acp/server/adapter";
+import type { AcpAdapterSubagentUpdate } from "@drgloo/provider-acp/server/adapter";
 import { SKILL_MENTION_PATTERN } from "@drgloo/shared/composerInlineTokens";
 
 function record(value: unknown): Record<string, unknown> | undefined {
@@ -41,7 +41,7 @@ export function normalizeDevinToolCall(tool: AcpToolCallState): AcpToolCallState
 
 export function extractDevinSubagentUpdate(
   tool: AcpToolCallState,
-): AcpAdapterV2SubagentUpdate | undefined {
+): AcpAdapterSubagentUpdate | undefined {
   const meta = record(tool.data.meta);
   const completed = record(meta?.["cognition.ai/subagent_completed"]);
   const started = record(meta?.["cognition.ai/subagent_started"]);

@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off - Executes the generated remote launcher in an isolated shell with fake commands and clock.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
@@ -70,6 +69,11 @@ export function runLauncher(
   script: string,
   options: {
     readonly marker?: unknown;
+    readonly recordedServerHome?: string;
+    readonly siblingServerHome?: string;
+    readonly authSock?: string;
+    readonly sessionAuthSock?: string;
+
     readonly archive?: boolean;
     readonly clearMarkerOnReady?: boolean;
     readonly recordedKind?: "managed" | "external";
@@ -89,15 +93,14 @@ export function runLauncher(
     readonly allowFailure?: boolean;
     // The desktop publishes runtime and removes the marker right after the first runtime read.
     readonly publishAfterFirstRuntimeRead?: boolean;
-    // The remote login environment sets TEMPO_HOME to this raw value; the launch runs in HOME.
-    readonly tempoHome?: string;
-    // The recorded server's home, as a path under HOME.
-    readonly recordedServerHome?: string;
-    // Another alias's record of a live managed server on port 5999 in this home under HOME.
-    readonly siblingServerHome?: string;
-    // The agent sockets the launch session sees: sshd's, and the one left after login profiles.
-    readonly sessionAuthSock?: string;
-    readonly authSock?: string;
+    // Writing a lock owner fails after the file is created (a full disk) until this clock time.
+    readonly lockWritesFailUntil?: number;
+    // Pre-existing launch locks to test recovery lock handling.
+    readonly launchLocks?: {
+      readonly lock?: string;
+      readonly breakLock?: string;
+      readonly releaseAt?: number;
+    };
   },
 ) {
   const root = NodeURL.fileURLToPath(new URL("../../../", import.meta.url));
@@ -175,6 +178,10 @@ fi
 if [ -n "$TEST_CLOCK_JUMP" ] && [ ! -e "$HOME/jumped" ]; then
   printf '%s' "$TEST_CLOCK_JUMP" > "$HOME/clock"
   touch "$HOME/jumped"
+fi
+if [ -n "$TEST_RELEASE_LOCKS_AT" ] && [ ! -e "$HOME/released-locks" ] && [ "$(cat "$HOME/clock")" -ge "$TEST_RELEASE_LOCKS_AT" ]; then
+  rm -f "$HOME/.tempo/ssh-launch/.launch.lock" "$HOME/.tempo/ssh-launch/.launch.lock.break"
+  touch "$HOME/released-locks"
 fi`,
     );
     executable(
@@ -201,6 +208,17 @@ if [ -n "$TEST_SERVER_UID$TEST_SERVER_RUID" ] && [ "$*" = "-o ruid= -o uid= -p $
 fi
 PATH=/usr/bin:/bin exec ps "$@"`,
     );
+    const sshLaunchDir = NodePath.join(home, ".tempo/ssh-launch");
+    if (options.launchLocks) {
+      NodeFS.mkdirSync(sshLaunchDir, { recursive: true });
+      if (options.launchLocks.lock !== undefined)
+        NodeFS.writeFileSync(NodePath.join(sshLaunchDir, ".launch.lock"), options.launchLocks.lock);
+      if (options.launchLocks.breakLock !== undefined)
+        NodeFS.writeFileSync(
+          NodePath.join(sshLaunchDir, ".launch.lock.break"),
+          options.launchLocks.breakLock,
+        );
+    }
     if (options.recordedKind) {
       const state = NodePath.join(home, ".tempo/ssh-launch/test-target");
       NodeFS.mkdirSync(state, { recursive: true });
@@ -273,6 +291,12 @@ esac
     return 1
   fi
 }
+printf() {
+  if [ "$#" -eq 2 ] && [ "$1" = '%s\\n' ] && [ "$2" = "$$" ] && [ "$(cat "$HOME/clock")" -lt "$TEST_LOCK_WRITES_FAIL_UNTIL" ]; then
+    return 1
+  fi
+  command printf "$@"
+}
 ${script}`,
       cwd: home,
       encoding: "utf8",
@@ -298,7 +322,9 @@ ${script}`,
         TEST_SERVER_RUID:
           options.recordedServer?.ruid === undefined ? "" : String(options.recordedServer.ruid),
         TEST_PUBLISH_AFTER_FIRST_READ: options.publishAfterFirstRuntimeRead ? "1" : "0",
-        TEMPO_HOME: options.tempoHome ?? "",
+        TEST_LOCK_WRITES_FAIL_UNTIL: String(options.lockWritesFailUntil ?? 0),
+        TEST_RELEASE_LOCKS_AT:
+          options.launchLocks?.releaseAt === undefined ? "" : String(options.launchLocks.releaseAt),
       },
     });
     if (result.error || (result.status !== 0 && !options.allowFailure))
@@ -312,21 +338,7 @@ ${script}`,
       events: NodeFS.readFileSync(NodePath.join(home, "events"), "utf8").trim().split("\n"),
       now: Number(NodeFS.readFileSync(NodePath.join(home, "clock"), "utf8")),
       markerExists: NodeFS.existsSync(markerPath),
-      home,
-      startedArgs: NodeFS.existsSync(NodePath.join(home, "started-args"))
-        ? NodeFS.readFileSync(NodePath.join(home, "started-args"), "utf8").trim()
-        : null,
-      startedAuthSock: NodeFS.existsSync(NodePath.join(home, "started-auth-sock"))
-        ? NodeFS.readFileSync(NodePath.join(home, "started-auth-sock"), "utf8")
-        : null,
-      recordedServerHome: NodeFS.existsSync(
-        NodePath.join(home, ".tempo/ssh-launch/test-target/server-home"),
-      )
-        ? NodeFS.readFileSync(
-            NodePath.join(home, ".tempo/ssh-launch/test-target/server-home"),
-            "utf8",
-          ).trim()
-        : null,
+      breakLockExists: NodeFS.existsSync(NodePath.join(sshLaunchDir, ".launch.lock.break")),
     };
   } finally {
     NodeFS.rmSync(home, { recursive: true, force: true });

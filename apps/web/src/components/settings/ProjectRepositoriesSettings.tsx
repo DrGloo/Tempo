@@ -28,6 +28,7 @@ import { projectEnvironment } from "../../state/projects";
 import { useEnvironmentQuery } from "../../state/query";
 import { useEnvironmentScope } from "../../state/session";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
+import { textDirection } from "../../textDirection";
 import { getEnvironmentBrowsePlatform } from "../CommandPalette.logic";
 import { resolveTrackedFolderInput, trackedFolderDisplayPath } from "./trackedFolders.logic";
 import { Badge } from "../ui/badge";
@@ -114,7 +115,7 @@ function CheckoutRepositories({ member }: { member: SidebarProjectGroupMember })
     change: { readonly track: ProjectTrackedFolder } | { readonly untrack: string },
     failureTitle: string,
   ) => {
-    if (checkProjectAccess([member], failureTitle)) return false;
+    if (checkProjectAccess([member], failureTitle, m)) return false;
     setIsSaving(true);
     const result = await updateProject({
       environmentId,
@@ -127,7 +128,7 @@ function CheckoutRepositories({ member }: { member: SidebarProjectGroupMember })
     });
     setIsSaving(false);
     if (result._tag === "Failure") {
-      reportProjectFailure(failureTitle, result);
+      reportProjectFailure(failureTitle, result, m);
       return false;
     }
     listQuery.refresh();
@@ -169,7 +170,9 @@ function CheckoutRepositories({ member }: { member: SidebarProjectGroupMember })
             className="py-2"
             title={
               <span className="flex min-w-0 items-center gap-2">
-                <span className="min-w-0 truncate">{folder.name}</span>
+                <span className="min-w-0 truncate" dir={textDirection(folder.name)}>
+                  {folder.name}
+                </span>
                 {folder.state ? (
                   <Badge size="sm" variant={folder.state === "missing" ? "warning" : "outline"}>
                     {m(FOLDER_STATE_LABELS[folder.state])}
@@ -205,7 +208,12 @@ function CheckoutRepositories({ member }: { member: SidebarProjectGroupMember })
           className="py-2"
           title={
             <span className="flex min-w-0 items-center gap-2">
-              <span className="min-w-0 truncate text-muted-foreground">{folder.name}</span>
+              <span
+                className="min-w-0 truncate text-muted-foreground"
+                dir={textDirection(folder.name)}
+              >
+                {folder.name}
+              </span>
               <Badge size="sm" variant="outline">
                 <T>In workspace file</T>
               </Badge>
@@ -345,7 +353,9 @@ function AddTrackedFolderDialog(props: {
                   }
                 >
                   <FolderIcon className="size-4 shrink-0 text-muted-foreground" />
-                  <span className="min-w-0 truncate">{entry.name}</span>
+                  <span className="min-w-0 truncate" dir={textDirection(entry.name)}>
+                    {entry.name}
+                  </span>
                 </button>
               ))}
               {browseQuery.error ? (

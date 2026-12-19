@@ -58,8 +58,11 @@ const make = Effect.gen(function* () {
       readonly native_turn_id: string;
       readonly selection_json: string | null;
     }>`
-      WITH requested AS MATERIALIZED (
-        SELECT attempt.thread_id, attempt.run_id, attempt.attempt_id,
+      WITH matched AS MATERIALIZED (
+        SELECT
+          attempt.thread_id AS thread_id,
+          attempt.run_id AS run_id,
+          attempt.attempt_id AS attempt_id,
           json_extract(attempt.payload_json, '$.nativeThreadId') AS native_thread_id,
           json_extract(turn.payload_json, '$.nativeTurnRef.nativeId') AS native_turn_id
         FROM orchestration_v2_projection_provider_turns AS turn
@@ -71,26 +74,55 @@ const make = Effect.gen(function* () {
           AND json_extract(turn.payload_json, '$.nativeTurnRef.nativeId') IN (
             SELECT value FROM json_each(${turnIdsJson})
           )
-      ), starts AS (
-        SELECT event.stream_id AS thread_id,
-          json_extract(event.payload_json, '$.id') AS run_id,
-          json_extract(event.payload_json, '$.activeAttemptId') AS attempt_id,
-          MIN(event.sequence) AS sequence
-        FROM (SELECT DISTINCT thread_id FROM requested WHERE thread_id IS NOT NULL) AS threads
-        CROSS JOIN orchestration_events AS event
-        WHERE event.stream_id = threads.thread_id
-          AND event.aggregate_kind = 'thread'
-          AND event.application_event_version = 2
-          AND event.event_type = 'run.updated'
-          AND json_extract(event.payload_json, '$.status') = 'running'
-        GROUP BY event.stream_id, json_extract(event.payload_json, '$.id'),
-          json_extract(event.payload_json, '$.activeAttemptId')
+      ),
+      matched_streams AS MATERIALIZED (
+        SELECT DISTINCT thread_id
+        FROM matched
+        WHERE thread_id IS NOT NULL
+      ),
+      first_running_selections AS MATERIALIZED (
+        SELECT
+          thread_id,
+          run_id,
+          attempt_id,
+          selection_json
+        FROM (
+          SELECT
+            event.stream_id AS thread_id,
+            json_extract(event.payload_json, '$.id') AS run_id,
+            json_extract(event.payload_json, '$.activeAttemptId') AS attempt_id,
+            json_extract(event.payload_json, '$.modelSelection') AS selection_json,
+            ROW_NUMBER() OVER (
+              PARTITION BY
+                event.stream_id,
+                json_extract(event.payload_json, '$.id'),
+                json_extract(event.payload_json, '$.activeAttemptId')
+              ORDER BY event.sequence ASC
+            ) AS rn
+          FROM matched_streams
+          -- Force matched_streams outer so SQLite seeks each matched thread's run.updated events.
+          CROSS JOIN orchestration_events AS event
+            INDEXED BY orchestration_events_v2_run_updated_idx
+          WHERE event.aggregate_kind = 'thread'
+            AND event.stream_id = matched_streams.thread_id
+            AND event.application_event_version = 2
+            AND event.event_type = 'run.updated'
+            AND json_extract(event.payload_json, '$.status') = 'running'
+            AND json_extract(event.payload_json, '$.activeAttemptId') IN (
+              SELECT attempt_id FROM matched WHERE attempt_id IS NOT NULL
+            )
+        )
+        WHERE rn = 1
       )
-      SELECT requested.native_thread_id, requested.native_turn_id,
-        json_extract(first_event.payload_json, '$.modelSelection') AS selection_json
-      FROM requested
-      LEFT JOIN starts USING (thread_id, run_id, attempt_id)
-      LEFT JOIN orchestration_events AS first_event ON first_event.sequence = starts.sequence
+      SELECT
+        matched.native_thread_id,
+        matched.native_turn_id,
+        first_running_selections.selection_json
+      FROM matched
+      LEFT JOIN first_running_selections
+        ON first_running_selections.thread_id = matched.thread_id
+        AND first_running_selections.run_id = matched.run_id
+        AND first_running_selections.attempt_id = matched.attempt_id
     `.pipe(
       NodeSqliteClient.readOnly,
       Effect.mapError(

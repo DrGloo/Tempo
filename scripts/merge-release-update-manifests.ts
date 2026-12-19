@@ -1,6 +1,4 @@
 #!/usr/bin/env node
-
-// @effect-diagnostics nodeBuiltinImport:off -- Ed25519 signing uses the Node key API.
 import * as NodeCrypto from "node:crypto";
 import { releasePublicKey, signChecksums } from "@drgloo/shared/releaseSignature";
 import { CLI_RELEASE_CHECKSUMS_FILE } from "@drgloo/shared/cliRelease";

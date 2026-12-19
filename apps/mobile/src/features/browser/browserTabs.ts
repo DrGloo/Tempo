@@ -1,8 +1,9 @@
 import type { PreviewSessionSnapshot } from "@drgloo/contracts";
+import { m } from "../../i18n/messages";
 import { isLoopbackHost } from "@drgloo/shared/preview";
 import { msg } from "gt-react-native";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 
 export function latestBrowserTab(tabs: ReadonlyArray<PreviewSessionSnapshot>) {
   return tabs.reduce<PreviewSessionSnapshot | null>(

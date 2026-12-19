@@ -159,7 +159,7 @@ function BackgroundActivityAdvancedDialog({
               >
                 <SelectTrigger
                   size="sm"
-                  className="w-full sm:w-40"
+                  className="w-full shrink-0 sm:w-auto"
                   aria-label={gt("Shared background policy")}
                 >
                   <SelectValue>{m(BACKGROUND_ACTIVITY_PROFILE_LABELS[activeProfile])}</SelectValue>
@@ -209,7 +209,9 @@ function BackgroundActivityAdvancedDialog({
                   }
                 />
                 <span className="text-xs text-muted-foreground">
-                  <T>seconds</T>
+                  {gt("{count, plural, =1 {second} other {seconds}}", {
+                    count: automaticGitFetchIntervalSeconds,
+                  })}
                 </span>
               </div>
             </div>
@@ -248,7 +250,9 @@ function BackgroundActivityAdvancedDialog({
                   }
                 />
                 <span className="text-xs text-muted-foreground">
-                  <T>seconds</T>
+                  {gt("{count, plural, =1 {second} other {seconds}}", {
+                    count: providerHealthRefreshIntervalSeconds,
+                  })}
                 </span>
               </div>
             </div>
@@ -284,7 +288,9 @@ function BackgroundActivityAdvancedDialog({
                   }
                 />
                 <span className="text-xs text-muted-foreground">
-                  <T>seconds</T>
+                  {gt("{count, plural, =1 {second} other {seconds}}", {
+                    count: hostPowerMonitorActiveIntervalSeconds,
+                  })}
                 </span>
               </div>
             </div>
@@ -320,7 +326,9 @@ function BackgroundActivityAdvancedDialog({
                   }
                 />
                 <span className="text-xs text-muted-foreground">
-                  <T>seconds</T>
+                  {gt("{count, plural, =1 {second} other {seconds}}", {
+                    count: hostPowerMonitorIdleIntervalSeconds,
+                  })}
                 </span>
               </div>
             </div>
@@ -437,7 +445,7 @@ export function BackgroundActivitySettingsRow() {
             <SelectTrigger
               ref={profileTriggerRef}
               size="sm"
-              className="w-full sm:w-40"
+              className="w-full sm:w-auto sm:min-w-40"
               aria-label={gt("Background activity profile")}
             >
               <SelectValue>

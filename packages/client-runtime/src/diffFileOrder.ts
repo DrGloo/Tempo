@@ -12,6 +12,8 @@ const GENERATED_FILE_NAMES = new Set([
   "bun.lockb",
   "Cargo.lock",
   "go.sum",
+  "go.work.sum",
+  "gradle.lockfile",
   "composer.lock",
   "Gemfile.lock",
   "packages.lock.json",
@@ -19,8 +21,10 @@ const GENERATED_FILE_NAMES = new Set([
   "poetry.lock",
   "pdm.lock",
   "uv.lock",
+  "pixi.lock",
   "flake.lock",
   "Podfile.lock",
+  "MODULE.bazel.lock",
   "Package.resolved",
   "pubspec.lock",
   "mix.lock",
@@ -34,6 +38,8 @@ const GENERATED_DIRECTORIES = new Set([
   "vendor",
 ]);
 const TEST_DIRECTORIES = new Set(["__tests__", "tests", "test"]);
+// `_test` (Go, Python, Dart, Elixir), `_spec` (RSpec) and pytest's `test_x.py` name tests.
+const AFFIXED_TEST_NAME = /_test\.(?:go|py|dart|exs)$|_spec\.rb$|^test_(.+)\.py$/;
 // `.mts` also ends in `.ts`, so longer extensions come first.
 const MODULE_EXTENSIONS = [".mts", ".cts", ".mjs", ".cjs", ".tsx", ".jsx", ".ts", ".js"];
 
@@ -52,6 +58,7 @@ function diffFileTier(path: string): DiffFileTier {
   }
   if (
     /\.(?:test|spec)\./.test(name) ||
+    AFFIXED_TEST_NAME.test(name) ||
     segments.slice(0, -1).some((segment) => TEST_DIRECTORIES.has(segment))
   ) {
     return "test";
@@ -80,41 +87,54 @@ function moduleName(path: string): string {
   return stripModuleExtension(path.split("/").at(-1) ?? "");
 }
 
-function resolveRelative(fromPath: string, specifier: string): string {
+function resolveRelative(fromPath: string, specifier: string): string | null {
   const segments = fromPath.split("/").slice(0, -1);
   for (const part of specifier.split("/")) {
     if (part === "." || part === "") continue;
-    if (part === "..") segments.pop();
-    else segments.push(part);
+    if (part === "..") {
+      if (segments.length === 0) return null;
+      segments.pop();
+    } else {
+      segments.push(part);
+    }
   }
   return segments.join("/");
 }
 
-const IMPORT_SPECIFIER = /(?:\bfrom|\bimport|\brequire\s*\()\s*\(?\s*["']([^"']+)["']/g;
+const IMPORT_SPECIFIER = /(?:\bfrom|\bimport|\brequire\s*\()\s*\(?\s*(?:"([^"]+)"|'([^']+)')/g;
 
 function importedPaths(
   path: string,
-  lines: ReadonlyArray<string>,
+  files: ReadonlyArray<OrderableDiffFile>,
+  exactPaths: ReadonlySet<string>,
   byModulePath: ReadonlyMap<string, string>,
   byModuleName: ReadonlyMap<string, string>,
 ): ReadonlySet<string> {
   const imported = new Set<string>();
-  for (const line of lines) {
-    IMPORT_SPECIFIER.lastIndex = 0;
-    let match = IMPORT_SPECIFIER.exec(line);
-    while (match !== null) {
+  const scan = (line: string) => {
+    if (!line.includes('"') && !line.includes("'")) return;
+    for (const match of line.matchAll(IMPORT_SPECIFIER)) {
       // Bundler queries such as `?worker` or `?url` name the same file.
-      const specifier = (match[1] ?? "").replace(/\?.*$/, "");
-      const resolved = stripModuleExtension(
-        specifier.startsWith(".") ? resolveRelative(path, specifier) : specifier,
-      );
+      const request = (match[1] ?? match[2] ?? "").replace(/\?.*$/, "");
+      const isRelative = request.startsWith(".");
+      // CommonJS treats # as part of the filename, unlike relative ES module URLs.
+      const specifier =
+        isRelative && !match[0].startsWith("require") ? request.replace(/#.*$/, "") : request;
+      const resolvedPath = isRelative ? resolveRelative(path, specifier) : specifier;
+      if (specifier === "" || resolvedPath === null) continue;
+      const resolved = stripModuleExtension(resolvedPath);
+      // `.` or `..` that lands on the repository root can only mean its index file.
       const target =
+        (exactPaths.has(resolvedPath) ? resolvedPath : undefined) ??
         byModulePath.get(resolved) ??
-        byModulePath.get(`${resolved}/index`) ??
-        byModuleName.get(moduleName(resolved));
+        byModulePath.get(resolved === "" ? "index" : `${resolved}/index`) ??
+        (resolved === "" ? undefined : byModuleName.get(moduleName(resolved)));
       if (target !== undefined && target !== path) imported.add(target);
-      match = IMPORT_SPECIFIER.exec(line);
     }
+  };
+  for (const file of files) {
+    file.additionLines.forEach(scan);
+    file.deletionLines.forEach(scan);
   }
   return imported;
 }
@@ -208,15 +228,34 @@ function orderByImports(
 }
 
 // `a.logic.test.ts` covers `a.logic.ts` while `a.browser.test.ts` covers `a.ts`, so the longest
-// dotted prefix that names a source file wins.
-function testedSourcePosition(path: string, sourcePositions: ReadonlyMap<string, number>): number {
-  let name = (path.split("/").at(-1) ?? "").replace(/\.(?:test|spec)\..*$/, "");
-  while (true) {
-    const position = sourcePositions.get(name);
+// dotted prefix that names a source file wins, and a source beside the test wins over a same-named
+// one in another folder.
+function testedSourcePosition(
+  path: string,
+  sourcePositions: ReadonlyMap<string, number>,
+  pathPositions: ReadonlyMap<string, number>,
+): number {
+  const directory = path.slice(0, path.lastIndexOf("/") + 1);
+  const name = (path.split("/").at(-1) ?? "")
+    .replace(/\.(?:test|spec)\..*$/, "")
+    .replace(AFFIXED_TEST_NAME, "$1");
+  return (
+    longestPrefixPosition(name, (prefix) => pathPositions.get(directory + prefix)) ??
+    longestPrefixPosition(name, (prefix) => sourcePositions.get(prefix)) ??
+    Number.MAX_SAFE_INTEGER
+  );
+}
+
+function longestPrefixPosition(
+  name: string,
+  positionOf: (prefix: string) => number | undefined,
+): number | undefined {
+  for (let prefix = name; ;) {
+    const position = positionOf(prefix);
     if (position !== undefined) return position;
-    const dot = name.lastIndexOf(".");
-    if (dot <= 0) return Number.MAX_SAFE_INTEGER;
-    name = name.slice(0, dot);
+    const dot = prefix.lastIndexOf(".");
+    if (dot <= 0) return undefined;
+    prefix = prefix.slice(0, dot);
   }
 }
 
@@ -245,28 +284,43 @@ function orderByImportsAndTier<F extends OrderableDiffFile>(
   }
   for (const name of ambiguousModuleNames) byModuleName.delete(name);
 
+  // `./z` and `@pkg/z` also name `z.d.ts` when the diff holds no real `z` module.
+  const declarationsByName = new Map<string, string | null>();
+  for (const path of sourcePaths) {
+    const typed = /^(.+)\.d\.[cm]?ts$/.exec(path)?.[1];
+    if (typed === undefined) continue;
+    if (!byModulePath.has(typed)) byModulePath.set(typed, path);
+    const name = moduleName(typed);
+    if (byModuleName.has(name) || ambiguousModuleNames.has(name)) continue;
+    declarationsByName.set(name, declarationsByName.has(name) ? null : path);
+  }
+  for (const [name, path] of declarationsByName) {
+    if (path !== null) byModuleName.set(name, path);
+  }
+
+  const exactPaths = new Set(sourcePaths);
   const imports = new Map<string, ReadonlySet<string>>();
   for (const path of sourcePaths) {
-    const lines = byPath
-      .get(path)!
-      .flatMap((file) => [...file.additionLines, ...file.deletionLines]);
-    imports.set(path, importedPaths(path, lines, byModulePath, byModuleName));
+    imports.set(
+      path,
+      importedPaths(path, byPath.get(path)!, exactPaths, byModulePath, byModuleName),
+    );
   }
   const orderedSource = orderByImports(sourcePaths, imports);
 
   const sourcePositions = new Map<string, number>();
+  const pathPositions = new Map<string, number>();
   orderedSource.forEach((path, index) => {
     const base = baseName(path);
     if (!sourcePositions.has(base)) sourcePositions.set(base, index);
+    const directory = path.slice(0, path.lastIndexOf("/") + 1);
+    if (!pathPositions.has(directory + base)) pathPositions.set(directory + base, index);
   });
   const orderedTests = [...byPath.keys()]
     .filter((path) => tiers.get(path) === "test")
-    .sort((left, right) => {
-      return (
-        testedSourcePosition(left, sourcePositions) -
-          testedSourcePosition(right, sourcePositions) || left.localeCompare(right)
-      );
-    });
+    .map((path) => ({ path, position: testedSourcePosition(path, sourcePositions, pathPositions) }))
+    .sort((left, right) => left.position - right.position || left.path.localeCompare(right.path))
+    .map(({ path }) => path);
 
   const orderedGenerated = [...byPath.keys()]
     .filter((path) => tiers.get(path) === "generated")

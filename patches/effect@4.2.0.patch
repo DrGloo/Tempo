@@ -4083,3 +4083,35 @@ index 0000000..5b53d08
 +    size: Effect.sync(() => subscriptions.size)
 +  } satisfies Webhooks
 +})
+diff --git a/dist/reactivity/Atom.js b/dist/reactivity/Atom.js
+index 33abc4d..c46f205 100644
+--- a/dist/reactivity/Atom.js
++++ b/dist/reactivity/Atom.js
+@@ -840,6 +840,11 @@ function makeLabel(name, error) {
+       return location;
+     }
+   });
++  // On V8, an unformatted Error stack retains call receivers until read.
++  // Format it now so lazy atom labels cannot pin discarded atoms and values.
++  if ("captureStackTrace" in Error) {
++    void label[1];
++  }
+   return label;
+ }
+ /**
+diff --git a/src/reactivity/Atom.ts b/src/reactivity/Atom.ts
+index f1fdace..71bec54 100644
+--- a/src/reactivity/Atom.ts
++++ b/src/reactivity/Atom.ts
+@@ -1972,6 +1972,11 @@ function makeLabel(name: string, error: Error | undefined): readonly [name: stri
+       return location
+     }
+   })
++  // On V8, an unformatted Error stack retains call receivers until read.
++  // Format it now so lazy atom labels cannot pin discarded atoms and values.
++  if ("captureStackTrace" in Error) {
++    void label[1]
++  }
+   return label
+ }
+ 

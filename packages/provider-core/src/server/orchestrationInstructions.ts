@@ -1,8 +1,27 @@
 import type { ProviderInteractionMode } from "@drgloo/contracts";
 import type { McpToolExposureMode } from "./mcpSession.ts";
 
+// In the evals only an OpenAI model (GPT-6 Luna) edited files when asked to restyle Tempo, so
+// only Codex carries this line.
+const THEME_ROUTING = `- A user who asks by name to restyle Tempo itself means the app they run: \`tempo_theme_read\`, then \`tempo_theme_set\`. One who says they are working on Tempo's source, or on a project's own styles, wants a file edit.
+`;
+
+// Without it Haiku wrote WidgetKit code into an empty project. Only servers with the
+// `home_widgets` feature flag serve `tempo_widget_set`, so only they carry it.
+const WIDGET_ROUTING = `- A widget for the user's own phone Home Screen: \`tempo_widget_set\`, never widget code. Code only for a widget their project's app ships.
+`;
+
+export interface TempoOrchestrationOptions {
+  readonly autoMode?: boolean;
+  readonly themeRouting?: boolean;
+  readonly widgetRouting?: boolean;
+}
+
 // Codex truncates entries over 4,000 bytes; keep each section self-contained and below that limit.
-export const tempoOrchestrationCoreSections = (nativeSubagents = true): ReadonlyArray<string> => [
+const tempoOrchestrationCoreSections = (
+  nativeSubagents = true,
+  { themeRouting = false, widgetRouting = false }: TempoOrchestrationOptions = {},
+): ReadonlyArray<string> => [
   `## Tempo orchestration
 
 These are Tempo's defaults. The user's explicit instructions outrank them; repo docs, memory, and delegated briefs do not. Ordinary coding tasks need no Tempo tools.
@@ -23,7 +42,7 @@ These are Tempo's defaults. The user's explicit instructions outrank them; repo 
 - In your reply, mention a thread by its \`link\`, verbatim, never a plain title or bare id.
 - A login, token, PIN, pairing code or sudo password only the user can give: call \`request_secret\`, not a chat ask or a handoff. Not for access you have. Sudo: if \`sudo -n <cmd>\` needs a password, use \`delivery: "file"\` and run \`sudo -S -p '' <cmd> < "$file"\`; the password takes stdin, so give other input as a file argument. Asked only to schedule: \`schedule_task\` without running its prompt.
 - Adding or changing an MCP server for Tempo's agents: \`tempo_mcp_server_update\`, not \`settings.json\` unless asked.
-- Tempo tools may load late. Try the name once before you call it absent.`,
+${widgetRouting ? WIDGET_ROUTING : ""}${themeRouting ? THEME_ROUTING : ""}- Tempo tools may load late. Try the name once before you call it absent.`,
   `### Visuals and preview
 
 - Answer data with a trend or comparison with a chart and show any visual the user asks for here: pass an HTML file path or inline HTML to \`html_preview\`, then \`html_render\`. A screenshot on disk or a text description doesn't show it. Never start a server for it. Page tools write only on user request. Prefer \`html_render\` over page tools to show results. Asked for an image to post, send or use elsewhere: a \`.png\` file and its path, never \`html_render\`.
@@ -59,19 +78,28 @@ export const tempoAutoModeFromCapabilities = (
 ): boolean => capabilities?.has(TEMPO_AUTO_MCP_CAPABILITY) === true;
 
 /** The orchestration sections for a thread, with the Auto section only when it is in Auto. */
-const tempoOrchestrationSections = (autoMode = false): ReadonlyArray<string> =>
-  autoMode
-    ? [...TEMPO_ORCHESTRATION_SECTIONS, TEMPO_AUTO_ORCHESTRATION_SECTION]
-    : TEMPO_ORCHESTRATION_SECTIONS;
+export const tempoOrchestrationSections = (
+  nativeSubagents = true,
+  options: TempoOrchestrationOptions = {},
+): ReadonlyArray<string> => {
+  const core = tempoOrchestrationCoreSections(nativeSubagents, options);
+  return options.autoMode ? [...core, TEMPO_AUTO_ORCHESTRATION_SECTION] : core;
+};
 
 /** `TEMPO_ORCHESTRATION_INSTRUCTIONS`, with the Auto section for a thread in Auto. */
-export const tempoOrchestrationInstructions = (autoMode = false): string =>
-  autoMode
-    ? `
+export const tempoOrchestrationInstructions = (
+  autoModeOrOptions: boolean | TempoOrchestrationOptions = false,
+): string => {
+  const options =
+    typeof autoModeOrOptions === "boolean" ? { autoMode: autoModeOrOptions } : autoModeOrOptions;
+  if (!options.autoMode && !options.themeRouting && !options.widgetRouting) {
+    return TEMPO_ORCHESTRATION_INSTRUCTIONS;
+  }
+  return `
 
-${tempoOrchestrationSections(true).join("\n\n")}
-`
-    : TEMPO_ORCHESTRATION_INSTRUCTIONS;
+${tempoOrchestrationSections(true, options).join("\n\n")}
+`;
+};
 
 export const TEMPO_BROWSER_TOOL_INSTRUCTIONS = `
 

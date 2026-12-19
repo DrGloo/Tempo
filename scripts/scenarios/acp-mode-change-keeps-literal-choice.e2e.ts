@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- The scenario stages a local ACP replay.
 import * as NodePath from "node:path";
 
 import { ProviderInstanceId } from "@drgloo/contracts";

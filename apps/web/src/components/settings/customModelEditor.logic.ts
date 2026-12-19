@@ -4,9 +4,10 @@ import {
   type ProviderOptionDescriptor,
 } from "@drgloo/contracts";
 import { type CustomModelDefinition, createModelCapabilities } from "@drgloo/shared/model";
+import { m } from "~/i18n/messages";
 import { msg } from "gt-react";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 
 export interface EditorChoice {
   readonly key: string;
@@ -141,6 +142,20 @@ function newEditorKey(): string {
   return `k${nextKey}`;
 }
 
+/** A preset with its labels in the UI language, which is what the editor copies into a model. */
+export function resolveDescriptorPreset(
+  preset: DescriptorPreset,
+  resolve: MessageResolver = m,
+): DescriptorPreset {
+  const { choices, ...rest } = preset;
+  return {
+    ...rest,
+    label: resolve(preset.label),
+    ...(choices
+      ? { choices: choices.map((choice) => ({ ...choice, label: resolve(choice.label) })) }
+      : {}),
+  };
+}
 export function choiceFromPreset(choice: {
   id: string;
   label: string;

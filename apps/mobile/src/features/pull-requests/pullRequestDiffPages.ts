@@ -1,10 +1,11 @@
 import { orderDiffFilesForReview } from "@drgloo/client-runtime/diff-file-order";
+import { m } from "../../i18n/messages";
 import type { ChangeRequestTerminology } from "@drgloo/client-runtime/source-control-clients";
 import { changeRequestTermKind } from "../../lib/changeRequestTerm";
 import type { PullRequestDiffResult } from "@drgloo/contracts";
 import { msg } from "gt-react-native";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 import {
   buildReviewParsedDiff,
   type ReviewParsedDiff,

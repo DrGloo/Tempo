@@ -35,6 +35,14 @@ export function* enabledEnvironmentIds(
   }
 }
 
+/** The user switched this environment off; an environment the catalog lacks is not off. */
+export function environmentTurnedOff(
+  catalog: EnvironmentCatalogState,
+  environmentId: EnvironmentIdType,
+): boolean {
+  return catalog.entries.get(environmentId)?.enabled === false;
+}
+
 const EMPTY_ENVIRONMENT_CATALOG_STATE: EnvironmentCatalogState = Object.freeze({
   isReady: false,
   entries: new Map(),
@@ -191,6 +199,16 @@ export function createEnvironmentCatalogAtoms<R, E>(
         Effect.flatMap((registry) => registry.reorderRoutes(input.environmentId, input.routeIds)),
       ),
   });
+  const checkHttpOrigin = createRuntimeCommand(runtime, {
+    label: "environment-catalog:check-http-origin",
+    scheduler: commandScheduler,
+    concurrency: serial,
+    execute: (environmentId: EnvironmentIdType) =>
+      EnvironmentRegistry.EnvironmentRegistry.pipe(
+        Effect.flatMap((registry) => registry.checkHttpOrigin(environmentId)),
+      ),
+  });
+
   const retryNow = createRuntimeCommand(runtime, {
     label: "environment-catalog:retry-now",
     scheduler: commandScheduler,
@@ -215,6 +233,7 @@ export function createEnvironmentCatalogAtoms<R, E>(
     removeRoute,
     reorderRoutes,
     removeRelayEnvironments,
+    checkHttpOrigin,
     retryNow,
     setEnabled,
     setPinned,

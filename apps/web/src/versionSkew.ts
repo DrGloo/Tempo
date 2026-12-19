@@ -5,13 +5,14 @@ import type {
   ServerSelfUpdateCapability,
 } from "@drgloo/contracts";
 import type { ServerUpdateState } from "@drgloo/client-runtime/state/server";
+import { m } from "~/i18n/messages";
 import { compareSemverVersions, parseSemver } from "@drgloo/shared/semver";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-react";
 
 import { APP_VERSION } from "./branding";
 import { getLocalStorageItem, setLocalStorageItem } from "./hooks/useLocalStorage";
-import { m, type MessageResolver } from "./i18n/messages";
+import type { MessageResolver } from "./i18n/messages";
 
 export interface VersionMismatch {
   readonly clientVersion: string;

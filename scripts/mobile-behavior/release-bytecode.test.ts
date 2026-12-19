@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off - tests bytecode caching and seed fingerprinting on disk.
 import * as NodeFS from "node:fs";
 import * as NodeHttp from "node:http";
 import * as NodeOS from "node:os";

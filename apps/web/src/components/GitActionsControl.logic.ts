@@ -6,9 +6,10 @@ import type {
   VcsStatusResult,
 } from "@drgloo/contracts";
 import { summarizeChangedFiles } from "@drgloo/shared/changedFileKind";
+import { m } from "~/i18n/messages";
 import { isTemporaryWorktreeBranch } from "@drgloo/shared/git";
 import { msg } from "gt-react";
-import { m, type MessageResolver } from "../i18n/messages";
+import type { MessageResolver } from "../i18n/messages";
 import { changeRequestTermKind } from "./pullRequest/changeRequestTerm";
 import type { ChangeRequestTerminology } from "@drgloo/client-runtime/source-control-clients";
 import {

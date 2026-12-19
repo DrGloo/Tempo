@@ -15,6 +15,7 @@ export function useConnectionController() {
   });
   const updateBearer = useAtomCommand(updateBearerConnection, { reportFailure: false });
   const removeEnvironmentMutation = useAtomCommand(environmentCatalog.remove, "environment remove");
+  const pin = useAtomCommand(environmentCatalog.setPinned, "environment pin");
   const setEnvironmentEnabledMutation = useAtomCommand(
     environmentCatalog.setEnabled,
     "environment toggle",
@@ -44,6 +45,8 @@ export function useConnectionController() {
     connectPairingUrl,
     removeEnvironment,
     setEnvironmentEnabled,
+    setEnvironmentPinned: (environmentId: EnvironmentId, pinned: boolean) =>
+      pin({ environmentId, pinned }),
     updateEnvironment,
   };
 }

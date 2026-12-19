@@ -88,7 +88,9 @@ class TempoWorkspaceNavigationModule : Module() {
       }
       Prop("rail") { view: TempoWorkspaceNavigationView, value: Boolean -> view.rail = value }
       Prop("dark") { view: TempoWorkspaceNavigationView, value: Boolean -> view.dark = value }
-      Prop("textScale") { view: TempoWorkspaceNavigationView, value: Float -> view.textScale = value }
+      Prop("textScale") { view: TempoWorkspaceNavigationView, value: Float ->
+        view.textScale = value
+      }
       Prop("newEnabled") { view: TempoWorkspaceNavigationView, value: Boolean ->
         view.newEnabled = value
       }

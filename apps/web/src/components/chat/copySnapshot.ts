@@ -3,8 +3,7 @@ import {
   encodeComposerContextClipboardHtml,
 } from "@drgloo/shared/composerContextClipboard";
 import { msg } from "gt-react";
-
-import { m } from "../../i18n/messages";
+import { m } from "~/i18n/messages";
 
 import { readMediaPng } from "../media/mediaContent";
 import { focusedClipboard } from "../../threadPopoutStore";

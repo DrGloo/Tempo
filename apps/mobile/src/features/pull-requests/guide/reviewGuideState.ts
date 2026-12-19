@@ -1,7 +1,8 @@
+import { m } from "../../../i18n/messages";
 import type { PullRequestReviewGuideResult } from "@drgloo/contracts";
 import { msg } from "gt-react-native";
 
-import { m, type MessageResolver } from "../../../i18n/messages";
+import type { MessageResolver } from "../../../i18n/messages";
 
 export function reviewGuideState(data: PullRequestReviewGuideResult | null) {
   const guide = data?.guide ?? null;

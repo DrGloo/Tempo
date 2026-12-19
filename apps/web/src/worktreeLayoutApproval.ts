@@ -1,4 +1,5 @@
 import { managedCapabilityDenial } from "@drgloo/client-runtime/contract-labels";
+import { m } from "~/i18n/messages";
 import { runAtomCommand, squashAtomCommandFailure } from "@drgloo/client-runtime/state/runtime";
 import {
   AuthFilesystemReadScope,
@@ -9,7 +10,6 @@ import {
 } from "@drgloo/contracts";
 import { msg } from "gt-react";
 
-import { m } from "./i18n/messages";
 import { appAtomRegistry } from "./rpc/atomRegistry";
 import { filesystemEnvironment } from "./state/filesystem";
 import { environmentPresentations } from "./state/presentation";

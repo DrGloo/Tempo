@@ -1,4 +1,5 @@
 import { thrownErrorMessage } from "@drgloo/client-runtime/errors";
+import { m } from "~/i18n/messages";
 import { scopeThreadRef } from "@drgloo/client-runtime/environment";
 import { formatFilePathForClipboard } from "@drgloo/client-runtime/media-actions";
 import { sourceControlClients } from "@drgloo/client-runtime/source-control-clients";
@@ -24,7 +25,7 @@ import { changeRequestTermKind } from "../components/pullRequest/changeRequestTe
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
 import type { DiffPanelSelection } from "../diffPanelStore";
 import { type ClipboardTarget, writeTextToClipboard } from "../hooks/useCopyToClipboard";
-import { m, type MessageResolver } from "../i18n/messages";
+import type { MessageResolver } from "../i18n/messages";
 import { linkedThreadTitle } from "../linkedThreadSurface";
 import type { RightPanelSurface } from "../rightPanelStore";
 

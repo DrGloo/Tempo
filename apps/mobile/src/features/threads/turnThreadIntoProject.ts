@@ -4,13 +4,14 @@ import {
   squashAtomCommandFailure,
 } from "@drgloo/client-runtime/state/runtime";
 import { errorDisplayMessage } from "@drgloo/client-runtime/errors";
+import { m } from "../../i18n/messages";
 import type { EnvironmentThreadShell } from "@drgloo/client-runtime/state/shell";
 import { AuthOrchestrationOperateScope } from "@drgloo/contracts";
 import * as Haptics from "expo-haptics";
 import { msg } from "gt-react-native";
 
 import * as Dialog from "../../components/ui/Dialog";
-import { m } from "../../i18n/messages";
+
 import { appAtomRegistry } from "../../state/atom-registry";
 import { environmentProjects, projectEnvironment } from "../../state/projects";
 import { environmentServerConfigsAtom } from "../../state/server";

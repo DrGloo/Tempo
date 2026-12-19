@@ -1,6 +1,3 @@
-// @effect-diagnostics globalTimers:off -- Helper timeouts run at child-process callback boundaries outside Effect fibers.
-// @effect-diagnostics nodeBuiltinImport:off -- This desktop-only helper owns a Node child process.
-
 import * as NodeChildProcess from "node:child_process";
 
 import type {

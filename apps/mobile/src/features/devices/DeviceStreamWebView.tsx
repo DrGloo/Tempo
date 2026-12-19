@@ -9,14 +9,14 @@ import {
   useState,
   type Ref,
 } from "react";
-import { decodeOptions, msg, useGT } from "gt-react-native";
+import { decodeOptions, msg, useGT, useMessages } from "gt-react-native";
 import { Platform, View } from "react-native";
 import { WebView } from "react-native-webview";
 import type { DeviceStreamStatus } from "@drgloo/client-runtime/device/stream";
 
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppText } from "../../components/ui/AppText";
-import { m, type MessageResolver } from "../../i18n/messages";
+import { type MessageResolver } from "../../i18n/messages";
 
 import {
   deviceStreamBaseUrl,
@@ -126,6 +126,7 @@ function DeviceStreamDocumentView({
   readonly onStreaming: () => void;
   readonly onRecoverProcess: () => boolean;
 }) {
+  const m = useMessages();
   const webView = useRef<WebView<object>>(null);
   const gt = useGT();
   const active = useRef(false);

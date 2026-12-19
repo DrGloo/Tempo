@@ -1,5 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- This platform boundary asks the OS for its foreground window with Node.
-
 import * as NodeChildProcess from "node:child_process";
 
 import * as Schema from "effect/Schema";

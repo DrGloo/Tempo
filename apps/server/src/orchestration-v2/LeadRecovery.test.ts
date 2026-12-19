@@ -36,10 +36,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { createAttachmentId, resolveAttachmentPath } from "../attachmentStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
-import {
-  ClaudeProviderCapabilitiesV2,
-  claudeServiceRejection,
-} from "./Adapters/ClaudeAdapterV2.ts";
+import { ClaudeProviderCapabilities, claudeServiceRejection } from "./Adapters/ClaudeAdapter.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EffectWorker from "./EffectWorker.ts";
 import { leadRecoveryEffectId, leadRecoveryReason } from "./LeadRecovery.ts";
@@ -47,7 +44,7 @@ import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import { latestRestartContinuation } from "./RestartBackgroundNote.ts";
-import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 
 const claude = ProviderInstanceId.make("claudeAgent");
 const claudeWork = ProviderInstanceId.make("claudeWork");
@@ -68,8 +65,8 @@ type LeadTurn =
   | "hang";
 
 type Turn = {
-  readonly turn: ProviderAdapter.ProviderAdapterV2TurnInput;
-  readonly events: Queue.Queue<ProviderAdapter.ProviderAdapterV2Event>;
+  readonly turn: ProviderAdapter.ProviderAdapterTurnInput;
+  readonly events: Queue.Queue<ProviderAdapter.ProviderAdapterEvent>;
   readonly instanceId: ProviderInstanceId;
 };
 
@@ -274,18 +271,18 @@ const makeAdapter = (input: {
   readonly cwd: string;
   readonly script: ReadonlyArray<LeadTurn>;
   readonly turns: Array<Turn>;
-}): ProviderAdapter.ProviderAdapterV2["Service"] => {
+}): ProviderAdapter.ProviderAdapter["Service"] => {
   const { instanceId } = input;
   const driver = ProviderDriverKind.make(instanceId);
   return {
     instanceId,
     driver,
-    getCapabilities: () => Effect.succeed(ClaudeProviderCapabilitiesV2),
+    getCapabilities: () => Effect.succeed(ClaudeProviderCapabilities),
     planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
     openSession: (session) =>
       Effect.gen(function* () {
         const now = yield* DateTime.now;
-        const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
+        const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterEvent>();
         return {
           instanceId,
           driver,
@@ -297,7 +294,7 @@ const makeAdapter = (input: {
             status: "ready",
             cwd: input.cwd,
             model: "test",
-            capabilities: ClaudeProviderCapabilitiesV2,
+            capabilities: ClaudeProviderCapabilities,
             createdAt: now,
             updatedAt: now,
             lastError: null,
@@ -397,10 +394,24 @@ const startLead = (input: LeadInput, cwd: string, turns: Array<Turn>, restarted:
     const settleEvents = Effect.gen(function* () {
       for (let attempt = 0; attempt < 8; attempt++) yield* TestClock.adjust("1 second");
     });
+    // A restarted process runs the daemon, which can claim the replacement's turn start before
+    // `drain` does; that start does real git work the test clock cannot wait out.
+    const awaitDaemonClaimedRecovery = Effect.gen(function* () {
+      const first = (yield* orchestrator.getThreadProjection(threadId)).runs.find(
+        (run) => run.ordinal === 1,
+      );
+      if (first === undefined) return;
+      const claim = yield* outbox.get(leadRecoveryEffectId(first.id));
+      if (Option.isNone(claim)) return;
+      for (const effect of yield* outbox.listByCommandId(claim.value.commandId)) {
+        if (effect.status === "running") yield* outbox.awaitSettled(effect.id);
+      }
+    });
     /** Lets provider events land and runs every outbox effect. */
     const settle = Effect.gen(function* () {
       for (let attempt = 0; attempt < 8; attempt++) {
         yield* worker.drain();
+        if (restarted) yield* awaitDaemonClaimedRecovery;
         yield* TestClock.adjust("1 second");
       }
     });
@@ -521,7 +532,6 @@ const withLead = <A, E>(
       runEffectWorker: restarted,
       recoverOnStartup: restarted,
       ...(lifetime?.managedPolicy === undefined ? {} : { managedPolicy: lifetime.managedPolicy }),
-      runContinuationWorker: true,
       providers: Effect.succeed(input.providers),
       serverSettings: {
         autoMode: { ...DEFAULT_AUTO_MODE_SETTINGS, leadRecovery: true },

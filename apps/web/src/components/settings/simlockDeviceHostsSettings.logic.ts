@@ -5,10 +5,11 @@ import {
   type SimlockDeviceHostConfig as SimlockDeviceHostConfigType,
 } from "@drgloo/contracts";
 import * as Option from "effect/Option";
+import { m } from "~/i18n/messages";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-react";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 
 const parseSimlockDeviceHostDraft = Schema.decodeUnknownOption(SimlockDeviceHostConfig);
 

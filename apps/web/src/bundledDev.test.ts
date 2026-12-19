@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off - builds and executes real dev bundles on disk.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";

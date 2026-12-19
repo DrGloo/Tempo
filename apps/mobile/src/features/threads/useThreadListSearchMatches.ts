@@ -12,10 +12,9 @@ import { useMemo, useState } from "react";
 const NO_MATCHES: ReadonlyMap<string, EnvironmentThreadSearchMatch> = new Map();
 
 /**
- * A thread list's message matches by thread key, ranked across environments
- * as the palette ranks them. Rows already shown keep their places while
- * slower environments answer. The map keeps its identity while nothing
- * changes, since lists pass it to every row.
+ * Shared thread-list search state: scopes multi-environment server search,
+ * matches non-scratch project titles and environment labels, and returns a
+ * stable map of settled message matches for list rows and `useThreadList`.
  */
 export function useThreadListSearchMatches(
   threads: ReadonlyArray<EnvironmentThreadShell>,

@@ -1,4 +1,6 @@
 import { Connection, EnvironmentRegistry } from "@drgloo/client-runtime/connection";
+import { ClientCapabilities } from "@drgloo/client-runtime/platform";
+import * as ClientState from "@drgloo/client-runtime/state/client-state";
 import type { PullRequestDiffLoader } from "@drgloo/client-runtime/state/pull-requests";
 import { ShellSnapshotLoader } from "@drgloo/client-runtime/state/shell";
 import {
@@ -11,6 +13,7 @@ import * as Layer from "effect/Layer";
 import * as Scope from "effect/Scope";
 import { HttpClient } from "effect/http";
 import { Atom } from "effect/reactivity";
+import { Platform } from "react-native";
 
 import { onPostLaunchIdleReady } from "../features/home/home-launch-splash";
 import type { FoundationHotModule } from "../lib/foundation-fast-refresh";
@@ -67,10 +70,9 @@ const layerSnapshotLoader = Layer.mergeAll(
   BoundedThreadSnapshotLoader.layer,
   ShellSnapshotLoader.layer,
   ThreadHistoryController.layer,
+  Layer.succeed(ClientCapabilities.TimelineHistoryGaps, true),
 );
 
-// Starts BackgroundActivity.layerReporter only once launch reaches post-live idle, keeping its
-// AppState listener, registry subscription, and periodic reporter off the WS handshake and sync path.
 const layerPostSplashBackgroundActivityReporter = Layer.effectDiscard(
   Effect.gen(function* () {
     const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
@@ -112,7 +114,10 @@ const layerFirstRequestQueuedMark = Layer.effectDiscard(
   Effect.sync(() => markPerfProbe("first-request-queued")),
 );
 
+const layerClientState = ClientState.layer();
+
 type ConnectionLayerSource =
+  | typeof layerClientState
   | typeof Connection.layer
   | typeof layerSnapshotLoader
   | typeof Runtime.layer
@@ -121,9 +126,11 @@ type ConnectionLayerSource =
   | typeof layerPostSplashBackgroundActivityReporter
   | typeof layerFirstRequestQueuedMark;
 
-const layerProvidedClientConnection = layerSnapshotLoader.pipe(
+const layerProvidedClientConnection = layerClientState.pipe(
+  Layer.provideMerge(layerSnapshotLoader),
   Layer.provideMerge(
     Connection.layerWithOptions({
+      routeOrder: Platform.OS === "android" ? "strict" : "responsive",
       ...MOBILE_RPC_SESSION_OPTIONS,
       modelCapabilityProfiles: true,
       sparseSettings: true,

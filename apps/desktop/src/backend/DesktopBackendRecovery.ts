@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off - Secure record opens require O_NOFOLLOW and fstat.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";

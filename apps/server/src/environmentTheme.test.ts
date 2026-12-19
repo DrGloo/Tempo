@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- theme fixtures write real files under a temp home.
 import * as NodeFS from "node:fs";
 
 import {

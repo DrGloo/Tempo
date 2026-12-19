@@ -1,4 +1,6 @@
+import { useMessages } from "../../i18n/messages";
 import { DeviceHostUpdates } from "./DeviceHostUpdates";
+import { m } from "~/i18n/messages";
 import type { DevicePlatform, DeviceServiceState, EnvironmentId } from "@drgloo/contracts";
 import { Check, CircleAlert } from "lucide-react";
 import { AuthSettingsWriteScope } from "@drgloo/contracts";
@@ -15,7 +17,7 @@ import { deviceEnvironment, deviceHostProbeAtom, NO_DEVICE_PROBE_ATOM } from "~/
 import { useAtomCommand } from "~/state/use-atom-command";
 import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
 import { cn } from "~/lib/utils";
-import { m, type MessageResolver, useMessages } from "~/i18n/messages";
+import type { MessageResolver } from "~/i18n/messages";
 
 const platformName = (platform: DevicePlatform) => (platform === "ios" ? "iOS" : "Android");
 

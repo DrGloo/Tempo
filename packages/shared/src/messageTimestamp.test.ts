@@ -1,4 +1,3 @@
-// @effect-diagnostics globalDate:off -- Fixed instants keep the day and year boundary assertions deterministic.
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { createMessageTimeFormatter, formatMessageTimestamp } from "./messageTimestamp.ts";
@@ -23,6 +22,7 @@ describe("formatMessageTimestamp", () => {
 
   it("follows a system time zone change", () => {
     const previous = process.env.TZ;
+    const originalZone = previous ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
     vi.useFakeTimers({ now: 0 });
     const sameDay = "2026-11-07T04:45:43.877Z";
     const earlierInWeek = "2026-11-04T20:00:00.000Z";
@@ -46,8 +46,9 @@ describe("formatMessageTimestamp", () => {
       );
     } finally {
       vi.useRealTimers();
+      // On Windows, deleting TZ alone leaves Node using the last assigned zone.
+      process.env.TZ = originalZone;
       if (previous === undefined) delete process.env.TZ;
-      else process.env.TZ = previous;
     }
   });
 });

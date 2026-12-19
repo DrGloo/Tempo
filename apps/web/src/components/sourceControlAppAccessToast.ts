@@ -1,9 +1,9 @@
 import type { EnvironmentId } from "@drgloo/contracts";
+import { m } from "~/i18n/messages";
 import { appSignInTargetForRemote } from "@drgloo/client-runtime/source-control-clients";
 import { runAtomCommand } from "@drgloo/client-runtime/state/runtime";
 import { msg } from "gt-react";
 
-import { m } from "../i18n/messages";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { sourceControlEnvironment } from "../state/sourceControl";
 import { toastManager } from "./ui/toast";

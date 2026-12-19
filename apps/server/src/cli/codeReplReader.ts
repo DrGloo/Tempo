@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off
 // Line input for the plain REPL: history, completion, multiline, and Ctrl+C routing.
 import * as NodeReadlinePromises from "node:readline/promises";
 

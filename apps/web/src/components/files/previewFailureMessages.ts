@@ -1,9 +1,10 @@
 import { errorDisplayMessage } from "@drgloo/client-runtime/errors";
+import { m } from "~/i18n/messages";
 import { isZipError } from "@drgloo/client-runtime/zip/error";
 import { ZIP_ERROR_MESSAGES } from "@drgloo/client-runtime/zip/error-messages";
 import { msg } from "gt-react";
 
-import { m, type MessageResolver } from "~/i18n/messages";
+import type { MessageResolver } from "~/i18n/messages";
 
 import { isPreviewError, type PreviewFailure } from "./previewFailure";
 
@@ -147,7 +148,7 @@ export function previewFailureText(failure: PreviewFailure, resolve: MessageReso
   return failure.code ? resolve(PREVIEW_FAILURE_MESSAGES[failure.code]) : failure.message;
 }
 
-export function previewErrorText(cause: unknown, fallback: string): string {
+export function previewErrorText(cause: unknown, fallback: string, m: MessageResolver): string {
   if (isPreviewError(cause) || isZipError(cause)) return m(PREVIEW_FAILURE_MESSAGES[cause.code]);
   return errorDisplayMessage(cause, m) ?? fallback;
 }

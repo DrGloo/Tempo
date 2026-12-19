@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off - `node:crypto` implements the
 // OSCrypt key derivation Chromium uses; Effect has no equivalent.
 import * as NodeCrypto from "node:crypto";
 

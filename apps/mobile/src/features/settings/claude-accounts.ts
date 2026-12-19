@@ -1,4 +1,6 @@
 import { msg } from "gt-react-native";
+import { m, type MessageResolver } from "../../i18n/messages";
+const defaultMessage = m;
 import {
   deriveAvailableInstanceId,
   deriveInstanceId,
@@ -13,8 +15,6 @@ import {
   type ProviderInstanceMutation,
   type ServerSettings,
 } from "@drgloo/contracts";
-
-import { m } from "../../i18n/messages";
 
 export const CLAUDE_DRIVER = ProviderDriverKind.make("claudeAgent");
 export const DEFAULT_CLAUDE_INSTANCE_ID = defaultInstanceIdForDriver(CLAUDE_DRIVER);
@@ -35,12 +35,15 @@ export function claudeConfigDir(instance: ProviderInstanceConfig | undefined): s
 }
 
 /** Adds a Claude instance (`instanceId` null) or edits one, keeping every field the form doesn't show. */
-export function planClaudeAccountSave(input: {
-  readonly providerInstances: ServerSettings["providerInstances"];
-  readonly policy: ManagedPolicySummary | undefined;
-  readonly instanceId: ProviderInstanceId | null;
-  readonly draft: ClaudeAccountDraft;
-}): { readonly mutation: ProviderInstanceMutation } | { readonly error: string } {
+export function planClaudeAccountSave(
+  input: {
+    readonly providerInstances: ServerSettings["providerInstances"];
+    readonly policy: ManagedPolicySummary | undefined;
+    readonly instanceId: ProviderInstanceId | null;
+    readonly draft: ClaudeAccountDraft;
+  },
+  m: MessageResolver = defaultMessage,
+): { readonly mutation: ProviderInstanceMutation } | { readonly error: string } {
   const name = input.draft.name.trim();
   const configDir = input.draft.configDir.trim();
   const adding = input.instanceId === null;

@@ -8,7 +8,7 @@ import {
   TEMPO_AUTO_ORCHESTRATION_SECTION,
   TEMPO_BROWSER_TOOL_INSTRUCTIONS,
   TEMPO_DEVICE_TOOL_INSTRUCTIONS,
-  tempoOrchestrationCoreSections,
+  tempoOrchestrationSections,
 } from "@drgloo/provider-core/server/orchestrationInstructions";
 
 /** Codex silently truncates additionalContext values over 1,000 tokens, counted as UTF-8 bytes / 4. */
@@ -21,6 +21,7 @@ export interface TempoToolAvailability {
   readonly autoMode?: boolean;
   /** When false, steer Codex away from native spawn_agent/Agent and toward delegate_task. */
   readonly nativeSubagents?: boolean;
+  readonly homeWidgets?: boolean;
 }
 
 const normalizeAvailability = (
@@ -53,7 +54,10 @@ export function buildCodexAdditionalContext(
   const availability = normalizeAvailability(toolsAvailable);
   const tools = toolInstructions(availability);
   const orchestrationSections = [
-    ...tempoOrchestrationCoreSections(availability.nativeSubagents !== false),
+    ...tempoOrchestrationSections(availability.nativeSubagents !== false, {
+      themeRouting: true,
+      widgetRouting: availability.homeWidgets === true,
+    }),
     ...(availability.autoMode === true ? [TEMPO_AUTO_ORCHESTRATION_SECTION] : []),
   ];
   // Split values to fit per-entry caps; number keys because Codex emits them in key order.

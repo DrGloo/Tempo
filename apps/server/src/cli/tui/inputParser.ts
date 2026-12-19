@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off
 import * as NodeStringDecoder from "node:string_decoder";
 
 export type TuiInputEvent =
