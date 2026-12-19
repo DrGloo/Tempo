@@ -47,7 +47,6 @@ export const SIDEBAR_ROW_ITEMS = [
     id: "spacer",
     label: msg("Spacer", { $context: "flexible empty space in a layout" }),
   },
-  { id: "spacer", label: msg("Spacer", { $context: "flexible empty space in a layout" }) },
 ] as const satisfies ReadonlyArray<{ readonly id: SidebarRowItemId; readonly label: unknown }>;
 
 /** The forms an item can take, in their default-first order; empty for items with one look. */

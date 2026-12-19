@@ -1,4 +1,5 @@
 import * as NodeModule from "node:module";
+import * as NodeURL from "node:url";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
@@ -12,14 +13,15 @@ it.layer(NodeServices.layer)("macOfficeUnpackPatterns", (it) => {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const repoRoot = path.resolve(import.meta.dirname, "../..");
-      const xlsx = NodeModule.createRequire(path.join(repoRoot, "apps/web/package.json")).resolve(
+      const xlsx = NodeModule.findPackageJSON(
         "@betteroffice/xlsx",
-      );
+        NodeURL.pathToFileURL(path.join(repoRoot, "apps/web/package.json")),
+      )!;
       const stageAppDir = yield* fs.makeTempDirectoryScoped({ prefix: "tempo-mac-office-test-" });
       const assets = path.join(stageAppDir, "apps/server/dist/client/assets");
       yield* fs.makeDirectory(assets, { recursive: true });
       yield* fs.copyFile(
-        path.join(path.dirname(xlsx), "generated/xlsx_wasm_bg.wasm"),
+        path.join(path.dirname(xlsx), "dist/generated/xlsx_wasm_bg.wasm"),
         path.join(assets, "xlsx_wasm_bg-abc123.wasm"),
       );
       yield* fs.writeFileString(path.join(assets, "app-def456.wasm"), "not an Office engine");

@@ -60,6 +60,7 @@ export const liveThreadShell = (
   };
 };
 
+/** The caller's active run has no recorded modes, so callers act with their thread's. */
 export const runsWithoutModes: ThreadManagement.ThreadManagementService["Service"]["getThreadRecords"] =
   () => Effect.succeed({ runs: [] } as unknown as OrchestrationV2ThreadProjection);
 
@@ -69,6 +70,7 @@ export const liveThreadsLayer = Layer.effect(
     ThreadManagement.ThreadManagementService.of({
       ...real,
       getThreadShell: (threadId) => Effect.succeed(liveThreadShell(threadId)),
+      getThreadRecords: runsWithoutModes,
     }),
   ),
 ).pipe(

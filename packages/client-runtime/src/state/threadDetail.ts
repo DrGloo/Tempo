@@ -141,7 +141,8 @@ function queueWorkflowStatesEqual(
     left.queuedRuns.every(
       (queued, index) =>
         queued.run === right.queuedRuns[index]!.run &&
-        queued.message === right.queuedRuns[index]!.message,
+        queued.message === right.queuedRuns[index]!.message &&
+        queued.stopBlocksPromotion === right.queuedRuns[index]!.stopBlocksPromotion,
     )
   );
 }

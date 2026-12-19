@@ -19,6 +19,8 @@ import { runCliWith } from "../binCli.ts";
 import { resolveHostCliCommand } from "./invocation.ts";
 import * as HostProcess from "@drgloo/shared/HostProcess";
 
+vi.mock("node:fs", { spy: true });
+
 // Windows chmod cannot force these directory or file permission failures.
 const windowsHost = HostProcess.Platform.defaultValue() === "win32";
 

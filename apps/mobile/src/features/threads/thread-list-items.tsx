@@ -109,6 +109,7 @@ import {
 } from "../../state/thread-pr-presentation";
 import { useThreadPr } from "../../state/use-thread-pr";
 import { useSwipeRowDormant } from "../home/swipe-row-activation";
+import { useHomeRowFirstPaintReady } from "../home/home-first-paint-gate";
 import { ThreadSwipeable } from "../home/thread-swipe-actions";
 import { buildThreadTitleRegenerationMenuItems } from "./thread-title-regeneration-menu";
 import { useCanMoveThreadWorkspace } from "./useThreadWorkspace";
@@ -463,6 +464,7 @@ type ThreadListShelfHeaderProps = {
 };
 
 const TRIAGE_MENU_ACTION_IDS = new Set(["select", "settle", "snooze", "unsettle", "unsnooze"]);
+const EMPTY_MENU_ACTIONS: MenuAction[] = [];
 
 const SHELF_COPY = {
   working: {
@@ -1060,6 +1062,7 @@ export const ThreadListPendingRow = memo(function ThreadListPendingRow(props: {
   const { pendingTask, rowLayout, onSelectPendingTask, onDeletePendingTask } = props;
   const { width: windowWidth } = useWindowDimensions();
   const metrics = useThreadRowMetrics();
+  const firstPaintReady = useHomeRowFirstPaintReady();
   const dormant = useSwipeRowDormant(props.activationKey);
   const theme = useControlTheme().colors;
   const sidebarPane = props.pane === "sidebar";
@@ -1202,7 +1205,8 @@ export const ThreadListPendingRow = memo(function ThreadListPendingRow(props: {
         />
       ) : null}
       <ThreadSwipeable
-        dormant={dormant}
+        dormant={!firstPaintReady || dormant}
+        enabled={firstPaintReady}
         threadKey={pendingTask.key}
         backgroundColor={rowAppearance.swipeBackgroundColor}
         containerStyle={rowAppearance.swipeContainerStyle}
@@ -1377,6 +1381,8 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   const selectionMode = props.selectionMode === true;
   const multiSelected = selectionMode && props.multiSelected === true;
   const inFolder = variant === "folder";
+  // Home defers swipe gestures and row menus until its first paint; the row tree stays the same.
+  const firstPaintReady = useHomeRowFirstPaintReady();
   const dormant = useSwipeRowDormant(props.activationKey);
 
   const { providerStack, providerIconUrl } = useMemo(() => {
@@ -2628,9 +2634,11 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     <Menu
       accessibilityLabel={rowAccessibilityLabel}
       actions={
-        triageOnly
-          ? menuActions.filter((action) => TRIAGE_MENU_ACTION_IDS.has(action.id ?? ""))
-          : menuActions
+        !firstPaintReady
+          ? EMPTY_MENU_ACTIONS
+          : triageOnly
+            ? menuActions.filter((action) => TRIAGE_MENU_ACTION_IDS.has(action.id ?? ""))
+            : menuActions
       }
       onPressAction={handleMenuAction}
       shouldOpenOnLongPress
@@ -2647,7 +2655,8 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
         <View style={swipeContainerStyle}>{withMenu(() => {})}</View>
       ) : (
         <ThreadSwipeable
-          dormant={dormant}
+          dormant={!firstPaintReady || dormant}
+          enabled={firstPaintReady}
           threadKey={`${thread.environmentId}:${thread.id}`}
           backgroundColor={rowAppearance.swipeBackgroundColor}
           compactActions={variant !== "card"}

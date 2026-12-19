@@ -1163,8 +1163,8 @@ importers:
         specifier: 1.0.0
         version: 1.0.0(patch_hash=fccf9082148350770770aeeff5bea37630c15a2509a71fa1067b1255c53a2eb8)(@pierre/theme@2.0.0)(@shikijs/themes@4.6.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(shiki@4.6.0)
       '@pierre/words':
-        specifier: file:deps/pierre-words-0.2.2-tempo.4-7c04b7f1.tgz
-        version: file:apps/web/deps/pierre-words-0.2.2-tempo.4-7c04b7f1.tgz(@pierre/highlights@0.5.1)(react@19.3.0)
+        specifier: file:deps/pierre-words-0.2.2-tempo.8-5c62bf54.tgz
+        version: file:apps/web/deps/pierre-words-0.2.2-tempo.8-5c62bf54.tgz(@pierre/highlights@0.5.1)(react@19.3.0)
       '@tanstack/react-pacer':
         specifier: ^0.19.4
         version: 0.19.4(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
@@ -6357,9 +6357,9 @@ packages:
       react-dom:
         optional: true
 
-  '@pierre/words@file:apps/web/deps/pierre-words-0.2.2-tempo.4-7c04b7f1.tgz':
-    resolution: {integrity: sha512-+jUZvAfXIsNZuFi670nqJDykzULwHIc+6pbJxkoniQt8TxUWyZl6BeSeldBKmTNoOIOj+paJuxZL7Ros0ysxIw==, tarball: file:apps/web/deps/pierre-words-0.2.2-tempo.4-7c04b7f1.tgz}
-    version: 0.2.2-tempo.4
+  '@pierre/words@file:apps/web/deps/pierre-words-0.2.2-tempo.8-5c62bf54.tgz':
+    resolution: {integrity: sha512-j3DoQ1OVu3xFerdUyUjSn4uX5hrGst83zllqLdUf4PMyEiwTm/5X5IR7KOx9hgPeQAoGzDlq774yah3nB+jG+g==, tarball: file:apps/web/deps/pierre-words-0.2.2-tempo.8-5c62bf54.tgz}
+    version: 0.2.2-tempo.8
     peerDependencies:
       '@pierre/highlights': '>=0.5.1'
       react: ^18.3.1 || ^19.0.0
@@ -16894,7 +16894,7 @@ snapshots:
       - '@shikijs/themes'
       - shiki
 
-  '@pierre/words@file:apps/web/deps/pierre-words-0.2.2-tempo.4-7c04b7f1.tgz(@pierre/highlights@0.5.1)(react@19.3.0)':
+  '@pierre/words@file:apps/web/deps/pierre-words-0.2.2-tempo.8-5c62bf54.tgz(@pierre/highlights@0.5.1)(react@19.3.0)':
     optionalDependencies:
       '@pierre/highlights': 0.5.1
       react: 19.3.0

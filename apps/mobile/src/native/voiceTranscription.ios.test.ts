@@ -10,9 +10,8 @@ const mocks = vi.hoisted(() => ({
   preferredLanguages: [] as ReadonlyArray<string>,
 }));
 
-vi.mock("gt-react-native", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("gt-react-native")>()),
-  getNativeLocales: () => mocks.preferredLanguages,
+vi.mock("../i18n/systemLocales", () => ({
+  readSystemLocales: () => mocks.preferredLanguages,
 }));
 
 vi.mock("expo", () => ({

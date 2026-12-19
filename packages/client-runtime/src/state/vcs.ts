@@ -132,7 +132,7 @@ const commitVcsRefsRefresh = Effect.fn("CachedVcsRefsState.commitRefresh")(funct
  * partial result as a complete offline list would make branch selection
  * misleading.
  */
-export const makeCachedVcsRefsChanges = Effect.fn("CachedVcsRefsState.makeChanges")(function* (
+const makeCachedVcsRefsChanges = Effect.fn("CachedVcsRefsState.makeChanges")(function* (
   input: VcsListRefsInput,
   expectedRevision?: number,
   registry?: AtomRegistry.AtomRegistry,

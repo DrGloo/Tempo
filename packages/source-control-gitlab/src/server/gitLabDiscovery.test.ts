@@ -163,5 +163,5 @@ it.effect("claims an SSH remote whose web host is the one glab is signed in to",
       },
     });
     assert.strictEqual(verdict.provider?.kind, "gitlab");
-  }),
+  }).pipe(Effect.provideService(SpawnExecutableResolution, onPath)),
 );

@@ -2225,7 +2225,7 @@ export default function FilePreviewPanel({
                 }}
                 answersPanelFind={!previewPath}
                 workspaceMutationId={workspaceMutationId}
-                {...(previewPath && !isMedia && !isPdf
+                {...(previewPath
                   ? {
                       onRefreshSelectedFile: () => {
                         if (!isDocument && !isPdf && !isMedia) file.refresh();

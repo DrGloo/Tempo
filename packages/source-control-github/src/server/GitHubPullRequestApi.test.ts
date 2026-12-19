@@ -152,7 +152,14 @@ const mockApi = Layer.succeed(
   GitHubRest.GitHubRest,
   GitHubRest.GitHubRest.of({
     rest: (input) => mockedExecute({ kind: "rest", ...input }),
-    credential: (host) => mockedCredential(host),
+    // Like the policy's own lookup: inside a repository's account, the credential chosen there.
+    credential: (host) =>
+      Effect.gen(function* () {
+        const scoped = yield* GitHubRequestPolicy.GitHubCredentialRepository;
+        return scoped?.host === host && scoped.held !== undefined
+          ? scoped.held
+          : yield* mockedCredential(host);
+      }),
     appCredential: () => Effect.succeedNone,
     withRepositoryAccount: (_input, effect) => effect,
   }),

@@ -267,7 +267,7 @@ const updateBearerConnection = Effect.fn(
   yield* registry.register(registration);
 });
 
-export const prepareBearerConnectionUpdate = Effect.fn(
+const prepareBearerConnectionUpdate = Effect.fn(
   "clientRuntime.connection.onboarding.prepareBearerConnectionUpdate",
 )(function* (options: {
   readonly input: BearerConnectionUpdateInput;

@@ -205,8 +205,11 @@ export function createKeybindingShortcutMatcher(
 ): KeybindingShortcutMatcher {
   const isMac = isMacPlatform(platform);
   const letterKey = duplicateSymbolLetterKey(event, keyboardLayoutMap);
+  // Windows reports a plain Ctrl+Alt letter or digit as AltGraph too; only real AltGr text is typing.
+  const conflatedChord =
+    /^win/i.test(platform) && event.ctrlKey && event.altKey && /^[a-z0-9]$/i.test(event.key);
   const keys =
-    !isMac && isAltGraphText(event)
+    !isMac && !conflatedChord && isAltGraphText(event)
       ? new Set<string>()
       : letterKey
         ? new Set([letterKey])

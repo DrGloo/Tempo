@@ -1542,6 +1542,20 @@ function useScheduledTaskThreadTitle(
   );
 }
 
+function useScheduledTaskThreadAuto(environmentId: EnvironmentId, threadId: ThreadId | null) {
+  const ref = threadId === null ? null : scopeThreadRef(environmentId, threadId);
+  const shellInstanceId = useQuietThreadShellSelector(ref, selectShellModelInstanceId);
+  const shellAuto = useQuietThreadShellSelector(ref, selectShellAuto);
+  // The shell can omit older settled threads; their family read still carries the row.
+  const family = useEnvironmentQuery(
+    ref !== null && shellInstanceId === null
+      ? threadFamilies.familyAtom(environmentId, ref.threadId)
+      : null,
+  );
+  if (shellInstanceId !== null) return shellAuto;
+  return family.data?.threads.find((row) => row.id === threadId)?.modelRouting?.mode === "auto";
+}
+
 function useScheduledTaskThreadModelSelection(
   environmentId: EnvironmentId,
   threadId: ThreadId | null,
@@ -1822,9 +1836,9 @@ function ScheduledTaskEditorForm({
   const activeInstanceId =
     activeSelection?.instanceId ?? firstInstance?.instanceId ?? ("" as ProviderInstanceId);
   const activeModel = activeSelection?.model ?? "";
-  const boundAuto = useQuietThreadShellSelector(
-    draft.threadId ? scopeThreadRef(environmentId, draft.threadId as ThreadId) : null,
-    selectShellAuto,
+  const boundAuto = useScheduledTaskThreadAuto(
+    environmentId,
+    draft.threadId ? (draft.threadId as ThreadId) : null,
   );
   const boundModelSelection = useScheduledTaskThreadModelSelection(
     environmentId,

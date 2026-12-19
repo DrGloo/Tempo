@@ -5,7 +5,10 @@ import type {
 } from "@drgloo/contracts";
 import { boundedSnapshotProjection } from "@drgloo/shared/orchestrationV2BoundedSnapshot";
 
-import { applyOrchestrationV2ProjectionEvent } from "./orchestrationV2Projection.ts";
+import {
+  applyOrchestrationV2ProjectionEvent,
+  applyOrchestrationV2ThreadTextDelta,
+} from "./orchestrationV2Projection.ts";
 import {
   mergeOlderHistoryIntoProjection,
   mergeOlderSubagentsIntoProjection,
@@ -57,13 +60,14 @@ export function applyThreadStreamItem(
   }
   if (item.kind === "synchronized" || item.sequence <= state.sequence) return state;
   if (item.kind === "unknown-event") return { ...state, sequence: item.sequence };
-  if (item.kind !== "event") return state;
+  const options = state.partial === null ? undefined : { partialTimeline: true, ...state.partial };
+  if (item.kind === "text-delta") {
+    // An unappliable delta leaves the state unchanged; the reader resubscribes for a snapshot.
+    const projection = applyOrchestrationV2ThreadTextDelta(state.projection, item, options);
+    return projection === null ? state : { ...state, projection, sequence: item.sequence };
+  }
   const projection =
-    applyOrchestrationV2ProjectionEvent(
-      state.projection,
-      item.event,
-      state.partial === null ? undefined : { partialTimeline: true, ...state.partial },
-    ) ?? state.projection;
+    applyOrchestrationV2ProjectionEvent(state.projection, item.event, options) ?? state.projection;
   const turnItem = item.event.type === "turn-item.updated" ? item.event.payload : null;
   const watermark = state.partial?.latestLocalTurnOrdinal ?? null;
   return {

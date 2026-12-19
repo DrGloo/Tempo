@@ -267,7 +267,7 @@ async function ownedComposerImageAttachment(input: {
     const { File } = await import("expo-file-system");
     const sizeBytes = new File(input.fileUri).size;
     if (sizeBytes === null || sizeBytes <= 0) {
-      throw new Error(m(msg("'{name}' is empty or could not be read.", { name: input.name })));
+      throw new Error(m(msg("''{name}'' is empty or could not be read.", { name: input.name })));
     }
     if (sizeBytes > PROVIDER_SEND_TURN_MAX_IMAGE_BYTES) {
       throw new Error(
@@ -318,7 +318,7 @@ export async function createComposerFileAttachment(input: {
   try {
     const sizeBytes = new File(fileUri).size ?? input.sizeBytes ?? 0;
     if (sizeBytes <= 0) {
-      throw new Error(m(msg("'{name}' is empty or could not be read.", { name: input.name })));
+      throw new Error(m(msg("''{name}'' is empty or could not be read.", { name: input.name })));
     }
     if (sizeBytes > input.maxBytes) {
       throw new Error(fileAttachmentTooLargeMessage(input.name, input.maxBytes, m));
@@ -437,7 +437,7 @@ export async function pickComposerFiles(input: {
             mimeType,
             resize: input.resizeImages,
           }).catch(() => {
-            throw new Error(m(msg("'{name}' is empty or could not be read.", { name })));
+            throw new Error(m(msg("''{name}'' is empty or could not be read.", { name })));
           });
           const fitted =
             candidate !== null && candidate.sizeBytes <= PROVIDER_SEND_TURN_MAX_IMAGE_BYTES

@@ -13074,10 +13074,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       return { snapshotSequence: sequenceRows[0]?.snapshot_sequence ?? 0, threads };
     }, Effect.mapError(shellSnapshotReadError));
 
-    // The planner otherwise scans the whole (thread_id, type, status) index for this list.
-    const PENDING_ITEMS_INDEX = sql.literal(
-      "INDEXED BY orchestration_v2_projection_turn_items_shell_pending_idx",
-    );
     // Matches migration 098's partial index on provider threads with pending background tasks.
     const providerThreadHasPendingTasksSql = sql`
       CASE WHEN json_valid(provider_thread.payload_json)
@@ -13405,42 +13401,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           -- A superset of isLiveSubagentShell: the sources of its run status, pending request,
           -- and pending background work. Each source is one list for the whole read, found
           -- through its partial index, so finished threads cost no lookups.
-          (
-            t.thread_id IN (
-              SELECT r.thread_id FROM orchestration_v2_projection_runs r
-              WHERE r.status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
-            )
-            OR t.thread_id IN (
-              SELECT request.thread_id FROM orchestration_v2_projection_runtime_requests request
-              WHERE request.status = 'pending'
-            )
-            -- Same predicates as the shell's pending item and link reads, for their partial indexes.
-            OR t.thread_id IN (
-              SELECT item.thread_id
-              FROM orchestration_v2_projection_turn_items item ${PENDING_ITEMS_INDEX}
-              WHERE item.type IN ('command_execution', 'dynamic_tool', 'subagent')
-                AND item.status NOT IN ('completed', 'interrupted', 'failed', 'cancelled')
-            )
-            OR t.thread_id IN (
-              SELECT link_request.thread_id FROM orchestration_v2_projection_turn_items link_request
-              WHERE link_request.type = 'link_request' AND link_request.status = 'waiting'
-            )
-            OR t.thread_id IN (
-              SELECT provider_thread.thread_id
-              FROM orchestration_v2_projection_provider_threads provider_thread
-              WHERE CASE WHEN json_valid(provider_thread.payload_json)
-                THEN json_array_length(provider_thread.payload_json, '$.pendingBackgroundTasks') > 0
-                ELSE 0 END
-            )
-            -- Only a thread with a pull request link reads its payload. CASE, not AND: SQLite
-            -- 3.50 evaluates both AND operands here.
-            OR CASE WHEN ${indexedField("$.pullRequests[0]", "json_type")} IS NOT NULL
-              THEN EXISTS (
-                SELECT 1 FROM json_each(t.payload_json, '$.pullRequests') link
-                WHERE json_type(link.value, '$.watch') IS NOT NULL
-              )
-              ELSE 0 END
-          ) AS may_be_live,
+          (${mayBeLiveSql}) AS may_be_live,
           -- The list skips threads without childless tasks from column values alone. Payloads are
           -- parsed only up to a thread's first remote task, since automations keep thousands.
           -- CASE, not AND, for the same reason as above. Pinned: through child_thread_idx, every

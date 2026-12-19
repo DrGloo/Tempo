@@ -1,5 +1,6 @@
 import {
-  OrchestrationV2ShellSnapshot,
+  OrchestrationV2ShellHttpSnapshot,
+  type OrchestrationV2ShellSnapshot,
   type ThreadId,
   ThreadPullRequestLink,
 } from "@drgloo/contracts";
@@ -71,14 +72,18 @@ function deferPullRequests<S extends OrchestrationV2ShellSnapshot>(
   return { ...snapshot, loadPullRequests };
 }
 
+// The HTTP codec also expands compact rows; links are kept verbatim there, so detaching them
+// before expansion is safe.
 const decodeShellSnapshotJson = Schema.decodeUnknownEffect(
-  Schema.toCodecJson(OrchestrationV2ShellSnapshot),
+  Schema.toCodecJson(OrchestrationV2ShellHttpSnapshot),
 );
 
 export const decodeShellSnapshotDeferringPullRequests = Effect.fnUntraced(function* (
   json: unknown,
 ) {
   const rawLinks = detachPullRequests(json);
-  const snapshot = yield* decodeShellSnapshotJson(json);
+  const snapshot: DeferredShellSnapshot = yield* decodeShellSnapshotJson(json);
+  // No row carried links, so there is nothing to fill and held rows keep theirs.
+  if (rawLinks.every((links) => links === undefined)) return snapshot;
   return deferPullRequests(snapshot, rawLinks);
 });

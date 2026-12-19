@@ -242,8 +242,10 @@ export function createTerminalEnvironmentAtoms<R, E>(
       label: "environment-data:terminal:attach",
       // The server sizes the PTY to every attached viewer, so a closed view must detach now.
       idleTtlMs: 0,
-      subscribe: (input: EnvironmentRpcInput<typeof WS_METHODS.terminalAttach>) =>
-        Stream.unwrap(
+      subscribe: (input: EnvironmentRpcInput<typeof WS_METHODS.terminalAttach>) => {
+        // Kept across reruns of this mount's stream, so a rerun after a reply still resumes.
+        let replied: boolean | undefined;
+        return Stream.unwrap(
           Effect.map(EnvironmentSupervisor.EnvironmentSupervisor, (supervisor) => {
             const cacheKey = terminalSessionKey({
               environmentId: supervisor.target.environmentId,
@@ -252,7 +254,7 @@ export function createTerminalEnvironmentAtoms<R, E>(
             const launchSignature = attachLaunchSignature(input);
             const cached = readCachedBuffer(cacheKey);
             // Retry an unanswered first attach unchanged so it can still open the shell.
-            let replied =
+            replied ??=
               cached !== undefined &&
               cached.attachSignature === launchSignature &&
               !(input.restartIfNotRunning === true && cached.buffer.status !== "running");
@@ -278,7 +280,8 @@ export function createTerminalEnvironmentAtoms<R, E>(
               },
             );
           }),
-        ),
+        );
+      },
     }),
     metadataFeed,
     metadata: (target: { readonly environmentId: EnvironmentId; readonly input: null }) =>

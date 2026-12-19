@@ -1,4 +1,6 @@
+import * as NodeFS from "node:fs";
 import * as NodeModule from "node:module";
+import * as NodeURL from "node:url";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -23,14 +25,25 @@ export const macOfficeUnpackPatterns = Effect.fn("macOfficeUnpackPatterns")(func
   const digest = yield* Digest.Digest;
   const packageRoots = yield* Effect.try({
     try: () => {
-      const web = NodeModule.createRequire(path.join(repoRoot, "apps/web/package.json"));
-      const fonts = web.resolve("@betteroffice/fonts/package.json");
+      // Office packages export neither package.json nor a require entry; find their roots directly.
+      const web = NodeURL.pathToFileURL(path.join(repoRoot, "apps/web/package.json"));
+      const root = (name: string, base: URL | string = web) => {
+        const manifest = NodeModule.findPackageJSON(`@betteroffice/${name}`, base);
+        if (manifest === undefined) throw new Error(`@betteroffice/${name} is not installed.`);
+        return manifest;
+      };
+      const fonts = root("fonts");
+      const fontsManifest: { dependencies?: Record<string, string> } = JSON.parse(
+        NodeFS.readFileSync(fonts, "utf8"),
+      );
+      // Newer font packages move the Latin fonts into a dependency.
+      const latin = fontsManifest.dependencies?.["@betteroffice/fonts-latin"]
+        ? [root("fonts-latin", NodeURL.pathToFileURL(fonts))]
+        : [];
       return [
         fonts,
-        NodeModule.createRequire(fonts).resolve("@betteroffice/fonts-latin/package.json"),
-        web.resolve("@betteroffice/fonts-cjk/package.json"),
-        // These packages do not export package.json; their engines sit beside the entry point.
-        ...["docx", "pptx", "xlsx"].map((name) => web.resolve(`@betteroffice/${name}`)),
+        ...latin,
+        ...["fonts-cjk", "docx", "pptx", "xlsx"].map((name) => root(name)),
       ].map((file) => path.dirname(file));
     },
     catch: (cause) => new OfficePackageResolutionError({ cause }),

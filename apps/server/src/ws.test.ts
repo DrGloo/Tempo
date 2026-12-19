@@ -3717,6 +3717,8 @@ it.effect.each(["thread", "shell"] as const)(
           projection_name, schema_version, last_sequence, updated_at
         ) VALUES (${OrchestrationEventStore.EVENT_LOG_PRUNED_THROUGH}, 2, ${second!.sequence}, ${now})
       `;
+      // As ProjectionMaintenance does: the store caches the boundary until a pass invalidates it.
+      yield* (yield* OrchestrationEventStore.OrchestrationEventStore).invalidatePrunedThrough;
       yield* sql`DELETE FROM orchestration_events WHERE sequence = ${second!.sequence}`;
       yield* Deferred.succeed(releaseRead, undefined);
       const exit = yield* Fiber.join(fiber);

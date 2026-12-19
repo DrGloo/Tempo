@@ -322,12 +322,12 @@ describe("RemoteOpenTargets", () => {
 
       expect(yield* resolve({ ipv4: true, ipv6: false, tailnet: true, lan: true })).toEqual([
         { kind: "tailscale", host: "renamed.tail1234.ts.net", username: "tempo-user" },
-        { kind: "mdns", host: "bb-1.local", username: "tempo-user" },
+        { kind: "mdns", host: "studio.local", username: "tempo-user" },
       ]);
       // No MagicDNS answer for this host's own address: no tailnet target.
       reverseNames(null);
       expect(yield* resolve({ ipv4: true, ipv6: false, tailnet: true, lan: true })).toEqual([
-        { kind: "mdns", host: "bb-1.local", username: "tempo-user" },
+        { kind: "mdns", host: "studio.local", username: "tempo-user" },
       ]);
       // sshd bound only to the tailnet address (ListenAddress).
       reverseNames("bb-1.tail1234.ts.net.");
@@ -335,7 +335,9 @@ describe("RemoteOpenTargets", () => {
         { kind: "tailscale", host: "bb-1.tail1234.ts.net", username: "tempo-user" },
       ]);
       expect(reverseLookup).toHaveBeenCalledWith("100.64.1.2");
-      expect(spawned).toEqual([]);
+      // Only scutil ran, for the Bonjour name; the Tailscale CLI never did.
+      const bonjourName = ["--get", "LocalHostName"];
+      expect(spawned).toEqual([bonjourName, bonjourName]);
     }),
   );
 
@@ -354,7 +356,7 @@ describe("RemoteOpenTargets", () => {
       });
       expect(targets).toEqual([
         { kind: "tailscale", host: "bb-1.tail1234.ts.net", username: "tempo-user" },
-        { kind: "mdns", host: "bb-1.local", username: "tempo-user" },
+        { kind: "mdns", host: "studio.local", username: "tempo-user" },
       ]);
       expect(reverseLookup).toHaveBeenCalledWith("fd7a:115c:a1e0::1");
     }),

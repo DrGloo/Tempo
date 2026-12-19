@@ -394,10 +394,24 @@ const startLead = (input: LeadInput, cwd: string, turns: Array<Turn>, restarted:
     const settleEvents = Effect.gen(function* () {
       for (let attempt = 0; attempt < 8; attempt++) yield* TestClock.adjust("1 second");
     });
+    // A restarted process runs the daemon, which can claim the replacement's turn start before
+    // `drain` does; that start does real git work the test clock cannot wait out.
+    const awaitDaemonClaimedRecovery = Effect.gen(function* () {
+      const first = (yield* orchestrator.getThreadProjection(threadId)).runs.find(
+        (run) => run.ordinal === 1,
+      );
+      if (first === undefined) return;
+      const claim = yield* outbox.get(leadRecoveryEffectId(first.id));
+      if (Option.isNone(claim)) return;
+      for (const effect of yield* outbox.listByCommandId(claim.value.commandId)) {
+        if (effect.status === "running") yield* outbox.awaitSettled(effect.id);
+      }
+    });
     /** Lets provider events land and runs every outbox effect. */
     const settle = Effect.gen(function* () {
       for (let attempt = 0; attempt < 8; attempt++) {
         yield* worker.drain();
+        if (restarted) yield* awaitDaemonClaimedRecovery;
         yield* TestClock.adjust("1 second");
       }
     });

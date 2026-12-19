@@ -628,9 +628,10 @@ describe("EventSinkV2 batching and isolation", () => {
           published.map((stored) => stored.event.id),
           ["batch-first", "batch-second"],
         );
+        // Stored history keeps only the newest snapshot of an unbroken run of one streaming message.
         assert.deepEqual(
           yield* store.read({ afterSequence: highWater }).pipe(Stream.runCollect),
-          published,
+          published.slice(-1),
         );
       }).pipe(Effect.provide(Layer.fresh(layerTest))),
   );

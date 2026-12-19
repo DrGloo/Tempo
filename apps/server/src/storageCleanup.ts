@@ -1956,12 +1956,12 @@ const make = Effect.gen(function* () {
             const latestOwner = worktreeOwner(deleted ? [thread, ...latestGroup] : latestGroup);
             if (
               latestGroup.length !== group.length ||
-              latestOwner?.id !== thread.id ||
-              latestOwner?.branch !== thread.branch ||
+              latestOwner?.id !== owner?.id ||
               latestGroup.some((shell, index) => {
                 const previous = group.find((member) => member.id === shell.id);
                 return (
                   previous === undefined ||
+                  shell.projectId !== previous.projectId ||
                   shell.branch !== thread.branch ||
                   !Equal.equals(shell.settledAt, previous.settledAt) ||
                   (shell.settledAt !== null &&

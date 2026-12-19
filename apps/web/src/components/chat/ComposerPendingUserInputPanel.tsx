@@ -168,7 +168,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
       if (!hadFocus || !options || options.contains(ownerDocument.activeElement)) return;
       (
         options.querySelector<HTMLElement>('[aria-pressed="true"]') ??
-        options.querySelector<HTMLElement>("button")
+        options.querySelector<HTMLElement>('[role="button"]')
       )?.focus();
     }, 200);
   };

@@ -1180,6 +1180,7 @@ describe("AcpRegistrySupport", () => {
       Effect.provideService(HostProcess.Architecture, "x64"),
       Effect.provideService(HostProcess.LinuxLibc, "gnu"),
     );
+    // Writing, packing and unpacking 5,000 files takes seconds on slower filesystems.
   });
 
   it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(

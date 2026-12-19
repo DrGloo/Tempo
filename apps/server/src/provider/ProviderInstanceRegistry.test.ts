@@ -1,5 +1,5 @@
 import * as ClaudeSdk from "@anthropic-ai/claude-agent-sdk";
-import { vi } from "vite-plus/test";
+import { type MockInstance, vi } from "vite-plus/test";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as CodexInstallation from "./CodexInstallation.ts";
 import * as CodexManagedTokenBroker from "./CodexManagedTokenBroker.ts";
@@ -60,6 +60,24 @@ import * as ProviderHostLive from "./ProviderHostLive.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as SecretResolver from "@drgloo/secret-provider-core/server/SecretResolver";
 import type { AnyProviderDriver, ProviderInstance } from "@drgloo/provider-core/server/driver";
+
+vi.mock("@anthropic-ai/claude-agent-sdk", { spy: true });
+
+// The Claude adapter is built on its first session, so open one against a stand-in to read
+// the callbacks the driver hands it.
+const claudeAdapterOptions = (
+  create: MockInstance<typeof ClaudeAdapter.createClaudeAdapter>,
+  instance: ProviderInstance,
+) =>
+  Effect.gen(function* () {
+    create.mockImplementation(() =>
+      Effect.succeed({
+        openSession: () => Effect.die("stand-in adapter"),
+      } as unknown as Effect.Success<ReturnType<typeof ClaudeAdapter.createClaudeAdapter>>),
+    );
+    yield* Effect.scoped(instance.orchestrationAdapter.openSession({} as never)).pipe(Effect.exit);
+    return create.mock.calls.find(([input]) => input.instanceId === instance.instanceId)?.[1];
+  });
 
 const layerTestHttpClient = Layer.succeed(
   HttpClient.HttpClient,
@@ -655,8 +673,7 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
           [],
         );
 
-        const report = adapter.mock.calls.find(([input]) => input.instanceId === claudeId)?.[1]
-          ?.onModelAuthentication;
+        const report = (yield* claudeAdapterOptions(adapter, claude))?.onModelAuthentication;
         expect(report).toBeDefined();
         if (!report) return;
 
@@ -704,7 +721,7 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
         const settingsId = ProviderInstanceId.make("claude_launch_settings");
         const relativeId = ProviderInstanceId.make("claude_relative_home");
         const entry = { driver: ClaudeDriver.driverKind, enabled: false };
-        yield* makeProviderInstanceRegistry<ClaudeDriverEnv>({
+        const { registry } = yield* makeProviderInstanceRegistry<ClaudeDriverEnv>({
           drivers: [ClaudeDriver],
           configMap: {
             [savedId]: { ...entry, config: makeClaudeConfig({ homePath: "/synthetic/claude" }) },
@@ -725,12 +742,14 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
           },
         });
         const reports = (instanceId: ProviderInstanceId) =>
-          adapter.mock.calls.find(([input]) => input.instanceId === instanceId)?.[1]
-            ?.onModelAuthentication;
+          registry.getInstance(instanceId).pipe(
+            Effect.flatMap((instance) => claudeAdapterOptions(adapter, instance!)),
+            Effect.map((options) => options?.onModelAuthentication),
+          );
 
-        expect(reports(savedId)).toBeDefined();
-        expect(reports(settingsId)).toBeUndefined();
-        expect(reports(relativeId)).toBeUndefined();
+        expect(yield* reports(savedId)).toBeDefined();
+        expect(yield* reports(settingsId)).toBeUndefined();
+        expect(yield* reports(relativeId)).toBeUndefined();
       }).pipe(Effect.provide(layerTest)),
   );
 

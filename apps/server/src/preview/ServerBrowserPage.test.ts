@@ -1137,10 +1137,22 @@ describe("server browser evaluate", () => {
 
 describe("server browser type", () => {
   // As on a desktop tab whose Playwright utility world never answers.
+  // A main-world handle that runs page functions against `value` in this process.
+  const handle = (value: unknown, element: unknown = null) => ({
+    asElement: () => element,
+    evaluate: async (fn: (value: unknown) => unknown) => fn(value),
+    evaluateHandle: async () => handle(focusGuard),
+    [Symbol.asyncDispose]: async () => {},
+  });
+  const focusGuard = { lost: new Promise(() => {}), ready: () => true, stop: () => false };
   const stalledPage = (focusAnswer: () => Promise<unknown>, typed: string[]) =>
     ({
       locator: () => ({ last: () => ({ count: () => new Promise<number>(() => {}) }) }),
-      evaluate: focusAnswer,
+      evaluateHandle: async () => {
+        await focusAnswer();
+        return handle(null, {});
+      },
+      frames: () => [{}],
       keyboard: { type: async (text: string) => void typed.push(text) },
     }) as unknown as Page;
 
@@ -1156,7 +1168,7 @@ describe("server browser type", () => {
       );
       await vi.advanceTimersByTimeAsync(300);
       expect(outcome).toBe("typed");
-      expect(typed).toEqual(["hello"]);
+      expect(typed.join("")).toBe("hello");
     } finally {
       vi.useRealTimers();
     }
@@ -1182,7 +1194,12 @@ describe("server browser type", () => {
       // A target whose element is found but whose page then stops answering.
       const fill = vi.fn(async () => {});
       const hung = {
-        locator: () => ({ evaluate: () => new Promise(() => {}), fill }),
+        locator: () => ({
+          evaluateHandle: async () => ({
+            ...handle(null, { fill }),
+            evaluate: () => new Promise(() => {}),
+          }),
+        }),
         keyboard: { type: async (text: string) => void typed.push(text) },
       } as unknown as Page;
       void ServerBrowserPage.type(hung, {

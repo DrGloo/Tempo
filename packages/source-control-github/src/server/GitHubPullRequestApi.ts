@@ -2288,7 +2288,10 @@ export const make = Effect.gen(function* () {
                     after,
                     stats: true,
                   })
-                  .pipe(Effect.map((result) => toPage(toPullRequestRows(result.search))))
+                  .pipe(
+                    GitHubGraphQlClient.keepReadableRows(LenientPullRequestSearch.result),
+                    Effect.map((result) => toPage(toPullRequestRows(result.search))),
+                  )
               : client
                   .PullRequestList({
                     owner,
@@ -2299,11 +2302,12 @@ export const make = Effect.gen(function* () {
                     stats: true,
                   })
                   .pipe(
+                    GitHubGraphQlClient.keepReadableRows(LenientPullRequestList.result),
                     Effect.map((result) =>
                       toPage(toPullRequestRows(result.repository?.pullRequests)),
                     ),
                   )
-            ).pipe(graphql(target)),
+            ).pipe(graphql({ ...target, keepsReadableRows: true })),
           (items) => !continues && matches(items).length >= input.limit,
         ).pipe(
           Effect.map(({ items: rawItems, rawCount, truncated: cutShort }) => {

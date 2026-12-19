@@ -355,23 +355,23 @@ describe("hosted thread links", () => {
     expect(
       relabelThreadLinks(
         [
-          "See https://app.tempo.codes/threads/there/t1.",
-          "See https://app.tempo.codes/threads/local/task.foo.",
-          "Did you check https://app.tempo.codes/threads/there/t1?",
-          "(https://app.tempo.codes/threads/there/t1?)",
-          "https://app.tempo.codes/threads/there/t1?.x",
-          "[old](https://app.tempo.codes/threads/there/t1)",
-          "<https://app.tempo.codes/threads/there/t1>",
-          "`https://app.tempo.codes/threads/there/t1`",
-          "https://app.tempo.codes/threads/there/t1?prompt=go",
-          "https://app.tempo.codes/threads/local/task.foo?prompt=go",
-          "https://app.tempo.codes/threads/local/task.foo/extra",
-          "https://app.tempo.codes/threads/local/mcp:launch:1234",
-          "https://app.tempo.codes/threads/there/t1+extra https://app.tempo.codes/threads/there/t1&a=1",
-          "https://app.tempo.codes/threads/there/t1;v=2 https://app.tempo.codes/threads/there/t1!v2",
-          "[https://app.tempo.codes/threads/there/t1] https://app.tempo.codes/threads/there/t1。",
-          'https://app.tempo.codes/threads/there/t1&amp; https://app.tempo.codes/threads/there/t1<a title="https://app.tempo.codes/threads/there/t1">x</a>',
-          "“https://app.tempo.codes/threads/there/t1” https://app.tempo.codes/threads/there/t1’s https://app.tempo.codes/threads/there/t1… https://app.tempo.codes/threads/there/t1🎉",
+          "See https://app.tempo.example/threads/there/t1.",
+          "See https://app.tempo.example/threads/local/task.foo.",
+          "Did you check https://app.tempo.example/threads/there/t1?",
+          "(https://app.tempo.example/threads/there/t1?)",
+          "https://app.tempo.example/threads/there/t1?.x",
+          "[old](https://app.tempo.example/threads/there/t1)",
+          "<https://app.tempo.example/threads/there/t1>",
+          "`https://app.tempo.example/threads/there/t1`",
+          "https://app.tempo.example/threads/there/t1?prompt=go",
+          "https://app.tempo.example/threads/local/task.foo?prompt=go",
+          "https://app.tempo.example/threads/local/task.foo/extra",
+          "https://app.tempo.example/threads/local/mcp:launch:1234",
+          "https://app.tempo.example/threads/there/t1+extra https://app.tempo.example/threads/there/t1&a=1",
+          "https://app.tempo.example/threads/there/t1;v=2 https://app.tempo.example/threads/there/t1!v2",
+          "[https://app.tempo.example/threads/there/t1] https://app.tempo.example/threads/there/t1。",
+          'https://app.tempo.example/threads/there/t1&amp; https://app.tempo.example/threads/there/t1<a title="https://app.tempo.example/threads/there/t1">x</a>',
+          "“https://app.tempo.example/threads/there/t1” https://app.tempo.example/threads/there/t1’s https://app.tempo.example/threads/there/t1… https://app.tempo.example/threads/there/t1🎉",
         ].join("\n"),
         local,
         title,
@@ -385,15 +385,15 @@ describe("hosted thread links", () => {
         "https://app.tempo.example/threads/there/t1?.x",
         "[There](tempo-thread://v2/there/t1)",
         "[There](tempo-thread://v2/there/t1)",
-        "`https://app.tempo.codes/threads/there/t1`",
-        "https://app.tempo.codes/threads/there/t1?prompt=go",
-        "https://app.tempo.codes/threads/local/task.foo?prompt=go",
-        "https://app.tempo.codes/threads/local/task.foo/extra",
-        "https://app.tempo.codes/threads/local/mcp:launch:1234",
-        "https://app.tempo.codes/threads/there/t1+extra https://app.tempo.codes/threads/there/t1&a=1",
-        "https://app.tempo.codes/threads/there/t1;v=2 https://app.tempo.codes/threads/there/t1!v2",
+        "`https://app.tempo.example/threads/there/t1`",
+        "https://app.tempo.example/threads/there/t1?prompt=go",
+        "https://app.tempo.example/threads/local/task.foo?prompt=go",
+        "https://app.tempo.example/threads/local/task.foo/extra",
+        "https://app.tempo.example/threads/local/mcp:launch:1234",
+        "https://app.tempo.example/threads/there/t1+extra https://app.tempo.example/threads/there/t1&a=1",
+        "https://app.tempo.example/threads/there/t1;v=2 https://app.tempo.example/threads/there/t1!v2",
         "[[There](tempo-thread://v2/there/t1)] [There](tempo-thread://v2/there/t1)。",
-        '[There](tempo-thread://v2/there/t1)&amp; [There](tempo-thread://v2/there/t1)<a title="https://app.tempo.codes/threads/there/t1">x</a>',
+        '[There](tempo-thread://v2/there/t1)&amp; [There](tempo-thread://v2/there/t1)<a title="https://app.tempo.example/threads/there/t1">x</a>',
         "“[There](tempo-thread://v2/there/t1)” [There](tempo-thread://v2/there/t1)’s [There](tempo-thread://v2/there/t1)… [There](tempo-thread://v2/there/t1)🎉",
       ].join("\n"),
     );
@@ -406,11 +406,11 @@ describe("hosted thread links", () => {
     expect(threadLinkRefs("https://app.tempo.example/threads/local/task.foo", local)).toEqual([
       ref("local", "task.foo"),
     ]);
-    expect(threadLinkRefs("|a|\n|-|\n|https://app.tempo.codes/threads/local/t1|", local)).toEqual([
-      ref("local", "t1"),
-    ]);
+    expect(threadLinkRefs("|a|\n|-|\n|https://app.tempo.example/threads/local/t1|", local)).toEqual(
+      [ref("local", "t1")],
+    );
     expect(
-      threadLinkRefs("https://app.tempo.codes/threads/local/task.foo?prompt=go", local),
+      threadLinkRefs("https://app.tempo.example/threads/local/task.foo?prompt=go", local),
     ).toEqual([]);
   });
 });

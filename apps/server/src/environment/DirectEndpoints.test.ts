@@ -530,6 +530,8 @@ describe("DirectEndpoints Tailscale Serve", () => {
               layerServeConfig("0.0.0.0"),
               Layer.succeed(HostProcess.Platform, "linux"),
               Layer.succeed(HostProcess.NetworkInterfaces, () => currentInterfaces),
+              layerTailscaleUp,
+              // After layerTailscaleUp, so it replaces that layer's no-op file system.
               Layer.succeed(
                 FileSystem.FileSystem,
                 FileSystem.makeNoop({
@@ -553,7 +555,6 @@ describe("DirectEndpoints Tailscale Serve", () => {
                   },
                 }),
               ),
-              layerTailscaleUp,
               Layer.succeed(
                 HttpClient.HttpClient,
                 HttpClient.make((request) => Effect.succeed(serveProbeResponse(request, 200))),

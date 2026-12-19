@@ -93,11 +93,14 @@ it.effect("idle sweeps skip SQL until the next wake time or a relevant event", (
 
     yield* Effect.gen(function* () {
       const sink = yield* EventSink.EventSinkV2;
-      // Seed one armed thread whose resetAt is 60s ahead so SQLite reports a 60s wake time.
+      // Seed one armed thread whose resume is due 60s ahead (its reset plus the resume margin),
+      // so SQLite reports a 60s wake time.
       const thread = makeThread(threadId, startAt, {
         limitRecovery: {
           runId: armedRunId,
-          resetAt: DateTime.formatIso(DateTime.makeUnsafe(startMs + 60_000)),
+          resetAt: DateTime.formatIso(
+            DateTime.makeUnsafe(startMs + 60_000 - ProjectionStore.USAGE_LIMIT_RESUME_MARGIN_MS),
+          ),
           autoResume: true,
         },
       });
@@ -437,6 +440,8 @@ describe("limitRecoveryCommand arming", () => {
           }
           assert.equal(cancelled, cancelStatus);
           if (cancel !== "never") yield* TestClock.adjust("1 minute");
+          // A resume waits a margin past the reported reset.
+          yield* TestClock.adjust(ProjectionStore.USAGE_LIMIT_RESUME_MARGIN_MS);
           yield* sweep;
           const childAfter = yield* orchestrator.getThreadProjection(childThreadId);
           assert.deepEqual(

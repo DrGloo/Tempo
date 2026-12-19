@@ -11,7 +11,7 @@ import type {
 } from "@drgloo/client-runtime/state/shell";
 import { type ThreadListProjectFolders } from "@drgloo/client-runtime/state/thread-list";
 import type { OlderSettledScope } from "@drgloo/client-runtime/state/threads";
-import type { EnvironmentId, ProjectId } from "@drgloo/contracts";
+import { EnvironmentId, type ProjectId } from "@drgloo/contracts";
 import type { SnoozePresetSetting } from "@drgloo/contracts/settings";
 import { useLocale, useMessages } from "gt-react-native";
 import { useState, useMemo, useSyncExternalStore } from "react";
@@ -37,6 +37,14 @@ const EMPTY_MATCHED_THREAD_KEYS: ReadonlySet<string> = new Set();
  * every row a new handler whenever any thread shell changed. Keyed by a string, the set keeps
  * its identity until its keys change.
  */
+// Ids are JSON-encoded because an environment id may contain any character, newlines included.
+function useEnvironmentIdSet(jsonIds: string): ReadonlySet<EnvironmentId> {
+  return useMemo(
+    () => new Set((JSON.parse(jsonIds) as string[]).map((id) => EnvironmentId.make(id))),
+    [jsonIds],
+  );
+}
+
 function useKeySet(newlineSeparatedKeys: string): ReadonlySet<string> {
   return useMemo(
     () => new Set(newlineSeparatedKeys.length === 0 ? [] : newlineSeparatedKeys.split("\n")),
@@ -213,6 +221,7 @@ export function useThreadList(input: {
     snoozedShelfExpanded,
     settledShelfExpanded,
     selectedThreadKey,
+    projectFolders: inputProjectFolders = null,
   } = input;
   const { returnedAt: inboxReturnAt, isWorking: inboxIsWorking } = inbox;
   const layout = useMemo(() => {
@@ -252,7 +261,7 @@ export function useThreadList(input: {
       snoozeEnvironmentIds,
       queuedThreadKeys,
       settledLimit,
-      projectFolders: input.projectFolders ?? null,
+      projectFolders: inputProjectFolders,
       now: layoutTime,
       workingShelfEnabled,
       workingShelfExpanded,
@@ -276,7 +285,7 @@ export function useThreadList(input: {
     queuedThreadKeys,
     settledLimit,
     layoutTime,
-    input.projectFolders,
+    inputProjectFolders,
     workingShelfEnabled,
     workingShelfExpanded,
     inboxReturnAt,
@@ -312,6 +321,48 @@ export function useThreadList(input: {
         (searchQuery.length === 0 || pendingTask.title.toLocaleLowerCase().includes(searchQuery)),
     );
   }, [input.projectRefs, input.searchQuery, input.pendingTasks, input.environmentId]);
+  // Keyed by the environments of the rows that could reorder, so another host cannot rebuild them.
+  const reorderRowEnvironments = useMemo(() => {
+    const pinned = new Set<EnvironmentId>();
+    const unpinned = new Set<EnvironmentId>();
+    for (const item of layout.items) {
+      if (item.snoozed) continue;
+      if (item.pinned) pinned.add(item.thread.environmentId);
+      else if (!workingShelfEnabled) unpinned.add(item.thread.environmentId);
+    }
+    return { pinned, unpinned };
+  }, [layout.items, workingShelfEnabled]);
+  const listedKey = (ids: ReadonlySet<EnvironmentId>, shown: ReadonlySet<EnvironmentId>) =>
+    JSON.stringify([...ids].filter((id) => shown.has(id)).sort());
+  const pinReorderEnvironmentIds = useEnvironmentIdSet(
+    listedKey(input.pinReorderEnvironmentIds, reorderRowEnvironments.pinned),
+  );
+  const activeReorderEnvironmentIds = useEnvironmentIdSet(
+    listedKey(input.activeReorderEnvironmentIds, reorderRowEnvironments.unpinned),
+  );
+  // Rows read a missing entry as unmovable; keying by movable entries keeps rows when nothing moved.
+  const listedMoveAvailabilityKey = useMemo(
+    () =>
+      JSON.stringify(
+        [...moveAvailability]
+          .filter(
+            ([key, move]) =>
+              (move.canMoveUp || move.canMoveDown) &&
+              (input.environmentId === null || key.startsWith(`${input.environmentId}:`)),
+          )
+          .map(([key, move]) => [key, move.canMoveUp, move.canMoveDown]),
+      ),
+    [moveAvailability, input.environmentId],
+  );
+  const listedMoveAvailability = useMemo(
+    () =>
+      new Map(
+        (JSON.parse(listedMoveAvailabilityKey) as [string, boolean, boolean][]).map(
+          ([key, canMoveUp, canMoveDown]) => [key, { canMoveUp, canMoveDown }],
+        ),
+      ),
+    [listedMoveAvailabilityKey],
+  );
   const items = useMemo(
     () =>
       buildThreadListRowItems({
@@ -329,8 +380,11 @@ export function useThreadList(input: {
         settledShelfHeaderIndex: layout.settledShelfHeaderIndex,
         snoozeLabelNow: threadListMinute(input.now),
         snoozeEnvironmentIds: input.snoozeEnvironmentIds,
+        pinReorderEnvironmentIds,
+        activeReorderEnvironmentIds,
+        workingShelfEnabled,
         queuedThreadKeys: input.queuedThreadKeys,
-        moveAvailability,
+        moveAvailability: listedMoveAvailability,
         shelfPreferencesLoading: !input.shelfPreferencesLoaded,
         resolve: messages,
         ...(deferSecondaryWork ? { maxItems: 20 } : {}),
@@ -343,8 +397,11 @@ export function useThreadList(input: {
       input.settledShelfExpanded,
       input.now,
       input.snoozeEnvironmentIds,
+      pinReorderEnvironmentIds,
+      activeReorderEnvironmentIds,
+      workingShelfEnabled,
       input.queuedThreadKeys,
-      moveAvailability,
+      listedMoveAvailability,
       input.shelfPreferencesLoaded,
       deferSecondaryWork,
       messages,

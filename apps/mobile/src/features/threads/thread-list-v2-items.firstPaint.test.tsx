@@ -81,15 +81,8 @@ vi.mock("../../components/ProviderIcon", () => ({
 vi.mock("../../lib/useUniwindTheme", () => ({
   useUniwindTheme: () => ({}),
 }));
-vi.mock("./thread-list-row-appearance", () => ({
-  THREAD_LIST_V2_ROW_CONTENT_CLASS_NAME: "",
-  THREAD_LIST_V2_ROW_DIVIDERS: false,
-  selectedThreadRowColors: {
-    foregroundClassName: "",
-    mutedForegroundClassName: "",
-    iconTintClassName: "",
-    mutedIconTintClassName: "",
-  },
+vi.mock("./thread-list-row-appearance", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./thread-list-row-appearance")>()),
   getThreadListNewBranchMenuTitle: () => "New branch",
   getThreadListRowAppearance: () => ({
     className: "",
@@ -169,6 +162,19 @@ vi.mock("./queued-message-icon", () => ({
 }));
 vi.mock("./thread-search-match", () => ({
   ThreadSearchMatchExcerpt: () => null,
+}));
+vi.mock("../../components/ui/useControlTheme", () => ({
+  useControlTheme: () => ({ colorScheme: "light", colors: {} }),
+}));
+vi.mock("./ThreadGroupEditSheet", () => ({
+  ThreadGroupIcon: () => null,
+  ThreadGroupTint: () => null,
+}));
+vi.mock("./threadGroupActions", () => ({
+  addThreadToNewGroup: vi.fn(),
+  joinThreadGroup: vi.fn(),
+  removeThreadFromGroup: vi.fn(),
+  ungroupThreadGroup: vi.fn(),
 }));
 
 import { HomeFirstPaintReadyContext } from "../home/home-first-paint-gate";

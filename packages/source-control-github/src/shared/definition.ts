@@ -74,7 +74,7 @@ export const definition = defineSourceControl({
     tokenEnvVar: "GH_TOKEN",
     tokenAccess: "read and write access to pull requests and contents",
     newTokenUrl: (host) => `https://${host}/settings/personal-access-tokens/new`,
-    appSignIn: APP_SIGN_IN,
+    // No app sign-in: Tempo has no registered GitHub App, so clients never offer one.
     accountRules: true,
   },
   changeRequest: {

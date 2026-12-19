@@ -35,7 +35,9 @@ describe("scheduleDraftForTask", () => {
       coalesceWindowSeconds: 3600,
     };
     const draft = scheduleDraftForTask({ schedule: { type: "webhook", signature: null, dedupe } });
-    expect(scheduleFromDraft(draft)).toMatchObject({ dedupe });
+    // Unedited dedupe settings are left to the server; a full save sends them back unchanged.
+    expect(scheduleFromDraft(draft)).not.toHaveProperty("dedupe");
+    expect(scheduleFromDraft(draft, true)).toMatchObject({ dedupe });
     expect(
       scheduleFromDraft({
         ...draft,

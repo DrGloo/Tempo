@@ -219,7 +219,8 @@ describe("Spec: Steering & Completion Races", () => {
         providers: {
           codex: {
             driver: "codex",
-            needsOwnTurn: ({ text }) => Effect.succeed(text.startsWith("/review")),
+            // Not `/review`: Tempo starts that as a native review, which this stub lacks.
+            needsOwnTurn: ({ text }) => Effect.succeed(text.startsWith("/deploy")),
           },
         },
       });
@@ -227,15 +228,15 @@ describe("Spec: Steering & Completion Races", () => {
       return ownTurnStory(
         Story.runningTurn(t1, "first"),
         Story.when(Thread.queue(t1, "ordinary")),
-        Story.when(Thread.queue(t1, "/review changes")),
+        Story.when(Thread.queue(t1, "/deploy staging")),
         Story.runs(t1, ["running", "queued", "queued"]),
 
-        // Promoting "/review changes" does NOT call steerTurn; it jumps ahead of "ordinary".
+        // Promoting "/deploy staging" does NOT call steerTurn; it jumps ahead of "ordinary".
         Story.when(Thread.promoteQueued(t1, 1)),
         Story.runs(t1, ["running", "queued", "queued"]),
 
         Story.emit(Provider.turnCompleted(t1)),
-        Story.turnStarts(t1, "/review changes"),
+        Story.turnStarts(t1, "/deploy staging"),
         Story.emit(Provider.turnCompleted(t1)),
 
         Story.turnStarts(t1, "ordinary"),

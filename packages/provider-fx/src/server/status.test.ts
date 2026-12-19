@@ -260,6 +260,7 @@ describe("checkFxProviderStatus", () => {
       );
       const effort = orbit?.capabilities?.optionDescriptors?.[0];
       assert.deepEqual(effort?.type === "select" ? effort.options.map((level) => level.id) : [], [
+        "auto",
         "minimal",
         "high",
       ]);

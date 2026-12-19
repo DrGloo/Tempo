@@ -1854,9 +1854,11 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
 
       yield* endRun(busyRun);
       yield* endRun(idleRun);
+      // Only the test clock releases the busy lock, so a start queued behind it never arrives.
+      // Joining first also lets the start's database writes finish before the clock jumps.
+      yield* Fiber.join(queuedRunStarted);
       yield* TestClock.adjust("1 minute");
       yield* Fiber.join(busyLock);
-      yield* Fiber.join(queuedRunStarted);
 
       assert.deepEqual(order, ["idle thread's queued run started", "busy thread's lock released"]);
     }),
@@ -5722,7 +5724,8 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
           Date.parse(resetAt),
         );
       }
-      yield* TestClock.adjust("1 minute");
+      // A resume waits a margin past the reported reset.
+      yield* TestClock.adjust(60_000 + ProjectionStore.USAGE_LIMIT_RESUME_MARGIN_MS);
       const resume = limitRecoveryCommand(
         armedShell,
         true,

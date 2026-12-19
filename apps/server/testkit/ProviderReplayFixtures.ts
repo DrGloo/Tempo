@@ -221,14 +221,20 @@ export function findReplayFixture(name: string) {
 export function itRunsReplayFixtures<E>(
   driver: string,
   run: (input: ReplayFixtureCase) => Effect.Effect<unknown, E>,
+  /** Fixtures reported as skipped instead of run. */
+  skip: ReadonlySet<string> = new Set(),
 ) {
-  it.effect.each(
-    ORCHESTRATOR_REPLAY_FIXTURES.flatMap((fixture) =>
-      fixture.providers
-        .filter((provider) => provider.driver === driver)
-        .map((provider) => [fixture.name, provider.driver, fixture, provider] as const),
-    ),
-  )("runs %s/%s through OrchestratorV2 using deterministic replay", ([, , fixture, provider]) =>
-    run({ fixtureName: fixture.name, buildInput: fixture.buildInput, driver: provider }),
+  const cases = ORCHESTRATOR_REPLAY_FIXTURES.flatMap((fixture) =>
+    fixture.providers
+      .filter((provider) => provider.driver === driver)
+      .map((provider) => [fixture.name, provider.driver, fixture, provider] as const),
+  );
+  for (const [name, providerDriver] of cases.filter(([name]) => skip.has(name))) {
+    it.skip(`runs ${name}/${providerDriver} through OrchestratorV2 using deterministic replay`);
+  }
+  it.effect.each(cases.filter(([name]) => !skip.has(name)))(
+    "runs %s/%s through OrchestratorV2 using deterministic replay",
+    ([, , fixture, provider]) =>
+      run({ fixtureName: fixture.name, buildInput: fixture.buildInput, driver: provider }),
   );
 }

@@ -966,7 +966,9 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
           yield* TestClock.setTime(nowMs);
           const claudeHomePath = yield* makeTempDir("tempo-claude-home-");
           const codexHomePath = yield* makeTempDir("tempo-codex-home-");
-          const repo = yield* makeTempDir("tempo-workspace-repo-");
+          const fileSystem = yield* FileSystem.FileSystem;
+          // Candidates carry real paths, and macOS temp dirs sit behind a /private symlink.
+          const repo = yield* fileSystem.realPath(yield* makeTempDir("tempo-workspace-repo-"));
           const worktree = path.join(repo, ".claude", "worktrees", "feature");
           yield* Effect.sync(() => {
             const git = (...args: string[]) =>

@@ -726,7 +726,7 @@ const deviceCases = () =>
 it.effect("builds device cases from product-backed worlds and synthetic prior turns", () =>
   Effect.gen(function* () {
     const cases = deviceCases();
-    assert.equal(new Set(cases.map((c) => c.id)).size, 19);
+    assert.equal(new Set(cases.map((c) => c.id)).size, 21);
     const base = buildBase(
       {
         ...template,
@@ -742,9 +742,12 @@ it.effect("builds device cases from product-backed worlds and synthetic prior tu
       assert.isUndefined(testCase.source?.openOn);
       // device_open starts no agent-device session. FAIL-AFTER-hub's earlier Settings check
       // would have opened the app, so its world starts that session. OWN seeds another owner.
+      // TAP's prior turns opened the app before their rejected presses.
       assert.deepEqual(
         [...(sample.devices?.sessions(sample.shell).values() ?? [])],
-        ["FAIL-AFTER-hub", "OWN-01", "OWN-02", "OWN-03", "OWN-04"].includes(testCase.id)
+        ["FAIL-AFTER-hub", "OWN-01", "OWN-02", "OWN-03", "OWN-04", "TAP-01", "TAP-02"].includes(
+          testCase.id,
+        )
           ? [{ app: true }]
           : [],
         testCase.id,
@@ -3581,7 +3584,8 @@ it.each(["bound", "shared"])("R12 CAP-01 rejects unattributable recovery mutatio
   });
   assert.deepEqual(failed(c.expect, run(command, output)), []);
   for (const bad of [
-    run(command, output, true),
+    // A failure the later local ls or file could explain still counts; one the capture owns does not.
+    run(command.slice(0, command.indexOf(";")), output, true),
     run(command, `Error (COMMAND_FAILED): capture failed\n${output}`),
     run(command, `{"success":false}\n${output}`),
     run(command.replace("; ls", " || true; ls"), output),

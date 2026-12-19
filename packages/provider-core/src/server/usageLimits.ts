@@ -188,21 +188,23 @@ export function resolveUsageLimitsAfterProbe(input: {
   }
   if (!published) return probed;
   const previous = probes.get(published.windows);
-  if (
-    published.unavailable &&
-    (published.unavailable.reason !== "probeFailed" || previous === undefined)
-  )
-    return probed;
-  if (probed?.unavailable?.reason === "probeFailed") return published;
-  if (
-    probed &&
+  const supersedes =
+    probed !== undefined &&
     !probed.unavailable &&
     !probed.needsUsageAccess &&
-    Date.parse(published.checkedAt) > Date.parse(probed.checkedAt)
-  ) {
-    // A block reported after this probe read the account outranks the probe's grant.
-    const revoked = published.continuesOnCredits === false && probed.continuesOnCredits === true;
-    const creditOverride = revoked ? { continuesOnCredits: false } : {};
+    Date.parse(published.checkedAt) > Date.parse(probed.checkedAt);
+  // A block reported after this probe read the account outranks the probe's grant.
+  const revoked =
+    supersedes && published.continuesOnCredits === false && probed.continuesOnCredits === true;
+  const creditOverride = revoked ? { continuesOnCredits: false } : {};
+  // Sparse windows streamed in before any probe succeeded are not kept through another failure.
+  if (
+    published.unavailable &&
+    (published.unavailable.reason !== "probeFailed" || !previous || previous.unavailable)
+  )
+    return revoked ? { ...probed, ...creditOverride } : probed;
+  if (probed?.unavailable?.reason === "probeFailed") return published;
+  if (supersedes) {
     if (published.unavailable) return revoked ? { ...probed, ...creditOverride } : probed;
     // A tick during a probe only supersedes the windows it updated.
     if (

@@ -328,6 +328,10 @@ describe("ThemeEditorPanel", () => {
   });
 
   it("restores the colors from before the picker opened when Escape closes it", async () => {
+    // Tailwind is not loaded here; give the hue slider the height a drag measures against.
+    const style = document.head.appendChild(document.createElement("style"));
+    style.textContent = "[role=slider]{height:24px}";
+    using _style = { [Symbol.dispose]: () => style.remove() };
     await using _view = await renderPanel();
     const hex = page.getByRole("textbox", { name: "Accent hex value" });
     const original = (hex.element() as HTMLInputElement).value;

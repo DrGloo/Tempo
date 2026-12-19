@@ -1,7 +1,7 @@
 import { settleLaunchSplashHomeRows } from "../home/home-launch-splash";
 import { ThreadPrDemandProvider } from "../../state/thread-pr-demand";
 import { HomeFirstPaintReadyContext } from "../home/home-first-paint-gate";
-import { use, useMemo } from "react";
+import { use } from "react";
 import { useWorkspaceTabControls } from "../layout/workspace/WorkspaceTabsContext";
 import { useBarInset } from "../../components/ui/useBarInset";
 import { homeProjectIconFallbacksByKey } from "@drgloo/client-runtime/state/home-project-scopes";
@@ -353,10 +353,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   if (effectiveSelection !== selection) {
     setSelection(effectiveSelection);
   }
-  const projectIconFallbacksByKey = useMemo(
-    () => homeProjectIconFallbacksByKey(projectScopes),
-    [projectScopes],
-  );
+  const projectIconFallbacksByKey = homeProjectIconFallbacksByKey(projectScopes);
   const showMoreSettled = () =>
     setSettledVisibleCount((count) => count + THREAD_LIST_SETTLED_PAGE_COUNT);
   const {

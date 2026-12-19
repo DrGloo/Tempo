@@ -55,7 +55,41 @@ function sameProviders(
   );
 }
 
-function collectEnvironments(environments: ReadonlyMap<EnvironmentId, ListEnvironment>) {
+type Snapshot = ReadonlySet<EnvironmentId> | ReadonlyMap<EnvironmentId, unknown>;
+
+/** Keeps the previous collection when its contents are unchanged. */
+function keep<T extends Snapshot>(previous: T | undefined, next: T): T {
+  if (previous === undefined || previous.size !== next.size) return next;
+  if (previous instanceof Set) {
+    for (const id of next.keys()) if (!previous.has(id)) return next;
+    return previous;
+  }
+  for (const [id, value] of next as ReadonlyMap<EnvironmentId, unknown>) {
+    if ((previous as ReadonlyMap<EnvironmentId, unknown>).get(id) !== value) return next;
+  }
+  return previous;
+}
+
+interface ListEnvironments {
+  readonly providersByEnvironmentId: ReadonlyMap<EnvironmentId, ReadonlyArray<ThreadListProvider>>;
+  readonly machineByEnvironmentId: ReadonlyMap<EnvironmentId, EnvironmentMachineKind>;
+  readonly settlementEnvironmentIds: ReadonlySet<EnvironmentId>;
+  readonly snoozeEnvironmentIds: ReadonlySet<EnvironmentId>;
+  readonly pinningEnvironmentIds: ReadonlySet<EnvironmentId>;
+  readonly autoSettleOptOutEnvironmentIds: ReadonlySet<EnvironmentId>;
+  readonly pinReorderEnvironmentIds: ReadonlySet<EnvironmentId>;
+  readonly activeReorderEnvironmentIds: ReadonlySet<EnvironmentId>;
+  readonly titleRegenerationEnvironmentIds: ReadonlySet<EnvironmentId>;
+  readonly snoozePresetsByEnvironmentId: ReadonlyMap<
+    EnvironmentId,
+    ListEnvironment["snoozePresets"]
+  >;
+}
+
+function collectEnvironments(
+  environments: ReadonlyMap<EnvironmentId, ListEnvironment>,
+  previous?: ListEnvironments,
+): ListEnvironments {
   const providersByEnvironmentId = new Map<EnvironmentId, ReadonlyArray<ThreadListProvider>>();
   const machineByEnvironmentId = new Map<EnvironmentId, EnvironmentMachineKind>();
   // Every protocol-2 server supports these thread actions; they only wait for its config.
@@ -74,17 +108,26 @@ function collectEnvironments(environments: ReadonlyMap<EnvironmentId, ListEnviro
     if (capabilities.threadAutoSettleOptOut === true) autoSettleOptOutEnvironmentIds.add(id);
     if (isConnected) reorderableEnvironmentIds.add(id);
   }
+  // Another host connecting must not hand list layouts new collections with the same contents.
+  const loaded = keep(previous?.settlementEnvironmentIds, loadedEnvironmentIds);
+  const reorderable = keep(previous?.pinReorderEnvironmentIds, reorderableEnvironmentIds);
   return {
-    providersByEnvironmentId,
-    machineByEnvironmentId,
-    settlementEnvironmentIds: loadedEnvironmentIds,
-    snoozeEnvironmentIds: loadedEnvironmentIds,
-    pinningEnvironmentIds: loadedEnvironmentIds,
-    autoSettleOptOutEnvironmentIds,
-    pinReorderEnvironmentIds: reorderableEnvironmentIds,
-    activeReorderEnvironmentIds: reorderableEnvironmentIds,
-    titleRegenerationEnvironmentIds: loadedEnvironmentIds,
-    snoozePresetsByEnvironmentId,
+    providersByEnvironmentId: keep(previous?.providersByEnvironmentId, providersByEnvironmentId),
+    machineByEnvironmentId: keep(previous?.machineByEnvironmentId, machineByEnvironmentId),
+    settlementEnvironmentIds: loaded,
+    snoozeEnvironmentIds: loaded,
+    pinningEnvironmentIds: loaded,
+    autoSettleOptOutEnvironmentIds: keep(
+      previous?.autoSettleOptOutEnvironmentIds,
+      autoSettleOptOutEnvironmentIds,
+    ),
+    pinReorderEnvironmentIds: reorderable,
+    activeReorderEnvironmentIds: reorderable,
+    titleRegenerationEnvironmentIds: loaded,
+    snoozePresetsByEnvironmentId: keep(
+      previous?.snoozePresetsByEnvironmentId,
+      snoozePresetsByEnvironmentId,
+    ),
   };
 }
 
@@ -122,7 +165,7 @@ export function createThreadListEnvironmentsAtom(
     }
     if (changed) {
       previous = next;
-      result = collectEnvironments(next);
+      result = collectEnvironments(next, result);
     }
     return result;
   }).pipe(Atom.withLabel("thread-list-environments"));

@@ -31,6 +31,7 @@ import {
   ProviderTurnId,
   PullRequestDiffResult,
   RunId,
+  SERVER_SETTINGS_DEFAULTS_DIGEST,
   SourceControlProviderKind,
   ThreadId,
   TurnItemId,
@@ -59,6 +60,7 @@ import {
   type WsSubscribeServerConfigRpc,
 } from "@drgloo/contracts";
 
+import { KEYBINDINGS_DEFAULTS_DIGEST } from "@drgloo/shared/keybindings";
 import * as PtyAdapter from "@drgloo/shared/PtyAdapter";
 import { SpawnExecutableResolution } from "@drgloo/shared/shell";
 import * as Clock from "effect/Clock";
@@ -192,8 +194,8 @@ const CLIENT_SERVER_CONFIG_OPT_INS = {
   modelCapabilityTables: true,
   knownConfigDigest: "digest",
   discoveryDeltas: true,
-  keybindingsDefaultsDigest: "keys",
-  settingsDefaultsDigest: "settings",
+  keybindingsDefaultsDigest: KEYBINDINGS_DEFAULTS_DIGEST,
+  settingsDefaultsDigest: SERVER_SETTINGS_DEFAULTS_DIGEST,
   checkStampDeltas: true,
 } satisfies Required<typeof WsSubscribeServerConfigRpc.payloadSchema.Type>;
 
@@ -1256,6 +1258,7 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
       const updatedSettings = yield* wsConfig.client[WS_METHODS.serverUpdateSettings]({
         patch: { sidebarAutoSettleOnMerge: false },
         sparseResult: true,
+        settingsDefaultsDigest: SERVER_SETTINGS_DEFAULTS_DIGEST,
       }).pipe(Effect.orDie);
       assert.isFalse(updatedSettings.sidebarAutoSettleOnMerge);
       const settingsEvent = yield* collectUntil(

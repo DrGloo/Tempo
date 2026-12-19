@@ -284,7 +284,7 @@ it.effect.each([
 
     assert.strictEqual(handle.provider.kind, kind(expected));
     assert.strictEqual(handle.context?.remoteName, remoteName);
-  }),
+  }).pipe(Effect.provideService(SpawnExecutableResolution, onPath)),
 );
 
 it.effect(

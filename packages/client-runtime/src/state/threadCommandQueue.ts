@@ -184,7 +184,8 @@ const make = Effect.gen(function* () {
     E,
     R,
   >(thread: ScopedThreadRef, update: ThreadShellUpdate, effect: Effect.Effect<A, E, R>) {
-    const now = yield* DateTime.now;
+    // Wall time, as the server stamps it: the caller's fiber may carry another clock.
+    const now = DateTime.nowUnsafe();
     const shown: PendingThreadUpdate = {
       threadId: thread.threadId,
       apply: (row) => update(row, now, false),

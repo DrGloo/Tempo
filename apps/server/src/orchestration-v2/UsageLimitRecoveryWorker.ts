@@ -2,112 +2,16 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
-import {
-  CommandId,
-  MessageId,
-  type OrchestrationV2Command,
-  type OrchestrationV2DomainEvent,
-} from "@drgloo/contracts";
+import type { OrchestrationV2DomainEvent } from "@drgloo/contracts";
 import * as DueHint from "../scheduling/DueHint.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import { usageLimitRetryExhausted } from "@drgloo/shared/usageLimits";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 import { routineSpan } from "@drgloo/shared/observability";
-const MAX_OVERDUE_ARM_MS = 24 * 60 * 60 * 1000;
-
-function limitRecoveryCommand(
-  thread: ProjectionStore.ProjectionLimitRecoveryCandidate,
-  autoResume: boolean,
-  nowMs: number,
-  snooze = false,
-): OrchestrationV2Command | null {
-  if (
-    thread.status !== "failed" ||
-    thread.lastErrorClass !== "usage_limit" ||
-    !thread.latestRunId ||
-    !thread.usageLimitResetAt ||
-    thread.archivedAt !== null ||
-    thread.settledOverride === "settled" ||
-    thread.pendingRuntimeRequest !== null
-  )
-    return null;
-  const resetMs = Date.parse(thread.usageLimitResetAt);
-  if (!Number.isFinite(resetMs)) return null;
-  // An already-expired window reported with a fresh failure retries only on a bounded backoff.
-  const retry =
-    resetMs <= DateTime.toEpochMillis(thread.latestRunCompletedAt ?? thread.updatedAt)
-      ? ProjectionStore.usageLimitRetry(
-          thread.limitRecovery,
-          {
-            id: thread.latestRunId,
-            usageLimitContinuationOfRunId: thread.latestRunUsageLimitContinuationOfRunId,
-            completedAt: thread.latestRunCompletedAt ?? null,
-          },
-          thread.usageLimitResetAt,
-        )
-      : undefined;
-  if (retry === null) return null;
-  const identity = `${thread.id}:${thread.latestRunId}:${resetMs}`;
-  const recovery = thread.limitRecovery;
-  if (recovery?.runId !== thread.latestRunId || recovery.resetAt !== thread.usageLimitResetAt) {
-    // The refused resume ran on this thread's own choice, so the global setting does not gate it.
-    if (retry !== undefined) {
-      if (nowMs - Date.parse(retry.at) > MAX_OVERDUE_ARM_MS) return null;
-      return {
-        type: "thread.metadata.update",
-        commandId: CommandId.make(`limit-arm:${identity}`),
-        threadId: thread.id,
-        limitRecovery: {
-          runId: thread.latestRunId,
-          resetAt: thread.usageLimitResetAt,
-          autoResume: !usageLimitRetryExhausted(retry),
-          snooze: false,
-        },
-      };
-    }
-    if (nowMs - resetMs > MAX_OVERDUE_ARM_MS) return null;
-    if (!autoResume && (!snooze || resetMs <= nowMs)) return null;
-    return {
-      type: "thread.metadata.update",
-      commandId: CommandId.make(`limit-arm:${identity}`),
-      threadId: thread.id,
-      limitRecovery: {
-        runId: thread.latestRunId,
-        resetAt: thread.usageLimitResetAt,
-        autoResume,
-        snooze: snooze && resetMs > nowMs,
-      },
-    };
-  }
-  if (
-    !recovery.autoResume ||
-    (recovery.retry === undefined
-      ? resetMs + ProjectionStore.USAGE_LIMIT_RESUME_MARGIN_MS
-      : Date.parse(recovery.retry.at)) > nowMs ||
-    (thread.snoozedUntil != null && DateTime.toEpochMillis(thread.snoozedUntil) > nowMs)
-  )
-    return null;
-  const deliveryIdentity = `${identity}:${recovery.requestId ?? "legacy"}`;
-  return {
-    type: "message.dispatch",
-    commandId: CommandId.make(`limit-resume:${deliveryIdentity}`),
-    messageId: MessageId.make(`limit-resume:${deliveryIdentity}`),
-    threadId: thread.id,
-    usageLimitContinuationOfRunId: thread.latestRunId,
-    ...(recovery.requestId === undefined
-      ? {}
-      : { usageLimitRecoveryRequestId: recovery.requestId }),
-    text: "Continue where you left off.",
-    attachments: [],
-    dispatchMode: { type: "start_immediately" },
-    createdBy: "agent",
-    creationSource: "server",
-  };
-}
+import { limitRecoveryCommand } from "./usageLimitRecovery.ts";
 
 // Events that can make a thread a candidate or change its command; streaming items cannot.
 const affectsLimitRecovery = (event: OrchestrationV2DomainEvent) =>

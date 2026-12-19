@@ -142,6 +142,8 @@ const revertFiles = Effect.fn("revertFiles")(function* (input: {
       path,
       projections: {
         getShellSnapshot: () => Effect.succeed({ threads: [], archivedThreads: [] }),
+        getCheckpointScopeCwds: () => Effect.succeed(new Map()),
+        getLiveSessionCwds: () => Effect.succeed(new Map()),
       } as never,
       projects: {} as never,
     },

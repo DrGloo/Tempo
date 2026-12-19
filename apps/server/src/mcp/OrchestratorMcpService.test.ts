@@ -4351,8 +4351,12 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
       } = { project: existing.modelSelection },
     ) =>
       layerOrchestratorMcp({
-        settings:
-          defaults.environment === undefined ? {} : { defaultModelSelection: defaults.environment },
+        settings: {
+          ...(defaults.environment === undefined
+            ? {}
+            : { defaultModelSelection: defaults.environment }),
+          ...(defaults.routing === undefined ? {} : { defaultModelRouting: defaults.routing }),
+        },
         wrapGit: (real) => GitVcsDriver.GitVcsDriver.of({ ...real, ...git }),
         wrapThreads: (real) =>
           ThreadManagementService.ThreadManagementService.of({

@@ -311,7 +311,7 @@ describe("CodexAdapter runtime policy", () => {
       assert.deepEqual(alone.additionalContext, {
         "mcp_app_todos_list_todos_item-1": { kind: "untrusted", value: "Filtered to overdue" },
       });
-      const withT3 = yield* CodexAdapter.buildCodexTurnStartParams({
+      const withTempo = yield* CodexAdapter.buildCodexTurnStartParams({
         nativeThreadId: "native-app-context",
         codexInput: [{ type: "text", text: "what's on my list?" }],
         runtimePolicy: policy,
@@ -319,11 +319,11 @@ describe("CodexAdapter runtime policy", () => {
         hasTempoMcp: true,
         appContext,
       });
-      assert.deepEqual(withT3.additionalContext?.["mcp_app_todos_list_todos_item-1"], {
+      assert.deepEqual(withTempo.additionalContext?.["mcp_app_todos_list_todos_item-1"], {
         kind: "untrusted",
         value: "Filtered to overdue",
       });
-      assert.isDefined(withT3.additionalContext?.["tempo_runtime"]);
+      assert.isDefined(withTempo.additionalContext?.["tempo_runtime"]);
     }),
   );
 });

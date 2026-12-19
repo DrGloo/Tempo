@@ -256,7 +256,9 @@ describe("DocumentText", () => {
         [
           "tables",
           String.raw`{\rtf1\ansi Stock\par\trowd\cellx2000\cellx4000\pard\intbl Item\cell Qty\cell\row\trowd\cellx2000\cellx4000\pard\intbl Granny\tab Smith\par\pard\intbl apples\cell 3\cell\row\pard Total\tab 3\par}`,
-          "Stock\nItem\tQty\t\nGranny Smith apples\tempo\t\nTotal\tempo",
+          [["Stock"], ["Item", "Qty", ""], ["Granny Smith apples", "3", ""], ["Total", "3"]]
+            .map((cells) => cells.join("\t"))
+            .join("\n"),
         ],
         [
           "leading-empty-cell",
@@ -632,7 +634,9 @@ describe("DocumentText", () => {
             "## Sheet: Inventory West 9\nLantern\t33\nCells (×10⁶) vs 106\tH₂O, 1st",
             "## Sheet: Flags",
             "true\tfalse",
-            "46023.5 [Excel numFmtId=164; format=yyyy-mm-dd hh:mm; date system 1900]\tempo",
+            ["46023.5 [Excel numFmtId=164; format=yyyy-mm-dd hh:mm; date system 1900]", "3"].join(
+              "\t",
+            ),
           ],
         },
         {

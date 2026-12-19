@@ -353,14 +353,15 @@ const withInstructions = (
         "rpc.call",
       ].includes(String(e.frame.type)),
   );
-  const after = entries.findIndex(
+  // Instructions follow Tempo's MCP registration, which ends once the added server is listed.
+  const after = entries.findLastIndex(
     (e, i) =>
       i < first &&
       e.type === "emit_inbound" &&
       typeof e.frame === "object" &&
       e.frame !== null &&
       "operation" in e.frame &&
-      e.frame.operation === "mcp.add",
+      (e.frame.operation === "mcp.add" || e.frame.operation === "mcp.list"),
   );
   const at = after < 0 ? first : after + 1;
   return first < 0
@@ -602,6 +603,8 @@ const callAgain = (id = "call-again") => {
       executed: false,
     }),
     ev("session.tool.progress", { ...t, metadata: { sessionID: CHILD, status: "running" } }),
+    // A subagent's rules carry its agent's denies, read from the agent list.
+    ...req("agent.list", "<any>", agentList),
     ...req("session.update", { sessionID: CHILD, permissions: "<any>" }),
     returnedRunning(id),
   ];
@@ -767,6 +770,8 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
       ];
       const planRules = [
         rule("*", "*", "allow"),
+        // Plan asks before shell even in Full access: Plan's edit deny never matches shell.
+        rule("shell", "*", "ask"),
         rule("edit", "*", "deny"),
         ...planPaths,
         ...mcpRules,
@@ -2908,7 +2913,7 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
         yield* Effect.addFinalizer(() => mcp.clear(threadId));
         yield* setMcpSession(mcp);
         const server = "tempo-c26f2f1fb6fbbcc2";
-        const addT3 = out("mcp.add", {
+        const addTempo = out("mcp.add", {
           server,
           "location[directory]": WORK,
           config: {
@@ -2921,12 +2926,23 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
         const prompts: Array<unknown> = [];
         const { thread } = yield* openResumed(
           [
-            addT3,
+            addTempo,
             reply("mcp.add", null),
+            // A recreated Location answers the add while the server is still connecting.
+            ...req(
+              "mcp.list",
+              { "location[directory]": WORK },
+              {
+                location: { directory: WORK },
+                data: [{ name: server, status: { status: "connected" } }],
+              },
+            ),
             ...promptSeq(),
             execOk(),
-            addT3,
+            addTempo,
             reply("mcp.add", { status: 500, body: { message: "MCP unavailable" } }),
+            // A server left registered could still connect and change the catalog mid-turn.
+            ...req("mcp.remove", { server, "location[directory]": WORK }),
             ...req("session.instructions.entry.put", {
               sessionID: SESSION,
               key: "tempo",
@@ -2934,7 +2950,6 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
             }),
             ...promptSeq(),
             execOk(),
-            ...req("mcp.remove", { server, "location[directory]": WORK }),
           ],
           { onPrompt: (i) => prompts.push(i) },
         );

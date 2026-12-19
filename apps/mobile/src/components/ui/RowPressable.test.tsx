@@ -61,15 +61,20 @@ vi.mock("react-native-gesture-handler", () => ({
   PointerType: { TOUCH: 0, STYLUS: 1, MOUSE: 2 },
 }));
 
-import { RowPressable } from "./RowPressable";
+// RowPressable reads the device kind once at load, so each device imports it afresh.
+async function loadRowPressable() {
+  vi.resetModules();
+  return (await import("./RowPressable")).RowPressable;
+}
 
 describe("RowPressable", () => {
-  it("bypasses hover gesture, GestureDetector, and overlay View completely on iPhone", () => {
+  it("bypasses hover gesture, GestureDetector, and overlay View completely on iPhone", async () => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     mocks.os = "ios";
     mocks.isPad = false;
     mocks.hoverFactoryCalls = 0;
     mocks.detectorMounts = 0;
+    const RowPressable = await loadRowPressable();
 
     const container = document.createElement("div");
     const root = createRoot(container);
@@ -92,7 +97,7 @@ describe("RowPressable", () => {
     }
   });
 
-  it("mounts GestureDetector on iPad and renders the hover overlay lazily while hovered", () => {
+  it("mounts GestureDetector on iPad and renders the hover overlay lazily while hovered", async () => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     mocks.os = "ios";
     mocks.isPad = true;
@@ -100,6 +105,7 @@ describe("RowPressable", () => {
     mocks.detectorMounts = 0;
     mocks.lastBegin = null;
     mocks.lastFinalize = null;
+    const RowPressable = await loadRowPressable();
 
     const container = document.createElement("div");
     const root = createRoot(container);
