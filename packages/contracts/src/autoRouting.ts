@@ -298,6 +298,7 @@ export const AutoRouteResult = Schema.Union([AutoRouteSelectedResult, AutoRouteB
 export type AutoRouteResult = typeof AutoRouteResult.Type;
 
 export interface AutoRouteInput {
+  readonly exhaustedModels?: ReadonlyArray<AutoRouteModelRef>;
   readonly dimensions?: AutoDimensions | undefined;
   readonly incumbent?: AutoIncumbent | undefined;
   readonly requireIndependentReview?: boolean | undefined;

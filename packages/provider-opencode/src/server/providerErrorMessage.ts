@@ -1,11 +1,21 @@
-const QUOTA_EXCEEDED_PATTERN =
-  /"code"\s*:\s*"quota_exceeded"|\bexceeded your (?:current |monthly |weekly |daily )?quota\b/i;
+function quotaCode(text: string | undefined): boolean {
+  if (!text?.includes("quota_exceeded")) return false;
+  try {
+    const payload: unknown = JSON.parse(text.replace(/^Payment Required:\s*/i, ""));
+    if (!payload || typeof payload !== "object") return false;
+    const error = "error" in payload ? payload.error : payload;
+    return (
+      !!error && typeof error === "object" && "code" in error && error.code === "quota_exceeded"
+    );
+  } catch {
+    return false;
+  }
+}
 
-export function isQuotaExceededErrorText(message?: string, body?: string): boolean {
-  return (
-    (message !== undefined && QUOTA_EXCEEDED_PATTERN.test(message)) ||
-    (body !== undefined && QUOTA_EXCEEDED_PATTERN.test(body))
-  );
+export function paymentQuota(message: string | undefined, body: string | undefined) {
+  if (quotaCode(body) || quotaCode(message)) return "confirmed";
+  const wording = /\bexceeded your (?:current |monthly |weekly |daily )?quota\b/i;
+  return wording.test(message ?? "") || wording.test(body ?? "") ? "reported" : undefined;
 }
 
 /** OpenCode stores `<none>` when it cannot read the provider body. */

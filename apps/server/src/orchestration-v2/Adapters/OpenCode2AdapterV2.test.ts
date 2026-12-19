@@ -631,6 +631,24 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
       },
     },
     {
+      name: "a body-only quota code (402)",
+      failureClass: "usage_limit",
+      error: {
+        type: "provider.quota",
+        status: 402,
+        message: "Payment Required",
+        response: { body: '{"error":{"code":"quota_exceeded"}}' },
+      },
+    },
+    {
+      name: "an unrelated error quoting quota text",
+      failureClass: "provider_error",
+      error: {
+        type: "provider.unknown",
+        message: "Invalid prompt: You have exceeded your monthly quota",
+      },
+    },
+    {
       name: "a provider.quota usage window (429)",
       failureClass: "usage_limit",
       error: {
@@ -716,7 +734,6 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
           message,
           retryable: null,
           resetAt: "2026-11-02T20:00:00.000Z",
-          rejection: "quota",
         });
       }),
   );
