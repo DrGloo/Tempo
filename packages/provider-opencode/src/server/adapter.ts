@@ -73,7 +73,7 @@ import {
 } from "@drgloo/provider-core/server/orchestrationInstructions";
 import { buildRuntimeInstructions } from "@drgloo/provider-core/server/runtimeInstructions";
 import * as OpenCodeRuntime from "./OpenCodeRuntime.ts";
-import { readableProviderErrorMessage } from "./providerErrorMessage.ts";
+import { paymentQuota, readableProviderErrorMessage } from "./providerErrorMessage.ts";
 import * as IdAllocator from "@drgloo/provider-core/server/IdAllocator";
 import * as ProviderContinuationRequests from "@drgloo/provider-core/server/ProviderContinuationRequests";
 import { makeProviderFailure } from "@drgloo/provider-core/server/failure";
@@ -3352,11 +3352,22 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                       (state): state is OpenCodeThreadState => state !== undefined,
                     );
               const error = event.properties.error;
-              const usageLimit = error?.name === "APIError" && error.data.statusCode === 429;
+              const message = openCodeErrorMessage(event);
+              const status =
+                event.properties.sessionID !== undefined && error?.name === "APIError"
+                  ? error.data.statusCode
+                  : undefined;
+              const quota =
+                status === 402
+                  ? paymentQuota(message, recordString(error?.data, "responseBody"))
+                  : undefined;
+              const usageLimit = status === 429 || quota !== undefined;
+              const refused = status === 429 || quota === "confirmed";
               const failure = makeProviderFailure({
-                message: openCodeErrorMessage(event),
+                message,
                 code: error?.name ?? null,
                 class: usageLimit ? "usage_limit" : "provider_error",
+                ...(refused ? { rejection: "quota" as const } : {}),
               });
               if (
                 !isMessageAbortedError(event) &&

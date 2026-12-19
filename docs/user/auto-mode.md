@@ -40,6 +40,8 @@ Stop the thread to stop all of its agents. You can also stop a single agent from
 
 If no connected model can run the task, nothing is sent to any provider. The thread shows which providers were skipped and why, for example "Provider is not signed in" or a spent usage limit. Choose a model yourself or fix the provider in **Settings → Providers**, then send again. Auto checks again every time you send.
 
+When a provider confirms that a model has hit its quota, Auto skips that model on that provider until the reported reset time, or for 15 minutes if no reset time is available. This applies across threads and clears when the server restarts. You can still pick the model manually.
+
 Auto never turns on a provider, signs you in, or asks for credentials. It only uses providers that are already set up and working.
 
 ## Settings

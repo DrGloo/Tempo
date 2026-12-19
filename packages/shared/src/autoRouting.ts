@@ -376,7 +376,11 @@ function modelFilterReason(
   if (input.exclude?.models?.some((ref) => sameModel({ provider, model }, ref)) === true) {
     return "excluded";
   }
-  if (exhaustedUsageWindow(provider, input.now, model.slug)) return "exhausted";
+  if (
+    input.exhaustedModels?.some((ref) => sameModel({ provider, model }, ref)) ||
+    exhaustedUsageWindow(provider, input.now, model.slug)
+  )
+    return "exhausted";
   if (!meetsTier(model.tier, minimum)) return "below_required_tier";
   return null;
 }

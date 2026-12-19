@@ -1,3 +1,4 @@
+import * as AutoQuota from "./AutoQuota.ts";
 import {
   type AutoWorkflow,
   type AutoRouteModelRef,
@@ -118,6 +119,7 @@ const noDelegation =
   /(?:\b(?:no (?:sub[- ]?agents?|delegation|agents?|(?:automatic |independent |external )?reviews?)|(?:do not|don['’]t) (?:delegate|spawn|(?:run|request|use) (?:an? )?(?:(?:automatic |independent |external )?reviews?|(?:sub[- ]?)?agents?))|single model|sin agentes|sans agents|ohne agenten|sem agentes)\b|不要委派|不要使用子代理|委任しない)/i;
 
 const make = Effect.gen(function* () {
+  const quota = yield* AutoQuota.AutoQuota;
   const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const providerAdapters = yield* ProviderAdapterRegistry.ProviderAdapterRegistryV2;
@@ -173,6 +175,7 @@ const make = Effect.gen(function* () {
           }
         : input.exclude;
     const request = {
+      exhaustedModels: quota.active(now),
       dimensions,
       requiresTools: dimensions.tools !== undefined,
       requireIndependentReview: peer !== undefined,
@@ -451,4 +454,4 @@ const make = Effect.gen(function* () {
   return AutoRouter.of({ route });
 });
 
-export const layer = Layer.effect(AutoRouter, make);
+export const layer = Layer.effect(AutoRouter, make).pipe(Layer.provide(AutoQuota.layer));

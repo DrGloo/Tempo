@@ -494,7 +494,11 @@ describe("OpenCodeAdapterV2", () => {
     }).pipe(Effect.provide(Layer.merge(IdAllocator.layer, McpProviderSessions.layer))),
   );
 
-  it.effect("classifies APIError 429 as a usage limit", () =>
+  it.effect.each([
+    { statusCode: 429, scoped: true },
+    { statusCode: 402, scoped: true },
+    { statusCode: 402, scoped: false },
+  ])("classifies APIError $statusCode with scoped=$scoped", ({ statusCode, scoped }) =>
     Effect.gen(function* () {
       const nativeEvents = asyncEventStream();
       const harness = yield* makeOpenCodeRuntimeHarness("usage-limit", "root", {
@@ -516,12 +520,15 @@ describe("OpenCodeAdapterV2", () => {
         nativeEvents.push({
           type: "session.error",
           properties: {
-            sessionID: "root",
+            ...(scoped ? { sessionID: "root" } : {}),
             error: {
               name: "APIError",
               data: {
                 message: "Provider rejected request",
-                statusCode: 429,
+                statusCode,
+                ...(statusCode === 402
+                  ? { responseBody: '{"error":{"code":"quota_exceeded"}}' }
+                  : {}),
                 isRetryable: true,
               },
             },
@@ -532,7 +539,8 @@ describe("OpenCodeAdapterV2", () => {
         (event) => event.type === "turn.terminal",
       );
       assert.equal(terminal?.status, "failed");
-      assert.equal(terminal?.failure?.class, "usage_limit");
+      assert.equal(terminal?.failure?.class, scoped ? "usage_limit" : "provider_error");
+      assert.equal(terminal?.failure?.rejection, scoped ? "quota" : undefined);
     }).pipe(Effect.provide(Layer.merge(IdAllocator.layer, McpProviderSessions.layer))),
   );
 

@@ -621,6 +621,34 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
       },
     },
     {
+      name: "a monthly quota exceeded provider.quota (402)",
+      failureClass: "usage_limit",
+      error: {
+        type: "provider.quota",
+        message:
+          'Payment Required: {"error":{"message":"You have exceeded your monthly quota","code":"quota_exceeded"}}',
+        status: 402,
+      },
+    },
+    {
+      name: "a body-only quota code (402)",
+      failureClass: "usage_limit",
+      error: {
+        type: "provider.quota",
+        status: 402,
+        message: "Payment Required",
+        response: { body: '{"error":{"code":"quota_exceeded"}}' },
+      },
+    },
+    {
+      name: "an unrelated error quoting quota text",
+      failureClass: "provider_error",
+      error: {
+        type: "provider.unknown",
+        message: "Invalid prompt: You have exceeded your monthly quota",
+      },
+    },
+    {
       name: "a provider.quota usage window (429)",
       failureClass: "usage_limit",
       error: {
@@ -676,6 +704,7 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
         code: error.type,
         message: error.message,
         retryable: null,
+        ...(failureClass === "usage_limit" ? { rejection: "quota" } : {}),
       });
     }),
   );
@@ -4292,7 +4321,7 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
         ],
         gate,
       );
-      const failed = { ...retrying, retryable: null };
+      const failed = { ...retrying, retryable: null, rejection: "quota" as const };
       const lastRetry = { attempt: 2, maxAttempts: null, retryDelayMs: 4_000 };
       const rows = errorRows(seen);
       assert.deepEqual(
