@@ -69,7 +69,7 @@ import * as ProviderHost from "@drgloo/provider-core/server/ProviderHost";
 import * as OpenCode2Client from "./OpenCode2Client.ts";
 import * as OpenCode2Server from "./OpenCode2Server.ts";
 import * as OpenCodeRuntime from "../OpenCodeRuntime.ts";
-import { readableProviderErrorMessage } from "../providerErrorMessage.ts";
+import { paymentQuota, readableProviderErrorMessage } from "../providerErrorMessage.ts";
 import * as McpProviderSession from "@drgloo/provider-core/server/mcpSession";
 import * as McpProviderSessions from "@drgloo/provider-core/server/McpProviderSessions";
 import { buildRuntimeInstructions } from "@drgloo/provider-core/server/runtimeInstructions";
@@ -680,16 +680,20 @@ const claudeUsageLimit = (message: string | undefined) =>
     ? { resetAt: /\bResets at (\d{4}-\d\d-\d\dT[\d:.]+Z)\.?\s*$/.exec(message)?.[1] ?? null }
     : undefined;
 
-// OpenCode types an empty balance as provider.quota too, but it answers
-// that with HTTP 402 and it never resets. Usage windows and budgets are 429.
-const isUsageLimit = (error: {
+// OpenCode types an empty balance as provider.quota too, with HTTP 402 that never resets;
+// quota_exceeded / monthly quota 402s and 429 usage windows are real usage limits.
+const quotaEvidence = (error: {
   readonly type: string;
   readonly status?: number | undefined;
   readonly message: string;
-}) =>
-  (error.type === "provider.quota" && error.status !== 402) ||
-  error.type === "provider.rate-limit" ||
-  claudeUsageLimit(error.message) !== undefined;
+  readonly response?: { readonly body?: string | undefined } | undefined;
+}) => {
+  if (error.status === 402) {
+    return paymentQuota(error.message, error.response?.body);
+  }
+  if (error.type === "provider.quota" || error.type === "provider.rate-limit") return "confirmed";
+  return claudeUsageLimit(error.message) ? "reported" : undefined;
+};
 
 // ChatGPT-backed OpenAI models put the usage-limit reset in the 429 body as Unix seconds.
 const decodeUsageLimitBody = Schema.decodeUnknownOption(
@@ -1881,7 +1885,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
         failure: makeProviderFailure({
           message: readableProviderErrorMessage(error.message, error.status, error.response?.body),
           code: error.type,
-          class: isUsageLimit(error) ? "usage_limit" : "provider_error",
+          class: quotaEvidence(error) ? "usage_limit" : "provider_error",
           retryable: true,
         }),
         startedAt: turn.retry?.startedAt ?? (yield* DateTime.now),
@@ -3402,13 +3406,15 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           return yield* endExecution(state, turn, { status: "interrupted" });
         case "session.execution.failed": {
           const { type, message, status, response } = event.data.error;
+          const quota = quotaEvidence(event.data.error);
           return yield* endExecution(state, turn, {
             status: "failed",
             failure: makeProviderFailure({
               message: readableProviderErrorMessage(message, status, response?.body),
               code: type,
-              class: isUsageLimit(event.data.error) ? "usage_limit" : "provider_error",
+              class: quota ? "usage_limit" : "provider_error",
               resetAt: claudeUsageLimit(message)?.resetAt ?? usageLimitResetAt(response?.body),
+              ...(quota === "confirmed" ? { rejection: "quota" as const } : {}),
             }),
           });
         }

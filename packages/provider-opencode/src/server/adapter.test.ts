@@ -800,7 +800,6 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
     [
       { message: "provider says no", statusCode: 503, responseBody: "<title>Unavailable</title>" },
       "provider says no",
-      undefined,
     ],
     [
       {
@@ -809,29 +808,20 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
         responseBody: "<title>https://user:secret@example.com/error?token=secret</title>",
       },
       "https://example.com/error (HTTP 503).",
-      undefined,
     ],
-    [
-      { message: "Provider rejected request", statusCode: 429, isRetryable: true },
-      "Provider rejected request",
-      "usage_limit",
-    ],
-  ] as const)(
-    "reports sanitized and classified APIError failures (%s)",
-    ([data, expected, failureClass]) =>
-      Effect.gen(function* () {
-        const { harness, thread, push } = yield* openHarness({ suffix: "provider-error" });
-        const turn = yield* thread.startTurn("hello");
-        yield* push(ev.error("APIError", data));
-        const terminal = yield* turn.awaitTerminal();
-        assert.equal(terminal.status, "failed");
-        assert.strictEqual(
-          harness.eventsOf("provider_session.updated").at(-1)?.providerSession.lastError,
-          expected,
-        );
-        assert.strictEqual(terminal.failure?.message, expected);
-        if (failureClass !== undefined) assert.equal(terminal.failure?.class, failureClass);
-      }),
+  ] as const)("reports sanitized APIError failures (%s)", ([data, expected]) =>
+    Effect.gen(function* () {
+      const { harness, thread, push } = yield* openHarness({ suffix: "provider-error" });
+      const turn = yield* thread.startTurn("hello");
+      yield* push(ev.error("APIError", data));
+      const terminal = yield* turn.awaitTerminal();
+      assert.equal(terminal.status, "failed");
+      assert.strictEqual(
+        harness.eventsOf("provider_session.updated").at(-1)?.providerSession.lastError,
+        expected,
+      );
+      assert.strictEqual(terminal.failure?.message, expected);
+    }),
   );
 
   it.effect(
@@ -925,6 +915,29 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
           ["/workspace"],
         );
       }),
+  );
+
+  it.effect.each([
+    { statusCode: 429, scoped: true },
+    { statusCode: 402, scoped: true },
+    { statusCode: 402, scoped: false },
+  ])("classifies APIError $statusCode with scoped=$scoped", ({ statusCode, scoped }) =>
+    Effect.gen(function* () {
+      const { thread, push } = yield* openHarness({ suffix: "usage-limit" });
+      const turn = yield* thread.startTurn("hello");
+      const { properties, ...event } = ev.error("APIError", {
+        message: "Provider rejected request",
+        statusCode,
+        ...(statusCode === 402 ? { responseBody: '{"error":{"code":"quota_exceeded"}}' } : {}),
+        isRetryable: true,
+      });
+      const { sessionID: _, ...unscoped } = properties;
+      yield* push({ ...event, properties: scoped ? properties : unscoped });
+      const terminal = yield* turn.awaitTerminal();
+      assert.equal(terminal.status, "failed");
+      assert.equal(terminal.failure?.class, scoped ? "usage_limit" : "provider_error");
+      assert.equal(terminal.failure?.rejection, scoped ? "quota" : undefined);
+    }),
   );
 
   it.effect("applies runtime policy changes to legacy and active subagent sessions", () =>

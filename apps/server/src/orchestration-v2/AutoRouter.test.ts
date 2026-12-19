@@ -18,6 +18,7 @@ import type { ProviderInstance } from "@drgloo/provider-core/server/driver";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as AutoQuota from "./AutoQuota.ts";
 import * as AutoRouter from "./AutoRouter.ts";
 import { ClaudeProviderCapabilities } from "./Adapters/ClaudeAdapter.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
@@ -158,6 +159,23 @@ const selected = <A extends { readonly status: string }>(result: A) => {
 };
 
 describe("AutoRouter.route", () => {
+  it.effect("expires model refusals at the reported reset or after fifteen minutes", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(now);
+      const quota = yield* AutoQuota.AutoQuota;
+      const first = { instanceId: ProviderInstanceId.make("first"), model: "shared" };
+      const second = { ...first, instanceId: ProviderInstanceId.make("second") };
+      yield* quota.record(first, "2026-11-25T12:01:00.000Z");
+      yield* quota.record(second);
+      assert.lengthOf(quota.active(now), 2);
+      assert.deepEqual(
+        quota.active(now + 60_000).map((entry) => entry.providerInstanceId),
+        [second.instanceId],
+      );
+      assert.lengthOf(quota.active(now + 15 * 60_000), 0);
+    }).pipe(Effect.provide(AutoQuota.layer)),
+  );
+
   it.effect("checks a committed queue choice without silently substituting another model", () =>
     Effect.gen(function* () {
       const providers = [provider("local", "local", [model("other", "standard")])];

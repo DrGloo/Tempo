@@ -655,16 +655,29 @@ it.effect("a failure without the adapter's attestation is never retried", () =>
   }),
 );
 
-it.effect("a lead that reasoned before the refusal is never retried", () =>
-  Effect.gen(function* () {
-    const result = yield* runSingleSend({
+it.effect("a refusal after work skips recovery but excludes the model on the next send", () =>
+  withLead(
+    {
       name: "lead-recovery-partial-work",
       script: ["reason-then-reject", "complete"],
       providers: twoProviders,
-    });
-    assert.lengthOf(result.turns, 1);
-    assert.isTrue(Option.isNone(result.claim));
-  }),
+    },
+    (lead) =>
+      Effect.gen(function* () {
+        yield* lead.send("first", "start_immediately");
+        yield* lead.settle;
+        assert.lengthOf(lead.turns, 1);
+        assert.isTrue(Option.isNone((yield* lead.read).claim));
+        yield* lead.send("second", "start_immediately");
+        yield* lead.settle;
+        const { runs, first } = yield* lead.read;
+        assert.lengthOf(lead.turns, 2);
+        assert.notEqual(
+          runs.find((run) => run.ordinal === 2)!.modelSelection.model,
+          first.modelSelection.model,
+        );
+      }),
+  ),
 );
 
 it.effect("only the CLI's notice in a refused turn without output is read as no work", () =>

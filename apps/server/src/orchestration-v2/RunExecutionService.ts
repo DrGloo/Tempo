@@ -1,3 +1,4 @@
+import * as AutoQuota from "./AutoQuota.ts";
 import { autoTurnPrompt } from "./autoTurnInstructions.ts";
 import { makeAssistantStreamingFilter } from "./assistantStreaming.ts";
 import { resolveProjectSettings } from "@drgloo/shared/projectSettings";
@@ -797,6 +798,7 @@ export const layer: Layer.Layer<
     const viewers = yield* ThreadViewers;
     const eventSink = yield* EventSink.EventSinkV2;
     const idAllocator = yield* IdAllocator.IdAllocatorV2;
+    const quota = yield* AutoQuota.AutoQuota;
     const providerEventIngestor = yield* ProviderEventIngestor.ProviderEventIngestorV2;
     const serverSettings = yield* ServerSettings.ServerSettingsService;
     const backgroundCompactionEnabled = serverSettings.getSettings.pipe(
@@ -2000,6 +2002,22 @@ export const layer: Layer.Layer<
           if (isRootProviderThreadUpdate && rootTerminalAlreadySeen && storedEvents.length === 0) {
             yield* Ref.set(providerThreadOwnerLost, true);
           }
+          if (
+            deliveredEvent.type === "turn.terminal" &&
+            deliveredEvent.status === "failed" &&
+            deliveredEvent.providerThreadId === input.providerThread.id
+          ) {
+            for (const { event: stored } of storedEvents) {
+              if (
+                stored.type === "turn-item.updated" &&
+                stored.payload.type === "error" &&
+                stored.payload.failure.class === "usage_limit" &&
+                stored.payload.failure.rejection === "quota"
+              ) {
+                yield* quota.record(input.modelSelection, stored.payload.failure.resetAt);
+              }
+            }
+          }
           return storedEvents.length;
         });
         // Routing can mark the turn ended before its final checkpoint commits. Keep the
@@ -2763,4 +2781,4 @@ export const layer: Layer.Layer<
       }),
     } satisfies RunExecutionServiceV2Shape);
   }),
-);
+).pipe(Layer.provide(AutoQuota.layer));

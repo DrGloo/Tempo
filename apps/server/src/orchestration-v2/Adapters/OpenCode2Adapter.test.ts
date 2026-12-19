@@ -909,11 +909,36 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
     }),
   );
 
-  // OpenCode types an empty balance as provider.quota (HTTP 402); usage windows arrive as 429.
+  // OpenCode types an empty balance as provider.quota (HTTP 402); quota_exceeded 402s and 429 usage windows are usage limits.
   it.effect.each([
     [
       "provider_error",
       { type: "provider.quota", message: "Insufficient account funds", status: 402 },
+      undefined,
+    ],
+    [
+      "usage_limit",
+      {
+        type: "provider.quota",
+        message:
+          'Payment Required: {"error":{"message":"You have exceeded your monthly quota","code":"quota_exceeded"}}',
+        status: 402,
+      },
+      undefined,
+    ],
+    [
+      "usage_limit",
+      {
+        type: "provider.quota",
+        message: "Payment Required",
+        status: 402,
+        response: { body: '{"error":{"code":"quota_exceeded"}}' },
+      },
+      undefined,
+    ],
+    [
+      "provider_error",
+      { type: "provider.unknown", message: "Invalid prompt: You have exceeded your monthly quota" },
       undefined,
     ],
     [
@@ -965,6 +990,10 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
         code: error.type,
       });
       assert.equal(terminal.failure?.resetAt, resetAt);
+      assert.equal(
+        terminal.failure?.rejection,
+        failureClass === "usage_limit" ? "quota" : undefined,
+      );
       assert.equal(errorItems(harness)[0]?.failure?.class, failureClass);
     }),
   );
@@ -3588,7 +3617,7 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
         );
         assert.deepInclude(term, {
           status: "failed",
-          failure: { ...retrying, retryable: null },
+          failure: { ...retrying, retryable: null, rejection: "quota" },
           failureItemOrdinal: ordinal,
           retry: lastRetry,
           retryStartedAt: startedAt,
