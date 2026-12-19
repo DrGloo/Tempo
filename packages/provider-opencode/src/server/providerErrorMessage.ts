@@ -1,3 +1,13 @@
+const QUOTA_EXCEEDED_PATTERN =
+  /"code"\s*:\s*"quota_exceeded"|\bexceeded your (?:current |monthly |weekly |daily )?quota\b/i;
+
+export function isQuotaExceededErrorText(message?: string, body?: string): boolean {
+  return (
+    (message !== undefined && QUOTA_EXCEEDED_PATTERN.test(message)) ||
+    (body !== undefined && QUOTA_EXCEEDED_PATTERN.test(body))
+  );
+}
+
 /** OpenCode stores `<none>` when it cannot read the provider body. */
 export function readableProviderErrorMessage(
   message?: string,
