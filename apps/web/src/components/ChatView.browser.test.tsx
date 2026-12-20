@@ -1879,3 +1879,54 @@ it("F2 right after clicking the open thread's sidebar row still starts its renam
   // The focused surface (a terminal, when one has focus) must not also receive the F2.
   expect(focusedKeys).toEqual([]);
 });
+
+it("keeps the wallpaper visible through every chat layer and restores solid mode", async () => {
+  const style = document.createElement("style");
+  style.textContent = stylesheet;
+  document.head.append(style);
+  using _style = { [Symbol.dispose]: () => style.remove() };
+  using _environment = installFakeEnvironment([]);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const draftId = DraftId.make("draft-glass");
+  useComposerDraftStore
+    .getState()
+    .setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId, {
+      threadId: ThreadId.make("thread-glass"),
+    });
+  const router = getRouter(createMemoryHistory({ initialEntries: [`/draft/${draftId}`] }));
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, {
+    // AppRoot brings its own router.
+    router: false,
+  });
+  await expect.element(page.getByTestId("composer-editor")).toBeVisible();
+  const root = document.documentElement;
+  const originalBackground = root.getAttribute("data-theme-background");
+  using _background = {
+    [Symbol.dispose]: () => {
+      if (originalBackground === null) root.removeAttribute("data-theme-background");
+      else root.setAttribute("data-theme-background", originalBackground);
+    },
+  };
+  root.setAttribute("data-theme-background", "");
+  const conversation = document.querySelector<HTMLElement>('[data-workspace-area="conversation"]')!;
+  expect(conversation).not.toBeNull();
+  for (
+    let layer: HTMLElement | null = conversation;
+    layer && layer !== document.body;
+    layer = layer.parentElement
+  ) {
+    expect(getComputedStyle(layer).backgroundColor, layer.outerHTML.slice(0, 200)).toBe(
+      "rgba(0, 0, 0, 0)",
+    );
+  }
+  expect(getComputedStyle(conversation).backgroundImage).toContain("linear-gradient");
+  const header = document.querySelector<HTMLElement>("[data-chat-header]")!;
+  expect(getComputedStyle(header).backgroundColor).toBe("rgba(0, 0, 0, 0)");
+  expect(getComputedStyle(header).backgroundImage).toContain("linear-gradient");
+  root.removeAttribute("data-theme-background");
+  expect(getComputedStyle(conversation).backgroundColor).not.toBe("rgba(0, 0, 0, 0)");
+});
