@@ -21,9 +21,7 @@ export function usePlaygroundCommands(environmentId: EnvironmentId, room: Playgr
   const gt = useGT();
   const [pending, setPending] = useState<RoomAction | null>(null);
 
-  const run = async (action: RoomAction, text?: string): Promise<boolean> => {
-    if (pending !== null) return false;
-    setPending(action);
+  const execute = async (action: RoomAction, text?: string): Promise<boolean> => {
     try {
       await sendPlaygroundCommand(environmentId, {
         action,
@@ -52,9 +50,13 @@ export function usePlaygroundCommands(environmentId: EnvironmentId, room: Playgr
         });
       }
       return false;
-    } finally {
-      setPending(null);
     }
+  };
+
+  const run = async (action: RoomAction, text?: string): Promise<boolean> => {
+    if (pending !== null) return false;
+    setPending(action);
+    return execute(action, text).finally(() => setPending(null));
   };
 
   return { pending, run };

@@ -214,9 +214,8 @@ export function PlaygroundSetup({
         title: gt("Could not start the room"),
         description: message,
       });
-    } finally {
-      setSubmitting(false);
     }
+    setSubmitting(false);
   };
 
   const seatLabel = (index: number) =>
