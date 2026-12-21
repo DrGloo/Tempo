@@ -2,7 +2,7 @@ import type { PlaygroundEntry, PlaygroundRoom, PlaygroundSeat } from "@drgloo/co
 
 export const PLAYGROUND_MIN_SEATS = 2;
 export const PLAYGROUND_MAX_SEATS = 4;
-export const PLAYGROUND_MAX_TURNS = 20;
+const PLAYGROUND_MAX_TURNS = 20;
 
 export type PlaygroundStatus = PlaygroundRoom["status"];
 
