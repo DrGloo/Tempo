@@ -1,5 +1,5 @@
 import { useGT } from "gt-react";
-import { SearchIcon, SquarePenIcon, XIcon } from "lucide-react";
+import { SearchIcon, SquarePenIcon, UsersIcon, XIcon } from "lucide-react";
 import {
   type ComponentProps,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -18,6 +18,8 @@ export interface SidebarThreadHeaderProps {
   hasProjects: boolean;
   projectScope: ReactNode;
   onNewThread: (event: ReactMouseEvent) => void;
+  onOpenPlayground: (() => void) | undefined;
+  playgroundShortcutLabel: string | null | undefined;
   newThreadDisabled: boolean;
   newThreadShortcutLabel: string | null | undefined;
   newThreadInProjectShortcutLabel: string | null | undefined;
@@ -37,6 +39,8 @@ export function SidebarThreadHeader({
   hasProjects,
   projectScope,
   onNewThread,
+  onOpenPlayground,
+  playgroundShortcutLabel,
   newThreadDisabled,
   newThreadShortcutLabel,
   newThreadInProjectShortcutLabel,
@@ -104,6 +108,20 @@ export function SidebarThreadHeader({
       </div>
       <div className="flex shrink-0 items-center">
         {hasProjects ? projectScope : null}
+        {onOpenPlayground && (
+          <SidebarHeaderIconButton
+            label={gt("Agents Playground")}
+            tooltip={
+              playgroundShortcutLabel
+                ? gt("Agents Playground ({shortcut})", { shortcut: playgroundShortcutLabel })
+                : gt("Agents Playground")
+            }
+            disabled={newThreadDisabled}
+            onClick={onOpenPlayground}
+          >
+            <UsersIcon />
+          </SidebarHeaderIconButton>
+        )}
         <SidebarHeaderIconButton
           label={gt("New thread")}
           tooltip={

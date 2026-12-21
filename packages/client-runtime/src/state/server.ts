@@ -1488,6 +1488,11 @@ export function createServerEnvironmentAtoms<R, E>(
       ).pipe(Atom.withLabel("environment-data:server:workflows:about-everywhere")),
   );
 
+  const playground = createEnvironmentRpcCommand(runtime, {
+    label: "environment-data:server:playground",
+    tag: WS_METHODS.playground,
+  });
+
   return {
     configValueAtom,
     skillMentionsAtom,
@@ -2131,6 +2136,20 @@ export function createServerEnvironmentAtoms<R, E>(
         key: ({ environmentId, input }) => JSON.stringify([environmentId, input.runId, input.name]),
       },
     }),
+    playgroundChanges: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:server:playground-changes",
+      tag: WS_METHODS.playgroundChanges,
+      idleTtlMs: 0,
+    }),
+    playground,
+    playgroundAvailable: Atom.family((id: EnvironmentId | null) =>
+      Atom.make(
+        (get) =>
+          id !== null &&
+          get(configValueAtom(id))?.environment.capabilities.agentsPlayground === true &&
+          get(playground.permissionAtom(id)),
+      ),
+    ),
     resumeWorkflowRun: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:workflows:resume",
       tag: WS_METHODS.workflowsResume,

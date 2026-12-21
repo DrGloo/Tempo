@@ -1,3 +1,4 @@
+import { PlaygroundDispatch, needsPlaygroundDispatch } from "../playground/ownership.ts";
 import { graphemeSegmenter } from "../utils/graphemePrefix.ts";
 
 import type {
@@ -20538,6 +20539,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     cancelledTask?: OrchestrationV2Subagent,
     pendingRestartStop?: PendingRestartStop,
   ): Effect.fn.Return<OrchestratorV2DispatchResult, OrchestratorV2Error> {
+    const target = commandThreadId(command);
+    if (needsPlaygroundDispatch(target, command.type) && (yield* PlaygroundDispatch) !== target) {
+      return yield* new OrchestratorCommandRejectedError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "Use the Agents Playground room to control this participant.",
+      });
+    }
     // Invalidate before planning: a turn may start while this command holds the lock.
     if (
       command.type === "message.dispatch" ||

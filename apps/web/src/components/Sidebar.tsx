@@ -270,6 +270,8 @@ import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrom
 import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
 import { restoreFocusOnThreadReenter } from "../lib/terminalFocus";
+import { SidebarPlaygroundRooms } from "./sidebar/SidebarPlaygroundRooms";
+import { usePlaygroundEnvironments } from "./playground/usePlayground";
 import { SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { resolveSidebarRowLayout } from "./sidebar/sidebarRowLayout";
 import { SidebarProjectScopeMenu } from "./sidebar/SidebarProjectScopeMenu";
@@ -1226,7 +1228,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const isSearchingThreads = threadSearchQuery.trim().length > 0;
   const showRecentSearches = searchFocused && !isSearchingThreads && recentSearches.length > 0;
   const showThreadList = !isSearchingThreads && !showRecentSearches;
-  const allThreads = useQuietThreadShells(isSearchingThreads);
+  const playgroundEnabled = usePlaygroundEnvironments().length > 0;
+  const allThreads = useQuietThreadShells(isSearchingThreads).filter(
+    (thread) => !thread.id.startsWith("playground:"),
+  );
   const threads =
     excludedEnvironmentIds.size === 0
       ? allThreads
@@ -3711,6 +3716,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 />
               }
               onNewThread={handleNewThreadClick}
+              onOpenPlayground={
+                !playgroundEnabled
+                  ? undefined
+                  : () => {
+                      if (isMobile) setOpenMobile(false);
+                      void router.navigate({ to: "/playground" });
+                    }
+              }
+              playgroundShortcutLabel={shortcutLabelForCommand(keybindings, "playground.open")}
               newThreadDisabled={projects.length === 0}
               newThreadShortcutLabel={newThreadShortcutLabel}
               newThreadInProjectShortcutLabel={newThreadInProjectShortcutLabel}
@@ -3725,6 +3739,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               activeSearchResultIndex={activeSearchResultIndex}
               onClearSearch={clearThreadSearch}
             />
+            <SidebarPlaygroundRooms />
           </SidebarGroup>
         }
       >

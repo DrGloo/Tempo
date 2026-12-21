@@ -1,3 +1,4 @@
+import { Button } from "../../components/ui/Button";
 import { threadOpens } from "../../state/threadOpens";
 import { useLocale } from "gt-react-native";
 import type { useMissingWorkspace } from "./useThreadWorkspace";
@@ -663,6 +664,7 @@ function ThreadDetailBody(
   const agentsSegment = resolveSubagentPillSegment(turnSubagents, messages);
   const defaultComposerEditorRef = useRef<ComposerEditorHandle>(null);
   const composerEditorRef = props.draftMode?.editorRef ?? defaultComposerEditorRef;
+  const playgroundId = /^playground:([^:]+):/.exec(props.selectedThread.id)?.[1];
   const isProviderSubagent = isProviderNativeSubagentThread(props.selectedThread.source);
   const editingRunId = props.queuedRunEdit?.runId ?? null;
   // oxlint-disable-next-line tempo/no-unreasoned-state-sync -- focuses the composer editor on the next animation frame when a queued run edit starts
@@ -1671,6 +1673,7 @@ function ThreadDetailBody(
 
   const canCiteAssistantText =
     props.composerDraftKey !== null &&
+    !playgroundId &&
     !isProviderSubagent &&
     !composerSlotHidden &&
     !props.isSavingQueuedEdit &&
@@ -2238,7 +2241,23 @@ function ThreadDetailBody(
                 </View>
 
                 <View style={composerSlotHidden ? { display: "none" } : undefined}>
-                  {isProviderSubagent ? (
+                  {playgroundId ? (
+                    <View
+                      className="self-center px-3 pt-1.5"
+                      style={{ paddingBottom: composerBottomInset + 6 }}
+                    >
+                      <Button
+                        label={gt("Agents Playground")}
+                        onPress={() =>
+                          navigation.navigate(
+                            "Playground",
+                            { environmentId: props.environmentId, roomId: playgroundId },
+                            { pop: true },
+                          )
+                        }
+                      />
+                    </View>
+                  ) : isProviderSubagent ? (
                     <View
                       className="self-center px-3 pt-1.5"
                       style={{

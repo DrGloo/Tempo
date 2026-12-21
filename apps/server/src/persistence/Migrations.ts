@@ -482,6 +482,7 @@ const migrationEntries = [
     "TimelineHistoryReadIndexes",
     () => import("./Migrations/165_TimelineHistoryReadIndexes.ts"),
   ],
+  [166, "Playgrounds", () => import("./Migrations/166_Playgrounds.ts")],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);

@@ -46,6 +46,16 @@ const FIXTURES = "../testkit/fixtures";
 // Recorded fixtures the replay tests already pin, plus a hand-written UI showcase.
 // Use acpRegistry transcripts: vendor transcripts carry state in frames this agent drops.
 export const SCENARIOS = [
+  {
+    id: "playground-reviewer",
+    name: "Playground reviewer",
+    file: "./dev-replay/playground-reviewer.ndjson",
+  },
+  {
+    id: "playground-builder",
+    name: "Playground builder",
+    file: "./dev-replay/playground-builder.ndjson",
+  },
   { id: "showcase", name: "Showcase", file: "./dev-replay/showcase_transcript.ndjson" },
   {
     id: "todo-list",

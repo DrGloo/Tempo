@@ -46,6 +46,7 @@ export function buildHomeListFilterMenuItems(
     readonly selectedEnvironmentId: EnvironmentId | null;
     readonly selectedProjectKey: string | null;
     readonly onEnvironmentChange: (environmentId: EnvironmentId | null) => void;
+    readonly onOpenPlayground: () => void;
     readonly onProjectChange: (projectKey: string | null) => void;
   },
   resolve: MessageResolver = m,
@@ -93,5 +94,11 @@ export function buildHomeListFilterMenuItems(
     });
   }
 
+  items.push({
+    id: "playground",
+    title: resolve(msg("Agents Playground")),
+    icon: "person.2",
+    onPress: props.onOpenPlayground,
+  });
   return items;
 }

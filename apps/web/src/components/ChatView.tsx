@@ -17,6 +17,7 @@ import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { sourceControlClients } from "@drgloo/client-runtime/source-control-clients";
 import { resolveNewThreadModelSelection } from "@drgloo/shared/usageLimits";
 import { queuedRunEditBlockedReason } from "@drgloo/client-runtime/queued-run-edit";
+import { Button } from "./ui/button";
 import { ScrollToEndButton, WorkspaceFileDropOverlay } from "./chat/TimelineOverlays";
 import { usePasteToFocusComposer } from "./chat/usePasteToFocusComposer";
 import { useFocusComposerOnThreadOpen } from "./chat/useFocusComposerOnThreadOpen";
@@ -2164,7 +2165,10 @@ export default function ChatView(props: ChatViewProps) {
     turnDiffSummaries.some((summary) => summary.repositories !== undefined);
   // Provider-native subagents cannot take messages; approvals and questions go to the top-level parent.
   const showProviderSubagentBar = isProviderSubagent;
-  const composerMounted = !showProviderSubagentBar;
+  const playgroundId = /^playground:([^:]+):/.exec(threadId)?.[1];
+  const composerMounted =
+    !showProviderSubagentBar &&
+    (!playgroundId || pendingApprovals.length > 0 || pendingUserInputs.length > 0);
   const providerSubagentModels = selectedProviderEntry?.models ?? EMPTY_PROVIDER_MODELS;
   // Providers can report dated model ids or aliases.
   const providerSubagentModelSlug = selectedProviderEntry
@@ -4441,6 +4445,19 @@ export default function ChatView(props: ChatViewProps) {
                                 }
                               />
                             ) : null}
+                            {playgroundId && !composerMounted && (
+                              <Button
+                                variant="outline"
+                                onClick={() =>
+                                  void navigate({
+                                    to: "/playground",
+                                    search: { env: environmentId, room: playgroundId },
+                                  })
+                                }
+                              >
+                                {gt("Agents Playground")}
+                              </Button>
+                            )}
                             {!composerMounted ? null : (
                               <ChatComposer
                                 canOperateThread={canOperateThread}

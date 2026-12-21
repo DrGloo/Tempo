@@ -58,6 +58,7 @@ export function WorkspaceThreadSidebar() {
       visible={panes.primarySidebarVisible}
       onRequestVisibility={revealPrimarySidebar}
       selectedThreadKey={selectedThread}
+      onOpenPlayground={() => navigation.navigate("Playground", {})}
       onOpenSettings={() => openWorkspaceTab("settings")}
       onOpenEnvironmentSettings={() => openSettings(navigation, "SettingsEnvironments")}
       onNewThreadInProject={(project: EnvironmentProject) =>

@@ -90,6 +90,7 @@ import {
   SquarePenIcon,
   TextSearchIcon,
   UserPlusIcon,
+  UsersIcon,
   WorkflowIcon,
 } from "lucide-react";
 import { openThreadFind } from "./chat/threadFindStore";
@@ -108,6 +109,7 @@ import {
   type RefObject,
 } from "react";
 import type { LegendListRef } from "@legendapp/list/react";
+import { usePlaygroundEnvironments } from "./playground/usePlayground";
 import { useAtomValue } from "@effect/atom-react";
 
 import { type DraftId, useComposerDraftStore } from "../composerDraftStore";
@@ -601,6 +603,7 @@ function OpenCommandPaletteDialog(props: {
       )
     : undefined;
   const workflowsReachable = useWorkflowEnvironmentIds().length > 0;
+  const playgroundReachable = usePlaygroundEnvironments().length > 0;
   const activeThreadServerConfig = useServerConfigs().get(
     activeThread?.environmentId ?? ("" as EnvironmentId),
   );
@@ -2053,6 +2056,29 @@ function OpenCommandPaletteDialog(props: {
       icon: <WorkflowIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
         await navigate({ to: "/workflows" });
+      },
+    });
+  }
+
+  if (playgroundReachable) {
+    actionItems.push({
+      kind: "action",
+      value: "action:playground",
+      searchTerms: [
+        "playground",
+        "agents",
+        "room",
+        "peers",
+        "collaborate",
+        "discuss",
+        "debate",
+        "review",
+      ],
+      title: gt("Open Agents Playground"),
+      icon: <UsersIcon className={ITEM_ICON_CLASS} />,
+      shortcutCommand: "playground.open",
+      run: async () => {
+        await navigate({ to: "/playground" });
       },
     });
   }

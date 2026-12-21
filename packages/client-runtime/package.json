@@ -403,6 +403,10 @@
       "types": "./src/state/usageProgress.ts",
       "default": "./src/state/usageProgress.ts"
     },
+    "./state/playground": {
+      "types": "./src/state/playground.ts",
+      "default": "./src/state/playground.ts"
+    },
     "./state/server": {
       "types": "./src/state/server.ts",
       "default": "./src/state/server.ts"
