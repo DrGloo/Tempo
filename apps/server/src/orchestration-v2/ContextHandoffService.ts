@@ -523,6 +523,7 @@ const makeContextHandoffService = Effect.fn("orchestrationV2.ContextHandoffServi
           summaryText: makeLegacyImportSummary(input.items),
           history: {
             messages: selected.messages,
+            ...(selected.excerpts.length ? { excerpts: selected.excerpts } : {}),
             coverage,
             omittedItems: selected.omittedItems,
             omittedItemIds: selected.omittedItemIds,
@@ -594,6 +595,7 @@ const makeContextHandoffService = Effect.fn("orchestrationV2.ContextHandoffServi
           summaryText: makeForkDeltaSummary(input),
           history: {
             messages: selected.messages,
+            ...(selected.excerpts.length ? { excerpts: selected.excerpts } : {}),
             coverage,
             omittedItems: selected.omittedItems,
             omittedItemIds: selected.omittedItemIds,
@@ -685,6 +687,7 @@ const makeContextHandoffService = Effect.fn("orchestrationV2.ContextHandoffServi
         summaryText: renderHistory(selected.messages, selected.context),
         history: {
           messages: selected.messages,
+          ...(selected.excerpts.length ? { excerpts: selected.excerpts } : {}),
           coverage,
           omittedItems: selected.omittedItems,
           omittedItemIds: selected.omittedItemIds,

@@ -739,6 +739,45 @@ describe("routeAuto lead", () => {
     ).toBe("fast");
   });
 
+  it("avoids a provider handoff only for equally qualified upgrades", () => {
+    const request = {
+      role: "lead",
+      demand: "deep",
+      dimensions: { reasoning: "high" },
+      incumbent: {
+        providerInstanceId: id("current"),
+        model: "quick",
+        policy: "balanced",
+        demand: "light",
+        cache: "expired",
+        inputTokens: 512,
+      },
+    } as const;
+    const remote = provider("other", [
+      model("external", "frontier", {
+        isDefault: true,
+        autoProfile: { strengths: { reasoning: "high" } },
+      }),
+    ]);
+    const upgrade = (reasoning: "medium" | "high") =>
+      selected(
+        route(
+          [
+            remote,
+            provider("current", [
+              model("quick", "fast"),
+              model("local", "frontier", { autoProfile: { strengths: { reasoning } } }),
+            ]),
+          ],
+          request,
+        ),
+      );
+    expect(upgrade("high").selection.model).toBe("local");
+    const stronger = upgrade("medium");
+    expect(stronger.selection.model).toBe("external");
+    expect(stronger.reasons).not.toContain("default_model_tiebreak");
+  });
+
   it("filters missing tools and ranks the largest requested capability gap first", () => {
     const models = [
       model("no-tools", "frontier", {

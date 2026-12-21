@@ -8,6 +8,10 @@ Open the model picker in the composer and choose **Auto**. The composer then sho
 
 Auto can change models between turns. A typo fix can use a fast model with low reasoning effort, while debugging a race condition can use a stronger model with high effort. Auto only sets effort levels a model advertises. Short follow-ups such as “continue” favor the previous model and reasoning level. When the same session can resume, Auto considers the amount of history it would have to resend and any cache information the provider reports. A long conversation can stay on the same model for a quick fix with less reasoning effort. Steering a running task keeps its session.
 
+Auto distinguishes requests to investigate a problem from requests to find a file or define a term. “Where is the production incident template?” can use a fast model. “Why does the service crash intermittently?” can get a stronger model and a review. A follow-up like “fix it” carries forward the previous task’s complexity and debugging needs. A specific new request gets its own assessment.
+
+When Auto needs a different model and two choices rank equally, it prefers one on the current provider account. When space is tight, Tempo prioritizes the last specific request and latest reply ahead of a bare “continue”. It also looks for decisions, plans, outstanding work and test results. Messages stay in their original order. If a request or reply is too large to fit, Tempo can include a labeled excerpt from its beginning, middle and end. Details between those excerpts may be missing. The original message stays available in thread history.
+
 You can also choose Auto in the mobile thread settings sheet, as a new-thread default in **Settings → Threads → New threads** or in a project's settings, and for scheduled tasks. Agents that start threads with `tempo_thread_launch` can ask for Auto too.
 
 Auto only appears when the server you're connected to supports it. Older servers keep running threads on the model you pick.
@@ -18,7 +22,7 @@ Pick any model in the picker. The thread leaves Auto and keeps running on the mo
 
 ## Agents an Auto thread starts
 
-On web and desktop, hover over the Auto model in the composer to see whether the lead changed and which reviews were planned. On mobile, open the thread settings sheet and look under Auto. Auto estimates how much reasoning, code generation, debugging and tool use a task needs from its wording, length and attachments. It uses declared model strengths when available and falls back to model tiers. These decisions happen locally at the start of a new turn or delegated task. Reading a file or running a command inside a turn keeps the current model. It can miss nuances, particularly outside English.
+On web and desktop, hover over the Auto model in the composer to see whether the lead changed and which reviews were planned. On mobile, open the thread settings sheet and look under Auto. Auto estimates how much reasoning, code generation, debugging and tool use a task needs from its wording, length and attachments. It uses declared model strengths when available and falls back to model tiers. These decisions happen locally at the start of a new turn or delegated task. Reading a file or running a command inside a turn keeps the current model. Auto recognizes common requests across the interface languages, independently of your display language. Unfamiliar phrasing and mixed-language requests can still be misclassified.
 
 - **Single model** handles quick tasks directly. Speed and Cost efficient use this approach by default.
 - **Independent review** asks the lead to draft a solution, request a second model’s assessment, and address defects before answering. A difficult finding can prompt a deeper review.

@@ -105,8 +105,13 @@ export const deliverContextHandoffs = Effect.fn("orchestrationV2.deliverContextH
       oldContext && historyCost([], `${coverage}\n${oldContext}`) + 512 <= budget
         ? `${coverage}\n${oldContext}`
         : coverage;
+    const excerpts = pending
+      .flatMap((handoff) => handoff.history?.excerpts ?? [])
+      .filter((message) => !seen.has(message.itemId))
+      .map((message) => ({ ...message, text: quoteSlashCommands(message.text) }));
     const selected = selectHistory({
       messages,
+      excerpts,
       coverage: fullCoverage,
       omittedItems: pending.reduce((sum, handoff) => sum + (handoff.history?.omittedItems ?? 0), 0),
       omittedItemIds: pending.flatMap((handoff) => handoff.history?.omittedItemIds ?? []),
