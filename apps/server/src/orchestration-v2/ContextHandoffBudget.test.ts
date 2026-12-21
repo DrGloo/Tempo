@@ -240,6 +240,32 @@ describe("handoff budget", () => {
       candidates
         .filter((m) => m.kind === "user_message" || m.kind === "assistant_message")
         .map((m) => m.itemId);
+    it("keeps the revised task across bare continuations under budget pressure", () => {
+      const revision = user(2, "Keep the public API unchanged. " + "x".repeat(1_000));
+      const messages = [
+        user(1, "Review the export"),
+        revision,
+        assistant(2, "y".repeat(1_500)),
+        user(3, "Continue."),
+        user(4, "please keep going!"),
+      ];
+      const selected = selectHistory({ messages, coverage: "runs 1-4", budget: 3_000 });
+      assert.include(selected.messages, revision);
+      assert.deepEqual(
+        selected.messages,
+        messages.filter((message) => message.kind === "user_message"),
+      );
+      const qualified = user(5, "Continue with the mobile fix only. " + "z".repeat(1_600));
+      const revised = selectHistory({
+        messages: [...messages, qualified],
+        coverage: "runs 1-5",
+        budget: 3_000,
+      });
+      assert.include(revised.messages, qualified);
+      assert.notInclude(revised.messages, revision);
+      assert.isAtMost(historyCost(selected.messages, selected.context), 3_000);
+    });
+
     it("reserves the latest user slot for an instruction before a usage-limit resume", () => {
       const instruction = user(2, "Keep the public API unchanged.\n" + "x".repeat(1_000));
       const resume = { ...user(203, "Continue where you left off."), usageLimitResume: true };
@@ -522,6 +548,37 @@ describe("handoff budget", () => {
 });
 
 describe("handoff delivery", () => {
+  it.effect("keeps oversized excerpts recoverable through both budget passes", () =>
+    Effect.gen(function* () {
+      const large = message("large", "user", "start " + "🧪".repeat(10000) + " /review end");
+      const selected = selectHistory({ messages: [large], coverage: "source", budget: 4096 });
+      assert.isEmpty(selected.messages);
+      assert.deepEqual(selected.omittedItemIds, [large.itemId]);
+      assert.lengthOf(selected.excerpts, 1);
+      assert.isTrue(selected.excerpts[0]!.text.isWellFormed());
+      const stored = decodeHandoff({ ...handoff, history: { ...selected, coverage: "source" } });
+      const result = yield* deliverContextHandoffs({
+        handoffs: [stored],
+        providerThread,
+        budget: 2048,
+        alreadyDeliveredItemIds: new Set(),
+        inject: (value) => {
+          assert.include(value.context, "Partial historical user excerpt");
+          assert.include(value.context, "start");
+          assert.include(value.context, "/\u2060review end");
+          assert.isAtMost(historyCost(value.messages, value.context), 2048);
+          return Effect.succeed(true);
+        },
+        persist: (value) => {
+          assert.isEmpty(value.delivery?.itemIds);
+          assert.deepEqual(value.delivery?.omittedItemIds, [large.itemId]);
+          return Effect.void;
+        },
+      });
+      yield* result.delivered;
+    }),
+  );
+
   it.effect.each([{ native: true, label: "injected" }])(
     "records omitted recovery coverage separately from $label text",
     ({ native }) =>

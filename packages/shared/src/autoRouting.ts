@@ -95,6 +95,21 @@ export function autoLeadDemandForPolicy(
   return policy === "speed" || policy === "cost_efficient" ? "standard" : "deep";
 }
 
+// Match the requested action, not the UI locale. Remote clients may use different languages.
+const lookupAction =
+  /^(?:¿?(?:dónde|qué es|onde|o que é|où|qu['’]est-ce|que signifie|wo|was ist|var finns|vad är|gdzie|co to|где|что такое)\s|什么是|在哪)|(?:在哪里|在哪儿|はどこ|とは何|어디에|무엇인가)/i;
+const diagnosticAction =
+  /^(?:¿?por qué|por que|pourquoi|warum|varför|dlaczego|почему|왜|なぜ|为什么|investig[au]|diagnostic|analys[eé]|untersuch|undersök|zbadaj|исследуй|диагностируй|排查|调查)|調査|조사/i;
+const failureSignals = [
+  /pérdida de datos|perda de dados|perte de données|datenverlust|tapp[a-z]* data|utrat[ęa] danych|потер[яю] данных|数据丢失|データ消失|데이터 손실/i,
+  /fuga de memoria|vazamento de memória|fuite de mémoire|speicherleck|minnesläck|wyciek pamięci|утечк|内存泄漏|メモリリーク|메모리 누수/i,
+  /duplicad|deux fois|doppelt|dubbelt|podwójnie|дублиру|二重|重复|두 번/i,
+  /intermit|plante|stürzt|krascha|zawiesza|падает|멈추|producción|produção|production/i,
+  /deadlock|bloqueo mutuo|interbloqueo|impasse|dödläge|zakleszczenie|взаимная блокировка|デッドロック|死锁|교착 상태/i,
+];
+const implementationAction =
+  /^(?:agrega|añad[ei]|crea|crie|adicion[ae]|ajoute[rz]?|crée[rz]?|erstell\w*|füge|lägg till|skapa|dodaj|utwórz|добав\S*|создай|реализуй|impl[eé]ment\w*)\s|(?:添加|创建|实现|修复|追加して|作成して|実装して|修正して|추가해|만들어|구현해|수정해)/i;
+
 /** Unknown or elliptical prompts keep the previous demand so a follow-up doesn't churn sessions. */
 export function autoPromptDemand(
   text: string,
@@ -102,11 +117,51 @@ export function autoPromptDemand(
 ): AutoRoutingDemand | undefined {
   const prompt = text.trim();
   if (prompt.startsWith("/")) return undefined;
+  if (!prompt) return hasAttachments ? "standard" : undefined;
+  if (prompt.length > 4000) return "deep";
+
   if (
-    /^(?:inspect|read|list|scan|search)\b/i.test(prompt) &&
-    prompt.length < 180 &&
+    /^(?:continue|keep going|go ahead|yes|no|ok|proceed|resume)[.!]*$/i.test(prompt) &&
+    !hasAttachments
+  )
+    return undefined;
+  if (/^(?:commit(?: and push)?|push)(?: (?:it|the changes|changes))?[.!]*$/i.test(prompt))
+    return "standard";
+  const action = prompt.replace(/^(?:(?:please|let['’]s|can you|could you)\s+)+/i, "");
+  if (
     !hasAttachments &&
-    !/\b(?:and|then|investigate|debug|fix|implement|architecture|security|race condition|deadlock)\b/i.test(
+    action.length < 180 &&
+    lookupAction.test(action) &&
+    !/[;；]|\b(?:and|then|und|puis|después|luego)\b|然后|その後/i.test(action)
+  )
+    return "light";
+  if (diagnosticAction.test(action) && failureSignals.some((signal) => signal.test(action)))
+    return "deep";
+  const lookup =
+    !hasAttachments &&
+    prompt.length < 180 &&
+    /^(?:where (?:is|are)|who (?:is|wrote)|how many|what is (?:an?|the definition of)|(?:list|read|show|find)\b.*\b(?:files?|title|folder|template|docs?|path))\b/i.test(
+      action,
+    ) &&
+    !/\b(?:and|then|investigate|debug|fix|implement|diagnose|why|caus(?:e[ds]?|ing)|risk|prevent)\b/i.test(
+      action.replace(/\broot cause (?:analysis|report|template)\b/gi, ""),
+    );
+  if (lookup) return "light";
+  if (
+    /\b(?:race conditions?|deadlocks?|data loss|production incident|root cause|memory leaks?|failover|deep(?:ly)? (?:review|investigate|analy[sz]e))\b/i.test(
+      prompt,
+    ) ||
+    (/\b(?:why|caus(?:e[ds]?|ing)|diagnose|investigate)\b/i.test(prompt) &&
+      /\b(?:intermittent\w*|sporadic\w*|twice|duplicate\w*|corrupt\w*|crash\w*|production)\b/i.test(
+        prompt,
+      ))
+  )
+    return "deep";
+  if (
+    !hasAttachments &&
+    prompt.length < 180 &&
+    /^(?:inspect|read|list|scan|search|what (?:is|does))\b/i.test(action) &&
+    !/\b(?:and|then|investigate|debug|fix|implement|diagnose|why|causing|security|architecture)\b/i.test(
       prompt,
     )
   )
@@ -116,17 +171,8 @@ export function autoPromptDemand(
     /^(?:fix|remove|sort|organize) (?:the |an? )?(?:unused |missing )?imports?[.!]?$/i.test(prompt)
   )
     return "light";
-  if (!prompt) return hasAttachments ? "standard" : undefined;
   if (
-    !hasAttachments &&
-    prompt.length < 180 &&
-    /^(?:what (?:is|does)|where (?:is|are)|who (?:is|wrote)|how many)\b/i.test(prompt) &&
-    !/\b(?:and|then|implement|fix|investigate|debug)\b/i.test(prompt)
-  )
-    return "light";
-  if (
-    prompt.length > 4000 ||
-    /\b(?:architecture|redesign|migration|migrate|race condition|deadlock|data loss|authentication|authorization|security|concurrency|production incident|distributed|root cause|cross[- ]platform|end[- ]to[- ]end|multi[- ](?:service|package)|deep(?:ly)? (?:review|investigate|analy[sz]e))\b/i.test(
+    /\b(?:architecture|redesign|migration|migrate|authentication|authorization|security|concurren(?:cy|t)|distributed|cross[- ]platform|end[- ]to[- ]end|multi[- ](?:service|package))\b/i.test(
       prompt,
     )
   )
@@ -134,6 +180,10 @@ export function autoPromptDemand(
   if (
     hasAttachments ||
     prompt.length > 400 ||
+    implementationAction.test(action) ||
+    /^(?:commit|push|merge|test|make|move|run|deploy|revert|rebase|publish|install|configure)\b/i.test(
+      action,
+    ) ||
     /\b(?:implement|build|create|debug|refactor|investigate|integrate|review|diagnose|optimi[sz]e|benchmark|design|add tests?)\b/i.test(
       prompt,
     )
@@ -151,21 +201,38 @@ export function autoPromptDemand(
   return undefined;
 }
 
+export function autoFollowUpAction(prompt: string) {
+  return (
+    /^(?:hazlo|arréglalo|fais-le|corrige ça|faça isso|mach das|gör det|zrób to|исправь это|修复它|それを実装して|고쳐 줘)[.!。]?$/i.test(
+      prompt.trim(),
+    ) ||
+    /^(?:please\s+)?(?:fix|implement|apply|build|patch|do|ship|test|verify|review) (?:it|that|this|those|them|the (?:plan|fix|changes?))(?: now| too)?[.!?]*$/i.test(
+      prompt.trim(),
+    )
+  );
+}
+
 export function autoDimensions(
   prompt: string,
   demand: AutoRoutingDemand,
   role: AutoRoutingRole,
 ): AutoDimensions {
   const debugging =
-    /\b(?:debug|diagnose|deadlock|race condition|intermittent|flaky|root cause|regression|failing tests?)\b/i.test(
-      prompt,
-    );
+    demand !== "light" &&
+    (diagnosticAction.test(prompt) ||
+      /\b(?:debug|diagnose|memory leaks?|failover|why|deadlock|race condition|intermittent|flaky|root cause|regression|failing tests?)\b/i.test(
+        prompt,
+      ));
   const generation =
     role === "implementation" ||
-    /\b(?:implement|refactor|generate|write|build|migrate)\b/i.test(prompt);
-  const inspection = /\b(?:inspect|read|search|list|scan)\b/i.test(prompt);
+    (demand !== "light" &&
+      (implementationAction.test(prompt) ||
+        /\b(?:fix|patch|implement|refactor|generate|write|build|migrate|make)\b/i.test(prompt)));
+  const inspection =
+    /\b(?:inspect|read|search|list|scan|commit|push|merge|rebase|deploy|run|test)\b/i.test(prompt);
   const complex =
-    demand === "deep" || /\b(?:multi[- ]file|cross[- ]package|distributed)\b/i.test(prompt);
+    demand === "deep" ||
+    (demand !== "light" && /\b(?:multi[- ]file|cross[- ]package|distributed)\b/i.test(prompt));
   return {
     reasoning: complex
       ? "high"
@@ -208,7 +275,8 @@ const effortChoices = {
 
 function selectionFor(candidate: Candidate, demand: AutoRoutingDemand): ModelSelection {
   const selection = { instanceId: candidate.provider.instanceId, model: candidate.model.slug };
-  const controls = candidate.model.capabilities?.optionDescriptors ?? [];
+  const controls = candidate.model.capabilities?.optionDescriptors;
+  if (!controls?.length) return selection;
   const effort =
     controls.find((option) => option.role === "reasoning") ??
     controls.find(
@@ -369,16 +437,15 @@ function modelFilterReason(
 ): AutoRoutingFilterReason | null {
   if (model.isLegacy) return "legacy";
   if (input.requiresTools && model.autoProfile?.supportsTools === false) return "unavailable";
-  const hiddenModels =
-    input.settings.providerModelPreferences?.[provider.instanceId]?.hiddenModels ?? [];
+  const hiddenModels = input.settings.providerModelPreferences?.[provider.instanceId]?.hiddenModels;
   // The picker hides it; an explicit target can still name it.
-  if (!model.isCustom && hiddenModels.includes(model.slug)) return "hidden";
+  if (!model.isCustom && hiddenModels?.includes(model.slug)) return "hidden";
   if (input.exclude?.models?.some((ref) => sameModel({ provider, model }, ref)) === true) {
     return "excluded";
   }
   if (
     input.exhaustedModels?.some((ref) => sameModel({ provider, model }, ref)) ||
-    exhaustedUsageWindow(provider, input.now, model.slug)
+    (provider.usageLimits?.windows.length && exhaustedUsageWindow(provider, input.now, model.slug))
   )
     return "exhausted";
   if (!meetsTier(model.tier, minimum)) return "below_required_tier";
@@ -499,6 +566,7 @@ function scoreCandidate(
   input: AutoRouteInput,
   weights: PolicyWeights,
   staleAfterMs: number,
+  compareStrengths: boolean,
 ): Candidate {
   const headroom = deriveAutoRouteHeadroom(
     entry.provider,
@@ -515,7 +583,20 @@ function scoreCandidate(
     weights.headroom * headroomScore +
     weights.continuity * continuity +
     weights.tierLean * TIER_RANK[tierKey];
-  return { ...entry, headroom, tier: entry.model.tier, score, ...capabilityGap(entry, input) };
+  const { gap, estimated, measured } = compareStrengths
+    ? capabilityGap(entry, input)
+    : { gap: 0, estimated: input.dimensions !== undefined, measured: false };
+  return {
+    provider: entry.provider,
+    model: entry.model,
+    order: entry.order,
+    headroom,
+    tier: entry.model.tier,
+    score,
+    gap,
+    estimated,
+    measured,
+  };
 }
 
 const isNearlySpent = (candidate: Candidate) =>
@@ -575,18 +656,24 @@ export function routeAuto(input: AutoRouteInput): AutoRouteResult {
   if (review.reason) reasons.add(review.reason);
 
   // Runtime mode is a preference over the filter, not a score term: losing a mode is never traded for fit.
-  const keepingMode = review.pool.filter((entry) =>
-    keepsRuntimeMode(entry.provider, input.runtimeMode),
-  );
+  const keepingMode =
+    input.runtimeMode === undefined
+      ? review.pool
+      : review.pool.filter((entry) => keepsRuntimeMode(entry.provider, input.runtimeMode));
   const pool = keepingMode.length > 0 ? keepingMode : review.pool;
 
   const weights = AUTO_ROUTING_POLICY_WEIGHTS[policy];
-  const candidates = pool.map((entry) => scoreCandidate(entry, input, weights, staleAfterMs));
+  // A catalog without strength profiles ranks by tier alone. Skip per-axis work for that pool.
+  const compareStrengths =
+    input.dimensions !== undefined && pool.some((entry) => entry.model.autoProfile !== undefined);
+  const candidates = pool.map((entry) =>
+    scoreCandidate(entry, input, weights, staleAfterMs, compareStrengths),
+  );
 
   // Keep a costly conversation eligible through soft quota fluctuations. Exhausted
   // instances have already been filtered out, even when they own the conversation.
-  const withRoom = candidates.filter((candidate) => !isNearlySpent(candidate));
-  const setAside = withRoom.length > 0 && withRoom.length < candidates.length;
+  const setAside =
+    candidates.some(isNearlySpent) && candidates.some((candidate) => !isNearlySpent(candidate));
   const incumbent = role === "lead" ? input.incumbent : undefined;
   const costly =
     incumbent && (incumbent.cache === "warm" || (incumbent.inputTokens ?? Infinity) >= 16_384);
@@ -616,11 +703,14 @@ export function routeAuto(input: AutoRouteInput): AutoRouteResult {
         family && entry.model.autoProfile?.family && entry.model.autoProfile.family !== family,
       ),
     );
-  const ranked = [...eligible].sort(
+  const onCurrentInstance = (entry: Candidate) =>
+    entry.provider.instanceId === incumbent?.providerInstanceId;
+  const ranked = eligible.sort(
     (a, b) =>
       (measured ? a.gap - b.gap : 0) ||
       b.score - a.score ||
       differentFamily(b) - differentFamily(a) ||
+      Number(onCurrentInstance(b)) - Number(onCurrentInstance(a)) ||
       Number(b.model.isDefault === true) - Number(a.model.isDefault === true) ||
       a.order - b.order,
   );
@@ -666,6 +756,7 @@ export function routeAuto(input: AutoRouteInput): AutoRouteResult {
     best === winner &&
     (!measured || runnerUp.gap === best.gap) &&
     differentFamily(runnerUp) === differentFamily(best) &&
+    onCurrentInstance(best) === onCurrentInstance(runnerUp) &&
     best.model.isDefault === true &&
     runnerUp.model.isDefault !== true
   ) {

@@ -290,6 +290,15 @@ describe("AutoRouter.route", () => {
       }));
       const providers = [provider("local", "local", models)];
       for (const [prompt, slug, level, workflow] of [
+        ["Was ist ein Deadlock?", "quick", "low", "single"],
+        ["検索ボタンを追加して", "everyday", "medium", "cascade"],
+        ["Investiga la pérdida de datos", "lead", "high", "critique"],
+        ["Where is the production incident template?", "quick", "low", "single"],
+        ["What is a deadlock?", "quick", "low", "single"],
+        ["Why does the session disappear after failover?", "lead", "high", "critique"],
+        ["Where is the authentication middleware?", "quick", "low", "single"],
+        ["What is the root cause of this production incident?", "lead", "high", "critique"],
+        ["Inspect the distributed migration for data loss", "lead", "high", "critique"],
         ["Fix the typo", "quick", "low", "single"],
         ["Implement a sidebar", "everyday", "medium", "cascade"],
         ["Investigate the race condition", "lead", "high", "critique"],
@@ -299,6 +308,19 @@ describe("AutoRouter.route", () => {
         assert.deepEqual(result.selection.options, [{ id: "depth", value: level }]);
         assert.equal(result.decision.workflow, workflow);
       }
+      const action = selected(
+        yield* route(
+          { providers },
+          {
+            prompt: "Fix it.",
+            previousDemand: "deep",
+            previousDimensions: { reasoning: "high", debugging: "high" },
+          },
+        ),
+      );
+      assert.equal(action.decision.demand, "deep");
+      assert.equal(action.decision.plan?.dimensions.debugging, "high");
+      assert.equal(action.decision.plan?.dimensions.generation, "high");
       const limited = selected(
         yield* route(
           { providers },

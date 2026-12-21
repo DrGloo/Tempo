@@ -270,7 +270,16 @@ export function historyCost(
 const MAX_LISTED_OMITTED_ITEMS = 20;
 const CONVERSATION_KINDS = new Set(["user_message", "assistant_message", "proposed_plan", "error"]);
 
+function sampleHistoryText(text: string, width: number) {
+  if (text.length <= width * 3) return text;
+  const middle = Math.floor((text.length - width) / 2);
+  return [text.slice(0, width), text.slice(middle, middle + width), text.slice(-width)]
+    .map((part) => part.replace(/^[\uDC00-\uDFFF]|[\uD800-\uDBFF]$/gu, ""))
+    .join(" […] ");
+}
+
 export function selectHistory(input: {
+  readonly excerpts?: ReadonlyArray<OrchestrationV2HistoricalMessage>;
   readonly messages: ReadonlyArray<OrchestrationV2HistoricalMessage>;
   readonly coverage: string;
   readonly omittedItems?: number;
@@ -320,15 +329,86 @@ export function selectHistory(input: {
     selected.add(index);
     remaining -= cost;
   };
-  // Tool items also carry role "assistant", so priority goes by kind. Conversation fills before
-  // tool activity, except the latest activity item (the newest outcome) and the latest file change.
+  // Tool items also carry the assistant role, so select evidence by kind.
   const isTurn = (message: OrchestrationV2HistoricalMessage) =>
     CONVERSATION_KINDS.has(message.kind);
   // A usage-limit resume or a bare /compact is still history, but it carries no new user instruction.
   const isInstruction = (message: OrchestrationV2HistoricalMessage) =>
     message.kind === "user_message" && !message.usageLimitResume && !isCompactionCommand(message);
-  tryAdd(messages.findLastIndex(isInstruction));
-  tryAdd(messages.findLastIndex((message) => message.kind === "assistant_message"));
+  const latest = messages.findLastIndex(isInstruction);
+  const isContinuation = (message: OrchestrationV2HistoricalMessage) =>
+    /^(?:please\s+)?(?:continue|keep going|go ahead|proceed|resume|continúa|continuer|continuez|prossiga|weiter|fortsätt|kontynuuj|продолжай|继续|続けて|계속)[.!。！]*$/i.test(
+      message.text.trim(),
+    );
+  const task =
+    latest >= 0 && isContinuation(messages[latest]!)
+      ? messages.findLastIndex((message) => isInstruction(message) && !isContinuation(message))
+      : latest;
+  tryAdd(task);
+  const reply = messages.findLastIndex((message) => message.kind === "assistant_message");
+  tryAdd(reply);
+  // Keep partial text outside the delivered message IDs so the original remains recoverable.
+  const excerpts: OrchestrationV2HistoricalMessage[] = [];
+  let excerptContext = "";
+  const addExcerpt = (message: OrchestrationV2HistoricalMessage, allowance: number) => {
+    if (allowance < 160) return;
+    for (let width = 192; width >= 24; width /= 2) {
+      const text = sampleHistoryText(message.text, width);
+      const line =
+        "\nPartial historical " +
+        message.role +
+        " excerpt (item " +
+        message.itemId +
+        ", context only, verify against original): " +
+        JSON.stringify(text);
+      const cost = jsonByteLength(line) - 2;
+      if (cost > allowance) continue;
+      excerpts.push({ ...message, text });
+      excerptContext += line;
+      remaining -= cost;
+      return;
+    }
+  };
+  const missing = [task, reply].filter((index) => index >= 0 && !selected.has(index));
+  for (const [i, index] of missing.entries()) {
+    // A partial reply should leave room for previous instructions and verification.
+    const allowance = index === reply ? remaining / 2 : remaining / (missing.length - i);
+    addExcerpt(messages[index]!, allowance);
+  }
+  for (const excerpt of input.excerpts ?? []) {
+    if (excerpts.length >= 2) break;
+    addExcerpt(excerpt, remaining);
+  }
+  // Reserve intact evidence before older progress reports. Keep role and provenance on every item.
+  const decision = messages.findLastIndex(
+    (message) =>
+      message.kind === "assistant_message" &&
+      /(?:^|\n)[ #*-]*(?:decision|agreed|chosen approach|we decided|we chose)\b/i.test(
+        message.text,
+      ),
+  );
+  const remainingWork = messages.findLastIndex(
+    (message) =>
+      message.kind === "proposed_plan" ||
+      (message.kind === "assistant_message" &&
+        /(?:^|\n)[ #*-]*(?:remaining work|next steps?|still to do|outstanding|todo)\b/i.test(
+          message.text,
+        )),
+  );
+  const verification = messages.findLastIndex(
+    (message) =>
+      message.kind === "error" ||
+      (message.kind === "command_execution" &&
+        /^Command: [^\n]*\b(?:test|tests|vitest|pytest|check|typecheck|lint|build)\b/i.test(
+          message.text,
+        )) ||
+      (message.kind === "assistant_message" &&
+        /(?:^|\n)[ #*-]*(?:verification|checks|test results)\b/i.test(message.text)),
+  );
+  tryAdd(decision);
+  tryAdd(remainingWork);
+  tryAdd(verification);
+  tryAdd(latest);
   tryAdd(messages.findIndex(isInstruction));
   tryAdd(messages.findLastIndex((message) => !isTurn(message)));
   tryAdd(messages.findLastIndex((message) => message.kind === "file_change"));
@@ -343,7 +423,10 @@ export function selectHistory(input: {
   return {
     messages: messages.filter((_, index) => selected.has(index)),
     omittedItemIds,
-    context: contextFor(selected.size, omittedItems, [...priorOmittedIds, ...omittedItemIds]),
+    excerpts,
+    context:
+      contextFor(selected.size, omittedItems, [...priorOmittedIds, ...omittedItemIds]) +
+      excerptContext,
     omittedItems,
   };
 }

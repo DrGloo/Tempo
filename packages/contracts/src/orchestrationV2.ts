@@ -1557,6 +1557,7 @@ export const OrchestrationV2ContextHandoff = Schema.Struct({
   history: Schema.optional(
     Schema.Struct({
       messages: Schema.Array(OrchestrationV2HistoricalMessage),
+      excerpts: Schema.optional(Schema.Array(OrchestrationV2HistoricalMessage)),
       coverage: Schema.String,
       omittedItems: NonNegativeInt,
       omittedItemIds: Schema.optional(Schema.Array(TurnItemId)),

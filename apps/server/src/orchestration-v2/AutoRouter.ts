@@ -25,6 +25,7 @@ import {
   sameAutoModel,
   autoDimensions,
   autoLeadDemandForPolicy,
+  autoFollowUpAction,
   autoPromptDemand,
   autoRoutingStaleUsageMs,
   routeAuto,
@@ -145,11 +146,24 @@ const make = Effect.gen(function* () {
       input.modelRouting?.policy ?? resolveProjectAutoModePolicy(settings, input.projectId);
     const inferred =
       input.prompt === undefined ? undefined : autoPromptDemand(input.prompt, input.hasAttachments);
-    const demand =
-      input.demand ?? inferred ?? input.previousDemand ?? autoLeadDemandForPolicy(policy);
+    const followUp =
+      input.role === "lead" &&
+      !input.demand &&
+      input.previousDemand !== undefined &&
+      !input.hasAttachments &&
+      autoFollowUpAction(input.prompt ?? "");
+    const demand = followUp
+      ? input.previousDemand === "deep"
+        ? "deep"
+        : "standard"
+      : (input.demand ?? inferred ?? input.previousDemand ?? autoLeadDemandForPolicy(policy));
     const now = yield* Clock.currentTimeMillis;
-    const dimensions =
-      !inferred && input.previousDimensions
+    const dimensions = followUp
+      ? {
+          ...input.previousDimensions,
+          ...autoDimensions(input.prompt ?? "", demand, input.role),
+        }
+      : !inferred && input.previousDimensions
         ? input.previousDimensions
         : autoDimensions(input.prompt ?? "", demand, input.role);
     const workspace = withWorkspaceModels(providers, input.cwd);
@@ -192,7 +206,9 @@ const make = Effect.gen(function* () {
       demand,
       policy,
       parentProviderInstanceId:
-        inferred && inferred !== input.previousDemand ? undefined : input.parentProviderInstanceId,
+        (inferred || followUp) && demand !== input.previousDemand
+          ? undefined
+          : input.parentProviderInstanceId,
       exclude,
       supportedAdapterInstanceIds: new Set(yield* providerAdapters.list()),
       runtimeMode: input.runtimeMode,
