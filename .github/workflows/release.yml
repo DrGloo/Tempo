@@ -151,7 +151,7 @@ jobs:
           NIGHTLY_SHA: ${{ needs.resolve_commit.outputs.ref }}
           NIGHTLY_RUN_NUMBER: ${{ github.run_number }}
         run: |
-          node --input-type=module -e 'import { BUILD_MIGRATION_HEAD } from "./apps/server/src/persistence/databaseMigrationHead.ts"; console.log("migration=" + BUILD_MIGRATION_HEAD)' >> "$GITHUB_OUTPUT"
+          node --input-type=module -e 'import { BUILD_MIGRATION_HEAD } from "./apps/server/src/persistence/Migrations.ts"; console.log("migration=" + BUILD_MIGRATION_HEAD)' >> "$GITHUB_OUTPUT"
           if [[ "${GITHUB_EVENT_NAME}" == "schedule" || ( "${GITHUB_EVENT_NAME}" == "workflow_dispatch" && "${DISPATCH_CHANNEL:-preview}" == "nightly" ) ]]; then
             nightly_date="$(date -u -d "$NIGHTLY_DATE" +%Y%m%d)"
 
