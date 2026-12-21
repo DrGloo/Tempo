@@ -1,3 +1,4 @@
+import { PlaygroundCommand, PlaygroundError, PlaygroundResult } from "./playground.ts";
 import {
   OrchestrationV2SearchThreadError,
   OrchestrationV2SearchThreadInput,
@@ -712,6 +713,8 @@ export const WS_METHODS = {
   workflowsGet: "workflows.get",
   workflowsAbout: "workflows.about",
   workflowsAnswer: "workflows.answer",
+  playgroundChanges: "playground.changes",
+  playground: "playground.execute",
   workflowsResume: "workflows.resume",
   workflowsCancel: "workflows.cancel",
   workflowsGetDefinition: "workflows.getDefinition",
@@ -2631,6 +2634,19 @@ const WsWorkflowsAnswerRpc = Rpc.make(WS_METHODS.workflowsAnswer, {
   error: Schema.Union([WorkflowRequestError, EnvironmentAuthorizationError]),
 });
 
+const WsPlaygroundChangesRpc = Rpc.make(WS_METHODS.playgroundChanges, {
+  payload: Schema.Struct({}),
+  success: Schema.String,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
+const WsPlaygroundRpc = Rpc.make(WS_METHODS.playground, {
+  payload: PlaygroundCommand,
+  success: PlaygroundResult,
+  error: Schema.Union([PlaygroundError, EnvironmentAuthorizationError]),
+});
+
 const WsWorkflowsResumeRpc = Rpc.make(WS_METHODS.workflowsResume, {
   payload: WorkflowRunResumeInput,
   error: Schema.Union([WorkflowRequestError, EnvironmentAuthorizationError]),
@@ -2865,6 +2881,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsWorkflowsGetRpc,
   WsWorkflowsAboutRpc,
   WsWorkflowsAnswerRpc,
+  WsPlaygroundChangesRpc,
+  WsPlaygroundRpc,
   WsWorkflowsResumeRpc,
   WsWorkflowsCancelRpc,
   WsWorkflowsGetDefinitionRpc,

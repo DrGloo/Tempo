@@ -75,6 +75,7 @@ import { MessageToolkit } from "../../apps/server/src/mcp/toolkits/message/tools
 import { OrchestratorToolkit } from "../../apps/server/src/mcp/toolkits/orchestrator/tools.ts";
 import { PreviewToolkit } from "../../apps/server/src/mcp/toolkits/preview/tools.ts";
 import { PreviewControlsToolkit } from "../../apps/server/src/mcp/toolkits/previewControls/tools.ts";
+import { PlaygroundToolkit } from "../../apps/server/src/mcp/toolkits/playground/tools.ts";
 import { ProjectToolkit } from "../../apps/server/src/mcp/toolkits/project/tools.ts";
 import {
   CHILD_PULL_REQUEST_REPORT_NEXT,
@@ -545,6 +546,7 @@ const tempoSourceTools: ReadonlyArray<Tool.Any> = [
   OrchestratorToolkit,
   ThreadToolkit,
   AttachmentToolkit,
+  PlaygroundToolkit,
   ProjectToolkit,
   EnvironmentToolkit,
   ThemeToolkit,

@@ -84,7 +84,9 @@ import * as ProjectHandlers from "./toolkits/project/handlers.ts";
 import { AttachmentToolkit } from "./toolkits/attachment/tools.ts";
 import * as AttachmentHandlers from "./toolkits/attachment/handlers.ts";
 import { ThreadToolkit } from "./toolkits/thread/tools.ts";
+import { PlaygroundToolkit } from "./toolkits/playground/tools.ts";
 import { WorkflowToolkit } from "./toolkits/workflow/tools.ts";
+import * as PlaygroundHandlers from "./toolkits/playground/handlers.ts";
 import * as WorkflowHandlers from "./toolkits/workflow/handlers.ts";
 import * as ThreadHandlers from "./toolkits/thread/handlers.ts";
 import * as ThreadMetadataMcpService from "./ThreadMetadataMcpService.ts";
@@ -1480,6 +1482,7 @@ export const layerTools = Layer.mergeAll(
   layerPreviewToolkit,
   layerOrchestratorToolkit,
   layerThreadToolkit,
+  servedToolkitRegistration(PlaygroundToolkit, PlaygroundHandlers.layer),
   layerWorkflowToolkit,
   layerAttachmentToolkit,
   layerProjectRegistration,

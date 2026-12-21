@@ -82,7 +82,12 @@ const steadyNavigationShells = createEnvironmentThreadShellAtoms({
   hiddenThreadTagsAtom: serverEnvironment.hiddenThreadTagsAtom,
   threadGroupsEnabledAtom: serverEnvironment.threadGroupsEnabledAtom,
 });
-export const steadyNavigationThreadShellsAtom = steadyNavigationShells.navigationThreadShellsAtom;
+export const steadyNavigationThreadShellsAtom: typeof steadyNavigationShells.navigationThreadShellsAtom =
+  Atom.make((get) =>
+    get(steadyNavigationShells.navigationThreadShellsAtom).filter(
+      (thread) => !thread.id.startsWith("playground:"),
+    ),
+  );
 export const childThreadApprovalsAtom = createChildThreadApprovalsAtom({
   childThreadInputsAtom: environmentThreadShells.childThreadInputsAtom,
   pendingRequestsAtom: environmentThreadDetails.pendingRequestsAtom,

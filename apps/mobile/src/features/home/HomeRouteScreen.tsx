@@ -234,6 +234,10 @@ export function HomeRouteScreen() {
                 selectedEnvironmentId,
                 selectedProjectKey,
                 onEnvironmentChange: setSelectedEnvironmentId,
+                onOpenPlayground: () =>
+                  navigation.navigate("Playground", {
+                    environmentId: selectedEnvironmentId ?? undefined,
+                  }),
                 onProjectChange: setSelectedProjectKey,
               },
               m,

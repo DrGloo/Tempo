@@ -104,6 +104,7 @@ const ACTION_ICONS: Record<string, AppSymbolName> = {
   archive: "archivebox",
   files: "doc.text",
   agents: "person.2",
+  playground: "person.2",
   terminal: "terminal",
   review: PullRequestGlyph.pullRequest,
   copyThreadReference: "link",
@@ -316,6 +317,13 @@ export function CommandPalette(props: {
         title: gt("New thread in…"),
         searchTerms: ["new task", "chat", "create", "project"],
         run: () => runCommand("newTask"),
+      },
+      {
+        key: "playground",
+        kind: "action",
+        title: gt("Agents Playground"),
+        searchTerms: ["agents", "collaboration", "team", "room"],
+        run: () => navigation.navigate("Playground", {}),
       },
       {
         key: "addProject",

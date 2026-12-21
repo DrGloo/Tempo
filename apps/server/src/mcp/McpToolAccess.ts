@@ -514,6 +514,20 @@ const routed = Effect.fn("McpToolAccess.routed")(function* <Tools extends Record
         return forwarded === undefined ? result : yield* forwarded(params, target, result);
       });
   }
+  for (const name of Object.keys(handlers)) {
+    const handle = handlers[name] as (params: unknown) => Effect.Effect<unknown, unknown>;
+    handlers[name] = (params: unknown) =>
+      Effect.gen(function* () {
+        const scope = yield* McpInvocationContext.McpInvocationContext;
+        if (scope.thread?.threadId.startsWith("playground:")) {
+          return yield* new OrchestratorMcpFailure({
+            code: "capability_denied",
+            message: "Playground participants cannot invoke Tempo orchestration tools.",
+          });
+        }
+        return yield* handle(params);
+      });
+  }
   return handlers as Toolkit.HandlersFrom<Tools>;
 });
 

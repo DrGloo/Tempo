@@ -11,6 +11,7 @@ import { ProjectToolkit } from "./toolkits/project/tools.ts";
 import { PullRequestsToolkit } from "./toolkits/pullRequests/tools.ts";
 import { ThemeToolkit } from "./toolkits/theme/tools.ts";
 import { ThreadToolkit } from "./toolkits/thread/tools.ts";
+import { PlaygroundToolkit } from "./toolkits/playground/tools.ts";
 import { WorkflowToolkit } from "./toolkits/workflow/tools.ts";
 import { WorktreeToolkit } from "./toolkits/worktree/tools.ts";
 
@@ -30,6 +31,7 @@ export const TEMPO_MCP_SERVER_TOOL_NAMES: ReadonlySet<string> = new Set(
     PullRequestsToolkit,
     ThemeToolkit,
     ThreadToolkit,
+    PlaygroundToolkit,
     WorkflowToolkit,
     WorktreeToolkit,
   ].flatMap((toolkit) => Object.keys(toolkit.tools)),

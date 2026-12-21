@@ -314,6 +314,12 @@ const ThreadQueueSheetLazy = lazyScreen(
       require("./features/threads/ThreadQueueControl") as typeof import("./features/threads/ThreadQueueControl")
     ).ThreadQueueSheet,
 );
+const PlaygroundRouteScreenLazy = lazyScreen(
+  () =>
+    (
+      require("./features/playground/PlaygroundRouteScreen") as typeof import("./features/playground/PlaygroundRouteScreen")
+    ).PlaygroundRouteScreen,
+);
 const WorkflowRunRouteScreenLazy = lazyScreen(
   () =>
     (
@@ -680,6 +686,7 @@ const ROUTE_TITLES: Readonly<Record<string, string>> = {
   NewTaskRepositories: msg("Repositories"),
   AddProject: msg("Add project"),
   ThreadFiles: msg("Files"),
+  Playground: msg("Agents Playground"),
   WorkflowRun: msg("Run", { $context: "noun, page title for one workflow run" }),
   SettingsLegal: msg("Legal"),
   Connections: msg("Environments"),
@@ -1255,6 +1262,10 @@ const RootStackConfig = createWorkspaceStackNavigator({
     ThreadQueue: createNativeStackScreen({
       screen: ThreadQueueSheetLazy,
       options: sheetRoute({ detent: 0.65, androidMaxDetent: 0.95 }),
+    }),
+    Playground: createNativeStackScreen({
+      screen: PlaygroundRouteScreenLazy,
+      options: pageRoute(),
     }),
     WorkflowRun: createNativeStackScreen({
       screen: WorkflowRunRouteScreenLazy,

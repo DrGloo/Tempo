@@ -382,6 +382,7 @@ const TEMPO_MCP_TOOL_DEFINITIONS = {
     ["Handle", "Handling", "Handled", "pending questions"],
     "question-respond",
   ),
+  tempo_playground: tool(["Manage", "Managing", "Managed", "Agents Playground"], "thread-send"),
   tempo_workflow: tool(["Use", "Using", "Used", "workflow runs"], "thread-send"),
   tempo_submit_output: tool(["Submit", "Submitting", "Submitted", "the result"], "thread-send"),
   tempo_queue_list: tool(["List", "Listing", "Listed", "queued messages"], "queue-list"),

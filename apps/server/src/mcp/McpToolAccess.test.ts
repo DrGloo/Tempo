@@ -497,6 +497,12 @@ it.layer(probeServer())("local tool access", (it) => {
     ["writes_environment", fullAccessClient, {}, "ran"],
 
     ["writes_owner_work", fullAccess, {}, "ran"],
+    [
+      "writes_owner_work",
+      threadCaller(ThreadId.make("playground:room:1")),
+      {},
+      "capability_denied",
+    ],
     ["writes_owner_work", supervised, {}, "capability_denied"],
     ["writes_owner_work", ended, {}, "parent_not_active"],
     ["writes_owner_work", readOnlyClient, {}, "capability_denied"],
