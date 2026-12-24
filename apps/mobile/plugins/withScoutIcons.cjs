@@ -8,6 +8,7 @@ const {
   withXcodeProject,
 } = require("expo/config-plugins");
 const {
+  SCOUT_ICON_FACE_SCALE,
   scoutColors,
   scoutExpressions,
   scoutPath,
@@ -41,7 +42,7 @@ function withAppleIcons(config) {
     for (const { name, background, ink, shape } of alternatives) {
       const dir = path.join(catalog, name + ".appiconset");
       fs.mkdirSync(dir, { recursive: true });
-      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 100 100"><rect width="100" height="100" fill="${background}"/><path fill="${ink}" fill-rule="evenodd" d="${shape}"/></svg>`;
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 100 100"><rect width="100" height="100" fill="${background}"/><path transform="translate(50 50) scale(${SCOUT_ICON_FACE_SCALE}) translate(-50 -50)" fill="${ink}" fill-rule="evenodd" d="${shape}"/></svg>`;
       await sharp(Buffer.from(svg)).removeAlpha().png().toFile(path.join(dir, "icon.png"));
       fs.writeFileSync(
         path.join(dir, "Contents.json"),

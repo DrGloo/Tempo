@@ -1,6 +1,9 @@
 import type { ScoutColor, ScoutExpression } from "@drgloo/contracts/settings";
 import { msg } from "gt-i18n";
 
+// Matches the face layer in assets/prod/app-icon.icon: scale 9.5 on a 100pt SVG in a 1024pt canvas.
+export const SCOUT_ICON_FACE_SCALE = 950 / 1024;
+
 export const scoutColors = {
   mint: { label: msg("Mint"), background: "#a2f3d6", ink: "#102924" },
   sky: { label: msg("Sky"), background: "#91d5ff", ink: "#102654" },
