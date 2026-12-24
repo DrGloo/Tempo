@@ -3,7 +3,12 @@ import { useAtomValue } from "@effect/atom-react";
 import { Atom } from "effect/reactivity";
 import { environmentThreadShells } from "../state/threads";
 import type { ScoutColor } from "@drgloo/contracts/settings";
-import { scoutColors, scoutPath, type ScoutFace } from "@drgloo/shared/scout";
+import {
+  SCOUT_ICON_FACE_SCALE,
+  scoutColors,
+  scoutPath,
+  type ScoutFace,
+} from "@drgloo/shared/scout";
 import { isMacPlatform } from "../lib/utils";
 import { useClientSettings, useClientSettingsHydrated } from "../hooks/useSettings";
 
@@ -35,6 +40,32 @@ export function TempoWordmark(props: SVGProps<SVGSVGElement>) {
   return <ScoutIcon {...props} palette={palette} expression={expression} />;
 }
 
+// Apple's continuous corner, so drawn icons share the packaged icon's silhouette.
+function iconBodyPath(size: number) {
+  const r = size * 0.225;
+  const corner = [
+    [1.528665, 0],
+    [1.08849, 0],
+    [0.86841, 0],
+    [0.63149, 0.07491],
+    [0.37282, 0.16906],
+    [0.16906, 0.37282],
+    [0.07491, 0.63149],
+    [0, 0.86841],
+    [0, 1.08849],
+    [0, 1.528665],
+  ].map(([x = 0, y = 0]) => [size - x * r, y * r] as const);
+  const sides = [0, 1, 2, 3].map((turns) => {
+    const points = corner.map(([x, y]) => {
+      let point = [x, y] as const;
+      for (let turn = 0; turn < turns; turn++) point = [size - point[1], point[0]];
+      return point.join(" ");
+    });
+    return `${points[0]}C${points.slice(1).join(" ")}`;
+  });
+  return new Path2D(`M${sides.join("L")}Z`);
+}
+
 async function desktopScoutPng(palette: ScoutColor, expression: ScoutFace) {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = 512;
@@ -42,14 +73,43 @@ async function desktopScoutPng(palette: ScoutColor, expression: ScoutFace) {
   if (!context) throw new Error("Canvas unavailable");
   const { background, ink } = scoutColors[palette];
   // The macOS Dock expects the 824/1024 safe area used by the packaged icon.
-  const inset = isMacPlatform(navigator.platform) ? 50 : 0;
+  const isMac = isMacPlatform(navigator.platform);
+  const inset = isMac ? 50 : 0;
+  const size = 512 - 2 * inset;
   context.translate(inset, inset);
-  const scale = (512 - 2 * inset) / 100;
-  context.scale(scale, scale);
+  const body = iconBodyPath(size);
+
+  // The shadow and edge light reproduce Icon Composer's finish on the packaged icon.
+  context.save();
+  if (isMac) {
+    context.shadowColor = "rgb(0 0 0 / 25%)";
+    context.shadowBlur = 16;
+    context.shadowOffsetY = 4;
+  }
   context.fillStyle = background;
-  context.beginPath();
-  context.roundRect(0, 0, 100, 23);
-  context.fill();
+  context.fill(body);
+  context.restore();
+
+  context.save();
+  context.clip(body);
+  const light = context.createLinearGradient(0, 0, size, size);
+  light.addColorStop(0, "rgb(255 255 255 / 95%)");
+  light.addColorStop(0.25, "rgb(255 255 255 / 60%)");
+  light.addColorStop(0.5, "rgb(255 255 255 / 6%)");
+  light.addColorStop(0.75, "rgb(255 255 255 / 36%)");
+  light.addColorStop(1, "rgb(255 255 255 / 58%)");
+  // Overlay tints the light on dark palettes; plain white reads as a grey rim there.
+  context.globalCompositeOperation = "overlay";
+  context.strokeStyle = light;
+  context.lineWidth = 8;
+  context.filter = "blur(3px)";
+  context.stroke(body);
+  context.restore();
+
+  const scale = (size / 100) * SCOUT_ICON_FACE_SCALE;
+  context.translate(size / 2, size / 2);
+  context.scale(scale, scale);
+  context.translate(-50, -50);
   context.fillStyle = ink;
   const face = new Path2D(scoutPath(expression));
   // oxlint-disable-next-line unicorn/no-array-fill-with-reference-type -- Canvas fill accepts a Path2D.
