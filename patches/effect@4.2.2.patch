@@ -5217,3 +5217,33 @@ index 46c2d90..409437b 100644
  }
  
  /** @internal */
+diff --git a/dist/reactivity/Atom.js b/dist/reactivity/Atom.js
+--- a/dist/reactivity/Atom.js
++++ b/dist/reactivity/Atom.js
+@@ -842,6 +842,11 @@
+       return location;
+     }
+   });
++  // On V8, an unformatted Error stack retains call receivers until read.
++  // Format it now so lazy atom labels cannot pin discarded atoms and values.
++  if ("captureStackTrace" in Error) {
++    void label[1];
++  }
+   return label;
+ }
+ /**
+diff --git a/src/reactivity/Atom.ts b/src/reactivity/Atom.ts
+--- a/src/reactivity/Atom.ts
++++ b/src/reactivity/Atom.ts
+@@ -1983,6 +1983,11 @@
+       return location
+     }
+   })
++  // On V8, an unformatted Error stack retains call receivers until read.
++  // Format it now so lazy atom labels cannot pin discarded atoms and values.
++  if ("captureStackTrace" in Error) {
++    void label[1]
++  }
+   return label
+ }
+ 

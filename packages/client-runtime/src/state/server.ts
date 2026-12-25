@@ -992,8 +992,8 @@ const runServerUpdate = Effect.fn("ServerUpdate.run")(function (options: ServerU
   );
 });
 
-const USAGE_STALE_TIME_MS = 2 * 60_000;
-const USAGE_IDLE_TTL_MS = 30 * 60_000;
+const USAGE_STALE_TIME_MS = 60_000;
+const USAGE_IDLE_TTL_MS = 5 * 60_000;
 const USAGE_MAX_STALE_MS = 60_000;
 
 const baseUsageSummaryPersistence = persistQuery(UsageSummary);

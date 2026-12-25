@@ -121,7 +121,7 @@ export type OrchestratorMcpTargetOptions = typeof OrchestratorMcpTargetOptions.T
 export const OrchestratorMcpAutoTarget = Schema.Struct({
   demand: AutoRoutingDemand.annotate({
     description:
-      "'light' for small lookups or formatting, 'standard' for typical implementation/tests/research, 'deep' for hard architecture, debugging, or complex changes.",
+      "light: small lookups or formatting. standard: typical implementation, tests, research. deep: hard design, debugging or complex changes.",
   }),
   independentOf: Schema.optional(NodeId).annotate({
     description:
@@ -129,7 +129,7 @@ export const OrchestratorMcpAutoTarget = Schema.Struct({
   }),
 }).annotate({
   description:
-    "Auto-mode threads only. Mutually exclusive with `providerInstanceId`, `driverKind`, `model`, `options`, and `environmentId`.",
+    "Auto-mode threads only. Excludes `providerInstanceId`, `driverKind`, `model`, `options`, and `environmentId`.",
 });
 export type OrchestratorMcpAutoTarget = typeof OrchestratorMcpAutoTarget.Type;
 
@@ -231,7 +231,7 @@ export const OrchestratorMcpDelegateTaskInput = Schema.Struct({
   isolation: Schema.optional(
     Schema.Literals(["shared", "worktree"]).annotate({
       description:
-        "'shared' (default): parent checkout. 'worktree': new prepared checkout from the parent commit, for a separate checkout or PR per child. Uncommitted edits stay out.",
+        "'shared' (default): parent checkout. 'worktree': new prepared checkout from the parent commit. Uncommitted edits stay out.",
     }),
   ),
   mode: Schema.optional(

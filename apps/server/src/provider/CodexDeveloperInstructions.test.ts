@@ -86,7 +86,7 @@ describe("Codex orchestration context", () => {
     NodeAssert.ok(
       orchestration.includes("Reviews and re-checks: a new `delegate_task` by default"),
     );
-    NodeAssert.ok(orchestration.includes("`tempo_thread_send` to the delegate's thread"));
+    NodeAssert.ok(orchestration.includes("`tempo_thread_send` to its thread"));
     NodeAssert.ok(!orchestration.includes("inheritedOptions"));
     NodeAssert.ok(!orchestration.includes("Prefer native"));
     // The ACP terminal fallback is ACP-only; Codex agents never need it.

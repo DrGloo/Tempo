@@ -192,17 +192,10 @@ export function expandServerConfigStreamEvent(
     }
     case "settingsPatched": {
       if (currentConfig === undefined) return event;
-      const { set, reset, ...telemetryStatus } = event.payload;
       return {
         version: 1,
         type: "settingsUpdated",
-        payload: {
-          settings: applyServerSettingsWirePatch(currentConfig.settings, {
-            set,
-            ...(reset === undefined ? {} : { reset }),
-          }),
-          ...telemetryStatus,
-        },
+        payload: { settings: applyServerSettingsWirePatch(currentConfig.settings, event.payload) },
       };
     }
     default:

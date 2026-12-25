@@ -210,7 +210,7 @@ const ThreadLaunchTool = Tool.make("tempo_thread_launch", {
     ),
     reviewPullRequest: Schema.optional(
       Schema.String.annotate({
-        description: "Dedicated review thread's PR URL; it settles on merge.",
+        description: "Review thread's PR URL; settles on merge.",
       }),
     ),
     title: TrimmedNonEmptyString,

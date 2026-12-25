@@ -2175,14 +2175,11 @@ it("a mounted thread view lets go of the thread structures it has replaced", asy
     shown.push(new WeakRef(appAtomRegistry.get(structureAtom)!.projection));
     await open(other.id, "Answer 2 for other.");
   }
+  await cdp().send("HeapProfiler.collectGarbage");
+
   // The thread keeps its latest structure, and the timeline may remember the one before it.
-  // Collection can take more than one pass, but a structure the app still holds never goes.
-  await expect
-    .poll(async () => {
-      await cdp().send("HeapProfiler.collectGarbage");
-      return shown.slice(0, -2).flatMap((structure, round) => (structure.deref() ? [round] : []));
-    })
-    .toEqual([]);
+  const kept = shown.slice(0, -2).flatMap((structure, round) => (structure.deref() ? [round] : []));
+  expect(kept).toEqual([]);
 });
 
 it("a shortcut conditioned on rightPanelOpen sees the thread's open right panel", async () => {
