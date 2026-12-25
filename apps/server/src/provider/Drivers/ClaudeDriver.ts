@@ -1,4 +1,6 @@
-import { ClaudeSettings, ProviderDriverKind, type ServerProvider } from "@drgloo/contracts";
+import { ProviderDriverKind } from "@drgloo/contracts/providerInstance";
+import type { ServerProvider } from "@drgloo/contracts/server";
+import { ClaudeSettings } from "@drgloo/contracts/settings";
 import * as Cache from "effect/Cache";
 import type * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
@@ -14,9 +16,9 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
+import * as HttpClient from "effect/http/HttpClient";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as SubscriptionRef from "effect/SubscriptionRef";
-import { HttpClient } from "effect/http";
-import { ChildProcessSpawner } from "effect/process";
 import { makeUnavailableUsageLimits } from "@drgloo/provider-core/server/usageLimits";
 
 import { makeClaudeTextGeneration } from "../../textGeneration/ClaudeTextGeneration.ts";
@@ -245,6 +247,9 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       instanceId,
       driver: DRIVER_KIND,
       hasNeedsOwnTurn: true,
+      // A restart drops the state of stdio MCP servers, and can miss the prompt cache behind a
+      // gateway. A running Claude follows external logins itself, so nothing invalidates it.
+      viewedIdlePolicy: () => ({ timeoutMs: 8 * 60 * 1000, invalidated: Effect.never }),
       getCapabilities: () => Effect.succeed(ClaudeProviderCapabilities),
       planSelectionTransition: () => Effect.succeed(turnScopedSelectionTransition()),
       loadModule: () => import("../../orchestration-v2/Adapters/ClaudeAdapter.ts"),
@@ -411,7 +416,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
           Effect.map(stampIdentity),
         ),
       ),
-      // Disabled, failed version checks and interruption never reach the probe.
+      // Disabled checks never reach the probe; failed version checks and interruption stop it early.
       Effect.ensuring(modelRoutes.settle),
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
       Effect.provideService(Digest.Digest, digest),
@@ -499,6 +504,8 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       checkUsageLimits,
       invalidateUsageCache: Cache.invalidateAll(capabilitiesProbeCache),
       awaitEnrichmentOnRefresh: true,
+      // Counted from creation, the first check would land before the startup usage reading expires.
+      delayFirstInterval: true,
       enrichSnapshot: ({ settings, snapshot, publishSnapshot }) =>
         resolveMaintenance().pipe(
           Effect.flatMap((maintenanceCapabilities) =>

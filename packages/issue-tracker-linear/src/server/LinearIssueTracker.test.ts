@@ -1,9 +1,12 @@
 import { describe, expect, it } from "@effect/vitest";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import { HttpClient, HttpClientResponse } from "effect/http";
-import { IssueTrackerKind } from "@drgloo/contracts";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
+import { IssueTrackerKind } from "@drgloo/contracts/issue";
 import type { StandaloneIssueTrackerApi } from "@drgloo/source-control-core/server/IssueTracker";
 import * as IssueTrackerHost from "@drgloo/source-control-core/server/IssueTrackerHost";
 
@@ -17,8 +20,8 @@ const user = (id: string, displayName: string) => ({
   email: `${displayName}@acme.test`,
   avatarUrl: null,
 });
-const JULIUS = user("usr_julius", "julius");
-const THEO = user("usr_theo", "theo");
+const JORDAN = user("usr_jordan", "jordan");
+const NORA = user("usr_nora", "nora");
 
 const state = (name: string, type: string, position = 0) => ({
   id: `st_${name.toLowerCase().replaceAll(" ", "-")}`,
@@ -54,9 +57,9 @@ const issue = (
       ],
     },
   },
-  creator: JULIUS,
+  creator: JORDAN,
   botActor: null,
-  assignee: THEO,
+  assignee: NORA,
   labels: { nodes: [{ id: "lbl_bug", name: "Bug", color: "#f00" }] },
   // The detail query's own read of every label; a listing ignores it.
   allLabels: { nodes: [{ id: "lbl_bug", name: "Bug", color: "#f00" }] },
@@ -179,7 +182,7 @@ describe("LinearIssueTracker", () => {
     Effect.gen(function* () {
       const { tracker, requests } = fakeLinear({
         TempoViewer: () => ({
-          viewer: JULIUS,
+          viewer: JORDAN,
           organization: { urlKey: "acme" },
           teams: { nodes: [] },
         }),
@@ -188,9 +191,9 @@ describe("LinearIssueTracker", () => {
             team: { key: { eq: "ENG" } },
             state: { type: { nin: ["completed", "canceled", "duplicate"] } },
             // "Assigned to me" survives an assignee filter: both must hold.
-            assignee: { displayName: { eq: "julius" } },
+            assignee: { displayName: { eq: "jordan" } },
             and: [
-              { assignee: { displayName: { eq: "theo" } } },
+              { assignee: { displayName: { eq: "nora" } } },
               { labels: { some: { name: { eq: "Bug" } } } },
             ],
           });
@@ -217,9 +220,9 @@ describe("LinearIssueTracker", () => {
         ...target,
         state: "open",
         involvement: "assigned",
-        viewer: "julius",
+        viewer: "jordan",
         labels: ["Bug"],
-        assignee: "theo",
+        assignee: "nora",
         sort: "created",
         limit: 50,
       });
@@ -232,8 +235,8 @@ describe("LinearIssueTracker", () => {
       expect(page.items.map((item) => item.commentCount)).toEqual([0, 0]);
       expect(page.items[0]).toMatchObject({
         closedAt: "2026-07-03T00:00:00.000Z",
-        author: { login: "julius", name: "julius" },
-        assignees: [{ login: "theo", name: "theo" }],
+        author: { login: "jordan", name: "jordan" },
+        assignees: [{ login: "nora", name: "nora" }],
         labels: [{ name: "Bug", color: "#f00" }],
       });
       // The stored key goes in as-is, not as a bearer token.
@@ -270,7 +273,7 @@ describe("LinearIssueTracker", () => {
     Effect.gen(function* () {
       const { tracker } = fakeLinear({
         TempoViewer: () => ({
-          viewer: JULIUS,
+          viewer: JORDAN,
           organization: { urlKey: "acme" },
           teams: { nodes: [] },
         }),
@@ -283,17 +286,17 @@ describe("LinearIssueTracker", () => {
                   body: "hi",
                   createdAt: "2026-07-02T01:00:00.000Z",
                   url: "https://linear.app/acme/issue/ENG-7#comment-cmt_1",
-                  user: THEO,
+                  user: NORA,
                   botActor: null,
-                  reactions: [{ id: "r1", emoji: "+1", user: JULIUS }],
+                  reactions: [{ id: "r1", emoji: "+1", user: JORDAN }],
                 },
               ],
               pageInfo: { hasNextPage: true, endCursor: "cmt_cur" },
             },
             reactions: [
-              { id: "r2", emoji: "🚀", user: THEO },
-              { id: "r3", emoji: "rocket", user: JULIUS },
-              { id: "r4", emoji: "🤷", user: THEO },
+              { id: "r2", emoji: "🚀", user: NORA },
+              { id: "r3", emoji: "rocket", user: JORDAN },
+              { id: "r4", emoji: "🤷", user: NORA },
             ],
             attachments: {
               nodes: [
@@ -317,7 +320,7 @@ describe("LinearIssueTracker", () => {
                   fromState: state("Todo", "unstarted"),
                   toState: state("Done", "completed"),
                   fromAssignee: null,
-                  toAssignee: JULIUS,
+                  toAssignee: JORDAN,
                   addedLabels: [{ id: "lbl_bug", name: "Bug", color: "#f00" }],
                   removedLabels: null,
                   fromTitle: null,
@@ -330,7 +333,7 @@ describe("LinearIssueTracker", () => {
       });
       const api = yield* tracker;
       const detail = yield* api.getIssue({ ...target, key: "eng-7" });
-      expect(detail.viewer).toBe("julius");
+      expect(detail.viewer).toBe("jordan");
       expect(detail.body).toBe("body");
       expect((yield* api.probeCredential({ token: "token", fields: {} })).workspace).toBe("acme");
       // The team's own workflow, in Linear's order, with the category each state falls in.
@@ -346,12 +349,12 @@ describe("LinearIssueTracker", () => {
       ]);
       // Grouped per emoji, the viewer left out of the names; an emoji outside the vocabulary is dropped.
       expect(detail.reactions).toEqual([
-        { content: "rocket", count: 2, actors: ["theo"], viewerHasReacted: true },
+        { content: "rocket", count: 2, actors: ["nora"], viewerHasReacted: true },
       ]);
       expect(detail.events.map((event) => [event.kind, event.detail])).toEqual([
         ["closed", "Done"],
         ["labeled", "Bug"],
-        ["assigned", "julius"],
+        ["assigned", "jordan"],
       ]);
       expect(detail.events[0]?.actor).toEqual({
         isBot: true,
@@ -368,6 +371,49 @@ describe("LinearIssueTracker", () => {
     }),
   );
 
+  it.effect("reports a failed viewer lookup when removing a reaction", () =>
+    Effect.gen(function* () {
+      let limited = true;
+      const deleted: unknown[] = [];
+      const { tracker } = fakeLinear({
+        TempoIssue: () => ({ issue: bareDetail("ENG-7") }),
+        TempoIssueReactions: () => ({
+          issue: {
+            reactions: [
+              { id: "theirs", emoji: "rocket", user: NORA },
+              { id: "mine", emoji: "rocket", user: JORDAN },
+            ],
+          },
+        }),
+        TempoViewer: () =>
+          limited
+            ? new Response(null, { status: 429 })
+            : { viewer: JORDAN, organization: { urlKey: "acme" }, teams: { nodes: [] } },
+        TempoReactionDelete: ({ id }) => {
+          deleted.push(id);
+          return { reactionDelete: { success: true } };
+        },
+      });
+      const api = yield* tracker;
+      const remove = api.setReaction({
+        ...target,
+        key: "ENG-7",
+        content: "rocket",
+        reacted: false,
+      });
+      const result = yield* remove.pipe(
+        Effect.match({ onFailure: (error) => error.reason, onSuccess: () => "removed" }),
+      );
+      expect(result).toBe("rate-limited");
+      expect(deleted).toEqual([]);
+      // An absent reaction needs no viewer lookup.
+      yield* api.setReaction({ ...target, key: "ENG-7", content: "heart", reacted: false });
+      limited = false;
+      yield* remove;
+      expect(deleted).toEqual(["mine"]);
+    }),
+  );
+
   it.effect("reads every label before the label picker replaces the issue's labels", () =>
     Effect.gen(function* () {
       const labels = Array.from({ length: 51 }, (_, index) => ({
@@ -379,7 +425,7 @@ describe("LinearIssueTracker", () => {
       const updates: Array<unknown> = [];
       const { tracker } = fakeLinear({
         TempoViewer: () => ({
-          viewer: JULIUS,
+          viewer: JORDAN,
           organization: { urlKey: "acme" },
           teams: { nodes: [] },
         }),
@@ -428,11 +474,16 @@ describe("LinearIssueTracker", () => {
     }),
   );
 
-  it.effect("closes through the team's completed state, without a key or outside the team", () =>
+  it.effect("overlaps issue and team reads when updating labels or assignees", () =>
     Effect.gen(function* () {
-      const updates: Array<Record<string, unknown>> = [];
-      const { tracker } = fakeLinear(
+      const issueStarted = yield* Deferred.make<void>();
+      const teamStarted = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const pageInfo = { hasNextPage: false, endCursor: null };
+      const updates: Array<unknown> = [];
+      const { tracker, requests } = fakeLinear(
         {
+          TempoIssue: (variables) => ({ issue: bareDetail(String(variables.id)) }),
           TempoTeam: () => ({
             teams: {
               nodes: [
@@ -440,22 +491,62 @@ describe("LinearIssueTracker", () => {
                   id: "team_eng",
                   key: "ENG",
                   name: "Engineering",
-                  states: {
-                    nodes: [
-                      state("Canceled", "canceled", 3),
-                      state("Done", "completed", 2),
-                      state("Todo", "unstarted", 1),
-                    ],
-                    pageInfo: { hasNextPage: false, endCursor: null },
+                  states: { nodes: [], pageInfo },
+                  labels: {
+                    nodes: [{ id: "lbl_bug", name: "Bug", color: "#f00", description: null }],
+                    pageInfo,
                   },
-                  labels: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } },
-                  members: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } },
+                  members: { nodes: [NORA], pageInfo },
                   templates: { nodes: [] },
                 },
               ],
             },
-            issueLabels: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } },
+            issueLabels: { nodes: [], pageInfo },
           }),
+          TempoIssueUpdate: (variables) => {
+            updates.push(variables.input);
+            return { issueUpdate: { success: true } };
+          },
+        },
+        "lin_api_stored",
+        (operation) => {
+          const started =
+            operation === "TempoIssue"
+              ? issueStarted
+              : operation === "TempoTeam"
+                ? teamStarted
+                : undefined;
+          return started === undefined
+            ? Effect.void
+            : Deferred.succeed(started, undefined).pipe(Effect.andThen(Deferred.await(release)));
+        },
+      );
+      const api = yield* tracker;
+
+      const invalid = yield* Effect.flip(api.update({ ...target, key: "123", labels: ["Bug"] }));
+      expect(invalid.reason).toBe("not-found");
+      expect(requests).toEqual([]);
+
+      const updateFiber = yield* Effect.forkChild(
+        api.update({ ...target, key: "ENG-7", labels: ["Bug"], assignees: ["nora"] }),
+        { startImmediately: true },
+      );
+
+      yield* Effect.all([Deferred.await(issueStarted), Deferred.await(teamStarted)], {
+        concurrency: "unbounded",
+      });
+      yield* Deferred.succeed(release, undefined);
+
+      yield* Fiber.join(updateFiber);
+      expect(updates).toEqual([{ labelIds: ["lbl_bug"], assigneeId: "usr_nora" }]);
+    }),
+  );
+
+  it.effect("closes through the team's completed state, without a key or outside the team", () =>
+    Effect.gen(function* () {
+      const updates: Array<Record<string, unknown>> = [];
+      const { tracker } = fakeLinear(
+        {
           TempoIssueUpdate: (variables) => {
             updates.push(variables);
             return { issueUpdate: { success: true } };
@@ -470,29 +561,6 @@ describe("LinearIssueTracker", () => {
       expect(unauthenticated.reason).toBe("unauthenticated");
 
       const connected = fakeLinear({
-        TempoTeam: () => ({
-          teams: {
-            nodes: [
-              {
-                id: "team_eng",
-                key: "ENG",
-                name: "Engineering",
-                states: {
-                  nodes: [
-                    state("Canceled", "canceled", 3),
-                    state("Done", "completed", 2),
-                    state("Todo", "unstarted", 1),
-                  ],
-                  pageInfo: { hasNextPage: false, endCursor: null },
-                },
-                labels: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } },
-                members: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } },
-                templates: { nodes: [] },
-              },
-            ],
-          },
-          issueLabels: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } },
-        }),
         TempoIssue: (variables) => ({ issue: bareDetail(String(variables.id)) }),
         TempoIssueUpdate: (variables) => {
           updates.push(variables);
@@ -514,6 +582,7 @@ describe("LinearIssueTracker", () => {
         { stateId: "st_canceled" },
         { stateId: "st_todo" },
       ]);
+      expect(connected.requests.map((request) => request.operation)).not.toContain("TempoTeam");
     }),
   );
 });

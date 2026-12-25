@@ -1,5 +1,5 @@
 import { assert } from "@effect/vitest";
-import type { ProviderReplayTranscript } from "@drgloo/contracts";
+import { type ProviderReplayTranscript } from "@drgloo/contracts/orchestrationV2";
 
 import type { OrchestratorV2ScenarioResult } from "../../OrchestratorScenario.ts";
 import {
@@ -77,7 +77,7 @@ export function assertGrokBackgroundBashOutput(
     {
       summary: `Command "${commandDescription}" finished (exit 0)`,
       outcome: "completed",
-      source: { kind: "command" },
+      source: { kind: "command", commandCount: 1 },
     },
   ]);
 

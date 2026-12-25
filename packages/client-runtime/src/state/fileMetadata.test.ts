@@ -1,13 +1,12 @@
-import { describe, expect, it, vi } from "@effect/vitest";
-import {
-  EnvironmentId,
-  ThreadId,
-  AuthFilesystemReadScope,
-  EnvironmentAuthorizationError,
-  type FilesystemEntryMetadata,
-  type FilesystemGetMetadataInput,
-  WS_METHODS,
-} from "@drgloo/contracts";
+import { describe, expect, it } from "@effect/vitest";
+import { AuthFilesystemReadScope, EnvironmentAuthorizationError } from "@drgloo/contracts/auth";
+import { EnvironmentId, ThreadId } from "@drgloo/contracts/baseSchemas";
+import type {
+  FilesystemEntryMetadata,
+  FilesystemGetMetadataInput,
+} from "@drgloo/contracts/filesystem";
+import { WS_METHODS } from "@drgloo/contracts/rpc";
+import { vi } from "@effect/vitest";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Deferred from "effect/Deferred";
@@ -17,8 +16,9 @@ import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import * as Schema from "effect/Schema";
 import * as SubscriptionRef from "effect/SubscriptionRef";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import * as TestClock from "effect/testing/TestClock";
-import { Atom, AtomRegistry } from "effect/reactivity";
 
 import { AVAILABLE_CONNECTION_STATE, BearerConnectionTarget } from "../connection/model.ts";
 import * as EnvironmentRegistry from "../connection/registry.ts";

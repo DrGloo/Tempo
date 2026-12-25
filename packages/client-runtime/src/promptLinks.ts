@@ -1,17 +1,15 @@
-import {
-  repositoryGroupingKeyOf,
-  type EnvironmentId,
-  type ModelSelection,
-  type PullRequestLinkedThreadsResult,
-  type RepositoryIdentity,
-  type ServerProvider,
-  type ThreadLinkedPullRequest,
-  type ThreadId,
-  type ThreadPullRequestLink,
-} from "@drgloo/contracts";
+import type { EnvironmentId, ThreadId } from "@drgloo/contracts/baseSchemas";
+import { repositoryGroupingKeyOf, type RepositoryIdentity } from "@drgloo/contracts/environment";
+import type { ModelSelection } from "@drgloo/contracts/modelSelection";
+import type { PullRequestLinkedThreadsResult } from "@drgloo/contracts/pullRequest";
+import type { ServerProvider } from "@drgloo/contracts/server";
+import type {
+  ThreadLinkedPullRequest,
+  ThreadPullRequestLink,
+} from "@drgloo/contracts/threadPullRequest";
 import { canonicalRepositoryPath } from "@drgloo/shared/git";
 import { resolveSelectableModel, type SelectableModelOption } from "@drgloo/shared/model";
-import type { AsyncResult } from "effect/reactivity";
+import type * as AsyncResult from "effect/reactivity/AsyncResult";
 import type {
   NewThreadLink,
   PromptLinkPullRequest,
@@ -206,7 +204,10 @@ export function pickPromptLinkPullRequestThread(
   return null;
 }
 
-const PROVIDER_ALIASES: Record<string, string> = { claude: "claudeagent" };
+const PROVIDER_ALIASES: Record<string, string> = {
+  claude: "claudeagent",
+  copilot: "githubcopilot",
+};
 
 /**
  * `exact` is false when the instance exists but the model does not, so its default model

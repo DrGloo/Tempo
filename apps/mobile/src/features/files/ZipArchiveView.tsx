@@ -1,10 +1,23 @@
 import {
-  errorDisplayMessage,
+  downloadError,
+  downloadWithRetry,
+  filePreviewResponseSize,
+  readFilePreviewSize,
+} from "@drgloo/client-runtime/file-preview";
+import { FilePasswordPrompt } from "./FilePasswordPrompt";
+import {
   markedTextEnglish,
   type MarkedText,
+  errorDisplayMessage,
 } from "@drgloo/client-runtime/errors";
+import {
+  type AttachmentAddition,
+  beginAttachmentAddition,
+  endAttachmentAddition,
+  formatAttachmentSize,
+} from "@drgloo/client-runtime/state/attachments";
+import { useFormattingLocale } from "../../i18n/formattingLocale";
 import { m, type MessageResolver } from "../../i18n/messages";
-import { formatAttachmentSize } from "@drgloo/client-runtime/state/attachments";
 import {
   ARCHIVE_ENTRY_MAX_BYTES,
   ARCHIVE_MAX_BYTES,
@@ -12,7 +25,14 @@ import {
 } from "@drgloo/client-runtime/zip/bounded-zip";
 import { isZipError } from "@drgloo/client-runtime/zip/error";
 import { zipErrorText } from "@drgloo/client-runtime/zip/error-messages";
-import type { EnvironmentId } from "@drgloo/contracts";
+import {
+  buildZipTree,
+  flattenZipTree,
+  zipFolderLabel,
+  type ZipEntry,
+  type ZipTreeRow,
+} from "@drgloo/client-runtime/zip/tree";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
 import { filePreviewDelimiter, parseDelimitedPreview } from "@drgloo/shared/delimitedPreview";
 import {
   decodeFilePreviewText,
@@ -50,17 +70,11 @@ import {
   createComposerFileAttachment,
   removePersistedComposerAttachmentFile,
 } from "../../lib/composerImages";
+import { useNewSession } from "../../state/assets";
 import { appendComposerDraftAttachments } from "../../state/use-composer-drafts";
 import { AttachmentDocumentBody, nativeViewerKind } from "./AttachmentDocumentBody";
 import { FilePreviewLoading } from "./FilePreviewFeedback";
-import {
-  buildZipTree,
-  flattenZipTree,
-  zipDownloadTimeLeft,
-  zipFolderLabel,
-  type ZipEntry,
-  type ZipTreeRow,
-} from "./zipTree";
+import { zipDownloadTimeLeft } from "./zipFile";
 
 export function isZipFile(file: { readonly name: string; readonly mimeType: string }) {
   const mime = file.mimeType.split(";", 1)[0]?.trim().toLowerCase();
@@ -76,20 +90,20 @@ interface ZipArchive {
   readonly fileCount: number;
 }
 
-// title and detail hold msg() strings; they resolve where they render.
+// Resolve the message descriptors in the component so they follow the current language.
 const ZipFailure = Schema.Struct({
   title: Schema.String,
-  detail: Schema.String,
+  detail: Schema.optionalKey(Schema.String),
   retry: Schema.Boolean,
+  canLoadAnyway: Schema.optionalKey(Schema.Boolean),
+  sizeBytes: Schema.optionalKey(Schema.Number),
 });
 type ZipFailure = typeof ZipFailure.Type;
 
 const TOO_LARGE: ZipFailure = {
-  title: msg("Too large to browse here"),
-  detail: msg("Browsing works up to {size}. Save the ZIP to open it in another app.", {
-    size: formatAttachmentSize(ARCHIVE_MAX_BYTES),
-  }),
+  title: msg("This file is too large to preview."),
   retry: false,
+  canLoadAnyway: true,
 };
 const CANCELLED: ZipFailure = {
   title: msg("Download cancelled"),
@@ -122,6 +136,7 @@ function errorMessage(cause: unknown, fallback: string, m: MessageResolver) {
 
 async function readArchiveBody(
   body: ReadableStream<Uint8Array>,
+  limit: number,
   onProgress: (receivedBytes: number) => void,
 ) {
   const reader = body.getReader();
@@ -132,7 +147,7 @@ async function readArchiveBody(
       const { value, done } = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > ARCHIVE_MAX_BYTES) throw new ZipFailureError({ failure: TOO_LARGE });
+      if (size > limit) throw new ZipFailureError({ failure: TOO_LARGE });
       chunks.push(value);
       onProgress(size);
     }
@@ -148,11 +163,21 @@ async function readArchiveBody(
   return bytes.buffer;
 }
 
-async function openArchive(bytes: ArrayBuffer): Promise<ZipArchive> {
+async function openArchive(bytes: ArrayBuffer, signal: AbortSignal, password?: string) {
   let files: Awaited<ReturnType<typeof boundedZip>>;
   try {
-    files = await boundedZip(bytes);
+    files = await boundedZip(bytes, ARCHIVE_MAX_BYTES, {
+      password,
+      signal,
+      maxFileBytes: Infinity,
+      totalLimit: Math.max(ARCHIVE_MAX_BYTES, bytes.byteLength),
+    });
   } catch (cause) {
+    if (
+      isZipError(cause) &&
+      (cause.code === "password-required" || cause.code === "password-incorrect")
+    )
+      return { status: "locked", bytes, incorrect: cause.code === "password-incorrect" } as const;
     throw new ZipFailureError({
       failure: {
         title: msg("Couldn't browse this ZIP"),
@@ -180,12 +205,16 @@ async function openArchive(bytes: ArrayBuffer): Promise<ZipArchive> {
       bytes: file.bytes,
     };
   });
-  return { entries, fileCount: entries.filter((entry) => !entry.isDirectory).length };
+  const archive: ZipArchive = {
+    entries,
+    fileCount: entries.filter((entry) => !entry.isDirectory).length,
+  };
+  return { status: "ready", archive } as const;
 }
 
 type ArchiveState =
   | { readonly status: "loading"; readonly receivedBytes: number; readonly timeLeft: string | null }
-  | { readonly status: "ready"; readonly archive: ZipArchive }
+  | Awaited<ReturnType<typeof openArchive>>
   | { readonly status: "failed"; readonly failure: ZipFailure };
 
 function useZipArchive(input: {
@@ -200,8 +229,10 @@ function useZipArchive(input: {
     timeLeft: null,
   });
   const [revision, setRevision] = useState(0);
+  const [loadAnyway, setLoadAnyway] = useState(false);
   const controller = useRef<AbortController | null>(null);
   const { uri, isLocal, sizeBytes } = input;
+  const limit = isLocal || loadAnyway ? Infinity : ARCHIVE_MAX_BYTES;
   // The parent mints a new refresh callback on every render; it must not reload the archive.
   const refresh = useEffectEvent(input.refresh);
   // oxlint-disable-next-line tempo/no-unreasoned-state-sync -- Load archive bytes and cancel the stream on cleanup.
@@ -209,52 +240,93 @@ function useZipArchive(input: {
     if (!uri) return;
     const abort = new AbortController();
     controller.current = abort;
-    const startedAt = Date.now();
+    let downloadUrl = uri;
     // oxlint-disable-next-line react/set-state-in-effect -- A new archive load resets its progress.
     setState({ status: "loading", receivedBytes: 0, timeLeft: null });
-    void (async () => {
-      if (sizeBytes > ARCHIVE_MAX_BYTES) throw new ZipFailureError({ failure: TOO_LARGE });
+    const load = async (newUrl: string | null, isRetry: boolean) => {
+      const startedAt = Date.now();
+      if (sizeBytes > limit) throw new ZipFailureError({ failure: { ...TOO_LARGE, sizeBytes } });
       if (isLocal) {
         const file = new File(uri);
-        if ((file.size ?? 0) > ARCHIVE_MAX_BYTES) throw new ZipFailureError({ failure: TOO_LARGE });
-        return openArchive(await file.arrayBuffer());
+        return openArchive(await file.arrayBuffer(), abort.signal);
       }
-      const url = (await refresh()) ?? uri;
-      const response = await fetch(url, { signal: abort.signal });
-      if (!response.ok || !response.body) throw new ZipFailureError({ failure: NETWORK });
-      const bytes = await readArchiveBody(response.body, (receivedBytes) =>
+      downloadUrl = (isRetry ? newUrl : await refresh()) ?? downloadUrl;
+      const response = await fetch(downloadUrl, { signal: abort.signal });
+      const headerSize = filePreviewResponseSize(response);
+      if (response.status === 413 || (headerSize ?? 0) > limit) {
+        void response.body?.cancel().catch(() => undefined);
+        throw new ZipFailureError({
+          failure: {
+            ...TOO_LARGE,
+            canLoadAnyway: limit !== Infinity,
+            ...(headerSize === undefined ? {} : { sizeBytes: headerSize }),
+          },
+        });
+      }
+      if (!response.ok || !response.body)
+        throw downloadError(response, new ZipFailureError({ failure: NETWORK }));
+      const bytes = await readArchiveBody(response.body, limit, (receivedBytes) =>
         setState({
           status: "loading",
           receivedBytes,
-          timeLeft: zipDownloadTimeLeft(
-            {
-              receivedBytes,
-              totalBytes: sizeBytes,
-              elapsedMs: Date.now() - startedAt,
-            },
-            m,
-          ),
+          timeLeft:
+            zipDownloadTimeLeft(
+              {
+                receivedBytes,
+                totalBytes: sizeBytes,
+                elapsedMs: Date.now() - startedAt,
+              },
+              m,
+            ) ?? null,
         }),
       );
       abort.signal.throwIfAborted();
-      return openArchive(bytes);
-    })()
-      .then((archive) => {
-        if (!abort.signal.aborted) setState({ status: "ready", archive });
+      // A cut body can end without an error. An attachment never changes, so its own size serves too.
+      if (bytes.byteLength < (headerSize ?? sizeBytes))
+        throw new ZipFailureError({ failure: NETWORK });
+      return openArchive(bytes, abort.signal);
+    };
+    const canRetry = (cause: unknown) =>
+      !isLocal && (!isZipFailureError(cause) || cause.failure.retry);
+    void downloadWithRetry(load, { signal: abort.signal, canRetry, refresh })
+      .then((result) => {
+        if (!abort.signal.aborted) setState(result);
       })
       .catch((cause: unknown) => {
-        if (!abort.signal.aborted)
-          setState({
-            status: "failed",
-            failure: isZipFailureError(cause) ? cause.failure : NETWORK,
+        if (abort.signal.aborted) return;
+        const failure = isZipFailureError(cause) ? cause.failure : NETWORK;
+        setState({ status: "failed", failure });
+        if (failure.canLoadAnyway && failure.sizeBytes === undefined) {
+          void readFilePreviewSize(downloadUrl, abort.signal, fetch).then((size) => {
+            if (!abort.signal.aborted && size !== undefined)
+              setState({ status: "failed", failure: { ...failure, sizeBytes: size } });
           });
+        }
       });
     return () => abort.abort();
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Retry must reload the archive.
-  }, [uri, isLocal, sizeBytes, revision]);
+  }, [uri, isLocal, sizeBytes, revision, limit]);
   return {
     state,
+    unlock: (password: string) => {
+      const signal = controller.current?.signal;
+      if (state.status !== "locked" || !signal || signal.aborted) return;
+      setState({ status: "loading", receivedBytes: 0, timeLeft: null });
+      void openArchive(state.bytes, signal, password).then(
+        (result) => {
+          if (!signal.aborted) setState(result);
+        },
+        (cause: unknown) => {
+          if (!signal.aborted)
+            setState({
+              status: "failed",
+              failure: isZipFailureError(cause) ? cause.failure : NETWORK,
+            });
+        },
+      );
+    },
     retry: () => setRevision((value) => value + 1),
+    loadAnyway: () => setLoadAnyway(true),
     cancel: () => {
       controller.current?.abort();
       setState({ status: "failed", failure: CANCELLED });
@@ -272,6 +344,7 @@ function ZipTreeRowView(props: {
   const entry = node.entry;
   const gt = useGT();
   const messages = useMessages();
+  const locale = useFormattingLocale();
   const folder = entry ? null : zipFolderLabel(node.label);
   return (
     <Pressable
@@ -307,7 +380,7 @@ function ZipTreeRowView(props: {
       </Text>
       <Text className="text-xs text-foreground-muted">
         {entry
-          ? formatAttachmentSize(entry.sizeBytes, messages)
+          ? formatAttachmentSize(entry.sizeBytes, messages, locale)
           : props.collapsed
             ? gt("{count, plural, one {{count} file} other {{count} files}}", {
                 count: node.fileCount,
@@ -360,19 +433,20 @@ function ZipArchiveProgress(props: {
   const { timeLeft } = props;
   const gt = useGT();
   const messages = useMessages();
+  const locale = useFormattingLocale();
   return (
     <View className="flex-1 justify-center gap-3 bg-sheet px-8">
       <Text className="text-xl font-tempo-semibold text-foreground">
         {props.totalBytes > 0 ? (
           <T>
-            <Var>{formatAttachmentSize(props.receivedBytes, messages)}</Var>
+            <Var>{formatAttachmentSize(props.receivedBytes, messages, locale)}</Var>
             <Text className="text-xl text-foreground-muted">
               {" "}
-              of <Var>{formatAttachmentSize(props.totalBytes, messages)}</Var>
+              of <Var>{formatAttachmentSize(props.totalBytes, messages, locale)}</Var>
             </Text>
           </T>
         ) : (
-          formatAttachmentSize(props.receivedBytes, messages)
+          formatAttachmentSize(props.receivedBytes, messages, locale)
         )}
       </Text>
       <Progress
@@ -393,24 +467,34 @@ function ZipArchiveProgress(props: {
 
 function ZipArchiveFailure(props: {
   readonly failure: ZipFailure;
+  readonly onLoadAnyway: () => void;
   readonly onRetry: () => void;
   readonly onSave: () => void;
 }) {
   const gt = useGT();
   const resolveMessage = useMessages();
+  const locale = useFormattingLocale();
   return (
     <View className="flex-1 items-center justify-center bg-sheet px-6">
       <EmptyState
         variant="plain"
         title={resolveMessage(props.failure.title)}
-        detail={resolveMessage(props.failure.detail)}
+        detail={
+          props.failure.sizeBytes !== undefined
+            ? formatAttachmentSize(props.failure.sizeBytes, resolveMessage, locale)
+            : props.failure.detail === undefined
+              ? ""
+              : resolveMessage(props.failure.detail)
+        }
         action={
           <View className="flex-row gap-3">
-            {props.failure.retry ? (
+            {props.failure.canLoadAnyway ? (
+              <Button tone="primary" label={gt("Load anyway")} onPress={props.onLoadAnyway} />
+            ) : props.failure.retry ? (
               <Button tone="primary" label={gt("Try again")} onPress={props.onRetry} />
             ) : null}
             <Button
-              tone={props.failure.retry ? "secondary" : "primary"}
+              tone={props.failure.retry || props.failure.canLoadAnyway ? "secondary" : "primary"}
               label={gt("Save ZIP")}
               onPress={props.onSave}
             />
@@ -532,9 +616,14 @@ export function ZipArchiveView(props: {
   readonly onSave: () => void;
   readonly onRemove: (() => void) | null;
 }) {
-  const { state, retry, cancel } = useZipArchive(props);
+  const { state, unlock, retry, loadAnyway, cancel } = useZipArchive(props);
+  useNewSession(props.environmentId, () => {
+    const failed = state.status === "failed" && state.failure.title === NETWORK.title;
+    if (failed || state.status === "loading") retry();
+  });
   const gt = useGT();
   const messages = useMessages();
+  const locale = useFormattingLocale();
   const [selection, setSelection] = useState<{
     readonly archive: ZipArchive;
     readonly entry: ZipEntry;
@@ -556,7 +645,7 @@ export function ZipArchiveView(props: {
                     "{count, plural, one {{count} file · {size}} other {{count} files · {size}}}",
                     {
                       count: archive.fileCount,
-                      size: formatAttachmentSize(props.sizeBytes, messages),
+                      size: formatAttachmentSize(props.sizeBytes, messages, locale),
                     },
                   )
                 : gt("{count, plural, one {{count} file} other {{count} files}}", {
@@ -590,8 +679,15 @@ export function ZipArchiveView(props: {
                 onCancel={cancel}
               />
             )
+          ) : state.status === "locked" ? (
+            <FilePasswordPrompt incorrect={state.incorrect} onSubmit={unlock} />
           ) : (
-            <ZipArchiveFailure failure={state.failure} onRetry={retry} onSave={props.onSave} />
+            <ZipArchiveFailure
+              failure={state.failure}
+              onLoadAnyway={loadAnyway}
+              onRetry={retry}
+              onSave={props.onSave}
+            />
           )}
         </View>
       )}
@@ -612,12 +708,25 @@ export function ZipArchiveView(props: {
   );
 }
 
-async function addZipEntryToDraft(input: {
-  readonly entry: ZipEntry;
-  readonly draftKey: string;
-  readonly maxBytes: number;
-  readonly signal: AbortSignal;
-}) {
+async function addZipEntryToDraft(input: Parameters<typeof addZipEntry>[0]) {
+  // Added when tapped: what joins the draft while the entry is written out goes behind it.
+  const addition = beginAttachmentAddition();
+  try {
+    await addZipEntry(input, addition);
+  } finally {
+    endAttachmentAddition(addition);
+  }
+}
+
+async function addZipEntry(
+  input: {
+    readonly entry: ZipEntry;
+    readonly draftKey: string;
+    readonly maxBytes: number;
+    readonly signal: AbortSignal;
+  },
+  addition: AttachmentAddition,
+) {
   const { entry, signal } = input;
   const file = await writeGeneratedAttachmentFile({
     bytes: entry.bytes,
@@ -637,7 +746,12 @@ async function addZipEntryToDraft(input: {
       signal.throwIfAborted();
     }
     // Rejected attachments are cleaned up by the draft store.
-    if (appendComposerDraftAttachments(input.draftKey, [attachment], { appendReference: true }))
+    if (
+      appendComposerDraftAttachments(input.draftKey, [attachment], {
+        appendReference: true,
+        addition,
+      })
+    )
       throw new Error(m(msg("This message already has as many attachments as it can hold.")));
   } finally {
     file.dispose();
@@ -666,6 +780,7 @@ function ZipEntryView(props: {
   const gt = useGT();
   const messages = useMessages();
   const readMessages = useEffectEvent(() => messages);
+  const locale = useFormattingLocale();
   const { mimeType } = entry;
   const previewKind = filePreviewKind({ name: entry.name, mimeType });
   const isText = previewKind === "text" || previewKind === "markdown" || previewKind === "html";
@@ -787,7 +902,7 @@ function ZipEntryView(props: {
     rendered,
   });
   const folders = entry.path.split("/").slice(0, -1);
-  const subtitle = `${[props.archiveName, ...folders].join(" / ")} · ${formatAttachmentSize(entry.sizeBytes, messages)}`;
+  const subtitle = `${[props.archiveName, ...folders].join(" / ")} · ${formatAttachmentSize(entry.sizeBytes, messages, locale)}`;
   return (
     <View className="flex-1 bg-sheet">
       <AppBar
@@ -841,7 +956,7 @@ function ZipEntryView(props: {
             detail={
               content.reason === "tooBig"
                 ? gt("Previews stop at {size}. Save the file to open it in another app.", {
-                    size: formatAttachmentSize(ARCHIVE_ENTRY_MAX_BYTES, messages),
+                    size: formatAttachmentSize(ARCHIVE_ENTRY_MAX_BYTES, messages, locale),
                   })
                 : (content.detail ?? gt("Could not read this file."))
             }

@@ -1,4 +1,4 @@
-import type { EnvironmentId, ProjectId } from "@drgloo/contracts";
+import type { EnvironmentId, ProjectId } from "@drgloo/contracts/baseSchemas";
 import { createContext, type MouseEvent } from "react";
 
 export interface ComposerContextActions {

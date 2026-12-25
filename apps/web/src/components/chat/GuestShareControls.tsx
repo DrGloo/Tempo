@@ -4,17 +4,15 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@drgloo/client-runtime/state/runtime";
-import {
-  AuthOrchestrationOperateScope,
-  type ChatAttachment,
-  type GuestMessageId,
-  type ScopedThreadRef,
-  type ThreadGuestShare,
-} from "@drgloo/contracts";
+import { AuthOrchestrationOperateScope } from "@drgloo/contracts/auth";
+import type { GuestMessageId } from "@drgloo/contracts/baseSchemas";
+import type { ChatAttachment } from "@drgloo/contracts/chatAttachment";
+import type { ScopedThreadRef } from "@drgloo/contracts/environment";
+import type { ThreadGuestShare } from "@drgloo/contracts/guestShare";
 import { msg, T, useGT } from "gt-react";
 import { CheckIcon, CopyIcon, UserIcon } from "lucide-react";
 import { useState } from "react";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { useDeadlinePassed } from "~/hooks/useDeadline";

@@ -1,12 +1,8 @@
 import { thrownErrorMessage } from "@drgloo/client-runtime/errors";
-import {
-  AuthOrchestrationOperateScope,
-  AuthSettingsWriteScope,
-  type EnvironmentId,
-  type ProjectScript,
-  type ProjectScriptIcon,
-  type ResolvedKeybindingsConfig,
-} from "@drgloo/contracts";
+import { AuthOrchestrationOperateScope, AuthSettingsWriteScope } from "@drgloo/contracts/auth";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import type { ResolvedKeybindingsConfig } from "@drgloo/contracts/keybindings";
+import type { ProjectScript, ProjectScriptIcon } from "@drgloo/contracts/project";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -496,7 +492,6 @@ function ProjectScriptEditorForm({
                 </Popover>
                 <Input
                   id="script-name"
-                  dir="auto"
                   ref={nameInputRef}
                   placeholder={gt("Test", { $context: "example action name" })}
                   value={name}
@@ -529,6 +524,7 @@ function ProjectScriptEditorForm({
                 <T>Command</T>
               </Label>
               <Textarea
+                dir="ltr"
                 id="script-command"
                 data-script-command-input
                 // oxlint-disable-next-line tempo/no-untranslated-copy -- example shell command

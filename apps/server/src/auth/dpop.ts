@@ -2,7 +2,7 @@ import {
   type DpopVerificationFailureCode as DpopVerificationFailureCodeType,
   verifyDpopProof,
 } from "@drgloo/shared/dpop";
-import type { DpopFailureReason } from "@drgloo/contracts";
+import type { DpopFailureReason } from "@drgloo/contracts/baseSchemas";
 import * as Digest from "effect/crypto/Digest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

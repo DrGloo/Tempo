@@ -2,7 +2,7 @@ import {
   AuthEnvironmentMaintainScope,
   type AuthSessionState,
   sessionGrantsScope,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/auth";
 import { msg } from "gt-react";
 import type { AsyncResult } from "effect/reactivity";
 

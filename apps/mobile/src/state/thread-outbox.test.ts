@@ -3,18 +3,18 @@ import { m } from "../i18n/messages";
 import { EnvironmentNotRegisteredError } from "@drgloo/client-runtime/connection";
 import { isTransportConnectionErrorMessage } from "@drgloo/client-runtime/errors";
 import { EnvironmentRpcUnavailableError } from "@drgloo/client-runtime/rpc";
+import { EnvironmentAuthorizationError } from "@drgloo/contracts/auth";
 import {
   CommandId,
-  EnvironmentAuthorizationError,
   EnvironmentId,
   MessageId,
-  OrchestrationDispatchCommandError,
   ProjectId,
-  ProviderInstanceId,
   ThreadId,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/baseSchemas";
+import { OrchestrationDispatchCommandError } from "@drgloo/contracts/orchestrationDispatch";
+import { ProviderInstanceId } from "@drgloo/contracts/providerInstance";
 
-import { AtomRegistry } from "effect/reactivity";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import * as RpcClientError from "effect/rpc/RpcClientError";
 import * as Socket from "effect/socket/Socket";
 import { onTestFinished, vi } from "vite-plus/test";

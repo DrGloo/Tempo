@@ -1,4 +1,4 @@
-import { EDITORS, type EditorId } from "@drgloo/contracts";
+import { EDITORS, type EditorId } from "@drgloo/contracts/editor";
 import { m } from "~/i18n/messages";
 
 import { getLocalFileManagerName } from "~/lib/utils";

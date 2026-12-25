@@ -1,9 +1,10 @@
 import { thrownErrorMessage } from "@drgloo/client-runtime/errors";
-import { type MessageResolver } from "~/i18n/messages";
-import type { DesktopSnapShotState } from "@drgloo/contracts";
+import type { DesktopSnapShotState } from "@drgloo/contracts/ipc";
 import * as Option from "effect/Option";
-import { Atom, type AtomRegistry } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { msg } from "gt-react";
+import { type MessageResolver } from "~/i18n/messages";
 
 import { getDesktopSnapShotBridge } from "../lib/desktopSnapShot";
 

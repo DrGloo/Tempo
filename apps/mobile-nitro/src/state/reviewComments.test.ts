@@ -1,4 +1,4 @@
-import { EnvironmentId, ThreadId } from "@drgloo/contracts";
+import { EnvironmentId, ThreadId } from "@drgloo/contracts/baseSchemas";
 import type { ReviewCommentTarget } from "@drgloo/shared/reviewCommentFormat";
 import { AtomRegistry } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";

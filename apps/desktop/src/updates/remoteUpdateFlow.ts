@@ -1,4 +1,5 @@
-import type { DesktopUpdateRemoteOutcome, DesktopUpdateState } from "@drgloo/contracts";
+import type { DesktopUpdateState } from "@drgloo/contracts/ipc";
+import type { DesktopUpdateRemoteOutcome } from "@drgloo/contracts/resourceTelemetry";
 
 export type RemoteDesktopUpdateStep =
   | { readonly action: "check" }

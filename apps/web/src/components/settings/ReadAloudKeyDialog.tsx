@@ -5,21 +5,16 @@ import {
 } from "@drgloo/client-runtime/secret-request";
 import { hasFeatureFlag } from "@drgloo/client-runtime/state/server";
 import { getCloudSpeechKeys, setCloudSpeechKey } from "@drgloo/client-runtime/voice-input";
-import {
-  AuthOrchestrationOperateScope,
-  AuthSettingsWriteScope,
-  CloudSpeechApiKey,
-  CLOUD_SPEECH_PROVIDER_NAMES,
-  isSecretReference,
-  type CloudSpeechSynthesisProvider,
-  type SecretProviderId,
-  type SettingsSecretValue,
-} from "@drgloo/contracts";
+import { AuthOrchestrationOperateScope, AuthSettingsWriteScope } from "@drgloo/contracts/auth";
+import type { CloudSpeechSynthesisProvider } from "@drgloo/contracts/readAloud";
+import type { SecretProviderId } from "@drgloo/contracts/secretReference";
+import { isSecretReference, type SettingsSecretValue } from "@drgloo/contracts/settingsSecretValue";
+import { CloudSpeechApiKey, CLOUD_SPEECH_PROVIDER_NAMES } from "@drgloo/contracts/speech";
 import { T, useGT, Var } from "gt-react";
 import { useMessages } from "~/i18n/messages";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useId, useState } from "react";
 import { runEnvironmentSpeech } from "../../speech/runEnvironmentSpeech";
 import type { EnvironmentPresentation } from "../../state/environments";

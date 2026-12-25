@@ -1,14 +1,13 @@
 import { T, useGT, useLocale } from "gt-react";
 import { useMessages } from "~/i18n/messages";
 import { useLegendListRef } from "~/hooks/useLegendListRef";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
 import {
-  ANTIGRAVITY_DEFAULT_MODEL,
-  ProviderInstanceId,
-  type EnvironmentId,
-  type ProviderDriverKind,
   type ResolvedKeybindingsConfig,
   MODEL_PICKER_JUMP_KEYBINDING_COMMANDS,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/keybindings";
+import { ANTIGRAVITY_DEFAULT_MODEL } from "@drgloo/contracts/model";
+import { ProviderInstanceId, type ProviderDriverKind } from "@drgloo/contracts/providerInstance";
 import * as Schema from "effect/Schema";
 import { resolveSelectableModel } from "@drgloo/shared/model";
 import { useAtomValue } from "@effect/atom-react";
@@ -81,7 +80,7 @@ import {
   type ProviderInstanceEntry,
   resolveModelPickerTab,
 } from "../../providerInstances";
-import { providerModelKey, sortProviderModelItems } from "../../modelOrdering";
+import { providerModelKey, sortProviderModelItems } from "@drgloo/client-runtime/model-ordering";
 import { hasRuntimeModelCatalog } from "../../providerModels";
 
 type ModelPickerItem = {
@@ -98,6 +97,7 @@ type ModelPickerItem = {
   acpRegistryIconUrl?: string | undefined;
   continuationGroupKey?: string | undefined;
   isLegacy?: boolean | undefined;
+  notice?: string;
   isUnavailable?: boolean | undefined;
 };
 
@@ -685,6 +685,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
           ...(model.subProvider ? { subProvider: model.subProvider } : {}),
           ...(model.badge ? { badge: model.badge } : {}),
           ...(model.isLegacy ? { isLegacy: true } : {}),
+          ...(model.notice ? { notice: model.notice } : {}),
           ...(model.isUnavailable ? { isUnavailable: true } : {}),
           instanceId,
           driverKind: entry.driverKind,
@@ -1095,6 +1096,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
           inline
           items={allItemKeys}
           filteredItems={filteredItemKeys}
+          inputValue={searchQuery}
           filter={null}
           autoHighlight
           open
@@ -1346,6 +1348,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                     providerBadgeText={badgeTextByInstanceId.get(model.instanceId)}
                     showNewBadge={model.badge === "new"}
                     unavailable={model.isUnavailable === true}
+                    notice={model.notice}
                     jumpLabel={modelJumpLabelByKey.get(modelKey) ?? null}
                     disabledReason={disabledReason}
                     onToggleFavorite={toggleFavorite}

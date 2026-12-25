@@ -1,4 +1,4 @@
-import { OrchestratorMcpFailure } from "@drgloo/contracts";
+import { OrchestratorMcpFailure } from "@drgloo/contracts/orchestratorMcp";
 import * as Effect from "effect/Effect";
 import { PlaygroundService } from "../../../playground/PlaygroundService.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";

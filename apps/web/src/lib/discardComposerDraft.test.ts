@@ -1,4 +1,4 @@
-import { EnvironmentId, ProjectId, ThreadId } from "@drgloo/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@drgloo/contracts/baseSchemas";
 import { scopeProjectRef, scopeThreadRef } from "@drgloo/client-runtime/environment";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 

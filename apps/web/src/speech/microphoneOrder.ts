@@ -1,4 +1,4 @@
-import type { ClientSettings, VoiceMicrophoneEntry } from "@drgloo/contracts";
+import type { ClientSettings, VoiceMicrophoneEntry } from "@drgloo/contracts/settings";
 
 import type { BrowserMicrophone } from "./browserMicrophones";
 

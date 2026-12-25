@@ -2,8 +2,8 @@ import {
   EditPredictionError,
   type EditPredictionInput,
   type EditPredictionResult,
-  textGeneratorForSelection,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/editPrediction";
+import { textGeneratorForSelection } from "@drgloo/contracts/settings";
 import { isSensitiveFilePath } from "@drgloo/shared/sensitiveFiles";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

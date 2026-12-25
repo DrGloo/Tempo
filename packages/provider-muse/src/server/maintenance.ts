@@ -1,4 +1,5 @@
-import { ProviderDriverKind, type ServerProvider } from "@drgloo/contracts";
+import { ProviderDriverKind } from "@drgloo/contracts/providerInstance";
+import type { ServerProvider } from "@drgloo/contracts/server";
 import { compareSemverVersions } from "@drgloo/shared/semver";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

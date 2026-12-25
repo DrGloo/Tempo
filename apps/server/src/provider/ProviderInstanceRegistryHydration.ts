@@ -2,12 +2,14 @@ import {
   defaultInstanceIdForDriver,
   ProviderDriverKind,
   ProviderInstanceId,
-  providerInstanceConfigEnabledFlag,
-  resolveProviderInstanceEnabled,
   type ProviderInstanceConfig,
   type ProviderInstanceConfigMap,
+} from "@drgloo/contracts/providerInstance";
+import {
+  providerInstanceConfigEnabledFlag,
+  resolveProviderInstanceEnabled,
   ServerSettings,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/settings";
 import * as NodeUtil from "node:util";
 
 import * as HostProcess from "@drgloo/shared/HostProcess";

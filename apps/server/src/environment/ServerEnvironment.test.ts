@@ -1,6 +1,6 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { ORCHESTRATION_PROTOCOL_VERSION } from "@drgloo/contracts";
+import { ORCHESTRATION_PROTOCOL_VERSION } from "@drgloo/contracts/environment";
 import { expect, it } from "@effect/vitest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Deferred from "effect/Deferred";
@@ -10,10 +10,15 @@ import * as Layer from "effect/Layer";
 
 import * as HostProcess from "@drgloo/shared/HostProcess";
 
+import * as Schema from "effect/Schema";
+
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import { UptimeHistory } from "../cloud/alwaysOn.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ServerEnvironment from "./ServerEnvironment.ts";
+
+const encodeUptimeHistory = Schema.encodeSync(Schema.fromJsonString(UptimeHistory));
 
 const layerServerEnvironment = (baseDir: string) =>
   ServerEnvironment.layer.pipe(
@@ -282,6 +287,39 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerEnvironmen
       expect(second.capabilities.agentActivityPublishing).toBeUndefined();
       expect(second.capabilities.npmReleaseLookup).toBe(true);
       expect(second.capabilities.mcpHostedApproval).toBeUndefined();
+    }),
+  );
+
+  it.effect("publishes alwaysOn once two days of uptime are recorded", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const baseDir = yield* fs.makeTempDirectoryScoped({
+        prefix: "tempo-server-environment-always-on-",
+      });
+      const descriptor = yield* Effect.gen(function* () {
+        const secrets = yield* ServerSecretStore.ServerSecretStore;
+        yield* secrets.set(
+          "environment-uptime",
+          new TextEncoder().encode(
+            encodeUptimeHistory({
+              since: -864,
+              slots: Array.from({ length: 864 }, (_, index) => index - 864),
+            }),
+          ),
+        );
+        const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
+        return yield* serverEnvironment.getDescriptor;
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            layerServerEnvironment(baseDir),
+            ServerSecretStore.layer.pipe(
+              Layer.provide(ServerConfig.layerTest(process.cwd(), baseDir)),
+            ),
+          ),
+        ),
+      );
+      expect(descriptor.alwaysOn).toBe(true);
     }),
   );
 });

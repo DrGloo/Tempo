@@ -1,10 +1,8 @@
-import {
-  ContextHandoffId,
-  ProviderInstanceId,
-  RunId,
-  type OrchestrationV2ThreadProjection,
-  type ServerProvider,
-} from "@drgloo/contracts";
+import { RunId } from "@drgloo/contracts/baseSchemas";
+import type { OrchestrationV2ThreadProjection } from "@drgloo/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@drgloo/contracts/providerInstance";
+import type { ServerProvider } from "@drgloo/contracts/server";
+import { ContextHandoffId } from "@drgloo/contracts/baseSchemas";
 import { describe, expect, it } from "vite-plus/test";
 import {
   resolveHandoffEndpoints,

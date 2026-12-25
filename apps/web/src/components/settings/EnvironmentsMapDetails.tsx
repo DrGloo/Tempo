@@ -1,7 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
 import { connectionStatusTitle } from "@drgloo/client-runtime/connection";
 import type { PeerLinkHealth } from "@drgloo/client-runtime/state/peerLinks";
-import { AuthMcpClientAccess, resolveEnvironmentMachineKind } from "@drgloo/contracts";
+import { AuthMcpClientAccess } from "@drgloo/contracts/auth";
+import { resolveEnvironmentMachineKind } from "@drgloo/contracts/server";
 import * as DateTime from "effect/DateTime";
 import { useGT, useMessages } from "gt-react";
 import { ArrowRightIcon, ClockAlertIcon, PlusIcon, TriangleAlertIcon, XIcon } from "lucide-react";

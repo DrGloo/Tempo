@@ -1,11 +1,7 @@
 import { sourceControlClients } from "@drgloo/client-runtime/source-control-clients";
-import { scopeThreadRef } from "@drgloo/client-runtime/environment";
-import {
-  type AssetResource,
-  EnvironmentId,
-  type ScopedThreadRef,
-  ThreadId,
-} from "@drgloo/contracts";
+import type { AssetResource } from "@drgloo/contracts/assets";
+import { EnvironmentId, ThreadId } from "@drgloo/contracts/baseSchemas";
+import { type ScopedThreadRef } from "@drgloo/contracts/environment";
 import { expect, it, vi } from "vite-plus/test";
 
 import { render } from "../../../test/render";
@@ -69,26 +65,27 @@ it.each(["gitlab"])("%s joins a single newline", async (host) => {
   expect(screen.container.querySelectorAll("p br")).toHaveLength(0);
 });
 
-it("links and loads only paths inside the checkout", async () => {
+it("keeps issue and PR paths out of the viewer's workspace", async () => {
   setup();
-  await using screen = await renderBody("github", {
-    threadRef: scopeThreadRef(EnvironmentId.make("local"), ThreadId.make("thread")),
-    text: [
-      "See `/etc/hosts`, `../outside.ts`, [key](~/.ssh/id_rsa), [up](file:///etc/hosts),",
-      "![rc](/home/alice/.bashrc), ![leak](/home/alice/private.png), ![ok](docs/shot.png)",
-      "and `packages/x/y.ts`.",
-    ].join(" "),
-  });
-  await expect.element(screen.getByRole("link", { name: "y.ts" })).toBeInTheDocument();
-  const links = [...screen.container.querySelectorAll("a")];
-  expect(links.map((link) => link.getAttribute("href"))).toEqual(["/repo/packages/x/y.ts"]);
-  expect([...screen.container.querySelectorAll("code")].map((c) => c.textContent)).toEqual([
-    "/etc/hosts",
-    "../outside.ts",
-  ]);
-  expect(requested.map((resource) => resource?._tag === "media-file" && resource.path)).toEqual([
-    "/repo/docs/shot.png",
-  ]);
+  const environmentId = EnvironmentId.make("local");
+  await using screen = await render(
+    <PullRequestMarkdown
+      text={[
+        "Check `~/.agents/skills` and `~/.cursor/skills`, then /tmp/example.ts.",
+        "[local](src/main.ts) and [online](https://example.com/docs)",
+        "![screenshot](./shot.png)",
+      ].join("\n\n")}
+      cwd="/repo"
+      environmentId={environmentId}
+      threadRef={{ environmentId, threadId: ThreadId.make("review") }}
+    />,
+  );
+  await expect.element(screen.getByRole("link", { name: "online" })).toBeInTheDocument();
+  expect(screen.container.textContent).toContain(
+    "Check ~/.agents/skills and ~/.cursor/skills, then /tmp/example.ts.",
+  );
+  expect(screen.container.querySelectorAll("a")).toHaveLength(1);
+  expect(requested.some((resource) => resource?._tag === "media-file")).toBe(false);
 });
 
 it("loads the body's host media in the pull request's repository, not the checkout's", async () => {

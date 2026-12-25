@@ -11,14 +11,12 @@ import {
   staleLinkChoices,
   linkRequestFailureMessage,
 } from "@drgloo/client-runtime/link-request";
-import {
-  AuthAccessWriteScope,
-  type AuthMcpClientAccess,
-  type EnvironmentId,
-  type PeerLinkSummary,
-} from "@drgloo/contracts";
+import { AuthAccessWriteScope, type AuthMcpClientAccess } from "@drgloo/contracts/auth";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import type { PeerLinkSummary } from "@drgloo/contracts/peerLink";
 import {
   isAtomCommandInterrupted,
+  atomCommandFailureMessage,
   squashAtomCommandFailure,
 } from "@drgloo/client-runtime/state/runtime";
 import { peerLinkHealth, type PeerLinkHealth } from "@drgloo/client-runtime/state/peerLinks";
@@ -73,6 +71,7 @@ import { useLiveRefresh } from "../../hooks/useLiveRefresh";
 
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { useSearchableSetting } from "./settingsSearch";
+import { m } from "../../i18n/messages";
 
 // Console log labels for the atom commands.
 const UNLINK_COMMAND_LABEL = "unlink environment";
@@ -90,10 +89,10 @@ const failureToast = (title: string, description: string, fullDescription?: bool
 
 // A PeerLinkError is the linking server's advice, such as how to turn linking on at the peer:
 // it is shown whole, since the part a user needs to act on can come last.
-const linkFailureToast = (title: string, failure: unknown) =>
+const linkFailureToast = (title: string, failure: unknown, message: string) =>
   failureToast(
     title,
-    String(failure),
+    message,
     typeof failure === "object" &&
       failure !== null &&
       "_tag" in failure &&
@@ -569,7 +568,11 @@ export function LinkEnvironmentDialog({
       }
       handleOpenChange(false);
     } else if (!isAtomCommandInterrupted(result)) {
-      linkFailureToast(gt("Could not link the environment"), squashAtomCommandFailure(result));
+      linkFailureToast(
+        gt("Could not link the environment"),
+        squashAtomCommandFailure(result),
+        atomCommandFailureMessage(result, m),
+      );
     }
   };
   return (
@@ -803,7 +806,7 @@ export function useForgetPeerLink(environmentId: EnvironmentId, link: PeerLinkSu
         });
       }
     } else if (!isAtomCommandInterrupted(result)) {
-      failureToast(gt("Could not forget the link"), String(squashAtomCommandFailure(result)));
+      failureToast(gt("Could not forget the link"), atomCommandFailureMessage(result, m));
     }
   };
   return { busy, forget };

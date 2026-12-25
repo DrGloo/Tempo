@@ -3,15 +3,10 @@ import {
   getCloneDirectoryName,
   projectSubdirectory,
 } from "@drgloo/client-runtime/operations/projects";
-import {
-  AuthOrchestrationOperateScope,
-  AuthSourceControlWriteScope,
-  type EnvironmentId,
-  type ProjectId,
-  type ScopedThreadRef,
-  type ThreadHandoffProjectChoice,
-  type TurnItemId,
-} from "@drgloo/contracts";
+import { AuthOrchestrationOperateScope, AuthSourceControlWriteScope } from "@drgloo/contracts/auth";
+import type { EnvironmentId, ProjectId, TurnItemId } from "@drgloo/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@drgloo/contracts/environment";
+import type { ThreadHandoffProjectChoice } from "@drgloo/contracts/rpc";
 import { withoutRemoteUrlCredentials } from "@drgloo/shared/cloneUrl";
 import { useGT } from "gt-react-native";
 import { useState } from "react";

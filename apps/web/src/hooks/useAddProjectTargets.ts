@@ -1,6 +1,7 @@
 import { canCreateProjectInEnvironment } from "@drgloo/client-runtime/operations/projects";
 import type { EnvironmentProject } from "@drgloo/client-runtime/state/shell";
-import { AuthSourceControlWriteScope, resolveEnvironmentMachineKind } from "@drgloo/contracts";
+import { AuthSourceControlWriteScope } from "@drgloo/contracts/auth";
+import { resolveEnvironmentMachineKind } from "@drgloo/contracts/server";
 
 import type { EnvironmentOption } from "../components/BranchToolbar.logic";
 import { useEnvironments } from "../state/environments";

@@ -1,12 +1,7 @@
-import {
-  DEFAULT_SERVER_SETTINGS,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ProviderThreadId,
-  RunId,
-  type ServerProvider,
-  type ServerSettings,
-} from "@drgloo/contracts";
+import { ProviderThreadId, RunId } from "@drgloo/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@drgloo/contracts/providerInstance";
+import type { ServerProvider } from "@drgloo/contracts/server";
+import { DEFAULT_SERVER_SETTINGS, type ServerSettings } from "@drgloo/contracts/settings";
 import {
   CLAUDE_RESUME_COMPACTION_NEVER_ANSWER,
   formatClaudeResumeCompactionQuestion,

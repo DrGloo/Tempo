@@ -1,4 +1,4 @@
-import { THEME_BACKGROUND_MIME_TYPES } from "@drgloo/contracts";
+import { THEME_BACKGROUND_MIME_TYPES } from "@drgloo/contracts/assets";
 import { useAtomValue } from "@effect/atom-react";
 import { errorDisplayMessage } from "@drgloo/client-runtime/errors";
 import { ImageIcon, ImageOffIcon, ImagesIcon } from "lucide-react";

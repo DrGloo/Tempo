@@ -2,7 +2,7 @@ import * as NodeHttp from "node:http";
 import * as NodeZlib from "node:zlib";
 
 import * as NodeWS from "@effect/platform-node/NodeWS";
-import { WsRpcGroup } from "@drgloo/contracts";
+import { WsRpcGroup } from "@drgloo/contracts/rpc";
 import {
   joinSocketFrameParts,
   SOCKET_FRAME_PARTS_QUERY_PARAM,
@@ -12,7 +12,8 @@ import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
-import { RpcClient, RpcSerialization } from "effect/rpc";
+import * as RpcClient from "effect/rpc/RpcClient";
+import * as RpcSerialization from "effect/rpc/RpcSerialization";
 import * as Socket from "effect/socket/Socket";
 
 export class TransferHttpRequestError extends Schema.TaggedError<TransferHttpRequestError>()(

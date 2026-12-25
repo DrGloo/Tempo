@@ -1,4 +1,5 @@
-import type { EnvironmentId, PlaygroundRoom } from "@drgloo/contracts";
+import { type EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import { type PlaygroundRoom } from "@drgloo/contracts/playground";
 import { useAtomValue } from "@effect/atom-react";
 import { Atom } from "effect/reactivity";
 import { useEffect } from "react";

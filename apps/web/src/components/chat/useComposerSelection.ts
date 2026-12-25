@@ -1,5 +1,5 @@
-import type { ModelRouting } from "@drgloo/contracts";
-import type { RoutingDecision } from "@drgloo/contracts";
+import { type ModelRouting } from "@drgloo/contracts/autoRouting";
+import { type RoutingDecision } from "@drgloo/contracts/autoRouting";
 import { AUTO_MODEL_ROUTING } from "@drgloo/client-runtime/auto-mode";
 import { isAutoModelRouting } from "@drgloo/client-runtime/auto-mode";
 import { previewAutoLeadRoute } from "@drgloo/client-runtime/auto-mode";
@@ -9,22 +9,19 @@ import { thrownErrorMessage } from "@drgloo/client-runtime/errors";
 import { msg } from "gt-react";
 import { useEnvironmentScope } from "../../state/session";
 import type { EnvironmentThreadShell } from "@drgloo/client-runtime/state/shell";
-import type { UnifiedSettings } from "@drgloo/contracts";
+import type { EnvironmentId, ThreadId } from "@drgloo/contracts/baseSchemas";
+import type { ModelSelection } from "@drgloo/contracts/modelSelection";
+import { ProviderInstanceId } from "@drgloo/contracts/providerInstance";
+import { RuntimeMode } from "@drgloo/contracts/providerPolicy";
+import type { ServerProvider } from "@drgloo/contracts/server";
+import type { UnifiedSettings } from "@drgloo/contracts/settings";
 import { createModelSelection, normalizeSelectionOptions } from "@drgloo/shared/model";
 import { useMessages } from "gt-react";
 import type { Dispatch } from "react";
 import type { ComposerThreadTarget, DraftSessionState } from "../../composerDraftStore";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { useApplyThreadModelPick } from "./useApplyThreadModelPick";
-import {
-  AuthOrchestrationOperateScope,
-  type EnvironmentId,
-  type ModelSelection,
-  ProviderInstanceId,
-  type ServerProvider,
-  type ThreadId,
-  RuntimeMode,
-} from "@drgloo/contracts";
+import { AuthOrchestrationOperateScope } from "@drgloo/contracts/auth";
 import type { deriveThreadStructureRuntime } from "@drgloo/client-runtime/state/thread-execution";
 import { type SetStateAction } from "react";
 import { useNavigate } from "@tanstack/react-router";

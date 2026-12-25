@@ -1,7 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
-import { AuthOrchestrationOperateScope, type ScopedThreadRef } from "@drgloo/contracts";
+import { AuthOrchestrationOperateScope } from "@drgloo/contracts/auth";
+import type { EnvironmentId, ThreadId } from "@drgloo/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@drgloo/contracts/environment";
 import type { ChildThreadApproval } from "@drgloo/client-runtime/state/thread-requests";
-import { fullAccessOverrideExplanation } from "@drgloo/client-runtime/state/thread-requests";
+import {
+  fullAccessOverrideExplanation,
+  PUSH_HOOKS_APPROVAL_QUESTION,
+} from "@drgloo/client-runtime/state/thread-requests";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -12,9 +17,18 @@ import { useState } from "react";
 import { useEnvironmentScope } from "../../state/session";
 import { childThreadApprovalsAtom, threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { ApprovalText } from "./ApprovalText";
+import { InlineButton } from "../ui/button";
 import { ComposerPendingApprovalActions } from "./ComposerPendingApprovalActions";
+import { PushHooksApprovalDetails } from "./PushHooksApprovalDetails";
 
-function ChildApproval({ entry }: { entry: ChildThreadApproval }) {
+function ChildApproval({
+  entry,
+  onOpenThread,
+}: {
+  entry: ChildThreadApproval;
+  onOpenThread: (threadId: ThreadId, environmentId?: EnvironmentId) => void;
+}) {
   const canRespond = useEnvironmentScope(entry.thread.environmentId, AuthOrchestrationOperateScope);
   const respond = useAtomCommand(threadEnvironment.respondToApproval, { reportFailure: false });
   const gt = useGT();
@@ -22,6 +36,11 @@ function ChildApproval({ entry }: { entry: ChildThreadApproval }) {
   const [responding, setResponding] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { approval } = entry;
+  const childLink = (
+    <InlineButton onClick={() => onOpenThread(entry.thread.threadId, entry.thread.environmentId)}>
+      {entry.title}
+    </InlineButton>
+  );
   return (
     <section
       aria-label={gt("Approval from {title}", { title: entry.title })}
@@ -29,12 +48,17 @@ function ChildApproval({ entry }: { entry: ChildThreadApproval }) {
     >
       <p className="mb-2 font-medium">
         <T>
-          Approval needed from <Var>{entry.title}</Var>
+          Approval needed from <Var>{childLink}</Var>
         </T>
       </p>
-      <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words font-mono">
-        {approval.detail || approval.requestKind}
-      </pre>
+      {approval.pushHooks ? (
+        <>
+          <p className="mb-1">{messages(PUSH_HOOKS_APPROVAL_QUESTION)}</p>
+          <PushHooksApprovalDetails pushHooks={approval.pushHooks} />
+        </>
+      ) : (
+        <ApprovalText text={approval.detail || approval.requestKind} />
+      )}
       {approval.appName ? <p className="mt-2 text-muted-foreground">{approval.appName}</p> : null}
       {approval.responseCapability !== "live" ? (
         <p className="mt-2 text-warning">
@@ -85,7 +109,13 @@ function ChildApproval({ entry }: { entry: ChildThreadApproval }) {
   );
 }
 
-export function ChildThreadApprovals({ threadRef }: { threadRef: ScopedThreadRef | null }) {
+export function ChildThreadApprovals({
+  threadRef,
+  onOpenThread,
+}: {
+  threadRef: ScopedThreadRef | null;
+  onOpenThread: (threadId: ThreadId, environmentId?: EnvironmentId) => void;
+}) {
   const approvals = useAtomValue(childThreadApprovalsAtom(threadRef));
   if (approvals.length === 0) return null;
   return (
@@ -98,6 +128,7 @@ export function ChildThreadApprovals({ threadRef }: { threadRef: ScopedThreadRef
             entry.approval.requestId,
           ])}
           entry={entry}
+          onOpenThread={onOpenThread}
         />
       ))}
     </div>

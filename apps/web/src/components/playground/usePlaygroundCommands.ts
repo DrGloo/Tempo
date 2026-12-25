@@ -1,4 +1,5 @@
-import type { EnvironmentId, PlaygroundCommand, PlaygroundRoom } from "@drgloo/contracts";
+import { type EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import { type PlaygroundCommand, type PlaygroundRoom } from "@drgloo/contracts/playground";
 import { thrownErrorMessage } from "@drgloo/client-runtime/errors";
 import { useGT } from "gt-react";
 import { useState } from "react";

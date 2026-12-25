@@ -1,10 +1,10 @@
 import { BearerConnectionTarget } from "@drgloo/client-runtime/connection";
 import { VoiceInputController } from "@drgloo/client-runtime/voice-input";
+import { EnvironmentId } from "@drgloo/contracts/baseSchemas";
 import {
   DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
-  EnvironmentId,
   type EnvironmentSpeechStatus,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/speech";
 import { decodeSpeechPcmRequest } from "@drgloo/shared/speech";
 import { expect, it, vi } from "vite-plus/test";
 
@@ -31,7 +31,7 @@ function capture() {
   resources.use(
     stubGlobal(
       "AudioContext",
-      class {
+      class extends EventTarget {
         audioWorklet = { addModule: async () => {} };
         createMediaStreamSource() {
           return { connect() {} };

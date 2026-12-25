@@ -13,7 +13,8 @@ import { ProviderRegistry } from "../provider/ProviderRegistry.ts";
 import migrate from "../persistence/Migrations/166_Playgrounds.ts";
 
 import { assert, it } from "@effect/vitest";
-import { ProjectId, ProviderInstanceId, RunId, ThreadId } from "@drgloo/contracts";
+import { ProjectId, RunId, ThreadId } from "@drgloo/contracts/baseSchemas";
+import { ProviderInstanceId } from "@drgloo/contracts/providerInstance";
 import * as NodeSqliteClient from "@drgloo/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import { runMigrations } from "../persistence/Migrations.ts";

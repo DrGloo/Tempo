@@ -2,7 +2,7 @@ import type {
   StorageCleanupReport,
   StorageCleanupSettings,
   WorktreeCleanupRules,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/settings";
 import { resolvePastedPath } from "@drgloo/shared/path";
 import { m } from "~/i18n/messages";
 import { resolveWorktreeCleanup } from "@drgloo/shared/projectSettings";
@@ -10,20 +10,21 @@ import { useRef, useState } from "react";
 import { useAtomValue } from "@effect/atom-react";
 import {
   isAtomCommandInterrupted,
-  squashAtomCommandFailure,
+  atomCommandFailureMessage,
 } from "@drgloo/client-runtime/state/runtime";
 import { formatBytes } from "../../lib/formatBytes";
 import { environmentAtomList, environmentIdsKey } from "../../state/environmentAtomList";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { formatRelativeTimeLabel } from "../../timestampFormat";
+import { formatRelativeTimeLabel } from "@drgloo/client-runtime/relative-time";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { useDebouncedValue } from "../../state/queries";
 import { AnimatedHeight } from "../AnimatedHeight";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
-import { msg, T, useGT, Var } from "gt-react";
-import { type MessageResolver, useMessages } from "../../i18n/messages";
+import { mFallback, msg, T, useGT, useMessages, Var } from "gt-react";
+import { useFormattingLocale } from "../../i18n/I18nProvider";
+import type { MessageResolver } from "../../i18n/messages";
 
 import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
@@ -94,6 +95,7 @@ export function WorktreesDirectoryRow() {
           autoCapitalize="none"
           spellCheck={false}
           placeholder={mixed ? gt("Mixed") : gt("Default")}
+          dir="ltr"
           defaultValue={mixed ? "" : settings.worktreesDirectory}
           onFocus={(event) => {
             draft.current = event.target.value;
@@ -313,7 +315,7 @@ const KEEP_WHEN_LABELS = {
 function lastRunSummary(
   entries: readonly { readonly label: string; readonly counts: string }[],
   machineCount: number,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mFallback,
 ) {
   const first = entries[0];
   if (!first) return "";
@@ -332,6 +334,7 @@ function CleanupResults({
   environmentLabel: string;
 }) {
   const gt = useGT();
+  const locale = useFormattingLocale();
   return (
     <>
       {report.entries.map((entry, index) => {
@@ -386,16 +389,20 @@ function CleanupResults({
             }
             control={
               (entry.outcome === "removed" ||
-                (entry.outcome === "kept" && entry.bytes !== null)) && (
+                (entry.outcome === "kept" &&
+                  (entry.bytes !== null || entry.bytesFreed !== undefined))) && (
                 <span className="text-xs text-muted-foreground">
                   {[
                     entry.kind !== "worktree" && entry.files !== null
                       ? gt("{count, plural, one {{formatted} file} other {{formatted} files}}", {
                           count: entry.files,
-                          formatted: entry.files.toLocaleString(),
+                          formatted: entry.files.toLocaleString(locale),
                         })
                       : null,
                     entry.bytes !== null ? formatBytes(entry.bytes) : null,
+                    entry.bytesFreed !== undefined
+                      ? gt("{size} freed", { size: formatBytes(entry.bytesFreed) })
+                      : null,
                   ]
                     .filter(Boolean)
                     .join(" · ")}
@@ -412,7 +419,7 @@ function CleanupResults({
             {
               omitted: report.omittedCount,
               environment: environmentLabel,
-              count: report.omittedCount.toLocaleString(),
+              count: report.omittedCount.toLocaleString(locale),
             },
           )}
         </p>
@@ -491,8 +498,15 @@ function CleanupSection() {
       label: settingsScopeEnvironmentLabel(environment, connectedEnvironments),
       counts: report
         ? report.counts.failed > 0
-          ? gt("{removed} removed, {kept} kept, {failed} failed", report.counts)
-          : gt("{removed} removed, {kept} kept", report.counts)
+          ? gt("{removed} removed, {kept} kept, {failed} failed", {
+              removed: report.counts.removed,
+              kept: report.counts.kept,
+              failed: report.counts.failed,
+            })
+          : gt("{removed} removed, {kept} kept", {
+              removed: report.counts.removed,
+              kept: report.counts.kept,
+            })
         : "",
       description: report
         ? report.counts.failed > 0
@@ -500,12 +514,12 @@ function CleanupSection() {
               "{count, plural, one {Last run {when}. {bytes} recovered. {count} item couldn't be removed.} other {Last run {when}. {bytes} recovered. {count} items couldn't be removed.}}",
               {
                 count: report.counts.failed,
-                when: formatRelativeTimeLabel(report.finishedAt, nowMs, messages),
+                when: formatRelativeTimeLabel(report.finishedAt, messages, nowMs),
                 bytes: formatBytes(report.bytesFreed),
               },
             )
           : gt("Last run {when}. {bytes} recovered.", {
-              when: formatRelativeTimeLabel(report.finishedAt, nowMs, messages),
+              when: formatRelativeTimeLabel(report.finishedAt, messages, nowMs),
               bytes: formatBytes(report.bytesFreed),
             })
         : query?.failed
@@ -537,7 +551,7 @@ function CleanupSection() {
             toastManager.add({
               type: "error",
               title: gt("Could not run cleanup on {label}", { label: environment.label }),
-              description: String(squashAtomCommandFailure(result)),
+              description: atomCommandFailureMessage(result, m),
             });
           }
         }),
@@ -859,11 +873,15 @@ export function WorktreeCleanupSection() {
                   managedPaths={lockablePath("worktreeKeepWhen")}
                   description={
                     settings.worktreeKeepWhen === "any-local-files"
-                      ? gt("Includes ignored files, except node_modules.")
+                      ? gt(
+                          "Includes ignored files, except node_modules. Kept worktrees lose only node_modules.",
+                        )
                       : settings.worktreeKeepWhen === "tracked-changes"
-                        ? gt("Deletes untracked and ignored files, including .env.")
+                        ? gt(
+                            "Deletes untracked and ignored files, including .env. Kept worktrees lose only installed packages and build caches.",
+                          )
                         : gt(
-                            "Keeps edits and untracked files. Deletes ignored files, including .env.",
+                            "Keeps edits and untracked files. Deletes ignored files, including .env. Kept worktrees lose only installed packages and build caches.",
                           )
                   }
                   serverScoped={!isProjectScope}

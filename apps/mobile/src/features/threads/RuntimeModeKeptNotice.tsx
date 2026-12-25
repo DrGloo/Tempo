@@ -1,4 +1,5 @@
-import type { RuntimeMode, ScopedThreadRef } from "@drgloo/contracts";
+import { type ScopedThreadRef } from "@drgloo/contracts/environment";
+import { type RuntimeMode } from "@drgloo/contracts/providerPolicy";
 import { useGT, useMessages } from "gt-react-native";
 import { View } from "react-native";
 

@@ -5,8 +5,16 @@ import {
   type RemoteEnvironmentAuthError,
 } from "@drgloo/client-runtime/authorization";
 import { fetchRemoteEnvironmentDescriptor } from "@drgloo/client-runtime/environment";
+import { AuthAccessTokenResult, AuthSessionState } from "@drgloo/contracts/auth";
+import { ExecutionEnvironmentDescriptor } from "@drgloo/contracts/environment";
+import { EnvironmentScopeRequiredError } from "@drgloo/contracts/environmentHttp";
 import {
   EnvironmentAuthInvalidError,
+  EnvironmentInternalError,
+  EnvironmentOperationForbiddenError,
+  EnvironmentRequestInvalidError,
+} from "@drgloo/contracts/environmentHttp";
+import {
   DesktopDiscoveredSshHostSchema,
   DesktopSshBearerBootstrapInputSchema,
   DesktopSshBearerRequestInputSchema,
@@ -16,14 +24,7 @@ import {
   DesktopSshHttpBaseUrlInputSchema,
   DesktopSshPasswordPromptCancelledType,
   DesktopSshPasswordPromptResolutionInputSchema,
-  ExecutionEnvironmentDescriptor,
-  EnvironmentInternalError,
-  EnvironmentOperationForbiddenError,
-  EnvironmentRequestInvalidError,
-  EnvironmentScopeRequiredError,
-  AuthAccessTokenResult,
-  AuthSessionState,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/ipc";
 import { SshHttpBridgeError } from "@drgloo/ssh/errors";
 import { resolveLoopbackSshHttpBaseUrl } from "@drgloo/ssh/tunnel";
 import * as Effect from "effect/Effect";

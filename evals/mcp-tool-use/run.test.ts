@@ -4,7 +4,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Layer from "effect/Layer";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { FetchHttpClient } from "effect/http";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import { assert, expect, it } from "@effect/vitest";
 
 import {
@@ -29,7 +29,8 @@ import {
   tempoSystemAppend,
   withDevices,
 } from "./run.ts";
-import { EnvironmentId, PreviewAutomationUnavailableError } from "@drgloo/contracts";
+import { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import { PreviewAutomationUnavailableError } from "@drgloo/contracts/previewAutomation";
 import { shellInvocations, briefRoute, gradeDevice } from "./device-grading.ts";
 import { taskPrompt } from "../../apps/server/src/mcp/delegatedTaskModes.ts";
 
@@ -726,7 +727,7 @@ const deviceCases = () =>
 it.effect("builds device cases from product-backed worlds and synthetic prior turns", () =>
   Effect.gen(function* () {
     const cases = deviceCases();
-    assert.equal(new Set(cases.map((c) => c.id)).size, 21);
+    assert.equal(new Set(cases.map((c) => c.id)).size, 22);
     const base = buildBase(
       {
         ...template,

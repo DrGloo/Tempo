@@ -1,3 +1,6 @@
+import { expect, it } from "@effect/vitest";
+import { MessageId, RunId } from "@drgloo/contracts/baseSchemas";
+import type { OrchestrationV2ThreadProjection } from "@drgloo/contracts/orchestrationV2";
 import { CodexProviderCapabilities } from "../../../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import * as ProviderReplayHarness from "../../../../testkit/ProviderReplayHarness.ts";
 import * as SqlitePersistence from "../../../persistence/Sqlite.ts";
@@ -13,25 +16,21 @@ import * as ScheduledTaskService from "../../../scheduledTasks/ScheduledTaskServ
 import * as McpHttpServer from "../../McpHttpServer.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
-import { assert, expect, it } from "@effect/vitest";
-import {
-  CommandId,
-  EnvironmentId,
-  EventId,
-  MessageId,
-  ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  RunId,
-  ThreadId,
-  type OrchestrationV2Run,
-  type OrchestrationV2ThreadProjection,
-} from "@drgloo/contracts";
+import { assert } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { McpSchema, McpServer } from "effect/ai";
 import type * as ProviderAdapter from "@drgloo/provider-core/server/ProviderAdapter";
+import {
+  CommandId,
+  EnvironmentId,
+  EventId,
+  ProjectId,
+  ThreadId,
+} from "@drgloo/contracts/baseSchemas";
+import { type OrchestrationV2Run } from "@drgloo/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@drgloo/contracts/providerInstance";
 
 import { normalizeAnswerKeys, queueEntry } from "./handlers.ts";
 

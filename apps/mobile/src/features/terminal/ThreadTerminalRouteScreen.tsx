@@ -4,12 +4,10 @@ import { type MessageResolver } from "../../i18n/messages";
 import {
   AuthTerminalReadScope,
   AuthTerminalOperateScope,
-  type TerminalWriteInput,
-  DEFAULT_TERMINAL_ID,
-  EnvironmentId,
-  ThreadId,
   sessionGrantsScope,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/auth";
+import { EnvironmentId, ThreadId } from "@drgloo/contracts/baseSchemas";
+import { type TerminalWriteInput, DEFAULT_TERMINAL_ID } from "@drgloo/contracts/terminal";
 import {
   createTerminalPasteSession,
   hostPlatformFromOs,
@@ -33,7 +31,7 @@ import { TerminalContextSheet } from "./TerminalContextSheet";
 import { hasNativeTerminalSurface, supportsNativeTerminalOutput } from "./nativeTerminalModule";
 import * as Clipboard from "expo-clipboard";
 import * as Schema from "effect/Schema";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import {
   KeyboardController,
   KeyboardStickyView,

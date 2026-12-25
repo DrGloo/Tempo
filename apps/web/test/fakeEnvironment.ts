@@ -1,30 +1,35 @@
 // An in-process environment for app render scenarios: a fetch stub for its HTTP API and a
 // session that answers the shell, thread and config subscriptions from fixtures. Other RPCs
 // stay pending so nothing retries on timers. Everything above the wire is the app's own.
+import { AuthStandardClientScopes } from "@drgloo/contracts/auth";
 import {
-  type AssetCreateUrlResult,
-  AuthStandardClientScopes,
+  CheckpointId,
+  CheckpointRef,
+  CheckpointScopeId,
   EnvironmentId,
   EventId,
-  ExecutionEnvironmentDescriptor,
   MessageId,
   NodeId,
-  OrchestrationV2DispatchCommandError,
-  ORCHESTRATION_PROTOCOL_VERSION,
-  ORCHESTRATION_V2_WS_METHODS,
   ProjectId,
-  ProviderInstanceId,
   RunId,
   RuntimeRequestId,
-  ServerConfig,
   ThreadId,
   TurnItemId,
-  WS_METHODS,
-  WsRpcGroup,
-  type VcsStatusStreamEvent,
-  type ModelSelection,
-  type OrchestrationProjectShell,
+} from "@drgloo/contracts/baseSchemas";
+import type { AssetCreateUrlResult } from "@drgloo/contracts/assets";
+import {
+  ExecutionEnvironmentDescriptor,
+  ORCHESTRATION_PROTOCOL_VERSION,
+} from "@drgloo/contracts/environment";
+import type { VcsStatusStreamEvent } from "@drgloo/contracts/git";
+import type { ResolvedKeybindingsConfig } from "@drgloo/contracts/keybindings";
+import type { ModelSelection } from "@drgloo/contracts/modelSelection";
+import type { OrchestrationProjectShell } from "@drgloo/contracts/orchestrationProject";
+import {
+  OrchestrationV2DispatchCommandError,
+  ORCHESTRATION_V2_WS_METHODS,
   type OrchestrationV2Command,
+  type OrchestrationV2DomainEvent,
   type OrchestrationV2ProjectedTurnItem,
   type OrchestrationV2ProviderThread,
   type OrchestrationV2Run,
@@ -33,9 +38,11 @@ import {
   type OrchestrationV2ThreadShell,
   type OrchestrationV2ThreadStreamItem,
   type OrchestrationV2TurnItem,
-  type TerminalMetadataStreamEvent,
-  type ResolvedKeybindingsConfig,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@drgloo/contracts/providerInstance";
+import { WS_METHODS, WsRpcGroup } from "@drgloo/contracts/rpc";
+import { ServerConfig } from "@drgloo/contracts/server";
+import type { TerminalMetadataStreamEvent } from "@drgloo/contracts/terminal";
 import type {
   ConnectionAttemptError,
   ConnectionCatalogEntry,
@@ -52,7 +59,7 @@ import * as Queue from "effect/Queue";
 import type * as Scope from "effect/Scope";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import { RpcSchema } from "effect/rpc";
+import * as RpcSchema from "effect/rpc/RpcSchema";
 
 export const ENVIRONMENT_ID = EnvironmentId.make("environment-render");
 export const PROJECT_ID = ProjectId.make("project-render");
@@ -432,7 +439,20 @@ function projectionOf(thread: FakeThread): OrchestrationV2ThreadProjection {
     plans: [],
     turnItems: [...thread.items],
     checkpointScopes: [],
-    checkpoints: [],
+    checkpoints: thread.runs.map((run, index) => ({
+      id: CheckpointId.make(`${thread.id}-checkpoint-${run.ordinal}`),
+      threadId: thread.id,
+      scopeId: CheckpointScopeId.make(`${thread.id}-scope`),
+      runId: run.id,
+      nodeId: NodeId.make(`${thread.id}-node-${run.ordinal}`),
+      parentCheckpointId: null,
+      ordinalWithinScope: index + 1,
+      appRunOrdinal: run.ordinal,
+      ref: CheckpointRef.make(`refs/tempo/${thread.id}-${run.ordinal}`),
+      status: "ready" as const,
+      files: [],
+      capturedAt: AT,
+    })),
     contextHandoffs: [],
     contextTransfers: [],
     visibleTurnItems,
@@ -514,12 +534,12 @@ const handlers: Record<string, (input: never) => unknown> = {
     Effect.suspend(() => {
       dispatched.push(command);
       if (acceptCommands && !holdCommand(command)) {
-        if (command.type !== "thread.fork" || !command.sideChat || shellSubscriber === null)
+        if (command.type !== "thread.fork" || shellSubscriber === null)
           return Effect.succeed({ sequence: sequence + 1 });
         const fork: FakeThread = {
           id: command.targetThreadId,
-          title: command.title ?? "Side chat",
-          sideChatOf: command.sourceThreadId,
+          title: command.title ?? (command.sideChat ? "Side chat" : "Fork"),
+          ...(command.sideChat ? { sideChatOf: command.sourceThreadId } : {}),
           runs: [],
           items: [],
         };
@@ -746,6 +766,14 @@ export async function answerAssetUrls(): Promise<void> {
 }
 
 /** Answers the oldest unanswered command with the server's rejection. */
+/** Delivers a live event to the open thread's subscription, as the server streams one. */
+export function pushThreadEvent(event: OrchestrationV2DomainEvent): void {
+  const subscriber = threadSubscribers.get(event.threadId);
+  if (subscriber === undefined) throw new Error(`No subscription to thread ${event.threadId}`);
+  sequence += 1;
+  Effect.runSync(Queue.offer(subscriber, { kind: "event", sequence, event }));
+}
+
 export async function rejectPendingCommand(message: string): Promise<void> {
   const pending = pendingDispatches.shift();
   if (!pending) throw new Error("No pending command");

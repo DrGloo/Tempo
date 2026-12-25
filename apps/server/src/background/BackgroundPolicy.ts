@@ -1,12 +1,11 @@
-import {
-  type AuthSessionId,
-  type BackgroundPolicySnapshot,
-  type BackgroundScope,
-  type ClientActivityLease,
-  type ClientActivityReportInput,
-  type HostPowerSnapshot,
-  type RpcClientId,
-} from "@drgloo/contracts";
+import type {
+  BackgroundPolicySnapshot,
+  BackgroundScope,
+  ClientActivityLease,
+  ClientActivityReportInput,
+  HostPowerSnapshot,
+} from "@drgloo/contracts/background";
+import type { AuthSessionId, RpcClientId } from "@drgloo/contracts/baseSchemas";
 import {
   getBackgroundActivityPresetSettings,
   resolveServerBackgroundActivitySettings,

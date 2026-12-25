@@ -1,14 +1,14 @@
-import type {
-  BrowserImportInput,
-  BrowserImportResult,
-  BrowserImportSource,
-  BrowserImportUnavailableReason,
-} from "@drgloo/contracts";
 import {
+  type BrowserImportInput,
+  type BrowserImportResult,
+  type BrowserImportSource,
+  type BrowserImportUnavailableReason,
   BrowserImportFailureReason,
+} from "@drgloo/contracts/browserImport";
+import {
   type ManagedPolicyDocument,
   managedPolicyDeniedMessage,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/managedPolicy";
 import * as Context from "effect/Context";
 import type { Session } from "electron";
 import * as Effect from "effect/Effect";
@@ -17,7 +17,7 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
-import { ChildProcessSpawner } from "effect/process";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as HostProcess from "@drgloo/shared/HostProcess";
 import type { ManagedPolicyFileError } from "@drgloo/shared/managedPolicyFile";

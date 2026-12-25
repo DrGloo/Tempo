@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@drgloo/contracts";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
 import { createContext, useContext } from "react";
 
 import { cn } from "~/lib/utils";

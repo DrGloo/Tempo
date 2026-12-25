@@ -1,8 +1,8 @@
-import {
-  type ServerProviderAuth,
-  type ServerProviderModel,
-  type ServerProviderSubProvider,
-} from "@drgloo/contracts";
+import type {
+  ServerProviderAuth,
+  ServerProviderModel,
+  ServerProviderSubProvider,
+} from "@drgloo/contracts/server";
 import type { FxSettings } from "../settings.ts";
 import { createModelCapabilities } from "@drgloo/shared/model";
 import { resolveSpawnCommand } from "@drgloo/shared/shell";

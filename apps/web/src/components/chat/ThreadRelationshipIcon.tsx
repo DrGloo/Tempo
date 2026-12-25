@@ -1,6 +1,7 @@
-import type { ProviderDriverKind, ServerProvider } from "@drgloo/contracts";
-import { m } from "~/i18n/messages";
+import type { ProviderDriverKind } from "@drgloo/contracts/providerInstance";
+import type { ServerProvider } from "@drgloo/contracts/server";
 import { msg } from "gt-react";
+import { m } from "~/i18n/messages";
 import { BotIcon, type LucideIcon } from "lucide-react";
 import type { MessageResolver } from "../../i18n/messages";
 import { cn } from "../../lib/utils";

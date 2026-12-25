@@ -2510,12 +2510,15 @@ const WsOrchestrationV2LaunchThreadRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS.la
   error: Schema.Union([OrchestrationV2ThreadLaunchError, EnvironmentAuthorizationError]),
 });
 
-const WsOrchestrationV2SubscribeShellRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS.subscribeShell, {
-  payload: OrchestrationV2RpcSchemas.subscribeShell.input,
-  success: OrchestrationV2RpcSchemas.subscribeShell.output,
-  error: Schema.Union([OrchestrationV2GetShellSnapshotError, EnvironmentAuthorizationError]),
-  stream: true,
-});
+export const WsOrchestrationV2SubscribeShellRpc = Rpc.make(
+  ORCHESTRATION_V2_WS_METHODS.subscribeShell,
+  {
+    payload: OrchestrationV2RpcSchemas.subscribeShell.input,
+    success: OrchestrationV2RpcSchemas.subscribeShell.output,
+    error: Schema.Union([OrchestrationV2GetShellSnapshotError, EnvironmentAuthorizationError]),
+    stream: true,
+  },
+);
 
 const WsOrchestrationV2SubscribeThreadRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS.subscribeThread, {
   payload: OrchestrationV2RpcSchemas.subscribeThread.input,
@@ -2557,7 +2560,6 @@ export const WsSubscribeServerConfigRpc = Rpc.make(WS_METHODS.subscribeServerCon
     omitKeybindings: Schema.optional(Schema.Boolean),
     keybindingsDefaultsDigest: Schema.optional(TrimmedNonEmptyString),
     settingsDefaultsDigest: Schema.optional(TrimmedNonEmptyString),
-    checkStampDeltas: Schema.optional(Schema.Boolean),
     /** Send only keybinding rules that differ from defaults; clients merge defaults locally. */
     keybindingsOverridesOnly: Schema.optional(Schema.Boolean),
     /** Hoist repeated model `optionDescriptors` into `modelCapabilityProfiles` on snapshots and status events. */
@@ -2586,10 +2588,16 @@ export const WsSubscribeServerConfigRpc = Rpc.make(WS_METHODS.subscribeServerCon
      * models point at it with `capabilitiesIndex`. Clients expand it with `expandModelCapabilities`.
      */
     modelCapabilityTables: Schema.optional(Schema.Boolean),
-    /** Digest of the config snapshot this client already holds; matching hosts reply `snapshot-unchanged`. */
-    knownConfigDigest: Schema.optional(Schema.String),
     /** Send late open/endpoint discovery as `discoveryUpdated`; older clients reject the event type. */
     discoveryDeltas: Schema.optional(Schema.Boolean),
+    /** Send checkedAt-only provider and usage-limit polls as `checkStampsUpdated`; older clients reject the event type. */
+    checkStampDeltas: Schema.optional(Schema.Boolean),
+    /**
+     * Digest from `serverConfigSnapshotDigest` of the `ServerConfig` this client already holds.
+     * When it matches, the server replies with `snapshotUnchanged` instead of resending the
+     * snapshot; older servers ignore it and send the full snapshot.
+     */
+    knownConfigDigest: Schema.optional(TrimmedNonEmptyString),
   }),
   success: ServerConfigStreamEvent,
   error: Schema.Union([KeybindingsConfigError, ServerSettingsError, EnvironmentAuthorizationError]),

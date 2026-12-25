@@ -13,7 +13,7 @@ import {
   mediaUrlReference,
   mediaReferenceFileName,
 } from "@drgloo/client-runtime/media-reference";
-import type { EnvironmentId, ThreadId } from "@drgloo/contracts";
+import type { EnvironmentId, ThreadId } from "@drgloo/contracts/baseSchemas";
 import { normalizeNativeMarkdownUrl, resolveMarkdownLinkPresentation } from "./markdownLinks";
 import { resolveMobileMarkdownMediaSource } from "./markdownMediaSource";
 
@@ -93,6 +93,7 @@ export function resolveMarkdownMediaPreview(
           source: {
             ...common,
             uri,
+            webLink: true,
             actionsSource: {
               ...(reference ? { reference } : {}),
               uri,

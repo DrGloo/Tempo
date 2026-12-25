@@ -18,8 +18,11 @@ import expo.modules.kotlin.functions.Coroutine
 import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.URI
+import java.util.zip.GZIPInputStream
+import java.util.zip.GZIPOutputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -52,9 +55,7 @@ class TempoNativeControlsModule : Module() {
 
     AsyncFunction("generateDpopKey") { TempoDpopKeys.generate() }
 
-    AsyncFunction("dpopKeyMatches") { privateKey: ByteArray, publicKey: ByteArray ->
-      TempoDpopKeys.matches(privateKey, publicKey)
-    }
+    AsyncFunction("dpopKeyMatches", TempoDpopKeys::matches)
 
     AsyncFunction("signDpop") { key: ByteArray, input: ByteArray -> TempoDpopKeys.sign(key, input) }
 
@@ -68,6 +69,10 @@ class TempoNativeControlsModule : Module() {
     Function("launchURLNow") { appContext.currentActivity?.intent?.dataString }
 
     Function("isProtectedDataAvailableSync") { true }
+
+    AsyncFunction("compressText", ::compressText)
+
+    AsyncFunction("decompressText", ::decompressText)
 
     AsyncFunction("openFile") { uri: String, mimeType: String, promise: Promise ->
       openFilePreview(uri, mimeType, promise)
@@ -113,6 +118,15 @@ class TempoNativeControlsModule : Module() {
         ?.writeText(scene)
     }
   }
+
+  private fun compressText(text: String): ByteArray {
+    val data = ByteArrayOutputStream()
+    GZIPOutputStream(data).use { it.write(text.toByteArray()) }
+    return data.toByteArray()
+  }
+
+  private fun decompressText(data: ByteArray): String =
+    GZIPInputStream(data.inputStream()).bufferedReader().use { it.readText() }
 
   // Clears a consumed cold-start navigation intent so an in-process JS reload
   // (such as an expo-updates background restart) or activity recreation cannot reopen the same thread.

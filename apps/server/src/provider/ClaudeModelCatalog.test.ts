@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
-import { type ModelSelection, ProviderDriverKind, ProviderInstanceId } from "@drgloo/contracts";
+import type { ModelSelection } from "@drgloo/contracts/modelSelection";
+import { ProviderDriverKind, ProviderInstanceId } from "@drgloo/contracts/providerInstance";
 
 import { resolveProviderCatalog, type ModelManifestData } from "./ModelManifest.ts";
 import {

@@ -1,4 +1,4 @@
-import { SNAP_SHOT_MODIFIERS, type SnapShotModifier } from "@drgloo/contracts";
+import { SNAP_SHOT_MODIFIERS, type SnapShotModifier } from "@drgloo/contracts/settings";
 
 import { loadWindowsForegroundApi } from "../electron/WindowsForeground.ts";
 import { WINDOWS_MODIFIER_PAIR_VIRTUAL_KEYS } from "./snapShot.ts";

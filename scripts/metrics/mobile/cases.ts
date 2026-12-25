@@ -2,7 +2,7 @@
  * mobile:metrics' interactions. Each measured step opens a probe window, makes one real tap,
  * swipe or typed string through agent-device, waits until the app is quiet, and reads the window.
  */
-import type { ThreadId } from "@drgloo/contracts";
+import type { ThreadId } from "@drgloo/contracts/baseSchemas";
 import * as Clock from "effect/Clock";
 import * as Console from "effect/Console";
 import type * as SecureRandom from "effect/crypto/SecureRandom";

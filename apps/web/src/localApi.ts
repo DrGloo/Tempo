@@ -3,11 +3,11 @@ import type {
   ContextMenuItem,
   ContextMenuSource,
   LocalApi,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/ipc";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 
-import { isWebUrl } from "./browser/webUrl";
+import { isWebUrl } from "@drgloo/shared/url";
 import { requestConfirmDialog } from "./confirmDialog";
 import { dismissContextMenu, showContextMenuFallback } from "./contextMenuFallback";
 import { readBrowserClientSettings, writeBrowserClientSettings } from "./clientPersistenceStorage";

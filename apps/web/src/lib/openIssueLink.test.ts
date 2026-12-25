@@ -1,4 +1,5 @@
-import { EnvironmentId, ProjectId, SourceControlProviderKind, ThreadId } from "@drgloo/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@drgloo/contracts/baseSchemas";
+import { SourceControlProviderKind } from "@drgloo/contracts/sourceControl";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 const state = vi.hoisted(() => ({ openIssue: vi.fn() }));

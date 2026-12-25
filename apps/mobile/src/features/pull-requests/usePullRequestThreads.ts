@@ -1,7 +1,7 @@
 import { errorDisplayMessage } from "@drgloo/client-runtime/errors";
 import { useAtomValue } from "@effect/atom-react";
 import { visibleLinkedThreads } from "@drgloo/client-runtime/state/threads";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useMessages, useGT } from "gt-react-native";
 import { settlePromise, squashAtomCommandFailure } from "@drgloo/client-runtime/state/runtime";
 import * as Dialog from "../../components/ui/Dialog";
@@ -12,13 +12,12 @@ import {
   useRoute,
 } from "@react-navigation/native";
 import { threadPullRequestLinkMode } from "@drgloo/client-runtime/thread-pull-request-compatibility";
-import {
-  AuthOrchestrationOperateScope,
-  AuthSourceControlWriteScope,
-  ThreadId,
-  type PullRequestDetail,
-  type PullRequestLinkedThreadsResult,
-} from "@drgloo/contracts";
+import { AuthOrchestrationOperateScope, AuthSourceControlWriteScope } from "@drgloo/contracts/auth";
+import { ThreadId } from "@drgloo/contracts/baseSchemas";
+import type {
+  PullRequestDetail,
+  PullRequestLinkedThreadsResult,
+} from "@drgloo/contracts/pullRequest";
 import { formatComposerContextReference } from "@drgloo/shared/composerContextReferences";
 import { sourceControlClients } from "@drgloo/client-runtime/source-control-clients";
 import { changeRequestTermKind } from "../../lib/changeRequestTerm";

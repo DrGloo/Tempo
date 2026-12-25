@@ -4,7 +4,8 @@ import {
   SshConnectionProfile,
   SshConnectionTarget,
 } from "@drgloo/client-runtime/connection";
-import { buildRemoteOpenUrl, EnvironmentId } from "@drgloo/contracts";
+import { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import { buildRemoteOpenUrl } from "@drgloo/contracts/editor";
 import * as Option from "effect/Option";
 import { describe, expect, it } from "vite-plus/test";
 

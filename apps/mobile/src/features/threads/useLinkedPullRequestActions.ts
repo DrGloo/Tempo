@@ -18,7 +18,8 @@ import {
 } from "@drgloo/client-runtime/thread-pull-request-compatibility";
 import { sourceControlClients } from "@drgloo/client-runtime/source-control-clients";
 import { changeRequestTermKind } from "../../lib/changeRequestTerm";
-import { AuthOrchestrationOperateScope, type ThreadPullRequestLink } from "@drgloo/contracts";
+import { AuthOrchestrationOperateScope } from "@drgloo/contracts/auth";
+import type { ThreadPullRequestLink } from "@drgloo/contracts/threadPullRequest";
 import * as Clipboard from "expo-clipboard";
 import { useMessages, useGT } from "gt-react-native";
 

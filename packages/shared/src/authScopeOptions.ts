@@ -5,7 +5,6 @@ import {
   AuthEnvironmentMaintainScope,
   AuthFilesystemReadScope,
   AuthFilesystemWriteScope,
-  type AuthGrantScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthPreviewOperateScope,
@@ -17,7 +16,8 @@ import {
   AuthSourceControlWriteScope,
   AuthTerminalOperateScope,
   AuthTerminalReadScope,
-} from "@drgloo/contracts";
+  type AuthGrantScope,
+} from "@drgloo/contracts/auth";
 import { mFallback, msg } from "gt-i18n";
 import type { MessageResolver } from "./messageResolver.ts";
 

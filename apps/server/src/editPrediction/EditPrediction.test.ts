@@ -1,10 +1,7 @@
 import { it } from "@effect/vitest";
-import {
-  type EditPredictionInput,
-  ProviderInstanceId,
-  type ServerSettings,
-  type TextGeneratorConfig,
-} from "@drgloo/contracts";
+import { type EditPredictionInput } from "@drgloo/contracts/editPrediction";
+import { ProviderInstanceId } from "@drgloo/contracts/providerInstance";
+import { type ServerSettings, type TextGeneratorConfig } from "@drgloo/contracts/settings";
 import * as SecretResolver from "@drgloo/secret-provider-core/server/SecretResolver";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";

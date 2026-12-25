@@ -1,6 +1,6 @@
 import { thrownErrorMessage } from "@drgloo/client-runtime/errors";
+import type { ThreadTitleRegenerationOutcome } from "@drgloo/contracts/threadTitle";
 import { type MessageResolver } from "~/i18n/messages";
-import type { ThreadTitleRegenerationOutcome } from "@drgloo/contracts";
 import {
   type AtomCommandResult,
   isAtomCommandInterrupted,

@@ -5,9 +5,9 @@ import {
   v2ItemSupportEqual,
   type V2ItemSupport,
 } from "@drgloo/client-runtime/state/item-support";
-import type { EnvironmentId, ThreadId, TurnItemId } from "@drgloo/contracts";
+import type { EnvironmentId, ThreadId, TurnItemId } from "@drgloo/contracts/baseSchemas";
 import { scopeThreadRef } from "@drgloo/client-runtime/environment";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 
 import { environmentThreadDetails } from "./threads";
 

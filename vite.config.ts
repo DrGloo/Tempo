@@ -3,6 +3,7 @@ import { defineConfig } from "vite-plus";
 import * as NodeURL from "node:url";
 import { cachedTestInclude, cachedTestTasks } from "./scripts/lib/cached-tests.ts";
 import { cliTestFiles } from "./scripts/lib/cli-test-files.ts";
+import { testWorkerLimit } from "./packages/shared/src/testing/workerLimit.ts";
 
 const TEST_EXCLUDE = [
   "**/.repos/**",
@@ -53,6 +54,11 @@ const RESTRICTED_IMPORT_PATHS = [
     name: "@drgloo/client-runtime",
     message:
       "Import from an explicit @drgloo/client-runtime/* subpath. The package has no root export.",
+  },
+  {
+    name: "@drgloo/contracts",
+    message:
+      "Import from an explicit @drgloo/contracts/* subpath. The package has no root export: a barrel loads every schema.",
   },
   {
     name: "@pierre/diffs/react",
@@ -106,11 +112,50 @@ const RESTRICTED_PULL_REQUEST_GLYPH_IMPORTS = {
 
 const taskCacheConfig = { scripts: false };
 
+export const lintIgnorePatterns = [
+  ".repos",
+  ".repos/**",
+  "dist",
+  "dist-electron",
+  "node_modules",
+  "pnpm-lock.yaml",
+  "*.tsbuildinfo",
+  "**/routeTree.gen.ts",
+  "**/*.graphql.ts",
+  "packages/source-control-github/schema/**",
+  "apps/server/schema/**",
+  "apps/mobile/android/**",
+  "apps/mobile/ios/**",
+  "apps/mobile/uniwind-types.d.ts",
+  // These re-export nitrogen output, which exists only after a native prepare.
+  "apps/mobile-nitro/Modules/**/*.nitro.ts",
+];
+
+// Registered always so a disable comment for intentional English counts as used.
+// `vp run i18n:untranslated` runs it alone through vite.i18n-audit.config.ts.
+export const untranslatedCopy = {
+  files: [
+    "apps/web/src/**",
+    "apps/mobile/src/**",
+    "apps/mobile-nitro/src/**",
+    "packages/client-runtime/src/**",
+  ],
+  excludeFiles: [
+    "**/*.{test,spec,story,bench}.{ts,tsx}",
+    "**/{test,testkit,testing,fixtures}/**",
+    "**/*.test-fixtures.ts",
+    "**/{test-fixtures,*TestFixtures}.ts",
+    "apps/mobile/src/features/development/**",
+    "packages/client-runtime/src/rpc/**",
+  ],
+  rules: { "tempo/no-untranslated-copy": "error" as const },
+};
+
 export default defineConfig({
   run: {
     cache: taskCacheConfig,
     tasks: {
-      ...cachedTestTasks(process.env.TEMPO_CACHED_TESTS),
+      ...cachedTestTasks(process.env.TEMPO_CACHED_TESTS_FILE),
       // The two knip passes read the same files and write nothing, so they run side by side.
       // The `knip:check` script runs this task, so `vp run knip:check` and `pnpm run knip:check` both use it.
       "knip:check:all": {
@@ -126,6 +171,7 @@ export default defineConfig({
     },
   },
   test: {
+    ...testWorkerLimit(),
     environment: "node",
     // Fixture subprocesses must not inherit the outer task runner’s cache policy.
     env: { VP_REMOTE_CACHE: "off", VP_REMOTE_CACHE_URL: "", TEMPO_CACHED_TEST_INCLUDE: "" },
@@ -222,25 +268,18 @@ export default defineConfig({
           trailingComma: "none",
         },
       },
+      {
+        // Short messages on one line. Collapsing also undoes the indentation `gt generate` writes.
+        files: ["apps/*/src/i18n/translations/*.json"],
+        options: {
+          printWidth: 320,
+          objectWrap: "collapse",
+        },
+      },
     ],
   },
   lint: {
-    ignorePatterns: [
-      ".repos",
-      ".repos/**",
-      "dist",
-      "dist-electron",
-      "node_modules",
-      "pnpm-lock.yaml",
-      "*.tsbuildinfo",
-      "**/routeTree.gen.ts",
-      "**/*.graphql.ts",
-      "packages/source-control-github/schema/**",
-      "apps/server/schema/**",
-      "apps/mobile/android/**",
-      "apps/mobile/ios/**",
-      "apps/mobile/uniwind-types.d.ts",
-    ],
+    ignorePatterns: lintIgnorePatterns,
     plugins: ["eslint", "oxc", "react", "unicorn", "typescript"],
     jsPlugins: ["./oxlint-plugin-tempo/index.ts", "@shadcn/lint"],
     settings: {
@@ -496,6 +535,11 @@ export default defineConfig({
                   message:
                     "A forge's client entry is UI-only; the server reads its `shared/definition`.",
                 },
+                {
+                  group: ["@drgloo/shared/*Copy"],
+                  message:
+                    "The server stays English without gt-i18n; import the non-Copy sibling from @drgloo/shared.",
+                },
               ],
             },
           ],
@@ -604,25 +648,7 @@ export default defineConfig({
           ],
         },
       },
-      // Registered always so a disable comment for intentional English counts as used.
-      // `vp run i18n:untranslated` counts what it flags.
-      {
-        files: [
-          "apps/web/src/**",
-          "apps/mobile/src/**",
-          "apps/mobile-nitro/src/**",
-          "packages/client-runtime/src/**",
-        ],
-        excludeFiles: [
-          "**/*.{test,spec,bench}.{ts,tsx}",
-          "**/{test,testkit,testing,fixtures}/**",
-          "**/*.test-fixtures.ts",
-          "**/{test-fixtures,*TestFixtures}.ts",
-          "apps/mobile/src/features/development/**",
-          "packages/client-runtime/src/rpc/**",
-        ],
-        rules: { "tempo/no-untranslated-copy": "error" },
-      },
+      untranslatedCopy,
       {
         // React Compiler owns memoization; upstream rules do not ban redundant useMemo/useCallback.
         files: ["apps/web/src/**/*.{ts,tsx}"],

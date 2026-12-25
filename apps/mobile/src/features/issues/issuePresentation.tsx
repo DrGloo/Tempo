@@ -5,8 +5,8 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@drgloo/client-runtime/state/runtime";
-import type { IssueDetail, IssueLabel, IssueState } from "@drgloo/contracts";
-import { AsyncResult } from "effect/reactivity";
+import type { IssueDetail, IssueLabel, IssueState } from "@drgloo/contracts/issue";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { msg, useMessages } from "gt-react-native";
 import { View } from "react-native";
 

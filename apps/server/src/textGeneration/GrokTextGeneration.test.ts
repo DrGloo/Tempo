@@ -11,7 +11,7 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import { createModelSelection } from "@drgloo/shared/model";
 import { expect } from "vite-plus/test";
-import { ProviderInstanceId } from "@drgloo/contracts";
+import { ProviderInstanceId } from "@drgloo/contracts/providerInstance";
 import { GrokSettings } from "@drgloo/provider-grok/settings";
 
 import * as ServerConfig from "../config.ts";

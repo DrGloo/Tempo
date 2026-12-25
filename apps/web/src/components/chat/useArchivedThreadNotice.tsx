@@ -1,5 +1,5 @@
 import { thrownErrorMessage } from "@drgloo/client-runtime/errors";
-import type { ScopedThreadRef } from "@drgloo/contracts";
+import { type ScopedThreadRef } from "@drgloo/contracts/environment";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,

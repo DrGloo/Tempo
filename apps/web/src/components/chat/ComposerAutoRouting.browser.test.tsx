@@ -1,8 +1,5 @@
-import {
-  type AutoRouteBlockedResult,
-  ProviderDriverKind,
-  ProviderInstanceId,
-} from "@drgloo/contracts";
+import { type AutoRouteBlockedResult } from "@drgloo/contracts/autoRouting";
+import { ProviderDriverKind, ProviderInstanceId } from "@drgloo/contracts/providerInstance";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 

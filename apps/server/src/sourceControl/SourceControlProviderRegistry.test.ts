@@ -1,4 +1,6 @@
-import { SourceControlProviderKind } from "@drgloo/contracts";
+import { DEFAULT_SERVER_SETTINGS } from "@drgloo/contracts/settings";
+import { SourceControlProviderKind } from "@drgloo/contracts/sourceControl";
+import { VcsProcessSpawnError } from "@drgloo/contracts/vcs";
 import { assert, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -11,7 +13,6 @@ import * as PlatformError from "effect/PlatformError";
 import * as PubSub from "effect/PubSub";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
-import { DEFAULT_SERVER_SETTINGS, VcsProcessSpawnError } from "@drgloo/contracts";
 import type {
   SourceControlCliDiscoverySpec,
   SourceControlManagedCliDiscoverySpec,

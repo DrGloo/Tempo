@@ -6,6 +6,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import { FakeWebSocket } from "../testkit/FakeHost.ts";
 import * as Story from "../testkit/story/Story.ts";
+
 const countOpenSockets = (sockets: ReadonlyArray<FakeWebSocket>) =>
   sockets.filter(
     (s) => s.readyState === FakeWebSocket.OPEN || s.readyState === FakeWebSocket.CONNECTING,
@@ -71,12 +72,83 @@ const measureMobileLongResumeDeadSocket = Effect.fn("routingBenchmark.mobileLong
   },
 );
 
+const measureReconnectPastSilentLan = Effect.fn("routingBenchmark.reconnectPastSilentLan")(
+  function* () {
+    const lanOrigin = "http://192.168.1.60:3773";
+    const tailnetOrigin = "http://100.101.102.60:3773";
+    const box = Story.Host.define("bench-silent-lan", {
+      label: "Firewalled Box",
+      httpBaseUrl: lanOrigin,
+      aliasOrigins: [tailnetOrigin],
+    });
+
+    let silentLanMs = 0;
+
+    yield* Story.make({ name: "bench-reconnect-past-silent-lan", hosts: [box] })(
+      Story.Client.registerBearer(box, {
+        httpBaseUrl: lanOrigin,
+        connectionId: "bearer:lan-60",
+      }),
+      Story.Client.registerBearer(box, {
+        httpBaseUrl: tailnetOrigin,
+        connectionId: "bearer:tailnet-60",
+      }),
+      Story.Client.awaitConnected(box, { minGeneration: 1 }),
+      Story.do("keep a LAN just behind the tailnet, then reconnect once it is silent", (state) =>
+        Effect.gen(function* () {
+          const host = state.host(box);
+          const lan = host.endpointBehavior(lanOrigin);
+          const reconnect = Effect.fnUntraced(function* (generation: number) {
+            // An older session is stable, so losing it does not cool its route down.
+            yield* TestClock.adjust("31 seconds");
+            for (const socket of host.sockets) {
+              if (socket.readyState === FakeWebSocket.OPEN) socket.close(1012);
+            }
+            yield* state.platform.emitWakeup("application-active-long");
+            return yield* measureTimeUntil(
+              state
+                .awaitState(
+                  box.environmentId,
+                  (s) => s.phase === "connected" && s.generation >= generation,
+                )
+                .pipe(Effect.asVoid),
+              10,
+              200,
+            );
+          });
+          host.endpointBehavior(tailnetOrigin).httpDelay = "100 millis";
+          lan.httpDelay = "160 millis";
+          yield* reconnect(2);
+          expect((yield* state.currentPrepared(box.environmentId))?.httpBaseUrl).toContain(
+            lanOrigin,
+          );
+
+          lan.httpSilent = true;
+          silentLanMs = yield* reconnect(3);
+          expect((yield* state.currentPrepared(box.environmentId))?.httpBaseUrl).toContain(
+            tailnetOrigin,
+          );
+        }),
+      ),
+    );
+
+    return silentLanMs;
+  },
+);
+
 describe("mobile connection recovery", () => {
   it.effect("replaces a dead socket after a long suspension", () =>
     Effect.gen(function* () {
       const { resumeMs, openSocketsAfter } = yield* measureMobileLongResumeDeadSocket();
       expect(resumeMs).toBeLessThanOrEqual(1500);
       expect(openSocketsAfter).toBeLessThanOrEqual(1);
+    }),
+  );
+
+  it.effect("reconnects past a silent LAN route to an answering tailnet route", () =>
+    Effect.gen(function* () {
+      const silentLanMs = yield* measureReconnectPastSilentLan();
+      expect(silentLanMs).toBeLessThanOrEqual(500);
     }),
   );
 });

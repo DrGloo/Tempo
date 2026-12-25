@@ -1,6 +1,6 @@
-import type { UsageProviderKind, UsageSummary } from "@drgloo/contracts";
+import type { UsageProviderKind, UsageSummary } from "@drgloo/contracts/usage";
 import { mFallback, msg } from "gt-i18n";
-import type { MFunctionType } from "gt-i18n/types";
+import { type MFunctionType } from "gt-i18n/types";
 
 interface UsageProgressEnvironment {
   readonly label: string;

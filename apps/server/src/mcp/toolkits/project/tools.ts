@@ -1,33 +1,41 @@
 import { McpAttachmentInput } from "../attachment/input.ts";
+import { AutoRouteBlockedResult, ModelRouting } from "@drgloo/contracts/autoRouting";
 import {
-  clampedPositiveInt,
   GitRefName,
+  NonBlankString,
   NonNegativeInt,
-  AutoRouteBlockedResult,
-  ModelRouting,
-  ModelSelection,
-  PROJECT_TRACKED_FOLDERS_MAX,
   TrimmedNonEmptyString,
   ThreadId,
   RunId,
+  ProjectId,
+} from "@drgloo/contracts/baseSchemas";
+import { RepositoryIdentity } from "@drgloo/contracts/environment";
+import { ModelSelection } from "@drgloo/contracts/modelSelection";
+import {
   OrchestrationV2DelegatedFrom,
   OrchestrationV2WorkflowOrigin,
   OrchestrationV2RunStatus,
-  RuntimeMode,
-  ProviderInteractionMode,
-  Project,
-  ProjectCreatePayload,
-  ProjectUpdatePayload,
-  ProjectId,
+} from "@drgloo/contracts/orchestrationV2";
+import {
+  clampedPositiveInt,
   OrchestratorMcpClientRequestId,
   OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpFailure,
   OrchestratorMcpModelSelection,
-  SourceControlCloneRepositoryInput,
-  SourceControlCloneRepositoryResult,
   OrchestratorMcpThreadImportInput,
   OrchestratorMcpThreadImportResult,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/orchestratorMcp";
+import {
+  PROJECT_TRACKED_FOLDERS_MAX,
+  Project,
+  ProjectCreatePayload,
+  ProjectUpdatePayload,
+} from "@drgloo/contracts/project";
+import { RuntimeMode, ProviderInteractionMode } from "@drgloo/contracts/providerPolicy";
+import {
+  SourceControlCloneRepositoryInput,
+  SourceControlCloneRepositoryResult,
+} from "@drgloo/contracts/sourceControl";
 import * as FileSystem from "effect/FileSystem";
 import * as DocumentText from "../../../provider/DocumentText.ts";
 import * as ServerConfig from "../../../config.ts";
@@ -40,7 +48,10 @@ import * as AutoRouter from "../../../orchestration-v2/AutoRouter.ts";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Schema from "effect/Schema";
-import { McpSchema, Tool, Toolkit } from "effect/ai";
+import * as Struct from "effect/Struct";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as Tool from "effect/ai/Tool";
+import * as Toolkit from "effect/ai/Toolkit";
 import * as ProjectService from "../../../project/ProjectService.ts";
 import * as ProjectCloneTracker from "../../../project/ProjectCloneTracker.ts";
 import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
@@ -61,6 +72,27 @@ const shared = {
     SecureRandom.SecureRandom,
   ],
 };
+/**
+ * A listed project. Clients outside a thread get every `Project` field. An agent's rows only
+ * identify the project; `tempo_project_read` returns the rest.
+ */
+const ProjectListRow = Schema.Struct({
+  ...Project.fields,
+  repositoryIdentity: Schema.optional(
+    Schema.NullOr(RepositoryIdentity.mapFields(Struct.mapPick(["locator"], Schema.optional))),
+  ),
+  ...Struct.map(
+    Struct.pick(Project.fields, [
+      "defaultModelSelection",
+      "scripts",
+      "createdAt",
+      "updatedAt",
+      "deletedAt",
+    ]),
+    Schema.optional,
+  ),
+});
+export type ProjectListRow = typeof ProjectListRow.Type;
 const ProjectListTool = Tool.make("tempo_project_list", {
   ...shared,
   description: "List projects. Pages can shift.",
@@ -70,7 +102,7 @@ const ProjectListTool = Tool.make("tempo_project_list", {
     limit: Schema.optional(clampedPositiveInt(100)),
   }),
   success: Schema.Struct({
-    projects: Schema.Array(Project),
+    projects: Schema.Array(ProjectListRow),
     nextCursor: Schema.NullOr(NonNegativeInt),
   }),
 })
@@ -155,7 +187,7 @@ const ThreadLaunchWorkspaceStrategy = Schema.Union([
     branch: Schema.optional(GitRefName),
     startFromOrigin: Schema.optional(Schema.Boolean),
     repositories: Schema.optional(
-      Schema.Array(Schema.Struct({ path: TrimmedNonEmptyString }))
+      Schema.Array(Schema.Struct({ path: NonBlankString }))
         .check(Schema.isMaxLength(PROJECT_TRACKED_FOLDERS_MAX))
         .annotate({
           description: "Tracked Git folders to give a worktree. Default: all, or none above 8.",
@@ -166,7 +198,7 @@ const ThreadLaunchWorkspaceStrategy = Schema.Union([
 const ThreadLaunchTool = Tool.make("tempo_thread_launch", {
   ...shared,
   description:
-    "Top-level thread. Task in `message`. Inherits project, model and modes. Outside a thread, pass `projectId` or `scratch`. Reuse `clientRequestId` to retry or check via `tempo_thread_list`. Follow with `tempo_thread_read` or `tempo_thread_wait`. Cite its `link`.",
+    "Top-level thread. Task in `message`. Inherits project, model, modes (cannot exceed yours). Outside a thread: `projectId` or `scratch`. Reuse `clientRequestId` to retry or check via `tempo_thread_list`. Follow: `tempo_thread_read`/`tempo_thread_wait`. Cite `link`.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     projectId: Schema.optional(ProjectId),
@@ -174,6 +206,11 @@ const ThreadLaunchTool = Tool.make("tempo_thread_launch", {
       Schema.Boolean.annotate({
         description:
           "No project: a new Scratch folder. Not with `projectId` or `workspaceStrategy`.",
+      }),
+    ),
+    reviewPullRequest: Schema.optional(
+      Schema.String.annotate({
+        description: "Review thread's PR URL; settles on merge.",
       }),
     ),
     title: TrimmedNonEmptyString,
@@ -189,7 +226,7 @@ const ThreadLaunchTool = Tool.make("tempo_thread_launch", {
     workspaceStrategy: Schema.optional(
       ThreadLaunchWorkspaceStrategy.annotate({
         description:
-          "'worktree': new checkout from `baseRef` (omit for project default branch). Honor a requested base. Otherwise, independent work uses `remote/branch` (e.g. `origin/main`) with `startFromOrigin: true`; with no remote, local default. Unpublished or stacked work: local base, `startFromOrigin: false`. 'existing_worktree': bind `worktreePath`. 'root': project checkout, the default, not your worktree. Uncommitted edits are not copied.",
+          "worktree: from baseRef. Honor a requested base; else independent work: remote/branch (e.g. origin/main), startFromOrigin true; no remote: local default. Stacked/unpublished: local base, startFromOrigin false. existing_worktree: bind worktreePath. root (default): project checkout, not yours. Uncommitted edits not copied.",
       }),
     ),
     message: Schema.optional(

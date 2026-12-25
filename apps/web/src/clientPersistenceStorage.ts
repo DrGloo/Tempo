@@ -1,4 +1,4 @@
-import { ClientSettingsSchema, type ClientSettings } from "@drgloo/contracts";
+import { ClientSettingsSchema, type ClientSettings } from "@drgloo/contracts/settings";
 
 import { getLocalStorageItem, setLocalStorageItem } from "./hooks/useLocalStorage";
 

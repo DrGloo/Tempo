@@ -1,17 +1,20 @@
-import { HandoffRequestCard } from "./HandoffRequestCard";
-import { mediaLibraryKind } from "../../lib/saveToMediaLibrary";
-import type { AttachPreviewFile } from "../../lib/mediaActionsSource";
-import { FilePreviewGallery } from "../../components/ui/FilePreviewGallery";
-import { Toast } from "../../components/ui/Toast";
-import { threadFeedEntryMatchesSource } from "@drgloo/client-runtime/work-log/thread-feed";
-import { useWallpaperSurfaceActive } from "../wallpaper/WallpaperBackdrop";
-import { wallpaperBubbleColor } from "../wallpaper/wallpaperSurface";
+import { htmlRenderCitation } from "@drgloo/client-runtime/html-render-citation";
+import { projectPanelPath } from "@drgloo/client-runtime/project-entry-path";
 import { useAtomValue } from "@effect/atom-react";
-import { Atom } from "effect/reactivity";
+import {
+  linkPastedSecretReferences,
+  secretRequestPrivacyNote,
+} from "@drgloo/client-runtime/secret-request";
+import * as Atom from "effect/reactivity/Atom";
 import { CollapsibleUserMessageBody } from "./CollapsibleUserMessageBody";
 import { msg, T, useGT, useLocale, useMessages } from "gt-react-native";
 import { errorDisplayMessage } from "@drgloo/client-runtime/errors";
 import { toServerClock } from "@drgloo/client-runtime/clock";
+import { HandoffRequestCard } from "./HandoffRequestCard";
+import { useWallpaperSurfaceActive } from "../wallpaper/WallpaperBackdrop";
+import { wallpaperBubbleColor } from "../wallpaper/wallpaperSurface";
+import { resolveWorktreeSetupAnchorIndex } from "./worktree-setup-state";
+import { blankCodexQuestionFences } from "@drgloo/shared/codexQuestionBlocks";
 import { formatDuration } from "@drgloo/shared/orchestrationTimingCopy";
 import { Sheet } from "../../components/ui/Sheet";
 import { ListActionRow } from "../../components/ui/ListActionRow";
@@ -19,7 +22,34 @@ import { ListSection } from "../../components/ui/ListSection";
 import { collectMobileAssistantTextSelectors } from "../../lib/assistantCitationSelection";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
-import { ASSISTANT_CITATION_MAX_TEXT_LENGTH, type AssistantCitation } from "@drgloo/contracts";
+import {
+  ASSISTANT_CITATION_MAX_TEXT_LENGTH,
+  type AssistantCitation,
+} from "@drgloo/contracts/assistantCitations";
+import { AuthFilesystemReadScope } from "@drgloo/contracts/auth";
+import {
+  type ThreadId,
+  type EnvironmentId,
+  type RunId,
+  type ScheduledTaskId,
+  MessageId,
+} from "@drgloo/contracts/baseSchemas";
+import type {
+  ChatAttachment,
+  ChatFileAttachment,
+  ChatImageAttachment,
+} from "@drgloo/contracts/chatAttachment";
+import type {
+  OrchestrationMessageContext,
+  ReviewCommentContextRecord,
+} from "@drgloo/contracts/composerContext";
+import type { ScopedThreadRef } from "@drgloo/contracts/environment";
+import {
+  idleCompactionOf,
+  isOrchestrationV2WorkActive,
+  type OrchestrationV2ProjectedTurnItem,
+} from "@drgloo/contracts/orchestrationV2";
+import { isThreadMoveMessage } from "@drgloo/contracts/orchestratorMcp";
 import { useOpenPullRequest } from "../../native/useOpenPullRequest";
 import { useWorkspaceSettledContentWidth } from "../layout/workspace-content-width";
 import { useVisibleSecondClock } from "./use-visible-second-clock";
@@ -46,13 +76,15 @@ import {
 } from "./thread-context-divider";
 import {
   ThreadHandoffDivider,
+  ThreadMovedDivider,
   ThreadHandoffRow,
-  ThreadModelSwitchDivider,
+  ThreadModelSwitchNote,
 } from "./thread-handoff-row";
 import { GuestBubbleTint, GuestMessageName } from "./guestMessageStyle";
 import { ThreadGuestPendingMessage, useThreadGuestShare } from "./ThreadGuestShareBar";
 import { LinkRequestCard } from "./LinkRequestCard";
 import { SecretRequestCard } from "./SecretRequestCard";
+import { PullRequestGlyph } from "../pull-requests/pullRequestGlyphs";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import {
   WorktreePreparingHeader,
@@ -64,12 +96,14 @@ import {
 } from "./worktree-setup-card";
 import * as Haptics from "expo-haptics";
 import { KeyboardAwareLegendList } from "@legendapp/list/keyboard";
+import { KeyboardController } from "react-native-keyboard-controller";
 import { useViewabilityAmount, type LegendListRef } from "@legendapp/list/react-native";
 import { scopeThreadRef } from "@drgloo/client-runtime/environment";
 import type { HandoffEndpoints } from "@drgloo/client-runtime/handoff";
 import {
   IDLE_COMPACTING_LABELS,
   fileQuotePreview,
+  resolveUserMessageDelivery,
   resolveUserMessageFileCards,
   resolveUserMessagePresentation,
   splitUserMessageFileQuotes,
@@ -77,23 +111,6 @@ import {
 } from "@drgloo/client-runtime/user-message";
 import { canForkProjectedAssistantItem } from "@drgloo/client-runtime/state/thread-workflows";
 import type { WorkflowOpening } from "@drgloo/client-runtime/state/subagentRuntime";
-import {
-  AuthFilesystemReadScope,
-  idleCompactionOf,
-  isOrchestrationV2WorkActive,
-  type OrchestrationMessageContext,
-  type ReviewCommentContextRecord,
-  type ThreadId,
-  type ChatAttachment,
-  type ChatFileAttachment,
-  type ChatImageAttachment,
-  type EnvironmentId,
-  MessageId,
-  type OrchestrationV2ProjectedTurnItem,
-  type RunId,
-  type ScheduledTaskId,
-  type ScopedThreadRef,
-} from "@drgloo/contracts";
 import type { ToolCallVisibility } from "@drgloo/contracts/settings";
 import { encodeComposerContextFragment } from "@drgloo/shared/composerContextClipboard";
 import {
@@ -102,7 +119,7 @@ import {
   parseThreadLinkHref,
   threadLinkRefs,
 } from "@drgloo/shared/threadLinks";
-import { PROMPT_LINK_MAX_PROMPT_LENGTH } from "@drgloo/shared/promptLinks";
+import { PROMPT_LINK_MAX_PROMPT_LENGTH, sanitizeLinkedPrompt } from "@drgloo/shared/promptLinks";
 import { parseWorkflowRunHref } from "@drgloo/shared/workflowRunLinks";
 import {
   parseComposerContextHref,
@@ -117,17 +134,17 @@ import type { CodexArtifactTemplate } from "@drgloo/shared/codexArtifactTemplate
 import { codexArtifactTemplatePresentationLabel } from "@drgloo/shared/codexArtifactTemplatesCopy";
 import { resolveAssetUrl } from "@drgloo/client-runtime/state/assets";
 import { formatAttachmentSize } from "@drgloo/client-runtime/state/attachments";
+import { useFormattingLocale } from "../../i18n/formattingLocale";
 import {
   executeAtomQuery,
   settlePromise,
   squashAtomCommandFailure,
 } from "@drgloo/client-runtime/state/runtime";
 import { classifyMarkdownImageSource } from "@drgloo/client-runtime/markdown-images";
-import { markdownImageSizeKey } from "@drgloo/shared/markdownLinks";
+import { markdownImageSizeKey, viewedImageMarkdownSource } from "@drgloo/shared/markdownLinks";
 import {
   contextCompactionTokenCounts,
   resolveViewedImageAsset,
-  viewedImageMarkdownSource,
 } from "@drgloo/client-runtime/work-log/presentation";
 import {
   renderCodexInlineDirectivesAsMarkdown,
@@ -141,6 +158,7 @@ import { textDirection } from "@drgloo/shared/textDirection";
 import { useFocusEffect, useIsFocused, useNavigation } from "@react-navigation/native";
 import { useNativeWorkspaceColumnsSupported } from "../../native/NativeWorkspaceColumns";
 import { useDeviceType } from "../../native/native-layout-metrics";
+import { useStableCallback } from "../../lib/useStableCallback";
 import { isDuoDevice } from "../../lib/device-type";
 import {
   memo,
@@ -179,6 +197,7 @@ import { Image as ExpoImage } from "expo-image";
 import { useResolveClassNames } from "uniwind";
 import { useReduceMotionEnabled } from "../../lib/appState";
 import {
+  FilePreviewGallery,
   FilePreviewGalleryProvider,
   useFilePreviewGallery,
 } from "../../components/ui/FilePreviewGallery";
@@ -208,12 +227,15 @@ import { PresentationSource } from "../../components/ui/NativePresentation";
 import { NativeScrollViewMarker } from "../../native/NativeScrollViewMarker";
 import Animated, { FadeIn, FadeInDown, type SharedValue } from "react-native-reanimated";
 import { useUniwindTheme } from "../../lib/useUniwindTheme";
-import { FONT_FAMILIES } from "../../lib/fontFamilies";
 import { scopedThreadKey } from "../../lib/scopedEntities";
-import { notifyClipboardWriteStart } from "../../lib/clipboardWriteObserver";
+import {
+  notifyClipboardWriteStart,
+  subscribeClipboardWriteStart,
+} from "../../lib/clipboardWriteObserver";
 import { useDeadlinePassed } from "../../lib/clock";
 import { copyTextWithHaptic, tryCopyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { downloadAndShareAttachment } from "../../lib/attachmentDownload";
+import type { AttachPreviewFile } from "../../lib/mediaActionsSource";
 import { splitMarkdownDetails } from "../../lib/markdownDetails";
 import { markdownReferenceDefinitions, withReferenceDefinitions } from "../../lib/markdownDocument";
 import { hasWideMarkdownBlock } from "../../lib/wideMarkdownBlocks";
@@ -228,6 +250,7 @@ import {
 } from "../../native/SelectableMarkdownText";
 
 import { AppText as Text } from "../../components/ui/AppText";
+import { Toast } from "../../components/ui/Toast";
 import { VideoPreviewModal, type VideoPreviewSource } from "../../components/ui/VideoPreviewModal";
 import {
   markdownFileEmbedLabel,
@@ -271,10 +294,12 @@ import {
 } from "../../lib/markdownLinks";
 import {
   createThreadFeedCache,
+  createWorkRowCopyCoordinator,
   feedEntryHistoryEndOrdinal,
   threadFeedCompactionLabels,
   failedFeedRunIds,
   deriveThreadFeedPresentation,
+  feedReplyIsInProgress,
   threadFeedRunIsUnsettled,
   isContextCompactionActivityGroup,
   isContextHandoffActivityGroup,
@@ -284,22 +309,44 @@ import {
   type ThreadFeedDisplay,
   type ThreadFeedEntry,
   type ThreadFeedLatestRun,
+  type WorkRowCopyCoordinator,
+  type WorkRowCopyRequest,
   messageFoldRunId,
+  threadFeedEntryMatchesSource,
 } from "@drgloo/client-runtime/work-log/thread-feed";
 import {
+  expandRunFold,
+  INITIAL_RUN_FOLDS,
+  runFoldsAfterLatestRunChange,
+  toggleRunFold,
+  type RunFolds,
+} from "@drgloo/client-runtime/work-log/run-folds";
+import {
   historyGapSeamsByRow,
+  INITIAL_THREAD_HISTORY_AUTO_LOAD_STATE,
+  transitionThreadHistoryAutoLoad,
+  type ThreadHistoryAutoLoadBoundary,
+  type ThreadHistoryAutoLoadGap,
+  type ThreadHistoryAutoLoadState,
+  type ThreadHistoryAutoLoadViewport,
   type ThreadHistoryGapSeam,
 } from "@drgloo/client-runtime/state/threads";
 import type { ThreadContentPresentation } from "./threadContentPresentation";
-import { type ThreadWorkGroupScrollPosition } from "./thread-feed-scroll-position";
+import {
+  resolveThreadFeedReflowAnchor,
+  type ThreadFeedReflowAnchor,
+  type ThreadWorkGroupScrollPosition,
+} from "./thread-feed-scroll-position";
 import {
   collapsedWorkLogHeight,
+  joinedWorkGroupHeight,
   ThreadDisclosureChevron,
   THREAD_DISCLOSURE_TRANSITION_MS,
   ThreadWorkGroupToggle,
   ThreadThinkingRow,
   ThreadWorkLog,
   type RenderReasoning,
+  type ViewedImageRenderer,
   WORK_GROUP_TOGGLE_HEIGHT,
 } from "./thread-work-log";
 import { ThreadSubagentGroup } from "./thread-subagent-group";
@@ -315,7 +362,6 @@ import {
 import type { QueuedThreadMessage } from "../../state/thread-outbox-model";
 import { resolveThreadFeedFixedItemSize } from "./thread-feed-item-size";
 import { markLaunchNonHomeRoutePainted } from "../home/home-launch-splash";
-import { perfProbe } from "../development/perf-probe-hooks";
 import { markThreadFeedLanded } from "./thread-feed-landing";
 import { recordThreadRowHeight } from "./thread-row-height-cache";
 import { htmlRenderFrameHeight } from "@drgloo/shared/htmlRender";
@@ -331,6 +377,7 @@ import {
 import { environmentProjects, projectEnvironment } from "../../state/projects";
 import {
   agentDelegateWorktrees,
+  agentGitDirectories,
   agentWorkingDirectories,
   findAgentReplyFile,
   needsWorkspaceBasenameLookup,
@@ -375,7 +422,19 @@ import {
 } from "../files/filePath";
 import { useForkFromRun } from "./useForkFromRun";
 import { resolveUserMessageIntentBadge } from "./userMessageIntentBadge";
-import { fileChipClipboardPath, fileChipMenu, resolveFileChipTarget } from "./fileChipMenu";
+import {
+  fileChipClipboardPath,
+  fileChipMenu,
+  resolveFileChipTarget,
+  type FileChipTarget,
+} from "./fileChipMenu";
+import {
+  findLatestTurnChangingFile,
+  type ThreadCheckpointSummary,
+} from "@drgloo/client-runtime/state/thread-checkpoints";
+import { getReviewSectionIdForCheckpoint } from "../review/reviewModel";
+import { setReviewSelectedSectionIdForThread } from "../review/reviewState";
+import { mediaLibraryKind } from "../../lib/saveToMediaLibrary";
 import { useFileChipShare } from "./useFileChipShare";
 import { useOpenLinkedThread } from "./useOpenLinkedThread";
 import { useOpenThreadLink } from "./useOpenThreadLink";
@@ -395,6 +454,11 @@ import {
   THREAD_FEED_MAINTAIN_SCROLL_AT_END_THRESHOLD,
 } from "./threadFeedEndFollow";
 import { useMessageTimeFormatter } from "./useMessageTimeFormatter";
+import { perfProbe, type PerfProbe } from "../development/perf-probe-hooks";
+
+// iOS interactive dismissal starts only once the finger reaches the keyboard, below the floating
+// composer, so a drag toward older messages dismisses it explicitly.
+const KEYBOARD_DISMISS_DRAG_DISTANCE = 16;
 
 const linkedThreadEnvironmentIds = (markdown: string, environmentId: EnvironmentId) =>
   hasThreadLinks(markdown)
@@ -408,6 +472,8 @@ const WIDE_MARKDOWN_BLOCK_OPTIONS = {
 } as const;
 
 const TURN_FOLD_HEIGHT = 42;
+// Rows re-measure within a few frames of a width change.
+const REFLOW_ANCHOR_TTL_MS = 1_000;
 const FEED_PADDING_TOP = 12;
 const VIEWED_IMAGE_GAP = 8;
 const USER_BUBBLE_HORIZONTAL_PADDING = 3.5 * 3.5;
@@ -419,6 +485,10 @@ function isFreshTimestamp(input: string): boolean {
   return Number.isFinite(timestamp) && Date.now() - timestamp < FRESH_ENTRY_WINDOW_MS;
 }
 
+function nowTimestampMs(): number {
+  return performance.now();
+}
+
 export interface ThreadFeedHistoryControls {
   readonly hasMoreHistory: boolean;
   readonly loading: boolean;
@@ -428,17 +498,17 @@ export interface ThreadFeedHistoryControls {
   readonly onLoadThrough: (entryId: string) => void;
   readonly gaps: ReadonlyArray<ThreadHistoryGapSeam>;
   readonly onLoadGap: (seamItemId: string) => Promise<unknown>;
+  /** A visible turn item holds a deferred turn fold, which can hide a jump target. */
+  readonly hasDeferredTurnWork: boolean;
 }
 
 export interface ThreadFeedProps {
-  readonly footer?: ReactNode;
-  readonly windowsHost?: boolean;
-  readonly onAttachPreviewFile?: AttachPreviewFile | undefined;
   readonly childThreadInputs?: ThreadFeedDisplay["childThreadInputs"];
   readonly onOpenAgents?: (() => void) | undefined;
   /** The cached messages can be out of date while the thread checks in; they dim until it is current. */
   readonly syncing?: boolean;
   readonly toolCallVisibility?: ToolCallVisibility;
+  readonly windowsHost?: boolean;
   readonly worktreeSetup?: WorktreeSetupCardProps | null;
   readonly preparingWorktree?: boolean;
   readonly queuedMessages: ReadonlyArray<QueuedThreadMessage>;
@@ -452,8 +522,10 @@ export interface ThreadFeedProps {
   readonly workspaceRoot?: string | null;
   readonly feed: ReadonlyArray<ThreadFeedEntry>;
   readonly pendingHandoff?: HandoffEndpoints | null;
+  readonly mergeBackPending?: boolean;
   /** Thread states that close the feed: background work, then snooze or settle. */
   readonly statusLines?: ReadonlyArray<ThreadStatusLineModel>;
+  readonly footer?: ReactNode;
   readonly contentPresentation: ThreadContentPresentation;
   readonly latestRun: ThreadFeedLatestRun | null;
   readonly activeWorkStartedAt: string | null;
@@ -480,7 +552,9 @@ export interface ThreadFeedProps {
   readonly onIsAtEndChange?: (isAtEnd: boolean) => void;
   readonly skills?: ReadonlyArray<SelectableMarkdownSkill>;
   readonly onUseArtifactTemplate?: (template: CodexArtifactTemplate) => void;
-  readonly onCiteAssistantText?: (citation: AssistantCitation) => void;
+  readonly canCiteInThread?: boolean;
+  readonly onCiteAssistantText?: (citation: AssistantCitation) => boolean;
+  readonly onAttachPreviewFile?: AttachPreviewFile | undefined;
 }
 
 const USER_MESSAGE_COPY_MENU_ACTIONS = [
@@ -488,8 +562,8 @@ const USER_MESSAGE_COPY_MENU_ACTIONS = [
 ];
 
 function UserMessageCopyButton(props: {
-  readonly onBeforeCopy?: () => void;
   readonly text: string;
+  readonly onBeforeCopy: () => void;
   readonly onCopy: (() => Promise<void>) | undefined;
   readonly tintColor: ColorValue;
 }) {
@@ -498,8 +572,8 @@ function UserMessageCopyButton(props: {
   const button = (
     <CopyTextButton
       accessibilityLabel={gt("Copy message")}
-      onBeforeCopy={props.onBeforeCopy}
       text={props.text}
+      onBeforeCopy={props.onBeforeCopy}
       onCopy={props.onCopy}
       tintColor={props.tintColor}
       buttonSize={28}
@@ -507,7 +581,12 @@ function UserMessageCopyButton(props: {
     />
   );
   const linkText = replaceComposerContextReferences(props.text, (reference) => reference.label);
-  if (linkText.length > PROMPT_LINK_MAX_PROMPT_LENGTH) return button;
+  if (
+    linkText.length > PROMPT_LINK_MAX_PROMPT_LENGTH ||
+    sanitizeLinkedPrompt(linkText).text.length === 0
+  ) {
+    return button;
+  }
   return (
     <Menu
       actions={USER_MESSAGE_COPY_MENU_ACTIONS.map((action) => ({
@@ -515,7 +594,10 @@ function UserMessageCopyButton(props: {
         title: m(action.title),
       }))}
       onPressAction={({ nativeEvent }) => {
-        if (nativeEvent.event === "copy-prompt-link") void copyPromptLink(linkText);
+        if (nativeEvent.event === "copy-prompt-link") {
+          props.onBeforeCopy();
+          void copyPromptLink(linkText);
+        }
       }}
       shouldOpenOnLongPress
     >
@@ -769,6 +851,7 @@ function MessageAttachmentFile(props: {
 }) {
   const gt = useGT();
   const messages = useMessages();
+  const locale = useFormattingLocale();
   const sourceIdentifier = useId();
   const navigation = useNavigation();
   const { selectedThread } = useThreadSelection();
@@ -784,7 +867,7 @@ function MessageAttachmentFile(props: {
     ? "PDF"
     : (attachment.name.match(/\.([a-z0-9]{1,8})$/i)?.[1]?.toUpperCase() ??
       gt("File", { $context: "generic file type label" }));
-  const sizeLabel = formatAttachmentSize(attachment.sizeBytes, messages);
+  const sizeLabel = formatAttachmentSize(attachment.sizeBytes, messages, locale);
   const httpBaseUrl = Option.isSome(preparedConnection)
     ? preparedConnection.value.httpBaseUrl
     : null;
@@ -1161,13 +1244,20 @@ function UserMessageVideo(props: {
 }) {
   const sourceIdentifier = useId();
   const preview = useLocalAttachmentPreview(props.local);
+  const localMimeType =
+    props.local !== null ? (videoMimeType(props.local) ?? props.local.mimeType) : null;
   const current: MediaVideoPreviewSource | null =
-    props.local !== null && preview.uri !== null
+    props.local !== null && localMimeType !== null && preview.uri !== null
       ? {
           type: "media",
           name: props.local.name,
-          mimeType: props.local.mimeType,
+          mimeType: localMimeType,
           uri: preview.uri,
+          actionsSource: {
+            name: props.local.name,
+            mimeType: localMimeType,
+            attachment: props.local,
+          },
         }
       : props.uploaded !== null
         ? attachmentVideoPreviewSource(props.environmentId, props.uploaded, sourceIdentifier)
@@ -1328,7 +1418,19 @@ type MarkdownLinkReply = Pick<OrchestrationV2ProjectedTurnItem, "sourceThreadId"
 
 interface MarkdownLinkHandlers {
   readonly onLinkPress: (href: string, reply?: MarkdownLinkReply) => void;
-  readonly fileContextMenu: (href: string) => MarkdownFileContextMenu | undefined;
+  /**
+   * `checkpoints` are the latest of the thread that owns `reply` (the feed's own without one), for
+   * a menu that has to follow them (Open diff).
+   */
+  readonly fileContextMenu: (
+    href: string,
+    checkpoints?: ReadonlyArray<ThreadCheckpointSummary>,
+    reply?: MarkdownLinkReply,
+  ) => MarkdownFileContextMenu | undefined;
+  /** The checkpoint summaries of the thread that owns `reply`, which file links subscribe to. */
+  readonly checkpointSummariesAtom?: (
+    reply?: MarkdownLinkReply,
+  ) => Atom.Atom<ReadonlyArray<ThreadCheckpointSummary>>;
   readonly onFileContextMenuAction: (
     href: string,
     actionId: string,
@@ -1410,6 +1512,29 @@ function ArtifactTemplateCard(props: {
   );
 }
 
+const NO_CHECKPOINT_SUMMARIES_ATOM = Atom.make<ReadonlyArray<ThreadCheckpointSummary>>([]).pipe(
+  Atom.keepAlive,
+  Atom.withLabel("mobile:thread-feed:checkpoint-summaries:null"),
+);
+
+/**
+ * A turn's checkpoint lands after the message that names its file; iOS builds link menus on
+ * render, so Open diff follows it here. Only text that can hold a file link (inline, reference
+ * or code) subscribes; other text gets undefined and the menu reads the checkpoints itself.
+ */
+function useFileLinkCheckpoints(
+  markdown: string,
+  linkHandlers: MarkdownLinkHandlers,
+  reply: MarkdownLinkReply | undefined,
+) {
+  const atom =
+    /\]\(|\]:|`/.test(markdown) && linkHandlers.checkpointSummariesAtom
+      ? linkHandlers.checkpointSummariesAtom(reply)
+      : null;
+  const checkpoints = useAtomValue(atom ?? NO_CHECKPOINT_SUMMARIES_ATOM);
+  return atom === null ? undefined : checkpoints;
+}
+
 const AssistantMarkdownContent = memo(function AssistantMarkdownContent(props: {
   readonly markdown: string;
   readonly environmentId: EnvironmentId;
@@ -1425,6 +1550,7 @@ const AssistantMarkdownContent = memo(function AssistantMarkdownContent(props: {
 }) {
   const m = useMessages();
   const gt = useGT();
+  const locale = useFormattingLocale();
   const liveMarkdown = useLiveThreadLinkLabels(
     props.markdown,
     props.environmentId,
@@ -1452,9 +1578,11 @@ const AssistantMarkdownContent = memo(function AssistantMarkdownContent(props: {
   const models = useModelMentions(props.environmentId, props.markdown);
   const threadIcons = useThreadChipIcons(props.environmentId, liveMarkdown);
   const withGallery = useFilePreviewGallery();
+  const checkpoints = useFileLinkCheckpoints(props.markdown, props.linkHandlers, props.reply);
   const onImagePress = props.linkHandlers.onImagePress;
   const linkHandlers: MarkdownLinkHandlers = {
     ...props.linkHandlers,
+    fileContextMenu: (href) => props.linkHandlers.fileContextMenu(href, checkpoints, props.reply),
     ...(onImagePress ? { onImagePress: (href: string) => onImagePress(href, withGallery) } : {}),
     onLinkPress: (href) => props.linkHandlers.onLinkPress(href, props.reply),
     onFileContextMenuAction: (href, actionId) =>
@@ -1476,7 +1604,7 @@ const AssistantMarkdownContent = memo(function AssistantMarkdownContent(props: {
                   Dialog.alert(
                     gt("Quote is too long"),
                     gt("Select up to {max} characters to cite.", {
-                      max: ASSISTANT_CITATION_MAX_TEXT_LENGTH.toLocaleString(),
+                      max: ASSISTANT_CITATION_MAX_TEXT_LENGTH.toLocaleString(locale),
                     }),
                   );
                   return;
@@ -1597,6 +1725,7 @@ function AssistantMarkdownBlocks(props: {
           skills={props.skills}
           models={props.models}
           textStyle={props.markdownStyles.nativeTextStyle}
+          onCopyThought={props.onCopyThought}
           onCiteText={
             props.onCiteText
               ? (text) =>
@@ -1650,7 +1779,7 @@ function MarkdownDetailsFold(props: {
 }
 
 function useMarkdownStyles(): MarkdownStyleSets {
-  const { appearance, monoFontFamily } = useAppearancePreferences();
+  const { appearance, fontFamilies, monoFontFamily } = useAppearancePreferences();
   const nativeMarkdownTypography = resolveNativeMarkdownTypography(appearance.baseFontSize);
   const theme = useUniwindTheme();
   const markdownBodyColor = theme["--color-md-body"];
@@ -1671,8 +1800,8 @@ function useMarkdownStyles(): MarkdownStyleSets {
   const markdownUserCodeText = theme["--color-md-user-code-text"];
   const markdownUserInlineCodeText = theme["--color-user-bubble-foreground-muted"];
   const markdownUserFenceBg = theme["--color-md-user-fence-bg"];
-  const regularFontFamily = FONT_FAMILIES.regular;
-  const boldFontFamily = FONT_FAMILIES.bold;
+  const regularFontFamily = fontFamilies.regular;
+  const boldFontFamily = fontFamilies.bold;
 
   const userBubbleColor = theme["--color-user-bubble"];
   const userLinkColor = themeColorWithContrast(markdownLinkColor, userBubbleColor);
@@ -1873,6 +2002,8 @@ function ThreadAutomationMessageRow(props: {
   readonly skills?: ReadonlyArray<SelectableMarkdownSkill>;
   readonly linkHandlers: MarkdownLinkHandlers;
   readonly renderImage: MarkdownImageRenderer;
+  readonly onCancelPendingWorkRowCopy: () => void;
+  readonly note: ReactNode;
 }) {
   const gt = useGT();
   const navigation = useNavigation();
@@ -1942,11 +2073,13 @@ function ThreadAutomationMessageRow(props: {
                 skills={props.skills}
                 linkHandlers={props.linkHandlers}
                 renderImage={props.renderImage}
+                onCancelPendingWorkRowCopy={props.onCancelPendingWorkRowCopy}
               />
             </MarkdownImageAvailableWidthContext>
           </View>
         ) : null}
       </View>
+      {props.note}
       {props.expanded ? (
         <View className="mt-1 flex-row items-center justify-end gap-2 pr-0.5">
           {props.scheduledTaskId ? (
@@ -1965,6 +2098,7 @@ function ThreadAutomationMessageRow(props: {
           </Text>
           <UserMessageCopyButton
             text={props.text}
+            onBeforeCopy={props.onCancelPendingWorkRowCopy}
             onCopy={undefined}
             tintColor={props.iconSubtleColor}
           />
@@ -2174,6 +2308,8 @@ const AssistantMessageRow = memo(function AssistantMessageRow(props: AssistantMe
       : EMPTY_ASSISTANT_MESSAGE_TEXT_ATOM,
   );
   const renderedText = liveText ?? message.text;
+  // Only an agent's reply holds a Codex question block; plans and reasoning stay as written.
+  const shownMarkdown = useMemo(() => blankCodexQuestionFences(renderedText), [renderedText]);
   if (renderedText.trim().length === 0 && attachments.length === 0) {
     return null;
   }
@@ -2192,7 +2328,7 @@ const AssistantMessageRow = memo(function AssistantMessageRow(props: AssistantMe
       {renderedText.trim().length > 0 ? (
         <MarkdownImageAvailableWidthContext value={props.markdownContentWidth}>
           <AssistantMarkdownContent
-            markdown={renderedText}
+            markdown={shownMarkdown}
             environmentId={props.environmentId}
             citationSource={{ threadId: props.threadId, messageId: message.id }}
             onCiteAssistantText={props.onCiteAssistantText}
@@ -2261,13 +2397,14 @@ const AssistantMessageRow = memo(function AssistantMessageRow(props: AssistantMe
 });
 
 function renderFeedEntry(
-  info: { item: ThreadFeedRow; index: number },
+  info: { item: GroupedThreadFeedRow; index: number },
   props: Pick<
     ThreadFeedProps,
     | "detailRef"
     | "environmentId"
     | "onOpenAgents"
     | "onUseArtifactTemplate"
+    | "canCiteInThread"
     | "onCiteAssistantText"
     | "skills"
     | "dispatchingMessageId"
@@ -2286,22 +2423,24 @@ function renderFeedEntry(
     readonly expandedWorkRows: Record<string, boolean>;
     readonly workRowSizing: ReturnType<typeof deriveThreadWorkLogSizing>;
     readonly workGroupScrollPositions: Map<string, ThreadWorkGroupScrollPosition>;
-    readonly terminalAssistantMessageIds: ReadonlySet<string>;
+    readonly expandedWorkRowHeights: Map<string, number>;
+    readonly onWorkGroupResize: (key: string, height: number) => void;
     readonly unsettledTurnId: RunId | null;
+    readonly runlessWorkActive: boolean;
     readonly compactionLabelsByEntryId: ReadonlyMap<string, { title: string; compacting: string }>;
     readonly locale: string;
-    readonly failedRunIds: ReadonlySet<RunId>;
     readonly onCancelPendingWorkRowCopy: () => void;
-    readonly onCopyWorkRow: (rowId: string, value: string) => void;
-    readonly onToggleWorkGroup: (groupId: string, anchorKey?: string) => void;
-    readonly onToggleWorkRow: (rowId: string, anchorKey?: string, groupId?: string) => void;
+    readonly onCopyWorkRow: (request: WorkRowCopyRequest) => void;
+    readonly onToggleWorkGroup: (groupId: string, anchorKey: string) => void;
+    readonly onToggleWorkRow: (rowId: string, anchorKey: string) => void;
+    readonly onToggleToolRow: (rowId: string, anchorKey: string, groupId?: string) => void;
     readonly onToggleUserMessage: (rowId: string, anchorKey: string) => void;
     readonly onToggleTurnFold: (runId: RunId) => void;
     readonly onPressPreview: (source: FilePreviewSource) => void;
     readonly onPlaybackStart: () => void;
     readonly markdownLinkHandlers: MarkdownLinkHandlers;
     readonly renderMarkdownImage: MarkdownImageRenderer;
-    readonly renderViewedImage: MarkdownImageRenderer;
+    readonly renderViewedImage: ViewedImageRenderer;
     readonly renderReasoning: RenderReasoning;
     readonly iconSubtleColor: string | import("react-native").ColorValue;
     readonly replyActionSize: { readonly button: number; readonly icon: number };
@@ -2317,7 +2456,6 @@ function renderFeedEntry(
     readonly contentWidth: number;
     readonly threadTitle: string;
     readonly workflowOpening: WorkflowOpening | null;
-    readonly userMessageGrouping: GroupedThreadFeedRow["userMessageGrouping"];
     readonly m: ReturnType<typeof useMessages>;
   },
 ) {
@@ -2434,6 +2572,7 @@ function renderFeedEntry(
         rowSizing={props.workRowSizing}
         iconSubtleColor={iconSubtleColor}
         label={entry.label}
+        waitingOnSubagents={entry.waitingOnSubagents}
         providerStartingLabel={entry.providerStartingLabel}
         providerStartingDriver={entry.providerStartingDriver}
         streamingSource={entry.streamingSource}
@@ -2444,6 +2583,12 @@ function renderFeedEntry(
   if (entry.type === "html-render") {
     return (
       <ThreadHtmlRender
+        citeItemId={props.canCiteInThread ? entry.itemId : undefined}
+        onCite={
+          props.onCiteAssistantText &&
+          ((text) =>
+            props.onCiteAssistantText?.(htmlRenderCitation(props, entry.itemId, text)) ?? false)
+        }
         environmentId={props.environmentId}
         threadId={props.threadId}
         render={entry.render}
@@ -2471,6 +2616,18 @@ function renderFeedEntry(
             skills={props.skills}
           />
         </MarkdownImageAvailableWidthContext>
+        {entry.text.trim().length > 0 ? (
+          <View className="mt-1 flex-row items-center gap-1">
+            <CopyTextButton
+              accessibilityLabel={m(msg("Copy message"))}
+              text={entry.text}
+              onBeforeCopy={props.onCancelPendingWorkRowCopy}
+              tintColor={iconSubtleColor}
+              buttonSize={props.replyActionSize.button}
+              iconSize={props.replyActionSize.icon}
+            />
+          </View>
+        ) : null}
       </View>
     );
   }
@@ -2479,7 +2636,7 @@ function renderFeedEntry(
     const thumbnailWidth = Math.floor((props.contentWidth - VIEWED_IMAGE_GAP) / 2);
     return (
       <View className="flex-row flex-wrap pb-2" style={{ gap: VIEWED_IMAGE_GAP }}>
-        {entry.images.map(({ path, pending }) => (
+        {entry.images.map(({ path, pending, dimensions }) => (
           <View key={path} style={{ width: thumbnailWidth }}>
             {pending ? (
               // The running Read may not have written the file yet, so hold its frame unrequested.
@@ -2491,7 +2648,7 @@ function renderFeedEntry(
                 onPressPreview={props.onPressPreview}
               />
             ) : (
-              props.renderViewedImage({ href: path, alt: null, title: null })
+              props.renderViewedImage(path, dimensions, thumbnailWidth)
             )}
           </View>
         ))}
@@ -2528,6 +2685,7 @@ function renderFeedEntry(
         themeAppearance={props.themeAppearance}
         toolSurface={entry.toolSurface}
         toolIcon={entry.toolIcon}
+        toolSourceKey={entry.toolSourceKey}
         summaryToolIcon={entry.summaryToolIcon}
         hasFailure={entry.hasFailure}
         shimmer={entry.shimmer}
@@ -2625,23 +2783,42 @@ function renderFeedEntry(
     const hasReviewCommentContext = presentation.text.includes("<review_comment");
     // Android does not reposition children after maxWidth clamps bubbles; definite width prevents wide-block overlap.
     const hasWideBlock = hasWideMarkdownBlock(renderedText, WIDE_MARKDOWN_BLOCK_OPTIONS);
-    const assistantTurnStillInProgress =
-      message.role === "assistant" &&
-      props.unsettledTurnId !== null &&
-      message.runId === props.unsettledTurnId;
     const showAssistantMeta =
-      message.role === "assistant" &&
-      props.terminalAssistantMessageIds.has(message.id) &&
-      !assistantTurnStillInProgress &&
-      !message.streaming;
+      entry.terminalAssistant &&
+      !feedReplyIsInProgress(message, {
+        unsettledRunId: props.unsettledTurnId,
+        runlessWorkActive: props.runlessWorkActive,
+      });
+    const modelSwitch =
+      message.projectedItem?.item.type === "user_message"
+        ? message.projectedItem.item.modelSwitch
+        : undefined;
+    const modelSwitchNote = modelSwitch ? (
+      <ThreadModelSwitchNote environmentId={props.environmentId} modelSwitch={modelSwitch} />
+    ) : null;
 
     if (isUser && props.workflowOpening?.messageId === message.id) {
       return (
-        <ThreadWorkflowOpening
-          environmentId={props.environmentId}
-          threadId={props.threadId}
-          opening={props.workflowOpening}
-        />
+        <>
+          <ThreadWorkflowOpening
+            environmentId={props.environmentId}
+            threadId={props.threadId}
+            opening={props.workflowOpening}
+          />
+          {modelSwitchNote ? <View className="items-end">{modelSwitchNote}</View> : null}
+        </>
+      );
+    }
+    if (isUser && isThreadMoveMessage(message)) {
+      return (
+        <>
+          <ThreadMovedDivider
+            fromEnvironmentId={message.linkedSender?.environmentId}
+            toEnvironmentId={props.environmentId}
+            iconColor={iconSubtleColor}
+          />
+          {modelSwitchNote ? <View className="items-end">{modelSwitchNote}</View> : null}
+        </>
       );
     }
     if (isCompactionCommandFeedEntry(entry)) {
@@ -2663,6 +2840,40 @@ function renderFeedEntry(
         />
       );
     }
+    const intentBadge = resolveUserMessageIntentBadge(
+      message.inputIntent,
+      resolveUserMessageDelivery({
+        intent: message.inputIntent,
+        status: message.projectedItem?.item.status,
+        continuesSteer: entry.userMessageGrouping.continuesSteer,
+      }),
+      props.m,
+    );
+    const deliveryBadge = intentBadge ? (
+      <View
+        accessible
+        accessibilityLabel={intentBadge.accessibilityLabel}
+        className="flex-row items-center gap-1"
+      >
+        {intentBadge.label ? (
+          <SymbolView name="arrow.uturn.forward" size={12} tintColor={iconSubtleColor} />
+        ) : null}
+        <Text className="font-tempo-medium text-xs text-foreground-secondary">
+          {intentBadge.label}
+          {intentBadge.problemLabel ? (
+            <>
+              {intentBadge.label ? " · " : null}
+              <Text className="font-tempo-medium text-xs text-danger-foreground">
+                {intentBadge.problemLabel}
+              </Text>
+            </>
+          ) : null}
+        </Text>
+      </View>
+    ) : null;
+    const collapsedProblem = intentBadge?.problemLabel ? (
+      <View className="mt-1 flex-row justify-end pr-0.5">{deliveryBadge}</View>
+    ) : null;
     if (isUser && presentation.attribution === "automation") {
       const rowId = `automation:${message.id}`;
       return (
@@ -2683,6 +2894,13 @@ function renderFeedEntry(
           skills={props.skills}
           linkHandlers={props.markdownLinkHandlers}
           renderImage={props.renderMarkdownImage}
+          onCancelPendingWorkRowCopy={props.onCancelPendingWorkRowCopy}
+          note={
+            <>
+              {collapsedProblem}
+              {modelSwitchNote}
+            </>
+          }
         />
       );
     }
@@ -2698,13 +2916,6 @@ function renderFeedEntry(
           : null);
       const foldExpanded = foldRowId !== null && (props.expandedWorkRows[foldRowId] ?? false);
       const bubbleBodyVisible = foldRowId === null || foldExpanded;
-      const intentBadge = props.userMessageGrouping.continuesSteer
-        ? null
-        : resolveUserMessageIntentBadge(
-            message.inputIntent,
-            message.projectedItem?.item.status === "pending",
-            props.m,
-          );
       const referenceIds = new Set(
         collectComposerContextReferences(renderedText).map((reference) => reference.contextId),
       );
@@ -2749,7 +2960,7 @@ function renderFeedEntry(
       // A prompt sits close to its own response; the answer's margin separates turns.
       const userRowClassName = cn(
         "items-end",
-        props.userMessageGrouping.groupedWithNext ? "mb-1" : "mb-2",
+        entry.userMessageGrouping.groupedWithNext ? "mb-1" : "mb-2",
       );
       const userRowContent = (
         <>
@@ -2949,6 +3160,8 @@ function renderFeedEntry(
                           skills={props.skills}
                           linkHandlers={props.markdownLinkHandlers}
                           renderImage={props.renderMarkdownImage}
+                          onCancelPendingWorkRowCopy={props.onCancelPendingWorkRowCopy}
+                          reply={message.projectedItem}
                         />
                       </CollapsibleUserMessageBody>
                     </MarkdownImageAvailableWidthContext>
@@ -2957,6 +3170,8 @@ function renderFeedEntry(
               ) : null}
             </View>
           ) : null}
+          {bubbleBodyVisible ? null : collapsedProblem}
+          {modelSwitchNote}
           {bubbleBodyVisible ? (
             <View className="mt-1 flex-row items-center justify-end gap-1 pr-0.5">
               {foldRowId !== null && senderRef ? (
@@ -2966,18 +3181,7 @@ function renderFeedEntry(
                   linked={message.linkedSender !== undefined}
                 />
               ) : null}
-              {intentBadge ? (
-                <View
-                  accessible
-                  accessibilityLabel={intentBadge.accessibilityLabel}
-                  className="flex-row items-center gap-1"
-                >
-                  <SymbolView name="arrow.uturn.forward" size={12} tintColor={iconSubtleColor} />
-                  <Text className="font-tempo-medium text-xs text-foreground-secondary">
-                    {intentBadge.label}
-                  </Text>
-                </View>
-              ) : null}
+              {deliveryBadge}
               {intentBadge ? (
                 <Text
                   accessible={false}
@@ -3054,7 +3258,7 @@ function renderFeedEntry(
         threadTitle={props.threadTitle}
         attachments={attachments}
         showAssistantMeta={showAssistantMeta}
-        failedRun={Boolean(message.runId && props.failedRunIds.has(message.runId))}
+        failedRun={entry.failedRun}
         markdownContentWidth={props.markdownContentWidth}
         markdownStyles={styles}
         markdownLinkHandlers={props.markdownLinkHandlers}
@@ -3083,6 +3287,7 @@ function renderFeedEntry(
   }
   return (
     <ThreadWorkLog
+      onGroupResize={props.onWorkGroupResize}
       activities={entry.activities}
       continuesWorkLog={entry.continuesWorkLog}
       detailRef={props.detailRef}
@@ -3093,11 +3298,12 @@ function renderFeedEntry(
       expandedRows={props.expandedWorkRows}
       rowSizing={props.workRowSizing}
       scrollPositions={props.workGroupScrollPositions}
+      expandedRowHeights={props.expandedWorkRowHeights}
       iconSubtleColor={iconSubtleColor}
       edgeFadeColor={props.screenColor}
       themeAppearance={props.themeAppearance}
       onCopyRow={props.onCopyWorkRow}
-      onToggleRow={props.onToggleWorkRow}
+      onToggleRow={props.onToggleToolRow}
       renderImage={props.renderViewedImage}
       renderReasoning={props.renderReasoning}
       onPressPreview={props.onPressPreview}
@@ -3114,6 +3320,9 @@ type UserMessageContentProps = {
   readonly skills?: ReadonlyArray<SelectableMarkdownSkill>;
   readonly linkHandlers: MarkdownLinkHandlers;
   readonly renderImage: MarkdownImageRenderer;
+  readonly onCancelPendingWorkRowCopy: () => void;
+  /** The message's own item: inherited history belongs to the thread it came from. */
+  readonly reply?: MarkdownLinkReply | undefined;
 };
 
 function FileQuotePreview({ record }: { readonly record: ReviewCommentContextRecord }) {
@@ -3151,6 +3360,7 @@ function FileQuotePreview({ record }: { readonly record: ReviewCommentContextRec
 function UserMessageContent(props: UserMessageContentProps) {
   const gt = useGT();
   const messages = useMessages();
+  const locale = useFormattingLocale();
   const [selected, setSelected] = useState<{ contextId: string; label: string } | null>(null);
   const navigation = useNavigation();
   const openThreadLink = useOpenThreadLink(props.environmentId);
@@ -3164,6 +3374,7 @@ function UserMessageContent(props: UserMessageContentProps) {
     ),
   );
   const threadIcons = useThreadChipIcons(props.environmentId, liveText, props.context?.records);
+  const checkpoints = useFileLinkCheckpoints(props.text, props.linkHandlers, props.reply);
   const displayLabel = (label: string, contextId: string) => {
     const record = props.context?.records.find((item) => item.contextId === contextId);
     return record?.kind === "review-comment" && "rangeLabel" in record
@@ -3171,16 +3382,24 @@ function UserMessageContent(props: UserMessageContentProps) {
       : label;
   };
   const body = splitUserMessageFileQuotes(liveText, props.context?.records);
-  const text = replaceComposerContextReferences(body.text, (ref) => {
-    const available = props.context?.records.some((record) => record.contextId === ref.contextId);
-    const label = available
-      ? displayLabel(ref.label, ref.contextId)
-      : gt("{label} (unavailable)", { label: ref.label });
-    return `[${label}](tempo-context://v1/${ref.kind}/${ref.contextId})`;
-  });
+  const { text, secrets } = linkPastedSecretReferences(
+    replaceComposerContextReferences(body.text, (ref) => {
+      const available = props.context?.records.some((record) => record.contextId === ref.contextId);
+      const label = available
+        ? displayLabel(ref.label, ref.contextId)
+        : gt("{label} (unavailable)", { label: ref.label });
+      return `[${label}](tempo-context://v1/${ref.kind}/${ref.contextId})`;
+    }),
+  );
   const onLinkPress = (href: string) => {
     const reference = parseComposerContextHref(href);
     if (!reference) return props.linkHandlers.onLinkPress?.(href);
+    if (reference.kind === "secret") {
+      const secret = secrets[Number(reference.contextId)];
+      if (secret)
+        Dialog.alert(secret.name, secretRequestPrivacyNote({ delivery: "file" }, messages));
+      return;
+    }
     const record = props.context?.records.find(
       (record) => record.contextId === reference.contextId,
     );
@@ -3219,7 +3438,10 @@ function UserMessageContent(props: UserMessageContentProps) {
           onLinkPress,
           fileContextMenu: (href) => {
             const reference = parseComposerContextHref(href);
-            if (!reference) return props.linkHandlers.fileContextMenu(href);
+            if (!reference)
+              return props.linkHandlers.fileContextMenu(href, checkpoints, props.reply);
+            // A saved key has nothing to open or copy beyond its name.
+            if (reference.kind === "secret") return undefined;
             const record = props.context?.records.find(
               (item) => item.contextId === reference.contextId,
             );
@@ -3233,12 +3455,14 @@ function UserMessageContent(props: UserMessageContentProps) {
           },
           onFileContextMenuAction: (href, actionId) => {
             const reference = parseComposerContextHref(href);
-            if (!reference) return props.linkHandlers.onFileContextMenuAction(href, actionId);
+            if (!reference)
+              return props.linkHandlers.onFileContextMenuAction(href, actionId, props.reply);
             if (actionId === "open-context") return onLinkPress(href);
             const record = props.context?.records.find(
               (item) => item.contextId === reference.contextId,
             );
             if (actionId === "copy-context" && record) {
+              props.onCancelPendingWorkRowCopy();
               void writeComposerContextClipboard(
                 formatComposerContextReference({
                   ...reference,
@@ -3258,8 +3482,12 @@ function UserMessageContent(props: UserMessageContentProps) {
           },
           linkCustomization: (href) =>
             withChipIcon(
-              enrichedContextLinkCustomization(href, props.context?.records ?? [], messages) ??
-                props.linkHandlers.linkCustomization?.(href),
+              enrichedContextLinkCustomization(
+                href,
+                props.context?.records ?? [],
+                messages,
+                locale,
+              ) ?? props.linkHandlers.linkCustomization?.(href),
               threadIcons.get(href),
             ),
         }}
@@ -3318,12 +3546,12 @@ function UserMessageMarkdownContent(props: UserMessageContentProps) {
     return (
       <SelectableMarkdownText
         markdown={text}
+        userMessage
         contextClipboardFragment={contextClipboardFragment}
         skills={props.skills}
         models={models}
         textStyle={props.markdownStyles.nativeTextStyle}
         preserveSoftBreaks
-        userMessage
         {...props.linkHandlers}
         renderImage={props.renderImage}
       />
@@ -3352,12 +3580,12 @@ function UserMessageMarkdownContent(props: UserMessageContentProps) {
           <SelectableMarkdownText
             key={segment.id}
             markdown={text}
+            userMessage
             contextClipboardFragment={contextClipboardFragment}
             skills={props.skills}
             models={models}
             textStyle={props.markdownStyles.nativeTextStyle}
             preserveSoftBreaks
-            userMessage
             {...props.linkHandlers}
             renderImage={props.renderImage}
           />
@@ -3558,10 +3786,18 @@ function AnimatedDisclosureRow(props: {
 // instead of at width 0 and again when the new feed's own layout reports the same width.
 let lastSplitViewport: { windowWidth: number; width: number; height: number } | null = null;
 
+/** Tells mobile:metrics' probe the commit that first showed this thread's rows. */
+function PerfContentMark(props: { readonly probe: PerfProbe; readonly thread: string }) {
+  const { probe, thread } = props;
+  // oxlint-disable-next-line tempo/no-unreasoned-state-sync -- reports the visible commit to the dev-only perf probe
+  useLayoutEffect(() => probe.contentShown(thread), [probe, thread]);
+  return null;
+}
+
 export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   const gt = useGT();
-  const m = useMessages();
   const locale = useLocale();
+  const m = useMessages();
   const formatMessageTime = useMessageTimeFormatter();
   const { listRef, onIsAtEndChange, onHeaderMaterialVisibilityChange } = props;
   const workflowOpening = useWorkflowOpening(props.detailRef);
@@ -3582,6 +3818,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   if (!focused && retainedMediaRowId !== null) setRetainedMediaRowId(null);
   const { themeAppearance } = useAppearancePreferences();
   const copyFeedbackTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const workRowCopyRef = useRef<WorkRowCopyCoordinator | null>(null);
   const headerMaterialVisibleRef = useRef(false);
   const { width: windowWidth, height: windowHeight, fontScale } = useWindowDimensions();
   const { appearance } = useAppearancePreferences();
@@ -3612,29 +3849,45 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   const disclosureMotionTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const disclosureSettleFrameRef = useRef<number | null>(null);
   const disclosureSettleSecondFrameRef = useRef<number | null>(null);
+  const reflowAnchorRef = useRef<
+    (ThreadFeedReflowAnchor & { readonly rowTopOffset: number }) | null
+  >(null);
+  const reflowFrameRef = useRef<number | null>(null);
   const reduceMotion = useReduceMotionEnabled();
   const [interactionState, setInteractionState] = useState<{
     readonly copiedRowId: string | null;
     readonly expandedWorkGroups: Record<string, boolean>;
     readonly expandedWorkRows: Record<string, boolean>;
-    readonly expandedTurnIds: ReadonlySet<RunId>;
-    readonly interruptExpandedTurnId: RunId | null;
+    readonly runFolds: RunFolds;
     readonly revealedMessageId: MessageId | null;
   }>({
     copiedRowId: null,
     expandedWorkGroups: {},
     expandedWorkRows: {},
-    expandedTurnIds: new Set(),
-    interruptExpandedTurnId: null,
+    runFolds: INITIAL_RUN_FOLDS,
     revealedMessageId: null,
   });
-  const { copiedRowId, expandedWorkGroups, expandedWorkRows, expandedTurnIds, revealedMessageId } =
+  const { copiedRowId, expandedWorkGroups, expandedWorkRows, runFolds, revealedMessageId } =
     interactionState;
+  const expandedTurnIds = runFolds.expandedRunIds;
   const markdownLinkRequest = useRef<AbortController | null>(null);
   const onInlinePlaybackStart = () => {
     markdownLinkRequest.current?.abort();
   };
-  useFocusEffect(useCallback(() => () => markdownLinkRequest.current?.abort(), []));
+  const cancelPendingWorkRowCopy = () => {
+    notifyClipboardWriteStart();
+  };
+  useFocusEffect(
+    useCallback(
+      () => () => {
+        markdownLinkRequest.current?.abort();
+        workRowCopyRef.current?.cancel();
+      },
+      [],
+    ),
+  );
+  // oxlint-disable-next-line tempo/no-unreasoned-state-sync -- subscribes to app clipboard writes so a slow work-row detail fetch never overwrites a newer copy
+  useEffect(() => subscribeClipboardWriteStart(() => workRowCopyRef.current?.cancel()), []);
   // A preview belongs to the thread and presentation it was opened from: a change closes it and
   // aborts a pending lookup.
   const markdownLinkScope = JSON.stringify([
@@ -3642,8 +3895,15 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     props.threadId,
     props.contentPresentation.kind,
   ]);
-  // oxlint-disable-next-line react/exhaustive-effect-dependencies, tempo/no-unreasoned-state-sync -- A scope change (thread or presentation) aborts the pending link lookup opened from the old scope.
-  useLayoutEffect(() => () => markdownLinkRequest.current?.abort(), [markdownLinkScope]);
+  // oxlint-disable-next-line tempo/no-unreasoned-state-sync -- A scope change (thread or presentation) aborts pending link lookups and copy detail fetches opened from the old scope.
+  useLayoutEffect(
+    () => () => {
+      markdownLinkRequest.current?.abort();
+      workRowCopyRef.current?.cancel();
+    },
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- re-run cleanup whenever scope changes
+    [markdownLinkScope],
+  );
   const [preview, setPreview] = useState<{
     readonly scope: string;
     readonly file: FilePreviewSource | null;
@@ -3670,7 +3930,9 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     setPreview((current) => (current === null ? null : { ...current, video: null }));
   const [toast, setToast] = useState<{ message: string; until: number } | null>(null);
   const toastExpired = useDeadlinePassed(toast?.until ?? null);
-  const showToast = (message: string) => setToast({ message, until: Date.now() + 2_000 });
+  const showToast = useStableCallback((message: string) =>
+    setToast({ message, until: Date.now() + 2_000 }),
+  );
   const copyThought = async (text: string) => {
     if (await tryCopyTextWithHaptic(text)) showToast(gt("Copied"));
     else Dialog.alert(gt("Could not copy"), gt("Try again."));
@@ -3680,6 +3942,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     props.environmentId,
     props.threadId,
     fileShareSourceIdentifier,
+    () => showToast(gt("Saved to Photos")),
   );
   const horizontalPadding = splitLayout ? 20 : 16;
   const contentLeftInset = props.contentSideInsets?.left ?? 0;
@@ -3702,7 +3965,6 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   // Without the native contentInset, a list-header spacer clears the bar the column lays content under.
   const topContentInset = usesNativeAutomaticInsets ? 0 : columnTopInset;
   const anchorTopInset = usesNativeAutomaticInsets ? barInset : topContentInset;
-  const contentTopInsetOffset = usesNativeAutomaticInsets ? anchorTopInset : 0;
 
   const theme = useUniwindTheme();
   const iconSubtleColor = theme["--color-icon-subtle"];
@@ -3750,6 +4012,23 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   };
   const readHomeDirectory = () =>
     appAtomRegistry.get(serverEnvironment.configValueAtom(props.environmentId))?.homeDirectory;
+  // A message's diff is its own thread's: inherited history (a side chat's parent) has its source.
+  const ownerThreadRef = (detailRef: ScopedThreadRef, reply: MarkdownLinkReply | undefined) =>
+    reply ? scopeThreadRef(props.environmentId, reply.sourceThreadId) : detailRef;
+  const diffThreadRef = (reply: MarkdownLinkReply | undefined) =>
+    props.detailRef && ownerThreadRef(props.detailRef, reply);
+  // The review screen reads the thread's own folder, so a link outside it offers no diff.
+  const latestTurnChangingFile = (
+    target: FileChipTarget,
+    ref: ScopedThreadRef | null,
+    checkpoints?: ReadonlyArray<ThreadCheckpointSummary>,
+  ) =>
+    ref && target.relativePath
+      ? findLatestTurnChangingFile(
+          checkpoints ?? appAtomRegistry.get(environmentThreadDetails.checkpointSummariesAtom(ref)),
+          target.relativePath,
+        )
+      : null;
   // Prefer the thread workspace before looking across projects or in agent directories.
   const findFileLinkTarget = async (
     linkPath: string,
@@ -3875,6 +4154,13 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             searchRoot,
           )) ??
           caseInsensitiveMatch() ??
+          // A folder Git only ran in never replaces a file the workspace has under another case.
+          (await findAgentReplyFile(
+            relativePath,
+            [() => agentGitDirectories(items, reply, workspaceRoot, [workspaceRoot, ...visited])],
+            literalFile,
+            searchRoot,
+          )) ??
           relativePath
         );
       }
@@ -3891,7 +4177,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     };
     return lookup().catch(() => relativePath);
   };
-  const onMarkdownLinkPress = (
+  const openMarkdownLink = (
     href: string,
     imageEmbed = false,
     reply?: MarkdownLinkReply,
@@ -4006,7 +4292,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
         navigation.navigate("ThreadFile", {
           environmentId: String(props.environmentId),
           threadId: String(props.threadId),
-          path: fileRoutePathSegments(target),
+          path: fileRoutePathSegments(projectPanelPath(target)),
           ...(presentation.line ? { line: String(presentation.line) } : {}),
         });
       });
@@ -4016,13 +4302,14 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     if (presentation.href) {
       if (/^https?:\/\//i.test(presentation.href) && isPdfFile({ name: presentation.href })) {
         openPreview(markdownLinkScope, {
-          file: { kind: "pdf", uri: presentation.href, name: "Document.pdf" },
+          file: { kind: "pdf", uri: presentation.href, name: "Document.pdf", webLink: true },
         });
         return;
       }
       void openPullRequest(presentation.href);
     }
   };
+  const onMarkdownLinkPress = useStableCallback(openMarkdownLink);
   const windowsDrivePaths = useAtomValue(
     serverEnvironment.configValueAtom(props.environmentId),
     (config) => config?.environment.capabilities.windowsDrivePaths,
@@ -4032,6 +4319,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     threadId: props.threadId,
     workspaceRoot: props.workspaceRoot ?? null,
   });
+  const { detailRef } = props;
   const markdownLinkHandlers: MarkdownLinkHandlers = {
     fileEmbedLabel: (href, standalone) =>
       markdownFileEmbedLabel(
@@ -4048,7 +4336,13 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     onImagePress: (href, withGallery) => onMarkdownLinkPress(href, true, undefined, withGallery),
     resolveImageSource,
     windowsDrivePaths,
-    fileContextMenu: (href) => {
+    ...(detailRef
+      ? {
+          checkpointSummariesAtom: (reply) =>
+            environmentThreadDetails.checkpointSummariesAtom(ownerThreadRef(detailRef, reply)),
+        }
+      : {}),
+    fileContextMenu: (href, checkpoints, reply) => {
       const skill = enrichedSkillReference(href, props.skills);
       if (skill) {
         return {
@@ -4086,14 +4380,24 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
         };
       }
       const target = resolveFileChipTarget(href, props.workspaceRoot, readHomeDirectory());
-      return target ? fileChipMenu(target, m, mediaLibraryKind) : undefined;
+      return target
+        ? fileChipMenu(
+            target,
+            m,
+            mediaLibraryKind,
+            latestTurnChangingFile(target, diffThreadRef(reply), checkpoints) !== null,
+          )
+        : undefined;
     },
     onFileContextMenuAction: (href, actionId, reply) => {
       const skill = enrichedSkillReference(href, props.skills);
       if (skill) {
         const instructionsPath = enrichedSkillInstructionsPath(skill);
         if (actionId === "open-skill" && instructionsPath) openSkillInstructions(instructionsPath);
-        else if (actionId === "copy-skill") copyTextWithHaptic(`$${skill.name}`);
+        else if (actionId === "copy-skill") {
+          cancelPendingWorkRowCopy();
+          copyTextWithHaptic(`$${skill.name}`);
+        }
         return;
       }
       const thread = resolveLinkedThread(href);
@@ -4110,7 +4414,10 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             { environmentId: String(props.environmentId), threadId: String(props.threadId) },
             deviceUrl,
           );
-        } else if (actionId === "copy-link") copyTextWithHaptic(href);
+        } else if (actionId === "copy-link") {
+          cancelPendingWorkRowCopy();
+          copyTextWithHaptic(href);
+        }
         return;
       }
       const target = resolveFileChipTarget(href, props.workspaceRoot, readHomeDirectory());
@@ -4124,6 +4431,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
               ? resolveFileLinkPath(props.workspaceRoot, presentation.path, readHomeDirectory())
               : null;
           if (presentation.kind !== "file" || path === null) return;
+          cancelPendingWorkRowCopy();
           markdownLinkRequest.current?.abort();
           const request = new AbortController();
           markdownLinkRequest.current = request;
@@ -4140,8 +4448,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
                 ...(target.relativePath
                   ? {
                       relativePath:
-                        resolveWorkspaceRelativeFilePath(props.workspaceRoot, fullPath) ??
-                        target.relativePath,
+                        resolveWorkspaceRelativeFilePath(props.workspaceRoot, fullPath) ?? fullPath,
                     }
                   : {}),
               },
@@ -4151,8 +4458,25 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
           });
           return;
         }
+        case "open-in-diff": {
+          const ref = diffThreadRef(reply);
+          const found = latestTurnChangingFile(target, ref);
+          if (!found || !ref) return;
+          markdownLinkRequest.current?.abort();
+          void Haptics.selectionAsync();
+          setReviewSelectedSectionIdForThread(ref, getReviewSectionIdForCheckpoint(found.summary));
+          navigation.navigate("ThreadReview", {
+            ...ref,
+            turnCount: found.summary.checkpointTurnCount,
+            path: found.path,
+          });
+          return;
+        }
         case "open-file":
           onMarkdownLinkPress(href, false, reply);
+          return;
+        case "save-to-library":
+          shareFileChip(target, "save-to-library");
           return;
         case "save":
           shareFileChip(target);
@@ -4255,13 +4579,17 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
       />
     );
   };
-  const renderViewedImage: MarkdownImageRenderer = (image) => {
-    const viewedImage = resolveViewedImageAsset(image.href, {
+  const renderViewedImage: ViewedImageRenderer = (
+    path,
+    storedSize,
+    availableWidth = contentWidth,
+  ) => {
+    const viewedImage = resolveViewedImageAsset(path, {
       threadId: props.threadId,
       workspaceRoot: props.workspaceRoot,
     });
     const media = viewedImage
-      ? resolveMarkdownMediaPreview(viewedImageMarkdownSource(image.href), {
+      ? resolveMarkdownMediaPreview(viewedImageMarkdownSource(path), {
           environmentId: props.environmentId,
           threadId: props.threadId,
           workspaceRoot: props.workspaceRoot,
@@ -4270,18 +4598,21 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
       : null;
     const actionsSource = media?.source.actionsSource;
     return viewedImage ? (
-      <ThreadMarkdownImage
-        environmentId={props.environmentId}
-        resource={viewedImage.resource}
-        alt={viewedImage.alt}
-        srcFragment={viewedImage.srcFragment}
-        actionsSource={
-          actionsSource && "resource" in actionsSource
-            ? { ...actionsSource, resource: viewedImage.resource }
-            : undefined
-        }
-        onPressPreview={onPressPreview}
-      />
+      <MarkdownImageAvailableWidthContext value={availableWidth}>
+        <ThreadMarkdownImage
+          environmentId={props.environmentId}
+          resource={viewedImage.resource}
+          alt={viewedImage.alt}
+          storedSize={storedSize}
+          srcFragment={viewedImage.srcFragment}
+          actionsSource={
+            actionsSource && "resource" in actionsSource
+              ? { ...actionsSource, resource: viewedImage.resource }
+              : undefined
+          }
+          onPressPreview={onPressPreview}
+        />
+      </MarkdownImageAvailableWidthContext>
     ) : null;
   };
   const markdownStyles = useMarkdownStyles();
@@ -4304,33 +4635,42 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   );
   const reviewCommentColors = useReviewCommentColors();
   const unsettledTurnId = threadFeedRunIsUnsettled(props.latestRun) ? props.latestRun.runId : null;
+  const runlessWorkActive = props.runlessWorkActive ?? false;
   const compactionLabelsByEntryId = useMemo(
     () => threadFeedCompactionLabels(props.feed, m),
     [props.feed, m],
   );
-  // LegendList does not invalidate visible rows when only the renderItem closure changes.
-  // Include turn completion so unchanged message rows reveal their footer and spacing
-  // even when the final message update arrives before the turn settles.
   // One sheet for the setup's card, chip, and summary row, so it stays open as setup moves between them.
   const [setupDetailsThreadId, setSetupDetailsThreadId] = useState<string | null>(null);
   const setupDetailsOpen = setupDetailsThreadId === props.threadId && !!props.worktreeSetup;
   const openSetupDetails = () => setSetupDetailsThreadId(props.threadId);
+  // LegendList caches rows across renderItem changes. Keep their shared inputs current,
+  // including turn completion when the last message arrives before the turn settles.
   const listAppearanceData = {
-    gt,
+    // Rows hold translated text, so a language switch has to invalidate them.
+    locale,
     syncing: props.syncing,
     setupDetailsOpen,
     disclosureLayout,
-    reduceMotion,
+    canCiteInThread: props.canCiteInThread,
     onCiteAssistantText: props.onCiteAssistantText,
     formatMessageTime,
     worktreeSetup: props.worktreeSetup,
     preparingWorktree: props.preparingWorktree,
     dispatchingMessageId: props.dispatchingMessageId,
+    canEditPending: props.onEditPendingMessage !== null,
     unsettledTurnId,
+    runlessWorkActive,
     copiedRowId,
     expandedWorkGroups,
     expandedWorkRows,
     workRowSizing,
+    screenColor,
+    previewTunnelOff,
+    windowsDrivePaths,
+    resolveImageSource,
+    workspaceRoot: props.workspaceRoot,
+    threadTitle: props.threadTitle,
     iconSubtleColor,
     markdownStyles,
     reviewCommentColors,
@@ -4364,6 +4704,60 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     markThreadFeedLanded(feedThreadKey);
     markLaunchNonHomeRoutePainted();
   }, [feedHasLanded, feedThreadKey]);
+  const landingFallback = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const reportMetrics = (ready: boolean) => {
+    const state = listRef.current?.getState();
+    if (!state) return;
+    // Opening at the last user message lands when that scroll does, not at the end it starts from.
+    if (
+      settling &&
+      ready &&
+      !jumpsToOpenAnchor &&
+      (state.distanceFromEnd <= 2 || !state.isFollowingEnd || jumpToMessageId)
+    ) {
+      if (landingFallback.current !== null) {
+        clearTimeout(landingFallback.current);
+        landingFallback.current = null;
+      }
+      setLandedListKey(feedThreadKey);
+      markLaunchNonHomeRoutePainted();
+    }
+    // Offset 0 before the first positioning, and the gaps while rows measure in, are not the
+    // user leaving the end; only a scroll away stops end following.
+    onIsAtEndChange?.(settling || state.isAtEnd || state.isFollowingEnd);
+  };
+  const handleMetricsChange = () => reportMetrics(loadedListKey === feedThreadKey);
+  const historyAutoLoadRef = useRef<ThreadHistoryAutoLoadState>(
+    INITIAL_THREAD_HISTORY_AUTO_LOAD_STATE,
+  );
+  const autoLoadThreadKeyRef = useRef(feedThreadKey);
+  const autoLoadSettleFrameRef = useRef<number | null>(null);
+  const isDraggingRef = useRef(false);
+  const keyboardDismissDragOriginRef = useRef<number | null>(null);
+  const reflowScrollPendingRef = useRef(false);
+  const reflowSettleFrameRef = useRef<number | null>(null);
+  const headerSizeRef = useRef(usesNativeAutomaticInsets ? 0 : topContentInset);
+  // oxlint-disable-next-line tempo/no-unreasoned-state-sync -- clears the landing fallback timer when the feed unmounts
+  useEffect(
+    () => () => {
+      if (landingFallback.current !== null) clearTimeout(landingFallback.current);
+      if (autoLoadSettleFrameRef.current !== null) {
+        cancelAnimationFrame(autoLoadSettleFrameRef.current);
+        autoLoadSettleFrameRef.current = null;
+      }
+      if (reflowSettleFrameRef.current !== null) {
+        cancelAnimationFrame(reflowSettleFrameRef.current);
+        reflowSettleFrameRef.current = null;
+      }
+      reflowScrollPendingRef.current = false;
+    },
+    [],
+  );
+  const [workGroupScrollPositions] = useState(
+    () => new Map<string, ThreadWorkGroupScrollPosition>(),
+  );
+  const [expandedWorkRowHeights] = useState(() => new Map<string, number>());
+
   // Opening at a message: once the filled list has loaded, the render that sees
   // the jump unfolds a run hiding the message and stops following the end, so
   // the committed list holds the target row with end maintenance off.
@@ -4380,63 +4774,6 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   if (props.jumpToMessageId && openAnchorMessageId) setOpenAnchorMessageId(null);
   const jumpToMessageId = props.jumpToMessageId ?? openAnchorMessageId ?? null;
   const jumpsToOpenAnchor = !props.jumpToMessageId && jumpToMessageId !== null;
-  const landingFallback = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const reportMetrics = (ready: boolean): boolean => {
-    const state = listRef.current?.getState();
-    if (!state) return false;
-    let landed = false;
-    // Opening at the last user message lands when that scroll does, not at the end it starts from.
-    if (
-      settling &&
-      ready &&
-      !jumpsToOpenAnchor &&
-      (state.distanceFromEnd <= 2 || !state.isFollowingEnd || jumpToMessageId)
-    ) {
-      if (landingFallback.current !== null) {
-        clearTimeout(landingFallback.current);
-        landingFallback.current = null;
-      }
-      setLandedListKey(feedThreadKey);
-      markLaunchNonHomeRoutePainted();
-      landed = true;
-    }
-    // Offset 0 before the first positioning, and the gaps while rows measure in, are not the
-    // user leaving the end; only a scroll away stops end following.
-    onIsAtEndChange?.(settling || state.isAtEnd || state.isFollowingEnd);
-    return landed;
-  };
-  const handleMetricsChange = () => reportMetrics(loadedListKey === feedThreadKey);
-  const handleScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-    reportHeaderMaterialVisibility(event.nativeEvent.contentOffset.y + contentTopInsetOffset > 6);
-    handleMetricsChange();
-  };
-  // oxlint-disable-next-line tempo/no-unreasoned-state-sync -- subscribes to the list's end state to report it to the parent
-  useLayoutEffect(() => {
-    const state = listRef.current?.getState();
-    if (!state) return;
-    handleMetricsChange();
-    const stops = [
-      state.listen("isAtEnd", handleMetricsChange),
-      state.listen("isFollowingEnd", handleMetricsChange),
-      state.listen("totalSize", handleMetricsChange),
-      state.listen("footerSize", handleMetricsChange),
-      state.listen("headerSize", handleMetricsChange),
-    ];
-    return () => {
-      for (const stop of stops) stop();
-    };
-  }, [listRef, handleMetricsChange]);
-  // oxlint-disable-next-line tempo/no-unreasoned-state-sync -- clears the landing fallback timer when the feed unmounts
-  useEffect(
-    () => () => {
-      if (landingFallback.current !== null) clearTimeout(landingFallback.current);
-    },
-    [],
-  );
-  const [workGroupScrollPositions] = useState(
-    () => new Map<string, ThreadWorkGroupScrollPosition>(),
-  );
-
   const jumpReady = !!jumpToMessageId && loadedListKey === feedThreadKey;
   if (jumpReady && revealedMessageId !== jumpToMessageId) {
     setInteractionState((current) => ({ ...current, revealedMessageId: jumpToMessageId }));
@@ -4448,10 +4785,16 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     expandedWorkGroups,
     revealedMessageId,
   );
-  const presentedFeed = appendGuestPendingMessages(
-    appendPendingTurn(basePresentedFeed, { zen: props.toolCallVisibility === "zen" }, m),
-    guestShare,
-    m,
+  // Keep these derivations separate so React Compiler can reuse extraData. A fresh
+  // extraData makes LegendList recheck fixed sizes for every row, including offscreen ones.
+  const presentedFeed = useMemo(
+    () =>
+      appendGuestPendingMessages(
+        appendPendingTurn(basePresentedFeed, { zen: props.toolCallVisibility === "zen" }, m),
+        guestShare,
+        m,
+      ),
+    [appendPendingTurn, basePresentedFeed, props.toolCallVisibility, m, guestShare],
   );
   const pendingFoldMessageId =
     presentedFeed.findLast((entry) => entry.type === "pending-fold")?.messageId ?? null;
@@ -4463,17 +4806,20 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   if (jumpRunId && !expandedTurnIds.has(jumpRunId)) {
     setInteractionState((current) => ({
       ...current,
-      expandedTurnIds: new Set(current.expandedTurnIds).add(jumpRunId),
+      runFolds: expandRunFold(current.runFolds, jumpRunId),
     }));
   }
-  const setupAnchorIndex = presentedFeed.findIndex(
-    (entry) => entry.type === "message" && entry.message.role === "user",
-  );
+  const handedOffSetup =
+    props.worktreeSetup && worktreeSetupHandedOff(props.worktreeSetup)
+      ? props.worktreeSetup.snapshot
+      : null;
+  const setupAnchorIndex =
+    props.worktreeSetup || props.preparingWorktree
+      ? resolveWorktreeSetupAnchorIndex(presentedFeed, handedOffSetup)
+      : -1;
   // As on web, setup still running after the agent took the turn rides on the live Working row.
   const setupFoldRowId =
-    props.worktreeSetup &&
-    worktreeSetupHandedOff(props.worktreeSetup) &&
-    props.worktreeSetup.snapshot.phase === "running"
+    handedOffSetup?.phase === "running"
       ? (presentedFeed.find(
           (entry, index) =>
             index > setupAnchorIndex &&
@@ -4482,28 +4828,59 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
         )?.id ?? null)
       : null;
   const [groupFeed] = useState(createThreadFeedGrouping);
-  const groupedFeed = groupFeed(presentedFeed, {
-    workflowOpeningMessageId: workflowOpening?.messageId,
-    setupAnchorIndex: props.worktreeSetup || props.preparingWorktree ? setupAnchorIndex : undefined,
-  });
-  const gapSeamsByRow = historyGapSeamsByRow(
-    props.historyControls?.gaps,
-    groupedFeed,
-    (row) =>
-      row.type === "guest-pending" || row.type === "pending-fold"
-        ? undefined
-        : feedEntryHistoryEndOrdinal(row),
-    (row) => (row.type === "run-fold" && !row.expanded ? row.runId : undefined),
+  const groupedFeed = useMemo(
+    () =>
+      groupFeed(presentedFeed, {
+        workflowOpeningMessageId: workflowOpening?.messageId,
+        setupAnchorIndex,
+        unfoldedFeed: props.feed,
+        failedRunIds,
+      }),
+    [
+      groupFeed,
+      presentedFeed,
+      workflowOpening?.messageId,
+      setupAnchorIndex,
+      props.feed,
+      failedRunIds,
+    ],
+  );
+  const gapSeamsByRow = useMemo(
+    () =>
+      historyGapSeamsByRow(
+        props.historyControls?.gaps,
+        groupedFeed,
+        (row) =>
+          row.type === "guest-pending" || row.type === "pending-fold"
+            ? undefined
+            : feedEntryHistoryEndOrdinal(row),
+        (row) => (row.type === "run-fold" && !row.expanded ? row.runId : undefined),
+      ),
+    [props.historyControls?.gaps, groupedFeed],
   );
   const gapRowsKey = gapSeamsByRow.size === 0 ? "" : JSON.stringify([...gapSeamsByRow]);
-  const listExtraData = { appearance: listAppearanceData, gapRowsKey };
+  const historyLoading = props.historyControls?.loading ?? false;
+  const listExtraData = {
+    appearance: listAppearanceData,
+    pendingFoldMessageId,
+    setupAnchorId: presentedFeed[setupAnchorIndex]?.id,
+    setupFoldRowId,
+    gapRowsKey,
+    gapLoading: gapSeamsByRow.size > 0 && historyLoading,
+  };
   const hasPlayableMediaRows = groupedFeed.some(rowMayHavePlayableMedia);
   const onLoadGap = props.historyControls?.onLoadGap;
   const gapControls = (rowId: string | null) =>
     onLoadGap
       ? gapSeamsByRow
           .get(rowId)
-          ?.map((seam) => <ThreadFeedGapControl key={seam} onLoad={() => onLoadGap(seam)} />)
+          ?.map((seam) => (
+            <ThreadFeedGapControl
+              key={seam}
+              loading={historyLoading}
+              onLoad={() => onLoadGap(seam)}
+            />
+          ))
       : null;
   const { contentInsetEndAdjustment } = props;
   const attachList = (list: LegendListRef | null) => {
@@ -4512,7 +4889,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     if (list && bottom > 0) list.reportContentInset({ bottom });
   };
   const jumpIndex = jumpReady
-    ? presentedFeed.findIndex((entry) => entry.type === "message" && entry.id === jumpToMessageId)
+    ? presentedFeed.findIndex((entry) => threadFeedEntryMatchesSource(entry, jumpToMessageId))
     : null;
   const landJump = useEffectEvent((index: number) => {
     const list = listRef.current;
@@ -4565,48 +4942,212 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     (entry) => (entry.type === "message" ? entry.id : null),
     { anchorOffset: anchorTopInset + CHAT_LIST_ANCHOR_OFFSET },
   );
-  const terminalAssistantMessageIds = (() => {
-    const terminalIdsByTurn = new Map<RunId, string>();
-    for (const entry of props.feed) {
-      if (entry.type === "message" && entry.message.role === "assistant" && entry.message.runId) {
-        terminalIdsByTurn.set(entry.message.runId, entry.message.id);
+  const contentTopInsetOffset = usesNativeAutomaticInsets ? anchorTopInset : 0;
+  const historyAutoLoadSuppressed =
+    settling ||
+    loadedListKey !== feedThreadKey ||
+    jumpToMessageId !== null ||
+    anchoredEndSpace !== undefined;
+  const dispatchHistoryAutoLoad = (
+    type: "scroll" | "intent-up" | "sync" | "layout-settled",
+    nativeEvent?: NativeScrollEvent,
+  ) => {
+    if (props.historyControls === undefined && historyAutoLoadRef.current.phase === "idle") {
+      return;
+    }
+    const listState = listRef.current?.getState();
+    if (!listState || listState.dataKey !== feedThreadKey) return;
+    const scrollOffset = (nativeEvent?.contentOffset.y ?? listState.scroll) + contentTopInsetOffset;
+    const viewportSize = Math.max(
+      0,
+      (nativeEvent?.layoutMeasurement.height ?? listState.scrollLength) - contentTopInsetOffset,
+    );
+    const contentSize = listState.contentLength;
+    const viewport: ThreadHistoryAutoLoadViewport = {
+      scrollOffset,
+      viewportSize,
+      contentSize,
+      timestampMs: nowTimestampMs(),
+      suppressed:
+        historyAutoLoadSuppressed ||
+        reflowAnchorRef.current !== null ||
+        reflowScrollPendingRef.current,
+    };
+    const gaps: ThreadHistoryAutoLoadGap[] = [];
+    if (gapSeamsByRow.size > 0 && props.historyControls?.onLoadGap) {
+      const headerSize = headerSizeRef.current;
+      for (const [rowId, seams] of gapSeamsByRow) {
+        const rowPosition = rowId === null ? undefined : listState.positionByKey(rowId);
+        const offset =
+          rowId === null
+            ? contentSize
+            : rowPosition !== undefined && Number.isFinite(rowPosition)
+              ? headerSize + rowPosition
+              : Number.NaN;
+        for (const seamItemId of seams) {
+          gaps.push({ seamItemId, offset });
+        }
       }
     }
-    return new Set(terminalIdsByTurn.values());
-  })();
-  // An interrupted run unfolds and folds back once it is no longer latest;
-  // a run the user opened stays open.
+    const boundary: ThreadHistoryAutoLoadBoundary = {
+      hasMoreHistory: props.historyControls?.hasMoreHistory ?? false,
+      loading: props.historyControls?.loading ?? false,
+      error: props.historyControls?.error ?? null,
+      leadingItemId: props.feed[0]?.id ?? null,
+      gaps,
+    };
+    const next = transitionThreadHistoryAutoLoad(historyAutoLoadRef.current, {
+      type,
+      viewport,
+      boundary,
+    });
+    historyAutoLoadRef.current = next.state;
+    if (next.effect?.type === "load" && props.historyControls) {
+      if (next.effect.target.kind === "top") {
+        props.historyControls.onLoadEarlier();
+      } else {
+        void props.historyControls.onLoadGap(next.effect.target.seamItemId);
+      }
+    }
+  };
+  const dispatchHistoryAutoLoadEvent = useEffectEvent((type: "sync" | "layout-settled") =>
+    dispatchHistoryAutoLoad(type),
+  );
+  const scheduleHistoryAutoLoadSettle = useEffectEvent(() => {
+    if (historyAutoLoadRef.current.phase !== "settling") return;
+    if (autoLoadSettleFrameRef.current !== null) {
+      cancelAnimationFrame(autoLoadSettleFrameRef.current);
+    }
+    autoLoadSettleFrameRef.current = requestAnimationFrame(() => {
+      autoLoadSettleFrameRef.current = null;
+      if (historyAutoLoadRef.current.phase === "settling") {
+        dispatchHistoryAutoLoadEvent("layout-settled");
+      }
+    });
+  });
+  const handleScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const { nativeEvent } = event;
+    reportHeaderMaterialVisibility(
+      nativeEvent.contentOffset.y + (usesNativeAutomaticInsets ? barInset : 0) > 6,
+    );
+    handleMetricsChange();
+    const dragOrigin = keyboardDismissDragOriginRef.current;
+    if (
+      dragOrigin !== null &&
+      dragOrigin - nativeEvent.contentOffset.y > KEYBOARD_DISMISS_DRAG_DISTANCE
+    ) {
+      keyboardDismissDragOriginRef.current = null;
+      void KeyboardController.dismiss();
+    }
+    if (props.historyControls !== undefined || historyAutoLoadRef.current.phase !== "idle") {
+      const normalizedOffset = nativeEvent.contentOffset.y + contentTopInsetOffset;
+      dispatchHistoryAutoLoad(
+        isDraggingRef.current && normalizedOffset < -1 ? "intent-up" : "scroll",
+        nativeEvent,
+      );
+    }
+  };
+  const handleTotalSizeChange = () => {
+    handleMetricsChange();
+    scheduleHistoryAutoLoadSettle();
+  };
+  const handleHeaderSizeChange = (size: number) => {
+    if (Number.isFinite(size)) {
+      headerSizeRef.current = size;
+    }
+    handleMetricsChange();
+  };
+  // oxlint-disable-next-line tempo/no-unreasoned-state-sync -- subscribes to the list's end state and size updates to report metrics and settle history auto-loads
+  useLayoutEffect(() => {
+    const state = listRef.current?.getState();
+    if (!state) return;
+    handleMetricsChange();
+    const stops = [
+      state.listen("isAtEnd", handleMetricsChange),
+      state.listen("isFollowingEnd", handleMetricsChange),
+      state.listen("totalSize", handleTotalSizeChange),
+      state.listen("footerSize", handleMetricsChange),
+      state.listen("headerSize", handleHeaderSizeChange),
+    ];
+    return () => {
+      for (const stop of stops) stop();
+    };
+  }, [listRef, handleHeaderSizeChange, handleMetricsChange, handleTotalSizeChange]);
+  const historyHasMore = props.historyControls?.hasMoreHistory ?? false;
+  const historyError = props.historyControls?.error ?? null;
+  const historyLeadingItemId = props.feed[0]?.id ?? null;
+  const syncHistoryAutoLoad = useEffectEvent(
+    (snapshot: {
+      readonly threadKey: string;
+      readonly hasMoreHistory: boolean;
+      readonly loading: boolean;
+      readonly error: string | null;
+      readonly leadingItemId: string | null;
+      readonly gapRowsKey: string;
+      readonly suppressed: boolean;
+    }) => {
+      if (autoLoadThreadKeyRef.current !== snapshot.threadKey) {
+        autoLoadThreadKeyRef.current = snapshot.threadKey;
+        isDraggingRef.current = false;
+        reflowScrollPendingRef.current = false;
+        if (autoLoadSettleFrameRef.current !== null) {
+          cancelAnimationFrame(autoLoadSettleFrameRef.current);
+          autoLoadSettleFrameRef.current = null;
+        }
+        if (reflowSettleFrameRef.current !== null) {
+          cancelAnimationFrame(reflowSettleFrameRef.current);
+          reflowSettleFrameRef.current = null;
+        }
+        historyAutoLoadRef.current = transitionThreadHistoryAutoLoad(historyAutoLoadRef.current, {
+          type: "reset",
+        }).state;
+      }
+      dispatchHistoryAutoLoad("sync");
+      if (historyAutoLoadRef.current.phase === "settling") {
+        scheduleHistoryAutoLoadSettle();
+      } else if (autoLoadSettleFrameRef.current !== null) {
+        cancelAnimationFrame(autoLoadSettleFrameRef.current);
+        autoLoadSettleFrameRef.current = null;
+      }
+    },
+  );
+  // oxlint-disable-next-line tempo/no-unreasoned-state-sync -- syncs the imperative scroll history auto-loader with thread switches, load completion, and layout settle
+  useEffect(() => {
+    syncHistoryAutoLoad({
+      threadKey: feedThreadKey,
+      hasMoreHistory: historyHasMore,
+      loading: historyLoading,
+      error: historyError,
+      leadingItemId: historyLeadingItemId,
+      gapRowsKey,
+      suppressed: historyAutoLoadSuppressed,
+    });
+  }, [
+    feedThreadKey,
+    gapRowsKey,
+    historyAutoLoadSuppressed,
+    historyError,
+    historyHasMore,
+    historyLeadingItemId,
+    historyLoading,
+  ]);
   const [previousLatestRun, setPreviousLatestRun] = useState(props.latestRun);
   if (previousLatestRun !== props.latestRun) {
     setPreviousLatestRun(props.latestRun);
     const latest = props.latestRun;
     const previous = previousLatestRun;
     if (latest && previous) {
-      if (latest.runId !== previous.runId) {
-        if (interactionState.interruptExpandedTurnId === previous.runId) {
-          setInteractionState((current) => {
-            const next = new Set(current.expandedTurnIds);
-            next.delete(previous.runId);
-            return { ...current, expandedTurnIds: next, interruptExpandedTurnId: null };
-          });
-        }
-      } else if (
-        previous.status === "running" &&
-        latest.status === "interrupted" &&
-        !expandedTurnIds.has(latest.runId)
-      ) {
-        setInteractionState((current) => ({
-          ...current,
-          expandedTurnIds: new Set(current.expandedTurnIds).add(latest.runId),
-          interruptExpandedTurnId: latest.runId,
-        }));
-      }
+      setInteractionState((current) => {
+        const next = runFoldsAfterLatestRunChange(current.runFolds, previous, latest);
+        return next === current.runFolds ? current : { ...current, runFolds: next };
+      });
     }
   }
 
-  // oxlint-disable-next-line tempo/no-unreasoned-state-sync -- clears copy feedback and disclosure animation timers and frames on unmount
+  // oxlint-disable-next-line tempo/no-unreasoned-state-sync -- clears copy feedback, pending copy fetches, disclosure animation timers, and disclosure and reflow frames on unmount
   useEffect(
     () => () => {
+      workRowCopyRef.current?.cancel();
       if (copyFeedbackTimeoutRef.current) clearTimeout(copyFeedbackTimeoutRef.current);
       if (disclosureMotionTimer.current !== null) clearTimeout(disclosureMotionTimer.current);
       if (disclosureSettleFrameRef.current !== null) {
@@ -4615,6 +5156,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
       if (disclosureSettleSecondFrameRef.current !== null) {
         cancelAnimationFrame(disclosureSettleSecondFrameRef.current);
       }
+      if (reflowFrameRef.current !== null) cancelAnimationFrame(reflowFrameRef.current);
     },
     [],
   );
@@ -4648,15 +5190,14 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     });
   };
 
-  const preserveDisclosurePosition = (anchorKey: string | null) => {
+  const working = props.activeWorkStartedAt !== null || props.runlessWorkActive === true;
+  const captureDisclosurePosition = (anchorKey: string, pauseLiveFollow = false) => {
     const list = listRef.current;
-    const working = props.activeWorkStartedAt !== null || props.runlessWorkActive === true;
-    // An anchor ends end-follow until the reader scrolls, so a streaming turn keeps the live end.
-    if (anchorKey !== null && list && !(working && list.getState().isFollowingEnd)) {
+    if (list && (pauseLiveFollow || !(working && list.getState().isFollowingEnd))) {
       list.cancelScroll();
       list.anchorVisibleContent({ key: anchorKey });
     }
-    if (list && anchorKey && !reduceMotion) {
+    if (list && !working && !reduceMotion) {
       const state = list.getState();
       const anchorIndex = state.indexByKey(anchorKey);
       if (anchorIndex !== undefined) {
@@ -4690,6 +5231,9 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
       }
     }
   };
+
+  // A cached row needs the current feed and motion preference when toggled.
+  const preserveDisclosurePosition = useStableCallback(captureDisclosurePosition);
 
   const effectiveFontSize = markdownStyles.assistant.nativeTextStyle.fontSize * fontScale;
   const handleItemSizeChanged = (info: {
@@ -4730,12 +5274,50 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
         },
       );
     }
-    if (disclosureMotionRef.current && !disclosureMotionRef.current.playing) {
+    // A stream can resize rows every frame. Let an idle toggle finish if work starts mid-hold.
+    if (!working && disclosureMotionRef.current && !disclosureMotionRef.current.playing) {
       settleDisclosureAfterLayout();
     }
+    const reflowAnchor = reflowAnchorRef.current;
+    if (reflowAnchor?.key !== info.itemKey) return;
+    // Positions update after this callback; correct once the batch has settled.
+    if (reflowFrameRef.current !== null) cancelAnimationFrame(reflowFrameRef.current);
+    reflowFrameRef.current = requestAnimationFrame(() => {
+      reflowFrameRef.current = null;
+      const list = listRef.current;
+      if (reflowAnchorRef.current !== reflowAnchor || !list) return;
+      reflowAnchorRef.current = null;
+      const state = list.getState();
+      const position = state.positionByKey(reflowAnchor.key);
+      const size = state.sizes.get(reflowAnchor.key);
+      if (position === undefined || size === undefined) return;
+      reflowScrollPendingRef.current = true;
+      dispatchHistoryAutoLoad("sync");
+      if (reflowSettleFrameRef.current !== null) {
+        cancelAnimationFrame(reflowSettleFrameRef.current);
+        reflowSettleFrameRef.current = null;
+      }
+      void Promise.resolve(
+        list.scrollToOffset({
+          offset:
+            position + reflowAnchor.rowTopOffset + reflowAnchor.ratio * (size - reflowAnchor.size),
+          animated: false,
+        }),
+      ).finally(() => {
+        if (!reflowScrollPendingRef.current) return;
+        reflowSettleFrameRef.current = requestAnimationFrame(() => {
+          reflowSettleFrameRef.current = null;
+          if (!reflowScrollPendingRef.current) return;
+          reflowScrollPendingRef.current = false;
+          if (historyAutoLoadRef.current.phase === "idle") {
+            dispatchHistoryAutoLoad("sync");
+          }
+        });
+      });
+    });
   };
 
-  const onCopyWorkRow = (rowId: string, value: string) => {
+  const commitCopyWorkRow = (rowId: string, value: string) => {
     copyTextWithHaptic(value, {
       target: "thread-work-row",
       feedback: "selection",
@@ -4752,8 +5334,21 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     }, 1200);
   };
 
-  const onToggleWorkGroup = (groupId: string, anchorKey?: string) => {
-    preserveDisclosurePosition(anchorKey ?? `work-toggle:${groupId}`);
+  const onCopyWorkRow = (request: WorkRowCopyRequest) => {
+    let coordinator = workRowCopyRef.current;
+    if (coordinator === null) {
+      coordinator = createWorkRowCopyCoordinator({ onCopyStart: notifyClipboardWriteStart });
+      workRowCopyRef.current = coordinator;
+    }
+    void coordinator.copy({
+      ...request,
+      resolve: m,
+      onCopy: commitCopyWorkRow,
+    });
+  };
+
+  const onToggleWorkGroup = (groupId: string, anchorKey: string) => {
+    preserveDisclosurePosition(anchorKey, true);
     setInteractionState((current) => ({
       ...current,
       expandedWorkGroups: {
@@ -4764,8 +5359,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   };
 
   // Lone rows share their group's disclosure state so opened details survive a second call joining.
-  const onToggleWorkRow = (rowId: string, anchorKey?: string, groupId?: string) => {
-    preserveDisclosurePosition(anchorKey ?? null);
+  const toggleWorkRow = (rowId: string, groupId?: string) => {
     setInteractionState((current) => {
       const expanded = !(current.expandedWorkRows[rowId] ?? false);
       return {
@@ -4778,7 +5372,17 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     });
   };
 
-  const onToggleUserMessage = (rowId: string, anchorKey: string) => {
+  const onToggleWorkRow = (rowId: string, anchorKey: string) => {
+    preserveDisclosurePosition(anchorKey);
+    toggleWorkRow(rowId);
+  };
+
+  const onToggleToolRow = (rowId: string, anchorKey: string, groupId?: string) => {
+    preserveDisclosurePosition(anchorKey, true);
+    toggleWorkRow(rowId, groupId);
+  };
+
+  const onToggleUserMessage = useStableCallback((rowId: string, anchorKey: string) => {
     const list = listRef.current;
     if (expandedWorkRows[rowId] && list) {
       const anchor = list.anchorVisibleContent({ key: anchorKey, hold: false });
@@ -4790,35 +5394,25 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
       }
     }
     onToggleWorkRow(rowId, anchorKey);
-  };
+  });
 
   const onToggleTurnFold = (runId: RunId) => {
     preserveDisclosurePosition(`run-fold:${runId}`);
-    setInteractionState((current) => {
-      const next = new Set(current.expandedTurnIds);
-      if (next.has(runId)) {
-        next.delete(runId);
-      } else {
-        next.add(runId);
-      }
-      return {
-        ...current,
-        expandedTurnIds: next,
-        interruptExpandedTurnId:
-          current.interruptExpandedTurnId === runId ? null : current.interruptExpandedTurnId,
-      };
-    });
+    setInteractionState((current) => ({
+      ...current,
+      runFolds: toggleRunFold(current.runFolds, runId),
+    }));
   };
 
-  const onPressPreview = (source: FilePreviewSource) => {
+  const onPressPreview = useStableCallback((source: FilePreviewSource) => {
     markdownLinkRequest.current?.abort();
     openPreview(markdownLinkScope, { file: source });
-  };
+  });
 
   // Without this, every row above the viewport is assumed to be
   // estimatedItemSize tall, and scrolling up through unmeasured content
   // corrects each row's height as it mounts — the feed visibly jumps.
-  const getFixedItemSize = (entry: ThreadFeedRow) => {
+  const getFixedItemSize = (entry: ThreadFeedRow, index: number) => {
     if (gapSeamsByRow.has(entry.id)) return undefined;
     if (entry.type === "guest-pending") return undefined;
     if (entry.type === "pending-fold") {
@@ -4847,11 +5441,18 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
         if (isContextCompactionActivityGroup(entry) || isContextHandoffActivityGroup(entry)) {
           return undefined;
         }
-        if (
-          entry.activities[0]?.groupedToolDetail &&
-          entry.activities.every((activity) => activity.workEntry.itemType === "reasoning")
-        ) {
-          return undefined;
+        // The nested list can still be showing its expanded height during a collapse, so it is
+        // measured. Until then, the list would guess a new group's height from earlier groups.
+        if (entry.activities[0]?.groupedToolDetail) {
+          return index === setupAnchorIndex
+            ? undefined
+            : joinedWorkGroupHeight(
+                entry.activities,
+                expandedWorkRows,
+                expandedWorkRowHeights,
+                workRowSizing.estimatedRowHeight,
+                entry.continuesWorkLog,
+              );
         }
         return entry.activities.some(
           (activity) => activity.prominent || expandedWorkRows[activity.id],
@@ -4863,10 +5464,11 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     }
   };
   // Row geometry inputs mostly arrive as props with no handler here. LegendList
-  // reads getFixedItemSize when it renders, so its size cache is
-  // cleared after the commit that hands it rows at the new geometry; clearing earlier re-caches
-  // old sizes.
+  // reads getFixedItemSize only when it renders, so its size cache is cleared
+  // after the commit that hands it rows at the new geometry; clearing earlier
+  // re-caches old sizes.
   const { textSizeKey } = workRowSizing;
+  const hasHtmlRenders = presentedFeed.some((entry) => entry.type === "html-render");
   const previousRowGeometry = useRef({ textSizeKey, contentWidth, gapRowsKey });
   // oxlint-disable-next-line tempo/no-unreasoned-state-sync -- clears LegendList size caches after the commit that brings new row geometry
   useLayoutEffect(() => {
@@ -4878,11 +5480,62 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     )
       return;
     previousRowGeometry.current = { textSizeKey, contentWidth, gapRowsKey };
-    listRef.current?.clearCaches({ mode: "sizes" });
-  }, [textSizeKey, contentWidth, gapRowsKey, listRef, previousRowGeometry]);
+    const list = listRef.current;
+    // Rows re-wrap, so MVCP's hold on the first visible row's top would let a long message above
+    // the reading line move the passage being read. Take the row under the line while the list
+    // still has the old sizes, and put the same part of it back on the line once it re-measures.
+    reflowAnchorRef.current = null;
+    let reflowAnchor: ThreadFeedReflowAnchor | undefined;
+    if (list && (previous.textSizeKey !== textSizeKey || previous.contentWidth !== contentWidth)) {
+      const state = list.getState();
+      const first =
+        state.isFollowingEnd || state.isAtEnd || state.isAtStart
+          ? undefined
+          : list.anchorVisibleContent({ hold: false });
+      const firstPosition = first && state.positionByKey(first.key);
+      if (first && firstPosition !== undefined) {
+        const readingLine = anchorTopInset + (state.scrollLength - anchorTopInset) / 2;
+        reflowAnchor = resolveThreadFeedReflowAnchor(
+          groupedFeed,
+          state,
+          firstPosition + first.offset + readingLine,
+        );
+      }
+    }
+    if (
+      previous.textSizeKey !== textSizeKey ||
+      previous.gapRowsKey !== gapRowsKey ||
+      hasHtmlRenders
+    ) {
+      list?.clearCaches({ mode: "sizes" });
+    }
+    if (list && reflowAnchor) {
+      list.anchorVisibleContent({ key: reflowAnchor.key });
+      const state = list.getState();
+      const position = state.positionByKey(reflowAnchor.key);
+      if (position !== undefined) {
+        const anchor = { ...reflowAnchor, rowTopOffset: state.scroll - position };
+        reflowAnchorRef.current = anchor;
+        // A row whose height did not change never reports; don't let a later change use this anchor.
+        setTimeout(() => {
+          if (reflowAnchorRef.current === anchor) reflowAnchorRef.current = null;
+        }, REFLOW_ANCHOR_TTL_MS);
+      }
+    }
+  }, [
+    textSizeKey,
+    contentWidth,
+    hasHtmlRenders,
+    gapRowsKey,
+    listRef,
+    previousRowGeometry,
+    anchorTopInset,
+    groupedFeed,
+    reflowAnchorRef,
+  ]);
 
   const renderItem = (info: { item: GroupedThreadFeedRow; index: number }) => {
-    let rowBody: ReactNode = (
+    const rowContent = (
       <>
         {gapControls(info.item.id)}
         {info.item.type === "message" &&
@@ -4894,21 +5547,13 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             iconColor={iconSubtleColor}
           />
         ) : null}
-        {info.item.type === "message" &&
-        !isCompactionCommandFeedEntry(info.item) &&
-        info.item.message.projectedItem?.item.type === "user_message" &&
-        info.item.message.projectedItem.item.modelSwitch ? (
-          <ThreadModelSwitchDivider
-            environmentId={props.environmentId}
-            modelSwitch={info.item.message.projectedItem.item.modelSwitch}
-            iconColor={iconSubtleColor}
-          />
-        ) : null}
         {renderFeedEntry(info, {
-          locale,
-          detailRef: props.detailRef,
           m,
-          userMessageGrouping: info.item.userMessageGrouping,
+          onWorkGroupResize: (key, height) => {
+            if (gapSeamsByRow.has(key) || info.index === setupAnchorIndex) return;
+            listRef.current?.setItemSize(key, { width: 0, height });
+          },
+          detailRef: props.detailRef,
           formatMessageTime,
           environmentId: props.environmentId,
           dispatchingMessageId: props.dispatchingMessageId,
@@ -4918,21 +5563,25 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
           setupDetailsOpen,
           onOpenSetupDetails: openSetupDetails,
           onEditPendingMessage: props.onEditPendingMessage,
+          onOpenAgents: props.onOpenAgents,
           onUseArtifactTemplate: props.onUseArtifactTemplate,
+          canCiteInThread: props.canCiteInThread === true,
           onCiteAssistantText: props.onCiteAssistantText,
           threadId: props.threadId,
           copiedRowId,
           expandedWorkRows,
           workRowSizing,
           workGroupScrollPositions,
-          terminalAssistantMessageIds,
+          expandedWorkRowHeights,
           unsettledTurnId,
+          runlessWorkActive,
           compactionLabelsByEntryId,
-          failedRunIds,
-          onCancelPendingWorkRowCopy: notifyClipboardWriteStart,
+          locale,
+          onCancelPendingWorkRowCopy: cancelPendingWorkRowCopy,
           onCopyWorkRow,
           onToggleWorkGroup,
           onToggleWorkRow,
+          onToggleToolRow,
           onToggleUserMessage,
           onToggleTurnFold,
           onPressPreview,
@@ -4962,6 +5611,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
           <WorktreeSetupCard
             key={props.threadId}
             {...props.worktreeSetup}
+            chipCarried={setupFoldRowId !== null}
             detailsOpen={setupDetailsOpen}
             onOpenDetails={openSetupDetails}
           />
@@ -4970,95 +5620,11 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
         ) : null}
       </>
     );
+    let rowBody: ReactNode = rowContent;
     if (rowMayHavePlayableMedia(info.item)) {
       rowBody = (
         <ThreadMediaVisibility rowId={info.item.id} setRetainedRowId={setRetainedMediaRowId}>
-          {gapControls(info.item.id)}
-          {info.item.type === "message" &&
-          info.item.message.projectedItem?.item.type === "user_message" &&
-          info.item.message.projectedItem.item.freshContext ? (
-            <ThreadContextDivider
-              label={gt("New session")}
-              icon="arrow.clockwise"
-              iconColor={iconSubtleColor}
-            />
-          ) : null}
-          {info.item.type === "message" &&
-          !isCompactionCommandFeedEntry(info.item) &&
-          info.item.message.projectedItem?.item.type === "user_message" &&
-          info.item.message.projectedItem.item.modelSwitch ? (
-            <ThreadModelSwitchDivider
-              environmentId={props.environmentId}
-              modelSwitch={info.item.message.projectedItem.item.modelSwitch}
-              iconColor={iconSubtleColor}
-            />
-          ) : null}
-          {renderFeedEntry(info, {
-            m,
-            detailRef: props.detailRef,
-            userMessageGrouping: info.item.userMessageGrouping,
-            formatMessageTime,
-            environmentId: props.environmentId,
-            dispatchingMessageId: props.dispatchingMessageId,
-            pendingFoldMessageId,
-            setupFoldRowId,
-            worktreeSetup: props.worktreeSetup,
-            setupDetailsOpen,
-            onOpenSetupDetails: openSetupDetails,
-            onEditPendingMessage: props.onEditPendingMessage,
-            onOpenAgents: props.onOpenAgents,
-            onUseArtifactTemplate: props.onUseArtifactTemplate,
-            onCiteAssistantText: props.onCiteAssistantText,
-            threadId: props.threadId,
-            copiedRowId,
-            expandedWorkRows,
-            workRowSizing,
-            workGroupScrollPositions,
-            terminalAssistantMessageIds,
-            unsettledTurnId,
-            compactionLabelsByEntryId,
-            locale,
-            failedRunIds,
-            onCancelPendingWorkRowCopy: notifyClipboardWriteStart,
-            onCopyWorkRow,
-            onToggleWorkGroup,
-            onToggleWorkRow,
-            onToggleUserMessage,
-            onToggleTurnFold,
-            onPressPreview,
-            onPlaybackStart: onInlinePlaybackStart,
-            markdownLinkHandlers,
-            renderMarkdownImage,
-            renderViewedImage,
-            renderReasoning,
-            iconSubtleColor,
-            replyActionSize,
-            screenColor,
-            userBubbleColor,
-            markdownStyles,
-            reviewCommentColors,
-            reviewCommentBubbleWidth,
-            themeAppearance,
-            duoColumns,
-            userBubbleMaxWidth,
-            markdownContentWidth,
-            contentWidth,
-            threadTitle: props.threadTitle,
-            skills: props.skills,
-            workspaceRoot: props.workspaceRoot,
-            workflowOpening,
-          })}
-          {props.worktreeSetup && info.index === setupAnchorIndex ? (
-            <WorktreeSetupCard
-              key={props.threadId}
-              {...props.worktreeSetup}
-              chipCarried={setupFoldRowId !== null}
-              detailsOpen={setupDetailsOpen}
-              onOpenDetails={openSetupDetails}
-            />
-          ) : props.preparingWorktree && info.index === setupAnchorIndex ? (
-            <WorktreePreparingHeader />
-          ) : null}
+          {rowContent}
         </ThreadMediaVisibility>
       );
     }
@@ -5117,6 +5683,9 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
           className="flex-1"
           style={splitLayout && viewportWidth > 0 ? { width: viewportWidth } : undefined}
         >
+          {perfProbe && !settling && props.feed.length > 0 ? (
+            <PerfContentMark key={feedThreadKey} probe={perfProbe} thread={feedThreadKey} />
+          ) : null}
           {/* oxlint-disable-next-line tempo/require-registered-list-scroll -- ThreadFeedScrollView is passed through the iOS-only spread below; the prop rejects undefined. */}
           <KeyboardAwareLegendList
             ref={attachList}
@@ -5152,10 +5721,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
               if (entry.type === "pending-fold") return "run-fold";
               if (entry.type !== "message") return entry.type;
               if (isCompactionCommandFeedEntry(entry)) return "message:compaction";
-              if (
-                entry.message.role === "assistant" &&
-                !terminalAssistantMessageIds.has(entry.message.id)
-              ) {
+              if (entry.message.role === "assistant" && !entry.terminalAssistant) {
                 return "message:assistant-progress";
               }
               const { attribution } = resolveUserMessagePresentation(entry.message);
@@ -5178,7 +5744,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
               ? { estimatedListSize: { height: viewportHeight, width: viewportWidth } }
               : {})}
             scrollToOverflowEnabled
-            estimatedItemSize={180}
+            estimatedItemSize={240}
             alignItemsAtEnd
             initialScrollAtEnd
             onReady={() => {
@@ -5186,11 +5752,34 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
               setLoadedListKey(feedThreadKey);
               reportMetrics(true);
               // Never leave the feed hidden if end following stalls short of the end.
+              if (landingFallback.current !== null) clearTimeout(landingFallback.current);
               landingFallback.current = setTimeout(() => setLandedListKey(feedThreadKey), 1000);
             }}
             onLayout={handleMetricsChange}
+            onMetricsChange={({ headerSize }) => {
+              if (Number.isFinite(headerSize)) {
+                headerSizeRef.current = headerSize;
+              }
+            }}
             onItemSizeChanged={handleItemSizeChanged}
             onScroll={handleScroll}
+            onScrollBeginDrag={(event) => {
+              isDraggingRef.current = true;
+              keyboardDismissDragOriginRef.current =
+                Platform.OS === "ios" && KeyboardController.isVisible()
+                  ? event.nativeEvent.contentOffset.y
+                  : null;
+              reflowAnchorRef.current = null;
+              reflowScrollPendingRef.current = false;
+              if (reflowSettleFrameRef.current !== null) {
+                cancelAnimationFrame(reflowSettleFrameRef.current);
+                reflowSettleFrameRef.current = null;
+              }
+            }}
+            onScrollEndDrag={() => {
+              isDraggingRef.current = false;
+              keyboardDismissDragOriginRef.current = null;
+            }}
             scrollEventThrottle={16}
             ListHeaderComponent={
               <>
@@ -5199,6 +5788,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
                   <WorktreeSetupCard
                     key={props.threadId}
                     {...props.worktreeSetup}
+                    chipCarried={setupFoldRowId !== null}
                     detailsOpen={setupDetailsOpen}
                     onOpenDetails={openSetupDetails}
                   />
@@ -5211,13 +5801,13 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
               </>
             }
             ListFooterComponent={
-              props.footer ||
               props.pendingHandoff ||
+              props.mergeBackPending ||
               props.statusLines?.length ||
-              gapSeamsByRow.has(null) ? (
+              gapSeamsByRow.has(null) ||
+              props.footer ? (
                 <>
                   {gapControls(null)}
-                  {props.footer}
                   {props.pendingHandoff ? (
                     <ThreadHandoffDivider
                       environmentId={props.environmentId}
@@ -5227,9 +5817,17 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
                       label={gt("Context handoff pending")}
                     />
                   ) : null}
+                  {props.mergeBackPending ? (
+                    <ThreadContextDivider
+                      icon={PullRequestGlyph.merged}
+                      iconColor={iconSubtleColor}
+                      label={gt("Context merged back. Your next message will include it.")}
+                    />
+                  ) : null}
                   {props.statusLines?.map((line) => (
                     <ThreadStatusLine key={line.key} line={line} iconColor={iconSubtleColor} />
                   ))}
+                  {props.footer}
                 </>
               ) : null
             }
@@ -5260,7 +5858,11 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             />
           </View>
         ) : null}
-        <VideoPreviewModal source={expandedVideo} onRequestClose={closeVideoPreview} />
+        <VideoPreviewModal
+          source={expandedVideo}
+          onRequestClose={closeVideoPreview}
+          onAttachFile={props.onAttachPreviewFile}
+        />
         {setupDetailsOpen && props.worktreeSetup ? (
           <WorktreeSetupDetails
             {...props.worktreeSetup}
@@ -5290,9 +5892,9 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   );
 });
 
-function ThreadFeedGapControl(props: { onLoad: () => Promise<unknown> }) {
+function ThreadFeedGapControl(props: { loading?: boolean; onLoad: () => Promise<unknown> }) {
   const gt = useGT();
-  const [loading, setLoading] = useState(false);
+  const loading = props.loading === true;
   return (
     <View className="mb-3 items-center px-2">
       <Button
@@ -5301,8 +5903,7 @@ function ThreadFeedGapControl(props: { onLoad: () => Promise<unknown> }) {
         accessibilityLabel={gt("Load skipped activity")}
         disabled={loading}
         onPress={() => {
-          setLoading(true);
-          void props.onLoad().finally(() => setLoading(false));
+          void props.onLoad();
         }}
         icon="ellipsis"
         loading={loading}

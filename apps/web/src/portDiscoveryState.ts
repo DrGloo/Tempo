@@ -1,10 +1,9 @@
+import type { EnvironmentId, ThreadId } from "@drgloo/contracts/baseSchemas";
 import {
   CONFIGURED_LOCAL_SERVER_URLS_MAX_ITEMS,
   PREVIEW_URL_MAX_LENGTH,
   type DiscoveredLocalServer,
-  type EnvironmentId,
-  type ThreadId,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/preview";
 import { isLoopbackHost } from "@drgloo/shared/preview";
 
 import { previewEnvironment } from "./state/preview";

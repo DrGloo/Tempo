@@ -59,4 +59,4 @@ export {
   type VoiceTranscriptionOptions,
 } from "./transcription.ts";
 
-export { startSpeechSynthesis } from "./environment.ts";
+export { speechModelDownloadErrorDetail, startSpeechSynthesis } from "./environment.ts";

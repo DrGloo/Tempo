@@ -1,5 +1,5 @@
 import { PASTED_TEXT_ATTACHMENT_THRESHOLD_BYTES } from "@drgloo/client-runtime/text-paste";
-import { PROVIDER_SEND_TURN_MAX_INPUT_CHARS } from "@drgloo/contracts";
+import { PROVIDER_SEND_TURN_MAX_INPUT_CHARS } from "@drgloo/contracts/chatAttachment";
 import { collectComposerInlineTokens } from "@drgloo/shared/composerInlineTokens";
 import { markdownMathRanges } from "@drgloo/shared/markdownMath";
 import { fileDisplayName } from "@drgloo/shared/path";
@@ -180,7 +180,11 @@ export function ComposerEditor({
         return {
           // Android taps only known token types; a model chip opens like a skill chip.
           type:
-            token.type === "model" ? "skill" : token.type === "citation" ? "context" : token.type,
+            token.type === "model"
+              ? "skill"
+              : token.type === "citation" || token.type === "secret"
+                ? "context"
+                : token.type,
           source: token.source,
           start: token.start,
           end: token.end,
@@ -196,7 +200,7 @@ export function ComposerEditor({
                 ? model.label
                 : token.type === "context"
                   ? contextChipLabel(token.label, record !== undefined, messages)
-                  : token.type === "citation"
+                  : token.type === "citation" || token.type === "secret"
                     ? token.value
                     : fileDisplayName(token.value),
           detail: token.type === "context" ? composerChipSizeSuffix(record, messages, locale) : "",

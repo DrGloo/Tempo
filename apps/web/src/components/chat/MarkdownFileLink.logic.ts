@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@drgloo/contracts";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
 import { type MessageResolver } from "~/i18n/messages";
 import { splitFilePathPosition } from "@drgloo/shared/fileLinks";
 import { msg } from "gt-react";

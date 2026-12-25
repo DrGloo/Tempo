@@ -3,24 +3,38 @@ import { unified, type Processor } from "unified";
 import remarkParse from "remark-parse";
 import remarkGfm from "remark-gfm";
 import { remarkKeepWindowsProsePaths } from "@drgloo/shared/markdownWindowsPaths";
-import { markdownWithNativeAutolinks } from "@drgloo/shared/markdownNativeAutolinks";
 import {
   absoluteFilePathMatches,
   inlineCodeFileLinkRegexFor,
   isInlineCodeFileLink,
   parseMarkdownFileLink,
 } from "@drgloo/shared/markdownLinks";
+import {
+  markdownWithNativeAutolinks,
+  mayHoldNativeMath,
+  nativeAutolinkEdit,
+  needsOwnAutolinkParse,
+} from "@drgloo/shared/markdownNativeAutolinks";
 import { isWindowsAbsolutePath, isWindowsDrivePath } from "@drgloo/shared/path";
 import { mathKind, mayContainMath, parseMarkdownWithMath } from "@drgloo/shared/markdownMath";
-import { hasRightToLeftLetter, textDirection } from "@drgloo/shared/textDirection";
+import { DIRECTION_MARK, hasRightToLeftLetter, textDirection } from "@drgloo/shared/textDirection";
 
 const parser = unified().use(remarkParse).use(remarkGfm).use(remarkKeepWindowsProsePaths);
 export type MarkdownNode = Root | RootContent;
 
-const MAX_MARKDOWN_CACHE_ENTRIES = 256;
-const MAX_CACHED_MARKDOWN_LENGTH = 65_536;
+let lastParse: { readonly markdown: string; readonly tree: Root } | undefined;
 
-function createBoundedLruCache<V>(maxEntries: number) {
+function parse(markdown: string): Root {
+  if (lastParse?.markdown !== markdown) {
+    lastParse = { markdown, tree: parser.parse(markdown) };
+  }
+  return lastParse.tree;
+}
+
+export const MAX_MARKDOWN_CACHE_ENTRIES = 256;
+export const MAX_CACHED_MARKDOWN_LENGTH = 65_536;
+
+export function createBoundedLruCache<V>(maxEntries: number) {
   const entries = new Map<string, V>();
   return {
     get(key: string): V | undefined {
@@ -42,9 +56,6 @@ function createBoundedLruCache<V>(maxEntries: number) {
   };
 }
 
-const htmlTransformCache = createBoundedLruCache<string>(MAX_MARKDOWN_CACHE_ENTRIES);
-const nativeTransformCache = createBoundedLruCache<string>(MAX_MARKDOWN_CACHE_ENTRIES);
-const nativeRenderingCache = createBoundedLruCache<string>(MAX_MARKDOWN_CACHE_ENTRIES);
 const textDirectionCache = createBoundedLruCache<string>(MAX_MARKDOWN_CACHE_ENTRIES);
 
 interface MarkdownEdit {
@@ -129,8 +140,15 @@ function markdownDestination(url: string): string {
 
 const ANCHOR_TAG = /^<\/?a[\s/>]/i;
 
-/** Replacements for the anchor tags still ahead, how many emitted links are open, and whether the label's output ends a line. */
-type AnchorState = { readonly pending: string[]; open: number; lineEnd?: boolean };
+/** One replacement per tag, taken in order; a cursor because `shift` copies a large array. */
+type TagReplacements = { readonly pending: readonly string[]; next: number };
+
+function nextReplacement(replacements: TagReplacements): string {
+  return replacements.pending[replacements.next++] ?? "";
+}
+
+/** Replacements for the anchor tags, how many emitted links are open, and whether the label's output ends a line. */
+type AnchorState = TagReplacements & { open: number; lineEnd?: boolean };
 
 // Code spans keep their text; an odd trailing backslash would escape the closing "]".
 function escapeLinkLabel(text: string): string {
@@ -177,7 +195,7 @@ function anchorMarkdown(tags: readonly string[]): AnchorState {
     replacements[opening.index] = "[";
     replacements[index] = `](${markdownDestination(opening.href)})`;
   });
-  return { pending: replacements, open: 0 };
+  return { pending: replacements, next: 0, open: 0 };
 }
 
 const RUBY_TAG = /^<\/?(?:ruby|rt|rp)[\s/>]/i;
@@ -186,7 +204,7 @@ const RUBY_TAG = /^<\/?(?:ruby|rt|rp)[\s/>]/i;
  * Brackets each `<rt>` reading of a `<ruby>` that has no `<rp>` fallback, so the reading stays
  * apart from its base text. An `<rp>` already supplies its own brackets as kept text.
  */
-function rubyMarkdown(tags: readonly string[]): string[] {
+function rubyMarkdown(tags: readonly string[]): TagReplacements {
   const replacements = tags.map(() => "");
   let ruby: { readings: number[]; fallback: boolean; reading?: number } | undefined;
   tags.forEach((tag, index) => {
@@ -208,7 +226,7 @@ function rubyMarkdown(tags: readonly string[]): string[] {
       });
     ruby = undefined;
   });
-  return replacements;
+  return { pending: replacements, next: 0 };
 }
 
 const RUBY_TAGS = /(?:<\/?(?:ruby|rt|rp)(?:[\s/][^>]*)?>)*/iy;
@@ -296,9 +314,12 @@ export function markdownHtmlTags(content: string): RegExpExecArray[] {
     codeRanges.push({ start: openerStart, end: lastCodeEnd });
     index = closingIndex;
   }
-  return tags.filter(
-    (tag) => !codeRanges.some((range) => tag.index >= range.start && tag.index < range.end),
-  );
+  // Both lists ascend and the ranges are disjoint, so one cursor walks them together.
+  let rangeIndex = 0;
+  return tags.filter((tag) => {
+    while (codeRanges[rangeIndex] && codeRanges[rangeIndex]!.end <= tag.index) rangeIndex += 1;
+    return !(codeRanges[rangeIndex] && tag.index >= codeRanges[rangeIndex]!.start);
+  });
 }
 
 /**
@@ -309,52 +330,78 @@ export function markdownHtmlContent(
   content: string,
   options: {
     readonly anchors?: AnchorState;
-    readonly ruby?: string[];
+    readonly ruby?: TagReplacements;
     /** Where the source continues after `content`. */
     readonly following?: { text: string; index: number };
     readonly inTableCell?: boolean;
+    /** `markdownHtmlTags(content)`, when the caller already has it. */
+    readonly tags?: readonly RegExpExecArray[];
   } = {},
 ): string {
-  const tags = markdownHtmlTags(content);
+  const tags = options.tags ?? markdownHtmlTags(content);
   const anchors =
     options.anchors ??
     anchorMarkdown(tags.map((tag) => tag[0]).filter((tag) => ANCHOR_TAG.test(tag)));
   const ruby =
     options.ruby ?? rubyMarkdown(tags.map((tag) => tag[0]).filter((tag) => RUBY_TAG.test(tag)));
-  let result = "";
+  // Kept as non-empty parts: reading the end of a `+=`-built string makes V8 copy all of it.
+  const result: string[] = [];
+  const append = (part: string) => {
+    if (part) result.push(part);
+  };
   let end = 0;
   for (const match of tags) {
     const text = content.slice(end, match.index);
-    result += anchors.open > 0 ? labelOutput(escapeLinkLabel(text), anchors) : text;
+    append(anchors.open > 0 ? labelOutput(escapeLinkLabel(text), anchors) : text);
     let replacement = htmlTagMarkdown(match[0], anchors, ruby, options);
     if (replacement === ")" && RUBY_TAG.test(match[0]))
       replacement = readingEnd(content, match.index + match[0].length, options.following);
-    if (replacement === "[" && bangBefore(result, result.length))
-      result = `${result.slice(0, -1)}\\!`;
-    result +=
+    if (replacement === "[" && partsEndInBang(result))
+      result[result.length - 1] = `${result.at(-1)!.slice(0, -1)}\\!`;
+    append(
       anchors.open > 0
         ? labelOutput(
             // A block tag's lone space is dropped here, but a `<br>` needs both spaces of "  \n".
-            /[\s[]/.test(result.at(-1) ?? "") ? replacement.replace(/^ (?! )/, "") : replacement,
+            /[\s[]/.test(result.at(-1)?.at(-1) ?? "")
+              ? replacement.replace(/^ (?! )/, "")
+              : replacement,
             anchors,
           )
-        : replacement;
+        : replacement,
+    );
     end = match.index + match[0].length;
   }
   const text = content.slice(end);
-  return result + (anchors.open > 0 ? labelOutput(escapeLinkLabel(text), anchors) : text);
+  append(anchors.open > 0 ? labelOutput(escapeLinkLabel(text), anchors) : text);
+  return result.join("");
+}
+
+/** `bangBefore` at the end of the joined parts, without joining them. */
+function partsEndInBang(parts: readonly string[]): boolean {
+  if (parts.at(-1)?.at(-1) !== "!") return false;
+  let backslashes = 0;
+  for (let index = parts.length - 1; index >= 0; index -= 1) {
+    const part = parts[index]!;
+    let position = part.length - (index === parts.length - 1 ? 2 : 1);
+    while (position >= 0 && part[position] === "\\") {
+      backslashes += 1;
+      position -= 1;
+    }
+    if (position >= 0) break;
+  }
+  return backslashes % 2 === 0;
 }
 
 function htmlTagMarkdown(
   tag: string,
   anchors: AnchorState,
-  ruby: string[],
+  ruby: TagReplacements,
   options: { readonly inTableCell?: boolean },
 ): string {
   if (tag.startsWith("<!--")) return "";
-  if (RUBY_TAG.test(tag)) return ruby.shift() ?? "";
+  if (RUBY_TAG.test(tag)) return nextReplacement(ruby);
   if (ANCHOR_TAG.test(tag)) {
-    const replacement = anchors.pending.shift() ?? "";
+    const replacement = nextReplacement(anchors);
     if (replacement === "[") anchors.open += 1;
     else if (replacement) anchors.open -= 1;
     return replacement;
@@ -378,6 +425,7 @@ function htmlTagMarkdown(
   return "";
 }
 
+const MAY_HOLD_HTML = /<(?:!--|\/?[a-z])/i;
 // Anything the parser could read as a tag, comment, declaration or autolink.
 const POSSIBLE_HTML = /<\S/;
 const BLANK_LINE = /^[ \t]*$/;
@@ -489,18 +537,20 @@ function mayHaveHtmlNode(source: string): boolean {
   return false;
 }
 
-export function markdownWithHtml(markdown: string): string {
-  if (!/<(?:!--|\/?[a-z])/i.test(markdown)) return markdown;
-  const cacheable = markdown.length <= MAX_CACHED_MARKDOWN_LENGTH;
-  if (cacheable) {
-    const cached = htmlTransformCache.get(markdown);
-    if (cached !== undefined) return cached;
-  }
+/** Whether `markdownWithHtml` has raw HTML to rewrite: a tag or comment outside code. */
+export function markdownHasHtml(markdown: string): boolean {
+  if (!MAY_HOLD_HTML.test(markdown)) return false;
   const [, source] = splitLeadingBom(markdown);
-  if (!mayHaveHtmlNode(source)) {
-    if (cacheable) htmlTransformCache.set(markdown, markdown);
-    return markdown;
-  }
+  if (!mayHaveHtmlNode(source)) return false;
+  const holdsHtml = (node: MarkdownNode): boolean =>
+    node.type === "html" || ("children" in node && node.children.some(holdsHtml));
+  return holdsHtml(parse(markdown));
+}
+
+export function markdownWithHtml(markdown: string): string {
+  if (!MAY_HOLD_HTML.test(markdown)) return markdown;
+  const [, source] = splitLeadingBom(markdown);
+  if (!mayHaveHtmlNode(source)) return markdown;
   const edits: Array<{ start: number; end: number; content: string }> = [];
   const visit = (node: MarkdownNode, inTableCell: boolean, inLink: boolean) => {
     if (!("children" in node)) return;
@@ -512,10 +562,14 @@ export function markdownWithHtml(markdown: string): string {
       node.type === "blockquote" ||
       node.type === "listItem"
     );
+    const childTags = new Map<MarkdownNode, RegExpExecArray[]>();
     const siblingTags = phrasing
-      ? children.flatMap((child) =>
-          child.type === "html" ? markdownHtmlTags(child.value).map((tag) => tag[0]) : [],
-        )
+      ? children.flatMap((child) => {
+          if (child.type !== "html") return [];
+          const tags = markdownHtmlTags(child.value);
+          childTags.set(child, tags);
+          return tags.map((tag) => tag[0]);
+        })
       : [];
     const anchors = phrasing
       ? anchorMarkdown(siblingTags.filter((tag) => ANCHOR_TAG.test(tag)))
@@ -541,7 +595,13 @@ export function markdownWithHtml(markdown: string): string {
         continue;
       }
       const following = end === undefined ? undefined : { text: source, index: end };
-      const content = markdownHtmlContent(child.value, { anchors, ruby, inTableCell, following });
+      const content = markdownHtmlContent(child.value, {
+        anchors,
+        ruby,
+        inTableCell,
+        following,
+        tags: childTags.get(child),
+      });
       if (start === undefined || end === undefined) continue;
       // Text before an outermost link is never edited, so this edit cannot overlap another.
       if (content.startsWith("[") && !linkLabel && bangBefore(source, start))
@@ -549,10 +609,8 @@ export function markdownWithHtml(markdown: string): string {
       edits.push({ start, end, content });
     }
   };
-  visit(parser.parse(markdown), false, false);
-  const result = applyMarkdownEdits(markdown, edits);
-  if (cacheable) htmlTransformCache.set(markdown, result);
-  return result;
+  visit(parse(markdown), false, false);
+  return applyMarkdownEdits(markdown, edits);
 }
 
 /** Reference definitions as authored, one line each, so a Windows destination keeps its backslashes. */
@@ -573,7 +631,7 @@ export function markdownReferenceDefinitions(markdown: string): string[] {
     if (!("children" in node)) return;
     for (const child of node.children) visit(child, quotes + (node.type === "blockquote" ? 1 : 0));
   };
-  visit(parser.parse(flattened), 0);
+  visit(parse(flattened), 0);
   return definitions;
 }
 
@@ -592,242 +650,70 @@ export function withReferenceDefinitions(
 }
 
 // Start only at the beginning of a backtick run to avoid retrying every suffix.
-const INLINE_CODE_SPAN = /(?<!`)`+([^`\r\n]+)`+/g;
+const INLINE_CODE_SPAN = /(?<!`)`+([^`]+)`+/g;
+const INLINE_CODE_SOURCE_CONTINUATION = /(?:\r\n|\r|\n)[ \t>]*/g;
 
-const INDENTED_CODE_OR_TAB = /^(?: {4}|\t)/;
-const COMPLEX_INLINE_CHARS = /[[\]<>|]/;
-
-// Single-pass scanner for transformNativeMarkdown: skips unified/remark when no candidates exist
-// or only simple inline file links need rewriting, falling back to AST on complex GFM syntax.
-function scanNativeMarkdownFast(
-  source: string,
-  fileLink: RegExp | undefined,
-  tableBreaks: boolean,
-):
-  | { readonly kind: "unchanged" }
-  | { readonly kind: "edits"; readonly edits: MarkdownEdit[] }
-  | { readonly kind: "fallback" } {
-  const drivePaths = fileLink !== inlineCodeFileLinkRegexFor(false);
-  let fence: { readonly run: string; readonly indent: number } | undefined;
-  let fastRewriteEligible = true;
-  let hasAnyCandidate = false;
-  let nonFencedPrev1 = "";
-  let nonFencedPrev2 = "";
-  const edits: MarkdownEdit[] = [];
-
-  let lineStart = 0;
-  while (lineStart <= source.length) {
-    let lineEnd = lineStart;
-    while (lineEnd < source.length && source[lineEnd] !== "\n" && source[lineEnd] !== "\r") {
-      lineEnd += 1;
-    }
-    const line = source.slice(lineStart, lineEnd);
-    const nextLineStart =
-      lineEnd >= source.length
-        ? source.length + 1
-        : source[lineEnd] === "\r" && source[lineEnd + 1] === "\n"
-          ? lineEnd + 2
-          : lineEnd + 1;
-
-    if (fence !== undefined) {
-      const run = FENCE_END.exec(line)?.[1];
-      const closes = run !== undefined && run[0] === fence.run[0] && run.length >= fence.run.length;
-      const indent = line.search(/[^ ]/);
-      if (fence.indent === 0) {
-        if (closes && indent <= 3) {
-          fence = undefined;
-          nonFencedPrev2 = "";
-          nonFencedPrev1 = "";
-        }
-        lineStart = nextLineStart;
-        continue;
-      }
-      if (BLANK_LINE.test(line)) {
-        lineStart = nextLineStart;
-        continue;
-      }
-      if (indent < fence.indent || line[indent] === "\t" || (closes && indent > 3)) {
-        return { kind: "fallback" };
-      }
-      if (closes) {
-        fence = undefined;
-        nonFencedPrev2 = "";
-        nonFencedPrev1 = "";
-      }
-      lineStart = nextLineStart;
-      continue;
-    }
-
-    const start = FENCE_START.exec(line);
-    if (start) {
-      fence = { run: start[2] ?? start[3]!, indent: start[1]!.length };
-      nonFencedPrev2 = "";
-      nonFencedPrev1 = "";
-      lineStart = nextLineStart;
-      continue;
-    }
-    if (FENCE_RUN.test(line)) {
-      return { kind: "fallback" };
-    }
-
-    if (tableBreaks && isTableDelimiterRow(line) && /[^\s>]/.test(nonFencedPrev2)) {
-      return { kind: "fallback" };
-    }
-    nonFencedPrev2 = nonFencedPrev1;
-    nonFencedPrev1 = line;
-
-    if (BLANK_LINE.test(line)) {
-      lineStart = nextLineStart;
-      continue;
-    }
-
-    if (fileLink === undefined) {
-      lineStart = nextLineStart;
-      continue;
-    }
-
-    if (INDENTED_CODE_OR_TAB.test(line)) {
-      fastRewriteEligible = false;
-    }
-
-    let index = 0;
-    let proseStart = 0;
-
-    const scanProseSegment = (segStart: number, segEnd: number) => {
-      if (segEnd <= segStart) return;
-      const segment = line.slice(segStart, segEnd);
-      if (COMPLEX_INLINE_CHARS.test(segment)) {
-        fastRewriteEligible = false;
-      }
-      const matches = absoluteFilePathMatches(segment, drivePaths);
-      if (matches.length === 0) return;
-      hasAnyCandidate = true;
-      if (!fastRewriteEligible || /[\\&]/.test(segment) || CONTAINS_BARE_AUTOLINK.test(segment)) {
-        fastRewriteEligible = false;
-        return;
-      }
-      for (const { index: matchIndex, path } of matches) {
-        const escaped = path.replace(/[\\[\]&|]/g, "\\$&");
-        edits.push({
-          start: lineStart + segStart + matchIndex,
-          end: lineStart + segStart + matchIndex + path.length,
-          content: `[${escaped}](<${escaped}>)`,
-        });
-      }
-    };
-
-    while (index < line.length) {
-      const char = line[index];
-      if (char === "\\") {
-        if (line[index + 1] === "`") {
-          fastRewriteEligible = false;
-        }
-        index += 2;
-        continue;
-      }
-      if (char === "`") {
-        scanProseSegment(proseStart, index);
-        let runEnd = index + 1;
-        while (line[runEnd] === "`") runEnd += 1;
-        const run = line.slice(index, runEnd);
-        let close = line.indexOf(run, runEnd);
-        while (close !== -1 && (line[close - 1] === "`" || line[close + run.length] === "`")) {
-          while (line[close] === "`") close += 1;
-          close = line.indexOf(run, close);
-        }
-        if (close === -1) {
-          // An unclosed backtick span may close on a later line of the same paragraph.
-          return { kind: "fallback" };
-        }
-        const rawCode = line.slice(runEnd, close);
-        const trimmedCode = rawCode.trim();
-        if (isInlineCodeFileLink(trimmedCode, fileLink)) {
-          // CommonMark strips one leading/trailing space around padded code spans; defer those.
-          if (rawCode !== trimmedCode) {
-            return { kind: "fallback" };
-          }
-          if (parseMarkdownFileLink(rawCode) !== null && !/[<>]/.test(rawCode)) {
-            hasAnyCandidate = true;
-            if (fastRewriteEligible) {
-              const escaped = rawCode.replace(/[\\[\]&|]/g, "\\$&");
-              edits.push({
-                start: lineStart + index,
-                end: lineStart + close + run.length,
-                content: `[${escaped}](<${escaped}>)`,
-              });
-            }
-          }
-        }
-        index = close + run.length;
-        proseStart = index;
-        continue;
-      }
-      index += 1;
-    }
-    scanProseSegment(proseStart, line.length);
-    lineStart = nextLineStart;
-  }
-
-  if (!hasAnyCandidate) return { kind: "unchanged" };
-  if (fastRewriteEligible) return { kind: "edits", edits };
-  return { kind: "fallback" };
+/**
+ * Whether inline code and prose may hold file paths to link. Each is one check of the whole text
+ * that decides for all of it, so text prepared in pieces passes every piece the document's.
+ */
+export interface FileLinkChecks {
+  readonly inlineCode: boolean;
+  readonly prose: boolean;
 }
 
-export function markdownWithInlineFileLinks(markdown: string, fileLink: RegExp): string {
-  return transformNativeMarkdown(markdown, fileLink, false);
-}
-
-function transformNativeMarkdown(
-  markdown: string,
-  fileLink: RegExp | undefined,
-  tableBreaks: boolean,
-): string {
-  const cacheable = markdown.length <= MAX_CACHED_MARKDOWN_LENGTH;
-  const cacheKey = cacheable
-    ? `${tableBreaks ? "1" : "0"}:${fileLink ? `${fileLink.source}/${fileLink.flags}` : ""}\u0000${markdown}`
-    : "";
-  if (cacheable) {
-    const cached = nativeTransformCache.get(cacheKey);
-    if (cached !== undefined) return cached;
-  }
-  const [bom, source] = splitLeadingBom(markdown);
-  // Fall back to AST when a leading BOM is present so source offsets stay 100% consistent.
-  const fast =
-    bom.length > 0
-      ? ({ kind: "fallback" } as const)
-      : scanNativeMarkdownFast(source, fileLink, tableBreaks);
-  if (fast.kind === "unchanged") {
-    if (cacheable) nativeTransformCache.set(cacheKey, markdown);
-    return markdown;
-  }
-  if (fast.kind === "edits") {
-    const rewritten = applyMarkdownEdits(markdown, fast.edits);
-    if (cacheable) nativeTransformCache.set(cacheKey, rewritten);
-    return rewritten;
-  }
-
-  const breakTables = tableBreaks && mayHaveTableUnderText(markdown);
-  let linkFiles = false;
-  if (fileLink) {
-    for (const [, code] of markdown.matchAll(INLINE_CODE_SPAN)) {
-      if (isInlineCodeFileLink(code!.trim(), fileLink)) {
-        linkFiles = true;
-        break;
-      }
+/** `markdown` is as `markdownForNativeParsing` returns it. */
+export function fileLinkChecks(markdown: string, fileLink: RegExp): FileLinkChecks {
+  let inlineCode = false;
+  for (const [, code] of markdown.matchAll(INLINE_CODE_SPAN)) {
+    if (
+      isInlineCodeFileLink(code!.replace(INLINE_CODE_SOURCE_CONTINUATION, " ").trim(), fileLink)
+    ) {
+      inlineCode = true;
+      break;
     }
   }
   // The host's drive path capability is in which inline code pattern the caller chose.
   const drivePaths = fileLink !== inlineCodeFileLinkRegexFor(false);
-  const linkProseFiles =
-    fileLink !== undefined && absoluteFilePathMatches(markdown, drivePaths).length > 0;
-  if (!linkFiles && !linkProseFiles && !breakTables) {
-    if (cacheable) nativeTransformCache.set(cacheKey, markdown);
-    return markdown;
-  }
+  return { inlineCode, prose: absoluteFilePathMatches(markdown, drivePaths, true).length > 0 };
+}
+
+/** Links file paths, and writes bare URLs as `<url>` for md4c (see markdownNativeAutolinks). */
+export function markdownWithInlineFileLinks(
+  markdown: string,
+  fileLink: RegExp,
+  documentChecks?: FileLinkChecks,
+): string {
+  return transformNativeMarkdown(markdown, fileLink, false, true, documentChecks);
+}
+
+function transformNativeMarkdown(
+  input: string,
+  fileLink: RegExp | undefined,
+  tableBreaks: boolean,
+  autolinks: boolean,
+  documentChecks?: FileLinkChecks,
+): string {
+  // Wrapping URLs in the tree the other edits use saves a parse; only CJK text needs its own.
+  const ownAutolinkParse = autolinks && needsOwnAutolinkParse(input);
+  const markdown = ownAutolinkParse ? markdownWithNativeAutolinks(input) : input;
+  const linkUrls = autolinks && !ownAutolinkParse && /https?:\/\//i.test(markdown);
+  const breakTables = tableBreaks && mayHaveTableUnderText(markdown);
+  const checks = fileLink ? fileLinkChecks(markdown, fileLink) : undefined;
+  const linkFiles =
+    checks !== undefined && (checks.inlineCode || documentChecks?.inlineCode === true);
+  const linkProseFiles = checks !== undefined && (checks.prose || documentChecks?.prose === true);
+  const drivePaths = fileLink !== inlineCodeFileLinkRegexFor(false);
+  if (!linkFiles && !linkProseFiles && !breakTables && !linkUrls) return markdown;
+  // Without a tree an earlier pass already parsed, URL-only edits go through the shared rewriter,
+  // which reparses only what a streaming reply added.
+  if (!linkFiles && !linkProseFiles && !breakTables && lastParse?.markdown !== markdown)
+    return markdownWithNativeAutolinks(markdown);
+  const [, source] = splitLeadingBom(markdown);
   const edits: MarkdownEdit[] = [];
   const fileEdits: MarkdownEdit[] = [];
   let rewritesPipe = false;
-  const visit = (node: MarkdownNode) => {
+  const visit = (node: MarkdownNode, math = false) => {
     if (linkFiles && node.type === "inlineCode") {
       const start = node.position?.start.offset;
       const end = node.position?.end.offset;
@@ -856,20 +742,21 @@ function transformNativeMarkdown(
     ) {
       const start = node.position.start.offset;
       const raw = source.slice(start, node.position.end.offset);
-      for (const { index, path } of absoluteFilePathMatches(raw, drivePaths)) {
+      for (const { index, path, href } of absoluteFilePathMatches(raw, drivePaths)) {
         // Source offsets stay valid for paths whose own text needs no Markdown decoding. A drive
         // path's `\` is a separator, never an escape.
         if (raw !== node.value && (isWindowsDrivePath(path) ? /&/ : /[\\&]/).test(path)) continue;
-        const escaped = path.replace(/[\\[\]&]/g, "\\$&");
+        const escape = (text: string) => text.replace(/[\\[\]&]/g, "\\$&");
         const edit = {
           start: start + index,
           end: start + index + path.length,
-          content: `[${escaped}](<${escaped}>)`,
+          content: `[${escape(path)}](<${escape(href)}>)`,
         };
         edits.push(edit);
         fileEdits.push(edit);
       }
-    } else if (node.type !== "link" && node.type !== "linkReference" && "children" in node)
+    } else if (node.type !== "link" && node.type !== "linkReference" && "children" in node) {
+      const inMath = math || (linkUrls && mayHoldNativeMath(node, source));
       node.children.forEach((child, index) => {
         const previous = node.children[index - 1];
         const start = child.position?.start;
@@ -891,17 +778,23 @@ function transformNativeMarkdown(
             content: `${markers.trimEnd()}${ending}${markers}`,
           });
         }
-        visit(child);
+        const urlEdit =
+          linkUrls && !inMath && child.type === "link"
+            ? nativeAutolinkEdit(child, node.children[index + 1], source)
+            : null;
+        if (urlEdit) {
+          edits.push(urlEdit);
+          fileEdits.push(urlEdit);
+        }
+        visit(child, inMath);
       });
+    }
   };
-  visit(parser.parse(markdown));
+  visit(parse(markdown));
   // Rewritten pipes can change table structure, so preserve the original pass ordering.
-  const result =
-    breakTables && rewritesPipe
-      ? markdownWithTableBreaks(applyMarkdownEdits(markdown, fileEdits))
-      : applyMarkdownEdits(markdown, edits);
-  if (cacheable) nativeTransformCache.set(cacheKey, result);
-  return result;
+  return breakTables && rewritesPipe
+    ? markdownWithTableBreaks(applyMarkdownEdits(markdown, fileEdits))
+    : applyMarkdownEdits(markdown, edits);
 }
 
 // A delimiter row such as `|---|:--:|`, possibly inside a blockquote or list item.
@@ -925,7 +818,7 @@ function mayHaveTableUnderText(markdown: string): boolean {
 
 /** md4c starts tables only at paragraph starts; insert breaks to match GFM. */
 export function markdownWithTableBreaks(markdown: string): string {
-  return transformNativeMarkdown(markdown, undefined, true);
+  return transformNativeMarkdown(markdown, undefined, true, false);
 }
 
 // `>` covers a destination continued on a blockquote line.
@@ -993,7 +886,7 @@ function markdownWithImageParagraphs(markdown: string): string {
     const ending = /\r\n?|\n/.exec(gap)?.[0] ?? "\n";
     edits.set(start, { start, end: start + gap.length, content: ending.repeat(2) });
   };
-  for (const block of parser.parse(markdown).children) {
+  for (const block of parse(markdown).children) {
     const blockStart = block.position?.start.offset;
     const blockEnd = block.position?.end.offset;
     if (block.type !== "paragraph" || blockStart === undefined || blockEnd === undefined) continue;
@@ -1035,70 +928,25 @@ function normalizedMarkdown(markdown: string): string {
 }
 
 export function markdownForNativeParsing(markdown: string): string {
-  return markdownWithImageParagraphs(markdownWithNativeAutolinks(normalizedMarkdown(markdown)));
+  return markdownWithImageParagraphs(normalizedMarkdown(markdown));
 }
 
 export function parseMarkdownDocument(markdown: string): Root {
-  return parser.parse(normalizedMarkdown(markdown));
+  return parse(normalizedMarkdown(markdown));
 }
 
-/**
- * The native view gives the media slot only to an image alone in a top-level paragraph and draws
- * any other image at line height, so each image moves to its own paragraph.
- */
-export function markdownWithBlockImages(markdown: string): string {
-  if (!markdown.includes("![")) return markdown;
-  const edits: MarkdownEdit[] = [];
-  for (const paragraph of parser.parse(markdown).children) {
-    const start = paragraph.position?.start.offset;
-    const end = paragraph.position?.end.offset;
-    if (paragraph.type !== "paragraph" || paragraph.children.length < 2) continue;
-    if (start === undefined || end === undefined || !paragraph.children.some(isImage)) continue;
-    // Spoilers and LaTeX math are native-only syntax remark misreads, so a split would break them.
-    if (/\|\||\$/.test(markdown.slice(start, end))) continue;
-    const runs: MarkdownNode[][] = [[]];
-    for (const child of paragraph.children) {
-      if (isImage(child)) runs.push([child], []);
-      else runs.at(-1)!.push(child);
-    }
-    const parts: string[] = [];
-    let splittable = true;
-    for (const run of runs) {
-      while (run[0]?.type === "break") run.shift();
-      while (run.at(-1)?.type === "break") run.pop();
-      const part = markdown
-        .slice(run[0]?.position?.start.offset ?? 0, run.at(-1)?.position?.end.offset ?? 0)
-        .trim();
-      if (!part) continue;
-      // Text that would open a different block on its own (a heading, list, definition) stays put.
-      if (!isImage(run[0]!)) {
-        const alone = parser.parse(part).children;
-        if (alone.length !== 1 || alone[0]!.type !== "paragraph") {
-          splittable = false;
-          break;
-        }
-      }
-      parts.push(part);
-    }
-    if (splittable) edits.push({ start, end, content: parts.join("\n\n") });
-  }
-  return applyMarkdownEdits(markdown, edits);
-}
-
-export function markdownForNativeRendering(markdown: string, fileLink: RegExp): string {
-  const cacheable = markdown.length <= MAX_CACHED_MARKDOWN_LENGTH;
-  const cacheKey = cacheable ? `${fileLink.source}/${fileLink.flags}\u0000${markdown}` : "";
-  if (cacheable) {
-    const cached = nativeRenderingCache.get(cacheKey);
-    if (cached !== undefined) return cached;
-  }
-  const result = transformNativeMarkdown(
-    markdownWithBlockImages(markdownForNativeParsing(markdown)),
+export function markdownForNativeRendering(
+  markdown: string,
+  fileLink: RegExp | undefined,
+  documentChecks?: FileLinkChecks,
+): string {
+  return transformNativeMarkdown(
+    markdownForNativeParsing(markdown),
     fileLink,
     true,
+    true,
+    documentChecks,
   );
-  if (cacheable) nativeRenderingCache.set(cacheKey, result);
-  return result;
 }
 
 /** Native media slots only cover standalone images; nested file embeds must become links. */
@@ -1108,7 +956,7 @@ export function markdownWithFileEmbeds(
 ): { markdown: string; fileHrefs: ReadonlySet<string> } {
   const fileHrefs = new Set<string>();
   if (!markdown.includes("![")) return { markdown, fileHrefs };
-  const root = parser.parse(markdown);
+  const root = parse(markdown);
   const topLevelBlocks = new Set<MarkdownNode>(root.children);
   const definitions = new Map<string, string>();
   const collect = (node: MarkdownNode) => {
@@ -1146,8 +994,6 @@ export function markdownWithFileEmbeds(
   visit(root);
   return { markdown: applyMarkdownEdits(markdown, edits), fileHrefs };
 }
-
-const DIRECTION_MARK = { ltr: "‎", rtl: "‏" } as const;
 
 // Like web, an inline formula only counts when the prose around it gives no direction.
 function proseText(node: MarkdownNode, skipMath: boolean): string {
@@ -1206,8 +1052,7 @@ export function markdownWithTextDirection(markdown: string, math = false): strin
     if (cached !== undefined) return cached;
   }
   const edits: MarkdownEdit[] = [];
-  const root =
-    math && mayContainMath(markdown) ? parseMarkdownWithMath(markdown) : parser.parse(markdown);
+  const root = math && mayContainMath(markdown) ? parseMarkdownWithMath(markdown) : parse(markdown);
   for (const block of root.children) {
     if (block.type === "code" || block.type === "html") continue;
     const direction =
@@ -1521,7 +1366,7 @@ export function markdownWithLiteralSingleTildes(markdown: string): string {
     if (node.type === "link" && markdown[node.position?.start.offset ?? 0] !== "[") return;
     node.children.forEach(visit);
   };
-  visit(parser.parse(markdown));
+  visit(parse(markdown));
   edits.sort((a, b) => a.start - b.start);
   return applyMarkdownEdits(markdown, edits);
 }

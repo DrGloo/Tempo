@@ -1,8 +1,5 @@
-import {
-  IssueTrackerAccountId,
-  IssueTrackerKind,
-  MAX_ISSUE_TRACKER_ADDITIONAL_SCOPES,
-} from "@drgloo/contracts";
+import { IssueTrackerAccountId, IssueTrackerKind } from "@drgloo/contracts/issue";
+import { MAX_ISSUE_TRACKER_ADDITIONAL_SCOPES } from "@drgloo/contracts/issue";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

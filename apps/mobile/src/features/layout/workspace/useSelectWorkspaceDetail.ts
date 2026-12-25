@@ -1,4 +1,4 @@
-import { EnvironmentId, ThreadId } from "@drgloo/contracts";
+import { EnvironmentId, ThreadId } from "@drgloo/contracts/baseSchemas";
 import { useNavigation } from "@react-navigation/native";
 import { useAdaptiveWorkspaceLayout } from "../adaptive-workspace-context";
 import { startOpeningEnvironmentThread } from "../../../state/threads";

@@ -1,5 +1,5 @@
 import type { ThreadReferenceCopyTarget } from "@drgloo/client-runtime/thread-reference";
-import type { ScopedThreadRef } from "@drgloo/contracts";
+import { type ScopedThreadRef } from "@drgloo/contracts/environment";
 import {
   buildNewThreadLink,
   promptLinkDeepLink,

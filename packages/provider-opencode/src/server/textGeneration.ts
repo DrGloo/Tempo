@@ -2,12 +2,10 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Schema from "effect/Schema";
 
-import {
-  NonNegativeInt,
-  ProviderDriverKind,
-  settingsSecretLiteral,
-  TextGenerationError,
-} from "@drgloo/contracts";
+import { NonNegativeInt } from "@drgloo/contracts/baseSchemas";
+import { TextGenerationError } from "@drgloo/contracts/git";
+import { ProviderDriverKind } from "@drgloo/contracts/providerInstance";
+import { settingsSecretLiteral } from "@drgloo/contracts/settingsSecretValue";
 import { brokenVersionDetail } from "@drgloo/provider-core/server/compatibility";
 import type { OpenCodeSettings } from "../settings.ts";
 import { getModelSelectionStringOptionValue } from "@drgloo/shared/model";

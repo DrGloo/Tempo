@@ -1,8 +1,6 @@
-import {
-  DEFAULT_SERVER_SETTINGS,
-  type ScopedProjectRef,
-  type TempoProjectFile,
-} from "@drgloo/contracts";
+import type { ScopedProjectRef } from "@drgloo/contracts/environment";
+import { DEFAULT_SERVER_SETTINGS } from "@drgloo/contracts/settings";
+import type { TempoProjectFile } from "@drgloo/contracts/tempoProjectFile";
 import { resolveNewThreadEnvMode, resolveProjectSettings } from "@drgloo/shared/projectSettings";
 
 import type { DraftSessionState } from "../composerDraftStore";

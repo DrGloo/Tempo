@@ -7,14 +7,11 @@ import {
 import { discoverGrokSkills, leadingGrokSkillMention } from "./skills.ts";
 import * as HostProcess from "@drgloo/shared/HostProcess";
 import { resolveSelfInvocation, type SelfInvocation } from "@drgloo/shared/nodeRuntime";
-import {
-  defaultInstanceIdForDriver,
-  NonNegativeInt,
-  ProviderDriverKind,
-  type OrchestrationV2ProviderCapabilities,
-  type RuntimeMode,
-  type ThreadTokenUsageSnapshot,
-} from "@drgloo/contracts";
+import { NonNegativeInt } from "@drgloo/contracts/baseSchemas";
+import { type OrchestrationV2ProviderCapabilities } from "@drgloo/contracts/orchestrationV2";
+import { defaultInstanceIdForDriver, ProviderDriverKind } from "@drgloo/contracts/providerInstance";
+import { type RuntimeMode } from "@drgloo/contracts/providerPolicy";
+import { type ThreadTokenUsageSnapshot } from "@drgloo/contracts/providerRuntime";
 import { GrokSettings } from "../settings.ts";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";

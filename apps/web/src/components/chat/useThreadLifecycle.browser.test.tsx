@@ -1,7 +1,7 @@
 import * as Cause from "effect/Cause";
 import { scopedThreadKey, scopeThreadRef } from "@drgloo/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@drgloo/client-runtime/state/shell";
-import { EnvironmentId, ThreadId } from "@drgloo/contracts";
+import { EnvironmentId, ThreadId } from "@drgloo/contracts/baseSchemas";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 

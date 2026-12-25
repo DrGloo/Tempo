@@ -1,11 +1,9 @@
-import {
-  DefaultThemePreference,
-  EnvironmentThemeFile,
-  EnvironmentThemeId,
-  OrchestratorMcpFailure,
-} from "@drgloo/contracts";
+import { OrchestratorMcpFailure } from "@drgloo/contracts/orchestratorMcp";
+import { EnvironmentThemeFile, EnvironmentThemeId } from "@drgloo/contracts/server";
+import { DefaultThemePreference } from "@drgloo/contracts/settings";
 import * as Schema from "effect/Schema";
-import { Tool, Toolkit } from "effect/ai";
+import * as Tool from "effect/ai/Tool";
+import * as Toolkit from "effect/ai/Toolkit";
 import * as EnvironmentTheme from "../../../environmentTheme.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as ThreadCommandExecutor from "../../../orchestration-v2/ThreadCommandExecutor.ts";

@@ -1,9 +1,6 @@
-import {
-  ModelSelection,
-  OrchestrationV2ThreadProjection,
-  ProviderSessionId,
-  ThreadId,
-} from "@drgloo/contracts";
+import { ProviderSessionId, ThreadId } from "@drgloo/contracts/baseSchemas";
+import { ModelSelection } from "@drgloo/contracts/modelSelection";
+import { OrchestrationV2ThreadProjection } from "@drgloo/contracts/orchestrationV2";
 import { modelSelectionsEqual } from "@drgloo/shared/model";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

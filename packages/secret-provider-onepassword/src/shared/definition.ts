@@ -1,4 +1,4 @@
-import { SecretProviderKind } from "@drgloo/contracts";
+import { SecretProviderKind } from "@drgloo/contracts/settings";
 import { defineSecretProvider } from "@drgloo/secret-provider-core/shared/definition";
 import * as Schema from "effect/Schema";
 

@@ -1,9 +1,7 @@
-import type {
-  ModelCapabilities,
-  ModelTier,
-  ProviderDriverKind,
-  ServerProviderModel,
-} from "@drgloo/contracts";
+import type { ModelCapabilities } from "@drgloo/contracts/model";
+import type { ProviderDriverKind } from "@drgloo/contracts/providerInstance";
+import type { ServerProviderModel } from "@drgloo/contracts/server";
+import { type ModelTier } from "@drgloo/contracts/autoRouting";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 

@@ -1,6 +1,8 @@
-import { EnvironmentId, type ServerConfig } from "@drgloo/contracts";
+import { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import type { ServerConfig } from "@drgloo/contracts/server";
 import type { SnoozePresetSetting } from "@drgloo/contracts/settings";
-import { Atom, AtomRegistry } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { describe, expect, it } from "vite-plus/test";
 
 import { createThreadListEnvironmentsAtom } from "./threadListEnvironments.ts";

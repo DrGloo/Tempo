@@ -1,13 +1,18 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentPresentation } from "@drgloo/client-runtime/connection";
+import type {
+  EnvironmentConnectionPresentation,
+  EnvironmentPresentation,
+} from "@drgloo/client-runtime/connection";
 import {
   createEnvironmentPresentationAtoms,
   createEnvironmentSummaryAtoms,
 } from "@drgloo/client-runtime/state/presentation";
-import type { EnvironmentId, HostPressure, ServerConfig } from "@drgloo/contracts";
-import { isAgentMcpServerOff } from "@drgloo/shared/agentTools";
+import { createMcpFailuresAtom } from "@drgloo/client-runtime/tools-settings";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import type { HostPressure } from "@drgloo/contracts/resourceTelemetry";
+import type { ServerConfig } from "@drgloo/contracts/server";
 import * as Option from "effect/Option";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { shallow } from "zustand/shallow";
 
 import { environmentCatalog } from "../connection/catalog";
@@ -34,30 +39,10 @@ export const environmentPresentations = createEnvironmentPresentationAtoms({
   serverConfigValueAtom: presentationConfigAtom,
 });
 
-export const mcpFailuresByEnvironmentAtom = Atom.make((get) => {
-  const presentations = get(environmentPresentations.presentationsAtom);
-  return [...get(providersByEnvironmentIgnoringCheckedAtAtom)].flatMap(
-    ([environmentId, providers]) => {
-      const environment = presentations.get(environmentId);
-      if (environment?.connection.phase !== "connected") return [];
-      const settings = environment.serverConfig?.settings;
-      if (!settings) return [];
-      const failures = providers.flatMap((provider) =>
-        !provider.enabled
-          ? []
-          : (provider.mcpStartupFailures ?? [])
-              .filter(({ name }) => !isAgentMcpServerOff(settings, name))
-              .map((failure) => ({
-                ...failure,
-                instanceId: provider.instanceId,
-                provider: provider.displayName ?? provider.driver,
-              })),
-      );
-      if (!failures.length) return [];
-      return [{ environmentId, label: environment.entry.target.label, failures }];
-    },
-  );
-}).pipe(Atom.withLabel("web-mcp-startup-failures"));
+export const mcpFailuresByEnvironmentAtom = createMcpFailuresAtom({
+  presentationsAtom: environmentPresentations.presentationsAtom,
+  providersByEnvironmentAtom: providersByEnvironmentIgnoringCheckedAtAtom,
+});
 
 export const hasMcpFailuresAtom = Atom.make((get) => get(mcpFailuresByEnvironmentAtom).length > 0);
 
@@ -100,6 +85,10 @@ export const environmentUnreachableAtom = Atom.family((environmentId: Environmen
   }),
 );
 
+const EMPTY_ENVIRONMENT_CONNECTION_ATOM = Atom.make<EnvironmentConnectionPresentation | null>(
+  null,
+).pipe(Atom.withLabel("web-environment-connection:empty"));
+
 export function useEnvironmentPresentation(environmentId: EnvironmentId | null) {
   const catalog = useAtomValue(environmentCatalog.catalogValueAtom);
   const presentation = useAtomValue(
@@ -111,4 +100,14 @@ export function useEnvironmentPresentation(environmentId: EnvironmentId | null) 
     isReady: catalog.isReady,
     presentation,
   };
+}
+
+export function useEnvironmentConnection(environmentId: EnvironmentId | null) {
+  const isReady = useAtomValue(environmentCatalog.catalogValueAtom, (catalog) => catalog.isReady);
+  const connection = useAtomValue(
+    environmentId === null
+      ? EMPTY_ENVIRONMENT_CONNECTION_ATOM
+      : environmentPresentations.connectionAtom(environmentId),
+  );
+  return { isReady, connection };
 }

@@ -1,6 +1,6 @@
-import type { DesktopBridge, DesktopUpdateState } from "@drgloo/contracts";
-import { m, type MessageResolver } from "~/i18n/messages";
+import type { DesktopBridge, DesktopUpdateState } from "@drgloo/contracts/ipc";
 import { msg, T } from "gt-react";
+import { m, type MessageResolver } from "~/i18n/messages";
 import { ArrowRightIcon } from "lucide-react";
 
 import {

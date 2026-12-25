@@ -1,6 +1,13 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentId, HostPressureLevel, HostResourcesSnapshot } from "@drgloo/contracts";
-import { AsyncResult, Atom } from "effect/reactivity";
+import {
+  type HostStorageSummary,
+  percentOf,
+  summarizeHostStorage,
+} from "@drgloo/client-runtime/host-storage";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import type { HostPressureLevel, HostResourcesSnapshot } from "@drgloo/contracts/resourceTelemetry";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { useGT } from "gt-react";
 import { use, useState, useSyncExternalStore } from "react";
 
@@ -8,11 +15,6 @@ import { formatBytes } from "../../lib/formatBytes";
 import { environmentHostPressureAtom, environmentPresentations } from "../../state/presentation";
 import { serverEnvironment } from "../../state/server";
 import { HiddenThreadContext } from "./backgroundThread";
-import {
-  type HostStorageSummary,
-  percentOf,
-  summarizeHostStorage,
-} from "./ThreadDetailsMachineLoad.logic";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
 import { UsageRow, type UsageTone } from "./ThreadDetailsUsage";
 
@@ -47,9 +49,6 @@ function DiskTooltip({
   const gt = useGT();
   const primaryFree = formatBytes(storage.primary.freeBytes);
   const primaryTotal = formatBytes(storage.primary.totalBytes);
-  const totalUsed = formatBytes(storage.usedAllBytes);
-  const totalCapacity = formatBytes(storage.totalAllBytes);
-  const totalFree = formatBytes(storage.freeAllBytes);
   const diskCount = storage.disks.length;
   const hasWarning = diskPressure === "severe" || diskPressure === "elevated";
   const warningFreeBytes =
@@ -68,7 +67,10 @@ function DiskTooltip({
 
   let summaryHeadline: string;
   let summaryDetail: string;
-  if (diskCount > 1) {
+  if (diskCount > 1 && storage.combined !== null) {
+    const totalUsed = formatBytes(storage.combined.usedBytes);
+    const totalCapacity = formatBytes(storage.combined.totalBytes);
+    const totalFree = formatBytes(storage.combined.freeBytes);
     summaryHeadline = gt(
       "{free} free across {count, plural, one {{count} disk} other {{count} disks}}",
       { free: totalFree, count: diskCount },
@@ -76,12 +78,12 @@ function DiskTooltip({
     summaryDetail = gt("{used} / {total} used ({percent}%)", {
       used: totalUsed,
       total: totalCapacity,
-      percent: storage.allUsedPercent,
+      percent: storage.combined.usedPercent,
     });
   } else if (singleDiskMatchesGauge) {
-    summaryHeadline = gt("{free} free of {total}", { free: totalFree, total: totalCapacity });
+    summaryHeadline = gt("{free} free of {total}", { free: primaryFree, total: primaryTotal });
     summaryDetail = gt("{percent}% used · 1 disk · {name}", {
-      percent: storage.allUsedPercent,
+      percent: storage.primary.usedPercent,
       name: storage.disks[0]!.displayName,
     });
   } else {
@@ -124,7 +126,12 @@ function DiskTooltip({
           {storage.disks.map((disk) => (
             <div key={disk.mount} className="col-span-3 grid grid-cols-subgrid items-baseline">
               <span className="flex min-w-0 items-baseline gap-1.5">
-                <span className="truncate text-foreground">{disk.displayName}</span>
+                <span
+                  dir={disk.displayName === disk.mount ? "ltr" : "auto"}
+                  className="truncate text-foreground"
+                >
+                  {disk.displayName}
+                </span>
                 {disk.isTempoStorage ? (
                   <span className="shrink-0 text-3xs text-muted-foreground">Tempo</span>
                 ) : null}

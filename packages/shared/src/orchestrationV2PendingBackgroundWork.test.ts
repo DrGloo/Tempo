@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
-import { ProviderInstanceId, ProviderThreadId } from "@drgloo/contracts";
+import { ProviderThreadId } from "@drgloo/contracts/baseSchemas";
+import { ProviderInstanceId } from "@drgloo/contracts/providerInstance";
 import {
   backgroundWorkHoldsCompletion,
   derivePendingBackgroundWork,

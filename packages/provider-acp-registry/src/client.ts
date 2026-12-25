@@ -1,4 +1,4 @@
-import { ProviderDriverKind } from "@drgloo/contracts";
+import { ProviderDriverKind } from "@drgloo/contracts/providerInstance";
 import { defineProviderClient } from "@drgloo/provider-core/client";
 
 import { AcpRegistrySettings } from "./settings.ts";

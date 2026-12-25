@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@drgloo/contracts";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
 import { m } from "~/i18n/messages";
 import { appSignInTargetForRemote } from "@drgloo/client-runtime/source-control-clients";
 import { runAtomCommand } from "@drgloo/client-runtime/state/runtime";

@@ -1,7 +1,7 @@
-import type { DiscoveredLocalServer } from "@drgloo/contracts";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import type { DiscoveredLocalServer } from "@drgloo/contracts/preview";
 import { isLoopbackHost } from "@drgloo/shared/preview";
 
-import type { EnvironmentId } from "@drgloo/contracts";
 import { resolveDiscoveredServerUrl } from "~/browser/browserTargetResolver";
 import { useDiscoveredPortsState } from "~/portDiscoveryState";
 

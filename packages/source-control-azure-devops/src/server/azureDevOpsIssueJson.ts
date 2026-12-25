@@ -16,7 +16,7 @@ import type {
   IssueReaction,
   IssueReactionContent,
   IssueState,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/issue";
 import { decodeJsonResult } from "@drgloo/shared/schemaJson";
 import type { TrackerIssueSummary } from "@drgloo/source-control-core/server/IssueTracker";
 

@@ -1,4 +1,5 @@
-import { ProjectId, ProviderInstanceId } from "@drgloo/contracts";
+import { ProjectId } from "@drgloo/contracts/baseSchemas";
+import { ProviderInstanceId } from "@drgloo/contracts/providerInstance";
 import { describe, expect, it } from "vite-plus/test";
 
 import { serializeComposerMessageForServer } from "./composerContext";

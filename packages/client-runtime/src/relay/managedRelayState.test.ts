@@ -1,4 +1,4 @@
-import { EnvironmentId } from "@drgloo/contracts";
+import { EnvironmentId } from "@drgloo/contracts/baseSchemas";
 import {
   type RelayClientDeviceRecord,
   type RelayClientEnvironmentRecord,

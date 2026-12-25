@@ -35,6 +35,22 @@ import {
 } from "./features/keyboard/HardwareKeyboardCommandProvider";
 import { NewTaskFlowProvider } from "./features/threads/new-task-flow-provider";
 import { newTaskFlowKey } from "./features/threads/new-task-flow-state";
+import { SettingsThreadRowsRouteScreen } from "./features/settings/SettingsThreadRowsRouteScreen";
+import { SettingsProviderEnvironmentsRouteScreen } from "./features/settings/SettingsProviderEnvironmentsRouteScreen";
+import { SettingsProviderModelsRouteScreen } from "./features/settings/SettingsProviderModelsRouteScreen";
+import { SettingsProviderRouteScreen } from "./features/settings/SettingsProviderRouteScreen";
+import { SettingsProviderSessionsRouteScreen } from "./features/settings/SettingsProviderSessionsRouteScreen";
+import { SettingsAccessClientRouteScreen } from "./features/settings/access/SettingsAccessClientRouteScreen";
+import {
+  SettingsAccessPermissionsRouteScreen,
+  SettingsAccessRouteScreen,
+} from "./features/settings/access/SettingsAccessRouteScreen";
+import { SettingsPairingLinkRouteScreen } from "./features/settings/access/SettingsPairingLinkRouteScreen";
+import { SettingsTextGeneratorModelsRouteScreen } from "./features/settings/SettingsTextGeneratorModelsRouteScreen";
+import { SettingsTextGeneratorRouteScreen } from "./features/settings/SettingsTextGeneratorRouteScreen";
+import { SettingsUsageSourceRouteScreen } from "./features/settings/SettingsUsageSourceRouteScreen";
+import { SettingsToolsServerRouteScreen } from "./features/settings/SettingsToolsServerRouteScreen";
+import { SettingsToolsRouteScreen } from "./features/settings/SettingsToolsRouteScreen";
 import { SettingsEnvironmentFilterProvider } from "./features/settings/settings-environment-filter";
 import { openSettings, settingsOpenIn } from "./features/settings/settings-navigation";
 import { DEFAULT_SETTINGS_PAGE } from "./features/layout/workspace/workspace-tab-navigation";
@@ -643,6 +659,10 @@ const ROUTE_TITLES: Readonly<Record<string, string>> = {
   Settings: msg("Settings"),
   SettingsEnvironments: msg("Environments"),
   SettingsEnvironmentDetail: msg("Environment"),
+  SettingsAccess: msg("Sharing & access"),
+  SettingsAccessClient: msg("Client"),
+  SettingsAccessPermissions: msg("Your permissions"),
+  SettingsPairingLink: msg("New pairing link"),
   SettingsEnvironmentNewThreads: msg("Threads"),
   SettingsEnvironmentSourceControl: msg("Source control & issues"),
   SettingsSourceControlProvider: msg("Provider", {
@@ -653,12 +673,19 @@ const ROUTE_TITLES: Readonly<Record<string, string>> = {
   SettingsWorktrees: msg("Worktrees"),
   SettingsLabs: msg("Labs"),
   SettingsProviderAccounts: msg("Providers"),
+  SettingsProviderEnvironments: msg("Account"),
+  SettingsUsageSource: msg("Usage source"),
+  SettingsTextGenerator: msg("Text generator"),
+  SettingsProviderModels: msg("Models"),
+  SettingsProviderSessions: msg("Native sessions"),
+  SettingsProvider: msg("Provider", { $context: "settings page of one coding agent provider" }),
   SettingsEnvironmentMaintenance: msg("Maintenance"),
   SettingsThreads: msg("Threads"),
   SettingsAbout: msg("About"),
   SettingsEnvironmentNew: msg("Add Environment"),
   SettingsArchive: msg("Archive", { $context: "noun, settings page of archived threads" }),
   SettingsNavigation: msg("Navigation tabs"),
+  SettingsThreadRows: msg("Thread rows"),
   SettingsAppearance: msg("Appearance"),
   SettingsProjectGrouping: msg("General"),
   SettingsOrganization: msg("General"),
@@ -669,6 +696,8 @@ const ROUTE_TITLES: Readonly<Record<string, string>> = {
   SettingsVoiceAdvanced: msg("Advanced"),
   SettingsFollowUp: msg("Chat", { $context: "noun, settings page title" }),
   SettingsScheduledTasks: msg("Scheduled tasks"),
+  SettingsTools: msg("Tools"),
+  SettingsToolsServer: msg("MCP server"),
   SettingsScheduledTaskNew: msg("New scheduled task"),
   SettingsScheduledTaskEdit: msg("Edit scheduled task"),
   SettingsScheduledTaskBranch: msg("Base branch"),
@@ -729,6 +758,23 @@ const SETTINGS_SCREENS = {
     linking: "settings/environments/:environmentId",
     options: settingsPage(),
   }),
+  SettingsAccess: createNativeStackScreen({
+    screen: SettingsAccessRouteScreen,
+    linking: "settings/access",
+    options: settingsPage(),
+  }),
+  SettingsAccessClient: createNativeStackScreen({
+    screen: SettingsAccessClientRouteScreen,
+    options: settingsPage(),
+  }),
+  SettingsAccessPermissions: createNativeStackScreen({
+    screen: SettingsAccessPermissionsRouteScreen,
+    options: settingsPage(),
+  }),
+  SettingsPairingLink: createNativeStackScreen({
+    screen: SettingsPairingLinkRouteScreen,
+    options: settingsPage(),
+  }),
   // Old links to New threads and Agent behavior open Threads, which absorbed them.
   SettingsEnvironmentNewThreads: createNativeStackScreen({
     screen: SettingsThreadsRouteScreenLazy,
@@ -768,6 +814,30 @@ const SETTINGS_SCREENS = {
     linking: "settings/provider-accounts",
     options: settingsPage(),
   }),
+  SettingsProviderEnvironments: createNativeStackScreen({
+    screen: SettingsProviderEnvironmentsRouteScreen,
+    options: settingsPage(),
+  }),
+  SettingsTextGenerator: createNativeStackScreen({
+    screen: SettingsTextGeneratorRouteScreen,
+    options: settingsPage(),
+  }),
+  SettingsUsageSource: createNativeStackScreen({
+    screen: SettingsUsageSourceRouteScreen,
+    options: settingsPage(),
+  }),
+  SettingsProviderSessions: createNativeStackScreen({
+    screen: SettingsProviderSessionsRouteScreen,
+    options: settingsPage(),
+  }),
+  SettingsProvider: createNativeStackScreen({
+    screen: SettingsProviderRouteScreen,
+    options: settingsPage(),
+  }),
+  SettingsProviderModels: createNativeStackScreen({
+    screen: SettingsProviderModelsRouteScreen,
+    options: settingsPage(),
+  }),
   SettingsEnvironmentMaintenance: createNativeStackScreen({
     screen: SettingsEnvironmentMaintenanceRouteScreenLazy,
     linking: "settings/maintenance",
@@ -796,6 +866,11 @@ const SETTINGS_SCREENS = {
   SettingsNavigation: createNativeStackScreen({
     screen: SettingsNavigationRouteScreenLazy,
     linking: "settings/navigation-tabs",
+    options: settingsPage(),
+  }),
+  SettingsThreadRows: createNativeStackScreen({
+    screen: SettingsThreadRowsRouteScreen,
+    linking: "settings/thread-rows",
     options: settingsPage(),
   }),
   SettingsAppearance: createNativeStackScreen({
@@ -838,6 +913,10 @@ const SETTINGS_SCREENS = {
     linking: "settings/voice/advanced",
     options: settingsPage(),
   }),
+  SettingsTextGeneratorModels: createNativeStackScreen({
+    screen: SettingsTextGeneratorModelsRouteScreen,
+    options: SEARCH_SHEET_ROUTE,
+  }),
   SettingsVoiceModels: createNativeStackScreen({
     screen: SettingsVoiceModelsRouteScreenLazy,
     options: SEARCH_SHEET_ROUTE,
@@ -845,6 +924,15 @@ const SETTINGS_SCREENS = {
   SettingsFollowUp: createNativeStackScreen({
     screen: SettingsFollowUpRouteScreenLazy,
     linking: "settings/follow-ups",
+    options: settingsPage(),
+  }),
+  SettingsTools: createNativeStackScreen({
+    screen: SettingsToolsRouteScreen,
+    linking: "settings/tools",
+    options: settingsPage(),
+  }),
+  SettingsToolsServer: createNativeStackScreen({
+    screen: SettingsToolsServerRouteScreen,
     options: settingsPage(),
   }),
   SettingsScheduledTasks: createNativeStackScreen({

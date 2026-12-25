@@ -1,14 +1,11 @@
-import type { SnapShotSource } from "@drgloo/contracts";
+import type { AssetCreateUrlResult, AssetResource } from "@drgloo/contracts/assets";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import type { SnapShotSource } from "@drgloo/contracts/chatAttachment";
+import type { ScopedThreadRef } from "@drgloo/contracts/environment";
 import { m } from "~/i18n/messages";
 
 import type { ComposerFileAttachment } from "../../composerDraftStore";
 import { type ChatFileAttachment, type ChatImageAttachment, isVideoAttachment } from "../../types";
-import type {
-  AssetCreateUrlResult,
-  AssetResource,
-  EnvironmentId,
-  ScopedThreadRef,
-} from "@drgloo/contracts";
 import { imageMimeType } from "@drgloo/shared/image";
 import { videoMimeType } from "@drgloo/shared/video";
 import { msg } from "gt-react";

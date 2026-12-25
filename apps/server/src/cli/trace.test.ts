@@ -104,13 +104,15 @@ it("drops spans that ended outside the window and counts unreadable lines", () =
     "{not json",
     JSON.stringify({ name: "no-duration" }),
     JSON.stringify({ name: "far-future", durationMs: 1, endTimeUnixNano: "9".repeat(22) }),
+    JSON.stringify({ name: "blank-end", durationMs: 1, endTimeUnixNano: "" }),
+    JSON.stringify({ name: "space-end", durationMs: 1, endTimeUnixNano: "   " }),
     JSON.stringify({ name: "at-cutoff", durationMs: 4, endTimeUnixNano: String(cutoff) }),
     JSON.stringify({ name: "now", durationMs: 2, endTimeUnixNano: String(nextMs - 1n) }),
     JSON.stringify({ name: "next-ms", durationMs: 1, endTimeUnixNano: String(nextMs) }),
   ].forEach(summarizer.addLine);
   const summary = summarizer.finish();
 
-  assert.strictEqual(summary.skippedLineCount, 3);
+  assert.strictEqual(summary.skippedLineCount, 5);
   assert.deepStrictEqual(
     summary.spans.map((entry) => [entry.name, entry.count]),
     [
@@ -246,5 +248,42 @@ it("uses singular nouns only for counts of one", () => {
       "Skipped 2 lines that are not spans.",
       "2 more span names. Use --limit to show more.",
     ],
+  );
+});
+
+it("counts interrupted and failed spans from exit, attributes, and status", () => {
+  const summarizer = makeTraceSpanSummary();
+  const endTimeUnixNano = "1000000";
+  [
+    span("work", 1, 1, "Interrupted"),
+    span("work", 1, 1, "Failure"),
+    JSON.stringify({
+      name: "work",
+      durationMs: 1,
+      endTimeUnixNano,
+      attributes: { "effect.fiber.interrupted": true },
+    }),
+    JSON.stringify({
+      name: "work",
+      durationMs: 1,
+      endTimeUnixNano,
+      status: { code: "1", message: "Interrupted" },
+    }),
+    JSON.stringify({ name: "work", durationMs: 1, endTimeUnixNano, status: { code: "2" } }),
+    JSON.stringify({ name: "work", durationMs: 1, endTimeUnixNano: "1500000.5" }),
+    JSON.stringify({ name: "work", durationMs: 1, endTimeUnixNano, status: { code: 2 } }),
+    JSON.stringify({ name: "work", durationMs: 1, endTimeUnixNano, exit: "Failure" }),
+  ].forEach(summarizer.addLine);
+  const summary = summarizer.finish();
+
+  assert.strictEqual(summary.skippedLineCount, 2);
+  assert.deepStrictEqual(
+    summary.spans.map(({ name, count, interrupted, failures }) => ({
+      name,
+      count,
+      interrupted,
+      failures,
+    })),
+    [{ name: "work", count: 6, interrupted: 3, failures: 2 }],
   );
 });

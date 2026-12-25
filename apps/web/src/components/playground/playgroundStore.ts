@@ -1,4 +1,5 @@
-import { type EnvironmentId, type PlaygroundCommand, type PlaygroundRoom } from "@drgloo/contracts";
+import { type EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import { type PlaygroundCommand, type PlaygroundRoom } from "@drgloo/contracts/playground";
 import { runAtomCommand, squashAtomCommandFailure } from "@drgloo/client-runtime/state/runtime";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { serverEnvironment } from "../../state/server";

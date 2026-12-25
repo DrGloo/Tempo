@@ -1,20 +1,17 @@
 import { act, useEffect, useState, type ComponentType, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
+import { SOURCE_CONTROL_MEDIA_ASSET } from "@drgloo/contracts/assets";
+import { AuthFilesystemReadScope } from "@drgloo/contracts/auth";
+import { EnvironmentId, ThreadId } from "@drgloo/contracts/baseSchemas";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import type { downloadAttachmentForPreview } from "../../lib/attachmentDownload";
+import { requireNativeModule } from "expo";
+import { type AttachmentPreviewFile } from "../../lib/attachmentDownload";
 import {
   AssetSourceControlMediaUrlValidationError,
   AssetWorkspaceAssetNotFoundError,
-  AuthFilesystemReadScope,
-  EnvironmentId,
-  SOURCE_CONTROL_MEDIA_ASSET,
-  ThreadId,
-} from "@drgloo/contracts";
-import { AsyncResult } from "effect/reactivity";
-import { requireNativeModule } from "expo";
-import type {
-  AttachmentPreviewFile,
-  downloadAttachmentForPreview,
-} from "../../lib/attachmentDownload";
+} from "@drgloo/contracts/assets";
 import type { downloadAndShareAttachment } from "../../lib/attachmentDownload";
 import type { useMediaActions } from "../../state/mediaActions";
 

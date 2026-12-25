@@ -10,11 +10,11 @@ import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 
+import { EnvironmentHttpApi } from "@drgloo/contracts/environmentHttp";
 import {
-  EnvironmentHttpApi,
   ScheduledTaskWebhookDeliveryId,
   ScheduledTaskError,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/scheduledTask";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as Workflows from "../workflows/Workflows.ts";
 import { makeScheduledTaskServiceLayer } from "../../testkit/ScheduledTaskHarness.ts";

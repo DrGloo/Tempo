@@ -214,7 +214,7 @@ const config: ExpoConfig = {
   slug: "tempo",
   platforms: ["ios", "android"],
   scheme: variant.scheme,
-  version: repoEnv.TEMPO_MOBILE_VERSION ?? "2.6.2",
+  version: repoEnv.TEMPO_MOBILE_VERSION ?? "2.6.3",
   runtimeVersion: {
     // Skip costly fingerprinting on dev launches; preview and production OTAs require matching native projects.
     policy: runtimeVersionPolicy,
@@ -236,7 +236,7 @@ const config: ExpoConfig = {
     // Set TEMPO_IOS_TEAM_ID to sign with your team; a Personal Team cannot sign App Groups.
     ...(appleTeamId ? { appleTeamId } : {}),
     entitlements: {
-      "keychain-access-groups": [`$(AppIdentifierPrefix)${variant.iosBundleIdentifier}`],
+      "keychain-access-groups": [`$(AppIdentifierPrefix)${iosBundleIdentifier}`],
     },
     infoPlist: {
       UISupportedInterfaceOrientations: [

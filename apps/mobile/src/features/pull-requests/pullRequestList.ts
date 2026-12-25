@@ -1,9 +1,11 @@
-import { pullRequestListCoveredRepositories } from "@drgloo/client-runtime/pull-request-list";
-import { pullRequestListRowsAreEqual } from "@drgloo/client-runtime/pull-request-list";
-import { pullRequestFilterChoices } from "@drgloo/client-runtime/pull-request-list";
-import { foldSearchText } from "@drgloo/shared/path";
-import { pullRequestListKey } from "@drgloo/client-runtime/pull-request-list";
-
+import {
+  pullRequestListKey,
+  sortByUpdatedAtDesc,
+  type PullRequestListControls,
+  pullRequestFilterChoices,
+  pullRequestListCoveredRepositories,
+  pullRequestListRowsAreEqual,
+} from "@drgloo/client-runtime/pull-request-list";
 export { withoutScratchProjectScope } from "@drgloo/client-runtime/pull-request-list";
 export { pullRequestProjectChoices } from "@drgloo/client-runtime/pull-request-list";
 export { pullRequestListKey } from "@drgloo/client-runtime/pull-request-list";
@@ -13,27 +15,24 @@ export { toggledPullRequestLabels } from "@drgloo/client-runtime/pull-request-li
 export { pullRequestListFacets } from "@drgloo/client-runtime/pull-request-list";
 export { pullRequestLabelColors } from "@drgloo/client-runtime/pull-request-list";
 export { pullRequestLabelColor } from "@drgloo/client-runtime/pull-request-list";
-import { type PullRequestListControls } from "@drgloo/client-runtime/pull-request-list";
-
 import {
   boundPullRequestFilters,
   combinePullRequestFilters,
   parsePullRequestQuery,
 } from "@drgloo/client-runtime/pull-request-query";
+import { ProjectId, type EnvironmentId } from "@drgloo/contracts/baseSchemas";
 import {
-  ProjectId,
-  resolvePullRequestAuthorFilter,
-  type EnvironmentId,
   type PullRequestDiffStat,
   type PullRequestListEntry,
   type PullRequestListInput,
   type PullRequestListResult,
   type PullRequestListStatsInput,
-} from "@drgloo/contracts";
+  resolvePullRequestAuthorFilter,
+} from "@drgloo/contracts/pullRequest";
+import { foldSearchText } from "@drgloo/shared/path";
 import { msg } from "gt-react-native";
-import { m } from "../../i18n/messages";
+import { m, type MessageResolver } from "../../i18n/messages";
 import { compareTimestamps } from "../../lib/time";
-import type { MessageResolver } from "../../i18n/messages";
 
 export const PR_LIST_PAGE_SIZE = 30;
 export type { PullRequestListControls } from "../../persistence/mobile-preferences";
@@ -197,7 +196,7 @@ export function mergePullRequestListEntries(
     const held = entries.get(key);
     if (!held || (entry.observedAt ?? 0) >= (held.observedAt ?? 0)) entries.set(key, entry);
   }
-  return [...entries.values()].sort((a, b) => compareTimestamps(b.updatedAt, a.updatedAt));
+  return sortByUpdatedAtDesc([...entries.values()]);
 }
 
 export interface PullRequestListPages {

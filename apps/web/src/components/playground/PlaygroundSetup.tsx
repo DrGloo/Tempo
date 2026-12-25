@@ -1,11 +1,8 @@
 import { resolveProvidersForCwd } from "@drgloo/client-runtime/providerSkills";
-import {
-  supportsPlaygroundMode,
-  type EnvironmentId,
-  type ProjectId,
-  type ProviderInstanceId,
-  type RuntimeMode,
-} from "@drgloo/contracts";
+import { type EnvironmentId, type ProjectId } from "@drgloo/contracts/baseSchemas";
+import { supportsPlaygroundMode } from "@drgloo/contracts/playground";
+import { type ProviderInstanceId } from "@drgloo/contracts/providerInstance";
+import { type RuntimeMode } from "@drgloo/contracts/providerPolicy";
 import { thrownErrorMessage } from "@drgloo/client-runtime/errors";
 import { ArrowDownIcon, ArrowUpIcon, PlusIcon, Trash2Icon } from "lucide-react";
 import { T, useGT } from "gt-react";

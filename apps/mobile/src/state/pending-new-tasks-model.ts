@@ -1,6 +1,6 @@
 import type { EnvironmentShellStatus } from "@drgloo/client-runtime/state/shell";
+import type { EnvironmentId, MessageId, ProjectId } from "@drgloo/contracts/baseSchemas";
 import { m } from "../i18n/messages";
-import type { EnvironmentId, MessageId, ProjectId } from "@drgloo/contracts";
 
 import type { MessageResolver } from "../i18n/messages";
 import { deriveUnsentThreadTitle } from "../lib/projectThreadStartTurn";

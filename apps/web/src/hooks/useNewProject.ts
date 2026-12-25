@@ -9,7 +9,8 @@ import {
   squashAtomCommandFailure,
 } from "@drgloo/client-runtime/state/runtime";
 import type { EnvironmentProject } from "@drgloo/client-runtime/state/shell";
-import type { EnvironmentId, ScopedProjectRef } from "@drgloo/contracts";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import type { ScopedProjectRef } from "@drgloo/contracts/environment";
 import { msg } from "gt-react";
 
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";

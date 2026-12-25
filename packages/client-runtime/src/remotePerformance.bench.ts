@@ -1,10 +1,8 @@
+import { EnvironmentId, EventId, MessageId } from "@drgloo/contracts/baseSchemas";
 import {
-  EnvironmentId,
-  EventId,
-  MessageId,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ThreadProjection,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/orchestrationV2";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { HttpClient, HttpClientResponse } from "effect/http";

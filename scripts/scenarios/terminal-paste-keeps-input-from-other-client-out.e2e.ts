@@ -1,5 +1,6 @@
 /// <reference lib="dom" />
-import { DEFAULT_TERMINAL_ID, ThreadId } from "@drgloo/contracts";
+import { ThreadId } from "@drgloo/contracts/baseSchemas";
+import { DEFAULT_TERMINAL_ID } from "@drgloo/contracts/terminal";
 import { expect } from "e2e";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";

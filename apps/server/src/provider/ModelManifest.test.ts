@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { ProviderDriverKind } from "@drgloo/contracts";
+import { ProviderDriverKind } from "@drgloo/contracts/providerInstance";
 import * as ModelCatalog from "@drgloo/provider-core/server/ModelCatalog";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

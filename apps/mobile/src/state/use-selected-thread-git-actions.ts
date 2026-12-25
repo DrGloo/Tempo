@@ -1,7 +1,8 @@
+import * as Cause from "effect/Cause";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useAtomMount } from "@effect/atom-react";
-import { type MessageResolver } from "../i18n/messages";
+import type { MessageResolver } from "../i18n/messages";
 import { errorDisplayMessage, gitCommandErrorDetail } from "@drgloo/client-runtime/errors";
-
 import { EnvironmentProject, EnvironmentThreadShell } from "@drgloo/client-runtime/state/shell";
 import type { AtomCommandResult } from "@drgloo/client-runtime/state/runtime";
 import {
@@ -15,13 +16,10 @@ import {
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
   EnvironmentAuthorizationError,
-  type GitRunStackedActionResult,
-} from "@drgloo/contracts";
-import { sanitizeFeatureBranchName } from "@drgloo/shared/git";
-import * as Cause from "effect/Cause";
+} from "@drgloo/contracts/auth";
+import type { GitRunStackedActionResult } from "@drgloo/contracts/git";
+import { sanitizeNewRefName } from "@drgloo/shared/git";
 import { useMessages, msg } from "gt-react-native";
-import { AsyncResult } from "effect/reactivity";
-
 import { useBranches } from "./queries";
 import { threadEnvironment } from "./threads";
 import { vcsActionManager, vcsEnvironment } from "./vcs";
@@ -364,7 +362,7 @@ export function useSelectedThreadGitActions(repository?: GitRepositoryTarget) {
           input: {
             cwd: project.workspaceRoot,
             refName: nextWorktree.baseBranch,
-            newRefName: sanitizeFeatureBranchName(nextWorktree.newBranch),
+            newRefName: sanitizeNewRefName(nextWorktree.newBranch),
             path: null,
           },
         });

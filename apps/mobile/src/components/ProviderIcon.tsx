@@ -9,7 +9,7 @@ import {
   providerInstanceTabMetrics,
 } from "@drgloo/client-runtime/state/provider-instance-display";
 import { memo, useId, useState } from "react";
-import { resolveOfficialAcpRegistryIconUrl } from "@drgloo/contracts";
+import { resolveOfficialAcpRegistryIconUrl } from "@drgloo/contracts/acpRegistry";
 import { useAppearancePreferences } from "../features/settings/appearance/AppearancePreferencesProvider";
 import { AppText as Text } from "./ui/AppText";
 import { getProviderClient, openRouterIcon } from "@drgloo/client-runtime/provider-clients";

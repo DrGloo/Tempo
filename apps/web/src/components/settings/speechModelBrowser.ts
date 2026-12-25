@@ -1,5 +1,23 @@
-import type { EnvironmentSpeechModel, SpeechBenchmarkTier } from "@drgloo/contracts";
+import type { EnvironmentSpeechModel, SpeechBenchmarkTier } from "@drgloo/contracts/speech";
 import { recommendSpeechModels } from "@drgloo/shared/speech";
+import { foldSearchText } from "@drgloo/shared/path";
+import { languageLabel } from "./SpeechLanguageSelect";
+
+function speechModelMatchesSearch(
+  model: Pick<EnvironmentSpeechModel, "name" | "description" | "languages">,
+  search: string,
+  locale: string,
+): boolean {
+  const query = foldSearchText(search.trim());
+  if (!query) return true;
+  return foldSearchText(
+    [
+      model.name,
+      model.description,
+      ...model.languages.flatMap((code) => [code, languageLabel(code, locale)]),
+    ].join(" "),
+  ).includes(query);
+}
 
 export type SpeechModelSort = "recommended" | "size" | "accuracy" | "speed";
 
@@ -14,6 +32,7 @@ export function filterSpeechModels(
   models: readonly EnvironmentSpeechModel[],
   options: {
     readonly search: string;
+    readonly locale: string;
     readonly languages: readonly string[];
     readonly downloadedOnly: boolean;
     readonly sort: SpeechModelSort;
@@ -22,7 +41,6 @@ export function filterSpeechModels(
   },
   recommendations = recommendSpeechModels(models, options.languages, options.benchmarkTier),
 ) {
-  const query = options.search.trim().toLocaleLowerCase();
   const ranks = new Map([...recommendations.keys()].map((id, index) => [id, index]));
   const score = (model: EnvironmentSpeechModel) => {
     switch (options.sort) {
@@ -43,7 +61,7 @@ export function filterSpeechModels(
       (model) =>
         options.languages.every((language) => model.languages.includes(language)) &&
         (!options.downloadedOnly || model.state === "installed") &&
-        (!query || (model.name + " " + model.description).toLocaleLowerCase().includes(query)),
+        speechModelMatchesSearch(model, options.search, options.locale),
     )
     .toSorted(
       (left, right) => score(left) - score(right) || modelSortOrder(left) - modelSortOrder(right),

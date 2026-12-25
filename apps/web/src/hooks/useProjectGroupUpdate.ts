@@ -1,19 +1,20 @@
 import { thrownErrorMessage } from "@drgloo/client-runtime/errors";
 import { useMessages, type MessageResolver } from "~/i18n/messages";
-import { AuthOrchestrationOperateScope, type ProjectIconOverride } from "@drgloo/contracts";
+import { AuthOrchestrationOperateScope } from "@drgloo/contracts/auth";
+import type { ProjectIconOverride } from "@drgloo/contracts/project";
 import {
   isAtomCommandInterrupted,
   mapAtomCommandResult,
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@drgloo/client-runtime/state/runtime";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Cause from "effect/Cause";
 import { msg } from "gt-react";
 
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
 import type { SidebarProjectGroupMember } from "../sidebarProjectGrouping";
-import { useProjects, useServerConfigs } from "../state/entities";
+import { useProjectOrganizationEnvironmentIds, useProjects } from "../state/entities";
 import { readEnvironment } from "../state/environments";
 import { projectEnvironment } from "../state/projects";
 import { readEnvironmentScope, useEnvironmentsWithScope } from "../state/session";
@@ -38,7 +39,7 @@ type ProjectGroupMember = Pick<
  */
 export function useProjectGroupUpdate() {
   const m = useMessages();
-  const serverConfigs = useServerConfigs();
+  const organizableEnvironmentIds = useProjectOrganizationEnvironmentIds();
   const updateProject = useOrchestrationCommand(projectEnvironment.update, {
     reportFailure: false,
   });
@@ -50,23 +51,8 @@ export function useProjectGroupUpdate() {
   ): Promise<AtomCommandResult<void, unknown>> => {
     const denied = checkProjectAccess(members, failureTitle, m);
     if (denied) return denied;
-    const unavailable = members.find((member) => {
-      const environment = readEnvironment(member.environmentId);
-      return environment?.connection.phase !== "connected" || !environment.serverConfig;
-    });
-    if (unavailable) {
-      return failWith(
-        failureTitle,
-        unavailable.environmentLabel == null
-          ? m(msg("Connect the selected environment and try again."))
-          : m(
-              msg("Connect {environment} and try again.", {
-                environment: unavailable.environmentLabel,
-              }),
-            ),
-        m,
-      );
-    }
+    const unavailable = checkProjectConnection(members, failureTitle, m);
+    if (unavailable) return unavailable;
     for (const member of members) {
       // Access can be revoked between writes.
       const revoked = checkProjectAccess([member], failureTitle, m);
@@ -104,11 +90,7 @@ export function useProjectGroupUpdate() {
 
   /** Older servers drop pin and archive, so their projects do not offer them. */
   const canOrganizeProjectGroup = (members: ReadonlyArray<ProjectGroupMember>) =>
-    members.every(
-      (member) =>
-        serverConfigs.get(member.environmentId)?.environment.capabilities.projectOrganization ===
-        true,
-    );
+    members.every((member) => organizableEnvironmentIds.has(member.environmentId));
 
   return { updateProjectGroup, canOrganizeProjectGroup };
 }
@@ -162,6 +144,31 @@ export function checkProjectAccess(
           : m(
               msg("This connection cannot change projects in {environment}.", {
                 environment: denied.environmentLabel,
+              }),
+            ),
+        m,
+      )
+    : null;
+}
+
+/** Reports the first member whose machine is not connected, and returns that failure. */
+export function checkProjectConnection(
+  members: ReadonlyArray<ProjectGroupMember>,
+  failureTitle: string,
+  m: MessageResolver,
+): AtomCommandResult<void, unknown> | null {
+  const unavailable = members.find((member) => {
+    const environment = readEnvironment(member.environmentId);
+    return environment?.connection.phase !== "connected" || !environment.serverConfig;
+  });
+  return unavailable
+    ? failWith(
+        failureTitle,
+        unavailable.environmentLabel == null
+          ? m(msg("Connect the selected environment and try again."))
+          : m(
+              msg("Connect {environment} and try again.", {
+                environment: unavailable.environmentLabel,
               }),
             ),
         m,

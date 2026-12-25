@@ -1,4 +1,4 @@
-import type { EnvironmentSpeechStatus } from "@drgloo/contracts";
+import type { EnvironmentSpeechStatus } from "@drgloo/contracts/speech";
 import { effectiveSpeechLanguage } from "@drgloo/shared/speech";
 import { useGT, useLocale } from "gt-react";
 import { updateClientSettings, useClientSettings } from "../../hooks/useSettings";
@@ -6,6 +6,7 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../
 
 const languageNamesByLocale = new Map<string, Intl.DisplayNames>();
 export function languageLabel(code: string, locale = "en"): string {
+  if (typeof Intl.DisplayNames !== "function") return code.toUpperCase();
   let languageNames = languageNamesByLocale.get(locale);
   if (!languageNames) {
     languageNames = new Intl.DisplayNames([locale], { type: "language" });

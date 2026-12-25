@@ -3,13 +3,12 @@ import {
   resolveOverviewSubagentStopTarget,
   type OverviewSubagentStopTarget,
 } from "@drgloo/client-runtime/state/thread-subagents";
-import {
-  AuthOrchestrationOperateScope,
-  type EnvironmentId,
-  type OrchestrationV2Subagent,
-  type OrchestrationV2ThreadShell,
-  type ThreadId,
-} from "@drgloo/contracts";
+import { AuthOrchestrationOperateScope } from "@drgloo/contracts/auth";
+import type { EnvironmentId, ThreadId } from "@drgloo/contracts/baseSchemas";
+import type {
+  OrchestrationV2Subagent,
+  OrchestrationV2ThreadShell,
+} from "@drgloo/contracts/orchestrationV2";
 import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 

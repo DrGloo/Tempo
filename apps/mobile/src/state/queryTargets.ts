@@ -1,4 +1,4 @@
-import type { EnvironmentId, ThreadId } from "@drgloo/contracts";
+import { type EnvironmentId, type ThreadId } from "@drgloo/contracts/baseSchemas";
 
 export interface CheckpointDiffTarget {
   readonly environmentId: EnvironmentId | null;

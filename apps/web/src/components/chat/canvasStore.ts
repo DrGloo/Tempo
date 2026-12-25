@@ -1,4 +1,4 @@
-import type { ScopedThreadRef } from "@drgloo/contracts";
+import type { ScopedThreadRef } from "@drgloo/contracts/environment";
 import { createStore } from "zustand";
 import type { ThreadPanelPresentation } from "../../rightPanelLayout";
 import type { DetailsCardMeasurement } from "./ChatCanvasContext";

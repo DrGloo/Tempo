@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { RuntimeMode, ScopedThreadRef } from "@drgloo/contracts";
+import { type ScopedThreadRef } from "@drgloo/contracts/environment";
+import { type RuntimeMode } from "@drgloo/contracts/providerPolicy";
 
 import { scopedThreadKey } from "../lib/scopedEntities";
 import { useQuietThreadShell } from "./entities";

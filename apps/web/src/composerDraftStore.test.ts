@@ -1,4 +1,8 @@
 import { PrimaryConnectionTarget } from "@drgloo/client-runtime/connection";
+import {
+  beginAttachmentAddition,
+  endAttachmentAddition,
+} from "@drgloo/client-runtime/state/attachments";
 import { createEnvironmentThreadShellAtoms } from "@drgloo/client-runtime/state/threads";
 import {
   applyShellStreamEvent,
@@ -6,10 +10,13 @@ import {
   EMPTY_SHELL_STATE,
   type EnvironmentShellState,
   type EnvironmentShellStatus,
+  type EnvironmentThreadShell,
 } from "@drgloo/client-runtime/state/shell";
 import { makeThreadProjectionFixture } from "./test-fixtures";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import {
   scopedProjectKey,
   scopedThreadKey,
@@ -17,25 +24,26 @@ import {
   scopeThreadRef,
 } from "@drgloo/client-runtime/environment";
 import { DEFAULT_UNIFIED_SETTINGS } from "@drgloo/contracts/settings";
+import { EnvironmentId, ProjectId, RunId, ThreadId } from "@drgloo/contracts/baseSchemas";
+import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@drgloo/contracts/chatAttachment";
+import type { ScopedThreadRef } from "@drgloo/contracts/environment";
+import type { PreviewAnnotationPayload } from "@drgloo/contracts/ipc";
 import {
-  defaultInstanceIdForDriver,
   DEFAULT_MODEL,
   DEFAULT_MODEL_BY_PROVIDER,
-  EnvironmentId,
-  ProjectId,
+  type ProviderOptionSelection,
+} from "@drgloo/contracts/model";
+import type { ModelSelection } from "@drgloo/contracts/modelSelection";
+import type {
+  OrchestrationV2ThreadShell,
+  OrchestrationV2ShellSnapshot,
+} from "@drgloo/contracts/orchestrationV2";
+import {
+  defaultInstanceIdForDriver,
   ProviderDriverKind,
   ProviderInstanceId,
-  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
-  RunId,
-  ThreadId,
-  type OrchestrationV2ThreadShell,
-  type OrchestrationV2ShellSnapshot,
-  type ModelSelection,
-  type PreviewAnnotationPayload,
-  type ProviderOptionSelection,
-  type ScopedThreadRef,
-  type ServerProvider,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/providerInstance";
+import type { ServerProvider } from "@drgloo/contracts/server";
 import { createModelSelection } from "@drgloo/shared/model";
 
 const CODEX_INSTANCE = ProviderInstanceId.make("codex");
@@ -76,6 +84,7 @@ import {
   resolveDraftPromotionNavigationTarget,
   restoreFailedDraftThread,
   subscribeDraftThreadPromotion,
+  subscribeMovedComposerDrafts,
   type ComposerFileAttachment,
   type ComposerImageAttachment,
   composerFileNeedsReattach,
@@ -86,6 +95,10 @@ import {
   DraftId,
 } from "./composerDraftStore";
 import { waitForDraftHeroTransition } from "./components/chat/draftHeroTransition";
+import {
+  addPreparingComposerImages,
+  getPreparingComposerImages,
+} from "./components/chat/preparingComposerImages";
 import { insertInlineContextReference } from "@drgloo/client-runtime/composer-editor/inline-context-references";
 import { buildMessageContext, terminalContextReference } from "./lib/composerContextRecords";
 import {
@@ -241,6 +254,28 @@ describe("composerDraftStore addImages", () => {
     const draft = draftFor(threadId, TEST_ENVIRONMENT_ID);
     expect(draft?.images.map((image) => image.id)).toEqual(["img-a", "img-c"]);
     expect(revokeSpy).toHaveBeenCalledWith("blob:b");
+  });
+
+  it("keeps images in the order they were added when an earlier one is ready last", () => {
+    const store = useComposerDraftStore.getState();
+    const slow = beginAttachmentAddition();
+    const fast = beginAttachmentAddition();
+    store.addImages(threadRef, [makeImage({ id: "fast", previewUrl: "blob:fast" })], {
+      addition: fast,
+    });
+    endAttachmentAddition(fast);
+    store.addImages(threadRef, [makeImage({ id: "slow", previewUrl: "blob:slow", sizeBytes: 6 })], {
+      addition: slow,
+    });
+    endAttachmentAddition(slow);
+    // No addition, like the preview element picker's screenshot: appended.
+    store.addImage(threadRef, makeImage({ id: "picked", previewUrl: "blob:picked", sizeBytes: 7 }));
+
+    expect(draftFor(threadId, TEST_ENVIRONMENT_ID)?.images.map((image) => image.id)).toEqual([
+      "slow",
+      "fast",
+      "picked",
+    ]);
   });
 
   it("replaces an edited image in place and keeps its last save on disk when moved", () => {
@@ -533,6 +568,19 @@ describe("composerDraftStore terminal contexts", () => {
   });
 });
 
+/** The saved drafts, with each picture read from the entry its draft names. */
+function readSavedDrafts(storage: ReturnType<typeof createMemoryStorage>) {
+  const { state } = JSON.parse(storage.getItem(COMPOSER_DRAFT_STORAGE_KEY) as string);
+  for (const draft of Object.values<{ attachments: Array<{ dataUrl: unknown }> }>(
+    state.draftsByThreadKey,
+  )) {
+    for (const attachment of draft.attachments) {
+      attachment.dataUrl = storage.getItem(attachment.dataUrl as string);
+    }
+  }
+  return state.draftsByThreadKey;
+}
+
 describe("composerDraftStore context persistence", () => {
   const threadRef = scopeThreadRef(TEST_ENVIRONMENT_ID, ThreadId.make("context-persistence"));
   const annotation: PreviewAnnotationPayload = {
@@ -573,6 +621,33 @@ describe("composerDraftStore context persistence", () => {
       expect(draft?.prompt).toBe(prompt);
       expect(draft?.terminalContexts).toEqual([terminal]);
       expect(draft?.previewAnnotations).toEqual([annotation]);
+    }
+  });
+
+  // regression: a desktop crash brought back an older draft Chromium had already committed
+  it("asks the desktop app to commit a draft once it is saved", async () => {
+    const storage = createMemoryStorage();
+    const committed: unknown[] = [];
+    const flushLocalStorage = async () => {
+      committed.push(storage.getItem(COMPOSER_DRAFT_STORAGE_KEY));
+    };
+    vi.stubGlobal("localStorage", storage);
+    vi.stubGlobal(
+      "window",
+      Object.assign(new EventTarget(), { desktopBridge: { flushLocalStorage } }),
+    );
+    vi.useFakeTimers();
+    vi.resetModules();
+    try {
+      const { useComposerDraftStore: store } = await import("./composerDraftStore");
+      const threadRef = scopeThreadRef(TEST_ENVIRONMENT_ID, ThreadId.make("crash-thread"));
+      store.getState().setPrompt(threadRef, "the new text");
+      await vi.advanceTimersByTimeAsync(300);
+      expect(committed.at(-1)).toContain("the new text");
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+      vi.resetModules();
     }
   });
 
@@ -643,9 +718,7 @@ describe("composerDraftStore context persistence", () => {
       vi.resetModules();
       return (await import("./composerDraftStore")).useComposerDraftStore;
     };
-    const savedDraft = () =>
-      JSON.parse(sharedStorage.getItem(COMPOSER_DRAFT_STORAGE_KEY) as string).state
-        .draftsByThreadKey[scopedThreadKey(threadRef)];
+    const savedDraft = () => readSavedDrafts(sharedStorage)[scopedThreadKey(threadRef)];
     const saveFirstImage = async (uploader: DraftActions) => {
       uploader.setPrompt(threadRef, "uploader draft");
       uploader.addImages(threadRef, hydrateImagesFromPersisted([image]));
@@ -739,6 +812,51 @@ describe("composerDraftStore context persistence", () => {
       expect(savedDraft()).toMatchObject({ prompt: "uploader draft", attachments: [image] });
     });
 
+    // regression: every pause in typing wrote the pictures of all unsent drafts again
+    it("moves pictures out of an older save once, then writes only text", async () => {
+      const key = scopedThreadKey(threadRef);
+      const otherRef = scopeThreadRef(TEST_ENVIRONMENT_ID, ThreadId.make("no-picture"));
+      const older = JSON.stringify({
+        version: 9,
+        state: {
+          draftsByThreadKey: { [key]: { prompt: "older", attachments: [image] } },
+          draftThreadsByThreadKey: {},
+          logicalProjectDraftThreadKeyByLogicalProjectKey: {},
+        },
+      });
+      sharedStorage.setItem(COMPOSER_DRAFT_STORAGE_KEY, older);
+      const save = sharedStorage.setItem;
+      const write = vi.spyOn(sharedStorage, "setItem");
+      const pictureWrites = () =>
+        write.mock.calls.filter(([, value]) => value.includes(image.dataUrl));
+      const editor = (await openStore()).getState();
+
+      // A full storage refuses the picture's own entry: the older save must stay whole.
+      write.mockImplementation((name, value) => {
+        if (value === image.dataUrl) throw new Error("QuotaExceededError");
+        save(name, value);
+      });
+      editor.setPrompt(otherRef, "a");
+      await vi.advanceTimersByTimeAsync(300);
+      expect(sharedStorage.getItem(COMPOSER_DRAFT_STORAGE_KEY)).toBe(older);
+
+      write.mockClear();
+      write.mockImplementation(save);
+      for (const prompt of ["ab", "abc", "abcd"]) {
+        editor.setPrompt(otherRef, prompt);
+        await vi.advanceTimersByTimeAsync(300);
+      }
+      expect(pictureWrites()).toHaveLength(1);
+      expect(savedDraft()).toMatchObject({ prompt: "older", attachments: [image] });
+
+      const [pictureKey] = pictureWrites()[0]!;
+      const reloaded = (await openStore()).getState();
+      expect(reloaded.getComposerDraft(threadRef)?.persistedAttachments).toEqual([image]);
+      reloaded.clearComposerContent(threadRef);
+      await vi.advanceTimersByTimeAsync(300);
+      expect(sharedStorage.getItem(pictureKey)).toBeNull();
+    });
+
     it("leaves the other tab's draft alone after a send with no follow-up", async () => {
       const editor = await openEditorBeforeUpload(seedSettings);
       editor.setPrompt(threadRef, "sent message");
@@ -780,8 +898,7 @@ describe("composerDraftStore context persistence", () => {
       expect(draft()?.nonPersistedImageIds).toEqual([image.id]);
       window.dispatchEvent(new Event("beforeunload"));
       expect(draft()?.nonPersistedImageIds).toEqual([]);
-      const saved = JSON.parse(sharedStorage.getItem(COMPOSER_DRAFT_STORAGE_KEY) as string);
-      expect(saved.state.draftsByThreadKey[scopedThreadKey(threadRef)]?.attachments).toEqual([
+      expect(readSavedDrafts(sharedStorage)[scopedThreadKey(threadRef)]?.attachments).toEqual([
         attachment,
       ]);
     } finally {
@@ -1405,6 +1522,51 @@ function draftPromotionHarness() {
     },
   };
 }
+
+it("takes an unsent draft along when its thread moves to another machine", async () => {
+  resetComposerDraftStore();
+  const here = scopeThreadRef(TEST_ENVIRONMENT_ID, ThreadId.make("thread-moving"));
+  const there = scopeThreadRef(EnvironmentId.make("environment-there"), ThreadId.make("moved"));
+  type Shell = Pick<EnvironmentThreadShell, "handoff">;
+  const move = { handoffId: "handoff", environmentId: there.environmentId, label: "There" };
+  const shellAtom = Atom.make<Shell | null>({ handoff: { ...move, state: "departing" } });
+  const registry = AtomRegistry.make({
+    scheduleTask: (task) => {
+      task();
+      return () => {};
+    },
+  });
+  onTestFinished(() => registry.dispose());
+  onTestFinished(
+    subscribeMovedComposerDrafts({
+      registry,
+      threadRefsAtom: Atom.make<ReadonlyArray<ScopedThreadRef>>([here]),
+      threadShellAtom: () => shellAtom,
+      catalogValueAtom: Atom.make({ isReady: true, entries: new Map() }),
+    }),
+  );
+  const store = useComposerDraftStore.getState();
+  store.setPrompt(here, "Half-written message");
+  const preparing = {
+    id: "preparing",
+    name: "shot.png",
+    file: new File(["image"], "shot.png", { type: "image/png" }),
+    hidden: false,
+  };
+  addPreparingComposerImages(composerTargetKey(here), [preparing]);
+  expect(store.getComposerDraft(here)?.prompt).toBe("Half-written message");
+
+  registry.set(shellAtom, {
+    handoff: { ...move, state: "departed", threadId: there.threadId },
+  });
+
+  expect(store.getComposerDraft(there)?.prompt).toBe("Half-written message");
+  expect(store.getComposerDraft(here)).toBeNull();
+  // The placeholder follows in a microtask, after any finished image has joined.
+  await Promise.resolve();
+  expect(getPreparingComposerImages(composerTargetKey(here))).toEqual([]);
+  expect(getPreparingComposerImages(composerTargetKey(there))).toEqual([preparing]);
+});
 
 describe("composerDraftStore draft promotion", () => {
   const projectRef = scopeProjectRef(TEST_ENVIRONMENT_ID, ProjectId.make("project-promotion"));

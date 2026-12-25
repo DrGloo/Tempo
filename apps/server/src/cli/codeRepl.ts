@@ -1,11 +1,8 @@
 // The plain scrollback REPL of `tempo code` (`--plain`, `--once`, and non-TTY use).
 
-import {
-  type ModelSelection,
-  type ProjectId,
-  type ServerProvider,
-  type ThreadId,
-} from "@drgloo/contracts";
+import { type ProjectId, type ThreadId } from "@drgloo/contracts/baseSchemas";
+import { type ModelSelection } from "@drgloo/contracts/modelSelection";
+import { type ServerProvider } from "@drgloo/contracts/server";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

@@ -10,25 +10,27 @@ import {
 
 import {
   CommandId,
-  DEFAULT_PROVIDER_INTERACTION_MODE,
   EnvironmentId,
   IsoDateTime,
   MessageId,
-  ModelRouting,
-  ModelSelection,
-  OrchestrationMessageContext,
   ProjectId,
+  ThreadId,
+  type ProjectId as ProjectIdType,
+} from "@drgloo/contracts/baseSchemas";
+import { ModelRouting, type ModelRouting as ModelRoutingType } from "@drgloo/contracts/autoRouting";
+import { OrchestrationMessageContext } from "@drgloo/contracts/composerContext";
+import {
+  ModelSelection,
+  type ModelSelection as ModelSelectionType,
+} from "@drgloo/contracts/modelSelection";
+import {
+  DEFAULT_PROVIDER_INTERACTION_MODE,
   ProviderInteractionMode,
   RuntimeMode,
-  ThreadId,
-  type ModelRouting as ModelRoutingType,
-  type ModelSelection as ModelSelectionType,
-  type ProjectId as ProjectIdType,
   type ProviderInteractionMode as ProviderInteractionModeType,
   type RuntimeMode as RuntimeModeType,
-  type ServerProvider,
-  type ServerProviderModel,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/providerPolicy";
+import type { ServerProvider, ServerProviderModel } from "@drgloo/contracts/server";
 import * as Schema from "effect/Schema";
 import { normalizeQueuedCodexEffort } from "@drgloo/shared/model";
 

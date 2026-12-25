@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@drgloo/contracts";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
 import { m } from "~/i18n/messages";
 import type { TimestampFormat } from "@drgloo/contracts/settings";
 import { msg } from "gt-react";

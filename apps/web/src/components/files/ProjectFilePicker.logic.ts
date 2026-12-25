@@ -1,4 +1,4 @@
-import type { ProjectEntry } from "@drgloo/contracts";
+import type { ProjectEntry } from "@drgloo/contracts/project";
 import { normalizeSearchQuery, PATH_QUERY_PREFIX_PATTERN } from "@drgloo/shared/searchRanking";
 
 export const PROJECT_FILE_PICKER_RESULT_LIMIT = 200;

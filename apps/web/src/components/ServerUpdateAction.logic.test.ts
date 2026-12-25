@@ -1,4 +1,4 @@
-import { AuthSessionState } from "@drgloo/contracts";
+import { AuthSessionState } from "@drgloo/contracts/auth";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it } from "vite-plus/test";

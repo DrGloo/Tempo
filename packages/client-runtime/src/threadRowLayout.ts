@@ -9,7 +9,7 @@ import {
   type SidebarRowLine,
   type StoredSidebarRowLayout,
 } from "@drgloo/shared/sidebarRowLayout";
-import type { ServerSettings } from "@drgloo/contracts";
+import type { ServerSettings } from "@drgloo/contracts/settings";
 import { msg } from "gt-i18n";
 
 export type {
@@ -50,7 +50,7 @@ export const SIDEBAR_ROW_ITEMS = [
 ] as const satisfies ReadonlyArray<{ readonly id: SidebarRowItemId; readonly label: unknown }>;
 
 /** The forms an item can take, in their default-first order; empty for items with one look. */
-function sidebarRowItemForms(id: SidebarRowItemId): ReadonlyArray<SidebarRowItemForm> {
+export function sidebarRowItemForms(id: SidebarRowItemId): ReadonlyArray<SidebarRowItemForm> {
   return SIDEBAR_ROW_ITEM_FORMS[id] ?? [];
 }
 
@@ -175,7 +175,7 @@ export function storedSidebarRowLayout(
   return isDefaultSidebarRowLayout(layout, defaults) ? {} : storedLines(layout);
 }
 
-function findSidebarRowToken(layout: SidebarRowLayout, key: string) {
+export function findSidebarRowToken(layout: SidebarRowLayout, key: string) {
   for (const line of SIDEBAR_ROW_LINES) {
     const index = layout[line].findIndex((token) => token.key === key);
     const token = layout[line][index];

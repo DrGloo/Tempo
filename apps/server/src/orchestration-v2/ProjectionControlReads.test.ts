@@ -4,8 +4,6 @@ import {
   MessageId,
   NodeId,
   ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   ProviderSessionId,
   ProviderThreadId,
   ProviderTurnId,
@@ -13,8 +11,9 @@ import {
   RunId,
   RuntimeRequestId,
   ThreadId,
-  type OrchestrationV2DomainEvent,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/baseSchemas";
+import type { OrchestrationV2DomainEvent } from "@drgloo/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@drgloo/contracts/providerInstance";
 import type * as ProviderAdapter from "@drgloo/provider-core/server/ProviderAdapter";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
@@ -34,7 +33,8 @@ import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import * as ProviderTurnControlService from "./ProviderTurnControlService.ts";
 import * as RuntimePolicy from "./RuntimePolicy.ts";
 import * as RuntimeRequestService from "./RuntimeRequestService.ts";
-import { makePersistenceLayers, makeProviderSession } from "../../testkit/PersistenceFixtures.ts";
+import { makeProviderSession } from "../../testkit/PersistenceFixtures.ts";
+import { makePersistenceLayers } from "../../testkit/PersistenceLayers.ts";
 
 const threadId = ThreadId.make("thread:control-reads");
 const providerThreadId = ProviderThreadId.make("provider-thread:control-reads");

@@ -1,9 +1,9 @@
 import { createAdvertisedEndpoint } from "@drgloo/shared/advertisedEndpoint";
-import {
-  ExecutionEnvironmentDescriptor,
-  type AdvertisedEndpoint,
-  type AdvertisedEndpointProvider,
-} from "@drgloo/contracts";
+import { ExecutionEnvironmentDescriptor } from "@drgloo/contracts/environment";
+import type {
+  AdvertisedEndpoint,
+  AdvertisedEndpointProvider,
+} from "@drgloo/contracts/remoteAccess";
 import {
   buildTailscaleHttpsBaseUrl,
   isTailscaleIpv4Address,

@@ -1,4 +1,5 @@
-import { ProviderDriverKind, ProviderInstanceId, type ServerProvider } from "@drgloo/contracts";
+import { ProviderDriverKind, ProviderInstanceId } from "@drgloo/contracts/providerInstance";
+import type { ServerProvider } from "@drgloo/contracts/server";
 import { DEFAULT_UNIFIED_SETTINGS, type UnifiedSettings } from "@drgloo/contracts/settings";
 import { createModelSelection } from "@drgloo/shared/model";
 import { describe, expect, it } from "vite-plus/test";

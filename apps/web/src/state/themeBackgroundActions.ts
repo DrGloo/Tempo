@@ -1,7 +1,7 @@
 import { createThemeBackgroundEnvironmentAtoms } from "@drgloo/client-runtime/state/theme-backgrounds";
 import { runAtomCommand, squashAtomCommandFailure } from "@drgloo/client-runtime/state/runtime";
 import { resolveAssetUrl } from "@drgloo/client-runtime/state/assets";
-import type { EnvironmentId } from "@drgloo/contracts";
+import { type EnvironmentId } from "@drgloo/contracts/baseSchemas";
 import { msg } from "gt-react";
 
 import { connectionAtomRuntime } from "../connection/runtime";

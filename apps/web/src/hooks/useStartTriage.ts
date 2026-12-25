@@ -6,7 +6,7 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@drgloo/client-runtime/state/runtime";
-import type { EnvironmentId } from "@drgloo/contracts";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
 import { useRouter } from "@tanstack/react-router";
 import { useMessages, msg } from "gt-react";
 

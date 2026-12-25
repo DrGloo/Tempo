@@ -1,6 +1,6 @@
 import { m as resolveMessage } from "../../i18n/messages";
 import { errorDisplayMessage } from "@drgloo/client-runtime/errors";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Dialog from "../../components/ui/Dialog";
 import { useAtomRefresh } from "@effect/atom-react";
 import { squashAtomCommandFailure } from "@drgloo/client-runtime/state/runtime";
@@ -10,12 +10,13 @@ import type {
   PullRequestAction,
   PullRequestDetail,
   PullRequestUpdateMethod,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/pullRequest";
 import { useGT, useMessages } from "gt-react-native";
 import { useRef, useState } from "react";
 import { composerPullRequests } from "../../state/pull-requests";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { canPerformPullRequestAction, pullRequestActionLabel } from "./pullRequestActions";
+import { canPerformPullRequestAction } from "@drgloo/client-runtime/pull-request-actions";
+import { pullRequestActionLabel } from "./pullRequestActions";
 import { pullRequestTarget, type PullRequestParams } from "./usePullRequestDiff";
 import { usePullRequestPermissions } from "./usePullRequestPermissions";
 

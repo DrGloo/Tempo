@@ -1,4 +1,4 @@
-import { CommandId } from "@drgloo/contracts";
+import { CommandId } from "@drgloo/contracts/baseSchemas";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 

@@ -3,11 +3,9 @@ import type {
   ModelParameterValue,
   SDKModel,
 } from "@cursor/sdk";
-import {
-  type ModelSelection,
-  ProviderDriverKind,
-  type ServerProviderModel,
-} from "@drgloo/contracts";
+import type { ModelSelection } from "@drgloo/contracts/modelSelection";
+import { ProviderDriverKind } from "@drgloo/contracts/providerInstance";
+import type { ServerProviderModel } from "@drgloo/contracts/server";
 import { getProviderOptionCurrentValue, normalizeModelSlug } from "@drgloo/shared/model";
 
 const CURSOR_DRIVER_KIND = ProviderDriverKind.make("cursor");
@@ -59,7 +57,10 @@ function findBySlugOrAlias<
     readonly aliases?: ReadonlyArray<string> | undefined;
   },
 >(entries: ReadonlyArray<T>, key: string, getId: (entry: T) => string | undefined): T | undefined {
-  return entries.find((entry) => getId(entry) === key || entry.aliases?.includes(key));
+  return (
+    entries.find((entry) => getId(entry) === key) ??
+    entries.find((entry) => entry.aliases?.includes(key))
+  );
 }
 
 /** Prefer the remapped SDK id; only fall back to the stored slug when that miss. */
@@ -141,4 +142,11 @@ export function cursorSdkModelSelection(
     ...(params.length === 0 ? {} : { params }),
     ...(cursorSdkMaxMode(sdkModel, params) ? { maxMode: true } : {}),
   };
+}
+
+const CURSOR_SDK_EFFORT_PARAMETERS = new Set(["effort", "reasoning", "reasoning_effort"]);
+
+/** The effort level a run sends, under whichever name the model gives it. */
+export function cursorSdkReasoningEffort(selection: CursorSdkModelSelection): string | undefined {
+  return selection.params?.find((param) => CURSOR_SDK_EFFORT_PARAMETERS.has(param.id))?.value;
 }

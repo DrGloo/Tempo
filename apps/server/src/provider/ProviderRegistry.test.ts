@@ -5,8 +5,6 @@ import * as CodexManagedTokenBroker from "./CodexManagedTokenBroker.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import type { ModelInfo } from "@anthropic-ai/claude-agent-sdk";
-import { describe, it, assert, expect } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -25,42 +23,13 @@ import * as Scope from "effect/Scope";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
-import {
-  EnvironmentId,
-  ClaudeSettings,
-  CodexSettings,
-  DEFAULT_SERVER_SETTINGS,
-  PROVIDER_WORKSPACE_SNAPSHOT_TTL_MS,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ServerSettings,
-  ServerSettingsError,
-  ServerProvider,
-  type ServerProviderSlashCommand,
-  type ServerProviderUpdateState,
-  type ServerProviderVersionAdvisoryStatus,
-  type ServerSettings as ContractServerSettings,
-} from "@drgloo/contracts";
-import { HttpClient, HttpClientResponse } from "effect/http";
-import { ChildProcessSpawner } from "effect/process";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as HostProcess from "@drgloo/shared/HostProcess";
-import { SpawnExecutableResolution, WindowsShellEnvironment } from "@drgloo/shared/shell";
-import { deepMerge } from "@drgloo/shared/Struct";
-import { createModelCapabilities } from "@drgloo/shared/model";
-import { applyServerSettingsPatch } from "@drgloo/shared/serverSettings";
-
-import {
-  checkCodexProviderStatus,
-  makePendingCodexProvider,
-  mapCodexModelCapabilities,
-  type CodexAppServerProviderSnapshot,
-} from "./CodexProvider.ts";
-import { BUNDLED_CLAUDE_MODEL_CATALOG } from "./ClaudeModelCatalog.ts";
-import { checkClaudeProviderStatus, probeClaudeWorkspaceSnapshot } from "./ClaudeProvider.ts";
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as AntigravityInstallation from "./AntigravityInstallation.ts";
 import * as ModelManifest from "./ModelManifest.ts";
-import { applyProviderCompatibility } from "./providerCompatibility.ts";
 import * as ResetCreditCoordinator from "./resetCreditCoordinator.ts";
 import * as ProviderLatestVersions from "@drgloo/provider-core/server/ProviderLatestVersions";
 import * as McpProviderSessions from "@drgloo/provider-core/server/McpProviderSessions";
@@ -73,6 +42,44 @@ import * as PortScanner from "../preview/PortScanner.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettingsModule from "../serverSettings.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as ProviderInstanceRegistry from "./ProviderInstanceRegistry.ts";
+import * as ProviderInstanceRegistryMutator from "./ProviderInstanceRegistryMutator.ts";
+import * as ProviderRegistry from "./ProviderRegistry.ts";
+import * as SecretResolver from "@drgloo/secret-provider-core/server/SecretResolver";
+import * as ProviderHostPathWatcher from "./ProviderHostPathWatcher.ts";
+import * as DesktopTelemetryReceiver from "../resourceTelemetry/DesktopTelemetryReceiver.ts";
+import type { ModelInfo } from "@anthropic-ai/claude-agent-sdk";
+import { describe, it, assert, expect } from "@effect/vitest";
+import { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@drgloo/contracts/providerInstance";
+import {
+  ServerProvider,
+  type ServerProviderSlashCommand,
+  type ServerProviderUpdateState,
+  PROVIDER_WORKSPACE_SNAPSHOT_TTL_MS,
+  type ServerProviderVersionAdvisoryStatus,
+} from "@drgloo/contracts/server";
+import {
+  ClaudeSettings,
+  CodexSettings,
+  DEFAULT_SERVER_SETTINGS,
+  ServerSettings,
+  type ServerSettings as ContractServerSettings,
+  ServerSettingsError,
+} from "@drgloo/contracts/settings";
+import { SpawnExecutableResolution, WindowsShellEnvironment } from "@drgloo/shared/shell";
+import { deepMerge } from "@drgloo/shared/Struct";
+import { createModelCapabilities } from "@drgloo/shared/model";
+import { applyServerSettingsPatch } from "@drgloo/shared/serverSettings";
+import {
+  checkCodexProviderStatus,
+  makePendingCodexProvider,
+  mapCodexModelCapabilities,
+  type CodexAppServerProviderSnapshot,
+} from "./CodexProvider.ts";
+import { BUNDLED_CLAUDE_MODEL_CATALOG } from "./ClaudeModelCatalog.ts";
+import { checkClaudeProviderStatus, probeClaudeWorkspaceSnapshot } from "./ClaudeProvider.ts";
+import { applyProviderCompatibility } from "./providerCompatibility.ts";
 import {
   readProviderStatusCache,
   resolveProviderStatusCachePath,
@@ -84,15 +91,9 @@ import type {
   ProviderInstance,
   ProviderWorkspaceSnapshot,
 } from "@drgloo/provider-core/server/driver";
-import * as ProviderInstanceRegistry from "./ProviderInstanceRegistry.ts";
-import * as ProviderInstanceRegistryMutator from "./ProviderInstanceRegistryMutator.ts";
-import * as ProviderRegistry from "./ProviderRegistry.ts";
 import { ProviderDriverError } from "@drgloo/provider-core/server/errors";
 import { mergeProviderInstanceEnvironment } from "@drgloo/provider-core/server/instanceEnvironment";
 import { makeManualOnlyProviderMaintenanceCapabilities } from "@drgloo/provider-core/server/maintenanceResolver";
-import * as SecretResolver from "@drgloo/secret-provider-core/server/SecretResolver";
-import * as ProviderHostPathWatcher from "./ProviderHostPathWatcher.ts";
-import * as DesktopTelemetryReceiver from "../resourceTelemetry/DesktopTelemetryReceiver.ts";
 import { providerHostEnvironment } from "../policy/managedProviders.ts";
 
 const decodeServerProvider = Schema.decodeSync(ServerProvider);
@@ -472,6 +473,7 @@ function makeMutableServerSettingsService(
           return next;
         }),
       updateProjectMcpServer: () => Effect.die("Unexpected MCP server update"),
+      updateProjectSettingsOverrides: () => Effect.die("Unexpected project settings update"),
       withSettingsSnapshot: (use) => Ref.get(settingsRef).pipe(Effect.flatMap(use)),
       get streamChanges() {
         return Stream.fromPubSub(changes);
@@ -1114,6 +1116,23 @@ it.layer(
           status.slashCommands.map((command) => command.name),
           ["compact", "goal", "feedback"],
         );
+      }),
+    );
+
+    it.effect("does not adopt a version from a non-Codex binary's --version output", () =>
+      Effect.gen(function* () {
+        if ((yield* HostProcess.Platform) === "win32") return;
+        const { binaryPath } = yield* writeFakeCodexCli(
+          [
+            `if [ "$1" = "--version" ]; then printf 'noop tool 4.0.0\\n1.2.3\\n'; exit 0; fi`,
+            `echo "noop: a wrapper, not Codex"; exit 1`,
+          ].join("\n"),
+        );
+
+        const status = yield* checkCodexProviderStatus(decodeCodexSettings({ binaryPath }));
+
+        assert.strictEqual(status.status, "error");
+        assert.strictEqual(status.version, null);
       }),
     );
 
@@ -3204,6 +3223,22 @@ it.layer(
       }),
     );
 
+    it.effect(
+      "skips the scan of a provider without workspace models for a models-only lookup",
+      () =>
+        Effect.gen(function* () {
+          const h = yield* makeWorkspaceRescanHarness;
+          const instanceId = h.first.instance.instanceId;
+          yield* h.registry.refreshWorkspaceSnapshot({
+            instanceId,
+            cwd: "/workspace",
+            modelsOnly: true,
+          });
+          assert.equal(yield* Queue.size(h.scans), 0);
+          assert.isUndefined(yield* h.skillsOf("/workspace"));
+        }),
+    );
+
     it.effect("rescans a requested cwd whose snapshot is still current", () =>
       Effect.gen(function* () {
         const h = yield* makeWorkspaceRescanHarness;
@@ -3224,145 +3259,17 @@ it.layer(
       }),
     );
 
-    it.effect("stamps a rescan whose awaited scan already published the change", () =>
+    it.effect("rescans a current cwd when Tempo changed its workspace", () =>
       Effect.gen(function* () {
         const h = yield* makeWorkspaceRescanHarness;
         yield* h.seed("/barrier");
         yield* h.seed("/workspace");
-        const ordinary = yield* h.refresh("/workspace", true).pipe(Effect.forkChild);
-        const completeOrdinary = yield* h.nextScan("/workspace");
-        yield* Queue.offer(h.first.rescans, "/workspace");
-        yield* Queue.take(h.first.reports);
-        // Let the consumer reach its wait on the running scan.
-        yield* TestClock.adjust(0);
-        yield* completeOrdinary("hook");
-        yield* Fiber.join(ordinary);
-        const completeRescan = yield* h.nextScan("/workspace");
-        yield* completeRescan("hook");
-        yield* h.drainRescans;
-        assert.isString(yield* h.rescannedAtOf);
-      }),
-    );
-
-    it.effect("stamps a rescan that changed only the directory's models", () =>
-      Effect.gen(function* () {
-        const h = yield* makeWorkspaceRescanHarness;
-        yield* h.seed("/barrier");
-        yield* h.seed("/workspace");
-        yield* Queue.offer(h.first.rescans, "/workspace");
+        yield* h.registry.rescanWorkspace("/workspace");
         const complete = yield* h.nextScan("/workspace");
-        yield* complete("initial", [
-          { slug: "vendor/live", name: "Live", isCustom: false, capabilities: null },
-        ]);
+        yield* complete("linked");
         yield* h.drainRescans;
+        assert.deepEqual(yield* h.skillsOf("/workspace"), ["linked"]);
         assert.isString(yield* h.rescannedAtOf);
-      }),
-    );
-
-    it.effect("leaves workspaceRescannedAt unset when a rescan changes nothing", () =>
-      Effect.gen(function* () {
-        const h = yield* makeWorkspaceRescanHarness;
-        yield* h.seed("/barrier");
-        yield* h.seed("/workspace");
-        yield* Queue.offer(h.first.rescans, "/workspace");
-        const complete = yield* h.nextScan("/workspace");
-        yield* complete("initial");
-        yield* h.drainRescans;
-        assert.deepEqual(yield* h.skillsOf("/workspace"), ["initial"]);
-        assert.equal(yield* h.rescannedAtOf, undefined);
-      }),
-    );
-
-    it.effect("starts no scan for a reported cwd nobody requested", () =>
-      Effect.gen(function* () {
-        const h = yield* makeWorkspaceRescanHarness;
-        yield* h.seed("/barrier");
-        yield* Queue.offer(h.first.rescans, "/unrequested");
-        // The next scan being the barrier's shows the report started none.
-        yield* h.drainRescans;
-        assert.deepEqual(yield* h.skillsOf("/unrequested"), undefined);
-      }),
-    );
-
-    it.effect("rescans after an initial scan in flight when the hook report arrives", () =>
-      Effect.gen(function* () {
-        const h = yield* makeWorkspaceRescanHarness;
-        yield* h.seed("/barrier");
-        const initial = yield* h.refresh("/workspace").pipe(Effect.forkChild);
-        const completeInitial = yield* h.nextScan("/workspace");
-        yield* Queue.offer(h.first.rescans, "/workspace");
-        yield* Queue.take(h.first.reports);
-        // Let the consumer reach its wait on the running scan.
-        yield* TestClock.adjust(0);
-        yield* completeInitial("initial");
-        // The requesting client's reply is its only copy of the scan, so the rescan must not
-        // supersede it.
-        const reply = yield* Fiber.join(initial);
-        assert.deepEqual(
-          reply[0]?.workspaceSnapshots
-            ?.find((s) => s.cwd === "/workspace")
-            ?.skills?.map((s) => s.name),
-          ["initial"],
-        );
-        const completeRescan = yield* h.nextScan("/workspace");
-        yield* completeRescan("hook");
-        yield* h.drainRescans;
-        assert.deepEqual(yield* h.skillsOf("/workspace"), ["hook"]);
-      }),
-    );
-
-    it.effect("lets a fresh refresh started while a rescan waits keep its own result", () =>
-      Effect.gen(function* () {
-        const h = yield* makeWorkspaceRescanHarness;
-        yield* h.seed("/barrier");
-        const initial = yield* h.refresh("/workspace").pipe(Effect.forkChild);
-        const completeInitial = yield* h.nextScan("/workspace");
-        yield* Queue.offer(h.first.rescans, "/workspace");
-        yield* Queue.take(h.first.reports);
-        // Let the consumer reach its wait on the running scan.
-        yield* TestClock.adjust(0);
-        const fresh = yield* h.refresh("/workspace", true).pipe(Effect.forkChild);
-        const completeFresh = yield* h.nextScan("/workspace");
-        yield* completeInitial("initial");
-        yield* completeFresh("fresh");
-        yield* Fiber.join(initial);
-        const reply = yield* Fiber.join(fresh);
-        assert.deepEqual(
-          reply[0]?.workspaceSnapshots
-            ?.find((s) => s.cwd === "/workspace")
-            ?.skills?.map((s) => s.name),
-          ["fresh"],
-        );
-        // The rescan joins the fresh scan, so the next scan started is the barrier's.
-        yield* h.drainRescans;
-        assert.deepEqual(yield* h.skillsOf("/workspace"), ["fresh"]);
-      }),
-    );
-
-    it.effect("ignores a queued rescan from a replaced instance", () =>
-      Effect.gen(function* () {
-        const h = yield* makeWorkspaceRescanHarness;
-        yield* h.seed("/workspace");
-        const replacement = yield* h.makeInstance;
-        const rebuilt = yield* h.registry.streamChanges.pipe(
-          Stream.filter((providers) => providers[0]?.workspaceSnapshots === undefined),
-          Stream.runHead,
-          Effect.forkChild({ startImmediately: true }),
-        );
-        yield* Ref.set(h.instances, [replacement.instance]);
-        yield* PubSub.publish(h.changes, undefined);
-        yield* Fiber.join(rebuilt);
-        yield* h.seed("/workspace");
-        yield* h.seed("/barrier");
-        // The forwarder pulls the second report only after queueing the first.
-        yield* Queue.offerAll(h.first.rescans, ["/workspace", "/workspace"]);
-        yield* Queue.take(h.first.reports);
-        yield* Queue.take(h.first.reports);
-        yield* Queue.offer(replacement.rescans, "/barrier");
-        // A scan started for the stale report would come before the barrier's.
-        const completeBarrier = yield* h.nextScan("/barrier");
-        yield* completeBarrier("barrier");
-        assert.deepEqual(yield* h.skillsOf("/workspace"), ["initial"]);
       }),
     );
 
@@ -4228,6 +4135,167 @@ it.layer(
           );
         }).pipe(Effect.provide(runtimeServices));
       }),
+    );
+
+    it.effect(
+      "keeps a post-update refresh snapshot when an older streamed snapshot is queued behind a slow cache write",
+      () =>
+        Effect.gen(function* () {
+          const driver = ProviderDriverKind.make("antigravity");
+          const instanceId = ProviderInstanceId.make("antigravity");
+          const make = (version: string, second: number): ServerProvider => ({
+            instanceId,
+            driver,
+            status: "ready",
+            enabled: true,
+            installed: true,
+            auth: { status: "authenticated" },
+            checkedAt: `2026-06-10T00:00:0${second}.000Z`,
+            version,
+            models: [],
+            slashCommands: [],
+            skills: [],
+          });
+          const snapshotRef = yield* Ref.make<ServerProvider>(make("1.6.2", 0));
+          const changes = yield* PubSub.unbounded<ServerProvider>();
+          const publish = (provider: ServerProvider) =>
+            Ref.set(snapshotRef, provider).pipe(Effect.andThen(PubSub.publish(changes, provider)));
+          const instance = {
+            instanceId,
+            driverKind: driver,
+            continuationIdentity: { driverKind: driver, continuationKey: "antigravity" },
+            displayName: undefined,
+            enabled: true,
+            snapshot: {
+              resolveMaintenance: () =>
+                Effect.succeed(
+                  makeManualOnlyProviderMaintenanceCapabilities({
+                    provider: driver,
+                    packageName: null,
+                  }),
+                ),
+              getSnapshot: Ref.get(snapshotRef),
+              refresh: Effect.suspend(() => {
+                const fresh = make("1.6.3", 3);
+                return publish(fresh).pipe(Effect.as(fresh));
+              }),
+              streamChanges: Stream.fromPubSub(changes),
+              applyUsageLimits: () => Effect.void,
+            },
+            orchestrationAdapter: {} as ProviderInstance["orchestrationAdapter"],
+            textGeneration: {} as ProviderInstance["textGeneration"],
+          } satisfies ProviderInstance;
+
+          const gated = yield* Ref.make(false);
+          const writes = yield* Queue.unbounded<Deferred.Deferred<void>>();
+          const layerSlowDisk = Layer.effect(
+            FileSystem.FileSystem,
+            Effect.map(FileSystem.FileSystem, (fs) => ({
+              ...fs,
+              makeTempDirectory: (
+                ...args: Parameters<FileSystem.FileSystem["makeTempDirectory"]>
+              ) =>
+                Effect.gen(function* () {
+                  if (yield* Ref.get(gated)) {
+                    const release = yield* Deferred.make<void>();
+                    yield* Queue.offer(writes, release);
+                    yield* Deferred.await(release);
+                  }
+                  return yield* fs.makeTempDirectory(...args);
+                }),
+            })),
+          ).pipe(Layer.provide(NodeServices.layer));
+
+          const lookupsUntilHold = yield* Ref.make(Infinity);
+          const staleDrained = yield* Deferred.make<void>();
+          yield* Effect.gen(function* () {
+            const registry = yield* ProviderRegistry.ProviderRegistry;
+            assert.strictEqual((yield* registry.getProviders)[0]?.version, "1.6.2");
+            yield* Ref.set(gated, true);
+            yield* publish(make("1.6.2", 1));
+            const streamWrite = yield* Queue.take(writes);
+            yield* publish({
+              ...make("1.6.2", 2),
+              versionAdvisory: {
+                status: "current",
+                currentVersion: "1.6.2",
+                latestVersion: "1.6.2",
+                updateCommand: null,
+                canUpdate: true,
+                checkedAt: "2026-06-10T00:00:02.000Z",
+                message: null,
+              },
+            });
+
+            const update = yield* registry
+              .refreshAfterUpdate(driver, instanceId)
+              .pipe(Effect.forkChild);
+            const probeWrite = yield* Queue.take(writes);
+            assert.strictEqual((yield* registry.getProviders)[0]?.version, "1.6.3");
+            const failedUpdate = {
+              status: "failed",
+              startedAt: "2026-06-10T00:00:03.000Z",
+              finishedAt: "2026-06-10T00:00:04.000Z",
+              message: "update failed",
+              output: null,
+            } satisfies ServerProviderUpdateState;
+            yield* registry.setProviderMaintenanceActionState({
+              instanceIds: [instanceId],
+              action: "update",
+              state: failedUpdate,
+            });
+
+            // The older cache write finishes last, then the queued stale snapshot is handled.
+            yield* Ref.set(gated, false);
+            yield* Deferred.succeed(probeWrite, undefined);
+            assert.strictEqual((yield* Fiber.join(update))[0]?.version, "1.6.3");
+            // Only the stream looks the instance up from here: the stale entry, then the probe's.
+            yield* Ref.set(lookupsUntilHold, 2);
+            yield* Deferred.succeed(streamWrite, undefined);
+            yield* Deferred.await(staleDrained);
+            const finalProvider = (yield* registry.getProviders)[0];
+            assert.strictEqual(finalProvider?.version, "1.6.3");
+            // The dropped snapshot says "current", which would otherwise clear the failure.
+            assert.deepStrictEqual(finalProvider?.updateState, failedUpdate);
+            const { providerStatusCacheDir } = yield* ServerConfig.ServerConfig;
+            const cached = yield* readProviderStatusCache(
+              yield* resolveProviderStatusCachePath({
+                cacheDir: providerStatusCacheDir,
+                instanceId,
+              }),
+            );
+            assert.strictEqual(cached?.version, "1.6.3");
+          }).pipe(
+            Effect.provide(
+              ProviderRegistry.layer.pipe(
+                Layer.provide(layerUnusedMutator),
+                Layer.provideMerge(
+                  Layer.succeed(ProviderInstanceRegistry.ProviderInstanceRegistry, {
+                    getInstance: (id) =>
+                      Effect.gen(function* () {
+                        if (id !== instanceId) return undefined;
+                        // Hold the streamed probe, or it would repair an overwritten version.
+                        if ((yield* Ref.updateAndGet(lookupsUntilHold, (n) => n - 1)) === 0) {
+                          yield* Deferred.succeed(staleDrained, undefined);
+                          return yield* Effect.never;
+                        }
+                        return instance;
+                      }),
+                    listInstances: Effect.succeed([instance]),
+                    listUnavailable: Effect.succeed([]),
+                    streamChanges: Stream.empty,
+                    subscribeChanges: Effect.flatMap(PubSub.unbounded<void>(), PubSub.subscribe),
+                  }),
+                ),
+                Layer.provideMerge(
+                  ServerConfig.layerTest(process.cwd(), { prefix: "tempo-stale-snapshot-" }),
+                ),
+                Layer.provideMerge(layerSlowDisk),
+                Layer.provideMerge(NodeServices.layer),
+              ),
+            ),
+          );
+        }),
     );
 
     it.effect("streams the terminal update state when it lands during a slow cache write", () =>
@@ -5189,56 +5257,212 @@ it.layer(
         }).pipe(Effect.provide(runtimeServices));
       }),
     );
+
+    it.effect("stamps a rescan that changed only the directory's models", () =>
+      Effect.gen(function* () {
+        const h = yield* makeWorkspaceRescanHarness;
+        yield* h.seed("/barrier");
+        yield* h.seed("/workspace");
+        yield* Queue.offer(h.first.rescans, "/workspace");
+        const complete = yield* h.nextScan("/workspace");
+        yield* complete("initial", [
+          { slug: "vendor/live", name: "Live", isCustom: false, capabilities: null },
+        ]);
+        yield* h.drainRescans;
+        assert.isString(yield* h.rescannedAtOf);
+      }),
+    );
+
+    it.effect("lets a fresh refresh started while a rescan waits keep its own result", () =>
+      Effect.gen(function* () {
+        const h = yield* makeWorkspaceRescanHarness;
+        yield* h.seed("/barrier");
+        const initial = yield* h.refresh("/workspace").pipe(Effect.forkChild);
+        const completeInitial = yield* h.nextScan("/workspace");
+        yield* Queue.offer(h.first.rescans, "/workspace");
+        yield* Queue.take(h.first.reports);
+        // Let the consumer reach its wait on the running scan.
+        yield* TestClock.adjust(0);
+        const fresh = yield* h.refresh("/workspace", true).pipe(Effect.forkChild);
+        const completeFresh = yield* h.nextScan("/workspace");
+        yield* completeInitial("initial");
+        yield* completeFresh("fresh");
+        yield* Fiber.join(initial);
+        const reply = yield* Fiber.join(fresh);
+        assert.deepEqual(
+          reply[0]?.workspaceSnapshots
+            ?.find((s) => s.cwd === "/workspace")
+            ?.skills?.map((s) => s.name),
+          ["fresh"],
+        );
+        // The rescan joins the fresh scan, so the next scan started is the barrier's.
+        yield* h.drainRescans;
+        assert.deepEqual(yield* h.skillsOf("/workspace"), ["fresh"]);
+      }),
+    );
+
+    it.effect("rescans after an initial scan in flight when the hook report arrives", () =>
+      Effect.gen(function* () {
+        const h = yield* makeWorkspaceRescanHarness;
+        yield* h.seed("/barrier");
+        const initial = yield* h.refresh("/workspace").pipe(Effect.forkChild);
+        const completeInitial = yield* h.nextScan("/workspace");
+        yield* Queue.offer(h.first.rescans, "/workspace");
+        yield* Queue.take(h.first.reports);
+        // Let the consumer reach its wait on the running scan.
+        yield* TestClock.adjust(0);
+        yield* completeInitial("initial");
+        // The requesting client's reply is its only copy of the scan, so the rescan must not
+        // supersede it.
+        const reply = yield* Fiber.join(initial);
+        assert.deepEqual(
+          reply[0]?.workspaceSnapshots
+            ?.find((s) => s.cwd === "/workspace")
+            ?.skills?.map((s) => s.name),
+          ["initial"],
+        );
+        const completeRescan = yield* h.nextScan("/workspace");
+        yield* completeRescan("hook");
+        yield* h.drainRescans;
+        assert.deepEqual(yield* h.skillsOf("/workspace"), ["hook"]);
+      }),
+    );
+
+    it.effect("stamps a rescan whose awaited scan already published the change", () =>
+      Effect.gen(function* () {
+        const h = yield* makeWorkspaceRescanHarness;
+        yield* h.seed("/barrier");
+        yield* h.seed("/workspace");
+        const ordinary = yield* h.refresh("/workspace", true).pipe(Effect.forkChild);
+        const completeOrdinary = yield* h.nextScan("/workspace");
+        yield* Queue.offer(h.first.rescans, "/workspace");
+        yield* Queue.take(h.first.reports);
+        // Let the consumer reach its wait on the running scan.
+        yield* TestClock.adjust(0);
+        yield* completeOrdinary("hook");
+        yield* Fiber.join(ordinary);
+        const completeRescan = yield* h.nextScan("/workspace");
+        yield* completeRescan("hook");
+        yield* h.drainRescans;
+        assert.isString(yield* h.rescannedAtOf);
+      }),
+    );
+
+    it.effect("leaves workspaceRescannedAt unset when a rescan changes nothing", () =>
+      Effect.gen(function* () {
+        const h = yield* makeWorkspaceRescanHarness;
+        yield* h.seed("/barrier");
+        yield* h.seed("/workspace");
+        yield* Queue.offer(h.first.rescans, "/workspace");
+        const complete = yield* h.nextScan("/workspace");
+        yield* complete("initial");
+        yield* h.drainRescans;
+        assert.deepEqual(yield* h.skillsOf("/workspace"), ["initial"]);
+        assert.equal(yield* h.rescannedAtOf, undefined);
+      }),
+    );
+
+    it.effect("starts no scan for a reported cwd nobody requested", () =>
+      Effect.gen(function* () {
+        const h = yield* makeWorkspaceRescanHarness;
+        yield* h.seed("/barrier");
+        yield* Queue.offer(h.first.rescans, "/unrequested");
+        // The next scan being the barrier's shows the report started none.
+        yield* h.drainRescans;
+        assert.deepEqual(yield* h.skillsOf("/unrequested"), undefined);
+      }),
+    );
+
+    it.effect("ignores a queued rescan from a replaced instance", () =>
+      Effect.gen(function* () {
+        const h = yield* makeWorkspaceRescanHarness;
+        yield* h.seed("/workspace");
+        const replacement = yield* h.makeInstance;
+        const rebuilt = yield* h.registry.streamChanges.pipe(
+          Stream.filter((providers) => providers[0]?.workspaceSnapshots === undefined),
+          Stream.runHead,
+          Effect.forkChild({ startImmediately: true }),
+        );
+        yield* Ref.set(h.instances, [replacement.instance]);
+        yield* PubSub.publish(h.changes, undefined);
+        yield* Fiber.join(rebuilt);
+        yield* h.seed("/workspace");
+        yield* h.seed("/barrier");
+        // The forwarder pulls the second report only after queueing the first.
+        yield* Queue.offerAll(h.first.rescans, ["/workspace", "/workspace"]);
+        yield* Queue.take(h.first.reports);
+        yield* Queue.take(h.first.reports);
+        yield* Queue.offer(replacement.rescans, "/barrier");
+        // A scan started for the stale report would come before the barrier's.
+        const completeBarrier = yield* h.nextScan("/barrier");
+        yield* completeBarrier("barrier");
+        assert.deepEqual(yield* h.skillsOf("/workspace"), ["initial"]);
+      }),
+    );
   });
 
   describe("checkClaudeProviderStatus", () => {
-    it.effect("drops a retired gateway model when the surviving model is configured manually", () =>
+    it.effect("explains a missing Claude binary without exposing wrapper output", () =>
       Effect.gen(function* () {
-        const surviving = { value: "gateway/current", displayName: "Current", description: "" };
-        const retired = { value: "gateway/retired", displayName: "Retired", description: "" };
-        const settings = {
-          ...defaultClaudeSettings,
-          customModels: [{ slug: surviving.value, name: "My current model" }],
-        };
-        const environment = {
-          ANTHROPIC_BASE_URL: "https://gateway.example",
-          CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY: "1",
-        };
-        const before = yield* checkClaudeProviderStatus(
-          settings,
-          claudeCapabilities({ models: [surviving, retired] }),
-          environment,
+        for (const [stderr, missing] of [
+          ["Error: claude native binary not installed.\nprivate-token", true],
+          ["private-token", false],
+        ] as const) {
+          const status = yield* checkClaudeProviderStatus(defaultClaudeSettings).pipe(
+            Effect.provide(layerMockSpawner(() => ({ stdout: "", stderr, code: 1 }))),
+          );
+          assert.strictEqual(status.status, "error");
+          assert.strictEqual(
+            status.message?.startsWith("Error: claude native binary not installed."),
+            missing,
+          );
+          assert.ok(!status.message?.includes("private-token"));
+        }
+      }),
+    );
+
+    it.effect("reports an unexecutable Claude launcher without disclosing its path", () =>
+      Effect.gen(function* () {
+        const spawner = ChildProcessSpawner.make(() =>
+          Effect.die(Object.assign(new Error("spawn /private/path"), { code: "ENOEXEC" })),
         );
-        const after = yield* checkClaudeProviderStatus(
-          settings,
-          claudeCapabilities({ models: [surviving] }),
-          environment,
+        const status = yield* checkClaudeProviderStatus(defaultClaudeSettings).pipe(
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
         );
-        const instanceId = ProviderInstanceId.make("claudeAgent");
-        const driver = ProviderDriverKind.make("claudeAgent");
-        const visible = ProviderRegistry.mergeProviderSnapshot(
-          { ...before, instanceId, driver },
-          { ...after, instanceId, driver },
+        assert.strictEqual(status.status, "error");
+        assert.strictEqual(status.installed, true);
+        assert.ok(status.message?.includes("ENOEXEC"));
+        assert.ok(!status.message?.includes("/private/path"));
+      }),
+    );
+
+    it.effect("runs the Claude version and capabilities checks concurrently", () =>
+      Effect.gen(function* () {
+        const versionStarted = yield* Deferred.make<void>();
+        const probeStarted = yield* Deferred.make<void>();
+        const spawner = ChildProcessSpawner.make(() =>
+          Deferred.succeed(versionStarted, undefined).pipe(
+            Effect.andThen(Deferred.await(probeStarted)),
+            Effect.as(mockHandle({ stdout: "2.1.0\n", stderr: "", code: 0 })),
+          ),
         );
-        assert.include(
-          before.models.map((model) => model.slug),
-          retired.value,
+        const check = yield* checkClaudeProviderStatus(
+          defaultClaudeSettings,
+          () =>
+            Deferred.succeed(probeStarted, undefined).pipe(
+              Effect.andThen(Deferred.await(versionStarted)),
+              Effect.andThen(claudeCapabilities({ subscriptionType: "max" })()),
+            ),
+          { ANTHROPIC_BASE_URL: "" },
+        ).pipe(
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+          Effect.forkChild,
         );
-        assert.deepStrictEqual(
-          visible.models
-            .filter((model) => model.slug.startsWith("gateway/"))
-            .map((model) => model.slug),
-          [surviving.value],
-        );
-      }).pipe(
-        Effect.provide(
-          layerMockSpawner((args) => {
-            const joined = args.join(" ");
-            if (joined === "--version") return { stdout: "2.1.332\n", stderr: "", code: 0 };
-            throw new Error(`Unexpected args: ${joined}`);
-          }),
-        ),
-      ),
+        yield* TestClock.adjust("1 minute");
+        const status = yield* Fiber.join(check);
+        assert.strictEqual(status.version, "2.1.0");
+        assert.strictEqual(status.status, "ready");
+      }),
     );
 
     it.effect("adds models Claude Code reports that the catalog does not know", () =>
@@ -5597,6 +5821,48 @@ it.layer(
       ),
     );
 
+    it.effect.each(["firstParty", "gateway"])("uses the settings endpoint: %s", (apiProvider) =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const configDir = yield* fileSystem.makeTempDirectoryScoped({
+          prefix: "tempo-claude-settings-",
+        });
+        yield* fileSystem.writeFileString(
+          path.join(configDir, "settings.json"),
+          JSON.stringify({ env: { ANTHROPIC_BASE_URL: "https://hub.example.ts.net:8317" } }),
+        );
+        const stateDir = yield* fileSystem.makeTempDirectoryScoped();
+        yield* fileSystem.makeDirectory(path.join(stateDir, ".claude"));
+        yield* fileSystem.writeFileString(
+          path.join(stateDir, ".claude", "settings.json"),
+          JSON.stringify({ env: { ANTHROPIC_BASE_URL: "https://state-dir.example" } }),
+        );
+        const status = yield* checkClaudeProviderStatus(
+          { ...defaultClaudeSettings, homePath: configDir },
+          claudeCapabilities({
+            tokenSource: "ANTHROPIC_AUTH_TOKEN",
+            apiKeySource: "none",
+            apiProvider,
+          }),
+          { ANTHROPIC_BASE_URL: "https://api.anthropic.com" },
+          stateDir,
+        );
+        assert.strictEqual(status.status, "ready");
+        assert.strictEqual(status.auth.type, "customEndpoint");
+        assert.strictEqual(status.auth.label, "Custom API endpoint");
+        assert.strictEqual(status.auth.endpoint, "https://hub.example.ts.net:8317");
+      }).pipe(
+        Effect.provide(
+          layerMockSpawner((args) => {
+            const joined = args.join(" ");
+            if (joined === "--version") return { stdout: "1.0.0\n", stderr: "", code: 0 };
+            throw new Error(`Unexpected args: ${joined}`);
+          }),
+        ),
+      ),
+    );
+
     it.effect.each([
       {
         settings: { env: { ANTHROPIC_BASE_URL: "https://hub.example.ts.net:8317" } },
@@ -5784,6 +6050,55 @@ it.layer(
           layerMockSpawner((args) => {
             const joined = args.join(" ");
             if (joined === "--version") return { stdout: "1.0.0\n", stderr: "", code: 0 };
+            throw new Error(`Unexpected args: ${joined}`);
+          }),
+        ),
+      ),
+    );
+
+    it.effect("drops a retired gateway model when the surviving model is configured manually", () =>
+      Effect.gen(function* () {
+        const surviving = { value: "gateway/current", displayName: "Current", description: "" };
+        const retired = { value: "gateway/retired", displayName: "Retired", description: "" };
+        const settings = {
+          ...defaultClaudeSettings,
+          customModels: [{ slug: surviving.value, name: "My current model" }],
+        };
+        const environment = {
+          ANTHROPIC_BASE_URL: "https://gateway.example",
+          CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY: "1",
+        };
+        const before = yield* checkClaudeProviderStatus(
+          settings,
+          claudeCapabilities({ models: [surviving, retired] }),
+          environment,
+        );
+        const after = yield* checkClaudeProviderStatus(
+          settings,
+          claudeCapabilities({ models: [surviving] }),
+          environment,
+        );
+        const instanceId = ProviderInstanceId.make("claudeAgent");
+        const driver = ProviderDriverKind.make("claudeAgent");
+        const visible = ProviderRegistry.mergeProviderSnapshot(
+          { ...before, instanceId, driver },
+          { ...after, instanceId, driver },
+        );
+        assert.include(
+          before.models.map((model) => model.slug),
+          retired.value,
+        );
+        assert.deepStrictEqual(
+          visible.models
+            .filter((model) => model.slug.startsWith("gateway/"))
+            .map((model) => model.slug),
+          [surviving.value],
+        );
+      }).pipe(
+        Effect.provide(
+          layerMockSpawner((args) => {
+            const joined = args.join(" ");
+            if (joined === "--version") return { stdout: "2.1.332\n", stderr: "", code: 0 };
             throw new Error(`Unexpected args: ${joined}`);
           }),
         ),

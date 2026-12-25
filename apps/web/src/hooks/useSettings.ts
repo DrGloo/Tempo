@@ -1,22 +1,22 @@
-import { thrownErrorMessage } from "@drgloo/client-runtime/errors";
+import { errorDisplayMessage, thrownErrorMessage } from "@drgloo/client-runtime/errors";
 import { useMessages, type MessageResolver } from "~/i18n/messages";
 import { useRef, useSyncExternalStore, use } from "react";
 import { useSyncExternalStoreWithSelector } from "use-sync-external-store/with-selector";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
+import { AuthSettingsWriteScope } from "@drgloo/contracts/auth";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import type {
+  ProviderInstanceMutation,
+  ProviderInstanceId,
+} from "@drgloo/contracts/providerInstance";
 import {
   DEFAULT_SERVER_SETTINGS,
-  AuthSettingsWriteScope,
   requiredScopesForServerSettingsPatch,
-  type EnvironmentId,
-  type ProviderInstanceMutation,
-  type ProviderInstanceId,
   ServerSettings,
+  DEFAULT_CLIENT_SETTINGS,
   type ServerSettingsPatch,
-} from "@drgloo/contracts";
-import {
   type ClientSettingsPatch,
   type ClientSettings,
-  DEFAULT_CLIENT_SETTINGS,
   type EnvironmentIdentificationMode,
   type UnifiedSettings,
 } from "@drgloo/contracts/settings";
@@ -42,7 +42,8 @@ import {
 import * as Equal from "effect/Equal";
 import * as Struct from "effect/Struct";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { toastManager } from "~/components/ui/toast";
 import { environmentCatalog } from "~/connection/catalog";
 import { primaryServerSettingsAtom, serverEnvironment } from "~/state/server";
@@ -460,7 +461,17 @@ export function useUpdateEnvironmentModelPreferences(environmentId: EnvironmentI
       });
       return;
     }
-    return save({ environmentId, input: { patch: prepared } });
+    const result = await save({ environmentId, input: { patch: prepared } });
+    if (AsyncResult.isFailure(result) && !isAtomCommandInterrupted(result)) {
+      const error = squashAtomCommandFailure(result);
+      toastManager.add({
+        type: "error",
+        title: m(msg("Model preferences not saved")),
+        description:
+          error instanceof Error ? (errorDisplayMessage(error, m) ?? error.message) : undefined,
+      });
+    }
+    return result;
   };
 }
 
@@ -536,6 +547,13 @@ export function useEnvironmentModelPreferences(environmentId: EnvironmentId | nu
   );
   const legacy = useClientSettings(selectLegacyModelPreferences);
   return resolveModelPreferences(settings ?? DEFAULT_SERVER_SETTINGS, legacy);
+}
+
+export function readEnvironmentSettings(environmentId: EnvironmentId): UnifiedSettings {
+  const serverSettings =
+    appAtomRegistry.get(serverEnvironment.settingsValueAtom(environmentId)) ??
+    DEFAULT_SERVER_SETTINGS;
+  return mergeEnvironmentSettings(serverSettings, getClientSettings());
 }
 
 export function useEnvironmentSettings<T = UnifiedSettings>(

@@ -5,9 +5,10 @@ import {
 } from "@drgloo/client-runtime/state/subagentRuntime";
 import type { SideThreadOpenIntent } from "@drgloo/client-runtime/side-thread";
 import { useSideThreadTrigger } from "../../hooks/useSideThreadTrigger";
-import type { ProviderDriverKind, ProviderInstanceId, ServerProvider } from "@drgloo/contracts";
-import { msg, T, useGT } from "gt-react";
-import { useMessages } from "../../i18n/messages";
+import type { ProviderDriverKind, ProviderInstanceId } from "@drgloo/contracts/providerInstance";
+import type { ServerProvider } from "@drgloo/contracts/server";
+import { msg, T, useGT, useMessages } from "gt-react";
+type Msg = string;
 import { ChevronDownIcon, SquareIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
@@ -49,7 +50,7 @@ const PHASE_STATUS_LABEL = {
   stopped: msg("stopped", { $context: "workflow phase status" }),
   done: msg("done", { $context: "workflow phase status" }),
   "not started": msg("not started", { $context: "workflow phase status" }),
-} satisfies Record<ReturnType<typeof phaseStatusLabel>, string>;
+} satisfies Record<ReturnType<typeof phaseStatusLabel>, string | Msg>;
 
 function phaseStatusLabel(phase: SubagentWorkflowGroup["phases"][number]) {
   if (phase.state === "running") return "running";

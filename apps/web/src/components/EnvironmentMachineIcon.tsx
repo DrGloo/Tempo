@@ -1,4 +1,4 @@
-import type { EnvironmentMachineKind } from "@drgloo/contracts";
+import type { EnvironmentMachineKind } from "@drgloo/contracts/environment";
 import { msg } from "gt-react";
 import { CloudIcon, LaptopIcon, MonitorIcon, ServerIcon, type LucideProps } from "lucide-react";
 import type { FunctionComponent, SVGProps } from "react";

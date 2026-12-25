@@ -1,6 +1,6 @@
-import type { UsageProviderKind } from "@drgloo/contracts";
-
-import { PROVIDER_DISPLAY_NAMES, ProviderDriverKind } from "@drgloo/contracts";
+import { PROVIDER_DISPLAY_NAMES } from "@drgloo/contracts/model";
+import { ProviderDriverKind } from "@drgloo/contracts/providerInstance";
+import type { UsageProviderKind } from "@drgloo/contracts/usage";
 
 import type { UsageMetric } from "./usageShortcuts";
 
@@ -45,6 +45,11 @@ export const PROVIDER_PRESENTATION = {
     label: "Pi",
     color: "#4d9f8a",
     driverKind: ProviderDriverKind.make("pi"),
+  },
+  githubCopilot: {
+    label: PROVIDER_DISPLAY_NAMES[ProviderDriverKind.make("githubCopilot")]!,
+    color: "#be62bb",
+    driverKind: ProviderDriverKind.make("githubCopilot"),
   },
   muse: {
     label: "Muse Code",

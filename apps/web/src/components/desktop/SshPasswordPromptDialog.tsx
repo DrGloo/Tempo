@@ -1,7 +1,7 @@
 import { thrownErrorMessage } from "@drgloo/client-runtime/errors";
 import { type MessageResolver } from "~/i18n/messages";
 import { settlePromise } from "@drgloo/client-runtime/state/runtime";
-import type { DesktopSshPasswordPromptRequest } from "@drgloo/contracts";
+import type { DesktopSshPasswordPromptRequest } from "@drgloo/contracts/ipc";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Cause from "effect/Cause";
 import { msg, T, useGT, Var, useMessages } from "gt-react";

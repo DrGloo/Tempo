@@ -1,12 +1,7 @@
-import {
-  DEFAULT_SERVER_SETTINGS,
-  ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type ServerProvider,
-  type ServerProviderModel,
-  type ServerSettings,
-} from "@drgloo/contracts";
+import { ProjectId } from "@drgloo/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@drgloo/contracts/providerInstance";
+import { type ServerProvider, type ServerProviderModel } from "@drgloo/contracts/server";
+import { DEFAULT_SERVER_SETTINGS, type ServerSettings } from "@drgloo/contracts/settings";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

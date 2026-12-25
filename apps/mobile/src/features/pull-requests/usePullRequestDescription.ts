@@ -7,9 +7,9 @@ import {
   type DescriptionDraft,
 } from "@drgloo/client-runtime/pull-request-editing";
 import { squashAtomCommandFailure } from "@drgloo/client-runtime/state/runtime";
-import type { PullRequestDetail } from "@drgloo/contracts";
+import type { PullRequestDetail } from "@drgloo/contracts/pullRequest";
 import { setMarkdownTaskChecked } from "@drgloo/shared/markdownTaskEdits";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useMessages, useGT } from "gt-react-native";
 import { useRef, useState } from "react";
 import * as Dialog from "../../components/ui/Dialog";

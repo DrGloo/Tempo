@@ -1,8 +1,12 @@
-import type { ResourceTelemetryProcess, ResourceTelemetrySourceStatus } from "@drgloo/contracts";
+import type {
+  ResourceTelemetryProcess,
+  ResourceTelemetrySourceStatus,
+} from "@drgloo/contracts/resourceTelemetry";
 import { m } from "~/i18n/messages";
 import { msg } from "gt-react";
 
 import type { MessageResolver } from "../../i18n/messages";
+import { getFormattingLocale } from "../../i18n/runtime";
 import { formatFixed } from "../../lib/formatBytes";
 
 export function processIdentityKey(process: Pick<ResourceTelemetryProcess, "identity">): string {
@@ -78,7 +82,7 @@ export function formatDurationSeconds(value: number): string {
 
 export function formatDurationMicros(value: number): string {
   // Pick the unit after rounding so 999,995 µs never renders as "1000 ms".
-  if (Math.round(value) < 1_000) return `${Math.round(value)} µs`;
+  if (Math.round(value) < 1_000) return `${formatFixed(Math.round(value), 0)} µs`;
   const milliseconds = value / 1_000;
   if (Number(milliseconds.toFixed(2)) < 1_000) return `${formatDurationSeconds(milliseconds)} ms`;
   return `${formatDurationSeconds(value / 1_000_000)} s`;
@@ -122,25 +126,31 @@ export function formatHistoryWindowLabel(windowMs: number, resolve: MessageResol
   const hours = Math.round(minutes / 60);
   return minutes < 60
     ? resolve(
-        msg("{value}m", { value: minutes, $context: "diagnostics history period in minutes" }),
+        msg("{value}m", {
+          value: formatFixed(minutes, 0),
+          $context: "diagnostics history period in minutes",
+        }),
       )
-    : resolve(msg("{value}h", { value: hours, $context: "diagnostics history period in hours" }));
+    : resolve(
+        msg("{value}h", {
+          value: formatFixed(hours, 0),
+          $context: "diagnostics history period in hours",
+        }),
+      );
 }
 
 export function formatSamplingStatus(intervalMs: number, resolve: MessageResolver = m): string {
   // The server reports 0 while the native monitor is idle and samples only on request.
   if (intervalMs <= 0) return resolve(msg("Sampling on demand"));
   if (intervalMs < 1_000) {
-    return resolve(msg("Sampling every {ms} ms", { ms: Math.round(intervalMs) }));
+    return resolve(msg("Sampling every {ms} ms", { ms: formatFixed(Math.round(intervalMs), 0) }));
   }
   const seconds = intervalMs / 1_000;
+  const duration = seconds.toLocaleString(getFormattingLocale(), { maximumFractionDigits: 1 });
   return resolve(
     msg(
       "{count, plural, one {Sampling every {seconds} second} other {Sampling every {seconds} seconds}}",
-      {
-        count: seconds,
-        seconds: seconds.toLocaleString(undefined, { maximumFractionDigits: 1 }),
-      },
+      { count: seconds, seconds: duration },
     ),
   );
 }

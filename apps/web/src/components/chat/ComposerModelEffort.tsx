@@ -5,14 +5,17 @@ import {
   selectableProviderOptionChoices,
   serviceTierSpeed,
 } from "@drgloo/client-runtime/model-traits";
-import type { ProviderOptionDescriptor, RuntimeMode } from "@drgloo/contracts";
+import type { ProviderOptionDescriptor } from "@drgloo/contracts/model";
+import type { RuntimeMode } from "@drgloo/contracts/providerPolicy";
 import type { EffortDisplay } from "@drgloo/contracts/settings";
 import { getProviderOptionCurrentLabel } from "@drgloo/shared/model";
 import { msg, T, useGT } from "gt-react";
 import { CheckIcon, ChevronRightIcon, ChevronUpIcon, WorkflowIcon } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, use, useRef, useState } from "react";
 
-import { m, type MessageResolver, useMessages } from "~/i18n/messages";
+import type { MessageResolver } from "~/i18n/messages";
+import { surfaceShortcutKey } from "~/lib/surfaceShortcutKey";
+import { m, useMessages } from "~/i18n/messages";
 import { cn } from "~/lib/utils";
 import {
   Menu,
@@ -259,11 +262,14 @@ function moveBetweenRows(event: KeyboardEvent<HTMLElement>) {
     event.currentTarget.querySelectorAll<HTMLButtonElement>("[data-effort-row]:not(:disabled)"),
   );
   const index = rows.findIndex((row) => row === event.currentTarget.ownerDocument.activeElement);
+  const nextLevel = (key: string) =>
+    [...rows.slice(index + 1), ...rows.slice(0, index + 1)].find((row) =>
+      row.dataset.effortLevel?.toLowerCase().startsWith(key.toLowerCase()),
+    );
+  // The typed letter goes first, so a translated level is found by its own first letter.
   const next = arrow
     ? rows[Math.min(rows.length - 1, Math.max(0, index + (event.key === "ArrowDown" ? 1 : -1)))]
-    : [...rows.slice(index + 1), ...rows.slice(0, index + 1)].find((row) =>
-        row.dataset.effortLevel?.toLowerCase().startsWith(event.key.toLowerCase()),
-      );
+    : (nextLevel(event.key) ?? nextLevel(surfaceShortcutKey(event.nativeEvent) ?? event.key));
   if (!next) return;
   event.preventDefault();
   event.stopPropagation();
@@ -487,9 +493,11 @@ function OptionMenuRow(props: {
             <MenuRadioItem key={choice.id} value={choice.id} closeOnClick>
               <span className="flex items-center gap-3">
                 <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate">{choice.label}</span>
+                  <span dir="auto" className="truncate">
+                    {choice.label}
+                  </span>
                   {choice.description ? (
-                    <span className="line-clamp-2 text-muted-foreground text-xs">
+                    <span dir="auto" className="line-clamp-2 text-muted-foreground text-xs">
                       {choice.description}
                     </span>
                   ) : null}
@@ -563,14 +571,14 @@ export function ComposerEffortColumn(props: { traits: TraitsSelectionInput | nul
       {/* Matches the search row's box, so one rule runs across the top of the popup. */}
       <div className="shrink-0 px-3 pt-2.5">
         <div className="flex h-8.25 -translate-y-px items-center gap-2 border-b border-border/70 pb-1.5 text-sm">
-          <span className="text-muted-foreground">
+          <span dir="auto" className="max-w-2/3 shrink-0 truncate text-muted-foreground">
             {controls?.effort?.descriptor.label ??
               (controls?.others.length
                 ? gt("Options", { $context: "heading for model options" })
                 : gt("Effort", { $context: "heading for reasoning effort levels" }))}
           </span>
           {visibility?.modelIsUnavailable ? null : (
-            <span className="ms-auto min-w-0 truncate text-muted-foreground text-xs">
+            <span className="ms-auto min-w-0 truncate text-muted-foreground">
               {picker.modelLabel}
             </span>
           )}

@@ -1,4 +1,4 @@
-import { EnvironmentId } from "@drgloo/contracts";
+import { EnvironmentId } from "@drgloo/contracts/baseSchemas";
 import { RelayEnvironmentConnectScope, RelayEnvironmentStatusScope } from "@drgloo/contracts/relay";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";

@@ -1,12 +1,26 @@
-import type { UsageSource } from "@drgloo/contracts";
+import type { UsageSource } from "@drgloo/contracts/usage";
 import { mFallback, msg } from "gt-i18n";
-import type { MessageResolver } from "./messageResolver.ts";
+import { type MessageResolver } from "./messageResolver.ts";
 
 import {
   formatRelativeHourShort as formatRelativeHourShortWith,
+  formatUsd,
   usageSourceMessages as usageSourceMessagesWith,
 } from "./usageFormat.ts";
-import type { UsageContractMismatch } from "./usageMerge.ts";
+import type { CostQuality, UsageContractMismatch } from "./usageMerge.ts";
+
+/** @public */
+export function formatCacheSavings(
+  quality: CostQuality,
+  resolve: MessageResolver,
+  locale: string,
+): string {
+  if (quality.cacheSavingsStatus === "unavailable") return resolve(msg("Unavailable"));
+  const amount = formatUsd(quality.cacheSavingsUsd, locale);
+  return quality.cacheSavingsStatus === "partial"
+    ? resolve(msg("{amount} (partial)", { amount }))
+    : amount;
+}
 
 /** @public */
 export function usageSourceMessages(

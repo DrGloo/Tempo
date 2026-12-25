@@ -1,5 +1,5 @@
 import { deriveProjectGroupLabel } from "@drgloo/client-runtime/state/project-grouping";
-import type { ProjectIconOverride } from "@drgloo/contracts";
+import type { ProjectIconOverride } from "@drgloo/contracts/project";
 
 import type {
   SidebarProjectGroupMember,

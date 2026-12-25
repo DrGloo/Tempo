@@ -3,7 +3,7 @@ import {
   deriveWorkflowGroups,
   projectedSubagentsToRuntime,
 } from "@drgloo/client-runtime/state/subagentRuntime";
-import { type OrchestrationV2SubagentWorkflow } from "@drgloo/contracts";
+import type { OrchestrationV2SubagentWorkflow } from "@drgloo/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
 
 import { resolveSubagentRowPresentation, workflowRail } from "./threadAgentsPresentation";

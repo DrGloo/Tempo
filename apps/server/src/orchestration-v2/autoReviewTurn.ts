@@ -1,10 +1,10 @@
-import type {
-  OrchestrationV2DomainEvent,
-  OrchestrationV2Run,
-  OrchestrationV2Subagent,
-  OrchestrationV2ThreadProjection,
-  ThreadId,
-} from "@drgloo/contracts";
+import { type ThreadId } from "@drgloo/contracts/baseSchemas";
+import {
+  type OrchestrationV2DomainEvent,
+  type OrchestrationV2Run,
+  type OrchestrationV2Subagent,
+  type OrchestrationV2ThreadProjection,
+} from "@drgloo/contracts/orchestrationV2";
 import * as Effect from "effect/Effect";
 
 import { isActiveRun } from "./CommandPolicy.ts";

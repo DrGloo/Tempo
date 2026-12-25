@@ -1,16 +1,15 @@
-import { groupBy } from "effect/Array";
+import * as Arr from "effect/Array";
 import * as DateTime from "effect/DateTime";
-import type {
-  ModelSelection,
-  NodeId,
-  OrchestrationV2AppThread,
-  OrchestrationV2Subagent,
-  OrchestrationV2SubagentWorkflow,
-  OrchestrationV2TurnItem,
-  RunId,
-  ThreadId,
-} from "@drgloo/contracts";
-import { isOrchestrationV2WorkActive, isProviderNativeSubagentThread } from "@drgloo/contracts";
+import type { NodeId, RunId, ThreadId } from "@drgloo/contracts/baseSchemas";
+import type { ModelSelection } from "@drgloo/contracts/modelSelection";
+import {
+  type OrchestrationV2AppThread,
+  type OrchestrationV2Subagent,
+  type OrchestrationV2SubagentWorkflow,
+  type OrchestrationV2TurnItem,
+  isOrchestrationV2WorkActive,
+  isProviderNativeSubagentThread,
+} from "@drgloo/contracts/orchestrationV2";
 import { graphemeCutIndex } from "@drgloo/shared/String";
 import { mFallback, msg } from "gt-i18n";
 import type { MessageResolver } from "@drgloo/shared/messageResolver";
@@ -342,7 +341,7 @@ export function deriveWorkflowGroups(
   const workflows = agents
     .filter((agent) => agent.kind === "workflow")
     .sort((a, b) => a.firstSeenAt.localeCompare(b.firstSeenAt) || a.id.localeCompare(b.id));
-  const members = groupBy(
+  const members = Arr.groupBy(
     agents.filter((agent) => agent.kind !== "workflow" && agent.parentAgentId !== null),
     (agent) => agent.parentAgentId!,
   );

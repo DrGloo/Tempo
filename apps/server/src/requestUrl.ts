@@ -1,5 +1,5 @@
 import * as Option from "effect/Option";
-import { HttpServerRequest } from "effect/http";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
 
 // Traefik forwards `wss` instead of `https` on WebSocket upgrades.
 const SECURE_FORWARDED_PROTOS = new Set(["https", "wss"]);

@@ -1,5 +1,6 @@
 import { scopedThreadKey } from "@drgloo/client-runtime/environment";
-import type { AssistantCitation, ScopedThreadRef } from "@drgloo/contracts";
+import type { AssistantCitation } from "@drgloo/contracts/assistantCitations";
+import type { ScopedThreadRef } from "@drgloo/contracts/environment";
 import { isMacPlatform } from "@drgloo/shared/keybindings";
 import { create } from "zustand";
 

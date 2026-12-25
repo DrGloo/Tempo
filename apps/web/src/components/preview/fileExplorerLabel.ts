@@ -1,6 +1,7 @@
-import type { ExecutionEnvironmentPlatformOs, FileManagerRevealKind } from "@drgloo/contracts";
-import { m } from "~/i18n/messages";
+import type { FileManagerRevealKind } from "@drgloo/contracts/editor";
+import type { ExecutionEnvironmentPlatformOs } from "@drgloo/contracts/environment";
 import { msg } from "gt-react";
+import { m } from "~/i18n/messages";
 
 import type { MessageResolver } from "~/i18n/messages";
 

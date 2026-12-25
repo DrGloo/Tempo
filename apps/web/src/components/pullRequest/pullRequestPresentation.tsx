@@ -1,5 +1,6 @@
 import { T } from "gt-react";
 import { Spinner } from "~/components/ui/spinner";
+import type { ScopedThreadRef } from "@drgloo/contracts/environment";
 import type {
   PullRequestActor,
   PullRequestCheck,
@@ -9,8 +10,7 @@ import type {
   PullRequestMergeability,
   PullRequestReviewDecision,
   PullRequestState,
-  ScopedThreadRef,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/pullRequest";
 import { formatDiffCount } from "@drgloo/client-runtime/diff-count";
 import {
   CircleCheckIcon,
@@ -456,12 +456,21 @@ export function pullRequestReviewOutcomeLabel(
 
 export function PullRequestReviewOutcomeBadge({
   outcome,
+  historical,
   className,
 }: {
   outcome: PullRequestReviewOutcome;
+  historical: boolean;
   className?: string;
 }) {
   const m = useMessages();
+  if (historical) {
+    return (
+      <Badge size="sm" variant="outline" className={className}>
+        {m(msg("Previously approved"))}
+      </Badge>
+    );
+  }
   const presentation = REVIEW_OUTCOME_PRESENTATION[outcome];
   return (
     <Badge size="sm" variant={presentation.badgeVariant} className={className}>

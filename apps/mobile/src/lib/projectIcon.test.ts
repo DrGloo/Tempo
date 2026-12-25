@@ -1,4 +1,4 @@
-import type { ProjectIconOverride } from "@drgloo/contracts";
+import type { ProjectIconOverride } from "@drgloo/contracts/project";
 import { describe, expect, it } from "vite-plus/test";
 
 import { projectAutoMonogram, resolveProjectChipIcon } from "./projectIcon";

@@ -1,13 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
-import { useMessages } from "../i18n/messages";
-import { ThreadPullRequestLink, type EnvironmentId, type PullRequestRef } from "@drgloo/contracts";
-
-import { Atom } from "effect/reactivity";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import type { PullRequestRef } from "@drgloo/contracts/pullRequest";
+import { ThreadPullRequestLink } from "@drgloo/contracts/threadPullRequest";
+import { useMessages } from "gt-react";
+import * as Atom from "effect/reactivity/Atom";
 import * as Schema from "effect/Schema";
-import {
-  savedPullRequestStack,
-  pullRequestStackView,
-} from "../components/pullRequest/pullRequestStackSnapshot";
+import { savedPullRequestStack } from "@drgloo/client-runtime/pull-request-stack";
+import { pullRequestStackView } from "../components/pullRequest/pullRequestStackSnapshot";
 import { pullRequestStackAtom } from "./pullRequests";
 import { useEnvironmentQuery } from "./query";
 import { environmentThreadShells } from "./threads";

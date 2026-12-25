@@ -1,4 +1,4 @@
-import type { ProviderInstanceId } from "@drgloo/contracts";
+import type { ProviderInstanceId } from "@drgloo/contracts/providerInstance";
 
 const MODEL_KEY_PREFIX = "model:";
 const LEGACY_SECTION_KEY_PREFIX = "legacy-models:";

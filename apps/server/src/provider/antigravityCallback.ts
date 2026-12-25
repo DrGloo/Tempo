@@ -1,6 +1,7 @@
 import * as NodeHttp from "node:http";
 
-import { ProviderSetupError, type ProviderInstanceId } from "@drgloo/contracts";
+import type { ProviderInstanceId } from "@drgloo/contracts/providerInstance";
+import { ProviderSetupError } from "@drgloo/contracts/providerSetup";
 import * as Effect from "effect/Effect";
 
 export interface AntigravityPendingCallback {

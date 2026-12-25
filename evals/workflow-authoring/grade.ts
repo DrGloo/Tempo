@@ -22,6 +22,7 @@ import WorkflowOpenedRunReceiptsMigration from "../../apps/server/src/persistenc
 import WorkflowRunTagIndexMigration from "../../apps/server/src/persistence/Migrations/127_WorkflowRunTagIndex.ts";
 import WorkflowRunReferenceLookupMigration from "../../apps/server/src/persistence/Migrations/129_WorkflowRunReferenceLookup.ts";
 import WorkflowRunResultPreviewsMigration from "../../apps/server/src/persistence/Migrations/135_WorkflowRunResultPreviews.ts";
+import WorkflowStepMessageMigration from "../../apps/server/src/persistence/Migrations/187_WorkflowStepMessage.ts";
 import type { WorkflowDefinition } from "../../apps/server/src/workflows/workflow.ts";
 import {
   type AgentResult,
@@ -96,6 +97,7 @@ const world = Effect.fn("gradeWorkflow.world")(function* (
       Effect.andThen(WorkflowRunTagIndexMigration),
       Effect.andThen(WorkflowRunReferenceLookupMigration),
       Effect.andThen(WorkflowRunResultPreviewsMigration),
+      Effect.andThen(WorkflowStepMessageMigration),
     ),
     database,
   );
@@ -171,7 +173,16 @@ const problemsWith = Effect.fn("gradeWorkflow.problemsWith")(function* (file: st
     const found = yield* world(file, loaded.success, scenario.agent).pipe(
       Effect.flatMap(scenario.check),
       Effect.scoped,
-      Effect.catch((error) => Effect.succeed([error.message])),
+      Effect.catch((error) =>
+        Effect.succeed([
+          typeof error === "object" &&
+          error !== null &&
+          "message" in error &&
+          typeof error.message === "string"
+            ? error.message
+            : String(error),
+        ]),
+      ),
       Effect.catchDefect((defect) => Effect.succeed([`It crashed: ${String(defect)}`])),
     );
     problems.push(...found.map((problem) => `${scenario.name}: ${problem}`));

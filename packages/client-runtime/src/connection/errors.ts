@@ -2,11 +2,8 @@ function assertNever(value: never): never {
   throw new Error(`Unexpected value: ${String(value)}`);
 }
 
-import type {
-  ClientConnectionMethod,
-  EnvironmentAuthInvalidError,
-  EnvironmentId,
-} from "@drgloo/contracts";
+import type { ClientConnectionMethod, EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import type { EnvironmentAuthInvalidError } from "@drgloo/contracts/environmentHttp";
 import type { RelayProtectedError } from "@drgloo/contracts/relay";
 import type { ManagedRelayClientError } from "../relay/managedRelay.ts";
 import { msg } from "gt-i18n";
@@ -375,6 +372,8 @@ export function mapRemoteEnvironmentError(
         traceId: error.traceId,
         hop: "server",
         via,
+        failureCause: "server_error",
+        httpStatus: 500,
       });
     case "RemoteEnvironmentAuthInvalidJsonError":
     case "RemoteEnvironmentAuthUndeclaredStatusError":

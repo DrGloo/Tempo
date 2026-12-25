@@ -1,4 +1,8 @@
-import type { PlaygroundEntry, PlaygroundRoom, PlaygroundSeat } from "@drgloo/contracts";
+import {
+  type PlaygroundEntry,
+  type PlaygroundRoom,
+  type PlaygroundSeat,
+} from "@drgloo/contracts/playground";
 
 export const PLAYGROUND_MIN_SEATS = 2;
 export const PLAYGROUND_MAX_SEATS = 4;

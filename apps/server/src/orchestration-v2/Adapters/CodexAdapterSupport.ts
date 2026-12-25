@@ -1,12 +1,14 @@
+import type { ThreadId } from "@drgloo/contracts/baseSchemas";
+import type {
+  OrchestrationV2ProviderCapabilities,
+  OrchestrationV2ProviderSession,
+} from "@drgloo/contracts/orchestrationV2";
 import {
   defaultInstanceIdForDriver,
   ProviderDriverKind,
-  type CodexSettings,
-  type OrchestrationV2ProviderCapabilities,
-  type OrchestrationV2ProviderSession,
   type ProviderInstanceId,
-  type ThreadId,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/providerInstance";
+import type { CodexSettings } from "@drgloo/contracts/settings";
 import type * as IdAllocator from "@drgloo/provider-core/server/IdAllocator";
 import type * as McpProviderSessions from "@drgloo/provider-core/server/McpProviderSessions";
 import * as ProviderAdapter from "@drgloo/provider-core/server/ProviderAdapter";
@@ -144,6 +146,8 @@ export interface CodexAppServerClientFactoryShape {
   readonly open: (input: CodexAppServerClientOpenInput) => Effect.Effect<
     CodexClient.CodexAppServerClient["Service"] & {
       readonly windowsShellThreads?: Effect.Effect<ReadonlyArray<string>>;
+      /** Remembers the running program's file. The inner effect tells whether it is gone since. */
+      readonly watchProgram?: Effect.Effect<Effect.Effect<boolean>>;
     },
     ProviderAdapter.ProviderAdapterOpenSessionError,
     Scope.Scope
@@ -198,6 +202,7 @@ export const layerAppServerClientFactory: Layer.Layer<
         });
         return yield* openCodexAppServerClient(input).pipe(
           Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+          Effect.provideService(FileSystem.FileSystem, fileSystem),
           Effect.provideService(ProviderEventLoggers.ProviderEventLoggers, eventLoggers),
           Effect.provideService(AgentScope, agentScope),
           Effect.provideService(FileSystem.FileSystem, fileSystem),
@@ -208,3 +213,9 @@ export const layerAppServerClientFactory: Layer.Layer<
     });
   }),
 );
+
+export function enabledSkillNames(
+  skills: ReadonlyArray<{ readonly name: string; readonly enabled: boolean }>,
+): ReadonlySet<string> {
+  return new Set(skills.flatMap((skill) => (skill.enabled ? [skill.name] : [])));
+}

@@ -5,13 +5,12 @@ import * as Dialog from "./ui/Dialog";
 import { useOpenPullRequest } from "../native/useOpenPullRequest";
 import { SourceFileSurface } from "../features/files/SourceFileSurface";
 import { filePreviewKind } from "@drgloo/shared/filePreview";
+import type { EnvironmentId, ProjectId } from "@drgloo/contracts/baseSchemas";
 import type {
   ComposerContextRecord,
   ElementContextSource,
-  EnvironmentId,
-  ProjectId,
-  ScopedThreadRef,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/composerContext";
+import type { ScopedThreadRef } from "@drgloo/contracts/environment";
 import { formatAttachmentSize } from "@drgloo/client-runtime/state/attachments";
 import { sourceControlClients } from "@drgloo/client-runtime/source-control-clients";
 import { changeRequestTermKind } from "../lib/changeRequestTerm";

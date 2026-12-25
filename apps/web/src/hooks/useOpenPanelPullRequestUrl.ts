@@ -1,7 +1,9 @@
 import { pullRequestReferenceHostTarget } from "@drgloo/client-runtime/change-request-links";
 import { scopeProjectRef } from "@drgloo/client-runtime/environment";
-import { EnvironmentId, ProjectId, type ScopedThreadRef } from "@drgloo/contracts";
-import { AsyncResult, type AtomRegistry } from "effect/reactivity";
+import { EnvironmentId, ProjectId } from "@drgloo/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@drgloo/contracts/environment";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import {
   readPullRequestDetailSnapshot,

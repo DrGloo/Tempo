@@ -1,5 +1,6 @@
 import { pastedSecretReference } from "@drgloo/client-runtime/secret-request";
-import { EnvironmentId, MessageId, ThreadId, type AssistantCitation } from "@drgloo/contracts";
+import type { AssistantCitation } from "@drgloo/contracts/assistantCitations";
+import { EnvironmentId, MessageId, ThreadId } from "@drgloo/contracts/baseSchemas";
 import { serializeAssistantCitation } from "@drgloo/shared/assistantCitations";
 import { composerMathRanges } from "@drgloo/shared/composerInlineTokens";
 import { describe, expect, it } from "vite-plus/test";

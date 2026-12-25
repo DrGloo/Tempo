@@ -1,11 +1,12 @@
 import * as Dialog from "../../components/ui/Dialog";
 import { m } from "../../i18n/messages";
 import type { NavigationState, PartialState } from "@react-navigation/native";
-import { EnvironmentId, ThreadId, type ScopedThreadRef } from "@drgloo/contracts";
+import { EnvironmentId, ThreadId } from "@drgloo/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@drgloo/contracts/environment";
 import { readPrompt, type LinkedPrompt } from "@drgloo/shared/promptLinks";
 import { promptLinkErrorMessage } from "@drgloo/shared/promptLinksCopy";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { msg } from "gt-react-native";
 
 import { findStackRoute } from "../../lib/appLinking";

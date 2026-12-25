@@ -1,5 +1,5 @@
 /// <reference lib="dom" />
-import type { EnvironmentSpeechModel, EnvironmentSpeechStatus } from "@drgloo/contracts";
+import type { EnvironmentSpeechModel, EnvironmentSpeechStatus } from "@drgloo/contracts/speech";
 import { expect } from "e2e";
 
 import { test, WEB } from "./tempo.ts";

@@ -1,4 +1,4 @@
-import type { OrchestrationV2ProviderFailure } from "@drgloo/contracts";
+import type { OrchestrationV2ProviderFailure } from "@drgloo/contracts/orchestrationV2";
 import { makeProviderFailure } from "@drgloo/provider-core/server/failure";
 import * as HostProcess from "@drgloo/shared/HostProcess";
 import { directoryCandidateNames } from "@drgloo/shared/directoryEntries";

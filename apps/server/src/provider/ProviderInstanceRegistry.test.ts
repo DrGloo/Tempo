@@ -7,22 +7,18 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { describe, expect, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import { EnvironmentId, ProviderSessionId, ThreadId } from "@drgloo/contracts/baseSchemas";
 import {
-  EnvironmentId,
-  type ClaudeSettings,
-  type CodexSettings,
   ProviderDriverKind,
+  ProviderInstanceId,
   type ProviderInstanceConfig,
   type ProviderInstanceConfigMap,
   type ResolvedProviderInstanceEnvironment,
-  ProviderInstanceId,
-  ProviderSessionId,
-  ThreadId,
-  SecretProviderId,
-  type ServerProvider,
-  SettingsSecretValue,
-  type SecretReference,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/providerInstance";
+import { SecretProviderId, type SecretReference } from "@drgloo/contracts/secretReference";
+import type { ServerProvider } from "@drgloo/contracts/server";
+import type { ClaudeSettings, CodexSettings } from "@drgloo/contracts/settings";
+import { SettingsSecretValue } from "@drgloo/contracts/settingsSecretValue";
 import * as ProviderLatestVersions from "@drgloo/provider-core/server/ProviderLatestVersions";
 import * as McpProviderSessions from "@drgloo/provider-core/server/McpProviderSessions";
 import * as HostProcess from "@drgloo/shared/HostProcess";
@@ -40,7 +36,8 @@ import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
-import { HttpClient, HttpClientResponse } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as ServerConfig from "../config.ts";

@@ -1,8 +1,8 @@
+import type { RepositoryIdentity } from "@drgloo/contracts/environment";
 import type {
-  RepositoryIdentity,
   SourceControlProviderAuth,
   SourceControlProviderKind,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/sourceControl";
 import {
   type HostCredentialSettings,
   hostAccountsFor,

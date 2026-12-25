@@ -1,4 +1,4 @@
-import { trimUnescapedCliArgEdges } from "@drgloo/contracts";
+import { trimUnescapedCliArgEdges } from "@drgloo/contracts/baseSchemas";
 import { tokenizeCliArgs } from "@drgloo/shared/cliArgs";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

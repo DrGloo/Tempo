@@ -1,18 +1,17 @@
+import { type EnvironmentId, TrimmedNonEmptyString } from "@drgloo/contracts/baseSchemas";
+import { ProviderInstanceId } from "@drgloo/contracts/providerInstance";
+import { WS_METHODS } from "@drgloo/contracts/rpc";
 import {
-  type EnvironmentId,
   isProviderWorkspaceSnapshotPending,
-  ProviderInstanceId,
   type ServerConfig,
-  SERVER_SETTINGS_DEFAULTS_DIGEST,
   type ServerConfigStreamEvent,
   type ServerLifecycleLegacyThreadMigrationPayload,
   type ServerLifecycleReadyPayload,
   type ServerLifecycleWelcomePayload,
   type ServerSelfUpdateOutcome,
   type ServerProviderWorkspaceSnapshot,
-  TrimmedNonEmptyString,
-  WS_METHODS,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/server";
+import { SERVER_SETTINGS_DEFAULTS_DIGEST } from "@drgloo/contracts/settings";
 import { KEYBINDINGS_DEFAULTS_DIGEST } from "@drgloo/shared/keybindings";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";

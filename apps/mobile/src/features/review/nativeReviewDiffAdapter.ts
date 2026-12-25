@@ -1,12 +1,13 @@
+import { wordDiffCannotStayWithinCoverage } from "@drgloo/client-runtime/word-diff-coverage";
 import { cutLineNoteStart } from "@drgloo/shared/diffCutLines";
+import { diffChangeMarker, findDiffExcerptInRows } from "@drgloo/shared/diffExcerpt";
 import { m } from "../../i18n/messages";
-import { diffChangeMarker, findDiffExcerpt } from "@drgloo/shared/diffExcerpt";
 import { quoteGitPatchPath } from "@drgloo/shared/gitPatchPath";
 import { isFileReviewSectionId } from "@drgloo/shared/reviewCommentFormat";
 import type { NativeReviewDiffRow, NativeReviewDiffTheme } from "../diffs/nativeReviewDiffSurface";
 import type { NativeReviewDiffFile } from "../diffs/nativeReviewDiffTypes";
 import * as Arr from "effect/Array";
-import { pipe } from "effect/Function";
+import * as Function from "effect/Function";
 import type { ResolvedMobileCodeSurface } from "../../lib/appearancePreferences";
 import { resolveHighlightLanguage } from "../../lib/highlightLanguage";
 import { type MobileThemeId, type MobileThemeVariables } from "../../lib/mobileTheme";
@@ -189,6 +190,8 @@ interface PreparedNativeReviewFileRows {
   /** One diff marker per source line, to match a note's excerpt against. */
   readonly changeMarkers: string;
   readonly lines: ReadonlyArray<ReviewRenderableLineRow>;
+  /** The whole file, so comment matches are shared with draft relocation. */
+  readonly sourceRows: ReviewRenderableFile["rows"];
   readonly rows: ReadonlyArray<NativeReviewDiffRow>;
   readonly commentTargetsByRowId: ReadonlyMap<string, NativeReviewDiffCommentTarget>;
   readonly rowIdByCommentLineId: ReadonlyMap<string, string>;
@@ -343,7 +346,7 @@ function trimWordDiffRanges(
   content: string,
   ranges: NonNullable<NativeReviewDiffRow["wordDiffRanges"]>,
 ): NonNullable<NativeReviewDiffRow["wordDiffRanges"]> {
-  return pipe(
+  return Function.pipe(
     ranges,
     Arr.flatMap((range) => {
       let start = Math.max(0, range.start);
@@ -415,6 +418,15 @@ function addNativeWordDiffRanges(
     if (!deletedRow?.content || !addedRow?.content) continue;
 
     comparisonCount += 1;
+    if (
+      wordDiffCannotStayWithinCoverage(
+        deletedRow.content,
+        addedRow.content,
+        NATIVE_REVIEW_MAX_WORD_DIFF_COVERAGE,
+      )
+    ) {
+      continue;
+    }
     const ranges = computeWordAltDiffRanges({
       deletionLine: deletedRow.content,
       additionLine: addedRow.content,
@@ -519,6 +531,7 @@ function prepareFileRows(
     filePath: file.path,
     changeMarkers: lineRows.map((line) => diffChangeMarker(line.change)).join(""),
     lines: lineRows,
+    sourceRows: file.rows,
     // Pair source lines before inserting comments so comment rows cannot affect matching.
     rows: addNativeWordDiffRanges(rows, lineRows),
     commentTargetsByRowId,
@@ -545,7 +558,13 @@ function insertFileComments(
   const commentsByEndIndex = new Map<number, ReviewInlineComment[]>();
   for (const comment of comments) {
     // A refresh can move the quoted lines; follow them before trusting the stored indices.
-    const found = findDiffExcerpt(file.lines, comment.diff, comment.startIndex) ?? comment;
+    const found =
+      findDiffExcerptInRows(
+        file.sourceRows,
+        comment.diff,
+        comment.startIndex,
+        comment.endIndex - comment.startIndex + 1,
+      ).found ?? comment;
     if (found.startIndex >= file.lines.length) continue;
     const endIndex = Math.min(found.endIndex, file.lines.length - 1);
     if (endIndex < 0) continue;

@@ -1,4 +1,4 @@
-import { ProjectId } from "@drgloo/contracts";
+import { ProjectId } from "@drgloo/contracts/baseSchemas";
 import { describe, expect, it } from "vite-plus/test";
 
 import { pullRequestCandidateForIssueLink } from "./pullRequestNavigation";

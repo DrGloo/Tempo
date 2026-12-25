@@ -1,4 +1,5 @@
-import { OrchestratorMcpFailure, PlaygroundCommand, PlaygroundResult } from "@drgloo/contracts";
+import { OrchestratorMcpFailure } from "@drgloo/contracts/orchestratorMcp";
+import { PlaygroundCommand, PlaygroundResult } from "@drgloo/contracts/playground";
 import * as Schema from "effect/Schema";
 import { Tool, Toolkit } from "effect/ai";
 import { ThreadManagementService } from "../../../orchestration-v2/ThreadManagementService.ts";

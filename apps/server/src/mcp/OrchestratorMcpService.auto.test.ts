@@ -3,25 +3,28 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import {
-  EnvironmentId,
-  MessageId,
   type ModelRouting,
   type ModelTier,
-  NodeId,
-  type OrchestrationV2ServerCommand,
-  type OrchestrationV2ThreadProjection,
   type AutoReviewPlan,
-  TextGenerationError,
-  type OrchestratorMcpDelegateTaskInput,
+} from "@drgloo/contracts/autoRouting";
+import {
+  EnvironmentId,
+  MessageId,
+  NodeId,
   ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   RunAttemptId,
   RunId,
-  type RuntimeMode,
-  type ServerProvider,
   ThreadId,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/baseSchemas";
+import { TextGenerationError } from "@drgloo/contracts/git";
+import {
+  type OrchestrationV2ServerCommand,
+  type OrchestrationV2ThreadProjection,
+} from "@drgloo/contracts/orchestrationV2";
+import { type OrchestratorMcpDelegateTaskInput } from "@drgloo/contracts/orchestratorMcp";
+import { ProviderDriverKind, ProviderInstanceId } from "@drgloo/contracts/providerInstance";
+import { type RuntimeMode } from "@drgloo/contracts/providerPolicy";
+import { type ServerProvider } from "@drgloo/contracts/server";
 import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
 import * as Fiber from "effect/Fiber";
@@ -48,6 +51,7 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
+import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
@@ -191,6 +195,9 @@ const run = <A, E>(
 ) => {
   const layerDependencies = Layer.mergeAll(
     NodeServices.layer,
+    ServerConfig.layerTest(process.cwd(), { prefix: "tempo-mcp-auto-" }).pipe(
+      Layer.provide(NodeServices.layer),
+    ),
     Layer.mock(McpProviderSessions)({
       read: () => Effect.succeed({ providerSessionId: scope.thread!.providerSessionId } as never),
     }),

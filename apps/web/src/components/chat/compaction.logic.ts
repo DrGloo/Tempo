@@ -1,6 +1,6 @@
-import type { ProviderDriverKind, ProviderInstanceId } from "@drgloo/contracts";
-import { m } from "~/i18n/messages";
+import type { ProviderDriverKind, ProviderInstanceId } from "@drgloo/contracts/providerInstance";
 import { msg } from "gt-react";
+import { m } from "~/i18n/messages";
 
 import type { MessageResolver } from "../../i18n/messages";
 import {

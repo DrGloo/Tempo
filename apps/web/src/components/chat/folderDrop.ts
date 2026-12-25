@@ -1,5 +1,8 @@
 import type { PreparedConnection } from "@drgloo/client-runtime/connection";
-import { PRIMARY_LOCAL_ENVIRONMENT_ID, type EnvironmentId } from "@drgloo/contracts";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import { PRIMARY_LOCAL_ENVIRONMENT_ID } from "@drgloo/contracts/ipc";
+import type { RuntimeMode } from "@drgloo/contracts/providerPolicy";
+import type { ProviderRuntimeModeLimit } from "@drgloo/contracts/server";
 
 import { desktopLocalBackendId, isDesktopLocalConnectionTarget } from "~/connection/desktopLocal";
 import { isLoopbackHostname } from "~/environments/primary/target";
@@ -56,18 +59,26 @@ function isSavedLoopbackConnection({
   }
 }
 
-export function resolveDroppedFolderPath(
-  folder: File,
-  getPathForFile: ((file: File) => string) | undefined,
-): string | null {
-  const path = getPathForFile?.(folder);
-  return typeof path === "string" && path.length > 0 ? path : null;
-}
-
 export function resolveLocalFilePath(
   file: File,
   getPathForFile: ((file: File) => string) | undefined,
 ): string | null {
   const path = getPathForFile?.(file);
   return typeof path === "string" && path.length > 0 ? path : null;
+}
+
+export function canFallbackLocalFileToPath(input: {
+  readonly runtimeMode: RuntimeMode;
+  readonly runtimeModeCeilingDenial: string | undefined;
+  readonly runtimeModeLimits: ReadonlyArray<ProviderRuntimeModeLimit>;
+  readonly canInsertComposerText: boolean;
+  readonly target: FolderDropTarget;
+}): boolean {
+  return (
+    input.target !== "remote" &&
+    input.canInsertComposerText &&
+    input.runtimeMode === "full-access" &&
+    input.runtimeModeCeilingDenial === undefined &&
+    !input.runtimeModeLimits.some((limit) => limit.mode === "full-access")
+  );
 }

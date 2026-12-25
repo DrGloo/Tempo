@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@drgloo/contracts";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
 import { useMessages } from "~/i18n/messages";
 import { formatAttachmentSize } from "@drgloo/client-runtime/state/attachments";
 import { useFormattingLocale } from "~/i18n/I18nProvider";

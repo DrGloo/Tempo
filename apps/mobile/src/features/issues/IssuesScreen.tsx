@@ -1,7 +1,7 @@
 import { useAtom, useAtomValue } from "@effect/atom-react";
 import { LegendList, type LegendListRef } from "@legendapp/list/react-native";
 import {
-  continueIssuePage,
+  applyIssueContinuations,
   groupIssues,
   holdIssuePages,
   issueFilterScopes,
@@ -14,17 +14,18 @@ import {
 } from "@drgloo/client-runtime/issue-list";
 import { issueTrackerDetailText } from "@drgloo/client-runtime/state/issue-trackers";
 import { squashAtomCommandFailure } from "@drgloo/client-runtime/state/runtime";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
 import type {
-  EnvironmentId,
   IssueInvolvement,
   IssueListCursors,
   IssueListInput,
   IssueListSort,
   IssueListState,
-} from "@drgloo/contracts";
-import { AsyncResult } from "effect/reactivity";
+} from "@drgloo/contracts/issue";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { msg, useGT, useMessages } from "gt-react-native";
-import { use, useEffect, useRef, useState, type ReactNode } from "react";
+import { use, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Keyboard, Platform, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -52,7 +53,7 @@ import { ListFilterMenu } from "../layout/workspace/ListFilterMenu";
 import { useSearchScrollRestoration } from "../layout/workspace/useSearchScrollRestoration";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import { useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
-import { issueParamsKey } from "./issueParams";
+import { isSelectedIssueRow, issueParamsKey } from "./issueParams";
 import { IssueListRow } from "./IssueListRow";
 import type { PullRequestFilterMenu } from "../pull-requests/PullRequestListFilters";
 import { issueListFiltersAtom, issueProjectFilterAtom, issueSearchQuery } from "./issueListFilters";
@@ -172,8 +173,20 @@ export function IssuesScreen(
     .sort((left, right) => left.environmentId.localeCompare(right.environmentId));
   const list = useIssueList(targets);
 
-  const [pages, setPages] = useState<ReadonlyMap<EnvironmentId, HeldIssuePage>>(new Map());
-  const held = holdIssuePages(list.answers, pages, JSON.stringify(targets));
+  const [pagesAtom] = useState(() =>
+    Atom.make<ReadonlyMap<EnvironmentId, HeldIssuePage>>(new Map()),
+  );
+  const [pages, setPages] = useAtom(pagesAtom);
+  const listKey = JSON.stringify(targets);
+  const held = holdIssuePages(list.answers, pages, listKey);
+  const activeListKey = useRef<string | null>(null);
+  // oxlint-disable-next-line tempo/no-unreasoned-state-sync -- Tracks which listing is mounted when a continuation settles.
+  useLayoutEffect(() => {
+    activeListKey.current = listKey;
+    return () => {
+      activeListKey.current = null;
+    };
+  }, [listKey]);
   const loadPage = useAtomCommand(issueEnvironment.listPage, { reportFailure: false });
   const readPage = async (environmentId: EnvironmentId, cursors: IssueListCursors) => {
     const result = await loadPage({ environmentId, input: { ...listInput, cursors } });
@@ -203,17 +216,16 @@ export function IssuesScreen(
     loading.current = true;
     setLoadingMore(true);
     const loaded = await Promise.all(
-      continuable.map(
-        async ([environmentId, page]) =>
-          [
-            environmentId,
-            continueIssuePage(page, await readPage(environmentId, page.nextCursors)),
-          ] as const,
-      ),
+      continuable.map(async ([environmentId, page]) => ({
+        environmentId,
+        page,
+        result: await readPage(environmentId, page.nextCursors),
+      })),
     );
     loading.current = false;
     setLoadingMore(false);
-    setPages(new Map([...held, ...loaded]));
+    if (activeListKey.current !== listKey) return;
+    setPages((current) => applyIssueContinuations(current, list.readAnswers(), listKey, loaded));
   };
 
   const scopedProjects =
@@ -395,7 +407,7 @@ export function IssuesScreen(
         onEndReachedThreshold={0.5}
         refreshControl={
           <RefreshControl
-            refreshing={list.isPending && list.answers.length > 0}
+            refreshing={list.isPending && (list.answers.length > 0 || !list.awaitingFirstAnswer)}
             onRefresh={list.refresh}
             // The list already accounts for the navigation header in its content inset.
             progressViewOffset={Platform.OS === "ios" ? 60 : undefined}
@@ -425,7 +437,7 @@ export function IssuesScreen(
           <IssueListRow
             item={item}
             onSelect={selectIssue}
-            selected={selectedKey === rowKey(item)}
+            selected={isSelectedIssueRow(selectedKey, item)}
             sidebar={sidebar}
           />
         )}
@@ -589,7 +601,7 @@ export function IssuesScreen(
           ) : undefined
         }
         ListEmptyComponent={
-          list.isPending && list.answers.length === 0 ? (
+          list.awaitingFirstAnswer && list.answers.length === 0 ? (
             <View className="items-center py-12">
               <AppActivityIndicator colorClassName="accent-icon" />
             </View>

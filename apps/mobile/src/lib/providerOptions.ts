@@ -1,11 +1,11 @@
 import type {
   ModelCapabilities,
-  ModelSelection,
-  ProviderInstanceId,
   ProviderOptionDescriptor,
   ProviderOptionSelection,
-  ServerProviderModel,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/model";
+import type { ModelSelection } from "@drgloo/contracts/modelSelection";
+import type { ProviderInstanceId } from "@drgloo/contracts/providerInstance";
+import type { ServerProviderModel } from "@drgloo/contracts/server";
 import {
   buildProviderOptionSelectionsFromDescriptors,
   getProviderOptionDescriptors,

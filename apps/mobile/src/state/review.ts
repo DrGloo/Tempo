@@ -1,7 +1,8 @@
 import { createReviewEnvironmentAtoms } from "@drgloo/client-runtime/state/review";
-import type { EnvironmentId, ReviewDiffPreviewSource } from "@drgloo/contracts";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import type { ReviewDiffPreviewSource } from "@drgloo/contracts/review";
 import * as Effect from "effect/Effect";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 

@@ -1,5 +1,5 @@
 import { assert } from "@effect/vitest";
-import type { ProviderReplayTranscript } from "@drgloo/contracts";
+import { type ProviderReplayTranscript } from "@drgloo/contracts/orchestrationV2";
 import { derivePendingBackgroundWork } from "@drgloo/shared/orchestrationV2PendingBackgroundWork";
 
 import type { OrchestratorV2ScenarioResult } from "../../OrchestratorScenario.ts";

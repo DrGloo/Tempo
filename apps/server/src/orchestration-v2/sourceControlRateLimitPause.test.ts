@@ -1,4 +1,4 @@
-import { SourceControlProviderKind } from "@drgloo/contracts";
+import { SourceControlProviderKind } from "@drgloo/contracts/sourceControl";
 import { PullRequestProviderError } from "@drgloo/source-control-core/server/PullRequestProvider";
 import { SourceControlRateLimitPausedError } from "@drgloo/source-control-core/server/SourceControlRateLimit";
 import { assert, it } from "@effect/vitest";

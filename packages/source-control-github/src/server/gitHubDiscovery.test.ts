@@ -1,4 +1,5 @@
-import { ServerSettings, SourceControlProviderKind } from "@drgloo/contracts";
+import { ServerSettings } from "@drgloo/contracts/settings";
+import { SourceControlProviderKind } from "@drgloo/contracts/sourceControl";
 import * as HostProcess from "@drgloo/shared/HostProcess";
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";

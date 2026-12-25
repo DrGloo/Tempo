@@ -1,10 +1,9 @@
-import {
-  AuthOrchestrationOperateScope,
-  EnvironmentId,
-  type AuthSessionState,
-  type ServerConfig,
-} from "@drgloo/contracts";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import { AuthOrchestrationOperateScope, type AuthSessionState } from "@drgloo/contracts/auth";
+import { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import type { ServerConfig } from "@drgloo/contracts/server";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

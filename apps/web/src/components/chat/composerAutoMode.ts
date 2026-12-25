@@ -1,4 +1,4 @@
-import type { ModelRouting } from "@drgloo/contracts";
+import { type ModelRouting } from "@drgloo/contracts/autoRouting";
 
 import type { DraftSessionState } from "../../composerDraftStore";
 

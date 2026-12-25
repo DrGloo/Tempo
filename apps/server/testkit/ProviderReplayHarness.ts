@@ -2,15 +2,12 @@ import * as Context from "effect/Context";
 import * as ProviderRegistry from "../src/provider/ProviderRegistry.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import type {
-  ManagedPolicyDocument,
-  ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ProviderReplayTranscript,
-  ResponseStreamingMode,
-} from "@drgloo/contracts";
-import { resolveProviderInstanceEnabled } from "@drgloo/contracts";
+import type { ManagedPolicyDocument } from "@drgloo/contracts/managedPolicy";
+import type { ProviderReplayTranscript } from "@drgloo/contracts/orchestrationV2";
+import type { ProviderDriverKind, ProviderInstanceId } from "@drgloo/contracts/providerInstance";
+import type { ResponseStreamingMode } from "@drgloo/contracts/settings";
+import { type ProjectId } from "@drgloo/contracts/baseSchemas";
+import { resolveProviderInstanceEnabled } from "@drgloo/contracts/settings";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
@@ -19,8 +16,8 @@ import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
 import type * as Scope from "effect/Scope";
 import type * as SqlClient from "effect/sql/SqlClient";
-import type { MigrationError } from "effect/sql/Migrator";
-import type { SqlError } from "effect/sql/SqlError";
+import type * as Migrator from "effect/sql/Migrator";
+import type * as SqlError from "effect/sql/SqlError";
 
 import { checkpointWorkspace } from "@drgloo/provider-testing/replayWorkspace";
 import * as McpProviderSessions from "@drgloo/provider-core/server/McpProviderSessions";
@@ -218,7 +215,7 @@ export interface ProviderReplayLayerOptions {
 
   readonly databaseLayer?: Layer.Layer<
     SqlClient.SqlClient,
-    MigrationError | PlatformError.PlatformError | SqlError
+    Migrator.MigrationError | PlatformError.PlatformError | SqlError.SqlError
   >;
   /** Runs the effect worker's daemon; tests that leave it off claim work with `runOnce`. */
   readonly runEffectWorker?: boolean;
@@ -262,9 +259,9 @@ export function runOrchestratorV2ProviderReplayScenario<
   | Orchestrator.OrchestratorV2Error
   | OrchestratorV2ScenarioStepError
   | Error
-  | MigrationError
+  | Migrator.MigrationError
   | PlatformError.PlatformError
-  | SqlError,
+  | SqlError.SqlError,
   never
 > {
   const replayGate = makeProviderReplayGate(
@@ -296,7 +293,7 @@ export function layerProviderReplay<Transcript extends ProviderReplayTranscript,
   | EventSink.EventSinkV2
   | CommandOutputRecorder.CommandOutputRecorder
   | ProviderSessionManager.ProviderSessionManagerV2,
-  Error | MigrationError | PlatformError.PlatformError | SqlError
+  Error | Migrator.MigrationError | PlatformError.PlatformError | SqlError.SqlError
 > {
   const layerRegistry = harness.makeProviderAdapterRegistryLayer(
     scenario.transcript,

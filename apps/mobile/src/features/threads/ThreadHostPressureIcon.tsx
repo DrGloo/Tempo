@@ -1,12 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
-import {
-  type EnvironmentId,
-  type HostPressureAgent,
-  type ThreadId,
-  hostPressureRanking,
-} from "@drgloo/contracts";
+import type { EnvironmentId, ThreadId } from "@drgloo/contracts/baseSchemas";
+import { hostPressureRanking } from "@drgloo/contracts/resourceTelemetry";
+import { useGT } from "gt-react-native";
 import { Atom } from "effect/reactivity";
-import { msg, type useGT } from "gt-react-native";
+import { msg } from "gt-react-native";
+import { type HostPressureAgent } from "@drgloo/contracts/resourceTelemetry";
 import { Pressable } from "react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";

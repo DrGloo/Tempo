@@ -4,9 +4,9 @@ import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { squashAtomCommandFailure } from "@drgloo/client-runtime/state/runtime";
 import { sourceControlClients } from "@drgloo/client-runtime/source-control-clients";
 import { changeRequestTermKind } from "../../lib/changeRequestTerm";
-import type { PullRequestDetail, PullRequestMergeMethod } from "@drgloo/contracts";
+import type { PullRequestDetail, PullRequestMergeMethod } from "@drgloo/contracts/pullRequest";
 import { resolveProjectSettings } from "@drgloo/shared/projectSettings";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useGT, useMessages } from "gt-react-native";
 import { useRef, useState } from "react";
 import { View } from "react-native";
@@ -18,8 +18,10 @@ import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/prefer
 import { composerPullRequests } from "../../state/pull-requests";
 import { useAtomCommand } from "../../state/use-atom-command";
 import {
-  allowedMergeMethods,
+  allowedPullRequestMergeMethods,
   canPerformPullRequestAction,
+} from "@drgloo/client-runtime/pull-request-actions";
+import {
   mergeUnavailableReason,
   MERGE_METHODS,
   mergeMethodKind,
@@ -60,7 +62,7 @@ export function PullRequestMergeControls(props: {
   const [selectedMethod, setSelectedMethod] = useState<PullRequestMergeMethod | null>(null);
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
-  const methods = allowedMergeMethods(pr);
+  const methods = allowedPullRequestMergeMethods(pr);
   const method = resolveMergeMethod(
     pr,
     selectedMethod,
@@ -220,7 +222,7 @@ export function PullRequestMergeControls(props: {
                   resolveMergeMethod: (fresh) => {
                     if (
                       !canPerformPullRequestAction(fresh, "merge") ||
-                      !allowedMergeMethods(fresh).includes(method)
+                      !allowedPullRequestMergeMethods(fresh).includes(method)
                     )
                       throw new Error(
                         gt(

@@ -1,12 +1,10 @@
-import { View } from "react-native";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import { View, Platform } from "react-native";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
 import { msg, T, useGT, useMessages, Var } from "gt-react-native";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { useAtomValue } from "@effect/atom-react";
-import { AsyncResult } from "effect/reactivity";
-import { Platform } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-
 import { AppText as Text } from "../../components/ui/AppText";
 import { DEFAULT_FOLLOW_UP_BEHAVIOR, type FollowUpBehavior } from "../../lib/followUpBehavior";
 import {

@@ -8,7 +8,7 @@ import {
   providerInstanceTabMetrics,
 } from "@drgloo/client-runtime/state/provider-instance-display";
 
-import { ProviderDriverKind } from "@drgloo/contracts";
+import { ProviderDriverKind } from "@drgloo/contracts/providerInstance";
 import {
   AnthropicIcon,
   AntigravityIcon,

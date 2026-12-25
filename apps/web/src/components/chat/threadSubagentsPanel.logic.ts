@@ -8,15 +8,14 @@ import {
   type SubagentShellTimingSource,
 } from "@drgloo/client-runtime/state/thread-subagents";
 import { resolveActiveThreadRun } from "@drgloo/client-runtime/state/thread-workflows";
+import type { NodeId, ThreadId } from "@drgloo/contracts/baseSchemas";
 import {
   isOrchestrationV2WorkActive,
-  type NodeId,
   type OrchestrationV2Run,
   type OrchestrationV2Subagent,
   type OrchestrationV2ThreadShell,
   type OrchestrationV2TurnItemStatus,
-  type ThreadId,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
 
 export type PanelSubagentStopTarget = OverviewSubagentStopTarget;

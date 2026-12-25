@@ -1,4 +1,4 @@
-import type { EnvironmentId, RunId } from "@drgloo/contracts";
+import { type EnvironmentId, type RunId } from "@drgloo/contracts/baseSchemas";
 import * as Option from "effect/Option";
 import { Atom } from "effect/reactivity";
 import type { EnvironmentThreadShell } from "./models.ts";

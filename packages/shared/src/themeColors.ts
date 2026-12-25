@@ -1,7 +1,6 @@
-import { pipe } from "effect/Function";
-import type { MessageResolver } from "./messageResolver.ts";
+import * as Function from "effect/Function";
 import { mFallback, msg } from "gt-i18n";
-
+import { type MessageResolver } from "./messageResolver.ts";
 import "culori/css";
 import { converter, parse } from "culori/fn";
 
@@ -339,7 +338,7 @@ function standardStatusColors(canvas: ThemeRgbColor): {
   const surfaceOf = (value: string) =>
     mixThemeRgbColors(canvas, parseThemeRgbColor(value, canvas), surfaceMix);
   const readableOn = (foreground: string, surface: ThemeRgbColor) =>
-    pipe(
+    Function.pipe(
       parseThemeRgbColor(foreground, canvas),
       themeRgbToOklch,
       (color) =>

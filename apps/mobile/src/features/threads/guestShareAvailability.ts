@@ -1,4 +1,5 @@
-import { managedCapabilityDenial, type ServerConfig } from "@drgloo/contracts";
+import { managedCapabilityDenial } from "@drgloo/contracts/managedPolicy";
+import { type ServerConfig } from "@drgloo/contracts/server";
 
 export function canShareWithGuest(
   permitted: boolean,

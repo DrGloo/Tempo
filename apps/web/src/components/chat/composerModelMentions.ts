@@ -1,5 +1,5 @@
 import { rankComposerModelMentions } from "@drgloo/client-runtime/composer-model-mentions";
-import type { ProviderInstanceId } from "@drgloo/contracts";
+import type { ProviderInstanceId } from "@drgloo/contracts/providerInstance";
 
 import { isProviderInstancePickerReady, type ProviderInstanceEntry } from "../../providerInstances";
 import type { ComposerCommandItem } from "./ComposerCommandMenu";

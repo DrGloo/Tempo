@@ -1,9 +1,9 @@
 // Pure builders for transcript entries. Entries are addressed by id, never by position.
-import type {
-  OrchestrationV2Subagent,
-  OrchestrationV2ThreadProjection,
-  OrchestrationV2TurnItem,
-} from "@drgloo/contracts";
+import {
+  type OrchestrationV2Subagent,
+  type OrchestrationV2ThreadProjection,
+  type OrchestrationV2TurnItem,
+} from "@drgloo/contracts/orchestrationV2";
 
 import {
   formatSubagentUpdate,

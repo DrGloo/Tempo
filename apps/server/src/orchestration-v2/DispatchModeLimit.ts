@@ -1,11 +1,13 @@
+import type { ThreadId } from "@drgloo/contracts/baseSchemas";
+import type {
+  OrchestrationV2DomainEvent,
+  OrchestrationV2Run,
+} from "@drgloo/contracts/orchestrationV2";
 import {
   isRuntimeModeAbove,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2Run,
   type ProviderInteractionMode,
   type RuntimeMode,
-  type ThreadId,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/providerPolicy";
 import * as Context from "effect/Context";
 import type * as Ref from "effect/Ref";
 

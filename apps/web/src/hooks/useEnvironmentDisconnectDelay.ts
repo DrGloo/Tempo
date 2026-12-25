@@ -1,5 +1,5 @@
 import { deadlineAfter } from "@drgloo/client-runtime/clock";
-import type { EnvironmentId } from "@drgloo/contracts";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
 import { useState } from "react";
 
 import { useDeadlinePassed } from "./useDeadline";

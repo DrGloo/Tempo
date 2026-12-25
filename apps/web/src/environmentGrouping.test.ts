@@ -1,4 +1,5 @@
-import { EnvironmentId, ProjectId, ProviderInstanceId } from "@drgloo/contracts";
+import { EnvironmentId, ProjectId } from "@drgloo/contracts/baseSchemas";
+import { ProviderInstanceId } from "@drgloo/contracts/providerInstance";
 import { deriveLogicalProjectKeyFromSettings } from "@drgloo/client-runtime/state/project-grouping";
 import { describe, expect, it } from "vite-plus/test";
 import {

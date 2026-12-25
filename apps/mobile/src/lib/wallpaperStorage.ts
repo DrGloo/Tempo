@@ -1,4 +1,4 @@
-import { THEME_BACKGROUND_VIDEO_MAX_BYTES } from "@drgloo/contracts";
+import { THEME_BACKGROUND_VIDEO_MAX_BYTES } from "@drgloo/contracts/assets";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-react-native";
 

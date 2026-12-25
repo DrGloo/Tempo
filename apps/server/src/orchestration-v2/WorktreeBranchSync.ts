@@ -1,4 +1,5 @@
-import { CommandId, type OrchestrationV2DomainEvent } from "@drgloo/contracts";
+import { CommandId } from "@drgloo/contracts/baseSchemas";
+import { type OrchestrationV2DomainEvent } from "@drgloo/contracts/orchestrationV2";
 import { randomUuidV4 } from "@drgloo/provider-core/server/randomUuid";
 import * as KeyedLock from "@drgloo/shared/KeyedLock";
 import * as DateTime from "effect/DateTime";

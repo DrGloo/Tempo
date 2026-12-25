@@ -1,6 +1,7 @@
 import { type EnvironmentConnectionPhase } from "@drgloo/client-runtime/connection";
 import type { MarkedText } from "@drgloo/client-runtime/errors";
-import { EnvironmentId, ThreadId, type ServerConfig } from "@drgloo/contracts";
+import { EnvironmentId, ThreadId } from "@drgloo/contracts/baseSchemas";
+import type { ServerConfig } from "@drgloo/contracts/server";
 
 export interface EnvironmentRuntimeState {
   readonly connectionState: EnvironmentConnectionPhase;

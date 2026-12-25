@@ -1,13 +1,11 @@
-import {
-  AuthPreviewOperateScope,
-  type BrowserLinkTarget,
-  type ScopedThreadRef,
-} from "@drgloo/contracts";
+import { AuthPreviewOperateScope } from "@drgloo/contracts/auth";
+import type { ScopedThreadRef } from "@drgloo/contracts/environment";
+import type { BrowserLinkTarget } from "@drgloo/contracts/settings";
 
 import { ensureClientSettingsHydrated, getClientSettings } from "~/hooks/useSettings";
 import { readEnvironmentScope } from "~/state/session";
 import { isPreviewAvailableFor } from "./previewRuntime";
-import { isWebUrl } from "./webUrl";
+import { isWebUrl } from "@drgloo/shared/url";
 
 export { isWebUrl };
 

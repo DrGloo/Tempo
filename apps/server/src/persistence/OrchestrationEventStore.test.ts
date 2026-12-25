@@ -1,13 +1,7 @@
-import {
-  EventId,
-  NodeId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ThreadId,
-  TurnItemId,
-  type OrchestrationV2DomainEvent,
-  ProjectId,
-} from "@drgloo/contracts";
+import { EventId, NodeId, ThreadId, TurnItemId } from "@drgloo/contracts/baseSchemas";
+import type { OrchestrationV2DomainEvent } from "@drgloo/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@drgloo/contracts/providerInstance";
+import { ProjectId } from "@drgloo/contracts/baseSchemas";
 import { assert, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -21,7 +15,7 @@ import { PersistenceDecodeError } from "./Errors.ts";
 import { toShellApplicationEvent } from "../orchestration-v2/ShellStream.ts";
 import * as OrchestrationEventStore from "./OrchestrationEventStore.ts";
 import * as SqlitePersistence from "./Sqlite.ts";
-import { CommandId } from "@drgloo/contracts";
+import { CommandId } from "@drgloo/contracts/baseSchemas";
 import {
   LIVE_STREAM_MAX_ITEMS,
   LiveStreamBufferError,

@@ -1,7 +1,9 @@
 import type { LegendListRef } from "@legendapp/list/react";
-import { type MessageResolver } from "~/i18n/messages";
-import type { AssistantCitation, MessageId, ScopedThreadRef } from "@drgloo/contracts";
+import type { AssistantCitation } from "@drgloo/contracts/assistantCitations";
+import type { MessageId } from "@drgloo/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@drgloo/contracts/environment";
 import { useMessages, msg } from "gt-react";
+import { type MessageResolver } from "~/i18n/messages";
 import { useEffect, useRef, type ReactNode, type RefObject } from "react";
 import {
   resolveAssistantCitationRange,
@@ -16,7 +18,7 @@ const CITATION_HIGHLIGHT_FADE_MS = 450;
 const CITATION_HIGHLIGHT_TOTAL_MS =
   1.5 * CITATION_PULSE_DURATION_MS + CITATION_HIGHLIGHT_HOLD_MS + CITATION_HIGHLIGHT_FADE_MS;
 const CITATION_HIGHLIGHT_OPACITY = "--assistant-citation-highlight-opacity";
-const CITATION_HIGHLIGHT_PEAK = 0.45;
+const CITATION_HIGHLIGHT_PEAK = 1;
 const COMMENT_HIGHLIGHT_NAME = "tempo-assistant-citation-comment";
 /** The body belongs to this window. A pop-out mirrors the main window's root attributes. */
 const COMMENT_HIGHLIGHT_MARKER = "data-citation-comment-highlights";
@@ -115,11 +117,13 @@ function observeAssistantCitationSource(
     itemKey,
     request,
     list,
+    textInFrame,
   }: {
     root: HTMLElement;
     itemKey: string;
     request: AssistantCitationTarget;
     list: LegendListRef;
+    textInFrame: boolean;
   },
   m: MessageResolver,
 ) {
@@ -228,7 +232,7 @@ function observeAssistantCitationSource(
       ) {
         root.focus({ preventScroll: true });
       }
-      if (!range) {
+      if (!range && !textInFrame) {
         toastManager.add({
           type: "warning",
           title: m(msg("The quoted text has changed")),
@@ -362,6 +366,7 @@ export function AssistantCitationSource({
   itemKey,
   request,
   listRef,
+  textInFrame = false,
   children,
 }: {
   messageId: MessageId;
@@ -369,6 +374,8 @@ export function AssistantCitationSource({
   itemKey: string;
   request: AssistantCitationTarget | null;
   listRef: RefObject<LegendListRef | null>;
+  /** The text sits in a sandboxed frame, where a quote can be neither found nor called changed. */
+  textInFrame?: boolean;
   children: ReactNode;
 }) {
   const m = useMessages();
@@ -378,8 +385,8 @@ export function AssistantCitationSource({
     const root = rootRef.current;
     const list = listRef.current;
     if (!root || !list || !request || request.citation.messageId !== messageId) return;
-    return observeAssistantCitationSource({ root, itemKey, request, list }, m);
-  }, [itemKey, listRef, messageId, request, m]);
+    return observeAssistantCitationSource({ root, itemKey, request, list, textInFrame }, m);
+  }, [itemKey, listRef, messageId, request, textInFrame, m]);
 
   return (
     <div

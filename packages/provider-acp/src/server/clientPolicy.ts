@@ -1,4 +1,4 @@
-import type { RuntimeMode } from "@drgloo/contracts";
+import type { RuntimeMode } from "@drgloo/contracts/providerPolicy";
 import type * as EffectAcpSchema from "effect-acp/compat";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";

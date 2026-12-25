@@ -1,4 +1,5 @@
-import { PlaygroundRoom, RunId, ThreadId, type PlaygroundEntry } from "@drgloo/contracts";
+import { RunId, ThreadId } from "@drgloo/contracts/baseSchemas";
+import { PlaygroundRoom, type PlaygroundEntry } from "@drgloo/contracts/playground";
 import * as Schema from "effect/Schema";
 
 export const Snapshot = Schema.Struct({

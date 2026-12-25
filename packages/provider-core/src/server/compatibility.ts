@@ -1,4 +1,5 @@
-import type { ProviderDriverKind, ServerProviderCompatibilityAdvisory } from "@drgloo/contracts";
+import type { ProviderDriverKind } from "@drgloo/contracts/providerInstance";
+import type { ServerProviderCompatibilityAdvisory } from "@drgloo/contracts/server";
 import * as Effect from "effect/Effect";
 
 /** Rates a detected provider version against the host's compatibility policy. */

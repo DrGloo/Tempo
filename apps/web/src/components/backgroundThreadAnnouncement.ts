@@ -1,4 +1,5 @@
-import type { OrchestrationV2RunStatus, RunId } from "@drgloo/contracts";
+import type { RunId } from "@drgloo/contracts/baseSchemas";
+import type { OrchestrationV2RunStatus } from "@drgloo/contracts/orchestrationV2";
 import { m } from "~/i18n/messages";
 import {
   backgroundWorkHoldsCompletion,

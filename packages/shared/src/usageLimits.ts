@@ -1,22 +1,25 @@
+import type { EnvironmentId, ProjectId } from "@drgloo/contracts/baseSchemas";
+import { PROVIDER_DISPLAY_NAMES } from "@drgloo/contracts/model";
+import type { ModelSelection } from "@drgloo/contracts/modelSelection";
+import type { ProviderInstanceId } from "@drgloo/contracts/providerInstance";
+import type {
+  UsageLimitsReport,
+  ProviderConsumeResetCreditInput,
+  ServerProviderUsageLimits,
+  ServerProviderUsageWindow,
+  UsageLimitSourceAccount,
+  UsageLimitSourceSnapshot,
+  UsageLimitSourceSnapshots,
+} from "@drgloo/contracts/providerUsageLimits";
 import {
-  type EnvironmentId,
-  type ModelSelection,
-  type ServerSettings,
-  type ProjectId,
-  resolveProjectProviderInstanceEnabled,
-  type UsageLimitsReport,
-  type ProviderInstanceId,
-  type ProviderConsumeResetCreditInput,
   type ServerProviderSlashCommand,
-  isProviderAvailable,
-  PROVIDER_DISPLAY_NAMES,
   type ServerProvider,
-  type ServerProviderUsageLimits,
-  type ServerProviderUsageWindow,
-  type UsageLimitSourceAccount,
-  type UsageLimitSourceSnapshot,
-  type UsageLimitSourceSnapshots,
-} from "@drgloo/contracts";
+  isProviderAvailable,
+} from "@drgloo/contracts/server";
+import {
+  type ServerSettings,
+  resolveProjectProviderInstanceEnabled,
+} from "@drgloo/contracts/settings";
 
 import * as DateTime from "effect/DateTime";
 
@@ -93,6 +96,7 @@ export function applicableUsageWindows(
   const all = provider.usageLimits?.windows ?? [];
   const windows = planUsageWindows(provider.driver, all).filter(
     (window) =>
+      window.overageAllowed !== true &&
       (window.modelIds === undefined || window.modelIds.includes(model)) &&
       (window.providerIds === undefined || window.providerIds.includes(model.split("/")[0] ?? "")),
   );
@@ -104,11 +108,21 @@ export function applicableUsageWindows(
       };
     case "cursor": {
       const api = windows.find((window) => window.id === "apiPercentUsed");
-      if (!/^(auto|default|grok|composer)/.test(model)) {
-        return { windows: api ? [api] : [], exhaustedWhen: "any" };
-      }
-      // Cursor's own models spill into the API allowance once theirs is spent.
       const auto = windows.find((window) => window.id === "autoPercentUsed");
+      // The combined window decides only when Cursor does not report both separate allowances.
+      const total =
+        all.some(({ id }) => id === "apiPercentUsed") &&
+        all.some(({ id }) => id === "autoPercentUsed")
+          ? undefined
+          : windows.find((window) => window.id === "totalPercentUsed");
+      if (!/^(auto|default|grok|composer)/.test(model)) {
+        return {
+          windows: [total, api].filter((window) => window !== undefined),
+          exhaustedWhen: "any",
+        };
+      }
+      if (total) return { windows: [total], exhaustedWhen: "any" };
+      // Cursor's own models spill into the API allowance once theirs is spent.
       return { windows: api && auto ? [api, auto] : [], exhaustedWhen: "all" };
     }
     case "antigravity": {
@@ -150,15 +164,61 @@ export function applicableUsageWindows(
   }
 }
 
+/**
+ * The window whose reset first gives the account a usable pool again. Within a pool, every
+ * exhausted window must reset before it is usable.
+ */
+function accountReopeningWindow(provider: ServerProvider, now: number) {
+  const windows = planUsageWindows(provider.driver, provider.usageLimits?.windows ?? []);
+  const limits = windows
+    .filter(
+      (window) =>
+        window.overageAllowed !== true &&
+        isExhaustedWindow(window, now) &&
+        !window.modelIds &&
+        !window.providerIds,
+    )
+    .sort((a, b) => (Date.parse(b.resetsAt ?? "") || 0) - (Date.parse(a.resetsAt ?? "") || 0));
+  switch (provider.driver) {
+    case "claudeAgent":
+      return limits.find(({ id }) => !id.startsWith(SCOPED_WINDOW_PREFIX));
+    case "cursor":
+      if (
+        !windows.some(({ id }) => id === "apiPercentUsed") ||
+        !windows.some(({ id }) => id === "autoPercentUsed")
+      )
+        return limits.find(({ id }) => id === "totalPercentUsed");
+      return limits.filter(({ id }) => id === "apiPercentUsed" || id === "autoPercentUsed")[1];
+    case "antigravity": {
+      const requiredPools =
+        windows.some(({ id }) => id.startsWith("gemini-")) &&
+        windows.some(({ id }) => id.startsWith("3p-"))
+          ? 2
+          : 1;
+      const pools = new Set<string>();
+      return limits.find(({ id }) => {
+        const pool = /^(gemini|3p)-/.exec(id)?.[1];
+        if (!pool) return true;
+        pools.add(pool);
+        return pools.size === requiredPools;
+      });
+    }
+    default:
+      return limits[0];
+  }
+}
+
+/** A null model asks when the first usable pool reopens for the account. */
 export function exhaustedUsageWindow(
   provider: ServerProvider | undefined,
   now: number,
-  model?: string,
+  model?: string | null,
 ) {
   if (provider === undefined) return undefined;
+  if (model === null) return accountReopeningWindow(provider, now);
   if (model === undefined) {
-    return planUsageWindows(provider.driver, provider.usageLimits?.windows ?? []).find((window) =>
-      isExhaustedWindow(window, now),
+    return planUsageWindows(provider.driver, provider.usageLimits?.windows ?? []).find(
+      (window) => window.overageAllowed !== true && isExhaustedWindow(window, now),
     );
   }
   const { windows, exhaustedWhen } = applicableUsageWindows(provider, model);
@@ -262,9 +322,7 @@ function cursorUsageWindowRank(id: string): number {
   return rank < 0 ? CURSOR_USAGE_WINDOWS.length : rank;
 }
 
-export function providersWithLimits(
-  providers: readonly ServerProvider[],
-): readonly ServerProvider[] {
+function providersWithLimits(providers: readonly ServerProvider[]): readonly ServerProvider[] {
   return providers.filter(
     (provider) =>
       provider.enabled &&
@@ -302,7 +360,7 @@ export function collectExternalUsageLinks(
   for (const presentation of presentations.values()) {
     for (const provider of providersWithLimits(presentation.serverConfig?.providers ?? [])) {
       const external = provider.usageLimits?.externalUsage;
-      if (external && provider.auth.status === "authenticated") {
+      if (external && provider.auth.status !== "unauthenticated") {
         const account = accountLabel(
           provider.displayName ?? provider.instanceId,
           presentation.entry.target.label,
@@ -453,6 +511,10 @@ export interface LimitAccount {
   readonly key: string;
   readonly driver: ServerProvider["driver"];
   readonly displayName: string | null;
+  /** The instance `displayName` came from; merged reports can span several. Absent for hub names. */
+  readonly namedBy?:
+    | { readonly environmentId: EnvironmentId; readonly instanceId: ProviderInstanceId }
+    | undefined;
   readonly email: string | undefined;
   readonly plan: string | undefined;
   readonly accentColor: string | undefined;
@@ -547,14 +609,16 @@ export function collectLimitAccounts(presentations: LimitPresentations): readonl
     const hubEmail = [previous, next].some(
       (account) => account.environments.length === 0 && account.email,
     );
-    const displayName = previous.displayName ?? next.displayName;
+    const isDriverName = (name: string | null) =>
+      name?.toLowerCase() === PROVIDER_DISPLAY_NAMES[previous.driver]?.toLowerCase();
+    const { displayName, namedBy } =
+      [previous, next].find(
+        (account) => account.displayName && !isDriverName(account.displayName),
+      ) ?? (previous.displayName === null ? next : previous);
     accounts.set(key, {
       ...previous,
-      displayName:
-        hubEmail &&
-        displayName?.toLowerCase() === PROVIDER_DISPLAY_NAMES[previous.driver]?.toLowerCase()
-          ? null
-          : displayName,
+      displayName: hubEmail && isDriverName(displayName) ? null : displayName,
+      namedBy,
       plan: planSources.get(key)?.plan ?? previous.plan ?? next.plan,
       accentColor: previous.accentColor ?? next.accentColor,
       environments,
@@ -579,6 +643,7 @@ export function collectLimitAccounts(presentations: LimitPresentations): readonl
         key: `${environmentId}:${provider.instanceId}`,
         driver: provider.driver,
         displayName: provider.displayName?.trim() || null,
+        namedBy: { environmentId, instanceId: provider.instanceId },
         email: provider.auth.email,
         plan: provider.auth.label,
         accentColor: provider.accentColor,
@@ -1054,14 +1119,84 @@ function poolWindows(accounts: readonly LimitAccount[], now: number): readonly L
   return pools.sort((left, right) => compareUsageWindows(driver, left, right));
 }
 
-function limitsNotice(limits: ServerProviderUsageLimits): string | null {
+const DEFAULT_LIMIT_NOTICE_COPY = {
+  needsUsageAccess: () => "Allow usage access to show this agent's limits.",
+  unsupported: () => "This account has no subscription limits.",
+  probeFailed: () => "Could not read limits.",
+  noLimitsReported: () => "No limits reported.",
+  unreadProviders: (source: string, providers: string) =>
+    `${source}: No Codex, Claude, or Grok accounts. Skipped ${providers}.`,
+  noAccountsReported: (source: string) => `${source}: No accounts reported.`,
+};
+
+type LimitNoticeCopy = typeof DEFAULT_LIMIT_NOTICE_COPY;
+
+export function limitsNotice(
+  limits: ServerProviderUsageLimits,
+  copy: LimitNoticeCopy = DEFAULT_LIMIT_NOTICE_COPY,
+): string | null {
+  if (limits.needsUsageAccess) {
+    return copy.needsUsageAccess();
+  }
   if (limits.unavailable?.reason === "unsupported") {
-    return limits.unavailable.message ?? "This account has no subscription limits.";
+    return limits.unavailable.message ?? copy.unsupported();
   }
   if (limits.unavailable?.reason === "probeFailed") {
-    return limits.unavailable.message ?? "Could not read limits.";
+    return limits.unavailable.message ?? copy.probeFailed();
   }
-  return limits.windows.length === 0 ? "No limits reported." : null;
+  return limits.windows.length === 0 ? copy.noLimitsReported() : null;
+}
+
+export function collectLimitNotices(
+  presentations: LimitPresentations,
+  copy: LimitNoticeCopy = DEFAULT_LIMIT_NOTICE_COPY,
+): readonly string[] {
+  const label = (environmentLabel: string, subject: string) =>
+    presentations.size > 1 ? `${environmentLabel} · ${subject}` : subject;
+  const notices = new Set<string>();
+  // A failed hub read needs no notice when another report already shows the account's row.
+  const failedAccounts = unshownFailedHubAccounts(presentations);
+  for (const presentation of presentations.values()) {
+    const environmentLabel = presentation.entry.target.label;
+    for (const provider of providersWithLimits(presentation.serverConfig?.providers ?? [])) {
+      const limits = provider.usageLimits;
+      // A bare unsupported means the account has no limits; an external usage link shows its message.
+      if (
+        limits?.unavailable?.reason === "unsupported" &&
+        (!limits.unavailable.message ||
+          (limits.externalUsage && provider.auth.status !== "unauthenticated"))
+      ) {
+        continue;
+      }
+      const notice = limits ? limitsNotice(limits, copy) : null;
+      const name = provider.displayName?.trim() || String(provider.driver);
+      if (notice) notices.add(`${label(environmentLabel, name)}: ${notice}`);
+    }
+    for (const source of presentation.serverConfig?.usageLimitSources ?? []) {
+      if (source.error) {
+        notices.add(`${label(environmentLabel, source.label)}: ${source.error}`);
+      } else if (source.accounts.length === 0 && source.unreadProviders?.length) {
+        notices.add(
+          copy.unreadProviders(
+            label(environmentLabel, source.label),
+            source.unreadProviders.join(", "),
+          ),
+        );
+      } else if (
+        (source.kind === "http" ? (source.quotaAccounts?.length ?? 0) : source.accounts.length) ===
+        0
+      ) {
+        notices.add(copy.noAccountsReported(label(environmentLabel, source.label)));
+      }
+      for (const account of source.accounts) {
+        const name = failedAccounts.get(account);
+        if (name === undefined) continue;
+        const notice = limitsNotice(account.usageLimits, copy);
+        notices.add(`${label(environmentLabel, source.label)} · ${name}: ${notice}`);
+      }
+    }
+  }
+  return [...notices];
 }
 
 export function remainingPercent(window: ServerProviderUsageWindow): number {

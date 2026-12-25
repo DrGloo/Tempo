@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 import type { Browser } from "@e2e-dev/web";
-import type { IssueDetail, IssueRef } from "@drgloo/contracts";
+import type { IssueDetail, IssueRef } from "@drgloo/contracts/issue";
 
 export async function stubIssueDetail(browser: Browser) {
   await browser.addInitScript(() => {

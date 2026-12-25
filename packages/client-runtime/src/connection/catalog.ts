@@ -1,4 +1,5 @@
-import { DesktopSshEnvironmentTargetSchema, EnvironmentId } from "@drgloo/contracts";
+import { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import { DesktopSshEnvironmentTargetSchema } from "@drgloo/contracts/ipc";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 

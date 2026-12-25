@@ -1,5 +1,5 @@
 import { scopeThreadRef } from "@drgloo/client-runtime/environment";
-import { EnvironmentId, ThreadId } from "@drgloo/contracts";
+import { EnvironmentId, ThreadId } from "@drgloo/contracts/baseSchemas";
 import { useRef, useState } from "react";
 import { expect, it, vi } from "vite-plus/test";
 

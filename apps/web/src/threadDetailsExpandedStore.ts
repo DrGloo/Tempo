@@ -1,5 +1,5 @@
 import { scopedThreadKey } from "@drgloo/client-runtime/environment";
-import type { ScopedThreadRef } from "@drgloo/contracts";
+import type { ScopedThreadRef } from "@drgloo/contracts/environment";
 import { useSyncExternalStore } from "react";
 
 import { createMemoryStorage } from "./lib/storage";

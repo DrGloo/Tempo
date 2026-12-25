@@ -1,13 +1,13 @@
+import { TextGenerationError } from "@drgloo/contracts/git";
+import type { ProviderInstanceId } from "@drgloo/contracts/providerInstance";
 import {
   type ListTextGeneratorModelsInput,
   type ListTextGeneratorModelsResult,
-  type ProviderInstanceId,
-  TextGenerationError,
   type TextGeneratorConfig,
-  TextGeneratorError,
   type TextGeneratorModel,
+  TextGeneratorError,
   textGeneratorForSelection,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/settings";
 import * as TextGenerationOperations from "@drgloo/provider-core/server/textGenerationOperations";
 import * as SecretResolver from "@drgloo/secret-provider-core/server/SecretResolver";
 import * as Context from "effect/Context";
@@ -15,7 +15,7 @@ import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
-import { HttpClient } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
 
 import * as SecretResolverLayer from "../secrets/SecretResolver.ts";
 import { requireSettingsSecret } from "../secrets/settingsSecretValue.ts";
@@ -231,8 +231,11 @@ export const make = Effect.gen(function* () {
         // An explicit test sends one tiny request: some APIs list models without checking the key.
         const model =
           input.model ??
-          (models.find((candidate) => /haiku|mini|flash|nano/i.test(candidate.id)) ?? models[0])
-            ?.id;
+          (
+            models.find((candidate) =>
+              /(?:^|[^a-z])(?:haiku|mini|flash|nano)(?:$|[^a-z])/i.test(candidate.id),
+            ) ?? models[0]
+          )?.id;
         if (model === undefined) {
           return yield* new TextGeneratorRequestError({
             detail: `${connection.label} lists no models to test with.`,

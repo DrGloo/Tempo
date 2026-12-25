@@ -1,8 +1,6 @@
-import type { V2TurnStartParams__AdditionalContextEntry } from "effect-codex-app-server/schema";
-import {
-  buildRuntimeInstructions,
-  PULL_REQUEST_LINKING_INSTRUCTIONS,
-} from "@drgloo/provider-core/server/runtimeInstructions";
+import type { V2AdditionalContextEntry } from "effect-codex-app-server/schema";
+import { buildRuntimeInstructions } from "@drgloo/provider-core/server/runtimeInstructions";
+import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@drgloo/provider-core/server/runtimeInstructions";
 
 import {
   TEMPO_AUTO_ORCHESTRATION_SECTION,
@@ -50,7 +48,7 @@ export interface CodexRuntimeInfo {
 export function buildCodexAdditionalContext(
   runtime: CodexRuntimeInfo,
   toolsAvailable: boolean | TempoToolAvailability = true,
-): Record<string, V2TurnStartParams__AdditionalContextEntry> {
+): Record<string, V2AdditionalContextEntry> {
   const availability = normalizeAvailability(toolsAvailable);
   const tools = toolInstructions(availability);
   const orchestrationSections = [

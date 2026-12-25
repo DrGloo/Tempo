@@ -9,7 +9,8 @@ import {
 } from "@drgloo/client-runtime/state/thread-subagents";
 import { pullRequestAuthorPriority } from "@drgloo/client-runtime/thread-pull-requests";
 import { commandDisplayText } from "@drgloo/client-runtime/work-log/command-label";
-import type { EnvironmentId, ThreadId, ThreadPullRequestLink } from "@drgloo/contracts";
+import type { EnvironmentId, ThreadId } from "@drgloo/contracts/baseSchemas";
+import type { ThreadPullRequestLink } from "@drgloo/contracts/threadPullRequest";
 import {
   isPullRequestWatchTask,
   pullRequestWatchTaskId,

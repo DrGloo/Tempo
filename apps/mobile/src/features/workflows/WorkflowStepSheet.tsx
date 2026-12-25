@@ -3,7 +3,7 @@ import {
   groupWorkflowRuns,
   workflowResultLines,
 } from "@drgloo/client-runtime/workflows";
-import { EnvironmentId } from "@drgloo/contracts";
+import { EnvironmentId } from "@drgloo/contracts/baseSchemas";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { useGT } from "gt-react-native";
 import { ScrollView, View } from "react-native";

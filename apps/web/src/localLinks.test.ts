@@ -1,4 +1,4 @@
-import { EnvironmentId, ThreadId } from "@drgloo/contracts";
+import { EnvironmentId, ThreadId } from "@drgloo/contracts/baseSchemas";
 import { threadChipCopyTarget } from "@drgloo/client-runtime/thread-reference";
 import { parseThreadLinkHref } from "@drgloo/shared/threadLinks";
 import { promptLinkAppPath } from "@drgloo/shared/promptLinks";

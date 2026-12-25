@@ -1,5 +1,5 @@
 /// <reference lib="dom" />
-import type { IssueListResult } from "@drgloo/contracts";
+import type { IssueListResult } from "@drgloo/contracts/issue";
 import { expect } from "e2e";
 
 import { SECOND_HOME, startSecondServer } from "./second-server.ts";

@@ -1,8 +1,5 @@
-import {
-  ProviderDriverKind,
-  type ProviderInstanceId,
-  type ServerProvider,
-} from "@drgloo/contracts";
+import { ProviderDriverKind, type ProviderInstanceId } from "@drgloo/contracts/providerInstance";
+import { type ServerProvider } from "@drgloo/contracts/server";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";

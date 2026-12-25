@@ -1,14 +1,15 @@
 import { errorDisplayMessage } from "@drgloo/client-runtime/errors";
-import { msg, T, useGT, useMessages } from "gt-react-native";
+import { msg, useGT, useMessages } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
 import { ConnectionTraceId } from "./ConnectionTraceId";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { hasSavedBearerRoute, hostFreezeNotice } from "@drgloo/client-runtime/connection";
 import type { AtomCommandResult } from "@drgloo/client-runtime/state/runtime";
-import { type EnvironmentId, resolveEnvironmentMachineKind } from "@drgloo/contracts";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import { resolveEnvironmentMachineKind } from "@drgloo/contracts/server";
 import { useAtomValue } from "@effect/atom-react";
 import * as Cause from "effect/Cause";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useState } from "react";
 import { Platform, Pressable, View } from "react-native";
 import Animated, { FadeIn, FadeOut, LinearTransition } from "react-native-reanimated";
@@ -57,6 +58,8 @@ export function ConnectionEnvironmentRow(props: {
   readonly onToggle: () => void;
   readonly onReconnect: (environmentId: EnvironmentId) => void;
   readonly onSetPinned?: (environmentId: EnvironmentId, pinned: boolean) => void;
+  readonly draftUrl?: string | undefined;
+  readonly onDraftUrlChange?: (environmentId: EnvironmentId, url: string | undefined) => void;
   readonly onRemove: (environmentId: EnvironmentId) => void;
   readonly onSetEnabled: (environmentId: EnvironmentId, enabled: boolean) => void;
   readonly onUpdate: (
@@ -67,7 +70,12 @@ export function ConnectionEnvironmentRow(props: {
   const gt = useGT();
   const m = useMessages();
   const [label, setLabel] = useState(props.environment.environmentLabel);
-  const [url, setUrl] = useState(props.environment.displayUrl);
+  const [localUrl, setLocalUrl] = useState(props.environment.displayUrl);
+  const url = props.draftUrl ?? localUrl;
+  const setUrl = (nextUrl: string) => {
+    setLocalUrl(nextUrl);
+    props.onDraftUrlChange?.(props.environment.environmentId, nextUrl);
+  };
   const serverConfig = useAtomValue(
     serverEnvironment.configValueAtom(props.environment.environmentId),
   );
@@ -94,6 +102,8 @@ export function ConnectionEnvironmentRow(props: {
       displayUrl: url.trim(),
     });
     if (AsyncResult.isSuccess(result)) {
+      setLocalUrl(url.trim());
+      props.onDraftUrlChange?.(props.environment.environmentId, undefined);
       props.onToggle();
       return;
     }
@@ -327,8 +337,8 @@ export function ConnectionEnvironmentRow(props: {
                     tintColorClassName="accent-primary-foreground"
                     type="monochrome"
                   />
-                  <Text className="text-xs font-tempo-bold tracking-[0.8px] uppercase text-primary-foreground">
-                    <T>Save</T>
+                  <Text className="text-xs font-tempo-bold tracking-[0.8px] text-primary-foreground">
+                    {gt("Save").toUpperCase()}
                   </Text>
                 </Pressable>
               )}

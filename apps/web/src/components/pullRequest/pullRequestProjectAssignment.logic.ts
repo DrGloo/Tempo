@@ -2,7 +2,8 @@ import {
   pullRequestRepositoryKey,
   type AssignableProject,
 } from "@drgloo/client-runtime/pull-request-list-merge";
-import type { EnvironmentId, EnvironmentMachineKind, ProjectId } from "@drgloo/contracts";
+import type { EnvironmentId, ProjectId } from "@drgloo/contracts/baseSchemas";
+import type { EnvironmentMachineKind } from "@drgloo/contracts/environment";
 
 export interface PickableEnvironment {
   readonly environmentId: EnvironmentId;

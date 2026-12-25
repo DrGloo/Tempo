@@ -1,4 +1,4 @@
-import type { PlaygroundEntry, PlaygroundRoom } from "@drgloo/contracts";
+import { type PlaygroundEntry, type PlaygroundRoom } from "@drgloo/contracts/playground";
 
 /** Entries by sequence; an entry already held is never replaced or duplicated. */
 export function mergeEntries(

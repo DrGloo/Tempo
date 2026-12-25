@@ -1,9 +1,9 @@
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
 import {
   TEMPO_PROJECT_FILE_NAME,
-  type EnvironmentId,
   type TempoProjectFile,
   type TempoProjectFileScript,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/tempoProjectFile";
 import { parseTempoProjectFile } from "@drgloo/shared/tempoProjectFile";
 
 import { useProjectFileQuery } from "~/components/files/projectFilesQueryState";

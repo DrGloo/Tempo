@@ -1,10 +1,9 @@
-import {
-  AuthSettingsWriteScope,
-  type EnvironmentId,
-  type ProviderApprovalDecision,
-  type ProviderApprovalOption,
-  type RuntimeRequestId,
-} from "@drgloo/contracts";
+import { AuthSettingsWriteScope } from "@drgloo/contracts/auth";
+import type { EnvironmentId, RuntimeRequestId } from "@drgloo/contracts/baseSchemas";
+import type {
+  ProviderApprovalDecision,
+  ProviderApprovalOption,
+} from "@drgloo/contracts/providerPolicy";
 import { PROJECT_APPROVAL_LABEL } from "@drgloo/client-runtime/state/thread-requests";
 import { msg, useGT } from "gt-react";
 import { memo } from "react";

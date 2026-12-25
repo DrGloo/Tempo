@@ -1,13 +1,13 @@
 import {
   AuthAccessTokenType,
-  type AuthClientPresentationMetadata,
   AuthEnvironmentBootstrapTokenType,
   AuthTokenExchangeGrantType,
-  type ClientConnectionMethod,
+  type AuthClientPresentationMetadata,
   type AuthEnvironmentScope,
   type AuthWebSocketTicketResult,
   type AuthWebSocketTicketUse,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/auth";
+import type { ClientConnectionMethod } from "@drgloo/contracts/baseSchemas";
 import { encodeOAuthScope } from "@drgloo/shared/oauthScope";
 import * as Effect from "effect/Effect";
 import * as Redacted from "effect/Redacted";
@@ -47,7 +47,7 @@ export interface ClientOwnerParams {
 }
 
 /** Tempo does not send Connect account or device ids on connection URLs. */
-export const readClientOwnerParams = Effect.succeed({} satisfies ClientOwnerParams);
+const readClientOwnerParams = Effect.succeed({} satisfies ClientOwnerParams);
 
 export const appendClientConnectionParams = (
   url: URL,
@@ -259,7 +259,7 @@ export const issueRemoteDpopWebSocketTicket = Effect.fn(
   );
 });
 
-function rpcSocketUrl(wsBaseUrl: string): URL {
+export function rpcSocketUrl(wsBaseUrl: string): URL {
   const url = new URL(wsBaseUrl);
   if (url.pathname === "" || url.pathname === "/") {
     url.pathname = "/ws";

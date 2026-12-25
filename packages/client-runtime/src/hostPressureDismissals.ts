@@ -1,9 +1,9 @@
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
 import {
-  type EnvironmentId,
   type HostPressure,
   HostPressureKind,
   hostPressureWarningKinds,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/resourceTelemetry";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-i18n";
 

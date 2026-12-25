@@ -1,4 +1,5 @@
-import type { EnvironmentId } from "@drgloo/contracts";
+import { wholeUploadPercent } from "@drgloo/client-runtime/upload-progress";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
 import { msg } from "gt-react";
 
 import { m, type MessageResolver } from "../i18n/messages";
@@ -63,6 +64,5 @@ export function attachmentUploadBlockReason(
 }
 
 export function formatAttachmentUploadProgress(progress: number): string {
-  const bounded = Math.max(0, Math.min(1, Number.isFinite(progress) ? progress : 0));
-  return `${Math.floor(bounded * 100)}%`;
+  return `${wholeUploadPercent(progress)}%`;
 }

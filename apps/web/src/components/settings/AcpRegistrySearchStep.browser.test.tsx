@@ -1,9 +1,9 @@
 import {
   ACP_REGISTRY_MAX_AGENTS,
-  EnvironmentId,
-  ProviderDriverKind,
   type AcpRegistrySearchAgent,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/acpRegistry";
+import { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import { ProviderDriverKind } from "@drgloo/contracts/providerInstance";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -93,6 +93,7 @@ function Step({
       }
       onPrepared={onPrepared}
       onManualConfiguration={vi.fn()}
+      onLocalConfiguration={vi.fn()}
     />
   );
 }
@@ -117,7 +118,7 @@ it("rechecks the grant before preparing an agent", async () => {
   await using _screen = await render(<Step onPrepared={onPrepared} />);
   state.canManage = false;
 
-  await page.getByRole("button", { name: "Add Gemini CLI" }).click();
+  await page.getByRole("button", { name: "Choose Gemini CLI" }).click();
 
   expect(state.prepare).not.toHaveBeenCalled();
   expect(onPrepared).not.toHaveBeenCalled();
@@ -152,10 +153,10 @@ it("leaves out Registry agents that Tempo supports as their own providers", asyn
   };
   await using _screen = await render(<Step />);
 
-  expect(page.getByRole("button", { name: "Add Gemini CLI" }).query()).not.toBeNull();
-  expect(page.getByRole("button", { name: "Add Codex" }).query()).toBeNull();
-  expect(page.getByRole("button", { name: "Add Cursor" }).query()).toBeNull();
-  expect(page.getByRole("button", { name: "Add Grok Build" }).query()).toBeNull();
+  expect(page.getByRole("button", { name: "Choose Gemini CLI" }).query()).not.toBeNull();
+  expect(page.getByRole("button", { name: "Choose Codex" }).query()).toBeNull();
+  expect(page.getByRole("button", { name: "Choose Cursor" }).query()).toBeNull();
+  expect(page.getByRole("button", { name: "Choose Grok Build" }).query()).toBeNull();
 });
 
 it("Escape in the search clears it without closing Add provider", async () => {

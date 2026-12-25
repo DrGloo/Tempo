@@ -1,11 +1,11 @@
+import type { ProviderInstanceId } from "@drgloo/contracts/providerInstance";
+import type { ServerSettings } from "@drgloo/contracts/settings";
 import type {
-  ProviderInstanceId,
-  ServerSettings,
   UsageProviderKind,
   UsageReadError,
   UsageSource,
   UsageTokenTotals,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/usage";
 import type * as Effect from "effect/Effect";
 import type * as Schema from "effect/Schema";
 

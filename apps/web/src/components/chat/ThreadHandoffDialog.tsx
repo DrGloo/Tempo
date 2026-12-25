@@ -1,4 +1,3 @@
-import { Link } from "@tanstack/react-router";
 import { m } from "../../i18n/messages";
 import { errorDisplayMessage } from "@drgloo/client-runtime/errors";
 import { defaultHandoffTarget } from "@drgloo/client-runtime/state/peerLinks";
@@ -6,10 +5,12 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@drgloo/client-runtime/state/runtime";
-import { type EnvironmentId, type ProjectId, type ScopedThreadRef } from "@drgloo/contracts";
+import type { EnvironmentId, ProjectId } from "@drgloo/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@drgloo/contracts/environment";
+import { Link } from "@tanstack/react-router";
+import { T, useGT } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import { useState } from "react";
-import { T, useGT } from "gt-react";
 
 import { useOwnerWindow } from "~/lib/ownerWindow";
 

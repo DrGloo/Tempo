@@ -1,11 +1,10 @@
 import * as Path from "effect/Path";
-import { PROVIDER_SEND_TURN_MAX_IMAGE_BYTES } from "@drgloo/contracts";
-import { OpenCode } from "@opencode/client/effect";
+import { PROVIDER_SEND_TURN_MAX_IMAGE_BYTES } from "@drgloo/contracts/chatAttachment";
+import { Event, OpenCode } from "@opencode/client/effect";
 import { OpenCodeEvent } from "@opencode/protocol/groups/event";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Predicate from "effect/Predicate";
 import * as Redacted from "effect/Redacted";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
@@ -58,31 +57,34 @@ const SILENT_STREAM_TIMEOUT = "45 seconds";
 const SUBSCRIPTION_TIMEOUT = "10 seconds";
 
 const decodeEvent = Schema.decodeUnknownResult(Schema.fromJsonString(OpenCodeEvent));
-const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
 const decodeEventValue = Schema.decodeUnknownResult(OpenCodeEvent);
+const decodeCompactionFrame = Schema.decodeUnknownResult(
+  Schema.fromJsonString(
+    Schema.StructWithRest(
+      Schema.Struct({
+        type: Schema.Literals(["session.compaction.started", "session.compaction.ended"]),
+        data: Schema.Record(Schema.String, Schema.Unknown),
+      }),
+      [Schema.Record(Schema.String, Schema.Unknown)],
+    ),
+  ),
+);
 
-// OpenCode 2.1+ omits data.recent on compaction events; the bundled 2.0 schema still requires it.
-const decodeCompactionWithoutRecent = (data: string) => {
-  const frame = Option.getOrUndefined(decodeJson(data));
-  if (
-    !Predicate.isObject(frame) ||
-    (frame.type !== "session.compaction.started" && frame.type !== "session.compaction.ended") ||
-    !Predicate.isObject(frame.data) ||
-    "recent" in frame.data
-  ) {
-    return Option.none();
-  }
-  return Result.getSuccess(decodeEventValue({ ...frame, data: { ...frame.data, recent: "" } }));
-};
-
+/** Live compactions lack `recent` for the reason `fillCompactionRecents` gives. */
+const decodeCompactionEvent = (text: string) =>
+  Result.flatMap(decodeCompactionFrame(text), (frame) =>
+    decodeEventValue({ ...frame, data: { recent: "", ...frame.data } }),
+  );
 const decodeEnvelope = Schema.decodeUnknownOption(
   Schema.fromJsonString(
     Schema.Struct({
+      id: Schema.optional(Schema.Unknown),
       type: Schema.String,
       data: Schema.optional(Schema.Struct({ sessionID: Schema.optional(Schema.String) })),
     }),
   ),
 );
+const decodeEventId = Schema.decodeUnknownOption(Event.ID);
 
 // Rejected stream frames can be frequent when the server introduces new event types.
 const undecodable = Effect.fnUntraced(function* (data: string) {
@@ -100,6 +102,10 @@ const undecodable = Effect.fnUntraced(function* (data: string) {
       type: "unreadable.execution.ended",
       executionType: type,
       sessionID,
+      eventID:
+        envelope._tag === "Some"
+          ? Option.getOrUndefined(decodeEventId(envelope.value.id))
+          : undefined,
     });
   }
   if (type === "session.execution.started" && sessionID !== undefined) {
@@ -130,13 +136,11 @@ const readEvents = HttpClient.HttpClient.pipe(
       Stream.decodeText,
       Stream.pipeThroughChannel(Sse.decode()),
       Stream.filterMapEffect((frame) => {
-        const decoded = decodeEvent(frame.data);
-        if (Result.isSuccess(decoded)) {
-          return Effect.succeed(Result.succeed<OpenCode2StreamEvent>(decoded.success));
-        }
-        const compaction = decodeCompactionWithoutRecent(frame.data);
-        return Option.isSome(compaction)
-          ? Effect.succeed(Result.succeed<OpenCode2StreamEvent>(compaction.value))
+        const decoded = Result.orElse(decodeEvent(frame.data), () =>
+          decodeCompactionEvent(frame.data),
+        );
+        return Result.isSuccess(decoded)
+          ? Effect.succeed(Result.succeed<OpenCode2StreamEvent>(decoded.success))
           : undecodable(frame.data);
       }),
     ),
@@ -181,6 +185,26 @@ const fillCompactionRecent = (message: unknown) =>
     ? { ...message, recent: isLegacyMetadata(message.metadata) ? message.metadata.recent : "" }
     : message;
 
+const fillCompactionBody = (text: string, list: boolean): string | undefined => {
+  // Valid JSON may spell the type with escapes, so only skip decoding when it can't.
+  if (!text.includes('"compaction"') && !text.includes("\\u")) return undefined;
+  if (list) {
+    const page = decodePage(text);
+    if (Option.isNone(page)) return undefined;
+    let changed = false;
+    const data = page.value.data.map((message) => {
+      const next = fillCompactionRecent(message);
+      if (next !== message) changed = true;
+      return next;
+    });
+    return changed ? encodePage({ ...page.value, data }) : undefined;
+  }
+  const envelope = decodeMessage(text);
+  if (Option.isNone(envelope)) return undefined;
+  const data = fillCompactionRecent(envelope.value.data);
+  return data !== envelope.value.data ? encodeMessage({ ...envelope.value, data }) : undefined;
+};
+
 /**
  * OpenCode 2.1 dropped a compaction's `recent`, which the bundled 2.0.28 schema requires.
  * Migrated pre-2.1 compactions keep it under `metadata.recent`; native 2.1 ones have none.
@@ -201,20 +225,14 @@ const fillCompactionRecents = HttpClient.transformResponse(
       return response;
     }
     const text = yield* response.text;
-    const filled = list
-      ? Option.map(decodePage(text), (page) =>
-          encodePage({ ...page, data: page.data.map(fillCompactionRecent) }),
-        )
-      : Option.map(decodeMessage(text), (envelope) =>
-          encodeMessage({ ...envelope, data: fillCompactionRecent(envelope.data) }),
-        );
+    const filled = fillCompactionBody(text, list);
     // The response caches its body, so the untouched one still decodes downstream.
-    if (Option.isNone(filled)) return response;
+    if (filled === undefined) return response;
     // The filled body is longer than the one the server measured.
     const { "content-length": _, ...headers } = response.headers;
     return HttpClientResponse.fromWeb(
       request,
-      new Response(filled.value, { status: response.status, headers }),
+      new Response(filled, { status: response.status, headers }),
     );
   }),
 );

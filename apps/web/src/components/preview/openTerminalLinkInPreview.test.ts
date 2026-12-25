@@ -1,4 +1,4 @@
-import type { ScopedThreadRef } from "@drgloo/contracts";
+import { type ScopedThreadRef } from "@drgloo/contracts/environment";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -13,6 +13,7 @@ vi.mock("~/previewStateStore", () => ({
 }));
 
 vi.mock("~/rightPanelStore", () => ({
+  startPanelOpen: () => (open: () => void) => open(),
   useRightPanelStore: {
     getState: () => ({ openBrowser: vi.fn() }),
   },

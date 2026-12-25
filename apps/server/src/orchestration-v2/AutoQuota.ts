@@ -1,4 +1,5 @@
-import type { AutoRouteModelRef, ModelSelection } from "@drgloo/contracts";
+import { type AutoRouteModelRef } from "@drgloo/contracts/autoRouting";
+import { type ModelSelection } from "@drgloo/contracts/modelSelection";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

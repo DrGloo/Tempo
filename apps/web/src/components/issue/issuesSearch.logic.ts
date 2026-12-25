@@ -1,11 +1,7 @@
 import { pullRequestFilterProjects } from "@drgloo/client-runtime/pull-request-project-filter";
 import type { EnvironmentProject } from "@drgloo/client-runtime/state/models";
-import {
-  ISSUE_LIST_MAX_EXCLUDED_PROJECTS,
-  type EnvironmentId,
-  type IssueListInput,
-  type ProjectId,
-} from "@drgloo/contracts";
+import type { EnvironmentId, ProjectId } from "@drgloo/contracts/baseSchemas";
+import { ISSUE_LIST_MAX_EXCLUDED_PROJECTS, type IssueListInput } from "@drgloo/contracts/issue";
 import type { IssueListTarget } from "@drgloo/client-runtime/state/issues";
 
 import { boundIssueFilterText } from "./issueListPreferences";

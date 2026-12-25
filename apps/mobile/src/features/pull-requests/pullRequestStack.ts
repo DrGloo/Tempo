@@ -3,9 +3,9 @@ export { pullRequestLayerParams } from "@drgloo/client-runtime/pull-request-stac
 export { singlePullRequestMergeAllowed } from "@drgloo/client-runtime/pull-request-stack";
 
 import type { ChangeRequestTerminology } from "@drgloo/client-runtime/source-control-clients";
-import { m } from "../../i18n/messages";
-import type { PullRequestStack } from "@drgloo/contracts";
+import type { PullRequestStack } from "@drgloo/contracts/pullRequest";
 import { msg } from "gt-react-native";
+import { m } from "../../i18n/messages";
 
 import type { MessageResolver } from "../../i18n/messages";
 import { changeRequestTermKind } from "../../lib/changeRequestTerm";

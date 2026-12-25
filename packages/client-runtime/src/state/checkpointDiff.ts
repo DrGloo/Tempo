@@ -1,9 +1,8 @@
+import type { EnvironmentId, ThreadId } from "@drgloo/contracts/baseSchemas";
 import type {
-  EnvironmentId,
   OrchestrationGetFullThreadDiffResult,
   OrchestrationGetTurnDiffResult,
-  ThreadId,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/checkpointDiff";
 
 export type CheckpointDiffResult =
   | OrchestrationGetTurnDiffResult

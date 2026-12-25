@@ -1,9 +1,8 @@
 import { runAtomCommand } from "@drgloo/client-runtime/state/runtime";
 import { m } from "~/i18n/messages";
 import { readCodexAuthDelivery } from "@drgloo/shared/codexAuthHandoff";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { msg } from "gt-react";
-
 import { toastManager } from "./components/ui/toast";
 import { appAtomRegistry } from "./rpc/atomRegistry";
 import { environmentPresentations, environmentUnreachableAtom } from "./state/presentation";

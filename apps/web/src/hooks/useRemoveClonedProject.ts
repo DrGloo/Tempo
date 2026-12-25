@@ -1,7 +1,7 @@
 import { thrownErrorMessage } from "@drgloo/client-runtime/errors";
 import { useRouter } from "@tanstack/react-router";
 import { squashAtomCommandFailure } from "@drgloo/client-runtime/state/runtime";
-import type { ScopedProjectRef } from "@drgloo/contracts";
+import type { ScopedProjectRef } from "@drgloo/contracts/environment";
 import { useMessages, msg } from "gt-react";
 
 import { useComposerDraftStore } from "../composerDraftStore";

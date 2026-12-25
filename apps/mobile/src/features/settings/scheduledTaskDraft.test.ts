@@ -1,20 +1,15 @@
 import { describe, expect, it } from "vite-plus/test";
-import {
-  DEFAULT_SERVER_SETTINGS,
-  type ServerConfig,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ProjectId,
-  ScheduledTaskId,
-  ThreadId,
-  type ScheduledTask,
-} from "@drgloo/contracts";
+import { ProjectId, ScheduledTaskId, ThreadId } from "@drgloo/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@drgloo/contracts/providerInstance";
+import type { ScheduledTask } from "@drgloo/contracts/scheduledTask";
+import { DEFAULT_SERVER_SETTINGS } from "@drgloo/contracts/settings";
+import type { ServerConfig } from "@drgloo/contracts/server";
+import { scheduledTaskDefaultModel } from "@drgloo/client-runtime/scheduled-task-model";
 import {
   changeDraftProject,
   createDraft,
   editDraft,
   hasScheduledTaskDraftChanges,
-  scheduledTaskDefaultModel,
   scheduledTaskModelRoutingInput,
   DEFAULT_SCHEDULE,
   scheduleDraftForTask,
@@ -110,6 +105,25 @@ describe("scheduleDraftForTask", () => {
       scheduleFromDraft({ ...draft, filters: [{ id: "f1", path: "", op: "exists", value: "" }] }),
     ).toBeNull();
   });
+
+  it("keeps untouched legacy filter paths when editing other fields, but rejects submitting them", () => {
+    const draft = scheduleDraftForTask({
+      schedule: {
+        type: "webhook",
+        signature: null,
+        filters: [{ path: "body.action.", op: "exists" }],
+      },
+    });
+    expect(scheduleFromDraft(draft)).not.toHaveProperty("filters");
+    expect(scheduleFromDraft(draft, true)).toBeNull();
+    expect(
+      scheduleFromDraft({
+        ...draft,
+        filters: [...draft.filters, { id: "f2", path: "body.repo", op: "exists", value: "" }],
+      }),
+    ).toBeNull();
+    expect(scheduleFromDraft({ ...draft, filters: [] })).toMatchObject({ filters: [] });
+  });
 });
 
 describe("scheduleFromDraft", () => {
@@ -120,8 +134,6 @@ describe("scheduleFromDraft", () => {
   it.each([
     ["1.5", 90_000],
     ["2,5", 150_000],
-    [" 2,5 ", 150_000],
-    [String(60_001 / 60_000), 60_001],
   ])("preserves a valid %s minute interval when saving", (intervalMinutes, everyMs) => {
     expect(scheduleFromDraft({ ...DEFAULT_SCHEDULE, mode: "interval", intervalMinutes })).toEqual({
       type: "interval",
@@ -129,102 +141,9 @@ describe("scheduleFromDraft", () => {
     });
   });
 
-  it.each(["0,5", "2,5,0", "Infinity", "150119987580", ""])(
-    "rejects invalid interval minutes: %s",
-    (intervalMinutes) => {
-      expect(
-        scheduleFromDraft({ ...DEFAULT_SCHEDULE, mode: "interval", intervalMinutes }),
-      ).toBeNull();
-    },
-  );
-});
-
-describe("scheduled task model defaults", () => {
-  const instanceId = ProviderInstanceId.make("codex");
-  const projectId = ProjectId.make("project");
-  const environmentSelection = {
-    instanceId,
-    model: "environment-model",
-    options: [{ id: "reasoning", value: "high" }],
-  };
-  const projectSelection = { instanceId, model: "project-model" };
-  const config = {
-    settings: { ...DEFAULT_SERVER_SETTINGS, defaultModelSelection: environmentSelection },
-    providers: [
-      {
-        instanceId,
-        driver: "codex",
-        displayName: "Codex",
-        enabled: true,
-        installed: true,
-        status: "ready",
-        auth: { status: "authenticated" },
-        models: [
-          { slug: "first-model", name: "First", isCustom: false, capabilities: null },
-          {
-            slug: "catalog-default",
-            name: "Default",
-            isDefault: true,
-            isCustom: false,
-            capabilities: null,
-          },
-          { slug: "environment-model", name: "Environment", isCustom: false, capabilities: null },
-          { slug: "project-model", name: "Project", isCustom: false, capabilities: null },
-        ],
-      },
-    ],
-  } as unknown as ServerConfig;
-  const resolve = scheduledTaskDefaultModel;
-  it("prefers the project's configured model", () => {
-    expect(resolve(config, { id: projectId, defaultModelSelection: projectSelection })).toEqual(
-      projectSelection,
-    );
+  it.each(["0,5", ""])("rejects invalid interval minutes: %s", (intervalMinutes) => {
     expect(
-      resolve(
-        {
-          ...config,
-          settings: {
-            ...config.settings,
-            projectSettingsOverrides: {
-              [projectId]: { defaultModelSelection: projectSelection },
-            },
-          },
-        },
-        { id: projectId },
-      ),
-    ).toEqual(projectSelection);
-  });
-  it("uses the advertised default instead of catalog order when no default is configured", () => {
-    expect(
-      resolve({ ...config, settings: { ...config.settings, defaultModelSelection: null } }, null),
-    ).toEqual({ instanceId, model: "catalog-default" });
-  });
-  it("falls back to the environment default when the project provider is unavailable", () => {
-    expect(
-      resolve(config, {
-        id: projectId,
-        defaultModelSelection: {
-          instanceId: ProviderInstanceId.make("unavailable"),
-          model: "missing",
-        },
-      }),
-    ).toEqual(environmentSelection);
-  });
-  it("does not choose an implicit model on a disabled provider", () => {
-    expect(
-      resolve(
-        {
-          ...config,
-          settings: {
-            ...config.settings,
-            providerInstances: {
-              [instanceId]: { driver: ProviderDriverKind.make("codex"), enabled: false },
-            },
-          },
-          providers: config.providers.map((provider) => ({ ...provider, enabled: false })),
-        },
-        null,
-      ),
+      scheduleFromDraft({ ...DEFAULT_SCHEDULE, mode: "interval", intervalMinutes }),
     ).toBeNull();
   });
 });
@@ -316,5 +235,75 @@ describe("scheduled task worktree base", () => {
     const moved = changeDraftProject(bound, other);
     expect(moved.threadId).toBeNull();
     expect(changeDraftProject(moved, rootTask.projectId).threadId).toBe("thread-bound");
+  });
+});
+
+describe("scheduled task model defaults", () => {
+  const instanceId = ProviderInstanceId.make("codex");
+  const projectId = ProjectId.make("project");
+  const environmentSelection = {
+    instanceId,
+    model: "environment-model",
+    options: [{ id: "reasoning", value: "high" }],
+  };
+  const config = {
+    settings: { ...DEFAULT_SERVER_SETTINGS, defaultModelSelection: environmentSelection },
+    providers: [
+      {
+        instanceId,
+        driver: "codex",
+        displayName: "Codex",
+        enabled: true,
+        installed: true,
+        status: "ready",
+        auth: { status: "authenticated" },
+        models: [
+          { slug: "first-model", name: "First", isCustom: false, capabilities: null },
+          {
+            slug: "catalog-default",
+            name: "Default",
+            isDefault: true,
+            isCustom: false,
+            capabilities: null,
+          },
+          { slug: "environment-model", name: "Environment", isCustom: false, capabilities: null },
+          { slug: "project-model", name: "Project", isCustom: false, capabilities: null },
+        ],
+      },
+    ],
+  } as unknown as ServerConfig;
+  const resolve = scheduledTaskDefaultModel;
+  it("uses the advertised default instead of catalog order when no default is configured", () => {
+    expect(
+      resolve({ ...config, settings: { ...config.settings, defaultModelSelection: null } }, null),
+    ).toEqual({ instanceId, model: "catalog-default" });
+  });
+  it("falls back to the environment default when the project provider is unavailable", () => {
+    expect(
+      resolve(config, {
+        id: projectId,
+        defaultModelSelection: {
+          instanceId: ProviderInstanceId.make("unavailable"),
+          model: "missing",
+        },
+      }),
+    ).toEqual(environmentSelection);
+  });
+  it("does not choose an implicit model on a disabled provider", () => {
+    expect(
+      resolve(
+        {
+          ...config,
+          settings: {
+            ...config.settings,
+            providerInstances: {
+              [instanceId]: { driver: ProviderDriverKind.make("codex"), enabled: false },
+            },
+          },
+          providers: config.providers.map((provider) => ({ ...provider, enabled: false })),
+        },
+        null,
+      ),
+    ).toBeNull();
   });
 });

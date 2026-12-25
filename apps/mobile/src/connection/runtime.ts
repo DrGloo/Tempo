@@ -10,9 +10,9 @@ import {
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Atom from "effect/reactivity/Atom";
 import * as Scope from "effect/Scope";
 import { HttpClient } from "effect/http";
-import { Atom } from "effect/reactivity";
 import { Platform } from "react-native";
 
 import { onPostLaunchIdleReady } from "../features/home/home-launch-splash";

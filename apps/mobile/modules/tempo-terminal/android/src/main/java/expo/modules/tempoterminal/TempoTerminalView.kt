@@ -306,6 +306,7 @@ class TempoTerminalView(context: Context, appContext: AppContext) : ExpoView(con
       if (readOnly) return@setOnKeyListener true
       if (navigationKeys.onKey(inputView, keyCode, event)) return@setOnKeyListener true
       if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
+      val ctrlOnly = event.hasModifiers(KeyEvent.META_CTRL_ON)
       when {
         // A composing word is still in the input; deleting it there sends the DEL.
         keyCode == KeyEvent.KEYCODE_DEL && inputView.text.isNotEmpty() -> false
@@ -319,6 +320,15 @@ class TempoTerminalView(context: Context, appContext: AppContext) : ExpoView(con
           onInput(
             mapOf("data" to (keyCode - KeyEvent.KEYCODE_A + 1).toChar().toString()),
           )
+          true
+        }
+        ctrlOnly && keyCode == KeyEvent.KEYCODE_SLASH -> {
+          onInput(mapOf("data" to "\u001F"))
+          true
+        }
+        ctrlOnly && keyCode in KeyEvent.KEYCODE_2..KeyEvent.KEYCODE_8 -> {
+          val controls = "\u0000\u001B\u001C\u001D\u001E\u001F\u007F"
+          onInput(mapOf("data" to controls[keyCode - KeyEvent.KEYCODE_2].toString()))
           true
         }
         else -> false

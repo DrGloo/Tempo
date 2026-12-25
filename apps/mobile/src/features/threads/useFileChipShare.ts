@@ -1,10 +1,10 @@
 import * as Dialog from "../../components/ui/Dialog";
 import { errorDisplayMessage } from "@drgloo/client-runtime/errors";
 import { resolveAssetUrl } from "@drgloo/client-runtime/state/assets";
-import type { EnvironmentId, ThreadId } from "@drgloo/contracts";
+import type { EnvironmentId, ThreadId } from "@drgloo/contracts/baseSchemas";
 import * as Option from "effect/Option";
+import { useGT, useMessages } from "gt-react-native";
 
-import { useMessages, useGT } from "gt-react-native";
 import { useEffect, useRef } from "react";
 
 import { downloadAndShareAttachment } from "../../lib/attachmentDownload";
@@ -17,6 +17,7 @@ export function useFileChipShare(
   environmentId: EnvironmentId,
   threadId: ThreadId,
   sourceIdentifier: string,
+  _onSavedToPhotos?: () => void,
 ) {
   const m = useMessages();
   const gt = useGT();
@@ -30,7 +31,7 @@ export function useFileChipShare(
   // oxlint-disable-next-line tempo/no-unreasoned-state-sync -- aborts the in-flight file share download when the component unmounts
   useEffect(() => () => requestRef.current?.abort(), []);
 
-  return (target: FileChipTarget) => {
+  return (target: FileChipTarget, _mode: "share" | "save-to-library" = "share") => {
     const source = fileChipShareSource(target, threadId);
     if (!source || requestRef.current) return;
     const request = new AbortController();

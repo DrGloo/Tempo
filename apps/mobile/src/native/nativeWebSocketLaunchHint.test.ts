@@ -3,7 +3,7 @@ import {
   RelayConnectionTarget,
   type PreparedConnection,
 } from "@drgloo/client-runtime/connection";
-import { EnvironmentId } from "@drgloo/contracts";
+import { EnvironmentId } from "@drgloo/contracts/baseSchemas";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

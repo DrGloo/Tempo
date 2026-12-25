@@ -4,7 +4,6 @@ import type { ThreadDragSection } from "@drgloo/client-runtime/state/thread-orde
 import { m, type MessageResolver } from "../../i18n/messages";
 
 export {
-  applyPendingThreadOrder,
   computeThreadMoveAvailability,
   createPendingThreadOrder,
   createThreadMovePlanner,
@@ -14,7 +13,6 @@ export {
   type OrderRow,
   type PendingThreadOrder,
   type ThreadDragSection,
-  type ThreadMoveAvailability,
   type ThreadMoveDestination,
 } from "@drgloo/client-runtime/state/thread-order";
 

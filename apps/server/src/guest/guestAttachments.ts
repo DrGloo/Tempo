@@ -1,7 +1,7 @@
 import {
   GUEST_MESSAGE_MAX_ATTACHMENT_BYTES,
   GUEST_MESSAGE_MAX_ATTACHMENTS,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/guestShare";
 import { splitsSurrogatePair } from "@drgloo/shared/assistantCitations";
 import { imageMimeType } from "@drgloo/shared/image";
 import { markdownDestinationHostPath } from "@drgloo/shared/markdownLinks";

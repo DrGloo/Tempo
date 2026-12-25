@@ -1,6 +1,6 @@
 import type { EnvironmentConnectionPhase } from "@drgloo/client-runtime/connection";
 import type { EnvironmentProject } from "@drgloo/client-runtime/state/models";
-import { EnvironmentId } from "@drgloo/contracts";
+import { EnvironmentId } from "@drgloo/contracts/baseSchemas";
 import { act, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";

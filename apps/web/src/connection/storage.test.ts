@@ -6,7 +6,7 @@ import {
   RelayConnectionRegistration,
   RelayConnectionTarget,
 } from "@drgloo/client-runtime/connection";
-import { EnvironmentId, ThreadId } from "@drgloo/contracts";
+import { EnvironmentId, ThreadId } from "@drgloo/contracts/baseSchemas";
 import { ConnectionCatalogDocument, Persistence } from "@drgloo/client-runtime/platform";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";

@@ -7,13 +7,17 @@ import {
   ServerUpdateTerminalError,
   nudgeReconnectDuringUpdateRestart,
   serverUpdateStateAtom,
+  splitMoreInfoLink,
 } from "@drgloo/client-runtime/state/server";
-import { EnvironmentId, type ServerConfig } from "@drgloo/contracts";
+import { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import type { ServerConfig } from "@drgloo/contracts/server";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { msg } from "gt-react";
 
 import { APP_VERSION } from "~/branding";
@@ -22,7 +26,11 @@ import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { desktopUpdateStateAtom } from "~/state/desktopUpdate";
 import { serverEnvironment } from "~/state/server";
 import { resolveVersionMismatch } from "~/versionSkew";
-import type { ServerUpdateOutcome, ServerUpdateTarget } from "../ServerUpdateAction";
+import {
+  ServerUpdateErrorText,
+  type ServerUpdateOutcome,
+  type ServerUpdateTarget,
+} from "../ServerUpdateAction";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import {
   closeFinishedUpdateRun,
@@ -297,6 +305,27 @@ function takeSavedUpdateEverythingResult(): typeof SavedResult.Type | null {
   }
 }
 
+function formatUpdateEverythingToastDescription(text: string) {
+  const lines = text.split("\n");
+  if (!lines.some((line) => splitMoreInfoLink(line).moreInfoUrl !== null)) {
+    return <span className="whitespace-pre-line">{text}</span>;
+  }
+  const seen = new Map<string, number>();
+  return (
+    <span className="flex max-h-48 flex-col gap-1.5 overflow-y-auto overscroll-contain pr-0.5">
+      {lines.map((line) => {
+        const count = (seen.get(line) ?? 0) + 1;
+        seen.set(line, count);
+        return (
+          <span key={count === 1 ? line : `${line}#${count}`} className="break-words">
+            <ServerUpdateErrorText message={line} />
+          </span>
+        );
+      })}
+    </span>
+  );
+}
+
 export function showUpdateEverythingResult(
   result: UpdateEverythingResult,
   m: MessageResolver,
@@ -308,7 +337,7 @@ export function showUpdateEverythingResult(
       type: view.type,
       title: view.title,
       ...(view.description
-        ? { description: <span className="whitespace-pre-line">{view.description}</span> }
+        ? { description: formatUpdateEverythingToastDescription(view.description) }
         : {}),
     }),
   );
@@ -323,7 +352,7 @@ function followHandedOffServers(
   setUpdateEverythingRun(() => ({
     ...(trackSwitch ? { trackSwitch: true } : {}),
     localVersion: null,
-    phase: "servers",
+    phase: "updating",
     restartAt: null,
     machines: servers.map((server) => ({
       environmentId: server.environmentId,

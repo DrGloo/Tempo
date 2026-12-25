@@ -1,4 +1,6 @@
-import type { EnvironmentId, SecretProviderConfig, SecretProviderId } from "@drgloo/contracts";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import type { SecretProviderId } from "@drgloo/contracts/secretReference";
+import type { SecretProviderConfig } from "@drgloo/contracts/settings";
 import * as Result from "effect/Result";
 import { useState } from "react";
 import { T, useGT, Var } from "gt-react";

@@ -1,4 +1,4 @@
-import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@drgloo/contracts";
+import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@drgloo/contracts/chatAttachment";
 
 export function remainingComposerAttachmentSlots(
   attachmentCount: number,

@@ -1,9 +1,12 @@
+import { backgroundActivityOverrideSettings } from "@drgloo/client-runtime/provider-advanced";
 import { useScopedSettingsWriteAllowed } from "./useScopedSettings";
 import { SettingsIcon } from "lucide-react";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { useRef, useState } from "react";
-import { type BackgroundActivityProfile } from "@drgloo/contracts";
-import { DEFAULT_UNIFIED_SETTINGS } from "@drgloo/contracts/settings";
+import {
+  type BackgroundActivityProfile,
+  DEFAULT_UNIFIED_SETTINGS,
+} from "@drgloo/contracts/settings";
 import { resolveServerBackgroundActivitySettings } from "@drgloo/shared/backgroundActivitySettings";
 import * as Duration from "effect/Duration";
 import * as Equal from "effect/Equal";
@@ -26,7 +29,6 @@ import {
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
 import {
-  backgroundActivityOverrideSettings,
   backgroundActivitySharedPolicySettings,
   durationToSeconds,
   PROVIDER_HEALTH_INTERVAL_STEP_SECONDS,

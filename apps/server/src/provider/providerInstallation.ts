@@ -1,14 +1,11 @@
+import { ProviderDriverKind, type ProviderInstanceId } from "@drgloo/contracts/providerInstance";
 import {
-  AntigravitySettings,
-  ClaudeSettings,
-  CodexSettings,
-  ProviderDriverKind,
   type ProviderInstallCancelInput,
   type ProviderInstallState,
-  type ProviderInstanceId,
-  ProviderSetupError,
   type ProviderSetupInput,
-} from "@drgloo/contracts";
+  ProviderSetupError,
+} from "@drgloo/contracts/providerSetup";
+import { AntigravitySettings, ClaudeSettings, CodexSettings } from "@drgloo/contracts/settings";
 import { resolveCommandPath } from "@drgloo/shared/shell";
 import type { VendorCliInstallDriver } from "@drgloo/shared/vendorCliInstall";
 import * as Context from "effect/Context";
@@ -221,7 +218,7 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
         instanceId,
         operation,
         detail:
-          "This instance uses a custom executable. Clear its binary path to manage installation in Tempo.",
+          "This provider runs a custom executable. Clear Command in its settings to manage installation in Tempo.",
       });
     // The vendor scripts install into these folders, so their verify step must look there too.
     const env = yield* withVendorCliInstallPath(

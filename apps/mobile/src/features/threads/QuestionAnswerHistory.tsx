@@ -1,4 +1,5 @@
-import type { EnvironmentId, UserInputAttachments } from "@drgloo/contracts";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import type { UserInputAttachments } from "@drgloo/contracts/providerPolicy";
 import { Image } from "expo-image";
 import { Pressable, View } from "react-native";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";

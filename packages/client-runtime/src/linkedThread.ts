@@ -1,12 +1,11 @@
+import type { EnvironmentId, ThreadId } from "@drgloo/contracts/baseSchemas";
 import type {
-  EnvironmentId,
   OrchestrationV2ProjectedTurnItem,
   OrchestrationV2ThreadHistoryPage,
   OrchestrationV2ThreadProjection,
   OrchestrationV2ThreadStreamItem,
-  PeerLinkClientPairingResult,
-  ThreadId,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/orchestrationV2";
+import type { PeerLinkClientPairingResult } from "@drgloo/contracts/peerLink";
 import * as Deferred from "effect/Deferred";
 import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -362,6 +361,7 @@ export const followLinkedThread = <E, R, E2, R2>(source: {
               {
                 items: kept.thread.projection.visibleTurnItems,
                 subagents: kept.thread.projection.subagents,
+                messages: kept.thread.projection.messages,
               },
               loaded.nextCursor,
             );

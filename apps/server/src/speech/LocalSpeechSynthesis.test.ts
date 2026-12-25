@@ -2,7 +2,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it } from "@effect/vitest";
 import { AUDIO_CPP_ESPEAK_DATA, AUDIO_CPP_VERSION, audioCppRuntime } from "@drgloo/audio-cpp";
-import { WORD_TIMING_MODEL_ID } from "@drgloo/contracts";
+import { WORD_TIMING_MODEL_ID } from "@drgloo/contracts/readAloud";
 import * as HostProcess from "@drgloo/shared/HostProcess";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

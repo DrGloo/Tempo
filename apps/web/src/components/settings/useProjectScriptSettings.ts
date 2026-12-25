@@ -1,6 +1,10 @@
 import { thrownErrorMessage } from "@drgloo/client-runtime/errors";
+import { AuthSettingsWriteScope, EnvironmentAuthorizationError } from "@drgloo/contracts/auth";
+import type { EnvironmentId, ProjectId } from "@drgloo/contracts/baseSchemas";
+import type { ResolvedKeybindingsConfig } from "@drgloo/contracts/keybindings";
+import type { ProjectScript } from "@drgloo/contracts/project";
+import type { ServerSettings } from "@drgloo/contracts/settings";
 import { type MessageResolver } from "~/i18n/messages";
-import { AuthSettingsWriteScope, EnvironmentAuthorizationError } from "@drgloo/contracts";
 import { readEnvironmentScope } from "../../state/session";
 import {
   isAtomCommandInterrupted,
@@ -8,17 +12,10 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@drgloo/client-runtime/state/runtime";
-import {
-  type EnvironmentId,
-  type ProjectId,
-  type ProjectScript,
-  type ResolvedKeybindingsConfig,
-  type ServerSettings,
-} from "@drgloo/contracts";
 import { resolveProjectScripts } from "@drgloo/shared/projectScripts";
 import { clearProjectSettingsOverrides } from "@drgloo/shared/projectSettings";
 import * as Cause from "effect/Cause";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useMessages, msg } from "gt-react";
 import { useRef, useState } from "react";
 
@@ -180,9 +177,7 @@ export function useProjectScriptSettings(
               (other) =>
                 other.environmentId === environmentId &&
                 other.id !== project?.id &&
-                (project ? resolveProjectScripts(settings, other) : other.scripts).some(
-                  (script) => script.id === id,
-                ),
+                resolveProjectScripts(settings, other).some((script) => script.id === id),
             ));
         const bindingResult = next
           ? await upsertKeybinding({

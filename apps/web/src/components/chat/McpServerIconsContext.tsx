@@ -1,4 +1,5 @@
-import type { EnvironmentId, ToolActivityIcon } from "@drgloo/contracts";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import type { ToolActivityIcon } from "@drgloo/contracts/providerRuntime";
 import { createContext, type ReactNode, use } from "react";
 
 const McpServerIconsCtx = createContext<ReadonlyMap<string, ToolActivityIcon>>(new Map());

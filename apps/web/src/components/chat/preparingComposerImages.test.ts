@@ -1,5 +1,6 @@
 import { scopeThreadRef } from "@drgloo/client-runtime/environment";
-import { EnvironmentId, ProviderDriverKind, ThreadId } from "@drgloo/contracts";
+import { EnvironmentId, ThreadId } from "@drgloo/contracts/baseSchemas";
+import { ProviderDriverKind } from "@drgloo/contracts/providerInstance";
 import { expect, it } from "vite-plus/test";
 
 import { composerTargetKey, useComposerDraftStore } from "../../composerDraftStore";

@@ -2,14 +2,10 @@ import {
   resolveProviderSkillSourceKind,
   type ProviderSkillSourceKind,
 } from "@drgloo/client-runtime/providerSkills";
-import type {
-  EnvironmentId,
-  EnvironmentMachineKind,
-  PullRequestContextMetadata,
-  ScopedThreadRef,
-  ServerProviderSkill,
-  ServerProviderSlashCommand,
-} from "@drgloo/contracts";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import type { PullRequestContextMetadata } from "@drgloo/contracts/composerContext";
+import type { EnvironmentMachineKind, ScopedThreadRef } from "@drgloo/contracts/environment";
+import type { ServerProviderSkill, ServerProviderSlashCommand } from "@drgloo/contracts/server";
 import type { ComposerTriggerKind } from "@drgloo/shared/composerTrigger";
 import { formatProviderSkillDisplayName } from "@drgloo/shared/inlineSkills";
 import { msg, useMessages } from "gt-react-native";
@@ -258,8 +254,8 @@ export const ComposerCommandPopover = memo(function ComposerCommandPopover(
     <PopoverSurface>
       {label ? (
         <View className="px-3.5 pt-2.5 pb-1">
-          <Text className="text-3xs font-tempo-bold tracking-[0.8px] uppercase text-foreground-muted">
-            {label}
+          <Text className="text-3xs font-tempo-bold tracking-[0.8px] text-foreground-muted">
+            {label.toUpperCase()}
           </Text>
         </View>
       ) : null}

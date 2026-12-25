@@ -1,4 +1,5 @@
-import { type EnvironmentId, type PlaygroundRoom, type PlaygroundSeat } from "@drgloo/contracts";
+import { type EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import { type PlaygroundRoom, type PlaygroundSeat } from "@drgloo/contracts/playground";
 import { scopeThreadRef } from "@drgloo/client-runtime/environment";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";

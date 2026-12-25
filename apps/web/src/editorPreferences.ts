@@ -1,10 +1,9 @@
 import {
   AuthOrchestrationOperateScope,
-  EDITORS,
-  EditorId,
   EnvironmentAuthorizationError,
-  EnvironmentId,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/auth";
+import { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import { EDITORS, EditorId } from "@drgloo/contracts/editor";
 import {
   mapAtomCommandResult,
   type AtomCommandFailure,
@@ -14,9 +13,8 @@ import { parseFileUrlHref, splitFilePathPosition } from "@drgloo/shared/fileLink
 import { safeDecodeURIComponent } from "@drgloo/shared/markdownLinks";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
-import { AsyncResult } from "effect/reactivity";
-import { msg } from "gt-react";
-import { useMessages } from "./i18n/messages";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import { useMessages, msg } from "gt-react";
 import { getLocalStorageItem, setLocalStorageItem, useLocalStorage } from "./hooks/useLocalStorage";
 import { markedTextEnglish, type MarkedText } from "@drgloo/client-runtime/errors";
 import { shellEnvironment } from "./state/shell";

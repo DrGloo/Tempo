@@ -1,4 +1,4 @@
-import { EnvironmentId, ThreadId } from "@drgloo/contracts";
+import { EnvironmentId, ThreadId } from "@drgloo/contracts/baseSchemas";
 import {
   formatComposerContextReference,
   threadContextRecord,

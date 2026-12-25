@@ -6,6 +6,7 @@ import { msg } from "gt-react";
 import { isMonospaceFamily } from "../../appearanceFonts";
 import { SELECTION_MULTI_CLICK_INTERVAL_MS } from "../../lib/selectionActions";
 import { observeResize } from "../../lib/observeResize";
+import { isPressMove } from "../../lib/pressPointer";
 
 type TerminalLabels = ReturnType<GhosttyHost["labels"]>;
 
@@ -22,4 +23,5 @@ export const webGhosttyHost: GhosttyHost = {
   subscribeLabels: subscribeI18n,
   selectionMultiClickIntervalMs: SELECTION_MULTI_CLICK_INTERVAL_MS,
   primaryPasteEnabled: () => window.desktopBridge?.getPrimaryPasteEnabled?.() !== false,
+  isPressMove,
 };

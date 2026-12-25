@@ -1,5 +1,7 @@
 import { MarkedText, markedTextEnglish, translatableMessage } from "../errors/translatable.ts";
 import { msg } from "gt-i18n";
+type Msg = string;
+import type { EnvironmentScopeRequiredError } from "@drgloo/contracts/environmentHttp";
 import {
   EnvironmentHttpApi,
   EnvironmentHttpCommonError,
@@ -9,8 +11,7 @@ import {
   type EnvironmentOperationForbiddenError,
   type EnvironmentRequestInvalidError,
   type EnvironmentResourceNotFoundError,
-  type EnvironmentScopeRequiredError,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/environmentHttp";
 import * as HttpObservability from "@drgloo/shared/httpObservability";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -18,7 +19,9 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { FetchHttpClient, HttpClient, HttpClientError } from "effect/http";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpApiClient from "effect/http-api/HttpApiClient";
 
 const isEnvironmentHttpCommonError = Schema.is(EnvironmentHttpCommonError);
@@ -84,6 +87,26 @@ export class RemoteEnvironmentAuthTimeoutError extends Schema.TaggedError<Remote
 }
 
 const isRemoteEnvironmentAuthTimeoutError = Schema.is(RemoteEnvironmentAuthTimeoutError);
+const isUnansweredRequest = Schema.is(
+  Schema.Union([RemoteEnvironmentAuthTimeoutError, RemoteEnvironmentAuthFetchError]),
+);
+const isUnexpectedAnswer = Schema.is(
+  Schema.Union([RemoteEnvironmentAuthUndeclaredStatusError, RemoteEnvironmentAuthInvalidJsonError]),
+);
+
+/**
+ * A request to `environment` that failed on the way, without the address and status its error is
+ * worded with. Null for an error the environment itself explained.
+ */
+export const environmentRequestFailure = (
+  error: unknown,
+  environment: string,
+): string | Msg | null =>
+  isUnansweredRequest(error)
+    ? msg("{environment} didn't answer.", { environment })
+    : isUnexpectedAnswer(error)
+      ? msg("{environment} gave an unexpected answer.", { environment })
+      : null;
 
 export type RemoteEnvironmentRequestError =
   | EnvironmentRequestInvalidError
@@ -119,24 +142,53 @@ export const makeEnvironmentHttpApiClient = (httpBaseUrl: string) =>
     baseUrl: remoteApiBaseUrl(httpBaseUrl),
   });
 
-export const makeEnvironmentHttpApiGroupClient = <
-  Group extends keyof typeof EnvironmentHttpApi.groups,
->(
+type EnvironmentHttpApiGroup = keyof typeof EnvironmentHttpApi.groups;
+
+const buildGroupClient = <Group extends EnvironmentHttpApiGroup>(
+  httpClient: HttpClient.HttpClient,
+  group: Group,
+  baseUrl: string,
+) => HttpApiClient.group(EnvironmentHttpApi, { httpClient, group, baseUrl });
+
+// Building either compiles a codec per endpoint, which on a phone costs more than the request.
+// Both are reused per origin: the API registers no client middleware, so the context a group
+// client captures when built is never read.
+const groupClients = new WeakMap<HttpClient.HttpClient, Map<string, unknown>>();
+const urlBuilders = new Map<string, HttpApiClient.UrlBuilder<typeof EnvironmentHttpApi>>();
+
+export const makeEnvironmentHttpApiGroupClient = <Group extends EnvironmentHttpApiGroup>(
   httpBaseUrl: string,
   group: Group,
 ) =>
-  Effect.flatMap(HttpClient.HttpClient, (httpClient) =>
-    HttpApiClient.group(EnvironmentHttpApi, {
-      httpClient,
-      group,
-      baseUrl: remoteApiBaseUrl(httpBaseUrl),
-    }),
-  );
-
-export const makeEnvironmentHttpApiUrlBuilder = (httpBaseUrl: string) =>
-  HttpApiClient.urlBuilder(EnvironmentHttpApi, {
-    baseUrl: remoteApiBaseUrl(httpBaseUrl),
+  Effect.flatMap(HttpClient.HttpClient, (httpClient) => {
+    const baseUrl = remoteApiBaseUrl(httpBaseUrl);
+    const key = `${group} ${baseUrl}`;
+    let clients = groupClients.get(httpClient);
+    if (clients === undefined) {
+      clients = new Map();
+      groupClients.set(httpClient, clients);
+    }
+    const cached = clients.get(key) as
+      | Effect.Success<ReturnType<typeof buildGroupClient<Group>>>
+      | undefined;
+    if (cached !== undefined) return Effect.succeed(cached);
+    return buildGroupClient(httpClient, group, baseUrl).pipe(
+      Effect.map((client) => {
+        clients.set(key, client);
+        return client;
+      }),
+    );
   });
+
+export const makeEnvironmentHttpApiUrlBuilder = (httpBaseUrl: string) => {
+  const baseUrl = remoteApiBaseUrl(httpBaseUrl);
+  let builder = urlBuilders.get(baseUrl);
+  if (builder === undefined) {
+    builder = HttpApiClient.urlBuilder(EnvironmentHttpApi, { baseUrl });
+    urlBuilders.set(baseUrl, builder);
+  }
+  return builder;
+};
 
 const failRemoteRequest = (
   requestUrl: string,

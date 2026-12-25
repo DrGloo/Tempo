@@ -1,21 +1,21 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
+import { type AutoRouteBlockedResult, type RoutingDecision } from "@drgloo/contracts/autoRouting";
 import {
-  type AutoRouteBlockedResult,
   CommandId,
   EventId,
   MessageId,
   NodeId,
-  ORCHESTRATION_V2_AUTO_ROUTING_BLOCKED_FAILURE_CODE,
-  OrchestrationV2DomainEventJson,
   ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type RoutingDecision,
   RunId,
   ThreadId,
   TurnItemId,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/baseSchemas";
+import {
+  ORCHESTRATION_V2_AUTO_ROUTING_BLOCKED_FAILURE_CODE,
+  OrchestrationV2DomainEventJson,
+} from "@drgloo/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@drgloo/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

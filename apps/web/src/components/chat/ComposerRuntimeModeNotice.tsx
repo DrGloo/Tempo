@@ -1,5 +1,5 @@
 import { runningTurnRuntimeMode } from "@drgloo/client-runtime/state/thread-workflows";
-import type { RuntimeMode } from "@drgloo/contracts";
+import { type RuntimeMode } from "@drgloo/contracts/providerPolicy";
 import { msg } from "gt-react";
 import { ShieldIcon } from "lucide-react";
 

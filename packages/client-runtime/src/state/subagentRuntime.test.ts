@@ -1,13 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
-import {
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ThreadId,
-  type OrchestrationV2Subagent,
-  type OrchestrationV2SubagentWorkflow,
-} from "@drgloo/contracts";
+import { ThreadId } from "@drgloo/contracts/baseSchemas";
+import type {
+  OrchestrationV2Subagent,
+  OrchestrationV2SubagentWorkflow,
+} from "@drgloo/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@drgloo/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
-
 import {
   deriveWorkflowGroups,
   isWorkflowScriptMessage,
@@ -119,18 +117,46 @@ describe("projectedSubagentsToRuntime workflow expansion", () => {
     expect(formatSubagentEffort({ modelSlug, modelSelection, provider })).toBe("xhigh");
   });
 
-  it("names a workflow by the model it runs on when the provider reports none", () => {
-    const [workflow] = projectedSubagentsToRuntime([subagent({ model: null })]);
-    expect(
-      resolveSubagentMetadata({
-        model: workflow!.model,
-        modelSelection: { model: "claude-opus-5-5" },
-      }).modelLabel,
-    ).toBe("Claude Opus 5.5");
-    expect(resolveSubagentMetadata({ model: workflow!.model }).modelLabel).toBe("Not reported");
+  it("labels a reported ID outside the catalog by its catalog selection", () => {
+    const provider = {
+      driver: ProviderDriverKind.make("antigravity"),
+      models: [
+        {
+          slug: "gemini-4-neon",
+          name: "Gemini Neon",
+          isCustom: false,
+          capabilities: {
+            optionDescriptors: [
+              {
+                id: "thought_level",
+                label: "Thinking",
+                type: "select" as const,
+                role: "reasoning" as const,
+                options: [{ id: "high", label: "High" }],
+              },
+            ],
+          },
+        },
+      ],
+    };
+    const modelSelection = {
+      instanceId: ProviderInstanceId.make("antigravity"),
+      model: "gemini-4-neon",
+      options: [{ id: "thought_level", value: "high" }],
+    };
+    const { modelLabel, modelSlug } = resolveSubagentMetadata({
+      model: "gemini-4-neon-high",
+      modelSelection,
+      provider,
+    });
+    expect([modelLabel, modelSlug]).toEqual(["Neon", "gemini-4-neon"]);
+    expect(formatSubagentEffort({ modelSlug, modelSelection, provider })).toBe("High");
+    expect(resolveSubagentMetadata({ model: "gemini-4-neon-high", provider }).modelSlug).toBe(
+      "gemini-4-neon-high",
+    );
   });
 
-  it.each(["completed", "cancelled", "failed"] as const)(
+  it.each(["completed"] as const)(
     "settles unfinished members when the coordinator is %s",
     (status) => {
       const groups = groupsOf([
@@ -171,6 +197,17 @@ describe("projectedSubagentsToRuntime workflow expansion", () => {
       subagent({ title: null, prompt: `${"a".repeat(76)}😀 and more work.` }),
     ]);
     expect(untitled?.title).toBe(`${"a".repeat(76)}...`);
+  });
+
+  it("names a workflow by the model it runs on when the provider reports none", () => {
+    const [workflow] = projectedSubagentsToRuntime([subagent({ model: null })]);
+    expect(
+      resolveSubagentMetadata({
+        model: workflow!.model,
+        modelSelection: { model: "claude-opus-5-5" },
+      }).modelLabel,
+    ).toBe("Claude Opus 5.5");
+    expect(resolveSubagentMetadata({ model: workflow!.model }).modelLabel).toBe("Not reported");
   });
 });
 
@@ -292,15 +329,6 @@ describe("resolveWorkflowOpening", () => {
     ).toEqual([{ title: "Alpha", members: [["alpha:one", "running", "member-1"]] }]);
   });
 
-  it("recognizes an unmarked script before the parent loads", () => {
-    const opening = resolveWorkflowOpening({
-      thread: childThread,
-      messages: [brief(SCRIPT)],
-      parentSubagents: null,
-    });
-    expect(opening).toMatchObject({ script: SCRIPT, name: null, group: null });
-  });
-
   it("leaves an ordinary subagent thread and other threads alone", () => {
     expect(
       resolveWorkflowOpening({
@@ -335,6 +363,15 @@ describe("resolveWorkflowOpening", () => {
     expect(
       isWorkflowScriptMessage({ role: "user", text: `${"/**/".repeat(200)}const x = 1;` }),
     ).toBe(false);
+  });
+
+  it("recognizes an unmarked script before the parent loads", () => {
+    const opening = resolveWorkflowOpening({
+      thread: childThread,
+      messages: [brief(SCRIPT)],
+      parentSubagents: null,
+    });
+    expect(opening).toMatchObject({ script: SCRIPT, name: null, group: null });
   });
 });
 

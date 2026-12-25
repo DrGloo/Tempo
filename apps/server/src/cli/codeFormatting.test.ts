@@ -1,10 +1,6 @@
-import {
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ThreadId,
-  TrimmedNonEmptyString,
-  type ServerProvider,
-} from "@drgloo/contracts";
+import { ThreadId, TrimmedNonEmptyString } from "@drgloo/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@drgloo/contracts/providerInstance";
+import { type ServerProvider } from "@drgloo/contracts/server";
 import * as NodeStream from "node:stream";
 
 import { describe, expect, it } from "@effect/vitest";

@@ -1,4 +1,4 @@
-import type { PreviewSessionSnapshot } from "@drgloo/contracts";
+import type { PreviewSessionSnapshot } from "@drgloo/contracts/preview";
 import { m } from "../../i18n/messages";
 import { isLoopbackHost } from "@drgloo/shared/preview";
 import { msg } from "gt-react-native";

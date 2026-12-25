@@ -1,6 +1,9 @@
-import { EnvironmentHttpApi, EnvironmentHttpForbiddenError } from "@drgloo/contracts";
 import * as Effect from "effect/Effect";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
+import {
+  EnvironmentHttpApi,
+  EnvironmentHttpForbiddenError,
+} from "@drgloo/contracts/environmentHttp";
 
 // The hosted relay is gone from this build; the routes stay only while the contract still lists them.
 const unavailable = () =>

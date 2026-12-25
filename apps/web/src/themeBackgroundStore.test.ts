@@ -1,4 +1,7 @@
-import { THEME_BACKGROUND_MAX_BYTES, THEME_BACKGROUND_VIDEO_MAX_BYTES } from "@drgloo/contracts";
+import {
+  THEME_BACKGROUND_MAX_BYTES,
+  THEME_BACKGROUND_VIDEO_MAX_BYTES,
+} from "@drgloo/contracts/assets";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { useFakeIndexedDb } from "../test/fakeIndexedDb";

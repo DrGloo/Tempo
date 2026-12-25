@@ -1,13 +1,12 @@
+import type { EnvironmentId, ProjectId, ThreadId } from "@drgloo/contracts/baseSchemas";
+import type { ModelRouting } from "@drgloo/contracts/autoRouting";
+import type { ModelSelection } from "@drgloo/contracts/modelSelection";
 import {
   DEFAULT_PROVIDER_INTERACTION_MODE,
   DEFAULT_RUNTIME_MODE,
-  type EnvironmentId,
-  type ModelSelection,
-  type ProjectId,
   type ProviderInteractionMode,
   type RuntimeMode,
-  type ThreadId,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/providerPolicy";
 import * as DateTime from "effect/DateTime";
 
 import { isTransportConnectionErrorMessage } from "../errors/transport.ts";
@@ -88,7 +87,7 @@ export interface PendingThreadCreationInput {
   readonly threadId: ThreadId;
   readonly createdAt: string;
   readonly modelSelection: ModelSelection;
-  readonly modelRouting?: import("@drgloo/contracts").ModelRouting | undefined;
+  readonly modelRouting?: ModelRouting | undefined;
   readonly runtimeMode?: RuntimeMode;
   readonly interactionMode?: ProviderInteractionMode;
   readonly creation: {

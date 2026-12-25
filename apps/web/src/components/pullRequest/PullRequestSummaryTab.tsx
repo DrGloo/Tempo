@@ -3,16 +3,17 @@ import { parsePullRequestAnchor } from "@drgloo/shared/pullRequestAnchor";
 import { holdLinkedNodeInView, holdScrollTop } from "./holdLinkedNodeInView";
 import { useAtomValue } from "@effect/atom-react";
 import { sourceControlClients } from "@drgloo/client-runtime/source-control-clients";
+import { workflowRunsAboutPullRequest } from "@drgloo/client-runtime/workflows";
 import { useAtomCommand } from "~/state/use-atom-command";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@drgloo/contracts/environment";
 import {
-  type EnvironmentId,
   type PullRequestComment,
   type PullRequestDetailView,
   type PullRequestRef,
   type PullRequestConversationThread,
-  type ScopedThreadRef,
   pullRequestConversationThreads,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/pullRequest";
 import {
   ArrowDownUpIcon,
   ChevronDownIcon,
@@ -25,6 +26,7 @@ import {
 } from "lucide-react";
 import * as Schema from "effect/Schema";
 import { msg, T, useGT, Var } from "gt-react";
+type Msg = string;
 import {
   memo,
   useEffect,
@@ -77,10 +79,11 @@ import { PullRequestReviewerPicker } from "./PullRequestReviewerPicker";
 import { PullRequestActivityUnavailableState } from "./PullRequestActivityUnavailableState";
 import {
   filterPullRequestConversationItems,
-  isPullRequestCommentFinished,
   latestPullRequestReviewOutcomes,
   orderPullRequestComments,
   pagePullRequestConversationItems,
+  PULL_REQUEST_COMMENT_ORDER_STORAGE_KEY,
+  PullRequestCommentOrderSchema,
   pullRequestConversationItemComments,
   pullRequestConversationItems,
   pullRequestFindingKey,
@@ -108,12 +111,14 @@ import {
   pullRequestCompletionScope,
 } from "./PullRequestMarkdownTextarea";
 import { PullRequestReactionBar } from "./PullRequestReactions";
+import { isGitLabApprovalWithdrawal } from "@drgloo/client-runtime/pull-request-activity-filter";
 import { canReactPullRequestComment } from "@drgloo/client-runtime/pull-request-reactions";
 import { PullRequestResolveThreadButton } from "./PullRequestResolveThreadButton";
 import { PullRequestConversationGhost } from "./PullRequestGhosts";
 import { sectionCollapseAnchorScrollTop } from "./pullRequestSummaryScroll.logic";
 
 import { changeRequestTermKind } from "./changeRequestTerm";
+import { WorkflowRunsAbout } from "../workflows/WorkflowRunsAbout";
 
 function reviewerKey(login: string): string {
   return login.toLowerCase();
@@ -200,7 +205,7 @@ function CommentLocation({
   );
 }
 
-const REVIEW_STATE_LABELS: Partial<Record<string, string>> = {
+const REVIEW_STATE_LABELS: Partial<Record<string, string | Msg>> = {
   commented: msg("Commented", { $context: "review state" }),
   pending: msg("Pending", { $context: "review state" }),
 };
@@ -213,6 +218,7 @@ function reviewStateLabel(state: string, resolve: MessageResolver): string {
 }
 
 interface CommentEditing {
+  readonly viewKey: string;
   readonly cwd: string;
   readonly environmentId: EnvironmentId;
   readonly completionScope: PullRequestCompletionScope | null;
@@ -254,6 +260,7 @@ function CommentBody({
     <div className={cn("flex items-start gap-1", className)}>
       <PullRequestCommentBody
         key={comment.id}
+        expandedKey={`${editing.viewKey}:${comment.id}`}
         className="min-w-0 flex-1"
         text={comment.body}
         cwd={editing.cwd}
@@ -416,9 +423,13 @@ export function PullRequestMetaRow({
   );
 }
 
+// Right-panel tabs unmount when switched away, so section open state outlives the component.
+const openSections = new LRUCache<boolean>(256, 64 * 1024);
+
 export function PullRequestSection({
   title,
   name,
+  openKey,
   defaultOpen = true,
   keepMounted = false,
   revealCount = 0,
@@ -428,6 +439,7 @@ export function PullRequestSection({
   title: string;
   /** Stable key for links that reveal this section, since the title is translated. */
   name?: string;
+  openKey?: string;
   defaultOpen?: boolean;
   keepMounted?: boolean;
   /** Reopens the section each time a link reveals it. */
@@ -436,13 +448,16 @@ export function PullRequestSection({
   children: ReactNode;
 }) {
   // A reveal opens at once: the opening animation would move what was just scrolled to.
-  const [open, setOpen] = useState<boolean | "revealed">(
-    revealCount > 0 ? "revealed" : defaultOpen,
+  const [open, setOpen] = useState<boolean | "revealed">(() =>
+    openKey === undefined ? defaultOpen : (openSections.get(openKey) ?? defaultOpen),
   );
-  const [seenRevealCount, setSeenRevealCount] = useState(revealCount);
+  const [seenRevealCount, setSeenRevealCount] = useState(0);
   if (revealCount !== seenRevealCount) {
     setSeenRevealCount(revealCount);
-    setOpen("revealed");
+    if (revealCount > seenRevealCount) {
+      if (openKey !== undefined) openSections.set(openKey, true, 8 + openKey.length * 2);
+      setOpen("revealed");
+    }
   }
   const headingRef = useRef<HTMLDivElement>(null);
   const setOpenWithScrollAnchor = (nextOpen: boolean) => {
@@ -461,6 +476,7 @@ export function PullRequestSection({
         if (target !== null) scroller.scrollTop = target;
       }
     }
+    if (openKey !== undefined) openSections.set(openKey, nextOpen, 8 + openKey.length * 2);
     setOpen(nextOpen);
   };
   return (
@@ -496,7 +512,6 @@ export function PullRequestSection({
 const COMMENT_PAGE = 10;
 
 interface SummaryView {
-  readonly order: "newest" | "oldest";
   readonly shown: number;
   readonly scrollTop: number;
 }
@@ -559,7 +574,6 @@ export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
   const viewKey = `${environmentId}:${detail.url}`;
   const rememberView = (patch: Partial<SummaryView>) => {
     const view = summaryViewByScopeKey.get(viewKey) ?? {
-      order: "newest",
       shown: COMMENT_PAGE,
       scrollTop: 0,
     };
@@ -583,7 +597,7 @@ export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
     detail.comments,
     pullRequestConversationThreads(detail),
   );
-  const filteredItems = filterPullRequestConversationItems(items, commentFilter);
+  const filteredItems = filterPullRequestConversationItems(items, commentFilter, detail.provider);
   const commentCount = items.reduce(
     (count, item) => count + pullRequestConversationItemComments(item).length,
     0,
@@ -598,8 +612,10 @@ export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
     filteredItems,
     shownConversations,
   );
-  const [commentOrder, setCommentOrder] = useState(
-    () => summaryViewByScopeKey.get(viewKey)?.order ?? "newest",
+  const [commentOrder, setCommentOrder] = useLocalStorage(
+    PULL_REQUEST_COMMENT_ORDER_STORAGE_KEY,
+    "newest",
+    PullRequestCommentOrderSchema,
   );
   const visibleItems = orderPullRequestComments(recentItems, commentOrder);
   const showOldestCommentsButton =
@@ -620,7 +636,7 @@ export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
       </Button>
     ) : null;
   // Verdicts outside the visible comment window still count.
-  const reviewOutcomes = latestPullRequestReviewOutcomes(detail.comments, detail.commits);
+  const reviewOutcomes = latestPullRequestReviewOutcomes(detail);
   // Host login casing varies; normalize to preserve verdicts and deduplicate reviewers.
   const outcomeByLogin = new Map(
     reviewOutcomes.flatMap((entry) =>
@@ -686,16 +702,33 @@ export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const location = parsePullRequestAnchor(revealUrl);
-  const [checksReveals, setChecksReveals] = useState(0);
-  const [descriptionReveals, setDescriptionReveals] = useState(0);
-  const [seenRevealUrl, setSeenRevealUrl] = useState<string | undefined>(undefined);
-  if (revealUrl !== seenRevealUrl) {
-    setSeenRevealUrl(revealUrl);
-    if (location?.kind === "checks") setChecksReveals((count) => count + 1);
-    if (location?.kind === "summary" && location.anchor !== "top") {
-      setDescriptionReveals((count) => count + 1);
-    }
-  }
+  const nextChecksReveal = location?.kind === "checks" ? 1 : 0;
+  const nextDescriptionReveal = location?.kind === "summary" && location.anchor !== "top" ? 1 : 0;
+  const [reveals, setReveals] = useState(() => ({
+    viewKey,
+    seenRevealUrl: revealUrl,
+    checks: nextChecksReveal,
+    description: nextDescriptionReveal,
+  }));
+  const currentReveals =
+    reveals.viewKey !== viewKey
+      ? {
+          viewKey,
+          seenRevealUrl: revealUrl,
+          checks: nextChecksReveal,
+          description: nextDescriptionReveal,
+        }
+      : reveals.seenRevealUrl !== revealUrl
+        ? {
+            viewKey,
+            seenRevealUrl: revealUrl,
+            checks: reveals.checks + nextChecksReveal,
+            description: reveals.description + nextDescriptionReveal,
+          }
+        : reveals;
+  if (currentReveals !== reveals) setReveals(currentReveals);
+  const checksReveals = currentReveals.checks;
+  const descriptionReveals = currentReveals.description;
   const stopHolding = useRef<(() => void) | null>(null);
   // A restore clamped by content still loading must not overwrite the saved position.
   const restoringScroll = useRef(false);
@@ -777,6 +810,7 @@ export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
 
   const completionScope = pullRequestCompletionScope(detail, environmentId, reference);
   const commentEditing: CommentEditing = {
+    viewKey,
     cwd: detail.workspaceRoot,
     environmentId,
     completionScope,
@@ -854,7 +888,10 @@ export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
           <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-2 text-xs text-muted-foreground">
             <CommentIdentity comment={comment} detail={detail} threadRef={threadRef} />
             {outcome ? (
-              <PullRequestReviewOutcomeBadge outcome={outcome} />
+              <PullRequestReviewOutcomeBadge
+                outcome={outcome}
+                historical={comment.approvalConfirmed === false}
+              />
             ) : comment.reviewState ? (
               <span>{reviewStateLabel(comment.reviewState, resolve)}</span>
             ) : null}
@@ -905,8 +942,14 @@ export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
         </div>
       ) : null;
     const moreReplies =
-      item.kind === "thread" && item.hasMoreReplies ? <PullRequestMoreReplies {...item} /> : null;
-    if (isPullRequestCommentFinished(comment, thread)) {
+      item.kind === "thread" && item.hasMoreReplies ? (
+        <PullRequestMoreReplies {...item} threadRef={threadRef} />
+      ) : null;
+    if (
+      thread?.isResolved ||
+      (pullRequestReviewOutcome(comment.reviewState) === "dismissed" &&
+        !isGitLabApprovalWithdrawal(comment, detail.provider))
+    ) {
       const chat = chatSubject(comment, thread);
       return (
         <CollapsedComment
@@ -927,7 +970,7 @@ export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
           onAddToChat={onAddToChat && chat !== null ? () => onAddToChat(chat) : undefined}
           reactionBar={reactionBarFor(comment)}
           resolveButton={resolveButtonFor(thread)}
-          openKey={`${environmentId}:${detail.url}:${item.kind}:${item.id}`}
+          openKey={`${commentEditing.viewKey}:${item.kind}:${item.id}`}
         />
       );
     }
@@ -961,7 +1004,7 @@ export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
             <span className="flex min-w-0 flex-wrap items-center gap-1.5">
               {reviewerEntries.length === 0 && !detail.reviewDecision ? (
                 <span className="text-muted-foreground">
-                  <T context="no reviewers">None</T>
+                  {activityPending ? "…" : <T context="no reviewers">None</T>}
                 </span>
               ) : reviewerEntries.length > 0 ? (
                 <span className="flex items-center -space-x-1">
@@ -1062,10 +1105,12 @@ export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
             </PullRequestMetaRow>
           ) : null}
         </div>
+        <WorkflowRunsAbout item={workflowRunsAboutPullRequest(reference, detail.url)} />
       </section>
 
       <PullRequestSection
         key={`description:${detail.url}`}
+        openKey={`${viewKey}:description`}
         title={gt("Description")}
         keepMounted
         revealCount={descriptionReveals}
@@ -1116,6 +1161,7 @@ export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
 
       <PullRequestSection
         key={`checks:${detail.url}`}
+        openKey={`${viewKey}:checks`}
         title={gt("Checks", { $context: "CI checks section" })}
         name="checks"
         defaultOpen={false}
@@ -1184,7 +1230,9 @@ export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
       </PullRequestSection>
 
       <PullRequestSection
-        title={gt("Comments ({count})", { count: detail.commentCount })}
+        key={`comments:${detail.url}`}
+        openKey={`${viewKey}:comments`}
+        title={gt("Comments ({count})", { count: activityPending ? "…" : detail.commentCount })}
         actions={
           <div className="flex shrink-0 items-center gap-1">
             <Menu>
@@ -1231,11 +1279,7 @@ export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
                   ? gt("Show oldest comments first")
                   : gt("Show newest comments first")
               }
-              onClick={() => {
-                const order = commentOrder === "newest" ? "oldest" : "newest";
-                setCommentOrder(order);
-                rememberView({ order });
-              }}
+              onClick={() => setCommentOrder(commentOrder === "newest" ? "oldest" : "newest")}
             >
               <ArrowDownUpIcon aria-hidden className="size-3" />
               {commentOrder === "newest" ? gt("Newest first") : gt("Oldest first")}
@@ -1272,9 +1316,7 @@ export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
                   ? gt("The only comment is hidden by the filter.")
                   : gt(
                       "{count, plural, one {All {count} comments are hidden by the filter.} other {All {count} comments are hidden by the filter.}}",
-                      {
-                        count: filteredOutCount,
-                      },
+                      { count: filteredOutCount },
                     )}
               </p>
             ) : (

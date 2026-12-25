@@ -1,12 +1,8 @@
 import type { ProcessExit } from "@muse-code/sdk";
-import {
-  type ModelSelection,
-  type OrchestrationV2ProviderThread,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ProviderSessionId,
-  ThreadId,
-} from "@drgloo/contracts";
+import { ProviderSessionId, ThreadId } from "@drgloo/contracts/baseSchemas";
+import type { ModelSelection } from "@drgloo/contracts/modelSelection";
+import type { OrchestrationV2ProviderThread } from "@drgloo/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@drgloo/contracts/providerInstance";
 import type * as ProviderAdapter from "@drgloo/provider-core/server/ProviderAdapter";
 import * as AdapterHarness from "@drgloo/provider-testing/adapterHarness";
 import * as HostProcess from "@drgloo/shared/HostProcess";

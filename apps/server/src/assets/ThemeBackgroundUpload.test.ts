@@ -2,7 +2,7 @@ import {
   THEME_BACKGROUND_MAX_BYTES,
   THEME_BACKGROUND_VIDEO_MAX_BYTES,
   type ThemeBackgroundMimeType,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/assets";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";

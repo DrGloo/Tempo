@@ -1,11 +1,8 @@
-import type {
-  OrchestrationV2TurnItem,
-  ProviderInstanceId,
-  RunAttemptId,
-  ServerProvider,
-  ServerProviderUsageWindow,
-  ThreadId,
-} from "@drgloo/contracts";
+import type { RunAttemptId, ThreadId } from "@drgloo/contracts/baseSchemas";
+import type { OrchestrationV2TurnItem } from "@drgloo/contracts/orchestrationV2";
+import type { ProviderInstanceId } from "@drgloo/contracts/providerInstance";
+import type { ServerProviderUsageWindow } from "@drgloo/contracts/providerUsageLimits";
+import type { ServerProvider } from "@drgloo/contracts/server";
 import type { ProviderInstance } from "@drgloo/provider-core/server/driver";
 import {
   type UsageReport,
@@ -55,6 +52,7 @@ const pressureCodes = new Set([
   "api_error_529",
   "overloaded",
   "rate_limit",
+  "provider.rate-limit",
 ]);
 
 type LimitSignal =

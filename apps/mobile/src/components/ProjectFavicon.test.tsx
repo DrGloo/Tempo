@@ -44,7 +44,7 @@ vi.mock("../state/assets", async () => {
   };
 });
 
-import { EnvironmentId } from "@drgloo/contracts";
+import { EnvironmentId } from "@drgloo/contracts/baseSchemas";
 
 import { HomeFirstPaintReadyContext } from "../features/home/home-first-paint-gate";
 import {

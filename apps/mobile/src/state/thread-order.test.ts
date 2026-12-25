@@ -1,6 +1,6 @@
 import type { EnvironmentThreadShell } from "@drgloo/client-runtime/state/shell";
-import { EnvironmentId, ThreadId } from "@drgloo/contracts";
-import type { Atom } from "effect/reactivity";
+import { EnvironmentId, ThreadId } from "@drgloo/contracts/baseSchemas";
+import type * as Atom from "effect/reactivity/Atom";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { createPendingThreadOrder } from "../features/threads/threadOrder";

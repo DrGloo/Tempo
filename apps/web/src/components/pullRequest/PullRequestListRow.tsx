@@ -2,7 +2,7 @@ import type {
   PullRequestActor,
   PullRequestMergeability,
   PullRequestState,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/pullRequest";
 import type { ReactNode } from "react";
 
 import { cn } from "~/lib/utils";

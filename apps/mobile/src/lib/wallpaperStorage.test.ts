@@ -1,4 +1,4 @@
-import { THEME_BACKGROUND_VIDEO_MAX_BYTES } from "@drgloo/contracts";
+import { THEME_BACKGROUND_VIDEO_MAX_BYTES } from "@drgloo/contracts/assets";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const mocks = vi.hoisted(() => {

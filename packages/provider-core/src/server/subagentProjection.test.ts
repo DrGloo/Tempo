@@ -1,10 +1,6 @@
-import {
-  NodeId,
-  type OrchestrationV2AppThread,
-  ProjectId,
-  ProviderInstanceId,
-  ThreadId,
-} from "@drgloo/contracts";
+import { NodeId, ProjectId, ThreadId } from "@drgloo/contracts/baseSchemas";
+import { type OrchestrationV2AppThread } from "@drgloo/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@drgloo/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 

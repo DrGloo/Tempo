@@ -1,4 +1,4 @@
-import type { DesktopBridge } from "@drgloo/contracts";
+import type { DesktopBridge } from "@drgloo/contracts/ipc";
 
 import { focusedThreadPopout } from "../threadPopoutStore";
 

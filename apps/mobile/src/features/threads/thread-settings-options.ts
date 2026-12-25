@@ -19,12 +19,10 @@ function providerRuntimeModeLimitMessage(
   }
 }
 import { runningTurnRuntimeMode } from "@drgloo/client-runtime/state/thread-workflows";
-import type {
-  ManagedPolicySummary,
-  ProviderRuntimeModeLimit,
-  RuntimeMode,
-} from "@drgloo/contracts";
-import { msg } from "gt-react-native";
+import type { ManagedPolicySummary } from "@drgloo/contracts/managedPolicy";
+import type { RuntimeMode } from "@drgloo/contracts/providerPolicy";
+import type { ProviderRuntimeModeLimit } from "@drgloo/contracts/server";
+import { mFallback, msg } from "gt-react-native";
 import { m } from "../../i18n/messages";
 
 import type { MessageResolver } from "../../i18n/messages";
@@ -76,7 +74,7 @@ export type RuntimeModeChoice = (typeof RUNTIME_MODE_CHOICES)[number] & {
 export function withManagedRuntimeModeLimits(
   choices: ReadonlyArray<RuntimeModeChoice>,
   policies: ReadonlyArray<ManagedPolicySummary | undefined>,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mFallback,
 ): ReadonlyArray<RuntimeModeChoice> {
   return choices.map((choice) => {
     const reason = policies
@@ -93,7 +91,7 @@ export function withManagedRuntimeModeLimits(
 export function withProviderRuntimeModeLimits(
   choices: ReadonlyArray<RuntimeModeChoice>,
   limits: ReadonlyArray<ProviderRuntimeModeLimit> | undefined,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mFallback,
 ): ReadonlyArray<RuntimeModeChoice> {
   if (limits === undefined || limits.length === 0) return choices;
   return choices.map((choice) => {

@@ -3,13 +3,10 @@ import {
   scopedThreadKey,
   scopeProjectRef,
 } from "@drgloo/client-runtime/environment";
-import {
-  type EnvironmentId,
-  INCOGNITO_BROWSER_PROFILE_ID,
-  type PreviewSessionSnapshot,
-  type ScopedProjectRef,
-  type ScopedThreadRef,
-} from "@drgloo/contracts";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import { INCOGNITO_BROWSER_PROFILE_ID } from "@drgloo/contracts/browserProfile";
+import type { ScopedProjectRef, ScopedThreadRef } from "@drgloo/contracts/environment";
+import type { PreviewSessionSnapshot } from "@drgloo/contracts/preview";
 import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 

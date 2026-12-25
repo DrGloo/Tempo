@@ -1,14 +1,9 @@
-import {
-  EnvironmentId,
-  ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ThreadId,
-  type PullRequestLinkedThreadsResult,
-  type RepositoryIdentity,
-  type ThreadPullRequestLink,
-} from "@drgloo/contracts";
+import type { RepositoryIdentity } from "@drgloo/contracts/environment";
+import { ProviderDriverKind, ProviderInstanceId } from "@drgloo/contracts/providerInstance";
+import type { ThreadPullRequestLink } from "@drgloo/contracts/threadPullRequest";
 import { AsyncResult } from "effect/reactivity";
+import { EnvironmentId, ProjectId, ThreadId } from "@drgloo/contracts/baseSchemas";
+import { type PullRequestLinkedThreadsResult } from "@drgloo/contracts/pullRequest";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -190,11 +185,13 @@ describe("parseNewThreadLink", () => {
     for (const repo of [
       "https://github.com/a/b/issues/9",
       "https://gitlab.com/group/project/-/issues/9",
+      "https://gitlab.com/groups/gitlab-org",
       "https://github.com/a/b/c",
       "https://bitbucket.org/ws/web/downloads",
       "https://source.tanstack.com/@TanStack/router/settings",
       "https://git.cafe/owner/repo/settings",
       "https://git.cafe/owner/repo/commit/0123456",
+      "https://git.cafe/owner/repo/commit/0123456/files",
       "https://source.tanstack.com/@TanStack/router.private",
       "https://bitbucket.example.test/projects/PROJ/repos/web/browse",
       "https://bitbucket.example.test/scm/proj/web.git",

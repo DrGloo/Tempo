@@ -1,6 +1,7 @@
 import * as NodeFSP from "node:fs/promises";
 
-import type { AntigravityAuthMethod, ProviderInstanceId } from "@drgloo/contracts";
+import type { ProviderInstanceId } from "@drgloo/contracts/providerInstance";
+import type { AntigravityAuthMethod } from "@drgloo/contracts/settings";
 import { writeFileStringAtomically } from "@drgloo/shared/atomicWrite";
 import * as HostProcess from "@drgloo/shared/HostProcess";
 import { resolveNodeExecutable, nodeRuntimeUnavailableMessage } from "@drgloo/shared/nodeRuntime";
@@ -140,13 +141,13 @@ export function antigravityAuthConfigIssue(auth: AntigravityAuthConfig): string 
     case "oauth-business":
       return auth.gcpProject && auth.gcpLocation
         ? null
-        : "Gemini Enterprise needs a GCP project and location in the Antigravity provider settings.";
+        : "Gemini Enterprise needs a Google Cloud project and region in the Antigravity provider settings.";
     case "gemini-api-key":
       return auth.apiKey ? null : "Enter a Gemini API key in the Antigravity provider settings.";
     case "agent-platform":
       return auth.apiKey || (auth.gcpProject && auth.gcpLocation)
         ? null
-        : "Agent Platform needs an API key, or a GCP project and location, in the Antigravity provider settings.";
+        : "Agent Platform needs an API key, or a Google Cloud project and region, in the Antigravity provider settings.";
   }
 }
 
@@ -171,8 +172,24 @@ export interface AntigravityAuthorizationUrl {
   readonly state: string;
 }
 
-function authSupportError(detail: string) {
-  return new AcpErrors.AcpTransportError({ detail, cause: undefined });
+function authSupportError(detail: string, cause?: unknown) {
+  return new AcpErrors.AcpTransportError({ detail, cause });
+}
+
+const AntigravityHelperResourceCode = Schema.Literals(["EAGAIN", "EMFILE", "ENFILE", "ENOMEM"]);
+const isHelperResourceFailure = Schema.is(Schema.Struct({ code: AntigravityHelperResourceCode }));
+
+export const ANTIGRAVITY_HELPER_RESOURCE_MESSAGE =
+  "Antigravity's helper process could not start because system resources are temporarily unavailable. Try again shortly.";
+
+/** The OS had no process, file or memory capacity to launch the browser helper. */
+export class AntigravityHelperResourceError extends Schema.TaggedError<AntigravityHelperResourceError>()(
+  "AntigravityHelperResourceError",
+  { code: AntigravityHelperResourceCode, cause: Schema.Defect() },
+) {
+  override get message(): string {
+    return ANTIGRAVITY_HELPER_RESOURCE_MESSAGE;
+  }
 }
 
 // The 1.5 CLI answers `authenticate` with this internal error when it has no sign-in and no display.
@@ -713,13 +730,23 @@ export const prepareAntigravityProfile = Effect.fn("prepareAntigravityProfile")(
     Option.isSome(fingerprint) &&
     verifiedBrowserHelpers.get(helperExecutable) === fingerprint.value;
   const preflight = Effect.gen(function* () {
-    const child = yield* spawner.spawn(
-      ChildProcess.make(helperExecutable, browserHelperArguments(browserPreflightUrl), {
-        env: environment,
-        extendEnv: false,
-        shell: false,
-      }),
-    );
+    const child = yield* spawner
+      .spawn(
+        ChildProcess.make(helperExecutable, browserHelperArguments(browserPreflightUrl), {
+          env: environment,
+          extendEnv: false,
+          shell: false,
+        }),
+      )
+      .pipe(
+        Effect.mapError((cause) => {
+          if (!isHelperResourceFailure(cause.cause)) return cause;
+          return authSupportError(
+            ANTIGRAVITY_HELPER_RESOURCE_MESSAGE,
+            new AntigravityHelperResourceError({ code: cause.cause.code, cause }),
+          );
+        }),
+      );
     const [stdout, stderr, exitCode] = yield* Effect.all(
       [
         collectUint8StreamText({ stream: child.stdout, maxBytes: 4_096 }),
@@ -750,7 +777,7 @@ export const prepareAntigravityProfile = Effect.fn("prepareAntigravityProfile")(
     Effect.mapError((error) =>
       error._tag === "AcpTransportError"
         ? error
-        : authSupportError("Antigravity browser suppression could not be verified."),
+        : authSupportError("Antigravity browser suppression could not be verified.", error),
     ),
   );
   if (!alreadyVerified) {

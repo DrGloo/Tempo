@@ -1,26 +1,6 @@
 // flags (O_NOFOLLOW, O_NONBLOCK) the FileSystem service does not expose.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
-
-import {
-  type DefaultAppearancePreference,
-  EnvironmentTheme,
-  type ServerSettingsError,
-  EnvironmentThemeFile,
-  EnvironmentThemeId,
-  environmentThemeFileHasColors,
-  THEME_BACKGROUND_MAX_BYTES,
-  THEME_BACKGROUND_VIDEO_MAX_BYTES,
-  THEME_CSS_MAX_LENGTH,
-} from "@drgloo/contracts";
-import { fromJsonStringPretty } from "@drgloo/shared/schemaJson";
-import type { StoredSidebarRowLayout } from "@drgloo/shared/sidebarRowLayout";
-import { themeCssLoadsRemoteFiles } from "@drgloo/shared/themeCss";
-import {
-  MOBILE_DEFAULT_THEME_ID,
-  MOBILE_THEME_IDS,
-  UNPUBLISHABLE_THEME_IDS,
-} from "@drgloo/shared/themePalettes";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -38,10 +18,29 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
-import { lock } from "proper-lockfile";
-
 import * as ServerConfig from "./config.ts";
 import * as ServerSettings from "./serverSettings.ts";
+import {
+  EnvironmentTheme,
+  EnvironmentThemeFile,
+  EnvironmentThemeId,
+  environmentThemeFileHasColors,
+  THEME_CSS_MAX_LENGTH,
+} from "@drgloo/contracts/server";
+import {
+  THEME_BACKGROUND_MAX_BYTES,
+  THEME_BACKGROUND_VIDEO_MAX_BYTES,
+} from "@drgloo/contracts/assets";
+import type { DefaultAppearancePreference, ServerSettingsError } from "@drgloo/contracts/settings";
+import { fromJsonStringPretty } from "@drgloo/shared/schemaJson";
+import type { StoredSidebarRowLayout } from "@drgloo/shared/sidebarRowLayout";
+import { themeCssLoadsRemoteFiles } from "@drgloo/shared/themeCss";
+import {
+  MOBILE_DEFAULT_THEME_ID,
+  MOBILE_THEME_IDS,
+  UNPUBLISHABLE_THEME_IDS,
+} from "@drgloo/shared/themePalettes";
+import { lock } from "proper-lockfile";
 import { watchDirectoryPath } from "./watchDirectoryReplacements.ts";
 
 const decodeEnvironmentThemeFileJsonExit = Schema.decodeUnknownExit(
@@ -89,6 +88,8 @@ interface PublishedThemes {
 const INVALID_ID =
   "is not a valid theme id. Use lowercase letters, digits, and hyphens, and not a built-in name.";
 const NOT_PUBLISHED = "could not be published. The themes directory may be full or not writable.";
+export const CSS_LOADS_FILES =
+  "has CSS that loads files. Remove @import, image-set(), and url() that is not data: or #id.";
 
 /** A theme the service will not publish or select. `problem` ends the sentence naming it. */
 export class EnvironmentThemeRefusedError extends Schema.TaggedError<EnvironmentThemeRefusedError>()(
@@ -101,7 +102,7 @@ export class EnvironmentThemeRefusedError extends Schema.TaggedError<Environment
   },
 ) {
   override get message(): string {
-    const known = this.known ? ` Available: ${this.known.join(", ")}.` : "";
+    const known = this.known ? ` Available: ${this.known.join(", ") || "none"}.` : "";
     return `Theme "${this.themeId}" ${this.problem}${known}`;
   }
 }
@@ -373,25 +374,26 @@ const make = Effect.gen(function* () {
   const watcherScope = yield* Scope.make("sequential");
   yield* Effect.addFinalizer(() => Scope.close(watcherScope, Exit.void));
 
-  const refresh = refreshSemaphore.withPermits(1)(
-    Effect.gen(function* () {
-      const themes = yield* readPublishedThemes(
-        environmentThemesDir,
-        Ref.set(pathMissing, true),
-      ).pipe(Effect.provideService(FileSystem.FileSystem, fs));
-      // Compare the whole value so new fields cannot silently miss republishes.
-      const [changed, next] = yield* Ref.modify(
-        published,
-        (previous): readonly [readonly [boolean, PublishedThemes], PublishedThemes] => {
-          if (Equal.equals(previous.themes, themes)) return [[false, previous], previous];
-          const updated: PublishedThemes = { seq: previous.seq + 1, themes };
-          return [[true, updated], updated];
-        },
-      );
-      if (changed) yield* PubSub.publish(changes, next).pipe(Effect.asVoid);
-      return next;
-    }),
+  const readThemes = readPublishedThemes(environmentThemesDir, Ref.set(pathMissing, true)).pipe(
+    Effect.provideService(FileSystem.FileSystem, fs),
   );
+  const commitThemes = Effect.fn("EnvironmentThemeService.commitThemes")(function* (
+    themes: ReadonlyArray<EnvironmentTheme>,
+  ) {
+    // Compare the whole value so new fields cannot silently miss republishes.
+    const [changed, next] = yield* Ref.modify(
+      published,
+      (previous): readonly [readonly [boolean, PublishedThemes], PublishedThemes] => {
+        if (Equal.equals(previous.themes, themes)) return [[false, previous], previous];
+        const updated: PublishedThemes = { seq: previous.seq + 1, themes };
+        return [[true, updated], updated];
+      },
+    );
+    if (changed) yield* PubSub.publish(changes, next).pipe(Effect.asVoid);
+    return next;
+  });
+  const refreshUnlocked = Effect.flatMap(readThemes, commitThemes);
+  const refresh = refreshSemaphore.withPermits(1)(refreshUnlocked);
 
   yield* fs
     .makeDirectory(environmentThemesDir, { recursive: true })
@@ -449,8 +451,7 @@ const make = Effect.gen(function* () {
     if (file.css !== undefined && themeCssLoadsRemoteFiles(file.css)) {
       return yield* new EnvironmentThemeRefusedError({
         themeId,
-        problem:
-          "has CSS that loads files. Remove @import, image-set(), and url() that is not data: or #id.",
+        problem: CSS_LOADS_FILES,
       });
     }
     const contents = yield* encodeEnvironmentThemeFileJson(file).pipe(
@@ -488,24 +489,32 @@ const make = Effect.gen(function* () {
         problem: "would replace a file that could not be backed up. Use another theme id.",
       });
     }
-    const servedBefore = (yield* refresh).themes.map((theme) => theme.id);
     // Puts back what was there, so a failed apply does not take a working theme away.
-    const revert = Option.match(previous, {
+    const undoFile = Option.match(previous, {
       onNone: () => fs.remove(destination, { force: true }),
       onSome: replace,
-    }).pipe(Effect.ignore, whileLocked, Effect.andThen(refresh), Effect.asVoid);
+    }).pipe(Effect.ignore, whileLocked);
+    const revert = undoFile.pipe(Effect.andThen(refresh), Effect.asVoid);
 
-    yield* replace(contents).pipe(
-      Effect.mapError(
-        (cause) => new EnvironmentThemeRefusedError({ themeId, problem: NOT_PUBLISHED, cause }),
-      ),
-    );
-    // The reader stops at its count and size limits, so this file can go unserved, or it can
-    // push another theme out. Both count as a failed publish.
-    const served = new Set((yield* refresh).themes.map((theme) => theme.id));
-    if (served.has(themeId) && servedBefore.every((id) => served.has(id))) return revert;
-    yield* revert;
-    return yield* new EnvironmentThemeRefusedError({ themeId, problem: NOT_PUBLISHED });
+    // Hold the refresh lock across write, check, and undo so a refused publish is never broadcast.
+    yield* Effect.gen(function* () {
+      const servedBefore = (yield* refreshUnlocked).themes.map((theme) => theme.id);
+      yield* replace(contents).pipe(
+        Effect.mapError(
+          (cause) => new EnvironmentThemeRefusedError({ themeId, problem: NOT_PUBLISHED, cause }),
+        ),
+      );
+      // The reader stops at its count and size limits, so this file can go unserved, or it can
+      // push another theme out. Both count as a failed publish.
+      const themes = yield* readThemes;
+      const served = new Set(themes.map((theme) => theme.id));
+      if (served.has(themeId) && servedBefore.every((id) => served.has(id))) {
+        return yield* commitThemes(themes);
+      }
+      yield* undoFile;
+      return yield* new EnvironmentThemeRefusedError({ themeId, problem: NOT_PUBLISHED });
+    }).pipe(refreshSemaphore.withPermits(1));
+    return revert;
   });
 
   const apply: EnvironmentThemeService["Service"]["apply"] = Effect.fn(

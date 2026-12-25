@@ -56,15 +56,16 @@ import {
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
   AuthFilesystemReadScope,
+} from "@drgloo/contracts/auth";
+import {
   CommandId,
-  type EnvironmentId,
-  type EnvironmentMachineKind,
   ProjectId,
-  resolveEnvironmentMachineKind,
-  type ScopedThreadRef,
-  SourceControlProviderKind,
+  type EnvironmentId,
   type TurnItemId,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/baseSchemas";
+import type { EnvironmentMachineKind, ScopedThreadRef } from "@drgloo/contracts/environment";
+import { resolveEnvironmentMachineKind } from "@drgloo/contracts/server";
+import { SourceControlProviderKind } from "@drgloo/contracts/sourceControl";
 import {
   StackActions,
   useNavigation,
@@ -80,14 +81,18 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Arr from "effect/Array";
 import * as Cause from "effect/Cause";
 import * as Order from "effect/Order";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { cn } from "../../lib/cn";
 import { useProjects, useServerConfigs, waitForProject } from "../../state/entities";
 import { filesystemEnvironment } from "../../state/filesystem";
+import { waitForHandoffClone } from "../../state/projectClones";
+import { threadHandoffEnvironment } from "../../state/threadHandoff";
+import { threadHasQueuedMessages } from "../../state/use-thread-outbox";
+import { scopedThreadKey } from "../../lib/scopedEntities";
 import { projectEnvironment } from "../../state/projects";
 import { useEnvironmentQuery } from "../../state/query";
 import { environmentSession, useEnvironmentScope, readEnvironmentScope } from "../../state/session";
-import { useEnvironmentPresentation } from "../../state/presentation";
+import { useEnvironmentConnection } from "../../state/presentation";
 import { sourceControlEnvironment } from "../../state/sourceControl";
 import { AppText as Text, AppTextInput as TextInput } from "../../components/ui/AppText";
 import { EnvironmentMachineSymbol } from "../../components/EnvironmentMachineSymbol";
@@ -974,6 +979,16 @@ export function AddProjectRepositoryScreen(props: {
   const originRoute = useRoute();
   const environment = useEnvironmentFromParam(props.environmentId);
   const source = sourceFromParam(props.source);
+  const projects = useProjects();
+  const serverConfigs = useServerConfigs();
+  const discoveryState = useEnvironmentQuery(
+    environment === null || source !== "url"
+      ? null
+      : sourceControlEnvironment.discovery({
+          environmentId: environment.environmentId,
+          input: {},
+        }),
+  );
   const [repositoryInput, setRepositoryInput] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -1009,7 +1024,11 @@ export function AddProjectRepositoryScreen(props: {
     setIsSubmitting(true);
     const provider = addProjectRemoteSourceProvider(source);
     if (!provider) {
-      const remoteUrl = normalizePastedCloneUrl(repositoryInput);
+      const remoteUrl = normalizePastedCloneUrl(repositoryInput, {
+        discovery: discoveryState.data,
+        settings: serverConfigs.get(environment.environmentId)?.settings,
+        projects,
+      });
       navigation.dispatch(
         StackActions.push("AddProjectDestination", {
           environmentId: environment.environmentId,
@@ -1108,11 +1127,11 @@ function FolderBrowser(props: {
   const fileAccessSession = useEnvironmentQuery(
     environmentSession.sessionStateAtom(props.environment.environmentId),
   );
-  const fileEnvironment = useEnvironmentPresentation(props.environment.environmentId);
+  const fileEnvironment = useEnvironmentConnection(props.environment.environmentId);
   const fileAccess = resolveFilesystemReadAccess(
     {
       isCatalogReady: fileEnvironment.isReady,
-      connection: fileEnvironment.presentation?.connection ?? null,
+      connection: fileEnvironment.connection,
       session: fileAccessSession.data,
       sessionError: fileAccessSession.error,
     },
@@ -1586,6 +1605,8 @@ export function AddProjectDestinationScreen(props: {
   readonly subdirectory?: string;
 }) {
   const openNewTaskDraft = useOpenNewTaskDraft();
+  const startHandoff = useAtomCommand(threadHandoffEnvironment.start, { reportFailure: false });
+  const [clonedProject, setClonedProject] = useState<ProjectId | null>(null);
   const startProjectClone = useAtomCommand(sourceControlEnvironment.startProjectClone, {
     reportFailure: false,
   });
@@ -1633,6 +1654,36 @@ export function AddProjectDestinationScreen(props: {
       return;
     }
     setError(null);
+    const handoff = props.handoff;
+    const targetId = environment.environmentId;
+    const move = async (projectId: ProjectId) => {
+      if (!handoff || !navigation.isFocused()) return;
+      if (threadHasQueuedMessages(scopedThreadKey(handoff.environmentId, handoff.threadId))) {
+        setError(
+          gt("A message is still waiting to send from this device. Send or discard it first."),
+        );
+        return;
+      }
+      const result = await startHandoff({
+        environmentId: handoff.environmentId,
+        input: {
+          threadId: handoff.threadId,
+          environmentId: targetId,
+          projectId,
+          ...(handoff.turnItemId === undefined ? {} : { turnItemId: handoff.turnItemId }),
+        },
+      });
+      if (AsyncResult.isFailure(result)) setError(errorMessage(Cause.squash(result.cause), m));
+      else if (navigation.isFocused()) {
+        navigation.dispatch(StackActions.pop(handoff.turnItemId === undefined ? 2 : 1));
+      }
+    };
+    if (clonedProject !== null) {
+      setIsSubmitting(true);
+      await move(clonedProject);
+      setIsSubmitting(false);
+      return;
+    }
     const resolved = resolveAddProjectPath(
       {
         rawPath: pathInput,
@@ -1649,10 +1700,11 @@ export function AddProjectDestinationScreen(props: {
     const originRoute = getActiveRoute(navigation);
     setIsSubmitting(true);
     if (
-      await openExistingProject(await resolveHomePath(resolved.path), originRoute, {
+      !handoff &&
+      (await openExistingProject(await resolveHomePath(resolved.path), originRoute, {
         remoteUrl,
         prompt: prompt ?? null,
-      })
+      }))
     ) {
       setIsSubmitting(false);
       return;
@@ -1674,6 +1726,17 @@ export function AddProjectDestinationScreen(props: {
     } else {
       void suggestAppAccessForRemote(checkAppAccess, environment.environmentId, remoteUrl);
       const { projectId } = startResult.value;
+      if (handoff) {
+        const clone = await waitForHandoffClone(environment.environmentId, projectId);
+        if (clone?.phase === "done") {
+          setClonedProject(projectId);
+          await move(projectId);
+        } else {
+          setError(clone?.error ?? gt("Could not start the clone."));
+        }
+        setIsSubmitting(false);
+        return;
+      }
       // Wait for the create event; the client store otherwise falls back to the project picker and loses clone controls.
       const project = await waitForProject(
         { environmentId: environment.environmentId, projectId },

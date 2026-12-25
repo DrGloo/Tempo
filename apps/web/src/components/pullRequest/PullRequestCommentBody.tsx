@@ -9,7 +9,7 @@ import { observeResize } from "~/lib/observeResize";
 export function PullRequestCommentBody({
   className,
   ...props
-}: ComponentProps<typeof PullRequestMarkdown>) {
+}: ComponentProps<typeof PullRequestMarkdown> & { expandedKey?: string }) {
   const gt = useGT();
   const [expanded, setExpanded] = useState(false);
   const [overflowing, setOverflowing] = useState(false);

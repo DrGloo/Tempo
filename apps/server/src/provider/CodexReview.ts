@@ -1,7 +1,10 @@
-import { parseReviewCommand, type OrchestrationV2ReviewTarget } from "@drgloo/contracts";
+import {
+  parseReviewCommand,
+  type OrchestrationV2ReviewTarget,
+} from "@drgloo/contracts/orchestrationV2";
 import type * as CodexSchema from "effect-codex-app-server/schema";
 
-export type CodexReviewTarget = CodexSchema.V2ReviewStartParams__ReviewTarget;
+export type CodexReviewTarget = CodexSchema.V2ReviewTarget;
 
 export function reviewTargetFromCommand(message: {
   readonly text: string;

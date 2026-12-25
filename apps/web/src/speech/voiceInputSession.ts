@@ -10,19 +10,19 @@ import {
   type VoiceInputState,
 } from "@drgloo/client-runtime/voice-input";
 import type { PreparedConnection } from "@drgloo/client-runtime/connection";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import { EnvironmentInternalError } from "@drgloo/contracts/environmentHttp";
+import { type ClientSettings, DEFAULT_CLIENT_SETTINGS } from "@drgloo/contracts/settings";
 import { m } from "~/i18n/messages";
 import type {
   CloudSpeechModelId,
   CloudSpeechProvider,
-  ClientSettings,
-  EnvironmentId,
   EnvironmentSpeechStatus,
   SpeechCustomWords,
   SpeechPostProcessingOptions,
   SpeechStreamText,
   SpeechTranscriptionOptions,
-} from "@drgloo/contracts";
-import { DEFAULT_CLIENT_SETTINGS, EnvironmentInternalError } from "@drgloo/contracts";
+} from "@drgloo/contracts/speech";
 import { resolveSpeechVocabulary } from "@drgloo/shared/speech";
 import * as Schema from "effect/Schema";
 import { useEffect, useSyncExternalStore } from "react";

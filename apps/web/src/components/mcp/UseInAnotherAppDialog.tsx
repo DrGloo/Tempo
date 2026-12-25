@@ -10,10 +10,10 @@ import { offersLinkedEnvironments } from "@drgloo/client-runtime/link-request";
 import {
   AuthAccessWriteScope,
   AuthMcpClientAccess,
-  type EnvironmentId,
   mcpClientScopes,
   sessionGrantsScope,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/auth";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
 import { useNavigate } from "@tanstack/react-router";
 import { CheckIcon, CopyIcon } from "lucide-react";
 import * as Option from "effect/Option";

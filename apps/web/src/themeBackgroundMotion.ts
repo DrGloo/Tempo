@@ -1,8 +1,8 @@
-import type {
-  BackgroundEffect,
-  BackgroundMotionSpeed,
-  BackgroundStillMotion,
-} from "@drgloo/contracts";
+import {
+  type BackgroundEffect,
+  type BackgroundMotionSpeed,
+  type BackgroundStillMotion,
+} from "@drgloo/contracts/settings";
 
 import { backgroundToneFilter } from "./themeBackgroundTone";
 

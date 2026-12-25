@@ -4,15 +4,15 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import {
   MessageId,
-  type ModelSelection,
   NodeId,
   ProjectId,
-  ProviderInstanceId,
   ProviderSessionId,
   RunAttemptId,
   RunId,
   ThreadId,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/baseSchemas";
+import { type ModelSelection } from "@drgloo/contracts/modelSelection";
+import { ProviderInstanceId } from "@drgloo/contracts/providerInstance";
 import { AgentScope, type AgentScopeShape } from "@drgloo/shared/AgentScope";
 import * as HostProcess from "@drgloo/shared/HostProcess";
 import { resolveSelfInvocation } from "@drgloo/shared/nodeRuntime";

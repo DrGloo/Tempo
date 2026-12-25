@@ -2,7 +2,8 @@ import type {
   EnvironmentProject,
   EnvironmentThreadShell,
 } from "@drgloo/client-runtime/state/shell";
-import { EnvironmentId, ProjectId, ProviderInstanceId, ThreadId } from "@drgloo/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@drgloo/contracts/baseSchemas";
+import { ProviderInstanceId } from "@drgloo/contracts/providerInstance";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import {
@@ -107,7 +108,6 @@ function makeThreadListItem(thread: EnvironmentThreadShell): ThreadListRowItem {
     },
     timeLabel: "1m",
     snoozeWakeLabelText: undefined,
-    snoozePresetMinute: undefined,
     showTrailingDivider: true,
     hasQueuedMessages: false,
     canMoveUp: false,

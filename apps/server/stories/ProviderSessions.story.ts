@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { ProviderDriverKind } from "@drgloo/contracts";
+import { ProviderDriverKind } from "@drgloo/contracts/providerInstance";
 import { makeProviderFailure } from "@drgloo/provider-core/server/failure";
 
 import { Provider, Story, Thread } from "../testkit/story/Story.ts";

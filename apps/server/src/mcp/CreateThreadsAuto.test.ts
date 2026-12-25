@@ -1,17 +1,16 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
+import { type ModelTier } from "@drgloo/contracts/autoRouting";
 import {
   CommandId,
   EnvironmentId,
   MessageId,
   ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type ModelTier,
-  type ServerProvider,
   ThreadId,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@drgloo/contracts/providerInstance";
+import { type ServerProvider } from "@drgloo/contracts/server";
 import { checkpointWorkspace } from "@drgloo/provider-testing/replayWorkspace";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -31,6 +30,7 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistryMock from "../provider/testUtils/providerRegistryMock.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
+import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import type { McpInvocationScope } from "./McpInvocationContext.ts";
@@ -125,6 +125,7 @@ const layerTest = Layer.unwrap(
         Layer.mergeAll(
           NodeServices.layer,
           NodeCrypto.layer,
+          ServerConfig.layerTest(cwd, cwd).pipe(Layer.provide(NodeServices.layer)),
           layerRegistry,
           layerSettings,
           ProviderRegistryMock.layer(providers),

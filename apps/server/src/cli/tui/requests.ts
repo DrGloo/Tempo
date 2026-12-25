@@ -1,10 +1,10 @@
 // Pure state for approval and question modals, derived from the thread's pending requests.
-import type {
-  OrchestrationV2RuntimeRequest,
-  OrchestrationV2TurnItem,
-  OrchestrationV2UserInputQuestion,
-  ProviderApprovalDecision,
-} from "@drgloo/contracts";
+import {
+  type OrchestrationV2RuntimeRequest,
+  type OrchestrationV2TurnItem,
+  type OrchestrationV2UserInputQuestion,
+} from "@drgloo/contracts/orchestrationV2";
+import { type ProviderApprovalDecision } from "@drgloo/contracts/providerPolicy";
 
 import { resolveQuestionAnswer } from "../codeSession.ts";
 import type { TuiInputEvent } from "./inputParser.ts";

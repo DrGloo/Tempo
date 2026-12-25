@@ -1,18 +1,3 @@
-import {
-  DEFAULT_MAX_TERMINAL_BUFFER_BYTES,
-  EnvironmentId,
-  ThreadId,
-  type TerminalAttachInput,
-  type TerminalAttachStreamEvent,
-  type TerminalObserveInput,
-  type TerminalOpenInput,
-  type TerminalResizeInput,
-  type TerminalSessionSnapshot,
-  TerminalWriteInput,
-  type TerminalCloseInput,
-  WS_METHODS,
-} from "@drgloo/contracts";
-import { it as effectIt } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -22,18 +7,33 @@ import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import * as EnvironmentRegistry from "../connection/registry.ts";
+import * as EnvironmentSupervisor from "../connection/supervisor.ts";
+import type * as RpcSession from "../rpc/session.ts";
+import { it as effectIt } from "@effect/vitest";
+import { EnvironmentId, ThreadId } from "@drgloo/contracts/baseSchemas";
+import { WS_METHODS } from "@drgloo/contracts/rpc";
+import {
+  DEFAULT_MAX_TERMINAL_BUFFER_BYTES,
+  TerminalWriteInput,
+  type TerminalAttachInput,
+  type TerminalAttachStreamEvent,
+  type TerminalObserveInput,
+  type TerminalOpenInput,
+  type TerminalResizeInput,
+  type TerminalSessionSnapshot,
+  type TerminalCloseInput,
+} from "@drgloo/contracts/terminal";
 import { expect, it } from "vite-plus/test";
-
 import {
   AVAILABLE_CONNECTION_STATE,
   PrimaryConnectionTarget,
   type PreparedConnection,
   type SupervisorConnectionState,
 } from "../connection/model.ts";
-import * as EnvironmentRegistry from "../connection/registry.ts";
-import * as EnvironmentSupervisor from "../connection/supervisor.ts";
-import type * as RpcSession from "../rpc/session.ts";
 import {
   createTerminalEnvironmentAtoms,
   createTerminalSession,

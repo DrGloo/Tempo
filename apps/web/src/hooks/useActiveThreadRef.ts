@@ -1,5 +1,6 @@
 import { scopeThreadRef } from "@drgloo/client-runtime/environment";
-import type { EnvironmentId, ScopedThreadRef, ThreadId } from "@drgloo/contracts";
+import type { EnvironmentId, ThreadId } from "@drgloo/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@drgloo/contracts/environment";
 import { useState } from "react";
 
 function toThreadRef(

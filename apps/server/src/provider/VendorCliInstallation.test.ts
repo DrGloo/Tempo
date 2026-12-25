@@ -1,7 +1,8 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import { ProviderDriverKind, type ProviderInstallState } from "@drgloo/contracts";
+import { ProviderDriverKind } from "@drgloo/contracts/providerInstance";
+import type { ProviderInstallState } from "@drgloo/contracts/providerSetup";
 import { withVendorCliInstallPath } from "@drgloo/provider-core/server/instanceEnvironment";
 import * as HostProcess from "@drgloo/shared/HostProcess";
 import type { VendorCliInstallDriver } from "@drgloo/shared/vendorCliInstall";

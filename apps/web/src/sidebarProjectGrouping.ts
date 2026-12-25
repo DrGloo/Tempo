@@ -1,8 +1,6 @@
-import type {
-  EnvironmentId,
-  ScopedProjectRef,
-  SidebarProjectGroupingMode,
-} from "@drgloo/contracts";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import type { ScopedProjectRef } from "@drgloo/contracts/environment";
+import type { SidebarProjectGroupingMode } from "@drgloo/contracts/settings";
 import {
   buildProjectGroups,
   deriveLogicalProjectKeyFromSettings,
@@ -13,13 +11,15 @@ import {
   selectGroupDefaultProject,
   type ProjectGroupingSettings,
 } from "@drgloo/client-runtime/state/project-grouping";
+import { selectProjectWithProvider } from "@drgloo/client-runtime/state/new-thread-project";
 import { msg } from "gt-react";
+type Msg = string;
 import { m } from "~/i18n/messages";
 
 import type { MessageResolver } from "./i18n/messages";
 import type { Project } from "./types";
 
-export const PROJECT_GROUPING_MODE_LABELS: Record<SidebarProjectGroupingMode, string> = {
+export const PROJECT_GROUPING_MODE_LABELS: Record<SidebarProjectGroupingMode, string | Msg> = {
   repository: msg("Group by repository", { $context: "sidebar project grouping mode" }),
   repository_path: msg("Group by repository path", { $context: "sidebar project grouping mode" }),
   separate: msg("Keep separate", { $context: "sidebar project grouping mode" }),
@@ -321,6 +321,8 @@ export function buildSidebarProjectSnapshots(
 export function buildSidebarProjectPickerEntries(input: {
   groups: ReadonlyArray<SidebarProjectSnapshot>;
   preferredProjectRef: ScopedProjectRef | null;
+  /** Moves an entry off a machine that has no provider when another of its machines has one. */
+  hasReadyProvider?: (project: SidebarProjectGroupMember) => boolean | null;
 }) {
   const preferredProjectRef = input.preferredProjectRef;
   const entries = input.groups.flatMap((group): SidebarProjectPickerEntry[] => {
@@ -342,13 +344,16 @@ export function buildSidebarProjectPickerEntries(input: {
           members.filter((project) => project.environmentId === preferredProjectRef.environmentId),
         ))
       : null;
-    const targetProject =
+    const defaultProject =
       preferredProject ??
       members.find(
         (project) => project.environmentId === group.environmentId && project.id === group.id,
       ) ??
       members[0];
-    if (!targetProject) return [];
+    if (!defaultProject) return [];
+    const targetProject = input.hasReadyProvider
+      ? selectProjectWithProvider(defaultProject, members, input.hasReadyProvider)
+      : defaultProject;
 
     return [{ group, targetProject, isPreferred }];
   });

@@ -2,7 +2,7 @@ import type {
   EnvironmentProject,
   EnvironmentThreadShell,
 } from "@drgloo/client-runtime/state/shell";
-import type { EnvironmentId } from "@drgloo/contracts";
+import { type EnvironmentId } from "@drgloo/contracts/baseSchemas";
 
 import { scopedProjectKey } from "../../lib/scopedEntities";
 import {

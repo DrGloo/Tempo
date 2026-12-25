@@ -1,7 +1,7 @@
 import {
   tempoConnectTroubleshootingUrl,
   type TempoConnectTroubleshootingSection,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/environmentHttp";
 import type { RelayEnvironmentStatusResponse } from "@drgloo/contracts/relay";
 import * as DateTime from "effect/DateTime";
 
@@ -30,7 +30,7 @@ export interface ConnectionDiagnosis {
   readonly hops: ReadonlyArray<ConnectionDiagnosisHop>;
   readonly steps: ReadonlyArray<string>;
   readonly facts: ReadonlyArray<readonly [label: string, value: string]>;
-  /** The troubleshooting guide section for this failure. Null for direct routes, except a pending Tempo Connect sign-in. */
+  /** The troubleshooting guide section for this failure. Null for direct routes, except a missing Tempo Connect sign-in. */
   readonly moreInfoUrl: string | null;
 }
 
@@ -74,7 +74,7 @@ function locate(input: ConnectionDiagnosisInput): Located | null {
   if (failure?._tag === "ConnectionBlockedError" && failure.serverUpdateRequired) {
     return { hop: "server", cause: "outdated" };
   }
-  if (failure?.reason === "session-pending") {
+  if (failure?.reason === "session-pending" && failure.failureCause === undefined) {
     return { hop: "device", cause: "session_pending" };
   }
   if (failure?.hop !== undefined) {
@@ -110,6 +110,8 @@ function headline(
       return resolve(msg("This device is offline"));
     case "session_pending":
       return resolve(msg("This device is still loading its Tempo Connect sign-in"));
+    case "sign_in_missing":
+      return resolve(msg("This device's Tempo Connect sign-in did not load"));
     case "approval_pending":
       return resolve(msg("{host} is waiting for someone to approve this device", { host }));
     case "outdated":
@@ -130,6 +132,8 @@ function headline(
       return resolve(msg("{host} is not linked to your Tempo Connect account", { host }));
     case "relay_error":
       return resolve(msg("Tempo Connect returned an error"));
+    case "server_error":
+      return resolve(msg("Tempo on {host} returned an error", { host }));
     case "tunnel_pending":
       return resolve(msg("{host}'s tunnel is still being set up", { host }));
     case "tunnel_not_enabled":
@@ -194,6 +198,11 @@ function steps(
       return [
         resolve(msg("Wait a moment. Tempo retries on its own.")),
         resolve(msg("If it keeps waiting, reload or restart Tempo on this device.")),
+      ];
+    case "sign_in_missing":
+      return [
+        resolve(msg("Reload or restart Tempo on this device.")),
+        resolve(msg("If it still does not load, sign in to Tempo Connect again in Settings.")),
       ];
     case "approval_pending": {
       const code =
@@ -299,6 +308,16 @@ function steps(
       return [
         resolve(msg("Wait a few minutes. Tempo retries on its own.")),
         resolve(msg("If it keeps failing, copy the diagnostics and report it.")),
+      ];
+    case "server_error":
+      return [
+        resolve(msg("Retry. If it keeps failing, restart Tempo on {host}.", { host })),
+        resolve(
+          msg(
+            "If that doesn't help, copy the diagnostics and check Tempo's log on {host} for the trace ID.",
+            { host },
+          ),
+        ),
       ];
     case "tunnel_not_enabled":
       return [
@@ -408,6 +427,7 @@ function helpSection(
     case "clock_skew":
       return "the-clock-is-off";
     case "session_pending":
+    case "sign_in_missing":
     case "approval_pending":
     case "session_expired":
     case "session_revoked":
@@ -422,6 +442,8 @@ function helpSection(
     case "tunnel_down":
     case "tunnel_pending":
       return "the-hosts-tunnel-is-offline";
+    case "server_error":
+      return "tempo-on-the-host-returned-an-error";
     case "origin_unreachable":
     case "invalid_response":
       return "the-tunnel-works-but-tempo-does-not-answer";
@@ -542,7 +564,7 @@ export function presentConnectionDiagnosis(
     steps: steps(host, located, failure, relayPath, resolve),
     facts,
     moreInfoUrl:
-      relayPath || located.cause === "session_pending"
+      relayPath || located.cause === "session_pending" || located.cause === "sign_in_missing"
         ? tempoConnectTroubleshootingUrl(helpSection(located, failure))
         : null,
   };

@@ -3,11 +3,8 @@ import {
   isAtomCommandInterrupted,
   runAtomCommand,
 } from "@drgloo/client-runtime/state/runtime";
-import type {
-  EnvironmentId,
-  PullRequestFilesViewedResult,
-  PullRequestRef,
-} from "@drgloo/contracts";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import type { PullRequestFilesViewedResult, PullRequestRef } from "@drgloo/contracts/pullRequest";
 
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";

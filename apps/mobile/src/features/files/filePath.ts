@@ -1,4 +1,4 @@
-import type { FilesystemEntryMetadata } from "@drgloo/contracts";
+import type { FilesystemEntryMetadata } from "@drgloo/contracts/filesystem";
 import { filePreviewDelimiter } from "@drgloo/shared/delimitedPreview";
 import { joinPath, resolveMarkdownLinkPath, resolvePathLinkTarget } from "@drgloo/shared/fileLinks";
 import {

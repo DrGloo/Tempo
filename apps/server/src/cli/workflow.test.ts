@@ -1,11 +1,11 @@
 import { vi } from "vite-plus/test";
-import { AuthSessionId } from "@drgloo/contracts";
+import { AuthSessionId } from "@drgloo/contracts/baseSchemas";
 import * as DateTime from "effect/DateTime";
 
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import type { WorkflowRun } from "@drgloo/contracts";
+import type { WorkflowRun } from "@drgloo/contracts/workflow";
 import * as HostProcess from "@drgloo/shared/HostProcess";
 import * as NetService from "@drgloo/shared/Net";
 import * as ConfigProvider from "effect/ConfigProvider";
@@ -14,7 +14,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as TestConsole from "effect/testing/TestConsole";
-import { Command } from "effect/cli";
+import * as Command from "effect/cli/Command";
 
 import type { McpToolSession } from "../mcp/AcpMcpStdioBridge.ts";
 import {

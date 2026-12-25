@@ -2,7 +2,7 @@ import { useMessages, msg } from "gt-react";
 import { thrownErrorMessage } from "@drgloo/client-runtime/errors";
 
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentId, RunId, ThreadId } from "@drgloo/contracts";
+import type { EnvironmentId, RunId, ThreadId } from "@drgloo/contracts/baseSchemas";
 import { useState } from "react";
 
 import { useServerConfigs } from "../../state/entities";

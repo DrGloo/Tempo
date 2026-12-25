@@ -1,6 +1,6 @@
 import { withDeviceHubQuery } from "@drgloo/client-runtime/state/deviceHubAccess";
 import type { DeviceHubAccess } from "@drgloo/client-runtime/state/deviceHubAccess";
-import type { DevicePlatform } from "@drgloo/contracts";
+import type { DevicePlatform } from "@drgloo/contracts/device";
 
 export interface DeviceAxElement {
   readonly id: string;

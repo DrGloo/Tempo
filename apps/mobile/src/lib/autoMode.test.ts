@@ -1,9 +1,6 @@
-import {
-  ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type ServerConfig,
-} from "@drgloo/contracts";
+import { ProjectId } from "@drgloo/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@drgloo/contracts/providerInstance";
+import { type ServerConfig } from "@drgloo/contracts/server";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

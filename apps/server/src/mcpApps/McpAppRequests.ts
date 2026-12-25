@@ -1,3 +1,4 @@
+import type { ThreadId, TurnItemId } from "@drgloo/contracts/baseSchemas";
 import {
   McpAppRequestError,
   type McpAppCallToolInput,
@@ -7,10 +8,8 @@ import {
   type McpAppToolInfo,
   type McpAppToolInfoInput,
   type McpAppUpdateModelContextInput,
-  type OrchestrationV2AppThread,
-  type ThreadId,
-  type TurnItemId,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/mcpApps";
+import type { OrchestrationV2AppThread } from "@drgloo/contracts/orchestrationV2";
 import { mcpAppToolCallableByApp, type McpAppReference } from "@drgloo/shared/mcpApp";
 import { mcpAppFromToolItem } from "@drgloo/shared/toolOutput";
 import * as Context from "effect/Context";

@@ -1,22 +1,23 @@
 import {
-  ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE,
   type AutoRouteModelRef,
   type AutoRouteResult,
   type AutoRoutingDemand,
   type AutoRoutingRole,
   type ModelTier,
+  type RoutingDecisionRerouteReason,
+} from "@drgloo/contracts/autoRouting";
+import {
+  ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE,
   type OrchestrationV2AppThread,
   type OrchestrationV2ProviderThread,
   type OrchestrationV2ProviderTurn,
   type OrchestrationV2Run,
   type OrchestrationV2Subagent,
   type OrchestrationV2TurnItem,
-  type ProviderInstanceId,
-  type ProviderInteractionMode,
-  type RoutingDecisionRerouteReason,
-  type RuntimeMode,
-  type ServerProvider,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/orchestrationV2";
+import { type ProviderInstanceId } from "@drgloo/contracts/providerInstance";
+import { type ProviderInteractionMode, type RuntimeMode } from "@drgloo/contracts/providerPolicy";
+import { type ServerProvider } from "@drgloo/contracts/server";
 import { latestRootProviderFailureItem } from "@drgloo/shared/orchestrationV2ThreadError";
 
 import type { AutoRouteRequest } from "./AutoRouter.ts";

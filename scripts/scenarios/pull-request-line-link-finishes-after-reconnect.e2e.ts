@@ -1,15 +1,15 @@
 /// <reference lib="dom" />
 import * as NodeCrypto from "node:crypto";
-import {
-  EnvironmentHttpApi,
-  SourceControlProviderKind,
-  type PullRequestActivity,
-  type PullRequestDetail,
-  type PullRequestDiffResult,
-} from "@drgloo/contracts";
+import { EnvironmentHttpApi } from "@drgloo/contracts/environmentHttp";
+import type {
+  PullRequestActivity,
+  PullRequestDetail,
+  PullRequestDiffResult,
+} from "@drgloo/contracts/pullRequest";
+import { SourceControlProviderKind } from "@drgloo/contracts/sourceControl";
 import { expect } from "e2e";
 import * as Effect from "effect/Effect";
-import { FetchHttpClient } from "effect/http";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpApiClient from "effect/http-api/HttpApiClient";
 
 import { TEMPO_HOME } from "../e2e.config.ts";

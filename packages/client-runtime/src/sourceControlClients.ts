@@ -1,3 +1,4 @@
+import * as Schema from "effect/Schema";
 import { builtInSourceControlDefinitions } from "@drgloo/source-control-definitions/registry";
 import {
   HostCredentialSettings,
@@ -5,14 +6,19 @@ import {
   type SourceControlAppSignIn,
   type SourceControlDefinition,
 } from "@drgloo/source-control-core/shared/definition";
-import {
-  PullRequestUnavailableError,
-  type ServerSettings,
-  type SourceControlAppAccessInput,
-  type SourceControlProviderKind,
-} from "@drgloo/contracts";
-import * as Schema from "effect/Schema";
+import { PullRequestUnavailableError } from "@drgloo/contracts/pullRequest";
+import type { ServerSettings } from "@drgloo/contracts/settings";
+import type {
+  SourceControlAppAccessInput,
+  SourceControlProviderDiscoveryItem,
+  SourceControlProviderKind,
+} from "@drgloo/contracts/sourceControl";
 import { parseGitRemoteRepository } from "@drgloo/shared/git";
+import * as Option from "effect/Option";
+import { mFallback, msg } from "gt-i18n";
+import type { MFunctionType } from "gt-i18n/types";
+
+import { sourceControlInstallHintText } from "./contractLabels.ts";
 
 export {
   isMonochromeSourceControlIcon,
@@ -40,7 +46,7 @@ export function pullRequestAuthenticationSettingsProvider(
   if (
     !isPullRequestUnavailable(failure) ||
     failure.reason !== "cli-unauthenticated" ||
-    failure.provider !== "bitbucket"
+    (failure.provider !== "bitbucket" && failure.provider !== "bitbucket-data-center")
   ) {
     return undefined;
   }
@@ -85,4 +91,72 @@ export function appSignInTargetForRemote(remoteUrl: string): {
     appSignIn,
     input: { provider: definition.kind, host: parsed.host, repository },
   };
+}
+
+export const sourceControlProviderReady = (item: SourceControlProviderDiscoveryItem) =>
+  item.status === "available" && item.auth.status === "authenticated";
+
+/** The line under a provider's name: whether it works on this server, and what to do if not. */
+export function sourceControlProviderSummary(
+  item: SourceControlProviderDiscoveryItem,
+  resolve: MFunctionType = mFallback,
+): string {
+  const installHint = sourceControlInstallHintText(item.installHint, resolve);
+  if (item.status !== "available")
+    return resolve(msg("Not available on this server: {hint}", { hint: installHint }));
+  const { auth } = item;
+  const detail = Option.getOrNull(auth.detail);
+  if (auth.status === "authenticated") {
+    const account = Option.getOrNull(auth.account);
+    if (account && detail)
+      return resolve(msg("Authenticated as {account} · {detail}", { account, detail }));
+    if (account) return resolve(msg("Authenticated as {account}", { account }));
+    if (detail) return resolve(msg("Authenticated · {detail}", { detail }));
+    return resolve(msg("Authenticated"));
+  }
+  if (auth.status === "unauthenticated") {
+    if (!item.executable) return resolve(msg("Available. {hint}", { hint: installHint }));
+    if (auth.accounts?.some((entry) => entry.authenticated))
+      return (
+        detail ?? resolve(msg("Every {provider} host is turned off.", { provider: item.label }))
+      );
+    return resolve(
+      msg(
+        "Not authenticated on this server. Sign in with the {tool} tool on the server host, or save a token here.",
+        { tool: item.executable },
+      ),
+    );
+  }
+  return resolve(
+    msg("Could not verify {provider}. {detail}", {
+      provider: item.label,
+      detail: detail ?? installHint,
+    }),
+  );
+}
+
+export type SourceControlHostSettings = NonNullable<SourceControlDefinition["settings"]>;
+
+/** The fields a host declares, in its own order, with what its schema says about each. */
+export function sourceControlHostSettingsFields(settings: SourceControlHostSettings) {
+  const order = Schema.resolveAnnotations(settings)?.providerSettingsFormSchema?.order ?? [];
+  const position = (key: string) => (order.includes(key) ? order.indexOf(key) : order.length);
+  return Object.keys(settings.fields)
+    .sort((left, right) => position(left) - position(right))
+    .flatMap((key) => {
+      const field = settings.fields[key]!;
+      const annotations = Schema.resolveAnnotationsKey(field) ?? Schema.resolveAnnotations(field);
+      const form = annotations?.providerSettingsForm ?? {};
+      if (form.hidden) return [];
+      return [
+        {
+          key,
+          label: typeof annotations?.title === "string" ? annotations.title : key,
+          description:
+            typeof annotations?.description === "string" ? annotations.description : undefined,
+          placeholder: form.placeholder,
+          secret: form.control === "password",
+        },
+      ];
+    });
 }

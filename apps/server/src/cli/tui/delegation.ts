@@ -1,5 +1,7 @@
 // /delegate, /fanout and /wait for the full-screen TUI.
-import type { ProjectId, RuntimeMode, ServerProvider, ThreadId } from "@drgloo/contracts";
+import { type ProjectId, type ThreadId } from "@drgloo/contracts/baseSchemas";
+import { type RuntimeMode } from "@drgloo/contracts/providerPolicy";
+import { type ServerProvider } from "@drgloo/contracts/server";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Result from "effect/Result";

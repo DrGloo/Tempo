@@ -2,7 +2,8 @@ import {
   describeRoutingDecision,
   type RoutingDecisionSummary,
 } from "@drgloo/client-runtime/auto-mode";
-import type { RoutingDecision, ServerProvider } from "@drgloo/contracts";
+import { type RoutingDecision } from "@drgloo/contracts/autoRouting";
+import { type ServerProvider } from "@drgloo/contracts/server";
 
 import type { MessageResolver } from "../../i18n/messages";
 import { providerClients } from "../settings/providerDriverMeta";

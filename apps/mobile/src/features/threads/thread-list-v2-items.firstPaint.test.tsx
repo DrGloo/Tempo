@@ -2,7 +2,8 @@ import type {
   EnvironmentProject,
   EnvironmentThreadShell,
 } from "@drgloo/client-runtime/state/shell";
-import { EnvironmentId, ProjectId, ProviderInstanceId, ThreadId } from "@drgloo/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@drgloo/contracts/baseSchemas";
+import { ProviderInstanceId } from "@drgloo/contracts/providerInstance";
 import { DEFAULT_SIDEBAR_ROW_LAYOUT } from "@drgloo/client-runtime/thread-row-layout";
 import { act, useEffect, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
@@ -255,6 +256,7 @@ it("keeps RowPressable and ProjectFavicon mounted across firstPaintReady flip wi
     snoozePresetMinute: undefined,
     resolvedSnoozePresets: undefined,
     project,
+    projectDisplayName: project.title,
     providers: undefined,
     providerInstance: null,
     environmentLabel: null,

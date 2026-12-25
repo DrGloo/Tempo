@@ -7,7 +7,7 @@ import { isUncPath, isWindowsDrivePath, normalizeProjectPathForComparison } from
 
 const parser = unified().use(remarkParse);
 
-function imageEmbed(path: string): string {
+export function generatedMediaEmbed(path: string, label = ""): string {
   // Forward slashes read the same in every client parser; UNC paths also need file: to
   // distinguish them from protocol-relative web URLs.
   const destination = isWindowsDrivePath(path)
@@ -18,7 +18,8 @@ function imageEmbed(path: string): string {
   // Clients split `?`/`#`, decode `%` and `&` entities, and read POSIX backslashes as escapes;
   // line breaks end an angle destination.
   const escaped = destination.replace(/[%?#&\\\r\n]/g, encodeURIComponent).replace(/[<>]/g, "\\$&");
-  return `![](<${escaped}>)`;
+  const alt = label.replace(/[\\[\]]/g, "\\$&");
+  return `![${alt}](<${escaped}>)`;
 }
 
 // CommonMark HTML block types 2-5 and the text that ends each.
@@ -72,7 +73,7 @@ export function appendGeneratedImageEmbeds(text: string, savedPaths: Iterable<st
   const end = unclosedBlockEnd(text);
   let result = end === undefined ? text : `${text}${/[\r\n]$/.test(text) ? "" : "\n"}${end}`;
   for (const path of missing.values()) {
-    result += `${result.length > 0 ? "\n\n" : ""}${imageEmbed(path)}`;
+    result += `${result.length > 0 ? "\n\n" : ""}${generatedMediaEmbed(path)}`;
   }
   return result;
 }

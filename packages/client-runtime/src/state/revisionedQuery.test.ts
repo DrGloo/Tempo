@@ -1,6 +1,7 @@
-import { VcsStatusResult } from "@drgloo/contracts";
+import { VcsStatusResult } from "@drgloo/contracts/git";
 import * as Schema from "effect/Schema";
-import { Atom, AtomRegistry } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { expect, it } from "vite-plus/test";
 
 import {
@@ -10,12 +11,13 @@ import {
 } from "./revisionedQuery.ts";
 
 const decodeStatus = Schema.decodeSync(VcsStatusResult);
-const status = (insertions: number, path = "a.txt", refName = "dev") =>
+const status = (insertions: number, path = "a.txt", headSha = "sha-a") =>
   decodeStatus({
     isRepo: true,
     hasPrimaryRemote: true,
     isDefaultRef: false,
-    refName,
+    refName: "dev",
+    headSha,
     hasWorkingTreeChanges: insertions > 0,
     workingTree: {
       rootPath: "/repo",
@@ -50,6 +52,11 @@ it("rereads the Uncommitted list when Git status reports a commit no mutation ma
   read(status(0));
   await Promise.resolve();
   expect(reads).toBe(2);
+
+  // A pull or reset moves HEAD with the same totals.
+  read(status(0, "a.txt", "sha-b"));
+  await Promise.resolve();
+  expect(reads).toBe(3);
   dirty();
 });
 

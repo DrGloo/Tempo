@@ -1,12 +1,11 @@
 import { resolveProviderProbeTimeoutMs } from "@drgloo/provider-core/server/snapshotProbe";
+import { type CustomModelSetting, type ModelCapabilities } from "@drgloo/contracts/model";
 import {
-  type CustomModelSetting,
-  type ModelCapabilities,
   type ServerProvider,
   type ServerProviderAuth,
   type ServerProviderModel,
   type ServerProviderSlashCommand,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/server";
 import type { GrokSettings } from "../settings.ts";
 import type * as EffectAcpSchema from "effect-acp/compat";
 import { causeErrorTag } from "@drgloo/shared/observability";

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
-import { ProviderInstanceId, type AutoReviewPlan } from "@drgloo/contracts";
+import { type AutoReviewPlan } from "@drgloo/contracts/autoRouting";
+import { ProviderInstanceId } from "@drgloo/contracts/providerInstance";
 
 import {
   AUTO_REVIEW_DEADLINE_MS,

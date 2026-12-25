@@ -4,14 +4,15 @@ import { uuidv4 } from "../../lib/uuid";
 import { useNavigation } from "@react-navigation/native";
 import {
   filterSearchableThreads,
+  leadFor,
   nextShownOrder,
   type EnvironmentThreadSearchMatch,
   type ShownOrder,
 } from "@drgloo/client-runtime/state/thread-search";
-
-import { THREAD_JUMP_KEYBINDING_COMMANDS } from "@drgloo/contracts";
+import { THREAD_JUMP_KEYBINDING_COMMANDS } from "@drgloo/contracts/keybindings";
 import {
   foldSearchQuery,
+  isMessageWordMatch,
   PALETTE_MESSAGE_LIMIT,
   rankMessageMatches,
   splitSearchText,
@@ -20,7 +21,7 @@ import {
 } from "@drgloo/shared/paletteSearch";
 import { searchMatchHintLabel } from "@drgloo/shared/paletteSearchCopy";
 
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { T, useGT, useMessages } from "gt-react-native";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -52,11 +53,20 @@ import {
   useProjects,
   useQuietThreadShell,
 } from "../../state/entities";
+import { readNewThreadProject } from "../../state/new-thread-project";
 import { environmentPresentations } from "../../state/presentation";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { useThreadSearch } from "../../state/queries";
-import { requestThreadMessageJump } from "../threads/threadMessageJump";
+import { requestThreadMessageJump } from "@drgloo/client-runtime/thread-message-jump";
 import { useCanShareWithGuest } from "../threads/useCanShareWithGuest";
+import { useCanMoveThreads } from "../../state/threadHandoff";
+import { useCanMoveThreadWorkspace } from "../threads/useThreadWorkspace";
+import {
+  threadCanChangeProject,
+  threadCanStartHandoff,
+} from "@drgloo/client-runtime/state/peerLinks";
+import { threadRuntimeCanArchive } from "@drgloo/client-runtime/state/models";
+import { pickTriageEnvironment } from "@drgloo/client-runtime/state/triage-target";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { serverEnvironment } from "../../state/server";
@@ -64,7 +74,6 @@ import { useWorkspaceEnvironments } from "../../state/workspace";
 import { useSavedRemoteConnections } from "../../state/use-remote-environment-registry";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { ThreadSearchMatchExcerpt } from "../threads/thread-search-match";
-import { pickTriageEnvironment } from "../triage/triageTarget";
 import { useStartTriage } from "../triage/useStartTriage";
 import { useActiveNewTaskEnvironmentId } from "../../state/active-new-task";
 import {
@@ -247,9 +256,7 @@ export function CommandPalette(props: {
   const visitThread = useAtomCommand(threadEnvironment.visit, { reportFailure: false });
   const savePreferences = useAtomCommand(saveMobilePreferences);
   const boringSidebarEnabled = useAtomValue(mobilePreferencesAtom, (prefs) =>
-    AsyncResult.isSuccess(prefs) && prefs.value.labsWarningAccepted
-      ? prefs.value.boringSidebarEnabled === true
-      : null,
+    AsyncResult.isSuccess(prefs) ? prefs.value.boringSidebarEnabled === true : null,
   );
   const environments = useWorkspaceEnvironments();
   const { savedConnectionsById } = useSavedRemoteConnections();
@@ -304,10 +311,16 @@ export function CommandPalette(props: {
     triageEnvironmentId !== null &&
     serverConfigs.get(triageEnvironmentId)?.environment.capabilities.triage === true;
   const canShareWithGuest = useCanShareWithGuest(activeThreadRef?.environmentId ?? null);
-  const contentMatchByKey = new Map(
-    search.matches
-      .filter((match) => match.source === "user" || match.source === "assistant")
-      .map((match) => [scopedThreadKey(match.environmentId, match.threadId), match]),
+  const canMoveThreads = useCanMoveThreads(activeThreadRef?.environmentId ?? null);
+  const canMoveWorkspace = useCanMoveThreadWorkspace(activeThreadRef?.environmentId ?? null);
+  const contentMatchByKey = useMemo(
+    () =>
+      new Map(
+        search.matches
+          .filter((match) => match.source === "user" || match.source === "assistant")
+          .map((match) => [scopedThreadKey(match.environmentId, match.threadId), match]),
+      ),
+    [search.matches],
   );
   const items = useMemo(() => {
     const actions: CommandPaletteItem[] = [
@@ -359,6 +372,13 @@ export function CommandPalette(props: {
         title: gt("Scheduled tasks"),
         searchTerms: ["schedule", "automations", "recurring"],
         run: () => openSettings(navigation, "SettingsScheduledTasks"),
+      },
+      {
+        key: "tools",
+        kind: "action",
+        title: gt("MCP servers"),
+        searchTerms: ["tools", "mcp", "sign in", "oauth"],
+        run: () => openSettings(navigation, "SettingsTools"),
       },
       {
         key: "usage",
@@ -416,18 +436,20 @@ export function CommandPalette(props: {
         kind: "action",
         title: gt("New thread in {project}", { project: activeProject.title }),
         searchTerms: ["new task", "chat", "create"],
-        run: () =>
+        run: () => {
+          const project = readNewThreadProject(activeProject);
           selectDetail({
             name: "Thread",
             params: {
               draft: {
                 requestId: uuidv4(),
-                environmentId: activeProject.environmentId,
-                projectId: activeProject.id,
-                title: activeProject.title,
+                environmentId: project.environmentId,
+                projectId: project.id,
+                title: project.title,
               },
             },
-          }),
+          });
+        },
       });
     }
     if (activeThreadRef) {
@@ -435,8 +457,8 @@ export function CommandPalette(props: {
         ["files", gt("Go to file"), ["open", "files", "browse", "search"]],
         ["agents", gt("Agents"), ["subagents", "agents", "workers"]],
         ["terminal", gt("Open terminal"), ["shell", "console"]],
-        ["review", gt("Review changes"), ["diff", "git", "pull request"]],
-        ["copyThreadReference", gt("Copy PR link or thread"), ["reference", "clipboard"]],
+        ["review", gt("Review changes"), ["diff", "git", "pull request", "merge request"]],
+        ["copyThreadReference", gt("Copy PR link or thread"), ["mr", "reference", "clipboard"]],
       ] as const;
       actions.push(
         ...threadActions.map(([command, title, searchTerms]) => ({
@@ -454,6 +476,35 @@ export function CommandPalette(props: {
           title: gt("Share with guest"),
           searchTerms: ["share", "guest", "invite", "link", "teammate"],
           run: () => navigation.navigate("ThreadGuestShare", activeThreadRef),
+        });
+      }
+      if (
+        canMoveWorkspace &&
+        activeThread != null &&
+        threadCanChangeProject(activeThread) &&
+        threadRuntimeCanArchive(activeThread.runtime)
+      ) {
+        actions.push({
+          key: "moveWorkspace",
+          kind: "action",
+          title: gt("Move to project…"),
+          searchTerms: ["move", "project", "workspace", "folder"],
+          run: () =>
+            navigation.navigate("ThreadWorkspace", { ...activeThreadRef, mode: "project" }),
+        });
+      }
+      if (
+        canMoveThreads &&
+        activeThread != null &&
+        threadCanStartHandoff(activeThread.handoff) &&
+        threadRuntimeCanArchive(activeThread.runtime)
+      ) {
+        actions.push({
+          key: "continueElsewhere",
+          kind: "action",
+          title: gt("Continue on another machine"),
+          searchTerms: ["continue", "move", "hand off", "handoff", "machine", "environment"],
+          run: () => navigation.navigate("ThreadHandoff", activeThreadRef),
         });
       }
     }
@@ -530,6 +581,8 @@ export function CommandPalette(props: {
     environments.length,
     canTriage,
     canShareWithGuest,
+    canMoveThreads,
+    canMoveWorkspace,
     navigation,
     projects,
     runCommand,
@@ -561,20 +614,35 @@ export function CommandPalette(props: {
     search.query,
     rankedMessageKeys,
     PALETTE_MESSAGE_LIMIT,
+    {
+      locked: selection !== null || search.isSettled,
+      canLead: (key) =>
+        isMessageWordMatch(contentMatchByKey.get(key)?.quality) &&
+        (activeThread == null ||
+          key !== scopedThreadKey(activeThread.environmentId, activeThread.id)),
+    },
   );
   if (messageOrder !== shownOrder) setShownOrder(messageOrder);
+  const leadKey = leadFor(messageOrder, query);
   const messageMatchKeys = useMemo(
     () => messageOrder.keys.slice(0, messageOrder.shown),
     [messageOrder.keys, messageOrder.shown],
   );
   const results = useMemo(() => {
-    const ranked = filterCommandPaletteItems(items, query, messageMatchKeys, now);
+    const ranked = filterCommandPaletteItems(
+      items,
+      query,
+      messageMatchKeys,
+      now,
+      search.query === query.trim() ? contentMatchByKey : undefined,
+      leadKey,
+    );
     // Recent threads leave out the open one, which would always lead them.
     const activeKey = activeThread
       ? scopedThreadKey(activeThread.environmentId, activeThread.id)
       : null;
     return query.trim() ? ranked : ranked.filter((item) => item.key !== activeKey);
-  }, [activeThread, items, messageMatchKeys, now, query]);
+  }, [activeThread, contentMatchByKey, items, messageMatchKeys, leadKey, now, query, search.query]);
   const runResult = (item: CommandPaletteResult) => {
     const thread =
       item.kind === "thread" && query.trim() && !query.startsWith(">")
@@ -767,7 +835,7 @@ export function CommandPalette(props: {
                 }
                 renderItem={({ item, index }) => (
                   <>
-                    {index === firstMessageIndex ? (
+                    {item.fromMessages && !item.leads && !results[index - 1]?.fromMessages ? (
                       <Text
                         className="px-5 pt-2 text-xs text-foreground-muted"
                         style={{ height: SECTION_LABEL_HEIGHT }}

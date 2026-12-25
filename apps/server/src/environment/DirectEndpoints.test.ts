@@ -1,7 +1,8 @@
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { EnvironmentId } from "@drgloo/contracts";
+import { EnvironmentId } from "@drgloo/contracts/baseSchemas";
 import { it as effectIt } from "@effect/vitest";
+import * as NodeNet from "node:net";
 import * as HostProcess from "@drgloo/shared/HostProcess";
 import * as NodeModule from "node:module";
 import type * as NodeDns from "node:dns";
@@ -137,7 +138,7 @@ describe("resolveBoundEndpoints", () => {
     ]);
   });
 
-  it("skips container and VM networks, which only this machine reaches", () => {
+  it("skips container, VM, hotspot and VPN tunnel networks, which other devices rarely share", () => {
     const interfaces = {
       ...INTERFACES,
       docker0: virtualInterface("172.17.0.1"),
@@ -145,6 +146,8 @@ describe("resolveBoundEndpoints", () => {
       "br-lan": virtualInterface("192.168.10.20", "aa:bb:cc:dd:ee:20"),
       virbr0: virtualInterface("192.168.122.1"),
       "vEthernet (WSL)": virtualInterface("172.24.0.1"),
+      "LAN-Verbindung* 10": virtualInterface("192.168.137.1"),
+      utun40: virtualInterface("198.19.2.2"),
       bridge100: virtualInterface("192.168.64.1"),
       vmbr0: virtualInterface("192.168.1.20"),
       fhciowner: virtualInterface("10.221.0.1"),
@@ -644,4 +647,41 @@ describe("DirectEndpoints Tailscale Serve", () => {
       ),
     );
   });
+});
+
+describe("probeCloudMetadata", () => {
+  const probeAgainst = (onConnection: (socket: NodeNet.Socket) => void) =>
+    Effect.acquireRelease(
+      Effect.promise(
+        () =>
+          new Promise<NodeNet.Server>((resolve) => {
+            const server = NodeNet.createServer(onConnection);
+            server.listen(0, "127.0.0.1", () => resolve(server));
+          }),
+      ),
+      (server) => Effect.sync(() => server.close()),
+    ).pipe(
+      Effect.flatMap((server) =>
+        DirectEndpoints.probeCloudMetadata(
+          "127.0.0.1",
+          (server.address() as NodeNet.AddressInfo).port,
+        ),
+      ),
+    );
+
+  effectIt.effect("does not treat a bare TCP accept as a metadata service", () =>
+    Effect.gen(function* () {
+      expect(yield* probeAgainst((socket) => socket.destroy())).toBe(false);
+    }),
+  );
+
+  effectIt.effect("detects a metadata service that answers over HTTP", () =>
+    Effect.gen(function* () {
+      expect(
+        yield* probeAgainst((socket) =>
+          socket.once("data", () => socket.end("HTTP/1.0 401 Unauthorized\r\n\r\n")),
+        ),
+      ).toBe(true);
+    }),
+  );
 });

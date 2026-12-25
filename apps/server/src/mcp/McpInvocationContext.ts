@@ -1,15 +1,16 @@
+import type { AuthMcpClientAccess } from "@drgloo/contracts/auth";
+import type { EnvironmentId, ThreadId } from "@drgloo/contracts/baseSchemas";
+import type {
+  OrchestrationV2LinkedSender,
+  OrchestrationV2ThreadReference,
+} from "@drgloo/contracts/orchestrationV2";
+import { OrchestratorMcpFailure } from "@drgloo/contracts/orchestratorMcp";
 import {
-  type AuthMcpClientAccess,
-  type EnvironmentId,
   McpCapabilityUnavailableError,
-  OrchestratorMcpFailure,
   PreviewAutomationUnavailableError,
-  type ProviderInstanceId,
-  type ProviderInteractionMode,
-  type OrchestrationV2LinkedSender,
-  type RuntimeMode,
-  type ThreadId,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/previewAutomation";
+import type { ProviderInstanceId } from "@drgloo/contracts/providerInstance";
+import type { ProviderInteractionMode, RuntimeMode } from "@drgloo/contracts/providerPolicy";
 import * as Context from "effect/Context";
 import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -184,6 +185,12 @@ export interface McpInvocationScope {
   /** Set from `tempo-tool-exposure` when an ACP client defers optional Tempo MCP tools. */
   readonly toolExposure?: McpToolExposureMode | undefined;
 }
+
+/** The thread whose agent is calling: one here, or a linked environment's calling through its link. */
+export const callerThread = (
+  scope: Pick<McpInvocationScope, "thread" | "client">,
+): OrchestrationV2ThreadReference | undefined =>
+  scope.thread === undefined ? scope.client?.senderThread : { threadId: scope.thread.threadId };
 
 /**
  * Tempo renders `tempo-thread://` links as thread chips. Other MCP clients cannot open them, so

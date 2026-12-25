@@ -1,11 +1,91 @@
 import { splitsSurrogatePair } from "@drgloo/shared/assistantCitations";
+import { sourceControlClients } from "@drgloo/client-runtime/source-control-clients";
+import {
+  linkedPullRequestMenuIcon as resolveLinkedPullRequestMenuIcon,
+  MAX_LINKED_PR_SUBTITLE_LENGTH,
+  truncateEnd,
+} from "@drgloo/client-runtime/thread-pull-requests";
+import type { VcsStatusResult } from "@drgloo/contracts/git";
+import type { ThreadPullRequestLink } from "@drgloo/contracts/threadPullRequest";
+import { mFallback, msg } from "gt-react-native";
+
+import type { AppSymbolName, SFSymbol } from "../../components/ui/AppSymbol";
+import type { MessageResolver } from "../../i18n/messages";
+import { pullRequestStatus } from "../pull-requests/pullRequestStatus";
+
+export function linkedPullRequestMenuIcon(
+  link: ThreadPullRequestLink,
+): Extract<AppSymbolName, SFSymbol> {
+  return resolveLinkedPullRequestMenuIcon(link);
+}
+
+export function linkedPullRequestMenuSubtitle(
+  link: ThreadPullRequestLink,
+  resolve: MessageResolver = mFallback,
+): string {
+  if (link.snapshot === null) {
+    return resolve(msg("Waiting for host state"));
+  }
+  return truncateEnd(
+    `${pullRequestStatus(link.snapshot, resolve).label} · ${link.snapshot.title}`,
+    MAX_LINKED_PR_SUBTITLE_LENGTH,
+  );
+}
+
+export function compactMenuStatus(
+  gitStatus: VcsStatusResult | null,
+  resolve: MessageResolver = mFallback,
+): string {
+  if (!gitStatus) {
+    return resolve(msg("Checking status"));
+  }
+  if (!gitStatus.isRepo) {
+    return resolve(msg("Not a repo"));
+  }
+
+  const parts: string[] = [];
+  if (gitStatus.hasWorkingTreeChanges) {
+    const fileCount = gitStatus.workingTree.fileCount ?? gitStatus.workingTree.files.length;
+    parts.push(
+      resolve(
+        msg("{count, plural, one {{count} changed} other {{count} changed}}", { count: fileCount }),
+      ),
+    );
+  } else if (gitStatus.aheadCount === 0 && gitStatus.behindCount === 0) {
+    parts.push(resolve(msg("Clean", { $context: "git working tree has no changes" })));
+  }
+  if (gitStatus.aheadCount > 0) {
+    parts.push(
+      resolve(
+        msg("{count, plural, one {{count} ahead} other {{count} ahead}}", {
+          count: gitStatus.aheadCount,
+        }),
+      ),
+    );
+  }
+  if (gitStatus.behindCount > 0) {
+    parts.push(
+      resolve(
+        msg("{count, plural, one {{count} behind} other {{count} behind}}", {
+          count: gitStatus.behindCount,
+        }),
+      ),
+    );
+  }
+  if (gitStatus.pr?.state === "open") {
+    const { shortLabel } = sourceControlClients.get(
+      gitStatus.sourceControlProvider?.kind,
+    ).changeRequest;
+    parts.push(`${shortLabel} #${gitStatus.pr.number}`);
+  }
+
+  return parts.join(" · ");
+}
 
 const REGIONAL_INDICATOR = /^\p{RI}$/u;
 const EMOJI_SEQUENCE =
   /\p{Extended_Pictographic}[\p{Grapheme_Extend}\p{Emoji_Modifier}]*(?:\u200d\p{Extended_Pictographic}[\p{Grapheme_Extend}\p{Emoji_Modifier}]*)*/gu;
 
-// Regional indicators pair into flags from the start of their run, so an odd
-// count before the offset means it falls inside a flag.
 function splitsFlag(value: string, offset: number): boolean {
   let before = 0;
   while (REGIONAL_INDICATOR.test(value.slice(offset - 2 * before - 2, offset - 2 * before))) {
@@ -30,7 +110,6 @@ function truncateMiddle(value: string, maxLength: number): string {
     if (start < headLength && headLength < end) headEnd = start;
     if (tailStart < end) tailFrom = end;
   }
-  // Drop a letter whose marks cross the head cut, so the head never grows.
   if (/^\p{M}/u.test(value.slice(headEnd))) {
     headEnd = value.slice(0, headEnd).search(/\P{M}?\p{M}*$/u);
   }

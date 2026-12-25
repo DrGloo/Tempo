@@ -1,12 +1,10 @@
 import type { ConnectionRouteKind, EnvironmentConnectionPhase } from "./connection/index.ts";
 import { linkBackOffer } from "./linkBatch.ts";
 import { peerLinkHealth, type PeerLinkHealth } from "./state/peerLinks.ts";
-import {
-  AuthMcpClientAccess,
-  type EnvironmentId,
-  type EnvironmentMachineKind,
-  type PeerLinkSummary,
-} from "@drgloo/contracts";
+import { AuthMcpClientAccess } from "@drgloo/contracts/auth";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import type { EnvironmentMachineKind } from "@drgloo/contracts/environment";
+import type { PeerLinkSummary } from "@drgloo/contracts/peerLink";
 import { normalizeSearchText } from "@drgloo/shared/searchRanking";
 import type * as DateTime from "effect/DateTime";
 

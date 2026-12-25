@@ -1,7 +1,6 @@
 import { pushHooksApprovalRows } from "@drgloo/client-runtime/state/thread-requests";
-import type { ProviderApprovalPushHooks } from "@drgloo/contracts";
-
-import { useMessages } from "~/i18n/messages";
+import type { ProviderApprovalPushHooks } from "@drgloo/contracts/providerPolicy";
+import { useMessages } from "gt-react";
 
 /** The branch and hooks a push hooks approval names, under its question. */
 export function PushHooksApprovalDetails({ pushHooks }: { pushHooks: ProviderApprovalPushHooks }) {

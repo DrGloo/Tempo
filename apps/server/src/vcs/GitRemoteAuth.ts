@@ -8,7 +8,7 @@ import {
   definition as gitHubDefinition,
   settings as gitHubSettings,
 } from "@drgloo/source-control-github/shared/definition";
-import { requireSettingsSecretLiteral } from "@drgloo/contracts";
+import { requireSettingsSecretLiteral } from "@drgloo/contracts/settingsSecretValue";
 import * as HostProcess from "@drgloo/shared/HostProcess";
 import * as Base64 from "effect/encoding/Base64";
 import * as Effect from "effect/Effect";

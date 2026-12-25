@@ -1,4 +1,4 @@
-import { AuthOrchestrationOperateScope, AuthOrchestrationReadScope } from "@drgloo/contracts";
+import { AuthOrchestrationOperateScope, AuthOrchestrationReadScope } from "@drgloo/contracts/auth";
 import { decodeOtlpTraceRecords } from "@drgloo/shared/observability";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";

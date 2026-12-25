@@ -1,4 +1,5 @@
-import type { ProviderDriverKind, ServerProvider } from "@drgloo/contracts";
+import type { ProviderDriverKind } from "@drgloo/contracts/providerInstance";
+import type { ServerProvider } from "@drgloo/contracts/server";
 
 import type { ProviderInstance } from "@drgloo/provider-core/server/driver";
 import type { ServerProviderDraft } from "@drgloo/provider-core/server/snapshotProbe";

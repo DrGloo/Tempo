@@ -4,7 +4,7 @@
  *
  * @module provider-fx/client
  */
-import { ProviderDriverKind } from "@drgloo/contracts";
+import { ProviderDriverKind } from "@drgloo/contracts/providerInstance";
 import { defineProviderClient } from "@drgloo/provider-core/client";
 
 import { FxSettings } from "./settings.ts";

@@ -1,4 +1,4 @@
-import type { ContextMenuItem, ContextMenuSource } from "@drgloo/contracts";
+import type { ContextMenuItem, ContextMenuSource } from "@drgloo/contracts/ipc";
 import { m } from "~/i18n/messages";
 import {
   type SourceControlDefinition,

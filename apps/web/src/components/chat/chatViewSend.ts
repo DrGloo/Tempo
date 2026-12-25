@@ -1,18 +1,14 @@
-import {
-  CommandId,
-  type EnvironmentId,
-  type ModelSelection,
-  type ScopedThreadRef,
-  type ThreadId,
-  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
-} from "@drgloo/contracts";
+import { CommandId, type EnvironmentId, type ThreadId } from "@drgloo/contracts/baseSchemas";
+import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@drgloo/contracts/chatAttachment";
+import type { ScopedThreadRef } from "@drgloo/contracts/environment";
+import type { ModelSelection } from "@drgloo/contracts/modelSelection";
 import {
   wasBootstrapThreadDeleted,
   wasBootstrapThreadNotCreated,
 } from "@drgloo/client-runtime/errors";
-import { Atom } from "effect/reactivity";
-import { m, type MessageResolver } from "~/i18n/messages";
+import * as Atom from "effect/reactivity/Atom";
 import { msg } from "gt-react";
+import { m, type MessageResolver } from "~/i18n/messages";
 import {
   squashAtomCommandFailure,
   type AtomCommandResult,

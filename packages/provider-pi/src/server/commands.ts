@@ -1,4 +1,4 @@
-import { type ServerProviderSkill, type ServerProviderSlashCommand } from "@drgloo/contracts";
+import type { ServerProviderSkill, ServerProviderSlashCommand } from "@drgloo/contracts/server";
 import * as Predicate from "effect/Predicate";
 
 // Pi RPC get_commands omits TUI builtins. Advertise /compact so Tempo can map it to RPC compact.

@@ -1,5 +1,5 @@
 import { Alert, AlertDescription } from "../ui/alert";
-import type { AuthSessionState } from "@drgloo/contracts";
+import type { AuthSessionState } from "@drgloo/contracts/auth";
 import { squashAtomCommandFailure } from "@drgloo/client-runtime/state/runtime";
 import { msg, T, useGT, Var } from "gt-react";
 import React, { startTransition, useEffect, useEffectEvent, useRef, useState } from "react";

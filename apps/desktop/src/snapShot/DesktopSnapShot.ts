@@ -1,24 +1,26 @@
-import { pipe } from "effect/Function";
+import * as Function from "effect/Function";
 import {
-  DEFAULT_CLIENT_SETTINGS,
   DesktopPendingSnapShot,
-  isModifierPairShortcut,
-  snapShotModifierPairLabel,
-  snapShotShortcutModifierPair,
+  DesktopSnapShotSetupAction,
   type DesktopSnapShot as DesktopSnapShotValue,
   type DesktopSnapShotShortcutAvailability,
   type DesktopSnapShotState,
-  DesktopSnapShotSetupAction,
   type DesktopCaptureConfigRequest,
   type DesktopCaptureConfigPreview,
   type DesktopCaptureConfigApplied,
+  type DesktopSnapShotEvent,
+  type DesktopSnapShotId,
+} from "@drgloo/contracts/ipc";
+import {
+  DEFAULT_CLIENT_SETTINGS,
+  isModifierPairShortcut,
+  snapShotModifierPairLabel,
+  snapShotShortcutModifierPair,
   type ClientSettings,
   type SnapShotModifier,
   type SnapShotModifierPairShortcut,
   type SnapShotShortcut,
-  type DesktopSnapShotEvent,
-  type DesktopSnapShotId,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/settings";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -499,11 +501,10 @@ async function captureSource({
       if (!active) {
         throw new DesktopSnapShotError({ operation: "window-unavailable", captureId });
       }
-      ({ source, png } = await captureMacWindowSnapshot(
-        active,
-        imageTempPath,
-        snapShotThumbnailSize(active),
-      ));
+      ({ active, source, png } = await captureMacWindowSnapshot(active, imageTempPath, {
+        width: MAX_CAPTURE_WIDTH,
+        height: MAX_CAPTURE_HEIGHT,
+      }));
       imageTempReady = true;
     } else if (mode === "direct") {
       if (!active) {
@@ -1329,7 +1330,7 @@ export const make = Effect.gen(function* () {
             snapShotShortcutModifierPair(shortcut),
             onCurrentShortcut,
             () => {
-              void pipe(
+              void Function.pipe(
                 snapShotShortcutRegistrationFailureMessage(shortcut, environment.platform),
                 setShortcutFailure,
                 runPromise,
@@ -1429,11 +1430,10 @@ export const make = Effect.gen(function* () {
             });
           yield* Effect.tryPromise({
             try: () =>
-              captureMacWindowSnapshot(
-                active,
-                path.join(directory, "test.png"),
-                snapShotThumbnailSize(active),
-              ),
+              captureMacWindowSnapshot(active, path.join(directory, "test.png"), {
+                width: MAX_CAPTURE_WIDTH,
+                height: MAX_CAPTURE_HEIGHT,
+              }),
             catch: (cause) =>
               new DesktopSnapShotSetupError({
                 action,

@@ -1,8 +1,9 @@
 import type { FileDiffMetadata } from "@pierre/diffs";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import type { PullRequestRef } from "@drgloo/contracts/pullRequest";
 import { useMessages } from "~/i18n/messages";
-import type { EnvironmentId, PullRequestRef } from "@drgloo/contracts";
 import { RegistryContext } from "@effect/atom-react";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useContext, useState } from "react";
 
 import { getRenderablePatch, resolveFileDiffPath } from "~/lib/diffRendering";

@@ -1,5 +1,6 @@
 import { sourceControlClients } from "@drgloo/client-runtime/source-control-clients";
-import { SOURCE_CONTROL_MEDIA_ASSET, type EnvironmentId } from "@drgloo/contracts";
+import { SOURCE_CONTROL_MEDIA_ASSET } from "@drgloo/contracts/assets";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
 import type { FilePreviewItem } from "../../components/ui/FilePreviewModal.types";
 import type { AssetUrlState } from "../../state/asset-url-state";
 

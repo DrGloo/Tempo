@@ -1,6 +1,10 @@
 import { thrownErrorMessage } from "@drgloo/client-runtime/errors";
+import type {
+  DesktopBridge,
+  DesktopUpdateChannel,
+  DesktopUpdateState,
+} from "@drgloo/contracts/ipc";
 import { m } from "~/i18n/messages";
-import type { DesktopBridge, DesktopUpdateChannel, DesktopUpdateState } from "@drgloo/contracts";
 import { acceptsTrackSwitchRelease } from "@drgloo/shared/cliRelease";
 import { msg } from "gt-react";
 

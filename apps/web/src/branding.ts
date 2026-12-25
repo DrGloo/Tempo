@@ -1,4 +1,4 @@
-import type { DesktopAppBranding } from "@drgloo/contracts";
+import type { DesktopAppBranding } from "@drgloo/contracts/ipc";
 import { formatAppDisplayName, resolveWebAppStageLabel } from "./branding.logic";
 
 function readInjectedDesktopAppBranding(): DesktopAppBranding | null {

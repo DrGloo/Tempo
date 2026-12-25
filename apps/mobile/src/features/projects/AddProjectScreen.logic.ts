@@ -1,6 +1,7 @@
 import { canCreateProjectInEnvironment } from "@drgloo/client-runtime/operations/projects";
 import type { EnvironmentConnectionPhase } from "@drgloo/client-runtime/connection";
-import { type EnvironmentId, FilesystemBrowseError } from "@drgloo/contracts";
+import { type EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import { FilesystemBrowseError } from "@drgloo/contracts/filesystem";
 import * as Schema from "effect/Schema";
 
 import { newTaskFlowKey } from "../threads/new-task-flow-state";

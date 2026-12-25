@@ -1,3 +1,5 @@
+import * as Cause from "effect/Cause";
+import * as Dialog from "../../components/ui/Dialog";
 import { groupDraft, threadGroupEdits } from "@drgloo/client-runtime/thread-group-editor";
 import { m, type MessageResolver } from "../../i18n/messages";
 import { errorDisplayMessage } from "@drgloo/client-runtime/errors";
@@ -7,15 +9,19 @@ import {
   threadGroupEditTargets,
   threadGroupName,
 } from "@drgloo/client-runtime/state/thread-groups";
-import { AuthOrchestrationOperateScope, type ThreadGroup } from "@drgloo/contracts";
-import * as Cause from "effect/Cause";
+import {
+  resolveThreadGroupHeadingAction,
+  type ThreadGroupHeadingAction,
+  type ThreadListGroupHeading,
+} from "@drgloo/client-runtime/state/thread-list";
+import { AuthOrchestrationOperateScope } from "@drgloo/contracts/auth";
+import type { ThreadGroup } from "@drgloo/contracts/orchestrationV2";
 import { msg } from "gt-react-native";
-
-import * as Dialog from "../../components/ui/Dialog";
 import { uuidv4 } from "../../lib/uuid";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { readEnvironmentScope } from "../../state/session";
 import { environmentThreadShells, threadEnvironment } from "../../state/threads";
+import type { BulkThreadListHandlers } from "./ThreadListSelectionBar";
 
 // Native menus and prompts call these outside React, as the web dialog's actions do.
 
@@ -146,4 +152,48 @@ export function ungroupThreadGroup(group: ThreadGroup, m: MessageResolver) {
       void setThreadGroups(targets.map((thread) => ({ thread, group: null })));
     },
   });
+}
+
+export type ThreadGroupHeadingChoice =
+  | Exclude<ThreadGroupHeadingAction, "snooze">
+  | { readonly snoozedUntil: string };
+
+/** A group heading's Pin, Settle, Snooze and Wake run the bulk thread actions on its threads. */
+export function runThreadGroupHeadingAction(
+  heading: ThreadListGroupHeading,
+  choice: ThreadGroupHeadingChoice,
+  actions: Pick<
+    BulkThreadListHandlers,
+    | "pinThreads"
+    | "unpinThreads"
+    | "settleThreads"
+    | "unsettleThreads"
+    | "snoozeThreads"
+    | "unsnoozeThreads"
+  >,
+  m: MessageResolver,
+) {
+  const plan = resolveThreadGroupHeadingAction({
+    heading,
+    action: typeof choice === "string" ? choice : "snooze",
+    threads: liveThreads(),
+    now: new Date().toISOString(),
+  });
+  switch (plan.kind) {
+    case "pin":
+      return void actions.pinThreads(plan.threads);
+    case "unpin":
+      return void actions.unpinThreads(plan.threads);
+    case "settle":
+      return void actions.settleThreads(plan.threads);
+    case "unsettle":
+      return void actions.unsettleThreads(plan.threads);
+    case "unsnooze":
+      return void actions.unsnoozeThreads(plan.threads);
+    case "snooze":
+      if (typeof choice !== "string") void actions.snoozeThreads(plan.threads, choice.snoozedUntil);
+      return;
+    case "cannot-snooze":
+      Dialog.alert(m(msg("Could not snooze group")), m(plan.reason));
+  }
 }

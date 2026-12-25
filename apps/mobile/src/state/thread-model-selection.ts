@@ -5,14 +5,11 @@ import {
   squashAtomCommandFailure,
 } from "@drgloo/client-runtime/state/runtime";
 import { errorDisplayMessage } from "@drgloo/client-runtime/errors";
+import { AuthOrchestrationOperateScope } from "@drgloo/contracts/auth";
+import type { EnvironmentId, ThreadId } from "@drgloo/contracts/baseSchemas";
+import type { ModelSelection } from "@drgloo/contracts/modelSelection";
 import { type MessageResolver } from "../i18n/messages";
-import {
-  AuthOrchestrationOperateScope,
-  type EnvironmentId,
-  type ModelRouting,
-  type ModelSelection,
-  type ThreadId,
-} from "@drgloo/contracts";
+import { type ModelRouting } from "@drgloo/contracts/autoRouting";
 
 import { scopedThreadKey } from "../lib/scopedEntities";
 import * as Dialog from "../components/ui/Dialog";

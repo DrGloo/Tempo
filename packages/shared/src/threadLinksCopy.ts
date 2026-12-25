@@ -1,6 +1,7 @@
-import type { EnvironmentId, ScopedThreadRef } from "@drgloo/contracts";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@drgloo/contracts/environment";
 import { mFallback, msg } from "gt-i18n";
-import type { MessageResolver } from "./messageResolver.ts";
+import { type MessageResolver } from "./messageResolver.ts";
 
 import {
   formatThreadLink,

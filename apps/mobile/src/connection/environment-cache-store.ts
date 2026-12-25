@@ -1,33 +1,32 @@
-import { decodeShellSnapshotDeferringPullRequests } from "@drgloo/client-runtime/state/shell";
 import {
   ORCHESTRATION_CACHE_SCHEMA_VERSION,
   COMPACT_THREAD_CACHE_SCHEMA_VERSION,
-  StoredOrchestrationShellSnapshot,
   decodeStoredThreadSnapshot,
   Persistence,
+  makeServerConfigReuse,
   makeStoredShellSnapshotEncoder,
   makeStoredThreadSnapshotEncoder,
   makeThreadCacheWriteOrder,
+  storedThreadIsOlderThan,
+  yieldToHostTimer,
 } from "@drgloo/client-runtime/platform";
-import {
-  type EnvironmentId,
-  ServerConfig,
-  ServerProviders,
-  ThreadId,
-  VcsListRefsResult,
-} from "@drgloo/contracts";
+import { decodeStoredShellSnapshot } from "@drgloo/client-runtime/state/shell";
+import { type EnvironmentId, ThreadId } from "@drgloo/contracts/baseSchemas";
+import { VcsListRefsResult } from "@drgloo/contracts/git";
+import { ServerConfig, ServerProviders } from "@drgloo/contracts/server";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
+import { compressText } from "../native/textCompression";
+import * as MobileDatabase from "../persistence/mobile-database";
 import {
   clearBootSnapshotEnvironment,
   readBootSnapshotSync,
   updateBootSnapshot,
 } from "../persistence/boot-snapshot";
 import { onPostLaunchIdleReady } from "../features/home/home-launch-splash";
-import * as MobileDatabase from "../persistence/mobile-database-service";
 import { waitUntilScrollIdle } from "../lib/list-scroll-activity";
 import {
   attachProjectFaviconDatabase,
@@ -35,25 +34,7 @@ import {
 } from "../lib/projectFaviconDatabaseCache";
 import { forgetEnvironmentLaunchHint, refreshLaunchHintForEnvironment } from "./launch-hint";
 
-// React Native's setImmediate is a microtask, so a zero-delay timer is what yields to the host.
-const yieldToHostTimer = Effect.callback<void>((resume) => {
-  const timer = setTimeout(() => resume(Effect.void), 0);
-  return Effect.sync(() => clearTimeout(timer));
-});
 const yieldToScrollIdle = yieldToHostTimer.pipe(Effect.andThen(waitUntilScrollIdle));
-const decodeShellEnvelope = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(
-    StoredOrchestrationShellSnapshot.mapFields((fields) => ({
-      ...fields,
-      snapshot: Schema.Unknown,
-    })),
-  ),
-);
-const decodeStoredShellSnapshot = Effect.fnUntraced(function* (raw: string) {
-  const stored = yield* decodeShellEnvelope(raw);
-  const snapshot = yield* decodeShellSnapshotDeferringPullRequests(stored.snapshot);
-  return { ...stored, snapshot };
-});
 
 const SERVER_CONFIG_CACHE_SCHEMA_VERSION = 1;
 const VCS_REFS_CACHE_SCHEMA_VERSION = 1;
@@ -306,17 +287,29 @@ function loadDecodedCache<A, B, E>(input: {
   );
 }
 
-const makeInternal = Effect.fn("MobileEnvironmentCacheStore.make")(function* () {
+const makeInternal = Effect.fn("MobileEnvironmentCacheStore.make")(function* (
+  compress: (text: string) => Promise<string | Uint8Array> = compressText,
+) {
   const database = yield* MobileDatabase.MobileDatabase;
   attachProjectFaviconDatabase(database);
   const encodeStoredShellSnapshot = makeStoredShellSnapshotEncoder({
     yieldToHost: yieldToScrollIdle,
   });
   const serverConfigEncoder = makeStoredServerConfigEncoder();
-  const encodeStoredThreadSnapshot = makeStoredThreadSnapshotEncoder({
+  const serverConfigReuse = makeServerConfigReuse();
+  const encodeThreadText = makeStoredThreadSnapshotEncoder({
     format: "compact",
     yieldToHost: yieldToScrollIdle,
   });
+  const packThread = (text: string) =>
+    Effect.tryPromise({
+      try: () => compress(text),
+      catch: (cause) => persistenceError("save-thread", cause),
+    });
+  const encodeStoredThreadSnapshot = (stored: Parameters<typeof encodeThreadText>[0]) =>
+    encodeThreadText(stored).pipe(
+      Effect.flatMap((text) => Effect.transposeOption(Option.map(text, packThread))),
+    );
   const threadWriteOrder = makeThreadCacheWriteOrder();
 
   let faviconHydrateScheduled = false;
@@ -462,6 +455,35 @@ const makeInternal = Effect.fn("MobileEnvironmentCacheStore.make")(function* () 
         }),
       );
     }),
+    saveThreadIfNewer: Effect.fn("MobileEnvironmentCache.saveThreadIfNewer")(
+      function* (environmentId, snapshot, wanted) {
+        const threadId = snapshot.projection.thread.id;
+        yield* waitUntilScrollIdle;
+        if (!wanted()) return false;
+        const payload = yield* encodeStoredThreadSnapshot({
+          environmentId,
+          threadId,
+          snapshot,
+        }).pipe(Effect.mapError((cause) => persistenceError("save-thread", cause)));
+        if (Option.isNone(payload)) return false;
+        const stored = yield* database
+          .loadCache(environmentId, "thread", threadId)
+          .pipe(Effect.mapError(mapDatabaseError("save-thread")));
+        // This app is the store's only writer, and `wanted` rules out its own readers.
+        if (!wanted() || !storedThreadIsOlderThan(Option.getOrUndefined(stored), snapshot))
+          return false;
+        yield* database
+          .saveCache(
+            environmentId,
+            "thread",
+            threadId,
+            COMPACT_THREAD_CACHE_SCHEMA_VERSION,
+            payload.value,
+          )
+          .pipe(Effect.mapError(mapDatabaseError("save-thread")));
+        return true;
+      },
+    ),
     removeThread: Effect.fn("MobileEnvironmentCache.removeThread")((environmentId, threadId) => {
       threadWriteOrder.removeThread(environmentId, threadId);
       clearBootThreadCursor(environmentId, threadId);
@@ -476,9 +498,15 @@ const makeInternal = Effect.fn("MobileEnvironmentCacheStore.make")(function* () 
         kind: "server-config",
         cacheKey: "config",
         operation: "load-server-config",
-        decode: decodeStoredServerConfig,
-        select: (stored) =>
-          stored.environmentId === environmentId ? Option.some(stored.config) : Option.none(),
+        decode: (raw) =>
+          serverConfigReuse.load(environmentId, raw, (text) =>
+            decodeStoredServerConfig(text).pipe(
+              Effect.map((stored) =>
+                stored.environmentId === environmentId ? Option.some(stored.config) : Option.none(),
+              ),
+            ),
+          ),
+        select: (config) => config,
       }),
     ),
     saveServerConfig: Effect.fn("MobileEnvironmentCache.saveServerConfig")(
@@ -501,6 +529,7 @@ const makeInternal = Effect.fn("MobileEnvironmentCacheStore.make")(function* () 
             payload,
           )
           .pipe(Effect.mapError(mapDatabaseError("save-server-config")));
+        serverConfigReuse.forget(environmentId);
       },
     ),
     loadVcsRefs: Effect.fn("MobileEnvironmentCache.loadVcsRefs")((environmentId, cwd) =>
@@ -546,6 +575,7 @@ const makeInternal = Effect.fn("MobileEnvironmentCacheStore.make")(function* () 
       threadWriteOrder.clearEnvironment(environmentId);
       clearBootSnapshotEnvironment(environmentId);
       forgetEnvironmentLaunchHint(environmentId);
+      serverConfigReuse.forget(environmentId);
       return Effect.promise(() => projectFaviconDatabaseCache.clearEnvironment(environmentId)).pipe(
         Effect.andThen(database.clearEnvironmentCache(environmentId)),
         Effect.mapError(mapDatabaseError("clear-environment")),

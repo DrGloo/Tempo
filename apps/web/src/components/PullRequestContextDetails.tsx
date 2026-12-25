@@ -1,4 +1,4 @@
-import type { PullRequestContextMetadata } from "@drgloo/contracts";
+import type { PullRequestContextMetadata } from "@drgloo/contracts/composerContext";
 import { sourceControlClients } from "@drgloo/client-runtime/source-control-clients";
 import { useGT } from "gt-react";
 import { useMessages } from "~/i18n/messages";

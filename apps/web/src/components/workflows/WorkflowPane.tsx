@@ -1,6 +1,7 @@
 import { scopeThreadRef } from "@drgloo/client-runtime/environment";
 import { workflowReferenceLabel } from "@drgloo/client-runtime/workflows";
-import { EnvironmentId, ThreadId, type WorkflowRunReference } from "@drgloo/contracts";
+import { EnvironmentId, ThreadId } from "@drgloo/contracts/baseSchemas";
+import { type WorkflowRunReference } from "@drgloo/contracts/workflow";
 import { useGT } from "gt-react";
 import { BotIcon, Maximize2Icon, XIcon } from "lucide-react";
 

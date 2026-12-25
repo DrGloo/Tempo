@@ -10,7 +10,10 @@ export const THEME_FRAGMENT_KEY = "tempo-theme";
 
 export const CONTAIN_SCROLL_FRAGMENT_KEY = "tempo-contain-scroll";
 
+export const INERT_LINKS_FRAGMENT_KEY = "tempo-inert-links";
+
 export const FILE_PREVIEW_SCROLL_METHOD = "tempo/notifications/file-preview-scroll";
 export const FILE_PREVIEW_RESTORE_SCROLL_METHOD = "tempo/file-preview/restore-scroll";
 export const FILE_PREVIEW_SCROLL_RESTORED_METHOD =
   "tempo/notifications/file-preview-scroll-restored";
+export const SELECTION_METHOD = "tempo/notifications/selection";

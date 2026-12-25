@@ -7,7 +7,7 @@ import {
   deviceToolUpdatePolicy,
 } from "@drgloo/client-runtime/state/device";
 import { useIsFocused, useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { EnvironmentId, ThreadId } from "@drgloo/contracts";
+import { EnvironmentId, ThreadId } from "@drgloo/contracts/baseSchemas";
 import * as Cause from "effect/Cause";
 import { msg, T, useGT, useMessages } from "gt-react-native";
 import { useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";

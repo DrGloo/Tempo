@@ -4,17 +4,13 @@ import {
   previewAutoLeadRoute,
 } from "@drgloo/client-runtime/auto-mode";
 import { resolveProviderInstanceDisplayName } from "@drgloo/client-runtime/state/provider-instance-display";
-import type {
-  AutoRouteBlockedResult,
-  ModelRouting,
-  ModelSelection,
-  OrchestrationV2Run,
-  ProjectId,
-  ProviderInstanceId,
-  RuntimeMode,
-  ServerConfig,
-  ServerProvider,
-} from "@drgloo/contracts";
+import { type AutoRouteBlockedResult, type ModelRouting } from "@drgloo/contracts/autoRouting";
+import { type ProjectId } from "@drgloo/contracts/baseSchemas";
+import { type ModelSelection } from "@drgloo/contracts/modelSelection";
+import { type OrchestrationV2Run } from "@drgloo/contracts/orchestrationV2";
+import { type ProviderInstanceId } from "@drgloo/contracts/providerInstance";
+import { type RuntimeMode } from "@drgloo/contracts/providerPolicy";
+import { type ServerConfig, type ServerProvider } from "@drgloo/contracts/server";
 import { AUTO_ROUTING_FILTER_REASON_COPY } from "@drgloo/shared/autoRoutingCopy";
 import type { NewThreadDefaults } from "@drgloo/shared/projectSettings";
 import { msg } from "gt-react-native";

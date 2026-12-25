@@ -1,5 +1,6 @@
+import { foldSearchText } from "@drgloo/shared/path";
 import { thrownErrorMessage } from "@drgloo/client-runtime/errors";
-import type { ContextMenuSource } from "@drgloo/contracts";
+import type { ContextMenuSource } from "@drgloo/contracts/ipc";
 import { contextMenuSourceOf } from "../../contextMenuSource";
 import { useMessages } from "~/i18n/messages";
 import { settingsScopeEnvironmentLabels } from "./settingsScopeAxis";
@@ -213,9 +214,9 @@ export function ArchivedThreadsPanel() {
   })();
 
   const filteredGroups = (() => {
-    const query = searchQuery.trim().toLocaleLowerCase();
+    const query = foldSearchText(searchQuery.trim());
     const foldedQuery = foldSearchQuery(searchQuery);
-    const matches = (text: string) => text.toLocaleLowerCase().includes(query);
+    const matches = (text: string) => foldSearchText(text).includes(query);
     const filtered = [];
     let firstRow = 0;
     for (const group of archivedGroups) {

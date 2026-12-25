@@ -11,7 +11,7 @@ import {
   type WorkflowFeedRow,
   type WorkflowRunNode,
 } from "@drgloo/client-runtime/workflows";
-import type { WorkflowQuestion } from "@drgloo/contracts";
+import type { WorkflowQuestion } from "@drgloo/contracts/workflow";
 import { useGT, useMessages } from "gt-react-native";
 import type { ReactNode } from "react";
 import { Pressable, StyleSheet, View } from "react-native";

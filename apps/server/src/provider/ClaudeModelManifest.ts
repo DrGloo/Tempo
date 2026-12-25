@@ -1,4 +1,4 @@
-import { TrimmedNonEmptyString } from "@drgloo/contracts";
+import { TrimmedNonEmptyString } from "@drgloo/contracts/baseSchemas";
 import { compareSemverVersions, parseSemver } from "@drgloo/shared/semver";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";

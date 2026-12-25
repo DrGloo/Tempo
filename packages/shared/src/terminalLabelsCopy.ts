@@ -1,4 +1,4 @@
-import type { TerminalSummary } from "@drgloo/contracts";
+import type { TerminalSummary } from "@drgloo/contracts/terminal";
 import { mFallback, msg } from "gt-i18n";
 
 import type { MessageResolver } from "./messageResolver.ts";

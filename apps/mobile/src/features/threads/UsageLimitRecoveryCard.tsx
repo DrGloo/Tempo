@@ -1,9 +1,12 @@
 import { squashAtomCommandFailure } from "@drgloo/client-runtime/state/runtime";
 import { errorDisplayMessage } from "@drgloo/client-runtime/errors";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import type { EnvironmentThreadShell } from "@drgloo/client-runtime/state/shell";
-import { limitRecoveryOwnsSnooze } from "@drgloo/client-runtime/state/thread-execution";
-import type { EnvironmentId } from "@drgloo/contracts";
+import {
+  limitRecoveryOwnsSnooze,
+  threadLimitNoticeResetAt,
+} from "@drgloo/client-runtime/state/thread-execution";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
 import {
   CHATGPT_USAGE_LIMIT_CODE,
   CHATGPT_USAGE_URL,
@@ -19,7 +22,7 @@ import { Pressable, View } from "react-native";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import { ProviderIcon } from "../../components/ProviderIcon";
 import { AppText as Text } from "../../components/ui/AppText";
-import { useDeadlinePassed } from "../../lib/clock";
+import { useDeadlinePassed, useNowAfter } from "../../lib/clock";
 import { notifyClipboardWriteStart } from "../../lib/clipboardWriteObserver";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -36,16 +39,20 @@ export function UsageLimitRecoveryCard({
   const updateMetadata = useAtomCommand(threadEnvironment.updateMetadata);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const resetAt = thread.runtime?.usageLimitResetAt ?? null;
   const runId = thread.latestRun?.runId;
   const recovery = thread.limitRecovery;
+  const nowMs = useNowAfter(thread.snoozedUntil ? Date.parse(thread.snoozedUntil) : null);
+  const resetAt = threadLimitNoticeResetAt(thread, nowMs);
   const ownRecovery = recovery?.runId === runId && recovery?.resetAt === resetAt ? recovery : null;
   // A resume refused with a passed reset is retried later; the server set that time.
   const retryAt = ownRecovery?.retry?.at ?? null;
   const canSchedule =
     thread.settledOverride !== "settled" &&
     resetAt !== null &&
-    (Date.parse(resetAt) > Date.parse(thread.latestRun?.completedAt ?? thread.updatedAt) ||
+    (Date.parse(resetAt) >
+      Date.parse(
+        thread.latestRun?.completedAt ?? thread.latestRun?.requestedAt ?? thread.updatedAt,
+      ) ||
       retryAt !== null);
   const resetPassed = useDeadlinePassed(resetAt === null ? null : Date.parse(resetAt));
   const scheduled = ownRecovery?.autoResume === true;
@@ -81,6 +88,8 @@ export function UsageLimitRecoveryCard({
     return null;
   const resumes = canSchedule && scheduled;
   const resumesUpcoming = resumes && !displayPassed;
+  const isRetry = resetAt !== (thread.runtime.usageLimitResetAt ?? null);
+  const retryPending = displayPassed && isRetry;
   const shownAt = resumesUpcoming ? displayAt : resetAt;
   const resetDate = shownAt
     ? new Date(shownAt).toLocaleString(undefined, {
@@ -92,13 +101,15 @@ export function UsageLimitRecoveryCard({
     : null;
   const resetText = retriesStopped
     ? gt("Auto-resume stopped: still limited after retrying.")
-    : resetDate === null
-      ? null
-      : resumesUpcoming
-        ? gt("Resumes {date}.", { date: resetDate })
-        : resetPassed
-          ? gt("Reset {date}.", { date: resetDate })
-          : gt("Resets {date}.", { date: resetDate });
+    : retryPending
+      ? gt("Waiting to retry.")
+      : resetDate === null
+        ? null
+        : resumesUpcoming
+          ? gt("Resumes {date}.", { date: resetDate })
+          : resetPassed
+            ? gt("Reset {date}.", { date: resetDate })
+            : gt("Resets {date}.", { date: resetDate });
   const snoozed =
     limitRecoveryOwnsSnooze({
       runId,
@@ -193,16 +204,21 @@ export function UsageLimitRecoveryCard({
               ? (resetText ?? gt("Review your usage settings in ChatGPT."))
               : retriesStopped
                 ? gt("Usage limit reached. Auto-resume stopped: still limited after retrying.")
-                : resetDate !== null
-                  ? resumesUpcoming
-                    ? gt("Usage limit reached. Resumes {date}.", { date: resetDate })
-                    : resetPassed
-                      ? gt("Usage limit reached. Reset {date}.", { date: resetDate })
-                      : gt("Usage limit reached. Resets {date}.", { date: resetDate })
-                  : gt(
-                      "Usage limit reached. The provider did not report a reset time. Retry manually when your limit is available.",
-                    )}
+                : retryPending
+                  ? gt("Usage limit reached. Waiting to retry.")
+                  : resetDate !== null
+                    ? resumesUpcoming
+                      ? gt("Usage limit reached. Resumes {date}.", { date: resetDate })
+                      : resetPassed
+                        ? gt("Usage limit reached. Reset {date}.", { date: resetDate })
+                        : gt("Usage limit reached. Resets {date}.", { date: resetDate })
+                    : gt(
+                        "Usage limit reached. The provider did not report a reset time. Retry manually when your limit is available.",
+                      )}
         </Text>
+        {workspaceLimit && isRetry && resumes && resetText !== null ? (
+          <Text className="text-sm text-foreground-muted">{resetText}</Text>
+        ) : null}
         {chatGptLimit || canSchedule ? (
           // The margins cancel the 44pt touch height so the links sit 8pt under the text.
           <View className="-mb-3 -mt-2 flex-row flex-wrap gap-x-4">

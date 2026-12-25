@@ -1,6 +1,6 @@
 import * as NodeSqlite from "node:sqlite";
 
-import type { ServerProviderUsageWindow } from "@drgloo/contracts";
+import type { ServerProviderUsageWindow } from "@drgloo/contracts/providerUsageLimits";
 import * as Cause from "effect/Cause";
 import * as Digest from "effect/crypto/Digest";
 import * as DateTime from "effect/DateTime";
@@ -72,43 +72,45 @@ class OpenCodeCredentialReadError extends Schema.TaggedError<OpenCodeCredentialR
   }
 }
 
+// Returns "" for a row without a usable key, so callers can tell it from no row.
 const readStoredCredential = (
   databasePath: string,
   integrationId: "opencode" | "opencode-go",
   now: number,
 ) =>
   Effect.try({
-    try: (): GoCredential | undefined => {
+    try: (): GoCredential | "" | undefined => {
       const database = new NodeSqlite.DatabaseSync(databasePath, { readOnly: true });
       try {
         database.exec("PRAGMA busy_timeout = 100");
         const row = database
           .prepare(
-            `SELECT value FROM credential
-             WHERE integration_id = ? AND active IS NOT 0
-             ORDER BY active DESC, time_created DESC, id DESC LIMIT 1`,
+            `SELECT value, active FROM credential
+             WHERE integration_id = ?
+             ORDER BY active IS NOT 0 DESC, active DESC, time_created DESC, id DESC LIMIT 1`,
           )
           .get(integrationId);
+        if (!row) return undefined;
         const stored =
-          typeof row?.value === "string"
+          row.active !== 0 && typeof row.value === "string"
             ? Option.getOrUndefined(decodeStoredCredential(row.value))
             : undefined;
-        if (!stored) return undefined;
+        if (!stored) return "";
         const server = stored.metadata?.server;
         if (typeof server === "string") {
           const url = new URL(server);
           if (`${url.origin}${url.pathname.replace(/\/+$/, "")}` !== "https://opencode.ai/console")
-            return undefined;
+            return "";
         }
         if (stored.type === "key") {
           const token = stored.key.trim();
-          return token ? { token, oauth: false, identity: token } : undefined;
+          return token ? { token, oauth: false, identity: token } : "";
         }
         const token = stored.access.trim();
         const { accountID, orgID } = stored.metadata ?? {};
         // OpenCode stores the expiry in epoch milliseconds and refreshes the token on use.
         const expired = typeof stored.expires === "number" && stored.expires <= now;
-        if (!token || expired) return undefined;
+        if (!token || expired) return "";
         return {
           token,
           oauth: true,
@@ -122,7 +124,7 @@ const readStoredCredential = (
       }
     },
     catch: (cause) => new OpenCodeCredentialReadError({ databasePath, cause }),
-  }).pipe(Effect.orElseSucceed(() => undefined));
+  }).pipe(Effect.orElseSucceed((): "" => ""));
 
 /** External OpenCode servers own their credentials; never read the host's account for them. */
 export const readOpenCodeGoUsageLimits = Effect.fn("readOpenCodeGoUsageLimits")(function* (input: {
@@ -166,19 +168,26 @@ export const readOpenCodeGoUsageLimits = Effect.fn("readOpenCodeGoUsageLimits")(
     const databaseFile = env.OPENCODE_DB ?? "opencode.db";
     const databasePath = path.resolve(dataHome, "opencode", databaseFile);
     const nowMillis = DateTime.toEpochMillis(now);
-    const stored =
-      env.OPENCODE_AUTH_CONTENT || databaseFile === ":memory:"
-        ? []
-        : [
-            yield* readStoredCredential(databasePath, "opencode", nowMillis),
-            // OpenCode 2 imports auth.json once, so a replaced Go key only exists here.
-            yield* readStoredCredential(databasePath, "opencode-go", nowMillis),
-          ];
+    const readsDatabase = !env.OPENCODE_AUTH_CONTENT && databaseFile !== ":memory:";
+    const consoleCredential = readsDatabase
+      ? yield* readStoredCredential(databasePath, "opencode", nowMillis)
+      : "";
+    // OpenCode 2 imports auth.json once, so a replaced Go key only exists here.
+    const storedGo = readsDatabase
+      ? yield* readStoredCredential(databasePath, "opencode-go", nowMillis)
+      : "";
+    // OpenCode 2 connects Go through Console when the environment key has Go, which
+    // puts that key ahead of a stored Go key. Any Console row, even an inactive or
+    // rejected one, stops OpenCode from using the environment key there.
+    const environmentKey =
+      storedGo && consoleCredential === undefined ? env.OPENCODE_API_KEY?.trim() : undefined;
+    const apiCredential = (key: string | undefined): GoCredential | undefined =>
+      key ? { token: key, oauth: false, identity: key } : undefined;
     const credentials = [
       ...new Map(
-        [...stored, goKey ? { token: goKey, oauth: false, identity: goKey } : undefined]
-          .filter((entry): entry is GoCredential => entry !== undefined)
-          .map((entry) => [entry.token, entry]),
+        [consoleCredential, apiCredential(environmentKey), storedGo, apiCredential(goKey)].flatMap(
+          (entry) => (entry ? [[entry.token, entry] as const] : []),
+        ),
       ).values(),
     ];
     let credential = credentials[0];

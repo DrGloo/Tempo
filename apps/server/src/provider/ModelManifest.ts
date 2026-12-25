@@ -1,10 +1,7 @@
-import {
-  AutoModelProfile,
-  ModelCapabilities,
-  ModelTier,
-  TrimmedNonEmptyString,
-  type ProviderDriverKind,
-} from "@drgloo/contracts";
+import { TrimmedNonEmptyString } from "@drgloo/contracts/baseSchemas";
+import { ModelCapabilities } from "@drgloo/contracts/model";
+import type { ProviderDriverKind } from "@drgloo/contracts/providerInstance";
+import { AutoModelProfile, ModelTier } from "@drgloo/contracts/autoRouting";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

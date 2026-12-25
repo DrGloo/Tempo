@@ -1,6 +1,6 @@
 import "~/index.css";
 
-import { EnvironmentId } from "@drgloo/contracts";
+import { EnvironmentId } from "@drgloo/contracts/baseSchemas";
 import type {
   PreviewStreamControl,
   PreviewStreamEvents,

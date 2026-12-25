@@ -1,4 +1,4 @@
-import type { AutoReviewPlan, RoutingDecision } from "@drgloo/contracts";
+import { type AutoReviewPlan, type RoutingDecision } from "@drgloo/contracts/autoRouting";
 
 const autoWorkflowInstructions = {
   single:

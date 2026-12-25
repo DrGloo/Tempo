@@ -1,9 +1,9 @@
+import { AuthGrantScope } from "@drgloo/contracts/auth";
 import {
-  AuthGrantScope,
   ORCHESTRATION_PROTOCOL_QUERY_PARAM,
   ORCHESTRATION_PROTOCOL_VERSION,
-  WsRpcGroup,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/environment";
+import { WsRpcGroup } from "@drgloo/contracts/rpc";
 import * as Clock from "effect/Clock";
 import * as Console from "effect/Console";
 import * as Duration from "effect/Duration";
@@ -20,7 +20,6 @@ import * as RpcSerialization from "effect/rpc/RpcSerialization";
 import * as Socket from "effect/socket/Socket";
 import { GlobalFlag } from "effect/cli";
 
-import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerConfig from "../config.ts";
 import { mcpToolSession, type McpToolSession } from "../mcp/AcpMcpStdioBridge.ts";
 import * as ProcessRunner from "../processRunner.ts";
@@ -158,7 +157,7 @@ export const withCodeServerConnection = Effect.fn("cli.code.withCodeServerConnec
             detail: `No running Tempo server uses ${authConfig.baseDir}. Start Tempo or omit --no-auto-start.`,
           });
         }
-        const { runServer } = yield* Effect.promise(() => import("../server.ts"));
+        const { runServer } = yield* Effect.promise(() => import("../serverStartup.ts"));
         const selectAutomaticPort = yield* AutomaticPort.make.pipe(
           Effect.provide(ProcessRunner.layer),
         );
@@ -196,6 +195,8 @@ export const withCodeServerConnection = Effect.fn("cli.code.withCodeServerConnec
         autoStarted = true;
       }
 
+      // Loads the database code, which help never needs.
+      const EnvironmentAuth = yield* Effect.promise(() => import("../auth/EnvironmentAuth.ts"));
       const authLayer = EnvironmentAuth.layerRuntime.pipe(
         Layer.provide(ServerConfig.layer(authConfig)),
         Layer.provide(Layer.succeed(References.MinimumLogLevel, "Error")),

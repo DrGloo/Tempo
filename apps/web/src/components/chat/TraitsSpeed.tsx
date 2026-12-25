@@ -1,6 +1,7 @@
 import { serviceTierSpeed } from "@drgloo/client-runtime/model-traits";
+import type { ProviderOptionDescriptor } from "@drgloo/contracts/model";
+import type { ProviderDriverKind } from "@drgloo/contracts/providerInstance";
 import { m } from "~/i18n/messages";
-import type { ProviderDriverKind, ProviderOptionDescriptor } from "@drgloo/contracts";
 import { getProviderOptionCurrentValue } from "@drgloo/shared/model";
 import { msg, T } from "gt-react";
 import { ZapIcon } from "lucide-react";

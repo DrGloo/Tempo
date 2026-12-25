@@ -4,7 +4,8 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodePathLayer from "@effect/platform-node/NodePath";
 import { codexAuthHandoffUrl, readCodexAuthDelivery } from "@drgloo/shared/codexAuthHandoff";
-import { EnvironmentId, ProviderInstanceId } from "@drgloo/contracts";
+import { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import { ProviderInstanceId } from "@drgloo/contracts/providerInstance";
 import * as HostProcess from "@drgloo/shared/HostProcess";
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
@@ -29,7 +30,9 @@ import * as DesktopWebLinks from "./DesktopWebLinks.ts";
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
 import * as DesktopPreReadyFileSystem from "./DesktopPreReadyFileSystem.ts";
 import * as DesktopSingleInstance from "./DesktopSingleInstance.ts";
+import * as DesktopState from "./DesktopState.ts";
 import * as DesktopWindow from "../window/DesktopWindow.ts";
+import * as Ref from "effect/Ref";
 
 const ignoreWebLinks = DesktopWebLinks.DesktopWebLinks.of({
   receive: () => Effect.void,
@@ -96,6 +99,7 @@ const layerDesktopSingleInstance = (
         Layer.succeed(DesktopEnvironment.DesktopEnvironment, environment),
         Layer.succeed(ElectronApp.ElectronApp, electronApp),
         Layer.succeed(ElectronShell.ElectronShell, shell),
+        DesktopState.layer,
         fileSystemLayer,
       ),
     ),
@@ -149,6 +153,7 @@ describe("DesktopSingleInstance", () => {
         "requestSingleInstanceLock",
         "on:second-instance",
         "on:open-url",
+        "on:open-file",
       ]);
     },
   );
@@ -185,6 +190,7 @@ describe("DesktopSingleInstance", () => {
         Effect.provide(
           layerDesktopSingleInstance(true, [], "darwin", undefined, undefined, listeners),
         ),
+        Effect.provide(DesktopState.layer),
         Effect.provideService(ElectronApp.ElectronApp, electronApp),
         Effect.provideService(ElectronWindow.ElectronWindow, electronWindow),
         Effect.provideService(DesktopWindow.DesktopWindow, unusedDesktopWindow),
@@ -192,6 +198,56 @@ describe("DesktopSingleInstance", () => {
       );
     },
   );
+
+  it.effect("reopens a launch that arrives while shutdown has closed every window", () => {
+    const listeners = new Map<string, (...args: unknown[]) => void>();
+    const relaunches: Array<unknown> = [];
+    const reveal = vi.fn();
+    const revealed = Promise.withResolvers<void>();
+    const electronApp = {
+      on: (eventName: string, listener: (...args: unknown[]) => void) =>
+        Effect.sync(() => {
+          listeners.set(eventName, listener);
+        }),
+      relaunch: (options: unknown) => Effect.sync(() => relaunches.push(options)),
+    } as unknown as ElectronApp.ElectronApp["Service"];
+    const electronWindow = {
+      currentMainOrFirst: Effect.succeedSome({ id: 1 }),
+      reveal: () =>
+        Effect.sync(() => {
+          reveal();
+          revealed.resolve();
+        }),
+    } as unknown as ElectronWindow.ElectronWindow["Service"];
+
+    return Effect.gen(function* () {
+      const singleInstance = yield* DesktopSingleInstance.DesktopSingleInstance;
+      const state = yield* DesktopState.DesktopState;
+      yield* singleInstance.configure;
+      yield* Ref.set(state.quitting, true);
+      listeners.get("second-instance")!({}, ["tempo"]);
+      yield* Effect.promise(() => revealed.promise);
+      assert.deepEqual(relaunches, []);
+      assert.equal(reveal.mock.calls.length, 1);
+
+      yield* Ref.set(state.quitClosedWindows, true);
+      listeners.get("second-instance")!({}, ["tempo", "--flag"]);
+      listeners.get("second-instance")!({}, ["tempo", "--again"]);
+
+      assert.deepEqual(relaunches, [{ args: ["--flag"] }]);
+      assert.equal(reveal.mock.calls.length, 1);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        layerDesktopSingleInstance(true, [], "darwin", undefined, undefined, listeners),
+      ),
+      Effect.provide(DesktopState.layer),
+      Effect.provideService(ElectronApp.ElectronApp, electronApp),
+      Effect.provideService(ElectronWindow.ElectronWindow, electronWindow),
+      Effect.provideService(DesktopWindow.DesktopWindow, unusedDesktopWindow),
+      Effect.provideService(DesktopWebLinks.DesktopWebLinks, ignoreWebLinks),
+    );
+  });
 
   it.effect("reopens the main window when a second launch finds every window closed", () => {
     const listeners = new Map<string, (...args: unknown[]) => void>();
@@ -220,6 +276,7 @@ describe("DesktopSingleInstance", () => {
       Effect.provide(
         layerDesktopSingleInstance(true, [], "darwin", undefined, undefined, listeners),
       ),
+      Effect.provide(DesktopState.layer),
       Effect.provideService(ElectronApp.ElectronApp, electronApp),
       Effect.provideService(ElectronWindow.ElectronWindow, electronWindow),
       Effect.provideService(DesktopWindow.DesktopWindow, desktopWindow),
@@ -247,18 +304,20 @@ describe("DesktopSingleInstance", () => {
       listeners.get("second-instance")?.({}, ["tempo", first]);
       listeners.get("second-instance")?.({}, ["tempo", second]);
       listeners.get("open-url")?.({ preventDefault: () => undefined }, launchPair);
+      listeners.get("open-file")?.({ preventDefault: () => undefined }, "/tmp/page.html");
       assert.deepEqual(received, []);
 
       yield* singleInstance.configure;
       listeners.get("second-instance")!({}, ["tempo", later]);
       yield* Effect.promise(() => delivered.promise);
 
-      assert.deepEqual(received, [launchPair, first, second, later]);
+      assert.deepEqual(received, [launchPair, "file:///tmp/page.html", first, second, later]);
     }).pipe(
       Effect.scoped,
       Effect.provide(
         layerDesktopSingleInstance(true, [], "darwin", undefined, undefined, listeners),
       ),
+      Effect.provide(DesktopState.layer),
       Effect.provideService(ElectronApp.ElectronApp, electronApp),
       Effect.provideService(
         ElectronWindow.ElectronWindow,
@@ -346,6 +405,7 @@ it.effect(
       Effect.provide(
         layerDesktopSingleInstance(true, [], "darwin", undefined, undefined, listeners),
       ),
+      Effect.provide(DesktopState.layer),
       Effect.provideService(ElectronApp.ElectronApp, electronApp),
       Effect.provideService(ElectronWindow.ElectronWindow, electronWindow),
       Effect.provideService(DesktopWindow.DesktopWindow, unusedDesktopWindow),
@@ -428,6 +488,7 @@ it.effect.each(["startup", "open-url", "early-second-instance"] as const)(
         assert.strictEqual(delivery?.returnUrl, request.returnUrl);
       }).pipe(
         Effect.provide(layerDesktopSingleInstance(true, [], "darwin", undefined, shell, listeners)),
+        Effect.provide(DesktopState.layer),
         Effect.provideService(
           HostProcess.Arguments,
           entry === "startup" ? ["tempo", link] : ["tempo"],
@@ -483,6 +544,7 @@ it.effect("hands web and app links to the renderer and leaves other links alone"
       Effect.provide(
         layerDesktopSingleInstance(true, [], "darwin", undefined, undefined, listeners),
       ),
+      Effect.provide(DesktopState.layer),
       Effect.provideService(HostProcess.Arguments, ["tempo"]),
       Effect.provideService(ElectronApp.ElectronApp, electronApp),
       Effect.provideService(

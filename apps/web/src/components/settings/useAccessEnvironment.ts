@@ -1,7 +1,7 @@
-import type { EnvironmentId } from "@drgloo/contracts";
+import { resolveAccessEnvironmentId } from "@drgloo/client-runtime/environment-access";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
 
 import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
-import { resolveAccessEnvironmentId } from "./ConnectionsSettings.logic";
 import { settingsScopeEnvironmentLabel } from "./settingsScopeAxis";
 
 /**

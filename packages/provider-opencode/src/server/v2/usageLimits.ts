@@ -1,4 +1,4 @@
-import type { ServerProviderUsageWindow } from "@drgloo/contracts";
+import type { ServerProviderUsageWindow } from "@drgloo/contracts/providerUsageLimits";
 import {
   clampPercent,
   makeUnavailableUsageLimits,

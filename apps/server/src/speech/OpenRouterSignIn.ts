@@ -2,7 +2,7 @@ import {
   OpenRouterSignInError,
   type OpenRouterSignIn as SignIn,
   type OpenRouterSignInStatus,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/speech";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";

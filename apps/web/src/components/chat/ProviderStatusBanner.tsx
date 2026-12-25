@@ -1,10 +1,9 @@
-import {
-  AuthProvidersManageScope,
-  type EnvironmentId,
-  isManagedDriverAllowed,
-  type ProviderInstanceId,
-  type ServerProvider,
-} from "@drgloo/contracts";
+import { isProviderCheckPending } from "@drgloo/client-runtime/state/provider-instance-display";
+import { AuthProvidersManageScope } from "@drgloo/contracts/auth";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import { isManagedDriverAllowed } from "@drgloo/contracts/managedPolicy";
+import type { ProviderInstanceId } from "@drgloo/contracts/providerInstance";
+import type { ServerProvider } from "@drgloo/contracts/server";
 import { useAtomValue } from "@effect/atom-react";
 import { m } from "~/i18n/messages";
 import { useNavigate } from "@tanstack/react-router";
@@ -113,6 +112,7 @@ export function hasProviderSetup(status: ServerProvider): boolean {
  * installed, or sign in a signed-out one. Null for every other state, which keeps its usual banner.
  */
 export function welcomeSetupFor(status: ServerProvider): "install" | "signIn" | null {
+  if (isProviderCheckPending(status)) return null;
   if (!status.installed) return status.setup?.canInstall === true ? "install" : null;
   return status.auth.status === "unauthenticated" && status.setup?.canAuthenticate === true
     ? "signIn"

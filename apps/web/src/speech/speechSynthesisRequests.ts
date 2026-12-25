@@ -1,6 +1,6 @@
 import type { PreparedConnection } from "@drgloo/client-runtime/connection";
 import { executeAuthenticatedEnvironmentHttpRequest } from "@drgloo/client-runtime/state/environmentHttpAuth";
-import type { SpeechSynthesisProvider } from "@drgloo/contracts";
+import { type SpeechSynthesisProvider } from "@drgloo/contracts/readAloud";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 

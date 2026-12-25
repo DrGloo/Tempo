@@ -2,11 +2,13 @@ import {
   DEFAULT_BROWSER_PROFILE_ID,
   resolveBrowserProfiles,
   type BrowserProfile,
-  type DesktopPreviewTabDefaults,
-  type PreviewAppearancePreference,
-  type PreviewViewportSetting,
-  type PreviewZoomFactor,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/browserProfile";
+import type { DesktopPreviewTabDefaults } from "@drgloo/contracts/ipc";
+import type {
+  PreviewAppearancePreference,
+  PreviewViewportSetting,
+  PreviewZoomFactor,
+} from "@drgloo/contracts/preview";
 
 import {
   ensureClientSettingsHydrated,

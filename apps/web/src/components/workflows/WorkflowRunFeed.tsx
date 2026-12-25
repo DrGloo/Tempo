@@ -3,16 +3,15 @@ import { scopeThreadRef } from "@drgloo/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@drgloo/client-runtime/state/shell";
 import {
   isAtomCommandInterrupted,
-  squashAtomCommandFailure,
+  atomCommandFailureMessage,
   type AtomCommandResult,
 } from "@drgloo/client-runtime/state/runtime";
-import {
-  EnvironmentId,
-  ThreadId,
-  type WorkflowQuestion,
-  type WorkflowRun,
-  type WorkflowRunReference,
-} from "@drgloo/contracts";
+import { EnvironmentId, ThreadId } from "@drgloo/contracts/baseSchemas";
+import type {
+  WorkflowQuestion,
+  WorkflowRun,
+  WorkflowRunReference,
+} from "@drgloo/contracts/workflow";
 import { formatModelSlugName } from "@drgloo/shared/model";
 import { formatDuration } from "@drgloo/shared/orchestrationTimingCopy";
 import { msg, T, useGT, Var } from "gt-react";
@@ -40,15 +39,17 @@ import {
 
 import { requestConfirmDialog } from "../../confirmDialog";
 import { useNowMinute } from "../../hooks/useNowMinute";
+import { useOwnerWindow } from "../../lib/ownerWindow";
 import { cn } from "../../lib/utils";
-import { useQuietThreadShellSelector } from "../../state/entities";
-import { type MessageResolver, useMessages } from "../../i18n/messages";
+import { visibleClock } from "../../lib/visibleClock";
+import { useQuietThreadShellSelector, useThreadModelSelection } from "../../state/entities";
+import { type MessageResolver, useMessages, m } from "../../i18n/messages";
 import { useEnvironmentQuery } from "../../state/query";
 import { providersIgnoringCheckedAtAtom, serverEnvironment } from "../../state/server";
 import { useEnvironmentSessionId } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { textDirection } from "../../textDirection";
-import { formatRelativeTimeLabel } from "../../timestampFormat";
+import { formatRelativeTimeLabel } from "@drgloo/client-runtime/relative-time";
 import ChatMarkdown from "../ChatMarkdown";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { Button } from "../ui/button";
@@ -103,7 +104,7 @@ function reportFailure(title: string, result: AtomCommandResult<unknown, unknown
     stackedThreadToast({
       type: "error",
       title,
-      description: String(squashAtomCommandFailure(result)),
+      description: atomCommandFailureMessage(result, m),
     }),
   );
 }
@@ -124,8 +125,9 @@ const noTick = () => 0;
 /** The clock a run is told by: to the second while it is under way, to the minute after. */
 function useRunNowMs(live: boolean): number {
   const minute = useNowMs();
+  const clock = visibleClock(secondTick, useOwnerWindow());
   const second = useSyncExternalStore(
-    live ? secondTick.subscribe : never,
+    live ? clock.subscribe : never,
     live ? secondTick.getSnapshot : noTick,
     live ? secondTick.getSnapshot : noTick,
   );
@@ -134,7 +136,7 @@ function useRunNowMs(live: boolean): number {
 
 export function RelativeLabel({ value }: { readonly value: string }) {
   const m = useMessages();
-  return formatRelativeTimeLabel(value, useNowMs(), m);
+  return formatRelativeTimeLabel(value, m, useNowMs());
 }
 
 const CHIP_TONES = [
@@ -213,6 +215,10 @@ export function WorkflowRunFeed({
   onSelect,
   onOpenThread,
   onOpenReference,
+  onDecide,
+  embedded = false,
+  context,
+  referencesAfter,
 }: {
   readonly environmentId: EnvironmentId;
   readonly node: WorkflowRunNode;
@@ -221,7 +227,18 @@ export function WorkflowRunFeed({
   readonly shownTab: WorkflowPaneTab | null;
   readonly onSelect: (runId: string | null) => void;
   readonly onOpenThread: (thread: WorkflowThreadTarget) => void;
-  readonly onOpenReference: (reference: WorkflowRunReference) => void;
+  readonly onOpenReference: (reference: WorkflowRunReference, opener: HTMLButtonElement) => void;
+  /** Where its questions are decided instead of here: each shows as a way there. */
+  readonly onDecide?: (question: WorkflowQuestion) => void;
+  /**
+   * Shown inside a view that has its own way back, so the feed shows none; with `onDecide`, that
+   * view also holds the decision, so the feed leaves its questions out.
+   */
+  readonly embedded?: boolean;
+  /** The host's own line above the title: its way back and actions, and what it adds. */
+  readonly context?: ReactNode;
+  /** Beside the run's linked items, the host's actions for them. */
+  readonly referencesAfter?: ReactNode;
 }) {
   const { run } = node;
   const gt = useGT();
@@ -291,7 +308,7 @@ export function WorkflowRunFeed({
         shownTab.kind === reference.kind &&
         shownTab.key === reference.key
       }
-      onOpen={() => onOpenReference(reference)}
+      onOpen={(opener) => onOpenReference(reference, opener)}
     />
   );
   const feed =
@@ -453,14 +470,20 @@ export function WorkflowRunFeed({
     (row) => row.kind === "quick" && `quick:${row.steps[0]?.name}` === shown,
   );
 
+  const withoutSteps =
+    Boolean(detail.error) ||
+    feed === null ||
+    (feed.length === 0 && run.status === "paused" && loose.length === 0);
+
   return (
     <AnswerDrafts.Provider value={answerDrafts}>
       <article aria-label={run.title} className="flex w-full min-w-0 flex-col px-5 pt-5 pb-10">
         <header className="space-y-1">
+          {context}
           <Button
             size="sm"
             variant="ghost"
-            className="-ms-2.5 md:hidden"
+            className={cn("-ms-2.5 md:hidden", embedded && "hidden")}
             onClick={() => onSelect(null)}
             aria-label={gt("Back to the list of runs")}
           >
@@ -536,11 +559,10 @@ export function WorkflowRunFeed({
               ))}
             </ul>
           )}
+          {referencesAfter}
         </header>
 
-        {detail.error ||
-        feed === null ||
-        (feed.length === 0 && run.status === "paused" && loose.length === 0) ? (
+        {withoutSteps ? (
           <>
             {detail.error ? (
               <p className="mt-4 text-xs text-destructive">{detail.error}</p>
@@ -555,28 +577,26 @@ export function WorkflowRunFeed({
                 <div className="max-w-2xl">{pause(null, run.pauses, run.detail)}</div>
               </div>
             ) : null}
-            {node.questions.map((question) => (
-              <div key={question.name} className="mt-4 max-w-3xl">
-                <WorkflowQuestionCard
-                  environmentId={environmentId}
-                  question={question}
-                  onOpenThread={onOpenThread}
-                />
-              </div>
-            ))}
           </>
-        ) : (
+        ) : null}
+        {/* Above the steps, so a waiting question is read at full width without scrolling to it.
+            One element whether or not the steps are there: a card made again when they arrive
+            loses focus and forgets an answer it is still sending. */}
+        {(embedded && onDecide !== undefined ? [] : node.questions).map((question) => (
+          <div key={question.name} className="mt-4 max-w-3xl">
+            {onDecide === undefined ? (
+              <WorkflowQuestionCard
+                environmentId={environmentId}
+                question={question}
+                onOpenThread={onOpenThread}
+              />
+            ) : (
+              <DecisionLink question={question} onDecide={onDecide} />
+            )}
+          </div>
+        ))}
+        {withoutSteps ? null : (
           <>
-            {/* Above the steps, so a waiting question is read at full width without scrolling to it. */}
-            {node.questions.map((question) => (
-              <div key={question.name} className="mt-4 max-w-3xl">
-                <WorkflowQuestionCard
-                  environmentId={environmentId}
-                  question={question}
-                  onOpenThread={onOpenThread}
-                />
-              </div>
-            ))}
             <div className="mt-4 flex flex-col gap-4 @2xl/feed:flex-row @2xl/feed:items-start">
               <WorkflowTimeline
                 environmentId={environmentId}
@@ -836,6 +856,7 @@ function TimelineRow({
         <span className="flex max-w-[60%] min-w-0 shrink-0 items-baseline gap-1.5">
           {lead === undefined ? null : <span className="self-center">{lead}</span>}
           <span
+            dir="auto"
             className={cn(
               "min-w-0 truncate text-sm",
               live || selected || current ? "font-medium text-foreground" : "text-foreground/75",
@@ -846,6 +867,7 @@ function TimelineRow({
         </span>
         {note || aside ? (
           <span
+            dir="auto"
             className={cn(
               "min-w-0 truncate text-xs",
               asideTone === "failed" ? "text-destructive" : "text-muted-foreground",
@@ -1183,10 +1205,6 @@ function WorkflowTimeline({
   );
 }
 
-const selectShellModelInstanceId = (shell: EnvironmentThreadShell | null) =>
-  shell === null ? null : shell.modelSelection.instanceId;
-const selectShellModel = (shell: EnvironmentThreadShell | null) =>
-  shell === null ? null : shell.modelSelection.model;
 const selectWorkflowAgentLiveStatus = (shell: EnvironmentThreadShell | null) => {
   if (shell?.hasPendingUserInput === true) return "input";
   if (shell?.hasPendingApprovals === true) return "approval";
@@ -1233,11 +1251,9 @@ function WorkflowBeatRow({
     beat.kind === "agent" && beat.thread !== null
       ? scopeThreadRef(threadEnvironmentId, ThreadId.make(beat.thread.threadId))
       : null;
-  const modelInstanceId = useQuietThreadShellSelector(threadRef, selectShellModelInstanceId);
-  const modelSlug = useQuietThreadShellSelector(
-    under || said === null ? threadRef : null,
-    selectShellModel,
-  );
+  const modelSelection = useThreadModelSelection(threadRef);
+  const modelInstanceId = modelSelection?.instanceId ?? null;
+  const modelSlug = under || said === null ? (modelSelection?.model ?? null) : null;
   const liveStatus = useQuietThreadShellSelector(
     under ? threadRef : null,
     selectWorkflowAgentLiveStatus,
@@ -1413,7 +1429,9 @@ function CardHead({
         {mark === null || mark === undefined ? null : (
           <span className="grid h-6 shrink-0 place-items-center">{mark}</span>
         )}
-        <div className="min-w-0 flex-1 truncate text-base leading-6 font-semibold">{name}</div>
+        <div dir="auto" className="min-w-0 flex-1 truncate text-base leading-6 font-semibold">
+          {name}
+        </div>
         {action === undefined || action === null ? null : <div className="shrink-0">{action}</div>}
       </div>
       {sub === undefined || sub === null || sub === "" ? null : (
@@ -1708,8 +1726,9 @@ function WorkflowAgentCard({
     beat.thread === null
       ? null
       : scopeThreadRef(threadEnvironmentId, ThreadId.make(beat.thread.threadId));
-  const modelInstanceId = useQuietThreadShellSelector(threadRef, selectShellModelInstanceId);
-  const modelSlug = useQuietThreadShellSelector(threadRef, selectShellModel);
+  const modelSelection = useThreadModelSelection(threadRef);
+  const modelInstanceId = modelSelection?.instanceId ?? null;
+  const modelSlug = modelSelection?.model ?? null;
   const liveStatus = useQuietThreadShellSelector(
     under ? threadRef : null,
     selectWorkflowAgentLiveStatus,
@@ -1876,6 +1895,33 @@ function WorkflowPauseCard({
         </p>
       ) : null}
     </FeedCard>
+  );
+}
+
+/** A question decided elsewhere: what it asks, and the way to where it is answered. */
+function DecisionLink({
+  question,
+  onDecide,
+}: {
+  readonly question: WorkflowQuestion;
+  readonly onDecide: (question: WorkflowQuestion) => void;
+}) {
+  const view = readWorkflowQuestion(question);
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border px-3 py-2">
+      <span className={cn("text-xs font-medium", WORKFLOW_TONE_CLASS.input)}>
+        <T context="the workflow run waits on a person">Needs you</T>
+      </span>
+      <span dir="auto" className="min-w-0 flex-1 truncate text-sm">
+        {view.title}
+      </span>
+      <span className="text-xs text-muted-foreground">
+        <RelativeLabel value={question.askedAt} />
+      </span>
+      <Button size="xs" onClick={() => onDecide(question)}>
+        <T>Go to decision</T>
+      </Button>
+    </div>
   );
 }
 

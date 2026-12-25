@@ -1,15 +1,10 @@
 import { managedCapabilityDenial } from "@drgloo/client-runtime/contract-labels";
 import { m } from "~/i18n/messages";
 import { runAtomCommand, squashAtomCommandFailure } from "@drgloo/client-runtime/state/runtime";
-import {
-  AuthFilesystemReadScope,
-  AuthTerminalOperateScope,
-  type EnvironmentId,
-  type ProjectId,
-  type WorktreeLayoutCommand,
-} from "@drgloo/contracts";
+import { AuthFilesystemReadScope, AuthTerminalOperateScope } from "@drgloo/contracts/auth";
+import type { EnvironmentId, ProjectId } from "@drgloo/contracts/baseSchemas";
+import type { WorktreeLayoutCommand } from "@drgloo/contracts/workspaceFolders";
 import { msg } from "gt-react";
-
 import { appAtomRegistry } from "./rpc/atomRegistry";
 import { filesystemEnvironment } from "./state/filesystem";
 import { environmentPresentations } from "./state/presentation";

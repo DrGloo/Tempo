@@ -2,7 +2,8 @@ export { projectWorkspaceState } from "@drgloo/client-runtime/state/workspace";
 export { isEnvironmentShellPending } from "@drgloo/client-runtime/state/workspace";
 
 import type { MarkedText } from "@drgloo/client-runtime/errors";
-import type { EnvironmentId, ServerConfig } from "@drgloo/contracts";
+import { type EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import { type ServerConfig } from "@drgloo/contracts/server";
 
 import {
   type EnvironmentConnectionPhase,

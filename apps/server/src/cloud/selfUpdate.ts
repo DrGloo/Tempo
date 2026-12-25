@@ -1,15 +1,15 @@
+import { DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE } from "@drgloo/contracts/desktopBootstrap";
+import { type ServerSelfUpdateCapability } from "@drgloo/contracts/environment";
 import {
-  DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE,
   ServerSelfUpdateError,
   ServerNpmReleaseError,
   type ServerNpmRelease,
   type ServerNpmReleaseInput,
-  type ServerSelfUpdateCapability,
   type ServerSelfUpdateInput,
   type ServerSelfUpdateProgressEvent,
   type ServerSelfUpdateProgressStage,
   type ServerSelfUpdateResult,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/server";
 import * as HostProcess from "@drgloo/shared/HostProcess";
 import { releasePublicKey, verifiedChecksums } from "@drgloo/shared/releaseSignature";
 import * as Schema from "effect/Schema";
@@ -22,6 +22,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
+import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 import { HttpClient } from "effect/http";
 
@@ -37,6 +38,8 @@ import {
 } from "@drgloo/shared/cliRelease";
 
 import packageJson from "../../package.json" with { type: "json" };
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import { resolveMirrorVersion, resolveNewestVersion } from "../cli/update.ts";
 import * as ServerConfig from "../config.ts";
 import * as DesktopAppUpdate from "../desktopUpdate/DesktopAppUpdate.ts";
 import * as DesktopUpdateMarker from "../desktopUpdate/DesktopUpdateMarker.ts";
@@ -44,16 +47,25 @@ import { databaseMigrationHead } from "../persistence/databaseMigrationHead.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import { managedUpdateMirror, managedUpdateRefusal } from "../policy/managedUpdates.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import { forkParked } from "../serverActivation.ts";
 import {
   ensurePinnedRuntimeInstalled,
   isUnpublishedRelease,
   pinnedRuntimePaths,
+  PinnedRuntimePreflightBlockedError,
   prunePinnedRuntimes,
 } from "./pinnedRuntime.ts";
+import { readAlwaysOn } from "./alwaysOn.ts";
 import { bootServiceProgramOf, bootServiceUnitPath } from "./bootService.ts";
 import { runStagedServicePreflight } from "./servicePreflight.ts";
 import * as ServiceLauncherClient from "./serviceLauncherClient.ts";
-import { decodeServiceUnit, isExactServiceVersion } from "./serviceProtocol.ts";
+import {
+  compareExactServiceVersions,
+  decodeServiceUnit,
+  isExactServiceVersion,
+} from "./serviceProtocol.ts";
+
+const isPreflightBlocked = Schema.is(PinnedRuntimePreflightBlockedError);
 
 const decodeNightlyPointer = Schema.decodeUnknownEffect(
   Schema.fromJsonString(Schema.Struct({ tag_name: Schema.String })),
@@ -93,7 +105,11 @@ export class ServerSelfUpdate extends Context.Service<
  * install script's `tempo` start this home's pinned runtime directly, without one.
  */
 export const pruneRuntimesOnStart = Effect.fn("cloud.server_self_update.prune_on_start")(
-  function* (input: { readonly baseDir: string; readonly managed: boolean }) {
+  function* (input: {
+    readonly baseDir: string;
+    readonly managed: boolean;
+    readonly staged?: string;
+  }) {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const platform = yield* HostProcess.Platform;
@@ -120,7 +136,8 @@ export const pruneRuntimesOnStart = Effect.fn("cloud.server_self_update.prune_on
         ];
     const removed = yield* prunePinnedRuntimes({
       baseDir: input.baseDir,
-      keep: [packageJson.version],
+      keep:
+        input.staged === undefined ? [packageJson.version] : [packageJson.version, input.staged],
       references,
     });
     if (removed.length > 0) {
@@ -165,7 +182,8 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
   const releaseBaseUrl =
     mirror?.feedUrl ??
     Option.getOrUndefined(yield* Config.String(CLI_RELEASE_BASE_URL_ENV).pipe(Config.option));
-  const inFlight = yield* Ref.make(false);
+  const secrets = yield* ServerSecretStore.ServerSecretStore;
+  const installing = yield* Ref.make(false);
 
   yield* pruneRuntimesOnStart({ baseDir: serverConfig.baseDir, managed: launcher.managed }).pipe(
     Effect.forkScoped,
@@ -287,7 +305,10 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
     if (!isExactServiceVersion(targetVersion)) {
       return yield* failWith(`'${targetVersion}' is not an exact tempo version.`);
     }
-    if (yield* Ref.getAndSet(inFlight, true)) {
+    // The pinned runtime lock serializes preparation. A click can wait for staging, but only
+    // one request may hand off to the launcher.
+    const stageOnly = input.stageOnly === true;
+    if (yield* stageOnly ? Ref.get(installing) : Ref.getAndSet(installing, true)) {
       return yield* failWith("A server update is already in progress.");
     }
 
@@ -336,8 +357,7 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
         }),
       );
 
-      if (input.stageOnly === true) {
-        yield* Ref.set(inFlight, false);
+      if (stageOnly) {
         return { targetVersion, method: "boot-service" as const };
       }
       yield* reportProgress("installing");
@@ -368,8 +388,57 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
         runtimePath: paths.entryPath,
       });
       return { targetVersion, method: "boot-service" as const, updateId };
-    }).pipe(Effect.onError(() => Ref.set(inFlight, false)));
+    }).pipe(Effect.onError(() => (stageOnly ? Effect.void : Ref.set(installing, false))));
   });
+
+  const channel = cliReleaseChannelOf(packageJson.version);
+  if (
+    capability === "boot-service" &&
+    launcher.protocol !== undefined &&
+    serverConfig.devUrl === undefined &&
+    channel !== "preview" &&
+    managedUpdateRefusal(policy.document, channel) === undefined
+  ) {
+    let staged: string | undefined;
+    // A refused runtime is deleted, so staging it again would download it every hour.
+    let refused: string | undefined;
+    const stageLatest = Effect.fn("cloud.server_self_update.stage_latest")(function* () {
+      if ((yield* readAlwaysOn(secrets)) !== true) return;
+      if (yield* Ref.get(installing)) return;
+      const targetVersion =
+        mirror === undefined
+          ? yield* resolveNewestVersion(channel)
+          : yield* resolveMirrorVersion(mirror, channel);
+      if (
+        !isExactServiceVersion(targetVersion) ||
+        targetVersion === refused ||
+        compareExactServiceVersions(targetVersion, staged ?? packageJson.version) <= 0
+      )
+        return;
+      yield* update({ targetVersion, stageOnly: true }).pipe(
+        Effect.tapError((error) =>
+          Effect.sync(() => {
+            if (isPreflightBlocked(error.cause)) refused = targetVersion;
+          }),
+        ),
+      );
+      staged = targetVersion;
+      yield* Effect.logInfo("Server update ready to install.", { targetVersion });
+      // A long-running nightly service can see many releases between restarts.
+      if (!(yield* Ref.get(installing))) {
+        yield* pruneRuntimesOnStart({ baseDir: serverConfig.baseDir, managed: true, staged });
+      }
+    });
+    yield* forkParked(
+      stageLatest().pipe(
+        Effect.catch((error) =>
+          Effect.logWarning("Could not stage a server update.", { reason: error.message }),
+        ),
+        Effect.repeat(Schedule.spaced("1 hour")),
+        Effect.delay("1 minute"),
+      ),
+    );
+  }
 
   return ServerSelfUpdate.of({
     getRelease,

@@ -1,8 +1,15 @@
-import type { EnvironmentSpeechModel, SpeechBenchmarkTier } from "@drgloo/contracts";
+import { languageLabel } from "./SpeechLanguageSelect";
+import type { EnvironmentSpeechModel, SpeechBenchmarkTier } from "@drgloo/contracts/speech";
 import { T, useLocale, Var } from "gt-react";
 
 import { useFormattingLocale } from "../../i18n/I18nProvider";
-import { compareLanguageLabels, languageLabel } from "./SpeechLanguageSelect";
+import { compareLanguageLabels } from "./SpeechLanguageSelect";
+
+export function useSpeechModelSizeFormatter() {
+  const locale = useFormattingLocale();
+  return (bytes: number) =>
+    `${Math.round(bytes / 1024 / 1024).toLocaleString(locale, { useGrouping: false })} MB`;
+}
 
 const commonLanguages = [
   "en",

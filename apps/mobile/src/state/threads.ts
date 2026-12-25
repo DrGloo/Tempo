@@ -1,23 +1,23 @@
 import { createChildThreadApprovalsAtom } from "@drgloo/client-runtime/state/thread-requests";
-import { useAtomValue } from "@effect/atom-react";
+import { useAtomMount } from "@effect/atom-react";
 import {
   createEnvironmentThreadDetailAtoms,
   createEnvironmentThreadShellAtoms,
   createEnvironmentThreadStateAtoms,
-  EMPTY_ENVIRONMENT_THREAD_STATE,
-  type EnvironmentThreadState,
+  startIdleThreadPageSaver,
   createOlderSettledThreadAtoms,
   createThreadEnvironmentAtoms,
   createThreadFamilyAtoms,
 } from "@drgloo/client-runtime/state/threads";
 import { createSteadyShellAtoms } from "@drgloo/client-runtime/state/shell";
-import type { EnvironmentId, ThreadId } from "@drgloo/contracts";
-import { AsyncResult, Atom } from "effect/reactivity";
+import type { EnvironmentId, ThreadId } from "@drgloo/contracts/baseSchemas";
+import * as Atom from "effect/reactivity/Atom";
 
 import { environmentCatalog } from "../connection/catalog";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { scopedThreadKey } from "../lib/scopedEntities";
 import { appAtomRegistry } from "./atom-registry";
+import { runAtomCommand } from "@drgloo/client-runtime/state/runtime";
 import {
   pendingThreadCreationOutcomesAtom,
   selectThreadCreationDetail,
@@ -44,6 +44,11 @@ export const environmentThreads = createEnvironmentThreadStateAtoms(connectionAt
 export const environmentThreadDetails = createEnvironmentThreadDetailAtoms(
   environmentThreads.stateAtom,
 );
+/** Counts the app's returns from the background; `App.tsx` adds them. */
+export const foregroundReturnsAtom = Atom.make(0).pipe(
+  Atom.keepAlive,
+  Atom.withLabel("mobile-foreground-returns"),
+);
 export const environmentThreadShells = createEnvironmentThreadShellAtoms({
   catalogValueAtom: environmentCatalog.catalogValueAtom,
   connectionPhaseAtom: environmentPresentations.connectionPhaseAtom,
@@ -53,6 +58,22 @@ export const environmentThreadShells = createEnvironmentThreadShellAtoms({
   hiddenThreadTagsAtom: serverEnvironment.hiddenThreadTagsAtom,
   threadGroupsEnabledAtom: serverEnvironment.threadGroupsEnabledAtom,
 });
+/**
+ * True while a thread list is on screen. The registry drops an unmounted atom one task later, so a
+ * view that hands over to another in one commit keeps it true.
+ */
+const threadListOnScreenAtom = Atom.make(false).pipe(
+  Atom.keepAlive,
+  Atom.withLabel("mobile-thread-list-on-screen"),
+);
+const threadListOnScreenMountAtom = Atom.make((get) => {
+  const { registry } = get;
+  registry.set(threadListOnScreenAtom, true);
+  // `get` is closed before finalizers run, so it cannot clear the flag.
+  get.addFinalizer(() => registry.set(threadListOnScreenAtom, false));
+  return null;
+}).pipe(Atom.withLabel("mobile-thread-list-on-screen-mount"));
+const noViewAtom = Atom.make(null).pipe(Atom.keepAlive, Atom.withLabel("mobile-no-view"));
 const steadyShells = createSteadyShellAtoms({
   catalogValueAtom: environmentCatalog.catalogValueAtom,
   snapshotAtom: threadEnvironment.snapshotAtom,
@@ -60,6 +81,8 @@ const steadyShells = createSteadyShellAtoms({
   rowActionsAtom: threadEnvironment.rowActionsAtom,
   connectionStateAtom: environmentCatalog.stateAtom,
   serverConfigValueAtom: serverEnvironment.configValueAtom,
+  foregroundAtom: foregroundReturnsAtom,
+  onScreenAtom: threadListOnScreenAtom,
 });
 /**
  * The threads that lists arrange. Rows wait while their environment synchronizes, so a list
@@ -73,6 +96,19 @@ export const syncingThreadsEnvironmentIdsAtom = steadyShells.syncingEnvironmentI
 /** The environment's socket has not answered since the app came back. */
 export const unconfirmedEnvironmentAtom = steadyShells.unconfirmedAtom;
 
+/** Shows every environment's latest rows now, for an action that plans from the list. */
+export function showLatestThreadRows() {
+  appAtomRegistry.update(steadyShells.latestRequestsAtom, (count) => count + 1);
+}
+
+/**
+ * Marks a thread list on screen. While none is, rows show as they come, so a list the user
+ * returns to shows the latest rows.
+ */
+export function useThreadListOnScreen(visible: boolean) {
+  useAtomMount(visible ? threadListOnScreenMountAtom : noViewAtom);
+}
+
 const steadyNavigationShells = createEnvironmentThreadShellAtoms({
   catalogValueAtom: environmentCatalog.catalogValueAtom,
   connectionPhaseAtom: environmentPresentations.connectionPhaseAtom,
@@ -82,12 +118,17 @@ const steadyNavigationShells = createEnvironmentThreadShellAtoms({
   hiddenThreadTagsAtom: serverEnvironment.hiddenThreadTagsAtom,
   threadGroupsEnabledAtom: serverEnvironment.threadGroupsEnabledAtom,
 });
-export const steadyNavigationThreadShellsAtom: typeof steadyNavigationShells.navigationThreadShellsAtom =
-  Atom.make((get) =>
-    get(steadyNavigationShells.navigationThreadShellsAtom).filter(
-      (thread) => !thread.id.startsWith("playground:"),
-    ),
-  );
+const withoutPlaygroundThreads = (
+  shellsAtom: typeof steadyNavigationShells.navigationThreadShellsAtom,
+): typeof steadyNavigationShells.navigationThreadShellsAtom =>
+  Atom.make((get) => get(shellsAtom).filter((thread) => !thread.id.startsWith("playground:")));
+export const steadyNavigationThreadShellsAtom = withoutPlaygroundThreads(
+  steadyNavigationShells.navigationThreadShellsAtom,
+);
+/** Search lists read the live rows, so a match that arrives while searching shows. */
+export const searchThreadShellsAtom = withoutPlaygroundThreads(
+  environmentThreadShells.liveNavigationThreadShellsAtom,
+);
 export const childThreadApprovalsAtom = createChildThreadApprovalsAtom({
   childThreadInputsAtom: environmentThreadShells.childThreadInputsAtom,
   pendingRequestsAtom: environmentThreadDetails.pendingRequestsAtom,
@@ -116,26 +157,16 @@ export function startOpeningEnvironmentThread(environmentId: EnvironmentId, thre
   setTimeout(release, OPENING_THREAD_HOLD_MS);
 }
 
-const EMPTY_THREAD_STATE_ATOM = Atom.make(AsyncResult.success(EMPTY_ENVIRONMENT_THREAD_STATE)).pipe(
-  Atom.withLabel("mobile-environment-thread:empty"),
-);
-
-export function useEnvironmentThread(
-  environmentId: EnvironmentId | null,
-  threadId: ThreadId | null,
-): EnvironmentThreadState {
-  const result = useAtomValue(
-    environmentId !== null && threadId !== null
-      ? environmentThreads.stateAtom(environmentId, threadId)
-      : EMPTY_THREAD_STATE_ATOM,
-  );
-  const state = AsyncResult.getOrElse(
-    result,
-    () => EMPTY_ENVIRONMENT_THREAD_STATE,
-  ) as EnvironmentThreadState;
-  return state;
-}
-
-export function showLatestThreadRows() {
-  appAtomRegistry.update(steadyShells.latestRequestsAtom, (count) => count + 1);
-}
+/** Saves each listed thread's latest page as it stops working, whatever screen shows. */
+export const installIdleThreadPages = () =>
+  startIdleThreadPageSaver({
+    registry: appAtomRegistry,
+    threadsAtom: environmentThreadShells.liveNavigationThreadShellsAtom,
+    save: ({ environmentId, threadId }) =>
+      void runAtomCommand(
+        appAtomRegistry,
+        threadEnvironment.saveLatestPage,
+        { environmentId, input: { threadId } },
+        { reportFailure: false },
+      ),
+  });

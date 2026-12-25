@@ -6,7 +6,7 @@ import {
 import { errorDisplayMessage } from "@drgloo/client-runtime/errors";
 import { m } from "../../i18n/messages";
 import type { EnvironmentThreadShell } from "@drgloo/client-runtime/state/shell";
-import { AuthOrchestrationOperateScope } from "@drgloo/contracts";
+import { AuthOrchestrationOperateScope } from "@drgloo/contracts/auth";
 import * as Haptics from "expo-haptics";
 import { msg } from "gt-react-native";
 
@@ -19,7 +19,7 @@ import { readEnvironmentScope } from "../../state/session";
 
 /** A No project thread that already has its own folder, on a server that can promote it. */
 export function canTurnThreadIntoProject(thread: EnvironmentThreadShell): boolean {
-  if (thread.worktreePath === null) return false;
+  if (thread.worktreePath === null || thread.lineage.sideChat) return false;
   const config = appAtomRegistry.get(environmentServerConfigsAtom).get(thread.environmentId);
   if (config?.environment.capabilities.threadProjectFromScratch !== true) return false;
   const project = appAtomRegistry.get(

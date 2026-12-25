@@ -27,7 +27,7 @@ type RowSelectionProps = {
 export function ModelRowContent(
   props: ModelRowProps &
     RowSelectionProps & {
-      readonly labelNumberOfLines: number;
+      readonly subtitleNumberOfLines: number;
       readonly selectedClassName?: string;
     },
 ) {
@@ -46,7 +46,9 @@ export function ModelRowContent(
       )}
     >
       <Pressable
-        accessibilityLabel={[props.option.label, subtitle].filter(Boolean).join(", ")}
+        accessibilityLabel={[props.option.label, subtitle, props.option.notice]
+          .filter(Boolean)
+          .join(", ")}
         accessibilityRole="radio"
         accessibilityState={{
           checked: props.selected,
@@ -86,7 +88,7 @@ export function ModelRowContent(
                 "min-w-0 shrink text-base text-foreground",
                 props.selected ? "font-tempo-semibold" : "font-tempo-medium",
               )}
-              numberOfLines={props.labelNumberOfLines}
+              numberOfLines={2}
             >
               {props.option.label}
             </Text>
@@ -118,10 +120,13 @@ export function ModelRowContent(
           {subtitle ? (
             <Text
               className="text-xs text-foreground-muted"
-              numberOfLines={props.labelNumberOfLines}
+              numberOfLines={props.subtitleNumberOfLines}
             >
               {subtitle}
             </Text>
+          ) : null}
+          {props.option.notice ? (
+            <Text className="text-xs text-foreground-muted">{props.option.notice}</Text>
           ) : null}
         </View>
         {props.trailingSelection}

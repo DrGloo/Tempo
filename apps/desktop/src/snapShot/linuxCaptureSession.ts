@@ -1,6 +1,6 @@
 import * as NodeFSP from "node:fs/promises";
 import * as NodeURL from "node:url";
-import type { SnapShotKeyChord } from "@drgloo/contracts";
+import type { SnapShotKeyChord } from "@drgloo/contracts/settings";
 import * as Schema from "effect/Schema";
 import { nativeImage } from "electron";
 

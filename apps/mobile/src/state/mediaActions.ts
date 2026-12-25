@@ -1,3 +1,4 @@
+import { projectPanelPath } from "@drgloo/client-runtime/project-entry-path";
 import { settlePromise, squashAtomCommandFailure } from "@drgloo/client-runtime/state/runtime";
 import { errorDisplayMessage } from "@drgloo/client-runtime/errors";
 import { useDeadlinePassed } from "../lib/clock";
@@ -8,16 +9,18 @@ import { useMessages, msg, useGT } from "gt-react-native";
 
 import {
   formatFilePathForClipboard,
-  type MediaActionId,
+  type MediaActionId as SharedMediaActionId,
 } from "@drgloo/client-runtime/media-actions";
+
+type MediaActionId = SharedMediaActionId | "save-image";
 import {
   AuthFilesystemReadScope,
-  type EnvironmentId,
   sessionGrantsScope,
   type SessionGrantInput,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/auth";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
 import { normalizeNativeMarkdownUrl } from "../lib/markdownLinks";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Haptics from "expo-haptics";
 import { useEffect, useRef, useState } from "react";
 import { AccessibilityInfo, Platform, ToastAndroid } from "react-native";
@@ -223,7 +226,7 @@ export function useMediaActions(
                     navigation.navigate("ThreadFile", {
                       environmentId: String(source.environmentId),
                       threadId: String(threadId),
-                      path: relativePath.split("/"),
+                      path: projectPanelPath(relativePath).split("/"),
                     });
                   },
                 },

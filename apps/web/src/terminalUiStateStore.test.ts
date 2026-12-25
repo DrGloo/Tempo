@@ -1,5 +1,5 @@
 import { scopeThreadRef, scopedThreadKey } from "@drgloo/client-runtime/environment";
-import { ThreadId } from "@drgloo/contracts";
+import { ThreadId } from "@drgloo/contracts/baseSchemas";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "./terminalUiStateStore";

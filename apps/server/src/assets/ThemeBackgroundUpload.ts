@@ -1,12 +1,12 @@
 import {
-  EnvironmentThemeId,
   THEME_BACKGROUND_MIME_TYPES,
   THEME_BACKGROUND_UPLOAD_URL_TTL_MS,
   ThemeBackgroundRefusedError,
   themeBackgroundMaxBytes,
   type ThemeBackgroundCreateUploadUrlInput,
   AttachmentUploadSigningKeyError,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/assets";
+import { EnvironmentThemeId } from "@drgloo/contracts/server";
 import * as Clock from "effect/Clock";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";

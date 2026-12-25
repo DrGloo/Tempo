@@ -1,10 +1,10 @@
+import { type EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import { type EnvironmentMachineKind } from "@drgloo/contracts/environment";
 import {
   resolveEnvironmentMachineKind,
-  type EnvironmentId,
-  type EnvironmentMachineKind,
   type ServerConfig,
   type ServerProvider,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/server";
 import { Atom } from "effect/reactivity";
 
 export type ThreadListProvider = Pick<

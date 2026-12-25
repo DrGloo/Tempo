@@ -1,4 +1,4 @@
-import type { DesktopBridge, DesktopUpdateState } from "@drgloo/contracts";
+import type { DesktopBridge, DesktopUpdateState } from "@drgloo/contracts/ipc";
 
 // Assumes the CLI is installed; there is no published package to fetch with npx.
 const FALLBACK_TRIAGE_COMMAND = "tempo triage";

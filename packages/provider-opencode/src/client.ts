@@ -1,4 +1,4 @@
-import { ProviderDriverKind } from "@drgloo/contracts";
+import { ProviderDriverKind } from "@drgloo/contracts/providerInstance";
 import { defineProviderClient } from "@drgloo/provider-core/client";
 
 import { OpenCodeSettings } from "./settings.ts";

@@ -1,4 +1,4 @@
-import { WS_METHODS } from "@drgloo/contracts";
+import { WS_METHODS } from "@drgloo/contracts/rpc";
 import type { Atom } from "effect/reactivity";
 
 import type { EnvironmentRegistry } from "../connection/registry.ts";

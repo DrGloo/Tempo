@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@drgloo/contracts";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -8,6 +8,7 @@ import * as SQLite from "expo-sqlite";
 import type { SQLiteDatabase } from "expo-sqlite";
 
 import { setProjectFaviconDatabaseProvider } from "../lib/projectFaviconDatabaseCache";
+import { decompressText } from "../native/textCompression";
 import { setBootSnapshotDatabaseProvider } from "./boot-snapshot";
 import {
   ClientCacheSummaryRows,
@@ -248,7 +249,7 @@ const makeAvailable = Effect.gen(function* () {
       const row = readSync
         ? yield* Effect.try({
             try: () =>
-              database.getFirstSync<{ readonly payload: string }>(
+              database.getFirstSync<{ readonly payload: string | Uint8Array }>(
                 sql,
                 environmentId,
                 kind,
@@ -259,7 +260,7 @@ const makeAvailable = Effect.gen(function* () {
           })
         : yield* Effect.tryPromise({
             try: () =>
-              database.getFirstAsync<{ readonly payload: string }>(
+              database.getFirstAsync<{ readonly payload: string | Uint8Array }>(
                 sql,
                 environmentId,
                 kind,
@@ -268,7 +269,15 @@ const makeAvailable = Effect.gen(function* () {
               ),
             catch: databaseError("load-cache"),
           });
-      return Option.fromNullishOr(row?.payload);
+      const raw = row?.payload;
+      const payload =
+        raw instanceof Uint8Array
+          ? yield* Effect.tryPromise({
+              try: () => decompressText(raw),
+              catch: databaseError("load-cache"),
+            })
+          : raw;
+      return Option.fromNullishOr(payload);
     }),
     listCache: Effect.fn("MobileDatabase.listCache")((kind) =>
       Effect.tryPromise({
@@ -281,12 +290,13 @@ const makeAvailable = Effect.gen(function* () {
       }).pipe(Effect.map((rows) => rows.map((row) => row.payload))),
     ),
     saveCache: Effect.fn("MobileDatabase.saveCache")(
-      (environmentId, kind, cacheKey, schemaVersion, payload) =>
+      (environmentId, kind, cacheKey, schemaVersion, payload: string | Uint8Array) =>
         Effect.tryPromise({
           try: async () => {
             // Bound offline PR caches to 32 MiB and 256 responses per environment; reject huge diffs that would evict everything.
             if (
               kind === "pull-request" &&
+              typeof payload === "string" &&
               new TextEncoder().encode(payload).length > 4 * 1024 * 1024
             )
               return;

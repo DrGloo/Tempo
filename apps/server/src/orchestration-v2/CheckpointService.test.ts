@@ -8,11 +8,13 @@ import {
   ProviderThreadId,
   RunId,
   ThreadId,
-  type OrchestrationV2CheckpointScope,
+} from "@drgloo/contracts/baseSchemas";
+import type { OrchestrationV2CheckpointScope } from "@drgloo/contracts/orchestrationV2";
+import {
   VcsProcessExitError,
   VcsProcessTimeoutError,
   VcsUnsupportedOperationError,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/vcs";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -26,7 +28,7 @@ import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as TestClock from "effect/testing/TestClock";
 
-import { CheckpointRef } from "@drgloo/contracts";
+import { CheckpointRef } from "@drgloo/contracts/baseSchemas";
 import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
 import * as CheckpointService from "./CheckpointService.ts";
@@ -1116,6 +1118,7 @@ it.effect("puts a restored folder back when the step that follows the restore fa
               restored.push(input.checkpointRef);
               return true;
             }),
+          saveIndex: () => Effect.succeed(Effect.void),
           deleteCheckpointRefs: () => Effect.void,
         }),
       ),
@@ -1182,6 +1185,7 @@ it.effect("keeps the pre-rewind snapshot of a folder a failed rewind could not p
             input.checkpointRef === preRewindRefs.get("/repo/first")
               ? Effect.fail(failure)
               : Effect.succeed(true),
+          saveIndex: () => Effect.succeed(Effect.void),
           deleteCheckpointRefs: (input) =>
             Effect.sync(() => {
               for (const ref of input.checkpointRefs) {

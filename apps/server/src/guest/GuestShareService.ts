@@ -1,26 +1,30 @@
 import {
-  type ChatAttachment,
-  ChatAttachmentId,
   CommandId,
-  GUEST_SHARE_TTL_MS,
   GuestMessageId,
+  GuestShareId,
+  ThreadId,
+  TurnItemId,
+} from "@drgloo/contracts/baseSchemas";
+import { type ChatAttachment, ChatAttachmentId } from "@drgloo/contracts/chatAttachment";
+import {
+  GUEST_SHARE_TTL_MS,
   GuestShareCreateError,
   type GuestShareCreateInput,
   type GuestShareCreateResult,
-  GuestShareId,
   type GuestRedeemRequest,
-  type GuestStreamEvent,
   type GuestSubmitRequest,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2CommandOutputFrame,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2GetTurnItemResult,
-  type OrchestrationV2ThreadHistoryPage,
-  type OrchestrationV2TurnItem,
-  type ServerDirectEndpoint,
-  ThreadId,
-  TurnItemId,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/guestShare";
+import type { GuestStreamEvent } from "@drgloo/contracts/guestStream";
+import type {
+  OrchestrationV2AppThread,
+  OrchestrationV2CommandOutputFrame,
+  OrchestrationV2DomainEvent,
+  OrchestrationV2GetTurnItemResult,
+  OrchestrationV2ThreadHistoryPage,
+  OrchestrationV2ThreadStreamItem,
+  OrchestrationV2TurnItem,
+} from "@drgloo/contracts/orchestrationV2";
+import type { ServerDirectEndpoint } from "@drgloo/contracts/server";
 import { htmlRenderFromToolItem } from "@drgloo/shared/toolOutput";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -50,9 +54,22 @@ import * as DirectEndpoints from "../environment/DirectEndpoints.ts";
 import * as CommandOutputHub from "../orchestration-v2/CommandOutputHub.ts";
 import { GUEST_FAILURE } from "../orchestration-v2/GuestShareDecider.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
-import { coalesceThreadLiveStream } from "../orchestration-v2/ThreadLiveEventCoalescer.ts";
-import { buildBoundedThreadStreamSnapshot } from "../orchestration-v2/ThreadStream.ts";
 import {
+  buildBoundedThreadProjection,
+  THREAD_HISTORY_PAGE_POLICY,
+  THREAD_HISTORY_SNAPSHOT_ROW_LIMIT,
+} from "../orchestration-v2/threadHistoryPaging.ts";
+import { coalesceThreadLiveStream } from "../orchestration-v2/ThreadLiveEventCoalescer.ts";
+import {
+  boundedSnapshotResponseFields,
+  withLiveTextDeltas,
+} from "../orchestration-v2/ThreadStream.ts";
+import {
+  compactHistoryPageForWire,
+  compactThreadStreamItemForWire,
+  isToolOutputExpired,
+  makeLiveBodyDeduper,
+  projectThreadProjectionForWire,
   projectTurnItemForDetail,
   threadStreamEventItem,
 } from "../orchestration-v2/WireProjection.ts";
@@ -64,7 +81,7 @@ import {
   guestThreadModel,
   projectDomainEventForGuest,
   projectThreadProjectionForGuest,
-  withoutFileText,
+  guestTurnItem,
   projectHistoryPageForGuest,
 } from "./guestView.ts";
 import {
@@ -79,8 +96,6 @@ import {
 const SIGNING_SECRET_NAME = "guest-share-signing-key";
 const SHARE_ID_BYTES = 16;
 const INVITE_SIGNATURE_BYTES = 16;
-const SNAPSHOT_ROW_LIMIT = 600;
-const SNAPSHOT_USER_TURN_LIMIT = 20;
 // Shares with no open guest stream whose sent image replies are still kept.
 const SHARED_THREAD_REPLIES_LIMIT = 64;
 // How soon an open read notices that its link stopped working, such as the server no longer serving
@@ -174,6 +189,9 @@ export class GuestShareService extends Context.Service<
         readonly compactTurnItems?: boolean;
         readonly dedupeBodies?: boolean;
         readonly compactIds?: boolean;
+        readonly textDeltas?: boolean;
+        readonly compactItemBodies?: boolean;
+        readonly pruneOffWindowMessages?: boolean;
       },
     ) => Effect.Effect<Stream.Stream<GuestStreamEvent>, GuestShareAccessError>;
     /** The file of an HTML render in the shared thread, and its title. */
@@ -190,6 +208,7 @@ export class GuestShareService extends Context.Service<
     readonly history: (
       session: string,
       cursor: string,
+      options?: { readonly compactItemBodies?: boolean },
     ) => Effect.Effect<OrchestrationV2ThreadHistoryPage, GuestShareAccessError>;
     /** A command's output frames, as the owner's expanded row gets them, until the link ends. */
     readonly commandOutput: (
@@ -556,13 +575,21 @@ const make = Effect.gen(function* () {
       readonly compactTurnItems?: boolean;
       readonly dedupeBodies?: boolean;
       readonly compactIds?: boolean;
+      readonly textDeltas?: boolean;
+      readonly compactItemBodies?: boolean;
+      readonly pruneOffWindowMessages?: boolean;
     },
   ) {
     const { thread, share } = yield* authorize(session, "session");
+    const dedupeBodies = options?.dedupeBodies === true;
+    const textDeltas = options?.textDeltas === true;
+    const compactItemBodies = options?.compactItemBodies === true;
+    const pruneOffWindowMessages = options?.pruneOffWindowMessages === true;
     const snapshot = yield* orchestrator
       .getThreadSnapshotWindow(thread.id, {
-        rowLimit: SNAPSHOT_ROW_LIMIT,
-        userTurnLimit: SNAPSHOT_USER_TURN_LIMIT,
+        rowLimit: THREAD_HISTORY_SNAPSHOT_ROW_LIMIT,
+        userTurnLimit: THREAD_HISTORY_PAGE_POLICY.maxUserTurns,
+        pruneOffWindowMessages,
       })
       .pipe(Effect.mapError(() => inactive));
     // The share can end between authorize and this read; the live tail starts after it.
@@ -583,25 +610,24 @@ const make = Effect.gen(function* () {
 
     const ended: GuestStreamEvent = { type: "ended" };
     const endsShare = endsShareFor(share.id);
-    const live = orchestrator
+    const liveThreadItems: Stream.Stream<OrchestrationV2ThreadStreamItem> = orchestrator
       .streamStoredEventsFrom({ threadId: thread.id, afterSequence: snapshot.snapshotSequence })
       .pipe(
         Stream.map(threadStreamEventItem),
         // Ending the source here flushes what the coalescer holds, so `ended` is not held back.
         Stream.takeUntil((item) => endsShare(item.event)),
         coalesceThreadLiveStream,
-        Stream.map((item): ReadonlyArray<GuestStreamEvent> => {
-          if (item.kind !== "event") return [];
-          if (endsShare(item.event)) return [ended];
+        Stream.filter(
+          (item): item is Extract<OrchestrationV2ThreadStreamItem, { readonly kind: "event" }> =>
+            item.kind === "event",
+        ),
+        Stream.map((item) => {
+          if (endsShare(item.event)) return item;
           if (item.event.type === "turn-item.updated") rememberSent(share.id, [item.event.payload]);
-          const updated = threadOf(item.event);
-          const view = updated === null ? null : viewOf(updated);
           const event = projectDomainEventForGuest(item.event);
-          const shown: ReadonlyArray<GuestStreamEvent> =
-            event === null ? [] : [{ type: "thread", item: { ...item, event } }];
-          return view === null ? shown : [...shown, { type: "view", view }];
+          return event === null ? null : { ...item, event };
         }),
-        Stream.flattenIterable,
+        Stream.filter((item) => item !== null),
         // A failed read closes the response without `ended`: the browser reconnects, and
         // `authorize` decides whether the link still works.
         Stream.catchCause(() => Stream.empty),
@@ -609,13 +635,56 @@ const make = Effect.gen(function* () {
     const untilExpiry = Effect.sleep(
       Math.max(0, Date.parse(share.expiresAt) - DateTime.toEpochMillis(yield* DateTime.now)),
     );
-    const openingSnapshot = buildBoundedThreadStreamSnapshot({
+    const bounded = buildBoundedThreadProjection({
       snapshotSequence: snapshot.snapshotSequence,
-      projection: projectThreadProjectionForGuest(snapshot.projection),
-      compactTurnItems: options?.compactTurnItems === true,
-      dedupeBodies: options?.dedupeBodies === true,
-      compactIds: options?.compactIds === true,
+      projection: projectThreadProjectionForWire(
+        projectThreadProjectionForGuest(snapshot.projection),
+      ),
+      pruneOffWindowMessages,
     });
+    const openingSnapshot: OrchestrationV2ThreadStreamItem = {
+      kind: "snapshot",
+      snapshotSequence: snapshot.snapshotSequence,
+      ...boundedSnapshotResponseFields({
+        bounded,
+        compactTurnItems: options?.compactTurnItems === true,
+        dedupeBodies,
+        compactIds: options?.compactIds === true,
+        compactItemBodies,
+      }),
+    };
+    const withWireEncoding = <E, R>(
+      items: Stream.Stream<OrchestrationV2ThreadStreamItem, E, R>,
+    ) => {
+      const withDeltas = textDeltas ? withLiveTextDeltas(items) : items;
+      const compacted = compactItemBodies
+        ? Stream.map(withDeltas, compactThreadStreamItemForWire)
+        : withDeltas;
+      return dedupeBodies
+        ? Stream.suspend(() => Stream.map(compacted, makeLiveBodyDeduper()))
+        : compacted;
+    };
+    const live: Stream.Stream<GuestStreamEvent> = Stream.succeed(openingSnapshot).pipe(
+      Stream.concat(liveThreadItems),
+      withWireEncoding,
+      // `openingSnapshot` is emitted in `opening` below; passing it through here seeds delta/dedupe state.
+      Stream.drop(1),
+      Stream.map((item): ReadonlyArray<GuestStreamEvent> => {
+        if (item.kind === "event") {
+          if (endsShare(item.event)) return [ended];
+          const updated = threadOf(item.event);
+          const view = updated === null ? null : viewOf(updated);
+          if (view !== null) {
+            return [
+              { type: "thread", item },
+              { type: "view", view },
+            ];
+          }
+        }
+        return [{ type: "thread", item }];
+      }),
+      Stream.flattenIterable,
+    );
     const opening: ReadonlyArray<GuestStreamEvent> = [
       { type: "view", view: initialView },
       { type: "thread", item: openingSnapshot },
@@ -646,9 +715,10 @@ const make = Effect.gen(function* () {
         Effect.sync(() => {
           const record = sentRecord(share.id);
           record.openStreams += 1;
+          // Register before `dedupeBodies` blanks matching assistant reply text on the wire.
           rememberSent(
             share.id,
-            openingSnapshot.projection.visibleTurnItems.map((row) => row.item),
+            bounded.projection.visibleTurnItems.map((row) => row.item),
           );
           return record;
         }),
@@ -698,7 +768,8 @@ const make = Effect.gen(function* () {
 
   const item = Effect.fn("GuestShareService.item")(function* (session: string, itemId: string) {
     const { item } = yield* threadItem(session, itemId);
-    const detail = projectTurnItemForDetail(withoutFileText(item));
+    if (isToolOutputExpired(item)) return yield* unavailable;
+    const detail = projectTurnItemForDetail(guestTurnItem(item));
     observe?.("guestDetail", [detail]);
     return { item: detail };
   });
@@ -706,6 +777,7 @@ const make = Effect.gen(function* () {
   const history = Effect.fn("GuestShareService.history")(function* (
     session: string,
     cursor: string,
+    options?: { readonly compactItemBodies?: boolean },
   ) {
     const { thread, share } = yield* authorize(session, "session");
     const page = yield* orchestrator
@@ -716,7 +788,8 @@ const make = Effect.gen(function* () {
       page.items.map((row) => row.item),
     );
     observe?.("guestHistory", page.items);
-    return projectHistoryPageForGuest(page);
+    const shown = projectHistoryPageForGuest(page);
+    return options?.compactItemBodies === true ? compactHistoryPageForWire(shown) : shown;
   });
 
   const commandOutput = Effect.fn("GuestShareService.commandOutput")(function* (
@@ -743,6 +816,7 @@ const make = Effect.gen(function* () {
       Math.max(0, Date.parse(share.expiresAt) - DateTime.toEpochMillis(yield* DateTime.now)),
     );
     return commandOutputs.subscribe({ threadId: item.threadId, itemId: item.id }).pipe(
+      Stream.map((frame) => (frame.savedOutputPath ? { ...frame, savedOutputPath: null } : frame)),
       // A lost hub stream ends the output; the row reloads it when reopened.
       Stream.catchCause(() => Stream.empty),
       Stream.interruptWhen(Effect.raceAll([shareEnded, untilExpiry, untilRevoked(session)])),

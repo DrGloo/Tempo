@@ -3,6 +3,8 @@ import * as NodeURL from "node:url";
 import { defineConfig, normalizePath } from "vite-plus";
 import "vite-plus/test/config";
 
+import { testWorkerLimit } from "../../packages/shared/src/testing/workerLimit.ts";
+
 const reactTests = [
   "src/components/ProjectFavicon.test.tsx",
   "src/components/ui/RowPressable.test.tsx",
@@ -110,6 +112,20 @@ export const GTProvider = (props) => props.children;
 `;
 
 export default defineConfig({
+  run: {
+    tasks: {
+      test: {
+        command: "vp test run --project unit --project react",
+        cache: {
+          // Vitest reads and rewrites these caches while running otherwise unchanged tests.
+          input: [{ auto: true }, "!**/node_modules/.vite/**", "!**/node_modules/.vitest-cache/**"],
+          output: [],
+          env: ["TEMPO_MOBILE_TEST_PLATFORM"],
+          untrackedEnv: ["GITHUB_ACTIONS", "GITHUB_STEP_SUMMARY"],
+        },
+      },
+    },
+  },
   plugins: [
     {
       name: "gt-react-native-test",
@@ -126,6 +142,7 @@ export default defineConfig({
     },
   ],
   test: {
+    ...testWorkerLimit(),
     hookTimeout: 60_000,
     testTimeout: 60_000,
     projects: [

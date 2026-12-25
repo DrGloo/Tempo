@@ -1,4 +1,4 @@
-import type { AuthConnectDevice } from "@drgloo/contracts";
+import type { AuthConnectDevice } from "@drgloo/contracts/auth";
 
 /**
  * Tempo Connect device keys first seen on a host after `seenThrough`, a host-clock watermark each

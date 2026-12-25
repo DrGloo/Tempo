@@ -1,3 +1,4 @@
+import { languageLabel } from "./SpeechLanguageSelect";
 import { Menu as MenuPrimitive } from "@base-ui/react/menu";
 import { foldSearchText } from "@drgloo/shared/path";
 import { ArrowDownUpIcon, LanguagesIcon, SearchIcon } from "lucide-react";
@@ -18,7 +19,6 @@ import {
   MenuSeparator,
   MenuTrigger,
 } from "../ui/menu";
-import { languageLabel } from "./SpeechLanguageSelect";
 
 /**
  * Search, language filter, and sort for a list of downloadable models. Callers own the state, so

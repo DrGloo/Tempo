@@ -1,19 +1,21 @@
+import { ProjectId } from "@drgloo/contracts/baseSchemas";
 import * as PullRequestRefreshes from "./pullRequestRefreshes.ts";
 import { createCommandPermissions } from "./commandPermissions.ts";
 import { RpcPermissionGuard } from "../rpc/client.ts";
 import { vi } from "vite-plus/test";
 import {
-  EnvironmentId,
   AuthSourceControlWriteScope,
   AuthOrchestrationOperateScope,
-  ProjectId,
-  PullRequestOperationError,
-  SourceControlProviderKind,
-  WS_METHODS,
   type AuthSessionState,
+} from "@drgloo/contracts/auth";
+import { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import {
+  PullRequestOperationError,
   type PullRequestListInput,
   type PullRequestListEntry,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/pullRequest";
+import { WS_METHODS } from "@drgloo/contracts/rpc";
+import { SourceControlProviderKind } from "@drgloo/contracts/sourceControl";
 import { expect, it } from "@effect/vitest";
 import * as Schema from "effect/Schema";
 import * as Deferred from "effect/Deferred";
@@ -1079,8 +1081,10 @@ it.effect("pins a quick merge to the head it judged mergeable unless the caller 
           state: "open",
           isDraft: false,
           headSha: "checked-head",
-          capabilities: { actions: ["merge"] },
+          capabilities: { actions: ["merge"], mergeMethods: ["squash"] },
           viewerPermissions: { actions: ["merge"] },
+          mergeCapabilities: { merge: true, squash: true, rebase: true },
+          mergeability: "mergeable",
         }),
       [WS_METHODS.pullRequestsRunAction]: (input: { expectedHeadSha?: string }) =>
         Effect.sync(() => void pinned.push(input.expectedHeadSha)),

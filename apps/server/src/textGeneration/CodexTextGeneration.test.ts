@@ -1,10 +1,8 @@
-import {
-  DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER,
-  ProjectId,
-  ProviderDriverKind,
-  type ModelSelection,
-  type ServerProvider,
-} from "@drgloo/contracts";
+import { ProjectId } from "@drgloo/contracts/baseSchemas";
+import { DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER } from "@drgloo/contracts/model";
+import { type ModelSelection } from "@drgloo/contracts/modelSelection";
+import { ProviderDriverKind } from "@drgloo/contracts/providerInstance";
+import { type ServerProvider } from "@drgloo/contracts/server";
 import type { ProviderInstance } from "@drgloo/provider-core/server/driver";
 import * as TextGenerationOperations from "@drgloo/provider-core/server/textGenerationOperations";
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
@@ -25,7 +23,8 @@ import * as Scope from "effect/Scope";
 import { createModelSelection } from "@drgloo/shared/model";
 import { expect } from "vite-plus/test";
 
-import { CodexSettings, ProviderInstanceId } from "@drgloo/contracts";
+import { ProviderInstanceId } from "@drgloo/contracts/providerInstance";
+import { CodexSettings } from "@drgloo/contracts/settings";
 
 import * as ServerConfig from "../config.ts";
 import { makeProcessProbe, processProbeSource } from "../testUtils/processProbe.ts";

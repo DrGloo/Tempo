@@ -1,6 +1,6 @@
 import { type EnvironmentShellSummary } from "@drgloo/client-runtime/state/shell";
 import { BearerConnectionProfile, BearerConnectionTarget } from "@drgloo/client-runtime/connection";
-import { EnvironmentId } from "@drgloo/contracts";
+import { EnvironmentId } from "@drgloo/contracts/baseSchemas";
 import { describe, expect, it } from "@effect/vitest";
 import * as Option from "effect/Option";
 

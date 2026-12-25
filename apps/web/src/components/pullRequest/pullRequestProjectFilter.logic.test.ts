@@ -1,4 +1,4 @@
-import { EnvironmentId, ProjectId } from "@drgloo/contracts";
+import { EnvironmentId, ProjectId } from "@drgloo/contracts/baseSchemas";
 import { describe, expect, it } from "vite-plus/test";
 import { pullRequestFilterProjects } from "@drgloo/client-runtime/pull-request-project-filter";
 

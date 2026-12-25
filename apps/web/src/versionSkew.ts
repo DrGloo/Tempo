@@ -1,9 +1,6 @@
-import type {
-  EnvironmentId,
-  ServerConfig,
-  ServerInstallation,
-  ServerSelfUpdateCapability,
-} from "@drgloo/contracts";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import type { ServerInstallation, ServerSelfUpdateCapability } from "@drgloo/contracts/environment";
+import type { ServerConfig } from "@drgloo/contracts/server";
 import type { ServerUpdateState } from "@drgloo/client-runtime/state/server";
 import { m } from "~/i18n/messages";
 import { compareSemverVersions, parseSemver } from "@drgloo/shared/semver";

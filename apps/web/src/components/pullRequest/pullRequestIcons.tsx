@@ -8,7 +8,7 @@ import {
   Unlink2Icon,
   TriangleAlertIcon,
 } from "lucide-react";
-import type { PullRequestState } from "@drgloo/contracts";
+import type { PullRequestState } from "@drgloo/contracts/pullRequest";
 import { msg } from "gt-react";
 
 export const PullRequestGlyph = {

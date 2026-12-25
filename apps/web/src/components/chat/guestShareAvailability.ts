@@ -1,6 +1,6 @@
 import { managedCapabilityDenial } from "@drgloo/client-runtime/contract-labels";
-import type { EnvironmentId } from "@drgloo/contracts";
-import { Atom } from "effect/reactivity";
+import type { EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import * as Atom from "effect/reactivity/Atom";
 
 import { environmentPresentations } from "~/state/presentation";
 import { serverEnvironment } from "~/state/server";

@@ -1,14 +1,11 @@
 import { useMessages, msg } from "gt-react";
 import { thrownErrorMessage } from "@drgloo/client-runtime/errors";
 
-import type {
-  KeybindingCommand,
-  ProjectId,
-  ProjectScript,
-  EnvironmentId,
-  ServerSettings,
-} from "@drgloo/contracts";
-import { AuthSettingsWriteScope, EnvironmentAuthorizationError } from "@drgloo/contracts";
+import { AuthSettingsWriteScope, EnvironmentAuthorizationError } from "@drgloo/contracts/auth";
+import type { ProjectId, EnvironmentId } from "@drgloo/contracts/baseSchemas";
+import type { KeybindingCommand } from "@drgloo/contracts/keybindings";
+import type { ProjectScript } from "@drgloo/contracts/project";
+import type { ServerSettings } from "@drgloo/contracts/settings";
 import { scopedProjectKey, scopeProjectRef } from "@drgloo/client-runtime/environment";
 import {
   createAtomCommandScheduler,
@@ -20,8 +17,8 @@ import {
 import type { EnvironmentProject } from "@drgloo/client-runtime/state/shell";
 import { resolveProjectScripts } from "@drgloo/shared/projectScripts";
 import * as Cause from "effect/Cause";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Effect from "effect/Effect";
-import { AsyncResult } from "effect/reactivity";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import {
   decodeProjectScriptKeybindingRule,

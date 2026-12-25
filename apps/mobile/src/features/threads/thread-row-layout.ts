@@ -5,7 +5,7 @@ import {
   withoutSidebarRowItem,
 } from "@drgloo/client-runtime/thread-row-layout";
 import { DEFAULT_THREAD_SWIPES } from "@drgloo/client-runtime/state/thread-list";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useMemo } from "react";
 
 import { mobilePreferencesAtom } from "../../state/preferences";

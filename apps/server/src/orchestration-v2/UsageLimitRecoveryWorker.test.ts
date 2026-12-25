@@ -4,13 +4,12 @@ import {
   EnvironmentId,
   MessageId,
   ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   RunId,
   ThreadId,
   TurnItemId,
-  type OrchestrationV2DomainEvent,
-} from "@drgloo/contracts";
+} from "@drgloo/contracts/baseSchemas";
+import type { OrchestrationV2DomainEvent } from "@drgloo/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@drgloo/contracts/providerInstance";
 import type * as ProviderAdapter from "@drgloo/provider-core/server/ProviderAdapter";
 import { checkpointWorkspace } from "@drgloo/provider-testing/replayWorkspace";
 import * as Clock from "effect/Clock";

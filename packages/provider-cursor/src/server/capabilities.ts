@@ -1,4 +1,4 @@
-import type { OrchestrationV2ProviderCapabilities } from "@drgloo/contracts";
+import type { OrchestrationV2ProviderCapabilities } from "@drgloo/contracts/orchestrationV2";
 
 export const CursorProviderCapabilities = {
   sessions: {
